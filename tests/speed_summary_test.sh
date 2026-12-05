@@ -10,7 +10,7 @@ has() { # has NAME LINE: the summary holds LINE exactly
     if grep -qxF -- "$2" <<<"$out"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL %s: no line %s\n' "$1" "$2"; fi
 }
 out=$(python3 "$ROOT/tests/ci/speed-summary.py" --jobs "$F/jobs.json" --runs "$F/runs.json" --run-id 2 \
-    --timings "$F/timings.tsv" --iso-bytes 2362232012 --compression fast --installed-seconds 121 --login-shell-ms 2840 --steps "$F/steps.tsv" \
+    --timings "$F/timings.tsv" --iso-bytes 2362232012 --compression fast --installed-seconds 61 --login-shell-ms 2840 --steps "$F/steps.tsv" \
     --now 2026-12-03T09:31:00Z) || { echo "FAIL speed-summary.py exited $?"; exit 1; }
 has "build job" "| Build the ISO | 8:00 | +0:00 | success |"
 has "install job" "| Install from the ISO and test the installed system (x86_64 UEFI VM) | 15:00 | +8:10 | success |"
@@ -22,7 +22,7 @@ has "ISO size" "ISO under test: **2253 MiB** (2362232012 bytes), fast compressio
 has "install VM" "| install | 430 | ended |"
 has "a timeout" "| kernel-boot9 | 60 | timeout |"
 has "chains" "Canary chain 265 s, kernel chain 150 s, side by side."
-has "installer seconds" "The installer itself: 121 s (its own count, after the cut-off install)."
+has "installer seconds" "The installer itself: 61 s (its own clock, the install and letting go of the disk, after the cut-off install; ADR 0051)."
 has "login to shell" "Login to the shell's layers on boot 1: 2840 ms (logind's session of the user to the island and the rail in hyprctl layers)."
 has "other workflow" "| CI | 11:00 | success |"
 has "this run" "| ISO E2E | 23:50 | running (this summary) |"
@@ -44,6 +44,9 @@ ok() { # ok NAME COMMAND...: COMMAND succeeds
 }
 positive() { [[ $1 =~ ^[1-9][0-9]*$ ]]; }
 ok "the install budget is set ('$IB' s)" positive "$IB"
+# ADR 0051: one number, in tests/ci/install_budget.py; the summary reads it.
+IBB=$(python3 -c "import importlib.util as u; s=u.spec_from_file_location('b', '$ROOT/tests/ci/install_budget.py'); m=u.module_from_spec(s); s.loader.exec_module(m); print(m.BUDGETS['install'])")
+ok "the summary's install budget is install_budget.py's ($IB = $IBB)" test "$IB" = "$IBB"
 ok "the login budget is set ('$LB' ms)" positive "$LB"
 ERR=$(mktemp)
 trap 'rm -f "$ERR"' EXIT
@@ -74,14 +77,14 @@ has "login not measured" "| Login to the shell's layers | not measured | $LB ms 
 # The runner's CPU (tests/ci/host-cpu.sh): its row is read, never taken
 # for a VM, and every seconds line says the CPU class.
 out=$(python3 "$ROOT/tests/ci/speed-summary.py" --jobs "$F/jobs.json" --runs "$F/runs.json" --run-id 2 \
-    --timings "$F/timings-cpu.tsv" --installed-seconds 121) || { echo "FAIL speed-summary.py with a cpu row exited $?"; exit 1; }
+    --timings "$F/timings-cpu.tsv" --installed-seconds 61) || { echo "FAIL speed-summary.py with a cpu row exited $?"; exit 1; }
 has "the CPU class" "Runner CPU class: **AMD EPYC 7763** (4 cores, AMD EPYC 7763 64-Core Processor)."
 has "chains on the class" "Canary chain 265 s, kernel chain 150 s, side by side, on AMD EPYC 7763."
 has "install VM with a cpu row" "| install | 430 | ended |"
 no_cpu_vm() { ! grep -qE '^\| cpu \|' <<<"$out"; }
 ok "the cpu row is not a VM" no_cpu_vm
 out=$(python3 "$ROOT/tests/ci/speed-summary.py" --jobs "$F/jobs.json" --runs "$F/runs.json" --run-id 2 \
-    --timings "$F/timings.tsv" --installed-seconds 121) || { echo "FAIL speed-summary.py without a cpu row exited $?"; exit 1; }
+    --timings "$F/timings.tsv" --installed-seconds 61) || { echo "FAIL speed-summary.py without a cpu row exited $?"; exit 1; }
 has "no cpu row" "Runner CPU class: not logged (no cpu row in timings.tsv)."
 has "chains with no class" "Canary chain 265 s, kernel chain 150 s, side by side."
 # What tests/ci/host-cpu.sh writes is what the summary reads.
