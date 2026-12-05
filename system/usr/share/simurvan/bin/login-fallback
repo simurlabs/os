@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# The login's safety net (ADR 0050): whatever goes wrong between the boot
+# screen and the login screen, the person gets a login they can read on
+# tty1, in a bounded time, with one line on why and one on how to report
+# it. Never a frozen boot screen or a black one.
+#
+#   login-fallback note REASON
+#       the text above a text login's prompt: what happened, why, the GPU,
+#       and how to report it (bin/greeter prints it before agreety; the
+#       text login service shows it through agetty's issue file)
+#   login-fallback record graphical|text [REASON]
+#       this boot's login, in /run/simurvan/login/state (`key<TAB>value`
+#       lines: login, reason, gpu), for the watch below and for
+#       `simurvan doctor`; written by bin/greeter as the user `greeter`
+#   login-fallback watch
+#       simurvan-login-watch.service (root), started with greetd: when no
+#       login is recorded within SIMURVAN_LOGIN_DEADLINE seconds (90) while
+#       greetd still runs and nobody is logged in, it says so in the
+#       journal and starts simurvan-text-login.service, which stops greetd
+#       (a hung greeter, a hung greetd, a compositor stuck in the kernel)
+#   login-fallback issue
+#       simurvan-text-login.service's ExecStartPre (root): records the text
+#       login with its reason (the watch's, else greetd's own result) and
+#       writes the issue file agetty shows
+#
+# Its lines go to the journal: journalctl -b -t simurvan-login.
+set -u
+
+RUN=${SIMURVAN_LOGIN_RUN:-/run/simurvan/login}
+DEADLINE=${SIMURVAN_LOGIN_DEADLINE:-90}
+CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
+JOURNAL=${SIMURVAN_JOURNAL:-systemd-cat}
+# The same address doctor's hint gives (crates/simurvan-doctor/src/graphics.rs).
+REPORT=github.com/simurlabs/os/issues
+
+gpu() { "$CLIENT_ENV" --gpu 2>/dev/null || echo unknown; }
+
+log() { # log TEXT [PRIORITY]: to the journal (simurvan-login), else stderr
+    if command -v "$JOURNAL" >/dev/null 2>&1; then
+        printf '%s\n' "$1" | "$JOURNAL" -t simurvan-login -p "${2:-warning}" 2>/dev/null && return 0
+    fi
+    printf 'simurvan-login: %s\n' "$1" >&2
+}
+
+# Plain text, no escapes: agetty would read a backslash as one. Each line
+# fits 80 columns (the console of an old machine) but the GPU's.
+note() {
+    printf '%s\n' \
+        "Simurvan could not start its graphical login on this screen, so this is" \
+        "the text login. Log in as usual: your files and settings are all here." \
+        "" \
+        "Why: $1 (GPU: $(gpu))" \
+        "Report it: log in, run simurvan doctor, send to $REPORT" \
+        ""
+}
+
+record() { # record graphical|text [REASON]: atomically, never half a file
+    mkdir -p -- "$RUN" 2>/dev/null
+    {
+        printf 'login\t%s\n' "$1"
+        [[ -n ${2:-} ]] && printf 'reason\t%s\n' "$2"
+        printf 'gpu\t%s\n' "$(gpu)"
+    } >"$RUN/.state.tmp" 2>/dev/null && mv -f -- "$RUN/.state.tmp" "$RUN/state" 2>/dev/null
+}
+
+# A person's own session (class user: a login at the greeter or at the
+# text login), which the watch never takes tty1 from.
+someone_logged_in() {
+    local s
+    for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+        [[ $(loginctl show-session "$s" -p Class --value 2>/dev/null) == user ]] && return 0
+    done
+    return 1
+}
+
+watch() {
+    local end=$((SECONDS + DEADLINE)) reason
+    while ((SECONDS < end)); do
+        [[ -s $RUN/state ]] && return 0
+        sleep 1
+    done
+    [[ -s $RUN/state ]] && return 0
+    # greetd ended on its own: failed (its OnFailure= is the text login) or
+    # stopped by someone; either way it is not this watch's to replace.
+    if ! systemctl is-active --quiet greetd.service; then
+        log "no login recorded in $DEADLINE s, and greetd is not running: nothing to do" info
+        return 0
+    fi
+    if someone_logged_in; then
+        log "no login recorded in $DEADLINE s, but someone is logged in: tty1 is left alone"
+        return 0
+    fi
+    reason="the login screen did not come up within $DEADLINE s"
+    log "$reason (GPU: $(gpu)); the text login takes tty1"
+    mkdir -p -- "$RUN" && printf '%s\n' "$reason" >"$RUN/reason"
+    systemctl start --no-block simurvan-text-login.service
+}
+
+issue() {
+    local reason result
+    reason=$(cat -- "$RUN/reason" 2>/dev/null)
+    if [[ -z $reason ]]; then
+        result=$(systemctl show greetd.service -p Result --value 2>/dev/null)
+        reason="the login service (greetd) stopped${result:+: $result}"
+    fi
+    record text "$reason"
+    note "$reason" >"$RUN/text-login.issue"
+    log "text login on tty1: $reason (GPU: $(gpu))"
+}
+
+case ${1:-} in
+    note) note "${2:?note REASON}" ;;
+    record) record "${2:?record graphical|text [REASON]}" "${3:-}" ;;
+    watch) watch ;;
+    issue) issue ;;
+    *)
+        printf 'usage: login-fallback note REASON | record graphical|text [REASON] | watch | issue\n' >&2
+        exit 2
+        ;;
+esac

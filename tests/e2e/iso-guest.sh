@@ -557,8 +557,15 @@ login_screen() {
     ! grep -q 'drew nothing' <<<"$wd" && grep -q 'login screen is on the screen' <<<"$wd" && grep -q 'shell is on the screen' <<<"$wd" &&
         pass "neither watchdog fired: $(grep -o 'login screen is on the screen ([^)]*)' <<<"$wd" | head -n1); $(grep -o 'shell is on the screen ([^)]*)' <<<"$wd" | head -n1)" ||
         fail "watchdogs" "$wd"
-    simurvan doctor 2>&1 | grep -q '^\[ ok \] graphics  *drawn with the GPU' &&
-        pass "doctor: graphics drawn with the GPU" || fail "doctor graphics" "$(simurvan doctor 2>&1 | grep -A1 ' graphics ')"
+    # QEMU's display has no 3D: machine.txt says so ahead and doctor too
+    # (ADR 0050); the GPU job holds that to Mesa's renderer.
+    simurvan doctor 2>&1 | grep -q '^\[ ok \] graphics  *drawn in software by the CPU: .* has no 3D' &&
+        pass "doctor: graphics drawn in software (no 3D on QEMU's display)" || fail "doctor graphics" "$(simurvan doctor 2>&1 | grep -A1 ' graphics ')"
+    # ADR 0050: this boot's login is recorded as graphical, and the login
+    # watch found it and started no text login.
+    grep -qx $'login\tgraphical' /run/simurvan/login/state && ! systemctl is-active --quiet simurvan-text-login.service &&
+        pass "the login is recorded graphical; the login watch left tty1 alone" ||
+        fail "login record" "$(cat /run/simurvan/login/state 2>&1); text login: $(systemctl is-active simurvan-text-login.service 2>&1)"
     local gw
     gw=$(journalctl -b "_UID=$(id -u greeter)" -p warning --no-pager -q 2>&1 | grep -E 'xdg-desktop-portal|wireplumber|pipewire' || true)
     [[ -z $gw ]] && pass "the login screen started no portal and no sound server (nothing logged)" || fail "greeter services" "$gw"

@@ -176,6 +176,55 @@ pub struct Gpu {
     pub card: String,
     pub driver: String,
     pub vendor: String,
+    /// Mesa has no 3D driver for this card, so Hyprland and its clients
+    /// draw with llvmpipe on the CPU ([`draws_in_software`]).
+    pub software: bool,
+}
+
+/// Kernel display drivers (as `device/driver` names them) that Mesa has no
+/// 3D driver for: KMS only. On these Mesa's GBM and EGL fall back to
+/// `kms_swrast` (llvmpipe on the card's primary node) by themselves, so
+/// Hyprland and every client draw in software with nothing set (ADR 0050).
+/// The firmware's framebuffer (`simple-framebuffer`, simpledrm) is one: a
+/// GPU no driver took, or `nomodeset`.
+pub const NO_3D: [&str; 11] = [
+    "ast",
+    "bochs-drm",
+    "cirrus",
+    "cirrus-qemu",
+    "gud",
+    "hyperv_drm",
+    "mgag200",
+    "qxl",
+    "simple-framebuffer",
+    "udl",
+    "vboxvideo",
+];
+
+/// Whether the card draws in software: a driver of [`NO_3D`], or a virtio
+/// GPU without virgl. A virtio GPU's card hangs off its PCI function
+/// (driver `virtio-pci`) with the virtio device below it, or is the virtio
+/// device itself (virtio-mmio); bit 0 of its `features`
+/// (`VIRTIO_GPU_F_VIRGL`, one character per bit) says whether it has 3D.
+/// Any other driver is taken to have its 3D driver: that is never claimed
+/// wrongly as software, only checked by Hyprland itself.
+pub fn draws_in_software(dev: &Path, driver: &str) -> bool {
+    if NO_3D.contains(&driver) {
+        return true;
+    }
+    if driver != "virtio-pci" && driver != "virtio_gpu" {
+        return false;
+    }
+    let virgl = |d: &Path| {
+        std::fs::read_to_string(d.join("features")).is_ok_and(|f| f.trim_start().starts_with('1'))
+    };
+    if virgl(dev) {
+        return false;
+    }
+    !entries(dev)
+        .iter()
+        .filter(|n| n.starts_with("virtio"))
+        .any(|n| virgl(&dev.join(n)))
 }
 
 /// GPUs under `sys/class/drm` (`card0`, `card1`, …).
@@ -197,6 +246,7 @@ pub fn gpus(sys: &Path) -> Vec<Gpu> {
             .to_owned();
         out.push(Gpu {
             card: name,
+            software: draws_in_software(&dev, &driver),
             driver,
             vendor,
         });
@@ -331,6 +381,25 @@ pub fn machine_txt(screens: &[Screen], gpus: &[Gpu]) -> String {
     let mut s = format!("{MARKER_TXT} at install and at every boot (ADR 0028).\n");
     for g in gpus {
         let _ = writeln!(s, "gpu\t{}\t{}\t{}", g.card, g.driver, g.vendor);
+    }
+    // How the desktop draws on each card (ADR 0050): Mesa decides it by the
+    // driver; this says ahead what it will be, for people and doctor, and
+    // the ISO E2E holds it to Mesa's own renderer on every QEMU display.
+    for g in gpus {
+        if g.software {
+            let what = if NO_3D.contains(&g.driver.as_str()) {
+                "has no 3D driver"
+            } else {
+                "has no 3D (virtio_gpu without virgl)"
+            };
+            let _ = writeln!(
+                s,
+                "render\t{}\tsoftware\t{} {what}: Mesa draws with llvmpipe (the CPU)",
+                g.card, g.driver
+            );
+        } else {
+            let _ = writeln!(s, "render\t{}\tgpu\t{}", g.card, g.driver);
+        }
     }
     for sc in screens {
         let size = sc
@@ -769,6 +838,59 @@ mod tests {
         );
     }
 
+    /// Every display QEMU gives the ISO E2E's GPU matrix has no 3D there,
+    /// and the job holds machine.txt's `render` line to Mesa's renderer
+    /// (llvmpipe) on each (tests/e2e/gpu-guest.sh, ADR 0050).
+    #[test]
+    fn how_each_card_draws_is_said_ahead() {
+        let render = |driver: &str, features: Option<&str>| {
+            let t = tempfile::tempdir().unwrap();
+            fake_sys(t.path(), "card0", driver, "0x1234", &[]);
+            if let Some(f) = features {
+                let v = t.path().join("sys/class/drm/card0/device/virtio1");
+                std::fs::create_dir_all(&v).unwrap();
+                std::fs::write(v.join("features"), format!("{f}\n")).unwrap();
+            }
+            let txt = machine_txt(&[], &gpus(&t.path().join("sys")));
+            txt.lines()
+                .find(|l| l.starts_with("render\t"))
+                .unwrap_or_default()
+                .to_owned()
+        };
+        for d in ["bochs-drm", "qxl", "simple-framebuffer", "cirrus-qemu"] {
+            assert_eq!(
+                render(d, None),
+                format!(
+                    "render\tcard0\tsoftware\t{d} has no 3D driver: Mesa draws with llvmpipe (the CPU)"
+                )
+            );
+        }
+        // virtio-vga and virtio-gpu-pci without virgl, then with it.
+        let no_virgl = "0100000000000000000000000000000000000000000000000000000000000000";
+        assert_eq!(
+            render("virtio-pci", Some(no_virgl)),
+            "render\tcard0\tsoftware\tvirtio-pci has no 3D (virtio_gpu without virgl): Mesa draws with llvmpipe (the CPU)"
+        );
+        let virgl = "1100000000000000000000000000000000000000000000000000000000000000";
+        assert_eq!(
+            render("virtio-pci", Some(virgl)),
+            "render\tcard0\tgpu\tvirtio-pci"
+        );
+        // A GPU with its own 3D driver, and vmwgfx (Mesa's SVGA3D): never
+        // claimed as software.
+        for d in ["i915", "amdgpu", "nouveau", "nvidia", "vmwgfx"] {
+            assert_eq!(render(d, None), format!("render\tcard0\tgpu\t{d}"));
+        }
+        // The virtio device itself as the card's device (virtio-mmio).
+        let t = tempfile::tempdir().unwrap();
+        let dev = t.path().join("virtio0");
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::write(dev.join("features"), format!("{virgl}\n")).unwrap();
+        assert!(!draws_in_software(&dev, "virtio_gpu"));
+        std::fs::write(dev.join("features"), format!("{no_virgl}\n")).unwrap();
+        assert!(draws_in_software(&dev, "virtio_gpu"));
+    }
+
     #[test]
     fn the_admins_file_is_kept() {
         let t = tempfile::tempdir().unwrap();
@@ -808,6 +930,7 @@ mod tests {
             card: "card0".into(),
             driver: driver.into(),
             vendor: vendor.into(),
+            software: false,
         };
         assert_eq!(compute(&[g("i915", "0x8086")]), Vec::<&str>::new());
         assert!(compute(&[g("nouveau", "0x10de")])[0].starts_with("nvidia"));

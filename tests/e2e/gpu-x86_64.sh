@@ -28,13 +28,29 @@
 #             are judged, doctor says so. That vmwgfx yields this file is
 #             proven by the Rust tests on a vmwgfx sysfs.
 #
-#   std, virtio-vga, virtio-gpu-pci, qxl-vga, bochs-display
+#   login-fallback
+#             the login's safety net (ADR 0050), on QEMU's standard VGA.
+#             Boot 1: greetd cannot start (its binary taken away, as a
+#             broken update could): systemd gives up on it and its
+#             OnFailure= puts Simurvan's text login on tty1, which says why
+#             and how to report it. Boot 2: greetd is back and the greeter
+#             hangs before anything is on the screen (test-only file): the
+#             login watch's deadline (30 s here, 90 s on a person's
+#             machine) passes and the text login takes tty1 from greetd.
+#             Both screens are judged as a readable text login.
+#
+#   std, virtio-vga, virtio-gpu-pci, qxl-vga, bochs-display, ramfb
 #             the GPU matrix: one boot on that QEMU display device. The
 #             machine layer names the driver Linux bound and claims no
 #             quirk; the greeter draws with the GPU path, the password logs
-#             in, the shell is up, both watchdogs stay quiet, doctor says
-#             drawn with the GPU. QEMU gives these devices no 3D, so Mesa
-#             draws with llvmpipe: the machine without a GPU too.
+#             in, the shell is up, both watchdogs stay quiet. QEMU gives
+#             these devices no 3D, so Mesa draws with llvmpipe: the machine
+#             without a GPU too. machine.txt said so ahead (ADR 0050: its
+#             render line, "software") and doctor says drawn in software;
+#             the job holds that line to Mesa's renderer on the card.
+#             ramfb is a display with no GPU at all: the firmware's
+#             framebuffer (OVMF's, through QEMU's ramfb), which Linux drives
+#             with simpledrm; what a GPU no driver takes, or nomodeset, gives.
 #
 # Every screen named is QEMU's screendump, judged here by its pixels
 # (check_greeter.py, check_desktop.py). The cases run side by side,
@@ -56,33 +72,34 @@ ISO=$(realpath -- "${1:?ISO}")
 WORK=${2:?work dir}
 shift 2
 CASES=("$@")
-MATRIX=(std virtio-vga virtio-gpu-pci qxl-vga bochs-display)
-((${#CASES[@]})) || CASES=(watchdog vmware "${MATRIX[@]}")
+MATRIX=(std virtio-vga virtio-gpu-pci qxl-vga bochs-display ramfb)
+SPECIAL=(watchdog vmware login-fallback)
+((${#CASES[@]})) || CASES=("${SPECIAL[@]}" "${MATRIX[@]}")
 # Each boot's display: QEMU's options, one boot per |.
 gpu_of() {
     case $1 in
-        watchdog) echo "-vga std|-vga std" ;;
+        watchdog | login-fallback) echo "-vga std|-vga std" ;;
         vmware) echo "-vga none -device vmware-svga|-vga std" ;;
         std) echo "-vga std" ;;
         *) echo "-vga none -device $1" ;;
     esac
 }
 for c in "${CASES[@]}"; do
-    [[ " watchdog vmware ${MATRIX[*]} " == *" $c "* ]] ||
-        { echo "error: a case is one of watchdog vmware ${MATRIX[*]}, not '$c'" >&2; exit 2; }
+    [[ " ${SPECIAL[*]} ${MATRIX[*]} " == *" $c "* ]] ||
+        { echo "error: a case is one of ${SPECIAL[*]} ${MATRIX[*]}, not '$c'" >&2; exit 2; }
 done
 # A normal install takes about 100 s and a boot 30 to 80 s (run 47066123228).
 TIMEOUT=${GPU_E2E_TIMEOUT:-480}
 BOOT_TIMEOUT=${GPU_E2E_BOOT_TIMEOUT:-300}
 # A matrix case is one boot to the desktop: about 60 s.
 MATRIX_TIMEOUT=${GPU_E2E_MATRIX_TIMEOUT:-200}
-limit_of() { [[ $1 == vmware || $1 == watchdog ]] && echo "$BOOT_TIMEOUT" || echo "$MATRIX_TIMEOUT"; }
+limit_of() { [[ " ${SPECIAL[*]} " == *" $1 "* ]] && echo "$BOOT_TIMEOUT" || echo "$MATRIX_TIMEOUT"; }
 # The variable that sets a VM's limit, for the message when it is hit
 # (NAME: install, or CASE-bootN).
 limit_var_of() {
     case $1 in
         install) echo GPU_E2E_TIMEOUT ;;
-        vmware-* | watchdog-*) echo GPU_E2E_BOOT_TIMEOUT ;;
+        vmware-* | watchdog-* | login-fallback-*) echo GPU_E2E_BOOT_TIMEOUT ;;
         *) echo GPU_E2E_MATRIX_TIMEOUT ;;
     esac
 }
@@ -205,7 +222,15 @@ run_case() { # run_case CASE: its boots on its own layer; $WORK/result-CASE
             describe vmware-svga
             judge greeter-client-env check_greeter.py || ok=0
             judge desktop-client-env check_desktop.py || ok=0
-            outcome="fallback: vmwgfx refuses QEMU's device, the text login; boot 2 (standard VGA, the software set) drew"
+            # Boot 1's screen is described, not judged: vmwgfx took the
+            # firmware's framebuffer before it refused the device, so no
+            # framebuffer is left for any text to show (ADR 0050, open).
+            outcome="fallback: vmwgfx refuses QEMU's device and leaves no framebuffer: the text login runs on a dark screen; boot 2 (standard VGA, the software set) drew"
+            ;;
+        login-fallback)
+            judge text-login-greetd check_greeter.py --text-login || ok=0
+            judge text-login-watch check_greeter.py --text-login || ok=0
+            outcome="fallback: greetd failed, then a hung greeter: Simurvan's text login took tty1 both times"
             ;;
         watchdog)
             judge text-login check_greeter.py --text-login || ok=0

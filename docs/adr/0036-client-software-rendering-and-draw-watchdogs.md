@@ -252,3 +252,14 @@ switches (shell and greeter) are now read with `text()` in the root's
 Quickshell gives the windows their surfaces, so a switched-off shell or
 greeter never creates them, as point 9 says. Nothing changes without the
 files.
+
+## Amendment (2026-12-05): what doctor says, and the text login's screen
+
+ADR 0050 refines two points of this decision; nothing here is changed in
+place. Decision 7: `graphics` no longer says "drawn with the GPU" on a card
+Mesa has no 3D driver for (every QEMU display, the firmware's
+framebuffer); it says "drawn in software by the CPU", from machine.txt's
+new `render` line. Decision 4: the text login the watchdog gives is a
+clean screen that says why, names the GPU and how to report it, instead of
+the greeter's journal lines and agreety's `/etc/issue`; and a login screen
+that never comes up at all is caught outside the greeter, by a deadline.

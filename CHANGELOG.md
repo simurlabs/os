@@ -5,6 +5,20 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (release step R2 part 1: the safety net; ADR 0050)
+- A login on tty1 whatever stops the login screen: when greetd fails (Arch's start limit) its `OnFailure=` starts `simurvan-text-login.service`, and `simurvan-login-watch.service` gives the login screen 90 s from greetd's start before it does the same (a hung greeter, a hung greetd, a compositor stuck in the kernel). The text login stops greetd, sets tty1 back to text mode (the boot screen leaves it in graphics mode since ADR 0049) and shows agetty under a note that says why, names the GPU and how to report it (`/usr/share/simurvan/bin/login-fallback`).
+- greetd restarts with `RestartMode=direct` (systemd 254), so its `OnFailure=` fires once, when systemd gives up on it, instead of on every restart (each of which stopped the text login again until the text login's own start limit refused it, a black screen).
+- The greeter records each boot's login (`/run/simurvan/login/state`: graphical, or text and why); `simurvan doctor` warns after a text login, with the reason and where to report it.
+- `machine.txt` says per card how the desktop draws (`render`): in software (llvmpipe) on a driver Mesa has no 3D driver for (QEMU's displays, the firmware's framebuffer, ASPEED, Matrox, Hyper-V, VirtualBox's VBoxVGA) and on a virtio GPU without virgl, with the GPU otherwise.
+- ISO E2E `gpu` job: `ramfb` (no GPU at all: the firmware's framebuffer through simpledrm) joins the matrix, and a `login-fallback` case proves both ends (greetd failing, then a greeter that hangs) by the guest and by the screen's pixels. Every matrix case holds machine.txt's `render` line to Mesa's renderer on the card. About two minutes more (estimate).
+- `tests/login_fallback_test.sh` (CI, shell job).
+
+### Changed (ADR 0050)
+- doctor's `graphics` says "drawn in software by the CPU: bochs-drm has no 3D (Mesa's llvmpipe)" where that is so, instead of "drawn with the GPU".
+- The greeter's text login is a clean screen with why and how to report it; agreety's `/etc/issue`, which it expands only in part ("Arch Linux{PRETTY_NAME}"), is no longer shown.
+- The greeter waits at most 5 s for a Hyprland it killed, then gives the text login all the same.
+- `client-env --gpu` names a card with no PCI ids by its driver alone (`simple-framebuffer`, was `simple-framebuffer :`): such a machine's watchdog memory starts over once.
+
 ### Fixed
 - `packaging/repo-audit.sh table`: a fresh Arch container has no pacman keyring, so `pacman-key --lsign-key` failed (Packages #125's audit job red on main). The audit now makes the keyring (`pacman-key --init`) before it adds and trusts the key, and prints pacman-key's own output when a step fails. `tests/repo_audit_test.sh` holds the order.
 

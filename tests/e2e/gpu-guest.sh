@@ -4,8 +4,8 @@
 # started at every boot by gpu-e2e.service; `gpu-guest.sh --prep` runs
 # before greetd (gpu-e2e-prep.service) and lays down what the case needs
 # there. State lives in /var/log/e2e (@log); the case (vmware, watchdog,
-# or one of the GPU matrix: std, virtio-vga, virtio-gpu-pci, qxl-vga,
-# bochs-display) in /var/log/e2e/mode. Prints "E2E: PASS|FAIL <name>", then
+# login-fallback, or one of the GPU matrix: std, virtio-vga,
+# virtio-gpu-pci, qxl-vga, bochs-display, ramfb) in /var/log/e2e/mode. Prints "E2E: PASS|FAIL <name>", then
 # "E2E-STAGE-DONE <n>" or "E2E-RESULT PASS|FAIL". The runner
 # (gpu-x86_64.sh) takes the screens asked for with "E2E-SHOT <name>" and
 # judges their pixels; it types the password after "E2E-GREETER-READY" and
@@ -14,8 +14,10 @@
 #   matrix      one boot on that display device: the machine layer names
 #               its driver, no quirk; the greeter draws with the GPU path,
 #               its watchdog quiet; the password logs in; the shell's
-#               layers are up, its watchdog quiet; doctor says drawn with
-#               the GPU; Mesa's renderer on the card is reported (RENDERER)
+#               layers are up, its watchdog quiet; machine.txt said ahead
+#               that the card draws in software (ADR 0050) and Mesa's
+#               renderer on the card (RENDERER) is llvmpipe; doctor says
+#               drawn in software
 #   vmware 1    on QEMU's VMware SVGA: the device is there and Linux's
 #               vmwgfx refuses it (QEMU's device has no pitchlock), leaving
 #               no DRM device; the machine layer claims no vmwgfx quirk
@@ -32,6 +34,16 @@
 #               systemd's user manager has the set; Super+E opens Nautilus
 #               in software; so does D-Bus activation; doctor says the apps
 #               draw in software
+#   login-fallback 1
+#               greetd cannot start (its binary moved away by --prep):
+#               systemd gives up (start-limit-hit) and Simurvan's text
+#               login takes tty1 (OnFailure=), with why and how to report
+#               it on the screen; doctor says so (ADR 0050)
+#   login-fallback 2
+#               greetd is back; the greeter hangs (test-only file): the
+#               login watch's deadline (30 s for the test) passes, its
+#               journal line says so, greetd is stopped and the text login
+#               takes tty1
 #   watchdog 1  the greeter runs and shows nothing (test-only file): the
 #               text login on tty1 and the journal line naming the GPU
 #               within 30 s of greetd's start; the retry is remembered for
@@ -62,6 +74,10 @@ if [[ ${1:-} == --prep ]]; then
     if [[ $(cat "$STATE/mode") == watchdog && ! -e $STATE/stage ]]; then
         mkdir -p /etc/simurvan/e2e
         : >/etc/simurvan/e2e/greeter-draws-nothing
+    fi
+    # ADR 0050: greetd that cannot start, as a broken update could leave it.
+    if [[ $(cat "$STATE/mode") == login-fallback && ! -e $STATE/stage ]]; then
+        mv /usr/bin/greetd /usr/bin/greetd.e2e-off
     fi
     sync
     exit 0
@@ -165,10 +181,12 @@ doctor_graphics() { "$@" simurvan doctor 2>&1 | grep -A1 -E '^\[(.ok.|warn|FAIL)
 # function. A virtio GPU's function is bound by virtio-pci; virtio_gpu
 # drives the virtio device under it (checked apart below). Run
 # 47098594508: machine.txt "gpu card1 virtio-pci 0x1af4".
+# ramfb has no GPU at all: the firmware's framebuffer, driven by simpledrm
+# (platform driver simple-framebuffer).
 declare -A DRIVER=([std]=bochs-drm [bochs-display]=bochs-drm [virtio-vga]=virtio-pci
-    [virtio-gpu-pci]=virtio-pci [qxl-vga]=qxl)
+    [virtio-gpu-pci]=virtio-pci [qxl-vga]=qxl [ramfb]=simple-framebuffer)
 mode=$(cat "$STATE/mode" 2>/dev/null)
-[[ $mode == vmware || $mode == watchdog || -n ${DRIVER[$mode]:-} ]] ||
+[[ $mode == vmware || $mode == watchdog || $mode == login-fallback || -n ${DRIVER[$mode]:-} ]] ||
     { fail "case" "'$mode': gpu-e2e-prep found no simurvan.e2e.case"; finish; }
 stage=$(cat "$STATE/stage" 2>/dev/null || echo 1)
 echo "$stage" >"$STATE/stage.now"
@@ -253,12 +271,19 @@ if [[ -n ${DRIVER[$mode]:-} ]]; then
     sleep 2
     shot "desktop-$mode"
     d=$(doctor_graphics)
-    grep -q '^\[ ok \] graphics  *drawn with the GPU' <<<"$d" && pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
+    grep -q "^\[ ok \] graphics  *drawn in software by the CPU: $want has no 3D" <<<"$d" &&
+        pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
     # Mesa's renderer on the card, opened as Hyprland opens it (GBM, EGL,
     # OpenGL ES): Hyprland's own log does not name it.
     card=$(grep -m1 -oP '^gpu\t\Kcard[0-9]+' <<<"$m")
     r=$(python3 /root/e2e/gl_renderer.py "/dev/dri/${card:-card0}" 2>/dev/null)
     say "RENDERER $mode: $r on /dev/dri/${card:-card0}; GPU: $(gpu_line)"
+    # ADR 0050: what machine.txt said ahead (from the driver, the Rust
+    # table NO_3D and virtio's virgl bit) is what Mesa did.
+    said=$(grep -m1 -P "^render\t${card:-card0}\t" <<<"$m" | cut -f3)
+    [[ $said == software && $r == llvmpipe* ]] &&
+        pass "machine.txt said ${card:-card0} draws in software, and Mesa's renderer is llvmpipe" ||
+        fail "render said ahead" "machine.txt: '$said'; Mesa: '$r'"
     [[ $want == virtio-pci ]] && fallback_has_virtio_gpu
     finish
 fi
@@ -384,6 +409,66 @@ if [[ $mode == vmware ]]; then
     grep -q '^\[ ok \] graphics .*apps draw in software' <<<"$d" && pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
     r=$(LIBGL_ALWAYS_SOFTWARE=1 python3 /root/e2e/gl_renderer.py /dev/dri/card0 2>/dev/null)
     say "RENDERER vmware: the apps in software: Mesa with LIBGL_ALWAYS_SOFTWARE gives $r; Qt Quick's software backend; GTK's cairo"
+    finish
+fi
+
+# ----------------------------------------------------- login-fallback
+# ADR 0050: Simurvan's text login on tty1 (simurvan-text-login.service:
+# agetty with the reason and how to report it), each time judged by the
+# screen too (text-login-greetd, text-login-watch).
+text_login_up() {
+    systemctl is-active --quiet simurvan-text-login.service &&
+        [[ $(ps -o tty= -p "$(pgrep -x agetty | head -n1)" 2>/dev/null | tr -d ' ') == tty1 ]]
+}
+issue_says() { # issue_says WHY: the screen's text, as agetty shows it
+    local f=/run/simurvan/login/text-login.issue
+    grep -qxF "Why: $1 (GPU: $(gpu_line))" "$f" && grep -q '^Report it: log in, run simurvan doctor, send to github.com/simurlabs/os/issues$' "$f"
+}
+if [[ $mode == login-fallback && $stage == 1 ]]; then
+    if wait_for 90 text_login_up; then
+        pass "greetd could not start: Simurvan's text login took tty1"
+    else
+        fail "text login after greetd failed" "$(systemctl status greetd simurvan-text-login 2>&1 | tail -n 30)"
+    fi
+    r=$(systemctl show greetd -p Result --value)
+    [[ $r == start-limit-hit ]] && pass "systemd gave up on greetd ($r), and its OnFailure= started it" || fail "greetd's result" "$r"
+    issue_says "the login service (greetd) stopped: start-limit-hit" &&
+        pass "the screen says why, names the GPU and how to report it" || fail "issue file" "$(cat /run/simurvan/login/text-login.issue 2>&1)"
+    grep -qx $'login	text' /run/simurvan/login/state && pass "this boot's login is recorded: text" ||
+        fail "login state" "$(cat /run/simurvan/login/state 2>&1)"
+    d=$(doctor_graphics)
+    grep -q '^\[warn\] graphics .*fell back to the text login at this boot: the login service (greetd) stopped' <<<"$d" &&
+        pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
+    shot text-login-greetd
+    mv /usr/bin/greetd.e2e-off /usr/bin/greetd
+    mkdir -p /etc/simurvan/e2e /etc/systemd/system/simurvan-login-watch.service.d
+    : >/etc/simurvan/e2e/greeter-hangs
+    printf '[Service]\nEnvironment=SIMURVAN_LOGIN_DEADLINE=30\n' >/etc/systemd/system/simurvan-login-watch.service.d/e2e.conf
+    next 2
+fi
+if [[ $mode == login-fallback ]]; then
+    if wait_for 120 text_login_up; then
+        pass "the greeter hung: the text login took tty1"
+    else
+        fail "text login after the watch" "$(journalctl -b --no-pager -t simurvan-login -t simurvan-greeter 2>&1 | tail -n 20); $(systemctl status simurvan-login-watch 2>&1 | tail -n 10)"
+    fi
+    line=$(jline simurvan-login 'the login screen did not come up within 30 s')
+    [[ -n $line ]] && pass "the watch says so: $line" || fail "watch journal line" "$(journalctl -b --no-pager -t simurvan-login 2>&1)"
+    g0=$(systemctl show greetd -p ExecMainStartTimestampMonotonic --value)
+    t1=$(systemctl show simurvan-text-login -p ExecMainStartTimestampMonotonic --value)
+    if [[ -n $g0 && -n $t1 && $g0 != 0 && $t1 != 0 ]]; then
+        after=$(((t1 - g0) / 1000000))
+        ((after >= 30 && after <= 45)) && pass "the text login came $after s after greetd started (deadline 30 s)" ||
+            fail "the watch's timing" "$after s"
+    else
+        fail "the watch's timing" "greetd '$g0', text login '$t1'"
+    fi
+    ! systemctl is-active --quiet greetd && pass "greetd was stopped for it" || fail "greetd stopped" "$(systemctl is-active greetd)"
+    [[ -z $(greeter_hypr) ]] && pass "no greeter left on the display" || fail "greeter left" "$(pgrep -a -u greeter)"
+    issue_says "the login screen did not come up within 30 s" &&
+        pass "the screen says why and how to report it" || fail "issue file" "$(cat /run/simurvan/login/text-login.issue 2>&1)"
+    shot text-login-watch
+    rm -f /etc/simurvan/e2e/greeter-hangs /etc/systemd/system/simurvan-login-watch.service.d/e2e.conf
     finish
 fi
 

@@ -14,6 +14,12 @@
 # Every word of it, Hyprland's and Quickshell's output too, goes to the
 # journal: journalctl -t simurvan-greeter -t simurvan-greeter-hyprland
 # -t simurvan-greeter-qs.
+#
+# Its login is recorded for this boot (bin/login-fallback record, ADR
+# 0050): "graphical" once the login screen is on the screen, "text" with
+# the reason before the text login. simurvan-login-watch.service gives
+# that record 90 s; without it, the text login takes tty1 from outside.
+# The text login is a clean screen that says why and how to report it.
 set -u
 
 GREETER_HYPR=${SIMURVAN_GREETER_HYPR:-/usr/share/simurvan/greeter/hyprland.lua}
@@ -23,6 +29,9 @@ LIB=${SIMURVAN_GREETER_LIB:-/var/lib/simurvan/greeter}
 WAIT=${SIMURVAN_GREETER_WAIT:-20}
 JOURNAL=${SIMURVAN_JOURNAL:-systemd-cat}
 CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
+FALLBACK=${SIMURVAN_LOGIN_FALLBACK_CMD:-/usr/share/simurvan/bin/login-fallback}
+# Test-only switches (ADR 0036 decision 9), made by the ISO E2E only.
+E2E=${SIMURVAN_E2E_DIR:-/etc/simurvan/e2e}
 run=${XDG_RUNTIME_DIR:-/tmp}/simurvan-greeter
 mkdir -p -- "$run"
 rm -f -- "$run/failed" "$run/instance"
@@ -55,10 +64,20 @@ console_text() {
         org.freedesktop.login1.Session TakeControl b false >/dev/null 2>&1 || true
 }
 
+# The record of this boot's login (ADR 0050); never fatal.
+record() { "$FALLBACK" record "$@" || note "cannot record the login ($1) in /run/simurvan/login"; }
+
 text_login() {
     note "the graphical login could not start ($1); text login"
+    record text "$1"
     console_text
-    exec agreety --cmd "$SESSION"
+    # A clean screen: the reason, the GPU and how to report it, then the
+    # prompt. agreety prints /etc/issue on stdout (and only that; its
+    # prompts are on stderr), which it expands only in part (Arch's
+    # "\S{PRETTY_NAME}" shows as such), so the note stands in for it.
+    [[ -t 2 ]] && printf '\033[H\033[2J\033[3J' >&2
+    "$FALLBACK" note "$1" >&2 || exec agreety --cmd "$SESSION"
+    exec agreety --cmd "$SESSION" >/dev/null
 }
 
 # VMware's GPU (vmwgfx): Hyprland cannot show what GPU clients draw there
@@ -101,6 +120,12 @@ if [[ -n $kept ]]; then
 elif [[ -n $last ]]; then
     software=1 retry=1
     note "the graphical login drew nothing at its last start (GPU: $gpu); trying once more with software rendering"
+fi
+# Test-only (ADR 0050 E2E): a greeter that hangs before anything is on the
+# screen, for simurvan-login-watch.service to catch.
+if [[ -e $E2E/greeter-hangs ]]; then
+    note "test: $E2E/greeter-hangs: the greeter hangs"
+    exec sleep infinity
 fi
 # Read by client-env, which the greeter's Hyprland puts in front of qs:
 # only the greeter draws in software, never Hyprland itself.
@@ -149,6 +174,7 @@ if ((shown)); then
     elif ((!software)); then
         rm -f -- "$LIB/drew-nothing"
     fi
+    record graphical
     note "the login screen is on the screen ($took s after Hyprland started)" info
 elif kill -0 "$hypr" 2>/dev/null; then
     note "the graphical login drew nothing (GPU: $gpu)"
@@ -166,7 +192,13 @@ elif kill -0 "$hypr" 2>/dev/null; then
         sleep 0.5
     done
     kill -KILL "$hypr" 2>/dev/null
-    wait "$hypr" 2>/dev/null
+    # Bounded: a Hyprland stuck in the kernel (state D) outlives SIGKILL,
+    # and waiting for it would leave the person at nothing.
+    for _ in $(seq 1 10); do
+        kill -0 "$hypr" 2>/dev/null || break
+        sleep 0.5
+    done
+    kill -0 "$hypr" 2>/dev/null && note "Hyprland did not stop (stuck in the kernel?); text login all the same"
     text_login "nothing was drawn"
 fi
 

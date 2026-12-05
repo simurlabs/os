@@ -190,11 +190,14 @@ left (aquamarine #360).
   video **Virtio** with **3D acceleration**, display **Spice** with
   **OpenGL**.
 - **Without 3D:** QEMU's `-vga std`, `virtio-vga`, `virtio-gpu-pci`,
-  `qxl-vga` and `bochs-display` all work, with Mesa drawing through
+  `qxl-vga`, `bochs-display` and `ramfb` (no GPU at all: the firmware's
+  framebuffer, through simpledrm) all work, with Mesa drawing through
   llvmpipe on the CPU. This is the GPU matrix of the ISO E2E: on each one
   the login screen and the desktop are judged by their pixels, both
-  watchdogs stay quiet and doctor says "drawn with the GPU"
-  (`.github/workflows/iso-e2e.yml` job `gpu`, `tests/e2e/gpu-guest.sh`).
+  watchdogs stay quiet, `machine.txt` says ahead that the card draws in
+  software, Mesa's renderer is llvmpipe as it said, and doctor says
+  "drawn in software by the CPU" (ADR 0050;
+  `.github/workflows/iso-e2e.yml` job `gpu`, `tests/e2e/gpu-guest.sh`).
   It works but is slower; GitHub's runners have no GL, so the 3D path
   itself is not in CI.
 - **Not `-vga vmware` (`-device vmware-svga`).** QEMU's device has no
@@ -286,21 +289,27 @@ report's *stop* line holds the install back). The report's `gpu` line
 says what it found: one of the last two rows of the table above, or
 `none found` when there is no PCI display device. What the desktop does
 there is not known. If the login screen
-cannot draw, the watchdog gives the text login after 20 s.
+cannot draw, the watchdog gives the text login after 20 s; if it does not
+come up at all (greetd failing, a greeter or compositor that hangs), the
+login watch gives Simurvan's text login after 90 s (ADR 0050).
 
 ### Reading what happened
 
 ```sh
-cat /etc/simurvan/machine.txt           # GPU, driver, screens, quirks
+cat /etc/simurvan/machine.txt           # GPU, driver, how it draws (render), screens, quirks
+cat /run/simurvan/login/state           # this boot's login: graphical, or text and why
 /usr/share/simurvan/bin/client-env --print   # what the apps get
 /usr/share/simurvan/bin/client-env --gpu     # the GPU line the watchdogs key on
 simurvan doctor                          # check "graphics"
 journalctl -b -t simurvan-greeter -t simurvan-greeter-hyprland -t simurvan-greeter-qs
 journalctl -b -t simurvan-shell-watch -t simurvan-shell
+journalctl -b -t simurvan-login -u greetd -u simurvan-text-login
 ```
 
-`graphics` in doctor passes with "drawn with the GPU", or with "apps draw
-in software" on VMware. It warns when a watchdog found a screen that drew
+`graphics` in doctor passes with "drawn with the GPU", "drawn in software
+by the CPU" where Mesa has no 3D driver for the card, or "apps draw in
+software" on VMware. It warns when this boot ended at a text login (with
+why, and where to report it). It warns when a watchdog found a screen that drew
 nothing, and says how to try the GPU again:
 `sudo rm /var/lib/simurvan/greeter/software` for the login screen,
 `rm ~/.local/state/simurvan/shell-drew-nothing` for the shell.

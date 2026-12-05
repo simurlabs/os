@@ -58,3 +58,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0047](0047-brand-hardware-rows.md) | Brand hardware: what the table adds for makers' machines, and what it refuses | proposed (2026-12-05); ADR 0042 H4 |
 | [0048](0048-the-handoff-proven-before-it-is-built.md) | The handoff is proven by the screen before it is built: measured until every hop is, a check from then on | proposed (2026-12-05); ADR 0041 part 1 |
 | [0049](0049-the-handoffs-first-hops.md) | The handoff's first hops: Plymouth leaves its frame, greetd keeps graphics mode | proposed (2026-12-05); ADR 0041 part 2 (`adopt`, `leave` and the units' order next) |
+| [0050](0050-a-login-on-every-screen.md) | A login on every screen: software drawing said ahead, and a text login when the login screen cannot come up | proposed (2026-12-05); release step R2 part 1 (a later boot for a display left with no framebuffer, and GPUs below GLES 3.0, next) |

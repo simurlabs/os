@@ -364,19 +364,28 @@ unit_ok() { # unit_ok FILE
         key=${BASH_REMATCH[1]} val=${BASH_REMATCH[2]}
         [[ -n $val ]] || { echo "$f:$n: $key is empty"; return 1; }
         case $sec:$key in
-            Unit:Description | Unit:After | Unit:Before | Unit:Wants | Unit:ConditionPathExists) ;;
+            Unit:Description | Unit:After | Unit:Before | Unit:Wants | Unit:ConditionPathExists | Unit:Conflicts) ;;
             Service:Type | Service:ExecStart | Service:StandardOutput | Service:StandardError | Service:TimeoutStartSec | \
                 Service:Nice | Service:IOSchedulingClass | Service:RemainAfterExit) ;;
+            # The text login (ADR 0050): a getty of its own on tty1.
+            Service:ExecStartPre | Service:Restart | Service:RestartSec | Service:UtmpIdentifier | Service:StandardInput | \
+                Service:TTYPath | Service:TTYReset | Service:TTYVHangup | Service:TTYVTDisallocate | Service:IgnoreSIGPIPE | \
+                Service:SendSIGHUP) ;;
             Install:WantedBy | Timer:OnBootSec | Timer:OnUnitInactiveSec | Timer:AccuracySec) ;;
             *) echo "$f:$n: $key is not a key Simurvan's units use in [$sec]"; return 1 ;;
         esac
         case $key in
-            After | Before | Wants | WantedBy)
+            After | Before | Wants | WantedBy | Conflicts)
                 for u in $val; do
                     [[ $u =~ ^[A-Za-z0-9@_.-]+\.(service|target|timer|socket|mount)$ ]] || { echo "$f:$n: $u is not a unit name"; return 1; }
                 done ;;
             ExecStart) execs=$((execs + 1)); [[ $val =~ ^-?/ ]] || { echo "$f:$n: ExecStart needs an absolute path"; return 1; } ;;
-            Type) [[ $val =~ ^(oneshot|simple|exec|notify)$ ]] || { echo "$f:$n: Type=$val"; return 1; } ;;
+            ExecStartPre) [[ $val =~ ^-?/ ]] || { echo "$f:$n: ExecStartPre needs an absolute path"; return 1; } ;;
+            Type) [[ $val =~ ^(oneshot|simple|exec|notify|idle)$ ]] || { echo "$f:$n: Type=$val"; return 1; } ;;
+            Restart) [[ $val =~ ^(no|always|on-failure)$ ]] || { echo "$f:$n: Restart=$val"; return 1; } ;;
+            TTYReset | TTYVHangup | TTYVTDisallocate | IgnoreSIGPIPE | SendSIGHUP)
+                [[ $val =~ ^(yes|no)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            StandardInput) [[ $val =~ ^(null|tty)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             TimeoutStartSec | OnBootSec | OnUnitInactiveSec | AccuracySec)
                 [[ $val =~ ^[0-9]+(s|min|h)?$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             StandardOutput | StandardError) [[ $val =~ ^(journal|journal\+console|null|tty)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;

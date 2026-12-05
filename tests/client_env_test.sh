@@ -144,6 +144,12 @@ mkdir -p "$work/sys/class/drm/card1/device"
 echo 0x10de >"$work/sys/class/drm/card1/device/vendor"
 echo 0x2684 >"$work/sys/class/drm/card1/device/device"
 check "two GPUs, one without a driver" test "$(E client-env --gpu)" = "virtio-pci 0x1af4:0x1050, no driver 0x10de:0x2684"
+# The firmware's framebuffer (simpledrm, ADR 0050): a platform device
+# with no PCI ids, named by its driver alone.
+mkdir -p "$work/sys/class/drm/card2/device" "$work/sys/bus/platform/drivers/simple-framebuffer"
+ln -s "$work/sys/bus/platform/drivers/simple-framebuffer" "$work/sys/class/drm/card2/device/driver"
+check "the firmware's framebuffer, by its driver alone" \
+    test "$(E client-env --gpu)" = "virtio-pci 0x1af4:0x1050, no driver 0x10de:0x2684, simple-framebuffer"
 rm -rf "$work/sys"
 check "no GPU" test "$(E client-env --gpu)" = "none"
 

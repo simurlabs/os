@@ -697,11 +697,13 @@ jobs:
   gpu:
     # ADR 0036. One unattended install, then each case on its own
     # copy-on-write layer over that disk (gpu-x86_64.sh), two at a time,
-    # so no case reinstalls: the watchdog, the VMware fallback, and the GPU
-    # matrix (QEMU's std, virtio-vga, virtio-gpu-pci, qxl-vga and
-    # bochs-display), each screen judged by its pixels. Starts with the
+    # so no case reinstalls: the watchdog, the VMware fallback, the login's
+    # safety net (ADR 0050: greetd failing, a hung greeter), and the GPU
+    # matrix (QEMU's std, virtio-vga, virtio-gpu-pci, qxl-vga,
+    # bochs-display, and ramfb: the firmware's framebuffer alone), each
+    # screen judged by its pixels. Starts with the
     # other jobs as soon as the ISO is built and ends before the install
-    # job, so it adds nothing to the run: about 11 minutes (estimate).
+    # job, so it adds nothing to the run: about 13 minutes (estimate; the cases added by ADR 0050 add about two).
     name: "Login screen and desktop draw, or fall back (x86_64 UEFI VM)"
     needs: [iso, build]
     if: >-
@@ -746,15 +748,15 @@ jobs:
           run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
           github-token: ${{ github.token }}
       - name: Run the test
-        # An install (8 min at most), then nine boots two at a time, each
-        # with its own limit (gpu-x86_64.sh: 5 min for the watchdog's and
-        # VMware's, 200 s for a matrix case).
+        # An install (8 min at most), then twelve boots two at a time, each
+        # with its own limit (gpu-x86_64.sh: 5 min for the watchdog's,
+        # VMware's and the login fallback's, 200 s for a matrix case).
         timeout-minutes: 25
         env:
           # gpu-x86_64.sh refuses a name that is not one of its cases.
           GPU_CASES: ${{ inputs.gpu_cases }}
         run: |
-          read -r -a cases <<<"${GPU_CASES:-watchdog vmware std virtio-vga virtio-gpu-pci qxl-vga bochs-display}"
+          read -r -a cases <<<"${GPU_CASES:-watchdog vmware login-fallback std virtio-vga virtio-gpu-pci qxl-vga bochs-display ramfb}"
           bash tests/e2e/gpu-x86_64.sh iso-out/simurvan-*.iso /tmp/gpu-e2e "${cases[@]}"
       - if: always()
         uses: actions/upload-artifact@v4

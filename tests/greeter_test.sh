@@ -61,10 +61,13 @@ case $* in
 esac
 S
 printf '#!/bin/sh\nexit 0\n' >"$bin/qs"
+# agreety prints /etc/issue on stdout (ADR 0050: the greeter sends that
+# to /dev/null and prints its own note on stderr first).
 cat >"$bin/agreety" <<'S'
 #!/usr/bin/env bash
 echo "$*" >"$WORK/agreety-args"
 echo agreety >>"$WORK/order"
+echo 'Arch Linux{PRETTY_NAME} (tty1)'
 S
 # busctl (ADR 0049): the text login asks logind for tty1's text mode
 # first; BUSCTL_FAILS makes it fail (no logind, no session).
@@ -88,16 +91,19 @@ while (($#)); do
 done
 while IFS= read -r l; do echo "$tag: $l" >>"$WORK/journal"; done
 S
-# client-env from the checkout (installed 755; 644 here).
+# client-env and login-fallback from the checkout (installed 755; 644 here).
 printf '#!/bin/sh\nexec bash %q "$@"\n' "$CLIENT_ENV" >"$bin/client-env"
+printf '#!/bin/sh\nexec bash %q "$@"\n' "$ROOT/system/usr/share/simurvan/bin/login-fallback" >"$bin/login-fallback"
 chmod +x "$bin"/*
 
 run() { # run [VAR=value...]: the launcher with the stand-ins
     rm -f -- "$work/hyprland-args" "$work/agreety-args" "$work/hyprland-env" "$work/drawn" "$work/hyprland-stopped" "$work/journal" \
-        "$work/busctl-args" "$work/order"
+        "$work/busctl-args" "$work/order" "$work/login/state"
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" XDG_RUNTIME_DIR="$work/run" HOME=/ \
         SIMURVAN_SYS="$work/sys" SIMURVAN_GREETER_LIB="$work/lib" SIMURVAN_JOURNAL=journal \
-        SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" SIMURVAN_GREETER_WAIT=2 "$@" bash "$GREETER" 2>"$work/stderr"
+        SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" SIMURVAN_LOGIN_FALLBACK_CMD="$bin/login-fallback" \
+        SIMURVAN_LOGIN_RUN="$work/login" SIMURVAN_E2E_DIR="$work/e2e" SIMURVAN_GREETER_WAIT=2 "$@" bash "$GREETER" \
+        >"$work/stdout" 2>"$work/stderr"
 }
 gpu() { # gpu DRIVER VENDOR DEVICE: card0 of the fake machine
     rm -rf -- "$work/sys"
@@ -128,6 +134,8 @@ check "an ordinary GPU: nothing in software" no_env SIMURVAN_CLIENT_SOFTWARE
 check "the greeter has a home of its own, not /" in_env "HOME=$work/run/simurvan-greeter/home"
 check "and its caches under it" test -d "$work/run/simurvan-greeter/home/.cache"
 check "nothing remembered" test ! -e "$work/lib/drew-nothing" -a ! -e "$work/lib/software"
+state() { [[ $(tr '\t\n' '= ' <"$work/login/state" 2>/dev/null) == "$1" ]]; }
+check "this boot's login is recorded: graphical (ADR 0050)" state "login=graphical gpu=virtio-pci 0x1af4:0x1050 "
 
 # VMware's GPU (vmwgfx): the greeter draws in software, Hyprland does not.
 gpu vmwgfx 0x15ad 0x0405
@@ -143,6 +151,13 @@ run HYPR_RC=3
 check "Hyprland failing: the text login" text_login
 check "says why" grep -q 'Hyprland exited with 3' "$work/stderr"
 check "in the journal too" grep -q '^simurvan-greeter: the graphical login could not start (Hyprland exited with 3)' "$work/journal"
+# ADR 0050: the text login's screen says why, names the GPU and how to
+# report it, instead of agreety's half-expanded /etc/issue.
+check "recorded as a text login, with why" state "login=text reason=Hyprland exited with 3 gpu=virtio-pci 0x1af4:0x1050 "
+check "the screen says why and names the GPU" grep -qxF 'Why: Hyprland exited with 3 (GPU: virtio-pci 0x1af4:0x1050)' "$work/stderr"
+check "and how to report it, in one line" grep -qxF 'Report it: log in, run simurvan doctor, send to github.com/simurlabs/os/issues' "$work/stderr"
+check "agreety's issue line is not shown" bash -c '! grep -q PRETTY_NAME "$1/stdout" "$1/stderr"' _ "$work"
+check "no terminal escapes when it is no terminal" bash -c '! grep -q $'"'"'\033'"'"' "$1/stderr"' _ "$work"
 
 run HYPR_RC=3 BUSCTL_FAILS=1
 check "no logind to ask for text mode: still the text login" grep -qx -- '--cmd /usr/share/simurvan/bin/session' "$work/agreety-args"
@@ -197,6 +212,14 @@ mkdir -p "$work/ro" && chmod 555 "$work/ro"
 run HYPR_MODE=nothing SIMURVAN_GREETER_LIB="$work/ro/lib"
 check "an unwritable memory: still the text login" text_login
 chmod 755 "$work/ro"
+
+# A greeter that hangs (the ISO E2E's switch): no login recorded, which is
+# what simurvan-login-watch.service acts on.
+mkdir -p "$work/e2e" && : >"$work/e2e/greeter-hangs"
+timeout 3 bash -c "$(declare -f run); work=$work bin=$bin GREETER=$GREETER run" >/dev/null 2>&1
+check "a hanging greeter (test switch): it hangs, nothing recorded, no Hyprland" \
+    test $? -eq 124 -a ! -e "$work/login/state" -a ! -e "$work/hyprland-args"
+rm -rf -- "${work:?}/e2e"
 
 rm "$bin/qs"
 run

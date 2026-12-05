@@ -5,7 +5,12 @@
 //! - the login screen's watchdog (`/var/lib/simurvan/greeter`): a start
 //!   that drew nothing, and software rendering kept for a GPU;
 //! - the shell's watchdog (`~/.local/state/simurvan/shell-drew-nothing`):
-//!   a session whose rail and island did not show.
+//!   a session whose rail and island did not show;
+//! - how the desktop draws (`render` lines of `/etc/simurvan/machine.txt`,
+//!   ADR 0050): with the GPU, or in software where Mesa has no 3D driver
+//!   for the card (QEMU's displays, the firmware's framebuffer);
+//! - the login at this boot (`/run/simurvan/login/state`, ADR 0050): a
+//!   text login that took the place of the graphical one, and why.
 //!
 //! What a watchdog found is a warning: the machine works, but not the way
 //! it should with its GPU.
@@ -16,6 +21,35 @@ use std::path::{Path, PathBuf};
 const ID: &str = "graphics";
 const CLIENT_ENV: &str = "/etc/simurvan/client.env";
 const GREETER_LIB: &str = "/var/lib/simurvan/greeter";
+const MACHINE_TXT: &str = "/etc/simurvan/machine.txt";
+/// Written by /usr/share/simurvan/bin/login-fallback for this boot.
+const LOGIN_STATE: &str = "/run/simurvan/login/state";
+/// Where a fallback is reported; the text login names it too.
+const REPORT_URL: &str = "https://github.com/simurlabs/os/issues";
+
+/// The cards machine.txt says draw in software, by driver; `None` when
+/// a card draws with its GPU or machine.txt says nothing (older files).
+fn software_only(machine_txt: &str) -> Option<Vec<String>> {
+    let mut drivers = Vec::new();
+    let mut any = false;
+    for l in machine_txt.lines() {
+        let mut f = l.split('\t');
+        if f.next() != Some("render") {
+            continue;
+        }
+        any = true;
+        match (f.next(), f.next(), f.next()) {
+            (Some(_), Some("software"), Some(why)) => {
+                let d = why.split(" has no 3D").next().unwrap_or(why).to_owned();
+                if !drivers.contains(&d) {
+                    drivers.push(d);
+                }
+            }
+            _ => return None,
+        }
+    }
+    any.then_some(drivers)
+}
 
 /// The person's shell watchdog file, next to their config:
 /// `~/.config/simurvan/system.toml` gives `~/.local/state/simurvan/...`.
@@ -73,6 +107,19 @@ pub(crate) fn check(host: &Host) -> CheckResult {
         ));
     }
 
+    if let Some(state) = host.read(LOGIN_STATE)
+        && field(&state, "login") == "text"
+    {
+        found.push(format!(
+            "the login screen fell back to the text login at this boot: {} (GPU: {})",
+            field(&state, "reason"),
+            field(&state, "gpu")
+        ));
+        hints.push(format!(
+            "journalctl -b -t simurvan-greeter -t simurvan-login says why; please report it at {REPORT_URL} with this output"
+        ));
+    }
+
     if let Some(path) = shell_state(host.config_path.as_deref())
         && let Ok(text) = std::fs::read_to_string(&path)
     {
@@ -105,8 +152,15 @@ pub(crate) fn check(host: &Host) -> CheckResult {
     }
 
     if found.is_empty() {
+        let drawn = match host.read(MACHINE_TXT).as_deref().and_then(software_only) {
+            Some(d) => format!(
+                "drawn in software by the CPU: {} has no 3D (Mesa's llvmpipe)",
+                d.join(", ")
+            ),
+            None => "drawn with the GPU".to_owned(),
+        };
         let summary = if notes.is_empty() {
-            "drawn with the GPU".to_owned()
+            drawn
         } else {
             notes.join("; ")
         };
@@ -211,6 +265,58 @@ mod tests {
             assert!(r.summary.contains(want), "{result}: {r}");
             assert!(r.summary.contains("GPU: vmwgfx 0x15ad:0x0405"), "{r}");
         }
+    }
+
+    #[test]
+    fn software_drawing_is_said_from_machine_txt() {
+        let t = tempfile::tempdir().expect("tmp");
+        let m = "etc/simurvan/machine.txt";
+        write(
+            t.path(),
+            m,
+            "# Written\ngpu\tcard0\tbochs-drm\t0x1234\nrender\tcard0\tsoftware\tbochs-drm has no 3D driver: Mesa draws with llvmpipe (the CPU)\n",
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Pass, "{r}");
+        assert_eq!(
+            r.summary,
+            "drawn in software by the CPU: bochs-drm has no 3D (Mesa's llvmpipe)"
+        );
+        // One card with its GPU: drawn with the GPU.
+        write(
+            t.path(),
+            m,
+            "render\tcard0\tsoftware\tsimple-framebuffer has no 3D driver: x\nrender\tcard1\tgpu\tamdgpu\n",
+        );
+        assert_eq!(check(&host(t.path())).summary, "drawn with the GPU");
+        // A machine.txt from before ADR 0050 says nothing about it.
+        write(t.path(), m, "gpu\tcard0\ti915\t0x8086\n");
+        assert_eq!(check(&host(t.path())).summary, "drawn with the GPU");
+    }
+
+    #[test]
+    fn a_text_login_at_this_boot_is_a_warning_with_where_to_report() {
+        let t = tempfile::tempdir().expect("tmp");
+        write(
+            t.path(),
+            "run/simurvan/login/state",
+            "login\ttext\nreason\tthe login screen did not start within 90 s\ngpu\tnone\n",
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(
+            r.summary.contains(
+                "fell back to the text login at this boot: the login screen did not start within 90 s (GPU: none)"
+            ),
+            "{r}"
+        );
+        assert!(r.hint.contains(REPORT_URL), "{r}");
+        write(
+            t.path(),
+            "run/simurvan/login/state",
+            "login\tgraphical\ngpu\tnone\n",
+        );
+        assert_eq!(check(&host(t.path())).status, Status::Pass);
     }
 
     #[test]

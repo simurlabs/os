@@ -42,12 +42,16 @@ vars=()
 for k in "${order[@]}"; do vars+=("$k=${value[$k]}"); done
 
 gpu_line() {
-    local c drv line=
+    local c drv ids line=
     for c in "${SIMURVAN_SYS:-/sys}"/class/drm/card*; do
         [[ ${c##*/} == *-* || ! -e $c/device ]] && continue
         drv=$(readlink -- "$c/device/driver" 2>/dev/null)
         drv=${drv##*/}
-        line+="${line:+, }${drv:-no driver} $(cat -- "$c/device/vendor" 2>/dev/null):$(cat -- "$c/device/device" 2>/dev/null)"
+        # A PCI GPU by its ids; the firmware's framebuffer (simpledrm on
+        # simple-framebuffer, ADR 0050) has none, and is named alone.
+        ids=
+        [[ -r $c/device/vendor ]] && ids=" $(cat -- "$c/device/vendor" 2>/dev/null):$(cat -- "$c/device/device" 2>/dev/null)"
+        line+="${line:+, }${drv:-no driver}$ids"
     done
     printf '%s\n' "${line:-none}"
 }

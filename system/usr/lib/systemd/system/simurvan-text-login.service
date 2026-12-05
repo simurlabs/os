@@ -1,0 +1,27 @@
+# Simurvan's text login on tty1 (ADR 0050), in place of a login screen that
+# could not come up: started by greetd's OnFailure= (greetd itself failed,
+# such as five failed starts in 30 s) and by simurvan-login-watch.service
+# (no login on the screen within its deadline). It stops greetd, sets tty1
+# back to text mode (TTYReset=: the boot screen and greetd keep graphics
+# mode, ADR 0049), clears it and shows agetty with the reason and how to
+# report it above the prompt. The next boot tries the login screen again.
+[Unit]
+Description=Simurvan text login, in place of a login screen that could not start
+Conflicts=greetd.service getty@tty1.service
+After=greetd.service getty@tty1.service systemd-user-sessions.service plymouth-quit-wait.service
+
+[Service]
+Type=idle
+ExecStartPre=-/usr/share/simurvan/bin/login-fallback issue
+ExecStart=-/sbin/agetty --issue-file /run/simurvan/login/text-login.issue -o '-- \\u' - ${TERM}
+Restart=always
+RestartSec=0
+UtmpIdentifier=tty1
+StandardInput=tty
+StandardOutput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+IgnoreSIGPIPE=no
+SendSIGHUP=yes

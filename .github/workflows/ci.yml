@@ -54,6 +54,8 @@ jobs:
       - run: bash tests/installer_test.sh
       - run: bash tests/greeter_test.sh
       - run: bash tests/client_env_test.sh
+      # ADR 0050: the login's safety net (the text login, the login watch).
+      - run: bash tests/login_fallback_test.sh
       - run: bash tests/netcheck_test.sh
       # The live ISO's script= (every try logged, bounded) and the E2E's
       # own serial-log and server helpers.

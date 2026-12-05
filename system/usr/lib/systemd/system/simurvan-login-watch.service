@@ -1,0 +1,13 @@
+# The login screen's deadline (ADR 0050), outside the greeter it watches:
+# greetd wants it. When no login is recorded in /run/simurvan/login/state
+# within 90 s of greetd's start (bin/greeter records the graphical login once
+# it is on the screen, and its own text login), greetd still runs and nobody
+# is logged in, the text login takes tty1 (simurvan-text-login.service).
+# Type=exec: it never holds up the boot's jobs while it waits.
+[Unit]
+Description=Simurvan login watch: a login on tty1 within 90 s
+After=greetd.service
+
+[Service]
+Type=exec
+ExecStart=/usr/share/simurvan/bin/login-fallback watch
