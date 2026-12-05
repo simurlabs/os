@@ -125,6 +125,17 @@ fallback_options=(-S autodetect,kms -A simurvan-kms)
 /// later kernels add, as the live image's budget has.
 pub const FALLBACK_BUDGET: u64 = 80 << 20;
 
+/// [`FALLBACK_PRESET`]'s `default` entry as `mkinitcpio` options: on a
+/// machine with the processors for it, the installer builds it beside
+/// [`FALLBACK_BUILD`], each in its own process, instead of one after the
+/// other as `mkinitcpio -P` does (ADR 0051).
+pub const DEFAULT_BUILD: [&str; 4] = [
+    "-k",
+    "/boot/vmlinuz-linux",
+    "-g",
+    "/boot/initramfs-linux.img",
+];
+
 /// How [`converge`] builds the fallback image alone, with the options of
 /// [`FALLBACK_PRESET`]'s `fallback` entry. Not `mkinitcpio -p linux`: that
 /// writes the default image again too, and an update must leave the image
@@ -671,6 +682,44 @@ mod tests {
     use std::path::Path;
 
     const CMD: &str = "root=UUID=r rw rootflags=subvol=@ quiet splash";
+
+    #[test]
+    fn the_two_builds_are_the_presets_two_entries() {
+        // ADR 0051: the installer builds both images side by side from
+        // these; they must say what the preset says, and the preset must
+        // say nothing else mkinitcpio -P would apply.
+        let kver = FALLBACK_PRESET
+            .lines()
+            .find_map(|l| l.strip_prefix("ALL_kver="))
+            .map(|v| v.trim_matches('"'));
+        let image = |name: &str| {
+            FALLBACK_PRESET
+                .lines()
+                .find_map(|l| l.strip_prefix(&format!("{name}_image=")))
+                .map(|v| v.trim_matches('"').to_owned())
+        };
+        assert_eq!(Some(DEFAULT_BUILD[1]), kver);
+        assert_eq!(Some(FALLBACK_BUILD[1]), kver);
+        assert_eq!((DEFAULT_BUILD[0], DEFAULT_BUILD[2]), ("-k", "-g"));
+        assert_eq!((FALLBACK_BUILD[0], FALLBACK_BUILD[2]), ("-k", "-g"));
+        assert_eq!(image("default").as_deref(), Some(DEFAULT_BUILD[3]));
+        assert_eq!(image("fallback").as_deref(), Some(FALLBACK_BUILD[3]));
+        assert!(FALLBACK_PRESET.contains("PRESETS=('default' 'fallback')"));
+        for other in [
+            "default_options",
+            "ALL_config",
+            "ALL_microcode",
+            "_config=",
+            "_uki=",
+            "_efi_image",
+        ] {
+            assert!(!FALLBACK_PRESET.contains(other), "{other}");
+        }
+        assert!(FALLBACK_PRESET.contains(&format!(
+            "fallback_options=({})",
+            FALLBACK_BUILD[4..].join(" ")
+        )));
+    }
 
     fn machine(r: &Path, s: Script) -> Machine<Script> {
         Machine {
