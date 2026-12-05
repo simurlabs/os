@@ -275,9 +275,10 @@ case $op in
              [[ $p == "${FAKE_MISSING:-none}" ]] && { echo "error: target not found: $p" >&2; exit 1; }
          done
          for p in "${pkgs[@]}"; do
-             read -r n v r _ _ < <(info "$p")
+             read -r n v r d _ < <(info "$p")
              case $fmt in
-                 %r) echo "$r" ;;
+                 # the real -Sp lists the dependencies too, theirs first
+                 %r) [[ $d != - ]] && echo extra; echo "$r" ;;
                  *) echo "$n $v $n-$v-x86_64.pkg.tar.zst" ;;
              esac
          done ;;
