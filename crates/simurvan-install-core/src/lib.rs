@@ -26,6 +26,8 @@
 //! * [`wifi`]: join a Wi-Fi network through iwd (D-Bus), for the new system.
 //! * [`events`]: the install as a checked sequence of JSON events, for
 //!   the journal, the new system and a test VM (ADR 0027).
+//! * [`timing`]: where an install's time went, step by step, and what the
+//!   person waited, on a monotonic clock (ADR 0039, ADR 0051).
 //! * [`steps`]: the install itself, step by step through
 //!   [`simurvan_system::Exec`], so every step is tested against a script of
 //!   expected commands. Limine goes in through [`simurvan_system::limine`],
@@ -49,6 +51,7 @@ pub mod preflight;
 pub mod regions;
 pub mod rescue;
 pub mod steps;
+pub mod timing;
 pub mod wifi;
 
 #[cfg(test)]

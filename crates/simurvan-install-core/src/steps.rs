@@ -758,6 +758,12 @@ fn unpack<E: Exec>(
     use std::sync::atomic::{AtomicBool, Ordering};
     let dir = f.dir();
     let view = live_view(m, env, f);
+    // ADR 0051: the new system's pacman keyring is made beside the archive
+    // by the live system's pacman-key, the way pacstrap -K makes it, and
+    // kept only when [`keyring_beside_ok`] proves it is the one the new
+    // system's own pacman-key would have made.
+    let keyring_status = keyring_status_path(env);
+    let _ = std::fs::remove_file(m.path(&keyring_status));
     let live = view
         .as_ref()
         .map_or_else(|| m.root.clone(), |at| m.path(at));
@@ -779,7 +785,15 @@ fn unpack<E: Exec>(
                 cancel,
             )
         });
-        let tars = unpack_archives(m, mnt, &dir, ROOT_TAR, BOOT_TAR, ZSTD_LONG);
+        let tars = unpack_archives(
+            m,
+            mnt,
+            &dir,
+            ROOT_TAR,
+            BOOT_TAR,
+            ZSTD_LONG,
+            Some(&keyring_status),
+        );
         if tars.is_err() {
             cancel.store(true, Ordering::Relaxed);
         }
@@ -812,13 +826,158 @@ fn unpack<E: Exec>(
             message: format!("/etc/pacman.d/mirrorlist: {e}"),
         })?;
     write(m, env, STEPS[6], "/etc/pacman.d/mirrorlist", &ml)?;
-    chroot(m, env, STEPS[6], &["pacman-key", "--init"])?;
-    chroot(m, env, STEPS[6], &["pacman-key", "--populate"])?;
+    match keyring_beside_ok(m, mnt, &keyring_status) {
+        Ok(()) => progress(Event::Note(
+            "the pacman keyring was made beside the archive (ADR 0051)".into(),
+        )),
+        Err(why) => {
+            // Made again in the new system, as before ADR 0051: whatever
+            // the live system's pacman-key left is not kept.
+            progress(Event::Note(format!(
+                "the pacman keyring is made in the new system: {why}"
+            )));
+            let gnupg = m.path(&format!("{mnt}{GNUPG}"));
+            if gnupg.exists() {
+                std::fs::remove_dir_all(&gnupg).map_err(|e| Error::Step {
+                    step: STEPS[6],
+                    message: format!("{}: {e}", gnupg.display()),
+                })?;
+            }
+            chroot(m, env, STEPS[6], &["pacman-key", "--init"])?;
+            chroot(m, env, STEPS[6], &["pacman-key", "--populate"])?;
+        }
+    }
     chroot(m, env, STEPS[6], &["systemd-machine-id-setup"])?;
     Ok(())
 }
 
+/// The new system's pacman keyring, under its root.
+const GNUPG: &str = "/etc/pacman.d/gnupg";
+/// Where pacman-key reads the keyrings it populates from.
+const KEYRINGS: &str = "/usr/share/pacman/keyrings";
+/// The packages whose files make the keyring: the keys themselves, and the
+/// programs that write it.
+const KEYRING_PACKAGES: [&str; 2] = ["pacman", "gnupg"];
+
+/// The file the keyring made beside the archive leaves its exit status in
+/// (ADR 0051), on the live system; its output goes to the same path with
+/// `.log`.
+fn keyring_status_path(env: &Env) -> String {
+    format!("{}/keyring.status", env.work.to_string_lossy())
+}
+
+/// Whether the keyring the live system's pacman-key made in `mnt` beside
+/// the archive (ADR 0051) is the one the new system's own would have made:
+/// it finished without an error, both systems hold the same keyrings byte
+/// for byte (the files pacman-key populates from), and the same pacman and
+/// gnupg (the programs that wrote it). Says why not, otherwise.
+fn keyring_beside_ok<E: Exec>(m: &Machine<E>, mnt: &str, status: &str) -> Result<(), String> {
+    match std::fs::read_to_string(m.path(status)) {
+        Ok(s) if s.trim() == "0" => {}
+        Ok(s) => {
+            let log = std::fs::read_to_string(m.path(&format!("{status}.log"))).unwrap_or_default();
+            return Err(format!(
+                "pacman-key beside the archive ended with {} ({})",
+                s.trim(),
+                first_line(log.lines().last().unwrap_or("no output"))
+            ));
+        }
+        Err(_) => return Err("pacman-key beside the archive did not finish".into()),
+    }
+    if !m.path(&format!("{mnt}{GNUPG}/pubring.gpg")).is_file()
+        && !m.path(&format!("{mnt}{GNUPG}/pubring.kbx")).is_file()
+    {
+        return Err(format!("no keyring in {mnt}{GNUPG}"));
+    }
+    let live = keyring_files(&m.path(KEYRINGS));
+    if live.is_empty() {
+        return Err(format!("no keyrings in the live system's {KEYRINGS}"));
+    }
+    if live != keyring_files(&m.path(&format!("{mnt}{KEYRINGS}"))) {
+        return Err(format!(
+            "the new system's {KEYRINGS} differs from the live system's"
+        ));
+    }
+    let mut args = vec!["-Q"];
+    args.extend(KEYRING_PACKAGES);
+    let here = m.exec.output("pacman", &args).unwrap_or_default();
+    let db = format!("{mnt}/var/lib/pacman");
+    let mut targs = vec!["--dbpath", db.as_str(), "-Q"];
+    targs.extend(KEYRING_PACKAGES);
+    let there = m.exec.output("pacman", &targs).unwrap_or_default();
+    let versions = |out: &str| {
+        let mut v: Vec<String> = out.lines().map(|l| l.trim().to_owned()).collect();
+        v.retain(|l| !l.is_empty());
+        v.sort();
+        v
+    };
+    let (here, there) = (versions(&here), versions(&there));
+    if here.len() != KEYRING_PACKAGES.len() || here != there {
+        return Err(format!(
+            "the live system has {}, the new system {}",
+            if here.is_empty() {
+                "?".into()
+            } else {
+                here.join(", ")
+            },
+            if there.is_empty() {
+                "?".into()
+            } else {
+                there.join(", ")
+            }
+        ));
+    }
+    Ok(())
+}
+
+/// The files of a keyrings directory with their bytes, by name.
+fn keyring_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, Vec<u8>)> = rd
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| {
+            let bytes = std::fs::read(e.path()).ok()?;
+            Some((e.file_name().to_string_lossy().into_owned(), bytes))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// tar as the root archive is unpacked: owners, modes, ACLs and extended
+/// attributes as built, each file's name printed (the details view).
+const ROOT_TAR_X: &str = "tar -xvpf - --xattrs --xattrs-include='*' --acls --numeric-owner";
+
+/// The start of the root archive's command (ADR 0051): with a status file
+/// in `$3`, the keyring is made in the background, in `$2`'s
+/// `/etc/pacman.d/gnupg`; `wait` at the end of the command lets it finish
+/// before the step goes on.
+const KEYRING_BESIDE: &str = "if [ -n \"$3\" ]; then ( g=\"$2/etc/pacman.d/gnupg\"; \
+{ install -d -m 755 \"$g\" && pacman-key --gpgdir \"$g\" --init && pacman-key --gpgdir \"$g\" --populate; } >\"$3.log\" 2>&1; \
+k=$?; gpgconf --homedir \"$g\" --kill all >/dev/null 2>&1; echo \"$k\" >\"$3\" ) & fi; ";
+
+/// The root archive's command for `bash -o pipefail -c` (`$1` the
+/// archive, `$2` the new system, `$3` the keyring's status file or empty):
+/// its exit is the unpacking's alone (ADR 0051).
+fn root_archive_command(long: &str) -> String {
+    format!(
+        "{KEYRING_BESIDE}zstd -dc {long} -- \"$1\" | {ROOT_TAR_X} -C \"$2\"; r=$?; wait; exit \"$r\""
+    )
+}
+
 /// The image's two archives: the root, then `/boot` onto the ESP.
+///
+/// With `keyring` (ADR 0051), the new system's pacman keyring is made
+/// while the root archive unpacks, by the live system's pacman-key (as
+/// pacstrap -K does), in `mnt`'s `/etc/pacman.d/gnupg`, which the archive
+/// never holds (iso/image-lib.sh prunes it); its exit status goes to the
+/// file `keyring` names, its output to that file with `.log`, and its
+/// gpg-agent is stopped when it ends. Only the archive's own result
+/// decides this command's: the keyring is judged after it
+/// ([`keyring_beside_ok`]).
 fn unpack_archives<E: Exec>(
     m: &Machine<E>,
     mnt: &str,
@@ -826,10 +985,9 @@ fn unpack_archives<E: Exec>(
     root_tar: &str,
     boot_tar: &str,
     long: &str,
+    keyring: Option<&str>,
 ) -> Result<(), Error> {
-    let root_cmd = format!(
-        "zstd -dc {long} -- \"$1\" | tar -xvpf - --xattrs --xattrs-include='*' --acls --numeric-owner -C \"$2\""
-    );
+    let root_cmd = root_archive_command(long);
     run(
         m,
         STEPS[6],
@@ -842,6 +1000,7 @@ fn unpack_archives<E: Exec>(
             "simurvan-image",
             &dir.join(root_tar).to_string_lossy(),
             mnt,
+            keyring.unwrap_or(""),
         ],
     )?;
     // FAT keeps no owners or modes: the ESP's own mount options decide.
@@ -1103,12 +1262,25 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
 /// Touches nothing outside the installer's mount point.
 pub fn release_previous<E: Exec>(m: &Machine<E>, env: &Env) {
     let mnt = env.mnt.as_str();
+    // The keyring an earlier run made beside the archive (ADR 0051): its
+    // pacman-key first, so it starts no gpg after the line below.
+    let _ = m.exec.output(
+        "pkill",
+        &[
+            "-f",
+            &format!("pacman-key --gpgdir {mnt}/etc/pacman.d/gnupg"),
+        ],
+    );
     let _ = m.exec.output(
         "pkill",
         &[
             "-f",
             &format!("gpg-agent.*--homedir {mnt}/etc/pacman.d/gnupg"),
         ],
+    );
+    let _ = m.exec.output(
+        "pkill",
+        &["-f", &format!("gpg .*--homedir {mnt}/etc/pacman.d/gnupg")],
     );
     // An earlier run's image unpacking (ADR 0027): its tar still writes
     // into the mount point; zstd then ends on the broken pipe.
@@ -1951,8 +2123,9 @@ fn install_steps<E: Exec>(
         &hooks(a.encrypt),
     )?;
     // A fallback image beside the autodetected one (ADR 0035): every
-    // storage and input driver, only this machine's GPU drivers. Built by
-    // `mkinitcpio -P` in step 9, with the simurvan package's simurvan-kms
+    // storage and input driver, only this machine's GPU drivers. Built in
+    // step 9 (ADR 0051: side by side with the default image, or
+    // `mkinitcpio -P`), with the simurvan package's simurvan-kms
     // hook; Limine gets its entry in step 10.
     write(
         m,
@@ -2265,11 +2438,14 @@ fn install_steps<E: Exec>(
         ],
     )?;
     // The initramfs, with the keymap, Plymouth and Simurvan's boot screen
-    // and, for an encrypted root, sd-encrypt (ADR 0023, 0024).
-    // `mkinitcpio -P`, the preset's two images one after the other: built
-    // side by side they were not measurably faster on the CI runners' two
-    // vCPUs (ADR 0039).
-    chroot(m, env, STEPS[9], &["mkinitcpio", "-P"])?;
+    // and, for an encrypted root, sd-encrypt (ADR 0023, 0024): the
+    // preset's two images, side by side on a machine with the processors
+    // and memory for it (ADR 0051), else `mkinitcpio -P`, one after the
+    // other (ADR 0039: no gain on two processors).
+    let (images, how) = boot_images_command(m);
+    progress(Event::Note(format!("the boot images: {how} (ADR 0051)")));
+    let images: Vec<&str> = images.iter().map(String::as_str).collect();
+    chroot(m, env, STEPS[9], &images)?;
     if a.encrypt {
         keyboard_in_images(m, env, &keyboard)?;
     }
@@ -2403,6 +2579,49 @@ fn install_steps<E: Exec>(
     run(m, STEPS[11], "sync", &[])?;
     progress(Event::Done(11));
     Ok(())
+}
+
+/// The processors from which the preset's two boot images are built side
+/// by side (ADR 0051). Each mkinitcpio is mostly one process at a time
+/// (bash, module and firmware copies, then zstd), so two need two
+/// processors besides the rest of the machine; on two vCPUs side by side
+/// was measured as no gain (ADR 0039).
+pub const BOOT_IMAGES_SIDE_BY_SIDE_CPUS: usize = 4;
+/// And the memory available (KiB): each build stages its image in the
+/// chroot's /tmp (RAM), the fallback with every storage and input driver
+/// (about 66 MiB compressed, ADR 0035); 2 GiB leaves several times what
+/// both stage together.
+pub const BOOT_IMAGES_SIDE_BY_SIDE_KIB: u64 = 2 << 20;
+
+/// Step 9's boot images (Add Simurvan), as the command arch-chroot runs
+/// (ADR 0051): the
+/// preset's two images in two mkinitcpio at once, with exactly the
+/// preset's options ([`simurvan_system::state::DEFAULT_BUILD`],
+/// [`simurvan_system::state::FALLBACK_BUILD`]), both of which must
+/// succeed; or `mkinitcpio -P` on a machine with fewer than
+/// [`BOOT_IMAGES_SIDE_BY_SIDE_CPUS`] processors online or less than
+/// [`BOOT_IMAGES_SIDE_BY_SIDE_KIB`] available, or whose memory cannot be
+/// read. Read from the live system: the machine being installed.
+/// Also says which, and on what.
+fn boot_images_command<E: Exec>(m: &Machine<E>) -> (Vec<String>, String) {
+    let cpus = crate::timing::online_cpus(&m.root);
+    let mem = crate::timing::mem_available_kib(&m.root).unwrap_or(0);
+    let on = format!("{cpus} processors, {} MiB available", mem >> 10);
+    if cpus < BOOT_IMAGES_SIDE_BY_SIDE_CPUS || mem < BOOT_IMAGES_SIDE_BY_SIDE_KIB {
+        return (
+            vec!["mkinitcpio".into(), "-P".into()],
+            format!("one after the other ({on})"),
+        );
+    }
+    let both = format!(
+        "mkinitcpio {} & d=$!; mkinitcpio {}; f=$?; wait \"$d\"; d=$?; [ \"$d\" -eq 0 ] && [ \"$f\" -eq 0 ]",
+        simurvan_system::state::DEFAULT_BUILD.join(" "),
+        simurvan_system::state::FALLBACK_BUILD.join(" ")
+    );
+    (
+        vec!["bash".into(), "-c".into(), both],
+        format!("side by side ({on})"),
+    )
 }
 
 /// The new system's file systems must still be where step 4 mounted them
@@ -3314,14 +3533,64 @@ mod install_tests {
         );
     }
 
+    /// How the keyring made beside the archive ends, in [`image_install`]
+    /// (ADR 0051).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Keyring {
+        /// Nothing is written: the status file never appears.
+        Untouched,
+        /// pacman-key finished, the keyrings and programs are the same.
+        Kept,
+        /// pacman-key failed.
+        Failed,
+        /// The new system's keyrings differ from the live system's.
+        OtherKeyrings,
+        /// The new system's gnupg is another version.
+        OtherGnupg,
+    }
+
     /// An install from the image on the medium; with `view`, the shared
     /// file is only in the live image's own mount. The commands run.
-    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
     fn image_install(view: bool) -> Vec<String> {
+        image_install_with(view, Keyring::Untouched).0
+    }
+
+    /// [`image_install`], the keyring beside the archive ending as `k`;
+    /// with the events.
+    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
+    fn image_install_with(view: bool, k: Keyring) -> (Vec<String>, Vec<Event>) {
         let Ok(t) = tempfile::tempdir() else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         setup(t.path());
+        // The keyrings pacman-key reads, live and (unpacked) new.
+        let w = |rel: &str, b: &[u8]| {
+            let p = t.path().join(rel);
+            assert!(std::fs::create_dir_all(p.parent().unwrap_or(t.path())).is_ok());
+            assert!(std::fs::write(p, b).is_ok());
+        };
+        w("usr/share/pacman/keyrings/archlinux.gpg", b"arch keys");
+        w("usr/share/pacman/keyrings/archlinux-trusted", b"trusted");
+        if k != Keyring::Untouched {
+            let other = if k == Keyring::OtherKeyrings {
+                b"older keys".as_slice()
+            } else {
+                b"arch keys".as_slice()
+            };
+            w("mnt/usr/share/pacman/keyrings/archlinux.gpg", other);
+            w(
+                "mnt/usr/share/pacman/keyrings/archlinux-trusted",
+                b"trusted",
+            );
+        }
+        // What pacman-key beside the archive leaves, when the root
+        // archive's command runs.
+        let root = t.path().to_owned();
+        let status = match k {
+            Keyring::Untouched => None,
+            Keyring::Failed => Some("1\n"),
+            _ => Some("0\n"),
+        };
         let fw = vec![3u8; 20000];
         let live_fw = t.path().join(if view {
             "tmp/simurvan-install/live-root/usr/lib/firmware/a.bin"
@@ -3365,12 +3634,37 @@ mod install_tests {
         assert!(std::fs::create_dir_all(key.parent().unwrap_or(t.path())).is_ok());
         assert!(std::fs::write(&key, b"key").is_ok());
         let Some(c) = confirmed() else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
-        let mut exec = script().ok(
-            "gpgv",
-            "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
-        );
+        let mut exec = script()
+            .ok(
+                "gpgv",
+                "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
+            )
+            .ok("pacman -Q pacman gnupg", "pacman 7.1.0-1\ngnupg 2.4.9-1\n")
+            .ok(
+                "pacman --dbpath /mnt/var/lib/pacman -Q pacman gnupg",
+                if k == Keyring::OtherGnupg {
+                    "pacman 7.1.0-1\ngnupg 2.4.8-2\n"
+                } else {
+                    "gnupg 2.4.9-1\npacman 7.1.0-1\n"
+                },
+            );
+        if let Some(st) = status {
+            exec = exec.effect("bash -o pipefail -c if [ -n", move || {
+                let g = root.join("mnt/etc/pacman.d/gnupg");
+                let _ = std::fs::create_dir_all(&g);
+                let _ = std::fs::write(g.join("pubring.gpg"), "keys");
+                let _ = std::fs::write(g.join("trustdb.gpg"), "trust");
+                let s = root.join("tmp/simurvan-install/keyring.status");
+                let _ = std::fs::create_dir_all(s.parent().unwrap_or(&root));
+                let _ = std::fs::write(&s, st);
+                let _ = std::fs::write(
+                    root.join("tmp/simurvan-install/keyring.status.log"),
+                    "==> ERROR: gpg failed\n",
+                );
+            });
+        }
         if view {
             exec = exec.ok(
                 "findmnt -n -o FSTYPE --mountpoint /tmp/simurvan-install/live-root",
@@ -3408,10 +3702,50 @@ mod install_tests {
             seen.iter().any(|c| c.contains("boot.tar.zst /mnt/boot")),
             "{seen:?}"
         );
+        // ADR 0051: the keyring is made beside the root archive, in the new
+        // system's /etc/pacman.d/gnupg, its status in the scratch space.
+        let root_cmd = seen
+            .iter()
+            .find(|c| c.starts_with("bash -o pipefail -c if [ -n"))
+            .cloned()
+            .unwrap_or_default();
         assert!(
-            pos("arch-chroot /mnt pacman-key --init")
-                < pos("arch-chroot /mnt pacman-key --populate")
+            root_cmd.contains(KEYRING_BESIDE)
+                && root_cmd.contains("; r=$?; wait; exit \"$r\"")
+                && root_cmd.ends_with(
+                    "/run/archiso/bootmnt/simurvan/image/root.tar.zst /mnt /tmp/simurvan-install/keyring.status"
+                ),
+            "{root_cmd}"
         );
+        let in_chroot = pos("arch-chroot /mnt pacman-key --init");
+        if k == Keyring::Kept {
+            assert!(
+                !seen
+                    .iter()
+                    .any(|c| c.starts_with("arch-chroot /mnt pacman-key")),
+                "{seen:?}"
+            );
+            assert!(
+                t.path()
+                    .join("mnt/etc/pacman.d/gnupg/pubring.gpg")
+                    .is_file()
+            );
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e, Event::Note(n) if n.contains("made beside the archive"))),
+                "{events:?}"
+            );
+        } else {
+            assert!(in_chroot.is_some(), "{seen:?}");
+            assert!(in_chroot < pos("arch-chroot /mnt pacman-key --populate"));
+            // Whatever the live system's pacman-key left is gone first.
+            assert!(!t.path().join("mnt/etc/pacman.d/gnupg/pubring.gpg").exists());
+            assert!(
+                events.iter().any(|e| matches!(e, Event::Note(n) if n.starts_with("the pacman keyring is made in the new system: "))),
+                "{events:?}"
+            );
+        }
         assert!(pos("arch-chroot /mnt systemd-machine-id-setup") < pos("genfstab"));
         assert_eq!(
             std::fs::read(t.path().join("mnt/usr/lib/firmware/a.bin")).unwrap_or_default(),
@@ -3445,7 +3779,264 @@ mod install_tests {
             !seen.iter().any(|c| c.starts_with("pacman -Sp")),
             "{seen:?}"
         );
-        seen
+        (seen, events)
+    }
+
+    fn keyring_note(events: &[Event]) -> String {
+        events
+            .iter()
+            .find_map(|e| match e {
+                Event::Note(n) if n.contains("pacman keyring") => Some(n.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// ADR 0051: the keyring made beside the archive is kept only when it
+    /// finished and both systems have the same keyrings and programs;
+    /// otherwise it is made again in the new system, as before.
+    /// ADR 0051: the root archive's real command, run by bash with real
+    /// zstd and tar and a stand-in pacman-key and gpgconf: the keyring is
+    /// made in the new system's /etc/pacman.d/gnupg while tar unpacks, its
+    /// agent stopped, its status written; the command's exit is tar's
+    /// alone, and without a status file no keyring is made.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "four runs of one command")]
+    fn the_root_archive_and_the_keyring_beside_it_really_run() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let have = |p: &str| {
+            Command::new(p)
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        };
+        if !have("zstd") || !have("tar") || !have("bash") {
+            eprintln!("zstd, tar or bash missing: not run");
+            return;
+        }
+        let Ok(t) = tempfile::tempdir() else { return };
+        let d = t.path();
+        let w = |rel: &str, b: &str| {
+            let p = d.join(rel);
+            assert!(std::fs::create_dir_all(p.parent().unwrap_or(d)).is_ok());
+            assert!(std::fs::write(p, b).is_ok());
+        };
+        w("tree/etc/pacman.d/mirrorlist", "Server = x\n");
+        w("tree/usr/bin/tool", "tool\n");
+        assert!(
+            std::fs::set_permissions(d.join("tree/etc"), std::fs::Permissions::from_mode(0o755))
+                .is_ok()
+        );
+        let tar = d.join("root.tar.zst");
+        let made = Command::new("bash")
+            .args([
+                "-o",
+                "pipefail",
+                "-c",
+                "tar --numeric-owner -C \"$1\" -cf - . | zstd -q --long=27 -o \"$2\"",
+                "x",
+            ])
+            .arg(d.join("tree"))
+            .arg(&tar)
+            .status();
+        assert!(made.is_ok_and(|s| s.success()));
+        // pacman-key and gpgconf as stand-ins: what they were asked, and
+        // the keyring pacman-key writes (slowly, so tar runs beside it).
+        w(
+            "bin/pacman-key",
+            "#!/bin/sh\necho \"pacman-key $*\" >>\"$CALLS\"\n[ \"$FAIL\" = 1 ] && { echo 'ERROR: no keys' >&2; exit 4; }\nsleep 0.2\ncase \"$3\" in --init) echo k >\"$2/pubring.gpg\" ;; --populate) echo t >\"$2/trustdb.gpg\" ;; esac\n",
+        );
+        w(
+            "bin/gpgconf",
+            "#!/bin/sh\necho \"gpgconf $*\" >>\"$CALLS\"\n",
+        );
+        for b in ["pacman-key", "gpgconf"] {
+            assert!(
+                std::fs::set_permissions(
+                    d.join("bin").join(b),
+                    std::fs::Permissions::from_mode(0o755)
+                )
+                .is_ok()
+            );
+        }
+        let path = format!(
+            "{}:{}",
+            d.join("bin").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let run = |n: &str, archive: &Path, status: &str, fail: bool| {
+            let mnt = d.join(n);
+            assert!(std::fs::create_dir_all(&mnt).is_ok());
+            let calls = d.join(format!("{n}.calls"));
+            let st = Command::new("bash")
+                .args([
+                    "-o",
+                    "pipefail",
+                    "-c",
+                    &root_archive_command("--long=27"),
+                    "simurvan-image",
+                ])
+                .arg(archive)
+                .arg(&mnt)
+                .arg(status)
+                .env("PATH", &path)
+                .env("CALLS", &calls)
+                .env("FAIL", if fail { "1" } else { "0" })
+                .output();
+            let ok = st.as_ref().is_ok_and(|o| o.status.success());
+            let out = st
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
+            (
+                mnt,
+                ok,
+                out,
+                std::fs::read_to_string(calls).unwrap_or_default(),
+            )
+        };
+        // Made beside the archive.
+        let status = d.join("a.status");
+        let (mnt, ok, out, calls) = run("a", &tar, &status.to_string_lossy(), false);
+        assert!(ok, "{out}");
+        assert!(
+            out.lines().any(|l| l == "./usr/bin/tool"),
+            "tar -v still names each file: {out}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(mnt.join("usr/bin/tool")).unwrap_or_default(),
+            "tool\n"
+        );
+        let g = mnt.join("etc/pacman.d/gnupg");
+        assert!(g.join("pubring.gpg").is_file() && g.join("trustdb.gpg").is_file());
+        assert_eq!(
+            calls,
+            format!(
+                "pacman-key --gpgdir {0} --init\npacman-key --gpgdir {0} --populate\ngpgconf --homedir {0} --kill all\n",
+                g.display()
+            )
+        );
+        assert_eq!(std::fs::read_to_string(&status).unwrap_or_default(), "0\n");
+        assert!(
+            !out.contains("pacman-key"),
+            "its output goes to the log: {out}"
+        );
+        // tar still gives the archive's directories their modes.
+        let perms = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.permissions().mode() & 0o7777);
+        assert_eq!(perms(&mnt.join("etc")), 0o755);
+        assert_eq!(perms(&g), 0o755);
+        // pacman-key fails: the unpacking does not; the status says so.
+        let status = d.join("b.status");
+        let (mnt, ok, _, _) = run("b", &tar, &status.to_string_lossy(), true);
+        assert!(ok && mnt.join("usr/bin/tool").is_file());
+        assert_eq!(std::fs::read_to_string(&status).unwrap_or_default(), "4\n");
+        assert!(
+            std::fs::read_to_string(d.join("b.status.log"))
+                .unwrap_or_default()
+                .contains("ERROR: no keys")
+        );
+        // The archive fails: the command fails, whatever the keyring did.
+        w("bad.tar.zst", "not zstd");
+        let status = d.join("c.status");
+        let (_, ok, _, _) = run(
+            "c",
+            &d.join("bad.tar.zst"),
+            &status.to_string_lossy(),
+            false,
+        );
+        assert!(!ok);
+        assert_eq!(
+            std::fs::read_to_string(&status).unwrap_or_default(),
+            "0\n",
+            "waited for"
+        );
+        // No status file: no keyring.
+        let (mnt, ok, _, calls) = run("e", &tar, "", false);
+        assert!(ok && calls.is_empty() && !mnt.join("etc/pacman.d/gnupg").exists());
+    }
+
+    /// ADR 0051: the two boot images side by side with the preset's own
+    /// options on four processors and 2 GiB available, else
+    /// `mkinitcpio -P`.
+    #[test]
+    fn the_boot_images_are_built_side_by_side_only_with_the_processors_and_memory() {
+        let Ok(t) = tempfile::tempdir() else { return };
+        let at = |cpus: Option<&str>, kib: Option<u64>| {
+            let _ = std::fs::remove_dir_all(t.path().join("sys"));
+            let _ = std::fs::remove_dir_all(t.path().join("proc"));
+            if let Some(c) = cpus {
+                let d = t.path().join("sys/devices/system/cpu");
+                assert!(std::fs::create_dir_all(&d).is_ok());
+                assert!(std::fs::write(d.join("online"), format!("{c}\n")).is_ok());
+            }
+            if let Some(k) = kib {
+                let d = t.path().join("proc");
+                assert!(std::fs::create_dir_all(&d).is_ok());
+                assert!(
+                    std::fs::write(
+                        d.join("meminfo"),
+                        format!("MemTotal: 16000000 kB\nMemAvailable: {k} kB\n")
+                    )
+                    .is_ok()
+                );
+            }
+            let m = Machine {
+                root: t.path().to_owned(),
+                exec: Script::default(),
+            };
+            let (cmd, how) = boot_images_command(&m);
+            assert!(
+                how.starts_with(if cmd[0] == "bash" {
+                    "side by side ("
+                } else {
+                    "one after the other ("
+                }),
+                "{how}"
+            );
+            cmd.join(" ")
+        };
+        let both = format!(
+            "bash -c mkinitcpio {} & d=$!; mkinitcpio {}; f=$?; wait \"$d\"; d=$?; [ \"$d\" -eq 0 ] && [ \"$f\" -eq 0 ]",
+            simurvan_system::state::DEFAULT_BUILD.join(" "),
+            simurvan_system::state::FALLBACK_BUILD.join(" ")
+        );
+        assert_eq!(at(Some("0-3"), Some(2 << 20)), both);
+        assert_eq!(at(Some("0-15"), Some(30_000_000)), both);
+        assert_eq!(at(Some("0-2"), Some(30_000_000)), "mkinitcpio -P");
+        assert_eq!(at(Some("0-1"), Some(3_000_000)), "mkinitcpio -P");
+        assert_eq!(at(Some("0-7"), Some((2 << 20) - 1)), "mkinitcpio -P");
+        assert_eq!(at(Some("0-7"), None), "mkinitcpio -P", "memory unread");
+        assert_eq!(
+            at(None, Some(30_000_000)),
+            "mkinitcpio -P",
+            "processors unread"
+        );
+    }
+
+    #[test]
+    fn the_keyring_made_beside_the_archive_is_kept_only_when_it_is_the_new_systems_own() {
+        let (_, events) = image_install_with(false, Keyring::Kept);
+        assert!(keyring_note(&events).contains("beside the archive"));
+        let (_, events) = image_install_with(false, Keyring::Failed);
+        assert!(
+            keyring_note(&events).contains("ended with 1 (==> ERROR: gpg failed)"),
+            "{events:?}"
+        );
+        let (_, events) = image_install_with(false, Keyring::OtherKeyrings);
+        assert!(
+            keyring_note(&events).contains("/usr/share/pacman/keyrings differs"),
+            "{events:?}"
+        );
+        let (_, events) = image_install_with(false, Keyring::OtherGnupg);
+        assert!(
+            keyring_note(&events).contains("the live system has gnupg 2.4.9-1, pacman 7.1.0-1, the new system gnupg 2.4.8-2, pacman 7.1.0-1"),
+            "{events:?}"
+        );
+        let (_, events) = image_install_with(false, Keyring::Untouched);
+        assert!(
+            keyring_note(&events).contains("did not finish"),
+            "{events:?}"
+        );
     }
 
     /// An image that is not as built stops the install before step 6.
@@ -4894,6 +5485,16 @@ mod install_tests {
             seen.iter()
                 .any(|c| c.starts_with("pkill -f gpg-agent.*--homedir /mnt/etc/pacman.d/gnupg"))
         );
+        // ADR 0051: the keyring an earlier run was making beside the
+        // archive, its pacman-key before the gpg it starts.
+        let pk = seen
+            .iter()
+            .position(|c| c == "pkill -f pacman-key --gpgdir /mnt/etc/pacman.d/gnupg");
+        let gpg = seen
+            .iter()
+            .position(|c| c == "pkill -f gpg .*--homedir /mnt/etc/pacman.d/gnupg");
+        assert!(pk.is_some() && gpg.is_some() && pk < gpg, "{seen:?}");
+        assert!(gpg < seen.iter().position(|c| c.starts_with("umount -R")));
         assert!(
             seen.iter().any(|c| c == "umount -R -l /mnt"),
             "no lazy unmount after a busy one"
