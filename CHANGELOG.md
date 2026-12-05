@@ -5,6 +5,18 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (release step R3 part 1: the install's speed, measured and held; ADR 0051)
+- The installer times each step, the install and letting go of the disk on one monotonic clock and writes them, with the machine's processor count, to `/run/simurvan/install-times.tsv` (`simurvan-install-core::timing`), from the guided install and the unattended one; `waited` (the install and letting go of the disk) is what a person waits after confirming. The guided installer's log ends each run with every step's seconds and the wait.
+- The ISO E2E holds `waited` to a budget in the job that installed (`tests/ci/install_budget.py`, judged after the boots, never without KVM): 90 s for the install job (the R3 target), 150 s for the encrypted dual-boot install from a USB 2 stick on 2 vCPUs and 2 GiB. A missing or malformed file, an unfinished run, or a total more than 2 s from the installed event over virtio-serial fails it too.
+- `tests/install_budget_test.sh` (CI, shell job).
+
+### Changed (ADR 0051)
+- The new system's pacman keyring is made while the root archive unpacks, by the live system's `pacman-key --gpgdir` (as `pacstrap -K` does), and kept only when it finished, both systems hold the same `/usr/share/pacman/keyrings` byte for byte and the same `pacman` and `gnupg`; otherwise it is made in the new system as before, and the log says why. It took 4 to 10 s after the archive in the last ten install jobs. A cut-off run's `pacman-key` and `gpg` are stopped before the next run unmounts.
+- The two boot images are built side by side (the preset's own options, both must succeed) on a machine with four processors or more and 2 GiB available; `mkinitcpio -P` otherwise (ADR 0039 decision 5 stands for two processors). The log says which, on how many processors and how much memory.
+- The ISO E2E install VM has 4 vCPUs when the runner has four or more processors (`ISO_E2E_INSTALL_CPUS`), the target machine's; the boots after it and the dual-boot job keep 2.
+- The speed summary's install measure is the installer's `waited` (rounded up), against the same 90 s read from `install_budget.py`, instead of the guest script's seconds around the install (about 10 s of test waits included) against 150 s.
+- The unattended installer's "the install's steps took" line is the install alone (it included letting go of the disk); a new line says the wait with it.
+
 ### Added (release step R2 part 1: the safety net; ADR 0050)
 - A login on tty1 whatever stops the login screen: when greetd fails (Arch's start limit) its `OnFailure=` starts `simurvan-text-login.service`, and `simurvan-login-watch.service` gives the login screen 90 s from greetd's start before it does the same (a hung greeter, a hung greetd, a compositor stuck in the kernel). The text login stops greetd, sets tty1 back to text mode (the boot screen leaves it in graphics mode since ADR 0049) and shows agetty under a note that says why, names the GPU and how to report it (`/usr/share/simurvan/bin/login-fallback`).
 - greetd restarts with `RestartMode=direct` (systemd 254), so its `OnFailure=` fires once, when systemd gives up on it, instead of on every restart (each of which stopped the text login again until the text login's own start limit refused it, a black screen).
