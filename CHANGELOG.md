@@ -20,6 +20,8 @@ versioning: [SemVer](https://semver.org).
 - `client-env --gpu` names a card with no PCI ids by its driver alone (`simple-framebuffer`, was `simple-framebuffer :`): such a machine's watchdog memory starts over once.
 
 ### Fixed
+- `packaging/repo-audit.sh table`: Packages #130 (main) failed "nvidia-580xx does not come from [simurvan-nonfree]" although it does: the audit asked `pacman -Sp --print-format %r`, which lists the package's dependencies too (nvidia-580xx-utils, linux, ...), so the answer was never the one repository name. It reads `pacman -Si`'s Repository line, the package's alone. `tests/repo_audit_test.sh`'s fake pacman now lists dependencies as the real one does, so the old code fails it.
+- ISO E2E stage P (`refusals`): the "unchanged" check says which fact changed (canary, armed trial, LoaderEntryDefault, snapshot count, initramfs hash) in the failure line; main's ISO E2E #339 failed the unmounted-ESP and invalid-config cases with no way to tell which.
 - `packaging/repo-audit.sh table`: Packages #127 (main, after the keyring fix) still failed with "no secret key available to sign with": the container's keyring dir already held a `trustdb.gpg` but no secret key, so the audit skipped `pacman-key --init`. It now asks gpg whether the keyring has a secret key and makes one when not.
 - `packaging/repo-audit.sh table`: a fresh Arch container has no pacman keyring, so `pacman-key --lsign-key` failed (Packages #125's audit job red on main). The audit now makes the keyring (`pacman-key --init`) before it adds and trusts the key, and prints pacman-key's own output when a step fails. `tests/repo_audit_test.sh` holds the order.
 
