@@ -4,13 +4,20 @@
 # tty1, in a bounded time, with one line on why and one on how to report
 # it. Never a frozen boot screen or a black one.
 #
-#   login-fallback note REASON
+#   login-fallback note REASON [CAUSE]
 #       the text above a text login's prompt: what happened, why, the GPU,
 #       and how to report it (bin/greeter prints it before agreety; the
-#       text login service shows it through agetty's issue file)
-#   login-fallback record graphical|text [REASON]
+#       text login service shows it through agetty's issue file); with a
+#       display cause, what the next start does about it (ADR 0052)
+#   login-fallback cause [LOG...]
+#       the display cause of a failed login screen, if it is one (ADR
+#       0052): "no-display" when there is no DRM card and no framebuffer
+#       (the GPU's driver took the firmware's and failed), "gles-below-3"
+#       when a LOG of Hyprland's says it found no OpenGL ES 3.0; else
+#       nothing
+#   login-fallback record graphical|text [REASON [CAUSE]]
 #       this boot's login, in /run/simurvan/login/state (`key<TAB>value`
-#       lines: login, reason, gpu), for the watch below and for
+#       lines: login, reason, cause, gpu), for the watch below and for
 #       `simurvan doctor`; written by bin/greeter as the user `greeter`
 #   login-fallback watch
 #       simurvan-login-watch.service (root), started with greetd: when no
@@ -22,6 +29,16 @@
 #       simurvan-text-login.service's ExecStartPre (root): records the text
 #       login with its reason (the watch's, else greetd's own result) and
 #       writes the issue file agetty shows
+#   login-fallback display
+#       simurvan-display-fallback.service (root), started by the watch or
+#       the text login when the login failed for a display cause (ADR
+#       0052): `simurvan machine display-fallback` keeps the GPU's driver
+#       off the display from the next boot (nomodeset, through simurvan
+#       update --state-only), so the firmware's framebuffer shows the login
+#       screen, drawn by the CPU. With no picture at all at this boot
+#       (no-display), it restarts the machine into that at once, when
+#       nobody is logged in; a driver that binds late is given
+#       SIMURVAN_DISPLAY_SETTLE seconds (15) first and is never kept off.
 #
 # Its lines go to the journal: journalctl -b -t simurvan-login.
 set -u
@@ -30,8 +47,17 @@ RUN=${SIMURVAN_LOGIN_RUN:-/run/simurvan/login}
 DEADLINE=${SIMURVAN_LOGIN_DEADLINE:-90}
 CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
 JOURNAL=${SIMURVAN_JOURNAL:-systemd-cat}
+SYS=${SIMURVAN_SYS:-/sys}
+SIMURVAN=${SIMURVAN_CMD:-simurvan}
+SETTLE=${SIMURVAN_DISPLAY_SETTLE:-15}
+RETRY_WAIT=${SIMURVAN_DISPLAY_RETRY_WAIT:-20}
+# Test-only switches (ADR 0036 decision 9), made by the ISO E2E only.
+E2E=${SIMURVAN_E2E_DIR:-/etc/simurvan/e2e}
 # The same address doctor's hint gives (crates/simurvan-doctor/src/graphics.rs).
 REPORT=github.com/simurlabs/os/issues
+# Hyprland's own words when the GPU has no OpenGL ES 3.0
+# (src/render/OpenGL.cpp of 0.57.2: RASSERT after GLES 3.2, then 3.0).
+GLES_LINE='failed to create a context with either GLES3'
 
 gpu() { "$CLIENT_ENV" --gpu 2>/dev/null || echo unknown; }
 
@@ -42,25 +68,81 @@ log() { # log TEXT [PRIORITY]: to the journal (simurvan-login), else stderr
     printf 'simurvan-login: %s\n' "$1" >&2
 }
 
+# A DRM card (not a connector), as client-env --gpu counts them.
+has_card() {
+    local c
+    for c in "$SYS"/class/drm/card*; do
+        [[ ${c##*/} == *-* || ! -e $c/device ]] && continue
+        return 0
+    done
+    return 1
+}
+# An fbdev framebuffer: the console, and so a text login, can show.
+has_fb() { compgen -G "$SYS/class/graphics/fb*" >/dev/null; }
+has_picture() { has_card || has_fb; }
+
+cause() { # cause [LOG...]: no-display | gles-below-3 | nothing
+    local f
+    if ! has_picture; then
+        echo no-display
+        return 0
+    fi
+    for f in "$@"; do
+        [[ -r $f ]] && grep -qF -- "$GLES_LINE" "$f" 2>/dev/null && echo gles-below-3 && return 0
+    done
+    return 0
+}
+
 # Plain text, no escapes: agetty would read a backslash as one. Each line
 # fits 80 columns (the console of an old machine) but the GPU's.
 note() {
     printf '%s\n' \
         "Simurvan could not start its graphical login on this screen, so this is" \
         "the text login. Log in as usual: your files and settings are all here." \
-        "" \
+        ""
+    case ${2:-} in
+        gles-below-3)
+            printf '%s\n' \
+                "This GPU cannot draw the desktop: it has no OpenGL ES 3.0. From the next" \
+                "start the screen's basic mode is used, drawn by the CPU: restart for it." \
+                ""
+            ;;
+        no-display)
+            printf '%s\n' \
+                "The GPU's driver left no picture on this screen. From the next start the" \
+                "screen's basic mode is used, drawn by the CPU." \
+                ""
+            ;;
+    esac
+    printf '%s\n' \
         "Why: $1 (GPU: $(gpu))" \
         "Report it: log in, run simurvan doctor, send to $REPORT" \
         ""
 }
 
-record() { # record graphical|text [REASON]: atomically, never half a file
+record() { # record graphical|text [REASON [CAUSE]]: atomically, never half a file
     mkdir -p -- "$RUN" 2>/dev/null
     {
         printf 'login\t%s\n' "$1"
         [[ -n ${2:-} ]] && printf 'reason\t%s\n' "$2"
+        [[ -n ${3:-} ]] && printf 'cause\t%s\n' "$3"
         printf 'gpu\t%s\n' "$(gpu)"
     } >"$RUN/.state.tmp" 2>/dev/null && mv -f -- "$RUN/.state.tmp" "$RUN/state" 2>/dev/null
+}
+
+# display_later CAUSE: the display fallback for this boot's failed login,
+# asked once per boot, done in its own unit (an update takes seconds).
+display_later() {
+    [[ -e $RUN/display-asked ]] && return 0
+    mkdir -p -- "$RUN" && printf '%s\n' "$1" >"$RUN/display-asked"
+    log "the login failed for a display cause ($1); simurvan-display-fallback.service decides the next boot" info
+    systemctl start --no-block simurvan-display-fallback.service
+}
+
+# The state's cause, when it records a text login with one.
+state_cause() {
+    [[ $(awk -F'\t' '$1 == "login" { print $2 }' "$RUN/state" 2>/dev/null) == text ]] || return 0
+    awk -F'\t' '$1 == "cause" { print $2 }' "$RUN/state" 2>/dev/null
 }
 
 # A person's own session (class user: a login at the greeter or at the
@@ -73,13 +155,22 @@ someone_logged_in() {
     return 1
 }
 
+# A login recorded: when it is a text login for a display cause, the
+# display fallback is asked for (ADR 0052).
+recorded() {
+    local c
+    c=$(state_cause)
+    [[ -n $c ]] && display_later "$c"
+    return 0
+}
+
 watch() {
     local end=$((SECONDS + DEADLINE)) reason
     while ((SECONDS < end)); do
-        [[ -s $RUN/state ]] && return 0
+        [[ -s $RUN/state ]] && { recorded; return 0; }
         sleep 1
     done
-    [[ -s $RUN/state ]] && return 0
+    [[ -s $RUN/state ]] && { recorded; return 0; }
     # greetd ended on its own: failed (its OnFailure= is the text login) or
     # stopped by someone; either way it is not this watch's to replace.
     if ! systemctl is-active --quiet greetd.service; then
@@ -97,24 +188,81 @@ watch() {
 }
 
 issue() {
-    local reason result
+    local reason result c
     reason=$(cat -- "$RUN/reason" 2>/dev/null)
     if [[ -z $reason ]]; then
         result=$(systemctl show greetd.service -p Result --value 2>/dev/null)
         reason="the login service (greetd) stopped${result:+: $result}"
     fi
-    record text "$reason"
-    note "$reason" >"$RUN/text-login.issue"
+    c=$(cause)
+    record text "$reason" "$c"
+    note "$reason" "$c" >"$RUN/text-login.issue"
     log "text login on tty1: $reason (GPU: $(gpu))"
+    [[ -n $c ]] && display_later "$c"
+    return 0
+}
+
+display() {
+    local c out rc end try line
+    c=$(cat -- "$RUN/display-asked" 2>/dev/null)
+    if [[ -z $c ]]; then
+        log "no display cause at this boot: nothing to do" info
+        return 0
+    fi
+    if [[ $c == no-display ]]; then
+        # A driver that binds late is not one to keep off.
+        end=$((SECONDS + SETTLE))
+        while ((SECONDS < end)) && ! has_picture; do sleep 1; done
+        if has_picture; then
+            log "a display appeared after the login screen gave up (GPU: $(gpu)): no driver kept off; the next boot tries the login screen again" info
+            return 0
+        fi
+    fi
+    # An update of its own already running (simurvan-hardware-later at the
+    # same boot) holds the lock: tried again, three times in all. A refusal
+    # ("display fallback: not ...") is the machine's answer, not retried.
+    for try in 1 2 3; do
+        out=$("$SIMURVAN" machine display-fallback --cause "$c" 2>&1)
+        rc=$?
+        while IFS= read -r line; do [[ -n $line ]] && log "$line" info; done <<<"$out"
+        ((rc == 0)) || [[ $out == *"display fallback: not "* ]] || ((try == 3)) || { sleep "$RETRY_WAIT"; continue; }
+        break
+    done
+    if ((rc != 0)); then
+        log "the display fallback was not set (exit $rc); the next boot tries the login screen as it is"
+        return 0
+    fi
+    [[ $c == no-display ]] || return 0
+    # Nothing can show a picture at this boot, not even this text login:
+    # restart into the fallback at once, unless someone is logged in (over
+    # the network) or the fallback is not on the next boot after all.
+    if has_picture || someone_logged_in; then
+        log "the fallback is set for the next boot; not restarting now (a picture, or someone logged in)" info
+        return 0
+    fi
+    if [[ $("$SIMURVAN" state 2>/dev/null | awk '$1 == "display" { sub(/:$/, "", $2); print $2 }') != reboot ]]; then
+        log "the fallback is not on the next boot's entries; not restarting"
+        return 0
+    fi
+    # Test-only: the ISO E2E finishes its checks of this boot first.
+    end=$((SECONDS + 300))
+    while [[ -e $E2E/hold-reboot ]] && ((SECONDS < end)); do sleep 1; done
+    log "no picture can be shown at this boot: restarting into the screen's basic mode (the firmware's framebuffer)"
+    systemctl reboot
 }
 
 case ${1:-} in
-    note) note "${2:?note REASON}" ;;
-    record) record "${2:?record graphical|text [REASON]}" "${3:-}" ;;
+    note) note "${2:?note REASON [CAUSE]}" "${3:-}" ;;
+    cause)
+        shift
+        cause "$@"
+        ;;
+    record) record "${2:?record graphical|text [REASON [CAUSE]]}" "${3:-}" "${4:-}" ;;
     watch) watch ;;
     issue) issue ;;
+    display) display ;;
     *)
-        printf 'usage: login-fallback note REASON | record graphical|text [REASON] | watch | issue\n' >&2
+        printf 'usage: login-fallback note REASON [CAUSE] | cause [LOG...] | record graphical|text [REASON [CAUSE]] | watch | issue | display\n' >&2
         exit 2
         ;;
 esac

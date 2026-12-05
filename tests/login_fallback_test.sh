@@ -57,15 +57,28 @@ done
 while IFS= read -r l; do echo "$tag/$prio: $l" >>"$WORK/journal"; done
 S
 printf '#!/bin/sh\necho "virtio-pci 0x1af4:0x1050"\n' >"$bin/client-env"
+# simurvan (ADR 0052): display-fallback ends with DF_RC (0) and says so;
+# state's display fact is DISPLAY (reboot), in simurvan state's columns.
+cat >"$bin/simurvan" <<'S'
+#!/usr/bin/env bash
+echo "$*" >>"$WORK/simurvan"
+case $1 in
+    machine) echo "${DF_SAYS:-display fallback: as asked ($4)}"; exit "${DF_RC:-0}" ;;
+    state) printf '%-10s %s\n' cmdline holds display "${DISPLAY_FACT:-reboot: nomodeset after the next boot}" ;;
+esac
+S
 chmod +x "$bin"/*
+# A machine with a display (card0) unless a test takes it away.
+mkdir -p "$work/sys/class/drm/card0/device"
 
 L() { # L [VAR=value...] ARGS...: login-fallback with the stand-ins
     local vars=()
     while [[ ${1:-} == *=* ]]; do vars+=("$1"); shift; done
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" SIMURVAN_LOGIN_RUN="$work/run" SIMURVAN_JOURNAL=journal \
-        SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" "${vars[@]}" bash "$LF" "$@"
+        SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" SIMURVAN_SYS="$work/sys" SIMURVAN_CMD="$bin/simurvan" \
+        SIMURVAN_E2E_DIR="$work/e2e" SIMURVAN_DISPLAY_SETTLE=1 SIMURVAN_DISPLAY_RETRY_WAIT=0 "${vars[@]}" bash "$LF" "$@"
 }
-fresh() { rm -rf -- "$work/run" "$work/systemctl" "$work/journal"; }
+fresh() { rm -rf -- "$work/run" "$work/systemctl" "$work/journal" "$work/simurvan"; }
 
 # ---- the note: what a text login shows above its prompt
 n=$(L note "nothing was drawn")
@@ -135,6 +148,83 @@ L RESULT=start-limit-hit issue
 check "greetd failed: its own result is the reason" grep -qxF 'Why: the login service (greetd) stopped: start-limit-hit (GPU: virtio-pci 0x1af4:0x1050)' "$work/run/text-login.issue"
 check "... and the journal says so" grep -q '^simurvan-login/warning: text login on tty1: the login service (greetd) stopped: start-limit-hit' "$work/journal"
 
+# ---- ADR 0052: the display causes and the display fallback
+fresh
+L note "Hyprland exited with 134" gles-below-3 >"$work/n"
+check "no OpenGL ES 3.0: the note says what the next start does" grep -qxF "start the screen's basic mode is used, drawn by the CPU: restart for it." "$work/n"
+L note "x" no-display >>"$work/n"
+check "no picture: so does its note" grep -qxF "The GPU's driver left no picture on this screen. From the next start the" "$work/n"
+check "every line of them fits 80 columns, no backslash" bash -c '! grep -v "^Why: " "$1" | grep -q ".\{81\}" && ! grep -qF "\\" "$1"' _ "$work/n"
+check "a display: no cause" test -z "$(L cause)"
+printf 'x\n[CRITICAL] EGL: failed to create a context with either GLES3.2 or 3.0\n' >"$work/hl.log"
+check "Hyprland's GLES 3 line: gles-below-3" test "$(L cause /nonexistent "$work/hl.log")" = gles-below-3
+check "the line is Hyprland's own (0.57.2 src/render/OpenGL.cpp)" grep -qF "GLES_LINE='failed to create a context with either GLES3'" "$LF"
+mv "$work/sys/class/drm/card0" "$work/card0.off"
+check "no DRM card, no framebuffer: no-display" test "$(L cause "$work/hl.log")" = no-display
+mkdir -p "$work/sys/class/graphics/fb0"
+check "a framebuffer (the console shows): no cause" test -z "$(L cause)"
+rm -rf -- "$work/sys/class/graphics"
+L record text "no display device (no DRM card) after 15 s" no-display
+check "the record keeps the cause" test "$(cat "$work/run/state")" = $'login\ttext\nreason\tno display device (no DRM card) after 15 s\ncause\tno-display\ngpu\tvirtio-pci 0x1af4:0x1050'
+
+# The watch: a text login with a display cause asks for the fallback once.
+L SIMURVAN_LOGIN_DEADLINE=3 watch
+check "the watch asks for the display fallback, without waiting on it" grep -qx 'start --no-block simurvan-display-fallback.service' "$work/systemctl"
+check "with the cause, for the unit" test "$(cat "$work/run/display-asked")" = no-display
+L SIMURVAN_LOGIN_DEADLINE=3 watch
+check "once a boot" test "$(grep -c display-fallback "$work/systemctl")" = 1
+fresh
+mkdir -p "$work/run" && printf 'login\ttext\nreason\tHyprland exited with 3\n' >"$work/run/state"
+L SIMURVAN_LOGIN_DEADLINE=3 watch
+check "a text login with no display cause: no fallback" test ! -e "$work/systemctl"
+fresh
+L issue
+check "the text login service: no picture is a display cause too" grep -qx 'start --no-block simurvan-display-fallback.service' "$work/systemctl"
+check "... and its screen says what the next start does" grep -qF "From the next start the" "$work/run/text-login.issue"
+
+# The unit: no picture, nobody logged in: set, then restart into it.
+L display
+check "display: simurvan machine display-fallback with the cause" grep -qx 'machine display-fallback --cause no-display' "$work/simurvan"
+check "its words go to the journal" grep -q 'simurvan-login/info: display fallback: as asked (no-display)' "$work/journal"
+check "no picture, nobody logged in, on the next boot: it restarts" grep -qx reboot "$work/systemctl"
+rm -f "$work/systemctl" "$work/simurvan"
+L SESSIONS="5:user" display
+check "someone logged in (over the network): set, no restart" bash -c '! grep -q reboot "$1/systemctl" 2>/dev/null' _ "$work"
+rm -f "$work/systemctl"
+L DISPLAY_FACT="holds" display
+check "the fallback not on the next boot after all: no restart" bash -c '! grep -q reboot "$1/systemctl" 2>/dev/null' _ "$work"
+rm -f "$work/systemctl" "$work/simurvan"
+L DF_RC=1 display
+check "the fallback refused: no restart" bash -c '! grep -q reboot "$1/systemctl" 2>/dev/null' _ "$work"
+check "... and the journal says so" grep -q 'the display fallback was not set (exit 1)' "$work/journal"
+check "an update's failure is tried three times in all" test "$(grep -c display-fallback "$work/simurvan")" = 3
+rm -f "$work/simurvan"
+L DF_RC=1 DF_SAYS="display fallback: not for this boot: x" display
+check "the machine's refusal is not tried again" test "$(grep -c display-fallback "$work/simurvan")" = 1
+rm -f "$work/systemctl" "$work/simurvan"
+mkdir -p "$work/e2e" && : >"$work/e2e/hold-reboot"
+(sleep 2; rm -f "$work/e2e/hold-reboot") &
+t0=$SECONDS
+L display
+wait
+check "the E2E's hold: the restart waits for it ($((SECONDS - t0)) s)" test $((SECONDS - t0)) -ge 2 -a "$(grep -c reboot "$work/systemctl")" = 1
+# A driver that binds late: the display comes during the settle time.
+rm -f "$work/systemctl" "$work/simurvan"
+(sleep 0.5; mv "$work/card0.off" "$work/sys/class/drm/card0") &
+L SIMURVAN_DISPLAY_SETTLE=3 display
+wait
+check "a late display: nothing kept off, no restart" test ! -e "$work/simurvan" -a ! -e "$work/systemctl"
+check "... and it says so" grep -q 'a display appeared after the login screen gave up' "$work/journal"
+# OpenGL ES: the fallback, never a restart (the text login is on the screen).
+fresh
+mkdir -p "$work/run" && echo gles-below-3 >"$work/run/display-asked"
+L display
+check "gles-below-3: the fallback" grep -qx 'machine display-fallback --cause gles-below-3' "$work/simurvan"
+check "... never a restart" bash -c '! grep -q reboot "$1/systemctl" 2>/dev/null' _ "$work"
+fresh
+L display
+check "nothing asked: nothing done" test ! -e "$work/simurvan"
+
 # ---- the units, as systemd reads them
 key() { grep -qxF -- "$2" "$1"; }
 check "the text login stops greetd (and any getty on tty1)" key "$TEXT" 'Conflicts=greetd.service getty@tty1.service'
@@ -159,9 +249,15 @@ check "greetd makes the record's directory, the greeter's" key "$DROPIN" 'ExecSt
 check "the watch's deadline is the 90 s its unit and ADR 0050 say" bash -c 'grep -qF "DEADLINE=\${SIMURVAN_LOGIN_DEADLINE:-90}" "$1" && grep -q "within 90 s" "$2"' _ "$LF" "$WATCH"
 # The greeter's own wait (20 s), plus stopping a Hyprland (5 s, then 5 s
 # after SIGKILL), plus a retry's start, stay well inside the deadline.
-gw=$(grep -oP 'WAIT=\$\{SIMURVAN_GREETER_WAIT:-\K[0-9]+' "$GREETER")
-check "the greeter's own watchdog ($gw s) ends well inside the deadline" test $((gw + 10 + 30)) -le 90
+# ADR 0052: and the wait for a late display device (15 s) before it.
+gw=$(grep -oP '\bWAIT=\$\{SIMURVAN_GREETER_WAIT:-\K[0-9]+' "$GREETER")
+cw=$(grep -oP 'CARD_WAIT=\$\{SIMURVAN_GREETER_CARD_WAIT:-\K[0-9]+' "$GREETER")
+check "the greeter's card wait ($cw s) and watchdog ($gw s) end well inside the deadline" test $((cw + gw + 10 + 30)) -le 90
 check "the greeter records its logins through login-fallback" bash -c 'grep -q "record graphical" "$1" && grep -q "record text" "$1"' _ "$GREETER"
+
+DF=$U/simurvan-display-fallback.service
+check "the fallback unit runs login-fallback display" key "$DF" 'ExecStart=/usr/share/simurvan/bin/login-fallback display'
+check "once, as a oneshot started on its own (no [Install])" bash -c 'grep -qx Type=oneshot "$1" && ! grep -q "^\[Install\]" "$1"' _ "$DF"
 
 echo "login fallback: $PASS passed, $FAIL failed"
 ((FAIL == 0))

@@ -698,7 +698,9 @@ jobs:
     # ADR 0036. One unattended install, then each case on its own
     # copy-on-write layer over that disk (gpu-x86_64.sh), two at a time,
     # so no case reinstalls: the watchdog, the VMware fallback, the login's
-    # safety net (ADR 0050: greetd failing, a hung greeter), and the GPU
+    # safety net (ADR 0050: greetd failing, a hung greeter), the display
+    # fallback (ADR 0052: no picture on VMware's SVGA, a GPU with no OpenGL
+    # ES 3.0), and the GPU
     # matrix (QEMU's std, virtio-vga, virtio-gpu-pci, qxl-vga,
     # bochs-display, and ramfb: the firmware's framebuffer alone), each
     # screen judged by its pixels. Starts with the
@@ -756,7 +758,7 @@ jobs:
           # gpu-x86_64.sh refuses a name that is not one of its cases.
           GPU_CASES: ${{ inputs.gpu_cases }}
         run: |
-          read -r -a cases <<<"${GPU_CASES:-watchdog vmware login-fallback std virtio-vga virtio-gpu-pci qxl-vga bochs-display ramfb}"
+          read -r -a cases <<<"${GPU_CASES:-watchdog vmware login-fallback gles2 std virtio-vga virtio-gpu-pci qxl-vga bochs-display ramfb}"
           bash tests/e2e/gpu-x86_64.sh iso-out/simurvan-*.iso /tmp/gpu-e2e "${cases[@]}"
       - if: always()
         uses: actions/upload-artifact@v4

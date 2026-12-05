@@ -200,6 +200,22 @@ enum MachineCmd {
         #[arg(long, hide = true, default_value = "/")]
         root: PathBuf,
     },
+    /// Keep the GPU's driver off the display from the next boot (ADR 0052):
+    /// the firmware's framebuffer shows the login, drawn by the CPU. Run by
+    /// the login's safety net after the login screen failed for a display
+    /// cause at this boot; applied with `simurvan update --state-only`.
+    DisplayFallback {
+        /// no-display (no DRM card, no framebuffer) or gles-below-3
+        /// (Hyprland found no OpenGL ES 3.0).
+        #[arg(long)]
+        cause: String,
+        /// Read ROOT/sys and ROOT/proc (tests).
+        #[arg(long, hide = true, default_value = "/")]
+        root: PathBuf,
+    },
+    /// Try the GPU's driver again from the next boot (undoes
+    /// display-fallback); needs root.
+    DisplayRetry,
 }
 
 #[derive(Debug, Subcommand)]
@@ -356,6 +372,10 @@ fn main() -> ExitCode {
         Command::Boot(BootCmd::ModulesRestore) => sys_cmds::modules_restore(),
         Command::Machine(MachineCmd::Detect { root }) => machine::detect(&root),
         Command::Machine(MachineCmd::GpuModules { root }) => machine::gpu_modules(&root),
+        Command::Machine(MachineCmd::DisplayFallback { cause, root }) => {
+            machine::display_fallback(&root, &cause)
+        }
+        Command::Machine(MachineCmd::DisplayRetry) => machine::display_retry(),
         Command::State { check } => sys_cmds::state(check),
         Command::Monitors(MonitorsCmd::Apply { dry_run }) => machine::apply(dry_run),
         Command::Hardware(HardwareCmd::Plan { json, root }) => hardware_plan(&root, json),

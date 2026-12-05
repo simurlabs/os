@@ -20,6 +20,13 @@
 # the reason before the text login. simurvan-login-watch.service gives
 # that record 90 s; without it, the text login takes tty1 from outside.
 # The text login is a clean screen that says why and how to report it.
+#
+# A display that has no DRM card yet (a GPU driver that binds late) is
+# given SIMURVAN_GREETER_CARD_WAIT seconds (15) before anything starts.
+# When the login screen fails for a display cause (no picture at all, or a
+# GPU with no OpenGL ES 3.0: login-fallback cause, from Hyprland's output
+# kept in $XDG_RUNTIME_DIR/simurvan-greeter/hyprland.log), the record says
+# so and the next boot uses the firmware's framebuffer (ADR 0052).
 set -u
 
 GREETER_HYPR=${SIMURVAN_GREETER_HYPR:-/usr/share/simurvan/greeter/hyprland.lua}
@@ -27,6 +34,7 @@ SESSION=${SIMURVAN_SESSION:-/usr/share/simurvan/bin/session}
 SYS=${SIMURVAN_SYS:-/sys}
 LIB=${SIMURVAN_GREETER_LIB:-/var/lib/simurvan/greeter}
 WAIT=${SIMURVAN_GREETER_WAIT:-20}
+CARD_WAIT=${SIMURVAN_GREETER_CARD_WAIT:-15}
 JOURNAL=${SIMURVAN_JOURNAL:-systemd-cat}
 CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
 FALLBACK=${SIMURVAN_LOGIN_FALLBACK_CMD:-/usr/share/simurvan/bin/login-fallback}
@@ -68,15 +76,19 @@ console_text() {
 record() { "$FALLBACK" record "$@" || note "cannot record the login ($1) in /run/simurvan/login"; }
 
 text_login() {
-    note "the graphical login could not start ($1); text login"
-    record text "$1"
+    local cause
+    # A display cause (ADR 0052), from /sys and from what Hyprland said.
+    cause=$("$FALLBACK" cause "$run/hyprland.log" "${XDG_RUNTIME_DIR:-/nonexistent}"/hypr/*/hyprland.log \
+        "$XDG_CACHE_HOME"/hyprland/hyprlandCrashReport*.txt 2>/dev/null)
+    note "the graphical login could not start ($1)${cause:+, display cause: $cause}; text login"
+    record text "$1" "$cause"
     console_text
     # A clean screen: the reason, the GPU and how to report it, then the
     # prompt. agreety prints /etc/issue on stdout (and only that; its
     # prompts are on stderr), which it expands only in part (Arch's
     # "\S{PRETTY_NAME}" shows as such), so the note stands in for it.
     [[ -t 2 ]] && printf '\033[H\033[2J\033[3J' >&2
-    "$FALLBACK" note "$1" >&2 || exec agreety --cmd "$SESSION"
+    "$FALLBACK" note "$1" "$cause" >&2 || exec agreety --cmd "$SESSION"
     exec agreety --cmd "$SESSION" >/dev/null
 }
 
@@ -93,6 +105,17 @@ vmwgfx() {
     return 1
 }
 
+# A DRM card (not a connector), as client-env --gpu counts them; and
+# whether every one is the firmware's framebuffer (simpledrm).
+cards() {
+    local c
+    for c in "$SYS"/class/drm/card*; do
+        [[ ${c##*/} == *-* || ! -e $c/device ]] && continue
+        readlink -- "$c/device/driver" 2>/dev/null || echo none
+    done
+}
+firmware_only() { ! cards | grep -qv '/simple-framebuffer$'; }
+
 remember() { # remember NAME TEXT: $LIB/NAME holds TEXT
     mkdir -p -- "$LIB" 2>/dev/null
     printf '%s\n' "$2" >"$LIB/$1" 2>/dev/null || note "cannot write $LIB/$1"
@@ -100,6 +123,17 @@ remember() { # remember NAME TEXT: $LIB/NAME holds TEXT
 
 if ! command -v Hyprland >/dev/null || ! command -v qs >/dev/null; then
     text_login "Hyprland or quickshell is missing"
+fi
+
+# A GPU driver that binds late: the display device comes a moment later.
+if [[ -z $(cards) ]]; then
+    note "no display device yet (no DRM card): waiting up to $CARD_WAIT s for the GPU's driver" info
+    card_end=$((SECONDS + CARD_WAIT))
+    while [[ -z $(cards) ]] && ((SECONDS < card_end)); do sleep 0.5; done
+    if [[ -z $(cards) ]]; then
+        text_login "no display device (no DRM card) after $CARD_WAIT s"
+    fi
+    note "a display device appeared (GPU: $("$CLIENT_ENV" --gpu 2>/dev/null))" info
 fi
 
 # This machine's GPUs as one line: the key of what is remembered. A disk
@@ -127,14 +161,27 @@ if [[ -e $E2E/greeter-hangs ]]; then
     note "test: $E2E/greeter-hangs: the greeter hangs"
     exec sleep infinity
 fi
+# Test-only (ADR 0052 E2E): the greeter's Hyprland as on a GPU whose
+# driver gives OpenGL ES 2.0 only (Mesa's own override, so its EGL context
+# for 3.0 is refused), never on the firmware's framebuffer: the display
+# fallback is what the test proves.
+hypr_env=()
+if [[ -e $E2E/gles2-only ]] && ! firmware_only; then
+    note "test: $E2E/gles2-only: the greeter's Hyprland gets OpenGL ES 2.0 only"
+    hypr_env=(env MESA_GLES_VERSION_OVERRIDE=2.0)
+fi
 # Read by client-env, which the greeter's Hyprland puts in front of qs:
 # only the greeter draws in software, never Hyprland itself.
 ((software)) && export SIMURVAN_CLIENT_SOFTWARE=1
 
+# Hyprland's words go to the journal and to $run/hyprland.log, which the
+# text login reads for a display cause.
+: >"$run/hyprland.log"
 if journal_ok; then
-    "$JOURNAL" -t simurvan-greeter-hyprland -- Hyprland --config "$GREETER_HYPR" &
+    "${hypr_env[@]}" Hyprland --config "$GREETER_HYPR" \
+        > >(tee -a -- "$run/hyprland.log" | "$JOURNAL" -t simurvan-greeter-hyprland) 2>&1 &
 else
-    Hyprland --config "$GREETER_HYPR" >"$run/hyprland.log" 2>&1 &
+    "${hypr_env[@]}" Hyprland --config "$GREETER_HYPR" >"$run/hyprland.log" 2>&1 &
 fi
 hypr=$!
 

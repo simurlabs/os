@@ -23,17 +23,35 @@
 #               no DRM device; the machine layer claims no vmwgfx quirk
 #               (client.env and env.lua say nothing is needed); the
 #               greeter's Hyprland cannot start and the text login takes
-#               tty1, with its journal line. Then a client.env of the
-#               person's own with the software set, for boot 2. (Should a
-#               QEMU ever give vmwgfx the device, the machine layer is
-#               checked for the quirk instead.)
-#   vmware 2    on the standard VGA with that client.env: kept as theirs;
+#               tty1, with its journal line. No picture at all: the
+#               display fallback (ADR 0052) records no-display, puts
+#               nomodeset on every boot entry and restarts the machine by
+#               itself once this stage lets it (test-only hold-reboot).
+#               (Should a QEMU ever give vmwgfx the device, the machine
+#               layer is checked for the quirk instead.)
+#   vmware 2    the same VMware SVGA with nomodeset: vmwgfx stays off and
+#               simpledrm drives the firmware's framebuffer; machine.txt
+#               says software; the greeter is on the screen; doctor says
+#               the driver is kept off; no new fallback is asked for;
+#               `simurvan machine display-retry` takes nomodeset out of the
+#               entries and the record away. Then a client.env of the
+#               person's own with the software set, for boot 3.
+#   vmware 3    on the standard VGA with that client.env: kept as theirs;
 #               the greeter's layer is on the screen, its qs in software,
 #               its Hyprland not; its output in the journal; the password
 #               logs in; the shell is up, in software, Hyprland not;
 #               systemd's user manager has the set; Super+E opens Nautilus
 #               in software; so does D-Bus activation; doctor says the apps
 #               draw in software
+#   gles2 1     a GPU with no OpenGL ES 3.0 (test-only gles2-only: Mesa's
+#               override for the greeter's Hyprland): Hyprland says it
+#               found no GLES 3 context; the greeter's text login says what
+#               the next start does; the login is recorded with its cause;
+#               the display fallback puts nomodeset on every entry and
+#               does not restart (there is a picture)
+#   gles2 2     nomodeset: simpledrm, llvmpipe; the greeter draws (the
+#               switch is not for the firmware's framebuffer), the password
+#               logs in, the desktop draws; doctor says why
 #   login-fallback 1
 #               greetd cannot start (its binary moved away by --prep):
 #               systemd gives up (start-limit-hit) and Simurvan's text
@@ -74,6 +92,17 @@ if [[ ${1:-} == --prep ]]; then
     if [[ $(cat "$STATE/mode") == watchdog && ! -e $STATE/stage ]]; then
         mkdir -p /etc/simurvan/e2e
         : >/etc/simurvan/e2e/greeter-draws-nothing
+    fi
+    # ADR 0052: the display fallback restarts the machine when there is
+    # no picture; boot 1 of vmware ends its checks first. gles2: a GPU
+    # with no OpenGL ES 3.0, for the greeter's Hyprland.
+    if [[ $(cat "$STATE/mode") == vmware && ! -e $STATE/stage ]]; then
+        mkdir -p /etc/simurvan/e2e
+        : >/etc/simurvan/e2e/hold-reboot
+    fi
+    if [[ $(cat "$STATE/mode") == gles2 && ! -e $STATE/stage ]]; then
+        mkdir -p /etc/simurvan/e2e
+        : >/etc/simurvan/e2e/gles2-only
     fi
     # ADR 0050: greetd that cannot start, as a broken update could leave it.
     if [[ $(cat "$STATE/mode") == login-fallback && ! -e $STATE/stage ]]; then
@@ -186,7 +215,7 @@ doctor_graphics() { "$@" simurvan doctor 2>&1 | grep -A1 -E '^\[(.ok.|warn|FAIL)
 declare -A DRIVER=([std]=bochs-drm [bochs-display]=bochs-drm [virtio-vga]=virtio-pci
     [virtio-gpu-pci]=virtio-pci [qxl-vga]=qxl [ramfb]=simple-framebuffer)
 mode=$(cat "$STATE/mode" 2>/dev/null)
-[[ $mode == vmware || $mode == watchdog || $mode == login-fallback || -n ${DRIVER[$mode]:-} ]] ||
+[[ $mode == vmware || $mode == watchdog || $mode == login-fallback || $mode == gles2 || -n ${DRIVER[$mode]:-} ]] ||
     { fail "case" "'$mode': gpu-e2e-prep found no simurvan.e2e.case"; finish; }
 stage=$(cat "$STATE/stage" 2>/dev/null || echo 1)
 echo "$stage" >"$STATE/stage.now"
@@ -290,6 +319,16 @@ fi
 
 # ------------------------------------------------------------- vmware 1
 agreety_up() { pgrep -x agreety >/dev/null; }
+# ADR 0052: the display fallback's record and the boot entries it changes.
+DISPLAY_REC=/var/lib/simurvan/display-fallback
+LIMINE_CONF=/boot/limine/limine.conf
+entries_have_nomodeset() { # every entry's command line has it
+    local all n
+    all=$(grep -cE '^\s*(kernel_)?cmdline:' "$LIMINE_CONF" 2>/dev/null)
+    n=$(grep -E '^\s*(kernel_)?cmdline:' "$LIMINE_CONF" 2>/dev/null | grep -cw nomodeset)
+    [[ ${all:-0} -gt 0 && $n == "$all" ]]
+}
+entries_have_nomodeset_any() { grep -E '^\s*(kernel_)?cmdline:' "$LIMINE_CONF" 2>/dev/null | grep -qw nomodeset; }
 if [[ $mode == vmware && $stage == 1 ]]; then
     svga=$(grep -lx 0x0405 /sys/bus/pci/devices/*/device 2>/dev/null | while read -r f; do
         d=${f%/device}
@@ -328,14 +367,65 @@ if [[ $mode == vmware && $stage == 1 ]]; then
     l=$(jline simurvan-greeter 'the graphical login (could not start|drew nothing)')
     [[ -n $l ]] && pass "the journal says why: $l" || fail "greeter journal line" "$(journalctl -b --no-pager -t simurvan-greeter 2>&1)"
     shot vmware-svga
-    # Boot 2: the set in a client.env of the person's own (no first line
-    # from `simurvan machine detect`, so it keeps its hands off).
-    { echo '# Mine: the clients draw in software (ADR 0036 E2E).'; printf '%s\n' "${SOFT[@]}"; } >/etc/simurvan/client.env
-    next 2
+    # ADR 0052: no picture at all, so the display fallback.
+    grep -qx $'cause\tno-display' /run/simurvan/login/state && pass "the login is recorded with its cause: no-display" ||
+        fail "login cause" "$(cat /run/simurvan/login/state 2>&1)"
+    if wait_for 120 entries_have_nomodeset; then
+        pass "the display fallback put nomodeset on every boot entry ($(jline simurvan-login 'display fallback: '))"
+    else
+        fail "display fallback" "$(journalctl -b --no-pager -t simurvan-login 2>&1 | tail -n 20); $(grep -n cmdline "$LIMINE_CONF" 2>&1)"
+    fi
+    grep -qx $'want\tfallback' "$DISPLAY_REC" && grep -qx $'cause\tno-display' "$DISPLAY_REC" && grep -qx $'added\tyes' "$DISPLAY_REC" &&
+        pass "the record: fallback, no-display, put there by Simurvan" || fail "display record" "$(cat "$DISPLAY_REC" 2>&1)"
+    simurvan state 2>&1 | grep -qE '^display +reboot' && pass "simurvan state: display after the next boot" ||
+        fail "state display" "$(simurvan state 2>&1)"
+    # The fallback restarts the machine by itself; this stage lets it.
+    echo 2 >"$STATE/stage"
+    sync
+    say "E2E-STAGE-DONE 1"
+    rm -f /etc/simurvan/e2e/hold-reboot
+    sync
+    sleep 120
+    fail "the display fallback's restart" "no restart within 120 s: $(journalctl -b --no-pager -t simurvan-login 2>&1 | tail -n 10)"
+    finish
 fi
 
 # ------------------------------------------------------------- vmware 2
+if [[ $mode == vmware && $stage == 2 ]]; then
+    l=$(journalctl -b -1 --no-pager -o cat -t simurvan-login 2>/dev/null | grep -m1 'restarting into the screen')
+    [[ -n $l ]] && pass "the last boot restarted itself: $l" || fail "restart line" "$(journalctl -b -1 --no-pager -t simurvan-login 2>&1 | tail -n 10)"
+    grep -qw nomodeset /proc/cmdline && pass "this boot has nomodeset" || fail "nomodeset" "$(cat /proc/cmdline)"
+    [[ $(gpu_line) == simple-framebuffer* ]] && pass "vmwgfx stayed off: simpledrm drives the firmware's framebuffer (GPU: $(gpu_line))" ||
+        fail "firmware framebuffer" "GPU: $(gpu_line); $(journalctl -k -b --no-pager -o cat 2>&1 | grep -E 'vmwgfx|simpledrm' | head -n 5)"
+    grep -qP '^render\t\S+\tsoftware\tsimple-framebuffer has no 3D driver' /etc/simurvan/machine.txt &&
+        pass "machine.txt: drawn in software on the firmware's framebuffer" || fail "machine.txt render" "$(cat /etc/simurvan/machine.txt)"
+    if wait_for 90 greeter_seen; then
+        pass "the greeter's layer is on the screen ($(jline simurvan-greeter 'is on the screen'))"
+    else
+        fail "greeter drawn on the firmware's framebuffer" "$(greeter_layers); $(journalctl -b --no-pager -t simurvan-greeter -t simurvan-greeter-hyprland 2>&1 | tail -n 30)"
+    fi
+    grep -qx $'login\tgraphical' /run/simurvan/login/state && ! agreety_up && pass "the login is recorded graphical; no text login" ||
+        fail "login record" "$(cat /run/simurvan/login/state 2>&1)"
+    [[ ! -e /run/simurvan/login/display-asked ]] && pass "no new display fallback asked for" || fail "display asked again" "$(cat /run/simurvan/login/display-asked)"
+    d=$(doctor_graphics)
+    grep -q "^\[warn\] graphics .*the GPU's driver is kept off the display (nomodeset): the GPU's driver left no picture on the screen" <<<"$d" &&
+        pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
+    sleep 3   # the lights fade in
+    shot greeter-vmware-fb
+    out=$(simurvan machine display-retry 2>&1)
+    printf '%s\n' "$out" >>"$STATE/log"
+    ! entries_have_nomodeset_any && [[ ! -e $DISPLAY_REC ]] &&
+        pass "display-retry: nomodeset out of every entry, the record gone ($(tail -n1 <<<"$out"))" ||
+        fail "display-retry" "$out; $(grep -n cmdline "$LIMINE_CONF" 2>&1)"
+    # Boot 3: the set in a client.env of the person's own (no first line
+    # from `simurvan machine detect`, so it keeps its hands off).
+    { echo '# Mine: the clients draw in software (ADR 0036 E2E).'; printf '%s\n' "${SOFT[@]}"; } >/etc/simurvan/client.env
+    next 3
+fi
+
+# ------------------------------------------------------------- vmware 3
 if [[ $mode == vmware ]]; then
+    ! grep -qw nomodeset /proc/cmdline && pass "after the retry, the GPU's driver again: no nomodeset" || fail "retry" "$(cat /proc/cmdline)"
     [[ $(grep -v '^#' /etc/simurvan/client.env | tr '\n' ' ') == "${SOFT[*]} " ]] && ! grep -q '^# Written by' /etc/simurvan/client.env &&
         pass "client.env is the person's own and was kept: the clients' software set" || fail "client.env kept" "$(cat /etc/simurvan/client.env)"
     ! grep -qE 'LIBGL|QT_QUICK_BACKEND|GSK_RENDERER' /etc/simurvan/env.lua &&
@@ -409,6 +499,57 @@ if [[ $mode == vmware ]]; then
     grep -q '^\[ ok \] graphics .*apps draw in software' <<<"$d" && pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
     r=$(LIBGL_ALWAYS_SOFTWARE=1 python3 /root/e2e/gl_renderer.py /dev/dri/card0 2>/dev/null)
     say "RENDERER vmware: the apps in software: Mesa with LIBGL_ALWAYS_SOFTWARE gives $r; Qt Quick's software backend; GTK's cairo"
+    finish
+fi
+
+# ---------------------------------------------------------------- gles2
+if [[ $mode == gles2 && $stage == 1 ]]; then
+    if wait_for 90 agreety_up; then
+        tty=$(ps -o tty= -p "$(pgrep -x agreety | head -n1)" | tr -d ' ')
+        [[ $tty == tty1 ]] && pass "no OpenGL ES 3.0: the greeter's text login took tty1" || fail "text login on tty1" "agreety on '$tty'"
+    else
+        fail "text login" "no agreety; $(journalctl -b --no-pager -t simurvan-greeter -t simurvan-greeter-hyprland 2>&1 | tail -n 30)"
+    fi
+    l=$(jline simurvan-greeter-hyprland 'failed to create a context with either GLES3')
+    [[ -n $l ]] && pass "Hyprland itself says so: $l" || fail "Hyprland's GLES line" "$(journalctl -b --no-pager -t simurvan-greeter-hyprland 2>&1 | tail -n 30)"
+    grep -qx $'cause\tgles-below-3' /run/simurvan/login/state && pass "the login is recorded with its cause: gles-below-3" ||
+        fail "login cause" "$(cat /run/simurvan/login/state 2>&1)"
+    if wait_for 120 entries_have_nomodeset; then
+        pass "the display fallback put nomodeset on every boot entry ($(jline simurvan-login 'display fallback: '))"
+    else
+        fail "display fallback" "$(journalctl -b --no-pager -t simurvan-login 2>&1 | tail -n 20); $(grep -n cmdline "$LIMINE_CONF" 2>&1)"
+    fi
+    grep -qx $'want\tfallback' "$DISPLAY_REC" && grep -qx $'cause\tgles-below-3' "$DISPLAY_REC" &&
+        pass "the record: fallback, gles-below-3" || fail "display record" "$(cat "$DISPLAY_REC" 2>&1)"
+    sleep 2
+    [[ -z $(jline simurvan-login 'restarting into') ]] && pass "a picture is there: no restart" || fail "no restart" "$(jline simurvan-login 'restarting into')"
+    shot text-login-gles
+    next 2
+fi
+if [[ $mode == gles2 ]]; then
+    grep -qw nomodeset /proc/cmdline && pass "this boot has nomodeset" || fail "nomodeset" "$(cat /proc/cmdline)"
+    [[ $(gpu_line) == simple-framebuffer* ]] && pass "bochs-drm stayed off: simpledrm (GPU: $(gpu_line))" || fail "firmware framebuffer" "GPU: $(gpu_line)"
+    if wait_for 90 greeter_seen; then
+        pass "the greeter's layer is on the screen ($(jline simurvan-greeter 'is on the screen'))"
+    else
+        fail "greeter drawn" "$(greeter_layers); $(journalctl -b --no-pager -t simurvan-greeter -t simurvan-greeter-hyprland 2>&1 | tail -n 30)"
+    fi
+    [[ -z $(jline simurvan-greeter 'gles2-only') ]] && pass "the test switch is not for the firmware's framebuffer" || fail "switch" "$(jline simurvan-greeter 'gles2-only')"
+    sleep 3   # the lights fade in
+    shot greeter-gles
+    say "E2E-GREETER-READY"
+    if wait_for 120 logged_in && wait_for 60 shell_drawn; then
+        pass "the password logs in; the island and the rail are on the screen"
+    else
+        fail "login" "$(pgrep -a -u saman -f 'Hyprland|qs'); $(journalctl -b --no-pager -t simurvan-session 2>&1 | tail -n 30)"
+    fi
+    shot desktop-gles
+    d=$(doctor_graphics)
+    grep -q "^\[warn\] graphics .*the GPU's driver is kept off the display (nomodeset): the GPU has no OpenGL ES 3.0" <<<"$d" &&
+        pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
+    r=$(python3 /root/e2e/gl_renderer.py /dev/dri/card0 2>/dev/null)
+    say "RENDERER gles2: $r"
+    [[ $r == *llvmpipe* ]] && pass "Mesa's renderer on the firmware's framebuffer: $r" || fail "renderer" "'$r'"
     finish
 fi
 
