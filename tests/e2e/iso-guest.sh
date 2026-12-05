@@ -1234,9 +1234,18 @@ refusals() {
     before_sha=$(sha /boot/initramfs-linux.img)
     # Exit 2: refused before anything was done (simurvan's code for a
     # layout, space or config problem, sys_cmds.rs).
+    # what_changed prints each fact that is not as it was, so a red run says
+    # which one (a bare "unchanged" failing told nothing: main's ISO E2E #339).
+    what_changed() {
+        local v
+        v=$(canary); [[ $v == 6-1 ]] || printf 'canary=%s ' "$v"
+        [[ ! -e /boot/simurvan/armed ]] || printf 'armed '
+        v=$(efivar LoaderEntryDefault); [[ -z $v ]] || printf 'LoaderEntryDefault=%s ' "$v"
+        v=$(snapper --no-dbus -c root list 2>/dev/null | wc -l); [[ $v == "$snaps" ]] || printf 'snapshots=%s(was %s) ' "$v" "$snaps"
+        v=$(sha /boot/initramfs-linux.img); [[ $v == "$before_sha" ]] || printf 'initramfs=%s(was %s) ' "${v:-missing}" "$before_sha"
+    }
     unchanged() { # nothing installed, armed or snapshotted
-        [[ $(canary) == 6-1 && ! -e /boot/simurvan/armed && -z $(efivar LoaderEntryDefault) ]] &&
-            [[ $(snapper --no-dbus -c root list 2>/dev/null | wc -l) == "$snaps" && $(sha /boot/initramfs-linux.img) == "$before_sha" ]]
+        [[ -z $(what_changed) ]]
     }
     local avail
     avail=$(df -B1 --output=avail /boot | tail -n1)
@@ -1262,7 +1271,7 @@ refusals() {
     mount /boot
     grep -q 'exit=2' <<<"$o" && grep -q 'nothing is mounted there' <<<"$o" && unchanged &&
         grep -q '^\[FAIL\] boot .*nothing is mounted there' <<<"$d" &&
-        pass "P an unmounted EFI partition: the update refuses, doctor says so" || fail "P unmounted ESP" "$o; $(grep boot <<<"$d")"
+        pass "P an unmounted EFI partition: the update refuses, doctor says so" || fail "P unmounted ESP" "$o; $(grep boot <<<"$d"); changed: $(what_changed)"
     cp /boot/limine/limine.conf "$STATE/limine.conf.good"
     sed -i '/^timeout:/d' /boot/limine/limine.conf
     o=$(out_of simurvan update -y)
@@ -1270,7 +1279,7 @@ refusals() {
     cp "$STATE/limine.conf.good" /boot/limine/limine.conf
     sync
     grep -q 'exit=2' <<<"$o" && grep -q 'no timeout' <<<"$o" && unchanged &&
-        pass "P a Limine config that does not parse: the update refuses, nothing changed" || fail "P invalid config" "$o"
+        pass "P a Limine config that does not parse: the update refuses, nothing changed" || fail "P invalid config" "$o; changed: $(what_changed)"
     grep -q '^\[ ok \] boot' <<<"$(simurvan doctor 2>&1)" && pass "P doctor: the boot check is ok again" || fail "P doctor after"
 }
 
