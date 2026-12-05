@@ -674,6 +674,46 @@ mod tests {
     /// way it comes: unpacked from [`ROOT_TAR`] (packed and unpacked with
     /// the flags of iso/make-image.sh and `steps::unpack`) or copied as a
     /// [`Shared`] file. This is what `pacman -Qkk` checks of every file.
+    /// The image's size (2026-12-05, after PR #129): format 2 records each
+    /// shared file's time but never chooses by it. A file is shared by its
+    /// bytes alone, whether the live root's copy is older, newer or of the
+    /// same time, so a big library both roots hold the same leaves the tar
+    /// whatever build of its package each came from.
+    #[test]
+    fn dedup_shares_by_content_whatever_the_times() {
+        let Ok(t) = tempfile::tempdir() else { return };
+        let (tg, lv) = (t.path().join("target"), t.path().join("live"));
+        let live_times = [1_700_000_000, 1_796_000_000, 1_800_000_000];
+        let rels = [
+            "usr/lib/libLLVM.so.23.1",
+            "usr/lib/libgallium-26.3.1-arch1.3.so",
+            "usr/share/fonts/noto/NotoSans-Regular.ttf",
+        ];
+        for (i, (rel, live_t)) in rels.iter().zip(live_times).enumerate() {
+            let fill = u8::try_from(i).unwrap_or(0) + 1;
+            put(&tg, rel, &big(fill));
+            put(&lv, rel, &big(fill));
+            set_mtime(&tg.join(rel), 1_796_000_000, 0);
+            set_mtime(&lv.join(rel), live_t, 7);
+        }
+        // Same time, other bytes: never shared.
+        put(&tg, "usr/lib/libdiffers.so", &big(9));
+        put(&lv, "usr/lib/libdiffers.so", &big(8));
+        set_mtime(&tg.join("usr/lib/libdiffers.so"), 1_796_000_000, 0);
+        set_mtime(&lv.join("usr/lib/libdiffers.so"), 1_796_000_000, 0);
+        let list = dedup(&tg, &lv).unwrap_or_default();
+        let mut want = rels.to_vec();
+        want.sort_unstable();
+        assert_eq!(
+            list.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(),
+            want
+        );
+        assert!(
+            list.iter()
+                .all(|s| (s.mtime, s.mtime_nsec) == (1_796_000_000, 0))
+        );
+    }
+
     #[test]
     fn every_file_keeps_its_time_by_either_path() {
         let tar_ok = std::process::Command::new("tar")

@@ -232,5 +232,50 @@ expect 0 "and nothing else in it sets the compression (a run by hand builds rele
 expect 0 "the image build names the tar's largest files and directories (a size jump is read, not guessed)" \
     bash -c 'grep -q "the largest files the tar carries" iso/make-image.sh && grep -q "the tar by directory" iso/make-image.sh'
 
+# iso/image-lib.sh: what the image build removes before it packs, against
+# a stand-in root. The boot-backup hook's copy of the host's kernel files
+# (95-simurvan-boot-backup.hook, fired by Simurvan's Plymouth in the own
+# packages' transaction, ADR 0049) made the tar 57 MiB bigger; the install
+# makes its own copy in step 10.
+# shellcheck disable=SC2016  # bash -c and grep -F read their text as written
+{
+img=$tmp/image-root
+for f in boot/vmlinuz-linux boot/initramfs-linux.img boot/intel-ucode.img \
+    var/lib/simurvan/boot/vmlinuz-linux var/lib/simurvan/boot/initramfs-linux.img \
+    var/lib/simurvan/.boot.new/vmlinuz-linux var/lib/simurvan/.boot.old/vmlinuz-linux \
+    var/lib/simurvan/other/kept etc/pacman.d/gnupg/pubring.gpg etc/pacman.d/mirrorlist etc/machine-id \
+    var/cache/pacman/pkg/a.pkg.tar.zst var/log/pacman.log tmp/x var/tmp/y usr/bin/pacman; do
+    install -D /dev/null "$img/$f"
+done
+expect 0 "image_prune runs on a built root" bash -c 'source iso/image-lib.sh && image_prune "$1"' _ "$img"
+expect 1 "it leaves no copy of this build's kernel files (/var/lib/simurvan/boot)" \
+    bash -c 'ls -A "$1/var/lib/simurvan" | grep -qE "^(boot|\.boot\.new|\.boot\.old)$"' _ "$img"
+expect 0 "nor the initramfs built here, the keyring, the machine id, the cache, the logs, the scratch files" \
+    bash -c 'r=$1; for f in boot/initramfs-linux.img etc/pacman.d/gnupg etc/machine-id var/cache/pacman/pkg/a.pkg.tar.zst var/log/pacman.log tmp/x var/tmp/y; do [[ ! -e $r/$f ]] || exit 1; done' _ "$img"
+expect 0 "and keeps the system's own files and the kernel (boot.tar.zst)" \
+    bash -c 'r=$1; for f in boot/vmlinuz-linux boot/intel-ucode.img var/lib/simurvan/other/kept etc/pacman.d/mirrorlist usr/bin/pacman var/cache/pacman/pkg var/log; do [[ -e $r/$f ]] || exit 1; done' _ "$img"
+expect 1 "image_prune refuses a missing root" bash -c 'source iso/image-lib.sh && image_prune "$1/nowhere"' _ "$tmp"
+expect 0 "make-image prunes through it and refuses a tar that still carries the copy" \
+    bash -c 'grep -q "^image_prune \"\$tgt\"" iso/make-image.sh && grep -qF "root.tar.zst carries this build'"'"'s copy of the kernel files" iso/make-image.sh'
+# image_owner: pacman --root wants the file under the root (/usr/... is
+# outside it and owned by no one: every owner of #131's list was empty).
+fakebin=$tmp/fakebin
+install -d "$fakebin"
+cat >"$fakebin/pacman" <<'EOF'
+#!/usr/bin/env bash
+# A stand-in: owns ROOT/usr/lib/libLLVM.so.23.1 as llvm-libs, nothing else.
+[[ $1 == --root && $3 == -Qoq && $4 == -- ]] || exit 2
+[[ $5 == "$2/usr/lib/libLLVM.so.23.1" ]] && { echo llvm-libs; exit 0; }
+echo "error: No package owns $5" >&2
+exit 1
+EOF
+chmod +x "$fakebin/pacman"
+own() { PATH=$fakebin:$PATH bash -c 'source iso/image-lib.sh && image_owner "$1" "$2"' _ "$@"; }
+expect 0 "image_owner names the package of a file the tar carries" test "$(own "$img" usr/lib/libLLVM.so.23.1)" = llvm-libs
+expect 0 "with the ./ tar writes" test "$(own "$img" ./usr/lib/libLLVM.so.23.1)" = llvm-libs
+expect 0 "and says so when no package owns it" test "$(own "$img" var/lib/simurvan/boot/initramfs-linux.img)" = "no package"
+expect 0 "make-image names each large file's package through it" grep -qF '"$(image_owner "$tgt" "$path")"' iso/make-image.sh
+}
+
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

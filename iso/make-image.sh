@@ -40,6 +40,8 @@ say() { printf '==> %s\n' "$*"; }
 die() { printf 'make-image: %s\n' "$*" >&2; exit 1; }
 # shellcheck source=compression.sh disable=SC1091
 source "$HERE/compression.sh"
+# shellcheck source=image-lib.sh disable=SC1091
+source "$HERE/image-lib.sh"
 iso_compression "${SIMURVAN_ISO_COMPRESSION:-release}" || exit 2
 
 [[ -d $live/usr && -d $tree ]] || die "no live root at $live or no ISO tree at $tree"
@@ -79,10 +81,10 @@ done
 
 # What each machine makes for itself at install (steps::unpack): its pacman
 # keyring and machine id. The cache and logs of this build, the initramfs
-# built against this host, and scratch files are not the new system's.
-rm -rf -- "$tgt/etc/pacman.d/gnupg" "$tgt/etc/machine-id"
-find "$tgt/var/cache/pacman/pkg" "$tgt/var/log" "$tgt/tmp" "$tgt/var/tmp" -mindepth 1 -delete
-rm -f -- "$tgt"/boot/initramfs-*.img
+# built against this host, the copy of the kernel files the boot-backup
+# hook made of it (the install makes its own in step 10), and scratch files
+# are not the new system's (iso/image-lib.sh).
+image_prune "$tgt" || die "cannot remove this build's leftovers from $tgt"
 [[ -n $(compgen -G "$tgt/boot/vmlinuz-*") ]] || die "no kernel in $tgt/boot"
 
 # Every user and group the image makes must be a user name the installer
@@ -118,6 +120,9 @@ fi
 if grep -m1 -E '^\./boot(/|$)' "$listed"; then
     die "root.tar.zst carries /boot"
 fi
+if grep -m1 -E '^\./var/lib/simurvan/(\.boot\.(new|old)|boot)(/|$)' "$listed"; then
+    die "root.tar.zst carries this build's copy of the kernel files (/var/lib/simurvan/boot)"
+fi
 # Every file of the built system is in exactly one of the two: the tar or
 # shared.list. A file both lack would be missing from the installed system.
 (cd "$tgt" && find . -mindepth 1 ! -type d ! -path './boot/*' | LC_ALL=C sort) >"$work/image-all"
@@ -133,8 +138,7 @@ zstd -dc --long=27 "$out/root.tar.zst" | tar --quoting-style=literal -tvf - |
     awk '$1 ~ /^-/ {printf "%d\t%s\n", $3, substr($0, index($0, $6))}' | sort -rn | head -n 15 |
     while IFS=$'\t' read -r bytes path; do
         path=${path#./}
-        printf '    %6d  %s  (%s)\n' "$((bytes / 1048576))" "$path" \
-            "$(pacman --root "$tgt" -Qoq -- "/$path" 2>/dev/null | head -n1 || true)"
+        printf '    %6d  %s  (%s)\n' "$((bytes / 1048576))" "$path" "$(image_owner "$tgt" "$path")"
     done || true
 say "image: the tar by directory (MiB, top 12)"
 zstd -dc --long=27 "$out/root.tar.zst" | tar --quoting-style=literal -tvf - |
