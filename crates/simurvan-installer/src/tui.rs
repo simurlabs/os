@@ -27,6 +27,7 @@ use simurvan_install_core::preflight::{self, Check};
 use simurvan_install_core::regions::{self, Zone};
 use simurvan_install_core::rescue;
 use simurvan_install_core::steps::{self, Env, Event};
+use simurvan_install_core::timing;
 use simurvan_install_core::wifi;
 use simurvan_system::Machine;
 use std::collections::VecDeque;
@@ -2914,8 +2915,11 @@ fn event_loop<B: Backend>(term: &mut Terminal<B>, app: &mut App) -> Result<(), S
                     log.event(&e);
                     app.event(&e);
                 }
-                Err((outcome, closed)) => {
-                    log.end(&outcome);
+                Err((outcome, closed, clock)) => {
+                    log.end(&outcome, &clock);
+                    if closed.is_some() {
+                        log.released(&clock);
+                    }
                     app.recovery = outcome
                         .is_ok()
                         .then(|| std::fs::read_to_string(steps::RECOVERY_KEY).ok())
@@ -3010,17 +3014,45 @@ impl InstallLog {
         }
     }
 
-    pub fn end(&mut self, outcome: &Result<(), String>) {
+    /// The run's end, with each finished step's seconds by the install's
+    /// own clock (ADR 0051).
+    pub fn end(&mut self, outcome: &Result<(), String>, clock: &timing::Clock) {
         match outcome {
             Ok(()) => self.line("=== installed"),
             Err(e) => self.line(&format!("=== stopped: {e}")),
+        }
+        for (i, d) in clock.steps() {
+            let name = steps::STEPS.get(*i).copied().unwrap_or("?");
+            self.line(&format!(
+                "    took [{}] {name}: {} s",
+                i + 1,
+                timing::tenths(*d)
+            ));
+        }
+    }
+
+    /// Letting go of the disk, timed, and what the person waited in all
+    /// (ADR 0051).
+    pub fn released(&mut self, clock: &timing::Clock) {
+        if let (Some(t), Some(w)) = (clock.total(), clock.waited()) {
+            self.line(&format!(
+                "=== let go of the disk; the install took {} s, {} s with letting go ({})",
+                timing::tenths(t),
+                timing::tenths(w),
+                timing::TIMES
+            ));
         }
     }
 }
 
 /// How the install ended, and, after one that finished, how letting go of
 /// its disk went.
-type Finished = (Result<(), String>, Option<Result<(), String>>);
+/// The install's clock comes with it (ADR 0051).
+type Finished = (
+    Result<(), String>,
+    Option<Result<(), String>>,
+    Box<timing::Clock>,
+);
 type Progress = mpsc::Sender<Result<Event, Finished>>;
 
 /// The install, in its own thread, reporting to the event loop. A finished
@@ -3031,16 +3063,25 @@ fn start_install(tx: &Progress, confirmed: simurvan_install_core::plan::Confirme
         let m = Machine::system();
         let txe = tx.clone();
         crate::forget_released(&m);
+        // Timed here, where the steps run, not where their events arrive
+        // (ADR 0051).
+        let mut clock = timing::Clock::new();
         let r = steps::install(&m, &Env::default(), &confirmed, &mut |e| {
+            clock.event(&e);
             let _ = txe.send(Ok(e));
         });
         let closed = r.is_ok().then(|| {
+            clock.installed();
             let _ = tx.send(Ok(Event::Detail(
                 "writing everything to the disk and letting go of it".into(),
             )));
-            crate::finish(&m)
+            let letting_go = Instant::now();
+            let closed = crate::finish(&m);
+            clock.released(letting_go.elapsed());
+            closed
         });
-        let _ = tx.send(Err((r.map_err(|e| e.to_string()), closed)));
+        let _ = clock.write(&m.path(timing::TIMES), timing::online_cpus(&m.root));
+        let _ = tx.send(Err((r.map_err(|e| e.to_string()), closed, Box::new(clock))));
     });
 }
 
@@ -4010,7 +4051,10 @@ mod tests {
             l.event(&Event::Detail(format!("./f{i}\tx\u{1b}[0m")));
         }
         l.event(&Event::Progress(1, 2));
-        l.end(&Err("Partition: sfdisk failed".into()));
+        l.end(
+            &Err("Partition: sfdisk failed".into()),
+            &timing::Clock::new(),
+        );
         let t = std::fs::read_to_string(&p).unwrap_or_default();
         assert!(t.contains("=== install begins"));
         assert!(t.contains(&format!("./f{} x[0m", LOG_KEEP + 9)), "{t}");
@@ -4022,6 +4066,46 @@ mod tests {
         // A log that cannot be written is left out, nothing more.
         let mut none = InstallLog::new(Path::new("/proc/no/such/install.log"));
         none.begin();
+    }
+
+    #[test]
+    fn the_install_log_ends_with_each_steps_seconds_and_the_wait() {
+        let Ok(dir) = tempfile::tempdir() else { return };
+        let p = dir.path().join("install.log");
+        let mut l = InstallLog::new(&p);
+        l.begin();
+        let t0 = Instant::now();
+        let mut clock = timing::Clock::at(t0);
+        clock.event_at(&Event::Start(0, steps::STEPS[0]), t0);
+        clock.event_at(&Event::Done(0), t0 + Duration::from_millis(1200));
+        clock.event_at(
+            &Event::Start(1, steps::STEPS[1]),
+            t0 + Duration::from_millis(1200),
+        );
+        clock.event_at(&Event::Done(1), t0 + Duration::from_millis(3400));
+        clock.installed_at(t0 + Duration::from_millis(3500));
+        l.end(&Ok(()), &clock);
+        // Not let go of yet: no wait to say.
+        l.released(&clock);
+        clock.released(Duration::from_millis(700));
+        l.released(&clock);
+        let text = std::fs::read_to_string(&p).unwrap_or_default();
+        assert!(
+            text.contains(&format!("    took [1] {}: 1.2 s", steps::STEPS[0])),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("    took [2] {}: 2.2 s", steps::STEPS[1])),
+            "{text}"
+        );
+        assert_eq!(text.matches("=== let go of the disk").count(), 1, "{text}");
+        assert!(
+            text.trim_end().ends_with(&format!(
+                "=== let go of the disk; the install took 3.5 s, 4.2 s with letting go ({})",
+                timing::TIMES
+            )),
+            "{text}"
+        );
     }
 
     #[test]

@@ -18,7 +18,7 @@ use simurvan_install_core::answers::Answers;
 use simurvan_install_core::medium::{self, Verdict};
 use simurvan_install_core::plan::Plan;
 use simurvan_install_core::steps::{self, Env, Event};
-use simurvan_install_core::{disks, hardware, preflight};
+use simurvan_install_core::{disks, hardware, preflight, timing};
 use simurvan_system::Machine;
 use std::path::Path;
 use std::process::ExitCode;
@@ -177,37 +177,7 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
             p.percent.unwrap_or(0)
         ));
     }
-    let n = steps::STEPS.len();
-    forget_released(&m);
-    // The same full log as the guided install (every command and file,
-    // INSTALL_LOG), and each step's seconds on its ok line (ADR 0039).
-    let mut log = tui::InstallLog::new(Path::new(tui::INSTALL_LOG));
-    log.begin();
-    let began = std::time::Instant::now();
-    let mut step_began = began;
-    let r = steps::install(&m, &Env::default(), &c, &mut |e| {
-        log.event(&e);
-        match e {
-            Event::Start(i, name) => {
-                step_began = std::time::Instant::now();
-                println!("==> [{}/{n}] {name}", i + 1);
-            }
-            Event::Done(i) => println!(
-                " ok [{}/{n}] {} ({})",
-                i + 1,
-                steps::STEPS[i],
-                tenths(step_began.elapsed())
-            ),
-            Event::Note(s) => println!("    {s}"),
-            // The guided install's details view; tens of thousands of lines here.
-            Event::Detail(_) | Event::Progress(..) => {}
-        }
-    })
-    .map_err(|e| e.to_string());
-    log.end(&r);
-    r?;
-    finish(&m)?;
-    println!(" ok the install's steps took {}", tenths(began.elapsed()));
+    timed_install(&m, &c)?;
     if let Ok(k) = std::fs::read_to_string(steps::RECOVERY_KEY) {
         println!(
             " ok Recovery key (write it down; it opens the disk if the passphrase is forgotten): {}",
@@ -220,9 +190,63 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Seconds with one decimal, as the ok lines say them: `12.3 s`.
-fn tenths(d: std::time::Duration) -> String {
-    format!("{:.1} s", d.as_secs_f64())
+/// The unattended install itself, timed (ADR 0051): each step's ok line
+/// with its seconds, the full log, the times in [`timing::TIMES`], then
+/// the disk let go of.
+fn timed_install(
+    m: &Machine<simurvan_system::System>,
+    c: &simurvan_install_core::plan::Confirmed,
+) -> Result<(), String> {
+    let n = steps::STEPS.len();
+    forget_released(m);
+    // The same full log as the guided install (every command and file,
+    // INSTALL_LOG), and each step's seconds on its ok line (ADR 0039).
+    let mut log = tui::InstallLog::new(Path::new(tui::INSTALL_LOG));
+    log.begin();
+    // ADR 0051: each step's seconds, the install's and letting go of the
+    // disk, on one monotonic clock, kept in timing::TIMES for programs.
+    let mut clock = timing::Clock::new();
+    let r = steps::install(m, &Env::default(), c, &mut |e| {
+        log.event(&e);
+        let took = clock.event(&e);
+        match e {
+            Event::Start(i, name) => println!("==> [{}/{n}] {name}", i + 1),
+            Event::Done(i) => println!(
+                " ok [{}/{n}] {} ({} s)",
+                i + 1,
+                steps::STEPS[i],
+                took.map_or_else(|| "?".into(), timing::tenths)
+            ),
+            Event::Note(s) => println!("    {s}"),
+            // The guided install's details view; tens of thousands of lines here.
+            Event::Detail(_) | Event::Progress(..) => {}
+        }
+    })
+    .map_err(|e| e.to_string());
+    let cpus = timing::online_cpus(&m.root);
+    if r.is_err() {
+        let _ = clock.write(&m.path(timing::TIMES), cpus);
+    }
+    log.end(&r, &clock);
+    r?;
+    clock.installed();
+    let letting_go = std::time::Instant::now();
+    let released = finish(m);
+    clock.released(letting_go.elapsed());
+    log.released(&clock);
+    let _ = clock.write(&m.path(timing::TIMES), cpus);
+    released?;
+    if let Some(t) = clock.total() {
+        println!(" ok the install's steps took {} s", timing::tenths(t));
+    }
+    if let Some(w) = clock.waited() {
+        println!(
+            " ok installed and the disk let go of in {} s ({}, ADR 0051)",
+            timing::tenths(w),
+            timing::TIMES
+        );
+    }
+    Ok(())
 }
 
 /// `--image-shared TARGET LIVE OUT`: the files of the built system TARGET
@@ -317,6 +341,8 @@ const RELEASED: &str = "/run/simurvan/released";
 /// install starts.
 pub(crate) fn forget_released(m: &Machine<simurvan_system::System>) {
     let _ = std::fs::remove_file(m.path(RELEASED));
+    // And its times (ADR 0051): the file is always this run's.
+    let _ = std::fs::remove_file(m.path(timing::TIMES));
 }
 
 /// Unmount the new system, after a last sync.
