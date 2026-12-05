@@ -1,0 +1,6 @@
+E2E: PASS corrupt-medium: the ISO fetched and ran script= with its own logged fetcher (0 failed tries)
+E2E: PASS corrupt-medium: the target disk is byte-identical (e868909fa5c989eb524bd6117ae3d1de133fb58e4da42de170b11ce3046ddf2d)
+E2E: PASS corrupt-medium: refused, as ADR 0025 says
+E2E: PASS secure-boot-on: the ISO fetched and ran script= with its own logged fetcher (0 failed tries)
+E2E: PASS secure-boot-on: the target disk is byte-identical (760203532439f1e17d1228c59112af0fe8e580cb2b7ab2421e91593a395744bd)
+E2E: PASS secure-boot-on: refused, as ADR 0025 says
