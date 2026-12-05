@@ -3,6 +3,7 @@
 - Status: proposed (2026-12-06); release step R3 "install under 90 s" (measure, speed, cap)
 - Date: 2026-12-06
 - Builds on: [0039](0039-faster-install-measured-per-step.md) (every step and command timed; the floor of the design), [0037](0037-fast-pull-request-builds-release-compression.md) and its amendment of 2026-12-05 (the runner's CPU in `timings.tsv`), [0027](0027-image-install-rescue-and-verified-boot.md) (the image on the medium)
+- Amends: [0037](0037-fast-pull-request-builds-release-compression.md)'s amendment of 2026-12-04 (one install budget, 150 s, for every runner) and [0039](0039-faster-install-measured-per-step.md)'s consequence "`INSTALL_BUDGET_S` stays 150 s": the budget is now per runner CPU class, none over 90 s (decision 4)
 
 ## Context
 
@@ -83,8 +84,13 @@ of the same code reached 89 s: no margin for a cap at 90.
    `cpu` row of `timings.tsv`), says which in the table, and a run over it
    fails the Speed summary job with a line that names the measure, the
    class and the slowest step of the install (`install-steps.tsv`).
-   Lowering a class's budget needs three runs of that class under it;
-   raising one needs the run that made it necessary, written here.
+   Each class's first budget is its slowest count in the table above
+   (which still held the test's own 7 s, decision 3) plus 6 to 7 s,
+   rounded up to 5 s: 90, 80, 75, 75, 70 and 70 s. Every count loses at
+   least those 7 s with this change, so each class has at least 13 s of
+   room over the slowest run it has had. Lowering a class's budget needs
+   three runs of that class under it; raising one needs the run that made
+   it necessary, written here.
 5. **Not done.** The two boot images side by side (ADR 0039 decision 5
    stands); dropping the fallback image or building it at first boot (ADR
    0035: it is there for the boot the default image fails); a keyring
@@ -93,8 +99,37 @@ of the same code reached 89 s: no margin for a cap at 90.
 
 ## Measured
 
-To be filled from the ISO E2E install job of this change, per CPU class,
-against the table above.
+ISO E2E runs of this change before its pull request (Saman, 2026-12-06:
+proven on a probe branch first): run 47573806403 (decisions 1 and 2 only,
+pull request #137, fast ISO, count still with the test's 7 s), runs
+47574872782 and 47578370647 (the whole change, branch `probe/r3`,
+release ISO; the second reused the first's ISO). Install job, 2 vCPUs,
+4 GiB, unencrypted; before = the table above.
+
+| CPU class | run | steps, s (before) | step 7 (before) | archive into btrfs (before) | keyring wait (`pacman-key` before) | step 10 (before) | count, s (before) | budget, s |
+|---|---|---|---|---|---|---|---|---|
+| Intel Xeon 6975P-C | 47574872782 | 46.8 (46.5 to 52.9) | 26.1 (25.9 to 32.1) | 19 (22 to 25) | 0 (4 to 8) | 14.6 (14.6 to 14.8) | 48 (57 to 63) | 70 |
+| AMD EPYC 9V45 | 47578370647 | 51.6 (56.6 to 58.8) | 27.6 (31.1 to 33.5) | 27 (24 to 26) | 0 (7) | 16.3 (17.2 to 17.6) | 54 (66 to 68) | 75 |
+| Intel Xeon Platinum 8573C | 47573806403 | 52.2 (59.2) | 26.6 (34.6) | 21 (28) | 0 (6) | 16.2 (16.1) | 61 with the test's 7 s (68) | 75 |
+
+- The keyring was made in full beside the boot images on every run: the
+  wait after `mkinitcpio -P` took 0 s (it ended before). The remount back
+  to level 3 took 0 to 1 s; on run 47573806403 its write-back (btrfs
+  syncs the file system on a remount) showed as 5 s on the next command.
+- The Speed summary held each run to its class's budget: 48 s of 70 s,
+  54 s of 75 s.
+- Not measured after this change: AMD EPYC 7763 (the slowest class,
+  83 to 84 s before), AMD EPYC 9V74 and Intel Xeon Platinum 8370C; no
+  run of the probe landed on them. The classes measured lost 9 to 15 s of
+  count each, so 7763 is expected near 70 s of its 90; its first run is
+  written here.
+- The encrypted dual-boot job (2 GiB, the medium on emulated USB 2, its
+  runner's CPU not logged) is not held to a budget: its steps took 94.1,
+  107.6 and 97.8 s (runs 47573806403, 47574872782, 47578370647; 125.9 s
+  on run 47541215418 before). Its step 7 waits on reading and checking
+  the live files over USB 2 (8, 26 and 24 s after the archive, 21 s
+  before): the same code, so the medium, not this change; its keyring
+  wait was 0 s and its `mkinitcpio -P` 16 s (25 s before).
 
 ## Consequences
 
