@@ -184,6 +184,16 @@ pub fn new_recovery_key() -> Result<String, String> {
         .join("-"))
 }
 
+/// btrfs compression while the image is unpacked (ADR 0051): zstd level 1
+/// in btrfs's 128 KiB pieces took a third less processor time than level 3
+/// for 4 % more space (1115 MiB of /usr, measured for the ADR), on the one
+/// write of the whole system the install makes. It reads back the same:
+/// the level is only how hard the writer tried.
+pub const INSTALL_COMPRESS: &str = "compress=zstd:1";
+/// The compression the installed system keeps (fstab): zstd at btrfs's
+/// default level, 3, as before ADR 0051.
+pub const SYSTEM_COMPRESS: &str = "compress=zstd";
+
 /// The initramfs (ADR 0023 decision 5, ADR 0024 decision 4): mkinitcpio's
 /// systemd-based default with Plymouth, and `sd-encrypt` for an encrypted
 /// root. Written as a drop-in, so the package's own mkinitcpio.conf stays.
@@ -684,6 +694,8 @@ fn from_cache<E: Exec>(
         "--needed",
     ];
     args.extend(paths.iter().map(String::as_str));
+    // pacman checks the cache's signatures with the new keyring (ADR 0051).
+    keyring_wait(m, env, STEPS[6]).map_err(|e| why(&e))?;
     let r = chroot(m, env, STEPS[6], &args);
     let _ = std::fs::remove_file(m.path(&format!("{mnt}{CONF_PATH}")));
     r.map_err(|e| why(&e))?;
@@ -812,10 +824,111 @@ fn unpack<E: Exec>(
             message: format!("/etc/pacman.d/mirrorlist: {e}"),
         })?;
     write(m, env, STEPS[6], "/etc/pacman.d/mirrorlist", &ml)?;
-    chroot(m, env, STEPS[6], &["pacman-key", "--init"])?;
-    chroot(m, env, STEPS[6], &["pacman-key", "--populate"])?;
+    // The machine's own pacman keyring is made beside the next steps (ADR
+    // 0051); every pacman transaction waits for it ([`keyring_wait`]).
+    keyring_start(m, env)?;
     chroot(m, env, STEPS[6], &["systemd-machine-id-setup"])?;
     Ok(())
+}
+
+/// The new system's pacman keyring, from the live system's `pacman-key`
+/// (the same snapshot's) with `--gpgdir` in the new system and its own
+/// keyrings (`--populate-from`): ADR 0051. It runs in the background while
+/// steps 7 to 9 go on (the boot images, mostly), so its 4 to 10 s are no
+/// longer added to the install. Its output goes to [`KEYRING_LOG`], its
+/// exit code to [`KEYRING_STATUS`] once it has ended and gpg's agents of
+/// that directory are stopped; [`keyring_wait`] reads both.
+const KEYRING_START: &str = r#"g="$1/etc/pacman.d/gnupg"
+rm -f -- "$3" "$3.tmp"
+{
+    pacman-key --gpgdir "$g" --init &&
+        pacman-key --gpgdir "$g" --populate-from "$1/usr/share/pacman/keyrings" --populate
+    s=$?
+    gpgconf --homedir "$g" --kill all
+    echo "$s" >"$3.tmp" && mv -f -- "$3.tmp" "$3"
+} >"$2" 2>&1 </dev/null &
+"#;
+
+/// Waits for [`KEYRING_START`]'s job: its exit code, its output on failure
+/// (as standard error, so the step's message carries it), or a stop after
+/// `$3` tenths of a second.
+const KEYRING_WAIT: &str = r#"i=0
+while [[ ! -s $1 ]]; do
+    if (( i++ >= $3 )); then
+        cat -- "$2" >&2
+        echo "the pacman keyring was not made in $(($3 / 10)) s" >&2
+        exit 1
+    fi
+    sleep 0.1
+done
+s=$(<"$1")
+if [[ $s != 0 ]]; then
+    cat -- "$2" >&2
+    echo "pacman-key ended with $s" >&2
+    exit 1
+fi
+"#;
+
+/// [`KEYRING_START`]'s output and exit code, in the installer's scratch
+/// space.
+const KEYRING_LOG: &str = "keyring.log";
+const KEYRING_STATUS: &str = "keyring.status";
+
+/// The longest [`keyring_wait`] waits, in tenths of a second: the keyring
+/// takes 4 to 10 s on CI's two processors (ADR 0039); ten minutes is a
+/// machine that has stopped, not a slow one.
+const KEYRING_WAIT_TENTHS: u32 = 6000;
+
+fn keyring_start<E: Exec>(m: &Machine<E>, env: &Env) -> Result<(), Error> {
+    let work = env.work.to_string_lossy();
+    run(
+        m,
+        STEPS[6],
+        "bash",
+        &[
+            "-c",
+            KEYRING_START,
+            "simurvan-keyring",
+            &env.mnt,
+            &format!("{work}/{KEYRING_LOG}"),
+            &format!("{work}/{KEYRING_STATUS}"),
+        ],
+    )
+    .map(|_| ())
+}
+
+/// Waits for the keyring [`keyring_start`] began: before every pacman
+/// transaction in the new system and at the latest after the boot images
+/// (ADR 0051). Again once it has ended, it returns at once.
+fn keyring_wait<E: Exec>(m: &Machine<E>, env: &Env, step: &'static str) -> Result<(), Error> {
+    let work = env.work.to_string_lossy();
+    run(
+        m,
+        step,
+        "bash",
+        &[
+            "-c",
+            KEYRING_WAIT,
+            "simurvan-keyring-wait",
+            &format!("{work}/{KEYRING_STATUS}"),
+            &format!("{work}/{KEYRING_LOG}"),
+            &KEYRING_WAIT_TENTHS.to_string(),
+        ],
+    )
+    .map(|_| ())
+}
+
+/// Stops a keyring job an install left running (it stopped, or an earlier
+/// run of the installer did): the job itself, its `pacman-key` and every
+/// gpg process of the new system's keyring directory. Nothing else.
+fn keyring_stop<E: Exec>(m: &Machine<E>, mnt: &str) {
+    for pattern in [
+        format!("simurvan-keyring {mnt} "),
+        format!("pacman-key --gpgdir {mnt}/etc/pacman.d/gnupg"),
+        format!("gpg .*--homedir {mnt}/etc/pacman.d/gnupg"),
+    ] {
+        let _ = m.exec.output("pkill", &["-f", &pattern]);
+    }
 }
 
 /// The image's two archives: the root, then `/boot` onto the ESP.
@@ -1103,6 +1216,8 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
 /// Touches nothing outside the installer's mount point.
 pub fn release_previous<E: Exec>(m: &Machine<E>, env: &Env) {
     let mnt = env.mnt.as_str();
+    // Its keyring job (ADR 0051), before the agent it started.
+    keyring_stop(m, mnt);
     let _ = m.exec.output(
         "pkill",
         &[
@@ -1298,6 +1413,9 @@ pub fn install<E: Exec>(
             keep_journal(m, env, &journal);
         }
         Err(why) => {
+            // A keyring still being made (ADR 0051) stops with the install,
+            // so nothing holds the new system's files.
+            keyring_stop(m, &env.mnt);
             let at = match journal.state() {
                 State::Running(i) => Some(i),
                 _ => None,
@@ -1639,7 +1757,7 @@ fn install_steps<E: Exec>(
                 "-t",
                 "btrfs",
                 "-o",
-                &format!("subvol={sv},compress=zstd,noatime"),
+                &format!("subvol={sv},{INSTALL_COMPRESS},noatime"),
                 &root,
                 &target,
             ],
@@ -1788,11 +1906,24 @@ fn install_steps<E: Exec>(
             run(m, STEPS[6], "pacstrap", &args)?;
         }
     }
+    // The keyring is being made in the background (ADR 0051) only when the
+    // image was unpacked; pacstrap -K made it itself.
+    let keyring_beside = found.is_some();
     drop(found);
     // pacman saying so is not proof: each applied row's packages must be in
     // the new system's database, or the row waits (and its services and
     // arguments with it).
     hwd.verify(&hwi::installed_names(&m.path(mnt)), &base);
+    // The bulk of the system is written: back to the level the system
+    // keeps (ADR 0051), for the rest of the install and for genfstab, which
+    // copies it into fstab. btrfs takes it for every mount of the file
+    // system at once.
+    run(
+        m,
+        STEPS[6],
+        "mount",
+        &["-o", &format!("remount,{SYSTEM_COMPRESS}"), mnt],
+    )?;
     let fstab = run(m, STEPS[6], "genfstab", &["-U", mnt])?;
     let fstab = unpin(&fstab);
     if !fstab
@@ -2073,6 +2204,9 @@ fn install_steps<E: Exec>(
         files.push(format!("/var/tmp/{name}"));
     }
     if !files.is_empty() {
+        if keyring_beside {
+            keyring_wait(m, env, STEPS[9])?;
+        }
         let mut args = vec!["pacman", "-U", "--noconfirm", "--needed"];
         args.extend(files.iter().map(String::as_str));
         chroot(m, env, STEPS[9], &args)?;
@@ -2270,6 +2404,11 @@ fn install_steps<E: Exec>(
     // side by side they were not measurably faster on the CI runners' two
     // vCPUs (ADR 0039).
     chroot(m, env, STEPS[9], &["mkinitcpio", "-P"])?;
+    // The keyring made beside steps 7 to 9 (ADR 0051) is whole before the
+    // boot loader, the checks and the snapshot "as installed".
+    if keyring_beside {
+        keyring_wait(m, env, STEPS[9])?;
+    }
     if a.encrypt {
         keyboard_in_images(m, env, &keyboard)?;
     }
@@ -2770,6 +2909,141 @@ mod tests {
     fn steps_are_named_in_order() {
         assert_eq!(STEPS.len(), 12);
         assert_eq!(STEPS[10], "Install Limine");
+    }
+
+    /// ADR 0051's keyring job, run by bash with stand-ins for `pacman-key`
+    /// and `gpgconf` that record their arguments and do what `$KEYRING_DO`
+    /// says: `ok`, `fail` (exit 2) or `hang`.
+    type R = Result<(), Box<dyn std::error::Error>>;
+
+    fn keyring_job(dir: &Path, behaviour: &str) -> R {
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin)?;
+        let log = dir.join("calls");
+        let fake = format!(
+            "#!/bin/bash\necho \"$(basename \"$0\") $*\" >>{log}\ncase $KEYRING_DO in fail) [[ $0 == *pacman-key ]] && exit 2 ;; hang) [[ $0 == *pacman-key ]] && while :; do sleep 0.1; done ;; esac\nexit 0\n",
+            log = log.display()
+        );
+        for b in ["pacman-key", "gpgconf"] {
+            let p = bin.join(b);
+            std::fs::write(&p, &fake)?;
+            std::process::Command::new("chmod")
+                .args(["+x", &p.to_string_lossy()])
+                .status()?;
+        }
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let st = std::process::Command::new("bash")
+            .args([
+                "-c",
+                KEYRING_START,
+                "simurvan-keyring",
+                &dir.join("mnt").to_string_lossy(),
+                &dir.join(KEYRING_LOG).to_string_lossy(),
+                &dir.join(KEYRING_STATUS).to_string_lossy(),
+            ])
+            .env("PATH", path)
+            .env("KEYRING_DO", behaviour)
+            .output()?;
+        assert!(st.status.success(), "{st:?}");
+        Ok(())
+    }
+
+    fn keyring_wait_for(dir: &Path, tenths: u32) -> std::io::Result<std::process::Output> {
+        std::process::Command::new("bash")
+            .args([
+                "-c",
+                KEYRING_WAIT,
+                "simurvan-keyring-wait",
+                &dir.join(KEYRING_STATUS).to_string_lossy(),
+                &dir.join(KEYRING_LOG).to_string_lossy(),
+                &tenths.to_string(),
+            ])
+            .output()
+    }
+
+    /// The job returns at once, makes the keyring with the new system's
+    /// own directory and keyrings, stops gpg's agents there, and the wait
+    /// passes once it has ended; a second wait passes at once.
+    #[test]
+    fn the_keyring_is_made_beside_and_waited_for() -> R {
+        let t = tempfile::tempdir()?;
+        keyring_job(t.path(), "ok")?;
+        let w = keyring_wait_for(t.path(), 600)?;
+        assert!(w.status.success(), "{w:?}");
+        let calls = std::fs::read_to_string(t.path().join("calls"))?;
+        let mnt = t.path().join("mnt");
+        let g = format!("{}/etc/pacman.d/gnupg", mnt.display());
+        assert_eq!(
+            calls.lines().collect::<Vec<_>>(),
+            [
+                format!("pacman-key --gpgdir {g} --init"),
+                format!(
+                    "pacman-key --gpgdir {g} --populate-from {}/usr/share/pacman/keyrings --populate",
+                    mnt.display()
+                ),
+                format!("gpgconf --homedir {g} --kill all"),
+            ]
+        );
+        assert!(keyring_wait_for(t.path(), 0)?.status.success());
+        Ok(())
+    }
+
+    /// A failing `pacman-key` fails the wait with its output and its code;
+    /// gpg's agents are stopped all the same.
+    #[test]
+    fn a_failing_keyring_fails_the_wait_and_says_why() -> R {
+        let t = tempfile::tempdir()?;
+        keyring_job(t.path(), "fail")?;
+        let w = keyring_wait_for(t.path(), 600)?;
+        assert!(!w.status.success());
+        let err = String::from_utf8_lossy(&w.stderr);
+        assert!(err.contains("pacman-key ended with 2"), "{err}");
+        let calls = std::fs::read_to_string(t.path().join("calls"))?;
+        assert!(!calls.contains("--populate"), "{calls}");
+        assert!(calls.contains("gpgconf"), "{calls}");
+        Ok(())
+    }
+
+    /// A job that never ends: the wait stops after its time, and
+    /// [`keyring_stop`] stops the job and its `pacman-key`, found by their
+    /// command lines.
+    #[test]
+    fn a_keyring_that_never_ends_stops_the_wait_and_is_found_to_stop() -> R {
+        let t = tempfile::tempdir()?;
+        keyring_job(t.path(), "hang")?;
+        let w = keyring_wait_for(t.path(), 3)?;
+        assert!(!w.status.success());
+        assert!(
+            String::from_utf8_lossy(&w.stderr).contains("was not made in 0 s"),
+            "{w:?}"
+        );
+        let mnt = t.path().join("mnt").to_string_lossy().into_owned();
+        let running = |p: &str| {
+            std::process::Command::new("pgrep")
+                .args(["-f", p])
+                .output()
+                .is_ok_and(|o| o.status.success())
+        };
+        let job = format!("simurvan-keyring {mnt} ");
+        let key = format!("pacman-key --gpgdir {mnt}/etc/pacman.d/gnupg");
+        assert!(running(&job), "the job is not found by {job}");
+        assert!(running(&key), "pacman-key is not found by {key}");
+        let real = Machine {
+            root: PathBuf::from("/"),
+            exec: simurvan_system::System,
+        };
+        keyring_stop(&real, &mnt);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(
+            !running(&job) && !running(&key),
+            "keyring_stop left it running"
+        );
+        assert!(!t.path().join(KEYRING_STATUS).exists());
+        Ok(())
     }
 }
 
@@ -3309,7 +3583,10 @@ mod install_tests {
             .rposition(|c| c == "umount /tmp/simurvan-install/live-root");
         assert!(unmount > mount, "{seen:?}");
         assert!(
-            unmount < pos("arch-chroot /mnt pacman-key --init"),
+            unmount
+                < seen.iter().position(
+                    |c| c.contains("simurvan-keyring /mnt /tmp/simurvan-install/keyring.log")
+                ),
             "{seen:?}"
         );
     }
@@ -3408,10 +3685,32 @@ mod install_tests {
             seen.iter().any(|c| c.contains("boot.tar.zst /mnt/boot")),
             "{seen:?}"
         );
+        // ADR 0051: the keyring is begun beside the next steps, after the
+        // unpack, and waited for after the boot images, before step 10;
+        // nothing makes it in the chroot any more.
+        let at = |p: &str| seen.iter().position(|c| c.contains(p));
+        let begun = at("simurvan-keyring /mnt /tmp/simurvan-install/keyring.log");
+        let waited = seen.iter().rposition(|c| {
+            c.contains("simurvan-keyring-wait /tmp/simurvan-install/keyring.status")
+        });
         assert!(
-            pos("arch-chroot /mnt pacman-key --init")
-                < pos("arch-chroot /mnt pacman-key --populate")
+            begun.is_some() && begun > at("root.tar.zst /mnt"),
+            "{seen:?}"
         );
+        assert!(waited > pos("arch-chroot /mnt mkinitcpio -P"), "{seen:?}");
+        assert!(
+            !seen
+                .iter()
+                .any(|c| c.contains("arch-chroot /mnt pacman-key"))
+        );
+        // ADR 0051: btrfs writes the image at zstd level 1, then goes back to
+        // the system's level before genfstab copies the options.
+        assert!(
+            seen.iter()
+                .any(|c| c.starts_with("mount -t btrfs -o subvol=@,compress=zstd:1,noatime "))
+        );
+        assert!(pos("mount -o remount,compress=zstd /mnt") > at("root.tar.zst /mnt"));
+        assert!(pos("mount -o remount,compress=zstd /mnt") < pos("genfstab"));
         assert!(pos("arch-chroot /mnt systemd-machine-id-setup") < pos("genfstab"));
         assert_eq!(
             std::fs::read(t.path().join("mnt/usr/lib/firmware/a.bin")).unwrap_or_default(),

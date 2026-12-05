@@ -35,9 +35,20 @@ import sys
 # Raising one needs the measure that made it necessary, in that ADR.
 #
 # The installer's own count of a whole install on the install job's VM
-# ("installed through the interface in N s"): 65 to 134 s over the 30 runs
-# before this budget (median 103 s).
-INSTALL_BUDGET_S = 150
+# ("installed through the interface in N s", from R to the disk released),
+# per runner CPU class: the VMs run on the host's CPU, and the same tree
+# takes up to half again as long on the slowest class as on the fastest
+# (ADR 0051, which gives the runs each is set from).
+# A class not listed, or a run with no CPU row, is held to the target.
+INSTALL_BUDGET_S = 90
+INSTALL_BUDGETS_S = {
+    "amd epyc 7763": 90,
+    "amd epyc 9v74": 80,
+    "amd epyc 9v45": 75,
+    "intel xeon platinum 8573c": 75,
+    "intel xeon platinum 8370c": 70,
+    "intel xeon 6975p-c": 70,
+}
 # Boot 1, from logind's session of the user to the island and the rail in
 # hyprctl layers (tests/e2e/iso-guest.sh): 25 to 29 s in every run until
 # the shell stopped waiting on power-profiles-daemon at its start, of which
@@ -48,22 +59,46 @@ INSTALL_BUDGET_S = 150
 LOGIN_SHELL_BUDGET_MS = 6000
 
 
-def budgets_part(installed, login_ms):
+def install_budget(cpu_class):
+    """The install's budget in seconds for a runner CPU class, and what it
+    was taken for: the class's own, or the target for a class not listed
+    (or not logged)."""
+    key = (cpu_class or "").strip().lower()
+    if key in INSTALL_BUDGETS_S:
+        return INSTALL_BUDGETS_S[key], cpu_class.strip()
+    return INSTALL_BUDGET_S, "any CPU class" if not key else f"{cpu_class.strip()}, a class with no budget of its own"
+
+
+def slowest_step(steps):
+    """The step that took longest, as 'N Name S s', from steps_rows()."""
+    if not steps:
+        return "not measured"
+    n, name, secs = max(steps, key=lambda r: float(r[2]))
+    return f"{n} {name} {float(secs):.1f} s"
+
+
+def budgets_part(installed, login_ms, cpu_class=None, steps=None):
     """The budget lines, and the names of the measures over budget. A
     measure that is missing is said, never counted as within or over: its
-    job has failed already."""
+    job has failed already. The install is held to its CPU class's budget,
+    and a run over it names its slowest step."""
     rows, over = [], []
-    for name, value, budget, unit in (
-        ("Install (the installer's own count)", installed, INSTALL_BUDGET_S, "s"),
-        ("Login to the shell's layers", login_ms, LOGIN_SHELL_BUDGET_MS, "ms"),
+    ib, ifor = install_budget(cpu_class)
+    for name, value, budget, unit, why in (
+        ("Install (the installer's own count)", installed, ib, "s", f" for {ifor}"),
+        ("Login to the shell's layers", login_ms, LOGIN_SHELL_BUDGET_MS, "ms", ""),
     ):
+        shown = f"{budget} {unit}" + (f" ({ifor})" if why else "")
         if not str(value).isdigit():
-            rows.append([name, "not measured", f"{budget} {unit}", "not checked"])
+            rows.append([name, "not measured", shown, "not checked"])
             continue
         ok = int(value) <= budget
-        rows.append([name, f"{int(value)} {unit}", f"{budget} {unit}", "within" if ok else "**over**"])
+        rows.append([name, f"{int(value)} {unit}", shown, "within" if ok else "**over**"])
         if not ok:
-            over.append(f"{name}: {int(value)} {unit}, over its budget of {budget} {unit}")
+            line = f"{name}: {int(value)} {unit}, over its budget of {budget} {unit}{why}"
+            if why:
+                line += f"; slowest step: {slowest_step(steps)}"
+            over.append(line)
     out = ["### Budgets", ""] + table(["Measure", "This run", "Budget", "Result"], rows)
     return out, over
 
@@ -183,9 +218,24 @@ def timings_part(path, installed, login_ms=""):
     return out
 
 
-def steps_part(path):
-    """The install's steps, each with its seconds (ADR 0039)."""
+def read_cpu(path):
+    """The CPU class of timings.tsv's cpu row, or None."""
+    try:
+        with open(path) as f:
+            for line in f:
+                cpu = cpu_of(line.rstrip("\n").split("\t"))
+                if cpu is not None:
+                    return cpu[0]
+    except OSError:
+        pass
+    return None
+
+
+def steps_rows(path):
+    """steps.tsv's rows: [number, name, seconds as text]."""
     rows = []
+    if not path:
+        return rows
     try:
         with open(path) as f:
             for line in f:
@@ -198,6 +248,12 @@ def steps_part(path):
                     continue
     except OSError:
         return []
+    return rows
+
+
+def steps_part(path):
+    """The install's steps, each with its seconds (ADR 0039)."""
+    rows = steps_rows(path)
     if not rows:
         return []
     total = sum(float(r[2]) for r in rows)
@@ -237,7 +293,8 @@ def main(argv=None):
         except OSError:
             part = ["The install job left no timings."]
         else:
-            budgets, over = budgets_part(a.installed_seconds, a.login_shell_ms)
+            budgets, over = budgets_part(a.installed_seconds, a.login_shell_ms,
+                                         read_cpu(a.timings), steps_rows(a.steps))
             part += [""] + budgets
         out += part + [""]
     if a.steps:
