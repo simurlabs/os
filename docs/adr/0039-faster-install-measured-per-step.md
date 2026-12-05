@@ -95,3 +95,11 @@ not been measured; nothing here says what it takes there.
 - The installer reads the live root image twice at once during step 7; a
   medium too slow for that only makes the step slower, never wrong: every
   file is checked against its SHA-256.
+
+## Amendment (2026-12-05): the boot images side by side on four processors
+
+Decision 5 stands for two processors. [ADR 0051](0051-the-install-in-ninety-seconds-held-in-ci.md)
+builds the two images side by side on a machine with four processors or
+more and 2 GiB available, keeps `mkinitcpio -P` below that, and replaces
+the 150 s `INSTALL_BUDGET_S` named under Consequences by a budget on the
+installer's own clock (90 s for the install job).

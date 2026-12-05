@@ -144,3 +144,13 @@ another of the same tree.
   `fetch-kernels.sh` against a stand-in archive (miss, hit, a damaged and a
   poisoned cache, a wrong archive) and the CPU row;
   `tests/speed_summary_test.sh` reads it.
+
+## Amendment (2026-12-05): the install's budget moved to the installer's clock
+
+The install measure of the amendment of 2026-12-04 was the guest
+script's `date +%s` around the install, test waits included. [ADR
+0051](0051-the-install-in-ninety-seconds-held-in-ci.md) replaces it by
+what the installer's own monotonic clock says the person waited (the
+install and letting go of the disk), held to 90 s in the install job
+itself; the speed summary shows that measure against the same budget,
+read from `tests/ci/install_budget.py`. The login budget is unchanged.
