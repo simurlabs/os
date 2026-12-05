@@ -354,7 +354,9 @@ table() {
         fi
         ok "row $id: $(xargs <<<"$pk $nf") resolve, $(grep -c . <<<"$list") packages with their dependencies"
         for n in $nf; do
-            if [[ $(pacman --config "$conf" --dbpath "$db" --disable-sandbox -Sp --print-format '%r' -- "$n" 2>/dev/null) == "$NONFREE_NAME" ]]; then
+            # -Si names the repository of the package alone; -Sp would list
+            # its dependencies too (their repositories before its own).
+            if [[ $(pacman --config "$conf" --dbpath "$db" --disable-sandbox -Si -- "$n" 2>/dev/null | awk -F' *: *' '/^Repository/ { print $2; exit }') == "$NONFREE_NAME" ]]; then
                 ok "row $id: $n comes from [$NONFREE_NAME]"
             else
                 bad "row $id: $n does not come from [$NONFREE_NAME]"
