@@ -13,6 +13,8 @@ budget (below); any other failure is the summary's own.
 
 JOBS.json   GET /repos/O/R/actions/runs/ID/jobs (this run)
 RUNS.json   GET /repos/O/R/actions/runs?head_sha=SHA (every workflow run)
+N (install) what the person waited after confirming, whole seconds rounded
+            up (tests/ci/install_budget.py seconds install-times.tsv, ADR 0051)
 TIMINGS.tsv tests/e2e/iso-x86_64.sh's VM seconds: NAME, SECONDS, ended|timeout;
             with it, the install and login measures are checked against
             their budgets. Its row "cpu, CLASS, CORES, MODEL"
@@ -26,18 +28,31 @@ N (login)   milliseconds from the login to the shell's layers on boot 1
 
 import argparse
 import datetime as dt
+import importlib.util
 import json
+import os
 import sys
+
+
+def _install_budget():
+    """The install job's budget, from tests/ci/install_budget.py beside
+    this file (ADR 0051): one number, in one place."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location("install_budget", os.path.join(here, "install_budget.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.BUDGETS["install"]
 
 # Budgets, checked like LIVE_INITRAMFS_BUDGET in iso/build.sh (ADR 0037,
 # amendment of 2026-12-04): set from what CI measured, with headroom for
 # the runners' spread, and lowered when the measure is lowered for good.
 # Raising one needs the measure that made it necessary, in that ADR.
 #
-# The installer's own count of a whole install on the install job's VM
-# ("installed through the interface in N s"): 65 to 134 s over the 30 runs
-# before this budget (median 103 s).
-INSTALL_BUDGET_S = 150
+# What a person waits after confirming the install, by the installer's own
+# clock (the install and letting go of the disk, install-times.tsv): the
+# install job fails over it by itself (tests/ci/install_budget.py, ADR
+# 0051); the summary shows the same budget, read from there.
+INSTALL_BUDGET_S = _install_budget()
 # Boot 1, from logind's session of the user to the island and the rail in
 # hyprctl layers (tests/e2e/iso-guest.sh): 25 to 29 s in every run until
 # the shell stopped waiting on power-profiles-daemon at its start, of which
@@ -176,7 +191,8 @@ def timings_part(path, installed, login_ms=""):
     out += table(["VM", "Seconds", "Ended"], rows)
     out += ["", f"Canary chain {chains['canary']} s, kernel chain {chains['kernel']} s, side by side{on}."]
     if installed:
-        out.append(f"The installer itself: {installed} s (its own count, after the cut-off install).")
+        out.append(f"The installer itself: {installed} s (its own clock, the install and letting go of the disk, "
+                   "after the cut-off install; ADR 0051).")
     if str(login_ms).isdigit():
         out.append(f"Login to the shell's layers on boot 1: {int(login_ms)} ms "
                    "(logind's session of the user to the island and the rail in hyprctl layers).")
