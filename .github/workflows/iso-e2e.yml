@@ -408,7 +408,8 @@ jobs:
             echo 'timings<<SPEED_EOF'
             cat /tmp/iso-e2e/timings.tsv 2>/dev/null || true
             echo 'SPEED_EOF'
-            echo "installed=$(grep -aoE 'installed through the interface in [0-9]+s' /tmp/iso-e2e/install.log 2>/dev/null | grep -oE '[0-9]+' | head -n1)"
+            # What the person waited, by the installer's own clock (ADR 0051).
+            echo "installed=$(python3 tests/ci/install_budget.py seconds /tmp/iso-e2e/install-times.tsv)"
             echo 'steps<<SPEED_EOF'
             cat /tmp/iso-e2e/install-steps.tsv 2>/dev/null || true
             echo 'SPEED_EOF'

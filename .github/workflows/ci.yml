@@ -119,6 +119,9 @@ jobs:
       # a hit) and its runner's CPU row in timings.tsv.
       - run: bash tests/iso_e2e_speed_test.sh
       - run: bash tests/install_timeline_test.sh
+      # The install's time by the installer's own clock against its budget
+      # (ADR 0051), and where the E2E scripts use it.
+      - run: bash tests/install_budget_test.sh
       # The key a run by hand reuses an earlier ISO by (ISO E2E, job "ISO inputs").
       - run: bash tests/iso_inputs_test.sh
 
