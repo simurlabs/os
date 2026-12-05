@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (release step R3 part 1: a faster install; ADR 0051)
+- The installer makes the new system's pacman keyring in the background, right after the image is unpacked (the live system's `pacman-key` with `--gpgdir` and `--populate-from` in the new system), while steps 7 to 10 go on: its 4 to 10 s (ISO E2E install jobs on every runner CPU class) no longer add to the install. Every pacman transaction in the new system waits for it, and step 10 waits after the boot images at the latest; a failing or hung `pacman-key` still fails the install with its output, and a stopped install (and every new run) stops a job still running.
+- The image is written into btrfs at zstd level 1 (`compress=zstd:1`), then the file system goes back to level 3 (`remount,compress=zstd`) before `genfstab`: fstab and the installed system keep level 3. Level 1 took 0.68 times the processor time of level 3 for 3.7 % more space in btrfs's 128 KiB pieces.
+- Tests: the installer's tests hold the order and run the keyring job with stand-ins (it ends; it fails with its output; it never ends and is found to stop).
+
 ### Added (release step R2 part 1: the safety net; ADR 0050)
 - A login on tty1 whatever stops the login screen: when greetd fails (Arch's start limit) its `OnFailure=` starts `simurvan-text-login.service`, and `simurvan-login-watch.service` gives the login screen 90 s from greetd's start before it does the same (a hung greeter, a hung greetd, a compositor stuck in the kernel). The text login stops greetd, sets tty1 back to text mode (the boot screen leaves it in graphics mode since ADR 0049) and shows agetty under a note that says why, names the GPU and how to report it (`/usr/share/simurvan/bin/login-fallback`).
 - greetd restarts with `RestartMode=direct` (systemd 254), so its `OnFailure=` fires once, when systemd gives up on it, instead of on every restart (each of which stopped the text login again until the text login's own start limit refused it, a black screen).
