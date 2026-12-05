@@ -1,0 +1,114 @@
+0	0	1	$ bsdtar -xOf /usr/local/share/simurvan/pkgs/simurvan-snapshot-2026.11.29-2-any.pkg.tar.zst etc/pacman.d/simurvan-archive
+0	0	1	$ systemctl stop reflector.service reflector.timer
+0	0	2	$ pkill -f gpg-agent.*--homedir /mnt/etc/pacman.d/gnupg
+0	0	2	$ pkill -f ^tar -x.* -C /mnt
+0	0	2	$ umount -R /mnt
+0	0	2	$ umount -l /tmp/simurvan-install/live-root
+0	0	2	$ lsblk -n -l -p -o PATH,MOUNTPOINTS /dev/vda
+0	0	2	(files: live)
+0	0	2	$ lsblk -l -n -p -o TYPE,PATH /dev/vda
+0	0	2	$ lsblk -l -n -p -o TYPE,PATH /dev/vda
+0	0	2	$ lsblk -l -n -p -o TYPE,PATH /dev/vda
+0	0	2	$ wipefs -a -f /dev/vda1
+0	0	2	(files: live)
+0	0	2	$ wipefs -a -f /dev/vda2
+0	0	2	(files: live)
+0	0	2	$ wipefs -a -f /dev/vda
+0	0	2	(files: live)
+0	1	2	$ sgdisk --zap-all /dev/vda
+1	1	3	$ sgdisk -n 1:1MiB:+1GiB -t 1:ef00 -c 1:Simurvan EFI -n 2:0:0 -t 2:8304 -c 2:Simurvan /dev/vda
+2	0	3	$ partprobe /dev/vda
+2	0	3	$ udevadm settle
+2	0	3	$ lsblk -n -l -p -o PATH,TYPE /dev/vda
+2	0	3	(files: live)
+2	0	4	$ mkfs.fat -F 32 -n SIMURVAN /dev/vda1
+2	0	4	$ mkfs.btrfs -f -L simurvan /dev/vda2
+2	0	5	$ mount -t btrfs /dev/vda2 /mnt
+2	0	5	$ btrfs subvolume create /mnt/@
+2	0	5	$ btrfs subvolume create /mnt/@home
+2	0	5	$ btrfs subvolume create /mnt/@snapshots
+2	0	5	$ btrfs subvolume create /mnt/@log
+2	0	5	$ btrfs subvolume create /mnt/@pkg
+2	0	5	$ umount /mnt
+2	0	5	$ mount -t btrfs -o subvol=@,compress=zstd,noatime /dev/vda2 /mnt
+2	0	5	$ mkdir -p /mnt/home
+2	0	5	$ mount -t btrfs -o subvol=@home,compress=zstd,noatime /dev/vda2 /mnt/home
+2	0	5	$ mkdir -p /mnt/.snapshots
+2	0	5	$ mount -t btrfs -o subvol=@snapshots,compress=zstd,noatime /dev/vda2 /mnt/.snapshots
+2	0	5	$ mkdir -p /mnt/var/log
+2	0	5	$ mount -t btrfs -o subvol=@log,compress=zstd,noatime /dev/vda2 /mnt/var/log
+2	0	5	$ mkdir -p /mnt/var/cache/pacman/pkg
+2	0	5	$ mount -t btrfs -o subvol=@pkg,compress=zstd,noatime /dev/vda2 /mnt/var/cache/pacman/pkg
+2	0	5	$ mkdir -p /mnt/boot
+2	0	5	$ mount -t vfat -o fmask=0077,dmask=0077 /dev/vda1 /mnt/boot
+2	0	6	$ findmnt -n -l -o TARGET,SOURCE
+2	0	6	(files: live)
+2	1	6	$ gpgv --status-fd 1 --keyring /usr/local/share/simurvan/medium/key.gpg /run/archiso/bootmnt/simurvan/medium.sha256.sig /run/archiso/bootmnt/simurvan/medium.sha256
+3	0	7	$ findmnt -n -l -o TARGET,SOURCE
+3	0	7	(files: live)
+3	0	7	$ umount /tmp/simurvan-install/live-root
+3	0	7	$ mount -t squashfs -o ro,loop,threads=percpu /run/archiso/bootmnt/arch/x86_64/airootfs.sfs /tmp/simurvan-install/live-root
+3	0	7	$ findmnt -n -o FSTYPE --mountpoint /tmp/simurvan-install/live-root
+3	0	7	$ bash -o pipefail -c zstd -dc --long=27 -- "$1" | tar -xvpf - --xattrs --xattrs-include='*' --acls --numeric-owner -C "$2" simurvan-image /run/archiso/bootmnt/simurvan/image/root.tar.zs
+3	26	7	(files: archive)
+29	0	7	$ bash -o pipefail -c zstd -dc --long=27 -- "$1" | tar -xvf - --no-same-owner --no-same-permissions -C "$2" simurvan-image /run/archiso/bootmnt/simurvan/image/boot.tar.zst /mnt/boot
+29	0	7	(files: archive)
+29	9	7	(files: live)
+38	0	7	$ umount /tmp/simurvan-install/live-root
+38	7	7	$ arch-chroot /mnt pacman-key --init
+45	4	7	$ arch-chroot /mnt pacman-key --populate
+49	0	7	$ arch-chroot /mnt systemd-machine-id-setup
+49	0	7	$ gpgv --status-fd 1 --keyring /usr/local/share/simurvan/medium/key.gpg /run/archiso/bootmnt/simurvan/medium.sha256.sig /run/archiso/bootmnt/simurvan/medium.sha256
+49	1	7	$ genfstab -U /mnt
+50	0	8	$ findmnt -n -l -o TARGET,SOURCE
+50	0	8	(files: live)
+50	1	8	$ arch-chroot /mnt locale-gen
+51	0	8	$ arch-chroot /mnt ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+51	0	8	$ arch-chroot /mnt hwclock --systohc
+51	0	8	$ arch-chroot /mnt systemctl enable NetworkManager.service systemd-timesyncd.service
+51	0	9	$ findmnt -n -l -o TARGET,SOURCE
+51	0	9	(files: live)
+51	0	9	$ openssl passwd -6 -in /tmp/simurvan-install/pw
+51	0	9	$ arch-chroot /mnt useradd -m -G wheel -s /bin/bash -c Saman Shirdel saman
+51	0	9	$ arch-chroot /mnt usermod -p ••• saman
+51	0	9	$ arch-chroot /mnt chmod 0440 /etc/sudoers.d/10-wheel
+51	0	9	$ arch-chroot /mnt visudo -c
+51	0	9	(files: live)
+51	0	10	$ findmnt -n -l -o TARGET,SOURCE
+51	0	10	(files: live)
+51	0	10	$ arch-chroot /mnt pacman -Qkk simurvan
+51	0	10	$ arch-chroot /mnt pacman -Qkk simurvan-keyring
+51	0	10	$ arch-chroot /mnt pacman -Qkk simurvan-snapshot
+51	0	10	$ arch-chroot /mnt pacman -Qkk quickshell
+51	0	10	$ arch-chroot /mnt pacman -Qkk hyprland
+51	1	10	$ arch-chroot /mnt pacman -Qkk plymouth
+52	0	10	$ arch-chroot /mnt pacman -Qkk greetd
+52	0	10	$ bash /usr/local/share/simurvan/packaging/pacman-repo.sh /mnt/etc/pacman.conf
+52	0	10	$ cp -rT /usr/local/share/simurvan/rootfs /mnt
+52	0	10	$ umount /mnt/.snapshots
+52	0	10	$ rmdir /mnt/.snapshots
+52	0	10	$ arch-chroot /mnt snapper --no-dbus -c root create-config /
+52	0	10	$ btrfs subvolume delete /mnt/.snapshots
+52	0	10	$ install -d -m 750 /mnt/.snapshots
+52	0	10	$ mount -t btrfs -o subvol=@snapshots,compress=zstd,noatime /dev/vda2 /mnt/.snapshots
+52	0	10	$ chmod 750 /mnt/.snapshots
+52	0	10	$ arch-chroot /mnt snapper --no-dbus -c home create-config /home
+52	0	10	$ arch-chroot /mnt systemctl enable snapper-timeline.timer snapper-cleanup.timer simurvan-firstboot.service simurvan-apps-online.service bluetooth.service power-profiles-daemon.service g
+52	0	10	$ arch-chroot /mnt systemctl is-enabled --quiet simurvan-update-recover.service
+52	0	10	$ arch-chroot /mnt fc-cache
+52	0	10	$ arch-chroot /mnt simurvan machine detect
+52	0	10	$ arch-chroot /mnt runuser -l saman -c /usr/share/simurvan/bin/setup-user
+52	15	10	$ arch-chroot /mnt mkinitcpio -P
+67	0	11	$ findmnt -n -l -o TARGET,SOURCE
+67	0	11	(files: live)
+67	0	11	$ blkid -s UUID -o value /dev/vda2
+67	0	11	$ blkid -s PARTUUID -o value /dev/vda1
+67	1	11	$ lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS
+68	0	11	$ lsblk -n -l -o PARTUUID
+68	0	11	$ efibootmgr --create --disk /dev/vda --part 1 --loader \EFI\simurvan\BOOTX64.EFI --label Simurvan --unicode
+68	1	11	$ arch-chroot /mnt simurvan boot backup
+69	0	12	$ findmnt -n -l -o TARGET,SOURCE
+69	0	12	(files: live)
+69	0	12	$ sync
+69	0	12	$ arch-chroot /mnt snapper --no-dbus -c root create --description Simurvan as installed --userdata important=yes
+69	0	12	$ sync
