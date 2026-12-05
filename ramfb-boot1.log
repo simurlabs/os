@@ -1,0 +1,17 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001H[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;031;100t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,827EBDCA-CA55-4656-92AC-CEBFF8B126B2,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,827EBDCA-CA55-4656-92AC-CEBFF8B126B2,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: case 'ramfb' (credential: yes)
+P+q6E616D65\E2E: ramfb, stage 1; GPU: simple-framebuffer
+E2E: PASS the machine layer: gpu card0 simple-framebuffer  screen Unknown-1 800x600 ? (driver simple-framebuffer); no quirk, client.env needs nothing
+E2E: PASS the greeter's layer is on the screen (the login screen is on the screen (1 s after Hyprland started))
+E2E: PASS the greeter's watchdog stayed quiet
+E2E: PASS the greeter (qs) draws with the GPU path: no software set
+E2E: E2E-SHOT greeter-ramfb
+E2E: E2E-GREETER-READY
+E2E: PASS the password logs in; the island and the rail are on the screen
+E2E: PASS the shell's watchdog stayed quiet (shell is on the screen (2 s after the desktop started))
+E2E: E2E-SHOT desktop-ramfb
+E2E: PASS doctor: [ ok ] graphics       drawn in software by the CPU: simple-framebuffer has no 3D (Mesa's llvmpipe)
+E2E: RENDERER ramfb: llvmpipe (LLVM 23.1.5, 256 bits) (OpenGL ES 3.2 Mesa 26.3.1-arch1.3) on /dev/dri/card0; GPU: simple-framebuffer
+E2E: PASS machine.txt said card0 draws in software, and Mesa's renderer is llvmpipe
+E2E: E2E-RESULT PASS
