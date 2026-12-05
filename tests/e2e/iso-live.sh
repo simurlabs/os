@@ -424,6 +424,10 @@ for _ in $(seq 1 2400); do
     pgrep -f '^/usr/local/bin/simurvan-installer' >/dev/null || break
     sleep 1
 done
+# The install's time ends when the installer has let go of the disk, not
+# after this test's own wait and screenshot below (ADR 0051): those added
+# about 7 s to every count.
+secs=$(($(date +%s) - t0))
 sleep 3
 tui "E2E-SHOT installer-9-done" 4
 if [[ $(cat /run/simurvan/released 2>/dev/null) != ok ]]; then
@@ -432,7 +436,6 @@ if [[ $(cat /run/simurvan/released 2>/dev/null) != ok ]]; then
     tui_postmortem /root/tui-2.err
     e2e_finish
 fi
-secs=$(($(date +%s) - t0))
 # The finished run's timeline, for the run's per-step times (live-lib.sh).
 e2e_timeline
 # R ran the same plan again: the log holds both runs, the stopped one and
