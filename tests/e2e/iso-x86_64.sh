@@ -41,6 +41,15 @@ WORK=${3:?work dir}
 INSTALL_TIMEOUT=${ISO_E2E_INSTALL_TIMEOUT:-1200}
 FIRST_BOOT_TIMEOUT=${ISO_E2E_FIRST_BOOT_TIMEOUT:-900}
 BOOT_TIMEOUT=${ISO_E2E_BOOT_TIMEOUT:-480}
+# The install VM's processors (ADR 0051): the target machine's four when
+# the runner has them (nothing else runs beside the install VM), two
+# otherwise; every boot after it keeps two (the two chains run side by
+# side). The encrypted install of the dual-boot job keeps two: the slow end.
+if [[ -z ${ISO_E2E_INSTALL_CPUS:-} ]]; then
+    ISO_E2E_INSTALL_CPUS=2
+    (($(nproc) >= 4)) && ISO_E2E_INSTALL_CPUS=4
+fi
+[[ $ISO_E2E_INSTALL_CPUS =~ ^[1-9][0-9]*$ ]] || { printf 'error: ISO_E2E_INSTALL_CPUS is a number, not "%s"\n' "$ISO_E2E_INSTALL_CPUS" >&2; exit 2; }
 # The variable that sets a limit, for the message when a VM hits it.
 limit_var_of() {
     case $1 in
@@ -151,8 +160,9 @@ vm() { # vm <name> <disk> <vars> <seconds> <extra qemu args...>: serial log $WOR
         QMP_LAYOUT=$layout QMP_SHOT_ACKS=$WORK/www/shots python3 "$HERE/qmp_shots.py" "$sock" "$WORK/shots" "$name" "${ISO_E2E_SHOT_INTERVAL:-1}" \
         "$log" E2E-GREETER-READY "$E2E_PASSWORD" &
     shooter=$!
-    local rc=0
-    timeout "$limit" qemu-system-x86_64 -machine q35 "${accel[@]}" -smp 2 -m 4096 \
+    local rc=0 cpus=2
+    [[ $name == install ]] && cpus=$ISO_E2E_INSTALL_CPUS
+    timeout "$limit" qemu-system-x86_64 -machine q35 "${accel[@]}" -smp "$cpus" -m 4096 \
         -qmp "unix:$sock,server,nowait" \
         -drive "if=pflash,format=raw,readonly=on,file=$code" \
         -drive "if=pflash,format=raw,file=$nvram" \
@@ -209,6 +219,17 @@ say "PASS the installer's events over virtio-serial: every step in order, instal
 # Where the install's time went (ADR 0039): each step from the events,
 # each command inside them from the installer's log; measured, never judged.
 python3 "$HERE/install_timeline.py" "$WORK/install-events.jsonl" "$WORK/install.log" "$WORK" || true
+# ADR 0051: what the person waited after confirming (the installer's own
+# clock: the install and letting go of the disk) against its budget, the
+# total checked against the installed event. Judged at the end, after the
+# boots, so a slow install still has its boots tested; never judged
+# without KVM (a TCG guest is tens of times slower: measured only).
+budget_rc=0
+python3 "$HERE/../ci/install_budget.py" check install "$WORK/install.log" "$WORK" "$WORK/install-events.jsonl" || budget_rc=$?
+if ((budget_rc)) && [[ ${accel[1]} != kvm ]]; then
+    say "the install budget is not judged without KVM (exit $budget_rc kept as a measure)"
+    budget_rc=0
+fi
 # Nothing on the installer's screens past the card's right edge (x 1112 of
 # 1280 at 160 columns): text there was drawn by the console, not the
 # interface (a tool's tab, 2026-12-02). The last shot is the reboot.
@@ -326,6 +347,10 @@ guest_log canary
 guest_log kernel
 grep -ah 'E2E: ' "$WORK"/install.log "$WORK"/boot*.log "$WORK"/kernel-boot*.log | sed 's/^.*E2E: /E2E: /' || true
 ok=1
+if ((budget_rc)); then
+    say "FAIL the install's time (install-times.tsv; tests/ci/install_budget.py exit $budget_rc, ADR 0051)"
+    ok=0
+fi
 # What reached the screen on boot 1, judged by its pixels (QEMU's
 # screendump, taken when the guest asked): the login screen before the
 # password, the desktop with its shell, then with the terminal and the

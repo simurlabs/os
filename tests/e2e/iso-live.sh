@@ -433,8 +433,10 @@ if [[ $(cat /run/simurvan/released 2>/dev/null) != ok ]]; then
     e2e_finish
 fi
 secs=$(($(date +%s) - t0))
-# The finished run's timeline, for the run's per-step times (live-lib.sh).
+# The finished run's timeline, for the run's per-step times (live-lib.sh),
+# and its times by the installer's own clock, for the budget (ADR 0051).
 e2e_timeline
+e2e_times
 # R ran the same plan again: the log holds both runs, the stopped one and
 # this one (gap 3).
 runs=$(grep -c '^\[ *[0-9]*s\] === install begins' /run/simurvan/install.log 2>/dev/null || true)

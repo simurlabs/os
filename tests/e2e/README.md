@@ -70,6 +70,17 @@ boots from its own disk with systemd-boot, four times (`iso-guest.sh`):
 | 3 | the machine came up from the fallback entry (`simurvan-fallback-<hash>.conf`); the update was undone, the normal entry is the default again |
 | 4 | the normal entry boots, with the restored initramfs |
 
+The install's time is the installer's own (ADR 0051): the live system
+prints `/run/simurvan/install-times.tsv` (each step, the install, letting
+go of the disk, and `waited`, what a person waits after confirming) as
+`E2E-TIMES` lines, and `tests/ci/install_budget.py` holds `waited` to the
+job's budget after the boots: 90 s here (the install VM has 4 vCPUs on a
+runner with four or more processors, `ISO_E2E_INSTALL_CPUS`), 150 s for
+the encrypted install from a USB 2 stick in `dualboot-x86_64.sh` (2 vCPUs,
+2 GiB). It is checked against the installed event over virtio-serial, and
+never judged without KVM. The file is kept as `install-times.tsv` with the
+run's logs.
+
 The kernel chain (boots 8 to 13, ADR 0037) ends with a hardware row's
 settings through the later path (`hw-settings-guest.sh`; ADR 0045, 0046,
 and ADR 0029's E2E per fact for `modprobe` and `services`). No table row

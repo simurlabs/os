@@ -193,6 +193,17 @@ grep -aq 'DUAL-E2E: INSTALL-DONE' "$WORK/install.log" || die "the install did no
 # the installer's ok lines, the commands inside them from its log.
 grep -aE '^ ok \[[0-9]+/12\]| ok the install.s steps took' "$WORK/install.log" | tr -d '\r' || true
 python3 "$HERE/install_timeline.py" /nonexistent "$WORK/install.log" "$WORK" || true
+# ADR 0051: the slow end's budget (2 vCPUs, 2 GiB, a USB 2 stick,
+# encrypted), judged at the end with the rest; never without KVM.
+budget_rc=0
+python3 "$HERE/../ci/install_budget.py" check dualboot "$WORK/install.log" "$WORK" || budget_rc=$?
+if ((budget_rc)) && [[ ${accel[1]} != kvm ]]; then
+    say "the install budget is not judged without KVM (exit $budget_rc kept as a measure)"
+    budget_rc=0
+fi
+if ((budget_rc)); then
+    echo "E2E: FAIL the install's time (install-times.tsv; tests/ci/install_budget.py exit $budget_rc, ADR 0051)" >>"$WORK/host.log"
+fi
 
 stages_ok=1
 for n in 1 2; do

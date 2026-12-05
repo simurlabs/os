@@ -58,8 +58,10 @@ efibootmgr -q --create --disk /dev/vda --part 1 --loader '\EFI\simurvan\BOOTX64.
 t0=$(date +%s)
 if simurvan-install --answers /root/answers; then
     say "PASS installed into the free space in $(($(date +%s) - t0))s"
-    # Its timeline, for the run's per-step times (live-lib.sh, ADR 0039).
+    # Its timeline, for the run's per-step times (live-lib.sh, ADR 0039),
+    # and its times by the installer's own clock, for the budget (ADR 0051).
     e2e_timeline
+    e2e_times
 else
     say "FAIL the free-space install"
     e2e_finish

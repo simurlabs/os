@@ -56,6 +56,20 @@ e2e_fetch() {
     return 1
 }
 
+# e2e_times: the last install run's times by the installer's own monotonic
+# clock (/run/simurvan/install-times.tsv, ADR 0051): each step, the install,
+# letting go of the disk and what the person waited, as E2E-TIMES lines the
+# host checks against the budget (tests/ci/install_budget.py). A missing
+# file prints a line that says so: the host then fails the budget check.
+e2e_times() { # e2e_times [FILE]: FILE for tests only
+    local f=${1:-/run/simurvan/install-times.tsv}
+    if [[ -s $f ]]; then
+        sed 's/^/E2E-TIMES /' "$f"
+    else
+        echo "E2E-TIMES # missing: $f"
+    fi
+}
+
 # e2e_timeline: the last install run's timeline, for the run's per-step
 # times (tests/e2e/install_timeline.py, ADR 0039): from the installer's own log,
 # each step, each command it ran, and where a stretch of files began
