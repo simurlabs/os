@@ -1541,28 +1541,40 @@ fn slot_of(entry: &str) -> Option<&'static str> {
 pub fn disarm<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     let esp = m.path(ESP);
     let armed = esp.join(ARMED);
-    let Ok(entry) = std::fs::read_to_string(&armed) else {
+    let Ok(marker) = std::fs::read_to_string(&armed) else {
         return Ok(());
     };
-    let entry = entry.trim().to_owned();
     let vars = EfiVars::of(m);
-    let files = read_config(m).and_then(|c| current_files(&c));
-    let changed = match (slot_of(&entry), &files) {
-        (Some(slot), Ok(files)) => files
-            .all()
-            .iter()
-            .any(|f| !crate::boot::same_file(&esp.join(f), &esp.join(slot).join(f))),
-        _ => false,
-    };
+    // arm makes the slot the default before it writes the marker, so a
+    // marker a power cut on FAT left empty still has its slot in the
+    // default. When neither names a slot, or the config cannot be read,
+    // nothing says whether the kernel changed: the slot stays the default
+    // (it boots the kernel from before the update) and the marker stays
+    // for the next try (audit SYS-11).
+    let default = vars.get("LoaderEntryDefault");
+    let (entry, slot) = [Some(marker.trim()), default.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|e| slot_of(e).map(|slot| (e.to_owned(), slot)))
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "{} and LoaderEntryDefault name no fallback slot, so whether this update changed the kernel cannot be told and the boot default stays as it is; run `simurvan doctor`, and when no update is running, remove {} and run `sudo simurvan update` again",
+                armed.display(),
+                armed.display()
+            ))
+        })?;
+    let files = current_files(&read_config(m)?)?;
+    let changed = files
+        .all()
+        .iter()
+        .any(|f| !crate::boot::same_file(&esp.join(f), &esp.join(slot).join(f)));
     // The kernel that would get a trial is the very one whose trial failed
     // (an update that brought no new kernel, or a state-only run): it is
     // never tried again, so no boot hangs on it twice. The slot that booted
     // stays the default, and the failure stays on record until a different
     // kernel boots (ADR 0057; audit SYS-01).
     let failed_again = changed
-        && files.as_ref().is_ok_and(|f| {
-            failed_fingerprint(&esp).is_some_and(|was| fingerprint(&esp, f) == Some(was))
-        });
+        && failed_fingerprint(&esp).is_some_and(|was| fingerprint(&esp, &files) == Some(was));
     if failed_again {
         std::fs::remove_file(&armed).map_err(io_err(&armed))?;
         return crate::boot::sync_dir(&esp.join("simurvan"));
@@ -2551,6 +2563,61 @@ mod tests {
         assert_eq!(boot_check(&mm).ok(), Some(Check::Blessed));
         assert_eq!(v.get("LoaderEntryDefault"), None);
         assert_eq!(boot_check(&mm).ok(), Some(Check::Nothing));
+    }
+
+    #[test]
+    fn disarm_keeps_the_slot_when_it_cannot_tell_whether_the_kernel_changed() {
+        // When disarm cannot compare the kernel with the slot, it must not
+        // drop the slot (the kernel from before the update) from the
+        // default: the new kernel would then boot with no trial (audit
+        // SYS-11).
+        let armed_machine = |t: &Path| {
+            let s = Script::default()
+                .out(FIND, "/dev/vda1 vfat rw\n")
+                .out(DF, "Avail\n900000000\n")
+                .any_out("chattr -i", "")
+                .any_out("chattr -i", "")
+                .any_out("chattr -i", "");
+            let mm = limine_machine(t, s);
+            assert_eq!(arm(&mm).ok(), Some(true));
+            assert!(std::fs::write(t.join("boot/vmlinuz-linux"), "K2").is_ok());
+            mm
+        };
+
+        // A config it cannot read: nothing changes, and it says so.
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = armed_machine(t.path());
+        assert!(std::fs::write(t.path().join("boot").join(CONFIG), "garbage\n").is_ok());
+        assert!(disarm(&mm).is_err());
+        assert_eq!(
+            EfiVars::of(&mm).get("LoaderEntryDefault").as_deref(),
+            Some(ENTRY_PREVIOUS_A)
+        );
+        assert!(is_armed(&mm), "the marker stays for the next try");
+
+        // A marker a power cut left empty: the default still names the
+        // slot, so the new kernel gets its trial.
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = armed_machine(t.path());
+        assert!(std::fs::write(t.path().join("boot").join(ARMED), "").is_ok());
+        assert!(disarm(&mm).is_ok());
+        let v = EfiVars::of(&mm);
+        assert_eq!(
+            v.get("LoaderEntryDefault").as_deref(),
+            Some(ENTRY_PREVIOUS_A)
+        );
+        assert_eq!(v.get("LoaderEntryOneShot").as_deref(), Some(ENTRY_TRIAL));
+        assert!(!is_armed(&mm));
+
+        // Neither the marker nor the default names a slot: kept, and an
+        // error, never a silent "unchanged".
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = armed_machine(t.path());
+        assert!(std::fs::write(t.path().join("boot").join(ARMED), "").is_ok());
+        assert!(std::fs::remove_file(var(t.path(), "LoaderEntryDefault")).is_ok());
+        assert!(disarm(&mm).is_err());
+        assert!(is_armed(&mm));
+        assert_eq!(EfiVars::of(&mm).get("LoaderEntryOneShot"), None);
     }
 
     #[test]
