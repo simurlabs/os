@@ -21,7 +21,7 @@
 | `tests/package_test.sh` | builds, installs, checks and removes the package (CI, Arch container) |
 
 Installed paths (ADR 0028): everything Simurvan owns is under
-`/usr/share/simurvan/`, by purpose: `bin/` (greeter, session, firstboot,
+`/usr/share/simurvan/`, by purpose: `bin/` (greeter, session, text-session, firstboot,
 setup-user, console-font, pacman-fetch, pacman-repo, apps-online, open-app; mode 755), `config/`
 (greetd.toml, repo.conf), `hypr/` (the desktop's sections and their loader
 `layers.lua`), `greeter/`, `shell/`, `themes/`, `boot/`, `fonts/`, `skel/`,

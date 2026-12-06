@@ -131,6 +131,54 @@ expect 0 "--print on aarch64" bash -c "SIMURVAN_MACHINE=aarch64 bash '$REPOSH' -
 
 # setup-user: needs a simurvan binary (SIMURVAN_BIN, or simurvan on PATH).
 SETUP="$ROOT/system/usr/share/simurvan/bin/setup-user"
+
+# SH-H1, ADR 0056: no login shell on tty1 starts the desktop. The text
+# login comes when the desktop could not start on this screen; the old
+# ~/.bash_profile block started it again, so the person never got a shell.
+# setup-user --drop-desktop-start (needs no simurvan binary) removes the
+# block it wrote, keeps everything else, and leaves a changed one alone.
+# shellcheck disable=SC2016  # literal $ in the old block, the stubs and bash -c scripts
+{
+OLD_START='
+# simurvan: start desktop on tty1
+if [[ -z ${WAYLAND_DISPLAY:-} && ${XDG_VTNR:-0} -eq 1 ]] && command -v start-hyprland >/dev/null; then
+    exec start-hyprland
+fi'
+dh="$tmp/drop-home"
+mkdir -p "$dh/bin"
+printf '#!/bin/sh\necho called >>"$HOME/start-hyprland-called"\n' >"$dh/bin/start-hyprland"
+chmod +x "$dh/bin/start-hyprland"
+drop() { env -i HOME="$dh" PATH=/usr/bin:/bin bash "$SETUP" --drop-desktop-start; }
+# What a login shell on tty1 reads (pam_systemd sets XDG_VTNR=1); sourced
+# directly, as a host's /etc/profile may set its own PATH.
+login_tty1() { rm -f "$dh/start-hyprland-called"; env -i HOME="$dh" PATH="$dh/bin:/usr/bin:/bin" XDG_VTNR=1 bash -c '. "$HOME/.bash_profile"; true'; }
+printf '# mine before\nexport EDITOR=nvim\n%s\n# mine after\n' "$OLD_START" >"$dh/.bash_profile"
+chmod 640 "$dh/.bash_profile"
+login_tty1
+expect 0 "SH-H1: the old block starts the desktop at a tty1 login (what is fixed)" test -e "$dh/start-hyprland-called"
+expect 0 "SH-H1: --drop-desktop-start runs" drop
+login_tty1
+expect 1 "SH-H1: after it, a tty1 login gives a shell, no desktop" test -e "$dh/start-hyprland-called"
+expect 0 "SH-H1: the person's own lines are kept, in order" test "$(cat "$dh/.bash_profile")" = $'# mine before\nexport EDITOR=nvim\n# mine after'
+expect 0 "SH-H1: the file keeps its mode" test "$(stat -c %a "$dh/.bash_profile")" = 640
+expect 0 "SH-H1: no temporary left" bash -c '! compgen -G "$1/.bash_profile.??????" >/dev/null' _ "$dh"
+expect 0 "SH-H1: a second run changes nothing" bash -c 'b=$(cat "$1/.bash_profile"); "${@:2}" && test "$(cat "$1/.bash_profile")" = "$b"' _ "$dh" env -i HOME="$dh" PATH=/usr/bin:/bin bash "$SETUP" --drop-desktop-start
+printf '%s\n' "$OLD_START" | sed 's/exec start-hyprland/exec start-hyprland --mine/' >"$dh/.bash_profile"
+cp "$dh/.bash_profile" "$dh/changed"
+expect 0 "SH-H1: a block the person changed is left as it is" bash -c '"${@:2}" 2>/dev/null; cmp -s "$1/.bash_profile" "$1/changed"' _ "$dh" env -i HOME="$dh" PATH=/usr/bin:/bin bash "$SETUP" --drop-desktop-start
+rm -f "$dh/.bash_profile"
+expect 0 "SH-H1: no ~/.bash_profile: nothing made" bash -c '"${@:2}" && test ! -e "$1/.bash_profile"' _ "$dh" env -i HOME="$dh" PATH=/usr/bin:/bin bash "$SETUP" --drop-desktop-start
+echo "victim" >"$dh/victim"
+printf '%s\n' "$OLD_START" >"$dh/victim"
+ln -s "$dh/victim" "$dh/.bash_profile"
+drop
+expect 0 "SH-H1: a ~/.bash_profile that is a symlink is not rewritten" bash -c 'test -L "$1/.bash_profile" && grep -qx "    exec start-hyprland" "$1/victim"' _ "$dh"
+rm -f "$dh/.bash_profile"
+expect 0 "SH-H1: the package removes it for each person on upgrade, as that person" \
+    bash -c 'grep -q "runuser -u \"\$name\" -- env HOME=\"\$home\" bash /usr/share/simurvan/bin/setup-user --drop-desktop-start" "$1"' _ "$ROOT/packaging/simurvan/simurvan.install"
+expect 0 "SH-H1: the greeter's text login runs the text session, never the desktop" \
+    bash -c 'grep -qF "exec agreety --cmd \"\$TEXT_SESSION\" >/dev/null" "$1" && ! grep -q "agreety --cmd \"\$SESSION\"" "$1"' _ "$ROOT/system/usr/share/simurvan/bin/greeter"
+}
 BIN=${SIMURVAN_BIN:-$(command -v simurvan || true)}
 if [[ -n $BIN && -x $BIN ]]; then
     h="$tmp/home"
@@ -154,7 +202,8 @@ if [[ -n $BIN && -x $BIN ]]; then
     expect 0 "setup-user runs again" su_run lajvard
     expect 0 "user edits survive a rerun" grep -qx '# mine' "$c/mako/config"
     expect 0 "a theme change reaches mako" grep -q 'theme lajvard' "$c/mako/simurvan-theme"
-    expect 0 "desktop start added once" test "$(grep -c 'simurvan: start desktop' "$h/.bash_profile")" = 1
+    no_desktop_start() { ! grep -qs 'simurvan: start desktop' "$h/.bash_profile"; }
+    expect 0 "SH-H1: setup-user starts no desktop from ~/.bash_profile" no_desktop_start
     # The user layer (ADR 0028): one stub per section, never overwritten.
     for f in monitors env input look apps autostart rules keys; do
         expect 0 "the user layer has $f.lua" test -s "$c/simurvan/$f.lua"
