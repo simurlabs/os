@@ -598,13 +598,20 @@ pub fn read_config<E: Exec>(m: &Machine<E>) -> Result<Config, Error> {
 ///
 /// FAT has no atomic replace (ADR 0010): the new text is written beside,
 /// synced, and renamed over, then synced again under its name. This runs
-/// at install, at migration and when the command line changes; never during
-/// an update.
+/// at install, at migration, at `simurvan boot config`, at a rollback
+/// ([`crate::state::after_rollback`]), and inside `simurvan update` when a
+/// state fact changes the entries ([`crate::state::converge`], whose undo
+/// writes the kept config back). The slot entries are in this same file,
+/// so a power cut during that rename is a window the slots do not cover
+/// (audit SYS-05; open).
 ///
 /// # Errors
 ///
 /// Fails, leaving the current config in place, when the config does not
-/// check out or a write fails.
+/// check out or a write before the rename fails. When the file read back
+/// after the rename differs from what was written, the new config is
+/// already in place and the error says so; the one before it is
+/// [`CONFIG_PREV`].
 pub fn write_config<E: Exec>(m: &Machine<E>, config: &Config) -> Result<(), Error> {
     let esp = m.path(ESP);
     let text = config.render();
@@ -630,14 +637,21 @@ pub fn write_config<E: Exec>(m: &Machine<E>, config: &Config) -> Result<(), Erro
     }
     crate::fail_point("limine.config:write")?;
     crate::write_atomic(&path, text.as_bytes())?;
-    // Read it back from the disk: what Limine will see.
-    let back = std::fs::read_to_string(&path).map_err(io_err(&path))?;
-    if back != text {
-        return Err(Error::Invalid(format!(
-            "{CONFIG} reads back different from what was written"
-        )));
+    // Read it back from the disk: what Limine will see. The rename is done,
+    // so whatever went wrong, the new file is what Limine reads now.
+    let differs = match std::fs::read_to_string(&path) {
+        Ok(back) if back == text => crate::fail_point("limine.config:read-back")
+            .err()
+            .map(|e| e.to_string()),
+        Ok(_) => Some("it reads back different from what was written".to_owned()),
+        Err(e) => Some(format!("it cannot be read back: {e}")),
+    };
+    match differs {
+        None => Ok(()),
+        Some(why) => Err(Error::Invalid(format!(
+            "the new {CONFIG} is already in place, but {why}; the config before it is kept as {CONFIG_PREV}"
+        ))),
     }
-    Ok(())
 }
 
 /// GPT partition type of an EFI system partition.
@@ -2362,6 +2376,31 @@ mod tests {
             assert_eq!(read_config(&mm).ok(), Some(one.clone()), "after {fp}");
         }
         let _ = esp;
+    }
+
+    #[test]
+    fn a_config_that_reads_back_wrong_says_it_already_replaced_the_old_one() {
+        // The read-back runs after the rename: by then the new file is the
+        // config Limine reads, and the error must not suggest otherwise
+        // (audit SYS-05).
+        let t = tempfile::tempdir().expect("temp dir");
+        let esp = esp_with_kernel(t.path());
+        let mm = m(t.path(), Script::default());
+        let mut one = standard(&files(), "quiet");
+        one.entries.truncate(1);
+        assert!(write_config(&mm, &one).is_ok());
+        let mut two = one.clone();
+        two.entries[0].cmdline = "quiet splash".into();
+        crate::failpoint::arm("limine.config:read-back");
+        let e = write_config(&mm, &two)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        crate::failpoint::disarm_all();
+        assert!(e.contains("already in place"), "{e}");
+        assert!(e.contains(CONFIG_PREV), "{e}");
+        let prev = std::fs::read_to_string(esp.join(CONFIG_PREV)).unwrap_or_default();
+        assert_eq!(Config::parse(&prev).ok(), Some(one));
     }
 
     #[test]
