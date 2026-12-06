@@ -42,14 +42,22 @@ pub struct Table {
     pub gaps: Vec<Gap>,
     /// Partition numbers in use (a new partition takes one that is not).
     pub numbers: Vec<u32>,
-    /// Partitions an earlier, unfinished free-space install of Simurvan
-    /// made (named [`ESP_NAME`] or [`ROOT_NAME`]): reused, never others.
+    /// Partitions an earlier install of Simurvan made and never finished
+    /// (named [`ESP_NAME_UNFINISHED`] or [`ROOT_NAME_UNFINISHED`]): reused,
+    /// never others. A finished install's partitions ([`ESP_NAME`],
+    /// [`ROOT_NAME`]) are in use like any other (ADR 0054).
     pub reclaim: Vec<u32>,
 }
 
-/// GPT names of the two partitions Simurvan makes.
+/// GPT names of the two partitions of a finished Simurvan install.
 pub const ESP_NAME: &str = "Simurvan EFI";
 pub const ROOT_NAME: &str = "Simurvan";
+/// GPT names the two partitions carry from the moment the installer makes
+/// them until its very last step: only a partition with one of these names
+/// is ever reclaimed (ADR 0054). The finished names replace them once the
+/// install is verified, marked and its factory snapshot is on the disk.
+pub const ESP_NAME_UNFINISHED: &str = "Simurvan EFI (unfinished)";
+pub const ROOT_NAME_UNFINISHED: &str = "Simurvan (unfinished)";
 
 /// A whole disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -373,8 +381,9 @@ fn refuse_shared(disks: &mut [Disk]) {
 
 /// A disk's table from `sfdisk --json DISK`: its free gaps (1 MiB aligned,
 /// largest first) between the first and last usable sectors, the partition
-/// numbers in use, and Simurvan's own partitions from an earlier free-space
-/// install, which count as free.
+/// numbers in use, and the partitions of an earlier Simurvan install that
+/// never finished, which count as free. A finished install is kept: its
+/// partitions are as used as Windows' (ADR 0054).
 ///
 /// # Errors
 ///
@@ -420,7 +429,7 @@ pub fn parse_table(json: &str, disk: &str) -> Result<Table, Error> {
             .get("name")
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
-        if label == "gpt" && (name == ESP_NAME || name == ROOT_NAME) {
+        if label == "gpt" && (name == ESP_NAME_UNFINISHED || name == ROOT_NAME_UNFINISHED) {
             reclaim.push(n);
         } else {
             used.push((start, start + size.saturating_sub(1)));
@@ -767,20 +776,69 @@ pub(crate) mod tests {
         );
     }
 
-    #[test]
-    fn an_unfinished_free_space_install_is_counted_as_free_again() {
-        let json = WINDOWS_TABLE.replace(
+    /// [`WINDOWS_TABLE`] with Simurvan's two partitions in its gap, named
+    /// `esp` and `root`.
+    pub(crate) fn windows_with_simurvan(esp: &str, root: &str) -> String {
+        WINDOWS_TABLE.replace(
             r#"{"node":"/dev/nvme0n1p4""#,
-            r#"{"node":"/dev/nvme0n1p5","start":914524160,"size":2097152,"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"Simurvan EFI"},
-        {"node":"/dev/nvme0n1p6","start":916621312,"size":81545216,"type":"4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709","name":"Simurvan"},
-        {"node":"/dev/nvme0n1p4""#,
-        );
-        let t = parse_table(&json, "/dev/nvme0n1").unwrap_or_default();
+            &format!(
+                r#"{{"node":"/dev/nvme0n1p5","start":914524160,"size":2097152,"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"{esp}"}},
+        {{"node":"/dev/nvme0n1p6","start":916621312,"size":81545216,"type":"4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709","name":"{root}"}},
+        {{"node":"/dev/nvme0n1p4""#
+            ),
+        )
+    }
+
+    #[test]
+    fn an_unfinished_install_is_counted_as_free_again() {
+        let json = windows_with_simurvan(ESP_NAME_UNFINISHED, ROOT_NAME_UNFINISHED);
+        let t = parse_table(&json, "/dev/nvme0n1");
+        assert!(t.is_ok(), "{t:?}");
+        let Ok(t) = t else { return };
         assert_eq!(t.reclaim, [5, 6]);
         assert_eq!(
             t.gaps.first().map(|g| (g.start, g.end)),
             Some((914_524_160, 998_166_527))
         );
+    }
+
+    #[test]
+    fn a_finished_install_is_kept_like_any_other_partition() {
+        // ADR 0054: before it, these two names were reclaimed, and "next
+        // to what is there" deleted a working Simurvan and its /home.
+        let json = windows_with_simurvan(ESP_NAME, ROOT_NAME);
+        let t = parse_table(&json, "/dev/nvme0n1");
+        assert!(t.is_ok(), "{t:?}");
+        let Ok(t) = t else { return };
+        assert_eq!(t.reclaim, [0u32; 0]);
+        assert_eq!(t.numbers, [1, 2, 3, 4, 5, 6]);
+        assert!(
+            t.gaps.iter().all(|g| g.bytes() < MIN_SIZE),
+            "no room left for a second install: {:?}",
+            t.gaps
+        );
+        let mut d = parse(JSON, Some("/dev/sda")).unwrap_or_default().remove(1);
+        d.table = Some(t);
+        assert!(d.free_space().is_err(), "{:?}", d.free_space());
+    }
+
+    #[test]
+    fn only_both_exact_unfinished_names_are_reclaimed() {
+        // One finished, one unfinished (a crash cannot make this, a person
+        // renaming by hand can): only the unfinished one goes.
+        let json = windows_with_simurvan(ESP_NAME_UNFINISHED, ROOT_NAME);
+        let t = parse_table(&json, "/dev/nvme0n1").unwrap_or_default();
+        assert_eq!(t.reclaim, [5]);
+        // A name that only starts like ours is someone else's.
+        let json =
+            windows_with_simurvan("Simurvan EFI (unfinished) copy", "Simurvan (unfinished)x");
+        let t = parse_table(&json, "/dev/nvme0n1").unwrap_or_default();
+        assert_eq!(t.reclaim, [0u32; 0]);
+        // On an MBR disk nothing has a GPT name, so nothing is reclaimed.
+        let json = windows_with_simurvan(ESP_NAME_UNFINISHED, ROOT_NAME_UNFINISHED)
+            .replace(r#""label":"gpt""#, r#""label":"dos""#);
+        let t = parse_table(&json, "/dev/nvme0n1").unwrap_or_default();
+        assert_eq!(t.reclaim, [0u32; 0]);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! against a script. Each step can be run again from the start on the same
 //! disk: the first one erases it.
 
-use crate::disks::{ESP_NAME, ROOT_NAME};
+use crate::disks::{ESP_NAME, ESP_NAME_UNFINISHED, ROOT_NAME, ROOT_NAME_UNFINISHED};
 use crate::events::{Journal, Record, State};
 use crate::plan::{Confirmed, SUBVOLUMES, Target};
 use crate::regions;
@@ -1056,35 +1056,100 @@ fn partitions<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(String, String), E
     }
 }
 
-/// The two partitions a free-space install made, by their GPT names: one
-/// of each, or the install stops before formatting anything.
-fn named_partitions<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(String, String), Error> {
+/// The two partitions a free-space install just made: partition numbers
+/// `esp` and `root` of `disk`, each still carrying its unfinished name
+/// (ADR 0054), or the install stops before formatting anything.
+///
+/// `lsblk -P` prints `KEY="value"` pairs, so a column that is empty or
+/// padded (`-l` pads PATH on disks with ten or more partitions) cannot
+/// shift the others.
+fn named_partitions<E: Exec>(
+    m: &Machine<E>,
+    disk: &str,
+    esp: u32,
+    root: u32,
+) -> Result<(String, String), Error> {
     let out = run(
         m,
         STEPS[2],
         "lsblk",
-        &["-n", "-l", "-p", "-o", "PATH,TYPE,PARTLABEL", disk],
+        &["-n", "-P", "-p", "-o", "PATH,TYPE,PARTN,PARTLABEL", disk],
     )?;
-    let find = |name: &str| -> Vec<String> {
-        out.lines()
-            .filter_map(|l| {
-                let mut w = l.splitn(3, char::is_whitespace);
-                let (p, t, label) = (w.next()?, w.next()?, w.next().unwrap_or("").trim());
-                (t == "part" && label == name).then(|| p.to_owned())
-            })
-            .collect()
+    let rows: Vec<Vec<(String, String)>> = out.lines().map(lsblk_pairs).collect();
+    let field = |row: &[(String, String)], k: &str| {
+        row.iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default()
     };
-    match (find(ESP_NAME).as_slice(), find(ROOT_NAME).as_slice()) {
-        ([esp], [root]) => Ok((esp.clone(), root.clone())),
-        (e, r) => Err(Error::Step {
-            step: STEPS[2],
-            message: format!(
-                "{disk} should have one partition named `{ESP_NAME}` and one `{ROOT_NAME}`, it has {} and {}",
-                e.len(),
-                r.len()
-            ),
-        }),
+    let find = |n: u32, name: &str| -> Result<String, Error> {
+        let hits: Vec<&Vec<(String, String)>> = rows
+            .iter()
+            .filter(|r| field(r, "TYPE") == "part" && field(r, "PARTN") == n.to_string())
+            .collect();
+        match hits.as_slice() {
+            [r] if field(r, "PARTLABEL") == name && !field(r, "PATH").is_empty() => {
+                Ok(field(r, "PATH"))
+            }
+            [r] => Err(Error::Step {
+                step: STEPS[2],
+                message: format!(
+                    "partition {n} of {disk} is named `{}`, not `{name}`; nothing is formatted",
+                    field(r, "PARTLABEL")
+                ),
+            }),
+            _ => Err(Error::Step {
+                step: STEPS[2],
+                message: format!(
+                    "{disk} should have one partition {n} named `{name}` now, it has {}; nothing is formatted",
+                    hits.len()
+                ),
+            }),
+        }
+    };
+    Ok((
+        find(esp, ESP_NAME_UNFINISHED)?,
+        find(root, ROOT_NAME_UNFINISHED)?,
+    ))
+}
+
+/// One line of `lsblk -P`: its `KEY="value"` pairs in order. lsblk writes
+/// a `"` or `\` inside a value as `\x22` or `\x5c`, so a value ends at the
+/// next `"`; those escapes are decoded.
+fn lsblk_pairs(line: &str) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    let mut rest = line.trim_start();
+    while let Some((key, after)) = rest.split_once("=\"") {
+        let Some((value, tail)) = after.split_once('"') else {
+            break;
+        };
+        pairs.push((key.trim().to_owned(), unescape_lsblk(value)));
+        rest = tail.trim_start();
     }
+    pairs
+}
+
+/// lsblk's `\xHH` escapes, as bytes; anything else as it is.
+fn unescape_lsblk(v: &str) -> String {
+    let b = v.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let escaped = b
+            .get(i..i + 2)
+            .filter(|p| *p == b"\\x")
+            .and_then(|_| b.get(i + 2..i + 4))
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        if let Some(byte) = escaped {
+            out.push(byte);
+            i += 4;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Let go of what an earlier, interrupted run of the installer left in its
@@ -1592,13 +1657,13 @@ fn install_steps<E: Exec>(
                     "-t",
                     "1:ef00",
                     "-c",
-                    &format!("1:{ESP_NAME}"),
+                    &format!("1:{ESP_NAME_UNFINISHED}"),
                     "-n",
                     "2:0:0",
                     "-t",
                     "2:8304",
                     "-c",
-                    &format!("2:{ROOT_NAME}"),
+                    &format!("2:{ROOT_NAME_UNFINISHED}"),
                     disk,
                 ],
             )?;
@@ -1624,19 +1689,19 @@ fn install_steps<E: Exec>(
                     "-t",
                     &format!("{esp}:ef00"),
                     "-c",
-                    &format!("{esp}:{ESP_NAME}"),
+                    &format!("{esp}:{ESP_NAME_UNFINISHED}"),
                     "-n",
                     &format!("{root}:{}:{}", esp_end + 1, gap.end),
                     "-t",
                     &format!("{root}:8304"),
                     "-c",
-                    &format!("{root}:{ROOT_NAME}"),
+                    &format!("{root}:{ROOT_NAME_UNFINISHED}"),
                     disk,
                 ],
             )?;
             run(m, STEPS[2], "partprobe", &[disk])?;
             run(m, STEPS[2], "udevadm", &["settle"])?;
-            named_partitions(m, disk)?
+            named_partitions(m, disk, *esp, *root)?
         }
     };
 
@@ -2540,7 +2605,49 @@ fn install_steps<E: Exec>(
         ],
     )?;
     run(m, STEPS[11], "sync", &[])?;
+    finish_names(m, disk, &plan.target, &esp, &root_part)?;
     progress(Event::Done(11));
+    Ok(())
+}
+
+/// The install's last write (ADR 0054): its two partitions take their
+/// finished names, so no later run of the installer counts them as free.
+/// Everything else is on the disk already (the sync before), so a power
+/// cut before this leaves an install that is reclaimed and done again, and
+/// one after it a finished install that is kept. sgdisk writes both GPT
+/// headers in one go; udev reads the two partitions again (`esp_dev`,
+/// `root_dev`) so `lsblk` and `/dev/disk/by-partlabel` show the finished
+/// names at once.
+fn finish_names<E: Exec>(
+    m: &Machine<E>,
+    disk: &str,
+    target: &Target,
+    esp_dev: &str,
+    root_dev: &str,
+) -> Result<(), Error> {
+    let (esp, root) = match target {
+        Target::Disk => (1, 2),
+        Target::Free { esp, root, .. } => (*esp, *root),
+    };
+    run(
+        m,
+        STEPS[11],
+        "sgdisk",
+        &[
+            "-c",
+            &format!("{esp}:{ESP_NAME}"),
+            "-c",
+            &format!("{root}:{ROOT_NAME}"),
+            disk,
+        ],
+    )?;
+    run(
+        m,
+        STEPS[11],
+        "udevadm",
+        &["trigger", "--action=change", esp_dev, root_dev],
+    )?;
+    run(m, STEPS[11], "udevadm", &["settle"])?;
     Ok(())
 }
 
@@ -4668,6 +4775,44 @@ mod install_tests {
     }
 
     #[test]
+    fn a_whole_disk_install_takes_its_finished_names_last() {
+        // ADR 0054: made with the unfinished names, renamed last of all,
+        // after the factory snapshot.
+        let Ok(t) = tempfile::tempdir() else { return };
+        setup(t.path());
+        let Some(c) = confirmed() else { return };
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::firmware::keeps(t.path(), script(), OWN_ESP),
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        let seen = m.exec.seen();
+        let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
+        let factory = seen
+            .iter()
+            .position(|c| c.contains("snapper --no-dbus -c root create --description"));
+        assert!(factory.is_some(), "{seen:?}");
+        assert!(
+            pos("sgdisk -n 1:1MiB:+1GiB -t 1:ef00 -c 1:Simurvan EFI (unfinished) -n 2:0:0 -t 2:8304 -c 2:Simurvan (unfinished) /dev/vda").is_some(),
+            "{seen:?}"
+        );
+        let renamed = pos("sgdisk -c 1:Simurvan EFI -c 2:Simurvan /dev/vda");
+        assert!(renamed > factory, "{seen:?}");
+        assert_eq!(
+            seen.iter()
+                .skip(renamed.unwrap_or(0) + 1)
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            [
+                "udevadm trigger --action=change /dev/vda1 /dev/vda2",
+                "udevadm settle"
+            ],
+            "{seen:?}"
+        );
+    }
+
+    #[test]
     fn a_whole_install_runs_every_step_in_order_and_leaves_a_verified_limine_setup() {
         let Ok(t) = tempfile::tempdir() else { return };
         setup(t.path());
@@ -4818,8 +4963,16 @@ mod install_tests {
                     "Server = https://archive.archlinux.org/repos/2026/11/29/$repo/os/$arch\n",
                 )
                 .ok(
-                    "lsblk -n -l -p -o PATH,TYPE,PARTLABEL /dev/nvme0n1",
-                    "/dev/nvme0n1 disk \n/dev/nvme0n1p1 part EFI system partition\n/dev/nvme0n1p2 part Microsoft reserved partition\n/dev/nvme0n1p3 part Basic data partition\n/dev/nvme0n1p4 part Recovery\n/dev/nvme0n1p5 part Simurvan EFI\n/dev/nvme0n1p6 part Simurvan\n",
+                    "lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL /dev/nvme0n1",
+                    concat!(
+                        "PATH=\"/dev/nvme0n1\" TYPE=\"disk\" PARTN=\"\" PARTLABEL=\"\"\n",
+                        "PATH=\"/dev/nvme0n1p1\" TYPE=\"part\" PARTN=\"1\" PARTLABEL=\"EFI system partition\"\n",
+                        "PATH=\"/dev/nvme0n1p2\" TYPE=\"part\" PARTN=\"2\" PARTLABEL=\"Microsoft reserved partition\"\n",
+                        "PATH=\"/dev/nvme0n1p3\" TYPE=\"part\" PARTN=\"3\" PARTLABEL=\"Basic data partition\"\n",
+                        "PATH=\"/dev/nvme0n1p4\" TYPE=\"part\" PARTN=\"4\" PARTLABEL=\"Recovery\"\n",
+                        "PATH=\"/dev/nvme0n1p5\" TYPE=\"part\" PARTN=\"5\" PARTLABEL=\"Simurvan EFI (unfinished)\"\n",
+                        "PATH=\"/dev/nvme0n1p6\" TYPE=\"part\" PARTN=\"6\" PARTLABEL=\"Simurvan (unfinished)\"\n",
+                    ),
                 )
                 .ok("genfstab", FSTAB)
                 .ok("openssl passwd -6", "$6$salt$hash\n")
@@ -4839,7 +4992,24 @@ mod install_tests {
             "{seen:?}"
         );
         assert!(seen.iter().any(|c| c
-            == "sgdisk -n 5:914524160:916621311 -t 5:ef00 -c 5:Simurvan EFI -n 6:916621312:998166527 -t 6:8304 -c 6:Simurvan /dev/nvme0n1"), "{seen:?}");
+            == "sgdisk -n 5:914524160:916621311 -t 5:ef00 -c 5:Simurvan EFI (unfinished) -n 6:916621312:998166527 -t 6:8304 -c 6:Simurvan (unfinished) /dev/nvme0n1"), "{seen:?}");
+        // ADR 0054: the finished names are the install's last disk write,
+        // after the installed mark and the factory snapshot are synced.
+        let pos = |p: &str| seen.iter().rposition(|c| c.starts_with(p));
+        let renamed = pos("sgdisk -c 5:Simurvan EFI -c 6:Simurvan /dev/nvme0n1");
+        assert!(renamed.is_some(), "{seen:?}");
+        assert!(pos("arch-chroot /mnt snapper") < renamed, "{seen:?}");
+        assert!(pos("sync") < renamed, "{seen:?}");
+        assert_eq!(
+            seen.iter()
+                .skip(renamed.unwrap_or(0) + 1)
+                .collect::<Vec<_>>(),
+            [
+                "udevadm trigger --action=change /dev/nvme0n1p5 /dev/nvme0n1p6",
+                "udevadm settle"
+            ],
+            "{seen:?}"
+        );
         assert!(
             seen.iter()
                 .any(|c| c == "mkfs.fat -F 32 -n SIMURVAN /dev/nvme0n1p5")
@@ -4940,7 +5110,7 @@ mod install_tests {
     fn an_unfinished_free_space_install_is_removed_before_the_new_one() {
         let json = crate::disks::tests::WINDOWS_TABLE.replace(
             r#"{"node":"/dev/nvme0n1p4""#,
-            r#"{"node":"/dev/nvme0n1p5","start":914524160,"size":2097152,"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"Simurvan EFI"},
+            r#"{"node":"/dev/nvme0n1p5","start":914524160,"size":2097152,"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"Simurvan EFI (unfinished)"},
         {"node":"/dev/nvme0n1p4""#,
         );
         let mut disks = crate::disks::parse(
@@ -4970,7 +5140,7 @@ mod install_tests {
             root: t.path().to_owned(),
             exec: Script::default()
                 .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
-                .fail("lsblk -n -l -p -o PATH,TYPE,PARTLABEL", "gone")
+                .fail("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", "gone")
                 .lenient(),
         };
         let r = install(&m, &Env::default(), &c, &mut |_| {});
@@ -4980,6 +5150,93 @@ mod install_tests {
         // The new partitions could not be found: stop before formatting.
         assert!(matches!(r, Err(Error::Step { step, .. }) if step == STEPS[2]));
         assert!(!seen.iter().any(|c| c.starts_with("mkfs")));
+    }
+
+    fn lsblk_rows(rows: &[(&str, &str, &str)]) -> String {
+        use std::fmt::Write;
+        rows.iter()
+            .fold(String::new(), |mut out, (path, n, label)| {
+                let _ = writeln!(
+                    out,
+                    "PATH=\"{path}\" TYPE=\"part\" PARTN=\"{n}\" PARTLABEL=\"{label}\""
+                );
+                out
+            })
+    }
+
+    fn named(out: &str, esp: u32, root: u32) -> Result<(String, String), Error> {
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default().ok("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL /dev/sda", out),
+        };
+        named_partitions(&m, "/dev/sda", esp, root)
+    }
+
+    #[test]
+    fn the_new_partitions_are_found_by_number_on_a_disk_with_ten_or_more() {
+        // `lsblk -l` padded PATH here ("/dev/sda9  part"), and the old
+        // split on single spaces read an empty TYPE: the install stopped
+        // after the table was written.
+        let out = format!(
+            "PATH=\"/dev/sda\" TYPE=\"disk\" PARTN=\"\" PARTLABEL=\"\"\n{}",
+            lsblk_rows(&[
+                ("/dev/sda9", "9", "Windows"),
+                ("/dev/sda10", "10", "Simurvan EFI (unfinished)"),
+                ("/dev/sda11", "11", "Simurvan (unfinished)"),
+                ("/dev/sda12", "12", "Simurvan"),
+            ])
+        );
+        let r = named(&out, 10, 11);
+        assert!(
+            matches!(&r, Ok((e, r)) if e == "/dev/sda10" && r == "/dev/sda11"),
+            "{r:?}"
+        );
+    }
+
+    #[test]
+    fn the_new_partitions_must_carry_their_unfinished_names() {
+        // A finished install's partition at the planned number is never
+        // taken for the new one: nothing is formatted.
+        let out = lsblk_rows(&[
+            ("/dev/sda5", "5", "Simurvan EFI"),
+            ("/dev/sda6", "6", "Simurvan (unfinished)"),
+        ]);
+        let r = named(&out, 5, 6);
+        assert!(
+            matches!(&r, Err(Error::Step { step, message }) if *step == STEPS[2] && message.contains("partition 5 of /dev/sda is named `Simurvan EFI`")),
+            "{r:?}"
+        );
+        // Missing, or found twice (a stale udev view): stop.
+        let r = named(
+            &lsblk_rows(&[("/dev/sda5", "5", "Simurvan EFI (unfinished)")]),
+            5,
+            6,
+        );
+        assert!(
+            matches!(&r, Err(Error::Step { message, .. }) if message.contains("one partition 6") && message.contains("it has 0")),
+            "{r:?}"
+        );
+    }
+
+    #[test]
+    fn lsblk_pairs_keep_empty_values_spaces_and_escapes() {
+        assert_eq!(
+            lsblk_pairs(
+                r#"PATH="/dev/sda1" TYPE="part" PARTN="" PARTLABEL="My \x22disk\x22 a\x5cb""#
+            ),
+            [
+                ("PATH".to_owned(), "/dev/sda1".to_owned()),
+                ("TYPE".to_owned(), "part".to_owned()),
+                ("PARTN".to_owned(), String::new()),
+                ("PARTLABEL".to_owned(), "My \"disk\" a\\b".to_owned()),
+            ]
+        );
+        assert_eq!(
+            lsblk_pairs(r#"PATH="/dev/sda1" TYPE="unterminated"#).len(),
+            1
+        );
+        assert_eq!(lsblk_pairs(""), Vec::<(String, String)>::new());
+        assert_eq!(unescape_lsblk(r"\xZZ\x4"), r"\xZZ\x4");
     }
 
     #[test]

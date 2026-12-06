@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a finished Simurvan was free space to the installer; ADR 0054)
+- *Next to what is there* counted every partition named `Simurvan EFI` or `Simurvan` as free space, and every install writes those names. Booting the ISO on a machine with a working Simurvan (alone or beside Windows) offered that choice first, already selected, with "every other partition is kept", and step 1 deleted the working system and its `/home`. The installer now makes its partitions as `Simurvan EFI (unfinished)` and `Simurvan (unfinished)` and writes the finished names as the install's last disk write, after the installed mark and the factory snapshot are synced; only the unfinished names are ever reclaimed. Installs made before this keep the finished names, so they are kept.
+- After step 2 the new partitions were read from `lsblk -l` split on single spaces; `lsblk -l` pads its columns, so on a disk with ten or more partitions the install stopped after writing the table. They are now taken by partition number from `lsblk -P` and must carry their unfinished names.
+- Tests: a finished pair is kept and leaves no free space; only the two exact unfinished names are reclaimed, never on MBR; the new partitions are found on a disk with partitions 9 to 12; a finished partition at the planned number stops the install; `lsblk -P` values with spaces, empty fields and escapes; whole-disk and free-space installs rename last, after the factory snapshot, and udev reads the two partitions again.
+
 ### Fixed (Packages (aarch64) and the aarch64 E2E build out of disk)
 - The aarch64 build ran out of disk on the hosted arm runner while rustc built `simurvan-system`'s tests in `check()` (`rustc-LLVM ERROR: IO failure on output stream: No space left on device`; Packages (aarch64) on `cbfddee2`, its re-run, and the same step in the aarch64 E2E). `aarch64-rootfs.sh` now removes pacstrap's package cache once the root is made (a second copy, about 0.9 GiB, of what the pinned copy already holds), the host tools' apt cache and lists are given back, and `build-aarch64.sh` says how much disk is left after the build root, before the build and when it fails, so the next shortage is read, not guessed.
 - `tests/aarch64_disk_test.sh` (CI, repository job) holds those measures.
