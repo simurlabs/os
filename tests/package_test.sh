@@ -18,6 +18,10 @@ check() { # check <name> <cmd...>
     rm -f "$log"
 }
 
+# The build's work copy is on disk, never in /tmp: arch-chroot mounts a
+# tmpfs there that simurvan's builds outgrew (build-packages.sh).
+check "the work copy is not under /tmp" bash -c "grep -qx 'work=\$(mktemp -d -p /var/tmp simurvan-build.XXXXXX)' '$ROOT/packaging/build-packages.sh' && ! grep -qE '^work=\\\$\(mktemp -d\)' '$ROOT/packaging/build-packages.sh'"
+
 ((EUID == 0)) || { echo "run as root" >&2; exit 2; }
 out=$(mktemp -d)
 # The archlinux container image skips docs (NoExtract = usr/share/doc/*
