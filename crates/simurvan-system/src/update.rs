@@ -1007,7 +1007,7 @@ fn check_boot<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     let cfg = crate::limine::read_config(m)?;
     let files = crate::limine::current_files(&cfg)?;
     let esp = m.path(crate::limine::ESP);
-    let (slot, _) = crate::limine::spare_slot(&crate::limine::EfiVars::of(m));
+    let (slot, _) = crate::limine::slot_to_fill(&esp, &crate::limine::EfiVars::of(m));
     let need = crate::limine::slot_need(&esp, slot, &esp, &files)?;
     crate::limine::esp_check(m, need + crate::limine::ARM_HEADROOM)?;
     Ok(())
@@ -1110,6 +1110,26 @@ pub fn present_desktop<E: Exec>(m: &Machine<E>) -> Vec<String> {
         .iter()
         .filter(|(path, _)| std::fs::symlink_metadata(m.path(path)).is_ok())
         .map(|(_, name)| (*name).to_owned())
+        .collect()
+}
+
+/// The health check of a new kernel's trial boot (ADR 0021 decision 6):
+/// what [`health`] finds now that the update which brought the kernel did
+/// not already have before it ran. The journal keeps that update's desktop
+/// programs and known problems after it finished. Without a journal that
+/// reads, every problem counts: a trial that cannot be judged is not
+/// blessed, and the previous kernel, which did boot, stays the default.
+/// That is the conservative reading (audit SYS-03); blessing instead would
+/// prune the previous kernel's kept modules on a guess.
+pub fn trial_problems<E: Exec>(m: &Machine<E>) -> Vec<String> {
+    let (desktop, known) = match journal::read(m) {
+        Ok(Some(j)) => (j.desktop, j.known),
+        _ => (present_desktop(m), Vec::new()),
+    };
+    health(m, &desktop)
+        .into_iter()
+        .filter(|p| !known.contains(&p.key))
+        .map(|p| p.text)
         .collect()
 }
 
@@ -2989,6 +3009,125 @@ mod tests {
         let p = health(&m, &[]);
         assert_eq!(p.len(), 1);
         assert!(p[0].text.contains("initramfs-linux.img"));
+    }
+
+    /// A Limine machine whose new kernel's trial is pending and whose
+    /// running boot came up through it (`LoaderEntrySelected` names the
+    /// trial entry), after an update that recorded `known` as the problems
+    /// it already had. Returns the EFI variable directory.
+    fn trial_booted(r: &Path, known: &str) -> PathBuf {
+        let files = crate::limine::KernelFiles::arch_linux(None);
+        write(
+            r,
+            "boot/limine/limine.conf",
+            &crate::limine::standard(&files, "root=UUID=x rw").render(),
+        );
+        // A real bzImage carries "HdrS" at 0x202.
+        let mut kernel = vec![0u8; 0x400];
+        kernel[0x202..0x206].copy_from_slice(b"HdrS");
+        // The current entry and both slots (the previous kernel) complete.
+        for dir in ["boot", "boot/simurvan/slot-a", "boot/simurvan/slot-b"] {
+            write(r, &format!("{dir}/initramfs-linux.img"), "I");
+            assert!(std::fs::write(r.join(dir).join("vmlinuz-linux"), &kernel).is_ok());
+        }
+        write(
+            r,
+            &format!("boot/{}", crate::limine::TRIAL),
+            &format!("{}\n", crate::limine::ENTRY_PREVIOUS_A),
+        );
+        journal_at(
+            r,
+            &format!("version=1\nphase=finished\nresult=updated, snapshots 1..2\nknown={known}\n"),
+        );
+        let vars = r.join("sys/firmware/efi/efivars");
+        assert!(std::fs::create_dir_all(&vars).is_ok());
+        for (name, value) in [
+            ("LoaderEntrySelected", crate::limine::ENTRY_TRIAL),
+            ("LoaderEntryDefault", crate::limine::ENTRY_PREVIOUS_A),
+        ] {
+            let mut bytes = vec![7u8, 0, 0, 0];
+            bytes.extend(value.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+            assert!(
+                std::fs::write(
+                    vars.join(format!("{name}-{}", crate::limine::LOADER_GUID)),
+                    bytes
+                )
+                .is_ok()
+            );
+        }
+        vars
+    }
+
+    #[test]
+    fn a_trial_that_boots_but_fails_the_health_check_is_not_blessed() {
+        // ADR 0021 decision 6: the new kernel is blessed when its trial boot
+        // reaches the boot check *and passes the health check* (audit SYS-03).
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        trial_booted(r, "");
+        // The trial kernel came up, but its modules cannot load.
+        assert!(std::fs::remove_file(r.join("usr/lib/modules/6.17.0-arch1-1/modules.dep")).is_ok());
+        let m = machine(r, healthy(Script::default(), &[]));
+        let got = crate::limine::boot_check(&m);
+        assert_ne!(got.as_ref().ok(), Some(&crate::limine::Check::Blessed));
+        assert!(format!("{got:?}").contains("modules.dep"), "{got:?}");
+        assert!(!format!("{got:?}").contains("slot-"), "{got:?}");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        // The previous kernel stays the default, and the failure is on
+        // record (doctor shows it; the next update does not try it again).
+        assert_eq!(
+            crate::limine::EfiVars::of(&m)
+                .get("LoaderEntryDefault")
+                .as_deref(),
+            Some(crate::limine::ENTRY_PREVIOUS_A)
+        );
+        assert!(
+            r.join(format!("boot/{}", crate::limine::TRIAL_FAILED))
+                .exists()
+        );
+        assert!(!r.join(format!("boot/{}", crate::limine::TRIAL)).exists());
+    }
+
+    #[test]
+    fn a_problem_the_update_already_knew_does_not_fail_the_trial() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        trial_booted(r, "modules:6.17.0-arch1-1");
+        assert!(std::fs::remove_file(r.join("usr/lib/modules/6.17.0-arch1-1/modules.dep")).is_ok());
+        let s = healthy(Script::default(), &[]).any_out("chattr -i", "");
+        let m = machine(r, s);
+        assert_eq!(
+            crate::limine::boot_check(&m).ok(),
+            Some(crate::limine::Check::Blessed)
+        );
+        assert_eq!(
+            crate::limine::EfiVars::of(&m).get("LoaderEntryDefault"),
+            None
+        );
+    }
+
+    #[test]
+    fn without_the_updates_journal_every_problem_fails_the_trial() {
+        // No baseline to judge against: the strict reading. The previous
+        // kernel booted before, so keeping it is the safe side; blessing
+        // would prune its kept modules (audit SYS-03, decision for Saman).
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        trial_booted(r, "modules:6.17.0-arch1-1");
+        assert!(std::fs::remove_file(r.join(&crate::journal::PATH[1..])).is_ok());
+        assert!(std::fs::remove_file(r.join("usr/lib/modules/6.17.0-arch1-1/modules.dep")).is_ok());
+        let m = machine(r, healthy(Script::default(), &[]));
+        let got = crate::limine::boot_check(&m);
+        assert!(
+            matches!(got, Ok(crate::limine::Check::Unhealthy { ref problems }) if problems.len() == 1),
+            "{got:?}"
+        );
+        assert_eq!(
+            crate::limine::EfiVars::of(&m)
+                .get("LoaderEntryDefault")
+                .as_deref(),
+            Some(crate::limine::ENTRY_PREVIOUS_A)
+        );
     }
 
     // The fallback boot entry.

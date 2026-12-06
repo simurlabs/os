@@ -67,3 +67,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0056](0056-a-text-login-gives-a-shell.md) | A text login gives a shell: nothing on tty1 starts the desktop that just failed | proposed (2026-12-06); audit fix SH-H1 |
 | [0057](0057-a-failed-kernel-is-never-tried-twice.md) | A kernel whose trial failed is never tried again, and its verdict never waits on the Limine binary | proposed (2026-12-06); audit fix SYS-01, SYS-02 |
 | [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) | A refused boot entry never stops the install, and the hardware report names the NVIDIA driver the plan gives | accepted (2026-12-06, Saman); audit fix IM-01, IM-02; supersedes 0031 decision 4 |
+| [0059](0059-the-removable-path-keeps-a-known-good-config.md) | The removable path keeps its own config, which only boots a kernel that booted | accepted (2026-12-06, Saman; decisions 9 and 10 2026-12-07); audit fix SYS-05; amends 0021, 0057 |

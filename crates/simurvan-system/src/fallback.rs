@@ -43,7 +43,7 @@ const ENTRIES: &str = "/boot/loader/entries";
 /// Present while the fallback is the default entry. Its first line is the
 /// entry's id; a [`PREVIOUS`] line names the default it replaced, when one
 /// was set (`bootctl set-default`).
-const ARMED: &str = "/boot/simurvan-fallback/armed";
+pub(crate) const ARMED: &str = "/boot/simurvan-fallback/armed";
 /// The `armed` line that names the default the fallback replaced.
 const PREVIOUS: &str = "previous=";
 
@@ -340,6 +340,30 @@ pub fn disarm<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     if crate::limine::is_armed(m) {
         return crate::limine::disarm(m);
     }
+    normal_entry_default(m)
+}
+
+/// After a rollback put the snapshot's kernel files in `/boot`: the next
+/// boot is that system with its own kernel through the normal entry. An
+/// update fallback still armed (an interrupted update) would instead boot
+/// the kernel from before that update against the snapshot's modules, so
+/// it is taken off here rather than by recovery one boot later (audit
+/// SYS-06). On Limine, [`crate::limine::after_rollback`] does the same for
+/// the slots.
+///
+/// # Errors
+///
+/// Fails when `bootctl`, a variable or a marker cannot be changed.
+pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    if crate::limine::configured(m) {
+        return crate::limine::after_rollback(m);
+    }
+    normal_entry_default(m)
+}
+
+/// systemd-boot, when the fallback is armed: the default is what it was
+/// before [`arm`], the entry the admin chose or none (audit SYS-18).
+fn normal_entry_default<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     if !m.path(ARMED).exists() {
         return Ok(());
     }
