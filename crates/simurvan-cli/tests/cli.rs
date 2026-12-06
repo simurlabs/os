@@ -471,13 +471,14 @@ fn hardware_check_finds_new_hardware_records_it_once_and_installs_nothing() {
     // boot, where the journal is the only place it shows.
     for (text, why) in [("", "empty"), ("{", "cut short")] {
         std::fs::write(&rec, text).expect("write");
-        for apply in [false, true] {
+        // By hand the failed code; at boot (--apply) never a failure.
+        for (apply, exit) in [(false, 1), (true, 0)] {
             let mut args = vec!["hardware", "check", "--root", root];
             if apply {
                 args.insert(2, "--apply");
             }
             let o = simurvan(&args);
-            assert_eq!(code(&o), if apply { 0 } else { 1 });
+            assert_eq!(code(&o), exit);
             let err = String::from_utf8_lossy(&o.stderr);
             assert!(
                 err.contains(&format!(
