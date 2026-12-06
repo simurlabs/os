@@ -1,0 +1,21 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,E9EE6BF2-1F55-40F1-851A-14CE4DCAD3E7,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,E9EE6BF2-1F55-40F1-851A-14CE4DCAD3E7,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\P+q6E616D65\E2E: watchdog, stage 2; GPU: bochs-drm 0x1234:0x1111
+E2E: PASS the greeter is on the screen again (the login screen is on the screen (2 s after Hyprland started))
+E2E: PASS the journal: retried in software, drew, kept for this GPU
+E2E: PASS the retried greeter draws in software
+E2E: PASS its Hyprland does not
+E2E: PASS software rendering kept for this GPU (bochs-drm 0x1234:0x1111)
+E2E: PASS doctor: [warn] graphics       the login screen draws in software: with the GPU it drew nothing (GPU: bochs-drm 0x1234:0x1111)
+E2E: E2E-SHOT greeter-software
+E2E: E2E-GREETER-READY
+E2E: PASS the password logs in
+E2E: PASS the shell drew nothing: shell-watch said so 29 s after the desktop started: the desktop shell drew nothing (GPU: bochs-drm 0x1234:0x1111); restarting it with software rendering
+E2E: PASS the shell was started again, in software (pid 882, then 1345)
+E2E: PASS the desktop's Hyprland still does not draw in software
+E2E: PASS a notification names the GPU: Notification 1: The desktop shell drew nothing (GPU: bochs-drm 0x1234:0x1111)
+E2E: PASS then: software drew nothing either, and it says so
+E2E: PASS kept for doctor: gpu bochs-drm 0x1234:0x1111;when 2026-12-06T12:34:42+00:00;result nothing;
+E2E: PASS doctor (as saman): [warn] graphics       the desktop shell drew nothing, in software too (GPU: bochs-drm 0x1234:0x1111; 2026-12-06T12:34:42+00:00)
+E2E: PASS no text login on this boot
+E2E: E2E-RESULT PASS
