@@ -219,7 +219,16 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         }
     };
     j.phase = Phase::PreTaken { pre };
-    journal::write(m, &j)?;
+    if let Err(e) = journal::write(m, &j) {
+        // Nothing has changed but the snapshot: the update is over, not
+        // unfinished, so the next one does not refuse (audit SYS-19).
+        finish(
+            m,
+            &mut j,
+            &format!("stopped: could not record the pre snapshot ({e})"),
+        );
+        return Err(e);
+    }
     // If pacman dies half way through /boot, the next boot must still start:
     // boot the kernel from before the update until it is over.
     if let Err(e) = fallback::arm(m) {
@@ -232,7 +241,21 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         return Err(e);
     }
     j.phase = Phase::Pacman { pre };
-    journal::write(m, &j)?;
+    if let Err(e) = journal::write(m, &j) {
+        // pacman has not started: stop as when arming fails, with the
+        // fallback off and the update over (audit SYS-19). A fallback that
+        // cannot be taken off now is taken off by the next update or boot
+        // (recovery), and the journal says so.
+        let left = fallback::disarm(m).err().map_or_else(String::new, |d| {
+            format!("; the fallback boot entry is still the default ({d}), the next update or boot takes it off")
+        });
+        finish(
+            m,
+            &mut j,
+            &format!("stopped: could not record that pacman starts ({e}){left}"),
+        );
+        return Err(e);
+    }
 
     // snap-pac would take its own pre/post pair inside ours; this pair
     // already covers the whole transaction, so skip it (snap-pac reads
@@ -2990,6 +3013,39 @@ mod tests {
         assert!(m.exec.done(), "pacman must not run: {:?}", m.exec.seen());
         assert!(!fallback::is_armed(&m));
         assert_eq!(phase(r), "finished");
+    }
+
+    #[test]
+    fn a_journal_write_failing_before_pacman_ends_the_update() {
+        // Nothing has changed before pacman starts: a journal write that
+        // fails there ends the update like a failed arm does, with the
+        // fallback off and the journal finished, so the next update does
+        // not refuse over a run that changed nothing (audit SYS-19).
+        for (point, armed_first) in [("journal:pacman", true), ("journal:pre-taken", false)] {
+            let t = setup().expect("test fixture");
+            let r = t.path();
+            with_entry(r);
+            let s = if armed_first {
+                begin(&[], 73).out(ARM, "").out(DISARM, "")
+            } else {
+                begin(&[], 73)
+            };
+            let m = machine(r, s);
+            crate::failpoint::arm(point);
+            let got = run(&m, &opts());
+            crate::failpoint::disarm_all();
+            assert!(
+                matches!(&got, Err(Error::Io { path, .. }) if path.ends_with(point)),
+                "{point}: {got:?}"
+            );
+            assert!(
+                m.exec.done(),
+                "{point}: pacman must not run, the fallback must be taken off: {:?}",
+                m.exec.seen()
+            );
+            assert!(!fallback::is_armed(&m), "{point}");
+            assert_eq!(phase(r), "finished", "{point}");
+        }
     }
 
     #[test]

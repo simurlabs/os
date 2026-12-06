@@ -307,6 +307,7 @@ pub fn read<E: Exec>(m: &Machine<E>) -> Result<Option<Entry>, Error> {
 ///
 /// Fails when the file cannot be written and synced.
 pub fn write<E: Exec>(m: &Machine<E>, entry: &Entry) -> Result<(), Error> {
+    crate::fail_point(&format!("journal:{}", entry.phase.name()))?;
     crate::write_atomic(&m.path(PATH), entry.render().as_bytes())
 }
 
