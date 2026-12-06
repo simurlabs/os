@@ -995,13 +995,12 @@ C 00  Unclassified device
     /// driver" for one the plan installs a driver for.
     #[test]
     fn an_nvidia_gpu_the_plan_gives_a_driver_is_reported_with_it() {
-        let Ok(dir) = tempfile::tempdir() else { return };
+        let dir = tempfile::tempdir().expect("temp dir");
         let extra = build(
             dir.path(),
             "efi secureboot=0\nmem 16384000\npci 0000:01:00.0 0300 10de:2504 nouveau\nbootvga 0000:01:00.0\ndisk /dev/nvme0n1 passed\n",
-        );
-        assert!(extra.is_ok(), "{extra:?}");
-        let Ok(extra) = extra else { return };
+        )
+        .expect("test fixture");
         let r = report(dir.path(), &extra);
         assert!(
             !r.items
@@ -1021,32 +1020,26 @@ C 00  Unclassified device
         );
 
         // Maxwell, Pascal, Volta: NVIDIA's 580 driver.
-        let Some(r) = report_of(&fixture("desktop-nvidia-pascal.txt")) else {
-            return;
-        };
+        let r = report_of(&fixture("desktop-nvidia-pascal.txt")).expect("test fixture");
         let gpu = line(&r, "gpu");
         assert!(gpu.found.contains("nvidia-580xx"), "{gpu:?}");
         assert!(!gpu.todo.contains("does not install"), "{gpu:?}");
         assert!(line(&r, "gpu compute").todo.contains("which Simurvan adds"));
 
         // Kepler: nouveau, and the report says no NVIDIA driver comes.
-        let Some(r) = report_of(&fixture("desktop-nvidia-kepler.txt")) else {
-            return;
-        };
+        let r = report_of(&fixture("desktop-nvidia-kepler.txt")).expect("test fixture");
         let gpu = line(&r, "gpu");
         assert!(gpu.found.contains("no supported NVIDIA driver"), "{gpu:?}");
         assert!(gpu.todo.contains("does not install NVIDIA"), "{gpu:?}");
         assert!(line(&r, "gpu compute").todo.contains("does not install"));
 
         // On aarch64 the table gives Turing and newer no driver yet.
-        let Ok(arm) = tempfile::tempdir() else { return };
-        let arm_extra = build(
+        let arm = tempfile::tempdir().expect("temp dir");
+        let mut arm_extra = build(
             arm.path(),
             "efi secureboot=0\nmem 16384000\npci 0000:01:00.0 0300 10de:2504 nouveau\nbootvga 0000:01:00.0\n",
-        );
-        let Ok(mut arm_extra) = arm_extra else {
-            return;
-        };
+        )
+        .expect("test fixture");
         arm_extra.arch = "aarch64".into();
         let gpu = line(&report(arm.path(), &arm_extra), "gpu");
         assert!(gpu.found.contains("no supported NVIDIA driver"), "{gpu:?}");

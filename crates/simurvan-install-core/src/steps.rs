@@ -4974,10 +4974,8 @@ mod install_tests {
     #[test]
     #[allow(clippy::too_many_lines, reason = "one install, checked end to end")]
     fn a_free_space_encrypted_install_writes_only_inside_the_gap() {
-        let Ok(t) = tempfile::tempdir() else { return };
-        let Some((c, exec)) = free_space_install(t.path()) else {
-            return;
-        };
+        let t = tempfile::tempdir().expect("temp dir");
+        let (c, exec) = free_space_install(t.path()).expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: crate::firmware::keeps(t.path(), exec, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
@@ -5113,10 +5111,8 @@ mod install_tests {
         // store). The install still makes its first kernel copy, writes
         // the hardware record, checks, syncs, marks itself installed and
         // takes the factory snapshot; the refusal is a note.
-        let Ok(t) = tempfile::tempdir() else { return };
-        let Some((c, exec)) = free_space_install(t.path()) else {
-            return;
-        };
+        let t = tempfile::tempdir().expect("temp dir");
+        let (c, exec) = free_space_install(t.path()).expect("fixture plan");
         // Readable firmware variables with an empty boot list, and an
         // efibootmgr that cannot write the entry.
         crate::firmware::tests::order(t.path(), &[]);
