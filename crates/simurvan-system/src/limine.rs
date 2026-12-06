@@ -13,8 +13,10 @@
 //!   started from there reads first: one entry, the slot of a kernel that
 //!   booted, never rewritten during an update (ADR 0059).
 //! * [`CONFIG`]: a static config ([`standard`]) listing, in this order,
-//!   [`ENTRY_CURRENT`], [`ENTRY_PREVIOUS_A`], [`ENTRY_PREVIOUS_B`] and
-//!   [`ENTRY_FALLBACK`]. It never sets `default_entry` or
+//!   [`ENTRY_CURRENT`], [`ENTRY_PREVIOUS_A`], [`ENTRY_PREVIOUS_B`],
+//!   [`ENTRY_TRIAL`] (always, so a boot whose menu lacks it did not read
+//!   this config: [`trial_on_offer`]) and, when there is a fallback
+//!   initramfs, [`ENTRY_FALLBACK`]. It never sets `default_entry` or
 //!   `remember_last_entry`, so the `LoaderEntryDefault` EFI variable
 //!   decides what boots ([`EfiVars`]); the probe in tests/limine/probe.sh
 //!   checks that on real firmware.
@@ -60,7 +62,8 @@ pub const ARMED: &str = "simurvan/armed";
 /// Present while a new kernel waits for its trial boot to be confirmed.
 pub const TRIAL: &str = "simurvan/trial";
 /// A line of [`TRIAL`]: after a boot that did not offer the trial, its
-/// one-shot could not be set again (see [`Check::NotOffered`]).
+/// one-shot could not be set again, so the next boot is not judged either
+/// (see [`Check::OneShotLost`]).
 pub const ONESHOT_LOST: &str = "oneshot=lost";
 /// Present while a new Limine binary waits for a boot through it before it
 /// replaces the removable copy too.
