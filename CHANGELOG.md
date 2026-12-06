@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Packages (aarch64) and the aarch64 E2E build out of disk)
+- The aarch64 build ran out of disk on the hosted arm runner while rustc built `simurvan-system`'s tests in `check()` (`rustc-LLVM ERROR: IO failure on output stream: No space left on device`; Packages (aarch64) on `cbfddee2`, its re-run, and the same step in the aarch64 E2E). `aarch64-rootfs.sh` now removes pacstrap's package cache once the root is made (a second copy, about 0.9 GiB, of what the pinned copy already holds), the host tools' apt cache and lists are given back, and `build-aarch64.sh` says how much disk is left after the build root, before the build and when it fails, so the next shortage is read, not guessed.
+- `tests/aarch64_disk_test.sh` (CI, repository job) holds those measures.
+- The cause was the checkout: `fetch-depth: 0` fetches every branch, and this repository holds about 870 `e2e/*` branches of E2E logs and screens, 7.7 GiB, which the build copied twice more into its root (`github.com/simurlabs/os` reports 8 GB). Every build that counts commits (Packages, Packages (aarch64), the aarch64 E2E, ISO, ISO E2E) now checks out at depth 1 and runs `packaging/fetch-history.sh`, which fetches the history of its own commit only (and `main` where the run merges it): 15 MiB, the same commit count, so the same version. Each new E2E run had made the next build bigger and slower; it now takes seconds, and no longer grows with the number of E2E branches.
+- `tests/fetch_history_test.sh` (CI, repository job): a depth-1 checkout gets all of HEAD's history and none of an `e2e/*` branch's objects; a named branch comes as `origin/BRANCH`; a missing one fails.
 ### Fixed (aarch64 builds out of space)
 - `packaging/build-packages.sh` works in `/var/tmp`, not `/tmp`: inside `build-aarch64.sh`'s build root `/tmp` is the tmpfs arch-chroot mounts (half the runner's memory), which simurvan's release and test builds outgrew on 2026-12-06, so every Packages (aarch64) and E2E run on main and pull requests stopped with "No space left on device" while the runner's disk had over 85 GB free. `tests/package_test.sh` holds it.
 

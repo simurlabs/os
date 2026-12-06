@@ -19,6 +19,9 @@ ROOT=$(cd -- "$HERE/.." && pwd)
 readonly HERE ROOT
 die() { printf 'build-aarch64: %s\n' "$*" >&2; exit 1; }
 say() { printf '==> %s\n' "$*"; }
+# What is left on the disk this builds on, said at the points a build ran
+# out of it (and when it fails, below), so a full disk is read, not guessed.
+disk() { say "disk $1: $(df -h --output=avail,pcent "$W" | tail -n 1 | tr -s ' ') free/used"; }
 
 W=${1:?WORK}
 OUT=${2:?OUT_DIR}
@@ -38,7 +41,7 @@ for t in pacstrap arch-chroot; do command -v "$t" >/dev/null || die "$t (arch-in
 W=$(cd -- "$W" && pwd)
 [[ -f $W/locked ]] || die "$W is not a copy made from the lock (aarch64-snapshot.sh all)"
 [[ $(git -C "$ROOT" rev-parse --is-shallow-repository) == false ]] ||
-    die "the checkout is shallow: simurvan's version counts commits (fetch-depth: 0)"
+    die "the checkout is shallow: simurvan's version counts commits (packaging/fetch-history.sh after the checkout)"
 
 # What our PKGBUILDs need to build and run, less the packages they make.
 # Version constraints are dropped: the copy has one version of each.
@@ -71,12 +74,13 @@ mapfile -t deps < <(build_deps)
 ((${#deps[@]})) || die "no build dependencies found"
 say "build root: base-devel git and ${#deps[@]} dependencies, from the copy only"
 bash "$HERE/aarch64-rootfs.sh" "$W" "$r" base-devel git "${deps[@]}"
+disk "after the build root"
 
 # Inside the root, pacman knows the copy and nothing else, trusting only
 # the key it was signed with.
 install -d -- "$r/copy" "$r/src" "$r/out"
 mount --bind -o ro -- "$W/repo" "$r/copy"
-trap 'umount -- "$r/copy" 2>/dev/null || true' EXIT
+trap 'status=$?; umount -- "$r/copy" 2>/dev/null || true; ((status == 0)) || disk "at the failure"' EXIT
 cat >"$r/etc/pacman.conf" <<'CONF'
 # Written by packaging/build-aarch64.sh: the pinned aarch64 copy only.
 [options]
@@ -99,6 +103,7 @@ arch-chroot "$r" pacman -Sy --noconfirm >/dev/null
 # The checkout, with its history, owned by root inside (build-packages.sh
 # copies it for the user builder).
 cp -a -- "$ROOT/." "$r/src/"
+disk "before the build"
 arch-chroot "$r" bash /src/packaging/build-packages.sh /out "${extra[@]}"
 
 mkdir -p -- "$OUT"

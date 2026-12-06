@@ -187,6 +187,10 @@ jobs:
       - run: bash tests/aarch64_snapshot_test.sh
       # Publishing it (ADR 0017) against a stand-in for GitHub's API.
       - run: bash tests/aarch64_publish_test.sh
+      # The aarch64 build keeps its disk: the package cache goes, the build says what is left.
+      - run: bash tests/aarch64_disk_test.sh
+      # Builds fetch their commit's history, not every branch (the e2e/* ones hold gigabytes).
+      - run: bash tests/fetch_history_test.sh
       # Channel releases are never created as "latest".
       - run: bash tests/publish_github_test.sh
       # Signed ISO releases (ADR 0025): sign, verify, publish, never replace.

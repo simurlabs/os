@@ -39,7 +39,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: 0   # pkgver counts commits, so versions only go up
+      - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
+        run: bash packaging/fetch-history.sh
+        # pkgver counts commits, so versions only go up
       # Built on Simurvan's Arch snapshot (ADR 0012): Quickshell must link
       # the Qt installed systems have (ADR 0015).
       - run: bash packaging/use-snapshot.sh
@@ -166,7 +168,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: 0   # simurvan's version names a commit of this history
+      - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
+        run: bash packaging/fetch-history.sh
+        # simurvan's version names a commit of this history
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # pacman reads the snapshot, as installs do (ADR 0012).
       - run: bash packaging/use-snapshot.sh
