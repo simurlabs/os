@@ -96,7 +96,8 @@ expect 1 "SH-H2: ... is not recorded as done" step_is_done midway
 expect 1 "SH-H2: ... and stops at the failing command" test -e "$TMP/after-false"
 called_in_if() { if run_step midway2 midway_step "midway2"; then return 0; else return 1; fi; }
 expect 1 "SH-H2: so from inside an if too" called_in_if
-expect 1 "SH-H2: ... not recorded, not run on" bash -c '[[ -e $1/after-false ]] || grep -qx midway2 "$2"' _ "$TMP" "$SIMURVAN_STATE_FILE"
+ran_on_or_recorded() { [[ -e $TMP/after-false ]] || step_is_done midway2; }
+expect 1 "SH-H2: ... not recorded, not run on" ran_on_or_recorded
 pipe_step() { false | cat; touch "$TMP/after-pipe"; }
 expect 1 "SH-H2: a failing pipeline fails the step" run_step pipe pipe_step "pipe"
 expect 1 "SH-H2: ... and stops there" test -e "$TMP/after-pipe"
