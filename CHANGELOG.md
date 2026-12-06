@@ -5,12 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
-### Fixed (the screen watch's time limit read as broken one CI run in several)
-- `tests/qmp_shots_test.sh` failed now and then at "the limit is counted from that mark" (PR 146's Shell job, 2026-12-06): the watcher in `tests/e2e/check_handoff.py` stopped once the unrounded time since the last mark passed the limit, but writes each mark in milliseconds, and the difference of two marks as written can be under the limit (1.535 - 1.235 is 0.29999... in floating point). The watcher now keeps and measures the times as it writes them. A new check drives the watcher with those exact numbers, no clock: it fails before, passes after.
-
 ### Fixed (*Run again* after a failed free-space install always failed at *Partition*; audit IH-01)
 - *Run again* reuses the confirmed plan, whose list of partitions to remove was read before the first run. A free-space run that failed after step 2 had already made its two partitions in the gap, so the second run's step 2 met them (`sgdisk -n 5:…`: the number and the space in use) and stopped, every time; only quitting the installer got past it. Step 1 now reads the table again and removes, besides the plan's own list, every partition with one of the two unfinished names (ADR 0054) that lies wholly inside the plan's gap: only this plan can have made those. Nothing outside the gap, and no finished or foreign partition, is ever removed; when the table cannot be read, the plan's own list, and `sgdisk` refuses an overlap as before.
 - Tests: a run that fails at step 3, then *Run again* removes partitions 5 and 6 before step 2 makes them again and never touches Windows' 1 to 4 (fails on the old step 1); an unfinished partition outside the gap is kept.
+
+### Fixed (the screen watch's time limit read as broken one CI run in several)
+- `tests/qmp_shots_test.sh` failed now and then at "the limit is counted from that mark" (PR 146's Shell job, 2026-12-06): the watcher in `tests/e2e/check_handoff.py` stopped once the unrounded time since the last mark passed the limit, but writes each mark in milliseconds, and the difference of two marks as written can be under the limit (1.535 - 1.235 is 0.29999... in floating point). The watcher now keeps and measures the times as it writes them. A new check drives the watcher with those exact numbers, no clock: it fails before, passes after.
 
 ### Fixed (tests passed when they could not run; audit low, tempdir)
 - 206 Rust tests made their temp dir with `let Ok(t) = tempfile::tempdir() else { return };`: with a full, missing or read-only `$TMPDIR` they returned at once and were counted as passed while asserting nothing (audit CR-16, SYS-21, IL-02). Each now takes it with `.expect("temp dir")` (as do six more that went through `tempdir().ok()`) and fails with the reason (`temp dir: … No such file or directory`); the test modules that do so allow `clippy::expect_used` with that reason.
