@@ -10,6 +10,10 @@ versioning: [SemVer](https://semver.org).
 - `boot_check` promoted a new Limine binary before looking at the trial and stopped at its error, so a full or failing EFI partition kept every trial undecided for good. The kernel's verdict now comes first; `simurvan boot check` promotes the binary after it, as its own step, and says when that fails.
 - Tests: three in `limine` (each fails on the old code), and the ISO E2E's R2 runs an update with nothing new after the failed trial.
 
+### Fixed (a failed step of the Arch installer was recorded as done; audit SH-H2)
+- `installer/install.sh` ran each step as `if ! "$fn"`, and bash ignores errexit in a function run as part of a condition (`set -e` inside it, subshells and background jobs too): a failed command in a step was passed over and the step recorded in `install.done`. A failed top-level mount in the snapper step still appended the `/.snapshots` line to fstab, so the next boot stopped in emergency mode. Each step now runs in a bash process of its own with errexit on (`step_isolated`), so its first failing command fails it, wherever `run_step` is called from; the snapper step mounts `@snapshots` by the very line fstab gets before it writes that line.
+- `tests/installer_test.sh` holds it (13 checks that fail on the old runner), the snapper step with stand-ins for sudo, findmnt and mount.
+
 ### Fixed (Packages' audit of the hardware table: nvidia downloads failed on the runner)
 - `repo-audit.sh table` downloaded `nvidia-open` and `nvidia-580xx` with `pacman -Sw`, which fetches the whole dependency closure (about 165 packages); on the hosted runner the transaction failed (`failed to commit transaction (unexpected error)`, Packages #137 twice on d7a0c8d). It now downloads the one package (`-Sw -dd`), which is all the module check reads, and a failure prints the free disk space and the last five lines.
 - `tests/repo_audit_test.sh`: the fake pacman fails `-Sw` without `-dd`, so the test holds it.
