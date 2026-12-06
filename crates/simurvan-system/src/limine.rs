@@ -1447,7 +1447,9 @@ pub const ARM_HEADROOM: u64 = 16 << 20;
 /// # Errors
 ///
 /// Fails, leaving the default as it was, when the ESP is not mounted, not
-/// FAT, read-only or too full, or a copy does not verify.
+/// FAT, read-only or too full, or a copy does not verify. A failure after
+/// the default changed (a variable or the pending trial marker) leaves the
+/// armed marker in place, so [`disarm`] puts the default back.
 pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     if !configured(m) {
         return Ok(false);
@@ -1480,6 +1482,12 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     if cfg.entry(entry).is_none() {
         return Err(Error::Invalid(format!("{CONFIG} has no `{entry}` entry")));
     }
+    // The marker goes first: once the default names the slot, any later
+    // step can fail, and [`disarm`] (the update's answer to a failed arm)
+    // only finds the default to take back through this marker. A marker
+    // whose slot never became the default is harmless: disarm sees the
+    // same kernel in the slot and clears the default (audit SYS-07).
+    crate::write_atomic(&esp.join(ARMED), format!("{entry}\n").as_bytes())?;
     vars.set(&m.exec, "LoaderEntryDefault", entry)?;
     // A trial still pending from an earlier update is for the kernel this
     // update is about to replace: booting it as a one-shot while pacman
@@ -1490,7 +1498,7 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     if trial.exists() {
         std::fs::remove_file(&trial).map_err(io_err(&trial))?;
     }
-    crate::write_atomic(&esp.join(ARMED), format!("{entry}\n").as_bytes())?;
+    crate::boot::sync_dir(&esp.join("simurvan"))?;
     Ok(true)
 }
 
@@ -2601,6 +2609,32 @@ mod tests {
         assert_eq!(judge_trial(&mm, Vec::new).ok(), Some(Check::Blessed));
         assert_eq!(v.get("LoaderEntryDefault"), None);
         assert_eq!(boot_check(&mm).ok(), Some(Check::Nothing));
+    }
+
+    #[test]
+    fn an_arm_that_fails_after_setting_the_default_can_be_taken_back() {
+        // The update's answer to a failed arm is `fallback::disarm`; it must
+        // find what to undo however far the arm got (audit SYS-07).
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n")
+            .any_out("chattr -i", "")
+            .any_out("chattr -i", "");
+        let mm = limine_machine(t.path(), s);
+        let v = EfiVars::of(&mm);
+        // A one-shot left from before: the arm removes it, and that fails.
+        assert!(v.set(&mm.exec, "LoaderEntryOneShot", ENTRY_TRIAL).is_ok());
+        crate::failpoint::arm("efivar-rm:LoaderEntryOneShot");
+        assert!(arm(&mm).is_err());
+        crate::failpoint::disarm_all();
+        assert!(crate::fallback::disarm(&mm).is_ok());
+        assert_eq!(
+            v.get("LoaderEntryDefault"),
+            None,
+            "the slot stayed the default"
+        );
+        assert!(!is_armed(&mm));
     }
 
     #[test]
