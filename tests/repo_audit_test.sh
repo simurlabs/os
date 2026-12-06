@@ -249,7 +249,7 @@ nvidia-580xx-utils $NVU simurvan-nonfree - -
 S
 cat >"$W/bin/pacman" <<'S'
 #!/usr/bin/env bash
-op='' fmt='' cache='' conf='' pkgs=()
+op='' fmt='' cache='' conf='' dd='' pkgs=()
 while (($#)); do
     case $1 in
         --dbpath) shift 2; continue ;;
@@ -257,6 +257,7 @@ while (($#)); do
         --print-format) fmt=$2; shift 2; continue ;;
         --cachedir) cache=$2; shift 2; continue ;;
         -Sy | -Sp | -Si | -Sw) op=$1 ;;
+        -dd) dd=1 ;;
         --noconfirm | --disable-sandbox | --) ;;
         *) pkgs+=("$1") ;;
     esac
@@ -284,7 +285,9 @@ case $op in
          done ;;
     -Si) read -r n v r d _ < <(info "${pkgs[0]}")
          printf 'Repository      : %s\nName            : %s\nDepends On      : %s\n' "$r" "$n" "$([[ $d == - ]] && echo None || echo "$d")" ;;
-    -Sw) read -r n v r d rel < <(info "${pkgs[0]}")
+    -Sw) # without -dd the real -Sw fetches the whole dependency closure (165 packages for nvidia-open): the runner's disk
+         [[ -n $dd ]] || { echo "error: failed to commit transaction (unexpected error)" >&2; exit 1; }
+         read -r n v r d rel < <(info "${pkgs[0]}")
          t=$(mktemp -d)
          printf 'pkgname = %s\n' "$n" >"$t/.PKGINFO"
          [[ $rel != - ]] && install -D -m644 /dev/null "$t/usr/lib/modules/${FAKE_REL:-$rel}/extramodules/nvidia.ko.zst"
