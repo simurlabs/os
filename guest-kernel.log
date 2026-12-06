@@ -1,0 +1,526 @@
+PASS the boot screen let go: plymouth-quit.service succeeded in 166 ms, 7626 ms after the kernel started
+boot 8 (kernel chain): the fresh install, set up for a real kernel update
+==> Checking /root/e2e/pool/linux-7.3.5.arch1-1-x86_64.pkg.tar.zst.sig... (detached)
+gpg: Signature made Wed 18 Nov 2026 12:05:01 AM UTC
+gpg:                using EDDSA key 83BC8889351B5DEBBB68416EB8AC08600F108CDF
+gpg: Good signature from "Jan Alexander Steffens (heftig) <jan.steffens@gmail.com>" [unknown]
+gpg:                 aka "Jan Alexander Steffens (heftig) <heftig@archlinux.org>" [full]
+==> Checking /root/e2e/pool/linux-7.3.6.arch1-1-x86_64.pkg.tar.zst.sig... (detached)
+gpg: Signature made Tue 24 Nov 2026 07:45:15 AM UTC
+gpg:                using EDDSA key 83BC8889351B5DEBBB68416EB8AC08600F108CDF
+gpg: Good signature from "Jan Alexander Steffens (heftig) <jan.steffens@gmail.com>" [unknown]
+gpg:                 aka "Jan Alexander Steffens (heftig) <heftig@archlinux.org>" [full]
+PASS U both linux packages carry valid signatures from Arch's keyring
+warning: downgrading package linux (7.3.6.arch1-1 => 7.3.5.arch1-1)
+loading packages...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) linux-7.3.5.arch1-1
+
+Total Installed Size:  151.49 MiB
+Net Upgrade Size:       -0.12 MiB
+
+:: Proceed with installation? [Y/n] 
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+checking available disk space...
+:: Running pre-transaction hooks...
+(1/3) Keeping a copy of the kernel modules (Simurvan)...
+Kept a copy of the modules of 7.3.6-arch1-1.
+(2/3) Performing snapper pre snapshots for the following configurations...
+==> root: 5
+(3/3) Removing linux initcpios...
+:: Processing package changes...
+downgrading linux...
+:: Running post-transaction hooks...
+(1/6) Arming ConditionNeedsUpdate...
+(2/6) Updating module dependencies...
+(3/6) Updating linux initcpios...
+==> Building image from preset: /etc/mkinitcpio.d/linux.preset: 'default'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux -g /boot/initramfs-linux.img
+==> Using drop-in configuration file: 'simurvan.conf'
+==> Using drop-in configuration file: 'simurvan-input.conf'
+==> Starting build: '7.3.5-arch1-1'
+  -> Running build hook: [base]
+  -> Running build hook: [systemd]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [autodetect]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [kms]
+  -> Running build hook: [keyboard]
+  -> Running build hook: [sd-vconsole]
+  -> Running build hook: [block]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+==> Building image from preset: /etc/mkinitcpio.d/linux.preset: 'fallback'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux -g /boot/initramfs-linux-fallback.img -S autodetect,kms -A simurvan-kms
+==> Using drop-in configuration file: 'simurvan.conf'
+==> Using drop-in configuration file: 'simurvan-input.conf'
+==> Starting build: '7.3.5-arch1-1'
+  -> Running build hook: [base]
+  -> Running build hook: [systemd]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [sd-vconsole]
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [simurvan-kms]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-fallback.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+(4/6) Keeping the previous kernel's modules (Simurvan)...
+Kept the modules of 7.3.6-arch1-1 for the boot entry that can still start it.
+(5/6) Keeping a copy of the kernel files for snapshots (Simurvan)...
+Copied 5 kernel file(s) to /var/lib/simurvan/boot.
+(6/6) Performing snapper post snapshots for the following configurations...
+==> root: 6
+exit=0
+PASS U the running kernel's modules are kept after its package went (7.3.6-arch1-1)
+E2E-STAGE-DONE 8
+PASS the boot screen let go: plymouth-quit.service succeeded in 70 ms, 4895 ms after the kernel started
+boot 9: a real kernel update
+PASS U running Arch's linux 7.3.5.arch1-1 (7.3.5-arch1-1)
+:: Synchronizing package databases...
+ e2e downloading...
+simurvan: the repository offers no simurvan-snapshot; staying on simurvan-snapshot 2026.11.29-2
+:: Starting full system upgrade...
+resolving dependencies...
+
+Packages (1) linux-7.3.6.arch1-1
+
+Total Download Size:  151.24 MiB
+
+:: Proceed with download? [Y/n] 
+:: Retrieving packages...
+ linux-7.3.6.arch1-1-x86_64 downloading...
+checking keyring...
+checking package integrity...
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) linux-7.3.6.arch1-1
+
+Total Installed Size:  151.61 MiB
+Net Upgrade Size:        0.12 MiB
+
+:: Proceed with installation? [Y/n] 
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+:: Running pre-transaction hooks...
+(1/3) Keeping a copy of the kernel modules (Simurvan)...
+Kept a copy of the modules of 7.3.5-arch1-1.
+(2/3) Performing snapper pre snapshots for the following configurations...
+snapper snapshots skipped
+(3/3) Removing linux initcpios...
+:: Processing package changes...
+upgrading linux...
+:: Running post-transaction hooks...
+(1/6) Arming ConditionNeedsUpdate...
+(2/6) Updating module dependencies...
+(3/6) Updating linux initcpios...
+==> Building image from preset: /etc/mkinitcpio.d/linux.preset: 'default'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux -g /boot/initramfs-linux.img
+==> Using drop-in configuration file: 'simurvan.conf'
+==> Using drop-in configuration file: 'simurvan-input.conf'
+==> Starting build: '7.3.6-arch1-1'
+  -> Running build hook: [base]
+  -> Running build hook: [systemd]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [autodetect]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [kms]
+  -> Running build hook: [keyboard]
+  -> Running build hook: [sd-vconsole]
+  -> Running build hook: [block]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+==> Building image from preset: /etc/mkinitcpio.d/linux.preset: 'fallback'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux -g /boot/initramfs-linux-fallback.img -S autodetect,kms -A simurvan-kms
+==> Using drop-in configuration file: 'simurvan.conf'
+==> Using drop-in configuration file: 'simurvan-input.conf'
+==> Starting build: '7.3.6-arch1-1'
+  -> Running build hook: [base]
+  -> Running build hook: [systemd]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [sd-vconsole]
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [simurvan-kms]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-fallback.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+(4/6) Keeping the previous kernel's modules (Simurvan)...
+Kept the modules of 7.3.5-arch1-1 for the boot entry that can still start it.
+(5/6) Keeping a copy of the kernel files for snapshots (Simurvan)...
+Copied 5 kernel file(s) to /var/lib/simurvan/boot.
+(6/6) Performing snapper post snapshots for the following configurations...
+snapper snapshots skipped
+Updated. Snapshots 7 (before) and 8 (after).
+The kernel or its settings changed: reboot when convenient.
+Changed your mind? `sudo simurvan rollback 7` and reboot.
+exit=0
+PASS V simurvan update installed linux 7.3.6.arch1-1; its first boot is a trial
+PASS V the update says to reboot (the running kernel's package is gone)
+PASS V the previous kernel's modules are all still there, kept (7.3.5-arch1-1)
+PASS V the new kernel's modules belong to its package again
+PASS V nothing left in the staging copy
+--- ESP (V, before the new kernel's trial)
+/boot:
+total 122244
+drwx------ 6 root root     4096 Jan  1  1970 .
+dr-xr-xr-x 1 root root      142 Dec  6 14:34 ..
+-rwx------ 1 root root   307200 Nov 25 06:06 amd-ucode.img
+drwx------ 4 root root     4096 Dec  6 14:34 EFI
+-rwx------ 1 root root 69034233 Dec  6 14:38 initramfs-linux-fallback.img
+-rwx------ 1 root root 21586757 Dec  6 14:38 initramfs-linux.img
+-rwx------ 1 root root 16774144 Nov 10 17:01 intel-ucode.img
+drwx------ 2 root root     4096 Dec  6 14:34 limine
+drwx------ 2 root root     4096 Dec  6 14:38 loader
+drwx------ 4 root root     4096 Dec  6 14:38 simurvan
+-rwx------ 1 root root 17441280 Dec  6 14:38 vmlinuz-linux
+
+/boot/limine:
+total 52
+drwx------ 2 root root  4096 Dec  6 14:34 .
+drwx------ 6 root root  4096 Jan  1  1970 ..
+-rwx------ 1 root root  2857 Dec  6 14:34 limine.conf
+-rwx------ 1 root root 38812 Dec  6 14:34 simurvan.png
+
+/boot/simurvan:
+total 20
+drwx------ 4 root root 4096 Dec  6 14:38 .
+drwx------ 6 root root 4096 Jan  1  1970 ..
+drwx------ 2 root root 4096 Dec  6 14:38 slot-a
+drwx------ 2 root root 4096 Dec  6 14:34 slot-b
+-rwx------ 1 root root   62 Dec  6 14:38 trial
+
+/boot/simurvan/slot-a:
+total 38100
+drwx------ 2 root root     4096 Dec  6 14:38 .
+drwx------ 4 root root     4096 Dec  6 14:38 ..
+-rwx------ 1 root root 21567852 Dec  6 14:38 initramfs-linux.img
+-rwx------ 1 root root       86 Dec  6 14:38 manifest
+-rwx------ 1 root root 17428992 Dec  6 14:38 vmlinuz-linux
+
+/boot/simurvan/slot-b:
+total 38116
+drwx------ 2 root root     4096 Dec  6 14:34 .
+drwx------ 4 root root     4096 Dec  6 14:38 ..
+-rwx------ 1 root root 21571494 Dec  6 14:34 initramfs-linux.img
+-rwx------ 1 root root       86 Dec  6 14:34 manifest
+-rwx------ 1 root root 17441280 Dec  6 14:34 vmlinuz-linux
+# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline
+# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).
+timeout: 0
+interface_branding: Simurvan
+interface_branding_colour: 1D44C2
+interface_help_hidden: yes
+wallpaper: boot():/limine/simurvan.png
+wallpaper_style: centered
+backdrop: F6F3EC
+term_foreground: 13203F
+term_foreground_bright: 1D44C2
+term_background: 80F6F3EC
+term_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8
+term_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8
+terse: yes
+
+/simurvan
+    comment: Simurvan
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=aaba37bc-4a5e-44b0-8665-ac93f1a85051 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39
+
+/simurvan-previous-a
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-a/vmlinuz-linux
+    module_path: boot():/simurvan/slot-a/initramfs-linux.img
+    cmdline: root=UUID=aaba37bc-4a5e-44b0-8665-ac93f1a85051 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39
+
+/simurvan-previous-b
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-b/vmlinuz-linux
+    module_path: boot():/simurvan/slot-b/initramfs-linux.img
+    cmdline: root=UUID=aaba37bc-4a5e-44b0-8665-ac93f1a85051 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39
+
+/simurvan-trial
+    comment: Simurvan, first boot of a new kernel
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=aaba37bc-4a5e-44b0-8665-ac93f1a85051 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39 panic=10 rd.shell=0 rd.emergency=reboot
+
+/simurvan-fallback-initramfs
+    comment: Simurvan with every disk and keyboard driver in the initramfs
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux-fallback.img
+    cmdline: root=UUID=aaba37bc-4a5e-44b0-8665-ac93f1a85051 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39
+LoaderEntryDefault=simurvan-previous-a
+LoaderEntryOneShot=simurvan-trial
+LoaderEntrySelected=simurvan
+LoaderImageIdentifier=
+LoaderInfo=Limine 12.11.1
+BootCurrent: 0009
+Timeout: 0 seconds
+BootOrder: 0009,0000,0001,0004,0005,0006,0007,0008,0002
+Boot0000* BootManagerMenuApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(eec25bdc-67f2-4d95-b1d5-f81b2039d11d)
+Boot0001* EFI Firmware Setup	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0002* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Simurvan	HD(1,GPT,f9d2043b-b85d-4ec0-a6a8-afdce9e4e2b3,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+E2E-STAGE-DONE 9
+PASS the boot screen let go: plymouth-quit.service succeeded in 76 ms, 4949 ms after the kernel started
+boot 10: the new kernel's trial
+PASS V the trial runs the new kernel (7.3.6-arch1-1)
+PASS V the new kernel confirmed: the normal entry is the default
+PASS V no unit failed on the new kernel
+[ ok ] os             Arch Linux
+[ ok ] uefi           booted in UEFI mode
+[ ok ] root-fs        / is btrfs
+[ ok ] rollback       @ and @snapshots on /dev/vda2: updates and rollback are safe
+[ ok ] update         no unfinished update; snapper filter in place
+[ ok ] state          all 6 facts hold
+[ ok ] storage        the root (/dev/vda2) is not encrypted
+[ ok ] boot           Limine: config, both fallback slots, EFI binaries and firmware entry in order; the current kernel is the default; this boot came through Limine 12.11.1
+[ ok ] pacman         pacman found
+[ ok ] snapper        snapper found
+[ ok ] hyprland       Hyprland found
+[ ok ] quickshell     quickshell found
+[warn] config         no config location ($HOME unset)
+                      -> set $HOME
+[ ok ] apps           terminal, launcher, files, browser and editor are installed
+[ ok ] system-files   109 files in /usr/share/simurvan match the manifest, and 12 copies their source
+[ ok ] layers         system sealed · machine: client.env (detected), env (detected), keyboard (installer), machine.txt (detected), monitors (detected) · user: no home
+[ ok ] graphics       drawn in software by the CPU: bochs-drm has no 3D (Mesa's llvmpipe)
+[ ok ] renderer       a virtual GPU (bochs-drm) without 3D: apps draw in software, as a virtual machine does
+[ ok ] video          a virtual GPU (bochs-drm): videos are decoded by the CPU, as in any virtual machine
+[ ok ] audio          no sound card: this virtual machine has none
+[ ok ] wifi           no Wi-Fi card: a network cable or a phone over USB connects
+[ ok ] hardware       the hardware plan is on this machine
+[ ok ] kernel         running the installed kernel 7.3.6-arch1-1
+[ ok ] repo-key       the repository key is valid until 2028-11-27 (721 days)
+[ ok ] arch-snapshot  Arch from the snapshot of 2026/11/29 (7 days old)
+
+Usable, with warnings.
+PASS V doctor: no failures on the new kernel
+PASS V slot a starts 7.3.5-arch1-1, whose modules stay kept
+PASS V slot a's initramfs was built for 7.3.5-arch1-1
+E2E-STAGE-DONE 10
+PASS the boot screen let go: plymouth-quit.service succeeded in 59 ms, 7048 ms after the kernel started
+boot 11: the previous kernel's slot
+PASS W the previous kernel's slot booted (7.3.5-arch1-1)
+PASS W the network card's driver loaded from the kept modules, connected
+PASS W modprobe loads a module of 7.3.5-arch1-1
+PASS W the kernel logged no error
+E2E-STAGE-DONE 11
+PASS the boot screen let go: plymouth-quit.service succeeded in 72 ms, 6970 ms after the kernel started
+boot 12: the normal entry again
+PASS X the normal entry starts the new kernel (7.3.6-arch1-1)
+[ ok ] os             Arch Linux
+[ ok ] uefi           booted in UEFI mode
+[ ok ] root-fs        / is btrfs
+[ ok ] rollback       @ and @snapshots on /dev/vda2: updates and rollback are safe
+[ ok ] update         no unfinished update; snapper filter in place
+[ ok ] state          all 6 facts hold
+[ ok ] storage        the root (/dev/vda2) is not encrypted
+[ ok ] boot           Limine: config, both fallback slots, EFI binaries and firmware entry in order; the current kernel is the default; this boot came through Limine 12.11.1
+[ ok ] pacman         pacman found
+[ ok ] snapper        snapper found
+[ ok ] hyprland       Hyprland found
+[ ok ] quickshell     quickshell found
+[warn] config         no config location ($HOME unset)
+                      -> set $HOME
+[ ok ] apps           terminal, launcher, files, browser and editor are installed
+[ ok ] system-files   109 files in /usr/share/simurvan match the manifest, and 12 copies their source
+[ ok ] layers         system sealed · machine: client.env (detected), env (detected), keyboard (installer), machine.txt (detected), monitors (detected) · user: no home
+[ ok ] graphics       drawn in software by the CPU: bochs-drm has no 3D (Mesa's llvmpipe)
+[ ok ] renderer       a virtual GPU (bochs-drm) without 3D: apps draw in software, as a virtual machine does
+[ ok ] video          a virtual GPU (bochs-drm): videos are decoded by the CPU, as in any virtual machine
+[ ok ] audio          no sound card: this virtual machine has none
+[ ok ] wifi           no Wi-Fi card: a network cable or a phone over USB connects
+[ ok ] hardware       the hardware plan is on this machine
+[ ok ] kernel         running the installed kernel 7.3.6-arch1-1
+[ ok ] repo-key       the repository key is valid until 2028-11-27 (721 days)
+[ ok ] arch-snapshot  Arch from the snapshot of 2026/11/29 (7 days old)
+
+Usable, with warnings.
+PASS X doctor: no failures
+cmdline    holds
+fstrim     holds
+modprobe   holds
+services   holds
+fallback   holds
+display    holds
+exit=0
+PASS HL before the row: every state fact holds, no module file; snapper-boot.timer is on the image and not enabled
+PASS HL the row's module line and service are named for the next update (simurvan state)
+--- simurvan-hardware-later.service
+Starting Simurvan drivers that wait for a network...
+applying the settings of e2e-later-settings (modprobe services; nothing to install, no network needed)
+The update was undone; your system is as it was (snapshot 9).
+  because: could not bring the machine's state up to date: mkinitcpio failed (exit 1)
+the settings of e2e-later-settings are not applied yet (  because: could not bring the machine's state up to date: mkinitcpio failed (exit 1)); trying again in 2 minutes
+simurvan-hardware-later.service: Deactivated successfully.
+Finished Simurvan drivers that wait for a network.
+simurvan-hardware-later.service: Consumed 2.756s CPU time over 4.542s wall clock time, 526.7M memory peak.
+--- /var/lib/simurvan/hardware-later.state
+status=failed
+packages=
+rows=e2e-later-settings
+settings=modprobe services
+attempts=1
+last_try=1796567972
+next_try=1796568092
+network=
+error=  because: could not bring the machine's state up to date: mkinitcpio failed (exit 1)
+PASS HL the first try (its initramfs cannot be built) is undone by the update and written down: failed, attempt 1, a back-off
+PASS HL ... undone whole: no module file, snapper-boot.timer not enabled, both boot images as they were, the row waits again
+--- simurvan-hardware-later.service
+The update was undone; your system is as it was (snapshot 9).
+  because: could not bring the machine's state up to date: mkinitcpio failed (exit 1)
+the settings of e2e-later-settings are not applied yet (  because: could not bring the machine's state up to date: mkinitcpio failed (exit 1)); trying again in 2 minutes
+simurvan-hardware-later.service: Deactivated successfully.
+Finished Simurvan drivers that wait for a network.
+simurvan-hardware-later.service: Consumed 2.756s CPU time over 4.542s wall clock time, 526.7M memory peak.
+Starting Simurvan drivers that wait for a network...
+simurvan-hardware-later.service: Deactivated successfully.
+Finished Simurvan drivers that wait for a network.
+--- /var/lib/simurvan/hardware-later.state
+status=failed
+packages=
+rows=e2e-later-settings
+settings=modprobe services
+attempts=1
+last_try=1796567972
+next_try=1796568092
+network=
+error=  because: could not bring the machine's state up to date: mkinitcpio failed (exit 1)
+PASS HL a run inside the back-off tries nothing (no snapshot, still attempt 1)
+--- simurvan-hardware-later.service
+simurvan-hardware-later.service: Deactivated successfully.
+Finished Simurvan drivers that wait for a network.
+Starting Simurvan drivers that wait for a network...
+applying the settings of e2e-later-settings (modprobe services; nothing to install, no network needed)
+Updated. Snapshots 11 (before) and 12 (after).
+State: modprobe: /etc/modprobe.d/simurvan-hardware.conf lacks the module lines of e2e-later-settings, now set
+State: services: snapper-boot.timer of the hardware plan not enabled, now set
+Changed your mind? `sudo simurvan rollback 11` and reboot.
+applied: the settings of e2e-later-settings; they take effect from the next boot
+simurvan-hardware-later.service: Deactivated successfully.
+Finished Simurvan drivers that wait for a network.
+simurvan-hardware-later.service: Consumed 33.007s CPU time over 52.070s wall clock time, 373.2M memory peak.
+--- /var/lib/simurvan/hardware-later.state
+status=done
+packages=
+rows=e2e-later-settings
+settings=modprobe services
+attempts=2
+last_try=1796567978
+network=
+PASS HL the next try applies the row: done, attempt 2, its timer not enabled
+PASS HL services: snapper-boot.timer enabled
+PASS HL modprobe: /etc/modprobe.d/simurvan-hardware.conf in Simurvan's text, the row's line read by kmod (modprobe --showconfig)
+PASS HL both boot images were built again and carry the module file
+cmdline    holds
+fstrim     holds
+modprobe   holds
+services   holds
+fallback   holds
+display    holds
+exit=0
+PASS HL simurvan state --check: every fact holds
+PASS HL the update's snapshot pair is in snapper: 11 (before) and 12 (after)
+Snapshot 11 will be your system from the next boot.
+The current system is kept as the subvolume @.broken-20261206T144033Z.
+Reboot now: `systemctl reboot`.
+exit=0
+PASS HL simurvan rollback 11 (before the update) prepared
+E2E-STAGE-DONE 12
+PASS the boot screen let go: plymouth-quit.service succeeded in 71 ms, 5166 ms after the kernel started
+boot 13: rolled back to before the update that applied the row's settings
+NOTE boot 13 came through simurvan, running 7.3.6-arch1-1
+PASS HL rollback: no module file, snapper-boot.timer not enabled, kmod has no such line
+PASS HL rollback: both boot images are the ones from before the update
+PASS HL rollback: the record has the row and its settings wait for the next update, as before that update
+[ ok ] os             Arch Linux
+[ ok ] uefi           booted in UEFI mode
+[ ok ] root-fs        / is btrfs
+[ ok ] rollback       @ and @snapshots on /dev/vda2: updates and rollback are safe
+[ ok ] update         no unfinished update; snapper filter in place
+[warn] state          not up to date: modprobe (/etc/modprobe.d/simurvan-hardware.conf lacks the module lines of e2e-later-settings); services (snapper-boot.timer of the hardware plan not enabled)
+                      -> sudo simurvan update (it brings them, with a snapshot and undo)
+[ ok ] storage        the root (/dev/vda2) is not encrypted
+[ ok ] boot           Limine: config, both fallback slots, EFI binaries and firmware entry in order; the current kernel is the default; this boot came through Limine 12.11.1
+[ ok ] pacman         pacman found
+[ ok ] snapper        snapper found
+[ ok ] hyprland       Hyprland found
+[ ok ] quickshell     quickshell found
+[warn] config         no config location ($HOME unset)
+                      -> set $HOME
+[ ok ] apps           terminal, launcher, files, browser and editor are installed
+[ ok ] system-files   109 files in /usr/share/simurvan match the manifest, and 12 copies their source
+[ ok ] layers         system sealed · machine: client.env (detected), env (detected), keyboard (installer), machine.txt (detected), monitors (detected) · user: no home
+[ ok ] graphics       drawn in software by the CPU: bochs-drm has no 3D (Mesa's llvmpipe)
+[ ok ] renderer       a virtual GPU (bochs-drm) without 3D: apps draw in software, as a virtual machine does
+[ ok ] video          a virtual GPU (bochs-drm): videos are decoded by the CPU, as in any virtual machine
+[ ok ] audio          no sound card: this virtual machine has none
+[ ok ] wifi           no Wi-Fi card: a network cable or a phone over USB connects
+[ ok ] hardware       the hardware plan is on this machine; installed after the install: e2e-later-settings
+[ ok ] kernel         running the installed kernel 7.3.6-arch1-1
+[ ok ] repo-key       the repository key is valid until 2028-11-27 (721 days)
+[ ok ] arch-snapshot  Arch from the snapshot of 2026/11/29 (7 days old)
+
+Usable, with warnings.
+E2E-RESULT PASS
