@@ -528,6 +528,24 @@ pub fn boot_check() -> ExitCode {
             );
             ExitCode::SUCCESS
         }
+        Ok(Check::NotOffered {
+            booted,
+            known_good: true,
+        }) => {
+            println!(
+                "This boot came through the removable path's known-good config (this boot is {booted}): the firmware lost or ignored Simurvan's boot entry, so the new kernel was not offered. It is not judged and keeps waiting for its trial on the next boot through the firmware entry. `simurvan doctor` shows it."
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(Check::NotOffered {
+            booted,
+            known_good: false,
+        }) => {
+            println!(
+                "This boot ({booted}) did not start the new kernel's trial because its one-shot could not be set again after an earlier boot that did not offer it. It is set now: the new kernel is not judged and gets its trial on the next boot."
+            );
+            ExitCode::SUCCESS
+        }
         Ok(Check::Unhealthy { problems }) => {
             println!(
                 "The new kernel booted, but the system it started failed the health check: {}. It is not made the default: restart to go back to the previous kernel. `simurvan doctor` shows it; `sudo simurvan rollback` can undo the update.",

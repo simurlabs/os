@@ -40,6 +40,13 @@ fn loader_checks<E: simurvan_system::Exec>(
         )),
         None => notes.push("the firmware's boot entries cannot be read".to_owned()),
     }
+    // What the EFI partition says, whichever loader started this boot.
+    let trial = m.path(limine::ESP).join(limine::TRIAL);
+    if std::fs::read_to_string(&trial).is_ok_and(|t| t.lines().any(|l| l == limine::ONESHOT_LOST)) {
+        notes.push(
+            "the new kernel's trial could not be set as the next boot's one-shot (LoaderEntryOneShot) after a boot that did not offer it; the boot check sets it again on the next boot".to_owned(),
+        );
+    }
     // Run inside the system from elsewhere (the ISO's repair, through
     // arch-chroot): the loader that started this boot is the other
     // system's, so it says nothing about this one.
@@ -48,6 +55,26 @@ fn loader_checks<E: simurvan_system::Exec>(
             "run from outside the system (a chroot, such as the ISO's repair): this boot's loader is not checked".to_owned(),
         );
         return String::new();
+    }
+    // The firmware started /EFI/BOOT, whose Limine reads the removable
+    // path's known-good config (ADR 0059): it booted, but not the way it
+    // should, and a waiting trial was not offered (and is not judged).
+    match limine::trial_on_offer(m) {
+        Ok(Some(false)) => {
+            let waiting = if trial.exists() {
+                ", so the new kernel waiting for its trial was not offered; it keeps waiting for a boot through the firmware entry"
+            } else {
+                ""
+            };
+            notes.push(format!(
+                "this boot came through the removable path (/{}): the firmware lost or ignored its Simurvan boot entry and started the known-good config{waiting}; put the Simurvan entry back first in the firmware's boot order",
+                limine::KNOWN_GOOD_CONFIG
+            ));
+        }
+        Ok(Some(true) | None) => {}
+        Err(e) => notes.push(format!(
+            "which entries this boot's menu offered cannot be told: {e}"
+        )),
     }
     match &st.running {
         limine::Loader::Limine(v) => format!("this boot came through Limine {v}"),
@@ -521,6 +548,84 @@ mod tests {
             "{}",
             r.summary
         );
+    }
+
+    #[test]
+    fn a_boot_through_the_removable_paths_known_good_config_is_a_warning_that_says_so() {
+        // The firmware lost or ignored the Simurvan entry and started
+        // /EFI/BOOT, whose Limine read the known-good config: one slot
+        // entry, no trial entry (Limine lists them in LoaderEntries).
+        let t = tempfile::tempdir().expect("temp dir");
+        limine_host(t.path());
+        w(t.path(), "boot/simurvan/trial", b"simurvan-previous-a\n");
+        let mut b = vec![6u8, 0, 0, 0];
+        b.extend(
+            limine::ENTRY_PREVIOUS_A
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes),
+        );
+        w(
+            t.path(),
+            &format!(
+                "sys/firmware/efi/efivars/LoaderEntries-{}",
+                limine::LOADER_GUID
+            ),
+            &b,
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Warn, "{}", r.summary);
+        assert!(r.summary.contains("removable path"), "{}", r.summary);
+        assert!(
+            r.summary.contains("was not offered; it keeps waiting"),
+            "{}",
+            r.summary
+        );
+        // A boot through the firmware entry's menu (the trial on offer) is
+        // the plain pass of a trial that waits.
+        let mut b = vec![6u8, 0, 0, 0];
+        for id in [limine::ENTRY_CURRENT, limine::ENTRY_TRIAL] {
+            b.extend(id.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        }
+        w(
+            t.path(),
+            &format!(
+                "sys/firmware/efi/efivars/LoaderEntries-{}",
+                limine::LOADER_GUID
+            ),
+            &b,
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Pass, "{}", r.summary);
+        assert!(
+            r.summary.contains("waits for its trial boot"),
+            "{}",
+            r.summary
+        );
+        // A list that cannot be read is said, not taken as either answer.
+        w(
+            t.path(),
+            &format!(
+                "sys/firmware/efi/efivars/LoaderEntries-{}",
+                limine::LOADER_GUID
+            ),
+            &[6, 0, 0, 0, 0x41],
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Warn, "{}", r.summary);
+        assert!(r.summary.contains("cannot be told"), "{}", r.summary);
+        // A trial whose one-shot could not be set again is said too.
+        assert!(
+            std::fs::remove_file(efivar(t.path(), "LoaderEntries", limine::LOADER_GUID)).is_ok()
+        );
+        w(
+            t.path(),
+            "boot/simurvan/trial",
+            format!("simurvan-previous-a\n{}\n", limine::ONESHOT_LOST).as_bytes(),
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Warn, "{}", r.summary);
+        assert!(r.summary.contains("LoaderEntryOneShot"), "{}", r.summary);
     }
 
     #[test]

@@ -151,6 +151,12 @@ pub(crate) fn check(host: &Host) -> CheckResult {
     };
     let hint = if esp.join(limine::TRIAL_FAILED).exists() {
         "the newer kernel failed its trial (see boot): undo the update that brought it, sudo simurvan rollback --list"
+    } else if esp.join(limine::TRIAL).exists()
+        && matches!(limine::trial_on_offer(&m), Ok(Some(false)))
+    {
+        // A restart through the removable path offers only the known-good
+        // slot again (ADR 0059): the trial needs the firmware entry.
+        "the firmware started the removable path, which does not offer the new kernel (see boot): put the Simurvan entry back first in the firmware's boot order, then restart for its trial boot"
     } else if esp.join(limine::TRIAL).exists() {
         "restart: the new kernel gets its trial boot, and the previous one stays the fallback"
     } else {
@@ -211,6 +217,38 @@ mod tests {
             "restart to use the installed kernel and the update's fixes"
         );
         put(&h, "boot/simurvan/trial", "");
+        assert!(
+            check(&h)
+                .hint
+                .starts_with("restart: the new kernel gets its trial boot")
+        );
+        // Booted through the removable path's known-good config (Limine
+        // lists no trial entry): a restart alone does not bring the trial.
+        let efivar = |name: &str, ids: &[&str]| {
+            let mut b = vec![6u8, 0, 0, 0];
+            for id in ids {
+                b.extend(id.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+            }
+            let p = h.root.join(format!(
+                "sys/firmware/efi/efivars/{name}-{}",
+                limine::LOADER_GUID
+            ));
+            let _ = std::fs::create_dir_all(p.parent().unwrap_or(&h.root));
+            let _ = std::fs::write(p, b);
+        };
+        efivar("LoaderInfo", &["Limine 12.11.1"]);
+        efivar("LoaderEntries", &[limine::ENTRY_PREVIOUS_A]);
+        assert!(
+            check(&h)
+                .hint
+                .starts_with("the firmware started the removable path"),
+            "{}",
+            check(&h).hint
+        );
+        efivar(
+            "LoaderEntries",
+            &[limine::ENTRY_CURRENT, limine::ENTRY_TRIAL],
+        );
         assert!(
             check(&h)
                 .hint
