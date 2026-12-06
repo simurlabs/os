@@ -1,0 +1,12 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,1F7D03FD-709C-4B01-9358-C6AD0EB22CC6,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,1F7D03FD-709C-4B01-9358-C6AD0EB22CC6,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: case 'watchdog' (credential: yes)
+P+q6E616D65\E2E: watchdog, stage 1; GPU: bochs-drm 0x1234:0x1111
+E2E: PASS the greeter drew nothing: the text login took tty1
+E2E: PASS the greeter's text login gives a shell (agreety: agreety --cmd /usr/share/simurvan/bin/text-session )
+E2E: PASS the journal says it, naming the GPU, 19.9 s after greetd started: the graphical login drew nothing (GPU: bochs-drm 0x1234:0x1111)
+E2E: PASS the greeter's Hyprland was stopped
+E2E: PASS the next start's retry is remembered for this GPU
+E2E: E2E-SHOT text-login
+E2E: PASS doctor: [warn] graphics       the login screen drew nothing at its last start (GPU: bochs-drm 0x1234:0x1111); the login screen fell back to the text login at this boot: nothing was drawn (GPU: bochs-drm 0x1234:0x1111)
+E2E: E2E-STAGE-DONE 1
