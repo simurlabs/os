@@ -2,7 +2,8 @@
 # Inside the disposable VM, as root: install the desktop (Hyprland 0.57,
 # Quickshell 0.3.2 and the simurvan shell, set up exactly as simurvan-install
 # and setup-user do), log the user in on tty1 so .bash_profile starts
-# Hyprland, wait for shots.sh to take screenshots with grim, then copy them
+# Hyprland (this VM's own line: it has no greetd, and setup-user starts no
+# desktop, ADR 0056), wait for shots.sh to take screenshots with grim, then copy them
 # and the logs to the FAT /boot disk, which the host can read.
 set -uo pipefail
 OUT=/boot/shots
@@ -43,6 +44,16 @@ if [[ ! -f /var/lib/simurvan-shot/installed ]]; then
     runuser -l "$USER_NAME" -c 'mkdir -p ~/code/simurvan && cd ~/code/simurvan && git init -q -b main &&
         echo "# Simurvan" >README.md && git add README.md &&
         git -c user.name=Saman -c user.email=s@example.org commit -qm init && echo wip >>README.md && touch notes.md'
+    # This VM has no greetd: its autologin on tty1 starts the desktop, by
+    # a line of its own (setup-user writes none, ADR 0056).
+    cat >>"/home/$USER_NAME/.bash_profile" <<'PROFILE'
+
+# VM screenshot run (tests/e2e/shot-guest.sh): start the desktop on tty1; not part of simurvan.
+if [[ -z ${WAYLAND_DISPLAY:-} && ${XDG_VTNR:-0} -eq 1 ]] && command -v start-hyprland >/dev/null; then
+    exec start-hyprland
+fi
+PROFILE
+    chown "$USER_NAME:" "/home/$USER_NAME/.bash_profile"
     install -m755 /root/shot/shots.sh "/home/$USER_NAME/.config/hypr/shots.sh"
     chown "$USER_NAME:" "/home/$USER_NAME/.config/hypr/shots.sh"
     cat >>"/home/$USER_NAME/.config/hypr/user.lua" <<'LUA'

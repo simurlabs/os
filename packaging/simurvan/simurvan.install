@@ -25,6 +25,22 @@ post_install() {
             echo "simurvan: \`simurvan machine detect\` failed; it runs again at boot"
     fi
     repo_section
+    drop_desktop_start
+}
+
+# ADR 0056: the desktop start earlier versions put in each person's
+# ~/.bash_profile, removed as that person (never as root in their home).
+drop_desktop_start() {
+    local name uid home
+    command -v runuser >/dev/null 2>&1 || return 0
+    getent passwd | while IFS=: read -r name _ uid _ _ home _; do
+        case $uid in '' | *[!0-9]*) continue ;; esac
+        if [ "$uid" -lt 1000 ] || [ "$uid" -ge 60000 ]; then continue; fi
+        [ -f "$home/.bash_profile" ] || continue
+        grep -qxF '# simurvan: start desktop on tty1' "$home/.bash_profile" 2>/dev/null || continue
+        runuser -u "$name" -- env HOME="$home" bash /usr/share/simurvan/bin/setup-user --drop-desktop-start ||
+            echo "simurvan: could not remove the old desktop start from $home/.bash_profile"
+    done
 }
 
 # A system that uses the simurvan repository gets its [simurvan] section

@@ -127,7 +127,7 @@ for s in monitors env input look apps autostart rules keys; do
 done
 programs_sealed() {
     local p
-    for p in greeter session setup-user firstboot console-font pacman-fetch pacman-repo apps-online open-app hardware-later hardware-notice; do
+    for p in greeter session text-session setup-user firstboot console-font pacman-fetch pacman-repo apps-online open-app hardware-later hardware-notice; do
         test -x "/usr/share/simurvan/bin/$p" && grep -q "  ./bin/$p\$" /usr/share/simurvan/MANIFEST.sha256 || return 1
     done
 }
