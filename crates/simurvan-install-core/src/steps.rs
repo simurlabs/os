@@ -3192,6 +3192,13 @@ mod tests {
 mod install_tests {
     use super::*;
 
+    /// Whether both commands ran and `first` came before `then` (audit
+    /// IL-01). Comparing the two positions as `Option`s passes when
+    /// `first` never ran, since `None < Some(_)`.
+    fn in_order(first: Option<usize>, then: Option<usize>) -> bool {
+        matches!((first, then), (Some(a), Some(b)) if a < b)
+    }
+
     /// The new EFI partition's GUID in the install scripts.
     const OWN_ESP: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
@@ -3832,11 +3839,11 @@ mod install_tests {
         let waited = seen.iter().rposition(|c| {
             c.contains("simurvan-keyring-wait /tmp/simurvan-install/keyring.status")
         });
+        assert!(in_order(at("root.tar.zst /mnt"), begun), "{seen:?}");
         assert!(
-            begun.is_some() && begun > at("root.tar.zst /mnt"),
+            in_order(pos("arch-chroot /mnt mkinitcpio -P"), waited),
             "{seen:?}"
         );
-        assert!(waited > pos("arch-chroot /mnt mkinitcpio -P"), "{seen:?}");
         assert!(
             !seen
                 .iter()
@@ -3848,9 +3855,18 @@ mod install_tests {
             seen.iter()
                 .any(|c| c.starts_with("mount -t btrfs -o subvol=@,compress=zstd:1,noatime "))
         );
-        assert!(pos("mount -o remount,compress=zstd /mnt") > at("root.tar.zst /mnt"));
-        assert!(pos("mount -o remount,compress=zstd /mnt") < pos("genfstab"));
-        assert!(pos("arch-chroot /mnt systemd-machine-id-setup") < pos("genfstab"));
+        assert!(in_order(
+            at("root.tar.zst /mnt"),
+            pos("mount -o remount,compress=zstd /mnt")
+        ));
+        assert!(in_order(
+            pos("mount -o remount,compress=zstd /mnt"),
+            pos("genfstab")
+        ));
+        assert!(in_order(
+            pos("arch-chroot /mnt systemd-machine-id-setup"),
+            pos("genfstab")
+        ));
         assert_eq!(
             std::fs::read(t.path().join("mnt/usr/lib/firmware/a.bin")).unwrap_or_default(),
             fw
@@ -4846,8 +4862,14 @@ mod install_tests {
         let seen = m.exec.seen();
         let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
         // Nothing touches the disk before the erase step, and the order holds.
-        assert!(pos("wipefs -a -f /dev/vda") < pos("sgdisk --zap-all"));
-        assert!(pos("sgdisk --zap-all") < pos("sgdisk -n 1:1MiB:+1GiB"));
+        assert!(in_order(
+            pos("wipefs -a -f /dev/vda"),
+            pos("sgdisk --zap-all")
+        ));
+        assert!(in_order(
+            pos("sgdisk --zap-all"),
+            pos("sgdisk -n 1:1MiB:+1GiB")
+        ));
         assert!(pos("mkfs.fat -F 32 -n SIMURVAN /dev/vda1").is_some());
         assert!(pos("mkfs.btrfs -f -L simurvan /dev/vda2").is_some());
         // The system as installed is kept as a snapshot, last, once verified.
@@ -4855,11 +4877,14 @@ mod install_tests {
             c.contains("snapper --no-dbus -c root create --description Simurvan as installed --userdata important=yes")
         });
         assert!(factory.is_some(), "{seen:?}");
-        assert!(factory > seen.iter().position(|c| c.contains("mkinitcpio -P")));
-        assert!(
-            pos("bash /usr/local/share/simurvan/packaging/pacman-fetch.sh")
-                < pos("pacstrap -K /mnt")
-        );
+        assert!(in_order(
+            seen.iter().position(|c| c.contains("mkinitcpio -P")),
+            factory
+        ));
+        assert!(in_order(
+            pos("bash /usr/local/share/simurvan/packaging/pacman-fetch.sh"),
+            pos("pacstrap -K /mnt")
+        ));
         assert!(seen.iter().any(|c| c.starts_with(
             "efibootmgr --create --disk /dev/vda --part 1 --loader \\EFI\\simurvan\\BOOTX64.EFI"
         )));
@@ -5026,8 +5051,11 @@ mod install_tests {
         let pos = |p: &str| seen.iter().rposition(|c| c.starts_with(p));
         let renamed = pos("sgdisk -c 5:Simurvan EFI -c 6:Simurvan /dev/nvme0n1");
         assert!(renamed.is_some(), "{seen:?}");
-        assert!(pos("arch-chroot /mnt snapper") < renamed, "{seen:?}");
-        assert!(pos("sync") < renamed, "{seen:?}");
+        assert!(
+            in_order(pos("arch-chroot /mnt snapper"), renamed),
+            "{seen:?}"
+        );
+        assert!(in_order(pos("sync"), renamed), "{seen:?}");
         assert_eq!(
             seen.iter()
                 .skip(renamed.unwrap_or(0) + 1)
@@ -5231,7 +5259,10 @@ mod install_tests {
         let r = install(&m, &Env::default(), &c, &mut |_| {});
         let seen = m.exec.seen();
         let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
-        assert!(pos("sgdisk -d 5 /dev/nvme0n1") < pos("sgdisk -n 5:"));
+        assert!(in_order(
+            pos("sgdisk -d 5 /dev/nvme0n1"),
+            pos("sgdisk -n 5:")
+        ));
         // The new partitions could not be found: stop before formatting.
         assert!(matches!(r, Err(Error::Step { step, .. }) if step == STEPS[2]));
         assert!(!seen.iter().any(|c| c.starts_with("mkfs")));
