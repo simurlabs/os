@@ -39,7 +39,7 @@ pub const ENTRY_PREFIX: &str = "simurvan-fallback";
 /// systemd-boot's entries.
 const ENTRIES: &str = "/boot/loader/entries";
 /// Present while the fallback is the default entry; holds the entry's id.
-const ARMED: &str = "/boot/simurvan-fallback/armed";
+pub(crate) const ARMED: &str = "/boot/simurvan-fallback/armed";
 
 /// FNV-1a, 64 bits: names files by their contents (not a security check;
 /// a name that exists with other bytes is never reused).

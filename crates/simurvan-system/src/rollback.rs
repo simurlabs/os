@@ -160,6 +160,10 @@ fn swap_root<E: Exec>(
         });
     }
 
+    // What the boot steps below change, as it is now: a failure after them
+    // puts it back with the old root, or the old root would boot with the
+    // restored root's boot state (a failed kernel as the default again).
+    let boot_before = BootState::read(m);
     let finish = (|| {
         let fstab = root.join("etc/fstab");
         if let Ok(text) = std::fs::read_to_string(&fstab) {
@@ -180,14 +184,142 @@ fn swap_root<E: Exec>(
         Ok(names)
     })();
     if let Err(e) = finish {
-        return Err(
-            match put_back(m, number, (&root, &dst), (&kept, &kept_as)) {
-                Ok(()) => e,
-                Err(state) => not_back(e, state),
-            },
-        );
+        let roots = put_back(m, number, (&root, &dst), (&kept, &kept_as));
+        let boot_state = boot_before.put_back(m);
+        return Err(match (roots, boot_state) {
+            (Ok(()), Ok(())) => e,
+            (Ok(()), Err(what)) => not_back(
+                e,
+                Left::RootBack {
+                    state: format!(
+                        "the old root is {} again with its kernel, but its boot state could not be put back ({what})",
+                        layout::ROOT_SUBVOL
+                    ),
+                    steps: "Put back by hand what is named there, then run `simurvan doctor`: its boot check must not name a default entry, trial or fallback that is off".to_owned(),
+                },
+            ),
+            (Err(Left::OldRootKept(state)), Err(what)) => not_back(
+                e,
+                Left::OldRootKept(format!(
+                    "{state}; the old root's boot state could not be put back either ({what})"
+                )),
+            ),
+            (Err(Left::RootBack { state, steps }), Err(what)) => not_back(
+                e,
+                Left::RootBack {
+                    state: format!("{state}; its boot state could not be put back either ({what})"),
+                    steps,
+                },
+            ),
+            (Err(left), Ok(())) => not_back(e, left),
+        });
     }
     Ok(Done { number, kept_as })
+}
+
+/// One part of [`BootState`] as it was.
+#[derive(Debug, PartialEq, Eq)]
+enum Was<T> {
+    /// It could not be read: it is left as it is, never removed on a guess.
+    Unread,
+    /// It did not exist.
+    Absent,
+    Present(T),
+}
+
+/// What the rollback's boot steps change outside the subvolumes (the
+/// boot variables, the markers and Limine's config on the EFI partition),
+/// as it was before them.
+struct BootState {
+    vars: Vec<(&'static str, Was<String>)>,
+    files: Vec<(std::path::PathBuf, Was<Vec<u8>>)>,
+}
+
+/// A file as it is now, in the terms of [`Was`].
+fn file_now(path: &std::path::Path) -> Was<Vec<u8>> {
+    match std::fs::read(path) {
+        Ok(b) => Was::Present(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Was::Absent,
+        Err(_) => Was::Unread,
+    }
+}
+
+impl BootState {
+    const VARS: [&'static str; 2] = ["LoaderEntryDefault", "LoaderEntryOneShot"];
+
+    fn read<E: Exec>(m: &Machine<E>) -> Self {
+        let efi = crate::limine::EfiVars::of(m);
+        let vars = Self::VARS
+            .into_iter()
+            .map(|name| {
+                let file = efi
+                    .dir
+                    .join(format!("{name}-{}", crate::limine::LOADER_GUID));
+                let before = match std::fs::symlink_metadata(&file) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Was::Absent,
+                    Err(_) => Was::Unread,
+                    Ok(_) => efi.get(name).map_or(Was::Unread, Was::Present),
+                };
+                (name, before)
+            })
+            .collect();
+        let esp = m.path(crate::limine::ESP);
+        let files = [
+            esp.join(crate::limine::CONFIG),
+            esp.join(crate::limine::TRIAL),
+            esp.join(crate::limine::TRIAL_FAILED),
+            esp.join(crate::limine::ARMED),
+            m.path(crate::fallback::ARMED),
+        ]
+        .into_iter()
+        .map(|p| {
+            let before = file_now(&p);
+            (p, before)
+        })
+        .collect();
+        Self { vars, files }
+    }
+
+    /// Put back each part that differs from what [`BootState::read`]
+    /// found. Every part is tried; the error names each one that could not
+    /// be put back, and what it should be.
+    fn put_back<E: Exec>(&self, m: &Machine<E>) -> Result<(), String> {
+        let mut failed = Vec::new();
+        for (path, before) in &self.files {
+            let (done, want) = match before {
+                Was::Unread => continue,
+                _ if file_now(path) == *before => continue,
+                Was::Present(bytes) => (crate::write_atomic(path, bytes), "back as it was"),
+                Was::Absent => (
+                    std::fs::remove_file(path).map_err(crate::io_err(path)),
+                    "gone",
+                ),
+            };
+            let done = done.and_then(|()| path.parent().map_or(Ok(()), boot::sync_dir));
+            if let Err(e) = done {
+                failed.push(format!("{} should be {want} ({e})", path.display()));
+            }
+        }
+        let efi = crate::limine::EfiVars::of(m);
+        for (name, before) in &self.vars {
+            let now = efi.get(name);
+            let (done, want) = match before {
+                Was::Unread => continue,
+                Was::Present(v) if now.as_ref() == Some(v) => continue,
+                Was::Absent if now.is_none() => continue,
+                Was::Present(v) => (efi.set(&m.exec, name, v), format!("`{v}`")),
+                Was::Absent => (efi.remove(&m.exec, name), "unset".to_owned()),
+            };
+            if let Err(e) = done {
+                failed.push(format!("the EFI variable {name} should be {want} ({e})"));
+            }
+        }
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed.join("; "))
+        }
+    }
 }
 
 /// Where a way back that stopped left the machine; the hand steps that
@@ -529,7 +661,8 @@ mod tests {
             .out("sync", "")
             .out("umount /run/simurvan/btrfs-top", "");
         let mach = m(r, s);
-        // Both copies into /boot fail: the restored root's, then the old one's.
+        // The restored root's copy into /boot fails (injected), and so does
+        // the old root's: this running root keeps no copy of its kernel.
         crate::failpoint::arm("boot.restore:install");
         let got = run(&mach, 7, NOW);
         crate::failpoint::disarm_all();
@@ -541,6 +674,164 @@ mod tests {
         assert!(!e.contains("subvolume delete"), "{e}");
         assert!(!e.contains(KEPT), "{e}");
         assert!(e.contains("cp /var/lib/simurvan/boot/* /boot/"), "{e}");
+    }
+
+    #[test]
+    fn a_rollback_that_fails_after_its_boot_steps_puts_the_old_roots_boot_state_back() {
+        // A failed trial is on record: the previous kernel's slot is the
+        // default, so the kernel that failed is never started again. The
+        // rollback takes that off for the restored root, then writing the
+        // entries' command lines fails: the old root comes back, and so must
+        // its boot state, or the next boot starts the kernel that failed
+        // through the normal entry, with nothing on record (audit SYS-08).
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        on_limine(r, "root=UUID=x rw quiet nomodeset");
+        fallback_record(r);
+        // The running root's own copy of its kernel, which the way back
+        // puts into /boot again.
+        let backup = r.join("var/lib/simurvan/boot");
+        assert!(std::fs::create_dir_all(&backup).is_ok());
+        for n in ["vmlinuz-linux", "initramfs-linux.img"] {
+            assert!(std::fs::write(backup.join(n), "k6.18").is_ok());
+        }
+        let esp = r.join("boot");
+        let failed = esp.join(crate::limine::TRIAL_FAILED);
+        assert!(
+            std::fs::write(
+                &failed,
+                "booted simurvan-previous-a instead of simurvan-trial\n"
+            )
+            .is_ok()
+        );
+        let vars = r.join("sys/firmware/efi/efivars");
+        assert!(std::fs::create_dir_all(&vars).is_ok());
+        let mut default = vec![7u8, 0, 0, 0];
+        default.extend(
+            crate::limine::ENTRY_PREVIOUS_A
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes),
+        );
+        assert!(
+            std::fs::write(
+                vars.join(format!("LoaderEntryDefault-{}", crate::limine::LOADER_GUID)),
+                default
+            )
+            .is_ok()
+        );
+        let config = std::fs::read(esp.join(crate::limine::CONFIG)).ok();
+        let new_root = r.join("run/simurvan/btrfs-top/@");
+        let s = Script::default()
+            .out(MOUNT, "")
+            .effect(SNAP, copy_snapshot(r), Reply::Out(String::new()))
+            .any_out("chattr -i", "")
+            .effect(
+                "btrfs subvolume delete /run/simurvan/btrfs-top/@",
+                move || {
+                    let _ = std::fs::remove_dir_all(&new_root);
+                },
+                Reply::Out(String::new()),
+            )
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        crate::failpoint::arm("limine.config:write");
+        let got = run(&mach, 7, NOW);
+        crate::failpoint::disarm_all();
+        assert!(mach.exec.done(), "{:?}", mach.exec.seen());
+        // The rollback failed and was put back whole: the old root is `@`.
+        assert!(
+            matches!(got, Err(ref e) if !matches!(e, Error::NotPutBack(_))),
+            "{got:?}"
+        );
+        assert!(r.join("run/simurvan/btrfs-top/@").is_dir());
+        assert!(!r.join("run/simurvan/btrfs-top").join(KEPT).exists());
+        // Its boot state too: the failure on record, the slot the default,
+        // the entries as they were.
+        assert!(failed.exists(), "the failed trial's record is gone");
+        assert_eq!(
+            crate::limine::EfiVars::of(&mach)
+                .get("LoaderEntryDefault")
+                .as_deref(),
+            Some(crate::limine::ENTRY_PREVIOUS_A)
+        );
+        assert_eq!(std::fs::read(esp.join(crate::limine::CONFIG)).ok(), config);
+    }
+
+    #[test]
+    fn a_boot_state_that_cannot_be_put_back_is_named_with_what_it_should_be() {
+        // As above, and the default cannot be set again either: the error
+        // says what it should be, and asks for no subvolume steps (the old
+        // root is `@` again).
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        on_limine(r, "root=UUID=x rw quiet nomodeset");
+        fallback_record(r);
+        // The running root's own copy of its kernel, which the way back
+        // puts into /boot again.
+        let backup = r.join("var/lib/simurvan/boot");
+        assert!(std::fs::create_dir_all(&backup).is_ok());
+        for n in ["vmlinuz-linux", "initramfs-linux.img"] {
+            assert!(std::fs::write(backup.join(n), "k6.18").is_ok());
+        }
+        let esp = r.join("boot");
+        let failed = esp.join(crate::limine::TRIAL_FAILED);
+        assert!(
+            std::fs::write(
+                &failed,
+                "booted simurvan-previous-a instead of simurvan-trial\n"
+            )
+            .is_ok()
+        );
+        let vars = r.join("sys/firmware/efi/efivars");
+        assert!(std::fs::create_dir_all(&vars).is_ok());
+        let mut default = vec![7u8, 0, 0, 0];
+        default.extend(
+            crate::limine::ENTRY_PREVIOUS_A
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes),
+        );
+        assert!(
+            std::fs::write(
+                vars.join(format!("LoaderEntryDefault-{}", crate::limine::LOADER_GUID)),
+                default
+            )
+            .is_ok()
+        );
+        let config = std::fs::read(esp.join(crate::limine::CONFIG)).ok();
+        let new_root = r.join("run/simurvan/btrfs-top/@");
+        let s = Script::default()
+            .out(MOUNT, "")
+            .effect(SNAP, copy_snapshot(r), Reply::Out(String::new()))
+            .any_out("chattr -i", "")
+            .effect(
+                "btrfs subvolume delete /run/simurvan/btrfs-top/@",
+                move || {
+                    let _ = std::fs::remove_dir_all(&new_root);
+                },
+                Reply::Out(String::new()),
+            )
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        crate::failpoint::arm("limine.config:write");
+        crate::failpoint::arm("efivar:LoaderEntryDefault");
+        let got = run(&mach, 7, NOW);
+        crate::failpoint::disarm_all();
+        assert!(mach.exec.done(), "{:?}", mach.exec.seen());
+        let e = got.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(e.contains("could not put everything back"), "{e}");
+        assert!(
+            e.contains("LoaderEntryDefault should be `simurvan-previous-a`"),
+            "{e}"
+        );
+        assert!(!e.contains("subvolume delete"), "{e}");
+        // What could be put back was: the failed trial's record, and the
+        // entries were never changed.
+        assert!(failed.exists());
+        assert_eq!(std::fs::read(esp.join(crate::limine::CONFIG)).ok(), config);
     }
 
     #[test]
