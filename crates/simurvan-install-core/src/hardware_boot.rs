@@ -24,6 +24,11 @@
 //!   `later`, with why, exactly as the install records it.
 //! * A row of the record that no longer fires (hardware taken out) is only
 //!   named: its packages stay, a driver that is not used costs nothing.
+//! * A new row of an exclusive group (one NVIDIA driver) whose recorded row
+//!   of the same group still has packages installed (a GPU swapped) is not
+//!   recorded: `update --add` cannot remove the old driver, and the two
+//!   conflict (audit IM-07). Its note names what to remove; once that is
+//!   gone, the next boot records it like any new row.
 //! * The same machine gives the same answer: a row recorded once is never
 //!   recorded again, so a check at every boot changes the record once.
 
@@ -153,12 +158,90 @@ fn known(record: &serde_json::Value) -> Result<BTreeSet<String>, String> {
         .collect())
 }
 
-/// `plan` (made now, by `table`) against the install's `record`.
+/// Why the new row `r` cannot be queued beside what is installed: a row
+/// of the record in the same exclusive group (only one NVIDIA driver per
+/// machine) whose own packages are still installed, `installed` being
+/// pacman's local database. An empty `installed` is no running system's
+/// (pacman itself is in it): the database could not be read, so whether
+/// the old row's packages are installed cannot be told and nothing is
+/// queued either. `None` when nothing stands in its way.
+fn displaced_by(
+    table: &Table,
+    r: &crate::hardware_plan::Row,
+    record: &serde_json::Value,
+    installed: &BTreeSet<String>,
+) -> Option<String> {
+    let group = r.group.as_deref()?;
+    if !table.exclusive.iter().any(|g| g == group) {
+        return None;
+    }
+    let names = |row: &serde_json::Value, key: &str| -> Vec<String> {
+        row[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p.as_str().map(str::to_owned))
+            .collect()
+    };
+    let ours: BTreeSet<&String> = r
+        .packages
+        .iter()
+        .chain(&r.nonfree)
+        .chain(&r.simurvan)
+        .collect();
+    for old in record["rows"].as_array().into_iter().flatten() {
+        let Some(id) = old["row"].as_str() else {
+            continue;
+        };
+        if id == r.id
+            || !table
+                .rows
+                .iter()
+                .any(|t| t.id == id && t.group.as_deref() == Some(group))
+        {
+            continue;
+        }
+        let theirs: Vec<String> = names(old, "packages")
+            .into_iter()
+            .chain(names(old, "nonfree"))
+            .chain(names(old, "simurvan"))
+            .filter(|p| !ours.contains(p))
+            .collect();
+        if installed.is_empty() && !theirs.is_empty() {
+            return Some(format!(
+                "{}: it would replace row {id}, and pacman's local database lists no package, so whether {id}'s packages ({}) are still installed cannot be told; nothing is queued",
+                r.reason,
+                theirs.join(", ")
+            ));
+        }
+        let stays: Vec<String> = theirs
+            .into_iter()
+            .filter(|p| installed.contains(p))
+            .collect();
+        if !stays.is_empty() {
+            return Some(format!(
+                "{}: it would replace row {id}, whose packages are still installed ({}), and only one row of {group} can be; nothing is queued. Remove them (sudo pacman -Rs {}) and restart: the next boot queues this row for the first boot with a network",
+                r.reason,
+                stays.join(", "),
+                stays.join(" ")
+            ));
+        }
+    }
+    None
+}
+
+/// `plan` (made now, by `table`) against the install's `record`, with
+/// `installed` the names in pacman's local database now.
 ///
 /// # Errors
 ///
 /// When the record is not one the install wrote (no `rows`).
-pub fn compare(table: &Table, plan: &Plan, record: &serde_json::Value) -> Result<Found, String> {
+pub fn compare(
+    table: &Table,
+    plan: &Plan,
+    record: &serde_json::Value,
+    installed: &BTreeSet<String>,
+) -> Result<Found, String> {
     let known = known(record)?;
     let mut found = Found::default();
     let fired: BTreeSet<&str> = plan.fired.iter().map(|f| f.row.as_str()).collect();
@@ -174,6 +257,10 @@ pub fn compare(table: &Table, plan: &Plan, record: &serde_json::Value) -> Result
             if let Some(n) = &r.note {
                 found.notes.push((r.id.clone(), n.clone()));
             }
+            continue;
+        }
+        if let Some(why) = displaced_by(table, r, record, installed) {
+            found.notes.push((r.id.clone(), why));
             continue;
         }
         if r.simurvan.is_empty() {
@@ -311,7 +398,7 @@ mod tests {
         ] {
             let p = plan_of(f);
             let rec = record_of(p.clone());
-            let found = compare(&table(), &p, &rec);
+            let found = compare(&table(), &p, &rec, &BTreeSet::new());
             assert_eq!(found, Ok(Found::default()), "{f}");
             let found = found.unwrap_or_default();
             assert!(!found.changes(), "{f}");
@@ -343,11 +430,99 @@ mod tests {
             assert!(crate::fake::machine(t.path(), &fixture).is_ok());
             let p = plan(t.path(), "x86_64").unwrap_or_default();
             assert_eq!(
-                compare(&table(), &p, &installed),
+                compare(&table(), &p, &installed, &BTreeSet::new()),
                 Ok(Found::default()),
                 "{gpu}"
             );
         }
+    }
+
+    /// Audit IM-07: a Pascal card swapped for a Turing one. Only one
+    /// NVIDIA driver can be installed (`nvidia-driver` is exclusive, and
+    /// nvidia-utils conflicts with nvidia-580xx-utils); `update --add`
+    /// cannot remove the old one, so the new row is never queued for the
+    /// first boot with a network beside it: it waits, saying which
+    /// packages must go first.
+    #[test]
+    fn a_swapped_nvidia_gpu_never_queues_a_second_driver_beside_the_first() {
+        let rec = record_of(plan_of("desktop-nvidia-pascal.txt"));
+        let swapped = crate::fake::fixture("desktop-nvidia-pascal.txt").replace(
+            "pci 0000:01:00.0 0300 10de:1b80 nouveau",
+            "pci 0000:01:00.0 0300 10de:2504 nouveau",
+        );
+        assert!(swapped.contains("10de:2504"));
+        let t = tempfile::tempdir().expect("temp dir");
+        assert!(crate::fake::machine(t.path(), &swapped).is_ok());
+        let now = plan(t.path(), "x86_64").unwrap_or_default();
+        let have = set(&["nvidia-580xx", "nvidia-580xx-utils", "libva-nvidia-driver"]);
+        let found = compare(&table(), &now, &rec, &have).unwrap_or_default();
+        assert!(
+            found
+                .gone
+                .iter()
+                .any(|g| g == "nvidia-maxwell-pascal-volta"),
+            "{found:?}"
+        );
+        assert!(
+            !found
+                .added
+                .iter()
+                .any(|o| o.row == "nvidia-turing-and-newer" && o.later),
+            "queued beside the 580 driver: {found:?}"
+        );
+        assert!(
+            !found.waiting(&have).iter().any(|p| p == "nvidia-utils"),
+            "{found:?}"
+        );
+        let text = found.render(&have);
+        assert!(
+            text.contains("nvidia-turing-and-newer")
+                && text.contains("nvidia-580xx, nvidia-580xx-utils"),
+            "{text}"
+        );
+    }
+
+    /// Audit IM-07: pacman's database that cannot be read (an empty list
+    /// of installed names) is no proof the old driver is gone: nothing is
+    /// queued, and the note says why. Once the 580 packages are really
+    /// gone, the Turing row is queued like any new hardware.
+    #[test]
+    fn a_swapped_nvidia_gpu_waits_when_the_installed_packages_cannot_be_read() {
+        let rec = record_of(plan_of("desktop-nvidia-pascal.txt"));
+        let swapped = crate::fake::fixture("desktop-nvidia-pascal.txt").replace(
+            "pci 0000:01:00.0 0300 10de:1b80 nouveau",
+            "pci 0000:01:00.0 0300 10de:2504 nouveau",
+        );
+        let t = tempfile::tempdir().expect("temp dir");
+        assert!(crate::fake::machine(t.path(), &swapped).is_ok());
+        let now = plan(t.path(), "x86_64").unwrap_or_default();
+        let found = compare(&table(), &now, &rec, &BTreeSet::new()).unwrap_or_default();
+        assert!(
+            !found
+                .added
+                .iter()
+                .any(|o| o.row == "nvidia-turing-and-newer"),
+            "queued without knowing what is installed: {found:?}"
+        );
+        assert!(
+            found
+                .notes
+                .iter()
+                .any(|(r, why)| r == "nvidia-turing-and-newer"
+                    && why.contains("cannot be told")
+                    && why.contains("nvidia-580xx")),
+            "{found:?}"
+        );
+        // The old driver removed: queued for the first boot with a network.
+        let have = set(&["linux", "pacman"]);
+        let found = compare(&table(), &now, &rec, &have).unwrap_or_default();
+        assert!(
+            found
+                .added
+                .iter()
+                .any(|o| o.row == "nvidia-turing-and-newer" && o.later),
+            "{found:?}"
+        );
     }
 
     #[test]
@@ -360,7 +535,7 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         assert!(crate::fake::machine(t.path(), &fixture).is_ok());
         let now = plan(t.path(), "x86_64").unwrap_or_default();
-        let found = compare(&table(), &now, &rec).unwrap_or_default();
+        let found = compare(&table(), &now, &rec, &BTreeSet::new()).unwrap_or_default();
         let ids: Vec<&str> = found.added.iter().map(|o| o.row.as_str()).collect();
         assert_eq!(ids, ["nvidia-turing-and-newer", "nvidia-hybrid"]);
         let nv = &found.added[0];
@@ -423,7 +598,10 @@ mod tests {
         assert_eq!(later, ["nvidia-turing-and-newer", "nvidia-hybrid"]);
 
         // The next boot: recorded once, never again.
-        assert_eq!(compare(&table(), &now, &rec), Ok(Found::default()));
+        assert_eq!(
+            compare(&table(), &now, &rec, &BTreeSet::new()),
+            Ok(Found::default())
+        );
     }
 
     #[test]
@@ -481,7 +659,7 @@ mod tests {
         if let Some(rows) = rec["rows"].as_array_mut() {
             rows.retain(|r| r["row"] != "nvidia-maxwell-pascal-volta");
         }
-        let found = compare(&table(), &p, &rec).unwrap_or_default();
+        let found = compare(&table(), &p, &rec, &BTreeSet::new()).unwrap_or_default();
         assert_eq!(found.added.len(), 1, "{found:?}");
         let o = &found.added[0];
         assert_eq!(o.row, "nvidia-maxwell-pascal-volta");
@@ -501,7 +679,7 @@ mod tests {
                 r.simurvan = std::mem::take(&mut r.nonfree);
             }
         }
-        let found = compare(&t, &p, &rec).unwrap_or_default();
+        let found = compare(&t, &p, &rec, &BTreeSet::new()).unwrap_or_default();
         assert_eq!(found.added.len(), 1, "{found:?}");
         let o = &found.added[0];
         assert!(!o.later && o.status == "pending", "{o:?}");
@@ -522,7 +700,7 @@ mod tests {
         // Installed on the Tiger Lake laptop; the disk moved to a Surface.
         let rec = record_of(plan_of("laptop-intel-gen12.txt"));
         let p = plan_of("surface-laptop-3.txt");
-        let found = compare(&table(), &p, &rec).unwrap_or_default();
+        let found = compare(&table(), &p, &rec, &BTreeSet::new()).unwrap_or_default();
         assert!(
             found.notes.iter().any(|(r, _)| r == "microsoft-surface"),
             "{found:?}"
@@ -537,7 +715,7 @@ mod tests {
         // Hardware taken out: the Turing laptop's NVIDIA GPU removed.
         let rec = record_of(plan_of("laptop-intel-nvidia-turing.txt"));
         let p = plan_of("laptop-intel-gen12.txt");
-        let found = compare(&table(), &p, &rec).unwrap_or_default();
+        let found = compare(&table(), &p, &rec, &BTreeSet::new()).unwrap_or_default();
         assert!(
             found.gone.iter().any(|r| r == "nvidia-turing-and-newer"),
             "{found:?}"
@@ -550,7 +728,15 @@ mod tests {
     #[test]
     fn a_record_without_rows_is_refused_and_installed_reads_pacman() {
         let p = plan_for(&table(), &crate::hardware_plan::Facts::default());
-        assert!(compare(&table(), &p, &serde_json::json!({"format": 4})).is_err());
+        assert!(
+            compare(
+                &table(),
+                &p,
+                &serde_json::json!({"format": 4}),
+                &BTreeSet::new()
+            )
+            .is_err()
+        );
         let mut v = serde_json::json!("x");
         assert!(merge(&mut v, &Found::default(), 0).is_err());
 

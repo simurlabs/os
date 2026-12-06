@@ -1868,7 +1868,7 @@ vendor = 0x046d
             }
             // Found at boot (ADR 0046) on a machine installed without it.
             let mut record = serde_json::json!({"format": FORMAT, "rows": [], "later": []});
-            let found = crate::hardware_boot::compare(&t, &plan, &record);
+            let found = crate::hardware_boot::compare(&t, &plan, &record, &BTreeSet::new());
             assert!(found.is_ok(), "{found:?}");
             let found = found.unwrap_or_default();
             assert!(crate::hardware_boot::merge(&mut record, &found, 1).is_ok());

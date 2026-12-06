@@ -67,3 +67,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0056](0056-a-text-login-gives-a-shell.md) | A text login gives a shell: nothing on tty1 starts the desktop that just failed | proposed (2026-12-06); audit fix SH-H1 |
 | [0057](0057-a-failed-kernel-is-never-tried-twice.md) | A kernel whose trial failed is never tried again, and its verdict never waits on the Limine binary | proposed (2026-12-06); audit fix SYS-01, SYS-02 |
 | [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) | A refused boot entry never stops the install, and the hardware report names the NVIDIA driver the plan gives | accepted (2026-12-06, Saman); audit fix IM-01, IM-02; supersedes 0031 decision 4 |
+| [0065](0065-a-swapped-gpus-driver-waits-for-the-old-one-to-go.md) | A swapped GPU's driver waits until the old driver is gone | accepted (2026-12-06, Saman); audit fix IM-07; amends 0046 decision 2 |
