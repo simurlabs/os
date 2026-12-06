@@ -211,12 +211,16 @@ fn tempfile_in(dir: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::{Helpers, Host, read_with, write_atomic};
     use crate::exec::fake::Script;
 
     #[test]
     fn fast_reads_start_no_processes() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = Host {
             root: t.path().to_owned(),
             // No expected calls: any helper program would fail the test.
@@ -235,7 +239,7 @@ mod tests {
 
     #[test]
     fn write_atomic_replaces_and_leaves_no_temp_files() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let p = t.path().join("a/b/state");
         assert!(write_atomic(&p, b"one\n").is_ok());
         assert!(write_atomic(&p, b"two\n").is_ok());
@@ -248,7 +252,7 @@ mod tests {
 
     #[test]
     fn write_atomic_cleans_up_when_rename_fails() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         // The target is a non-empty directory, so the rename must fail.
         let p = t.path().join("target");
         assert!(std::fs::create_dir_all(p.join("x")).is_ok());

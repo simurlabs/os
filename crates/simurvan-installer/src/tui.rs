@@ -3233,6 +3233,10 @@ pub fn render_text(app: &App, w: u16, h: u16) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crossterm::event::KeyEventState;
     use std::path::Path;
@@ -3313,7 +3317,7 @@ mod tests {
 
     #[test]
     fn the_whole_flow_is_lists_and_a_few_typed_fields() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         assert_eq!(a.disk, 1, "the USB stick is not preselected");
         assert!(a.key(key(KeyCode::Enter)).is_none());
@@ -3426,7 +3430,7 @@ mod tests {
 
     #[test]
     fn this_computer_says_what_the_install_adds_for_the_hardware_and_why() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = app(t.path());
         a.set_hardware(sample_report());
         a.screen = Screen::Machine;
@@ -3455,7 +3459,7 @@ mod tests {
 
     #[test]
     fn a_keyboard_that_cannot_unlock_the_disk_preselects_no_encryption() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = app(t.path());
         a.disk = 1;
         a.set_hardware(sample_report());
@@ -3496,7 +3500,7 @@ mod tests {
 
     #[test]
     fn a_medium_that_did_not_prove_itself_never_starts_the_install() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let bad = Verdict::Bad {
             file: medium::ROOT_IMAGE.into(),
             detail: "is not as built (its SHA-256 differs)".into(),
@@ -3548,7 +3552,7 @@ mod tests {
 
     #[test]
     fn the_first_screen_shows_the_medium_check() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = app(t.path());
         let _ = a.set_medium(Verdict::Checking { done: 1, total: 4 });
         assert!(render_text(&a, 100, 34).contains("checking the install medium: 25%"));
@@ -3561,7 +3565,7 @@ mod tests {
 
     #[test]
     fn free_space_is_offered_first_when_the_disk_has_room() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.disks[1].table = disks::parse_table(
             r#"{"partitiontable":{"label":"gpt","firstlba":34,"lastlba":83886046,"sectorsize":512,"partitions":[{"node":"/dev/vda1","start":2048,"size":20971520,"name":"Windows"}]}}"#,
@@ -3583,7 +3587,7 @@ mod tests {
 
     #[test]
     fn a_search_that_matches_nothing_cannot_be_taken() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::Region;
         typ(&mut a, "atlantis");
@@ -3605,7 +3609,7 @@ mod tests {
 
     #[test]
     fn done_moves_the_name_then_waits_for_enter() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
@@ -3621,7 +3625,7 @@ mod tests {
 
     #[test]
     fn wide_screens_put_the_steps_in_a_rail_beside_the_card() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::How;
         let wide = render_text(&a, 160, 50);
@@ -3642,7 +3646,7 @@ mod tests {
 
     #[test]
     fn the_stepper_checks_what_is_done_and_lights_where_it_is() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::How;
         let line: String = stepper(&a, 110)
@@ -3680,7 +3684,7 @@ mod tests {
 
     #[test]
     fn enter_shows_and_hides_what_each_step_is_doing() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::Installing;
         a.event(&Event::Start(0, steps::STEPS[0]));
@@ -3716,7 +3720,7 @@ mod tests {
 
     #[test]
     fn the_details_keep_the_newest_lines_and_a_new_step_starts_clean() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::Installing;
         a.event(&Event::Start(6, steps::STEPS[6]));
@@ -3735,7 +3739,7 @@ mod tests {
 
     #[test]
     fn a_stopped_install_shows_its_last_lines() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.event(&Event::Start(6, steps::STEPS[6]));
         a.event(&Event::Detail("$ pacstrap -K /mnt base".into()));
@@ -3758,7 +3762,7 @@ mod tests {
 
     #[test]
     fn a_stopped_install_says_what_changed() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.step = Some(0);
         assert!(a.what_changed().starts_with("Nothing"));
@@ -3768,7 +3772,7 @@ mod tests {
 
     #[test]
     fn a_stop_in_the_hardware_report_holds_the_install_back() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.hardware = Report::parse(concat!(
             "ok\tfirmware\tUEFI\n",
@@ -3812,7 +3816,7 @@ mod tests {
 
     #[test]
     fn a_keyboard_that_cannot_be_loaded_is_not_taken() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.loadkeys = |m| Err(format!("{m}: no such keymap"));
         a.screen = Screen::Keyboard;
@@ -3831,7 +3835,7 @@ mod tests {
 
     #[test]
     fn done_asks_for_the_stick_only_once_the_disk_is_let_go_of() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
@@ -3848,7 +3852,7 @@ mod tests {
 
     #[test]
     fn every_screen_draws_at_console_sizes() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = app(t.path());
         a.set_regions(zones(), vec!["us".into()]);
         a.ways = vec![Install::Disk];
@@ -4026,7 +4030,7 @@ mod tests {
 
     #[test]
     fn the_host_name_follows_the_user_name_until_it_is_typed() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.model = "XPS 13 9310".into();
         a.screen = Screen::You;
@@ -4048,7 +4052,7 @@ mod tests {
 
     #[test]
     fn a_short_password_is_warned_about_once_and_kept_on_a_second_enter() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::You;
         a.you_field = 2;
@@ -4073,7 +4077,7 @@ mod tests {
 
     #[test]
     fn a_low_battery_waits_for_the_charger_at_the_confirmation() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.power = || {
             Some(hardware::Power {
@@ -4108,7 +4112,7 @@ mod tests {
 
     #[test]
     fn done_shows_the_recovery_key_only_after_a_good_install() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
@@ -4165,7 +4169,7 @@ mod tests {
         assert_eq!(grids.len(), 1);
         assert_eq!(grids[0].decode().map(|(_, s)| s).ok().as_deref(), Some(k));
         // On a tall screen it is shown; on a short one only the text.
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
@@ -4208,7 +4212,7 @@ mod tests {
 
     #[test]
     fn r_on_welcome_repairs_an_installed_system_and_asks_before_going_back() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         let m = Machine {
             root: t.path().to_owned(),
@@ -4296,7 +4300,7 @@ mod tests {
 
     #[test]
     fn done_waits_for_the_recovery_keys_last_group_typed_back() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
@@ -4329,7 +4333,7 @@ mod tests {
 
     #[test]
     fn a_us_keyboard_on_a_local_time_clock_in_iran_selects_tehran() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.rtc_offset = || Some(210);
         a.map.sel = 0; // us
@@ -4343,7 +4347,7 @@ mod tests {
 
     #[test]
     fn a_zone_chosen_by_hand_is_not_guessed_over() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.rtc_offset = || Some(210);
         a.screen = Screen::Region;
@@ -4387,7 +4391,7 @@ mod tests {
 
     #[test]
     fn w_on_welcome_joins_wifi_with_a_passphrase_kept_for_the_new_system() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         let m = Machine {
             root: t.path().to_owned(),

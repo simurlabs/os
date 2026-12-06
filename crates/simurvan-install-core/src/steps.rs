@@ -3156,6 +3156,10 @@ mod tests {
     clippy::many_single_char_names,
     reason = "t, c, m, s, r as in the other tests"
 )]
+#[allow(
+    clippy::expect_used,
+    reason = "a test fails loudly when its temp dir or fixture cannot be made"
+)]
 mod install_tests {
     use super::*;
 
@@ -3164,7 +3168,7 @@ mod install_tests {
 
     #[test]
     fn an_image_without_the_keyboards_modules_stops_the_install() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let boot = t.path().join("mnt/boot");
         assert!(std::fs::create_dir_all(&boot).is_ok());
         for f in [
@@ -3222,7 +3226,7 @@ mod install_tests {
 
     #[test]
     fn the_encrypted_root_is_tuned_by_what_the_disk_is() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
@@ -3256,7 +3260,7 @@ mod install_tests {
     #[test]
     fn a_refused_boot_entry_is_a_note_alone_and_beside_another_system() {
         // No firmware variables: nothing can be read back, so it is refused.
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default().lenient(),
@@ -3435,7 +3439,7 @@ mod install_tests {
 
     #[test]
     fn wifi_joined_on_the_iso_becomes_networkmanager_keyfiles() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let d = t.path();
         let w = |f: &str, v: &str| assert!(std::fs::write(d.join(f), v).is_ok());
         w("Home.psk", "[Security]\nPassphrase=correct horse\n");
@@ -3529,13 +3533,13 @@ mod install_tests {
 
     #[test]
     fn the_live_shutdown_ramfs_list_is_put_back_after_the_install_whatever_its_result() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
         };
         let p = t.path().join("run/initramfs/mkinitcpio-shutdown.conf");
-        let Some(d) = p.parent() else { return };
+        let d = p.parent().expect("parent dir");
         assert!(std::fs::create_dir_all(d).is_ok());
         assert!(std::fs::write(&p, "HOOKS=(sd-shutdown)\n").is_ok());
         let append = || {
@@ -3573,14 +3577,14 @@ mod install_tests {
             Some("state=unavailable\ndetail=no medium\n"),
             None,
         ] {
-            let Ok(t) = tempfile::tempdir() else { return };
+            let t = tempfile::tempdir().expect("temp dir");
             setup(t.path());
             let v = t.path().join("run/simurvan/medium");
             match state {
                 Some(s) => assert!(std::fs::write(&v, s).is_ok()),
                 None => assert!(std::fs::remove_file(&v).is_ok()),
             }
-            let Some(c) = confirmed() else { return };
+            let c = confirmed().expect("fixture plan");
             let m = Machine {
                 root: t.path().to_owned(),
                 exec: Script::default(),
@@ -3593,11 +3597,9 @@ mod install_tests {
 
     #[test]
     fn a_keyboard_without_a_graphical_layout_touches_no_disk() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed_with(|a| a.keymap = "fr".into()) else {
-            return;
-        };
+        let c = confirmed_with(|a| a.keymap = "fr".into()).expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
@@ -3609,11 +3611,9 @@ mod install_tests {
         );
         assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
         // A keyboard the table knows installs with its own layout.
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed_with(|a| a.keymap = "de-latin1".into()) else {
-            return;
-        };
+        let c = confirmed_with(|a| a.keymap = "de-latin1".into()).expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: script(),
@@ -3637,10 +3637,10 @@ mod install_tests {
                 "disk /dev/vda: the disk reports that it is failing",
             ),
         ] {
-            let Ok(t) = tempfile::tempdir() else { return };
+            let t = tempfile::tempdir().expect("temp dir");
             setup(t.path());
             assert!(std::fs::write(t.path().join("run/simurvan/hardware.txt"), report).is_ok());
-            let Some(c) = confirmed() else { return };
+            let c = confirmed().expect("fixture plan");
             let m = Machine {
                 root: t.path().to_owned(),
                 exec: Script::default(),
@@ -3653,7 +3653,7 @@ mod install_tests {
             assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
         }
         // Another disk's failure does not stop an install to this one.
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         let other = "stop\tdisk /dev/sdb\tfailing\tanother disk\n";
         assert!(std::fs::write(t.path().join("run/simurvan/hardware.txt"), other).is_ok());
@@ -3661,7 +3661,7 @@ mod install_tests {
             root: t.path().to_owned(),
             exec: script(),
         };
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let r = install(&m, &Env::default(), &c, &mut |_| {});
         assert!(r.is_ok(), "{r:?}");
         let rec = std::fs::read_to_string(t.path().join("mnt/var/log/simurvan/hardware.txt"))
@@ -3709,9 +3709,7 @@ mod install_tests {
     /// file is only in the live image's own mount. The commands run.
     #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
     fn image_install(view: bool) -> Vec<String> {
-        let Ok(t) = tempfile::tempdir() else {
-            return Vec::new();
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         let fw = vec![3u8; 20000];
         let live_fw = t.path().join(if view {
@@ -3755,9 +3753,7 @@ mod install_tests {
         let key = t.path().join("usr/local/share/simurvan/medium/key.gpg");
         assert!(std::fs::create_dir_all(key.parent().unwrap_or(t.path())).is_ok());
         assert!(std::fs::write(&key, b"key").is_ok());
-        let Some(c) = confirmed() else {
-            return Vec::new();
-        };
+        let c = confirmed().expect("fixture plan");
         let mut exec = script().ok(
             "gpgv",
             "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
@@ -3864,7 +3860,7 @@ mod install_tests {
     /// An image that is not as built stops the install before step 6.
     #[test]
     fn a_changed_image_stops_the_install() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         let mnt = t.path().join("run/archiso/bootmnt");
         let put = |rel: &str, b: &[u8]| {
@@ -3883,7 +3879,7 @@ mod install_tests {
         let key = t.path().join("usr/local/share/simurvan/medium/key.gpg");
         assert!(std::fs::create_dir_all(key.parent().unwrap_or(t.path())).is_ok());
         assert!(std::fs::write(&key, b"key").is_ok());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: script().ok(
@@ -3901,7 +3897,7 @@ mod install_tests {
 
     #[test]
     fn a_build_the_image_holds_is_known_by_its_local_database_entry() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let db = t.path().join("var/lib/pacman/local/hyprland-0.57.2-2.1");
         assert!(std::fs::create_dir_all(&db).is_ok());
         assert!(std::fs::write(db.join("desc"), "%NAME%\nhyprland\n").is_ok());
@@ -3926,9 +3922,9 @@ mod install_tests {
         // ADR 0039: files are not synced one by one; one sync comes before
         // the mark, so a power cut never leaves a marked install that is
         // not all on the disk.
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let marker = t.path().join("mnt/var/lib/simurvan/installed");
         let seen_at_sync = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let (s, mk) = (seen_at_sync.clone(), marker.clone());
@@ -3966,14 +3962,7 @@ mod install_tests {
         Vec<Event>,
         serde_json::Value,
     ) {
-        let Ok(t) = tempfile::tempdir() else {
-            return (
-                tempfile::TempDir::new().unwrap_or_else(|_| std::process::abort()),
-                Vec::new(),
-                Vec::new(),
-                serde_json::Value::Null,
-            );
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         hardware_install_in(t, fixture, exec, names)
     }
 
@@ -4003,9 +3992,7 @@ mod install_tests {
                 assert!(std::fs::write(f, "[Unit]\n").is_ok());
             }
         }
-        let Some(c) = confirmed() else {
-            return (t, Vec::new(), Vec::new(), serde_json::Value::Null);
-        };
+        let c = confirmed().expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: crate::firmware::keeps(t.path(), exec, OWN_ESP),
@@ -4126,7 +4113,7 @@ mod install_tests {
 
     #[test]
     fn an_offline_install_takes_the_drivers_from_the_cache_and_leaves_nvidia_for_the_first_boot() {
-        let Some((t, seen, events, v)) = cache_install(
+        let (t, seen, events, v) = cache_install(
             |root| {
                 let root = root.to_owned();
                 script()
@@ -4136,9 +4123,8 @@ mod install_tests {
             },
             &["intel-ucode", "amd-ucode"],
             false,
-        ) else {
-            return;
-        };
+        )
+        .expect("test fixture");
         let u = seen.iter().find(|c| c.starts_with(FROM_CACHE));
         assert_eq!(
             u.map(|c| c.trim_start_matches(FROM_CACHE)),
@@ -4206,7 +4192,7 @@ mod install_tests {
     fn a_failed_cache_install_leaves_the_base_system_whole_and_the_rows_for_the_first_boot() {
         // pacman refuses (a signature, a file): the image is installed as
         // it is, every row with packages waits for the network.
-        let Some((_t, seen, events, v)) = cache_install(
+        let (_t, seen, events, v) = cache_install(
             |_| {
                 script()
                     .ok("gpgv", VALIDSIG)
@@ -4215,9 +4201,8 @@ mod install_tests {
             },
             &["intel-ucode", "amd-ucode"],
             false,
-        ) else {
-            return;
-        };
+        )
+        .expect("test fixture");
         assert!(seen.iter().any(|c| c.starts_with(FROM_CACHE)));
         assert!(
             v["rows"].as_array().is_some_and(|r| r
@@ -4255,13 +4240,12 @@ mod install_tests {
 
     #[test]
     fn a_cache_file_not_as_built_is_never_installed() {
-        let Some((t, seen, _events, v)) = cache_install(
+        let (t, seen, _events, v) = cache_install(
             |_| script().ok("gpgv", VALIDSIG).ok("gpgv", VALIDSIG),
             &["intel-ucode", "amd-ucode"],
             true,
-        ) else {
-            return;
-        };
+        )
+        .expect("test fixture");
         assert!(!seen.iter().any(|c| c.starts_with(FROM_CACHE)), "{seen:?}");
         assert!(
             !t.path()
@@ -4281,13 +4265,12 @@ mod install_tests {
     fn a_medium_whose_signature_fails_installs_nothing_from_its_cache() {
         // The image's own check passes; the cache's check of the same
         // manifest does not (gpgv answers nothing): the rows wait.
-        let Some((_t, seen, _events, v)) = cache_install(
+        let (_t, seen, _events, v) = cache_install(
             |_| script().ok("gpgv", VALIDSIG),
             &["intel-ucode", "amd-ucode"],
             false,
-        ) else {
-            return;
-        };
+        )
+        .expect("test fixture");
         assert!(!seen.iter().any(|c| c.starts_with(FROM_CACHE)), "{seen:?}");
         assert!(
             v["rows"][3]["why"]
@@ -4536,7 +4519,7 @@ mod install_tests {
     ) {
         // hardware_install makes its own root; the live pacman.conf and the
         // effects need it before the run, so the script is made from it.
-        let holder = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+        let holder = tempfile::tempdir().expect("temp dir");
         let script = exec(holder.path());
         let (t, seen, events, v) =
             hardware_install_in(holder, "desktop-nvidia-pascal.txt", script, names);
@@ -4785,9 +4768,9 @@ mod install_tests {
     fn a_whole_disk_install_takes_its_finished_names_last() {
         // ADR 0054: made with the unfinished names, renamed last of all,
         // after the factory snapshot.
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: crate::firmware::keeps(t.path(), script(), OWN_ESP),
@@ -4821,9 +4804,9 @@ mod install_tests {
 
     #[test]
     fn a_whole_install_runs_every_step_in_order_and_leaves_a_verified_limine_setup() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: crate::firmware::keeps(t.path(), script(), OWN_ESP),
@@ -5208,10 +5191,10 @@ mod install_tests {
             matches!(&p, Ok(p) if matches!(&p.target, Target::Free { reclaim, esp: 5, root: 6, .. } if reclaim == &[5])),
             "{p:?}"
         );
-        let Ok(c) = p.and_then(|p| p.confirm("/dev/nvme0n1")) else {
-            return;
-        };
-        let Ok(t) = tempfile::tempdir() else { return };
+        let c = p
+            .and_then(|p| p.confirm("/dev/nvme0n1"))
+            .expect("fixture plan");
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         let m = Machine {
             root: t.path().to_owned(),
@@ -5318,9 +5301,9 @@ mod install_tests {
 
     #[test]
     fn a_failing_step_stops_the_install_and_names_the_step() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: script().fail(
@@ -5344,9 +5327,9 @@ mod install_tests {
     /// steps, then `installed`, and goes into the new system.
     #[test]
     fn the_journal_is_the_whole_line_of_steps_and_is_kept() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: script(),
@@ -5375,9 +5358,9 @@ mod install_tests {
     /// A failed step is the journal's last line, naming the step.
     #[test]
     fn a_failed_step_ends_the_journal() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: script().fail("pacstrap", "No space left on device"),
@@ -5394,7 +5377,7 @@ mod install_tests {
     /// A refused medium is one `refused` line and nothing else.
     #[test]
     fn a_refused_install_is_one_line() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         assert!(
             std::fs::write(
@@ -5403,7 +5386,7 @@ mod install_tests {
             )
             .is_ok()
         );
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
@@ -5419,9 +5402,9 @@ mod install_tests {
 
     #[test]
     fn a_lost_mount_stops_the_install_before_it_writes_into_the_live_system() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         // Steps 5 and 6 find the target; then its EFI partition is gone.
         let s = mounted(Script::default(), 2, "/dev/vda2", "/dev/vda1").ok(
             "findmnt -n -l -o TARGET,SOURCE",
@@ -5467,9 +5450,9 @@ mod install_tests {
 
     #[test]
     fn a_download_failure_stops_before_anything_is_installed() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: script().fail(
@@ -5484,9 +5467,9 @@ mod install_tests {
 
     #[test]
     fn a_disk_that_does_not_show_two_partitions_stops_before_formatting() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let s = Script::default()
             .ok("bsdtar -xOf", "Server = https://a/$repo\n")
             .ok("lsblk -n -l -p -o PATH,TYPE /dev/vda", "/dev/vda disk\n")
@@ -5502,9 +5485,9 @@ mod install_tests {
 
     #[test]
     fn leftovers_of_an_interrupted_run_are_released_and_a_held_disk_refused() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let s = Script::default()
             .ok("bsdtar -xOf", "Server = https://a/$repo\n")
             .fail("umount -R /mnt", "target is busy")
@@ -5539,9 +5522,9 @@ mod install_tests {
 
     #[test]
     fn the_machine_layer_is_written_before_the_users_first_files() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        let Some(c) = confirmed() else { return };
+        let c = confirmed().expect("fixture plan");
         let m = Machine {
             root: t.path().to_owned(),
             exec: script(),

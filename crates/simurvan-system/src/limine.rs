@@ -1797,6 +1797,10 @@ pub fn entry_files(esp: &Path) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
 
@@ -1840,7 +1844,7 @@ mod tests {
 
     #[test]
     fn the_four_parts_of_limine_state_are_read_separately() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mm = m(t.path(), Script::default());
         // Nothing at all: not UEFI, nothing installed, unreadable entries.
         assert_eq!(
@@ -1920,7 +1924,7 @@ mod tests {
 
     #[test]
     fn malformed_firmware_entries_are_skipped_not_misread() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mm = m(t.path(), Script::default());
         let good = load_option_bytes("Simurvan", PART, "\\EFI\\simurvan\\BOOTX64.EFI");
         // Cut inside the device path, a zero-length node, a name that is not Boot####.
@@ -2053,7 +2057,7 @@ mod tests {
 
     #[test]
     fn problems_cover_the_wallpaper_and_other_systems() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let esp = esp_with_kernel(t.path());
         let mut c = standard(&files(), "quiet").with_look();
         c.entries.truncate(1);
@@ -2077,7 +2081,7 @@ mod tests {
 
     #[test]
     fn other_systems_are_found_on_every_esp_but_simurvans_and_nothing_is_written() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mk = |rel: &str| {
             let p = t.path().join(rel);
             if let Some(d) = p.parent() {
@@ -2166,7 +2170,7 @@ mod tests {
 
     #[test]
     fn problems_name_missing_and_empty_files_and_bad_titles() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let esp = esp_with_kernel(t.path());
         let mut c = standard(&files(), "quiet");
         // The slots are empty: those entries name missing files.
@@ -2202,7 +2206,7 @@ mod tests {
 
     #[test]
     fn write_config_checks_keeps_prev_and_reads_back() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let esp = esp_with_kernel(t.path());
         let mm = m(t.path(), Script::default());
         let full = standard(&files(), "quiet");
@@ -2224,7 +2228,7 @@ mod tests {
 
     #[test]
     fn a_failed_config_write_leaves_the_current_one() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let esp = esp_with_kernel(t.path());
         let mm = m(t.path(), Script::default());
         let mut one = standard(&files(), "quiet");
@@ -2243,7 +2247,7 @@ mod tests {
 
     #[test]
     fn efivars_round_trip_utf16_and_need_chattr_when_present() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let dir = t.path().join("sys/firmware/efi/efivars");
         assert!(std::fs::create_dir_all(&dir).is_ok());
         let f = dir.join(format!("LoaderEntryDefault-{LOADER_GUID}"));
@@ -2274,7 +2278,7 @@ mod tests {
 
     #[test]
     fn efivar_failures_are_reported() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let dir = t.path().join("sys/firmware/efi/efivars");
         assert!(std::fs::create_dir_all(&dir).is_ok());
         let mm = m(t.path(), Script::default());
@@ -2292,7 +2296,7 @@ mod tests {
 
     #[test]
     fn slots_fill_verify_and_detect_damage() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let esp = esp_with_kernel(t.path());
         assert!(slot_ok(&esp, SLOT_A).is_err());
         assert!(fill_slot(&esp, SLOT_A, &esp, &files()).is_ok());
@@ -2311,7 +2315,7 @@ mod tests {
 
     #[test]
     fn a_slot_cut_off_at_any_step_has_no_valid_manifest() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let esp = esp_with_kernel(t.path());
         assert!(fill_slot(&esp, SLOT_B, &esp, &files()).is_ok());
         // A new kernel: refilling is cut off at each step in turn.
@@ -2338,7 +2342,7 @@ mod tests {
 
     #[test]
     fn esp_check_names_each_problem() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let find = "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot";
         let df = "df -B1 --output=avail /boot";
         let ok = Script::default()
@@ -2383,7 +2387,7 @@ mod tests {
     }
     #[test]
     fn refresh_adds_the_look_and_a_windows_installed_later_and_keeps_the_entries() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let lsblk_none = r#"{"blockdevices":[{"path":"/dev/vda1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","fstype":"vfat","mountpoints":["/boot"]}]}"#;
         let lsblk_win = r#"{"blockdevices":[{"path":"/dev/vda1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","fstype":"vfat","mountpoints":["/boot"]},
             {"path":"/dev/vdb1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f","fstype":"vfat","mountpoints":[null]}]}"#;
@@ -2438,7 +2442,7 @@ mod tests {
 
     #[test]
     fn an_update_that_changes_the_kernel_ends_in_a_trial_then_a_blessing() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n900000000\n")
@@ -2488,7 +2492,7 @@ mod tests {
 
     #[test]
     fn a_trial_that_did_not_boot_leaves_the_previous_kernel_and_says_so() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n900000000\n")
@@ -2538,7 +2542,7 @@ mod tests {
 
     #[test]
     fn a_trial_armed_during_this_boot_is_judged_on_the_next_one() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n900000000\n")
@@ -2582,7 +2586,7 @@ mod tests {
 
     #[test]
     fn a_new_update_cancels_a_pending_trial_before_pacman_runs() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n900000000\n")
@@ -2623,7 +2627,7 @@ mod tests {
 
     #[test]
     fn after_a_failed_trial_the_slot_that_boots_stays_the_fallback() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n900000000\n")
@@ -2675,7 +2679,7 @@ mod tests {
 
     #[test]
     fn a_rollback_leaves_no_slot_default_and_no_trial() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n900000000\n")
@@ -2697,7 +2701,7 @@ mod tests {
 
     #[test]
     fn an_undone_update_simply_goes_back_to_the_current_entry() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n900000000\n")
@@ -2716,7 +2720,7 @@ mod tests {
 
     #[test]
     fn arm_refuses_a_full_or_missing_esp_and_changes_nothing() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n1000\n");
@@ -2736,7 +2740,7 @@ mod tests {
 
     #[test]
     fn health_lists_every_file_the_config_names() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let _mm = limine_machine(t.path(), Script::default());
         let f = entry_files(&t.path().join("boot"));
         assert!(f.contains(&(
@@ -2749,7 +2753,7 @@ mod tests {
 
     #[test]
     fn a_new_limine_goes_to_the_primary_copy_then_after_a_boot_through_it_to_the_removable_one() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n900000000\n");
@@ -2796,7 +2800,7 @@ mod tests {
 
     #[test]
     fn a_failed_primary_write_leaves_both_copies_bootable() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n900000000\n");
@@ -2827,7 +2831,7 @@ mod tests {
 
     #[test]
     fn loader_info_with_the_new_version_promotes_the_binary() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .out(FIND, "/dev/vda1 vfat rw\n")
             .out(DF, "Avail\n900000000\n");

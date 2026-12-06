@@ -699,6 +699,10 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
 
@@ -752,9 +756,7 @@ mod tests {
 
     #[test]
     fn a_medium_as_built_is_good() {
-        let Some((_t, m)) = machine(good_sig()) else {
-            return;
-        };
+        let (_t, m) = machine(good_sig()).expect("test fixture");
         let (v, steps) = run(&m);
         assert_eq!(
             v,
@@ -785,9 +787,7 @@ mod tests {
 
     #[test]
     fn one_changed_byte_is_bad_and_names_the_file() {
-        let Some((_t, m)) = machine(good_sig()) else {
-            return;
-        };
+        let (_t, m) = machine(good_sig()).expect("test fixture");
         let p = m.path(BOOTMNT).join(ROOT_IMAGE);
         let mut data = std::fs::read(&p).unwrap_or_default();
         if let Some(b) = data.get_mut(2 * BUF + 1) {
@@ -808,9 +808,7 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_bad_before_anything_is_read() {
-        let Some((_t, m)) = machine(good_sig()) else {
-            return;
-        };
+        let (_t, m) = machine(good_sig()).expect("test fixture");
         std::fs::remove_file(m.path(BOOTMNT).join("EFI/BOOT/BOOTx64.EFI")).ok();
         let (v, steps) = run(&m);
         assert_eq!(
@@ -826,7 +824,7 @@ mod tests {
     #[test]
     fn a_signature_gpgv_refuses_is_bad_and_nothing_is_hashed() {
         let s = Script::default().fail("gpgv", "BAD signature");
-        let Some((_t, m)) = machine(s) else { return };
+        let (_t, m) = machine(s).expect("test fixture");
         let (v, steps) = run(&m);
         assert!(
             matches!(&v, Verdict::Bad { file, .. } if file == MANIFEST),
@@ -842,27 +840,23 @@ mod tests {
             "gpgv",
             &format!("[GNUPG:] VALIDSIG {sub} 2026-11-30 1 0 4 0 22 10 00 {FPR}\n"),
         );
-        let Some((_t, m)) = machine(s) else { return };
+        let (_t, m) = machine(s).expect("test fixture");
         assert!(matches!(run(&m).0, Verdict::Good { key, .. } if key == FPR));
     }
 
     #[test]
     fn gpgv_without_a_valid_signature_line_is_bad() {
         let s = Script::default().ok("gpgv", "[GNUPG:] NEWSIG\n[GNUPG:] ERRSIG X\n");
-        let Some((_t, m)) = machine(s) else { return };
+        let (_t, m) = machine(s).expect("test fixture");
         assert!(matches!(run(&m).0, Verdict::Bad { .. }));
     }
 
     #[test]
     fn no_signature_or_no_key_is_bad_without_running_gpgv() {
-        let Some((_t, m)) = machine(Script::default()) else {
-            return;
-        };
+        let (_t, m) = machine(Script::default()).expect("test fixture");
         std::fs::remove_file(m.path(BOOTMNT).join(SIGNATURE)).ok();
         assert!(matches!(run(&m).0, Verdict::Bad { file, .. } if file == MANIFEST));
-        let Some((_t, m)) = machine(Script::default()) else {
-            return;
-        };
+        let (_t, m) = machine(Script::default()).expect("test fixture");
         std::fs::remove_file(m.path(KEYRING)).ok();
         assert!(matches!(run(&m).0, Verdict::Bad { file, .. } if file == MANIFEST));
         assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
@@ -870,9 +864,7 @@ mod tests {
 
     #[test]
     fn a_tampered_manifest_line_is_refused() {
-        let Some((_t, m)) = machine(good_sig()) else {
-            return;
-        };
+        let (_t, m) = machine(good_sig()).expect("test fixture");
         let p = m.path(BOOTMNT).join(MANIFEST);
         let t = std::fs::read_to_string(&p).unwrap_or_default();
         std::fs::write(&p, t.replace("EFI/BOOT", "../BOOT")).ok();
@@ -881,9 +873,7 @@ mod tests {
 
     #[test]
     fn the_root_image_is_checked_as_the_copy_in_ram() {
-        let Some((_t, m)) = machine(good_sig()) else {
-            return;
-        };
+        let (_t, m) = machine(good_sig()).expect("test fixture");
         // archiso copied the image to RAM and unmounted the medium; the
         // check mounts it again, read-only, from the command line's UUID.
         let med = m.path(BOOTMNT);
@@ -943,9 +933,7 @@ mod tests {
 
     #[test]
     fn no_medium_found_is_unavailable_and_blocks_the_install() {
-        let Some((_t, m)) = machine(Script::default()) else {
-            return;
-        };
+        let (_t, m) = machine(Script::default()).expect("test fixture");
         std::fs::remove_dir_all(m.path(BOOTMNT)).ok();
         let (v, _) = run(&m);
         assert!(matches!(v, Verdict::Unavailable { .. }), "{v:?}");
@@ -955,9 +943,7 @@ mod tests {
 
     #[test]
     fn off_on_the_command_line_skips_the_check() {
-        let Some((_t, m)) = machine(Script::default()) else {
-            return;
-        };
+        let (_t, m) = machine(Script::default()).expect("test fixture");
         write(
             &m.root,
             "proc/cmdline",
@@ -971,9 +957,7 @@ mod tests {
 
     #[test]
     fn device_follows_archisos_parameters() {
-        let Some(t) = tempfile::tempdir().ok() else {
-            return;
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         let m = Machine {
             root: r.to_path_buf(),
@@ -1026,9 +1010,7 @@ mod tests {
 
     #[test]
     fn the_manifest_leaves_out_itself_and_matches_sha256sum() {
-        let Some(t) = tempfile::tempdir().ok() else {
-            return;
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         write(r, ROOT_IMAGE, b"abc");
         write(r, MANIFEST, b"old");
@@ -1092,14 +1074,10 @@ mod tests {
 
     #[test]
     fn the_boot_information_table_xorriso_writes_is_good() {
-        let Some((v, _t)) = with_boot_image(|b| on_iso(b, 35)) else {
-            return;
-        };
+        let (v, _t) = with_boot_image(|b| on_iso(b, 35)).expect("test fixture");
         assert!(matches!(v, Verdict::Good { files: 4, .. }), "{v:?}");
         // The table syslinux's build left is not one xorriso wrote.
-        let Some((v, _t)) = with_boot_image(<[u8]>::to_vec) else {
-            return;
-        };
+        let (v, _t) = with_boot_image(<[u8]>::to_vec).expect("test fixture");
         assert!(
             matches!(&v, Verdict::Bad { detail, .. } if detail.contains("boot information table")),
             "{v:?}"
@@ -1161,9 +1139,7 @@ mod tests {
             ),
         ];
         for (want, f) in cases {
-            let Some((v, _t)) = with_boot_image(f) else {
-                return;
-            };
+            let (v, _t) = with_boot_image(f).expect("test fixture");
             match &v {
                 Verdict::Bad { file, detail } => {
                     assert_eq!(file, BOOT_INFO_TABLE_FILES[0]);
@@ -1176,9 +1152,7 @@ mod tests {
 
     #[test]
     fn a_boot_image_is_hashed_with_its_table_zeroed_and_nothing_else() {
-        let Some(t) = tempfile::tempdir().ok() else {
-            return;
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         write(t.path(), ROOT_IMAGE, b"abc");
         let root = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  arch/x86_64/airootfs.sfs\n";
         let built = built_boot_image();
@@ -1211,18 +1185,15 @@ mod tests {
 
     #[test]
     fn a_too_short_or_too_big_boot_image_is_bad() {
-        let Some((v, _t)) = with_boot_image(|_| vec![0u8; 20]) else {
-            return;
-        };
+        let (v, _t) = with_boot_image(|_| vec![0u8; 20]).expect("test fixture");
         assert!(
             matches!(&v, Verdict::Bad { detail, .. } if detail.contains("too short")),
             "{v:?}"
         );
-        let Some((v, _t)) = with_boot_image(|_| {
+        let (v, _t) = with_boot_image(|_| {
             vec![0u8; usize::try_from(BOOT_IMAGE_MAX + 1).unwrap_or(usize::MAX)]
-        }) else {
-            return;
-        };
+        })
+        .expect("test fixture");
         assert!(
             matches!(&v, Verdict::Bad { detail, .. } if detail.contains("too big")),
             "{v:?}"
@@ -1267,9 +1238,7 @@ mod tests {
 
     #[test]
     fn a_check_that_never_starts_is_unavailable_after_the_grace() {
-        let Some(t) = tempfile::tempdir().ok() else {
-            return;
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_path_buf(),
             exec: Script::default(),
@@ -1285,9 +1254,7 @@ mod tests {
 
     #[test]
     fn publish_then_current() {
-        let Some(t) = tempfile::tempdir().ok() else {
-            return;
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_path_buf(),
             exec: Script::default(),

@@ -289,6 +289,10 @@ impl Plan {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::disks::Part;
 
@@ -327,9 +331,7 @@ mod tests {
     fn bitlocker_is_named_before_the_confirmation() {
         let mut d = disk();
         d.parts[0].fstype = Some("BitLocker".into());
-        let Ok(p) = Plan::new(&[d], answers()) else {
-            return;
-        };
+        let p = Plan::new(&[d], answers()).expect("fixture plan");
         let w = p.warnings();
         assert_eq!(w.len(), 1);
         assert!(
@@ -365,9 +367,7 @@ mod tests {
 
     #[test]
     fn says_what_is_erased_and_what_is_written() {
-        let Ok(p) = Plan::new(&[disk()], answers()) else {
-            return;
-        };
+        let p = Plan::new(&[disk()], answers()).expect("fixture plan");
         let e = p.erased();
         assert!(e[0].starts_with("/dev/vda  40.0 GiB  QEMU HARDDISK  serial S1"));
         assert!(e[1].contains("/dev/vda1") && e[1].contains("ext4") && e[1].contains("\"data\""));
@@ -379,9 +379,7 @@ mod tests {
 
     #[test]
     fn only_the_exact_disk_path_confirms() {
-        let Ok(p) = Plan::new(&[disk()], answers()) else {
-            return;
-        };
+        let p = Plan::new(&[disk()], answers()).expect("fixture plan");
         for typed in ["", "vda", "/dev/vda ", "/dev/VDA", "yes"] {
             assert!(p.clone().confirm(typed).is_err(), "{typed:?}");
         }

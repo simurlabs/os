@@ -94,6 +94,10 @@ pub fn check(host: &Host) -> CheckResult {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::Status;
 
@@ -138,7 +142,7 @@ mod tests {
 
     #[test]
     fn trim_through_dm_crypt_passes_and_its_absence_warns() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         encrypted(t.path(), "0\n");
         let r = check(&host(t.path()));
         assert_eq!(r.status, Status::Warn, "{r:?}");
@@ -162,16 +166,16 @@ mod tests {
 
     #[test]
     fn a_plain_root_or_a_disk_without_trim_passes() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         write(t.path(), "proc/self/mounts", "/dev/vda2 / btrfs rw 0 0\n");
         assert_eq!(check(&host(t.path())).status, Status::Pass);
-        let Ok(u) = tempfile::tempdir() else { return };
+        let u = tempfile::tempdir().expect("temp dir");
         encrypted(u.path(), "0\n");
         write(u.path(), "sys/block/nvme0n1/queue/discard_max_bytes", "0\n");
         let r = check(&host(u.path()));
         assert_eq!(r.status, Status::Pass, "{r:?}");
         assert!(r.summary.contains("does not take TRIM"));
-        let Ok(v) = tempfile::tempdir() else { return };
+        let v = tempfile::tempdir().expect("temp dir");
         assert_eq!(check(&host(v.path())).status, Status::Pass);
     }
 }
