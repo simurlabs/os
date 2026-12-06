@@ -1935,7 +1935,7 @@ fn install_steps<E: Exec>(
     // The pacman configuration that reads [simurvan-nonfree] (ADR 0043),
     // when a row of it is in the transaction.
     let mut nonfree_conf: Option<String> = None;
-    let base = if let Some(f) = &found {
+    let mut base = if let Some(f) = &found {
         progress(Event::Note(format!(
             "the system image is as built ({} files come from the live system)",
             f.shared.len()
@@ -2008,6 +2008,10 @@ fn install_steps<E: Exec>(
                 }
             }
         }
+        // What the image holds is the base the hardware part is counted
+        // against from here on (audit IL-04): a row demoted below must not
+        // turn the image's own packages into "added".
+        base = held;
     } else {
         let pkgs = hwi::pacstrap_list(&base, &hwd);
         let mut args = Vec::new();
@@ -4417,6 +4421,65 @@ mod install_tests {
                 "5 packages (0 MiB) from the medium's driver cache, checked: intel-gmmlib, intel-media-driver"
             )),
             "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_row_demoted_after_an_image_install_never_counts_the_images_packages_as_added() {
+        // Audit IL-04: the image holds thermald; vulkan-intel, from the
+        // cache, is not in the new system's database afterwards, so its
+        // row waits. What the record says the install added is still only
+        // what came on top of the image.
+        let (_t, _seen, _events, v) = cache_install(
+            |root| {
+                let root = root.to_owned();
+                script()
+                    .ok("gpgv", VALIDSIG)
+                    .ok("gpgv", VALIDSIG)
+                    .effect(FROM_CACHE, move || {
+                        installed(
+                            &root,
+                            &["intel-gmmlib", "intel-media-driver", "nvidia-prime"],
+                        );
+                    })
+            },
+            &["intel-ucode", "amd-ucode", "thermald"],
+            false,
+        )
+        .expect("test fixture");
+        assert_eq!(v["source"], "image");
+        let pending: Vec<&str> = v["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| {
+                r["status"] == "pending"
+                    && r["why"]
+                        .as_str()
+                        .is_some_and(|w| w.contains("vulkan-intel"))
+            })
+            .filter_map(|r| r["row"].as_str())
+            .collect();
+        assert_eq!(pending.len(), 1, "{v}");
+        let added: Vec<&str> = v["added"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        assert!(!added.is_empty(), "{v}");
+        for own in ["thermald", "intel-ucode", "amd-ucode"] {
+            assert!(!added.contains(&own), "{own} came with the image: {v}");
+        }
+        // Nor is a package the database does not list said to have come
+        // from the cache.
+        assert!(
+            !v["cached"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|p| p == "vulkan-intel"),
+            "{v}"
         );
     }
 

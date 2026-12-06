@@ -415,6 +415,9 @@ impl Decision {
             }
         }
         if demoted {
+            // Only what is in the database came from the cache (audit
+            // IL-04).
+            self.cached.retain(|p| installed.contains(p));
             self.recompute(base);
         }
     }
