@@ -6,11 +6,15 @@ use std::cell::RefCell;
 /// Something a call changes on disk, as the real program would.
 type Effect = (String, Box<dyn Fn()>);
 
+/// A scripted call's answer: its output, or the exit status and standard
+/// error of a failure.
+type Reply = Result<String, (i32, String)>;
+
 #[derive(Default)]
 pub struct Script {
     /// Each expected call: its prefix and its answer, the output or the
     /// exit status and standard error of a failure.
-    pub calls: RefCell<Vec<(String, Result<String, (i32, String)>)>>,
+    pub calls: RefCell<Vec<(String, Reply)>>,
     pub seen: RefCell<Vec<String>>,
     /// Accept any call not scripted, answering empty output (for long
     /// sequences where only some calls matter).

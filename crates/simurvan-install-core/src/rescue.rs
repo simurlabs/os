@@ -141,7 +141,7 @@ pub fn open<E: Exec>(m: &Machine<E>, f: &Found, secret: &str) -> Result<(), Stri
             ],
         );
         let _ = std::fs::remove_file(&key);
-        r.map_err(unlock_error)?;
+        r.map_err(|e| unlock_error(&e))?;
         format!("/dev/mapper/{MAPPER}")
     } else {
         f.root.clone()
@@ -156,8 +156,8 @@ pub fn open<E: Exec>(m: &Machine<E>, f: &Found, secret: &str) -> Result<(), Stri
 /// for a key that opens no slot (exit status 2, "No key available") is a
 /// wrong passphrase; anything else (no dm-crypt, a busy or missing
 /// device) is said as cryptsetup said it, since typing again cannot help.
-fn unlock_error(e: simurvan_system::Error) -> String {
-    match &e {
+fn unlock_error(e: &simurvan_system::Error) -> String {
+    match e {
         simurvan_system::Error::Failed { code, stderr, .. }
             if *code == Some(2) || stderr.contains("No key available") =>
         {

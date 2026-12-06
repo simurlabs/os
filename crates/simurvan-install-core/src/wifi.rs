@@ -195,7 +195,7 @@ pub fn connect<E: Exec>(m: &Machine<E>, n: &Net, passphrase: &str) -> Result<(),
     })
 }
 
-/// A value as iwd's profiles (ell's settings) and GKeyFile, which
+/// A value as iwd's profiles (ell's settings) and `GKeyFile`, which
 /// `NetworkManager`'s keyfiles are, both read it back unchanged (audit
 /// IM-06, IL-05): a backslash, a line break and a tab escaped, and a
 /// blank at either end written `\s`. Both readers unescape `\s`, `\n`, `\t`,

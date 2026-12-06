@@ -1324,7 +1324,7 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
 /// A network name as `NetworkManager`'s keyfile `ssid=` reads it back
 /// unchanged (audit IL-05): as it is when it is plain text, else as its
 /// bytes (`92;32;97;`), the keyfile's other form for an SSID. Not plain: a
-/// `\` or a control character (GKeyFile unescapes them), `;` (it marks
+/// `\` or a control character (`GKeyFile` unescapes them), `;` (it marks
 /// the byte form), a blank at either end (dropped), or digits alone (read
 /// as the byte form).
 fn keyfile_ssid(ssid: &str) -> String {
@@ -1338,7 +1338,11 @@ fn keyfile_ssid(ssid: &str) -> String {
     if plain {
         ssid.to_owned()
     } else {
-        ssid.bytes().map(|b| format!("{b};")).collect()
+        ssid.bytes().fold(String::new(), |mut out, b| {
+            out.push_str(&b.to_string());
+            out.push(';');
+            out
+        })
     }
 }
 
@@ -3642,7 +3646,7 @@ mod install_tests {
     }
 
     /// Audit IM-06: the passphrase iwd keeps (in its escaping, trailing
-    /// blanks kept) reaches NetworkManager's keyfile as the same
+    /// blanks kept) reaches `NetworkManager`'s keyfile as the same
     /// passphrase, in the keyfile's escaping.
     #[test]
     fn a_passphrase_reaches_networkmanager_as_iwd_kept_it() {
@@ -3662,7 +3666,7 @@ mod install_tests {
         assert_eq!(psk(1).as_deref(), Some("pass word\\s"), "{p:?}");
     }
 
-    /// Audit IL-05: a network name that GKeyFile would read differently
+    /// Audit IL-05: a network name that `GKeyFile` would read differently
     /// (`\`, a blank at either end, `;`) is written as the SSID's bytes,
     /// and its `id=` escaped.
     #[test]
@@ -5098,6 +5102,10 @@ mod install_tests {
     }
 
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one install, every step checked in order"
+    )]
     fn a_whole_install_runs_every_step_in_order_and_leaves_a_verified_limine_setup() {
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
