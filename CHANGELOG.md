@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Security (the login's safety net: the greeter account could become root; audit SH-C1, ADR 0055)
+- `login-fallback`'s root half (the login watch, the text login service, the display fallback) wrote with plain redirects into `/run/simurvan/login`, a directory the user `greeter` owns, and put a reason read from there on the screen: code running as `greeter` could plant a symlink there and have root overwrite any file (such as a script in `/etc/profile.d`) with lines of its own. Root's files now live in its own `/run/simurvan/login-root` (0755), written through a temporary file of its own and renamed, only after checking the directory and its parent are root's alone; from the greeter's directory root reads only its record, a regular file of at most 4 KiB, never waited on, and acts only on the two display causes it knows. agetty reads the text login's screen from root's directory; `simurvan doctor` reads root's record first, then the greeter's.
+- `tests/login_fallback_test.sh` plants each attack and holds it refused; the ISO E2E (`gpu-guest.sh`, case login-fallback) checks the files' owner and mode on a real boot.
+
 ### Fixed (Packages (aarch64) and the aarch64 E2E build out of disk)
 - The aarch64 build ran out of disk on the hosted arm runner while rustc built `simurvan-system`'s tests in `check()` (`rustc-LLVM ERROR: IO failure on output stream: No space left on device`; Packages (aarch64) on `cbfddee2`, its re-run, and the same step in the aarch64 E2E). `aarch64-rootfs.sh` now removes pacstrap's package cache once the root is made (a second copy, about 0.9 GiB, of what the pinned copy already holds), the host tools' apt cache and lists are given back, and `build-aarch64.sh` says how much disk is left after the build root, before the build and when it fails, so the next shortage is read, not guessed.
 - `tests/aarch64_disk_test.sh` (CI, repository job) holds those measures.
