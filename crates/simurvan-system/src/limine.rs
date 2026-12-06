@@ -94,6 +94,18 @@ pub struct Chain {
     pub comment: String,
 }
 
+impl Chain {
+    /// Whether this is Windows Boot Manager, by its loader's place on the
+    /// EFI partition (FAT ignores case), not by the menu's words: a loader
+    /// directory merely named `Windows` is not Windows.
+    #[must_use]
+    pub fn is_windows(&self) -> bool {
+        self.path
+            .to_ascii_lowercase()
+            .ends_with("/microsoft/boot/bootmgfw.efi")
+    }
+}
+
 /// The config Simurvan writes: its global options, Simurvan's entries, then
 /// the other systems found on the machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2204,6 +2216,15 @@ mod tests {
             "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/ubuntu/shimx64.efi"
         );
         assert!(found[2].path.ends_with("):/efi/fedora/grubx64.efi"));
+        // Only Windows Boot Manager is Windows (ADR 0062: the clock).
+        let windows: Vec<bool> = found.iter().map(Chain::is_windows).collect();
+        assert_eq!(windows, [true, false, false]);
+        let named_windows = Chain {
+            title: "other-windows".into(),
+            path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Windows/grubx64.efi".into(),
+            comment: "Windows".into(),
+        };
+        assert!(!named_windows.is_windows());
         // Every one of them is a config Simurvan would write.
         let c = standard(&files(), "quiet").with_chains(found);
         assert!(Config::parse(&c.render()).is_ok_and(|r| r == c));

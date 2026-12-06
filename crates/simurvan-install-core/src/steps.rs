@@ -2133,7 +2133,24 @@ fn install_steps<E: Exec>(
             "/etc/localtime",
         ],
     )?;
-    chroot(m, env, STEPS[7], &["hwclock", "--systohc"])?;
+    // Other systems on the machine (ADR 0023), looked for once, here: the
+    // hardware clock follows Windows (ADR 0062) and step 10 puts them all
+    // in Limine's menu. One that cannot be looked into is left out, never
+    // a reason to stop.
+    let own = m
+        .exec
+        .output("blkid", &["-s", "PARTUUID", "-o", "value", &esp])
+        .map(|s| s.trim().to_owned())
+        .ok()
+        .filter(|s| !s.is_empty());
+    let scratch = format!("{}/esp", env.work.to_string_lossy());
+    let others = limine::other_systems(m, own.as_deref(), &scratch).unwrap_or_default();
+    hardware_clock(
+        m,
+        env,
+        others.iter().any(limine::Chain::is_windows),
+        progress,
+    )?;
     chroot(
         m,
         env,
@@ -2556,16 +2573,7 @@ fn install_steps<E: Exec>(
         }
     };
     hwd.kernel_cmdline = Some(cmdline.clone());
-    // Other systems on the machine go into Limine's menu (ADR 0023); one
-    // that cannot be looked into is left out, never a reason to stop.
-    let own = m
-        .exec
-        .output("blkid", &["-s", "PARTUUID", "-o", "value", &esp])
-        .map(|s| s.trim().to_owned())
-        .ok()
-        .filter(|s| !s.is_empty());
-    let scratch = format!("{}/esp", env.work.to_string_lossy());
-    let others = limine::other_systems(m, own.as_deref(), &scratch).unwrap_or_default();
+    // The other systems found in step 7 go into Limine's menu (ADR 0023).
     for o in &others {
         progress(Event::Note(format!(
             "{} found: it will be in the boot menu",
@@ -2636,6 +2644,47 @@ fn install_steps<E: Exec>(
     run(m, STEPS[11], "sync", &[])?;
     finish_names(m, disk, &plan.target, &esp, &root_part)?;
     progress(Event::Done(11));
+    Ok(())
+}
+
+/// The hardware clock's time scale in the new system (ADR 0062): local
+/// time when Windows is on the machine, since Windows keeps the clock in
+/// local time and a UTC clock would put Windows off by the zone's offset;
+/// UTC otherwise, which needs no change at daylight saving. `/etc/adjtime`
+/// says which, for `hwclock` and for systemd, which keeps the clock in
+/// that scale from then on.
+fn hardware_clock<E: Exec>(
+    m: &Machine<E>,
+    env: &Env,
+    windows: bool,
+    progress: &mut dyn FnMut(Event),
+) -> Result<(), Error> {
+    let (scale, flag) = if windows {
+        ("LOCAL", "--localtime")
+    } else {
+        ("UTC", "--utc")
+    };
+    write(
+        m,
+        env,
+        STEPS[7],
+        "/etc/adjtime",
+        &format!("0.0 0 0.0\n0\n{scale}\n"),
+    )?;
+    if windows {
+        progress(Event::Note(
+            "Windows found: the hardware clock keeps local time, as Windows does, so both show the same time".into(),
+        ));
+    }
+    // Not essential (audit IM-04): a machine without a usable RTC (some
+    // virtual machines and boards) makes hwclock fail, and timesyncd sets
+    // the clock from the network anyway. The disk is already erased here.
+    if let Err(e) = chroot(m, env, STEPS[7], &["hwclock", "--systohc", flag]) {
+        progress(Event::Note(format!(
+            "hwclock could not set the hardware clock ({}); the clock is set from the network once the new system is online",
+            why(&e)
+        )));
+    }
     Ok(())
 }
 
@@ -4965,6 +5014,99 @@ mod install_tests {
         );
         assert_eq!(events.last(), Some(&Event::Done(11)));
         assert!(t.path().join("mnt/var/lib/simurvan/installed").exists());
+    }
+
+    /// A whole install with the fixture's machine, `exec` wrapped so the
+    /// firmware keeps the boot entry: its result, the commands and the events.
+    fn whole_install(t: &Path, exec: Script) -> (Result<(), Error>, Vec<String>, Vec<Event>) {
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.to_owned(),
+            exec: crate::firmware::keeps(t, exec, OWN_ESP),
+        };
+        let mut events = Vec::new();
+        let r = install(&m, &Env::default(), &c, &mut |e| events.push(e));
+        (r, m.exec.seen(), events)
+    }
+
+    #[test]
+    fn beside_windows_the_hardware_clock_keeps_local_time_as_windows_does() {
+        // Audit IM-03, ADR 0062: Windows keeps the RTC in local time; a
+        // UTC RTC made Windows' clock wrong by the zone's offset.
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let (r, seen, events) = whole_install(t.path(), script());
+        assert!(r.is_ok(), "{r:?}");
+        let pos = |p: &str| seen.iter().position(|c| c == p);
+        let clock = pos("arch-chroot /mnt hwclock --systohc --localtime");
+        assert!(clock.is_some(), "{seen:?}");
+        assert!(!seen.iter().any(|c| c.contains("hwclock --systohc --utc")));
+        // Windows was looked for before the clock was set.
+        let looked =
+            pos("mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /tmp/simurvan-install/esp/1");
+        assert!(in_order(looked, clock), "{seen:?}");
+        let adjtime = std::fs::read_to_string(t.path().join("mnt/etc/adjtime")).unwrap_or_default();
+        assert_eq!(adjtime, "0.0 0 0.0\n0\nLOCAL\n");
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("Windows") && n.contains("local time"))),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn without_windows_the_hardware_clock_stays_in_utc() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        // The other disk's EFI partition holds no Windows Boot Manager.
+        std::fs::remove_dir_all(t.path().join("tmp/simurvan-install/esp/1/EFI"))
+            .expect("remove the fixture's Windows");
+        let (r, seen, events) = whole_install(t.path(), script());
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            seen.iter()
+                .any(|c| c == "arch-chroot /mnt hwclock --systohc --utc"),
+            "{seen:?}"
+        );
+        assert!(!seen.iter().any(|c| c.contains("--localtime")), "{seen:?}");
+        let adjtime = std::fs::read_to_string(t.path().join("mnt/etc/adjtime")).unwrap_or_default();
+        assert_eq!(adjtime, "0.0 0 0.0\n0\nUTC\n");
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::Note(n) if n.contains("local time"))),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_hardware_clock_that_cannot_be_set_is_a_note_and_the_install_finishes() {
+        // Audit IM-04: some VMs and boards have no usable RTC; the clock
+        // is not essential (timesyncd sets it), the erased disk is.
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script().fail(
+            "arch-chroot /mnt hwclock",
+            "hwclock: Cannot access the Hardware Clock via any known method.",
+        );
+        let (r, seen, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            seen.iter()
+                .any(|c| c.starts_with("arch-chroot /mnt hwclock --systohc"))
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("hwclock") && n.contains("Cannot access the Hardware Clock"))),
+            "{events:?}"
+        );
+        assert_eq!(events.last(), Some(&Event::Done(11)));
+        assert!(t.path().join("mnt/var/lib/simurvan/installed").exists());
+        // The chosen clock mode is written all the same.
+        assert!(
+            std::fs::read_to_string(t.path().join("mnt/etc/adjtime"))
+                .is_ok_and(|a| a.ends_with("LOCAL\n"))
+        );
     }
 
     /// The encrypted install into the free space beside Windows on
