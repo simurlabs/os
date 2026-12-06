@@ -239,7 +239,10 @@ a later run can compare against.
   `simurvan hardware plan`.
 - ADR 0005's scope ends for graphics: NVIDIA becomes supported hardware in
   the plan. Until H2 installs the plan, the hardware report still says the
-  installer does not install NVIDIA's driver (now pointing here).
+  installer does not install NVIDIA's driver (now pointing here). (Since
+  audit IM-02 the report names the driver the plan gives each NVIDIA GPU,
+  read from the table's `nvidia-driver` rows as ADR 0053 does, and keeps
+  this wording only for a GPU the plan leaves on nouveau.)
 - The table is only as right as its sources. The NVIDIA ranges are from
   NVIDIA's 620.85.02 and 580.196.07 lists and the Intel lists from Linux
   master, all read on 2026-12-04; a newer NVIDIA driver that drops Turing
