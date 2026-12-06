@@ -701,7 +701,7 @@ mod tests {
 
     /// A profile's name is not its SSID (`NetworkManager` names a second one
     /// "<SSID> 1", people rename them). A saved network whose profile is
-    /// called "Home" but joins "TP-Link_1234" was listed as unknown, asked
+    /// called "Home" but joins `TP-Link_1234` was listed as unknown, asked
     /// for its password again (and got a duplicate profile), and could not
     /// be disconnected or forgotten.
     #[test]
