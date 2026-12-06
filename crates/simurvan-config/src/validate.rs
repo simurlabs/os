@@ -79,7 +79,7 @@ impl SystemConfig {
         {
             out.push(Diagnostic::error(
                 "system.timezone",
-                format!("`{tz}` is not an IANA zone like `Asia/Tehran` or `UTC`"),
+                format!("`{tz}` is not an IANA zone like `Asia/Tehran`, `UTC` or `CET`"),
             ));
         }
         if self.system.locale.trim().is_empty() {
@@ -229,12 +229,32 @@ fn validate_update(u: &Update, out: &mut Vec<Diagnostic>) {
     }
 }
 
+/// The directories directly under `/usr/share/zoneinfo` that hold zones;
+/// on their own they name no zone.
+const ZONE_REGIONS: &[&str] = &[
+    "Africa",
+    "America",
+    "Antarctica",
+    "Arctic",
+    "Asia",
+    "Atlantic",
+    "Australia",
+    "Brazil",
+    "Canada",
+    "Chile",
+    "Etc",
+    "Europe",
+    "Indian",
+    "Mexico",
+    "Pacific",
+    "US",
+];
+
 fn is_plausible_tz(tz: &str) -> bool {
-    if tz == "UTC" {
-        return true;
-    }
     let parts: Vec<&str> = tz.split('/').collect();
-    parts.len() >= 2
+    // Single-part names (`UTC`, `GMT`, `EST5EDT`, `Japan`) are zones too;
+    // only a bare region directory is not.
+    (parts.len() >= 2 || !ZONE_REGIONS.contains(&tz))
         && parts.iter().all(|p| {
             !p.is_empty()
                 && p.chars()
@@ -332,6 +352,28 @@ mod tests {
         assert!(!is_plausible_tz("tehran"));
         assert!(!is_plausible_tz("Asia/"));
         assert!(!is_plausible_tz("Asia/Teh ran"));
+    }
+
+    #[test]
+    fn single_part_iana_zones_are_valid() {
+        // Files directly under /usr/share/zoneinfo are zones too.
+        for tz in [
+            "GMT",
+            "EST5EDT",
+            "CET",
+            "Japan",
+            "Singapore",
+            "Zulu",
+            "Universal",
+            "GMT+0",
+            "NZ-CHAT",
+        ] {
+            assert!(is_plausible_tz(tz), "{tz}");
+        }
+        // A region directory alone is not a zone; lowercase is a typo.
+        for tz in ["Asia", "Europe", "America", "Etc", "gmt"] {
+            assert!(!is_plausible_tz(tz), "{tz}");
+        }
     }
 
     #[test]
