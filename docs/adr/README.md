@@ -63,3 +63,5 @@ Template: copy [0000-template.md](0000-template.md).
 | [0052](0052-the-firmware-framebuffer-when-the-gpu-cannot.md) | The firmware's framebuffer from the next boot, when the GPU cannot give the login screen a picture | proposed (2026-12-06); release step R2 part 2 |
 | [0053](0053-each-nvidia-gpus-driver-class-on-the-machine.md) | Each NVIDIA GPU's driver class, named on the running machine: one picker over the table, the machine report, doctor | proposed (2026-12-06); NVIDIA step N1 |
 | [0054](0054-a-finished-install-is-never-free-space.md) | A finished install is never free space: the partitions say whether the install finished | proposed (2026-12-06); audit fix IC-01, IH-02 |
+| [0055](0055-the-login-safety-net-trusts-nothing-of-the-greeter.md) | The login's safety net trusts nothing of the greeter's: root keeps its own directory | proposed (2026-12-06); audit fix SH-C1 |
+| [0056](0056-a-text-login-gives-a-shell.md) | A text login gives a shell: nothing on tty1 starts the desktop that just failed | proposed (2026-12-06); audit fix SH-H1 |

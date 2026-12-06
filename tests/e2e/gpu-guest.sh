@@ -319,6 +319,27 @@ fi
 
 # ------------------------------------------------------------- vmware 1
 agreety_up() { pgrep -x agreety >/dev/null; }
+# SH-H1, ADR 0056: the greeter's text login runs the text session (a
+# shell), never the desktop that just failed.
+agreety_gives_a_shell() {
+    local a
+    a=$(tr '\0' ' ' </proc/"$(pgrep -x agreety | head -n1)"/cmdline 2>/dev/null)
+    [[ $a == *"--cmd /usr/share/simurvan/bin/text-session"* ]] && pass "the greeter's text login gives a shell (agreety: $a)" ||
+        fail "the text login's session" "agreety: $a"
+}
+# And a login at a text login gives a shell: the installed person's login
+# shell on tty1 (what agetty's login and the text session start, with
+# XDG_VTNR=1 as pam_systemd sets it) runs a command and returns; no
+# start-hyprland in their ~/.bash_profile.
+tty1_login_gives_a_shell() {
+    local out
+    out=$(XDG_VTNR=1 timeout 20 runuser -l saman -w XDG_VTNR -c 'echo shell-ok' 2>&1)
+    if [[ $out == *shell-ok* ]] && ! grep -qF 'simurvan: start desktop' /home/saman/.bash_profile 2>/dev/null; then
+        pass "a login on tty1 gives a shell, never the desktop again"
+    else
+        fail "a login on tty1" "$out; $(cat /home/saman/.bash_profile 2>&1)"
+    fi
+}
 # ADR 0052: the display fallback's record and the boot entries it changes.
 DISPLAY_REC=/var/lib/simurvan/display-fallback
 LIMINE_CONF=/boot/limine/limine.conf
@@ -406,7 +427,7 @@ if [[ $mode == vmware && $stage == 2 ]]; then
     fi
     grep -qx $'login\tgraphical' /run/simurvan/login/state && ! agreety_up && pass "the login is recorded graphical; no text login" ||
         fail "login record" "$(cat /run/simurvan/login/state 2>&1)"
-    [[ ! -e /run/simurvan/login/display-asked ]] && pass "no new display fallback asked for" || fail "display asked again" "$(cat /run/simurvan/login/display-asked)"
+    [[ ! -e /run/simurvan/login-root/display-asked ]] && pass "no new display fallback asked for" || fail "display asked again" "$(cat /run/simurvan/login-root/display-asked)"
     d=$(doctor_graphics)
     grep -q "^\[warn\] graphics .*the GPU's driver is kept off the display (nomodeset): the GPU's driver left no picture on the screen" <<<"$d" &&
         pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
@@ -510,6 +531,8 @@ if [[ $mode == gles2 && $stage == 1 ]]; then
     else
         fail "text login" "no agreety; $(journalctl -b --no-pager -t simurvan-greeter -t simurvan-greeter-hyprland 2>&1 | tail -n 30)"
     fi
+    agreety_gives_a_shell
+    tty1_login_gives_a_shell
     l=$(jline simurvan-greeter-hyprland 'failed to create a context with either GLES3')
     [[ -n $l ]] && pass "Hyprland itself says so: $l" || fail "Hyprland's GLES line" "$(journalctl -b --no-pager -t simurvan-greeter-hyprland 2>&1 | tail -n 30)"
     grep -qx $'cause\tgles-below-3' /run/simurvan/login/state && pass "the login is recorded with its cause: gles-below-3" ||
@@ -562,7 +585,7 @@ text_login_up() {
         [[ $(ps -o tty= -p "$(pgrep -x agetty | head -n1)" 2>/dev/null | tr -d ' ') == tty1 ]]
 }
 issue_says() { # issue_says WHY: the screen's text, as agetty shows it
-    local f=/run/simurvan/login/text-login.issue
+    local f=/run/simurvan/login-root/text-login.issue
     grep -qxF "Why: $1 (GPU: $(gpu_line))" "$f" && grep -q '^Report it: log in, run simurvan doctor, send to github.com/simurlabs/os/issues$' "$f"
 }
 if [[ $mode == login-fallback && $stage == 1 ]]; then
@@ -574,9 +597,16 @@ if [[ $mode == login-fallback && $stage == 1 ]]; then
     r=$(systemctl show greetd -p Result --value)
     [[ $r == start-limit-hit ]] && pass "systemd gave up on greetd ($r), and its OnFailure= started it" || fail "greetd's result" "$r"
     issue_says "the login service (greetd) stopped: start-limit-hit" &&
-        pass "the screen says why, names the GPU and how to report it" || fail "issue file" "$(cat /run/simurvan/login/text-login.issue 2>&1)"
-    grep -qx $'login	text' /run/simurvan/login/state && pass "this boot's login is recorded: text" ||
-        fail "login state" "$(cat /run/simurvan/login/state 2>&1)"
+        pass "the screen says why, names the GPU and how to report it" || fail "issue file" "$(cat /run/simurvan/login-root/text-login.issue 2>&1)"
+    grep -qx $'login	text' /run/simurvan/login-root/state && pass "this boot's login is recorded: text" ||
+        fail "login state" "$(cat /run/simurvan/login-root/state 2>&1)"
+    # ADR 0055 (SH-C1): the text login's files are root's, in root's own
+    # directory, never in the greeter's.
+    o=$(stat -c '%U %a' /run/simurvan/login-root /run/simurvan/login-root/text-login.issue 2>&1 | tr '\n' ' ')
+    [[ $o == "root 755 root 644 " ]] && pass "the text login's files are root's own ($o)" || fail "root's directory" "$o"
+    [[ ! -e /run/simurvan/login/text-login.issue && ! -e /run/simurvan/login/reason ]] &&
+        pass "nothing of root's in the greeter's directory" || fail "the greeter's directory" "$(ls -la /run/simurvan/login 2>&1)"
+    tty1_login_gives_a_shell
     d=$(doctor_graphics)
     grep -q '^\[warn\] graphics .*fell back to the text login at this boot: the login service (greetd) stopped' <<<"$d" &&
         pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
@@ -607,7 +637,7 @@ if [[ $mode == login-fallback ]]; then
     ! systemctl is-active --quiet greetd && pass "greetd was stopped for it" || fail "greetd stopped" "$(systemctl is-active greetd)"
     [[ -z $(greeter_hypr) ]] && pass "no greeter left on the display" || fail "greeter left" "$(pgrep -a -u greeter)"
     issue_says "the login screen did not come up within 30 s" &&
-        pass "the screen says why and how to report it" || fail "issue file" "$(cat /run/simurvan/login/text-login.issue 2>&1)"
+        pass "the screen says why and how to report it" || fail "issue file" "$(cat /run/simurvan/login-root/text-login.issue 2>&1)"
     shot text-login-watch
     rm -f /etc/simurvan/e2e/greeter-hangs /etc/systemd/system/simurvan-login-watch.service.d/e2e.conf
     finish
@@ -621,6 +651,7 @@ if [[ $stage == 1 ]]; then
         ap=$(pgrep -x agreety | head -n1)
         tty=$(ps -o tty= -p "$ap" | tr -d ' ')
         [[ $tty == tty1 ]] && pass "the greeter drew nothing: the text login took tty1" || fail "text login on tty1" "agreety on '$tty'"
+        agreety_gives_a_shell
     else
         fail "text login" "no agreety; $(journalctl -b --no-pager -t simurvan-greeter 2>&1 | tail -n 20)"
     fi

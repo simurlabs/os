@@ -4,7 +4,8 @@
 # (no login on the screen within its deadline). It stops greetd, sets tty1
 # back to text mode (TTYReset=: the boot screen and greetd keep graphics
 # mode, ADR 0049), clears it and shows agetty with the reason and how to
-# report it above the prompt. The next boot tries the login screen again.
+# report it above the prompt (its issue file, in root's own directory,
+# ADR 0055). The next boot tries the login screen again.
 [Unit]
 Description=Simurvan text login, in place of a login screen that could not start
 Conflicts=greetd.service getty@tty1.service
@@ -13,7 +14,7 @@ After=greetd.service getty@tty1.service systemd-user-sessions.service plymouth-q
 [Service]
 Type=idle
 ExecStartPre=-/usr/share/simurvan/bin/login-fallback issue
-ExecStart=-/sbin/agetty --issue-file /run/simurvan/login/text-login.issue -o '-- \\u' - ${TERM}
+ExecStart=-/sbin/agetty --issue-file /run/simurvan/login-root/text-login.issue -o '-- \\u' - ${TERM}
 Restart=always
 RestartSec=0
 UtmpIdentifier=tty1

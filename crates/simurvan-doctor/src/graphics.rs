@@ -9,8 +9,10 @@
 //! - how the desktop draws (`render` lines of `/etc/simurvan/machine.txt`,
 //!   ADR 0050): with the GPU, or in software where Mesa has no 3D driver
 //!   for the card (QEMU's displays, the firmware's framebuffer);
-//! - the login at this boot (`/run/simurvan/login/state`, ADR 0050): a
-//!   text login that took the place of the graphical one, and why;
+//! - the login at this boot (ADR 0050, 0055): a text login that took the
+//!   place of the graphical one, and why: the text login service's record
+//!   (`/run/simurvan/login-root/state`, root's), else the greeter's own
+//!   (`/run/simurvan/login/state`);
 //! - the display fallback (`/var/lib/simurvan/display-fallback`, ADR 0052):
 //!   the GPU's driver kept off the display after the login screen failed,
 //!   the firmware's framebuffer drawn by the CPU instead.
@@ -25,8 +27,14 @@ const ID: &str = "graphics";
 const CLIENT_ENV: &str = "/etc/simurvan/client.env";
 const GREETER_LIB: &str = "/var/lib/simurvan/greeter";
 const MACHINE_TXT: &str = "/etc/simurvan/machine.txt";
-/// Written by /usr/share/simurvan/bin/login-fallback for this boot.
-const LOGIN_STATE: &str = "/run/simurvan/login/state";
+/// This boot's login, written by /usr/share/simurvan/bin/login-fallback:
+/// the text login service's record (root's, ADR 0055), then the greeter's.
+/// The first that exists is the login: root's is only written when the
+/// text login took tty1 from the greeter, whatever the greeter recorded.
+const LOGIN_STATES: [&str; 2] = [
+    "/run/simurvan/login-root/state",
+    "/run/simurvan/login/state",
+];
 /// Where a fallback is reported; the text login names it too.
 const REPORT_URL: &str = "https://github.com/simurlabs/os/issues";
 
@@ -131,7 +139,7 @@ pub(crate) fn check(host: &Host) -> CheckResult {
         ));
     }
 
-    if let Some(state) = host.read(LOGIN_STATE)
+    if let Some(state) = LOGIN_STATES.iter().find_map(|p| host.read(p))
         && field(&state, "login") == "text"
     {
         found.push(format!(
@@ -371,6 +379,31 @@ mod tests {
             "login\tgraphical\ngpu\tnone\n",
         );
         assert_eq!(check(&host(t.path())).status, Status::Pass);
+    }
+
+    #[test]
+    fn the_text_login_services_record_is_read_before_the_greeters() {
+        let t = tempfile::tempdir().expect("tmp");
+        // The greeter came up and recorded its login; the text login took
+        // tty1 from it later (a greeter that hung after it), in root's record.
+        write(
+            t.path(),
+            "run/simurvan/login/state",
+            "login\tgraphical\ngpu\tnone\n",
+        );
+        write(
+            t.path(),
+            "run/simurvan/login-root/state",
+            "login\ttext\nreason\tthe login screen did not come up within 90 s\ngpu\tnone\n",
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(
+            r.summary.contains(
+                "fell back to the text login at this boot: the login screen did not come up within 90 s (GPU: none)"
+            ),
+            "{r}"
+        );
     }
 
     #[test]
