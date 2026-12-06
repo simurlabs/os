@@ -116,9 +116,10 @@ The installer writes a firmware boot entry and also puts Limine at the
 disk's removable path (`\EFI\BOOT\BOOTX64.EFI`). On a whole disk, a VM
 whose firmware refuses or forgets the entry still starts Simurvan from
 that path (a note, not a stop). Next to another system, a refused entry
-stops the install with the steps to add it in the firmware's setup
-(ADR 0031). With QEMU, give OVMF a writable copy of its
-variables, as the command above does, so the entry is kept.
+is a note too: the install finishes, and the note on the finished screen
+gives the steps to add the entry in the firmware's setup (ADR 0058). With
+QEMU, give OVMF a writable copy of its variables, as the command above
+does, so the entry is kept.
 
 The ISO end-to-end tests run in QEMU (`q35`, KVM where the runner has it)
 with 4 GiB of memory and 2 CPUs (`tests/e2e/iso-x86_64.sh`,

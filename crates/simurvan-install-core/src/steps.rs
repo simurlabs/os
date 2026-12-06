@@ -2577,7 +2577,7 @@ fn install_steps<E: Exec>(
         Target::Free { esp, .. } => esp.to_string(),
     };
     install_limine(&target, others, &cmdline).map_err(step_err(STEPS[10]))?;
-    boot_entry(m, disk, &part, own.as_deref(), &plan.target, progress)?;
+    boot_entry(m, disk, &part, own.as_deref(), &plan.target, progress);
     // The first copy of the kernel files in @; the pacman hook keeps it current.
     chroot(m, env, STEPS[10], &["simurvan", "boot", "backup"])?;
     // What the hardware part did, for the person (the journal) and for the
@@ -2889,10 +2889,13 @@ fn luks_tuning<E: Exec>(m: &Machine<E>, disk: &str) -> Vec<&'static str> {
     out
 }
 
-/// The firmware's entry for this install (ADR 0031). A refusal on a disk
-/// of its own is a note: the firmware starts the disk's standard path,
-/// which is Simurvan's. Beside another system it stops the install, since
-/// the firmware may pick the other system's EFI partition instead.
+/// The firmware's entry for this install (ADR 0031). A refusal is a note,
+/// never a stop (ADR 0058): the install is whole by then and steps 10 and
+/// 11 still have to finish it (the first kernel copy, the hardware record,
+/// the checks, the installed mark, the factory snapshot). On a disk of its own
+/// the firmware starts the disk's standard path, which is Simurvan's.
+/// Beside another system the firmware may pick the other system's EFI
+/// partition, so the note says how to add the entry in its setup.
 fn boot_entry<E: Exec>(
     m: &Machine<E>,
     disk: &str,
@@ -2900,7 +2903,7 @@ fn boot_entry<E: Exec>(
     partuuid: Option<&str>,
     target: &Target,
     progress: &mut dyn FnMut(Event),
-) -> Result<(), Error> {
+) {
     let reg = match partuuid {
         Some(uuid) => crate::firmware::register(m, disk, part, uuid),
         None => crate::firmware::Registration {
@@ -2916,22 +2919,16 @@ fn boot_entry<E: Exec>(
         )));
     }
     let crate::firmware::Outcome::Refused(why) = reg.outcome else {
-        return Ok(());
+        return;
     };
-    match target {
-        Target::Disk => {
-            progress(Event::Note(format!(
-                "The firmware kept no boot entry for Simurvan ({why}); it starts through the disk's standard path"
-            )));
-            Ok(())
-        }
-        Target::Free { .. } => Err(Error::Step {
-            step: STEPS[10],
-            message: format!(
-                "the firmware kept no boot entry for Simurvan ({why}). Simurvan is installed and the other system is untouched, but the firmware may start the other one. In the firmware's setup, remove boot entries you no longer use and add one for \\EFI\\simurvan\\BOOTX64.EFI on the Simurvan EFI partition"
-            ),
-        }),
-    }
+    progress(Event::Note(match target {
+        Target::Disk => format!(
+            "The firmware kept no boot entry for Simurvan ({why}); it starts through the disk's standard path"
+        ),
+        Target::Free { .. } => format!(
+            "The firmware kept no boot entry for Simurvan ({why}), so it may start the other system. Simurvan is installed and the other system is untouched. In the firmware's setup, remove boot entries you no longer use and add one for \\EFI\\simurvan\\BOOTX64.EFI on the Simurvan EFI partition"
+        ),
+    }));
 }
 
 /// What must hold before the reboot is offered.
@@ -3290,7 +3287,7 @@ mod install_tests {
     }
 
     #[test]
-    fn a_refused_boot_entry_is_a_note_alone_and_a_stop_beside_another_system() {
+    fn a_refused_boot_entry_is_a_note_alone_and_beside_another_system() {
         // No firmware variables: nothing can be read back, so it is refused.
         let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
@@ -3298,7 +3295,7 @@ mod install_tests {
             exec: Script::default().lenient(),
         };
         let mut events = Vec::new();
-        let alone = boot_entry(
+        boot_entry(
             &m,
             "/dev/vda",
             "1",
@@ -3306,7 +3303,6 @@ mod install_tests {
             &Target::Disk,
             &mut |e| events.push(e),
         );
-        assert!(alone.is_ok(), "{alone:?}");
         assert!(
             events
                 .iter()
@@ -3323,21 +3319,32 @@ mod install_tests {
             esp: 5,
             root: 6,
         };
-        let stop = boot_entry(
+        // Beside another system (audit IM-01): a note with the steps for
+        // the firmware's setup, so steps 10 and 11 still finish the install.
+        let mut beside_events = Vec::new();
+        boot_entry(
             &m,
             "/dev/nvme0n1",
             "5",
             Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
             &beside,
-            &mut |_| {},
+            &mut |e| beside_events.push(e),
         );
         assert!(
-            matches!(&stop, Err(Error::Step { message, .. }) if message.contains("other system is untouched")),
-            "{stop:?}"
+            beside_events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("other system is untouched") && n.contains("firmware's setup"))),
+            "{beside_events:?}"
         );
         // No partition GUID for the EFI partition: refused, never guessed.
-        let no_guid = boot_entry(&m, "/dev/nvme0n1", "5", None, &beside, &mut |_| {});
-        assert!(no_guid.is_err());
+        let mut no_guid = Vec::new();
+        boot_entry(&m, "/dev/nvme0n1", "5", None, &beside, &mut |e| {
+            no_guid.push(e);
+        });
+        assert!(
+            no_guid.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("no partition GUID") && n.contains("firmware's setup"))),
+            "{no_guid:?}"
+        );
     }
     use crate::answers::Answers;
     use crate::fake::Script;
@@ -4935,11 +4942,11 @@ mod install_tests {
         assert!(t.path().join("mnt/var/lib/simurvan/installed").exists());
     }
 
-    #[test]
-    #[allow(clippy::too_many_lines, reason = "one install, checked end to end")]
-    fn a_free_space_encrypted_install_writes_only_inside_the_gap() {
-        let t = tempfile::tempdir().expect("temp dir");
-        setup(t.path());
+    /// The encrypted install into the free space beside Windows on
+    /// `/dev/nvme0n1`: its confirmed plan and the commands' answers, before
+    /// the firmware is given a way to keep the boot entry.
+    fn free_space_install(t: &Path) -> Option<(Confirmed, Script)> {
+        setup(t);
         let mut disks = crate::disks::parse(
             r#"{"blockdevices":[{"path":"/dev/nvme0n1","type":"disk","size":512110190592,"model":"NVMe","serial":"S","tran":"nvme","rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null],
               "children":[{"path":"/dev/nvme0n1p1","type":"part","size":104857600,"fstype":"vfat","label":null,"mountpoints":[null]},
@@ -4961,11 +4968,9 @@ mod install_tests {
         };
         let c = Plan::new(&disks, a).and_then(|p| p.confirm("/dev/nvme0n1"));
         assert!(c.is_ok(), "{c:?}");
-        let Ok(c) = c else { return };
-        crate::fake::virtio_keyboard(t.path());
-        let m = Machine {
-            root: t.path().to_owned(),
-            exec: crate::firmware::keeps(t.path(), mounted(Script::default(), 7, "/dev/mapper/simurvan", "/dev/nvme0n1p5")
+        let Ok(c) = c else { return None };
+        crate::fake::virtio_keyboard(t);
+        let exec = mounted(Script::default(), 7, "/dev/mapper/simurvan", "/dev/nvme0n1p5")
                 .ok(
                     "arch-chroot /mnt lsinitcpio -l /boot/initramfs-linux.img",
                     "usr/lib/modules/6.17.9-arch1-1/kernel/drivers/virtio/virtio_pci.ko.zst\nusr/lib/modules/6.17.9-arch1-1/kernel/drivers/virtio/virtio_input.ko.zst\n",
@@ -4991,7 +4996,18 @@ mod install_tests {
                 .ok("blkid -s PARTUUID", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n")
                 .ok("blkid -s UUID -o value /dev/mapper/simurvan", "fs-uuid\n")
                 .ok("blkid -s UUID -o value /dev/nvme0n1p6", "luks-uuid\n")
-                .lenient(), "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+                .lenient();
+        Some((c, exec))
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "one install, checked end to end")]
+    fn a_free_space_encrypted_install_writes_only_inside_the_gap() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let (c, exec) = free_space_install(t.path()).expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::firmware::keeps(t.path(), exec, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
         };
         let r = install(&m, &Env::default(), &c, &mut |_| {});
         assert!(r.is_ok(), "{r:?}");
@@ -5116,6 +5132,63 @@ mod install_tests {
             seen.iter()
                 .any(|c| c.contains("useradd -m -G wheel -s /bin/bash -c Saman Shirdel saman"))
         );
+    }
+
+    #[test]
+    fn a_refused_boot_entry_beside_another_system_still_finishes_the_install() {
+        // Audit IM-01: the firmware refuses the entry (a full variable
+        // store). The install still makes its first kernel copy, writes
+        // the hardware record, checks, syncs, marks itself installed and
+        // takes the factory snapshot; the refusal is a note.
+        let t = tempfile::tempdir().expect("temp dir");
+        let (c, exec) = free_space_install(t.path()).expect("fixture plan");
+        // Readable firmware variables with an empty boot list, and an
+        // efibootmgr that cannot write the entry.
+        crate::firmware::tests::order(t.path(), &[]);
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: exec.fail("efibootmgr --create", "No space left on device"),
+        };
+        let mut events = Vec::new();
+        let r = install(&m, &Env::default(), &c, &mut |e| events.push(e));
+        assert!(r.is_ok(), "{r:?}");
+        let seen = m.exec.seen();
+        assert!(
+            seen.iter().any(|c| c.starts_with("efibootmgr --create")),
+            "{seen:?}"
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("kept no boot entry")
+                    && n.contains("No space left on device")
+                    && n.contains("other system is untouched")
+                    && n.contains("\\EFI\\simurvan\\BOOTX64.EFI"))),
+            "{events:?}"
+        );
+        assert!(
+            seen.iter()
+                .any(|c| c == "arch-chroot /mnt simurvan boot backup"),
+            "{seen:?}"
+        );
+        assert!(
+            t.path()
+                .join("mnt/var/lib/simurvan/hardware-plan.json")
+                .exists()
+        );
+        assert!(t.path().join("mnt/var/lib/simurvan/installed").exists());
+        assert!(
+            seen.iter()
+                .any(|c| c.starts_with("arch-chroot /mnt snapper")
+                    && c.contains(" create ")
+                    && c.contains(simurvan_system::snapper::FACTORY)),
+            "{seen:?}"
+        );
+        assert!(
+            seen.iter()
+                .any(|c| c == "sgdisk -c 5:Simurvan EFI -c 6:Simurvan /dev/nvme0n1"),
+            "{seen:?}"
+        );
+        assert_eq!(events.last(), Some(&Event::Done(11)));
     }
 
     #[test]

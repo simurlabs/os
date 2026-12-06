@@ -3067,7 +3067,7 @@ fn sample_report() -> Report {
         "ok\tfirmware\tUEFI\n",
         "ok\tsecure boot\toff\n",
         "ok\tgpu\tIntel Corporation TigerLake-LP GT2 [Iris Xe Graphics], driver i915 with Mesa\n",
-        "note\tgpu\tNVIDIA Corporation GA106M [GeForce RTX 3060 Mobile / Max-Q]: no supported NVIDIA driver yet\tthe desktop runs on the other GPU; this one stays unused\n",
+        "note\tgpu\tNVIDIA Corporation GA106M [GeForce RTX 3060 Mobile / Max-Q]: Turing or newer, driver nvidia-open (NVIDIA's open kernel modules)\tthe desktop runs on the other GPU; Simurvan adds this one's driver in the install when it can download it, otherwise at the first boot with a network\n",
         "note\twifi\tIntel Corporation Wi-Fi 6 AX201, driver iwlwifi, firmware missing: iwlwifi-QuZ-a0-hr-b0-77.ucode\tWi-Fi will not work until that firmware is installed: use a cable for the install\n",
         "ok\tbluetooth\thci0\n",
         "ok\tmemory\t15751 MiB\n",
