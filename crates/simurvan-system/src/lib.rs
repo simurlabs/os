@@ -81,6 +81,12 @@ pub enum Error {
     /// Not enough free space to change the system safely.
     #[error("{0}")]
     NoSpace(String),
+    /// A change failed and its own way back failed too: the machine is left
+    /// between the old state and the new one. The message says where things
+    /// are and how to finish by hand. This is a failure of the run, not a
+    /// mistake in how it was called.
+    #[error("{0}")]
+    NotPutBack(String),
 }
 
 pub(crate) fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {

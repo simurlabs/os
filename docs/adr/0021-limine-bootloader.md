@@ -1,6 +1,6 @@
 # 0021. Limine is Simurvan's boot loader
 
-- Status: accepted (2026-11-30, Saman); implementation pending (ROADMAP phase 1A). Until every phase 1A item is ticked, installed systems keep systemd-boot and ADR 0010.
+- Status: accepted (2026-11-30, Saman); implementation pending (ROADMAP phase 1A). Until every phase 1A item is ticked, installed systems keep systemd-boot and ADR 0010. Amended by [0059](0059-the-removable-path-keeps-a-known-good-config.md) (the removable path's own config)
 - Date: 2026-11-30
 - Supersedes: [0010](0010-fallback-boot-entry.md) (fallback boot entry), once phase 1A is done
 - Amends: [0009](0009-update-journal.md) (recovery), [0012](0012-dated-arch-snapshots.md) (the pinned version comes from the snapshot)

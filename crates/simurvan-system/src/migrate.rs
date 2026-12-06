@@ -512,7 +512,8 @@ fn set_config_aside<E: Exec>(m: &Machine<E>, to: &str) -> Result<(), Error> {
 /// Back to systemd-boot after a committed move: its removable copy and its
 /// place first in `BootOrder` come back, Limine's firmware entry goes,
 /// Limine's config is set aside (so updates use systemd-boot's fallback
-/// again) and its slots are removed. systemd-boot's entries were never
+/// again) and its slots, its boot markers and the removable path's
+/// known-good config are removed. systemd-boot's entries were never
 /// changed; the kernel files they name are the ones updates keep current.
 ///
 /// # Errors
@@ -568,13 +569,30 @@ pub fn back<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     EfiVars::of(m).remove(&m.exec, "LoaderEntryOneShot")?;
     EfiVars::of(m).remove(&m.exec, "LoaderEntryDefault")?;
     set_config_aside(m, CONFIG_OFF)?;
-    // 4. What only Limine used.
+    // 4. What only Limine used. Its boot markers and the removable path's
+    // known-good config (ADR 0059) go too: systemd-boot reads none of them,
+    // and a later move to Limine must not trust them (a config naming a
+    // slot refilled since, a trial nobody armed). The removable copy is
+    // systemd-boot's again (step 2), so nothing reads that config now.
     for d in [limine::SLOT_A, limine::SLOT_B, "EFI/simurvan"] {
         let p = esp.join(d);
         if p.exists() {
             std::fs::remove_dir_all(&p).map_err(io_err(&p))?;
         }
     }
+    for f in [
+        limine::KNOWN_GOOD_CONFIG,
+        limine::KNOWN_GOOD_PENDING,
+        limine::TRIAL,
+        limine::TRIAL_FAILED,
+        limine::LIMINE_PENDING,
+    ] {
+        let p = esp.join(f);
+        if p.exists() {
+            std::fs::remove_file(&p).map_err(io_err(&p))?;
+        }
+    }
+    crate::boot::sync_dir(&esp.join("EFI/BOOT"))?;
     let p = esp.join(MARKER);
     std::fs::remove_file(&p).map_err(io_err(&p))?;
     crate::boot::sync_dir(&esp.join("simurvan"))?;
@@ -964,6 +982,54 @@ mod tests {
         assert!(e.join("loader/entries/simurvan.conf").is_file());
         // Once.
         assert!(back(&mm(t.path(), Script::default())).is_err());
+    }
+
+    #[test]
+    fn the_way_back_leaves_none_of_limines_boot_markers_behind() {
+        // After blessed trials under Limine the removable path holds the
+        // known-good config (ADR 0059), and a trial or a new Limine may
+        // wait. Left behind, a later move to Limine would trust them: the
+        // removable Limine would read a config naming a slot refilled since,
+        // and the boot check would judge a trial nobody armed.
+        let t = tempfile::tempdir().expect("temp dir");
+        moved(t.path());
+        boot(t.path(), "boot-2");
+        var(t.path(), "LoaderInfo", "Limine 12.11.1");
+        let s = Script::default()
+            .out("efibootmgr", ORDER_SD_FIRST)
+            .out("efibootmgr --bootorder 0003,0001,0000,0002", "")
+            .any_out("chattr -i ", "");
+        assert_eq!(check(&mm(t.path(), s)).ok(), Some(Check::Committed));
+        let left = [
+            limine::KNOWN_GOOD_CONFIG,
+            limine::KNOWN_GOOD_PENDING,
+            limine::TRIAL,
+            limine::TRIAL_FAILED,
+            limine::LIMINE_PENDING,
+        ];
+        for f in left {
+            write(t.path(), &format!("boot/{f}"), "simurvan-previous-a\n");
+        }
+        let s = Script::default()
+            .out(FINDMNT, "/dev/vda1 vfat rw\n")
+            .out("df -B1 --output=avail /boot", "Avail\n900000000\n")
+            .out("efibootmgr", LISTING_BOTH)
+            .out("efibootmgr --bootorder 0001,0000,0002", "")
+            .out("efibootmgr --bootnum 0003 --delete-bootnum", "");
+        let m = mm(t.path(), s);
+        let r = back(&m);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        let e = esp(t.path());
+        let still: Vec<&str> = left.into_iter().filter(|f| e.join(f).exists()).collect();
+        assert!(still.is_empty(), "left behind by the way back: {still:?}");
+        // systemd-boot's own removable copy stays.
+        assert_eq!(
+            std::fs::read_to_string(e.join(limine::LIMINE_REMOVABLE))
+                .ok()
+                .as_deref(),
+            Some("SDBOOT")
+        );
     }
 
     #[test]
