@@ -37,7 +37,8 @@ pub struct Done {
 ///
 /// Fails, with everything put back, when the user is not root, an update
 /// or pacman is running, the layout is wrong, the snapshot does not exist,
-/// or a step fails.
+/// or a step fails. When a step of the way back fails too, the error says
+/// so: where `@` and the old root are, and how to finish by hand.
 pub fn run<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done, Error> {
     if number == 0 {
         return Err(Error::Invalid(
@@ -74,14 +75,19 @@ pub fn run<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done, 
         "mount",
         &["-t", "btrfs", "-o", "subvolid=5", &lay.device, TOP],
     )?;
-    let result = swap_root(m, number, unix_now);
+    let result = swap_root(m, number, unix_now, &lay.device);
     // Unmount even on failure; a failure here does not undo a good rollback.
     let _ = m.exec.output("sync", &[]);
     let _ = m.exec.output("umount", &[TOP]);
     result
 }
 
-fn swap_root<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done, Error> {
+fn swap_root<E: Exec>(
+    m: &Machine<E>,
+    number: u32,
+    unix_now: u64,
+    device: &str,
+) -> Result<Done, Error> {
     let top = m.path(TOP);
     let root = top.join(layout::ROOT_SUBVOL);
     let source_rel = format!("{}/{number}/snapshot", layout::SNAPSHOTS_SUBVOL);
@@ -104,8 +110,14 @@ fn swap_root<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done
     }
 
     std::fs::rename(&root, &kept).map_err(crate::io_err(&root))?;
-    let put_back = || {
-        let _ = std::fs::rename(&kept, &root);
+    // The way back is checked step by step: a failure in it is said, with
+    // where the roots are, instead of "everything put back" (audit SYS-08).
+    let not_back = |failure: Error, state: String| {
+        Error::Layout(format!(
+            "the rollback failed ({failure}) and could not put everything back: {state}. Do not restart until this is fixed. As root: `mount -o subvolid=5 {device} /mnt`; if /mnt/{at} exists, `btrfs subvolume delete /mnt/{at}`; then `mv /mnt/{kept_as} /mnt/{at}`, `cp {backup}/* /boot/` (the old root's kernel) and `umount /mnt`",
+            at = layout::ROOT_SUBVOL,
+            backup = boot::BACKUP_DIR,
+        ))
     };
 
     let src = format!("{TOP}/{source_rel}");
@@ -114,8 +126,19 @@ fn swap_root<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done
         .exec
         .output("btrfs", &["subvolume", "snapshot", &src, &dst])
     {
-        put_back();
-        return Err(e);
+        // A snapshot that failed half way can leave something at `@`; the
+        // rename back then fails, and saying nothing would leave a machine
+        // that has no root to boot.
+        return Err(match std::fs::rename(&kept, &root) {
+            Ok(()) => e,
+            Err(back) => not_back(
+                e,
+                format!(
+                    "the old root could not be renamed back from {kept_as} to {} ({back})",
+                    layout::ROOT_SUBVOL
+                ),
+            ),
+        });
     }
 
     let finish = (|| {
@@ -135,13 +158,44 @@ fn swap_root<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done
         Ok(names)
     })();
     if let Err(e) = finish {
-        // Back to the root we started from, with its own kernel files.
-        let _ = m.exec.output("btrfs", &["subvolume", "delete", &dst]);
-        put_back();
-        let _ = boot::restore_from(m, &boot::source_in(&m.root));
-        return Err(e);
+        return Err(
+            match put_back(m, number, (&root, &dst), (&kept, &kept_as)) {
+                Ok(()) => e,
+                Err(state) => not_back(e, state),
+            },
+        );
     }
     Ok(Done { number, kept_as })
+}
+
+/// Back to the root we started from, with its own kernel files, after the
+/// copy of snapshot `number` became `@` (at `root`, `dst` for btrfs) and
+/// the old root was renamed to `kept`. Each step needs the one before it:
+/// the old root cannot be renamed over a copy that is still there. The
+/// first that fails stops the way back and is returned as the state the
+/// machine is left in.
+fn put_back<E: Exec>(
+    m: &Machine<E>,
+    number: u32,
+    (root, dst): (&std::path::Path, &str),
+    (kept, kept_as): (&std::path::Path, &str),
+) -> Result<(), String> {
+    let at = layout::ROOT_SUBVOL;
+    if let Err(e) = m.exec.output("btrfs", &["subvolume", "delete", dst]) {
+        return Err(format!(
+            "{at} is still the copy of snapshot {number} (deleting it failed: {e}) and the old root is kept as {kept_as}; /boot may hold either one's kernel"
+        ));
+    }
+    if let Err(e) = std::fs::rename(kept, root) {
+        return Err(format!(
+            "there is no {at}: the old root could not be renamed back from {kept_as} ({e})"
+        ));
+    }
+    boot::restore_from(m, &boot::source_in(&m.root))
+        .map(|_| ())
+        .map_err(|e| {
+            format!("the old root is {at} again, but /boot did not get its kernel back ({e})")
+        })
 }
 
 #[cfg(test)]
@@ -303,6 +357,63 @@ mod tests {
                 .as_deref(),
             Some("k6.18")
         );
+    }
+
+    #[test]
+    fn a_way_back_that_fails_says_where_the_roots_are() {
+        // The new root is in place, its kernel cannot go into /boot, and the
+        // new root cannot be deleted again: the old root cannot be renamed
+        // back over it. "Everything put back" would be false (audit SYS-08).
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let s = Script::default()
+            .out(MOUNT, "")
+            .effect(SNAP, copy_snapshot(r), Reply::Out(String::new()))
+            .fail(
+                "btrfs subvolume delete /run/simurvan/btrfs-top/@",
+                "ERROR: Device or resource busy",
+            )
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        crate::failpoint::arm("boot.restore:install");
+        let got = run(&mach, 7, NOW);
+        crate::failpoint::disarm_all();
+        assert!(mach.exec.done(), "{:?}", mach.exec.seen());
+        let e = got.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(e.contains("could not put everything back"), "{e}");
+        assert!(e.contains("@ is still the copy of snapshot 7"), "{e}");
+        assert!(e.contains(KEPT), "{e}");
+        assert!(e.contains("/dev/vda2"), "{e}");
+        // Nothing went on after the way back stopped: the old root is where
+        // the message says.
+        assert!(r.join("run/simurvan/btrfs-top").join(KEPT).is_dir());
+    }
+
+    #[test]
+    fn a_failed_snapshot_that_cannot_put_the_root_back_says_so() {
+        // The snapshot failed half way, leaving something at `@`: the old
+        // root cannot be renamed back, and the error must say so.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let s = Script::default()
+            .out(MOUNT, "")
+            .effect(
+                SNAP,
+                copy_snapshot(r),
+                Reply::Fail("ERROR: cannot snapshot".into()),
+            )
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        let e = run(&mach, 7, NOW)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        assert!(mach.exec.done(), "{:?}", mach.exec.seen());
+        assert!(e.contains("cannot snapshot"), "{e}");
+        assert!(e.contains("could not put everything back"), "{e}");
+        assert!(e.contains(&format!("renamed back from {KEPT}")), "{e}");
     }
 
     #[test]
