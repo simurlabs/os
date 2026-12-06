@@ -144,6 +144,10 @@ fn swap_root<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::boot::tests::write_boot;
     use crate::fake::{Reply, Script};
@@ -215,7 +219,7 @@ mod tests {
 
     #[test]
     fn swaps_root_keeps_the_old_one_and_restores_its_kernel() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         let s = Script::default()
             .out(MOUNT, "")
@@ -250,7 +254,7 @@ mod tests {
 
     #[test]
     fn failed_snapshot_puts_the_root_back() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         let s = Script::default()
             .out(MOUNT, "")
@@ -273,7 +277,7 @@ mod tests {
 
     #[test]
     fn refuses_bad_numbers_and_snapshots_without_a_kernel_copy() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         assert!(matches!(
             run(&m(r, Script::default()), 0, NOW),

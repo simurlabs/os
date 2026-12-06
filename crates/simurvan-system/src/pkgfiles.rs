@@ -160,6 +160,10 @@ pub fn restore<E: Exec>(m: &Machine<E>, pre: u32, post_db: &Db) -> Result<(usize
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     /// Write a package into a fake pacman database under `root`.
@@ -180,7 +184,7 @@ pub(crate) mod tests {
 
     #[test]
     fn reads_versions_and_files() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         add_pkg(t.path(), "qs", "2-1", &["usr/", "usr/bin/", "usr/bin/qs"]);
         assert!(
             std::fs::create_dir_all(t.path().join("var/lib/pacman/local/ALPM_DB_VERSION_dir"))
@@ -194,7 +198,7 @@ pub(crate) mod tests {
 
     #[test]
     fn plans_copies_and_deletions_for_changed_packages_only() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let pre_root = t.path().join("pre");
         let post_root = t.path().join("post");
         add_pkg(

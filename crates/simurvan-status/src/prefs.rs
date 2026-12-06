@@ -84,6 +84,10 @@ pub fn set_night_light<R: Runner>(host: &Host<R>, on: bool) -> Result<(), Error>
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::exec::fake::Script;
 
@@ -98,7 +102,7 @@ mod tests {
 
     #[test]
     fn power_profile_validates_both_ways() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
                 .expect("powerprofilesctl get", "balanced\n")
@@ -115,7 +119,7 @@ mod tests {
 
     #[test]
     fn dnd_reads_mako_modes() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
                 .expect("makoctl mode", "default\ndo-not-disturb\n")
@@ -130,7 +134,7 @@ mod tests {
 
     #[test]
     fn night_light_state_is_remembered_only_after_success() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
                 .expect_fail(

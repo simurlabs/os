@@ -85,6 +85,10 @@ pub(crate) fn check(host: &Host, now: u64) -> CheckResult {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::Status;
 
@@ -122,9 +126,7 @@ mod tests {
 
     #[test]
     fn valid_key_passes_with_its_date() {
-        let Some((_t, h)) = host(Some(CONF), Some("1858921609\n")) else {
-            return;
-        };
+        let (_t, h) = host(Some(CONF), Some("1858921609\n")).expect("test fixture");
         let r = check(&h, EXP - 400 * DAY);
         assert_eq!(r.status, Status::Pass, "{r}");
         assert!(r.summary.contains("2028-11-27"), "{r}");
@@ -132,9 +134,7 @@ mod tests {
 
     #[test]
     fn warns_within_ninety_days() {
-        let Some((_t, h)) = host(Some(CONF), Some("1858921609")) else {
-            return;
-        };
+        let (_t, h) = host(Some(CONF), Some("1858921609")).expect("test fixture");
         let r = check(&h, EXP - 30 * DAY);
         assert_eq!(r.status, Status::Warn, "{r}");
         assert!(r.summary.contains("in 30 days"), "{r}");
@@ -142,42 +142,30 @@ mod tests {
 
     #[test]
     fn fails_once_expired() {
-        let Some((_t, h)) = host(Some(CONF), Some("1858921609")) else {
-            return;
-        };
+        let (_t, h) = host(Some(CONF), Some("1858921609")).expect("test fixture");
         assert_eq!(check(&h, EXP).status, Status::Fail);
         assert_eq!(check(&h, EXP + DAY).status, Status::Fail);
     }
 
     #[test]
     fn a_key_without_expiry_passes() {
-        let Some((_t, h)) = host(Some(CONF), Some("\n")) else {
-            return;
-        };
+        let (_t, h) = host(Some(CONF), Some("\n")).expect("test fixture");
         assert_eq!(check(&h, EXP).status, Status::Pass);
     }
 
     #[test]
     fn missing_or_garbled_record_warns() {
-        let Some((_t, h)) = host(Some(CONF), None) else {
-            return;
-        };
+        let (_t, h) = host(Some(CONF), None).expect("test fixture");
         assert_eq!(check(&h, 0).status, Status::Warn);
-        let Some((_t, h)) = host(Some(CONF), Some("soon")) else {
-            return;
-        };
+        let (_t, h) = host(Some(CONF), Some("soon")).expect("test fixture");
         assert_eq!(check(&h, 0).status, Status::Warn);
     }
 
     #[test]
     fn machines_without_the_repository_are_not_checked() {
-        let Some((_t, h)) = host(Some("[options]\n[core]\n"), None) else {
-            return;
-        };
+        let (_t, h) = host(Some("[options]\n[core]\n"), None).expect("test fixture");
         assert_eq!(check(&h, EXP + DAY).status, Status::Pass);
-        let Some((_t, h)) = host(None, None) else {
-            return;
-        };
+        let (_t, h) = host(None, None).expect("test fixture");
         assert_eq!(check(&h, EXP + DAY).status, Status::Pass);
     }
 }

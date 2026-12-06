@@ -1328,6 +1328,10 @@ fn running_release<E: Exec>(m: &Machine<E>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::boot::tests::write_boot;
     use crate::fake::{Reply, Script};
@@ -1517,7 +1521,7 @@ mod tests {
 
     #[test]
     fn healthy_upgrade_keeps_changes_and_prunes() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         let s = healthy(
             begin(&[], 10)
@@ -1569,7 +1573,7 @@ mod tests {
 
     #[test]
     fn the_machines_state_is_brought_up_to_date_inside_the_snapshot_pair() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         fstrim_installed(r);
         // Nothing to upgrade, and snapper sees no change: the state change
@@ -1601,7 +1605,7 @@ mod tests {
 
     #[test]
     fn a_state_fact_that_cannot_be_made_true_undoes_the_update() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         fstrim_installed(r);
         let cp = snap_dbs(r, 50, Some(51));
@@ -1637,7 +1641,7 @@ mod tests {
     fn added_packages_install_inside_the_snapshot_pair_on_the_same_snapshot() {
         // No newer Arch snapshot is installed and nothing else is upgraded:
         // only the named package, inside the pair, with the health check.
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         let s = healthy(
             healthy(
@@ -1733,7 +1737,7 @@ mod tests {
         // simurvan-hardware-later's update: the row's package, then its
         // service enabled and its module lines written with the initramfs
         // built again, all before the post snapshot and the health check.
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         thermald_later(r);
         let s = healthy(
@@ -1777,7 +1781,7 @@ mod tests {
 
     #[test]
     fn a_later_row_whose_initramfs_cannot_be_built_is_undone_whole() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         thermald_later(r);
         let cp = snap_dbs(r, 70, Some(71));
@@ -1842,7 +1846,7 @@ mod tests {
         // simurvan-hardware-later's update for a row with no packages: its
         // module lines (initramfs built again) and its service, inside a
         // snapshot pair with the health check; pacman never runs.
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         state_row_later(r);
         let s = healthy(
@@ -1893,7 +1897,7 @@ mod tests {
 
     #[test]
     fn a_state_only_update_whose_initramfs_cannot_be_built_is_undone() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         state_row_later(r);
         let cp = snap_dbs(r, 90, Some(91));
@@ -1919,7 +1923,7 @@ mod tests {
 
     #[test]
     fn a_state_only_update_with_nothing_to_do_or_no_snapshots_changes_nothing() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         // Every fact holds: up to date, no snapshot, nothing run.
         let m = machine(r, Script::default());
@@ -1952,7 +1956,7 @@ mod tests {
     fn added_packages_are_refused_while_an_installed_one_is_behind() {
         // Installing beside an outdated package is a partial upgrade: refused
         // before any snapshot, with nothing changed.
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         let s = Script::default()
             .out(DF, "Avail\n53687091200\n")
@@ -1983,7 +1987,7 @@ mod tests {
     fn the_journal_says_pacman_while_pacman_runs() {
         // If power is lost while pacman runs, the journal on disk must say
         // so, with the pre snapshot to go back to.
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         let seen = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
         let (r2, seen2) = (r.clone(), seen.clone());
@@ -2003,7 +2007,7 @@ mod tests {
 
     #[test]
     fn failed_pacman_is_undone_with_the_old_kernel() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         let cp = snap_dbs(&r, 20, Some(21));
         let s = healthy(
@@ -2037,7 +2041,7 @@ mod tests {
     fn a_failed_post_snapshot_is_undone_against_the_live_system() {
         // The bug this guards against: pacman succeeded, then the post
         // snapshot failed and the update was left in place unverified.
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         let cp = snap_dbs(&r, 22, None);
         let s = healthy(
@@ -2065,7 +2069,7 @@ mod tests {
 
     #[test]
     fn a_failed_comparison_does_not_skip_verification() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         let s = healthy(
             begin(&[], 24)
@@ -2088,7 +2092,7 @@ mod tests {
 
     #[test]
     fn unhealthy_upgrade_is_undone() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         executable(r, "usr/bin/Hyprland");
         let cp = snap_dbs(r, 30, Some(31));
@@ -2129,7 +2133,7 @@ mod tests {
     #[test]
     fn an_update_that_removes_a_desktop_program_is_undone() {
         // The old check skipped a program whose file was gone.
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         executable(&r, "usr/bin/qs");
         let cp = snap_dbs(&r, 32, Some(33));
@@ -2171,7 +2175,7 @@ mod tests {
 
     #[test]
     fn a_problem_from_before_the_update_is_a_warning_not_a_reason() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         assert!(std::fs::remove_file(r.join("etc/passwd")).is_ok());
         let s = healthy(
@@ -2194,7 +2198,7 @@ mod tests {
 
     #[test]
     fn failed_undo_names_the_snapshot_and_leaves_the_journal_for_the_next_boot() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         snap_dbs(r, 40, Some(41));
         let s = begin(&[], 40)
@@ -2219,7 +2223,7 @@ mod tests {
 
     #[test]
     fn declined_upgrade_changes_nothing() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let s = begin(&[], 50)
             .code("env SNAP_PAC_SKIP=y pacman -Su", 1)
             .out(&post(50), "51\n")
@@ -2242,7 +2246,7 @@ mod tests {
 
     #[test]
     fn a_failed_pre_snapshot_changes_nothing() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let s = healthy(
             Script::default()
                 .out(DF, "Avail\n53687091200\n")
@@ -2259,7 +2263,7 @@ mod tests {
 
     #[test]
     fn refusals_change_nothing() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         let refused = |e: fn(&Error) -> bool| {
             let m = machine(r, Script::default());
@@ -2300,7 +2304,7 @@ mod tests {
 
     #[test]
     fn an_unreachable_repository_stops_before_anything_changes() {
-        let Some(tmp) = setup() else { return };
+        let tmp = setup().expect("test fixture");
         let root = tmp.path();
         let script = Script::default()
             .out(DF, "Avail\n53687091200\n")
@@ -2323,7 +2327,7 @@ mod tests {
 
     #[test]
     fn packages_are_downloaded_first_when_pacman_fetch_is_there() {
-        let Some(tmp) = setup() else { return };
+        let tmp = setup().expect("test fixture");
         write(
             tmp.path(),
             "usr/share/simurvan/bin/pacman-fetch",
@@ -2336,7 +2340,7 @@ mod tests {
 
     #[test]
     fn without_pacman_fetch_pacman_downloads_as_before() {
-        let Some(tmp) = setup() else { return };
+        let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), Script::default());
         assert!(download(&m, &[]).is_ok());
         assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
@@ -2344,7 +2348,7 @@ mod tests {
 
     #[test]
     fn a_failed_download_stops_the_update_before_the_snapshot() {
-        let Some(tmp) = setup() else { return };
+        let tmp = setup().expect("test fixture");
         let root = tmp.path();
         write(root, "usr/share/simurvan/bin/pacman-fetch", "#!/bin/sh\n");
         let script = Script::default()
@@ -2385,7 +2389,7 @@ mod tests {
             .out(SNAP_S, "")
             .out(QSNAP, "simurvan-snapshot 2026.12.05-1\n")
             .out(SYNC, "");
-        let Some(tmp) = setup() else { return };
+        let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
         assert!(sync_databases(&m).is_ok(), "{:?}", m.exec.seen());
         assert!(m.exec.done(), "{:?}", m.exec.seen());
@@ -2399,7 +2403,7 @@ mod tests {
             .out(SNAP_SI, "Name : simurvan-snapshot\n")
             .out(SNAP_S, "")
             .out(QSNAP, "simurvan-snapshot 2026.11.28-1\n");
-        let Some(tmp) = setup() else { return };
+        let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
         assert!(sync_databases(&m).is_ok());
         assert!(m.exec.done(), "{:?}", m.exec.seen());
@@ -2412,7 +2416,7 @@ mod tests {
             .out(SYNC, "")
             .out(QSNAP, "simurvan-snapshot 2026.11.28-1\n")
             .fail(SNAP_SI, "error: package 'simurvan-snapshot' was not found");
-        let Some(tmp) = setup() else { return };
+        let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
         assert!(sync_databases(&m).is_ok());
         assert!(m.exec.done(), "{:?}", m.exec.seen());
@@ -2425,7 +2429,7 @@ mod tests {
             .out(QSNAP, "simurvan-snapshot 2026.11.28-1\n")
             .out(SNAP_SI, "Name : simurvan-snapshot\n")
             .code(SNAP_S, 1);
-        let Some(tmp) = setup() else { return };
+        let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
         let e = sync_databases(&m);
         assert!(
@@ -2437,7 +2441,7 @@ mod tests {
 
     #[test]
     fn a_repository_being_published_is_tried_again() {
-        let Some(tmp) = setup() else { return };
+        let tmp = setup().expect("test fixture");
         let root = tmp.path();
         let script = healthy(
             Script::default()
@@ -2461,7 +2465,7 @@ mod tests {
 
     #[test]
     fn a_second_update_waits_for_the_first() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let m = machine(t.path(), Script::default());
         let held = lock(&m);
         assert!(held.is_ok());
@@ -2471,7 +2475,7 @@ mod tests {
 
     #[test]
     fn dry_run_lists_without_root() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         write(r, "proc/self/status", "Uid:\t1000\t1000\t1000\t1000\n");
         let script = Script::default()
@@ -2499,7 +2503,7 @@ mod tests {
 
     #[test]
     fn recover_with_no_journal_or_a_finished_one_does_nothing() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         let m = machine(r, Script::default());
         assert_eq!(recover(&m).ok().map(|r| r.action), Some(Recovered::Nothing));
@@ -2513,7 +2517,7 @@ mod tests {
         // The previous kernel's slot runs on its kept modules: its package
         // is gone, but rebooting would leave the fallback the moment it is
         // needed (a failed new kernel would then boot again).
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         write(r, "proc/sys/kernel/osrelease", "6.16.0-arch1-1\n");
         write(r, "usr/lib/modules/6.16.0-arch1-1/modules.dep", "");
@@ -2537,7 +2541,7 @@ mod tests {
 
     #[test]
     fn recovery_reboots_when_the_running_kernel_has_no_modules() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         write(r, "proc/sys/kernel/osrelease", "6.16.0-arch1-1\n");
         let m = machine(r, Script::default());
@@ -2546,7 +2550,7 @@ mod tests {
 
     #[test]
     fn recovery_on_the_installed_kernel_does_not_reboot() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let m = machine(t.path(), Script::default());
         assert_eq!(recover(&m).ok().map(|r| r.reboot), Some(false));
     }
@@ -2557,7 +2561,7 @@ mod tests {
             "version=1\nphase=started\n",
             "version=1\nphase=pre-taken\npre=7\n",
         ] {
-            let Some(t) = setup() else { return };
+            let t = setup().expect("test fixture");
             let r = t.path();
             journal_at(r, text);
             let m = machine(r, Script::default());
@@ -2572,7 +2576,7 @@ mod tests {
 
     #[test]
     fn recover_keeps_a_verified_update() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         journal_at(r, "version=1\nphase=verified\npre=7\npost=8\n");
         let m = machine(r, Script::default());
@@ -2587,7 +2591,7 @@ mod tests {
     fn recover_undoes_an_update_cut_off_during_pacman() {
         // Power lost mid-transaction: the new kernel is in /boot, pacman's
         // lock is left behind, no post snapshot exists.
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         upgrade_kernel(r.clone())();
         journal_at(&r, "version=1\nphase=pacman\npre=60\ndesktop=\n");
@@ -2624,7 +2628,7 @@ mod tests {
 
     #[test]
     fn recover_without_room_for_a_snapshot_undoes_against_the_live_system() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         journal_at(&r, "version=1\nphase=applied\npre=62\ncode=0\n");
         let cp = snap_dbs(&r, 62, None);
@@ -2642,7 +2646,7 @@ mod tests {
 
     #[test]
     fn recover_finishes_an_undo_that_was_cut_off() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         journal_at(&r, "version=1\nphase=undoing\npre=64\npost=65\n");
         let cp = snap_dbs(&r, 64, Some(65));
@@ -2659,7 +2663,7 @@ mod tests {
 
     #[test]
     fn a_failed_recovery_keeps_the_journal_and_names_the_snapshot() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         journal_at(&r, "version=1\nphase=undoing\npre=66\npost=67\n");
         snap_dbs(&r, 66, Some(67));
@@ -2675,7 +2679,7 @@ mod tests {
 
     #[test]
     fn recover_waits_for_a_running_pacman() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         journal_at(r, "version=1\nphase=pacman\npre=1\n");
         write(r, "proc/4242/comm", "pacman\n");
@@ -2687,7 +2691,7 @@ mod tests {
 
     #[test]
     fn a_failure_at_any_undo_step_is_recovered_by_running_again() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         journal_at(&r, "version=1\nphase=undoing\npre=68\npost=69\n");
         let cp = snap_dbs(&r, 68, Some(69));
@@ -2709,7 +2713,7 @@ mod tests {
 
     #[test]
     fn health_catches_broken_kernels_entries_and_programs() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         let m = machine(r, healthy(Script::default(), &[]));
         let none = health(&m, &[]);
@@ -2753,7 +2757,7 @@ mod tests {
 
     #[test]
     fn health_reads_limines_config_for_the_files_the_boot_needs() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         write(
             r,
@@ -2788,7 +2792,7 @@ mod tests {
 
     #[test]
     fn the_boot_side_refuses_before_anything_changes() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         let mnt = "36 1 0:30 /@ / rw - btrfs /dev/vda2 rw,subvol=/@\n";
         let esp = "40 36 254:1 / /boot rw,relatime - vfat /dev/vda1 rw\n";
@@ -2841,7 +2845,7 @@ mod tests {
 
     #[test]
     fn missing_initramfs_is_a_health_problem() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         assert!(std::fs::remove_file(t.path().join("boot/initramfs-linux.img")).is_ok());
         let m = machine(t.path(), healthy(Script::default(), &[]));
         let p = health(&m, &[]);
@@ -2861,7 +2865,7 @@ mod tests {
 
     #[test]
     fn the_fallback_is_default_only_while_the_update_runs() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         with_entry(&r);
         let armed = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -2904,7 +2908,7 @@ mod tests {
 
     #[test]
     fn no_fallback_no_update() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         with_entry(r);
         let s = begin(&[], 72).fail(ARM, "Failed to write EFI variable");
@@ -2917,7 +2921,7 @@ mod tests {
 
     #[test]
     fn a_failed_undo_keeps_booting_the_fallback() {
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path();
         with_entry(r);
         snap_dbs(r, 74, Some(75));
@@ -2937,7 +2941,7 @@ mod tests {
     fn recovery_takes_the_fallback_off() {
         // Booted the fallback after a power cut: undo, then the normal entry
         // is the default again.
-        let Some(t) = setup() else { return };
+        let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         with_entry(&r);
         write(&r, "boot/simurvan-fallback/armed", "");

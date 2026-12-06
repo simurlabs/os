@@ -373,6 +373,10 @@ fn copy_checked(from: &Path, to: &Path, want: &[u8; 32]) -> Result<u64, String> 
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     const INDEX_TEXT: &str = "# Simurvan driver cache (ADR 0045)\nformat 1\nsnapshot 2026/11/29\n\
@@ -552,7 +556,7 @@ mod tests {
 
     #[test]
     fn the_cache_is_read_through_the_signed_manifest_and_copied_checked() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = medium(t.path(), false);
         let c = open_at(&m, &t.path().join("run/archiso/bootmnt"));
         assert!(matches!(c, Ok(Some(_))), "{c:?}");
@@ -568,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_changed_file_is_never_copied_into_the_new_system() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = medium(t.path(), true);
         let c = open_at(&m, &t.path().join("run/archiso/bootmnt"));
         assert!(matches!(c, Ok(Some(_))), "the index itself is as built");
@@ -584,7 +588,7 @@ mod tests {
 
     #[test]
     fn a_medium_without_a_cache_has_none_and_a_bad_signature_is_refused() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let none = Machine {
             root: t.path().to_owned(),
             exec: crate::fake::Script::default(),
