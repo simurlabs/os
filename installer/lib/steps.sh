@@ -26,8 +26,16 @@ run_step() {
         log_dim "skip  $id ($desc): already done"
         return 0
     fi
+    # A dry run runs the step too: every change goes through run (and
+    # append_fstab), which only prints it, so the person sees each command
+    # the step would run, not just its name (audit SH-L3). Nothing is
+    # recorded.
     if ((DRY_RUN)); then
         log_info "would run: $id: $desc"
+        if ! step_isolated "$fn"; then
+            log_err "$id would fail; fix the problem before installing"
+            return 1
+        fi
         return 0
     fi
     log_info "$id: $desc"
@@ -63,6 +71,31 @@ set -Eeuo pipefail
 shopt -s inherit_errexit
 trap 'log_err \"\$BASH_COMMAND failed (exit \$?)\"' ERR
 \"\$1\"" step-isolated "$fn"
+}
+
+# ask_sudo CMD...: true when CMD, run as root, succeeds; a question a step
+# asks that changes nothing (is there a snapper config?), its output
+# discarded. A dry run never asks for a password (sudo -n): without one
+# cached the answer is "no", and the dry run says so, then shows the steps
+# for that answer.
+ask_sudo() {
+    if ((DRY_RUN)); then
+        sudo -n "$@" >/dev/null 2>&1 && return 0
+        sudo -n true >/dev/null 2>&1 ||
+            log_dim "(dry run: \`$*\` needs sudo's password; shown as if it answered no)"
+        return 1
+    fi
+    sudo "$@" >/dev/null 2>&1
+}
+
+# scratch_dir: a new directory for a step's files; in a dry run only its
+# name, so a dry run leaves nothing behind.
+scratch_dir() {
+    if ((DRY_RUN)); then
+        printf '%s\n' "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX"
+        return 0
+    fi
+    mktemp -d
 }
 
 # Run a command, or print it in dry-run mode.
