@@ -2245,14 +2245,22 @@ fn install_steps<E: Exec>(
     // hardware clock follows Windows (ADR 0062) and step 10 puts them all
     // in Limine's menu. One that cannot be looked into is left out, never
     // a reason to stop, and said (ADR 0062 decision 5).
-    let own = m
+    // The EFI partition's own GUID, or why it could not be read: step 10's
+    // firmware entry is refused with that reason, never guessed (audit
+    // IL-09).
+    let own = match m
         .exec
         .output("blkid", &["-s", "PARTUUID", "-o", "value", &esp])
-        .map(|s| s.trim().to_owned())
-        .ok()
-        .filter(|s| !s.is_empty());
+    {
+        Ok(s) if !s.trim().is_empty() => Ok(s.trim().to_owned()),
+        Ok(_) => Err("the EFI partition has no partition GUID".to_owned()),
+        Err(e) => Err(format!(
+            "the EFI partition's partition GUID could not be read ({})",
+            first_line(&e.to_string())
+        )),
+    };
     let scratch = format!("{}/esp", env.work.to_string_lossy());
-    let others = other_systems(m, own.as_deref(), &scratch, progress);
+    let others = other_systems(m, own.as_deref().ok(), &scratch, progress);
     hardware_clock(
         m,
         env,
@@ -2697,7 +2705,7 @@ fn install_steps<E: Exec>(
         m,
         disk,
         &part,
-        own.as_deref(),
+        own.as_deref().map_err(String::as_str),
         &partitions_before,
         &plan.target,
         progress,
@@ -3103,21 +3111,21 @@ fn luks_tuning<E: Exec>(m: &Machine<E>, disk: &str) -> Vec<&'static str> {
 /// the firmware starts the disk's standard path, which is Simurvan's.
 /// Beside another system the firmware may pick the other system's EFI
 /// partition, so the note says how to add the entry in its setup.
+/// `partuuid` is the EFI partition's GUID, or why it is not known (the
+/// refusal's reason).
 fn boot_entry<E: Exec>(
     m: &Machine<E>,
     disk: &str,
     part: &str,
-    partuuid: Option<&str>,
+    partuuid: Result<&str, &str>,
     on_disk_before: &[String],
     target: &Target,
     progress: &mut dyn FnMut(Event),
 ) {
     let reg = match partuuid {
-        Some(uuid) => crate::firmware::register(m, disk, part, uuid, on_disk_before),
-        None => crate::firmware::Registration {
-            outcome: crate::firmware::Outcome::Refused(
-                "the EFI partition has no partition GUID".to_owned(),
-            ),
+        Ok(uuid) => crate::firmware::register(m, disk, part, uuid, on_disk_before),
+        Err(why) => crate::firmware::Registration {
+            outcome: crate::firmware::Outcome::Refused(why.to_owned()),
             removed: Vec::new(),
             kept: Vec::new(),
         },
@@ -3567,7 +3575,7 @@ mod install_tests {
             &m,
             "/dev/vda",
             "1",
-            Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            Ok("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
             &[],
             &Target::Disk,
             &mut |e| events.push(e),
@@ -3595,7 +3603,7 @@ mod install_tests {
             &m,
             "/dev/nvme0n1",
             "5",
-            Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            Ok("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
             &[],
             &beside,
             &mut |e| beside_events.push(e),
@@ -3607,9 +3615,17 @@ mod install_tests {
         );
         // No partition GUID for the EFI partition: refused, never guessed.
         let mut no_guid = Vec::new();
-        boot_entry(&m, "/dev/nvme0n1", "5", None, &[], &beside, &mut |e| {
-            no_guid.push(e);
-        });
+        boot_entry(
+            &m,
+            "/dev/nvme0n1",
+            "5",
+            Err("the EFI partition has no partition GUID"),
+            &[],
+            &beside,
+            &mut |e| {
+                no_guid.push(e);
+            },
+        );
         assert!(
             no_guid.iter().any(|e| matches!(e, Event::Note(n)
                 if n.contains("no partition GUID") && n.contains("firmware's setup"))),
@@ -6472,6 +6488,34 @@ mod install_tests {
         assert!(
             events.iter().any(|e| matches!(e, Event::Note(n)
                 if n.contains("Boot0003") && n.contains("Input/output error"))),
+            "{events:?}"
+        );
+    }
+
+    /// Audit IL-09: an EFI partition GUID blkid could not read is no
+    /// partition without one. The entry is refused as before (never
+    /// guessed), and the note gives blkid's error, not "no partition GUID".
+    #[test]
+    fn an_efi_partition_guid_blkid_cannot_read_is_said_with_its_error() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script_with(
+            mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1").fail(
+                "blkid -s PARTUUID -o value /dev/vda1",
+                "blkid: error: /dev/vda1: No such device or address",
+            ),
+        );
+        let (r, seen, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            !seen.iter().any(|c| c.starts_with("efibootmgr --create")),
+            "{seen:?}"
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("kept no boot entry")
+                    && n.contains("could not be read")
+                    && n.contains("No such device or address"))),
             "{events:?}"
         );
     }
