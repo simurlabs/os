@@ -287,6 +287,30 @@ pub fn disarm<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     if crate::limine::is_armed(m) {
         return crate::limine::disarm(m);
     }
+    normal_entry_default(m)
+}
+
+/// After a rollback put the snapshot's kernel files in `/boot`: the next
+/// boot is that system with its own kernel through the normal entry. An
+/// update fallback still armed (an interrupted update) would instead boot
+/// the kernel from before that update against the snapshot's modules, so
+/// it is taken off here rather than by recovery one boot later (audit
+/// SYS-06). On Limine, [`crate::limine::after_rollback`] does the same for
+/// the slots.
+///
+/// # Errors
+///
+/// Fails when `bootctl`, a variable or a marker cannot be changed.
+pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    if crate::limine::configured(m) {
+        return crate::limine::after_rollback(m);
+    }
+    normal_entry_default(m)
+}
+
+/// systemd-boot: the normal entry is the default again, when the fallback
+/// is armed.
+fn normal_entry_default<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     if !m.path(ARMED).exists() {
         return Ok(());
     }

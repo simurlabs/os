@@ -10,7 +10,9 @@
 //! 3. `btrfs subvolume snapshot @snapshots/N/snapshot @` (a writable copy);
 //! 4. drop any `subvolid=` from the new root's fstab, and the update
 //!    journal the snapshot carried (that update is not the new root's);
-//! 5. put the kernel files of snapshot N into `/boot`.
+//! 5. put the kernel files of snapshot N into `/boot`, and take off any
+//!    update fallback (a Limine slot or the systemd-boot entry), so the
+//!    next boot starts N's own kernel.
 //!
 //! The running system keeps using the old root (now named `@.broken-…`)
 //! until the reboot. Any step that fails puts back what the earlier steps
@@ -129,7 +131,7 @@ fn swap_root<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done
             std::fs::remove_file(&journal).map_err(crate::io_err(&journal))?;
         }
         let names = boot::restore_from(m, &boot::source_in(&root))?;
-        crate::limine::after_rollback(m)?;
+        crate::fallback::after_rollback(m)?;
         Ok(names)
     })();
     if let Err(e) = finish {
@@ -250,6 +252,34 @@ mod tests {
                 .as_deref(),
             Some("k6.17")
         );
+    }
+
+    #[test]
+    fn a_rollback_takes_the_systemd_boot_update_fallback_off() {
+        // An interrupted update left the fallback entry (the kernel from
+        // before that update) the default. The restored root boots with its
+        // own kernel through the normal entry, so the rollback takes the
+        // fallback off itself, as it does on Limine (audit SYS-06).
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        assert!(std::fs::create_dir_all(r.join("boot/simurvan-fallback")).is_ok());
+        assert!(
+            std::fs::write(
+                r.join("boot/simurvan-fallback/armed"),
+                "simurvan-fallback-1.conf"
+            )
+            .is_ok()
+        );
+        let s = Script::default()
+            .out(MOUNT, "")
+            .effect(SNAP, copy_snapshot(r), Reply::Out(String::new()))
+            .out("bootctl set-default ", "")
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        assert!(run(&mach, 7, NOW).is_ok());
+        assert!(mach.exec.done(), "{:?}", mach.exec.seen());
+        assert!(!crate::fallback::is_armed(&mach));
     }
 
     #[test]
