@@ -123,7 +123,7 @@ no_env() { ! grep -q -- "^$1=" "$work/hyprland-env"; }
 # keeps the boot screen's graphics mode): logind's TakeControl on this
 # session, before agreety.
 text_login() {
-    grep -qx -- '--cmd /usr/share/simurvan/bin/session' "$work/agreety-args" &&
+    grep -qx -- '--cmd /usr/share/simurvan/bin/text-session' "$work/agreety-args" &&
         grep -qx -- 'call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session TakeControl b false' "$work/busctl-args" &&
         [[ $(tr '\n' ' ' <"$work/order") == 'busctl agreety ' ]]
 }
@@ -165,7 +165,7 @@ check "agreety's issue line is not shown" bash -c '! grep -q PRETTY_NAME "$1/std
 check "no terminal escapes when it is no terminal" bash -c '! grep -q $'"'"'\033'"'"' "$1/stderr"' _ "$work"
 
 run HYPR_RC=3 BUSCTL_FAILS=1
-check "no logind to ask for text mode: still the text login" grep -qx -- '--cmd /usr/share/simurvan/bin/session' "$work/agreety-args"
+check "no logind to ask for text mode: still the text login" grep -qx -- '--cmd /usr/share/simurvan/bin/text-session' "$work/agreety-args"
 
 run HYPR_GREETER_FAILS=1
 check "the greeter failing: the text login" text_login

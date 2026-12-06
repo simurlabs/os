@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The session of the greeter's text login (ADR 0056): the person's own
+# login shell on tty1, never the desktop. The text login only comes when
+# the graphical login could not start on this screen, so the desktop
+# (Hyprland, on the same GPU) would fail the same way, and each failure
+# would bring the text login back: a loop with no shell. Here the person
+# gets a shell, where the text login's note says to run simurvan doctor,
+# and is told how to try the desktop anyway.
+#
+# greetd starts it as the person who logged in, through agreety --cmd.
+set -u
+
+shell=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)
+[[ -n $shell && -x $shell ]] || shell=/bin/bash
+printf '%s\n' \
+    "A text session: the desktop is not started on this screen." \
+    "To try the desktop anyway: /usr/share/simurvan/bin/session" \
+    ""
+# A login shell, as agetty's login would start it (argv[0] "-bash").
+exec -a "-${shell##*/}" "$shell"

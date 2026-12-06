@@ -319,6 +319,27 @@ fi
 
 # ------------------------------------------------------------- vmware 1
 agreety_up() { pgrep -x agreety >/dev/null; }
+# SH-H1, ADR 0056: the greeter's text login runs the text session (a
+# shell), never the desktop that just failed.
+agreety_gives_a_shell() {
+    local a
+    a=$(tr '\0' ' ' </proc/"$(pgrep -x agreety | head -n1)"/cmdline 2>/dev/null)
+    [[ $a == *"--cmd /usr/share/simurvan/bin/text-session"* ]] && pass "the greeter's text login gives a shell (agreety: $a)" ||
+        fail "the text login's session" "agreety: $a"
+}
+# And a login at a text login gives a shell: the installed person's login
+# shell on tty1 (what agetty's login and the text session start, with
+# XDG_VTNR=1 as pam_systemd sets it) runs a command and returns; no
+# start-hyprland in their ~/.bash_profile.
+tty1_login_gives_a_shell() {
+    local out
+    out=$(XDG_VTNR=1 timeout 20 runuser -l saman -w XDG_VTNR -c 'echo shell-ok' 2>&1)
+    if [[ $out == *shell-ok* ]] && ! grep -qF 'simurvan: start desktop' /home/saman/.bash_profile 2>/dev/null; then
+        pass "a login on tty1 gives a shell, never the desktop again"
+    else
+        fail "a login on tty1" "$out; $(cat /home/saman/.bash_profile 2>&1)"
+    fi
+}
 # ADR 0052: the display fallback's record and the boot entries it changes.
 DISPLAY_REC=/var/lib/simurvan/display-fallback
 LIMINE_CONF=/boot/limine/limine.conf
@@ -510,6 +531,8 @@ if [[ $mode == gles2 && $stage == 1 ]]; then
     else
         fail "text login" "no agreety; $(journalctl -b --no-pager -t simurvan-greeter -t simurvan-greeter-hyprland 2>&1 | tail -n 30)"
     fi
+    agreety_gives_a_shell
+    tty1_login_gives_a_shell
     l=$(jline simurvan-greeter-hyprland 'failed to create a context with either GLES3')
     [[ -n $l ]] && pass "Hyprland itself says so: $l" || fail "Hyprland's GLES line" "$(journalctl -b --no-pager -t simurvan-greeter-hyprland 2>&1 | tail -n 30)"
     grep -qx $'cause\tgles-below-3' /run/simurvan/login/state && pass "the login is recorded with its cause: gles-below-3" ||
@@ -583,6 +606,7 @@ if [[ $mode == login-fallback && $stage == 1 ]]; then
     [[ $o == "root 755 root 644 " ]] && pass "the text login's files are root's own ($o)" || fail "root's directory" "$o"
     [[ ! -e /run/simurvan/login/text-login.issue && ! -e /run/simurvan/login/reason ]] &&
         pass "nothing of root's in the greeter's directory" || fail "the greeter's directory" "$(ls -la /run/simurvan/login 2>&1)"
+    tty1_login_gives_a_shell
     d=$(doctor_graphics)
     grep -q '^\[warn\] graphics .*fell back to the text login at this boot: the login service (greetd) stopped' <<<"$d" &&
         pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
@@ -627,6 +651,7 @@ if [[ $stage == 1 ]]; then
         ap=$(pgrep -x agreety | head -n1)
         tty=$(ps -o tty= -p "$ap" | tr -d ' ')
         [[ $tty == tty1 ]] && pass "the greeter drew nothing: the text login took tty1" || fail "text login on tty1" "agreety on '$tty'"
+        agreety_gives_a_shell
     else
         fail "text login" "no agreety; $(journalctl -b --no-pager -t simurvan-greeter 2>&1 | tail -n 20)"
     fi

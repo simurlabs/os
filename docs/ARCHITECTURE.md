@@ -35,7 +35,7 @@ tests/             installer tests (Rust tests live next to each crate)
 
 ```
 /usr/share/simurvan/        everything Simurvan owns, sealed by MANIFEST.sha256
-  bin/                      greeter, session, firstboot, setup-user, console-font, pacman-fetch, pacman-repo, apps-online, open-app
+  bin/                      greeter, session, text-session, firstboot, setup-user, console-font, pacman-fetch, pacman-repo, apps-online, open-app
   config/                   greetd.toml, repo.conf, hardware.toml (the hardware table, ADR 0042)
   hypr/                     layers.lua + sections: monitors env input look apps autostart rules keys
   greeter/                  the login screen's Hyprland file
