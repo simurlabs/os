@@ -47,6 +47,10 @@ pub struct Table {
     /// never others. A finished install's partitions ([`ESP_NAME`],
     /// [`ROOT_NAME`]) are in use like any other (ADR 0054).
     pub reclaim: Vec<u32>,
+    /// Each of [`Table::reclaim`] with its first and last sector, so a
+    /// re-run of a failed install finds the partitions it made in its own
+    /// gap (audit IH-01).
+    pub reclaim_at: Vec<(u32, u64, u64)>,
 }
 
 /// GPT names of the two partitions of a finished Simurvan install.
@@ -406,6 +410,7 @@ pub fn parse_table(json: &str, disk: &str) -> Result<Table, Error> {
     let mut used: Vec<(u64, u64)> = Vec::new();
     let mut numbers = Vec::new();
     let mut reclaim = Vec::new();
+    let mut reclaim_at = Vec::new();
     for p in t
         .get("partitions")
         .and_then(serde_json::Value::as_array)
@@ -431,6 +436,7 @@ pub fn parse_table(json: &str, disk: &str) -> Result<Table, Error> {
             .unwrap_or_default();
         if label == "gpt" && (name == ESP_NAME_UNFINISHED || name == ROOT_NAME_UNFINISHED) {
             reclaim.push(n);
+            reclaim_at.push((n, start, start + size.saturating_sub(1)));
         } else {
             used.push((start, start + size.saturating_sub(1)));
         }
@@ -464,12 +470,14 @@ pub fn parse_table(json: &str, disk: &str) -> Result<Table, Error> {
     gaps.sort_by_key(|g| std::cmp::Reverse(g.bytes()));
     numbers.sort_unstable();
     reclaim.sort_unstable();
+    reclaim_at.sort_unstable();
     Ok(Table {
         label,
         sector,
         gaps,
         numbers,
         reclaim,
+        reclaim_at,
     })
 }
 
