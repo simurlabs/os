@@ -537,6 +537,17 @@ pub fn boot_check() -> ExitCode {
         }
         Err(e) => fail(&e),
     };
+    // A blessed trial whose known-good config could not be written then
+    // (ADR 0059): its own step, so it never holds back the rest.
+    let verdict = match limine::place_known_good(&m) {
+        Ok(_) => verdict,
+        Err(e) => {
+            eprintln!(
+                "simurvan: the kernel's check is done, but the removable path's known-good config could not be updated; the one before stays and the next boot tries again"
+            );
+            fail(&e)
+        }
+    };
     // This boot got this far: a new Limine it came through is good.
     match limine::promote_binary(&m) {
         Ok(_) => verdict,

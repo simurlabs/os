@@ -965,7 +965,7 @@ fn check_boot<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     let cfg = crate::limine::read_config(m)?;
     let files = crate::limine::current_files(&cfg)?;
     let esp = m.path(crate::limine::ESP);
-    let (slot, _) = crate::limine::spare_slot(&crate::limine::EfiVars::of(m));
+    let (slot, _) = crate::limine::slot_to_fill(&esp, &crate::limine::EfiVars::of(m));
     let need = crate::limine::slot_need(&esp, slot, &esp, &files)?;
     crate::limine::esp_check(m, need + crate::limine::ARM_HEADROOM)?;
     Ok(())

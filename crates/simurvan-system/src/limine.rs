@@ -7,8 +7,11 @@
 //! Layout on the EFI partition (mounted at `/boot`, FAT):
 //!
 //! * `/EFI/simurvan/BOOTX64.EFI` (with a firmware boot entry) and the
-//!   removable copy `/EFI/BOOT/BOOTX64.EFI`; neither directory holds a
-//!   config, so both find the single [`CONFIG`].
+//!   removable copy `/EFI/BOOT/BOOTX64.EFI`. `/EFI/simurvan` holds no
+//!   config, so the firmware entry's Limine reads [`CONFIG`]. Once a trial
+//!   was blessed, `/EFI/BOOT` holds [`KNOWN_GOOD_CONFIG`], which Limine
+//!   started from there reads first: one entry, the slot of a kernel that
+//!   booted, never rewritten during an update (ADR 0059).
 //! * [`CONFIG`]: a static config ([`standard`]) listing, in this order,
 //!   [`ENTRY_CURRENT`], [`ENTRY_PREVIOUS_A`], [`ENTRY_PREVIOUS_B`] and
 //!   [`ENTRY_FALLBACK`]. It never sets `default_entry` or
@@ -29,6 +32,16 @@ pub const ESP: &str = "/boot";
 pub const CONFIG: &str = "limine/limine.conf";
 /// The config before the last change.
 pub const CONFIG_PREV: &str = "limine/limine.conf.prev";
+/// The removable path's own config (ADR 0059). Limine 12.11.1 tries the
+/// directory it was started from before any other name, so the copy at
+/// `/EFI/BOOT` reads this file and never [`CONFIG`]: a [`CONFIG`] damaged
+/// by a power cut during its rename still leaves this way to boot. It
+/// names only the slot of a kernel that booted, and is written only after
+/// a trial is blessed, never while an update runs.
+pub const KNOWN_GOOD_CONFIG: &str = "EFI/BOOT/limine.conf";
+/// The slot entry [`KNOWN_GOOD_CONFIG`] is to name, from a blessed trial
+/// until the config is written ([`place_known_good`]).
+pub const KNOWN_GOOD_PENDING: &str = "simurvan/known-good-pending";
 /// Fallback slots, relative to the EFI partition.
 pub const SLOT_A: &str = "simurvan/slot-a";
 pub const SLOT_B: &str = "simurvan/slot-b";
@@ -602,8 +615,9 @@ pub fn read_config<E: Exec>(m: &Machine<E>) -> Result<Config, Error> {
 /// ([`crate::state::after_rollback`]), and inside `simurvan update` when a
 /// state fact changes the entries ([`crate::state::converge`], whose undo
 /// writes the kept config back). The slot entries are in this same file,
-/// so a power cut during that rename is a window the slots do not cover
-/// (audit SYS-05; open).
+/// so a power cut during that rename can leave a config that boots
+/// nothing; [`KNOWN_GOOD_CONFIG`], which no update writes, is the way back
+/// then (ADR 0059; audit SYS-05).
 ///
 /// # Errors
 ///
@@ -1065,8 +1079,27 @@ pub fn slot_ok(esp: &Path, slot: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The slot [`KNOWN_GOOD_CONFIG`] boots, when there is one that parses and
+/// names a slot.
+pub fn known_good_slot(esp: &Path) -> Option<&'static str> {
+    let text = std::fs::read_to_string(esp.join(KNOWN_GOOD_CONFIG)).ok()?;
+    let c = Config::parse(&text).ok()?;
+    slot_of(&c.entries.first()?.title)
+}
+
+/// The slot to fill before an update: never the one [`KNOWN_GOOD_CONFIG`]
+/// boots, so that config always names a complete kernel (ADR 0059); else
+/// the one that is not the default ([`spare_slot`]).
+pub fn slot_to_fill(esp: &Path, vars: &EfiVars) -> (&'static str, &'static str) {
+    match known_good_slot(esp) {
+        Some(SLOT_A) => (SLOT_B, ENTRY_PREVIOUS_B),
+        Some(_) => (SLOT_A, ENTRY_PREVIOUS_A),
+        None => spare_slot(vars),
+    }
+}
+
 /// The slot and entry that are not the current default: the one to fill
-/// before an update.
+/// before an update when there is no [`KNOWN_GOOD_CONFIG`].
 pub fn spare_slot(vars: &EfiVars) -> (&'static str, &'static str) {
     if vars.get("LoaderEntryDefault").as_deref() == Some(ENTRY_PREVIOUS_A) {
         (SLOT_B, ENTRY_PREVIOUS_B)
@@ -1486,7 +1519,7 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
         esp_check(m, ARM_HEADROOM)?;
         entry
     } else {
-        let (slot, entry) = spare_slot(&vars);
+        let (slot, entry) = slot_to_fill(&esp, &vars);
         let need = slot_need(&esp, slot, &esp, &files)?;
         esp_check(m, need + ARM_HEADROOM)?;
         fill_slot(&esp, slot, &esp, &files)?;
@@ -1740,6 +1773,17 @@ fn judge_trial<E: Exec>(
         }
         vars.remove(&m.exec, "LoaderEntryDefault")?;
         vars.remove(&m.exec, "LoaderEntryOneShot")?;
+        // The slot the trial was armed on holds the kernel that ran before
+        // it, which booted: the removable path's config may name it now
+        // (ADR 0059). Noted before the trial marker goes, so a cut here
+        // still gets it written on a later boot.
+        let slot_entry = std::fs::read_to_string(&trial)
+            .ok()
+            .and_then(|t| t.lines().next().map(str::trim).map(str::to_owned))
+            .filter(|e| slot_of(e).is_some());
+        if let Some(e) = &slot_entry {
+            crate::write_atomic(&esp.join(KNOWN_GOOD_PENDING), format!("{e}\n").as_bytes())?;
+        }
         std::fs::remove_file(&trial).map_err(io_err(&trial))?;
         // A trial that failed before this one is answered: a kernel booted.
         let failed = esp.join(TRIAL_FAILED);
@@ -1751,6 +1795,10 @@ fn judge_trial<E: Exec>(
         // failing that is not a reason to doubt the new kernel.
         let _ = crate::modules::unstash(m);
         let _ = crate::modules::prune(m);
+        // Written here when it can be; when not, the marker stays and the
+        // boot check's own step ([`place_known_good`]) says why and tries
+        // again on the next boot. The kernel's verdict is made either way.
+        let _ = place_known_good(m);
         return Ok(Check::Blessed);
     }
     record_failed_trial(
@@ -1776,6 +1824,66 @@ fn record_failed_trial<E: Exec>(m: &Machine<E>, esp: &Path, why: &str) -> Result
     // is what doctor shows, and only the lines after it name files.
     let why = why.replace(['\n', '\r'], " ");
     crate::write_atomic(&esp.join(TRIAL_FAILED), format!("{why}\n{what}").as_bytes())
+}
+
+/// When a blessed trial left [`KNOWN_GOOD_PENDING`]: write
+/// [`KNOWN_GOOD_CONFIG`] naming that slot, with the entry exactly as
+/// [`CONFIG`] has it now, then drop the marker. Run by the boot check after
+/// the kernel's verdict, never while an update is armed: that config is
+/// the way back while [`CONFIG`] is being rewritten, so the two are never
+/// written in the same window (ADR 0059). Returns whether it wrote.
+///
+/// # Errors
+///
+/// Fails when [`CONFIG`] cannot be read, has no such entry, the slot is not
+/// complete, or the write does not read back; the marker then stays for
+/// the next boot and the config before stays as it was.
+pub fn place_known_good<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
+    let esp = m.path(ESP);
+    let pending = esp.join(KNOWN_GOOD_PENDING);
+    let Ok(entry) = std::fs::read_to_string(&pending) else {
+        return Ok(false);
+    };
+    if is_armed(m) {
+        return Ok(false);
+    }
+    let entry = entry.trim();
+    let slot = slot_of(entry).ok_or_else(|| {
+        Error::Invalid(format!("{KNOWN_GOOD_PENDING} names `{entry}`, not a slot"))
+    })?;
+    slot_ok(&esp, slot).map_err(Error::Invalid)?;
+    let e = read_config(m)?
+        .entry(entry)
+        .cloned()
+        .ok_or_else(|| Error::Invalid(format!("{CONFIG} has no `{entry}` entry")))?;
+    let config = Config {
+        timeout: 0,
+        look: false,
+        entries: vec![e],
+        chains: Vec::new(),
+    };
+    let problems = config.problems(&esp);
+    if !problems.is_empty() {
+        return Err(Error::Invalid(format!(
+            "refusing to write {KNOWN_GOOD_CONFIG}: {}",
+            problems.join("; ")
+        )));
+    }
+    let text = config.render();
+    let path = esp.join(KNOWN_GOOD_CONFIG);
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(io_err(d))?;
+    }
+    crate::fail_point("limine.known-good:write")?;
+    crate::write_atomic(&path, text.as_bytes())?;
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+        return Err(Error::Invalid(format!(
+            "{KNOWN_GOOD_CONFIG} reads back different from what was written"
+        )));
+    }
+    std::fs::remove_file(&pending).map_err(io_err(&pending))?;
+    crate::boot::sync_dir(&esp.join("simurvan"))?;
+    Ok(true)
 }
 
 /// After the limine package changed: the copy the firmware entry starts gets
@@ -2648,6 +2756,210 @@ mod tests {
         assert_eq!(judge_trial(&mm, Vec::new).ok(), Some(Check::Blessed));
         assert_eq!(v.get("LoaderEntryDefault"), None);
         assert_eq!(boot_check(&mm).ok(), Some(Check::Nothing));
+    }
+
+    /// Which config Limine 12.11.1 opens on the EFI partition when it was
+    /// started from `app_dir`: its own directory first, then the four fixed
+    /// names, the first that opens wins (common/lib/config.c, lines 166-171
+    /// at v12.11.1). The partition holding the binary is scanned first
+    /// (common/entry.s3.c), and Simurvan's ESP is that partition.
+    fn limine_reads(esp: &Path, app_dir: &str) -> Option<PathBuf> {
+        [
+            format!("{app_dir}/limine.conf"),
+            "boot/limine/limine.conf".into(),
+            "boot/limine.conf".into(),
+            "limine/limine.conf".into(),
+            "limine.conf".into(),
+        ]
+        .into_iter()
+        .map(|p| esp.join(p))
+        .find(|p| p.is_file())
+    }
+
+    fn select(t: &Path, entry: &str) {
+        assert!(
+            std::fs::write(
+                var(t, "LoaderEntrySelected"),
+                [
+                    &[6u8, 0, 0, 0][..],
+                    &entry
+                        .encode_utf16()
+                        .chain([0])
+                        .flat_map(u16::to_le_bytes)
+                        .collect::<Vec<u8>>()
+                ]
+                .concat()
+            )
+            .is_ok()
+        );
+    }
+
+    /// The script of one update's arm on the fixture: the ESP check, then
+    /// `chattr -i` for each boot variable that already exists.
+    fn update_calls(s: Script, chattrs: usize) -> Script {
+        let mut s = s
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n");
+        for _ in 0..chattrs {
+            s = s.any_out("chattr -i", "");
+        }
+        s
+    }
+
+    /// One update that brings `kernel`, its trial boot, and the verdict
+    /// `booted` (the entry Limine started).
+    fn update_with_trial(mm: &Machine<Script>, t: &Path, kernel: &str, booted: &str) -> Check {
+        assert_eq!(arm(mm).ok(), Some(true), "{:?}", mm.exec.seen());
+        assert!(std::fs::write(t.join("boot/vmlinuz-linux"), kernel).is_ok());
+        assert!(disarm(mm).is_ok(), "{:?}", mm.exec.seen());
+        let _ = std::fs::remove_file(var(t, "LoaderEntryOneShot"));
+        select(t, booted);
+        judge_trial(mm, Vec::new).expect("verdict")
+    }
+
+    fn known_good(t: &Path) -> Option<Config> {
+        let text = std::fs::read_to_string(t.join("boot/EFI/BOOT/limine.conf")).ok()?;
+        Config::parse(&text).ok()
+    }
+
+    #[test]
+    fn a_damaged_limine_conf_still_leaves_a_config_that_boots_the_previous_slot() {
+        // A power cut while limine.conf is renamed over can leave a file
+        // Limine cannot use. The Limine on the removable path reads its own
+        // config beside it, and that one names the slot of a kernel that
+        // booted (ADR 0059; audit SYS-05).
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = update_calls(Script::default(), 1);
+        let mm = limine_machine(t.path(), s);
+        assert_eq!(
+            update_with_trial(&mm, t.path(), "K2", ENTRY_TRIAL),
+            Check::Blessed
+        );
+        assert!(mm.exec.done(), "{:?}", mm.exec.seen());
+        let esp = t.path().join("boot");
+        assert!(std::fs::write(esp.join(CONFIG), b"\0\0\0\xff garbage").is_ok());
+        assert_eq!(
+            limine_reads(&esp, "EFI/BOOT"),
+            Some(esp.join("EFI/BOOT/limine.conf"))
+        );
+        assert_eq!(limine_reads(&esp, "EFI/simurvan"), Some(esp.join(CONFIG)));
+        let kg = known_good(t.path()).expect("a known-good config that parses");
+        assert_eq!(kg.entries.len(), 1, "{kg:?}");
+        let e = &kg.entries[0];
+        assert_eq!(e.title, ENTRY_PREVIOUS_A);
+        assert!(e.kernel.starts_with(SLOT_A), "{e:?}");
+        for f in std::iter::once(&e.kernel).chain(&e.modules) {
+            assert!(esp.join(f).is_file(), "{f}");
+        }
+        assert!(slot_ok(&esp, SLOT_A).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(esp.join(SLOT_A).join("vmlinuz-linux")).ok(),
+            Some("K1".into()),
+            "the kernel from before the update, which booted"
+        );
+    }
+
+    #[test]
+    fn an_update_never_rewrites_the_known_good_config_or_its_slot() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = update_calls(Script::default(), 1);
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        // The known-good config names slot A (K1); the running kernel is K2.
+        let a = read_config(&mm)
+            .ok()
+            .and_then(|c| c.entry(ENTRY_PREVIOUS_A).cloned())
+            .expect("slot A entry");
+        let kg = Config {
+            timeout: 0,
+            look: false,
+            entries: vec![a],
+            chains: Vec::new(),
+        };
+        assert!(std::fs::create_dir_all(esp.join("EFI/BOOT")).is_ok());
+        assert!(std::fs::write(esp.join("EFI/BOOT/limine.conf"), kg.render()).is_ok());
+        let before = std::fs::read(esp.join("EFI/BOOT/limine.conf")).ok();
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K2").is_ok());
+        assert_eq!(arm(&mm).ok(), Some(true), "{:?}", mm.exec.seen());
+        assert_eq!(
+            EfiVars::of(&mm).get("LoaderEntryDefault").as_deref(),
+            Some(ENTRY_PREVIOUS_B),
+            "the arm filled the slot the known-good config does not name"
+        );
+        // A state fact rewrites limine.conf mid-update; a new kernel lands.
+        assert!(write_config(&mm, &standard(&files(), "root=UUID=x rw quiet nomodeset")).is_ok());
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K3").is_ok());
+        assert!(disarm(&mm).is_ok(), "{:?}", mm.exec.seen());
+        assert_eq!(std::fs::read(esp.join("EFI/BOOT/limine.conf")).ok(), before);
+        assert!(slot_ok(&esp, SLOT_A).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(esp.join(SLOT_A).join("vmlinuz-linux")).ok(),
+            Some("K1".into())
+        );
+    }
+
+    #[test]
+    fn the_known_good_config_moves_only_after_a_blessed_trial() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = update_calls(Script::default(), 1);
+        let s = update_calls(s, 0);
+        let s = update_calls(s, 2);
+        let mm = limine_machine(t.path(), s);
+        let title = |t: &Path| known_good(t).map(|c| c.entries[0].title.clone());
+        // 1: K2 is blessed; the kernel from before it (slot A) is known good.
+        assert_eq!(
+            update_with_trial(&mm, t.path(), "K2", ENTRY_TRIAL),
+            Check::Blessed
+        );
+        assert_eq!(title(t.path()).as_deref(), Some(ENTRY_PREVIOUS_A));
+        let kg = std::fs::read(t.path().join("boot/EFI/BOOT/limine.conf")).ok();
+        // 2: K3's trial fails; nothing is blessed, nothing moves.
+        assert!(matches!(
+            update_with_trial(&mm, t.path(), "K3", ENTRY_PREVIOUS_B),
+            Check::Failed { .. }
+        ));
+        assert_eq!(
+            std::fs::read(t.path().join("boot/EFI/BOOT/limine.conf")).ok(),
+            kg
+        );
+        // 3: K4 is blessed; slot B (K2, which booted) is known good now.
+        assert_eq!(
+            update_with_trial(&mm, t.path(), "K4", ENTRY_TRIAL),
+            Check::Blessed
+        );
+        assert_eq!(title(t.path()).as_deref(), Some(ENTRY_PREVIOUS_B));
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("boot").join(SLOT_B).join("vmlinuz-linux")).ok(),
+            Some("K2".into())
+        );
+    }
+
+    #[test]
+    fn a_known_good_config_that_could_not_be_written_at_the_blessing_is_written_later() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = update_calls(Script::default(), 1);
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        crate::failpoint::arm("limine.known-good:write");
+        let verdict = update_with_trial(&mm, t.path(), "K2", ENTRY_TRIAL);
+        crate::failpoint::disarm_all();
+        assert_eq!(verdict, Check::Blessed, "the verdict never waits on it");
+        assert!(known_good(t.path()).is_none());
+        assert!(esp.join(KNOWN_GOOD_PENDING).exists());
+        // Never while an update is armed: that is when CONFIG is rewritten.
+        assert!(std::fs::write(esp.join(ARMED), format!("{ENTRY_PREVIOUS_B}\n")).is_ok());
+        assert_eq!(place_known_good(&mm).ok(), Some(false));
+        assert!(std::fs::remove_file(esp.join(ARMED)).is_ok());
+        // The boot check's own step, on a later boot.
+        assert_eq!(place_known_good(&mm).ok(), Some(true));
+        assert_eq!(
+            known_good(t.path())
+                .map(|c| c.entries[0].title.clone())
+                .as_deref(),
+            Some(ENTRY_PREVIOUS_A)
+        );
+        assert!(!esp.join(KNOWN_GOOD_PENDING).exists());
+        assert_eq!(place_known_good(&mm).ok(), Some(false));
     }
 
     #[test]
