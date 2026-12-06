@@ -338,11 +338,13 @@ mkdir -p "$own_pkgs"
 : >"$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst.sig"
 pick() { bash -c 'source iso/image-lib.sh && image_own_package "$1" "$2"' _ "$own_pkgs" "$1"; }
 expect 1 "SH-L4: two builds of simurvan: refused, never one picked by name" pick simurvan
+# shellcheck disable=SC2016  # bash -c reads $1 itself
 expect 0 "SH-L4: ... and it says which" bash -c 'source iso/image-lib.sh; image_own_package "$1" simurvan 2>&1 | grep -q "simurvan-0.9.0-1-x86_64.pkg.tar.zst"' _ "$own_pkgs"
 rm -f "$own_pkgs/simurvan-0.9.0-1-x86_64.pkg.tar.zst"
 expect 0 "SH-L4: one build: that one" test "$(pick simurvan 2>/dev/null)" = "$own_pkgs/simurvan-0.10.0-1-x86_64.pkg.tar.zst"
 expect 0 "SH-L4: simurvan-keyring is not simurvan, and its signature is not a package" test "$(pick simurvan-keyring 2>/dev/null)" = "$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst"
 expect 1 "SH-L4: none: refused" pick greetd
+# shellcheck disable=SC2016  # grep -F reads its text as written
 expect 0 "SH-L4: make-image takes its packages through it" grep -qF 'f=$(image_own_package "$own" "$p")' iso/make-image.sh
 
 # SH-M4: the medium's signing key (for a release, the repository key)
@@ -353,9 +355,11 @@ expect 0 "SH-L4: make-image takes its packages through it" grep -qF 'f=$(image_o
 # and its gpg-agent stopped. The ISO build in CI proves the whole path.
 mkey=$tmp/medium-key
 mkdir -p "$mkey"
+# shellcheck disable=SC2016  # $WORK and $MFPR are build.sh's text, matched as written
 sed -n '/^MGPG=\$WORK\/medium-gnupg$/,/^\[\[ \$MFPR =~/p' iso/build.sh >"$mkey/block.sh"
 expect 0 "SH-M4: build.sh's medium key block is found" grep -q 'quick-generate-key' "$mkey/block.sh"
 if command -v gpg >/dev/null && command -v gpgconf >/dev/null; then
+    # shellcheck disable=SC2016  # $WORK and $MGPG expand in run.sh, not here
     {
         printf 'set -Eeuo pipefail\nshopt -s inherit_errexit\nWORK=%q\n' "$mkey/work"
         printf 'say() { :; }\ndie() { exit 1; }\nmkdir -p "$WORK"\n'
