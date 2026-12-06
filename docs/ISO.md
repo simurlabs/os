@@ -300,7 +300,8 @@ login watch gives Simurvan's text login after 90 s (ADR 0050).
 
 ```sh
 cat /etc/simurvan/machine.txt           # GPU, driver, how it draws (render), screens, quirks
-cat /run/simurvan/login/state           # this boot's login: graphical, or text and why
+cat /run/simurvan/login-root/state      # the text login took tty1 at this boot, and why (root's)
+cat /run/simurvan/login/state           # the greeter's record: graphical, or its own text login and why
 /usr/share/simurvan/bin/client-env --print   # what the apps get
 /usr/share/simurvan/bin/client-env --gpu     # the GPU line the watchdogs key on
 simurvan doctor                          # check "graphics"
@@ -383,7 +384,10 @@ details view keeps only the newest 400), each with its second, with no
 control characters. A stopped install names that file, says what on the disk
 changed, and offers R: the same plan again from its first step, without the
 questions (step 1 releases what the stopped run left mounted or open and
-removes an unfinished free-space install, ADR 0023). ISO E2E stops a real
+removes an unfinished free-space install, ADR 0023: only partitions named
+`Simurvan EFI (unfinished)` and `Simurvan (unfinished)`, the names an
+install carries until its last step, ADR 0054; a finished Simurvan is
+kept). ISO E2E stops a real
 install at the end of the base system (genfstab taken away), checks the log,
 then presses R and installs. A password's hash never shows there (`openssl`'s output is not shown, an
 argument after `-p` is masked). A stopped install shows its last lines
