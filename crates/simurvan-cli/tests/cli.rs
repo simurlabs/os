@@ -459,4 +459,26 @@ fn hardware_check_finds_new_hardware_records_it_once_and_installs_nothing() {
         0
     );
     assert_eq!(std::fs::read_to_string(&rec).expect("read"), "{");
+    // Said as damaged, and what that costs (audit CR-06): by hand and at
+    // boot, where the journal is the only place it shows.
+    for (text, why) in [("", "empty"), ("{", "cut short")] {
+        std::fs::write(&rec, text).expect("write");
+        for apply in [false, true] {
+            let mut args = vec!["hardware", "check", "--root", root];
+            if apply {
+                args.insert(2, "--apply");
+            }
+            let o = simurvan(&args);
+            assert_eq!(code(&o), if apply { 0 } else { 1 });
+            let err = String::from_utf8_lossy(&o.stderr);
+            assert!(
+                err.contains(&format!(
+                    "/var/lib/simurvan/hardware-plan.json is damaged ({why}"
+                )) && err.contains("neither recorded nor installed")
+                    && err.contains("nothing changed"),
+                "{err}"
+            );
+            assert_eq!(std::fs::read_to_string(&rec).expect("read"), text);
+        }
+    }
 }

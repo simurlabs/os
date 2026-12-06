@@ -205,6 +205,13 @@ reset; printf 'not json' >"$W/record.json"
 check "an unreadable record: ends 0" L 1000
 check "... error, said" bash -c "grep -qx status=error '$W/state' && grep -q '^error=the hardware plan record cannot be read' '$W/state'"
 check "... nothing installed" fails test -e "$W/simurvan.log"
+# A record a power cut left empty (jq reads no input and says nothing):
+# never "nothing waits", which disabled the timer for good (audit CR-06).
+reset; : >"$W/record.json"
+check "CR-06: an empty record: ends 0" L 1000
+check "CR-06: ... error, said as damaged" bash -c "grep -qx status=error '$W/state' && grep -q '^error=the hardware plan record is damaged (empty)' '$W/state'"
+check "CR-06: ... the timer stays" fails grep -q disable "$W/systemctl.log"
+check "CR-06: ... nothing installed" fails test -e "$W/simurvan.log"
 rm -f "$W/record.json"
 check "no record: ends 0 and disables the timer" bash -c "$(declare -f L); W='$W' B='$B'; L 1000 && grep -qx 'disable --now simurvan-hardware-later.timer' '$W/systemctl.log'"
 

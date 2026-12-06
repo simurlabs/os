@@ -51,6 +51,19 @@ use std::path::Path;
 
 /// The decision as the new system keeps it (JSON, [`Decision::to_json`]).
 pub const RECORD: &str = "/var/lib/simurvan/hardware-plan.json";
+
+/// How a [`RECORD`] that does not parse is damaged, in a person's words:
+/// `empty` or `cut short` (what a power cut leaves of a file written just
+/// before it) or `not a hardware plan record: <parser's reason>`.
+pub fn damage(text: &str, e: &serde_json::Error) -> String {
+    if text.trim().is_empty() {
+        "empty".to_owned()
+    } else if e.is_eof() {
+        format!("cut short: {e}")
+    } else {
+        format!("not a hardware plan record: {e}")
+    }
+}
 /// The one file the plan's module lines go to ([`Decision::modprobe_conf`]);
 /// the later path writes the same file from the same function
 /// (`simurvan_system::hardware_rows`, the update's `modprobe` fact).
