@@ -162,7 +162,7 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/simurvan/shell/greeter.qml /usr/share/simurvan/shell/components/Light.qml \
     /usr/share/simurvan/shell/bar/Island.qml /usr/share/simurvan/shell/panels/Panel.qml \
     /usr/share/simurvan/shell/settings/bar.json /usr/share/simurvan/shell/services/Layers.qml \
-    /usr/share/simurvan/shell/greeter/Conversation.js \
+    /usr/share/simurvan/shell/greeter/Conversation.js /usr/share/simurvan/shell/services/WifiArgs.js \
     /usr/lib/systemd/system/greetd.service.d/simurvan.conf \
     /usr/lib/systemd/system/plymouth-quit.service.d/simurvan-night.conf /usr/share/simurvan/bin/console-night \
     /usr/lib/systemd/system/plymouth-quit.service.d/simurvan-retain.conf \

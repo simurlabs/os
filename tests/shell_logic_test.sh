@@ -3,8 +3,9 @@
 # The shell's own logic, kept in plain JavaScript libraries the QML imports
 # (.pragma library), run here with node against stand-ins for what the QML
 # hands them: the login screen's PAM conversation (shell/greeter/
-# Conversation.js, audit SH-M1). The QML that calls it is checked to call
-# it. Needs node; no display, no Quickshell.
+# Conversation.js, audit SH-M1) and the `simurvan wifi` argument lists the
+# panel runs (shell/services/WifiArgs.js, audit SH-L5). The QML that calls
+# them is checked to call them. Needs node; no display, no Quickshell.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -89,6 +90,33 @@ check "SH-M1: Greeter.qml imports the conversation" grep -qF 'import "Conversati
 check "SH-M1: Greeter.qml answers prompts only through it" bash -c '! grep -q "Greetd.respond(root.pending)" "$1" && grep -qF "Conversation.message(root.conversation" "$1"' _ "$GREETER"
 check "SH-M1: a failed login shows the conversation's words, never a fixed Wrong password" bash -c '! grep -qF "root.fail(\"Wrong password\")" "$1" && grep -qF "root.fail(Conversation.failure(root.conversation))" "$1"' _ "$GREETER"
 check "SH-M1: a cancelled login is cancelled at greetd" grep -qF 'Greetd.cancelSession();' "$GREETER"
+
+# ---- SH-L5: a network name is never read as an option
+# simurvan's argument parser (clap) takes "-Guest" for an unknown option
+# (exit 2) and "--help" for its help (exit 0, so the panel showed success
+# and joined nothing), unless the name comes after "--".
+W=$ROOT/shell/services/WifiArgs.js
+STATUS=$ROOT/shell/services/Status.qml
+tally < <(js "$W" '
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+ok("SH-L5: connect puts the name after --",
+   same(connect("-Guest", false), ["wifi", "connect", "--", "-Guest"]));
+ok("SH-L5: connect with a password: --password-stdin, then --, then the name",
+   same(connect("--help", true), ["wifi", "connect", "--password-stdin", "--", "--help"]));
+ok("SH-L5: forget puts the name after --",
+   same(forget("--help"), ["wifi", "forget", "--", "--help"]));
+ok("SH-L5: an ordinary name is passed as it is",
+   same(connect("Home", false), ["wifi", "connect", "--", "Home"]) && same(forget("Home"), ["wifi", "forget", "--", "Home"]));
+// Whatever the name, it is the last argument and the one before it is "--":
+// nothing after "--" is an option, and nothing before it came from the name.
+const names = ["-", "--", "-G", "--password-stdin", "-- x", "Cafe -h", "--=x"];
+ok("SH-L5: every name is the last argument, straight after --",
+   names.every(n => [connect(n, false), connect(n, true), forget(n)].every(a =>
+       a.length >= 2 && a[a.length - 1] === n && a[a.length - 2] === "--" && a.indexOf("--") === a.length - 2)));
+')
+check "SH-L5: Status.qml imports the argument lists" grep -qF 'import "WifiArgs.js" as WifiArgs' "$STATUS"
+check "SH-L5: Status.qml connects and forgets only through them" bash -c 'grep -qF "WifiArgs.connect(ssid, password !== undefined)" "$1" && grep -qF "WifiArgs.forget(ssid)" "$1"' _ "$STATUS"
+check "SH-L5: no Wi-Fi argument list of Status.qml puts a name before --" bash -c '! grep -qE "\[\"wifi\", \"(connect|forget)\"" "$1"' _ "$STATUS"
 
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))
