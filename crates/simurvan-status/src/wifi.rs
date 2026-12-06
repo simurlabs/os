@@ -156,17 +156,41 @@ pub fn parse_list(text: &str, known: &[String]) -> Vec<Network> {
     nets
 }
 
-/// Saved Wi-Fi profile names, from `nmcli -t -f NAME,TYPE connection show`.
-pub fn parse_known(text: &str) -> Vec<String> {
+/// A saved Wi-Fi profile: `NetworkManager`'s UUID for it, the SSID it
+/// joins and when it was last used (seconds since 1970, 0 for never).
+/// Its name is not the SSID: `NetworkManager` names a second profile for a
+/// network "<SSID> 1", and people rename profiles; only the UUID names one
+/// profile and only the SSID says which network it joins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub uuid: String,
+    pub ssid: String,
+    pub used: u64,
+}
+
+/// The Wi-Fi profiles' UUIDs and last use, from
+/// `nmcli -t -f UUID,TYPE,TIMESTAMP connection show`.
+pub fn parse_saved(text: &str) -> Vec<(String, u64)> {
     text.lines()
         .filter_map(|l| {
             let f = split_terse(l);
             match f.as_slice() {
-                [name, kind] if kind == "802-11-wireless" => Some(name.clone()),
+                [uuid, kind, used] if kind == "802-11-wireless" && !uuid.is_empty() => {
+                    Some((uuid.clone(), used.trim().parse().unwrap_or(0)))
+                }
                 _ => None,
             }
         })
         .collect()
+}
+
+/// The saved profile that joins `ssid`, the one used last when there are
+/// several (then the lowest UUID, so the choice is always the same).
+pub fn saved_for<'a>(saved: &'a [Saved], ssid: &str) -> Option<&'a Saved> {
+    saved
+        .iter()
+        .filter(|s| s.ssid == ssid)
+        .max_by(|a, b| a.used.cmp(&b.used).then_with(|| b.uuid.cmp(&a.uuid)))
 }
 
 /// # Errors
@@ -185,9 +209,49 @@ pub fn set_radio<R: Runner>(host: &Host<R>, on: bool) -> Result<(), Error> {
         .map(drop)
 }
 
-fn known<R: Runner>(host: &Host<R>) -> Result<Vec<String>, Error> {
-    let out = host.run("nmcli", &["-t", "-f", "NAME,TYPE", "connection", "show"])?;
-    Ok(parse_known(&out))
+/// The Wi-Fi profiles' UUIDs and last use.
+fn saved_uuids<R: Runner>(host: &Host<R>) -> Result<Vec<(String, u64)>, Error> {
+    let out = host.run(
+        "nmcli",
+        &["-t", "-f", "UUID,TYPE,TIMESTAMP", "connection", "show"],
+    )?;
+    Ok(parse_saved(&out))
+}
+
+/// The SSID the profile `uuid` joins (`-e no`: printed as it is, one line).
+fn ssid_of<R: Runner>(host: &Host<R>, uuid: &str) -> Result<String, Error> {
+    let out = host.run(
+        "nmcli",
+        &[
+            "-e",
+            "no",
+            "-g",
+            "802-11-wireless.ssid",
+            "connection",
+            "show",
+            "uuid",
+            uuid,
+        ],
+    )?;
+    Ok(out.strip_suffix('\n').unwrap_or(&out).to_owned())
+}
+
+/// Every saved Wi-Fi profile with the SSID it joins.
+///
+/// # Errors
+///
+/// Fails when `nmcli` fails.
+pub fn saved<R: Runner>(host: &Host<R>) -> Result<Vec<Saved>, Error> {
+    saved_uuids(host)?
+        .into_iter()
+        .map(|(uuid, used)| {
+            Ok(Saved {
+                ssid: ssid_of(host, &uuid)?,
+                uuid,
+                used,
+            })
+        })
+        .collect()
 }
 
 /// Networks in range. `rescan` asks the card for a fresh scan (slower).
@@ -196,7 +260,13 @@ fn known<R: Runner>(host: &Host<R>) -> Result<Vec<String>, Error> {
 ///
 /// Fails when `nmcli` fails.
 pub fn list<R: Runner>(host: &Host<R>, rescan: bool) -> Result<Vec<Network>, Error> {
-    let known = known(host)?;
+    let saved = saved(host)?;
+    scan(host, &saved, rescan)
+}
+
+/// Networks in range, `known` when one of `saved` joins it.
+fn scan<R: Runner>(host: &Host<R>, saved: &[Saved], rescan: bool) -> Result<Vec<Network>, Error> {
+    let known: Vec<String> = saved.iter().map(|s| s.ssid.clone()).collect();
     let args = [
         "-t",
         "-f",
@@ -310,18 +380,21 @@ fn check_ssid(ssid: &str) -> Result<(), Error> {
 /// Fails when the name or password is invalid, the network needs enterprise sign-in, or `nmcli` fails.
 pub fn connect<R: Runner>(host: &Host<R>, ssid: &str, password: Option<&str>) -> Result<(), Error> {
     check_ssid(ssid)?;
-    let nets = list(host, false)?;
+    let saved = saved(host)?;
+    let nets = scan(host, &saved, false)?;
     let net = nets.iter().find(|n| n.ssid == ssid);
 
-    if net.is_some_and(|n| n.known) || (net.is_none() && known(host)?.iter().any(|k| k == ssid)) {
+    // A saved network (in range or hidden) is brought up by its profile's
+    // UUID, whatever the profile is called.
+    if let Some(profile) = saved_for(&saved, ssid) {
         if let Some(pw) = password {
-            return up_with_secret(host, ssid, pw);
+            return up_with_secret(host, &profile.uuid, pw);
         }
         return host
             .runner
             .run(
                 "nmcli",
-                &["connection", "up", "id", ssid],
+                &["connection", "up", "uuid", &profile.uuid],
                 None,
                 SLOW_TIMEOUT,
             )
@@ -370,12 +443,26 @@ pub fn connect<R: Runner>(host: &Host<R>, ssid: &str, password: Option<&str>) ->
                     key_mgmt,
                 ],
             )?;
-            match up_with_secret(host, ssid, pw) {
+            // The new profile is the one that was not there before and
+            // joins `ssid`: its name can be taken by another profile.
+            let mut made = None;
+            for (uuid, _) in saved_uuids(host)? {
+                if !saved.iter().any(|s| s.uuid == uuid) && ssid_of(host, &uuid)? == ssid {
+                    made = Some(uuid);
+                    break;
+                }
+            }
+            let uuid = made.ok_or_else(|| {
+                Error::Invalid(format!(
+                    "NetworkManager did not save the new profile for {ssid}"
+                ))
+            })?;
+            match up_with_secret(host, &uuid, pw) {
                 Ok(()) => Ok(()),
                 Err(e) => {
                     // Leave nothing half-made behind. If this fails too,
                     // report the original error, which is the useful one.
-                    let _ = host.run("nmcli", &["connection", "delete", "id", ssid]);
+                    let _ = host.run("nmcli", &["connection", "delete", "uuid", &uuid]);
                     Err(e)
                 }
             }
@@ -383,7 +470,8 @@ pub fn connect<R: Runner>(host: &Host<R>, ssid: &str, password: Option<&str>) ->
     }
 }
 
-fn up_with_secret<R: Runner>(host: &Host<R>, ssid: &str, password: &str) -> Result<(), Error> {
+/// Brings the profile `uuid` up with `password`, through a private file.
+fn up_with_secret<R: Runner>(host: &Host<R>, uuid: &str, password: &str) -> Result<(), Error> {
     if password.contains('\n') {
         return Err(Error::Invalid(
             "a Wi-Fi password cannot contain a newline".into(),
@@ -397,34 +485,53 @@ fn up_with_secret<R: Runner>(host: &Host<R>, ssid: &str, password: &str) -> Resu
     host.runner
         .run(
             "nmcli",
-            &["connection", "up", "id", ssid, "passwd-file", &path],
+            &["connection", "up", "uuid", uuid, "passwd-file", &path],
             None,
             SLOW_TIMEOUT,
         )
         .map(drop)
 }
 
+/// Takes down the Wi-Fi connection in use, by its profile's UUID (its name
+/// is not the SSID). Nothing to do when none is in use.
+///
 /// # Errors
 ///
 /// Fails when `nmcli` fails.
 pub fn disconnect<R: Runner>(host: &Host<R>) -> Result<(), Error> {
-    match status(host)?.ssid {
-        Some(ssid) => host
-            .run("nmcli", &["connection", "down", "id", &ssid])
-            .map(drop),
-        None => Ok(()),
+    let out = host.run(
+        "nmcli",
+        &["-t", "-f", "UUID,TYPE", "connection", "show", "--active"],
+    )?;
+    for line in out.lines() {
+        if let [uuid, kind] = split_terse(line).as_slice()
+            && kind == "802-11-wireless"
+            && !uuid.is_empty()
+        {
+            host.run("nmcli", &["connection", "down", "uuid", uuid])?;
+        }
     }
+    Ok(())
 }
 
-/// Remove a saved network.
+/// Remove a saved network: every profile that joins `ssid`.
 ///
 /// # Errors
 ///
-/// Fails when the name is invalid or `nmcli` fails.
+/// Fails when the name is invalid, no saved profile joins it, or `nmcli` fails.
 pub fn forget<R: Runner>(host: &Host<R>, ssid: &str) -> Result<(), Error> {
     check_ssid(ssid)?;
-    host.run("nmcli", &["connection", "delete", "id", ssid])
-        .map(drop)
+    let profiles: Vec<Saved> = saved(host)?
+        .into_iter()
+        .filter(|s| s.ssid == ssid)
+        .collect();
+    if profiles.is_empty() {
+        return Err(Error::Invalid(format!("{ssid} is not a saved network")));
+    }
+    for p in profiles {
+        host.run("nmcli", &["connection", "delete", "uuid", &p.uuid])?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -437,7 +544,13 @@ mod tests {
     use crate::exec::fake::Script;
 
     const LIST: &str = "nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no";
-    const KNOWN: &str = "nmcli -t -f NAME,TYPE connection show";
+    const SAVED: &str = "nmcli -t -f UUID,TYPE,TIMESTAMP connection show";
+    const ACTIVE: &str = "nmcli -t -f UUID,TYPE connection show --active";
+
+    /// The command that reads which SSID the profile `uuid` joins.
+    fn ssid_of(uuid: &str) -> String {
+        format!("nmcli -e no -g 802-11-wireless.ssid connection show uuid {uuid}")
+    }
 
     fn host(script: Script, run: &std::path::Path) -> Host<Script> {
         Host {
@@ -520,17 +633,19 @@ mod tests {
             .path()
             .join(format!("simurvan-wifi-{}-0", std::process::id()));
         let up = format!(
-            "nmcli connection up id Saman-5G passwd-file {}",
+            "nmcli connection up uuid u-new passwd-file {}",
             file.display()
         );
         let h = host(
             Script::default()
-                .expect(KNOWN, "Wired:802-3-ethernet\n")
+                .expect(SAVED, "u-wired:802-3-ethernet:0\n")
                 .expect(LIST, " :Saman-5G:82:WPA2\n")
                 .expect(
                     "nmcli connection add type wifi con-name Saman-5G ssid Saman-5G wifi-sec.key-mgmt wpa-psk",
                     "",
                 )
+                .expect(SAVED, "u-wired:802-3-ethernet:0\nu-new:802-11-wireless:0\n")
+                .expect(&ssid_of("u-new"), "Saman-5G\n")
                 .expect(&up, ""),
             t.path(),
         );
@@ -549,14 +664,19 @@ mod tests {
         let file = t
             .path()
             .join(format!("simurvan-wifi-{}-0", std::process::id()));
-        let up = format!("nmcli connection up id Net passwd-file {}", file.display());
+        let up = format!(
+            "nmcli connection up uuid u-net passwd-file {}",
+            file.display()
+        );
         let h = host(
             Script::default()
-                .expect(KNOWN, "")
+                .expect(SAVED, "")
                 .expect(LIST, " :Net:50:WPA2\n")
                 .expect("nmcli connection add type wifi con-name Net ssid Net wifi-sec.key-mgmt wpa-psk", "")
+                .expect(SAVED, "u-net:802-11-wireless:0\n")
+                .expect(&ssid_of("u-net"), "Net\n")
                 .expect_fail(&up, "Secrets were required, but not provided")
-                .expect("nmcli connection delete id Net", ""),
+                .expect("nmcli connection delete uuid u-net", ""),
             t.path(),
         );
         assert!(connect(&h, "Net", Some("wrongpass")).is_err());
@@ -569,12 +689,105 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
-                .expect(KNOWN, "Home:802-11-wireless\n")
+                .expect(SAVED, "u-home:802-11-wireless:1700000000\n")
+                .expect(&ssid_of("u-home"), "Home\n")
                 .expect(LIST, " :Home:70:WPA2\n")
-                .expect("nmcli connection up id Home", ""),
+                .expect("nmcli connection up uuid u-home", ""),
             t.path(),
         );
         assert!(connect(&h, "Home", None).is_ok());
+        assert!(h.runner.done());
+    }
+
+    /// A profile's name is not its SSID (`NetworkManager` names a second one
+    /// "<SSID> 1", people rename them). A saved network whose profile is
+    /// called "Home" but joins "TP-Link_1234" was listed as unknown, asked
+    /// for its password again (and got a duplicate profile), and could not
+    /// be disconnected or forgotten.
+    #[test]
+    fn a_saved_network_is_matched_by_its_ssid_and_used_by_its_uuid() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let saved = "u-home:802-11-wireless:1700000000\nu-wired:802-3-ethernet:0\n";
+        let h = host(
+            Script::default()
+                .expect(SAVED, saved)
+                .expect(&ssid_of("u-home"), "TP-Link_1234\n")
+                .expect(LIST, " :TP-Link_1234:70:WPA2\n"),
+            t.path(),
+        );
+        let nets = list(&h, false).expect("list");
+        assert!(nets[0].known, "{nets:?}");
+        assert!(h.runner.done());
+
+        let h = host(
+            Script::default()
+                .expect(SAVED, saved)
+                .expect(&ssid_of("u-home"), "TP-Link_1234\n")
+                .expect(LIST, " :TP-Link_1234:70:WPA2\n")
+                .expect("nmcli connection up uuid u-home", ""),
+            t.path(),
+        );
+        assert!(connect(&h, "TP-Link_1234", None).is_ok());
+        assert!(h.runner.done());
+
+        let h = host(
+            Script::default()
+                .expect(ACTIVE, "u-home:802-11-wireless\nu-wired:802-3-ethernet\n")
+                .expect("nmcli connection down uuid u-home", ""),
+            t.path(),
+        );
+        assert!(disconnect(&h).is_ok());
+        assert!(h.runner.done());
+
+        let h = host(
+            Script::default()
+                .expect(SAVED, saved)
+                .expect(&ssid_of("u-home"), "TP-Link_1234\n")
+                .expect("nmcli connection delete uuid u-home", ""),
+            t.path(),
+        );
+        assert!(forget(&h, "TP-Link_1234").is_ok());
+        assert!(h.runner.done());
+    }
+
+    /// Two profiles for one network (the second named "Cafe 1"): the one
+    /// used last is brought up, and forgetting the network removes both.
+    #[test]
+    fn of_two_profiles_for_one_network_the_last_used_is_brought_up() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let saved = "u-old:802-11-wireless:1600000000\nu-new:802-11-wireless:1700000000\n";
+        let h = host(
+            Script::default()
+                .expect(SAVED, saved)
+                .expect(&ssid_of("u-old"), "Cafe\n")
+                .expect(&ssid_of("u-new"), "Cafe\n")
+                .expect(LIST, " :Cafe:70:WPA2\n")
+                .expect("nmcli connection up uuid u-new", ""),
+            t.path(),
+        );
+        assert!(connect(&h, "Cafe", None).is_ok());
+        assert!(h.runner.done());
+        let h = host(
+            Script::default()
+                .expect(SAVED, saved)
+                .expect(&ssid_of("u-old"), "Cafe\n")
+                .expect(&ssid_of("u-new"), "Cafe\n")
+                .expect("nmcli connection delete uuid u-old", "")
+                .expect("nmcli connection delete uuid u-new", ""),
+            t.path(),
+        );
+        assert!(forget(&h, "Cafe").is_ok());
+        assert!(h.runner.done());
+    }
+
+    #[test]
+    fn disconnect_with_no_wifi_in_use_does_nothing() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let h = host(
+            Script::default().expect(ACTIVE, "u-wired:802-3-ethernet\n"),
+            t.path(),
+        );
+        assert!(disconnect(&h).is_ok());
         assert!(h.runner.done());
     }
 
@@ -583,7 +796,7 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
-                .expect(KNOWN, "")
+                .expect(SAVED, "")
                 .expect(LIST, " :Cafe:70:--\n")
                 .expect("nmcli device wifi connect Cafe", ""),
             t.path(),
@@ -606,7 +819,7 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
-                .expect(KNOWN, "")
+                .expect(SAVED, "")
                 .expect(LIST, " :Net:50:WPA2\n"),
             t.path(),
         );
@@ -621,7 +834,7 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
-                .expect(KNOWN, "")
+                .expect(SAVED, "")
                 .expect(LIST, " :Corp:50:WPA2 802.1X\n"),
             t.path(),
         );
