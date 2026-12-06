@@ -210,6 +210,10 @@ fn write_secret(p: &std::path::Path, s: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
 
@@ -229,7 +233,7 @@ mod tests {
 
     #[test]
     fn finds_the_station_and_its_networks_strongest_first() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = machine(
             t.path(),
             Script::default()
@@ -255,7 +259,7 @@ mod tests {
 
     #[test]
     fn a_passphrase_goes_into_iwds_profile_never_a_command_line() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let net = Net {
             path: "/net/connman/iwd/0/4/486f6d65_psk".into(),
             name: "Home".into(),

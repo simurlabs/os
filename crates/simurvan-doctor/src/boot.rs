@@ -376,6 +376,10 @@ pub fn check(host: &Host) -> CheckResult {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use std::path::Path;
 
@@ -461,7 +465,7 @@ mod tests {
 
     #[test]
     fn a_whole_limine_setup_is_ok() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         limine_host(t.path());
         let r = check(&host(t.path()));
         assert_eq!(r.status, Status::Pass, "{}", r.summary);
@@ -474,7 +478,7 @@ mod tests {
 
     #[test]
     fn a_stale_config_on_a_machine_booted_by_another_loader_fails() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         limine_host(t.path());
         loader_info(t.path(), "systemd-boot 258.2-1-arch");
         let r = check(&host(t.path()));
@@ -497,7 +501,7 @@ mod tests {
 
     #[test]
     fn an_unknown_loader_or_a_missing_firmware_entry_is_a_warning_not_a_pass() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         limine_host(t.path());
         assert!(std::fs::remove_file(efivar(t.path(), "LoaderInfo", limine::LOADER_GUID)).is_ok());
         let r = check(&host(t.path()));
@@ -516,7 +520,7 @@ mod tests {
 
     #[test]
     fn the_efi_partition_must_be_mounted_fat_and_writable() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         limine_host(t.path());
         let cases = [
             (
@@ -539,7 +543,7 @@ mod tests {
 
     #[test]
     fn an_unmounted_efi_partition_is_not_reported_as_no_limine() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         w(t.path(), "etc/fstab", b"UUID=B /boot vfat rw 0 2\n");
         w(
             t.path(),
@@ -622,7 +626,7 @@ mod tests {
 
     #[test]
     fn limine_other_than_the_snapshot_pin_or_missing_fails() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         limine_host(t.path());
         w(
             t.path(),
@@ -646,7 +650,7 @@ mod tests {
 
     #[test]
     fn each_broken_part_is_named() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         limine_host(t.path());
         w(
             t.path(),
@@ -679,7 +683,7 @@ mod tests {
 
     #[test]
     fn a_failed_trial_is_a_failure_with_the_way_back() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         limine_host(t.path());
         w(
             t.path(),
@@ -693,7 +697,7 @@ mod tests {
 
     #[test]
     fn systemd_boot_and_nothing() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         assert_eq!(check(&host(t.path())).status, Status::Warn);
         assert!(std::fs::create_dir_all(t.path().join("boot/loader/entries")).is_ok());
         assert_eq!(check(&host(t.path())).status, Status::Pass);
@@ -701,7 +705,7 @@ mod tests {
 
     #[test]
     fn in_a_chroot_this_boots_loader_is_not_checked() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = simurvan_system::Machine {
             root: t.path().to_owned(),
             exec: simurvan_system::System,

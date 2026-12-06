@@ -206,6 +206,10 @@ pub(crate) fn check(host: &Host, now_days: i64) -> CheckResult {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::Status;
 
@@ -241,9 +245,7 @@ mod tests {
 
     #[test]
     fn on_the_snapshot_passes() {
-        let Some((_t, h)) = host(CONF, Some(LIST)) else {
-            return;
-        };
+        let (_t, h) = host(CONF, Some(LIST)).expect("test fixture");
         let r = check(&h, today());
         assert_eq!(r.status, Status::Pass, "{r}");
         assert!(r.summary.contains("2026/11/28"), "{r}");
@@ -251,30 +253,22 @@ mod tests {
 
     #[test]
     fn a_missing_list_fails() {
-        let Some((_t, h)) = host(CONF, None) else {
-            return;
-        };
+        let (_t, h) = host(CONF, None).expect("test fixture");
         assert_eq!(check(&h, today()).status, Status::Fail);
-        let Some((_t, h)) = host(CONF, Some("# empty\n")) else {
-            return;
-        };
+        let (_t, h) = host(CONF, Some("# empty\n")).expect("test fixture");
         assert_eq!(check(&h, today()).status, Status::Fail);
     }
 
     #[test]
     fn live_mirrors_warn() {
         let conf = CONF.replace("/etc/pacman.d/simurvan-archive", "/etc/pacman.d/mirrorlist");
-        let Some((_t, h)) = host(&conf, Some(LIST)) else {
-            return;
-        };
+        let (_t, h) = host(&conf, Some(LIST)).expect("test fixture");
         assert_eq!(check(&h, today()).status, Status::Warn);
     }
 
     #[test]
     fn an_old_snapshot_warns() {
-        let Some((_t, h)) = host(CONF, Some(LIST)) else {
-            return;
-        };
+        let (_t, h) = host(CONF, Some(LIST)).expect("test fixture");
         assert_eq!(check(&h, today() + 60).status, Status::Warn);
     }
 
@@ -302,9 +296,7 @@ mod tests {
 
     #[test]
     fn aarch64_on_the_copy_passes() {
-        let Some((_t, h)) = a64_host(A64_CONF, Some(A64_CORE)) else {
-            return;
-        };
+        let (_t, h) = a64_host(A64_CONF, Some(A64_CORE)).expect("test fixture");
         let r = check(&h, today());
         assert_eq!(r.status, Status::Pass, "{r}");
         assert!(
@@ -316,22 +308,16 @@ mod tests {
 
     #[test]
     fn aarch64_a_missing_list_fails() {
-        let Some((_t, h)) = a64_host(A64_CONF, None) else {
-            return;
-        };
+        let (_t, h) = a64_host(A64_CONF, None).expect("test fixture");
         assert_eq!(check(&h, today()).status, Status::Fail);
-        let Some((_t, h)) = a64_host(A64_CONF, Some("# empty\n")) else {
-            return;
-        };
+        let (_t, h) = a64_host(A64_CONF, Some("# empty\n")).expect("test fixture");
         assert_eq!(check(&h, today()).status, Status::Fail);
     }
 
     #[test]
     fn aarch64_an_arch_section_left_on_warns() {
         let conf = format!("{A64_CONF}\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n");
-        let Some((_t, h)) = a64_host(&conf, Some(A64_CORE)) else {
-            return;
-        };
+        let (_t, h) = a64_host(&conf, Some(A64_CORE)).expect("test fixture");
         let r = check(&h, today());
         assert_eq!(r.status, Status::Warn, "{r}");
         assert!(r.summary.contains("partial upgrade"), "{r}");
@@ -343,17 +329,14 @@ mod tests {
             "Include = /etc/pacman.d/simurvan-aarch64-extra",
             "Server = file:///x",
         );
-        let Some((_t, h)) = a64_host(&conf, Some(A64_CORE)) else {
-            return;
-        };
+        let (_t, h) = a64_host(&conf, Some(A64_CORE)).expect("test fixture");
         assert_eq!(check(&h, today()).status, Status::Warn);
     }
 
     #[test]
     fn machines_without_the_repository_are_not_checked() {
-        let Some((_t, h)) = host("[core]\nInclude = /etc/pacman.d/mirrorlist\n", None) else {
-            return;
-        };
+        let (_t, h) =
+            host("[core]\nInclude = /etc/pacman.d/mirrorlist\n", None).expect("test fixture");
         assert_eq!(check(&h, today()).status, Status::Pass);
     }
 }

@@ -805,6 +805,10 @@ pub fn plan(root: &Path, arch: &str) -> Result<Plan, Error> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     fn table() -> Table {
@@ -819,9 +823,7 @@ mod tests {
 
     /// The plan of a fixture's machine (format: [`crate::fake::machine`]).
     fn plan_of(fixture: &str, arch: &str) -> Plan {
-        let Ok(t) = tempfile::tempdir() else {
-            return Plan::default();
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         let built = crate::fake::machine(t.path(), fixture);
         assert!(built.is_ok(), "{built:?}");
         let p = plan(t.path(), arch);

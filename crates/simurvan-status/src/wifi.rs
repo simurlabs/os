@@ -429,6 +429,10 @@ pub fn forget<R: Runner>(host: &Host<R>, ssid: &str) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::exec::fake::Script;
 
@@ -479,7 +483,7 @@ mod tests {
 
     #[test]
     fn status_when_radio_off_does_not_scan() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default().expect("nmcli -t radio wifi", "disabled\n"),
             t.path(),
@@ -498,7 +502,7 @@ mod tests {
 
     #[test]
     fn status_reports_active_network() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
                 .expect("nmcli -t radio wifi", "enabled\n")
@@ -511,7 +515,7 @@ mod tests {
 
     #[test]
     fn new_secured_network_password_goes_through_a_private_file() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let file = t
             .path()
             .join(format!("simurvan-wifi-{}-0", std::process::id()));
@@ -541,7 +545,7 @@ mod tests {
 
     #[test]
     fn failed_first_connection_removes_the_new_profile() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let file = t
             .path()
             .join(format!("simurvan-wifi-{}-0", std::process::id()));
@@ -562,7 +566,7 @@ mod tests {
 
     #[test]
     fn known_network_is_brought_up_as_saved() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
                 .expect(KNOWN, "Home:802-11-wireless\n")
@@ -576,7 +580,7 @@ mod tests {
 
     #[test]
     fn open_network_needs_no_password() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
                 .expect(KNOWN, "")
@@ -589,7 +593,7 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused_before_running_anything() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(Script::default(), t.path());
         assert!(connect(&h, "", None).is_err());
         assert!(connect(&h, "bad\nname", None).is_err());
@@ -599,7 +603,7 @@ mod tests {
 
     #[test]
     fn short_password_is_refused() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
                 .expect(KNOWN, "")
@@ -614,7 +618,7 @@ mod tests {
 
     #[test]
     fn enterprise_is_unsupported_not_attempted() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
                 .expect(KNOWN, "")

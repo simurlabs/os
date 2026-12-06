@@ -262,6 +262,10 @@ pub fn parse(text: &str) -> Result<Vec<(String, Option<usize>)>, String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     fn whole_line() -> Vec<Record> {
@@ -311,7 +315,7 @@ mod tests {
 
     #[test]
     fn written_lines_parse_back_and_refusals_are_written_too() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let p = t.path().join("j.jsonl");
         let mut j = Journal::open(std::slice::from_ref(&p));
         j.record(&Record::Step(Event::Start(0, STEPS[0])));
@@ -335,7 +339,7 @@ mod tests {
 
     #[test]
     fn a_port_that_is_not_there_is_left_out() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let mut j = Journal::live(t.path());
         assert_eq!(j.sinks.len(), 1);
         j.record(&Record::Refused("medium".into()));

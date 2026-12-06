@@ -114,6 +114,10 @@ fn parse(get: &dyn Fn(&str) -> Option<String>) -> Option<Battery> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::exec::fake::Script;
     use std::path::Path;
@@ -138,13 +142,13 @@ mod tests {
     #[test]
     fn no_power_supply_dir_means_no_battery() {
         let t = tempfile::tempdir().ok();
-        let Some(t) = t else { return };
+        let t = t.expect("temp dir");
         assert_eq!(read(&host(t.path())), None);
     }
 
     #[test]
     fn discharging_with_energy_estimates_time_left() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         supply(t.path(), "AC", &[("type", "Mains"), ("online", "0")]);
         supply(
             t.path(),
@@ -172,7 +176,7 @@ mod tests {
 
     #[test]
     fn charging_with_charge_counters_estimates_time_to_full() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         supply(
             t.path(),
             "BAT1",
@@ -192,7 +196,7 @@ mod tests {
 
     #[test]
     fn low_only_when_not_charging() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         supply(
             t.path(),
             "BAT0",
@@ -209,7 +213,7 @@ mod tests {
 
     #[test]
     fn peripheral_batteries_are_skipped() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         supply(
             t.path(),
             "hidpp_battery_0",
@@ -220,7 +224,7 @@ mod tests {
 
     #[test]
     fn absurd_estimates_are_dropped() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         supply(
             t.path(),
             "BAT0",
