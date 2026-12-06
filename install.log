@@ -1,0 +1,261 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+[001;001H[001;001HP+q6E616D65\[18t7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J]3008;start=7cf5cdaaa4114eafa57704f48d0089b5;user=root;hostname=simurvan;machineid=0cff3af8b57a422f9db94fca312215cf;bootid=41af0c6654da4da183046c329ff4abbc;pid=1;pidfdid=1;comm=systemd;type=boot\[[0;32m  OK  [0m] Finished [0;1;39mLoad JSON user/group Records from Credentials[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mTell Plymouth To Write Out Runtime Data[0m.
+[[0;32m  OK  [0m] Started [0;1;39mNetwork Time Synchronization[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Time Set[0m.
+[[0;32m  OK  [0m] Started [0;1;39mRule-based Manager for Device Events and Files[0m.
+         Starting [0;1;39mShow Plymouth Boot Screen[0m...
+         Starting [0;1;39mNetwork Management[0m...
+[[0;32m  OK  [0m] Found device [0;1;39m/dev/ttyS0[0m.
+[[0;32m  OK  [0m] Started [0;1;39mListen Kernel Core Dump Socket[0m.
+         Starting [0;1;39mKernel Core Pattern Register[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mKernel Core Pattern Register[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mLoad/Save RF Kill Switch Status /dev/rfkill Watch[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mVirtual Console Setup[0m.
+         Stopping [0;1;39mVirtual Console Setup[0m...
+         Starting [0;1;39mVirtual Console Setup[0m...
+[[0;32m  OK  [0m] Started [0;1;39mShow Plymouth Boot Screen[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mVirtual Console Setup[0m.
+[[0;32m  OK  [0m] Started [0;1;39mForward Password Requests to Plymouth Directory Watch[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mLocal Encrypted Volumes[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mPath Units[0m.
+         Starting [0;1;39mVirtual Console Setup[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mVirtual Console Setup[0m.
+[[0;32m  OK  [0m] Started [0;1;39mNetwork Management[0m.
+         Starting [0;1;39mEnable Persistent Storage in systemd-networkd[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mCreate System Files and Directories[0m.
+         Starting [0;1;39mRebuild Dynamic Linker Cache[0m...
+         Starting [0;1;39mInitial Setup[0m...
+         Starting [0;1;39mRebuild Journal Catalog[0m...
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8         Starting [0;1;39mRecord System Boot/Shutdown in UTMP[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mEnable Persistent Storage in systemd-networkd[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mRecord System Boot/Shutdown in UTMP[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mWait Until Kernel Time Synchronized[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Time Synchronized[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mRebuild Journal Catalog[0m.
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;start=de61efde3250487d87932075e76ce6bf;user=root;hostname=simurvan;machineid=0cff3af8b57a422f9db94fca312215cf;bootid=41af0c6654da4da183046c329ff4abbc;pid=587;pidfdid=278;comm=(temd-firstboot);servicename=systemd-firstboot.service;invocationid=6171733893c446d9a05e4a157f86d1fe;type=service\[[0;32m  OK  [0m] Finished [0;1;39mInitial Setup[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mFirst Boot Complete[0m.
+         Starting [0;1;39mSave Transient machine-id to Disk[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mSave Transient machine-id to Disk[0m.
+[[0m[0;31m*     [0m] A start job is running for Rebuild …namic Linker Cache (6s / no limit)
+M[K[[0;1;31m*[0m[0;31m*    [0m] A start job is running for Rebuild …namic Linker Cache (6s / no limit)
+M[K[[0;31m*[0;1;31m*[0m[0;31m*   [0m] A start job is running for Rebuild …namic Linker Cache (7s / no limit)
+M[K[[0;32m  OK  [0m] Finished [0;1;39mRebuild Dynamic Linker Cache[0m.
+[K         Starting [0;1;39mUpdate is Completed[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mUpdate is Completed[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Initialization[0m.
+[[0;32m  OK  [0m] Started [0;1;39mRefresh existing PGP keys of archlinux-keyring regularly[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily man-db regeneration[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily verification of password and group files[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily Cleanup of Temporary Directories[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mTimer Units[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mD-Bus System Message Bus Socket[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG network certifi…ent daemon for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a… browsers) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a…estricted) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a…emulation) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a…rase cache for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG public key mana…nt service for /etc/pacman.d/gnupg[0m.
+         Starting [0;1;39mPC/SC Smart Card Daemon Activation Socket[0m...
+[[0;32m  OK  [0m] Listening on [0;1;39mAuthorization Manager Agent Helper[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mOpenSSH Server Socket…temd-ssh-generator, AF_UNIX Local)[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mUser Login Management Varlink Socket[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mVirtual Machine and C…tainer Registration Service Socket[0m.
+         Starting [0;1;39mD-Bus System Message Bus[0m...
+[[0;32m  OK  [0m] Listening on [0;1;39mPC/SC Smart Card Daemon Activation Socket[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSocket Units[0m.
+[[0;32m  OK  [0m] Started [0;1;39mD-Bus System Message Bus[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mBasic System[0m.
+         Starting [0;1;39mWireless service[0m...
+         Starting [0;1;39mInitializes Pacman keyring[0m...
+         Starting [0;1;39mAuthorization Manager[0m...
+         Starting [0;1;39mSSH Key Generation[0m...
+         Starting [0;1;39mHome Area Manager[0m...
+         Starting [0;1;39mUser Login Management[0m...
+         Starting [0;1;39mSimurvan: check the install medium[0m...
+[[0;32m  OK  [0m] Started [0;1;39mSimurvan: check the install medium[0m.
+[[0;32m  OK  [0m] Started [0;1;39mHome Area Manager[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mHome Area Activation[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mSSH Key Generation[0m.
+[[0;32m  OK  [0m] Started [0;1;39mUser Login Management[0m.
+[[0;32m  OK  [0m] Started [0;1;39mAuthorization Manager[0m.
+         Starting [0;1;39mModem Manager[0m...
+[[0;32m  OK  [0m] Started [0;1;39mGnuPG cryptographic agent …rase cache for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Started [0;1;39mWireless service[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mNetwork[0m.
+         Starting [0;1;39mOpenSSH Daemon[0m...
+         Starting [0;1;39mPermit User Sessions[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mPermit User Sessions[0m.
+         Starting [0;1;39mHold until boot process finishes up[0m...
+         Starting [0;1;39mTerminate Plymouth Boot Screen[0m...
+[[0;32m  OK  [0m] Started [0;1;39mModem Manager[0m.
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;start=9dbbf3a501d640c9afcff83339e1c18b;user=root;hostname=simurvan;machineid=0cff3af8b57a422f9db94fca312215cf;bootid=41af0c6654da4da183046c329ff4abbc;pid=718;pidfdid=4426;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=c68ab98675e8437684114ecfa5fa9054;type=service\P+q6E616D65\simurvan script=: waiting for the network (network-online.target, at most 150 s)
+simurvan script=: downloading http://10.0.2.2:8000/live.sh
+simurvan script=: running http://10.0.2.2:8000/live.sh
+
+Simurvan 7.3.6-arch1-1 (ttyS0)
+
+simurvan login: ISO-E2E: PASS the live ISO booted through its own EFI loader (Limine 12.11.1, entry Simurvan)
+warning: database file for 'core' does not exist (use '-Sy' to download)
+warning: database file for 'extra' does not exist (use '-Sy' to download)
+ISO-E2E: PASS the ISO's EFI/BOOT/BOOTX64.EFI is the live system's limine (limine 12.11.1-1)
+ISO-E2E: PASS the ISO started its Simurvan entry, quiet, with the boot screen
+ISO-E2E: PASS the live initramfs holds Simurvan's boot screen
+ISO-E2E: PASS the live system calls itself Simurvan (os-release, issue, host name; build hook gone)
+ISO-E2E: PASS the boot screen ended before the installer
+ISO-E2E: PASS the live kernel binds its console early (fbcon=nodefer)
+ISO-E2E: PASS no unit failed on the live ISO
+ISO-E2E: PASS the install medium proved itself: state=good key=8F4F2A70B42D62A4C91E25DD66756AFE2B1CE45C files=137 
+ISO-E2E: PASS the medium's driver cache: 13 of the table's packages in 22 files, snapshot 2026/11/29; for the first boot with a network: libva-nvidia-driver linux-firmware-marvell nvidia-open nvidia-prime nvidia-utils
+E2E-SHOT installer-1-simurvan
+E2E-KEYS {ret}
+E2E-SHOT installer-1-keyboard
+E2E-KEYS {ret}
+E2E-SHOT installer-2-machine
+E2E-KEYS {ret}
+E2E-SHOT installer-2-where
+E2E-KEYS {ret}{ret}{down}{ret}
+E2E-KEYS walkthrough{ret}walkthrough
+E2E-SHOT installer-3-how
+E2E-KEYS {ret}
+E2E-KEYS Saman Shirdel{ret}{ret}pw{ret}{ret}pw{ret}
+E2E-SHOT installer-4-you
+E2E-KEYS {ret}
+E2E-KEYS iran
+E2E-SHOT installer-5-region
+E2E-KEYS {ret}
+E2E-KEYS /dev/vd
+E2E-SHOT installer-6-look-again
+E2E-KEYS {esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}
+ISO-E2E: PASS the guided installer wrote nothing to /dev/vda before the typed confirmation
+ISO-E2E: PASS the hardware report: UEFI, Secure Boot off, the VM's GPU named, /dev/vda, no stop line
+ISO-E2E: the simulated Wi-Fi: station wlan0, access point wlan1
+E2E-KEYS w
+E2E-SHOT installer-15-wifi
+E2E-KEYS {ret}
+E2E-KEYS e2e-ap-pass{ret}
+E2E-SHOT installer-16-wifi-joined
+ISO-E2E: PASS W joined the Wi-Fi network Simurvan-AP with its passphrase; iwd keeps it (0600)
+E2E-KEYS {esc}
+E2E-KEYS {esc}
+  Physical volume "/dev/mapper/old-e2e" successfully created.
+  Volume group "oldvg" successfully created
+  Logical volume "root" created.
+ISO-E2E: PASS an old LVM-on-LUKS system is active on /dev/vda: old-e2e    crypt oldvg-root lvm vda        disk vda1       part 
+==> The system image is on this medium: the install needs no network.
+==> the install medium is as built: 137 files, signed by 66756AFE2B1CE45C
+==> Simurvan installer, unattended from /root/answers
+    Erased, all of it:
+      /dev/vda  30.0 GiB  (no model name)
+      /dev/vda1  30.0 GiB  crypto_LUKS
+    Then:
+      Stop an old LVM volume /dev/mapper/oldvg-root (its data is erased with the disk)
+      Stop an unlocked encrypted volume /dev/mapper/old-e2e (its data is erased with the disk)
+      Erase all of /dev/vda and write a new GPT partition table
+      Partition 1: EFI system partition, 1.0 GiB, FAT32, mounted at /boot
+      Partition 2: the rest, 29.0 GiB, btrfs with @ @home @snapshots @log @pkg
+      Install Arch Linux as of Simurvan's snapshot day, then Simurvan
+      Install the Limine boot loader with a fallback to the previous kernel
+      Create the user saman (administrator, with sudo)
+      Computer name simurvan-e2e, time zone UTC, keyboard us
+      Other systems found on this machine go into the boot menu
+    This computer (ADR 0025):
+      ok   firmware: UEFI
+      ok   secure boot: off (the firmware has no Secure Boot)
+      note gpu: virtual GPU without 3D ([1234:1111]) (use virtio-gpu with OpenGL (3D acceleration) in the virtual machine's settings)
+      ok   wifi: wlan0, driver mac80211_hwsim
+      ok   wifi: wlan1, driver mac80211_hwsim
+      ok   bluetooth: none
+      ok   memory: 3900 MiB
+      ok   keyboard: atkbd i8042
+      ok   disk /dev/vda: the disk does not report its health
+    What the install adds for this hardware (ADR 0042):
+      nothing beyond the base set: no row of the table needs anything here
+==> [1/12] Use Simurvan's snapshot of Arch
+    the system image is on this medium: nothing will be downloaded
+    hardware plan (ADR 0042): no row of the table fired on this machine
+ ok [1/12] Use Simurvan's snapshot of Arch (0.1 s)
+==> [2/12] Prepare the disk
+ ok [2/12] Prepare the disk (1.1 s)
+==> [3/12] Partition
+ ok [3/12] Partition (1.0 s)
+==> [4/12] Make the file systems
+ ok [4/12] Make the file systems (0.1 s)
+==> [5/12] Btrfs subvolumes
+ ok [5/12] Btrfs subvolumes (0.1 s)
+==> [6/12] Get the base system
+    the system image is as built (10197 files come from the live system)
+ ok [6/12] Get the base system (0.5 s)
+==> [7/12] Install the base system
+/tmp/startup_script: line 388:  1553 Killed                     simurvan-install --answers /root/answers 2>&1
+      1554 Done                       | tee /root/first.log
+ISO-E2E: PASS a first install was cut off during the base system, its mounts left behind
+ISO-E2E: PASS the erase stopped the old LVM volume and LUKS container on /dev/vda
+ISO-E2E: PASS the network is cut: the next install is offline
+E2E-INFO cpus=2 mem_kib=3994224 copytoram=no squashfs=[/dev/loop0 ro,relatime,errors=continue,threads=single /dev/loop0 ro,relatime,errors=continue,threads=single ] kconfig=[CONFIG_SQUASHFS_DECOMP_SINGLE=y CONFIG_SQUASHFS_DECOMP_MULTI=y CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y CONFIG_SQUASHFS_CHOICE_DECOMP_BY_MOUNT=y CONFIG_SQUASHFS_MOUNT_DECOMP_THREADS=y CONFIG_SQUASHFS_XZ=y CONFIG_SQUASHFS_ZSTD=y ]
+ISO-E2E: PASS console font simurvan-16 (1280,800)
+E2E-KEYS {ret}
+E2E-KEYS de{ret}
+ISO-E2E: PASS the chosen keyboard is loaded at once (de: the key right of T types z)
+E2E-LAYOUT de
+E2E-KEYS {ret}
+E2E-KEYS {ret}{down}{ret}{up}{ret}
+E2E-KEYS Saman Shirdel{ret}{ret}simurvan-e2e{ret}simurvan-e2e{ret}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}simurvan-e2e{ret}
+E2E-KEYS utc{ret}
+E2E-KEYS /dev/vda
+E2E-SHOT installer-7-look-again-confirmed
+E2E-KEYS {ret}
+E2E-SHOT installer-9-stopped-once
+ISO-E2E: FAIL a stopped install: [   0s] === install begins  lines=81145
+ISO-E2E: installer's stderr and exit: 
+    dmesg: [  126.548919] BTRFS info (device vda2): last unmount of filesystem b20f734d-e073-4085-9503-88ef041e1756
+    dmesg: [  126.551205] BTRFS: device label simurvan devid 1 transid 9 /dev/vda2 (254:2) scanned by mount (1669)
+    dmesg: [  126.551370] BTRFS info (device vda2): first mount of filesystem b20f734d-e073-4085-9503-88ef041e1756
+    dmesg: [  126.551373] BTRFS info (device vda2): using crc32c checksum algorithm
+    dmesg: [  126.552979] BTRFS info (device vda2): turning on async discard
+    dmesg: [  126.552982] BTRFS info (device vda2): enabling free space tree
+    dmesg: [  126.552984] BTRFS info (device vda2): use zstd compression, level 1
+    dmesg: [  143.275628] BTRFS info (device vda2): last unmount of filesystem b20f734d-e073-4085-9503-88ef041e1756
+    dmesg: [  172.907227] kauditd_printk_skb: 11 callbacks suppressed
+    dmesg: [  172.907231] audit: type=1131 audit(1796561666.405:283): pid=1 uid=0 auid=4294967295 ses=4294967295 msg='unit=systemd-timedated comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+    dmesg: [  172.911612] audit: type=1334 audit(1796561666.410:284): prog-id=140 op=UNLOAD
+    dmesg: [  172.911616] audit: type=1334 audit(1796561666.410:285): prog-id=139 op=UNLOAD
+    dmesg: [  172.911619] audit: type=1334 audit(1796561666.410:286): prog-id=138 op=UNLOAD
+    dmesg: [  911.523760] audit: type=1130 audit(1796562405.023:287): pid=1 uid=0 auid=4294967295 ses=4294967295 msg='unit=systemd-tmpfiles-clean comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+    dmesg: [  911.523764] audit: type=1131 audit(1796562405.023:288): pid=1 uid=0 auid=4294967295 ses=4294967295 msg='unit=systemd-tmpfiles-clean comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+    journal: [  143.283567] simurvan systemd[1]: tmp-simurvan\x2dinstall-live\x2droot.mount: Deactivated successfully.
+    journal: [  172.903592] simurvan systemd[1]: systemd-timedated.service: Deactivated successfully.
+    journal: [  172.902218] simurvan audit[1]: SERVICE_STOP pid=1 uid=0 auid=4294967295 ses=4294967295 msg='unit=systemd-timedated comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+    journal: [  172.904044] simurvan kernel: kauditd_printk_skb: 11 callbacks suppressed
+    journal: [  172.904061] simurvan kernel: audit: type=1131 audit(1796561666.405:283): pid=1 uid=0 auid=4294967295 ses=4294967295 msg='unit=systemd-timedated comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+    journal: [  172.907218] simurvan audit: BPF prog-id=140 op=UNLOAD
+    journal: [  172.907219] simurvan audit: BPF prog-id=139 op=UNLOAD
+    journal: [  172.907219] simurvan audit: BPF prog-id=138 op=UNLOAD
+    journal: [  172.909039] simurvan kernel: audit: type=1334 audit(1796561666.410:284): prog-id=140 op=UNLOAD
+    journal: [  172.909053] simurvan kernel: audit: type=1334 audit(1796561666.410:285): prog-id=139 op=UNLOAD
+    journal: [  172.909059] simurvan kernel: audit: type=1334 audit(1796561666.410:286): prog-id=138 op=UNLOAD
+    journal: [  243.221538] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2604:42c0::32]:123 (2.arch.pool.ntp.org).
+    journal: [  253.471592] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2603:c020:0:8369:31ed:f940:927:9a57]:123 (2.arch.pool.ntp.org).
+    journal: [  263.721561] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2607:fa18::2407]:123 (2.arch.pool.ntp.org).
+    journal: [  273.971504] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2001:418:8405:4002::12]:123 (2.arch.pool.ntp.org).
+    journal: [  412.471482] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2602:f98d:11::33]:123 (2.arch.pool.ntp.org).
+    journal: [  422.721533] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2620:87:a000::1]:123 (2.arch.pool.ntp.org).
+    journal: [  432.971590] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2a01:7e04::f03c:94ff:fee2:cba5]:123 (2.arch.pool.ntp.org).
+    journal: [  443.221483] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2607:f710:35::29c:0:8]:123 (2.arch.pool.ntp.org).
+    journal: [  709.721528] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2605:6f01:2000:136::80:4fb8]:123 (2.arch.pool.ntp.org).
+    journal: [  719.971569] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2001:19f0:6401:400:5400:4ff:fec3:522a]:123 (2.arch.pool.ntp.org).
+    journal: [  730.221643] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2607:f298:5:101d:f816:3eff:fefd:8817]:123 (2.arch.pool.ntp.org).
+    journal: [  740.471484] simurvan systemd-timesyncd[511]: Timed out waiting for reply from [2603:c020:0:8369::bad:beef]:123 (2.arch.pool.ntp.org).
+    journal: [  911.398056] simurvan systemd[1]: Starting Cleanup of Temporary Directories...
+    journal: [  911.520955] simurvan systemd[1]: systemd-tmpfiles-clean.service: Deactivated successfully.
+    journal: [  911.521149] simurvan systemd[1]: Finished Cleanup of Temporary Directories.
+    journal: [  911.520218] simurvan audit[1]: SERVICE_START pid=1 uid=0 auid=4294967295 ses=4294967295 msg='unit=systemd-tmpfiles-clean comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+    journal: [  911.520218] simurvan audit[1]: SERVICE_STOP pid=1 uid=0 auid=4294967295 ses=4294967295 msg='unit=systemd-tmpfiles-clean comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+    journal: [  911.522119] simurvan kernel: audit: type=1130 audit(1796562405.023:287): pid=1 uid=0 auid=4294967295 ses=4294967295 msg='unit=systemd-tmpfiles-clean comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+    journal: [  911.522133] simurvan kernel: audit: type=1131 audit(1796562405.023:288): pid=1 uid=0 auid=4294967295 ses=4294967295 msg='unit=systemd-tmpfiles-clean comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+E2E-KEYS r
+E2E-KEYS {ret}
+E2E-SHOT installer-8-details
+E2E-KEYS {ret}
+E2E-SHOT installer-8-details-hidden
