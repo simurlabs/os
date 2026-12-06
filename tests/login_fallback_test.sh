@@ -63,7 +63,15 @@ cat >"$bin/simurvan" <<'S'
 #!/usr/bin/env bash
 echo "$*" >>"$WORK/simurvan"
 case $1 in
-    machine) echo "${DF_SAYS:-display fallback: as asked ($4)}"; exit "${DF_RC:-0}" ;;
+    machine)
+        # BUSY_CALLS: its first calls find another update holding the lock,
+        # in simurvan update's own words (crates/simurvan-system/src/update.rs).
+        echo x >>"$WORK/df-calls"
+        if (($(wc -l <"$WORK/df-calls") <= ${BUSY_CALLS:-0})); then
+            echo 'error: another `simurvan update` is running' >&2
+            exit 2
+        fi
+        echo "${DF_SAYS:-display fallback: as asked ($4)}"; exit "${DF_RC:-0}" ;;
     state) printf '%-10s %s\n' cmdline holds display "${DISPLAY_FACT:-reboot: nomodeset after the next boot}" ;;
 esac
 S
@@ -78,7 +86,7 @@ L() { # L [VAR=value...] ARGS...: login-fallback with the stand-ins
         SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" SIMURVAN_SYS="$work/sys" SIMURVAN_CMD="$bin/simurvan" \
         SIMURVAN_E2E_DIR="$work/e2e" SIMURVAN_DISPLAY_SETTLE=1 SIMURVAN_DISPLAY_RETRY_WAIT=0 "${vars[@]}" bash "$LF" "$@"
 }
-fresh() { rm -rf -- "$work/run" "$work/own" "$work/systemctl" "$work/journal" "$work/simurvan"; }
+fresh() { rm -rf -- "$work/run" "$work/own" "$work/systemctl" "$work/journal" "$work/simurvan" "$work/df-calls"; }
 
 # ---- the note: what a text login shows above its prompt
 n=$(L note "nothing was drawn")
@@ -232,6 +240,22 @@ check "an update's failure is tried three times in all" test "$(grep -c display-
 rm -f "$work/simurvan"
 L DF_RC=1 DF_SAYS="display fallback: not for this boot: x" display
 check "the machine's refusal is not tried again" test "$(grep -c display-fallback "$work/simurvan")" = 1
+# SH-M3: another update holding the lock (simurvan-hardware-later
+# installing a driver at the same boot, apps-online installing Chromium)
+# is waited for, not counted as one of the three tries: a driver's
+# download takes minutes, the three tries 40 s.
+rm -f "$work/systemctl" "$work/simurvan" "$work/df-calls"
+L BUSY_CALLS=5 display
+check "SH-M3: the lock held by another update is waited for, past three tries" test "$(grep -c display-fallback "$work/simurvan")" = 6
+check "SH-M3: ... then the fallback is set and the machine restarts into it" grep -qx reboot "$work/systemctl"
+check "SH-M3: ... and the journal says it waited, once" test "$(grep -c 'another update holds the lock' "$work/journal")" = 1
+rm -f "$work/systemctl" "$work/simurvan" "$work/df-calls"
+t0=$SECONDS
+L BUSY_CALLS=1000000 SIMURVAN_DISPLAY_LOCK_WAIT=2 SIMURVAN_DISPLAY_RETRY_WAIT=0.2 display
+check "SH-M3: the wait for the lock is bounded ($((SECONDS - t0)) s)" test $((SECONDS - t0)) -le 4
+check "SH-M3: ... and a lock never freed sets nothing, no restart" bash -c 'grep -q "the display fallback was not set" "$1/journal" && ! grep -q reboot "$1/systemctl" 2>/dev/null' _ "$work"
+check "SH-M3: the bound fits inside the unit's own start timeout" bash -c 'w=$(grep -oP "LOCK_WAIT=\\$\\{SIMURVAN_DISPLAY_LOCK_WAIT:-\\K[0-9]+" "$1"); t=$(grep -oP "^TimeoutStartSec=\\K[0-9]+" "$2"); [[ -n $w && -n $t ]] && ((w + 120 <= t))' _ "$LF" "$U/simurvan-display-fallback.service"
+check "SH-M3: the lock's words are simurvan update's own" grep -qF 'Err(Error::Busy("another `simurvan update` is running".into()))' "$ROOT/crates/simurvan-system/src/update.rs"
 rm -f "$work/systemctl" "$work/simurvan"
 mkdir -p "$work/e2e" && : >"$work/e2e/hold-reboot"
 (sleep 2; rm -f "$work/e2e/hold-reboot") &
