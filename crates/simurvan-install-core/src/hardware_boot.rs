@@ -29,6 +29,9 @@
 //!   recorded: `update --add` cannot remove the old driver, and the two
 //!   conflict (audit IM-07). Its note names what to remove; once that is
 //!   gone, the next boot records it like any new row.
+//!   A recorded row the current table does not know (renamed or dropped
+//!   by a later table) has no group to weigh: it does not hold the new row
+//!   back, and the new row's note names it and its installed packages.
 //! * The same machine gives the same answer: a row recorded once is never
 //!   recorded again, so a check at every boot changes the record once.
 
@@ -158,6 +161,74 @@ fn known(record: &serde_json::Value) -> Result<BTreeSet<String>, String> {
         .collect())
 }
 
+/// The packages a record row installed: its `packages`, `nonfree` and
+/// `simurvan`.
+fn recorded_packages(row: &serde_json::Value) -> Vec<String> {
+    ["packages", "nonfree", "simurvan"]
+        .iter()
+        .flat_map(|key| row[*key].as_array().into_iter().flatten())
+        .filter_map(|p| p.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// A note for the new row `r` of an exclusive group when the record holds
+/// rows the current table does not know (a row renamed or dropped by a
+/// later table): their group cannot be read, so [`displaced_by`] cannot
+/// weigh them and they do not hold `r` back. Said, never skipped silently
+/// (audit IM-07): which rows, and which of their packages are installed.
+fn unknown_beside(
+    table: &Table,
+    r: &crate::hardware_plan::Row,
+    record: &serde_json::Value,
+    installed: &BTreeSet<String>,
+) -> Option<String> {
+    let group = r.group.as_deref()?;
+    if !table.exclusive.iter().any(|g| g == group) {
+        return None;
+    }
+    let unknown: Vec<String> = record["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|old| {
+            let id = old["row"].as_str()?;
+            if table.rows.iter().any(|t| t.id == id) {
+                return None;
+            }
+            let pkgs = recorded_packages(old);
+            let still: Vec<&str> = pkgs
+                .iter()
+                .filter(|p| installed.contains(*p))
+                .map(String::as_str)
+                .collect();
+            Some(if pkgs.is_empty() {
+                format!("{id} (no packages)")
+            } else if installed.is_empty() {
+                format!(
+                    "{id} ({}; pacman's local database lists no package, so whether they are installed cannot be told)",
+                    pkgs.join(", ")
+                )
+            } else if still.is_empty() {
+                format!("{id} ({}; none installed)", pkgs.join(", "))
+            } else {
+                format!(
+                    "{id} ({}; still installed: {})",
+                    pkgs.join(", "),
+                    still.join(", ")
+                )
+            })
+        })
+        .collect();
+    if unknown.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{}: the record holds rows the current hardware table does not know: {}. Whether one was another row of {group} cannot be told, so it does not hold this row back; if one is another driver of {group}, remove its packages (sudo pacman -Rs) before the first boot with a network",
+        r.reason,
+        unknown.join("; ")
+    ))
+}
+
 /// Why the new row `r` cannot be queued beside what is installed: a row
 /// of the record in the same exclusive group (only one NVIDIA driver per
 /// machine) whose own packages are still installed, `installed` being
@@ -175,14 +246,6 @@ fn displaced_by(
     if !table.exclusive.iter().any(|g| g == group) {
         return None;
     }
-    let names = |row: &serde_json::Value, key: &str| -> Vec<String> {
-        row[key]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|p| p.as_str().map(str::to_owned))
-            .collect()
-    };
     let ours: BTreeSet<&String> = r
         .packages
         .iter()
@@ -201,10 +264,8 @@ fn displaced_by(
         {
             continue;
         }
-        let theirs: Vec<String> = names(old, "packages")
+        let theirs: Vec<String> = recorded_packages(old)
             .into_iter()
-            .chain(names(old, "nonfree"))
-            .chain(names(old, "simurvan"))
             .filter(|p| !ours.contains(p))
             .collect();
         if installed.is_empty() && !theirs.is_empty() {
@@ -262,6 +323,9 @@ pub fn compare(
         if let Some(why) = displaced_by(table, r, record, installed) {
             found.notes.push((r.id.clone(), why));
             continue;
+        }
+        if let Some(why) = unknown_beside(table, r, record, installed) {
+            found.notes.push((r.id.clone(), why));
         }
         if r.simurvan.is_empty() {
             o.pend_later(stays_on_nouveau(
@@ -522,6 +586,57 @@ mod tests {
                 .iter()
                 .any(|o| o.row == "nvidia-turing-and-newer" && o.later),
             "{found:?}"
+        );
+    }
+
+    /// Audit IM-07: a record row the current table does not know (a row
+    /// renamed by a later table) has no group to compare, so it does not
+    /// hold a new NVIDIA row back, as before; but the check says so,
+    /// naming the row and its packages still installed, never silently.
+    #[test]
+    fn a_record_row_the_table_does_not_know_is_named_beside_a_new_exclusive_row() {
+        let mut rec = record_of(plan_of("desktop-nvidia-pascal.txt"));
+        let mut renamed = false;
+        for row in rec["rows"].as_array_mut().into_iter().flatten() {
+            if row["row"] == "nvidia-maxwell-pascal-volta" {
+                row["row"] = serde_json::Value::from("nvidia-pascal-old-name");
+                renamed = true;
+            }
+        }
+        assert!(renamed, "{rec}");
+        let swapped = crate::fake::fixture("desktop-nvidia-pascal.txt").replace(
+            "pci 0000:01:00.0 0300 10de:1b80 nouveau",
+            "pci 0000:01:00.0 0300 10de:2504 nouveau",
+        );
+        let t = tempfile::tempdir().expect("temp dir");
+        assert!(crate::fake::machine(t.path(), &swapped).is_ok());
+        let now = plan(t.path(), "x86_64").unwrap_or_default();
+        let have = set(&["nvidia-580xx", "nvidia-580xx-utils", "libva-nvidia-driver"]);
+        let found = compare(&table(), &now, &rec, &have).unwrap_or_default();
+        // The policy stays: the unknown row does not hold the new one back.
+        assert!(
+            found
+                .added
+                .iter()
+                .any(|o| o.row == "nvidia-turing-and-newer"),
+            "{found:?}"
+        );
+        let note = found
+            .notes
+            .iter()
+            .find(|(r, n)| r == "nvidia-turing-and-newer" && n.contains("nvidia-pascal-old-name"));
+        assert!(
+            note.is_some_and(|(_, n)| n.contains("does not know")
+                && n.contains("nvidia-580xx-utils")
+                && n.contains("nvidia-driver")),
+            "{found:?}"
+        );
+        assert!(
+            found
+                .render(&have)
+                .contains("row nvidia-turing-and-newer: "),
+            "{}",
+            found.render(&have)
         );
     }
 

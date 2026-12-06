@@ -43,6 +43,13 @@ driver.
 4. **Every other row is unchanged.** Rows outside an exclusive group, and
    a group's row when nothing else of the group is installed, are recorded
    as before.
+5. **A recorded row the table does not know is named, never skipped
+   silently.** A row of the record whose id is not in the current table
+   (renamed or dropped by a later table) has no group to compare, so it
+   does not hold a new row of an exclusive group back, as before. The new
+   row's note names each such row, its packages, and which of them are
+   installed, and says to remove them first if one is another driver of
+   the group.
 
 ## Consequences
 
@@ -58,6 +65,11 @@ driver.
   on the code before this ADR. A second test: with an empty list of
   installed names the row waits too, and once the 580 packages are gone
   it is queued.
+- Test for decision 5 (`hardware_boot.rs`): the Pascal record with its
+  row renamed to an id the table does not know, the card swapped for a
+  Turing one: the Turing row is queued as before and its note names the
+  unknown row and the installed 580 packages. It fails on the code before
+  decision 5.
 
 ## Rollback
 
