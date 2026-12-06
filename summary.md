@@ -1,0 +1,6 @@
+| GPU case | result | outcome | renderer | seconds |
+|---|---|---|---|---|
+| login-fallback | PASS | fallback: greetd failed, then a hung greeter: Simurvan's text login took tty1 both times | - | 70 |
+| vmware | PASS | fallback: vmwgfx refuses QEMU's device and leaves no picture; the display fallback restarted into nomodeset and the greeter drew on the firmware's framebuffer; after the retry, boot 3 (standard VGA, the software set) drew | the apps in software: Mesa with LIBGL_ALWAYS_SOFTWARE gives llvmpipe (LLVM 23.1.5, 256 bits) (OpenGL ES 3.2 Mesa 26.3.1-arch1.3); Qt Quick's software backend; GTK's cairo | 94 |
+| gles2 | PASS | fallback: no OpenGL ES 3.0 (Mesa's override): the text login said so; the next boot, nomodeset, drew the greeter and the desktop on the firmware's framebuffer | llvmpipe (LLVM 23.1.5, 256 bits) (OpenGL ES 3.2 Mesa 26.3.1-arch1.3) | 47 |
+| watchdog | PASS | fallback by its test file: the text login, then the greeter in software drew | - | 119 |
