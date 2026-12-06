@@ -38,8 +38,15 @@ from a removed partition.
    empty list.
 4. **Unchanged:** other systems' entries are never touched; this
    install's own entry left out of `BootOrder` is written again first;
-   when the partitions on the machine cannot be listed at step 10,
-   nothing is removed.
+   when the partitions on the machine cannot be listed at step 10 (lsblk
+   fails, or lists none, which cannot be true with the install's own EFI
+   partition there), nothing is removed.
+5. **An entry kept that would have been removed is said.** When the
+   listing at step 10 fails, each Simurvan entry whose partition was on
+   the disk is named in a note with lsblk's error; an entry the firmware
+   refuses to delete (`efibootmgr --delete-bootnum` fails) is named with
+   efibootmgr's error, never counted as removed. The note says how to
+   remove it by hand (`efibootmgr -b <num> -B`, or the firmware's setup).
 
 ## Consequences
 
@@ -57,6 +64,11 @@ from a removed partition.
   old Simurvan entry on the disk's old EFI partition (removed) and one
   on an unplugged disk's (kept), the partitions read before `wipefs`.
   The keeping tests fail on the code before this ADR.
+- Tests for decision 5: `firmware.rs` names the kept entry with why (a
+  failed or empty listing, a refused deletion of this disk's entry and of
+  this install's own); `steps.rs` runs a whole install for each of a
+  failed listing and a refused deletion and finds the note. Both
+  `steps.rs` tests fail on the code before decision 5.
 
 ## Rollback
 

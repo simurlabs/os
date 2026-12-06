@@ -28,6 +28,10 @@ pub struct Registration {
     /// that is gone (ADR 0066), or this install's, left out of `BootOrder`
     /// (written again first).
     pub removed: Vec<u16>,
+    /// Entries that would have been removed and were kept, with why: the
+    /// partitions on the machine could not be listed (ADR 0066 decision
+    /// 4), or the firmware refused to delete them. Said, never silent.
+    pub kept: Vec<(u16, String)>,
 }
 
 fn is_ours(e: &limine::FirmwareEntry) -> bool {
@@ -51,12 +55,42 @@ pub(crate) fn partuuids(lsblk: &str) -> Vec<String> {
 }
 
 /// The partition GUIDs of every partition the live system sees, lower
-/// case; empty when they cannot be listed, which removes nothing.
-fn partitions<E: Exec>(live: &Machine<E>) -> Vec<String> {
-    live.exec
+/// case, or why they cannot be listed. An empty list is no answer: the
+/// install's own EFI partition is always there.
+fn partitions<E: Exec>(live: &Machine<E>) -> Result<Vec<String>, String> {
+    let out = live
+        .exec
         .output("lsblk", &["-n", "-l", "-o", "PARTUUID"])
-        .map(|s| partuuids(&s))
-        .unwrap_or_default()
+        .map_err(|e| e.to_string())?;
+    let found = partuuids(&out);
+    if found.is_empty() {
+        return Err("lsblk listed no partition".to_owned());
+    }
+    Ok(found)
+}
+
+/// Whether another Simurvan entry `e` (not on this install's partition) is
+/// to be removed: its disk is here (it is the install's) and its partition
+/// is not (ADR 0066). `Err` with why when that cannot be told for an entry
+/// whose partition was on the disk: the partitions on the machine could
+/// not be listed (`alive`), so it is kept (ADR 0066 decision 4) and said.
+fn other_stale(
+    e: &limine::FirmwareEntry,
+    alive: &Result<Vec<String>, String>,
+    on_disk_before: &[String],
+) -> Result<bool, String> {
+    let Some(p) = e.partition.as_deref() else {
+        return Ok(false);
+    };
+    if !on_disk_before.iter().any(|b| b.eq_ignore_ascii_case(p)) {
+        return Ok(false);
+    }
+    match alive {
+        Ok(alive) => Ok(!alive.iter().any(|a| a.eq_ignore_ascii_case(p))),
+        Err(why) => Err(format!(
+            "its partition was on this disk before the install, and the partitions on this machine could not be listed ({why})"
+        )),
+    }
 }
 
 /// Make sure the firmware starts this install's Limine (`disk`, partition
@@ -68,7 +102,9 @@ fn partitions<E: Exec>(live: &Machine<E>) -> Vec<String> {
 /// and no disk lists it now. An entry on a partition no disk lists that
 /// was never on `disk` may be on a disk unplugged for the install (an
 /// external SSD with another Simurvan): kept, as is one on a partition
-/// that still exists.
+/// that still exists. When the partitions on the machine cannot be listed,
+/// or the firmware refuses a deletion, the entry stays and is named in
+/// [`Registration::kept`] with why.
 pub fn register<E: Exec>(
     live: &Machine<E>,
     disk: &str,
@@ -80,10 +116,12 @@ pub fn register<E: Exec>(
         return Registration {
             outcome: Outcome::Refused("the firmware's variables cannot be read".to_owned()),
             removed: Vec::new(),
+            kept: Vec::new(),
         };
     };
     let alive = partitions(live);
     let mut removed = Vec::new();
+    let mut kept = Vec::new();
     let mut present = false;
     for e in before.iter().filter(|e| is_ours(e)) {
         let stale = if on(e, partuuid) {
@@ -92,25 +130,33 @@ pub fn register<E: Exec>(
             }
             !e.in_order
         } else {
-            // Its disk is here (it is the install's) and its partition is
-            // not: removed by this install (ADR 0066).
-            !alive.is_empty()
-                && e.partition.as_deref().is_some_and(|p| {
-                    on_disk_before.iter().any(|b| b.eq_ignore_ascii_case(p))
-                        && !alive.iter().any(|a| a.eq_ignore_ascii_case(p))
-                })
+            match other_stale(e, &alive, on_disk_before) {
+                Ok(stale) => stale,
+                Err(why) => {
+                    kept.push((e.number, why));
+                    false
+                }
+            }
         };
         if stale {
             let num = format!("{:04X}", e.number);
-            if live
-                .exec
-                .output(
-                    "efibootmgr",
-                    &["--quiet", "--bootnum", &num, "--delete-bootnum"],
-                )
-                .is_ok()
-            {
-                removed.push(e.number);
+            match live.exec.output(
+                "efibootmgr",
+                &["--quiet", "--bootnum", &num, "--delete-bootnum"],
+            ) {
+                Ok(_) => removed.push(e.number),
+                Err(why) => kept.push((
+                    e.number,
+                    if on(e, partuuid) {
+                        format!(
+                            "it is this install's own, left out of BootOrder, and the firmware would not delete it ({why})"
+                        )
+                    } else {
+                        format!(
+                            "its partition was on this disk before the install and is gone, but the firmware would not delete it ({why})"
+                        )
+                    },
+                )),
             }
         }
     }
@@ -118,6 +164,7 @@ pub fn register<E: Exec>(
         return Registration {
             outcome: Outcome::Present,
             removed,
+            kept,
         };
     }
     let created = live.exec.output(
@@ -152,7 +199,11 @@ pub fn register<E: Exec>(
             None => Outcome::Refused("the firmware's variables cannot be read back".to_owned()),
         },
     };
-    Registration { outcome, removed }
+    Registration {
+        outcome,
+        removed,
+        kept,
+    }
 }
 
 /// For the installer's tests: an empty boot list on `root` whose firmware
@@ -413,6 +464,65 @@ pub(crate) mod tests {
                 .seen()
                 .iter()
                 .any(|c| c.contains("--delete-bootnum"))
+        );
+    }
+
+    /// Audit IL-09: every entry kept that would have been removed is named
+    /// with why: a listing that failed or listed nothing (ADR 0066
+    /// decision 4, only for entries whose partition was on the disk), and
+    /// a deletion the firmware refused (this disk's gone partition, or
+    /// this install's own entry left out of `BootOrder`).
+    #[test]
+    fn an_entry_kept_that_would_have_been_removed_is_named_with_why() {
+        for (lsblk, why) in [
+            (Err("no sysfs"), "no sysfs"),
+            (Ok(""), "listed no partition"),
+        ] {
+            let t = tempfile::tempdir().expect("temp dir");
+            entry(t.path(), 3, "Simurvan", GONE, LOADER);
+            entry(t.path(), 4, "Simurvan", OTHER_DISK, LOADER);
+            order(t.path(), &[3, 4]);
+            let script = match lsblk {
+                Err(e) => Script::default().fail("lsblk -n -l -o PARTUUID", e),
+                Ok(o) => Script::default().ok("lsblk -n -l -o PARTUUID", o),
+            };
+            let machine = live(t.path(), script);
+            // GONE was on the disk; OTHER_DISK never was: only 3 is named.
+            let r = register(&machine, "/dev/vda", "1", OURS, &[GONE.to_owned()]);
+            assert_eq!(r.removed, Vec::<u16>::new());
+            assert_eq!(r.kept.len(), 1, "{r:?}");
+            assert_eq!(r.kept[0].0, 3);
+            assert!(
+                r.kept[0].1.contains("could not be listed") && r.kept[0].1.contains(why),
+                "{r:?}"
+            );
+        }
+        let t = tempfile::tempdir().expect("temp dir");
+        entry(t.path(), 1, "Simurvan", OURS, LOADER);
+        entry(t.path(), 3, "Simurvan", GONE, LOADER);
+        order(t.path(), &[3]);
+        let root = t.path().to_owned();
+        let machine = live(
+            t.path(),
+            Script::default()
+                .ok("lsblk -n -l -o PARTUUID", &format!("{OURS}\n"))
+                .fail("efibootmgr --quiet --bootnum 0001", "Input/output error")
+                .fail("efibootmgr --quiet --bootnum 0003", "Input/output error")
+                .effect("efibootmgr --create", move || {
+                    entry(&root, 5, "Simurvan", OURS, LOADER);
+                    order(&root, &[5, 3]);
+                }),
+        );
+        let r = register(&machine, "/dev/vda", "1", OURS, &[GONE.to_owned()]);
+        assert_eq!(r.removed, Vec::<u16>::new());
+        assert_eq!(r.outcome, Outcome::Created);
+        let kept: Vec<u16> = r.kept.iter().map(|k| k.0).collect();
+        assert_eq!(kept, [1, 3], "{r:?}");
+        assert!(r.kept[0].1.contains("this install's own"), "{r:?}");
+        assert!(r.kept[1].1.contains("is gone"), "{r:?}");
+        assert!(
+            r.kept.iter().all(|k| k.1.contains("Input/output error")),
+            "{r:?}"
         );
     }
 }

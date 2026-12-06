@@ -3119,11 +3119,17 @@ fn boot_entry<E: Exec>(
                 "the EFI partition has no partition GUID".to_owned(),
             ),
             removed: Vec::new(),
+            kept: Vec::new(),
         },
     };
     for n in &reg.removed {
         progress(Event::Note(format!(
             "Removed an old Simurvan boot entry (Boot{n:04X}) that pointed at a partition no longer there"
+        )));
+    }
+    for (n, why) in &reg.kept {
+        progress(Event::Note(format!(
+            "Kept an old Simurvan boot entry (Boot{n:04X}): {why}. If it no longer starts anything, remove it in the firmware's setup or with `efibootmgr -b {n:04X} -B`"
         )));
     }
     let crate::firmware::Outcome::Refused(why) = reg.outcome else {
@@ -6395,6 +6401,78 @@ mod install_tests {
         assert!(
             !seen.iter().any(|c| c.contains("--bootnum 0004")),
             "{seen:?}"
+        );
+    }
+
+    /// Audit IL-09, ADR 0066 decision 4: at step 10 the partitions on the
+    /// machine cannot be listed, so the disk's old Simurvan entry is kept,
+    /// as before; the install now says which entry, and why.
+    #[test]
+    fn an_old_boot_entry_kept_because_partitions_cannot_be_listed_is_said() {
+        const OLD_ESP: &str = "12345678-1234-1234-1234-123456789abc";
+        const LOADER: &str = "\\EFI\\simurvan\\BOOTX64.EFI";
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        crate::firmware::tests::entry(t.path(), 3, "Simurvan", OLD_ESP, LOADER);
+        let exec = script_with(
+            mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1")
+                .ok(
+                    "lsblk -l -n -o PARTUUID /dev/vda",
+                    &format!("\n{OLD_ESP}\n"),
+                )
+                .fail(
+                    "lsblk -n -l -o PARTUUID",
+                    "lsblk: failed to access sysfs directory: /sys/dev/block",
+                ),
+        );
+        let (r, seen, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            !seen.iter().any(|c| c.contains("--delete-bootnum")),
+            "{seen:?}"
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("Boot0003")
+                    && n.contains("could not be listed")
+                    && n.contains("failed to access sysfs directory"))),
+            "{events:?}"
+        );
+    }
+
+    /// Audit IL-09: an old entry the firmware will not delete is kept, and
+    /// the install says so with efibootmgr's words, never as if removed.
+    #[test]
+    fn an_old_boot_entry_the_firmware_will_not_remove_is_said() {
+        const OLD_ESP: &str = "12345678-1234-1234-1234-123456789abc";
+        const LOADER: &str = "\\EFI\\simurvan\\BOOTX64.EFI";
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        crate::firmware::tests::entry(t.path(), 3, "Simurvan", OLD_ESP, LOADER);
+        let exec = script_with(
+            mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1")
+                .ok(
+                    "lsblk -l -n -o PARTUUID /dev/vda",
+                    &format!("\n{OLD_ESP}\n"),
+                )
+                .ok("lsblk -n -l -o PARTUUID", &format!("{OWN_ESP}\n"))
+                .fail(
+                    "efibootmgr --quiet --bootnum 0003 --delete-bootnum",
+                    "Could not delete variable: Input/output error",
+                ),
+        );
+        let (r, _, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::Note(n) if n.starts_with("Removed") && n.contains("Boot0003"))),
+            "{events:?}"
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("Boot0003") && n.contains("Input/output error"))),
+            "{events:?}"
         );
     }
 
