@@ -16,4 +16,6 @@ After=greetd.service
 [Service]
 Type=oneshot
 ExecStart=/usr/share/simurvan/bin/login-fallback display
-TimeoutStartSec=600
+# Long enough to wait for another update's lock first (login-fallback's
+# LOCK_WAIT, 1500 s): a driver being installed at the same boot.
+TimeoutStartSec=1800

@@ -60,6 +60,16 @@ SYS=${SIMURVAN_SYS:-/sys}
 SIMURVAN=${SIMURVAN_CMD:-simurvan}
 SETTLE=${SIMURVAN_DISPLAY_SETTLE:-15}
 RETRY_WAIT=${SIMURVAN_DISPLAY_RETRY_WAIT:-20}
+# How long the display fallback waits for another update to free the
+# update's lock (simurvan-hardware-later downloading a driver, apps-online
+# Chromium, at the same boot): minutes, never the three tries' 40 s.
+# Inside simurvan-display-fallback.service's TimeoutStartSec= (1800 s),
+# with room left for the update itself.
+LOCK_WAIT=${SIMURVAN_DISPLAY_LOCK_WAIT:-1500}
+# simurvan update's own words when another update holds its lock
+# (crates/simurvan-system/src/update.rs, lock()).
+# shellcheck disable=SC2016  # the backticks are literal, as simurvan prints them
+BUSY_LINE='another `simurvan update` is running'
 # Test-only switches (ADR 0036 decision 9), made by the ISO E2E only.
 E2E=${SIMURVAN_E2E_DIR:-/etc/simurvan/e2e}
 # The same address doctor's hint gives (crates/simurvan-doctor/src/graphics.rs).
@@ -272,7 +282,7 @@ issue() {
 }
 
 display() {
-    local c out rc end try line
+    local c out rc end try line waited
     c=$(cat -- "$OWN/display-asked" 2>/dev/null)
     if ! known_cause "$c"; then
         log "no display cause at this boot: nothing to do" info
@@ -287,15 +297,30 @@ display() {
             return 0
         fi
     fi
-    # An update of its own already running (simurvan-hardware-later at the
-    # same boot) holds the lock: tried again, three times in all. A refusal
-    # ("display fallback: not ...") is the machine's answer, not retried.
-    for try in 1 2 3; do
+    # Another update holding the update's lock (simurvan-hardware-later or
+    # apps-online at the same boot) is waited for, up to LOCK_WAIT, and is
+    # not one of the tries: it says nothing about this machine (audit
+    # SH-M3). Any other failure is tried again, three times in all. A
+    # refusal ("display fallback: not ...") is the machine's answer, not
+    # retried.
+    try=0
+    end=$((SECONDS + LOCK_WAIT))
+    waited=0
+    while :; do
         out=$("$SIMURVAN" machine display-fallback --cause "$c" 2>&1)
         rc=$?
+        if ((rc != 0)) && [[ $out == *"$BUSY_LINE"* ]]; then
+            ((SECONDS < end)) || { log "another update still holds the lock after $LOCK_WAIT s" info; break; }
+            ((waited)) || log "another update holds the lock; waiting for it (up to $LOCK_WAIT s)" info
+            waited=1
+            sleep "$RETRY_WAIT"
+            continue
+        fi
         while IFS= read -r line; do [[ -n $line ]] && log "$line" info; done <<<"$out"
-        ((rc == 0)) || [[ $out == *"display fallback: not "* ]] || ((try == 3)) || { sleep "$RETRY_WAIT"; continue; }
-        break
+        ((rc == 0)) || [[ $out == *"display fallback: not "* ]] && break
+        try=$((try + 1))
+        ((try < 3)) || break
+        sleep "$RETRY_WAIT"
     done
     if ((rc != 0)); then
         log "the display fallback was not set (exit $rc); the next boot tries the login screen as it is"

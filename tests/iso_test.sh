@@ -326,5 +326,56 @@ expect 0 "and says so when no package owns it" test "$(own "$img" var/lib/simurv
 expect 0 "make-image names each large file's package through it" grep -qF '"$(image_owner "$tgt" "$path")"' iso/make-image.sh
 }
 
+# SH-L4: make-image takes each of the ISO's own packages from PKGS. With
+# two builds of one there, `sort | tail -n1` took simurvan-0.9.0 over
+# simurvan-0.10.0 (lexical order) and the check after it checked the same
+# file. The image never guesses: exactly one build of each, or it stops.
+own_pkgs=$tmp/own-pkgs
+mkdir -p "$own_pkgs"
+: >"$own_pkgs/simurvan-0.9.0-1-x86_64.pkg.tar.zst"
+: >"$own_pkgs/simurvan-0.10.0-1-x86_64.pkg.tar.zst"
+: >"$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst"
+: >"$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst.sig"
+pick() { bash -c 'source iso/image-lib.sh && image_own_package "$1" "$2"' _ "$own_pkgs" "$1"; }
+expect 1 "SH-L4: two builds of simurvan: refused, never one picked by name" pick simurvan
+# shellcheck disable=SC2016  # bash -c reads $1 itself
+expect 0 "SH-L4: ... and it says which" bash -c 'source iso/image-lib.sh; image_own_package "$1" simurvan 2>&1 | grep -q "simurvan-0.9.0-1-x86_64.pkg.tar.zst"' _ "$own_pkgs"
+rm -f "$own_pkgs/simurvan-0.9.0-1-x86_64.pkg.tar.zst"
+expect 0 "SH-L4: one build: that one" test "$(pick simurvan 2>/dev/null)" = "$own_pkgs/simurvan-0.10.0-1-x86_64.pkg.tar.zst"
+expect 0 "SH-L4: simurvan-keyring is not simurvan, and its signature is not a package" test "$(pick simurvan-keyring 2>/dev/null)" = "$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst"
+expect 1 "SH-L4: none: refused" pick greetd
+# shellcheck disable=SC2016  # grep -F reads its text as written
+expect 0 "SH-L4: make-image takes its packages through it" grep -qF 'f=$(image_own_package "$own" "$p")' iso/make-image.sh
+
+# SH-M4: the medium's signing key (for a release, the repository key)
+# never outlives a build that fails after importing it. iso/build.sh needs
+# root, archiso and minutes, so its own lines from the key's directory to
+# the fingerprint check run here, with gpg, then a later step failing under
+# set -e (mkarchiso, make-image, any die): the key's directory must be gone
+# and its gpg-agent stopped. The ISO build in CI proves the whole path.
+mkey=$tmp/medium-key
+mkdir -p "$mkey"
+# shellcheck disable=SC2016  # $WORK and $MFPR are build.sh's text, matched as written
+sed -n '/^MGPG=\$WORK\/medium-gnupg$/,/^\[\[ \$MFPR =~/p' iso/build.sh >"$mkey/block.sh"
+expect 0 "SH-M4: build.sh's medium key block is found" grep -q 'quick-generate-key' "$mkey/block.sh"
+if command -v gpg >/dev/null && command -v gpgconf >/dev/null; then
+    # shellcheck disable=SC2016  # $WORK and $MGPG expand in run.sh, not here
+    {
+        printf 'set -Eeuo pipefail\nshopt -s inherit_errexit\nWORK=%q\n' "$mkey/work"
+        printf 'say() { :; }\ndie() { exit 1; }\nmkdir -p "$WORK"\n'
+        cat "$mkey/block.sh"
+        # Where the build would sign, a step that fails later instead.
+        printf 'echo "$MGPG" >%q\nfalse\n' "$mkey/home"
+    } >"$mkey/run.sh"
+    expect 1 "SH-M4: the build fails after the import" env -u SIMURVAN_MEDIUM_KEY GNUPGHOME="$mkey/none" bash "$mkey/run.sh"
+    expect 0 "SH-M4: ... the key was in the work directory" test "$(cat "$mkey/home" 2>/dev/null)" = "$mkey/work/medium-gnupg"
+    expect 1 "SH-M4: ... and is not left there" test -e "$mkey/work/medium-gnupg"
+    expect 1 "SH-M4: ... nor its gpg-agent running" pgrep -f -- "--homedir $mkey/work/medium-gnupg"
+    gpgconf --homedir "$mkey/work/medium-gnupg" --kill all >/dev/null 2>&1
+else
+    echo "SKIP SH-M4: no gpg here (the shell job has it)"
+fi
+expect 0 "SH-M4: the success path forgets the key the same way" grep -qx 'forget_medium_key' iso/build.sh
+
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

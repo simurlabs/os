@@ -41,8 +41,15 @@ fi
 vars=()
 for k in "${order[@]}"; do vars+=("$k=${value[$k]}"); done
 
+# The GPUs in the order of their devices' sysfs paths (PCI addresses
+# first, then platform devices such as simpledrm), never of their card
+# numbers: DRM numbers cards as their drivers bind, which on a hybrid
+# laptop can change from boot to boot, and card10 sorts before card2. The
+# line is the key the greeter and the session remember "software" under
+# (audit SH-L1).
 gpu_line() {
-    local c drv ids line=
+    local c drv ids line='' entry
+    local -a found=()
     for c in "${SIMURVAN_SYS:-/sys}"/class/drm/card*; do
         [[ ${c##*/} == *-* || ! -e $c/device ]] && continue
         drv=$(readlink -- "$c/device/driver" 2>/dev/null)
@@ -51,8 +58,11 @@ gpu_line() {
         # simple-framebuffer, ADR 0050) has none, and is named alone.
         ids=
         [[ -r $c/device/vendor ]] && ids=" $(cat -- "$c/device/vendor" 2>/dev/null):$(cat -- "$c/device/device" 2>/dev/null)"
-        line+="${line:+, }${drv:-no driver}$ids"
+        found+=("$(realpath -- "$c/device" 2>/dev/null || echo "$c")"$'\t'"${drv:-no driver}$ids")
     done
+    while IFS=$'\t' read -r _ entry; do
+        line+="${line:+, }$entry"
+    done < <(((${#found[@]})) && printf '%s\n' "${found[@]}" | LC_ALL=C sort)
     printf '%s\n' "${line:-none}"
 }
 

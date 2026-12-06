@@ -56,7 +56,7 @@ read_packages() {
 }
 
 step_pre_snapshot() {
-    if ! command -v snapper >/dev/null 2>&1 || ! sudo snapper -c root list >/dev/null 2>&1; then
+    if ! command -v snapper >/dev/null 2>&1 || ! ask_sudo snapper -c root list; then
         log_warn "no snapper root config yet; the first snapshot is taken after setup"
         return 0
     fi
@@ -73,7 +73,7 @@ step_packages() {
 # snapshots in the separate subvolume @snapshots, mounted at /.snapshots by
 # name (Arch wiki, Snapper: "Configuration of snapper and mount point").
 step_snapper_config() {
-    if sudo snapper -c root list >/dev/null 2>&1; then
+    if ask_sudo snapper -c root list; then
         log_dim "snapper root config already exists"
         if [[ $(findmnt -no FSROOT /.snapshots 2>/dev/null) != /@snapshots ]]; then
             log_warn "/.snapshots is not the subvolume @snapshots: simurvan update and rollback will refuse to run (see simurvan doctor)"
@@ -91,13 +91,13 @@ step_snapper_config() {
     # create-config made a nested .snapshots inside @; snapshots must live
     # outside @ so replacing @ keeps them.
     run sudo btrfs subvolume delete /.snapshots
-    top=$(mktemp -d)
+    top=$(scratch_dir)
     run sudo mount -t btrfs -o subvolid=5 -- "$dev" "$top"
     if [[ ! -d $top/@snapshots ]]; then
         run sudo btrfs subvolume create "$top/@snapshots"
     fi
     run sudo umount -- "$top"
-    rmdir -- "$top"
+    run rmdir -- "$top"
     run sudo install -d -m 750 /.snapshots
     # Mounted first, by the very line fstab gets: a line for a subvolume
     # that cannot be mounted would stop the next boot in emergency mode
@@ -130,7 +130,7 @@ append_fstab() {
 step_simurvan() {
     if ! pacman -Q simurvan >/dev/null 2>&1; then
         local out
-        out=$(mktemp -d)
+        out=$(scratch_dir)
         run sudo pacman -S --needed --noconfirm base-devel rust git
         run sudo "$INSTALLER_DIR/../packaging/build-packages.sh" "$out"
         if ((DRY_RUN)); then
@@ -150,7 +150,7 @@ step_simurvan() {
 step_repo() {
     if ! pacman -Q simurvan-keyring >/dev/null 2>&1; then
         local out
-        out=$(mktemp -d)
+        out=$(scratch_dir)
         # Only the keyring: it is a key file, no Rust build needed.
         run sudo pacman -S --needed --noconfirm base-devel git
         run sudo "$INSTALLER_DIR/../packaging/build-packages.sh" "$out" --only simurvan-keyring
