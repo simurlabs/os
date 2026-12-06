@@ -136,6 +136,34 @@ fresh
 L SIMURVAN_LOGIN_DEADLINE=1 SESSIONS="c1:greeter" watch
 check "only the greeter's session: the text login" grep -qx 'start --no-block simurvan-text-login.service' "$work/systemctl"
 
+# SH-M2: greetd started again in the same boot (a crash under Restart=, a
+# `systemctl restart greetd`) pulls the watch in again; the first greeter's
+# record must not stand for the new greeter, or a new greeter that hangs is
+# never replaced. greetd's own ExecStartPre= lines for the record's
+# directory run here as its drop-in writes them, on the test's paths
+# (install -d -o greeter needs root: the directory is simply made).
+greetd_starts() {
+    local line cmd=()
+    while IFS= read -r line; do
+        line=${line#ExecStartPre=}
+        line=${line#-}
+        [[ $line == */run/simurvan/login* ]] || continue
+        read -ra cmd <<<"${line//\/run\/simurvan\/login/$work/run}"
+        if [[ ${cmd[0]} == /usr/bin/install ]]; then mkdir -p -- "${cmd[-1]}"; else "${cmd[@]}"; fi
+    done < <(grep '^ExecStartPre=' "$DROPIN")
+}
+fresh
+mkdir -p "$work/run" && printf 'login\tgraphical\ngpu\tvirtio-pci 0x1af4:0x1050\n' >"$work/run/state"
+greetd_starts
+L SIMURVAN_LOGIN_DEADLINE=1 watch
+check "SH-M2: greetd started again: the earlier greeter's record does not count" grep -qx 'start --no-block simurvan-text-login.service' "$work/systemctl"
+fresh
+greetd_starts
+(sleep 1 && L record graphical) &
+L SIMURVAN_LOGIN_DEADLINE=4 watch
+wait
+check "SH-M2: ... the new greeter's own record still does" bash -c '! grep -q simurvan-text-login "$1/systemctl" 2>/dev/null' _ "$work"
+
 # ---- issue: the text login service's screen
 fresh
 mkdir -p "$work/own" && echo "the login screen did not come up within 90 s" >"$work/own/reason"
