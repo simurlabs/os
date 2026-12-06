@@ -26,39 +26,99 @@ fn home_of(passwd: &str, user: &str) -> Option<PathBuf> {
     })
 }
 
-/// The system.toml an update should obey. Under sudo this is the invoking
-/// user's file, not root's.
-fn config_path(file: Option<PathBuf>) -> Option<PathBuf> {
-    if file.is_some() {
-        return file;
+/// Where a user's system.toml is, from their home.
+fn user_config(home: &Path) -> PathBuf {
+    home.join(".config/simurvan/system.toml")
+}
+
+/// The homes of the machine's people in an `/etc/passwd`-format text: the
+/// accounts from uid 1000 (`UID_MIN`), without `nobody`.
+fn people_homes(passwd: &str) -> Vec<PathBuf> {
+    passwd
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split(':').collect();
+            let uid: u32 = f.get(2)?.parse().ok()?;
+            (f.len() >= 7 && (1000..65534).contains(&uid) && f[5].starts_with('/'))
+                .then(|| PathBuf::from(f[5]))
+        })
+        .collect()
+}
+
+/// The system.toml files an update should obey. `--file` names one; under
+/// sudo it is the invoking user's, not root's; otherwise the caller's own,
+/// when it has one. A root service (hardware-later, apps-online, the display
+/// fallback) has no `SUDO_USER` and no system.toml of its own: it obeys the
+/// files of the machine's people, never the defaults over them (CR-01).
+fn config_paths(
+    file: Option<PathBuf>,
+    sudo_user: Option<&str>,
+    passwd: &str,
+    own: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    if let Some(f) = file {
+        return vec![f];
     }
-    if let Ok(user) = std::env::var("SUDO_USER")
+    if let Some(user) = sudo_user
         && user != "root"
-        && let Some(home) = std::fs::read_to_string("/etc/passwd")
-            .ok()
-            .and_then(|p| home_of(&p, &user))
+        && let Some(home) = home_of(passwd, user)
     {
-        return Some(home.join(".config/simurvan/system.toml"));
+        return vec![user_config(&home)];
     }
-    simurvan_config::default_path()
+    if let Some(own) = own.filter(|p| p.exists()) {
+        return vec![own];
+    }
+    people_homes(passwd)
+        .iter()
+        .map(|h| user_config(h))
+        .filter(|p| p.exists())
+        .collect()
 }
 
 /// Update settings from system.toml, or the defaults when there is none.
 fn settings(file: Option<PathBuf>) -> Result<simurvan_config::Update, ExitCode> {
-    let Some(path) = config_path(file) else {
-        return Ok(simurvan_config::Update::default());
-    };
-    if !path.exists() {
-        return Ok(simurvan_config::Update::default());
-    }
-    match simurvan_config::load(&path) {
-        Ok(l) => Ok(l.config.update),
-        Err(e) => {
-            eprintln!("error: {e}");
-            eprintln!("       fix it (`simurvan config check`) before updating");
-            Err(ExitCode::from(EXIT_USAGE))
+    let sudo_user = std::env::var("SUDO_USER").ok();
+    let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    settings_for(
+        file,
+        sudo_user.as_deref(),
+        &passwd,
+        simurvan_config::default_path(),
+    )
+}
+
+/// The update settings of these files. Several (more than one person on a
+/// root service's machine) keep the most anyone asked for: the largest
+/// `keep_snapshots`, and a snapshot when any of them wants one.
+fn settings_for(
+    file: Option<PathBuf>,
+    sudo_user: Option<&str>,
+    passwd: &str,
+    own: Option<PathBuf>,
+) -> Result<simurvan_config::Update, ExitCode> {
+    let mut merged: Option<simurvan_config::Update> = None;
+    for path in config_paths(file, sudo_user, passwd, own) {
+        if !path.exists() {
+            continue;
         }
+        let u = match simurvan_config::load(&path) {
+            Ok(l) => l.config.update,
+            Err(e) => {
+                eprintln!("error: {e}");
+                eprintln!("       fix it (`simurvan config check`) before updating");
+                return Err(ExitCode::from(EXIT_USAGE));
+            }
+        };
+        merged = Some(match merged {
+            None => u,
+            Some(m) => simurvan_config::Update {
+                snapshot_before_update: m.snapshot_before_update || u.snapshot_before_update,
+                keep_snapshots: m.keep_snapshots.max(u.keep_snapshots),
+                ..m
+            },
+        });
     }
+    Ok(merged.unwrap_or_default())
 }
 
 pub fn update(
@@ -507,8 +567,9 @@ pub fn state(check: bool) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::home_of;
-    use std::path::PathBuf;
+    #![allow(clippy::expect_used)]
+    use super::{home_of, settings_for};
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn finds_a_users_home() {
@@ -516,5 +577,74 @@ mod tests {
         assert_eq!(home_of(p, "saman"), Some(PathBuf::from("/home/saman")));
         assert_eq!(home_of(p, "nobody"), None);
         assert_eq!(home_of(p, "bad"), None);
+    }
+
+    /// A home holding a system.toml with these update settings.
+    fn home_with(root: &Path, user: &str, keep: u32, snapshot: bool) -> PathBuf {
+        let home = root.join("home").join(user);
+        let dir = home.join(".config/simurvan");
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let mut text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../config/system.example.toml"
+        ))
+        .unwrap_or_default();
+        text = text.replace("keep_snapshots = 10", &format!("keep_snapshots = {keep}"));
+        if !snapshot {
+            text = text.replace(
+                "snapshot_before_update = true",
+                "snapshot_before_update = false",
+            );
+        }
+        assert!(std::fs::write(dir.join("system.toml"), text).is_ok());
+        home
+    }
+
+    /// CR-01: root's services (hardware-later, apps-online, the display
+    /// fallback) run `simurvan update` with no `SUDO_USER` and no `--file`. They
+    /// must keep the snapshots the machine's user asked for, not reset
+    /// snapper to the default 10.
+    #[test]
+    fn a_root_service_update_keeps_the_users_settings() {
+        let t = tempfile::tempdir().expect("tmp");
+        let home = home_with(t.path(), "saman", 50, false);
+        let passwd = format!(
+            "root:x:0:0::/root:/bin/bash\nnobody:x:65534:65534::/:/usr/bin/nologin\nsaman:x:1000:1000:Saman:{}:/bin/bash\n",
+            home.display()
+        );
+        // Root's own HOME has no system.toml (or there is no HOME at all).
+        let roots = t.path().join("root/.config/simurvan/system.toml");
+        for own in [None, Some(roots)] {
+            let u = settings_for(None, None, &passwd, own).expect("settings");
+            assert_eq!(u.keep_snapshots, 50);
+            assert!(!u.snapshot_before_update);
+        }
+        // `sudo -i` (SUDO_USER=root) is a root run too.
+        let u = settings_for(None, Some("root"), &passwd, None).expect("settings");
+        assert_eq!(u.keep_snapshots, 50);
+    }
+
+    /// Two people on a root service's machine: the most either asked for.
+    /// Under sudo, or with --file, only that one file counts.
+    #[test]
+    fn a_root_service_update_keeps_the_most_anyone_asked_for() {
+        let t = tempfile::tempdir().expect("tmp");
+        let a = home_with(t.path(), "a", 30, false);
+        let b = home_with(t.path(), "b", 20, true);
+        let passwd = format!(
+            "a:x:1000:1000::{}:/bin/bash\nb:x:1001:1001::{}:/bin/bash\nsvc:x:990:990::/var/lib/svc:/usr/bin/nologin\n",
+            a.display(),
+            b.display()
+        );
+        let u = settings_for(None, None, &passwd, None).expect("settings");
+        assert_eq!((u.keep_snapshots, u.snapshot_before_update), (30, true));
+        let u = settings_for(None, Some("b"), &passwd, None).expect("settings");
+        assert_eq!((u.keep_snapshots, u.snapshot_before_update), (20, true));
+        let file = a.join(".config/simurvan/system.toml");
+        let u = settings_for(Some(file), Some("b"), &passwd, None).expect("settings");
+        assert_eq!((u.keep_snapshots, u.snapshot_before_update), (30, false));
+        // Nobody has a system.toml: the defaults.
+        let u = settings_for(None, None, "root:x:0:0::/root:/bin/bash\n", None).expect("settings");
+        assert_eq!(u, simurvan_config::Update::default());
     }
 }
