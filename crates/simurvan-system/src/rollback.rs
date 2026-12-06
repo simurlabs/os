@@ -116,7 +116,7 @@ fn swap_root<E: Exec>(
     // The way back is checked step by step: a failure in it is said, with
     // where the roots are, instead of "everything put back" (audit SYS-08).
     let not_back = |failure: Error, state: String| {
-        Error::Layout(format!(
+        Error::NotPutBack(format!(
             "the rollback failed ({failure}) and could not put everything back: {state}. Do not restart until this is fixed. As root: `mount -o subvolid=5 {device} /mnt`; if /mnt/{at} exists, `btrfs subvolume delete /mnt/{at}`; then `mv /mnt/{kept_as} /mnt/{at}`, `cp {backup}/* /boot/` (the old root's kernel) and `umount /mnt`",
             at = layout::ROOT_SUBVOL,
             backup = boot::BACKUP_DIR,
@@ -473,6 +473,31 @@ mod tests {
         // Nothing went on after the way back stopped: the old root is where
         // the message says.
         assert!(r.join("run/simurvan/btrfs-top").join(KEPT).is_dir());
+    }
+
+    #[test]
+    fn a_way_back_that_fails_is_a_failure_not_a_layout_error() {
+        // A half-undone rollback is not a wrong layout or a usage mistake:
+        // the CLI must exit with "failed", not the usage code (audit SYS-08).
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let s = Script::default()
+            .out(MOUNT, "")
+            .effect(SNAP, copy_snapshot(r), Reply::Out(String::new()))
+            .fail(
+                "btrfs subvolume delete /run/simurvan/btrfs-top/@",
+                "ERROR: Device or resource busy",
+            )
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        crate::failpoint::arm("boot.restore:install");
+        let got = run(&mach, 7, NOW);
+        crate::failpoint::disarm_all();
+        let e = got.err();
+        assert!(!matches!(e, Some(Error::Layout(_))), "{e:?}");
+        assert!(matches!(e, Some(Error::NotPutBack(_))), "{e:?}");
+        assert!(e.is_some_and(|e| e.to_string().contains("could not put everything back")));
     }
 
     #[test]

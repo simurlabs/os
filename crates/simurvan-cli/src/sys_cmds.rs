@@ -7,14 +7,21 @@ use std::process::ExitCode;
 
 fn fail(e: &Error) -> ExitCode {
     eprintln!("error: {e}");
+    ExitCode::from(exit_code(e))
+}
+
+/// The exit code for a system error: usage for what the caller can fix
+/// before running again, failed for a run that went wrong, including one
+/// whose way back did not finish (audit SYS-08).
+fn exit_code(e: &Error) -> u8 {
     match e {
         Error::Invalid(_)
         | Error::NotRoot
         | Error::Busy(_)
         | Error::Layout(_)
-        | Error::NoSpace(_) => ExitCode::from(EXIT_USAGE),
-        Error::Io { .. } | Error::Spawn { .. } => ExitCode::from(EXIT_IO),
-        Error::Failed { .. } => ExitCode::from(EXIT_FAILED),
+        | Error::NoSpace(_) => EXIT_USAGE,
+        Error::Io { .. } | Error::Spawn { .. } => EXIT_IO,
+        Error::Failed { .. } | Error::NotPutBack(_) => EXIT_FAILED,
     }
 }
 
@@ -575,8 +582,15 @@ pub fn state(check: bool) -> ExitCode {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
-    use super::{home_of, settings_for};
+    use super::{exit_code, home_of, settings_for};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_rollback_left_half_undone_exits_failed_not_usage() {
+        let e = simurvan_system::Error::NotPutBack("the old root is kept as @.broken-x".into());
+        assert_eq!(exit_code(&e), crate::EXIT_FAILED);
+        assert_ne!(exit_code(&e), crate::EXIT_USAGE);
+    }
 
     #[test]
     fn finds_a_users_home() {
