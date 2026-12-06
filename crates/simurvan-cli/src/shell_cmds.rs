@@ -128,6 +128,64 @@ pub fn status(watch: bool, interval: u64, helper_interval: u64) -> ExitCode {
     }
 }
 
+/// The longest password `wifi connect --password-stdin` takes (a WPA
+/// passphrase is at most 63 characters; this leaves room for others).
+const PASSWORD_MAX: usize = 256;
+/// Room for the longest password, its `\r\n`, and one byte more to tell
+/// "too long" from "exactly the limit".
+const PASSWORD_READ_LIMIT: u64 = 256 + 3;
+
+/// Why a password from stdin was not used.
+#[derive(Debug)]
+enum PasswordError {
+    Read(std::io::Error),
+    TooLong,
+    NotUtf8,
+}
+
+impl std::fmt::Display for PasswordError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Read(e) => write!(f, "could not read the password: {e}"),
+            Self::TooLong => write!(
+                f,
+                "the password is longer than {PASSWORD_MAX} bytes; nothing was sent"
+            ),
+            Self::NotUtf8 => write!(f, "the password is not UTF-8 text; nothing was sent"),
+        }
+    }
+}
+
+impl PasswordError {
+    fn exit_code(&self) -> ExitCode {
+        match self {
+            Self::Read(_) => ExitCode::from(EXIT_IO),
+            Self::TooLong | Self::NotUtf8 => ExitCode::from(EXIT_USAGE),
+        }
+    }
+}
+
+/// The password piped to `wifi connect --password-stdin`. One line ending
+/// from `echo`, a pipe or a Windows paste (`\n` or `\r\n`) is not part of
+/// it. A longer password is refused, never cut: a cut one is a wrong one.
+fn read_password(input: impl Read) -> Result<String, PasswordError> {
+    let mut raw = Vec::new();
+    input
+        .take(PASSWORD_READ_LIMIT)
+        .read_to_end(&mut raw)
+        .map_err(PasswordError::Read)?;
+    if raw.ends_with(b"\n") {
+        raw.pop();
+        if raw.ends_with(b"\r") {
+            raw.pop();
+        }
+    }
+    if raw.len() > PASSWORD_MAX {
+        return Err(PasswordError::TooLong);
+    }
+    String::from_utf8(raw).map_err(|_| PasswordError::NotUtf8)
+}
+
 pub fn wifi(cmd: WifiCmd) -> ExitCode {
     use simurvan_status::wifi;
     let h = match host() {
@@ -144,16 +202,13 @@ pub fn wifi(cmd: WifiCmd) -> ExitCode {
             password_stdin,
         } => {
             let password = if password_stdin {
-                let mut s = String::new();
-                if let Err(e) = std::io::stdin().take(256).read_to_string(&mut s) {
-                    eprintln!("error: could not read the password: {e}");
-                    return ExitCode::from(EXIT_IO);
+                match read_password(std::io::stdin()) {
+                    Ok(p) => Some(p),
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        return e.exit_code();
+                    }
                 }
-                // One trailing newline from `echo` or a pipe is not part of it.
-                if s.ends_with('\n') {
-                    s.pop();
-                }
-                Some(s)
             } else {
                 None
             };
@@ -288,7 +343,55 @@ pub fn project_list(path: Option<std::path::PathBuf>) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{BrightnessOp, parse_brightness};
+    #![allow(clippy::expect_used)]
+    use super::{BrightnessOp, parse_brightness, read_password};
+
+    #[test]
+    fn a_password_piped_from_windows_loses_its_carriage_return() {
+        assert_eq!(
+            read_password(&b"password123\r\n"[..]).ok().as_deref(),
+            Some("password123")
+        );
+        assert_eq!(
+            read_password(&b"password123\n"[..]).ok().as_deref(),
+            Some("password123")
+        );
+        assert_eq!(
+            read_password(&b"password123"[..]).ok().as_deref(),
+            Some("password123")
+        );
+        // Only the line ending goes; spaces are part of a password.
+        assert_eq!(
+            read_password(&b" pass \n"[..]).ok().as_deref(),
+            Some(" pass ")
+        );
+    }
+
+    #[test]
+    fn a_password_longer_than_256_bytes_is_refused_not_cut() {
+        let long = "p".repeat(257);
+        let err = read_password(long.as_bytes())
+            .expect_err("too long")
+            .to_string();
+        assert!(err.contains("256"), "{err}");
+        // 256 bytes plus its newline is still fine.
+        let max_crlf = format!("{}\r\n", "p".repeat(256));
+        assert_eq!(
+            read_password(max_crlf.as_bytes()).map(|p| p.len()).ok(),
+            Some(256)
+        );
+        let max = format!("{}\n", "p".repeat(256));
+        assert_eq!(
+            read_password(max.as_bytes()).map(|p| p.len()).ok(),
+            Some(256)
+        );
+        // A cut must never land inside a character and surface as a UTF-8 error.
+        let multibyte = "\u{e9}".repeat(129); // 258 bytes
+        let err = read_password(multibyte.as_bytes())
+            .expect_err("too long")
+            .to_string();
+        assert!(err.contains("256"), "{err}");
+    }
 
     #[test]
     fn brightness_values() {
