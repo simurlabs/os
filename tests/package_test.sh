@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # literal $ in the stand-ins and the inner bash -c lines
 # Build the simurvan package with makepkg, install it, and check it. Runs as
 # root on Arch Linux (CI: the archlinux container). Changes the machine:
 # never run it on yours.
@@ -22,6 +23,57 @@ check() { # check <name> <cmd...>
 # tmpfs there that simurvan's builds outgrew (build-packages.sh).
 check "the work copy is not under /tmp" bash -c "grep -qx 'work=\$(mktemp -d -p /var/tmp simurvan-build.XXXXXX)' '$ROOT/packaging/build-packages.sh' && ! grep -qE '^work=\\\$\(mktemp -d\)' '$ROOT/packaging/build-packages.sh'"
 
+# SH-M5: installer/install.sh runs build-packages.sh on the person's own
+# machine. It must leave git's ownership check (CVE-2022-24765) as it was
+# for everyone else, and no `builder` account behind. Stand-ins for the
+# account tools, runuser (makepkg) and git; as root here, or under
+# fakeroot, or skipped. The real build below then checks the machine.
+bp_run() { # bp_run [VAR=value...]: build-packages.sh --only simurvan-keyring with the stand-ins
+    local s=$bpw/bin
+    rm -f -- "$bpw"/*.log
+    env PATH="$s:$PATH" BPW="$bpw" "$@" ${bp_wrap[@]+"${bp_wrap[@]}"} bash "$ROOT/packaging/build-packages.sh" "$bpw/out" --only simurvan-keyring >"$bpw/run.out" 2>&1
+}
+bp_wrap=()
+if ((EUID != 0)) && command -v fakeroot >/dev/null; then bp_wrap=(fakeroot); fi
+if ((EUID == 0)) || ((${#bp_wrap[@]})); then
+    bpw=$(mktemp -d) || { echo "FAIL temp dir"; exit 1; }
+    mkdir -p "$bpw/bin"
+    for t in useradd userdel chown git; do
+        printf '#!/bin/sh\necho "%s $*" >>"$BPW/calls.log"\n' "$t" >"$bpw/bin/$t"
+    done
+    # id builder: the account exists only when BUILDER_EXISTS=1.
+    printf '#!/bin/sh\necho "id $*" >>"$BPW/calls.log"\n[ "${BUILDER_EXISTS:-0}" = 1 ]\n' >"$bpw/bin/id"
+    printf '#!/bin/sh\nexit 0\n' >"$bpw/bin/makepkg"
+    # runuser -u builder -- env VARS... bash -c SCRIPT _ WORK PKG: keeps its
+    # arguments, and "builds" PKG into WORK/out (or fails, MAKEPKG_FAIL=1).
+    cat >"$bpw/bin/runuser" <<'S'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >>"$BPW/runuser.log"
+[[ ${MAKEPKG_FAIL:-0} == 1 ]] && exit 4
+work=${*: -2:1} pkg=${*: -1}
+mkdir -p "$work/out" && : >"$work/out/$pkg-1-1-any.pkg.tar.zst"
+echo "$work" >"$BPW/work"
+S
+    chmod +x "$bpw/bin"/*
+    check "SH-M5: build-packages.sh builds with the stand-ins" bp_run
+    check "SH-M5: it never changes git's system configuration" bash -c "! grep -q '^git config --system' '$bpw/calls.log'"
+    check "SH-M5: makepkg alone gets safe.directory, in its own environment" bash -c "grep -qxF GIT_CONFIG_COUNT=1 '$bpw/runuser.log' && grep -qxF GIT_CONFIG_KEY_0=safe.directory '$bpw/runuser.log' && grep -qxF 'GIT_CONFIG_VALUE_0=*' '$bpw/runuser.log'"
+    check "SH-M5: the builder account it made is removed again" bash -c "grep -qx 'useradd -m builder' '$bpw/calls.log' && grep -qx 'userdel -r builder' '$bpw/calls.log'"
+    check "SH-M5: ... after the build, never before" bash -c "[[ \$(grep -n 'userdel' '$bpw/calls.log' | cut -d: -f1) -gt \$(grep -n 'chown' '$bpw/calls.log' | cut -d: -f1) ]]"
+    check "SH-M5: and its work copy" bash -c "w=\$(cat '$bpw/work'); [[ -n \$w && ! -e \$w ]]"
+    check "SH-M5: a builder account that was there stays" bp_run BUILDER_EXISTS=1
+    check "SH-M5: ... (not made, not removed)" bash -c "! grep -qE '^(useradd|userdel) ' '$bpw/calls.log'"
+    check "SH-M5: a failed build ends non-zero" bash -c "! env PATH='$bpw/bin:$PATH' BPW='$bpw' MAKEPKG_FAIL=1 ${bp_wrap[*]} bash '$ROOT/packaging/build-packages.sh' '$bpw/out' --only simurvan-keyring"
+    check "SH-M5: ... and removes the account it made too" grep -qx 'userdel -r builder' "$bpw/calls.log"
+    rm -rf -- "$bpw"
+else
+    echo "skip: build-packages.sh with stand-ins (needs root or fakeroot)"
+fi
+# git honours safe.directory from the command's own environment (the
+# "command" scope, which git counts as protected configuration).
+check "SH-M5: git reads safe.directory from GIT_CONFIG_* as protected (command) configuration" \
+    bash -c "[[ \$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/x git config --show-scope --get-all safe.directory) == \$'command\t/x' ]]"
+
 ((EUID == 0)) || { echo "run as root" >&2; exit 2; }
 out=$(mktemp -d)
 # The archlinux container image skips docs (NoExtract = usr/share/doc/*
@@ -36,6 +88,10 @@ check "a package was built" test -n "$pkg"
 konly=$(mktemp -d)
 check "--only simurvan-keyring builds it" bash "$ROOT/packaging/build-packages.sh" "$konly" --only simurvan-keyring
 check "and nothing else" bash -c "ls '$konly' | grep -v '\.sig\$' | grep -qvx 'simurvan-keyring-.*' && exit 1; compgen -G '$konly/simurvan-keyring-*.pkg.tar.*' >/dev/null"
+# SH-M5: both builds left git's system configuration and the accounts as
+# they were (the container has no builder account and no /etc/gitconfig).
+check "SH-M5: the builds added no safe.directory to git's system configuration" bash -c '[[ -z $(git config --system --get-all safe.directory) ]]'
+check "SH-M5: and left no builder account" bash -c '! id builder'
 # The snapshot package: the testing date from snapshot.conf, as its version
 # and in its server list.
 # shellcheck source=../packaging/snapshot.conf

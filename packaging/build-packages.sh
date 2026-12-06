@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the simurvan packages into OUT_DIR with makepkg. Runs on Arch Linux
 # (or an Arch container) as root: makepkg itself runs as the unprivileged
-# user `builder`, created if missing.
+# user `builder`, created if missing and removed again when this build made
+# it (installer/install.sh runs this on the person's own machine).
 #
 #   packaging/build-packages.sh OUT_DIR [--bin PREBUILT_SIMURVAN] [--quickshell]
 #                                       [--hyprland] [--plymouth] [--greetd]
@@ -62,7 +63,25 @@ die() { printf 'build-packages: %s\n' "$*" >&2; exit 1; }
 
 ((EUID == 0)) || die "run as root (makepkg runs as the user builder)"
 command -v makepkg >/dev/null || die "makepkg not found (pacman/base-devel)"
-id builder >/dev/null 2>&1 || useradd -m builder
+# What this build adds to the machine goes again when it ends, however
+# it ends: its work copy, and the account `builder` when this build made
+# it (audit SH-M5). An account that was there before is not this build's.
+work='' made_builder=0
+cleanup() {
+    [[ -n $work ]] && rm -rf -- "$work"
+    if ((made_builder)); then
+        # Anything still running as builder is this build's own leftover
+        # (a gpg-agent from a source signature check).
+        pkill -KILL -u builder 2>/dev/null || true
+        userdel -r builder >/dev/null 2>&1 ||
+            printf 'build-packages: could not remove the account builder this build made\n' >&2
+    fi
+}
+trap cleanup EXIT
+if ! id builder >/dev/null 2>&1; then
+    useradd -m builder
+    made_builder=1
+fi
 mkdir -p -- "$OUT"
 OUT=$(realpath -- "$OUT")
 
@@ -77,8 +96,13 @@ cp -a -- "$ROOT/." "$work/src"
 # One download of each source for every package that names it.
 mkdir -p -- "$work/sources"
 chown -R builder: "$work"
-git config --system --add safe.directory '*' 2>/dev/null || true
-env_bin=()
+# git, run by makepkg as builder (pkgver), refuses a checkout whose git
+# directory another user owns (CVE-2022-24765), as when the checkout is a
+# git worktree whose .git points outside the copy. The exception is given
+# to makepkg alone, in its own environment (git's "command" scope, which
+# git trusts for safe.directory), never in /etc/gitconfig, where it turned
+# the check off for every user of the machine, root included (audit SH-M5).
+env_bin=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*')
 if [[ -n $BIN ]]; then
     install -m755 -o builder -- "$BIN" "$work/simurvan"
     env_bin+=(SIMURVAN_BIN="$work/simurvan")
@@ -119,5 +143,4 @@ for pkg in "${pkgs[@]}"; do
         bash -c 'cd "$1/src/packaging/$2" && makepkg --noconfirm --nodeps --cleanbuild' _ "$work" "$pkg"
 done
 cp -- "$work"/out/*.pkg.tar.* "$OUT/"
-rm -rf -- "$work"
 ls -1 "$OUT"
