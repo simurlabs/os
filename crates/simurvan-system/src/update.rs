@@ -436,8 +436,18 @@ fn sync_for<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
         return sync_databases(m);
     }
     sync_once(m)?;
-    // pacman -Qu exits 1 when nothing has an upgrade.
-    let behind = m.exec.output("pacman", &["-Qqu"]).unwrap_or_default();
+    // pacman -Qu exits 1, printing nothing, when nothing has an upgrade.
+    // Any other failure (a database it cannot open) says nothing about what
+    // is behind, so it never lets the packages through (audit SYS-10).
+    let behind = match m.exec.output("pacman", &["-Qqu"]) {
+        Ok(out) => out,
+        Err(Error::Failed {
+            code: Some(1),
+            stderr,
+            ..
+        }) if stderr.trim().is_empty() => String::new(),
+        Err(e) => return Err(e),
+    };
     let behind: Vec<&str> = behind
         .lines()
         .map(str::trim)
@@ -1970,6 +1980,36 @@ mod tests {
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         assert!(!r.join("var/lib/simurvan/update/journal").exists());
+    }
+
+    #[test]
+    fn a_failing_upgrade_check_refuses_added_packages() {
+        // `pacman -Qqu` that fails for any reason other than "nothing to
+        // upgrade" (exit 1, nothing said) cannot tell what is behind: the
+        // added packages are refused, never installed beside outdated ones
+        // (audit SYS-10).
+        for (reply, why) in [
+            (
+                Reply::Fail("error: could not open database".into()),
+                "could not open database",
+            ),
+            (Reply::Code(2), ""),
+        ] {
+            let t = setup().expect("test fixture");
+            let r = t.path();
+            let s = Script::default()
+                .out(DF, "Avail\n53687091200\n")
+                .out(SYNC, "");
+            s.calls.borrow_mut().push(("pacman -Qqu".into(), reply));
+            let m = machine(r, s);
+            let refused = run(&m, &chromium());
+            assert!(
+                matches!(&refused, Err(Error::Failed { program, stderr, .. }) if program == "pacman" && stderr.contains(why)),
+                "{refused:?}"
+            );
+            assert!(m.exec.done(), "{:?}", m.exec.seen());
+            assert!(!r.join("var/lib/simurvan/update/journal").exists());
+        }
     }
 
     #[test]
