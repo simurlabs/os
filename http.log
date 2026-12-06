@@ -1,0 +1,10 @@
+127.0.0.1 - - [06/Dec/2026 15:38:58] "HEAD /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 15:39:28] "GET /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 15:39:28] "GET /dual-answers HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 15:39:28] "GET /dual-guest.sh HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 15:39:28] "GET /handoff-lib.sh HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 15:39:28] "GET /dual-e2e.service HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 15:42:17] "GET /pool.list HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 15:42:17] "GET /pool/e2e-canary-1-1-any.pkg.tar.gz HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 15:42:17] "GET /pool/e2e-canary-4-1-any.pkg.tar.gz HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 15:42:17] "GET /pool/e2e-canary-7-1-any.pkg.tar.gz HTTP/1.1" 200 -
