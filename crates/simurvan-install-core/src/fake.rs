@@ -8,7 +8,9 @@ type Effect = (String, Box<dyn Fn()>);
 
 #[derive(Default)]
 pub struct Script {
-    pub calls: RefCell<Vec<(String, Result<String, String>)>>,
+    /// Each expected call: its prefix and its answer, the output or the
+    /// exit status and standard error of a failure.
+    pub calls: RefCell<Vec<(String, Result<String, (i32, String)>)>>,
     pub seen: RefCell<Vec<String>>,
     /// Accept any call not scripted, answering empty output (for long
     /// sequences where only some calls matter).
@@ -34,9 +36,13 @@ impl Script {
         self
     }
     pub fn fail(self, prefix: &str, err: &str) -> Self {
+        self.fail_with(prefix, 1, err)
+    }
+    /// A failure with exit status `code`, for callers that read it.
+    pub fn fail_with(self, prefix: &str, code: i32, err: &str) -> Self {
         self.calls
             .borrow_mut()
-            .push((prefix.to_owned(), Err(err.to_owned())));
+            .push((prefix.to_owned(), Err((code, err.to_owned()))));
         self
     }
     /// Run `then` whenever a call starting with `prefix` is made (once
@@ -82,9 +88,9 @@ impl Script {
         if !cmd.starts_with(want.as_str()) {
             return Err(Error::Invalid(format!("expected `{want}…`, got `{cmd}`")));
         }
-        reply.map_err(|stderr| Error::Failed {
+        reply.map_err(|(code, stderr)| Error::Failed {
             program: program.to_owned(),
-            code: Some(1),
+            code: Some(code),
             stderr,
         })
     }

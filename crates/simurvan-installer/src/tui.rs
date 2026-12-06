@@ -1146,7 +1146,11 @@ impl App {
                     });
             }
             RAction::Close => {
-                rescue::close(m);
+                // A mapping that stays open is said (audit IM-05); the
+                // next unlock closes it first.
+                if let Err(e) = rescue::close(m) {
+                    self.error = Some(e);
+                }
                 self.rescue = None;
                 self.screen = Screen::Welcome;
             }
@@ -2824,7 +2828,9 @@ pub fn run(reboot: bool) -> Result<(), String> {
     }
     if let Some(r) = app.rescue.as_ref().filter(|r| r.opened) {
         let _ = r;
-        rescue::close(&m);
+        if let Err(e) = rescue::close(&m) {
+            eprintln!("{e}");
+        }
     }
     // The disk was let go of before Done showed (start_install).
     if app.outcome == Some(Ok(())) && reboot {
@@ -4296,6 +4302,68 @@ mod tests {
         a.rescue_step(&m);
         assert_eq!(a.screen, Screen::Welcome);
         assert!(m.exec.0.borrow().iter().any(|c| c == "umount -R /mnt"));
+    }
+
+    /// [`Rx`], but the commands starting with `fails` fail with `stderr`.
+    struct RxFailing {
+        rx: Rx,
+        fails: &'static str,
+        stderr: &'static str,
+    }
+    impl simurvan_system::Exec for RxFailing {
+        fn output(&self, program: &str, args: &[&str]) -> Result<String, simurvan_system::Error> {
+            let out = self.rx.output(program, args)?;
+            let cmd = std::iter::once(program)
+                .chain(args.iter().copied())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if cmd.starts_with(self.fails) {
+                return Err(simurvan_system::Error::Failed {
+                    program: program.to_owned(),
+                    code: Some(1),
+                    stderr: self.stderr.to_owned(),
+                });
+            }
+            Ok(out)
+        }
+        fn live(&self, _: &str, _: &[&str]) -> Result<i32, simurvan_system::Error> {
+            Ok(0)
+        }
+    }
+
+    /// The repair opened on /dev/vda2 with `m`, on its menu.
+    fn rescue_opened<E: simurvan_system::Exec>(t: &Path, m: &Machine<E>) -> App {
+        let mut a = ready(t);
+        let _ = a.key(key(KeyCode::Char('r')));
+        a.rescue_step(m);
+        let _ = a.key(key(KeyCode::Enter));
+        a.rescue_step(m);
+        assert!(a.error.is_none(), "{:?}", a.error);
+        a
+    }
+
+    #[test]
+    fn a_repair_that_cannot_let_go_of_the_system_says_so() {
+        // Audit IM-05: something still holds /mnt, so the LUKS mapping
+        // stays; the person is told, not left to a wrong-passphrase error.
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: RxFailing {
+                rx: Rx(std::cell::RefCell::new(Vec::new())),
+                fails: "cryptsetup close simurvan-rescue",
+                stderr: "Device simurvan-rescue is still in use.",
+            },
+        };
+        let mut a = rescue_opened(t.path(), &m);
+        let mapper = t.path().join("dev/mapper/simurvan-rescue");
+        std::fs::create_dir_all(mapper.parent().expect("parent")).expect("dev/mapper");
+        std::fs::write(&mapper, "").expect("mapper");
+        let _ = a.key(key(KeyCode::Esc));
+        a.rescue_step(&m);
+        assert_eq!(a.screen, Screen::Welcome);
+        let e = a.error.clone().unwrap_or_default();
+        assert!(e.contains("still in use"), "{e:?}");
     }
 
     #[test]
