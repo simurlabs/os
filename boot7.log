@@ -1,0 +1,10 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0009 "Simurvan" from HD(1,GPT,11F19F54-D7B6-4C18-86B4-E5C14F28FE0C,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0009 "Simurvan" from HD(1,GPT,11F19F54-D7B6-4C18-86B4-E5C14F28FE0C,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: PASS the boot screen let go: plymouth-quit.service succeeded in 58 ms, 4142 ms after the kernel started
+E2E: boot 7: after the trial boot that panicked
+E2E: PASS R the firmware's next boot was the previous kernel's slot (simurvan-previous-a), by itself
+E2E: PASS R not the trial entry
+E2E: PASS R simurvan-boot-check recorded the failed trial: booted simurvan-previous-a instead of simurvan-trial
+E2E: PASS R doctor names the failed kernel and the way back
+E2E: PASS T the fix keeps the slot that booted (simurvan-previous-a) as the fallback, untouched, and waits for its trial
+E2E: E2E-STAGE-DONE 7
