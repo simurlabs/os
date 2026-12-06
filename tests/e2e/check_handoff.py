@@ -251,6 +251,10 @@ class Watcher:
     def note(self, what, seconds):
         if self.done:
             return
+        # The TSV keeps milliseconds: the mark is the time as written, so
+        # the limit below is measured on the same numbers a reader of the
+        # TSV sees (an unrounded 0.30005 s can read as 0.29999... s).
+        seconds = round(seconds, 3)
         self.tsv.write(f"# {what} at {seconds:.3f}\n")
         self.tsv.flush()
         self.last_mark = seconds
@@ -276,7 +280,7 @@ class Watcher:
         if self.end_at is not None and seconds >= self.end_at:
             self.stop()
             return True
-        if self.end_at is None and self.limit is not None and self.last_mark is not None and seconds - self.last_mark > self.limit:
+        if self.end_at is None and self.limit is not None and self.last_mark is not None and round(seconds, 3) - self.last_mark > self.limit:
             self.note(f"watch limit, {self.until.decode()} not seen", seconds)
             self.stop()
             return True
