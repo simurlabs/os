@@ -530,17 +530,21 @@ pub fn boot_check() -> ExitCode {
         }
         Ok(Check::NotOffered {
             booted,
-            known_good: true,
+            why: limine::Offer::KnownGoodOnly,
         }) => {
             println!(
-                "This boot came through the removable path's known-good config (this boot is {booted}): the firmware lost or ignored Simurvan's boot entry, so the new kernel was not offered. It is not judged and keeps waiting for its trial on the next boot through the firmware entry. `simurvan doctor` shows it."
+                "This boot came through the removable path's known-good config (this boot is {booted}): the firmware lost or ignored Simurvan's boot entry, so the new kernel was not offered. It is not judged and keeps waiting for its trial on a boot through the firmware entry; a restart alone does not bring that while the firmware keeps starting the removable path. `simurvan doctor` says how to put the entry back."
             );
             ExitCode::SUCCESS
         }
-        Ok(Check::NotOffered {
-            booted,
-            known_good: false,
-        }) => {
+        Ok(Check::NotOffered { booted, why }) => {
+            println!(
+                "This boot ({booted}) is no verdict on the new kernel: {}. The new kernel was not offered, so it is not judged; it keeps waiting for its trial, set again for the next boot through Simurvan's Limine. `simurvan doctor` shows it.",
+                why.why_not()
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(Check::OneShotLost { booted }) => {
             println!(
                 "This boot ({booted}) did not start the new kernel's trial because its one-shot could not be set again after an earlier boot that did not offer it. It is set now: the new kernel is not judged and gets its trial on the next boot."
             );

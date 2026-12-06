@@ -105,6 +105,9 @@ sha() { sha256sum "$1" 2>/dev/null | awk '{print $1}'; }
 canary() { pacman -Q e2e-canary 2>/dev/null | awk '{print $2}'; }
 # A Boot Loader Interface EFI variable as text (4 attribute bytes, then UTF-16LE).
 efivar() { [[ -f /sys/firmware/efi/efivars/$1-$EFI_GUID ]] && tail -c +5 "/sys/firmware/efi/efivars/$1-$EFI_GUID" | iconv -f UTF-16LE -t UTF-8 | tr -d '\0'; }
+efivar_list() { # a list variable (LoaderEntries): one identifier per line
+    [[ -f /sys/firmware/efi/efivars/$1-$EFI_GUID ]] && tail -c +5 "/sys/firmware/efi/efivars/$1-$EFI_GUID" | iconv -f UTF-16LE -t UTF-8 | tr '\0' '\n'
+}
 
 simurvan_slots_ok() { # both slots complete: every manifest line's file, size and content
     local slot name size
@@ -123,6 +126,7 @@ esp_state() { # what is on the EFI partition, for the log
         ls -la /boot /boot/limine /boot/simurvan /boot/simurvan/slot-a /boot/simurvan/slot-b 2>&1
         cat /boot/limine/limine.conf 2>&1
         for v in LoaderEntryDefault LoaderEntryOneShot LoaderEntrySelected LoaderImageIdentifier LoaderInfo; do echo "$v=$(efivar "$v")"; done
+        echo "LoaderEntries=$(efivar_list LoaderEntries | tr '\n' ' ')"
         efibootmgr 2>&1 | head -n 20
     } >>"$STATE/log"
 }
@@ -1296,6 +1300,12 @@ stage6() {
     [[ $sel == simurvan-previous-* && $sel == "$(cat "$STATE/q-default")" ]] &&
         pass "R the firmware's next boot was the previous kernel's slot ($sel), by itself" || fail "R fallback" "selected=$sel default=$(cat "$STATE/q-default")"
     ! grep -q 'rd.emergency=reboot' /proc/cmdline && pass "R not the trial entry" || fail "R cmdline" "$(cat /proc/cmdline)"
+    # A failed trial is recorded only when Limine is proved to have offered
+    # it (ADR 0059 decision 9): Limine started this boot, and the menu it
+    # published (LoaderEntries) had simurvan-trial.
+    [[ $(efivar LoaderInfo) == "Limine "* ]] && efivar_list LoaderEntries | grep -qx simurvan-trial &&
+        pass "R this boot came through Limine, whose menu offered simurvan-trial ($(efivar LoaderInfo))" ||
+        fail "R trial offered" "info=$(efivar LoaderInfo) entries=$(efivar_list LoaderEntries | tr '\n' ' ')"
     for i in $(seq 1 60); do [[ -e /boot/simurvan/trial-failed ]] && break; sleep 1; done
     journalctl -b -u simurvan-boot-check.service --no-pager >>"$STATE/log" 2>&1
     [[ -e /boot/simurvan/trial-failed && ! -e /boot/simurvan/trial ]] &&

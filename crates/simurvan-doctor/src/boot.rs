@@ -22,6 +22,7 @@ fn loader_checks<E: simurvan_system::Exec>(
     m: &simurvan_system::Machine<E>,
     problems: &mut Vec<String>,
     notes: &mut Vec<String>,
+    hint: &mut Option<String>,
 ) -> String {
     let st = limine::state(m);
     match (&st.installed, limine::pinned_limine(m)) {
@@ -59,19 +60,38 @@ fn loader_checks<E: simurvan_system::Exec>(
     // The firmware started /EFI/BOOT, whose Limine reads the removable
     // path's known-good config (ADR 0059): it booted, but not the way it
     // should, and a waiting trial was not offered (and is not judged).
+    // Any other boot that is not proved to have offered a waiting trial is
+    // no verdict on it either (ADR 0059 decision 9): say why it waits.
     match limine::trial_on_offer(m) {
-        Ok(Some(false)) => {
+        Ok(limine::Offer::KnownGoodOnly) => {
             let waiting = if trial.exists() {
-                ", so the new kernel waiting for its trial was not offered; it keeps waiting for a boot through the firmware entry"
+                ", so the new kernel waiting for its trial was not offered and is not judged; it keeps waiting, and the previous kernel keeps booting, until a boot through the firmware entry"
             } else {
                 ""
             };
+            let fix = firmware_entry_fix(m);
             notes.push(format!(
-                "this boot came through the removable path (/{}): the firmware lost or ignored its Simurvan boot entry and started the known-good config{waiting}; put the Simurvan entry back first in the firmware's boot order",
+                "this boot came through the removable path (/{}): the firmware lost or ignored its Simurvan boot entry and started the known-good config{waiting}; a restart alone does not change that while the firmware keeps starting /EFI/BOOT",
                 limine::KNOWN_GOOD_CONFIG
             ));
+            *hint = Some(format!("fix the firmware entry: {fix}"));
         }
-        Ok(Some(true) | None) => {}
+        Ok(limine::Offer::Offered) => {}
+        Ok(why) => {
+            if trial.exists() {
+                let waits = format!(
+                    "the new kernel waiting for its trial was not offered by this boot and is not judged ({}); it keeps waiting for a boot through Simurvan's Limine",
+                    why.why_not()
+                );
+                // Another loader, or no UEFI, is a problem of its own below,
+                // and a failing check shows only its problems: say it there.
+                if matches!(why, limine::Offer::OtherLoader(_) | limine::Offer::NotUefi) {
+                    problems.push(waits);
+                } else {
+                    notes.push(waits);
+                }
+            }
+        }
         Err(e) => notes.push(format!(
             "which entries this boot's menu offered cannot be told: {e}"
         )),
@@ -108,6 +128,50 @@ fn in_chroot<E: simurvan_system::Exec>(m: &simurvan_system::Machine<E>) -> bool 
     ) {
         (Ok(a), Ok(b)) => (a.dev(), a.ino()) != (b.dev(), b.ino()),
         _ => false,
+    }
+}
+
+/// What makes the firmware start Simurvan's Limine again after a boot
+/// through the removable path, as a command when the firmware's entries
+/// can be read. A restart alone changes nothing while the firmware keeps
+/// starting `/EFI/BOOT`, and no Simurvan command makes the entry on a
+/// machine already on Limine (`simurvan boot migrate` refuses there), so
+/// the way is efibootmgr or the firmware setup (ADR 0059 decision 10).
+fn firmware_entry_fix<E: simurvan_system::Exec>(m: &simurvan_system::Machine<E>) -> String {
+    let Some(entries) = limine::firmware_entries(m) else {
+        return "the firmware's boot entries cannot be read here: put the Simurvan entry first in the firmware setup's boot order, then restart".to_owned();
+    };
+    let order = limine::boot_order(m).unwrap_or_default();
+    match limine::simurvan_entry(&entries) {
+        Some(e) if order.first() == Some(&e.number) => format!(
+            "its entry Boot{:04X} (\"{}\") is already first in BootOrder, so this firmware does not use its own boot entries (or that entry does not point at this EFI partition); pick \"{}\" in the firmware's boot menu (the key at power-on, often F8, F11, F12 or Esc), or update the firmware; until then the new kernel waits and the previous one keeps booting",
+            e.number, e.description, e.description
+        ),
+        Some(e) => {
+            let new_order: Vec<String> = std::iter::once(e.number)
+                .chain(order.iter().copied().filter(|n| *n != e.number))
+                .map(|n| format!("{n:04X}"))
+                .collect();
+            format!(
+                "put its entry first: sudo efibootmgr --bootorder {} (or move \"{}\" first in the firmware setup), then restart",
+                new_order.join(","),
+                e.description
+            )
+        }
+        None => {
+            let source = std::fs::read_to_string(m.path("/proc/self/mountinfo"))
+                .ok()
+                .and_then(|t| {
+                    let mounts = simurvan_system::layout::parse_mountinfo(&t);
+                    simurvan_system::layout::mounted_at(&mounts, limine::ESP)
+                        .map(|mt| mt.source.clone())
+                })
+                .unwrap_or_else(|| "the EFI partition".to_owned());
+            format!(
+                "the firmware has no entry for /{} any more: make one with sudo efibootmgr --create --disk <the disk of {source}> --part <its partition number> --loader '\\EFI\\simurvan\\BOOTX64.EFI' --label Simurvan --unicode (it goes first in BootOrder), then restart",
+                limine::LIMINE_PRIMARY
+            )
+        }
     }
 }
 
@@ -246,6 +310,7 @@ fn verdict(
     esp: &std::path::Path,
     problems: &[String],
     notes: &[String],
+    hint: Option<&str>,
     running: &str,
 ) -> CheckResult {
     if esp.join(limine::TRIAL_FAILED).exists() {
@@ -268,7 +333,9 @@ fn verdict(
         return crate::warn(
             NAME,
             format!("Limine is in order, but {}", notes.join("; ")),
-            "updates still work; this is what doctor could not confirm, or what the firmware lacks",
+            hint.unwrap_or(
+                "updates still work; this is what doctor could not confirm, or what the firmware lacks",
+            ),
         );
     }
     if problems.is_empty() {
@@ -346,7 +413,8 @@ pub fn check(host: &Host) -> CheckResult {
     }
     let mut problems = Vec::new();
     let mut notes = Vec::new();
-    let running = loader_checks(&m, &mut problems, &mut notes);
+    let mut hint = None;
+    let running = loader_checks(&m, &mut problems, &mut notes, &mut hint);
     esp_mount_checks(host, &mut problems, &mut notes);
     let config = match limine::read_config(&m) {
         Ok(c) => {
@@ -403,7 +471,7 @@ pub fn check(host: &Host) -> CheckResult {
             "LoaderEntryDefault names `{d}`, which the config does not have"
         ));
     }
-    verdict(&esp, &problems, &notes, &running)
+    verdict(&esp, &problems, &notes, hint.as_deref(), &running)
 }
 
 #[cfg(test)]
@@ -467,6 +535,17 @@ mod tests {
         );
         w(t, "usr/lib/simurvan-snapshot/pins", b"limine 12.11.1-1\n");
         loader_info(t, "Limine 12.11.1");
+        // Limine 12.11.1 publishes its menu's entries on every UEFI boot;
+        // through the firmware entry that menu is limine.conf's.
+        loader_entries(
+            t,
+            &[
+                limine::ENTRY_CURRENT,
+                limine::ENTRY_PREVIOUS_A,
+                limine::ENTRY_PREVIOUS_B,
+                limine::ENTRY_TRIAL,
+            ],
+        );
         w(
             t,
             &format!("sys/firmware/efi/efivars/Boot0001-{}", limine::GLOBAL_GUID),
@@ -476,6 +555,21 @@ mod tests {
             t,
             &format!("sys/firmware/efi/efivars/BootOrder-{}", limine::GLOBAL_GUID),
             &[7, 0, 0, 0, 1, 0],
+        );
+    }
+    /// `LoaderEntries` as Limine writes it: each identifier NUL terminated.
+    fn loader_entries(t: &Path, ids: &[&str]) {
+        let mut b = vec![6u8, 0, 0, 0];
+        for id in ids {
+            b.extend(id.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        }
+        w(
+            t,
+            &format!(
+                "sys/firmware/efi/efivars/LoaderEntries-{}",
+                limine::LOADER_GUID
+            ),
+            &b,
         );
     }
     const MOUNTS: &str = "36 1 0:30 /@ / rw,relatime - btrfs /dev/vda2 rw,subvol=/@\n40 36 254:1 / /boot rw,relatime - vfat /dev/vda1 rw,fmask=0077\n";
@@ -551,6 +645,91 @@ mod tests {
     }
 
     #[test]
+    fn a_waiting_trial_a_boot_did_not_offer_is_said_to_wait_and_why() {
+        // ADR 0059 decision 9: a boot not proved to have offered the trial
+        // is no verdict; doctor says the trial waits, and why.
+        let t = tempfile::tempdir().expect("temp dir");
+        limine_host(t.path());
+        w(t.path(), "boot/simurvan/trial", b"simurvan-previous-a\n");
+        loader_info(t.path(), "systemd-boot 258.2-1-arch");
+        let r = check(&host(t.path()));
+        assert!(
+            r.summary.contains(
+                "not offered by this boot and is not judged (booted via another loader: systemd-boot 258.2-1-arch)"
+            ),
+            "{}",
+            r.summary
+        );
+        // Limine that published no list: no proof either way.
+        loader_info(t.path(), "Limine 12.11.1");
+        assert!(
+            std::fs::remove_file(efivar(t.path(), "LoaderEntries", limine::LOADER_GUID)).is_ok()
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Warn, "{}", r.summary);
+        assert!(
+            r.summary.contains("published no LoaderEntries"),
+            "{}",
+            r.summary
+        );
+        // No trial waiting: nothing to say about one.
+        assert!(std::fs::remove_file(t.path().join("boot/simurvan/trial")).is_ok());
+        let r = check(&host(t.path()));
+        assert!(!r.summary.contains("not judged"), "{}", r.summary);
+    }
+
+    #[test]
+    fn after_a_boot_through_the_removable_path_doctor_says_how_to_fix_the_firmware_entry() {
+        // ADR 0059 decision 10: the trial waits as long as the firmware
+        // keeps starting /EFI/BOOT, so doctor says exactly what to do.
+        let t = tempfile::tempdir().expect("temp dir");
+        limine_host(t.path());
+        w(t.path(), "boot/simurvan/trial", b"simurvan-previous-a\n");
+        loader_entries(t.path(), &[limine::ENTRY_PREVIOUS_A]);
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Warn, "{}", r.summary);
+        // What to do, explicitly (ADR 0059 decision 10): a restart alone
+        // does not help; here the Simurvan entry is already first, so the
+        // firmware ignores its own entries.
+        assert!(r.summary.contains("a restart alone"), "{}", r.summary);
+        assert!(
+            r.hint.contains("Boot0001") && r.hint.contains("already first in BootOrder"),
+            "{}",
+            r.hint
+        );
+        assert!(r.hint.contains("firmware's boot menu"), "{}", r.hint);
+        // Another entry first: the exact efibootmgr command.
+        w(
+            t.path(),
+            &format!("sys/firmware/efi/efivars/BootOrder-{}", limine::GLOBAL_GUID),
+            &[7, 0, 0, 0, 0x0a, 0, 1, 0],
+        );
+        let r = check(&host(t.path()));
+        assert!(
+            r.hint.contains("sudo efibootmgr --bootorder 0001,000A"),
+            "{}",
+            r.hint
+        );
+        // No Simurvan entry at all: how to make one, on this EFI partition.
+        assert!(std::fs::remove_file(efivar(t.path(), "Boot0001", limine::GLOBAL_GUID)).is_ok());
+        let r = check(&host(t.path()));
+        assert!(
+            r.hint.contains("sudo efibootmgr --create")
+                && r.hint.contains("/dev/vda1")
+                && r.hint.contains("--label Simurvan"),
+            "{}",
+            r.hint
+        );
+        // Entries that cannot be read: the firmware setup, still explicit.
+        assert!(std::fs::remove_dir_all(t.path().join("sys/firmware/efi/efivars")).is_ok());
+        let fix = firmware_entry_fix(&simurvan_system::Machine {
+            root: t.path().to_owned(),
+            exec: simurvan_system::System,
+        });
+        assert!(fix.contains("firmware setup's boot order"), "{fix}");
+    }
+
+    #[test]
     fn a_boot_through_the_removable_paths_known_good_config_is_a_warning_that_says_so() {
         // The firmware lost or ignored the Simurvan entry and started
         // /EFI/BOOT, whose Limine read the known-good config: one slot
@@ -577,7 +756,8 @@ mod tests {
         assert_eq!(r.status, Status::Warn, "{}", r.summary);
         assert!(r.summary.contains("removable path"), "{}", r.summary);
         assert!(
-            r.summary.contains("was not offered; it keeps waiting"),
+            r.summary
+                .contains("was not offered and is not judged; it keeps waiting"),
             "{}",
             r.summary
         );
@@ -851,8 +1031,10 @@ mod tests {
         assert!(in_chroot(&m));
         let mut problems = Vec::new();
         let mut notes = Vec::new();
-        let summary = loader_checks(&m, &mut problems, &mut notes);
+        let mut hint = None;
+        let summary = loader_checks(&m, &mut problems, &mut notes, &mut hint);
         assert_eq!(summary, "");
+        assert_eq!(hint, None);
         assert!(
             notes
                 .iter()
