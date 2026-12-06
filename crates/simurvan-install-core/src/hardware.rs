@@ -808,6 +808,10 @@ pub fn current<E: Exec>(m: &Machine<E>) -> Option<Report> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     /// The machine of a fixture (format: [`crate::fake::machine`]), with
@@ -856,7 +860,7 @@ C 00  Unclassified device
 
     #[test]
     fn the_keyboards_modules_decide_whether_encryption_is_offered_first() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         crate::fake::virtio_keyboard(t.path());
         let k = t.path().join("usr/lib/modules/6.17.9-arch1-1");
         assert!(std::fs::create_dir_all(&k).is_ok());
@@ -894,7 +898,7 @@ C 00  Unclassified device
             "a note, never a stop: {r:?}"
         );
         // No keyboard at all: a note, encryption stays first.
-        let Ok(u) = tempfile::tempdir() else { return };
+        let u = tempfile::tempdir().expect("temp dir");
         let r = report(u.path(), &Extra::default());
         assert_eq!(line(&r, "keyboard").level, Level::Note);
         assert!(r.against_encryption().is_none());
@@ -904,9 +908,7 @@ C 00  Unclassified device
 
     #[test]
     fn qemu_virtual_machine_is_ready() {
-        let Some(r) = report_of(&fixture("qemu-q35-ovmf.txt")) else {
-            return;
-        };
+        let r = report_of(&fixture("qemu-q35-ovmf.txt")).expect("test fixture");
         assert_eq!(r.blockers().len(), 0, "{r:?}");
         let gpu = line(&r, "gpu");
         assert_eq!(gpu.level, Level::Note);
@@ -924,9 +926,7 @@ C 00  Unclassified device
 
     #[test]
     fn intel_laptop_with_nvidia_and_missing_wifi_firmware() {
-        let Some(r) = report_of(&fixture("laptop-intel-nvidia.txt")) else {
-            return;
-        };
+        let r = report_of(&fixture("laptop-intel-nvidia.txt")).expect("test fixture");
         let gpus: Vec<&Item> = r.items.iter().filter(|i| i.what == "gpu").collect();
         assert_eq!(gpus.len(), 2);
         assert_eq!(gpus[0].level, Level::Ok);
@@ -952,9 +952,7 @@ C 00  Unclassified device
 
     #[test]
     fn amd_desktop_with_failing_disk_and_secure_boot() {
-        let Some(r) = report_of(&fixture("desktop-amd-secureboot.txt")) else {
-            return;
-        };
+        let r = report_of(&fixture("desktop-amd-secureboot.txt")).expect("test fixture");
         assert!(line(&r, "gpu").found.contains("Radeon 680M"));
         assert!(
             line(&r, "gpu compute")
@@ -975,10 +973,8 @@ C 00  Unclassified device
 
     #[test]
     fn legacy_bios_stops_and_little_memory_is_a_note() {
-        let Some(r) = report_of("bios\nmem 1500000\npci 0000:00:02.0 0300 1234:1111 bochs-drm\n")
-        else {
-            return;
-        };
+        let r = report_of("bios\nmem 1500000\npci 0000:00:02.0 0300 1234:1111 bochs-drm\n")
+            .expect("test fixture");
         let stops: Vec<&str> = r.blockers().iter().map(|i| i.what.as_str()).collect();
         assert_eq!(stops, ["firmware"]);
         assert_eq!(line(&r, "memory").level, Level::Note);
@@ -988,10 +984,8 @@ C 00  Unclassified device
 
     #[test]
     fn virtio_gpu_with_its_driver_is_ok() {
-        let Some(r) = report_of("efi secureboot=0\npci 0000:00:01.0 0300 1af4:1050 virtio-pci\n")
-        else {
-            return;
-        };
+        let r = report_of("efi secureboot=0\npci 0000:00:01.0 0300 1af4:1050 virtio-pci\n")
+            .expect("test fixture");
         let gpu = line(&r, "gpu");
         assert_eq!(gpu.level, Level::Ok);
         assert_eq!(gpu.found, "virtual GPU (virtio), driver virtio-pci");
@@ -1000,24 +994,18 @@ C 00  Unclassified device
     #[test]
     fn secure_boot_absent_from_readable_variables_is_off() {
         // OVMF without Secure Boot: variables, none named SecureBoot.
-        let Some(r) = report_of("efi\nefivar Boot0000\nmem 4000000\n") else {
-            return;
-        };
+        let r = report_of("efi\nefivar Boot0000\nmem 4000000\n").expect("test fixture");
         let sb = line(&r, "secure boot");
         assert_eq!(sb.level, Level::Ok);
         assert!(sb.found.starts_with("off"), "{sb:?}");
         // Variables not readable: the report cannot say.
-        let Some(r) = report_of("efi\nmem 4000000\n") else {
-            return;
-        };
+        let r = report_of("efi\nmem 4000000\n").expect("test fixture");
         assert_eq!(line(&r, "secure boot").level, Level::Note);
     }
 
     #[test]
     fn the_saved_text_reads_back_the_same() {
-        let Some(r) = report_of(&fixture("desktop-amd-secureboot.txt")) else {
-            return;
-        };
+        let r = report_of(&fixture("desktop-amd-secureboot.txt")).expect("test fixture");
         let text = r.render();
         assert!(text.starts_with("# Simurvan hardware report"));
         assert!(
@@ -1056,7 +1044,7 @@ C 00  Unclassified device
 
     #[test]
     fn gather_keeps_the_report_for_the_install() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         assert!(build(t.path(), &fixture("qemu-q35-ovmf.txt")).is_ok());
         let m = Machine {
             root: t.path().to_owned(),
@@ -1078,7 +1066,7 @@ C 00  Unclassified device
 
     #[test]
     fn power_from_power_supply() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let ps = t.path().join("sys/class/power_supply");
         let w = |d: &str, f: &str, v: &str| {
             assert!(std::fs::create_dir_all(ps.join(d)).is_ok());

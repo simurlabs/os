@@ -348,6 +348,10 @@ pub fn backup_dir_in(root: &Path) -> PathBuf {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
 
@@ -383,7 +387,7 @@ pub(crate) mod tests {
 
     #[test]
     fn backup_then_restore_round_trips() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         write_boot(t.path(), "k6.17");
         let got = backup(&m(t.path())).unwrap_or_default();
         assert_eq!(
@@ -427,7 +431,7 @@ pub(crate) mod tests {
 
     #[test]
     fn refuses_an_empty_boot() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         assert!(std::fs::create_dir_all(t.path().join("boot")).is_ok());
         assert!(matches!(backup(&m(t.path())), Err(Error::Layout(_))));
         assert!(matches!(
@@ -463,9 +467,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_crash_between_the_two_renames_loses_nothing() {
-        let Some(t) = copied_then_upgraded() else {
-            return;
-        };
+        let t = copied_then_upgraded().expect("test fixture");
         let r = t.path();
         let lib = r.join("var/lib/simurvan");
         // The state on disk after power is lost between `dest -> .boot.old`
@@ -489,9 +491,7 @@ pub(crate) mod tests {
             "boot.backup:retire",
             "boot.backup:install",
         ] {
-            let Some(t) = copied_then_upgraded() else {
-                return;
-            };
+            let t = copied_then_upgraded().expect("test fixture");
             let r = t.path();
             crate::failpoint::arm(point);
             assert!(backup(&m(r)).is_err(), "{point}");
@@ -505,9 +505,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_failed_restore_while_staging_leaves_boot_untouched() {
-        let Some(t) = copied_then_upgraded() else {
-            return;
-        };
+        let t = copied_then_upgraded().expect("test fixture");
         let r = t.path();
         let before = names_in(&r.join("boot"));
         crate::failpoint::arm("boot.copy:vmlinuz-linux");
@@ -521,9 +519,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_interrupted_restore_finishes_when_run_again() {
-        let Some(t) = copied_then_upgraded() else {
-            return;
-        };
+        let t = copied_then_upgraded().expect("test fixture");
         let r = t.path();
         crate::failpoint::arm("boot.restore:install");
         assert!(restore_from(&m(r), &backup_dir_in(r)).is_err());
@@ -545,9 +541,7 @@ pub(crate) mod tests {
 
     #[test]
     fn restore_removes_kernels_the_snapshot_did_not_have() {
-        let Some(t) = copied_then_upgraded() else {
-            return;
-        };
+        let t = copied_then_upgraded().expect("test fixture");
         let r = t.path();
         let b = r.join("boot");
         // The update added linux-lts; one entry boots linux-zen, kept.
@@ -575,7 +569,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unchanged_boot_is_not_copied_again() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         write_boot(r, "k6.17");
         assert!(backup(&m(r)).is_ok());
@@ -599,7 +593,7 @@ pub(crate) mod tests {
 
     #[test]
     fn reads_the_files_boot_entries_name() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let e = t.path().join("loader/entries");
         assert!(std::fs::create_dir_all(&e).is_ok());
         assert!(

@@ -255,6 +255,10 @@ pub fn now_unix() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     #[test]
@@ -266,7 +270,7 @@ mod tests {
 
     #[test]
     fn root_from_proc_status() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: fake::Script::default(),

@@ -248,6 +248,10 @@ pub fn installed(root: &Path) -> BTreeSet<String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::hardware_install::{Checks, Decision, Source};
     use crate::hardware_plan::{plan, plan_for};
@@ -264,9 +268,7 @@ mod tests {
 
     /// The plan of a recorded machine.
     fn plan_of(fixture: &str) -> Plan {
-        let Ok(t) = tempfile::tempdir() else {
-            return Plan::default();
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         let built = crate::fake::machine(t.path(), &crate::fake::fixture(fixture));
         assert!(built.is_ok(), "{built:?}");
         let p = plan(t.path(), "x86_64");
@@ -337,7 +339,7 @@ mod tests {
             let fixture = crate::fake::fixture("qemu-virtio-gpu.txt")
                 .replace("0300 1af4:1050 virtio-pci", &format!("0300 {gpu} -"));
             assert!(fixture.contains(&format!("0300 {gpu} -")), "{gpu}");
-            let Ok(t) = tempfile::tempdir() else { return };
+            let t = tempfile::tempdir().expect("temp dir");
             assert!(crate::fake::machine(t.path(), &fixture).is_ok());
             let p = plan(t.path(), "x86_64").unwrap_or_default();
             assert_eq!(
@@ -355,7 +357,7 @@ mod tests {
         let mut rec = record_of(before);
         let fixture = crate::fake::fixture("laptop-intel-gen12.txt")
             + "\npci 0000:03:00.0 0300 10de:2684 nouveau\n";
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         assert!(crate::fake::machine(t.path(), &fixture).is_ok());
         let now = plan(t.path(), "x86_64").unwrap_or_default();
         let found = compare(&table(), &now, &rec).unwrap_or_default();
@@ -552,7 +554,7 @@ mod tests {
         let mut v = serde_json::json!("x");
         assert!(merge(&mut v, &Found::default(), 0).is_err());
 
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         for (dir, name) in [("nvidia-open-1-1", "nvidia-open"), ("mesa-2-1", "mesa")] {
             let d = t.path().join("var/lib/pacman/local").join(dir);
             assert!(std::fs::create_dir_all(&d).is_ok());

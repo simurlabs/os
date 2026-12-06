@@ -119,12 +119,16 @@ pub fn refuse<E: Exec>(m: &Machine<E>, checks: &[Check]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
 
     #[test]
     fn names_each_missing_requirement() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
@@ -154,7 +158,7 @@ mod tests {
 
     #[test]
     fn a_2_gib_machine_passes_the_memory_check_a_1_gib_one_does_not() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
@@ -177,7 +181,7 @@ mod tests {
 
     #[test]
     fn a_refusal_is_on_the_event_stream_and_a_pass_writes_nothing() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
