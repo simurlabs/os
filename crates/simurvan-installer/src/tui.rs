@@ -4116,6 +4116,7 @@ mod tests {
     /// nothing running. It must end on *Done* as a failed install that
     /// says it stopped unexpectedly, with the panic's message.
     #[test]
+    #[allow(clippy::panic, reason = "the install job panics on purpose")]
     fn a_panic_in_the_install_thread_ends_on_done_as_a_failed_install() {
         let t = tempfile::tempdir().expect("temp dir");
         let mut log = InstallLog::new(&t.path().join("install.log"));
@@ -4133,9 +4134,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(a.screen, Screen::Done, "still on Installing");
-        let Some(Err(why)) = &a.outcome else {
-            panic!("not a failed outcome: {:?}", a.outcome);
-        };
+        assert!(matches!(a.outcome, Some(Err(_))), "{:?}", a.outcome);
+        let why = a.outcome.clone().and_then(Result::err).unwrap_or_default();
         assert!(why.contains("stopped unexpectedly"), "{why}");
         assert!(why.contains("the len is 0 but the index is 0"), "{why}");
         assert!(why.contains(INSTALL_LOG), "{why}");
