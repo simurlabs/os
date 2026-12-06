@@ -227,7 +227,7 @@ fn verdict(
             NAME,
             format!(
                 "the last new kernel did not boot ({}); the previous kernel is the default",
-                why.trim()
+                why.lines().next().unwrap_or_default().trim()
             ),
             "undo the update that brought it: sudo simurvan rollback --list",
         );

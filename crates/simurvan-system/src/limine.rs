@@ -54,7 +54,9 @@ pub const LIMINE_SHIPPED: &str = "/usr/share/limine/BOOTX64.EFI";
 pub const LIMINE_PRIMARY: &str = "EFI/simurvan/BOOTX64.EFI";
 pub const LIMINE_REMOVABLE: &str = "EFI/BOOT/BOOTX64.EFI";
 /// Left by a trial that did not reach the boot check: the machine runs the
-/// previous kernel; doctor and `simurvan status` report it.
+/// previous kernel; doctor and `simurvan status` report it. Its first line
+/// says what booted instead; the lines after it ([`fingerprint`]) name the
+/// files that failed, so the same kernel is never tried again (ADR 0057).
 pub const TRIAL_FAILED: &str = "simurvan/trial-failed";
 /// The running boot's id (a new one every boot).
 const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
@@ -1544,16 +1546,27 @@ pub fn disarm<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     };
     let entry = entry.trim().to_owned();
     let vars = EfiVars::of(m);
-    let changed = match (
-        slot_of(&entry),
-        read_config(m).and_then(|c| current_files(&c)),
-    ) {
+    let files = read_config(m).and_then(|c| current_files(&c));
+    let changed = match (slot_of(&entry), &files) {
         (Some(slot), Ok(files)) => files
             .all()
             .iter()
             .any(|f| !crate::boot::same_file(&esp.join(f), &esp.join(slot).join(f))),
         _ => false,
     };
+    // The kernel that would get a trial is the very one whose trial failed
+    // (an update that brought no new kernel, or a state-only run): it is
+    // never tried again, so no boot hangs on it twice. The slot that booted
+    // stays the default, and the failure stays on record until a different
+    // kernel boots (ADR 0057; audit SYS-01).
+    let failed_again = changed
+        && files.as_ref().is_ok_and(|f| {
+            failed_fingerprint(&esp).is_some_and(|was| fingerprint(&esp, f) == Some(was))
+        });
+    if failed_again {
+        std::fs::remove_file(&armed).map_err(io_err(&armed))?;
+        return crate::boot::sync_dir(&esp.join("simurvan"));
+    }
     if changed {
         vars.set(&m.exec, "LoaderEntryOneShot", ENTRY_TRIAL)?;
         // The boot that armed the trial is not the trial: a recovery that
@@ -1566,6 +1579,48 @@ pub fn disarm<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     }
     std::fs::remove_file(&armed).map_err(io_err(&armed))?;
     crate::boot::sync_dir(&esp.join("simurvan"))
+}
+
+/// What a kernel is, byte for byte: one line per file of the current entry
+/// (`file NAME LENGTH FNV1A64`), in a fixed order. Two equal fingerprints
+/// are the same kernel, initramfs and microcode. The hash only tells our
+/// own files apart from each other (whoever can write the EFI partition is
+/// root already), so a short non-cryptographic one is enough; a collision
+/// would keep the previous kernel the default, which still boots. `None`
+/// when a file cannot be read.
+pub fn fingerprint(esp: &Path, files: &KernelFiles) -> Option<String> {
+    use std::fmt::Write as _;
+    use std::io::Read;
+    let mut out = String::new();
+    for name in files.all() {
+        let mut f = std::fs::File::open(esp.join(name)).ok()?;
+        let (mut hash, mut len) = (0xcbf2_9ce4_8422_2325_u64, 0_u64);
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            let n = f.read(&mut buf).ok()?;
+            if n == 0 {
+                break;
+            }
+            for b in &buf[..n] {
+                hash = (hash ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            len += n as u64;
+        }
+        let _ = writeln!(out, "file {name} {len} {hash:016x}");
+    }
+    Some(out)
+}
+
+/// The fingerprint a failed trial recorded, when it recorded one (a marker
+/// from before ADR 0057 has only its first line).
+fn failed_fingerprint(esp: &Path) -> Option<String> {
+    let t = std::fs::read_to_string(esp.join(TRIAL_FAILED)).ok()?;
+    let f: String = t
+        .lines()
+        .filter(|l| l.starts_with("file "))
+        .flat_map(|l| [l, "\n"])
+        .collect();
+    (!f.is_empty()).then_some(f)
 }
 
 /// The kernel's id of the running boot, when it can be read.
@@ -1601,15 +1656,16 @@ pub enum Check {
 }
 
 /// Run once per boot, after the system came up (`simurvan-boot-check`):
-/// confirms a new kernel whose trial boot reached this point.
+/// confirms a new kernel whose trial boot reached this point. Only the
+/// kernel's verdict: the Limine binary's promotion ([`promote_binary`]) is
+/// a separate step the caller runs after it, so a failing copy of the
+/// binary never keeps a kernel from its verdict (ADR 0057; audit SYS-02).
 ///
 /// # Errors
 ///
 /// Fails when a variable or marker cannot be changed.
 pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
     let esp = m.path(ESP);
-    // This boot got this far: a new Limine it came through is good.
-    promote_binary(m)?;
     let trial = esp.join(TRIAL);
     if !trial.exists() {
         return Ok(Check::Nothing);
@@ -1636,9 +1692,16 @@ pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
         return Ok(Check::Blessed);
     }
     let failed = esp.join(TRIAL_FAILED);
+    // The files that failed, so the next update tries only a different
+    // kernel (see [`disarm`]).
+    let what = read_config(m)
+        .and_then(|c| current_files(&c))
+        .ok()
+        .and_then(|f| fingerprint(&esp, &f))
+        .unwrap_or_default();
     crate::write_atomic(
         &failed,
-        format!("booted {booted} instead of {ENTRY_TRIAL}\n").as_bytes(),
+        format!("booted {booted} instead of {ENTRY_TRIAL}\n{what}").as_bytes(),
     )?;
     std::fs::remove_file(&trial).map_err(io_err(&trial))?;
     crate::boot::sync_dir(&esp.join("simurvan"))?;
@@ -2671,6 +2734,142 @@ mod tests {
         assert_eq!(boot_check(&mm).ok(), Some(Check::Blessed));
         assert!(!esp.join(TRIAL_FAILED).exists());
         assert_eq!(v.get("LoaderEntryDefault"), None);
+    }
+
+    /// Audit SYS-01 (ADR 0057): after a failed trial, an update that brings
+    /// no new kernel never arms a trial of the kernel that already failed;
+    /// a different kernel still gets its trial.
+    #[test]
+    fn the_kernel_whose_trial_failed_is_never_tried_again() {
+        let t = tempfile::tempdir();
+        assert!(t.is_ok(), "{t:?}");
+        let Ok(t) = t else { return };
+        // The fake runs commands in order: each arm checks the ESP, then
+        // each EFI variable written is one `chattr -i`.
+        let mut s = Script::default();
+        for chattrs in [0, 2, 4] {
+            s = s
+                .out(FIND, "/dev/vda1 vfat rw\n")
+                .out(DF, "Avail\n900000000\n");
+            for _ in 0..chattrs {
+                s = s.any_out("chattr -i", "");
+            }
+        }
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        let v = EfiVars::of(&mm);
+        assert_eq!(arm(&mm).ok(), Some(true));
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K2 hangs").is_ok());
+        assert!(disarm(&mm).is_ok());
+        assert_eq!(v.get("LoaderEntryOneShot").as_deref(), Some(ENTRY_TRIAL));
+        assert!(
+            v.set(&mm.exec, "LoaderEntrySelected", ENTRY_PREVIOUS_A)
+                .is_ok()
+        );
+        assert!(matches!(boot_check(&mm), Ok(Check::Failed { .. })));
+        let record = std::fs::read_to_string(esp.join(TRIAL_FAILED)).unwrap_or_default();
+        assert!(record.starts_with("booted simurvan-previous-a instead of simurvan-trial\n"));
+        assert!(record.contains("\nfile vmlinuz-linux 8 "), "{record}");
+        // An update with nothing new (or a state-only run): K2 is still the
+        // current entry's kernel. No trial, no one-shot; slot A stays the
+        // default; the failure stays on record.
+        let second = arm(&mm);
+        assert_eq!(
+            second.as_ref().ok(),
+            Some(&true),
+            "{second:?} {:?}",
+            mm.exec.seen()
+        );
+        assert!(disarm(&mm).is_ok());
+        assert_eq!(v.get("LoaderEntryOneShot"), None);
+        assert!(!esp.join(TRIAL).exists());
+        assert!(!esp.join(ARMED).exists());
+        assert_eq!(
+            v.get("LoaderEntryDefault").as_deref(),
+            Some(ENTRY_PREVIOUS_A)
+        );
+        assert!(esp.join(TRIAL_FAILED).exists());
+        // A different kernel (K3) arrives: it gets its trial.
+        assert_eq!(arm(&mm).ok(), Some(true));
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K3").is_ok());
+        assert!(disarm(&mm).is_ok());
+        assert_eq!(v.get("LoaderEntryOneShot").as_deref(), Some(ENTRY_TRIAL));
+        assert!(esp.join(TRIAL).exists());
+    }
+
+    /// A failure marker from before ADR 0057 names no files: the next
+    /// update arms a trial as before, never guesses the kernel failed.
+    #[test]
+    fn a_failure_marker_without_files_never_blocks_a_trial() {
+        let t = tempfile::tempdir();
+        assert!(t.is_ok(), "{t:?}");
+        let Ok(t) = t else { return };
+        let s = Script::default()
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n")
+            .any_out("chattr -i", "")
+            .any_out("chattr -i", "");
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        assert_eq!(arm(&mm).ok(), Some(true));
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K2").is_ok());
+        assert!(
+            std::fs::write(
+                esp.join(TRIAL_FAILED),
+                "booted x instead of simurvan-trial\n"
+            )
+            .is_ok()
+        );
+        assert!(disarm(&mm).is_ok());
+        assert_eq!(
+            EfiVars::of(&mm).get("LoaderEntryOneShot").as_deref(),
+            Some(ENTRY_TRIAL)
+        );
+    }
+
+    /// Audit SYS-02 (ADR 0057): the kernel's verdict never waits on the
+    /// Limine binary's promotion, which the boot check no longer runs.
+    #[test]
+    fn a_failing_limine_promotion_never_holds_back_the_verdict() {
+        let t = tempfile::tempdir();
+        assert!(t.is_ok(), "{t:?}");
+        let Ok(t) = t else { return };
+        let s = Script::default()
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n")
+            .any_out("chattr -i", "")
+            .any_out("chattr -i", "")
+            .any_out("chattr -i", "")
+            .any_out("chattr -i", "");
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        assert_eq!(arm(&mm).ok(), Some(true));
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K2").is_ok());
+        assert!(disarm(&mm).is_ok());
+        // A new Limine waits for promotion, and this boot came through it.
+        assert!(std::fs::create_dir_all(esp.join("EFI/BOOT")).is_ok());
+        assert!(std::fs::create_dir_all(esp.join("EFI/simurvan")).is_ok());
+        assert!(std::fs::write(esp.join(LIMINE_PRIMARY), "limine-new").is_ok());
+        assert!(std::fs::write(esp.join(LIMINE_REMOVABLE), "limine-old").is_ok());
+        assert!(std::fs::write(esp.join(LIMINE_PENDING), "pending").is_ok());
+        let v = EfiVars::of(&mm);
+        assert!(
+            v.set(
+                &mm.exec,
+                "LoaderImageIdentifier",
+                "\\EFI\\simurvan\\BOOTX64.EFI"
+            )
+            .is_ok()
+        );
+        assert!(v.set(&mm.exec, "LoaderEntrySelected", ENTRY_TRIAL).is_ok());
+        crate::failpoint::arm("limine.binary:removable");
+        let r = boot_check(&mm);
+        crate::failpoint::disarm_all();
+        assert_eq!(r.ok(), Some(Check::Blessed));
+        assert!(!esp.join(TRIAL).exists());
+        assert_eq!(v.get("LoaderEntryDefault"), None);
+        // The binary is still pending, for the CLI's separate step.
+        assert!(esp.join(LIMINE_PENDING).exists());
     }
 
     #[test]

@@ -64,3 +64,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0053](0053-each-nvidia-gpus-driver-class-on-the-machine.md) | Each NVIDIA GPU's driver class, named on the running machine: one picker over the table, the machine report, doctor | proposed (2026-12-06); NVIDIA step N1 |
 | [0054](0054-a-finished-install-is-never-free-space.md) | A finished install is never free space: the partitions say whether the install finished | proposed (2026-12-06); audit fix IC-01, IH-02 |
 | [0055](0055-the-login-safety-net-trusts-nothing-of-the-greeter.md) | The login's safety net trusts nothing of the greeter's: root keeps its own directory | proposed (2026-12-06); audit fix SH-C1 |
+| [0057](0057-a-failed-kernel-is-never-tried-twice.md) | A kernel whose trial failed is never tried again, and its verdict never waits on the Limine binary | proposed (2026-12-06); audit fix SYS-01, SYS-02 |
