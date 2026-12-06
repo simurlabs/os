@@ -631,12 +631,25 @@ impl App {
         if k.kind != KeyEventKind::Press {
             return None;
         }
-        if k.modifiers.contains(KeyModifiers::CONTROL)
-            && k.code == KeyCode::Char('c')
-            && self.screen != Screen::Installing
-        {
-            self.quit = true;
-            return None;
+        if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
+            match self.screen {
+                // Never in the middle of writing a disk.
+                Screen::Installing => {}
+                // ADR 0027 decision 4 holds for Ctrl+C too: the key exists
+                // only on this screen (and in RAM), so it is typed back first.
+                Screen::Done if self.recovery_unconfirmed() => {
+                    if self.anim_over() {
+                        self.error = Some(TYPE_THE_KEY_BACK.into());
+                    } else {
+                        self.anim = ANIM_FRAMES;
+                    }
+                    return None;
+                }
+                _ => {
+                    self.quit = true;
+                    return None;
+                }
+            }
         }
         match self.screen {
             Screen::Welcome => match k.code {
@@ -868,12 +881,7 @@ impl App {
                 return self.again();
             }
             Screen::Done => {
-                let last = self
-                    .recovery
-                    .as_deref()
-                    .filter(|_| self.outcome == Some(Ok(())))
-                    .and_then(|k| k.rsplit('-').next())
-                    .map(str::to_owned);
+                let last = self.recovery_last();
                 if !self.anim_over() {
                     // Any key skips the animation.
                     self.anim = ANIM_FRAMES;
@@ -890,10 +898,7 @@ impl App {
                         }
                         KeyCode::Enter | KeyCode::Esc if self.key_back == last => self.quit = true,
                         KeyCode::Enter | KeyCode::Esc => {
-                            self.error = Some(
-                                "Type the recovery key's last 6 digits first: if the passphrase is lost, it is the only way in."
-                                    .into(),
-                            );
+                            self.error = Some(TYPE_THE_KEY_BACK.into());
                         }
                         _ => {}
                     }
@@ -903,6 +908,22 @@ impl App {
             }
         }
         None
+    }
+
+    /// The recovery key's last group, which *Done* asks to be typed back
+    /// (ADR 0027 decision 4): only after a finished install that made one.
+    fn recovery_last(&self) -> Option<String> {
+        self.recovery
+            .as_deref()
+            .filter(|_| self.outcome == Some(Ok(())))
+            .and_then(|k| k.rsplit('-').next())
+            .map(str::to_owned)
+    }
+
+    /// *Done* still waits for the recovery key's last group typed back.
+    fn recovery_unconfirmed(&self) -> bool {
+        self.recovery_last()
+            .is_some_and(|last| self.key_back != last)
     }
 
     /// A key on *Wi-Fi*.
@@ -3037,6 +3058,10 @@ fn start_install(
     })
 }
 
+/// What *Done* says to anyone leaving before the recovery key's last group
+/// was typed back.
+const TYPE_THE_KEY_BACK: &str = "Type the recovery key's last 6 digits first: if the passphrase is lost, it is the only way in.";
+
 /// The install thread's name: the panic hook in [`run`] leaves the
 /// console alone for it (the event loop still draws on it) and keeps its
 /// message for [`spawn_install`] instead.
@@ -4480,6 +4505,50 @@ mod tests {
         b.outcome = Some(Ok(()));
         b.anim = ANIM_FRAMES;
         let _ = b.key(key(KeyCode::Enter));
+        assert!(b.quit);
+    }
+
+    /// ADR 0027 decision 4: nobody leaves *Done* without having typed the
+    /// recovery key's last group back. Ctrl+C was checked before that, so
+    /// it left (and restarted the machine) with the key, which existed only
+    /// on that screen, never written down.
+    #[test]
+    fn ctrl_c_on_done_waits_for_the_recovery_key_too() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let ctrl_c = KeyEvent {
+            code: KeyCode::Char('c'),
+            modifiers: KeyModifiers::CONTROL,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        };
+        let mut a = ready(t.path());
+        a.screen = Screen::Done;
+        a.outcome = Some(Ok(()));
+        a.closed = Some(Ok(()));
+        a.recovery = Some("111111-222222-333333-444444-555555-666666-777777-123456".into());
+        // During the animation too: it is skipped, and nobody leaves.
+        let _ = a.key(ctrl_c);
+        assert!(!a.quit);
+        assert!(a.anim_over());
+        let _ = a.key(ctrl_c);
+        assert!(!a.quit);
+        assert!(
+            a.error
+                .as_deref()
+                .is_some_and(|e| e.contains("recovery key")),
+            "{:?}",
+            a.error
+        );
+        typ(&mut a, "123456");
+        let _ = a.key(ctrl_c);
+        assert!(a.quit, "typed back: Ctrl+C leaves");
+        // A failed install has no key to keep: Ctrl+C leaves at once.
+        let mut b = ready(t.path());
+        b.screen = Screen::Done;
+        b.outcome = Some(Err("Install the base system: no space".into()));
+        b.anim = ANIM_FRAMES;
+        b.recovery = None;
+        let _ = b.key(ctrl_c);
         assert!(b.quit);
     }
 
