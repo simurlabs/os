@@ -744,6 +744,79 @@ pub fn restore_config<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     Ok(true)
 }
 
+/// After a rollback made `restored` (the snapshot's copy, at a path on this
+/// machine) the root of the next boot: the command line facts are made to
+/// follow that root's records (audit SYS-04). The records live in `@`, so
+/// a rollback brings back the snapshot's (ADR 0046); the Limine config is
+/// on the EFI partition, which no snapshot sees, so without this a
+/// `nomodeset` the display fallback added after the snapshot stayed on
+/// every entry while the restored root had no record of it (and `simurvan
+/// state` said the display holds), and a driver's argument stayed for a
+/// driver the restored root does not have.
+///
+/// Only parameters a record names are touched, as [`converge`] would on
+/// the restored root, plus taking out what the running root's records put
+/// there and the restored root's do not: [`display::PARAM`] when either
+/// record says Simurvan added it and the restored root does not want the
+/// fallback, and the running root's [`hardware_params`] the restored root
+/// does not have. [`CMDLINE_PARAMS`] and the admin's own are left as they
+/// are. Returns whether the config changed.
+///
+/// # Errors
+///
+/// Fails when the config cannot be read or written; the config is then
+/// as it was.
+pub fn after_rollback<E: Exec>(m: &Machine<E>, restored: &std::path::Path) -> Result<bool, Error> {
+    if !limine::configured(m) {
+        return Ok(false);
+    }
+    let next_root = Machine {
+        root: restored.to_owned(),
+        exec: &m.exec,
+    };
+    let (was, will) = (display::read(m), display::read(&next_root));
+    let fallback = will
+        .as_ref()
+        .is_some_and(|r| r.want == display::Want::Fallback);
+    let simurvans = |r: &Option<display::Record>| r.as_ref().is_some_and(|r| r.added);
+    let drop_display = !fallback && (simurvans(&was) || simurvans(&will));
+    let wanted_hw = hardware_params(&next_root);
+    let gone_hw: Vec<String> = hardware_params(m)
+        .into_iter()
+        .filter(|p| !wanted_hw.contains(p))
+        .collect();
+
+    let now = limine::read_config(m)?;
+    let mut next = now.clone();
+    for e in &mut next.entries {
+        let mut words: Vec<String> = e
+            .cmdline
+            .split_whitespace()
+            .filter(|w| !gone_hw.iter().any(|g| g == w))
+            .filter(|w| !(drop_display && *w == display::PARAM))
+            .map(str::to_owned)
+            .collect();
+        let kept = words.join(" ");
+        words.extend(missing_of(&kept, &wanted_hw));
+        if fallback && !display::has_param(&kept) {
+            words.push(display::PARAM.to_owned());
+        }
+        // An entry nothing changed in keeps its text exactly.
+        if words
+            .iter()
+            .map(String::as_str)
+            .ne(e.cmdline.split_whitespace())
+        {
+            e.cmdline = words.join(" ");
+        }
+    }
+    if next == now {
+        return Ok(false);
+    }
+    limine::write_config(m, &next)?;
+    Ok(true)
+}
+
 /// The update is kept (or never changed the config): the copy from before
 /// is not needed. Best effort: a copy left behind is replaced by the next
 /// [`converge`] that changes the config, and removed by the next update
@@ -754,6 +827,10 @@ pub fn forget<E: Exec>(m: &Machine<E>) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
     use std::path::Path;
@@ -1249,6 +1326,56 @@ mod tests {
         display_record(&m, display::Want::Driver, false);
         assert_eq!(status(&m, "display"), Some(Status::Holds));
         assert!(converge(&m).is_ok());
+        assert!(all_entries_have(&m, display::PARAM));
+    }
+
+    #[test]
+    fn a_rollback_takes_out_a_drivers_arguments_the_restored_root_has_no_driver_for() {
+        // The running root installed NVIDIA's driver after the snapshot, and
+        // its update wrote the row's arguments (audit SYS-04).
+        let full = format!("{} nvidia_drm.modeset=0", full_cmdline());
+        let t = setup(&full, &full, true);
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let m = machine(t.path(), Script::default());
+        hardware_record(t.path(), &["nvidia-open", "nvidia-utils"]);
+        // The admin's own value of a key is kept, as converge keeps it.
+        assert!(converge(&m).is_ok());
+        assert!(all_entries_have(&m, "nvidia_drm.fbdev=1"));
+        assert!(all_entries_have(&m, "nvidia_drm.modeset=0"));
+        let restored = tempfile::tempdir().expect("temp dir");
+        assert_eq!(after_rollback(&m, restored.path()).ok(), Some(true));
+        assert!(!all_entries_have(&m, "nvidia_drm.fbdev=1"));
+        assert!(all_entries_have(&m, "nvidia_drm.modeset=0"));
+        for p in CMDLINE_PARAMS {
+            assert!(all_entries_have(&m, p), "{p}");
+        }
+        // Once: nothing more to change.
+        hardware_record(t.path(), &[]);
+        assert_eq!(after_rollback(&m, restored.path()).ok(), Some(false));
+        // The way back: the restored root has the driver, so its arguments
+        // go on again, before the next update's converge.
+        hardware_record(restored.path(), &["nvidia-open", "nvidia-utils"]);
+        assert_eq!(after_rollback(&m, restored.path()).ok(), Some(true));
+        assert!(all_entries_have(&m, "nvidia_drm.fbdev=1"));
+        // The trial entry keeps its own arguments.
+        assert!(crate::limine::read_config(&m).is_ok_and(|c| {
+            c.entry(crate::limine::ENTRY_TRIAL)
+                .is_some_and(|e| e.cmdline.contains(crate::limine::TRIAL_ARGS))
+        }));
+    }
+
+    #[test]
+    fn a_rollback_keeps_a_nomodeset_simurvan_did_not_add() {
+        let full = format!("{} nomodeset", full_cmdline());
+        let t = setup(&full, &full, true);
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let m = machine(t.path(), Script::default());
+        // The admin's: no record says Simurvan put it there.
+        display_record(&m, display::Want::Fallback, false);
+        let restored = tempfile::tempdir().expect("temp dir");
+        assert_eq!(after_rollback(&m, restored.path()).ok(), Some(false));
         assert!(all_entries_have(&m, display::PARAM));
     }
 

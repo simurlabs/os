@@ -7,14 +7,21 @@ use std::process::ExitCode;
 
 fn fail(e: &Error) -> ExitCode {
     eprintln!("error: {e}");
+    ExitCode::from(exit_code(e))
+}
+
+/// The exit code for a system error: usage for what the caller can fix
+/// before running again, failed for a run that went wrong, including one
+/// whose way back did not finish (audit SYS-08).
+fn exit_code(e: &Error) -> u8 {
     match e {
         Error::Invalid(_)
         | Error::NotRoot
         | Error::Busy(_)
         | Error::Layout(_)
-        | Error::NoSpace(_) => ExitCode::from(EXIT_USAGE),
-        Error::Io { .. } | Error::Spawn { .. } => ExitCode::from(EXIT_IO),
-        Error::Failed { .. } => ExitCode::from(EXIT_FAILED),
+        | Error::NoSpace(_) => EXIT_USAGE,
+        Error::Io { .. } | Error::Spawn { .. } => EXIT_IO,
+        Error::Failed { .. } | Error::NotPutBack(_) => EXIT_FAILED,
     }
 }
 
@@ -537,7 +544,47 @@ pub fn boot_check() -> ExitCode {
             );
             ExitCode::SUCCESS
         }
+        Ok(Check::NotOffered {
+            booted,
+            why: limine::Offer::KnownGoodOnly,
+        }) => {
+            println!(
+                "This boot came through the removable path's known-good config (this boot is {booted}): the firmware lost or ignored Simurvan's boot entry, so the new kernel was not offered. It is not judged and keeps waiting for its trial on a boot through the firmware entry; a restart alone does not bring that while the firmware keeps starting the removable path. `simurvan doctor` says how to put the entry back."
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(Check::NotOffered { booted, why }) => {
+            println!(
+                "This boot ({booted}) is no verdict on the new kernel: {}. The new kernel was not offered, so it is not judged; it keeps waiting for its trial, set again for the next boot through Simurvan's Limine. `simurvan doctor` shows it.",
+                why.why_not()
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(Check::OneShotLost { booted }) => {
+            println!(
+                "This boot ({booted}) did not start the new kernel's trial because its one-shot could not be set again after an earlier boot that did not offer it. It is set now: the new kernel is not judged and gets its trial on the next boot."
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(Check::Unhealthy { problems }) => {
+            println!(
+                "The new kernel booted, but the system it started failed the health check: {}. It is not made the default: restart to go back to the previous kernel. `simurvan doctor` shows it; `sudo simurvan rollback` can undo the update.",
+                problems.join("; ")
+            );
+            ExitCode::SUCCESS
+        }
         Err(e) => fail(&e),
+    };
+    // A blessed trial whose known-good config could not be written then
+    // (ADR 0059): its own step, so it never holds back the rest.
+    let verdict = match limine::place_known_good(&m) {
+        Ok(_) => verdict,
+        Err(e) => {
+            eprintln!(
+                "simurvan: the kernel's check is done, but the removable path's known-good config could not be updated; the one before stays and the next boot tries again"
+            );
+            fail(&e)
+        }
     };
     // This boot got this far: a new Limine it came through is good.
     match limine::promote_binary(&m) {
@@ -584,8 +631,15 @@ pub fn state(check: bool) -> ExitCode {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
-    use super::{home_of, settings_for};
+    use super::{exit_code, home_of, settings_for};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_rollback_left_half_undone_exits_failed_not_usage() {
+        let e = simurvan_system::Error::NotPutBack("the old root is kept as @.broken-x".into());
+        assert_eq!(exit_code(&e), crate::EXIT_FAILED);
+        assert_ne!(exit_code(&e), crate::EXIT_USAGE);
+    }
 
     #[test]
     fn finds_a_users_home() {

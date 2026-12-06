@@ -7,11 +7,16 @@
 //! Layout on the EFI partition (mounted at `/boot`, FAT):
 //!
 //! * `/EFI/simurvan/BOOTX64.EFI` (with a firmware boot entry) and the
-//!   removable copy `/EFI/BOOT/BOOTX64.EFI`; neither directory holds a
-//!   config, so both find the single [`CONFIG`].
+//!   removable copy `/EFI/BOOT/BOOTX64.EFI`. `/EFI/simurvan` holds no
+//!   config, so the firmware entry's Limine reads [`CONFIG`]. Once a trial
+//!   was blessed, `/EFI/BOOT` holds [`KNOWN_GOOD_CONFIG`], which Limine
+//!   started from there reads first: one entry, the slot of a kernel that
+//!   booted, never rewritten during an update (ADR 0059).
 //! * [`CONFIG`]: a static config ([`standard`]) listing, in this order,
-//!   [`ENTRY_CURRENT`], [`ENTRY_PREVIOUS_A`], [`ENTRY_PREVIOUS_B`] and
-//!   [`ENTRY_FALLBACK`]. It never sets `default_entry` or
+//!   [`ENTRY_CURRENT`], [`ENTRY_PREVIOUS_A`], [`ENTRY_PREVIOUS_B`],
+//!   [`ENTRY_TRIAL`] (always, so a boot whose menu lacks it did not read
+//!   this config: [`trial_on_offer`]) and, when there is a fallback
+//!   initramfs, [`ENTRY_FALLBACK`]. It never sets `default_entry` or
 //!   `remember_last_entry`, so the `LoaderEntryDefault` EFI variable
 //!   decides what boots ([`EfiVars`]); the probe in tests/limine/probe.sh
 //!   checks that on real firmware.
@@ -29,6 +34,16 @@ pub const ESP: &str = "/boot";
 pub const CONFIG: &str = "limine/limine.conf";
 /// The config before the last change.
 pub const CONFIG_PREV: &str = "limine/limine.conf.prev";
+/// The removable path's own config (ADR 0059). Limine 12.11.1 tries the
+/// directory it was started from before any other name, so the copy at
+/// `/EFI/BOOT` reads this file and never [`CONFIG`]: a [`CONFIG`] damaged
+/// by a power cut during its rename still leaves this way to boot. It
+/// names only the slot of a kernel that booted, and is written only after
+/// a trial is blessed, never while an update runs.
+pub const KNOWN_GOOD_CONFIG: &str = "EFI/BOOT/limine.conf";
+/// The slot entry [`KNOWN_GOOD_CONFIG`] is to name, from a blessed trial
+/// until the config is written ([`place_known_good`]).
+pub const KNOWN_GOOD_PENDING: &str = "simurvan/known-good-pending";
 /// Fallback slots, relative to the EFI partition.
 pub const SLOT_A: &str = "simurvan/slot-a";
 pub const SLOT_B: &str = "simurvan/slot-b";
@@ -46,6 +61,10 @@ pub const ENTRY_TRIAL: &str = "simurvan-trial";
 pub const ARMED: &str = "simurvan/armed";
 /// Present while a new kernel waits for its trial boot to be confirmed.
 pub const TRIAL: &str = "simurvan/trial";
+/// A line of [`TRIAL`]: after a boot that did not offer the trial, its
+/// one-shot could not be set again, so the next boot is not judged either
+/// (see [`Check::OneShotLost`]).
+pub const ONESHOT_LOST: &str = "oneshot=lost";
 /// Present while a new Limine binary waits for a boot through it before it
 /// replaces the removable copy too.
 pub const LIMINE_PENDING: &str = "simurvan/limine-pending";
@@ -53,11 +72,16 @@ pub const LIMINE_PENDING: &str = "simurvan/limine-pending";
 pub const LIMINE_SHIPPED: &str = "/usr/share/limine/BOOTX64.EFI";
 pub const LIMINE_PRIMARY: &str = "EFI/simurvan/BOOTX64.EFI";
 pub const LIMINE_REMOVABLE: &str = "EFI/BOOT/BOOTX64.EFI";
-/// Left by a trial that did not reach the boot check: the machine runs the
-/// previous kernel; doctor and `simurvan status` report it. Its first line
-/// says what booted instead; the lines after it ([`fingerprint`]) name the
+/// Left by a trial that did not reach the boot check, or reached it and
+/// failed the health check: the machine runs the previous kernel (from the
+/// next boot, in the second case); doctor and `simurvan status` report it.
+/// Its first line says what happened; the lines after it ([`fingerprint`]) name the
 /// files that failed, so the same kernel is never tried again (ADR 0057).
 pub const TRIAL_FAILED: &str = "simurvan/trial-failed";
+/// What the first line of [`TRIAL_FAILED`] says of a trial that booted but
+/// whose system failed the health check ([`Check::Unhealthy`]); doctor
+/// tells it apart from a trial that did not boot by it.
+pub const UNHEALTHY: &str = "failed the health check";
 /// The running boot's id (a new one every boot).
 const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 /// Added to the command line of a kernel's first, trial boot (ADR 0021
@@ -613,13 +637,21 @@ pub fn read_config<E: Exec>(m: &Machine<E>) -> Result<Config, Error> {
 ///
 /// FAT has no atomic replace (ADR 0010): the new text is written beside,
 /// synced, and renamed over, then synced again under its name. This runs
-/// at install, at migration and when the command line changes; never during
-/// an update.
+/// at install, at migration, at `simurvan boot config`, at a rollback
+/// ([`crate::state::after_rollback`]), and inside `simurvan update` when a
+/// state fact changes the entries ([`crate::state::converge`], whose undo
+/// writes the kept config back). The slot entries are in this same file,
+/// so a power cut during that rename can leave a config that boots
+/// nothing; [`KNOWN_GOOD_CONFIG`], which no update writes, is the way back
+/// then (ADR 0059; audit SYS-05).
 ///
 /// # Errors
 ///
 /// Fails, leaving the current config in place, when the config does not
-/// check out or a write fails.
+/// check out or a write before the rename fails. When the file read back
+/// after the rename differs from what was written, the new config is
+/// already in place and the error says so; the one before it is
+/// [`CONFIG_PREV`].
 pub fn write_config<E: Exec>(m: &Machine<E>, config: &Config) -> Result<(), Error> {
     let esp = m.path(ESP);
     let text = config.render();
@@ -645,14 +677,21 @@ pub fn write_config<E: Exec>(m: &Machine<E>, config: &Config) -> Result<(), Erro
     }
     crate::fail_point("limine.config:write")?;
     crate::write_atomic(&path, text.as_bytes())?;
-    // Read it back from the disk: what Limine will see.
-    let back = std::fs::read_to_string(&path).map_err(io_err(&path))?;
-    if back != text {
-        return Err(Error::Invalid(format!(
-            "{CONFIG} reads back different from what was written"
-        )));
+    // Read it back from the disk: what Limine will see. The rename is done,
+    // so whatever went wrong, the new file is what Limine reads now.
+    let differs = match std::fs::read_to_string(&path) {
+        Ok(back) if back == text => crate::fail_point("limine.config:read-back")
+            .err()
+            .map(|e| e.to_string()),
+        Ok(_) => Some("it reads back different from what was written".to_owned()),
+        Err(e) => Some(format!("it cannot be read back: {e}")),
+    };
+    match differs {
+        None => Ok(()),
+        Some(why) => Err(Error::Invalid(format!(
+            "the new {CONFIG} is already in place, but {why}; the config before it is kept as {CONFIG_PREV}"
+        ))),
     }
-    Ok(())
 }
 
 /// GPT partition type of an EFI system partition.
@@ -1026,6 +1065,37 @@ impl EfiVars {
             .collect();
         String::from_utf16(&units).ok()
     }
+    /// A list variable (UTF-16LE strings, each NUL terminated, one after
+    /// the other, as `LoaderEntries`): `Ok(None)` when unset.
+    ///
+    /// # Errors
+    ///
+    /// Fails when it is set but cannot be read, or is not whole UTF-16
+    /// strings: a value that cannot be trusted is never read as a list.
+    pub fn get_list(&self, name: &str) -> Result<Option<Vec<String>>, Error> {
+        let f = self.file(name);
+        let bytes = match std::fs::read(&f) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(io_err(&f)(e)),
+        };
+        let garbled = || {
+            Error::Invalid(format!(
+                "EFI variable {name} is not a list of UTF-16 strings"
+            ))
+        };
+        let (units, rest) = bytes.get(4..).ok_or_else(garbled)?.as_chunks::<2>();
+        if !rest.is_empty() {
+            return Err(garbled());
+        }
+        let units: Vec<u16> = units.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        units
+            .split(|&u| u == 0)
+            .filter(|s| !s.is_empty())
+            .map(|s| String::from_utf16(s).map_err(|_| garbled()))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
+    }
     /// Set a string variable. efivarfs takes the attributes and the value in
     /// one write, and an existing variable is immutable until `chattr -i`.
     ///
@@ -1162,8 +1232,27 @@ pub fn slot_ok(esp: &Path, slot: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The slot [`KNOWN_GOOD_CONFIG`] boots, when there is one that parses and
+/// names a slot.
+pub fn known_good_slot(esp: &Path) -> Option<&'static str> {
+    let text = std::fs::read_to_string(esp.join(KNOWN_GOOD_CONFIG)).ok()?;
+    let c = Config::parse(&text).ok()?;
+    slot_of(&c.entries.first()?.title)
+}
+
+/// The slot to fill before an update: never the one [`KNOWN_GOOD_CONFIG`]
+/// boots, so that config always names a complete kernel (ADR 0059); else
+/// the one that is not the default ([`spare_slot`]).
+pub fn slot_to_fill(esp: &Path, vars: &EfiVars) -> (&'static str, &'static str) {
+    match known_good_slot(esp) {
+        Some(SLOT_A) => (SLOT_B, ENTRY_PREVIOUS_B),
+        Some(_) => (SLOT_A, ENTRY_PREVIOUS_A),
+        None => spare_slot(vars),
+    }
+}
+
 /// The slot and entry that are not the current default: the one to fill
-/// before an update.
+/// before an update when there is no [`KNOWN_GOOD_CONFIG`].
 pub fn spare_slot(vars: &EfiVars) -> (&'static str, &'static str) {
     if vars.get("LoaderEntryDefault").as_deref() == Some(ENTRY_PREVIOUS_A) {
         (SLOT_B, ENTRY_PREVIOUS_B)
@@ -1372,22 +1461,26 @@ fn parse_load_option(number: u16, b: &[u8]) -> Option<FirmwareEntry> {
     })
 }
 
+/// The firmware's `BootOrder`, first entry first, or `None` when it cannot
+/// be read (unset, or efivarfs not readable).
+pub fn boot_order<E: Exec>(m: &Machine<E>) -> Option<Vec<u16>> {
+    let b = std::fs::read(m.path(EFIVARS).join(format!("BootOrder-{GLOBAL_GUID}"))).ok()?;
+    Some(
+        b.get(4..)?
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect(),
+    )
+}
+
 /// Every `Boot####` entry the firmware has, or `None` when efivarfs cannot
 /// be read (not booted by UEFI, or not mounted).
 pub fn firmware_entries<E: Exec>(m: &Machine<E>) -> Option<Vec<FirmwareEntry>> {
     let dir = m.path(EFIVARS);
     let read = std::fs::read_dir(&dir).ok()?;
-    let order: Vec<u16> = std::fs::read(dir.join(format!("BootOrder-{GLOBAL_GUID}")))
-        .ok()
-        .and_then(|b| b.get(4..).map(<[u8]>::to_vec))
-        .map(|b| {
-            b.as_chunks::<2>()
-                .0
-                .iter()
-                .map(|c| u16::from_le_bytes(*c))
-                .collect()
-        })
-        .unwrap_or_default();
+    let order = boot_order(m).unwrap_or_default();
     let mut out: Vec<FirmwareEntry> = read
         .filter_map(Result::ok)
         .filter_map(|e| {
@@ -1558,7 +1651,9 @@ pub const ARM_HEADROOM: u64 = 16 << 20;
 /// # Errors
 ///
 /// Fails, leaving the default as it was, when the ESP is not mounted, not
-/// FAT, read-only or too full, or a copy does not verify.
+/// FAT, read-only or too full, or a copy does not verify. A failure after
+/// the default changed (a variable or the pending trial marker) leaves the
+/// armed marker in place, so [`disarm`] puts the default back.
 pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     if !configured(m) {
         return Ok(false);
@@ -1581,7 +1676,7 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
         esp_check(m, ARM_HEADROOM)?;
         entry
     } else {
-        let (slot, entry) = spare_slot(&vars);
+        let (slot, entry) = slot_to_fill(&esp, &vars);
         let need = slot_need(&esp, slot, &esp, &files)?;
         esp_check(m, need + ARM_HEADROOM)?;
         fill_slot(&esp, slot, &esp, &files)?;
@@ -1591,6 +1686,12 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     if cfg.entry(entry).is_none() {
         return Err(Error::Invalid(format!("{CONFIG} has no `{entry}` entry")));
     }
+    // The marker goes first: once the default names the slot, any later
+    // step can fail, and [`disarm`] (the update's answer to a failed arm)
+    // only finds the default to take back through this marker. A marker
+    // whose slot never became the default is harmless: disarm sees the
+    // same kernel in the slot and clears the default (audit SYS-07).
+    crate::write_atomic(&esp.join(ARMED), format!("{entry}\n").as_bytes())?;
     vars.set(&m.exec, "LoaderEntryDefault", entry)?;
     // A trial still pending from an earlier update is for the kernel this
     // update is about to replace: booting it as a one-shot while pacman
@@ -1601,7 +1702,7 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     if trial.exists() {
         std::fs::remove_file(&trial).map_err(io_err(&trial))?;
     }
-    crate::write_atomic(&esp.join(ARMED), format!("{entry}\n").as_bytes())?;
+    crate::boot::sync_dir(&esp.join("simurvan"))?;
     Ok(true)
 }
 
@@ -1769,6 +1870,21 @@ pub enum Check {
     /// A trial was pending but this boot is not it: the new kernel did not
     /// boot. The previous kernel stays the default.
     Failed { booted: String },
+    /// A trial was pending, but nothing proves this boot offered it
+    /// ([`trial_on_offer`]; `why` is never [`Offer::Offered`]), so it says
+    /// nothing about the new kernel: it is not judged, the trial keeps
+    /// waiting and its one-shot is set again for the next boot (ADR 0059
+    /// decisions 8 and 9).
+    NotOffered { booted: String, why: Offer },
+    /// This boot's menu had the trial, but not as the entry to start: an
+    /// earlier boot that did not offer it could not set the one-shot again
+    /// ([`ONESHOT_LOST`]). Not judged either; the one-shot is set now.
+    OneShotLost { booted: String },
+    /// This boot is the trial, but the system it brought up fails the
+    /// update's health check with problems the update did not already
+    /// have (ADR 0021 decision 6). It is not blessed: the previous kernel
+    /// stays the default, so the next boot starts it again.
+    Unhealthy { problems: Vec<String> },
 }
 
 /// Run once per boot, after the system came up (`simurvan-boot-check`):
@@ -1777,10 +1893,25 @@ pub enum Check {
 /// a separate step the caller runs after it, so a failing copy of the
 /// binary never keeps a kernel from its verdict (ADR 0057; audit SYS-02).
 ///
+/// A trial boot is blessed only when it also passes the update's health
+/// check ([`crate::update::trial_problems`]), as ADR 0021 decision 6 says:
+/// reaching this point proves the kernel starts, not that the system it
+/// starts works (audit SYS-03).
+///
 /// # Errors
 ///
 /// Fails when a variable or marker cannot be changed.
 pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
+    judge_trial(m, || crate::update::trial_problems(m))
+}
+
+/// [`boot_check`], with the health check of a trial boot given as
+/// `new_problems` (the problems the update did not already know about).
+/// It runs only when this boot is the trial, before anything is changed.
+fn judge_trial<E: Exec>(
+    m: &Machine<E>,
+    new_problems: impl FnOnce() -> Vec<String>,
+) -> Result<Check, Error> {
     let esp = m.path(ESP);
     let trial = esp.join(TRIAL);
     if !trial.exists() {
@@ -1792,8 +1923,34 @@ pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
     let vars = EfiVars::of(m);
     let booted = vars.get("LoaderEntrySelected").unwrap_or_default();
     if booted == ENTRY_TRIAL {
+        let problems = new_problems();
+        if !problems.is_empty() {
+            // The previous kernel's slot is still the default and the
+            // one-shot is used up: the next boot starts the previous kernel.
+            // On record like a trial that did not boot, so doctor shows it
+            // and the next update does not try this kernel again.
+            let why = format!(
+                "booted {ENTRY_TRIAL}, but it {UNHEALTHY}: {}",
+                problems.join("; ")
+            );
+            record_failed_trial(m, &esp, &why)?;
+            std::fs::remove_file(&trial).map_err(io_err(&trial))?;
+            crate::boot::sync_dir(&esp.join("simurvan"))?;
+            return Ok(Check::Unhealthy { problems });
+        }
         vars.remove(&m.exec, "LoaderEntryDefault")?;
         vars.remove(&m.exec, "LoaderEntryOneShot")?;
+        // The slot the trial was armed on holds the kernel that ran before
+        // it, which booted: the removable path's config may name it now
+        // (ADR 0059). Noted before the trial marker goes, so a cut here
+        // still gets it written on a later boot.
+        let slot_entry = std::fs::read_to_string(&trial)
+            .ok()
+            .and_then(|t| t.lines().next().map(str::trim).map(str::to_owned))
+            .filter(|e| slot_of(e).is_some());
+        if let Some(e) = &slot_entry {
+            crate::write_atomic(&esp.join(KNOWN_GOOD_PENDING), format!("{e}\n").as_bytes())?;
+        }
         std::fs::remove_file(&trial).map_err(io_err(&trial))?;
         // A trial that failed before this one is answered: a kernel booted.
         let failed = esp.join(TRIAL_FAILED);
@@ -1805,23 +1962,235 @@ pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
         // failing that is not a reason to doubt the new kernel.
         let _ = crate::modules::unstash(m);
         let _ = crate::modules::prune(m);
+        // Written here when it can be; when not, the marker stays and the
+        // boot check's own step ([`place_known_good`]) says why and tries
+        // again on the next boot. The kernel's verdict is made either way.
+        let _ = place_known_good(m);
         return Ok(Check::Blessed);
     }
-    let failed = esp.join(TRIAL_FAILED);
-    // The files that failed, so the next update tries only a different
-    // kernel (see [`disarm`]).
+    // A kernel is recorded as failed only when this boot is proved to have
+    // offered its trial: Limine started it and its menu had the trial
+    // entry. Recording a boot that never offered it would keep a kernel
+    // that never started from ever being tried (ADR 0057 d2), and a failed
+    // trial cannot be taken back. Every other boot (the removable path's
+    // known-good config, another loader, no loader named, a Limine that
+    // published no list) is no verdict: the one-shot that boot used up is
+    // set again and the trial marker stays (ADR 0059 decisions 8 and 9;
+    // Saman, 2026-12-06 23:14 and 2026-12-07 00:15 +0330). A list that
+    // cannot be read is no evidence either way: not judged, the one-shot is
+    // set again, and the error says why.
+    let oneshot_lost =
+        std::fs::read_to_string(&trial).is_ok_and(|t| t.lines().any(|l| l == ONESHOT_LOST));
+    match trial_on_offer(m) {
+        Ok(Offer::Offered) if oneshot_lost => {
+            rearm_trial(m, &trial, oneshot_lost)?;
+            Ok(Check::OneShotLost { booted })
+        }
+        Ok(Offer::Offered) => {
+            record_failed_trial(
+                m,
+                &esp,
+                &format!("booted {booted} instead of {ENTRY_TRIAL}"),
+            )?;
+            std::fs::remove_file(&trial).map_err(io_err(&trial))?;
+            crate::boot::sync_dir(&esp.join("simurvan"))?;
+            Ok(Check::Failed { booted })
+        }
+        Ok(why) => {
+            if let Err(r) = rearm_trial(m, &trial, oneshot_lost) {
+                return Err(Error::Invalid(format!(
+                    "this boot ({booted}) is no verdict on the new kernel ({}), but setting its trial's one-shot again failed: {r}; the trial still waits, and the next boot through Limine is not judged either",
+                    why.why_not()
+                )));
+            }
+            Ok(Check::NotOffered { booted, why })
+        }
+        Err(e) => {
+            let rearmed = match rearm_trial(m, &trial, oneshot_lost) {
+                Ok(()) => String::new(),
+                Err(r) => format!("; setting its one-shot again failed too: {r}"),
+            };
+            Err(Error::Invalid(format!(
+                "this boot ({booted}) is not the trial, but whether its menu offered the trial cannot be told ({e}); the new kernel is not judged and its trial waits for the next boot{rearmed}"
+            )))
+        }
+    }
+}
+
+/// Set [`ENTRY_TRIAL`] as the one-shot again after a boot that did not
+/// offer it. When that fails, the trial marker says so first
+/// ([`ONESHOT_LOST`]): the next boot then has the trial in its menu but
+/// not as the entry to start, and must not be read as a trial that failed.
+/// Once the one-shot is set, a marker that said so is rewritten without it.
+fn rearm_trial<E: Exec>(m: &Machine<E>, trial: &Path, marked: bool) -> Result<(), Error> {
+    let esp = m.path(ESP);
+    let text = std::fs::read_to_string(trial).map_err(io_err(trial))?;
+    if let Err(e) = EfiVars::of(m).set(&m.exec, "LoaderEntryOneShot", ENTRY_TRIAL) {
+        if !marked {
+            crate::write_atomic(trial, format!("{text}{ONESHOT_LOST}\n").as_bytes())?;
+            crate::boot::sync_dir(&esp.join("simurvan"))?;
+        }
+        return Err(e);
+    }
+    if marked {
+        let kept: String = text
+            .lines()
+            .filter(|l| *l != ONESHOT_LOST)
+            .flat_map(|l| [l, "\n"])
+            .collect();
+        crate::write_atomic(trial, kept.as_bytes())?;
+        crate::boot::sync_dir(&esp.join("simurvan"))?;
+    }
+    Ok(())
+}
+
+/// What this boot's menu offered of [`ENTRY_TRIAL`], as far as the Boot
+/// Loader Interface proves it ([`trial_on_offer`]). Only
+/// [`Offer::Offered`] lets a boot that started another entry count as a
+/// failed trial; every other answer is no verdict (ADR 0059 decisions 8
+/// and 9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Offer {
+    /// Limine started this boot, and the entries it published for its menu
+    /// (`LoaderEntries`) have [`ENTRY_TRIAL`].
+    Offered,
+    /// Limine started this boot from a menu without [`ENTRY_TRIAL`].
+    /// [`CONFIG`] always has it while a trial waits, so this was the
+    /// removable path's [`KNOWN_GOOD_CONFIG`]: the firmware lost or ignored
+    /// Simurvan's boot entry.
+    KnownGoodOnly,
+    /// Another loader started this boot (its `LoaderInfo`, as written).
+    OtherLoader(String),
+    /// Limine (this version) started this boot but published no
+    /// `LoaderEntries`. Limine has published it since 12.7.0, which also
+    /// began starting a one-shot given as an identifier; an older copy (a
+    /// removable one not promoted yet) could not have started the trial.
+    NoEntryList(String),
+    /// UEFI, but no loader said which one it is (no `LoaderInfo`, or
+    /// efivarfs cannot be read).
+    UnknownLoader,
+    /// Not started by UEFI firmware; Simurvan's Limine is UEFI only.
+    NotUefi,
+}
+
+impl Offer {
+    /// Why a boot with this answer is no verdict on a waiting trial, in
+    /// the words the boot check and doctor show; empty for
+    /// [`Offer::Offered`].
+    pub fn why_not(&self) -> String {
+        match self {
+            Self::Offered => String::new(),
+            Self::KnownGoodOnly => format!(
+                "booted via the removable path's known-good config (/{KNOWN_GOOD_CONFIG}): the firmware lost or ignored Simurvan's boot entry"
+            ),
+            Self::OtherLoader(info) => format!("booted via another loader: {info}"),
+            Self::NoEntryList(v) => format!(
+                "booted via Limine {v}, which published no LoaderEntries, so whether its menu offered the trial cannot be proved"
+            ),
+            Self::UnknownLoader => "no loader said which one started this boot (no LoaderInfo variable, or the EFI variables cannot be read), so whether the trial was offered cannot be proved".to_owned(),
+            Self::NotUefi => "this boot did not come through UEFI firmware, so Simurvan's Limine did not start it".to_owned(),
+        }
+    }
+}
+
+/// Whether the menu of this boot offered [`ENTRY_TRIAL`]. Only Limine's
+/// own list is evidence: the entries it published for this boot in
+/// `LoaderEntries` (volatile, written on every UEFI boot before the
+/// one-shot is read: Limine 12.11.1 menu.c:1932-1934, bli.c:235;
+/// [`ENTRY_TRIAL`] is fourth in [`CONFIG`], well inside the list's 2048
+/// characters). Without `LoaderInfo` naming Limine, or without the list,
+/// nothing proves the trial was offered.
+///
+/// # Errors
+///
+/// Fails when this boot came through Limine and the variable is set but
+/// cannot be read as a list.
+pub fn trial_on_offer<E: Exec>(m: &Machine<E>) -> Result<Offer, Error> {
+    match running_loader(m) {
+        Loader::Limine(v) => Ok(match EfiVars::of(m).get_list("LoaderEntries")? {
+            None => Offer::NoEntryList(v),
+            Some(offered) if offered.iter().any(|e| e == ENTRY_TRIAL) => Offer::Offered,
+            Some(_) => Offer::KnownGoodOnly,
+        }),
+        Loader::Other(info) => Ok(Offer::OtherLoader(info)),
+        Loader::Unknown => Ok(Offer::UnknownLoader),
+        Loader::NotUefi => Ok(Offer::NotUefi),
+    }
+}
+
+/// Write [`TRIAL_FAILED`]: `why` on its one first line, then the files that
+/// failed, so the next update tries only a different kernel (see
+/// [`disarm`]).
+fn record_failed_trial<E: Exec>(m: &Machine<E>, esp: &Path, why: &str) -> Result<(), Error> {
     let what = read_config(m)
         .and_then(|c| current_files(&c))
         .ok()
-        .and_then(|f| fingerprint(&esp, &f))
+        .and_then(|f| fingerprint(esp, &f))
         .unwrap_or_default();
-    crate::write_atomic(
-        &failed,
-        format!("booted {booted} instead of {ENTRY_TRIAL}\n{what}").as_bytes(),
-    )?;
-    std::fs::remove_file(&trial).map_err(io_err(&trial))?;
+    // A problem's text can carry a tool's multi-line output; the first line
+    // is what doctor shows, and only the lines after it name files.
+    let why = why.replace(['\n', '\r'], " ");
+    crate::write_atomic(&esp.join(TRIAL_FAILED), format!("{why}\n{what}").as_bytes())
+}
+
+/// When a blessed trial left [`KNOWN_GOOD_PENDING`]: write
+/// [`KNOWN_GOOD_CONFIG`] naming that slot, with the entry exactly as
+/// [`CONFIG`] has it now, then drop the marker. Run by the boot check after
+/// the kernel's verdict, never while an update is armed: that config is
+/// the way back while [`CONFIG`] is being rewritten, so the two are never
+/// written in the same window (ADR 0059). Returns whether it wrote.
+///
+/// # Errors
+///
+/// Fails when [`CONFIG`] cannot be read, has no such entry, the slot is not
+/// complete, or the write does not read back; the marker then stays for
+/// the next boot and the config before stays as it was.
+pub fn place_known_good<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
+    let esp = m.path(ESP);
+    let pending = esp.join(KNOWN_GOOD_PENDING);
+    let Ok(entry) = std::fs::read_to_string(&pending) else {
+        return Ok(false);
+    };
+    if is_armed(m) {
+        return Ok(false);
+    }
+    let entry = entry.trim();
+    let slot = slot_of(entry).ok_or_else(|| {
+        Error::Invalid(format!("{KNOWN_GOOD_PENDING} names `{entry}`, not a slot"))
+    })?;
+    slot_ok(&esp, slot).map_err(Error::Invalid)?;
+    let e = read_config(m)?
+        .entry(entry)
+        .cloned()
+        .ok_or_else(|| Error::Invalid(format!("{CONFIG} has no `{entry}` entry")))?;
+    let config = Config {
+        timeout: 0,
+        look: false,
+        entries: vec![e],
+        chains: Vec::new(),
+    };
+    let problems = config.problems(&esp);
+    if !problems.is_empty() {
+        return Err(Error::Invalid(format!(
+            "refusing to write {KNOWN_GOOD_CONFIG}: {}",
+            problems.join("; ")
+        )));
+    }
+    let text = config.render();
+    let path = esp.join(KNOWN_GOOD_CONFIG);
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(io_err(d))?;
+    }
+    crate::fail_point("limine.known-good:write")?;
+    crate::write_atomic(&path, text.as_bytes())?;
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+        return Err(Error::Invalid(format!(
+            "{KNOWN_GOOD_CONFIG} reads back different from what was written"
+        )));
+    }
+    std::fs::remove_file(&pending).map_err(io_err(&pending))?;
     crate::boot::sync_dir(&esp.join("simurvan"))?;
-    Ok(Check::Failed { booted })
+    Ok(true)
 }
 
 /// After the limine package changed: the copy the firmware entry starts gets
@@ -2450,6 +2819,31 @@ mod tests {
     }
 
     #[test]
+    fn a_config_that_reads_back_wrong_says_it_already_replaced_the_old_one() {
+        // The read-back runs after the rename: by then the new file is the
+        // config Limine reads, and the error must not suggest otherwise
+        // (audit SYS-05).
+        let t = tempfile::tempdir().expect("temp dir");
+        let esp = esp_with_kernel(t.path());
+        let mm = m(t.path(), Script::default());
+        let mut one = standard(&files(), "quiet");
+        one.entries.truncate(1);
+        assert!(write_config(&mm, &one).is_ok());
+        let mut two = one.clone();
+        two.entries[0].cmdline = "quiet splash".into();
+        crate::failpoint::arm("limine.config:read-back");
+        let e = write_config(&mm, &two)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        crate::failpoint::disarm_all();
+        assert!(e.contains("already in place"), "{e}");
+        assert!(e.contains(CONFIG_PREV), "{e}");
+        let prev = std::fs::read_to_string(esp.join(CONFIG_PREV)).unwrap_or_default();
+        assert_eq!(Config::parse(&prev).ok(), Some(one));
+    }
+
+    #[test]
     fn efivars_round_trip_utf16_and_need_chattr_when_present() {
         let t = tempfile::tempdir().expect("temp dir");
         let dir = t.path().join("sys/firmware/efi/efivars");
@@ -2908,9 +3302,634 @@ mod tests {
             )
             .is_ok()
         );
-        assert_eq!(boot_check(&mm).ok(), Some(Check::Blessed));
+        // The system it brought up passes the health check (that check
+        // itself is tested in update.rs, on a whole machine).
+        assert_eq!(judge_trial(&mm, Vec::new).ok(), Some(Check::Blessed));
         assert_eq!(v.get("LoaderEntryDefault"), None);
         assert_eq!(boot_check(&mm).ok(), Some(Check::Nothing));
+    }
+
+    /// Which config Limine 12.11.1 opens on the EFI partition when it was
+    /// started from `app_dir`: its own directory first, then the four fixed
+    /// names, the first that opens wins (common/lib/config.c, lines 166-171
+    /// at v12.11.1). The partition holding the binary is scanned first
+    /// (common/entry.s3.c), and Simurvan's ESP is that partition.
+    fn limine_reads(esp: &Path, app_dir: &str) -> Option<PathBuf> {
+        [
+            format!("{app_dir}/limine.conf"),
+            "boot/limine/limine.conf".into(),
+            "boot/limine.conf".into(),
+            "limine/limine.conf".into(),
+            "limine.conf".into(),
+        ]
+        .into_iter()
+        .map(|p| esp.join(p))
+        .find(|p| p.is_file())
+    }
+
+    fn select(t: &Path, entry: &str) {
+        assert!(
+            std::fs::write(
+                var(t, "LoaderEntrySelected"),
+                [
+                    &[6u8, 0, 0, 0][..],
+                    &entry
+                        .encode_utf16()
+                        .chain([0])
+                        .flat_map(u16::to_le_bytes)
+                        .collect::<Vec<u8>>()
+                ]
+                .concat()
+            )
+            .is_ok()
+        );
+    }
+
+    /// The script of one update's arm on the fixture: the ESP check, then
+    /// `chattr -i` for each boot variable that already exists.
+    fn update_calls(s: Script, chattrs: usize) -> Script {
+        let mut s = s
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n");
+        for _ in 0..chattrs {
+            s = s.any_out("chattr -i", "");
+        }
+        s
+    }
+
+    /// One update that brings `kernel`, its trial boot, and the verdict
+    /// `booted` (the entry Limine started).
+    fn update_with_trial(mm: &Machine<Script>, t: &Path, kernel: &str, booted: &str) -> Check {
+        assert_eq!(arm(mm).ok(), Some(true), "{:?}", mm.exec.seen());
+        assert!(std::fs::write(t.join("boot/vmlinuz-linux"), kernel).is_ok());
+        assert!(disarm(mm).is_ok(), "{:?}", mm.exec.seen());
+        let _ = std::fs::remove_file(var(t, "LoaderEntryOneShot"));
+        select(t, booted);
+        limine_booted(t);
+        judge_trial(mm, Vec::new).expect("verdict")
+    }
+
+    fn known_good(t: &Path) -> Option<Config> {
+        let text = std::fs::read_to_string(t.join("boot/EFI/BOOT/limine.conf")).ok()?;
+        Config::parse(&text).ok()
+    }
+
+    #[test]
+    fn a_damaged_limine_conf_still_leaves_a_config_that_boots_the_previous_slot() {
+        // A power cut while limine.conf is renamed over can leave a file
+        // Limine cannot use. The Limine on the removable path reads its own
+        // config beside it, and that one names the slot of a kernel that
+        // booted (ADR 0059; audit SYS-05).
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = update_calls(Script::default(), 1);
+        let mm = limine_machine(t.path(), s);
+        assert_eq!(
+            update_with_trial(&mm, t.path(), "K2", ENTRY_TRIAL),
+            Check::Blessed
+        );
+        assert!(mm.exec.done(), "{:?}", mm.exec.seen());
+        let esp = t.path().join("boot");
+        assert!(std::fs::write(esp.join(CONFIG), b"\0\0\0\xff garbage").is_ok());
+        assert_eq!(
+            limine_reads(&esp, "EFI/BOOT"),
+            Some(esp.join("EFI/BOOT/limine.conf"))
+        );
+        assert_eq!(limine_reads(&esp, "EFI/simurvan"), Some(esp.join(CONFIG)));
+        let kg = known_good(t.path()).expect("a known-good config that parses");
+        assert_eq!(kg.entries.len(), 1, "{kg:?}");
+        let e = &kg.entries[0];
+        assert_eq!(e.title, ENTRY_PREVIOUS_A);
+        assert!(e.kernel.starts_with(SLOT_A), "{e:?}");
+        for f in std::iter::once(&e.kernel).chain(&e.modules) {
+            assert!(esp.join(f).is_file(), "{f}");
+        }
+        assert!(slot_ok(&esp, SLOT_A).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(esp.join(SLOT_A).join("vmlinuz-linux")).ok(),
+            Some("K1".into()),
+            "the kernel from before the update, which booted"
+        );
+    }
+
+    #[test]
+    fn an_update_never_rewrites_the_known_good_config_or_its_slot() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = update_calls(Script::default(), 1);
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        // The known-good config names slot A (K1); the running kernel is K2.
+        let a = read_config(&mm)
+            .ok()
+            .and_then(|c| c.entry(ENTRY_PREVIOUS_A).cloned())
+            .expect("slot A entry");
+        let kg = Config {
+            timeout: 0,
+            look: false,
+            entries: vec![a],
+            chains: Vec::new(),
+        };
+        assert!(std::fs::create_dir_all(esp.join("EFI/BOOT")).is_ok());
+        assert!(std::fs::write(esp.join("EFI/BOOT/limine.conf"), kg.render()).is_ok());
+        let before = std::fs::read(esp.join("EFI/BOOT/limine.conf")).ok();
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K2").is_ok());
+        assert_eq!(arm(&mm).ok(), Some(true), "{:?}", mm.exec.seen());
+        assert_eq!(
+            EfiVars::of(&mm).get("LoaderEntryDefault").as_deref(),
+            Some(ENTRY_PREVIOUS_B),
+            "the arm filled the slot the known-good config does not name"
+        );
+        // A state fact rewrites limine.conf mid-update; a new kernel lands.
+        assert!(write_config(&mm, &standard(&files(), "root=UUID=x rw quiet nomodeset")).is_ok());
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K3").is_ok());
+        assert!(disarm(&mm).is_ok(), "{:?}", mm.exec.seen());
+        assert_eq!(std::fs::read(esp.join("EFI/BOOT/limine.conf")).ok(), before);
+        assert!(slot_ok(&esp, SLOT_A).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(esp.join(SLOT_A).join("vmlinuz-linux")).ok(),
+            Some("K1".into())
+        );
+    }
+
+    #[test]
+    fn the_known_good_config_moves_only_after_a_blessed_trial() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = update_calls(Script::default(), 1);
+        let s = update_calls(s, 0);
+        let s = update_calls(s, 2);
+        let mm = limine_machine(t.path(), s);
+        let title = |t: &Path| known_good(t).map(|c| c.entries[0].title.clone());
+        // 1: K2 is blessed; the kernel from before it (slot A) is known good.
+        assert_eq!(
+            update_with_trial(&mm, t.path(), "K2", ENTRY_TRIAL),
+            Check::Blessed
+        );
+        assert_eq!(title(t.path()).as_deref(), Some(ENTRY_PREVIOUS_A));
+        let kg = std::fs::read(t.path().join("boot/EFI/BOOT/limine.conf")).ok();
+        // 2: K3's trial fails; nothing is blessed, nothing moves.
+        assert!(matches!(
+            update_with_trial(&mm, t.path(), "K3", ENTRY_PREVIOUS_B),
+            Check::Failed { .. }
+        ));
+        assert_eq!(
+            std::fs::read(t.path().join("boot/EFI/BOOT/limine.conf")).ok(),
+            kg
+        );
+        // 3: K4 is blessed; slot B (K2, which booted) is known good now.
+        assert_eq!(
+            update_with_trial(&mm, t.path(), "K4", ENTRY_TRIAL),
+            Check::Blessed
+        );
+        assert_eq!(title(t.path()).as_deref(), Some(ENTRY_PREVIOUS_B));
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("boot").join(SLOT_B).join("vmlinuz-linux")).ok(),
+            Some("K2".into())
+        );
+    }
+
+    #[test]
+    fn a_boot_through_the_known_good_config_is_no_verdict_on_the_new_kernel() {
+        // Firmware that loses or ignores its boot entries (ADR 0021 d2: what
+        // the removable path is for) starts /EFI/BOOT, whose Limine reads the
+        // known-good config: one entry, so the trial entry is never offered
+        // (Limine publishes that config's entries in LoaderEntries).
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = update_calls(Script::default(), 1);
+        let s = update_calls(s, 0);
+        // The blessing of the later trial takes LoaderEntryDefault back.
+        let s = s.any_out("chattr -i", "");
+        let mm = limine_machine(t.path(), s);
+        assert_eq!(
+            update_with_trial(&mm, t.path(), "K2", ENTRY_TRIAL),
+            Check::Blessed
+        );
+        assert!(known_good(t.path()).is_some());
+        assert!(arm(&mm).ok() == Some(true), "{:?}", mm.exec.seen());
+        assert!(std::fs::write(t.path().join("boot/vmlinuz-linux"), "K3").is_ok());
+        assert!(disarm(&mm).is_ok(), "{:?}", mm.exec.seen());
+        let _ = std::fs::remove_file(var(t.path(), "LoaderEntryOneShot"));
+        select(t.path(), ENTRY_PREVIOUS_A);
+        limine_booted(t.path());
+        assert!(
+            std::fs::write(
+                var(t.path(), "LoaderEntries"),
+                loader_entries(&[ENTRY_PREVIOUS_A])
+            )
+            .is_ok()
+        );
+        let verdict = judge_trial(&mm, Vec::new).expect("verdict");
+        assert!(
+            !matches!(verdict, Check::Failed { .. }),
+            "K3 was never offered, yet it is recorded as failed: {verdict:?}"
+        );
+        // No verdict: the trial keeps waiting, nothing is on record as
+        // failed, and the one-shot Limine used up is set again.
+        assert_eq!(
+            verdict,
+            Check::NotOffered {
+                booted: ENTRY_PREVIOUS_A.into(),
+                why: Offer::KnownGoodOnly
+            }
+        );
+        let esp = t.path().join("boot");
+        assert!(esp.join(TRIAL).exists());
+        assert!(!esp.join(TRIAL_FAILED).exists());
+        assert_eq!(
+            EfiVars::of(&mm).get("LoaderEntryOneShot").as_deref(),
+            Some(ENTRY_TRIAL)
+        );
+        // The next boot comes through the firmware entry again, whose menu
+        // offers the trial: that one is judged as always.
+        let _ = std::fs::remove_file(var(t.path(), "LoaderEntryOneShot"));
+        assert!(
+            std::fs::write(
+                var(t.path(), "LoaderEntries"),
+                loader_entries(&[ENTRY_CURRENT, ENTRY_TRIAL])
+            )
+            .is_ok()
+        );
+        select(t.path(), ENTRY_TRIAL);
+        assert_eq!(judge_trial(&mm, Vec::new).ok(), Some(Check::Blessed));
+    }
+
+    /// `LoaderEntries` as Limine writes it: volatile attributes, then each
+    /// identifier NUL terminated.
+    fn loader_entries(ids: &[&str]) -> Vec<u8> {
+        let mut b = vec![6u8, 0, 0, 0];
+        for id in ids {
+            b.extend(id.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        }
+        b
+    }
+
+    /// This boot came through Limine 12.11.1 from the firmware entry: its
+    /// `LoaderInfo`, and the entries of [`CONFIG`] it published for the
+    /// menu in `LoaderEntries`, as it does on every UEFI boot. A test of
+    /// another menu writes its own list over it.
+    fn limine_booted(t: &Path) {
+        let mut b = vec![6u8, 0, 0, 0];
+        b.extend(
+            "Limine 12.11.1"
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes),
+        );
+        assert!(std::fs::write(var(t, "LoaderInfo"), b).is_ok());
+        assert!(std::fs::write(var(t, "LoaderEntries"), loader_entries(&CONFIG_IDS)).is_ok());
+    }
+
+    /// An update that brings K2 and arms its trial; the trial boot's
+    /// one-shot is then used up by Limine, and `booted` started instead.
+    fn trial_pending_then_booted(t: &Path, s: Script, booted: &str) -> Machine<Script> {
+        let mm = limine_machine(t, s);
+        assert!(arm(&mm).ok() == Some(true), "{:?}", mm.exec.seen());
+        assert!(std::fs::write(t.join("boot/vmlinuz-linux"), "K2").is_ok());
+        assert!(disarm(&mm).is_ok(), "{:?}", mm.exec.seen());
+        let _ = std::fs::remove_file(var(t, "LoaderEntryOneShot"));
+        select(t, booted);
+        limine_booted(t);
+        mm
+    }
+
+    const CONFIG_IDS: [&str; 5] = [
+        ENTRY_CURRENT,
+        ENTRY_PREVIOUS_A,
+        ENTRY_PREVIOUS_B,
+        ENTRY_TRIAL,
+        ENTRY_FALLBACK,
+    ];
+
+    #[test]
+    fn a_boot_whose_menu_offered_the_trial_but_started_another_entry_is_a_failed_trial() {
+        // The firmware entry's menu (CONFIG) had the trial; another entry
+        // booted (the one-shot timed out on a panic, or someone chose it).
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = trial_pending_then_booted(
+            t.path(),
+            update_calls(Script::default(), 1),
+            ENTRY_PREVIOUS_A,
+        );
+        assert!(
+            std::fs::write(var(t.path(), "LoaderEntries"), loader_entries(&CONFIG_IDS)).is_ok()
+        );
+        assert_eq!(trial_on_offer(&mm).ok(), Some(Offer::Offered));
+        assert_eq!(
+            judge_trial(&mm, Vec::new).ok(),
+            Some(Check::Failed {
+                booted: ENTRY_PREVIOUS_A.into()
+            })
+        );
+        assert!(t.path().join("boot").join(TRIAL_FAILED).exists());
+        assert_eq!(EfiVars::of(&mm).get("LoaderEntryOneShot"), None);
+    }
+
+    /// The trial waits, untouched: its marker stays, nothing is on record
+    /// as failed, and its one-shot is set for the next boot.
+    fn trial_still_waits(mm: &Machine<Script>, t: &Path) {
+        let esp = t.join("boot");
+        assert!(esp.join(TRIAL).exists(), "the trial marker is gone");
+        assert!(
+            !esp.join(TRIAL_FAILED).exists(),
+            "recorded as failed: {:?}",
+            std::fs::read_to_string(esp.join(TRIAL_FAILED))
+        );
+        assert_eq!(
+            EfiVars::of(mm).get("LoaderEntryOneShot").as_deref(),
+            Some(ENTRY_TRIAL)
+        );
+    }
+
+    #[test]
+    fn a_boot_through_another_loader_is_no_verdict_on_the_trial() {
+        // systemd-boot (left on the EFI partition, or picked in the
+        // firmware's menu) started this boot: Limine offered nothing, so
+        // the kernel waiting for its trial was never offered (Saman,
+        // 2026-12-07 00:15 +0330: a kernel is never recorded failed if it
+        // was never offered). Its own list says nothing about Limine's
+        // config, even garbled.
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = trial_pending_then_booted(
+            t.path(),
+            update_calls(Script::default(), 1),
+            "simurvan.conf",
+        );
+        let mut b = vec![6u8, 0, 0, 0];
+        b.extend(
+            "systemd-boot 258.2-1-arch"
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes),
+        );
+        assert!(std::fs::write(var(t.path(), "LoaderInfo"), b).is_ok());
+        assert!(std::fs::write(var(t.path(), "LoaderEntries"), [6u8, 0, 0, 0, 0x41]).is_ok());
+        let verdict = judge_trial(&mm, Vec::new);
+        assert!(
+            !matches!(verdict, Ok(Check::Failed { .. })),
+            "never offered, yet failed: {verdict:?}"
+        );
+        trial_still_waits(&mm, t.path());
+        let why = Offer::OtherLoader("systemd-boot 258.2-1-arch".into());
+        assert_eq!(
+            verdict.ok(),
+            Some(Check::NotOffered {
+                booted: "simurvan.conf".into(),
+                why: why.clone()
+            })
+        );
+        assert_eq!(
+            why.why_not(),
+            "booted via another loader: systemd-boot 258.2-1-arch"
+        );
+        // Every later boot through it is no verdict too, and the trial still
+        // waits for Limine.
+        let _ = std::fs::remove_file(var(t.path(), "LoaderEntryOneShot"));
+        assert!(matches!(
+            judge_trial(&mm, Vec::new),
+            Ok(Check::NotOffered { .. })
+        ));
+        trial_still_waits(&mm, t.path());
+    }
+
+    #[test]
+    fn a_boot_that_names_no_loader_is_no_verdict_on_the_trial() {
+        // UEFI, but no LoaderInfo at all (a loader without the Boot Loader
+        // Interface, or efivarfs that does not show it): nothing proves
+        // Limine offered the trial.
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = trial_pending_then_booted(
+            t.path(),
+            update_calls(Script::default(), 1),
+            ENTRY_PREVIOUS_A,
+        );
+        assert!(std::fs::remove_file(var(t.path(), "LoaderInfo")).is_ok());
+        let verdict = judge_trial(&mm, Vec::new);
+        assert!(
+            !matches!(verdict, Ok(Check::Failed { .. })),
+            "never shown offered, yet failed: {verdict:?}"
+        );
+        trial_still_waits(&mm, t.path());
+        // A list left without LoaderInfo is not Limine's word either.
+        assert_eq!(
+            verdict.ok(),
+            Some(Check::NotOffered {
+                booted: ENTRY_PREVIOUS_A.into(),
+                why: Offer::UnknownLoader
+            })
+        );
+    }
+
+    #[test]
+    fn a_limine_boot_that_published_no_entries_is_no_verdict_on_the_trial() {
+        // Limine before 12.7.0 (a removable copy not promoted yet) has no
+        // LoaderEntries, and cannot start an entry by its identifier
+        // either: whether the trial was offered cannot be proved.
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = trial_pending_then_booted(
+            t.path(),
+            update_calls(Script::default(), 1),
+            ENTRY_PREVIOUS_A,
+        );
+        assert!(std::fs::remove_file(var(t.path(), "LoaderEntries")).is_ok());
+        let verdict = judge_trial(&mm, Vec::new);
+        assert!(
+            !matches!(verdict, Ok(Check::Failed { .. })),
+            "never shown offered, yet failed: {verdict:?}"
+        );
+        trial_still_waits(&mm, t.path());
+        assert_eq!(
+            verdict.ok(),
+            Some(Check::NotOffered {
+                booted: ENTRY_PREVIOUS_A.into(),
+                why: Offer::NoEntryList("12.11.1".into())
+            })
+        );
+    }
+
+    #[test]
+    fn a_boot_not_started_by_uefi_is_no_verdict_and_says_the_one_shot_was_not_set() {
+        // No /sys/firmware/efi: Limine (UEFI only) did not start this boot.
+        // The one-shot cannot be set; the marker says so and the boot check
+        // fails its unit with why, but the kernel is not recorded failed.
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = trial_pending_then_booted(
+            t.path(),
+            update_calls(Script::default(), 1),
+            ENTRY_PREVIOUS_A,
+        );
+        assert!(std::fs::remove_dir_all(t.path().join("sys/firmware/efi")).is_ok());
+        let verdict = judge_trial(&mm, Vec::new);
+        assert!(
+            !matches!(verdict, Ok(Check::Failed { .. })),
+            "never offered, yet failed: {verdict:?}"
+        );
+        let esp = t.path().join("boot");
+        assert!(esp.join(TRIAL).exists());
+        assert!(!esp.join(TRIAL_FAILED).exists());
+        let e = verdict.expect_err("the one-shot cannot be set").to_string();
+        assert!(
+            e.contains("no verdict") && e.contains("did not come through UEFI"),
+            "{e}"
+        );
+        let marker = std::fs::read_to_string(esp.join(TRIAL)).unwrap_or_default();
+        assert!(marker.lines().any(|l| l == ONESHOT_LOST), "{marker}");
+    }
+
+    #[test]
+    fn loader_entries_is_read_whole_or_not_at_all() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = limine_machine(t.path(), Script::default());
+        let v = EfiVars::of(&mm);
+        assert_eq!(v.get_list("LoaderEntries").ok(), Some(None));
+        assert!(
+            std::fs::write(var(t.path(), "LoaderEntries"), loader_entries(&CONFIG_IDS)).is_ok()
+        );
+        assert_eq!(
+            v.get_list("LoaderEntries").ok(),
+            Some(Some(CONFIG_IDS.iter().map(|s| (*s).to_owned()).collect()))
+        );
+        // No terminating NUL on the last one still reads it.
+        let mut b = loader_entries(&[ENTRY_PREVIOUS_B]);
+        b.truncate(b.len() - 2);
+        assert!(std::fs::write(var(t.path(), "LoaderEntries"), b).is_ok());
+        assert_eq!(
+            v.get_list("LoaderEntries").ok(),
+            Some(Some(vec![ENTRY_PREVIOUS_B.to_owned()]))
+        );
+        // An odd length, a lone surrogate, or no attributes: not a list.
+        for garbled in [
+            vec![6u8, 0, 0, 0, 0x41, 0, 0],
+            vec![6u8, 0, 0, 0, 0x00, 0xd8, 0, 0],
+            vec![6u8, 0],
+        ] {
+            assert!(std::fs::write(var(t.path(), "LoaderEntries"), &garbled).is_ok());
+            assert!(v.get_list("LoaderEntries").is_err(), "{garbled:?}");
+        }
+    }
+
+    #[test]
+    fn a_boot_whose_offered_entries_cannot_be_read_is_no_verdict_and_says_why() {
+        // A failed trial cannot be taken back; a list that cannot be read
+        // proves nothing, so the trial waits and the one-shot is set again.
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = trial_pending_then_booted(
+            t.path(),
+            update_calls(Script::default(), 1),
+            ENTRY_PREVIOUS_A,
+        );
+        assert!(std::fs::write(var(t.path(), "LoaderEntries"), [6u8, 0, 0, 0, 0x41]).is_ok());
+        let r = judge_trial(&mm, Vec::new);
+        let e = r.expect_err("no verdict").to_string();
+        assert!(
+            e.contains("cannot be told") && e.contains("not judged"),
+            "{e}"
+        );
+        let esp = t.path().join("boot");
+        assert!(esp.join(TRIAL).exists());
+        assert!(!esp.join(TRIAL_FAILED).exists());
+        assert_eq!(
+            EfiVars::of(&mm).get("LoaderEntryOneShot").as_deref(),
+            Some(ENTRY_TRIAL)
+        );
+    }
+
+    #[test]
+    fn a_one_shot_that_could_not_be_set_again_keeps_the_next_boot_from_judging_the_trial() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = trial_pending_then_booted(
+            t.path(),
+            update_calls(Script::default(), 1),
+            ENTRY_PREVIOUS_A,
+        );
+        assert!(
+            std::fs::write(
+                var(t.path(), "LoaderEntries"),
+                loader_entries(&[ENTRY_PREVIOUS_A])
+            )
+            .is_ok()
+        );
+        crate::failpoint::arm("efivar:LoaderEntryOneShot");
+        let r = judge_trial(&mm, Vec::new);
+        crate::failpoint::disarm_all();
+        assert!(r.is_err(), "{r:?}");
+        let esp = t.path().join("boot");
+        let marker = || std::fs::read_to_string(esp.join(TRIAL)).unwrap_or_default();
+        assert!(marker().lines().any(|l| l == ONESHOT_LOST), "{}", marker());
+        assert!(!esp.join(TRIAL_FAILED).exists());
+        // The next boot comes through the firmware entry, whose menu has
+        // the trial, but without the one-shot the default slot starts: no
+        // verdict either, and the one-shot is set this time.
+        assert!(
+            std::fs::write(var(t.path(), "LoaderEntries"), loader_entries(&CONFIG_IDS)).is_ok()
+        );
+        assert_eq!(
+            judge_trial(&mm, Vec::new).ok(),
+            Some(Check::OneShotLost {
+                booted: ENTRY_PREVIOUS_A.into()
+            })
+        );
+        assert!(!marker().lines().any(|l| l == ONESHOT_LOST), "{}", marker());
+        assert!(marker().starts_with(ENTRY_PREVIOUS_A), "{}", marker());
+        assert_eq!(
+            EfiVars::of(&mm).get("LoaderEntryOneShot").as_deref(),
+            Some(ENTRY_TRIAL)
+        );
+        // And the boot after that, the trial, is judged as always.
+        let _ = std::fs::remove_file(var(t.path(), "LoaderEntryOneShot"));
+        select(t.path(), ENTRY_TRIAL);
+        assert_eq!(judge_trial(&mm, Vec::new).ok(), Some(Check::Blessed));
+    }
+
+    #[test]
+    fn a_known_good_config_that_could_not_be_written_at_the_blessing_is_written_later() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = update_calls(Script::default(), 1);
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        crate::failpoint::arm("limine.known-good:write");
+        let verdict = update_with_trial(&mm, t.path(), "K2", ENTRY_TRIAL);
+        crate::failpoint::disarm_all();
+        assert_eq!(verdict, Check::Blessed, "the verdict never waits on it");
+        assert!(known_good(t.path()).is_none());
+        assert!(esp.join(KNOWN_GOOD_PENDING).exists());
+        // Never while an update is armed: that is when CONFIG is rewritten.
+        assert!(std::fs::write(esp.join(ARMED), format!("{ENTRY_PREVIOUS_B}\n")).is_ok());
+        assert_eq!(place_known_good(&mm).ok(), Some(false));
+        assert!(std::fs::remove_file(esp.join(ARMED)).is_ok());
+        // The boot check's own step, on a later boot.
+        assert_eq!(place_known_good(&mm).ok(), Some(true));
+        assert_eq!(
+            known_good(t.path())
+                .map(|c| c.entries[0].title.clone())
+                .as_deref(),
+            Some(ENTRY_PREVIOUS_A)
+        );
+        assert!(!esp.join(KNOWN_GOOD_PENDING).exists());
+        assert_eq!(place_known_good(&mm).ok(), Some(false));
+    }
+
+    #[test]
+    fn an_arm_that_fails_after_setting_the_default_can_be_taken_back() {
+        // The update's answer to a failed arm is `fallback::disarm`; it must
+        // find what to undo however far the arm got (audit SYS-07).
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n")
+            .any_out("chattr -i", "")
+            .any_out("chattr -i", "");
+        let mm = limine_machine(t.path(), s);
+        let v = EfiVars::of(&mm);
+        // A one-shot left from before: the arm removes it, and that fails.
+        assert!(v.set(&mm.exec, "LoaderEntryOneShot", ENTRY_TRIAL).is_ok());
+        crate::failpoint::arm("efivar-rm:LoaderEntryOneShot");
+        assert!(arm(&mm).is_err());
+        crate::failpoint::disarm_all();
+        assert!(crate::fallback::disarm(&mm).is_ok());
+        assert_eq!(
+            v.get("LoaderEntryDefault"),
+            None,
+            "the slot stayed the default"
+        );
+        assert!(!is_armed(&mm));
     }
 
     #[test]
@@ -2941,6 +3960,8 @@ mod tests {
             )
             .is_ok()
         );
+        // Through the firmware entry's Limine, whose menu had the trial.
+        limine_booted(t.path());
         assert_eq!(
             boot_check(&mm).ok(),
             Some(Check::Failed {
@@ -2952,6 +3973,43 @@ mod tests {
             EfiVars::of(&mm).get("LoaderEntryDefault").as_deref(),
             Some(ENTRY_PREVIOUS_A)
         );
+    }
+
+    #[test]
+    fn a_trial_that_boots_unhealthy_keeps_the_previous_kernel_and_says_why() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n")
+            .any_out("chattr -i", "")
+            .any_out("chattr -i", "");
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        assert_eq!(arm(&mm).ok(), Some(true));
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K2").is_ok());
+        assert!(disarm(&mm).is_ok());
+        let v = EfiVars::of(&mm);
+        assert!(v.set(&mm.exec, "LoaderEntrySelected", ENTRY_TRIAL).is_ok());
+        let problem = "pacman database check failed: line one\nline two".to_owned();
+        assert_eq!(
+            judge_trial(&mm, || vec![problem.clone()]).ok(),
+            Some(Check::Unhealthy {
+                problems: vec![problem.clone()]
+            })
+        );
+        assert_eq!(
+            v.get("LoaderEntryDefault").as_deref(),
+            Some(ENTRY_PREVIOUS_A)
+        );
+        assert!(!esp.join(TRIAL).exists());
+        let record = std::fs::read_to_string(esp.join(TRIAL_FAILED)).unwrap_or_default();
+        let first = record.lines().next().unwrap_or_default();
+        assert!(first.contains("failed the health check"), "{record}");
+        assert!(first.contains("line one line two"), "{record}");
+        // The kernel that failed is named, so no update tries it again.
+        assert!(failed_fingerprint(&esp).is_some(), "{record}");
+        // Nothing pending any more: the next check has nothing to judge.
+        assert_eq!(boot_check(&mm).ok(), Some(Check::Nothing));
     }
 
     fn write_boot_id(root: &Path, id: &str) {
@@ -2988,6 +4046,7 @@ mod tests {
         ]
         .concat();
         assert!(std::fs::write(var(t.path(), "LoaderEntrySelected"), selected).is_ok());
+        limine_booted(t.path());
         // The boot check of that same boot leaves the trial for the next.
         assert_eq!(boot_check(&mm).ok(), Some(Check::Nothing));
         assert!(esp.join(TRIAL).exists());
@@ -3066,12 +4125,14 @@ mod tests {
         assert_eq!(arm(&mm).ok(), Some(true));
         assert!(std::fs::write(esp.join("vmlinuz-linux"), "BAD").is_ok());
         assert!(disarm(&mm).is_ok());
-        // The trial never came up: the firmware booted slot A.
+        // The trial never came up: the firmware booted slot A, through the
+        // firmware entry's Limine, whose menu had the trial.
         let v = EfiVars::of(&mm);
         assert!(
             v.set(&mm.exec, "LoaderEntrySelected", ENTRY_PREVIOUS_A)
                 .is_ok()
         );
+        limine_booted(t.path());
         assert!(matches!(boot_check(&mm), Ok(Check::Failed { .. })));
         assert!(esp.join(TRIAL_FAILED).exists());
         // The next update (the fixed kernel) keeps slot A, never the bad one.
@@ -3095,7 +4156,7 @@ mod tests {
         assert!(std::fs::write(esp.join("vmlinuz-linux"), "GOOD").is_ok());
         assert!(disarm(&mm).is_ok());
         assert!(v.set(&mm.exec, "LoaderEntrySelected", ENTRY_TRIAL).is_ok());
-        assert_eq!(boot_check(&mm).ok(), Some(Check::Blessed));
+        assert_eq!(judge_trial(&mm, Vec::new).ok(), Some(Check::Blessed));
         assert!(!esp.join(TRIAL_FAILED).exists());
         assert_eq!(v.get("LoaderEntryDefault"), None);
     }
@@ -3130,6 +4191,7 @@ mod tests {
             v.set(&mm.exec, "LoaderEntrySelected", ENTRY_PREVIOUS_A)
                 .is_ok()
         );
+        limine_booted(t.path());
         assert!(matches!(boot_check(&mm), Ok(Check::Failed { .. })));
         let record = std::fs::read_to_string(esp.join(TRIAL_FAILED)).unwrap_or_default();
         assert!(record.starts_with("booted simurvan-previous-a instead of simurvan-trial\n"));
@@ -3227,7 +4289,7 @@ mod tests {
         );
         assert!(v.set(&mm.exec, "LoaderEntrySelected", ENTRY_TRIAL).is_ok());
         crate::failpoint::arm("limine.binary:removable");
-        let r = boot_check(&mm);
+        let r = judge_trial(&mm, Vec::new);
         crate::failpoint::disarm_all();
         assert_eq!(r.ok(), Some(Check::Blessed));
         assert!(!esp.join(TRIAL).exists());

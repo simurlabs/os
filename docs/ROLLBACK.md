@@ -90,6 +90,13 @@ your whole system (everything except `/home`, `/var/log` and the package
 cache) from the next boot. The current system is kept as the subvolume
 `@.broken-<time>`.
 
+The boot entries go with it: N's own kernel boots through the normal
+entry (no update fallback stays the default), and on Limine the entries'
+command lines follow N's own records. A display fallback (`nomodeset`) or
+a driver's kernel arguments that Simurvan added after N are taken out,
+and the ones N's records want are put back. Parameters you set yourself
+stay as they are.
+
 ## The layout it needs
 
 ```text
