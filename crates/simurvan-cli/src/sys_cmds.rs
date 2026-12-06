@@ -362,7 +362,7 @@ pub fn boot_config() -> ExitCode {
     }
     let scratch = "/run/simurvan/esp";
     match simurvan_system::limine::refresh_config(&m, scratch) {
-        Ok(changed) => {
+        Ok(simurvan_system::limine::Refresh { changed, unread }) => {
             let others = simurvan_system::limine::read_config(&m)
                 .map(|c| {
                     c.chains
@@ -380,6 +380,14 @@ pub fn boot_config() -> ExitCode {
                 "{} Limine's menu: {what}.",
                 if changed { "Rewrote" } else { "Unchanged:" }
             );
+            // Left out, never a stop (ADR 0023), but never kept quiet
+            // either (ADR 0062 decision 5): a system on them is not in
+            // the menu.
+            for u in &unread {
+                eprintln!(
+                    "warning: EFI partition {u} could not be looked into: a system on it is not in Limine's menu"
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(e) => fail(&e),

@@ -2244,7 +2244,7 @@ fn install_steps<E: Exec>(
     // Other systems on the machine (ADR 0023), looked for once, here: the
     // hardware clock follows Windows (ADR 0062) and step 10 puts them all
     // in Limine's menu. One that cannot be looked into is left out, never
-    // a reason to stop.
+    // a reason to stop, and said (ADR 0062 decision 5).
     let own = m
         .exec
         .output("blkid", &["-s", "PARTUUID", "-o", "value", &esp])
@@ -2252,7 +2252,7 @@ fn install_steps<E: Exec>(
         .ok()
         .filter(|s| !s.is_empty());
     let scratch = format!("{}/esp", env.work.to_string_lossy());
-    let others = limine::other_systems(m, own.as_deref(), &scratch).unwrap_or_default();
+    let others = other_systems(m, own.as_deref(), &scratch, progress);
     hardware_clock(
         m,
         env,
@@ -2769,6 +2769,43 @@ fn install_steps<E: Exec>(
 /// UTC otherwise, which needs no change at daylight saving. `/etc/adjtime`
 /// says which, for `hwclock` and for systemd, which keeps the clock in
 /// that scale from then on.
+/// The other systems on the machine for step 7 (ADR 0023, ADR 0062): what
+/// [`limine::other_systems`] found. A search that fails, or an EFI partition
+/// it could not look into, leaves those systems out as before (never a
+/// stop), and the install says so in a note (ADR 0062 decision 5): what
+/// failed and why, that the hardware clock stays on UTC unless a Windows
+/// was found elsewhere, and that the boot menu lacks them.
+fn other_systems<E: Exec>(
+    m: &Machine<E>,
+    own: Option<&str>,
+    scratch: &str,
+    progress: &mut dyn FnMut(Event),
+) -> Vec<limine::Chain> {
+    match limine::other_systems(m, own, scratch) {
+        Ok(found) => {
+            if !found.unread.is_empty() {
+                let clock = if found.chains.iter().any(limine::Chain::is_windows) {
+                    ""
+                } else {
+                    ", and a Windows on them did not set the hardware clock to local time: it stays on UTC"
+                };
+                progress(Event::Note(format!(
+                    "EFI partitions that could not be looked into for other systems: {}; a system on them is not in the boot menu{clock}",
+                    found.unread.join(", ")
+                )));
+            }
+            found.chains
+        }
+        Err(e) => {
+            progress(Event::Note(format!(
+                "the search for other systems on this machine failed ({}): none is in the boot menu, and the hardware clock stays on UTC as with no Windows; if Windows is on this machine, run `timedatectl set-local-rtc 1` and `simurvan boot config` in Simurvan",
+                first_line(&e.to_string())
+            )));
+            Vec::new()
+        }
+    }
+}
+
 fn hardware_clock<E: Exec>(
     m: &Machine<E>,
     env: &Env,
@@ -5489,6 +5526,94 @@ mod install_tests {
             !events
                 .iter()
                 .any(|e| matches!(e, Event::Note(n) if n.contains("local time"))),
+            "{events:?}"
+        );
+    }
+
+    /// The Limine config the whole install wrote under `t`.
+    fn installed_config(t: &Path) -> Option<simurvan_system::limine::Config> {
+        let tm = Machine {
+            root: t.join("mnt"),
+            exec: Script::default(),
+        };
+        simurvan_system::limine::read_config(&tm).ok()
+    }
+
+    /// Audit IM-03, ADR 0062 decision 5: a search for other systems that
+    /// fails is no "no Windows here" kept to itself. The clock stays on
+    /// UTC and the menu holds Simurvan alone, as before, and the install
+    /// says so, with why and what puts it right.
+    #[test]
+    fn a_failed_search_for_other_systems_is_said_with_the_clock_on_utc() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script_with(
+            mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1").fail(
+                "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
+                "lsblk: failed to access sysfs directory: /sys/dev/block",
+            ),
+        );
+        let (r, seen, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            seen.iter()
+                .any(|c| c == "arch-chroot /mnt hwclock --systohc --utc"),
+            "{seen:?}"
+        );
+        let adjtime = std::fs::read_to_string(t.path().join("mnt/etc/adjtime")).unwrap_or_default();
+        assert_eq!(adjtime, "0.0 0 0.0\n0\nUTC\n");
+        assert!(
+            installed_config(t.path()).is_some_and(|c| c.chains.is_empty()),
+            "{:?}",
+            installed_config(t.path())
+        );
+        let note = events.iter().find_map(|e| match e {
+            Event::Note(n) if n.contains("search for other systems") => Some(n.as_str()),
+            _ => None,
+        });
+        assert!(
+            note.is_some_and(|n| n.contains("failed")
+                && n.contains("failed to access sysfs directory")
+                && n.contains("UTC")
+                && n.contains("boot menu")
+                && n.contains("timedatectl set-local-rtc 1")
+                && n.contains("simurvan boot config")),
+            "{events:?}"
+        );
+    }
+
+    /// Audit IM-03, ADR 0062 decision 5: an EFI partition that cannot be
+    /// mounted for the look is still left out, and the install names it:
+    /// a Windows on it is neither in the menu nor sets the clock.
+    #[test]
+    fn an_efi_partition_that_cannot_be_looked_into_is_named() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script_with(
+            mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1").fail(
+                "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1",
+                "mount: /tmp/simurvan-install/esp/1: wrong fs type, bad option, bad superblock on /dev/vdb1",
+            ),
+        );
+        let (r, seen, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            seen.iter()
+                .any(|c| c == "arch-chroot /mnt hwclock --systohc --utc"),
+            "{seen:?}"
+        );
+        assert!(
+            installed_config(t.path()).is_some_and(|c| c.chains.is_empty()),
+            "{:?}",
+            installed_config(t.path())
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("could not be looked into")
+                    && n.contains("/dev/vdb1")
+                    && n.contains("bad superblock")
+                    && n.contains("boot menu")
+                    && n.contains("UTC"))),
             "{events:?}"
         );
     }

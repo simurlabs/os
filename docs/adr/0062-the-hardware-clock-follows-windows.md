@@ -49,6 +49,19 @@ work: `systemd-timesyncd` sets the clock from the network.
 4. **A failing `hwclock` is a note.** The install goes on; the note names
    `hwclock`, its message, and that the clock is set from the network once
    the new system is online.
+5. **A look that fails is said, never kept quiet.** The policy stays: a
+   search for other systems that fails (lsblk cannot list the partitions)
+   finds no Windows, so the RTC stays in UTC and Limine's menu holds
+   Simurvan alone; an EFI partition that cannot be mounted for the look is
+   left out. Neither is a stop. But a failed search is not "no Windows
+   here": the install writes a note with the error, that no other system
+   is in the boot menu, that the clock stays on UTC, and what puts both
+   right in Simurvan (`timedatectl set-local-rtc 1`, `simurvan boot
+   config`). Each partition not looked into is named in a note with
+   mount's error, saying that a system on it is not in the boot menu and,
+   when no Windows was found elsewhere, that a Windows on it did not set
+   the clock. `simurvan boot config` prints the same partitions as
+   warnings.
 
 ## Consequences
 
@@ -62,12 +75,21 @@ work: `systemd-timesyncd` sets the clock from the network.
   partition that cannot be looked into is still left out, never a stop.
 - `simurvan_system::limine::Chain::is_windows` tells Windows Boot Manager
   from any other loader by its path.
+- `simurvan_system::limine::other_systems` returns `Others` (the systems
+  and the partitions it could not look into); `refresh_config` returns
+  `Refresh` (whether it rewrote the config, and those partitions).
 - Tests (`steps.rs`): a whole install with Windows on another disk writes
   `LOCAL` and runs `hwclock --systohc --localtime` after the look; the same
   install without Windows writes `UTC` and runs `--utc`; a failing
   `hwclock` finishes the install with the note and `/etc/adjtime` written.
   (`limine.rs`): only Windows Boot Manager is Windows. The first and third
   fail on the code before this ADR.
+- Tests for decision 5 (`steps.rs`): a whole install whose lsblk fails
+  finishes with `UTC`, a menu without other systems and the note; one
+  whose other EFI partition will not mount names it in a note. Both fail
+  on the code before decision 5 (the notes were missing). (`limine.rs`):
+  `other_systems` and `refresh_config` name the partition they could not
+  mount.
 
 ## Rollback
 
