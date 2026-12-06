@@ -326,6 +326,25 @@ expect 0 "and says so when no package owns it" test "$(own "$img" var/lib/simurv
 expect 0 "make-image names each large file's package through it" grep -qF '"$(image_owner "$tgt" "$path")"' iso/make-image.sh
 }
 
+# SH-L4: make-image takes each of the ISO's own packages from PKGS. With
+# two builds of one there, `sort | tail -n1` took simurvan-0.9.0 over
+# simurvan-0.10.0 (lexical order) and the check after it checked the same
+# file. The image never guesses: exactly one build of each, or it stops.
+own_pkgs=$tmp/own-pkgs
+mkdir -p "$own_pkgs"
+: >"$own_pkgs/simurvan-0.9.0-1-x86_64.pkg.tar.zst"
+: >"$own_pkgs/simurvan-0.10.0-1-x86_64.pkg.tar.zst"
+: >"$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst"
+: >"$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst.sig"
+pick() { bash -c 'source iso/image-lib.sh && image_own_package "$1" "$2"' _ "$own_pkgs" "$1"; }
+expect 1 "SH-L4: two builds of simurvan: refused, never one picked by name" pick simurvan
+expect 0 "SH-L4: ... and it says which" bash -c 'source iso/image-lib.sh; image_own_package "$1" simurvan 2>&1 | grep -q "simurvan-0.9.0-1-x86_64.pkg.tar.zst"' _ "$own_pkgs"
+rm -f "$own_pkgs/simurvan-0.9.0-1-x86_64.pkg.tar.zst"
+expect 0 "SH-L4: one build: that one" test "$(pick simurvan 2>/dev/null)" = "$own_pkgs/simurvan-0.10.0-1-x86_64.pkg.tar.zst"
+expect 0 "SH-L4: simurvan-keyring is not simurvan, and its signature is not a package" test "$(pick simurvan-keyring 2>/dev/null)" = "$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst"
+expect 1 "SH-L4: none: refused" pick greetd
+expect 0 "SH-L4: make-image takes its packages through it" grep -qF 'f=$(image_own_package "$own" "$p")' iso/make-image.sh
+
 # SH-M4: the medium's signing key (for a release, the repository key)
 # never outlives a build that fails after importing it. iso/build.sh needs
 # root, archiso and minutes, so its own lines from the key's directory to
