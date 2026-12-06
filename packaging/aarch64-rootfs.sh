@@ -72,4 +72,10 @@ fi
 # -c: the cache above, not the target's; -G, -M: none of the host's keyring
 # or mirror list.
 pacstrap -C "$c/pacman.conf" -c -G -M "$ROOTFS" "$@"
+# The cache holds a second copy of every package the root was made from
+# (the copy itself is in $W/repo); nothing reads it again, and the runner's
+# disk is what the build after it runs out of (rustc: "No space left on
+# device", Packages (aarch64) on cbfddee2). The keyring and pacman.conf beside
+# it stay: build-aarch64.sh and the E2E still read them.
+rm -rf -- "$c/cache"
 say "root filesystem: $(du -sh -- "$ROOTFS" | cut -f1), from the pinned copy only${own:+ and [simurvan] from $own}"
