@@ -163,6 +163,10 @@ pub fn without_param(cmdline: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     #[test]
@@ -214,7 +218,12 @@ mod tests {
             .expect("record directory")
             .filter_map(Result::ok)
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.contains("simurvan-") && n.ends_with(".tmp"))
+            .filter(|n| {
+                n.contains(".simurvan-")
+                    && std::path::Path::new(n)
+                        .extension()
+                        .is_some_and(|x| x == "tmp")
+            })
             .collect();
         assert!(left.is_empty(), "{left:?}");
     }
