@@ -44,6 +44,11 @@ case ${HYPR_MODE:-draws} in
         while :; do sleep 0.1; done
         ;;
     quiet) exit 0 ;;
+    # A GPU with no OpenGL ES 3.0: Hyprland's own assertion (0.57.2).
+    gles)
+        echo '[CRITICAL] Critical error thrown: EGL: failed to create a context with either GLES3.2 or 3.0'
+        exit 134
+        ;;
 esac
 S
 cat >"$bin/hyprctl" <<'S'
@@ -102,7 +107,7 @@ run() { # run [VAR=value...]: the launcher with the stand-ins
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" XDG_RUNTIME_DIR="$work/run" HOME=/ \
         SIMURVAN_SYS="$work/sys" SIMURVAN_GREETER_LIB="$work/lib" SIMURVAN_JOURNAL=journal \
         SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" SIMURVAN_LOGIN_FALLBACK_CMD="$bin/login-fallback" \
-        SIMURVAN_LOGIN_RUN="$work/login" SIMURVAN_E2E_DIR="$work/e2e" SIMURVAN_GREETER_WAIT=2 "$@" bash "$GREETER" \
+        SIMURVAN_LOGIN_RUN="$work/login" SIMURVAN_E2E_DIR="$work/e2e" SIMURVAN_GREETER_WAIT=2 SIMURVAN_GREETER_CARD_WAIT=1 "$@" bash "$GREETER" \
         >"$work/stdout" 2>"$work/stderr"
 }
 gpu() { # gpu DRIVER VENDOR DEVICE: card0 of the fake machine
@@ -219,6 +224,48 @@ mkdir -p "$work/e2e" && : >"$work/e2e/greeter-hangs"
 timeout 3 bash -c "$(declare -f run); work=$work bin=$bin GREETER=$GREETER run" >/dev/null 2>&1
 check "a hanging greeter (test switch): it hangs, nothing recorded, no Hyprland" \
     test $? -eq 124 -a ! -e "$work/login/state" -a ! -e "$work/hyprland-args"
+rm -rf -- "${work:?}/e2e"
+
+# ADR 0052: the display causes, and a GPU driver that binds late.
+gpu virtio-pci 0x1af4 0x1050
+rm -rf -- "${work:?}/lib"
+run HYPR_MODE=gles
+check "no OpenGL ES 3.0: the text login" text_login
+check "Hyprland's words are kept for it" grep -qF 'failed to create a context with either GLES3.2 or 3.0' "$work/run/simurvan-greeter/hyprland.log"
+check "and still go to the journal" grep -qF 'simurvan-greeter-hyprland: [CRITICAL] Critical error thrown: EGL: failed to create a context' "$work/journal"
+check "recorded with its display cause" state "login=text reason=Hyprland exited with 134 cause=gles-below-3 gpu=virtio-pci 0x1af4:0x1050 "
+check "the screen says what the next start does" grep -qxF "This GPU cannot draw the desktop: it has no OpenGL ES 3.0. From the next" "$work/stderr"
+check "the journal names the cause" grep -q 'could not start (Hyprland exited with 134), display cause: gles-below-3; text login' "$work/journal"
+run HYPR_RC=3
+check "an ordinary failure has no display cause" state "login=text reason=Hyprland exited with 3 gpu=virtio-pci 0x1af4:0x1050 "
+check "and no word on the next start" bash -c '! grep -q "basic mode" "$1/stderr"' _ "$work"
+
+rm -rf -- "$work/sys" && mkdir -p "$work/sys/class/drm"
+t0=$SECONDS
+run
+check "no display device: the text login after the card wait" text_login
+check "within it ($((SECONDS - t0)) s)" test $((SECONDS - t0)) -le 4
+check "Hyprland was never started" test ! -e "$work/hyprland-args"
+check "recorded: no display" state "login=text reason=no display device (no DRM card) after 1 s cause=no-display gpu=none "
+check "the screen says what the next start does" grep -qxF "The GPU's driver left no picture on this screen. From the next start the" "$work/stderr"
+
+# The card comes 1 s late (a driver that binds late): the login screen.
+( sleep 1; mkdir -p "$work/sys/class/drm/card0/device" ) &
+run SIMURVAN_GREETER_CARD_WAIT=5
+wait
+check "a late display device: the graphical login" no_text_login
+check "the journal says it waited" grep -q 'simurvan-greeter: no display device yet (no DRM card): waiting up to 5 s' "$work/journal"
+check "and that it came" grep -q 'simurvan-greeter: a display device appeared' "$work/journal"
+
+# The E2E's switch: OpenGL ES 2.0 for the greeter's Hyprland, never on
+# the firmware's framebuffer.
+mkdir -p "$work/e2e" && : >"$work/e2e/gles2-only"
+gpu bochs-drm 0x1234 0x1111
+run
+check "gles2-only: Hyprland gets Mesa's override" in_env MESA_GLES_VERSION_OVERRIDE=2.0
+gpu simple-framebuffer "" ""
+run
+check "gles2-only on the firmware's framebuffer: no override" no_env MESA_GLES_VERSION_OVERRIDE
 rm -rf -- "${work:?}/e2e"
 
 rm "$bin/qs"

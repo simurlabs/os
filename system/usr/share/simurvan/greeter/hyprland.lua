@@ -42,6 +42,13 @@ hl.config({
         -- start-hyprland restarting it; no banner about that on the login.
         disable_watchdog_warning = true,
     },
+    -- Hyprland's own words to its stdout (the journal, and the log the
+    -- greeter reads for a display cause, ADR 0052). Hyprland stops them
+    -- once this config is read unless both are set (debug:disable_logs and
+    -- debug:enable_stdout_logs, Logger.cpp of 0.57.2): its assertion that
+    -- the GPU has no OpenGL ES 3.0 comes after, and was lost (gles2 probe,
+    -- ISO E2E run 47585379790).
+    debug = { disable_logs = false, enable_stdout_logs = true },
 })
 
 local layers = require("/usr/share/simurvan/hypr/layers")

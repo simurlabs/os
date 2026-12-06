@@ -1,0 +1,19 @@
+# The display fallback (ADR 0052), started by the login's safety net
+# (bin/login-fallback: the watch, or the text login) when the login screen
+# failed at this boot for a display cause: no picture at all (the GPU's
+# driver took the firmware's framebuffer and failed) or a GPU with no
+# OpenGL ES 3.0. `simurvan machine display-fallback` keeps the GPU's driver
+# off the display from the next boot (nomodeset on every Limine entry,
+# through simurvan update --state-only: its snapshot pair and undo), so the
+# firmware's framebuffer shows the login screen, drawn by the CPU. With no
+# picture at this boot it restarts the machine into that, when nobody is
+# logged in. `sudo simurvan machine display-retry` tries the driver again.
+# Never part of a boot's jobs: started on its own, at most once a boot.
+[Unit]
+Description=Simurvan display fallback: the firmware's framebuffer from the next boot
+After=greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/simurvan/bin/login-fallback display
+TimeoutStartSec=600

@@ -6,6 +6,7 @@
 
 use crate::{EXIT_FAILED, EXIT_IO};
 use serde::Deserialize;
+use simurvan_system::display;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -491,6 +492,195 @@ pub fn detect(root: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The PCI display controllers (class `0x03xxxx`), each as
+/// "DRIVER VENDOR:DEVICE" ("no driver" when none is bound): what a display
+/// fallback names when no DRM card is left to name (ADR 0052).
+pub fn pci_displays(sys: &Path) -> Vec<String> {
+    let dir = sys.join("bus/pci/devices");
+    let mut out = Vec::new();
+    for name in entries(&dir) {
+        let dev = dir.join(&name);
+        let read = |f: &str| {
+            std::fs::read_to_string(dev.join(f))
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        };
+        if !read("class").starts_with("0x03") {
+            continue;
+        }
+        let driver = std::fs::read_link(dev.join("driver"))
+            .ok()
+            .and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "no driver".into());
+        out.push(format!("{driver} {}:{}", read("vendor"), read("device")));
+    }
+    out
+}
+
+/// Whether anything can show a picture: a DRM card or an fbdev
+/// framebuffer (`/sys/class/graphics/fb0`, `fb1`, …; never `fbcon`, the
+/// console's own device, which is always there).
+pub fn has_display(sys: &Path) -> bool {
+    !gpus(sys).is_empty()
+        || entries(&sys.join("class/graphics")).iter().any(|n| {
+            n.strip_prefix("fb")
+                .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+        })
+}
+
+/// Why the display fallback is not for this machine now, if it is not
+/// (ADR 0052). `running` is the kernel's command line. Only a failure the
+/// fallback can mend: on the firmware's framebuffer already there is
+/// nothing left to keep off; with a picture there is no display missing;
+/// with no display controller at all, keeping a driver off gives nothing.
+pub fn display_refusal(sys: &Path, cause: display::Cause, running: &str) -> Option<String> {
+    if display::has_param(running) {
+        return Some(format!(
+            "this boot is on the firmware's framebuffer already ({}): there is no driver left to keep off",
+            display::PARAM
+        ));
+    }
+    match cause {
+        display::Cause::NoDisplay => {
+            if has_display(sys) {
+                return Some(
+                    "a display is there (a DRM card or a framebuffer): nothing to mend".into(),
+                );
+            }
+            if pci_displays(sys).is_empty() {
+                return Some(
+                    "no display controller on the PCI bus: keeping a driver off gives no picture"
+                        .into(),
+                );
+            }
+        }
+        display::Cause::GlesBelow3 => {
+            let g = gpus(sys);
+            if g.is_empty() {
+                return Some("no DRM card: no GPU driver to keep off".into());
+            }
+            if g.iter().all(|c| c.driver == "simple-framebuffer") {
+                return Some("every card is the firmware's framebuffer already".into());
+            }
+        }
+    }
+    None
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// `simurvan machine display-fallback --cause CAUSE` (ADR 0052): run by
+/// /usr/share/simurvan/bin/login-fallback after the login screen failed at
+/// this boot for a display cause. Records the fallback and applies it with
+/// `simurvan update --state-only` (its snapshot pair and undo): every
+/// Limine entry gets `nomodeset`, so from the next boot the firmware's
+/// framebuffer shows the login screen, drawn by the CPU.
+pub fn display_fallback(root: &Path, cause: &str) -> ExitCode {
+    let Some(cause) = display::Cause::parse(cause) else {
+        eprintln!("error: the cause is no-display or gles-below-3, not '{cause}'");
+        return ExitCode::from(crate::EXIT_USAGE);
+    };
+    let m = simurvan_system::Machine {
+        root: root.to_owned(),
+        exec: simurvan_system::System,
+    };
+    if !m.is_root() {
+        eprintln!("error: needs root");
+        return ExitCode::from(EXIT_FAILED);
+    }
+    let sys = root.join("sys");
+    let running = std::fs::read_to_string(root.join("proc/cmdline")).unwrap_or_default();
+    if let Some(why) = display_refusal(&sys, cause, &running) {
+        println!("display fallback: not for this boot: {why}");
+        return ExitCode::from(EXIT_FAILED);
+    }
+    if !simurvan_system::limine::configured(&m) {
+        println!(
+            "display fallback: not booted by Limine; add {} to the kernel's command line yourself",
+            display::PARAM
+        );
+        return ExitCode::from(EXIT_FAILED);
+    }
+    let mut gpu: Vec<String> = gpus(&sys)
+        .iter()
+        .map(|g| format!("{} {}", g.driver, g.vendor))
+        .collect();
+    if gpu.is_empty() {
+        gpu = pci_displays(&sys);
+    }
+    let rec = display::Record {
+        want: display::Want::Fallback,
+        cause,
+        gpu: if gpu.is_empty() {
+            "unknown".into()
+        } else {
+            gpu.join(", ")
+        },
+        since: now_secs(),
+        added: display::read(&m).is_some_and(|r| r.added),
+    };
+    if let Err(e) = display::write(&m, &rec) {
+        eprintln!("error: {e}");
+        return ExitCode::from(EXIT_IO);
+    }
+    println!(
+        "display fallback: {} (GPU: {}); from the next boot the GPU's driver is kept off the display ({}) and the firmware's framebuffer shows the login, drawn by the CPU",
+        cause.says(),
+        rec.gpu,
+        display::PARAM
+    );
+    crate::sys_cmds::update(false, true, None, Vec::new(), true)
+}
+
+/// `simurvan machine display-retry`: the GPU's driver again from the next
+/// boot. `nomodeset` comes out of the entries (only when Simurvan put it
+/// there) through `simurvan update --state-only`, and the record goes.
+/// Should the login screen fail again, the fallback comes back by itself.
+pub fn display_retry() -> ExitCode {
+    let m = simurvan_system::Machine::system();
+    if !m.is_root() {
+        eprintln!("error: needs root (sudo simurvan machine display-retry)");
+        return ExitCode::from(EXIT_FAILED);
+    }
+    let Some(mut rec) = display::read(&m) else {
+        println!("No display fallback is recorded: the GPU's driver is in use.");
+        return ExitCode::SUCCESS;
+    };
+    if !rec.added {
+        if let Err(e) = display::remove(&m) {
+            eprintln!("error: {e}");
+            return ExitCode::from(EXIT_IO);
+        }
+        println!(
+            "{} was on the boot entries before Simurvan's fallback: it is yours and is kept (/boot/limine.conf).",
+            display::PARAM
+        );
+        return ExitCode::SUCCESS;
+    }
+    rec.want = display::Want::Driver;
+    if let Err(e) = display::write(&m, &rec) {
+        eprintln!("error: {e}");
+        return ExitCode::from(EXIT_IO);
+    }
+    let code = crate::sys_cmds::update(false, true, None, Vec::new(), true);
+    if code == ExitCode::SUCCESS {
+        if let Err(e) = display::remove(&m) {
+            eprintln!("error: {e}");
+            return ExitCode::from(EXIT_IO);
+        }
+        println!(
+            "The GPU's driver is tried again from the next boot ({} taken out). Should the login screen fail again, the fallback comes back by itself.",
+            display::PARAM
+        );
+    }
+    code
+}
+
 /// A screen as `hyprctl -j monitors` lists it.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -739,6 +929,67 @@ mod tests {
                 std::fs::write(d.join("edid"), e).unwrap();
             }
         }
+    }
+
+    fn pci_display(t: &Path, slot: &str, ids: (&str, &str), driver: Option<&str>) {
+        let dev = t.join(format!("sys/bus/pci/devices/{slot}"));
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::write(dev.join("class"), "0x030000\n").unwrap();
+        std::fs::write(dev.join("vendor"), format!("{}\n", ids.0)).unwrap();
+        std::fs::write(dev.join("device"), format!("{}\n", ids.1)).unwrap();
+        if let Some(d) = driver {
+            let drv = t.join(format!("sys/bus/pci/drivers/{d}"));
+            std::fs::create_dir_all(&drv).unwrap();
+            std::os::unix::fs::symlink(&drv, dev.join("driver")).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_display_fallback_is_only_for_what_it_mends() {
+        use simurvan_system::display::Cause::{GlesBelow3, NoDisplay};
+        let t = tempfile::tempdir().unwrap();
+        let sys = t.path().join("sys");
+        // A NIC is not a display controller.
+        let nic = sys.join("bus/pci/devices/0000:00:03.0");
+        std::fs::create_dir_all(&nic).unwrap();
+        std::fs::write(nic.join("class"), "0x020000\n").unwrap();
+        let none = display_refusal(&sys, NoDisplay, "quiet");
+        assert!(none.is_some_and(|w| w.contains("no display controller")));
+        // QEMU's VMware SVGA once vmwgfx refused it: no card, no fb.
+        pci_display(t.path(), "0000:00:02.0", ("0x15ad", "0x0405"), None);
+        assert_eq!(
+            pci_displays(&sys),
+            vec!["no driver 0x15ad:0x0405".to_owned()]
+        );
+        assert_eq!(display_refusal(&sys, NoDisplay, "root=x quiet"), None);
+        assert!(
+            display_refusal(&sys, NoDisplay, "root=x nomodeset")
+                .is_some_and(|w| w.contains("already"))
+        );
+        assert!(
+            display_refusal(&sys, GlesBelow3, "quiet").is_some_and(|w| w.contains("no DRM card"))
+        );
+        // fbcon (the console's device) is always there: not a picture.
+        std::fs::create_dir_all(sys.join("class/graphics/fbcon")).unwrap();
+        assert_eq!(display_refusal(&sys, NoDisplay, "quiet"), None);
+        // An fbdev framebuffer shows the text login: nothing missing.
+        std::fs::create_dir_all(sys.join("class/graphics/fb0")).unwrap();
+        assert!(
+            display_refusal(&sys, NoDisplay, "quiet")
+                .is_some_and(|w| w.contains("a display is there"))
+        );
+        std::fs::remove_dir_all(sys.join("class/graphics/fb0")).unwrap();
+        // A GPU whose driver gives no OpenGL ES 3.0 (GMA 4500).
+        fake_sys(t.path(), "card0", "i915", "0x8086", &[]);
+        assert_eq!(display_refusal(&sys, GlesBelow3, "quiet"), None);
+        assert!(display_refusal(&sys, NoDisplay, "quiet").is_some());
+        // On the firmware's framebuffer already: nothing left to keep off.
+        let u = tempfile::tempdir().unwrap();
+        fake_sys(u.path(), "card0", "simple-framebuffer", "", &[]);
+        let usys = u.path().join("sys");
+        assert!(
+            display_refusal(&usys, GlesBelow3, "quiet").is_some_and(|w| w.contains("firmware"))
+        );
     }
 
     #[test]

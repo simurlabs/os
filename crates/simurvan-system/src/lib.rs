@@ -24,6 +24,7 @@
 //! [`Machine`]'s root, so the whole flow is tested without a real machine.
 
 pub mod boot;
+pub mod display;
 pub mod exec;
 pub mod fallback;
 pub mod gpu;

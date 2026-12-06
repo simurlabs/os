@@ -10,7 +10,10 @@
 //!   ADR 0050): with the GPU, or in software where Mesa has no 3D driver
 //!   for the card (QEMU's displays, the firmware's framebuffer);
 //! - the login at this boot (`/run/simurvan/login/state`, ADR 0050): a
-//!   text login that took the place of the graphical one, and why.
+//!   text login that took the place of the graphical one, and why;
+//! - the display fallback (`/var/lib/simurvan/display-fallback`, ADR 0052):
+//!   the GPU's driver kept off the display after the login screen failed,
+//!   the firmware's framebuffer drawn by the CPU instead.
 //!
 //! What a watchdog found is a warning: the machine works, but not the way
 //! it should with its GPU.
@@ -71,6 +74,27 @@ fn field<'a>(text: &'a str, key: &str) -> &'a str {
         .unwrap_or("?")
 }
 
+/// ADR 0052: the GPU's driver kept off the display after the login screen
+/// failed. A working machine, but not the way it should be with its GPU.
+fn display_fallback(host: &Host, found: &mut Vec<String>, hints: &mut Vec<String>) {
+    if let Some(rec) = host
+        .read(simurvan_system::display::RECORD)
+        .as_deref()
+        .and_then(simurvan_system::display::Record::parse)
+        && rec.want == simurvan_system::display::Want::Fallback
+    {
+        found.push(format!(
+            "the GPU's driver is kept off the display ({}): {} when the login screen failed (GPU: {}); the firmware's framebuffer shows the desktop, drawn by the CPU",
+            simurvan_system::display::PARAM,
+            rec.cause.says(),
+            rec.gpu
+        ));
+        hints.push(format!(
+            "sudo simurvan machine display-retry tries the driver again at the next start (should it fail again, the fallback comes back by itself); please report it at {REPORT_URL} with this output"
+        ));
+    }
+}
+
 pub(crate) fn check(host: &Host) -> CheckResult {
     let mut found: Vec<String> = Vec::new();
     let mut hints: Vec<String> = Vec::new();
@@ -119,6 +143,8 @@ pub(crate) fn check(host: &Host) -> CheckResult {
             "journalctl -b -t simurvan-greeter -t simurvan-login says why; please report it at {REPORT_URL} with this output"
         ));
     }
+
+    display_fallback(host, &mut found, &mut hints);
 
     if let Some(path) = shell_state(host.config_path.as_deref())
         && let Ok(text) = std::fs::read_to_string(&path)
@@ -188,6 +214,34 @@ mod tests {
             path_dirs: vec![],
             config_path: Some(root.join("home/u/.config/simurvan/system.toml")),
         }
+    }
+
+    #[test]
+    fn the_display_fallback_warns_and_says_how_to_retry() {
+        let t = tempfile::tempdir().expect("tmp");
+        write(
+            t.path(),
+            "var/lib/simurvan/display-fallback",
+            "# Written\nwant\tfallback\ncause\tgles-below-3\ngpu\ti915 0x8086\nsince\t1\nadded\tyes\n",
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(
+            r.summary.contains("the GPU's driver is kept off the display (nomodeset): the GPU has no OpenGL ES 3.0, which the desktop needs when the login screen failed (GPU: i915 0x8086)"),
+            "{r}"
+        );
+        assert!(
+            r.hint.contains("sudo simurvan machine display-retry"),
+            "{r}"
+        );
+        assert!(r.hint.contains(REPORT_URL), "{r}");
+        // After a retry the record asks for the driver: nothing to warn.
+        write(
+            t.path(),
+            "var/lib/simurvan/display-fallback",
+            "want\tdriver\ncause\tno-display\n",
+        );
+        assert_eq!(check(&host(t.path())).status, Status::Pass);
     }
 
     #[test]

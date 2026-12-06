@@ -14,7 +14,7 @@
 //! (in the update's own directory, which snapper leaves alone) and written
 //! back by the update's undo ([`restore_config`]).
 
-use crate::{Error, Exec, Machine, gpu, hardware_rows, io_err, limine};
+use crate::{Error, Exec, Machine, display, gpu, hardware_rows, io_err, limine};
 
 /// Kernel parameters every Simurvan boot entry carries, added to the
 /// entries of machines installed before them. The installer writes them
@@ -187,7 +187,94 @@ pub fn check<E: Exec>(m: &Machine<E>) -> Vec<Report> {
             name: "fallback",
             status: fallback_status(m),
         },
+        Report {
+            name: "display",
+            status: display_status(m),
+        },
     ]
+}
+
+/// The display fallback (ADR 0052, [`display::RECORD`]): every entry has
+/// [`display::PARAM`] while the record wants it; after a retry, the entries
+/// lose it again when Simurvan put it there. No record: nothing to hold.
+fn display_status<E: Exec>(m: &Machine<E>) -> Status {
+    let Some(rec) = display::read(m) else {
+        return Status::Holds;
+    };
+    if !limine::configured(m) {
+        return Status::Kept("not booted by Limine".into());
+    }
+    let config = match limine::read_config(m) {
+        Ok(c) => c,
+        Err(e) => return Status::Differs(format!("the Limine config cannot be read: {e}")),
+    };
+    let running = std::fs::read_to_string(m.path("/proc/cmdline")).unwrap_or_default();
+    let with = config
+        .entries
+        .iter()
+        .filter(|e| display::has_param(&e.cmdline))
+        .count();
+    match rec.want {
+        display::Want::Fallback => {
+            if with < config.entries.len() {
+                Status::Differs(format!(
+                    "{}: the GPU's driver is kept off the display ({}) from the next boot",
+                    rec.cause.says(),
+                    display::PARAM
+                ))
+            } else if !display::has_param(&running) {
+                Status::Reboot(format!("{} after the next boot", display::PARAM))
+            } else {
+                Status::Holds
+            }
+        }
+        display::Want::Driver if rec.added && with > 0 => Status::Differs(format!(
+            "the GPU's driver is tried again from the next boot ({} taken out)",
+            display::PARAM
+        )),
+        display::Want::Driver if display::has_param(&running) && rec.added => {
+            Status::Reboot("the GPU's driver after the next boot".into())
+        }
+        display::Want::Driver => Status::Holds,
+    }
+}
+
+/// Make the display fact true: [`display::PARAM`] on every entry (and the
+/// record says Simurvan put it there when no entry had it), or, after a
+/// retry, taken out of every entry and the record removed.
+fn converge_display<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    let Some(mut rec) = display::read(m) else {
+        return Ok(());
+    };
+    let now = limine::read_config(m)?;
+    let mut next = now.clone();
+    match rec.want {
+        display::Want::Fallback => {
+            let none_had = !now.entries.iter().any(|e| display::has_param(&e.cmdline));
+            for e in &mut next.entries {
+                if !display::has_param(&e.cmdline) {
+                    e.cmdline.push(' ');
+                    e.cmdline.push_str(display::PARAM);
+                }
+            }
+            if none_had && next != now {
+                rec.added = true;
+                display::write(m, &rec)?;
+            }
+        }
+        display::Want::Driver => {
+            if rec.added {
+                for e in &mut next.entries {
+                    e.cmdline = display::without_param(&e.cmdline);
+                }
+            }
+        }
+    }
+    if next != now {
+        keep_config_before(m)?;
+        limine::write_config(m, &next)?;
+    }
+    Ok(())
 }
 
 /// The parameters of [`CMDLINE_PARAMS`] `cmdline` lacks, leaving out those
@@ -526,6 +613,7 @@ pub fn converge<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
             "modprobe" => converge_modprobe(m)?,
             "services" => converge_services(m)?,
             "fallback" => converge_fallback(m)?,
+            "display" => converge_display(m)?,
             _ => continue,
         }
         done.push(format!("{}: {why}, now set", r.name));
@@ -1100,6 +1188,68 @@ mod tests {
         std::fs::create_dir_all(r.join("sys/bus/pci/devices")).ok()?;
         std::os::unix::fs::symlink(&dev, r.join("sys/bus/pci/devices/0000:00:01.0")).ok()?;
         Some(t)
+    }
+
+    fn display_record(m: &Machine<Script>, want: display::Want, added: bool) {
+        let rec = display::Record {
+            want,
+            cause: display::Cause::GlesBelow3,
+            gpu: "i915 0x8086".into(),
+            since: 1,
+            added,
+        };
+        assert!(display::write(m, &rec).is_ok(), "record written");
+    }
+
+    #[test]
+    fn the_display_fallback_is_put_on_every_entry_and_taken_out_again() {
+        let full = full_cmdline();
+        let t = setup(&full, &full, true);
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let m = machine(t.path(), Script::default());
+        assert_eq!(status(&m, "display"), Some(Status::Holds), "no record");
+        display_record(&m, display::Want::Fallback, false);
+        assert!(
+            matches!(status(&m, "display"), Some(Status::Differs(w)) if w.contains("OpenGL ES 3.0") && w.contains("nomodeset"))
+        );
+        assert!(converge(&m).is_ok());
+        assert!(all_entries_have(&m, display::PARAM));
+        assert!(m.path(CONFIG_BEFORE).is_file(), "kept for the undo");
+        assert_eq!(display::read(&m).map(|r| r.added), Some(true));
+        assert!(matches!(status(&m, "display"), Some(Status::Reboot(_))));
+        let _ = std::fs::write(m.path("/proc/cmdline"), format!("{full} nomodeset\n"));
+        assert_eq!(status(&m, "display"), Some(Status::Holds));
+        assert_eq!(converge(&m).ok(), Some(Vec::new()), "twice changes nothing");
+
+        // display-retry: the driver again, the word taken out of every entry.
+        display_record(&m, display::Want::Driver, true);
+        assert!(matches!(status(&m, "display"), Some(Status::Differs(_))));
+        let _ = std::fs::remove_file(m.path(CONFIG_BEFORE));
+        assert!(converge(&m).is_ok());
+        let none = crate::limine::read_config(&m)
+            .is_ok_and(|c| c.entries.iter().all(|e| !display::has_param(&e.cmdline)));
+        assert!(none, "nomodeset taken out");
+        assert!(all_entries_have(&m, "fbcon=nodefer"), "the rest kept");
+        assert!(matches!(status(&m, "display"), Some(Status::Reboot(_))));
+        let _ = std::fs::write(m.path("/proc/cmdline"), format!("{full}\n"));
+        assert_eq!(status(&m, "display"), Some(Status::Holds));
+    }
+
+    #[test]
+    fn an_admins_nomodeset_is_never_taken_out() {
+        let full = format!("{} nomodeset", full_cmdline());
+        let t = setup(&full, &full, true);
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let m = machine(t.path(), Script::default());
+        display_record(&m, display::Want::Fallback, false);
+        assert_eq!(status(&m, "display"), Some(Status::Holds));
+        assert_eq!(display::read(&m).map(|r| r.added), Some(false));
+        display_record(&m, display::Want::Driver, false);
+        assert_eq!(status(&m, "display"), Some(Status::Holds));
+        assert!(converge(&m).is_ok());
+        assert!(all_entries_have(&m, display::PARAM));
     }
 
     fn full_cmdline() -> String {

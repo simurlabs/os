@@ -20,13 +20,30 @@
 #             QEMU allows: the device is there, vmwgfx refused it, the
 #             machine layer claims no vmwgfx quirk, and the greeter, whose
 #             Hyprland cannot start, gives the text login with its journal
-#             line. Boot 2, on the standard VGA, has the software set in a
+#             line. With no picture at all, the display fallback (ADR 0052)
+#             puts nomodeset on the next boot's entries and restarts the
+#             machine by itself (its restart held by a test-only file until
+#             this boot's checks are done). Boot 2, on the same VMware SVGA
+#             with nomodeset: vmwgfx stays off, simpledrm drives OVMF's
+#             framebuffer and the greeter draws (judged); doctor says so;
+#             `simurvan machine display-retry` takes nomodeset out again.
+#             Boot 3, on the standard VGA, has the software set in a
 #             client.env of the person's own (the file vmwgfx would get from
 #             `simurvan machine detect`, minus its first line): the greeter's
 #             qs, the shell and Nautilus (Super+E, then D-Bus activation)
 #             draw in software, neither Hyprland does, the greeter's pixels
 #             are judged, doctor says so. That vmwgfx yields this file is
 #             proven by the Rust tests on a vmwgfx sysfs.
+#
+#   gles2     a GPU with no OpenGL ES 3.0 (ADR 0052), on QEMU's standard VGA:
+#             a test-only file gives the greeter's Hyprland Mesa's own
+#             MESA_GLES_VERSION_OVERRIDE=2.0, whose EGL then refuses a 3.0
+#             context as a GLES 2 driver does, except on the firmware's
+#             framebuffer. Boot 1: Hyprland says so and ends, the greeter's
+#             text login says what the next start does (judged), the
+#             display fallback puts nomodeset on the next boot's entries.
+#             Boot 2: simpledrm, llvmpipe: the greeter draws, the password
+#             logs in, the desktop draws (judged), doctor says why.
 #
 #   login-fallback
 #             the login's safety net (ADR 0050), on QEMU's standard VGA.
@@ -73,13 +90,13 @@ WORK=${2:?work dir}
 shift 2
 CASES=("$@")
 MATRIX=(std virtio-vga virtio-gpu-pci qxl-vga bochs-display ramfb)
-SPECIAL=(watchdog vmware login-fallback)
+SPECIAL=(watchdog vmware login-fallback gles2)
 ((${#CASES[@]})) || CASES=("${SPECIAL[@]}" "${MATRIX[@]}")
 # Each boot's display: QEMU's options, one boot per |.
 gpu_of() {
     case $1 in
-        watchdog | login-fallback) echo "-vga std|-vga std" ;;
-        vmware) echo "-vga none -device vmware-svga|-vga std" ;;
+        watchdog | login-fallback | gles2) echo "-vga std|-vga std" ;;
+        vmware) echo "-vga none -device vmware-svga|-vga none -device vmware-svga|-vga std" ;;
         std) echo "-vga std" ;;
         *) echo "-vga none -device $1" ;;
     esac
@@ -99,7 +116,7 @@ limit_of() { [[ " ${SPECIAL[*]} " == *" $1 "* ]] && echo "$BOOT_TIMEOUT" || echo
 limit_var_of() {
     case $1 in
         install) echo GPU_E2E_TIMEOUT ;;
-        vmware-* | watchdog-* | login-fallback-*) echo GPU_E2E_BOOT_TIMEOUT ;;
+        vmware-* | watchdog-* | login-fallback-* | gles2-*) echo GPU_E2E_BOOT_TIMEOUT ;;
         *) echo GPU_E2E_MATRIX_TIMEOUT ;;
     esac
 }
@@ -220,12 +237,20 @@ run_case() { # run_case CASE: its boots on its own layer; $WORK/result-CASE
     case $case in
         vmware)
             describe vmware-svga
+            judge greeter-vmware-fb check_greeter.py || ok=0
             judge greeter-client-env check_greeter.py || ok=0
             judge desktop-client-env check_desktop.py || ok=0
             # Boot 1's screen is described, not judged: vmwgfx took the
             # firmware's framebuffer before it refused the device, so no
-            # framebuffer is left for any text to show (ADR 0050, open).
-            outcome="fallback: vmwgfx refuses QEMU's device and leaves no framebuffer: the text login runs on a dark screen; boot 2 (standard VGA, the software set) drew"
+            # framebuffer is left for any text to show; boot 2 is the
+            # display fallback's (ADR 0052).
+            outcome="fallback: vmwgfx refuses QEMU's device and leaves no picture; the display fallback restarted into nomodeset and the greeter drew on the firmware's framebuffer; after the retry, boot 3 (standard VGA, the software set) drew"
+            ;;
+        gles2)
+            judge text-login-gles check_greeter.py --text-login || ok=0
+            judge greeter-gles check_greeter.py || ok=0
+            judge desktop-gles check_desktop.py || ok=0
+            outcome="fallback: no OpenGL ES 3.0 (Mesa's override): the text login said so; the next boot, nomodeset, drew the greeter and the desktop on the firmware's framebuffer"
             ;;
         login-fallback)
             judge text-login-greetd check_greeter.py --text-login || ok=0

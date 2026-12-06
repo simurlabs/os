@@ -566,6 +566,11 @@ login_screen() {
     grep -qx $'login\tgraphical' /run/simurvan/login/state && ! systemctl is-active --quiet simurvan-text-login.service &&
         pass "the login is recorded graphical; the login watch left tty1 alone" ||
         fail "login record" "$(cat /run/simurvan/login/state 2>&1); text login: $(systemctl is-active simurvan-text-login.service 2>&1)"
+    # ADR 0052: on a display that works, no display fallback, ever.
+    [[ ! -e /var/lib/simurvan/display-fallback && $(systemctl show simurvan-display-fallback.service -p ExecMainStartTimestampMonotonic --value) == 0 ]] &&
+        ! grep -qw nomodeset /proc/cmdline &&
+        pass "no display fallback on a display that works (no record, the unit never ran, no nomodeset)" ||
+        fail "display fallback" "$(cat /var/lib/simurvan/display-fallback 2>&1); $(journalctl -b --no-pager -t simurvan-login 2>&1 | tail -n 5); $(cat /proc/cmdline)"
     local gw
     gw=$(journalctl -b "_UID=$(id -u greeter)" -p warning --no-pager -q 2>&1 | grep -E 'xdg-desktop-portal|wireplumber|pipewire' || true)
     [[ -z $gw ]] && pass "the login screen started no portal and no sound server (nothing logged)" || fail "greeter services" "$gw"
