@@ -336,7 +336,40 @@ fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, 
         })
         .collect();
     found.sort();
-    found.pop().ok_or_else(|| Error::Step {
+    // Two builds on one medium (audit IL-10): the newer version by
+    // pacman's own order (`vercmp`), never the name that sorts last
+    // (`0.9` after `0.10`). One that cannot be compared stops the step.
+    let version = |p: &Path| {
+        let n = p.file_name()?.to_str()?.strip_prefix(prefix)?;
+        let (stem, _) = n.split_once(".pkg.tar.")?;
+        Some(stem.rsplit_once('-')?.0.to_owned())
+    };
+    let mut newest: Option<PathBuf> = None;
+    for p in found {
+        let Some(best) = &newest else {
+            newest = Some(p);
+            continue;
+        };
+        let order = version(&p)
+            .zip(version(best))
+            .and_then(|(a, b)| m.exec.output("vercmp", &[&a, &b]).ok())
+            .and_then(|o| o.trim().parse::<i32>().ok());
+        match order {
+            Some(c) if c > 0 => newest = Some(p),
+            Some(_) => {}
+            None => {
+                return Err(Error::Step {
+                    step: STEPS[9],
+                    message: format!(
+                        "this ISO carries two builds of {prefix}…, {} and {}, and their versions cannot be compared",
+                        best.display(),
+                        p.display()
+                    ),
+                });
+            }
+        }
+    }
+    newest.ok_or_else(|| Error::Step {
         step: STEPS[9],
         message: format!("the {prefix}… package is missing from this ISO"),
     })
@@ -3861,6 +3894,45 @@ mod install_tests {
         let r = stop_holders(&m, "/dev/vdb");
         assert!(r.is_ok(), "{r:?} {:?}", m.exec.seen());
         assert!(m.exec.calls.borrow().is_empty(), "{:?}", m.exec.seen());
+    }
+
+    /// Audit IL-10: of two builds on the medium the newer one, by
+    /// pacman's own version order, not the one whose name sorts last.
+    #[test]
+    fn of_two_builds_on_the_medium_the_newer_version_is_taken() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let dir = t.path().join("usr/local/share/simurvan/pkgs");
+        std::fs::create_dir_all(&dir).expect("pkgs");
+        for f in [
+            "simurvan-0.9.0-1-x86_64.pkg.tar.zst",
+            "simurvan-0.10.0-1-x86_64.pkg.tar.zst",
+            "simurvan-0.10.0-1-x86_64.pkg.tar.zst.sig",
+            "simurvan-keyring-20261128-1-any.pkg.tar.zst",
+        ] {
+            std::fs::write(dir.join(f), f).expect("pkg");
+        }
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default().ok("vercmp 0.9.0-1 0.10.0-1", "-1\n"),
+        };
+        let p = iso_pkg(&m, &Env::default(), "simurvan-");
+        assert_eq!(
+            p.as_ref()
+                .ok()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str()),
+            Some("simurvan-0.10.0-1-x86_64.pkg.tar.zst"),
+            "{p:?}"
+        );
+        // A comparison that cannot be made is a stop naming both, never a guess.
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default().fail("vercmp", "vercmp: not found"),
+        };
+        assert!(iso_pkg(&m, &Env::default(), "simurvan-").is_err_and(|e| {
+            let e = e.to_string();
+            e.contains("simurvan-0.9.0-1") && e.contains("simurvan-0.10.0-1")
+        }));
     }
 
     #[test]
