@@ -1,6 +1,6 @@
 # 0028. One home for Simurvan's files, three layers, sectioned config
 
-- Status: accepted
+- Status: accepted; decision 2 amended by [0060](0060-an-empty-machine-file-is-detections.md) (an empty machine file is detection's; doctor says empty)
 - Date: 2026-12-02
 
 ## Context
