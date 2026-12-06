@@ -1,6 +1,6 @@
 # 0042. The machine says what it needs
 
-- Status: accepted (2026-12-04, Saman: «میخوام از خود سخت افزار تشخیص بده و نصب کنه … فراتر بریم»)
+- Status: accepted (2026-12-04, Saman: «میخوام از خود سخت افزار تشخیص بده و نصب کنه … فراتر بریم»); report wording amended by [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) (the hardware report names the NVIDIA driver the plan gives)
 - Date: 2026-12-04
 - Supersedes: the Intel/AMD-only scope of [0005](0005-hardware-scope.md), for graphics drivers (decision 3)
 

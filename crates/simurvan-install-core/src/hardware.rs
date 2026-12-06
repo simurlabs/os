@@ -400,6 +400,9 @@ pub struct Extra {
     pub pci_ids: String,
     /// Each disk to report on, with `smartctl -H -j`'s output.
     pub disks: Vec<(String, String)>,
+    /// The machine's architecture (`x86_64`, `aarch64`): which of the
+    /// hardware table's rows apply, as in the install's plan.
+    pub arch: String,
 }
 
 /// Gather [`Extra`] on a machine: the kernel log, `pci.ids` and each
@@ -429,6 +432,7 @@ pub fn extra<E: Exec>(m: &Machine<E>, disks: &[String]) -> Extra {
         kernel_log,
         pci_ids,
         disks,
+        arch: std::env::consts::ARCH.to_owned(),
     }
 }
 
@@ -505,6 +509,22 @@ pub fn report(root: &Path, x: &Extra) -> Report {
         .filter(|d| CLASS_GPU.contains(&(d.class >> 8)))
         .collect();
     let has_igpu = gpus.iter().any(|g| matches!(g.vendor, 0x8086 | 0x1002));
+    // The driver the install's plan gives an NVIDIA GPU, by the table's
+    // own rows (ADR 0053), so this report and the plan never disagree:
+    // `None` for any other GPU and for an NVIDIA one left on nouveau.
+    let table = crate::hardware_plan::Table::embedded().ok();
+    let nv_driver = |g: &Pci| {
+        table
+            .as_ref()
+            .filter(|_| g.vendor == crate::nvidia::VENDOR)
+            .and_then(|t| crate::nvidia::class_in(t, g.device, &x.arch))
+            .filter(|c| {
+                matches!(
+                    c,
+                    crate::nvidia::Class::Open | crate::nvidia::Class::Legacy580
+                )
+            })
+    };
     if gpus.is_empty() {
         r.push(
             Level::Note,
@@ -517,6 +537,21 @@ pub fn report(root: &Path, x: &Extra) -> Report {
         let name = label.of(g.vendor, g.device);
         let drv = g.driver.as_deref();
         let missing = drv.and_then(|d| fw.get(d));
+        // An NVIDIA GPU the plan gives a driver: named as the plan names it.
+        if let Some(c) = nv_driver(g) {
+            let todo = if has_igpu {
+                "the desktop runs on the other GPU; Simurvan adds this one's driver in the install when it can download it, otherwise at the first boot with a network"
+            } else {
+                "Simurvan adds this driver in the install when it can download it, otherwise at the first boot with a network; until then the GPU runs on nouveau"
+            };
+            r.push(
+                Level::Note,
+                "gpu",
+                format!("{name}: {}, driver {}", c.generation(), c.driver()),
+                todo,
+            );
+            continue;
+        }
         let (level, found, todo): (Level, String, String) = match (g.vendor, drv) {
             (0x8086, Some(d @ ("i915" | "xe"))) | (0x1002, Some(d @ "amdgpu")) => match missing {
                 Some(f) => (
@@ -576,7 +611,11 @@ pub fn report(root: &Path, x: &Extra) -> Report {
             Level::Note,
             "gpu compute",
             format!("CUDA possible on {}", label.of(g.vendor, g.device)),
-            "not installed: CUDA needs NVIDIA's own driver, which the installer does not install yet (ADR 0042)",
+            if nv_driver(g).is_some() {
+                "not installed: CUDA runs on NVIDIA's driver, which Simurvan adds for this GPU"
+            } else {
+                "not installed: CUDA needs NVIDIA's own driver, which the installer does not install yet (ADR 0042)"
+            },
         );
     } else if let Some(g) = gpus
         .iter()
@@ -819,6 +858,7 @@ mod tests {
     fn build(root: &Path, fixture: &str) -> Result<Extra, String> {
         let mut x = crate::fake::machine(root, fixture)?;
         x.pci_ids = PCI_IDS.to_owned();
+        x.arch = "x86_64".to_owned();
         Ok(x)
     }
 
@@ -948,6 +988,61 @@ C 00  Unclassified device
         assert_eq!(line(&r, "bluetooth").level, Level::Ok);
         assert_eq!(r.blockers().len(), 0);
         assert_eq!(line(&r, "memory").found, "15751 MiB");
+    }
+
+    /// Audit IM-02: the report names the driver the install's plan gives
+    /// an NVIDIA GPU (the table's `nvidia-driver` rows), never "no
+    /// driver" for one the plan installs a driver for.
+    #[test]
+    fn an_nvidia_gpu_the_plan_gives_a_driver_is_reported_with_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let extra = build(
+            dir.path(),
+            "efi secureboot=0\nmem 16384000\npci 0000:01:00.0 0300 10de:2504 nouveau\nbootvga 0000:01:00.0\ndisk /dev/nvme0n1 passed\n",
+        )
+        .expect("test fixture");
+        let r = report(dir.path(), &extra);
+        assert!(
+            !r.items
+                .iter()
+                .any(|i| i.found.contains("no supported NVIDIA driver")
+                    || i.todo.contains("does not install NVIDIA")),
+            "{r:?}"
+        );
+        let gpu = line(&r, "gpu");
+        assert!(gpu.found.contains("nvidia-open"), "{gpu:?}");
+        assert!(gpu.todo.contains("first boot with a network"), "{gpu:?}");
+        let compute = line(&r, "gpu compute");
+        assert!(compute.todo.starts_with("not installed"), "{compute:?}");
+        assert!(
+            compute.todo.contains("which Simurvan adds for this GPU"),
+            "{compute:?}"
+        );
+
+        // Maxwell, Pascal, Volta: NVIDIA's 580 driver.
+        let r = report_of(&fixture("desktop-nvidia-pascal.txt")).expect("test fixture");
+        let gpu = line(&r, "gpu");
+        assert!(gpu.found.contains("nvidia-580xx"), "{gpu:?}");
+        assert!(!gpu.todo.contains("does not install"), "{gpu:?}");
+        assert!(line(&r, "gpu compute").todo.contains("which Simurvan adds"));
+
+        // Kepler: nouveau, and the report says no NVIDIA driver comes.
+        let r = report_of(&fixture("desktop-nvidia-kepler.txt")).expect("test fixture");
+        let gpu = line(&r, "gpu");
+        assert!(gpu.found.contains("no supported NVIDIA driver"), "{gpu:?}");
+        assert!(gpu.todo.contains("does not install NVIDIA"), "{gpu:?}");
+        assert!(line(&r, "gpu compute").todo.contains("does not install"));
+
+        // On aarch64 the table gives Turing and newer no driver yet.
+        let arm = tempfile::tempdir().expect("temp dir");
+        let mut arm_extra = build(
+            arm.path(),
+            "efi secureboot=0\nmem 16384000\npci 0000:01:00.0 0300 10de:2504 nouveau\nbootvga 0000:01:00.0\n",
+        )
+        .expect("test fixture");
+        arm_extra.arch = "aarch64".into();
+        let gpu = line(&report(arm.path(), &arm_extra), "gpu");
+        assert!(gpu.found.contains("no supported NVIDIA driver"), "{gpu:?}");
     }
 
     #[test]
