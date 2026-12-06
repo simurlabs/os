@@ -14,6 +14,7 @@ on:
       - packaging/quickshell/**
       - packaging/build-packages.sh
       - packaging/build-aarch64.sh
+      - packaging/fetch-history.sh
       - packaging/aarch64*
       - packaging/aarch64/**
       - packaging/make-repo.sh
@@ -53,10 +54,15 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
             pacman-package-manager makepkg arch-install-scripts gnupg curl jq git ca-certificates \
             libarchive-tools zstd
+          # The runner's disk is what the Rust tests run out of: give back what apt cached.
+          apt-get clean
+          rm -rf /var/lib/apt/lists/*
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: 0   # pkgver counts commits, so versions only go up
+      - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
+        run: bash packaging/fetch-history.sh
+        # pkgver counts commits, so versions only go up
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: The copy, from the lock (throwaway key for the build root)
         run: |

@@ -96,8 +96,8 @@ jobs:
       reuse_run: ${{ steps.find.outputs.run }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: The history of this commit, and main (no other branch, the e2e/* ones hold gigabytes)
+        run: bash packaging/fetch-history.sh main
       - name: A branch run tests the branch merged with main
         if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main'
         run: git -c user.name=ci -c user.email=ci@invalid merge --no-edit origin/main
@@ -144,8 +144,9 @@ jobs:
     steps:
       - run: pacman -Sy --noconfirm --needed git
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0   # pkgver counts commits: the ISO's simurvan must not look older than the published one
+      - name: The history of this commit, and main (no other branch, the e2e/* ones hold gigabytes)
+        run: bash packaging/fetch-history.sh main
+        # pkgver counts commits: the ISO's simurvan must not look older than the published one
       # A run started by hand on a branch builds the branch merged with main,
       # as a pull request's run builds refs/pull/N/merge. Built alone, a
       # branch behind main counts fewer commits than the simurvan main has

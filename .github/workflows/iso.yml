@@ -28,8 +28,9 @@ jobs:
       # alone does not pull in. libarchive gives bsdtar for the font.
       - run: pacman -Sy --noconfirm --needed git
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0   # pkgver counts commits: the ISO's simurvan must not look older than the published one
+      - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
+        run: bash packaging/fetch-history.sh
+        # pkgver counts commits: the ISO's simurvan must not look older than the published one
       # The ISO is built from Simurvan's Arch snapshot (ADR 0012), so the
       # Quickshell built here links the Qt installed systems have (ADR 0015).
       - run: bash packaging/use-snapshot.sh
