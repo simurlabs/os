@@ -1,0 +1,14 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001H[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,46BF2EDE-5B4A-4484-8A16-0F7583E6A907,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,46BF2EDE-5B4A-4484-8A16-0F7583E6A907,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\P+q6E616D65\E2E: vmware, stage 2; GPU: simple-framebuffer
+E2E: PASS the last boot restarted itself: no picture can be shown at this boot: restarting into the screen's basic mode (the firmware's framebuffer)
+E2E: PASS this boot has nomodeset
+E2E: PASS vmwgfx stayed off: simpledrm drives the firmware's framebuffer (GPU: simple-framebuffer)
+E2E: PASS machine.txt: drawn in software on the firmware's framebuffer
+E2E: PASS the greeter's layer is on the screen (the login screen is on the screen (2 s after Hyprland started))
+E2E: PASS the login is recorded graphical; no text login
+E2E: PASS no new display fallback asked for
+E2E: PASS doctor: [warn] graphics       the GPU's driver is kept off the display (nomodeset): the GPU's driver left no picture on the screen when the login screen failed (GPU: no driver 0x15ad:0x0405); the firmware's framebuffer shows the desktop, drawn by the CPU
+E2E: E2E-SHOT greeter-vmware-fb
+E2E: PASS display-retry: nomodeset out of every entry, the record gone (The GPU's driver is tried again from the next boot (nomodeset taken out). Should the login screen fail again, the fallback comes back by itself.)
+E2E: E2E-STAGE-DONE 2
