@@ -44,6 +44,7 @@ pub mod hardware_install;
 pub mod hardware_plan;
 pub mod image;
 pub mod medium;
+pub mod nvidia;
 pub mod plan;
 pub mod preflight;
 pub mod regions;

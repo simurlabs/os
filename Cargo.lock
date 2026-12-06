@@ -823,6 +823,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "simurvan-config",
+ "simurvan-install-core",
  "simurvan-system",
  "tempfile",
 ]

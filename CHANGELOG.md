@@ -5,6 +5,15 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (NVIDIA step N1: each NVIDIA GPU's driver class on the running machine; ADR 0053)
+- `simurvan_install_core::nvidia`: the driver class of an NVIDIA GPU by its PCI device id (Turing and newer: `nvidia-open`; Maxwell, Pascal, Volta: NVIDIA's 580 legacy driver; N1X/GB10 on aarch64: none yet; Kepler, older and unlisted ids: nouveau), read by the hardware table's own matcher from its `nvidia-driver` rows, so no id is written twice. Tested at every edge of NVIDIA's lists on x86_64 and aarch64.
+- `/etc/simurvan/machine.txt` gains an `nvidia` line per NVIDIA display device on the PCI bus, with or without a DRM card: slot, device id, the table row that takes it, the driver it gives, the driver bound now.
+- `simurvan doctor` (`renderer`) names a driver that cannot drive the GPU's generation, such as `nvidia-open` (what Arch's `nvidia` now installs) on a Maxwell, Pascal or Volta GPU, or the 580 driver on Kepler: the generation, the package, what the GPU takes, and the packages to remove (with the user space that keeps nouveau off), instead of "no driver" or "restart".
+- `docs/HARDWARE.md`: an NVIDIA support matrix per generation (driver, how it arrives, Secure Boot today, status); every row *matched*, none *verified*.
+
+### Changed (ADR 0053)
+- `machine.txt`'s CUDA note names Arch's `cuda` and that it runs on NVIDIA's driver, never on nouveau (it pointed at ADR 0005, whose graphics scope ADR 0042 ended).
+
 ### Added (release step R2 part 2: the firmware's framebuffer when the GPU cannot; ADR 0052)
 - A machine whose GPU driver leaves no picture (no DRM card, no framebuffer: a driver that took the firmware's framebuffer and failed) or whose GPU has no OpenGL ES 3.0 (Hyprland's "failed to create a context with either GLES3.2 or 3.0") gets the firmware's framebuffer from the next boot: `simurvan-display-fallback.service`, asked once a boot by the login watch or the text login after the login screen failed for that cause, runs `simurvan machine display-fallback`, which records it (`/var/lib/simurvan/display-fallback`) and puts `nomodeset` on every Limine entry through `simurvan update --state-only` (a new state fact, `display`). simpledrm then shows the login screen and the desktop, drawn by Mesa's llvmpipe. Only after a failure, never predicted; a boot already on `nomodeset` is never changed again.
 - With no picture at all, the machine restarts into the fallback by itself once it is on the next boot's entries, when nobody is logged in; with a GPU below OpenGL ES 3.0, the text login says what the next start does.

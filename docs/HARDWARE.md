@@ -57,6 +57,25 @@ nvidia-open 620.73.04.
 | Snapdragon X laptops | aarch64 kernel; not covered by the coverage data | not supported |
 | Data-centre accelerators (Instinct, Gaudi, Cloud AI 100, Crescent Island) | nothing | not supported |
 
+## NVIDIA, generation by generation (ADR 0042, 0043, 0045, 0053)
+
+The generation is read from the GPU's PCI device id (vendor `10de`) in the
+table's `nvidia-driver` rows, never from its name; `machine.txt` names the
+row each NVIDIA GPU takes and the driver bound now, and `simurvan doctor`
+says when an installed driver cannot drive that generation.
+
+| Generation (device ids) | Driver | How it reaches the machine | Secure Boot | Status |
+|---|---|---|---|---|
+| Turing and newer: RTX 20 to 50, GTX 16, Ampere, Ada, Blackwell, GB10 on x86_64 (`0x1e00` and up) | `nvidia-open`, `nvidia-utils` (Arch), `nvidia_drm.modeset=1 fbdev=1`, VA-API through `libva-nvidia-driver`; `nvidia-prime` on hybrid laptops | not on the ISO: at the first boot with a network, retried until it is in, one notification says what waits | must be off (unsigned modules); a machine-local key that signs them is decided, not built | matched |
+| Maxwell, Pascal, Volta (the 160 ids of NVIDIA's 580.196.07 list, `0x1340`–`0x1df6`) | NVIDIA's 580 legacy driver (`nvidia-580xx`, `nvidia-580xx-utils`, unmodified, with NVIDIA's license) from `[simurvan-nonfree]`; suspend, hibernate and resume services; VA-API | as above; nouveau until it is in | must be off, as above | matched |
+| Kepler and older, and any id on neither of NVIDIA's lists | nouveau (the kernel's), Mesa; nothing installed | in the kernel | no extra module | matched |
+| N1X (RTX Spark) and GB10 on aarch64 (`0x2e03`, `0x2e06`, `0x2e12`, `0x2e13`) | none yet: a placeholder row, the desktop draws in software | later | — | matched (recognised only) |
+
+No NVIDIA machine is **verified**: no hardware report from one has been
+read. Not proven anywhere yet: NVIDIA's driver installing and binding on
+real hardware at the first boot, suspend and resume, video decoding,
+hybrid laptops' `prime-run`.
+
 A machine that is not right: `/run/simurvan/hardware.txt` on the live ISO
 and the ids under `/sys/bus/pci/devices` are what a bug report sends; a
 recording replaces the written-from-ids fixture and turns *matched* into
