@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Packages' audit of the hardware table: nvidia downloads failed on the runner)
+- `repo-audit.sh table` downloaded `nvidia-open` and `nvidia-580xx` with `pacman -Sw`, which fetches the whole dependency closure (about 165 packages); on the hosted runner the transaction failed (`failed to commit transaction (unexpected error)`, Packages #137 twice on d7a0c8d). It now downloads the one package (`-Sw -dd`), which is all the module check reads, and a failure prints the free disk space and the last five lines.
+- `tests/repo_audit_test.sh`: the fake pacman fails `-Sw` without `-dd`, so the test holds it.
+
 ### Fixed (the text login gave no shell; audit SH-H1, ADR 0056)
 - A login at the text login on tty1, which comes when the desktop could not start on this screen, started that same desktop again: `setup-user` still put an `exec start-hyprland` block in `~/.bash_profile` from before greetd, and the greeter's own text login ran the desktop session. The person never got the shell the screen asks them to run `simurvan doctor` in. `setup-user` no longer writes the block and removes it when it is exactly simurvan's (a changed one is left alone); the `simurvan` package removes it on upgrade for each person, as that person; the greeter's text login runs the new `bin/text-session`, the person's own login shell, with one line on how to try the desktop anyway.
 - `tests/iso_test.sh`, `tests/greeter_test.sh` and `tests/package_test.sh` hold it; the ISO E2E (`gpu-guest.sh`) checks the session agreety runs and that a tty1 login shell returns on a real install.

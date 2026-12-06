@@ -368,8 +368,12 @@ table() {
             deps=$(pacman --config "$conf" --dbpath "$db" --disable-sandbox -Si -- "$n" 2>/dev/null | awk -F' *: *' '/^Depends On/ { print $2 }')
             grep -qE '(^| )linux([<>=]|$| )' <<<"$deps" || continue
             read -r _ v f < <(grep "^$n " <<<"$list") || true
-            if ! pacman --config "$conf" --dbpath "$db" --disable-sandbox --cachedir "$work/pkgs" -Sw --noconfirm -- "$n" >"$work/sw.log" 2>&1; then
-                bad "row $id: cannot download $n: $(tail -n2 "$work/sw.log" | tr '\n' ' ')"
+            # -dd: only this package is wanted. Without it -Sw fetches the whole
+            # dependency closure (the row alone resolves to ~165 packages), and
+            # on a hosted runner that commit failed with "unexpected error"
+            # (the disk, twice in a row on d7a0c8d).
+            if ! pacman --config "$conf" --dbpath "$db" --disable-sandbox --cachedir "$work/pkgs" -Sw -dd --noconfirm -- "$n" >"$work/sw.log" 2>&1; then
+                bad "row $id: cannot download $n: $(tail -n5 "$work/sw.log" | tr '\n' ' ') [free: $(df -h --output=avail "$work/pkgs" 2>/dev/null | tail -n1 | xargs)]"
                 continue
             fi
             f=$(find "$work/pkgs" -name "$n-$v-*.pkg.tar.*" ! -name '*.sig' -print -quit)
