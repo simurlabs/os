@@ -1688,8 +1688,11 @@ pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
     let vars = EfiVars::of(m);
     let booted = vars.get("LoaderEntrySelected").unwrap_or_default();
     if booted == ENTRY_TRIAL {
-        vars.remove(&m.exec, "LoaderEntryDefault")?;
-        vars.remove(&m.exec, "LoaderEntryOneShot")?;
+        // The markers go first, synced: a blessing cut off after them
+        // leaves the slot the default (the kernel from before, which
+        // boots, until the next update arms afresh) and this check's
+        // error, never a pending trial that the next boot would record
+        // as failed for a kernel that booted (audit SYS-14).
         std::fs::remove_file(&trial).map_err(io_err(&trial))?;
         // A trial that failed before this one is answered: a kernel booted.
         let failed = esp.join(TRIAL_FAILED);
@@ -1697,6 +1700,8 @@ pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
             std::fs::remove_file(&failed).map_err(io_err(&failed))?;
         }
         crate::boot::sync_dir(&esp.join("simurvan"))?;
+        vars.remove(&m.exec, "LoaderEntryDefault")?;
+        vars.remove(&m.exec, "LoaderEntryOneShot")?;
         // The kept modules of a kernel no entry starts any more can go;
         // failing that is not a reason to doubt the new kernel.
         let _ = crate::modules::unstash(m);
@@ -2618,6 +2623,52 @@ mod tests {
         assert!(disarm(&mm).is_err());
         assert!(is_armed(&mm));
         assert_eq!(EfiVars::of(&mm).get("LoaderEntryOneShot"), None);
+    }
+
+    #[test]
+    fn a_blessing_cut_off_half_way_is_never_a_failed_trial() {
+        // The trial booted; its blessing stops at a variable it cannot
+        // remove (a crash there). The next boot, through whatever entry
+        // is then the default, must not record that kernel as failed
+        // (audit SYS-14).
+        let selected = |t: &Path, entry: &str| {
+            let bytes: Vec<u8> = [6u8, 0, 0, 0]
+                .into_iter()
+                .chain(entry.encode_utf16().chain([0]).flat_map(u16::to_le_bytes))
+                .collect();
+            assert!(std::fs::write(var(t, "LoaderEntrySelected"), bytes).is_ok());
+        };
+        for (cut, next_boot) in [
+            ("LoaderEntryDefault", ENTRY_PREVIOUS_A),
+            ("LoaderEntryOneShot", ENTRY_CURRENT),
+        ] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let s = Script::default()
+                .out(FIND, "/dev/vda1 vfat rw\n")
+                .out(DF, "Avail\n900000000\n")
+                .any_out("chattr -i", "")
+                .any_out("chattr -i", "")
+                .any_out("chattr -i", "")
+                .any_out("chattr -i", "");
+            let mm = limine_machine(t.path(), s);
+            assert_eq!(arm(&mm).ok(), Some(true));
+            assert!(std::fs::write(t.path().join("boot/vmlinuz-linux"), "K2").is_ok());
+            assert!(disarm(&mm).is_ok());
+            // The trial booted; the one-shot is still set when the cut is
+            // at its removal.
+            if cut == "LoaderEntryDefault" {
+                assert!(std::fs::remove_file(var(t.path(), "LoaderEntryOneShot")).is_ok());
+            }
+            selected(t.path(), ENTRY_TRIAL);
+            crate::failpoint::arm(&format!("efivar-rm:{cut}"));
+            let blessing = boot_check(&mm);
+            crate::failpoint::disarm_all();
+            assert!(blessing.is_err(), "{cut}: {blessing:?}");
+            selected(t.path(), next_boot);
+            let next = boot_check(&mm);
+            assert!(!matches!(next, Ok(Check::Failed { .. })), "{cut}: {next:?}");
+            assert!(!t.path().join("boot").join(TRIAL_FAILED).exists(), "{cut}");
+        }
     }
 
     #[test]
