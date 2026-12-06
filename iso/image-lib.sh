@@ -20,6 +20,13 @@
 #   to TGT's root, with or without a leading ./ or /), or "no package".
 #   pacman -Qo with --root wants the file as it is on this machine, under
 #   TGT: a path outside the root is never anyone's.
+#
+# image_own_package DIR NAME  prints the one build of the ISO's own package
+#   NAME in DIR (NAME-<version>...pkg.tar.zst), or says why not and fails:
+#   none, or more than one. A build directory holds one build of each;
+#   with two, picking one by its file name took simurvan-0.9.0 over
+#   simurvan-0.10.0 (lexical order), and the image is never a guess
+#   (audit SH-L4).
 
 image_prune() {
     local tgt=$1
@@ -39,4 +46,15 @@ image_owner() {
     path=${path#/}
     owner=$(pacman --root "$tgt" -Qoq -- "$tgt/$path" 2>/dev/null | head -n1) || true
     printf '%s\n' "${owner:-no package}"
+}
+
+image_own_package() {
+    local dir=$1 name=$2
+    local -a found=()
+    mapfile -t found < <(compgen -G "$dir/$name-[0-9]*.pkg.tar.zst")
+    case ${#found[@]} in
+        1) printf '%s\n' "${found[0]}" ;;
+        0) printf 'no %s package in %s\n' "$name" "$dir" >&2; return 1 ;;
+        *) printf 'more than one %s package in %s (keep one build): %s\n' "$name" "$dir" "${found[*]##*/}" >&2; return 1 ;;
+    esac
 }

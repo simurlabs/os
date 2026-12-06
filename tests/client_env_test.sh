@@ -152,6 +152,40 @@ check "the firmware's framebuffer, by its driver alone" \
     test "$(E client-env --gpu)" = "virtio-pci 0x1af4:0x1050, no driver 0x10de:0x2684, simple-framebuffer"
 rm -rf "$work/sys"
 check "no GPU" test "$(E client-env --gpu)" = "none"
+# SH-L1: a hybrid laptop. DRM numbers its cards in the order their drivers
+# bind, which can change from boot to boot; the line is the key of what
+# the greeter and the session remember for this GPU (`software`), so it
+# must follow the devices (their PCI addresses), never the card numbers.
+pci() { # pci ADDR DRIVER VENDOR DEVICE: a PCI device, as sysfs has it
+    local p=$work/sys/devices/pci0000:00/$1
+    mkdir -p "$p" "$work/sys/bus/pci/drivers/$2"
+    ln -s "$work/sys/bus/pci/drivers/$2" "$p/driver"
+    echo "$3" >"$p/vendor"
+    echo "$4" >"$p/device"
+}
+card() { # card CARD ADDR: DRM's card CARD on the PCI device ADDR, as sysfs links it
+    local d=$work/sys/devices/pci0000:00/$2/drm/$1
+    mkdir -p "$d" "$work/sys/class/drm"
+    ln -s ../.. "$d/device"
+    ln -s "../../devices/pci0000:00/$2/drm/$1" "$work/sys/class/drm/$1"
+}
+hybrid() { # hybrid CARD ADDR CARD ADDR: which card each device got at this boot
+    rm -rf -- "$work/sys"
+    pci 0000:00:02.0 i915 0x8086 0x9a49
+    pci 0000:01:00.0 nvidia 0x10de 0x2520
+    card "$1" "$2"
+    card "$3" "$4"
+}
+hybrid card0 0000:00:02.0 card1 0000:01:00.0
+one=$(E client-env --gpu)
+hybrid card0 0000:01:00.0 card1 0000:00:02.0
+two=$(E client-env --gpu)
+hybrid card2 0000:00:02.0 card10 0000:01:00.0
+ten=$(E client-env --gpu)
+check "SH-L1: two GPUs: one line, by their PCI addresses ($one)" test "$one" = "i915 0x8086:0x9a49, nvidia 0x10de:0x2520"
+check "SH-L1: ... the same when they bind the other way round ($two)" test "$two" = "$one"
+check "SH-L1: ... and past card9, whose name sorts before card2 ($ten)" test "$ten" = "$one"
+rm -rf "$work/sys"
 
 # ---- session
 gpu virtio-pci 0x1af4 0x1050

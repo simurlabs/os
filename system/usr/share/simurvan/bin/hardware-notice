@@ -19,7 +19,7 @@ ONCE=${SIMURVAN_HW_NOTICE_ONCE:-0}
 # is said once, not at every login after: the rows stay in the record.
 TOLD=${SIMURVAN_HW_TOLD:-${XDG_STATE_HOME:-$HOME/.local/state}/simurvan/hardware-told}
 
-later=$(jq -r '[.rows[] | select(.later == true and .status == "pending") | (.packages + .nonfree)[]] | unique | join(" ")' "$RECORD" 2>/dev/null) || exit 0
+later=$(jq -r '[.rows[] | select(.later == true and .status == "pending") | ((.packages // []) + (.nonfree // []))[]] | unique | join(" ")' "$RECORD" 2>/dev/null) || exit 0
 [[ -n $later ]] || exit 0
 found_at_boot=$(jq -r '[.rows[] | select(.later == true and .status == "pending" and .found == "boot")] | length' "$RECORD" 2>/dev/null) || found_at_boot=0
 
