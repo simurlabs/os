@@ -53,6 +53,9 @@ jobs:
       - run: bash tests/iso_test.sh
       - run: bash tests/installer_test.sh
       - run: bash tests/greeter_test.sh
+      # The shell's plain JavaScript (the login screen's PAM conversation,
+      # the Wi-Fi panel's simurvan arguments), run with the runner's node.
+      - run: bash tests/shell_logic_test.sh
       - run: bash tests/client_env_test.sh
       # ADR 0050: the login's safety net (the text login, the login watch).
       - run: bash tests/login_fallback_test.sh

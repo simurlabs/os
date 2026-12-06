@@ -58,7 +58,7 @@ pacstrap -C "$conf" -c -G -M "$tgt" "${pkgs[@]}" >"$work/image-pacstrap.log" 2>&
     { tail -n 40 "$work/image-pacstrap.log" >&2; die "pacstrap failed"; }
 own_files=()
 for p in simurvan-keyring simurvan-snapshot quickshell hyprland plymouth greetd simurvan; do
-    f=$(compgen -G "$own/$p-[0-9]*.pkg.tar.zst" | sort | tail -n1) || die "no $p package in $own"
+    f=$(image_own_package "$own" "$p") || die "cannot take the ISO's own $p package"
     own_files+=("$f")
 done
 pacstrap -C "$conf" -c -G -M -U "$tgt" "${own_files[@]}" >>"$work/image-pacstrap.log" 2>&1 ||
