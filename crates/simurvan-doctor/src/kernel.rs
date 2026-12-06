@@ -152,16 +152,27 @@ pub(crate) fn check(host: &Host) -> CheckResult {
     // The trial markers are on the EFI partition, which only root can
     // read; for anyone else `exists()` is false and would hide a failed
     // trial behind "restart".
+    let trial = esp.join(limine::TRIAL).exists();
     let hint = if std::fs::read_dir(&esp)
         .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
     {
-        "restart to use the installed kernel; sudo simurvan doctor also tells whether a newer kernel failed its trial boot (only root can read the EFI partition)"
+        "restart to use the installed kernel; sudo simurvan doctor also tells whether a newer kernel failed its trial boot (only root can read the EFI partition)".to_owned()
     } else if esp.join(limine::TRIAL_FAILED).exists() {
-        "the newer kernel did not boot (see boot): undo the update that brought it, sudo simurvan rollback --list"
-    } else if esp.join(limine::TRIAL).exists() {
-        "restart: the new kernel gets its trial boot, and the previous one stays the fallback"
+        "the newer kernel failed its trial (see boot): undo the update that brought it, sudo simurvan rollback --list".to_owned()
+    } else if trial {
+        match limine::trial_on_offer(&m) {
+            // A restart through the removable path offers only the
+            // known-good slot again (ADR 0059): the trial needs the
+            // firmware entry.
+            Ok(limine::Offer::KnownGoodOnly) => "the firmware started the removable path, which does not offer the new kernel, and a restart alone starts it again: fix the firmware entry as boot says, then restart for its trial boot".to_owned(),
+            // Only Simurvan's Limine offers the trial (decision 9).
+            Ok(limine::Offer::OtherLoader(info)) => format!(
+                "this boot came through another loader ({info}), which does not offer the new kernel: start Simurvan's Limine (its firmware entry) for its trial boot"
+            ),
+            _ => "restart: the new kernel gets its trial boot, and the previous one stays the fallback".to_owned(),
+        }
     } else {
-        "restart to use the installed kernel and the update's fixes"
+        "restart to use the installed kernel and the update's fixes".to_owned()
     };
     warn(ID, format!("{what}; installed: {}", names(&kernels)), hint)
 }
@@ -218,6 +229,54 @@ mod tests {
             "restart to use the installed kernel and the update's fixes"
         );
         put(&h, "boot/simurvan/trial", "");
+        assert!(
+            check(&h)
+                .hint
+                .starts_with("restart: the new kernel gets its trial boot")
+        );
+        // Booted through the removable path's known-good config (Limine
+        // lists no trial entry): a restart alone does not bring the trial.
+        let efivar = |name: &str, ids: &[&str]| {
+            let mut b = vec![6u8, 0, 0, 0];
+            for id in ids {
+                b.extend(id.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+            }
+            let p = h.root.join(format!(
+                "sys/firmware/efi/efivars/{name}-{}",
+                limine::LOADER_GUID
+            ));
+            let _ = std::fs::create_dir_all(p.parent().unwrap_or(&h.root));
+            let _ = std::fs::write(p, b);
+        };
+        efivar("LoaderInfo", &["Limine 12.11.1"]);
+        efivar("LoaderEntries", &[limine::ENTRY_PREVIOUS_A]);
+        assert!(
+            check(&h)
+                .hint
+                .starts_with("the firmware started the removable path"),
+            "{}",
+            check(&h).hint
+        );
+        assert!(
+            check(&h).hint.contains("a restart alone"),
+            "{}",
+            check(&h).hint
+        );
+        // Through another loader (decision 9): only Simurvan's Limine
+        // offers the trial.
+        efivar("LoaderInfo", &["systemd-boot 258.2-1-arch"]);
+        assert!(
+            check(&h)
+                .hint
+                .starts_with("this boot came through another loader (systemd-boot 258.2-1-arch)"),
+            "{}",
+            check(&h).hint
+        );
+        efivar("LoaderInfo", &["Limine 12.11.1"]);
+        efivar(
+            "LoaderEntries",
+            &[limine::ENTRY_CURRENT, limine::ENTRY_TRIAL],
+        );
         assert!(
             check(&h)
                 .hint
