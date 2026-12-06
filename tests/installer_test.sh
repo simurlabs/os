@@ -64,6 +64,44 @@ expect 0 "last / entry wins" preflight_root_fs
 printf 'proc /proc proc rw 0 0\n' >"$SIMURVAN_ROOT/proc/self/mounts"
 expect 1 "no / entry fails" preflight_root_fs
 
+# --- network ---
+# Packages come from pacman's mirrorlist, so the check asks those servers
+# (core.db, the first thing pacman fetches), not archlinux.org's website:
+# on 2026-12-06 archlinux.org failed TLS while the mirrors served, and the
+# check refused an install that would have worked. A stand-in curl answers
+# per host from $TMP/net-hosts ("host exit http_code").
+netstub=$TMP/netstub
+mkdir -p "$netstub" "$SIMURVAN_ROOT/etc/pacman.d"
+cat >"$netstub/curl" <<'S'
+#!/usr/bin/env bash
+url=${!#}
+echo "$url" >>"$TMP/net-asked"
+host=${url#https://}; host=${host%%/*}
+read -r _ rc code < <(grep "^$host " "$TMP/net-hosts" || echo "x 6 000")
+case " $* " in *" -w "*) printf '%s' "$code" ;; esac
+exit "$rc"
+S
+chmod +x "$netstub/curl"
+net() { PATH="$netstub:$PATH" SIMURVAN_NET_RETRY_DELAY=0 preflight_network; }
+# shellcheck disable=SC2016 # $repo and $arch are pacman's, written literally
+printf '# comment\n#Server = https://off.example/$repo/os/$arch\nServer = https://dead.example/$repo/os/$arch\nServer = https://good.example/archlinux/$repo/os/$arch\n' \
+    >"$SIMURVAN_ROOT/etc/pacman.d/mirrorlist"
+printf 'archlinux.org 35 000\ndead.example 28 000\ngood.example 0 200\n' >"$TMP/net-hosts"
+: >"$TMP/net-asked"
+expect 0 "a mirror answers while archlinux.org is down: passes" net
+expect 0 "the answering mirror was asked for core.db" grep -qx "https://good.example/archlinux/core/os/$(uname -m)/core.db" "$TMP/net-asked"
+expect 1 "a commented-out Server is not asked" grep -q off.example "$TMP/net-asked"
+printf 'archlinux.org 0 200\ndead.example 28 000\ngood.example 7 000\n' >"$TMP/net-hosts"
+expect 1 "no mirror answers: fails, even with archlinux.org up" net
+printf 'good.example 0 404\n' >"$TMP/net-hosts"
+expect 1 "an HTTP error from the mirror is not an answer" net
+rm "$SIMURVAN_ROOT/etc/pacman.d/mirrorlist"
+printf 'archlinux.org 0 200\n' >"$TMP/net-hosts"
+expect 0 "no mirrorlist: archlinux.org answering passes" net
+printf 'archlinux.org 35 000\n' >"$TMP/net-hosts"
+expect 1 "no mirrorlist and archlinux.org down: fails" net
+SIMURVAN_OFFLINE=1 expect 0 "SIMURVAN_OFFLINE skips the check" net
+
 # --- package list ---
 pkg_line=$(read_packages | tr '\n' ' ')
 expect 0 "package list has snapper" grep -q 'snapper ' <<<"$pkg_line"

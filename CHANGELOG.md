@@ -65,6 +65,9 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (aarch64 builds out of space)
 - `packaging/build-packages.sh` works in `/var/tmp`, not `/tmp`: inside `build-aarch64.sh`'s build root `/tmp` is the tmpfs arch-chroot mounts (half the runner's memory), which simurvan's release and test builds outgrew on 2026-12-06, so every Packages (aarch64) and E2E run on main and pull requests stopped with "No space left on device" while the runner's disk had over 85 GB free. `tests/package_test.sh` holds it.
 
+### Fixed (the installer refused to start when archlinux.org's website was down, though the mirrors served)
+- `install.sh`'s network check asks the servers pacman downloads from: each active `Server =` in `/etc/pacman.d/mirrorlist` is asked for `core.db`, and one answer passes. archlinux.org's website is only asked when there is no mirrorlist. Each URL gets a second try, so one dropped connection is not a verdict. On 2026-12-06 archlinux.org failed TLS for an hour while the mirrors answered, and the check refused installs that would have worked (and turned PR 153's ISO E2E red).
+
 ### Added (NVIDIA step N1: each NVIDIA GPU's driver class on the running machine; ADR 0053)
 - `simurvan_install_core::nvidia`: the driver class of an NVIDIA GPU by its PCI device id (Turing and newer: `nvidia-open`; Maxwell, Pascal, Volta: NVIDIA's 580 legacy driver; N1X/GB10 on aarch64: none yet; Kepler, older and unlisted ids: nouveau), read by the hardware table's own matcher from its `nvidia-driver` rows, so no id is written twice. Tested at every edge of NVIDIA's lists on x86_64 and aarch64.
 - `/etc/simurvan/machine.txt` gains an `nvidia` line per NVIDIA display device on the PCI bus, with or without a DRM card: slot, device id, the table row that takes it, the driver it gives, the driver bound now.
