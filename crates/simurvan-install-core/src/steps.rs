@@ -1202,14 +1202,14 @@ fn stop_holders<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(), Error> {
     for l in list.lines() {
         let mut w = l.split_whitespace();
         if let (Some(k), Some(p)) = (w.next(), w.next())
-            && (k == "lvm" || k == "crypt" || k.starts_with("raid"))
+            && crate::disks::is_holder(k)
             && !seen.iter().any(|(q, _)| q == p)
         {
             seen.push((p.to_owned(), k.to_owned()));
         }
     }
     for (p, k) in seen.iter().rev() {
-        let r = if k.starts_with("raid") {
+        let r = if crate::disks::is_md(k) {
             m.exec.output("mdadm", &["--stop", p])
         } else if k == "crypt" {
             m.exec.output("cryptsetup", &["close", p])
@@ -1232,7 +1232,7 @@ fn stop_holders<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(), Error> {
     if let Some(l) = after.lines().find(|l| {
         l.split_whitespace()
             .next()
-            .is_some_and(|k| k == "lvm" || k == "crypt" || k.starts_with("raid"))
+            .is_some_and(crate::disks::is_holder)
     }) {
         return Err(Error::Step {
             step: STEPS[1],
@@ -3805,6 +3805,62 @@ mod install_tests {
             stop_holders(&m, "/dev/vdb")
                 .is_err_and(|e| e.to_string().contains("not a block device"))
         );
+    }
+
+    /// Audit IL-08: a plain device-mapper mapping or a multipath map on
+    /// the disk keeps it open like LVM does, and is stopped the same way.
+    #[test]
+    fn plain_device_mapper_and_multipath_holders_are_stopped_too() {
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default()
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "disk /dev/vdb\npart /dev/vdb1\ndm /dev/mapper/plain\nmpath /dev/mapper/mpatha\n",
+                )
+                .ok("dmsetup remove --retry /dev/mapper/mpatha", "")
+                .ok("dmsetup remove --retry /dev/mapper/plain", "")
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "disk /dev/vdb\npart /dev/vdb1\n",
+                ),
+        };
+        let r = stop_holders(&m, "/dev/vdb");
+        assert!(r.is_ok(), "{r:?} {:?}", m.exec.seen());
+        assert!(m.exec.calls.borrow().is_empty(), "{:?}", m.exec.seen());
+        // One that stays is named.
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default()
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "part /dev/vdb1\ndm /dev/mapper/plain\n",
+                )
+                .ok("dmsetup remove --retry /dev/mapper/plain", "")
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "part /dev/vdb1\ndm /dev/mapper/plain\n",
+                ),
+        };
+        assert!(stop_holders(&m, "/dev/vdb").is_err_and(|e| {
+            e.to_string()
+                .contains("still active on /dev/vdb: dm /dev/mapper/plain")
+        }));
+        // An md array lsblk names by a level other than raid* (linear) is
+        // an array still: stopped with mdadm, not dmsetup.
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default()
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "part /dev/vdb1\nlinear /dev/md0\n",
+                )
+                .ok("mdadm --stop /dev/md0", "")
+                .ok("lsblk -l -n -p -o TYPE,PATH /dev/vdb", "part /dev/vdb1\n"),
+        };
+        let r = stop_holders(&m, "/dev/vdb");
+        assert!(r.is_ok(), "{r:?} {:?}", m.exec.seen());
+        assert!(m.exec.calls.borrow().is_empty(), "{:?}", m.exec.seen());
     }
 
     #[test]
