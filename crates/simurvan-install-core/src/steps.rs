@@ -920,12 +920,14 @@ fn keyring_wait<E: Exec>(m: &Machine<E>, env: &Env, step: &'static str) -> Resul
 
 /// Stops a keyring job an install left running (it stopped, or an earlier
 /// run of the installer did): the job itself, its `pacman-key` and every
-/// gpg process of the new system's keyring directory. Nothing else.
+/// gpg process of the new system's keyring directory (`gpg`, `gpg-agent`,
+/// `gpgconf`...; audit IL-03: the agent was missed and kept files under
+/// the mount point open). Nothing else.
 fn keyring_stop<E: Exec>(m: &Machine<E>, mnt: &str) {
     for pattern in [
         format!("simurvan-keyring {mnt} "),
         format!("pacman-key --gpgdir {mnt}/etc/pacman.d/gnupg"),
-        format!("gpg .*--homedir {mnt}/etc/pacman.d/gnupg"),
+        format!("gpg[a-z-]* .*--homedir {mnt}/etc/pacman.d/gnupg"),
     ] {
         let _ = m.exec.output("pkill", &["-f", &pattern]);
     }
@@ -3260,6 +3262,53 @@ mod tests {
         );
         assert!(!t.path().join(KEYRING_STATUS).exists());
         Ok(())
+    }
+
+    /// Audit IL-03: the agent gpg starts for the new keyring is stopped
+    /// too. `pkill -f` matches its pattern as an extended regular
+    /// expression against the whole command line, as `grep -E` does.
+    #[test]
+    fn keyring_stop_matches_every_gpg_process_of_the_new_keyring_and_no_other() {
+        let s = crate::fake::Script::default().lenient();
+        let m = Machine {
+            root: PathBuf::from("/"),
+            exec: s,
+        };
+        keyring_stop(&m, "/mnt");
+        let patterns: Vec<String> = m
+            .exec
+            .seen()
+            .iter()
+            .filter_map(|c| c.strip_prefix("pkill -f ").map(str::to_owned))
+            .collect();
+        let stopped = |line: &str| {
+            patterns.iter().any(|p| {
+                std::process::Command::new("grep")
+                    .args(["-q", "-E", "--", p])
+                    .stdin(std::process::Stdio::piped())
+                    .spawn()
+                    .and_then(|mut c| {
+                        use std::io::Write;
+                        c.stdin.take().map(|mut i| i.write_all(line.as_bytes()));
+                        c.wait()
+                    })
+                    .is_ok_and(|st| st.success())
+            })
+        };
+        for line in [
+            "gpg-agent --homedir /mnt/etc/pacman.d/gnupg --use-standard-socket --daemon",
+            "/usr/bin/gpg-agent --homedir /mnt/etc/pacman.d/gnupg --daemon",
+            "gpg --homedir /mnt/etc/pacman.d/gnupg --batch --import",
+            "gpgconf --homedir /mnt/etc/pacman.d/gnupg --kill all",
+        ] {
+            assert!(stopped(line), "not stopped: {line} by {patterns:?}");
+        }
+        for line in [
+            "gpg-agent --homedir /etc/pacman.d/gnupg --daemon",
+            "gpg-agent --homedir /home/saman/.gnupg --daemon",
+        ] {
+            assert!(!stopped(line), "stopped: {line} by {patterns:?}");
+        }
     }
 }
 
