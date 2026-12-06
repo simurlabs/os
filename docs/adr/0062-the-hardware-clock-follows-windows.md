@@ -62,6 +62,18 @@ work: `systemd-timesyncd` sets the clock from the network.
    when no Windows was found elsewhere, that a Windows on it did not set
    the clock. `simurvan boot config` prints the same partitions as
    warnings.
+6. **A partition still on the machine keeps its menu entries** (Saman,
+   2026-12-07 01:29 +03:30). When `simurvan boot config` cannot look into
+   an EFI partition whose systems are in Limine's menu (it does not mount,
+   or lsblk no longer reads it as an EFI partition with a vfat file
+   system) while lsblk still lists that partition, the menu keeps those
+   entries as they were and the warning names the partition, the reason,
+   and the entries kept. An entry goes only when lsblk no longer lists its
+   partition. An entry is tied to a partition by the partition GUID in its
+   `guid(<PARTUUID>):/` path, so no entry is kept for another partition,
+   and no loader is listed twice. A partition that can be looked into is
+   read afresh as before. The install has no menu to keep from: its EFI
+   partition was just formatted.
 
 ## Consequences
 
@@ -90,6 +102,13 @@ work: `systemd-timesyncd` sets the clock from the network.
   on the code before decision 5 (the notes were missing). (`limine.rs`):
   `other_systems` and `refresh_config` name the partition they could not
   mount.
+- Tests for decision 6 (`limine.rs`): `refresh_config` keeps Windows'
+  entry, once, when its present partition will not mount, and when lsblk
+  sees no file system on it, and names the partition with the entries
+  kept; it drops an entry whose partition lsblk no longer lists; a
+  readable partition replaces its old entries with what is on it now. The
+  two keep tests fail on the code before decision 6 (the entry was
+  dropped).
 
 ## Rollback
 

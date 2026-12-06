@@ -2789,7 +2789,9 @@ fn other_systems<E: Exec>(
     scratch: &str,
     progress: &mut dyn FnMut(Event),
 ) -> Vec<limine::Chain> {
-    match limine::other_systems(m, own, scratch) {
+    // The ESP was just formatted (step 3): there is no menu yet whose
+    // entries an unreadable partition could keep (ADR 0062 decision 6).
+    match limine::other_systems(m, own, scratch, &[]) {
         Ok(found) => {
             if !found.unread.is_empty() {
                 let clock = if found.chains.iter().any(limine::Chain::is_windows) {
@@ -2799,7 +2801,12 @@ fn other_systems<E: Exec>(
                 };
                 progress(Event::Note(format!(
                     "EFI partitions that could not be looked into for other systems: {}; a system on them is not in the boot menu{clock}",
-                    found.unread.join(", ")
+                    found
+                        .unread
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )));
             }
             found.chains

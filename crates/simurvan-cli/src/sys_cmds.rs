@@ -380,13 +380,21 @@ pub fn boot_config() -> ExitCode {
                 "{} Limine's menu: {what}.",
                 if changed { "Rewrote" } else { "Unchanged:" }
             );
-            // Left out, never a stop (ADR 0023), but never kept quiet
-            // either (ADR 0062 decision 5): a system on them is not in
-            // the menu.
+            // Never a stop (ADR 0023), never kept quiet (ADR 0062
+            // decision 5): a partition still on the machine keeps the
+            // entries the menu had on it (decision 6); a system on it that
+            // was in no menu is not in it now.
             for u in &unread {
-                eprintln!(
-                    "warning: EFI partition {u} could not be looked into: a system on it is not in Limine's menu"
-                );
+                if u.kept.is_empty() {
+                    eprintln!(
+                        "warning: EFI partition {u} could not be looked into: a system on it is not in Limine's menu"
+                    );
+                } else {
+                    eprintln!(
+                        "warning: EFI partition {u} could not be looked into: its entries in Limine's menu ({}) are kept as they were, until the partition is gone",
+                        u.kept.join(", ")
+                    );
+                }
             }
             ExitCode::SUCCESS
         }
