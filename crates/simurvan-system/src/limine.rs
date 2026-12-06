@@ -53,11 +53,16 @@ pub const LIMINE_PENDING: &str = "simurvan/limine-pending";
 pub const LIMINE_SHIPPED: &str = "/usr/share/limine/BOOTX64.EFI";
 pub const LIMINE_PRIMARY: &str = "EFI/simurvan/BOOTX64.EFI";
 pub const LIMINE_REMOVABLE: &str = "EFI/BOOT/BOOTX64.EFI";
-/// Left by a trial that did not reach the boot check: the machine runs the
-/// previous kernel; doctor and `simurvan status` report it. Its first line
-/// says what booted instead; the lines after it ([`fingerprint`]) name the
+/// Left by a trial that did not reach the boot check, or reached it and
+/// failed the health check: the machine runs the previous kernel (from the
+/// next boot, in the second case); doctor and `simurvan status` report it.
+/// Its first line says what happened; the lines after it ([`fingerprint`]) name the
 /// files that failed, so the same kernel is never tried again (ADR 0057).
 pub const TRIAL_FAILED: &str = "simurvan/trial-failed";
+/// What the first line of [`TRIAL_FAILED`] says of a trial that booted but
+/// whose system failed the health check ([`Check::Unhealthy`]); doctor
+/// tells it apart from a trial that did not boot by it.
+pub const UNHEALTHY: &str = "failed the health check";
 /// The running boot's id (a new one every boot).
 const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 /// Added to the command line of a kernel's first, trial boot (ADR 0021
@@ -1653,6 +1658,11 @@ pub enum Check {
     /// A trial was pending but this boot is not it: the new kernel did not
     /// boot. The previous kernel stays the default.
     Failed { booted: String },
+    /// This boot is the trial, but the system it brought up fails the
+    /// update's health check with problems the update did not already
+    /// have (ADR 0021 decision 6). It is not blessed: the previous kernel
+    /// stays the default, so the next boot starts it again.
+    Unhealthy { problems: Vec<String> },
 }
 
 /// Run once per boot, after the system came up (`simurvan-boot-check`):
@@ -1661,10 +1671,25 @@ pub enum Check {
 /// a separate step the caller runs after it, so a failing copy of the
 /// binary never keeps a kernel from its verdict (ADR 0057; audit SYS-02).
 ///
+/// A trial boot is blessed only when it also passes the update's health
+/// check ([`crate::update::trial_problems`]), as ADR 0021 decision 6 says:
+/// reaching this point proves the kernel starts, not that the system it
+/// starts works (audit SYS-03).
+///
 /// # Errors
 ///
 /// Fails when a variable or marker cannot be changed.
 pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
+    judge_trial(m, || crate::update::trial_problems(m))
+}
+
+/// [`boot_check`], with the health check of a trial boot given as
+/// `new_problems` (the problems the update did not already know about).
+/// It runs only when this boot is the trial, before anything is changed.
+fn judge_trial<E: Exec>(
+    m: &Machine<E>,
+    new_problems: impl FnOnce() -> Vec<String>,
+) -> Result<Check, Error> {
     let esp = m.path(ESP);
     let trial = esp.join(TRIAL);
     if !trial.exists() {
@@ -1676,6 +1701,21 @@ pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
     let vars = EfiVars::of(m);
     let booted = vars.get("LoaderEntrySelected").unwrap_or_default();
     if booted == ENTRY_TRIAL {
+        let problems = new_problems();
+        if !problems.is_empty() {
+            // The previous kernel's slot is still the default and the
+            // one-shot is used up: the next boot starts the previous kernel.
+            // On record like a trial that did not boot, so doctor shows it
+            // and the next update does not try this kernel again.
+            let why = format!(
+                "booted {ENTRY_TRIAL}, but it {UNHEALTHY}: {}",
+                problems.join("; ")
+            );
+            record_failed_trial(m, &esp, &why)?;
+            std::fs::remove_file(&trial).map_err(io_err(&trial))?;
+            crate::boot::sync_dir(&esp.join("simurvan"))?;
+            return Ok(Check::Unhealthy { problems });
+        }
         vars.remove(&m.exec, "LoaderEntryDefault")?;
         vars.remove(&m.exec, "LoaderEntryOneShot")?;
         std::fs::remove_file(&trial).map_err(io_err(&trial))?;
@@ -1691,21 +1731,29 @@ pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
         let _ = crate::modules::prune(m);
         return Ok(Check::Blessed);
     }
-    let failed = esp.join(TRIAL_FAILED);
-    // The files that failed, so the next update tries only a different
-    // kernel (see [`disarm`]).
-    let what = read_config(m)
-        .and_then(|c| current_files(&c))
-        .ok()
-        .and_then(|f| fingerprint(&esp, &f))
-        .unwrap_or_default();
-    crate::write_atomic(
-        &failed,
-        format!("booted {booted} instead of {ENTRY_TRIAL}\n{what}").as_bytes(),
+    record_failed_trial(
+        m,
+        &esp,
+        &format!("booted {booted} instead of {ENTRY_TRIAL}"),
     )?;
     std::fs::remove_file(&trial).map_err(io_err(&trial))?;
     crate::boot::sync_dir(&esp.join("simurvan"))?;
     Ok(Check::Failed { booted })
+}
+
+/// Write [`TRIAL_FAILED`]: `why` on its one first line, then the files that
+/// failed, so the next update tries only a different kernel (see
+/// [`disarm`]).
+fn record_failed_trial<E: Exec>(m: &Machine<E>, esp: &Path, why: &str) -> Result<(), Error> {
+    let what = read_config(m)
+        .and_then(|c| current_files(&c))
+        .ok()
+        .and_then(|f| fingerprint(esp, &f))
+        .unwrap_or_default();
+    // A problem's text can carry a tool's multi-line output; the first line
+    // is what doctor shows, and only the lines after it name files.
+    let why = why.replace(['\n', '\r'], " ");
+    crate::write_atomic(&esp.join(TRIAL_FAILED), format!("{why}\n{what}").as_bytes())
 }
 
 /// After the limine package changed: the copy the firmware entry starts gets
@@ -2548,7 +2596,9 @@ mod tests {
             )
             .is_ok()
         );
-        assert_eq!(boot_check(&mm).ok(), Some(Check::Blessed));
+        // The system it brought up passes the health check (that check
+        // itself is tested in update.rs, on a whole machine).
+        assert_eq!(judge_trial(&mm, Vec::new).ok(), Some(Check::Blessed));
         assert_eq!(v.get("LoaderEntryDefault"), None);
         assert_eq!(boot_check(&mm).ok(), Some(Check::Nothing));
     }
@@ -2592,6 +2642,43 @@ mod tests {
             EfiVars::of(&mm).get("LoaderEntryDefault").as_deref(),
             Some(ENTRY_PREVIOUS_A)
         );
+    }
+
+    #[test]
+    fn a_trial_that_boots_unhealthy_keeps_the_previous_kernel_and_says_why() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n")
+            .any_out("chattr -i", "")
+            .any_out("chattr -i", "");
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        assert_eq!(arm(&mm).ok(), Some(true));
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K2").is_ok());
+        assert!(disarm(&mm).is_ok());
+        let v = EfiVars::of(&mm);
+        assert!(v.set(&mm.exec, "LoaderEntrySelected", ENTRY_TRIAL).is_ok());
+        let problem = "pacman database check failed: line one\nline two".to_owned();
+        assert_eq!(
+            judge_trial(&mm, || vec![problem.clone()]).ok(),
+            Some(Check::Unhealthy {
+                problems: vec![problem.clone()]
+            })
+        );
+        assert_eq!(
+            v.get("LoaderEntryDefault").as_deref(),
+            Some(ENTRY_PREVIOUS_A)
+        );
+        assert!(!esp.join(TRIAL).exists());
+        let record = std::fs::read_to_string(esp.join(TRIAL_FAILED)).unwrap_or_default();
+        let first = record.lines().next().unwrap_or_default();
+        assert!(first.contains("failed the health check"), "{record}");
+        assert!(first.contains("line one line two"), "{record}");
+        // The kernel that failed is named, so no update tries it again.
+        assert!(failed_fingerprint(&esp).is_some(), "{record}");
+        // Nothing pending any more: the next check has nothing to judge.
+        assert_eq!(boot_check(&mm).ok(), Some(Check::Nothing));
     }
 
     fn write_boot_id(root: &Path, id: &str) {
@@ -2735,7 +2822,7 @@ mod tests {
         assert!(std::fs::write(esp.join("vmlinuz-linux"), "GOOD").is_ok());
         assert!(disarm(&mm).is_ok());
         assert!(v.set(&mm.exec, "LoaderEntrySelected", ENTRY_TRIAL).is_ok());
-        assert_eq!(boot_check(&mm).ok(), Some(Check::Blessed));
+        assert_eq!(judge_trial(&mm, Vec::new).ok(), Some(Check::Blessed));
         assert!(!esp.join(TRIAL_FAILED).exists());
         assert_eq!(v.get("LoaderEntryDefault"), None);
     }
@@ -2867,7 +2954,7 @@ mod tests {
         );
         assert!(v.set(&mm.exec, "LoaderEntrySelected", ENTRY_TRIAL).is_ok());
         crate::failpoint::arm("limine.binary:removable");
-        let r = boot_check(&mm);
+        let r = judge_trial(&mm, Vec::new);
         crate::failpoint::disarm_all();
         assert_eq!(r.ok(), Some(Check::Blessed));
         assert!(!esp.join(TRIAL).exists());

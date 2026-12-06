@@ -150,7 +150,7 @@ pub(crate) fn check(host: &Host) -> CheckResult {
         format!("running {running}, whose modules are gone: devices plugged in now may not work")
     };
     let hint = if esp.join(limine::TRIAL_FAILED).exists() {
-        "the newer kernel did not boot (see boot): undo the update that brought it, sudo simurvan rollback --list"
+        "the newer kernel failed its trial (see boot): undo the update that brought it, sudo simurvan rollback --list"
     } else if esp.join(limine::TRIAL).exists() {
         "restart: the new kernel gets its trial boot, and the previous one stays the fallback"
     } else {

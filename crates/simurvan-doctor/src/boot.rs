@@ -223,12 +223,17 @@ fn verdict(
 ) -> CheckResult {
     if esp.join(limine::TRIAL_FAILED).exists() {
         let why = std::fs::read_to_string(esp.join(limine::TRIAL_FAILED)).unwrap_or_default();
+        let why = why.lines().next().unwrap_or_default().trim();
+        // A trial that came up but failed the health check (audit SYS-03)
+        // did boot; saying it did not would send the user the wrong way.
+        let what = if why.contains(limine::UNHEALTHY) {
+            "the last new kernel booted, but its system failed the health check"
+        } else {
+            "the last new kernel did not boot"
+        };
         return crate::fail(
             NAME,
-            format!(
-                "the last new kernel did not boot ({}); the previous kernel is the default",
-                why.lines().next().unwrap_or_default().trim()
-            ),
+            format!("{what} ({why}); the previous kernel is the default"),
             "undo the update that brought it: sudo simurvan rollback --list",
         );
     }
@@ -693,6 +698,27 @@ mod tests {
         let r = check(&host(t.path()));
         assert_eq!(r.status, Status::Fail);
         assert!(r.hint.contains("rollback"));
+        assert!(r.summary.contains("did not boot"), "{}", r.summary);
+        // A trial that booted but failed the health check (audit SYS-03) is
+        // a failure too, said as what it was.
+        w(
+            t.path(),
+            &format!("boot/{}", limine::TRIAL_FAILED),
+            format!(
+                "booted simurvan-trial, but it {}: modules.dep is missing\n",
+                limine::UNHEALTHY
+            )
+            .as_bytes(),
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Fail);
+        assert!(r.hint.contains("rollback"));
+        assert!(!r.summary.contains("did not boot"), "{}", r.summary);
+        assert!(
+            r.summary.contains("modules.dep is missing"),
+            "{}",
+            r.summary
+        );
     }
 
     #[test]

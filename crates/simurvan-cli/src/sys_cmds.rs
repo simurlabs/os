@@ -521,6 +521,13 @@ pub fn boot_check() -> ExitCode {
             );
             ExitCode::SUCCESS
         }
+        Ok(Check::Unhealthy { problems }) => {
+            println!(
+                "The new kernel booted, but the system it started failed the health check: {}. It is not made the default: restart to go back to the previous kernel. `simurvan doctor` shows it; `sudo simurvan rollback` can undo the update.",
+                problems.join("; ")
+            );
+            ExitCode::SUCCESS
+        }
         Err(e) => fail(&e),
     };
     // This boot got this far: a new Limine it came through is good.
