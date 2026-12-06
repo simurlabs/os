@@ -272,6 +272,28 @@ marks = {l[2:].rsplit(" at ", 1)[0]: float(l.rsplit(" at ", 1)[1]) for l in open
 sys.exit(0 if marks["watch limit, E2E-DESKTOP-SHOWN not seen"] - marks["E2E-GREETER-READY"] >= 0.3 else 1)' "$work/handoff.tsv"
 unset QMP_WATCH_UNTIL QMP_WATCH_MARKS QMP_WATCH_TAIL
 
+# The limit is measured on the times the TSV keeps (milliseconds): a stop
+# 0.30005 s after a mark at 1.2345001 s reads 1.535 - 1.235, which in
+# floating point is under 0.3 (2026-12-06: this check failed on CI one run
+# in several). Driven by hand, with no clock: the same numbers every run.
+check "the limit holds on the times as written, not only unrounded" python3 - "$ROOT/tests/e2e" "$work" <<'PY'
+import os, sys
+sys.path.insert(0, sys.argv[1])
+from check_handoff import Watcher
+work = sys.argv[2]
+log = os.path.join(work, "limit-serial.log")
+open(log, "wb").write(b"E2E-GREETER-READY\n")
+tsv = os.path.join(work, "limit.tsv")
+w = Watcher(tsv, work, "limit", log, "E2E-DESKTOP-SHOWN", 0.1, marks=["E2E-GREETER-READY"], limit=0.3)
+w.take_marks(1.2345001)
+t = 1.2345001
+while not w.take_marks(t):
+    t += 0.30005 if t < 1.3 else 0.0001
+w.tsv.close()
+marks = {l[2:].rsplit(" at ", 1)[0]: float(l.rsplit(" at ", 1)[1]) for l in open(tsv) if l.startswith("# ")}
+sys.exit(0 if marks["watch limit, E2E-DESKTOP-SHOWN not seen"] - marks["E2E-GREETER-READY"] >= 0.3 else 1)
+PY
+
 # A TSV of an ADR 0040 watch (to the ready line only): the password was
 # never watched, so it is not held, and the 0040 verdict is as before.
 printf '%s\n' 'seconds	kind	black	mean	png' '1.0	splash	0	0,0,0	-' '1.1	light	0	0,0,0	-' '# E2E-GREETER-READY at 1.150' >"$work/old.tsv"
