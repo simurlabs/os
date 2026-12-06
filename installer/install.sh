@@ -99,10 +99,16 @@ step_snapper_config() {
     run sudo umount -- "$top"
     rmdir -- "$top"
     run sudo install -d -m 750 /.snapshots
-    if ! grep -qE '[[:space:]]/\.snapshots[[:space:]]' /etc/fstab; then
-        append_fstab "UUID=$uuid	/.snapshots	btrfs	rw,noatime,subvol=/@snapshots	0 0"
+    # Mounted first, by the very line fstab gets: a line for a subvolume
+    # that cannot be mounted would stop the next boot in emergency mode
+    # (audit SH-H2).
+    local opts=rw,noatime,subvol=/@snapshots
+    if ! mountpoint -q /.snapshots; then
+        run sudo mount -t btrfs -o "$opts" -- "UUID=$uuid" /.snapshots
     fi
-    run sudo mount /.snapshots
+    if ! grep -qE '[[:space:]]/\.snapshots[[:space:]]' /etc/fstab; then
+        append_fstab "UUID=$uuid	/.snapshots	btrfs	$opts	0 0"
+    fi
     run sudo chmod 750 /.snapshots
     # Mount by name only: a restored @ is a new subvolume with a new id.
     run sudo sed -i -E '/[[:space:]]btrfs[[:space:]]/ { s/,subvolid=[0-9]+//g; s/subvolid=[0-9]+,//g }' /etc/fstab

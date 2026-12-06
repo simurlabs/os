@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a failed step of the Arch installer was recorded as done; audit SH-H2)
+- `installer/install.sh` ran each step as `if ! "$fn"`, and bash ignores errexit in a function run as part of a condition (`set -e` inside it, subshells and background jobs too): a failed command in a step was passed over and the step recorded in `install.done`. A failed top-level mount in the snapper step still appended the `/.snapshots` line to fstab, so the next boot stopped in emergency mode. Each step now runs in a bash process of its own with errexit on (`step_isolated`), so its first failing command fails it, wherever `run_step` is called from; the snapper step mounts `@snapshots` by the very line fstab gets before it writes that line.
+- `tests/installer_test.sh` holds it (13 checks that fail on the old runner), the snapper step with stand-ins for sudo, findmnt and mount.
+
 ### Fixed (a finished Simurvan was free space to the installer; ADR 0054)
 - *Next to what is there* counted every partition named `Simurvan EFI` or `Simurvan` as free space, and every install writes those names. Booting the ISO on a machine with a working Simurvan (alone or beside Windows) offered that choice first, already selected, with "every other partition is kept", and step 1 deleted the working system and its `/home`. The installer now makes its partitions as `Simurvan EFI (unfinished)` and `Simurvan (unfinished)` and writes the finished names as the install's last disk write, after the installed mark and the factory snapshot are synced; only the unfinished names are ever reclaimed. Installs made before this keep the finished names, so they are kept.
 - After step 2 the new partitions were read from `lsblk -l` split on single spaces; `lsblk -l` pads its columns, so on a disk with ten or more partitions the install stopped after writing the table. They are now taken by partition number from `lsblk -P` and must carry their unfinished names.
