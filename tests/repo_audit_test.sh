@@ -331,7 +331,7 @@ assert "!cancelled()" in j["if"], j["if"]
 runs = "\n".join(s.get("run", "") for s in j["steps"])
 for c in ("channel testing", "channel testing-nonfree", "table testing", "use-snapshot.sh"):
     assert c in runs, c
-assert any(s.get("with", {}).get("fetch-depth") == 0 for s in j["steps"] if "checkout" in s.get("uses", ""))
+assert any("fetch-history.sh" in s.get("run", "") for s in j["steps"])  # the commit's whole history, not every branch
 PY
 
 printf 'repo audit: %d passed, %d failed\n' "$PASS" "$FAIL"
