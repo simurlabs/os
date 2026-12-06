@@ -219,16 +219,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         }
     };
     j.phase = Phase::PreTaken { pre };
-    if let Err(e) = journal::write(m, &j) {
-        // Nothing has changed but the snapshot: the update is over, not
-        // unfinished, so the next one does not refuse (audit SYS-19).
-        finish(
-            m,
-            &mut j,
-            &format!("stopped: could not record the pre snapshot ({e})"),
-        );
-        return Err(e);
-    }
+    record_before_pacman(m, &mut j)?;
     // If pacman dies half way through /boot, the next boot must still start:
     // boot the kernel from before the update until it is over.
     if let Err(e) = fallback::arm(m) {
@@ -241,21 +232,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         return Err(e);
     }
     j.phase = Phase::Pacman { pre };
-    if let Err(e) = journal::write(m, &j) {
-        // pacman has not started: stop as when arming fails, with the
-        // fallback off and the update over (audit SYS-19). A fallback that
-        // cannot be taken off now is taken off by the next update or boot
-        // (recovery), and the journal says so.
-        let left = fallback::disarm(m).err().map_or_else(String::new, |d| {
-            format!("; the fallback boot entry is still the default ({d}), the next update or boot takes it off")
-        });
-        finish(
-            m,
-            &mut j,
-            &format!("stopped: could not record that pacman starts ({e}){left}"),
-        );
-        return Err(e);
-    }
+    record_before_pacman(m, &mut j)?;
 
     // snap-pac would take its own pre/post pair inside ours; this pair
     // already covers the whole transaction, so skip it (snap-pac reads
@@ -345,6 +322,28 @@ fn pacman_with_kept<E: Exec>(
         );
     }
     Ok(code)
+}
+
+/// Record the phase `j` reached before pacman starts. When that write
+/// fails, nothing has changed but the pre snapshot: the update ends there as
+/// when arming the fallback fails, with the fallback off and the journal
+/// finished, so the next update does not refuse over a run that changed
+/// nothing (audit SYS-19). A fallback that cannot be taken off now is taken
+/// off by the next update or boot (recovery), and the journal says so.
+fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry) -> Result<(), Error> {
+    let Err(e) = journal::write(m, j) else {
+        return Ok(());
+    };
+    let reached = j.phase.to_string();
+    let left = fallback::disarm(m).err().map_or_else(String::new, |d| {
+        format!("; the fallback boot entry is still the default ({d}), the next update or boot takes it off")
+    });
+    finish(
+        m,
+        j,
+        &format!("stopped: could not record that the update reached {reached} ({e}){left}"),
+    );
+    Err(e)
 }
 
 /// Nothing in the way of an update: no unfinished one, no pacman running;
