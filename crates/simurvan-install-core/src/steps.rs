@@ -1063,6 +1063,35 @@ fn partitions<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(String, String), E
 /// `lsblk -P` prints `KEY="value"` pairs, so a column that is empty or
 /// padded (`-l` pads PATH on disks with ten or more partitions) cannot
 /// shift the others.
+/// The partitions step 1 of a free-space install removes: the unfinished
+/// ones the plan was made with, and every unfinished one (by its exact
+/// name, ADR 0054) that lies wholly inside the plan's gap. Only this plan
+/// can have made those: a run that failed after step 2 left its two there,
+/// and *Run again* reuses the same plan, so without them step 2 met its own
+/// partitions and refused (audit IH-01). The table is read again for it;
+/// when it cannot be read, the plan's own list, and step 2's `sgdisk`
+/// refuses an overlap as before.
+fn free_space_leftovers<E: Exec>(
+    m: &Machine<E>,
+    disk: &str,
+    reclaim: &[u32],
+    gap: &crate::disks::Gap,
+) -> Vec<u32> {
+    let mut gone = reclaim.to_vec();
+    let now = m
+        .exec
+        .output("sfdisk", &["--json", disk])
+        .ok()
+        .and_then(|j| crate::disks::parse_table(&j, disk).ok());
+    for (n, first, last) in now.map(|t| t.reclaim_at).unwrap_or_default() {
+        if first >= gap.start && last <= gap.end && !gone.contains(&n) {
+            gone.push(n);
+        }
+    }
+    gone.sort_unstable();
+    gone
+}
+
 fn named_partitions<E: Exec>(
     m: &Machine<E>,
     disk: &str,
@@ -1636,8 +1665,8 @@ fn install_steps<E: Exec>(
             run(m, STEPS[1], "wipefs", &["-a", "-f", disk])?;
             run(m, STEPS[1], "sgdisk", &["--zap-all", disk])?;
         }
-        Target::Free { reclaim, .. } => {
-            for n in reclaim {
+        Target::Free { reclaim, gap, .. } => {
+            for n in free_space_leftovers(m, disk, reclaim, gap) {
                 run(m, STEPS[1], "sgdisk", &["-d", &n.to_string(), disk])?;
             }
         }
@@ -5206,6 +5235,146 @@ mod install_tests {
         // The new partitions could not be found: stop before formatting.
         assert!(matches!(r, Err(Error::Step { step, .. }) if step == STEPS[2]));
         assert!(!seen.iter().any(|c| c.starts_with("mkfs")));
+    }
+
+    /// Audit IH-01: *Run again* reuses the confirmed plan. A free-space run
+    /// that failed after step 2 left its two partitions in the gap; the
+    /// second run removes them (by their unfinished names, inside the gap)
+    /// before step 2 makes them again, and never touches anything else.
+    #[test]
+    fn run_again_after_a_failed_free_space_install_removes_its_own_partitions_first() {
+        let t = tempfile::tempdir();
+        assert!(t.is_ok(), "{t:?}");
+        let Ok(t) = t else { return };
+        setup(t.path());
+        let mut disks = crate::disks::parse(
+            r#"{"blockdevices":[{"path":"/dev/nvme0n1","type":"disk","size":512110190592,"model":"NVMe","serial":"S","tran":"nvme","rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]}]}"#,
+            None,
+        )
+        .unwrap_or_default();
+        disks[0].table =
+            crate::disks::parse_table(crate::disks::tests::WINDOWS_TABLE, "/dev/nvme0n1").ok();
+        let a = Answers {
+            disk: "/dev/nvme0n1".into(),
+            install: crate::answers::Install::Free,
+            username: "saman".into(),
+            password: "x".into(),
+            ..Answers::default()
+        };
+        let c = Plan::new(&disks, a).and_then(|p| p.confirm("/dev/nvme0n1"));
+        assert!(c.is_ok(), "{c:?}");
+        let Ok(c) = c else { return };
+        let target = c.plan().target.clone();
+        assert!(
+            matches!(
+                target,
+                Target::Free {
+                    esp: 5,
+                    root: 6,
+                    ..
+                }
+            ),
+            "{target:?}"
+        );
+        let Target::Free { gap, reclaim, .. } = target else {
+            return;
+        };
+        assert!(reclaim.is_empty(), "{reclaim:?}");
+        let lsblk = concat!(
+            "PATH=\"/dev/nvme0n1\" TYPE=\"disk\" PARTN=\"\" PARTLABEL=\"\"\n",
+            "PATH=\"/dev/nvme0n1p5\" TYPE=\"part\" PARTN=\"5\" PARTLABEL=\"Simurvan EFI (unfinished)\"\n",
+            "PATH=\"/dev/nvme0n1p6\" TYPE=\"part\" PARTN=\"6\" PARTLABEL=\"Simurvan (unfinished)\"\n",
+        );
+        // Run 1: the partitions are made, then mkfs fails.
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default()
+                .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
+                .ok("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", lsblk)
+                .fail("mkfs.fat", "mkfs.fat: unable to open /dev/nvme0n1p5")
+                .lenient(),
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(
+            matches!(r, Err(Error::Step { step, .. }) if step == STEPS[3]),
+            "{r:?}"
+        );
+        // Run 2: the disk now has them, in the gap; an unfinished partition
+        // outside the gap (another disk's leftovers moved here, say) stays.
+        let esp_end = gap.start + crate::plan::ESP_SIZE / gap.sector - 1;
+        let table = crate::disks::tests::WINDOWS_TABLE.replace(
+            r#"{"node":"/dev/nvme0n1p4""#,
+            &format!(
+                r#"{{"node":"/dev/nvme0n1p5","start":{},"size":{},"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"Simurvan EFI (unfinished)"}},
+        {{"node":"/dev/nvme0n1p6","start":{},"size":{},"type":"4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709","name":"Simurvan (unfinished)"}},
+        {{"node":"/dev/nvme0n1p4""#,
+                gap.start,
+                esp_end + 1 - gap.start,
+                esp_end + 1,
+                gap.end - esp_end,
+            ),
+        );
+        assert!(
+            crate::disks::parse_table(&table, "/dev/nvme0n1").is_ok_and(|t| t.reclaim == [5, 6]),
+            "{table}"
+        );
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default()
+                .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
+                .ok("sfdisk --json /dev/nvme0n1", &table)
+                .ok("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", lsblk)
+                .fail("mkfs.fat", "stop here")
+                .lenient(),
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        let seen = m.exec.seen();
+        let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
+        assert!(pos("sgdisk -d 5 /dev/nvme0n1").is_some(), "{seen:#?}");
+        assert!(pos("sgdisk -d 6 /dev/nvme0n1").is_some(), "{seen:#?}");
+        assert!(pos("sgdisk -d 5 /dev/nvme0n1") < pos("sgdisk -n 5:"));
+        assert!(pos("sgdisk -d 6 /dev/nvme0n1") < pos("sgdisk -n 5:"));
+        // Nothing of Windows' (1 to 4) is ever deleted.
+        assert!(
+            !seen.iter().any(|c| ["1", "2", "3", "4"]
+                .iter()
+                .any(|n| c == &format!("sgdisk -d {n} /dev/nvme0n1"))),
+            "{seen:#?}"
+        );
+        // It got past step 2 this time: it stopped where this run was told to.
+        assert!(
+            matches!(r, Err(Error::Step { step, .. }) if step == STEPS[3]),
+            "{r:?}"
+        );
+    }
+
+    #[test]
+    fn a_leftover_outside_the_gap_is_never_removed() {
+        let gap = crate::disks::Gap {
+            start: 1_000_000,
+            end: 2_000_000,
+            sector: 512,
+        };
+        let table = r#"{"partitiontable":{"label":"gpt","sectorsize":512,"firstlba":2048,"lastlba":3000000,"partitions":[
+            {"node":"/dev/vda1","start":2048,"size":500000,"name":"Simurvan (unfinished)"},
+            {"node":"/dev/vda2","start":1000000,"size":1000001,"name":"Simurvan (unfinished)"},
+            {"node":"/dev/vda3","start":2000001,"size":1000,"name":"Simurvan EFI"}]}}"#;
+        let m = Machine {
+            root: std::path::PathBuf::from("/nonexistent"),
+            exec: Script::default().ok("sfdisk --json /dev/vda", table),
+        };
+        assert_eq!(free_space_leftovers(&m, "/dev/vda", &[], &gap), vec![2]);
+        // The plan's own list is kept, once, in order.
+        assert_eq!(
+            free_space_leftovers(&m, "/dev/vda", &[2, 1], &gap),
+            vec![1, 2]
+        );
+        // The table cannot be read: the plan's list, as before.
+        let m = Machine {
+            root: std::path::PathBuf::from("/nonexistent"),
+            exec: Script::default().fail("sfdisk", "no"),
+        };
+        assert_eq!(free_space_leftovers(&m, "/dev/vda", &[7], &gap), vec![7]);
     }
 
     fn lsblk_rows(rows: &[(&str, &str, &str)]) -> String {
