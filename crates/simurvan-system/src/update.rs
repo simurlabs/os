@@ -2350,7 +2350,7 @@ mod tests {
         let m = machine(r, s);
         let got = run(&m, &opts());
         assert!(
-            matches!(&got, Err(Error::Invalid(e)) if e.contains("limine.conf.before")),
+            matches!(&got, Err(Error::Invalid(why)) if why.contains("limine.conf.before")),
             "{got:?}"
         );
         assert!(
