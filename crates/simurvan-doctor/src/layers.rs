@@ -34,6 +34,9 @@ const MARKERS: [&str; 2] = [
 ];
 /// Written at every boot by the package's service: missing means it never ran.
 const DETECTED: [&str; 3] = ["monitors.lua", "env.lua", "machine.txt"];
+/// Every file `simurvan machine detect` writes.
+const DETECTED_ALL: [&str; 4] = ["monitors.lua", "env.lua", "client.env", "machine.txt"];
+const DETECT_HINT: &str = "write it now: sudo simurvan machine detect";
 const MACHINE_SERVICE: &str = "/usr/lib/systemd/system/simurvan-machine.service";
 /// Places outside the package that could still start an old path.
 const OLD_PATH_PLACES: [&str; 3] = ["/etc/systemd/system", "/etc/greetd", "/etc/pacman.d/hooks"];
@@ -79,6 +82,7 @@ pub(crate) fn check(host: &Host) -> CheckResult {
     // Machine.
     let etc = host.path("/etc/simurvan");
     let mut machine: Vec<String> = Vec::new();
+    let mut empty: Vec<String> = Vec::new();
     for n in names(&etc) {
         let Some(stem) = n
             .strip_suffix(".lua")
@@ -89,15 +93,25 @@ pub(crate) fn check(host: &Host) -> CheckResult {
         else {
             continue;
         };
-        let text = std::fs::read_to_string(etc.join(&n)).unwrap_or_default();
-        let who = if MARKERS.iter().any(|m| text.starts_with(m)) {
-            "detected"
-        } else if n == "keyboard.lua" {
-            "installer"
-        } else {
-            "admin"
+        let who = match std::fs::read_to_string(etc.join(&n)) {
+            Err(_) => "unreadable",
+            Ok(text) if MARKERS.iter().any(|m| text.starts_with(m)) => "detected",
+            // What a power cut can leave of a file just written; the next
+            // `machine detect` writes it again (it is not the admin's).
+            Ok(text) if text.trim().is_empty() && DETECTED_ALL.contains(&n.as_str()) => {
+                empty.push(n.clone());
+                "empty"
+            }
+            Ok(_) if n == "keyboard.lua" => "installer",
+            Ok(_) => "admin",
         };
         machine.push(format!("{stem} ({who})"));
+    }
+    if !empty.is_empty() {
+        warnings.push(format!("machine layer has empty {}", empty.join(", ")));
+        if !hints.iter().any(|h| h == DETECT_HINT) {
+            hints.push(DETECT_HINT.into());
+        }
     }
     let missing: Vec<&str> = DETECTED
         .iter()
@@ -106,7 +120,9 @@ pub(crate) fn check(host: &Host) -> CheckResult {
         .collect();
     if !missing.is_empty() && host.path(MACHINE_SERVICE).is_file() {
         warnings.push(format!("machine layer lacks {}", missing.join(", ")));
-        hints.push("write it now: sudo simurvan machine detect".into());
+        if !hints.iter().any(|h| h == DETECT_HINT) {
+            hints.push(DETECT_HINT.into());
+        }
     }
     let machine = if machine.is_empty() {
         "machine empty".to_owned()
@@ -245,6 +261,33 @@ mod tests {
         std::fs::remove_file(r.join("usr/lib/systemd/system/simurvan-machine.service"))
             .expect("rm");
         assert_eq!(check(&host(r)).status, Status::Pass);
+    }
+
+    /// An empty file `simurvan machine detect` writes (a power cut right
+    /// after it wrote) used to be reported as the admin's, with no
+    /// warning. It is said as empty, with the way to write it again.
+    #[test]
+    fn an_empty_machine_file_is_a_warning_not_the_admins() {
+        let t = tempfile::tempdir().expect("tmp");
+        let r = t.path();
+        write(r, "usr/share/simurvan/MANIFEST.sha256", "");
+        write(r, "usr/lib/systemd/system/simurvan-machine.service", "");
+        write(r, "etc/simurvan/monitors.lua", "");
+        write(r, "etc/simurvan/env.lua", "-- mine\n");
+        write(
+            r,
+            "etc/simurvan/machine.txt",
+            "# Written by `simurvan machine detect` x\n",
+        );
+        let c = check(&host(r));
+        assert_eq!(c.status, Status::Warn, "{c}");
+        assert!(c.summary.contains("monitors (empty)"), "{c}");
+        assert!(c.summary.contains("env (admin)"), "{c}");
+        assert!(
+            c.summary.contains("machine layer has empty monitors.lua"),
+            "{c}"
+        );
+        assert!(c.hint.contains("sudo simurvan machine detect"), "{c}");
     }
 
     #[test]
