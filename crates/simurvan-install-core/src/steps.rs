@@ -1269,20 +1269,31 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
                 return None;
             }
             let text = std::fs::read_to_string(p).ok()?;
+            // A value as iwd reads it: blanks after `=` dropped, trailing
+            // ones kept (a passphrase may end in a space).
             let get = |k: &str| {
-                text.lines()
-                    .find_map(|l| l.trim().strip_prefix(k)?.strip_prefix('='))
-                    .map(str::trim)
-                    .map(str::to_owned)
+                text.lines().find_map(|l| {
+                    let (key, v) = l.trim_start().split_once('=')?;
+                    (key.trim_end() == k).then(|| v.trim_start_matches([' ', '\t']).to_owned())
+                })
             };
-            let hidden = get("Hidden").as_deref() == Some("true");
+            let hidden = get("Hidden").as_deref().map(str::trim) == Some("true");
             let security = match ext {
                 "psk" => {
-                    let psk = get("Passphrase").or_else(|| get("PreSharedKey"))?;
-                    if psk.contains(['\n', '\r']) {
+                    // The passphrase in iwd's escaping (audit IM-06),
+                    // else the 64-hex key; one iwd could not read is left
+                    // out.
+                    let psk = match get("Passphrase") {
+                        Some(v) => crate::wifi::unescape_value(&v)?,
+                        None => get("PreSharedKey")?.trim().to_owned(),
+                    };
+                    if psk.is_empty() || psk.contains(['\n', '\r']) {
                         return None;
                     }
-                    format!("\n[wifi-security]\nkey-mgmt=wpa-psk\npsk={psk}\n")
+                    format!(
+                        "\n[wifi-security]\nkey-mgmt=wpa-psk\npsk={}\n",
+                        crate::wifi::escape_value(&psk)
+                    )
                 }
                 "open" => String::new(),
                 _ => return None,
@@ -1298,12 +1309,35 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
             Some((
                 format!("{ssid}.nmconnection"),
                 format!(
-                    "[connection]\nid={ssid}\n{uuid_line}type=wifi\n\n[wifi]\nmode=infrastructure\nssid={ssid}\n{}{security}\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n",
+                    "[connection]\nid={}\n{uuid_line}type=wifi\n\n[wifi]\nmode=infrastructure\nssid={}\n{}{security}\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n",
+                    crate::wifi::escape_value(&ssid),
+                    keyfile_ssid(&ssid),
                     if hidden { "hidden=true\n" } else { "" }
                 ),
             ))
         })
         .collect()
+}
+
+/// A network name as `NetworkManager`'s keyfile `ssid=` reads it back
+/// unchanged (audit IL-05): as it is when it is plain text, else as its
+/// bytes (`92;32;97;`), the keyfile's other form for an SSID. Not plain: a
+/// `\` or a control character (GKeyFile unescapes them), `;` (it marks
+/// the byte form), a blank at either end (dropped), or digits alone (read
+/// as the byte form).
+fn keyfile_ssid(ssid: &str) -> String {
+    let plain = !ssid.is_empty()
+        && !ssid.starts_with(' ')
+        && !ssid.ends_with(' ')
+        && !ssid
+            .chars()
+            .any(|c| c == '\\' || c == ';' || c.is_control())
+        && !ssid.chars().all(|c| c.is_ascii_digit());
+    if plain {
+        ssid.to_owned()
+    } else {
+        ssid.bytes().map(|b| format!("{b};")).collect()
+    }
 }
 
 /// Run before the disks are read, so the disk of that run is offered again.
@@ -3552,6 +3586,61 @@ mod install_tests {
         assert!(p[0].1.contains("hidden=true") && p[0].1.contains("psk=0011"));
         assert!(!p[1].1.contains("wifi-security"));
         assert_eq!(wifi_profiles(&d.join("none")), Vec::new());
+    }
+
+    /// Audit IM-06: the passphrase iwd keeps (in its escaping, trailing
+    /// blanks kept) reaches NetworkManager's keyfile as the same
+    /// passphrase, in the keyfile's escaping.
+    #[test]
+    fn a_passphrase_reaches_networkmanager_as_iwd_kept_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let d = t.path();
+        let w = |f: &str, v: &str| assert!(std::fs::write(d.join(f), v).is_ok());
+        w("Back.psk", "[Security]\nPassphrase=\\sab\\\\cdefgh\n");
+        w("Trail.psk", "[Security]\nPassphrase=pass word \n");
+        let p = wifi_profiles(d);
+        let psk = |i: usize| {
+            p[i].1
+                .lines()
+                .find_map(|l| l.strip_prefix("psk="))
+                .map(str::to_owned)
+        };
+        assert_eq!(psk(0).as_deref(), Some("\\sab\\\\cdefgh"), "{p:?}");
+        assert_eq!(psk(1).as_deref(), Some("pass word\\s"), "{p:?}");
+    }
+
+    /// Audit IL-05: a network name that GKeyFile would read differently
+    /// (`\`, a blank at either end, `;`) is written as the SSID's bytes,
+    /// and its `id=` escaped.
+    #[test]
+    fn a_network_name_networkmanager_would_misread_is_written_as_bytes() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let d = t.path();
+        let w = |f: &str| assert!(std::fs::write(d.join(f), "").is_ok());
+        w("=5c2061.open"); // "\ a"
+        w("=206120.open"); // " a "
+        w("=613b62.open"); // "a;b"
+        w("Plain Name.open");
+        let p = wifi_profiles(d);
+        let field = |name: &str, key: &str| {
+            p.iter()
+                .find(|(f, _)| f == &format!("{name}.nmconnection"))
+                .and_then(|(_, text)| {
+                    text.lines()
+                        .find_map(|l| l.strip_prefix(&format!("{key}=")))
+                        .map(str::to_owned)
+                })
+        };
+        assert_eq!(field("\\ a", "ssid").as_deref(), Some("92;32;97;"), "{p:?}");
+        assert_eq!(field("\\ a", "id").as_deref(), Some("\\\\ a"), "{p:?}");
+        assert_eq!(field(" a ", "ssid").as_deref(), Some("32;97;32;"), "{p:?}");
+        assert_eq!(field(" a ", "id").as_deref(), Some("\\sa\\s"), "{p:?}");
+        assert_eq!(field("a;b", "ssid").as_deref(), Some("97;59;98;"), "{p:?}");
+        assert_eq!(
+            field("Plain Name", "ssid").as_deref(),
+            Some("Plain Name"),
+            "{p:?}"
+        );
     }
 
     #[test]

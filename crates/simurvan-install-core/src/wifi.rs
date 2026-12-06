@@ -168,7 +168,10 @@ pub fn connect<E: Exec>(m: &Machine<E>, n: &Net, passphrase: &str) -> Result<(),
                 return Err("a Wi-Fi passphrase is 8 to 63 characters".into());
             }
             let p = m.path(&format!("{IWD_DIR}/{}", profile_name(&n.name, "psk")));
-            write_secret(&p, &format!("[Security]\nPassphrase={passphrase}\n"))?;
+            write_secret(
+                &p,
+                &format!("[Security]\nPassphrase={}\n", escape_value(passphrase)),
+            )?;
             written = Some(p);
         }
         k => {
@@ -190,6 +193,52 @@ pub fn connect<E: Exec>(m: &Machine<E>, n: &Net, passphrase: &str) -> Result<(),
             e
         }
     })
+}
+
+/// A value as iwd's profiles (ell's settings) and GKeyFile, which
+/// `NetworkManager`'s keyfiles are, both read it back unchanged (audit
+/// IM-06, IL-05): a backslash, a line break and a tab escaped, and a
+/// blank at either end written `\s`. Both readers unescape `\s`, `\n`, `\t`,
+/// `\r` and `\\` anywhere; iwd refuses any other `\` sequence and both
+/// drop blanks after the `=`, so a passphrase written raw could be read
+/// back as another one, or not at all.
+pub(crate) fn escape_value(v: &str) -> String {
+    let first = v.find(|c| c != ' ').unwrap_or(v.len());
+    let last = v.rfind(|c| c != ' ').map_or(0, |i| i + 1);
+    let mut out = String::with_capacity(v.len());
+    for (i, c) in v.char_indices() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            ' ' if i < first || i >= last => out.push_str("\\s"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// A value of iwd's profiles as iwd reads it: [`escape_value`] undone;
+/// `None` for a `\` sequence iwd refuses.
+pub(crate) fn unescape_value(v: &str) -> Option<String> {
+    let mut out = String::with_capacity(v.len());
+    let mut chars = v.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        out.push(match chars.next()? {
+            's' => ' ',
+            'n' => '\n',
+            't' => '\t',
+            'r' => '\r',
+            '\\' => '\\',
+            _ => return None,
+        });
+    }
+    Some(out)
 }
 
 fn write_secret(p: &std::path::Path, s: &str) -> Result<(), String> {
@@ -285,6 +334,59 @@ mod tests {
         assert!(connect(&m, &net, "wrong pass").is_err_and(|e| e.contains("did not accept")));
         assert!(!prof.exists());
         assert!(connect(&m, &net, "short").is_err_and(|e| e.contains("8 to 63")));
+    }
+
+    /// Audit IM-06: iwd reads `Passphrase=` unescaping `\\` and `\s`
+    /// and refusing any other backslash sequence, and drops leading blanks
+    /// (ell's `l_settings_get_string`); the profile says the passphrase as
+    /// typed, in iwd's own escaping.
+    #[test]
+    fn a_passphrase_is_written_in_iwds_escaping() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let net = |name: &str| Net {
+            path: "/net/connman/iwd/0/4/486f6d65_psk".into(),
+            name: name.into(),
+            kind: "psk".into(),
+            dbm: -50,
+            connected: false,
+            known: false,
+        };
+        let m = machine(
+            t.path(),
+            Script::default().ok("busctl", "").ok("busctl", ""),
+        );
+        assert!(connect(&m, &net("Home"), "ab\\cdefgh").is_ok());
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("var/lib/iwd/Home.psk")).unwrap_or_default(),
+            "[Security]\nPassphrase=ab\\\\cdefgh\n"
+        );
+        assert!(connect(&m, &net("Cafe"), " lead mid end ").is_ok());
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("var/lib/iwd/Cafe.psk")).unwrap_or_default(),
+            "[Security]\nPassphrase=\\slead mid end\\s\n"
+        );
+    }
+
+    #[test]
+    fn escaped_values_read_back_as_written() {
+        for v in [
+            "plain",
+            "ab\\cdefgh",
+            " lead",
+            "trail ",
+            "  both  ",
+            "mid dle",
+            "tab\there",
+            "\\s",
+            "",
+            "   ",
+        ] {
+            let e = escape_value(v);
+            assert_eq!(unescape_value(&e).as_deref(), Some(v), "{v:?} as {e:?}");
+            assert!(!e.starts_with(' ') && !e.ends_with(' '), "{e:?}");
+        }
+        assert_eq!(unescape_value("bad\\q"), None);
+        assert_eq!(unescape_value("end\\"), None);
     }
 
     #[test]
