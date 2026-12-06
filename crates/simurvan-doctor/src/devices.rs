@@ -128,6 +128,60 @@ const NVIDIA_PACKAGES: [&str; 6] = [
 
 const KERNEL_LOG: &str = "journalctl -k -b";
 
+/// An NVIDIA GPU with a driver package installed that cannot drive its
+/// generation (ADR 0053): NVIDIA's open modules on a Maxwell-to-Volta GPU
+/// (what Arch's `nvidia` now pulls in), or a 580 or open driver on Kepler.
+/// The class is the hardware table's, by device id; a GPU already on
+/// `nvidia` works and is never judged.
+fn wrong_nvidia_driver(g: &Pci, have: &BTreeSet<String>) -> Option<(String, String)> {
+    use simurvan_install_core::nvidia;
+    if g.vendor != nvidia::VENDOR || g.driver.as_deref() == Some("nvidia") {
+        return None;
+    }
+    // Only a judged package can be wrong: without one, the table is not
+    // even read (doctor stays fast).
+    if !nvidia::Class::Nouveau
+        .cannot_drive()
+        .iter()
+        .any(|p| have.contains(*p))
+    {
+        return None;
+    }
+    let class = nvidia::generation(g.device)?;
+    let bad: Vec<&str> = class
+        .cannot_drive()
+        .iter()
+        .copied()
+        .filter(|p| have.contains(*p))
+        .collect();
+    if bad.is_empty() {
+        return None;
+    }
+    let mut remove: Vec<&str> = bad.clone();
+    for p in &bad {
+        if let Some(u) = nvidia::user_space(p)
+            && have.contains(u)
+            && !remove.contains(&u)
+        {
+            remove.push(u);
+        }
+    }
+    let runs = g.driver.as_deref().unwrap_or("no driver");
+    Some((
+        format!(
+            "the GPU {} is {}: {} cannot drive it (it runs on {runs}); it takes {}",
+            g.ids(),
+            class.generation(),
+            bad.join(" and "),
+            class.driver()
+        ),
+        format!(
+            "sudo pacman -Rs {} and restart; simurvan hardware plan names what it needs",
+            remove.join(" ")
+        ),
+    ))
+}
+
 /// `renderer`: every GPU has a driver, NVIDIA's driver is the one in use
 /// when it is installed, and there is a render node for apps to draw with.
 pub(crate) fn renderer(host: &Host) -> CheckResult {
@@ -149,6 +203,11 @@ pub(crate) fn renderer(host: &Host) -> CheckResult {
     let mut problems = Vec::new();
     let mut hints = Vec::new();
     for g in &gpus {
+        if let Some((problem, hint)) = wrong_nvidia_driver(g, &have) {
+            problems.push(problem);
+            hints.push(hint);
+            continue;
+        }
         match (g.driver.as_deref(), g.vendor, nvidia_installed) {
             (None, _, _) => {
                 problems.push(format!("the GPU {} has no driver", g.ids()));
@@ -608,6 +667,69 @@ mod tests {
             "{r}"
         );
         assert_eq!(r.hint, "sudo simurvan update --add libva-nvidia-driver");
+    }
+
+    #[test]
+    fn a_driver_that_cannot_drive_the_gpus_generation_is_named() {
+        // ADR 0053. Arch's `nvidia` is now nvidia-open, which needs Turing's
+        // GSP: on a GTX 1080 (Pascal) nothing binds, and nvidia-utils keeps
+        // nouveau off. The cause is named, not "has no driver" or "restart".
+        let m = M::new();
+        m.real()
+            .pci("0000:01:00.0", "0300", "10de:1b80", None)
+            .pkg("nvidia-open")
+            .pkg("nvidia-utils");
+        m.put("dev/dri/renderD128", "");
+        let r = renderer(&m.h);
+        assert_eq!(r.status, Status::Warn);
+        assert_eq!(
+            r.summary,
+            "the GPU 0000:01:00.0 [10de:1b80] is Maxwell, Pascal or Volta: nvidia-open cannot drive it (it runs on no driver); it takes NVIDIA's 580 legacy driver (nvidia-580xx, [simurvan-nonfree])"
+        );
+        assert_eq!(
+            r.hint,
+            "sudo pacman -Rs nvidia-open nvidia-utils and restart; simurvan hardware plan names what it needs"
+        );
+
+        // Kepler (GTX 770) with the 580 driver: 580 dropped Kepler.
+        let m = M::new();
+        m.real()
+            .pci("0000:01:00.0", "0300", "10de:1184", Some("nouveau"))
+            .pkg("nvidia-580xx")
+            .pkg("nvidia-580xx-utils");
+        m.put("dev/dri/renderD128", "");
+        let r = renderer(&m.h);
+        assert_eq!(r.status, Status::Warn);
+        assert!(
+            r.summary.starts_with(
+                "the GPU 0000:01:00.0 [10de:1184] is Kepler or older: nvidia-580xx cannot drive it (it runs on nouveau); it takes nouveau"
+            ),
+            "{r}"
+        );
+        assert!(
+            r.hint
+                .starts_with("sudo pacman -Rs nvidia-580xx nvidia-580xx-utils and restart"),
+            "{r}"
+        );
+
+        // The right driver for Pascal, not yet bound: the usual restart.
+        let m = M::new();
+        m.real()
+            .pci("0000:01:00.0", "0300", "10de:1b80", Some("nouveau"))
+            .pkg("nvidia-580xx")
+            .pkg("nvidia-580xx-utils");
+        m.put("dev/dri/renderD128", "");
+        let r = renderer(&m.h);
+        assert!(r.hint.starts_with("restart to use it"), "{r}");
+
+        // A GPU on `nvidia` works, whatever is installed beside it.
+        let m = M::new();
+        m.real()
+            .pci("0000:01:00.0", "0300", "10de:1b80", Some("nvidia"))
+            .pkg("nvidia-open")
+            .pkg("nvidia-580xx");
+        m.put("dev/dri/renderD128", "");
+        assert_eq!(renderer(&m.h).status, Status::Pass);
     }
 
     #[test]

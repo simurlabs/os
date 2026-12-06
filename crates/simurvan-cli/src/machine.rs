@@ -6,6 +6,7 @@
 
 use crate::{EXIT_FAILED, EXIT_IO};
 use serde::Deserialize;
+use simurvan_install_core::nvidia;
 use simurvan_system::display;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -366,7 +367,7 @@ pub fn env_lua(gpus: &[Gpu]) -> String {
 pub fn compute(gpus: &[Gpu]) -> Vec<&'static str> {
     let mut v = Vec::new();
     if gpus.iter().any(|g| g.vendor == "0x10de") {
-        v.push("nvidia: CUDA is not installed (it needs NVIDIA's driver, ADR 0005)");
+        v.push("nvidia: CUDA is not installed (Arch's cuda; it runs on NVIDIA's driver, never on nouveau)");
     }
     if gpus
         .iter()
@@ -378,7 +379,7 @@ pub fn compute(gpus: &[Gpu]) -> Vec<&'static str> {
 }
 
 /// `/etc/simurvan/machine.txt`: what was found, for people and doctor.
-pub fn machine_txt(screens: &[Screen], gpus: &[Gpu]) -> String {
+pub fn machine_txt(screens: &[Screen], gpus: &[Gpu], nvidia: &[nvidia::Found]) -> String {
     let mut s = format!("{MARKER_TXT} at install and at every boot (ADR 0028).\n");
     for g in gpus {
         let _ = writeln!(s, "gpu\t{}\t{}\t{}", g.card, g.driver, g.vendor);
@@ -415,6 +416,11 @@ pub fn machine_txt(screens: &[Screen], gpus: &[Gpu]) -> String {
             "screen\t{}\t{}x{}\t{size}\tscale {scale}",
             sc.output, sc.px.0, sc.px.1
         );
+    }
+    // Each NVIDIA GPU, with or without a DRM card: the driver class the
+    // hardware table gives its device id, and what is bound now (ADR 0053).
+    for n in nvidia {
+        let _ = writeln!(s, "{}", n.line());
     }
     if needs_software(gpus) {
         s.push_str("quirk\tvmwgfx: clients draw in software (client.env), no hardware cursor\n");
@@ -471,11 +477,12 @@ pub fn detect(root: &Path) -> ExitCode {
     let sys = root.join("sys");
     let etc = root.join("etc/simurvan");
     let (sc, gp) = (screens(&sys), gpus(&sys));
+    let nv = nvidia::found(root, std::env::consts::ARCH);
     let files: [(&str, String); 4] = [
         ("monitors.lua", monitors_lua(&sc)),
         ("env.lua", env_lua(&gp)),
         ("client.env", client_env(&gp)),
-        ("machine.txt", machine_txt(&sc, &gp)),
+        ("machine.txt", machine_txt(&sc, &gp, &nv)),
     ];
     for (name, text) in files {
         let p = etc.join(name);
@@ -488,7 +495,7 @@ pub fn detect(root: &Path) -> ExitCode {
             }
         }
     }
-    print!("{}", machine_txt(&sc, &gp));
+    print!("{}", machine_txt(&sc, &gp, &nv));
     ExitCode::SUCCESS
 }
 
@@ -1102,7 +1109,7 @@ mod tests {
                 std::fs::create_dir_all(&v).unwrap();
                 std::fs::write(v.join("features"), format!("{f}\n")).unwrap();
             }
-            let txt = machine_txt(&[], &gpus(&t.path().join("sys")));
+            let txt = machine_txt(&[], &gpus(&t.path().join("sys")), &[]);
             txt.lines()
                 .find(|l| l.starts_with("render\t"))
                 .unwrap_or_default()
@@ -1173,6 +1180,40 @@ mod tests {
                 "client-env lacks {k}={v}"
             );
         }
+    }
+
+    #[test]
+    fn machine_txt_names_each_nvidia_gpus_driver_class() {
+        // ADR 0053: from PCI, so a GPU nothing binds (no DRM card) is said.
+        let t = tempfile::tempdir().unwrap();
+        pci_display(t.path(), "0000:01:00.0", ("0x10de", "0x1b80"), None);
+        pci_display(
+            t.path(),
+            "0000:02:00.0",
+            ("0x10de", "0x2b85"),
+            Some("nvidia"),
+        );
+        pci_display(
+            t.path(),
+            "0000:03:00.0",
+            ("0x10de", "0x1184"),
+            Some("nouveau"),
+        );
+        let nv = nvidia::found(t.path(), "x86_64");
+        let txt = machine_txt(&[], &[], &nv);
+        let lines: Vec<&str> = txt.lines().filter(|l| l.starts_with("nvidia\t")).collect();
+        assert_eq!(
+            lines,
+            [
+                "nvidia\t0000:01:00.0\t10de:1b80\tnvidia-maxwell-pascal-volta\tNVIDIA's 580 legacy driver (nvidia-580xx, [simurvan-nonfree])\tbound: no driver",
+                "nvidia\t0000:02:00.0\t10de:2b85\tnvidia-turing-and-newer\tnvidia-open (NVIDIA's open kernel modules)\tbound: nvidia",
+                "nvidia\t0000:03:00.0\t10de:1184\tnvidia-nouveau\tnouveau (the kernel's own driver)\tbound: nouveau",
+            ]
+        );
+        // No NVIDIA GPU, no line.
+        let t = tempfile::tempdir().unwrap();
+        pci_display(t.path(), "0000:00:02.0", ("0x8086", "0x9a49"), Some("i915"));
+        assert_eq!(nvidia::found(t.path(), "x86_64"), Vec::new());
     }
 
     #[test]

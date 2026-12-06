@@ -143,7 +143,10 @@ finds into `/etc/simurvan` (ADR 0028, 0036; `crates/simurvan-cli/src/machine.rs`
 
 - `machine.txt`, for people and for `simurvan doctor`. Tab-separated
   lines: `gpu` (card, driver, PCI vendor), `screen` (output, pixels, size
-  in mm or `?`, scale), `quirk` and `compute`. A screen whose physical size is unknown (`?`,
+  in mm or `?`, scale), `nvidia` (each NVIDIA GPU on the PCI bus, with or
+  without a DRM card: slot, `10de:` device id, the hardware table row that
+  takes it, the driver that row gives, the driver bound now; ADR 0053),
+  `quirk` and `compute`. A screen whose physical size is unknown (`?`,
   as QEMU's `Virtual-1` in the tests) keeps Hyprland's own scale.
 - `client.env`: the environment of Hyprland's clients (the login screen,
   the shell, the apps the keys open, and through systemd and D-Bus the
