@@ -1,6 +1,6 @@
 # 0042. The machine says what it needs
 
-- Status: accepted (2026-12-04, Saman: «میخوام از خود سخت افزار تشخیص بده و نصب کنه … فراتر بریم»)
+- Status: accepted (2026-12-04, Saman: «میخوام از خود سخت افزار تشخیص بده و نصب کنه … فراتر بریم»); report wording amended by [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) (the hardware report names the NVIDIA driver the plan gives)
 - Date: 2026-12-04
 - Supersedes: the Intel/AMD-only scope of [0005](0005-hardware-scope.md), for graphics drivers (decision 3)
 
@@ -239,10 +239,7 @@ a later run can compare against.
   `simurvan hardware plan`.
 - ADR 0005's scope ends for graphics: NVIDIA becomes supported hardware in
   the plan. Until H2 installs the plan, the hardware report still says the
-  installer does not install NVIDIA's driver (now pointing here). (Since
-  audit IM-02 the report names the driver the plan gives each NVIDIA GPU,
-  read from the table's `nvidia-driver` rows as ADR 0053 does, and keeps
-  this wording only for a GPU the plan leaves on nouveau.)
+  installer does not install NVIDIA's driver (now pointing here).
 - The table is only as right as its sources. The NVIDIA ranges are from
   NVIDIA's 620.85.02 and 580.196.07 lists and the Intel lists from Linux
   master, all read on 2026-12-04; a newer NVIDIA driver that drops Turing

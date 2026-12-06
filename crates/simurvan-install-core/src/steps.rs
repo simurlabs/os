@@ -2861,9 +2861,9 @@ fn luks_tuning<E: Exec>(m: &Machine<E>, disk: &str) -> Vec<&'static str> {
 }
 
 /// The firmware's entry for this install (ADR 0031). A refusal is a note,
-/// never a stop: the install is whole by then and steps 10 and 11 still
-/// have to finish it (the first kernel copy, the hardware record, the
-/// checks, the installed mark, the factory snapshot). On a disk of its own
+/// never a stop (ADR 0058): the install is whole by then and steps 10 and
+/// 11 still have to finish it (the first kernel copy, the hardware record,
+/// the checks, the installed mark, the factory snapshot). On a disk of its own
 /// the firmware starts the disk's standard path, which is Simurvan's.
 /// Beside another system the firmware may pick the other system's EFI
 /// partition, so the note says how to add the entry in its setup.

@@ -39,7 +39,7 @@ Template: copy [0000-template.md](0000-template.md).
 | [0028](0028-one-home-for-simurvan-files.md) | One home for Simurvan's files, three layers, sectioned config | accepted |
 | [0029](0029-machine-state-converges.md) | Machine state converges on every update | accepted (amended 2026-12-02: decision 3 as built) |
 | [0030](0030-latin-first-keyboard.md) | The first keyboard layout always types Latin | accepted |
-| [0031](0031-firmware-boot-entry.md) | The firmware boot entry is matched by partition and read back | accepted |
+| [0031](0031-firmware-boot-entry.md) | The firmware boot entry is matched by partition and read back | accepted; decision 4 superseded by [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) (a refused entry beside another system is a note) |
 | [0032](0032-trim-through-encryption.md) | TRIM passes through the encrypted root; no dm-crypt work queues on SSDs | accepted |
 | [0033](0033-keyboard-before-unlock.md) | The keyboard's own modules in the initramfs | accepted |
 | [0034](0034-boot-screen-holds-the-prompt.md) | The boot screen holds the passphrase prompt | accepted |
@@ -50,7 +50,7 @@ Template: copy [0000-template.md](0000-template.md).
 | [0039](0039-faster-install-measured-per-step.md) | A faster install, measured step by step | accepted |
 | [0040](0040-one-night-from-boot-screen-to-login.md) | One night from the boot screen to the login screen | accepted |
 | [0041](0041-the-boot-screen-hands-its-frame-on.md) | The boot screen hands its last frame on, to the desktop | proposed; its proof is in place as a measurement ([0048](0048-the-handoff-proven-before-it-is-built.md)); hops `retain`, `closefb`, `vt_graphics` built ([0049](0049-the-handoffs-first-hops.md)) |
-| [0042](0042-the-machine-says-what-it-needs.md) | The machine says what it needs: a hardware table as data, matched against `/sys` | accepted (2026-12-04, Saman); H1 (the table, the matcher, `simurvan hardware plan`) done; installing the plan is H2, the per-boot check H3, more makers' rows H4 |
+| [0042](0042-the-machine-says-what-it-needs.md) | The machine says what it needs: a hardware table as data, matched against `/sys` | accepted (2026-12-04, Saman); H1 (the table, the matcher, `simurvan hardware plan`) done; installing the plan is H2, the per-boot check H3, more makers' rows H4; report wording amended by [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) |
 | [0043](0043-simurvan-nonfree.md) | [simurvan-nonfree]: proprietary drivers in their own repository, GitHub only | accepted (2026-12-04, Saman: option B); ADR 0042 H2d |
 | [0044](0044-the-table-is-held-to-the-kernel.md) | The hardware table is held to the kernel; current hardware gets its rows | proposed (2026-12-04); ADR 0042 H2e |
 | [0045](0045-driver-cache-on-the-iso.md) | The ISO carries the drivers; what does not fit installs at the first boot with a network | proposed (2026-12-04, Saman: option B); ADR 0042 H2c |
@@ -65,3 +65,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0054](0054-a-finished-install-is-never-free-space.md) | A finished install is never free space: the partitions say whether the install finished | proposed (2026-12-06); audit fix IC-01, IH-02 |
 | [0055](0055-the-login-safety-net-trusts-nothing-of-the-greeter.md) | The login's safety net trusts nothing of the greeter's: root keeps its own directory | proposed (2026-12-06); audit fix SH-C1 |
 | [0056](0056-a-text-login-gives-a-shell.md) | A text login gives a shell: nothing on tty1 starts the desktop that just failed | proposed (2026-12-06); audit fix SH-H1 |
+| [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) | A refused boot entry never stops the install, and the hardware report names the NVIDIA driver the plan gives | accepted (2026-12-06, Saman); audit fix IM-01, IM-02; supersedes 0031 decision 4 |

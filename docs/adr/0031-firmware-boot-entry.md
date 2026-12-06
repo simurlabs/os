@@ -1,6 +1,6 @@
 # 0031. The firmware boot entry is matched by partition and read back
 
-- Status: accepted
+- Status: accepted; decision 4 superseded by [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) (a refused entry beside another system is a note, and the install finishes)
 - Date: 2026-12-02
 
 ## Context
@@ -38,13 +38,8 @@ removable path `\EFI\BOOT\BOOTX64.EFI`, then made a firmware entry with
 4. **A refusal on a disk of its own is a note**: the disk's removable path
    is Simurvan's, so the firmware still starts it; doctor already warns
    that only the fallback path is registered. **Beside another system it
-   is a note too**, with the steps to add the entry in the firmware's
+   stops the install** with the steps to add the entry in the firmware's
    setup, since the firmware may pick the other system's EFI partition.
-   (Amended after audit IM-01: it stopped the install there, after the
-   system was whole but before step 10's kernel copy and hardware record
-   and step 11's checks, syncs, installed mark and factory snapshot, while
-   saying "Simurvan is installed". The install now finishes, and the note
-   is on the finished screen.)
 
 ## Test
 
@@ -52,10 +47,8 @@ removable path `\EFI\BOOT\BOOTX64.EFI`, then made a firmware entry with
   alone, an entry on a removed partition (removed) and another disk's
   (kept); written and read back; out of `BootOrder` (written again); an
   efibootmgr error and a silent firmware (refused); partitions not listed
-  (nothing removed). Installer: a refusal is a note on a whole disk and
-  beside another system; a free-space install whose entry is refused still
-  ends with the kernel copy, the hardware record, the installed mark and
-  the factory snapshot.
+  (nothing removed). Installer: a refusal is a note on a whole disk and a
+  stop beside another system.
 - Dual-boot ISO E2E: before the install, a decoy entry labelled
   "Simurvan" that starts Simurvan's path on Windows' EFI partition. After
   it, exactly one entry starts Simurvan from its own EFI partition, first
