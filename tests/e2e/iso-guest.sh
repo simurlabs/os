@@ -1305,6 +1305,17 @@ stage6() {
     printf '%s\n' "$d" >>"$STATE/log"
     grep -q '^\[FAIL\] boot .*did not boot' <<<"$d" && grep -q 'rollback' <<<"$d" &&
         pass "R doctor names the failed kernel and the way back" || fail "R doctor" "$(grep -A1 boot <<<"$d")"
+    # R2. An update that brings nothing new, while the failed trial is on
+    # record: the kernel that failed is still the current entry's, and it is
+    # never tried again (ADR 0057; audit SYS-01). No one-shot, no trial; the
+    # slot that booted stays the default; the failure stays on record.
+    o=$(out_of simurvan update -y)
+    printf '%s\n' "$o" >>"$STATE/log"
+    grep -q 'exit=0' <<<"$o" && [[ $(canary) == 8-1 ]] &&
+        [[ -z $(efivar LoaderEntryOneShot) && ! -e /boot/simurvan/trial && ! -e /boot/simurvan/armed ]] &&
+        [[ $(efivar LoaderEntryDefault) == "$sel" && -e /boot/simurvan/trial-failed ]] &&
+        pass "R2 an update with nothing new never arms the failed kernel's trial again; $sel stays the default" ||
+        fail "R2 no new kernel after a failed trial" "$o default=$(efivar LoaderEntryDefault) oneshot=$(efivar LoaderEntryOneShot) trial=$(ls /boot/simurvan)"
     # T. The fix, while the failed trial is on record and the previous
     # kernel's slot is the default: that slot (it booted) stays the
     # fallback, untouched; the rebuilt initramfs gets its own trial.

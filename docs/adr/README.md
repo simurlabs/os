@@ -65,4 +65,5 @@ Template: copy [0000-template.md](0000-template.md).
 | [0054](0054-a-finished-install-is-never-free-space.md) | A finished install is never free space: the partitions say whether the install finished | proposed (2026-12-06); audit fix IC-01, IH-02 |
 | [0055](0055-the-login-safety-net-trusts-nothing-of-the-greeter.md) | The login's safety net trusts nothing of the greeter's: root keeps its own directory | proposed (2026-12-06); audit fix SH-C1 |
 | [0056](0056-a-text-login-gives-a-shell.md) | A text login gives a shell: nothing on tty1 starts the desktop that just failed | proposed (2026-12-06); audit fix SH-H1 |
+| [0057](0057-a-failed-kernel-is-never-tried-twice.md) | A kernel whose trial failed is never tried again, and its verdict never waits on the Limine binary | proposed (2026-12-06); audit fix SYS-01, SYS-02 |
 | [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) | A refused boot entry never stops the install, and the hardware report names the NVIDIA driver the plan gives | accepted (2026-12-06, Saman); audit fix IM-01, IM-02; supersedes 0031 decision 4 |
