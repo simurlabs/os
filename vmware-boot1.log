@@ -1,0 +1,19 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001H[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,9E989B65-771F-41C2-8A5F-BF7E6BF69C14,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,9E989B65-771F-41C2-8A5F-BF7E6BF69C14,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: case 'vmware' (credential: yes)
+P+q6E616D65\E2E: vmware, stage 1; GPU: none
+E2E: PASS QEMU's VMware SVGA is on the PCI bus (0000:00:02.0, 0x15ad:0x0405)
+E2E: PASS vmwgfx refuses QEMU's device: Hardware has no pitchlock, probe error -38 (QEMU bug 1037606)
+E2E: PASS and no DRM device is left (GPU: none)
+E2E: PASS the machine layer claims no vmwgfx quirk: client.env and env.lua need nothing
+E2E: PASS the text login took tty1
+E2E: PASS the journal says why: the graphical login could not start (no display device (no DRM card) after 15 s); text login
+E2E: E2E-SHOT vmware-svga
+E2E: FAIL login cause: login	text reason	no display device (no DRM card) after 15 s gpu	none
+E2E: FAIL display fallback: -- No entries --; 1:# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline 22:    cmdline: root=UUID=4269d65a-218d-436c-b146-eb880f4bc4c2 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39 29:    cmdline: root=UUID=4269d65a-218d-436c-b146-eb880f4bc4c2 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39 36:    cmdline: root=UUID=4269d65a-218d-436c-b146-eb880f4bc4c2 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39 43:    cmdline: root=UUID=4269d65a-218d-436c-b146-eb880f4bc4c2 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39 panic=10 rd.shell=0 rd.emergency=reboot 50:    cmdline: root=UUID=4269d65a-218d-436c-b146-eb880f4bc4c2 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39
+grep: /var/lib/simurvan/display-fallback: No such file or directory
+E2E: FAIL display record: cat: /var/lib/simurvan/display-fallback: No such file or directory
+E2E: FAIL state display: cmdline    holds fstrim     holds modprobe   holds services   holds fallback   holds display    holds
+E2E: E2E-STAGE-DONE 1
+E2E: FAIL the display fallback's restart: no restart within 120 s: -- No entries --
+E2E: E2E-RESULT FAIL
