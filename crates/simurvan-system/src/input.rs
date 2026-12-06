@@ -165,6 +165,10 @@ pub fn not_in_image(mods: &BTreeSet<String>, listing: &str, builtin: &str) -> Ve
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     #[test]
@@ -261,7 +265,7 @@ mod tests {
 
     #[test]
     fn usb_ps2_i2c_and_virtio_keyboards_bring_their_whole_chain() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Sys::new(t.path());
         // USB: xhci on PCI, a hub (usbcore's "usb" driver), the interface, HID.
         s.device("pci0000:00/0000:00:14.0", "pci", Some("xhci_pci"));
@@ -331,7 +335,7 @@ mod tests {
 
     #[test]
     fn bluetooth_and_virtual_keyboards_are_left_out() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let s = Sys::new(t.path());
         s.device("pci0000:00/0000:00:14.0", "pci", Some("xhci_pci"));
         s.device(
@@ -361,7 +365,7 @@ mod tests {
         );
         s.input("virtual/misc/uhid/0005:004C:0267.0002", 10, KEYBOARD);
         assert_eq!(keyboard_modules(t.path()), BTreeSet::new());
-        let Ok(u) = tempfile::tempdir() else { return };
+        let u = tempfile::tempdir().expect("temp dir");
         assert_eq!(keyboard_modules(u.path()), BTreeSet::new());
     }
 
@@ -375,7 +379,7 @@ mod tests {
         );
         // Sourced the way mkinitcpio sources a drop-in, with a modinfo that
         // knows atkbd only (the kernel being built has no virtio_input).
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let bin = t.path().join("modinfo");
         assert!(
             std::fs::write(
@@ -406,7 +410,7 @@ mod tests {
             .env("PATH", path)
             .env("KERNELVERSION", "7.3.6-arch1-1")
             .output();
-        let Ok(out) = out else { return };
+        let out = out.expect("bash runs the hook");
         assert!(out.status.success(), "{out:?}");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "atkbd\n");
     }

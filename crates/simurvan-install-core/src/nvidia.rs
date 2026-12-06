@@ -201,6 +201,10 @@ pub fn found(root: &Path, arch: &str) -> Vec<Found> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     fn at(device: u16, arch: &str) -> Option<Class> {
@@ -301,9 +305,7 @@ mod tests {
 
     #[test]
     fn the_machine_report_lines_come_from_pci() {
-        let Ok(t) = tempfile::tempdir() else {
-            return;
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         let built = crate::fake::machine(
             t.path(),
             "pci 0000:00:02.0 0300 8086:9a49 i915\n\

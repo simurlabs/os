@@ -164,6 +164,10 @@ pub(crate) fn keeps(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
     use simurvan_system::limine::{GLOBAL_GUID, guid_bytes, load_option_bytes};
@@ -206,7 +210,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_entry_already_there_is_kept_and_nothing_written() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         entry(t.path(), 1, "Simurvan", OURS, LOADER);
         order(t.path(), &[1]);
         let machine = live(t.path(), Script::default());
@@ -226,7 +230,7 @@ pub(crate) mod tests {
     fn a_label_alone_is_not_an_entry() {
         // An entry called Simurvan that starts something else, and one on a
         // removed partition: neither stops this install's own.
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         entry(t.path(), 2, "Simurvan", OURS, "\\EFI\\BOOT\\BOOTX64.EFI");
         entry(t.path(), 3, "Simurvan", GONE, LOADER);
         entry(t.path(), 4, "Simurvan", OTHER_DISK, LOADER);
@@ -271,7 +275,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_entry_written_and_read_back_is_created() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         order(t.path(), &[]);
         let root = t.path().to_owned();
         let machine = live(
@@ -290,7 +294,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_entry_out_of_boot_order_is_written_again_first() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         entry(t.path(), 1, "Simurvan", OURS, LOADER);
         order(t.path(), &[]);
         let root = t.path().to_owned();
@@ -310,7 +314,7 @@ pub(crate) mod tests {
 
     #[test]
     fn firmware_that_keeps_nothing_or_refuses_is_refused() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         order(t.path(), &[]);
         // Accepted, then nothing there: a full or forgetful NVRAM.
         let silent = live(t.path(), Script::default());
@@ -333,9 +337,7 @@ pub(crate) mod tests {
             "{r:?}"
         );
         // No efivarfs at all.
-        let Ok(empty) = tempfile::tempdir() else {
-            return;
-        };
+        let empty = tempfile::tempdir().expect("temp dir");
         let none = live(empty.path(), Script::default());
         assert!(matches!(
             register(&none, "/dev/vda", "1", OURS).outcome,
@@ -345,7 +347,7 @@ pub(crate) mod tests {
 
     #[test]
     fn partitions_that_cannot_be_listed_remove_nothing() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         entry(t.path(), 3, "Simurvan", GONE, LOADER);
         order(t.path(), &[3]);
         let machine = live(

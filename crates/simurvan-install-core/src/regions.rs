@@ -402,6 +402,10 @@ pub fn keyboard_lua(x: &Xkb) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     fn tzdata(t: &Path) {
@@ -433,7 +437,7 @@ mod tests {
 
     #[test]
     fn typing_iran_finds_tehran_first_in_any_spelling() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         tzdata(t.path());
         let z = zones(t.path());
         assert_eq!(z[0].zone, "UTC");
@@ -462,7 +466,7 @@ mod tests {
 
     #[test]
     fn countries_with_many_zones_and_zones_with_many_countries() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         tzdata(t.path());
         let z = zones(t.path());
         let us: Vec<&str> = filter(&z, "united states")
@@ -606,7 +610,7 @@ mod tests {
 
     #[test]
     fn keymaps_common_first_and_searchable() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         for p in [
             "i386/qwerty/us.map.gz",
             "i386/qwerty/de-latin1.map.gz",
@@ -653,7 +657,7 @@ mod tests {
         assert_eq!(guess_zone_from_offset(330), Some("Asia/Kolkata"));
         assert_eq!(guess_zone_from_offset(60), None);
         assert_eq!(guess_zone_from_offset(0), None);
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let rtc = t.path().join("sys/class/rtc/rtc0");
         assert!(std::fs::create_dir_all(&rtc).is_ok());
         let now = std::time::SystemTime::now()

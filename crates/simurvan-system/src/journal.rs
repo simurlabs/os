@@ -266,6 +266,10 @@ pub fn filter_installed<E: Exec>(m: &Machine<E>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
 
@@ -298,7 +302,7 @@ mod tests {
 
     #[test]
     fn every_phase_survives_a_round_trip_on_disk() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
@@ -333,7 +337,7 @@ mod tests {
         assert!(Entry::parse("version=1\nphase=pacman\n").is_err());
         assert!(Entry::parse("version=1\nphase=applied\npre=3\ncode=x\n").is_err());
         assert!(Entry::parse("version=1\nphase=dancing\n").is_err());
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
@@ -346,7 +350,7 @@ mod tests {
 
     #[test]
     fn filter_must_name_the_journal_directory() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),

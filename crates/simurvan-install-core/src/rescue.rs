@@ -264,6 +264,10 @@ fn write_secret(p: &std::path::Path, s: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
 
@@ -289,7 +293,7 @@ mod tests {
 
     #[test]
     fn opens_mounts_runs_and_closes() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let f = parse(LSBLK).remove(0);
         let m = Machine {
             root: t.path().to_owned(),
@@ -323,7 +327,7 @@ mod tests {
 
     #[test]
     fn a_wrong_passphrase_mounts_nothing() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let f = parse(LSBLK).remove(0);
         let m = Machine {
             root: t.path().to_owned(),
@@ -337,7 +341,7 @@ mod tests {
 
     #[test]
     fn snapshots_are_listed_newest_first() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default().ok(

@@ -482,6 +482,10 @@ impl Answers {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     #[test]
@@ -500,7 +504,7 @@ mod tests {
 
     #[test]
     fn checks_every_answer() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         assert!(std::fs::create_dir_all(t.path().join("Asia")).is_ok());
         assert!(std::fs::write(t.path().join("Asia/Tehran"), "TZif").is_ok());
         let good = Answers {
@@ -584,7 +588,7 @@ mod tests {
         let a = Answers::parse(
             "DISK=/dev/nvme0n1\nINSTALL=free\nENCRYPT=yes\nPASSPHRASE=correct horse\nFULLNAME=سامان شیردل\nUSERNAME=saman\n",
         );
-        let Ok(a) = a else { return };
+        let a = a.expect("answers parse");
         assert_eq!(a.install, Install::Free);
         assert!(a.encrypt);
         assert_eq!(a.fullname, "سامان شیردل");
@@ -653,7 +657,7 @@ mod tests {
         assert_eq!(suggest_hostname("", ""), "simurvan");
         let long = "a".repeat(80);
         assert!(check_hostname(&suggest_hostname(&long, "Model")).is_ok());
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let d = t.path().join("sys/class/dmi/id");
         assert!(std::fs::create_dir_all(&d).is_ok());
         let w = |f: &str, v: &str| assert!(std::fs::write(d.join(f), v).is_ok());
