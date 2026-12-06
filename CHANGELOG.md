@@ -8,6 +8,10 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (the screen watch's time limit read as broken one CI run in several)
 - `tests/qmp_shots_test.sh` failed now and then at "the limit is counted from that mark" (PR 146's Shell job, 2026-12-06): the watcher in `tests/e2e/check_handoff.py` stopped once the unrounded time since the last mark passed the limit, but writes each mark in milliseconds, and the difference of two marks as written can be under the limit (1.535 - 1.235 is 0.29999... in floating point). The watcher now keeps and measures the times as it writes them. A new check drives the watcher with those exact numbers, no clock: it fails before, passes after.
 
+### Fixed (a failed step of the Arch installer was recorded as done; audit SH-H2)
+- `installer/install.sh` ran each step as `if ! "$fn"`, and bash ignores errexit in a function run as part of a condition (`set -e` inside it, subshells and background jobs too): a failed command in a step was passed over and the step recorded in `install.done`. A failed top-level mount in the snapper step still appended the `/.snapshots` line to fstab, so the next boot stopped in emergency mode. Each step now runs in a bash process of its own with errexit on (`step_isolated`), so its first failing command fails it, wherever `run_step` is called from; the snapper step mounts `@snapshots` by the very line fstab gets before it writes that line.
+- `tests/installer_test.sh` holds it (13 checks that fail on the old runner), the snapper step with stand-ins for sudo, findmnt and mount.
+
 ### Fixed (Packages' audit of the hardware table: nvidia downloads failed on the runner)
 - `repo-audit.sh table` downloaded `nvidia-open` and `nvidia-580xx` with `pacman -Sw`, which fetches the whole dependency closure (about 165 packages); on the hosted runner the transaction failed (`failed to commit transaction (unexpected error)`, Packages #137 twice on d7a0c8d). It now downloads the one package (`-Sw -dd`), which is all the module check reads, and a failure prints the free disk space and the last five lines.
 - `tests/repo_audit_test.sh`: the fake pacman fails `-Sw` without `-dd`, so the test holds it.
