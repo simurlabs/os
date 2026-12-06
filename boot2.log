@@ -1,0 +1,8 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0003 "Simurvan" from HD(5,GPT,03BC319E-89A2-4C45-BEF4-F4DFD0543081,0x104A800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0003 "Simurvan" from HD(5,GPT,03BC319E-89A2-4C45-BEF4-F4DFD0543081,0x104A800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: dual-boot stage 2
+E2E: PASS boot 2: the passphrase opened the root again
+E2E: PASS the change after the snapshot is gone: the rollback worked inside LUKS
+E2E: PASS Windows asked for the next boot (one-shot)
+E2E: E2E-RESULT PASS
+E2E: E2E-STAGE-DONE 2
