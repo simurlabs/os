@@ -182,4 +182,30 @@ observes; no GPU is ever put on the firmware's framebuffer ahead.
 
 ## Measured
 
-To be filled from the first runs.
+Probe runs on branch `probe/r2b` (QEMU on GitHub's x86_64 runners, OVMF,
+Mesa 26.3.1, Hyprland 0.57.2):
+
+- ISO E2E 47585379790 (only=all, f8d662f9): install, live, dual boot and
+  the systemd-boot move green; `gpu` red for two faults of this change,
+  fixed before the pull request: `class/graphics/fb*` also matched
+  `fbcon`, the console's own device that is always there, so a machine
+  with no picture was taken for one with a framebuffer (vmware: "no
+  restart within 120 s"); and the greeter's Hyprland stopped logging once
+  its config was read, so its GLES assertion never reached the log
+  (gles2: "Hyprland exited with 134", no cause). Decision 1 now counts
+  `fb[0-9]*` only, and the greeter's `hyprland.lua` keeps Hyprland's
+  stdout log on.
+- ISO E2E 47589608268 (only=gpu, b30f79ca): every case green.
+  - `vmware`: boot 1 (44 s) on QEMU's VMware SVGA: no DRM card, cause
+    `no-display`, `nomodeset` on every entry, the machine restarted
+    itself; boot 2 (23 s): `nomodeset`, vmwgfx stayed off, simpledrm on
+    OVMF's GOP framebuffer (so QEMU's VMware SVGA does give the firmware's
+    framebuffer under `nomodeset`), the greeter on the screen 2 s after
+    Hyprland started and judged by its pixels, doctor warned,
+    `display-retry` took `nomodeset` out; boot 3 (30 s) the software-set
+    boot on the standard VGA. 100 s for the three boots.
+  - `gles2`: boot 1 (18 s): Hyprland's own line "EGL: failed to create a
+    context with either GLES3.2 or 3.0", cause `gles-below-3`, text login,
+    `nomodeset`, no restart (a picture was there); boot 2 (24 s):
+    simpledrm, llvmpipe (LLVM 23.1.5, OpenGL ES 3.2), the greeter, the
+    password logs in and the desktop is drawn. 44 s.
