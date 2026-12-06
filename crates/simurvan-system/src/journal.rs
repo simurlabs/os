@@ -179,7 +179,11 @@ fn list(v: Option<&str>) -> Vec<String> {
 }
 
 fn render_list(items: &[String]) -> String {
-    items.iter().map(|i| encode(i)).collect::<Vec<_>>().join(",")
+    items
+        .iter()
+        .map(|i| encode(i))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn num(v: Option<&str>, key: &str) -> Result<u32, Error> {
