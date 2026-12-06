@@ -197,8 +197,9 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     // A fallback left armed by an update that did finish: take it off.
     fallback::disarm(m)?;
     // A copy of the Limine config left by an update that already ended is
-    // not this update's to put back.
-    state::forget(m);
+    // not this update's to put back; one that cannot be removed stops the
+    // update here, before the snapshot (audit SYS-17).
+    state::forget(m)?;
     let desktop = present_desktop(m);
     let before = health(m, &desktop);
     boot::backup(m)?;
@@ -715,7 +716,9 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
             warnings.push(format!("old snapshots were not pruned: {e}"));
         }
         disarm(m, &mut warnings);
-        state::forget(m);
+        if let Err(e) = state::forget(m) {
+            warnings.push(e.to_string());
+        }
         finish(m, j, &format!("updated, snapshots {pre}..{post}"));
         return Ok(Outcome::Updated {
             pre,
@@ -2299,6 +2302,36 @@ mod tests {
         assert!(run(&m, &opts()).is_err());
         assert!(m.exec.done(), "pacman must not run: {:?}", m.exec.seen());
         assert_eq!(phase(t.path()), "finished");
+    }
+
+    #[test]
+    fn a_stale_config_copy_that_cannot_be_removed_stops_the_update_first() {
+        // A copy of the Limine config from an earlier update is never
+        // replaced (state::keep_config_before keeps the first one), so this
+        // update's undo would write that older config back. One that cannot
+        // be removed stops the update before the snapshot (audit SYS-17).
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let stale = r.join(crate::state::CONFIG_BEFORE.trim_start_matches('/'));
+        assert!(std::fs::create_dir_all(stale.join("in-the-way")).is_ok());
+        let s = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .out(SYNC, "")
+            .fail(QSNAP, "error: package 'simurvan-snapshot' was not found");
+        let m = machine(r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::Invalid(e)) if e.contains("limine.conf.before")),
+            "{got:?}"
+        );
+        assert!(
+            !m.exec.seen().iter().any(|c| c.starts_with("snapper")),
+            "no snapshot: {:?}",
+            m.exec.seen()
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(phase(r), "", "no update was started");
+        assert!(stale.is_dir());
     }
 
     #[test]

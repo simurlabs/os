@@ -740,16 +740,33 @@ pub fn restore_config<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
             live.display()
         )));
     }
-    forget(m);
+    // The config is back, so the undo does not fail over its copy: one
+    // that cannot be removed now is that same config (an undo run again
+    // writes it once more, which changes nothing), and the next update
+    // names it and refuses to start until it is gone (see [`forget`]).
+    let _ = forget(m);
     Ok(true)
 }
 
-/// The update is kept (or never changed the config): the copy from before
-/// is not needed. Best effort: a copy left behind is replaced by the next
-/// [`converge`] that changes the config, and removed by the next update
-/// before anything else.
-pub fn forget<E: Exec>(m: &Machine<E>) {
-    let _ = std::fs::remove_file(m.path(CONFIG_BEFORE));
+/// The update is kept, undone, or never changed the config: the copy from
+/// before is not needed. [`keep_config_before`] never replaces a copy, so
+/// one left behind would be what a later update's undo writes back: the
+/// next update removes it before its snapshot and refuses to start while it
+/// cannot (audit SYS-17).
+///
+/// # Errors
+///
+/// Fails when the copy is there and cannot be removed.
+pub fn forget<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    let before = m.path(CONFIG_BEFORE);
+    match std::fs::remove_file(&before) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::Invalid(format!(
+            "{} is the Limine config from before an earlier update and cannot be removed ({e}); an undo would write that older config back over {}. Remove it by hand, then run the update again",
+            before.display(),
+            limine::CONFIG
+        ))),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
