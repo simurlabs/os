@@ -30,7 +30,10 @@
 set -u
 
 GREETER_HYPR=${SIMURVAN_GREETER_HYPR:-/usr/share/simurvan/greeter/hyprland.lua}
-SESSION=${SIMURVAN_SESSION:-/usr/share/simurvan/bin/session}
+# The text login's session: a shell, never the desktop session (bin/session,
+# which shell/greeter/Greeter.qml launches), which just could not start on
+# this screen (ADR 0056).
+TEXT_SESSION=${SIMURVAN_TEXT_SESSION:-/usr/share/simurvan/bin/text-session}
 SYS=${SIMURVAN_SYS:-/sys}
 LIB=${SIMURVAN_GREETER_LIB:-/var/lib/simurvan/greeter}
 WAIT=${SIMURVAN_GREETER_WAIT:-20}
@@ -88,8 +91,8 @@ text_login() {
     # prompts are on stderr), which it expands only in part (Arch's
     # "\S{PRETTY_NAME}" shows as such), so the note stands in for it.
     [[ -t 2 ]] && printf '\033[H\033[2J\033[3J' >&2
-    "$FALLBACK" note "$1" "$cause" >&2 || exec agreety --cmd "$SESSION"
-    exec agreety --cmd "$SESSION" >/dev/null
+    "$FALLBACK" note "$1" "$cause" >&2 || exec agreety --cmd "$TEXT_SESSION"
+    exec agreety --cmd "$TEXT_SESSION" >/dev/null
 }
 
 # VMware's GPU (vmwgfx): Hyprland cannot show what GPU clients draw there

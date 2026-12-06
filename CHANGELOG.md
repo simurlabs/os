@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (the text login gave no shell; audit SH-H1, ADR 0056)
+- A login at the text login on tty1, which comes when the desktop could not start on this screen, started that same desktop again: `setup-user` still put an `exec start-hyprland` block in `~/.bash_profile` from before greetd, and the greeter's own text login ran the desktop session. The person never got the shell the screen asks them to run `simurvan doctor` in. `setup-user` no longer writes the block and removes it when it is exactly simurvan's (a changed one is left alone); the `simurvan` package removes it on upgrade for each person, as that person; the greeter's text login runs the new `bin/text-session`, the person's own login shell, with one line on how to try the desktop anyway.
+- `tests/iso_test.sh`, `tests/greeter_test.sh` and `tests/package_test.sh` hold it; the ISO E2E (`gpu-guest.sh`) checks the session agreety runs and that a tty1 login shell returns on a real install.
+
 ### Fixed (Packages (aarch64) and the aarch64 E2E build out of disk)
 - The aarch64 build ran out of disk on the hosted arm runner while rustc built `simurvan-system`'s tests in `check()` (`rustc-LLVM ERROR: IO failure on output stream: No space left on device`; Packages (aarch64) on `cbfddee2`, its re-run, and the same step in the aarch64 E2E). `aarch64-rootfs.sh` now removes pacstrap's package cache once the root is made (a second copy, about 0.9 GiB, of what the pinned copy already holds), the host tools' apt cache and lists are given back, and `build-aarch64.sh` says how much disk is left after the build root, before the build and when it fails, so the next shortage is read, not guessed.
 - `tests/aarch64_disk_test.sh` (CI, repository job) holds those measures.
