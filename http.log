@@ -1,0 +1,158 @@
+127.0.0.1 - - [06/Dec/2026 21:57:34] "HEAD /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:57:47] "GET /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:57:47] "GET /answers HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:57:47] "GET /gpu-guest.sh HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:57:47] "GET /gl_renderer.py HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:57:47] "GET /gpu-e2e.service HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:57:47] "GET /gpu-e2e-prep.service HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:58:58] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:58:58] "GET /shots/vmware-svga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:58:58] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:58:58] "GET /shots/vmware-svga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:58:59] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:58:59] "GET /shots/vmware-svga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:58:59] "GET /shots/vmware-svga HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:59:04] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:04] "GET /shots/text-login HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:04] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:04] "GET /shots/text-login HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:05] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:05] "GET /shots/text-login HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:05] "GET /shots/text-login HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:59:19] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:19] "GET /shots/greeter-software HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:20] "GET /shots/greeter-software HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:59:30] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:30] "GET /shots/greeter-vmware-fb HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:31] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:31] "GET /shots/greeter-vmware-fb HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:31] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:31] "GET /shots/greeter-vmware-fb HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:32] "GET /shots/greeter-vmware-fb HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:59:46] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:46] "GET /shots/greeter-client-env HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:47] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:47] "GET /shots/greeter-client-env HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:47] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:47] "GET /shots/greeter-client-env HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:48] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:48] "GET /shots/greeter-client-env HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 21:59:49] "GET /shots/greeter-client-env HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 21:59:59] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 21:59:59] "GET /shots/desktop-client-env HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:00:00] "GET /shots/desktop-client-env HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:00:22] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:00:22] "GET /shots/text-login-greetd HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:00:23] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:00:23] "GET /shots/text-login-greetd HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:00:23] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:00:23] "GET /shots/text-login-greetd HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:00:24] "GET /shots/text-login-greetd HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:00:40] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:00:40] "GET /shots/text-login-gles HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:00:41] "GET /shots/text-login-gles HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:00:54] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:00:54] "GET /shots/greeter-gles HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:00:55] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:00:55] "GET /shots/greeter-gles HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:00:55] "GET /shots/greeter-gles HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:01:02] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:02] "GET /shots/desktop-gles HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:03] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:03] "GET /shots/desktop-gles HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:03] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:03] "GET /shots/desktop-gles HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:04] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:04] "GET /shots/desktop-gles HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:04] "GET /shots/desktop-gles HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:01:07] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:07] "GET /shots/text-login-watch HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:08] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:08] "GET /shots/text-login-watch HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:08] "GET /shots/text-login-watch HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:01:20] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:20] "GET /shots/greeter-std HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:21] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:21] "GET /shots/greeter-std HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:21] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:21] "GET /shots/greeter-std HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:22] "GET /shots/greeter-std HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:01:24] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:24] "GET /shots/greeter-virtio-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:25] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:25] "GET /shots/greeter-virtio-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:25] "GET /shots/greeter-virtio-vga HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:01:31] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:31] "GET /shots/desktop-std HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:32] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:32] "GET /shots/desktop-std HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:32] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:32] "GET /shots/desktop-std HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:33] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:33] "GET /shots/desktop-std HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:33] "GET /shots/desktop-std HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:01:35] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:35] "GET /shots/desktop-virtio-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:35] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:35] "GET /shots/desktop-virtio-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:36] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:36] "GET /shots/desktop-virtio-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:36] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:36] "GET /shots/desktop-virtio-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:37] "GET /shots/desktop-virtio-vga HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:01:48] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:48] "GET /shots/greeter-virtio-gpu-pci HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:48] "GET /shots/greeter-virtio-gpu-pci HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:01:58] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:58] "GET /shots/desktop-virtio-gpu-pci HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:58] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:58] "GET /shots/desktop-virtio-gpu-pci HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:59] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:59] "GET /shots/desktop-virtio-gpu-pci HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:01:59] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:01:59] "GET /shots/desktop-virtio-gpu-pci HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:00] "GET /shots/desktop-virtio-gpu-pci HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:02:05] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:05] "GET /shots/greeter-qxl-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:06] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:06] "GET /shots/greeter-qxl-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:06] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:06] "GET /shots/greeter-qxl-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:07] "GET /shots/greeter-qxl-vga HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:02:16] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:16] "GET /shots/desktop-qxl-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:16] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:16] "GET /shots/desktop-qxl-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:17] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:17] "GET /shots/desktop-qxl-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:18] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:18] "GET /shots/desktop-qxl-vga HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:18] "GET /shots/desktop-qxl-vga HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:02:27] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:27] "GET /shots/greeter-bochs-display HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:28] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:28] "GET /shots/greeter-bochs-display HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:28] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:28] "GET /shots/greeter-bochs-display HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:29] "GET /shots/greeter-bochs-display HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:02:32] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:32] "GET /shots/greeter-ramfb HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:33] "GET /shots/greeter-ramfb HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:02:38] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:38] "GET /shots/desktop-bochs-display HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:39] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:39] "GET /shots/desktop-bochs-display HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:39] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:39] "GET /shots/desktop-bochs-display HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:40] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:40] "GET /shots/desktop-bochs-display HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:40] "GET /shots/desktop-bochs-display HTTP/1.1" 200 -
+127.0.0.1 - - [06/Dec/2026 22:02:42] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:42] "GET /shots/desktop-ramfb HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:43] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:43] "GET /shots/desktop-ramfb HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:43] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:43] "GET /shots/desktop-ramfb HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:44] code 404, message File not found
+127.0.0.1 - - [06/Dec/2026 22:02:44] "GET /shots/desktop-ramfb HTTP/1.1" 404 -
+127.0.0.1 - - [06/Dec/2026 22:02:44] "GET /shots/desktop-ramfb HTTP/1.1" 200 -
