@@ -446,7 +446,10 @@ pub fn boot_check() -> ExitCode {
         }
         Err(e) => return fail(&e),
     }
-    match limine::boot_check(&m) {
+    // The kernel's verdict first, then the Limine binary: each on its own,
+    // so a failed copy of the binary never keeps a kernel from its verdict
+    // (ADR 0057; audit SYS-02).
+    let verdict = match limine::boot_check(&m) {
         Ok(Check::Nothing) => ExitCode::SUCCESS,
         Ok(Check::Blessed) => {
             println!("The new kernel booted: it is the default from now on.");
@@ -459,6 +462,16 @@ pub fn boot_check() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => fail(&e),
+    };
+    // This boot got this far: a new Limine it came through is good.
+    match limine::promote_binary(&m) {
+        Ok(_) => verdict,
+        Err(e) => {
+            eprintln!(
+                "simurvan: the kernel's check is done, but the new Limine could not be copied to the removable path; the previous one stays there and the next boot tries again"
+            );
+            fail(&e)
+        }
     }
 }
 

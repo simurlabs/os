@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a kernel whose trial failed was tried again on every update; its verdict waited on the Limine binary; audit SYS-01, SYS-02, ADR 0057)
+- After a failed trial, every `simurvan update` (even one with nothing new) and every state-only run armed the same kernel's trial again, because the current entry still differed from the slot: a trial that hangs hung again after each update. The failure record now names the files that failed (name, length, hash), and the end of an update arms no trial when the current entry is exactly those files; the slot that booted stays the default and doctor keeps reporting the failure. A different kernel still gets its trial; a record from before this names no files and never blocks one.
+- `boot_check` promoted a new Limine binary before looking at the trial and stopped at its error, so a full or failing EFI partition kept every trial undecided for good. The kernel's verdict now comes first; `simurvan boot check` promotes the binary after it, as its own step, and says when that fails.
+- Tests: three in `limine` (each fails on the old code), and the ISO E2E's R2 runs an update with nothing new after the failed trial.
+
 ### Fixed (*Run again* after a failed free-space install always failed at *Partition*; audit IH-01)
 - *Run again* reuses the confirmed plan, whose list of partitions to remove was read before the first run. A free-space run that failed after step 2 had already made its two partitions in the gap, so the second run's step 2 met them (`sgdisk -n 5:…`: the number and the space in use) and stopped, every time; only quitting the installer got past it. Step 1 now reads the table again and removes, besides the plan's own list, every partition with one of the two unfinished names (ADR 0054) that lies wholly inside the plan's gap: only this plan can have made those. Nothing outside the gap, and no finished or foreign partition, is ever removed; when the table cannot be read, the plan's own list, and `sgdisk` refuses an overlap as before.
 - Tests: a run that fails at step 3, then *Run again* removes partitions 5 and 6 before step 2 makes them again and never touches Windows' 1 to 4 (fails on the old step 1); an unfinished partition outside the gap is kept.
