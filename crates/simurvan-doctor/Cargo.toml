@@ -11,6 +11,7 @@ authors.workspace = true
 [dependencies]
 simurvan-config = { path = "../simurvan-config" }
 simurvan-system = { path = "../simurvan-system" }
+simurvan-install-core = { path = "../simurvan-install-core" }
 sha2 = "0.10"
 serde_json.workspace = true
 

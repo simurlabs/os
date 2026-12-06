@@ -67,8 +67,12 @@ mkdir -p -- "$OUT"
 OUT=$(realpath -- "$OUT")
 
 # makepkg writes next to the PKGBUILD and reads the checkout through git:
-# work on a copy owned by builder.
-work=$(mktemp -d)
+# work on a copy owned by builder. Never under /tmp: arch-chroot
+# (build-aarch64.sh) mounts a tmpfs there, sized at half the runner's
+# memory, and simurvan's release and test builds outgrew it on 2026-12-06
+# ("No space left on device" in check(), Packages (aarch64) 47596671295,
+# with 87 GB free on the runner's disk). /var/tmp is on that disk.
+work=$(mktemp -d -p /var/tmp simurvan-build.XXXXXX)
 cp -a -- "$ROOT/." "$work/src"
 # One download of each source for every package that names it.
 mkdir -p -- "$work/sources"
