@@ -1148,6 +1148,11 @@ pub fn configured<E: Exec>(m: &Machine<E>) -> bool {
 /// the EFI partition is mounted `fmask=0077,dmask=0077` (the installer's
 /// mount, copied into fstab), so for a user every look inside it is
 /// `PermissionDenied`, which is not the same as "no Limine here".
+///
+/// # Errors
+///
+/// Fails when the config's place cannot be looked at (for a user, the
+/// root-only EFI partition): neither present nor absent can be said.
 pub fn config_present<E: Exec>(m: &Machine<E>) -> std::io::Result<bool> {
     match std::fs::metadata(m.path(ESP).join(CONFIG)) {
         Ok(md) => Ok(md.is_file()),

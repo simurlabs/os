@@ -282,49 +282,62 @@ fn on_systemd_boot<E: simurvan_system::Exec>(m: &simurvan_system::Machine<E>) ->
     )
 }
 
-pub fn check(host: &Host) -> CheckResult {
-    let m = simurvan_system::Machine {
-        root: host.root.clone(),
-        exec: simurvan_system::System,
-    };
-    let esp = host.path(limine::ESP);
-    let present = match limine::config_present(&m) {
+/// `Ok` when Limine's config is on the EFI partition; otherwise the
+/// check's result: not checked (only root can read the partition), the
+/// partition unreadable or not mounted, systemd-boot, or no Limine.
+fn limine_config(
+    host: &Host,
+    m: &simurvan_system::Machine<simurvan_system::System>,
+) -> Result<(), CheckResult> {
+    let present = match limine::config_present(m) {
         Ok(p) => p,
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            return crate::warn(
+            return Err(crate::warn(
                 NAME,
                 format!(
                     "not checked: only root can read the EFI partition at {}",
                     limine::ESP
                 ),
                 "sudo simurvan doctor checks the boot loader, its fallback kernels and the last trial boot",
-            );
+            ));
         }
         Err(e) => {
-            return crate::fail(
+            return Err(crate::fail(
                 NAME,
                 format!("{}/{} cannot be read: {e}", limine::ESP, limine::CONFIG),
                 "check the EFI partition (sudo fsck.fat -n on its device); do not update before",
-            );
+            ));
         }
     };
-    if !present {
-        if let Some(why) = esp_unmounted(host) {
-            return crate::fail(
-                NAME,
-                why,
-                "mount it (sudo mount /boot) and run simurvan doctor again; do not update before",
-            );
-        }
-        if esp.join("loader/entries").is_dir() {
-            return on_systemd_boot(&m);
-        }
-        return crate::warn(
-            NAME,
-            format!("no Limine config at {}/{}", limine::ESP, limine::CONFIG),
-            "install Simurvan from its ISO (it installs Limine)",
-        );
+    if present {
+        return Ok(());
     }
+    if let Some(why) = esp_unmounted(host) {
+        return Err(crate::fail(
+            NAME,
+            why,
+            "mount it (sudo mount /boot) and run simurvan doctor again; do not update before",
+        ));
+    }
+    if host.path(limine::ESP).join("loader/entries").is_dir() {
+        return Err(on_systemd_boot(m));
+    }
+    Err(crate::warn(
+        NAME,
+        format!("no Limine config at {}/{}", limine::ESP, limine::CONFIG),
+        "install Simurvan from its ISO (it installs Limine)",
+    ))
+}
+
+pub fn check(host: &Host) -> CheckResult {
+    let m = simurvan_system::Machine {
+        root: host.root.clone(),
+        exec: simurvan_system::System,
+    };
+    if let Err(not_limine) = limine_config(host, &m) {
+        return not_limine;
+    }
+    let esp = host.path(limine::ESP);
     if simurvan_system::migrate::pending(&m) {
         return crate::warn(
             NAME,
