@@ -1109,15 +1109,18 @@ impl App {
                     Err(e) => self.error = Some(e),
                 }
             }
-            RAction::List => {
-                r.snaps = rescue::snapshots(m);
-                r.snap = 0;
-                if r.snaps.is_empty() {
-                    self.error = Some("it has no snapshots".into());
-                } else {
-                    r.stage = RStage::Snapshots;
+            RAction::List => match rescue::snapshots(m) {
+                Ok(snaps) => {
+                    r.snaps = snaps;
+                    r.snap = 0;
+                    if r.snaps.is_empty() {
+                        self.error = Some("it has no snapshots".into());
+                    } else {
+                        r.stage = RStage::Snapshots;
+                    }
                 }
-            }
+                Err(e) => self.error = Some(format!("its snapshots cannot be listed: {e}")),
+            },
             RAction::Run(j) => {
                 let (ok, out) = rescue::run(m, &j);
                 r.out = std::iter::once(format!(
@@ -4340,6 +4343,29 @@ mod tests {
         a.rescue_step(m);
         assert!(a.error.is_none(), "{:?}", a.error);
         a
+    }
+
+    #[test]
+    fn a_snapshot_list_that_fails_says_why_not_that_there_are_none() {
+        // Audit IL-11: a broken chroot is when the repair is needed.
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: RxFailing {
+                rx: Rx(std::cell::RefCell::new(Vec::new())),
+                fails: "arch-chroot /mnt simurvan rollback --list",
+                stderr: "chroot: failed to run command 'simurvan': No such file or directory",
+            },
+        };
+        let mut a = rescue_opened(t.path(), &m);
+        let _ = a.key(key(KeyCode::Down));
+        let _ = a.key(key(KeyCode::Enter));
+        a.rescue_step(&m);
+        let e = a.error.clone().unwrap_or_default();
+        assert!(
+            e.contains("No such file or directory") && !e.contains("no snapshots"),
+            "{e}"
+        );
     }
 
     #[test]

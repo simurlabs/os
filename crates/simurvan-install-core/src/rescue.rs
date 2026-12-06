@@ -271,11 +271,17 @@ pub fn run<E: Exec>(m: &Machine<E>, job: &Job) -> (bool, String) {
 }
 
 /// The snapshots the system can go back to, newest first: (number, line).
-pub fn snapshots<E: Exec>(m: &Machine<E>) -> Vec<(u32, String)> {
+///
+/// # Errors
+///
+/// When the system's own `simurvan rollback --list` cannot run or fails
+/// (a broken chroot is when the repair is needed): its error, never "no
+/// snapshots" (audit IL-11).
+pub fn snapshots<E: Exec>(m: &Machine<E>) -> Result<Vec<(u32, String)>, String> {
     let out = m
         .exec
         .output("arch-chroot", &[MNT, "simurvan", "rollback", "--list"])
-        .unwrap_or_default();
+        .map_err(|e| e.to_string())?;
     let mut v: Vec<(u32, String)> = out
         .lines()
         .filter_map(|l| {
@@ -284,7 +290,7 @@ pub fn snapshots<E: Exec>(m: &Machine<E>) -> Vec<(u32, String)> {
         })
         .collect();
     v.reverse();
-    v
+    Ok(v)
 }
 
 fn write_secret(p: &std::path::Path, s: &str) -> Result<(), String> {
@@ -515,6 +521,19 @@ mod tests {
     }
 
     #[test]
+    fn a_failing_snapshot_list_is_its_error_not_an_empty_list() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default().fail(
+                "arch-chroot /mnt simurvan rollback --list",
+                "chroot: failed to run command 'simurvan': No such file or directory",
+            ),
+        };
+        assert!(snapshots(&m).is_err_and(|e| e.contains("No such file or directory")));
+    }
+
+    #[test]
     fn snapshots_are_listed_newest_first() {
         let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
@@ -524,7 +543,7 @@ mod tests {
                 "    #  date                 type    description\n    1  2026-12-02 03:00:00  single  Simurvan as installed\n    2  2026-12-03 10:00:00  before  simurvan update\n",
             ),
         };
-        let s = snapshots(&m);
+        let s = snapshots(&m).expect("the list");
         assert_eq!(s.iter().map(|x| x.0).collect::<Vec<_>>(), vec![2, 1]);
         assert!(s[1].1.contains("Simurvan as installed"));
     }
