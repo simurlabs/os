@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
 import Quickshell.Services.UPower
+import "WifiArgs.js" as WifiArgs
 
 // Machine status, plus the actions the panels run.
 //
@@ -133,8 +134,7 @@ Singleton {
     function connect(ssid, password) {
         root.wifiBusy = ssid;
         root.wifiError = "";
-        const args = ["wifi", "connect", ssid].concat(password !== undefined ? ["--password-stdin"] : []);
-        run(args, (ok, err) => {
+        run(WifiArgs.connect(ssid, password !== undefined), (ok, err) => {
             root.wifiBusy = "";
             root.wifiError = ok ? "" : (err || "Could not connect");
             scan(false);
@@ -143,7 +143,7 @@ Singleton {
 
     function setWifi(on) { run(["wifi", on ? "on" : "off"], () => scan(false)); }
     function disconnect() { run(["wifi", "disconnect"], () => scan(false)); }
-    function forget(ssid) { run(["wifi", "forget", ssid], () => scan(false)); }
+    function forget(ssid) { run(WifiArgs.forget(ssid), () => scan(false)); }
     function setBrightness(p) { root.brightness = p; run(["brightness", String(Math.round(p))]); }
     function setProfile(p) { root.powerProfile = p; run(["power-profile", p]); }
     function setDnd(on) { root.dnd = on; run(["dnd", on ? "on" : "off"]); }

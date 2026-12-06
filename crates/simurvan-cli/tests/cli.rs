@@ -186,6 +186,67 @@ fn wifi_refuses_bad_names_as_usage_errors() {
     );
 }
 
+/// A fake `nmcli` in `dir` (the only directory on [`simurvan_env`]'s
+/// `PATH`) that knows the saved networks `-Guest` and `--help` and writes
+/// the arguments of each call it gets, one call per line, to the returned
+/// log.
+fn fake_nmcli(dir: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let log = dir.join("nmcli.log");
+    let script = format!(
+        "#!/bin/sh\n\
+         printf '%s\\n' \"$*\" >> '{}'\n\
+         [ \"$*\" = '-t -f NAME,TYPE connection show' ] || exit 0\n\
+         printf '%s\\n' '-Guest:802-11-wireless' '--help:802-11-wireless'\n",
+        log.display()
+    );
+    let nmcli = dir.join("nmcli");
+    std::fs::write(&nmcli, script).expect("write nmcli");
+    std::fs::set_permissions(&nmcli, std::fs::Permissions::from_mode(0o755)).expect("chmod nmcli");
+    log
+}
+
+/// The shell passes every network name after `--` (audit SH-L5): before it,
+/// clap reads `-Guest` as an unknown option and `--help` as a request for
+/// help, which exits 0 without joining or forgetting anything.
+#[test]
+fn wifi_takes_an_ssid_that_looks_like_an_option_after_double_dash() {
+    let t = tempfile::tempdir().expect("temp dir");
+    let log = fake_nmcli(t.path());
+
+    // Without `--`: a usage error, and `--help` only prints help.
+    assert_eq!(
+        code(&simurvan_env(&["wifi", "connect", "-Guest"], t.path())),
+        2
+    );
+    assert_eq!(
+        code(&simurvan_env(&["wifi", "forget", "-Guest"], t.path())),
+        2
+    );
+    let help = simurvan_env(&["wifi", "forget", "--help"], t.path());
+    assert_eq!(code(&help), 0);
+    assert!(String::from_utf8_lossy(&help.stdout).contains("Usage:"));
+    assert!(!log.exists(), "nmcli ran without a name after --");
+
+    // After `--`: the name reaches nmcli as it is.
+    for args in [
+        ["wifi", "connect", "--", "-Guest"],
+        ["wifi", "forget", "--", "--help"],
+    ] {
+        let o = simurvan_env(&args, t.path());
+        assert_eq!(
+            code(&o),
+            0,
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+    }
+    let calls = std::fs::read_to_string(&log).expect("nmcli log");
+    let calls: Vec<&str> = calls.lines().collect();
+    assert!(calls.contains(&"connection up id -Guest"), "{calls:?}");
+    assert!(calls.contains(&"connection delete id --help"), "{calls:?}");
+}
+
 #[test]
 fn project_list_reads_system_toml_and_tolerates_absence() {
     let t = tempfile::tempdir().expect("tmp");

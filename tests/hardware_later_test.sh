@@ -183,6 +183,23 @@ reset; record nonfree; net eth0
 check "nonfree update fails: ends 0" L 1000
 check "... the section is set back without the driver" bash -c "tail -n1 '$W/repo.log' | grep -qx 'wanted=0 $W/pacman.conf'"
 
+# ---- SH-L2: a record written before `nonfree` existed (ADR 0043) has
+# rows without the key (and a row may lack `packages`): read as empty
+# lists, as hardware-notice and the settings rows already read them, never
+# an unreadable record that errors every minute and installs nothing.
+reset; net eth0
+cat >"$W/record.json" <<'EOF'
+{"format":3,"source":"image","rows":[
+ {"row":"intel-gpu","status":"applied","later":false,"packages":["intel-media-driver"]},
+ {"row":"nvidia","status":"pending","later":true,"packages":["nvidia-open","nvidia-utils"]},
+ {"row":"marvell","status":"pending","later":true,"nonfree":[]}
+],"later":[]}
+EOF
+check "SH-L2: a row without nonfree: ends 0" env FAKE_UPDATE=ok bash -c "$(declare -f L); W='$W' B='$B'; L 1000"
+check "SH-L2: ... not an unreadable record" fails state status=error
+check "SH-L2: ... its pending packages are installed" grep -qx 'update --yes --add nvidia-open nvidia-utils' "$W/simurvan.log"
+check "SH-L2: ... and the plan is done" state status=done
+
 # ---- the record cannot be read, or is not there
 reset; printf 'not json' >"$W/record.json"
 check "an unreadable record: ends 0" L 1000
@@ -200,6 +217,16 @@ reset; record; net none; FAKE_UPDATE=fail
 L 1000
 check "notice: waiting for a network" N
 check "... names the driver in words, says it installs on its own" bash -c "grep -q 'Drivers are waiting for a network' '$W/notify.log' && grep -q 'the NVIDIA graphics driver' '$W/notify.log' && grep -q 'nothing to type' '$W/notify.log'"
+# SH-L2: a row with neither packages nor nonfree (kernel arguments only)
+# does not silence the notice for the rows that do have packages.
+cat >"$W/record.json" <<'EOF'
+{"format":4,"rows":[{"row":"nvidia","status":"pending","later":true,"packages":["nvidia-open","nvidia-utils"]},{"row":"quirk","status":"pending","later":true,"cmdline":["foo=1"]}]}
+EOF
+rm -f "$W/state" "$W/notify.log"
+L 1000
+names_nvidia() { N && grep -q 'the NVIDIA graphics driver' "$W/notify.log"; }
+check "SH-L2: notice: a row without package lists still lets it name the driver" names_nvidia
+record
 printf 'intel-media-driver\n' >"$W/installed"
 cat >"$W/record.json" <<'EOF'
 {"format":4,"rows":[{"row":"marvell-wifi","status":"pending","later":true,"packages":["linux-firmware-marvell"],"nonfree":[]}]}
@@ -397,6 +424,46 @@ unit_ok() { # unit_ok FILE
 for f in "$U"/*.service "$U"/*.timer; do
     check "unit ${f##*/} reads as a unit" unit_ok "$f"
 done
+
+# ---- SH-M3: apps-online (Chromium, ADR 0028) shares the update's lock
+# with hardware-later at the same boot: another update holding it is
+# waited for (bounded), never taken for "no network, next boot".
+mkdir -p "$W/apps-bin"
+cat >"$W/apps-bin/simurvan" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE/apps-simurvan.log"
+if (($(wc -l <"$FAKE/apps-simurvan.log") <= ${APPS_BUSY:-0})); then
+    # simurvan update's own words (crates/simurvan-system/src/update.rs, lock).
+    echo 'error: another `simurvan update` is running' >&2
+    exit 2
+fi
+[[ "$1 $2 $3" == "update --yes --add" ]] || { echo "simurvan: unexpected $*" >&2; exit 2; }
+shift 3
+case ${APPS_UPDATE:-ok} in
+    ok) printf '%s\n' "$@" >>"$FAKE/installed"; echo "update: done" ;;
+    *) echo "error: failed retrieving file 'chromium' from archive.archlinux.org : Could not resolve host" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$W/apps-bin/simurvan"
+A() { # apps-online with the stand-ins; its output in $W/apps.out
+    rm -f "$W/apps-simurvan.log" "$W/systemctl.log"
+    : >"$W/installed"
+    env PATH="$W/apps-bin:$W/bin:$PATH" FAKE="$W" SIMURVAN_APPS_RETRY_WAIT=0 "$@" bash "$B/apps-online" >"$W/apps.out" 2>&1
+}
+calls() { if [[ -f $W/apps-simurvan.log ]]; then wc -l <"$W/apps-simurvan.log"; else echo 0; fi; }
+check "SH-M3: apps-online: another update holding the lock is waited for" A APPS_BUSY=2
+check "SH-M3: ... tried again in the same run (3 calls)" test "$(calls)" = 3
+check "SH-M3: ... Chromium installed this boot, and the service done" bash -c "grep -qx chromium '$W/installed' && grep -qx 'disable simurvan-apps-online.service' '$W/systemctl.log'"
+check "SH-M3: ... the journal says it waited" grep -q 'another update holds the lock' "$W/apps.out"
+check "no network (any other failure): ends 0" A APPS_UPDATE=fail
+check "... tried once, pending until the next boot" bash -c "[[ \$(wc -l <'$W/apps-simurvan.log') == 1 ]] && grep -q 'trying again at the next boot' '$W/apps.out'"
+check "... the service stays enabled" fails test -e "$W/systemctl.log"
+t0=$SECONDS
+check "SH-M3: a lock never freed: ends 0" A APPS_BUSY=1000000 SIMURVAN_APPS_LOCK_WAIT=2 SIMURVAN_APPS_RETRY_WAIT=0.2
+check "SH-M3: ... within its bound ($((SECONDS - t0)) s)" test $((SECONDS - t0)) -le 4
+check "SH-M3: ... then pending until the next boot, still enabled" bash -c "grep -q 'trying again at the next boot' '$W/apps.out' && ! test -e '$W/systemctl.log'"
+# shellcheck disable=SC2016  # the backticks are literal
+check "SH-M3: the lock's words are simurvan update's own" grep -qF 'Err(Error::Busy("another `simurvan update` is running".into()))' "$ROOT/crates/simurvan-system/src/update.rs"
 
 printf 'hardware later: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

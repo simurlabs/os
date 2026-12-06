@@ -173,6 +173,17 @@ ln -sf ../simurvan-medium-check.service \
 # The key the medium's manifest is signed with; the live system trusts only
 # its public half, inside the root image the manifest covers.
 MGPG=$WORK/medium-gnupg
+# The secret key (for a release, the repository key) never outlives the
+# build, however it ends: a die, any failing command under set -e, a
+# signal. Before, only the success path below removed it, and a failed
+# build left it in the work directory with a gpg-agent holding it (audit
+# SH-M4). Safe to run twice; the success path calls it as soon as the
+# manifest is signed.
+forget_medium_key() {
+    gpgconf --homedir "$MGPG" --kill all 2>/dev/null || true
+    rm -rf -- "$MGPG"
+}
+trap forget_medium_key EXIT
 install -d -m700 "$MGPG"
 if [[ -n ${SIMURVAN_MEDIUM_KEY:-} ]]; then
     gpg --homedir "$MGPG" --batch --quiet --import "$SIMURVAN_MEDIUM_KEY" ||
@@ -377,9 +388,8 @@ install -m644 "$WORK/medium.sha256" "$T/simurvan/medium.sha256"
 gpg --homedir "$MGPG" --batch --quiet --local-user "$MFPR" --detach-sign \
     --output "$T/simurvan/medium.sha256.sig" "$T/simurvan/medium.sha256" ||
     die "cannot sign the medium's manifest"
-gpgconf --homedir "$MGPG" --kill all 2>/dev/null || true
 # The secret key is not needed again: it leaves the work directory now.
-rm -rf -- "$MGPG"
+forget_medium_key
 say "$(wc -l <"$T/simurvan/medium.sha256") files, signed by $MFPR"
 
 say "running mkarchiso, pass 2: the image"
