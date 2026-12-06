@@ -97,17 +97,59 @@ preflight_free_space() {
     return 1
 }
 
+# Does URL answer 200? Two tries, so one dropped connection is not a
+# verdict on the network.
+_preflight_url_answers() {
+    local url=$1 try code
+    for try in 1 2; do
+        code=$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 8 --max-time 20 "$url" 2>/dev/null) &&
+            [[ $code == 200 ]] && return 0
+        ((try < 2)) && sleep "${SIMURVAN_NET_RETRY_DELAY:-2}"
+    done
+    return 1
+}
+
+# The install downloads from pacman's mirrors, so those are what must
+# answer: each active `Server =` in the mirrorlist is asked for core.db,
+# the first file pacman fetches, and one answer is enough. archlinux.org's
+# website is only asked when there is no mirrorlist; it can be down while
+# the mirrors serve (2026-12-06), and up while they do not.
 preflight_network() {
     if [[ -n ${SIMURVAN_OFFLINE:-} ]]; then
         log_warn "network: skipped (SIMURVAN_OFFLINE set); packages must come from a local mirror"
         return 0
     fi
-    if command -v curl >/dev/null 2>&1 &&
-        curl -fsS --max-time 10 -o /dev/null https://archlinux.org/mirrorlist/ 2>/dev/null; then
-        log_ok "network: archlinux.org reachable"
+    if ! command -v curl >/dev/null 2>&1; then
+        log_err "network: curl is not installed, so nothing can be downloaded"
+        return 1
+    fi
+    local list="$SIMURVAN_ROOT/etc/pacman.d/mirrorlist" arch line url host asked=0
+    arch=$(uname -m)
+    if [[ -r $list ]]; then
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line%%#*}
+            [[ $line =~ ^[[:space:]]*Server[[:space:]]*=[[:space:]]*([^[:space:]]+) ]] || continue
+            url=${BASH_REMATCH[1]}
+            url=${url//\$repo/core}
+            url=${url//\$arch/$arch}/core.db
+            host=${url#*://}
+            host=${host%%/*}
+            asked=$((asked + 1))
+            if _preflight_url_answers "$url"; then
+                log_ok "network: mirror $host answers"
+                return 0
+            fi
+        done <"$list"
+    fi
+    if ((asked > 0)); then
+        log_err "network: none of the $asked mirror(s) in /etc/pacman.d/mirrorlist answers (set SIMURVAN_OFFLINE=1 to use a local mirror)"
+        return 1
+    fi
+    if _preflight_url_answers https://archlinux.org/mirrorlist/; then
+        log_ok "network: archlinux.org reachable (no mirrorlist to ask)"
         return 0
     fi
-    log_err "network: cannot reach archlinux.org (set SIMURVAN_OFFLINE=1 to use a local mirror)"
+    log_err "network: cannot reach archlinux.org and there is no mirrorlist (set SIMURVAN_OFFLINE=1 to use a local mirror)"
     return 1
 }
 
