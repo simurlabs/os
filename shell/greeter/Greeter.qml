@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import Quickshell.Services.Greetd
 import qs.services
 import qs.components
+import "Conversation.js" as Conversation
 
 // Simurvan's login screen (ADR 0014), started through shell/greeter.qml.
 // greetd runs it as the user `greeter` inside a minimal Hyprland
@@ -66,16 +67,18 @@ Scope {
         }
         message = "";
         phase = "auth";
-        pending = password;
+        conversation = Conversation.start(password);
         Greetd.createSession(user.name);
     }
-    property string pending: ""
+    // This attempt's PAM conversation (Conversation.js): the password for
+    // the first prompt, and what PAM said, for the screen.
+    property var conversation: null
 
     function fail(text) {
         failures += 1;
         message = text;
         phase = "idle";
-        pending = "";
+        conversation = null;
         rejected();
     }
 
@@ -83,17 +86,28 @@ Scope {
         target: Greetd
 
         function onAuthMessage(text, error, responseRequired, echoResponse) {
-            if (responseRequired) {
-                Greetd.respond(root.pending);
-                root.pending = "";
-            } else if (error) {
-                root.message = text;
+            if (root.phase !== "auth" || !root.conversation)
+                return;
+            const step = Conversation.message(root.conversation, text, error, responseRequired);
+            if (step.respond !== undefined) {
+                Greetd.respond(step.respond);
+            } else if (step.cancel) {
+                Greetd.cancelSession();
+                root.fail(step.cancel);
+            } else if (step.show) {
+                root.message = step.show;
             }
         }
         function onAuthFailure(text) {
-            root.fail("Wrong password");
+            if (root.phase !== "auth")
+                return;
+            root.fail(Conversation.failure(root.conversation));
         }
         function onError(text) {
+            // Nothing in progress (a login this screen gave up already
+            // says why): nothing to cancel or say.
+            if (root.phase === "idle")
+                return;
             Greetd.cancelSession();
             root.fail(text || "Could not log in");
         }
