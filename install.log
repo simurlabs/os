@@ -1,0 +1,477 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+[001;001H[001;001HP+q6E616D65\[18t7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J]3008;start=6815f578523148f68aeaa359a78ae88a;user=root;hostname=simurvan;machineid=320c1f79fd9444bcbcc4f9b3ae0fd99f;bootid=82c72dd89c0e41fcadd4fd1ee055151e;pid=1;pidfdid=1;comm=systemd;type=boot\[[0;32m  OK  [0m] Finished [0;1;39mLoad JSON user/group Records from Credentials[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mWait Until Kernel Time Synchronized[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Time Synchronized[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mCreate System Files and Directories[0m.
+[[0;32m  OK  [0m] Started [0;1;39mListen Kernel Core Dump Socket[0m.
+         Starting [0;1;39mRebuild Dynamic Linker Cache[0m...
+         Starting [0;1;39mKernel Core Pattern Register[0m...
+         Starting [0;1;39mInitial Setup[0m...
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8         Starting [0;1;39mRebuild Journal Catalog[0m...
+         Starting [0;1;39mRecord System Boot/Shutdown in UTMP[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mRecord System Boot/Shutdown in UTMP[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mKernel Core Pattern Register[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mRebuild Journal Catalog[0m.
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;start=d771745f8c5f4fb6a60290859630a57e;user=root;hostname=simurvan;machineid=320c1f79fd9444bcbcc4f9b3ae0fd99f;bootid=82c72dd89c0e41fcadd4fd1ee055151e;pid=588;pidfdid=325;comm=(temd-firstboot);servicename=systemd-firstboot.service;invocationid=bfbd33c55b53419fb2ae3387b78e6c81;type=service\[[0;32m  OK  [0m] Finished [0;1;39mInitial Setup[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mFirst Boot Complete[0m.
+         Starting [0;1;39mSave Transient machine-id to Disk[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mSave Transient machine-id to Disk[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mRebuild Dynamic Linker Cache[0m.
+         Starting [0;1;39mUpdate is Completed[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mUpdate is Completed[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Initialization[0m.
+[[0;32m  OK  [0m] Started [0;1;39mRefresh existing PGP keys of archlinux-keyring regularly[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily man-db regeneration[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily verification of password and group files[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily Cleanup of Temporary Directories[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mTimer Units[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mD-Bus System Message Bus Socket[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG network certifi…ent daemon for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a… browsers) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a…estricted) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a…emulation) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a…rase cache for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG public key mana…nt service for /etc/pacman.d/gnupg[0m.
+         Starting [0;1;39mPC/SC Smart Card Daemon Activation Socket[0m...
+[[0;32m  OK  [0m] Listening on [0;1;39mAuthorization Manager Agent Helper[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mOpenSSH Server Socket…temd-ssh-generator, AF_UNIX Local)[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mUser Login Management Varlink Socket[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mVirtual Machine and C…tainer Registration Service Socket[0m.
+         Starting [0;1;39mD-Bus System Message Bus[0m...
+[[0;32m  OK  [0m] Listening on [0;1;39mPC/SC Smart Card Daemon Activation Socket[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSocket Units[0m.
+[[0;32m  OK  [0m] Started [0;1;39mD-Bus System Message Bus[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mBasic System[0m.
+         Starting [0;1;39mWireless service[0m...
+         Starting [0;1;39mInitializes Pacman keyring[0m...
+         Starting [0;1;39mAuthorization Manager[0m...
+         Starting [0;1;39mSSH Key Generation[0m...
+         Starting [0;1;39mHome Area Manager[0m...
+         Starting [0;1;39mUser Login Management[0m...
+         Starting [0;1;39mSimurvan: check the install medium[0m...
+[[0;32m  OK  [0m] Started [0;1;39mSimurvan: check the install medium[0m.
+[[0;32m  OK  [0m] Started [0;1;39mHome Area Manager[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mHome Area Activation[0m.
+[[0;32m  OK  [0m] Started [0;1;39mUser Login Management[0m.
+[[0;32m  OK  [0m] Started [0;1;39mAuthorization Manager[0m.
+         Starting [0;1;39mModem Manager[0m...
+[[0;32m  OK  [0m] Started [0;1;39mGnuPG cryptographic agent …rase cache for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Started [0;1;39mWireless service[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mNetwork[0m.
+         Starting [0;1;39mPermit User Sessions[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mPermit User Sessions[0m.
+         Starting [0;1;39mHold until boot process finishes up[0m...
+         Starting [0;1;39mTerminate Plymouth Boot Screen[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mHold until boot process finishes up[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mTerminate Plymouth Boot Screen[0m.
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;start=bf37c0aa94f04dac8362c38ec1fadc86;user=root;hostname=simurvan;machineid=320c1f79fd9444bcbcc4f9b3ae0fd99f;bootid=82c72dd89c0e41fcadd4fd1ee055151e;pid=705;pidfdid=430;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=af93da7fb44d49d1ad2e0f4e29da0aab;type=service\P+q6E616D65\
+Simurvan 7.3.6-arch1-1 (ttyS0)
+
+simurvan login: simurvan script=: waiting for the network (network-online.target, at most 150 s)
+simurvan script=: downloading http://10.0.2.2:8000/live.sh
+simurvan script=: running http://10.0.2.2:8000/live.sh
+ISO-E2E: PASS the live ISO booted through its own EFI loader (Limine 12.11.1, entry Simurvan)
+warning: database file for 'core' does not exist (use '-Sy' to download)
+warning: database file for 'extra' does not exist (use '-Sy' to download)
+ISO-E2E: PASS the ISO's EFI/BOOT/BOOTX64.EFI is the live system's limine (limine 12.11.1-1)
+ISO-E2E: PASS the ISO started its Simurvan entry, quiet, with the boot screen
+ISO-E2E: PASS the live initramfs holds Simurvan's boot screen
+ISO-E2E: PASS the live system calls itself Simurvan (os-release, issue, host name; build hook gone)
+ISO-E2E: PASS the boot screen ended before the installer
+ISO-E2E: PASS the live kernel binds its console early (fbcon=nodefer)
+ISO-E2E: PASS no unit failed on the live ISO
+ISO-E2E: PASS the install medium proved itself: state=good key=0650BA86E0D2CDBA6399BB0BFD7B12C2BD539A11 files=137 
+ISO-E2E: PASS the medium's driver cache: 13 of the table's packages in 22 files, snapshot 2026/11/29; for the first boot with a network: libva-nvidia-driver linux-firmware-marvell nvidia-open nvidia-prime nvidia-utils
+E2E-SHOT installer-1-simurvan
+E2E-KEYS {ret}
+E2E-SHOT installer-1-keyboard
+E2E-KEYS {ret}
+E2E-SHOT installer-2-machine
+E2E-KEYS {ret}
+E2E-SHOT installer-2-where
+E2E-KEYS {ret}{ret}{down}{ret}
+E2E-KEYS walkthrough{ret}walkthrough
+E2E-SHOT installer-3-how
+E2E-KEYS {ret}
+E2E-KEYS Saman Shirdel{ret}{ret}pw{ret}{ret}pw{ret}
+E2E-SHOT installer-4-you
+E2E-KEYS {ret}
+E2E-KEYS iran
+E2E-SHOT installer-5-region
+E2E-KEYS {ret}
+E2E-KEYS /dev/vd
+E2E-SHOT installer-6-look-again
+E2E-KEYS {esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}
+ISO-E2E: PASS the guided installer wrote nothing to /dev/vda before the typed confirmation
+ISO-E2E: PASS the hardware report: UEFI, Secure Boot off, the VM's GPU named, /dev/vda, no stop line
+ISO-E2E: the simulated Wi-Fi: station wlan0, access point wlan1
+E2E-KEYS w
+E2E-SHOT installer-15-wifi
+E2E-KEYS {ret}
+E2E-KEYS e2e-ap-pass{ret}
+E2E-SHOT installer-16-wifi-joined
+ISO-E2E: PASS W joined the Wi-Fi network Simurvan-AP with its passphrase; iwd keeps it (0600)
+E2E-KEYS {esc}
+E2E-KEYS {esc}
+  Physical volume "/dev/mapper/old-e2e" successfully created.
+  Volume group "oldvg" successfully created
+  Logical volume "root" created.
+ISO-E2E: PASS an old LVM-on-LUKS system is active on /dev/vda: old-e2e    crypt oldvg-root lvm vda        disk vda1       part 
+==> The system image is on this medium: the install needs no network.
+==> the install medium is as built: 137 files, signed by FD7B12C2BD539A11
+==> Simurvan installer, unattended from /root/answers
+    Erased, all of it:
+      /dev/vda  30.0 GiB  (no model name)
+      /dev/vda1  30.0 GiB  crypto_LUKS
+    Then:
+      Stop an old LVM volume /dev/mapper/oldvg-root (its data is erased with the disk)
+      Stop an unlocked encrypted volume /dev/mapper/old-e2e (its data is erased with the disk)
+      Erase all of /dev/vda and write a new GPT partition table
+      Partition 1: EFI system partition, 1.0 GiB, FAT32, mounted at /boot
+      Partition 2: the rest, 29.0 GiB, btrfs with @ @home @snapshots @log @pkg
+      Install Arch Linux as of Simurvan's snapshot day, then Simurvan
+      Install the Limine boot loader with a fallback to the previous kernel
+      Create the user saman (administrator, with sudo)
+      Computer name simurvan-e2e, time zone UTC, keyboard us
+      Other systems found on this machine go into the boot menu
+    This computer (ADR 0025):
+      ok   firmware: UEFI
+      ok   secure boot: off (the firmware has no Secure Boot)
+      note gpu: virtual GPU without 3D ([1234:1111]) (use virtio-gpu with OpenGL (3D acceleration) in the virtual machine's settings)
+      ok   wifi: wlan0, driver mac80211_hwsim
+      ok   wifi: wlan1, driver mac80211_hwsim
+      ok   bluetooth: none
+      ok   memory: 3900 MiB
+      ok   keyboard: atkbd i8042
+      ok   disk /dev/vda: the disk does not report its health
+    What the install adds for this hardware (ADR 0042):
+      nothing beyond the base set: no row of the table needs anything here
+==> [1/12] Use Simurvan's snapshot of Arch
+    the system image is on this medium: nothing will be downloaded
+    hardware plan (ADR 0042): no row of the table fired on this machine
+ ok [1/12] Use Simurvan's snapshot of Arch (0.0 s)
+==> [2/12] Prepare the disk
+ ok [2/12] Prepare the disk (1.2 s)
+==> [3/12] Partition
+ ok [3/12] Partition (1.1 s)
+==> [4/12] Make the file systems
+ ok [4/12] Make the file systems (0.1 s)
+==> [5/12] Btrfs subvolumes
+ ok [5/12] Btrfs subvolumes (0.1 s)
+==> [6/12] Get the base system
+    the system image is as built (10197 files come from the live system)
+ ok [6/12] Get the base system (0.6 s)
+==> [7/12] Install the base system
+/tmp/startup_script: line 388:  1544 Killed                     simurvan-install --answers /root/answers 2>&1
+      1546 Done                       | tee /root/first.log
+ISO-E2E: PASS a first install was cut off during the base system, its mounts left behind
+ISO-E2E: PASS the erase stopped the old LVM volume and LUKS container on /dev/vda
+ISO-E2E: PASS the network is cut: the next install is offline
+E2E-INFO cpus=2 mem_kib=3994212 copytoram=no squashfs=[/dev/loop0 ro,relatime,errors=continue,threads=single /dev/loop0 ro,relatime,errors=continue,threads=single ] kconfig=[CONFIG_SQUASHFS_DECOMP_SINGLE=y CONFIG_SQUASHFS_DECOMP_MULTI=y CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y CONFIG_SQUASHFS_CHOICE_DECOMP_BY_MOUNT=y CONFIG_SQUASHFS_MOUNT_DECOMP_THREADS=y CONFIG_SQUASHFS_XZ=y CONFIG_SQUASHFS_ZSTD=y ]
+ISO-E2E: PASS console font simurvan-16 (1280,800)
+E2E-KEYS {ret}
+E2E-KEYS de{ret}
+ISO-E2E: PASS the chosen keyboard is loaded at once (de: the key right of T types z)
+E2E-LAYOUT de
+E2E-KEYS {ret}
+E2E-KEYS {ret}{down}{ret}{up}{ret}
+E2E-KEYS Saman Shirdel{ret}{ret}simurvan-e2e{ret}simurvan-e2e{ret}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}simurvan-e2e{ret}
+E2E-KEYS utc{ret}
+E2E-KEYS /dev/vda
+E2E-SHOT installer-7-look-again-confirmed
+E2E-KEYS {ret}
+E2E-SHOT installer-9-stopped-once
+ISO-E2E: PASS a stopped install: the full log (167292 file lines, no control characters) names genfstab, the installer waits
+E2E-KEYS r
+E2E-KEYS {ret}
+E2E-SHOT installer-8-details
+E2E-KEYS {ret}
+E2E-SHOT installer-8-details-hidden
+E2E-SHOT installer-9-done
+E2E-TL [   0s] === install begins
+E2E-TL [   0s] ==> [1] Use Simurvan's snapshot of Arch
+E2E-TL [   0s]       $ bsdtar -xOf /usr/local/share/simurvan/pkgs/simurvan-snapshot-2026.11.29-2-any.pkg.tar.zst etc/pacman.d/simurvan-archive
+E2E-TL [   0s]       $ systemctl stop reflector.service reflector.timer
+E2E-TL [   0s]  ok [1]
+E2E-TL [   0s] ==> [2] Prepare the disk
+E2E-TL [   0s]       $ pkill -f simurvan-keyring /mnt 
+E2E-TL [   0s]       $ pkill -f pacman-key --gpgdir /mnt/etc/pacman.d/gnupg
+E2E-TL [   0s]       $ pkill -f gpg .*--homedir /mnt/etc/pacman.d/gnupg
+E2E-TL [   0s]       $ pkill -f gpg-agent.*--homedir /mnt/etc/pacman.d/gnupg
+E2E-TL [   0s]       $ pkill -f ^tar -x.* -C /mnt
+E2E-TL [   0s]       $ umount -R /mnt
+E2E-TL [   1s]       $ umount -l /tmp/simurvan-install/live-root
+E2E-TL [   1s]       $ lsblk -n -l -p -o PATH,MOUNTPOINTS /dev/vda
+E2E-TL [   1s]       (files: live)
+E2E-TL [   1s]       $ lsblk -l -n -p -o TYPE,PATH /dev/vda
+E2E-TL [   1s]       $ lsblk -l -n -p -o TYPE,PATH /dev/vda
+E2E-TL [   1s]       $ lsblk -l -n -p -o TYPE,PATH /dev/vda
+E2E-TL [   1s]       $ wipefs -a -f /dev/vda1
+E2E-TL [   1s]       (files: live)
+E2E-TL [   1s]       $ wipefs -a -f /dev/vda2
+E2E-TL [   1s]       (files: live)
+E2E-TL [   1s]       $ wipefs -a -f /dev/vda
+E2E-TL [   1s]       (files: live)
+E2E-TL [   1s]       $ sgdisk --zap-all /dev/vda
+E2E-TL [   2s]  ok [2]
+E2E-TL [   2s] ==> [3] Partition
+E2E-TL [   2s]       $ sgdisk -n 1:1MiB:+1GiB -t 1:ef00 -c 1:Simurvan EFI (unfinished) -n 2:0:0 -t 2:8304 -c 2:Simurvan (unfinished) /dev/vda
+E2E-TL [   3s]       $ partprobe /dev/vda
+E2E-TL [   3s]       $ udevadm settle
+E2E-TL [   3s]       $ lsblk -n -l -p -o PATH,TYPE /dev/vda
+E2E-TL [   3s]       (files: live)
+E2E-TL [   3s]  ok [3]
+E2E-TL [   3s] ==> [4] Make the file systems
+E2E-TL [   3s]       $ mkfs.fat -F 32 -n SIMURVAN /dev/vda1
+E2E-TL [   3s]       $ mkfs.btrfs -f -L simurvan /dev/vda2
+E2E-TL [   3s]  ok [4]
+E2E-TL [   3s] ==> [5] Btrfs subvolumes
+E2E-TL [   3s]       $ mount -t btrfs /dev/vda2 /mnt
+E2E-TL [   3s]       $ btrfs subvolume create /mnt/@
+E2E-TL [   3s]       $ btrfs subvolume create /mnt/@home
+E2E-TL [   3s]       $ btrfs subvolume create /mnt/@snapshots
+E2E-TL [   3s]       $ btrfs subvolume create /mnt/@log
+E2E-TL [   3s]       $ btrfs subvolume create /mnt/@pkg
+E2E-TL [   3s]       $ umount /mnt
+E2E-TL [   3s]       $ mount -t btrfs -o subvol=@,compress=zstd:1,noatime /dev/vda2 /mnt
+E2E-TL [   3s]       $ mkdir -p /mnt/home
+E2E-TL [   3s]       $ mount -t btrfs -o subvol=@home,compress=zstd:1,noatime /dev/vda2 /mnt/home
+E2E-TL [   3s]       $ mkdir -p /mnt/.snapshots
+E2E-TL [   3s]       $ mount -t btrfs -o subvol=@snapshots,compress=zstd:1,noatime /dev/vda2 /mnt/.snapshots
+E2E-TL [   3s]       $ mkdir -p /mnt/var/log
+E2E-TL [   3s]       $ mount -t btrfs -o subvol=@log,compress=zstd:1,noatime /dev/vda2 /mnt/var/log
+E2E-TL [   3s]       $ mkdir -p /mnt/var/cache/pacman/pkg
+E2E-TL [   3s]       $ mount -t btrfs -o subvol=@pkg,compress=zstd:1,noatime /dev/vda2 /mnt/var/cache/pacman/pkg
+E2E-TL [   3s]       $ mkdir -p /mnt/boot
+E2E-TL [   3s]       $ mount -t vfat -o fmask=0077,dmask=0077 /dev/vda1 /mnt/boot
+E2E-TL [   3s]  ok [5]
+E2E-TL [   3s] ==> [6] Get the base system
+E2E-TL [   3s]       $ findmnt -n -l -o TARGET,SOURCE
+E2E-TL [   3s]       (files: live)
+E2E-TL [   3s]       $ gpgv --status-fd 1 --keyring /usr/local/share/simurvan/medium/key.gpg /run/archiso/bootmnt/simurvan/medium.sha256.sig /run/archiso/bootmnt/simurvan/medium.sha256
+E2E-TL [   4s]  ok [6]
+E2E-TL [   4s] ==> [7] Install the base system
+E2E-TL [   4s]       $ findmnt -n -l -o TARGET,SOURCE
+E2E-TL [   4s]       (files: live)
+E2E-TL [   4s]       $ umount /tmp/simurvan-install/live-root
+E2E-TL [   4s]       $ mount -t squashfs -o ro,loop,threads=percpu /run/archiso/bootmnt/arch/x86_64/airootfs.sfs /tmp/simurvan-install/live-root
+E2E-TL [   4s]       $ findmnt -n -o FSTYPE --mountpoint /tmp/simurvan-install/live-root
+E2E-TL [   4s]       $ bash -o pipefail -c zstd -dc --long=27 -- "$1" | tar -xvpf - --xattrs --xattrs-include='*' --acls --numeric-owner -C "$2" simurvan-image /run/archiso/bootmnt/simurvan/image/root.tar.zs
+E2E-TL [   4s]       (files: archive)
+E2E-TL [  38s]       $ bash -o pipefail -c zstd -dc --long=27 -- "$1" | tar -xvf - --no-same-owner --no-same-permissions -C "$2" simurvan-image /run/archiso/bootmnt/simurvan/image/boot.tar.zst /mnt/boot
+E2E-TL [  38s]       (files: archive)
+E2E-TL [  38s]       (files: live)
+E2E-TL [  38s]       $ umount /tmp/simurvan-install/live-root
+E2E-TL [  38s]       $ bash -c g="$1/etc/pacman.d/gnupg"rm -f -- "$3" "$3.tmp"{    pacman-key --gpgdir "$g" --init &&        pacman-key --gpgdir "$g" --populate-from "$1/usr/share/pacman/keyrings" --populate
+E2E-TL [  38s]       $ arch-chroot /mnt systemd-machine-id-setup
+E2E-TL [  39s]       $ gpgv --status-fd 1 --keyring /usr/local/share/simurvan/medium/key.gpg /run/archiso/bootmnt/simurvan/medium.sha256.sig /run/archiso/bootmnt/simurvan/medium.sha256
+E2E-TL [  39s]       $ mount -o remount,compress=zstd /mnt
+E2E-TL [  39s]       $ genfstab -U /mnt
+E2E-TL [  39s]  ok [7]
+E2E-TL [  39s] ==> [8] Configure the system
+E2E-TL [  39s]       $ findmnt -n -l -o TARGET,SOURCE
+E2E-TL [  39s]       (files: live)
+E2E-TL [  39s]       $ arch-chroot /mnt locale-gen
+E2E-TL [  41s]       $ arch-chroot /mnt ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+E2E-TL [  41s]       $ arch-chroot /mnt hwclock --systohc
+E2E-TL [  42s]       $ arch-chroot /mnt systemctl enable NetworkManager.service systemd-timesyncd.service
+E2E-TL [  42s]  ok [8]
+E2E-TL [  42s] ==> [9] Create the user
+E2E-TL [  42s]       $ findmnt -n -l -o TARGET,SOURCE
+E2E-TL [  42s]       (files: live)
+E2E-TL [  42s]       $ openssl passwd -6 -in /tmp/simurvan-install/pw
+E2E-TL [  42s]       $ arch-chroot /mnt useradd -m -G wheel -s /bin/bash -c Saman Shirdel saman
+E2E-TL [  42s]       $ arch-chroot /mnt usermod -p ••• saman
+E2E-TL [  42s]       $ arch-chroot /mnt chmod 0440 /etc/sudoers.d/10-wheel
+E2E-TL [  42s]       $ arch-chroot /mnt visudo -c
+E2E-TL [  42s]       (files: live)
+E2E-TL [  42s]  ok [9]
+E2E-TL [  42s] ==> [10] Add Simurvan
+E2E-TL [  42s]       $ findmnt -n -l -o TARGET,SOURCE
+E2E-TL [  42s]       (files: live)
+E2E-TL [  42s]       $ arch-chroot /mnt pacman -Qkk simurvan
+E2E-TL [  42s]       $ arch-chroot /mnt pacman -Qkk simurvan-keyring
+E2E-TL [  42s]       $ arch-chroot /mnt pacman -Qkk simurvan-snapshot
+E2E-TL [  42s]       $ arch-chroot /mnt pacman -Qkk quickshell
+E2E-TL [  42s]       $ arch-chroot /mnt pacman -Qkk hyprland
+E2E-TL [  42s]       $ arch-chroot /mnt pacman -Qkk plymouth
+E2E-TL [  43s]       $ arch-chroot /mnt pacman -Qkk greetd
+E2E-TL [  43s]       $ bash /usr/local/share/simurvan/packaging/pacman-repo.sh /mnt/etc/pacman.conf
+E2E-TL [  43s]       $ cp -rT /usr/local/share/simurvan/rootfs /mnt
+E2E-TL [  43s]       $ umount /mnt/.snapshots
+E2E-TL [  43s]       $ rmdir /mnt/.snapshots
+E2E-TL [  43s]       $ arch-chroot /mnt snapper --no-dbus -c root create-config /
+E2E-TL [  43s]       $ btrfs subvolume delete /mnt/.snapshots
+E2E-TL [  43s]       $ install -d -m 750 /mnt/.snapshots
+E2E-TL [  43s]       $ mount -t btrfs -o subvol=@snapshots,compress=zstd,noatime /dev/vda2 /mnt/.snapshots
+E2E-TL [  43s]       $ chmod 750 /mnt/.snapshots
+E2E-TL [  43s]       $ arch-chroot /mnt snapper --no-dbus -c home create-config /home
+E2E-TL [  43s]       $ arch-chroot /mnt systemctl enable snapper-timeline.timer snapper-cleanup.timer simurvan-firstboot.service simurvan-apps-online.service bluetooth.service power-profiles-daemon.service g
+E2E-TL [  43s]       $ arch-chroot /mnt systemctl is-enabled --quiet simurvan-update-recover.service
+E2E-TL [  43s]       $ arch-chroot /mnt fc-cache
+E2E-TL [  43s]       $ arch-chroot /mnt simurvan machine detect
+E2E-TL [  43s]       $ arch-chroot /mnt runuser -l saman -c /usr/share/simurvan/bin/setup-user
+E2E-TL [  43s]       $ arch-chroot /mnt mkinitcpio -P
+E2E-TL [  65s]       $ bash -c i=0while [[ ! -s $1 ]]; do    if (( i++ >= $3 )); then        cat -- "$2" >&2        echo "the pacman keyring was not made in $(($3 / 10)) s" >&2        exit 1    fi    sleep 0
+E2E-TL [  65s]  ok [10]
+E2E-TL [  65s] ==> [11] Install Limine
+E2E-TL [  65s]       $ findmnt -n -l -o TARGET,SOURCE
+E2E-TL [  65s]       (files: live)
+E2E-TL [  65s]       $ blkid -s UUID -o value /dev/vda2
+E2E-TL [  65s]       $ blkid -s PARTUUID -o value /dev/vda1
+E2E-TL [  65s]       $ lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS
+E2E-TL [  65s]       $ lsblk -n -l -o PARTUUID
+E2E-TL [  65s]       $ efibootmgr --create --disk /dev/vda --part 1 --loader \EFI\simurvan\BOOTX64.EFI --label Simurvan --unicode
+E2E-TL [  66s]       $ arch-chroot /mnt simurvan boot backup
+E2E-TL [  66s]  ok [11]
+E2E-TL [  66s] ==> [12] Check the new system
+E2E-TL [  66s]       $ findmnt -n -l -o TARGET,SOURCE
+E2E-TL [  66s]       (files: live)
+E2E-TL [  66s]       $ sync
+E2E-TL [  66s]       $ arch-chroot /mnt snapper --no-dbus -c root create --description Simurvan as installed --userdata important=yes
+E2E-TL [  66s]       $ sync
+E2E-TL [  66s]       $ sgdisk -c 1:Simurvan EFI -c 2:Simurvan /dev/vda
+E2E-TL [  67s]       $ udevadm trigger --action=change /dev/vda1 /dev/vda2
+E2E-TL [  67s]       $ udevadm settle
+E2E-TL [  67s]  ok [12]
+E2E-TL [  68s] === installed
+ISO-E2E: PASS R ran the stopped install again to the end; the log keeps both runs
+ISO-E2E: PASS the new system was let go of before Done asked to remove the USB stick
+E2E-KEYS r
+E2E-SHOT installer-11-repair-found
+E2E-KEYS {ret}
+E2E-SHOT installer-12-repair-open
+ISO-E2E: PASS repair opened the installed system at /mnt as it boots (@, /boot, /.snapshots)
+E2E-KEYS {down}{down}{down}{ret}
+E2E-SHOT installer-13-repair-doctor
+E2E-KEYS {ret}{up}{ret}
+E2E-KEYS {ret}{up}{ret}
+E2E-SHOT installer-14-repair-snapshots
+ISO-E2E: PASS repair ran the system's own doctor and repaired its boot loader
+E2E-KEYS {esc}
+E2E-KEYS {esc}
+E2E-KEYS {esc}
+ISO-E2E: PASS repair let the system go again (nothing mounted at /mnt)
+ISO-E2E: PASS the network joined in the installer is the new system's (NetworkManager)
+ISO-E2E: PASS the Wi-Fi joined on the ISO is the new system's too (NetworkManager, 0600), in no log
+ISO-E2E: PASS the installed system is marked installed
+ISO-E2E: PASS installed offline from the image on the medium, nothing downloaded
+ISO-E2E: PASS installed through the interface in 69s, after the cut-off one
+ISO-E2E: INSTALL-DONE
+E2E-SHOT installer-10-enter-restarts
+E2E-KEYS {ret}
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;end=bf37c0aa94f04dac8362c38ec1fadc86\[[0;32m  OK  [0m] Stopped target [0;1;39mNetwork[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mRemote File Systems[0m.
+         Stopping [0;1;39mWireless service[0m...
+         Stopping [0;1;39mHome Area Activation[0m...
+         Stopping [0;1;39mNetwork Management[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mLoad JSON user/group Records from Credentials[0m.
+         Stopping [0;1;39mUser Runtime Directory /run/user/0[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mHome Area Activation[0m.
+         Stopping [0;1;39mHome Area Manager[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mNetwork Management[0m.
+[[0;32m  OK  [0m] Unmounted [0;1;39m/run/user/0[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mHome Area Manager[0m.
+[[0;32m  OK  [0m] Started [0;1;39mShow Plymouth Reboot Screen[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mUser Runtime Directory /run/user/0[0m.
+[[0;32m  OK  [0m] Removed slice [0;1;39mUser Slice of UID 0[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mNetwork Management Resolve Hook Socket[0m.
+         Stopping [0;1;39mUser Login Management[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mUser Login Management[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mGenerate shutdown-ramfs[0m.
+         Starting [0;1;39mTell Plymouth To Jump To initramfs[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mTell Plymouth To Jump To initramfs[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mWireless service[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mBasic System[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mForward Password Requests to Plymouth Directory Watch[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mPreparation for Network[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mPath Units[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mSlice Units[0m.
+[[0;32m  OK  [0m] Removed slice [0;1;39mUser and Session Slice[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mSocket Units[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mGnuPG network certificate m…ent daemon for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Removed slice [0;1;39mSlice /system/dirmngr[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mGnuPG cryptographic agent a… browsers) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Removed slice [0;1;39mSlice /system/gpg-agent-browser[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mGnuPG cryptographic agent a…estricted) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Removed slice [0;1;39mSlice /system/gpg-agent-extra[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mGnuPG cryptographic agent (…emulation) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Removed slice [0;1;39mSlice /system/gpg-agent-ssh[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mGnuPG cryptographic agent a…rase cache for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Removed slice [0;1;39mSlice /system/gpg-agent[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mGnuPG public key management service for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Removed slice [0;1;39mSlice /system/keyboxd[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mPC/SC Smart Card Daemon Activation Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mAuthorization Manager Agent Helper[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mOpenSSH Server Socket (systemd-ssh-generator, AF_UNIX Local)[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mDisk Image Download Service Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mUser Login Management Varlink Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mVirtual Machine and Container Registration Service Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mDDI File System Mounter Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mNetwork Management Metrics Varlink Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mNetwork Management Varlink Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mNetwork Management Netlink Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mDisk Repartitioning Service Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mCGroup Report Varlink Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mReport Files Metrics Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mReport Signing Socket (Local Software Key)[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mSystem Install Tool[0m.
+         Stopping [0;1;39mD-Bus System Message Bus[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mGenerate Network Units from Kernel Command Line[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mD-Bus System Message Bus[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mD-Bus System Message Bus Socket[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mSystem Initialization[0m.
+[[0;32m  OK  [0m] Unset automount [0;1;39mArbitrary Executab…ormats File System Automount Point[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mLocal dm-clone Devices[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mLocal Encrypted Volumes[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mForward Password Requests to Wall Directory Watch[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mImage Downloads[0m.
+[[0;32m  OK  [0m] Stopped target [0[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;end=d771745f8c5f4fb6a60290859630a57e\[[0;32m  OK  [0m] Closed [0;1;39mHostname Service Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mConsole Output Muting Service Socket[0m.
+         Stopping [0;1;39mNamespace Resource Manager[0m...
+         Stopping [0;1;39mLoad/Save OS Random Seed[0m...
+         Stopping [0;1;39mNetwork Time Synchronization[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mUpdate is Completed[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mRebuild Dynamic Linker Cache[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mAutomatic Boot Loader Update[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mRebuild Journal Catalog[0m.
+         Stopping [0;1;39mRecord System Boot/Shutdown in UTMP[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mNamespace Resource Manager[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mNetwork Time Synchronization[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mKernel Core Pattern Register[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mLoad/Save OS Random Seed[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mNamespace Resource Manager Socket[0m.
+         Stopping [0;1;39mNetwork Name Resolution[0m...
+         Stopping [0;1;39mListen Kernel Core Dump Socket[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mListen Kernel Core Dump Socket[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mNetwork Name Resolution[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mResolve Monitor Varlink Socket[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mResolve Service Varlink Socket[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mApply Kernel Variables[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mProcess Core Dump Socket[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mLoad Kernel Modules[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mRecord System Boot/Shutdown in UTMP[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mCreate System Files and Directories[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mLocal File Systems[0m.
+         Unmounting [0;1;39mTemporary /etc/pacman.d/gnupg directory[0m...
+         Unmounting [0;1;39mTemporary Directory /tmp[0m...
+[[0;32m  OK  [0m] Unmounted [0;1;39mTemporary /etc/pacman.d/gnupg directory[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mPreparation for Local File Systems[0m.
+         Stopping [0;1;39mMonitoring of LVM2 mirror…ing dmeventd or progress polling[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mCreate Static Device Nodes in /dev[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mCreate System Users[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mRemount Root and Kernel File Systems[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mCreate Static Device Nodes in /dev gracefully[0m.
+[[0;32m  OK  [0m] Unmounted [0;1;39mTemporary Directory /tmp[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mSwaps[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mUnmount All Filesystems[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mMonitoring of LVM2 mirrors…using dmeventd or progress polling[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Shutdown[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mLate Shutdown Services[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mSystem Reboot[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Reboot[0m.
+[0;31mwatchdog: watchdog0: watchdog did not stop![0m
+]3008;end=6815f578523148f68aeaa359a78ae88a\[  385.263552] watchdog: watchdog0: watchdog did not stop!
+[18t7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J[  386.363298] watchdog: watchdog0: watchdog did not stop!
+[  386.375544] reboot: Restarting system
