@@ -29,7 +29,7 @@ pub const LOW_PERCENT: u8 = 15;
 
 /// Read the machine's batteries (`type` = `Battery`, `scope` not
 /// `Device`) as one, or `None` on a machine without one. Dual-battery
-/// laptops (ThinkPads with `BAT0` and `BAT1`) drain one pack first, so
+/// laptops (`ThinkPad`s with `BAT0` and `BAT1`) drain one pack first, so
 /// every pack counts: see [`combine`].
 pub fn read<R: Runner>(host: &Host<R>) -> Option<Battery> {
     let dir = host.sys("/sys/class/power_supply");
@@ -162,8 +162,8 @@ fn combine(packs: &[Pack]) -> Option<Battery> {
     let (percent, counters) = match packs {
         [] => return None,
         [one] => (one.percent()?, one.counters.map(|(_, n, f, r)| (n, f, r))),
-        _ => match packs.iter().map(|p| p.energy()).collect::<Option<Vec<_>>>() {
-            Some(e) => {
+        _ => {
+            if let Some(e) = packs.iter().map(|p| p.energy()).collect::<Option<Vec<_>>>() {
                 let now: u64 = e.iter().map(|x| x.0).sum();
                 let full: u64 = e.iter().map(|x| x.1).sum();
                 let rate = e
@@ -178,8 +178,7 @@ fn combine(packs: &[Pack]) -> Option<Battery> {
                     (now.saturating_mul(100) / full).min(100),
                     Some((now, full, rate)),
                 )
-            }
-            None => {
+            } else {
                 let each = packs
                     .iter()
                     .map(|p| p.percent())
@@ -187,7 +186,7 @@ fn combine(packs: &[Pack]) -> Option<Battery> {
                 let n = u64::try_from(each.len()).ok()?;
                 (each.iter().sum::<u64>() / n, None)
             }
-        },
+        }
     };
     let percent = u8::try_from(percent).unwrap_or(100);
 
@@ -322,7 +321,7 @@ mod tests {
         assert_eq!(read(&host(t.path())), None);
     }
 
-    /// Dual-battery laptops (ThinkPads with BAT0 and BAT1) drain one pack
+    /// Dual-battery laptops (`ThinkPad`s with `BAT0` and `BAT1`) drain one pack
     /// first: only the first battery was read, so the island said 100%
     /// while the machine was at 50%, with that pack's time and no warning.
     #[test]
