@@ -1,6 +1,6 @@
 # 0031. The firmware boot entry is matched by partition and read back
 
-- Status: accepted
+- Status: accepted; decision 4 superseded by [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) (a refused entry beside another system is a note, and the install finishes)
 - Date: 2026-12-02
 
 ## Context
