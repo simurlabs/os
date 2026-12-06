@@ -452,15 +452,79 @@ impl App {
             part: None,
             took: vec![None; steps::STEPS.len()],
         };
-        let z = regions::zones(Path::new("/usr/share/zoneinfo"));
-        // Only keyboards the login screen and desktop have too.
-        let table = std::fs::read_to_string(regions::KBD_MODEL_MAP).unwrap_or_default();
-        let k = regions::with_xkb(
-            regions::keymaps(Path::new("/usr/share/kbd/keymaps")),
-            &table,
-        );
-        a.set_regions(z, k);
+        // The live system's lists are read by `run` (`load_zones`,
+        // `load_keyboards`), where a list that cannot be read is a failed
+        // check; tests give their own.
+        a.set_regions(Vec::new(), Vec::new());
         a
+    }
+
+    /// A failed check on *Welcome*: the install cannot start while one is
+    /// shown.
+    fn fail_check(&mut self, name: &'static str, detail: String) {
+        self.checks.push(Check {
+            name,
+            ok: false,
+            detail,
+        });
+    }
+
+    /// The regions offered, from `zoneinfo` (its `zone1970.tab` and the
+    /// zones it names). When it gives no zone but UTC (the table missing
+    /// or unreadable, or naming no zone that exists) that is a failed check
+    /// naming the table (audit IL-12), not a list of UTC alone that would
+    /// install every machine on UTC without a word.
+    fn load_zones(&mut self, zoneinfo: &Path) {
+        let zones = regions::zones(zoneinfo);
+        if zones.len() > 1 {
+            let maps = std::mem::take(&mut self.maps);
+            self.set_regions(zones, maps);
+            return;
+        }
+        let tab = zoneinfo.join("zone1970.tab");
+        let why = match std::fs::File::open(&tab) {
+            Err(e) => format!("{} cannot be read ({e})", tab.display()),
+            Ok(_) => format!("{} names no time zone that exists", tab.display()),
+        };
+        self.fail_check(
+            "time zones",
+            format!("{why}, so no time zone can be offered"),
+        );
+    }
+
+    /// The keyboards offered: the console keymaps under `keymaps` that the
+    /// login screen and desktop have too, by the `table` (kbd-model-map).
+    /// A table that cannot be read, or no keymap left, is a failed check on
+    /// *Welcome* naming the file (audit IL-12), not a list cut down to US
+    /// English that the install then refuses as "no graphical layout".
+    fn load_keyboards(&mut self, table: &Path, keymaps: &Path) {
+        let t = match std::fs::read_to_string(table) {
+            Ok(t) => t,
+            Err(e) => {
+                self.fail_check(
+                    "keyboards",
+                    format!(
+                        "{} cannot be read ({e}), so no keyboard can be offered",
+                        table.display()
+                    ),
+                );
+                return;
+            }
+        };
+        let maps = regions::with_xkb(regions::keymaps(keymaps), &t);
+        if maps.is_empty() {
+            self.fail_check(
+                "keyboards",
+                format!(
+                    "no console keymap under {} has a layout in {}, so no keyboard can be offered",
+                    keymaps.display(),
+                    table.display()
+                ),
+            );
+            return;
+        }
+        let zones = std::mem::take(&mut self.zones);
+        self.set_regions(zones, maps);
     }
 
     /// The region and keyboard lists (tests give their own).
@@ -2790,6 +2854,11 @@ pub fn run(reboot: bool) -> Result<(), String> {
     let found = disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())?;
     let report = hardware::gather(&m, &report_disks(&found, boot.as_deref()))?;
     let mut app = App::new(checks, found);
+    app.load_zones(Path::new("/usr/share/zoneinfo"));
+    app.load_keyboards(
+        Path::new(regions::KBD_MODEL_MAP),
+        Path::new("/usr/share/kbd/keymaps"),
+    );
     app.model = answers::machine_model(Path::new("/"));
     app.set_hardware(report);
     app.hardware_plan = steps::hardware_preview(&m, &Env::default());
@@ -3322,6 +3391,84 @@ mod tests {
         let mut a = app(t);
         a.set_regions(zones(), vec!["us".into(), "de".into(), "fr".into()]);
         a
+    }
+
+    /// Audit IL-12: a keymap table that cannot be read, or one that leaves
+    /// no keymap, is a failed check naming the file, not a list of US
+    /// English alone; the install cannot start from *Welcome*.
+    #[test]
+    fn an_unreadable_keymap_table_is_a_failed_check_not_a_short_list() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let table = t.path().join("kbd-model-map");
+        let keymaps = t.path().join("keymaps");
+        for map in ["i386/qwerty/us.map.gz", "i386/qwertz/de.map.gz"] {
+            let p = keymaps.join(map);
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("dir");
+            std::fs::write(p, "map").expect("map");
+        }
+        let failed = |a: &App, words: &[&str]| {
+            a.checks
+                .iter()
+                .any(|c| !c.ok && words.iter().all(|w| c.detail.contains(w)))
+        };
+        let mut a = ready(t.path());
+        a.load_keyboards(&table, &keymaps);
+        assert!(
+            failed(&a, &["kbd-model-map", "No such file"]),
+            "{:?}",
+            a.checks
+        );
+        let _ = a.key(key(KeyCode::Enter));
+        assert_eq!(a.screen, Screen::Welcome);
+        // A table that names none of the keymaps there: no keyboard.
+        std::fs::write(&table, "fr  fr  pc105  -  -\n").expect("table");
+        let mut b = ready(t.path());
+        b.load_keyboards(&table, &keymaps);
+        assert!(
+            failed(&b, &["no console keymap", "kbd-model-map"]),
+            "{:?}",
+            b.checks
+        );
+        // A table that reads gives its list, and no failed check.
+        std::fs::write(&table, "us  us  pc105  -  -\nde  de  pc105  -  -\n").expect("table");
+        let mut c = ready(t.path());
+        c.load_keyboards(&table, &keymaps);
+        assert!(c.checks.iter().all(|c| c.ok), "{:?}", c.checks);
+        assert_eq!(c.maps, ["us", "de"]);
+    }
+
+    /// Audit IL-12, the same read for the regions: a zone table that cannot
+    /// be read is a failed check, not a list of UTC alone.
+    #[test]
+    fn an_unreadable_zone_table_is_a_failed_check_not_utc_alone() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.load_zones(t.path());
+        assert!(
+            a.checks.iter().any(|c| !c.ok
+                && c.detail.contains("zone1970.tab")
+                && c.detail.contains("No such file")),
+            "{:?}",
+            a.checks
+        );
+        let _ = a.key(key(KeyCode::Enter));
+        assert_eq!(a.screen, Screen::Welcome);
+        // A table that reads, naming a zone that exists: its list.
+        std::fs::write(
+            t.path().join("zone1970.tab"),
+            "# tzdb\nIR\t+3540+05126\tAsia/Tehran\n",
+        )
+        .expect("table");
+        std::fs::create_dir_all(t.path().join("Asia")).expect("dir");
+        std::fs::write(t.path().join("Asia/Tehran"), "TZif2").expect("zone");
+        let mut b = ready(t.path());
+        b.load_zones(t.path());
+        assert!(b.checks.iter().all(|c| c.ok), "{:?}", b.checks);
+        assert!(
+            b.zones.iter().any(|z| z.zone == "Asia/Tehran"),
+            "{:?}",
+            b.zones
+        );
     }
 
     #[test]

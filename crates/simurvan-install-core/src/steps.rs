@@ -1535,7 +1535,18 @@ pub fn install<E: Exec>(
     // The keyboard must exist on the login screen too (step 8 writes it
     // there): checked against the live system's table, the same systemd
     // as the new one, before anything is written.
-    let table = std::fs::read_to_string(m.path(regions::KBD_MODEL_MAP)).unwrap_or_default();
+    let table = match std::fs::read_to_string(m.path(regions::KBD_MODEL_MAP)) {
+        Ok(t) => t,
+        Err(e) => {
+            // Said as it is (audit IL-12), not blamed on the keyboard.
+            let why = format!(
+                "{} cannot be read ({e}), so no keyboard can be checked",
+                regions::KBD_MODEL_MAP
+            );
+            journal.record(&Record::Refused(why.clone()));
+            return Err(Error::Preflight(why));
+        }
+    };
     let keymap = &c.plan().answers.keymap;
     if regions::xkb_for(&table, keymap).is_none() {
         let why = format!(
@@ -6241,6 +6252,24 @@ mod install_tests {
             }),
             "{r:?}"
         );
+    }
+
+    /// Audit IL-12: a keymap table that cannot be read is said as such,
+    /// not blamed on the keyboard chosen.
+    #[test]
+    fn an_unreadable_keymap_table_is_named_not_the_keyboard() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        std::fs::remove_file(t.path().join("usr/share/systemd/kbd-model-map"))
+            .expect("remove the live table");
+        let (r, seen, _) = whole_install(t.path(), script());
+        assert!(
+            matches!(&r, Err(Error::Preflight(why))
+                if why.contains("kbd-model-map") && why.contains("No such file")
+                    && !why.contains("no graphical layout")),
+            "{r:?}"
+        );
+        assert!(!seen.iter().any(|c| c.starts_with("wipefs")));
     }
 
     #[test]
