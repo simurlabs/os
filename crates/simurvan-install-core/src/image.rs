@@ -533,6 +533,10 @@ fn copy_one(from: &Path, to: &Path, s: &Shared, buf: &mut [u8]) -> Result<(), St
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
 
@@ -548,7 +552,7 @@ mod tests {
 
     #[test]
     fn dedup_shares_only_identical_big_plain_files() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let (tg, lv) = (t.path().join("target"), t.path().join("live"));
         put(&tg, "usr/lib/firmware/a.bin", &big(1));
         put(&lv, "usr/lib/firmware/a.bin", &big(1));
@@ -647,7 +651,7 @@ mod tests {
     /// mismatch". A shared file keeps the built system's time.
     #[test]
     fn a_shared_file_keeps_its_packages_time_not_the_live_files() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let (tg, lv) = (t.path().join("target"), t.path().join("live"));
         let rel = "usr/share/plymouth/themes/solar/star.png";
         put(&tg, rel, &big(1));
@@ -681,7 +685,7 @@ mod tests {
     /// whatever build of its package each came from.
     #[test]
     fn dedup_shares_by_content_whatever_the_times() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let (tg, lv) = (t.path().join("target"), t.path().join("live"));
         let live_times = [1_700_000_000, 1_796_000_000, 1_800_000_000];
         let rels = [
@@ -723,7 +727,7 @@ mod tests {
         if !tar_ok {
             return;
         }
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let (tg, lv) = (t.path().join("target"), t.path().join("live"));
         let files = [
             ("usr/include/plymouth-1/ply-keymap-metadata.h", big(1), true),
@@ -807,7 +811,7 @@ mod tests {
 
     #[test]
     fn copy_checks_every_file_and_keeps_mode() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let (tg, lv) = (t.path().join("target"), t.path().join("live"));
         put(&tg, "usr/lib/firmware/a.bin", &big(1));
         put(&lv, "usr/lib/firmware/a.bin", &big(1));
@@ -847,7 +851,7 @@ mod tests {
         // ADR 0039: several threads copy; every file arrives checked, `each`
         // hears of each one once, and one changed file stops the copy with
         // its name, its half-written copy removed.
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let (tg, lv) = (t.path().join("target"), t.path().join("live"));
         for i in 0..64u8 {
             let rel = format!("usr/lib/d{}/f{i}.bin", i % 5);
@@ -910,7 +914,7 @@ mod tests {
 
     #[test]
     fn an_image_as_built_is_opened() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         medium_with_image(t.path(), false);
         let m = Machine {
             root: t.path().to_owned(),
@@ -925,7 +929,7 @@ mod tests {
 
     #[test]
     fn a_changed_image_or_a_bad_signature_is_refused() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         medium_with_image(t.path(), true);
         let m = Machine {
             root: t.path().to_owned(),
@@ -937,7 +941,7 @@ mod tests {
                 .is_err_and(|e| e.contains("root.tar.zst is not as built")),
             "{r:?}"
         );
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         medium_with_image(t.path(), false);
         let m = Machine {
             root: t.path().to_owned(),
@@ -948,7 +952,7 @@ mod tests {
 
     #[test]
     fn no_image_is_no_image() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         put(t.path(), "run/archiso/bootmnt/simurvan/medium.sha256", b"");
         let m = Machine {
             root: t.path().to_owned(),

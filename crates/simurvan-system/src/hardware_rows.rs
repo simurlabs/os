@@ -297,6 +297,10 @@ pub fn unit_enabled(root: &Path, unit: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     fn v(s: &[&str]) -> Vec<String> {
@@ -369,7 +373,7 @@ mod tests {
 
     #[test]
     fn units_are_read_as_systemctl_enable_links_them() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         write(
             r,
@@ -417,7 +421,7 @@ mod tests {
 
     #[test]
     fn no_record_or_a_broken_one_reads_as_none() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         assert!(read(t.path()).is_none());
         write(t.path(), RECORD.trim_start_matches('/'), "not json");
         assert!(read(t.path()).is_none());

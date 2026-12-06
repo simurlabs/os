@@ -219,6 +219,10 @@ pub fn strip_subvolid(fstab: &str) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
 
@@ -272,7 +276,7 @@ UUID=boot\t/boot\tvfat\trw,relatime\t0 2
 
     #[test]
     fn accepts_the_simurvan_layout() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         good_root(t.path());
         assert_eq!(
             check(&machine(t.path())).ok(),
@@ -284,7 +288,7 @@ UUID=boot\t/boot\tvfat\trw,relatime\t0 2
 
     #[test]
     fn refuses_snapshots_inside_root() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         good_root(t.path());
         // snapper's default: .snapshots nested in @, not mounted separately.
         let text = MOUNTINFO.replace(
@@ -299,7 +303,7 @@ UUID=boot\t/boot\tvfat\trw,relatime\t0 2
 
     #[test]
     fn refuses_other_roots_and_subvolid() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         good_root(t.path());
         let ext4 = "36 1 8:2 / / rw - ext4 /dev/sda2 rw\n";
         assert!(std::fs::write(t.path().join("proc/self/mountinfo"), ext4).is_ok());

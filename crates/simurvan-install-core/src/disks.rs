@@ -552,6 +552,10 @@ pub fn boot_disk<E: Exec>(m: &Machine<E>) -> Option<String> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     const JSON: &str = r#"{"blockdevices":[
@@ -678,7 +682,7 @@ pub(crate) mod tests {
     #[test]
     fn the_boot_disk_is_known_after_archiso_copied_the_iso_to_ram() {
         use crate::fake::Script;
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         assert!(std::fs::create_dir_all(r.join("dev/disk/by-uuid")).is_ok());
         assert!(std::fs::create_dir_all(r.join("proc")).is_ok());
