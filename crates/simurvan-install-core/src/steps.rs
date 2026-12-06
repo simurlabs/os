@@ -1721,6 +1721,16 @@ fn install_steps<E: Exec>(
     // unfinished free-space install are removed (ADR 0023 decision 1).
     begin(1, progress);
     release_previous(m, env);
+    // The disk's partitions before anything is removed (ADR 0066): a
+    // Simurvan firmware entry on one of them that is gone at step 10 was
+    // this disk's and is removed; one on a partition never seen here may be
+    // on a disk unplugged for the install, and is kept.
+    let partitions_before = crate::firmware::partuuids(&run(
+        m,
+        STEPS[1],
+        "lsblk",
+        &["-l", "-n", "-o", "PARTUUID", disk],
+    )?);
     // A failing lsblk is no empty list (audit IL-07): the checks below
     // would pass on nothing.
     let held = run(
@@ -2683,7 +2693,15 @@ fn install_steps<E: Exec>(
         Target::Free { esp, .. } => esp.to_string(),
     };
     install_limine(&target, others, &cmdline).map_err(step_err(STEPS[10]))?;
-    boot_entry(m, disk, &part, own.as_deref(), &plan.target, progress);
+    boot_entry(
+        m,
+        disk,
+        &part,
+        own.as_deref(),
+        &partitions_before,
+        &plan.target,
+        progress,
+    );
     // The first copy of the kernel files in @; the pacman hook keeps it current.
     chroot(m, env, STEPS[10], &["simurvan", "boot", "backup"])?;
     // What the hardware part did, for the person (the journal) and for the
@@ -3053,11 +3071,12 @@ fn boot_entry<E: Exec>(
     disk: &str,
     part: &str,
     partuuid: Option<&str>,
+    on_disk_before: &[String],
     target: &Target,
     progress: &mut dyn FnMut(Event),
 ) {
     let reg = match partuuid {
-        Some(uuid) => crate::firmware::register(m, disk, part, uuid),
+        Some(uuid) => crate::firmware::register(m, disk, part, uuid, on_disk_before),
         None => crate::firmware::Registration {
             outcome: crate::firmware::Outcome::Refused(
                 "the EFI partition has no partition GUID".to_owned(),
@@ -3506,6 +3525,7 @@ mod install_tests {
             "/dev/vda",
             "1",
             Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            &[],
             &Target::Disk,
             &mut |e| events.push(e),
         );
@@ -3533,6 +3553,7 @@ mod install_tests {
             "/dev/nvme0n1",
             "5",
             Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            &[],
             &beside,
             &mut |e| beside_events.push(e),
         );
@@ -3543,7 +3564,7 @@ mod install_tests {
         );
         // No partition GUID for the EFI partition: refused, never guessed.
         let mut no_guid = Vec::new();
-        boot_entry(&m, "/dev/nvme0n1", "5", None, &beside, &mut |e| {
+        boot_entry(&m, "/dev/nvme0n1", "5", None, &[], &beside, &mut |e| {
             no_guid.push(e);
         });
         assert!(
@@ -6212,6 +6233,67 @@ mod install_tests {
         let r = install(&m, &Env::default(), &c, &mut |_| {});
         assert!(matches!(&r, Err(Error::Step { step, .. }) if *step == STEPS[2]));
         assert!(!m.exec.seen().iter().any(|c| c.starts_with("mkfs")));
+    }
+
+    /// Audit IL-09, ADR 0066: the erase reads the disk's partitions before
+    /// anything is removed. Simurvan's entry on the disk's old EFI
+    /// partition is removed at step 10; another Simurvan's on a partition
+    /// no disk lists, and that was never on this disk (an SSD unplugged for
+    /// the install), stays.
+    #[test]
+    fn an_erase_removes_its_disks_old_boot_entry_and_keeps_an_unplugged_disks() {
+        const OLD_ESP: &str = "12345678-1234-1234-1234-123456789abc";
+        const UNPLUGGED: &str = "87654321-4321-4321-4321-cba987654321";
+        const LOADER: &str = "\\EFI\\simurvan\\BOOTX64.EFI";
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        crate::firmware::tests::entry(t.path(), 3, "Simurvan", OLD_ESP, LOADER);
+        crate::firmware::tests::entry(t.path(), 4, "Simurvan", UNPLUGGED, LOADER);
+        let exec = script()
+            .ok(
+                "lsblk -l -n -o PARTUUID /dev/vda",
+                &format!("\n{OLD_ESP}\n"),
+            )
+            .ok("lsblk -n -l -o PARTUUID", &format!("{OWN_ESP}\n"));
+        let (r, seen, _) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
+        assert!(
+            in_order(pos("lsblk -l -n -o PARTUUID /dev/vda"), pos("wipefs")),
+            "{seen:?}"
+        );
+        assert!(
+            seen.iter()
+                .any(|c| c == "efibootmgr --quiet --bootnum 0003 --delete-bootnum"),
+            "{seen:?}"
+        );
+        assert!(
+            !seen.iter().any(|c| c.contains("--bootnum 0004")),
+            "{seen:?}"
+        );
+    }
+
+    /// ADR 0066 decision 3: the disk's partitions that cannot be read stop
+    /// step 1 before the disk is touched, never an empty list.
+    #[test]
+    fn partitions_that_cannot_be_read_before_the_erase_stop_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script().fail(
+            "lsblk -l -n -o PARTUUID /dev/vda",
+            "lsblk: /dev/vda: not a block device",
+        );
+        let (r, seen, _) = whole_install(t.path(), exec);
+        assert!(
+            matches!(&r, Err(Error::Step { step, message }) if *step == STEPS[1] && message.contains("not a block device")),
+            "{r:?}"
+        );
+        assert!(
+            !seen
+                .iter()
+                .any(|c| c.starts_with("wipefs") || c.starts_with("sgdisk")),
+            "{seen:?}"
+        );
     }
 
     /// Audit IL-07: "nothing mounted" is only true when lsblk could say so.

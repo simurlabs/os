@@ -24,8 +24,9 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registration {
     pub outcome: Outcome,
-    /// Entries removed: Simurvan's, on a partition that no longer exists,
-    /// or this install's, left out of `BootOrder` (written again first).
+    /// Entries removed: Simurvan's, on a partition of the install's disk
+    /// that is gone (ADR 0066), or this install's, left out of `BootOrder`
+    /// (written again first).
     pub removed: Vec<u16>,
 }
 
@@ -40,29 +41,40 @@ fn on(e: &limine::FirmwareEntry, partuuid: &str) -> bool {
         .is_some_and(|p| p.eq_ignore_ascii_case(partuuid))
 }
 
+/// The partition GUIDs in `lsblk -o PARTUUID`'s output, lower case.
+pub(crate) fn partuuids(lsblk: &str) -> Vec<String> {
+    lsblk
+        .lines()
+        .map(|l| l.trim().to_ascii_lowercase())
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
 /// The partition GUIDs of every partition the live system sees, lower
 /// case; empty when they cannot be listed, which removes nothing.
 fn partitions<E: Exec>(live: &Machine<E>) -> Vec<String> {
     live.exec
         .output("lsblk", &["-n", "-l", "-o", "PARTUUID"])
-        .map(|s| {
-            s.lines()
-                .map(|l| l.trim().to_ascii_lowercase())
-                .filter(|l| !l.is_empty())
-                .collect()
-        })
+        .map(|s| partuuids(&s))
         .unwrap_or_default()
 }
 
 /// Make sure the firmware starts this install's Limine (`disk`, partition
 /// number `part`, partition GUID `partuuid`) from its own entry, first in
-/// `BootOrder`. Entries of other systems are never touched; Simurvan's on
-/// a partition that still exists (another disk's install) are kept.
+/// `BootOrder`. Entries of other systems are never touched. Another of
+/// Simurvan's entries is removed only when its disk is here and its
+/// partition is not (ADR 0066): the partition was on `disk` before the
+/// install (`on_disk_before`, read in step 1 before anything was removed)
+/// and no disk lists it now. An entry on a partition no disk lists that
+/// was never on `disk` may be on a disk unplugged for the install (an
+/// external SSD with another Simurvan): kept, as is one on a partition
+/// that still exists.
 pub fn register<E: Exec>(
     live: &Machine<E>,
     disk: &str,
     part: &str,
     partuuid: &str,
+    on_disk_before: &[String],
 ) -> Registration {
     let Some(before) = limine::firmware_entries(live) else {
         return Registration {
@@ -80,10 +92,13 @@ pub fn register<E: Exec>(
             }
             !e.in_order
         } else {
+            // Its disk is here (it is the install's) and its partition is
+            // not: removed by this install (ADR 0066).
             !alive.is_empty()
-                && e.partition
-                    .as_deref()
-                    .is_some_and(|p| !alive.iter().any(|a| a.eq_ignore_ascii_case(p)))
+                && e.partition.as_deref().is_some_and(|p| {
+                    on_disk_before.iter().any(|b| b.eq_ignore_ascii_case(p))
+                        && !alive.iter().any(|a| a.eq_ignore_ascii_case(p))
+                })
         };
         if stale {
             let num = format!("{:04X}", e.number);
@@ -214,7 +229,7 @@ pub(crate) mod tests {
         entry(t.path(), 1, "Simurvan", OURS, LOADER);
         order(t.path(), &[1]);
         let machine = live(t.path(), Script::default());
-        let r = register(&machine, "/dev/vda", "1", OURS);
+        let r = register(&machine, "/dev/vda", "1", OURS, &[]);
         assert_eq!(r.outcome, Outcome::Present);
         assert_eq!(r.removed, Vec::<u16>::new());
         assert!(
@@ -229,7 +244,8 @@ pub(crate) mod tests {
     #[test]
     fn a_label_alone_is_not_an_entry() {
         // An entry called Simurvan that starts something else, and one on a
-        // removed partition: neither stops this install's own.
+        // partition of this disk that the install removed: neither stops
+        // this install's own; the second is removed.
         let t = tempfile::tempdir().expect("temp dir");
         entry(t.path(), 2, "Simurvan", OURS, "\\EFI\\BOOT\\BOOTX64.EFI");
         entry(t.path(), 3, "Simurvan", GONE, LOADER);
@@ -253,7 +269,7 @@ pub(crate) mod tests {
                     order(&root, &[5, 0, 2, 4]);
                 }),
         );
-        let r = register(&machine, "/dev/vda", "1", OURS);
+        let r = register(&machine, "/dev/vda", "1", OURS, &[GONE.to_owned()]);
         let seen = machine.exec.seen();
         assert!(
             seen.iter()
@@ -273,6 +289,40 @@ pub(crate) mod tests {
         assert_eq!(r.outcome, Outcome::Created);
     }
 
+    /// Audit IL-09, ADR 0066: another Simurvan on an external SSD that is
+    /// unplugged during this install. Its partition is on no disk seen
+    /// now, but it was never on the install's disk: its entry stays. So
+    /// does one on a partition that was on the disk and still is.
+    #[test]
+    fn an_entry_whose_disk_is_not_here_is_kept() {
+        let t = tempfile::tempdir().expect("temp dir");
+        entry(t.path(), 3, "Simurvan", GONE, LOADER);
+        entry(t.path(), 4, "Simurvan", OTHER_DISK, LOADER);
+        order(t.path(), &[3, 4]);
+        let root = t.path().to_owned();
+        let machine = live(
+            t.path(),
+            Script::default()
+                .ok(
+                    "lsblk -n -l -o PARTUUID",
+                    &format!("{OURS}\n{OTHER_DISK}\n"),
+                )
+                .effect("efibootmgr --create", move || {
+                    entry(&root, 5, "Simurvan", OURS, LOADER);
+                    order(&root, &[5, 3, 4]);
+                }),
+        );
+        // Before the install the disk held OTHER_DISK's partition, never GONE.
+        let r = register(&machine, "/dev/vda", "1", OURS, &[OTHER_DISK.to_owned()]);
+        let seen = machine.exec.seen();
+        assert!(
+            !seen.iter().any(|c| c.contains("--delete-bootnum")),
+            "{seen:?}"
+        );
+        assert_eq!(r.removed, Vec::<u16>::new());
+        assert_eq!(r.outcome, Outcome::Created);
+    }
+
     #[test]
     fn an_entry_written_and_read_back_is_created() {
         let t = tempfile::tempdir().expect("temp dir");
@@ -285,7 +335,7 @@ pub(crate) mod tests {
                 order(&root, &[7]);
             }),
         );
-        let r = register(&machine, "/dev/nvme0n1", "5", OURS);
+        let r = register(&machine, "/dev/nvme0n1", "5", OURS, &[]);
         assert_eq!(r.outcome, Outcome::Created);
         assert!(machine.exec.seen().iter().any(|c| c.starts_with(
             "efibootmgr --create --disk /dev/nvme0n1 --part 5 --loader \\EFI\\simurvan\\BOOTX64.EFI --label Simurvan"
@@ -307,7 +357,7 @@ pub(crate) mod tests {
                     order(&root, &[2]);
                 }),
         );
-        let r = register(&machine, "/dev/vda", "1", OURS);
+        let r = register(&machine, "/dev/vda", "1", OURS, &[]);
         assert_eq!(r.removed, vec![1]);
         assert_eq!(r.outcome, Outcome::Created);
     }
@@ -318,7 +368,7 @@ pub(crate) mod tests {
         order(t.path(), &[]);
         // Accepted, then nothing there: a full or forgetful NVRAM.
         let silent = live(t.path(), Script::default());
-        let r = register(&silent, "/dev/vda", "1", OURS);
+        let r = register(&silent, "/dev/vda", "1", OURS, &[]);
         assert!(
             matches!(&r.outcome, Outcome::Refused(why) if why.contains("did not keep")),
             "{r:?}"
@@ -331,7 +381,7 @@ pub(crate) mod tests {
                 "Could not prepare Boot variable: No space left on device",
             ),
         );
-        let r = register(&full, "/dev/vda", "1", OURS);
+        let r = register(&full, "/dev/vda", "1", OURS, &[]);
         assert!(
             matches!(&r.outcome, Outcome::Refused(why) if why.contains("No space left")),
             "{r:?}"
@@ -340,13 +390,14 @@ pub(crate) mod tests {
         let empty = tempfile::tempdir().expect("temp dir");
         let none = live(empty.path(), Script::default());
         assert!(matches!(
-            register(&none, "/dev/vda", "1", OURS).outcome,
+            register(&none, "/dev/vda", "1", OURS, &[]).outcome,
             Outcome::Refused(_)
         ));
     }
 
     #[test]
     fn partitions_that_cannot_be_listed_remove_nothing() {
+        // GONE was on the install's disk: only the failed listing keeps it.
         let t = tempfile::tempdir().expect("temp dir");
         entry(t.path(), 3, "Simurvan", GONE, LOADER);
         order(t.path(), &[3]);
@@ -354,7 +405,7 @@ pub(crate) mod tests {
             t.path(),
             Script::default().fail("lsblk -n -l -o PARTUUID", "no"),
         );
-        let r = register(&machine, "/dev/vda", "1", OURS);
+        let r = register(&machine, "/dev/vda", "1", OURS, &[GONE.to_owned()]);
         assert_eq!(r.removed, Vec::<u16>::new());
         assert!(
             !machine
