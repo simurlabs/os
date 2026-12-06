@@ -1191,10 +1191,12 @@ fn unescape_lsblk(v: &str) -> String {
 /// *Where* screen named them; a holder shared with another disk was refused
 /// there). Fails when one is still active afterwards.
 fn stop_holders<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(), Error> {
-    let list = m
-        .exec
-        .output("lsblk", &["-l", "-n", "-p", "-o", "TYPE,PATH", disk])
-        .unwrap_or_default();
+    let list = run(
+        m,
+        STEPS[1],
+        "lsblk",
+        &["-l", "-n", "-p", "-o", "TYPE,PATH", disk],
+    )?;
     // lsblk lists parents before children: stop from the end.
     let mut seen: Vec<(String, String)> = Vec::new();
     for l in list.lines() {
@@ -1221,10 +1223,12 @@ fn stop_holders<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(), Error> {
             });
         }
     }
-    let after = m
-        .exec
-        .output("lsblk", &["-l", "-n", "-p", "-o", "TYPE,PATH", disk])
-        .unwrap_or_default();
+    let after = run(
+        m,
+        STEPS[1],
+        "lsblk",
+        &["-l", "-n", "-p", "-o", "TYPE,PATH", disk],
+    )?;
     if let Some(l) = after.lines().find(|l| {
         l.split_whitespace()
             .next()
@@ -1673,10 +1677,14 @@ fn install_steps<E: Exec>(
     // unfinished free-space install are removed (ADR 0023 decision 1).
     begin(1, progress);
     release_previous(m, env);
-    let held = m
-        .exec
-        .output("lsblk", &["-n", "-l", "-p", "-o", "PATH,MOUNTPOINTS", disk])
-        .unwrap_or_default();
+    // A failing lsblk is no empty list (audit IL-07): the checks below
+    // would pass on nothing.
+    let held = run(
+        m,
+        STEPS[1],
+        "lsblk",
+        &["-n", "-l", "-p", "-o", "PATH,MOUNTPOINTS", disk],
+    )?;
     if let Some(l) = held.lines().find(|l| l.split_whitespace().nth(1).is_some()) {
         return Err(Error::Step {
             step: STEPS[1],
@@ -1692,10 +1700,12 @@ fn install_steps<E: Exec>(
             // Each old partition's own signatures (an LVM label, a RAID
             // superblock, LUKS) first, so nothing reassembles them when
             // the new table is read.
-            let parts = m
-                .exec
-                .output("lsblk", &["-l", "-n", "-p", "-o", "TYPE,PATH", disk])
-                .unwrap_or_default();
+            let parts = run(
+                m,
+                STEPS[1],
+                "lsblk",
+                &["-l", "-n", "-p", "-o", "TYPE,PATH", disk],
+            )?;
             for l in parts.lines() {
                 let mut w = l.split_whitespace();
                 if let (Some("part"), Some(p)) = (w.next(), w.next()) {
@@ -2789,7 +2799,12 @@ fn target_mounted<E: Exec>(
     let list = m
         .exec
         .output("findmnt", &["-n", "-l", "-o", "TARGET,SOURCE"])
-        .unwrap_or_default();
+        .map_err(|e| Error::Step {
+            step,
+            message: format!(
+                "what is mounted at {mnt} cannot be read ({e}); nothing more is written. Start the install again"
+            ),
+        })?;
     let boot = format!("{mnt}/boot");
     for (at, dev) in [(mnt, root), (boot.as_str(), esp)] {
         // The last mount at a place is the one in use; btrfs adds [/subvol].
@@ -3759,6 +3774,36 @@ mod install_tests {
         assert!(
             stop_holders(&m, "/dev/vdb")
                 .is_err_and(|e| e.to_string().contains("could not stop /dev/md0"))
+        );
+    }
+
+    /// Audit IL-07: lsblk failing (a disk that dropped off the bus) is
+    /// not an empty list: the erase stops instead of passing its checks.
+    #[test]
+    fn a_failing_lsblk_stops_the_holders_check_instead_of_passing_it() {
+        let gone = "lsblk: /dev/vdb: not a block device";
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default().fail("lsblk -l -n -p -o TYPE,PATH /dev/vdb", gone),
+        };
+        assert!(
+            stop_holders(&m, "/dev/vdb")
+                .is_err_and(|e| e.to_string().contains("not a block device"))
+        );
+        // The check afterwards too.
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default()
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "part /dev/vdb1\nraid1 /dev/md0\n",
+                )
+                .ok("mdadm --stop /dev/md0", "")
+                .fail("lsblk -l -n -p -o TYPE,PATH /dev/vdb", gone),
+        };
+        assert!(
+            stop_holders(&m, "/dev/vdb")
+                .is_err_and(|e| e.to_string().contains("not a block device"))
         );
     }
 
@@ -6028,6 +6073,46 @@ mod install_tests {
         let r = install(&m, &Env::default(), &c, &mut |_| {});
         assert!(matches!(&r, Err(Error::Step { step, .. }) if *step == STEPS[2]));
         assert!(!m.exec.seen().iter().any(|c| c.starts_with("mkfs")));
+    }
+
+    /// Audit IL-07: "nothing mounted" is only true when lsblk could say so.
+    #[test]
+    fn a_failing_lsblk_stops_the_erase_before_anything_is_written() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script().fail(
+            "lsblk -n -l -p -o PATH,MOUNTPOINTS /dev/vda",
+            "lsblk: /dev/vda: not a block device",
+        );
+        let (r, seen, _) = whole_install(t.path(), exec);
+        assert!(
+            matches!(&r, Err(Error::Step { step, message }) if *step == STEPS[1] && message.contains("not a block device")),
+            "{r:?}"
+        );
+        assert!(
+            !seen
+                .iter()
+                .any(|c| c.starts_with("wipefs") || c.starts_with("sgdisk")),
+            "{seen:?}"
+        );
+    }
+
+    /// Audit IL-07: when findmnt fails, the stop says so, not that nothing
+    /// is mounted.
+    #[test]
+    fn a_failing_findmnt_is_named_when_the_new_system_is_checked() {
+        let m = Machine {
+            root: PathBuf::from("/"),
+            exec: Script::default().fail("findmnt", "findmnt: cannot open /proc/self/mountinfo"),
+        };
+        let r = target_mounted(&m, STEPS[7], "/mnt", "/dev/vda2", "/dev/vda1");
+        assert!(
+            r.as_ref().is_err_and(|e| {
+                let e = e.to_string();
+                e.contains("mountinfo") && !e.contains("mounted there: nothing")
+            }),
+            "{r:?}"
+        );
     }
 
     #[test]
