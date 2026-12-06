@@ -115,7 +115,12 @@ pub(crate) fn check(host: &Host, check_owner: bool) -> CheckResult {
             continue;
         }
         // sha256sum format: 64 hex chars, two spaces (or " *"), path.
-        let (hash, rest) = line.split_at(line.len().min(64));
+        // A damaged line can put a multibyte character across byte 64; that
+        // is a malformed line to report, never a reason to panic.
+        let Some((hash, rest)) = line.split_at_checked(line.len().min(64)) else {
+            problems.push(format!("MANIFEST.sha256 line {} is malformed", n + 1));
+            continue;
+        };
         let rel = rest.trim_start_matches([' ', '*']);
         let valid_hash = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
         let rel_path = Path::new(rel);
@@ -283,6 +288,20 @@ mod tests {
         let r = check(&host(t.path()), false);
         assert_eq!(r.status, Status::Fail);
         assert!(r.summary.contains("malformed"));
+    }
+
+    #[test]
+    fn a_multibyte_character_across_the_hash_is_malformed_not_a_panic() {
+        // A damaged line whose 64th byte falls inside "é": the check must
+        // report it, since finding damage is what this check is for.
+        let t = tempfile::tempdir().expect("tmp");
+        let d = t.path().join("usr/share/simurvan");
+        std::fs::create_dir_all(&d).expect("mkdir");
+        let line = format!("{}\u{e9}  x\n", "a".repeat(63));
+        std::fs::write(d.join("MANIFEST.sha256"), line).expect("write");
+        let r = check(&host(t.path()), false);
+        assert_eq!(r.status, Status::Fail, "{r}");
+        assert!(r.summary.contains("line 1 is malformed"), "{r}");
     }
 
     #[test]
