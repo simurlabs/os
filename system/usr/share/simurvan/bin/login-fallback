@@ -40,10 +40,19 @@
 #       nobody is logged in; a driver that binds late is given
 #       SIMURVAN_DISPLAY_SETTLE seconds (15) first and is never kept off.
 #
+# Two directories (ADR 0055). /run/simurvan/login is the greeter's: it
+# records its login there, and code running as `greeter` can put anything
+# in it. Root (watch, issue, display) never writes there and reads only the
+# greeter's record from it, as untrusted (greeter_state). Root's own files
+# are in /run/simurvan/login-root: the watch's reason, the text login's
+# record and screen, the display fallback's ask, each written through a
+# temporary file of root's own and renamed (put).
+#
 # Its lines go to the journal: journalctl -b -t simurvan-login.
 set -u
 
 RUN=${SIMURVAN_LOGIN_RUN:-/run/simurvan/login}
+OWN=${SIMURVAN_LOGIN_OWN:-/run/simurvan/login-root}
 DEADLINE=${SIMURVAN_LOGIN_DEADLINE:-90}
 CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
 JOURNAL=${SIMURVAN_JOURNAL:-systemd-cat}
@@ -121,29 +130,88 @@ note() {
         ""
 }
 
+state_lines() { # state_lines graphical|text [REASON [CAUSE]]: a login's record
+    printf 'login\t%s\n' "$1"
+    [[ -n ${2:-} ]] && printf 'reason\t%s\n' "$2"
+    [[ -n ${3:-} ]] && printf 'cause\t%s\n' "$3"
+    printf 'gpu\t%s\n' "$(gpu)"
+}
+
+# record: the greeter's own record, in its own directory, as the greeter.
 record() { # record graphical|text [REASON [CAUSE]]: atomically, never half a file
     mkdir -p -- "$RUN" 2>/dev/null
-    {
-        printf 'login\t%s\n' "$1"
-        [[ -n ${2:-} ]] && printf 'reason\t%s\n' "$2"
-        [[ -n ${3:-} ]] && printf 'cause\t%s\n' "$3"
-        printf 'gpu\t%s\n' "$(gpu)"
-    } >"$RUN/.state.tmp" 2>/dev/null && mv -f -- "$RUN/.state.tmp" "$RUN/state" 2>/dev/null
+    state_lines "$@" >"$RUN/.state.tmp" 2>/dev/null && mv -f -- "$RUN/.state.tmp" "$RUN/state" 2>/dev/null
+}
+
+# The two display causes (ADR 0052); nothing else is ever acted on.
+known_cause() { [[ $1 == no-display || $1 == gles-below-3 ]]; }
+
+# private DIR: DIR is a real directory (never a symlink) of this user's,
+# that no one else can write.
+private() {
+    local mode
+    [[ -d $1 && ! -L $1 && -O $1 ]] || return 1
+    mode=$(stat -c %a -- "$1" 2>/dev/null) || return 1
+    ((8#$mode & 8#022)) && return 1
+    return 0
+}
+
+# own_dir: root's directory, made 0755 when missing. Refused (and said so)
+# when it, or the directory it is in, is anyone else's to change: nothing
+# is written then, and the text login comes without its screen's text.
+own_dir() {
+    [[ -e $OWN || -L $OWN ]] || (umask 022 && mkdir -p -- "$OWN") 2>/dev/null
+    if private "$OWN" && private "$(dirname -- "$OWN")"; then
+        return 0
+    fi
+    log "$OWN is not root's own (a symlink, another owner, or writable by others): nothing written there" err
+    return 1
+}
+
+# put NAME: its stdin as root's file NAME (0644, for doctor), whole or not
+# at all: a temporary file of root's own (mktemp: a new file, never one
+# already there), renamed over NAME.
+put() {
+    local tmp
+    own_dir || return 1
+    tmp=$(mktemp -- "$OWN/.$1.XXXXXX" 2>/dev/null) || return 1
+    if cat >"$tmp" && chmod 0644 -- "$tmp" && mv -fT -- "$tmp" "$OWN/$1"; then
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
+}
+
+# greeter_state: the greeter's record, read as untrusted: only a regular
+# file (never a symlink, FIFO or device), at most 4 KiB, never waited on.
+greeter_state() {
+    [[ -f $RUN/state && ! -L $RUN/state ]] || return 0
+    timeout 2 head -c 4096 -- "$RUN/state" 2>/dev/null
+    return 0
 }
 
 # display_later CAUSE: the display fallback for this boot's failed login,
 # asked once per boot, done in its own unit (an update takes seconds).
 display_later() {
-    [[ -e $RUN/display-asked ]] && return 0
-    mkdir -p -- "$RUN" && printf '%s\n' "$1" >"$RUN/display-asked"
+    known_cause "$1" || return 0
+    [[ -e $OWN/display-asked ]] && return 0
+    if ! printf '%s\n' "$1" | put display-asked; then
+        log "the login failed for a display cause ($1), but its ask could not be kept in $OWN: no display fallback"
+        return 0
+    fi
     log "the login failed for a display cause ($1); simurvan-display-fallback.service decides the next boot" info
     systemctl start --no-block simurvan-display-fallback.service
 }
 
-# The state's cause, when it records a text login with one.
+# The greeter's record's cause, when it records a text login with a cause
+# root knows.
 state_cause() {
-    [[ $(awk -F'\t' '$1 == "login" { print $2 }' "$RUN/state" 2>/dev/null) == text ]] || return 0
-    awk -F'\t' '$1 == "cause" { print $2 }' "$RUN/state" 2>/dev/null
+    local s c
+    s=$(greeter_state)
+    [[ $(awk -F'\t' '$1 == "login" { print $2; exit }' <<<"$s") == text ]] || return 0
+    c=$(awk -F'\t' '$1 == "cause" { print $2; exit }' <<<"$s")
+    known_cause "$c" && echo "$c"
+    return 0
 }
 
 # A person's own session (class user: a login at the greeter or at the
@@ -184,20 +252,20 @@ watch() {
     fi
     reason="the login screen did not come up within $DEADLINE s"
     log "$reason (GPU: $(gpu)); the text login takes tty1"
-    mkdir -p -- "$RUN" && printf '%s\n' "$reason" >"$RUN/reason"
+    printf '%s\n' "$reason" | put reason || log "the reason could not be kept in $OWN; the text login gives greetd's"
     systemctl start --no-block simurvan-text-login.service
 }
 
 issue() {
     local reason result c
-    reason=$(cat -- "$RUN/reason" 2>/dev/null)
+    reason=$(cat -- "$OWN/reason" 2>/dev/null)
     if [[ -z $reason ]]; then
         result=$(systemctl show greetd.service -p Result --value 2>/dev/null)
         reason="the login service (greetd) stopped${result:+: $result}"
     fi
     c=$(cause)
-    record text "$reason" "$c"
-    note "$reason" "$c" >"$RUN/text-login.issue"
+    state_lines text "$reason" "$c" | put state || log "the text login could not be recorded in $OWN"
+    note "$reason" "$c" | put text-login.issue || log "the text login's screen could not be written in $OWN"
     log "text login on tty1: $reason (GPU: $(gpu))"
     [[ -n $c ]] && display_later "$c"
     return 0
@@ -205,8 +273,8 @@ issue() {
 
 display() {
     local c out rc end try line
-    c=$(cat -- "$RUN/display-asked" 2>/dev/null)
-    if [[ -z $c ]]; then
+    c=$(cat -- "$OWN/display-asked" 2>/dev/null)
+    if ! known_cause "$c"; then
         log "no display cause at this boot: nothing to do" info
         return 0
     fi

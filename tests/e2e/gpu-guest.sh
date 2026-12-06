@@ -406,7 +406,7 @@ if [[ $mode == vmware && $stage == 2 ]]; then
     fi
     grep -qx $'login\tgraphical' /run/simurvan/login/state && ! agreety_up && pass "the login is recorded graphical; no text login" ||
         fail "login record" "$(cat /run/simurvan/login/state 2>&1)"
-    [[ ! -e /run/simurvan/login/display-asked ]] && pass "no new display fallback asked for" || fail "display asked again" "$(cat /run/simurvan/login/display-asked)"
+    [[ ! -e /run/simurvan/login-root/display-asked ]] && pass "no new display fallback asked for" || fail "display asked again" "$(cat /run/simurvan/login-root/display-asked)"
     d=$(doctor_graphics)
     grep -q "^\[warn\] graphics .*the GPU's driver is kept off the display (nomodeset): the GPU's driver left no picture on the screen" <<<"$d" &&
         pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
@@ -562,7 +562,7 @@ text_login_up() {
         [[ $(ps -o tty= -p "$(pgrep -x agetty | head -n1)" 2>/dev/null | tr -d ' ') == tty1 ]]
 }
 issue_says() { # issue_says WHY: the screen's text, as agetty shows it
-    local f=/run/simurvan/login/text-login.issue
+    local f=/run/simurvan/login-root/text-login.issue
     grep -qxF "Why: $1 (GPU: $(gpu_line))" "$f" && grep -q '^Report it: log in, run simurvan doctor, send to github.com/simurlabs/os/issues$' "$f"
 }
 if [[ $mode == login-fallback && $stage == 1 ]]; then
@@ -574,9 +574,15 @@ if [[ $mode == login-fallback && $stage == 1 ]]; then
     r=$(systemctl show greetd -p Result --value)
     [[ $r == start-limit-hit ]] && pass "systemd gave up on greetd ($r), and its OnFailure= started it" || fail "greetd's result" "$r"
     issue_says "the login service (greetd) stopped: start-limit-hit" &&
-        pass "the screen says why, names the GPU and how to report it" || fail "issue file" "$(cat /run/simurvan/login/text-login.issue 2>&1)"
-    grep -qx $'login	text' /run/simurvan/login/state && pass "this boot's login is recorded: text" ||
-        fail "login state" "$(cat /run/simurvan/login/state 2>&1)"
+        pass "the screen says why, names the GPU and how to report it" || fail "issue file" "$(cat /run/simurvan/login-root/text-login.issue 2>&1)"
+    grep -qx $'login	text' /run/simurvan/login-root/state && pass "this boot's login is recorded: text" ||
+        fail "login state" "$(cat /run/simurvan/login-root/state 2>&1)"
+    # ADR 0055 (SH-C1): the text login's files are root's, in root's own
+    # directory, never in the greeter's.
+    o=$(stat -c '%U %a' /run/simurvan/login-root /run/simurvan/login-root/text-login.issue 2>&1 | tr '\n' ' ')
+    [[ $o == "root 755 root 644 " ]] && pass "the text login's files are root's own ($o)" || fail "root's directory" "$o"
+    [[ ! -e /run/simurvan/login/text-login.issue && ! -e /run/simurvan/login/reason ]] &&
+        pass "nothing of root's in the greeter's directory" || fail "the greeter's directory" "$(ls -la /run/simurvan/login 2>&1)"
     d=$(doctor_graphics)
     grep -q '^\[warn\] graphics .*fell back to the text login at this boot: the login service (greetd) stopped' <<<"$d" &&
         pass "doctor: $(head -n1 <<<"$d")" || fail "doctor graphics" "$d"
@@ -607,7 +613,7 @@ if [[ $mode == login-fallback ]]; then
     ! systemctl is-active --quiet greetd && pass "greetd was stopped for it" || fail "greetd stopped" "$(systemctl is-active greetd)"
     [[ -z $(greeter_hypr) ]] && pass "no greeter left on the display" || fail "greeter left" "$(pgrep -a -u greeter)"
     issue_says "the login screen did not come up within 30 s" &&
-        pass "the screen says why and how to report it" || fail "issue file" "$(cat /run/simurvan/login/text-login.issue 2>&1)"
+        pass "the screen says why and how to report it" || fail "issue file" "$(cat /run/simurvan/login-root/text-login.issue 2>&1)"
     shot text-login-watch
     rm -f /etc/simurvan/e2e/greeter-hangs /etc/systemd/system/simurvan-login-watch.service.d/e2e.conf
     finish
