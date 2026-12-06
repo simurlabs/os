@@ -66,20 +66,9 @@ fn old_path_users(dir: &Path, out: &mut Vec<String>, depth: u8) {
     }
 }
 
-pub(crate) fn check(host: &Host) -> CheckResult {
-    let mut warnings: Vec<String> = Vec::new();
-    let mut hints: Vec<String> = Vec::new();
-
-    // System.
-    let system = if host.path("/usr/share/simurvan/MANIFEST.sha256").is_file() {
-        "system sealed".to_owned()
-    } else if host.path("/usr/share/simurvan").is_dir() {
-        "system not sealed".to_owned()
-    } else {
-        "system missing".to_owned()
-    };
-
-    // Machine.
+/// The machine layer's files and who wrote each, with what is wrong with
+/// it added to `warnings` and `hints`.
+fn machine_layer(host: &Host, warnings: &mut Vec<String>, hints: &mut Vec<String>) -> String {
     let etc = host.path("/etc/simurvan");
     let mut machine: Vec<String> = Vec::new();
     let mut empty: Vec<String> = Vec::new();
@@ -124,11 +113,28 @@ pub(crate) fn check(host: &Host) -> CheckResult {
             hints.push(DETECT_HINT.into());
         }
     }
-    let machine = if machine.is_empty() {
+    if machine.is_empty() {
         "machine empty".to_owned()
     } else {
         format!("machine: {}", machine.join(", "))
+    }
+}
+
+pub(crate) fn check(host: &Host) -> CheckResult {
+    let mut warnings: Vec<String> = Vec::new();
+    let mut hints: Vec<String> = Vec::new();
+
+    // System.
+    let system = if host.path("/usr/share/simurvan/MANIFEST.sha256").is_file() {
+        "system sealed".to_owned()
+    } else if host.path("/usr/share/simurvan").is_dir() {
+        "system not sealed".to_owned()
+    } else {
+        "system missing".to_owned()
     };
+
+    // Machine.
+    let machine = machine_layer(host, &mut warnings, &mut hints);
 
     // User.
     let user = match host.config_path.as_deref().and_then(Path::parent) {
