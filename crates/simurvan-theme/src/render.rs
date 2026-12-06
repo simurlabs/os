@@ -224,6 +224,28 @@ pub fn soft(t: &Theme, color: crate::Rgb) -> crate::Rgb {
     mix(color, t.colors.surface, alpha)
 }
 
+/// `text` as a JSON string literal: a theme name with a quote or a
+/// backslash must not break `theme.json`.
+fn json_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if u32::from(c) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn quickshell(t: &Theme) -> String {
     let c = &t.colors;
     let shadow = match t.shape.shadow {
@@ -258,10 +280,13 @@ fn quickshell(t: &Theme) -> String {
     let _ = writeln!(s, "{{");
     let _ = writeln!(
         s,
-        "  \"_generated\": \"simurvan theme render quickshell --theme {}\",",
-        t.name
+        "  \"_generated\": {},",
+        json_string(&format!(
+            "simurvan theme render quickshell --theme {}",
+            t.name
+        ))
     );
-    let _ = writeln!(s, "  \"name\": \"{}\",", t.name);
+    let _ = writeln!(s, "  \"name\": {},", json_string(&t.name));
     let _ = writeln!(s, "  \"variant\": \"{variant}\",");
     let _ = writeln!(s, "  \"colors\": {{");
     for (i, (k, v)) in pairs.iter().enumerate() {
@@ -389,7 +414,7 @@ radius={radius}
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used)]
+    #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
     use super::*;
     use crate::{BUILTIN, builtin};
 
@@ -432,7 +457,15 @@ mod tests {
     fn quickshell_is_valid_json_with_every_token() {
         for th in all() {
             let j = render(&th, Target::Quickshell);
-            assert!(j.trim_start().starts_with('{') && j.trim_end().ends_with('}'));
+            // Parse it for real: Quickshell draws no colours at all from a
+            // theme.json it cannot parse.
+            let v: serde_json::Value = serde_json::from_str(&j)
+                .unwrap_or_else(|e| panic!("{}: invalid JSON: {e}\n{j}", th.name));
+            assert_eq!(v["name"], th.name.as_str());
+            assert_eq!(
+                v["colors"]["accent"],
+                format!("#{}", th.colors.accent.hex()).as_str()
+            );
             for k in [
                 "base",
                 "surface",
@@ -455,6 +488,16 @@ mod tests {
             }
             assert!(j.contains(&format!("\"accent\": \"#{}\"", th.colors.accent.hex())));
         }
+    }
+
+    #[test]
+    fn quickshell_json_stays_valid_with_quotes_in_the_theme_name() {
+        let mut th = all().into_iter().next().expect("a built-in theme");
+        th.name = "my \"dusk\" \\ theme".into();
+        let j = render(&th, Target::Quickshell);
+        let v: serde_json::Value =
+            serde_json::from_str(&j).unwrap_or_else(|e| panic!("invalid JSON: {e}\n{j}"));
+        assert_eq!(v["name"], "my \"dusk\" \\ theme");
     }
 
     #[test]
