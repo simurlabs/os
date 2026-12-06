@@ -71,8 +71,11 @@ if [[ ! -r $RECORD ]]; then
     finish
     exit 0
 fi
-if ! later=$(jq -r '[.rows[] | select(.later == true and .status == "pending") | .packages[]] | unique | .[]' "$RECORD" 2>&1) ||
-    ! later_nf=$(jq -r '[.rows[] | select(.later == true and .status == "pending") | .nonfree[]] | unique | .[]' "$RECORD" 2>&1); then
+# A row without `packages` or `nonfree` has none: a record written before
+# [simurvan-nonfree] existed (ADR 0043) has no `nonfree` at all, and jq
+# cannot iterate a missing key (audit SH-L2).
+if ! later=$(jq -r '[.rows[] | select(.later == true and .status == "pending") | (.packages // [])[]] | unique | .[]' "$RECORD" 2>&1) ||
+    ! later_nf=$(jq -r '[.rows[] | select(.later == true and .status == "pending") | (.nonfree // [])[]] | unique | .[]' "$RECORD" 2>&1); then
     write_state error "error=the hardware plan record cannot be read: ${later:-}${later_nf:-}"
     echo "the hardware plan record cannot be read; nothing installed" >&2
     exit 0

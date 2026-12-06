@@ -183,6 +183,23 @@ reset; record nonfree; net eth0
 check "nonfree update fails: ends 0" L 1000
 check "... the section is set back without the driver" bash -c "tail -n1 '$W/repo.log' | grep -qx 'wanted=0 $W/pacman.conf'"
 
+# ---- SH-L2: a record written before `nonfree` existed (ADR 0043) has
+# rows without the key (and a row may lack `packages`): read as empty
+# lists, as hardware-notice and the settings rows already read them, never
+# an unreadable record that errors every minute and installs nothing.
+reset; net eth0
+cat >"$W/record.json" <<'EOF'
+{"format":3,"source":"image","rows":[
+ {"row":"intel-gpu","status":"applied","later":false,"packages":["intel-media-driver"]},
+ {"row":"nvidia","status":"pending","later":true,"packages":["nvidia-open","nvidia-utils"]},
+ {"row":"marvell","status":"pending","later":true,"nonfree":[]}
+],"later":[]}
+EOF
+check "SH-L2: a row without nonfree: ends 0" env FAKE_UPDATE=ok bash -c "$(declare -f L); W='$W' B='$B'; L 1000"
+check "SH-L2: ... not an unreadable record" fails state status=error
+check "SH-L2: ... its pending packages are installed" grep -qx 'update --yes --add nvidia-open nvidia-utils' "$W/simurvan.log"
+check "SH-L2: ... and the plan is done" state status=done
+
 # ---- the record cannot be read, or is not there
 reset; printf 'not json' >"$W/record.json"
 check "an unreadable record: ends 0" L 1000
@@ -200,6 +217,16 @@ reset; record; net none; FAKE_UPDATE=fail
 L 1000
 check "notice: waiting for a network" N
 check "... names the driver in words, says it installs on its own" bash -c "grep -q 'Drivers are waiting for a network' '$W/notify.log' && grep -q 'the NVIDIA graphics driver' '$W/notify.log' && grep -q 'nothing to type' '$W/notify.log'"
+# SH-L2: a row with neither packages nor nonfree (kernel arguments only)
+# does not silence the notice for the rows that do have packages.
+cat >"$W/record.json" <<'EOF'
+{"format":4,"rows":[{"row":"nvidia","status":"pending","later":true,"packages":["nvidia-open","nvidia-utils"]},{"row":"quirk","status":"pending","later":true,"cmdline":["foo=1"]}]}
+EOF
+rm -f "$W/state" "$W/notify.log"
+L 1000
+names_nvidia() { N && grep -q 'the NVIDIA graphics driver' "$W/notify.log"; }
+check "SH-L2: notice: a row without package lists still lets it name the driver" names_nvidia
+record
 printf 'intel-media-driver\n' >"$W/installed"
 cat >"$W/record.json" <<'EOF'
 {"format":4,"rows":[{"row":"marvell-wifi","status":"pending","later":true,"packages":["linux-firmware-marvell"],"nonfree":[]}]}
