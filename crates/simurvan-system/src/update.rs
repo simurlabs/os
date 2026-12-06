@@ -358,14 +358,21 @@ fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
             j.phase
         )));
     }
-    // Kept modules an update stopped short of putting back (a crash
-    // between pacman and the step after it).
-    crate::modules::unstash(m)?;
+    // pacman first: a running one works on /usr/lib/modules, where the
+    // kept modules below go back (audit SYS-20).
     if m.path(PACMAN_LOCK).exists() {
         return Err(Error::Busy(format!(
             "pacman is running, or crashed and left {PACMAN_LOCK} behind; remove it only if no pacman is running"
         )));
     }
+    if pacman_running(m) {
+        return Err(Error::Busy(
+            "pacman is running; update when it is done".into(),
+        ));
+    }
+    // Kept modules an update stopped short of putting back (a crash
+    // between pacman and the step after it).
+    crate::modules::unstash(m)?;
     Ok(())
 }
 
@@ -2355,6 +2362,42 @@ mod tests {
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         assert_eq!(phase(r), "", "no update was started");
         assert!(stale.is_dir());
+    }
+
+    #[test]
+    fn a_running_pacman_is_checked_before_the_stash_is_touched() {
+        // Kept modules left in the stash by an earlier update are put back
+        // under /usr/lib/modules, the tree a running pacman works on: a
+        // held lock or a pacman process stops the update before that
+        // (audit SYS-20).
+        for (what, lock, comm) in [("lock", true, false), ("process", false, true)] {
+            let t = setup().expect("test fixture");
+            let r = t.path();
+            let kept = "usr/lib/modules/.simurvan-stash/6.16.0-arch1-1/pkgbase";
+            write(r, kept, "kept");
+            if lock {
+                write(r, "var/lib/pacman/db.lck", "");
+            }
+            if comm {
+                write(r, "proc/4242/comm", "pacman\n");
+            }
+            let m = machine(r, Script::default());
+            let got = run(&m, &opts());
+            assert!(
+                matches!(&got, Err(Error::Busy(e)) if e.contains("pacman")),
+                "{what}: {got:?}"
+            );
+            assert!(m.exec.seen().is_empty(), "{what}: {:?}", m.exec.seen());
+            assert_eq!(
+                read(&r.join(kept)),
+                "kept",
+                "{what}: the stash is untouched"
+            );
+            assert!(
+                !r.join("usr/lib/modules/6.16.0-arch1-1").exists(),
+                "{what}: nothing moved under /usr/lib/modules"
+            );
+        }
     }
 
     #[test]
