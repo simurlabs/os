@@ -5,6 +5,7 @@ set -Euo pipefail
 
 ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 TMP=$(mktemp -d)
+export TMP  # steps run in a process of their own (step_isolated)
 trap 'rm -rf -- "$TMP"' EXIT
 
 export NO_COLOR=1
@@ -69,19 +70,83 @@ expect 0 "package list has snapper" grep -q 'snapper ' <<<"$pkg_line"
 expect 1 "package list has no comments" grep -q '#' <<<"$pkg_line"
 
 # --- step runner ---
-COUNT=0
-count_step() { COUNT=$((COUNT + 1)); }
+# A step runs in a process of its own (step_isolated): it counts in a file.
+runs() { [[ -f $TMP/runs ]] && wc -l <"$TMP/runs" || echo 0; }
+count_step() { echo run >>"$TMP/runs"; }
 failing_step() { return 1; }
 DRY_RUN=0
 run_step demo count_step "demo" >/dev/null
 run_step demo count_step "demo" >/dev/null
-expect 0 "a done step runs exactly once" test "$COUNT" -eq 1
+expect 0 "a done step runs exactly once" test "$(runs)" -eq 1
 expect 1 "a failing step reports failure" run_step bad failing_step "bad"
 expect 1 "a failing step is not recorded" step_is_done bad
 DRY_RUN=1
 run_step dry count_step "dry" >/dev/null
-expect 0 "dry run executes nothing" test "$COUNT" -eq 1
+expect 0 "dry run executes nothing" test "$(runs)" -eq 1
 expect 1 "dry run records nothing" step_is_done dry
+DRY_RUN=0
+
+# SH-H2: a step's first failing command ends it and fails it, wherever
+# run_step is called from. bash ignores errexit in a function run as part
+# of a condition, so `if ! "$fn"` ran on past a failure and recorded the
+# step as done.
+midway_step() { false; touch "$TMP/after-false"; }
+expect 1 "SH-H2: a step that fails midway reports failure" run_step midway midway_step "midway"
+expect 1 "SH-H2: ... is not recorded as done" step_is_done midway
+expect 1 "SH-H2: ... and stops at the failing command" test -e "$TMP/after-false"
+called_in_if() { if run_step midway2 midway_step "midway2"; then return 0; else return 1; fi; }
+expect 1 "SH-H2: so from inside an if too" called_in_if
+ran_on_or_recorded() { [[ -e $TMP/after-false ]] || step_is_done midway2; }
+expect 1 "SH-H2: ... not recorded, not run on" ran_on_or_recorded
+pipe_step() { false | cat; touch "$TMP/after-pipe"; }
+expect 1 "SH-H2: a failing pipeline fails the step" run_step pipe pipe_step "pipe"
+expect 1 "SH-H2: ... and stops there" test -e "$TMP/after-pipe"
+uses_installer_step() { [[ -n $INSTALLER_DIR && $DRY_RUN == 0 ]] && log_dim "x" >/dev/null && run true; }
+expect 0 "SH-H2: a step still sees the installer's functions and variables" run_step uses uses_installer_step "uses"
+
+# SH-H2: snapper's @snapshots. When the top-level mount fails, the step
+# fails and fstab gets no line for /.snapshots (one for a subvolume that
+# cannot be mounted stops the next boot in emergency mode). Stand-ins for
+# sudo, findmnt, snapper, btrfs and mount; fstab writes land in a file.
+stubs=$TMP/stubs
+mkdir -p "$stubs"
+cat >"$stubs/sudo" <<'S'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$1 $*" in
+    "snapper "*list*) exit 1 ;;
+    "mount "*subvolid=5*) [[ -n ${STUB_TOP_OK:-} ]] || exit 32 ;;
+    "mount "*) [[ -n ${STUB_MOUNT_OK:-} ]] || exit 32 ;;
+    "tee "*) cat >>"$STUB_FSTAB" ;;
+esac
+exit 0
+S
+cat >"$stubs/findmnt" <<'S'
+#!/usr/bin/env bash
+case "$*" in
+    *FSROOT*/.snapshots*) echo "" ;;
+    *FSROOT*) echo /@ ;;
+    *SOURCE*) echo /dev/vda2 ;;
+    *UUID*) echo 1234-abcd ;;
+esac
+S
+printf '#!/bin/sh\nexit 1\n' >"$stubs/mountpoint"
+chmod +x "$stubs"/*
+snapper_step() {
+    rm -f -- "$TMP/fstab" "$TMP/sudo.log"
+    sed -i '/^snapper-config$/d' "$SIMURVAN_STATE_FILE" 2>/dev/null
+    PATH="$stubs:$PATH" STUB_LOG="$TMP/sudo.log" STUB_FSTAB="$TMP/fstab" STUB_MOUNT_OK=${1:-} \
+        STUB_TOP_OK=${2:-} run_step snapper-config step_snapper_config "snapper"
+}
+expect 1 "SH-H2: snapper: the top-level mount fails: the step fails" snapper_step
+expect 1 "SH-H2: ... is not recorded as done" step_is_done snapper-config
+expect 1 "SH-H2: ... and fstab gets no /.snapshots line" grep -qs '/.snapshots' "$TMP/fstab"
+expect 1 "SH-H2: snapper: @snapshots made but it does not mount: the step fails" snapper_step "" 1
+expect 1 "SH-H2: ... and fstab gets no /.snapshots line" grep -qs '/.snapshots' "$TMP/fstab"
+expect 0 "SH-H2: snapper: everything works: the step is done" snapper_step 1 1
+expect 0 "SH-H2: ... mounted by the line fstab gets" grep -qx 'mount -t btrfs -o rw,noatime,subvol=/@snapshots -- UUID=1234-abcd /.snapshots' "$TMP/sudo.log"
+expect 0 "SH-H2: ... and fstab has it, once" test "$(grep -c '/.snapshots' "$TMP/fstab")" = 1
+expect 0 "SH-H2: ... recorded as done" step_is_done snapper-config
 
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

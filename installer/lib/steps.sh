@@ -31,12 +31,38 @@ run_step() {
         return 0
     fi
     log_info "$id: $desc"
-    if ! "$fn"; then
+    if ! step_isolated "$fn"; then
         log_err "$id failed; fix the problem and run the installer again to resume"
         return 1
     fi
     step_mark_done "$id"
     log_ok "$id"
+}
+
+# The variables a step may read from the installer (only those set).
+STEP_VARS=(DRY_RUN ASSUME_YES INSTALLER_DIR VERSION SIMURVAN_STATE_DIR SIMURVAN_STATE_FILE
+    SIMURVAN_ROOT _C_RESET _C_DIM _C_RED _C_YEL _C_GRN _C_BLU)
+
+# step_isolated <function>: the step in a bash of its own, with errexit on,
+# so its first failing command ends it and fails it. Never "$fn" in this
+# shell: bash ignores errexit in any function run as part of a condition
+# (if, !, &&, ||), `set -e` inside it included, and a subshell or a
+# background job inherits that, so `if ! "$fn"` let a failed mount pass
+# unseen and the step was recorded as done (audit SH-H2). A new process
+# starts with errexit honoured. It gets every function and the variables
+# above; it can change nothing in this shell, and a step needs nothing
+# back: what it did is on the machine, and in install.done once it is done.
+step_isolated() {
+    local fn=$1 v vars=''
+    for v in "${STEP_VARS[@]}"; do
+        [[ -v $v ]] && vars+="$(declare -p -- "$v")"$'\n'
+    done
+    bash -c "$(declare -f)
+$vars
+set -Eeuo pipefail
+shopt -s inherit_errexit
+trap 'log_err \"\$BASH_COMMAND failed (exit \$?)\"' ERR
+\"\$1\"" step-isolated "$fn"
 }
 
 # Run a command, or print it in dry-run mode.
