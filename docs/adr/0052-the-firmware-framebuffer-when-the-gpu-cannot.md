@@ -53,11 +53,15 @@ observes; no GPU is ever put on the firmware's framebuffer ahead.
 1. **The cause of a failed login screen is named, from facts.**
    `login-fallback cause [LOG...]` says `no-display` when there is no DRM
    card and no fbdev framebuffer (`/sys/class/drm/card*`,
-   `/sys/class/graphics/fb*`), `gles-below-3` when a log of Hyprland's
+   `/sys/class/graphics/fb[0-9]*`; never `fbcon`, the console's own
+   device, which is always there), `gles-below-3` when a log of Hyprland's
    holds its line above, and nothing otherwise. The greeter keeps
    Hyprland's output in `$XDG_RUNTIME_DIR/simurvan-greeter/hyprland.log`
    (as well as in the journal) and passes it, Hyprland's own log and crash
-   report directories too; its text login records the cause
+   report directories too (the greeter's `hyprland.lua` sets
+   `debug:disable_logs = false` and `debug:enable_stdout_logs = true`:
+   without both, Hyprland stops writing to its stdout once its config is
+   read, before the GLES assertion); its text login records the cause
    (`/run/simurvan/login/state`, key `cause`). Simurvan's own text login
    (`login-fallback issue`) names `no-display` the same way.
 2. **A late GPU driver is waited for.** When there is no DRM card, the

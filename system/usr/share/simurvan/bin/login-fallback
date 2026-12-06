@@ -77,8 +77,9 @@ has_card() {
     done
     return 1
 }
-# An fbdev framebuffer: the console, and so a text login, can show.
-has_fb() { compgen -G "$SYS/class/graphics/fb*" >/dev/null; }
+# An fbdev framebuffer (fb0, fb1, ...; never fbcon, the console's own
+# device, which is always there): the console, and so a text login, can show.
+has_fb() { compgen -G "$SYS/class/graphics/fb[0-9]*" >/dev/null; }
 has_picture() { has_card || has_fb; }
 
 cause() { # cause [LOG...]: no-display | gles-below-3 | nothing

@@ -160,7 +160,10 @@ printf 'x\n[CRITICAL] EGL: failed to create a context with either GLES3.2 or 3.0
 check "Hyprland's GLES 3 line: gles-below-3" test "$(L cause /nonexistent "$work/hl.log")" = gles-below-3
 check "the line is Hyprland's own (0.57.2 src/render/OpenGL.cpp)" grep -qF "GLES_LINE='failed to create a context with either GLES3'" "$LF"
 mv "$work/sys/class/drm/card0" "$work/card0.off"
-check "no DRM card, no framebuffer: no-display" test "$(L cause "$work/hl.log")" = no-display
+# fbcon, the console's own device, is always there (ISO E2E run
+# 47585379790: counted as a framebuffer, the cause was missed).
+mkdir -p "$work/sys/class/graphics/fbcon"
+check "no DRM card, no framebuffer (fbcon is not one): no-display" test "$(L cause "$work/hl.log")" = no-display
 mkdir -p "$work/sys/class/graphics/fb0"
 check "a framebuffer (the console shows): no cause" test -z "$(L cause)"
 rm -rf -- "$work/sys/class/graphics"

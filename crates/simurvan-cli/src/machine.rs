@@ -519,12 +519,14 @@ pub fn pci_displays(sys: &Path) -> Vec<String> {
 }
 
 /// Whether anything can show a picture: a DRM card or an fbdev
-/// framebuffer (`/sys/class/graphics/fb*`).
+/// framebuffer (`/sys/class/graphics/fb0`, `fb1`, …; never `fbcon`, the
+/// console's own device, which is always there).
 pub fn has_display(sys: &Path) -> bool {
     !gpus(sys).is_empty()
-        || entries(&sys.join("class/graphics"))
-            .iter()
-            .any(|n| n.starts_with("fb"))
+        || entries(&sys.join("class/graphics")).iter().any(|n| {
+            n.strip_prefix("fb")
+                .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+        })
 }
 
 /// Why the display fallback is not for this machine now, if it is not
@@ -967,6 +969,9 @@ mod tests {
         assert!(
             display_refusal(&sys, GlesBelow3, "quiet").is_some_and(|w| w.contains("no DRM card"))
         );
+        // fbcon (the console's device) is always there: not a picture.
+        std::fs::create_dir_all(sys.join("class/graphics/fbcon")).unwrap();
+        assert_eq!(display_refusal(&sys, NoDisplay, "quiet"), None);
         // An fbdev framebuffer shows the text login: nothing missing.
         std::fs::create_dir_all(sys.join("class/graphics/fb0")).unwrap();
         assert!(
