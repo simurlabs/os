@@ -126,12 +126,60 @@ pub struct Entry {
     pub known: Vec<String>,
 }
 
+/// One item of a comma-separated list field. Keys are made from file
+/// names, which may hold `,`, `%` or a line break: those are
+/// percent-encoded, so every item comes back exactly as it was written
+/// (audit SYS-09).
+fn encode(item: &str) -> String {
+    let mut out = String::with_capacity(item.len());
+    for c in item.chars() {
+        match c {
+            '%' => out.push_str("%25"),
+            ',' => out.push_str("%2C"),
+            '\n' => out.push_str("%0A"),
+            '\r' => out.push_str("%0D"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The inverse of [`encode`]. A `%` that starts none of its codes stays as
+/// it is, so a journal written before keys were encoded reads the same.
+fn decode(item: &str) -> String {
+    let mut out = String::with_capacity(item.len());
+    let mut rest = item;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        let code = match rest.get(at + 1..at + 3) {
+            Some("25") => Some('%'),
+            Some("2C") => Some(','),
+            Some("0A") => Some('\n'),
+            Some("0D") => Some('\r'),
+            _ => None,
+        };
+        if let Some(c) = code {
+            out.push(c);
+            rest = &rest[at + 3..];
+        } else {
+            out.push('%');
+            rest = &rest[at + 1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn list(v: Option<&str>) -> Vec<String> {
     v.unwrap_or("")
         .split(',')
         .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+        .map(decode)
         .collect()
+}
+
+fn render_list(items: &[String]) -> String {
+    items.iter().map(|i| encode(i)).collect::<Vec<_>>().join(",")
 }
 
 fn num(v: Option<&str>, key: &str) -> Result<u32, Error> {
@@ -174,8 +222,8 @@ impl Entry {
             }
             Phase::Finished { result } => kv("result", result.replace('\n', " ")),
         }
-        kv("desktop", self.desktop.join(","));
-        kv("known", self.known.join(",").replace('\n', " "));
+        kv("desktop", render_list(&self.desktop));
+        kv("known", render_list(&self.known));
         out
     }
 
@@ -328,6 +376,36 @@ mod tests {
             };
             assert_eq!(back, Some(want));
         }
+    }
+
+    #[test]
+    fn keys_with_separators_and_line_breaks_come_back_whole() {
+        // Problem keys are made from file names, which may hold `,`, `%`
+        // or a line break (audit SYS-09).
+        let e = Entry {
+            started: 1_795_000_000,
+            phase: Phase::Undoing {
+                pre: 3,
+                post: Some(4),
+            },
+            desktop: vec!["a,b".into(), "100%".into()],
+            known: vec![
+                "entry:a,b.conf:x".into(),
+                "boot:line\nbreak".into(),
+                "kernel:%2C.img".into(),
+                "boot:cr\r".into(),
+            ],
+        };
+        assert_eq!(Entry::parse(&e.render()).ok(), Some(e));
+    }
+
+    #[test]
+    fn a_journal_written_before_keys_were_encoded_reads_the_same() {
+        let e = Entry::parse("version=1\nphase=started\nknown=boot:50%,entry:x.conf:y%\n");
+        assert_eq!(
+            e.ok().map(|e| e.known),
+            Some(vec!["boot:50%".to_owned(), "entry:x.conf:y%".to_owned()])
+        );
     }
 
     #[test]
