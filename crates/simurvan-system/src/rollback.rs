@@ -114,12 +114,28 @@ fn swap_root<E: Exec>(
 
     std::fs::rename(&root, &kept).map_err(crate::io_err(&root))?;
     // The way back is checked step by step: a failure in it is said, with
-    // where the roots are, instead of "everything put back" (audit SYS-08).
-    let not_back = |failure: Error, state: String| {
+    // where the roots are and the hand steps for exactly that state,
+    // instead of "everything put back" (audit SYS-08).
+    let not_back = |failure: Error, left: Left| {
+        let (state, steps) = match left {
+            Left::OldRootKept(state) => (
+                state,
+                format!(
+                    "As root: `mount -o subvolid=5 {device} /mnt`; if /mnt/{at} exists, `btrfs subvolume delete /mnt/{at}`; then `mv /mnt/{kept_as} /mnt/{at}`, `cp {backup}/* /boot/` (the old root's kernel) and `umount /mnt`",
+                    at = layout::ROOT_SUBVOL,
+                    backup = boot::BACKUP_DIR,
+                ),
+            ),
+            Left::RootBack { state, steps } => (
+                state,
+                format!(
+                    "The old root is {} again; do not touch the subvolumes. {steps}",
+                    layout::ROOT_SUBVOL
+                ),
+            ),
+        };
         Error::NotPutBack(format!(
-            "the rollback failed ({failure}) and could not put everything back: {state}. Do not restart until this is fixed. As root: `mount -o subvolid=5 {device} /mnt`; if /mnt/{at} exists, `btrfs subvolume delete /mnt/{at}`; then `mv /mnt/{kept_as} /mnt/{at}`, `cp {backup}/* /boot/` (the old root's kernel) and `umount /mnt`",
-            at = layout::ROOT_SUBVOL,
-            backup = boot::BACKUP_DIR,
+            "the rollback failed ({failure}) and could not put everything back: {state}. Do not restart until this is fixed. {steps}"
         ))
     };
 
@@ -136,10 +152,10 @@ fn swap_root<E: Exec>(
             Ok(()) => e,
             Err(back) => not_back(
                 e,
-                format!(
+                Left::OldRootKept(format!(
                     "the old root could not be renamed back from {kept_as} to {} ({back})",
                     layout::ROOT_SUBVOL
-                ),
+                )),
             ),
         });
     }
@@ -174,6 +190,16 @@ fn swap_root<E: Exec>(
     Ok(Done { number, kept_as })
 }
 
+/// Where a way back that stopped left the machine; the hand steps that
+/// finish it depend on it.
+enum Left {
+    /// The old root is still kept under its `.broken-` name; `@` is the
+    /// copy of the snapshot, what a failed snapshot left, or missing.
+    OldRootKept(String),
+    /// The old root is `@` again; `steps` is what is still not as it was.
+    RootBack { state: String, steps: String },
+}
+
 /// Back to the root we started from, with its own kernel files, after the
 /// copy of snapshot `number` became `@` (at `root`, `dst` for btrfs) and
 /// the old root was renamed to `kept`. Each step needs the one before it:
@@ -185,22 +211,28 @@ fn put_back<E: Exec>(
     number: u32,
     (root, dst): (&std::path::Path, &str),
     (kept, kept_as): (&std::path::Path, &str),
-) -> Result<(), String> {
+) -> Result<(), Left> {
     let at = layout::ROOT_SUBVOL;
     if let Err(e) = m.exec.output("btrfs", &["subvolume", "delete", dst]) {
-        return Err(format!(
+        return Err(Left::OldRootKept(format!(
             "{at} is still the copy of snapshot {number} (deleting it failed: {e}) and the old root is kept as {kept_as}; /boot may hold either one's kernel"
-        ));
+        )));
     }
     if let Err(e) = std::fs::rename(kept, root) {
-        return Err(format!(
+        return Err(Left::OldRootKept(format!(
             "there is no {at}: the old root could not be renamed back from {kept_as} ({e})"
-        ));
+        )));
     }
     boot::restore_from(m, &boot::source_in(&m.root))
         .map(|_| ())
-        .map_err(|e| {
-            format!("the old root is {at} again, but /boot did not get its kernel back ({e})")
+        .map_err(|e| Left::RootBack {
+            state: format!(
+                "the old root is {at} again, but /boot did not get its kernel back ({e})"
+            ),
+            steps: format!(
+                "As root: `cp {}/* /boot/` (the old root's kernel)",
+                boot::BACKUP_DIR
+            ),
         })
 }
 
@@ -473,6 +505,42 @@ mod tests {
         // Nothing went on after the way back stopped: the old root is where
         // the message says.
         assert!(r.join("run/simurvan/btrfs-top").join(KEPT).is_dir());
+    }
+
+    #[test]
+    fn a_way_back_that_put_the_old_root_back_never_says_to_delete_it() {
+        // The copy of snapshot 7 was deleted and the old root renamed back
+        // to `@`; only its kernel could not go into /boot. The hand steps
+        // must then be only that copy: "delete /mnt/@, then mv the kept
+        // root" would delete the old root itself, and the kept name is gone.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let new_root = r.join("run/simurvan/btrfs-top/@");
+        let s = Script::default()
+            .out(MOUNT, "")
+            .effect(SNAP, copy_snapshot(r), Reply::Out(String::new()))
+            .effect(
+                "btrfs subvolume delete /run/simurvan/btrfs-top/@",
+                move || {
+                    let _ = std::fs::remove_dir_all(&new_root);
+                },
+                Reply::Out(String::new()),
+            )
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        // Both copies into /boot fail: the restored root's, then the old one's.
+        crate::failpoint::arm("boot.restore:install");
+        let got = run(&mach, 7, NOW);
+        crate::failpoint::disarm_all();
+        assert!(mach.exec.done(), "{:?}", mach.exec.seen());
+        assert!(r.join("run/simurvan/btrfs-top/@").is_dir());
+        assert!(!r.join("run/simurvan/btrfs-top").join(KEPT).exists());
+        let e = got.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(e.contains("the old root is @ again"), "{e}");
+        assert!(!e.contains("subvolume delete"), "{e}");
+        assert!(!e.contains(KEPT), "{e}");
+        assert!(e.contains("cp /var/lib/simurvan/boot/* /boot/"), "{e}");
     }
 
     #[test]
