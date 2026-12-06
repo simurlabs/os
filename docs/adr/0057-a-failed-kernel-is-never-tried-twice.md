@@ -1,6 +1,6 @@
 # 0057. A kernel whose trial failed is never tried again, and its verdict never waits on the Limine binary
 
-- Status: proposed (2026-12-06); bug fix found by the 2026-12-06 code audit (SYS-01, SYS-02); amended by [0059](0059-the-removable-path-keeps-a-known-good-config.md) (the removable path's own config)
+- Status: proposed (2026-12-06); bug fix found by the 2026-12-06 code audit (SYS-01, SYS-02); amended by [0059](0059-the-removable-path-keeps-a-known-good-config.md) (the removable path's own config; decision 8: a boot that never offered the trial is not a failed trial)
 - Date: 2026-12-06
 - Amends: [0021](0021-limine-bootloader.md) (decision 6, the trial boot, and its amendment of 2026-11-30)
 
