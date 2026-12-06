@@ -326,5 +326,33 @@ expect 0 "and says so when no package owns it" test "$(own "$img" var/lib/simurv
 expect 0 "make-image names each large file's package through it" grep -qF '"$(image_owner "$tgt" "$path")"' iso/make-image.sh
 }
 
+# SH-M4: the medium's signing key (for a release, the repository key)
+# never outlives a build that fails after importing it. iso/build.sh needs
+# root, archiso and minutes, so its own lines from the key's directory to
+# the fingerprint check run here, with gpg, then a later step failing under
+# set -e (mkarchiso, make-image, any die): the key's directory must be gone
+# and its gpg-agent stopped. The ISO build in CI proves the whole path.
+mkey=$tmp/medium-key
+mkdir -p "$mkey"
+sed -n '/^MGPG=\$WORK\/medium-gnupg$/,/^\[\[ \$MFPR =~/p' iso/build.sh >"$mkey/block.sh"
+expect 0 "SH-M4: build.sh's medium key block is found" grep -q 'quick-generate-key' "$mkey/block.sh"
+if command -v gpg >/dev/null && command -v gpgconf >/dev/null; then
+    {
+        printf 'set -Eeuo pipefail\nshopt -s inherit_errexit\nWORK=%q\n' "$mkey/work"
+        printf 'say() { :; }\ndie() { exit 1; }\nmkdir -p "$WORK"\n'
+        cat "$mkey/block.sh"
+        # Where the build would sign, a step that fails later instead.
+        printf 'echo "$MGPG" >%q\nfalse\n' "$mkey/home"
+    } >"$mkey/run.sh"
+    expect 1 "SH-M4: the build fails after the import" env -u SIMURVAN_MEDIUM_KEY GNUPGHOME="$mkey/none" bash "$mkey/run.sh"
+    expect 0 "SH-M4: ... the key was in the work directory" test "$(cat "$mkey/home" 2>/dev/null)" = "$mkey/work/medium-gnupg"
+    expect 1 "SH-M4: ... and is not left there" test -e "$mkey/work/medium-gnupg"
+    expect 1 "SH-M4: ... nor its gpg-agent running" pgrep -f -- "--homedir $mkey/work/medium-gnupg"
+    gpgconf --homedir "$mkey/work/medium-gnupg" --kill all >/dev/null 2>&1
+else
+    echo "SKIP SH-M4: no gpg here (the shell job has it)"
+fi
+expect 0 "SH-M4: the success path forgets the key the same way" grep -qx 'forget_medium_key' iso/build.sh
+
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))
