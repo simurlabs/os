@@ -8,7 +8,9 @@
 //! systemd-boot entry [`ENTRY`] is written that boots them with the same
 //! options as the normal entry, and it is made the default for as long as
 //! the update runs (`bootctl set-default`, the `LoaderEntryDefault` EFI
-//! variable). An update that ends, verified or undone, sets the default back.
+//! variable). An update that ends, verified or undone, sets the default back
+//! to what it was: the entry the admin chose with `bootctl set-default`, or
+//! none (audit SYS-18).
 //!
 //! Cut off in the middle, the next boot starts the kernel from before the
 //! update. Its modules are exactly the ones the undo puts back, so the
@@ -38,8 +40,12 @@ pub const DIR: &str = "/boot/simurvan-fallback";
 pub const ENTRY_PREFIX: &str = "simurvan-fallback";
 /// systemd-boot's entries.
 const ENTRIES: &str = "/boot/loader/entries";
-/// Present while the fallback is the default entry; holds the entry's id.
+/// Present while the fallback is the default entry. Its first line is the
+/// entry's id; a [`PREVIOUS`] line names the default it replaced, when one
+/// was set (`bootctl set-default`).
 const ARMED: &str = "/boot/simurvan-fallback/armed";
+/// The `armed` line that names the default the fallback replaced.
+const PREVIOUS: &str = "previous=";
 
 /// FNV-1a, 64 bits: names files by their contents (not a security check;
 /// a name that exists with other bytes is never reused).
@@ -183,7 +189,46 @@ pub fn is_armed<E: Exec>(m: &Machine<E>) -> bool {
 pub fn armed_id<E: Exec>(m: &Machine<E>) -> Option<String> {
     std::fs::read_to_string(m.path(ARMED))
         .ok()
-        .map(|s| s.trim().to_owned())
+        .map(|s| s.lines().next().unwrap_or_default().trim().to_owned())
+}
+
+/// The default the armed fallback replaced, if one was set.
+fn armed_previous<E: Exec>(m: &Machine<E>) -> Option<String> {
+    std::fs::read_to_string(m.path(ARMED)).ok().and_then(|s| {
+        s.lines()
+            .find_map(|l| l.strip_prefix(PREVIOUS))
+            .map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty())
+    })
+}
+
+/// The default entry an admin chose (`bootctl set-default`), for [`arm`] to
+/// keep: `None` when none is set. A fallback entry still the default is no
+/// one's choice; the marker of the fallback it belongs to may name the
+/// default that one replaced.
+///
+/// # Errors
+///
+/// Fails when the variable is there but does not read: the default could
+/// then not be given back after the update.
+fn chosen_default<E: Exec>(m: &Machine<E>) -> Result<Option<String>, Error> {
+    let vars = crate::limine::EfiVars::of(m);
+    let file = vars
+        .dir
+        .join(format!("LoaderEntryDefault-{}", crate::limine::LOADER_GUID));
+    if !file.exists() {
+        return Ok(None);
+    }
+    let Some(value) = vars.get("LoaderEntryDefault") else {
+        return Err(Error::Invalid(format!(
+            "the boot default (EFI variable LoaderEntryDefault, {}) cannot be read, so the update could not give it back when it ends; set it again with `sudo bootctl set-default <entry>` (or clear it with `sudo bootctl set-default \"\"`), then update",
+            file.display()
+        )));
+    };
+    if is_ours(&value) {
+        return Ok(armed_previous(m));
+    }
+    Ok(Some(value).filter(|v| !v.is_empty()))
 }
 
 /// Copy the kernel files the normal entry boots, write the fallback entry
@@ -202,6 +247,9 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     let Some(normal) = normal_entry(m) else {
         return Ok(false);
     };
+    // Read before anything changes: [`disarm`] gives it back (audit
+    // SYS-18).
+    let previous = chosen_default(m)?;
     let boot = m.path(boot::BOOT_DIR);
     let dir = m.path(DIR);
     std::fs::create_dir_all(&dir).map_err(crate::io_err(&dir))?;
@@ -238,7 +286,11 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
         }
         crate::write_atomic(&entry, text.as_bytes())?;
     }
-    crate::write_atomic(&m.path(ARMED), id.as_bytes())?;
+    let mut marker = format!("{id}\n");
+    if let Some(p) = &previous {
+        let _ = writeln!(marker, "{PREVIOUS}{p}");
+    }
+    crate::write_atomic(&m.path(ARMED), marker.as_bytes())?;
     if let Err(e) = m.exec.output("bootctl", &["set-default", &id]) {
         let _ = std::fs::remove_file(m.path(ARMED));
         return Err(e);
@@ -275,9 +327,10 @@ fn prune(dir: &Path, entries: &Path, keep: &std::collections::BTreeSet<String>, 
     let _ = boot::sync_dir(dir);
 }
 
-/// Make the normal entry the default again. The copy and the entry stay
-/// (they are the kernel of the last update's start, still bootable by
-/// hand from the menu). Does nothing when not armed.
+/// Make the default what it was before [`arm`]: the entry the admin chose,
+/// or none (`loader.conf` decides). The copy and the entry stay (they are
+/// the kernel of the last update's start, still bootable by hand from the
+/// menu). Does nothing when not armed.
 ///
 /// # Errors
 ///
@@ -290,7 +343,8 @@ pub fn disarm<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     if !m.path(ARMED).exists() {
         return Ok(());
     }
-    m.exec.output("bootctl", &["set-default", ""])?;
+    let previous = armed_previous(m).unwrap_or_default();
+    m.exec.output("bootctl", &["set-default", &previous])?;
     let p: PathBuf = m.path(ARMED);
     std::fs::remove_file(&p).map_err(crate::io_err(&p))?;
     boot::sync_dir(&m.path(DIR))
@@ -434,6 +488,58 @@ mod tests {
         assert!(mach.exec.done(), "{:?}", mach.exec.seen());
         // Disarming again does nothing.
         assert!(disarm(&mach).is_ok());
+    }
+
+    #[test]
+    fn disarm_gives_back_the_default_the_admin_chose() {
+        // `bootctl set-default arch-lts.conf` before the update: the update
+        // ends with that default again, not with none (audit SYS-18).
+        let t = esp(&[("b_linux.conf", ARCH)]).expect("test fixture");
+        let r = t.path();
+        let s = Script::default()
+            .any_out("bootctl set-default simurvan-fallback-", "")
+            .out("bootctl set-default arch-lts.conf", "");
+        let mach = m(r, s);
+        let vars = crate::limine::EfiVars::of(&mach);
+        assert!(std::fs::create_dir_all(&vars.dir).is_ok());
+        assert!(
+            vars.set(&Script::default(), "LoaderEntryDefault", "arch-lts.conf")
+                .is_ok()
+        );
+        assert_eq!(arm(&mach).ok(), Some(true));
+        let (id, _) = armed_entry(r);
+        assert_eq!(armed_id(&mach).as_deref(), Some(id.as_str()));
+        let off = disarm(&mach);
+        assert!(off.is_ok(), "{off:?}");
+        assert!(!is_armed(&mach));
+        assert!(mach.exec.done(), "{:?}", mach.exec.seen());
+        assert_eq!(
+            mach.exec.seen().last().map(String::as_str),
+            Some("bootctl set-default arch-lts.conf")
+        );
+    }
+
+    #[test]
+    fn a_default_that_cannot_be_read_stops_arm_before_anything_changes() {
+        // Whether the admin chose a default cannot be told, so the update
+        // could not give it back: it does not start (audit SYS-18).
+        let t = esp(&[("b_linux.conf", ARCH)]).expect("test fixture");
+        let r = t.path();
+        let mach = m(r, Script::default());
+        let vars = crate::limine::EfiVars::of(&mach);
+        assert!(std::fs::create_dir_all(&vars.dir).is_ok());
+        let var = vars
+            .dir
+            .join(format!("LoaderEntryDefault-{}", crate::limine::LOADER_GUID));
+        assert!(std::fs::write(&var, [7u8, 0]).is_ok());
+        let got = arm(&mach);
+        assert!(
+            matches!(&got, Err(Error::Invalid(e)) if e.contains("LoaderEntryDefault")),
+            "{got:?}"
+        );
+        assert!(!is_armed(&mach));
+        assert!(mach.exec.seen().is_empty(), "{:?}", mach.exec.seen());
+        assert!(!r.join("boot/simurvan-fallback").exists());
     }
 
     #[test]
