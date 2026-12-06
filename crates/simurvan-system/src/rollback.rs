@@ -12,7 +12,10 @@
 //!    journal the snapshot carried (that update is not the new root's);
 //! 5. put the kernel files of snapshot N into `/boot`, and take off any
 //!    update fallback (a Limine slot or the systemd-boot entry), so the
-//!    next boot starts N's own kernel.
+//!    next boot starts N's own kernel;
+//! 6. make the Limine entries' command lines follow N's own records (the
+//!    display fallback, the hardware plan's arguments): the EFI partition
+//!    is in no snapshot.
 //!
 //! The running system keeps using the old root (now named `@.broken-…`)
 //! until the reboot. Any step that fails puts back what the earlier steps
@@ -155,6 +158,9 @@ fn swap_root<E: Exec>(
         }
         let names = boot::restore_from(m, &boot::source_in(&root))?;
         crate::fallback::after_rollback(m)?;
+        // Last: a step that fails after it would leave the entries on the
+        // restored root's facts while the old root is put back.
+        crate::state::after_rollback(m, &root)?;
         Ok(names)
     })();
     if let Err(e) = finish {
@@ -334,6 +340,85 @@ mod tests {
         assert!(run(&mach, 7, NOW).is_ok());
         assert!(mach.exec.done(), "{:?}", mach.exec.seen());
         assert!(!crate::fallback::is_armed(&mach));
+    }
+
+    /// The machine boots through Limine: both slots filled, every entry on
+    /// `cmdline`.
+    fn on_limine(r: &Path, cmdline: &str) {
+        let files = crate::limine::KernelFiles::arch_linux(Some("amd-ucode.img"));
+        let esp = r.join("boot");
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert!(crate::limine::fill_slot(&esp, slot, &esp, &files).is_ok());
+        }
+        let mach = m(r, Script::default());
+        assert!(
+            crate::limine::write_config(&mach, &crate::limine::standard(&files, cmdline)).is_ok()
+        );
+    }
+
+    fn fallback_record(root: &Path) -> crate::display::Record {
+        let rec = crate::display::Record {
+            want: crate::display::Want::Fallback,
+            cause: crate::display::Cause::NoDisplay,
+            gpu: "amdgpu 0x1002".into(),
+            since: 1,
+            added: true,
+        };
+        assert!(crate::display::write(&m(root, Script::default()), &rec).is_ok());
+        rec
+    }
+
+    fn entries_with_nomodeset(r: &Path) -> (usize, usize) {
+        let c = crate::limine::read_config(&m(r, Script::default())).expect("config");
+        let with = c
+            .entries
+            .iter()
+            .filter(|e| crate::display::has_param(&e.cmdline))
+            .count();
+        (with, c.entries.len())
+    }
+
+    fn rollback_7(r: &Path) {
+        let s = Script::default()
+            .out(MOUNT, "")
+            .effect(SNAP, copy_snapshot(r), Reply::Out(String::new()))
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        let got = run(&mach, 7, NOW);
+        assert!(got.is_ok(), "{got:?}");
+        assert!(mach.exec.done(), "{:?}", mach.exec.seen());
+    }
+
+    #[test]
+    fn a_rollback_takes_out_the_display_fallback_the_snapshot_never_had() {
+        // The display fallback put `nomodeset` on every entry after snapshot
+        // 7. The restored root has no record of it, so the entries must not
+        // keep the GPU's driver off (audit SYS-04).
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        on_limine(r, "root=UUID=x rw quiet nomodeset");
+        fallback_record(r);
+        rollback_7(r);
+        assert_eq!(entries_with_nomodeset(r).0, 0);
+    }
+
+    #[test]
+    fn a_rollback_to_a_root_with_the_display_fallback_puts_it_back() {
+        // The way back: snapshot 7 holds the fallback, the running root
+        // (after a retry that took it out) does not.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        on_limine(r, "root=UUID=x rw quiet");
+        for snap in [
+            ".snapshots/7/snapshot",
+            "run/simurvan/btrfs-top/@snapshots/7/snapshot",
+        ] {
+            fallback_record(&r.join(snap));
+        }
+        rollback_7(r);
+        let (with, all) = entries_with_nomodeset(r);
+        assert!(with == all && all > 0, "{with} of {all}");
     }
 
     #[test]
