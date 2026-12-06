@@ -176,6 +176,10 @@ pub fn restore<R: Runner>(host: &Host<R>) -> Result<Option<u8>, Error> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::exec::fake::Script;
 
@@ -215,7 +219,7 @@ mod tests {
 
     #[test]
     fn reads_and_sets_the_same_device_with_floor() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         dev(t.path(), "intel_backlight", Some("raw"), 48000, 96000);
         let h = host(
             t.path(),
@@ -232,7 +236,7 @@ mod tests {
 
     #[test]
     fn prefers_firmware_then_platform_then_raw() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         dev(t.path(), "amdgpu_bl0", Some("raw"), 10, 100);
         dev(t.path(), "acpi_video0", Some("firmware"), 7, 10);
         dev(t.path(), "broken", Some("firmware"), 0, 0);
@@ -242,7 +246,7 @@ mod tests {
 
     #[test]
     fn no_device_is_unsupported() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let h = host(t.path(), Script::default());
         assert!(read(&h).is_none());
         assert!(matches!(set(&h, 50), Err(Error::Unsupported(_))));
@@ -251,7 +255,7 @@ mod tests {
 
     #[test]
     fn step_clamps() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         dev(t.path(), "intel_backlight", None, 97, 100);
         let h = host(
             t.path(),
@@ -272,7 +276,7 @@ mod tests {
 
     #[test]
     fn dim_saves_once_and_restore_brings_it_back() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         dev(t.path(), "intel_backlight", None, 80, 100);
         let h = host(
             t.path(),
@@ -305,7 +309,7 @@ mod tests {
 
     #[test]
     fn dim_never_brightens() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         dev(t.path(), "intel_backlight", None, 20, 100);
         let h = host(t.path(), Script::default());
         assert_eq!(dim(&h, 30).ok(), Some(20));

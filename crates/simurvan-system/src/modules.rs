@@ -328,6 +328,10 @@ pub fn kernel_version(image: &Path) -> Option<String> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::{Reply, Script};
 
@@ -429,7 +433,7 @@ pub(crate) mod tests {
 
     #[test]
     fn reads_the_release_from_a_bzimage_header() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let p = t.path().join("vmlinuz");
         put(&p, &image("7.3.6-arch1-2"));
         assert_eq!(kernel_version(&p).as_deref(), Some("7.3.6-arch1-2"));
@@ -443,7 +447,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_upgraded_kernel_keeps_the_old_modules_until_nothing_can_boot_them() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         put(&r.join("proc/sys/kernel/osrelease"), b"7.3.5-arch1-1\n");
         kernel_dir(r, "7.3.5-arch1-1");
@@ -502,7 +506,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_running_kernel_and_unreadable_images_keep_their_modules() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         let m = machine(r, Script::default());
         let kept = r.join("usr/lib/modules/7.3.4-arch1-1");
@@ -524,7 +528,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_kernel_the_transaction_did_not_touch_is_left_alone() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         kernel_dir(r, "7.3.6-arch1-2");
         esp(r, "7.3.6-arch1-2", "7.3.6-arch1-2");
@@ -549,7 +553,7 @@ pub(crate) mod tests {
 
     #[test]
     fn without_limine_nothing_is_kept() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         kernel_dir(r, "7.3.5-arch1-1");
         let m = machine(r, Script::default());
@@ -559,7 +563,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_failed_copy_leaves_nothing_half_made() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         kernel_dir(r, "7.3.5-arch1-1");
         esp(r, "7.3.5-arch1-1", "7.3.5-arch1-1");
@@ -573,7 +577,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_kernel_whose_directory_is_gone_entirely_comes_back_whole() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         put(
             &r.join("usr/lib/modules/.simurvan-keep/7.3.5-arch1-1/pkgbase"),
@@ -595,7 +599,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_release_that_comes_back_finds_its_kept_directory_out_of_the_way() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         // Running 7.3.6, downgraded to 7.3.5: 7.3.6's modules were kept.
         kernel_dir(r, "7.3.6-arch1-1");
@@ -653,7 +657,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_transaction_that_did_not_install_the_release_gets_the_copy_back() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         let r = t.path();
         let kept = r.join("usr/lib/modules/7.3.6-arch1-1");
         put(&kept.join(KEPT_MARK), b"");

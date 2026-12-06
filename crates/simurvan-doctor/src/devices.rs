@@ -506,6 +506,10 @@ fn waiting_firmware(host: &Host) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::Status;
 
@@ -516,7 +520,7 @@ mod tests {
 
     impl M {
         fn new() -> Self {
-            let t = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+            let t = tempfile::tempdir().expect("temp dir");
             let h = Host {
                 root: t.path().to_owned(),
                 path_dirs: vec![t.path().join("usr/bin")],
@@ -571,7 +575,7 @@ mod tests {
 
     #[test]
     fn nothing_readable_passes_as_not_checked() {
-        let t = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+        let t = tempfile::tempdir().expect("temp dir");
         let h = Host {
             root: t.path().to_owned(),
             path_dirs: vec![],

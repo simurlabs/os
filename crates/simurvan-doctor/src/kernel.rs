@@ -161,11 +161,15 @@ pub(crate) fn check(host: &Host) -> CheckResult {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::Status;
 
     fn host() -> (tempfile::TempDir, Host) {
-        let t = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+        let t = tempfile::tempdir().expect("temp dir");
         let h = Host {
             root: t.path().to_owned(),
             path_dirs: vec![],

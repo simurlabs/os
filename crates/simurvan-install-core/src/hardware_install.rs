@@ -718,6 +718,10 @@ pub fn preview(
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::hardware_plan::plan;
 
@@ -730,9 +734,7 @@ mod tests {
     }
 
     fn plan_of(fixture: &str) -> Plan {
-        let Ok(t) = tempfile::tempdir() else {
-            return Plan::default();
-        };
+        let t = tempfile::tempdir().expect("temp dir");
         let built = crate::fake::machine(t.path(), &crate::fake::fixture(fixture));
         assert!(built.is_ok(), "{built:?}");
         plan(t.path(), "x86_64").unwrap_or_default()
@@ -1704,9 +1706,7 @@ vendor = 0x046d
     /// `installed`, then the update's state facts converged, as
     /// `simurvan-hardware-later`'s `simurvan update --add` runs them.
     fn after_later(t: &Table, record: &str, installed: &[String]) -> Applied {
-        let Some(dir) = units_root(t, "missing.service") else {
-            return (Vec::new(), None, Vec::new());
-        };
+        let dir = units_root(t, "missing.service").expect("test fixture");
         let root = dir.path();
         let rec = root.join(RECORD.trim_start_matches('/'));
         assert!(std::fs::create_dir_all(rec.parent().unwrap_or(root)).is_ok());
@@ -1813,9 +1813,7 @@ vendor = 0x046d
                 }],
                 ..Plan::default()
             };
-            let Some(dir) = units_root(&t, "missing.service") else {
-                return;
-            };
+            let dir = units_root(&t, "missing.service").expect("test fixture");
             // The install, everything available.
             let now = Decision::decide(
                 &t,
@@ -1896,7 +1894,7 @@ vendor = 0x046d
 
     #[test]
     fn installed_names_come_from_the_local_database() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         for (dir, name) in [
             ("nvidia-utils-580.1-1", "nvidia-utils"),
             ("intel-ucode-20261111-1", "intel-ucode"),

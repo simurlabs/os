@@ -298,6 +298,10 @@ pub fn disarm<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use crate::fake::Script;
 
@@ -355,9 +359,8 @@ mod tests {
 
     #[test]
     fn picks_the_normal_entry_not_the_fallback_initramfs_one() {
-        let Some(t) = esp(&[("a_linux-fallback.conf", FALLBACK), ("b_linux.conf", ARCH)]) else {
-            return;
-        };
+        let t = esp(&[("a_linux-fallback.conf", FALLBACK), ("b_linux.conf", ARCH)])
+            .expect("test fixture");
         let e = normal_entry(&m(t.path(), Script::default()));
         assert_eq!(
             e.map(|e| (e.file, e.images)),
@@ -384,9 +387,7 @@ mod tests {
 
     #[test]
     fn arm_copies_the_kernel_writes_the_entry_and_makes_it_default() {
-        let Some(t) = esp(&[("b_linux.conf", ARCH)]) else {
-            return;
-        };
+        let t = esp(&[("b_linux.conf", ARCH)]).expect("test fixture");
         let r = t.path();
         let s = Script::default()
             .any_out("bootctl set-default simurvan-fallback-", "")
@@ -437,9 +438,7 @@ mod tests {
 
     #[test]
     fn a_new_kernel_gets_new_files_and_the_old_ones_go_after_the_switch() {
-        let Some(t) = esp(&[("b_linux.conf", ARCH)]) else {
-            return;
-        };
+        let t = esp(&[("b_linux.conf", ARCH)]).expect("test fixture");
         let r = t.path();
         let s = Script::default()
             .any_out("bootctl set-default simurvan-fallback-", "")
@@ -476,9 +475,7 @@ mod tests {
 
     #[test]
     fn never_overwrites_a_file_with_other_contents() {
-        let Some(t) = esp(&[("b_linux.conf", ARCH)]) else {
-            return;
-        };
+        let t = esp(&[("b_linux.conf", ARCH)]).expect("test fixture");
         let r = t.path();
         let h = hash_file(&r.join("boot/vmlinuz-linux")).unwrap_or(0);
         let fb = r.join("boot/simurvan-fallback");
@@ -492,7 +489,7 @@ mod tests {
 
     #[test]
     fn no_entries_means_nothing_to_arm() {
-        let Some(t) = esp(&[]) else { return };
+        let t = esp(&[]).expect("test fixture");
         let mach = m(t.path(), Script::default());
         assert_eq!(arm(&mach).ok(), Some(false));
         assert!(!is_armed(&mach));
@@ -501,9 +498,7 @@ mod tests {
 
     #[test]
     fn a_failed_bootctl_leaves_the_fallback_unarmed() {
-        let Some(t) = esp(&[("b_linux.conf", ARCH)]) else {
-            return;
-        };
+        let t = esp(&[("b_linux.conf", ARCH)]).expect("test fixture");
         let mach = m(
             t.path(),
             Script::default().any_fail("bootctl set-default simurvan-fallback-", "no EFI"),
@@ -514,9 +509,7 @@ mod tests {
 
     #[test]
     fn a_missing_kernel_file_fails_before_bootctl() {
-        let Some(t) = esp(&[("b_linux.conf", ARCH)]) else {
-            return;
-        };
+        let t = esp(&[("b_linux.conf", ARCH)]).expect("test fixture");
         assert!(std::fs::remove_file(t.path().join("boot/initramfs-linux.img")).is_ok());
         let mach = m(t.path(), Script::default());
         assert!(arm(&mach).is_err());

@@ -586,6 +586,10 @@ pub fn back<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     clippy::many_single_char_names,
     reason = "t, m, s, e, c: the test's root, machine, script, ESP, config"
 )]
+#[allow(
+    clippy::expect_used,
+    reason = "a test fails loudly when its temp dir or fixture cannot be made"
+)]
 mod tests {
     use super::*;
     use crate::fake::Script;
@@ -661,7 +665,7 @@ mod tests {
 
     #[test]
     fn the_move_sets_limine_up_beside_systemd_boot_and_asks_for_one_trial_boot() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         sd_machine(t.path());
         // LoaderEntryOneShot does not exist yet: no chattr.
         let s = Script::default()
@@ -736,7 +740,7 @@ mod tests {
 
     #[test]
     fn the_move_is_refused_where_it_does_not_belong() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         sd_machine(t.path());
         // Through Limine already.
         var(t.path(), "LoaderInfo", "Limine 12.11.1");
@@ -785,7 +789,7 @@ mod tests {
 
     #[test]
     fn a_move_cut_off_before_the_config_leaves_systemd_boot_in_charge_and_can_run_again() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         sd_machine(t.path());
         for point in ["migrate:binary", "migrate:firmware", "migrate:config"] {
             crate::failpoint::disarm_all();
@@ -855,7 +859,7 @@ mod tests {
 
     #[test]
     fn the_boot_that_wrote_the_move_does_not_judge_it() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         moved(t.path());
         let m = mm(t.path(), Script::default());
         assert_eq!(check(&m).ok(), Some(Check::Nothing));
@@ -864,7 +868,7 @@ mod tests {
 
     #[test]
     fn a_trial_boot_through_limine_commits_the_move() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         moved(t.path());
         boot(t.path(), "boot-2");
         var(t.path(), "LoaderInfo", "Limine 12.11.1");
@@ -896,7 +900,7 @@ mod tests {
 
     #[test]
     fn a_trial_that_came_back_through_systemd_boot_undoes_the_move() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         moved(t.path());
         boot(t.path(), "boot-2");
         // LoaderInfo still systemd-boot: the kernel panicked and reset.
@@ -927,7 +931,7 @@ mod tests {
 
     #[test]
     fn the_way_back_restores_systemd_boot_and_takes_limine_away() {
-        let Ok(t) = tempfile::tempdir() else { return };
+        let t = tempfile::tempdir().expect("temp dir");
         moved(t.path());
         boot(t.path(), "boot-2");
         var(t.path(), "LoaderInfo", "Limine 12.11.1");
