@@ -581,3 +581,46 @@ fn render_output_through_a_symlink_keeps_the_link_and_writes_its_target() {
         assert!(left.is_empty(), "{left:?}");
     }
 }
+
+#[test]
+fn render_without_a_theme_uses_appearance_theme_from_system_toml() {
+    // ADR 0064: system.toml's appearance.theme is the theme setup-user
+    // renders; --theme (and SIMURVAN_THEME in setup-user) still overrides.
+    let t = tempfile::tempdir().expect("tmp");
+    let cfg = t.path().join(".config/simurvan");
+    std::fs::create_dir_all(&cfg).expect("mkdir");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(args)
+            .env("HOME", t.path())
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("SUDO_USER")
+            .output()
+            .expect("run simurvan")
+    };
+    std::fs::write(
+        cfg.join("system.toml"),
+        "schema_version = 1\n[appearance]\ntheme = \"lajvard\"\n",
+    )
+    .expect("write");
+    let o = run(&["theme", "render", "foot"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme lajvard"));
+    let o = run(&["theme", "render", "foot", "--theme", "chini"]);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme chini"));
+    // A config that is not valid is said, never rendered as the default.
+    std::fs::write(
+        cfg.join("system.toml"),
+        "schema_version = 1\n[appearance]\ntheme = \"lajvrad\"\n",
+    )
+    .expect("write");
+    let o = run(&["theme", "render", "foot"]);
+    assert_eq!(code(&o), 1);
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "");
+    assert!(String::from_utf8_lossy(&o.stderr).contains("appearance.theme"));
+    // No system.toml at all: the default theme.
+    std::fs::remove_file(cfg.join("system.toml")).expect("rm");
+    let o = run(&["theme", "render", "foot"]);
+    assert_eq!(code(&o), 0);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme chini"));
+}

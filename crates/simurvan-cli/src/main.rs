@@ -279,8 +279,9 @@ enum ThemeCmd {
     /// Render a theme for an app (hyprland, foot, fuzzel, quickshell) to stdout or --output.
     Render {
         target: String,
-        #[arg(long, default_value = "chini")]
-        theme: String,
+        /// A built-in theme; without it, `appearance.theme` from system.toml.
+        #[arg(long)]
+        theme: Option<String>,
         /// Write atomically to this file instead of stdout.
         #[arg(long)]
         output: Option<PathBuf>,
@@ -327,7 +328,7 @@ fn main() -> ExitCode {
                 target,
                 theme,
                 output,
-            } => theme_render(&target, &theme, output.as_deref()),
+            } => theme_render(&target, theme.as_deref(), output.as_deref()),
         },
         Command::Status {
             watch,
@@ -567,7 +568,30 @@ fn theme_check() -> ExitCode {
     }
 }
 
-fn theme_render(target: &str, theme: &str, output: Option<&Path>) -> ExitCode {
+/// The theme system.toml asks for (`appearance.theme`, ADR 0064), or the
+/// default theme when there is no system.toml. A system.toml that is not
+/// valid is said, never rendered as the default.
+fn configured_theme() -> Result<String, ExitCode> {
+    let Some(path) = simurvan_config::default_path().filter(|p| p.exists()) else {
+        return Ok(simurvan_config::Appearance::default().theme);
+    };
+    match simurvan_config::load(&path) {
+        Ok(loaded) => Ok(loaded.config.appearance.theme),
+        Err(ConfigError::Invalid { diagnostics, .. }) => {
+            for d in diagnostics.iter().filter(|d| d.severity == Severity::Error) {
+                eprintln!("{}: {d}", path.display());
+            }
+            eprintln!("error: no theme rendered; fix it (simurvan config check) or pass --theme");
+            Err(ExitCode::from(EXIT_FAILED))
+        }
+        Err(e) => {
+            eprintln!("error: {e}; no theme rendered");
+            Err(ExitCode::from(EXIT_FAILED))
+        }
+    }
+}
+
+fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> ExitCode {
     let Some(target) = simurvan_theme::render::Target::from_name(target) else {
         let names: Vec<&str> = simurvan_theme::render::Target::ALL
             .iter()
@@ -579,7 +603,14 @@ fn theme_render(target: &str, theme: &str, output: Option<&Path>) -> ExitCode {
         );
         return ExitCode::from(EXIT_USAGE);
     };
-    let t = match load_theme(theme) {
+    let theme = match theme {
+        Some(name) => name.to_owned(),
+        None => match configured_theme() {
+            Ok(name) => name,
+            Err(code) => return code,
+        },
+    };
+    let t = match load_theme(&theme) {
         Ok(t) => t,
         Err(code) => return code,
     };

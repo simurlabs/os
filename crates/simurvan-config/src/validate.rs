@@ -119,8 +119,21 @@ impl SystemConfig {
                 format!("must be at most 64, found {}", a.gaps),
             ));
         }
-        if a.theme.trim().is_empty() {
-            out.push(Diagnostic::error("appearance.theme", "must not be empty"));
+        // The theme setup-user renders (ADR 0064): a typo must not quietly
+        // become the default theme.
+        if !simurvan_theme::BUILTIN
+            .iter()
+            .any(|(name, _)| *name == a.theme)
+        {
+            let names: Vec<&str> = simurvan_theme::BUILTIN.iter().map(|(n, _)| *n).collect();
+            out.push(Diagnostic::error(
+                "appearance.theme",
+                format!(
+                    "`{}` is not a built-in theme (have: {})",
+                    a.theme,
+                    names.join(", ")
+                ),
+            ));
         }
         if a.font.trim().is_empty() {
             out.push(Diagnostic::error("appearance.font", "must not be empty"));

@@ -19,7 +19,7 @@
 | `simurvan config init [--file F] [--force]` | 0.0.1 | writes the config file only; atomic; `--force` keeps `.bak` |
 | `simurvan theme list` | Unreleased | never |
 | `simurvan theme check` | Unreleased | never; exit 1 if a built-in theme fails WCAG AA |
-| `simurvan theme render <hyprland\|foot\|fuzzel\|mako\|hyprlock\|quickshell> [--theme T] [--output F]` | Unreleased | writes F only; atomic, no backup (generated file) |
+| `simurvan theme render <hyprland\|foot\|fuzzel\|mako\|hyprlock\|quickshell> [--theme T] [--output F]` | Unreleased | writes F only; atomic, no backup (generated file); without `--theme`, `appearance.theme` from system.toml (ADR 0064) |
 | `simurvan status [--watch] [--interval S] [--helper-interval S]` | Unreleased | never; JSON. `--watch` reads files every `S` (2) seconds and starts helper programs only every `--helper-interval` (30) seconds |
 | `simurvan wifi <list [--rescan]\|connect SSID [--password-stdin]\|disconnect\|forget SSID\|on\|off>` | Unreleased | yes; a password only ever on stdin |
 | `simurvan brightness <N\|+N\|-N>`, `--dim N`, `--restore` | Unreleased | yes; one backlight device (firmware > platform > raw), never below 5% |

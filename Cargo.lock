@@ -811,6 +811,7 @@ name = "simurvan-config"
 version = "0.0.1"
 dependencies = [
  "serde",
+ "simurvan-theme",
  "tempfile",
  "thiserror",
  "toml",

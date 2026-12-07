@@ -55,7 +55,9 @@ fi
 
 : "${XDG_CONFIG_HOME:=$HOME/.config}"
 readonly SKEL=${SIMURVAN_SKEL:-/usr/share/simurvan/skel}
-readonly THEME=${SIMURVAN_THEME:-chini}
+# The theme is system.toml's appearance.theme (ADR 0064); SIMURVAN_THEME
+# overrides it (screenshots, tests). Re-run setup-user after changing it.
+readonly THEME=${SIMURVAN_THEME:-}
 readonly C=$XDG_CONFIG_HOME
 
 place() { # place <skel file> <dest>: copy unless the user has one
@@ -66,7 +68,7 @@ place() { # place <skel file> <dest>: copy unless the user has one
 simurvan config init >/dev/null 2>&1 || true   # exits 1 if one exists; fine
 
 # Generated from the theme: always rewritten.
-render() { simurvan theme render "$1" --theme "$THEME" --output "$2"; }
+render() { simurvan theme render "$1" ${THEME:+--theme "$THEME"} --output "$2"; }
 render hyprland "$C/hypr/simurvan-theme.lua"
 render hyprlock "$C/hypr/hyprlock.conf"
 render quickshell "$C/simurvan/theme.json"
