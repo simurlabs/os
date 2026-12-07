@@ -1,0 +1,11 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0009 "Simurvan" from HD(1,GPT,004D7CF1-FB92-47C0-8350-51C4DA1B131A,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0009 "Simurvan" from HD(1,GPT,004D7CF1-FB92-47C0-8350-51C4DA1B131A,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: PASS the boot screen let go: plymouth-quit.service succeeded in 65 ms, 4279 ms after the kernel started
+E2E: boot 9: a real kernel update
+E2E: PASS U running Arch's linux 7.3.5.arch1-1 (7.3.5-arch1-1)
+E2E: PASS V simurvan update installed linux 7.3.6.arch1-1; its first boot is a trial
+E2E: PASS V the update says to reboot (the running kernel's package is gone)
+E2E: PASS V the previous kernel's modules are all still there, kept (7.3.5-arch1-1)
+E2E: PASS V the new kernel's modules belong to its package again
+E2E: PASS V nothing left in the staging copy
+E2E: E2E-STAGE-DONE 9
