@@ -1,0 +1,51 @@
+127.0.0.1 - - [07/Dec/2026 05:20:02] "HEAD /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:20:42] "GET /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:20:42] "GET /answers HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:20:42] "GET /guest.tar HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:20:49] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:20:49] "GET /shots/installer-1-simurvan HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:20:49] "GET /shots/installer-1-simurvan HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:20:53] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:20:53] "GET /shots/installer-1-keyboard HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:20:54] "GET /shots/installer-1-keyboard HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:20:58] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:20:58] "GET /shots/installer-2-machine HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:20:58] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:20:58] "GET /shots/installer-2-machine HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:20:59] "GET /shots/installer-2-machine HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:21:03] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:21:03] "GET /shots/installer-2-where HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:21:03] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:21:03] "GET /shots/installer-2-where HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:21:04] "GET /shots/installer-2-where HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:21:11] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:21:11] "GET /shots/installer-3-how HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:21:11] "GET /shots/installer-3-how HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:21:18] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:21:18] "GET /shots/installer-4-you HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:21:19] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:21:19] "GET /shots/installer-4-you HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:21:19] "GET /shots/installer-4-you HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:21:26] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:21:26] "GET /shots/installer-5-region HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:21:27] "GET /shots/installer-5-region HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:21:34] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:21:34] "GET /shots/installer-6-look-again HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:21:34] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:21:34] "GET /shots/installer-6-look-again HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:21:35] "GET /shots/installer-6-look-again HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:22:02] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:22:02] "GET /shots/installer-15-wifi HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:22:03] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:22:03] "GET /shots/installer-15-wifi HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:22:03] "GET /shots/installer-15-wifi HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:22:19] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:22:19] "GET /shots/installer-16-wifi-joined HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:22:20] "GET /shots/installer-16-wifi-joined HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 05:23:15] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:23:15] "GET /shots/installer-7-look-again-confirmed HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:23:16] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:23:16] "GET /shots/installer-7-look-again-confirmed HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:23:16] code 404, message File not found
+127.0.0.1 - - [07/Dec/2026 05:23:16] "GET /shots/installer-7-look-again-confirmed HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 05:23:17] "GET /shots/installer-7-look-again-confirmed HTTP/1.1" 200 -

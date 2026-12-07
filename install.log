@@ -1,0 +1,183 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU DVD-ROM QM00005 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+[001;001H[001;001HP+q6E616D65\[18t7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J]3008;start=1040d12abe674701b96f4bf706e3a451;user=root;hostname=simurvan;machineid=06ce7fda5ec34e079419b516f85988a3;bootid=ae9c715960374627a3bb3704d62e63c4;pid=1;pidfdid=1;comm=systemd;type=boot\[[0;32m  OK  [0m] Finished [0;1;39mLoad JSON user/group Records from Credentials[0m.
+[[0;32m  OK  [0m] Started [0;1;39mListen Kernel Core Dump Socket[0m.
+         Starting [0;1;39mKernel Core Pattern Register[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mCreate System Files and Directories[0m.
+         Starting [0;1;39mRebuild Dynamic Linker Cache[0m...
+         Starting [0;1;39mInitial Setup[0m...
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8         Starting [0;1;39mRebuild Journal Catalog[0m...
+         Starting [0;1;39mRecord System Boot/Shutdown in UTMP[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mKernel Core Pattern Register[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mRecord System Boot/Shutdown in UTMP[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mRebuild Journal Catalog[0m.
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;start=5cbc051e86604857bacdb32ed9ed1256;user=root;hostname=simurvan;machineid=06ce7fda5ec34e079419b516f85988a3;bootid=ae9c715960374627a3bb3704d62e63c4;pid=593;pidfdid=4383;comm=(temd-firstboot);servicename=systemd-firstboot.service;invocationid=27a067f85e4d4705846cf3b9d4eca35b;type=service\[[0;32m  OK  [0m] Finished [0;1;39mInitial Setup[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mFirst Boot Complete[0m.
+         Starting [0;1;39mSave Transient machine-id to Disk[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mSave Transient machine-id to Disk[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mRebuild Dynamic Linker Cache[0m.
+         Starting [0;1;39mUpdate is Completed[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mUpdate is Completed[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Initialization[0m.
+[[0;32m  OK  [0m] Started [0;1;39mRefresh existing PGP keys of archlinux-keyring regularly[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily man-db regeneration[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily verification of password and group files[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily Cleanup of Temporary Directories[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mTimer Units[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mD-Bus System Message Bus Socket[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG network certifi…ent daemon for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a… browsers) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a…estricted) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a…emulation) for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG cryptographic a…rase cache for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mGnuPG public key mana…nt service for /etc/pacman.d/gnupg[0m.
+         Starting [0;1;39mPC/SC Smart Card Daemon Activation Socket[0m...
+[[0;32m  OK  [0m] Listening on [0;1;39mAuthorization Manager Agent Helper[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mOpenSSH Server Socket…temd-ssh-generator, AF_UNIX Local)[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mUser Login Management Varlink Socket[0m.
+[[0;32m  OK  [0m] Listening on [0;1;39mVirtual Machine and C…tainer Registration Service Socket[0m.
+         Starting [0;1;39mD-Bus System Message Bus[0m...
+[[0;32m  OK  [0m] Listening on [0;1;39mPC/SC Smart Card Daemon Activation Socket[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSocket Units[0m.
+[[0;32m  OK  [0m] Started [0;1;39mD-Bus System Message Bus[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mBasic System[0m.
+         Starting [0;1;39mWireless service[0m...
+         Starting [0;1;39mInitializes Pacman keyring[0m...
+         Starting [0;1;39mAuthorization Manager[0m...
+         Starting [0;1;39mSSH Key Generation[0m...
+         Starting [0;1;39mHome Area Manager[0m...
+         Starting [0;1;39mUser Login Management[0m...
+         Starting [0;1;39mSimurvan: check the install medium[0m...
+[[0;32m  OK  [0m] Started [0;1;39mHome Area Manager[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mHome Area Activation[0m.
+[[0;32m  OK  [0m] Started [0;1;39mSimurvan: check the install medium[0m.
+[[0;32m  OK  [0m] Started [0;1;39mUser Login Management[0m.
+[[0;32m  OK  [0m] Started [0;1;39mAuthorization Manager[0m.
+         Starting [0;1;39mModem Manager[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mSSH Key Generation[0m.
+[[0;32m  OK  [0m] Started [0;1;39mGnuPG cryptographic agent …rase cache for /etc/pacman.d/gnupg[0m.
+[[0;32m  OK  [0m] Started [0;1;39mWireless service[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mNetwork[0m.
+         Starting [0;1;39mOpenSSH Daemon[0m...
+         Starting [0;1;39mPermit User Sessions[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mPermit User Sessions[0m.
+         Starting [0;1;39mHold until boot process finishes up[0m...
+         Starting [0;1;39mTerminate Plymouth Boot Screen[0m...
+[[0;32m  OK  [0m] Started [0;1;39mOpenSSH Daemon[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSSH Access Available[0m.
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;start=2b337d1b5e794a2b9d1c3afc6ab87b68;user=root;hostname=simurvan;machineid=06ce7fda5ec34e079419b516f85988a3;bootid=ae9c715960374627a3bb3704d62e63c4;pid=711;pidfdid=4407;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=bb2910ad08294e0a91795c3177ec302c;type=service\P+q6E616D65\simurvan script=: waiting for the network (network-online.target, at most 150 s)
+simurvan script=: downloading http://10.0.2.2:8000/live.sh
+simurvan script=: running http://10.0.2.2:8000/live.sh
+ISO-E2E: PASS the live ISO booted through its own EFI loader (Limine 12.11.1, entry Simurvan)
+warning: database file for 'core' does not exist (use '-Sy' to download)
+warning: database file for 'extra' does not exist (use '-Sy' to download)
+ISO-E2E: PASS the ISO's EFI/BOOT/BOOTX64.EFI is the live system's limine (limine 12.11.1-1)
+ISO-E2E: PASS the ISO started its Simurvan entry, quiet, with the boot screen
+
+Simurvan 7.3.6-arch1-1 (ttyS0)
+
+simurvan login: ISO-E2E: PASS the live initramfs holds Simurvan's boot screen
+ISO-E2E: PASS the live system calls itself Simurvan (os-release, issue, host name; build hook gone)
+ISO-E2E: PASS the boot screen ended before the installer
+ISO-E2E: PASS the live kernel binds its console early (fbcon=nodefer)
+ISO-E2E: PASS no unit failed on the live ISO
+ISO-E2E: PASS the install medium proved itself: state=good key=FE737F84FC9F42377064709B156889F1313E18BA files=137 
+ISO-E2E: PASS the medium's driver cache: 13 of the table's packages in 22 files, snapshot 2026/11/29; for the first boot with a network: libva-nvidia-driver linux-firmware-marvell nvidia-open nvidia-prime nvidia-utils
+E2E-SHOT installer-1-simurvan
+E2E-KEYS {ret}
+E2E-SHOT installer-1-keyboard
+E2E-KEYS {ret}
+E2E-SHOT installer-2-machine
+E2E-KEYS {ret}
+E2E-SHOT installer-2-where
+E2E-KEYS {ret}{ret}{down}{ret}
+E2E-KEYS walkthrough{ret}walkthrough
+E2E-SHOT installer-3-how
+E2E-KEYS {ret}
+E2E-KEYS Saman Shirdel{ret}{ret}pw{ret}{ret}pw{ret}
+E2E-SHOT installer-4-you
+E2E-KEYS {ret}
+E2E-KEYS iran
+E2E-SHOT installer-5-region
+E2E-KEYS {ret}
+E2E-KEYS /dev/vd
+E2E-SHOT installer-6-look-again
+E2E-KEYS {esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}{esc}
+ISO-E2E: PASS the guided installer wrote nothing to /dev/vda before the typed confirmation
+ISO-E2E: PASS the hardware report: UEFI, Secure Boot off, the VM's GPU named, /dev/vda, no stop line
+ISO-E2E: the simulated Wi-Fi: station wlan0, access point wlan1
+E2E-KEYS w
+E2E-SHOT installer-15-wifi
+E2E-KEYS {ret}
+E2E-KEYS e2e-ap-pass{ret}
+E2E-SHOT installer-16-wifi-joined
+ISO-E2E: PASS W joined the Wi-Fi network Simurvan-AP with its passphrase; iwd keeps it (0600)
+E2E-KEYS {esc}
+E2E-KEYS {esc}
+  Physical volume "/dev/mapper/old-e2e" successfully created.
+  Volume group "oldvg" successfully created
+  Logical volume "root" created.
+ISO-E2E: PASS an old LVM-on-LUKS system is active on /dev/vda: old-e2e    crypt oldvg-root lvm vda        disk vda1       part 
+==> The system image is on this medium: the install needs no network.
+==> the install medium is as built: 137 files, signed by 156889F1313E18BA
+==> Simurvan installer, unattended from /root/answers
+    Erased, all of it:
+      /dev/vda  30.0 GiB  (no model name)
+      /dev/vda1  30.0 GiB  crypto_LUKS
+    Then:
+      Stop an old LVM volume /dev/mapper/oldvg-root (its data is erased with the disk)
+      Stop an unlocked encrypted volume /dev/mapper/old-e2e (its data is erased with the disk)
+      Erase all of /dev/vda and write a new GPT partition table
+      Partition 1: EFI system partition, 1.0 GiB, FAT32, mounted at /boot
+      Partition 2: the rest, 29.0 GiB, btrfs with @ @home @snapshots @log @pkg
+      Install Arch Linux as of Simurvan's snapshot day, then Simurvan
+      Install the Limine boot loader with a fallback to the previous kernel
+      Create the user saman (administrator, with sudo)
+      Computer name simurvan-e2e, time zone UTC, keyboard us
+      Other systems found on this machine go into the boot menu
+    This computer (ADR 0025):
+      ok   firmware: UEFI
+      ok   secure boot: off (the firmware has no Secure Boot)
+      note gpu: virtual GPU without 3D ([1234:1111]) (use virtio-gpu with OpenGL (3D acceleration) in the virtual machine's settings)
+      ok   wifi: wlan0, driver mac80211_hwsim
+      ok   wifi: wlan1, driver mac80211_hwsim
+      ok   bluetooth: none
+      ok   memory: 3900 MiB
+      ok   keyboard: atkbd i8042
+      ok   disk /dev/vda: the disk does not report its health
+    What the install adds for this hardware (ADR 0042):
+      nothing beyond the base set: no row of the table needs anything here
+==> [1/12] Use Simurvan's snapshot of Arch
+    the system image is on this medium: nothing will be downloaded
+    hardware plan (ADR 0042): no row of the table fired on this machine
+ ok [1/12] Use Simurvan's snapshot of Arch (0.0 s)
+==> [2/12] Prepare the disk
+ ok [2/12] Prepare the disk (1.2 s)
+==> [3/12] Partition
+ ok [3/12] Partition (1.0 s)
+==> [4/12] Make the file systems
+ ok [4/12] Make the file systems (0.1 s)
+==> [5/12] Btrfs subvolumes
+ ok [5/12] Btrfs subvolumes (0.1 s)
+==> [6/12] Get the base system
+    the system image is as built (10197 files come from the live system)
+ ok [6/12] Get the base system (0.5 s)
+==> [7/12] Install the base system
+/tmp/startup_script: line 388:  1556 Killed                     simurvan-install --answers /root/answers 2>&1
+      1557 Done                       | tee /root/first.log
+ISO-E2E: PASS a first install was cut off during the base system, its mounts left behind
+ISO-E2E: PASS the erase stopped the old LVM volume and LUKS container on /dev/vda
+ISO-E2E: PASS the network is cut: the next install is offline
+E2E-INFO cpus=2 mem_kib=3994212 copytoram=no squashfs=[/dev/loop0 ro,relatime,errors=continue,threads=single /dev/loop0 ro,relatime,errors=continue,threads=single ] kconfig=[CONFIG_SQUASHFS_DECOMP_SINGLE=y CONFIG_SQUASHFS_DECOMP_MULTI=y CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y CONFIG_SQUASHFS_CHOICE_DECOMP_BY_MOUNT=y CONFIG_SQUASHFS_MOUNT_DECOMP_THREADS=y CONFIG_SQUASHFS_XZ=y CONFIG_SQUASHFS_ZSTD=y ]
+ISO-E2E: PASS console font simurvan-16 (1280,800)
+E2E-KEYS {ret}
+E2E-KEYS de{ret}
+ISO-E2E: FAIL the chosen keyboard is not loaded: keycode  21 = y               
+E2E-LAYOUT de
+E2E-KEYS {ret}
+E2E-KEYS {ret}{down}{ret}{up}{ret}
+E2E-KEYS Saman Shirdel{ret}{ret}simurvan-e2e{ret}simurvan-e2e{ret}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}simurvan-e2e{ret}
+E2E-KEYS utc{ret}
+E2E-KEYS /dev/vda
+E2E-SHOT installer-7-look-again-confirmed
+E2E-KEYS {ret}
