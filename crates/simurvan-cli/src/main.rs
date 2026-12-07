@@ -315,8 +315,7 @@ fn main() -> ExitCode {
         Command::Doctor => doctor(),
         Command::Config(c) => match c {
             ConfigCmd::Path { file } => with_path(file, |p| {
-                println!("{}", p.display());
-                ExitCode::SUCCESS
+                emit(&format!("{}\n", p.display())).map_or_else(|c| c, |()| ExitCode::SUCCESS)
             }),
             ConfigCmd::Check { file } => with_path(file, |p| config_check(&p)),
             ConfigCmd::Init { file, force } => with_path(file, |p| config_init(&p, force)),
@@ -532,7 +531,11 @@ fn load_theme(name: &str) -> Result<simurvan_theme::Theme, ExitCode> {
 fn theme_list() -> ExitCode {
     for (name, _) in simurvan_theme::BUILTIN {
         match load_theme(name) {
-            Ok(t) => println!("{name}\t{:?}\t{}", t.variant, t.display_name),
+            Ok(t) => {
+                if let Err(code) = emit(&format!("{name}\t{:?}\t{}\n", t.variant, t.display_name)) {
+                    return code;
+                }
+            }
             Err(code) => return code,
         }
     }
@@ -547,13 +550,14 @@ fn theme_check() -> ExitCode {
             Err(code) => return code,
         };
         let issues = t.check();
-        if issues.is_empty() {
-            println!("{name}: ok");
+        let text = if issues.is_empty() {
+            format!("{name}: ok\n")
         } else {
             failed = true;
-            for i in issues {
-                println!("{}", i.message);
-            }
+            lines(issues.iter().map(|i| &i.message))
+        };
+        if let Err(code) = emit(&text) {
+            return code;
         }
     }
     if failed {
@@ -581,10 +585,7 @@ fn theme_render(target: &str, theme: &str, output: Option<&Path>) -> ExitCode {
     };
     let text = simurvan_theme::render::render(&t, target);
     match output {
-        None => {
-            print!("{text}");
-            ExitCode::SUCCESS
-        }
+        None => emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS),
         Some(path) => match write_atomic(path, text.as_bytes(), false) {
             Ok(_) => ExitCode::SUCCESS,
             Err(e) => {
@@ -593,6 +594,37 @@ fn theme_render(target: &str, theme: &str, output: Option<&Path>) -> ExitCode {
             }
         },
     }
+}
+
+/// Writes a command's output to stdout. A reader that went away
+/// (`simurvan theme render foot | head -1`, a shell that restarted) is not
+/// an error: Rust ignores SIGPIPE, so `print!` would panic with exit 101
+/// instead. Any other write failure (a full disk behind a redirect) is
+/// said, and answered with the I/O exit code.
+///
+/// # Errors
+///
+/// The exit code to return after a failed write.
+pub(crate) fn emit(text: &str) -> Result<(), ExitCode> {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(e) => {
+            eprintln!("error: could not write the output: {e}");
+            Err(ExitCode::from(EXIT_IO))
+        }
+    }
+}
+
+/// Each item on its own line, for [`emit`].
+fn lines<T: std::fmt::Display>(items: impl IntoIterator<Item = T>) -> String {
+    let mut text = String::new();
+    for item in items {
+        text.push_str(&item.to_string());
+        text.push('\n');
+    }
+    text
 }
 
 fn with_path(file: Option<PathBuf>, f: impl FnOnce(PathBuf) -> ExitCode) -> ExitCode {
@@ -625,15 +657,19 @@ fn doctor() -> ExitCode {
 fn config_check(path: &Path) -> ExitCode {
     match simurvan_config::load(path) {
         Ok(loaded) => {
-            for w in &loaded.warnings {
-                println!("{w}");
-            }
-            println!("{}: ok", path.display());
-            ExitCode::SUCCESS
+            let text = lines(
+                loaded
+                    .warnings
+                    .iter()
+                    .map(ToString::to_string)
+                    .chain([format!("{}: ok", path.display())]),
+            );
+            emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS)
         }
         Err(ConfigError::Invalid { diagnostics, .. }) => {
-            for d in &diagnostics {
-                println!("{d}");
+            let text = lines(&diagnostics);
+            if let Err(code) = emit(&text) {
+                return code;
             }
             let n = diagnostics
                 .iter()

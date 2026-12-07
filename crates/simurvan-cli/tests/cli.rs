@@ -460,3 +460,44 @@ fn hardware_check_finds_new_hardware_records_it_once_and_installs_nothing() {
     );
     assert_eq!(std::fs::read_to_string(&rec).expect("read"), "{");
 }
+
+/// Runs `simurvan` with a stdout whose reader is already gone, the way
+/// `simurvan theme render foot | head -0` or a shell that restarted leaves
+/// it. Rust ignores SIGPIPE, so the write fails with EPIPE.
+fn simurvan_to_closed_stdout(args: &[&str], env: &[(&str, &str)]) -> Output {
+    let (reader, writer) = std::io::pipe().expect("pipe");
+    drop(reader);
+    Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .args(args)
+        .envs(env.iter().copied())
+        .stdout(writer)
+        .output()
+        .expect("run simurvan")
+}
+
+#[test]
+fn a_reader_that_goes_away_never_makes_a_command_panic() {
+    let t = tempfile::tempdir().expect("tmp");
+    let f = t.path().join("system.toml");
+    let fs = f.to_str().expect("utf8");
+    assert_eq!(code(&simurvan(&["config", "init", "--file", fs])), 0);
+    let runtime = t.path().to_str().expect("utf8");
+    for args in [
+        &["theme", "render", "foot"][..],
+        &["theme", "list"][..],
+        &["theme", "check"][..],
+        &["config", "path", "--file", fs][..],
+        &["config", "check", "--file", fs][..],
+        &["status"][..],
+        &["project", "list"][..],
+    ] {
+        let o = simurvan_to_closed_stdout(args, &[("XDG_RUNTIME_DIR", runtime)]);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_ne!(code(&o), 101, "simurvan {}: {err}", args.join(" "));
+        assert!(
+            !err.contains("panicked"),
+            "simurvan {}: {err}",
+            args.join(" ")
+        );
+    }
+}

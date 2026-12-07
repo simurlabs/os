@@ -74,10 +74,7 @@ fn done(r: Result<(), Error>) -> ExitCode {
 
 fn print_json<T: Serialize>(v: &T) -> ExitCode {
     match serde_json::to_string(v) {
-        Ok(s) => {
-            println!("{s}");
-            ExitCode::SUCCESS
-        }
+        Ok(s) => crate::emit(&format!("{s}\n")).map_or_else(|c| c, |()| ExitCode::SUCCESS),
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::from(EXIT_FAILED)
@@ -269,10 +266,7 @@ pub fn brightness(value: Option<&str>, dim: Option<u8>, restore: bool) -> ExitCo
         (None, None, false) => Err(Error::Invalid("nothing to do".into())),
     };
     match r {
-        Ok(Some(p)) => {
-            println!("{p}");
-            ExitCode::SUCCESS
-        }
+        Ok(Some(p)) => crate::emit(&format!("{p}\n")).map_or_else(|c| c, |()| ExitCode::SUCCESS),
         Ok(None) => ExitCode::SUCCESS,
         Err(e) => fail(&e),
     }
