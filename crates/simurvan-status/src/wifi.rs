@@ -280,13 +280,23 @@ impl SecretFile {
 
 impl Drop for SecretFile {
     fn drop(&mut self) {
-        // Overwrite before unlinking; best effort.
-        if let Ok(meta) = std::fs::metadata(&self.0) {
-            let len = usize::try_from(meta.len()).unwrap_or(0);
-            let _ = std::fs::write(&self.0, vec![0u8; len]);
-        }
+        // Best effort: a drop has nobody to report to, and the file is
+        // unlinked either way.
+        let _ = overwrite_in_place(&self.0);
         let _ = std::fs::remove_file(&self.0);
     }
+}
+
+/// Write zeros over the password's own bytes. Opened without truncating:
+/// `std::fs::write` truncates first, which frees the pages that hold the
+/// password (on tmpfs, its memory) and writes the zeros to new ones, leaving
+/// the password where it was.
+fn overwrite_in_place(path: &std::path::Path) -> std::io::Result<()> {
+    let mut f = std::fs::OpenOptions::new().write(true).open(path)?;
+    let len = usize::try_from(f.metadata()?.len())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    f.write_all(&vec![0u8; len])?;
+    f.sync_all()
 }
 
 fn check_ssid(ssid: &str) -> Result<(), Error> {
@@ -438,6 +448,19 @@ mod tests {
         clippy::expect_used,
         reason = "a test fails loudly when its temp dir or fixture cannot be made"
     )]
+
+    #[test]
+    fn the_secret_file_is_zeroed_in_place_and_removed() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let file = super::SecretFile::create(t.path(), "hunter2").expect("secret file");
+        let path = file.0.clone();
+        // A second name for the same inode sees what the drop leaves in it.
+        let other = t.path().join("other");
+        std::fs::hard_link(&path, &other).expect("link");
+        drop(file);
+        assert!(!path.exists());
+        assert_eq!(std::fs::read(&other).expect("read"), vec![0u8; 7]);
+    }
     use super::*;
     use crate::exec::fake::Script;
 
