@@ -31,8 +31,8 @@ pkgname=simurvan-snapshot
 # Moving SNAPSHOT in snapshot.conf means changing this line too (and pkgrel
 # back to 1); the build fails when the two disagree. A change to the server
 # list for the same date bumps pkgrel.
-pkgver=2026.11.29
-pkgrel=2
+pkgver=2026.12.06
+pkgrel=1
 pkgdesc="Simurvan: the dated Arch Linux snapshot this machine installs and updates from"
 arch=(any)
 url="https://github.com/simurlabs/os"

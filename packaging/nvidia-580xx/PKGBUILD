@@ -39,8 +39,8 @@
 pkgname=nvidia-580xx
 pkgver=580.196.07
 # The snapshot's linux (core, 2026/11/29). Written by move-snapshot.sh.
-_linux=7.3.6.arch1-1
-pkgrel=1
+_linux=7.3.7.arch1-1
+pkgrel=2
 pkgdesc="NVIDIA's 580 legacy kernel modules for Maxwell, Pascal and Volta GPUs, built for Simurvan's linux (Simurvan build)"
 arch=(x86_64)
 url='https://www.nvidia.com/'
