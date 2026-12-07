@@ -1,6 +1,6 @@
 # 0023. Dual boot, installing into free space, and how Simurvan looks at boot
 
-- Status: accepted (2026-11-30, Saman)
+- Status: accepted (2026-11-30, Saman); its consequence on Windows' clock amended by [0062](0062-the-hardware-clock-follows-windows.md) (beside Windows the hardware clock keeps local time)
 - Date: 2026-11-30
 - Amends: [0021](0021-limine-bootloader.md) (the config gains other systems and a look), [0022](0022-native-installer.md) (decision 4: whole disk only; decision 3: the *You* screen)
 

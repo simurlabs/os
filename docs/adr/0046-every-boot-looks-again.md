@@ -1,6 +1,6 @@
 # 0046. Every boot looks at the hardware again, and doctor says how the devices work
 
-- Status: proposed (2026-12-04)
+- Status: proposed (2026-12-04); decision 2 amended by [0065](0065-a-swapped-gpus-driver-waits-for-the-old-one-to-go.md) (a new row of an exclusive group waits while the old row's packages are installed)
 - Date: 2026-12-04
 - Builds on: [0042](0042-the-machine-says-what-it-needs.md) (the hardware table and its matcher; this is its step H3), [0045](0045-driver-cache-on-the-iso.md) (the rows left for the first boot with a network, `hardware-later`, `hardware-notice`), [0035](0035-small-live-initramfs-and-own-gpu-fallback.md) (the fallback initramfs), [0021](0021-limine-bootloader.md) (trial boots, kept modules), [0027](0027-image-install-rescue-and-verified-boot.md) and [ROLLBACK.md](../ROLLBACK.md) (snapshots and rollback)
 - Measured: (nothing to measure on a virtual machine: no table row fires there, so the ISO E2E proves only that nothing changes; a hardware report from a real machine with a GPU added after the install is needed)
