@@ -2998,17 +2998,34 @@ fn restore_terminal() {
     set_palette(false);
 }
 
+/// The interface until the user leaves it. However it ends, a running
+/// install ends first ([`leave`]).
 fn event_loop<B: Backend>(term: &mut Terminal<B>, app: &mut App) -> Result<(), String> {
     let (tx, rx) = mpsc::channel::<Result<Event, Finished>>();
-    let m = Machine::system();
-    let since = std::time::Instant::now();
     let mut log = InstallLog::new(Path::new(INSTALL_LOG));
     let mut worker = None;
+    let r = attend(term, app, &tx, &rx, &mut log, &mut worker);
+    leave(r, app, &rx, &mut log, &mut worker)
+}
+
+/// Draws `app` and answers its keys, starting the install when it is
+/// confirmed. An error is the console's (a draw, poll or read that failed:
+/// a hung-up or unplugged console, `EIO`).
+fn attend<B: Backend>(
+    term: &mut Terminal<B>,
+    app: &mut App,
+    tx: &Progress,
+    rx: &mpsc::Receiver<Result<Event, Finished>>,
+    log: &mut InstallLog,
+    worker: &mut Option<std::thread::JoinHandle<()>>,
+) -> Result<(), String> {
+    let m = Machine::system();
+    let since = std::time::Instant::now();
     loop {
         if let Some(confirmed) = app.set_medium(medium::observed(&m, since)) {
             app.ran = Some(confirmed.clone());
             log.begin();
-            worker = start_install(&tx, confirmed);
+            *worker = start_install(tx, confirmed);
         }
         term.draw(|f| draw(f, app)).map_err(|e| e.to_string())?;
         if app.rescue.as_ref().is_some_and(|r| r.pending.is_some()) {
@@ -3019,7 +3036,7 @@ fn event_loop<B: Backend>(term: &mut Terminal<B>, app: &mut App) -> Result<(), S
             app.wifi_step(&m, std::time::Duration::from_secs(4));
             continue;
         }
-        receive(app, &rx, &mut log, &mut worker);
+        receive(app, rx, log, worker);
         if app.quit {
             return Ok(());
         }
@@ -3035,7 +3052,7 @@ fn event_loop<B: Backend>(term: &mut Terminal<B>, app: &mut App) -> Result<(), S
             {
                 app.ran = Some(confirmed.clone());
                 log.begin();
-                worker = start_install(&tx, confirmed);
+                *worker = start_install(tx, confirmed);
             }
         } else {
             app.tick = app.tick.wrapping_add(1);
@@ -3044,6 +3061,37 @@ fn event_loop<B: Backend>(term: &mut Terminal<B>, app: &mut App) -> Result<(), S
             }
         }
     }
+}
+
+/// The interface is over. When it ended on the console's error with the
+/// install still running, the install is waited for: the thread is never
+/// left to the process's exit, which would stop it in the middle of a step
+/// (a partition table written, the packages half in, the disk unlocked).
+/// What the console could not show goes to [`INSTALL_LOG`] as always, and
+/// the error says how the install ended.
+fn leave(
+    r: Result<(), String>,
+    app: &mut App,
+    rx: &mpsc::Receiver<Result<Event, Finished>>,
+    log: &mut InstallLog,
+    worker: &mut Option<std::thread::JoinHandle<()>>,
+) -> Result<(), String> {
+    let Err(console) = r else { return Ok(()) };
+    if worker.is_none() {
+        return Err(console);
+    }
+    while worker.is_some() {
+        std::thread::sleep(Duration::from_millis(100));
+        receive(app, rx, log, worker);
+    }
+    let how = match &app.outcome {
+        Some(Ok(())) => "it finished".to_owned(),
+        Some(Err(e)) => format!("it stopped: {e}"),
+        None => "how it ended is not known".to_owned(),
+    };
+    Err(format!(
+        "the console failed ({console}) during the install, which was let run to its end: {how}; every step is in {INSTALL_LOG}"
+    ))
 }
 
 /// Every line of every install run since the live system started, for the
@@ -4265,6 +4313,69 @@ mod tests {
                 left: None
             }
         );
+    }
+
+    /// A console that failed during the install (a hung-up console, `EIO`
+    /// from a read) ended the event loop, and the process's exit took the
+    /// install thread with it in the middle of a step (audit CR-22). The
+    /// install must run to its end first, its outcome in the log and in
+    /// the error.
+    #[test]
+    fn a_console_error_during_the_install_lets_it_run_to_its_end() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let t = tempfile::tempdir().expect("temp dir");
+        let path = t.path().join("install.log");
+        let mut log = InstallLog::new(&path);
+        let mut a = App::new(Vec::new(), Vec::new());
+        a.screen = Screen::Installing;
+        let (tx, rx) = mpsc::channel::<Result<Event, Finished>>();
+        let ended = Arc::new(AtomicBool::new(false));
+        let job_ended = Arc::clone(&ended);
+        let mut worker = spawn_install(&tx, move |progress| {
+            progress(Event::Start(0, steps::STEPS[0]));
+            std::thread::sleep(Duration::from_millis(300));
+            progress(Event::Done(0));
+            job_ended.store(true, Ordering::SeqCst);
+            (Ok(()), Some(Ok(())))
+        });
+        assert!(worker.is_some(), "the install thread did not start");
+        let r = leave(
+            Err("Input/output error (os error 5)".into()),
+            &mut a,
+            &rx,
+            &mut log,
+            &mut worker,
+        );
+        assert!(
+            ended.load(Ordering::SeqCst),
+            "left before the install ended"
+        );
+        assert!(worker.is_none(), "the ended thread is let go of");
+        assert_eq!(a.outcome, Some(Ok(())));
+        let why = r.err().unwrap_or_default();
+        assert!(why.contains("os error 5"), "{why}");
+        assert!(why.contains("it finished"), "{why}");
+        assert!(why.contains(INSTALL_LOG), "{why}");
+        let written = std::fs::read_to_string(&path).expect("install log");
+        assert!(written.contains(" ok [1]"), "{written}");
+        assert!(written.contains("=== installed"), "{written}");
+    }
+
+    /// Without an install running, leaving is what the loop returned.
+    #[test]
+    fn leaving_without_an_install_returns_at_once() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut log = InstallLog::new(&t.path().join("install.log"));
+        let mut a = App::new(Vec::new(), Vec::new());
+        let (_tx, rx) = mpsc::channel::<Result<Event, Finished>>();
+        let mut worker = None;
+        assert_eq!(leave(Ok(()), &mut a, &rx, &mut log, &mut worker), Ok(()));
+        assert_eq!(
+            leave(Err("gone".into()), &mut a, &rx, &mut log, &mut worker),
+            Err("gone".into())
+        );
+        assert_eq!(a.outcome, None);
     }
 
     /// A panic in the install thread used to end it without an outcome:
