@@ -4690,8 +4690,7 @@ mod tests {
     fn a_damaged_default_slot_is_never_replaced_by_an_untried_kernel() {
         for failed in [false, true] {
             let t = tempfile::tempdir().expect("temp dir");
-            let s = update_calls(Script::default(), 3);
-            let mm = limine_machine(t.path(), s);
+            let mm = limine_machine(t.path(), update_calls(Script::default(), 3));
             let esp = t.path().join("boot");
             assert_eq!(arm(&mm).ok(), Some(true), "{:?}", mm.exec.seen());
             assert!(std::fs::write(esp.join("vmlinuz-linux"), "K2").is_ok());
@@ -4713,13 +4712,13 @@ mod tests {
             // One file of the default slot changes on the disk.
             assert!(std::fs::write(esp.join(SLOT_A).join("vmlinuz-linux"), "K?").is_ok());
             let spare = std::fs::read(esp.join(SLOT_B).join("vmlinuz-linux")).ok();
-            let r = arm(&mm);
+            let refused = arm(&mm);
             assert!(
-                matches!(&r, Err(Error::Invalid(e))
-                    if e.contains(ENTRY_PREVIOUS_A)
-                        && e.contains("has changed since it was copied")
-                        && e.contains("sudo simurvan doctor")),
-                "{r:?}"
+                matches!(&refused, Err(Error::Invalid(msg))
+                    if msg.contains(ENTRY_PREVIOUS_A)
+                        && msg.contains("has changed since it was copied")
+                        && msg.contains("sudo simurvan doctor")),
+                "{refused:?}"
             );
             assert_eq!(
                 std::fs::read(esp.join(SLOT_B).join("vmlinuz-linux")).ok(),
@@ -4735,7 +4734,7 @@ mod tests {
             assert!(!is_armed(&mm));
             assert_eq!(
                 default_slot(&esp, &v).err().map(|e| e.to_string()),
-                r.err().map(|e| e.to_string())
+                refused.err().map(|e| e.to_string())
             );
         }
     }
