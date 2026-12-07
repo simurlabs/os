@@ -117,6 +117,27 @@ fn scan(v: &serde_json::Value, have: &BTreeSet<String>) -> (Vec<String>, String)
     (waiting.into_iter().collect(), tail)
 }
 
+/// The damaged records the boot kept when it made [`RECORD`] again (ADR
+/// 0067), by file name, sorted.
+fn kept_damaged(host: &Host) -> Vec<String> {
+    let path = host.path(RECORD);
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return Vec::new();
+    };
+    let mut prefix = name.to_os_string();
+    prefix.push(simurvan_install_core::hardware_install::DAMAGED_SUFFIX);
+    let prefix = prefix.to_string_lossy().into_owned();
+    let mut kept: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(&prefix))
+        .collect();
+    kept.sort();
+    kept
+}
+
 pub(crate) fn check(host: &Host) -> CheckResult {
     let Some(text) = host.read(RECORD) else {
         return pass(
@@ -133,12 +154,30 @@ pub(crate) fn check(host: &Host) -> CheckResult {
                     "{RECORD} is damaged ({}): the hardware this machine needs is neither recorded nor installed while it is",
                     simurvan_install_core::hardware_install::damage(&text, &e)
                 ),
-                "simurvan hardware plan shows what this machine needs",
+                "sudo simurvan hardware check --apply makes it again from this machine's hardware, as the next boot does",
             );
         }
     };
-    let (waiting, tail) = scan(&v, &installed(host));
+    let (waiting, mut tail) = scan(&v, &installed(host));
+    let kept = kept_damaged(host);
+    if !kept.is_empty() {
+        let _ = write!(
+            tail,
+            "; {RECORD} was damaged and made again at boot (the damaged one kept as {})",
+            kept.join(", ")
+        );
+    }
     if waiting.is_empty() {
+        if !kept.is_empty() {
+            return warn(
+                ID,
+                format!("the hardware plan is on this machine{tail}"),
+                format!(
+                    "nothing is lost: what the old record had that is not installed installs at the first boot with a network; once read, sudo rm {RECORD}{}*",
+                    simurvan_install_core::hardware_install::DAMAGED_SUFFIX
+                ),
+            );
+        }
         return pass(ID, format!("the hardware plan is on this machine{tail}"));
     }
     let st: BTreeMap<String, String> = host
@@ -353,6 +392,28 @@ mod tests {
     fn an_unreadable_record_is_a_warning() {
         let (_t, h) = host(Some("{"), None, &[], false);
         assert_eq!(check(&h).status, Status::Warn);
+    }
+
+    /// Audit CR-06 (ADR 0067): a record the boot made again says so, with
+    /// the damaged one it kept, even when nothing waits.
+    #[test]
+    fn a_record_made_again_at_boot_is_said_with_the_damaged_one_kept() {
+        let rec = r#"{"format":4,"source":"rebuilt","rows":[
+          {"row":"intel-gpu","status":"applied","later":false,"packages":["intel-media-driver"],"nonfree":[]}]}"#;
+        let (t, h) = host(Some(rec), None, &["intel-media-driver"], false);
+        assert_eq!(check(&h).status, Status::Pass);
+        let kept = t
+            .path()
+            .join(format!("{}.damaged", RECORD.trim_start_matches('/')));
+        assert!(std::fs::write(&kept, "{").is_ok());
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert!(
+            r.summary.contains("was damaged and made again at boot")
+                && r.summary.contains("hardware-plan.json.damaged"),
+            "{r:?}"
+        );
+        assert!(r.hint.contains("sudo rm"), "{r:?}");
     }
 
     /// A record a power cut left empty or cut short used to be "cannot be
