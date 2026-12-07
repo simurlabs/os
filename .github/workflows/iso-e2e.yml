@@ -6,7 +6,9 @@ name: ISO E2E
 # laptop, install encrypted into the free space and boot both systems
 # (tests/e2e/dualboot-x86_64.sh, ADR 0023, 0024); and how the login screen
 # and the desktop draw on six of QEMU's GPUs, on VMware's, and when nothing
-# is drawn, judged by their pixels (tests/e2e/gpu-x86_64.sh, ADR 0036). Slow, so on demand, on main and on
+# is drawn, judged by their pixels (tests/e2e/gpu-x86_64.sh, ADR 0036); and
+# what Simurvan decides on VMs that claim real machines' identities, one
+# job per machine (tests/e2e/hardware-x86_64.sh, ADR 0068). Slow, so on demand, on main and on
 # pull requests that touch what it proves. A pull request's ISO is built with
 # the fast compression and every other run's with the release one (ADR 0037);
 # the last job writes the run's speed to its summary.
@@ -20,7 +22,7 @@ on:
       only:
         description: "Which test job runs (all, or one)"
         type: choice
-        options: [all, install, gpu, live, dualboot, migrate]
+        options: [all, install, gpu, live, dualboot, migrate, hardware]
         default: all
       gpu_cases:
         description: "gpu job: the cases, space-separated (empty: every case), e.g. qxl-vga"
@@ -695,6 +697,108 @@ jobs:
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "Migration E2E run ${{ github.run_id }}" || exit 0
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/e2e/migrate-${{ github.run_id }}
 
+  hardware-machines:
+    # The hardware harness's machines (ADR 0068 decision 7), one job each
+    # below: every file in tests/e2e/hardware/machines/, checked.
+    # Always: the matrix below is read from its output before the job's
+    # own `if`, and a run by hand of another job skips that one.
+    name: Hardware harness machines
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      machines: ${{ steps.list.outputs.machines }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/e2e/hardware
+      - id: list
+        run: echo "machines=$(python3 tests/e2e/hardware/machine.py list tests/e2e/hardware/machines)" >>"$GITHUB_OUTPUT"
+
+  hardware:
+    # ADR 0068 decision 7: a VM that claims a real machine's identity (DMI,
+    # CPU, PCI functions served over vfio-user with no device behind them,
+    # ACPI ids, a battery), installed from the ISO and booted once; what
+    # Simurvan decided on it is held to the machine's file. Never that a
+    # driver drives a device. A `claim` failure is the harness's own.
+    name: "Hardware harness: ${{ matrix.machine }} (x86_64 UEFI VM claiming it)"
+    needs: [iso, build, hardware-machines]
+    if: >-
+      ${{ !cancelled() && needs.hardware-machines.result == 'success'
+      && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.iso.outputs.reuse_run != ''))
+      && (github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'hardware') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(needs.hardware-machines.outputs.machines) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40  # an install and one boot: about 6 min
+    permissions:
+      actions: read     # the ISO of an earlier run, when one is reused
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tools
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils ovmf libarchive-tools acpica-tools python3
+      # The fake PCI functions are vfio-user-pci devices (QEMU 10.1 and
+      # later): this runner's QEMU must have it, or nothing below means
+      # anything.
+      - name: This runner's QEMU has vfio-user-pci
+        run: |
+          qemu-system-x86_64 --version
+          if ! qemu-system-x86_64 -device help | grep -F '"vfio-user-pci"'; then
+            echo "::error::$(qemu-system-x86_64 --version | head -n1) has no vfio-user-pci device: the harness cannot claim PCI functions"
+            exit 1
+          fi
+      - name: Let QEMU use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || echo "no KVM on this runner"
+      # The 2 GB download stalls now and then inside actions/download-artifact
+      # (one hung 29 min on 2026-12-02): a time limit, then one more try.
+      - id: iso
+        uses: actions/download-artifact@v4
+        timeout-minutes: 6
+        continue-on-error: true
+        with:
+          name: iso-under-test
+          path: iso-out
+          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - if: steps.iso.outcome != 'success'
+        uses: actions/download-artifact@v4
+        timeout-minutes: 6
+        with:
+          name: iso-under-test
+          path: iso-out
+          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Run the test
+        timeout-minutes: 25
+        run: bash tests/e2e/hardware-x86_64.sh "${{ matrix.machine }}" iso-out/simurvan-*.iso "$RUNNER_TEMP/hardware-e2e"
+      - name: Its verdict, in the summary
+        if: always()
+        run: |
+          {
+            printf '### Hardware harness: %s\n\n```\n' "${{ matrix.machine }}"
+            cat "$RUNNER_TEMP/hardware-e2e/result.txt" 2>/dev/null || echo "no verdict: the run stopped before check.py"
+            printf '```\n'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hardware-e2e-${{ matrix.machine }}
+          path: |
+            ${{ runner.temp }}/hardware-e2e/*.log
+            ${{ runner.temp }}/hardware-e2e/*.asl
+            ${{ runner.temp }}/hardware-e2e/result.txt
+            ${{ runner.temp }}/hardware-e2e/results/
+          if-no-files-found: ignore
+
   gpu:
     # ADR 0036. One unattended install, then each case on its own
     # copy-on-write layer over that disk (gpu-x86_64.sh), two at a time,
@@ -787,7 +891,7 @@ jobs:
     # the install's and every boot's seconds, the ISO's size and
     # compression, and every workflow on the commit. Never a comment.
     name: Speed summary
-    needs: [iso, build, install, live, dualboot, migrate, gpu]
+    needs: [iso, build, install, live, dualboot, migrate, gpu, hardware]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
