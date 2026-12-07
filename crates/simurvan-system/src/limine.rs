@@ -301,6 +301,62 @@ pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
     }
 }
 
+/// `config` with [`ENTRY_TRIAL`] put back as [`standard`] writes it: the
+/// current entry's kernel and modules, its command line with
+/// [`TRIAL_ARGS`], right after the current and slot entries (fourth in a
+/// standard config, well inside the list Limine publishes, see
+/// [`trial_on_offer`]). `None` when it is there already.
+///
+/// # Errors
+///
+/// Fails when the config has no current entry to make it from.
+pub fn with_trial_entry(config: &Config) -> Result<Option<Config>, Error> {
+    if config.entry(ENTRY_TRIAL).is_some() {
+        return Ok(None);
+    }
+    let current = config
+        .entry(ENTRY_CURRENT)
+        .ok_or_else(|| Error::Invalid(format!("{CONFIG} has no `{ENTRY_CURRENT}` entry")))?;
+    let trial = Entry {
+        title: ENTRY_TRIAL.into(),
+        kernel: current.kernel.clone(),
+        modules: current.modules.clone(),
+        cmdline: format!("{} {TRIAL_ARGS}", current.cmdline),
+    };
+    let mut next = config.clone();
+    let at = next
+        .entries
+        .iter()
+        .rposition(|e| {
+            [ENTRY_CURRENT, ENTRY_PREVIOUS_A, ENTRY_PREVIOUS_B].contains(&e.title.as_str())
+        })
+        .map_or(0, |i| i + 1);
+    next.entries.insert(at, trial);
+    Ok(Some(next))
+}
+
+/// Before a one-shot names [`ENTRY_TRIAL`]: the config must have it, or
+/// Limine ignores the one-shot, boots the default slot, and the new kernel
+/// never gets its trial (audit SYS-13). A config without it (the first
+/// config layout, 81fc615, or a hand-written one) gets it back
+/// ([`with_trial_entry`], written by [`write_config`]).
+///
+/// # Errors
+///
+/// Fails, with the config as it was, when it cannot be read or written;
+/// the caller then sets no one-shot.
+fn ensure_trial_entry<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    let config = read_config(m)?;
+    let Some(next) = with_trial_entry(&config)? else {
+        return Ok(());
+    };
+    write_config(m, &next).map_err(|e| {
+        Error::Invalid(format!(
+            "{CONFIG} has no `{ENTRY_TRIAL}` entry, so a one-shot naming it would be ignored, and putting it back failed ({e}); no trial is set, and the kernel from before the update stays the default"
+        ))
+    })
+}
+
 impl Config {
     /// With Simurvan's look (the wallpaper must be on the EFI partition).
     #[must_use]
@@ -1849,6 +1905,9 @@ pub fn disarm<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         return crate::boot::sync_dir(&esp.join("simurvan"));
     }
     if changed {
+        // The marker stays when this fails: the next update's disarm, or
+        // the recovery at boot, tries again (audit SYS-13).
+        ensure_trial_entry(m)?;
         vars.set(&m.exec, "LoaderEntryOneShot", ENTRY_TRIAL)?;
         // The boot that armed the trial is not the trial: a recovery that
         // re-arms one early in a boot must not see that same boot judged
@@ -2095,6 +2154,10 @@ fn judge_trial<E: Exec>(
 fn rearm_trial<E: Exec>(m: &Machine<E>, trial: &Path, marked: bool) -> Result<(), Error> {
     let esp = m.path(ESP);
     let text = std::fs::read_to_string(trial).map_err(io_err(trial))?;
+    // A menu without the trial entry would ignore the one-shot again
+    // (audit SYS-13). When it cannot be put back, the trial keeps waiting
+    // and the caller says why; the one-shot was not lost, so no marker.
+    ensure_trial_entry(m)?;
     if let Err(e) = EfiVars::of(m).set(&m.exec, "LoaderEntryOneShot", ENTRY_TRIAL) {
         if !marked {
             crate::write_atomic(trial, format!("{text}{ONESHOT_LOST}\n").as_bytes())?;
@@ -4699,6 +4762,119 @@ mod tests {
         assert!(
             matches!(default_slot(&esp, &v), Err(Error::Invalid(e)) if e.contains("no manifest"))
         );
+    }
+
+    /// `limine_machine`, with a config that has no trial entry: the first
+    /// config layout (81fc615) had none, and a hand-written one may not.
+    fn limine_machine_without_trial(t: &Path, s: Script) -> Machine<Script> {
+        let mm = limine_machine(t, s);
+        let mut c = standard(&files(), "root=UUID=x rw quiet");
+        c.entries.retain(|e| e.title != ENTRY_TRIAL);
+        assert!(write_config(&mm, &c).is_ok());
+        assert!(read_config(&mm).is_ok_and(|c| c.entry(ENTRY_TRIAL).is_none()));
+        mm
+    }
+
+    /// A one-shot that names an entry the config does not have is ignored
+    /// by Limine: the default slot boots, and the new kernel's trial never
+    /// happens. Before the one-shot is set, the trial entry is put back as
+    /// [`standard`] writes it, from the current entry (audit SYS-13; Saman,
+    /// 2026-12-07 12:22 +0330).
+    #[test]
+    fn a_config_without_the_trial_entry_gets_it_back_before_a_trial_is_armed() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = limine_machine_without_trial(t.path(), update_calls(Script::default(), 3));
+        assert_eq!(arm(&mm).ok(), Some(true), "{:?}", mm.exec.seen());
+        assert!(std::fs::write(t.path().join("boot/vmlinuz-linux"), "K2").is_ok());
+        assert!(disarm(&mm).is_ok(), "{:?}", mm.exec.seen());
+        let v = EfiVars::of(&mm);
+        assert_eq!(v.get("LoaderEntryOneShot").as_deref(), Some(ENTRY_TRIAL));
+        assert_eq!(
+            read_config(&mm).ok(),
+            Some(standard(&files(), "root=UUID=x rw quiet")),
+            "the trial entry is back, fourth, as standard() writes it"
+        );
+        // And the trial runs as it does on any machine.
+        let _ = std::fs::remove_file(var(t.path(), "LoaderEntryOneShot"));
+        select(t.path(), ENTRY_TRIAL);
+        limine_booted(t.path());
+        assert_eq!(judge_trial(&mm, Vec::new).ok(), Some(Check::Blessed));
+    }
+
+    /// When the trial entry cannot be put back, no one-shot names it: the
+    /// error says why, the slot (the kernel from before the update) stays
+    /// the default and the marker stays for the next try (audit SYS-13).
+    #[test]
+    fn no_trial_is_armed_for_an_entry_the_config_does_not_have() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = limine_machine_without_trial(t.path(), update_calls(Script::default(), 3));
+        assert_eq!(arm(&mm).ok(), Some(true), "{:?}", mm.exec.seen());
+        assert!(std::fs::write(t.path().join("boot/vmlinuz-linux"), "K2").is_ok());
+        crate::failpoint::arm("limine.config:write");
+        let r = disarm(&mm);
+        crate::failpoint::disarm_all();
+        assert!(
+            matches!(&r, Err(Error::Invalid(e))
+                if e.contains(&format!("no `{ENTRY_TRIAL}` entry"))
+                    && e.contains("the kernel from before the update stays the default")),
+            "{r:?}"
+        );
+        let v = EfiVars::of(&mm);
+        assert_eq!(v.get("LoaderEntryOneShot"), None);
+        assert_eq!(
+            v.get("LoaderEntryDefault").as_deref(),
+            Some(ENTRY_PREVIOUS_A)
+        );
+        assert!(is_armed(&mm), "the marker stays for the next try");
+        assert!(!t.path().join("boot").join(TRIAL).exists());
+        assert!(read_config(&mm).is_ok_and(|c| c.entry(ENTRY_TRIAL).is_none()));
+        // The next try puts it back and arms the trial.
+        assert!(disarm(&mm).is_ok(), "{:?}", mm.exec.seen());
+        assert_eq!(v.get("LoaderEntryOneShot").as_deref(), Some(ENTRY_TRIAL));
+        assert!(read_config(&mm).is_ok_and(|c| c.entry(ENTRY_TRIAL).is_some()));
+    }
+
+    /// A trial that waits on a config which lost its trial entry (a
+    /// hand-edited config, or `simurvan boot config` from an older
+    /// release): the boot that did not offer it puts the entry back before
+    /// it sets the one-shot again, so the next boot can start it (audit
+    /// SYS-13; ADR 0059 decision 9).
+    #[test]
+    fn a_waiting_trial_whose_entry_is_gone_gets_it_back_at_the_boot_check() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = trial_pending_then_booted(
+            t.path(),
+            update_calls(Script::default(), 3),
+            ENTRY_PREVIOUS_A,
+        );
+        let mut c = read_config(&mm).expect("config");
+        c.entries.retain(|e| e.title != ENTRY_TRIAL);
+        assert!(write_config(&mm, &c).is_ok());
+        // The menu of this boot had no trial: no verdict.
+        assert!(
+            std::fs::write(
+                var(t.path(), "LoaderEntries"),
+                loader_entries(&[ENTRY_CURRENT, ENTRY_PREVIOUS_A, ENTRY_PREVIOUS_B])
+            )
+            .is_ok()
+        );
+        let r = judge_trial(&mm, Vec::new);
+        assert!(
+            matches!(&r, Ok(Check::NotOffered { booted, .. }) if booted == ENTRY_PREVIOUS_A),
+            "{r:?}"
+        );
+        assert_eq!(
+            EfiVars::of(&mm).get("LoaderEntryOneShot").as_deref(),
+            Some(ENTRY_TRIAL)
+        );
+        let back = read_config(&mm).expect("config");
+        let trial = back.entry(ENTRY_TRIAL).expect("the trial entry is back");
+        let current = back.entry(ENTRY_CURRENT).expect("current entry");
+        assert_eq!(trial.kernel, current.kernel);
+        assert_eq!(trial.modules, current.modules);
+        assert_eq!(trial.cmdline, format!("{} {TRIAL_ARGS}", current.cmdline));
+        assert_eq!(back.entries[3].title, ENTRY_TRIAL);
+        assert!(!t.path().join("boot").join(TRIAL_FAILED).exists());
     }
 
     #[test]
