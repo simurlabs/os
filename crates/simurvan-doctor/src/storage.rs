@@ -5,14 +5,11 @@
 use crate::{CheckResult, Host, pass, warn};
 use std::path::Path;
 
-/// The device `/` is mounted from, as `/proc/self/mounts` names it.
+/// The device `/` is mounted from, as `/proc/self/mounts` names it; the
+/// same line the root-fs check reads ([`crate::root_mount`]).
 fn root_source(root: &Path) -> Option<String> {
     let mounts = std::fs::read_to_string(root.join("proc/self/mounts")).ok()?;
-    mounts.lines().find_map(|l| {
-        let mut f = l.split_whitespace();
-        let (src, at) = (f.next()?, f.next()?);
-        (at == "/").then(|| src.to_owned())
-    })
+    crate::root_mount(&mounts).map(|m| m.source.to_owned())
 }
 
 fn number(p: &Path) -> Option<u64> {
@@ -177,5 +174,29 @@ mod tests {
         assert!(r.summary.contains("does not take TRIM"));
         let v = tempfile::tempdir().expect("temp dir");
         assert_eq!(check(&host(v.path())).status, Status::Pass);
+    }
+
+    #[test]
+    fn an_over_mount_on_root_is_judged_by_its_last_line_like_root_fs() {
+        // A live or rescue setup mounts a second filesystem over `/`; the
+        // kernel's view (and the root-fs check) is the last line.
+        let t = tempfile::tempdir().expect("temp dir");
+        encrypted(t.path(), "0\n");
+        write(
+            t.path(),
+            "proc/self/mounts",
+            "/dev/sda1 / ext4 rw 0 0\n/dev/mapper/simurvan / btrfs rw 0 0\n",
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert!(r.summary.contains("encrypted root on nvme0n1"), "{r:?}");
+        write(
+            t.path(),
+            "proc/self/mounts",
+            "/dev/mapper/simurvan / btrfs rw 0 0\n/dev/sda1 / ext4 rw 0 0\n",
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Pass, "{r:?}");
+        assert!(r.summary.contains("(/dev/sda1) is not encrypted"), "{r:?}");
     }
 }

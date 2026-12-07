@@ -301,16 +301,28 @@ fn check_uefi(host: &Host) -> CheckResult {
     }
 }
 
-/// Find the filesystem type mounted at `/` from a mounts table. The last
-/// matching line wins, as in the kernel's view.
-fn root_fstype(mounts: &str) -> Option<String> {
+/// What is mounted at `/`, from a `/proc/self/mounts` table.
+pub(crate) struct RootMount<'a> {
+    pub(crate) source: &'a str,
+    pub(crate) fstype: &'a str,
+}
+
+/// The mount at `/` from a mounts table. The last matching line wins, as
+/// in the kernel's view: with something mounted over `/` (live and rescue
+/// setups), every check must judge the same, visible, filesystem.
+pub(crate) fn root_mount(mounts: &str) -> Option<RootMount<'_>> {
     mounts.lines().rev().find_map(|l| {
         let mut f = l.split_whitespace();
-        let _dev = f.next()?;
+        let source = f.next()?;
         let mnt = f.next()?;
-        let ty = f.next()?;
-        (mnt == "/").then(|| ty.to_string())
+        let fstype = f.next()?;
+        (mnt == "/").then_some(RootMount { source, fstype })
     })
+}
+
+/// Find the filesystem type mounted at `/` from a mounts table.
+fn root_fstype(mounts: &str) -> Option<String> {
+    root_mount(mounts).map(|m| m.fstype.to_string())
 }
 
 fn check_root_fs(host: &Host) -> CheckResult {
