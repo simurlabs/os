@@ -312,7 +312,11 @@ fn verdict(
     notes: &[String],
     hint: Option<&str>,
     running: &str,
+    no_fallback: bool,
 ) -> CheckResult {
+    // The way back from a kernel that failed, or from a fallback slot that
+    // is damaged: the system from before the update that brought it.
+    const BACK: &str = "undo the update that brought it: sudo simurvan rollback --list";
     if esp.join(limine::TRIAL_FAILED).exists() {
         let why = std::fs::read_to_string(esp.join(limine::TRIAL_FAILED)).unwrap_or_default();
         let why = why.lines().next().unwrap_or_default().trim();
@@ -323,10 +327,18 @@ fn verdict(
         } else {
             "the last new kernel did not boot"
         };
+        // What else is wrong is said too: a failed trial never hides a
+        // damaged fallback slot behind "the previous kernel is the default"
+        // (audit SYS-12).
+        let also = if problems.is_empty() {
+            String::new()
+        } else {
+            format!("; also: {}", problems.join("; "))
+        };
         return crate::fail(
             NAME,
-            format!("{what} ({why}); the previous kernel is the default"),
-            "undo the update that brought it: sudo simurvan rollback --list",
+            format!("{what} ({why}); the previous kernel is the default{also}"),
+            BACK,
         );
     }
     if problems.is_empty() && !notes.is_empty() {
@@ -358,7 +370,11 @@ fn verdict(
         crate::fail(
             NAME,
             problems.join("; "),
-            "do not update until this is fixed (the previous kernel may have nothing to fall back to); ask for help with this output",
+            if no_fallback {
+                BACK
+            } else {
+                "do not update until this is fixed (the previous kernel may have nothing to fall back to); ask for help with this output"
+            },
         )
     }
 }
@@ -504,7 +520,22 @@ pub fn check(host: &Host) -> CheckResult {
             "LoaderEntryDefault names `{d}`, which the config does not have"
         ));
     }
-    verdict(&esp, &problems, &notes, hint.as_deref(), &running)
+    // The default slot is the kernel this machine falls back to; when it is
+    // not whole there is none, and updates refuse to start (audit SYS-12).
+    let no_fallback = limine::default_slot(&esp, &vars).is_err();
+    if no_fallback && let Some(d) = vars.get("LoaderEntryDefault") {
+        problems.push(format!(
+            "LoaderEntryDefault boots `{d}`, the fallback kernel, but its slot is not whole: this machine has no kernel known to boot to fall back on, and updates do not start"
+        ));
+    }
+    verdict(
+        &esp,
+        &problems,
+        &notes,
+        hint.as_deref(),
+        &running,
+        no_fallback,
+    )
 }
 
 #[cfg(test)]
@@ -1067,6 +1098,53 @@ mod tests {
             "{}",
             r.summary
         );
+    }
+
+    /// A damaged fallback slot is said, with the way back, also when a
+    /// failed trial is on record (audit SYS-12).
+    #[test]
+    fn a_damaged_default_slot_is_said_even_after_a_failed_trial() {
+        let t = tempfile::tempdir().expect("temp dir");
+        limine_host(t.path());
+        let mut var = vec![7u8, 0, 0, 0];
+        var.extend(
+            limine::ENTRY_PREVIOUS_A
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes),
+        );
+        w(
+            t.path(),
+            &format!(
+                "sys/firmware/efi/efivars/LoaderEntryDefault-{}",
+                limine::LOADER_GUID
+            ),
+            &var,
+        );
+        w(t.path(), "boot/simurvan/slot-a/vmlinuz-linux", b"changed");
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Fail);
+        assert!(
+            r.summary.contains("no kernel known to boot"),
+            "{}",
+            r.summary
+        );
+        assert!(r.hint.contains("rollback"), "{}", r.hint);
+        w(
+            t.path(),
+            &format!("boot/{}", limine::TRIAL_FAILED),
+            b"booted simurvan-previous-a instead of simurvan-trial\n",
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Fail);
+        assert!(r.summary.contains("did not boot"), "{}", r.summary);
+        assert!(
+            r.summary.contains("no kernel known to boot"),
+            "{}",
+            r.summary
+        );
+        assert!(r.summary.contains("simurvan/slot-a"), "{}", r.summary);
+        assert!(r.hint.contains("rollback"), "{}", r.hint);
     }
 
     #[test]

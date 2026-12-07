@@ -1007,7 +1007,14 @@ fn check_boot<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     let cfg = crate::limine::read_config(m)?;
     let files = crate::limine::current_files(&cfg)?;
     let esp = m.path(crate::limine::ESP);
-    let (slot, _) = crate::limine::slot_to_fill(&esp, &crate::limine::EfiVars::of(m));
+    let vars = crate::limine::EfiVars::of(m);
+    // A damaged default slot leaves nothing known to boot to fall back on
+    // (audit SYS-12): refused here, before the snapshot, not at arm.
+    if crate::limine::default_slot(&esp, &vars)?.is_some() {
+        crate::limine::esp_check(m, crate::limine::ARM_HEADROOM)?;
+        return Ok(());
+    }
+    let (slot, _) = crate::limine::slot_to_fill(&esp, &vars);
     let need = crate::limine::slot_need(&esp, slot, &esp, &files)?;
     crate::limine::esp_check(m, need + crate::limine::ARM_HEADROOM)?;
     Ok(())
@@ -2999,6 +3006,78 @@ mod tests {
             .out(fm, "/dev/vda1 vfat rw,relatime\n")
             .out(df, "Avail\n524288000\n");
         assert!(check_boot(&machine(r, room)).is_ok());
+    }
+
+    /// A default slot that is not whole stops the update before anything
+    /// changes, before the EFI partition is even looked at (audit SYS-12).
+    #[test]
+    fn a_damaged_default_slot_is_refused_before_anything_changes() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        write(
+            r,
+            "etc/fstab",
+            "UUID=a / btrfs rw,subvol=/@ 0 0\nUUID=B /boot vfat rw 0 2\n",
+        );
+        write(
+            r,
+            "proc/self/mountinfo",
+            "36 1 0:30 /@ / rw - btrfs /dev/vda2 rw,subvol=/@\n40 36 254:1 / /boot rw,relatime - vfat /dev/vda1 rw\n",
+        );
+        for (n, b) in [
+            ("vmlinuz-linux", "K"),
+            ("initramfs-linux.img", "I"),
+            ("intel-ucode.img", "U"),
+        ] {
+            write(r, &format!("boot/{n}"), b);
+        }
+        let files = crate::limine::KernelFiles::arch_linux(Some("intel-ucode.img"));
+        let esp = r.join("boot");
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert!(crate::limine::fill_slot(&esp, slot, &esp, &files).is_ok());
+        }
+        write(
+            r,
+            "boot/limine/limine.conf",
+            &crate::limine::standard(&files, "root=UUID=x rw").render(),
+        );
+        let mut var = vec![7u8, 0, 0, 0];
+        var.extend(
+            crate::limine::ENTRY_PREVIOUS_B
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes),
+        );
+        let name = format!(
+            "sys/firmware/efi/efivars/LoaderEntryDefault-{}",
+            crate::limine::LOADER_GUID
+        );
+        assert!(std::fs::create_dir_all(r.join("sys/firmware/efi/efivars")).is_ok());
+        assert!(std::fs::write(r.join(&name), &var).is_ok());
+        // Same size, other bytes: only the hash can tell.
+        write(r, "boot/simurvan/slot-b/vmlinuz-linux", "X");
+        // No findmnt, no df: the refusal comes first.
+        let m = machine(r, Script::default());
+        let got = check_boot(&m);
+        assert!(
+            matches!(&got, Err(Error::Invalid(e))
+                if e.contains("simurvan-previous-b")
+                    && e.contains("has changed since it was copied")
+                    && e.contains("sudo simurvan doctor")),
+            "{got:?}"
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        // The slot whole again: the boot side only checks the partition.
+        write(r, "boot/simurvan/slot-b/vmlinuz-linux", "K");
+        let room = Script::default()
+            .out(
+                "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot",
+                "/dev/vda1 vfat rw,relatime\n",
+            )
+            .out("df -B1 --output=avail /boot", "Avail\n524288000\n");
+        let m = machine(r, room);
+        assert!(check_boot(&m).is_ok());
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
     #[test]

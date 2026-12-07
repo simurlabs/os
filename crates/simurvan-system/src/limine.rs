@@ -1261,6 +1261,39 @@ pub fn spare_slot(vars: &EfiVars) -> (&'static str, &'static str) {
     }
 }
 
+/// The slot entry `LoaderEntryDefault` names, when it names one, after
+/// checking that its slot is whole ([`slot_ok`]).
+///
+/// A slot that is the default is what this machine falls back to: the
+/// kernel from before one that waits for its trial or failed it, or from
+/// before an update still under way. Its files are never taken from the
+/// current entry, which is then that untried or failed kernel (ADR 0021,
+/// amendment of 2026-11-30): an update keeps the default slot as it is.
+///
+/// # Errors
+///
+/// When the default names a slot that is not whole: the machine then has
+/// no kernel known to boot to fall back on, and filling a slot from the
+/// current entry would make the untried or failed kernel the fallback.
+/// The update refuses before anything changes and points to `simurvan
+/// doctor` (audit SYS-12; Saman, 2026-12-07 12:22 +0330).
+pub fn default_slot(esp: &Path, vars: &EfiVars) -> Result<Option<&'static str>, Error> {
+    let Some(entry) = vars.get("LoaderEntryDefault") else {
+        return Ok(None);
+    };
+    let (entry, slot) = match entry.as_str() {
+        ENTRY_PREVIOUS_A => (ENTRY_PREVIOUS_A, SLOT_A),
+        ENTRY_PREVIOUS_B => (ENTRY_PREVIOUS_B, SLOT_B),
+        _ => return Ok(None),
+    };
+    slot_ok(esp, slot).map_err(|why| {
+        Error::Invalid(format!(
+            "LoaderEntryDefault boots `{entry}`, the kernel this machine falls back to, but {why}: an update now would have no kernel known to boot to fall back on, so it does not start and nothing was changed; run `sudo simurvan doctor`"
+        ))
+    })?;
+    Ok(Some(entry))
+}
+
 /// The EFI partition as the system sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EspState {
@@ -1691,17 +1724,7 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     let cfg = read_config(m)?;
     let files = current_files(&cfg)?;
     let vars = EfiVars::of(m);
-    // A slot that is already the default is what boots this machine now:
-    // after a new kernel's trial failed, or while one waits for its trial.
-    // The files of the current entry are then that untried or failed
-    // kernel, so they never become the fallback: the update keeps the
-    // default slot as it is (ADR 0021, amendment of 2026-11-30).
-    let default_slot = match vars.get("LoaderEntryDefault").as_deref() {
-        Some(ENTRY_PREVIOUS_A) if slot_ok(&esp, SLOT_A).is_ok() => Some(ENTRY_PREVIOUS_A),
-        Some(ENTRY_PREVIOUS_B) if slot_ok(&esp, SLOT_B).is_ok() => Some(ENTRY_PREVIOUS_B),
-        _ => None,
-    };
-    let entry = if let Some(entry) = default_slot {
+    let entry = if let Some(entry) = default_slot(&esp, &vars)? {
         esp_check(m, ARM_HEADROOM)?;
         entry
     } else {
@@ -4592,6 +4615,90 @@ mod tests {
             "old"
         );
         assert!(!esp.join(LIMINE_PENDING).exists());
+    }
+
+    /// The slot that is the default boots this machine's fallback kernel:
+    /// the one from before a kernel that waits for its trial or failed it.
+    /// When that slot is damaged, an update must not start: the spare slot
+    /// would be filled from the current entry, which is that untried or
+    /// failed kernel, and an update cut off half way would "fall back" to
+    /// it (ADR 0021, amendment of 2026-11-30; audit SYS-12).
+    #[test]
+    fn a_damaged_default_slot_is_never_replaced_by_an_untried_kernel() {
+        for failed in [false, true] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let s = update_calls(Script::default(), 3);
+            let mm = limine_machine(t.path(), s);
+            let esp = t.path().join("boot");
+            assert_eq!(arm(&mm).ok(), Some(true), "{:?}", mm.exec.seen());
+            assert!(std::fs::write(esp.join("vmlinuz-linux"), "K2").is_ok());
+            assert!(disarm(&mm).is_ok(), "{:?}", mm.exec.seen());
+            let v = EfiVars::of(&mm);
+            assert_eq!(
+                v.get("LoaderEntryDefault").as_deref(),
+                Some(ENTRY_PREVIOUS_A)
+            );
+            if failed {
+                assert!(
+                    std::fs::write(
+                        esp.join(TRIAL_FAILED),
+                        "booted simurvan-previous-a instead of simurvan-trial\n"
+                    )
+                    .is_ok()
+                );
+            }
+            // One file of the default slot changes on the disk.
+            assert!(std::fs::write(esp.join(SLOT_A).join("vmlinuz-linux"), "K?").is_ok());
+            let spare = std::fs::read(esp.join(SLOT_B).join("vmlinuz-linux")).ok();
+            let r = arm(&mm);
+            assert!(
+                matches!(&r, Err(Error::Invalid(e))
+                    if e.contains(ENTRY_PREVIOUS_A)
+                        && e.contains("has changed since it was copied")
+                        && e.contains("sudo simurvan doctor")),
+                "{r:?}"
+            );
+            assert_eq!(
+                std::fs::read(esp.join(SLOT_B).join("vmlinuz-linux")).ok(),
+                spare,
+                "the spare slot never takes the untried kernel"
+            );
+            assert_eq!(spare.as_deref(), Some(&b"K1"[..]));
+            assert_eq!(
+                v.get("LoaderEntryDefault").as_deref(),
+                Some(ENTRY_PREVIOUS_A),
+                "the default is left as it was"
+            );
+            assert!(!is_armed(&mm));
+            assert_eq!(
+                default_slot(&esp, &v).err().map(|e| e.to_string()),
+                r.err().map(|e| e.to_string())
+            );
+        }
+    }
+
+    /// A default that names no slot, or a slot that is whole, is no reason
+    /// to refuse (audit SYS-12).
+    #[test]
+    fn a_whole_default_slot_or_none_is_no_reason_to_refuse() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = limine_machine(t.path(), Script::default());
+        let esp = t.path().join("boot");
+        let v = EfiVars::of(&mm);
+        assert_eq!(default_slot(&esp, &v).ok(), Some(None));
+        let set = |entry: &str| {
+            let mut b = vec![7u8, 0, 0, 0];
+            b.extend(entry.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+            assert!(std::fs::write(var(t.path(), "LoaderEntryDefault"), b).is_ok());
+        };
+        set(ENTRY_CURRENT);
+        assert_eq!(default_slot(&esp, &v).ok(), Some(None));
+        set(ENTRY_PREVIOUS_B);
+        assert_eq!(default_slot(&esp, &v).ok(), Some(Some(ENTRY_PREVIOUS_B)));
+        assert!(std::fs::remove_file(esp.join(SLOT_B).join(MANIFEST)).is_ok());
+        assert!(
+            matches!(default_slot(&esp, &v), Err(Error::Invalid(e)) if e.contains("no manifest"))
+        );
     }
 
     #[test]
