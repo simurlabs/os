@@ -124,6 +124,10 @@ pub fn open<E: Exec>(m: &Machine<E>, f: &Found, secret: &str) -> Result<(), Stri
         ));
     };
     let dev = if f.encrypted {
+        // A mapping left open by an earlier unlock (its /mnt only lazily
+        // let go) makes cryptsetup refuse whatever the passphrase (audit
+        // IM-05): it is the repair's own, so it is closed first.
+        close_mapping(m)?;
         let key = m.path(KEY);
         write_secret(&key, secret)?;
         let r = m.exec.output(
@@ -137,16 +141,49 @@ pub fn open<E: Exec>(m: &Machine<E>, f: &Found, secret: &str) -> Result<(), Stri
             ],
         );
         let _ = std::fs::remove_file(&key);
-        r.map_err(|_| "that passphrase or recovery key does not open it".to_owned())?;
+        r.map_err(|e| unlock_error(&e))?;
         format!("/dev/mapper/{MAPPER}")
     } else {
         f.root.clone()
     };
-    let r = mount_all(m, &dev, esp);
-    if r.is_err() {
-        close(m);
+    mount_all(m, &dev, esp).map_err(|e| match close(m) {
+        Ok(()) => e,
+        Err(c) => format!("{e}; {c}"),
+    })
+}
+
+/// What a failed `cryptsetup open` means for the person. Only its answer
+/// for a key that opens no slot (exit status 2, "No key available") is a
+/// wrong passphrase; anything else (no dm-crypt, a busy or missing
+/// device) is said as cryptsetup said it, since typing again cannot help.
+fn unlock_error(e: &simurvan_system::Error) -> String {
+    match e {
+        simurvan_system::Error::Failed { code, stderr, .. }
+            if *code == Some(2) || stderr.contains("No key available") =>
+        {
+            "that passphrase or recovery key does not open it".to_owned()
+        }
+        _ => format!("it could not be unlocked: {e}"),
     }
-    r
+}
+
+/// Close the repair's LUKS mapping when it is open.
+///
+/// # Errors
+///
+/// When it stays open: something still uses the system mounted from it.
+fn close_mapping<E: Exec>(m: &Machine<E>) -> Result<(), String> {
+    if !m.path(&format!("/dev/mapper/{MAPPER}")).exists() {
+        return Ok(());
+    }
+    m.exec
+        .output("cryptsetup", &["close", MAPPER])
+        .map(drop)
+        .map_err(|e| {
+            format!(
+                "{MAPPER} from an earlier unlock is still open ({e}): something still uses the system at {MNT}; leave any shell in it and try again"
+            )
+        })
 }
 
 fn mount_all<E: Exec>(m: &Machine<E>, dev: &str, esp: &str) -> Result<(), String> {
@@ -173,15 +210,19 @@ fn mount_all<E: Exec>(m: &Machine<E>, dev: &str, esp: &str) -> Result<(), String
     Ok(())
 }
 
-/// Let it go: unmount everything under [`MNT`], close the LUKS mapping.
-pub fn close<E: Exec>(m: &Machine<E>) {
+/// Let it go: unmount everything under [`MNT`] (lazily when something
+/// still uses it), close the LUKS mapping.
+///
+/// # Errors
+///
+/// When the mapping stays open (a lazily unmounted system still in use):
+/// the next unlock closes it, and says so if it still cannot.
+pub fn close<E: Exec>(m: &Machine<E>) -> Result<(), String> {
     let _ = m.exec.output("sync", &[]);
     if m.exec.output("umount", &["-R", MNT]).is_err() {
         let _ = m.exec.output("umount", &["-R", "-l", MNT]);
     }
-    if m.path(&format!("/dev/mapper/{MAPPER}")).exists() {
-        let _ = m.exec.output("cryptsetup", &["close", MAPPER]);
-    }
+    close_mapping(m)
 }
 
 /// What the repair can do, each one the installed system's own tool.
@@ -230,11 +271,17 @@ pub fn run<E: Exec>(m: &Machine<E>, job: &Job) -> (bool, String) {
 }
 
 /// The snapshots the system can go back to, newest first: (number, line).
-pub fn snapshots<E: Exec>(m: &Machine<E>) -> Vec<(u32, String)> {
+///
+/// # Errors
+///
+/// When the system's own `simurvan rollback --list` cannot run or fails
+/// (a broken chroot is when the repair is needed): its error, never "no
+/// snapshots" (audit IL-11).
+pub fn snapshots<E: Exec>(m: &Machine<E>) -> Result<Vec<(u32, String)>, String> {
     let out = m
         .exec
         .output("arch-chroot", &[MNT, "simurvan", "rollback", "--list"])
-        .unwrap_or_default();
+        .map_err(|e| e.to_string())?;
     let mut v: Vec<(u32, String)> = out
         .lines()
         .filter_map(|l| {
@@ -243,7 +290,7 @@ pub fn snapshots<E: Exec>(m: &Machine<E>) -> Vec<(u32, String)> {
         })
         .collect();
     v.reverse();
-    v
+    Ok(v)
 }
 
 fn write_secret(p: &std::path::Path, s: &str) -> Result<(), String> {
@@ -321,7 +368,7 @@ mod tests {
         assert!(seen.contains(&"arch-chroot /mnt simurvan rollback --factory".to_owned()));
         assert!(seen.contains(&"arch-chroot /mnt simurvan boot limine-update".to_owned()));
         assert!(seen.contains(&"arch-chroot /mnt simurvan boot config".to_owned()));
-        close(&m);
+        assert_eq!(close(&m), Ok(()));
         assert!(m.exec.seen().contains(&"umount -R /mnt".to_owned()));
     }
 
@@ -339,6 +386,153 @@ mod tests {
         assert!(!m.exec.seen().iter().any(|c| c.starts_with("mount")));
     }
 
+    /// Audit IM-05: a mapping left by an earlier unlock (its `/mnt` only
+    /// lazily let go) is closed before the next unlock, which then works.
+    #[test]
+    fn an_earlier_unlock_still_open_is_closed_first() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let f = parse(LSBLK).remove(0);
+        let mapper = t.path().join("dev/mapper/simurvan-rescue");
+        std::fs::create_dir_all(mapper.parent().expect("parent")).expect("dev/mapper");
+        std::fs::write(&mapper, "").expect("mapper");
+        let gone = mapper.clone();
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default()
+                .effect("cryptsetup close simurvan-rescue", move || {
+                    let _ = std::fs::remove_file(&gone);
+                })
+                .lenient(),
+        };
+        assert!(open(&m, &f, "secret words").is_ok());
+        let seen = m.exec.seen();
+        let at = |p: &str| seen.iter().position(|c| c.starts_with(p));
+        let closed = at("cryptsetup close simurvan-rescue");
+        assert!(closed.is_some(), "{seen:?}");
+        assert!(
+            at("cryptsetup open").is_some_and(|o| closed.is_some_and(|c| c < o)),
+            "{seen:?}"
+        );
+    }
+
+    /// A mapping that cannot be closed (something still holds the system)
+    /// is said as it is, never as a wrong passphrase.
+    #[test]
+    fn an_earlier_unlock_that_cannot_be_closed_is_named_not_the_passphrase() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let f = parse(LSBLK).remove(0);
+        let mapper = t.path().join("dev/mapper/simurvan-rescue");
+        std::fs::create_dir_all(mapper.parent().expect("parent")).expect("dev/mapper");
+        std::fs::write(&mapper, "").expect("mapper");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default()
+                .fail_with(
+                    "cryptsetup close simurvan-rescue",
+                    5,
+                    "Device simurvan-rescue is still in use.",
+                )
+                .fail_with(
+                    "cryptsetup open",
+                    5,
+                    "Device simurvan-rescue already exists.",
+                )
+                .lenient(),
+        };
+        let r = open(&m, &f, "the right one");
+        assert!(
+            r.as_ref().is_err_and(|e| !e.contains("does not open it")
+                && e.contains("simurvan-rescue")
+                && e.contains("still in use")),
+            "{r:?}"
+        );
+        assert!(
+            m.exec
+                .seen()
+                .iter()
+                .any(|c| c == "cryptsetup close simurvan-rescue")
+        );
+        assert!(!m.exec.seen().iter().any(|c| c.starts_with("mount")));
+    }
+
+    /// Only cryptsetup's "no key" answer is a wrong passphrase; any other
+    /// failure (no dm-crypt, a busy device) is passed on as it is.
+    #[test]
+    fn only_a_refused_key_is_reported_as_a_wrong_passphrase() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let f = parse(LSBLK).remove(0);
+        let opened = |code: i32, stderr: &str| {
+            let m = Machine {
+                root: t.path().to_owned(),
+                exec: Script::default()
+                    .fail_with("cryptsetup open", code, stderr)
+                    .lenient(),
+            };
+            open(&m, &f, "words")
+        };
+        let wrong = opened(2, "No key available with this passphrase.");
+        assert!(
+            wrong
+                .as_ref()
+                .is_err_and(|e| e.contains("does not open it")),
+            "{wrong:?}"
+        );
+        let no_dm = opened(
+            1,
+            "Cannot initialize device-mapper. Is dm_mod kernel module loaded?",
+        );
+        assert!(
+            no_dm
+                .as_ref()
+                .is_err_and(|e| !e.contains("does not open it") && e.contains("dm_mod")),
+            "{no_dm:?}"
+        );
+        let busy = opened(5, "Device simurvan-rescue already exists.");
+        assert!(
+            busy.as_ref()
+                .is_err_and(|e| !e.contains("does not open it") && e.contains("already exists")),
+            "{busy:?}"
+        );
+    }
+
+    #[test]
+    fn close_says_when_the_mapping_stays_open() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mapper = t.path().join("dev/mapper/simurvan-rescue");
+        std::fs::create_dir_all(mapper.parent().expect("parent")).expect("dev/mapper");
+        std::fs::write(&mapper, "").expect("mapper");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default()
+                .fail("umount -R /mnt", "target is busy")
+                .fail_with(
+                    "cryptsetup close simurvan-rescue",
+                    5,
+                    "Device simurvan-rescue is still in use.",
+                )
+                .lenient(),
+        };
+        let r = close(&m);
+        assert!(
+            r.as_ref().is_err_and(|e| e.contains("still in use")),
+            "{r:?}"
+        );
+        assert!(m.exec.seen().iter().any(|c| c == "umount -R -l /mnt"));
+    }
+
+    #[test]
+    fn a_failing_snapshot_list_is_its_error_not_an_empty_list() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default().fail(
+                "arch-chroot /mnt simurvan rollback --list",
+                "chroot: failed to run command 'simurvan': No such file or directory",
+            ),
+        };
+        assert!(snapshots(&m).is_err_and(|e| e.contains("No such file or directory")));
+    }
+
     #[test]
     fn snapshots_are_listed_newest_first() {
         let t = tempfile::tempdir().expect("temp dir");
@@ -349,7 +543,7 @@ mod tests {
                 "    #  date                 type    description\n    1  2026-12-02 03:00:00  single  Simurvan as installed\n    2  2026-12-03 10:00:00  before  simurvan update\n",
             ),
         };
-        let s = snapshots(&m);
+        let s = snapshots(&m).expect("the list");
         assert_eq!(s.iter().map(|x| x.0).collect::<Vec<_>>(), vec![2, 1]);
         assert!(s[1].1.contains("Simurvan as installed"));
     }

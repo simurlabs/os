@@ -448,7 +448,8 @@ fn hardware_check(root: &Path, apply: bool) -> ExitCode {
         Err(e) => return quiet_fail(format!("error: {e}")),
     };
     let plan = hardware_plan::plan_for(&table, &hardware_plan::facts(root, std::env::consts::ARCH));
-    let found = match hardware_boot::compare(&table, &plan, &record) {
+    let installed = hardware_boot::installed(root);
+    let found = match hardware_boot::compare(&table, &plan, &record, &installed) {
         Ok(f) => f,
         Err(e) => {
             return quiet_fail(format!(
@@ -457,7 +458,6 @@ fn hardware_check(root: &Path, apply: bool) -> ExitCode {
             ));
         }
     };
-    let installed = hardware_boot::installed(root);
     print!("{}", found.render(&installed));
     let waiting = found.waiting(&installed);
     let settings = found.settings_only(&installed);

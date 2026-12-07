@@ -336,7 +336,40 @@ fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, 
         })
         .collect();
     found.sort();
-    found.pop().ok_or_else(|| Error::Step {
+    // Two builds on one medium (audit IL-10): the newer version by
+    // pacman's own order (`vercmp`), never the name that sorts last
+    // (`0.9` after `0.10`). One that cannot be compared stops the step.
+    let version = |p: &Path| {
+        let n = p.file_name()?.to_str()?.strip_prefix(prefix)?;
+        let (stem, _) = n.split_once(".pkg.tar.")?;
+        Some(stem.rsplit_once('-')?.0.to_owned())
+    };
+    let mut newest: Option<PathBuf> = None;
+    for p in found {
+        let Some(best) = &newest else {
+            newest = Some(p);
+            continue;
+        };
+        let order = version(&p)
+            .zip(version(best))
+            .and_then(|(a, b)| m.exec.output("vercmp", &[&a, &b]).ok())
+            .and_then(|o| o.trim().parse::<i32>().ok());
+        match order {
+            Some(c) if c > 0 => newest = Some(p),
+            Some(_) => {}
+            None => {
+                return Err(Error::Step {
+                    step: STEPS[9],
+                    message: format!(
+                        "this ISO carries two builds of {prefix}…, {} and {}, and their versions cannot be compared",
+                        best.display(),
+                        p.display()
+                    ),
+                });
+            }
+        }
+    }
+    newest.ok_or_else(|| Error::Step {
         step: STEPS[9],
         message: format!("the {prefix}… package is missing from this ISO"),
     })
@@ -920,12 +953,14 @@ fn keyring_wait<E: Exec>(m: &Machine<E>, env: &Env, step: &'static str) -> Resul
 
 /// Stops a keyring job an install left running (it stopped, or an earlier
 /// run of the installer did): the job itself, its `pacman-key` and every
-/// gpg process of the new system's keyring directory. Nothing else.
+/// gpg process of the new system's keyring directory (`gpg`, `gpg-agent`,
+/// `gpgconf`...; audit IL-03: the agent was missed and kept files under
+/// the mount point open). Nothing else.
 fn keyring_stop<E: Exec>(m: &Machine<E>, mnt: &str) {
     for pattern in [
         format!("simurvan-keyring {mnt} "),
         format!("pacman-key --gpgdir {mnt}/etc/pacman.d/gnupg"),
-        format!("gpg .*--homedir {mnt}/etc/pacman.d/gnupg"),
+        format!("gpg[a-z-]* .*--homedir {mnt}/etc/pacman.d/gnupg"),
     ] {
         let _ = m.exec.output("pkill", &["-f", &pattern]);
     }
@@ -1189,23 +1224,25 @@ fn unescape_lsblk(v: &str) -> String {
 /// *Where* screen named them; a holder shared with another disk was refused
 /// there). Fails when one is still active afterwards.
 fn stop_holders<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(), Error> {
-    let list = m
-        .exec
-        .output("lsblk", &["-l", "-n", "-p", "-o", "TYPE,PATH", disk])
-        .unwrap_or_default();
+    let list = run(
+        m,
+        STEPS[1],
+        "lsblk",
+        &["-l", "-n", "-p", "-o", "TYPE,PATH", disk],
+    )?;
     // lsblk lists parents before children: stop from the end.
     let mut seen: Vec<(String, String)> = Vec::new();
     for l in list.lines() {
         let mut w = l.split_whitespace();
         if let (Some(k), Some(p)) = (w.next(), w.next())
-            && (k == "lvm" || k == "crypt" || k.starts_with("raid"))
+            && crate::disks::is_holder(k)
             && !seen.iter().any(|(q, _)| q == p)
         {
             seen.push((p.to_owned(), k.to_owned()));
         }
     }
     for (p, k) in seen.iter().rev() {
-        let r = if k.starts_with("raid") {
+        let r = if crate::disks::is_md(k) {
             m.exec.output("mdadm", &["--stop", p])
         } else if k == "crypt" {
             m.exec.output("cryptsetup", &["close", p])
@@ -1219,14 +1256,16 @@ fn stop_holders<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(), Error> {
             });
         }
     }
-    let after = m
-        .exec
-        .output("lsblk", &["-l", "-n", "-p", "-o", "TYPE,PATH", disk])
-        .unwrap_or_default();
+    let after = run(
+        m,
+        STEPS[1],
+        "lsblk",
+        &["-l", "-n", "-p", "-o", "TYPE,PATH", disk],
+    )?;
     if let Some(l) = after.lines().find(|l| {
         l.split_whitespace()
             .next()
-            .is_some_and(|k| k == "lvm" || k == "crypt" || k.starts_with("raid"))
+            .is_some_and(crate::disks::is_holder)
     }) {
         return Err(Error::Step {
             step: STEPS[1],
@@ -1269,20 +1308,31 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
                 return None;
             }
             let text = std::fs::read_to_string(p).ok()?;
+            // A value as iwd reads it: blanks after `=` dropped, trailing
+            // ones kept (a passphrase may end in a space).
             let get = |k: &str| {
-                text.lines()
-                    .find_map(|l| l.trim().strip_prefix(k)?.strip_prefix('='))
-                    .map(str::trim)
-                    .map(str::to_owned)
+                text.lines().find_map(|l| {
+                    let (key, v) = l.trim_start().split_once('=')?;
+                    (key.trim_end() == k).then(|| v.trim_start_matches([' ', '\t']).to_owned())
+                })
             };
-            let hidden = get("Hidden").as_deref() == Some("true");
+            let hidden = get("Hidden").as_deref().map(str::trim) == Some("true");
             let security = match ext {
                 "psk" => {
-                    let psk = get("Passphrase").or_else(|| get("PreSharedKey"))?;
-                    if psk.contains(['\n', '\r']) {
+                    // The passphrase in iwd's escaping (audit IM-06),
+                    // else the 64-hex key; one iwd could not read is left
+                    // out.
+                    let psk = match get("Passphrase") {
+                        Some(v) => crate::wifi::unescape_value(&v)?,
+                        None => get("PreSharedKey")?.trim().to_owned(),
+                    };
+                    if psk.is_empty() || psk.contains(['\n', '\r']) {
                         return None;
                     }
-                    format!("\n[wifi-security]\nkey-mgmt=wpa-psk\npsk={psk}\n")
+                    format!(
+                        "\n[wifi-security]\nkey-mgmt=wpa-psk\npsk={}\n",
+                        crate::wifi::escape_value(&psk)
+                    )
                 }
                 "open" => String::new(),
                 _ => return None,
@@ -1298,12 +1348,39 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
             Some((
                 format!("{ssid}.nmconnection"),
                 format!(
-                    "[connection]\nid={ssid}\n{uuid_line}type=wifi\n\n[wifi]\nmode=infrastructure\nssid={ssid}\n{}{security}\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n",
+                    "[connection]\nid={}\n{uuid_line}type=wifi\n\n[wifi]\nmode=infrastructure\nssid={}\n{}{security}\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n",
+                    crate::wifi::escape_value(&ssid),
+                    keyfile_ssid(&ssid),
                     if hidden { "hidden=true\n" } else { "" }
                 ),
             ))
         })
         .collect()
+}
+
+/// A network name as `NetworkManager`'s keyfile `ssid=` reads it back
+/// unchanged (audit IL-05): as it is when it is plain text, else as its
+/// bytes (`92;32;97;`), the keyfile's other form for an SSID. Not plain: a
+/// `\` or a control character (`GKeyFile` unescapes them), `;` (it marks
+/// the byte form), a blank at either end (dropped), or digits alone (read
+/// as the byte form).
+fn keyfile_ssid(ssid: &str) -> String {
+    let plain = !ssid.is_empty()
+        && !ssid.starts_with(' ')
+        && !ssid.ends_with(' ')
+        && !ssid
+            .chars()
+            .any(|c| c == '\\' || c == ';' || c.is_control())
+        && !ssid.chars().all(|c| c.is_ascii_digit());
+    if plain {
+        ssid.to_owned()
+    } else {
+        ssid.bytes().fold(String::new(), |mut out, b| {
+            out.push_str(&b.to_string());
+            out.push(';');
+            out
+        })
+    }
 }
 
 /// Run before the disks are read, so the disk of that run is offered again.
@@ -1458,7 +1535,18 @@ pub fn install<E: Exec>(
     // The keyboard must exist on the login screen too (step 8 writes it
     // there): checked against the live system's table, the same systemd
     // as the new one, before anything is written.
-    let table = std::fs::read_to_string(m.path(regions::KBD_MODEL_MAP)).unwrap_or_default();
+    let table = match std::fs::read_to_string(m.path(regions::KBD_MODEL_MAP)) {
+        Ok(t) => t,
+        Err(e) => {
+            // Said as it is (audit IL-12), not blamed on the keyboard.
+            let why = format!(
+                "{} cannot be read ({e}), so no keyboard can be checked",
+                regions::KBD_MODEL_MAP
+            );
+            journal.record(&Record::Refused(why.clone()));
+            return Err(Error::Preflight(why));
+        }
+    };
     let keymap = &c.plan().answers.keymap;
     if regions::xkb_for(&table, keymap).is_none() {
         let why = format!(
@@ -1633,10 +1721,24 @@ fn install_steps<E: Exec>(
     // unfinished free-space install are removed (ADR 0023 decision 1).
     begin(1, progress);
     release_previous(m, env);
-    let held = m
-        .exec
-        .output("lsblk", &["-n", "-l", "-p", "-o", "PATH,MOUNTPOINTS", disk])
-        .unwrap_or_default();
+    // The disk's partitions before anything is removed (ADR 0066): a
+    // Simurvan firmware entry on one of them that is gone at step 10 was
+    // this disk's and is removed; one on a partition never seen here may be
+    // on a disk unplugged for the install, and is kept.
+    let partitions_before = crate::firmware::partuuids(&run(
+        m,
+        STEPS[1],
+        "lsblk",
+        &["-l", "-n", "-o", "PARTUUID", disk],
+    )?);
+    // A failing lsblk is no empty list (audit IL-07): the checks below
+    // would pass on nothing.
+    let held = run(
+        m,
+        STEPS[1],
+        "lsblk",
+        &["-n", "-l", "-p", "-o", "PATH,MOUNTPOINTS", disk],
+    )?;
     if let Some(l) = held.lines().find(|l| l.split_whitespace().nth(1).is_some()) {
         return Err(Error::Step {
             step: STEPS[1],
@@ -1652,10 +1754,12 @@ fn install_steps<E: Exec>(
             // Each old partition's own signatures (an LVM label, a RAID
             // superblock, LUKS) first, so nothing reassembles them when
             // the new table is read.
-            let parts = m
-                .exec
-                .output("lsblk", &["-l", "-n", "-p", "-o", "TYPE,PATH", disk])
-                .unwrap_or_default();
+            let parts = run(
+                m,
+                STEPS[1],
+                "lsblk",
+                &["-l", "-n", "-p", "-o", "TYPE,PATH", disk],
+            )?;
             for l in parts.lines() {
                 let mut w = l.split_whitespace();
                 if let (Some("part"), Some(p)) = (w.next(), w.next()) {
@@ -1899,7 +2003,7 @@ fn install_steps<E: Exec>(
     // The pacman configuration that reads [simurvan-nonfree] (ADR 0043),
     // when a row of it is in the transaction.
     let mut nonfree_conf: Option<String> = None;
-    let base = if let Some(f) = &found {
+    let mut base = if let Some(f) = &found {
         progress(Event::Note(format!(
             "the system image is as built ({} files come from the live system)",
             f.shared.len()
@@ -1972,6 +2076,10 @@ fn install_steps<E: Exec>(
                 }
             }
         }
+        // What the image holds is the base the hardware part is counted
+        // against from here on (audit IL-04): a row demoted below must not
+        // turn the image's own packages into "added".
+        base = held;
     } else {
         let pkgs = hwi::pacstrap_list(&base, &hwd);
         let mut args = Vec::new();
@@ -2133,7 +2241,32 @@ fn install_steps<E: Exec>(
             "/etc/localtime",
         ],
     )?;
-    chroot(m, env, STEPS[7], &["hwclock", "--systohc"])?;
+    // Other systems on the machine (ADR 0023), looked for once, here: the
+    // hardware clock follows Windows (ADR 0062) and step 10 puts them all
+    // in Limine's menu. One that cannot be looked into is left out, never
+    // a reason to stop, and said (ADR 0062 decision 5).
+    // The EFI partition's own GUID, or why it could not be read: step 10's
+    // firmware entry is refused with that reason, never guessed (audit
+    // IL-09).
+    let own = match m
+        .exec
+        .output("blkid", &["-s", "PARTUUID", "-o", "value", &esp])
+    {
+        Ok(s) if !s.trim().is_empty() => Ok(s.trim().to_owned()),
+        Ok(_) => Err("the EFI partition has no partition GUID".to_owned()),
+        Err(e) => Err(format!(
+            "the EFI partition's partition GUID could not be read ({})",
+            first_line(&e.to_string())
+        )),
+    };
+    let scratch = format!("{}/esp", env.work.to_string_lossy());
+    let others = other_systems(m, own.as_deref().ok(), &scratch, progress);
+    hardware_clock(
+        m,
+        env,
+        others.iter().any(limine::Chain::is_windows),
+        progress,
+    )?;
     chroot(
         m,
         env,
@@ -2556,16 +2689,7 @@ fn install_steps<E: Exec>(
         }
     };
     hwd.kernel_cmdline = Some(cmdline.clone());
-    // Other systems on the machine go into Limine's menu (ADR 0023); one
-    // that cannot be looked into is left out, never a reason to stop.
-    let own = m
-        .exec
-        .output("blkid", &["-s", "PARTUUID", "-o", "value", &esp])
-        .map(|s| s.trim().to_owned())
-        .ok()
-        .filter(|s| !s.is_empty());
-    let scratch = format!("{}/esp", env.work.to_string_lossy());
-    let others = limine::other_systems(m, own.as_deref(), &scratch).unwrap_or_default();
+    // The other systems found in step 7 go into Limine's menu (ADR 0023).
     for o in &others {
         progress(Event::Note(format!(
             "{} found: it will be in the boot menu",
@@ -2577,7 +2701,15 @@ fn install_steps<E: Exec>(
         Target::Free { esp, .. } => esp.to_string(),
     };
     install_limine(&target, others, &cmdline).map_err(step_err(STEPS[10]))?;
-    boot_entry(m, disk, &part, own.as_deref(), &plan.target, progress);
+    boot_entry(
+        m,
+        disk,
+        &part,
+        own.as_deref().map_err(String::as_str),
+        &partitions_before,
+        &plan.target,
+        progress,
+    );
     // The first copy of the kernel files in @; the pacman hook keeps it current.
     chroot(m, env, STEPS[10], &["simurvan", "boot", "backup"])?;
     // What the hardware part did, for the person (the journal) and for the
@@ -2639,6 +2771,91 @@ fn install_steps<E: Exec>(
     Ok(())
 }
 
+/// The hardware clock's time scale in the new system (ADR 0062): local
+/// time when Windows is on the machine, since Windows keeps the clock in
+/// local time and a UTC clock would put Windows off by the zone's offset;
+/// UTC otherwise, which needs no change at daylight saving. `/etc/adjtime`
+/// says which, for `hwclock` and for systemd, which keeps the clock in
+/// that scale from then on.
+/// The other systems on the machine for step 7 (ADR 0023, ADR 0062): what
+/// [`limine::other_systems`] found. A search that fails, or an EFI partition
+/// it could not look into, leaves those systems out as before (never a
+/// stop), and the install says so in a note (ADR 0062 decision 5): what
+/// failed and why, that the hardware clock stays on UTC unless a Windows
+/// was found elsewhere, and that the boot menu lacks them.
+fn other_systems<E: Exec>(
+    m: &Machine<E>,
+    own: Option<&str>,
+    scratch: &str,
+    progress: &mut dyn FnMut(Event),
+) -> Vec<limine::Chain> {
+    // The ESP was just formatted (step 3): there is no menu yet whose
+    // entries an unreadable partition could keep (ADR 0062 decision 6).
+    match limine::other_systems(m, own, scratch, &[]) {
+        Ok(found) => {
+            if !found.unread.is_empty() {
+                let clock = if found.chains.iter().any(limine::Chain::is_windows) {
+                    ""
+                } else {
+                    ", and a Windows on them did not set the hardware clock to local time: it stays on UTC"
+                };
+                progress(Event::Note(format!(
+                    "EFI partitions that could not be looked into for other systems: {}; a system on them is not in the boot menu{clock}",
+                    found
+                        .unread
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )));
+            }
+            found.chains
+        }
+        Err(e) => {
+            progress(Event::Note(format!(
+                "the search for other systems on this machine failed ({}): none is in the boot menu, and the hardware clock stays on UTC as with no Windows; if Windows is on this machine, run `timedatectl set-local-rtc 1` and `simurvan boot config` in Simurvan",
+                first_line(&e.to_string())
+            )));
+            Vec::new()
+        }
+    }
+}
+
+fn hardware_clock<E: Exec>(
+    m: &Machine<E>,
+    env: &Env,
+    windows: bool,
+    progress: &mut dyn FnMut(Event),
+) -> Result<(), Error> {
+    let (scale, flag) = if windows {
+        ("LOCAL", "--localtime")
+    } else {
+        ("UTC", "--utc")
+    };
+    write(
+        m,
+        env,
+        STEPS[7],
+        "/etc/adjtime",
+        &format!("0.0 0 0.0\n0\n{scale}\n"),
+    )?;
+    if windows {
+        progress(Event::Note(
+            "Windows found: the hardware clock keeps local time, as Windows does, so both show the same time".into(),
+        ));
+    }
+    // Not essential (audit IM-04): a machine without a usable RTC (some
+    // virtual machines and boards) makes hwclock fail, and timesyncd sets
+    // the clock from the network anyway. The disk is already erased here.
+    if let Err(e) = chroot(m, env, STEPS[7], &["hwclock", "--systohc", flag]) {
+        progress(Event::Note(format!(
+            "hwclock could not set the hardware clock ({}); the clock is set from the network once the new system is online",
+            why(&e)
+        )));
+    }
+    Ok(())
+}
+
 /// The install's last write (ADR 0054): its two partitions take their
 /// finished names, so no later run of the installer counts them as free.
 /// Everything else is on the disk already (the sync before), so a power
@@ -2696,7 +2913,12 @@ fn target_mounted<E: Exec>(
     let list = m
         .exec
         .output("findmnt", &["-n", "-l", "-o", "TARGET,SOURCE"])
-        .unwrap_or_default();
+        .map_err(|e| Error::Step {
+            step,
+            message: format!(
+                "what is mounted at {mnt} cannot be read ({e}); nothing more is written. Start the install again"
+            ),
+        })?;
     let boot = format!("{mnt}/boot");
     for (at, dev) in [(mnt, root), (boot.as_str(), esp)] {
         // The last mount at a place is the one in use; btrfs adds [/subvol].
@@ -2896,26 +3118,33 @@ fn luks_tuning<E: Exec>(m: &Machine<E>, disk: &str) -> Vec<&'static str> {
 /// the firmware starts the disk's standard path, which is Simurvan's.
 /// Beside another system the firmware may pick the other system's EFI
 /// partition, so the note says how to add the entry in its setup.
+/// `partuuid` is the EFI partition's GUID, or why it is not known (the
+/// refusal's reason).
 fn boot_entry<E: Exec>(
     m: &Machine<E>,
     disk: &str,
     part: &str,
-    partuuid: Option<&str>,
+    partuuid: Result<&str, &str>,
+    on_disk_before: &[String],
     target: &Target,
     progress: &mut dyn FnMut(Event),
 ) {
     let reg = match partuuid {
-        Some(uuid) => crate::firmware::register(m, disk, part, uuid),
-        None => crate::firmware::Registration {
-            outcome: crate::firmware::Outcome::Refused(
-                "the EFI partition has no partition GUID".to_owned(),
-            ),
+        Ok(uuid) => crate::firmware::register(m, disk, part, uuid, on_disk_before),
+        Err(why) => crate::firmware::Registration {
+            outcome: crate::firmware::Outcome::Refused(why.to_owned()),
             removed: Vec::new(),
+            kept: Vec::new(),
         },
     };
     for n in &reg.removed {
         progress(Event::Note(format!(
             "Removed an old Simurvan boot entry (Boot{n:04X}) that pointed at a partition no longer there"
+        )));
+    }
+    for (n, why) in &reg.kept {
+        progress(Event::Note(format!(
+            "Kept an old Simurvan boot entry (Boot{n:04X}): {why}. If it no longer starts anything, remove it in the firmware's setup or with `efibootmgr -b {n:04X} -B`"
         )));
     }
     let crate::firmware::Outcome::Refused(why) = reg.outcome else {
@@ -3178,6 +3407,53 @@ mod tests {
         assert!(!t.path().join(KEYRING_STATUS).exists());
         Ok(())
     }
+
+    /// Audit IL-03: the agent gpg starts for the new keyring is stopped
+    /// too. `pkill -f` matches its pattern as an extended regular
+    /// expression against the whole command line, as `grep -E` does.
+    #[test]
+    fn keyring_stop_matches_every_gpg_process_of_the_new_keyring_and_no_other() {
+        let s = crate::fake::Script::default().lenient();
+        let m = Machine {
+            root: PathBuf::from("/"),
+            exec: s,
+        };
+        keyring_stop(&m, "/mnt");
+        let patterns: Vec<String> = m
+            .exec
+            .seen()
+            .iter()
+            .filter_map(|c| c.strip_prefix("pkill -f ").map(str::to_owned))
+            .collect();
+        let stopped = |line: &str| {
+            patterns.iter().any(|p| {
+                std::process::Command::new("grep")
+                    .args(["-q", "-E", "--", p])
+                    .stdin(std::process::Stdio::piped())
+                    .spawn()
+                    .and_then(|mut c| {
+                        use std::io::Write;
+                        c.stdin.take().map(|mut i| i.write_all(line.as_bytes()));
+                        c.wait()
+                    })
+                    .is_ok_and(|st| st.success())
+            })
+        };
+        for line in [
+            "gpg-agent --homedir /mnt/etc/pacman.d/gnupg --use-standard-socket --daemon",
+            "/usr/bin/gpg-agent --homedir /mnt/etc/pacman.d/gnupg --daemon",
+            "gpg --homedir /mnt/etc/pacman.d/gnupg --batch --import",
+            "gpgconf --homedir /mnt/etc/pacman.d/gnupg --kill all",
+        ] {
+            assert!(stopped(line), "not stopped: {line} by {patterns:?}");
+        }
+        for line in [
+            "gpg-agent --homedir /etc/pacman.d/gnupg --daemon",
+            "gpg-agent --homedir /home/saman/.gnupg --daemon",
+        ] {
+            assert!(!stopped(line), "stopped: {line} by {patterns:?}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3191,6 +3467,13 @@ mod tests {
 )]
 mod install_tests {
     use super::*;
+
+    /// Whether both commands ran and `first` came before `then` (audit
+    /// IL-01). Comparing the two positions as `Option`s passes when
+    /// `first` never ran, since `None < Some(_)`.
+    fn in_order(first: Option<usize>, then: Option<usize>) -> bool {
+        matches!((first, then), (Some(a), Some(b)) if a < b)
+    }
 
     /// The new EFI partition's GUID in the install scripts.
     const OWN_ESP: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -3299,7 +3582,8 @@ mod install_tests {
             &m,
             "/dev/vda",
             "1",
-            Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            Ok("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            &[],
             &Target::Disk,
             &mut |e| events.push(e),
         );
@@ -3326,7 +3610,8 @@ mod install_tests {
             &m,
             "/dev/nvme0n1",
             "5",
-            Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            Ok("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            &[],
             &beside,
             &mut |e| beside_events.push(e),
         );
@@ -3337,9 +3622,17 @@ mod install_tests {
         );
         // No partition GUID for the EFI partition: refused, never guessed.
         let mut no_guid = Vec::new();
-        boot_entry(&m, "/dev/nvme0n1", "5", None, &beside, &mut |e| {
-            no_guid.push(e);
-        });
+        boot_entry(
+            &m,
+            "/dev/nvme0n1",
+            "5",
+            Err("the EFI partition has no partition GUID"),
+            &[],
+            &beside,
+            &mut |e| {
+                no_guid.push(e);
+            },
+        );
         assert!(
             no_guid.iter().any(|e| matches!(e, Event::Note(n)
                 if n.contains("no partition GUID") && n.contains("firmware's setup"))),
@@ -3498,6 +3791,61 @@ mod install_tests {
         assert_eq!(wifi_profiles(&d.join("none")), Vec::new());
     }
 
+    /// Audit IM-06: the passphrase iwd keeps (in its escaping, trailing
+    /// blanks kept) reaches `NetworkManager`'s keyfile as the same
+    /// passphrase, in the keyfile's escaping.
+    #[test]
+    fn a_passphrase_reaches_networkmanager_as_iwd_kept_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let d = t.path();
+        let w = |f: &str, v: &str| assert!(std::fs::write(d.join(f), v).is_ok());
+        w("Back.psk", "[Security]\nPassphrase=\\sab\\\\cdefgh\n");
+        w("Trail.psk", "[Security]\nPassphrase=pass word \n");
+        let p = wifi_profiles(d);
+        let psk = |i: usize| {
+            p[i].1
+                .lines()
+                .find_map(|l| l.strip_prefix("psk="))
+                .map(str::to_owned)
+        };
+        assert_eq!(psk(0).as_deref(), Some("\\sab\\\\cdefgh"), "{p:?}");
+        assert_eq!(psk(1).as_deref(), Some("pass word\\s"), "{p:?}");
+    }
+
+    /// Audit IL-05: a network name that `GKeyFile` would read differently
+    /// (`\`, a blank at either end, `;`) is written as the SSID's bytes,
+    /// and its `id=` escaped.
+    #[test]
+    fn a_network_name_networkmanager_would_misread_is_written_as_bytes() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let d = t.path();
+        let w = |f: &str| assert!(std::fs::write(d.join(f), "").is_ok());
+        w("=5c2061.open"); // "\ a"
+        w("=206120.open"); // " a "
+        w("=613b62.open"); // "a;b"
+        w("Plain Name.open");
+        let p = wifi_profiles(d);
+        let field = |name: &str, key: &str| {
+            p.iter()
+                .find(|(f, _)| f == &format!("{name}.nmconnection"))
+                .and_then(|(_, text)| {
+                    text.lines()
+                        .find_map(|l| l.strip_prefix(&format!("{key}=")))
+                        .map(str::to_owned)
+                })
+        };
+        assert_eq!(field("\\ a", "ssid").as_deref(), Some("92;32;97;"), "{p:?}");
+        assert_eq!(field("\\ a", "id").as_deref(), Some("\\\\ a"), "{p:?}");
+        assert_eq!(field(" a ", "ssid").as_deref(), Some("32;97;32;"), "{p:?}");
+        assert_eq!(field(" a ", "id").as_deref(), Some("\\sa\\s"), "{p:?}");
+        assert_eq!(field("a;b", "ssid").as_deref(), Some("97;59;98;"), "{p:?}");
+        assert_eq!(
+            field("Plain Name", "ssid").as_deref(),
+            Some("Plain Name"),
+            "{p:?}"
+        );
+    }
+
     #[test]
     fn recovery_keys_are_eight_groups_of_six_digits_and_differ() {
         let a = new_recovery_key().unwrap_or_default();
@@ -3558,6 +3906,131 @@ mod install_tests {
             stop_holders(&m, "/dev/vdb")
                 .is_err_and(|e| e.to_string().contains("could not stop /dev/md0"))
         );
+    }
+
+    /// Audit IL-07: lsblk failing (a disk that dropped off the bus) is
+    /// not an empty list: the erase stops instead of passing its checks.
+    #[test]
+    fn a_failing_lsblk_stops_the_holders_check_instead_of_passing_it() {
+        let gone = "lsblk: /dev/vdb: not a block device";
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default().fail("lsblk -l -n -p -o TYPE,PATH /dev/vdb", gone),
+        };
+        assert!(
+            stop_holders(&m, "/dev/vdb")
+                .is_err_and(|e| e.to_string().contains("not a block device"))
+        );
+        // The check afterwards too.
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default()
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "part /dev/vdb1\nraid1 /dev/md0\n",
+                )
+                .ok("mdadm --stop /dev/md0", "")
+                .fail("lsblk -l -n -p -o TYPE,PATH /dev/vdb", gone),
+        };
+        assert!(
+            stop_holders(&m, "/dev/vdb")
+                .is_err_and(|e| e.to_string().contains("not a block device"))
+        );
+    }
+
+    /// Audit IL-08: a plain device-mapper mapping or a multipath map on
+    /// the disk keeps it open like LVM does, and is stopped the same way.
+    #[test]
+    fn plain_device_mapper_and_multipath_holders_are_stopped_too() {
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default()
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "disk /dev/vdb\npart /dev/vdb1\ndm /dev/mapper/plain\nmpath /dev/mapper/mpatha\n",
+                )
+                .ok("dmsetup remove --retry /dev/mapper/mpatha", "")
+                .ok("dmsetup remove --retry /dev/mapper/plain", "")
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "disk /dev/vdb\npart /dev/vdb1\n",
+                ),
+        };
+        let r = stop_holders(&m, "/dev/vdb");
+        assert!(r.is_ok(), "{r:?} {:?}", m.exec.seen());
+        assert!(m.exec.calls.borrow().is_empty(), "{:?}", m.exec.seen());
+        // One that stays is named.
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default()
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "part /dev/vdb1\ndm /dev/mapper/plain\n",
+                )
+                .ok("dmsetup remove --retry /dev/mapper/plain", "")
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "part /dev/vdb1\ndm /dev/mapper/plain\n",
+                ),
+        };
+        assert!(stop_holders(&m, "/dev/vdb").is_err_and(|e| {
+            e.to_string()
+                .contains("still active on /dev/vdb: dm /dev/mapper/plain")
+        }));
+        // An md array lsblk names by a level other than raid* (linear) is
+        // an array still: stopped with mdadm, not dmsetup.
+        let m = Machine {
+            root: std::path::PathBuf::from("/"),
+            exec: Script::default()
+                .ok(
+                    "lsblk -l -n -p -o TYPE,PATH /dev/vdb",
+                    "part /dev/vdb1\nlinear /dev/md0\n",
+                )
+                .ok("mdadm --stop /dev/md0", "")
+                .ok("lsblk -l -n -p -o TYPE,PATH /dev/vdb", "part /dev/vdb1\n"),
+        };
+        let r = stop_holders(&m, "/dev/vdb");
+        assert!(r.is_ok(), "{r:?} {:?}", m.exec.seen());
+        assert!(m.exec.calls.borrow().is_empty(), "{:?}", m.exec.seen());
+    }
+
+    /// Audit IL-10: of two builds on the medium the newer one, by
+    /// pacman's own version order, not the one whose name sorts last.
+    #[test]
+    fn of_two_builds_on_the_medium_the_newer_version_is_taken() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let dir = t.path().join("usr/local/share/simurvan/pkgs");
+        std::fs::create_dir_all(&dir).expect("pkgs");
+        for f in [
+            "simurvan-0.9.0-1-x86_64.pkg.tar.zst",
+            "simurvan-0.10.0-1-x86_64.pkg.tar.zst",
+            "simurvan-0.10.0-1-x86_64.pkg.tar.zst.sig",
+            "simurvan-keyring-20261128-1-any.pkg.tar.zst",
+        ] {
+            std::fs::write(dir.join(f), f).expect("pkg");
+        }
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default().ok("vercmp 0.9.0-1 0.10.0-1", "-1\n"),
+        };
+        let p = iso_pkg(&m, &Env::default(), "simurvan-");
+        assert_eq!(
+            p.as_ref()
+                .ok()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str()),
+            Some("simurvan-0.10.0-1-x86_64.pkg.tar.zst"),
+            "{p:?}"
+        );
+        // A comparison that cannot be made is a stop naming both, never a guess.
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default().fail("vercmp", "vercmp: not found"),
+        };
+        assert!(iso_pkg(&m, &Env::default(), "simurvan-").is_err_and(|e| {
+            let e = e.to_string();
+            e.contains("simurvan-0.9.0-1") && e.contains("simurvan-0.10.0-1")
+        }));
     }
 
     #[test]
@@ -3832,11 +4305,11 @@ mod install_tests {
         let waited = seen.iter().rposition(|c| {
             c.contains("simurvan-keyring-wait /tmp/simurvan-install/keyring.status")
         });
+        assert!(in_order(at("root.tar.zst /mnt"), begun), "{seen:?}");
         assert!(
-            begun.is_some() && begun > at("root.tar.zst /mnt"),
+            in_order(pos("arch-chroot /mnt mkinitcpio -P"), waited),
             "{seen:?}"
         );
-        assert!(waited > pos("arch-chroot /mnt mkinitcpio -P"), "{seen:?}");
         assert!(
             !seen
                 .iter()
@@ -3848,9 +4321,18 @@ mod install_tests {
             seen.iter()
                 .any(|c| c.starts_with("mount -t btrfs -o subvol=@,compress=zstd:1,noatime "))
         );
-        assert!(pos("mount -o remount,compress=zstd /mnt") > at("root.tar.zst /mnt"));
-        assert!(pos("mount -o remount,compress=zstd /mnt") < pos("genfstab"));
-        assert!(pos("arch-chroot /mnt systemd-machine-id-setup") < pos("genfstab"));
+        assert!(in_order(
+            at("root.tar.zst /mnt"),
+            pos("mount -o remount,compress=zstd /mnt")
+        ));
+        assert!(in_order(
+            pos("mount -o remount,compress=zstd /mnt"),
+            pos("genfstab")
+        ));
+        assert!(in_order(
+            pos("arch-chroot /mnt systemd-machine-id-setup"),
+            pos("genfstab")
+        ));
         assert_eq!(
             std::fs::read(t.path().join("mnt/usr/lib/firmware/a.bin")).unwrap_or_default(),
             fw
@@ -4214,6 +4696,65 @@ mod install_tests {
                 "5 packages (0 MiB) from the medium's driver cache, checked: intel-gmmlib, intel-media-driver"
             )),
             "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_row_demoted_after_an_image_install_never_counts_the_images_packages_as_added() {
+        // Audit IL-04: the image holds thermald; vulkan-intel, from the
+        // cache, is not in the new system's database afterwards, so its
+        // row waits. What the record says the install added is still only
+        // what came on top of the image.
+        let (_t, _seen, _events, v) = cache_install(
+            |root| {
+                let root = root.to_owned();
+                script()
+                    .ok("gpgv", VALIDSIG)
+                    .ok("gpgv", VALIDSIG)
+                    .effect(FROM_CACHE, move || {
+                        installed(
+                            &root,
+                            &["intel-gmmlib", "intel-media-driver", "nvidia-prime"],
+                        );
+                    })
+            },
+            &["intel-ucode", "amd-ucode", "thermald"],
+            false,
+        )
+        .expect("test fixture");
+        assert_eq!(v["source"], "image");
+        let pending: Vec<&str> = v["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| {
+                r["status"] == "pending"
+                    && r["why"]
+                        .as_str()
+                        .is_some_and(|w| w.contains("vulkan-intel"))
+            })
+            .filter_map(|r| r["row"].as_str())
+            .collect();
+        assert_eq!(pending.len(), 1, "{v}");
+        let added: Vec<&str> = v["added"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        assert!(!added.is_empty(), "{v}");
+        for own in ["thermald", "intel-ucode", "amd-ucode"] {
+            assert!(!added.contains(&own), "{own} came with the image: {v}");
+        }
+        // Nor is a package the database does not list said to have come
+        // from the cache.
+        assert!(
+            !v["cached"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|p| p == "vulkan-intel"),
+            "{v}"
         );
     }
 
@@ -4832,6 +5373,10 @@ mod install_tests {
     }
 
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one install, every step checked in order"
+    )]
     fn a_whole_install_runs_every_step_in_order_and_leaves_a_verified_limine_setup() {
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
@@ -4846,8 +5391,14 @@ mod install_tests {
         let seen = m.exec.seen();
         let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
         // Nothing touches the disk before the erase step, and the order holds.
-        assert!(pos("wipefs -a -f /dev/vda") < pos("sgdisk --zap-all"));
-        assert!(pos("sgdisk --zap-all") < pos("sgdisk -n 1:1MiB:+1GiB"));
+        assert!(in_order(
+            pos("wipefs -a -f /dev/vda"),
+            pos("sgdisk --zap-all")
+        ));
+        assert!(in_order(
+            pos("sgdisk --zap-all"),
+            pos("sgdisk -n 1:1MiB:+1GiB")
+        ));
         assert!(pos("mkfs.fat -F 32 -n SIMURVAN /dev/vda1").is_some());
         assert!(pos("mkfs.btrfs -f -L simurvan /dev/vda2").is_some());
         // The system as installed is kept as a snapshot, last, once verified.
@@ -4855,11 +5406,14 @@ mod install_tests {
             c.contains("snapper --no-dbus -c root create --description Simurvan as installed --userdata important=yes")
         });
         assert!(factory.is_some(), "{seen:?}");
-        assert!(factory > seen.iter().position(|c| c.contains("mkinitcpio -P")));
-        assert!(
-            pos("bash /usr/local/share/simurvan/packaging/pacman-fetch.sh")
-                < pos("pacstrap -K /mnt")
-        );
+        assert!(in_order(
+            seen.iter().position(|c| c.contains("mkinitcpio -P")),
+            factory
+        ));
+        assert!(in_order(
+            pos("bash /usr/local/share/simurvan/packaging/pacman-fetch.sh"),
+            pos("pacstrap -K /mnt")
+        ));
         assert!(seen.iter().any(|c| c.starts_with(
             "efibootmgr --create --disk /dev/vda --part 1 --loader \\EFI\\simurvan\\BOOTX64.EFI"
         )));
@@ -4940,6 +5494,187 @@ mod install_tests {
         );
         assert_eq!(events.last(), Some(&Event::Done(11)));
         assert!(t.path().join("mnt/var/lib/simurvan/installed").exists());
+    }
+
+    /// A whole install with the fixture's machine, `exec` wrapped so the
+    /// firmware keeps the boot entry: its result, the commands and the events.
+    fn whole_install(t: &Path, exec: Script) -> (Result<(), Error>, Vec<String>, Vec<Event>) {
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.to_owned(),
+            exec: crate::firmware::keeps(t, exec, OWN_ESP),
+        };
+        let mut events = Vec::new();
+        let r = install(&m, &Env::default(), &c, &mut |e| events.push(e));
+        (r, m.exec.seen(), events)
+    }
+
+    #[test]
+    fn beside_windows_the_hardware_clock_keeps_local_time_as_windows_does() {
+        // Audit IM-03, ADR 0062: Windows keeps the RTC in local time; a
+        // UTC RTC made Windows' clock wrong by the zone's offset.
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let (r, seen, events) = whole_install(t.path(), script());
+        assert!(r.is_ok(), "{r:?}");
+        let pos = |p: &str| seen.iter().position(|c| c == p);
+        let clock = pos("arch-chroot /mnt hwclock --systohc --localtime");
+        assert!(clock.is_some(), "{seen:?}");
+        assert!(!seen.iter().any(|c| c.contains("hwclock --systohc --utc")));
+        // Windows was looked for before the clock was set.
+        let looked =
+            pos("mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /tmp/simurvan-install/esp/1");
+        assert!(in_order(looked, clock), "{seen:?}");
+        let adjtime = std::fs::read_to_string(t.path().join("mnt/etc/adjtime")).unwrap_or_default();
+        assert_eq!(adjtime, "0.0 0 0.0\n0\nLOCAL\n");
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("Windows") && n.contains("local time"))),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn without_windows_the_hardware_clock_stays_in_utc() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        // The other disk's EFI partition holds no Windows Boot Manager.
+        std::fs::remove_dir_all(t.path().join("tmp/simurvan-install/esp/1/EFI"))
+            .expect("remove the fixture's Windows");
+        let (r, seen, events) = whole_install(t.path(), script());
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            seen.iter()
+                .any(|c| c == "arch-chroot /mnt hwclock --systohc --utc"),
+            "{seen:?}"
+        );
+        assert!(!seen.iter().any(|c| c.contains("--localtime")), "{seen:?}");
+        let adjtime = std::fs::read_to_string(t.path().join("mnt/etc/adjtime")).unwrap_or_default();
+        assert_eq!(adjtime, "0.0 0 0.0\n0\nUTC\n");
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::Note(n) if n.contains("local time"))),
+            "{events:?}"
+        );
+    }
+
+    /// The Limine config the whole install wrote under `t`.
+    fn installed_config(t: &Path) -> Option<simurvan_system::limine::Config> {
+        let tm = Machine {
+            root: t.join("mnt"),
+            exec: Script::default(),
+        };
+        simurvan_system::limine::read_config(&tm).ok()
+    }
+
+    /// Audit IM-03, ADR 0062 decision 5: a search for other systems that
+    /// fails is no "no Windows here" kept to itself. The clock stays on
+    /// UTC and the menu holds Simurvan alone, as before, and the install
+    /// says so, with why and what puts it right.
+    #[test]
+    fn a_failed_search_for_other_systems_is_said_with_the_clock_on_utc() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script_with(
+            mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1").fail(
+                "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
+                "lsblk: failed to access sysfs directory: /sys/dev/block",
+            ),
+        );
+        let (r, seen, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            seen.iter()
+                .any(|c| c == "arch-chroot /mnt hwclock --systohc --utc"),
+            "{seen:?}"
+        );
+        let adjtime = std::fs::read_to_string(t.path().join("mnt/etc/adjtime")).unwrap_or_default();
+        assert_eq!(adjtime, "0.0 0 0.0\n0\nUTC\n");
+        assert!(
+            installed_config(t.path()).is_some_and(|c| c.chains.is_empty()),
+            "{:?}",
+            installed_config(t.path())
+        );
+        let note = events.iter().find_map(|e| match e {
+            Event::Note(n) if n.contains("search for other systems") => Some(n.as_str()),
+            _ => None,
+        });
+        assert!(
+            note.is_some_and(|n| n.contains("failed")
+                && n.contains("failed to access sysfs directory")
+                && n.contains("UTC")
+                && n.contains("boot menu")
+                && n.contains("timedatectl set-local-rtc 1")
+                && n.contains("simurvan boot config")),
+            "{events:?}"
+        );
+    }
+
+    /// Audit IM-03, ADR 0062 decision 5: an EFI partition that cannot be
+    /// mounted for the look is still left out, and the install names it:
+    /// a Windows on it is neither in the menu nor sets the clock.
+    #[test]
+    fn an_efi_partition_that_cannot_be_looked_into_is_named() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script_with(
+            mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1").fail(
+                "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1",
+                "mount: /tmp/simurvan-install/esp/1: wrong fs type, bad option, bad superblock on /dev/vdb1",
+            ),
+        );
+        let (r, seen, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            seen.iter()
+                .any(|c| c == "arch-chroot /mnt hwclock --systohc --utc"),
+            "{seen:?}"
+        );
+        assert!(
+            installed_config(t.path()).is_some_and(|c| c.chains.is_empty()),
+            "{:?}",
+            installed_config(t.path())
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("could not be looked into")
+                    && n.contains("/dev/vdb1")
+                    && n.contains("bad superblock")
+                    && n.contains("boot menu")
+                    && n.contains("UTC"))),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_hardware_clock_that_cannot_be_set_is_a_note_and_the_install_finishes() {
+        // Audit IM-04: some VMs and boards have no usable RTC; the clock
+        // is not essential (timesyncd sets it), the erased disk is.
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script().fail(
+            "arch-chroot /mnt hwclock",
+            "hwclock: Cannot access the Hardware Clock via any known method.",
+        );
+        let (r, seen, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            seen.iter()
+                .any(|c| c.starts_with("arch-chroot /mnt hwclock --systohc"))
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("hwclock") && n.contains("Cannot access the Hardware Clock"))),
+            "{events:?}"
+        );
+        assert_eq!(events.last(), Some(&Event::Done(11)));
+        assert!(t.path().join("mnt/var/lib/simurvan/installed").exists());
+        // The chosen clock mode is written all the same.
+        assert!(
+            std::fs::read_to_string(t.path().join("mnt/etc/adjtime"))
+                .is_ok_and(|a| a.ends_with("LOCAL\n"))
+        );
     }
 
     /// The encrypted install into the free space beside Windows on
@@ -5026,8 +5761,11 @@ mod install_tests {
         let pos = |p: &str| seen.iter().rposition(|c| c.starts_with(p));
         let renamed = pos("sgdisk -c 5:Simurvan EFI -c 6:Simurvan /dev/nvme0n1");
         assert!(renamed.is_some(), "{seen:?}");
-        assert!(pos("arch-chroot /mnt snapper") < renamed, "{seen:?}");
-        assert!(pos("sync") < renamed, "{seen:?}");
+        assert!(
+            in_order(pos("arch-chroot /mnt snapper"), renamed),
+            "{seen:?}"
+        );
+        assert!(in_order(pos("sync"), renamed), "{seen:?}");
         assert_eq!(
             seen.iter()
                 .skip(renamed.unwrap_or(0) + 1)
@@ -5231,7 +5969,10 @@ mod install_tests {
         let r = install(&m, &Env::default(), &c, &mut |_| {});
         let seen = m.exec.seen();
         let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
-        assert!(pos("sgdisk -d 5 /dev/nvme0n1") < pos("sgdisk -n 5:"));
+        assert!(in_order(
+            pos("sgdisk -d 5 /dev/nvme0n1"),
+            pos("sgdisk -n 5:")
+        ));
         // The new partitions could not be found: stop before formatting.
         assert!(matches!(r, Err(Error::Step { step, .. }) if step == STEPS[2]));
         assert!(!seen.iter().any(|c| c.starts_with("mkfs")));
@@ -5646,6 +6387,225 @@ mod install_tests {
         let r = install(&m, &Env::default(), &c, &mut |_| {});
         assert!(matches!(&r, Err(Error::Step { step, .. }) if *step == STEPS[2]));
         assert!(!m.exec.seen().iter().any(|c| c.starts_with("mkfs")));
+    }
+
+    /// Audit IL-09, ADR 0066: the erase reads the disk's partitions before
+    /// anything is removed. Simurvan's entry on the disk's old EFI
+    /// partition is removed at step 10; another Simurvan's on a partition
+    /// no disk lists, and that was never on this disk (an SSD unplugged for
+    /// the install), stays.
+    #[test]
+    fn an_erase_removes_its_disks_old_boot_entry_and_keeps_an_unplugged_disks() {
+        const OLD_ESP: &str = "12345678-1234-1234-1234-123456789abc";
+        const UNPLUGGED: &str = "87654321-4321-4321-4321-cba987654321";
+        const LOADER: &str = "\\EFI\\simurvan\\BOOTX64.EFI";
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        crate::firmware::tests::entry(t.path(), 3, "Simurvan", OLD_ESP, LOADER);
+        crate::firmware::tests::entry(t.path(), 4, "Simurvan", UNPLUGGED, LOADER);
+        let exec = script()
+            .ok(
+                "lsblk -l -n -o PARTUUID /dev/vda",
+                &format!("\n{OLD_ESP}\n"),
+            )
+            .ok("lsblk -n -l -o PARTUUID", &format!("{OWN_ESP}\n"));
+        let (r, seen, _) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
+        assert!(
+            in_order(pos("lsblk -l -n -o PARTUUID /dev/vda"), pos("wipefs")),
+            "{seen:?}"
+        );
+        assert!(
+            seen.iter()
+                .any(|c| c == "efibootmgr --quiet --bootnum 0003 --delete-bootnum"),
+            "{seen:?}"
+        );
+        assert!(
+            !seen.iter().any(|c| c.contains("--bootnum 0004")),
+            "{seen:?}"
+        );
+    }
+
+    /// Audit IL-09, ADR 0066 decision 4: at step 10 the partitions on the
+    /// machine cannot be listed, so the disk's old Simurvan entry is kept,
+    /// as before; the install now says which entry, and why.
+    #[test]
+    fn an_old_boot_entry_kept_because_partitions_cannot_be_listed_is_said() {
+        const OLD_ESP: &str = "12345678-1234-1234-1234-123456789abc";
+        const LOADER: &str = "\\EFI\\simurvan\\BOOTX64.EFI";
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        crate::firmware::tests::entry(t.path(), 3, "Simurvan", OLD_ESP, LOADER);
+        let exec = script_with(
+            mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1")
+                .ok(
+                    "lsblk -l -n -o PARTUUID /dev/vda",
+                    &format!("\n{OLD_ESP}\n"),
+                )
+                .fail(
+                    "lsblk -n -l -o PARTUUID",
+                    "lsblk: failed to access sysfs directory: /sys/dev/block",
+                ),
+        );
+        let (r, seen, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            !seen.iter().any(|c| c.contains("--delete-bootnum")),
+            "{seen:?}"
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("Boot0003")
+                    && n.contains("could not be listed")
+                    && n.contains("failed to access sysfs directory"))),
+            "{events:?}"
+        );
+    }
+
+    /// Audit IL-09: an old entry the firmware will not delete is kept, and
+    /// the install says so with efibootmgr's words, never as if removed.
+    #[test]
+    fn an_old_boot_entry_the_firmware_will_not_remove_is_said() {
+        const OLD_ESP: &str = "12345678-1234-1234-1234-123456789abc";
+        const LOADER: &str = "\\EFI\\simurvan\\BOOTX64.EFI";
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        crate::firmware::tests::entry(t.path(), 3, "Simurvan", OLD_ESP, LOADER);
+        let exec = script_with(
+            mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1")
+                .ok(
+                    "lsblk -l -n -o PARTUUID /dev/vda",
+                    &format!("\n{OLD_ESP}\n"),
+                )
+                .ok("lsblk -n -l -o PARTUUID", &format!("{OWN_ESP}\n"))
+                .fail(
+                    "efibootmgr --quiet --bootnum 0003 --delete-bootnum",
+                    "Could not delete variable: Input/output error",
+                ),
+        );
+        let (r, _, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::Note(n) if n.starts_with("Removed") && n.contains("Boot0003"))),
+            "{events:?}"
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("Boot0003") && n.contains("Input/output error"))),
+            "{events:?}"
+        );
+    }
+
+    /// Audit IL-09: an EFI partition GUID blkid could not read is no
+    /// partition without one. The entry is refused as before (never
+    /// guessed), and the note gives blkid's error, not "no partition GUID".
+    #[test]
+    fn an_efi_partition_guid_blkid_cannot_read_is_said_with_its_error() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script_with(
+            mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1").fail(
+                "blkid -s PARTUUID -o value /dev/vda1",
+                "blkid: error: /dev/vda1: No such device or address",
+            ),
+        );
+        let (r, seen, events) = whole_install(t.path(), exec);
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            !seen.iter().any(|c| c.starts_with("efibootmgr --create")),
+            "{seen:?}"
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("kept no boot entry")
+                    && n.contains("could not be read")
+                    && n.contains("No such device or address"))),
+            "{events:?}"
+        );
+    }
+
+    /// ADR 0066 decision 3: the disk's partitions that cannot be read stop
+    /// step 1 before the disk is touched, never an empty list.
+    #[test]
+    fn partitions_that_cannot_be_read_before_the_erase_stop_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script().fail(
+            "lsblk -l -n -o PARTUUID /dev/vda",
+            "lsblk: /dev/vda: not a block device",
+        );
+        let (r, seen, _) = whole_install(t.path(), exec);
+        assert!(
+            matches!(&r, Err(Error::Step { step, message }) if *step == STEPS[1] && message.contains("not a block device")),
+            "{r:?}"
+        );
+        assert!(
+            !seen
+                .iter()
+                .any(|c| c.starts_with("wipefs") || c.starts_with("sgdisk")),
+            "{seen:?}"
+        );
+    }
+
+    /// Audit IL-07: "nothing mounted" is only true when lsblk could say so.
+    #[test]
+    fn a_failing_lsblk_stops_the_erase_before_anything_is_written() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let exec = script().fail(
+            "lsblk -n -l -p -o PATH,MOUNTPOINTS /dev/vda",
+            "lsblk: /dev/vda: not a block device",
+        );
+        let (r, seen, _) = whole_install(t.path(), exec);
+        assert!(
+            matches!(&r, Err(Error::Step { step, message }) if *step == STEPS[1] && message.contains("not a block device")),
+            "{r:?}"
+        );
+        assert!(
+            !seen
+                .iter()
+                .any(|c| c.starts_with("wipefs") || c.starts_with("sgdisk")),
+            "{seen:?}"
+        );
+    }
+
+    /// Audit IL-07: when findmnt fails, the stop says so, not that nothing
+    /// is mounted.
+    #[test]
+    fn a_failing_findmnt_is_named_when_the_new_system_is_checked() {
+        let m = Machine {
+            root: PathBuf::from("/"),
+            exec: Script::default().fail("findmnt", "findmnt: cannot open /proc/self/mountinfo"),
+        };
+        let r = target_mounted(&m, STEPS[7], "/mnt", "/dev/vda2", "/dev/vda1");
+        assert!(
+            r.as_ref().is_err_and(|e| {
+                let e = e.to_string();
+                e.contains("mountinfo") && !e.contains("mounted there: nothing")
+            }),
+            "{r:?}"
+        );
+    }
+
+    /// Audit IL-12: a keymap table that cannot be read is said as such,
+    /// not blamed on the keyboard chosen.
+    #[test]
+    fn an_unreadable_keymap_table_is_named_not_the_keyboard() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        std::fs::remove_file(t.path().join("usr/share/systemd/kbd-model-map"))
+            .expect("remove the live table");
+        let (r, seen, _) = whole_install(t.path(), script());
+        assert!(
+            matches!(&r, Err(Error::Preflight(why))
+                if why.contains("kbd-model-map") && why.contains("No such file")
+                    && !why.contains("no graphical layout")),
+            "{r:?}"
+        );
+        assert!(!seen.iter().any(|c| c.starts_with("wipefs")));
     }
 
     #[test]

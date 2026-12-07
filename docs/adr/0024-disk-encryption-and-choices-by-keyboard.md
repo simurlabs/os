@@ -1,6 +1,6 @@
 # 0024. Disk encryption, and every choice in the installer picked from a list
 
-- Status: accepted (2026-11-30, Saman)
+- Status: accepted (2026-11-30, Saman); decision 2's hardware clock in UTC superseded by [0062](0062-the-hardware-clock-follows-windows.md) (local time when Windows is found)
 - Date: 2026-11-30
 - Amends: [0022](0022-native-installer.md) (decision 3: the screens; the *You* fields), [0023](0023-dual-boot-free-space-and-boot-look.md) (the *Where* choice gains encryption)
 

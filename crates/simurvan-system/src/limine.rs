@@ -118,6 +118,26 @@ pub struct Chain {
     pub comment: String,
 }
 
+impl Chain {
+    /// The GPT partition GUID its loader is on, lowercase: what ties a menu
+    /// entry to a partition lsblk lists.
+    #[must_use]
+    pub fn partuuid(&self) -> Option<String> {
+        let rest = self.path.strip_prefix("guid(")?;
+        let (uuid, _) = rest.split_once("):/")?;
+        Some(uuid.to_ascii_lowercase())
+    }
+    /// Whether this is Windows Boot Manager, by its loader's place on the
+    /// EFI partition (FAT ignores case), not by the menu's words: a loader
+    /// directory merely named `Windows` is not Windows.
+    #[must_use]
+    pub fn is_windows(&self) -> bool {
+        self.path
+            .to_ascii_lowercase()
+            .ends_with("/microsoft/boot/bootmgfw.efi")
+    }
+}
+
 /// The config Simurvan writes: its global options, Simurvan's entries, then
 /// the other systems found on the machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -765,12 +785,65 @@ fn loaders_on(dir: &Path, partuuid: &str) -> Vec<Chain> {
     out
 }
 
+/// What [`other_systems`] found: the other systems, and the EFI
+/// partitions it could not look into.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Others {
+    /// The systems found, then, in their partition's place, the menu
+    /// entries kept for a partition that could not be looked into.
+    pub chains: Vec<Chain>,
+    /// Each EFI partition that could not be looked into: the caller says
+    /// so (ADR 0062 decision 5).
+    pub unread: Vec<Unread>,
+}
+
+/// An EFI partition [`other_systems`] could not look into.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unread {
+    /// The device lsblk lists (`/dev/nvme0n1p1`).
+    pub device: String,
+    /// Why: mount's first line, or what lsblk shows instead of an EFI
+    /// partition with a vfat file system.
+    pub why: String,
+    /// What the menu says about each entry kept for it (`Windows`), since
+    /// the partition is still on the machine (ADR 0062 decision 6). Empty
+    /// when the menu had none: a system on it is in no menu.
+    pub kept: Vec<String>,
+}
+
+impl std::fmt::Display for Unread {
+    /// `<device> (<why>)`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.device, self.why)
+    }
+}
+
+/// Add `c` to `chains` unless an entry already boots the same loader; a
+/// title already taken gets `-2`, `-3`...
+fn push_chain(chains: &mut Vec<Chain>, mut c: Chain) {
+    if chains.iter().any(|x| x.path.eq_ignore_ascii_case(&c.path)) {
+        return;
+    }
+    let base = c.title.clone();
+    let mut n = 1;
+    while chains.iter().any(|x| x.title == c.title) {
+        n += 1;
+        c.title = format!("{base}-{n}");
+    }
+    chains.push(c);
+}
+
 /// Every other system on the machine (ADR 0023 decision 3): each EFI
 /// partition except Simurvan's own (`own_partuuid`) is looked into, where
 /// it is already mounted or else mounted read-only under `scratch` for the
 /// look and unmounted again; nothing on it is written. A partition that
-/// cannot be mounted is skipped (a damaged or foreign ESP never stops an
-/// install or a config write). Titles stay unique (`-2`, `-3`...).
+/// cannot be mounted never stops an install or a config write and is named
+/// in [`Others::unread`]. `menu` is the config's other systems as they are:
+/// the entries on a partition lsblk still lists but that cannot be looked
+/// into (it does not mount, or lsblk no longer reads it as an EFI
+/// partition with a vfat file system) are kept as they were, in its place
+/// (ADR 0062 decision 6); an entry whose partition lsblk no longer lists
+/// goes. Titles stay unique (`-2`, `-3`...) and no loader is listed twice.
 ///
 /// # Errors
 ///
@@ -779,7 +852,8 @@ pub fn other_systems<E: Exec>(
     m: &Machine<E>,
     own_partuuid: Option<&str>,
     scratch: &str,
-) -> Result<Vec<Chain>, Error> {
+    menu: &[Chain],
+) -> Result<Others, Error> {
     let out = m.exec.output(
         "lsblk",
         &[
@@ -802,6 +876,20 @@ pub fn other_systems<E: Exec>(
     };
     let own = own_partuuid.map(str::to_ascii_lowercase);
     let mut chains: Vec<Chain> = Vec::new();
+    let mut unread: Vec<Unread> = Vec::new();
+    // A partition that cannot be looked into keeps the entries the menu
+    // has on it, and is named with what the menu says about them.
+    let mut keep = |chains: &mut Vec<Chain>, device: String, why: String, uuid: &str| {
+        let on_it: Vec<&Chain> = menu
+            .iter()
+            .filter(|c| c.partuuid().as_deref() == Some(uuid))
+            .collect();
+        let kept = on_it.iter().map(|c| c.comment.clone()).collect();
+        for c in on_it {
+            push_chain(chains, c.clone());
+        }
+        unread.push(Unread { device, why, kept });
+    };
     for (i, d) in devs.iter().enumerate() {
         let is_esp = field(d, "parttype").is_some_and(|t| t.eq_ignore_ascii_case(ESP_TYPE));
         let (Some(path), Some(uuid)) = (
@@ -810,10 +898,25 @@ pub fn other_systems<E: Exec>(
         ) else {
             continue;
         };
-        if !is_esp
-            || own.as_deref() == Some(uuid.as_str())
-            || field(d, "fstype").as_deref() != Some("vfat")
-        {
+        if own.as_deref() == Some(uuid.as_str()) {
+            continue;
+        }
+        let fstype = field(d, "fstype");
+        if !is_esp || fstype.as_deref() != Some("vfat") {
+            // Not an EFI partition to look into. Said only when the menu
+            // boots a system from it: it was one, and still is on the
+            // machine (ADR 0062 decision 6).
+            if menu
+                .iter()
+                .any(|c| c.partuuid().as_deref() == Some(uuid.as_str()))
+            {
+                let why = match (is_esp, fstype) {
+                    (false, _) => "lsblk no longer shows it as an EFI partition".to_owned(),
+                    (true, None) => "lsblk sees no file system on it".to_owned(),
+                    (true, Some(t)) => format!("lsblk sees a {t} file system on it, not vfat"),
+                };
+                keep(&mut chains, path, why, &uuid);
+            }
             continue;
         }
         let mounted = d
@@ -829,32 +932,33 @@ pub fn other_systems<E: Exec>(
             (mp, false)
         } else {
             let d = format!("{scratch}/{i}");
-            if m.exec.output("mkdir", &["-p", &d]).is_err()
-                || m.exec
-                    .output(
-                        "mount",
-                        &["-t", "vfat", "-o", "ro,nosuid,nodev,noexec", &path, &d],
-                    )
-                    .is_err()
-            {
+            let mounted = m.exec.output("mkdir", &["-p", &d]).and_then(|_| {
+                m.exec.output(
+                    "mount",
+                    &["-t", "vfat", "-o", "ro,nosuid,nodev,noexec", &path, &d],
+                )
+            });
+            if let Err(e) = mounted {
+                let why = e.to_string();
+                let why = why
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("mount failed without a message")
+                    .trim()
+                    .to_owned();
+                keep(&mut chains, path, why, &uuid);
                 continue;
             }
             (d, true)
         };
-        for mut c in loaders_on(&m.path(&dir), &uuid) {
-            let base = c.title.clone();
-            let mut n = 1;
-            while chains.iter().any(|x| x.title == c.title) {
-                n += 1;
-                c.title = format!("{base}-{n}");
-            }
-            chains.push(c);
+        for c in loaders_on(&m.path(&dir), &uuid) {
+            push_chain(&mut chains, c);
         }
         if ours {
             let _ = m.exec.output("umount", &[&dir]);
         }
     }
-    Ok(chains)
+    Ok(Others { chains, unread })
 }
 
 /// Put Simurvan's wallpaper on the EFI partition when the package ships one
@@ -884,14 +988,17 @@ pub fn place_wallpaper<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
 /// Write the config again from what it is now (ADR 0023): the same
 /// Simurvan entries, Simurvan's look when its wallpaper is on the EFI
 /// partition, and the other systems found on the machine now (one added
-/// since the install shows up, one removed goes). Returns whether the
-/// config changed. `simurvan boot config` runs it.
+/// since the install shows up, one whose partition is gone goes, one whose
+/// partition is still there but cannot be looked into stays as it was:
+/// ADR 0062 decision 6). Returns whether the config changed, and the EFI
+/// partitions that could not be looked into ([`Others::unread`]).
+/// `simurvan boot config` runs it.
 ///
 /// # Errors
 ///
 /// Fails, leaving the config as it was, when it cannot be read or the new
 /// one does not check out.
-pub fn refresh_config<E: Exec>(m: &Machine<E>, scratch: &str) -> Result<bool, Error> {
+pub fn refresh_config<E: Exec>(m: &Machine<E>, scratch: &str) -> Result<Refresh, Error> {
     let now = read_config(m)?;
     let look = place_wallpaper(m)?;
     let own = m
@@ -900,7 +1007,7 @@ pub fn refresh_config<E: Exec>(m: &Machine<E>, scratch: &str) -> Result<bool, Er
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
-    let chains = other_systems(m, own.as_deref(), scratch)?;
+    let Others { chains, unread } = other_systems(m, own.as_deref(), scratch, &now.chains)?;
     let mut next = Config {
         timeout: 0,
         look,
@@ -911,11 +1018,20 @@ pub fn refresh_config<E: Exec>(m: &Machine<E>, scratch: &str) -> Result<bool, Er
     if !look {
         next.look = false;
     }
-    if next == now {
-        return Ok(false);
+    let changed = next != now;
+    if changed {
+        write_config(m, &next)?;
     }
-    write_config(m, &next)?;
-    Ok(true)
+    Ok(Refresh { changed, unread })
+}
+
+/// What [`refresh_config`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refresh {
+    /// Whether the config was written again.
+    pub changed: bool,
+    /// The EFI partitions that could not be looked into for other systems.
+    pub unread: Vec<Unread>,
 }
 
 /// The Boot Loader Interface variables, read and written in efivarfs.
@@ -2555,9 +2671,25 @@ mod tests {
                 "bad superblock",
             );
         let mm = m(t.path(), s);
-        let found = other_systems(&mm, Some("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"), "/tmp/s");
+        let found = other_systems(
+            &mm,
+            Some("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"),
+            "/tmp/s",
+            &[],
+        );
         assert!(mm.exec.done(), "{:?}", mm.exec.seen());
-        let found = found.unwrap_or_default();
+        let Others {
+            chains: found,
+            unread,
+        } = found.unwrap_or_default();
+        // The damaged ESP is named, with mount's words (ADR 0062 decision 5).
+        assert_eq!(unread.len(), 1, "{unread:?}");
+        assert!(
+            unread[0].to_string().starts_with("/dev/sdb1 (")
+                && unread[0].to_string().contains("bad superblock")
+                && unread[0].kept.is_empty(),
+            "{unread:?}"
+        );
         let titles: Vec<&str> = found.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(
             titles,
@@ -2573,6 +2705,15 @@ mod tests {
             "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/ubuntu/shimx64.efi"
         );
         assert!(found[2].path.ends_with("):/efi/fedora/grubx64.efi"));
+        // Only Windows Boot Manager is Windows (ADR 0062: the clock).
+        let windows: Vec<bool> = found.iter().map(Chain::is_windows).collect();
+        assert_eq!(windows, [true, false, false]);
+        let named_windows = Chain {
+            title: "other-windows".into(),
+            path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Windows/grubx64.efi".into(),
+            comment: "Windows".into(),
+        };
+        assert!(!named_windows.is_windows());
         // Every one of them is a config Simurvan would write.
         let c = standard(&files(), "quiet").with_chains(found);
         assert!(Config::parse(&c.render()).is_ok_and(|r| r == c));
@@ -2870,7 +3011,9 @@ mod tests {
             .out("umount /run/s/1", "");
         let mm = limine_machine(t.path(), s);
         let before = read_config(&mm).ok();
-        assert!(matches!(refresh_config(&mm, "/run/s"), Ok(false)));
+        assert!(
+            matches!(refresh_config(&mm, "/run/s"), Ok(Refresh { changed: false, unread }) if unread.is_empty())
+        );
         assert_eq!(read_config(&mm).ok(), before);
         let w = t.path().join("usr/share/simurvan/boot/limine.png");
         assert!(std::fs::create_dir_all(w.parent().unwrap_or(t.path())).is_ok());
@@ -2878,7 +3021,9 @@ mod tests {
         let bm = t.path().join("run/s/1/EFI/Microsoft/Boot/bootmgfw.efi");
         assert!(std::fs::create_dir_all(bm.parent().unwrap_or(t.path())).is_ok());
         assert!(std::fs::write(&bm, "efi").is_ok());
-        assert!(matches!(refresh_config(&mm, "/run/s"), Ok(true)));
+        assert!(
+            matches!(refresh_config(&mm, "/run/s"), Ok(Refresh { changed: true, unread }) if unread.is_empty())
+        );
         assert!(mm.exec.done(), "{:?}", mm.exec.seen());
         let after = read_config(&mm).unwrap_or_else(|_| standard(&files(), ""));
         assert!(after.look);
@@ -2888,6 +3033,221 @@ mod tests {
         assert_eq!(
             std::fs::read(t.path().join("boot").join(WALLPAPER)).ok(),
             Some(b"png".to_vec())
+        );
+    }
+
+    /// ADR 0062 decision 5: an EFI partition `simurvan boot config` could
+    /// not mount is left out of the menu as before, and named to the caller.
+    #[test]
+    fn refresh_names_an_efi_partition_it_could_not_look_into() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let lsblk = r#"{"blockdevices":[{"path":"/dev/vda1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","fstype":"vfat","mountpoints":["/boot"]},
+            {"path":"/dev/vdb1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f","fstype":"vfat","mountpoints":[null]}]}"#;
+        let s = Script::default()
+            .out(
+                "findmnt -n -o PARTUUID /boot",
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n",
+            )
+            .out(
+                "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
+                lsblk,
+            )
+            .out("mkdir -p /run/s/1", "")
+            .fail(
+                "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /run/s/1",
+                "mount: /run/s/1: can't read superblock on /dev/vdb1.",
+            );
+        let mm = limine_machine(t.path(), s);
+        let r = refresh_config(&mm, "/run/s");
+        assert!(mm.exec.done(), "{:?}", mm.exec.seen());
+        assert!(
+            matches!(&r, Ok(Refresh { changed: false, unread })
+                if unread.len() == 1
+                    && unread[0].to_string().starts_with("/dev/vdb1 (")
+                    && unread[0].to_string().contains("can't read superblock")
+                    && unread[0].kept.is_empty()),
+            "{r:?}"
+        );
+        assert!(read_config(&mm).is_ok_and(|c| c.chains.is_empty()));
+    }
+
+    /// The menu `simurvan boot config` starts from: Simurvan's entries,
+    /// Windows on 0f6a1d7c-... and a Fedora on a second disk (33333333-...).
+    fn limine_machine_with_others(t: &Path, s: Script) -> Machine<Script> {
+        let mm = limine_machine(t, s);
+        let fedora = Chain {
+            title: "other-fedora".into(),
+            path: "guid(33333333-2222-3333-4444-555555555555):/EFI/fedora/shimx64.efi".into(),
+            comment: "fedora".into(),
+        };
+        assert!(
+            write_config(
+                &mm,
+                &standard(&files(), "root=UUID=x rw quiet").with_chains(vec![windows(), fedora])
+            )
+            .is_ok()
+        );
+        mm
+    }
+    const OWN_ESP: &str = r#"{"path":"/dev/vda1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","fstype":"vfat","mountpoints":["/boot"]}"#;
+
+    /// Saman's decision (2026-12-07, ADR 0062 decision 6): Windows' EFI
+    /// partition is still on the machine but cannot be mounted. Its menu
+    /// entry stays, once, and the partition is named; the Fedora whose
+    /// partition is gone from lsblk goes.
+    #[test]
+    fn an_efi_partition_that_is_present_but_unreadable_keeps_its_entry() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let lsblk = format!(
+            r#"{{"blockdevices":[{OWN_ESP},
+            {{"path":"/dev/vdb1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"0F6A1D7C-2B3E-4C5D-8E9F-0A1B2C3D4E5F","fstype":"vfat","mountpoints":[null]}}]}}"#
+        );
+        let s = Script::default()
+            .out(
+                "findmnt -n -o PARTUUID /boot",
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n",
+            )
+            .out(
+                "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
+                &lsblk,
+            )
+            .out("mkdir -p /run/s/1", "")
+            .fail(
+                "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /run/s/1",
+                "mount: /run/s/1: can't read superblock on /dev/vdb1.",
+            );
+        let mm = limine_machine_with_others(t.path(), s);
+        let r = refresh_config(&mm, "/run/s");
+        assert!(mm.exec.done(), "{:?}", mm.exec.seen());
+        assert!(
+            matches!(&r, Ok(Refresh { changed: true, unread, .. })
+                if unread.len() == 1
+                    && unread[0].to_string().starts_with("/dev/vdb1 (")
+                    && unread[0].to_string().contains("can't read superblock")
+                    && unread[0].kept == vec!["Windows".to_owned()]),
+            "{r:?}"
+        );
+        let after = read_config(&mm);
+        assert!(
+            after
+                .as_ref()
+                .is_ok_and(|c| c.chains == vec![windows()] && c.timeout == TIMEOUT_WITH_OTHERS),
+            "{after:?}"
+        );
+    }
+
+    /// The same when lsblk still lists the partition by its GUID but no
+    /// longer sees a vfat file system on it (a damaged boot sector): the
+    /// entry stays and the partition is named.
+    #[test]
+    fn a_present_partition_lsblk_no_longer_reads_as_vfat_keeps_its_entry() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let lsblk = format!(
+            r#"{{"blockdevices":[{OWN_ESP},
+            {{"path":"/dev/vdb1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f","fstype":null,"mountpoints":[null]}},
+            {{"path":"/dev/vdc1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"33333333-2222-3333-4444-555555555555","fstype":null,"mountpoints":[null]}}]}}"#
+        );
+        let s = Script::default()
+            .out(
+                "findmnt -n -o PARTUUID /boot",
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n",
+            )
+            .out(
+                "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
+                &lsblk,
+            );
+        let mm = limine_machine_with_others(t.path(), s);
+        let before = read_config(&mm).ok();
+        let r = refresh_config(&mm, "/run/s");
+        assert!(mm.exec.done(), "{:?}", mm.exec.seen());
+        assert!(
+            matches!(&r, Ok(Refresh { changed: false, unread, .. })
+                if unread.len() == 2
+                    && unread[0].to_string()
+                        == "/dev/vdb1 (lsblk sees no file system on it)"
+                    && unread[0].kept == vec!["Windows".to_owned()]
+                    && unread[1].kept == vec!["fedora".to_owned()]),
+            "{r:?}"
+        );
+        assert_eq!(read_config(&mm).ok(), before);
+    }
+
+    /// A partition that is gone from lsblk takes its entry with it, as
+    /// before: no warning, since there is nothing left to look into.
+    #[test]
+    fn an_efi_partition_that_is_gone_drops_its_entry() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let lsblk = format!(r#"{{"blockdevices":[{OWN_ESP}]}}"#);
+        let s = Script::default()
+            .out(
+                "findmnt -n -o PARTUUID /boot",
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n",
+            )
+            .out(
+                "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
+                &lsblk,
+            );
+        let mm = limine_machine_with_others(t.path(), s);
+        let r = refresh_config(&mm, "/run/s");
+        assert!(mm.exec.done(), "{:?}", mm.exec.seen());
+        assert!(
+            matches!(&r, Ok(Refresh { changed: true, unread, .. }) if unread.is_empty()),
+            "{r:?}"
+        );
+        let after = read_config(&mm);
+        assert!(
+            after
+                .as_ref()
+                .is_ok_and(|c| c.chains.is_empty() && c.timeout == 0),
+            "{after:?}"
+        );
+    }
+
+    /// A partition that can be looked into is read afresh, as before: what
+    /// is on it now replaces its old entries (Windows removed, Ubuntu
+    /// added); nothing old is kept beside it.
+    #[test]
+    fn a_readable_efi_partition_is_read_afresh_and_nothing_old_is_kept() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let lsblk = format!(
+            r#"{{"blockdevices":[{OWN_ESP},
+            {{"path":"/dev/vdb1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f","fstype":"vfat","mountpoints":[null]}}]}}"#
+        );
+        let s = Script::default()
+            .out(
+                "findmnt -n -o PARTUUID /boot",
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n",
+            )
+            .out(
+                "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
+                &lsblk,
+            )
+            .out("mkdir -p /run/s/1", "")
+            .out(
+                "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /run/s/1",
+                "",
+            )
+            .out("umount /run/s/1", "");
+        let mm = limine_machine_with_others(t.path(), s);
+        let shim = t.path().join("run/s/1/EFI/ubuntu/shimx64.efi");
+        assert!(std::fs::create_dir_all(shim.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::write(&shim, "efi").is_ok());
+        let r = refresh_config(&mm, "/run/s");
+        assert!(mm.exec.done(), "{:?}", mm.exec.seen());
+        assert!(
+            matches!(&r, Ok(Refresh { changed: true, unread, .. }) if unread.is_empty()),
+            "{r:?}"
+        );
+        let after = read_config(&mm);
+        assert!(
+            after.as_ref().is_ok_and(|c| c.chains
+                == vec![Chain {
+                    title: "other-ubuntu".into(),
+                    path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/ubuntu/shimx64.efi"
+                        .into(),
+                    comment: "ubuntu".into(),
+                }]),
+            "{after:?}"
         );
     }
 
