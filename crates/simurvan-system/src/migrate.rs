@@ -288,6 +288,33 @@ fn copy_verified(from: &Path, to: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Install the snapshot's limine, the version it pins, before
+/// [`to_limine`] (which refuses any other version): its databases first (a
+/// fresh install keeps none), from the repositories this machine already
+/// uses. Those databases may be newer than what is installed (the snapshot
+/// moved since the last `simurvan update`): installing limine against them
+/// would be a partial upgrade, so it is refused then, as `simurvan update
+/// --add` refuses it.
+///
+/// # Errors
+///
+/// Fails when the databases cannot be synced or pacman cannot install
+/// limine; refuses (`Busy`) when an installed package has an upgrade.
+pub fn install_limine<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    crate::update::sync_for(m, &["limine".to_owned()])?;
+    let code = m
+        .exec
+        .live("pacman", &["-S", "--needed", "--noconfirm", "limine"])?;
+    if code != 0 {
+        return Err(Error::Failed {
+            program: "pacman".into(),
+            code: Some(code),
+            stderr: "could not install limine".into(),
+        });
+    }
+    Ok(())
+}
+
 /// What [`to_limine`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moved {
@@ -612,6 +639,41 @@ mod tests {
     use super::*;
     use crate::fake::Script;
     use std::path::PathBuf;
+
+    #[test]
+    fn limine_is_not_installed_over_databases_newer_than_the_installed_set() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = mm(
+            t.path(),
+            Script::default()
+                .code("pacman -Sy", 0)
+                .out("pacman -Qqu", "glibc\nmesa\n"),
+        );
+        let r = install_limine(&m);
+        let seen = m.exec.seen();
+        assert!(
+            !seen.iter().any(|c| c.starts_with("pacman -S ")),
+            "a partial upgrade ran: {seen:?}"
+        );
+        assert!(
+            matches!(&r, Err(Error::Busy(s)) if s.contains("glibc mesa") && s.contains("simurvan update")),
+            "{r:?}"
+        );
+    }
+
+    #[test]
+    fn limine_is_installed_when_nothing_installed_is_behind() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = mm(
+            t.path(),
+            Script::default()
+                .code("pacman -Sy", 0)
+                .code("pacman -Qqu", 1)
+                .code("pacman -S --needed --noconfirm limine", 0),
+        );
+        assert!(install_limine(&m).is_ok(), "{:?}", m.exec.seen());
+        assert!(m.exec.done());
+    }
 
     const LISTING_SD: &str = "BootCurrent: 0001\nTimeout: 0 seconds\nBootOrder: 0001,0000,0002\nBoot0000* UiApp\tFvVol(7cb8bdc9)/FvFile(462caa21)\nBoot0001* Linux Boot Manager\tHD(1,GPT,abc,0x800,0x200000)/\\EFI\\systemd\\systemd-bootx64.efi\nBoot0002* UEFI Misc Device\tPciRoot(0x0)\n";
     const LISTING_BOTH: &str = "BootCurrent: 0001\nBootOrder: 0003,0001,0000,0002\nBoot0000* UiApp\nBoot0001* Linux Boot Manager\tHD(1)/\\EFI\\systemd\\systemd-bootx64.efi\nBoot0002* UEFI Misc Device\nBoot0003* Simurvan\tHD(1)/\\EFI\\simurvan\\BOOTX64.EFI\n";

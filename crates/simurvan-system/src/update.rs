@@ -431,7 +431,7 @@ fn targets(add: &[String]) -> Vec<&str> {
 ///
 /// Fails when the databases cannot be synced, or when an installed package
 /// has an upgrade and packages were named to add; nothing is changed then.
-fn sync_for<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
+pub(crate) fn sync_for<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
     if add.is_empty() {
         return sync_databases(m);
     }

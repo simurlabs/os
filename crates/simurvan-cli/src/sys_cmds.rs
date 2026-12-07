@@ -436,31 +436,10 @@ pub fn boot_migrate(back: bool) -> ExitCode {
             Err(e) => fail(&e),
         };
     }
-    // The snapshot's limine, the version it pins: its databases first (a
-    // fresh install keeps none), from the repositories this machine already
-    // uses, which serve that snapshot and nothing newer; to_limine refuses
-    // any other version.
     if simurvan_system::limine::installed_limine_package(&m).is_none() {
         println!("Installing limine from this machine's snapshot");
-        let run = |args: &[&str]| {
-            std::process::Command::new("pacman")
-                .args(args)
-                .status()
-                .is_ok_and(|s| s.success())
-        };
-        let synced = (0..3).any(|i| {
-            if i > 0 {
-                std::thread::sleep(std::time::Duration::from_secs(5));
-            }
-            run(&["-Sy", "--noconfirm"])
-        });
-        if !synced {
-            return fail(&Error::Invalid(
-                "pacman could not read the package databases (network?)".into(),
-            ));
-        }
-        if !run(&["-S", "--needed", "--noconfirm", "limine"]) {
-            return fail(&Error::Invalid("pacman could not install limine".into()));
+        if let Err(e) = migrate::install_limine(&m) {
+            return fail(&e);
         }
     }
     match migrate::to_limine(&m) {
