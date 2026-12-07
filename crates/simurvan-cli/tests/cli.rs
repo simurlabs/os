@@ -13,6 +13,50 @@ fn code(o: &Output) -> i32 {
     o.status.code().expect("exit code")
 }
 
+/// Under sudo (HOME is root's), `config path` and `config check` name the
+/// invoking person's system.toml, as `simurvan doctor` does; `config init`
+/// keeps HOME's, so it never leaves a root-owned file in their home.
+#[test]
+fn under_sudo_config_path_and_check_follow_the_invoking_user() {
+    let passwd = std::fs::read_to_string("/etc/passwd").expect("passwd");
+    // Any account other than root with an absolute home: only its path is
+    // printed, nothing is read from or written to it.
+    let (user, home) = passwd
+        .lines()
+        .find_map(|l| {
+            let f: Vec<&str> = l.split(':').collect();
+            (f.len() >= 7 && f[0] != "root" && f[5].starts_with('/'))
+                .then(|| (f[0].to_owned(), f[5].to_owned()))
+        })
+        .expect("an account besides root");
+    let theirs = std::path::Path::new(&home).join(".config/simurvan/system.toml");
+    let t = tempfile::tempdir().expect("tmp");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(args)
+            .env("HOME", t.path())
+            .env_remove("XDG_CONFIG_HOME")
+            .env("SUDO_USER", &user)
+            .output()
+            .expect("run simurvan")
+    };
+    let o = run(&["config", "path"]);
+    assert_eq!(code(&o), 0, "{o:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        format!("{}\n", theirs.display())
+    );
+    let o = run(&["config", "check"]);
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains(&theirs.display().to_string())
+            || String::from_utf8_lossy(&o.stdout).contains(&theirs.display().to_string()),
+        "{o:?}"
+    );
+    let o = run(&["config", "init"]);
+    assert_eq!(code(&o), 0, "{o:?}");
+    assert!(t.path().join(".config/simurvan/system.toml").is_file());
+}
+
 #[test]
 fn init_then_check_succeeds() {
     let t = tempfile::tempdir().expect("tmp");

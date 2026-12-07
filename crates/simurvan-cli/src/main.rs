@@ -315,11 +315,21 @@ fn main() -> ExitCode {
     match cli.command {
         Command::Doctor => doctor(),
         Command::Config(c) => match c {
-            ConfigCmd::Path { file } => with_path(file, |p| {
+            // Reading names the person's own file, also under sudo (where
+            // HOME is root's), as doctor does; init writes, and as root it
+            // would leave a root-owned file in their home, so it keeps
+            // HOME's.
+            ConfigCmd::Path { file } => with_path(file, simurvan_config::caller_path, |p| {
                 emit(&format!("{}\n", p.display())).map_or_else(|c| c, |()| ExitCode::SUCCESS)
             }),
-            ConfigCmd::Check { file } => with_path(file, |p| config_check(&p)),
-            ConfigCmd::Init { file, force } => with_path(file, |p| config_init(&p, force)),
+            ConfigCmd::Check { file } => {
+                with_path(file, simurvan_config::caller_path, |p| config_check(&p))
+            }
+            ConfigCmd::Init { file, force } => {
+                with_path(file, simurvan_config::default_path, |p| {
+                    config_init(&p, force)
+                })
+            }
         },
         Command::Theme(t) => match t {
             ThemeCmd::List => theme_list(),
@@ -748,8 +758,12 @@ fn lines<T: std::fmt::Display>(items: impl IntoIterator<Item = T>) -> String {
     text
 }
 
-fn with_path(file: Option<PathBuf>, f: impl FnOnce(PathBuf) -> ExitCode) -> ExitCode {
-    if let Some(p) = file.or_else(simurvan_config::default_path) {
+fn with_path(
+    file: Option<PathBuf>,
+    default: fn() -> Option<PathBuf>,
+    f: impl FnOnce(PathBuf) -> ExitCode,
+) -> ExitCode {
+    if let Some(p) = file.or_else(default) {
         f(p)
     } else {
         eprintln!("error: cannot find a config location; set $HOME or pass --file");

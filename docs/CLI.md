@@ -14,9 +14,9 @@
 | Command | Since | Changes the system? |
 |---|---|---|
 | `simurvan doctor` | 0.0.1 | never |
-| `simurvan config path [--file F]` | 0.0.1 | never |
-| `simurvan config check [--file F]` | 0.0.1 | never |
-| `simurvan config init [--file F] [--force]` | 0.0.1 | writes the config file only; atomic; `--force` keeps `.bak` |
+| `simurvan config path [--file F]` | 0.0.1 | never; under `sudo`, the invoking user's file (`SUDO_USER`), as `doctor` |
+| `simurvan config check [--file F]` | 0.0.1 | never; under `sudo`, the invoking user's file (`SUDO_USER`), as `doctor` |
+| `simurvan config init [--file F] [--force]` | 0.0.1 | writes the config file only; atomic; `--force` keeps `.bak`; `$HOME`'s file, also under `sudo` (never a root-owned file in someone's home) |
 | `simurvan theme list` | Unreleased | never |
 | `simurvan theme check` | Unreleased | never; exit 1 if a built-in theme fails WCAG AA |
 | `simurvan theme render <hyprland\|foot\|fuzzel\|mako\|hyprlock\|quickshell> [--theme T] [--output F]` | Unreleased | writes F only; atomic, no backup (generated file); without `--theme`, `appearance.theme` from system.toml (ADR 0064) |
