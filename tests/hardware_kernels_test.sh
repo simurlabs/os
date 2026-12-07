@@ -25,6 +25,9 @@
 #   recipe's version); verify.sh refuses every way a build can come out
 #   wrong (here on stand-in packages); build-packages.sh builds each alone
 #   with exactly its signers' keys;
+# - the Packages workflow builds them only when their versions are not
+#   published, outside the publish lock, checks them, publishes them
+#   inside it and mirrors them, and its audit holds them to their recipes.
 #
 # Needs bash, coreutils, git, awk, sed, tar with zstd, gpg.
 set -uo pipefail
@@ -362,6 +365,23 @@ done
 check "the keys are exactly the recipes' validpgpkeys" test \
     "$(for f in "$ROOT"/packaging/hardware-kernels/keys/*.asc; do basename -- "$f" .asc; done | sort | tr '\n' ' ')" = \
     "$(var "$ROOT/packaging/linux-t2" validpgpkeys | sort | tr '\n' ' ')"
+
+# The Packages workflow: planned, built outside the publish lock (one
+# runner each), checked, published inside the lock, mirrored, audited.
+WF=$ROOT/.github/workflows/packages.yml
+job() { awk -v j="  $1:" '$0 == j { on = 1; print; next } on && /^  [a-z0-9-]+:$/ { exit } on' "$WF"; }
+has() { job "$1" | grep -qF -- "$2"; }
+check "the plan asks which versions testing lacks" has hardware-kernels-plan 'bash packaging/hardware-kernels/plan.sh testing'
+check "the build runs only when there is one to build" has hardware-kernels-build "if: needs.hardware-kernels-plan.outputs.build != ''"
+check "one runner per kernel, from the plan" has hardware-kernels-build 'kernel: ${{ fromJSON(needs.hardware-kernels-plan.outputs.matrix) }}'
+check "the build makes it through build-packages.sh" has hardware-kernels-build 'build-packages.sh out --only "$KERNEL"'
+check "and checks what it made" has hardware-kernels-build 'hardware-kernels/verify.sh "$KERNEL" out/*.pkg.tar.zst'
+check "the build holds no publish lock" fails has hardware-kernels-build 'group: packages-publish'
+check "the publish takes the publish lock" has hardware-kernels-publish 'group: packages-publish'
+check "publishes to testing" has hardware-kernels-publish 'publish-github.sh testing out/*.pkg.tar.zst'
+check "and mirrors to Codeberg" has hardware-kernels-publish 'mirror-sync.sh testing'
+check "the audit waits for it" has audit 'needs: [publish, nonfree, hardware-kernels-publish]'
+check "the audit holds both kernels and their headers to their recipes" grep -q 'linux-t2 linux-t2-headers linux-surface linux-surface-headers' "$ROOT/packaging/repo-audit.sh"
 
 printf 'hardware kernels: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))
