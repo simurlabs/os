@@ -52,10 +52,11 @@ subsystem_device = 0x1802
 
 [expect]
 doctor = """
-[ ok ] hardware       the hardware plan is on this machine: 3 rows in effect
+[warn] hardware       the hardware plan is on this machine: 3 rows in effect; part of this machine does not work: apple-t2
                       intel-microcode (cpu GenuineIntel): applied: intel-ucode
                       intel-thermald (battery, cpu GenuineIntel family 6 model 158): applied: thermald; service thermald.service
-                      apple-t2 (pci 0000:00:05.0 [106b:1801], pci 0000:00:05.1 [106b:1802]): nothing to install; this Mac's T2 chip needs a kernel Simurvan does not ship: the internal keyboard, trackpad and sound will not work (ADR 0042 H4)
+                      apple-t2 (pci 0000:00:05.0 [106b:1801], pci 0000:00:05.1 [106b:1802]): nothing to install; this Mac's T2 chip needs a kernel Simurvan does not ship: the internal keyboard, trackpad and sound will not work (ADR 0042 H4); what works instead: a USB keyboard and mouse, and a USB headset or speaker
+                      -> what works instead: a USB keyboard and mouse, and a USB headset or speaker
 """
 
 [[expect.row]]

@@ -245,9 +245,18 @@ fn later_state(host: &Host, waiting: &[String]) -> Later {
     }
 }
 
+/// What the table this simurvan carries says of a row that the record
+/// does not keep: its note, and what works instead when the note says
+/// part of the machine does not work (ADR 0068).
+#[derive(Debug, Clone, Default)]
+struct Note {
+    note: Option<String>,
+    warn: Option<String>,
+}
+
 /// A row's line: its id, the evidence that made it fire, and where it
 /// stands; for a row that failed or waits, what clears it.
-fn line(row: &Row, standing: &Standing, note: Option<&str>, later: Option<&Later>) -> String {
+fn line(row: &Row, standing: &Standing, note: &Note, later: Option<&Later>) -> String {
     let mut s = row.id.clone();
     if !row.because.is_empty() {
         let _ = write!(s, " ({})", row.because.join(", "));
@@ -259,8 +268,11 @@ fn line(row: &Row, standing: &Standing, note: Option<&str>, later: Option<&Later
         }
         Standing::Noted => {
             s.push_str(": nothing to install");
-            if let Some(n) = note {
+            if let Some(n) = &note.note {
                 let _ = write!(s, "; {n}");
+            }
+            if let Some(w) = &note.warn {
+                let _ = write!(s, "; what works instead: {w}");
             }
         }
         Standing::AppliedLater => {
@@ -340,16 +352,24 @@ pub(crate) fn check(host: &Host) -> CheckResult {
     // A row's note, from the table this simurvan carries (the one that
     // made the plan, ADR 0042 decision 2).
     let table = Table::embedded().ok();
-    let note = |id: &str| {
-        table
-            .as_ref()
-            .and_then(|t| t.rows.iter().find(|r| r.id == id))
-            .and_then(|r| r.note.clone())
-    };
+    let notes: Vec<Note> = rows
+        .iter()
+        .map(|r| {
+            table
+                .as_ref()
+                .and_then(|t| t.rows.iter().find(|t| t.id == r.id))
+                .map(|t| Note {
+                    note: t.note.clone(),
+                    warn: t.warn.clone(),
+                })
+                .unwrap_or_default()
+        })
+        .collect();
     let mut details: Vec<String> = rows
         .iter()
         .zip(&standings)
-        .map(|(r, s)| line(r, s, note(&r.id).as_deref(), later.as_ref()))
+        .zip(&notes)
+        .map(|((r, s), n)| line(r, s, n, later.as_ref()))
         .collect();
     details.extend(
         strs(&v["fallback"])
@@ -368,14 +388,22 @@ pub(crate) fn check(host: &Host) -> CheckResult {
     if let Some(l) = later {
         return warn(ID, format!("{}{tail}", l.summary), l.action).with_details(details);
     }
-    settled(&rows, &standings, &tail, !kept.is_empty()).with_details(details)
+    settled(&rows, &standings, &notes, &tail, !kept.is_empty()).with_details(details)
 }
 
 /// The check when nothing waits for the later path: a row that failed and
 /// no later path brings (each row's line says what clears it; the hint
-/// says it when it is one thing), else the plan is whole. `tail` and
-/// `kept`: the record was made again at boot (ADR 0067).
-fn settled(rows: &[Row], standings: &[Standing], tail: &str, kept: bool) -> CheckResult {
+/// says it when it is one thing), else the plan is whole, and a warning
+/// when a row's note says part of the machine does not work (the hint
+/// says what works instead). `tail` and `kept`: the record was made again
+/// at boot (ADR 0067).
+fn settled(
+    rows: &[Row],
+    standings: &[Standing],
+    notes: &[Note],
+    tail: &str,
+    kept: bool,
+) -> CheckResult {
     let failed: Vec<(&Row, &[String])> = rows
         .iter()
         .zip(standings)
@@ -410,6 +438,30 @@ fn settled(rows: &[Row], standings: &[Standing], tail: &str, kept: bool) -> Chec
         1 => "the hardware plan is on this machine: 1 row in effect".to_owned(),
         n => format!("the hardware plan is on this machine: {n} rows in effect"),
     };
+    let broken: Vec<(&Row, &str)> = rows
+        .iter()
+        .zip(standings)
+        .zip(notes)
+        .filter_map(|((r, s), n)| match (s, &n.warn) {
+            (Standing::Noted, Some(w)) => Some((r, w.as_str())),
+            _ => None,
+        })
+        .collect();
+    if !broken.is_empty() {
+        let ids: Vec<&str> = broken.iter().map(|(r, _)| r.id.as_str()).collect();
+        let hint = match broken.as_slice() {
+            [(_, w)] => format!("what works instead: {w}"),
+            _ => "each row's line above says what works instead".to_owned(),
+        };
+        return warn(
+            ID,
+            format!(
+                "{whole}; part of this machine does not work: {}{tail}",
+                ids.join(", ")
+            ),
+            hint,
+        );
+    }
     if kept {
         return warn(
             ID,
@@ -510,8 +562,8 @@ mod tests {
     fn each_row_in_effect_is_named_with_its_evidence_and_what_it_gives() {
         let rec = r#"{"format":4,"rows":[
           {"row":"intel-microcode","because":["cpu GenuineIntel"],"status":"applied","later":false,"packages":["intel-ucode"],"nonfree":[]},
-          {"row":"intel-thermald","because":["battery","cpu GenuineIntel family 6 model 158"],"status":"applied","later":false,"packages":["thermald"],"nonfree":[],"services":["thermald.service"]},
-          {"row":"apple-t2","because":["pci 0000:00:05.0 [106b:1801]","pci 0000:00:05.1 [106b:1802]"],"status":"applied","later":false,"packages":[],"nonfree":[]}]}"#;
+          {"row":"intel-thermald","because":["battery","cpu GenuineIntel family 6 model 170"],"status":"applied","later":false,"packages":["thermald"],"nonfree":[],"services":["thermald.service"]},
+          {"row":"intel-npu","because":["pci 0000:00:0b.0 [8086:7d1d]"],"status":"applied","later":false,"packages":[],"nonfree":[]}]}"#;
         let (_t, h) = host(Some(rec), None, &["intel-ucode", "thermald"], false);
         let r = check(&h);
         assert_eq!(r.status, Status::Pass, "{r:?}");
@@ -520,9 +572,66 @@ mod tests {
             [
                 "[ ok ] hardware       the hardware plan is on this machine: 3 rows in effect",
                 "                      intel-microcode (cpu GenuineIntel): applied: intel-ucode",
-                "                      intel-thermald (battery, cpu GenuineIntel family 6 model 158): applied: thermald; service thermald.service",
-                "                      apple-t2 (pci 0000:00:05.0 [106b:1801], pci 0000:00:05.1 [106b:1802]): nothing to install; this Mac's T2 chip needs a kernel Simurvan does not ship: the internal keyboard, trackpad and sound will not work (ADR 0042 H4)",
+                "                      intel-thermald (battery, cpu GenuineIntel family 6 model 170): applied: thermald; service thermald.service",
+                "                      intel-npu (pci 0000:00:0b.0 [8086:7d1d]): nothing to install; the NPU works with the kernel's driver; programs reach it through Intel's Level Zero NPU driver, which is not installed by default (it brings OpenCV, about 130 MB): `sudo pacman -S intel-npu-driver` (and openvino-intel-npu-plugin for OpenVINO)",
             ]
+        );
+    }
+
+    /// ADR 0068 (decided 2026-12-07): a row whose note says part of the
+    /// machine does not work is not a pass. Doctor warns, with the note
+    /// on the row's line and what works instead (the table's `warn`) as
+    /// the line's end and the check's hint.
+    #[test]
+    fn a_note_that_says_hardware_does_not_work_is_a_warning_with_what_works_instead() {
+        let rec = r#"{"format":4,"rows":[
+          {"row":"intel-microcode","because":["cpu GenuineIntel"],"status":"applied","later":false,"packages":["intel-ucode"],"nonfree":[]},
+          {"row":"apple-t2","because":["pci 0000:00:05.0 [106b:1801]","pci 0000:00:05.1 [106b:1802]"],"status":"applied","later":false,"packages":[],"nonfree":[]}]}"#;
+        let (_t, h) = host(Some(rec), None, &["intel-ucode"], false);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert_eq!(
+            printed(&r),
+            [
+                "[warn] hardware       the hardware plan is on this machine: 2 rows in effect; part of this machine does not work: apple-t2",
+                "                      intel-microcode (cpu GenuineIntel): applied: intel-ucode",
+                "                      apple-t2 (pci 0000:00:05.0 [106b:1801], pci 0000:00:05.1 [106b:1802]): nothing to install; this Mac's T2 chip needs a kernel Simurvan does not ship: the internal keyboard, trackpad and sound will not work (ADR 0042 H4); what works instead: a USB keyboard and mouse, and a USB headset or speaker",
+                "                      -> what works instead: a USB keyboard and mouse, and a USB headset or speaker",
+            ]
+        );
+        // Two such rows: each line says its own; the hint points there.
+        let rec = r#"{"format":4,"rows":[
+          {"row":"microsoft-surface","because":["dmi sys_vendor=Microsoft Corporation","dmi product_name=Surface Pro 6"],"status":"applied","later":false,"packages":[],"nonfree":[]},
+          {"row":"apple-t2","because":["pci 0000:00:05.0 [106b:1801]"],"status":"applied","later":false,"packages":[],"nonfree":[]}]}"#;
+        let (_t, h) = host(Some(rec), None, &[], false);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert_eq!(
+            r.summary,
+            "the hardware plan is on this machine: 2 rows in effect; part of this machine does not work: microsoft-surface, apple-t2"
+        );
+        assert_eq!(r.hint, "each row's line above says what works instead");
+        assert!(
+            r.details[0].ends_with(
+                "; what works instead: the Type Cover's keyboard and touchpad, or a USB mouse"
+            ),
+            "{r:?}"
+        );
+        // A row that fails says that first; the note's line still says
+        // what works instead.
+        let rec = r#"{"format":4,"rows":[
+          {"row":"intel-microcode","because":["cpu GenuineIntel"],"status":"applied","later":false,"packages":["intel-ucode"],"nonfree":[]},
+          {"row":"apple-t2","because":["pci 0000:00:05.0 [106b:1801]"],"status":"applied","later":false,"packages":[],"nonfree":[]}]}"#;
+        let (_t, h) = host(Some(rec), None, &[], false);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert!(
+            r.summary.starts_with("intel-microcode is not applied"),
+            "{r:?}"
+        );
+        assert!(
+            r.details[1].contains("; what works instead: a USB keyboard"),
+            "{r:?}"
         );
     }
 

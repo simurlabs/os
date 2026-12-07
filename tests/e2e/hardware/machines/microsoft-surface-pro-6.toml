@@ -51,7 +51,7 @@ doctor = """
                       intel-microcode (cpu GenuineIntel): applied: intel-ucode
                       intel-thermald (battery, cpu GenuineIntel family 6 model 142): applied: thermald; service thermald.service
                       marvell-wifi (pci 0000:00:05.0 [11ab:2b38]): waiting: linux-firmware-marvell left for the first boot with a network, linux-firmware-marvell not in this medium's driver cache (it lacks linux-firmware-marvell); to clear it: connect a network cable, or share a phone's internet over USB: it installs on its own
-                      microsoft-surface (dmi sys_vendor=Microsoft Corporation, dmi product_name=Surface Pro 6): nothing to install; the Surface's touch screen and pen are not supported yet (ADR 0042 H4); its keyboard's modules are read from sysfs like any keyboard's (ADR 0033)
+                      microsoft-surface (dmi sys_vendor=Microsoft Corporation, dmi product_name=Surface Pro 6): nothing to install; the Surface's touch screen and pen are not supported yet (ADR 0042 H4); its keyboard's modules are read from sysfs like any keyboard's (ADR 0033); what works instead: the Type Cover's keyboard and touchpad, or a USB mouse
                       -> connect a network cable, or share a phone's internet over USB: it installs on its own
 """
 
