@@ -1,0 +1,23 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0003 "Simurvan" from HD(5,GPT,C0687252-FF77-4196-9FF0-FAD2B3A52D4C,0x104A800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0003 "Simurvan" from HD(5,GPT,C0687252-FF77-4196-9FF0-FAD2B3A52D4C,0x104A800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: dual-boot stage 1
+E2E: PASS the root is the LUKS2 container, opened with the passphrase at boot
+E2E: PASS a Russian keyboard: console ru, login screen and desktop us,ru,ir (Latin first)
+E2E: PASS the passphrase was typed on a virtio-only keyboard: virtio_input is in the initramfs (input devices: Power Button;QEMU Virtio Keyboard;PC Speaker;)
+E2E: PASS the passphrase was asked on the boot screen (Plymouth's agent), never on the text console
+E2E: E2E-HANDOFF-HOPS retain=yes closefb=yes vt_graphics=yes same_vt=yes adopt=no leave=no
+E2E: E2E-GREETER-READY
+E2E: E2E-DESKTOP-SHOWN
+E2E: PASS the Latin password logs in at the login screen of a Russian-keyboard machine
+E2E: PASS TRIM passes through LUKS (/: 17.5 GiB (18804711424 bytes) trimmed); header flags: allow-discards 
+E2E: PASS Simurvan took partitions 5 and 6; Windows' 1 to 4 are all there
+E2E: PASS Limine lists Windows by its partition GUID after Simurvan, with a 5 s menu
+E2E: PASS every Simurvan entry opens the encrypted root
+E2E: PASS the firmware entry points at Simurvan's own EFI partition
+E2E: PASS simurvan boot config finds Windows again
+E2E: PASS doctor: root, rollback and boot checks pass on the encrypted root
+E2E: PASS canary 1 installed on the encrypted root
+E2E: PASS an update that deleted the initramfs was undone inside LUKS, /boot restored
+E2E: PASS a good update kept inside LUKS
+E2E: PASS rollback to snapshot 9 prepared on the encrypted root
+E2E: E2E-STAGE-DONE 1
