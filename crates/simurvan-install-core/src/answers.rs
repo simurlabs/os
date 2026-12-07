@@ -364,14 +364,25 @@ pub fn check_password(p: &str) -> Result<(), String> {
     }
 }
 
-/// A time zone known to this system (`Region/City` under `zoneinfo`).
+/// A time zone known to this system (`Region/City` under `zoneinfo`): a
+/// compiled zone, which starts with `TZif`. The tables beside the zones
+/// (`zone.tab`, `tzdata.zi`, `leapseconds`) are files too, but
+/// `/etc/localtime` pointing at one leaves glibc on UTC, silently (audit
+/// IL-06).
 ///
 /// # Errors
 ///
 /// Says it is unknown.
 pub fn check_timezone(zoneinfo: &std::path::Path, tz: &str) -> Result<(), String> {
+    use std::io::Read as _;
     let safe = !tz.is_empty() && !tz.contains("..") && !tz.starts_with('/');
-    if safe && zoneinfo.join(tz).is_file() {
+    let mut magic = [0_u8; 4];
+    let tzif = safe
+        && std::fs::File::open(zoneinfo.join(tz))
+            .and_then(|mut f| f.read_exact(&mut magic))
+            .is_ok()
+        && &magic == b"TZif";
+    if tzif {
         Ok(())
     } else {
         Err(format!("unknown time zone: {tz}"))
@@ -500,6 +511,42 @@ mod tests {
         assert!(format!("{a:?}").contains("<hidden>") && !format!("{a:?}").contains("p=w d"));
         assert!(Answers::parse("NOPE=1").is_err());
         assert!(Answers::parse("DISK").is_err());
+    }
+
+    /// Audit IL-06: the tables beside the zones (`zone.tab`,
+    /// `tzdata.zi`, `leapseconds`) are regular files too, but
+    /// `/etc/localtime` pointing at one leaves glibc on UTC, silently.
+    #[test]
+    fn a_time_zone_is_a_tzif_file_not_any_file_under_zoneinfo() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let w = |name: &str, body: &[u8]| {
+            let p = t.path().join(name);
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("dir");
+            std::fs::write(p, body).expect("file");
+        };
+        w("Asia/Tehran", b"TZif2\0\0\0");
+        w("UTC", b"TZif2\0\0\0");
+        w(
+            "zone.tab",
+            b"# tzdb timezone descriptions\nIR\t+3540+05126\tAsia/Tehran\n",
+        );
+        w(
+            "tzdata.zi",
+            b"# version 2025b\nZ Asia/Tehran 3:25:44 - LMT 1916\n",
+        );
+        w(
+            "leapseconds",
+            b"# Leap seconds\nLeap\t1972\tJun\t30\t23:59:60\t+\tS\n",
+        );
+        w("empty", b"");
+        assert_eq!(check_timezone(t.path(), "Asia/Tehran"), Ok(()));
+        assert_eq!(check_timezone(t.path(), "UTC"), Ok(()));
+        for bad in ["zone.tab", "tzdata.zi", "leapseconds", "empty", "Asia"] {
+            assert!(
+                check_timezone(t.path(), bad).is_err_and(|e| e.contains(bad)),
+                "{bad} taken as a time zone"
+            );
+        }
     }
 
     #[test]

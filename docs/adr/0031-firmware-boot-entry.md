@@ -1,6 +1,6 @@
 # 0031. The firmware boot entry is matched by partition and read back
 
-- Status: accepted; decision 4 superseded by [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) (a refused entry beside another system is a note, and the install finishes)
+- Status: accepted; decision 4 superseded by [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) (a refused entry beside another system is a note, and the install finishes); decision 2 amended by [0066](0066-a-boot-entry-is-removed-only-when-its-disk-is-here.md) (a Simurvan entry is removed only when its partition was on the install's disk and is gone)
 - Date: 2026-12-02
 
 ## Context

@@ -353,7 +353,7 @@ pub fn boot_config() -> ExitCode {
     }
     let scratch = "/run/simurvan/esp";
     match simurvan_system::limine::refresh_config(&m, scratch) {
-        Ok(changed) => {
+        Ok(simurvan_system::limine::Refresh { changed, unread }) => {
             let others = simurvan_system::limine::read_config(&m)
                 .map(|c| {
                     c.chains
@@ -371,6 +371,22 @@ pub fn boot_config() -> ExitCode {
                 "{} Limine's menu: {what}.",
                 if changed { "Rewrote" } else { "Unchanged:" }
             );
+            // Never a stop (ADR 0023), never kept quiet (ADR 0062
+            // decision 5): a partition still on the machine keeps the
+            // entries the menu had on it (decision 6); a system on it that
+            // was in no menu is not in it now.
+            for u in &unread {
+                if u.kept.is_empty() {
+                    eprintln!(
+                        "warning: EFI partition {u} could not be looked into: a system on it is not in Limine's menu"
+                    );
+                } else {
+                    eprintln!(
+                        "warning: EFI partition {u} could not be looked into: its entries in Limine's menu ({}) are kept as they were, until the partition is gone",
+                        u.kept.join(", ")
+                    );
+                }
+            }
             ExitCode::SUCCESS
         }
         Err(e) => fail(&e),
