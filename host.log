@@ -1,0 +1,45 @@
+E2E: NOTE screen vmware-svga: vmware-svga.png: NOT as expected: text login: 1280x800; most common rgb(10, 16, 39) 100.0 %; light 0.0 %, dark 100.00 %, black 100.0 %
+greeter-vmware-fb.png: drawn: greeter: 1280x800; most common rgb(246, 243, 236) 5.1 %; light 98.9 %, dark 0.90 %, black 0.5 %; top right corner rgb(246, 243, 236) (background rgb(246, 243, 236)); name area: 128 ink rows above the centre, 98 below
+E2E: PASS screen greeter-vmware-fb is what it should be (its pixels)
+greeter-client-env.png: drawn: greeter: 1280x800; most common rgb(246, 243, 236) 4.9 %; light 98.9 %, dark 0.93 %, black 0.6 %; top right corner rgb(246, 243, 236) (background rgb(246, 243, 236)); name area: 136 ink rows above the centre, 100 below
+E2E: PASS screen greeter-client-env is what it should be (its pixels)
+desktop-client-env.png: drawn: desktop: 1280x800; most common rgb(255, 255, 255) 60.0 %; rail 30 rows of its track; island surface 54 rows of its middle column, 38 px accent and 81 px soft accent along it
+E2E: PASS screen desktop-client-env is what it should be (its pixels)
+text-login.png: drawn: text login: 1280x800; most common rgb(10, 16, 39) 99.4 %; light 0.6 %, dark 99.43 %, black 99.4 %
+E2E: PASS screen text-login is what it should be (its pixels)
+greeter-software.png: drawn: greeter: 1280x800; most common rgb(246, 243, 236) 4.9 %; light 98.9 %, dark 0.93 %, black 0.6 %; top right corner rgb(246, 243, 236) (background rgb(246, 243, 236)); name area: 136 ink rows above the centre, 102 below
+E2E: PASS screen greeter-software is what it should be (its pixels)
+text-login-gles.png: drawn: text login: 1280x800; most common rgb(10, 16, 39) 99.1 %; light 0.9 %, dark 99.13 %, black 99.1 %
+E2E: PASS screen text-login-gles is what it should be (its pixels)
+greeter-gles.png: drawn: greeter: 1280x800; most common rgb(246, 243, 236) 5.4 %; light 98.9 %, dark 0.90 %, black 0.5 %; top right corner rgb(246, 243, 236) (background rgb(246, 243, 236)); name area: 128 ink rows above the centre, 98 below
+E2E: PASS screen greeter-gles is what it should be (its pixels)
+desktop-gles.png: drawn: desktop: 1280x800; most common rgb(246, 243, 236) 97.0 %; rail 30 rows of its track; island surface 54 rows of its middle column, 37 px accent and 79 px soft accent along it
+E2E: PASS screen desktop-gles is what it should be (its pixels)
+text-login-greetd.png: drawn: text login: 1280x800; most common rgb(10, 16, 39) 99.4 %; light 0.6 %, dark 99.37 %, black 99.4 %
+E2E: PASS screen text-login-greetd is what it should be (its pixels)
+text-login-watch.png: drawn: text login: 1280x800; most common rgb(10, 16, 39) 99.4 %; light 0.6 %, dark 99.38 %, black 99.4 %
+E2E: PASS screen text-login-watch is what it should be (its pixels)
+greeter-std.png: drawn: greeter: 1280x800; most common rgb(246, 243, 236) 5.2 %; light 98.9 %, dark 0.90 %, black 0.5 %; top right corner rgb(246, 243, 236) (background rgb(246, 243, 236)); name area: 128 ink rows above the centre, 98 below
+E2E: PASS screen greeter-std is what it should be (its pixels)
+desktop-std.png: drawn: desktop: 1280x800; most common rgb(246, 243, 236) 97.0 %; rail 30 rows of its track; island surface 54 rows of its middle column, 37 px accent and 79 px soft accent along it
+E2E: PASS screen desktop-std is what it should be (its pixels)
+greeter-virtio-vga.png: drawn: greeter: 1280x800; most common rgb(246, 243, 236) 5.6 %; light 98.9 %, dark 0.90 %, black 0.5 %; top right corner rgb(246, 243, 236) (background rgb(246, 243, 236)); name area: 128 ink rows above the centre, 94 below
+E2E: PASS screen greeter-virtio-vga is what it should be (its pixels)
+desktop-virtio-vga.png: drawn: desktop: 1280x800; most common rgb(246, 243, 236) 97.0 %; rail 30 rows of its track; island surface 54 rows of its middle column, 30 px accent and 73 px soft accent along it
+E2E: PASS screen desktop-virtio-vga is what it should be (its pixels)
+greeter-virtio-gpu-pci.png: drawn: greeter: 1280x800; most common rgb(246, 243, 236) 5.3 %; light 98.9 %, dark 0.90 %, black 0.5 %; top right corner rgb(246, 243, 236) (background rgb(246, 243, 236)); name area: 128 ink rows above the centre, 94 below
+E2E: PASS screen greeter-virtio-gpu-pci is what it should be (its pixels)
+desktop-virtio-gpu-pci.png: drawn: desktop: 1280x800; most common rgb(246, 243, 236) 97.0 %; rail 30 rows of its track; island surface 54 rows of its middle column, 37 px accent and 79 px soft accent along it
+E2E: PASS screen desktop-virtio-gpu-pci is what it should be (its pixels)
+greeter-qxl-vga.png: drawn: greeter: 1024x768; most common rgb(246, 243, 236) 9.6 %; light 97.6 %, dark 2.00 %, black 0.6 %; top right corner rgb(246, 243, 236) (background rgb(246, 243, 236)); name area: 164 ink rows above the centre, 78 below
+E2E: PASS screen greeter-qxl-vga is what it should be (its pixels)
+desktop-qxl-vga.png: drawn: desktop: 1024x768; most common rgb(246, 243, 236) 84.4 %; rail 60 rows of its track; island surface 108 rows of its middle column, 89 px accent and 153 px soft accent along it
+E2E: PASS screen desktop-qxl-vga is what it should be (its pixels)
+greeter-bochs-display.png: drawn: greeter: 1280x800; most common rgb(246, 243, 236) 5.2 %; light 98.9 %, dark 0.90 %, black 0.5 %; top right corner rgb(246, 243, 236) (background rgb(246, 243, 236)); name area: 128 ink rows above the centre, 98 below
+E2E: PASS screen greeter-bochs-display is what it should be (its pixels)
+desktop-bochs-display.png: drawn: desktop: 1280x800; most common rgb(246, 243, 236) 97.0 %; rail 30 rows of its track; island surface 54 rows of its middle column, 37 px accent and 79 px soft accent along it
+E2E: PASS screen desktop-bochs-display is what it should be (its pixels)
+greeter-ramfb.png: drawn: greeter: 800x600; most common rgb(246, 243, 236) 9.5 %; light 98.6 %, dark 1.04 %, black 0.4 %; top right corner rgb(246, 243, 236) (background rgb(246, 243, 236)); name area: 104 ink rows above the centre, 53 below
+E2E: PASS screen greeter-ramfb is what it should be (its pixels)
+desktop-ramfb.png: drawn: desktop: 800x600; most common rgb(246, 243, 236) 93.7 %; rail 30 rows of its track; island surface 54 rows of its middle column, 30 px accent and 73 px soft accent along it
+E2E: PASS screen desktop-ramfb is what it should be (its pixels)
