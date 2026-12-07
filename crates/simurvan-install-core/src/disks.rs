@@ -78,11 +78,32 @@ pub struct Disk {
     pub refused: Option<String>,
     /// Its partition table, when it has one.
     pub table: Option<Table>,
-    /// Old LVM volumes, RAID arrays and unlocked LUKS containers on this
-    /// disk alone, active but not mounted: they keep its partitions open.
+    /// Old LVM volumes, RAID arrays, unlocked LUKS containers and other
+    /// device-mapper devices on this disk alone, active but not mounted:
+    /// they keep its partitions open.
     /// An erase stops them first (outermost last); a free-space install
     /// cannot use the disk while they run.
     pub held: Vec<Holder>,
+}
+
+/// Whether lsblk's `TYPE` for a device under a disk is one built on it
+/// that keeps its partitions open: everything but the disk itself and its
+/// partitions. That is RAID (see [`is_md`]) and every device-mapper kind:
+/// LVM, LUKS, multipath, and `dm` for the rest, such as dm-integrity or a
+/// `dmsetup create` (audit IL-08: only `lvm`, `crypt` and `raid*` were
+/// known, and the erase then failed at partprobe, "Device or resource
+/// busy"). A kind lsblk adds later counts too: stopping it is tried, and a
+/// failure stops the erase naming it, never a busy disk found later.
+pub(crate) fn is_holder(kind: &str) -> bool {
+    kind != "part" && kind != "disk"
+}
+
+/// Whether a holder of lsblk's `TYPE` is an md array, stopped with `mdadm`
+/// rather than device-mapper: lsblk names an array by its level (`raid1`,
+/// `linear`, `container`...), or `md` when it has none.
+pub(crate) fn is_md(kind: &str) -> bool {
+    kind.starts_with("raid")
+        || matches!(kind, "linear" | "multipath" | "faulty" | "container" | "md")
 }
 
 /// A device-mapper or RAID device built on a disk's partitions.
@@ -90,7 +111,7 @@ pub struct Disk {
 pub struct Holder {
     /// `/dev/mapper/vg-root`, `/dev/md127`.
     pub path: String,
-    /// lsblk's type: `lvm`, `crypt`, `raid1`, ...
+    /// lsblk's type: `lvm`, `crypt`, `raid1`, `linear`, `mpath`, `dm`...
     pub kind: String,
 }
 
@@ -100,7 +121,8 @@ impl Holder {
         match self.kind.as_str() {
             "lvm" => "an old LVM volume",
             "crypt" => "an unlocked encrypted volume",
-            k if k.starts_with("raid") => "an old RAID array",
+            "mpath" => "a multipath device",
+            k if is_md(k) => "an old RAID array",
             _ => "a device-mapper volume",
         }
     }
@@ -293,7 +315,7 @@ pub fn parse(json: &str, boot_disk: Option<&str>) -> Result<Vec<Disk>, Error> {
                 .filter(|p| !p.is_empty())
                 .cloned()
                 .collect();
-            if c.kind == "crypt" || c.kind == "lvm" || c.kind.starts_with("raid") {
+            if is_holder(&c.kind) {
                 // lsblk repeats a holder under each of its members.
                 if !held.iter().any(|h| h.path == c.path) {
                     held.push(Holder {
@@ -666,6 +688,58 @@ pub(crate) mod tests {
                 .as_deref()
                 .is_some_and(|r| r.contains("mounted at /mnt/x"))
         }));
+    }
+
+    /// Audit IL-08: a plain device-mapper mapping (dm-integrity, a
+    /// `dmsetup create`) and a multipath map hold the disk like LVM does.
+    #[test]
+    fn plain_device_mapper_and_multipath_maps_are_holders() {
+        let json = r#"{"blockdevices":[
+          {"path":"/dev/vdb","type":"disk","size":42949672960,"model":"A","serial":"1","tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null],
+           "children":[{"path":"/dev/vdb1","type":"part","size":42949672960,"fstype":null,"label":null,"mountpoints":[null],
+             "children":[{"path":"/dev/mapper/plain","type":"dm","size":42949672960,"fstype":"ext4","label":null,"mountpoints":[null]}]}]},
+          {"path":"/dev/sdc","type":"disk","size":42949672960,"model":"B","serial":"2","tran":null,"rm":false,"ro":false,"fstype":"mpath_member","label":null,"mountpoints":[null],
+           "children":[{"path":"/dev/mapper/mpatha","type":"mpath","size":42949672960,"fstype":null,"label":null,"mountpoints":[null]}]},
+          {"path":"/dev/vdc","type":"disk","size":42949672960,"model":"C","serial":"3","tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null],
+           "children":[{"path":"/dev/vdc1","type":"part","size":42949672960,"fstype":"linux_raid_member","label":null,"mountpoints":[null],
+             "children":[{"path":"/dev/md0","type":"linear","size":42949672960,"fstype":null,"label":null,"mountpoints":[null]}]}]}
+        ]}"#;
+        let d = parse(json, None).unwrap_or_default();
+        let held = |p: &str| {
+            d.iter()
+                .find(|x| x.path == p)
+                .map(|x| x.held.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            held("/dev/vdb"),
+            vec![Holder {
+                path: "/dev/mapper/plain".into(),
+                kind: "dm".into()
+            }]
+        );
+        assert_eq!(
+            held("/dev/sdc"),
+            vec![Holder {
+                path: "/dev/mapper/mpatha".into(),
+                kind: "mpath".into()
+            }]
+        );
+        assert!(
+            d.iter()
+                .find(|x| x.path == "/dev/vdb")
+                .is_some_and(|x| x.free_space().is_err_and(|e| e.contains("device-mapper")))
+        );
+        // An md array named by a level other than raid* is an array still.
+        let md = held("/dev/vdc");
+        assert_eq!(
+            md,
+            vec![Holder {
+                path: "/dev/md0".into(),
+                kind: "linear".into()
+            }]
+        );
+        assert_eq!(md[0].what(), "an old RAID array");
     }
 
     #[test]
