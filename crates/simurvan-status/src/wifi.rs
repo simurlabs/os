@@ -310,6 +310,11 @@ fn check_ssid(ssid: &str) -> Result<(), Error> {
 /// Fails when the name or password is invalid, the network needs enterprise sign-in, or `nmcli` fails.
 pub fn connect<R: Runner>(host: &Host<R>, ssid: &str, password: Option<&str>) -> Result<(), Error> {
     check_ssid(ssid)?;
+    if password.is_some() {
+        // The password goes through a file there: say it is missing before
+        // a profile is added that would only be removed again.
+        host.runtime_dir()?;
+    }
     let nets = list(host, false)?;
     let net = nets.iter().find(|n| n.ssid == ssid);
 
@@ -390,7 +395,7 @@ fn up_with_secret<R: Runner>(host: &Host<R>, ssid: &str, password: &str) -> Resu
         ));
     }
     let file = SecretFile::create(
-        &host.runtime_dir,
+        host.runtime_dir()?,
         &format!("802-11-wireless-security.psk:{password}\n"),
     )?;
     let path = file.0.to_string_lossy().into_owned();
@@ -444,7 +449,7 @@ mod tests {
             root: run.to_owned(),
             runner: script,
             state_dir: run.join("state"),
-            runtime_dir: run.to_owned(),
+            runtime_dir: Some(run.to_owned()),
         }
     }
 
@@ -541,6 +546,22 @@ mod tests {
             assert!(!cmd.contains("correct horse"), "{cmd}");
         }
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_password_without_a_runtime_dir_is_refused_before_anything_runs() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut h = host(Script::default(), t.path());
+        h.runtime_dir = None;
+        let err = connect(&h, "Saman-5G", Some("correct horse"))
+            .err()
+            .map(|e| e.to_string());
+        assert!(
+            err.as_deref()
+                .is_some_and(|e| e.contains("XDG_RUNTIME_DIR")),
+            "{err:?}"
+        );
+        assert!(h.runner.seen.borrow().is_empty());
     }
 
     #[test]

@@ -501,3 +501,18 @@ fn a_reader_that_goes_away_never_makes_a_command_panic() {
         );
     }
 }
+
+#[test]
+fn status_works_without_a_runtime_dir() {
+    // `sudo simurvan brightness 50`, `simurvan status` over SSH or from a
+    // root unit: only `wifi connect` needs XDG_RUNTIME_DIR.
+    let o = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .arg("status")
+        .env_remove("XDG_RUNTIME_DIR")
+        .output()
+        .expect("run simurvan");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(code(&o), 0, "{err}");
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("status JSON");
+    assert!(v.get("night_light").is_some(), "{v}");
+}

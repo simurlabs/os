@@ -65,8 +65,11 @@ pub struct Host<R: Runner> {
     pub runner: R,
     /// `$XDG_STATE_HOME/simurvan`: small state the shell keeps (night light).
     pub state_dir: PathBuf,
-    /// `$XDG_RUNTIME_DIR`: where short-lived secret files go.
-    pub runtime_dir: PathBuf,
+    /// `$XDG_RUNTIME_DIR`: where short-lived secret files go. Only the
+    /// commands that need it ask for it ([`Host::runtime_dir`]), so
+    /// `sudo simurvan brightness 50` or `simurvan status` over SSH work
+    /// without one.
+    pub runtime_dir: Option<PathBuf>,
 }
 
 impl Host<System> {
@@ -74,7 +77,7 @@ impl Host<System> {
     ///
     /// # Errors
     ///
-    /// Fails when `XDG_RUNTIME_DIR`, or both `XDG_STATE_HOME` and `HOME`, are unset.
+    /// Fails when both `XDG_STATE_HOME` and `HOME` are unset.
     pub fn system() -> Result<Self, Error> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let state_dir = std::env::var_os("XDG_STATE_HOME")
@@ -85,8 +88,7 @@ impl Host<System> {
             .join("simurvan");
         let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .ok_or_else(|| Error::Invalid("XDG_RUNTIME_DIR is not set".into()))?;
+            .filter(|p| p.is_absolute());
         // SIMURVAN_SYSFS_ROOT lets tests and screenshots point the battery
         // and backlight reads at a fake /sys tree. Only reads use it.
         let root = std::env::var_os("SIMURVAN_SYSFS_ROOT")
@@ -105,6 +107,20 @@ impl Host<System> {
 impl<R: Runner> Host<R> {
     pub(crate) fn sys(&self, abs: &str) -> PathBuf {
         self.root.join(abs.trim_start_matches('/'))
+    }
+
+    /// `$XDG_RUNTIME_DIR`, for the commands that keep a short-lived file.
+    ///
+    /// # Errors
+    ///
+    /// Says it is not set (`sudo`, SSH, a root unit).
+    pub fn runtime_dir(&self) -> Result<&std::path::Path, Error> {
+        self.runtime_dir.as_deref().ok_or_else(|| {
+            Error::Invalid(
+                "XDG_RUNTIME_DIR is not set; run this from your desktop session, not with sudo"
+                    .into(),
+            )
+        })
     }
 
     pub(crate) fn run(&self, program: &str, args: &[&str]) -> Result<String, Error> {
@@ -226,7 +242,7 @@ mod tests {
             // No expected calls: any helper program would fail the test.
             runner: Script::default(),
             state_dir: t.path().join("s"),
-            runtime_dir: t.path().to_owned(),
+            runtime_dir: Some(t.path().to_owned()),
         };
         let helpers = Helpers {
             dnd: Some(true),

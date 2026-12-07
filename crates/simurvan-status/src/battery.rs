@@ -127,7 +127,7 @@ mod tests {
             root: root.to_owned(),
             runner: Script::default(),
             state_dir: root.join("state"),
-            runtime_dir: root.join("run"),
+            runtime_dir: Some(root.join("run")),
         }
     }
 

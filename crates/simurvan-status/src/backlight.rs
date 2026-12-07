@@ -213,7 +213,7 @@ mod tests {
             root: t.to_owned(),
             runner: s,
             state_dir: t.join("s"),
-            runtime_dir: t.to_owned(),
+            runtime_dir: Some(t.to_owned()),
         }
     }
 
