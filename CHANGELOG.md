@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a console that failed during the install stopped it in the middle of a step; audit CR-22)
+- A draw, poll or read error on the installer's console (a hung-up or unplugged console, `EIO`) ended the interface, and the process's exit took the install thread with it: a partition table written, the packages half in, the disk left unlocked. The interface now ends in `leave`, which lets a running install run to its end, its every step in `/run/simurvan/install.log` as always, and the error says the console failed and how the install ended. A finished install still does not reboot on its own after such an error.
+- Tests: `tui::tests::a_console_error_during_the_install_lets_it_run_to_its_end` (fails with "left before the install ended" when `leave` does not wait) and `leaving_without_an_install_returns_at_once`.
+
 ### Fixed (an update with a damaged fallback slot made the untried or failed kernel the fallback; a new kernel's trial never ran on a config without the trial entry; audit SYS-12, SYS-13)
 - When `LoaderEntryDefault` named a slot whose copy no longer verified (one file changed on the EFI partition), `arm` treated it as no default and filled the other slot from the current entry: that is the kernel waiting for its trial, or the one whose trial failed. An update cut off half way then "fell back" to that kernel, against ADR 0021's amendment of 2026-11-30 (the fallback is a kernel that booted).
 - `limine::default_slot` now checks the default slot and refuses with what is wrong and `sudo simurvan doctor`; `simurvan update` says so in its boot check, before the snapshot, with nothing changed, and `arm` refuses the same way. Doctor names the damaged fallback slot (also when a failed trial is on record, which used to hide every other problem) and gives the way back, `sudo simurvan rollback --list` (Saman, 2026-12-07 12:22 +0330).
@@ -136,7 +140,7 @@ versioning: [SemVer](https://semver.org).
 - `simurvan wifi connect --password-stdin` rejected a password pasted with a Windows line ending and silently cut one longer than 256 bytes; the `\r` is dropped and a too-long password is refused (CR-24).
 - `sudo simurvan doctor` checked root's config and user layer instead of the invoking user's (CR-25).
 - `sudo simurvan boot migrate` synced the package databases and installed limine against them, a partial upgrade on a machine behind its snapshot; it now refuses, naming the packages, until `simurvan update` has run (CR-26).
-- Tests: one or more per finding, each failing on the old code (CR-23: none can tell truncation from an in-place overwrite at the file level; `the_secret_file_is_zeroed_in_place_and_removed` covers the result). CR-22 (the installer exiting while its install thread writes the disk after a console error) is not reproduced yet and is left as is.
+- Tests: one or more per finding, each failing on the old code (CR-23: none can tell truncation from an in-place overwrite at the file level; `the_secret_file_is_zeroed_in_place_and_removed` covers the result). CR-22 is fixed in its own entry.
 
 ### Fixed (Packages (aarch64) and the aarch64 E2E build out of disk)
 - The aarch64 build ran out of disk on the hosted arm runner while rustc built `simurvan-system`'s tests in `check()` (`rustc-LLVM ERROR: IO failure on output stream: No space left on device`; Packages (aarch64) on `cbfddee2`, its re-run, and the same step in the aarch64 E2E). `aarch64-rootfs.sh` now removes pacstrap's package cache once the root is made (a second copy, about 0.9 GiB, of what the pinned copy already holds), the host tools' apt cache and lists are given back, and `build-aarch64.sh` says how much disk is left after the build root, before the build and when it fails, so the next shortage is read, not guessed.
