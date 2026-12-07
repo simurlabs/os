@@ -660,6 +660,40 @@ fn status_works_without_a_runtime_dir() {
     assert!(v.get("night_light").is_some(), "{v}");
 }
 
+/// `wifi connect --password-stdin` from `sudo`, SSH or a root unit: no
+/// `$XDG_RUNTIME_DIR` for the 0600 file the password goes through. A usage
+/// error (exit 2) said before anything runs: no profile is added, and no
+/// program is started (`PATH` is an empty directory).
+#[test]
+fn wifi_connect_with_a_password_and_no_runtime_dir_is_a_usage_error() {
+    use std::io::Write as _;
+    let t = tempfile::tempdir().expect("tmp");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .args(["wifi", "connect", "Home", "--password-stdin"])
+        .env_remove("XDG_RUNTIME_DIR")
+        .env("HOME", t.path())
+        .env("PATH", t.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("run simurvan");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"correct horse\n")
+        .expect("write");
+    let o = child.wait_with_output().expect("wait");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(code(&o), 2, "{err}");
+    assert_eq!(
+        err,
+        "error: XDG_RUNTIME_DIR is not set; run this from your desktop session, not with sudo\n"
+    );
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "");
+}
+
 #[test]
 fn doctor_under_sudo_checks_the_invoking_users_config() {
     // sudo on Arch sets HOME=/root; SUDO_USER names the person. Any
