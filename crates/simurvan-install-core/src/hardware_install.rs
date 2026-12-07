@@ -121,6 +121,10 @@ pub struct RowOutcome {
     pub cmdline: Vec<String>,
     pub modprobe: Vec<String>,
     pub services: Vec<String>,
+    /// Kernel modules its packages build with DKMS (ADR 0068 decision 3):
+    /// checked for every installed kernel once its packages are in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dkms: Vec<String>,
 }
 
 impl RowOutcome {
@@ -318,6 +322,7 @@ impl Decision {
                     cmdline: Vec::new(),
                     modprobe: Vec::new(),
                     services: Vec::new(),
+                    dkms: Vec::new(),
                 });
                 continue;
             };
@@ -556,6 +561,7 @@ pub(crate) fn outcome(r: &Row, because: &[String]) -> RowOutcome {
         cmdline: sorted(r.cmdline.iter().cloned()),
         modprobe: r.modprobe.clone(),
         services: sorted(r.services.iter().cloned()),
+        dkms: sorted(r.dkms.iter().cloned()),
     }
 }
 

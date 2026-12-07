@@ -1,0 +1,13 @@
+# Intel Haswell laptop (Core i5-4210U, HD Graphics 4400) with Broadcom BCM43142 Wi-Fi (14e4:4365 on Dell's board 1028:0016): bcma binds it, no core driver takes it, only wl drives it (ADR 0068)
+efi secureboot=0
+mem 8075124
+cpu GenuineIntel 6 69 fpu vme de pse tsc msr pae mce sse sse2 ht est tm2 ssse3 fma cx16 sse4_1 sse4_2 avx avx2
+pci 0000:00:00.0 0600 8086:0a04 hsw_uncore
+pci 0000:00:02.0 0300 8086:0a16 i915
+bootvga 0000:00:02.0
+pci 0000:00:1b.0 0403 8086:9c20 snd_hda_intel
+pci 0000:02:00.0 0280 14e4:4365 bcma-pci-bridge sub=1028:0016
+dmi sys_vendor Dell Inc.
+dmi product_name Inspiron 15-3542
+battery BAT0 54 Charging
+disk /dev/sda passed

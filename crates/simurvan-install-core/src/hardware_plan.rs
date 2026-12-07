@@ -36,6 +36,11 @@ pub const TABLE: &str = include_str!("../../../system/usr/share/simurvan/config/
 /// The table's format version this code reads.
 const VERSION: u32 = 1;
 
+/// The kernel every Simurvan machine has (the base set's `linux`, never
+/// removed: ADR 0068 decision 4), and its headers: a row that builds a
+/// module with DKMS (`dkms`) gives them, so the module is built for it.
+pub const STOCK_KERNEL: (&str, &str) = ("linux", "linux-headers");
+
 /// Why the table cannot be used.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -90,6 +95,16 @@ pub struct Row {
     pub modprobe: Vec<String>,
     #[serde(default)]
     pub services: Vec<String>,
+    /// Kernel modules the row's packages build on the machine with DKMS,
+    /// for every kernel installed there (ADR 0068 decision 3). Each must be
+    /// in every installed kernel's module tree once its packages are in: a
+    /// row whose module is missing for a kernel has failed, said with the
+    /// kernel and why, and an update that would leave a kernel without it
+    /// is undone (the kernel is held back). A row with `dkms` gives the
+    /// `dkms` package and the headers of the kernel every machine has
+    /// ([`STOCK_KERNEL`]); a kernel another row brings comes with its own.
+    #[serde(default)]
+    pub dkms: Vec<String>,
     #[serde(default)]
     pub note: Option<String>,
     /// The row fires when any of these matches.
@@ -130,6 +145,12 @@ pub struct PciMatch {
     /// The driver the kernel bound to the device.
     #[serde(default)]
     pub drivers: Vec<String>,
+    /// `[subsystem_vendor, subsystem_device]` pairs this match leaves out:
+    /// a device on one of these boards does not match (ADR 0068: brcmfmac
+    /// takes Broadcom's 14e4:4365 only on 14e4:4365's own board). Only
+    /// beside `devices`.
+    #[serde(default)]
+    pub not_subsystems: Vec<[u16; 2]>,
 }
 
 /// A USB device; no products: any product of the vendor.
@@ -334,6 +355,25 @@ impl Table {
                     )));
                 }
             }
+            for module in &r.dkms {
+                if module.is_empty()
+                    || !module
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                {
+                    out.push(bad(format!("dkms module name {module:?}")));
+                }
+            }
+            if !r.dkms.is_empty() {
+                for need in ["dkms", STOCK_KERNEL.1] {
+                    if !r.packages.iter().any(|p| p == need) {
+                        out.push(bad(format!(
+                            "builds {} with DKMS but does not give {need}",
+                            r.dkms.join(", ")
+                        )));
+                    }
+                }
+            }
             for s in &r.services {
                 let ok = [".service", ".timer", ".socket", ".path"]
                     .iter()
@@ -379,6 +419,15 @@ impl Table {
                     for d in &p.devices {
                         if !seen.insert(d) {
                             out.push(bad(&format!("device {d:#06x} listed twice")));
+                        }
+                    }
+                    if !p.not_subsystems.is_empty() && p.devices.is_empty() {
+                        out.push(bad("not_subsystems without devices"));
+                    }
+                    let mut subs = BTreeSet::new();
+                    for [v, d] in &p.not_subsystems {
+                        if !subs.insert((v, d)) {
+                            out.push(bad(&format!("subsystem {v:04x}:{d:04x} listed twice")));
                         }
                     }
                 }
@@ -527,6 +576,8 @@ pub struct Plan {
     pub cmdline: Vec<String>,
     pub modprobe: Vec<String>,
     pub services: Vec<String>,
+    /// Kernel modules DKMS builds on the machine (ADR 0068 decision 3).
+    pub dkms: Vec<String>,
     /// The PCI slot of the GPU the desktop runs on: on a laptop with an
     /// NVIDIA GPU beside an Intel or AMD one, the Intel or AMD one;
     /// otherwise the firmware's boot display, else the first GPU.
@@ -552,6 +603,7 @@ impl Plan {
             ("cmdline", &self.cmdline),
             ("modprobe", &self.modprobe),
             ("service", &self.services),
+            ("dkms", &self.dkms),
         ] {
             for v in list {
                 let _ = writeln!(s, "{kind}\t{v}");
@@ -587,6 +639,9 @@ impl PciMatch {
                 || d.driver
                     .as_deref()
                     .is_some_and(|x| self.drivers.iter().any(|w| w == x)))
+            && d
+                .subsystem
+                .is_none_or(|(v, s)| !self.not_subsystems.contains(&[v, s]))
     }
 }
 
@@ -710,6 +765,7 @@ pub fn plan_for(table: &Table, m: &Facts) -> Plan {
         BTreeSet::new(),
         BTreeSet::new(),
     );
+    let mut dkms = BTreeSet::new();
     let mut left_out: Vec<(String, String)> = Vec::new();
     for r in &table.rows {
         let group = r.group.as_deref();
@@ -756,6 +812,7 @@ pub fn plan_for(table: &Table, m: &Facts) -> Plan {
         cmdline.extend(r.cmdline.iter().cloned());
         modprobe.extend(r.modprobe.iter().cloned());
         services.extend(r.services.iter().cloned());
+        dkms.extend(r.dkms.iter().cloned());
         plan.fired.push(Fired {
             row: r.id.clone(),
             reason: r.reason.clone(),
@@ -772,6 +829,7 @@ pub fn plan_for(table: &Table, m: &Facts) -> Plan {
     plan.cmdline = cmdline.into_iter().collect();
     plan.modprobe = modprobe.into_iter().collect();
     plan.services = services.into_iter().collect();
+    plan.dkms = dkms.into_iter().collect();
     plan.primary_gpu = primary_gpu(m);
     plan
 }
@@ -1557,6 +1615,142 @@ mod tests {
         assert!(p.fired.is_empty(), "Intel Wi-Fi needs only the base set");
     }
 
+    /// The plan the `broadcom-wl` row gives, alone, for `because` (ADR
+    /// 0068 decision 3): exactly this, nothing else.
+    fn broadcom_wl(because: &str) -> Plan {
+        let t = table();
+        let row = t.rows.iter().find(|r| r.id == "broadcom-wl");
+        assert!(row.is_some_and(|r| r.note.is_some()), "the broadcom-wl row says its note");
+        Plan {
+            packages: vec!["broadcom-wl-dkms".into(), "dkms".into(), "linux-headers".into()],
+            dkms: vec!["wl".into()],
+            fired: vec![Fired {
+                row: "broadcom-wl".into(),
+                reason: row.map(|r| r.reason.clone()).unwrap_or_default(),
+                because: vec![because.into()],
+            }],
+            notes: vec![(
+                "broadcom-wl".into(),
+                row.and_then(|r| r.note.clone()).unwrap_or_default(),
+            )],
+            ..Plan::default()
+        }
+    }
+
+    #[test]
+    fn broadcom_wifi_only_wl_drives_gets_wl_built_by_dkms() {
+        // BCM4360 behind bcma (no core driver takes it): wl.
+        assert_eq!(
+            plan_of("pci 0000:03:00.0 0280 14e4:43a0 bcma-pci-bridge\n", "x86_64"),
+            broadcom_wl("pci 0000:03:00.0 [14e4:43a0]")
+        );
+        // BCM4331 (b43's, whose firmware is in no package) and BCM4352.
+        for (ids, drv) in [("14e4:4331", "bcma-pci-bridge"), ("14e4:43b1", "-")] {
+            assert_eq!(
+                plan_of(&format!("pci 0000:02:00.0 0280 {ids} {drv}\n"), "x86_64"),
+                broadcom_wl(&format!("pci 0000:02:00.0 [{ids}]")),
+                "{ids}"
+            );
+        }
+        // BCM4311 behind ssb: b43's, firmware in no package: wl.
+        assert_eq!(
+            plan_of("pci 0000:04:00.0 0280 14e4:4311 b43-pci-bridge\n", "x86_64"),
+            broadcom_wl("pci 0000:04:00.0 [14e4:4311]")
+        );
+        // Only on x86_64: wl's binary is x86-64.
+        assert_eq!(
+            plan_of("pci 0000:03:00.0 0280 14e4:43a0 bcma-pci-bridge\n", "aarch64"),
+            Plan::default()
+        );
+    }
+
+    #[test]
+    fn a_broadcom_id_brcmfmac_takes_on_one_board_is_wls_on_every_other() {
+        // 14e4:4365 on Dell's board 1028:0016 is BCM43142: wl's alone
+        // (bcma binds it there, no core driver takes it).
+        assert_eq!(
+            plan_of(
+                "pci 0000:02:00.0 0280 14e4:4365 bcma-pci-bridge sub=1028:0016\n",
+                "x86_64"
+            ),
+            broadcom_wl("pci 0000:02:00.0 [14e4:4365]")
+        );
+        // On Broadcom's own board 14e4:4365 it is BCM4366: brcmfmac's.
+        assert_eq!(
+            plan_of("pci 0000:02:00.0 0280 14e4:4365 brcmfmac sub=14e4:4365\n", "x86_64"),
+            Plan::default()
+        );
+        // 14e4:4355 the same way.
+        assert_eq!(
+            plan_of("pci 0000:02:00.0 0280 14e4:4355 brcmfmac sub=14e4:4355\n", "x86_64"),
+            Plan::default()
+        );
+        assert_eq!(
+            plan_of("pci 0000:02:00.0 0280 14e4:4355 - sub=17aa:0001\n", "x86_64"),
+            broadcom_wl("pci 0000:02:00.0 [14e4:4355]")
+        );
+        // sysfs not saying the board: wl's (only brcmfmac's own board is
+        // left out, and that one is said).
+        assert_eq!(
+            plan_of("pci 0000:02:00.0 0280 14e4:4365 -\n", "x86_64"),
+            broadcom_wl("pci 0000:02:00.0 [14e4:4365]")
+        );
+    }
+
+    #[test]
+    fn a_broadcom_chip_the_kernel_drives_gets_no_wl() {
+        for line in [
+            // brcmsmac on bcma: BCM4313, BCM43224, BCM43225.
+            "pci 0000:02:00.0 0280 14e4:4727 bcma-pci-bridge",
+            "pci 0000:02:00.0 0280 14e4:4353 bcma-pci-bridge",
+            "pci 0000:02:00.0 0280 14e4:4357 bcma-pci-bridge",
+            // brcmfmac on every board: BCM4350, BCM4356 PCIe.
+            "pci 0000:02:00.0 0280 14e4:4354 brcmfmac",
+            "pci 0000:02:00.0 0280 14e4:43a3 brcmfmac",
+            // Not wl's: BCM4306 behind ssb (b43's, firmware in no
+            // package: unsupported), BCM43227 behind bcma (the same), a
+            // Broadcom Ethernet.
+            "pci 0000:02:00.0 0280 14e4:4306 b43-pci-bridge",
+            "pci 0000:02:00.0 0280 14e4:a8db bcma-pci-bridge",
+            "pci 0000:02:00.0 0200 14e4:1677 tg3",
+        ] {
+            assert_eq!(plan_of(&format!("{line}\n"), "x86_64"), Plan::default(), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_dkms_row_and_a_board_exception_are_held_to_their_form() {
+        let bad = Table::parse(
+            r#"
+version = 1
+[[row]]
+id = "t"
+reason = "r"
+source = ["s"]
+packages = ["x-dkms"]
+dkms = ["Bad-Name", ""]
+[[row.when]]
+[row.when.pci]
+vendor = 0x14e4
+not_subsystems = [[0x14e4, 0x4365], [0x14e4, 0x4365]]
+"#,
+        );
+        let all = match bad {
+            Err(Error::Invalid(p)) => p.join("\n"),
+            other => format!("not refused: {other:?}"),
+        };
+        for want in [
+            r#"dkms module name "Bad-Name""#,
+            r#"dkms module name """#,
+            "does not give dkms",
+            "does not give linux-headers",
+            "not_subsystems without devices",
+            "subsystem 14e4:4365 listed twice",
+        ] {
+            assert!(all.contains(want), "{want}: {all}");
+        }
+    }
+
     #[test]
     fn a_gma500_is_not_an_intel_gpu_of_mesa() {
         let p = plan_of("pci 0000:00:02.0 0300 8086:0be1 gma500_gfx\n", "x86_64");
@@ -1589,6 +1783,7 @@ drivers = ["thunderbolt"]
                     class: 0x0c_0340,
                     vendor: v,
                     device: 0x1234,
+                    subsystem: None,
                     driver: Some("thunderbolt".into()),
                 }],
                 ..Facts::default()

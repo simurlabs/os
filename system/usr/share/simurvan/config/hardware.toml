@@ -14,7 +14,9 @@
 #              byte: 0x03 is any display controller), devices (exact ids),
 #              ranges ([first, last], inclusive), drivers (the bound one);
 #              vendor may be left out only with drivers: any device the
-#              kernel bound that driver to (ADR 0044)
+#              kernel bound that driver to (ADR 0044); not_subsystems
+#              ([[subsystem_vendor, subsystem_device]], beside devices)
+#              leaves out a device on one of those boards (ADR 0068)
 #   with_pci   another PCI device, matched the same way (hybrid graphics)
 #   usb        a USB device: vendor, and optionally products
 #   dmi        /sys/class/dmi/id: sys_vendor, product_name,
@@ -37,6 +39,12 @@
 #   cmdline    kernel command line arguments, key=value
 #   modprobe   lines for /etc/modprobe.d (options, blacklist)
 #   services   systemd units to enable
+#   dkms       kernel modules the row's packages build on the machine with
+#              DKMS (ADR 0068): after the transaction each must be there for
+#              every installed kernel, or the row has failed (said, kept in
+#              the record, shown by doctor), and an update that would leave
+#              a kernel without one is undone, the kernel held back; such a
+#              row gives dkms and linux-headers
 #   note       what the owner should know that no package fixes
 #
 # A row with a group is a classifier: each PCI device goes to the first
@@ -811,6 +819,64 @@ devices = [
 # 88W8997 also under Marvell's other vendor id.
 vendor = 0x1b4b
 devices = [0x2b42]
+
+# Broadcom Wi-Fi that only Broadcom's own driver drives (ADR 0068). The
+# ids are wl's own (the table of wlc_chipmatch in the snapshot's
+# broadcom-wl-dkms: driver wl in packaging/hardware-coverage/linux.tsv),
+# less every id a driver of the snapshot's kernel really drives: brcmfmac's
+# (4354, 43a3; 4365 and 4355 on their own 14e4 boards only, so those two
+# ids are matched apart, leaving those boards out) and brcmsmac's (0576,
+# 4313, 4353, 4357, 4727: bcma binds the chip and brcmsmac its 802.11 core,
+# with its firmware in linux-firmware-broadcom, in the base set). The other
+# chips bcma or ssb bind have no core driver that can run: b43's and
+# b43legacy's firmware is in no package (it is cut out of Broadcom's own
+# driver). Each of these ids is a reviewed decision in
+# packaging/hardware-coverage/coverage.toml, and a test holds the list to
+# the data exactly.
+
+[[row]]
+id = "broadcom-wl"
+reason = "a Broadcom Wi-Fi chip that only Broadcom's own driver, wl, drives: no driver of the snapshot's kernel drives it (bcma or ssb may take the chip, but no core driver with its firmware takes its Wi-Fi); broadcom-wl-dkms builds wl on this machine with DKMS, for every kernel it has, and the headers of the kernel are what it builds against"
+source = [
+    "Arch broadcom-wl-dkms 6.30.223.271-50 on snapshot 2026/11/29 (license custom; depends dkms): its PCI table is every 0x0280 network controller, and wl_attach takes only the devices of wlc_chipmatch's table in wlc_hybrid.o_shipped, read by packaging/broadcom-wl-ids.py (packaging/hardware-coverage/linux.tsv, driver wl)",
+    "linux 7.3.6.arch1-1 modules.alias and modinfo firmware: bcma (bcma-pci-bridge), ssb (b43-pci-bridge), brcmfmac with its subsystems, brcmsmac, b43, b43legacy (packaging/hardware-coverage/linux.tsv)",
+    "linux v7.3 drivers/net/wireless/broadcom/brcm80211/brcmsmac/main.c brcms_c_chipmatch_pci: the PCI devices brcmsmac takes (0x0576, 43224, 0x4353, 0x4357, 0x4727, 0x4313, 0x4346, 0x4347)",
+    "https://wiki.archlinux.org/title/Broadcom_wireless",
+]
+packages = ["broadcom-wl-dkms", "dkms", "linux-headers"]
+dkms = ["wl"]
+note = "this Broadcom Wi-Fi card's driver is built on this computer (DKMS); until it is installed, a network cable or a phone's internet shared over USB connects it, and simurvan doctor says when it waits or did not build. Arch's broadcom-wl-dkms turns off the kernel's own Broadcom Wi-Fi drivers (b43, b43legacy, bcma, ssb, brcmsmac, brcmfmac) for every device while it is installed"
+[[row.when]]
+arch = ["x86_64"]
+[row.when.pci]
+vendor = 0x14e4
+devices = [
+    0x4303, 0x4311, 0x4312, 0x4314, 0x4315, 0x4316, 0x4318, 0x4319,
+    0x431a, 0x431b, 0x431c, 0x431d, 0x4320, 0x4321, 0x4324, 0x4325,
+    0x4328, 0x4329, 0x432a, 0x432b, 0x432c, 0x432d, 0x432f, 0x4331,
+    0x4332, 0x4333, 0x4334, 0x4335, 0x4336, 0x4337, 0x4338, 0x4339,
+    0x433f, 0x4340, 0x4341, 0x4343, 0x4346, 0x4347, 0x4348, 0x434f,
+    0x4350, 0x4351, 0x4352, 0x4356, 0x4358, 0x4359, 0x435a, 0x435f,
+    0x4360, 0x4363, 0x4364, 0x4366, 0x4367, 0x4374, 0x4380, 0x4381,
+    0x4382, 0x43a0, 0x43a1, 0x43a2, 0x43a4, 0x43a5, 0x43a9, 0x43aa,
+    0x43ae, 0x43af, 0x43b0, 0x43b1, 0x43b2, 0x43b3, 0x4716, 0x4748,
+    0xa99d,
+]
+[[row.when]]
+# brcmfmac takes 14e4:4365 on Broadcom's own board (subsystem 14e4:4365,
+# BCM4365/4366); on every other board it is BCM43142, which only wl drives.
+arch = ["x86_64"]
+[row.when.pci]
+vendor = 0x14e4
+devices = [0x4365]
+not_subsystems = [[0x14e4, 0x4365]]
+[[row.when]]
+# brcmfmac takes 14e4:4355 on Broadcom's own board (subsystem 14e4:4355).
+arch = ["x86_64"]
+[row.when.pci]
+vendor = 0x14e4
+devices = [0x4355]
+not_subsystems = [[0x14e4, 0x4355]]
 
 # ------------------------------------------------------- Makers' machines
 
