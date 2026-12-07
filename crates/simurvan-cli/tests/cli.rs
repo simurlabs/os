@@ -516,3 +516,31 @@ fn status_works_without_a_runtime_dir() {
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("status JSON");
     assert!(v.get("night_light").is_some(), "{v}");
 }
+
+#[test]
+fn doctor_under_sudo_checks_the_invoking_users_config() {
+    // sudo on Arch sets HOME=/root; SUDO_USER names the person. Any
+    // account of this machine other than root stands in for them.
+    let passwd = std::fs::read_to_string("/etc/passwd").expect("passwd");
+    let (user, home) = passwd
+        .lines()
+        .find_map(|l| {
+            let f: Vec<&str> = l.split(':').collect();
+            (f.len() >= 7 && f[0] != "root" && f[5].starts_with('/') && f[5] != "/")
+                .then(|| (f[0].to_owned(), f[5].to_owned()))
+        })
+        .expect("a non-root account with a home");
+    let t = tempfile::tempdir().expect("tmp");
+    let o = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .arg("doctor")
+        .env("HOME", t.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .env("SUDO_USER", &user)
+        .output()
+        .expect("run simurvan doctor");
+    let out = String::from_utf8_lossy(&o.stdout);
+    let want = format!("{home}/.config/simurvan/system.toml");
+    let root_s = t.path().to_str().expect("utf8");
+    assert!(out.contains(&want), "want {want}:\n{out}");
+    assert!(!out.contains(root_s), "checked root's config:\n{out}");
+}

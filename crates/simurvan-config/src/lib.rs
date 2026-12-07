@@ -126,6 +126,43 @@ pub fn expand_home(path: &std::path::Path, home: Option<&std::path::Path>) -> Pa
     }
 }
 
+/// The home directory of `user` from an `/etc/passwd`-format text.
+pub fn home_of(passwd: &str, user: &str) -> Option<PathBuf> {
+    passwd.lines().find_map(|l| {
+        let f: Vec<&str> = l.split(':').collect();
+        (f.len() >= 7 && f[0] == user && f[5].starts_with('/')).then(|| PathBuf::from(f[5]))
+    })
+}
+
+/// Where a user's system.toml is, from their home.
+pub fn user_path(home: &std::path::Path) -> PathBuf {
+    home.join(".config/simurvan/system.toml")
+}
+
+/// Under `sudo`, the system.toml of the person who ran it: sudo on Arch
+/// sets `HOME=/root`, so [`default_path`] would name root's. `None` when
+/// there is no `SUDO_USER`, it is root (`sudo -i`), or `passwd` does not
+/// know them.
+pub fn sudo_user_path(sudo_user: Option<&str>, passwd: &str) -> Option<PathBuf> {
+    let user = sudo_user.filter(|u| *u != "root")?;
+    home_of(passwd, user).map(|h| user_path(&h))
+}
+
+/// The system.toml of the person running this command: the invoking
+/// user's under `sudo`, otherwise [`default_path`]. For commands that only
+/// read it (`simurvan doctor`); a command that writes it as root would
+/// leave a root-owned file in their home.
+pub fn caller_path() -> Option<PathBuf> {
+    let sudo_user = std::env::var("SUDO_USER").ok();
+    // An unreadable /etc/passwd under sudo names no one; then the
+    // environment's own location is the only one there is.
+    let passwd = match sudo_user {
+        Some(_) => std::fs::read_to_string("/etc/passwd").unwrap_or_default(),
+        None => String::new(),
+    };
+    sudo_user_path(sudo_user.as_deref(), &passwd).or_else(default_path)
+}
+
 fn default_path_from(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     // The XDG spec says relative values must be ignored.
     let base = xdg
@@ -137,6 +174,19 @@ fn default_path_from(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn under_sudo_the_invoking_users_config_is_named() {
+        let p = "root:x:0:0::/root:/bin/bash\nsaman:x:1000:1000::/home/saman:/bin/bash\n";
+        assert_eq!(
+            sudo_user_path(Some("saman"), p),
+            Some(PathBuf::from("/home/saman/.config/simurvan/system.toml"))
+        );
+        // `sudo -i` and a plain root shell are root's own.
+        assert_eq!(sudo_user_path(Some("root"), p), None);
+        assert_eq!(sudo_user_path(None, p), None);
+        assert_eq!(sudo_user_path(Some("ghost"), p), None);
+    }
 
     #[test]
     fn expands_only_a_leading_tilde() {

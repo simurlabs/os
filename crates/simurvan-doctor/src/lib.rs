@@ -31,7 +31,8 @@ pub struct Host {
 }
 
 impl Host {
-    /// The real machine.
+    /// The real machine. Under `sudo`, the config checked is the invoking
+    /// user's, not root's (`simurvan_config::caller_path`).
     pub fn system() -> Self {
         let path_dirs = std::env::var_os("PATH")
             .map(|p| std::env::split_paths(&p).collect())
@@ -39,7 +40,7 @@ impl Host {
         Self {
             root: PathBuf::from("/"),
             path_dirs,
-            config_path: simurvan_config::default_path(),
+            config_path: simurvan_config::caller_path(),
         }
     }
 

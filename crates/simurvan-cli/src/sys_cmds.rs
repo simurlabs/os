@@ -25,19 +25,6 @@ fn exit_code(e: &Error) -> u8 {
     }
 }
 
-/// The home directory of `user` from an `/etc/passwd`-format text.
-fn home_of(passwd: &str, user: &str) -> Option<PathBuf> {
-    passwd.lines().find_map(|l| {
-        let f: Vec<&str> = l.split(':').collect();
-        (f.len() >= 7 && f[0] == user && f[5].starts_with('/')).then(|| PathBuf::from(f[5]))
-    })
-}
-
-/// Where a user's system.toml is, from their home.
-fn user_config(home: &Path) -> PathBuf {
-    home.join(".config/simurvan/system.toml")
-}
-
 /// The homes of the machine's people in an `/etc/passwd`-format text: the
 /// accounts from uid 1000 (`UID_MIN`), without `nobody`.
 fn people_homes(passwd: &str) -> Vec<PathBuf> {
@@ -66,18 +53,15 @@ fn config_paths(
     if let Some(f) = file {
         return vec![f];
     }
-    if let Some(user) = sudo_user
-        && user != "root"
-        && let Some(home) = home_of(passwd, user)
-    {
-        return vec![user_config(&home)];
+    if let Some(path) = simurvan_config::sudo_user_path(sudo_user, passwd) {
+        return vec![path];
     }
     if let Some(own) = own.filter(|p| p.exists()) {
         return vec![own];
     }
     people_homes(passwd)
         .iter()
-        .map(|h| user_config(h))
+        .map(|h| simurvan_config::user_path(h))
         .filter(|p| p.exists())
         .collect()
 }
@@ -615,7 +599,8 @@ pub fn state(check: bool) -> ExitCode {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
-    use super::{exit_code, home_of, settings_for};
+    use super::{exit_code, settings_for};
+    use simurvan_config::home_of;
     use std::path::{Path, PathBuf};
 
     #[test]
