@@ -594,28 +594,59 @@ pub fn nonfree_not_in_image(nonfree: &[String]) -> String {
     )
 }
 
-/// What a row gives, in words: `intel-media-driver, vulkan-intel; kernel
-/// nvidia_drm.modeset=1; service thermald.service`; packages of
-/// `[simurvan-nonfree]` say so.
+/// What a row gives, its lists as [`RECORD`] keeps them, said in words:
+/// `intel-media-driver, vulkan-intel; kernel nvidia_drm.modeset=1; service
+/// thermald.service`; packages of `[simurvan-nonfree]` say so. The install's
+/// notes and doctor's `hardware` check (ADR 0068) say a row the same way.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Gives<'a> {
+    pub packages: &'a [String],
+    pub simurvan: &'a [String],
+    pub nonfree: &'a [String],
+    pub cmdline: &'a [String],
+    pub modprobe: &'a [String],
+    pub services: &'a [String],
+}
+
+impl Gives<'_> {
+    /// The words; empty when the row gives nothing.
+    pub fn words(&self) -> String {
+        let mut parts = Vec::new();
+        let all: Vec<&str> = self
+            .packages
+            .iter()
+            .chain(self.simurvan)
+            .map(String::as_str)
+            .collect();
+        if !all.is_empty() {
+            parts.push(all.join(", "));
+        }
+        if !self.nonfree.is_empty() {
+            parts.push(format!("{} from [{NONFREE_REPO}]", self.nonfree.join(", ")));
+        }
+        if !self.cmdline.is_empty() {
+            parts.push(format!("kernel {}", self.cmdline.join(" ")));
+        }
+        if !self.modprobe.is_empty() {
+            parts.push(format!("modprobe {}", self.modprobe.join(", ")));
+        }
+        if !self.services.is_empty() {
+            parts.push(format!("service {}", self.services.join(" ")));
+        }
+        parts.join("; ")
+    }
+}
+
 fn gives_words(o: &RowOutcome) -> String {
-    let mut parts = Vec::new();
-    let all: Vec<String> = o.packages.iter().chain(&o.simurvan).cloned().collect();
-    if !all.is_empty() {
-        parts.push(all.join(", "));
+    Gives {
+        packages: &o.packages,
+        simurvan: &o.simurvan,
+        nonfree: &o.nonfree,
+        cmdline: &o.cmdline,
+        modprobe: &o.modprobe,
+        services: &o.services,
     }
-    if !o.nonfree.is_empty() {
-        parts.push(format!("{} from [{NONFREE_REPO}]", o.nonfree.join(", ")));
-    }
-    if !o.cmdline.is_empty() {
-        parts.push(format!("kernel {}", o.cmdline.join(" ")));
-    }
-    if !o.modprobe.is_empty() {
-        parts.push(format!("modprobe {}", o.modprobe.join(", ")));
-    }
-    if !o.services.is_empty() {
-        parts.push(format!("service {}", o.services.join(" ")));
-    }
-    parts.join("; ")
+    .words()
 }
 
 fn one_line(s: &str) -> String {

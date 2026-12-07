@@ -1,14 +1,18 @@
-//! `hardware`: whether the hardware plan the install chose is on the
-//! machine (ADR 0042 H2a, ADR 0045).
+//! `hardware`: the hardware plan the install chose, row by row (ADR 0042
+//! H2a, ADR 0045, ADR 0068 decision 2).
 //!
 //! The install keeps its decision in `/var/lib/simurvan/hardware-plan.json`.
 //! A row it left for the first boot with a network (`later`, `pending`) is
 //! installed by `simurvan-hardware-later`, which keeps its state in
 //! `/var/lib/simurvan/hardware-later.state`. This check reads both, and
 //! pacman's database for what is installed now (the outcome, not a note of
-//! it), and says what still waits, why, and the one thing to do.
+//! it). It names each row in effect with the evidence that made it fire
+//! (its `because` lines), and for a row that failed or waits, what
+//! happened and the one thing that clears it.
 
 use crate::{CheckResult, Host, pass, warn};
+use simurvan_install_core::hardware_install::Gives;
+use simurvan_install_core::hardware_plan::Table;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -72,49 +76,92 @@ fn words(pkgs: &[String]) -> String {
     format!("{} ({})", out.join(" and "), pkgs.join(" "))
 }
 
-/// The pending rows of the record: the packages a later row still
-/// waits for (sorted, once each), and the tail that names the later rows
-/// already installed and the rows the install could not apply.
-fn scan(v: &serde_json::Value, have: &BTreeSet<String>) -> (Vec<String>, String) {
-    let mut waiting: BTreeSet<String> = BTreeSet::new();
-    let mut done_later: Vec<String> = Vec::new();
-    let mut stuck: Vec<String> = Vec::new();
-    for row in v["rows"].as_array().into_iter().flatten() {
-        if row["status"] != "pending" {
-            continue;
+/// One row of the record, as this check reads it.
+#[derive(Debug, Clone, Default)]
+struct Row {
+    id: String,
+    because: Vec<String>,
+    status: String,
+    why: Option<String>,
+    later: bool,
+    packages: Vec<String>,
+    simurvan: Vec<String>,
+    nonfree: Vec<String>,
+    cmdline: Vec<String>,
+    modprobe: Vec<String>,
+    services: Vec<String>,
+}
+
+impl Row {
+    fn of(v: &serde_json::Value) -> Self {
+        Self {
+            id: v["row"].as_str().unwrap_or("?").to_owned(),
+            because: strs(&v["because"]),
+            status: v["status"].as_str().unwrap_or_default().to_owned(),
+            why: v["why"].as_str().map(str::to_owned),
+            later: v["later"] == true,
+            packages: strs(&v["packages"]),
+            simurvan: strs(&v["simurvan"]),
+            nonfree: strs(&v["nonfree"]),
+            cmdline: strs(&v["cmdline"]),
+            modprobe: strs(&v["modprobe"]),
+            services: strs(&v["services"]),
         }
-        let pkgs: Vec<String> = strs(&row["packages"])
-            .into_iter()
-            .chain(strs(&row["nonfree"]))
+    }
+
+    fn gives(&self) -> Gives<'_> {
+        Gives {
+            packages: &self.packages,
+            simurvan: &self.simurvan,
+            nonfree: &self.nonfree,
+            cmdline: &self.cmdline,
+            modprobe: &self.modprobe,
+            services: &self.services,
+        }
+    }
+
+    /// The packages pacman installs for it: Arch's, then
+    /// `[simurvan-nonfree]`'s (`simurvan` ones are counted apart: no
+    /// later path installs them).
+    fn installable(&self) -> impl Iterator<Item = &String> {
+        self.packages.iter().chain(&self.nonfree)
+    }
+
+    /// Where it stands on this machine now.
+    fn standing(&self, have: &BTreeSet<String>) -> Standing {
+        let missing: Vec<String> = self
+            .installable()
+            .chain(&self.simurvan)
+            .filter(|p| !have.contains(*p))
+            .cloned()
             .collect();
-        let id = row["row"].as_str().unwrap_or("?").to_owned();
-        if row["later"] == true {
-            let miss: Vec<String> = pkgs.into_iter().filter(|p| !have.contains(p)).collect();
-            if miss.is_empty() {
-                done_later.push(id);
-            } else {
-                waiting.extend(miss);
-            }
-        } else if !pkgs.is_empty() || !strs(&row["simurvan"]).is_empty() {
-            stuck.push(id);
+        match (self.status.as_str(), self.later) {
+            ("pending", true) if missing.is_empty() => Standing::AppliedLater,
+            ("pending", true) => Standing::Waiting(missing),
+            ("pending", false) => Standing::NotApplied(missing),
+            _ if self.gives().words().is_empty() => Standing::Noted,
+            _ if missing.is_empty() => Standing::Applied,
+            _ => Standing::Gone(missing),
         }
     }
-    let mut tail = String::new();
-    if !done_later.is_empty() {
-        let _ = write!(
-            tail,
-            "; installed after the install: {}",
-            done_later.join(", ")
-        );
-    }
-    if !stuck.is_empty() {
-        let _ = write!(
-            tail,
-            "; not applied (see simurvan hardware plan): {}",
-            stuck.join(", ")
-        );
-    }
-    (waiting.into_iter().collect(), tail)
+}
+
+/// Where a row of the record stands now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Standing {
+    /// Applied by the install, all of it on the machine.
+    Applied,
+    /// A row that only says something: nothing to install.
+    Noted,
+    /// Left for the first boot with a network, and installed since.
+    AppliedLater,
+    /// Left for the first boot with a network; these still wait.
+    Waiting(Vec<String>),
+    /// Pending, and no later path installs it (`[simurvan]` packages, or
+    /// refused by pacman at install); these are not installed.
+    NotApplied(Vec<String>),
+    /// Applied by the install, and these are not installed any more.
+    Gone(Vec<String>),
 }
 
 /// The damaged records the boot kept when it made [`RECORD`] again (ADR
@@ -138,6 +185,118 @@ fn kept_damaged(host: &Host) -> Vec<String> {
     kept
 }
 
+/// The one thing that installs what a row needs by hand, through the
+/// update (its snapshot pair, health check and undo).
+fn add_by_hand(pkgs: &[String]) -> String {
+    format!("sudo simurvan update --add {}", pkgs.join(" "))
+}
+
+/// What became of the rows left for the first boot with a network, from
+/// `simurvan-hardware-later`'s state and its timer: the check's summary,
+/// and the one thing that clears it (its hint, and each waiting row's).
+struct Later {
+    summary: String,
+    action: String,
+}
+
+fn later_state(host: &Host, waiting: &[String]) -> Later {
+    let st: BTreeMap<String, String> = host
+        .read(STATE)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    let get = |k: &str| st.get(k).map(String::as_str).unwrap_or_default();
+    let what = words(waiting);
+    let timer = host.root.join(TIMER_LINK.trim_start_matches('/')).exists();
+    if !timer {
+        return Later {
+            summary: format!("waiting: {what}, and simurvan-hardware-later.timer is not enabled"),
+            action: "sudo systemctl enable --now simurvan-hardware-later.timer".into(),
+        };
+    }
+    match get("status") {
+        "failed" => Later {
+            summary: format!(
+                "not installed yet: {what}; try {} failed: {}",
+                get("attempts"),
+                get("error")
+            ),
+            action: "it tries again on its own, and at once on another network; journalctl -u simurvan-hardware-later says more".into(),
+        },
+        "installing" => Later {
+            summary: format!("installing now: {what}"),
+            action: "nothing to do: it is used from the next restart".into(),
+        },
+        "error" => Later {
+            summary: format!("cannot be installed: {}", get("error")),
+            action: "simurvan hardware plan shows what this machine needs".into(),
+        },
+        _ => Later {
+            summary: format!("waiting for a network: {what}"),
+            action: if waiting.iter().any(|p| p == "linux-firmware-marvell") {
+                "connect a network cable, or share a phone's internet over USB: it installs on its own"
+            } else {
+                "connect to a network: it installs on its own"
+            }
+            .into(),
+        },
+    }
+}
+
+/// A row's line: its id, the evidence that made it fire, and where it
+/// stands; for a row that failed or waits, what clears it.
+fn line(row: &Row, standing: &Standing, note: Option<&str>, later: Option<&Later>) -> String {
+    let mut s = row.id.clone();
+    if !row.because.is_empty() {
+        let _ = write!(s, " ({})", row.because.join(", "));
+    }
+    let why = || row.why.as_deref().unwrap_or("not applied");
+    match standing {
+        Standing::Applied => {
+            let _ = write!(s, ": applied: {}", row.gives().words());
+        }
+        Standing::Noted => {
+            s.push_str(": nothing to install");
+            if let Some(n) = note {
+                let _ = write!(s, "; {n}");
+            }
+        }
+        Standing::AppliedLater => {
+            let _ = write!(s, ": applied after the install: {}", row.gives().words());
+        }
+        Standing::Waiting(missing) => {
+            let _ = write!(
+                s,
+                ": waiting: {} left for the first boot with a network, {}",
+                missing.join(" "),
+                why()
+            );
+            if let Some(l) = later {
+                let _ = write!(s, "; to clear it: {}", l.action);
+            }
+        }
+        Standing::NotApplied(missing) => {
+            let _ = write!(s, ": not applied: {}", why());
+            if missing.is_empty() {
+                s.push_str("; to clear it: nothing installs it on its own, simurvan hardware plan says what it needs");
+            } else {
+                let _ = write!(s, "; to clear it: {}", add_by_hand(missing));
+            }
+        }
+        Standing::Gone(missing) => {
+            let _ = write!(
+                s,
+                ": applied by the install, but {} not installed now; to clear it: {}",
+                missing.join(" "),
+                add_by_hand(missing)
+            );
+        }
+    }
+    s
+}
+
 pub(crate) fn check(host: &Host) -> CheckResult {
     let Some(text) = host.read(RECORD) else {
         return pass(
@@ -158,8 +317,47 @@ pub(crate) fn check(host: &Host) -> CheckResult {
             );
         }
     };
-    let (waiting, mut tail) = scan(&v, &installed(host));
+    let have = installed(host);
+    let rows: Vec<Row> = v["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(Row::of)
+        .collect();
+    let standings: Vec<Standing> = rows.iter().map(|r| r.standing(&have)).collect();
+    // The packages the later rows still wait for, sorted, once each.
+    let waiting: Vec<String> = standings
+        .iter()
+        .filter_map(|s| match s {
+            Standing::Waiting(m) => Some(m.iter().cloned()),
+            _ => None,
+        })
+        .flatten()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let later = (!waiting.is_empty()).then(|| later_state(host, &waiting));
+    // A row's note, from the table this simurvan carries (the one that
+    // made the plan, ADR 0042 decision 2).
+    let table = Table::embedded().ok();
+    let note = |id: &str| {
+        table
+            .as_ref()
+            .and_then(|t| t.rows.iter().find(|r| r.id == id))
+            .and_then(|r| r.note.clone())
+    };
+    let mut details: Vec<String> = rows
+        .iter()
+        .zip(&standings)
+        .map(|(r, s)| line(r, s, note(&r.id).as_deref(), later.as_ref()))
+        .collect();
+    details.extend(
+        strs(&v["fallback"])
+            .iter()
+            .map(|f| format!("the install fell back to the base set: {f}")),
+    );
     let kept = kept_damaged(host);
+    let mut tail = String::new();
     if !kept.is_empty() {
         let _ = write!(
             tail,
@@ -167,64 +365,62 @@ pub(crate) fn check(host: &Host) -> CheckResult {
             kept.join(", ")
         );
     }
-    if waiting.is_empty() {
-        if !kept.is_empty() {
-            return warn(
-                ID,
-                format!("the hardware plan is on this machine{tail}"),
-                format!(
-                    "nothing is lost: what the old record had that is not installed installs at the first boot with a network; once read, sudo rm {RECORD}{}*",
-                    simurvan_install_core::hardware_install::DAMAGED_SUFFIX
-                ),
-            );
-        }
-        return pass(ID, format!("the hardware plan is on this machine{tail}"));
+    if let Some(l) = later {
+        return warn(ID, format!("{}{tail}", l.summary), l.action).with_details(details);
     }
-    let st: BTreeMap<String, String> = host
-        .read(STATE)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| l.split_once('='))
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    settled(&rows, &standings, &tail, !kept.is_empty()).with_details(details)
+}
+
+/// The check when nothing waits for the later path: a row that failed and
+/// no later path brings (each row's line says what clears it; the hint
+/// says it when it is one thing), else the plan is whole. `tail` and
+/// `kept`: the record was made again at boot (ADR 0067).
+fn settled(rows: &[Row], standings: &[Standing], tail: &str, kept: bool) -> CheckResult {
+    let failed: Vec<(&Row, &[String])> = rows
+        .iter()
+        .zip(standings)
+        .filter_map(|(r, s)| match s {
+            Standing::NotApplied(m) | Standing::Gone(m) => Some((r, m.as_slice())),
+            _ => None,
+        })
         .collect();
-    let get = |k: &str| st.get(k).map(String::as_str).unwrap_or_default();
-    let what = words(&waiting);
-    let wifi = waiting.iter().any(|p| p == "linux-firmware-marvell");
-    let connect = if wifi {
-        "connect a network cable, or share a phone's internet over USB: it installs on its own"
-    } else {
-        "connect to a network: it installs on its own"
-    };
-    let timer = host.root.join(TIMER_LINK.trim_start_matches('/')).exists();
-    if !timer {
+    if let [(r, m)] = failed.as_slice() {
+        let what = if m.is_empty() {
+            format!("{} is not applied", r.id)
+        } else {
+            format!("{} is not applied: {} not installed", r.id, m.join(" "))
+        };
+        let hint = if m.is_empty() {
+            "nothing installs it on its own: simurvan hardware plan says what it needs".to_owned()
+        } else {
+            add_by_hand(m)
+        };
+        return warn(ID, format!("{what}{tail}"), hint);
+    }
+    if !failed.is_empty() {
+        let ids: Vec<&str> = failed.iter().map(|(r, _)| r.id.as_str()).collect();
         return warn(
             ID,
-            format!("waiting: {what}, and simurvan-hardware-later.timer is not enabled{tail}"),
-            "sudo systemctl enable --now simurvan-hardware-later.timer",
+            format!("not applied: {}{tail}", ids.join(", ")),
+            "each row's line above says the one thing that clears it",
         );
     }
-    match get("status") {
-        "failed" => warn(
+    let whole = match rows.len() {
+        0 => "the hardware plan is on this machine: no row of the table fired, the base set is all it needs".to_owned(),
+        1 => "the hardware plan is on this machine: 1 row in effect".to_owned(),
+        n => format!("the hardware plan is on this machine: {n} rows in effect"),
+    };
+    if kept {
+        return warn(
             ID,
+            format!("{whole}{tail}"),
             format!(
-                "not installed yet: {what}; try {} failed: {}{tail}",
-                get("attempts"),
-                get("error")
+                "nothing is lost: what the old record had that is not installed installs at the first boot with a network; once read, sudo rm {RECORD}{}*",
+                simurvan_install_core::hardware_install::DAMAGED_SUFFIX
             ),
-            "it tries again on its own, and at once on another network; journalctl -u simurvan-hardware-later says more",
-        ),
-        "installing" => warn(
-            ID,
-            format!("installing now: {what}{tail}"),
-            "nothing to do: it is used from the next restart",
-        ),
-        "error" => warn(
-            ID,
-            format!("cannot be installed: {}{tail}", get("error")),
-            "simurvan hardware plan shows what this machine needs",
-        ),
-        _ => warn(ID, format!("waiting for a network: {what}{tail}"), connect),
+        );
     }
+    pass(ID, whole)
 }
 
 #[cfg(test)]
@@ -271,16 +467,21 @@ mod tests {
         (t, h)
     }
 
+    /// The check as `simurvan doctor` prints it, one line each.
+    fn printed(r: &CheckResult) -> Vec<String> {
+        format!("{r}").lines().map(str::to_owned).collect()
+    }
+
     const REC: &str = r#"{"format":4,"rows":[
-      {"row":"intel-gpu","status":"applied","later":false,"packages":["intel-media-driver"],"nonfree":[]},
-      {"row":"nvidia-turing-and-newer","status":"pending","later":true,"packages":["nvidia-open","nvidia-utils"],"nonfree":[]},
-      {"row":"marvell-wifi","status":"pending","later":true,"packages":["linux-firmware-marvell"],"nonfree":[]}]}"#;
+      {"row":"intel-gpu","because":["pci 0000:00:02.0 [8086:9a49]"],"status":"applied","later":false,"packages":["intel-media-driver"],"nonfree":[]},
+      {"row":"nvidia-turing-and-newer","because":["pci 0000:01:00.0 [10de:1f91]"],"status":"pending","why":"nvidia-open, nvidia-utils not in this medium's driver cache (it lacks nvidia-open, nvidia-utils)","later":true,"packages":["nvidia-open","nvidia-utils"],"nonfree":[]},
+      {"row":"marvell-wifi","because":["pci 0000:02:00.0 [11ab:2b38]"],"status":"pending","why":"linux-firmware-marvell not in this medium's driver cache (it lacks linux-firmware-marvell)","later":true,"packages":["linux-firmware-marvell"],"nonfree":[]}]}"#;
 
     #[test]
     fn nothing_waits_on_a_machine_whose_plan_is_whole() {
         let (_t, h) = host(
             Some(
-                r#"{"format":4,"rows":[{"row":"a","status":"applied","later":false,"packages":["x"],"nonfree":[]}]}"#,
+                r#"{"format":4,"rows":[{"row":"a","because":["dmi sys_vendor=A"],"status":"applied","later":false,"packages":["x"],"nonfree":[]}]}"#,
             ),
             None,
             &["x"],
@@ -288,7 +489,10 @@ mod tests {
         );
         let r = check(&h);
         assert_eq!(r.status, Status::Pass, "{r:?}");
-        assert_eq!(r.summary, "the hardware plan is on this machine");
+        assert_eq!(
+            r.summary,
+            "the hardware plan is on this machine: 1 row in effect"
+        );
         // As the ISO E2E reads it (tests/e2e/iso-guest.sh, grep -E
         // '^\[ ok \] hardware +the hardware plan is on this machine').
         assert!(
@@ -297,6 +501,44 @@ mod tests {
         );
         let (_t, none) = host(None, None, &[], false);
         assert_eq!(check(&none).status, Status::Pass);
+    }
+
+    /// ADR 0068 decision 2: doctor names each row in effect and the
+    /// evidence that made it fire, and what it gave; a row that only
+    /// says something says it (its note from the table).
+    #[test]
+    fn each_row_in_effect_is_named_with_its_evidence_and_what_it_gives() {
+        let rec = r#"{"format":4,"rows":[
+          {"row":"intel-microcode","because":["cpu GenuineIntel"],"status":"applied","later":false,"packages":["intel-ucode"],"nonfree":[]},
+          {"row":"intel-thermald","because":["battery","cpu GenuineIntel family 6 model 158"],"status":"applied","later":false,"packages":["thermald"],"nonfree":[],"services":["thermald.service"]},
+          {"row":"apple-t2","because":["pci 0000:00:05.0 [106b:1801]","pci 0000:00:05.1 [106b:1802]"],"status":"applied","later":false,"packages":[],"nonfree":[]}]}"#;
+        let (_t, h) = host(Some(rec), None, &["intel-ucode", "thermald"], false);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Pass, "{r:?}");
+        assert_eq!(
+            printed(&r),
+            [
+                "[ ok ] hardware       the hardware plan is on this machine: 3 rows in effect",
+                "                      intel-microcode (cpu GenuineIntel): applied: intel-ucode",
+                "                      intel-thermald (battery, cpu GenuineIntel family 6 model 158): applied: thermald; service thermald.service",
+                "                      apple-t2 (pci 0000:00:05.0 [106b:1801], pci 0000:00:05.1 [106b:1802]): nothing to install; this Mac's T2 chip needs a kernel Simurvan does not ship: the internal keyboard, trackpad and sound will not work (ADR 0042 H4)",
+            ]
+        );
+    }
+
+    /// A machine the table has nothing for says so, not only that "the
+    /// plan" is there.
+    #[test]
+    fn a_machine_with_no_row_says_the_base_set_is_all_it_needs() {
+        let (_t, h) = host(Some(r#"{"format":4,"rows":[]}"#), None, &[], false);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Pass, "{r:?}");
+        assert_eq!(
+            printed(&r),
+            [
+                "[ ok ] hardware       the hardware plan is on this machine: no row of the table fired, the base set is all it needs"
+            ]
+        );
     }
 
     #[test]
@@ -316,6 +558,31 @@ mod tests {
         assert!(r.hint.contains("over USB"), "{r:?}");
     }
 
+    /// ADR 0068 decision 2: each row that waits says what happened to it
+    /// (why the install left it) and the one thing that clears it.
+    #[test]
+    fn a_waiting_row_says_what_happened_and_what_clears_it() {
+        let (_t, h) = host(Some(REC), None, &["intel-media-driver"], true);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn);
+        let connect =
+            "connect a network cable, or share a phone's internet over USB: it installs on its own";
+        assert_eq!(
+            printed(&r),
+            [
+                "[warn] hardware       waiting for a network: the NVIDIA graphics driver and the Marvell Wi-Fi firmware (linux-firmware-marvell nvidia-open nvidia-utils)",
+                "                      intel-gpu (pci 0000:00:02.0 [8086:9a49]): applied: intel-media-driver",
+                &format!(
+                    "                      nvidia-turing-and-newer (pci 0000:01:00.0 [10de:1f91]): waiting: nvidia-open nvidia-utils left for the first boot with a network, nvidia-open, nvidia-utils not in this medium's driver cache (it lacks nvidia-open, nvidia-utils); to clear it: {connect}"
+                ),
+                &format!(
+                    "                      marvell-wifi (pci 0000:02:00.0 [11ab:2b38]): waiting: linux-firmware-marvell left for the first boot with a network, linux-firmware-marvell not in this medium's driver cache (it lacks linux-firmware-marvell); to clear it: {connect}"
+                ),
+                &format!("                      -> {connect}"),
+            ]
+        );
+    }
+
     #[test]
     fn a_failed_try_says_why_and_that_it_tries_again() {
         let (_t, h) = host(
@@ -328,9 +595,22 @@ mod tests {
         assert_eq!(r.status, Status::Warn);
         assert_eq!(
             r.summary,
-            "not installed yet: the NVIDIA graphics driver (nvidia-open nvidia-utils); try 2 failed: could not resolve host; installed after the install: marvell-wifi"
+            "not installed yet: the NVIDIA graphics driver (nvidia-open nvidia-utils); try 2 failed: could not resolve host"
         );
         assert!(r.hint.starts_with("it tries again on its own"));
+        // The row installed since is named as such, beside the one that
+        // still waits (it was a tail of the summary before ADR 0068).
+        let lines = printed(&r);
+        assert!(
+            lines.iter().any(|l| l.trim_start()
+                == "marvell-wifi (pci 0000:02:00.0 [11ab:2b38]): applied after the install: linux-firmware-marvell"),
+            "{lines:#?}"
+        );
+        assert!(
+            lines.iter().any(|l| l.contains("nvidia-turing-and-newer")
+                && l.ends_with("to clear it: it tries again on its own, and at once on another network; journalctl -u simurvan-hardware-later says more")),
+            "{lines:#?}"
+        );
     }
 
     #[test]
@@ -366,15 +646,28 @@ mod tests {
         let (_t, h) = host(
             Some(REC),
             Some("status=failed\n"),
-            &["nvidia-open", "nvidia-utils", "linux-firmware-marvell"],
+            &[
+                "intel-media-driver",
+                "nvidia-open",
+                "nvidia-utils",
+                "linux-firmware-marvell",
+            ],
             false,
         );
         let r = check(&h);
         assert_eq!(r.status, Status::Pass, "{r:?}");
-        assert!(
-            r.summary
-                .ends_with("installed after the install: nvidia-turing-and-newer, marvell-wifi")
+        assert_eq!(
+            r.summary,
+            "the hardware plan is on this machine: 3 rows in effect"
         );
+        let lines = printed(&r);
+        for row in ["nvidia-turing-and-newer", "marvell-wifi"] {
+            assert!(
+                lines.iter().any(|l| l.contains(&format!("{row} ("))
+                    && l.contains("): applied after the install: ")),
+                "{row}: {lines:#?}"
+            );
+        }
     }
 
     #[test]
@@ -385,6 +678,80 @@ mod tests {
         assert_eq!(
             r.hint,
             "sudo systemctl enable --now simurvan-hardware-later.timer"
+        );
+    }
+
+    /// ADR 0068 decision 1 and 2: a row the install could not apply and
+    /// no later path installs (`[simurvan]` packages, a row pacman
+    /// refused) was a passing check with a tail "not applied (see
+    /// simurvan hardware plan)": never silent, it is a warning with why
+    /// and the one command that clears it.
+    #[test]
+    fn a_row_the_install_could_not_apply_is_a_warning_with_why_and_the_command() {
+        let rec = r#"{"format":4,"rows":[
+          {"row":"intel-gpu","because":["pci 0000:00:02.0 [8086:9a49]"],"status":"pending","why":"refused by pacman: intel-media-driver: conflicting files","later":false,"packages":["intel-media-driver"],"nonfree":[]}]}"#;
+        let (_t, h) = host(Some(rec), None, &[], false);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert_eq!(
+            r.summary,
+            "intel-gpu is not applied: intel-media-driver not installed"
+        );
+        assert_eq!(r.hint, "sudo simurvan update --add intel-media-driver");
+        assert_eq!(
+            printed(&r)[1].trim_start(),
+            "intel-gpu (pci 0000:00:02.0 [8086:9a49]): not applied: refused by pacman: intel-media-driver: conflicting files; to clear it: sudo simurvan update --add intel-media-driver"
+        );
+        // Two of them: each line says its own command.
+        let two = r#"{"format":4,"rows":[
+          {"row":"a","because":["dmi sys_vendor=A"],"status":"pending","why":"needs a-tool from [simurvan], which the install does not read yet (ADR 0042 H2b)","later":false,"packages":[],"simurvan":["a-tool"],"nonfree":[]},
+          {"row":"b","because":["dmi sys_vendor=B"],"status":"pending","why":"refused by pacman: x","later":false,"packages":["b-pkg"],"nonfree":[]}]}"#;
+        let (_t, h) = host(Some(two), None, &[], false);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert_eq!(r.summary, "not applied: a, b");
+        let lines = printed(&r);
+        assert!(
+            lines[1].ends_with("to clear it: sudo simurvan update --add a-tool"),
+            "{lines:#?}"
+        );
+        assert!(
+            lines[2].ends_with("to clear it: sudo simurvan update --add b-pkg"),
+            "{lines:#?}"
+        );
+    }
+
+    /// A row the install applied whose package is not on the machine any
+    /// more (removed by hand) was "on this machine": it says so now, with
+    /// the command that puts it back.
+    #[test]
+    fn a_package_gone_since_the_install_is_said_with_the_command_that_brings_it_back() {
+        let rec = r#"{"format":4,"rows":[
+          {"row":"intel-thermald","because":["battery","cpu GenuineIntel family 6 model 142"],"status":"applied","later":false,"packages":["thermald"],"nonfree":[],"services":["thermald.service"]}]}"#;
+        let (_t, h) = host(Some(rec), None, &[], false);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert_eq!(
+            r.summary,
+            "intel-thermald is not applied: thermald not installed"
+        );
+        assert_eq!(r.hint, "sudo simurvan update --add thermald");
+        assert_eq!(
+            printed(&r)[1].trim_start(),
+            "intel-thermald (battery, cpu GenuineIntel family 6 model 142): applied by the install, but thermald not installed now; to clear it: sudo simurvan update --add thermald"
+        );
+    }
+
+    /// The install's own fallbacks (a plan it could not make, a timer it
+    /// could not enable) are said, not only kept in the record.
+    #[test]
+    fn the_install_s_fallbacks_are_said() {
+        let rec = r#"{"format":4,"rows":[],"fallback":["no hardware plan: the table could not be read"]}"#;
+        let (_t, h) = host(Some(rec), None, &[], false);
+        let r = check(&h);
+        assert_eq!(
+            printed(&r)[1].trim_start(),
+            "the install fell back to the base set: no hardware plan: the table could not be read"
         );
     }
 
