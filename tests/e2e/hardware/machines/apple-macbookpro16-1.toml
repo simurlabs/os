@@ -1,0 +1,83 @@
+# Apple MacBook Pro (16-inch, 2019), MacBookPro16,1: an Intel Mac with
+# Apple's T2 chip. Its T2 shows two PCI functions, the T2 Bridge
+# Controller (106b:1801, through which the internal keyboard, trackpad and
+# sound go) and the Secure Enclave Processor (106b:1802); on the Mac they
+# are functions 1 and 2 of bus 04 beside the ANS2 NVMe controller
+# (106b:2005), which is not claimed here: the kernel's nvme driver binds
+# its class and would try to drive an empty device. The apple-t2 row
+# keys on 106b:1801/1802 only.
+machine = "apple-macbookpro16-1"
+what = "Apple MacBook Pro 16-inch 2019 (MacBookPro16,1; Core i7-9750H, Coffee Lake), T2 chip"
+sources = [
+    "https://linux-hardware.org/?probe=0e1711e674 dmidecode: System Apple Inc. MacBookPro16,1 version 1.0 family MacBook Pro; Base Board Apple Inc. Mac-E1008331FDC96864 version MacBookPro16,1; Processor Core i7, Family 6, Model 158, Stepping 10; chassis Laptop",
+    "https://linux-hardware.org/?log=dmesg&probe=4b90ad5191 (MacBookPro16,1): pci 0000:04:00.1 [106b:1801] class 0x000000, pci 0000:04:00.2 [106b:1802] class 0x000000",
+    "https://linux-hardware.org/?probe=025e3e7e4e (MacBookPro16,1): 106b:1801 subsystem 106b:1801, 106b:1802 subsystem 106b:1802",
+    "Intel ARK, Core i7-9750H: Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz, the 16-inch 2019's base processor",
+]
+battery = true
+
+[dmi]
+sys_vendor = "Apple Inc."
+product_name = "MacBookPro16,1"
+product_version = "1.0"
+product_family = "MacBook Pro"
+board_vendor = "Apple Inc."
+board_name = "Mac-E1008331FDC96864"
+board_version = "MacBookPro16,1"
+
+[cpu]
+vendor = "GenuineIntel"
+family = 6
+model = 158
+stepping = 10
+model_id = "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz"
+hypervisor = false
+
+# The T2 Bridge Controller and the Secure Enclave, one slot as on the Mac.
+[[pci]]
+slot = "0000:00:05.0"
+vendor = 0x106b
+device = 0x1801
+class = 0x000000
+subsystem_vendor = 0x106b
+subsystem_device = 0x1801
+
+[[pci]]
+slot = "0000:00:05.1"
+vendor = 0x106b
+device = 0x1802
+class = 0x000000
+subsystem_vendor = 0x106b
+subsystem_device = 0x1802
+
+[expect]
+doctor = """
+[ ok ] hardware       the hardware plan is on this machine: 3 rows in effect
+                      intel-microcode (cpu GenuineIntel): applied: intel-ucode
+                      intel-thermald (battery, cpu GenuineIntel family 6 model 158): applied: thermald; service thermald.service
+                      apple-t2 (pci 0000:00:05.0 [106b:1801], pci 0000:00:05.1 [106b:1802]): nothing to install; this Mac's T2 chip needs a kernel Simurvan does not ship: the internal keyboard, trackpad and sound will not work (ADR 0042 H4)
+"""
+
+[[expect.row]]
+id = "intel-microcode"
+because = ["cpu GenuineIntel"]
+status = "applied"
+later = false
+packages = ["intel-ucode"]
+services = []
+
+[[expect.row]]
+id = "intel-thermald"
+because = ["battery", "cpu GenuineIntel family 6 model 158"]
+status = "applied"
+later = false
+packages = ["thermald"]
+services = ["thermald.service"]
+
+[[expect.row]]
+id = "apple-t2"
+because = ["pci 0000:00:05.0 [106b:1801]", "pci 0000:00:05.1 [106b:1802]"]
+status = "applied"
+later = false
+packages = []
+services = []

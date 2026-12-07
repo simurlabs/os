@@ -1,0 +1,88 @@
+# Microsoft Surface Pro 6 (2018, sixth generation): its embedded
+# controller is the Surface Aggregator Module over the Surface Serial Hub,
+# ACPI MSHW0084 (mainline's surface_aggregator, a serdev driver: with no
+# UART behind the claimed device nothing binds it); its Wi-Fi is Marvell's
+# 88W8897 on PCIe, whose firmware linux-firmware does not pull and the
+# ISO's driver cache leaves out (iso/driver-cache.conf): the row waits for
+# the first boot with a network, and this VM has none.
+machine = "microsoft-surface-pro-6"
+what = "Microsoft Surface Pro 6 (Core i5-8250U, Kaby Lake R), Marvell 88W8897 Wi-Fi, Surface Aggregator Module"
+sources = [
+    "https://linux-hardware.org/?probe=a9ee630b0b dmidecode: System Microsoft Corporation Surface Pro 6 version 124000000000000000000000D:0B:13F:5C:10P:38S:01E:0 SKU Surface_Pro_6_1796_Consumer family Surface; Base Board Microsoft Corporation Surface Pro 6; Processor Family 6, Model 142, Stepping 10; devices: PCI 11ab:2b38:0008:045e (88W8897, mwifiex_pcie)",
+    "https://github.com/linux-surface/linux-surface/issues/101 (Surface Pro 6 dmesg): pci 0000:01:00.0: [11ab:2b38] type 00 class 0x020000",
+    "https://docs.kernel.org/driver-api/surface_aggregator/ssh.html: SAM-over-SSH is ACPI MSHW0084 on 5th and later generation Surfaces; drivers/platform/surface/aggregator/core.c matches MSHW0084",
+    "https://support.microsoft.com/en-US/surface/models/surface-pro-6-specs-and-features: Surface Pro 6 with the i5-8250U",
+]
+battery = true
+
+[dmi]
+sys_vendor = "Microsoft Corporation"
+product_name = "Surface Pro 6"
+product_version = "124000000000000000000000D:0B:13F:5C:10P:38S:01E:0"
+product_family = "Surface"
+product_sku = "Surface_Pro_6_1796_Consumer"
+board_vendor = "Microsoft Corporation"
+board_name = "Surface Pro 6"
+
+[cpu]
+vendor = "GenuineIntel"
+family = 6
+model = 142
+stepping = 10
+model_id = "Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz"
+hypervisor = false
+
+# Marvell 88W8897 [AVASTAR] 802.11ac.
+[[pci]]
+slot = "0000:00:05.0"
+vendor = 0x11ab
+device = 0x2b38
+class = 0x020000
+subsystem_vendor = 0x045e
+subsystem_device = 0x0008
+
+# The Surface Aggregator Module's serial hub.
+[[acpi]]
+hid = "MSHW0084"
+
+[expect]
+doctor = """
+[warn] hardware       waiting for a network: the Marvell Wi-Fi firmware (linux-firmware-marvell)
+                      intel-microcode (cpu GenuineIntel): applied: intel-ucode
+                      intel-thermald (battery, cpu GenuineIntel family 6 model 142): applied: thermald; service thermald.service
+                      marvell-wifi (pci 0000:00:05.0 [11ab:2b38]): waiting: linux-firmware-marvell left for the first boot with a network, linux-firmware-marvell not in this medium's driver cache (it lacks linux-firmware-marvell); to clear it: connect a network cable, or share a phone's internet over USB: it installs on its own
+                      microsoft-surface (dmi sys_vendor=Microsoft Corporation, dmi product_name=Surface Pro 6): nothing to install; the Surface's touch screen and pen are not supported yet (ADR 0042 H4); its keyboard's modules are read from sysfs like any keyboard's (ADR 0033)
+                      -> connect a network cable, or share a phone's internet over USB: it installs on its own
+"""
+
+[[expect.row]]
+id = "intel-microcode"
+because = ["cpu GenuineIntel"]
+status = "applied"
+later = false
+packages = ["intel-ucode"]
+services = []
+
+[[expect.row]]
+id = "intel-thermald"
+because = ["battery", "cpu GenuineIntel family 6 model 142"]
+status = "applied"
+later = false
+packages = ["thermald"]
+services = ["thermald.service"]
+
+[[expect.row]]
+id = "marvell-wifi"
+because = ["pci 0000:00:05.0 [11ab:2b38]"]
+status = "pending"
+later = true
+packages = ["linux-firmware-marvell"]
+services = []
+
+[[expect.row]]
+id = "microsoft-surface"
+because = ["dmi sys_vendor=Microsoft Corporation", "dmi product_name=Surface Pro 6"]
+status = "applied"
+later = false
+packages = []
+services = []
