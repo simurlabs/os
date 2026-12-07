@@ -610,10 +610,12 @@ pub fn state(check: bool) -> ExitCode {
             Status::Kept(w) => ("kept", w.as_str()),
             Status::Reboot(w) => ("reboot", w.as_str()),
             Status::Blocked(w) => ("blocked", w.as_str()),
+            Status::Unchecked(w) => ("unchecked", w.as_str()),
         };
+        // An unchecked fact is not known to hold: `--check` says so.
         open |= matches!(
             r.status,
-            Status::Differs(_) | Status::Reboot(_) | Status::Blocked(_)
+            Status::Differs(_) | Status::Reboot(_) | Status::Blocked(_) | Status::Unchecked(_)
         );
         if why.is_empty() {
             println!("{:<10} {word}", r.name);

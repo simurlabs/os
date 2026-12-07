@@ -433,24 +433,23 @@ pub fn machine_txt(screens: &[Screen], gpus: &[Gpu], nvidia: &[nvidia::Found]) -
 
 /// Write `path` unless it exists without our marker (the admin's file).
 /// Returns whether it was written.
+///
+/// An empty or blank file is ours: what a power cut can leave of a file
+/// written just before it, never an admin's choice (one who wants none of
+/// it removes the marker line, not every line). The write is atomic and
+/// synced ([`crate::write_atomic`]): it runs at every boot, and a file it
+/// left empty was otherwise kept as the admin's from then on.
 fn write_ours(path: &Path, text: &str) -> std::io::Result<bool> {
     if let Ok(old) = std::fs::read_to_string(path) {
-        if !(old.starts_with(MARKER) || old.starts_with(MARKER_TXT)) {
+        let ours = old.trim().is_empty() || old.starts_with(MARKER) || old.starts_with(MARKER_TXT);
+        if !ours {
             return Ok(false);
         }
         if old == text {
             return Ok(true);
         }
     }
-    let dir = path.parent().unwrap_or_else(|| Path::new("/"));
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(
-        ".{}.tmp",
-        path.file_name()
-            .map_or_else(String::new, |f| f.to_string_lossy().into_owned())
-    ));
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)?;
+    crate::write_atomic(path, text.as_bytes(), false)?;
     Ok(true)
 }
 
@@ -1167,6 +1166,41 @@ mod tests {
                 .unwrap()
                 .contains("Machine layer")
         );
+    }
+
+    /// A power cut right after a boot that wrote the machine layer can leave
+    /// a file empty. It used to be taken as the admin's ("kept") and never
+    /// written again, so scaling and GPU quirks stopped following the
+    /// hardware for good. An empty or blank file is ours.
+    #[test]
+    fn an_empty_file_left_by_a_power_cut_is_written_again() {
+        let t = tempfile::tempdir().expect("temp dir");
+        fake_sys(t.path(), "card0", "vmwgfx", "0x15ad", &[]);
+        let etc = t.path().join("etc/simurvan");
+        std::fs::create_dir_all(&etc).expect("mkdir");
+        std::fs::write(etc.join("monitors.lua"), "").expect("write");
+        std::fs::write(etc.join("client.env"), " \n\n").expect("write");
+        assert_eq!(detect(t.path()), ExitCode::SUCCESS);
+        let lua = std::fs::read_to_string(etc.join("monitors.lua")).expect("read");
+        assert!(lua.starts_with(MARKER), "{lua:?}");
+        let env = std::fs::read_to_string(etc.join("client.env")).expect("read");
+        assert!(env.starts_with(MARKER_TXT), "{env:?}");
+    }
+
+    /// A write that fails leaves no temp file behind in `/etc/simurvan`.
+    #[test]
+    fn a_failed_write_leaves_no_temp_file() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let etc = t.path().join("etc/simurvan");
+        // A non-empty directory where the file goes: the rename fails.
+        std::fs::create_dir_all(etc.join("monitors.lua/x")).expect("mkdir");
+        assert!(write_ours(&etc.join("monitors.lua"), &format!("{MARKER}\n")).is_err());
+        let left: Vec<String> = std::fs::read_dir(&etc)
+            .expect("read dir")
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(left, ["monitors.lua"]);
     }
 
     #[test]

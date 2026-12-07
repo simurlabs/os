@@ -71,6 +71,14 @@ if [[ ! -r $RECORD ]]; then
     finish
     exit 0
 fi
+# A record a power cut left empty or blank: jq reads no input there and
+# prints nothing, which read as "nothing waits" and disabled the timer for
+# good (audit CR-06). Said as damaged instead; the timer stays.
+if [[ -z $(tr -d '[:space:]' <"$RECORD") ]]; then
+    write_state error "error=the hardware plan record is damaged (empty): the hardware this machine needs is neither recorded nor installed"
+    echo "the hardware plan record ($RECORD) is damaged (empty); nothing installed" >&2
+    exit 0
+fi
 # A row without `packages` or `nonfree` has none: a record written before
 # [simurvan-nonfree] existed (ADR 0043) has no `nonfree` at all, and jq
 # cannot iterate a missing key (audit SH-L2).
