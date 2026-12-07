@@ -491,3 +491,167 @@ fn hardware_check_finds_new_hardware_records_it_once_and_installs_nothing() {
         }
     }
 }
+
+/// Runs `simurvan` with a stdout whose reader is already gone, the way
+/// `simurvan theme render foot | head -0` or a shell that restarted leaves
+/// it. Rust ignores SIGPIPE, so the write fails with EPIPE.
+fn simurvan_to_closed_stdout(args: &[&str], env: &[(&str, &str)]) -> Output {
+    let (reader, writer) = std::io::pipe().expect("pipe");
+    drop(reader);
+    Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .args(args)
+        .envs(env.iter().copied())
+        .stdout(writer)
+        .output()
+        .expect("run simurvan")
+}
+
+#[test]
+fn a_reader_that_goes_away_never_makes_a_command_panic() {
+    let t = tempfile::tempdir().expect("tmp");
+    let f = t.path().join("system.toml");
+    let fs = f.to_str().expect("utf8");
+    assert_eq!(code(&simurvan(&["config", "init", "--file", fs])), 0);
+    let runtime = t.path().to_str().expect("utf8");
+    for args in [
+        &["theme", "render", "foot"][..],
+        &["theme", "list"][..],
+        &["theme", "check"][..],
+        &["config", "path", "--file", fs][..],
+        &["config", "check", "--file", fs][..],
+        &["status"][..],
+        &["project", "list"][..],
+    ] {
+        let o = simurvan_to_closed_stdout(args, &[("XDG_RUNTIME_DIR", runtime)]);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_ne!(code(&o), 101, "simurvan {}: {err}", args.join(" "));
+        assert!(
+            !err.contains("panicked"),
+            "simurvan {}: {err}",
+            args.join(" ")
+        );
+    }
+}
+
+#[test]
+fn status_works_without_a_runtime_dir() {
+    // `sudo simurvan brightness 50`, `simurvan status` over SSH or from a
+    // root unit: only `wifi connect` needs XDG_RUNTIME_DIR.
+    let o = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .arg("status")
+        .env_remove("XDG_RUNTIME_DIR")
+        .output()
+        .expect("run simurvan");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(code(&o), 0, "{err}");
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("status JSON");
+    assert!(v.get("night_light").is_some(), "{v}");
+}
+
+#[test]
+fn doctor_under_sudo_checks_the_invoking_users_config() {
+    // sudo on Arch sets HOME=/root; SUDO_USER names the person. Any
+    // account of this machine other than root stands in for them.
+    let passwd = std::fs::read_to_string("/etc/passwd").expect("passwd");
+    let (user, home) = passwd
+        .lines()
+        .find_map(|l| {
+            let f: Vec<&str> = l.split(':').collect();
+            (f.len() >= 7 && f[0] != "root" && f[5].starts_with('/') && f[5] != "/")
+                .then(|| (f[0].to_owned(), f[5].to_owned()))
+        })
+        .expect("a non-root account with a home");
+    let t = tempfile::tempdir().expect("tmp");
+    let o = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .arg("doctor")
+        .env("HOME", t.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .env("SUDO_USER", &user)
+        .output()
+        .expect("run simurvan doctor");
+    let out = String::from_utf8_lossy(&o.stdout);
+    let want = format!("{home}/.config/simurvan/system.toml");
+    let root_s = t.path().to_str().expect("utf8");
+    assert!(out.contains(&want), "want {want}:\n{out}");
+    assert!(!out.contains(root_s), "checked root's config:\n{out}");
+}
+
+#[test]
+fn render_output_through_a_symlink_keeps_the_link_and_writes_its_target() {
+    // Dotfile managers (stow, chezmoi) link ~/.config/foot/... to their own
+    // tree; setup-user renders there at every login.
+    let t = tempfile::tempdir().expect("tmp");
+    let dots = t.path().join("dots");
+    std::fs::create_dir_all(&dots).expect("mkdir");
+    let real = dots.join("real.ini");
+    std::fs::write(&real, "old\n").expect("write");
+    let cfg = t.path().join("config/foot");
+    std::fs::create_dir_all(&cfg).expect("mkdir");
+    let link = cfg.join("simurvan-theme.ini");
+    std::os::unix::fs::symlink("../../dots/real.ini", &link).expect("symlink");
+    let ls = link.to_str().expect("utf8");
+    assert_eq!(
+        code(&simurvan(&["theme", "render", "foot", "--output", ls])),
+        0
+    );
+    let meta = std::fs::symlink_metadata(&link).expect("lstat");
+    assert!(
+        meta.file_type().is_symlink(),
+        "the link became a plain file"
+    );
+    let text = std::fs::read_to_string(&real).expect("read");
+    assert_ne!(text, "old\n");
+    assert!(text.contains("simurvan theme render foot"), "{text}");
+    // No temp file is left next to the link or the target.
+    for dir in [&cfg, &dots] {
+        let left: Vec<_> = std::fs::read_dir(dir)
+            .expect("ls")
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+}
+
+#[test]
+fn render_without_a_theme_uses_appearance_theme_from_system_toml() {
+    // ADR 0064: system.toml's appearance.theme is the theme setup-user
+    // renders; --theme (and SIMURVAN_THEME in setup-user) still overrides.
+    let t = tempfile::tempdir().expect("tmp");
+    let cfg = t.path().join(".config/simurvan");
+    std::fs::create_dir_all(&cfg).expect("mkdir");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(args)
+            .env("HOME", t.path())
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("SUDO_USER")
+            .output()
+            .expect("run simurvan")
+    };
+    std::fs::write(
+        cfg.join("system.toml"),
+        "schema_version = 1\n[appearance]\ntheme = \"lajvard\"\n",
+    )
+    .expect("write");
+    let o = run(&["theme", "render", "foot"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme lajvard"));
+    let o = run(&["theme", "render", "foot", "--theme", "chini"]);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme chini"));
+    // A config that is not valid is said, never rendered as the default.
+    std::fs::write(
+        cfg.join("system.toml"),
+        "schema_version = 1\n[appearance]\ntheme = \"lajvrad\"\n",
+    )
+    .expect("write");
+    let o = run(&["theme", "render", "foot"]);
+    assert_eq!(code(&o), 1);
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "");
+    assert!(String::from_utf8_lossy(&o.stderr).contains("appearance.theme"));
+    // No system.toml at all: the default theme.
+    std::fs::remove_file(cfg.join("system.toml")).expect("rm");
+    let o = run(&["theme", "render", "foot"]);
+    assert_eq!(code(&o), 0);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme chini"));
+}

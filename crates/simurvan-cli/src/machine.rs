@@ -634,13 +634,45 @@ pub fn display_fallback(root: &Path, cause: &str) -> ExitCode {
         eprintln!("error: {e}");
         return ExitCode::from(EXIT_IO);
     }
-    println!(
-        "display fallback: {} (GPU: {}); from the next boot the GPU's driver is kept off the display ({}) and the firmware's framebuffer shows the login, drawn by the CPU",
+    apply_fallback(
         cause.says(),
-        rec.gpu,
-        display::PARAM
+        &rec.gpu,
+        || crate::sys_cmds::update(false, true, None, Vec::new(), true),
+        &mut std::io::stdout(),
+    )
+}
+
+/// After the display fallback is recorded: apply it to the boot entries
+/// with `apply` (`simurvan update --state-only`), and say it is in place
+/// only once it is. A failed update leaves the record, so the next update
+/// puts `nomodeset` on the entries.
+fn apply_fallback(
+    says: &str,
+    gpu: &str,
+    apply: impl FnOnce() -> ExitCode,
+    out: &mut impl std::io::Write,
+) -> ExitCode {
+    // The journal and the person read these lines; a reader that went away
+    // changes nothing about the fallback.
+    let _ = writeln!(
+        out,
+        "display fallback: {says} (GPU: {gpu}); recorded, applying it to the boot entries"
     );
-    crate::sys_cmds::update(false, true, None, Vec::new(), true)
+    let code = apply();
+    if code == ExitCode::SUCCESS {
+        let _ = writeln!(
+            out,
+            "display fallback: from the next boot the GPU's driver is kept off the display ({}) and the firmware's framebuffer shows the login, drawn by the CPU",
+            display::PARAM
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "display fallback: recorded, but not on the boot entries yet: the update above failed; the next successful `simurvan update` adds {}",
+            display::PARAM
+        );
+    }
+    code
 }
 
 /// `simurvan machine display-retry`: the GPU's driver again from the next
@@ -785,6 +817,33 @@ pub fn apply(dry_run: bool) -> ExitCode {
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_failed_update_never_says_the_fallback_is_in_place() {
+        let mut out = Vec::new();
+        let code = apply_fallback(
+            "no display",
+            "nvidia 10de",
+            || ExitCode::from(EXIT_FAILED),
+            &mut out,
+        );
+        let text = String::from_utf8(out).expect("utf8");
+        assert_eq!(code, ExitCode::from(EXIT_FAILED));
+        assert!(!text.contains("from the next boot"), "{text}");
+        assert!(text.contains("not on the boot entries yet"), "{text}");
+        // The shell's retry loop stops on a refusal; this is not one.
+        assert!(!text.contains("display fallback: not "), "{text}");
+
+        let mut out = Vec::new();
+        let code = apply_fallback("no display", "nvidia 10de", || ExitCode::SUCCESS, &mut out);
+        let text = String::from_utf8(out).expect("utf8");
+        assert_eq!(code, ExitCode::SUCCESS);
+        let applying = text.find("applying").expect("says it is applying");
+        let done = text
+            .find("from the next boot")
+            .expect("says it is in place");
+        assert!(applying < done, "{text}");
+    }
 
     fn scale(out: &str, px: (u32, u32), mm: (u32, u32)) -> Option<String> {
         scale_for(out, px, mm).map(show)

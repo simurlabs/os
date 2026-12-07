@@ -106,6 +106,24 @@ versioning: [SemVer](https://semver.org).
 - After step 2 the new partitions were read from `lsblk -l` split on single spaces; `lsblk -l` pads its columns, so on a disk with ten or more partitions the install stopped after writing the table. They are now taken by partition number from `lsblk -P` and must carry their unfinished names.
 - Tests: a finished pair is kept and leaves no free space; only the two exact unfinished names are reclaimed, never on MBR; the new partitions are found on a disk with partitions 9 to 12; a finished partition at the planned number stops the install; `lsblk -P` values with spaces, empty fields and escapes; whole-disk and free-space installs rename last, after the factory snapshot, and udev reads the two partitions again.
 
+### Fixed (crashes, wrong answers and unsafe steps in simurvan's commands, status and installer; audit CR-10…CR-15, CR-17…CR-21, CR-23…CR-26, ADR 0064)
+- `simurvan machine display-fallback` said the fallback was in place before the update that applies it had run; a failed update no longer says so (CR-10).
+- The system-files check of `simurvan doctor` crashed on a manifest line with a multibyte character at byte 64; such a line is now reported malformed (CR-11).
+- After a crash while the screen was dimmed, a later session restored a brightness saved days before; a saved value from an earlier session is no longer restored (CR-12).
+- `simurvan config check` refused valid single-part time zones such as `GMT`, `CET` and `Japan` (CR-13).
+- `appearance.theme` accepted any name and nothing read it: an unknown theme is now an error, and it is the theme `setup-user` renders (CR-14, ADR 0064).
+- A theme name with a quote broke Quickshell's `theme.json`; it is now escaped, and its test parses the JSON (CR-15).
+- `simurvan theme render --output` replaced a dotfile manager's symlink with a plain file and reported a write that had succeeded as failed; it now writes the link's target (CR-17).
+- `theme render`, `config path`, `status` and other output commands panicked (exit 101) when the reader closed the pipe (`| head`) (CR-18).
+- `sudo simurvan brightness`, `simurvan status` over SSH and root units failed with "XDG_RUNTIME_DIR is not set" (CR-19).
+- With something mounted over `/`, the storage check of `simurvan doctor` judged a different device than root-fs (CR-20).
+- A failed unattended install left the new system mounted at `/mnt` and the encrypted root open, so running it again failed on a busy disk; it now lets go of both, as the guided install does, and says what it let go of and what is still held (CR-21).
+- The Wi-Fi password's temporary file was truncated, not overwritten, before removal, leaving the password in freed memory; it is now overwritten in place (CR-23).
+- `simurvan wifi connect --password-stdin` rejected a password pasted with a Windows line ending and silently cut one longer than 256 bytes; the `\r` is dropped and a too-long password is refused (CR-24).
+- `sudo simurvan doctor` checked root's config and user layer instead of the invoking user's (CR-25).
+- `sudo simurvan boot migrate` synced the package databases and installed limine against them, a partial upgrade on a machine behind its snapshot; it now refuses, naming the packages, until `simurvan update` has run (CR-26).
+- Tests: one or more per finding, each failing on the old code (CR-23: none can tell truncation from an in-place overwrite at the file level; `the_secret_file_is_zeroed_in_place_and_removed` covers the result). CR-22 (the installer exiting while its install thread writes the disk after a console error) is not reproduced yet and is left as is.
+
 ### Fixed (Packages (aarch64) and the aarch64 E2E build out of disk)
 - The aarch64 build ran out of disk on the hosted arm runner while rustc built `simurvan-system`'s tests in `check()` (`rustc-LLVM ERROR: IO failure on output stream: No space left on device`; Packages (aarch64) on `cbfddee2`, its re-run, and the same step in the aarch64 E2E). `aarch64-rootfs.sh` now removes pacstrap's package cache once the root is made (a second copy, about 0.9 GiB, of what the pinned copy already holds), the host tools' apt cache and lists are given back, and `build-aarch64.sh` says how much disk is left after the build root, before the build and when it fails, so the next shortage is read, not guessed.
 - `tests/aarch64_disk_test.sh` (CI, repository job) holds those measures.

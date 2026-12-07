@@ -70,5 +70,6 @@ Template: copy [0000-template.md](0000-template.md).
 | [0059](0059-the-removable-path-keeps-a-known-good-config.md) | The removable path keeps its own config, which only boots a kernel that booted | accepted (2026-12-06, Saman; decisions 9 and 10 2026-12-07); audit fix SYS-05; amends 0021, 0057 |
 | [0060](0060-an-empty-machine-file-is-detections.md) | An empty machine-layer file is detection's, and every machine-layer write is synced | accepted (2026-12-07); audit fix CR-05; amends 0028 decision 2 |
 | [0062](0062-the-hardware-clock-follows-windows.md) | Beside Windows the hardware clock keeps local time, and setting it never stops the install | accepted (2026-12-06, Saman); audit fix IM-03, IM-04; supersedes the hardware-clock sentence of 0024 decision 2, amends 0023 |
+| [0064](0064-appearance-theme-is-the-theme.md) | `appearance.theme` in system.toml is the theme | accepted (2026-12-06, Saman); audit fix CR-14 |
 | [0065](0065-a-swapped-gpus-driver-waits-for-the-old-one-to-go.md) | A swapped GPU's driver waits until the old driver is gone | accepted (2026-12-06, Saman); audit fix IM-07; amends 0046 decision 2 |
 | [0066](0066-a-boot-entry-is-removed-only-when-its-disk-is-here.md) | A Simurvan boot entry is removed only when its disk is here and its partition is not | accepted (2026-12-06, Saman); audit fix IL-09; amends 0031 decision 2 |

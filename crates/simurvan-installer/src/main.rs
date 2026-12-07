@@ -20,6 +20,7 @@ use simurvan_install_core::plan::Plan;
 use simurvan_install_core::steps::{self, Env, Event};
 use simurvan_install_core::{disks, hardware, preflight};
 use simurvan_system::Machine;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -177,15 +178,36 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
             p.percent.unwrap_or(0)
         ));
     }
+    let began = run_steps(&m, &c)?;
+    finish(&m)?;
+    println!(" ok the install's steps took {}", tenths(began.elapsed()));
+    if let Ok(k) = std::fs::read_to_string(steps::RECOVERY_KEY) {
+        println!(
+            " ok Recovery key (write it down; it opens the disk if the passphrase is forgotten): {}",
+            k.trim()
+        );
+    }
+    println!(
+        " ok Simurvan is installed. Remove the USB stick (in the VM: eject the ISO) and reboot."
+    );
+    Ok(())
+}
+
+/// The install's steps with their ok lines and full log; a failure lets go
+/// of the disk first (`after_failure`). Returns when the steps began.
+fn run_steps(
+    m: &Machine<simurvan_system::System>,
+    c: &simurvan_install_core::plan::Confirmed,
+) -> Result<std::time::Instant, String> {
     let n = steps::STEPS.len();
-    forget_released(&m);
+    forget_released(m);
     // The same full log as the guided install (every command and file,
     // INSTALL_LOG), and each step's seconds on its ok line (ADR 0039).
     let mut log = tui::InstallLog::new(Path::new(tui::INSTALL_LOG));
     log.begin();
     let began = std::time::Instant::now();
     let mut step_began = began;
-    let r = steps::install(&m, &Env::default(), &c, &mut |e| {
+    let r = steps::install(m, &Env::default(), c, &mut |e| {
         log.event(&e);
         match e {
             Event::Start(i, name) => {
@@ -205,19 +227,51 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     })
     .map_err(|e| e.to_string());
     log.end(&r);
-    r?;
-    finish(&m)?;
-    println!(" ok the install's steps took {}", tenths(began.elapsed()));
-    if let Ok(k) = std::fs::read_to_string(steps::RECOVERY_KEY) {
-        println!(
-            " ok Recovery key (write it down; it opens the disk if the passphrase is forgotten): {}",
-            k.trim()
-        );
+    if let Err(e) = r {
+        return Err(after_failure(m, &Env::default(), e));
     }
-    println!(
-        " ok Simurvan is installed. Remove the USB stick (in the VM: eject the ISO) and reboot."
-    );
-    Ok(())
+    Ok(began)
+}
+
+/// An unattended install that stopped: let go of what it held, as the
+/// guided install's R does (the new system's mount, the encrypted root, its
+/// keyring and unpacking jobs), so the shell it returns to has its disk
+/// free; then say what was let go of, and what is still held.
+fn after_failure<E: simurvan_system::Exec>(m: &Machine<E>, env: &Env, error: String) -> String {
+    let mapper = m.path(&format!("/dev/mapper/{}", steps::MAPPER));
+    let was_open = mapper.exists();
+    steps::release_previous(m, env);
+    let mounted = std::fs::read_to_string(m.path("/proc/self/mountinfo")).map(|t| {
+        let mounts = simurvan_system::layout::parse_mountinfo(&t);
+        simurvan_system::layout::mounted_at(&mounts, &env.mnt).is_some()
+    });
+    let mut said = error;
+    // Writing to a String cannot fail.
+    let _ = match mounted {
+        Ok(false) => write!(said, "\n{} is unmounted", env.mnt),
+        Ok(true) => write!(
+            said,
+            "\n{} is still mounted: umount -R {} before running this again",
+            env.mnt, env.mnt
+        ),
+        Err(e) => write!(
+            said,
+            "\ncould not read the mounts ({e}): check {} with findmnt",
+            env.mnt
+        ),
+    };
+    if was_open {
+        if mapper.exists() {
+            let _ = write!(
+                said,
+                "; the encrypted root is still open: cryptsetup close {}",
+                steps::MAPPER
+            );
+        } else {
+            said.push_str("; the encrypted root is closed");
+        }
+    }
+    said
 }
 
 /// Seconds with one decimal, as the ok lines say them: `12.3 s`.
@@ -347,4 +401,71 @@ fn release_new_system(m: &Machine<simurvan_system::System>) -> Result<(), String
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+    use super::*;
+    use std::cell::RefCell;
+
+    /// Records each command; `cryptsetup close` removes the mapper node and
+    /// `umount -R` the mount line, as the real programs would.
+    #[derive(Debug)]
+    struct Rec {
+        root: std::path::PathBuf,
+        seen: RefCell<Vec<String>>,
+    }
+
+    impl simurvan_system::Exec for Rec {
+        fn output(&self, program: &str, args: &[&str]) -> Result<String, simurvan_system::Error> {
+            let cmd = std::iter::once(program)
+                .chain(args.iter().copied())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if cmd == format!("cryptsetup close {}", steps::MAPPER) {
+                let _ = std::fs::remove_file(self.root.join("dev/mapper").join(steps::MAPPER));
+            }
+            if cmd == "umount -R /mnt" {
+                let _ = std::fs::write(self.root.join("proc/self/mountinfo"), "");
+            }
+            self.seen.borrow_mut().push(cmd);
+            Ok(String::new())
+        }
+        fn live(&self, program: &str, args: &[&str]) -> Result<i32, simurvan_system::Error> {
+            self.output(program, args).map(|_| 0)
+        }
+    }
+
+    #[test]
+    fn a_failed_unattended_install_lets_go_of_the_disk_and_says_so() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let root = t.path();
+        std::fs::create_dir_all(root.join("dev/mapper")).expect("mkdir");
+        std::fs::write(root.join("dev/mapper").join(steps::MAPPER), "").expect("node");
+        std::fs::create_dir_all(root.join("proc/self")).expect("mkdir");
+        std::fs::write(
+            root.join("proc/self/mountinfo"),
+            "90 1 0:40 / /mnt rw - btrfs /dev/mapper/simurvan rw\n",
+        )
+        .expect("mountinfo");
+        let m = Machine {
+            root: root.to_owned(),
+            exec: Rec {
+                root: root.to_owned(),
+                seen: RefCell::new(Vec::new()),
+            },
+        };
+        let said = after_failure(&m, &Env::default(), "step 6 failed".into());
+        let seen = m.exec.seen.borrow();
+        assert!(seen.iter().any(|c| c == "umount -R /mnt"), "{seen:?}");
+        assert!(
+            seen.iter()
+                .any(|c| *c == format!("cryptsetup close {}", steps::MAPPER)),
+            "{seen:?}"
+        );
+        assert!(said.starts_with("step 6 failed"), "{said}");
+        assert!(said.contains("/mnt is unmounted"), "{said}");
+        assert!(said.contains("closed"), "{said}");
+    }
 }

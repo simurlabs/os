@@ -96,7 +96,7 @@ mod tests {
             root: t.to_owned(),
             runner: s,
             state_dir: t.join("state/simurvan"),
-            runtime_dir: t.to_owned(),
+            runtime_dir: Some(t.to_owned()),
         }
     }
 

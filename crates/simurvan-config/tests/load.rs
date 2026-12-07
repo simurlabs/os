@@ -141,3 +141,30 @@ fn bad_project_icon_is_an_error() {
     };
     assert!(diagnostics.iter().any(|d| d.field == "project[0].icon"));
 }
+
+#[test]
+fn a_theme_that_is_not_built_in_is_an_error() {
+    // A typo never silently turns into the default theme (ADR 0064).
+    let err = load_str(
+        "schema_version = 1\n[appearance]\ntheme = \"lajvrad\"\n",
+        p(),
+    );
+    match err {
+        Err(ConfigError::Invalid { diagnostics, .. }) => {
+            let d = diagnostics
+                .iter()
+                .find(|d| d.field == "appearance.theme")
+                .expect("an appearance.theme diagnostic");
+            assert_eq!(d.severity, Severity::Error);
+            assert!(d.message.contains("chini, lajvard"), "{}", d.message);
+        }
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+    for name in ["chini", "lajvard"] {
+        let ok = load_str(
+            &format!("schema_version = 1\n[appearance]\ntheme = \"{name}\"\n"),
+            p(),
+        );
+        assert!(ok.is_ok(), "{name}: {ok:?}");
+    }
+}

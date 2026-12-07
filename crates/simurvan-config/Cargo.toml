@@ -9,6 +9,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+simurvan-theme = { path = "../simurvan-theme" }
 serde.workspace = true
 toml.workspace = true
 thiserror.workspace = true

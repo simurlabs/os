@@ -171,8 +171,11 @@ fn step_raw(level: Backlight, delta: i16) -> u64 {
     target.clamp(floor, max)
 }
 
-fn saved_file<R: Runner>(host: &Host<R>) -> std::path::PathBuf {
-    host.state_dir.join("brightness-saved")
+/// Where [`dim`] keeps the brightness from before idle. `$XDG_RUNTIME_DIR`
+/// is emptied at logout and at every boot, so a value left behind by a
+/// crash or a power cut while dimmed never comes back in a later session.
+fn saved_file<R: Runner>(host: &Host<R>) -> Result<std::path::PathBuf, Error> {
+    Ok(host.runtime_dir()?.join("simurvan/brightness-saved"))
 }
 
 /// Remember the current brightness, then dim to `percent` (idle dimming).
@@ -182,11 +185,12 @@ fn saved_file<R: Runner>(host: &Host<R>) -> std::path::PathBuf {
 ///
 /// # Errors
 ///
-/// Fails when there is no backlight, the state cannot be written, or `brightnessctl` fails.
+/// Fails when `XDG_RUNTIME_DIR` is not set, there is no backlight, the
+/// saved value cannot be written, or `brightnessctl` fails.
 pub fn dim<R: Runner>(host: &Host<R>, percent: u8) -> Result<u8, Error> {
     let dev = device(host).ok_or_else(no_backlight)?;
     let now = dev.level.percent();
-    let file = saved_file(host);
+    let file = saved_file(host)?;
     if !file.exists() {
         crate::write_atomic(&file, format!("{now}\n").as_bytes())?;
     }
@@ -197,14 +201,16 @@ pub fn dim<R: Runner>(host: &Host<R>, percent: u8) -> Result<u8, Error> {
     set_on(host, &dev.name, target)
 }
 
-/// Bring back the brightness saved by [`dim`]. Does nothing when nothing
-/// was saved, so a stray restore never jumps the screen to a stale value.
+/// Bring back the brightness saved by [`dim`] in this session. Does nothing
+/// when nothing was saved, so a stray restore never jumps the screen to a
+/// stale value.
 ///
 /// # Errors
 ///
-/// Fails when there is no backlight or `brightnessctl` fails.
+/// Fails when `XDG_RUNTIME_DIR` is not set, there is no backlight, or
+/// `brightnessctl` fails.
 pub fn restore<R: Runner>(host: &Host<R>) -> Result<Option<u8>, Error> {
-    let file = saved_file(host);
+    let file = saved_file(host)?;
     let Ok(text) = std::fs::read_to_string(&file) else {
         return Ok(None);
     };
@@ -255,7 +261,7 @@ mod tests {
             root: t.to_owned(),
             runner: s,
             state_dir: t.join("s"),
-            runtime_dir: t.to_owned(),
+            runtime_dir: Some(t.join("run")),
         }
     }
 
@@ -387,6 +393,32 @@ mod tests {
         assert_eq!(dim(&h, 30).ok(), Some(30));
         assert_eq!(restore(&h).ok(), Some(Some(80)));
         assert_eq!(restore(&h).ok(), Some(None));
+        assert!(h.runner.done());
+    }
+
+    #[test]
+    fn a_value_saved_before_a_crash_is_not_restored_in_a_later_session() {
+        let t = tempfile::tempdir().expect("temp dir");
+        dev(t.path(), "intel_backlight", None, 40, 100);
+        // The machine powered off while dimmed days ago: on-resume never
+        // ran `--restore`, and the saved 90 % was left behind.
+        let state = t.path().join("s");
+        std::fs::create_dir_all(&state).expect("state dir");
+        std::fs::write(state.join("brightness-saved"), "90\n").expect("stale value");
+        let h = host(
+            t.path(),
+            Script::default()
+                .expect(
+                    "brightnessctl --quiet --class=backlight --device=intel_backlight set 30%",
+                    "",
+                )
+                .expect(
+                    "brightnessctl --quiet --class=backlight --device=intel_backlight set 40%",
+                    "",
+                ),
+        );
+        assert_eq!(dim(&h, 30).ok(), Some(30));
+        assert_eq!(restore(&h).ok(), Some(Some(40)));
         assert!(h.runner.done());
     }
 

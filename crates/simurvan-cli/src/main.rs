@@ -279,8 +279,9 @@ enum ThemeCmd {
     /// Render a theme for an app (hyprland, foot, fuzzel, quickshell) to stdout or --output.
     Render {
         target: String,
-        #[arg(long, default_value = "chini")]
-        theme: String,
+        /// A built-in theme; without it, `appearance.theme` from system.toml.
+        #[arg(long)]
+        theme: Option<String>,
         /// Write atomically to this file instead of stdout.
         #[arg(long)]
         output: Option<PathBuf>,
@@ -315,8 +316,7 @@ fn main() -> ExitCode {
         Command::Doctor => doctor(),
         Command::Config(c) => match c {
             ConfigCmd::Path { file } => with_path(file, |p| {
-                println!("{}", p.display());
-                ExitCode::SUCCESS
+                emit(&format!("{}\n", p.display())).map_or_else(|c| c, |()| ExitCode::SUCCESS)
             }),
             ConfigCmd::Check { file } => with_path(file, |p| config_check(&p)),
             ConfigCmd::Init { file, force } => with_path(file, |p| config_init(&p, force)),
@@ -328,7 +328,7 @@ fn main() -> ExitCode {
                 target,
                 theme,
                 output,
-            } => theme_render(&target, &theme, output.as_deref()),
+            } => theme_render(&target, theme.as_deref(), output.as_deref()),
         },
         Command::Status {
             watch,
@@ -534,7 +534,11 @@ fn load_theme(name: &str) -> Result<simurvan_theme::Theme, ExitCode> {
 fn theme_list() -> ExitCode {
     for (name, _) in simurvan_theme::BUILTIN {
         match load_theme(name) {
-            Ok(t) => println!("{name}\t{:?}\t{}", t.variant, t.display_name),
+            Ok(t) => {
+                if let Err(code) = emit(&format!("{name}\t{:?}\t{}\n", t.variant, t.display_name)) {
+                    return code;
+                }
+            }
             Err(code) => return code,
         }
     }
@@ -549,13 +553,14 @@ fn theme_check() -> ExitCode {
             Err(code) => return code,
         };
         let issues = t.check();
-        if issues.is_empty() {
-            println!("{name}: ok");
+        let text = if issues.is_empty() {
+            format!("{name}: ok\n")
         } else {
             failed = true;
-            for i in issues {
-                println!("{}", i.message);
-            }
+            lines(issues.iter().map(|i| &i.message))
+        };
+        if let Err(code) = emit(&text) {
+            return code;
         }
     }
     if failed {
@@ -565,7 +570,30 @@ fn theme_check() -> ExitCode {
     }
 }
 
-fn theme_render(target: &str, theme: &str, output: Option<&Path>) -> ExitCode {
+/// The theme system.toml asks for (`appearance.theme`, ADR 0064), or the
+/// default theme when there is no system.toml. A system.toml that is not
+/// valid is said, never rendered as the default.
+fn configured_theme() -> Result<String, ExitCode> {
+    let Some(path) = simurvan_config::default_path().filter(|p| p.exists()) else {
+        return Ok(simurvan_config::Appearance::default().theme);
+    };
+    match simurvan_config::load(&path) {
+        Ok(loaded) => Ok(loaded.config.appearance.theme),
+        Err(ConfigError::Invalid { diagnostics, .. }) => {
+            for d in diagnostics.iter().filter(|d| d.severity == Severity::Error) {
+                eprintln!("{}: {d}", path.display());
+            }
+            eprintln!("error: no theme rendered; fix it (simurvan config check) or pass --theme");
+            Err(ExitCode::from(EXIT_FAILED))
+        }
+        Err(e) => {
+            eprintln!("error: {e}; no theme rendered");
+            Err(ExitCode::from(EXIT_FAILED))
+        }
+    }
+}
+
+fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> ExitCode {
     let Some(target) = simurvan_theme::render::Target::from_name(target) else {
         let names: Vec<&str> = simurvan_theme::render::Target::ALL
             .iter()
@@ -577,16 +605,20 @@ fn theme_render(target: &str, theme: &str, output: Option<&Path>) -> ExitCode {
         );
         return ExitCode::from(EXIT_USAGE);
     };
-    let t = match load_theme(theme) {
+    let theme = match theme {
+        Some(name) => name.to_owned(),
+        None => match configured_theme() {
+            Ok(name) => name,
+            Err(code) => return code,
+        },
+    };
+    let t = match load_theme(&theme) {
         Ok(t) => t,
         Err(code) => return code,
     };
     let text = simurvan_theme::render::render(&t, target);
     match output {
-        None => {
-            print!("{text}");
-            ExitCode::SUCCESS
-        }
+        None => emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS),
         Some(path) => match write_atomic(path, text.as_bytes(), false) {
             Ok(_) => ExitCode::SUCCESS,
             Err(e) => {
@@ -595,6 +627,37 @@ fn theme_render(target: &str, theme: &str, output: Option<&Path>) -> ExitCode {
             }
         },
     }
+}
+
+/// Writes a command's output to stdout. A reader that went away
+/// (`simurvan theme render foot | head -1`, a shell that restarted) is not
+/// an error: Rust ignores SIGPIPE, so `print!` would panic with exit 101
+/// instead. Any other write failure (a full disk behind a redirect) is
+/// said, and answered with the I/O exit code.
+///
+/// # Errors
+///
+/// The exit code to return after a failed write.
+pub(crate) fn emit(text: &str) -> Result<(), ExitCode> {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(e) => {
+            eprintln!("error: could not write the output: {e}");
+            Err(ExitCode::from(EXIT_IO))
+        }
+    }
+}
+
+/// Each item on its own line, for [`emit`].
+fn lines<T: std::fmt::Display>(items: impl IntoIterator<Item = T>) -> String {
+    let mut text = String::new();
+    for item in items {
+        text.push_str(&item.to_string());
+        text.push('\n');
+    }
+    text
 }
 
 fn with_path(file: Option<PathBuf>, f: impl FnOnce(PathBuf) -> ExitCode) -> ExitCode {
@@ -627,15 +690,19 @@ fn doctor() -> ExitCode {
 fn config_check(path: &Path) -> ExitCode {
     match simurvan_config::load(path) {
         Ok(loaded) => {
-            for w in &loaded.warnings {
-                println!("{w}");
-            }
-            println!("{}: ok", path.display());
-            ExitCode::SUCCESS
+            let text = lines(
+                loaded
+                    .warnings
+                    .iter()
+                    .map(ToString::to_string)
+                    .chain([format!("{}: ok", path.display())]),
+            );
+            emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS)
         }
         Err(ConfigError::Invalid { diagnostics, .. }) => {
-            for d in &diagnostics {
-                println!("{d}");
+            let text = lines(&diagnostics);
+            if let Err(code) = emit(&text) {
+                return code;
             }
             let n = diagnostics
                 .iter()
@@ -678,11 +745,43 @@ fn config_init(path: &Path, force: bool) -> ExitCode {
     }
 }
 
+/// The file a path finally names, following symlinks one link at a time
+/// (a dangling one too, so its target is created). A dotfile manager's
+/// link (stow, chezmoi) must stay a link: the new text goes to its target.
+fn follow_symlinks(path: &Path) -> std::io::Result<PathBuf> {
+    // The kernel's own limit (MAXSYMLINKS).
+    const MAX_LINKS: usize = 40;
+    let mut p = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        match std::fs::symlink_metadata(&p) {
+            Ok(m) if m.file_type().is_symlink() => {
+                let target = std::fs::read_link(&p)?;
+                p = match p.parent() {
+                    Some(dir) if target.is_relative() => dir.join(target),
+                    _ => target,
+                };
+            }
+            Ok(_) => return Ok(p),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(p),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other(format!(
+        "{}: more than {MAX_LINKS} symbolic links",
+        path.display()
+    )))
+}
+
 /// Write `bytes` to `path` so that a crash at any point leaves either the old
 /// file or the new one, never a partial file: write to a temp file in the same
-/// directory, fsync it, then rename over the target. An existing target is
-/// first copied to `<name>.bak` when `backup` is set.
+/// directory, fsync it, then rename over the target. A symlinked `path` keeps
+/// its link and its target is written. An existing target is first copied to
+/// `<name>.bak` when `backup` is set.
+///
+/// Once the rename is done the new file is in place: a failed sync of the
+/// directory afterwards is a warning, not a failed write.
 fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Option<PathBuf>> {
+    let path = &follow_symlinks(path)?;
     let dir = path
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -707,12 +806,19 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
-        std::fs::rename(&tmp, path)?;
-        // Persist the rename itself.
-        std::fs::File::open(dir)?.sync_all()
+        std::fs::rename(&tmp, path)
     })();
-    if result.is_err() {
+    if let Err(e) = result {
         let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
-    result.map(|()| backup)
+    // Persist the rename itself.
+    if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+        eprintln!(
+            "warning: wrote {}, but could not sync {}: {e}; a power cut now could bring the old file back",
+            path.display(),
+            dir.display()
+        );
+    }
+    Ok(backup)
 }
