@@ -1,0 +1,43 @@
+
+**********************************************
+      Ventoy: 1.1.18  x86_64
+      longpanda admin@ventoy.net
+      https://www.ventoy.net
+**********************************************
+
+Disk : /dev/loop0
+Model: Loopback device (loopback)
+Size : 4 GiB
+Style: GPT
+
+
+[33mAttention:[0m
+[33mYou will install Ventoy to /dev/loop0.[0m
+[33mAll the data on the disk /dev/loop0 will be lost!!![0m
+
+
+[33mAll the data on the disk /dev/loop0 will be lost!!![0m
+
+Create partitions on /dev/loop0 by parted in GPT style ...
+Done
+Wait for partitions ...
+partition exist OK
+create efi fat fs /dev/loop0p2 ...
+mkfs.fat 4.2 (2021-01-31)
+success
+Wait for partitions $vPART1 and $vPART2 ...
+/dev/loop0p1 exist OK
+/dev/loop0p2 exist OK
+partition exist OK
+[32mFormat partition 1 /dev/loop0p1 ...[0m
+mkexfatfs 1.3.0
+Creating... done.
+Flushing... done.
+File system created successfully.
+mkexfatfs success
+[32mwriting data to disk ...[0m
+[32msync data ...[0m
+[32mesp partition processing ...[0m
+
+[32mInstall Ventoy to /dev/loop0 successfully finished.[0m
+
