@@ -35,7 +35,9 @@
 //! * The same machine gives the same answer: a row recorded once is never
 //!   recorded again, so a check at every boot changes the record once.
 
-use crate::hardware_install::{RowOutcome, outcome, simurvan_pending, stays_on_nouveau};
+use crate::hardware_install::{
+    Checks, Decision, RowOutcome, Source, outcome, simurvan_pending, stays_on_nouveau,
+};
 use crate::hardware_plan::{Plan, Table};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -391,6 +393,50 @@ pub fn merge(record: &mut serde_json::Value, found: &Found, now: u64) -> Result<
     Ok(())
 }
 
+/// Why a row of a rebuilt record waits: its packages were not installed
+/// when the record was made again.
+pub const NOT_INSTALLED_AT_REBUILD: &str = "not installed when the damaged record was made again at boot; installed at the first boot with a network";
+
+/// The record made again when the one on disk is damaged (ADR 0067): the
+/// install's decision for `plan` (made now, by `table`), with `installed`
+/// (pacman's local database now) as what is there. A row whose packages
+/// are all installed is applied; one with a package missing waits for the
+/// first boot with a network, as a row found at boot does; a row of
+/// Simurvan's own repository is pending, as at the install. `why` (what
+/// was damaged and where it is kept) is the decision's one fallback, so
+/// every reader of the record sees it was made again.
+pub fn rebuild(
+    table: &Table,
+    plan: Plan,
+    arch: &str,
+    installed: &BTreeSet<String>,
+    why: &str,
+) -> Decision {
+    let base: Vec<String> = installed.iter().cloned().collect();
+    let mut arch_check = |_: &[String]| Err(NOT_INSTALLED_AT_REBUILD.to_owned());
+    let mut nonfree_check = |missing: &[String], nonfree: &[String]| {
+        if missing.is_empty() && nonfree.iter().all(|p| installed.contains(p)) {
+            Ok(())
+        } else {
+            Err(NOT_INSTALLED_AT_REBUILD.to_owned())
+        }
+    };
+    let mut d = Decision::decide(
+        table,
+        plan,
+        arch,
+        Source::Rebuilt,
+        &base,
+        &mut Checks {
+            arch: &mut arch_check,
+            nonfree: &mut nonfree_check,
+        },
+    );
+    d.verify(installed, &base);
+    d.fallback.push(why.to_owned());
+    d
+}
+
 /// The names in pacman's local database under `root` (`%NAME%` of each
 /// `desc`).
 pub fn installed(root: &Path) -> BTreeSet<String> {
@@ -448,6 +494,66 @@ mod tests {
 
     fn set(names: &[&str]) -> BTreeSet<String> {
         names.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// Audit CR-06 (ADR 0067): a damaged record is made again from the
+    /// hardware found and what is installed. Each row with all its
+    /// packages installed is applied, every other waits for the first boot
+    /// with a network, the record says it was made again, and the next boot
+    /// finds nothing new in it.
+    #[test]
+    fn a_rebuilt_record_holds_what_is_installed_and_queues_the_rest() {
+        let p = plan_of("laptop-intel-nvidia-turing.txt");
+        let t = table();
+        let rows: Vec<&crate::hardware_plan::Row> = p
+            .fired
+            .iter()
+            .filter_map(|f| t.rows.iter().find(|r| r.id == f.row))
+            .filter(|r| r.simurvan.is_empty() && !(r.packages.is_empty() && r.nonfree.is_empty()))
+            .collect();
+        assert!(rows.len() >= 2, "{p:?}");
+        let (there, missing) = (rows[0], rows[rows.len() - 1]);
+        let installed: BTreeSet<String> = there
+            .packages
+            .iter()
+            .chain(&there.nonfree)
+            .cloned()
+            .chain(["base".to_owned()])
+            .collect();
+        let why = "hardware-plan.json was damaged (cut short); kept as hardware-plan.json.damaged";
+        let d = rebuild(&t, p.clone(), "x86_64", &installed, why);
+        let v: serde_json::Value = serde_json::from_str(&d.to_json()).expect("json");
+        assert_eq!(v["source"], "rebuilt", "{v}");
+        assert_eq!(v["fallback"], serde_json::json!([why]), "{v}");
+        assert_eq!(v["added"], serde_json::json!([]), "{v}");
+        let row = |id: &str| {
+            v["rows"]
+                .as_array()
+                .and_then(|a| a.iter().find(|r| r["row"] == id))
+                .cloned()
+                .unwrap_or_default()
+        };
+        assert_eq!(row(&there.id)["status"], "applied", "{v}");
+        assert_eq!(row(&missing.id)["status"], "pending", "{v}");
+        assert_eq!(row(&missing.id)["later"], true, "{v}");
+        assert!(
+            row(&missing.id)["why"]
+                .as_str()
+                .is_some_and(|w| w.contains(NOT_INSTALLED_AT_REBUILD)),
+            "{v}"
+        );
+        for pkg in missing.packages.iter().chain(&missing.nonfree) {
+            if !installed.contains(pkg) {
+                assert!(
+                    v["later"]
+                        .as_array()
+                        .is_some_and(|l| l.iter().any(|x| x == pkg.as_str())),
+                    "{pkg}: {v}"
+                );
+            }
+        }
+        // The next boot reads it like any record: nothing new in it.
+        assert_eq!(compare(&t, &p, &v, &installed), Ok(Found::default()));
     }
 
     #[test]

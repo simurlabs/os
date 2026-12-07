@@ -315,11 +315,21 @@ fn main() -> ExitCode {
     match cli.command {
         Command::Doctor => doctor(),
         Command::Config(c) => match c {
-            ConfigCmd::Path { file } => with_path(file, |p| {
+            // Reading names the person's own file, also under sudo (where
+            // HOME is root's), as doctor does; init writes, and as root it
+            // would leave a root-owned file in their home, so it keeps
+            // HOME's.
+            ConfigCmd::Path { file } => with_path(file, simurvan_config::caller_path, |p| {
                 emit(&format!("{}\n", p.display())).map_or_else(|c| c, |()| ExitCode::SUCCESS)
             }),
-            ConfigCmd::Check { file } => with_path(file, |p| config_check(&p)),
-            ConfigCmd::Init { file, force } => with_path(file, |p| config_init(&p, force)),
+            ConfigCmd::Check { file } => {
+                with_path(file, simurvan_config::caller_path, |p| config_check(&p))
+            }
+            ConfigCmd::Init { file, force } => {
+                with_path(file, simurvan_config::default_path, |p| {
+                    config_init(&p, force)
+                })
+            }
         },
         Command::Theme(t) => match t {
             ThemeCmd::List => theme_list(),
@@ -434,22 +444,35 @@ fn hardware_check(root: &Path, apply: bool) -> ExitCode {
         }
         Err(e) => return quiet_fail(format!("error: {}: {e}", hardware_install::RECORD)),
     };
-    let mut record: serde_json::Value = match serde_json::from_str(&text) {
-        Ok(v) => v,
-        Err(e) => {
-            return quiet_fail(format!(
-                "error: {} is damaged ({}): the hardware this machine needs is neither recorded nor installed while it is; nothing changed",
-                hardware_install::RECORD,
-                hardware_install::damage(&text, &e)
-            ));
-        }
-    };
+    let parsed = serde_json::from_str::<serde_json::Value>(&text);
     let table = match hardware_plan::Table::embedded() {
         Ok(t) => t,
         Err(e) => return quiet_fail(format!("error: {e}")),
     };
     let plan = hardware_plan::plan_for(&table, &hardware_plan::facts(root, std::env::consts::ARCH));
     let installed = hardware_boot::installed(root);
+    let mut record = match parsed {
+        Ok(v) => v,
+        Err(e) => {
+            let damage = hardware_install::damage(&text, &e);
+            if !apply {
+                eprintln!(
+                    "error: {} is damaged ({damage}): the hardware this machine needs is neither recorded nor installed while it is; nothing changed (sudo simurvan hardware check --apply makes it again, as the next boot does)",
+                    hardware_install::RECORD
+                );
+                return ExitCode::from(EXIT_FAILED);
+            }
+            return rebuild_hardware_record(
+                root,
+                &record_path,
+                &text,
+                &damage,
+                &table,
+                plan,
+                &installed,
+            );
+        }
+    };
     let found = match hardware_boot::compare(&table, &plan, &record, &installed) {
         Ok(f) => f,
         Err(e) => {
@@ -499,21 +522,96 @@ fn hardware_check(root: &Path, apply: bool) -> ExitCode {
             settings.join(" ")
         );
     }
-    if root == Path::new("/") {
-        // Enabled for the boots to come, started for this one; no reload
-        // of systemd's units at boot (the timer's unit is already known).
-        const TIMER: &str = "simurvan-hardware-later.timer";
-        for args in [
-            ["enable", "--no-reload", TIMER],
-            ["start", "--no-block", TIMER],
-        ] {
-            match std::process::Command::new("systemctl").args(args).status() {
-                Ok(st) if st.success() => {}
-                other => eprintln!("warning: systemctl {} failed: {other:?}", args.join(" ")),
-            }
+    start_hardware_later(root);
+    ExitCode::SUCCESS
+}
+
+/// Enables simurvan-hardware-later.timer for the boots to come and starts
+/// it for this one, on the running system only (`root` is `/`); no reload
+/// of systemd's units at boot (the timer's unit is already known).
+fn start_hardware_later(root: &Path) {
+    const TIMER: &str = "simurvan-hardware-later.timer";
+    if root != Path::new("/") {
+        return;
+    }
+    for args in [
+        ["enable", "--no-reload", TIMER],
+        ["start", "--no-block", TIMER],
+    ] {
+        match std::process::Command::new("systemctl").args(args).status() {
+            Ok(st) if st.success() => {}
+            other => eprintln!("warning: systemctl {} failed: {other:?}", args.join(" ")),
         }
     }
-    ExitCode::SUCCESS
+}
+
+/// A damaged hardware-plan record at boot (audit CR-06, ADR 0067): the
+/// damaged text is kept beside it (`.damaged`, or `.damaged-<seconds>`
+/// when one is already kept), then the record is made again from the
+/// hardware found now and what is installed, each file written whole
+/// (synced, renamed, directory synced). Until the new record is in place
+/// the damaged one stays, so a cut in between makes the next boot try
+/// again. Always the failed exit: the unit shows as failed, and doctor
+/// says the record was made again.
+fn rebuild_hardware_record(
+    root: &Path,
+    record_path: &Path,
+    text: &str,
+    damage: &str,
+    table: &simurvan_install_core::hardware_plan::Table,
+    plan: simurvan_install_core::hardware_plan::Plan,
+    installed: &std::collections::BTreeSet<String>,
+) -> ExitCode {
+    use simurvan_install_core::{hardware_boot, hardware_install};
+    let rec = hardware_install::RECORD;
+    let said = format!(
+        "error: {rec} is damaged ({damage}): the hardware this machine needs was neither recorded nor installed while it was"
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut kept = record_path.as_os_str().to_owned();
+    kept.push(hardware_install::DAMAGED_SUFFIX);
+    let mut kept = PathBuf::from(kept);
+    if kept.exists() {
+        let mut k = kept.into_os_string();
+        k.push(format!("-{now}"));
+        kept = PathBuf::from(k);
+    }
+    if let Err(e) = write_atomic(&kept, text.as_bytes(), false) {
+        eprintln!(
+            "{said}; it could not be kept as {} ({e}), so it was not made again; nothing changed",
+            kept.display()
+        );
+        return ExitCode::from(EXIT_FAILED);
+    }
+    let kept_name = kept
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let why = format!(
+        "{rec} was damaged ({damage}) and made again at boot from the hardware found and the packages installed; the damaged one is kept as {kept_name}"
+    );
+    let d = hardware_boot::rebuild(table, plan, std::env::consts::ARCH, installed, &why);
+    if let Err(e) = write_atomic(record_path, d.to_json().as_bytes(), false) {
+        eprintln!(
+            "{said}; kept as {}; it could not be made again ({e}); the next boot tries again",
+            kept.display()
+        );
+        return ExitCode::from(EXIT_FAILED);
+    }
+    eprintln!(
+        "{said}; made again from this machine's hardware and installed packages, the damaged one kept as {} (sudo simurvan doctor says more)",
+        kept.display()
+    );
+    if !d.later.is_empty() {
+        println!(
+            "waiting for a network: {} (simurvan-hardware-later installs them; the desktop says what is missing)",
+            d.later.join(" ")
+        );
+        start_hardware_later(root);
+    }
+    ExitCode::from(EXIT_FAILED)
 }
 
 fn load_theme(name: &str) -> Result<simurvan_theme::Theme, ExitCode> {
@@ -660,8 +758,12 @@ fn lines<T: std::fmt::Display>(items: impl IntoIterator<Item = T>) -> String {
     text
 }
 
-fn with_path(file: Option<PathBuf>, f: impl FnOnce(PathBuf) -> ExitCode) -> ExitCode {
-    if let Some(p) = file.or_else(simurvan_config::default_path) {
+fn with_path(
+    file: Option<PathBuf>,
+    default: fn() -> Option<PathBuf>,
+    f: impl FnOnce(PathBuf) -> ExitCode,
+) -> ExitCode {
+    if let Some(p) = file.or_else(default) {
         f(p)
     } else {
         eprintln!("error: cannot find a config location; set $HOME or pass --file");

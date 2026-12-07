@@ -13,6 +13,50 @@ fn code(o: &Output) -> i32 {
     o.status.code().expect("exit code")
 }
 
+/// Under sudo (HOME is root's), `config path` and `config check` name the
+/// invoking person's system.toml, as `simurvan doctor` does; `config init`
+/// keeps HOME's, so it never leaves a root-owned file in their home.
+#[test]
+fn under_sudo_config_path_and_check_follow_the_invoking_user() {
+    let passwd = std::fs::read_to_string("/etc/passwd").expect("passwd");
+    // Any account other than root with an absolute home: only its path is
+    // printed, nothing is read from or written to it.
+    let (user, home) = passwd
+        .lines()
+        .find_map(|l| {
+            let f: Vec<&str> = l.split(':').collect();
+            (f.len() >= 7 && f[0] != "root" && f[5].starts_with('/'))
+                .then(|| (f[0].to_owned(), f[5].to_owned()))
+        })
+        .expect("an account besides root");
+    let theirs = std::path::Path::new(&home).join(".config/simurvan/system.toml");
+    let t = tempfile::tempdir().expect("tmp");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(args)
+            .env("HOME", t.path())
+            .env_remove("XDG_CONFIG_HOME")
+            .env("SUDO_USER", &user)
+            .output()
+            .expect("run simurvan")
+    };
+    let o = run(&["config", "path"]);
+    assert_eq!(code(&o), 0, "{o:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        format!("{}\n", theirs.display())
+    );
+    let o = run(&["config", "check"]);
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains(&theirs.display().to_string())
+            || String::from_utf8_lossy(&o.stdout).contains(&theirs.display().to_string()),
+        "{o:?}"
+    );
+    let o = run(&["config", "init"]);
+    assert_eq!(code(&o), 0, "{o:?}");
+    assert!(t.path().join(".config/simurvan/system.toml").is_file());
+}
+
 #[test]
 fn init_then_check_succeeds() {
     let t = tempfile::tempdir().expect("tmp");
@@ -377,6 +421,23 @@ fn hardware_plan_reads_the_machine_and_installs_nothing() {
     assert!(!t.path().join("etc").exists());
 }
 
+/// An Intel GPU under `root`'s fake `/sys`, and the path of the
+/// hardware-plan record under `root` (its directory made, no file).
+fn intel_gpu_machine(root: &std::path::Path) -> std::path::PathBuf {
+    let d = root.join("sys/bus/pci/devices/0000:00:02.0");
+    std::fs::create_dir_all(&d).expect("mkdir");
+    for (f, v) in [
+        ("class", "0x030000"),
+        ("vendor", "0x8086"),
+        ("device", "0x9a49"),
+    ] {
+        std::fs::write(d.join(f), format!("{v}\n")).expect("write");
+    }
+    let rec = root.join("var/lib/simurvan/hardware-plan.json");
+    std::fs::create_dir_all(rec.parent().expect("dir")).expect("mkdir");
+    rec
+}
+
 #[test]
 fn hardware_check_finds_new_hardware_records_it_once_and_installs_nothing() {
     // Installed with no GPU row (the record has none); an Intel GPU found
@@ -390,17 +451,7 @@ fn hardware_check_finds_new_hardware_records_it_once_and_installs_nothing() {
         String::from_utf8_lossy(&o.stdout).starts_with("no hardware plan record"),
         "{o:?}"
     );
-    let d = t.path().join("sys/bus/pci/devices/0000:00:02.0");
-    std::fs::create_dir_all(&d).expect("mkdir");
-    for (f, v) in [
-        ("class", "0x030000"),
-        ("vendor", "0x8086"),
-        ("device", "0x9a49"),
-    ] {
-        std::fs::write(d.join(f), format!("{v}\n")).expect("write");
-    }
-    let rec = t.path().join("var/lib/simurvan/hardware-plan.json");
-    std::fs::create_dir_all(rec.parent().expect("dir")).expect("mkdir");
+    let rec = intel_gpu_machine(t.path());
     let before = "{\"format\":4,\"source\":\"image\",\"rows\":[],\"later\":[]}\n";
     std::fs::write(&rec, before).expect("write");
 
@@ -458,37 +509,98 @@ fn hardware_check_finds_new_hardware_records_it_once_and_installs_nothing() {
         "no new hardware since the install\n"
     );
     assert_eq!(std::fs::read_to_string(&rec).expect("read"), after);
+}
 
-    // A broken record: a failure by hand, never at boot; never rewritten.
-    std::fs::write(&rec, "{").expect("write");
-    assert_eq!(code(&simurvan(&["hardware", "check", "--root", root])), 1);
-    assert_eq!(
-        code(&simurvan(&["hardware", "check", "--apply", "--root", root])),
-        0
-    );
-    assert_eq!(std::fs::read_to_string(&rec).expect("read"), "{");
-    // Said as damaged, and what that costs (audit CR-06): by hand and at
-    // boot, where the journal is the only place it shows.
+/// Audit CR-06 (ADR 0067): a damaged record, by hand and at boot, on a
+/// machine with an Intel GPU and none of its packages installed.
+#[test]
+fn a_damaged_hardware_record_is_kept_and_made_again_at_boot() {
+    let t = tempfile::tempdir().expect("tmp");
+    let root = t.path().to_str().expect("utf8");
+    let rec = intel_gpu_machine(t.path());
+    // A broken record (audit CR-06, ADR 0067). By hand: the failed code,
+    // nothing written, and how to make it again.
+    let dir = rec.parent().expect("dir").to_owned();
     for (text, why) in [("", "empty"), ("{", "cut short")] {
         std::fs::write(&rec, text).expect("write");
-        // By hand the failed code; at boot (--apply) never a failure.
-        for (apply, exit) in [(false, 1), (true, 0)] {
-            let mut args = vec!["hardware", "check", "--root", root];
-            if apply {
-                args.insert(2, "--apply");
-            }
-            let o = simurvan(&args);
-            assert_eq!(code(&o), exit);
-            let err = String::from_utf8_lossy(&o.stderr);
+        let o = simurvan(&["hardware", "check", "--root", root]);
+        assert_eq!(code(&o), 1);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(
+            err.contains(&format!(
+                "/var/lib/simurvan/hardware-plan.json is damaged ({why}"
+            )) && err.contains("neither recorded nor installed")
+                && err.contains("nothing changed")
+                && err.contains("sudo simurvan hardware check --apply makes it again"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read_to_string(&rec).expect("read"), text);
+    }
+    // At boot (--apply): kept beside it, made again from the hardware
+    // found and what is installed, and the failed code, so the unit shows
+    // failed. A second damaged record never overwrites the first kept.
+    let kept_of = || {
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .expect("dir")
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("hardware-plan.json.damaged"))
+            .collect();
+        names.sort();
+        names
+    };
+    for (n, (text, why)) in [("", "empty"), ("{", "cut short")].into_iter().enumerate() {
+        std::fs::write(&rec, text).expect("write");
+        let o = simurvan(&["hardware", "check", "--apply", "--root", root]);
+        assert_eq!(code(&o), 1, "{o:?}");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(
+            err.contains(&format!(
+                "/var/lib/simurvan/hardware-plan.json is damaged ({why}"
+            )) && err.contains("made again from this machine's hardware")
+                && err.contains("hardware-plan.json.damaged"),
+            "{err}"
+        );
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert!(
+            out.contains("waiting for a network: intel-media-driver vpl-gpu-rt vulkan-intel"),
+            "{out}"
+        );
+        let j: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&rec).expect("read")).expect("json");
+        assert_eq!(j["format"], 4, "{j}");
+        assert_eq!(j["source"], "rebuilt", "{j}");
+        assert_eq!(j["rows"][0]["row"], "intel-gpu", "{j}");
+        assert_eq!(j["rows"][0]["status"], "pending", "{j}");
+        assert_eq!(j["rows"][0]["later"], true, "{j}");
+        assert!(
+            j["fallback"][0]
+                .as_str()
+                .is_some_and(|f| f.contains(&format!("damaged ({why}"))),
+            "{j}"
+        );
+        let kept = kept_of();
+        assert_eq!(kept.len(), n + 1, "{kept:?}");
+        assert_eq!(kept[0], "hardware-plan.json.damaged");
+        assert_eq!(
+            std::fs::read_to_string(dir.join(&kept[0])).expect("read"),
+            "",
+            "the first kept is never overwritten"
+        );
+        if n == 1 {
             assert!(
-                err.contains(&format!(
-                    "/var/lib/simurvan/hardware-plan.json is damaged ({why}"
-                )) && err.contains("neither recorded nor installed")
-                    && err.contains("nothing changed"),
-                "{err}"
+                kept[1].starts_with("hardware-plan.json.damaged-"),
+                "{kept:?}"
             );
-            assert_eq!(std::fs::read_to_string(&rec).expect("read"), text);
+            assert_eq!(
+                std::fs::read_to_string(dir.join(&kept[1])).expect("read"),
+                "{"
+            );
         }
+        // The next boot reads the record made again: nothing new.
+        let o = simurvan(&["hardware", "check", "--apply", "--root", root]);
+        assert_eq!(code(&o), 0, "{o:?}");
+        assert_eq!(kept_of().len(), n + 1);
     }
 }
 
@@ -546,6 +658,40 @@ fn status_works_without_a_runtime_dir() {
     assert_eq!(code(&o), 0, "{err}");
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("status JSON");
     assert!(v.get("night_light").is_some(), "{v}");
+}
+
+/// `wifi connect --password-stdin` from `sudo`, SSH or a root unit: no
+/// `$XDG_RUNTIME_DIR` for the 0600 file the password goes through. A usage
+/// error (exit 2) said before anything runs: no profile is added, and no
+/// program is started (`PATH` is an empty directory).
+#[test]
+fn wifi_connect_with_a_password_and_no_runtime_dir_is_a_usage_error() {
+    use std::io::Write as _;
+    let t = tempfile::tempdir().expect("tmp");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .args(["wifi", "connect", "Home", "--password-stdin"])
+        .env_remove("XDG_RUNTIME_DIR")
+        .env("HOME", t.path())
+        .env("PATH", t.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("run simurvan");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"correct horse\n")
+        .expect("write");
+    let o = child.wait_with_output().expect("wait");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(code(&o), 2, "{err}");
+    assert_eq!(
+        err,
+        "error: XDG_RUNTIME_DIR is not set; run this from your desktop session, not with sudo\n"
+    );
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "");
 }
 
 #[test]

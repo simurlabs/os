@@ -375,7 +375,7 @@ check "every exit of hardware-later is 0" bash -c "! grep -E 'exit [1-9]' '$B/ha
 # ---- the check at every boot (ADR 0046): never on the login's path, never
 # a failed unit, enabled and removed with the package
 C=$U/simurvan-hardware-check.service
-check "the boot check is oneshot, runs simurvan hardware check --apply, its exit ignored" bash -c "grep -qx 'Type=oneshot' '$C' && grep -qx 'ExecStart=-/usr/bin/simurvan hardware check --apply' '$C'"
+check "the boot check is oneshot, runs simurvan hardware check --apply, a damaged record fails the unit (ADR 0067)" bash -c "grep -qx 'Type=oneshot' '$C' && grep -qx 'ExecStart=/usr/bin/simurvan hardware check --apply' '$C' && ! grep -q '^Requires\|^RequiredBy\|^Before=' '$C'"
 check "... at every boot (multi-user.target)" grep -qx 'WantedBy=multi-user.target' "$C"
 check "... only on an installed system with a record" grep -qx 'ConditionPathExists=/var/lib/simurvan/hardware-plan.json' "$C"
 check "... never before the login screen" fails grep -qE '^Before=.*(greetd|display-manager)' "$C"

@@ -6,8 +6,11 @@
 # boot with a network, through simurvan update (its snapshot pair and
 # undo), and the desktop says in words what is missing. Nothing new: the
 # record is not touched. It reads /sys and /proc, takes milliseconds, and
-# is not ordered before the login screen: it never holds up a boot, and
-# never fails one (the leading "-" and its own exit 0 with --apply).
+# is not ordered before the login screen and nothing requires it: it never
+# holds up a boot, and never fails one. Its exit is 0 with --apply, except
+# when the record was damaged (ADR 0067): it is kept beside it, made again
+# from the hardware found and the packages installed, and the unit fails,
+# so systemctl --failed and simurvan doctor show it.
 [Unit]
 Description=Simurvan: new hardware since the install
 After=local-fs.target systemd-udev-trigger.service systemd-modules-load.service simurvan-update-recover.service
@@ -15,7 +18,7 @@ ConditionPathExists=/var/lib/simurvan/hardware-plan.json
 
 [Service]
 Type=oneshot
-ExecStart=-/usr/bin/simurvan hardware check --apply
+ExecStart=/usr/bin/simurvan hardware check --apply
 TimeoutStartSec=60
 StandardOutput=journal
 

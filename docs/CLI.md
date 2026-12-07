@@ -14,14 +14,14 @@
 | Command | Since | Changes the system? |
 |---|---|---|
 | `simurvan doctor` | 0.0.1 | never |
-| `simurvan config path [--file F]` | 0.0.1 | never |
-| `simurvan config check [--file F]` | 0.0.1 | never |
-| `simurvan config init [--file F] [--force]` | 0.0.1 | writes the config file only; atomic; `--force` keeps `.bak` |
+| `simurvan config path [--file F]` | 0.0.1 | never; under `sudo`, the invoking user's file (`SUDO_USER`), as `doctor` |
+| `simurvan config check [--file F]` | 0.0.1 | never; under `sudo`, the invoking user's file (`SUDO_USER`), as `doctor` |
+| `simurvan config init [--file F] [--force]` | 0.0.1 | writes the config file only; atomic; `--force` keeps `.bak`; `$HOME`'s file, also under `sudo` (never a root-owned file in someone's home) |
 | `simurvan theme list` | Unreleased | never |
 | `simurvan theme check` | Unreleased | never; exit 1 if a built-in theme fails WCAG AA |
 | `simurvan theme render <hyprland\|foot\|fuzzel\|mako\|hyprlock\|quickshell> [--theme T] [--output F]` | Unreleased | writes F only; atomic, no backup (generated file); without `--theme`, `appearance.theme` from system.toml (ADR 0064) |
 | `simurvan status [--watch] [--interval S] [--helper-interval S]` | Unreleased | never; JSON. `--watch` reads files every `S` (2) seconds and starts helper programs only every `--helper-interval` (30) seconds |
-| `simurvan wifi <list [--rescan]\|connect SSID [--password-stdin]\|disconnect\|forget SSID\|on\|off>` | Unreleased | yes; a password only ever on stdin |
+| `simurvan wifi <list [--rescan]\|connect SSID [--password-stdin]\|disconnect\|forget SSID\|on\|off>` | Unreleased | yes; a password only ever on stdin. `connect --password-stdin` needs `$XDG_RUNTIME_DIR` (the password goes to NetworkManager through a 0600 file there): without it (`sudo`, SSH, a root unit) exit 2 before anything is changed |
 | `simurvan brightness <N\|+N\|-N>`, `--dim N`, `--restore` | Unreleased | yes; one backlight device (firmware > platform > raw), never below 5% |
 | `simurvan power-profile <power-saver\|balanced\|performance>` | Unreleased | yes |
 | `simurvan dnd <on\|off>`, `simurvan night-light <on\|off>` | Unreleased | yes |
@@ -29,7 +29,7 @@
 | `simurvan update [--dry-run] [-y] [--file F] [--add PKG... \| --state-only]` | Unreleased | yes, between a snapper pre/post pair; undone automatically on failure; needs root (not for `--dry-run`). `--add` installs the named packages on the machine's current Arch snapshot and upgrades nothing else; refused while an installed package has an upgrade. It also brings the machine's state facts up to date (ADR 0029), inside the same snapshot pair. `--state-only` brings only the state facts up to date, with the same pair, health check and undo and no pacman at all (no network needed; `Everything is up to date.` and no snapshot when every fact holds; refused with snapshots off): `simurvan-hardware-later` runs it for a hardware row with nothing to install |
 | `simurvan state [--check]` | Unreleased | never; each state fact (ADR 0029: `cmdline`, `fstrim`, `modprobe`, `services`, `fallback`): holds, next update, kept (the admin's), or reboot. `modprobe` and `services` are the hardware rows' module lines and services, so a row installed after the install (ADR 0045, 0046) is applied as the install applies it. `--check` exits 1 when one needs an update or a reboot |
 | `simurvan hardware plan [--json]` | Unreleased | never; what this machine's hardware needs by the hardware table (ADR 0042): packages (`nonfree` lines: from `[simurvan-nonfree]`, ADR 0043), kernel arguments, module options, services, the GPU the desktop runs on, and each row that fired with what made it fire. Nothing installs it yet |
-| `simurvan hardware check [--apply]` | Unreleased | never without `--apply`; the plan made now against what the install recorded (ADR 0046): new hardware since the install, what it needs, and rows that no longer fire. `--apply` (at every boot, `simurvan-hardware-check.service`; needs root) adds the new rows to the record for `simurvan-hardware-later`, which installs them through `simurvan update --add` at the first boot with a network (a row with nothing to install: its settings at once through `simurvan update --state-only`); it installs nothing itself, and exits 0 on any problem |
+| `simurvan hardware check [--apply]` | Unreleased | never without `--apply`; the plan made now against what the install recorded (ADR 0046): new hardware since the install, what it needs, and rows that no longer fire. `--apply` (at every boot, `simurvan-hardware-check.service`; needs root) adds the new rows to the record for `simurvan-hardware-later`, which installs them through `simurvan update --add` at the first boot with a network (a row with nothing to install: its settings at once through `simurvan update --state-only`); it installs nothing itself, and exits 0 on any problem but one: a damaged record (ADR 0067) is kept as `hardware-plan.json.damaged` (or `.damaged-<seconds>` when one is kept already), made again from the hardware found and the packages installed (what is not installed waits for the first boot with a network), and the exit is 1, so the unit shows failed and `doctor` warns. Without `--apply` a damaged record is exit 1 and nothing is written |
 | `simurvan rollback N`, `simurvan rollback --list` | Unreleased | yes, from the next boot; the current root is kept; needs root |
 | `simurvan apply [--dry-run]` | phase 2 | yes, snapshotted |
 

@@ -51,6 +51,10 @@ use std::path::Path;
 
 /// The decision as the new system keeps it (JSON, [`Decision::to_json`]).
 pub const RECORD: &str = "/var/lib/simurvan/hardware-plan.json";
+/// What a damaged [`RECORD`] is kept as, beside it, when the boot makes it
+/// again (ADR 0067): `hardware-plan.json.damaged`, or with `-<seconds>`
+/// after it when one is already kept.
+pub const DAMAGED_SUFFIX: &str = ".damaged";
 
 /// How a [`RECORD`] that does not parse is damaged, in a person's words:
 /// `empty` or `cut short` (what a power cut leaves of a file written just
@@ -88,6 +92,11 @@ pub enum Source {
     /// The system image on the medium (ADR 0027): nothing is downloaded,
     /// so a package the image does not hold waits.
     Image,
+    /// Not an install: the record was damaged and made again at boot from
+    /// the hardware found and the packages installed then (ADR 0067). It
+    /// installed nothing; a row whose packages were not installed waits
+    /// for the first boot with a network.
+    Rebuilt,
 }
 
 /// What became of one row that fired.
@@ -334,7 +343,7 @@ impl Decision {
                 // the snapshot on the first boot with a network (ADR 0045);
                 // with pacstrap, pacman itself refused the row.
                 match source {
-                    Source::Image => o.pend_later(stays_on_nouveau(r, why)),
+                    Source::Image | Source::Rebuilt => o.pend_later(stays_on_nouveau(r, why)),
                     Source::Pacstrap => o.pend(why),
                 }
             }
@@ -457,6 +466,8 @@ impl Decision {
                 .filter(|p| !base.contains(p))
                 .cloned()
                 .collect(),
+            // Made from what is installed: it added nothing.
+            Source::Rebuilt => Vec::new(),
         };
         if self.added.is_empty() {
             self.cached.clear();
