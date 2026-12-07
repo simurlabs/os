@@ -11,7 +11,6 @@
 //! after `simurvan machine display-retry`. Plain `key<TAB>value` lines.
 
 use crate::{Error, Exec, Machine, io_err};
-use std::path::Path;
 
 /// The record of a display fallback.
 pub const RECORD: &str = "/var/lib/simurvan/display-fallback";
@@ -122,18 +121,17 @@ pub fn read<E: Exec>(m: &Machine<E>) -> Option<Record> {
     Record::parse(&std::fs::read_to_string(m.path(RECORD)).ok()?)
 }
 
-/// Write the record whole (a temporary file, then a rename).
+/// Write the record whole and durably, like every other state file
+/// ([`crate::write_atomic`]: a temp file of this process, fsync, rename,
+/// directory fsync). An update follows the write at once, and a power cut
+/// must not leave `nomodeset` on the entries with no record that says why
+/// (audit SYS-16).
 ///
 /// # Errors
 ///
 /// When `/var/lib/simurvan` cannot be written.
 pub fn write<E: Exec>(m: &Machine<E>, rec: &Record) -> Result<(), Error> {
-    let path = m.path(RECORD);
-    let dir = path.parent().unwrap_or_else(|| Path::new("/"));
-    std::fs::create_dir_all(dir).map_err(io_err(dir))?;
-    let tmp = dir.join(".display-fallback.tmp");
-    std::fs::write(&tmp, rec.render()).map_err(io_err(&tmp))?;
-    std::fs::rename(&tmp, &path).map_err(io_err(&path))
+    crate::write_atomic(&m.path(RECORD), rec.render().as_bytes())
 }
 
 /// Remove the record.
@@ -165,6 +163,10 @@ pub fn without_param(cmdline: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
 
     #[test]
@@ -186,6 +188,44 @@ mod tests {
         assert_eq!(Record::parse(&d.render()), Some(d));
         assert_eq!(Record::parse("want\tsomething\ncause\tno-display\n"), None);
         assert_eq!(Record::parse("want\tfallback\ncause\tother\n"), None);
+    }
+
+    #[test]
+    fn the_record_is_written_through_a_temp_file_of_its_own() {
+        // The record goes through `write_atomic` like every other state
+        // file (fsync, rename, directory fsync) and its per-process temp
+        // name: a fixed temp name left by a crashed or concurrent writer
+        // must not stop it (audit SYS-16).
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::fake::Script::default(),
+        };
+        let dir = m.path(RECORD);
+        let dir = dir.parent().expect("record has a directory");
+        assert!(std::fs::create_dir_all(dir.join(".display-fallback.tmp")).is_ok());
+        let r = Record {
+            want: Want::Fallback,
+            cause: Cause::NoDisplay,
+            gpu: "unknown".into(),
+            since: 1_765_000_000,
+            added: true,
+        };
+        let wrote = write(&m, &r);
+        assert!(wrote.is_ok(), "{wrote:?}");
+        assert_eq!(read(&m), Some(r));
+        let left: Vec<_> = std::fs::read_dir(dir)
+            .expect("record directory")
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| {
+                n.contains(".simurvan-")
+                    && std::path::Path::new(n)
+                        .extension()
+                        .is_some_and(|x| x == "tmp")
+            })
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     #[test]
