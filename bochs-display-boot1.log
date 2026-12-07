@@ -1,0 +1,17 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001H[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,A7B56E23-EB1E-4055-AF9C-699DCA816B50,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,A7B56E23-EB1E-4055-AF9C-699DCA816B50,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: case 'bochs-display' (credential: yes)
+P+q6E616D65\E2E: bochs-display, stage 1; GPU: bochs-drm 0x1234:0x1111
+E2E: PASS the machine layer: gpu card0 bochs-drm 0x1234 screen Virtual-1 1280x800 320x200mm (driver bochs-drm); no quirk, client.env needs nothing
+E2E: PASS the greeter's layer is on the screen (the login screen is on the screen (2 s after Hyprland started))
+E2E: PASS the greeter's watchdog stayed quiet
+E2E: PASS the greeter (qs) draws with the GPU path: no software set
+E2E: E2E-SHOT greeter-bochs-display
+E2E: E2E-GREETER-READY
+E2E: PASS the password logs in; the island and the rail are on the screen
+E2E: PASS the shell's watchdog stayed quiet (shell is on the screen (1 s after the desktop started))
+E2E: E2E-SHOT desktop-bochs-display
+E2E: PASS doctor: [ ok ] graphics       drawn in software by the CPU: bochs-drm has no 3D (Mesa's llvmpipe)
+E2E: RENDERER bochs-display: llvmpipe (LLVM 23.1.5, 256 bits) (OpenGL ES 3.2 Mesa 26.3.1-arch1.3) on /dev/dri/card0; GPU: bochs-drm 0x1234:0x1111
+E2E: PASS machine.txt said card0 draws in software, and Mesa's renderer is llvmpipe
+E2E: E2E-RESULT PASS
