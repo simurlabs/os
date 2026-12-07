@@ -21,29 +21,33 @@
 #                     (/dev/vportNpM), read from sysfs: with or without
 #                     udev's /dev/virtio-ports/NAME link; nothing and status
 #                     1 when there is none
+#
+# HW_ROOT, empty by default, is put in front of every /sys, /proc and /dev
+# path read (tests/hardware_harness_test.sh lays a machine out under one);
+# what is printed is the guest's own path.
 
 hw_identity() {
     _d=$1
     mkdir -p "$_d" || return 1
     : >"$_d/dmi.txt"
     for _f in sys_vendor product_name product_version product_family product_sku board_vendor board_name board_version; do
-        [ -r "/sys/class/dmi/id/$_f" ] || continue
-        printf '%s\t%s\n' "$_f" "$(cat "/sys/class/dmi/id/$_f")" >>"$_d/dmi.txt"
+        [ -r "${HW_ROOT:-}/sys/class/dmi/id/$_f" ] || continue
+        printf '%s\t%s\n' "$_f" "$(cat "${HW_ROOT:-}/sys/class/dmi/id/$_f")" >>"$_d/dmi.txt"
     done
-    cat /proc/cpuinfo >"$_d/cpuinfo.txt"
+    cat "${HW_ROOT:-}/proc/cpuinfo" >"$_d/cpuinfo.txt"
     : >"$_d/pci.txt"
-    for _p in /sys/bus/pci/devices/*; do
+    for _p in "${HW_ROOT:-}"/sys/bus/pci/devices/*; do
         [ -e "$_p/vendor" ] || continue
         _drv=-
         [ -e "$_p/driver" ] && _drv=$(basename "$(readlink "$_p/driver")")
         printf '%s %s %s %s %s %s %s\n' "$(basename "$_p")" "$(cat "$_p/vendor")" "$(cat "$_p/device")" \
             "$(cat "$_p/class")" "$(cat "$_p/subsystem_vendor")" "$(cat "$_p/subsystem_device")" "$_drv" >>"$_d/pci.txt"
     done
-    for _a in /sys/bus/acpi/devices/*/hid; do
+    for _a in "${HW_ROOT:-}"/sys/bus/acpi/devices/*/hid; do
         [ -r "$_a" ] && cat "$_a"
     done | sort -u >"$_d/acpi.txt"
     : >"$_d/power.txt"
-    for _s in /sys/class/power_supply/*; do
+    for _s in "${HW_ROOT:-}"/sys/class/power_supply/*; do
         [ -d "$_s" ] || continue
         _v1=- _v2=- _v3=- _v4=-
         [ -r "$_s/type" ] && _v1=$(cat "$_s/type")
@@ -56,8 +60,8 @@ hw_identity() {
 }
 
 hw_port() {
-    for _n in /sys/class/virtio-ports/*/name; do
-        if [ -r "$_n" ] && [ "$(cat "$_n")" = "$1" ] && [ -c "/dev/$(basename "${_n%/name}")" ]; then
+    for _n in "${HW_ROOT:-}"/sys/class/virtio-ports/*/name; do
+        if [ -r "$_n" ] && [ "$(cat "$_n")" = "$1" ] && [ -c "${HW_ROOT:-}/dev/$(basename "${_n%/name}")" ]; then
             printf '/dev/%s\n' "$(basename "${_n%/name}")"
             unset _n
             return 0

@@ -2,10 +2,16 @@
 """The hardware harness's verdict (ADR 0068 decision 7): what the guest
 says against what its machine file claims and expects.
 
-    check.py MACHINE_FILE FACTS_DIR [--identity-only]
+    check.py MACHINE_FILE RESULTS_DIR
+    check.py --identity-only MACHINE_FILE FACTS_DIR
 
-FACTS_DIR is what the guest wrote (hardware-guest.sh; facts.sh for the
-identity): one PASS or FAIL line per check, exit 1 on any FAIL.
+RESULTS_DIR is what the guest sent back (hardware-x86_64.sh unpacks it):
+live/, what the live ISO read before the install decided
+(hardware-live.sh), and installed/, what the installed system is and
+decided at its first boot (hardware-guest.sh). --identity-only checks one
+directory of facts.sh's files for the claims alone (a bare boot of the
+claimed machine, no install). One PASS or FAIL line per check; exit 1 on
+any FAIL, 2 on wrong arguments.
 
 Two kinds of check, said apart so a red run says whose fault it is:
 
@@ -43,8 +49,8 @@ class Verdict:
         self.failed = 0
         self.lines: list[str] = []
 
-    def check(self, kind: str, ok: bool, what: str, detail: str = "") -> bool:
-        line = f"{'PASS' if ok else 'FAIL'} {kind}: {what}"
+    def check(self, kind: str, ok: bool, what: str, detail: str = "", where: str = "") -> bool:
+        line = f"{'PASS' if ok else 'FAIL'} {kind}: {where}{what}"
         if not ok and detail:
             line += f"\n    {detail}"
         self.lines.append(line)
@@ -73,47 +79,53 @@ def cpuinfo_first(text: str) -> dict[str, str]:
     return out
 
 
-def claims(m: machine.Machine, d: Path, v: Verdict) -> None:
+def claims(m: machine.Machine, d: Path, v: Verdict, where: str = "") -> None:
+    """The VM is the machine it claims to be, as `d`'s facts say; `where`
+    names whose facts they are (`live: `, `installed: `)."""
+
+    def c(ok: bool, what: str, detail: str = "") -> bool:
+        return v.check("claim", ok, what, detail, where)
+
     dmi_text = read(d, "dmi.txt")
     have = dict(l.split("\t", 1) for l in (dmi_text or "").splitlines() if "\t" in l)
     for f, want in m.dmi.items():
         got = have.get(f)
-        v.check("claim", got == want, f"dmi {f}={want}", f"the guest reads {got!r}")
+        c(got == want, f"dmi {f}={want}", f"the guest reads {got!r}")
 
     info = cpuinfo_first(read(d, "cpuinfo.txt") or "")
     if m.cpu is None:
         flags = info.get("flags", "").split()
-        v.check("claim", "hypervisor" in flags, "no CPU claimed: the guest's CPU says hypervisor (QEMU's own)",
-                f"flags: {' '.join(flags)[:200]}")
+        c("hypervisor" in flags, "no CPU claimed: the guest's CPU says hypervisor (QEMU's own)",
+          f"flags: {' '.join(flags)[:200]}")
     else:
-        c = m.cpu
-        for key, want in (("vendor_id", c.vendor), ("cpu family", str(c.family)), ("model", str(c.model)),
-                          ("stepping", str(c.stepping)), ("model name", c.model_id)):
+        cpu = m.cpu
+        for key, want in (("vendor_id", cpu.vendor), ("cpu family", str(cpu.family)), ("model", str(cpu.model)),
+                          ("stepping", str(cpu.stepping)), ("model name", cpu.model_id)):
             got = info.get(key)
-            v.check("claim", got == want, f"cpu {key}: {want}", f"the guest reads {got!r}")
+            c(got == want, f"cpu {key}: {want}", f"the guest reads {got!r}")
         flags = info.get("flags", "").split()
-        v.check("claim", ("hypervisor" in flags) == c.hypervisor,
-                f"cpu {'says' if c.hypervisor else 'does not say'} hypervisor",
-                f"flags: {' '.join(flags)[:200]}")
+        c(("hypervisor" in flags) == cpu.hypervisor,
+          f"cpu {'says' if cpu.hypervisor else 'does not say'} hypervisor",
+          f"flags: {' '.join(flags)[:200]}")
 
     pci: dict[str, list[str]] = {}
     for line in (read(d, "pci.txt") or "").splitlines():
         w = line.split()
         if len(w) == 7:
             pci[w[0]] = w[1:]
-    v.check("claim", bool(pci), "the guest's PCI bus is read", "pci.txt is empty or missing")
+    c(bool(pci), "the guest's PCI bus is read", "pci.txt is empty or missing")
     for p in m.pci:
         want = [f"0x{p.vendor:04x}", f"0x{p.device:04x}", f"0x{p.pci_class:06x}",
                 f"0x{p.subsystem_vendor:04x}", f"0x{p.subsystem_device:04x}"]
         got = pci.get(p.slot)
-        v.check("claim", got is not None and got[:5] == want,
-                f"pci {p.slot} [{p.ids()}] class {p.pci_class:06x} subsystem {p.subsystem_vendor:04x}:{p.subsystem_device:04x}",
-                f"the guest has {' '.join(got) if got else 'no such function'}")
+        c(got is not None and got[:5] == want,
+          f"pci {p.slot} [{p.ids()}] class {p.pci_class:06x} subsystem {p.subsystem_vendor:04x}:{p.subsystem_device:04x}",
+          f"the guest has {' '.join(got) if got else 'no such function'}")
 
     hids = set((read(d, "acpi.txt") or "").split())
-    v.check("claim", bool(hids), "the guest's ACPI devices are read", "acpi.txt is empty or missing")
+    c(bool(hids), "the guest's ACPI devices are read", "acpi.txt is empty or missing")
     for h in m.acpi:
-        v.check("claim", h in hids, f"acpi {h}", "no ACPI device with that hardware id")
+        c(h in hids, f"acpi {h}", "no ACPI device with that hardware id")
 
     batteries = []
     for line in (read(d, "power.txt") or "").splitlines():
@@ -121,9 +133,9 @@ def claims(m: machine.Machine, d: Path, v: Verdict) -> None:
         if len(w) == 5 and w[1] == "Battery" and w[2] != "Device":
             batteries.append(w[0])
     if m.battery:
-        v.check("claim", bool(batteries), "a system battery", "no power_supply of type Battery")
+        c(bool(batteries), "a system battery", "no power_supply of type Battery")
     else:
-        v.check("claim", not batteries, "no system battery", f"the guest has {', '.join(batteries)}")
+        c(not batteries, "no system battery", f"the guest has {', '.join(batteries)}")
 
 
 def block(doctor: str, check_id: str) -> list[str]:
@@ -161,9 +173,23 @@ def plan(m: machine.Machine, d: Path, v: Verdict) -> None:
     v.check("plan", got_ids == want_ids, f"the rows that fired: {', '.join(want_ids) or 'none'}",
             f"the record has {', '.join(map(str, got_ids)) or 'none'}")
 
+    fallback = rec.get("fallback") or []
+    v.check("plan", not fallback, "the install did not fall back to the base set",
+            f"it fell back: {fallback!r}")
+
     installed = set((read(d, "pacman.txt") or "").split())
     enabled = set((read(d, "enabled.txt") or "").split())
     later = set(rec.get("later", []))
+    waits = any(e.later for e in m.rows)
+    v.check("plan", ("simurvan-hardware-later.timer" in enabled) == waits,
+            f"simurvan-hardware-later.timer is {'enabled: a row waits' if waits else 'not enabled: no row waits'}",
+            "enabled.txt says otherwise")
+    state = (read(d, "later-state.txt") or "").strip()
+    if waits:
+        status = dict(l.split("=", 1) for l in state.splitlines() if "=" in l).get("status")
+        v.check("plan", status == "waiting-network",
+                "simurvan-hardware-later, run with no network, keeps the rows waiting (status=waiting-network)",
+                f"its state: {state!r}")
     for e in m.rows:
         r = rows.get(e.id)
         if r is None:
@@ -212,15 +238,27 @@ def plan(m: machine.Machine, d: Path, v: Verdict) -> None:
 
 
 def run(m: machine.Machine, d: Path, identity_only: bool = False) -> Verdict:
+    """The verdict on `d`: a results directory (live/ and installed/), or
+    with `identity_only` one directory of facts."""
     v = Verdict()
-    claims(m, d, v)
-    if not identity_only:
-        plan(m, d, v)
+    if identity_only:
+        claims(m, d, v)
+        return v
+    for part in ("live", "installed"):
+        if not v.check("claim" if part == "live" else "plan", (d / part).is_dir(),
+                       f"the {part} system's facts came back", f"no {d / part}"):
+            continue
+        claims(m, d / part, v, f"{part}: ")
+    if (d / "installed").is_dir():
+        plan(m, d / "installed", v)
     return v
 
 
 def main(argv: list[str]) -> int:
-    args = [a for a in argv[1:] if a != "--identity-only"]
+    args = argv[1:]
+    identity_only = bool(args) and args[0] == "--identity-only"
+    if identity_only:
+        args = args[1:]
     if len(args) != 2:
         print(__doc__, file=sys.stderr)
         return 2
@@ -229,7 +267,7 @@ def main(argv: list[str]) -> int:
     except machine.Invalid as e:
         print(e, file=sys.stderr)
         return 1
-    v = run(m, Path(args[1]), identity_only="--identity-only" in argv)
+    v = run(m, Path(args[1]), identity_only)
     print("\n".join(v.lines))
     claim_fails = sum(1 for l in v.lines if l.startswith("FAIL claim"))
     if claim_fails:
