@@ -712,11 +712,43 @@ fn config_init(path: &Path, force: bool) -> ExitCode {
     }
 }
 
+/// The file a path finally names, following symlinks one link at a time
+/// (a dangling one too, so its target is created). A dotfile manager's
+/// link (stow, chezmoi) must stay a link: the new text goes to its target.
+fn follow_symlinks(path: &Path) -> std::io::Result<PathBuf> {
+    // The kernel's own limit (MAXSYMLINKS).
+    const MAX_LINKS: usize = 40;
+    let mut p = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        match std::fs::symlink_metadata(&p) {
+            Ok(m) if m.file_type().is_symlink() => {
+                let target = std::fs::read_link(&p)?;
+                p = match p.parent() {
+                    Some(dir) if target.is_relative() => dir.join(target),
+                    _ => target,
+                };
+            }
+            Ok(_) => return Ok(p),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(p),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other(format!(
+        "{}: more than {MAX_LINKS} symbolic links",
+        path.display()
+    )))
+}
+
 /// Write `bytes` to `path` so that a crash at any point leaves either the old
 /// file or the new one, never a partial file: write to a temp file in the same
-/// directory, fsync it, then rename over the target. An existing target is
-/// first copied to `<name>.bak` when `backup` is set.
+/// directory, fsync it, then rename over the target. A symlinked `path` keeps
+/// its link and its target is written. An existing target is first copied to
+/// `<name>.bak` when `backup` is set.
+///
+/// Once the rename is done the new file is in place: a failed sync of the
+/// directory afterwards is a warning, not a failed write.
 fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Option<PathBuf>> {
+    let path = &follow_symlinks(path)?;
     let dir = path
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -741,12 +773,19 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
-        std::fs::rename(&tmp, path)?;
-        // Persist the rename itself.
-        std::fs::File::open(dir)?.sync_all()
+        std::fs::rename(&tmp, path)
     })();
-    if result.is_err() {
+    if let Err(e) = result {
         let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
-    result.map(|()| backup)
+    // Persist the rename itself.
+    if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+        eprintln!(
+            "warning: wrote {}, but could not sync {}: {e}; a power cut now could bring the old file back",
+            path.display(),
+            dir.display()
+        );
+    }
+    Ok(backup)
 }

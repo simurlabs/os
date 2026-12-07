@@ -544,3 +544,40 @@ fn doctor_under_sudo_checks_the_invoking_users_config() {
     assert!(out.contains(&want), "want {want}:\n{out}");
     assert!(!out.contains(root_s), "checked root's config:\n{out}");
 }
+
+#[test]
+fn render_output_through_a_symlink_keeps_the_link_and_writes_its_target() {
+    // Dotfile managers (stow, chezmoi) link ~/.config/foot/... to their own
+    // tree; setup-user renders there at every login.
+    let t = tempfile::tempdir().expect("tmp");
+    let dots = t.path().join("dots");
+    std::fs::create_dir_all(&dots).expect("mkdir");
+    let real = dots.join("real.ini");
+    std::fs::write(&real, "old\n").expect("write");
+    let cfg = t.path().join("config/foot");
+    std::fs::create_dir_all(&cfg).expect("mkdir");
+    let link = cfg.join("simurvan-theme.ini");
+    std::os::unix::fs::symlink("../../dots/real.ini", &link).expect("symlink");
+    let ls = link.to_str().expect("utf8");
+    assert_eq!(
+        code(&simurvan(&["theme", "render", "foot", "--output", ls])),
+        0
+    );
+    let meta = std::fs::symlink_metadata(&link).expect("lstat");
+    assert!(
+        meta.file_type().is_symlink(),
+        "the link became a plain file"
+    );
+    let text = std::fs::read_to_string(&real).expect("read");
+    assert_ne!(text, "old\n");
+    assert!(text.contains("simurvan theme render foot"), "{text}");
+    // No temp file is left next to the link or the target.
+    for dir in [&cfg, &dots] {
+        let left: Vec<_> = std::fs::read_dir(dir)
+            .expect("ls")
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+}
