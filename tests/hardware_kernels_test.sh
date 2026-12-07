@@ -56,6 +56,7 @@ for name in linux-t2 linux-surface; do
     r=$ROOT/packaging/$name
     check "$name: PKGBUILD parses" bash -n "$r/PKGBUILD"
     check "$name: pkgbase is the directory" test "$(var "$r" pkgbase)" = "$name"
+    check "$name: its packages are written out in the recipe" grep -qx "pkgname=($name $name-headers)" "$r/PKGBUILD"
     check "$name: a kernel and its headers, nothing else" \
         test "$(var "$r" pkgname | tr '\n' ' ')" = "$name $name-headers "
     arch_linux=$(var "$r" _arch_linux)

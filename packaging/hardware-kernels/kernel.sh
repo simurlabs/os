@@ -37,7 +37,9 @@
 # linux's, and mkinitcpio's hook names the boot files after `pkgbase`
 # (/boot/vmlinuz-linux-t2, /boot/initramfs-linux-t2.img).
 #
-# What a recipe sets before sourcing this file: pkgbase, pkgver, pkgrel,
+# What a recipe sets before sourcing this file: pkgbase, pkgname (the
+# kernel and its -headers, written out so a reader of the recipe alone
+# sees them), pkgver, pkgrel,
 # pkgdesc, _arch_linux (Arch's pkgver-pkgrel this kernel is built on),
 # _patchset (its name in words), _patchset_url, _patchset_commit, _patches
 # (the patch set's patch files, in order, as their local source names),
@@ -276,6 +278,5 @@ _hk_package_headers() {
 
 prepare() { _hk_prepare; }
 build() { _hk_build; }
-pkgname=("$pkgbase" "$pkgbase-headers")
 eval "package_$pkgbase() { _hk_package_kernel; }"
 eval "package_$pkgbase-headers() { _hk_package_headers; }"

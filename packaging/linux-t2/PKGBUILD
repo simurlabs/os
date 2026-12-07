@@ -14,6 +14,7 @@
 # with the repository key.
 
 pkgbase=linux-t2
+pkgname=(linux-t2 linux-t2-headers)
 pkgver=7.3.6.arch1
 pkgrel=1
 pkgdesc='Linux for Apple T2 Macs (t2linux patch set)'

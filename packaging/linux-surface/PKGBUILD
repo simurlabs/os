@@ -17,6 +17,7 @@
 # repository key.
 
 pkgbase=linux-surface
+pkgname=(linux-surface linux-surface-headers)
 pkgver=7.3.6.arch1
 pkgrel=1
 pkgdesc='Linux for Microsoft Surface devices (linux-surface patch set)'
