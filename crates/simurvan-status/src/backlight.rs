@@ -117,16 +117,58 @@ fn set_on<R: Runner>(host: &Host<R>, name: &str, p: u8) -> Result<u8, Error> {
 }
 
 /// Change brightness by `delta` percent points (hardware keys), clamped to
-/// [`FLOOR`]..=100.
+/// [`FLOOR`]..=100. Returns the new level in percent.
+///
+/// The step is taken in the device's raw levels, at least one level per
+/// press: ACPI `firmware` backlights (preferred by [`device`]) often have
+/// only 7..15 levels, and a step in rounded percent then maps back to the
+/// same raw level, so the key did nothing.
 ///
 /// # Errors
 ///
 /// Fails when there is no backlight or `brightnessctl` fails.
 pub fn step<R: Runner>(host: &Host<R>, delta: i16) -> Result<u8, Error> {
     let dev = device(host).ok_or_else(no_backlight)?;
-    let now = i16::from(dev.level.percent());
-    let p = (now + delta).clamp(i16::from(FLOOR), 100);
-    set_on(host, &dev.name, u8::try_from(p).unwrap_or(100))
+    let raw = step_raw(dev.level, delta);
+    host.run(
+        "brightnessctl",
+        &[
+            "--quiet",
+            "--class=backlight",
+            &format!("--device={}", dev.name),
+            "set",
+            &raw.to_string(),
+        ],
+    )?;
+    Ok(Backlight {
+        current: raw,
+        max: dev.level.max,
+    }
+    .percent())
+}
+
+/// The raw level `delta` percent points away from `level`: at least one
+/// level when `delta` is not zero, never above `max`, never below the
+/// lowest lit level for [`FLOOR`] (at least raw 1, so a few-level panel is
+/// never set fully dark).
+fn step_raw(level: Backlight, delta: i16) -> u64 {
+    let max = level.max;
+    let floor = max
+        .saturating_mul(u64::from(FLOOR))
+        .div_ceil(100)
+        .max(1)
+        .min(max);
+    let cur = level.current.min(max);
+    let size = max
+        .saturating_mul(u64::from(delta.unsigned_abs()))
+        .saturating_add(50)
+        / 100;
+    let target = match delta.signum() {
+        1 => cur.saturating_add(size.max(1)),
+        -1 => cur.saturating_sub(size.max(1)),
+        _ => cur,
+    };
+    target.clamp(floor, max)
 }
 
 /// Where [`dim`] keeps the brightness from before idle. `$XDG_RUNTIME_DIR`
@@ -263,20 +305,61 @@ mod tests {
     fn step_clamps() {
         let t = tempfile::tempdir().expect("temp dir");
         dev(t.path(), "intel_backlight", None, 97, 100);
+        // On a 100-level device the raw level is the percent.
         let h = host(
             t.path(),
             Script::default()
                 .expect(
-                    "brightnessctl --quiet --class=backlight --device=intel_backlight set 100%",
+                    "brightnessctl --quiet --class=backlight --device=intel_backlight set 100",
                     "",
                 )
                 .expect(
-                    "brightnessctl --quiet --class=backlight --device=intel_backlight set 5%",
+                    "brightnessctl --quiet --class=backlight --device=intel_backlight set 5",
                     "",
                 ),
         );
         assert_eq!(step(&h, 5).ok(), Some(100));
         assert_eq!(step(&h, -100).ok(), Some(5));
+        assert!(h.runner.done());
+    }
+
+    /// ACPI `firmware` backlights (the preferred type) often have 7..15
+    /// levels: a 5% step in rounded percent maps back to the same raw
+    /// level, so the key did nothing. Each press must move at least one
+    /// raw level, in both directions.
+    #[test]
+    fn a_step_on_a_backlight_with_few_levels_moves_at_least_one_level() {
+        let t = tempfile::tempdir().expect("temp dir");
+        dev(t.path(), "acpi_video0", Some("firmware"), 3, 7);
+        let h = host(
+            t.path(),
+            Script::default().expect(
+                "brightnessctl --quiet --class=backlight --device=acpi_video0 set 4",
+                "",
+            ),
+        );
+        assert_eq!(step(&h, 5).ok(), Some(57));
+        assert!(h.runner.done());
+        dev(t.path(), "acpi_video0", Some("firmware"), 4, 7);
+        let h = host(
+            t.path(),
+            Script::default().expect(
+                "brightnessctl --quiet --class=backlight --device=acpi_video0 set 3",
+                "",
+            ),
+        );
+        assert_eq!(step(&h, -5).ok(), Some(43));
+        assert!(h.runner.done());
+        // The floor is a lit level, never raw 0 (5% of 7 rounds to 0).
+        dev(t.path(), "acpi_video0", Some("firmware"), 1, 7);
+        let h = host(
+            t.path(),
+            Script::default().expect(
+                "brightnessctl --quiet --class=backlight --device=acpi_video0 set 1",
+                "",
+            ),
+        );
+        assert_eq!(step(&h, -5).ok(), Some(14));
         assert!(h.runner.done());
     }
 

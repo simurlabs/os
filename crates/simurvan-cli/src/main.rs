@@ -438,8 +438,9 @@ fn hardware_check(root: &Path, apply: bool) -> ExitCode {
         Ok(v) => v,
         Err(e) => {
             return quiet_fail(format!(
-                "error: {} cannot be read ({e}); nothing changed",
-                hardware_install::RECORD
+                "error: {} is damaged ({}): the hardware this machine needs is neither recorded nor installed while it is; nothing changed",
+                hardware_install::RECORD,
+                hardware_install::damage(&text, &e)
             ));
         }
     };
@@ -470,9 +471,10 @@ fn hardware_check(root: &Path, apply: bool) -> ExitCode {
     let written = hardware_boot::merge(&mut record, &found, now).and_then(|()| {
         let mut out = serde_json::to_string_pretty(&record).map_err(|e| e.to_string())?;
         out.push('\n');
-        let tmp = record_path.with_extension("json.new");
-        std::fs::write(&tmp, out)
-            .and_then(|()| std::fs::rename(&tmp, &record_path))
+        // Synced before and after the rename: it runs at every boot, and a
+        // record a power cut leaves empty stops the hardware part for good.
+        write_atomic(&record_path, out.as_bytes(), false)
+            .map(|_| ())
             .map_err(|e| e.to_string())
     });
     if let Err(e) = written {

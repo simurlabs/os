@@ -27,8 +27,10 @@ pub struct Battery {
 /// Percent at or below which the battery counts as low.
 pub const LOW_PERCENT: u8 = 15;
 
-/// Read the first battery (`type` = `Battery`, `scope` not `Device`), or
-/// `None` on a machine without one.
+/// Read the machine's batteries (`type` = `Battery`, `scope` not
+/// `Device`) as one, or `None` on a machine without one. Dual-battery
+/// laptops (`ThinkPad`s with `BAT0` and `BAT1`) drain one pack first, so
+/// every pack counts: see [`combine`].
 pub fn read<R: Runner>(host: &Host<R>) -> Option<Battery> {
     let dir = host.sys("/sys/class/power_supply");
     let mut names: Vec<_> = std::fs::read_dir(&dir)
@@ -37,6 +39,7 @@ pub fn read<R: Runner>(host: &Host<R>) -> Option<Battery> {
         .map(|e| e.file_name())
         .collect();
     names.sort();
+    let mut packs = Vec::new();
     for name in names {
         let base = dir.join(&name);
         let get = |f: &str| {
@@ -54,16 +57,60 @@ pub fn read<R: Runner>(host: &Host<R>) -> Option<Battery> {
         if get("present").as_deref() == Some("0") {
             continue;
         }
-        return parse(&|f| get(f));
+        packs.push(pack(&|f| get(f)));
     }
-    None
+    combine(&packs)
 }
 
 fn num(s: Option<String>) -> Option<u64> {
     s?.parse().ok()
 }
 
-fn parse(get: &dyn Fn(&str) -> Option<String>) -> Option<Battery> {
+/// What a pack's counters measure: energy (µWh, rate µW) or charge (µAh,
+/// rate µA, for batteries that report only that).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unit {
+    Energy,
+    Charge,
+}
+
+/// One battery pack as sysfs reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Pack {
+    state: State,
+    /// The pack's own percent (`capacity`).
+    capacity: Option<u64>,
+    /// Its counters: what they measure, now, full and the rate.
+    counters: Option<(Unit, u64, u64, Option<u64>)>,
+    /// Its voltage (µV), to count a charge-only pack as energy.
+    voltage: Option<u64>,
+}
+
+impl Pack {
+    /// The counters in energy, when they are or can be.
+    fn energy(self) -> Option<(u64, u64, Option<u64>)> {
+        match self.counters? {
+            (Unit::Energy, now, full, rate) => Some((now, full, rate)),
+            (Unit::Charge, now, full, rate) => {
+                let v = self.voltage.filter(|v| *v > 0)?;
+                let e = |x: u64| x.saturating_mul(v) / 1_000_000;
+                Some((e(now), e(full), rate.map(e)))
+            }
+        }
+    }
+
+    /// The pack's percent: its own, else from its counters.
+    fn percent(self) -> Option<u64> {
+        self.capacity
+            .map(|c| c.min(100))
+            .or_else(|| match self.counters {
+                Some((_, n, f, _)) if f > 0 => Some((n.saturating_mul(100) / f).min(100)),
+                _ => None,
+            })
+    }
+}
+
+fn pack(get: &dyn Fn(&str) -> Option<String>) -> Pack {
     let state = match get("status").as_deref() {
         Some("Charging") => State::Charging,
         Some("Discharging") => State::Discharging,
@@ -71,30 +118,82 @@ fn parse(get: &dyn Fn(&str) -> Option<String>) -> Option<Battery> {
         Some("Not charging") => State::NotCharging,
         _ => State::Unknown,
     };
-
     // Prefer energy (µWh, µW); some batteries only report charge (µAh, µA).
-    let (now, full, rate) = match (num(get("energy_now")), num(get("energy_full"))) {
-        (Some(n), Some(f)) => (Some(n), Some(f), num(get("power_now"))),
-        _ => (
-            num(get("charge_now")),
-            num(get("charge_full")),
-            num(get("current_now")),
-        ),
+    let counters = match (num(get("energy_now")), num(get("energy_full"))) {
+        (Some(n), Some(f)) => Some((Unit::Energy, n, f, num(get("power_now")))),
+        _ => match (num(get("charge_now")), num(get("charge_full"))) {
+            (Some(n), Some(f)) => Some((Unit::Charge, n, f, num(get("current_now")))),
+            _ => None,
+        },
+    };
+    Pack {
+        state,
+        capacity: num(get("capacity")),
+        counters,
+        voltage: num(get("voltage_now")),
+    }
+}
+
+/// The packs as one battery.
+///
+/// One pack is read as it reports itself (its `capacity` first). Several
+/// are summed: the percent is their stored energy against their full
+/// energy, and the time left is that energy against their summed rate (the
+/// pack in use draws, the other reports 0). When the packs' counters cannot
+/// be added (one has none, or one has only charge and no voltage), the
+/// percent is the packs' own percents, each counted once, and no time is
+/// given. The state is the machine's: charging when any pack charges, else
+/// discharging when any discharges, full when all are full, not charging
+/// when any holds (a charge threshold), else unknown. `None` when there is
+/// no pack, or a pack whose level cannot be read at all.
+fn combine(packs: &[Pack]) -> Option<Battery> {
+    let state = if packs.iter().any(|p| p.state == State::Charging) {
+        State::Charging
+    } else if packs.iter().any(|p| p.state == State::Discharging) {
+        State::Discharging
+    } else if !packs.is_empty() && packs.iter().all(|p| p.state == State::Full) {
+        State::Full
+    } else if packs.iter().any(|p| p.state == State::NotCharging) {
+        State::NotCharging
+    } else {
+        State::Unknown
     };
 
-    let percent = match num(get("capacity")) {
-        Some(c) => c.min(100),
-        None => match (now, full) {
-            (Some(n), Some(f)) if f > 0 => (n.saturating_mul(100) / f).min(100),
-            _ => return None,
-        },
+    let (percent, counters) = match packs {
+        [] => return None,
+        [one] => (one.percent()?, one.counters.map(|(_, n, f, r)| (n, f, r))),
+        _ => {
+            if let Some(e) = packs.iter().map(|p| p.energy()).collect::<Option<Vec<_>>>() {
+                let now: u64 = e.iter().map(|x| x.0).sum();
+                let full: u64 = e.iter().map(|x| x.1).sum();
+                let rate = e
+                    .iter()
+                    .map(|x| x.2)
+                    .collect::<Option<Vec<_>>>()
+                    .map(|r| r.iter().sum());
+                if full == 0 {
+                    return None;
+                }
+                (
+                    (now.saturating_mul(100) / full).min(100),
+                    Some((now, full, rate)),
+                )
+            } else {
+                let each = packs
+                    .iter()
+                    .map(|p| p.percent())
+                    .collect::<Option<Vec<_>>>()?;
+                let n = u64::try_from(each.len()).ok()?;
+                (each.iter().sum::<u64>() / n, None)
+            }
+        }
     };
     let percent = u8::try_from(percent).unwrap_or(100);
 
-    let minutes = match (state, now, full, rate) {
-        (_, _, _, None | Some(0)) => None,
-        (State::Discharging, Some(n), _, Some(r)) => Some(n.saturating_mul(60) / r),
-        (State::Charging, Some(n), Some(f), Some(r)) => {
+    let minutes = match (state, counters) {
+        (_, None | Some((_, _, None | Some(0)))) => None,
+        (State::Discharging, Some((n, _, Some(r)))) => Some(n.saturating_mul(60) / r),
+        (State::Charging, Some((n, f, Some(r)))) => {
             Some(f.saturating_sub(n).saturating_mul(60) / r)
         }
         _ => None,
@@ -220,6 +319,129 @@ mod tests {
             &[("type", "Battery"), ("scope", "Device"), ("capacity", "5")],
         );
         assert_eq!(read(&host(t.path())), None);
+    }
+
+    /// Dual-battery laptops (`ThinkPad`s with `BAT0` and `BAT1`) drain one pack
+    /// first: only the first battery was read, so the island said 100%
+    /// while the machine was at 50%, with that pack's time and no warning.
+    #[test]
+    fn every_system_battery_counts_toward_the_percent_and_the_time() {
+        let t = tempfile::tempdir().expect("temp dir");
+        supply(
+            t.path(),
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("status", "Not charging"),
+                ("capacity", "100"),
+                ("energy_now", "50000000"),
+                ("energy_full", "50000000"),
+                ("power_now", "0"),
+            ],
+        );
+        supply(
+            t.path(),
+            "BAT1",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("capacity", "0"),
+                ("energy_now", "0"),
+                ("energy_full", "50000000"),
+                ("power_now", "10000000"),
+            ],
+        );
+        assert_eq!(
+            read(&host(t.path())),
+            Some(Battery {
+                percent: 50,
+                state: State::Discharging,
+                minutes: Some(300),
+                low: false
+            })
+        );
+        // Both packs low: the whole machine is low, with both packs' energy
+        // against the total drain (10 Wh + 4 Wh at 7 W: 120 minutes).
+        supply(
+            t.path(),
+            "BAT0",
+            &[("capacity", "20"), ("energy_now", "10000000")],
+        );
+        supply(
+            t.path(),
+            "BAT1",
+            &[
+                ("capacity", "8"),
+                ("energy_now", "4000000"),
+                ("power_now", "7000000"),
+            ],
+        );
+        assert_eq!(
+            read(&host(t.path())),
+            Some(Battery {
+                percent: 14,
+                state: State::Discharging,
+                minutes: Some(120),
+                low: true
+            })
+        );
+        // One pack charging: the machine is charging.
+        supply(t.path(), "BAT0", &[("status", "Charging")]);
+        assert_eq!(
+            read(&host(t.path())).map(|b| b.state),
+            Some(State::Charging)
+        );
+    }
+
+    /// A pack without energy or charge counters: the packs' own percents,
+    /// each counted once, and no time left (it cannot be told).
+    #[test]
+    fn packs_without_counters_average_their_percents() {
+        let t = tempfile::tempdir().expect("temp dir");
+        for (name, cap) in [("BAT0", "90"), ("BAT1", "30")] {
+            supply(
+                t.path(),
+                name,
+                &[
+                    ("type", "Battery"),
+                    ("status", "Discharging"),
+                    ("capacity", cap),
+                ],
+            );
+        }
+        assert_eq!(read(&host(t.path())).map(|b| b.percent), Some(60));
+    }
+
+    /// A pack that reports only charge counts as energy at its voltage
+    /// (20 Wh of 40 Wh at 10 V, plus 20 Wh of 60 Wh: 40%); without a
+    /// voltage the packs' own percents are averaged ((50 + 33) / 2).
+    #[test]
+    fn a_charge_only_pack_counts_at_its_voltage() {
+        let t = tempfile::tempdir().expect("temp dir");
+        supply(
+            t.path(),
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("charge_now", "2000000"),
+                ("charge_full", "4000000"),
+                ("voltage_now", "10000000"),
+            ],
+        );
+        supply(
+            t.path(),
+            "BAT1",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("energy_now", "20000000"),
+                ("energy_full", "60000000"),
+            ],
+        );
+        assert_eq!(read(&host(t.path())).map(|b| b.percent), Some(40));
+        std::fs::remove_file(t.path().join("sys/class/power_supply/BAT0/voltage_now")).expect("rm");
+        assert_eq!(read(&host(t.path())).map(|b| b.percent), Some(41));
     }
 
     #[test]

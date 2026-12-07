@@ -124,12 +124,18 @@ pub(crate) fn check(host: &Host) -> CheckResult {
             "no hardware plan was recorded (installed before ADR 0042, or not by Simurvan's installer)",
         );
     };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return warn(
-            ID,
-            format!("{RECORD} cannot be read"),
-            "simurvan hardware plan shows what this machine needs",
-        );
+    let v = match serde_json::from_str::<serde_json::Value>(&text) {
+        Ok(v) => v,
+        Err(e) => {
+            return warn(
+                ID,
+                format!(
+                    "{RECORD} is damaged ({}): the hardware this machine needs is neither recorded nor installed while it is",
+                    simurvan_install_core::hardware_install::damage(&text, &e)
+                ),
+                "simurvan hardware plan shows what this machine needs",
+            );
+        }
     };
     let (waiting, tail) = scan(&v, &installed(host));
     if waiting.is_empty() {
@@ -347,5 +353,27 @@ mod tests {
     fn an_unreadable_record_is_a_warning() {
         let (_t, h) = host(Some("{"), None, &[], false);
         assert_eq!(check(&h).status, Status::Warn);
+    }
+
+    /// A record a power cut left empty or cut short used to be "cannot be
+    /// read" with a hint to look at the plan: nothing said that the
+    /// hardware it holds is neither recorded nor installed from then on.
+    #[test]
+    fn a_damaged_record_says_it_is_damaged_and_what_that_costs() {
+        for (text, why) in [("", "empty"), ("{\"format\":4,\"ro", "cut short")] {
+            let (_t, h) = host(Some(text), None, &[], false);
+            let r = check(&h);
+            assert_eq!(r.status, Status::Warn, "{r:?}");
+            assert!(
+                r.summary
+                    .starts_with(&format!("{RECORD} is damaged ({why}")),
+                "{r:?}"
+            );
+            assert!(
+                r.summary
+                    .contains("hardware this machine needs is neither recorded nor installed"),
+                "{r:?}"
+            );
+        }
     }
 }

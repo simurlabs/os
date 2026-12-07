@@ -695,12 +695,25 @@ impl App {
         if k.kind != KeyEventKind::Press {
             return None;
         }
-        if k.modifiers.contains(KeyModifiers::CONTROL)
-            && k.code == KeyCode::Char('c')
-            && self.screen != Screen::Installing
-        {
-            self.quit = true;
-            return None;
+        if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
+            match self.screen {
+                // Never in the middle of writing a disk.
+                Screen::Installing => {}
+                // ADR 0027 decision 4 holds for Ctrl+C too: the key exists
+                // only on this screen (and in RAM), so it is typed back first.
+                Screen::Done if self.recovery_unconfirmed() => {
+                    if self.anim_over() {
+                        self.error = Some(TYPE_THE_KEY_BACK.into());
+                    } else {
+                        self.anim = ANIM_FRAMES;
+                    }
+                    return None;
+                }
+                _ => {
+                    self.quit = true;
+                    return None;
+                }
+            }
         }
         match self.screen {
             Screen::Welcome => match k.code {
@@ -932,12 +945,7 @@ impl App {
                 return self.again();
             }
             Screen::Done => {
-                let last = self
-                    .recovery
-                    .as_deref()
-                    .filter(|_| self.outcome == Some(Ok(())))
-                    .and_then(|k| k.rsplit('-').next())
-                    .map(str::to_owned);
+                let last = self.recovery_last();
                 if !self.anim_over() {
                     // Any key skips the animation.
                     self.anim = ANIM_FRAMES;
@@ -954,10 +962,7 @@ impl App {
                         }
                         KeyCode::Enter | KeyCode::Esc if self.key_back == last => self.quit = true,
                         KeyCode::Enter | KeyCode::Esc => {
-                            self.error = Some(
-                                "Type the recovery key's last 6 digits first: if the passphrase is lost, it is the only way in."
-                                    .into(),
-                            );
+                            self.error = Some(TYPE_THE_KEY_BACK.into());
                         }
                         _ => {}
                     }
@@ -967,6 +972,22 @@ impl App {
             }
         }
         None
+    }
+
+    /// The recovery key's last group, which *Done* asks to be typed back
+    /// (ADR 0027 decision 4): only after a finished install that made one.
+    fn recovery_last(&self) -> Option<String> {
+        self.recovery
+            .as_deref()
+            .filter(|_| self.outcome == Some(Ok(())))
+            .and_then(|k| k.rsplit('-').next())
+            .map(str::to_owned)
+    }
+
+    /// *Done* still waits for the recovery key's last group typed back.
+    fn recovery_unconfirmed(&self) -> bool {
+        self.recovery_last()
+            .is_some_and(|last| self.key_back != last)
     }
 
     /// A key on *Wi-Fi*.
@@ -2871,10 +2892,21 @@ pub fn run(reboot: bool) -> Result<(), String> {
     };
     // A panic must not leave the console raw, blank and recoloured: put it
     // back, then let the default hook print the message on a usable screen.
+    // The install thread's panic is caught and shown on *Done*
+    // (spawn_install): putting the console back there would leave the
+    // event loop drawing on a cooked screen, so only its text is kept.
     let default_hook = std::panic::take_hook();
+    let main_thread = std::thread::current().id();
     std::panic::set_hook(Box::new(move |info| {
-        restore_terminal();
-        default_hook(info);
+        let here = std::thread::current();
+        if here.id() == main_thread {
+            restore_terminal();
+            default_hook(info);
+        } else if here.name() == Some(INSTALL_THREAD) {
+            INSTALL_PANIC.with(|p| *p.borrow_mut() = Some(info.to_string()));
+        } else {
+            default_hook(info);
+        }
     }));
     set_palette(true);
     crossterm::terminal::enable_raw_mode().map_err(|e| e.to_string())?;
@@ -2971,11 +3003,12 @@ fn event_loop<B: Backend>(term: &mut Terminal<B>, app: &mut App) -> Result<(), S
     let m = Machine::system();
     let since = std::time::Instant::now();
     let mut log = InstallLog::new(Path::new(INSTALL_LOG));
+    let mut worker = None;
     loop {
         if let Some(confirmed) = app.set_medium(medium::observed(&m, since)) {
             app.ran = Some(confirmed.clone());
             log.begin();
-            start_install(&tx, confirmed);
+            worker = start_install(&tx, confirmed);
         }
         term.draw(|f| draw(f, app)).map_err(|e| e.to_string())?;
         if app.rescue.as_ref().is_some_and(|r| r.pending.is_some()) {
@@ -2986,25 +3019,7 @@ fn event_loop<B: Backend>(term: &mut Terminal<B>, app: &mut App) -> Result<(), S
             app.wifi_step(&m, std::time::Duration::from_secs(4));
             continue;
         }
-        while let Ok(msg) = rx.try_recv() {
-            match msg {
-                Ok(e) => {
-                    log.event(&e);
-                    app.event(&e);
-                }
-                Err((outcome, closed)) => {
-                    log.end(&outcome);
-                    app.recovery = outcome
-                        .is_ok()
-                        .then(|| std::fs::read_to_string(steps::RECOVERY_KEY).ok())
-                        .flatten()
-                        .map(|k| k.trim().to_owned());
-                    app.outcome = Some(outcome);
-                    app.closed = closed;
-                    app.screen = Screen::Done;
-                }
-            }
-        }
+        receive(app, &rx, &mut log, &mut worker);
         if app.quit {
             return Ok(());
         }
@@ -3020,7 +3035,7 @@ fn event_loop<B: Backend>(term: &mut Terminal<B>, app: &mut App) -> Result<(), S
             {
                 app.ran = Some(confirmed.clone());
                 log.begin();
-                start_install(&tx, confirmed);
+                worker = start_install(&tx, confirmed);
             }
         } else {
             app.tick = app.tick.wrapping_add(1);
@@ -3103,23 +3118,147 @@ type Progress = mpsc::Sender<Result<Event, Finished>>;
 
 /// The install, in its own thread, reporting to the event loop. A finished
 /// one lets go of its disk here, before *Done* shows.
-fn start_install(tx: &Progress, confirmed: simurvan_install_core::plan::Confirmed) {
-    let tx = tx.clone();
-    std::thread::spawn(move || {
+fn start_install(
+    tx: &Progress,
+    confirmed: simurvan_install_core::plan::Confirmed,
+) -> Option<std::thread::JoinHandle<()>> {
+    spawn_install(tx, move |progress| {
         let m = Machine::system();
-        let txe = tx.clone();
         crate::forget_released(&m);
-        let r = steps::install(&m, &Env::default(), &confirmed, &mut |e| {
-            let _ = txe.send(Ok(e));
-        });
+        let r = steps::install(&m, &Env::default(), &confirmed, progress);
         let closed = r.is_ok().then(|| {
-            let _ = tx.send(Ok(Event::Detail(
+            progress(Event::Detail(
                 "writing everything to the disk and letting go of it".into(),
-            )));
+            ));
             crate::finish(&m)
         });
-        let _ = tx.send(Err((r.map_err(|e| e.to_string()), closed)));
-    });
+        (r.map_err(|e| e.to_string()), closed)
+    })
+}
+
+/// What *Done* says to anyone leaving before the recovery key's last group
+/// was typed back.
+const TYPE_THE_KEY_BACK: &str = "Type the recovery key's last 6 digits first: if the passphrase is lost, it is the only way in.";
+
+/// The install thread's name: the panic hook in [`run`] leaves the
+/// console alone for it (the event loop still draws on it) and keeps its
+/// message for [`spawn_install`] instead.
+const INSTALL_THREAD: &str = "simurvan-install";
+
+thread_local! {
+    /// The panic hook's text (message and where) for a panic in the
+    /// install thread, taken by [`spawn_install`] for *Done* and the log.
+    static INSTALL_PANIC: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `job` in the install thread: its events and then its outcome go
+/// to the event loop through `tx`. A panic in `job` is an outcome too, a
+/// failed install that says it stopped unexpectedly; without it the screen
+/// stayed on *Installing*, where Ctrl+C is refused, with nothing running.
+/// When the thread cannot be started, that failure is the outcome.
+fn spawn_install<F>(tx: &Progress, job: F) -> Option<std::thread::JoinHandle<()>>
+where
+    F: FnOnce(&mut dyn FnMut(Event)) -> Finished + Send + 'static,
+{
+    let worker_tx = tx.clone();
+    let started = std::thread::Builder::new()
+        .name(INSTALL_THREAD.into())
+        .spawn(move || {
+            let events = worker_tx.clone();
+            let mut progress = move |e| {
+                let _ = events.send(Ok(e));
+            };
+            let finished =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&mut progress)))
+                    .unwrap_or_else(|payload| {
+                        let what = INSTALL_PANIC
+                            .with(|p| p.borrow_mut().take())
+                            .unwrap_or_else(|| panic_text(payload.as_ref()));
+                        (Err(stopped_unexpectedly(&what)), None)
+                    });
+            let _ = worker_tx.send(Err(finished));
+        });
+    match started {
+        Ok(handle) => Some(handle),
+        Err(e) => {
+            let _ = tx.send(Err((
+                Err(format!("the install could not start its thread: {e}")),
+                None,
+            )));
+            None
+        }
+    }
+}
+
+/// A panic's message, from its payload (`panic!` gives `&str` or `String`).
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a panic without a message".into())
+}
+
+/// The outcome of an install whose thread ended without one of its own.
+fn stopped_unexpectedly(what: &str) -> String {
+    format!(
+        "the installer stopped unexpectedly ({}); this is a bug in Simurvan, please report it with {INSTALL_LOG}",
+        what.trim().replace('\n', ": ")
+    )
+}
+
+/// The install thread's events and outcome, into `app` and the log. A
+/// thread that ended without sending its outcome (it is sent last, so it
+/// is here once the thread is over) is a failed install, said as such.
+fn receive(
+    app: &mut App,
+    rx: &mpsc::Receiver<Result<Event, Finished>>,
+    log: &mut InstallLog,
+    worker: &mut Option<std::thread::JoinHandle<()>>,
+) {
+    let ended = worker
+        .as_ref()
+        .is_some_and(std::thread::JoinHandle::is_finished);
+    let mut outcome = false;
+    while let Ok(msg) = rx.try_recv() {
+        match msg {
+            Ok(e) => {
+                log.event(&e);
+                app.event(&e);
+            }
+            Err(finished) => {
+                outcome = true;
+                install_finished(app, log, finished);
+            }
+        }
+    }
+    if !ended {
+        return;
+    }
+    if let Some(handle) = worker.take() {
+        let joined = handle.join();
+        if !outcome {
+            let what = joined.err().map_or_else(
+                || "its thread ended without saying how the install went".to_owned(),
+                |payload| panic_text(payload.as_ref()),
+            );
+            install_finished(app, log, (Err(stopped_unexpectedly(&what)), None));
+        }
+    }
+}
+
+/// The install ended: *Done* shows how.
+fn install_finished(app: &mut App, log: &mut InstallLog, (outcome, closed): Finished) {
+    log.end(&outcome);
+    app.recovery = outcome
+        .is_ok()
+        .then(|| std::fs::read_to_string(steps::RECOVERY_KEY).ok())
+        .flatten()
+        .map(|k| k.trim().to_owned());
+    app.outcome = Some(outcome);
+    app.closed = closed;
+    app.screen = Screen::Done;
 }
 
 /// Loads `map` on the console now (kbd's `loadkeys`): what is typed next
@@ -4128,6 +4267,44 @@ mod tests {
         );
     }
 
+    /// A panic in the install thread used to end it without an outcome:
+    /// the screen stayed on *Installing* (where Ctrl+C is refused) with
+    /// nothing running. It must end on *Done* as a failed install that
+    /// says it stopped unexpectedly, with the panic's message.
+    #[test]
+    #[allow(clippy::panic, reason = "the install job panics on purpose")]
+    fn a_panic_in_the_install_thread_ends_on_done_as_a_failed_install() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut log = InstallLog::new(&t.path().join("install.log"));
+        let mut a = App::new(Vec::new(), Vec::new());
+        a.screen = Screen::Installing;
+        let (tx, rx) = mpsc::channel::<Result<Event, Finished>>();
+        let mut worker = spawn_install(&tx, |progress| {
+            progress(Event::Start(0, steps::STEPS[0]));
+            panic!("index out of bounds: the len is 0 but the index is 0");
+        });
+        assert!(worker.is_some(), "the install thread did not start");
+        let until = Instant::now() + Duration::from_secs(10);
+        while a.screen == Screen::Installing && Instant::now() < until {
+            receive(&mut a, &rx, &mut log, &mut worker);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(a.screen, Screen::Done, "still on Installing");
+        assert!(matches!(a.outcome, Some(Err(_))), "{:?}", a.outcome);
+        let why = a.outcome.clone().and_then(Result::err).unwrap_or_default();
+        assert!(why.contains("stopped unexpectedly"), "{why}");
+        assert!(why.contains("the len is 0 but the index is 0"), "{why}");
+        assert!(why.contains(INSTALL_LOG), "{why}");
+        assert_eq!(a.closed, None);
+        assert_eq!(a.step, Some(0), "the step it got to is kept");
+        assert!(worker.is_none(), "the ended thread is let go of");
+        let logged = std::fs::read_to_string(t.path().join("install.log")).expect("log");
+        assert!(
+            logged.contains("=== stopped: the installer stopped unexpectedly"),
+            "{logged}"
+        );
+    }
+
     #[test]
     fn a_stopped_install_runs_the_same_plan_again_on_r() {
         let mut a = App::new(Vec::new(), Vec::new());
@@ -4569,6 +4746,50 @@ mod tests {
         b.outcome = Some(Ok(()));
         b.anim = ANIM_FRAMES;
         let _ = b.key(key(KeyCode::Enter));
+        assert!(b.quit);
+    }
+
+    /// ADR 0027 decision 4: nobody leaves *Done* without having typed the
+    /// recovery key's last group back. Ctrl+C was checked before that, so
+    /// it left (and restarted the machine) with the key, which existed only
+    /// on that screen, never written down.
+    #[test]
+    fn ctrl_c_on_done_waits_for_the_recovery_key_too() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let ctrl_c = KeyEvent {
+            code: KeyCode::Char('c'),
+            modifiers: KeyModifiers::CONTROL,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        };
+        let mut a = ready(t.path());
+        a.screen = Screen::Done;
+        a.outcome = Some(Ok(()));
+        a.closed = Some(Ok(()));
+        a.recovery = Some("111111-222222-333333-444444-555555-666666-777777-123456".into());
+        // During the animation too: it is skipped, and nobody leaves.
+        let _ = a.key(ctrl_c);
+        assert!(!a.quit);
+        assert!(a.anim_over());
+        let _ = a.key(ctrl_c);
+        assert!(!a.quit);
+        assert!(
+            a.error
+                .as_deref()
+                .is_some_and(|e| e.contains("recovery key")),
+            "{:?}",
+            a.error
+        );
+        typ(&mut a, "123456");
+        let _ = a.key(ctrl_c);
+        assert!(a.quit, "typed back: Ctrl+C leaves");
+        // A failed install has no key to keep: Ctrl+C leaves at once.
+        let mut b = ready(t.path());
+        b.screen = Screen::Done;
+        b.outcome = Some(Err("Install the base system: no space".into()));
+        b.anim = ANIM_FRAMES;
+        b.recovery = None;
+        let _ = b.key(ctrl_c);
         assert!(b.quit);
     }
 

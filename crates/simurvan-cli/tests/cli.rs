@@ -187,17 +187,20 @@ fn wifi_refuses_bad_names_as_usage_errors() {
 }
 
 /// A fake `nmcli` in `dir` (the only directory on [`simurvan_env`]'s
-/// `PATH`) that knows the saved networks `-Guest` and `--help` and writes
-/// the arguments of each call it gets, one call per line, to the returned
-/// log.
+/// `PATH`) that knows the saved networks `-Guest` (profile `u-guest`) and
+/// `--help` (profile `u-help`) and writes the arguments of each call it
+/// gets, one call per line, to the returned log.
 fn fake_nmcli(dir: &std::path::Path) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let log = dir.join("nmcli.log");
     let script = format!(
         "#!/bin/sh\n\
          printf '%s\\n' \"$*\" >> '{}'\n\
-         [ \"$*\" = '-t -f NAME,TYPE connection show' ] || exit 0\n\
-         printf '%s\\n' '-Guest:802-11-wireless' '--help:802-11-wireless'\n",
+         case \"$*\" in\n\
+         '-t -f UUID,TYPE,TIMESTAMP connection show') printf '%s\\n' 'u-guest:802-11-wireless:0' 'u-help:802-11-wireless:0' ;;\n\
+         '-e no -g 802-11-wireless.ssid connection show uuid u-guest') printf '%s\\n' '-Guest' ;;\n\
+         '-e no -g 802-11-wireless.ssid connection show uuid u-help') printf '%s\\n' '--help' ;;\n\
+         esac\n",
         log.display()
     );
     let nmcli = dir.join("nmcli");
@@ -243,8 +246,13 @@ fn wifi_takes_an_ssid_that_looks_like_an_option_after_double_dash() {
     }
     let calls = std::fs::read_to_string(&log).expect("nmcli log");
     let calls: Vec<&str> = calls.lines().collect();
-    assert!(calls.contains(&"connection up id -Guest"), "{calls:?}");
-    assert!(calls.contains(&"connection delete id --help"), "{calls:?}");
+    // The saved networks are matched by their SSID and used by their
+    // profile's UUID (audit CR-07).
+    assert!(calls.contains(&"connection up uuid u-guest"), "{calls:?}");
+    assert!(
+        calls.contains(&"connection delete uuid u-help"),
+        "{calls:?}"
+    );
 }
 
 #[test]
@@ -459,6 +467,29 @@ fn hardware_check_finds_new_hardware_records_it_once_and_installs_nothing() {
         0
     );
     assert_eq!(std::fs::read_to_string(&rec).expect("read"), "{");
+    // Said as damaged, and what that costs (audit CR-06): by hand and at
+    // boot, where the journal is the only place it shows.
+    for (text, why) in [("", "empty"), ("{", "cut short")] {
+        std::fs::write(&rec, text).expect("write");
+        // By hand the failed code; at boot (--apply) never a failure.
+        for (apply, exit) in [(false, 1), (true, 0)] {
+            let mut args = vec!["hardware", "check", "--root", root];
+            if apply {
+                args.insert(2, "--apply");
+            }
+            let o = simurvan(&args);
+            assert_eq!(code(&o), exit);
+            let err = String::from_utf8_lossy(&o.stderr);
+            assert!(
+                err.contains(&format!(
+                    "/var/lib/simurvan/hardware-plan.json is damaged ({why}"
+                )) && err.contains("neither recorded nor installed")
+                    && err.contains("nothing changed"),
+                "{err}"
+            );
+            assert_eq!(std::fs::read_to_string(&rec).expect("read"), text);
+        }
+    }
 }
 
 /// Runs `simurvan` with a stdout whose reader is already gone, the way
