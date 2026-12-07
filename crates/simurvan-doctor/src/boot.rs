@@ -381,29 +381,62 @@ fn on_systemd_boot<E: simurvan_system::Exec>(m: &simurvan_system::Machine<E>) ->
     )
 }
 
+/// `Ok` when Limine's config is on the EFI partition; otherwise the
+/// check's result: not checked (only root can read the partition), the
+/// partition unreadable or not mounted, systemd-boot, or no Limine.
+fn limine_config(
+    host: &Host,
+    m: &simurvan_system::Machine<simurvan_system::System>,
+) -> Result<(), CheckResult> {
+    let present = match limine::config_present(m) {
+        Ok(p) => p,
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(crate::warn(
+                NAME,
+                format!(
+                    "not checked: only root can read the EFI partition at {}",
+                    limine::ESP
+                ),
+                "sudo simurvan doctor checks the boot loader, its fallback kernels and the last trial boot",
+            ));
+        }
+        Err(e) => {
+            return Err(crate::fail(
+                NAME,
+                format!("{}/{} cannot be read: {e}", limine::ESP, limine::CONFIG),
+                "check the EFI partition (sudo fsck.fat -n on its device); do not update before",
+            ));
+        }
+    };
+    if present {
+        return Ok(());
+    }
+    if let Some(why) = esp_unmounted(host) {
+        return Err(crate::fail(
+            NAME,
+            why,
+            "mount it (sudo mount /boot) and run simurvan doctor again; do not update before",
+        ));
+    }
+    if host.path(limine::ESP).join("loader/entries").is_dir() {
+        return Err(on_systemd_boot(m));
+    }
+    Err(crate::warn(
+        NAME,
+        format!("no Limine config at {}/{}", limine::ESP, limine::CONFIG),
+        "install Simurvan from its ISO (it installs Limine)",
+    ))
+}
+
 pub fn check(host: &Host) -> CheckResult {
     let m = simurvan_system::Machine {
         root: host.root.clone(),
         exec: simurvan_system::System,
     };
-    let esp = host.path(limine::ESP);
-    if !limine::configured(&m) {
-        if let Some(why) = esp_unmounted(host) {
-            return crate::fail(
-                NAME,
-                why,
-                "mount it (sudo mount /boot) and run simurvan doctor again; do not update before",
-            );
-        }
-        if esp.join("loader/entries").is_dir() {
-            return on_systemd_boot(&m);
-        }
-        return crate::warn(
-            NAME,
-            format!("no Limine config at {}/{}", limine::ESP, limine::CONFIG),
-            "install Simurvan from its ISO (it installs Limine)",
-        );
+    if let Err(not_limine) = limine_config(host, &m) {
+        return not_limine;
     }
+    let esp = host.path(limine::ESP);
     if simurvan_system::migrate::pending(&m) {
         return crate::warn(
             NAME,
@@ -587,6 +620,36 @@ mod tests {
     }
     fn efivar(t: &Path, name: &str, guid: &str) -> std::path::PathBuf {
         t.join(format!("sys/firmware/efi/efivars/{name}-{guid}"))
+    }
+
+    /// `/boot` is the EFI partition, mounted `dmask=0077` (root only). The
+    /// user's `simurvan doctor` (what the notifications tell them to run)
+    /// cannot see `limine.conf` there; that is not a missing Limine.
+    #[test]
+    fn an_efi_partition_only_root_can_read_asks_for_root_not_for_a_reinstall() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().expect("temp dir");
+        limine_host(t.path());
+        let esp = t.path().join("boot");
+        std::fs::set_permissions(&esp, std::fs::Permissions::from_mode(0o000))
+            .expect("chmod /boot");
+        let readable = std::fs::read_dir(&esp).is_ok();
+        let r = check(&host(t.path()));
+        std::fs::set_permissions(&esp, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod /boot back");
+        if readable {
+            // Run as root: the mode does not stop it, nothing to prove here.
+            return;
+        }
+        assert_eq!(r.status, Status::Warn, "{}", r.summary);
+        assert!(r.summary.contains("only root"), "{}", r.summary);
+        assert!(r.hint.contains("sudo simurvan doctor"), "{}", r.hint);
+        assert!(
+            !r.hint.contains("install Simurvan from its ISO")
+                && !r.summary.contains("no Limine config"),
+            "{}",
+            r.summary
+        );
     }
 
     #[test]

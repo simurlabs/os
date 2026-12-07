@@ -149,8 +149,15 @@ pub(crate) fn check(host: &Host) -> CheckResult {
     } else {
         format!("running {running}, whose modules are gone: devices plugged in now may not work")
     };
+    // The trial markers are on the EFI partition, which only root can
+    // read; for anyone else `exists()` is false and would hide a failed
+    // trial behind "restart".
     let trial = esp.join(limine::TRIAL).exists();
-    let hint = if esp.join(limine::TRIAL_FAILED).exists() {
+    let hint = if std::fs::read_dir(&esp)
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    {
+        "restart to use the installed kernel; sudo simurvan doctor also tells whether a newer kernel failed its trial boot (only root can read the EFI partition)".to_owned()
+    } else if esp.join(limine::TRIAL_FAILED).exists() {
         "the newer kernel failed its trial (see boot): undo the update that brought it, sudo simurvan rollback --list".to_owned()
     } else if trial {
         match limine::trial_on_offer(&m) {
@@ -280,6 +287,27 @@ mod tests {
         // Modules gone altogether.
         let _ = std::fs::remove_dir_all(h.root.join("usr/lib/modules/6.17.8-arch1-1"));
         assert!(check(&h).summary.contains("whose modules are gone"));
+    }
+
+    /// A user's doctor cannot see the trial markers on the root-only EFI
+    /// partition: the hint must not hide a failed trial behind "restart".
+    #[test]
+    fn a_trial_marker_only_root_can_read_is_not_taken_as_absent() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_t, h) = host();
+        put(&h, "proc/sys/kernel/osrelease", "6.17.8-arch1-1\n");
+        put(&h, "usr/lib/modules/6.17.9-arch1-1/pkgbase", "linux\n");
+        put(&h, "usr/lib/modules/6.17.8-arch1-1/.simurvan-kept", "");
+        put(&h, "boot/simurvan/trial-failed", "panic");
+        let esp = h.root.join("boot");
+        assert!(std::fs::set_permissions(&esp, std::fs::Permissions::from_mode(0o000)).is_ok());
+        let readable = std::fs::read_dir(&esp).is_ok();
+        let r = check(&h);
+        assert!(std::fs::set_permissions(&esp, std::fs::Permissions::from_mode(0o755)).is_ok());
+        if readable {
+            return; // run as root: the mode stops nothing
+        }
+        assert!(r.hint.contains("sudo simurvan doctor"), "{}", r.hint);
     }
 
     #[test]

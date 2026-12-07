@@ -1340,8 +1340,37 @@ pub fn slot_need(esp: &Path, slot: &str, src: &Path, files: &KernelFiles) -> Res
 /// Whether this machine is set up for Limine: its config is on the ESP.
 /// That alone says nothing about how the running system was booted; see
 /// [`state`] for the installed, configured, registered and running parts.
+///
+/// Only for callers that run as root (the update, the boot check, the
+/// installer): for anyone else the EFI partition is mounted `dmask=0077`,
+/// the config cannot be seen and this says `false`. Code that may run as
+/// a user asks [`config_present`], which tells "absent" from "unreadable".
 pub fn configured<E: Exec>(m: &Machine<E>) -> bool {
     m.path(ESP).join(CONFIG).is_file()
+}
+
+/// Whether Limine's config is on the ESP, `Err` when that cannot be told:
+/// the EFI partition is mounted `fmask=0077,dmask=0077` (the installer's
+/// mount, copied into fstab), so for a user every look inside it is
+/// `PermissionDenied`, which is not the same as "no Limine here".
+///
+/// # Errors
+///
+/// Fails when the config's place cannot be looked at (for a user, the
+/// root-only EFI partition): neither present nor absent can be said.
+pub fn config_present<E: Exec>(m: &Machine<E>) -> std::io::Result<bool> {
+    match std::fs::metadata(m.path(ESP).join(CONFIG)) {
+        Ok(md) => Ok(md.is_file()),
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// The UEFI global variable GUID (`Boot####`, `BootOrder`).

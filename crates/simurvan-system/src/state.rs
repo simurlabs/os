@@ -155,6 +155,9 @@ pub enum Status {
     /// Cannot be made true on this machine now (no room for it); the
     /// update leaves it and says what would free the way.
     Blocked(String),
+    /// Cannot be checked by whoever asks: the fact lives on the EFI
+    /// partition, which only root can read. Says nothing either way.
+    Unchecked(String),
 }
 
 /// One fact and where it stands.
@@ -162,6 +165,23 @@ pub enum Status {
 pub struct Report {
     pub name: &'static str,
     pub status: Status,
+}
+
+/// For a fact kept in Limine's config: `None` when the config is there to
+/// compare against, otherwise where the fact stands without it. A machine
+/// without the config is not booted by Limine; one whose config cannot be
+/// seen (a user's `simurvan state` or doctor) is unchecked, not "kept".
+fn without_limine_config<E: Exec>(m: &Machine<E>) -> Option<Status> {
+    match limine::config_present(m) {
+        Ok(true) => None,
+        Ok(false) => Some(Status::Kept("not booted by Limine".into())),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Some(Status::Unchecked(
+            format!("only root can read the EFI partition at {}", limine::ESP),
+        )),
+        Err(e) => Some(Status::Differs(format!(
+            "the Limine config cannot be read: {e}"
+        ))),
+    }
 }
 
 /// Every fact, in the order [`converge`] applies them.
@@ -201,8 +221,8 @@ fn display_status<E: Exec>(m: &Machine<E>) -> Status {
     let Some(rec) = display::read(m) else {
         return Status::Holds;
     };
-    if !limine::configured(m) {
-        return Status::Kept("not booted by Limine".into());
+    if let Some(s) = without_limine_config(m) {
+        return s;
     }
     let config = match limine::read_config(m) {
         Ok(c) => c,
@@ -326,8 +346,8 @@ fn overridden(cmdline: &str) -> Vec<String> {
 }
 
 fn cmdline_status<E: Exec>(m: &Machine<E>) -> Status {
-    if !limine::configured(m) {
-        return Status::Kept("not booted by Limine".into());
+    if let Some(s) = without_limine_config(m) {
+        return s;
     }
     let config = match limine::read_config(m) {
         Ok(c) => c,
@@ -532,8 +552,8 @@ fn room_for_fallback<E: Exec>(m: &Machine<E>) -> Result<(), String> {
 }
 
 fn fallback_status<E: Exec>(m: &Machine<E>) -> Status {
-    if !limine::configured(m) {
-        return Status::Kept("not booted by Limine".into());
+    if let Some(s) = without_limine_config(m) {
+        return s;
     }
     let Ok(text) = std::fs::read_to_string(m.path(PRESET)) else {
         return Status::Kept(format!("no mkinitcpio preset at {PRESET}"));
@@ -916,6 +936,36 @@ mod tests {
         assert_eq!(status(&m, "fstrim"), Some(Status::Holds));
         assert_eq!(converge(&m).ok(), Some(Vec::new()));
         assert!(!m.path(CONFIG_BEFORE).exists());
+    }
+
+    /// A user's `simurvan state` (or doctor) cannot read the EFI partition
+    /// (mounted `dmask=0077`): the Limine facts are unchecked, never
+    /// "kept: not booted by Limine", and the update has nothing to do.
+    #[test]
+    fn a_limine_config_only_root_can_read_is_unchecked_not_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let full = format!("{CMD} {}", CMDLINE_PARAMS.join(" "));
+        let t = setup(&full, &full, true);
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let m = machine(t.path(), Script::default());
+        let esp = m.path(limine::ESP);
+        assert!(std::fs::set_permissions(&esp, std::fs::Permissions::from_mode(0o000)).is_ok());
+        let readable = std::fs::read_dir(&esp).is_ok();
+        let got = status(&m, "cmdline");
+        let fallback = status(&m, "fallback");
+        assert!(std::fs::set_permissions(&esp, std::fs::Permissions::from_mode(0o755)).is_ok());
+        if readable {
+            return; // run as root: the mode stops nothing
+        }
+        assert!(
+            matches!(got, Some(Status::Unchecked(ref w)) if w.contains("only root")),
+            "{got:?}"
+        );
+        assert!(
+            matches!(fallback, Some(Status::Unchecked(_))),
+            "{fallback:?}"
+        );
     }
 
     #[test]

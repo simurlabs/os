@@ -35,6 +35,11 @@ fn report(facts: &[state::Report]) -> CheckResult {
             _ => None,
         })
         .collect();
+    let unchecked: Vec<&str> = facts
+        .iter()
+        .filter(|f| matches!(f.status, Status::Unchecked(_)))
+        .map(|f| f.name)
+        .collect();
     let kept = facts
         .iter()
         .filter(|f| matches!(f.status, Status::Kept(_)))
@@ -61,6 +66,16 @@ fn report(facts: &[state::Report]) -> CheckResult {
         );
     }
     let all = facts.len();
+    if !unchecked.is_empty() {
+        return warn(
+            "state",
+            format!(
+                "not checked: {} (only root can read the EFI partition)",
+                unchecked.join(", ")
+            ),
+            "sudo simurvan doctor checks them",
+        );
+    }
     if kept == 0 {
         pass("state", format!("all {all} facts hold"))
     } else {
@@ -91,6 +106,20 @@ mod tests {
         ]);
         assert_eq!(r.status, Check::Pass);
         assert_eq!(r.summary, "all 2 facts hold");
+    }
+
+    #[test]
+    fn a_fact_only_root_can_check_is_a_warning_not_a_pass() {
+        let r = report(&[
+            fact(
+                "cmdline",
+                Status::Unchecked("only root can read /boot".into()),
+            ),
+            fact("fstrim", Status::Holds),
+        ]);
+        assert_eq!(r.status, Check::Warn);
+        assert!(r.summary.contains("not checked: cmdline"), "{}", r.summary);
+        assert!(r.hint.contains("sudo simurvan doctor"), "{}", r.hint);
     }
 
     #[test]
