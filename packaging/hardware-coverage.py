@@ -9,16 +9,23 @@ Output lines (tab separated), after a comment header:
   linux           VERSION  SHA256
   linux-firmware  VERSION
   nvidia-open     VERSION
+  broadcom-wl-dkms VERSION SHA256
   base-firmware   PACKAGE              linux-firmware's dependencies
   driver          MODULE   WHERE       every module in scope (scope.conf)
-  pci             MODULE   VENDOR DEVICE CLASS
+  pci             MODULE   VENDOR DEVICE CLASS [SUBSYSTEMS]
   fw-package      MODULE   PACKAGE     a package carrying firmware it names
   fw-missing      MODULE   FILE        firmware it names that no package has
 
 VENDOR and DEVICE are four hex digits or `*`; CLASS is six hex digits with
 `.` for what the alias leaves open, `~` in front when the class is
-scope.conf's assumption rather than the alias's. `nvidia` is the MODULE of
-the ids NVIDIA's README lists (the module is not Arch's linux's).
+scope.conf's assumption rather than the alias's. SUBSYSTEMS is there only
+when the module takes that id for some subsystems alone (every one of its
+aliases for the id names a subsystem, as brcmfmac's 14e4:4365 does): the
+`SUBVENDOR:SUBDEVICE` pairs, comma separated, `*` for what an alias leaves
+open. Without it the module takes the id whatever the subsystem. `nvidia` is
+the MODULE of the ids NVIDIA's README lists (the module is not Arch's
+linux's); `wl` is the MODULE of the ids Broadcom's `wl` takes (ADR 0068),
+read from the snapshot's broadcom-wl-dkms by broadcom-wl-ids.py.
 """
 
 import argparse
@@ -30,7 +37,7 @@ from collections import defaultdict
 
 ALIAS = re.compile(
     r"^pci:v(?P<v>[0-9A-F]{8}|\*)d(?P<d>[0-9A-F]{8}|\*)"
-    r"(?:sv(?:[0-9A-F]{8}|\*)sd(?:[0-9A-F]{8}|\*))?"
+    r"(?:sv(?P<sv>[0-9A-F]{8}|\*)sd(?P<sd>[0-9A-F]{8}|\*))?"
     r"bc(?P<bc>[0-9A-F]{2}|\*)sc(?P<sc>[0-9A-F]{2}|\*)i(?P<i>[0-9A-F]{2}|\*)?\*?$"
 )
 
@@ -122,7 +129,8 @@ def providers(fw, index, names):
 def main():
     ap = argparse.ArgumentParser()
     for a in ("snapshot", "linux", "linux-sha256", "firmware-version", "nvidia-open",
-              "base-firmware", "scope", "modules", "firmware", "nvidia-readme"):
+              "base-firmware", "scope", "modules", "firmware", "nvidia-readme",
+              "wl-version", "wl-sha256", "wl-ids"):
         ap.add_argument("--" + a, required=True)
     ap.add_argument("--files", action="append", required=True)
     o = ap.parse_args()
@@ -162,7 +170,9 @@ def main():
                 return cls
         return None
 
-    pci = defaultdict(set)
+    # (vendor, device, class) -> the subsystems an alias limits it to;
+    # None once an alias takes it whatever the subsystem.
+    pci = defaultdict(dict)
     aliases = open(os.path.join(o.modules, "modules.alias"), encoding="utf-8").read().splitlines()
     for line in aliases + builtin_alias:
         parts = line.split()
@@ -180,7 +190,12 @@ def main():
         )
         if got == "......":
             got = "~" + cls
-        pci[name].add((hexid(m["v"]), hexid(m["d"]), got))
+        key = (hexid(m["v"]), hexid(m["d"]), got)
+        sv, sd = m["sv"] or "*", m["sd"] or "*"
+        if sv == "*" and sd == "*":
+            pci[name][key] = None
+        elif pci[name].get(key, set()) is not None:
+            pci[name].setdefault(key, set()).add(f"{hexid(sv)}:{hexid(sd)}")
 
     drivers = sorted(set(pci) | {n for n in explicit if n in where})
     missing_scope = [n for n in explicit if n not in where]
@@ -204,14 +219,16 @@ def main():
     out.append(f"linux\t{o.linux}\t{o.linux_sha256}")
     out.append(f"linux-firmware\t{o.firmware_version}")
     out.append(f"nvidia-open\t{o.nvidia_open}")
+    out.append(f"broadcom-wl-dkms\t{o.wl_version}\t{o.wl_sha256}")
     for p in sorted(l.strip() for l in open(o.base_firmware, encoding="utf-8") if l.strip()):
         out.append(f"base-firmware\t{p}")
 
     for d in drivers:
         path = where[d]
         out.append(f"driver\t{d}\t{os.path.dirname(path)}")
-        for v, dev, cls in sorted(pci[d]):
-            out.append(f"pci\t{d}\t{v}\t{dev}\t{cls}")
+        for (v, dev, cls), subs in sorted(pci[d].items()):
+            tail = "" if subs is None else "\t" + ",".join(sorted(subs))
+            out.append(f"pci\t{d}\t{v}\t{dev}\t{cls}{tail}")
         # The firmware of the module and of every module it needs.
         seen, todo = set(), [d]
         while todo:
@@ -253,6 +270,16 @@ def main():
     out.append("driver\tnvidia\tNVIDIA open-gpu-kernel-modules README")
     for i in sorted(ids):
         out.append(f"pci\tnvidia\t10de\t{i}\t~03....")
+
+    # Broadcom's wl (ADR 0068): the devices its wlc_chipmatch takes. Its own
+    # alias is every network controller of class 0x0280, so the ids are
+    # broadcom-wl-ids.py's, read from the binary the module is linked from.
+    wl = [l.strip() for l in open(o.wl_ids, encoding="utf-8") if l.strip()]
+    if len(wl) < 20 or any(not re.fullmatch(r"[0-9a-f]{4}", i) for i in wl):
+        sys.exit(f"broadcom-wl-ids.py gave {len(wl)} ids: not wl's table")
+    out.append("driver\twl\tbroadcom-wl-dkms wlc_hybrid.o_shipped wlc_chipmatch")
+    for i in sorted(set(wl)):
+        out.append(f"pci\twl\t14e4\t{i}\t~0280..")
 
     print("\n".join(out))
 

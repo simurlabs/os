@@ -5,6 +5,7 @@ snapshot	2026/11/29
 linux	7.3.6.arch1-1	0c0afce21e0b0f974c2d85da8190d25e0ee468174098b970f5aaec7f6c83d8c2
 linux-firmware	20261124-1
 nvidia-open	620.73.04-2
+broadcom-wl-dkms	6.30.223.271-50	e3f2532c3519c6267c93724046e27cf7ec70b4028db537bd22dc2813447b4ed9
 base-firmware	linux-firmware-amd
 base-firmware	linux-firmware-amdgpu
 base-firmware	linux-firmware-atheros
@@ -467,13 +468,54 @@ fw-package	ath9k	wireless-regdb
 driver	ath9k_pci_owl_loader	kernel/drivers/net/wireless/ath/ath9k
 pci	ath9k_pci_owl_loader	168c	ff1c	~0280..
 pci	ath9k_pci_owl_loader	168c	ff1d	~0280..
+driver	b43	kernel/drivers/net/wireless/broadcom/b43
+fw-package	b43	wireless-regdb
+fw-missing	b43	b43/ucode11.fw
+fw-missing	b43	b43/ucode13.fw
+fw-missing	b43	b43/ucode14.fw
+fw-missing	b43	b43/ucode15.fw
+fw-missing	b43	b43/ucode16_lp.fw
+fw-missing	b43	b43/ucode16_mimo.fw
+fw-missing	b43	b43/ucode24_lcn.fw
+fw-missing	b43	b43/ucode25_lcn.fw
+fw-missing	b43	b43/ucode25_mimo.fw
+fw-missing	b43	b43/ucode26_mimo.fw
+fw-missing	b43	b43/ucode29_mimo.fw
+fw-missing	b43	b43/ucode30_mimo.fw
+fw-missing	b43	b43/ucode33_lcn40.fw
+fw-missing	b43	b43/ucode40.fw
+fw-missing	b43	b43/ucode42.fw
+fw-missing	b43	b43/ucode5.fw
+fw-missing	b43	b43/ucode9.fw
+driver	b43legacy	kernel/drivers/net/wireless/broadcom/b43legacy
+fw-package	b43legacy	wireless-regdb
+fw-missing	b43legacy	b43legacy/ucode2.fw
+fw-missing	b43legacy	b43legacy/ucode4.fw
+driver	bcma	kernel/drivers/bcma
+pci	bcma	14e4	0576	~0280..
+pci	bcma	14e4	4313	~0280..
+pci	bcma	14e4	4331	~0280..
+pci	bcma	14e4	4353	~0280..
+pci	bcma	14e4	4357	~0280..
+pci	bcma	14e4	4358	~0280..
+pci	bcma	14e4	4359	~0280..
+pci	bcma	14e4	4360	~0280..
+pci	bcma	14e4	4365	~0280..	1028:0016,1028:0018,103c:804a,105b:e092
+pci	bcma	14e4	43a0	~0280..
+pci	bcma	14e4	43a9	~0280..
+pci	bcma	14e4	43aa	~0280..
+pci	bcma	14e4	43b1	~0280..
+pci	bcma	14e4	4727	~0280..
+pci	bcma	14e4	a8d8	~0280..
+pci	bcma	14e4	a8db	~0280..
+pci	bcma	14e4	a8dc	~0280..
 driver	bochs	kernel/drivers/gpu/drm/tiny
 pci	bochs	1234	1111	~03....
 pci	bochs	4321	1111	~03....
 driver	brcmfmac	kernel/drivers/net/wireless/broadcom/brcm80211/brcmfmac
 pci	brcmfmac	14e4	4354	0280..
-pci	brcmfmac	14e4	4355	0280..
-pci	brcmfmac	14e4	4365	0280..
+pci	brcmfmac	14e4	4355	0280..	14e4:4355
+pci	brcmfmac	14e4	4365	0280..	14e4:4365
 pci	brcmfmac	14e4	43a3	0280..
 pci	brcmfmac	14e4	43ba	0280..
 pci	brcmfmac	14e4	43bb	0280..
@@ -531,6 +573,9 @@ fw-missing	brcmfmac	brcm/brcmfmac4378b3-pcie.bin
 fw-missing	brcmfmac	brcm/brcmfmac4378b3-pcie.clm_blob
 fw-missing	brcmfmac	brcm/brcmfmac4387c2-pcie.bin
 fw-missing	brcmfmac	brcm/brcmfmac4387c2-pcie.clm_blob
+driver	brcmsmac	kernel/drivers/net/wireless/broadcom/brcm80211/brcmsmac
+fw-package	brcmsmac	linux-firmware-broadcom
+fw-package	brcmsmac	wireless-regdb
 driver	btintel_pcie	kernel/drivers/bluetooth
 pci	btintel_pcie	8086	4d76	~0d11..
 pci	btintel_pcie	8086	6e74	~0d11..
@@ -553,7 +598,7 @@ fw-missing	btusb	rtl_bt/rtl8723ds_fw.bin
 fw-missing	btusb	rtl_bt/rtl8852bs_config.bin
 fw-missing	btusb	rtl_bt/rtl8852bs_fw.bin
 driver	cirrus_qemu	kernel/drivers/gpu/drm/tiny
-pci	cirrus_qemu	1013	00b8	~03....
+pci	cirrus_qemu	1013	00b8	~03....	1af4:1100,5853:0001
 driver	gma500_gfx	kernel/drivers/gpu/drm/gma500
 pci	gma500_gfx	8086	0be0	~03....
 pci	gma500_gfx	8086	0be1	~03....
@@ -599,7 +644,7 @@ fw-package	hci_bcm4377	linux-firmware-broadcom
 driver	hibmc_drm	kernel/drivers/gpu/drm/hisilicon/hibmc
 pci	hibmc_drm	19e5	1711	~03....
 driver	hyperv_drm	kernel/drivers/gpu/drm/hyperv
-pci	hyperv_drm	1414	5353	~03....
+pci	hyperv_drm	1414	5353	~03....	0000:0000
 driver	i915	kernel/drivers/gpu/drm/i915
 pci	i915	8086	0042	03....
 pci	i915	8086	0046	03....
@@ -1017,13 +1062,13 @@ fw-package	intel_vpu	linux-firmware-intel
 driver	ipu3_cio2	kernel/drivers/media/pci/intel/ipu3
 pci	ipu3_cio2	8086	9d32	~0480..
 driver	ipw2100	kernel/drivers/net/wireless/intel/ipw2x00
-pci	ipw2100	8086	1043	~0280..
+pci	ipw2100	8086	1043	~0280..	8086:2520,8086:2521,8086:2522,8086:2523,8086:2524,8086:2525,8086:2526,8086:2527,8086:2528,8086:2529,8086:252b,8086:252c,8086:252d,8086:2550,8086:2551,8086:2553,8086:2554,8086:2555,8086:2560,8086:2561,8086:2562,8086:2563,8086:2565,8086:2566,8086:2567,8086:2570,8086:2580,8086:2581,8086:2582,8086:2583,8086:2585,8086:2586,8086:2587,8086:2590,8086:2591,8086:2592,8086:2593,8086:2596,8086:2598,8086:25a0
 fw-package	ipw2100	wireless-regdb
 fw-missing	ipw2100	ipw2100-1.3-i.fw
 fw-missing	ipw2100	ipw2100-1.3-p.fw
 fw-missing	ipw2100	ipw2100-1.3.fw
 driver	ipw2200	kernel/drivers/net/wireless/intel/ipw2x00
-pci	ipw2200	8086	1043	~0280..
+pci	ipw2200	8086	1043	~0280..	103c:2741,8086:2701,8086:2702,8086:2711,8086:2712,8086:2721,8086:2722,8086:2731,8086:2732,8086:2741,8086:2742,8086:2751,8086:2752,8086:2753,8086:2754,8086:2761,8086:2762
 pci	ipw2200	8086	104f	0280..
 pci	ipw2200	8086	4220	~0280..
 pci	ipw2200	8086	4221	~0280..
@@ -1044,46 +1089,46 @@ pci	iwl4965	8086	4230	~0280..
 fw-package	iwl4965	linux-firmware-intel
 fw-package	iwl4965	wireless-regdb
 driver	iwlwifi	kernel/drivers/net/wireless/intel/iwlwifi
-pci	iwlwifi	8086	0082	~0280..
-pci	iwlwifi	8086	0083	~0280..
-pci	iwlwifi	8086	0084	~0280..
-pci	iwlwifi	8086	0085	~0280..
-pci	iwlwifi	8086	0087	~0280..
-pci	iwlwifi	8086	0089	~0280..
-pci	iwlwifi	8086	008a	~0280..
-pci	iwlwifi	8086	008b	~0280..
-pci	iwlwifi	8086	0090	~0280..
-pci	iwlwifi	8086	0091	~0280..
+pci	iwlwifi	8086	0082	~0280..	*:1301,*:1304,*:1305,*:1306,*:1307,*:1308,*:1321,*:1326,*:1328,*:4820,*:c020
+pci	iwlwifi	8086	0083	~0280..	*:1205,*:1206,*:1225,*:1226,*:1305,*:1306,*:1325,*:1326
+pci	iwlwifi	8086	0084	~0280..	*:1215,*:1216,*:1315,*:1316
+pci	iwlwifi	8086	0085	~0280..	*:1311,*:1316,*:1318,*:c220,*:c228
+pci	iwlwifi	8086	0087	~0280..	*:1301,*:1306,*:1321,*:1326
+pci	iwlwifi	8086	0089	~0280..	*:1311,*:1316
+pci	iwlwifi	8086	008a	~0280..	*:5305,*:5307,*:5325,*:5327
+pci	iwlwifi	8086	008b	~0280..	*:5315,*:5317
+pci	iwlwifi	8086	0090	~0280..	*:5211,*:5215,*:5216
+pci	iwlwifi	8086	0091	~0280..	*:5201,*:5205,*:5206,*:5207,*:5221,*:5225,*:5226
 pci	iwlwifi	8086	02f0	~0280..
 pci	iwlwifi	8086	06f0	~0280..
-pci	iwlwifi	8086	0885	~0280..
-pci	iwlwifi	8086	0886	~0280..
-pci	iwlwifi	8086	0887	~0280..
-pci	iwlwifi	8086	0888	~0280..
-pci	iwlwifi	8086	088e	~0280..
-pci	iwlwifi	8086	088f	~0280..
-pci	iwlwifi	8086	0890	~0280..
-pci	iwlwifi	8086	0891	~0280..
-pci	iwlwifi	8086	0892	~0280..
-pci	iwlwifi	8086	0893	~0280..
-pci	iwlwifi	8086	0894	~0280..
-pci	iwlwifi	8086	0895	~0280..
-pci	iwlwifi	8086	0896	~0280..
-pci	iwlwifi	8086	0897	~0280..
-pci	iwlwifi	8086	08ae	~0280..
-pci	iwlwifi	8086	08af	~0280..
-pci	iwlwifi	8086	08b1	~0280..
-pci	iwlwifi	8086	08b2	~0280..
-pci	iwlwifi	8086	08b3	~0280..
-pci	iwlwifi	8086	08b4	~0280..
-pci	iwlwifi	8086	095a	~0280..
-pci	iwlwifi	8086	095b	~0280..
-pci	iwlwifi	8086	24f3	~0280..
-pci	iwlwifi	8086	24f4	~0280..
-pci	iwlwifi	8086	24f5	~0280..
-pci	iwlwifi	8086	24f6	~0280..
-pci	iwlwifi	8086	24fb	~0280..
-pci	iwlwifi	8086	24fd	~0280..
+pci	iwlwifi	8086	0885	~0280..	*:1305,*:1307,*:1325,*:1327
+pci	iwlwifi	8086	0886	~0280..	*:1315,*:1317
+pci	iwlwifi	8086	0887	~0280..	*:4062,*:4462
+pci	iwlwifi	8086	0888	~0280..	*:4262
+pci	iwlwifi	8086	088e	~0280..	*:4060,*:406a,*:4460,*:446a,*:4860
+pci	iwlwifi	8086	088f	~0280..	*:4260,*:426a,*:5260
+pci	iwlwifi	8086	0890	~0280..	*:4022,*:4422,*:4822
+pci	iwlwifi	8086	0891	~0280..	*:4222
+pci	iwlwifi	8086	0892	~0280..	*:0062,*:0462
+pci	iwlwifi	8086	0893	~0280..	*:0262
+pci	iwlwifi	8086	0894	~0280..	*:0022,*:0422,*:0822
+pci	iwlwifi	8086	0895	~0280..	*:0222
+pci	iwlwifi	8086	0896	~0280..	*:5005,*:5007,*:5025,*:5027
+pci	iwlwifi	8086	0897	~0280..	*:5015,*:5017
+pci	iwlwifi	8086	08ae	~0280..	*:1005,*:1007,*:1025,*:1027
+pci	iwlwifi	8086	08af	~0280..	*:1015,*:1017
+pci	iwlwifi	8086	08b1	~0280..	*:4020,*:402a,*:4060,*:4062,*:406a,*:4070,*:4072,*:4160,*:4162,*:4170,*:4420,*:4460,*:4462,*:446a,*:4470,*:4472,*:4560,*:4570,*:486e,*:4870,*:4a6c,*:4a6e,*:4a70,*:4c60,*:4c70,*:5070,*:5072,*:5170,*:5770,*:c020,*:c02a,*:c060,*:c062,*:c06a,*:c070,*:c072,*:c160,*:c162,*:c170,*:c360,*:c420,*:c460,*:c462,*:c470,*:c472,*:c560,*:c570,*:c760,*:c770,*:cc60,*:cc70
+pci	iwlwifi	8086	08b2	~0280..	*:4220,*:4260,*:4262,*:426a,*:4270,*:4272,*:4360,*:4370,*:c220,*:c260,*:c262,*:c26a,*:c270,*:c272,*:c370
+pci	iwlwifi	8086	08b3	~0280..	*:0060,*:0062,*:0070,*:0072,*:0170,*:0172,*:0470,*:0472,*:1070,*:1170,*:8060,*:8062,*:8070,*:8072,*:8170,*:8172,*:8470,*:8570
+pci	iwlwifi	8086	08b4	~0280..	*:0270,*:0272,*:0370,*:8270,*:8272,*:8370
+pci	iwlwifi	8086	095a	~0280..	*:1010,*:5000,*:5002,*:500a,*:5010,*:5012,*:5020,*:502a,*:5090,*:5100,*:5102,*:5110,*:5190,*:5400,*:5410,*:5412,*:5420,*:5490,*:5510,*:5590,*:5c10,*:5f10,*:9000,*:900a,*:9010,*:9012,*:9110,*:9112,*:9400,*:9410,*:9510,*:9e10
+pci	iwlwifi	8086	095b	~0280..	*:5200,*:5202,*:520a,*:5210,*:5212,*:5290,*:5302,*:5310,*:9200,*:9210,*:9310
+pci	iwlwifi	8086	24f3	~0280..	*:0000,*:0004,*:0010,*:0012,*:0044,*:0050,*:0110,*:0130,*:0132,*:0150,*:01f0,*:0250,*:0810,*:0850,*:0910,*:0930,*:0950,*:1010,*:1012,*:1050,*:10b0,*:1110,*:1130,*:1132,*:1150,*:4010,*:8010,*:8050,*:8110,*:8130,*:8132,*:8150,*:9010,*:9050,*:9110,*:9130,*:9132,*:9150,*:b0b0,*:c010,*:c030,*:c050,*:c110,*:d010,*:d030,*:d050,*:d0b0
+pci	iwlwifi	8086	24f4	~0280..	*:0030,*:1030,*:8030,*:9030,*:c030,*:d030
+pci	iwlwifi	8086	24f5	~0280..	*:0010
+pci	iwlwifi	8086	24f6	~0280..	*:0030
+pci	iwlwifi	8086	24fb	~0280..	*:0000,*:2010,*:2050,*:2110,*:2150
+pci	iwlwifi	8086	24fd	~0280..	*:0010,*:0012,*:0014,*:0050,*:0110,*:0130,*:0150,*:0810,*:0850,*:0910,*:0930,*:0950,*:1010,*:1012,*:1014,*:10d0,*:1110,*:1130,*:1431,*:1432,*:3e01,*:3e02,*:8010,*:8050,*:8110,*:8130,*:9010,*:9074,*:9110
 pci	iwlwifi	8086	2526	~0280..
 pci	iwlwifi	8086	271b	~0280..
 pci	iwlwifi	8086	271c	~0280..
@@ -1092,23 +1137,23 @@ pci	iwlwifi	8086	2725	~0280..
 pci	iwlwifi	8086	2729	~0280..
 pci	iwlwifi	8086	272b	~0280..
 pci	iwlwifi	8086	30dc	~0280..
-pci	iwlwifi	8086	3165	~0280..
-pci	iwlwifi	8086	3166	~0280..
+pci	iwlwifi	8086	3165	~0280..	*:4010,*:4012,*:4110,*:4410,*:4510,*:8010,*:8110
+pci	iwlwifi	8086	3166	~0280..	*:4210,*:4212,*:4310
 pci	iwlwifi	8086	31dc	~0280..
 pci	iwlwifi	8086	34f0	~0280..
 pci	iwlwifi	8086	3df0	~0280..
-pci	iwlwifi	8086	422b	~0280..
-pci	iwlwifi	8086	422c	~0280..
-pci	iwlwifi	8086	4232	~0280..
-pci	iwlwifi	8086	4235	~0280..
-pci	iwlwifi	8086	4236	~0280..
-pci	iwlwifi	8086	4237	~0280..
-pci	iwlwifi	8086	4238	~0280..
-pci	iwlwifi	8086	4239	~0280..
-pci	iwlwifi	8086	423a	~0280..
-pci	iwlwifi	8086	423b	~0280..
-pci	iwlwifi	8086	423c	~0280..
-pci	iwlwifi	8086	423d	~0280..
+pci	iwlwifi	8086	422b	~0280..	*:1101,*:1108,*:1121,*:1128
+pci	iwlwifi	8086	422c	~0280..	*:1301,*:1306,*:1307,*:1321,*:1326
+pci	iwlwifi	8086	4232	~0280..	*:1201,*:1204,*:1205,*:1206,*:1221,*:1224,*:1225,*:1226,*:1301,*:1304,*:1305,*:1306,*:1321,*:1324,*:1325,*:1326
+pci	iwlwifi	8086	4235	~0280..	*:1001,*:1004,*:1021,*:1024,*:1101,*:1104,*:1121,*:1124
+pci	iwlwifi	8086	4236	~0280..	*:1011,*:1014,*:1111,*:1114
+pci	iwlwifi	8086	4237	~0280..	*:1211,*:1214,*:1215,*:1216,*:1311,*:1314,*:1315,*:1316
+pci	iwlwifi	8086	4238	~0280..	*:1111,*:1118
+pci	iwlwifi	8086	4239	~0280..	*:1311,*:1316
+pci	iwlwifi	8086	423a	~0280..	*:1001,*:1021
+pci	iwlwifi	8086	423b	~0280..	*:1011
+pci	iwlwifi	8086	423c	~0280..	*:1201,*:1206,*:1221,*:1301,*:1306,*:1321,*:1326
+pci	iwlwifi	8086	423d	~0280..	*:1211,*:1216,*:1311,*:1316
 pci	iwlwifi	8086	43f0	~0280..
 pci	iwlwifi	8086	4d40	~0280..
 pci	iwlwifi	8086	4df0	~0280..
@@ -1125,7 +1170,7 @@ pci	iwlwifi	8086	9327	~0280..
 pci	iwlwifi	8086	9df0	~0280..
 pci	iwlwifi	8086	a0f0	~0280..
 pci	iwlwifi	8086	a370	~0280..
-pci	iwlwifi	8086	a840	~0280..
+pci	iwlwifi	8086	a840	~0280..	*:0000,*:0090,*:0094,*:0098,*:009c,*:00c0,*:00c4,*:00e0,*:00e4,*:00e8,*:00ec,*:0100,*:0110,*:0114,*:0118,*:011c,*:0310,*:0314,*:0510,*:0a10,*:1671,*:1672,*:1735,*:1736,*:1771,*:1772,*:1775,*:1776,*:1791,*:1792,*:4090,*:40c4,*:40e0,*:4110,*:4314
 pci	iwlwifi	8086	d240	~0280..
 pci	iwlwifi	8086	d340	~0280..
 pci	iwlwifi	8086	e340	~0280..
@@ -2234,10 +2279,32 @@ pci	rtw89_8922de	10ec	892d	~0280..
 pci	rtw89_8922de	10ec	895d	~0280..
 fw-package	rtw89_8922de	linux-firmware-realtek
 fw-package	rtw89_8922de	wireless-regdb
+driver	ssb	kernel/drivers/ssb
+pci	ssb	14a4	4318	~0280..
+pci	ssb	14e4	4301	~0280..
+pci	ssb	14e4	4306	~0280..
+pci	ssb	14e4	4307	~0280..
+pci	ssb	14e4	4311	~0280..
+pci	ssb	14e4	4312	~0280..
+pci	ssb	14e4	4315	~0280..
+pci	ssb	14e4	4318	~0280..
+pci	ssb	14e4	4319	~0280..
+pci	ssb	14e4	4320	~0280..
+pci	ssb	14e4	4321	~0280..
+pci	ssb	14e4	4322	~0280..
+pci	ssb	14e4	4324	~0280..
+pci	ssb	14e4	4325	~0280..
+pci	ssb	14e4	4328	~0280..
+pci	ssb	14e4	4329	~0280..
+pci	ssb	14e4	432b	~0280..
+pci	ssb	14e4	432c	~0280..
+pci	ssb	14e4	4350	~0280..
+pci	ssb	14e4	4351	~0280..
+pci	ssb	14e4	a8d6	~0280..
 driver	thunderbolt	kernel/drivers/thunderbolt
 pci	thunderbolt	*	*	0c0340
-pci	thunderbolt	8086	1513	088000
-pci	thunderbolt	8086	1547	088000
+pci	thunderbolt	8086	1513	088000	2222:1111
+pci	thunderbolt	8086	1547	088000	2222:1111
 pci	thunderbolt	8086	156a	088000
 pci	thunderbolt	8086	156c	088000
 pci	thunderbolt	8086	1575	~......
@@ -2748,3 +2815,86 @@ pci	nvidia	10de	3041	~03....
 pci	nvidia	10de	3182	~03....
 pci	nvidia	10de	31c2	~03....
 pci	nvidia	10de	31c3	~03....
+driver	wl	broadcom-wl-dkms wlc_hybrid.o_shipped wlc_chipmatch
+pci	wl	14e4	0576	~0280..
+pci	wl	14e4	4303	~0280..
+pci	wl	14e4	4311	~0280..
+pci	wl	14e4	4312	~0280..
+pci	wl	14e4	4313	~0280..
+pci	wl	14e4	4314	~0280..
+pci	wl	14e4	4315	~0280..
+pci	wl	14e4	4316	~0280..
+pci	wl	14e4	4318	~0280..
+pci	wl	14e4	4319	~0280..
+pci	wl	14e4	431a	~0280..
+pci	wl	14e4	431b	~0280..
+pci	wl	14e4	431c	~0280..
+pci	wl	14e4	431d	~0280..
+pci	wl	14e4	4320	~0280..
+pci	wl	14e4	4321	~0280..
+pci	wl	14e4	4324	~0280..
+pci	wl	14e4	4325	~0280..
+pci	wl	14e4	4328	~0280..
+pci	wl	14e4	4329	~0280..
+pci	wl	14e4	432a	~0280..
+pci	wl	14e4	432b	~0280..
+pci	wl	14e4	432c	~0280..
+pci	wl	14e4	432d	~0280..
+pci	wl	14e4	432f	~0280..
+pci	wl	14e4	4331	~0280..
+pci	wl	14e4	4332	~0280..
+pci	wl	14e4	4333	~0280..
+pci	wl	14e4	4334	~0280..
+pci	wl	14e4	4335	~0280..
+pci	wl	14e4	4336	~0280..
+pci	wl	14e4	4337	~0280..
+pci	wl	14e4	4338	~0280..
+pci	wl	14e4	4339	~0280..
+pci	wl	14e4	433f	~0280..
+pci	wl	14e4	4340	~0280..
+pci	wl	14e4	4341	~0280..
+pci	wl	14e4	4343	~0280..
+pci	wl	14e4	4346	~0280..
+pci	wl	14e4	4347	~0280..
+pci	wl	14e4	4348	~0280..
+pci	wl	14e4	434f	~0280..
+pci	wl	14e4	4350	~0280..
+pci	wl	14e4	4351	~0280..
+pci	wl	14e4	4352	~0280..
+pci	wl	14e4	4353	~0280..
+pci	wl	14e4	4354	~0280..
+pci	wl	14e4	4355	~0280..
+pci	wl	14e4	4356	~0280..
+pci	wl	14e4	4357	~0280..
+pci	wl	14e4	4358	~0280..
+pci	wl	14e4	4359	~0280..
+pci	wl	14e4	435a	~0280..
+pci	wl	14e4	435f	~0280..
+pci	wl	14e4	4360	~0280..
+pci	wl	14e4	4363	~0280..
+pci	wl	14e4	4364	~0280..
+pci	wl	14e4	4365	~0280..
+pci	wl	14e4	4366	~0280..
+pci	wl	14e4	4367	~0280..
+pci	wl	14e4	4374	~0280..
+pci	wl	14e4	4380	~0280..
+pci	wl	14e4	4381	~0280..
+pci	wl	14e4	4382	~0280..
+pci	wl	14e4	43a0	~0280..
+pci	wl	14e4	43a1	~0280..
+pci	wl	14e4	43a2	~0280..
+pci	wl	14e4	43a3	~0280..
+pci	wl	14e4	43a4	~0280..
+pci	wl	14e4	43a5	~0280..
+pci	wl	14e4	43a9	~0280..
+pci	wl	14e4	43aa	~0280..
+pci	wl	14e4	43ae	~0280..
+pci	wl	14e4	43af	~0280..
+pci	wl	14e4	43b0	~0280..
+pci	wl	14e4	43b1	~0280..
+pci	wl	14e4	43b2	~0280..
+pci	wl	14e4	43b3	~0280..
+pci	wl	14e4	4716	~0280..
+pci	wl	14e4	4727	~0280..
+pci	wl	14e4	4748	~0280..
+pci	wl	14e4	a99d	~0280..
