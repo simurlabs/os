@@ -164,10 +164,21 @@ fn pinned_boot_entries<E: Exec>(m: &Machine<E>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default();
-    // Limine's single config (ADR 0021).
+    // Limine's single config (ADR 0021), its options read the way
+    // `limine::Config::parse` reads them: names are not case sensitive and
+    // `kernel_cmdline` is another name for `cmdline`; comments and entry
+    // titles hold no options (audit SYS-15).
     if std::fs::read_to_string(m.path("/boot/limine/limine.conf")).is_ok_and(|t| {
         t.lines()
-            .any(|l| l.trim_start().starts_with("cmdline") && l.contains("subvolid="))
+            .map(str::trim)
+            .filter(|l| !l.starts_with('#') && !l.starts_with('/'))
+            .filter_map(|l| l.split_once(':'))
+            .any(|(key, value)| {
+                matches!(
+                    key.trim().to_ascii_lowercase().as_str(),
+                    "cmdline" | "kernel_cmdline"
+                ) && value.contains("subvolid=")
+            })
     }) {
         out.push("limine/limine.conf".to_owned());
     }
@@ -357,6 +368,38 @@ UUID=boot\t/boot\tvfat\trw,relatime\t0 2
         assert!(
             matches!(check(&machine(t.path())), Err(Error::Layout(e)) if e.contains("subvolid"))
         );
+    }
+
+    #[test]
+    fn refuses_subvolid_in_every_spelling_of_limines_cmdline() {
+        // Limine's option names are not case sensitive and `kernel_cmdline`
+        // is another name for `cmdline` (`limine::Config::parse` reads them
+        // so): each spelling pins root by id all the same (audit SYS-15).
+        let t = tempfile::tempdir().expect("temp dir");
+        good_root(t.path());
+        let limine = t.path().join("boot/limine");
+        assert!(std::fs::create_dir_all(&limine).is_ok());
+        for key in [
+            "cmdline",
+            "CMDLINE",
+            "kernel_cmdline",
+            "KERNEL_CMDLINE",
+            "Kernel_Cmdline",
+        ] {
+            let conf = format!(
+                "/simurvan\n    protocol: linux\n    {key}: root=UUID=x rw rootflags=subvolid=256\n"
+            );
+            assert!(std::fs::write(limine.join("limine.conf"), conf).is_ok());
+            let got = check(&machine(t.path()));
+            assert!(
+                matches!(&got, Err(Error::Layout(e)) if e.contains("limine/limine.conf")),
+                "{key}: {got:?}"
+            );
+        }
+        // A line Limine skips (a comment) or an entry title pins nothing.
+        let conf = "# cmdline: rootflags=subvolid=256\n/cmdline: subvolid=256\n    protocol: linux\n    KERNEL_CMDLINE: root=UUID=x rw rootflags=subvol=@\n";
+        assert!(std::fs::write(limine.join("limine.conf"), conf).is_ok());
+        assert!(check(&machine(t.path())).is_ok());
     }
 
     #[test]

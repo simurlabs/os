@@ -197,8 +197,9 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     // A fallback left armed by an update that did finish: take it off.
     fallback::disarm(m)?;
     // A copy of the Limine config left by an update that already ended is
-    // not this update's to put back.
-    state::forget(m);
+    // not this update's to put back; one that cannot be removed stops the
+    // update here, before the snapshot (audit SYS-17).
+    state::forget(m)?;
     let desktop = present_desktop(m);
     let before = health(m, &desktop);
     boot::backup(m)?;
@@ -218,7 +219,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         }
     };
     j.phase = Phase::PreTaken { pre };
-    journal::write(m, &j)?;
+    record_before_pacman(m, &mut j)?;
     // If pacman dies half way through /boot, the next boot must still start:
     // boot the kernel from before the update until it is over.
     if let Err(e) = fallback::arm(m) {
@@ -231,7 +232,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         return Err(e);
     }
     j.phase = Phase::Pacman { pre };
-    journal::write(m, &j)?;
+    record_before_pacman(m, &mut j)?;
 
     // snap-pac would take its own pre/post pair inside ours; this pair
     // already covers the whole transaction, so skip it (snap-pac reads
@@ -323,6 +324,28 @@ fn pacman_with_kept<E: Exec>(
     Ok(code)
 }
 
+/// Record the phase `j` reached before pacman starts. When that write
+/// fails, nothing has changed but the pre snapshot: the update ends there as
+/// when arming the fallback fails, with the fallback off and the journal
+/// finished, so the next update does not refuse over a run that changed
+/// nothing (audit SYS-19). A fallback that cannot be taken off now is taken
+/// off by the next update or boot (recovery), and the journal says so.
+fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry) -> Result<(), Error> {
+    let Err(e) = journal::write(m, j) else {
+        return Ok(());
+    };
+    let reached = j.phase.to_string();
+    let left = fallback::disarm(m).err().map_or_else(String::new, |d| {
+        format!("; the fallback boot entry is still the default ({d}), the next update or boot takes it off")
+    });
+    finish(
+        m,
+        j,
+        &format!("stopped: could not record that the update reached {reached} ({e}){left}"),
+    );
+    Err(e)
+}
+
 /// Nothing in the way of an update: no unfinished one, no pacman running;
 /// kept modules an earlier update stopped short of putting back are back.
 fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
@@ -334,14 +357,21 @@ fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
             j.phase
         )));
     }
-    // Kept modules an update stopped short of putting back (a crash
-    // between pacman and the step after it).
-    crate::modules::unstash(m)?;
+    // pacman first: a running one works on /usr/lib/modules, where the
+    // kept modules below go back (audit SYS-20).
     if m.path(PACMAN_LOCK).exists() {
         return Err(Error::Busy(format!(
             "pacman is running, or crashed and left {PACMAN_LOCK} behind; remove it only if no pacman is running"
         )));
     }
+    if pacman_running(m) {
+        return Err(Error::Busy(
+            "pacman is running; update when it is done".into(),
+        ));
+    }
+    // Kept modules an update stopped short of putting back (a crash
+    // between pacman and the step after it).
+    crate::modules::unstash(m)?;
     Ok(())
 }
 
@@ -436,8 +466,18 @@ pub(crate) fn sync_for<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Er
         return sync_databases(m);
     }
     sync_once(m)?;
-    // pacman -Qu exits 1 when nothing has an upgrade.
-    let behind = m.exec.output("pacman", &["-Qqu"]).unwrap_or_default();
+    // pacman -Qu exits 1, printing nothing, when nothing has an upgrade.
+    // Any other failure (a database it cannot open) says nothing about what
+    // is behind, so it never lets the packages through (audit SYS-10).
+    let behind = match m.exec.output("pacman", &["-Qqu"]) {
+        Ok(out) => out,
+        Err(Error::Failed {
+            code: Some(1),
+            stderr,
+            ..
+        }) if stderr.trim().is_empty() => String::new(),
+        Err(e) => return Err(e),
+    };
     let behind: Vec<&str> = behind
         .lines()
         .map(str::trim)
@@ -705,7 +745,9 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
             warnings.push(format!("old snapshots were not pruned: {e}"));
         }
         disarm(m, &mut warnings);
-        state::forget(m);
+        if let Err(e) = state::forget(m) {
+            warnings.push(e.to_string());
+        }
         finish(m, j, &format!("updated, snapshots {pre}..{post}"));
         return Ok(Outcome::Updated {
             pre,
@@ -1993,6 +2035,36 @@ mod tests {
     }
 
     #[test]
+    fn a_failing_upgrade_check_refuses_added_packages() {
+        // `pacman -Qqu` that fails for any reason other than "nothing to
+        // upgrade" (exit 1, nothing said) cannot tell what is behind: the
+        // added packages are refused, never installed beside outdated ones
+        // (audit SYS-10).
+        for (reply, why) in [
+            (
+                Reply::Fail("error: could not open database".into()),
+                "could not open database",
+            ),
+            (Reply::Code(2), ""),
+        ] {
+            let t = setup().expect("test fixture");
+            let r = t.path();
+            let s = Script::default()
+                .out(DF, "Avail\n53687091200\n")
+                .out(SYNC, "");
+            s.calls.borrow_mut().push(("pacman -Qqu".into(), reply));
+            let m = machine(r, s);
+            let refused = run(&m, &chromium());
+            assert!(
+                matches!(&refused, Err(Error::Failed { program, stderr, .. }) if program == "pacman" && stderr.contains(why)),
+                "{refused:?}"
+            );
+            assert!(m.exec.done(), "{:?}", m.exec.seen());
+            assert!(!r.join("var/lib/simurvan/update/journal").exists());
+        }
+    }
+
+    #[test]
     fn the_transaction_is_an_upgrade_or_the_named_packages() {
         assert_eq!(transaction(&opts()), ["-Su", "--noconfirm"]);
         assert_eq!(
@@ -2279,6 +2351,72 @@ mod tests {
         assert!(run(&m, &opts()).is_err());
         assert!(m.exec.done(), "pacman must not run: {:?}", m.exec.seen());
         assert_eq!(phase(t.path()), "finished");
+    }
+
+    #[test]
+    fn a_stale_config_copy_that_cannot_be_removed_stops_the_update_first() {
+        // A copy of the Limine config from an earlier update is never
+        // replaced (state::keep_config_before keeps the first one), so this
+        // update's undo would write that older config back. One that cannot
+        // be removed stops the update before the snapshot (audit SYS-17).
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let stale = r.join(crate::state::CONFIG_BEFORE.trim_start_matches('/'));
+        assert!(std::fs::create_dir_all(stale.join("in-the-way")).is_ok());
+        let s = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .out(SYNC, "")
+            .fail(QSNAP, "error: package 'simurvan-snapshot' was not found");
+        let m = machine(r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::Invalid(why)) if why.contains("limine.conf.before")),
+            "{got:?}"
+        );
+        assert!(
+            !m.exec.seen().iter().any(|c| c.starts_with("snapper")),
+            "no snapshot: {:?}",
+            m.exec.seen()
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(phase(r), "", "no update was started");
+        assert!(stale.is_dir());
+    }
+
+    #[test]
+    fn a_running_pacman_is_checked_before_the_stash_is_touched() {
+        // Kept modules left in the stash by an earlier update are put back
+        // under /usr/lib/modules, the tree a running pacman works on: a
+        // held lock or a pacman process stops the update before that
+        // (audit SYS-20).
+        for (what, lock, comm) in [("lock", true, false), ("process", false, true)] {
+            let t = setup().expect("test fixture");
+            let r = t.path();
+            let kept = "usr/lib/modules/.simurvan-stash/6.16.0-arch1-1/pkgbase";
+            write(r, kept, "kept");
+            if lock {
+                write(r, "var/lib/pacman/db.lck", "");
+            }
+            if comm {
+                write(r, "proc/4242/comm", "pacman\n");
+            }
+            let m = machine(r, Script::default());
+            let got = run(&m, &opts());
+            assert!(
+                matches!(&got, Err(Error::Busy(e)) if e.contains("pacman")),
+                "{what}: {got:?}"
+            );
+            assert!(m.exec.seen().is_empty(), "{what}: {:?}", m.exec.seen());
+            assert_eq!(
+                read(&r.join(kept)),
+                "kept",
+                "{what}: the stash is untouched"
+            );
+            assert!(
+                !r.join("usr/lib/modules/6.16.0-arch1-1").exists(),
+                "{what}: nothing moved under /usr/lib/modules"
+            );
+        }
     }
 
     #[test]
@@ -3056,6 +3194,39 @@ mod tests {
         assert!(m.exec.done(), "pacman must not run: {:?}", m.exec.seen());
         assert!(!fallback::is_armed(&m));
         assert_eq!(phase(r), "finished");
+    }
+
+    #[test]
+    fn a_journal_write_failing_before_pacman_ends_the_update() {
+        // Nothing has changed before pacman starts: a journal write that
+        // fails there ends the update like a failed arm does, with the
+        // fallback off and the journal finished, so the next update does
+        // not refuse over a run that changed nothing (audit SYS-19).
+        for (point, armed_first) in [("journal:pacman", true), ("journal:pre-taken", false)] {
+            let t = setup().expect("test fixture");
+            let r = t.path();
+            with_entry(r);
+            let s = if armed_first {
+                begin(&[], 73).out(ARM, "").out(DISARM, "")
+            } else {
+                begin(&[], 73)
+            };
+            let m = machine(r, s);
+            crate::failpoint::arm(point);
+            let got = run(&m, &opts());
+            crate::failpoint::disarm_all();
+            assert!(
+                matches!(&got, Err(Error::Io { path, .. }) if path.ends_with(point)),
+                "{point}: {got:?}"
+            );
+            assert!(
+                m.exec.done(),
+                "{point}: pacman must not run, the fallback must be taken off: {:?}",
+                m.exec.seen()
+            );
+            assert!(!fallback::is_armed(&m), "{point}");
+            assert_eq!(phase(r), "finished", "{point}");
+        }
     }
 
     #[test]
