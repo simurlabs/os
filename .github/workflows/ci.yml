@@ -49,7 +49,7 @@ jobs:
       - run: shellcheck -x -P installer installer/install.sh installer/lib/*.sh
       - run: shellcheck -x -P tests tests/*.sh tests/e2e/*.sh tests/limine/*.sh tests/ci/*.sh
       - run: shellcheck iso/build.sh iso/make-image.sh iso/image-lib.sh iso/driver-cache.sh iso/compression.sh iso/limine-iso.sh iso/fetch-fonts.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/root/.automated_script.sh system/usr/share/simurvan/bin/*
-      - run: shellcheck -x -P packaging packaging/*.sh packaging/*/*.install && shellcheck -x -P . packaging/*/PKGBUILD
+      - run: shellcheck -x -P packaging packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
       - run: bash tests/iso_test.sh
       - run: bash tests/installer_test.sh
       - run: bash tests/greeter_test.sh
@@ -93,6 +93,10 @@ jobs:
       # packaging/repo-audit.sh; Packages runs it on main) against signed
       # stand-in repositories: every way a channel can be wrong fails.
       - run: bash tests/repo_audit_test.sh
+      # Simurvan's hardware kernels (ADR 0068 decision 4), short of the
+      # build (hours, the Packages workflow's): pins, sums, the bump, the
+      # plan, the check of what a build made, against stand-ins.
+      - run: bash tests/hardware_kernels_test.sh
       # The ISO E2E's check of the NVIDIA paths on the installed system
       # (tests/e2e/nonfree-lib.sh) against a stand-in pacman, before a VM.
       - run: bash tests/nonfree_e2e_test.sh

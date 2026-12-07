@@ -1,0 +1,100 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# linux-surface (ADR 0068 decision 4): Arch's linux with linux-surface's
+# patch set, for Microsoft's Surface devices: touch and pen (IPTS, ITHC),
+# the Surface Aggregator Module's newer devices, the type covers, cameras.
+# The hardware table's microsoft-surface row gives this kernel and its
+# headers to every Surface it detects (DMI or ACPI MSHW0084), whatever its
+# model, and the stock linux stays installed beside it as a verified
+# fallback.
+#
+# The patch set is linux-surface's for the series of `_arch_linux`
+# (patches/<series>/ and configs/surface-<series>.config) at the commit of
+# its own Arch release tag for that kernel (arch-7.3.6-1 for 7.3.6.arch1-1).
+#
+# The build is packaging/hardware-kernels/kernel.sh, shared with linux-t2.
+# Free software (GPL-2.0-only): published in [simurvan] and its Codeberg
+# mirror by the Packages workflow's hardware-kernels jobs, signed with the
+# repository key.
+
+pkgbase=linux-surface
+pkgver=7.3.6.arch1
+pkgrel=1
+pkgdesc='Linux for Microsoft Surface devices (linux-surface patch set)'
+_patchset='linux-surface'
+# BEGIN pin: written by packaging/bump-hardware-kernel.sh; moved only by a
+# reviewed pull request, never with the snapshot (ADR 0068 decision 4).
+_arch_linux=7.3.6.arch1-1
+_patchset_url=https://github.com/linux-surface/linux-surface
+_patchset_commit=3c4b467134a90e07f8e444762bac0bf4be1d315e
+# The commit's date, and when the pin was read from upstream.
+_patchset_date='2026-11-25 00:12:23 +0100'
+_patchset_checked='2026-12-07 21:50 +0330'
+# The kernel tarball, its signature, Arch's patch, its signature, Arch's
+# config.x86_64 (signatures are checked against validpgpkeys instead).
+_base_sums=(
+	8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723
+	SKIP
+	e76df8ca615ad71eb9cc214b8293202287a4efb1136098972a832d2ce72a02bf
+	SKIP
+	4f1c75c66623f09b80c4adcafd998377fea51ae962c26e0a30656e3edd873069
+)
+# The patch set's files at the commit, in the order they are applied.
+_patch_paths=(
+	patches/7.3/0001-secureboot.patch
+	patches/7.3/0002-surface3.patch
+	patches/7.3/0003-mwifiex.patch
+	patches/7.3/0004-ath10k.patch
+	patches/7.3/0005-ipts.patch
+	patches/7.3/0006-ithc.patch
+	patches/7.3/0007-surface-sam.patch
+	patches/7.3/0008-surface-sam-over-hid.patch
+	patches/7.3/0009-surface-button.patch
+	patches/7.3/0010-surface-typecover.patch
+	patches/7.3/0011-surface-shutdown.patch
+	patches/7.3/0012-surface-gpe.patch
+	patches/7.3/0013-cameras.patch
+	patches/7.3/0014-amd-gpio.patch
+	patches/7.3/0015-hid-surface.patch
+)
+_patch_sums=(
+	de66a958e61770cb328ff29b217f69948ed2b50691aee01f226eefd06ac6539e
+	f2b144580cf5b058ce4b1be6b31a5013b3cd621fe84144605eae50088bf54f41
+	91a69d245eba0da31310af5695b943b7833940c0d4524b2426b7a10220add779
+	d8b21f3a542265c90992bea1832d64cff3403b64c4462c47891f77d0ce40f6c3
+	ada723dba4de774a0c095fdf597e808c9018f4a290a03f10586ce2950bf5be93
+	39b0477dffffee8d83bedd597420bdec5c10329b8bd3c49251d82d3a2cd1b58f
+	9fbb0ccc3ff73bc72412eaed3c2f2370ba55ac0835648023f6f9571e8dad80f3
+	6dd826b0919a3503c9016fcf12f07d0259c7aef5953b6c56a4e0cd5fa0d51d44
+	e4f42ec53c08d232c82ebdba05ddd0d58bd1c1a45458693fcf4f1f8bf004052a
+	65f6f6fedb90a31b7a4e135f103248ed92f44d74a959617919ca1a23648c1751
+	9167da82ba76bc56fe59dfa329cd92821a7870692f8b0fc33349c3b14443ceb5
+	d05df8040547b62eec8e75993368054e4dd6dba7da82426b5ab1f86121862a39
+	8c3dda409b896e99ea3dfc64e70c3ad162993778a46c6d841bc0083893425290
+	c20048415dd0b2c5a0e8a43b1bdf7647808567233312c7beb901c08edabcdae3
+	1e6cba750c59ceb468364c8624b1c5b0f31417fe8f8d2d204604fe1581576c4a
+)
+_fragment_path=configs/surface-7.3.config
+_fragment_sum=0f81da33cc04ee29f01744d0c10ce3fc771703d67122620118a042ea20837e8f
+# END pin
+
+# Options of the fragment allowed not to hold after `make olddefconfig`,
+# each `CONFIG_X: why` (see kernel.sh); none.
+_unenforced=()
+
+_here=${startdir:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}
+# shellcheck source=packaging/hardware-kernels/kernel.sh
+. "$_here/../hardware-kernels/kernel.sh"
+
+# Each file of the patch set under a name of its own (PREFIX-file), read
+# from the pinned commit, never from a branch.
+_raw=${_patchset_url/github.com/raw.githubusercontent.com}/$_patchset_commit
+_patches=()
+source=("${_hk_sources[@]}")
+for _p in "${_patch_paths[@]}"; do
+	_patches+=("surface-${_p##*/}")
+	source+=("surface-${_p##*/}::$_raw/$_p")
+done
+_fragment=surface-fragment.config
+source+=("$_fragment::$_raw/$_fragment_path")
+sha256sums=("${_base_sums[@]}" "${_patch_sums[@]}" "$_fragment_sum")
+unset _p
