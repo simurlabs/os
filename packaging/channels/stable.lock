@@ -1,7 +1,11 @@
 # simurvan stable channel (ADR 0013). Written by the Promote workflow:
 # review it in its pull request; stable serves exactly these files.
-cut=2026-11-29T08:02:18Z
-soak_until=2026-12-06T08:02:18Z
-e82804d05f294944dc936b96bf37dc9df0d2e1184498f00dfc566dd0669e83d9  simurvan-0.0.1.r79.g89650ddc-1-x86_64.pkg.tar.zst
+cut=2026-12-07T13:42:38Z
+soak_until=2026-12-14T13:42:38Z
+adbaba5cf4154c0ad6017388f3df9354f1be381e55bf76aafd688d00577952ac  greetd-0.10.3-2.1-x86_64.pkg.tar.zst
+b4250af035cbc73f1dd2208f6b2ea53ef352c89c143dab85514d39635cbea8e5  hyprland-0.57.2-2.2-x86_64.pkg.tar.zst
+988f0d2176442fcdd77b5c933c3fd2cda1615d4a40d13a07272b2c82d0de2354  plymouth-26.134.222-3.1-x86_64.pkg.tar.zst
+26d45b18429fe1213c7d1a6394b28db05366510f467bed6704c4ce867fcd641d  quickshell-0.3.2-1.2-x86_64.pkg.tar.zst
+4acbcf1c4237af6762e519c7eca71d87fa8a8089431721b4059d3e12247a60bf  simurvan-0.0.1.r945.g9689e461-1-x86_64.pkg.tar.zst
 90850f3c5ad013e774c0f08fae5832866b11535c894a427a2bff2f263db7f372  simurvan-keyring-20261128-1-any.pkg.tar.zst
-3b9a128fb6bf40786b9d0f195e9e92263b4cb6a43d1d409a1812321862a70e19  simurvan-snapshot-2026.11.28-1-any.pkg.tar.zst
+a1d7e2f34c0f3efc7b25e5435923d26ec9fc20ad9ab34116361fe851b58d5008  simurvan-snapshot-2026.11.29-2-any.pkg.tar.zst
