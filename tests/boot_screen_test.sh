@@ -20,6 +20,22 @@ trap 'rm -rf -- "$tmp"' EXIT
 check "the theme draws the Simurgh" grep -q 'Image("simurgh.png")' "$PLY/simurvan.script"
 check "its images are the ones make-boot-art.py drew (boot-art.sha256)" \
     bash -c "cd '$ROOT' && grep -v '^#' packaging/art/boot-art.sha256 | sha256sum -c --strict --quiet"
+check "the Simurgh is drawn at each height the script lays it out at" python3 - "$PLY" <<'PY'
+import re, sys
+from PIL import Image
+d = sys.argv[1]
+script = open(d + "/simurvan.script").read()
+ladder = [int(h) for h in re.findall(r"LADDER\[\d+\] = (\d+);", script)]
+heights = (480, 600, 720, 768, 800, 864, 900, 960, 1024, 1050, 1080, 1200, 1280, 1440, 1600, 1800, 2000, 2160, 2400, 2880)
+want = sorted({int(h * 0.34) for h in heights})
+assert ladder == want, (ladder, want)
+assert f"LADDER_N = {len(ladder)};" in script
+for i, h in enumerate(ladder):
+    for name in (f"simurgh-{h}.png", f"gilt-{h}.png"):
+        assert f'"{name}"' in script, name
+        with Image.open(f"{d}/{name}") as im:
+            assert im.height == h, (name, im.size)
+PY
 check "every image of the theme has its sum" bash -c "
     diff <(cd '$ROOT' && ls system/usr/share/simurvan/boot/plymouth/*.png) \
          <(grep -v '^#' '$ROOT/packaging/art/boot-art.sha256' | awk '{print \$2}')"

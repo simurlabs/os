@@ -134,6 +134,17 @@ silences failures (`loglevel=0`, `systemd.show_status=false`).
   between the bird and the installer (13 to 18 s at 1920x1080).
   `simurvan-boot-screen.service` hands it to the console if nothing has
   within 120 s; a script= boot or another console hands it over at login.
+- The Simurgh is drawn from the SVG at the height it has on each common
+  screen (0.34 of 480 to 2880 pixels, twenty sizes, palette PNGs, about
+  0.6 MB in the initramfs): such a screen shows it at exactly its own
+  pixels, any other shrinks the next larger one by a few pixels; before,
+  one 720-pixel bitmap was resampled bilinearly at boot. The live
+  `plymouthd.conf` sets `DeviceScale=1`, so a HiDPI screen is laid out in
+  its own pixels too. The animation runs at 60 frames a second, stepped by
+  frame and held to Plymouth's clock (which comes 30 times a second); the
+  rise and the sheen ease with smootherstep; the halo's fall-off is
+  dithered. The installed system's `plymouthd.conf` keeps Plymouth's own
+  device scale for now (its passphrase prompt is drawn at one size).
 - `tests/e2e/bootframes-x86_64.sh` takes ten frames a second at 1024x768,
   1920x1080 and 2560x1600 and fails when the Simurgh first shows later
   than 10 s after power-on, when any frame after it is black, or when
