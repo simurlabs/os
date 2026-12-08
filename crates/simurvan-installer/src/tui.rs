@@ -2987,7 +2987,10 @@ mod tests {
         assert!(text.contains("turn Secure Boot off"), "{text}");
         // The failing disk by its name; its path stays off the screen.
         assert!(text.contains("\u{2715}  Disk"), "{text}");
-        assert!(text.contains("QEMU HARDDISK \u{00B7} 40 GB: the disk reports"), "{text}");
+        assert!(
+            text.contains("QEMU HARDDISK \u{00B7} 40 GB: the disk reports"),
+            "{text}"
+        );
         assert!(!text.contains("/dev/"), "{text}");
         let _ = a.key(key(KeyCode::Enter));
         assert_eq!(a.screen, Screen::Machine, "Secure Boot on stops here");
@@ -3094,7 +3097,11 @@ mod tests {
             .find(|&(_, c)| !c.is_whitespace())
             .map(|(i, _)| i)
             .expect("a continued line");
-        assert!(starts >= column, "wrapped to the edge:\n{}\n{next}", rows[first]);
+        assert!(
+            starts >= column,
+            "wrapped to the edge:\n{}\n{next}",
+            rows[first]
+        );
     }
 
     /// A card holds what it says and no more: below the last line the card
