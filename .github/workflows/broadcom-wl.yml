@@ -4,7 +4,7 @@ name: Broadcom wl
 # snapshot's kernels and on Linux 7.4, for Arch's broadcom-wl-dkms and for
 # Simurvan's (packaging/broadcom-wl-dkms: Arch's plus 024-linux704.patch).
 # On the snapshot's linux and linux-lts both must build and compile the same
-# source; on 7.4 Arch's must fail on the removed ndo_do_ioctl and Simurvan's
+# source (line numbers aside); on 7.4 Arch's must fail on the removed ndo_do_ioctl and Simurvan's
 # must build. A snapshot move runs it too, so a new kernel whose wl does not
 # build is seen in the pull request that brings it. Builds nothing that is
 # published.
@@ -47,8 +47,8 @@ jobs:
       # The snapshot's kernels and toolchain (ADR 0012): what machines build wl with.
       - run: bash packaging/use-snapshot.sh
       - run: |
-          bash tests/ci/net-retry.sh -- bash packaging/pacman-fetch.sh --needed base-devel dkms linux-headers linux-lts-headers zstd libarchive
-          pacman -S --noconfirm --needed base-devel dkms linux-headers linux-lts-headers zstd libarchive
+          bash tests/ci/net-retry.sh -- bash packaging/pacman-fetch.sh --needed base-devel dkms linux-headers linux-lts-headers zstd libarchive python
+          pacman -S --noconfirm --needed base-devel dkms linux-headers linux-lts-headers zstd libarchive python
       - name: Simurvan's broadcom-wl-dkms
         run: bash tests/ci/net-retry.sh -- bash packaging/build-packages.sh pkgs/simurvan --only broadcom-wl-dkms
       - name: Arch's broadcom-wl-dkms, from the snapshot

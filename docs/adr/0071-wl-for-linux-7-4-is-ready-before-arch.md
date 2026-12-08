@@ -65,7 +65,9 @@ ADR is about not needing it for long.
    the snapshot:
    - on the snapshot's `linux` and `linux-lts` headers, Arch's package and
      Simurvan's each build `wl` with `dkms build`, and the four C files as
-     kbuild preprocesses them are byte for byte the same for both;
+     kbuild preprocesses them are the same for both but for line numbers
+     (024 adds lines above code it leaves alone; only lines that carry
+     `__FILE__` with `__LINE__` may differ, and only in their numbers);
    - on Linux 7.4 (the pinned rc6 tarball, sha256 checked, configured
      with the snapshot `linux`'s `.config` and prepared for external
      modules), Arch's must fail, on `ndo_do_ioctl`, and Simurvan's must

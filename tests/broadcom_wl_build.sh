@@ -7,8 +7,9 @@
 #   tests/broadcom_wl_build.sh snapshot OUT ARCH_PKG OUR_PKG
 #       On every kernel whose headers are installed here (the snapshot's
 #       linux-headers and linux-lts-headers): both packages build wl, and
-#       the source the compiler sees (each .c preprocessed) is byte for
-#       byte the same, so on these kernels Simurvan's package is Arch's.
+#       the source the compiler sees (each .c preprocessed) is the same
+#       but for line numbers (024 adds lines above code it does not
+#       change), so on these kernels Simurvan's package is Arch's.
 #   tests/broadcom_wl_build.sh rc OUT ARCH_PKG OUR_PKG TARBALL SHA256
 #       Linux 7.4 (a release candidate's tarball, pinned by its sha256),
 #       configured as the snapshot's linux is (its .config, olddefconfig)
@@ -56,7 +57,9 @@ build() { # build TAG KERNEL
     if dkms build -m "$NAME" -v "$VER" -k "$k" --force >"$log" 2>&1; then
         # DKMS keeps a built module (compressed as the kernel wants) and
         # its make.log under the kernel's own directory.
-        cp -- "$(find "$tree/$k" -path '*/log/make.log' -print -quit)" "$OUT/make-$tag-$k.log"
+        local made
+        made=$(find "$tree/$k" -path '*/log/make.log' -print -quit)
+        cp -- "${made:-$log}" "$OUT/make-$tag-$k.log"
         ko=$(find "$tree/$k" -path '*/module/wl.ko*' -print -quit)
         [[ -n $ko ]] || { cat "$log"; die "DKMS said built, but kept no wl.ko for $k ($tag)"; }
         case $ko in
@@ -76,7 +79,8 @@ preprocess() { # preprocess TAG KERNEL
     local tag=$1 k=$2 d=/var/tmp/wl-pp f
     rm -rf -- "$d" && cp -a -- "/usr/src/$NAME-$VER" "$d"
     for f in src/shared/linux_osl src/wl/sys/wl_linux src/wl/sys/wl_iw src/wl/sys/wl_cfg80211_hybrid; do
-        KBUILD_NOPEDANTIC=1 make -s -C "/usr/lib/modules/$k/build" M="$d" "$f.i" >>"$OUT/pp-$tag-$k.log" 2>&1 ||
+        # wl_linux.c prints __DATE__ and __TIME__: one fixed moment for both.
+        SOURCE_DATE_EPOCH=0 KBUILD_NOPEDANTIC=1 make -s -C "/usr/lib/modules/$k/build" M="$d" "$f.i" >>"$OUT/pp-$tag-$k.log" 2>&1 ||
             { cat "$OUT/pp-$tag-$k.log"; die "cannot preprocess $f for $k ($tag)"; }
         mkdir -p -- "$OUT/pp-$tag-$k/$(dirname -- "$f")"
         cp -- "$d/$f.i" "$OUT/pp-$tag-$k/$f.i"
@@ -105,9 +109,37 @@ snapshot)
         done
     done
     for k in "${ks[@]}"; do
-        diff -r "$OUT/pp-arch-$k" "$OUT/pp-simurvan-$k" >"$OUT/pp-diff-$k.txt" ||
-            { head -n 60 "$OUT/pp-diff-$k.txt"; die "on $k the source Simurvan's package compiles differs from Arch's"; }
-        say "$k: the preprocessed source of Simurvan's package is byte for byte Arch's"
+        # 024 adds lines above code it leaves alone, so that code's line
+        # numbers move. Line markers and blank lines (which the
+        # preprocessor writes by line) are left out; then a line may differ
+        # only in its numbers, and only where a line number is: a line that
+        # names the source file (__FILE__ beside __LINE__: printk's index,
+        # WARN, BUG). Anything else that differs fails.
+        python3 - "$OUT/pp-arch-$k" "$OUT/pp-simurvan-$k" >"$OUT/pp-diff-$k.txt" <<'PY' ||
+import os, re, sys
+a_dir, b_dir = sys.argv[1:3]
+num = re.compile(r"[0-9]+")
+bad = moved = 0
+for root, _, files in os.walk(a_dir):
+    for f in sorted(files):
+        pa = os.path.join(root, f)
+        pb = os.path.join(b_dir, os.path.relpath(pa, a_dir))
+        code = lambda p: [l for l in open(p, errors="replace").read().split("\n") if l.strip() and not l.startswith("# ")]
+        la, lb = code(pa), code(pb)
+        if len(la) != len(lb):
+            print(f"{pb}: {len(lb)} lines, Arch's {len(la)}"); bad += 1; continue
+        for i, (x, y) in enumerate(zip(la, lb), 1):
+            if x == y:
+                continue
+            if num.sub("N", x) == num.sub("N", y) and '"src/' in x:
+                moved += 1; continue
+            bad += 1
+            print(f"{pb}:{i}: differs beyond line numbers\n< {x[:400]}\n> {y[:400]}")
+print(f"lines that differ only in their line number: {moved}; other differences: {bad}")
+sys.exit(1 if bad else 0)
+PY
+            { head -c 6000 "$OUT/pp-diff-$k.txt"; die "on $k the source Simurvan's package compiles differs from Arch's"; }
+        say "$k: the preprocessed source of Simurvan's package is Arch's but for line numbers ($(tail -n1 "$OUT/pp-diff-$k.txt"))"
         if cmp -s "$OUT/wl-arch-$k.ko" "$OUT/wl-simurvan-$k.ko"; then
             say "$k: wl.ko is byte for byte the same"
         else
@@ -153,7 +185,7 @@ rc)
     if build arch "$k"; then
         die "Arch's broadcom-wl-dkms builds on $k: the failure 024-linux704.patch fixes is not there (is this check out of date?)"
     fi
-    grep -q "has no member named 'ndo_do_ioctl'" "$OUT/make-arch-$k.log" ||
+    grep -qE "has no member named .ndo_do_ioctl." "$OUT/make-arch-$k.log" ||
         { tail -n 40 "$OUT/make-arch-$k.log"; die "Arch's package fails on $k, but not on ndo_do_ioctl"; }
     say "before: Arch's broadcom-wl-dkms does not build on $k ($(grep -c 'error:' "$OUT/make-arch-$k.log") errors, the first:)"
     grep -m1 'error:' "$OUT/make-arch-$k.log" | tee -a "$OUT/summary.txt"
