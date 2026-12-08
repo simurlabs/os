@@ -464,6 +464,11 @@ check "  ... refuses to run with nowhere to write" test $? != 0
 # arguments, checks the claimed functions are served, and plays the guest
 # by $work/play: "good" sends the good results above, "dead" nothing (a VM
 # that never came up), "install-fails" the live facts and a failed install.
+# Its device list goes on past vfio-user-pci for more than a pipe holds,
+# so a runner that stops reading at the name it wants (`grep -q` under
+# pipefail) ends it with SIGPIPE on every run; with a two-line list that
+# happened on about one check in seventeen, whenever grep was done before
+# QEMU, as it can be with any QEMU still writing.
 mkdir -p "$work/bin" "$work/fw"
 : >"$work/fw/OVMF_CODE.fd"
 : >"$work/fw/OVMF_VARS.fd"
@@ -474,6 +479,7 @@ w=$HW_TEST_WORK
 if [[ $1 == -device && $2 == help ]]; then
     [[ -e $w/no-vfio-user ]] || echo 'name "vfio-user-pci", bus PCI'
     echo 'name "virtio-net-pci", bus PCI'
+    printf 'name "stand-in-%d", bus PCI\n' {1..40000}
     exit 0
 fi
 [[ $1 == --version ]] && { echo "QEMU emulator version 8.2.2 (stand-in)"; exit 0; }

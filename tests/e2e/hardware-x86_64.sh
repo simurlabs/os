@@ -57,7 +57,11 @@ WORK=$(realpath -- "$WORK")
 python3 "$HW/machine.py" check "$MACHINE" >/dev/null || die "$MACHINE is not a valid machine file"
 name=$(basename -- "$MACHINE" .toml)
 
-"$QEMU" -device help 2>/dev/null | grep -q '"vfio-user-pci"' ||
+# The device list is read whole before it is searched: `QEMU | grep -q`
+# under pipefail fails when grep stops at the name while QEMU still writes
+# (SIGPIPE, status 141), and a QEMU that has the device is refused.
+devices=$("$QEMU" -device help 2>/dev/null) || devices=''
+grep -qF '"vfio-user-pci"' <<<"$devices" ||
     die "$("$QEMU" --version | head -n1) has no vfio-user-pci device (QEMU 10.1 or later has it)"
 # OVMF_CODE (and OVMF_VARS) name the firmware where the usual paths do not.
 code=${OVMF_CODE:-}
