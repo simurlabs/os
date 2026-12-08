@@ -64,6 +64,9 @@ jobs:
       # own serial-log and server helpers.
       - run: bash tests/live_script_test.sh
       - run: bash tests/repo_hygiene_test.sh
+      # The one-byte change the signed repository test makes before pacman
+      # must refuse it really changes the file (tests/tamper.sh).
+      - run: bash tests/tamper_test.sh
       # NVIDIA's 580 legacy driver recipes (ADR 0042 H2b), short of makepkg.
       - run: bash tests/nvidia_580xx_test.sh
       # The drivers that wait for the first boot with a network (ADR 0045):
