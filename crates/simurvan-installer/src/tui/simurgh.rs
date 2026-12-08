@@ -78,6 +78,10 @@ impl Simurgh {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its fixture cannot be made"
+    )]
     use super::*;
 
     #[test]
@@ -105,7 +109,7 @@ mod tests {
         };
         assert_eq!(text(0), text(40), "the shape never changes");
         assert_ne!(colours(10), colours(40), "the light moves");
-        let none: String = s.lines(80, 0, 0).iter().map(|l| l.to_string()).collect();
+        let none: String = s.lines(80, 0, 0).iter().map(ToString::to_string).collect();
         assert!(none.trim().is_empty(), "not drawn in yet");
     }
 }

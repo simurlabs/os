@@ -696,9 +696,9 @@ fn summary(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize) {
 }
 
 /// The question over the summary, before anything is written.
-fn are_you_sure(f: &mut ratatui::Frame, app: &App, p: &Plan, over: Rect, focus: usize) {
-    let disk = disk_map::title(&p.disk);
-    let mut lines = if p.erases() {
+fn are_you_sure(frame: &mut ratatui::Frame, app: &App, plan: &Plan, over: Rect, focus: usize) {
+    let disk = disk_map::title(&plan.disk);
+    let mut lines = if plan.erases() {
         vec![
             Line::styled(format!("Erase {disk} and install Simurvan?"), fg(LINEN)),
             text("Everything on it is lost. This cannot be undone."),
@@ -713,33 +713,33 @@ fn are_you_sure(f: &mut ratatui::Frame, app: &App, p: &Plan, over: Rect, focus: 
         ]
     };
     lines.push(blank());
-    let erase = if p.erases() {
+    let erase = if plan.erases() {
         "Erase and install"
     } else {
         "Install"
     };
-    lines.push(buttons("Go back", erase, focus, p.erases()));
-    if let Some(e) = &app.error {
+    lines.push(buttons("Go back", erase, focus, plan.erases()));
+    if let Some(error) = &app.error {
         lines.push(blank());
-        lines.push(Line::styled(printable(e), fg(AMBER)));
+        lines.push(Line::styled(printable(error), fg(AMBER)));
     }
-    let w = over.width.min(74);
-    let h = u16::try_from(lines.len())
+    let width = over.width.min(74);
+    let height = u16::try_from(lines.len())
         .unwrap_or(8)
         .saturating_add(4)
         .min(over.height);
-    let r = Rect {
-        x: over.x + (over.width - w) / 2,
-        y: over.y + over.height.saturating_sub(h) / 2,
-        width: w,
-        height: h,
+    let area = Rect {
+        x: over.x + (over.width - width) / 2,
+        y: over.y + over.height.saturating_sub(height) / 2,
+        width,
+        height,
     };
-    f.render_widget(Clear, r);
-    f.render_widget(
+    frame.render_widget(Clear, area);
+    frame.render_widget(
         Paragraph::new(lines)
             .block(card("Are you sure?"))
             .wrap(Wrap { trim: false }),
-        r,
+        area,
     );
 }
 
@@ -1183,47 +1183,15 @@ fn title(app: &App) -> &'static str {
     }
 }
 
-/// Draw the current screen.
-pub fn draw(f: &mut ratatui::Frame, app: &App) {
-    let area = f.area();
-    f.render_widget(Block::default().style(Style::default().bg(NIGHT)), area);
-    let [_, body, _, foot] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(5),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(area);
-    f.render_widget(
-        Paragraph::new(footer(app)).style(Style::default().bg(NIGHT)),
-        foot,
-    );
-    let steps_shown = !matches!(app.screen, Screen::Rescue | Screen::Wifi);
-    let outer = centre(body, CARD_W + RAIL_W);
-    let rail_on = steps_shown && outer.width >= CARD_W + RAIL_W && body.height >= RAIL_MIN_H;
-    let mut inner = if rail_on {
-        Rect {
-            x: outer.x + RAIL_W,
-            width: outer.width - RAIL_W,
-            ..outer
-        }
-    } else {
-        centre(body, CARD_W)
-    };
-    if steps_shown && !rail_on {
-        let [line, _, rest] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Min(3),
-        ])
-        .areas(inner);
-        f.render_widget(Paragraph::new(stepper(app, line.width)), line);
-        inner = rest;
-    }
-    let room = usize::from(inner.width.saturating_sub(8));
-    let list_h = usize::from(inner.height.saturating_sub(12)).clamp(3, 14);
+/// What the current screen says inside its card, `room` columns wide.
+fn screen_lines(
+    app: &App,
+    room: usize,
+    list_h: usize,
+    height: u16,
+    failed: bool,
+) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
-    let failed = app.screen == Screen::Done && matches!(app.outcome, Some(Err(_)));
     match app.screen {
         Screen::Welcome => welcome(app, &mut lines),
         Screen::Keyboard => {
@@ -1264,7 +1232,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
         }
         Screen::Installing => installing(app, &mut lines, room),
         Screen::Done if failed => installing(app, &mut lines, room),
-        Screen::Done => done(app, &mut lines, inner.height),
+        Screen::Done => done(app, &mut lines, height),
         Screen::Rescue => repair(app, &mut lines, list_h),
         Screen::Wifi => wifi(app, &mut lines, list_h),
     }
@@ -1275,40 +1243,86 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
             fg(if failed { CLAY } else { AMBER }),
         ));
     }
+    lines
+}
+
+/// The Simurgh above the card on *Welcome*, *Installing* and *Done*, when
+/// it fits beside the `need` rows the card takes. Returns where the card
+/// goes below it, or `None` when no bird fits.
+fn simurgh_above(f: &mut ratatui::Frame, app: &App, inner: Rect, need: u16) -> Option<Rect> {
+    let spare = inner.height.saturating_sub(need).saturating_sub(1);
+    let bird = if app.screen == Screen::Installing {
+        Simurgh::fitting(inner.width.min(36), spare.min(18))
+    } else {
+        Simurgh::fitting(inner.width, spare)
+    }?;
+    let [top, _, rest] = Layout::vertical([
+        Constraint::Length(bird.height()),
+        Constraint::Length(1),
+        Constraint::Min(3),
+    ])
+    .areas(inner);
+    let shown = if app.screen == Screen::Done && !app.anim_over() {
+        app.anim * usize::from(bird.width()) * 3 / (ANIM_FRAMES * 2)
+    } else {
+        usize::MAX
+    };
+    f.render_widget(Paragraph::new(bird.lines(top.width, app.tick, shown)), top);
+    Some(rest)
+}
+
+/// Draw the current screen.
+pub fn draw(f: &mut ratatui::Frame, app: &App) {
+    let area = f.area();
+    f.render_widget(Block::default().style(Style::default().bg(NIGHT)), area);
+    let [_, body, _, foot] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(5),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+    f.render_widget(
+        Paragraph::new(footer(app)).style(Style::default().bg(NIGHT)),
+        foot,
+    );
+    let steps_shown = !matches!(app.screen, Screen::Rescue | Screen::Wifi);
+    let outer = centre(body, CARD_W + RAIL_W);
+    let rail_on = steps_shown && outer.width >= CARD_W + RAIL_W && body.height >= RAIL_MIN_H;
+    let mut inner = if rail_on {
+        Rect {
+            x: outer.x + RAIL_W,
+            width: outer.width - RAIL_W,
+            ..outer
+        }
+    } else {
+        centre(body, CARD_W)
+    };
+    if steps_shown && !rail_on {
+        let [line, _, rest] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(3),
+        ])
+        .areas(inner);
+        f.render_widget(Paragraph::new(stepper(app, line.width)), line);
+        inner = rest;
+    }
+    let room = usize::from(inner.width.saturating_sub(8));
+    let list_h = usize::from(inner.height.saturating_sub(12)).clamp(3, 14);
+    let failed = app.screen == Screen::Done && matches!(app.outcome, Some(Err(_)));
+    let lines = screen_lines(app, room, list_h, inner.height, failed);
     // The Simurgh above the card where it belongs and has the room.
     let need = rows_of(&lines, inner.width.saturating_sub(8)).saturating_add(4);
     let hero = matches!(app.screen, Screen::Welcome | Screen::Installing)
         || (app.screen == Screen::Done && !failed);
     let show_log =
         (app.screen == Screen::Installing && app.details) || (failed && !app.log.is_empty());
-    let mut card_area = inner;
-    if hero && !show_log {
-        let spare = inner.height.saturating_sub(need).saturating_sub(1);
-        let small = app.screen == Screen::Installing;
-        let bird = if small {
-            Simurgh::fitting(inner.width.min(36), spare.min(18))
-        } else {
-            Simurgh::fitting(inner.width, spare)
-        };
-        if let Some(s) = bird {
-            let [top, _, rest] = Layout::vertical([
-                Constraint::Length(s.height()),
-                Constraint::Length(1),
-                Constraint::Min(3),
-            ])
-            .areas(inner);
-            let shown = if app.screen == Screen::Done && !app.anim_over() {
-                app.anim * usize::from(s.width()) * 3 / (ANIM_FRAMES * 2)
-            } else {
-                usize::MAX
-            };
-            f.render_widget(Paragraph::new(s.lines(top.width, app.tick, shown)), top);
-            card_area = Rect {
-                height: rest.height.min(need),
-                ..rest
-            };
-        }
-    }
+    let mut card_area = if hero && !show_log {
+        simurgh_above(f, app, inner, need).unwrap_or(inner)
+    } else {
+        inner
+    };
     // A card ends below what it says; the screen around it stays night.
     if !show_log {
         card_area.height = card_area.height.min(need);

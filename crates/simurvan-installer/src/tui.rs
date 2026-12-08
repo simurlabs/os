@@ -2355,6 +2355,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines, reason = "the whole flow, screen by screen")]
     fn the_whole_flow_is_lists_and_a_few_typed_fields() {
         let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
