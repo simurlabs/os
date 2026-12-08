@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Broadcom `wl` for Linux 7.4, ready and tested, not yet given to machines; ADR 0071)
+- Linux 7.4 removed `ndo_do_ioctl` and changed cfg80211's key callbacks, so Arch's `broadcom-wl-dkms` 6.30.223.271-50 no longer builds `wl` there (Debian bug #1155588). `packaging/broadcom-wl-dkms` is Arch's recipe unchanged plus `024-linux704.patch`, Joan Bruguera Micó's patch from `broadcom-wl-linux-mainline` that Debian took as `48-linux74.patch` (broadcom-sta 6.30.223.271-33); every line of it is under a 7.4 version test, so older kernels compile Arch's source. `pkgrel` 50.1; `build-packages.sh --only broadcom-wl-dkms` builds it.
+- Nothing a machine runs changes: it is published nowhere and the `broadcom-wl` row still installs Arch's package. ADR 0069's hold-back stays the safety net: a 7.4 kernel whose `wl` does not build waits alone. How (and whether) to give it to `wl` machines through `[simurvan-nonfree]` is an open question for Saman in ADR 0071.
+- Tests: `tests/broadcom_wl_test.sh` (CI's Shell job) holds the recipe to Arch's files and b2sums, the patch to its 7.4 guards, and that nothing publishes or installs it. The new *Broadcom wl* workflow (`tests/broadcom_wl_build.sh`) builds `wl` with DKMS from Arch's package and from Simurvan's on the snapshot's `linux` and `linux-lts` (both build; the preprocessed source is byte for byte the same) and on Linux 7.4-rc6 configured as the snapshot's `linux` (Arch's fails on `ndo_do_ioctl`, Simurvan's builds).
+
 ### Fixed (a console that failed during the install stopped it in the middle of a step; audit CR-22)
 - A draw, poll or read error on the installer's console (a hung-up or unplugged console, `EIO`) ended the interface, and the process's exit took the install thread with it: a partition table written, the packages half in, the disk left unlocked. The interface now ends in `leave`, which lets a running install run to its end, its every step in `/run/simurvan/install.log` as always, and the error says the console failed and how the install ended. A finished install still does not reboot on its own after such an error.
 - Tests: `tui::tests::a_console_error_during_the_install_lets_it_run_to_its_end` (fails with "left before the install ended" when `leave` does not wait) and `leaving_without_an_install_returns_at_once`.

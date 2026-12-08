@@ -1,0 +1,109 @@
+name: Broadcom wl
+
+# ADR 0071: Broadcom's wl built by DKMS, as a machine builds it, on the
+# snapshot's kernels and on Linux 7.4, for Arch's broadcom-wl-dkms and for
+# Simurvan's (packaging/broadcom-wl-dkms: Arch's plus 024-linux704.patch).
+# On the snapshot's linux and linux-lts both must build and compile the same
+# source; on 7.4 Arch's must fail on the removed ndo_do_ioctl and Simurvan's
+# must build. A snapshot move runs it too, so a new kernel whose wl does not
+# build is seen in the pull request that brings it. Builds nothing that is
+# published.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packaging/broadcom-wl-dkms/**
+      - packaging/build-packages.sh
+      - packaging/snapshot.conf
+      - packaging/use-snapshot.sh
+      - tests/broadcom_wl_build.sh
+      - tests/broadcom_wl_test.sh
+      - .github/workflows/broadcom-wl.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: broadcom-wl-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Linux 7.4's newest release candidate, pinned: the tarball git.kernel.org
+  # serves for the tag (sha256 of the file downloaded 2026-12-08). A pinned
+  # file does not move under the check; raise it by hand (and to 7.4 once
+  # it is out).
+  LINUX_RC_URL: https://git.kernel.org/torvalds/t/linux-7.4-rc6.tar.gz
+  LINUX_RC_SHA256: 82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825
+
+jobs:
+  snapshot:
+    name: wl on the snapshot's linux and linux-lts (Arch's and Simurvan's)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: archlinux:latest
+    steps:
+      - run: pacman -Sy --noconfirm --needed git
+      - uses: actions/checkout@v4
+      # The snapshot's kernels and toolchain (ADR 0012): what machines build wl with.
+      - run: bash packaging/use-snapshot.sh
+      - run: |
+          bash tests/ci/net-retry.sh -- bash packaging/pacman-fetch.sh --needed base-devel dkms linux-headers linux-lts-headers zstd libarchive
+          pacman -S --noconfirm --needed base-devel dkms linux-headers linux-lts-headers zstd libarchive
+      - name: Simurvan's broadcom-wl-dkms
+        run: bash tests/ci/net-retry.sh -- bash packaging/build-packages.sh pkgs/simurvan --only broadcom-wl-dkms
+      - name: Arch's broadcom-wl-dkms, from the snapshot
+        run: |
+          set -eu
+          bash tests/ci/net-retry.sh -- bash packaging/pacman-fetch.sh broadcom-wl-dkms
+          mkdir -p pkgs/arch
+          cp /var/cache/pacman/pkg/broadcom-wl-dkms-6.30.223.271-50-x86_64.pkg.tar.zst pkgs/arch/
+      - name: Build wl with DKMS on every kernel, and compare
+        run: bash tests/broadcom_wl_build.sh snapshot logs/snapshot pkgs/arch/*.pkg.tar.zst pkgs/simurvan/broadcom-wl-dkms-*.pkg.tar.zst
+      - if: always()
+        run: cat logs/snapshot/summary.txt 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: broadcom-wl-packages
+          path: pkgs/
+          retention-days: 7
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: broadcom-wl-snapshot-logs
+          path: logs/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  linux-7-4:
+    name: wl on Linux 7.4 (Arch's fails, Simurvan's builds)
+    needs: snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: archlinux:latest
+    steps:
+      - run: pacman -Sy --noconfirm --needed git
+      - uses: actions/checkout@v4
+      # The snapshot's toolchain and its linux's configuration, given to 7.4.
+      - run: bash packaging/use-snapshot.sh
+      - run: |
+          bash tests/ci/net-retry.sh -- bash packaging/pacman-fetch.sh --needed base-devel dkms linux-headers bc cpio perl libelf openssl python xz zstd flex bison libarchive
+          pacman -S --noconfirm --needed base-devel dkms linux-headers bc cpio perl libelf openssl python xz zstd flex bison libarchive
+      - uses: actions/download-artifact@v4
+        with:
+          name: broadcom-wl-packages
+          path: pkgs
+      - name: Linux 7.4, the pinned release candidate
+        run: bash tests/ci/net-retry.sh -- curl -fsSL --retry 3 -o linux-rc.tar.gz "$LINUX_RC_URL"
+      - name: Build wl with DKMS on 7.4, before and after the patch
+        run: bash tests/broadcom_wl_build.sh rc logs/rc pkgs/arch/*.pkg.tar.zst pkgs/simurvan/broadcom-wl-dkms-*.pkg.tar.zst linux-rc.tar.gz "$LINUX_RC_SHA256"
+      - if: always()
+        run: cat logs/rc/summary.txt 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: broadcom-wl-linux-7.4-logs
+          path: |
+            logs/
+            !logs/**/*.ko
+          retention-days: 14
+          if-no-files-found: ignore
