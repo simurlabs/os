@@ -2197,6 +2197,7 @@ mod tests {
         clippy::expect_used,
         reason = "a test fails loudly when its temp dir or fixture cannot be made"
     )]
+    use super::theme as view_theme;
     use super::view::{STEPPER, stepper, stepper_at};
     use super::*;
     use crossterm::event::KeyEventState;
@@ -3124,6 +3125,66 @@ mod tests {
             .rposition(|r| r.contains('\u{2570}'))
             .expect("the card's bottom edge");
         assert!(bottom <= last + 2, "{last} {bottom}\n{text}");
+    }
+
+    /// The cells of a screen as drawn, for tests that read colours.
+    fn cells(app: &App, w: u16, h: u16) -> ratatui::buffer::Buffer {
+        let mut t = Terminal::new(ratatui::backend::TestBackend::new(w, h)).expect("terminal");
+        t.draw(|f| draw(f, app)).expect("draw");
+        t.backend().buffer().clone()
+    }
+
+    /// The Linux console paints a background only from its first eight
+    /// slots: asked for slot 8 or above it paints that slot less eight.
+    /// So every background the installer draws is one of slots 0 to 7, or
+    /// the card turns to night and an unfocused button to turquoise, which
+    /// reads as the one chosen.
+    #[test]
+    fn every_background_is_a_slot_the_console_can_paint() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.hardware = sample_report();
+        a.ways = vec![Install::Disk];
+        a.you = [
+            "Saman Shirdel".into(),
+            "saman".into(),
+            "secret".into(),
+            "secret".into(),
+            "simurvan".into(),
+        ];
+        let mut shown = Vec::new();
+        for s in [
+            Screen::Welcome,
+            Screen::Keyboard,
+            Screen::Machine,
+            Screen::Disk,
+            Screen::How,
+            Screen::You,
+            Screen::Region,
+            Screen::Summary,
+            Screen::Installing,
+            Screen::Done,
+        ] {
+            a.screen = s;
+            shown.push((format!("{s:?}"), cells(&a, 160, 50)));
+        }
+        a.plan = Plan::new(&a.disks, a.answers()).ok();
+        assert!(a.plan.is_some(), "a plan for the summary");
+        a.screen = Screen::Summary;
+        shown.push(("Summary".into(), cells(&a, 160, 50)));
+        a.sure = Some(0);
+        shown.push(("Are you sure?".into(), cells(&a, 160, 50)));
+        for (name, buf) in shown {
+            for cell in buf.content() {
+                if let ratatui::style::Color::Indexed(n) = cell.bg {
+                    assert!(
+                        n < 8,
+                        "{name}: background slot {n} under {:?}",
+                        cell.symbol()
+                    );
+                }
+            }
+        }
     }
 
     #[test]
