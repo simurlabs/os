@@ -1,0 +1,15 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,0B987A91-281D-4298-AE19-E01DFA01D06D,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,0B987A91-281D-4298-AE19-E01DFA01D06D,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\P+q6E616D65\E2E: gles2, stage 2; GPU: simple-framebuffer
+E2E: PASS this boot has nomodeset
+E2E: PASS bochs-drm stayed off: simpledrm (GPU: simple-framebuffer)
+E2E: PASS the greeter's layer is on the screen (the login screen is on the screen (2 s after Hyprland started))
+E2E: PASS the test switch is not for the firmware's framebuffer
+E2E: E2E-SHOT greeter-gles
+E2E: E2E-GREETER-READY
+E2E: PASS the password logs in; the island and the rail are on the screen
+E2E: E2E-SHOT desktop-gles
+E2E: PASS doctor: [warn] graphics       the GPU's driver is kept off the display (nomodeset): the GPU has no OpenGL ES 3.0, which the desktop needs when the login screen failed (GPU: bochs-drm 0x1234); the firmware's framebuffer shows the desktop, drawn by the CPU
+E2E: RENDERER gles2: llvmpipe (LLVM 23.1.5, 256 bits) (OpenGL ES 3.2 Mesa 26.3.1-arch1.3)
+E2E: PASS Mesa's renderer on the firmware's framebuffer: llvmpipe (LLVM 23.1.5, 256 bits) (OpenGL ES 3.2 Mesa 26.3.1-arch1.3)
+E2E: E2E-RESULT PASS
