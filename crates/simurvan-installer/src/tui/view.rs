@@ -945,11 +945,6 @@ fn wifi(app: &App, lines: &mut Vec<Line<'static>>, list_h: usize) {
     }
     let start = w.sel.saturating_sub(list_h.saturating_sub(1));
     for (i, n) in w.nets.iter().enumerate().skip(start).take(list_h) {
-        let bars = format!(
-            "{}{}",
-            "\u{2588}".repeat(n.bars()),
-            "\u{2591}".repeat(4 - n.bars())
-        );
         let lock = match n.kind.as_str() {
             "open" => "open",
             "psk" => "passphrase",
@@ -962,11 +957,19 @@ fn wifi(app: &App, lines: &mut Vec<Line<'static>>, list_h: usize) {
         } else {
             ""
         };
-        lines.push(choice(
-            &format!("{bars}  {:<32} {lock}{state}", n.name),
-            i == w.sel,
-            true,
-        ));
+        let sel = i == w.sel;
+        let mut row = choice(&format!("{:<32} {lock}{state}", n.name), sel, true);
+        // The signal as four thin bars, the lit ones in saffron.
+        let on_row = |st: Style| if sel { st.bg(VEIL) } else { st };
+        let bars = (0..4).map(|b| {
+            let lit = b < n.bars();
+            Span::styled("\u{258C}", on_row(fg(if lit { SAFFRON } else { HAIRLINE })))
+        });
+        row.spans.splice(
+            1..1,
+            bars.chain([Span::styled("  ", on_row(Style::default()))]),
+        );
+        lines.push(row);
     }
     if let (Some(t), Some(n)) = (&w.typing, w.nets.get(w.sel)) {
         lines.push(blank());

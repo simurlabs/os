@@ -3219,6 +3219,38 @@ mod tests {
         assert!(written.contains("[1234:1111]"), "{written}");
     }
 
+    /// A network's signal is four thin bars, the lit ones in saffron: not a
+    /// slab of full blocks in the row's text colour.
+    #[test]
+    fn wifi_signal_is_lit_bars_not_a_slab() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.wifi = Some(WifiState {
+            station: Some("wlan0".into()),
+            nets: vec![wifi::Net {
+                path: "/net/1".into(),
+                name: "Simurvan-AP".into(),
+                kind: "psk".into(),
+                dbm: -70,
+                connected: false,
+                known: false,
+            }],
+            ..WifiState::default()
+        });
+        a.screen = Screen::Wifi;
+        let buf = cells(&a, 120, 40);
+        let text = render_text(&a, 120, 40);
+        assert!(!text.contains('\u{2588}'), "{text}");
+        let lit: Vec<_> = buf
+            .content()
+            .iter()
+            .filter(|c| c.symbol() == "\u{258C}")
+            .map(|c| c.fg)
+            .collect();
+        assert_eq!(lit.len(), 4, "{text}");
+        assert_eq!(lit.iter().filter(|c| **c == view_theme::SAFFRON).count(), 2);
+    }
+
     #[test]
     fn every_screen_draws_at_console_sizes() {
         let t = tempfile::tempdir().expect("temp dir");
