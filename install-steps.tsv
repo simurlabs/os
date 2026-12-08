@@ -1,0 +1,12 @@
+1	Use Simurvan's snapshot of Arch	0.0
+2	Prepare the disk	1.8
+3	Partition	1.1
+4	Make the file systems	0.1
+5	Btrfs subvolumes	0.0
+6	Get the base system	0.6
+7	Install the base system	24.9
+8	Configure the system	1.3
+9	Create the user	0.2
+10	Add Simurvan	15.9
+11	Install Limine	1.4
+12	Check the new system	1.5
