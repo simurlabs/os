@@ -49,7 +49,7 @@ say "Checking the download servers..."
 if ! report=$(/usr/local/lib/simurvan/netcheck "$list"); then
     printf '%s\n' "$report"
     rm -f -- "$list"
-    die "this ISO downloads the system, and no Arch snapshot server answers (what to do is above)"
+    die "this ISO downloads the system, and none of Simurvan's package servers answers (what to do is above)"
 fi
 printf '%s\n' "$report"
 rm -f -- "$list"

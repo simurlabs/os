@@ -251,7 +251,7 @@ impl Plan {
             }
         });
         out.extend([
-            "Install Arch Linux as of Simurvan's snapshot day, then Simurvan".into(),
+            "Install Simurvan from its packages as of its snapshot day".into(),
             "Install the Limine boot loader with a fallback to the previous kernel".into(),
             if a.fullname.is_empty() {
                 format!("Create the user {} (administrator, with sudo)", a.username)
@@ -384,6 +384,19 @@ mod tests {
             assert!(p.clone().confirm(typed).is_err(), "{typed:?}");
         }
         assert!(p.confirm("/dev/vda").is_ok());
+    }
+
+    /// Simurvan's installer speaks as Simurvan: no step or plan line it
+    /// shows names Arch.
+    #[test]
+    fn nothing_the_installer_shows_names_arch() {
+        let p = Plan::new(&[disk()], answers()).expect("fixture plan");
+        for line in p.actions().iter().chain(p.warnings().iter()) {
+            assert!(!line.contains("Arch"), "{line}");
+        }
+        for step in crate::steps::STEPS {
+            assert!(!step.contains("Arch"), "{step}");
+        }
     }
 
     #[test]

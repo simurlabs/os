@@ -39,7 +39,7 @@ impl Default for Env {
 
 /// The steps, in order, as the interface lists them.
 pub const STEPS: [&str; 12] = [
-    "Use Simurvan's snapshot of Arch",
+    "Use Simurvan's package snapshot",
     "Prepare the disk",
     "Partition",
     "Make the file systems",
