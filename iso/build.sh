@@ -87,6 +87,9 @@ mkdir -p -- "$WORK"
 P="$WORK/profile"
 cp -r /usr/share/archiso/configs/releng "$P"
 cp -rT "$ROOT/iso/profile/airootfs" "$P/airootfs"
+# releng's helper opens Arch's installation guide; Simurvan's ISO names no
+# other system (ADR 0070). profiledef.sh lists it no more.
+rm -f -- "$P/airootfs/usr/local/bin/Installation_guide"
 # systemd 261/262 pulls in systemd-loop@ for a hybrid ISO booted as a CD
 # (sector size 2048 against the GPT's 512) and the unit fails, since
 # systemd-dissect --attach wants a root partition the ISO does not have:
