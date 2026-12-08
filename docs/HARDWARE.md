@@ -51,11 +51,52 @@ nvidia-open 620.73.04.
 | Framework, ASUS ROG/TUF | `framework-system`, `asusctl` | matched |
 | Dell laptops | `libsmbios` (`smbios-battery-ctl`, `smbios-thermal-ctl`) (ADR 0047) | matched |
 | Lenovo, HP and other makers' laptops | the kernel's platform drivers (`thinkpad_acpi`, `ideapad-laptop`, `hp-wmi`, ...): charge limits where the firmware has them, power profiles through `power-profiles-daemon`; Arch has no maker's tool for them | kernel only |
-| Microsoft Surface touch and pen, Apple T2 Macs | a note: not supported yet (both need a kernel Simurvan does not build, ADR 0047) | matched |
+| Microsoft Surface touch and pen, Apple T2 Macs | a note: not supported yet (both need a kernel Simurvan does not build, ADR 0047); `simurvan doctor` warns with the note and what works instead (ADR 0068) | matched; held by the hardware harness |
 | Fingerprint readers | not handled yet (needs PAM in the login screen, `sudo` and the lock screen) | not supported |
 | Intel low-power mode daemon (`intel-lpmd`) | not installed: off by default in its own configuration | not supported |
 | Snapdragon X laptops | aarch64 kernel; not covered by the coverage data | not supported |
 | Data-centre accelerators (Instinct, Gaudi, Cloud AI 100, Crescent Island) | nothing | not supported |
+
+## The hardware harness: the picks proved on a VM that claims the machine (ADR 0068)
+
+Each pull request that the ISO E2E runs on also runs the hardware harness
+(`tests/e2e/hardware-x86_64.sh`, one CI job per machine): a QEMU VM given
+one real machine's identity, from the machine's file in
+`tests/e2e/hardware/machines/`, installed from the pull request's ISO and
+booted once from its disk. Every claimed value comes from a named real
+machine (the file's `sources`):
+
+- **DMI**: the system and board strings, by QEMU's `-smbios` types 1 and 2;
+- **the CPU**: vendor, family, model, stepping and name (CPUID), and no
+  hypervisor flag;
+- **PCI functions**: the vendor, device, class and subsystem ids, served
+  over vfio-user by the harness's own `fakepci.py`, with nothing behind
+  them (no memory, no interrupt);
+- **ACPI hardware ids** and **a battery**, by an extra ACPI table.
+
+It asserts what Simurvan decided, on the live ISO and on the installed
+system: the rows of `hardware-plan.json` with their `because` lines, the
+packages installed or left for the first boot with a network, the rows'
+services, the boot's own check finding nothing new, and `simurvan doctor`'s
+hardware check word for word. The same files are held to the table and to
+doctor by `cargo test` (`crates/simurvan-doctor/tests/hardware_harness.rs`)
+before any VM runs.
+
+What it never proves: that a driver drives the device. No device is behind
+a claimed id, and under KVM the CPU's identity is claimed, not its
+silicon. A machine the harness passes stays **matched**; only a hardware
+report from the real machine makes it **verified**.
+
+| Machine (file) | What it holds |
+|---|---|
+| QEMU q35, nothing claimed (`qemu-q35`) | the control: no row fires, doctor says the base set is all it needs |
+| Apple MacBook Pro 16-inch 2019 (`apple-macbookpro16-1`) | `intel-microcode`, `intel-thermald`, `apple-t2` by its T2's two PCI functions; doctor warns that the internal keyboard, trackpad and sound do not work, and what works instead |
+| Microsoft Surface Pro 6 (`microsoft-surface-pro-6`) | `intel-microcode`, `intel-thermald`, `marvell-wifi` left for the first boot with a network (the VM's installed system has none), `microsoft-surface` by DMI; its ACPI `MSHW0084` claimed; doctor warns that the firmware waits for a network |
+
+A new machine is a new file: `python3 tests/e2e/hardware/machine.py check
+FILE` says what is wrong with it, `cargo test -p simurvan-doctor --test
+hardware_harness` holds its expectations to the code, and CI's matrix
+picks it up (`machine.py list`).
 
 ## NVIDIA, generation by generation (ADR 0042, 0043, 0045, 0053)
 

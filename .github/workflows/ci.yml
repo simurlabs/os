@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: shellcheck -x -P installer installer/install.sh installer/lib/*.sh
-      - run: shellcheck -x -P tests tests/*.sh tests/e2e/*.sh tests/limine/*.sh tests/ci/*.sh
+      - run: shellcheck -x -P tests tests/*.sh tests/e2e/*.sh tests/e2e/hardware/*.sh tests/limine/*.sh tests/ci/*.sh
       - run: shellcheck iso/build.sh iso/make-image.sh iso/image-lib.sh iso/driver-cache.sh iso/compression.sh iso/limine-iso.sh iso/fetch-fonts.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/root/.automated_script.sh system/usr/share/simurvan/bin/*
       - run: shellcheck -x -P packaging packaging/*.sh packaging/*/*.install && shellcheck -x -P . packaging/*/PKGBUILD
       - run: bash tests/iso_test.sh
@@ -75,6 +75,17 @@ jobs:
       # Every boot of the ISO E2E's installed system keeps its journal
       # (tests/e2e/journal-lib.sh) against stand-ins, before a VM.
       - run: bash tests/e2e_journal_test.sh
+      # The hardware harness's parts (ADR 0068 decision 7) without a VM:
+      # its machine files, the fake PCI server against a vfio-user client,
+      # facts.sh and check.py, its runner with a stand-in QEMU. iasl
+      # (acpica-tools) compiles the machines' extra ACPI table, installed
+      # only if the runner image lacks it.
+      - run: |
+          if ! command -v iasl >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq acpica-tools
+          fi
+      - run: bash tests/hardware_harness_test.sh
       # The ISO's driver cache build and the release size margin (ADR 0045)
       # against stand-ins; the real cache is checked by the ISO build.
       - run: bash tests/driver_cache_test.sh
@@ -117,6 +128,9 @@ jobs:
       # CI's own tools (ADR 0037): retries only on network flakes; the
       # speed summary of the ISO E2E run.
       - run: bash tests/net_retry_test.sh
+      # The ISO E2E's download of its ISO (tests/ci/fetch-artifact.sh):
+      # stalls resumed, the digest checked, against a stand-in curl.
+      - run: bash tests/fetch_artifact_test.sh
       - run: bash tests/speed_summary_test.sh
       # The ISO E2E install job's kernel cache (every check still made on
       # a hit) and its runner's CPU row in timings.tsv.
