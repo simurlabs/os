@@ -87,6 +87,9 @@ mkdir -p -- "$WORK"
 P="$WORK/profile"
 cp -r /usr/share/archiso/configs/releng "$P"
 cp -rT "$ROOT/iso/profile/airootfs" "$P/airootfs"
+# releng's helper opens Arch's installation guide; Simurvan's ISO names no
+# other system (ADR 0070). profiledef.sh lists it no more.
+rm -f -- "$P/airootfs/usr/local/bin/Installation_guide"
 # systemd 261/262 pulls in systemd-loop@ for a hybrid ISO booted as a CD
 # (sector size 2048 against the GPT's 512) and the unit fails, since
 # systemd-dissect --attach wants a root partition the ISO does not have:
@@ -119,8 +122,13 @@ mapfile -t boot_cfgs < <(grep -rl --include='*.conf' --include='*.cfg' 'archisob
 if grep -h 'archisobasedir=' "${boot_cfgs[@]}" | grep -qvE '(^|[[:space:]])fbcon=nodefer[[:space:]]'; then
     die "a boot entry is missing fbcon=nodefer"
 fi
-[[ $(grep -h 'archisobasedir=.* quiet splash ' "${boot_cfgs[@]}" | grep -c .) -eq 2 ]] ||
-    die "the main UEFI and BIOS entries must start quiet with the splash"
+# Only the Simurgh shows from the loader to the installer (ADR 0070): no
+# status lines unless something fails, no cursor, and the console's black
+# is the boot screen's night, as on the installed system (steps.rs QUIET).
+# The speech entry keeps its text and cursor for the screen reader.
+quiet_set='quiet splash loglevel=3 udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36'
+[[ $(grep -hF " fbcon=nodefer $quiet_set " "${boot_cfgs[@]}" | grep -c .) -eq 2 ]] ||
+    die "the main UEFI and BIOS entries must start quiet with the splash: $quiet_set"
 if grep -rniE 'arch ?linux|install medium|memtest' "$P/efiboot" "$P/syslinux"; then
     die "a boot entry still names Arch (ADR 0026)"
 fi
@@ -131,6 +139,12 @@ fi
 install -d "$P/airootfs/usr/share/plymouth/themes/simurvan"
 cp -- "$ROOT"/system/usr/share/simurvan/boot/plymouth/* "$P/airootfs/usr/share/plymouth/themes/simurvan/"
 grep -qx 'plymouth' "$P/packages.x86_64" || printf 'plymouth\n' >>"$P/packages.x86_64"
+# The console's framebuffer is painted the night before Plymouth lets go
+# (ADR 0040 decision 6), as on the installed system: from the Simurgh to the
+# installer the screen goes to the night, never a black frame.
+install -Dm755 -- "$ROOT/system/usr/share/simurvan/bin/console-night" "$P/airootfs/usr/share/simurvan/bin/console-night"
+install -Dm644 -- "$ROOT/system/usr/lib/systemd/system/plymouth-quit.service.d/simurvan-night.conf" \
+    "$P/airootfs/etc/systemd/system/plymouth-quit.service.d/simurvan-night.conf"
 # The console font sized for the screen (packaging/console-font): the
 # installer's glyphs (check, cross, spinner) on every console of the live
 # system, as on the installed one.
@@ -473,7 +487,9 @@ live etc/os-release | grep -qx 'PRETTY_NAME="Simurvan"' || die "the live system'
 live etc/issue | grep -q '^Simurvan ' || die "the live system's /etc/issue is not Simurvan's"
 live etc/hostname | grep -qx simurvan || die "the live system's host name is not simurvan"
 live etc/plymouth/plymouthd.conf | grep -qx 'Theme=simurvan' || die "the live system's boot screen is not Simurvan's"
-live usr/share/plymouth/themes/simurvan/simurvan.script | grep -q 'wordmark.png' || die "Simurvan's Plymouth theme is not on the live system"
+live usr/share/plymouth/themes/simurvan/simurvan.script | grep -q 'Image("simurgh.png")' || die "Simurvan's Plymouth theme is not on the live system"
+live usr/share/plymouth/themes/simurvan/simurgh.png | cmp -s - "$ROOT/system/usr/share/simurvan/boot/plymouth/simurgh.png" ||
+    die "the live system's Simurgh is not the committed one"
 for f in usr/share/hwdata/pci.ids usr/bin/smartctl; do
     unsquashfs -l "$sfs" "$f" 2>/dev/null | grep -qx "squashfs-root/$f" ||
         die "the live system lacks /$f (the hardware report needs it)"

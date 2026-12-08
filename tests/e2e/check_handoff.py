@@ -12,8 +12,8 @@ pixels, the mean colour and the PNG kept of it, if any. The kinds:
   black   BLACK_SHARE or more of the screen is black (no channel above
           BLACK_MAX): the firmware's screen, a console with nothing on it,
           a display that was let go of
-  night   one flat colour, the boot screen's night rgb(10, 16, 39) (ADR
-          0041: the console's colour 0 with nothing on it, or a
+  night   one flat colour, the boot screen's night, Zafaran night
+          rgb(26, 29, 36) (ADR 0040, 0070; ADR 0041: the console's colour 0 with nothing on it, or a
           compositor's empty background in that colour; the pixels cannot
           tell the two apart, and neither is the frame handed on)
   text    the console with text on it: one flat dark colour but for a few
@@ -22,7 +22,7 @@ pixels, the mean colour and the PNG kept of it, if any. The kinds:
           compositor, a greeter that has not risen yet)
   light   the mean is light (luminance 170 or more): the login screen
           (Chini) has risen, or the desktop is drawn
-  dark    the rest of the dark screens: the boot screen without its name,
+  dark    the rest of the dark screens: the boot screen before its light,
           the greeter rising out of a picture that is not flat
   other   anything else
 
@@ -67,7 +67,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_splash import shows_boot_screen  # noqa: E402
 
-BLACK_MAX = 12  # the boot screen's darkest colour, rgb(7, 12, 30), is not black
+BLACK_MAX = 12  # the boot screen's night, rgb(26, 29, 36), is not black
 BLACK_SHARE = 0.98
 # ADR 0041: one flat colour. A screen is flat when FLAT_SHARE of it is
 # within FLAT_TOL of its commonest colour. The text login samples at 99.86 %
@@ -76,7 +76,7 @@ BLACK_SHARE = 0.98
 # TEXT_MIN light grey pixels or more off the background.
 FLAT_SHARE = 0.98
 FLAT_TOL = 2
-NIGHT = (10, 16, 39)  # ADR 0040: the console's colour 0, the greeter's background
+NIGHT = (26, 29, 36)  # ADR 0040, 0070: the console's colour 0, the greeter's background
 NIGHT_TOL = 4
 TEXT_MIN = 3
 # The kinds no frame of ADR 0041's handoff may be: what is on the screen

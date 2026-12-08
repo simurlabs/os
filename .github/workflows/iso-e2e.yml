@@ -509,7 +509,7 @@ jobs:
       ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.iso.outputs.reuse_run != ''))
       && (github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'live') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45  # about 10 min: four tests of a few live boots each
+    timeout-minutes: 45  # about 15 min: five tests of a few live boots each
     permissions:
       actions: read     # the ISO of an earlier run, when one is reused
       contents: write   # only to publish the refusal test's logs and screens to an e2e/ branch
@@ -544,6 +544,13 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: bash tests/e2e/lowmem-x86_64.sh iso-out/simurvan-*.iso /tmp/lowmem-e2e 384 512 768
+      # ADR 0070: the ISO as it is, from power-on to the installer, frame
+      # by frame at two screen sizes: the Simurgh shows, nothing black after
+      # it, the installer reached.
+      - name: The boot from power-on to the installer, frame by frame
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: bash tests/e2e/bootframes-x86_64.sh iso-out/simurvan-*.iso /tmp/bootframes-e2e 1024x768 1920x1080
       - name: Starts from every kind of USB stick, Ventoy included
         if: ${{ !cancelled() }}
         timeout-minutes: 15
@@ -568,6 +575,12 @@ jobs:
             /tmp/lowmem-e2e/*.log
             /tmp/lowmem-e2e/*.jsonl
             /tmp/lowmem-e2e/shots/**/*.png
+          if-no-files-found: ignore
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-frames
+          path: /tmp/bootframes-e2e/shots/**/*.png
           if-no-files-found: ignore
       - if: always()
         uses: actions/upload-artifact@v4

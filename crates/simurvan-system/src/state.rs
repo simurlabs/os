@@ -29,19 +29,40 @@ use crate::{Error, Exec, Machine, display, gpu, hardware_rows, io_err, limine};
 ///   unpacking the initramfs before it runs init, so Plymouth starts on a
 ///   whole file system and holds the passphrase prompt. Costs well under a
 ///   second with Simurvan's autodetected image.
-/// * `vt.default_red=10 vt.default_grn=16 vt.default_blu=39` (2026-12-04,
-///   ADR 0040): the console's colour 0 ("black") is the boot screen's
-///   night, rgb(10, 16, 39). greetd puts tty1 back in text mode before the
-///   login screen, and the kernel then shows the console whatever holds the
-///   display; with this the console between the boot screen and the login
-///   screen is the boot screen's night, not black. Only colour 0 changes.
+/// * `vt.default_red=26 vt.default_grn=29 vt.default_blu=36` (ADR 0040,
+///   ADR 0070): the console's colour 0 ("black") is the boot screen's
+///   night, Zafaran night, rgb(26, 29, 36). greetd puts tty1 back in text
+///   mode before the login screen, and the kernel then shows the console
+///   whatever holds the display; with this the console between the boot
+///   screen and the login screen is the boot screen's night, not black.
+///   Only colour 0 changes.
 pub const CMDLINE_PARAMS: &[&str] = &[
     "fbcon=nodefer",
     "initramfs_async=0",
+    "vt.default_red=26",
+    "vt.default_grn=29",
+    "vt.default_blu=36",
+];
+
+/// Values Simurvan itself wrote for keys of [`CMDLINE_PARAMS`] before it
+/// changed them. An entry holding one has Simurvan's old value, not the
+/// admin's, so the update replaces it instead of keeping it.
+///
+/// * `vt.default_red=10 vt.default_grn=16 vt.default_blu=39`: ADR 0040's
+///   night (2026-12-04), until ADR 0070 made it Zafaran night.
+const RETIRED_PARAMS: &[&str] = &[
     "vt.default_red=10",
     "vt.default_grn=16",
     "vt.default_blu=39",
 ];
+
+/// The words of `cmdline` that are not one of [`RETIRED_PARAMS`].
+fn current_words(cmdline: &str) -> Vec<&str> {
+    cmdline
+        .split_whitespace()
+        .filter(|w| !RETIRED_PARAMS.contains(w))
+        .collect()
+}
 
 /// The install's record of the hardware plan (ADR 0042 H2a).
 pub const HARDWARE_RECORD: &str = hardware_rows::RECORD;
@@ -301,7 +322,7 @@ fn converge_display<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 /// whose key it has with another value (the admin's).
 #[cfg(test)]
 fn missing<'a>(cmdline: &str) -> Vec<&'a str> {
-    let words: Vec<&str> = cmdline.split_whitespace().collect();
+    let words = current_words(cmdline);
     CMDLINE_PARAMS
         .iter()
         .copied()
@@ -315,9 +336,10 @@ fn missing<'a>(cmdline: &str) -> Vec<&'a str> {
 }
 
 /// The parameters of `wanted` that `cmdline` lacks, leaving out those whose
-/// key it has with another value (the admin's).
+/// key it has with another value (the admin's). A retired value of
+/// Simurvan's ([`RETIRED_PARAMS`]) does not count as having the key.
 fn missing_of(cmdline: &str, wanted: &[String]) -> Vec<String> {
-    let words: Vec<&str> = cmdline.split_whitespace().collect();
+    let words = current_words(cmdline);
     wanted
         .iter()
         .filter(|p| {
@@ -332,7 +354,7 @@ fn missing_of(cmdline: &str, wanted: &[String]) -> Vec<String> {
 
 /// Parameters whose key an entry has with another value than ours.
 fn overridden(cmdline: &str) -> Vec<String> {
-    let words: Vec<&str> = cmdline.split_whitespace().collect();
+    let words = current_words(cmdline);
     CMDLINE_PARAMS
         .iter()
         .filter_map(|p| {
@@ -660,6 +682,12 @@ fn converge_cmdline<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     let mut next = now.clone();
     let want = wanted(m);
     for e in &mut next.entries {
+        if e.cmdline
+            .split_whitespace()
+            .any(|w| RETIRED_PARAMS.contains(&w))
+        {
+            e.cmdline = current_words(&e.cmdline).join(" ");
+        }
         for p in missing_of(&e.cmdline, &want) {
             e.cmdline.push(' ');
             e.cmdline.push_str(&p);
@@ -936,6 +964,47 @@ mod tests {
         assert_eq!(status(&m, "fstrim"), Some(Status::Holds));
         assert_eq!(converge(&m).ok(), Some(Vec::new()));
         assert!(!m.path(CONFIG_BEFORE).exists());
+    }
+
+    /// A machine installed before ADR 0070 has ADR 0040's night in every
+    /// entry; those values are Simurvan's own, so the update moves them to
+    /// Zafaran night instead of keeping them as the admin's.
+    #[test]
+    fn an_older_night_is_moved_to_zafaran_night() {
+        let old =
+            "fbcon=nodefer initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39";
+        let full = format!("{CMD} {old}");
+        let t = setup(&full, &full, true);
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let m = machine(t.path(), Script::default());
+        assert!(
+            matches!(status(&m, "cmdline"), Some(Status::Differs(ref w)) if w.contains("vt.default_red=26")),
+            "{:?}",
+            status(&m, "cmdline")
+        );
+        assert_eq!(converge(&m).map(|d| d.len()).ok(), Some(1));
+        for p in CMDLINE_PARAMS {
+            assert!(all_entries_have(&m, p), "{p}");
+        }
+        for p in [
+            "vt.default_red=10",
+            "vt.default_grn=16",
+            "vt.default_blu=39",
+        ] {
+            assert!(
+                crate::limine::read_config(&m).is_ok_and(|c| c
+                    .entries
+                    .iter()
+                    .all(|e| !e.cmdline.split_whitespace().any(|w| w == p))),
+                "{p} is still there"
+            );
+        }
+        // An admin's own night is still the admin's.
+        assert_eq!(
+            overridden("vt.default_red=1 vt.default_grn=16"),
+            vec!["vt.default_red=1".to_owned()]
+        );
     }
 
     /// A user's `simurvan state` (or doctor) cannot read the EFI partition
@@ -1643,7 +1712,7 @@ mod tests {
 
     #[test]
     fn missing_reads_keys_not_substrings() {
-        let late = "initramfs_async=0 vt.default_red=10 vt.default_grn=16 vt.default_blu=39";
+        let late = "initramfs_async=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36";
         assert_eq!(
             missing(&format!("quiet fbcon=nodefer {late}")),
             Vec::<&str>::new()
@@ -1659,8 +1728,8 @@ mod tests {
             Vec::<&str>::new()
         );
         assert_eq!(
-            missing(&format!("fbcon=nodefer {late}").replace("vt.default_grn=16 ", "")),
-            vec!["vt.default_grn=16"]
+            missing(&format!("fbcon=nodefer {late}").replace("vt.default_grn=29 ", "")),
+            vec!["vt.default_grn=29"]
         );
         assert_eq!(missing("quiet"), CMDLINE_PARAMS.to_vec());
         assert_eq!(

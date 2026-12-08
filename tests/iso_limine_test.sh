@@ -59,7 +59,7 @@ check "the main entry: kernel, initramfs, archiso's parameters, quiet splash" ba
     grep -qx '    protocol: linux' '$tmp/main' &&
     grep -qx '    path: boot():/arch/boot/x86_64/vmlinuz-linux' '$tmp/main' &&
     grep -qx '    module_path: boot():/arch/boot/x86_64/initramfs-linux.img' '$tmp/main' &&
-    grep -qx '    cmdline: archisobasedir=arch archisosearchuuid=$uuid fbcon=nodefer quiet splash loglevel=3 udev.log_level=3' '$tmp/main'"
+    grep -qx '    cmdline: archisobasedir=arch archisosearchuuid=$uuid fbcon=nodefer quiet splash loglevel=3 udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36' '$tmp/main'"
 check "the speech entry: accessibility, no splash" bash -c "
     awk '/^\/Simurvan, with a screen reader\$/{f=1;next} /^\//{f=0} f' '$c' | grep -q 'cmdline: .*accessibility=on' &&
     ! awk '/^\/Simurvan, with a screen reader\$/{f=1;next} /^\//{f=0} f' '$c' | grep -q splash"
@@ -73,7 +73,7 @@ check "loopback.cfg is grub.cfg" cmp -s "$g" "$d/iso/boot/grub/loopback.cfg"
 check "grub.cfg: two entries, Simurvan first" test "$(sed -n 's/^menuentry "\(.*\)" {$/\1/p' "$g" | paste -sd'|')" = 'Simurvan|Simurvan, with a screen reader'
 check "grub.cfg: the main entry's kernel, options and initramfs" bash -c "
     awk '/^menuentry \"Simurvan\" \{/{f=1;next} /^\}/{f=0} f' '$g' >'$tmp/gmain'
-    grep -qx '    linux /arch/boot/x86_64/vmlinuz-linux archisobasedir=arch archisosearchuuid=$uuid fbcon=nodefer quiet splash loglevel=3 udev.log_level=3' '$tmp/gmain' &&
+    grep -qx '    linux /arch/boot/x86_64/vmlinuz-linux archisobasedir=arch archisosearchuuid=$uuid fbcon=nodefer quiet splash loglevel=3 udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36' '$tmp/gmain' &&
     grep -qx '    initrd /arch/boot/x86_64/initramfs-linux.img' '$tmp/gmain'"
 # The ESP image firmware starts holds the same.
 for f in EFI/BOOT/BOOTx64.EFI EFI/BOOT/BOOTIA32.EFI EFI/BOOT/limine.conf limine/simurvan.png; do
@@ -102,7 +102,7 @@ source "$ROOT/tests/e2e/iso-esp.sh"
 esp_of() { printf '%s' "$1"; }
 check "esp_add_options edits the Simurvan entry" esp_add_options "$d/efiboot.img" "script=http://x/live.sh console=ttyS0,115200"
 mtype -i "$d/efiboot.img" ::/EFI/BOOT/limine.conf >"$tmp/edited"
-check "…its cmdline ends with the test's words" grep -qx '    cmdline: archisobasedir=arch .* udev.log_level=3 script=http://x/live.sh console=ttyS0,115200' "$tmp/edited"
+check "…its cmdline ends with the test's words" grep -qx '    cmdline: archisobasedir=arch .* vt.default_blu=36 script=http://x/live.sh console=ttyS0,115200' "$tmp/edited"
 check "…and the speech entry is untouched" test "$(grep -c 'script=' "$tmp/edited")" -eq 1
 check "…nothing else changed" bash -c "diff '$c' '$tmp/edited' | grep -c '^[<>]' | grep -qx 2"
 
