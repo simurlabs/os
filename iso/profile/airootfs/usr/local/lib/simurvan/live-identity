@@ -19,7 +19,8 @@ HOME_URL="https://github.com/simurlabs/os"
 BUG_REPORT_URL="https://github.com/simurlabs/os/issues"
 END
 
-printf 'Simurvan \\r (\\l)\n\n' >/etc/issue
+# Without the kernel's release (\r): it names Arch's build (…-arch1-1).
+printf 'Simurvan (\\l)\n\n' >/etc/issue
 
 theme=/usr/share/plymouth/themes/simurvan
 [ -f "$theme/simurvan.plymouth" ] && [ -f "$theme/simurvan.script" ] || {

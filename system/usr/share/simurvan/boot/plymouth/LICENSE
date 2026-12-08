@@ -1,0 +1,18 @@
+Simurgh logo and its derived art
+
+Copyright (c) 2026 Saman Shirdel. All rights reserved.
+
+"Simurvan" and the Simurgh logo are trademarks of Saman Shirdel.
+
+These files are not covered by Simurvan's GPL-3.0-only licence.
+
+Permission: anyone may redistribute the files unmodified as part of
+Simurvan or unmodified copies of it; modified versions, or use to brand
+another product, need written permission.
+
+Covered: the Simurgh logo and every art derived from it, including
+  docs/assets/simurgh/ (the SVG and its PNG renders)
+  crates/simurvan-installer/src/tui/simurgh-*.txt (the logo as console
+    half-block cells, made by packaging/simurgh/cells.py)
+and any other half-block cells, PNG or splash image made from it.
+The script packaging/simurgh/cells.py itself is code, under GPL-3.0-only.

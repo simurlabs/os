@@ -4,8 +4,13 @@
 # (gitlab.archlinux.org/archlinux/packaging/packages/plymouth, 0BSD: the
 # same source, cherry-pick, edits and helper files, read from Arch's
 # repository at the tag of the snapshot's build), with one patch of
-# Simurvan's, and served from the [simurvan] repository, which pacman reads
-# before Arch's.
+# Simurvan's and none of Arch's logos, and served from the [simurvan]
+# repository, which pacman reads before Arch's.
+#
+# Logos (ADR 0070): Plymouth's own themes (bgrt, the default a missing
+# plymouthd.conf falls back to, two-step, spinner) draw the logo built in
+# with -D logo=; it is the Simurgh, not Arch's, and the spinner theme gets
+# no Arch watermark, so no theme Plymouth ships can show Arch at boot.
 #
 # closefb-retain-splash.patch: on `plymouth quit --retain-splash`
 # (system/usr/lib/systemd/system/plymouth-quit.service.d/simurvan-retain.conf)
@@ -17,7 +22,7 @@
 # on the kernel command line: upstream behaviour.
 #
 # The version is the snapshot's Plymouth with Arch's pkgrel and one more
-# number: 26.134.222-3.1 is Arch's 26.134.222-3 with this patch. When the
+# number: 26.134.222-3.2 is Arch's 26.134.222-3 with this patch and logo. When the
 # snapshot moves to another Plymouth (or Arch rebuilds it),
 # packaging/move-snapshot.sh follows Arch's pkgrel or stops for a new
 # pkgver here (the patch and Arch's recipe are then checked against the new
@@ -25,7 +30,7 @@
 
 pkgname=plymouth
 pkgver=26.134.222
-pkgrel=3.1
+pkgrel=3.2
 pkgdesc='Graphical boot splash screen (Simurvan build: CLOSEFB on quit --retain-splash)'
 # x86_64 only: aarch64 keeps Arch Linux ARM's Plymouth for now.
 arch=(x86_64)
@@ -102,15 +107,12 @@ prepare() {
 
 build() {
   arch-meson $pkgname build \
-    -D logo=/usr/share/pixmaps/archlinux-logo.png
+    -D logo=/usr/share/plymouth/themes/simurvan/simurgh.png
   meson compile -C build
 
   # Compile font helper script
   # shellcheck disable=SC2086,SC2046  # makepkg's flags, word-split as Arch does
   gcc -o plymouth-font-file plymouth-font-file.c $CFLAGS $LDFLAGS $(pkg-config --cflags --libs pangoft2)
-
-  # Convert logo for the spinner theme
-  rsvg-convert '/usr/share/pixmaps/archlinux-logo-text-dark.svg' -o archlinux-logo-text-dark.png
 }
 
 check() {
@@ -134,7 +136,4 @@ package() {
   # Install mkinitcpio shutdown hook and systemd drop-in snippet
   install -Dm644 plymouth-shutdown.initcpio_install "$pkgdir/usr/lib/initcpio/install/$pkgname-shutdown"
   install -Dm644 50-plymouth.conf "$pkgdir/usr/lib/tmpfiles.d/50-plymouth.conf"
-
-  # Install logo for the spinner theme
-  install -Dm644 archlinux-logo-text-dark.png "$pkgdir/usr/share/$pkgname/themes/spinner/watermark.png"
 }

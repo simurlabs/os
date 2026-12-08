@@ -1,69 +1,247 @@
-# Simurvan's boot screen (ADR 0023 decision 5): the name in light ink on the
-# night palette, a turquoise light passing slowly through it, a thread under
-# it that grows with the boot. The passphrase of an encrypted disk (ADR
-# 0024) is asked under the name. Every word on screen is an image drawn by
-# packaging/art/make-boot-art.py: no font is needed in the initramfs.
+# Simurvan's boot screen (ADR 0070): the Simurgh alone on Zafaran night.
+# Its saffron light rises through it from tail to crest, with a gilt light
+# on the rising edge; then it lives for as long as the boot takes: a sheen
+# crosses it, motes of light drift up from it, its halo breathes. Nothing
+# else is drawn: no name, no bar, no text. The passphrase of an encrypted
+# disk (ADR 0024, 0034) is asked under it. Every image is drawn by
+# packaging/art/make-boot-art.py, so no font is needed in the initramfs.
+#
+# The bird is not a progress bar. Plymouth's progress has no history on a
+# live ISO and stalls near a quarter (ply-progress.c, DEFAULT_BOOT_DURATION
+# and next_message_percentage), so a fill tied to it would stop part-way and
+# vanish. The rise is the bird waking; the loop after it claims nothing.
 
-Window.SetBackgroundTopColor(0.047, 0.078, 0.188);
-Window.SetBackgroundBottomColor(0.027, 0.047, 0.118);
+# Zafaran night (the installer's console slot 0, #1A1D24), one flat colour:
+# the installer, the console after Plymouth and the boot screen are the same
+# night (ADR 0040, 0070).
+Window.SetBackgroundTopColor(0.102, 0.114, 0.141);
+Window.SetBackgroundBottomColor(0.102, 0.114, 0.141);
 
-screen_w = Window.GetWidth();
-screen_h = Window.GetHeight();
-screen_x = Window.GetX();
-screen_y = Window.GetY();
+# The rise: a short dark beat, then the light's front crosses the bird in
+# RISE s, easing in and out. Then a sheen every SHEEN s, a mote's life of
+# MOTE_LIFE s, a breath of the halo every BREATH s.
+DARK = 0.4;
+RISE = 2.6;
+SHEEN = 4.8;
+MOTE_LIFE = 4;
+BREATH = 4;
 
-word.image = Image("wordmark.png");
-word.sprite = Sprite(word.image);
-word.w = word.image.GetWidth();
-word.h = word.image.GetHeight();
-word.x = screen_x + screen_w / 2 - word.w / 2;
-word.y = screen_y + screen_h / 2 - word.h / 2 - 20;
-word.sprite.SetPosition(word.x, word.y, 2);
-word.sprite.SetOpacity(0);
+# The animation runs on Plymouth's clock (the seconds its progress callback
+# is given), not on counted frames: a slow machine draws fewer frames, and
+# the bird must still rise in RISE seconds. Until the clock is first heard,
+# frames count at the script plugin's 50 a second.
+FPS = 50;
+clock = -1;
+clock_start = -1;
+t = 0;
 
-light.image = Image("light.png");
-light.sprite = Sprite(light.image);
-light.w = light.image.GetWidth();
-light.h = light.image.GetHeight();
-light.sprite.SetPosition(word.x - light.w, word.y + word.h / 2 - light.h / 2, 3);
-light.sprite.SetOpacity(0);
+# Plymouth crops but cannot blend a gradient, so a soft edge is a few thin
+# slices at falling opacity: the rising light's front, and the sheen's.
+SLICES = 6;
+MOTES = 7;
 
-thread.image = Image("thread.png");
-thread.full = thread.image.GetWidth();
-thread.sprite = Sprite();
-thread.y = word.y + word.h + 22;
-thread.shown = 0;
+source = Image("simurgh.png");
+gilt_source = Image("gilt.png");
+halo_source = Image("halo.png");
+mote_source = Image("mote.png");
 
-prompt.image = Image("prompt.png");
-prompt.sprite = Sprite();
-bullet.image = Image("bullet.png");
+halo = Sprite();
+halo.SetOpacity(0);
+lit = Sprite();
+for (i = 0; i < SLICES; i++) {
+    front[i] = Sprite();
+    edge[i] = Sprite();
+    sheen[i] = Sprite();
+}
+for (i = 0; i < MOTES; i++) {
+    mote[i].sprite = Sprite();
+    mote[i].sprite.SetOpacity(0);
+    # Each starts at its own time and place, spread by the golden ratio so
+    # no two rise together; the same pattern on every boot.
+    mote[i].offset = i * 0.618 - Math.Int(i * 0.618);
+    mote[i].along = i * 0.382 + 0.1 - Math.Int(i * 0.382 + 0.1);
+}
+
+# The bird is a third of the screen's height, never wider than half its
+# width. Laid out again whenever the screen changes: the firmware's
+# framebuffer is often replaced by the graphics driver's, at another size,
+# while the boot screen shows.
+screen_x = 0;
+screen_y = 0;
+screen_w = -1;
+screen_h = -1;
+scale = 0;
+bird_x = 0;
+bird_y = 0;
+bird_w = 1;
+bird_h = 1;
+saffron = source;
+gilt = gilt_source;
+slice_w = 2;
+feather = 0;
+mote_size = 6;
+mote_image = mote_source;
+drawn_to = -1;
+
+fun layout() {
+    screen_x = Window.GetX();
+    screen_y = Window.GetY();
+    screen_w = Window.GetWidth();
+    screen_h = Window.GetHeight();
+    scale = Math.Min(screen_h * 0.34 / source.GetHeight(), screen_w * 0.5 / source.GetWidth());
+    bird_w = Math.Int(Math.Max(1, source.GetWidth() * scale));
+    bird_h = Math.Int(Math.Max(1, source.GetHeight() * scale));
+    bird_x = Math.Int(screen_x + screen_w / 2 - bird_w / 2);
+    bird_y = Math.Int(screen_y + screen_h / 2 - bird_h / 2 - screen_h * 0.03);
+    saffron = source.Scale(bird_w, bird_h);
+    gilt = gilt_source.Scale(bird_w, bird_h);
+    # The halo's image is a quarter of the bird's scale with 48 pixels of
+    # blur room on each side (make-boot-art.py, HALO_SCALE).
+    halo.SetImage(halo_source.Scale(Math.Int(halo_source.GetWidth() * 4 * scale), Math.Int(halo_source.GetHeight() * 4 * scale)));
+    halo.SetPosition(Math.Int(bird_x - 48 * 4 * scale), Math.Int(bird_y - 48 * 4 * scale), 1);
+    slice_w = Math.Int(Math.Max(2, bird_w * 0.012));
+    feather = SLICES * slice_w;
+    mote_size = Math.Int(Math.Max(6, 26 * scale));
+    mote_image = mote_source.Scale(mote_size, mote_size);
+    for (i = 0; i < MOTES; i++) {
+        mote[i].sprite.SetImage(mote_image);
+    }
+    drawn_to = -1;
+}
+
+fun fit() {
+    if (Window.GetWidth() != screen_w || Window.GetHeight() != screen_h) {
+        layout();
+    }
+}
+
+# The fractional part of a number that is not negative.
+fun frac(x) {
+    return x - Math.Int(x);
+}
+
+# Shows the columns [from, to) of the bird (image is saffron or gilt) in
+# sprite at opacity; nothing outside the bird.
+fun columns(sprite, image, from, to, z, opacity) {
+    local.a = Math.Int(Math.Max(0, from));
+    local.b = Math.Int(Math.Min(bird_w, to));
+    if (local.b - local.a < 1 || opacity <= 0) {
+        sprite.SetOpacity(0);
+        return;
+    }
+    sprite.SetImage(image.Crop(local.a, 0, local.b - local.a, bird_h));
+    sprite.SetPosition(bird_x + local.a, bird_y, z);
+    sprite.SetOpacity(opacity);
+}
+
+# How far the rise has gone at time t, 0 to 1, eased.
+fun risen_at(t) {
+    local.r = Math.Min(1, Math.Max(0, (t - DARK) / RISE));
+    return local.r * local.r * (3 - 2 * local.r);
+}
+
+# The lit part, its feathered front and the gilt behind it. The solid part
+# is cropped again only when its edge has moved: it is the largest image.
+fun rise(r) {
+    local.f = Math.Int(-feather + r * (bird_w + 2 * feather));
+    if (local.f != drawn_to) {
+        drawn_to = local.f;
+        columns(lit, saffron, 0, local.f, 2, 1);
+    }
+    for (i = 0; i < SLICES; i++) {
+        local.x = local.f + i * slice_w;
+        columns(front[i], saffron, local.x, local.x + slice_w, 2, 1 - (i + 1) / (SLICES + 1));
+        # Gilt rides just behind the front, brightest at it.
+        local.g = local.f - (i + 1) * slice_w;
+        columns(edge[i], gilt, local.g, local.g + slice_w, 3, (1 - i / SLICES) * 0.9);
+    }
+}
+
+# A sheen of gilt crosses the risen bird, soft at both sides, then rests.
+fun shine(t) {
+    local.phase = frac((t - DARK - RISE) / SHEEN);
+    local.width = SLICES * slice_w * 2;
+    local.x = -local.width + local.phase * 1.6 * (bird_w + local.width);
+    for (i = 0; i < SLICES; i++) {
+        local.peak = 1 - Math.Abs(i - (SLICES - 1) / 2) / (SLICES / 2);
+        columns(sheen[i], gilt, local.x + i * 2 * slice_w, local.x + (i + 1) * 2 * slice_w, 4, local.peak * 0.55);
+    }
+}
+
+# Motes rise from the bird's lit part, fading in and out.
+fun drift(t, lit_to) {
+    for (i = 0; i < MOTES; i++) {
+        local.life = frac(t / MOTE_LIFE + mote[i].offset);
+        local.mx = bird_w * (0.12 + 0.76 * mote[i].along);
+        if (local.mx > lit_to || asking) {
+            mote[i].sprite.SetOpacity(0);
+        } else {
+            local.my = bird_h * (0.8 - local.life);
+            local.sway = Math.Sin((local.life + mote[i].along) * Math.Pi * 2) * bird_w * 0.025;
+            mote[i].sprite.SetPosition(Math.Int(bird_x + local.mx + local.sway - mote_size / 2), Math.Int(bird_y + local.my), 5);
+            mote[i].sprite.SetOpacity(Math.Sin(local.life * Math.Pi) * 0.75);
+        }
+    }
+}
+
 asking = 0;
-bullets_shown = 0;
+quitting = 0;
 
-tick = 0;
+fun progress_callback(duration, progress) {
+    clock = duration;
+}
+Plymouth.SetBootProgressFunction(progress_callback);
 
 fun refresh_callback() {
-    tick++;
-    # The name fades in over the first second.
-    word.sprite.SetOpacity(Math.Min(1, tick / 50));
-    # The light crosses the name every four seconds, softly in and out.
-    local.period = 200;
-    local.phase = (tick % local.period) / local.period;
-    local.span = word.w + light.w;
-    light.sprite.SetX(word.x - light.w + local.phase * local.span);
-    light.sprite.SetOpacity(Math.Sin(local.phase * Math.Pi) * 0.9);
+    if (quitting) {
+        return;
+    }
+    if (clock < 0) {
+        t = t + 1 / FPS;
+    } else {
+        if (clock_start < 0) {
+            clock_start = clock - t;
+        }
+        t = Math.Max(t, clock - clock_start);
+    }
+    fit();
+    local.r = risen_at(t);
+    rise(local.r);
+    if (local.r >= 1) {
+        shine(t);
+    }
+    drift(t, local.r * bird_w);
+    # The halo comes with the light, then breathes.
+    local.breath = 1;
+    if (local.r >= 1) {
+        local.breath = 0.8 + 0.2 * Math.Cos((t - DARK - RISE) * Math.Pi * 2 / BREATH);
+    }
+    halo.SetOpacity(0.75 * local.r * local.breath);
 }
 Plymouth.SetRefreshFunction(refresh_callback);
 
-fun progress_callback(duration, progress) {
-    local.w = Math.Int(thread.full * Math.Min(1, Math.Max(0, progress)));
-    if (local.w >= 2 && local.w != thread.shown) {
-        thread.shown = local.w;
-        thread.sprite.SetImage(thread.image.Scale(local.w, thread.image.GetHeight()));
-        thread.sprite.SetPosition(screen_x + screen_w / 2 - local.w / 2, thread.y, 2);
+# Plymouth is leaving: the last frame, the one a retained splash leaves on
+# the screen, is the bird whole and still.
+fun quit_callback() {
+    quitting = 1;
+    fit();
+    columns(lit, saffron, 0, bird_w, 2, 1);
+    for (i = 0; i < SLICES; i++) {
+        front[i].SetOpacity(0);
+        edge[i].SetOpacity(0);
+        sheen[i].SetOpacity(0);
     }
+    for (i = 0; i < MOTES; i++) {
+        mote[i].sprite.SetOpacity(0);
+    }
+    halo.SetOpacity(0.75);
 }
-Plymouth.SetBootProgressFunction(progress_callback);
+Plymouth.SetQuitFunction(quit_callback);
+
+prompt_image = Image("prompt.png");
+prompt = Sprite();
+bullet_image = Image("bullet.png");
+bullets_shown = 0;
 
 fun hide_bullets() {
     for (i = 0; i < bullets_shown; i++) {
@@ -73,19 +251,20 @@ fun hide_bullets() {
 
 fun password_callback(text, count) {
     asking = 1;
-    local.py = thread.y + 40;
-    prompt.sprite.SetImage(prompt.image);
-    prompt.sprite.SetPosition(screen_x + screen_w / 2 - prompt.image.GetWidth() / 2, local.py, 4);
-    prompt.sprite.SetOpacity(1);
+    fit();
+    local.py = bird_y + bird_h + screen_h * 0.06;
+    prompt.SetImage(prompt_image);
+    prompt.SetPosition(screen_x + screen_w / 2 - prompt_image.GetWidth() / 2, local.py, 7);
+    prompt.SetOpacity(1);
     hide_bullets();
     local.n = Math.Min(count, 32);
     local.step = 20;
     local.start = screen_x + screen_w / 2 - (local.n * local.step) / 2;
     for (i = 0; i < local.n; i++) {
         if (!bullets[i]) {
-            bullets[i] = Sprite(bullet.image);
+            bullets[i] = Sprite(bullet_image);
         }
-        bullets[i].SetPosition(local.start + i * local.step, local.py + prompt.image.GetHeight() + 14, 4);
+        bullets[i].SetPosition(local.start + i * local.step, local.py + prompt_image.GetHeight() + 14, 7);
         bullets[i].SetOpacity(1);
     }
     if (local.n > bullets_shown) {
@@ -96,7 +275,7 @@ Plymouth.SetDisplayPasswordFunction(password_callback);
 
 fun normal_callback() {
     if (asking) {
-        prompt.sprite.SetOpacity(0);
+        prompt.SetOpacity(0);
         hide_bullets();
         asking = 0;
     }

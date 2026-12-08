@@ -324,9 +324,10 @@ login_screen() {
         pass "the installed kernel binds its console early (fbcon=nodefer) and unpacks the initramfs before init (initramfs_async=0)" ||
         fail "the installed kernel's command line lacks fbcon=nodefer or initramfs_async=0" "$(cat /proc/cmdline)"
     # ADR 0040: the console's colour 0 is the boot screen's night,
-    # rgb(10, 16, 39), from the command line; the kernel took it.
-    [[ $(cut -d, -f1 /sys/module/vt/parameters/default_red),$(cut -d, -f1 /sys/module/vt/parameters/default_grn),$(cut -d, -f1 /sys/module/vt/parameters/default_blu) == 10,16,39 ]] &&
-        pass "the console's black is the boot screen's night (vt.default_red/grn/blu: 10,16,39)" ||
+    # Zafaran night rgb(26, 29, 36) (ADR 0070), from the command line; the
+    # kernel took it.
+    [[ $(cut -d, -f1 /sys/module/vt/parameters/default_red),$(cut -d, -f1 /sys/module/vt/parameters/default_grn),$(cut -d, -f1 /sys/module/vt/parameters/default_blu) == 26,29,36 ]] &&
+        pass "the console's black is the boot screen's night (vt.default_red/grn/blu: 26,29,36)" ||
         fail "console colour 0" "$(cat /proc/cmdline); $(cat /sys/module/vt/parameters/default_red /sys/module/vt/parameters/default_grn /sys/module/vt/parameters/default_blu 2>&1)"
     # ADR 0023: Simurvan's look in Limine, its wallpaper on the EFI
     # partition, and the config written again unchanged (no other system).

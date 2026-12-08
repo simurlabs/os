@@ -32,7 +32,7 @@ desktop() { python3 "$E2E/check_desktop.py" "$@"; }
 expect 0 "greeter drawn with the GPU" greeter "$SHOTS/greeter-gpu.png"
 expect 0 "greeter drawn in software" greeter "$SHOTS/greeter-software.png"
 expect 0 "greeter drawn on qxl-vga, 1024x768" greeter "$SHOTS/greeter-qxl-1024.png"
-for s in black text-login desktop-no-shell desktop-bare desktop-nautilus desktop-nautilus-opening desktop-qxl-1024 boot-screen; do
+for s in black text-login desktop-no-shell desktop-bare desktop-nautilus desktop-nautilus-opening desktop-qxl-1024 boot-screen boot-screen-simurgh; do
     expect 1 "greeter refuses $s" greeter "$SHOTS/$s.png"
 done
 # The name area is what tells the login screen from a light screen with
@@ -54,22 +54,26 @@ expect 0 "desktop drawn on qxl-vga, 1024x768, larger" desktop "$SHOTS/desktop-qx
 # the middle column. The same screen with the island painted over as the
 # background (desktop-nautilus-no-island) is refused.
 expect 0 "desktop drawn, Nautilus opening over the bottom fifth" desktop "$SHOTS/desktop-nautilus-opening.png"
-for s in black text-login desktop-no-shell desktop-nautilus-no-island greeter-gpu greeter-software greeter-qxl-1024 boot-screen; do
+for s in black text-login desktop-no-shell desktop-nautilus-no-island greeter-gpu greeter-software greeter-qxl-1024 boot-screen boot-screen-simurgh; do
     expect 1 "desktop refuses $s" desktop "$SHOTS/$s.png"
 done
 
 # The text login on the console's night (ADR 0040: colour 0 is the boot
-# screen's night, rgb(10, 16, 39)): text-login.png with its black made
-# that colour. Still the text login, never the greeter.
+# screen's night, Zafaran night rgb(26, 29, 36) since ADR 0070):
+# text-login.png with its black made that colour. Still the text login,
+# never the greeter.
 expect 0 "the text login on the night console is the text login" greeter --text-login "$SHOTS/text-login-night.png"
 expect 1 "greeter refuses the text login on the night console" greeter "$SHOTS/text-login-night.png"
 
 # What check_handoff.py (ADR 0040) sorts each screen of a boot into, on
-# real screens: the boot screen with the name (run 47254330217, boot 1 at
-# 5 s), the black frame that came 4 s later before the login screen, the
-# login screen, and the boot screen's night.
+# real screens: the boot screen, the Simurgh on Zafaran night (ADR 0070;
+# a 1920x1080 VM, 2026-12-08), the black frame that came before the login
+# screen (run 47254330217), the login screen, and the boot screen's night.
+# The boot screen before ADR 0070, the name on a blue gradient (run
+# 47254330217, boot 1 at 5 s), is no longer Simurvan's boot screen.
 kind() { local o; o=$(python3 "$E2E/check_handoff.py" --kind "$SHOTS/$1.png") && [[ $(cut -f2 <<<"$o") == "$2" ]]; }
-expect 0 "the boot screen with the name is the splash" kind boot-screen-name splash
+expect 0 "the boot screen, the Simurgh on Zafaran night, is the splash" kind boot-screen-simurgh splash
+expect 0 "the boot screen with the name (before ADR 0070) is not the splash" kind boot-screen-name dark
 expect 0 "a black screen is black" kind black black
 expect 0 "the login screen is light" kind greeter-gpu light
 # ADR 0041: the console's frames are told from the rest. The text login
@@ -80,7 +84,7 @@ made() { # made NAME R G B: a flat 1280x800 PNG in the night's place
     python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; r, g, b = map(int, sys.argv[3:6]); c.write_png(sys.argv[2], 1280, 800, bytes((r, g, b)) * (1280 * 800))' "$E2E" "$1" "$2" "$3" "$4"
 }
 made_kind() { local o; o=$(python3 "$E2E/check_handoff.py" --kind "$1") && [[ $(cut -f2 <<<"$o") == "$2" ]]; }
-made "${TMPDIR:-/tmp}/pixel-checks-night.png" 10 16 39
+made "${TMPDIR:-/tmp}/pixel-checks-night.png" 26 29 36
 made "${TMPDIR:-/tmp}/pixel-checks-blank.png" 17 17 17
 made "${TMPDIR:-/tmp}/pixel-checks-light.png" 246 243 236
 expect 0 "the night with nothing on it is night" made_kind "${TMPDIR:-/tmp}/pixel-checks-night.png" night
