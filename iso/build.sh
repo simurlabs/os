@@ -487,6 +487,8 @@ live etc/os-release | grep -qx 'PRETTY_NAME="Simurvan"' || die "the live system'
 live etc/issue | grep -q '^Simurvan ' || die "the live system's /etc/issue is not Simurvan's"
 live etc/hostname | grep -qx simurvan || die "the live system's host name is not simurvan"
 live etc/plymouth/plymouthd.conf | grep -qx 'Theme=simurvan' || die "the live system's boot screen is not Simurvan's"
+live etc/plymouth/plymouthd.conf | grep -qx 'UseSimpledrm=1' ||
+    die "the live system's Plymouth waits 8 s before it draws on the firmware's framebuffer (UseSimpledrm=1, live-identity)"
 live usr/share/plymouth/themes/simurvan/simurvan.script | grep -q 'Image("simurgh.png")' || die "Simurvan's Plymouth theme is not on the live system"
 live usr/share/plymouth/themes/simurvan/simurgh.png | cmp -s - "$ROOT/system/usr/share/simurvan/boot/plymouth/simurgh.png" ||
     die "the live system's Simurgh is not the committed one"
@@ -549,6 +551,12 @@ dropped=$(grep -E '/kernel/drivers/net/|^usr/lib/modules/[^/]+/kernel/net/ceph/|
 [[ -z $dropped ]] || die "the live initramfs carries what it does not need before its root (ADR 0035): $dropped"
 grep -qx 'usr/share/plymouth/themes/simurvan/simurvan.script' <<<"$ilist" ||
     die "the live initramfs lacks Simurvan's boot screen"
+# The initramfs's Plymouth has no GPU driver to wait for: it draws on
+# simpledrm from the start (live-identity, ADR 0070). Either spelling of
+# the member's name: bsdtar fails on the one that is not there.
+iply=$(tail -c +$((off + 1)) -- "$img" | bsdtar -xOf - etc/plymouth/plymouthd.conf ./etc/plymouth/plymouthd.conf 2>/dev/null) || true
+grep -qx 'UseSimpledrm=1' <<<"$iply" ||
+    die "the live initramfs's Plymouth does not draw on the firmware's framebuffer from the start (UseSimpledrm=1)"
 # Unpacked, it lives in the kernel's rootfs, a tmpfs of half the memory:
 # on a 384 MiB machine releng's image did not fit ("Initramfs unpacking
 # failed: write error", run 46990627685), and the live system never came up.

@@ -103,5 +103,10 @@ silences failures (`loglevel=0`, `systemd.show_status=false`).
   new `/etc/issue` as `issue.pacnew`.
 - The theme's files are about 105 KB more than the name's; Plymouth's package
   no longer runs rsvg-convert on Arch's logo.
+- The live initramfs has no GPU driver (ADR 0035): its Plymouth is told to
+  draw on simpledrm at once (`UseSimpledrm=1` in the live
+  `plymouthd.conf`), or it waits its 8 s `DeviceTimeout` and the bird only
+  shows after switch-root, briefly on a quick boot (2026-12-09, ISO E2E run
+  48151762909).
 - Not shown in a VM is how the theme looks on real hardware's firmware
   framebuffers; the ISO E2E's boot frames are taken in QEMU only.
