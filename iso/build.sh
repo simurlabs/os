@@ -473,7 +473,9 @@ live etc/os-release | grep -qx 'PRETTY_NAME="Simurvan"' || die "the live system'
 live etc/issue | grep -q '^Simurvan ' || die "the live system's /etc/issue is not Simurvan's"
 live etc/hostname | grep -qx simurvan || die "the live system's host name is not simurvan"
 live etc/plymouth/plymouthd.conf | grep -qx 'Theme=simurvan' || die "the live system's boot screen is not Simurvan's"
-live usr/share/plymouth/themes/simurvan/simurvan.script | grep -q 'wordmark.png' || die "Simurvan's Plymouth theme is not on the live system"
+live usr/share/plymouth/themes/simurvan/simurvan.script | grep -q 'Image("simurgh.png")' || die "Simurvan's Plymouth theme is not on the live system"
+live usr/share/plymouth/themes/simurvan/simurgh.png | cmp -s - "$ROOT/system/usr/share/simurvan/boot/plymouth/simurgh.png" ||
+    die "the live system's Simurgh is not the committed one"
 for f in usr/share/hwdata/pci.ids usr/bin/smartctl; do
     unsquashfs -l "$sfs" "$f" 2>/dev/null | grep -qx "squashfs-root/$f" ||
         die "the live system lacks /$f (the hardware report needs it)"
