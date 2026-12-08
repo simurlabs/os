@@ -27,7 +27,12 @@
 #   with exactly its signers' keys;
 # - the Packages workflow builds them only when their versions are not
 #   published, outside the publish lock, checks them, publishes them
-#   inside it and mirrors them, and its audit holds them to their recipes.
+#   inside it and mirrors them, and its audit holds them to their recipes;
+# - the Hardware kernels workflow builds and checks, on a pull request
+#   touching them (or by hand), each kernel the change touches with the
+#   same scripts (plan.sh --would-build), and can publish nothing: no
+#   secret, no key, no publish or mirror step, and Packages never starts
+#   from it.
 #
 # Needs bash, coreutils, git, awk, sed, tar with zstd, gpg.
 set -uo pipefail
@@ -261,6 +266,22 @@ mkdb "$work/all.db" "linux-t2-$t2v-x86_64.pkg.tar.zst" "linux-t2-headers-$t2v-x8
 check "both published: nothing built" test "$(plan "$work/all.db")" = $'build=\nmatrix=[]'
 printf 'not a database' >"$work/bad.db"
 check "a database that cannot be read: everything built" test "$(plan "$work/bad.db")" = $'build=linux-t2 linux-surface\nmatrix=["linux-t2","linux-surface"]'
+# --would-build: the build-only workflow's plan, publication or not.
+wplan() { TMPDIR=$work bash "$PLAN" --would-build "$@" 2>/dev/null; }
+check "would-build: both built though testing has both" test "$(wplan testing "$work/all.db")" = $'build=linux-t2 linux-surface\nmatrix=["linux-t2","linux-surface"]'
+out=$(TMPDIR=$work bash "$PLAN" --would-build testing "$work/t2.db" 2>&1 >/dev/null)
+check "would-build: says what the publish would do with each" test -n "$(grep -F 'linux-t2' <<<"$out" | grep -F 'would not rebuild it')" -a -n "$(grep -F 'linux-surface' <<<"$out" | grep -F 'the publish would build it')"
+check "would-build: says nothing is published" grep -qF 'nothing published' <<<"$out"
+printf 'packaging/linux-t2/PKGBUILD\n' >"$work/ch-t2"
+check "would-build: a change to linux-t2's recipe builds only linux-t2" test "$(wplan --changed "$work/ch-t2" testing "$work/all.db")" = $'build=linux-t2\nmatrix=["linux-t2"]'
+printf 'packaging/linux-surface/PKGBUILD\ndocs/x.md\n' >"$work/ch-sf"
+check "would-build: a shared path with a recipe's builds both" test "$(wplan --changed "$work/ch-sf" testing "$work/all.db")" = $'build=linux-t2 linux-surface\nmatrix=["linux-t2","linux-surface"]'
+printf 'packaging/hardware-kernels/verify.sh\n' >"$work/ch-v"
+check "would-build: a change to verify.sh builds both" test "$(wplan --changed "$work/ch-v" testing "$work/all.db")" = $'build=linux-t2 linux-surface\nmatrix=["linux-t2","linux-surface"]'
+: >"$work/ch-none"
+check "would-build: no change named builds both" test "$(wplan --changed "$work/ch-none" testing "$work/all.db")" = $'build=linux-t2 linux-surface\nmatrix=["linux-t2","linux-surface"]'
+check "--changed without --would-build is refused" fails bash "$PLAN" --changed "$work/ch-t2" testing "$work/all.db"
+check "plan.sh refuses an unknown option" fails bash "$PLAN" --publish testing "$work/all.db"
 
 # verify.sh: what a build must have made, on stand-in packages. make and
 # modinfo are stand-ins too (the module build itself needs the real
@@ -383,6 +404,39 @@ check "publishes to testing" has hardware-kernels-publish 'publish-github.sh tes
 check "and mirrors to Codeberg" has hardware-kernels-publish 'mirror-sync.sh testing'
 check "the audit waits for it" has audit 'needs: [publish, nonfree, hardware-kernels-publish]'
 check "the audit holds both kernels and their headers to their recipes" grep -q 'linux-t2 linux-t2-headers linux-surface linux-surface-headers' "$ROOT/packaging/repo-audit.sh"
+
+# The build-only workflow: a kernel change built and checked before it
+# merges (ADR 0068 decision 4), and nothing it does can publish.
+BW=$ROOT/.github/workflows/hardware-kernels.yml
+bjob() { awk -v j="  $1:" '$0 == j { on = 1; print; next } on && /^  [a-z0-9-]+:$/ { exit } on' "$BW"; }
+bhas() { bjob "$1" | grep -qF -- "$2"; }
+triggers() { awk '/^on:$/ { on = 1; next } on && /^[a-z]/ { exit } on' "$BW"; }
+check "build-only: it exists" test -f "$BW"
+check "build-only: on pull requests" grep -qx '  pull_request:' <(triggers)
+check "build-only: and by hand on any branch" grep -qx '  workflow_dispatch:' <(triggers)
+check "build-only: no other trigger (no push, schedule, workflow_run, pull_request_target)" \
+    test "$(triggers | grep -E '^  [a-z_]+:' | tr -d ' \n')" = 'pull_request:workflow_dispatch:'
+for p in 'packaging/linux-t2/**' 'packaging/linux-surface/**' 'packaging/hardware-kernels/**' '.github/workflows/hardware-kernels.yml'; do
+    check "build-only: a pull request touching $p runs it" grep -qxF "      - $p" <(triggers)
+done
+check "build-only: only those paths" test "$(triggers | grep -c '^      - ')" = 4
+check "build-only: reads the repository, nothing more" test "$(awk '/^permissions:$/ { on = 1; next } on && /^[a-z]/ { exit } on && !/^ *(#|$)/' "$BW" | tr -d ' \n')" = 'contents:read'
+check "build-only: no job asks for more permissions" fails grep -Eq '^    permissions:' "$BW"
+check "build-only: no secret, no token" fails grep -Eq 'secrets\.|GH_TOKEN|_TOKEN|github\.token' "$BW"
+check "build-only: no signing key" fails grep -Eq 'import-signing-key|PKG_SIGNING_KEY|gpg --(sign|detach)' "$BW"
+check "build-only: no publish, no mirror" fails grep -Eq 'publish-github|mirror-sync|publish-aarch64|make-repo|repo-add|codeberg' "$BW"
+check "build-only: calls no other workflow" fails grep -Eq 'uses: \./\.github/workflows/|workflow_call|gh workflow' "$BW"
+check "build-only: plans in would-build mode, over the change" bhas plan 'plan.sh --would-build --changed changed.txt testing'
+check "build-only: the change is the pull request's merge against its base" bhas plan 'git diff --name-only HEAD^1 HEAD >changed.txt'
+check "build-only: builds each planned kernel on its own runner" bhas build 'kernel: ${{ fromJSON(needs.plan.outputs.matrix) }}'
+check "build-only: builds through build-packages.sh, as Packages does" bhas build 'build-packages.sh out --only "$KERNEL"'
+check "build-only: and checks with verify.sh, as Packages does" bhas build 'hardware-kernels/verify.sh "$KERNEL" out/*.pkg.tar.zst'
+check "build-only: the same build steps as Packages' build" test \
+    "$(bjob build | grep -E '^ +(- )?run: bash packaging/')" = "$(job hardware-kernels-build | grep -E '^ +(- )?run: bash packaging/')"
+check "build-only: its artifact is not one Packages' publish downloads" fails bhas build 'name: hardware-kernel-'
+check "Packages: started by CI's runs only, never by this workflow" test "$(awk '/^  workflow_run:$/ { on = 1; next } on && /workflows:/ { print; exit }' "$WF" | tr -d ' ')" = 'workflows:[CI]'
+check "Packages: its publish jobs run on main's CI, the schedule or by hand, never on a pull request" \
+    test "$(awk '/^on:$/ { on = 1; next } on && /^[a-z]/ { exit } on' "$WF" | grep -E '^  [a-z_]+:' | tr -d ' \n')" = 'workflow_run:schedule:workflow_dispatch:'
 
 printf 'hardware kernels: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))
