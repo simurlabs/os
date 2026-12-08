@@ -1753,7 +1753,7 @@ fn log_begins(app: &App, log: &mut InstallLog) {
     // The report as read, with what This computer leaves off the screen
     // (device paths, kernel modules, PCI ids).
     for i in &app.hardware.items {
-        log.line(&format!("report: {:?} {}: {} {}", i.level, i.what, i.found, i.todo).trim_end());
+        log.line(format!("report: {:?} {}: {} {}", i.level, i.what, i.found, i.todo).trim_end());
     }
     for l in &app.hardware_plan {
         log.line(&format!("hardware: {l}"));
