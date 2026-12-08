@@ -221,34 +221,43 @@ fn table() -> Table {
 /// The values of one id's open fields worth trying: the matcher decides
 /// by vendor, by device lists and ranges, and by class, so the answer is
 /// the same between any two of the table's own boundaries; trying each
-/// boundary, its neighbours and both ends covers every case.
+/// boundary, its neighbours and both ends covers every case. A match names
+/// one vendor or none, so for one vendor only the boundaries of the matches
+/// that could take it (its own and the vendor-less ones) can change the
+/// answer: the devices tried for a vendor are those, not every vendor's.
 fn samples(t: &Table, id: &Id) -> Vec<(u16, u16)> {
-    let pcis = t
+    let pcis: Vec<_> = t
         .rows
         .iter()
         .flat_map(|r| &r.when)
-        .flat_map(|w| w.pci.iter().chain(w.with_pci.as_ref()));
+        .flat_map(|w| w.pci.iter().chain(w.with_pci.as_ref()))
+        .collect();
     let mut vendors: BTreeSet<u16> = [0x0001].into();
-    let mut devices: BTreeSet<u16> = [0x0000, 0xffff].into();
-    for p in pcis {
-        vendors.extend(p.vendor);
-        for d in p
-            .devices
-            .iter()
-            .copied()
-            .chain(p.ranges.iter().flat_map(|[a, b]| [*a, *b]))
-        {
-            devices.extend([d.saturating_sub(1), d, d.saturating_add(1)]);
+    vendors.extend(pcis.iter().filter_map(|p| p.vendor));
+    let devices_for = |v: u16| -> BTreeSet<u16> {
+        let mut devices: BTreeSet<u16> = [0x0000, 0xffff].into();
+        for p in pcis.iter().filter(|p| p.vendor.is_none_or(|x| x == v)) {
+            for d in p
+                .devices
+                .iter()
+                .copied()
+                .chain(p.ranges.iter().flat_map(|[a, b]| [*a, *b]))
+            {
+                devices.extend([d.saturating_sub(1), d, d.saturating_add(1)]);
+            }
         }
-    }
+        devices
+    };
     let vs: Vec<u16> = id
         .vendor
         .map_or_else(|| vendors.into_iter().collect(), |v| vec![v]);
-    let ds: Vec<u16> = id
-        .device
-        .map_or_else(|| devices.into_iter().collect(), |d| vec![d]);
     vs.iter()
-        .flat_map(|v| ds.iter().map(move |d| (*v, *d)))
+        .flat_map(|&v| {
+            let ds: Vec<u16> = id
+                .device
+                .map_or_else(|| devices_for(v).into_iter().collect(), |d| vec![d]);
+            ds.into_iter().map(move |d| (v, d))
+        })
         .collect()
 }
 
