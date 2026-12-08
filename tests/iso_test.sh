@@ -33,8 +33,8 @@ expect 0 "only an ISO without the image checks the download servers" awk '
     /^    \*\) die / && online { stops = NR }
     /download servers/ { servers = NR }
     END { exit !(asked && offline && online && stops && servers > stops) }' "$INSTALL"
-expect 0 "the initramfs keeps the medium it found for the live system" \
-    grep -q "printf '%s\\\\n' \"\$archisodevice\" >/run/simurvan/medium-device" "$ROOT/iso/profile/airootfs/etc/initcpio/hooks/simurvan-medium"
+expect 0 "the initramfs keeps the medium it found, by path and number, for the live system" \
+    grep -qF "printf '%s\\n%s\\n' \"\$archisodevice\" \"\${number##* }\" >/run/simurvan/medium-device" "$ROOT/iso/profile/airootfs/etc/initcpio/hooks/simurvan-medium"
 
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT

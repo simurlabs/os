@@ -98,7 +98,7 @@ _sm_log() {
 simurvan_medium_mount_handler() {
     # Passes are counted, not timed: mkinitcpio's busybox has no date, and
     # an unset end time once ended the wait before the stick had shown up.
-    local wait passes pass=0
+    local wait passes pass=0 number
     wait=$(getarg simurvan.medium_wait 45)
     case "$wait" in '' | *[!0-9]*) wait=45 ;; esac
     passes=$((wait / 2 + 1))
@@ -112,8 +112,11 @@ simurvan_medium_mount_handler() {
             # The live system looks for the medium again after copytoram
             # (simurvan-installer: the image, the medium check). The
             # command line cannot name a Ventoy mapper or an ISO file's
-            # loop device, so the device found here is what it reads.
-            printf '%s\n' "$archisodevice" >/run/simurvan/medium-device
+            # loop device, so the device found here is what it reads: its
+            # path, and its number for when the live system's /dev does not
+            # make that name again (Ventoy's dmsetup mapper).
+            number=$(lsblk -ndo MAJ:MIN "$archisodevice" 2>/dev/null) || number=''
+            printf '%s\n%s\n' "$archisodevice" "${number##* }" >/run/simurvan/medium-device
             archisosearchfilename=''
             archiso_mount_handler "$@"
             return

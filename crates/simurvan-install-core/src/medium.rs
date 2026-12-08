@@ -63,7 +63,7 @@ pub const RAM_COPY: &str = "/run/archiso/copytoram";
 pub const OWN_MOUNT: &str = "/run/simurvan/medium-mnt";
 /// The medium's device as the initramfs found it (its `simurvan-medium`
 /// hook): Ventoy's mapper and an ISO file's loop device included, which no
-/// kernel parameter can name.
+/// kernel parameter can name. Its path, then its `MAJOR:MINOR`.
 pub const DEVICE_RECORD: &str = "/run/simurvan/medium-device";
 
 /// Boot images into which xorriso writes an El Torito boot information
@@ -315,10 +315,18 @@ pub fn publish<E: Exec>(m: &Machine<E>, v: &Verdict) -> Result<(), String> {
 /// the block device itself (`/dev/sda`, `/dev/sr0`).
 pub fn device<E: Exec>(m: &Machine<E>) -> Option<PathBuf> {
     if let Ok(found) = std::fs::read_to_string(m.path(DEVICE_RECORD)) {
-        let dev = found.trim();
+        let mut lines = found.lines().map(str::trim);
+        let dev = lines.next().unwrap_or("");
         // The record is the initramfs' word for this boot: a device that
         // is gone is no medium, never a guess from the command line.
-        return (dev.starts_with("/dev/") && m.path(dev).exists()).then(|| PathBuf::from(dev));
+        if dev.starts_with("/dev/") && m.path(dev).exists() {
+            return Some(PathBuf::from(dev));
+        }
+        // A name the initramfs made that the live system's /dev does not
+        // keep (Ventoy's /dev/mapper/ventoy is made by its own dmsetup,
+        // not by udev): the same device by its number, which the kernel
+        // keeps for the whole boot.
+        return lines.next().and_then(|n| by_number(m, n));
     }
     let cmdline = std::fs::read_to_string(m.path("/proc/cmdline")).ok()?;
     let arg = |k: &str| {
@@ -339,6 +347,23 @@ pub fn device<E: Exec>(m: &Machine<E>) -> Option<PathBuf> {
     let root = std::fs::canonicalize(&m.root).ok()?;
     let on_machine = target.strip_prefix(&root).ok()?;
     Some(Path::new("/").join(on_machine))
+}
+
+/// The block device numbered `major:minor` (`/sys/dev/block`), as `/dev`
+/// names it now.
+fn by_number<E: Exec>(m: &Machine<E>, number: &str) -> Option<PathBuf> {
+    let (major, minor) = number.split_once(':')?;
+    if [major, minor]
+        .iter()
+        .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let uevent =
+        std::fs::read_to_string(m.path(&format!("/sys/dev/block/{number}/uevent"))).ok()?;
+    let name = uevent.lines().find_map(|l| l.strip_prefix("DEVNAME="))?;
+    let dev = format!("/dev/{name}");
+    (!name.contains("..") && m.path(&dev).exists()).then(|| PathBuf::from(dev))
 }
 
 /// `UUID=x`, `LABEL=x` or a device path, as archiso's `resolve_device`
@@ -1024,6 +1049,39 @@ mod tests {
         // A record naming what is not a device here is no medium.
         write(r, &DEVICE_RECORD[1..], b"/dev/gone\n");
         assert_eq!(device(&m), None);
+    }
+
+    /// Ventoy maps the ISO file inside its exFAT (or NTFS) partition to
+    /// `/dev/mapper/ventoy` with its own dmsetup in the initramfs; the live
+    /// system's udev may not make that name again after copytoram. The
+    /// record's device number finds the same mapper as `/dev/dm-0`.
+    #[test]
+    fn ventoys_mapper_is_found_again_by_its_number_after_copytoram() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let m = Machine {
+            root: r.to_path_buf(),
+            exec: Script::default().ok("mount -o ro /dev/dm-0 /run/simurvan/medium-mnt", ""),
+        };
+        write(r, "dev/dm-0", b"");
+        write(
+            r,
+            "sys/dev/block/253:0/uevent",
+            b"MAJOR=253\nMINOR=0\nDEVNAME=dm-0\nDEVTYPE=disk\n",
+        );
+        write(r, "run/archiso/copytoram/airootfs.sfs", b"");
+        write(r, &DEVICE_RECORD[1..], b"/dev/mapper/ventoy\n253:0\n");
+        assert_eq!(device(&m), Some(PathBuf::from("/dev/dm-0")));
+        assert!(mount(&m).is_ok(), "{:?}", m.exec.seen());
+        // A number that names no device, or is not a number, is no medium.
+        for bad in [
+            "/dev/mapper/ventoy\n253:9\n",
+            "/dev/mapper/ventoy\n../x\n",
+            "/dev/mapper/ventoy\n",
+        ] {
+            write(r, &DEVICE_RECORD[1..], bad.as_bytes());
+            assert_eq!(device(&m), None, "{bad}");
+        }
     }
 
     /// A medium found again is mounted as whatever it is: an ISO 9660
