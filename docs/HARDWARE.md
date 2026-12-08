@@ -45,6 +45,9 @@ nvidia-open 620.73.04.
 | Thunderbolt 3 to 5, USB4 (any maker) | `bolt` (`boltctl`) | matched |
 | Wi-Fi 7: Intel BE200/BE201, MediaTek MT7925, Qualcomm WCN7850, Realtek RTL8922AE; every other Wi-Fi driver of the kernel | firmware in the base set | kernel only |
 | Marvell Wi-Fi (88W8897 in the Surface Pro 4 to 7, 88W8997, mwl8k cards) | `linux-firmware-marvell` | matched |
+| Broadcom Wi-Fi that only Broadcom's `wl` drives: BCM4360, BCM4352, BCM4331, BCM4311, BCM43142 (`14e4:4365` on any board but Broadcom's own) and the rest of `wl`'s table less what the kernel drives (75 ids, ADR 0068) | `broadcom-wl-dkms` (Arch's, unmodified, with its license) with `dkms` and `linux-headers`: `wl` is built on the machine for every installed kernel. Not on the ISO: at the first boot with a network (a cable, or a phone's internet over USB), retried until it is in. A build that fails is said by doctor and the notice; a kernel whose `wl` does not build is held back alone, the rest of the update goes in (ADR 0069). Arch's package turns off the kernel's own Broadcom Wi-Fi drivers while it is installed. Secure Boot must be off (unsigned module) | matched |
+| Broadcom Wi-Fi the kernel drives: `brcmfmac` (BCM4350, BCM4356, BCM4366 and the rest of its ids), `brcmsmac` behind `bcma` (BCM4313, BCM43224, BCM43225) | firmware in the base set; no `wl` | kernel only |
+| Broadcom Wi-Fi only `b43`/`b43legacy` would drive and `wl` does not list (BCM4301, BCM4306, BCM4322, BCM43222, BCM43227, BCM43228) | nothing: `b43`'s firmware is in no package | not supported |
 | Bluetooth (Intel on PCIe and USB, MediaTek, Realtek) | firmware in the base set, `bluez` | kernel only |
 | AMD Zen 5 CPUs | `amd-ucode`; `amd-pstate` (EPP) is the kernel's default, `power-profiles-daemon` is in the base set | matched |
 | Intel CPUs (family 6, and family 18: Nova Lake, Razor Lake) | `intel-ucode`; `thermald` on laptops (ADR 0047) | matched |
