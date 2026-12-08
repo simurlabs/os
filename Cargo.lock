@@ -821,12 +821,14 @@ dependencies = [
 name = "simurvan-doctor"
 version = "0.0.1"
 dependencies = [
+ "serde",
  "serde_json",
  "sha2",
  "simurvan-config",
  "simurvan-install-core",
  "simurvan-system",
  "tempfile",
+ "toml",
 ]
 
 [[package]]
