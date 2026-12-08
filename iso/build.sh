@@ -490,6 +490,10 @@ live etc/plymouth/plymouthd.conf | grep -qx 'Theme=simurvan' || die "the live sy
 live usr/share/plymouth/themes/simurvan/simurvan.script | grep -q 'Image("simurgh.png")' || die "Simurvan's Plymouth theme is not on the live system"
 live usr/share/plymouth/themes/simurvan/simurgh.png | cmp -s - "$ROOT/system/usr/share/simurvan/boot/plymouth/simurgh.png" ||
     die "the live system's Simurgh is not the committed one"
+# The logo is not GPL: its licence travels with every copy of it, the
+# installer's half-block Simurgh included (docs/assets/simurgh/LICENSE).
+live usr/share/plymouth/themes/simurvan/LICENSE | cmp -s - "$ROOT/docs/assets/simurgh/LICENSE" ||
+    die "the live system lacks the Simurgh's licence (docs/assets/simurgh/LICENSE)"
 for f in usr/share/hwdata/pci.ids usr/bin/smartctl; do
     unsquashfs -l "$sfs" "$f" 2>/dev/null | grep -qx "squashfs-root/$f" ||
         die "the live system lacks /$f (the hardware report needs it)"
