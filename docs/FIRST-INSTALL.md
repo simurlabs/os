@@ -24,8 +24,8 @@ first time it does, and what to send back.
 - The ISO is the artifact `iso-under-test` of the ISO E2E run on the
   commit you install (Actions, that run, Artifacts).
 - Write it as a whole-disk image (`dd if=simurvan-*.iso of=/dev/sdX
-  bs=4M oflag=sync status=progress`, or Rufus in DD mode). Not Ventoy:
-  it adds its own boot chain.
+  bs=4M oflag=sync status=progress`, Etcher, or Rufus), or copy it as a
+  file onto a Ventoy stick.
 - Boot it from the firmware's boot menu in UEFI mode.
 
 ## During
