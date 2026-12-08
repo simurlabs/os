@@ -144,7 +144,9 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - run: pacman -Syu --noconfirm --needed base-devel rust git lua python libisoburn syslinux libarchive gnupg mtools dosfstools
+      # jq: the hardware harness's cargo test runs the desktop's notice
+      # (hardware-notice), which reads the record with it.
+      - run: pacman -Syu --noconfirm --needed base-devel rust git lua python libisoburn syslinux libarchive gnupg mtools dosfstools jq
       - uses: actions/checkout@v4
       - run: cargo test --all --locked
       - run: cargo build --locked -p simurvan-cli -p simurvan-installer

@@ -18,6 +18,9 @@
 #   pacman.txt             the installed packages, one name a line
 #   enabled.txt            the enabled unit files, one a line
 #   doctor.txt             simurvan doctor, whole
+#   notice.txt             the desktop's notice (hardware-notice), run once
+#                          after the later run with notify-send.sh in front
+#                          of notify-send: one line a notification
 #   dmesg.txt              the kernel's log of this boot, for a red run
 #
 # Prints "HW-E2E: <what>" lines, the last "HW-E2E: FACTS-SENT <port>" or
@@ -51,6 +54,15 @@ if [[ -e /etc/systemd/system/timers.target.wants/simurvan-hardware-later.timer ]
 else
     echo - >"$OUT/later-state.txt"
 fi
+# The desktop's word on what waits (hardware-notice, started with the
+# desktop): once, as the first login would see it after that run, with
+# the stand-in notify-send writing each notification down.
+mkdir -p /run/e2e-notice/bin
+install -m755 /root/e2e/notify-send.sh /run/e2e-notice/bin/notify-send
+: >"$OUT/notice.txt"
+HW_NOTICE_OUT=$OUT/notice.txt PATH=/run/e2e-notice/bin:$PATH HOME=/root \
+    SIMURVAN_HW_NOTICE_ONCE=1 SIMURVAN_HW_TOLD=/run/e2e-notice/told SIMURVAN_HW_TOLD_MODULES=/run/e2e-notice/told-modules \
+    bash /usr/share/simurvan/bin/hardware-notice >"$OUT/notice.err" 2>&1 || say "hardware-notice exited $?"
 pacman -Qq >"$OUT/pacman.txt" 2>&1
 systemctl list-unit-files --state=enabled --no-legend --plain 2>/dev/null | awk '{print $1}' >"$OUT/enabled.txt"
 simurvan doctor >"$OUT/doctor.txt" 2>&1

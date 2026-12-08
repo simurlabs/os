@@ -19,8 +19,8 @@
 #      reading
 #   2. the installed system boots once with no network card
 #      (hardware-guest.sh), so a row left for the first boot with a network
-#      keeps waiting; it sends its record, plan, packages, units and doctor
-#      on the port and powers off
+#      keeps waiting; it sends its record, plan, packages, units, doctor
+#      and the desktop's notice on the port and powers off
 #   3. check.py holds both to the machine file; WORK_DIR/result.txt is its
 #      verdict. A `claim` failure is the harness's (the VM was not the
 #      machine), a `plan` failure is Simurvan's.
@@ -87,6 +87,7 @@ e2e_live_script hardware "$WORK/www/live.sh"
 install -m755 "$HERE/hardware-guest.sh" "$WORK/www/hardware-guest.sh"
 install -m644 "$HERE/hardware-e2e.service" "$WORK/www/hardware-e2e.service"
 install -m644 "$HW/facts.sh" "$WORK/www/facts.sh"
+install -m755 "$HW/notify-send.sh" "$WORK/www/notify-send.sh"
 cat >"$WORK/www/answers" <<'ANS'
 DISK=/dev/vda
 ERASE=/dev/vda

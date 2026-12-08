@@ -4,8 +4,8 @@
 Each file in tests/e2e/hardware/machines/ is one real machine: what the
 harness VM claims to be (its DMI strings, its CPU, a battery, PCI devices,
 ACPI hardware ids) and what Simurvan must decide on it (the rows of the
-hardware plan with their evidence, their packages and services, and
-doctor's words). This module reads and checks such a file and turns its
+hardware plan with their evidence, their packages and services,
+doctor's words, and the desktop's notice). This module reads and checks such a file and turns its
 claims into what QEMU needs. It is the one reader of the format: the VM
 runner (tests/e2e/hardware-x86_64.sh), the fake PCI device server
 (fakepci.py), the facts check (check.py) and the CI job's list of machines
@@ -83,6 +83,8 @@ STATUSES = ("applied", "pending")
 # What a value may hold: it goes into QEMU's option syntax, an ASL
 # string, a sysfs file and one line of the runner's output.
 SAFE_TEXT = re.compile(r"^[ -~]+$")
+# One notification of the desktop's notice, as notify-send.sh writes it.
+NOTICE_RE = re.compile(r"^\[(?:low|normal|critical)\] [^:]+: .+$")
 
 
 class Invalid(Exception):
@@ -145,6 +147,10 @@ class Machine:
     acpi: tuple[str, ...]
     rows: tuple[Row, ...]
     doctor: tuple[str, ...]
+    # The desktop's notice (hardware-notice, run once with notify-send.sh
+    # in front of notify-send): one line a notification, `[URGENCY] TITLE:
+    # BODY`; none when it says nothing.
+    notice: tuple[str, ...]
     path: Path = field(compare=False)
 
 
@@ -298,7 +304,7 @@ def load(path: str | Path) -> Machine:
     if not isinstance(exp, dict):
         out.append("expect: not a table")
         exp = {}
-    _keys("expect", exp, {"row", "doctor"}, {"doctor"}, out)
+    _keys("expect", exp, {"row", "doctor", "notice"}, {"doctor", "notice"}, out)
     raw_rows = exp.get("row", [])
     if not isinstance(raw_rows, list):
         out.append("expect.row: not a list of [[expect.row]] tables")
@@ -343,12 +349,22 @@ def load(path: str | Path) -> Machine:
         if not doctor[0].startswith(("[ ok ] hardware ", "[warn] hardware ", "[FAIL] hardware ")):
             out.append(f"expect.doctor: does not start with the hardware check's own line: {doctor[0]!r}")
 
+    notice: tuple[str, ...] = ()
+    raw_notice = exp.get("notice", "")
+    if not isinstance(raw_notice, str):
+        out.append("expect.notice: the desktop's notice, as text (\"\" when it says nothing), is not text")
+    elif raw_notice.strip():
+        notice = tuple(line.rstrip() for line in raw_notice.strip("\n").split("\n"))
+        for line in notice:
+            if not NOTICE_RE.match(line):
+                out.append(f"expect.notice: not [low|normal|critical] TITLE: BODY: {line!r}")
+
     if out:
         raise Invalid("\n".join(f"{path}: {x}" for x in out))
     return Machine(
         name=name, what=what, sources=sources, battery=battery, dmi=dmi, cpu=cpu,
         pci=tuple(sorted(pci, key=lambda p: p.slot)), acpi=tuple(acpi), rows=tuple(rows),
-        doctor=doctor, path=path,
+        doctor=doctor, notice=notice, path=path,
     )
 
 

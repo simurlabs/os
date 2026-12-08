@@ -80,9 +80,11 @@ machine (the file's `sources`):
 It asserts what Simurvan decided, on the live ISO and on the installed
 system: the rows of `hardware-plan.json` with their `because` lines, the
 packages installed or left for the first boot with a network, the rows'
-services, the boot's own check finding nothing new, and `simurvan doctor`'s
-hardware check word for word. The same files are held to the table and to
-doctor by `cargo test` (`crates/simurvan-doctor/tests/hardware_harness.rs`)
+services, the boot's own check finding nothing new, `simurvan doctor`'s
+hardware check word for word, and the desktop's notice word for word
+(`hardware-notice` run once, its notifications written down instead of
+shown). The same files are held to the table, to doctor and to the notice
+by `cargo test` (`crates/simurvan-doctor/tests/hardware_harness.rs`)
 before any VM runs.
 
 What it never proves: that a driver drives the device. No device is behind

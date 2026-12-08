@@ -17,6 +17,8 @@
 #                   whole run's results held to a machine file, passing,
 #                   and failing on each kind of wrong, a claim said as the
 #                   harness's fault
+#   notify-send.sh  the stand-in the desktop's notice is run with: each
+#                   notification one line, an id printed
 #   hardware-x86_64.sh, with a stand-in QEMU: the VM's own devices at their
 #                   slots, the claims on both runs, no network card at the
 #                   boot, the verdict; a VM that never came up is a claim
@@ -93,6 +95,7 @@ hid = "PNP0C0A"
 hid = "lower123"
 [expect]
 doctor = "hardware ok"
+notice = "Drivers: no urgency"
 [[expect.row]]
 id = "a"
 because = []
@@ -129,9 +132,14 @@ for want in "machine: 'Other' is not the file's name ('wrong-name')" \
     "expect.row[0].because: a row fires for a reason; none given" \
     "expect.row[1].status: not one of applied, pending: 'done'" \
     "expect.row: a is expected twice" \
-    "expect.doctor: does not start with the hardware check's own line: 'hardware ok'"; do
+    "expect.doctor: does not start with the hardware check's own line: 'hardware ok'" \
+    "expect.notice: not [low|normal|critical] TITLE: BODY: 'Drivers: no urgency'"; do
     check "refused: $want" has "$work/wrong.out" "$want"
 done
+sed '/^notice = /d' "$M/qemu-q35.toml" >"$work/qemu-q35.toml"
+mp check "$work/qemu-q35.toml" >"$work/nonotice.out" 2>&1
+check "a machine file without the notice is refused" test $? = 1
+check "  ... saying so" has "$work/nonotice.out" "expect: 'notice' is missing"
 printf 'not toml [' >"$work/broken.toml"
 mp check "$work/broken.toml" >"$work/broken.out" 2>&1
 check "a file that is not TOML is refused, by name" test $? = 1
@@ -384,6 +392,7 @@ open(f"{out}/enabled.txt", "w").write("\n".join(["sshd.service", "simurvan-hardw
                                                  + [s for r in m.rows for s in r.services]) + "\n")
 open(f"{out}/doctor.txt", "w").write("[ ok ] boot           fine\n" + "\n".join(m.doctor) + "\n[ ok ] disk           fine\n")
 open(f"{out}/hardware-check.txt", "w").write("no new hardware since the install\n")
+open(f"{out}/notice.txt", "w").write("".join(l + "\n" for l in m.notice))
 open(f"{out}/later-state.txt", "w").write("status=waiting-network\npackages=linux-firmware-marvell\n")
 PY
 }
@@ -396,6 +405,7 @@ check "check.py: a good run on the Surface passes" test $? = 0
 check "  ... each row's packages queued and not installed" \
     has "$work/v.out" "PASS plan: linux-firmware-marvell is queued for the first boot with a network, not installed (marvell-wifi)"
 check "  ... doctor word for word" has "$work/v.out" "PASS plan: doctor's hardware check says, word for word:"
+check "  ... the desktop's notice word for word" has "$work/v.out" "PASS plan: the desktop's notice says, word for word:"
 check "  ... the live system's and the installed system's claims" has "$work/v.out" "PASS claim: live: acpi MSHW0084"
 check "  ... both" has "$work/v.out" "PASS claim: installed: acpi MSHW0084"
 
@@ -413,6 +423,11 @@ wrong "a row's package installed when it should wait" "FAIL plan: linux-firmware
     'echo linux-firmware-marvell >>installed/pacman.txt'
 wrong "doctor's words changed" "FAIL plan: doctor's hardware check says" \
     'sed -i "s/waiting for a network/waiting/" installed/doctor.txt'
+wrong "the notice's words changed" "FAIL plan: the desktop's notice says" \
+    'sed -i "s/USB tethering/tethering/" installed/notice.txt'
+wrong "the notice not run" "(it was not run: no notice.txt)" 'rm installed/notice.txt'
+wrong "a notice where none is due" "FAIL plan: the desktop's notice says" \
+    'echo "[normal] Drivers installed: x" >>installed/notice.txt'
 wrong "no installed system" "FAIL plan: the installed system's facts came back" 'rm -rf installed'
 wrong "a fallback in the record" "FAIL plan: the install did not fall back to the base set" \
     'python3 -c "import json; r=json.load(open(\"installed/hardware-plan.json\")); r[\"fallback\"]=[\"x\"]; json.dump(r, open(\"installed/hardware-plan.json\",\"w\"))"'
@@ -432,6 +447,17 @@ wrong "a damaged record" "FAIL plan: the install's record parses" 'echo "{" >ins
 wrong "the live system not the machine" "FAIL claim: live: dmi product_name=Surface Pro 6" \
     'sed -i "s/Surface Pro 6/Surface Pro 7/" live/dmi.txt'
 check "  ... said as the harness's fault" has "$work/v.out" "the harness, not Simurvan, is wrong here"
+
+# ------------------------------------------------------ notify-send.sh
+# As hardware-notice calls it (notify(): -a -i -u -p, -r once it has an id).
+HW_NOTICE_OUT=$work/n.txt "$HW/notify-send.sh" -a Simurvan -i computer -u critical -p "Wi-Fi driver not built" "Body: one, two." >"$work/n.id"
+check "notify-send.sh: one line, [URGENCY] TITLE: BODY" \
+    test "$(cat "$work/n.txt")" = "[critical] Wi-Fi driver not built: Body: one, two."
+check "  ... and an id, as notify-send -p prints" test "$(cat "$work/n.id")" = 1
+HW_NOTICE_OUT=$work/n.txt "$HW/notify-send.sh" -a Simurvan -i computer -u low -p -r 1 "Installing drivers" "x" >/dev/null
+check "  ... a replacement is a line of its own" test "$(sed -n 2p "$work/n.txt")" = "[low] Installing drivers: x"
+(unset HW_NOTICE_OUT; "$HW/notify-send.sh" -u low "t" "b" >/dev/null 2>&1)
+check "  ... refuses to run with nowhere to write" test $? != 0
 
 # ------------------------------------------------- hardware-x86_64.sh
 # A stand-in QEMU: it says whether it has vfio-user-pci, keeps each run's
@@ -523,6 +549,7 @@ check "  ... the boot has the same claims" has "$work/args.boot" '"driver":"vfio
 check "  ... its facts on their own file" has "$work/args.boot" "file,id=factsout,path=$work/run/installed.tar"
 check "  ... and no network card" has "$work/args.boot" "-nic"
 check "  ... none at all" hasnt "$work/args.boot" "virtio-net-pci"
+check "  ... notify-send.sh served to the guest" test -x "$work/run/www/notify-send.sh"
 echo dead >"$work/play"
 runner microsoft-surface-pro-6
 check "hardware-x86_64.sh: a VM that never came up fails" test $? = 1

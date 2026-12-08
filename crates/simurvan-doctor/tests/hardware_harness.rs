@@ -16,7 +16,15 @@
 //!   wait for the first boot with a network;
 //! * doctor's `hardware` check on that record, with the applied rows'
 //!   packages installed and the later timer enabled as the install leaves
-//!   them, word for word as the machine file says.
+//!   them, word for word as the machine file says;
+//! * the desktop's notice (`hardware-notice`, run once with
+//!   `tests/e2e/hardware/notify-send.sh` as `notify-send`, as
+//!   `hardware-guest.sh` runs it) on that record, before the later run
+//!   (no state: waiting for a network), word for word. Its `pacman` and
+//!   `simurvan` are stand-ins: `pacman -Qq -- NAME` reads the laid-out
+//!   database, and `simurvan hardware modules` says nothing, as the real
+//!   one says nothing the notice reads (`missing`, `held`) while no row's
+//!   DKMS packages are installed; no machine here installs any.
 //!
 //! An expectation that is wrong fails here, in seconds, instead of in a
 //! VM run on CI. A machine that claims no CPU runs on QEMU's CPU, whose
@@ -93,6 +101,7 @@ struct Expect {
     #[serde(default)]
     row: Vec<Row>,
     doctor: String,
+    notice: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -294,6 +303,79 @@ fn install(root: &Path, d: &Decision) {
     }
 }
 
+/// The desktop's notice on the installed system under `root`, as
+/// `hardware-guest.sh` runs it: each notification, one line.
+fn notice(root: &Path) -> Vec<String> {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let bin = root.join("notice-bin");
+    let stub = |name: &str, text: &str| {
+        put(&bin, name, text);
+        let mut perm = fs::metadata(bin.join(name)).expect("stub").permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
+        fs::set_permissions(bin.join(name), perm).expect("chmod");
+    };
+    stub(
+        "notify-send",
+        &fs::read_to_string(repo.join("tests/e2e/hardware/notify-send.sh"))
+            .expect("notify-send.sh"),
+    );
+    stub(
+        "pacman",
+        "#!/bin/sh\n[ \"$1\" = -Qq ] && [ \"$2\" = -- ] && [ -e \"$HW_ROOT/var/lib/pacman/local/$3-1-1/desc\" ]\n",
+    );
+    stub(
+        "simurvan",
+        "#!/bin/sh\n[ \"$1 $2\" = \"hardware modules\" ] || exit 2\n",
+    );
+    // hardware-notice says nothing when jq cannot read the record: a
+    // missing jq here would pass a machine whose notice says nothing.
+    assert!(
+        std::process::Command::new("jq")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success()),
+        "hardware-notice needs jq, and this host has none: install jq (CI's Arch job does)"
+    );
+    let out = root.join("notice.txt");
+    fs::write(&out, "").expect("notice.txt");
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let run = std::process::Command::new("bash")
+        .arg(repo.join("system/usr/share/simurvan/bin/hardware-notice"))
+        .env("PATH", path)
+        .env("HOME", root)
+        .env("HW_ROOT", root)
+        .env("HW_NOTICE_OUT", &out)
+        .env("SIMURVAN_HW_NOTICE_ONCE", "1")
+        .env(
+            "SIMURVAN_HW_RECORD",
+            root.join("var/lib/simurvan/hardware-plan.json"),
+        )
+        .env(
+            "SIMURVAN_HW_STATE",
+            root.join("var/lib/simurvan/hardware-later.state"),
+        )
+        .env("SIMURVAN_HW_TOLD", root.join("told"))
+        .env("SIMURVAN_HW_TOLD_MODULES", root.join("told-modules"))
+        .output()
+        .expect("bash runs hardware-notice");
+    assert!(
+        run.status.success(),
+        "hardware-notice: {:?} {}",
+        run.status,
+        String::from_utf8_lossy(&run.stderr)
+    );
+    fs::read_to_string(&out)
+        .expect("notice.txt")
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.trim_end().to_owned())
+        .collect()
+}
+
 fn hosts_for(m: &MachineFile) -> Vec<&'static str> {
     if m.cpu.is_some() {
         vec!["(claimed)"]
@@ -368,6 +450,17 @@ fn every_harness_machine_is_decided_as_its_file_expects() {
                 .map(|l| l.trim_end().to_owned())
                 .collect();
             assert_eq!(got, want, "{what}: doctor's hardware check");
+
+            // The desktop's notice on the installed system.
+            let want: Vec<String> = m
+                .expect
+                .notice
+                .trim_matches('\n')
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .map(|l| l.trim_end().to_owned())
+                .collect();
+            assert_eq!(notice(t.path()), want, "{what}: the desktop's notice");
         }
     }
 }
