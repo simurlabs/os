@@ -1600,6 +1600,9 @@ pub fn run(reboot: bool) -> Result<(), String> {
             default_hook(info);
         }
     }));
+    // The live ISO's Simurgh has shown while the machine was read; it goes
+    // now, right before the first frame (ADR 0070).
+    hand_over_boot_screen(&m);
     // Without the palette the installer still works, in the terminal's
     // own colours; the log says why.
     if let Err(why) = theme::set_palette(true, std::env::var("TERM").ok().as_deref()) {
@@ -2008,6 +2011,20 @@ fn install_finished(app: &mut App, log: &mut InstallLog, (outcome, closed): Fini
 
 /// Loads `map` on the console now (kbd's `loadkeys`): what is typed next
 /// already follows it.
+/// The live ISO's boot screen (iso/profile/airootfs/usr/local/lib/simurvan/
+/// boot-screen, ADR 0070): Plymouth is not quit when the boot ends, so the
+/// Simurgh shows until the installer is about to draw; this paints the
+/// console's night, quits Plymouth and gives the console its framebuffer
+/// and font. Nothing on a system without it; a failure leaves the screen
+/// as it is (the installer draws all the same).
+const BOOT_SCREEN: &str = "/usr/local/lib/simurvan/boot-screen";
+
+fn hand_over_boot_screen(m: &Machine) {
+    if Path::new(BOOT_SCREEN).exists() {
+        let _ = simurvan_system::Exec::output(&m.exec, BOOT_SCREEN, &["handover"]);
+    }
+}
+
 fn loadkeys_now(map: &str) -> Result<(), String> {
     answers::check_keymap(map)?;
     let m = Machine::system();

@@ -6,13 +6,20 @@
 # frames that changed are kept) for BOOTFRAMES_SECONDS, once per screen
 # size. Each size passes when:
 #
-#   * a frame shows Simurvan's boot screen (check_splash.py);
-#   * no frame after the first boot screen is black: the Simurgh hands the
-#     screen to the installer without a black frame;
-#   * the last frame is neither the boot screen nor black: the installer
-#     was reached in time.
+#   * the Simurgh shows (check_splash.py) within BOOTFRAMES_FIRST_LIGHT
+#     seconds of power-on (10): first light comes from the firmware's
+#     framebuffer, not after the GPU driver;
+#   * from first light to the installer's first frame every frame is the
+#     Simurgh: no black frame (the GPU driver taking the screen over, the
+#     boot screen quitting) and no flat night, except the night of the
+#     handover itself, at most BOOTFRAMES_HANDOVER seconds (1.5) right before
+#     the installer;
+#   * no frame after first light is black, and the last frame is neither
+#     the boot screen nor black: the installer was reached in time.
 #
-# The frames are the CI artifact boot-frames (WORK/shots/SIZE/).
+# Times are the frames' own (each PNG is written when it is taken), from
+# the first frame. The frames are the CI artifact boot-frames
+# (WORK/shots/SIZE/).
 #
 #   tests/e2e/bootframes-x86_64.sh ISO WORK_DIR [WxH...]   (default: 1024x768 1920x1080)
 #
@@ -30,7 +37,10 @@ SIZES=("$@")
 # With KVM the installer's first screen comes 40 to 50 s after power-on
 # (ADR 0035's live boots); the watch goes on past it.
 SECONDS_EACH=${BOOTFRAMES_SECONDS:-120}
-EVERY=${BOOTFRAMES_EVERY:-0.25}
+# Every tenth of a second: a black frame of a few frames still shows.
+EVERY=${BOOTFRAMES_EVERY:-0.1}
+FIRST_LIGHT=${BOOTFRAMES_FIRST_LIGHT:-10}
+HANDOVER=${BOOTFRAMES_HANDOVER:-1.5}
 mkdir -p -- "$WORK"
 WORK=$(realpath -- "$WORK")
 say() { printf '==> %s\n' "$*"; }
@@ -43,36 +53,54 @@ done
 [[ -n $code ]] || die "no OVMF firmware found (install ovmf)"
 e2e_accel
 
-# verdict DIR: the three conditions above on the frames in DIR, in order.
+# verdict DIR: the conditions above on the frames in DIR, in order.
 verdict() {
-    python3 - "$HERE" "$1" <<'PY'
+    python3 - "$HERE" "$1" "$FIRST_LIGHT" "$HANDOVER" <<'PY'
 import os, sys
 from PIL import Image
 sys.path.insert(0, sys.argv[1])
 from check_handoff import kind_of
 
 d = sys.argv[2]
-frames = sorted(f for f in os.listdir(d) if f.endswith(".png"))
+first_light_max = float(sys.argv[3])
+handover_max = float(sys.argv[4])
+frames = sorted(f for f in os.listdir(d) if f.endswith(".png") and not f.startswith("."))
 if not frames:
     sys.exit("no frame was taken")
-kinds = []
+t0 = os.path.getmtime(os.path.join(d, frames[0]))
+kinds, times = [], []
 for f in frames:
-    with Image.open(os.path.join(d, f)) as im:
+    p = os.path.join(d, f)
+    times.append(os.path.getmtime(p) - t0)
+    with Image.open(p) as im:
         kinds.append(kind_of(im.width, im.height, im.convert("RGB").tobytes())[0])
 path = []
-for f, k in zip(frames, kinds):
+for f, k, t in zip(frames, kinds, times):
     if not path or path[-1][1] != k:
-        path.append((f, k))
-shown = " -> ".join(f"{k} ({f})" for f, k in path)
+        path.append((f, k, t))
+shown = " -> ".join(f"{k} ({f}, {t:.1f} s)" for f, k, t in path)
 if "splash" not in kinds:
     sys.exit(f"the boot screen never showed: {shown}")
 first = kinds.index("splash")
+if times[first] > first_light_max:
+    sys.exit(f"the Simurgh first showed at {times[first]:.1f} s, later than {first_light_max:g} s: {shown}")
 black = [f for f, k in zip(frames[first:], kinds[first:]) if k == "black"]
 if black:
     sys.exit(f"black after the boot screen: {', '.join(black)}; {shown}")
+installer = next((i for i in range(first, len(frames)) if kinds[i] not in ("splash", "night", "black")), None)
+if installer is None:
+    sys.exit(f"the installer was not reached: {shown}")
+gaps = [i for i in range(first, installer) if kinds[i] != "splash"]
+early = [i for i in gaps if times[installer] - times[i] > handover_max]
+if early:
+    i = early[0]
+    sys.exit(f"the Simurgh left the screen at {frames[i]} ({kinds[i]}, {times[i]:.1f} s), "
+             f"{times[installer] - times[i]:.1f} s before the installer ({frames[installer]}); {shown}")
 if kinds[-1] in ("splash", "black"):
     sys.exit(f"the installer was not reached (the last frame is {kinds[-1]}): {shown}")
-print(f"{len(frames)} frames: {shown}")
+night = times[installer] - times[gaps[0]] if gaps else 0.0
+print(f"{len(frames)} frames: the Simurgh from {times[first]:.1f} s to {times[installer - 1]:.1f} s, "
+      f"the installer at {times[installer]:.1f} s after {night:.1f} s of night; {shown}")
 PY
 }
 
@@ -87,13 +115,14 @@ for size in "${SIZES[@]}"; do
     shooter=$!
     rc=0
     # The display's preferred mode is the size; the firmware and Limine
-    # keep the firmware's own until the kernel's driver takes it.
+    # keep the firmware's own until the kernel's driver takes it. 64 MiB of
+    # video memory: a HiDPI size (2560x1600) does not fit QEMU's 16.
     timeout "$SECONDS_EACH" qemu-system-x86_64 -machine q35 "${accel[@]}" -smp 2 -m 4096 \
         -qmp "unix:$sock,server,nowait" \
         -drive "if=pflash,format=raw,readonly=on,file=$code" \
         -drive "if=pflash,format=raw,file=$WORK/vars-$size.fd" \
         -cdrom "$ISO" -boot d \
-        -vga none -device "VGA,xres=${BASH_REMATCH[1]},yres=${BASH_REMATCH[2]},edid=on" \
+        -vga none -device "VGA,xres=${BASH_REMATCH[1]},yres=${BASH_REMATCH[2]},edid=on,vgamem_mb=64" \
         -display none -no-reboot || rc=$?
     wait "$shooter" 2>/dev/null || true
     [[ $rc == 0 || $rc == 124 ]] || { say "FAIL $size: QEMU exited with $rc"; failed+=("$size"); continue; }

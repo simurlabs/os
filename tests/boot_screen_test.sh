@@ -49,12 +49,23 @@ check "the greeter rises out of Zafaran night" \
     grep -q 'background_color = "rgb(1a1d24)"' "$ROOT/system/usr/share/simurvan/greeter/hyprland.lua"
 
 # --- the ISO's loaders ---------------------------------------------------------
-quiet="fbcon=nodefer quiet splash loglevel=3 udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 $night"
+quiet="quiet splash loglevel=3 udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 $night"
 check "the UEFI main entry: quiet, no cursor, the night" \
     grep -qF " $quiet " "$ROOT/iso/profile/efiboot/loader/entries/01-simurvan.conf"
 check "the BIOS main entry: quiet, no cursor, the night" bash -c "
     awk '/^LABEL simurvan\$/{f=1;next} /^LABEL/{f=0} f' '$ROOT/iso/profile/syslinux/syslinux.cfg' | grep -qF ' $quiet '"
-check "iso/build.sh refuses an ISO whose main entries lack it" grep -qF "quiet_set='${quiet#fbcon=nodefer }'" "$ROOT/iso/build.sh"
+check "iso/build.sh refuses an ISO whose main entries lack it" grep -qF "quiet_set='$quiet'" "$ROOT/iso/build.sh"
+# The GPU driver's arrival under the Simurgh mode-sets nothing (ADR 0070):
+# the main entries leave fbcon's take-over deferred; the speech entries
+# bind it early as before.
+refuse "the UEFI main entry binds fbcon early (fbcon=nodefer)" \
+    grep -qw 'fbcon=nodefer' "$ROOT/iso/profile/efiboot/loader/entries/01-simurvan.conf"
+refuse "the BIOS main entry binds fbcon early (fbcon=nodefer)" bash -c "
+    awk '/^LABEL simurvan\$/{f=1;next} /^LABEL/{f=0} f' '$ROOT/iso/profile/syslinux/syslinux.cfg' | grep -qw 'fbcon=nodefer'"
+check "the speech entries bind it early" bash -c "
+    grep -qw 'fbcon=nodefer' '$ROOT/iso/profile/efiboot/loader/entries/02-simurvan-speech.conf' &&
+    awk '/^LABEL speech\$/{f=1;next} /^LABEL/{f=0} f' '$ROOT/iso/profile/syslinux/syslinux.cfg' | grep -qw 'fbcon=nodefer'"
+check "iso/build.sh refuses a main entry with it" grep -qF 'a main entry binds fbcon early' "$ROOT/iso/build.sh"
 refuse "the speech entries keep their cursor and text" bash -c "
     cat '$ROOT'/iso/profile/efiboot/loader/entries/*.conf | grep accessibility=on | grep -qE 'quiet|cursor_default'"
 refuse "no loader names Arch" grep -rniE 'arch ?linux' "$ROOT/iso/profile/efiboot" "$ROOT/iso/profile/syslinux" "$ROOT/iso/limine-iso.sh"
@@ -63,9 +74,71 @@ check "the live system paints the night when Plymouth quits" bash -c "
     grep -q 'plymouth-quit.service.d/simurvan-night.conf' '$ROOT/iso/build.sh'"
 check "a shell after the installer gets its cursor back" grep -qF "printf '\\e[?25h'" "$ROOT/iso/profile/airootfs/root/.zlogin"
 
-check "the live boot screen draws on the firmware's framebuffer at once (UseSimpledrm=1)" \
-    grep -qF 'UseSimpledrm=1' "$ROOT/iso/profile/airootfs/usr/local/lib/simurvan/live-identity"
-check "iso/build.sh refuses a live initramfs without it" grep -qF "grep -qx 'UseSimpledrm=1'" "$ROOT/iso/build.sh"
+LI=$ROOT/iso/profile/airootfs/usr/local/lib/simurvan/live-identity
+check "the live boot screen draws on the firmware's framebuffer at once, at any size (UseSimpledrm=2)" \
+    grep -qF 'UseSimpledrm=2' "$LI"
+refuse "not only above 1024x768 (UseSimpledrm=1 skips 640x480, 800x600, 1024x768)" grep -qF 'UseSimpledrm=1\n' "$LI"
+check "in the screen's own pixels (DeviceScale=1)" grep -qF 'DeviceScale=1' "$LI"
+check "iso/build.sh refuses a live initramfs without it" grep -qF "grep -qx 'UseSimpledrm=2'" "$ROOT/iso/build.sh"
+
+# --- the Simurgh until the installer's first frame ------------------------------
+ETC=$ROOT/iso/profile/airootfs/etc/systemd/system
+BS=$ROOT/iso/profile/airootfs/usr/local/lib/simurvan/boot-screen
+for u in plymouth-quit plymouth-quit-wait; do
+    check "a splash boot skips $u.service (the installer quits Plymouth)" \
+        grep -qx 'ConditionKernelCommandLine=!splash' "$ETC/$u.service.d/simurvan-installer.conf"
+done
+check "getty leaves tty1 to Plymouth (no reset, no hangup)" bash -c "
+    grep -qx 'TTYReset=no' '$ETC/getty@tty1.service.d/autologin.conf' &&
+    grep -qx 'TTYVHangup=no' '$ETC/getty@tty1.service.d/autologin.conf'"
+check "the installer hands the screen over right before its first frame" bash -c "
+    grep -q 'hand_over_boot_screen(&m);' '$ROOT/crates/simurvan-installer/src/tui.rs' &&
+    grep -q '/usr/local/lib/simurvan/boot-screen' '$ROOT/crates/simurvan-installer/src/tui.rs'"
+check "simurvan-install and the login shell hand it over every other way" bash -c "
+    grep -q 'boot-screen handover' '$ROOT/iso/profile/airootfs/usr/local/bin/simurvan-install' &&
+    grep -q 'boot-screen handover' '$ROOT/iso/profile/airootfs/root/.zlogin'"
+check "the watch unit gives the console the screen if nothing does" \
+    grep -qx 'ExecStart=/usr/local/lib/simurvan/boot-screen watch' "$ETC/simurvan-boot-screen.service"
+check "iso/build.sh enables it" grep -qF 'multi-user.target.wants/simurvan-boot-screen.service' "$ROOT/iso/build.sh"
+check "the live system's file permissions make it a program" \
+    grep -qF '["/usr/local/lib/simurvan/boot-screen"]="0:0:755"' "$ROOT/iso/profile/profiledef.sh"
+
+# boot-screen handover with stand-ins: Plymouth showing until asked to quit;
+# the night painted first; the console bound by one write to tty1; the
+# font after both.
+bs=$tmp/bs
+mkdir -p "$bs/sys/class/vtconsole/vtcon0" "$bs/sys/class/vtconsole/vtcon1" "$bs/bin"
+echo '(S) dummy device' >"$bs/sys/class/vtconsole/vtcon0/name"
+echo 1 >"$bs/sys/class/vtconsole/vtcon0/bind"
+echo '(M) frame buffer device' >"$bs/sys/class/vtconsole/vtcon1/name"
+echo 0 >"$bs/sys/class/vtconsole/vtcon1/bind"
+# shellcheck disable=SC2016 # expanded by the stand-in, not here
+printf '#!/bin/bash\ncase $1 in\n    --ping) [[ ! -e %s/quit ]] ;;\n    quit) echo quit >>%s/log; touch %s/quit ;;\nesac\n' "$bs" "$bs" "$bs" >"$bs/bin/plymouth"
+printf '#!/bin/bash\necho night >>%s/log\n' "$bs" >"$bs/bin/night"
+# shellcheck disable=SC2016 # expanded by the stand-in, not here
+printf '#!/bin/bash\necho "font $(cat %s/sys/class/vtconsole/vtcon1/bind)" >>%s/log\n' "$bs" "$bs" >"$bs/bin/font"
+chmod +x "$bs/bin/plymouth" "$bs/bin/night" "$bs/bin/font"
+: >"$bs/tty"
+# The kernel binds fbcon once something is written to the console.
+(
+    for _ in $(seq 150); do
+        if [[ -s $bs/tty ]]; then echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"; break; fi
+        sleep 0.02
+    done
+) &
+binder=$!
+bs_env=(SIMURVAN_PLYMOUTH="$bs/bin/plymouth" SIMURVAN_NIGHT="$bs/bin/night" SIMURVAN_FONT="$bs/bin/font"
+    SIMURVAN_SYS="$bs/sys" SIMURVAN_TTY="$bs/tty")
+check "boot-screen handover runs" env "${bs_env[@]}" bash "$BS" handover
+wait "$binder"
+check "night, then quit, then the font on a bound console" test "$(paste -sd, "$bs/log")" = 'night,quit,font 1'
+rm -f -- "$bs/log"
+check "a second handover only sets the font" env "${bs_env[@]}" bash "$BS" handover
+check "and quits nothing" test "$(paste -sd, "$bs/log")" = 'font 1'
+rm -f -- "$bs/log" "$bs/quit"
+check "boot-screen watch hands over when nothing has within its limit" \
+    env "${bs_env[@]}" SIMURVAN_BOOT_SCREEN_LIMIT=0 bash "$BS" watch
+check "the watch's handover quit Plymouth" grep -qx quit "$bs/log"
 
 # --- no Arch on the live system --------------------------------------------------
 refuse "the live banner has no kernel release (…-arch1-1)" grep -qF '\\r' "$ROOT/iso/profile/airootfs/usr/local/lib/simurvan/live-identity"

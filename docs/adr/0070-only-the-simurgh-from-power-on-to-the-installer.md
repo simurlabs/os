@@ -104,9 +104,40 @@ silences failures (`loglevel=0`, `systemd.show_status=false`).
 - The theme's files are about 105 KB more than the name's; Plymouth's package
   no longer runs rsvg-convert on Arch's logo.
 - The live initramfs has no GPU driver (ADR 0035): its Plymouth is told to
-  draw on simpledrm at once (`UseSimpledrm=1` in the live
-  `plymouthd.conf`), or it waits its 8 s `DeviceTimeout` and the bird only
-  shows after switch-root, briefly on a quick boot (2026-12-09, ISO E2E run
-  48151762909).
+  draw on simpledrm at once and at any size (`UseSimpledrm=2` in the live
+  `plymouthd.conf`). Without it Plymouth waits its 8 s `DeviceTimeout` and
+  the bird only shows after switch-root, briefly on a quick boot
+  (2026-12-09, ISO E2E run 48151762909); with `UseSimpledrm=1` its DRM
+  renderer still skips a simpledrm screen of 640x480, 800x600 or 1024x768
+  until that timeout ("better to wait for the native driver"), so at
+  1024x768 the screen was flat night from 4 to 11 s and the bird rose at
+  12 s (boot frames, artifact 16222437395). `2` opens it with force, as
+  `nomodeset` does.
+- The live main entries leave fbcon's take-over deferred (no
+  `fbcon=nodefer`; amends ADR 0026's "every entry has it", which the speech
+  entries keep). Bound early, fbcon took the GPU driver's new framebuffer
+  the moment the driver replaced simpledrm and mode-set it while no DRM
+  master held the new card: a black frame until Plymouth reopened the
+  screen on it (11 s in the same frames). Deferred, nothing mode-sets the
+  driver's card before Plymouth does: the last frame stays on the screen
+  for the moment Plymouth needs. The console is bound when the screen is
+  handed over (one write to tty1, `boot-screen handover`); getty no longer
+  resets or hangs up tty1 on the live ISO, so the vconsole setup that
+  binding reruns meets no hangup (the EIO of ADR 0029's first fact).
+- On a splash boot of the live ISO Plymouth is not quit when the boot
+  ends: `plymouth-quit.service` and `plymouth-quit-wait.service` are
+  skipped (`ConditionKernelCommandLine=!splash`), getty logs root in under
+  the Simurgh, and the installer hands the screen over right before its
+  first frame (`/usr/local/lib/simurvan/boot-screen handover`: the
+  console's night, Plymouth quit, the console bound, the console font).
+  Before, the screen was the console's flat night for about five seconds
+  between the bird and the installer (13 to 18 s at 1920x1080).
+  `simurvan-boot-screen.service` hands it to the console if nothing has
+  within 120 s; a script= boot or another console hands it over at login.
+- `tests/e2e/bootframes-x86_64.sh` takes ten frames a second at 1024x768,
+  1920x1080 and 2560x1600 and fails when the Simurgh first shows later
+  than 10 s after power-on, when any frame after it is black, or when
+  anything but the Simurgh shows before the installer's first frame other
+  than the handover's own night (1.5 s at most).
 - Not shown in a VM is how the theme looks on real hardware's firmware
   framebuffers; the ISO E2E's boot frames are taken in QEMU only.

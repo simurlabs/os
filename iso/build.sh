@@ -111,23 +111,32 @@ rm -rf -- "$P/efiboot" "$P/syslinux" "$P/grub"
 cp -r "$ROOT/iso/profile/efiboot" "$ROOT/iso/profile/syslinux" "$P/"
 mapfile -t boot_cfgs < <(grep -rl --include='*.conf' --include='*.cfg' 'archisobasedir=' "$P/efiboot" "$P/syslinux")
 ((${#boot_cfgs[@]} == 3)) || die "expected 3 boot entries (UEFI x2, BIOS), found ${#boot_cfgs[@]}"
-# The live kernel binds its framebuffer console when the DRM driver loads,
+# The speech entry binds its framebuffer console when the DRM driver loads,
 # not later (fbcon=nodefer). Arch's kernel defers fbcon's take-over until
-# something is drawn; on the live ISO that comes ~9 s later, as the root
-# login on tty1 starts, and udev's 90-vconsole.rules reruns
-# systemd-vconsole-setup right then: loadkeys meets tty1 mid-hangup and
-# fails with EIO, a red FAILED on every boot of a VM or a plain GPU. Bound
-# early, the console is set up once, before any getty exists. Every entry
-# has it.
-if grep -h 'archisobasedir=' "${boot_cfgs[@]}" | grep -qvE '(^|[[:space:]])fbcon=nodefer[[:space:]]'; then
-    die "a boot entry is missing fbcon=nodefer"
+# something is drawn; on the live ISO that came ~9 s later, as the root
+# login on tty1 started, and udev's 90-vconsole.rules reran
+# systemd-vconsole-setup right then: loadkeys met tty1 mid-hangup and
+# failed with EIO, a red FAILED on every boot of a VM or a plain GPU.
+# The main entries leave the take-over deferred (ADR 0070): while the
+# Simurgh shows, the console is bound to no framebuffer, so when the GPU
+# driver replaces the firmware's framebuffer nothing mode-sets the
+# driver's new, empty one (with fbcon bound early, fbcon did, and the
+# screen was black until Plymouth drew on the driver's card: ISO E2E boot
+# frames, artifact 16222437395, at 11 s). The console is bound when the
+# installer takes the screen (boot-screen handover), after getty, which on
+# the live ISO no longer hangs tty1 up (autologin.conf).
+if grep -h 'archisobasedir=' "${boot_cfgs[@]}" | grep 'accessibility=on' | grep -qvE '(^|[[:space:]])fbcon=nodefer[[:space:]]'; then
+    die "a speech entry is missing fbcon=nodefer"
+fi
+if grep -h 'archisobasedir=' "${boot_cfgs[@]}" | grep -E '(^|[[:space:]])splash([[:space:]]|$)' | grep -qE '(^|[[:space:]])fbcon=nodefer([[:space:]]|$)'; then
+    die "a main entry binds fbcon early (fbcon=nodefer): the GPU driver's arrival would show a black frame under the Simurgh"
 fi
 # Only the Simurgh shows from the loader to the installer (ADR 0070): no
 # status lines unless something fails, no cursor, and the console's black
 # is the boot screen's night, as on the installed system (steps.rs QUIET).
 # The speech entry keeps its text and cursor for the screen reader.
 quiet_set='quiet splash loglevel=3 udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36'
-[[ $(grep -hF " fbcon=nodefer $quiet_set " "${boot_cfgs[@]}" | grep -c .) -eq 2 ]] ||
+[[ $(grep -hF " $quiet_set " "${boot_cfgs[@]}" | grep -c .) -eq 2 ]] ||
     die "the main UEFI and BIOS entries must start quiet with the splash: $quiet_set"
 if grep -rniE 'arch ?linux|install medium|memtest' "$P/efiboot" "$P/syslinux"; then
     die "a boot entry still names Arch (ADR 0026)"
@@ -183,6 +192,11 @@ install -Dm755 "$INSTALLER" "$P/airootfs/usr/local/bin/simurvan-installer"
 mkdir -p "$P/airootfs/etc/systemd/system/multi-user.target.wants"
 ln -sf ../simurvan-medium-check.service \
     "$P/airootfs/etc/systemd/system/multi-user.target.wants/simurvan-medium-check.service"
+# The Simurgh shows until the installer's first frame (ADR 0070): the
+# installer quits Plymouth itself (usr/local/lib/simurvan/boot-screen);
+# this unit hands the screen to the console if nothing does.
+ln -sf ../simurvan-boot-screen.service \
+    "$P/airootfs/etc/systemd/system/multi-user.target.wants/simurvan-boot-screen.service"
 
 # The key the medium's manifest is signed with; the live system trusts only
 # its public half, inside the root image the manifest covers.
@@ -466,7 +480,8 @@ x64=$(find "$R/EFI/BOOT" -maxdepth 1 -iname 'BOOTX64.EFI' -print -quit)
 { grep -qx 'timeout: 1' "$lconf" && grep -qx 'quiet: yes' "$lconf"; } || die "the ISO's Limine shows a menu (ADR 0026)"
 [[ $(grep '^/' "$lconf" | paste -sd'|') == '/Simurvan|/Simurvan, with a screen reader' ]] ||
     die "the ISO's Limine entries are not Simurvan's two: $(grep '^/' "$lconf" | paste -sd' ')"
-[[ $(grep -c '^    cmdline: archisobasedir=arch archisosearchuuid=[0-9-]* fbcon=nodefer ' "$lconf") == 2 ]] ||
+[[ $(grep -c '^    cmdline: archisobasedir=arch archisosearchuuid=[0-9-]* quiet splash ' "$lconf") == 1 &&
+    $(grep -c '^    cmdline: archisobasedir=arch archisosearchuuid=[0-9-]* fbcon=nodefer accessibility=on' "$lconf") == 1 ]] ||
     die "the ISO's Limine entries lack archiso's parameters"
 if grep -niE 'arch ?linux|install medium' "$lconf" "$R/boot/syslinux"/*.cfg; then
     die "the ISO's boot entries still name Arch"
@@ -487,8 +502,18 @@ live etc/os-release | grep -qx 'PRETTY_NAME="Simurvan"' || die "the live system'
 live etc/issue | grep -q '^Simurvan ' || die "the live system's /etc/issue is not Simurvan's"
 live etc/hostname | grep -qx simurvan || die "the live system's host name is not simurvan"
 live etc/plymouth/plymouthd.conf | grep -qx 'Theme=simurvan' || die "the live system's boot screen is not Simurvan's"
-live etc/plymouth/plymouthd.conf | grep -qx 'UseSimpledrm=1' ||
-    die "the live system's Plymouth waits 8 s before it draws on the firmware's framebuffer (UseSimpledrm=1, live-identity)"
+live etc/plymouth/plymouthd.conf | grep -qx 'UseSimpledrm=2' ||
+    die "the live system's Plymouth waits 8 s, or for the GPU driver, before it draws on the firmware's framebuffer (UseSimpledrm=2, live-identity)"
+live etc/plymouth/plymouthd.conf | grep -qx 'DeviceScale=1' ||
+    die "the live system's Plymouth scales the Simurgh up on a HiDPI screen (DeviceScale=1, live-identity)"
+for f in etc/systemd/system/plymouth-quit.service.d/simurvan-installer.conf etc/systemd/system/plymouth-quit-wait.service.d/simurvan-installer.conf; do
+    live "$f" | grep -qx 'ConditionKernelCommandLine=!splash' ||
+        die "the live system quits the Simurgh when the boot ends, not at the installer's first frame ($f)"
+done
+live etc/systemd/system/simurvan-boot-screen.service | grep -qx 'ExecStart=/usr/local/lib/simurvan/boot-screen watch' ||
+    die "the live system's boot screen has no way back to the console (simurvan-boot-screen.service)"
+live usr/local/lib/simurvan/boot-screen | grep -q '^handover()' ||
+    die "the live system's installer cannot take the screen from the Simurgh (usr/local/lib/simurvan/boot-screen)"
 live usr/share/plymouth/themes/simurvan/simurvan.script | grep -q 'Image("simurgh.png")' || die "Simurvan's Plymouth theme is not on the live system"
 live usr/share/plymouth/themes/simurvan/simurgh.png | cmp -s - "$ROOT/system/usr/share/simurvan/boot/plymouth/simurgh.png" ||
     die "the live system's Simurgh is not the committed one"
@@ -555,8 +580,8 @@ grep -qx 'usr/share/plymouth/themes/simurvan/simurvan.script' <<<"$ilist" ||
 # simpledrm from the start (live-identity, ADR 0070). Either spelling of
 # the member's name: bsdtar fails on the one that is not there.
 iply=$(tail -c +$((off + 1)) -- "$img" | bsdtar -xOf - etc/plymouth/plymouthd.conf ./etc/plymouth/plymouthd.conf 2>/dev/null) || true
-grep -qx 'UseSimpledrm=1' <<<"$iply" ||
-    die "the live initramfs's Plymouth does not draw on the firmware's framebuffer from the start (UseSimpledrm=1)"
+grep -qx 'UseSimpledrm=2' <<<"$iply" ||
+    die "the live initramfs's Plymouth does not draw on the firmware's framebuffer from the start at every size (UseSimpledrm=2)"
 # Unpacked, it lives in the kernel's rootfs, a tmpfs of half the memory:
 # on a 384 MiB machine releng's image did not fit ("Initramfs unpacking
 # failed: write error", run 46990627685), and the live system never came up.
