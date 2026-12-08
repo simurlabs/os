@@ -1,0 +1,15 @@
+[Unit]
+Description=simurvan hardware harness: what the installed system decided on a claimed machine (ADR 0068)
+After=local-fs.target simurvan-update-recover.service simurvan-firstboot.service simurvan-boot-check.service simurvan-hardware-check.service
+ConditionPathExists=!/var/log/e2e/finished
+
+[Service]
+Type=oneshot
+ExecStart=/root/e2e/hardware-guest.sh
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/ttyS0
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

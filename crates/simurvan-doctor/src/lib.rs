@@ -81,8 +81,24 @@ pub struct CheckResult {
     pub id: &'static str,
     pub status: Status,
     pub summary: String,
+    /// Lines under the summary, one fact each, when one line cannot say
+    /// all of it (the hardware check's rows in effect, ADR 0068).
+    pub details: Vec<String>,
     /// What to do about it. Empty for passing checks.
     pub hint: String,
+}
+
+/// The column a check's summary starts at in [`CheckResult`]'s text
+/// (`[ ok ] `, the id in 14, a space): its detail lines line up under it.
+const SUMMARY_COLUMN: usize = 22;
+
+impl CheckResult {
+    /// The same result with `details` under its summary.
+    #[must_use]
+    pub fn with_details(mut self, details: Vec<String>) -> Self {
+        self.details = details;
+        self
+    }
 }
 
 impl fmt::Display for CheckResult {
@@ -93,6 +109,9 @@ impl fmt::Display for CheckResult {
             Status::Fail => "FAIL",
         };
         write!(f, "[{tag}] {:<14} {}", self.id, self.summary)?;
+        for d in &self.details {
+            write!(f, "\n{:SUMMARY_COLUMN$}{d}", "")?;
+        }
         if !self.hint.is_empty() {
             write!(f, "\n       {:<14} -> {}", "", self.hint)?;
         }
@@ -105,6 +124,7 @@ fn pass(id: &'static str, summary: impl Into<String>) -> CheckResult {
         id,
         status: Status::Pass,
         summary: summary.into(),
+        details: Vec::new(),
         hint: String::new(),
     }
 }
@@ -114,6 +134,7 @@ fn warn(id: &'static str, summary: impl Into<String>, hint: impl Into<String>) -
         id,
         status: Status::Warn,
         summary: summary.into(),
+        details: Vec::new(),
         hint: hint.into(),
     }
 }
@@ -123,6 +144,7 @@ fn fail(id: &'static str, summary: impl Into<String>, hint: impl Into<String>) -
         id,
         status: Status::Fail,
         summary: summary.into(),
+        details: Vec::new(),
         hint: hint.into(),
     }
 }
@@ -436,6 +458,7 @@ fn check_binary(
             id,
             status: missing,
             summary: format!("{bin} not found"),
+            details: Vec::new(),
             hint: hint.to_string(),
         }
     }
