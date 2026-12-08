@@ -1,7 +1,18 @@
 # Written by packaging/art/make-boot-art.py with rsvg-convert version 2.60.0 and Pillow 13.0.0.
-bf552c0cb6e91e16b230cafcea6095b4557198c23b9603fbf121a4e5e5216fa8  system/usr/share/simurvan/boot/plymouth/bullet.png
+184564a8aa834e8e0212b07db173cea1d58d4d377987fcc7006a8017350cdacc  shell/greeter/art/eye-off.png
+427d2c083c9c3701314ce9bb70e7435a39d5808f937889f685f5e9cbda41e58e  shell/greeter/art/eye.png
+f98855462c7e72266328740f0c640f042441048e83757c560dd0309d1c88db68  shell/greeter/art/feather.png
+0892148ff01b0e0eb248d3f9300fed5500a389f1b161397ec0c1f1052ed07c34  shell/greeter/art/gilt.svg
+acdbcfbe77fc1e72dd2bc8a380864aaa942a3961f45bca15b2597505792cbb70  shell/greeter/art/halo-hd.png
+0052e355ce53ff5420e9ff44cf4e8feebdaa7247250e47efca15ebfe36ad918c  shell/greeter/art/line-ember.png
+4c02c1866fd5ee3a6084c9701da950ba671a30360b41c3a1bc244958508d6e69  shell/greeter/art/line.png
+26c3721050cf20a1ad37cec7dd25eae436b8e3e8be1aae486c8fadb2c85f690e  shell/greeter/art/lock.png
+46ba804e9064d1a57afff4f0a9dfefeb45527781fbbc9b55fa1a3a4db2e8f2f4  shell/greeter/art/mote.png
+47979cd71f6bfa82b360249801d8104a9b3de0c35f42ea81087ba67cfaeb4001  shell/greeter/art/simurgh.svg
+f98855462c7e72266328740f0c640f042441048e83757c560dd0309d1c88db68  system/usr/share/simurvan/boot/plymouth/feather.png
 10c75890a209a809a345a8c31aa21188b28bc488e77a4b3d79be16e2ba6e37d5  system/usr/share/simurvan/boot/plymouth/gilt.png
 3f7cc6179f335f8bb6c065febe9c95168d3fe7ad3f3244f7933afcff734cc18e  system/usr/share/simurvan/boot/plymouth/halo.png
+4c02c1866fd5ee3a6084c9701da950ba671a30360b41c3a1bc244958508d6e69  system/usr/share/simurvan/boot/plymouth/line.png
+26c3721050cf20a1ad37cec7dd25eae436b8e3e8be1aae486c8fadb2c85f690e  system/usr/share/simurvan/boot/plymouth/lock.png
 46ba804e9064d1a57afff4f0a9dfefeb45527781fbbc9b55fa1a3a4db2e8f2f4  system/usr/share/simurvan/boot/plymouth/mote.png
-e898a4842c5f307ce61b4665a8ae0cb91b6c8c077a87ec51aad08a5a5d99ef9a  system/usr/share/simurvan/boot/plymouth/prompt.png
 84a187a5f6b2a9c75390f90eb9d22fa0f43d80932a6aa77ea6b3363aef3f69b8  system/usr/share/simurvan/boot/plymouth/simurgh.png

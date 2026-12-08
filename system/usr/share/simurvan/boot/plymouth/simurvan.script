@@ -3,7 +3,8 @@
 # on the rising edge; then it lives for as long as the boot takes: a sheen
 # crosses it, motes of light drift up from it, its halo breathes. Nothing
 # else is drawn: no name, no bar, no text. The passphrase of an encrypted
-# disk (ADR 0024, 0034) is asked under it. Every image is drawn by
+# disk (ADR 0024, 0034) is asked under it, in the login screen's field
+# (ADR 0072). Every image is drawn by
 # packaging/art/make-boot-art.py, so no font is needed in the initramfs.
 #
 # The bird is not a progress bar. Plymouth's progress has no history on a
@@ -158,8 +159,25 @@ fun rise(r) {
 }
 
 # A sheen of gilt crosses the risen bird, soft at both sides, then rests.
+# While the passphrase is asked it crosses once for each character typed
+# instead (the login screen's glint, ADR 0072), and rests between.
 fun shine(t) {
-    local.phase = frac((t - DARK - RISE) / SHEEN);
+    if (asking) {
+        local.g = (t - glint_from) / GLINT;
+        if (glint_from < 0 || local.g >= 1) {
+            for (i = 0; i < SLICES; i++) {
+                sheen[i].SetOpacity(0);
+            }
+            return;
+        }
+        sweep(local.g / 1.6);
+        return;
+    }
+    sweep(frac((t - DARK - RISE) / SHEEN));
+}
+
+fun sweep(phase) {
+    local.phase = phase;
     local.width = SLICES * slice_w * 2;
     local.x = -local.width + local.phase * 1.6 * (bird_w + local.width);
     for (i = 0; i < SLICES; i++) {
@@ -238,46 +256,80 @@ fun quit_callback() {
 }
 Plymouth.SetQuitFunction(quit_callback);
 
-prompt_image = Image("prompt.png");
-prompt = Sprite();
-bullet_image = Image("bullet.png");
-bullets_shown = 0;
+# The passphrase field (ADR 0072): the login screen's field, drawn the same
+# way and in the same place (shell/greeter/Zafaran.js, layout): a lock, a
+# saffron hairline under the bird that grows from its centre as the
+# passphrase is typed, and a small saffron feather for each character, no
+# word. Each character sends a glint of gilt across the bird.
+lock_source = Image("lock.png");
+line_source = Image("line.png");
+feather_source = Image("feather.png");
+lock = Sprite();
+lock.SetOpacity(0);
+line = Sprite();
+line.SetOpacity(0);
+FEATHERS = 24;
+feathers_shown = 0;
+typed = 0;
+GLINT = 0.9;
+glint_from = -1;
 
-fun hide_bullets() {
-    for (i = 0; i < bullets_shown; i++) {
-        bullets[i].SetOpacity(0);
+fun hide_feathers() {
+    for (i = 0; i < feathers_shown; i++) {
+        feathers[i].SetOpacity(0);
     }
 }
 
 fun password_callback(text, count) {
     asking = 1;
     fit();
-    local.py = bird_y + bird_h + screen_h * 0.06;
-    prompt.SetImage(prompt_image);
-    prompt.SetPosition(screen_x + screen_w / 2 - prompt_image.GetWidth() / 2, local.py, 7);
-    prompt.SetOpacity(1);
-    hide_bullets();
-    local.n = Math.Min(count, 32);
-    local.step = 20;
-    local.start = screen_x + screen_w / 2 - (local.n * local.step) / 2;
+    local.icon = Math.Int(Math.Max(14, bird_w * 0.055));
+    local.gap = Math.Int(bird_w * 0.05);
+    local.max = bird_w * 1.1;
+    local.ly = Math.Int(bird_y + bird_h + screen_h * 0.06);
+    local.cx = screen_x + screen_w / 2;
+    local.n = Math.Min(count, FEATHERS);
+    local.lw = Math.Int(Math.Min(local.max, bird_w * 0.36 + Math.Min(count, 32) * bird_w * 0.03));
+    local.thick = Math.Int(Math.Max(1, screen_h / 900));
+    line.SetImage(line_source.Scale(local.lw, local.thick));
+    line.SetPosition(Math.Int(local.cx - local.lw / 2), local.ly, 7);
+    line.SetOpacity(1);
+    lock.SetImage(lock_source.Scale(local.icon, local.icon));
+    lock.SetPosition(Math.Int(local.cx - local.max / 2 - local.gap - local.icon), Math.Int(local.ly - local.icon / 2), 7);
+    lock.SetOpacity(0.9);
+    hide_feathers();
+    local.fh = Math.Int(Math.Max(12, bird_w * 0.06));
+    local.fw = Math.Int(Math.Max(6, local.fh / 2));
+    local.step = local.fw + Math.Int(Math.Max(3, bird_w * 0.012));
+    local.start = local.cx - (local.n * local.step - (local.step - local.fw)) / 2;
+    local.fy = Math.Int(local.ly - local.gap * 0.6 - local.fh);
+    local.image = feather_source.Scale(local.fw, local.fh);
     for (i = 0; i < local.n; i++) {
-        if (!bullets[i]) {
-            bullets[i] = Sprite(bullet_image);
+        if (!feathers[i]) {
+            feathers[i] = Sprite();
         }
-        bullets[i].SetPosition(local.start + i * local.step, local.py + prompt_image.GetHeight() + 14, 7);
-        bullets[i].SetOpacity(1);
+        feathers[i].SetImage(local.image);
+        feathers[i].SetPosition(Math.Int(local.start + i * local.step), local.fy, 7);
+        feathers[i].SetOpacity(1);
     }
-    if (local.n > bullets_shown) {
-        bullets_shown = local.n;
+    if (local.n > feathers_shown) {
+        feathers_shown = local.n;
     }
+    if (count > typed) {
+        glint_from = t;
+    }
+    typed = count;
 }
 Plymouth.SetDisplayPasswordFunction(password_callback);
 
 fun normal_callback() {
     if (asking) {
-        prompt.SetOpacity(0);
-        hide_bullets();
+        line.SetOpacity(0);
+        lock.SetOpacity(0);
+        hide_feathers();
         asking = 0;
+        typed = 0;
+        glint_from = -1;
     }
 }
 Plymouth.SetDisplayNormalFunction(normal_callback);
