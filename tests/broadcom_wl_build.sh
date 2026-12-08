@@ -202,7 +202,10 @@ rc)
     # a name in rc-unread.txt is only a name to look at; whether wl loads
     # is for a machine with the card to say.
     export LC_ALL=C
-    grep -oP 'modpost: "\K[^"]+(?=" \[[^]]*wl\.ko\] undefined!)' "$OUT/make-simurvan-$k.log" | sort -u >"$OUT/rc-needed.txt" || true
+    # The module's own undefined symbols (modpost reports only the first
+    # few without a Module.symvers).
+    nm -u --format=just-symbols "$OUT/wl-simurvan-$k.ko" | sort -u >"$OUT/rc-needed.txt"
+    [[ -s $OUT/rc-needed.txt ]] || die "wl.ko on $k names no symbol it needs: rc-needed.txt cannot be read"
     grep -rhoP --include='*.[chS]' 'EXPORT_SYMBOL(_GPL)?(_NS(_GPL)?)?\(\s*\K[A-Za-z0-9_]+' "$src" | sort -u >"$OUT/rc-exported.txt"
     comm -23 "$OUT/rc-needed.txt" "$OUT/rc-exported.txt" >"$OUT/rc-unread.txt" || true
     say "wl.ko needs $(wc -l <"$OUT/rc-needed.txt") kernel symbols on $k; $(wc -l <"$OUT/rc-unread.txt") not found as EXPORT_SYMBOL* by name (rc-unread.txt): $(tr '\n' ' ' <"$OUT/rc-unread.txt")"
