@@ -9,6 +9,13 @@
 # done it says so once, with a restart to use the new driver, and ends.
 # Hardware found at a later boot (ADR 0046: rows marked "found": "boot")
 # is named as new hardware, not as something the install medium lacked.
+#
+# A module the plan builds on this computer with DKMS (Broadcom's wl, ADR
+# 0068 decision 3, ADR 0069) that is missing for a kernel, or a kernel
+# update held back because it did not build, is said once, from
+# `simurvan hardware modules` (the module trees, not a note): what, for
+# which kernel, what clears it, and a cable or a phone over USB meanwhile.
+# Said again only when what it says changes.
 set -uo pipefail
 
 RECORD=${SIMURVAN_HW_RECORD:-/var/lib/simurvan/hardware-plan.json}
@@ -18,6 +25,38 @@ ONCE=${SIMURVAN_HW_NOTICE_ONCE:-0}
 # Which install it last said "installed" for (the state's last_try), so it
 # is said once, not at every login after: the rows stay in the record.
 TOLD=${SIMURVAN_HW_TOLD:-${XDG_STATE_HOME:-$HOME/.local/state}/simurvan/hardware-told}
+# What it last said of the modules built with DKMS, so each is said once.
+TOLD_MODULES=${SIMURVAN_HW_TOLD_MODULES:-${XDG_STATE_HOME:-$HOME/.local/state}/simurvan/hardware-modules-told}
+
+id=''
+notify() { # notify URGENCY TITLE BODY
+    local args=(-a Simurvan -i computer -u "$1" -p)
+    [[ -n $id ]] && args+=(-r "$id")
+    local got
+    got=$(notify-send "${args[@]}" "$2" "$3" 2>/dev/null) && [[ $got =~ ^[0-9]+$ ]] && id=$got
+}
+
+# The modules built with DKMS that are missing or hold a kernel back, as
+# `simurvan hardware modules` prints them; empty when all is well.
+unbuilt=$(simurvan hardware modules 2>/dev/null | awk -F'\t' '$1 == "missing" || $1 == "held"') || unbuilt=''
+if [[ -n $unbuilt && $(cat -- "$TOLD_MODULES" 2>/dev/null) != "$unbuilt" ]]; then
+    meanwhile="Until then, a network cable or a phone's internet shared over USB (USB tethering) connects this computer. 'simurvan doctor' says more."
+    while IFS=$'\t' read -r kind _row module kernel release what todo; do
+        case $kind in
+            missing)
+                id=''
+                notify critical "Wi-Fi driver not built" \
+                    "The Wi-Fi driver for this computer's Broadcom card ($module) is not there for $kernel $release: $what. To fix it: $todo. $meanwhile" ;;
+            held)
+                id=''
+                notify normal "Kernel update held back" \
+                    "$kernel $release waits: $what. Everything else is updated, and this computer keeps the kernel whose Wi-Fi works. ${todo^}." ;;
+        esac
+    done <<<"$unbuilt"
+    mkdir -p -- "$(dirname -- "$TOLD_MODULES")" 2>/dev/null && printf '%s\n' "$unbuilt" >"$TOLD_MODULES" 2>/dev/null
+    # Each of these stays on screen: the notice below is a new one.
+    id=''
+fi
 
 later=$(jq -r '[.rows[] | select(.later == true and .status == "pending") | ((.packages // []) + (.nonfree // []))[]] | unique | join(" ")' "$RECORD" 2>/dev/null) || exit 0
 [[ -n $later ]] || exit 0
@@ -38,38 +77,35 @@ remember_told() { # remember_told LAST_TRY
 
 # What a person calls the packages.
 words() {
-    local p out=() nvidia=0 wifi=0 rest=()
+    local p out=() nvidia=0 wifi=0 broadcom=0 rest=()
     for p in "$@"; do
         case $p in
             # NVIDIA's VA-API driver is part of its driver to a person (ADR 0047).
             nvidia-* | libva-nvidia-driver) nvidia=1 ;;
             linux-firmware-marvell) wifi=1 ;;
+            # Broadcom's wl, built here with DKMS against the kernel's
+            # headers (ADR 0068): one driver to a person.
+            broadcom-wl-dkms | dkms | linux-headers) broadcom=1 ;;
             *) rest+=("$p") ;;
         esac
     done
     ((nvidia)) && out+=("the NVIDIA graphics driver")
     ((wifi)) && out+=("the Wi-Fi firmware for this computer's Marvell card")
+    ((broadcom)) && out+=("the Wi-Fi driver for this computer's Broadcom card")
     ((${#rest[@]})) && out+=("${rest[*]}")
     local IFS=';'
     printf '%s' "${out[*]}" | sed 's/;/ and /g'
 }
 # How to get a network, for this machine.
 how() {
-    if [[ " $* " == *" linux-firmware-marvell "* ]]; then
+    if [[ " $* " == *" linux-firmware-marvell "* || " $* " == *" broadcom-wl-dkms "* ]]; then
         printf "This computer's Wi-Fi needs it, so connect a network cable, or share your phone's internet over USB (USB tethering)."
     else
         printf "Connect to Wi-Fi or a network cable."
     fi
 }
 
-id=''
 said=''
-notify() { # notify URGENCY TITLE BODY
-    local args=(-a Simurvan -i computer -u "$1" -p)
-    [[ -n $id ]] && args+=(-r "$id")
-    local got
-    got=$(notify-send "${args[@]}" "$2" "$3" 2>/dev/null) && [[ $got =~ ^[0-9]+$ ]] && id=$got
-}
 
 if ((!missing)); then
     st_status='' st_last='' st_pkgs=''
@@ -80,7 +116,9 @@ if ((!missing)); then
     fi
     if [[ $st_status == "done" ]] && ! told_already "$st_last"; then
         read -ra pkgs <<<"${st_pkgs:-$later}"
-        notify normal "Drivers installed" "$(words "${pkgs[@]}") is installed. Restart the computer to start using it."
+        # A driver that did not build was said above, not "installed".
+        [[ -n $unbuilt ]] ||
+            notify normal "Drivers installed" "$(words "${pkgs[@]}") is installed. Restart the computer to start using it."
         remember_told "$st_last"
     fi
     exit 0
@@ -116,7 +154,15 @@ while :; do
                 notify normal "Drivers will try again" \
                     "$what could not be installed yet (${st[error]:-no reason given}). Simurvan tries again in about $mins min, or as soon as you connect to another network." ;;
             done)
-                notify normal "Drivers installed" "$what is installed. Restart the computer to start using it."
+                unbuilt=$(simurvan hardware modules 2>/dev/null | awk -F'\t' '$1 == "missing"') || unbuilt=''
+                if [[ -n $unbuilt ]]; then
+                    IFS=$'\t' read -r _ _ module kernel release why todo <<<"${unbuilt%%$'\n'*}"
+                    notify critical "Wi-Fi driver not built" \
+                        "$what is installed, but the driver ($module) did not build for $kernel $release: $why. To fix it: $todo. Meanwhile a network cable or a phone's internet shared over USB (USB tethering) connects this computer. 'simurvan doctor' says more."
+                    mkdir -p -- "$(dirname -- "$TOLD_MODULES")" 2>/dev/null && printf '%s\n' "$unbuilt" >"$TOLD_MODULES" 2>/dev/null
+                else
+                    notify normal "Drivers installed" "$what is installed. Restart the computer to start using it."
+                fi
                 remember_told "${st[last_try]:-}"
                 exit 0 ;;
             error)

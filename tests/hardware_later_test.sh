@@ -42,6 +42,11 @@ EOF
 # FAKE_STATE ok (every fact then holds), fail, or lie (changes nothing).
 cat >"$W/bin/simurvan" <<'EOF'
 #!/usr/bin/env bash
+# simurvan hardware modules: $FAKE/modules, as it prints them (ADR 0068).
+if [[ $* == "hardware modules" ]]; then
+    cat -- "$FAKE/modules" 2>/dev/null
+    exit 0
+fi
 if [[ $* == state ]]; then
     cat -- "$FAKE/facts" 2>/dev/null
     exit 0
@@ -218,7 +223,7 @@ check "no record: ends 0 and disables the timer" bash -c "$(declare -f L); W='$W
 # ---- the notice: what, why, the one thing to do; quiet when nothing waits
 N() {
     env PATH="$W/bin:$PATH" FAKE="$W" SIMURVAN_HW_RECORD="$W/record.json" SIMURVAN_HW_STATE="$W/state" \
-        SIMURVAN_HW_TOLD="$W/told" SIMURVAN_HW_NOTICE_ONCE=1 bash "$B/hardware-notice"
+        SIMURVAN_HW_TOLD="$W/told" SIMURVAN_HW_TOLD_MODULES="$W/told-modules" SIMURVAN_HW_NOTICE_ONCE=1 bash "$B/hardware-notice"
 }
 reset; record; net none; FAKE_UPDATE=fail
 L 1000
@@ -363,6 +368,56 @@ cat >"$W/record.json" <<'EOF'
 EOF
 rm -f "$W/notify.log"
 check "notice: nothing waits, it ends at once and says nothing" bash -c "$(declare -f N); W='$W' B='$B'; N && ! test -e '$W/notify.log'"
+
+# ---- Broadcom's wl (ADR 0068 decision 3, ADR 0069): its packages wait for
+# a network like any row; a module that does not build is said, never
+# retried here, and the notice says it once
+wl_record() {
+    cat >"$W/record.json" <<'EOF'
+{"format":4,"rows":[{"row":"broadcom-wl","status":"pending","later":true,"because":["pci 0000:02:00.0 [14e4:43a0]"],"packages":["broadcom-wl-dkms","dkms","linux-headers"],"nonfree":[],"dkms":["wl"]}]}
+EOF
+}
+TAB=$'\t'
+reset; wl_record; net none; rm -f "$W/modules" "$W/told-modules"
+L 1000
+check "wl: no network, waiting for its three packages" bash -c "grep -qx status=waiting-network '$W/state' && grep -qx 'packages=broadcom-wl-dkms dkms linux-headers' '$W/state'"
+check "notice: wl waiting" N
+check "... one driver in words, for the Broadcom card" bash -c "grep -q 'the Wi-Fi driver for this computer.s Broadcom card' '$W/notify.log' && ! grep -q 'broadcom-wl-dkms' '$W/notify.log'"
+check "... a cable or a phone over USB, since the Wi-Fi itself waits" grep -q 'USB tethering' "$W/notify.log"
+# A network; the install goes in, DKMS did not build wl.
+printf 'missing%sbroadcom-wl%swl%slinux%s7.3.6-arch1-1%sthe wl module did not build for linux 7.3.6-arch1-1 (DKMS)%snothing to type: every Simurvan update builds wl again\n' \
+    "$TAB" "$TAB" "$TAB" "$TAB" "$TAB" "$TAB" >"$W/modules"
+net eth0; FAKE_UPDATE=ok
+check "wl: installed, not built: ends 0" L 2000
+check "... done: the packages are in, nothing to retry" bash -c "grep -qx status=done '$W/state' && grep -qx 'disable --now simurvan-hardware-later.timer' '$W/systemctl.log'"
+check "... the state names the module that did not build, with why" grep -qx 'modules=the wl module did not build for linux 7.3.6-arch1-1 (DKMS)' "$W/state"
+check "... and says it" grep -q 'a driver built on this computer is not there: the wl module did not build' "$W/out"
+rm -f "$W/notify.log"
+check "notice: not built" N
+check "... says the Wi-Fi driver did not build, for which kernel, why and what to do" bash -c "grep -q 'Wi-Fi driver not built' '$W/notify.log' && grep -q 'for linux 7.3.6-arch1-1: the wl module did not build' '$W/notify.log' && grep -q 'every Simurvan update builds wl again' '$W/notify.log'"
+check "... and a cable or a phone meanwhile" grep -q 'USB tethering' "$W/notify.log"
+check "... never that the driver is installed" fails grep -q 'Drivers installed' "$W/notify.log"
+rm -f "$W/notify.log"
+check "notice: the next login" N
+check "... says nothing again" fails test -e "$W/notify.log"
+# The install path: the row pending, not later (its module did not build in
+# the install); the notice still says it, once.
+cat >"$W/record.json" <<'EOF'
+{"format":4,"rows":[{"row":"broadcom-wl","status":"pending","later":false,"packages":["broadcom-wl-dkms","dkms","linux-headers"],"nonfree":[],"dkms":["wl"]}]}
+EOF
+rm -f "$W/told-modules" "$W/notify.log"
+check "notice: not built in the install, nothing later" N
+check "... said all the same" grep -q 'Wi-Fi driver not built' "$W/notify.log"
+# A kernel update held back: said once, with the update's own reason.
+printf 'held%sbroadcom-wl%swl%slinux%s7.4.1-arch1-1%sthe wl module did not build for linux 7.4.1-arch1-1 (DKMS)%snothing to type: every Simurvan update tries linux again, and the first one whose wl builds for it installs it\n' \
+    "$TAB" "$TAB" "$TAB" "$TAB" "$TAB" "$TAB" >"$W/modules"
+rm -f "$W/notify.log"
+check "notice: a held kernel" N
+check "... names the kernel, why, that the rest is updated, and what clears it" bash -c "grep -q 'Kernel update held back' '$W/notify.log' && grep -q 'linux 7.4.1-arch1-1 waits: the wl module did not build' '$W/notify.log' && grep -q 'Everything else is updated' '$W/notify.log' && grep -q 'Nothing to type: every Simurvan update tries linux again' '$W/notify.log'"
+rm -f "$W/notify.log"
+check "... once" bash -c "$(declare -f N); W='$W' B='$B'; N && ! test -e '$W/notify.log'"
+rm -f "$W/modules" "$W/told-modules"
+unset FAKE_UPDATE
 
 # ---- the units: never on the boot's path, never a failed unit
 U=$ROOT/system/usr/lib/systemd/system

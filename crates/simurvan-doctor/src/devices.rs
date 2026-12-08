@@ -442,6 +442,9 @@ pub(crate) fn wifi(host: &Host) -> CheckResult {
         .collect();
     let waits = waiting_firmware(host);
     if ifaces.is_empty() {
+        if let Some(r) = cards.iter().find_map(|c| wl_card(host, c)) {
+            return r;
+        }
         if let Some(c) = cards.iter().find(|c| c.driver.is_none()) {
             return warn(
                 ID,
@@ -485,6 +488,96 @@ pub(crate) fn wifi(host: &Host) -> CheckResult {
         ),
         (false, false) => pass(ID, format!("Wi-Fi ready ({})", ifaces.join(", "))),
     }
+}
+
+/// A Broadcom Wi-Fi card the hardware plan gives Broadcom's `wl` (ADR 0068
+/// decision 3: a row with `dkms` that fired on this card), when no Wi-Fi
+/// came up: what stands between it and its driver, with the one thing to
+/// do. `None` for any other card, or with no record.
+fn wl_card(host: &Host, c: &Pci) -> Option<CheckResult> {
+    const ID: &str = "wifi";
+    const ONLINE: &str =
+        "a network cable or a phone's internet shared over USB connects this computer meanwhile";
+    let v: serde_json::Value = serde_json::from_str(&host.read(crate::hardware::RECORD)?).ok()?;
+    let word = format!("pci {}", c.ids());
+    let have = installed(host);
+    let row = crate::hardware::dkms_rows(host, &v, &have)
+        .into_iter()
+        .find(|d| d.because.contains(&word))?;
+    let module = row.modules.join(", ");
+    let first = row.modules.first()?.clone();
+    if !row.installed {
+        return Some(warn(
+            ID,
+            format!(
+                "the Broadcom Wi-Fi card {} waits for its driver ({module}), built on this computer once it is installed",
+                c.ids()
+            ),
+            if row.later {
+                "connect a network cable, or share a phone's internet over USB: it installs on its own (see hardware)".to_owned()
+            } else {
+                format!("simurvan hardware plan says why it is not installed; {ONLINE}")
+            },
+        ));
+    }
+    let running = host
+        .read("/proc/sys/kernel/osrelease")
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
+    if let Some(g) = row
+        .gaps
+        .iter()
+        .find(|g| g.kernel.release == running)
+        .or_else(|| row.gaps.first())
+    {
+        return Some(warn(
+            ID,
+            format!("the Wi-Fi card {} has no driver: {}", c.ids(), g.text()),
+            format!("{}; {ONLINE}", g.action()),
+        ));
+    }
+    let in_use = c.driver.as_deref().is_some_and(|d| {
+        row.modules
+            .iter()
+            .any(|m| m.replace('-', "_") == d.replace('-', "_"))
+    });
+    if in_use {
+        return None;
+    }
+    // Built since this boot: a restart uses it. Built before it: the
+    // kernel had it at boot and did not take the card, which its log says.
+    let built_at = row
+        .kernels
+        .iter()
+        .find(|k| k.release == running)
+        .and_then(|k| simurvan_system::dkms::module_file(&host.root, k, &first))
+        .and_then(|f| std::fs::metadata(f).ok())
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs());
+    let booted = host.read("/proc/stat").and_then(|t| {
+        t.lines()
+            .find_map(|l| l.strip_prefix("btime "))
+            .and_then(|b| b.trim().parse::<u64>().ok())
+    });
+    Some(match (built_at, booted) {
+        (Some(b), Some(boot)) if b < boot => warn(
+            ID,
+            format!(
+                "the Wi-Fi card {} has its driver ({module}) built for this kernel, but the kernel did not take the card with it at boot",
+                c.ids()
+            ),
+            format!("{KERNEL_LOG} | grep -iw {first} says why; {ONLINE}"),
+        ),
+        _ => warn(
+            ID,
+            format!(
+                "the Wi-Fi card {} has its driver ({module}) built, but it is not in use yet",
+                c.ids()
+            ),
+            "restart the computer to use it",
+        ),
+    })
 }
 
 /// Whether the hardware plan has Wi-Fi firmware waiting for a network.
