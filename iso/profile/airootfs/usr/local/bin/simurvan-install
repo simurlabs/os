@@ -13,7 +13,8 @@
 # the servers the install downloads from (the snapshot's,
 # /usr/local/lib/simurvan/netcheck). Then it hands over to
 # simurvan-installer, which does everything else: nothing is written to a
-# disk before its path is typed back (or ERASE repeats it).
+# disk before its summary is confirmed twice (ADR 0069), or ERASE repeats
+# its path.
 
 set -Eeuo pipefail
 shopt -s inherit_errexit

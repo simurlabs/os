@@ -3,7 +3,7 @@
 
 use crate::Error;
 use crate::answers::{Answers, Install};
-use crate::disks::{Disk, Gap, human};
+use crate::disks::{Disk, Gap, Part, human};
 
 /// The EFI system partition's size (ADR 0021: room for the kernel, two
 /// slots and the fallback initramfs).
@@ -43,8 +43,9 @@ pub struct Plan {
     pub target: Target,
 }
 
-/// A plan the user confirmed by typing the disk's path back. The install
-/// steps take only this, so nothing can erase a disk without it.
+/// A plan the user confirmed: on the installer's summary (ADR 0069), or
+/// unattended by `ERASE` repeating the disk's path. The install steps take
+/// only this, so nothing can erase a disk without it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirmed(Plan);
 
@@ -154,19 +155,25 @@ impl Plan {
         out
     }
 
-    /// What the person must know before typing the disk's name.
+    /// What the person must know before confirming, each partition named
+    /// by its path (`--plan`, the unattended install).
     pub fn warnings(&self) -> Vec<String> {
+        self.warnings_naming(|p| p.path.clone())
+    }
+
+    /// [`Self::warnings`] with each partition named by `name`: the
+    /// installer's summary says it in words, not as a path (ADR 0069).
+    pub fn warnings_naming(&self, name: impl Fn(&Part) -> String) -> Vec<String> {
         let mut out = Vec::new();
         if let Some(b) = self.disk.bitlocker() {
+            let b = name(b);
             out.push(if self.erases() {
                 format!(
-                    "{} is encrypted with BitLocker (Windows): erasing it loses its files for good, recovery key or not.",
-                    b.path
+                    "{b} is encrypted with BitLocker (Windows): erasing it loses its files for good, recovery key or not."
                 )
             } else {
                 format!(
-                    "{} is encrypted with BitLocker (Windows). Before installing, in Windows: Manage BitLocker, Suspend protection; or have its recovery key at hand. Windows may ask for it once the boot order changes.",
-                    b.path
+                    "{b} is encrypted with BitLocker (Windows). Before installing, in Windows: Manage BitLocker, Suspend protection; or have its recovery key at hand. Windows may ask for it once the boot order changes."
                 )
             });
         }
@@ -270,7 +277,25 @@ impl Plan {
         out
     }
 
-    /// Confirm with what the user typed: it must be the disk's path, exactly.
+    /// Confirm on the installer's summary (ADR 0069): `shown` is the plan
+    /// the summary drew, and only that plan, unchanged, is confirmed.
+    ///
+    /// # Errors
+    ///
+    /// Fails, changing nothing, when this plan is not the one shown (an
+    /// answer or the disk changed after the summary was drawn).
+    pub fn confirm_shown(self, shown: &Self) -> Result<Confirmed, Error> {
+        if self == *shown {
+            Ok(Confirmed(self))
+        } else {
+            Err(Error::Answer(
+                "the plan changed after the summary was shown: nothing was changed, look at it again"
+                    .into(),
+            ))
+        }
+    }
+
+    /// Confirm unattended with `ERASE`: it must be the disk's path, exactly.
     ///
     /// # Errors
     ///
@@ -294,7 +319,6 @@ mod tests {
         reason = "a test fails loudly when its temp dir or fixture cannot be made"
     )]
     use super::*;
-    use crate::disks::Part;
 
     pub(crate) fn disk() -> Disk {
         Disk {
@@ -384,6 +408,21 @@ mod tests {
             assert!(p.clone().confirm(typed).is_err(), "{typed:?}");
         }
         assert!(p.confirm("/dev/vda").is_ok());
+    }
+
+    /// ADR 0069: the summary's plan, and nothing else, is confirmed.
+    #[test]
+    fn only_the_plan_shown_confirms() {
+        let shown = Plan::new(&[disk()], answers()).expect("fixture plan");
+        assert!(shown.clone().confirm_shown(&shown).is_ok());
+        let mut other = answers();
+        other.hostname = "elsewhere".into();
+        let changed = Plan::new(&[disk()], other).expect("fixture plan");
+        assert!(changed.confirm_shown(&shown).is_err());
+        let mut bigger = disk();
+        bigger.size *= 2;
+        let moved = Plan::new(&[bigger], answers()).expect("fixture plan");
+        assert!(moved.confirm_shown(&shown).is_err());
     }
 
     /// Simurvan's installer speaks as Simurvan: no step or plan line it
