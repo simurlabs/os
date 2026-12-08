@@ -1,0 +1,66 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0009 "Simurvan" from HD(1,GPT,4BD76E44-3DCD-4611-BD4D-C4E92DBC8075,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0009 "Simurvan" from HD(1,GPT,4BD76E44-3DCD-4611-BD4D-C4E92DBC8075,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: PASS the boot screen let go: plymouth-quit.service succeeded in 125 ms, 8184 ms after the kernel started
+E2E: boot 1: the fresh install
+E2E: PASS boot menu hidden (timeout 0), quiet boot
+E2E: PASS the installed kernel binds its console early (fbcon=nodefer) and unpacks the initramfs before init (initramfs_async=0)
+E2E: PASS the console's black is the boot screen's night (vt.default_red/grn/blu: 10,16,39)
+E2E: PASS Limine carries Simurvan's look and wallpaper
+E2E: PASS the boot screen is Simurvan's (Plymouth theme in the initramfs, splash)
+E2E: PASS the user carries the person's name
+E2E: PASS simurvan boot config: Simurvan only, unchanged
+E2E: PASS Libron is installed (the name on the login screen)
+E2E: PASS greetd enabled with Simurvan's configuration
+E2E: PASS Simurvan's login screen is up (1s after the guest test started)
+E2E: PASS the keyboard chosen at install: console de, login screen and desktop de,ir
+E2E: NOTE handoff: 
+E2E: E2E-HANDOFF-HOPS retain=yes closefb=yes vt_graphics=yes same_vt=yes adopt=no leave=no
+E2E: E2E-SHOT greeter
+E2E: E2E-GREETER-READY
+E2E: E2E-DESKTOP-SHOWN
+E2E: PASS the password from the install logs in: saman's desktop and shell are running
+E2E: E2E-TIME login-to-shell-layers 3267
+E2E: PASS the shell's layers were up 3267 ms after the login (logind's session of saman to island and rail in hyprctl layers)
+E2E: PASS the desktop owns the screen: Virtual-1 1280x800
+E2E: PASS the desktop types with the keyboard chosen at install (de,ir)
+E2E: PASS the machine layer: gpu card0 bochs-drm screen Virtual-1 1280x800 
+E2E: PASS the user layer: one file per section in ~/.config/simurvan
+E2E: PASS every section of every layer loaded without a config error
+E2E: PASS doctor reports the layers: system sealed · machine: client.env (detected), env (detected), keyboard (installer), machine.txt (detected), monitors (detected) · user: no home
+E2E: PASS one home: /usr/lib/simurvan only links into it, Plymouth's copy matches its source
+E2E: PASS the default apps and developer tools are installed
+E2E: PASS Chromium installed on the first boot with internet, through simurvan update (chromium 158.0.8127.88-2)
+E2E: PASS folders open in Nautilus for saman
+E2E: PASS the shell is on the desktop (island and rail layers)
+E2E: E2E-SHOT desktop
+find: ‘/run/user/1000/doc’: Permission denied
+find: ‘/run/user/1000/gvfs’: Permission denied
+E2E: PASS Simurvan's Quickshell, built for this Qt (0.3.2-1.2, Qt 6.12.1-1)
+E2E: PASS Simurvan's Hyprland runs the desktop (0.57.2-2.2, vmwgfx handle release and background first frame built in)
+E2E: PASS Simurvan's Plymouth and greetd hand the boot screen on (26.134.222-3.1, 0.10.3-2.1; CLOSEFB in the initramfs)
+find: ‘/run/user/1000/doc’: Permission denied
+find: ‘/run/user/1000/gvfs’: Permission denied
+find: ‘/run/user/1000/doc’: Permission denied
+find: ‘/run/user/1000/gvfs’: Permission denied
+E2E: PASS picture of the desktop after the login (grim)
+E2E: PASS no fallback to the text login
+E2E: PASS neither watchdog fired: login screen is on the screen (2 s after Hyprland started); shell is on the screen (2 s after the desktop started)
+E2E: PASS doctor: graphics drawn in software (no 3D on QEMU's display)
+E2E: PASS the login is recorded graphical; the login watch left tty1 alone
+E2E: PASS no display fallback on a display that works (no record, the unit never ran, no nomodeset)
+E2E: PASS the login screen started no portal and no sound server (nothing logged)
+E2E: PASS saman's session has its sound server (PipeWire, WirePlumber)
+E2E: PASS no unit failed on the installed system's first boot
+E2E: PASS the kernel logged no error (drivers, firmware, file systems)
+E2E: PASS no service logged an error on the first boot
+E2E: PASS NetworkManager connected by itself (enp0s2:ethernet:connected lo:loopback:connected (externally) after 1s)
+E2E: E2E-KEYS {super-ret}
+E2E: PASS Super+Enter opened the terminal: foot is mapped (pid 2921, workspace 1)
+E2E: E2E-KEYS {super-e}
+E2E: PASS Super+E opened the file manager: Nautilus is mapped (pid 2972, workspace 1)
+E2E: E2E-SHOT desktop-apps
+E2E: PASS both windows are on workspace 1 (2 windows there, hyprctl -j workspaces), org.gnome.Nautilus focused
+E2E: E2E-KEYS {super-t}
+E2E: E2E-KEYS {super-t}
+E2E: PASS Super+T floated the focused window (org.gnome.Nautilus), Super+T again tiled it (hyprctl -j activewindow)
+E2E: E2E-KEYS {super-shift-2}
