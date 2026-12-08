@@ -102,7 +102,7 @@ source "$ROOT/tests/e2e/iso-esp.sh"
 esp_of() { printf '%s' "$1"; }
 check "esp_add_options edits the Simurvan entry" esp_add_options "$d/efiboot.img" "script=http://x/live.sh console=ttyS0,115200"
 mtype -i "$d/efiboot.img" ::/EFI/BOOT/limine.conf >"$tmp/edited"
-check "…its cmdline ends with the test's words" grep -qx '    cmdline: archisobasedir=arch .* udev.log_level=3 script=http://x/live.sh console=ttyS0,115200' "$tmp/edited"
+check "…its cmdline ends with the test's words" grep -qx '    cmdline: archisobasedir=arch .* vt.default_blu=36 script=http://x/live.sh console=ttyS0,115200' "$tmp/edited"
 check "…and the speech entry is untouched" test "$(grep -c 'script=' "$tmp/edited")" -eq 1
 check "…nothing else changed" bash -c "diff '$c' '$tmp/edited' | grep -c '^[<>]' | grep -qx 2"
 
