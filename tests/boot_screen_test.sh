@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# From power-on to the installer, and to the installed system's login, the
+# screen shows the Simurgh on Zafaran night and nothing of Arch (ADR 0070).
+# Checks the committed files; the ISO E2E checks the screens themselves
+# (tests/e2e/check_splash.py). No root, no network.
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+PLY=$ROOT/system/usr/share/simurvan/boot/plymouth
+PASS=0 FAIL=0
+ok() { PASS=$((PASS + 1)); }
+bad() { FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$*"; }
+check() { local name=$1; shift; if "$@" >/dev/null 2>&1; then ok; else bad "$name"; fi; }
+refuse() { local name=$1; shift; if "$@" >/dev/null 2>&1; then bad "$name (was accepted)"; else ok; fi; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+
+# --- the boot screen -----------------------------------------------------------
+check "the theme draws the Simurgh" grep -q 'Image("simurgh.png")' "$PLY/simurvan.script"
+check "its images are the ones make-boot-art.py drew (boot-art.sha256)" \
+    bash -c "cd '$ROOT' && grep -v '^#' packaging/art/boot-art.sha256 | sha256sum -c --strict --quiet"
+check "every image of the theme has its sum" bash -c "
+    diff <(cd '$ROOT' && ls system/usr/share/simurvan/boot/plymouth/*.png) \
+         <(grep -v '^#' '$ROOT/packaging/art/boot-art.sha256' | awk '{print \$2}')"
+refuse "the theme draws no name, bar or text" \
+    grep -nE 'wordmark|Image\.Text|SetBootProgress.*bar|Image\("(light|thread)\.png"\)' "$PLY/simurvan.script"
+check "the screen is Zafaran night, rgb(26, 29, 36)" bash -c "
+    grep -qx 'Window.SetBackgroundTopColor(0.102, 0.114, 0.141);' '$PLY/simurvan.script' &&
+    grep -qx 'Window.SetBackgroundBottomColor(0.102, 0.114, 0.141);' '$PLY/simurvan.script'"
+check "the art's licence is docs/assets/simurgh/LICENSE, the same bytes" \
+    cmp -s "$ROOT/docs/assets/simurgh/LICENSE" "$PLY/LICENSE"
+check "the art is drawn from docs/assets/simurgh/simurgh.svg" \
+    grep -q 'docs/assets/simurgh/simurgh.svg' "$ROOT/packaging/art/make-boot-art.py"
+SPLASH=$ROOT/tests/e2e/check_splash.py
+SHOTS=$ROOT/tests/fixtures/shots
+check "the E2E knows the Simurgh on the night (a 1920x1080 VM)" python3 "$SPLASH" "$SHOTS/boot-screen-simurgh.png"
+for s in boot-screen-name boot-screen text-login-night black greeter-gpu; do
+    refuse "the E2E does not take $s for the boot screen" python3 "$SPLASH" "$SHOTS/$s.png"
+done
+
+# --- one night from the Simurgh to the installer and the login -------------------
+night='vt.default_red=26 vt.default_grn=29 vt.default_blu=36'
+check "the installed system's console black is Zafaran night (steps.rs QUIET)" \
+    grep -q "^pub const QUIET: &str = \".* $night\";" "$ROOT/crates/simurvan-install-core/src/steps.rs"
+check "console-night paints Zafaran night" \
+    test "$(bash "$ROOT/system/usr/share/simurvan/bin/console-night" --pixel)" = 241d1a0a
+check "the greeter rises out of Zafaran night" \
+    grep -q 'background_color = "rgb(1a1d24)"' "$ROOT/system/usr/share/simurvan/greeter/hyprland.lua"
+
+# --- the ISO's loaders ---------------------------------------------------------
+quiet="fbcon=nodefer quiet splash loglevel=3 udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 $night"
+check "the UEFI main entry: quiet, no cursor, the night" \
+    grep -qF " $quiet " "$ROOT/iso/profile/efiboot/loader/entries/01-simurvan.conf"
+check "the BIOS main entry: quiet, no cursor, the night" bash -c "
+    awk '/^LABEL simurvan\$/{f=1;next} /^LABEL/{f=0} f' '$ROOT/iso/profile/syslinux/syslinux.cfg' | grep -qF ' $quiet '"
+check "iso/build.sh refuses an ISO whose main entries lack it" grep -qF "quiet_set='${quiet#fbcon=nodefer }'" "$ROOT/iso/build.sh"
+refuse "the speech entries keep their cursor and text" bash -c "
+    cat '$ROOT'/iso/profile/efiboot/loader/entries/*.conf | grep accessibility=on | grep -qE 'quiet|cursor_default'"
+refuse "no loader names Arch" grep -rniE 'arch ?linux' "$ROOT/iso/profile/efiboot" "$ROOT/iso/profile/syslinux" "$ROOT/iso/limine-iso.sh"
+check "the live system paints the night when Plymouth quits" bash -c "
+    grep -q 'bin/console-night' '$ROOT/iso/build.sh' &&
+    grep -q 'plymouth-quit.service.d/simurvan-night.conf' '$ROOT/iso/build.sh'"
+check "a shell after the installer gets its cursor back" grep -qF "printf '\\e[?25h'" "$ROOT/iso/profile/airootfs/root/.zlogin"
+
+# --- no Arch on the live system --------------------------------------------------
+refuse "the live banner has no kernel release (…-arch1-1)" grep -qF '\\r' "$ROOT/iso/profile/airootfs/usr/local/lib/simurvan/live-identity"
+refuse "Arch's Installation_guide is not listed" grep -q Installation_guide "$ROOT/iso/profile/profiledef.sh"
+check "and is removed from releng's tree" grep -qF "rm -f -- \"\$P/airootfs/usr/local/bin/Installation_guide\"" "$ROOT/iso/build.sh"
+
+# --- Plymouth's own themes -------------------------------------------------------
+PB=$ROOT/packaging/plymouth/PKGBUILD
+refuse "Plymouth is built without Arch's logo" grep -n 'archlinux-logo' "$PB"
+check "its built-in logo is the Simurgh the theme installs" bash -c "
+    grep -q -- '-D logo=/usr/share/plymouth/themes/simurvan/simurgh.png' '$PB' && test -f '$PLY/simurgh.png'"
+refuse "the spinner theme gets no Arch watermark" grep -n 'watermark\.png' "$PB"
+
+# --- the installed system's name -------------------------------------------------
+ID=$ROOT/system/usr/share/simurvan/bin/identity
+HOOK=$ROOT/system/usr/share/libalpm/hooks/40-simurvan-identity.hook
+fake=$tmp/root
+mkdir -p "$fake/etc" "$fake/usr/lib"
+printf 'NAME="Arch Linux"\nPRETTY_NAME="Arch Linux"\nID=arch\nLOGO=archlinux-logo\n' >"$fake/usr/lib/os-release"
+ln -s ../usr/lib/os-release "$fake/etc/os-release"
+printf 'Arch Linux \\r (\\l)\n\n' >"$fake/etc/issue"
+check "identity runs on a filesystem package's /etc" bash "$ID" "$fake"
+check "os-release says Simurvan, Arch-based" bash -c "
+    grep -qx 'PRETTY_NAME=\"Simurvan\"' '$fake/etc/os-release' &&
+    grep -qx 'ID=simurvan' '$fake/etc/os-release' && grep -qx 'ID_LIKE=arch' '$fake/etc/os-release'"
+refuse "os-release names no Arch logo or name" grep -qiE 'arch ?linux|LOGO=' "$fake/etc/os-release"
+check "the package's own file is left to pacman" grep -qx 'ID=arch' "$fake/usr/lib/os-release"
+check "the console banner is Simurvan, without the kernel release" test "$(head -n1 "$fake/etc/issue")" = 'Simurvan (\l)'
+check "the hook runs it after filesystem and simurvan change" bash -c "
+    grep -qx 'Target = usr/lib/os-release' '$HOOK' && grep -qx 'Target = usr/share/simurvan/bin/identity' '$HOOK' &&
+    grep -qx 'Operation = Install' '$HOOK' && grep -qx 'Operation = Upgrade' '$HOOK' &&
+    grep -qx 'When = PostTransaction' '$HOOK' && grep -qx 'Exec = /usr/share/simurvan/bin/identity' '$HOOK'"
+check "before mkinitcpio's hook copies os-release into the initramfs" \
+    test "$(printf '%s\n' "${HOOK##*/}" 90-mkinitcpio-install.hook | LC_ALL=C sort | head -n1)" = "${HOOK##*/}"
+check "the installer's preflight resumes on a system so named" grep -q 'id == simurvan' "$ROOT/installer/lib/preflight.sh"
+
+printf '%d passed, %d failed\n' "$PASS" "$FAIL"
+[[ $FAIL -eq 0 ]]
