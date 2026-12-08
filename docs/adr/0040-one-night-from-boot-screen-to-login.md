@@ -1,6 +1,6 @@
 # 0040. One night from the boot screen to the login screen
 
-- Status: accepted
+- Status: accepted; its night amended by [0070](0070-only-the-simurgh-from-power-on-to-the-installer.md) (Zafaran night, rgb(26, 29, 36))
 - Date: 2026-12-04
 
 ## Context
