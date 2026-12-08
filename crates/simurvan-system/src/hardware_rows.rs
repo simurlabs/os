@@ -18,7 +18,9 @@
 //! install gets the same facts from `simurvan update --state-only`, which
 //! `simurvan-hardware-later` runs without waiting for a network.
 //!
-//! Everything here is pure or reads files: nothing is changed.
+//! Everything here is pure or reads files, except [`record_held`] and
+//! [`record_modules`], which the update runs to keep in the record how the
+//! modules a row builds with DKMS stand (ADR 0068, ADR 0069).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -48,6 +50,8 @@ pub struct Row {
     pub cmdline: Vec<String>,
     pub modprobe: Vec<String>,
     pub services: Vec<String>,
+    /// Kernel modules its packages build with DKMS (ADR 0068 decision 3).
+    pub dkms: Vec<String>,
 }
 
 impl Row {
@@ -96,6 +100,7 @@ pub fn rows_of(v: &serde_json::Value) -> Option<Vec<Row>> {
                 cmdline: strs(&r["cmdline"]),
                 modprobe: strs(&r["modprobe"]),
                 services: strs(&r["services"]),
+                dkms: strs(&r["dkms"]),
             })
             .collect(),
     )
@@ -143,6 +148,260 @@ pub fn later_installed<'a>(rows: &'a [Row], installed: &BTreeSet<String>) -> Vec
 pub fn in_effect<'a>(rows: &'a [Row], installed: &BTreeSet<String>) -> Vec<&'a Row> {
     rows.iter()
         .filter(|r| r.applied() || r.installed_later(installed))
+        .collect()
+}
+
+/// The modules DKMS must have built for every installed kernel (ADR 0068
+/// decision 3): those of each row whose packages are all installed, in
+/// effect or not (a row the install recorded as failed because its module
+/// did not build is still a module the machine has the packages of), each
+/// once, sorted.
+pub fn dkms_modules(rows: &[Row], installed: &BTreeSet<String>) -> Vec<String> {
+    rows.iter()
+        .filter(|r| !r.dkms.is_empty())
+        .filter(|r| {
+            !(r.packages.is_empty() && r.nonfree.is_empty())
+                && r.packages
+                    .iter()
+                    .chain(&r.nonfree)
+                    .all(|p| installed.contains(p))
+        })
+        .flat_map(|r| r.dkms.iter().cloned())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+/// A kernel update held back because a module a row builds with DKMS did
+/// not build for it (ADR 0068 decision 3, ADR 0069): only that kernel and
+/// its headers wait, and the rest of the update went in. Kept in
+/// [`RECORD`], in the row's `held`, by [`record_held`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub module: String,
+    /// The kernel's package (`linux`).
+    pub kernel: String,
+    /// The release that was held back (`7.4.1-arch1-1`).
+    pub release: String,
+    /// What went wrong, in a line ([`crate::dkms::Gap::text`]).
+    pub why: String,
+    /// The one thing that clears it ([`crate::dkms::Gap::held_action`]).
+    pub todo: String,
+}
+
+/// Read `path` as a record, change it with `edit`, and write it back whole
+/// when `edit` says it changed something. A record that is not there or
+/// does not read is left alone: `Ok(false)`.
+fn edit_record(
+    path: &Path,
+    edit: impl FnOnce(&mut Vec<serde_json::Value>) -> bool,
+) -> Result<bool, crate::Error> {
+    let Some(mut v) = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return Ok(false);
+    };
+    let Some(rows) = v["rows"].as_array_mut() else {
+        return Ok(false);
+    };
+    if !edit(rows) {
+        return Ok(false);
+    }
+    let mut text = serde_json::to_string_pretty(&v)
+        .map_err(|e| crate::Error::Invalid(format!("{}: {e}", path.display())))?;
+    text.push('\n');
+    crate::write_atomic(path, text.as_bytes())?;
+    Ok(true)
+}
+
+/// Keep in [`RECORD`] under `root` the kernel updates held back because a
+/// module a row builds with DKMS did not build for them (ADR 0068 decisions
+/// 1 and 3, ADR 0069): each row with `dkms` gets `held`, one entry per such
+/// kernel (`module`, `kernel`, `release`, `why`, `todo`), or loses it when
+/// `held` has none for it. Run by a whole upgrade that was kept, with the
+/// kernels it held back (none: nothing is held any more). Every other key
+/// of the record is left as it is; the file is written only when it
+/// changes. A record that is not there or does not read is left alone:
+/// `Ok(false)`.
+///
+/// # Errors
+///
+/// When the changed record cannot be written.
+pub fn record_held(root: &Path, held: &[crate::dkms::Gap]) -> Result<bool, crate::Error> {
+    edit_record(&root.join(RECORD.trim_start_matches('/')), |rows| {
+        let mut changed = false;
+        for row in rows.iter_mut().filter(|r| r.is_object()) {
+            let modules = strs(&row["dkms"]);
+            if modules.is_empty() {
+                continue;
+            }
+            let entries: Vec<serde_json::Value> = held
+                .iter()
+                .filter(|g| modules.contains(&g.module))
+                .map(|g| {
+                    serde_json::json!({
+                        "module": g.module,
+                        "kernel": g.kernel.pkgbase,
+                        "release": g.kernel.release,
+                        "why": g.text(),
+                        "todo": g.held_action(),
+                    })
+                })
+                .collect();
+            if entries.is_empty() {
+                if let Some(o) = row.as_object_mut() {
+                    changed |= o.remove("held").is_some();
+                }
+            } else if row.get("held") != Some(&serde_json::Value::Array(entries.clone())) {
+                row["held"] = serde_json::Value::Array(entries);
+                changed = true;
+            }
+        }
+        changed
+    })
+}
+
+/// Bring the status of each row of [`RECORD`] under `root` that builds
+/// modules with DKMS in line with its modules (ADR 0068 decision 1), as the
+/// install does (`simurvan-install-core`'s `Decision::verify_modules`):
+/// a row whose packages are all installed (`installed`) and whose module is
+/// missing for a kernel (`gaps`, read after the update) is `pending`, not
+/// `later` (the first boot with a network would only install what is
+/// installed), with each gap in `why`; one that was pending that way and
+/// whose modules are now built for every kernel is `applied` again. Rows
+/// whose packages are not all installed are left as they are. Run by an
+/// update that was kept, so the record says what the module trees say.
+///
+/// # Errors
+///
+/// When the changed record cannot be written.
+pub fn record_modules(
+    root: &Path,
+    gaps: &[crate::dkms::Gap],
+    installed: &BTreeSet<String>,
+) -> Result<bool, crate::Error> {
+    edit_record(&root.join(RECORD.trim_start_matches('/')), |rows| {
+        let mut changed = false;
+        for row in rows.iter_mut().filter(|r| r.is_object()) {
+            let modules = strs(&row["dkms"]);
+            let pkgs: Vec<String> = strs(&row["packages"])
+                .into_iter()
+                .chain(strs(&row["nonfree"]))
+                .collect();
+            if modules.is_empty() || pkgs.is_empty() || !pkgs.iter().all(|p| installed.contains(p))
+            {
+                continue;
+            }
+            let mine: Vec<String> = gaps
+                .iter()
+                .filter(|g| modules.contains(&g.module))
+                .map(|g| format!("{}: {}", g.text(), g.action()))
+                .collect();
+            let was = (
+                row["status"].clone(),
+                row["later"].clone(),
+                row.get("why").cloned(),
+            );
+            if mine.is_empty() {
+                if row["status"] == "pending" && row["later"] != true {
+                    row["status"] = "applied".into();
+                    if let Some(o) = row.as_object_mut() {
+                        o.remove("why");
+                    }
+                }
+            } else {
+                row["status"] = "pending".into();
+                row["later"] = false.into();
+                row["why"] = mine.join("; ").into();
+            }
+            changed |= was
+                != (
+                    row["status"].clone(),
+                    row["later"].clone(),
+                    row.get("why").cloned(),
+                );
+        }
+        changed
+    })
+}
+
+/// A row of a record that builds kernel modules with DKMS (ADR 0068
+/// decision 3), as it stands on a machine: read from the module trees, not
+/// from a note. What doctor, `simurvan hardware modules` and the desktop's
+/// notice say of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DkmsRow {
+    pub row: String,
+    /// What made it fire (`pci 0000:03:00.0 [14e4:43a0]`).
+    pub because: Vec<String>,
+    pub modules: Vec<String>,
+    /// Pending for later (ADR 0045): its packages install at the first
+    /// boot with a network.
+    pub later: bool,
+    /// Every one of its packages is installed.
+    pub installed: bool,
+    /// Each module missing for an installed kernel (none when its packages
+    /// are not installed: nothing was built yet).
+    pub gaps: Vec<crate::dkms::Gap>,
+    /// Kernel updates held back ([`record_held`]).
+    pub held: Vec<Held>,
+    /// The installed kernels.
+    pub kernels: Vec<crate::dkms::Kernel>,
+}
+
+/// Every row of record `v` that gives `dkms`, as it stands under `root`,
+/// `installed` being pacman's installed packages. No signature is checked:
+/// the machine-local Secure Boot key does not exist yet (ADR 0053), and
+/// nothing here says a module is signed.
+pub fn dkms_rows(root: &Path, v: &serde_json::Value, installed: &BTreeSet<String>) -> Vec<DkmsRow> {
+    let kernels = crate::dkms::kernels(root);
+    v["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| !strs(&r["dkms"]).is_empty())
+        .map(|r| {
+            let modules = strs(&r["dkms"]);
+            let pkgs: Vec<String> = strs(&r["packages"])
+                .into_iter()
+                .chain(strs(&r["nonfree"]))
+                .collect();
+            let all_in = !pkgs.is_empty() && pkgs.iter().all(|p| installed.contains(p));
+            DkmsRow {
+                row: r["row"].as_str().unwrap_or("?").to_owned(),
+                because: strs(&r["because"]),
+                later: r["later"] == true && r["status"] == "pending",
+                installed: all_in,
+                gaps: if all_in {
+                    crate::dkms::gaps(root, &modules, None)
+                } else {
+                    Vec::new()
+                },
+                held: held_of(r),
+                modules,
+                kernels: kernels.clone(),
+            }
+        })
+        .collect()
+}
+
+/// The kernel updates [`record_held`] keeps for one row of [`RECORD`].
+pub fn held_of(row: &serde_json::Value) -> Vec<Held> {
+    row["held"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|h| {
+            let f = |k: &str| h[k].as_str().unwrap_or_default().to_owned();
+            Held {
+                module: f("module"),
+                kernel: f("kernel"),
+                release: f("release"),
+                why: f("why"),
+                todo: f("todo"),
+            }
+        })
         .collect()
 }
 
@@ -352,6 +611,152 @@ mod tests {
         );
         assert!(modprobe_of(std::iter::empty()).is_none());
         assert!(rows_of(&serde_json::json!({"format": 4})).is_none());
+    }
+
+    fn gap(release: &str, cause: crate::dkms::Cause) -> crate::dkms::Gap {
+        crate::dkms::Gap {
+            module: "wl".into(),
+            kernel: crate::dkms::Kernel {
+                pkgbase: "linux".into(),
+                release: release.into(),
+            },
+            cause,
+        }
+    }
+
+    fn wl_rec() -> serde_json::Value {
+        serde_json::json!({"format": 4, "source": "image", "rows": [
+            {"row": "a", "status": "applied", "later": false, "packages": ["pa"]},
+            {"row": "broadcom-wl", "status": "applied", "later": false,
+             "because": ["pci 0000:02:00.0 [14e4:43a0]"],
+             "packages": ["broadcom-wl-dkms", "dkms", "linux-headers"], "dkms": ["wl"]}
+        ]})
+    }
+
+    fn put_record(r: &Path, v: &serde_json::Value) {
+        write(r, RECORD.trim_start_matches('/'), &v.to_string());
+    }
+
+    fn got_record(r: &Path) -> serde_json::Value {
+        serde_json::from_str(
+            &std::fs::read_to_string(r.join(RECORD.trim_start_matches('/'))).unwrap_or_default(),
+        )
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_held_kernel_is_kept_in_its_dkms_row_and_cleared_when_none_is() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        // No record, or none that reads: nothing to do.
+        assert_eq!(record_held(r, &[]).ok(), Some(false));
+        write(r, RECORD.trim_start_matches('/'), "not json");
+        assert_eq!(
+            record_held(r, &[gap("7.4.1-arch1-1", crate::dkms::Cause::NoHeaders)]).ok(),
+            Some(false)
+        );
+        put_record(r, &wl_rec());
+        let held = [gap(
+            "7.4.1-arch1-1",
+            crate::dkms::Cause::NotBuilt { log: None },
+        )];
+        assert_eq!(record_held(r, &held).ok(), Some(true));
+        let v = got_record(r);
+        assert_eq!(
+            v["rows"][1]["held"],
+            serde_json::json!([{"module": "wl", "kernel": "linux", "release": "7.4.1-arch1-1",
+                "why": "the wl module did not build for linux 7.4.1-arch1-1 (DKMS)",
+                "todo": "nothing to type: every Simurvan update tries linux again, and the first one whose wl builds for it installs it"}])
+        );
+        // Only the dkms row; every other key as it was.
+        assert_eq!(v["rows"][0], wl_rec()["rows"][0]);
+        assert_eq!(v["source"], "image");
+        assert_eq!(
+            held_of(&v["rows"][1]),
+            [Held {
+                module: "wl".into(),
+                kernel: "linux".into(),
+                release: "7.4.1-arch1-1".into(),
+                why: "the wl module did not build for linux 7.4.1-arch1-1 (DKMS)".into(),
+                todo: "nothing to type: every Simurvan update tries linux again, and the first one whose wl builds for it installs it".into(),
+            }]
+        );
+        // The same again changes nothing; none held clears it.
+        assert_eq!(record_held(r, &held).ok(), Some(false));
+        assert_eq!(record_held(r, &[]).ok(), Some(true));
+        assert_eq!(got_record(r), wl_rec());
+    }
+
+    #[test]
+    fn a_dkms_rows_status_follows_its_modules_once_its_packages_are_in() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        put_record(r, &wl_rec());
+        let all: BTreeSet<String> = v(&["pa", "broadcom-wl-dkms", "dkms", "linux-headers"])
+            .into_iter()
+            .collect();
+        let g = [gap("7.3.6-arch1-1", crate::dkms::Cause::NoHeaders)];
+        // Its packages not all in: left alone.
+        let some: BTreeSet<String> = v(&["broadcom-wl-dkms"]).into_iter().collect();
+        assert_eq!(record_modules(r, &g, &some).ok(), Some(false));
+        assert_eq!(record_modules(r, &g, &all).ok(), Some(true));
+        let row = &got_record(r)["rows"][1];
+        assert_eq!(
+            (&row["status"], &row["later"], &row["why"]),
+            (
+                &"pending".into(),
+                &false.into(),
+                &"the wl module is not built for linux 7.3.6-arch1-1: its headers (linux-headers) are not installed: sudo simurvan update --add linux-headers: DKMS builds wl for it in that update".into()
+            )
+        );
+        assert_eq!(got_record(r)["rows"][0], wl_rec()["rows"][0]);
+        // Built since: applied again, why gone.
+        assert_eq!(record_modules(r, &[], &all).ok(), Some(true));
+        assert_eq!(got_record(r), wl_rec());
+        assert_eq!(record_modules(r, &[], &all).ok(), Some(false));
+        // A row left for later, installed and built: left as it is (it is
+        // in effect already, ADR 0045).
+        let mut later = wl_rec();
+        later["rows"][1]["status"] = "pending".into();
+        later["rows"][1]["later"] = true.into();
+        put_record(r, &later);
+        assert_eq!(record_modules(r, &[], &all).ok(), Some(false));
+    }
+
+    #[test]
+    fn a_dkms_row_is_read_from_the_module_trees_not_from_a_note() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        write(r, "usr/lib/modules/7.3.6-arch1-1/pkgbase", "linux\n");
+        let mut rec = wl_rec();
+        rec["rows"][1]["held"] = serde_json::json!([{"module": "wl", "kernel": "linux",
+            "release": "7.4.1-arch1-1", "why": "w", "todo": "t"}]);
+        let none = BTreeSet::new();
+        let d = dkms_rows(r, &rec, &none);
+        assert_eq!(d.len(), 1);
+        // Packages not in: waiting, nothing built or missing yet.
+        assert!(!d[0].installed && !d[0].later && d[0].gaps.is_empty());
+        assert_eq!(d[0].because, ["pci 0000:02:00.0 [14e4:43a0]"]);
+        assert_eq!(d[0].held.len(), 1);
+        let all: BTreeSet<String> = v(&["broadcom-wl-dkms", "dkms", "linux-headers"])
+            .into_iter()
+            .collect();
+        let d = dkms_rows(r, &rec, &all);
+        assert_eq!(
+            d[0].gaps,
+            [gap("7.3.6-arch1-1", crate::dkms::Cause::NoHeaders)]
+        );
+        write(
+            r,
+            "usr/lib/modules/7.3.6-arch1-1/updates/dkms/wl.ko.zst",
+            "",
+        );
+        assert!(dkms_rows(r, &rec, &all)[0].gaps.is_empty());
+        assert_eq!(
+            dkms_modules(&rows_of(&rec).unwrap_or_default(), &all),
+            ["wl"]
+        );
+        assert!(dkms_modules(&rows_of(&rec).unwrap_or_default(), &none).is_empty());
     }
 
     #[test]
