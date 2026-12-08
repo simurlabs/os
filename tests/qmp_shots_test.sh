@@ -122,35 +122,49 @@ import sys
 path, seq, log = sys.argv[1], sys.argv[2].split(","), sys.argv[3]
 if not any(k.startswith("@") for k in seq):
     seq.append("@E2E-GREETER-READY")
-W, H = 160, 100
+W, H = 640, 400
 # ADR 0070: the boot screen is the Simurgh in saffron on Zafaran night; the
-# greeter rising out of it is a dark screen that is not flat.
+# greeter rising out of it is a dark screen that is not flat. ADR 0072: the
+# login screen is the boot screen with the login field's eye under the
+# bird, where check_splash.field_layout puts it at this size (a ring in
+# 404..418, 273..287); the bird is its box, 250..390, 120..256. Each screen
+# is made once.
 NIGHT, SAFFRON, RISEN = (26, 29, 36), (217, 182, 108), (48, 52, 62)
+EYE = (404, 273, 14)
+made = {}
 
 
 def screen(kind):
+    if kind in made:
+        return made[kind]
     rows = []
     for y in range(H):
         f = y / (H - 1)
         for x in range(W):
             if kind == "black":
                 p = (0, 0, 0)
-            elif kind == "splash":
-                p = SAFFRON if 48 <= x < 112 and 30 <= y < 70 else NIGHT
+            elif kind in ("splash", "greeter"):
+                p = SAFFRON if 250 <= x < 390 and 120 <= y < 256 else NIGHT
+                if kind == "greeter":
+                    ex, ey, n = EYE
+                    d = ((x - ex - n / 2) ** 2 + (y - ey - n / 2) ** 2) ** 0.5
+                    if 4 <= d <= 5.5:
+                        p = SAFFRON
             elif kind == "rising":
                 p = tuple(round(NIGHT[k] + (RISEN[k] - NIGHT[k]) * f) for k in range(3))
             elif kind == "night":
                 p = NIGHT
             elif kind == "text":
                 # The console on the night with a word on it: thin
-                # glyphs, as the text login's (a few pixels of 16,000).
+                # glyphs, as the text login's (a few pixels of 256,000).
                 p = (170, 170, 170) if y == 12 and x in (12, 20, 28, 36) else NIGHT
             elif kind == "blank":
                 p = (17, 17, 17)
             else:
                 p = (246, 243, 236)
             rows.append(bytes(p))
-    return b"P6\n%d %d\n255\n" % (W, H) + b"".join(rows)
+    made[kind] = b"P6\n%d %d\n255\n" % (W, H) + b"".join(rows)
+    return made[kind]
 
 
 server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -212,6 +226,13 @@ check "the watch ends at the ready line" grep -qx '# E2E-GREETER-READY at [0-9.]
 check "the verdict says what was between" grep -q 'between: splash -> night -> light' "$work/verdict"
 check "the first screen of each kind is kept" test -s "$work/shots/$(grep -P '\tlight\t' "$work/handoff.tsv" | head -n1 | cut -f5)"
 check "the black screen before the boot screen does not count" grep -q '^no black frame' "$work/verdict"
+
+# ADR 0072: the login screen is the Simurgh with its field, not a light
+# screen: sorted greeter, and the boot screen's verdict ends at it.
+watch black,splash,splash,night,greeter,greeter
+check "the boot screen, its night, the login screen of ADR 0072: no black frame" test $? -eq 0
+check "the Simurgh with the field's eye is the greeter, the bird alone the boot screen" test "$(kinds)" = "black,splash,night,greeter"
+check "the verdict ends at the greeter" grep -q 'between: splash -> night -> greeter' "$work/verdict"
 
 watch black,splash,splash,black,night,light,light
 check "a black frame between the boot screen and the login screen fails" test $? -eq 1

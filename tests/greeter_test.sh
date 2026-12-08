@@ -293,8 +293,10 @@ check "the greeter's layer is the one the watchdog looks for" grep -qF 'WlrLayer
 STATE_RS=$ROOT/crates/simurvan-system/src/state.rs
 STEPS_RS=$ROOT/crates/simurvan-install-core/src/steps.rs
 SCRIPT=$ROOT/system/usr/share/simurvan/boot/plymouth/simurvan.script
-night=$(printf '%02x%02x%02x' "$(grep -oP '^ +"vt\.default_red=\K[0-9]+(?=",$)' "$STATE_RS")" \
-    "$(grep -oP '^ +"vt\.default_grn=\K[0-9]+(?=",$)' "$STATE_RS")" "$(grep -oP '^ +"vt\.default_blu=\K[0-9]+(?=",$)' "$STATE_RS")")
+# The first of each in state.rs is the current fact; the ones after it are
+# RETIRED_PARAMS, the night before ADR 0070.
+night=$(printf '%02x%02x%02x' "$(grep -m1 -oP '^ +"vt\.default_red=\K[0-9]+(?=",$)' "$STATE_RS")" \
+    "$(grep -m1 -oP '^ +"vt\.default_grn=\K[0-9]+(?=",$)' "$STATE_RS")" "$(grep -m1 -oP '^ +"vt\.default_blu=\K[0-9]+(?=",$)' "$STATE_RS")")
 check "the machine state gives the console's colour 0, Zafaran night (ADR 0070)" test "$night" = 1a1d24
 for p in vt.default_red=26 vt.default_grn=29 vt.default_blu=36; do
     check "the installer's command line has $p" grep -qE "pub const QUIET: &str = \".* $p( |\")" "$STEPS_RS"
@@ -352,6 +354,31 @@ rm -f -- "$nwork/fb0"
 check "no framebuffer: nothing written, no failure" env "SIMURVAN_SYS=$nwork/sys" "SIMURVAN_FB=$nwork/fb0" bash "$NIGHT_SH"
 check "and nothing created" test ! -e "$nwork/fb0"
 rm -rf -- "$nwork"
+
+# ADR 0072: the login screen is the boot screen carried on. Its palette is
+# the boot screen's (one copy, shell/greeter/Zafaran.js), the same colours
+# as simurvan.script, make-boot-art.py, the greeter's Hyprland and the
+# E2E's night; nothing but the Simurgh and its field is on it.
+Z=$ROOT/shell/greeter/Zafaran.js
+GQ=$ROOT/shell/greeter/Greeter.qml
+ART=$ROOT/packaging/art/make-boot-art.py
+zcol() { grep -oP "^var $1 = \"#\K[0-9A-F]{6}(?=\";)" "$Z"; }
+check "the login screen's night is the boot screen's" test "$(zcol night | tr A-F a-f)" = "$night"
+check "its saffron is the bird's (make-boot-art.py)" grep -q "^SAFFRON = (0x$(zcol saffron | cut -c1-2), 0x$(zcol saffron | cut -c3-4), 0x$(zcol saffron | cut -c5-6))" "$ART"
+check "its gilt is the bird's light (make-boot-art.py)" grep -q "^GILT = (0x$(zcol gilt | cut -c1-2), 0x$(zcol gilt | cut -c3-4), 0x$(zcol gilt | cut -c5-6))" "$ART"
+check "its ember is the ember hairline's (make-boot-art.py)" grep -q "^EMBER = (0x$(zcol ember | cut -c1-2), 0x$(zcol ember | cut -c3-4), 0x$(zcol ember | cut -c5-6))" "$ART"
+check "the E2E's night is the same" grep -qx "NIGHT = ($((16#${night:0:2})), $((16#${night:2:2})), $((16#${night:4:2})))  # ADR 0040, 0070: the console's colour 0, the greeter's background" "$ROOT/tests/e2e/check_handoff.py"
+check "the screen is the night, the Simurgh and its field" bash -c 'grep -qF "color: Z.night" "$1" && grep -q "^ *Simurgh {" "$1" && grep -q "^ *Hairline {" "$1"' _ "$GQ"
+for gone in SystemClock hostname 'Libron' 'Repeater {' poweroff reboot 'qs.components'; do
+    check "nothing else on the login screen: no $gone" bash -c '! grep -qF -- "$2" "$1"' _ "$GQ" "$gone"
+done
+check "the bird and the field on one screen only" bash -c '[ "$(grep -c "visible: win.primary" "$1")" -eq 2 ]' _ "$GQ"
+check "that screen is the one at the top left, not the first listed" grep -qF 's.x < best.x || (s.x === best.x && s.y < best.y)' "$GQ"
+check "a good password ends on the desktop's background, never black" bash -c 'grep -qF "color: Theme.base" "$1" && grep -qF "opacity: root.phase === \"launching\" ? 1 : 0" "$1"' _ "$GQ"
+check "greetd gets the session only after the light has spread" grep -qF 'interval: Math.max(1, root.motion * 6)' "$GQ"
+check "the field: Tab shows and hides the password" grep -qF 'if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {' "$ROOT/shell/greeter/Hairline.qml"
+check "the field never shows the password but when asked" grep -qF 'echoMode: field.revealed ? TextInput.Normal : TextInput.Password' "$ROOT/shell/greeter/Hairline.qml"
+check "reduced motion stills the bird" grep -qF 'readonly property bool still: motion === 0' "$ROOT/shell/greeter/Simurgh.qml"
 
 echo "$PASS passed, $FAIL failed"
 ((FAIL == 0))

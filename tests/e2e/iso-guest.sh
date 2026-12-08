@@ -345,7 +345,7 @@ login_screen() {
     out=$(simurvan boot config 2>&1) && grep -q 'Unchanged: Limine.s menu: Simurvan only' <<<"$out" &&
         pass "simurvan boot config: Simurvan only, unchanged" || fail "simurvan boot config" "$out"
     fc-list ':family=Libron H' family | grep -q 'Libron H' &&
-        pass "Libron is installed (the name on the login screen)" || fail "Libron font" "$(fc-list | grep -i libron)"
+        pass "Libron is installed" || fail "Libron font" "$(fc-list | grep -i libron)"
     systemctl is-enabled --quiet greetd.service && [[ -f /usr/lib/systemd/system/greetd.service.d/simurvan.conf ]] &&
         pass "greetd enabled with Simurvan's configuration" || fail "greetd" "$(systemctl status greetd 2>&1 | head -n5)"
     for i in $(seq 1 90); do
@@ -371,7 +371,7 @@ login_screen() {
     # ADR 0041: which hops of the frame handed on this system carries; the
     # runner arms the strict judge of the screen only when every one is.
     say "E2E-HANDOFF-HOPS $(e2e_handoff_hops /)"
-    sleep 3   # the field takes focus, the lights have faded in
+    sleep 3   # the field takes focus, the Simurgh and its field have faded in
     # What reached the screen, judged by its pixels on the host
     # (check_greeter.py): a greeter that runs and shows nothing passes
     # every check above (ADR 0036).

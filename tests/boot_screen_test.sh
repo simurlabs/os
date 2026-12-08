@@ -20,9 +20,35 @@ trap 'rm -rf -- "$tmp"' EXIT
 check "the theme draws the Simurgh" grep -q 'Image("simurgh.png")' "$PLY/simurvan.script"
 check "its images are the ones make-boot-art.py drew (boot-art.sha256)" \
     bash -c "cd '$ROOT' && grep -v '^#' packaging/art/boot-art.sha256 | sha256sum -c --strict --quiet"
-check "every image of the theme has its sum" bash -c "
-    diff <(cd '$ROOT' && ls system/usr/share/simurvan/boot/plymouth/*.png) \
+check "every image of the theme and of the login screen has its sum" bash -c "
+    diff <(cd '$ROOT' && ls shell/greeter/art/*.png shell/greeter/art/*.svg system/usr/share/simurvan/boot/plymouth/*.png) \
          <(grep -v '^#' '$ROOT/packaging/art/boot-art.sha256' | awk '{print \$2}')"
+# ADR 0072: the login screen's bird is the boot screen's artwork, drawn
+# from its SVG at the screen's pixels; the passphrase field is the login
+# field's own art, byte for byte.
+check "the login screen draws the bird from the artwork's own paths" bash -c "
+    p=\$(grep -o 'd=\"M[^\"]*\"' '$ROOT/docs/assets/simurgh/simurgh.svg' | head -n1)
+    grep -qF \"\$p\" '$ROOT/shell/greeter/art/simurgh.svg' && grep -qF \"\$p\" '$ROOT/shell/greeter/art/gilt.svg'"
+check "in saffron and in gilt" bash -c "grep -q 'fill=\"#D9B66C\"' '$ROOT/shell/greeter/art/simurgh.svg' && grep -q 'fill=\"#F0D79C\"' '$ROOT/shell/greeter/art/gilt.svg'"
+for f in mote lock line feather; do
+    check "the login screen's $f.png is the boot screen's" cmp -s "$ROOT/shell/greeter/art/$f.png" "$PLY/$f.png"
+done
+refuse "the passphrase is asked with no word (no prompt text, no dots)" \
+    grep -nE 'Image\("(prompt|bullet)\.png"\)' "$PLY/simurvan.script"
+check "the passphrase field: the lock, the hairline, a feather for each character" bash -c "
+    grep -q 'Image(\"lock.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' &&
+    grep -q 'Image(\"feather.png\")' '$PLY/simurvan.script'"
+check "each character typed sends a glint across the bird" grep -q 'glint_from = t;' "$PLY/simurvan.script"
+# The field where the login screen has it (shell/greeter/Zafaran.js).
+field_matches() {
+    local f=$PLY/simurvan.script z=$ROOT/shell/greeter/Zafaran.js
+    grep -qF 'local.icon = Math.Int(Math.Max(14, bird_w * 0.055));' "$f" && grep -qF 'const icon = Math.floor(Math.max(14, w * 0.055));' "$z" &&
+        grep -qF 'local.gap = Math.Int(bird_w * 0.05);' "$f" && grep -qF 'const gap = Math.floor(w * 0.05);' "$z" &&
+        grep -qF 'local.max = bird_w * 1.1;' "$f" && grep -qF 'const lineMax = w * 1.1;' "$z" &&
+        grep -qF 'local.ly = Math.Int(bird_y + bird_h + screen_h * 0.06);' "$f" && grep -qF 'const lineY = Math.floor(y + h + height * 0.06);' "$z" &&
+        grep -qF 'bird_w * 0.36 + Math.Min(count, 32) * bird_w * 0.03' "$f" && grep -qF 'lineRest: w * 0.36,' "$z" && grep -qF 'lineStep: w * 0.03,' "$z"
+}
+check "the passphrase field is laid out as the login field" field_matches
 refuse "the theme draws no name, bar or text" \
     grep -nE 'wordmark|Image\.Text|SetBootProgress.*bar|Image\("(light|thread)\.png"\)' "$PLY/simurvan.script"
 check "the screen is Zafaran night, rgb(26, 29, 36)" bash -c "

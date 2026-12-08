@@ -4,7 +4,8 @@
 # (.pragma library), run here with node against stand-ins for what the QML
 # hands them: the login screen's PAM conversation (shell/greeter/
 # Conversation.js, audit SH-M1) and the `simurvan wifi` argument lists the
-# panel runs (shell/services/WifiArgs.js, audit SH-L5). The QML that calls
+# panel runs (shell/services/WifiArgs.js, audit SH-L5), and the login
+# screen's layout (shell/greeter/Zafaran.js, ADR 0072). The QML that calls
 # them is checked to call them. Needs node; no display, no Quickshell.
 set -uo pipefail
 
@@ -117,6 +118,32 @@ ok("SH-L5: every name is the last argument, straight after --",
 check "SH-L5: Status.qml imports the argument lists" grep -qF 'import "WifiArgs.js" as WifiArgs' "$STATUS"
 check "SH-L5: Status.qml connects and forgets only through them" bash -c 'grep -qF "WifiArgs.connect(ssid, password !== undefined)" "$1" && grep -qF "WifiArgs.forget(ssid)" "$1"' _ "$STATUS"
 check "SH-L5: no Wi-Fi argument list of Status.qml puts a name before --" bash -c '! grep -qE "\[\"wifi\", \"(connect|forget)\"" "$1"' _ "$STATUS"
+
+# ---- ADR 0072: the login screen's layout, the boot screen's (Zafaran.js)
+Z=$ROOT/shell/greeter/Zafaran.js
+tally < <(js "$Z" '
+const sizes = [[1024, 768], [1280, 800], [1920, 1080], [3840, 2160], [2560, 1080], [800, 1280]];
+ok("0072: the bird is a third of the height, never wider than half the width, on every screen",
+   sizes.every(([w, h]) => { const l = layout(w, h); return l.height <= h * 0.34 + 1 && l.width <= w * 0.5 + 1 && l.height >= Math.min(h * 0.34, w * 0.5 * birdH / birdW) - 2; }));
+ok("0072: the bird is centred, a little above the middle",
+   sizes.every(([w, h]) => { const l = layout(w, h); return Math.abs(l.x + l.width / 2 - w / 2) <= 1 && l.y + l.height / 2 < h / 2; }));
+ok("0072: the field is under the bird, on the screen, the lock left of the line, the eye right of it",
+   sizes.every(([w, h]) => { const l = layout(w, h);
+       return l.featherY > l.y + l.height && l.lineY > l.featherY && l.lineY + l.gap + 20 < h &&
+              l.lockX >= 0 && l.lockX + l.icon < w / 2 - l.lineMax / 2 && l.eyeX > w / 2 + l.lineMax / 2 && l.eyeX + l.icon <= w; }));
+ok("0072: one picture at any scale: twice the screen is twice the field",
+   (() => { const a = layout(1920, 1080), b = layout(3840, 2160); return Math.abs(b.lineY - 2 * a.lineY) <= 2 && Math.abs(b.icon - 2 * a.icon) <= 1; })());
+const l = layout(1280, 800);
+ok("0072: the hairline grows from its rest with each character",
+   lineWidth(l, 0) === Math.floor(l.lineRest) && lineWidth(l, 1) > lineWidth(l, 0) && lineWidth(l, 8) > lineWidth(l, 7));
+ok("0072: ... never past its longest", lineWidth(l, 64) <= l.lineMax && lineWidth(l, 1000) === lineWidth(l, 64));
+ok("0072: a feather for each character, up to the most there is room for",
+   featherCount(0) === 0 && featherCount(5) === 5 && featherCount(100) === feathers && feathers * l.featherStep <= l.lineMax);
+ok("0072: a wrong password says nothing (the ember line says it)", failureWords("Wrong password") === "");
+ok("0072: what PAM said is shown", failureWords("The account is locked due to 3 failed logins.") === "The account is locked due to 3 failed logins.");
+ok("0072: the text login a second prompt needs is shown", failureWords("This account needs the text login (Ctrl+Alt+F2)").indexOf("Ctrl+Alt+F2") >= 0);
+')
+check "0072: Greeter.qml lays the screen out with Zafaran.js" bash -c 'grep -qF "import \"Zafaran.js\" as Z" "$1" && grep -qF "Z.layout(width, height)" "$1" && grep -qF "Z.failureWords(root.message)" "$1"' _ "$GREETER"
 
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))
