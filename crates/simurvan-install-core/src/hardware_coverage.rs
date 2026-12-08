@@ -414,10 +414,6 @@ fn every_driver_of_the_kernel_has_one_decision_and_every_decision_is_used() {
 }
 
 #[test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "every id, every board, checked in one walk"
-)]
 fn every_id_the_kernel_drives_is_decided_and_gets_its_firmware() {
     let d = data();
     let c = coverage();
@@ -436,23 +432,9 @@ fn every_id_the_kernel_drives_is_decided_and_gets_its_firmware() {
             .iter()
             .find(|x| !x.narrow() && x.drivers.contains(name));
         let Some(own) = own else { continue }; // the test above says why
-        let firmware_of = |rows: &[&str]| -> Vec<String> {
-            dr.firmware
-                .iter()
-                .filter(|p| {
-                    !base.contains(p.as_str())
-                        && !rows.iter().any(|r| {
-                            t.rows
-                                .iter()
-                                .any(|row| row.id == *r && row.packages.contains(p))
-                        })
-                })
-                .cloned()
-                .collect()
-        };
         // A driver with no PCI id (btusb): its firmware only.
         if dr.ids.is_empty() && own.unsupported.is_none() {
-            let lack = firmware_of(&[]);
+            let lack = firmware_lacking(&t, &base, &dr.firmware, &[]);
             if !lack.is_empty() {
                 problems.push(format!(
                     "{name}: firmware in {lack:?}, which the base set lacks"
@@ -468,49 +450,12 @@ fn every_id_the_kernel_drives_is_decided_and_gets_its_firmware() {
             if x.unsupported.is_some() {
                 continue;
             }
-            for ((vendor, device), board) in samples(&t, id)
+            for sample in samples(&t, id)
                 .into_iter()
                 .flat_map(|s| boards(&t, id).into_iter().map(move |b| (s, b)))
             {
                 checked += 1;
-                let mut rows = takers(&t, name, id.class_code(), (vendor, device), board);
-                if id.device.is_none() {
-                    // A sample of an alias with no device id (USB4 hosts by
-                    // class, any maker) that a row names by its exact id is
-                    // that row's device, not one of this driver's: an NPU's
-                    // id is never a USB4 host's.
-                    rows.retain(|r| x.allows(r) || !names(&t, r, vendor, device));
-                }
-                let at = format!(
-                    "{} as [{vendor:04x}:{device:04x}]{}",
-                    id.text(name),
-                    board
-                        .map(|(a, b)| format!(" on {a:04x}:{b:04x}"))
-                        .unwrap_or_default()
-                );
-                if x.base.is_some() {
-                    if !rows.is_empty() {
-                        problems.push(format!(
-                            "{at}: coverage.toml says no row, but {rows:?} take it"
-                        ));
-                    }
-                } else if rows.is_empty() {
-                    problems.push(format!(
-                        "{at}: no row takes it (coverage.toml: {:?})",
-                        x.rows
-                    ));
-                } else if let Some(r) = rows.iter().find(|r| !x.allows(r)) {
-                    problems.push(format!(
-                        "{at}: row {r} takes it, coverage.toml allows {:?}",
-                        x.rows
-                    ));
-                }
-                let lack = firmware_of(&rows);
-                if !lack.is_empty() {
-                    problems.push(format!(
-                        "{at}: its firmware is in {lack:?}, which neither the base set nor {rows:?} installs"
-                    ));
-                }
+                problems.extend(sample_problems(&t, &base, name, dr, id, x, sample));
             }
         }
     }
@@ -527,6 +472,82 @@ fn every_id_the_kernel_drives_is_decided_and_gets_its_firmware() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+/// `firmware` less what the base set and the rows `rows` install.
+fn firmware_lacking(
+    t: &Table,
+    base: &BTreeSet<&str>,
+    firmware: &BTreeSet<String>,
+    rows: &[&str],
+) -> Vec<String> {
+    firmware
+        .iter()
+        .filter(|p| {
+            !base.contains(p.as_str())
+                && !rows.iter().any(|r| {
+                    t.rows
+                        .iter()
+                        .any(|row| row.id == *r && row.packages.contains(p))
+                })
+        })
+        .cloned()
+        .collect()
+}
+
+/// What is wrong with the rows that take one device of driver `name`'s
+/// alias `id` (`vendor:device` on `board`), as decision `x` says: rows
+/// where it says base, none or one it does not allow where it names rows,
+/// and firmware nothing installs.
+fn sample_problems(
+    t: &Table,
+    base: &BTreeSet<&str>,
+    name: &str,
+    dr: &Driver,
+    id: &Id,
+    x: &Decision,
+    ((vendor, device), board): ((u16, u16), Option<(u16, u16)>),
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut rows = takers(t, name, id.class_code(), (vendor, device), board);
+    if id.device.is_none() {
+        // A sample of an alias with no device id (USB4 hosts by
+        // class, any maker) that a row names by its exact id is
+        // that row's device, not one of this driver's: an NPU's
+        // id is never a USB4 host's.
+        rows.retain(|r| x.allows(r) || !names(t, r, vendor, device));
+    }
+    let at = format!(
+        "{} as [{vendor:04x}:{device:04x}]{}",
+        id.text(name),
+        board
+            .map(|(a, b)| format!(" on {a:04x}:{b:04x}"))
+            .unwrap_or_default()
+    );
+    if x.base.is_some() {
+        if !rows.is_empty() {
+            problems.push(format!(
+                "{at}: coverage.toml says no row, but {rows:?} take it"
+            ));
+        }
+    } else if rows.is_empty() {
+        problems.push(format!(
+            "{at}: no row takes it (coverage.toml: {:?})",
+            x.rows
+        ));
+    } else if let Some(r) = rows.iter().find(|r| !x.allows(r)) {
+        problems.push(format!(
+            "{at}: row {r} takes it, coverage.toml allows {:?}",
+            x.rows
+        ));
+    }
+    let lack = firmware_lacking(t, base, &dr.firmware, &rows);
+    if !lack.is_empty() {
+        problems.push(format!(
+            "{at}: its firmware is in {lack:?}, which neither the base set nor {rows:?} installs"
+        ));
+    }
+    problems
 }
 
 /// Whether row `id` lists device `vendor:device` by its exact id.
@@ -701,30 +722,11 @@ fn split_by_board(d: &Data, driver: &str) -> (BTreeMap<u16, Vec<[u16; 2]>>, BTre
     (limited, every)
 }
 
-#[test]
-#[allow(clippy::too_many_lines, reason = "one row held to the data, id by id")]
-fn the_broadcom_wl_row_is_wls_ids_less_what_the_kernel_drives() {
-    // ADR 0068 decision 3: the row fires on a Broadcom id wl takes and no
-    // driver of the snapshot's kernel drives, from the data alone.
-    let d = data();
-    let t = table();
-    let wl = ids_of(&d, "wl");
-    assert!(wl.len() >= 80, "wl's table: {} ids", wl.len());
-    assert!(
-        d.drivers
-            .get("wl")
-            .is_some_and(|x| x.ids.iter().all(|i| i.vendor == Some(0x14e4))),
-        "wl takes Broadcom's vendor id only (wl_pci_probe)"
-    );
-    // BCM4360, BCM4352, BCM43142 (4365), BCM4331: wl's, the kernel's never.
-    for x in [0x43a0, 0x43b1, 0x4365, 0x4331] {
-        assert!(wl.contains(&x), "{x:#06x}");
-    }
-    // brcmfmac takes some ids on every board, others only on their own.
-    let (fmac_limited, fmac_every) = split_by_board(&d, "brcmfmac");
-    // brcmsmac drives what bcma binds and its own list accepts, and its
-    // firmware is in the base set.
-    let bcma = ids_of(&d, "bcma");
+/// The Broadcom ids brcmsmac drives: what bcma binds and its own list
+/// accepts, with its firmware in the base set. b43 and b43legacy, which
+/// take the other cores bcma and ssb bind, drive nothing here.
+fn brcmsmac_drives(d: &Data) -> BTreeSet<u16> {
+    let bcma = ids_of(d, "bcma");
     let brcmsmac: BTreeSet<u16> = BRCMSMAC_PCI
         .iter()
         .copied()
@@ -753,30 +755,18 @@ fn the_broadcom_wl_row_is_wls_ids_less_what_the_kernel_drives() {
             "{core}: its firmware is in no package of the snapshot: {dr:?}"
         );
     }
-    let kernel: BTreeSet<u16> = fmac_every.union(&brcmsmac).copied().collect();
-    // The row's first block: every wl id the kernel does not drive and no
-    // driver limits to some boards.
-    let blocks: Vec<&crate::hardware_plan::PciMatch> = t
-        .rows
-        .iter()
-        .filter(|r| r.id == "broadcom-wl")
-        .flat_map(|r| &r.when)
-        .filter_map(|w| w.pci.as_ref())
-        .collect();
-    let plain: BTreeSet<u16> = blocks
-        .iter()
-        .filter(|p| p.not_subsystems.is_empty())
-        .flat_map(|p| p.devices.iter().copied())
-        .collect();
-    let want: BTreeSet<u16> = wl
-        .iter()
-        .copied()
-        .filter(|x| !kernel.contains(x) && !fmac_limited.contains_key(x))
-        .collect();
-    assert_eq!(plain, want, "broadcom-wl's ids");
-    // Each id brcmfmac takes on some boards only: a block of its own that
-    // leaves exactly those boards out.
-    for (dev, boards) in &fmac_limited {
+    brcmsmac
+}
+
+/// Each id brcmfmac takes on some `boards` only (`fmac_limited`) that wl
+/// takes: a block of the broadcom-wl row of its own that leaves exactly
+/// those boards out; and no other block than those and the first.
+fn board_blocks(
+    blocks: &[&crate::hardware_plan::PciMatch],
+    fmac_limited: &BTreeMap<u16, Vec<[u16; 2]>>,
+    wl: &BTreeSet<u16>,
+) {
+    for (dev, boards) in fmac_limited {
         if !wl.contains(dev) {
             continue;
         }
@@ -799,6 +789,51 @@ fn the_broadcom_wl_row_is_wls_ids_less_what_the_kernel_drives() {
         1 + fmac_limited.keys().filter(|x| wl.contains(x)).count(),
         "broadcom-wl's blocks"
     );
+}
+
+#[test]
+fn the_broadcom_wl_row_is_wls_ids_less_what_the_kernel_drives() {
+    // ADR 0068 decision 3: the row fires on a Broadcom id wl takes and no
+    // driver of the snapshot's kernel drives, from the data alone.
+    let d = data();
+    let t = table();
+    let wl = ids_of(&d, "wl");
+    assert!(wl.len() >= 80, "wl's table: {} ids", wl.len());
+    assert!(
+        d.drivers
+            .get("wl")
+            .is_some_and(|x| x.ids.iter().all(|i| i.vendor == Some(0x14e4))),
+        "wl takes Broadcom's vendor id only (wl_pci_probe)"
+    );
+    // BCM4360, BCM4352, BCM43142 (4365), BCM4331: wl's, the kernel's never.
+    for x in [0x43a0, 0x43b1, 0x4365, 0x4331] {
+        assert!(wl.contains(&x), "{x:#06x}");
+    }
+    // brcmfmac takes some ids on every board, others only on their own.
+    let (fmac_limited, fmac_every) = split_by_board(&d, "brcmfmac");
+    let brcmsmac = brcmsmac_drives(&d);
+    let kernel: BTreeSet<u16> = fmac_every.union(&brcmsmac).copied().collect();
+    // The row's first block: every wl id the kernel does not drive and no
+    // driver limits to some boards.
+    let blocks: Vec<&crate::hardware_plan::PciMatch> = t
+        .rows
+        .iter()
+        .filter(|r| r.id == "broadcom-wl")
+        .flat_map(|r| &r.when)
+        .filter_map(|w| w.pci.as_ref())
+        .collect();
+    let plain: BTreeSet<u16> = blocks
+        .iter()
+        .filter(|p| p.not_subsystems.is_empty())
+        .flat_map(|p| p.devices.iter().copied())
+        .collect();
+    let want: BTreeSet<u16> = wl
+        .iter()
+        .copied()
+        .filter(|x| !kernel.contains(x) && !fmac_limited.contains_key(x))
+        .collect();
+    assert_eq!(plain, want, "broadcom-wl's ids");
+    board_blocks(&blocks, &fmac_limited, &wl);
     // The ids the kernel drives are decided as base for wl in coverage.toml
     // (the coverage test above proves no row takes them), and brcmsmac's
     // are bcma's base decision.
