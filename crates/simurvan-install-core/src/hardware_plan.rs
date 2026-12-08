@@ -33,6 +33,14 @@ use std::path::Path;
 /// The table this build of Simurvan judges machines by (ADR 0042).
 pub const TABLE: &str = include_str!("../../../system/usr/share/simurvan/config/hardware.toml");
 
+/// A note that says part of the machine does not work (ADR 0068): such a
+/// row also says what works instead (`warn`). "May not work" is not it.
+fn says_does_not_work(note: &str) -> bool {
+    ["will not work", "does not work", "not supported"]
+        .iter()
+        .any(|w| note.contains(w))
+}
+
 /// The table's format version this code reads.
 const VERSION: u32 = 1;
 
@@ -107,6 +115,10 @@ pub struct Row {
     pub dkms: Vec<String>,
     #[serde(default)]
     pub note: Option<String>,
+    /// What works instead, for a note that says part of the machine does
+    /// not work: doctor warns with the note and this (ADR 0068).
+    #[serde(default)]
+    pub warn: Option<String>,
     /// The row fires when any of these matches.
     pub when: Vec<When>,
 }
@@ -308,6 +320,15 @@ impl Table {
             }
             if r.note.as_deref().is_some_and(|n| n.trim().is_empty()) {
                 out.push(bad("empty note".into()));
+            }
+            match (r.note.as_deref(), r.warn.as_deref()) {
+                (_, Some(w)) if w.trim().is_empty() => out.push(bad("empty warn".into())),
+                (None, Some(_)) => out.push(bad("warn without a note".into())),
+                (Some(n), None) if says_does_not_work(n) => out.push(bad(
+                    "its note says part of this machine does not work: warn says what works instead"
+                        .into(),
+                )),
+                _ => {}
             }
             for p in r.packages.iter().chain(&r.simurvan).chain(&r.nonfree) {
                 if p.is_empty()
@@ -1838,6 +1859,51 @@ devices = [1]
             all.contains("pci devices or ranges without vendor"),
             "{all}"
         );
+    }
+
+    /// ADR 0068 (decided 2026-12-07): a note that says part of the
+    /// machine does not work names what works instead (`warn`), which
+    /// doctor gives with its warning; `warn` is only for such a note.
+    #[test]
+    fn a_note_that_says_hardware_does_not_work_names_what_works_instead() {
+        let t = table();
+        let warned: Vec<&str> = t
+            .rows
+            .iter()
+            .filter(|r| r.warn.is_some())
+            .map(|r| r.id.as_str())
+            .collect();
+        assert_eq!(warned, ["microsoft-surface", "apple-t2"]);
+        let row = |extra: &str| {
+            format!(
+                "version = 1\n[[row]]\nid = \"t\"\nreason = \"r\"\nsource = [\"s\"]\n{extra}\n[[row.when]]\n[row.when.dmi]\nsys_vendor = \"X\"\n"
+            )
+        };
+        let refused = |extra: &str| match Table::parse(&row(extra)) {
+            Err(Error::Invalid(p)) => p.join("\n"),
+            other => format!("not refused: {other:?}"),
+        };
+        for note in [
+            "the touch screen is not supported yet",
+            "the keyboard will not work",
+            "sound does not work",
+        ] {
+            assert!(
+                refused(&format!("note = \"{note}\""))
+                    .contains("says part of this machine does not work"),
+                "{note}"
+            );
+            assert!(
+                Table::parse(&row(&format!("note = \"{note}\"\nwarn = \"a USB mouse\""))).is_ok()
+            );
+        }
+        assert!(
+            refused("packages = [\"x\"]\nwarn = \"a USB mouse\"").contains("warn without a note")
+        );
+        assert!(refused("note = \"n will not work\"\nwarn = \" \"").contains("empty warn"));
+        // A note that only says something may be slow or may not work
+        // asks for nothing.
+        assert!(Table::parse(&row("note = \"the camera may not work at all\"")).is_ok());
     }
 
     #[test]

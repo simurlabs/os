@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# Shared by the x86_64 E2E runners. Most boot the live ISO with script= (dualboot-,
-# gpu-, iso-, lowmem-, migrate- and refuse-x86_64.sh). Sourced; defines
-# functions only.
+# Shared by the x86_64 E2E runners. Most boot the live ISO with script=
+# (dualboot-, gpu-, hardware-, iso-, lowmem-, migrate- and
+# refuse-x86_64.sh). Sourced; defines functions only.
 #
 #   e2e_live_script NAME DEST   live-lib.sh, then NAME-live.sh, as DEST: the
 #                               one live.sh the guest's script= fetches
