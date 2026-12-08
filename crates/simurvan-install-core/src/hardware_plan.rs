@@ -639,8 +639,7 @@ impl PciMatch {
                 || d.driver
                     .as_deref()
                     .is_some_and(|x| self.drivers.iter().any(|w| w == x)))
-            && d
-                .subsystem
+            && d.subsystem
                 .is_none_or(|(v, s)| !self.not_subsystems.contains(&[v, s]))
     }
 }
@@ -1620,9 +1619,16 @@ mod tests {
     fn broadcom_wl(because: &str) -> Plan {
         let t = table();
         let row = t.rows.iter().find(|r| r.id == "broadcom-wl");
-        assert!(row.is_some_and(|r| r.note.is_some()), "the broadcom-wl row says its note");
+        assert!(
+            row.is_some_and(|r| r.note.is_some()),
+            "the broadcom-wl row says its note"
+        );
         Plan {
-            packages: vec!["broadcom-wl-dkms".into(), "dkms".into(), "linux-headers".into()],
+            packages: vec![
+                "broadcom-wl-dkms".into(),
+                "dkms".into(),
+                "linux-headers".into(),
+            ],
             dkms: vec!["wl".into()],
             fired: vec![Fired {
                 row: "broadcom-wl".into(),
@@ -1641,7 +1647,10 @@ mod tests {
     fn broadcom_wifi_only_wl_drives_gets_wl_built_by_dkms() {
         // BCM4360 behind bcma (no core driver takes it): wl.
         assert_eq!(
-            plan_of("pci 0000:03:00.0 0280 14e4:43a0 bcma-pci-bridge\n", "x86_64"),
+            plan_of(
+                "pci 0000:03:00.0 0280 14e4:43a0 bcma-pci-bridge\n",
+                "x86_64"
+            ),
             broadcom_wl("pci 0000:03:00.0 [14e4:43a0]")
         );
         // BCM4331 (b43's, whose firmware is in no package) and BCM4352.
@@ -1659,7 +1668,10 @@ mod tests {
         );
         // Only on x86_64: wl's binary is x86-64.
         assert_eq!(
-            plan_of("pci 0000:03:00.0 0280 14e4:43a0 bcma-pci-bridge\n", "aarch64"),
+            plan_of(
+                "pci 0000:03:00.0 0280 14e4:43a0 bcma-pci-bridge\n",
+                "aarch64"
+            ),
             Plan::default()
         );
     }
@@ -1677,16 +1689,25 @@ mod tests {
         );
         // On Broadcom's own board 14e4:4365 it is BCM4366: brcmfmac's.
         assert_eq!(
-            plan_of("pci 0000:02:00.0 0280 14e4:4365 brcmfmac sub=14e4:4365\n", "x86_64"),
+            plan_of(
+                "pci 0000:02:00.0 0280 14e4:4365 brcmfmac sub=14e4:4365\n",
+                "x86_64"
+            ),
             Plan::default()
         );
         // 14e4:4355 the same way.
         assert_eq!(
-            plan_of("pci 0000:02:00.0 0280 14e4:4355 brcmfmac sub=14e4:4355\n", "x86_64"),
+            plan_of(
+                "pci 0000:02:00.0 0280 14e4:4355 brcmfmac sub=14e4:4355\n",
+                "x86_64"
+            ),
             Plan::default()
         );
         assert_eq!(
-            plan_of("pci 0000:02:00.0 0280 14e4:4355 - sub=17aa:0001\n", "x86_64"),
+            plan_of(
+                "pci 0000:02:00.0 0280 14e4:4355 - sub=17aa:0001\n",
+                "x86_64"
+            ),
             broadcom_wl("pci 0000:02:00.0 [14e4:4355]")
         );
         // sysfs not saying the board: wl's (only brcmfmac's own board is
@@ -1714,7 +1735,11 @@ mod tests {
             "pci 0000:02:00.0 0280 14e4:a8db bcma-pci-bridge",
             "pci 0000:02:00.0 0200 14e4:1677 tg3",
         ] {
-            assert_eq!(plan_of(&format!("{line}\n"), "x86_64"), Plan::default(), "{line}");
+            assert_eq!(
+                plan_of(&format!("{line}\n"), "x86_64"),
+                Plan::default(),
+                "{line}"
+            );
         }
     }
 

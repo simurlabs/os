@@ -122,8 +122,9 @@ fn data() -> Data {
                     })
                     .unwrap_or_default();
                 assert!(
-                    subs.first().is_none_or(|list| list.split(',').count() == subsystems.len()
-                        && !subsystems.is_empty()),
+                    subs.first()
+                        .is_none_or(|list| list.split(',').count() == subsystems.len()
+                            && !subsystems.is_empty()),
                     "linux.tsv line {}: subsystems {subs:?}",
                     n + 1
                 );
@@ -470,7 +471,9 @@ fn every_id_the_kernel_drives_is_decided_and_gets_its_firmware() {
                 let at = format!(
                     "{} as [{vendor:04x}:{device:04x}]{}",
                     id.text(name),
-                    board.map(|(a, b)| format!(" on {a:04x}:{b:04x}")).unwrap_or_default()
+                    board
+                        .map(|(a, b)| format!(" on {a:04x}:{b:04x}"))
+                        .unwrap_or_default()
                 );
                 if x.base.is_some() {
                     if !rows.is_empty() {
@@ -664,7 +667,12 @@ const BRCMSMAC_PCI: [u16; 8] = [
 fn split_by_board(d: &Data, driver: &str) -> (BTreeMap<u16, Vec<[u16; 2]>>, BTreeSet<u16>) {
     let mut limited = BTreeMap::new();
     let mut every = BTreeSet::new();
-    for id in d.drivers.get(driver).map(|x| x.ids.as_slice()).unwrap_or_default() {
+    for id in d
+        .drivers
+        .get(driver)
+        .map(|x| x.ids.as_slice())
+        .unwrap_or_default()
+    {
         let Some(dev) = id.device else { continue };
         if id.subsystems.is_empty() {
             every.insert(dev);
@@ -712,7 +720,9 @@ fn the_broadcom_wl_row_is_wls_ids_less_what_the_kernel_drives() {
     assert!(
         fw.is_some_and(|f| f.contains("linux-firmware-broadcom"))
             && d.base_firmware.contains("linux-firmware-broadcom")
-            && d.drivers.get("brcmsmac").is_some_and(|x| x.missing.is_empty()),
+            && d.drivers
+                .get("brcmsmac")
+                .is_some_and(|x| x.missing.is_empty()),
         "brcmsmac's firmware is in the base set"
     );
     // b43 and b43legacy take the cores of every other chip bcma and ssb
@@ -787,6 +797,14 @@ fn the_broadcom_wl_row_is_wls_ids_less_what_the_kernel_drives() {
             .collect()
     };
     let wl_kernel: BTreeSet<u16> = kernel.intersection(&wl).copied().collect();
-    assert_eq!(base_of("wl"), wl_kernel, "coverage.toml: wl's ids the kernel drives");
-    assert_eq!(base_of("bcma"), brcmsmac, "coverage.toml: bcma's ids brcmsmac drives");
+    assert_eq!(
+        base_of("wl"),
+        wl_kernel,
+        "coverage.toml: wl's ids the kernel drives"
+    );
+    assert_eq!(
+        base_of("bcma"),
+        brcmsmac,
+        "coverage.toml: bcma's ids brcmsmac drives"
+    );
 }
