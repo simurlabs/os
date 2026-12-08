@@ -342,25 +342,51 @@ fn welcome(app: &App, lines: &mut Vec<Line<'static>>) {
 }
 
 /// A hardware report's row as the screen says it: the part in words, and a
-/// disk by its name and size inside the finding. The device path and the
-/// report's own key stay in the log.
+/// disk by its name and size inside the finding. The device path, kernel
+/// module names and PCI ids stay in the log (`log_begins`).
 fn part(app: &App, what: &str, found: &str) -> (String, String) {
-    let found = printable(found);
+    let found = without_pci_ids(&printable(found));
     if let Some(path) = what.strip_prefix("disk ") {
         let found = match app.disks.iter().find(|d| d.path == path) {
-            Some(d) => format!("{}: {found}", disk_map::title(d)),
+            Some(d) if d.model.as_deref().is_some_and(|m| !m.trim().is_empty()) => {
+                format!("{}: {found}", disk_map::title(d))
+            }
+            Some(d) => format!("{}: {found}", disk_map::size(d.size)),
             None => found,
         };
         return ("Disk".to_owned(), found);
     }
-    let name = match what {
-        "gpu" => "Graphics".to_owned(),
-        "wifi" => "Wi-Fi".to_owned(),
-        "secure boot" => "Secure Boot".to_owned(),
-        "bluetooth" => "Bluetooth".to_owned(),
-        other => capital(other),
+    match what {
+        "gpu" => ("Graphics".to_owned(), found),
+        "wifi" => ("Wi-Fi".to_owned(), found),
+        "secure boot" => ("Secure Boot".to_owned(), found),
+        "bluetooth" => ("Bluetooth".to_owned(), found),
+        // The keyboard's kernel modules (atkbd, i8042) say nothing to a
+        // person; whether it can type the passphrase is the encryption row.
+        "keyboard" if found == "none found" => ("Keyboard".to_owned(), found),
+        "keyboard" => ("Keyboard".to_owned(), "found".to_owned()),
+        other => (capital(other), found),
+    }
+}
+
+/// `text` without PCI vendor:device ids (`[1234:1111]`), and without the
+/// brackets left empty around one.
+fn without_pci_ids(text: &str) -> String {
+    let is_id = |w: &str| {
+        let w = w.trim_start_matches('(').trim_end_matches([')', ',', ':']);
+        w.strip_prefix('[')
+            .and_then(|w| w.strip_suffix(']'))
+            .and_then(|w| w.split_once(':'))
+            .is_some_and(|(v, d)| {
+                [v, d]
+                    .iter()
+                    .all(|p| p.len() == 4 && p.bytes().all(|b| b.is_ascii_hexdigit()))
+            })
     };
-    (name, found)
+    text.split(' ')
+        .filter(|w| !is_id(w))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `s` broken at spaces into pieces of at most `width` columns (a word

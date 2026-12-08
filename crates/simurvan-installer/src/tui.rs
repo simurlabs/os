@@ -1750,6 +1750,11 @@ fn begin_install(
 fn log_begins(app: &App, log: &mut InstallLog) {
     log.begin();
     log.line(&format!("the USB stick: {}", app.medium.summary()));
+    // The report as read, with what This computer leaves off the screen
+    // (device paths, kernel modules, PCI ids).
+    for i in &app.hardware.items {
+        log.line(&format!("report: {:?} {}: {} {}", i.level, i.what, i.found, i.todo).trim_end());
+    }
     for l in &app.hardware_plan {
         log.line(&format!("hardware: {l}"));
     }
@@ -3185,6 +3190,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// This computer says what a person reads, not what the kernel calls
+    /// it: no module names, no PCI ids, a disk without a model by its size
+    /// alone. The report's own words go to the install log.
+    #[test]
+    fn the_computer_card_says_no_module_names_or_pci_ids() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        let path = a.disks.first().map(|d| d.path.clone()).expect("a disk");
+        a.disks[0].model = None;
+        a.hardware = Report::parse(&format!(
+            "ok\tgpu\tvirtual GPU without 3D ([1234:1111])\nok\tkeyboard\tatkbd i8042\nok\tdisk {path}\tthe disk does not report its health\n"
+        ));
+        a.screen = Screen::Machine;
+        let text = render_text(&a, 160, 50);
+        for technical in ["atkbd", "i8042", "[1234:1111]", "()", "Disk \u{00B7}"] {
+            assert!(!text.contains(technical), "{technical} on screen:\n{text}");
+        }
+        assert!(text.contains("virtual GPU without 3D"), "{text}");
+        assert!(text.contains("Keyboard"), "{text}");
+        let log = t.path().join("install.log");
+        let mut l = InstallLog::new(&log);
+        log_begins(&a, &mut l);
+        let written = std::fs::read_to_string(&log).expect("log");
+        assert!(written.contains("atkbd i8042"), "{written}");
+        assert!(written.contains("[1234:1111]"), "{written}");
     }
 
     #[test]
