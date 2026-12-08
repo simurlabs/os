@@ -355,25 +355,18 @@ jobs:
         run: |
           bash tests/ci/host-cpu.sh | tee "$RUNNER_TEMP/host-cpu.tsv"
           echo "Runner CPU: $(cut -f2- "$RUNNER_TEMP/host-cpu.tsv" | tr '\t' ' ')" >>"$GITHUB_STEP_SUMMARY"
-      # The 2 GB download stalls now and then inside actions/download-artifact
-      # (one hung 29 min on 2026-12-02): a time limit, then one more try.
-      - id: iso
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        continue-on-error: true
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - if: steps.iso.outcome != 'success'
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
+      # The 2 GB ISO, through tests/ci/fetch-artifact.sh, not
+      # actions/download-artifact: that one stalls now and then with no
+      # limit and no resume (29 min on 2026-12-02; on PR 165 both tries of
+      # 6 min stalled on the same blob). Here a stall ends a try after a
+      # minute, the next goes on from the bytes it has with a fresh URL, and
+      # the zip is unpacked only when its sha256 is the artifact's digest.
+      - name: The ISO under test
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
+        run: bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
       - run: python3 tests/e2e/make_packages.py --no-qs /tmp/pool
       # Arch's two linux packages (about 300 MB with their signatures), kept
       # between runs: the download took 29 s on one run and 114 s on
@@ -469,25 +462,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm || echo "no KVM on this runner"
-      # The 2 GB download stalls now and then inside actions/download-artifact
-      # (one hung 29 min on 2026-12-02): a time limit, then one more try.
-      - id: iso
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        continue-on-error: true
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - if: steps.iso.outcome != 'success'
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
+      # The 2 GB ISO, stalls resumed and its digest checked (see install).
+      - name: The ISO under test
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
+        run: bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
       - run: python3 tests/e2e/make_packages.py --no-qs /tmp/pool
       - name: Run the test
         timeout-minutes: 30
@@ -548,25 +529,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm || echo "no KVM on this runner"
-      # The 2 GB download stalls now and then inside actions/download-artifact
-      # (one hung 29 min on 2026-12-02): a time limit, then one more try.
-      - id: iso
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        continue-on-error: true
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - if: steps.iso.outcome != 'success'
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
+      # The 2 GB ISO, stalls resumed and its digest checked (see install).
+      - name: The ISO under test
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
+        run: bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
       - name: Rescue shell takes the keyboard when the medium is not found
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -658,25 +627,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm || echo "no KVM on this runner"
-      # The 2 GB download stalls now and then inside actions/download-artifact
-      # (one hung 29 min on 2026-12-02): a time limit, then one more try.
-      - id: iso
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        continue-on-error: true
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - if: steps.iso.outcome != 'success'
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
+      # The 2 GB ISO, stalls resumed and its digest checked (see install).
+      - name: The ISO under test
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
+        run: bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
       - name: Run the test
         timeout-minutes: 25
         run: bash tests/e2e/migrate-x86_64.sh iso-out/simurvan-*.iso /tmp/migrate-e2e
@@ -758,25 +715,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm || echo "no KVM on this runner"
-      # The 2 GB download stalls now and then inside actions/download-artifact
-      # (one hung 29 min on 2026-12-02): a time limit, then one more try.
-      - id: iso
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        continue-on-error: true
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - if: steps.iso.outcome != 'success'
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
+      # The 2 GB ISO, stalls resumed and its digest checked (see install).
+      - name: The ISO under test
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
+        run: bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
       - name: Run the test
         timeout-minutes: 25
         run: bash tests/e2e/hardware-x86_64.sh "${{ matrix.machine }}" iso-out/simurvan-*.iso "$RUNNER_TEMP/hardware-e2e"
@@ -835,25 +780,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm || echo "no KVM on this runner"
-      # The 2 GB download stalls now and then inside actions/download-artifact
-      # (one hung 29 min on 2026-12-02): a time limit, then one more try.
-      - id: iso
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        continue-on-error: true
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - if: steps.iso.outcome != 'success'
-        uses: actions/download-artifact@v4
-        timeout-minutes: 6
-        with:
-          name: iso-under-test
-          path: iso-out
-          run-id: ${{ needs.iso.outputs.reuse_run || github.run_id }}
-          github-token: ${{ github.token }}
+      # The 2 GB ISO, stalls resumed and its digest checked (see install).
+      - name: The ISO under test
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
+        run: bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
       - name: Run the test
         # An install (8 min at most), then twelve boots two at a time, each
         # with its own limit (gpu-x86_64.sh: 5 min for the watchdog's,
