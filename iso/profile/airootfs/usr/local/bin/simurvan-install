@@ -8,7 +8,8 @@
 #   simurvan-install --plan FILE      show what FILE would do, change nothing
 #
 # With the system image on the medium (ADR 0027) the install downloads
-# nothing and needs no network. Without it, this checks the network against
+# nothing, needs no network and checks none. An ISO built without the image
+# (SIMURVAN_ISO_IMAGE=0) checks the network against
 # the servers the install downloads from (the snapshot's,
 # /usr/local/lib/simurvan/netcheck). Then it hands over to
 # simurvan-installer, which does everything else: nothing is written to a
@@ -29,10 +30,16 @@ case ${1:-} in
 esac
 ((EUID == 0)) || die "run as root (the live ISO logs you in as root)"
 
-if /usr/local/bin/simurvan-installer --has-image; then
-    say "The system image is on this medium: the install needs no network."
-    exec /usr/local/bin/simurvan-installer "$@"
-fi
+# The image on the medium: nothing to check, the install is offline. Only an
+# ISO built without it (status 1) downloads; a medium that cannot be found
+# again (status 2) is said as such, never taken as a reason to go online.
+has_image=0
+/usr/local/bin/simurvan-installer --has-image || has_image=$?
+case $has_image in
+    0) exec /usr/local/bin/simurvan-installer "$@" ;;
+    1) ;;
+    *) die "start the computer from the USB stick again; if this repeats, write the ISO to the stick again" ;;
+esac
 
 snap=$(compgen -G "$SHARE/pkgs/simurvan-snapshot-*.pkg.tar.*" | grep -v '\.sig$' | head -n1) ||
     die "the simurvan-snapshot package is missing from this ISO"
