@@ -370,7 +370,7 @@ mod tests {
                 },
             ]
         );
-        assert!(kernels(&r.join("nothing")).is_empty());
+        assert_eq!(kernels(&r.join("nothing")), Vec::new());
     }
 
     #[test]
@@ -392,7 +392,7 @@ mod tests {
             module_file(r, k, "wl"),
             Some(r.join("usr/lib/modules/7.3.6-arch1-1/updates/dkms/wl.ko.zst"))
         );
-        assert!(gaps(r, &wl(), None).is_empty());
+        assert_eq!(gaps(r, &wl(), None), Vec::new());
         // `-` and `_` are one to the kernel.
         put(
             r,
@@ -450,7 +450,7 @@ mod tests {
             "the wl module did not build for linux 7.4.1-arch1-1 (DKMS); its build log is /var/lib/dkms/broadcom-wl/6.30.223.271/build/make.log"
         );
         // Nothing to check, nothing missing.
-        assert!(gaps(r, &[], None).is_empty());
+        assert_eq!(gaps(r, &[], None), Vec::new());
     }
 
     #[test]
@@ -524,7 +524,7 @@ mod tests {
         );
         // No key (every machine today): a built module is all there is to
         // check.
-        assert!(gaps(r, &wl(), None).is_empty());
+        assert_eq!(gaps(r, &wl(), None), Vec::new());
         let g = gaps(r, &wl(), Some(&Key));
         assert_eq!(g.len(), 1);
         assert_eq!(
@@ -536,6 +536,6 @@ mod tests {
             "usr/lib/modules/7.3.6-arch1-1/updates/dkms/wl.ko.zst",
             "signed",
         );
-        assert!(gaps(r, &wl(), Some(&Key)).is_empty());
+        assert_eq!(gaps(r, &wl(), Some(&Key)), Vec::new());
     }
 }

@@ -238,6 +238,34 @@ fn kept_damaged(host: &Host) -> Vec<String> {
     kept
 }
 
+/// The DKMS rows' lines (ADR 0068 decision 3, ADR 0069): each well one
+/// added to `tail`; the first problem returned as `(line, hint)`, any
+/// further one added to `tail`.
+fn dkms_lines(
+    host: &Host,
+    v: &serde_json::Value,
+    have: &BTreeSet<String>,
+    tail: &mut String,
+) -> Option<(String, String)> {
+    let mut failed: Option<(String, String)> = None;
+    for d in dkms_rows(host, v, have) {
+        match dkms_verdict(&d) {
+            Some(Ok(line)) => {
+                let _ = write!(tail, "; {line}");
+            }
+            Some(Err(problem)) => {
+                if failed.is_none() {
+                    failed = Some(problem);
+                } else {
+                    let _ = write!(tail, "; {}", problem.0);
+                }
+            }
+            None => {}
+        }
+    }
+    failed
+}
+
 pub(crate) fn check(host: &Host) -> CheckResult {
     let Some(text) = host.read(RECORD) else {
         return pass(
@@ -260,23 +288,7 @@ pub(crate) fn check(host: &Host) -> CheckResult {
     };
     let have = installed(host);
     let (waiting, mut tail) = scan(&v, &have);
-    let mut failed: Option<(String, String)> = None;
-    for d in dkms_rows(host, &v, &have) {
-        match dkms_verdict(&d) {
-            Some(Ok(line)) => {
-                let _ = write!(tail, "; {line}");
-            }
-            Some(Err(problem)) => {
-                if failed.is_none() {
-                    failed = Some(problem);
-                } else {
-                    let _ = write!(tail, "; {}", problem.0);
-                }
-            }
-            None => {}
-        }
-    }
-    if let Some((line, hint)) = failed {
+    if let Some((line, hint)) = dkms_lines(host, &v, &have, &mut tail) {
         let also = if waiting.is_empty() {
             String::new()
         } else {

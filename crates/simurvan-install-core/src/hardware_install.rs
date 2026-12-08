@@ -1449,7 +1449,7 @@ vendor = 0x046d
             &|_| vec![gap(simurvan_system::dkms::Cause::NoHeaders)],
             &base(),
         );
-        assert!(again.is_empty());
+        assert_eq!(again, Vec::<String>::new());
     }
 
     #[test]

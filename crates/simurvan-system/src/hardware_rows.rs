@@ -751,12 +751,15 @@ mod tests {
             "usr/lib/modules/7.3.6-arch1-1/updates/dkms/wl.ko.zst",
             "",
         );
-        assert!(dkms_rows(r, &rec, &all)[0].gaps.is_empty());
+        assert_eq!(dkms_rows(r, &rec, &all)[0].gaps, Vec::new());
         assert_eq!(
             dkms_modules(&rows_of(&rec).unwrap_or_default(), &all),
             ["wl"]
         );
-        assert!(dkms_modules(&rows_of(&rec).unwrap_or_default(), &none).is_empty());
+        assert_eq!(
+            dkms_modules(&rows_of(&rec).unwrap_or_default(), &none),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

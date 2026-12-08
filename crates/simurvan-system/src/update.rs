@@ -222,26 +222,35 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     // kernel back. A module this update brings for the first time and
     // cannot build took nothing away: its row is said to wait instead.
     let had = dkms_modules(m);
-    let first = protect(
-        m,
-        &Pass {
-            opts,
-            args: &pacman_args,
-            installs: &installs,
-            before: &before,
-            desktop: &desktop,
-            had: &had,
-            held_back: &[],
-        },
-    )?;
-    let upgrade = opts.add.is_empty() && !opts.state_only;
-    let held = match &first {
-        Outcome::Undone { held, .. } if upgrade && !held.is_empty() => held.clone(),
-        _ => return Ok(first),
+    let pass = Pass {
+        opts,
+        args: &pacman_args,
+        installs: &installs,
+        before: &before,
+        desktop: &desktop,
+        had: &had,
+        held_back: &[],
     };
-    // Only the kernels whose module did not build were the matter (ADR
-    // 0069): the upgrade again, those kernels and their headers left as
-    // they are.
+    let first = protect(m, &pass)?;
+    let upgrade = opts.add.is_empty() && !opts.state_only;
+    match &first {
+        Outcome::Undone { held, .. } if upgrade && !held.is_empty() => {
+            let held = held.clone();
+            held_back(m, &pass, first, held)
+        }
+        _ => Ok(first),
+    }
+}
+
+/// The upgrade again after `first` was undone because the modules of
+/// `held` did not build (ADR 0069): only those kernels and their headers
+/// are left as they are (`pacman --ignore`), everything else goes in.
+fn held_back<E: Exec>(
+    m: &Machine<E>,
+    pass: &Pass<'_>,
+    first: Outcome,
+    held: Vec<crate::dkms::Gap>,
+) -> Result<Outcome, Error> {
     let ignore = held_packages(&held);
     eprintln!(
         "simurvan: {}; updating everything else, {} held back",
@@ -252,18 +261,14 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         ignore
     );
     state::forget(m)?;
-    let mut args: Vec<&str> = pacman_args.clone();
+    let mut args: Vec<&str> = pass.args.to_vec();
     args.extend(["--ignore", ignore.as_str()]);
     let second = protect(
         m,
         &Pass {
-            opts,
             args: &args,
-            installs: &installs,
-            before: &before,
-            desktop: &desktop,
-            had: &had,
             held_back: &held,
+            ..*pass
         },
     )?;
     Ok(match second {
@@ -786,6 +791,10 @@ struct Settle<'a> {
 
 /// pacman has run: verify the result and keep it, or undo it. Never returns
 /// with the update in place unverified.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one pass settled: kept, undone or held, each said"
+)]
 fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outcome, Error> {
     let Settle {
         pre,

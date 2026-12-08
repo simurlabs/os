@@ -414,6 +414,10 @@ fn every_driver_of_the_kernel_has_one_decision_and_every_decision_is_used() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "every id, every board, checked in one walk"
+)]
 fn every_id_the_kernel_drives_is_decided_and_gets_its_firmware() {
     let d = data();
     let c = coverage();
@@ -698,6 +702,7 @@ fn split_by_board(d: &Data, driver: &str) -> (BTreeMap<u16, Vec<[u16; 2]>>, BTre
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one row held to the data, id by id")]
 fn the_broadcom_wl_row_is_wls_ids_less_what_the_kernel_drives() {
     // ADR 0068 decision 3: the row fires on a Broadcom id wl takes and no
     // driver of the snapshot's kernel drives, from the data alone.
