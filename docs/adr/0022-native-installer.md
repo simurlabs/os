@@ -1,6 +1,6 @@
 # 0022. Simurvan's own installer on the ISO
 
-- Status: accepted (2026-11-30, Saman); implementation pending (ROADMAP phase 1B). Until every phase 1B item is ticked, the ISO keeps `simurvan-install` with archinstall (ADR 0007).
+- Status: accepted (2026-11-30, Saman); implementation pending (ROADMAP phase 1B). Until every phase 1B item is ticked, the ISO keeps `simurvan-install` with archinstall (ADR 0007). Decision 5's typed disk path superseded by [0069](0069-the-summary-replaces-the-typed-disk-path.md) (the summary and its second question)
 - Date: 2026-11-30
 - Supersedes: [0007](0007-iso-installer-uses-archinstall.md) (the ISO installer drives archinstall), once phase 1B is done
 - Depends on: [0021](0021-limine-bootloader.md) (Limine)

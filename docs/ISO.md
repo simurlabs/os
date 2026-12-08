@@ -321,13 +321,32 @@ nothing, and says how to try the GPU again:
 
 ## Simurvan's own installer (ADR 0022)
 
-The ISO starts `simurvan-install` on tty1: it checks the network against the
-snapshot's servers (netcheck), then runs `simurvan-installer`, a terminal
-interface in Rust: *Welcome* (checks), *Keyboard*, *Machine* (the hardware
-report), *Where* (the disk; the USB stick and busy disks are never offered),
-*How*, *You* (user, computer name), *Time zone*, *Look again* (everything
-that will be erased and written; type the disk's path to begin),
-*Installing*.
+The ISO starts `simurvan-install` on tty1. With the system image on the
+medium it goes straight to `simurvan-installer`; only an ISO built without
+the image first checks the network against the snapshot's servers
+(netcheck). `simurvan-installer` is a terminal interface in Rust:
+*Welcome* (checks), *Keyboard*, *This computer* (the hardware report),
+*Disk* (one card per disk with a map of what is on it; the USB stick and
+busy disks are never offered), *How*, *You* (user, computer name), *Time
+zone*, *Summary*, *Installing*, *Done*.
+
+Arrows move, Enter takes, Esc goes back, on every screen; nothing asks for
+a device path (ADR 0069). *Summary* shows every answer, the disk by model
+and size, the disk now and after, and what will be erased. Its buttons
+start on *Change something*: *Install Simurvan* is reached with an arrow
+and Enter, and opens "Are you sure?", whose buttons start on *Go back*;
+*Erase and install* is reached with an arrow and Enter again. Only the plan
+the summary showed is confirmed: if an answer or the disk changed since,
+nothing starts. Technical lines (the medium check's file count and key, the
+hardware table's packages, each step's commands and files) are written to
+`/run/simurvan/install.log`; *Installing* shows six stages in words and
+keeps the details one Enter away.
+
+The installer sets the console's 16 colours to the palette built on the
+Simurgh logo (saffron `#D9B66C` on slate `#22262E`) while it runs and puts
+them back when it leaves; elsewhere than the Linux console it keeps the
+terminal's own colours and says so in the install log. It draws the logo
+in the console font's half blocks.
 
 The keyboard comes first and is loaded on the console the moment it is
 chosen (`loadkeys`), so the disk's passphrase and the password are typed
@@ -409,7 +428,7 @@ end-to-end test drives the interface to its last screen (screenshots in the
 An old LVM volume, RAID array or unlocked LUKS container on one disk, active
 but not mounted, no longer makes the disk unavailable. *Where* names it in
 amber ("erasing this disk stops it"), free space next to it is not offered,
-and *Look again* lists "Stop ..." before the erase. Step 1 stops them
+and *Summary* says it is stopped and erased with the disk. Step 1 stops them
 innermost first (`dmsetup remove`, `cryptsetup close`, `mdadm --stop`),
 fails naming any that stays active, then wipes each old partition's
 signatures before the disk's. A volume group or array that also uses another
@@ -421,10 +440,10 @@ both.
 ## Battery and BitLocker
 
 The hardware report has a *power* line on laptops (on the charger, or on
-battery with its charge). On battery under 30%, the typed confirmation does
+battery with its charge). On battery under 30%, "Erase and install" does
 not start the install: it asks for the charger and reads the battery again
 at the next Enter (the unattended install refuses the same way). A
-partition with a BitLocker signature is named on *Look again*: next to it,
+partition with a BitLocker signature is named on *Summary*: next to it,
 how to suspend protection or keep the recovery key at hand; erasing it, that
 its files are gone for good.
 

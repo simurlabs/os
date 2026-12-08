@@ -175,7 +175,7 @@ tui "E2E-KEYS {ret}"
 # This computer (ADR 0025 decision 3): the hardware report, before the disk.
 tui "E2E-SHOT installer-2-machine"
 tui "E2E-KEYS {ret}"
-tui "E2E-SHOT installer-2-where"
+tui "E2E-SHOT installer-2-disk"
 # How: the one way for an empty disk, then encryption yes and a passphrase
 # (ADR 0023, 0024; every choice a list).
 tui "E2E-KEYS {ret}{ret}{down}{ret}"
@@ -190,8 +190,11 @@ tui "E2E-KEYS {ret}"
 tui "E2E-KEYS iran"
 tui "E2E-SHOT installer-5-region" 3
 tui "E2E-KEYS {ret}"
-tui "E2E-KEYS /dev/vd"
-tui "E2E-SHOT installer-6-look-again" 3
+# The summary (ADR 0069): everything chosen and the disk before and after;
+# then Install Simurvan opens "Are you sure?", which starts on Go back.
+tui "E2E-SHOT installer-6-summary" 3
+tui "E2E-KEYS {right}{ret}"
+tui "E2E-SHOT installer-6-are-you-sure" 3
 # Back out: nothing may have been written (the disk still has no table).
 # More Esc than screens: the extra ones wait on tty2 and must not reach
 # the next run (the installer discards keys typed before it starts).
@@ -200,7 +203,7 @@ sleep 3
 stop_vt 2
 chvt 1
 if [[ -z $(lsblk -no PTTYPE /dev/vda 2>/dev/null | tr -d '[:space:]') ]]; then
-    say "PASS the guided installer wrote nothing to /dev/vda before the typed confirmation"
+    say "PASS the guided installer wrote nothing to /dev/vda before the summary's second confirmation"
 else
     say "FAIL the guided installer wrote to /dev/vda: $(lsblk -no PTTYPE /dev/vda)"
 fi
@@ -324,7 +327,8 @@ else
 fi
 
 # The real install, through the interface, as a person would: the disk of
-# the cut-off run is offered again, the answers typed, the path typed back.
+# the cut-off run is offered again, the answers typed, the summary confirmed
+# with the arrows and Enter twice (ADR 0069).
 pw=$(sed -n 's/^PASSWORD=//p' /root/answers)
 host=$(sed -n 's/^HOSTNAME=//p' /root/answers)
 # ADR 0027 decision 3: the system image is on the medium, so the install
@@ -377,8 +381,9 @@ tui "E2E-KEYS {ret}"
 tui "E2E-KEYS {ret}{down}{ret}{up}{ret}"
 tui "E2E-KEYS Saman Shirdel{ret}{ret}$pw{ret}$pw{ret}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}{bksp}$host{ret}"
 tui "E2E-KEYS utc{ret}" 3
-tui "E2E-KEYS /dev/vda" 3
-tui "E2E-SHOT installer-7-look-again-confirmed" 2
+tui "E2E-SHOT installer-7-summary" 2
+tui "E2E-KEYS {right}{ret}{right}" 2
+tui "E2E-SHOT installer-7-are-you-sure" 2
 # A run that stops half way, then R (step 3 of the installer work): genfstab
 # is taken away, so the install stops at the end of the base system, after
 # the disk was erased, the image unpacked and everything mounted. The
@@ -412,6 +417,7 @@ t0=$(date +%s)
 # has let go of its disk (before Done asks for the stick to be removed).
 running() { [[ ! -e /mnt/var/lib/simurvan/installed && ! -e /run/simurvan/released ]]; }
 if running; then
+    tui "E2E-SHOT installer-8-progress" 2
     tui "E2E-KEYS {ret}" 1
     tui "E2E-SHOT installer-8-details" 3
     if running; then

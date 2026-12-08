@@ -15,6 +15,7 @@
 mod tui;
 
 use simurvan_install_core::answers::Answers;
+use simurvan_install_core::image::OnMedium;
 use simurvan_install_core::medium::{self, Verdict};
 use simurvan_install_core::plan::Plan;
 use simurvan_install_core::steps::{self, Env, Event};
@@ -58,13 +59,17 @@ fn main() -> ExitCode {
             }),
         // Exit status 0 when this medium carries the system image (the
         // install then needs no network; iso simurvan-install).
-        ["--has-image"] => {
-            if simurvan_install_core::image::present(&Machine::system()) {
-                Ok(())
-            } else {
-                return ExitCode::from(1);
+        // 0 the image is here, 1 this ISO was built without it, 2 the
+        // medium was not found again (simurvan-install stops on 2: an
+        // offline ISO never falls back to downloading).
+        ["--has-image"] => match simurvan_install_core::image::on_medium(&Machine::system()) {
+            OnMedium::Image => Ok(()),
+            OnMedium::NoImage => return ExitCode::from(1),
+            OnMedium::NotFound(why) => {
+                eprintln!("the install medium was not found again: {why}");
+                return ExitCode::from(2);
             }
-        }
+        },
         // The ISO E2E (iso-live.sh, release step R1): the medium's driver
         // cache, read as the install reads it (the manifest's signature,
         // the index as built) and held to the table (ADR 0045).

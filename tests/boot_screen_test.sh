@@ -63,6 +63,10 @@ check "the live system paints the night when Plymouth quits" bash -c "
     grep -q 'plymouth-quit.service.d/simurvan-night.conf' '$ROOT/iso/build.sh'"
 check "a shell after the installer gets its cursor back" grep -qF "printf '\\e[?25h'" "$ROOT/iso/profile/airootfs/root/.zlogin"
 
+check "the live boot screen draws on the firmware's framebuffer at once (UseSimpledrm=1)" \
+    grep -qF 'UseSimpledrm=1' "$ROOT/iso/profile/airootfs/usr/local/lib/simurvan/live-identity"
+check "iso/build.sh refuses a live initramfs without it" grep -qF "grep -qx 'UseSimpledrm=1'" "$ROOT/iso/build.sh"
+
 # --- no Arch on the live system --------------------------------------------------
 refuse "the live banner has no kernel release (…-arch1-1)" grep -qF '\\r' "$ROOT/iso/profile/airootfs/usr/local/lib/simurvan/live-identity"
 refuse "Arch's Installation_guide is not listed" grep -q Installation_guide "$ROOT/iso/profile/profiledef.sh"

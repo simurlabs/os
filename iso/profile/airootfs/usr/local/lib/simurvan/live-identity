@@ -28,4 +28,11 @@ theme=/usr/share/plymouth/themes/simurvan
     exit 1
 }
 mkdir -p /etc/plymouth
-printf '[Daemon]\nTheme=simurvan\nShowDelay=0\n' >/etc/plymouth/plymouthd.conf
+# UseSimpledrm=1: the live initramfs has no GPU driver (ADR 0035), so the
+# boot screen can only draw on the firmware's framebuffer through
+# simpledrm, and Plymouth ignores a simpledrm device until its
+# DeviceTimeout (8 s) has passed (ply-device-manager.c). Without it the
+# Simurgh first showed after the root's GPU driver loaded, about a second
+# before the installer took tty1 on a quick boot (ISO E2E run 48151762909).
+# The mkinitcpio plymouth hook copies this file into the initramfs.
+printf '[Daemon]\nTheme=simurvan\nShowDelay=0\nUseSimpledrm=1\n' >/etc/plymouth/plymouthd.conf

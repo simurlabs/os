@@ -333,9 +333,28 @@ impl<E: Exec> Found<'_, E> {
     }
 }
 
+/// What the boot medium says about the image (no check yet).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OnMedium {
+    Image,
+    /// An ISO built without it (`SIMURVAN_ISO_IMAGE=0`): installs download.
+    NoImage,
+    /// The medium itself was not found again: not a reason to download.
+    NotFound(String),
+}
+
+/// Whether this medium carries an image, and why not.
+pub fn on_medium<E: Exec>(m: &Machine<E>) -> OnMedium {
+    match medium::mount(m) {
+        Ok(md) if md.root().join(DIR).join(ROOT_TAR).is_file() => OnMedium::Image,
+        Ok(_) => OnMedium::NoImage,
+        Err(why) => OnMedium::NotFound(why),
+    }
+}
+
 /// Whether this medium carries an image at all (no check yet).
 pub fn present<E: Exec>(m: &Machine<E>) -> bool {
-    medium::mount(m).is_ok_and(|md| md.root().join(DIR).join(ROOT_TAR).is_file())
+    on_medium(m) == OnMedium::Image
 }
 
 /// The image, its three files checked against the medium's manifest, whose
@@ -960,5 +979,24 @@ mod tests {
         };
         assert!(matches!(open(&m), Ok(None)));
         assert!(!present(&m));
+        assert_eq!(on_medium(&m), OnMedium::NoImage);
+    }
+
+    /// After copytoram, a medium that cannot be found again is said as
+    /// such: never taken for an ISO without the image, which downloads.
+    #[test]
+    fn a_medium_not_found_again_is_not_an_iso_without_the_image() {
+        let t = tempfile::tempdir().expect("temp dir");
+        put(
+            t.path(),
+            "proc/cmdline",
+            b"archisobasedir=arch archisosearchuuid=U1\n",
+        );
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default(),
+        };
+        assert!(matches!(on_medium(&m), OnMedium::NotFound(_)));
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
     }
 }
