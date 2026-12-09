@@ -21,8 +21,14 @@ check "the theme draws the Simurgh" grep -q 'Image("simurgh.png")' "$PLY/simurva
 check "its images are the ones make-boot-art.py drew (boot-art.sha256)" \
     bash -c "cd '$ROOT' && grep -v '^#' packaging/art/boot-art.sha256 | sha256sum -c --strict --quiet"
 check "the Simurgh is drawn at each height the script lays it out at" python3 - "$PLY" <<'PY'
-import re, sys
-from PIL import Image
+import re, struct, sys
+# The PNG's own header (IHDR), not PIL: CI's Shell job runs on the
+# runner's python3, which has no PIL.
+def height(path):
+    with open(path, "rb") as f:
+        head = f.read(24)
+    assert head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR", path
+    return struct.unpack(">I", head[20:24])[0]
 d = sys.argv[1]
 script = open(d + "/simurvan.script").read()
 ladder = [int(h) for h in re.findall(r"LADDER\[\d+\] = (\d+);", script)]
@@ -33,8 +39,8 @@ assert f"LADDER_N = {len(ladder)};" in script
 for i, h in enumerate(ladder):
     for name in (f"simurgh-{h}.png", f"gilt-{h}.png"):
         assert f'"{name}"' in script, name
-        with Image.open(f"{d}/{name}") as im:
-            assert im.height == h, (name, im.size)
+        got = height(f"{d}/{name}")
+        assert got == h, (name, got)
 PY
 check "every image of the theme has its sum" bash -c "
     diff <(cd '$ROOT' && ls system/usr/share/simurvan/boot/plymouth/*.png) \
