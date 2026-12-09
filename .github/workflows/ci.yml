@@ -144,6 +144,9 @@ jobs:
       # CI's own tools (ADR 0037): retries only on network flakes; the
       # speed summary of the ISO E2E run.
       - run: bash tests/net_retry_test.sh
+      # tests/pinned-fetch.sh: a pinned download tried again on a network
+      # failure only (gitlab.archlinux.org's TLS handshake, its 403s).
+      - run: bash tests/pinned_fetch_test.sh
       # The ISO E2E's download of its ISO (tests/ci/fetch-artifact.sh):
       # stalls resumed, the digest checked, against a stand-in curl.
       - run: bash tests/fetch_artifact_test.sh
@@ -178,10 +181,20 @@ jobs:
       # stand-ins for libdrm, and the patch on the exact source it builds.
       # The build itself runs in the ISO build; the ISO E2E runs it.
       - run: pacman -S --noconfirm --needed libdrm pkgconf aquamarine hyprutils pixman && bash tests/hyprland_patch_test.sh
+      # Arch's packaging files and the sources at their pinned tags, kept
+      # between runs by the exact pins (the two PKGBUILDs): a run downloads
+      # only when a pin moved, and every file is still checked by its sha256.
+      - uses: actions/cache@v4
+        with:
+          path: /var/cache/simurvan-handoff
+          key: handoff-sources-${{ hashFiles('packaging/plymouth/PKGBUILD', 'packaging/greetd/PKGBUILD') }}
       # Simurvan's Plymouth and greetd (ADR 0049, two hops of ADR 0041's
       # handoff): each patch on the exact source it builds, greetd's tests
       # on the patched source, what the E2E's probes read, the wiring.
       - run: pacman -S --noconfirm --needed patch curl pam && bash tests/handoff_patches_test.sh
+        env:
+          HANDOFF_SOURCE_CACHE: /var/cache/simurvan-handoff
+          HANDOFF_GREETD_TARGET: /tmp/greetd-target
       # The Hyprland config against the 0.57.2 Lua API stubs, with every
       # theme rendered by the binary just built.
       - run: python3 tests/hypr_lua_check.py target/debug/simurvan

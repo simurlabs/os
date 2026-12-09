@@ -41,11 +41,12 @@ trap 'rm -rf -- "$work"' EXIT
 cache=${HANDOFF_SOURCE_CACHE:-$HOME/.cache/simurvan-test}
 mkdir -p -- "$cache"
 same_sum() { [[ $(sha256sum -- "$1" | cut -d' ' -f1) == "$2" ]]; }
-fetch() { # fetch URL FILE SUM: FILE (in the cache) is URL's, by its checksum
-    same_sum "$2" "$3" 2>/dev/null && return 0
-    curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 -o "$2.part" "$1" && mv -f -- "$2.part" "$2"
-    same_sum "$2" "$3"
-}
+# fetch URL FILE SUM: FILE (in the cache) is URL's, by its checksum; a
+# network failure (gitlab.archlinux.org's TLS handshake, its 403s) is tried
+# again within a bound, anything else fails at once (tests/pinned-fetch.sh).
+# shellcheck source=tests/pinned-fetch.sh
+source "$ROOT/tests/pinned-fetch.sh"
+fetch() { pinned_fetch "$@"; }
 pkgvar() { # pkgvar PKG EXPR: EXPR as makepkg reads the PKGBUILD
     # shellcheck disable=SC2016
     bash -c 'source "$1/PKGBUILD"; eval "printf \"%s\\n\" $2"' _ "$ROOT/packaging/$1" "$2"
@@ -124,7 +125,7 @@ prepo=$cache/plymouth.git
 pclone() {
     command -v git >/dev/null || { echo "git is missing"; return 1; }
     [[ -d $prepo ]] || git init -q --bare "$prepo" || return 1
-    git -C "$prepo" fetch -q --depth 2 "$url" "refs/tags/$tag:refs/tags/$tag" "+$pick:refs/heads/cherry-pick" || return 1
+    pinned_git_fetch "$prepo" -q --depth 2 "$url" "refs/tags/$tag:refs/tags/$tag" "+$pick:refs/heads/cherry-pick" || return 1
     # makepkg's checksum of a git source: the tree of the tag, as git archive writes it.
     [[ $(git -C "$prepo" -c core.abbrev=no archive --format tar "$tag" | sha256sum | cut -d' ' -f1) == "${psum[0]}" ]]
 }
