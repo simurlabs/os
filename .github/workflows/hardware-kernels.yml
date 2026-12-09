@@ -1,0 +1,115 @@
+name: Hardware kernels
+
+# A change to linux-t2 or linux-surface (ADR 0068 decision 4), proven
+# before it merges, "tested like any kernel change": on a pull request that
+# touches their recipes (and pins), kernel.sh, verify.sh, plan.sh, their
+# signers' keys or this file, each kernel it touches is built from exactly
+# its recipe and checked by verify.sh, the same scripts the Packages
+# workflow publishes with. By hand on any branch too.
+#
+# Build only. No signing key, no secret, no token, no publish, no Codeberg:
+# this workflow reads nothing but the repository and the recipes' pinned
+# downloads, and its packages stay artifacts of the run. Publishing is
+# Packages' alone (packages.yml), after CI passed on main; nothing here
+# can start it.
+on:
+  pull_request:
+    paths:
+      - packaging/linux-t2/**
+      - packaging/linux-surface/**
+      - packaging/hardware-kernels/**
+      - .github/workflows/hardware-kernels.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push cancels the build of the one before: a kernel build is hours.
+concurrency:
+  group: hardware-kernels-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Which hardware kernels this change touches (ADR 0068)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: archlinux:latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - run: pacman -Sy --noconfirm --needed git
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2   # a pull request's merge commit and the base it merges into
+          persist-credentials: false
+      # What the change touches: a pull request's merge commit against its
+      # base (HEAD^1); by hand, nothing named, so both kernels.
+      - name: What the change touches
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -eu
+          git config --global --add safe.directory "$PWD"
+          : >changed.txt
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD >changed.txt
+          fi
+          cat changed.txt
+      # Not through a pipe: the step's shell has no pipefail.
+      - name: Plan
+        id: plan
+        run: |
+          set -eu
+          bash packaging/hardware-kernels/plan.sh --would-build --changed changed.txt testing >plan.txt
+          cat plan.txt
+          cat plan.txt >>"$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.kernel }} (ADR 0068, nothing published)
+    needs: plan
+    if: needs.plan.outputs.build != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 345   # under the 6-hour job limit: Arch's config, 4 cores
+    container:
+      image: archlinux:latest
+      # As in packages.yml: the runner's toolchains this job never uses,
+      # handed in to be deleted, for the disk a kernel build needs.
+      volumes:
+        - /usr/share/dotnet:/runner-free/dotnet
+        - /usr/local/lib/android:/runner-free/android
+        - /opt/ghc:/runner-free/ghc
+        - /opt/hostedtoolcache:/runner-free/toolcache
+    steps:
+      - name: Room for a kernel build
+        run: |
+          set -eu
+          df -h /
+          find /runner-free -mindepth 2 -maxdepth 2 -exec rm -rf -- {} +
+          df -h /
+      - run: pacman -Sy --noconfirm --needed git
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash packaging/use-snapshot.sh
+      - run: bash packaging/pacman-fetch.sh --needed base-devel git gnupg curl kmod zstd file && pacman -S --noconfirm --needed base-devel git gnupg curl kmod zstd file
+      - name: Build
+        env:
+          KERNEL: ${{ matrix.kernel }}
+        run: bash packaging/build-packages.sh out --only "$KERNEL"
+      - name: Check what was built
+        env:
+          KERNEL: ${{ matrix.kernel }}
+        run: bash packaging/hardware-kernels/verify.sh "$KERNEL" out/*.pkg.tar.zst
+      # For a look, never for a repository: unsigned, kept a day.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unpublished-hardware-kernel-${{ matrix.kernel }}
+          path: out/*.pkg.tar.zst
+          retention-days: 1
+          if-no-files-found: error

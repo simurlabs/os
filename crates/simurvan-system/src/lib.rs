@@ -25,6 +25,7 @@
 
 pub mod boot;
 pub mod display;
+pub mod dkms;
 pub mod exec;
 pub mod fallback;
 pub mod gpu;

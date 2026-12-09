@@ -230,7 +230,10 @@ network card, so a row left for the first boot with a network keeps
 waiting; `hardware-guest.sh` (`hardware-e2e.service`) runs
 `simurvan-hardware-later` once, and sends its facts, the install's record,
 `simurvan hardware plan --json`, `simurvan hardware check`, the packages,
-the enabled units and `simurvan doctor`. `hardware/check.py` holds both to
+the enabled units, `simurvan doctor`, and the desktop's notice
+(`hardware-notice`, run once after that, with `hardware/notify-send.sh` in
+front of `notify-send` writing each notification down as `[URGENCY] TITLE:
+BODY`). `hardware/check.py` holds both to
 the file; its verdict is `WORK_DIR/result.txt`. A `claim` line is the VM
 being the machine (the harness's own fault when it fails, and a VM that
 never sent its facts is one); a `plan` line is what Simurvan decided. It
@@ -245,7 +248,8 @@ tests/e2e/hardware-x86_64.sh microsoft-surface-pro-6 out/simurvan-*.iso /tmp/har
 
 Without a VM: `tests/hardware_harness_test.sh` (the CI's Shell job) and
 `cargo test -p simurvan-doctor --test hardware_harness`, which holds every
-machine file's expectations to the table and doctor.
+machine file's expectations to the table, doctor and the notice (run with
+stand-in `pacman` and `simurvan`; it needs `bash` and `jq`).
 
 ## The live-ISO boots: `live-lib.sh` and `host-lib.sh`
 

@@ -1,0 +1,49 @@
+# Broadcom BCM43142 802.11b/g/n (14e4:4365) on Dell's board 1028:0016, the
+# Dell Wireless 1704. The same PCI id is BCM4366 on Broadcom's own board
+# (subsystem 14e4:4365, brcmfmac's; broadcom-bcm4366-own-board.toml): the
+# broadcom-wl row reads the subsystem (not_subsystems) and fires here,
+# where only wl drives the chip (bcma binds it, no core driver takes its
+# Wi-Fi; ADR 0068 decision 3). Its three packages are not in the ISO's
+# driver cache, so the row waits for the first boot with a network, and
+# this VM has none.
+#
+# Only the Wi-Fi card is claimed (no DMI, CPU or battery). What the VM
+# proves: the subsystem reaches the guest and the plan picks wl by it, the
+# packages are queued and not installed, the later run keeps waiting, and
+# doctor and the notice say so. What it does not: the DKMS build, wl
+# driving the chip, Secure Boot off on a real laptop (ADR 0053, ADR 0073);
+# that needs the real card.
+machine = "broadcom-bcm43142-dell-1704"
+what = "Broadcom BCM43142 Wi-Fi (14e4:4365) on Dell's board 1028:0016 (Wireless 1704), the card alone on QEMU q35: wl's, left for the first boot with a network"
+sources = [
+    "https://pci-ids.ucw.cz/v2.2/pci.ids: 14e4 4365 BCM43142 802.11b/g/n, subsystem 1028 0016 Wireless 1704 802.11n + BT 4.0",
+    "https://git.thomasmak.in/tmakin/ack-tegra/commit/515b399c9a204da70d54916d23c1748ff7083fb8 (mainline commit 515b399c9a20, bcma: claim only 14e4:4365 PCI Dell card with SoftMAC BCM43142): 14e4:4365 1028:0016 is SoftMAC BCM43142, 14e4:4365 14e4:4365 FullMAC BCM4366",
+    "https://cateee.net/lkddb/web-lkddb/BCMA.html: bcma takes 14e4:4365 on subsystems 1028:0016, 1028:0018, 103c:804a, 105b:e092",
+    "tests/fixtures/hardware/laptop-intel-broadcom-wl.txt: a Dell Inspiron 15-3542 with this card, class 0280",
+]
+
+[[pci]]
+slot = "0000:00:05.0"
+vendor = 0x14e4
+device = 0x4365
+class = 0x028000
+subsystem_vendor = 0x1028
+subsystem_device = 0x0016
+
+[expect]
+doctor = """
+[warn] hardware       waiting for a network: the Wi-Fi driver for this computer's Broadcom card (broadcom-wl-dkms dkms linux-headers)
+                      broadcom-wl (pci 0000:00:05.0 [14e4:4365]): waiting: broadcom-wl-dkms dkms linux-headers left for the first boot with a network, broadcom-wl-dkms, dkms, linux-headers not in this medium's driver cache (it lacks broadcom-wl-dkms, dkms, linux-headers); to clear it: connect a network cable, or share a phone's internet over USB: it installs on its own
+                      -> connect a network cable, or share a phone's internet over USB: it installs on its own
+"""
+notice = """
+[normal] Drivers are waiting for a network: This computer needs the Wi-Fi driver for this computer's Broadcom card, which was not on the install medium. This computer's Wi-Fi needs it, so connect a network cable, or share your phone's internet over USB (USB tethering). It installs on its own; nothing to type.
+"""
+
+[[expect.row]]
+id = "broadcom-wl"
+because = ["pci 0000:00:05.0 [14e4:4365]"]
+status = "pending"
+later = true
+packages = ["broadcom-wl-dkms", "dkms", "linux-headers"]
+services = []

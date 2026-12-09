@@ -2184,6 +2184,16 @@ fn install_steps<E: Exec>(
     // the new system's database, or the row waits (and its services and
     // arguments with it).
     hwd.verify(&hwi::installed_names(&m.path(mnt)), &base);
+    // A module the plan builds with DKMS (ADR 0068 decision 3) must be
+    // there for every kernel the new system has: DKMS's hook built it in
+    // the transaction, and does not stop it when it fails. Said, kept in
+    // the record; the install goes on.
+    for line in hwd.verify_modules(
+        &|modules| simurvan_system::dkms::gaps(&m.path(mnt), modules, None),
+        &base,
+    ) {
+        progress(Event::Note(format!("hardware: {line}")));
+    }
     // The bulk of the system is written: back to the level the system
     // keeps (ADR 0051), for the rest of the install and for genfstab, which
     // copies it into fstab. btrfs takes it for every mount of the file

@@ -1,0 +1,142 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# linux-t2 (ADR 0068 decision 4): Arch's linux with t2linux's patch set, for
+# the Intel Macs with Apple's T2 chip. Their internal keyboard, trackpad and
+# sound reach the system through the T2's BCE bridge (the patch set's t2bce
+# drivers, staging/t2bce), which the stock linux does not have, so on the
+# stock kernel those Macs need an external keyboard. The hardware table's
+# apple-t2 row gives this kernel, its headers and the kernel arguments
+# t2linux's Arch guide gives (intel_iommu=on iommu=pt pm_async=off), and the
+# stock linux stays installed beside it as a verified fallback.
+#
+# The build is packaging/hardware-kernels/kernel.sh, shared with
+# linux-surface. Free software (GPL-2.0-only): published in [simurvan] and
+# its Codeberg mirror by the Packages workflow's hardware-kernels jobs, signed
+# with the repository key.
+
+pkgbase=linux-t2
+pkgname=(linux-t2 linux-t2-headers)
+pkgver=7.3.6.arch1
+pkgrel=1
+pkgdesc='Linux for Apple T2 Macs (t2linux patch set)'
+_patchset='t2linux'
+# BEGIN pin: written by packaging/bump-hardware-kernel.sh; moved only by a
+# reviewed pull request, never with the snapshot (ADR 0068 decision 4).
+_arch_linux=7.3.6.arch1-1
+_patchset_url=https://github.com/t2linux/linux-t2-patches
+_patchset_commit=210dd28b751eb389c55e25689aa042d3b6d992f9
+# The commit's date, and when the pin was read from upstream.
+_patchset_date='2026-12-04 02:40:21 +0530'
+_patchset_checked='2026-12-07 21:50 +0330'
+# The kernel tarball, its signature, Arch's patch, its signature, Arch's
+# config.x86_64 (signatures are checked against validpgpkeys instead).
+_base_sums=(
+	8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723
+	SKIP
+	e76df8ca615ad71eb9cc214b8293202287a4efb1136098972a832d2ce72a02bf
+	SKIP
+	4f1c75c66623f09b80c4adcafd998377fea51ae962c26e0a30656e3edd873069
+)
+# The patch set's files at the commit, in the order they are applied.
+_patch_paths=(
+	1001-Add-t2bce-driver-stack.patch
+	1002-Integrate-t2bce-driver-stack.patch
+	2008-i915-4-lane-quirk-for-mbp15-1.patch
+	2009-apple-gmux-allow-switching-to-igpu-at-probe.patch
+	3001-treewide-Add-backend-for-macsmc.patch
+	3002-platform-x86-add-backend-for-macsmc-in-intel-macs.patch
+	3003-watchdog-add-driver-for-apple-smc.patch
+	3004-iio-light-add-new-driver-for-macsmc.patch
+	3005-iio-accel-add-driver-for-apple-SMS.patch
+	3006-leds-add-support-for-macsmc-kbl.patch
+	3007-rtc-add-support-for-x86-macs-in-macsmc-rtc.patch
+	3008-treewide-Add-a-flag-to-detect-the-Apple-T2-chip.patch
+	3009-treewide-disable-other-rtc-s-in-t2-macs.patch
+	3010-power-supply-add-support-for-x86-macs-in-macsmc-powe.patch
+	3011-acpi-disable-battery-and-adapter-for-x86-apple-machi.patch
+	3012-hwmon-macsmc-add-more-types.patch
+	3013-hwmon-add-support-for-x86-macs-in-macsmc-hwmon.patch
+	3014-mfd-macsmc-add-ioctl-to-access-smc-keys.patch
+	3015-hwmon-Remove-applesmc.patch
+	4001-asahi-trackpad.patch
+	4003-HID-apple-ignore-the-trackpad-on-T2-Macs.patch
+	4004-HID-magicmouse-Add-support-for-trackpads-found-on-T2.patch
+	5001-HID-appletb-kbd-add-option-to-switch-default-layer-o.patch
+	7001-drm-i915-fbdev-Discard-BIOS-framebuffers-exceeding-h.patch
+	7002-SMU-Add-Lower-power-limits-to-NAVI14-Apple-macs.patch
+	7003-amdgpu-add-support-for-5K.patch
+	7004-drm-amd-pm-use-the-VBIOS-trained-UCLK-levels-on-the-MacBookPro16-1.patch
+	8001-Add-APFS-driver.patch
+	8002-Necessary-modifications-to-build-APFS-with-the-kerne.patch
+	9001-ACPI-x86-Apple-T2-systems-need-early-CPU-offlining.patch
+	9002-Bluetooth-hci_event-strip-Broadcom-vendor-bits-from-adv-type.patch
+	9003-Bluetooth-Enable-internal-controller-on-MacPro7-1.patch
+	9003-PATCH-wireless-next-v2-wifi-brcmfmac-Improve-D3-substate-entering-timeout-handling.patch
+	9004-t2fanrd.patch
+	9006-wifi-brcmfmac-keep-ND-offload-off-on-the-BCM4355-and.patch
+	9007-wifi-brcmfmac-pcie-make-the-antenna-SKU-check-optional-on-BCM4364-3.patch
+)
+_patch_sums=(
+	4d578bc58d40d2c521f90e8aa9eb3d941e0ad3339e8df584f3795cd36ae2fa6c
+	c38c123beded1e514cf805b64ee912775a16585afbf477d8e935825e1bd639e7
+	132a45c949d0bc98cb313dbf7a266afcbdf5de4eb2d14890ac646e728058dbc8
+	39ccdf7184af930da5059433663095e0b1d27ba0a7689d49f060648046e23979
+	55f65da7a7c499ce632809166643823354e41f2501ee057a5f451d9a11b0e78a
+	8abd562e79fc67ef160d696952bdebef5b7d722472620eb237383b03a8b44f73
+	bc524322ca4817418b7e17fc55318b4ba7b3edb3db0db75ce09a09bccc7a3622
+	baf3e089dff3b1cff265d68e29868861cf6000e494109ee1e98741b4de456b24
+	4f3dfa2ed0555ee25403d69cd641203798fbe3d952f70247decb67df9bcb9925
+	e02dde55a64e049bce20ac7ef3501cdced692c1d0dc3abdac3b79c27d3ed639d
+	6d8a5470957267ca3914c97f78de7b239097c95898f59ed7596c136b2c10f522
+	552e3ad743eb87e826c370c3a9e33383e11ff995721eea70835dba004564d4cd
+	4ad5aaf689e1342a8bff7964c00d7f6637b934c740f24457686e6b31b1cf064b
+	7c94513f2ba6e149b46837ff86d159e7555b240d1e3d1fe13b78baf137ffce20
+	6fdf2e3ca1d3c9c009cd87ac9cd4e28b4b9710344dd1c0e452e03b659f73d507
+	629613760b7f93fa97699deaf66e547948651691df97c08fae1e53029825c5df
+	15e1032c8ae945824b9a8b261ece638056674b960a3a513e6fa4c3af35bf8a19
+	569a345b5ea883bf754a4b9e29f02d307d275356c21da2434f2b1d993a0719a2
+	9b32c07ef722ddeee693dcd5c037460bd4d2442d1106da7b9f3f94a25f8cff20
+	46e608d2dfab32edbdc129154f8b2e609806cd2d59aee37f1c165690b8af943c
+	2cb673732b0b4ee42b4975976ddabb0004b17cc227428aa95b344d6402b0b3d9
+	9149dbb65ff9e1c8a1b1c8ab97d90fd06b28b7b6dd3f4ad82a58fa810d74864d
+	295e434e300bccdba0b3dd89ba6e9552dd3081b94affa3c6d4aa2ba2f1dc217d
+	67b98dc79010a1bd06296c6a07e8d0eafa207688561269c08df8db2c400ccc4e
+	bb153f895051bf1cf4845a5f561bd4760728e32634ab99cde641bb131c4dc93f
+	c78c4c922db6e25106d43ccf3997cbad84a56708e6018a94c3d936aaaec0e171
+	d72b55e4f8e1c3874d901f756c0e5f39b3daea65c6b46bac7dabea72c299ca47
+	6a2c9cdd059175ebd15717311fb5641dbad637b03cc40bcc66a4393484ee9210
+	2d41253fed716d86f06dde1c66b85c8dd4ec8c450c6b6d6f3cad09685dddf2c1
+	71a9853ef9c140c12b8d5adbb1d3cf7ec6f2cb9f70d1ed223e4551d49bb3bfca
+	a2290c0630f8832a93b37e75abb9d3cfa948eab26a39ed7f2dfc691c089e10eb
+	fce1a4d1e90f1bdfc15940842937a0c765b72eb7b7e13e5287ee9d18785d3e08
+	9af93ca7984458ddc22f561efe2f41713140de671bea307138b2612dab7571c8
+	2b3f52930fe40a4f8607bfbe37d12ecba1a52b3664eef98738e2631604fac16f
+	7ceb99e4586dd9da8c72afef400ed066c312cfa5908df09643899583647f2b83
+	a084ed7bec322278692792bb60a5c587f0392b41c93b6d379e31de7b2163c74b
+)
+_fragment_path=extra_config
+_fragment_sum=434496000b90519f607835bae208c6164927399153bf766e247f8b20549d5ece
+# END pin
+
+# Options of the fragment allowed not to hold after `make olddefconfig`,
+# each `CONFIG_X: why` (see kernel.sh).
+_unenforced=(
+	"CONFIG_DRM_KUNIT_TEST: DRM's KUnit tests, which depend on CONFIG_KUNIT; Arch's config has no KUnit, and no machine runs kernel unit tests"
+)
+
+_here=${startdir:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}
+# shellcheck source=packaging/hardware-kernels/kernel.sh
+. "$_here/../hardware-kernels/kernel.sh"
+
+# Each file of the patch set under a name of its own (PREFIX-file), read
+# from the pinned commit, never from a branch.
+_raw=${_patchset_url/github.com/raw.githubusercontent.com}/$_patchset_commit
+_patches=()
+source=("${_hk_sources[@]}")
+for _p in "${_patch_paths[@]}"; do
+	_patches+=("t2-${_p##*/}")
+	source+=("t2-${_p##*/}::$_raw/$_p")
+done
+_fragment=t2-fragment.config
+source+=("$_fragment::$_raw/$_fragment_path")
+sha256sums=("${_base_sums[@]}" "${_patch_sums[@]}" "$_fragment_sum")
+unset _p

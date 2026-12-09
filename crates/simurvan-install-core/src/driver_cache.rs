@@ -613,7 +613,10 @@ mod tests {
                 "nvidia-utils",
                 "nvidia-prime",
                 "libva-nvidia-driver",
-                "linux-firmware-marvell"
+                "linux-firmware-marvell",
+                "broadcom-wl-dkms",
+                "dkms",
+                "linux-headers"
             ]
         );
         for p in &out {

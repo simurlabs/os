@@ -159,10 +159,21 @@ pub fn update(
             reboot,
             warnings,
             state,
+            held,
         }) => {
             println!("Updated. Snapshots {pre} (before) and {post} (after).");
             for s in state {
                 println!("State: {s}");
+            }
+            for g in &held {
+                println!(
+                    "Held back: {} {} and its headers, because {}. Everything else is updated, and this computer keeps the {} it has. {}",
+                    g.kernel.pkgbase,
+                    g.kernel.release,
+                    g.text(),
+                    g.kernel.pkgbase,
+                    held_todo(g)
+                );
             }
             for w in warnings {
                 eprintln!("warning: {w}");
@@ -187,15 +198,36 @@ pub fn update(
                 ExitCode::from(EXIT_FAILED)
             }
         }
-        Ok(up::Outcome::Undone { pre, reasons, .. }) => {
+        Ok(up::Outcome::Undone {
+            pre, reasons, held, ..
+        }) => {
             eprintln!("The update was undone; your system is as it was (snapshot {pre}).");
             for r in reasons {
                 eprintln!("  because: {r}");
+            }
+            for g in &held {
+                eprintln!(
+                    "  held back: {} {}, because {}. {}",
+                    g.kernel.pkgbase,
+                    g.kernel.release,
+                    g.text(),
+                    held_todo(g)
+                );
             }
             ExitCode::from(EXIT_FAILED)
         }
         Err(e) => fail(&e),
     }
+}
+
+/// What clears a kernel held back for a module that did not build (ADR
+/// 0073).
+fn held_todo(g: &simurvan_system::dkms::Gap) -> String {
+    let todo = g.held_action();
+    let mut t = todo.chars();
+    t.next()
+        .map(|c| c.to_uppercase().chain(t).collect::<String>() + ".")
+        .unwrap_or_default()
 }
 
 pub fn recover(reboot_if_needed: bool) -> ExitCode {

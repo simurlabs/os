@@ -101,6 +101,70 @@ unsupported = "data-centre AI accelerators (Intel Gaudi, Qualcomm Cloud AI 100):
 drivers = ["mwifiex_pcie", "mwl8k"]
 rows = ["marvell-wifi"]
 
+# Broadcom's chips behind a bus, and Broadcom's own driver (ADR 0068
+# decision 3, ADR 0073). bcma (bcma-pci-bridge) and ssb (b43-pci-bridge)
+# bind the chip by PCI id; a core driver then takes its 802.11 core, with no
+# PCI id of its own. Of those, brcmsmac drives only the devices of its own
+# brcms_c_chipmatch_pci (linux v7.3) and its firmware is in the base set;
+# b43 and b43legacy would drive the rest, but their firmware is in no
+# package (b43-fwcutter cuts it out of Broadcom's driver), so they drive
+# nothing here. wl's ids are the table of its wlc_chipmatch (driver wl of
+# linux.tsv). The broadcom-wl row takes every id wl lists that no driver of
+# the kernel drives; hardware_coverage.rs holds it to exactly that.
+
+[[decision]]
+drivers = ["wl"]
+rows = ["broadcom-wl"]
+
+[[decision]]
+# The ids of wl's table the kernel drives: brcmfmac on every board (4354,
+# 43a3), brcmsmac behind bcma (0576, 4313, 4353, 4357, 4727).
+drivers = ["wl"]
+vendor = 0x14e4
+devices = [0x0576, 0x4313, 0x4353, 0x4354, 0x4357, 0x43a3, 0x4727]
+base = "a Broadcom Wi-Fi chip the kernel drives: brcmfmac, or brcmsmac on the 802.11 core of the chip bcma binds, with firmware from linux-firmware-broadcom (base set); wl is not given"
+
+[[decision]]
+drivers = ["bcma"]
+rows = ["broadcom-wl"]
+
+[[decision]]
+# brcms_c_chipmatch_pci's devices that bcma binds (4346 and 4347 it
+# lists too, but bcma does not bind them).
+drivers = ["bcma"]
+vendor = 0x14e4
+devices = [0x0576, 0x4313, 0x4353, 0x4357, 0x4727, 0xa8d8]
+base = "brcmsmac drives the 802.11 core of these chips (BCM43224, BCM43225, BCM4313) behind bcma, with its firmware in linux-firmware-broadcom (base set)"
+
+[[decision]]
+drivers = ["bcma"]
+vendor = 0x14e4
+devices = [0xa8db, 0xa8dc]
+unsupported = "BCM43227 and BCM43228: bcma binds them, but brcmsmac does not take them, wl does not list them, and b43, the one driver for their 802.11 core, needs firmware no package of the snapshot carries"
+
+[[decision]]
+drivers = ["ssb"]
+rows = ["broadcom-wl"]
+
+[[decision]]
+drivers = ["ssb"]
+vendor = 0x14e4
+devices = [0x4301, 0x4306, 0x4307, 0x4322, 0xa8d6]
+unsupported = "BCM4301, BCM4306, BCM4322 and BCM43222 behind ssb: wl does not list them, and b43 and b43legacy, the drivers of their 802.11 core, need firmware no package of the snapshot carries"
+
+[[decision]]
+drivers = ["ssb"]
+vendor = 0x14a4
+unsupported = "a BCM4318 under another maker's vendor id (0x14a4): wl's probe takes vendor 0x14e4 only, and b43, the driver of its 802.11 core, needs firmware no package of the snapshot carries"
+
+[[decision]]
+drivers = ["brcmsmac"]
+base = "brcmsmac takes the 802.11 core of the chips bcma binds that its own list names (the bcma decision above), with its firmware in linux-firmware-broadcom (base set)"
+
+[[decision]]
+drivers = ["b43", "b43legacy"]
+unsupported = "their firmware is in no package (b43-fwcutter cuts it out of Broadcom's driver): the chips whose 802.11 core they would take get Broadcom's wl where wl lists them (the bcma and ssb decisions above), and nothing otherwise"
+
 [[decision]]
 drivers = [
     "iwlwifi", "iwl3945", "iwl4965", "ipw2100", "ipw2200",
