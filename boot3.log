@@ -1,0 +1,12 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "Linux Boot Manager" from HD(1,GPT,E7C3BE48-8CBB-494F-A568-3360095F45ED,0x800,0x200000)/\EFI\systemd\systemd-bootx64.efi
+BdsDxe: starting Boot0002 "Linux Boot Manager" from HD(1,GPT,E7C3BE48-8CBB-494F-A568-3360095F45ED,0x800,0x200000)/\EFI\systemd\systemd-bootx64.efi
+P+q6E616D65\E2E: migration stage 3 (systemd-boot 262.2-1-arch, entry simurvan.conf)
+E2E: PASS boot 3: systemd-boot again, by itself, after the trial panicked
+E2E: PASS the boot check undid the move: config set aside, firmware entry gone
+E2E: PASS the boot check said why
+E2E: PASS doctor: the move was undone
+E2E: PASS second move: simurvan boot migrate set Limine up (the pinned limine 12.11.1-1)
+E2E: PASS second move: systemd-boot stays first; BootNext is Limine's entry, its trial entry once
+E2E: PASS second move: systemd-boot's removable copy and entry untouched
+E2E: PASS second move: Limine's entries have systemd-boot's command line
+E2E: E2E-STAGE-DONE 3
