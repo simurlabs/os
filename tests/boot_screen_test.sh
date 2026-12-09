@@ -126,8 +126,9 @@ check "the live system's file permissions make it a program" \
     grep -qF '["/usr/local/lib/simurvan/boot-screen"]="0:0:755"' "$ROOT/iso/profile/profiledef.sh"
 
 # boot-screen handover with stand-ins: Plymouth showing until asked to quit;
-# the night painted first; the console bound by one write to tty1; the
-# font after both.
+# the night painted first; the console bound while Plymouth still holds it
+# (the quit sees it bound); the font after both, told the console is UTF-8
+# even when called with LC_ALL=C, as the installer calls it.
 bs=$tmp/bs
 mkdir -p "$bs/sys/class/vtconsole/vtcon0" "$bs/sys/class/vtconsole/vtcon1" "$bs/bin"
 echo '(S) dummy device' >"$bs/sys/class/vtconsole/vtcon0/name"
@@ -135,32 +136,43 @@ echo 1 >"$bs/sys/class/vtconsole/vtcon0/bind"
 echo '(M) frame buffer device' >"$bs/sys/class/vtconsole/vtcon1/name"
 echo 0 >"$bs/sys/class/vtconsole/vtcon1/bind"
 # shellcheck disable=SC2016 # expanded by the stand-in, not here
-printf '#!/bin/bash\ncase $1 in\n    --ping) [[ ! -e %s/quit ]] ;;\n    quit) echo quit >>%s/log; touch %s/quit ;;\nesac\n' "$bs" "$bs" "$bs" >"$bs/bin/plymouth"
+printf '#!/bin/bash\ncase $1 in\n    --ping) [[ ! -e %s/quit ]] ;;\n    quit) echo "quit $(cat %s/sys/class/vtconsole/vtcon1/bind)" >>%s/log; touch %s/quit ;;\nesac\n' "$bs" "$bs" "$bs" "$bs" >"$bs/bin/plymouth"
 printf '#!/bin/bash\necho night >>%s/log\n' "$bs" >"$bs/bin/night"
 # shellcheck disable=SC2016 # expanded by the stand-in, not here
-printf '#!/bin/bash\necho "font $(cat %s/sys/class/vtconsole/vtcon1/bind)" >>%s/log\n' "$bs" "$bs" >"$bs/bin/font"
+printf '#!/bin/bash\necho "font $(cat %s/sys/class/vtconsole/vtcon1/bind) utf8=${SYSTEMD_UTF8:-unset}" >>%s/log\n' "$bs" "$bs" >"$bs/bin/font"
 chmod +x "$bs/bin/plymouth" "$bs/bin/night" "$bs/bin/font"
 : >"$bs/tty"
-# The kernel binds fbcon once something is written to the console.
-(
-    for _ in $(seq 150); do
-        if [[ -s $bs/tty ]]; then echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"; break; fi
-        sleep 0.02
-    done
-) &
+# The kernel binds fbcon at the first text written to the console, and a
+# space in the current colours is no text to it (dummycon_putcs ignores
+# erases): only what is left once plain spaces and line controls are taken
+# out binds it.
+cat >"$bs/binder" <<'SH'
+#!/bin/bash
+for _ in $(seq 150); do
+    if [[ -n $(tr -d ' \r\n' <"$1/tty") ]]; then echo 1 >"$1/sys/class/vtconsole/vtcon1/bind"; exit 0; fi
+    sleep 0.02
+done
+SH
+bash "$bs/binder" "$bs" &
 binder=$!
-bs_env=(SIMURVAN_PLYMOUTH="$bs/bin/plymouth" SIMURVAN_NIGHT="$bs/bin/night" SIMURVAN_FONT="$bs/bin/font"
+bs_env=(LC_ALL=C SIMURVAN_PLYMOUTH="$bs/bin/plymouth" SIMURVAN_NIGHT="$bs/bin/night" SIMURVAN_FONT="$bs/bin/font"
     SIMURVAN_SYS="$bs/sys" SIMURVAN_TTY="$bs/tty")
 check "boot-screen handover runs" env "${bs_env[@]}" bash "$BS" handover
 wait "$binder"
-check "night, then quit, then the font on a bound console" test "$(paste -sd, "$bs/log")" = 'night,quit,font 1'
+check "night, the console bound before Plymouth quits, then the font in UTF-8 on it" \
+    test "$(paste -sd, "$bs/log")" = 'night,quit 1,font 1 utf8=1'
 rm -f -- "$bs/log"
 check "a second handover only sets the font" env "${bs_env[@]}" bash "$BS" handover
-check "and quits nothing" test "$(paste -sd, "$bs/log")" = 'font 1'
+check "and quits nothing" test "$(paste -sd, "$bs/log")" = 'font 1 utf8=1'
+# A plain space binds nothing (the handover's old write): the stand-in
+# kernel holds to that, so the test above means what it says.
+: >"$bs/tty2"
+printf ' \r' >"$bs/tty2"
+check "a plain space is no text to the console (dummycon ignores erases)" test -z "$(tr -d ' \r\n' <"$bs/tty2")"
 rm -f -- "$bs/log" "$bs/quit"
 check "boot-screen watch hands over when nothing has within its limit" \
     env "${bs_env[@]}" SIMURVAN_BOOT_SCREEN_LIMIT=0 bash "$BS" watch
-check "the watch's handover quit Plymouth" grep -qx quit "$bs/log"
+check "the watch's handover quit Plymouth" grep -qE '^quit [01]$' "$bs/log"
 
 # --- no Arch on the live system --------------------------------------------------
 refuse "the live banner has no kernel release (…-arch1-1)" grep -qF '\\r' "$ROOT/iso/profile/airootfs/usr/local/lib/simurvan/live-identity"
