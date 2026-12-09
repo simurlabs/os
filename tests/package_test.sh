@@ -174,6 +174,7 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/simurvan/bin/login-fallback \
     /usr/share/simurvan/bin/leave-frame /usr/share/simurvan/bin/login-prewarm \
     /usr/lib/systemd/system/simurvan-login-prewarm.service \
+    /usr/share/simurvan/bin/splash-hold /usr/lib/systemd/system/simurvan-splash-hold.service \
     /usr/share/simurvan/shell/greeter/Handoff.js /usr/share/simurvan/shell/greeter/HandoffCover.qml \
     /usr/share/simurvan/shell/bar/Wallpaper.qml \
     /usr/share/simurvan/bin/setup-user /usr/share/simurvan/bin/firstboot \

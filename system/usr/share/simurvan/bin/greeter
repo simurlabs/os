@@ -47,12 +47,23 @@ run=${XDG_RUNTIME_DIR:-/tmp}/simurvan-greeter
 mkdir -p -- "$run"
 rm -f -- "$run/failed" "$run/instance" "$run/launched"
 export SIMURVAN_GREETER_STATE=$run
-# The user `greeter` has no home of its own (greetd starts it in /): Qt,
-# Mesa and fontconfig keep their caches in one under the runtime
-# directory, new at every boot.
+# The user `greeter` has no home of its own (greetd starts it in /): its
+# home is under the runtime directory, new at every boot. Its caches (Qt's
+# compiled QML, Mesa's compiled shaders, fontconfig's) are kept from one
+# boot to the next in $LIB/cache (ADR 0076), the greeter's own directory,
+# as GDM and SDDM keep theirs: the login screen's second start skips
+# compiling what its first compiled. Only the greeter's processes read
+# them. Emptied when the GPU changed or the last start drew nothing (a
+# cache is never what stands between the person and a login screen);
+# Mesa's is capped at 64 MiB. Where $LIB cannot be written, the runtime
+# directory as before.
 export HOME=$run/home
-export XDG_CACHE_HOME=$HOME/.cache
-mkdir -p -- "$XDG_CACHE_HOME"
+export XDG_CACHE_HOME=$LIB/cache
+if ! mkdir -p -- "$XDG_CACHE_HOME" 2>/dev/null || [[ ! -w $XDG_CACHE_HOME ]]; then
+    export XDG_CACHE_HOME=$HOME/.cache
+fi
+mkdir -p -- "$HOME" "$XDG_CACHE_HOME"
+export MESA_SHADER_CACHE_MAX_SIZE=${MESA_SHADER_CACHE_MAX_SIZE:-64M}
 
 journal_ok() { command -v "$JOURNAL" >/dev/null 2>&1; }
 note() { # note TEXT [PRIORITY]: to the journal (simurvan-greeter) and to stderr
@@ -150,6 +161,16 @@ if [[ -n $kept && $kept != "$gpu" ]]; then
     kept=
 fi
 [[ -n $last && $last != "$gpu" ]] && rm -f -- "$LIB/drew-nothing" && last=
+# The caches were made for another GPU, or by a start that drew nothing:
+# this start begins without them (ADR 0076).
+cache_gpu=$(cat -- "$LIB/cache-gpu" 2>/dev/null)
+if [[ $XDG_CACHE_HOME == "$LIB/cache" ]] && { [[ -n $last || $cache_gpu != "$gpu" ]]; }; then
+    rm -rf -- "${XDG_CACHE_HOME:?}"/* "${XDG_CACHE_HOME:?}"/.[!.]* 2>/dev/null
+    printf '%s\n' "$gpu" >"$LIB/cache-gpu" 2>/dev/null
+fi
+# Hyprland writes its crash reports into the cache, and the text login
+# reads them for a display cause (ADR 0052): only this start's count.
+rm -f -- "$XDG_CACHE_HOME"/hyprland/hyprlandCrashReport*.txt
 software=0 retry=0
 vmwgfx && software=1
 if [[ -n $kept ]]; then
@@ -183,6 +204,18 @@ else
     unset SIMURVAN_LEAVE_FRAME
     note "the login screen's last frame is not left on the screen ($("$LEAVE_FRAME" --why 2>/dev/null))" info
 fi
+# ADR 0076: where the frame is handed on at all (bin/leave-frame), the
+# greeter's Hyprland keeps what the display shows (the boot screen's bird,
+# held across Plymouth's exit by simurvan-splash-hold.service) through its
+# first modeset, and draws nothing until the login screen's layer is mapped
+# (Simurvan's Hyprland, adopt-frame.patch; 5 s at most). The login screen
+# then starts whole, without fading in over the night
+# (shell/greeter/Greeter.qml reads the same variable).
+if [[ -n ${SIMURVAN_LEAVE_FRAME:-} ]]; then
+    export SIMURVAN_ADOPT_FRAME=simurvan-greeter
+else
+    unset SIMURVAN_ADOPT_FRAME
+fi
 # Read by client-env, which the greeter's Hyprland puts in front of qs:
 # only the greeter draws in software, never Hyprland itself.
 ((software)) && export SIMURVAN_CLIENT_SOFTWARE=1
@@ -201,6 +234,27 @@ hypr=$!
 # On the screen: the greeter's layer (namespace simurvan-greeter, set by
 # shell/greeter/Greeter.qml) is in the greeter's Hyprland, whose instance
 # greeter/hyprland.lua writes down when it starts.
+#
+# Asked when the login screen says it drew (ADR 0076): Greeter.qml writes a
+# line into the pipe $run/wake on its first frame, which wakes the wait
+# below at once; then asked every 20 ms a few times (Hyprland may answer
+# the frame a moment after it was swapped), and otherwise every 0.5 s, so a
+# login screen that never says so is still seen. The pipe is held open for
+# reading and writing here, so the greeter's write never blocks, and is
+# only ever read here. Without a pipe (mkfifo refused), every 0.5 s.
+rm -f -- "$run/wake"
+wakefd=
+if mkfifo -m 0600 -- "$run/wake" 2>/dev/null; then
+    exec {wakefd}<>"$run/wake" || wakefd=
+fi
+wait_wake() { # wait_wake SECONDS: 0 when the login screen said it drew
+    if [[ -n $wakefd ]]; then
+        read -r -t "$1" -u "$wakefd" _
+    else
+        sleep "$1"
+        return 1
+    fi
+}
 drawn() {
     local sig
     sig=$(cat -- "$run/instance" 2>/dev/null)
@@ -214,14 +268,22 @@ drawn() {
 shown=0
 started=$SECONDS
 end=$((SECONDS + WAIT))
+fast=0
 while kill -0 "$hypr" 2>/dev/null; do
     if drawn; then
         shown=1
         break
     fi
     ((SECONDS >= end)) && break
-    sleep 0.5
+    if ((fast > 0)); then
+        fast=$((fast - 1))
+        wait_wake 0.02 && fast=10
+    else
+        wait_wake 0.5 && fast=10
+    fi
 done
+[[ -n $wakefd ]] && exec {wakefd}>&-
+rm -f -- "$run/wake"
 
 if ((shown)); then
     took=$((SECONDS - started))

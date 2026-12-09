@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# The boot screen's last frame, held for the login screen (ADR 0076).
+# simurvan-splash-hold.service (root) runs this before Plymouth quits.
+#
+# Plymouth quits retaining its splash and closes (CLOSEFB) the framebuffer
+# on the screen, so the frame may stay. But when plymouthd exits it is the
+# last process with the DRM device open, and the kernel's last close puts
+# its own console's framebuffer back on the display (drm_lastclose: the
+# fbdev restore): the night, until the login screen's Hyprland modesets
+# about a second later. This opens each display device first and keeps it
+# open, so Plymouth's exit is not the last close and the bird stays; the
+# login screen's Hyprland then keeps that frame until its own picture is
+# ready (Simurvan's Hyprland, adopt-frame.patch, SIMURVAN_ADOPT_FRAME).
+#
+# It never becomes the DRM master: it opens the cards while Plymouth is
+# the master (the unit is ordered before plymouth-quit.service, and runs
+# only while Plymouth answers), and an open by anyone else then takes no
+# master. It reads and writes nothing on them.
+#
+# It lets go (exits 0) when it is stopped: by simurvan-login-watch once the
+# login screen has recorded its login (graphical or text, bin/login-fallback
+# watch), with greetd (PartOf=), or after SIMURVAN_SPLASH_HOLD_LIMIT seconds
+# (30) at most. Letting go is harmless at any time: the login screen's
+# Hyprland holds the device itself by then, and with nobody else the kernel
+# puts its console back, which is what happened before this existed.
+#
+#   splash-hold          hold (the service)
+#   splash-hold --cards  print the display devices it would hold, one a line
+# Not on NVIDIA (bin/leave-frame says no there): its frames are not handed on.
+# SIMURVAN_SYS and SIMURVAN_DEV replace /sys and /dev (tests); SIMURVAN_NOTIFY
+# is the readiness command (default: systemd-notify --ready when systemd
+# asked for it).
+set -u
+SYS=${SIMURVAN_SYS:-/sys}
+DEV=${SIMURVAN_DEV:-/dev}
+LIMIT=${SIMURVAN_SPLASH_HOLD_LIMIT:-30}
+
+log() { printf 'simurvan: %s\n' "$1" >&2; }
+
+# Each DRM card (never a connector, never a render node) whose driver is
+# not NVIDIA's, as its node under $DEV/dri.
+cards() {
+    local c name drv
+    for c in "$SYS"/class/drm/card*; do
+        name=${c##*/}
+        [[ $name == *-* || ! -e $c/device ]] && continue
+        drv=$(readlink -- "$c/device/driver" 2>/dev/null)
+        [[ $drv == */nvidia* ]] && continue
+        [[ -e $DEV/dri/$name ]] && printf '%s\n' "$DEV/dri/$name"
+    done
+}
+
+if [[ ${1:-} == --cards ]]; then
+    cards
+    exit 0
+fi
+[[ $# -eq 0 ]] || {
+    echo "usage: splash-hold [--cards]" >&2
+    exit 2
+}
+
+held=0
+while IFS= read -r card; do
+    # Opened read-write, as Plymouth and Hyprland open it; a failure is
+    # only one card fewer held.
+    if exec {fd}<>"$card"; then
+        held=$((held + 1))
+        : "$fd"
+    else
+        log "cannot hold $card"
+    fi
+done < <(cards)
+
+if [[ -n ${NOTIFY_SOCKET:-} || -n ${SIMURVAN_NOTIFY:-} ]]; then
+    ${SIMURVAN_NOTIFY:-systemd-notify --ready} || true
+fi
+if ((held == 0)); then
+    log "no display device to hold: the boot screen's frame is not held"
+    exit 0
+fi
+log "holding $held display device(s) for the login screen (at most $LIMIT s)"
+
+# Until stopped (SIGTERM, a clean end), or the limit. Waiting on a child is
+# no poll: the shell wakes on the signal or the child's end, nothing else.
+trap 'exit 0' TERM INT
+sleep "$LIMIT" &
+wait $!
+log "held for $LIMIT s: letting go"
+exit 0

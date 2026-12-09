@@ -46,6 +46,19 @@ case ${HYPR_MODE:-draws} in
         while :; do sleep 0.1; done
         ;;
     quiet) exit 0 ;;
+    # ADR 0076: the login screen draws 0.3 s after the greeter first looked,
+    # and says so through the pipe as Greeter.qml does ("pokes"), or not
+    # ("late"); then a login ends it.
+    pokes | late)
+        sleep 0.15
+        touch "$WORK/drawn"
+        date +%s.%N >"$WORK/drawn-at"
+        if [[ $HYPR_MODE == pokes ]]; then
+            sh -c "$GREETER_POKE" sh "$SIMURVAN_GREETER_STATE/wake"
+        fi
+        sleep 1.2
+        exit 0
+        ;;
     # A GPU with no OpenGL ES 3.0: Hyprland's own assertion (0.57.2).
     gles)
         echo '[CRITICAL] Critical error thrown: EGL: failed to create a context with either GLES3.2 or 3.0'
@@ -142,7 +155,8 @@ check "Hyprland got the greeter's config" grep -qx -- '--config /usr/share/simur
 check "no text login" no_text_login
 check "an ordinary GPU: nothing in software" no_env SIMURVAN_CLIENT_SOFTWARE
 check "the greeter has a home of its own, not /" in_env "HOME=$work/run/simurvan-greeter/home"
-check "and its caches under it" test -d "$work/run/simurvan-greeter/home/.cache"
+check "0076: its caches kept from boot to boot, in its own directory" bash -c 'grep -qx "XDG_CACHE_HOME=$1/lib/cache" "$1/hyprland-env" && test -d "$1/lib/cache"' _ "$work"
+check "0076: Mesa's cache bounded" in_env MESA_SHADER_CACHE_MAX_SIZE=64M
 check "nothing remembered" test ! -e "$work/lib/drew-nothing" -a ! -e "$work/lib/software"
 state() { [[ $(tr '\t\n' '= ' <"$work/login/state" 2>/dev/null) == "$1" ]]; }
 check "this boot's login is recorded: graphical (ADR 0050)" state "login=graphical gpu=virtio-pci 0x1af4:0x1050 "
@@ -161,6 +175,69 @@ gpu nvidia 0x10de 0x2484
 run
 check "0074: NVIDIA: Hyprland exits as upstream's" no_env SIMURVAN_LEAVE_FRAME
 gpu virtio-pci 0x1af4 0x1050
+
+# ADR 0076: the greeter's Hyprland keeps the boot screen's frame until the
+# login screen's layer is mapped, wherever the frame is handed on at all.
+run
+check "0076: its Hyprland is asked to keep the frame for the greeter's layer" in_env SIMURVAN_ADOPT_FRAME=simurvan-greeter
+echo 'quiet splash simurvan.handoff=off' >"$work/cmdline"
+run
+check "0076: not with simurvan.handoff=off" no_env SIMURVAN_ADOPT_FRAME
+echo 'quiet splash' >"$work/cmdline"
+gpu nvidia 0x10de 0x2484
+run SIMURVAN_ADOPT_FRAME=from-outside
+check "0076: not on NVIDIA, whatever came in" no_env SIMURVAN_ADOPT_FRAME
+gpu virtio-pci 0x1af4 0x1050
+
+# ADR 0076: the caches outlive the boot, but not a GPU change, not a start
+# that drew nothing, and never an old crash report.
+run
+mkdir -p "$work/lib/cache/qmlcache" "$work/lib/cache/hyprland"
+: >"$work/lib/cache/qmlcache/greeter.qmlc"
+: >"$work/lib/cache/hyprland/hyprlandCrashReport1.txt"
+run
+check "0076: the next start finds its caches" test -e "$work/lib/cache/qmlcache/greeter.qmlc"
+check "0076: but no crash report of an earlier start (the text login reads them for a cause)" test ! -e "$work/lib/cache/hyprland/hyprlandCrashReport1.txt"
+check "0076: the caches are marked with their GPU" grep -qx 'virtio-pci 0x1af4:0x1050' "$work/lib/cache-gpu"
+gpu i915 0x8086 0x46a6
+run
+check "0076: another GPU: the caches are emptied" test ! -e "$work/lib/cache/qmlcache/greeter.qmlc" -a -d "$work/lib/cache"
+check "0076: and marked with the new one" grep -qx 'i915 0x8086:0x46a6' "$work/lib/cache-gpu"
+: >"$work/lib/cache/kept"
+printf 'i915 0x8086:0x46a6\n' >"$work/lib/drew-nothing"
+run
+check "0076: the start after one that drew nothing: without caches" test ! -e "$work/lib/cache/kept"
+rm -rf -- "${work:?}/lib"
+gpu virtio-pci 0x1af4 0x1050
+mkdir -p "$work/ro" && chmod 555 "$work/ro"
+run SIMURVAN_GREETER_LIB="$work/ro/lib"
+check "0076: no writable state directory: the caches in the runtime directory as before" in_env "XDG_CACHE_HOME=$work/run/simurvan-greeter/home/.cache"
+check "0076: ... and the login screen still comes" no_text_login
+chmod 755 "$work/ro"
+
+# ADR 0076: "on the screen" is seen when the login screen says it drew,
+# not up to half a second later. Hyprland's layer comes 0.15 s after the
+# greeter first looked; the record follows the poke at once, and without a
+# poke the half-second look still finds it, later. Both carry the same cost
+# of the look and the record (stand-ins in bash), so they are compared.
+GREETER_POKE=$(sed -n 's/.*command: \["sh", "-c", "\(.*\)", "sh", root.wakePipe\]/\1/p' "$ROOT/shell/greeter/Greeter.qml" | sed 's/\\"/"/g')
+
+check "0076: Greeter.qml's poke is the command this test runs" test -n "$GREETER_POKE"
+recorded_after() { # recorded_after: seconds from the layer to the record
+    awk -v a="$(cat "$work/drawn-at")" -v b="$(date +%s.%N -r "$work/login/state")" 'BEGIN { printf "%.3f", b - a }'
+}
+run HYPR_MODE=pokes GREETER_POKE="$GREETER_POKE"
+told=$(recorded_after)
+check "0076: told by the login screen: a graphical login" state "login=graphical gpu=virtio-pci 0x1af4:0x1050 "
+check "0076: ... and the pipe is gone with the wait" test ! -e "$work/run/simurvan-greeter/wake"
+run HYPR_MODE=late
+late=$(recorded_after)
+check "0076: never told: still recorded, by the half-second look ($late s)" awk -v l="$late" 'BEGIN { exit !(l < 0.9) }'
+check "0076: ... as a graphical login" state "login=graphical gpu=virtio-pci 0x1af4:0x1050 "
+check "0076: told, the record comes at least 0.15 s sooner than by the look ($told s against $late s)" awk -v t="$told" -v l="$late" 'BEGIN { exit !(t + 0.15 < l) }'
+: >"$work/plain"
+check "0076: the poke writes only into a pipe, never makes a file" bash -c 'sh -c "$1" sh "$2/none"; test ! -e "$2/none" || exit 1; sh -c "$1" sh "$2/plain"; test ! -s "$2/plain"' _ "$GREETER_POKE" "$work"
+check "0076: and never blocks on a pipe nobody reads" bash -c 'mkfifo "$2/lonely" && timeout 2 sh -c "$1" sh "$2/lonely"' _ "$GREETER_POKE" "$work"
 
 # VMware's GPU (vmwgfx): the greeter draws in software, Hyprland does not.
 gpu vmwgfx 0x15ad 0x0405
@@ -452,6 +529,50 @@ rm -rf -- "$pw"
 # ADR 0074: the session asks for the cover and for its frame to be left.
 check "0074: bin/session asks the shell for its cover" grep -qx 'export SIMURVAN_HANDOFF=1' "$ROOT/system/usr/share/simurvan/bin/session"
 check "0074: and its Hyprland to leave its frame, where leave-frame says so" grep -qF 'if "${SIMURVAN_LEAVE_FRAME_CMD:-/usr/share/simurvan/bin/leave-frame}"; then' "$ROOT/system/usr/share/simurvan/bin/session"
+
+# ADR 0076: the login screen starts whole on the frame its Hyprland kept,
+# and tells bin/greeter of its first frame.
+check "0076: whole from the first frame when the frame was kept, faded in otherwise" bash -c 'grep -qF "readonly property bool adopted: (Quickshell.env(\"SIMURVAN_ADOPT_FRAME\") || \"\") !== \"\"" "$1" && grep -qF "opacity: root.adopted ? 1 : 0" "$1"' _ "$GQ"
+check "0076: its first swapped frame on the first screen says it drew, once" bash -c 'grep -A4 "function onFrameSwapped() {" "$1" | grep -qF "if (win.primary)" && grep -A4 "function onFrameSwapped() {" "$1" | grep -qF "root.sayDrawn();" && grep -A5 "function sayDrawn() {" "$1" | grep -qF "if (said)"' _ "$GQ"
+
+# ADR 0076: the boot screen's frame held across Plymouth's exit.
+SH=$ROOT/system/usr/share/simurvan/bin/splash-hold
+SHU=$ROOT/system/usr/lib/systemd/system/simurvan-splash-hold.service
+hw=$(mktemp -d)
+mkdir -p "$hw/sys/class/drm/card0/device" "$hw/sys/class/drm/card0-Virtual-1/device" "$hw/sys/class/drm/card1/device" \
+    "$hw/sys/class/drm/renderD128/device" "$hw/sys/bus/pci/drivers/bochs-drm" "$hw/sys/bus/pci/drivers/nvidia" "$hw/dev/dri"
+ln -s "$hw/sys/bus/pci/drivers/bochs-drm" "$hw/sys/class/drm/card0/device/driver"
+ln -s "$hw/sys/bus/pci/drivers/nvidia" "$hw/sys/class/drm/card1/device/driver"
+: >"$hw/dev/dri/card0" && : >"$hw/dev/dri/card1" && : >"$hw/dev/dri/renderD128"
+hold() { env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$hw/sys" SIMURVAN_DEV="$hw/dev" "$@"; }
+check "0076 hold: each card, never a connector, a render node or NVIDIA's" test "$(hold bash "$SH" --cards)" = "$hw/dev/dri/card0"
+env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$hw/sys" SIMURVAN_DEV="$hw/dev" SIMURVAN_NOTIFY="touch $hw/ready" SIMURVAN_SPLASH_HOLD_LIMIT=20 \
+    bash "$SH" 2>"$hw/log" &
+hpid=$!
+for _ in $(seq 1 100); do [[ -e $hw/ready ]] && break; sleep 0.05; done
+check "0076 hold: ready once the cards are open" test -e "$hw/ready"
+check "0076 hold: it holds card0 open" bash -c 'ls -l /proc/$1/fd | grep -q "$2/dev/dri/card0$"' _ "$hpid" "$hw"
+check "0076 hold: and nothing else of the display" bash -c '! ls -l /proc/$1/fd | grep -q "$2/dev/dri/\(card1\|renderD128\)$"' _ "$hpid" "$hw"
+t0=$(date +%s%N)
+kill -TERM "$hpid"
+wait "$hpid"
+hrc=$?
+check "0076 hold: stopped, it lets go at once and cleanly ($(( ($(date +%s%N) - t0) / 1000000 )) ms)" test "$hrc" -eq 0 -a $(( ($(date +%s%N) - t0) / 1000000 )) -lt 1000
+check "0076 hold: and says what it held" grep -q 'holding 1 display device(s) for the login screen (at most 20 s)' "$hw/log"
+t0=$SECONDS
+hold SIMURVAN_NOTIFY=true SIMURVAN_SPLASH_HOLD_LIMIT=1 bash "$SH" 2>"$hw/log"
+check "0076 hold: never stopped, it lets go at its limit, cleanly" test $? -eq 0 -a $((SECONDS - t0)) -le 3
+check "0076 hold: ... and says so" grep -q 'held for 1 s: letting go' "$hw/log"
+rm -f -- "$hw/dev/dri/card0" "$hw/ready"
+hold SIMURVAN_NOTIFY="touch $hw/ready" bash "$SH" 2>"$hw/log"
+check "0076 hold: nothing to hold: ready, and ends at once" test $? -eq 0 -a -e "$hw/ready"
+check "0076 hold: a word it does not know is a usage error" bash -c '"$@"; [ $? -eq 2 ]' _ bash "$SH" --nope
+rm -rf -- "$hw"
+check "0076 hold: before Plymouth quits, ready only once the cards are open" bash -c 'grep -qx "Before=plymouth-quit.service plymouth-quit-wait.service greetd.service" "$1" && grep -qx "Type=notify" "$1" && grep -qx "NotifyAccess=all" "$1"' _ "$SHU"
+check "0076 hold: only while Plymouth runs, and where the frame is handed on" bash -c 'grep -qx "ExecCondition=/usr/bin/plymouth --ping" "$1" && grep -qx "ExecCondition=/usr/share/simurvan/bin/leave-frame" "$1"' _ "$SHU"
+check "0076 hold: it goes with greetd, and greetd wants it" bash -c 'grep -qx "PartOf=greetd.service" "$1" && grep -qx "Wants=simurvan-splash-hold.service" "$2"' _ "$SHU" "$ROOT/system/usr/lib/systemd/system/greetd.service.d/simurvan.conf"
+check "0076 hold: the login watch lets it go once a login is recorded" bash -c 'sed -n "/^recorded() {/,/^}/p" "$1" | grep -qx "    release_splash_hold" && grep -qF "stop --no-block simurvan-splash-hold.service" "$1"' _ "$ROOT/system/usr/share/simurvan/bin/login-fallback"
+check "0076 hold: no fixed wait but its limit, ended by a signal" bash -c 'grep -qx "trap '"'"'exit 0'"'"' TERM INT" "$1" && grep -qx "wait \$!" "$1" && test "$(grep -c "sleep" "$1")" -eq 1' _ "$SH"
 
 # The login path waits for no network (Omarchy #19888's change, measured on
 # Simurvan's E2E journals): systemd-user-sessions, which plymouth-quit and

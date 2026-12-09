@@ -1,0 +1,177 @@
+Simurvan's patch to Hyprland 0.57.2 (packaging/hyprland, ADR 0076).
+
+adopt frame: the login screen's Hyprland keeps the boot screen's last
+frame on the display until the login screen has drawn.
+
+Hyprland's first commit on a display is a modeset, made with a buffer
+from the swapchain (black upstream; Simurvan's first-frame-background.patch
+paints it misc:background_color), and its renderer draws the background
+from the first frame on. The login screen (Quickshell) takes about 1.5 s
+more on the CI VM to map its layer, so the boot screen's bird gave way to
+a flat night for that long before the login screen rose out of it.
+
+With SIMURVAN_ADOPT_FRAME=NAMESPACE in its environment (Simurvan's
+greeter sets simurvan-greeter, bin/greeter):
+- CMonitorState::ensureBufferPresent fills the first buffer a display
+  ever gets with a copy of what that display shows right now (GETFB2 on
+  the framebuffer its CRTC scans out, MAP_DUMB, one linear plane of
+  32-bit RGB of the same size; simurvan-adopt-frame.hpp, copied to
+  src/output/SimurvanAdoptFrame.hpp). When anything does not fit, the
+  background is painted as before.
+- IHyprRenderer::renderMonitor draws nothing, after the start event (which
+  starts the login screen), until a layer of that namespace is mapped, or
+  5 s have passed; then every display is damaged whole and drawn as
+  upstream draws it.
+Without the variable nothing changes. It logs "[simurvan] adopt frame".
+
+Not yet offered upstream.
+
+diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
+index 7cea222..6c4aff6 100644
+--- a/src/output/Monitor.cpp
++++ b/src/output/Monitor.cpp
+@@ -57,6 +57,8 @@
+ #include <aquamarine/output/Output.hpp>
+ #include <gbm.h>
+ #include <unordered_set>
++#include <cstdlib>
++#include "SimurvanAdoptFrame.hpp"
+ #include "debug/log/Logger.hpp"
+ #include "notification/NotificationOverlay.hpp"
+ #include "MonitorFrameScheduler.hpp"
+@@ -2620,6 +2622,44 @@ static void simurvanPaintBackground(const SP<Aquamarine::IBuffer>& buf) {
+         LOG(Log::DEBUG, "[simurvan] first frame: the modeset buffer is the background ({:08x})", ARGB);
+ }
+ 
++// [simurvan] adopt frame (Simurvan ADR 0076): with SIMURVAN_ADOPT_FRAME in
++// the environment (Simurvan's login screen sets it), the buffer of the
++// first modeset is a copy of what the display shows right now (the boot
++// screen's last frame, which Plymouth left with CLOSEFB), so the modeset
++// changes nothing that can be seen; the renderer then draws nothing until
++// the login screen's layer is mapped (Renderer.cpp, the same patch). True
++// when copied; false, and the caller paints the background as before, when
++// the variable is unset or the frame does not fit (SimurvanAdoptFrame.hpp
++// says each case).
++static bool simurvanAdoptFrame(CMonitor* monitor, const SP<Aquamarine::IBuffer>& buf) {
++    const char* ADOPT = std::getenv("SIMURVAN_ADOPT_FRAME");
++    if (!ADOPT || !*ADOPT || !monitor || !monitor->m_output || !buf)
++        return false;
++    const auto BACKEND = monitor->m_output->getBackend();
++    if (!BACKEND || BACKEND->type() != Aquamarine::AQ_BACKEND_DRM || BACKEND->drmFD() < 0) {
++        LOG(Log::DEBUG, "[simurvan] adopt frame: {} is not on a DRM display, nothing adopted", monitor->m_output->name);
++        return false;
++    }
++    const auto DMABUF = buf->dmabuf();
++    if (!DMABUF.success || DMABUF.size.x < 1 || DMABUF.size.y < 1)
++        return false;
++    const auto     WIDTH  = sc<uint32_t>(DMABUF.size.x);
++    const auto     HEIGHT = sc<uint32_t>(DMABUF.size.y);
++    const auto     MAPPED = buf->beginDataPtr(GBM_BO_TRANSFER_WRITE);
++    uint8_t* const DATA   = std::get<0>(MAPPED);
++    const size_t   LEN    = std::get<2>(MAPPED);
++    const char*    why    = "the new buffer does not map";
++    bool           copied = false;
++    if (DATA && LEN % HEIGHT == 0)
++        copied = SimurvanAdopt::copyShownFrame(BACKEND->drmFD(), monitor->m_output->name, DATA, LEN / HEIGHT, WIDTH, HEIGHT, DMABUF.format, &why);
++    buf->endDataPtr();
++    if (copied)
++        LOG(Log::DEBUG, "[simurvan] adopt frame: {} keeps the frame it shows ({}x{})", monitor->m_output->name, WIDTH, HEIGHT);
++    else
++        LOG(Log::DEBUG, "[simurvan] adopt frame: {} not adopted ({}), the background instead", monitor->m_output->name, why);
++    return copied;
++}
++
+ void CMonitorState::ensureBufferPresent() {
+     const auto& STATE = m_owner->m_output->state->state();
+     if (!STATE.enabled) {
+@@ -2640,7 +2680,7 @@ void CMonitorState::ensureBufferPresent() {
+     const bool                                      SIMURVANFIRST = !STATE.buffer && simurvanPainted.insert(this).second;
+     m_owner->m_output->state->setBuffer(m_owner->m_output->swapchain->next(nullptr));
+     m_owner->m_output->swapchain->rollback(); // restore the counter, don't advance the swapchain
+-    if (SIMURVANFIRST)
++    if (SIMURVANFIRST && !simurvanAdoptFrame(m_owner, m_owner->m_output->state->state().buffer))
+         simurvanPaintBackground(m_owner->m_output->state->state().buffer);
+ }
+ 
+diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
+index a748a54..d837bec 100644
+--- a/src/render/Renderer.cpp
++++ b/src/render/Renderer.cpp
+@@ -2250,6 +2250,65 @@ void IHyprRenderer::renderMirrored(CRenderContext& ctx) {
+     addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
+ }
+ 
++// [simurvan] adopt frame (Simurvan ADR 0076): with SIMURVAN_ADOPT_FRAME=NAMESPACE
++// in the environment (Simurvan's login screen: simurvan-greeter), nothing is
++// drawn until a layer of that namespace is mapped, 5 s at most: the frame the
++// first modeset kept (Monitor.cpp, the same patch) stays on the screen while
++// Hyprland and the login screen start, instead of the background. Every
++// display is then damaged whole and drawn as upstream draws it. Unset: no
++// hold, upstream's renderer exactly.
++namespace {
++    struct SSimurvanHold {
++        bool                read = false;
++        bool                on   = false;
++        std::string         ns;
++        SP<CEventLoopTimer> limit;
++    };
++    SSimurvanHold simurvanHold;
++
++    void          simurvanReleaseHold(const char* why) {
++        if (!simurvanHold.on)
++            return;
++        simurvanHold.on = false;
++        if (simurvanHold.limit)
++            simurvanHold.limit->cancel();
++        LOG(Log::DEBUG, "[simurvan] adopt frame: drawing from now ({})", why);
++        for (auto const& m : State::monitorState()->monitors()) {
++            g_pHyprRenderer->damageMonitor(m);
++            m->scheduleFrame();
++        }
++    }
++
++    // Whether the renderer holds its first frame now.
++    bool simurvanHolding() {
++        if (!simurvanHold.read) {
++            simurvanHold.read = true;
++            const char* NS    = std::getenv("SIMURVAN_ADOPT_FRAME");
++            if (NS && *NS) {
++                simurvanHold.on    = true;
++                simurvanHold.ns    = NS;
++                simurvanHold.limit = makeShared<CEventLoopTimer>(std::chrono::seconds(5), [](SP<CEventLoopTimer>, void*) { simurvanReleaseHold("5 s passed"); }, nullptr);
++                g_pEventLoopManager->addTimer(simurvanHold.limit);
++                LOG(Log::DEBUG, "[simurvan] adopt frame: nothing is drawn until a layer {} is mapped (5 s at most)", simurvanHold.ns);
++            }
++        }
++        if (!simurvanHold.on)
++            return false;
++        for (auto const& m : State::monitorState()->monitors()) {
++            for (auto const& level : m->m_layerSurfaceLayers) {
++                for (auto const& ref : level) {
++                    const auto LS = ref.lock();
++                    if (LS && LS->mapped() && LS->m_namespace == simurvanHold.ns) {
++                        simurvanReleaseHold("the layer is mapped");
++                        return false;
++                    }
++                }
++            }
++        }
++        return true;
++    }
++}
++
+ void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
+     if (m_renderingMonitor || m_context.active() || !pMonitor)
+         return;
+@@ -2305,6 +2364,11 @@ void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
+             pMonitor->m_activeWorkspace->space()->recalculate(Layout::RECALCULATE_REASON_RENDER_MONITOR);
+     }
+ 
++    // [simurvan] adopt frame: after the start event (it starts the login
++    // screen), before anything is drawn.
++    if (simurvanHolding())
++        return;
++
+     // needsFrame can be cleared by commits that didnt consume our damage like a
+     // commit while a pageflip was in flight, so pending damage must keep the frame alive.
+     if (!pMonitor->m_output->needsFrame && pMonitor->m_forceFullFrames == 0 && !pMonitor->m_damage.hasChanged())
