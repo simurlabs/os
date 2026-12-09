@@ -6,7 +6,7 @@
 # not published yet). Run by simurvan-hardware-later.timer every minute
 # until it is done; each run is quick when there is nothing to do.
 #
-# Broadcom's wl (ADR 0068 decision 3, ADR 0069) comes as broadcom-wl-dkms
+# Broadcom's wl (ADR 0068 decision 3, ADR 0073) comes as broadcom-wl-dkms
 # with dkms and linux-headers, never in the driver cache: DKMS builds the
 # module inside the update's transaction. A module that does not build is
 # not a failed install and is not tried again here (only a new package or
