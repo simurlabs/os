@@ -75,10 +75,12 @@ bind_console() {
     fbcon_bound && return 0
     [[ -w $TTY ]] || return 0
     printf '\033[1m \033[22m\r' >"$TTY" 2>/dev/null || return 0
+    # The kernel binds it in a work item a moment after the write: polled
+    # every 10 ms (no longer than it takes), 2 s at most.
     local j
-    for ((j = 0; j < 40; j++)); do
+    for ((j = 0; j < 200; j++)); do
         fbcon_bound && return 0
-        sleep 0.05
+        sleep 0.01
     done
     return 0
 }
