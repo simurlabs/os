@@ -243,3 +243,40 @@ every handover that a screen ten times a second catches or misses.
   without CLOSEFB (older than 6.8) or an upstream Plymouth (aarch64)
   removes the framebuffer on exit as before: no worse than the plain quit.
 
+## Amendment (2026-12-09, later): the live ISO's Plymouth is Arch's
+
+The amendment above rested on Simurvan's Plymouth, and the live ISO does
+not have it: the live root installs `plymouth` from the snapshot's `extra`
+(releng's `pacman.conf`; `iso/build.sh` adds the name to
+`packages.x86_64`), and Simurvan's CLOSEFB build (`packaging/plymouth`,
+26.134.222-3.2) goes only into `airootfs/usr/local/share/simurvan/pkgs`, the
+installed system's packages. Upstream's `quit --retain-splash` closes
+nothing: plymouthd exits and the kernel removes its framebuffers
+(`drm_fb_release`), the one on the screen with them, so the black frame was
+certain, not a race. PR #170's ISO E2E (jobs 148358306665, 148361157633)
+saw it at every size: Simurgh, black for 0.12 to 0.2 s (21.4 s at
+1024x768, 22.8 s at 1920x1080, 23.1 s at 2560x1600), then the night.
+
+- **Decision** (Saman's order, from his VM runs with the ISO's own kernel).
+  Plymouth's framebuffer leaves the screen before Plymouth quits: night
+  painted, console bound, `plymouth deactivate` (Plymouth stops drawing and
+  drops DRM master; its frame stays), `console-text` (tty1 unlocked,
+  canonical, keyboard on, text mode, then `/dev/fb0` set again with
+  `FB_ACTIVATE_FORCE`, which with no DRM master puts the console's
+  framebuffer on the screen whether fbcon is bound or not: one blocking
+  commit, same mode, no CRTC off), a poll of debugfs until no plane shows
+  a framebuffer of `plymouthd` (5 ms steps, at most 0.25 s, no wait when it
+  is already gone), then `quit --retain-splash` (a plain quit of a
+  deactivated Plymouth would dump its details onto the console), then the
+  font. No fixed sleep is added: the handover costs one Plymouth round
+  trip and one Python start more than before. `iso/build.sh` refuses a
+  live system without the deactivate or without `console-text`'s
+  framebuffer step.
+- **Tests.** `tests/boot_screen_test.sh`'s stand-in Plymouth is now the
+  live ISO's (upstream: every quit removes its framebuffers), with a
+  stand-in debugfs; the handover must go Simurgh then night with fbcon
+  bound, never bound and late, and the first handover of this pull request
+  is shown black against it (10 checks fail on it).
+- **Not shown without a VM**: the frames (ISO E2E boot frames), and that
+  real GPU drivers' fbdev emulation takes `FB_ACTIVATE_FORCE` as
+  `drm_fb_helper_set_par` does on bochs.
