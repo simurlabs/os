@@ -21,7 +21,20 @@ expect 0 "the help names the guided and unattended installs" bash -c "bash '$INS
 if ((EUID != 0)); then
     expect 1 "install refuses without root" bash "$INSTALL" --answers /nonexistent
 fi
+expect 1 "nothing the wrapper says names Arch" grep -E '^[^#]*(say|die) .*Arch' "$INSTALL"
 expect 0 "the wrapper hands over to simurvan-installer" grep -q 'exec /usr/local/bin/simurvan-installer "\$@"' "$INSTALL"
+# The offline ISO never checks download servers: only --has-image's 1 (an
+# ISO built without the image) goes on to the network check; 2 (the medium
+# not found again after copytoram) stops with what to do.
+expect 0 "only an ISO without the image checks the download servers" awk '
+    /--has-image \|\| has_image=\$\?/ { asked = NR }
+    /^    0\) exec \/usr\/local\/bin\/simurvan-installer/ && asked { offline = NR }
+    /^    1\) ;;/ && offline { online = NR }
+    /^    \*\) die / && online { stops = NR }
+    /download servers/ { servers = NR }
+    END { exit !(asked && offline && online && stops && servers > stops) }' "$INSTALL"
+expect 0 "the initramfs keeps the medium it found, by path and number, for the live system" \
+    grep -qF "printf '%s\\n%s\\n' \"\$archisodevice\" \"\${number##* }\" >/run/simurvan/medium-device" "$ROOT/iso/profile/airootfs/etc/initcpio/hooks/simurvan-medium"
 
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT

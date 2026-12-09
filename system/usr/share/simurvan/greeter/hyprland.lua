@@ -32,11 +32,12 @@ hl.config({
         disable_hyprland_logo = true,
         disable_splash_rendering = true,
         force_default_wallpaper = 0,
-        -- The boot screen's night (ADR 0040), the colour the console was
-        -- given for colour 0 on the kernel's command line: what is on the
-        -- screen before the greeter's first frame is the night the boot
-        -- screen left, never black. The greeter rises out of it.
-        background_color = "rgb(0a1027)",
+        -- The boot screen's night (ADR 0040; Zafaran night, ADR 0070), the
+        -- colour the console was given for colour 0 on the kernel's command
+        -- line: what is on the screen before the greeter's first frame is
+        -- the night the boot screen left, never black. The greeter rises
+        -- out of it.
+        background_color = "rgb(1a1d24)",
         -- The greeter's Hyprland runs under /usr/share/simurvan/bin/greeter, which
         -- handles its exit itself (text login on failure) instead of
         -- start-hyprland restarting it; no banner about that on the login.

@@ -111,3 +111,5 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
 ## License
 
 [GPL-3.0-only](LICENSE) © Saman Shirdel and contributors.
+
+Logo artwork: see [docs/assets/simurgh/LICENSE](docs/assets/simurgh/LICENSE), not covered by GPL-3.0-only. "Simurvan" and the Simurgh logo are trademarks of Saman Shirdel.

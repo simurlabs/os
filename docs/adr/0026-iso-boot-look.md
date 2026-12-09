@@ -1,6 +1,6 @@
 # 0026. The ISO starts as Simurvan: no menu, no Arch, the name in Libron
 
-- Status: accepted (2026-12-01, Saman)
+- Status: accepted (2026-12-01, Saman); decision 3 amended by [0070](0070-only-the-simurgh-from-power-on-to-the-installer.md) (no cursor, status lines only on failure, the night on the console)
 - Date: 2026-12-01
 - Amends: [0023](0023-dual-boot-free-space-and-boot-look.md) (decision 5,
   the boot screen, now on the live ISO too), [0022](0022-native-installer.md)

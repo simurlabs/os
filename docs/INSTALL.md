@@ -57,10 +57,13 @@ The two hashes must be the same. For the signature, install Gpg4win
 
 ## On the stick
 
-Write the ISO as a whole-disk image (`dd`, or Rufus in DD mode; not
-Ventoy). When it boots, the live system checks every file of the stick
-against a manifest signed by the same key before any disk is touched; the
-installer's first screen shows the result, and *Install* waits for it. A
-damaged stick is named file by file: write the ISO to it again.
+Write the ISO with any USB maker: as a whole-disk image (`dd`, Etcher,
+Rufus in DD mode), as a copy of its files (Rufus in ISO mode), or keep it as
+a file on a Ventoy stick. When it boots, the live system checks every file
+of the stick against a manifest signed by the same key before any disk is
+touched; the installer's first screen says how the check stands in one
+line (the file count and the key are in `/run/simurvan/install.log`), and
+*Erase and install* waits for it. A damaged stick is named by its file:
+write the ISO to it again.
 
 Then follow `docs/FIRST-INSTALL.md`.

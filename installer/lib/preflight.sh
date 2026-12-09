@@ -35,6 +35,12 @@ preflight_os() {
         log_ok "os: Arch Linux"
         return 0
     fi
+    # The simurvan package names the system Simurvan (ID_LIKE=arch, ADR
+    # 0070), so a re-run after its install still resumes.
+    if [[ $id == simurvan ]] && [[ " $(_os_release_get ID_LIKE "$f" || true) " == *" arch "* ]]; then
+        log_ok "os: Simurvan (Arch Linux)"
+        return 0
+    fi
     log_err "os: '$id' is not Arch Linux; Simurvan installs on Arch only"
     return 1
 }

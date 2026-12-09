@@ -287,15 +287,16 @@ check "the greeter's layer is the one the watchdog looks for" grep -qF 'WlrLayer
 # ADR 0040: one night from the boot screen to the login screen. The
 # console's colour 0 (the kernel's command line, as the installer and the
 # machine state write it) and the greeter's Hyprland background are the
-# same colour, the middle of the boot screen's gradient; the greeter's
-# window is transparent and rises over it.
+# same colour, the boot screen's (one flat Zafaran night since ADR 0070, so
+# the middle of its gradient is that colour); the greeter's window is
+# transparent and rises over it.
 STATE_RS=$ROOT/crates/simurvan-system/src/state.rs
 STEPS_RS=$ROOT/crates/simurvan-install-core/src/steps.rs
 SCRIPT=$ROOT/system/usr/share/simurvan/boot/plymouth/simurvan.script
 night=$(printf '%02x%02x%02x' "$(grep -oP '^ +"vt\.default_red=\K[0-9]+(?=",$)' "$STATE_RS")" \
     "$(grep -oP '^ +"vt\.default_grn=\K[0-9]+(?=",$)' "$STATE_RS")" "$(grep -oP '^ +"vt\.default_blu=\K[0-9]+(?=",$)' "$STATE_RS")")
-check "the machine state gives the console's colour 0" test "$night" = 0a1027
-for p in vt.default_red=10 vt.default_grn=16 vt.default_blu=39; do
+check "the machine state gives the console's colour 0, Zafaran night (ADR 0070)" test "$night" = 1a1d24
+for p in vt.default_red=26 vt.default_grn=29 vt.default_blu=36; do
     check "the installer's command line has $p" grep -qE "pub const QUIET: &str = \".* $p( |\")" "$STEPS_RS"
 done
 check "the greeter's Hyprland shows the same night" grep -qF "background_color = \"rgb($night)\"" "$GREETER_LUA"

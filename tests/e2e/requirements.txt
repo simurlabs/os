@@ -1,3 +1,5 @@
 # Python tools the ISO E2E jobs install with pip (ADR 0027 decision 1).
 # Exact versions: a new release never changes a test run by itself.
 virt-firmware==26.10
+# The boot frames verdict reads PNG screens (tests/e2e/bootframes-x86_64.sh).
+Pillow==13.0.0
