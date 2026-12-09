@@ -184,7 +184,7 @@ enum HardwareCmd {
     /// kernel, read from the module trees. One line each, tab separated:
     /// `built ROW MODULE KERNEL RELEASE`; `missing ROW MODULE KERNEL
     /// RELEASE WHAT TODO`; `held ROW MODULE KERNEL RELEASE WHY TODO` (that
-    /// kernel's update held back, ADR 0069); `waiting ROW MODULES
+    /// kernel's update held back, ADR 0073); `waiting ROW MODULES
     /// later|pending` (its packages are not installed). Changes nothing.
     Modules {
         /// Read under ROOT (tests).

@@ -221,7 +221,7 @@ pub fn update(
 }
 
 /// What clears a kernel held back for a module that did not build (ADR
-/// 0069).
+/// 0073).
 fn held_todo(g: &simurvan_system::dkms::Gap) -> String {
     let todo = g.held_action();
     let mut t = todo.chars();
