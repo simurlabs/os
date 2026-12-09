@@ -191,11 +191,19 @@ U() { # U CMD...: as saman in the session
     runuser -u saman -- env XDG_RUNTIME_DIR="$urun" HYPRLAND_INSTANCE_SIGNATURE="$sig" \
         DBUS_SESSION_BUS_ADDRESS="unix:path=$urun/bus" HOME=/home/saman "$@"
 }
-shell_drawn() { # the island and the rail, and the desktop's cover gone (ADR 0074)
+# The island and the rail, and the desktop's cover gone (ADR 0074) by its
+# own word: it leaves $XDG_RUNTIME_DIR/simurvan-handoff-done as its windows
+# close. Its layer not being listed is not enough: it is not listed before
+# its first frame either, while the island and the rail already are, and
+# a screen taken then catches the cover still up or fading (run
+# 48349861918, gles2: desktop-gles.png the desktop under 10 % of the
+# cover's night, no rail, no island). handoff-lib.sh's
+# e2e_desktop_complete is the same for the ISO E2E.
+shell_drawn() {
     local l
     l=$(U hyprctl -j layers 2>/dev/null)
     grep -qE '"namespace": *"simurvan-island"' <<<"$l" && grep -qE '"namespace": *"simurvan-rail"' <<<"$l" &&
-        ! grep -qE '"namespace": *"simurvan-cover"' <<<"$l"
+        ! grep -qE '"namespace": *"simurvan-cover"' <<<"$l" && [[ -e $urun/simurvan-handoff-done ]]
 }
 logged_in() { [[ -n $(user_hypr) && -n $(user_qs) ]]; }
 nautilus_pid() { U hyprctl -j clients 2>/dev/null | jq -r '.[] | select(.class == "org.gnome.Nautilus") | .pid' | head -n1; }

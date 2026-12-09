@@ -379,15 +379,18 @@ login_screen() {
     say "E2E-GREETER-READY"
     # From the login to the shell on the screen: the moment logind opened
     # saman's session (greetd opens it once the password is accepted) to
-    # the first time saman's Hyprland lists both of the shell's layers,
-    # asked every 0.2 s. Logged for the run's speed summary (E2E-TIME).
-    local shown='' opened ms lay
+    # the first time saman's Hyprland lists both of the shell's layers
+    # (layers_at), asked every 0.2 s. Logged for the run's speed summary
+    # (E2E-TIME login-to-shell-layers). Then on to the desktop complete
+    # (shown): ADR 0074's cover gone, by its own word, not merely unlisted
+    # (e2e_desktop_complete: before its first frame it is not listed
+    # either, while the island and the rail already are).
+    local shown='' layers_at='' opened ms lay
     for i in $(seq 1 600); do
         if pgrep -u saman -x Hyprland >/dev/null; then
             lay=$(as_saman hyprctl layers 2>/dev/null)
-            # ADR 0074: and the cover gone, the desktop complete.
-            if grep -q 'namespace: simurvan-island' <<<"$lay" && grep -q 'namespace: simurvan-rail' <<<"$lay" &&
-                ! grep -q 'namespace: simurvan-cover' <<<"$lay"; then
+            [[ -z $layers_at ]] && e2e_shell_layers_listed "$lay" && layers_at=$(date +%s.%N)
+            if e2e_desktop_complete "$lay" "/run/user/$(id -u saman)"; then
                 shown=$(date +%s.%N)
                 break
             fi
@@ -421,12 +424,12 @@ login_screen() {
     opened=$(journalctl -b -q --no-pager -o short-unix MESSAGE_ID=8d45620c1a4348dbb17410da57c60c66 USER_ID=saman CLASS=user 2>/dev/null | head -n1 | cut -d' ' -f1)
     [[ -n $opened ]] || opened=$(journalctl -b -q --no-pager -o short-unix MESSAGE_ID=8d45620c1a4348dbb17410da57c60c66 USER_ID=saman 2>/dev/null | head -n1 | cut -d' ' -f1)
     ms=''
-    [[ -n $shown && $opened =~ ^[0-9]+\.[0-9]+$ ]] && ms=$(awk -v a="$opened" -v b="$shown" 'BEGIN { printf "%d", (b - a) * 1000 }')
+    [[ -n $layers_at && $opened =~ ^[0-9]+\.[0-9]+$ ]] && ms=$(awk -v a="$opened" -v b="$layers_at" 'BEGIN { printf "%d", (b - a) * 1000 }')
     if [[ $ms =~ ^[0-9]+$ ]] && ((ms < 120000)); then
         say "E2E-TIME login-to-shell-layers $ms"
         pass "the shell's layers were up ${ms} ms after the login (logind's session of saman to island and rail in hyprctl layers)"
     else
-        fail "login to shell time" "session opened at '${opened:-never}', layers seen at '${shown:-never}'; $(journalctl -b -q --no-pager -u systemd-logind 2>&1 | tail -n 8)"
+        fail "login to shell time" "session opened at '${opened:-never}', layers seen at '${layers_at:-never}'; $(journalctl -b -q --no-pager -u systemd-logind 2>&1 | tail -n 8)"
     fi
     # What happened between the two, with times, for whoever reads a slow
     # or failed run: every journal entry of the window (both the system's
@@ -436,7 +439,7 @@ login_screen() {
         local until=$((${opened%.*} + 120))
         [[ $shown =~ ^[0-9]+\.[0-9]+$ ]] && until=$((${shown%.*} + 2))
         {
-            echo "--- from the login to the shell's layers: the journal (session opened at ${opened}, layers seen at ${shown:-never})"
+            echo "--- from the login to the shell's layers: the journal (session opened at ${opened}, layers seen at ${layers_at:-never}, desktop complete at ${shown:-never})"
             journalctl -b -q --no-pager -o short-precise --since "@${opened%.*}" --until "@$until" 2>&1 |
                 grep -vE 'simurvan-session\[[0-9]+\]: +[a-zA-Z ]*$' | head -n 600
             echo "--- saman's user units by start time (systemd-analyze --user blame)"

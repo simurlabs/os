@@ -17,9 +17,12 @@
 #                            console.
 #   e2e_desktop_layers USER  0 once USER's newest Hyprland lists both of
 #                            the shell's layers (simurvan-island,
-#                            simurvan-rail) and no longer the cover
-#                            (simurvan-cover, ADR 0074): the desktop is on
-#                            the screen, complete.
+#                            simurvan-rail), not the cover (simurvan-cover,
+#                            ADR 0074), and the cover has said it is gone
+#                            ($XDG_RUNTIME_DIR/simurvan-handoff-done): the
+#                            desktop is on the screen, complete
+#                            (e2e_desktop_complete LAYERS RUNDIR, the same
+#                            on what hyprctl printed).
 #
 #   e2e_handoff_speed        ADR 0074: the desktop's cover's speed line
 #                            (journalctl -t simurvan-handoff), waited for
@@ -36,7 +39,7 @@
 #                            until then a frame not held is a measurement
 #                            (exit 0), never a red check (ADR 0048).
 #
-#   e2e_login_verdict TSV LOG
+#   e2e_login_verdict TSV LOG [TIMINGS]
 #                            ADR 0074: the verdict on boot 1's login, one
 #                            line that starts PASS or FAIL (exit 1): the
 #                            screens from the password to the desktop are
@@ -45,7 +48,9 @@
 #                            monotonic cross-fade), and the guest's own
 #                            time from Return to the desktop's first
 #                            complete frame (E2E-TIME enter-to-desktop) is
-#                            at most E2E_ENTER_GATE_MS (4500). Always a
+#                            at most the gate of the runner's CPU class
+#                            (e2e_enter_gate, from TIMINGS's cpu row;
+#                            E2E_ENTER_GATE_MS, 4500, for any other). Always a
 #                            check, never a measurement.
 #
 # The hops (ADR 0041's decisions 1 to 4), each a fact the installed system
@@ -208,14 +213,40 @@ e2e_handoff_hops() { # e2e_handoff_hops ROOT: "retain=yes|no closefb=... vt_grap
         "$(_handoff_yes _handoff_leave "$root")"
 }
 
-e2e_desktop_layers() { # e2e_desktop_layers USER: 0 when USER's newest Hyprland lists both shell layers
-    local user=$1 run sig lay
+# ADR 0074: the shell's layers in what `hyprctl layers` printed (plain or
+# -j): the island and the rail are both listed.
+e2e_shell_layers_listed() { # e2e_shell_layers_listed LAYERS: 0 when both are
+    grep -qE 'namespace"?: *"?simurvan-island\b' <<<"$1" && grep -qE 'namespace"?: *"?simurvan-rail\b' <<<"$1"
+}
+
+# ADR 0074: the desktop complete, the cover gone. The cover's layer not
+# being listed is not enough: it is not listed either before its window
+# has drawn its first frame, and on a slow CPU the island and the rail are
+# listed a second and more before that (ISO E2E run 48349861918: the guest
+# said E2E-DESKTOP-SHOWN 4.19 s after the password, the cover went at
+# 5.28 s; its GPU job's gles2 case took the desktop's screen mid-fade).
+# The cover says itself that it has gone: it leaves
+# $XDG_RUNTIME_DIR/simurvan-handoff-done as its windows close
+# (HandoffCover.qml, revealed()), and a shell that finds the mark shows no
+# cover at all.
+e2e_desktop_complete() { # e2e_desktop_complete LAYERS RUNDIR: 0 when the island and the rail are listed, the cover is not, and the cover said it has gone
+    local lay=$1 run=$2
+    e2e_shell_layers_listed "$lay" && ! grep -qE 'namespace"?: *"?simurvan-cover\b' <<<"$lay" &&
+        [[ -e $run/simurvan-handoff-done ]]
+}
+
+e2e_user_layers() { # e2e_user_layers USER: what USER's newest Hyprland lists (hyprctl layers), or 1
+    local user=$1 run sig
     run=/run/user/$(id -u "$user" 2>/dev/null) || return 1
     sig=$(find "$run/hypr" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2)
     [[ -n $sig ]] || return 1
-    lay=$(runuser -u "$user" -- env XDG_RUNTIME_DIR="$run" HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl layers 2>/dev/null) || return 1
-    grep -q 'namespace: simurvan-island' <<<"$lay" && grep -q 'namespace: simurvan-rail' <<<"$lay" &&
-        ! grep -q 'namespace: simurvan-cover' <<<"$lay"
+    runuser -u "$user" -- env XDG_RUNTIME_DIR="$run" HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl layers 2>/dev/null
+}
+
+e2e_desktop_layers() { # e2e_desktop_layers USER: 0 when USER's desktop is complete (e2e_desktop_complete)
+    local user=$1 lay
+    lay=$(e2e_user_layers "$user") || return 1
+    e2e_desktop_complete "$lay" "/run/user/$(id -u "$user" 2>/dev/null)"
 }
 
 e2e_handoff_speed() { # e2e_handoff_speed: the cover's speed line, or nothing
@@ -264,10 +295,44 @@ e2e_handoff_verdict() { # e2e_handoff_verdict TSV LOG: PASS|MEASURE|FAIL line; 1
 # 47506580623, 47508992794, 47513772777: 3.95, 4.15, 3.63 s). The gate is
 # set just above that and lowered as the measured number falls (ADR 0074,
 # "Measured").
+#
+# Per runner CPU class, as the install's budget is (ADR 0051): the VM runs
+# on the host's CPU (-cpu host) and draws in software, so the same tree
+# takes nearly twice as long on one class as on another. ISO E2E runs
+# 48318704876 (AMD EPYC 9V45) and 48349861918 (AMD EPYC 7763), the same
+# installed system (their difference is the live ISO's handover only):
+# 3330 against 5284 ms, every step of the desktop's start 1.76 to 1.89
+# times slower on the 7763 (compositor 1672/3163, shell 1747/3276, island
+# 1747/3276, rail 1713/3209, wallpaper 2565/4505 ms). Each class's gate is
+# ADR 0074's rule applied to that class's first run of this tree: its
+# number plus 25 %, rounded up to 250 ms; lowered with three runs under
+# it, raised only with the run that made it necessary (ADR 0074, amendment
+# "a gate per runner CPU class"). A class not listed, or a run whose CPU
+# was not logged, is held to E2E_ENTER_GATE_MS (4500).
 E2E_ENTER_GATE_MS=${E2E_ENTER_GATE_MS:-4500}
+declare -gA E2E_ENTER_GATES_MS=(
+    ["amd epyc 9v45"]=4250
+    ["amd epyc 7763"]=6750
+)
 
-e2e_login_verdict() { # e2e_login_verdict TSV LOG: PASS|FAIL line; 1 for FAIL
-    local tsv=$1 log=$2 check picture rc ms problems=''
+e2e_enter_gate() { # e2e_enter_gate [TIMINGS]: "MS<TAB>the CPU class it is for", from TIMINGS's cpu row (tests/ci/host-cpu.sh)
+    local timings=${1:-} class='' key
+    [[ -n $timings && -r $timings ]] &&
+        class=$(awk -F'\t' '$1 == "cpu" { print $2; exit }' "$timings" 2>/dev/null)
+    class=$(sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' <<<"$class")
+    key=${class,,}
+    if [[ -n $key && -n ${E2E_ENTER_GATES_MS[$key]:-} ]]; then
+        printf '%s\t%s\n' "${E2E_ENTER_GATES_MS[$key]}" "$class"
+    elif [[ -n $key ]]; then
+        printf '%s\t%s\n' "$E2E_ENTER_GATE_MS" "$class, a class with no gate of its own"
+    else
+        printf '%s\t%s\n' "$E2E_ENTER_GATE_MS" "any CPU class (none logged)"
+    fi
+}
+
+e2e_login_verdict() { # e2e_login_verdict TSV LOG [TIMINGS]: PASS|FAIL line; 1 for FAIL. TIMINGS: the run's timings.tsv, whose cpu row picks the gate
+    local tsv=$1 log=$2 timings=${3:-} check picture rc ms problems='' gate gate_for
+    IFS=$'\t' read -r gate gate_for < <(e2e_enter_gate "$timings")
     check=${HANDOFF_CHECK:-$(dirname -- "${BASH_SOURCE[0]}")/check_handoff.py}
     if [[ ! -s $tsv ]]; then
         picture="not watched (no $(basename -- "$tsv"))"
@@ -280,13 +345,13 @@ e2e_login_verdict() { # e2e_login_verdict TSV LOG: PASS|FAIL line; 1 for FAIL
     ms=$(grep -aoE 'E2E-TIME enter-to-desktop [0-9]+' "$log" 2>/dev/null | tail -n 1 | grep -oE '[0-9]+$')
     if [[ -z $ms ]]; then
         problems+=" the guest never said how long Return to the desktop took (no E2E-TIME enter-to-desktop);"
-    elif ((ms > E2E_ENTER_GATE_MS)); then
-        problems+=" Return to the desktop took $ms ms, over the gate of $E2E_ENTER_GATE_MS ms;"
+    elif ((ms > gate)); then
+        problems+=" Return to the desktop took $ms ms, over the gate of $gate ms ($gate_for);"
     fi
     if [[ -n $problems ]]; then
         echo "FAIL boot 1's login is not one fast picture (ADR 0074):$problems"
         return 1
     fi
-    echo "PASS boot 1's login: one picture from Return to the desktop in $ms ms (gate $E2E_ENTER_GATE_MS ms; ADR 0074): $picture"
+    echo "PASS boot 1's login: one picture from Return to the desktop in $ms ms (gate $gate ms, $gate_for; ADR 0074): $picture"
     return 0
 }
