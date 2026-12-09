@@ -492,6 +492,23 @@ done
 check "no place for a lock or an eye in the layout" bash -c '! grep -qE "lockX|eyeX|iconY" "$1" "$2"' _ "$ROOT/shell/greeter/Zafaran.js" "$ROOT/shell/greeter/Hairline.qml"
 check "nothing to click on the field" bash -c '! grep -q "MouseArea" "$1"' _ "$ROOT/shell/greeter/Hairline.qml"
 check "Tab still shows the password and hides it again" grep -qF 'field.revealed = !field.revealed;' "$ROOT/shell/greeter/Hairline.qml"
+# ADR 0077: the entrance. Light drawn along the bird's own lines over the
+# boot screen's picture, the wings settle, then the breath; the login
+# screen's bird only, never the cover's.
+SQ=$ROOT/shell/greeter/Simurgh.qml
+check "0077: the login screen's bird enters" grep -qF 'entrance: true' "$GQ"
+check "0077: the desktop's cover's bird does not" bash -c '! grep -qF "entrance:" "$1"' _ "$ROOT/shell/greeter/HandoffCover.qml"
+check "0077: its light is one image per band of the bird's lines (art/trace-00..15.png, pinned)" bash -c 'for i in $(seq -w 0 15); do f=shell/greeter/art/trace-$i.png; [ -s "$1/$f" ] && grep -qF "  $f" "$1/packaging/art/boot-art.sha256" || exit 1; done' _ "$ROOT"
+check "0077: drawn by make-boot-art.py from the bird's own shape" bash -c 'grep -qF "def trace_turns(alpha" "$1" && grep -qF "trace_art(bird[\"simurgh.png\"])" "$1"' _ "$ART"
+# HARD RULE (Saman, 2026-12-10): the entrance costs the login nothing. The
+# field takes keys from the first frame: nothing that opens it or gives it
+# the keyboard waits for the entrance; Return ends the entrance in that
+# frame (the phase leaves idle, breathing goes false, stopEntrance).
+check "0077: input accepted during the entrance (the field never waits for it)" bash -c '! grep -qiE "entr(ance|ing)|front" "$1" && grep -qF "open: root.phase === \"idle\" && root.user !== null" "$2" && grep -qF "focus: win.primary" "$2"' _ "$ROOT/shell/greeter/Hairline.qml" "$GQ"
+check "0077: Return ends the entrance at once" bash -c 'grep -qF "onBreathingChanged: if (!breathing) stopEntrance()" "$1" && sed -n "/function stopEntrance() {/,/^    }/p" "$1" | grep -qF "front = -1;" && ! grep -qE "Behavior on (front|fold)" "$1"' _ "$SQ"
+check "0077: the entrance loads off the first frame's way, and starts once every band is ready" bash -c 'grep -qF "asynchronous: true" "$1" && grep -qF "++trace.ready === bird.traceBands" "$1"' _ "$SQ"
+check "0077: reduced motion is static (no band, no entrance)" bash -c 'grep -qF "model: bird.entrance && !bird.still ? bird.traceBands : 0" "$1" && grep -qF "visible: bird.front > -1" "$1"' _ "$SQ"
+check "0077: no breath while it enters, so the breath starts from rest" grep -qF 'running: !bird.still && bird.breathing && !bird.held && !bird.entering' "$SQ"
 check "the bird and the field on one screen only" bash -c '[ "$(grep -c "visible: win.primary" "$1")" -eq 2 ]' _ "$GQ"
 check "that screen is the one at the top left, not the first listed" grep -qF 's.x < best.x || (s.x === best.x && s.y < best.y)' "$GQ"
 # ADR 0074: from Return to the desktop, one picture, as fast as greetd goes.

@@ -358,6 +358,82 @@ def field_art() -> dict:
     }
 
 
+# The login screen's entrance (ADR 0077): light drawn along the Simurgh's
+# own lines, from its beak through its body to the tips of its wings and
+# its tail, over the bird the boot screen left on the screen. Each pixel's
+# turn is its distance from the beak walked inside the bird (a geodesic,
+# not a straight line), so the light follows each feather to its end the
+# way a pen would. The light is cut in TRACE_BANDS images, each lit where
+# the turn is near its own (a triangle: the bands sum to the whole bird),
+# at half the bird's size (light needs no fine edge); Simurgh.qml fades
+# each in and out as the front passes, so the sum is one front moving
+# smoothly, with only images and opacity (any GPU, and software too).
+TRACE_BANDS = 16
+TRACE_SCALE = 2
+TRACE_GAP = 4
+# The front's light: gilt brought towards white, so it reads as light on
+# the saffron bird and not as another gold.
+TRACE_LIGHT = (0xFF, 0xF3, 0xD6)
+
+
+def trace_turns(alpha: Image.Image) -> list:
+    """Each inside pixel's turn, 0 at the beak (the bird's rightmost point)
+    to 1 at the farthest tip; None outside the bird. The bird is drawn in
+    separate strokes (each wing, each plume of the tail), so the walk may
+    cross the night between them at TRACE_GAP times the cost: the light
+    leaps to the nearest next stroke and runs along it."""
+    import heapq
+
+    w, h = alpha.size
+    px = alpha.load()
+    inside = [[px[x, y] > 32 for x in range(w)] for y in range(h)]
+    seed = max(((x, y) for y in range(h) for x in range(w) if inside[y][x]), key=lambda p: (p[0], -p[1]))
+    dist = [[None] * w for _ in range(h)]
+    dist[seed[1]][seed[0]] = 0.0
+    todo = [(0.0, seed)]
+    steps = [(dx, dy, (dx * dx + dy * dy) ** 0.5) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
+    while todo:
+        d, (x, y) = heapq.heappop(todo)
+        if d > dist[y][x]:
+            continue
+        for dx, dy, c in steps:
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < w and 0 <= ny < h:
+                nd = d + (c if inside[ny][nx] else c * TRACE_GAP)
+                if dist[ny][nx] is None or nd < dist[ny][nx]:
+                    dist[ny][nx] = nd
+                    heapq.heappush(todo, (nd, (nx, ny)))
+    far = max(dist[y][x] for y in range(h) for x in range(w) if inside[y][x]) or 1.0
+    return [[dist[y][x] / far if inside[y][x] else None for x in range(w)] for y in range(h)]
+
+
+def trace_art(bird: Image.Image) -> dict:
+    """The entrance's bands, trace-00.png .. trace-15.png (TRACE_LIGHT, half the
+    bird's size): band i lit where a pixel's turn is near i / (bands - 1)."""
+    small = bird.getchannel("A").resize((bird.width // TRACE_SCALE, bird.height // TRACE_SCALE), Image.LANCZOS)
+    turns = trace_turns(small)
+    spacing = 1 / (TRACE_BANDS - 1)
+    src = small.load()
+    out = {}
+    for i in range(TRACE_BANDS):
+        centre = i * spacing
+        alpha = Image.new("L", small.size, 0)
+        a = alpha.load()
+        for y in range(small.height):
+            row = turns[y]
+            for x in range(small.width):
+                t = row[x]
+                if t is None:
+                    continue
+                lit = 1 - abs(t - centre) / spacing
+                if lit > 0:
+                    a[x, y] = round(src[x, y] * lit)
+        img = Image.new("RGBA", small.size, TRACE_LIGHT + (0,))
+        img.putalpha(alpha)
+        out[f"trace-{i:02d}.png"] = img
+    return out
+
+
 def greeter(svg: Path, bird: dict, out: Path) -> None:
     """The login screen's images (shell/greeter/art, ADR 0072): the boot
     screen's mote, byte for byte, the bird and its gilt as SVG (what the login
@@ -377,6 +453,8 @@ def greeter(svg: Path, bird: dict, out: Path) -> None:
     halo.putalpha(soft)
     halo.save(out / "halo-hd.png", optimize=True)
     for name, img in field_art().items():
+        img.save(out / name, optimize=True)
+    for name, img in trace_art(bird["simurgh.png"]).items():
         img.save(out / name, optimize=True)
 
 

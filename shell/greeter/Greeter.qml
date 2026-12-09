@@ -298,6 +298,7 @@ Scope {
                     motion: root.motion
                     breathing: root.phase === "idle"
                     held: root.phase === "launching"
+                    entrance: true
                 }
 
                 Hairline {
