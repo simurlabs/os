@@ -44,4 +44,39 @@ Singleton {
         root.page = "";
         root.switcher = !root.switcher;
     }
+
+    // ADR 0074: the steps of the desktop's start the shell has seen
+    // (Handoff.js), each with when it was seen (ms since the epoch). The
+    // desktop's cover (greeter/HandoffCover.qml) fills its line with them
+    // and leaves once every one is seen. A step of every screen (the
+    // wallpaper, the island, the rail) is seen when each screen has it.
+    property var handoffSeen: ({})
+    property var handoffAt: ({})
+    property var handoffScreens: ({})
+    function handoffStep(step) {
+        if (root.handoffSeen[step])
+            return;
+        const seen = Object.assign({}, root.handoffSeen);
+        const at = Object.assign({}, root.handoffAt);
+        seen[step] = true;
+        at[step] = Date.now();
+        root.handoffAt = at;
+        root.handoffSeen = seen;
+    }
+    function handoffScreen(step) {
+        const n = Object.assign({}, root.handoffScreens);
+        n[step] = (n[step] || 0) + 1;
+        root.handoffScreens = n;
+        if (n[step] >= Quickshell.screens.length)
+            handoffStep(step);
+    }
+    // Log out (the power page): the cover comes back over the desktop, and
+    // once it covers every screen, Hyprland exits leaving it on the screen
+    // for the login screen (HandoffCover.qml).
+    property bool leaving: false
+    function logout() {
+        root.page = "";
+        root.switcher = false;
+        root.leaving = true;
+    }
 }

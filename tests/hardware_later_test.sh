@@ -405,6 +405,8 @@ unit_ok() { # unit_ok FILE
             Service:ExecStartPre | Service:Restart | Service:RestartSec | Service:UtmpIdentifier | Service:StandardInput | \
                 Service:TTYPath | Service:TTYReset | Service:TTYVHangup | Service:TTYVTDisallocate | Service:IgnoreSIGPIPE | \
                 Service:SendSIGHUP) ;;
+            # The login prewarm (ADR 0074): at idle CPU priority (systemd.exec).
+            Service:CPUSchedulingPolicy) ;;
             Install:WantedBy | Timer:OnBootSec | Timer:OnUnitInactiveSec | Timer:AccuracySec) ;;
             *) echo "$f:$n: $key is not a key Simurvan's units use in [$sec]"; return 1 ;;
         esac

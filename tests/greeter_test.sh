@@ -37,6 +37,8 @@ case ${HYPR_MODE:-draws} in
         touch "$WORK/drawn"
         sleep 0.7
         [[ -n ${HYPR_GREETER_FAILS:-} ]] && echo 1 >"$SIMURVAN_GREETER_STATE/failed"
+        # ADR 0074: a login; Quickshell ends with its compositor.
+        [[ -n ${HYPR_LAUNCHED:-} ]] && touch "$SIMURVAN_GREETER_STATE/launched"
         exit "${HYPR_RC:-0}"
         ;;
     nothing)
@@ -99,6 +101,8 @@ S
 # client-env and login-fallback from the checkout (installed 755; 644 here).
 printf '#!/bin/sh\nexec bash %q "$@"\n' "$CLIENT_ENV" >"$bin/client-env"
 printf '#!/bin/sh\nexec bash %q "$@"\n' "$ROOT/system/usr/share/simurvan/bin/login-fallback" >"$bin/login-fallback"
+printf '#!/bin/sh\nexec bash %q "$@"\n' "$ROOT/system/usr/share/simurvan/bin/leave-frame" >"$bin/leave-frame"
+echo 'quiet splash' >"$work/cmdline"
 chmod +x "$bin"/*
 
 run() { # run [VAR=value...]: the launcher with the stand-ins
@@ -107,6 +111,7 @@ run() { # run [VAR=value...]: the launcher with the stand-ins
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" XDG_RUNTIME_DIR="$work/run" HOME=/ \
         SIMURVAN_SYS="$work/sys" SIMURVAN_GREETER_LIB="$work/lib" SIMURVAN_JOURNAL=journal \
         SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" SIMURVAN_LOGIN_FALLBACK_CMD="$bin/login-fallback" \
+        SIMURVAN_LEAVE_FRAME_CMD="$bin/leave-frame" SIMURVAN_CMDLINE="$work/cmdline" \
         SIMURVAN_LOGIN_RUN="$work/login" SIMURVAN_E2E_DIR="$work/e2e" SIMURVAN_GREETER_WAIT=2 SIMURVAN_GREETER_CARD_WAIT=1 "$@" bash "$GREETER" \
         >"$work/stdout" 2>"$work/stderr"
 }
@@ -141,6 +146,21 @@ check "and its caches under it" test -d "$work/run/simurvan-greeter/home/.cache"
 check "nothing remembered" test ! -e "$work/lib/drew-nothing" -a ! -e "$work/lib/software"
 state() { [[ $(tr '\t\n' '= ' <"$work/login/state" 2>/dev/null) == "$1" ]]; }
 check "this boot's login is recorded: graphical (ADR 0050)" state "login=graphical gpu=virtio-pci 0x1af4:0x1050 "
+run
+# ADR 0074: the greeter's Hyprland leaves its last frame (bin/leave-frame).
+check "0074: its Hyprland is asked to leave its last frame" in_env SIMURVAN_LEAVE_FRAME=1
+run HYPR_LAUNCHED=1 HYPR_GREETER_FAILS=1 HYPR_RC=0
+check "0074: after a login, Quickshell ending with its compositor is no failure" test $? -eq 0
+check "0074: ... and no text login" no_text_login
+echo 'quiet splash simurvan.handoff=off' >"$work/cmdline"
+run
+check "0074: simurvan.handoff=off: Hyprland exits as upstream's" no_env SIMURVAN_LEAVE_FRAME
+check "0074: ... and the journal says why" grep -q "simurvan.handoff=off" "$work/journal"
+echo 'quiet splash' >"$work/cmdline"
+gpu nvidia 0x10de 0x2484
+run
+check "0074: NVIDIA: Hyprland exits as upstream's" no_env SIMURVAN_LEAVE_FRAME
+gpu virtio-pci 0x1af4 0x1050
 
 # VMware's GPU (vmwgfx): the greeter draws in software, Hyprland does not.
 gpu vmwgfx 0x15ad 0x0405
@@ -367,6 +387,7 @@ check "the login screen's night is the boot screen's" test "$(zcol night | tr A-
 check "its saffron is the bird's (make-boot-art.py)" grep -q "^SAFFRON = (0x$(zcol saffron | cut -c1-2), 0x$(zcol saffron | cut -c3-4), 0x$(zcol saffron | cut -c5-6))" "$ART"
 check "its gilt is the bird's light (make-boot-art.py)" grep -q "^GILT = (0x$(zcol gilt | cut -c1-2), 0x$(zcol gilt | cut -c3-4), 0x$(zcol gilt | cut -c5-6))" "$ART"
 check "its ember is the ember hairline's (make-boot-art.py)" grep -q "^EMBER = (0x$(zcol ember | cut -c1-2), 0x$(zcol ember | cut -c3-4), 0x$(zcol ember | cut -c5-6))" "$ART"
+check "0074: the desktop's compositor shows the same night (simurvan theme render hyprland)" grep -qx "pub const COMPOSITOR_NIGHT: &str = \"$(zcol night)\";" "$ROOT/crates/simurvan-theme/src/render.rs"
 check "the E2E's night is the same" grep -qx "NIGHT = ($((16#${night:0:2})), $((16#${night:2:2})), $((16#${night:4:2})))  # ADR 0040, 0070: the console's colour 0, the greeter's background" "$ROOT/tests/e2e/check_handoff.py"
 check "the screen is the night, the Simurgh and its field" bash -c 'grep -qF "color: Z.night" "$1" && grep -q "^ *Simurgh {" "$1" && grep -q "^ *Hairline {" "$1"' _ "$GQ"
 for gone in SystemClock hostname 'Libron' 'Repeater {' poweroff reboot 'qs.components'; do
@@ -374,11 +395,63 @@ for gone in SystemClock hostname 'Libron' 'Repeater {' poweroff reboot 'qs.compo
 done
 check "the bird and the field on one screen only" bash -c '[ "$(grep -c "visible: win.primary" "$1")" -eq 2 ]' _ "$GQ"
 check "that screen is the one at the top left, not the first listed" grep -qF 's.x < best.x || (s.x === best.x && s.y < best.y)' "$GQ"
-check "a good password ends on the desktop's background, never black" bash -c 'grep -qF "color: Theme.base" "$1" && grep -qF "opacity: root.phase === \"launching\" ? 1 : 0" "$1"' _ "$GQ"
-check "greetd gets the session only after the light has spread" grep -qF 'interval: Math.max(1, root.motion * 6)' "$GQ"
+# ADR 0074: from Return to the desktop, one picture, as fast as greetd goes.
+HL=$ROOT/shell/greeter/Hairline.qml
+COVER=$ROOT/shell/greeter/HandoffCover.qml
+check "0074: no light spreads into the theme's base any more" bash -c '! grep -qF "Theme.base" "$1"' _ "$GQ"
+check "0074: from Return on the field is the progress line" grep -qF 'readonly property bool going: phase === "auth" || phase === "launching"' "$HL"
+check "0074: the line is the track at rest, filled by progress" bash -c 'grep -qF "H.trackWidth(field.layout)" "$1" && grep -qF "width: Math.round(line.width * field.progress)" "$1"' _ "$HL"
+check "0074: the feathers, the lock and the eye go with the field" bash -c 'grep -qF "opacity: field.going ? 0 : 1" "$1" && [ "$(grep -c "opacity: field.going ? 0 : 0.9" "$1")" -eq 2 ]' _ "$HL"
+check "0074: the bird holds still and gilt, as the cover draws it" bash -c 'grep -qF "held: root.phase === \"launching\"" "$1" && grep -qF "held: true" "$2" && ! grep -q "rising" "$3"' _ "$GQ" "$COVER" "$ROOT/shell/greeter/Simurgh.qml"
+check "0074: greetd gets the session at once, with when Return was pressed" grep -qF 'interval: 1
+        onTriggered: Greetd.launch(["/usr/share/simurvan/bin/session"], ["SIMURVAN_ENTER_AT=" + Math.round(root.enterAt)], false)' "$GQ"
+check "0074: Quickshell does not quit by itself (its window stays mapped)" grep -qF '], false)' "$GQ"
+check "0074: once greetd took it, the greeter marks the login and its Hyprland exits" bash -c 'grep -qF "function onLaunched() {" "$1" && grep -qF "touch \\\"\$SIMURVAN_GREETER_STATE/launched\\\"; exec hyprctl dispatch '"'"'hl.dsp.exit()'"'"'" "$1"' _ "$GQ"
+check "0074: Return is when the clock starts" grep -qF 'enterAt = Date.now();' "$GQ"
+check "0074: a wrong password empties the line again" bash -c 'grep -A6 "function fail(text)" "$1" | grep -qF "progress = 0;"' _ "$GQ"
+LUA=$ROOT/system/usr/share/simurvan/greeter/hyprland.lua
+check "0074: Quickshell ending after a login is no failure (hyprland.lua)" grep -qF '[ -e \"$SIMURVAN_GREETER_STATE/launched\" ] || echo' "$LUA"
+check "0074: nor for bin/greeter, which clears the mark at its start" bash -c 'grep -qF "rm -f -- \"\$run/failed\" \"\$run/instance\" \"\$run/launched\"" "$1" && grep -A3 "^rc=\$?" "$1" | grep -qF "if [[ -e \$run/launched ]]; then"' _ "$ROOT/system/usr/share/simurvan/bin/greeter"
 check "the field: Tab shows and hides the password" grep -qF 'if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {' "$ROOT/shell/greeter/Hairline.qml"
 check "the field never shows the password but when asked" grep -qF 'echoMode: field.revealed ? TextInput.Normal : TextInput.Password' "$ROOT/shell/greeter/Hairline.qml"
 check "reduced motion stills the bird" grep -qF 'readonly property bool still: motion === 0' "$ROOT/shell/greeter/Simurgh.qml"
+
+# ADR 0074: bin/leave-frame, on fake machines.
+LF=$ROOT/system/usr/share/simurvan/bin/leave-frame
+lw=$(mktemp -d)
+lf() { SIMURVAN_SYS=$lw/sys SIMURVAN_CMDLINE=$lw/cmdline bash "$LF" "$@"; }
+lgpu() { rm -rf -- "$lw/sys"; mkdir -p "$lw/sys/class/drm/card0/device" "$lw/sys/bus/pci/drivers/$1"; ln -s "$lw/sys/bus/pci/drivers/$1" "$lw/sys/class/drm/card0/device/driver"; }
+echo 'quiet splash' >"$lw/cmdline"
+lgpu virtio-pci
+check "0074 leave-frame: an ordinary GPU leaves its frame" lf
+check "0074 leave-frame: ... and says yes" test "$(lf --why)" = yes
+lgpu i915
+check "0074 leave-frame: Intel leaves its frame" lf
+lgpu nvidia
+check "0074 leave-frame: NVIDIA's driver does not" bash -c '! "$@"' _ env SIMURVAN_SYS="$lw/sys" SIMURVAN_CMDLINE="$lw/cmdline" bash "$LF"
+check "0074 leave-frame: ... and says why" test "$(lf --why)" = "no: a display is on NVIDIA's driver"
+lgpu virtio-pci
+echo 'quiet simurvan.handoff=off splash' >"$lw/cmdline"
+check "0074 leave-frame: simurvan.handoff=off turns it off" test "$(lf --why)" = "no: simurvan.handoff=off on the kernel command line"
+check "0074 leave-frame: an unknown word is a usage error" bash -c '"$@"; [ $? -eq 2 ]' _ env SIMURVAN_SYS="$lw/sys" SIMURVAN_CMDLINE="$lw/cmdline" bash "$LF" --nope
+rm -rf -- "$lw"
+# ADR 0074: bin/login-prewarm reads the desktop's first files, bounded.
+PW=$ROOT/system/usr/share/simurvan/bin/login-prewarm
+pw=$(mktemp -d)
+mkdir -p "$pw/usr/bin" "$pw/usr/share/simurvan/shell/bar" "$pw/usr/share/simurvan/hypr"
+printf 'mako' >"$pw/usr/bin/mako"
+head -c 3145728 /dev/zero >"$pw/usr/share/simurvan/shell/bar/Island.qml"
+printf 'x' >"$pw/usr/share/simurvan/hypr/look.lua"
+list=$(SIMURVAN_ROOT=$pw bash "$PW" --list)
+check "0074 prewarm: the desktop's programs and the shell" bash -c 'grep -qx "$2/usr/bin/mako" <<<"$1" && grep -qx "$2/usr/share/simurvan/shell/bar/Island.qml" <<<"$1" && grep -qx "$2/usr/share/simurvan/hypr/look.lua" <<<"$1"' _ "$list" "$pw"
+check "0074 prewarm: each file once" test "$(sort <<<"$list" | uniq -d | wc -l)" -eq 0
+check "0074 prewarm: reads them and says how much" test "$(SIMURVAN_ROOT=$pw bash "$PW")" = "login prewarm: 3 MiB read into the page cache"
+check "0074 prewarm: never past its bound" test "$(SIMURVAN_ROOT=$pw SIMURVAN_PREWARM_MAX_MIB=1 bash "$PW")" = "login prewarm: 0 MiB read into the page cache"
+check "0074 prewarm: at idle priority, wanted by greetd" bash -c 'grep -qx "IOSchedulingClass=idle" "$1" && grep -qx "CPUSchedulingPolicy=idle" "$1" && grep -qx "Wants=simurvan-login-prewarm.service" "$2"' _ "$ROOT/system/usr/lib/systemd/system/simurvan-login-prewarm.service" "$ROOT/system/usr/lib/systemd/system/greetd.service.d/simurvan.conf"
+rm -rf -- "$pw"
+# ADR 0074: the session asks for the cover and for its frame to be left.
+check "0074: bin/session asks the shell for its cover" grep -qx 'export SIMURVAN_HANDOFF=1' "$ROOT/system/usr/share/simurvan/bin/session"
+check "0074: and its Hyprland to leave its frame, where leave-frame says so" grep -qF 'if "${SIMURVAN_LEAVE_FRAME_CMD:-/usr/share/simurvan/bin/leave-frame}"; then' "$ROOT/system/usr/share/simurvan/bin/session"
 
 echo "$PASS passed, $FAIL failed"
 ((FAIL == 0))

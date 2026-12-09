@@ -170,6 +170,10 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/lib/systemd/system/simurvan-text-login.service /usr/lib/systemd/system/simurvan-login-watch.service \
     /usr/lib/systemd/system/simurvan-display-fallback.service \
     /usr/share/simurvan/bin/login-fallback \
+    /usr/share/simurvan/bin/leave-frame /usr/share/simurvan/bin/login-prewarm \
+    /usr/lib/systemd/system/simurvan-login-prewarm.service \
+    /usr/share/simurvan/shell/greeter/Handoff.js /usr/share/simurvan/shell/greeter/HandoffCover.qml \
+    /usr/share/simurvan/shell/bar/Wallpaper.qml \
     /usr/share/simurvan/bin/setup-user /usr/share/simurvan/bin/firstboot \
     /usr/share/simurvan/hypr/simurvan.lua /usr/share/simurvan/shell/shell.qml \
     /usr/share/simurvan/themes/chini.json /usr/share/simurvan/themes/lajvard.json \

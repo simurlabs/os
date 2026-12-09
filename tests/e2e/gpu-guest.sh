@@ -191,10 +191,11 @@ U() { # U CMD...: as saman in the session
     runuser -u saman -- env XDG_RUNTIME_DIR="$urun" HYPRLAND_INSTANCE_SIGNATURE="$sig" \
         DBUS_SESSION_BUS_ADDRESS="unix:path=$urun/bus" HOME=/home/saman "$@"
 }
-shell_drawn() {
+shell_drawn() { # the island and the rail, and the desktop's cover gone (ADR 0074)
     local l
     l=$(U hyprctl -j layers 2>/dev/null)
-    grep -qE '"namespace": *"simurvan-island"' <<<"$l" && grep -qE '"namespace": *"simurvan-rail"' <<<"$l"
+    grep -qE '"namespace": *"simurvan-island"' <<<"$l" && grep -qE '"namespace": *"simurvan-rail"' <<<"$l" &&
+        ! grep -qE '"namespace": *"simurvan-cover"' <<<"$l"
 }
 logged_in() { [[ -n $(user_hypr) && -n $(user_qs) ]]; }
 nautilus_pid() { U hyprctl -j clients 2>/dev/null | jq -r '.[] | select(.class == "org.gnome.Nautilus") | .pid' | head -n1; }

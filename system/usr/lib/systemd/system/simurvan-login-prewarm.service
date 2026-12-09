@@ -1,0 +1,14 @@
+# ADR 0074 (speed): while the login screen waits for a password, the files
+# the desktop's start reads first are read into the page cache
+# (/usr/share/simurvan/bin/login-prewarm), at idle I/O and CPU priority so
+# the login screen never waits on it. greetd wants it; once a boot.
+[Unit]
+Description=Simurvan login prewarm: the desktop's first reads, before the password
+After=greetd.service
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+ExecStart=/usr/share/simurvan/bin/login-prewarm

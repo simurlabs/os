@@ -7,6 +7,7 @@ import Quickshell.Io
 import qs.services
 import qs.bar
 import qs.panels
+import qs.greeter
 
 // Simurvan shell: the Project Rail, the Context Island and the panels.
 // Installed read-only at /usr/share/simurvan/shell, one directory per
@@ -37,6 +38,13 @@ ShellRoot {
         onLoaded: shellRoot.drawNothing = true
     }
 
+    // ADR 0074: the wallpaper, then the island and the rail, all made at
+    // once under the desktop's cover (greeter/HandoffCover.qml), which
+    // fades to them together when every one is on every screen.
+    Variants {
+        model: Quickshell.screens
+        Wallpaper {}
+    }
     Variants {
         model: shellRoot.drawNothing ? [] : Quickshell.screens
         Island {}
@@ -49,6 +57,7 @@ ShellRoot {
         model: Quickshell.screens
         Panel {}
     }
+    HandoffCover {}
 
     IpcHandler {
         target: "shell"

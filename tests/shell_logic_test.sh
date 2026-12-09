@@ -145,5 +145,42 @@ ok("0072: the text login a second prompt needs is shown", failureWords("This acc
 ')
 check "0072: Greeter.qml lays the screen out with Zafaran.js" bash -c 'grep -qF "import \"Zafaran.js\" as Z" "$1" && grep -qF "Z.layout(width, height)" "$1" && grep -qF "Z.failureWords(root.message)" "$1"' _ "$GREETER"
 
+# ---- ADR 0074: from Return to the desktop, one line filled by what happened
+H=$ROOT/shell/greeter/Handoff.js
+tally < <(js "$H" '
+const all = {}; for (const s of steps) all[s.name] = true;
+const sum = steps.reduce((a, s) => a + s.weight, 0);
+ok("0074: the steps weigh one in all", Math.abs(sum - 1) < 1e-9);
+ok("0074: nothing seen, an empty line", progress({}) === 0 && progress(null) === 0);
+ok("0074: every step seen, a full line", progress(all) === 1 && complete(all));
+ok("0074: one step short is not complete", (() => { const s = Object.assign({}, all); delete s.rail; return !complete(s) && progress(s) < 1; })());
+ok("0074: a name that is no step counts nothing", progress({ nonsense: true }) === 0);
+ok("0074: the login screen sees the first steps, in that order",
+   greeterSteps.join() === "accepted,launched" && steps[0].name === "accepted" && steps[1].name === "launched");
+ok("0074: the greeter hands on less than a fifth: the start of the desktop is the rest",
+   progress({ accepted: true, launched: true }) > 0 && progress({ accepted: true, launched: true }) < 0.2);
+ok("0074: the line never shrinks, whatever order the steps come in",
+   shown(0.6, { accepted: true }) === 0.6 && shown(0.1, { accepted: true, launched: true }) === progress({ accepted: true, launched: true }));
+ok("0074: the desktop is complete only with its wallpaper, island and rail",
+   ["wallpaper", "island", "rail", "compositor", "shell", "theme"].every(n => steps.some(s => s.name === n)));
+ok("0074: the track is the hairline at rest", trackWidth({ lineRest: 120.7 }) === 120);
+ok("0074: the cross-fade is 250 ms, none when motion is reduced", fadeDuration(160) === 250 && fadeDuration(0) === 0);
+ok("0074: the fill follows quickly, at once when motion is reduced", fillDuration(160) > 0 && fillDuration(160) <= 300 && fillDuration(0) === 0);
+ok("0074: a cover never waits more than 8 s", coverLimit === 8000);
+')
+C2=$ROOT/shell/greeter/HandoffCover.qml
+check "0074: the cover fills from Handoff.js and leaves when complete" bash -c 'grep -qF "progress = H.shown(progress, seen)" "$1" && grep -qF "H.complete(seen)" "$1"' _ "$C2"
+check "0074: the cover only in a session greetd started, once" bash -c 'grep -qF "Quickshell.env(\"SIMURVAN_HANDOFF\") === \"1\"" "$1" && grep -qF "/simurvan-handoff-done" "$1"' _ "$C2"
+check "0074: one cover layer, at the top, taking no input" bash -c 'grep -qF "WlrLayershell.namespace: \"simurvan-cover\"" "$1" && grep -qF "WlrLayer.Overlay" "$1" && grep -qF "mask: Region {}" "$1" && grep -qF "WlrKeyboardFocus.None" "$1"' _ "$C2"
+check "0074: one monotonic fade, from 1 to 0" bash -c 'grep -A4 "id: fadeOut" "$1" | grep -qF "from: 1" && grep -A5 "id: fadeOut" "$1" | grep -qF "to: 0"' _ "$C2"
+check "0074: it logs the speed line when the desktop is on the screen" bash -c 'grep -qF "\"SIMURVAN-HANDOFF enter-to-desktop=\"" "$1" && grep -qF "\"systemd-cat\", \"-t\", \"simurvan-handoff\"" "$1" && grep -qF "onFinished: root.revealed()" "$1"' _ "$C2"
+check "0074: logout fades the cover in, then Hyprland exits" bash -c 'grep -A9 "id: fadeIn" "$1" | grep -qF "onFinished: leave.running = true" && grep -qF "command: [\"hyprctl\", \"dispatch\", \"hl.dsp.exit()\"]" "$1"' _ "$C2"
+check "0074: the power page logs out through the cover" grep -qF 'Ui.logout();' "$ROOT/shell/panels/pages/PowerPage.qml"
+check "0074: the shell starts the wallpaper and the cover" bash -c 'grep -qF "Wallpaper {}" "$1" && grep -qF "HandoffCover {}" "$1"' _ "$ROOT/shell/shell.qml"
+check "0074: the wallpaper, the island and the rail each say they are up" bash -c 'grep -qF "Ui.handoffScreen(\"wallpaper\")" "$1" && grep -qF "Ui.handoffScreen(\"island\")" "$2" && grep -qF "Ui.handoffScreen(\"rail\")" "$3"' _ "$ROOT/shell/bar/Wallpaper.qml" "$ROOT/shell/bar/Island.qml" "$ROOT/shell/bar/Rail.qml"
+check "0074: the wallpaper is the theme's base, under everything" bash -c 'grep -qF "color: Theme.ready ? Theme.base : \"transparent\"" "$1" && grep -qF "WlrLayer.Background" "$1" && grep -qF "\"simurvan-wallpaper\"" "$1"' _ "$ROOT/shell/bar/Wallpaper.qml"
+
+check "0074: Hyprland never animates the cover or the wallpaper (the cover fades by itself)" bash -c 'grep -qxF "hl.layer_rule({ name = \"simurvan-cover\", match = { namespace = \"^simurvan-cover\$\" }, no_anim = true })" "$1" && grep -qF "namespace = \"^simurvan-wallpaper\$\" }, no_anim = true" "$1"' _ "$ROOT/system/usr/share/simurvan/hypr/look.lua"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

@@ -17,7 +17,15 @@
 #                            console.
 #   e2e_desktop_layers USER  0 once USER's newest Hyprland lists both of
 #                            the shell's layers (simurvan-island,
-#                            simurvan-rail): the desktop is on the screen.
+#                            simurvan-rail) and no longer the cover
+#                            (simurvan-cover, ADR 0074): the desktop is on
+#                            the screen, complete.
+#
+#   e2e_handoff_speed        ADR 0074: the desktop's cover's speed line
+#                            (journalctl -t simurvan-handoff), waited for
+#                            up to 10 s: "SIMURVAN-HANDOFF enter-to-desktop=MS
+#                            steps=..." or nothing. The guests say its time
+#                            as "E2E-TIME enter-to-desktop MS".
 #
 # Runner (iso-x86_64.sh, dualboot-x86_64.sh), after the VM stopped:
 #   e2e_handoff_verdict TSV LOG
@@ -27,6 +35,18 @@
 #                            and the screen still showed a console frame:
 #                            until then a frame not held is a measurement
 #                            (exit 0), never a red check (ADR 0048).
+#
+#   e2e_login_verdict TSV LOG
+#                            ADR 0074: the verdict on boot 1's login, one
+#                            line that starts PASS or FAIL (exit 1): the
+#                            screens from the password to the desktop are
+#                            one picture (check_handoff.py --login: none
+#                            darker than the login screen's background, a
+#                            monotonic cross-fade), and the guest's own
+#                            time from Return to the desktop's first
+#                            complete frame (E2E-TIME enter-to-desktop) is
+#                            at most E2E_ENTER_GATE_MS (4500). Always a
+#                            check, never a measurement.
 #
 # The hops (ADR 0041's decisions 1 to 4), each a fact the installed system
 # either carries or not:
@@ -44,8 +64,11 @@
 #   adopt        Hyprland adopts a lit display: aquamarine knows
 #                SIMURVAN_ADOPT_FRAME and both the greeter and the session
 #                set it
-#   leave        the greeter's Hyprland leaves its last frame as it exits:
-#                aquamarine carries CLOSEFB too
+#   leave        the greeter's Hyprland leaves its last frame as it exits
+#                (ADR 0074): Simurvan's Hyprland knows SIMURVAN_LEAVE_FRAME
+#                (it closes its scanout framebuffers and keeps its backend;
+#                packaging/hyprland, leave-frame.patch), and both the
+#                greeter and the session set it (through bin/leave-frame)
 #
 # Stand-ins for tests (tests/handoff_test.sh): ROOT is a fake root; its
 # proc/cmdline and sys/class/tty/tty0/active are read when they exist.
@@ -164,6 +187,13 @@ _handoff_adopt() {
         _handoff_has SIMURVAN_ADOPT_FRAME "$root/usr/share/simurvan/bin/session"
 }
 
+_handoff_leave() {
+    local root=$1
+    _handoff_has SIMURVAN_LEAVE_FRAME "$root/usr/bin/Hyprland" &&
+        _handoff_has SIMURVAN_LEAVE_FRAME "$root/usr/share/simurvan/bin/greeter" &&
+        _handoff_has SIMURVAN_LEAVE_FRAME "$root/usr/share/simurvan/bin/session"
+}
+
 e2e_handoff_hops() { # e2e_handoff_hops ROOT: "retain=yes|no closefb=... vt_graphics=... same_vt=... adopt=... leave=..."
     local root=${1%/}
     printf 'retain=%s closefb=%s vt_graphics=%s same_vt=%s adopt=%s leave=%s\n' \
@@ -172,7 +202,7 @@ e2e_handoff_hops() { # e2e_handoff_hops ROOT: "retain=yes|no closefb=... vt_grap
         "$(_handoff_yes _handoff_vt_graphics "$root")" \
         "$(_handoff_yes _handoff_same_vt "$root")" \
         "$(_handoff_yes _handoff_adopt "$root")" \
-        "$(_handoff_yes _handoff_has CLOSEFB "$root"/usr/lib/libaquamarine.so*)"
+        "$(_handoff_yes _handoff_leave "$root")"
 }
 
 e2e_desktop_layers() { # e2e_desktop_layers USER: 0 when USER's newest Hyprland lists both shell layers
@@ -181,7 +211,18 @@ e2e_desktop_layers() { # e2e_desktop_layers USER: 0 when USER's newest Hyprland 
     sig=$(find "$run/hypr" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2)
     [[ -n $sig ]] || return 1
     lay=$(runuser -u "$user" -- env XDG_RUNTIME_DIR="$run" HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl layers 2>/dev/null) || return 1
-    grep -q 'namespace: simurvan-island' <<<"$lay" && grep -q 'namespace: simurvan-rail' <<<"$lay"
+    grep -q 'namespace: simurvan-island' <<<"$lay" && grep -q 'namespace: simurvan-rail' <<<"$lay" &&
+        ! grep -q 'namespace: simurvan-cover' <<<"$lay"
+}
+
+e2e_handoff_speed() { # e2e_handoff_speed: the cover's speed line, or nothing
+    local line='' _
+    for _ in $(seq 1 50); do
+        line=$(journalctl -b -q --no-pager -o cat -t simurvan-handoff 2>/dev/null | grep -m1 '^SIMURVAN-HANDOFF ')
+        [[ -n $line ]] && break
+        sleep 0.2
+    done
+    printf '%s\n' "$line"
 }
 
 e2e_handoff_verdict() { # e2e_handoff_verdict TSV LOG: PASS|MEASURE|FAIL line; 1 only for FAIL
@@ -210,4 +251,39 @@ e2e_handoff_verdict() { # e2e_handoff_verdict TSV LOG: PASS|MEASURE|FAIL line; 1
     fi
     echo "FAIL boot 1 did not hold its frame to the desktop though every hop of ADR 0041 is built ($hops): $verdict"
     return 1
+}
+
+# ADR 0074: Return to the desktop's first complete frame on the CI VM,
+# measured by the guest (the cover's speed line). Omarchy 4.6 takes about
+# 7.5 s to its wallpaper and 8.5 s to its dock on real hardware (Saman's
+# recording, 2026-12-09); main took 3.6 to 4.2 s from the password typed
+# to the shell's layers on the CI VM before ADR 0074 (ISO E2E runs
+# 47506580623, 47508992794, 47513772777: 3.95, 4.15, 3.63 s). The gate is
+# set just above that and lowered as the measured number falls (ADR 0074,
+# "Measured").
+E2E_ENTER_GATE_MS=${E2E_ENTER_GATE_MS:-4500}
+
+e2e_login_verdict() { # e2e_login_verdict TSV LOG: PASS|FAIL line; 1 for FAIL
+    local tsv=$1 log=$2 check picture rc ms problems=''
+    check=${HANDOFF_CHECK:-$(dirname -- "${BASH_SOURCE[0]}")/check_handoff.py}
+    if [[ ! -s $tsv ]]; then
+        picture="not watched (no $(basename -- "$tsv"))"
+        rc=1
+    else
+        picture=$(python3 "$check" --login "$tsv" 2>&1)
+        rc=$?
+    fi
+    ((rc == 0)) || problems+=" the screen: $picture;"
+    ms=$(grep -aoE 'E2E-TIME enter-to-desktop [0-9]+' "$log" 2>/dev/null | tail -n 1 | grep -oE '[0-9]+$')
+    if [[ -z $ms ]]; then
+        problems+=" the guest never said how long Return to the desktop took (no E2E-TIME enter-to-desktop);"
+    elif ((ms > E2E_ENTER_GATE_MS)); then
+        problems+=" Return to the desktop took $ms ms, over the gate of $E2E_ENTER_GATE_MS ms;"
+    fi
+    if [[ -n $problems ]]; then
+        echo "FAIL boot 1's login is not one fast picture (ADR 0074):$problems"
+        return 1
+    fi
+    echo "PASS boot 1's login: one picture from Return to the desktop in $ms ms (gate $E2E_ENTER_GATE_MS ms; ADR 0074): $picture"
+    return 0
 }

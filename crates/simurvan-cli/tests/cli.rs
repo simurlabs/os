@@ -157,7 +157,8 @@ fn theme_render_writes_atomically_without_backup() {
     ]);
     assert_eq!(code(&o), 0);
     let text = std::fs::read_to_string(&f).expect("read");
-    assert!(text.contains("background_color = \"rgb(F6F3EC)\""));
+    // ADR 0074: the compositor's night under every theme.
+    assert!(text.contains("background_color = \"rgb(1A1D24)\""));
     assert_eq!(
         code(&simurvan(&["theme", "render", "hyprland", "--output", fs])),
         0

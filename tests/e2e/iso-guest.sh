@@ -385,7 +385,9 @@ login_screen() {
     for i in $(seq 1 600); do
         if pgrep -u saman -x Hyprland >/dev/null; then
             lay=$(as_saman hyprctl layers 2>/dev/null)
-            if grep -q 'namespace: simurvan-island' <<<"$lay" && grep -q 'namespace: simurvan-rail' <<<"$lay"; then
+            # ADR 0074: and the cover gone, the desktop complete.
+            if grep -q 'namespace: simurvan-island' <<<"$lay" && grep -q 'namespace: simurvan-rail' <<<"$lay" &&
+                ! grep -q 'namespace: simurvan-cover' <<<"$lay"; then
                 shown=$(date +%s.%N)
                 break
             fi
@@ -398,6 +400,16 @@ login_screen() {
         say "E2E-DESKTOP-SHOWN"
     fi
     E2E_TTY1=1
+    # ADR 0074: Return to the desktop's first complete frame, as the
+    # desktop's cover measured it; the runner gates on it.
+    local speed
+    speed=$(e2e_handoff_speed)
+    if [[ $speed =~ enter-to-desktop=([0-9]+) ]]; then
+        say "E2E-TIME enter-to-desktop ${BASH_REMATCH[1]}"
+        say "NOTE handoff speed: $speed"
+    else
+        fail "login speed line" "no SIMURVAN-HANDOFF line in the journal: $(journalctl -b -q --no-pager -t simurvan-handoff -t simurvan-session 2>&1 | tail -n 8)"
+    fi
     if pgrep -u saman -x Hyprland >/dev/null && pgrep -u saman -f '/usr/share/simurvan/shell' >/dev/null; then
         pass "the password from the install logs in: saman's desktop and shell are running"
     else

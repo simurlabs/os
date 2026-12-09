@@ -364,6 +364,15 @@ else
     say "$verdict (handoff.tsv, shots/boot1-handoff-*.png)"
     ok=0
 fi
+# ADR 0074: from Return to the desktop, one picture (none darker than the
+# login screen's background, a monotonic cross-fade) and fast (the guest's
+# E2E-TIME enter-to-desktop under the gate): always a check.
+if verdict=$(e2e_login_verdict "$WORK/handoff.tsv" "$WORK/boot1.log"); then
+    say "$verdict"
+else
+    say "$verdict (handoff.tsv, shots/boot1-handoff-*.png)"
+    ok=0
+fi
 # Boot 1's login to the shell's layers (iso-guest.sh, E2E-TIME), for the
 # run's speed summary; a missing measure is a failure there.
 login_ms=$(grep -aoE 'E2E-TIME login-to-shell-layers [0-9]+' "$WORK/boot1.log" 2>/dev/null | grep -oE '[0-9]+$' | head -n1)

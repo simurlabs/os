@@ -37,3 +37,6 @@ hl.animation({ leaf = "workspaces", enabled = true, speed = 2, bezier = "calm", 
 hl.layer_rule({ name = "simurvan-island", match = { namespace = "^simurvan-island$" }, no_anim = true })
 hl.layer_rule({ name = "simurvan-rail", match = { namespace = "^simurvan-rail$" }, no_anim = true })
 hl.layer_rule({ name = "simurvan-wallpaper", match = { namespace = "^simurvan-wallpaper$" }, no_anim = true })
+-- The desktop's cover (ADR 0074) carries the login screen's picture on from
+-- its first frame and fades by itself: Hyprland never fades it in or out.
+hl.layer_rule({ name = "simurvan-cover", match = { namespace = "^simurvan-cover$" }, no_anim = true })

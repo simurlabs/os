@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# While the login screen waits for a password, read what the desktop's
+# start reads first into the page cache (ADR 0074, speed): the shell's QML
+# and its art, the programs the desktop starts beside it (mako, hypridle,
+# hyprsunset, hyprpolkitagent, the portals) and the libraries only they
+# load, and the desktop's fonts. The login screen itself already brought
+# Hyprland, Quickshell and Qt in. Run by simurvan-login-prewarm.service
+# (root, idle I/O and CPU, once a boot, wanted by greetd); a cold disk is
+# then no part of the time from Return to the desktop.
+#
+#   login-prewarm           read them (prints how much, in MiB)
+#   login-prewarm --list    print the files it would read, one a line
+#
+# Never fails the login: a missing file is skipped, and it reads at most
+# SIMURVAN_PREWARM_MAX_MIB (256) MiB. SIMURVAN_ROOT is put in front of every
+# path (tests).
+set -u
+ROOT=${SIMURVAN_ROOT:-}
+MAX=$((${SIMURVAN_PREWARM_MAX_MIB:-256} * 1024 * 1024))
+
+PROGRAMS=(mako hypridle hyprsunset hyprctl
+    /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/lib/xdg-desktop-portal-hyprland
+    /usr/lib/xdg-desktop-portal /usr/lib/xdg-desktop-portal-gtk)
+DIRS=(/usr/share/simurvan/shell /usr/share/simurvan/hypr /usr/share/fonts/inter
+    /usr/share/fonts/vazirmatn /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf)
+
+program() { # program NAME: its path under ROOT, or nothing
+    local p=$1 d
+    if [[ $p == /* ]]; then
+        [[ -f $ROOT$p ]] && echo "$ROOT$p"
+        return 0
+    fi
+    for d in /usr/bin /usr/local/bin; do
+        [[ -f $ROOT$d/$p ]] && { echo "$ROOT$d/$p"; return 0; }
+    done
+}
+
+files() {
+    local p f
+    for p in "${PROGRAMS[@]}"; do
+        f=$(program "$p")
+        [[ -n $f ]] || continue
+        echo "$f"
+        # Its libraries (ldd only on the real root: never run a test's file).
+        if [[ -z $ROOT ]] && command -v ldd >/dev/null; then
+            ldd -- "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }'
+        fi
+    done
+    for p in "${DIRS[@]}"; do
+        [[ -e $ROOT$p ]] || continue
+        find "$ROOT$p" -type f 2>/dev/null
+    done
+}
+
+case ${1:-} in
+    --list) files | awk '!seen[$0]++' ;;
+    '')
+        total=0
+        while IFS= read -r f; do
+            size=$(stat -c %s -- "$f" 2>/dev/null) || continue
+            ((total + size <= MAX)) || break
+            cat -- "$f" >/dev/null 2>&1 && total=$((total + size))
+        done < <(files | awk '!seen[$0]++')
+        printf 'login prewarm: %d MiB read into the page cache\n' "$((total / 1024 / 1024))"
+        ;;
+    *)
+        echo "usage: login-prewarm [--list]" >&2
+        exit 2
+        ;;
+esac
+exit 0

@@ -222,6 +222,12 @@ if verdict=$(e2e_handoff_verdict "$WORK/handoff.tsv" "$WORK/boot1.log"); then
 else
     echo "E2E: $verdict (handoff.tsv, shots/boot1-handoff-*.png)" | tee -a "$WORK/host.log"
 fi
+# ADR 0074: from Return to the desktop, one fast picture: always a check.
+if verdict=$(e2e_login_verdict "$WORK/handoff.tsv" "$WORK/boot1.log"); then
+    echo "E2E: $verdict" | tee -a "$WORK/host.log"
+else
+    echo "E2E: $verdict (handoff.tsv, shots/boot1-handoff-*.png)" | tee -a "$WORK/host.log"
+fi
 
 # Windows' partitions, untouched by the install, two boots and a rollback.
 loop=$(sudo losetup -f --show -P -r "$disk")

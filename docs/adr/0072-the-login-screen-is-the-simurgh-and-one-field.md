@@ -1,6 +1,6 @@
 # 0072. The login screen is the Simurgh and one field
 
-- Status: proposed (2026-12-09)
+- Status: proposed (2026-12-09); decisions 4 and 5 amended by [0074](0074-from-the-password-to-the-desktop-one-fast-picture.md) (the field becomes a progress line; no motes, no light into the theme's base)
 - Date: 2026-12-09
 - Amends: [0014](0014-graphical-login.md) (what the login screen shows); the passphrase prompt of [0070](0070-only-the-simurgh-from-power-on-to-the-installer.md) decision 1 and [0034](0034-boot-screen-holds-the-prompt.md) (how it is drawn, not where or by whom)
 
@@ -52,14 +52,18 @@ went from the bird on the night to a light screen of a different design.
    to switch the machine off before anyone logs in, its power key
    (logind), or the text login.
 4. **The field answers.** Each character sends a glint of gilt across the
-   bird, tail to crest, 0.7 s. While greetd checks, two motes of light run
-   from the line's centre to its ends. A wrong password is a gentle wing
+   bird, tail to crest, 0.7 s. From Return the field becomes the
+   progress line of ADR 0074 (it amends the two motes of light this
+   decision first ran along the line while greetd checked). A wrong password is a gentle wing
    shiver (a turn of at most 1.3° about the bird's foot that dies away in
    0.7 s, the wings drawn in by 1.5 %) and the line turning ember until
    the next key; never a shake, and no words. When PAM said something
    (a locked account, the text login a second prompt needs, audit
    SH-M1) those words are shown under the line in parchment.
-5. **A good password: the light rises.** The bird turns gilt and rises a
+5. **A good password: the light rises.** (Amended by ADR 0074: the bird is
+   held gilt and still, the field is the progress line, and greetd starts
+   the session at once; the desktop's cover carries that picture on.) The
+   bird turns gilt and rises a
    little, its halo spreads, and the theme's background (Chini's milk
    glaze, the colour the desktop's Hyprland shows first) fades over every
    screen; then greetd starts the session, 0.96 s after the password was
