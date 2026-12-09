@@ -1,0 +1,4 @@
+E2E: PASS boot 1 went from the boot screen, through the passphrase, to the login screen without a black frame: no black frame: boot screen 9.71-46.59 s, login screen risen 47.55 s; between: splash -> night -> other -> light; 7 screens, widest gap 0.14 s, median 0.12 s; watched until E2E-GREETER-READY at 50.693
+E2E: MEASURE boot 1 did not hold its frame to the desktop, as expected until every hop of ADR 0041 is built (missing: adopt leave; ADR 0048): NOT held: boot screen -> login screen: night x5 (46.73-47.20 s); password -> desktop: night x4 (54.26-54.61 s) | boot screen 9.71-46.59 s to login screen 47.55 s: splash -> night -> other -> light, widest gap 0.14 s; password 53.74 s to desktop 55.53 s (watched to 57.44 s): light -> splash -> night -> light, 33 screens, widest gap 0.16 s
+E2E: PASS Windows' four partitions and the BitLocker one are byte-identical after the install and two boots
+E2E: PASS Limine chainloaded Windows Boot Manager from Windows' own partition
