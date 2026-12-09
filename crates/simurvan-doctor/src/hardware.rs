@@ -89,7 +89,7 @@ const MEANWHILE: &str =
     "meanwhile a network cable or a phone's internet shared over USB connects this computer";
 
 /// Where a row that builds modules with DKMS stands (ADR 0068 decision 3,
-/// ADR 0069), from the module trees and the record's `held`, not from the
+/// ADR 0073), from the module trees and the record's `held`, not from the
 /// record's status: [`Standing::Built`] when every installed kernel has its
 /// modules and nothing is held, [`Standing::Modules`] when a module is
 /// missing for a kernel or a kernel update is held back; `None` while its
@@ -497,7 +497,7 @@ pub(crate) fn check(host: &Host) -> CheckResult {
         );
     }
     // A module missing for a kernel, or a kernel held back for it, comes
-    // first: it may be this machine's Wi-Fi (ADR 0069).
+    // first: it may be this machine's Wi-Fi (ADR 0073).
     if let Some((r, what, clear)) = rows.iter().zip(&standings).find_map(|(r, s)| match s {
         Standing::Modules { what, clear } => Some((r, what, clear)),
         _ => None,
@@ -1043,7 +1043,7 @@ mod tests {
         }
     }
 
-    // ---- Broadcom's wl, built by DKMS (ADR 0068 decision 3, ADR 0069)
+    // ---- Broadcom's wl, built by DKMS (ADR 0068 decision 3, ADR 0073)
 
     const WL_PKGS: [&str; 3] = ["broadcom-wl-dkms", "dkms", "linux-headers"];
 
