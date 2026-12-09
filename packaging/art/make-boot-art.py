@@ -110,6 +110,7 @@ BIRD_H = 720
 # all blur, so it loses nothing, and it stays a few kilobytes.
 HALO_SCALE = 4
 
+
 # The Simurgh is also drawn at the height the script gives it on each common
 # screen (simurvan.script, `ladder`): a third of the screen's height, 0.34
 # of it, rounded down as Plymouth's Math.Int does. A screen of one of these
@@ -121,6 +122,33 @@ HALO_SCALE = 4
 SCREEN_HEIGHTS = (480, 600, 720, 768, 800, 864, 900, 960, 1024, 1050, 1080,
                   1200, 1280, 1440, 1600, 1800, 2000, 2160, 2400, 2880)
 BIRD_SHARE = 0.34
+
+
+def ladder() -> list[int]:
+    return sorted({int(h * BIRD_SHARE) for h in SCREEN_HEIGHTS})
+
+
+def exact_height(svg: Path, colour, height: int) -> Image.Image:
+    """simurgh() at exactly `height` rows: the outline's crop can come out a
+    row off after rounding, so the drawing size is nudged until it does
+    not (the gilt and saffron birds are drawn the same way and line up)."""
+    for nudge in (0, 0.4, -0.4, 0.8, -0.8):
+        bird = simurgh(svg, colour, height, nudge)
+        if bird.height == height:
+            return bird
+    sys.exit(f"the Simurgh cannot be drawn exactly {height} pixels tall")
+
+
+def one_colour(img: Image.Image, colour) -> Image.Image:
+    """A one-colour RGBA drawing as a palette PNG: the index is the alpha,
+    every entry the colour (tRNS gives each its alpha). The same pixels
+    Plymouth reads (libpng expands palette and tRNS), a quarter the bytes."""
+    alpha = img.getchannel("A")
+    p = alpha.convert("P")
+    p.putpalette(list(colour) * 256)
+    p.info["transparency"] = bytes(range(256))
+    return p
+
 
 def simurgh_svg(svg: Path, colour) -> str:
     """The bird alone (no plate) in one colour as an SVG of its own, its
@@ -180,7 +208,7 @@ def dithered(values: list, size, scale: float) -> Image.Image:
     return Image.frombytes("L", size, bytes(out))
 
 
-def simurgh(svg: Path, colour, height: int) -> Image.Image:
+def simurgh(svg: Path, colour, height: int, nudge: float = 0) -> Image.Image:
     """The bird of Saman's artwork alone (its slate plate left out), in one
     colour, cropped to its own outline, `height` pixels tall. rsvg-convert
     draws it: Pillow reads no SVG."""
@@ -202,6 +230,22 @@ def simurgh(svg: Path, colour, height: int) -> Image.Image:
     box = probe.getbbox()
     whole = draw(round(1024 * (height + nudge) / (box[3] - box[1])))
     return whole.crop(whole.getbbox())
+
+
+def ordered_dither(alpha: Image.Image, gain: float) -> Image.Image:
+    """alpha * gain, rounded to 8 bits through an ordered (Bayer 4x4)
+    dither of one step instead of truncated: no run of pixels rounds the
+    same way, so the glow's fall-off shows no steps."""
+    bayer = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+    w, h = alpha.size
+    src = alpha.tobytes()
+    out = bytearray(w * h)
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            v = src[row + x] * gain + (bayer[(y % 4) * 4 + x % 4] + 0.5) / 16 - 0.5
+            out[row + x] = max(0, min(255, int(v + 0.5)))
+    return Image.frombytes("L", (w, h), bytes(out))
 
 
 def plymouth(svg: Path, out: Path) -> dict:
@@ -233,9 +277,9 @@ def plymouth(svg: Path, out: Path) -> dict:
     pad = 48
     alpha = Image.new("L", (small.width + 2 * pad, small.height + 2 * pad), 0)
     alpha.paste(small.getchannel("A"), (pad, pad))
-    blurred = alpha.filter(ImageFilter.GaussianBlur(16))
+    glow = alpha.filter(ImageFilter.GaussianBlur(16))
     halo = Image.new("RGBA", alpha.size, SAFFRON + (0,))
-    halo.putalpha(dithered(blurred, 0.6))
+    halo.putalpha(ordered_dither(glow, 0.6))
     halo.save(out / "halo.png", optimize=True)
     # A mote of light, drawn large and soft so the script only ever shrinks
     # it.
