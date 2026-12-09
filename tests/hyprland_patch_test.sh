@@ -66,15 +66,17 @@ check "the handle release builds with the real libdrm headers" build_unit
 check "the handle release does what ADR 0038 says" "$work/drm_handles_test"
 # ADR 0074: the leave-frame function as the patch adds it, compiled on its
 # own against aquamarine's and hyprutils' headers (AQUAMARINE_CFLAGS, default
-# `pkg-config --cflags aquamarine`) and libdrm's, -Wall -Wextra -Werror.
+# `pkg-config --cflags aquamarine hyprutils pixman-1`: hyprutils' Region.hpp
+# includes <pixman.h>, which lives in pixman-1/ and which neither .pc file
+# names) and libdrm's, -Wall -Wextra -Werror.
 build_leave() {
     local aq
     if [[ -n ${AQUAMARINE_CFLAGS:-} ]]; then
         read -ra aq <<<"$AQUAMARINE_CFLAGS"
     else
-        read -ra aq < <(pkg-config --cflags aquamarine 2>/dev/null || echo MISSING)
+        read -ra aq < <(pkg-config --cflags aquamarine hyprutils pixman-1 2>/dev/null || echo MISSING)
     fi
-    [[ ${aq[0]:-} != MISSING ]] || { echo "aquamarine's headers: pkg-config --cflags aquamarine found nothing"; return 1; }
+    [[ ${aq[0]:-} != MISSING ]] || { echo "aquamarine's, hyprutils' and pixman's headers: pkg-config --cflags aquamarine hyprutils pixman-1 found nothing"; return 1; }
     {
         printf '%s\n' '#include <aquamarine/backend/Backend.hpp>' '#include <xf86drm.h>' '#include <xf86drmMode.h>' \
             '#include <cstddef>' 'using Hyprutils::Memory::CSharedPointer;' '#define SP CSharedPointer'
