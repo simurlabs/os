@@ -1,0 +1,5 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001H[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,46951DBE-E9F0-4B7F-9393-14ECC731FAA4,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,46951DBE-E9F0-4B7F-9393-14ECC731FAA4,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: case 'qxl-vga' (credential: yes)
+P+q6E616D65\E2E: qxl-vga, stage 1; GPU: qxl 0x1b36:0x0100
+E2E: PASS the machine layer: gpu card1 qxl 0x1b36 screen Virtual-1 1024x768 ? (driver qxl); no quirk, client.env needs nothing
