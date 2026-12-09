@@ -272,6 +272,15 @@ for h in plymouth simurvan-shell archiso simurvan-medium simurvan-storage keyboa
     expect 0 "the live initramfs has the $h hook" grep -qE "^HOOKS=\(.*[( ]${h}[ )]" "$lconf"
 done
 expect 0 "the live initramfs is zstd" grep -qx 'COMPRESSION="zstd"' "$lconf"
+# ADR 0070, amendment of 2026-12-09: bochs (QEMU's standard VGA) is loaded
+# before Plymouth's hook, so the boot screen opens its card from the first
+# frame. From the live root it replaced simpledrm under the Simurgh: the
+# bird froze, and its first mode set cleared the screen (run 48280607667,
+# a torn black frame at 23 s at 2560x1600).
+expect 0 "the live initramfs loads bochs, and only bochs, before its hooks" grep -qx 'MODULES=(bochs)' "$lconf"
+expect 0 "and iso/build.sh checks it" grep -qF "[[ \$(grep '^MODULES=' \"\$hooks_conf\") == 'MODULES=(bochs)' ]]" iso/build.sh
+expect 0 "and finds bochs in the built image" grep -qE '^    ahci .* simpledrm bochs; do$' iso/build.sh
+expect 1 "no GPU driver that needs firmware is loaded before the root" grep -qE '^MODULES=\(.*(amdgpu|radeon|i915|xe|nouveau|nvidia)' "$lconf"
 expect 0 "simurvan-medium adds the live root image's squashfs" \
     grep -qx '    add_module "squashfs"' iso/profile/airootfs/etc/initcpio/install/simurvan-medium
 expect 0 "iso/build.sh holds the live initramfs to a size budget" \

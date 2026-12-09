@@ -187,6 +187,12 @@ hooks_conf=$P/airootfs/etc/mkinitcpio.conf.d/archiso.conf
 live_hooks='HOOKS=(base udev plymouth simurvan-shell microcode modconf memdisk archiso simurvan-medium archiso_loop_mnt simurvan-storage keyboard)'
 [[ $(grep '^HOOKS=' "$hooks_conf") == "$live_hooks" ]] ||
     die "the live initramfs's hooks in $hooks_conf are not Simurvan's: $(grep '^HOOKS=' "$hooks_conf" | paste -sd' ')"
+# Its one GPU driver, bochs (QEMU's standard VGA), loaded before Plymouth
+# starts (ADR 0070, amendment of 2026-12-09): loaded from the live root, it
+# took the screen from simpledrm under the Simurgh, which froze, and its
+# first mode set cleared the screen to black.
+[[ $(grep '^MODULES=' "$hooks_conf") == 'MODULES=(bochs)' ]] ||
+    die "the live initramfs does not load bochs before Plymouth (MODULES=(bochs) in $hooks_conf)"
 install -Dm755 "$INSTALLER" "$P/airootfs/usr/local/bin/simurvan-installer"
 # The medium check runs from boot (simurvan-medium-check.service).
 mkdir -p "$P/airootfs/etc/systemd/system/multi-user.target.wants"
@@ -565,13 +571,14 @@ has_module() {
 # What reaches the medium and the live root, and a keyboard for the rescue
 # shell, however the medium is attached.
 for mod in squashfs overlay loop dm-snapshot isofs vfat exfat ntfs3 ext4 udf sr_mod sd_mod usb-storage uas \
-    ahci nvme virtio_blk virtio_scsi xhci-pci ehci-pci mmc_block sdhci-pci usbhid hid-generic atkbd simpledrm; do
+    ahci nvme virtio_blk virtio_scsi xhci-pci ehci-pci mmc_block sdhci-pci usbhid hid-generic atkbd simpledrm bochs; do
     has_module "$mod" || die "the live initramfs lacks $mod (ADR 0035)"
 done
 # What the live system does not need before its root: network boot (its
 # Ethernet, wireless and USB network drivers, their firmware and tools),
 # every file system's mount helper, and GPU drivers and their firmware (the
-# boot screen draws on the firmware's framebuffer through simpledrm).
+# boot screen draws on the firmware's framebuffer through simpledrm, or on
+# QEMU's standard VGA through bochs, which needs no firmware).
 dropped=$(grep -E '/kernel/drivers/net/|^usr/lib/modules/[^/]+/kernel/net/ceph/|^usr/lib/firmware/(amdgpu|radeon|i915|xe|nvidia|nouveau|amdnpu|intel/vpu|rtl_nic|bnx2|bnx2x|tigon|qed)/|/kernel/drivers/gpu/drm/(amd|radeon|i915|xe|nouveau)/|^usr/bin/(curl|nbd-client|nfsmount|ipconfig|bcachefs|mount\.)' <<<"$inall" | head -n 5 | paste -sd' ') || true
 [[ -z $dropped ]] || die "the live initramfs carries what it does not need before its root (ADR 0035): $dropped"
 grep -qx 'usr/share/plymouth/themes/simurvan/simurvan.script' <<<"$ilist" ||
