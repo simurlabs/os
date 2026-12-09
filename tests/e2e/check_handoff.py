@@ -60,7 +60,18 @@ tail). Exit 0 when no screen in either is black, night, text or blank,
 both spans were watched to their end (the last screen light), and no two
 screens are more than MAX_GAP apart from the last boot screen to the login
 screen, nor from the password to the end; 1 with every frame that was not held, by kind and
-time; 2 when the file cannot be read. Standard library only.
+time; 2 when the file cannot be read.
+
+check_handoff.py --boot TSV [FIRST_LIGHT [HANDOVER]] judges ADR 0070's boot
+from power-on to the installer (tests/e2e/bootframes-x86_64.sh), on the
+screens' own times: exit 0 when the boot screen first shows within
+FIRST_LIGHT seconds (10) of the watch's start, every screen from it to the
+installer's first (the first after the last boot screen that is not night
+or black) is the boot screen but for night in the last HANDOVER seconds (1.5) before the
+installer, no screen after it is black, no two screens from it to the
+installer are more than MAX_GAP apart, and the last screen is the
+installer's; 1 with what was found; 2 when the file cannot be read.
+Standard library only.
 """
 
 import os
@@ -482,6 +493,72 @@ def judge_held(rows, marks):
     return True, what
 
 
+def judge_boot(rows, first_light_max=10.0, handover_max=1.5, pngs=None):
+    """ADR 0070: (ok, what was found) for rows [(seconds, kind)] of a boot
+    watched from power-on. pngs, when given, names the PNG kept of each
+    row ("-" for none), for the message."""
+    if not rows:
+        return False, "no screen was taken"
+
+    def at(i):
+        name = pngs[i] if pngs and pngs[i] != "-" else ""
+        return f"{rows[i][0]:.2f} s" + (f", {name}" if name else "")
+
+    path = []
+    for i, (_, k) in enumerate(rows):
+        if not path or rows[path[-1]][1] != k:
+            path.append(i)
+    shown = " -> ".join(f"{rows[i][1]} ({at(i)})" for i in path)
+    kinds = [k for _, k in rows]
+    if "splash" not in kinds:
+        return False, f"the boot screen never showed ({len(rows)} screens): {shown}"
+    first = kinds.index("splash")
+    if rows[first][0] > first_light_max:
+        return False, f"the Simurgh first showed at {rows[first][0]:.2f} s, later than {first_light_max:g} s: {shown}"
+    black = [i for i in range(first, len(rows)) if kinds[i] == "black"]
+    if black:
+        return False, f"black after the boot screen at {', '.join(at(i) for i in black[:10])}; {shown}"
+    # The installer's first screen: the first that is not the Simurgh, its
+    # night or black once the Simurgh is gone for good. A screen of
+    # another kind with the Simurgh back after it (a torn frame as the GPU
+    # driver takes the screen) is not the installer.
+    last = max(i for i in range(first, len(rows)) if kinds[i] == "splash")
+    installer = next((i for i in range(last, len(rows)) if kinds[i] not in ("splash", "night", "black")), None)
+    if installer is None:
+        return False, f"the installer was not reached (the last screen is {kinds[-1]}): {shown}"
+    widest = _widest([t for t, _ in rows[first : installer + 1]])
+    if widest > MAX_GAP:
+        return False, f"not watched closely enough to tell (a gap of {widest:.2f} s, at most {MAX_GAP} s); {shown}"
+    gaps = [i for i in range(first, installer) if kinds[i] != "splash"]
+    early = [i for i in gaps if rows[installer][0] - rows[i][0] > handover_max]
+    if early:
+        i = early[0]
+        return False, (
+            f"the Simurgh left the screen at {at(i)} ({kinds[i]}), "
+            f"{rows[installer][0] - rows[i][0]:.2f} s before the installer ({at(installer)}); {shown}"
+        )
+    if kinds[-1] in ("splash", "black"):
+        return False, f"the installer was not reached (the last screen is {kinds[-1]}): {shown}"
+    night = rows[installer][0] - rows[gaps[0]][0] if gaps else 0.0
+    return True, (
+        f"{len(rows)} screens, widest gap {widest:.2f} s: the Simurgh from {rows[first][0]:.2f} s to "
+        f"{rows[installer - 1][0]:.2f} s, the installer at {rows[installer][0]:.2f} s after {night:.2f} s of night; {shown}"
+    )
+
+
+def read_pngs(path):
+    """The png column of a watch's TSV, one per row read_tsv() gives."""
+    out = []
+    with open(path, encoding="ascii") as f:
+        for line in f:
+            line = line.rstrip("\n")
+            if not line or line == HEADER or line.startswith("#"):
+                continue
+            fields = line.split("\t")
+            out.append(fields[4] if len(fields) > 4 else "-")
+    return out
+
+
 def kind_of_png(path):
     """kind_of for a PNG on disk (check_handoff.py --kind PNG...)."""
     from check_shot_edge import read_png
@@ -501,6 +578,17 @@ def main():
                 return 2
             print(f"{os.path.basename(path)}\t{kind}\t{share:.4f}\t{mean[0]},{mean[1]},{mean[2]}")
         return 0
+    if 3 <= len(sys.argv) <= 5 and sys.argv[1] == "--boot":
+        try:
+            rows, _marks = read_tsv(sys.argv[2])
+            pngs = read_pngs(sys.argv[2])
+            limits = [float(a) for a in sys.argv[3:5]]
+        except (OSError, ValueError, IndexError) as e:
+            print(f"{sys.argv[2]}: {e}", file=sys.stderr)
+            return 2
+        ok, what = judge_boot(rows, *limits, pngs=pngs)
+        print(what)
+        return 0 if ok else 1
     if len(sys.argv) == 3 and sys.argv[1] == "--held":
         try:
             rows, marks = read_tsv(sys.argv[2])
