@@ -435,7 +435,7 @@ jobs:
           cd "$d"
           git init -q -b main .
           git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "ISO E2E run ${{ github.run_id }}"
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "ISO E2E run ${{ github.run_id }}" || exit 0
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/e2e/iso-${{ github.run_id }}
 
   dualboot:
@@ -496,7 +496,7 @@ jobs:
           cd "$d"
           git init -q -b main .
           git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "Dual-boot E2E run ${{ github.run_id }}"
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "Dual-boot E2E run ${{ github.run_id }}" || exit 0
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/e2e/dual-${{ github.run_id }}
 
   live:
