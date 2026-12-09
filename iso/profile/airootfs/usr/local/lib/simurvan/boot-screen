@@ -36,6 +36,21 @@ LIMIT=${SIMURVAN_BOOT_SCREEN_LIMIT:-120}
 
 showing() { "$PLYMOUTH" --ping >/dev/null 2>&1; }
 
+# The waits below are bounded by the clock, not by a count of rounds: how
+# long one round takes (a fork, a sleep) differs from machine to machine,
+# and a count ran out before a late swap on a CI runner (Shell job
+# 148719104092). EPOCHREALTIME is bash's own clock, no fork.
+# deadline <us>: sets REPLY to the clock plus <us> microseconds.
+deadline() {
+    local t=${EPOCHREALTIME//[!0-9]/}
+    REPLY=$((10#$t + $1))
+}
+# before <deadline>: the clock has not reached it.
+before() {
+    local t=${EPOCHREALTIME//[!0-9]/}
+    ((10#$t < $1))
+}
+
 # Plymouth's framebuffer is still on a screen: the kernel's view of what
 # each plane scans out (debugfs, root only) names the process that made
 # its framebuffer. Without debugfs this cannot be told, and says no: the
@@ -77,8 +92,9 @@ bind_console() {
     printf '\033[1m \033[22m\r' >"$TTY" 2>/dev/null || return 0
     # The kernel binds it in a work item a moment after the write: polled
     # every 10 ms (no longer than it takes), 2 s at most.
-    local j
-    for ((j = 0; j < 200; j++)); do
+    deadline 2000000
+    local end=$REPLY
+    while before "$end"; do
         fbcon_bound && return 0
         sleep 0.01
     done
@@ -126,8 +142,10 @@ handover() {
         # 3. Until the kernel shows Plymouth's framebuffer no more: polled,
         #    no fixed sleep, at most 0.25 s (it is already gone after step
         #    2's ioctl returns; this only holds the quit if it is not).
-        local i
-        for ((i = 0; i < 50; i++)); do
+        local end
+        deadline 250000
+        end=$REPLY
+        while before "$end"; do
             plymouth_on_screen || break
             sleep 0.005
         done
@@ -137,7 +155,9 @@ handover() {
         #    dump_details_and_quit_splash, src/main.c) and leaves tty1 as
         #    step 2 set it.
         "$PLYMOUTH" quit --retain-splash >/dev/null 2>&1 || true
-        for ((i = 0; i < 250; i++)); do
+        deadline 2500000
+        end=$REPLY
+        while before "$end"; do
             showing || break
             sleep 0.01
         done
