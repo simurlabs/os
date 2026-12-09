@@ -1,0 +1,6 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0009 "Simurvan" from HD(1,GPT,B2ECC188-F375-4CF1-8E0C-CECCBBF36969,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0009 "Simurvan" from HD(1,GPT,B2ECC188-F375-4CF1-8E0C-CECCBBF36969,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: migration stage 5 (Limine 12.11.1, entry simurvan)
+E2E: PASS boot 5: Limine from BootOrder, the normal entry
+E2E: PASS --back: systemd-boot first, its removable copy back, Limine's config set aside
+E2E: E2E-STAGE-DONE 5
