@@ -17,6 +17,9 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# The hardware harness's machine files (tests/hardware_harness.rs).
+serde.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

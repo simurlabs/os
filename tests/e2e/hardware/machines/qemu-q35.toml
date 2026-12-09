@@ -1,0 +1,16 @@
+# QEMU's own q35 machine, claiming nothing: the harness's control. The VM
+# every other machine starts from, with no DMI, CPU, PCI, ACPI or battery
+# claim, so the hypervisor flag stays and no row of the table fires. Run
+# through the same install, boot and checks as the claimed machines, it
+# shows the harness itself makes nothing fire.
+machine = "qemu-q35"
+what = "QEMU q35 with OVMF, nothing claimed (the control)"
+sources = [
+    "tests/fixtures/hardware/qemu-q35-ovmf.txt: this VM as the ISO's live system read it in CI",
+]
+
+[expect]
+doctor = """
+[ ok ] hardware       the hardware plan is on this machine: no row of the table fired, the base set is all it needs
+"""
+notice = ""

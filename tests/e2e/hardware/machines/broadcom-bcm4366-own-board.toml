@@ -1,0 +1,33 @@
+# Broadcom BCM4366 802.11ac (14e4:4365) on Broadcom's own board (subsystem
+# 14e4:4365), as in D-Link's DIR-885L: the kernel's brcmfmac takes it by
+# that subsystem, and bcma does not. The broadcom-wl row names 14e4:4365
+# with not_subsystems = [[0x14e4, 0x4365]] and does not fire: no row of
+# the table does, the base set is all it needs (ADR 0068 decision 3: any
+# Broadcom chip the kernel drives gets the kernel's driver and no wl).
+#
+# Only the card is claimed. What the VM proves: the subsystem reaches the
+# guest and the plan, the install and the boot leave wl out, and doctor
+# and the notice say nothing waits. What it does not: that brcmfmac and
+# its firmware drive the chip (no device is behind the claimed id); that
+# needs the real card.
+machine = "broadcom-bcm4366-own-board"
+what = "Broadcom BCM4366 Wi-Fi (14e4:4365) on Broadcom's own board 14e4:4365, the card alone on QEMU q35: brcmfmac's, no wl"
+sources = [
+    "https://git.thomasmak.in/tmakin/ack-tegra/commit/515b399c9a204da70d54916d23c1748ff7083fb8 (mainline commit 515b399c9a20, bcma: claim only 14e4:4365 PCI Dell card with SoftMAC BCM43142): 14e4:4365 14e4:4365 is FullMAC BCM4366, found in D-Link DIR-885L, for brcmfmac",
+    "https://cateee.net/lkddb/web-lkddb/WLAN_VENDOR_BROADCOM.html: brcmfmac takes 14e4:4365 subsystem 14e4:4365, class 02 subclass 80",
+    "https://wireless.docs.kernel.org/en/latest/en/users/drivers/brcm80211.html: brcmfmac PCIe, BCM4366 14e4:4365",
+]
+
+[[pci]]
+slot = "0000:00:05.0"
+vendor = 0x14e4
+device = 0x4365
+class = 0x028000
+subsystem_vendor = 0x14e4
+subsystem_device = 0x4365
+
+[expect]
+doctor = """
+[ ok ] hardware       the hardware plan is on this machine: no row of the table fired, the base set is all it needs
+"""
+notice = ""

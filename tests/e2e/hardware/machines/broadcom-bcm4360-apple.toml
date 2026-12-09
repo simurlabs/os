@@ -1,0 +1,51 @@
+# Broadcom BCM4360 802.11ac (14e4:43a0) on Apple's board (subsystem
+# 106b:0117, the BCM94360CS2 of the MacBook Air 2013 to 2017). Only
+# Broadcom's wl drives it: the kernel's bcma binds the chip and no core
+# driver takes its Wi-Fi (ADR 0068 decision 3). The broadcom-wl row fires,
+# and broadcom-wl-dkms, dkms and linux-headers are not in the ISO's driver
+# cache (iso/driver-cache.conf), so the row waits for the first boot with a
+# network, and this VM has none.
+#
+# Only the Wi-Fi card is claimed (no DMI, CPU or battery): the pick reads
+# the PCI function alone, and the rest of a Mac would fire rows this
+# machine is not about. What the VM proves: the claim reaches the guest,
+# the plan picks wl for it, the three packages are queued and not
+# installed, simurvan-hardware-later keeps waiting with no network, and
+# doctor and the desktop's notice say the Broadcom Wi-Fi driver waits and
+# ask for a cable or a phone over USB. What it does not: that DKMS builds
+# wl, that wl drives the chip, that Secure Boot is off on a real Mac (wl
+# is unsigned until the machine-local key exists, ADR 0053, ADR 0069);
+# that needs the real card.
+machine = "broadcom-bcm4360-apple"
+what = "Broadcom BCM4360 Wi-Fi (14e4:43a0) on Apple's board 106b:0117, the card alone on QEMU q35: wl's, left for the first boot with a network"
+sources = [
+    "https://linux-hardware.org/?id=pci:14e4-43a0-106b-0117: PCI 14e4:43a0:106b:0117, class 02-80, BCM4360 802.11ac Dual Band Wireless Network Adapter, subsystem Apple; kernel driver bcma (drivers/bcma/host_pci.c), other driver wl",
+    "https://askubuntu.com/questions/1305699 (MacBook Air 2013): 03:00.0 Network controller [0280]: BCM4360 [14e4:43a0] (rev 03), Subsystem: Apple Inc. [106b:0117]",
+    "system/usr/share/simurvan/config/hardware.toml broadcom-wl: 0x43a0 is one of wl's ids (wlc_chipmatch) no driver of the snapshot's kernel drives",
+]
+
+[[pci]]
+slot = "0000:00:05.0"
+vendor = 0x14e4
+device = 0x43a0
+class = 0x028000
+subsystem_vendor = 0x106b
+subsystem_device = 0x0117
+
+[expect]
+doctor = """
+[warn] hardware       waiting for a network: the Wi-Fi driver for this computer's Broadcom card (broadcom-wl-dkms dkms linux-headers)
+                      broadcom-wl (pci 0000:00:05.0 [14e4:43a0]): waiting: broadcom-wl-dkms dkms linux-headers left for the first boot with a network, broadcom-wl-dkms, dkms, linux-headers not in this medium's driver cache (it lacks broadcom-wl-dkms, dkms, linux-headers); to clear it: connect a network cable, or share a phone's internet over USB: it installs on its own
+                      -> connect a network cable, or share a phone's internet over USB: it installs on its own
+"""
+notice = """
+[normal] Drivers are waiting for a network: This computer needs the Wi-Fi driver for this computer's Broadcom card, which was not on the install medium. This computer's Wi-Fi needs it, so connect a network cable, or share your phone's internet over USB (USB tethering). It installs on its own; nothing to type.
+"""
+
+[[expect.row]]
+id = "broadcom-wl"
+because = ["pci 0000:00:05.0 [14e4:43a0]"]
+status = "pending"
+later = true
+packages = ["broadcom-wl-dkms", "dkms", "linux-headers"]
+services = []

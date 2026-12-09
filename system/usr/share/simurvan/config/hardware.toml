@@ -46,6 +46,10 @@
 #              a kernel without one is undone, the kernel held back; such a
 #              row gives dkms and linux-headers
 #   note       what the owner should know that no package fixes
+#   warn       for a note that says part of the machine does not work,
+#              what works instead: doctor warns with both (ADR 0068); a
+#              note saying "will not work", "does not work" or "not
+#              supported" without it is refused
 #
 # A row with a group is a classifier: each PCI device goes to the first
 # row of the group that matches it, in this file's order. In a group listed
@@ -942,6 +946,7 @@ id = "microsoft-surface"
 reason = "a Microsoft Surface: its touch screen and pen need iptsd and the linux-surface kernel's patches, neither in Arch's repositories"
 source = ["https://github.com/linux-surface/linux-surface/wiki/Installation-and-Setup"]
 note = "the Surface's touch screen and pen are not supported yet (ADR 0042 H4); its keyboard's modules are read from sysfs like any keyboard's (ADR 0033)"
+warn = "the Type Cover's keyboard and touchpad, or a USB mouse"
 [[row.when]]
 [row.when.dmi]
 sys_vendor = "Microsoft Corporation"
@@ -952,6 +957,7 @@ id = "apple-t2"
 reason = "an Intel Mac with Apple's T2 chip (PCI 106b:1801/1802): keyboard, trackpad and sound go through the T2, which needs the t2linux kernel (linux-t2), not in Arch's repositories"
 source = ["https://wiki.t2linux.org/"]
 note = "this Mac's T2 chip needs a kernel Simurvan does not ship: the internal keyboard, trackpad and sound will not work (ADR 0042 H4)"
+warn = "a USB keyboard and mouse, and a USB headset or speaker"
 [[row.when]]
 arch = ["x86_64"]
 [row.when.pci]

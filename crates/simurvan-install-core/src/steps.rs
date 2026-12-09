@@ -1060,6 +1060,73 @@ fn live_view_dir(env: &Env) -> String {
     format!("{}/live-root", env.work.to_string_lossy())
 }
 
+/// How long, once udev's whole queue did not empty, the install waits for
+/// the disk's own devices (seconds). Their events were queued with the
+/// rest a settle timeout ago, so by then they are done unless the disk
+/// itself hangs.
+const DEVICE_WAIT: &str = "--timeout=60";
+
+/// udev has read what a step just changed on the disk, so `lsblk` and
+/// `/dev/disk/by-*` show it. `udevadm settle` waits for udev's whole queue,
+/// and one driver whose probe hangs keeps that queue from emptying for
+/// minutes: on a T2 Mac the stock kernel's applesmc probes the SMC's
+/// legacy I/O ports, which the T2 no longer answers (`applesmc
+/// applesmc.768: probe with driver applesmc failed with error -5` a minute
+/// after boot, the module's load failing a minute later), and the
+/// partition step stopped on `Timed out while waiting for udev queue to
+/// empty` (ADR 0068's hardware harness, `apple-macbookpro16-1`). A worker
+/// stuck on another device never holds up this disk's events, so a settle
+/// that fails falls back to `udevadm wait` for the disk's own devices
+/// (`devices`, asked only then): initialized in udev's database, or the
+/// step stops as before, naming both. Returns whether it fell back.
+fn settle<E: Exec>(
+    m: &Machine<E>,
+    step: &'static str,
+    devices: &dyn Fn() -> Result<Vec<String>, Error>,
+    progress: &mut dyn FnMut(Event),
+) -> Result<bool, Error> {
+    let Err(busy) = run(m, step, "udevadm", &["settle"]) else {
+        return Ok(false);
+    };
+    let busy = why(&busy);
+    let devices = devices()?;
+    let mut args = vec!["wait", DEVICE_WAIT];
+    args.extend(devices.iter().map(String::as_str));
+    run(m, step, "udevadm", &args).map_err(|e| Error::Step {
+        step,
+        message: format!(
+            "udev's queue did not empty ({busy}), and {} did not become ready either: {}",
+            devices.join(" "),
+            why(&e)
+        ),
+    })?;
+    progress(Event::Note(format!(
+        "udev's queue did not empty ({busy}); this disk's own devices are ready ({}), so the install goes on",
+        devices.join(", ")
+    )));
+    Ok(true)
+}
+
+/// Every device file of `disk`, the disk first: what [`settle`] waits for
+/// after its table changed.
+fn disk_devices<E: Exec>(
+    m: &Machine<E>,
+    step: &'static str,
+    disk: &str,
+) -> Result<Vec<String>, Error> {
+    let out = run(m, step, "lsblk", &["-n", "-l", "-p", "-o", "PATH", disk])?;
+    let mut devices: Vec<String> = out
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if devices.is_empty() {
+        devices.push(disk.to_owned());
+    }
+    Ok(devices)
+}
+
 /// The two partitions of `disk`, in order, once the kernel has read the new
 /// table.
 fn partitions<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(String, String), Error> {
@@ -1801,7 +1868,7 @@ fn install_steps<E: Exec>(
                 ],
             )?;
             run(m, STEPS[2], "partprobe", &[disk])?;
-            run(m, STEPS[2], "udevadm", &["settle"])?;
+            settle(m, STEPS[2], &|| disk_devices(m, STEPS[2], disk), progress)?;
             partitions(m, disk)?
         }
         Target::Free { gap, esp, root, .. } => {
@@ -1833,7 +1900,7 @@ fn install_steps<E: Exec>(
                 ],
             )?;
             run(m, STEPS[2], "partprobe", &[disk])?;
-            run(m, STEPS[2], "udevadm", &["settle"])?;
+            settle(m, STEPS[2], &|| disk_devices(m, STEPS[2], disk), progress)?;
             named_partitions(m, disk, *esp, *root)?
         }
     };
@@ -2776,7 +2843,7 @@ fn install_steps<E: Exec>(
         ],
     )?;
     run(m, STEPS[11], "sync", &[])?;
-    finish_names(m, disk, &plan.target, &esp, &root_part)?;
+    finish_names(m, disk, &plan.target, &esp, &root_part, progress)?;
     progress(Event::Done(11));
     Ok(())
 }
@@ -2880,6 +2947,7 @@ fn finish_names<E: Exec>(
     target: &Target,
     esp_dev: &str,
     root_dev: &str,
+    progress: &mut dyn FnMut(Event),
 ) -> Result<(), Error> {
     let (esp, root) = match target {
         Target::Disk => (1, 2),
@@ -2903,7 +2971,41 @@ fn finish_names<E: Exec>(
         "udevadm",
         &["trigger", "--action=change", esp_dev, root_dev],
     )?;
-    run(m, STEPS[11], "udevadm", &["settle"])?;
+    let fell_back = settle(
+        m,
+        STEPS[11],
+        &|| Ok(vec![esp_dev.to_owned(), root_dev.to_owned()]),
+        progress,
+    )?;
+    if fell_back {
+        // `udevadm wait` sees a device initialized long ago: the names
+        // themselves say whether udev read the change.
+        let out = run(
+            m,
+            STEPS[11],
+            "lsblk",
+            &["-n", "-P", "-o", "PATH,PARTLABEL", esp_dev, root_dev],
+        )?;
+        let label = |dev: &str| {
+            out.lines()
+                .map(lsblk_pairs)
+                .find(|r| r.iter().any(|(k, v)| k == "PATH" && v == dev))
+                .and_then(|r| r.into_iter().find(|(k, _)| k == "PARTLABEL"))
+                .map(|(_, v)| v)
+                .unwrap_or_default()
+        };
+        for (dev, name) in [(esp_dev, ESP_NAME), (root_dev, ROOT_NAME)] {
+            let got = label(dev);
+            if got != name {
+                return Err(Error::Step {
+                    step: STEPS[11],
+                    message: format!(
+                        "udev has not read {dev}'s finished name: lsblk shows `{got}`, not `{name}`"
+                    ),
+                });
+            }
+        }
+    }
     Ok(())
 }
 
@@ -5379,6 +5481,129 @@ mod install_tests {
                 "udevadm settle"
             ],
             "{seen:?}"
+        );
+    }
+
+    /// udev's whole queue held up by another device: the T2 Mac's applesmc
+    /// probing the SMC's legacy ports for minutes (ADR 0068 harness,
+    /// `apple-macbookpro16-1`: `error: Partition: udevadm failed (exit 1):
+    /// Timed out while waiting for udev queue to empty.`).
+    const QUEUE_STUCK: &str = "Timed out while waiting for udev queue to empty.";
+
+    fn settle_install(
+        s: Script,
+    ) -> (
+        tempfile::TempDir,
+        Machine<Script>,
+        Result<(), Error>,
+        Vec<Event>,
+    ) {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::firmware::keeps(
+                t.path(),
+                script_with(mounted(s, 7, "/dev/vda2", "/dev/vda1")),
+                OWN_ESP,
+            ),
+        };
+        let mut events = Vec::new();
+        let r = install(&m, &Env::default(), &c, &mut |e| events.push(e));
+        (t, m, r, events)
+    }
+
+    #[test]
+    fn a_udev_queue_another_device_holds_up_does_not_stop_the_partition_step() {
+        let (_t, m, r, events) = settle_install(
+            Script::default()
+                .fail("udevadm settle", QUEUE_STUCK)
+                .ok(
+                    "lsblk -n -l -p -o PATH /dev/vda",
+                    "/dev/vda\n/dev/vda1\n/dev/vda2\n",
+                )
+                .ok("udevadm wait", ""),
+        );
+        assert!(r.is_ok(), "{r:?}");
+        let seen = m.exec.seen();
+        let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
+        assert!(
+            in_order(pos("partprobe /dev/vda"), pos("udevadm settle")),
+            "{seen:?}"
+        );
+        // The disk's own devices, then formatting: never before udev read them.
+        let wait = pos("udevadm wait --timeout=60 /dev/vda /dev/vda1 /dev/vda2");
+        assert!(in_order(pos("udevadm settle"), wait), "{seen:?}");
+        assert!(
+            in_order(wait, pos("mkfs.fat -F 32 -n SIMURVAN /dev/vda1")),
+            "{seen:?}"
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n) if n.contains("udev's queue did not empty") && n.contains("/dev/vda1"))),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_disk_udev_never_reads_still_stops_the_partition_step_before_formatting() {
+        let (_t, m, r, _) = settle_install(
+            Script::default()
+                .fail("udevadm settle", QUEUE_STUCK)
+                .ok(
+                    "lsblk -n -l -p -o PATH /dev/vda",
+                    "/dev/vda\n/dev/vda1\n/dev/vda2\n",
+                )
+                .fail(
+                    "udevadm wait",
+                    "Timed out for waiting devices being initialized.",
+                ),
+        );
+        assert!(
+            matches!(&r, Err(Error::Step { step, message }) if *step == STEPS[2]
+                && message.contains("udev's queue did not empty (")
+                && message.contains("Timed out while waiting for udev queue to empty")
+                && message.contains("/dev/vda /dev/vda1 /dev/vda2 did not become ready")),
+            "{r:?}"
+        );
+        assert!(!m.exec.seen().iter().any(|c| c.starts_with("mkfs")));
+    }
+
+    #[test]
+    fn the_finished_names_are_checked_when_udev_queue_is_held_up_at_the_end() {
+        // The first settle (partition step) empties; the last one does not,
+        // and lsblk shows the finished names: the install is done.
+        let (_t, m, r, _) = settle_install(
+            Script::default()
+                .ok("udevadm settle", "")
+                .fail("udevadm settle", QUEUE_STUCK)
+                .ok("udevadm wait", "")
+                .ok(
+                    "lsblk -n -P -o PATH,PARTLABEL /dev/vda1 /dev/vda2",
+                    "PATH=\"/dev/vda1\" PARTLABEL=\"Simurvan EFI\"\nPATH=\"/dev/vda2\" PARTLABEL=\"Simurvan\"\n",
+                ),
+        );
+        assert!(r.is_ok(), "{r:?}");
+        let seen = m.exec.seen();
+        assert!(
+            seen.iter()
+                .any(|c| c == "udevadm wait --timeout=60 /dev/vda1 /dev/vda2"),
+            "{seen:?}"
+        );
+        // Still the unfinished names: udev has not read the change.
+        let (_t, _m, r, _) = settle_install(
+            Script::default()
+                .ok("udevadm settle", "")
+                .fail("udevadm settle", QUEUE_STUCK)
+                .ok("udevadm wait", "")
+                .ok(
+                    "lsblk -n -P -o PATH,PARTLABEL /dev/vda1 /dev/vda2",
+                    "PATH=\"/dev/vda1\" PARTLABEL=\"Simurvan EFI (unfinished)\"\nPATH=\"/dev/vda2\" PARTLABEL=\"Simurvan\"\n",
+                ),
+        );
+        assert!(
+            matches!(&r, Err(Error::Step { message, .. }) if message.contains("udev has not read /dev/vda1's finished name")),
+            "{r:?}"
         );
     }
 

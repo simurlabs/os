@@ -207,6 +207,50 @@ tests/e2e/gpu-x86_64.sh out/simurvan-*.iso /tmp/gpu-e2e vmware qxl-vga  # some
 ```
 
 
+## `hardware-x86_64.sh`: what Simurvan decides on a claimed machine (ADR 0068)
+
+One real machine's identity, from its file in `hardware/machines/`, given
+to a q35/OVMF VM, then the ISO's unattended install and one boot of the
+installed system. `hardware/machine.py` reads the file and turns its
+claims into QEMU's arguments: DMI by `-smbios` (types 1 and 2), the CPU by
+`-cpu`'s vendor, family, model, stepping and model-id with the hypervisor
+flag taken away, each PCI function by a `vfio-user-pci` device (QEMU 10.1
+or later) that `hardware/fakepci.py` serves on a UNIX socket (a
+configuration space with the claimed ids and nothing behind it), ACPI ids
+and a battery by an SSDT that `iasl` compiles (`-acpitable`). The VM's
+own devices sit at fixed slots so the guest's addresses are the file's:
+VGA 01.0, the network card 02.0 (the install only), the disk 03.0, the
+`org.simurvan.hardware.0` virtio-serial port 04.0, claims from 05 to 1e.
+
+`hardware-live.sh` reads the machine on the live ISO (`hardware/facts.sh`:
+DMI, `/proc/cpuinfo`, PCI, ACPI ids, power supplies), keeps the install's
+own preview of its hardware plan (`simurvan-installer --plan`), sends both
+as a tar on the port, and installs. The installed system boots with no
+network card, so a row left for the first boot with a network keeps
+waiting; `hardware-guest.sh` (`hardware-e2e.service`) runs
+`simurvan-hardware-later` once, and sends its facts, the install's record,
+`simurvan hardware plan --json`, `simurvan hardware check`, the packages,
+the enabled units, `simurvan doctor`, and the desktop's notice
+(`hardware-notice`, run once after that, with `hardware/notify-send.sh` in
+front of `notify-send` writing each notification down as `[URGENCY] TITLE:
+BODY`). `hardware/check.py` holds both to
+the file; its verdict is `WORK_DIR/result.txt`. A `claim` line is the VM
+being the machine (the harness's own fault when it fails, and a VM that
+never sent its facts is one); a `plan` line is what Simurvan decided. It
+never asserts that a driver drives a device.
+
+```sh
+# Ubuntu/Debian x86_64 host with KVM and QEMU 10.1 or later:
+apt install qemu-system-x86 qemu-utils ovmf libarchive-tools acpica-tools python3
+python3 tests/e2e/hardware/machine.py list tests/e2e/hardware/machines
+tests/e2e/hardware-x86_64.sh microsoft-surface-pro-6 out/simurvan-*.iso /tmp/hardware-e2e
+```
+
+Without a VM: `tests/hardware_harness_test.sh` (the CI's Shell job) and
+`cargo test -p simurvan-doctor --test hardware_harness`, which holds every
+machine file's expectations to the table, doctor and the notice (run with
+stand-in `pacman` and `simurvan`; it needs `bash` and `jq`).
+
 ## The live-ISO boots: `live-lib.sh` and `host-lib.sh`
 
 Every runner that boots the live ISO with `script=` serves `live-lib.sh`
@@ -230,7 +274,7 @@ changed:
 gh workflow run iso-e2e.yml --ref BRANCH -f only=gpu -f gpu_cases=qxl-vga
 ```
 
-`only` is `all`, `install`, `gpu`, `live`, `dualboot` or `migrate`; the
+`only` is `all`, `install`, `gpu`, `live`, `dualboot`, `migrate` or `hardware`; the
 others are skipped. The job `ISO inputs` keys the ISO by
 `tests/ci/iso-inputs.sh`: a hash of every committed file but `tests/` and
 `.github/`, the main commit the tree is built on, and the compression. When

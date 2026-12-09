@@ -1,0 +1,33 @@
+# Broadcom BCM4350 802.11ac (14e4:43a3) on Dell's board 1028:0021
+# (Wireless 1820). wl lists it, but the kernel's brcmfmac takes it by its
+# PCI id on every board (packaging/hardware-coverage/coverage.toml), so
+# the broadcom-wl row does not fire and no row of the table does (ADR 0068
+# decision 3).
+#
+# Only the card is claimed. What the VM proves: the claim reaches the
+# guest, the plan, the install and the boot leave wl out, and doctor and
+# the notice say nothing waits. What it does not: that brcmfmac and its
+# firmware drive the chip (no device is behind the claimed id); that
+# needs the real card.
+machine = "broadcom-bcm4350-dell-1820"
+what = "Broadcom BCM4350 Wi-Fi (14e4:43a3) on Dell's board 1028:0021 (Wireless 1820), the card alone on QEMU q35: brcmfmac's, no wl"
+sources = [
+    "https://pci-ids.ucw.cz/v2.2/pci.ids: 14e4 43a3 BCM4350 802.11ac Wireless Network Adapter, subsystem 1028 0021 Wireless 1820",
+    "https://wireless.docs.kernel.org/en/latest/en/users/drivers/brcm80211.html: brcmfmac PCIe, BCM4350 14e4:43a3",
+    "https://cateee.net/lkddb/web-lkddb/WLAN_VENDOR_BROADCOM.html: brcmfmac takes 14e4:43a3, class 02 subclass 80",
+    "packaging/hardware-coverage/coverage.toml: 0x43a3 is one of wl's ids the kernel drives (brcmfmac on every board): wl is not given",
+]
+
+[[pci]]
+slot = "0000:00:05.0"
+vendor = 0x14e4
+device = 0x43a3
+class = 0x028000
+subsystem_vendor = 0x1028
+subsystem_device = 0x0021
+
+[expect]
+doctor = """
+[ ok ] hardware       the hardware plan is on this machine: no row of the table fired, the base set is all it needs
+"""
+notice = ""
