@@ -20,7 +20,7 @@
 //!
 //! Everything here is pure or reads files, except [`record_held`] and
 //! [`record_modules`], which the update runs to keep in the record how the
-//! modules a row builds with DKMS stand (ADR 0068, ADR 0069).
+//! modules a row builds with DKMS stand (ADR 0068, ADR 0073).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -173,7 +173,7 @@ pub fn dkms_modules(rows: &[Row], installed: &BTreeSet<String>) -> Vec<String> {
 }
 
 /// A kernel update held back because a module a row builds with DKMS did
-/// not build for it (ADR 0068 decision 3, ADR 0069): only that kernel and
+/// not build for it (ADR 0068 decision 3, ADR 0073): only that kernel and
 /// its headers wait, and the rest of the update went in. Kept in
 /// [`RECORD`], in the row's `held`, by [`record_held`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -217,7 +217,7 @@ fn edit_record(
 
 /// Keep in [`RECORD`] under `root` the kernel updates held back because a
 /// module a row builds with DKMS did not build for them (ADR 0068 decisions
-/// 1 and 3, ADR 0069): each row with `dkms` gets `held`, one entry per such
+/// 1 and 3, ADR 0073): each row with `dkms` gets `held`, one entry per such
 /// kernel (`module`, `kernel`, `release`, `why`, `todo`), or loses it when
 /// `held` has none for it. Run by a whole upgrade that was kept, with the
 /// kernels it held back (none: nothing is held any more). Every other key

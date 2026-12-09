@@ -153,7 +153,7 @@ impl Gap {
     }
 
     /// The one thing that clears it when it holds a kernel update back
-    /// (ADR 0069): the kernel waits, so that is what moves.
+    /// (ADR 0073): the kernel waits, so that is what moves.
     pub fn held_action(&self) -> String {
         match &self.cause {
             Cause::NotBuilt { .. } => format!(

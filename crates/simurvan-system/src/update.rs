@@ -90,7 +90,7 @@ pub enum Outcome {
         warnings: Vec<String>,
         /// What the machine's state facts changed (ADR 0029), one line each.
         state: Vec<String>,
-        /// Kernels held back (ADR 0068 decision 3, ADR 0069): the whole
+        /// Kernels held back (ADR 0068 decision 3, ADR 0073): the whole
         /// upgrade would have left each without a module the hardware plan
         /// builds with DKMS, so it was undone and made again without that
         /// kernel and its headers (`pacman --ignore`); everything else is
@@ -243,7 +243,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
 }
 
 /// The upgrade again after `first` was undone because the modules of
-/// `held` did not build (ADR 0069): only those kernels and their headers
+/// `held` did not build (ADR 0073): only those kernels and their headers
 /// are left as they are (`pacman --ignore`), everything else goes in.
 fn held_back<E: Exec>(
     m: &Machine<E>,
@@ -2609,7 +2609,7 @@ mod tests {
         assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
-    // ---- Broadcom's wl, built by DKMS (ADR 0068 decision 3, ADR 0069)
+    // ---- Broadcom's wl, built by DKMS (ADR 0068 decision 3, ADR 0073)
 
     const WL_PKGS: [&str; 3] = ["broadcom-wl-dkms", "dkms", "linux-headers"];
     const RECORD_PATH: &str = "var/lib/simurvan/hardware-plan.json";
@@ -2702,7 +2702,7 @@ mod tests {
 
     #[test]
     fn a_kernel_whose_wl_does_not_build_is_held_back_alone_and_the_rest_is_updated() {
-        // ADR 0069 decision 2: the whole upgrade would leave linux 6.18
+        // ADR 0073 decision 2: the whole upgrade would leave linux 6.18
         // without wl. It is undone, then made again in its own pair with
         // linux and its headers left out; everything else goes in.
         let t = setup().expect("test fixture");
@@ -2859,7 +2859,7 @@ mod tests {
 
     #[test]
     fn a_wl_that_does_not_build_the_first_time_keeps_its_packages_and_its_row_waits() {
-        // ADR 0069 decision 3: the first boot with a network installs the
+        // ADR 0073 decision 3: the first boot with a network installs the
         // row's packages (`--add`); DKMS cannot build wl. Nothing was taken
         // away: the update is kept, said, and the row waits with why,
         // never `later` again (no retry with a rebuild every back-off).
