@@ -71,7 +71,7 @@ check "screens: never typed, no desktop time" test "$(python3 "$E/bench_screens.
 # (bench run 48400658839: every head boot's first=, the speed line's last
 # field, read as "-" but one, and limit= read as no","__MONOTONIC...).
 eval "$(sed -n '/^jline() {/,/^}/p' "$E/bench-guest.sh")"
-# shellcheck disable=SC2317  # called by the eval'd jline
+# shellcheck disable=SC2317,SC2329  # called by the eval'd jline
 journalctl() {
     printf '%s\n' '{"MESSAGE":"other line","__MONOTONIC_TIMESTAMP":"1","__REALTIME_TIMESTAMP":"2"}' \
         '{"MESSAGE":"SIMURVAN-HANDOFF enter-to-desktop=2341 limit=no first=1578","__MONOTONIC_TIMESTAMP":"12157261","_BOOT_ID":"0c6d","__REALTIME_TIMESTAMP":"1796852187774599"}' \
