@@ -41,6 +41,29 @@ fbcon_bound() {
     return 1
 }
 
+# Binds fbcon to the console's framebuffer, if it is not yet (the live main
+# entries defer its take-over, without fbcon=nodefer). The kernel binds it
+# at the first text written to the console in front, but a plain space is
+# not text to it: dummycon ignores a cell that equals the erase character,
+# a space in the current colours (drivers/video/console/dummycon.c,
+# dummycon_putcs, "Ignore erases"), so the ' \r' this wrote before bound
+# nothing, and the screen stayed black from Plymouth's quit until the
+# installer's first glyph (ISO E2E boot frames, run 48280607667: black at
+# 26.1 s, 2.2 s before the installer at 1024x768). A bold space differs
+# from the erase character (bold is not in it, vt.c update_attr) and draws
+# nothing.
+bind_console() {
+    fbcon_bound && return 0
+    [[ -w $TTY ]] || return 0
+    printf '\033[1m \033[22m\r' >"$TTY" 2>/dev/null || return 0
+    local j
+    for ((j = 0; j < 40; j++)); do
+        fbcon_bound && return 0
+        sleep 0.05
+    done
+    return 0
+}
+
 handover() {
     if showing; then
         # The console's framebuffer (the GPU driver's, or simpledrm's) is
@@ -48,6 +71,13 @@ handover() {
         # it as it is (ADR 0040 decision 6), so the frame after the
         # Simurgh is the night, never black.
         "$NIGHT" >/dev/null 2>&1 || true
+        # The console is bound while Plymouth still holds it in graphics
+        # mode: fbcon then sets no mode and draws nothing (fbcon_init sets
+        # the mode only in text mode), and when Plymouth lets go it is
+        # fbcon that shows the night at once. Bound after the quit, nothing
+        # shows the console's framebuffer until it is, and the screen is
+        # black (Plymouth's own framebuffer goes with it).
+        bind_console
         "$PLYMOUTH" quit >/dev/null 2>&1 || true
         local i
         for ((i = 0; i < 50; i++)); do
@@ -60,20 +90,20 @@ handover() {
     # framebuffer, so the GPU driver replacing the firmware's framebuffer
     # mode-sets nothing until Plymouth draws on the driver's card (before,
     # fbcon's first mode set on the new, empty framebuffer was a black
-    # frame). The first text the console shows binds it; one space and a
-    # carriage return on tty1 do that now, before the installer draws.
-    if ! fbcon_bound && [[ -w $TTY ]]; then
-        printf ' \r' >"$TTY" 2>/dev/null || true
-        local j
-        for ((j = 0; j < 40; j++)); do
-            fbcon_bound && break
-            sleep 0.05
-        done
-    fi
+    # frame). Without Plymouth (a second handover, the speech entry) it is
+    # bound here.
+    bind_console
     # The font sized for this screen (the installer's glyphs): the kernel
     # refuses every font while Plymouth holds the console in graphics mode
     # or no framebuffer is bound, so it is set now, after both.
-    [[ -x $FONT ]] && "$FONT" >/dev/null 2>&1
+    # console-font runs systemd-vconsole-setup, which switches every console
+    # to UTF-8 or out of it by its caller's locale (is_locale_utf8); the
+    # installer runs this with LC_ALL=C (simurvan-system's Exec), which put
+    # every console out of UTF-8, and each of the installer's ●, ✓ and box
+    # lines was drawn as two or three Latin-1 glyphs, past the card's edge
+    # (ISO E2E run 48280607667, installer-1-keyboard.png). The installer
+    # draws UTF-8 whatever the caller's locale: SYSTEMD_UTF8=1 says so.
+    [[ -x $FONT ]] && SYSTEMD_UTF8=1 "$FONT" >/dev/null 2>&1
     return 0
 }
 
