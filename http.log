@@ -1,0 +1,21 @@
+127.0.0.1 - - [09/Dec/2026 12:02:43] "HEAD /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 12:03:04] "GET /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 12:03:04] "GET /answers HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 12:03:04] "GET /gpu-guest.sh HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 12:03:04] "GET /gl_renderer.py HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 12:03:04] "GET /gpu-e2e.service HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 12:03:04] "GET /gpu-e2e-prep.service HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 12:04:39] code 404, message File not found
+127.0.0.1 - - [09/Dec/2026 12:04:39] "GET /shots/vmware-svga HTTP/1.1" 404 -
+127.0.0.1 - - [09/Dec/2026 12:04:39] code 404, message File not found
+127.0.0.1 - - [09/Dec/2026 12:04:39] "GET /shots/vmware-svga HTTP/1.1" 404 -
+127.0.0.1 - - [09/Dec/2026 12:04:40] code 404, message File not found
+127.0.0.1 - - [09/Dec/2026 12:04:40] "GET /shots/vmware-svga HTTP/1.1" 404 -
+127.0.0.1 - - [09/Dec/2026 12:04:40] "GET /shots/vmware-svga HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 12:04:45] code 404, message File not found
+127.0.0.1 - - [09/Dec/2026 12:04:45] "GET /shots/text-login HTTP/1.1" 404 -
+127.0.0.1 - - [09/Dec/2026 12:04:45] code 404, message File not found
+127.0.0.1 - - [09/Dec/2026 12:04:45] "GET /shots/text-login HTTP/1.1" 404 -
+127.0.0.1 - - [09/Dec/2026 12:04:46] code 404, message File not found
+127.0.0.1 - - [09/Dec/2026 12:04:46] "GET /shots/text-login HTTP/1.1" 404 -
+127.0.0.1 - - [09/Dec/2026 12:04:46] "GET /shots/text-login HTTP/1.1" 200 -
