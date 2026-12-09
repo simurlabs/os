@@ -165,3 +165,32 @@ set `UseSimpledrm=1`:
   than 10 s after power-on, when any frame after it is black, or when
   anything but the Simurgh shows before the installer's first frame other
   than the handover's own night (1.5 s at most).
+
+### Note (2026-12-09): the GPU driver's arrival and the watch's own cost
+
+ISO E2E run 48280607667, with the amendment above, still failed its boot
+frames. Two causes, neither the art:
+
+- On QEMU's standard VGA the live root's `bochs` replaced simpledrm under
+  the Simurgh: the bird froze for one to two seconds while Plymouth waited
+  for the new card, and the driver's first mode set cleared the video
+  memory before it copied Plymouth's frame back, top down (`bochs` enables
+  the mode without `VBE_DISPI_NOCLEARMEM`, and QEMU's `vga.c` zeroes the
+  screen then): a torn, mostly black frame at 23 s at 2560x1600. The live
+  initramfs now loads `bochs` before its hooks (`MODULES=(bochs)` in
+  `archiso.conf`; no firmware, a few dozen KiB, an exception to ADR 0035
+  for this one driver), so Plymouth, whose hook runs after udev's, opens
+  its card from the first frame and nothing changes cards while the
+  Simurgh shows. Real GPUs still get their driver from the live root;
+  simpledrm (`UseSimpledrm=2`) carries the Simurgh there until it comes.
+- The frame watch slowed the boot it timed. QEMU writes a PNG screendump
+  in its main thread with the big lock held; at ten a second that was
+  most of the main loop at 2560x1600 (four screens a second came, six at
+  1920x1080, seven and a half at 1024x768), every disk read and port write
+  of the guest waited on it, and the firmware's screen held until 7.3,
+  9.1 and 12 s. `bootframes-x86_64.sh` now takes its screens as PPM
+  through the handoff watch (`check_handoff.py`), times each one when it
+  is asked for, keeps a PNG only where the kind changes, and is judged by
+  `check_handoff.py --boot` with the same limits (10 s, 1.5 s), and one
+  more: no two screens from first light to the installer more than
+  0.75 s apart.
