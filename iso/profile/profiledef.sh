@@ -27,6 +27,7 @@ file_permissions=(
   ["/usr/local/bin/livecd-sound"]="0:0:755"
   ["/usr/local/bin/simurvan-install"]="0:0:755"
   ["/usr/local/bin/simurvan-installer"]="0:0:755"
+  ["/usr/local/lib/simurvan/boot-screen"]="0:0:755"
   ["/usr/local/lib/simurvan/live-identity"]="0:0:755"
   ["/usr/local/lib/simurvan/netcheck"]="0:0:755"
   ["/usr/share/simurvan/bin/console-font"]="0:0:755"

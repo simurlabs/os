@@ -53,11 +53,18 @@ if [[ $(systemctl show -P ActiveState plymouth-quit-wait.service) != failed ]] &
 else
     say "FAIL plymouth: quit-wait $(systemctl show -P ActiveState plymouth-quit-wait.service), plymouthd $(pgrep -x plymouthd)"
 fi
-# The live kernel binds its console early (iso/build.sh: fbcon=nodefer).
-if grep -qwE 'fbcon=nodefer' /proc/cmdline; then
-    say "PASS the live kernel binds its console early (fbcon=nodefer)"
+# The live main entry leaves fbcon's take-over deferred (iso/build.sh, ADR
+# 0070: no fbcon=nodefer), so the GPU driver's arrival under the Simurgh
+# mode-sets nothing; the console is bound when the screen is handed over
+# (boot-screen handover, which a script= boot runs from ~/.zlogin).
+fbcon_bound=0
+for v in /sys/class/vtconsole/vtcon*; do
+    grep -q 'frame buffer' "$v/name" 2>/dev/null && [[ $(cat "$v/bind" 2>/dev/null) == 1 ]] && fbcon_bound=1
+done
+if grep -qw splash /proc/cmdline && ! grep -qw 'fbcon=nodefer' /proc/cmdline && ((fbcon_bound)); then
+    say "PASS the live kernel defers its console to the handover, and the console is bound now"
 else
-    say "FAIL the live kernel's command line lacks fbcon=nodefer: $(cat /proc/cmdline)"
+    say "FAIL the live console: $(cat /proc/cmdline); $(grep -H . /sys/class/vtconsole/vtcon*/name /sys/class/vtconsole/vtcon*/bind 2>&1 | tr '\n' ' ')"
 fi
 # Nothing on the live system may fail to start (a red FAILED at boot).
 timeout 120 systemctl is-system-running --wait >/dev/null 2>&1

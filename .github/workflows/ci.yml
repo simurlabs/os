@@ -70,6 +70,9 @@ jobs:
       # ADR 0070: only the Simurgh from power-on to the installer, nothing of
       # Arch, one night; the files that make it, before any ISO is built.
       - run: bash tests/boot_screen_test.sh
+      # The live ISO's handover from the Simurgh to the installer (ADR 0070):
+      # the script the installer runs right before its first frame.
+      - run: shellcheck iso/profile/airootfs/usr/local/lib/simurvan/boot-screen
       # NVIDIA's 580 legacy driver recipes (ADR 0042 H2b), short of makepkg.
       - run: bash tests/nvidia_580xx_test.sh
       # The drivers that wait for the first boot with a network (ADR 0045):
