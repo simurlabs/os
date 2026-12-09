@@ -1,0 +1,29 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0003 "Simurvan" from HD(5,GPT,FEA8621B-28F1-4E73-A92E-3BC5484A296A,0x104A800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0003 "Simurvan" from HD(5,GPT,FEA8621B-28F1-4E73-A92E-3BC5484A296A,0x104A800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001H[2J[001;001H[001;001HUEFI Interactive Shell v2.2
+EDK II
+UEFI v2.70 (Ubuntu distribution of EDK II, 0x00010000)
+[1m[33m[40mMapping table[0m[37m[40m
+[1m[33m[40m      FS0:[0m[37m[40m [1m[37m[40mAlias(s):[0m[37m[40mHD1b:;BLK2:
+          PciRoot(0x0)/Pci(0x4,0x0)/HD(1,GPT,D26AC652-75A9-4293-AD2A-F4910569BEF5)
+[1m[33m[40m      FS1:[0m[37m[40m [1m[37m[40mAlias(s):[0m[37m[40mHD1f:;BLK6:
+          PciRoot(0x0)/Pci(0x4,0x0)/HD(5,GPT,FEA8621B-28F1-4E73-A92E-3BC5484A296A)
+[1m[33m[40m     BLK1:[0m[37m[40m [1m[37m[40mAlias(s):[0m[37m[40m
+          PciRoot(0x0)/Pci(0x4,0x0)
+[1m[33m[40m     BLK3:[0m[37m[40m [1m[37m[40mAlias(s):[0m[37m[40m
+          PciRoot(0x0)/Pci(0x4,0x0)/HD(2,GPT,59263FDE-76BC-491D-BA9F-1BF5E7AF28E7)
+[1m[33m[40m     BLK4:[0m[37m[40m [1m[37m[40mAlias(s):[0m[37m[40m
+          PciRoot(0x0)/Pci(0x4,0x0)/HD(3,GPT,94D72ECD-AC32-46EC-B98D-1D8C649D042F)
+[1m[33m[40m     BLK5:[0m[37m[40m [1m[37m[40mAlias(s):[0m[37m[40m
+          PciRoot(0x0)/Pci(0x4,0x0)/HD(4,GPT,8CCC9470-AB64-45C5-989F-3524EF25094E)
+[1m[33m[40m     BLK7:[0m[37m[40m [1m[37m[40mAlias(s):[0m[37m[40m
+          PciRoot(0x0)/Pci(0x4,0x0)/HD(6,GPT,AD7658BE-90E7-4311-8E81-07948D4A2D30)
+[1m[33m[40m     BLK8:[0m[37m[40m [1m[37m[40mAlias(s):[0m[37m[40m
+          PciRoot(0x0)/Pci(0x4,0x0)/HD(7,GPT,2BCF9B23-5E94-47A5-A88D-5BA6F7FE6D09)
+[1m[33m[40m     BLK0:[0m[37m[40m [1m[37m[40mAlias(s):[0m[37m[40m
+          PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x2,0xFFFF,0x0)
+[023;001HPress [1m[37m[40mESC[0m[37m[40m in 5 seconds to skip [1m[33m[40mstartup.nsh[0m[37m[40m or any other key to continue.[023;001HPress [1m[37m[40mESC[0m[37m[40m in 4 seconds to skip [1m[33m[40mstartup.nsh[0m[37m[40m or any other key to continue.[023;001HPress [1m[37m[40mESC[0m[37m[40m in 3 seconds to skip [1m[33m[40mstartup.nsh[0m[37m[40m or any other key to continue.[023;001HPress [1m[37m[40mESC[0m[37m[40m in 2 seconds to skip [1m[33m[40mstartup.nsh[0m[37m[40m or any other key to continue.[023;001HPress [1m[37m[40mESC[0m[37m[40m in 1 seconds to skip [1m[33m[40mstartup.nsh[0m[37m[40m or any other key to continue.
+[1m[33m[40mShell> [0m[37m[40mecho WINDOWS-STANDIN-BOOTED
+WINDOWS-STANDIN-BOOTED
+[1m[33m[40mShell> [0m[37m[40mreset -s
+Reset with <null string> (0 bytes)
