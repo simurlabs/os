@@ -101,12 +101,12 @@ console_text() {
 # The record of this boot's login (ADR 0050); never fatal.
 record() { "$FALLBACK" record "$@" || note "cannot record the login ($1) in /run/simurvan/login"; }
 
-text_login() {
+text_login() { # text_login REASON [PRIORITY]: never returns
     local cause
     # A display cause (ADR 0052), from /sys and from what Hyprland said.
     cause=$("$FALLBACK" cause "$run/hyprland.log" "${XDG_RUNTIME_DIR:-/nonexistent}"/hypr/*/hyprland.log \
         "$XDG_CACHE_HOME"/hyprland/hyprlandCrashReport*.txt 2>/dev/null)
-    note "the graphical login could not start ($1)${cause:+, display cause: $cause}; text login"
+    note "the graphical login could not start ($1)${cause:+, display cause: $cause}; text login" "${2:-warning}"
     record text "$1" "$cause"
     console_text
     # A clean screen: the reason, the GPU and how to report it, then the
@@ -346,6 +346,12 @@ fi
 # greeter/hyprland.lua writes "failed" when quickshell itself ended badly.
 if [[ -e $run/failed ]]; then
     text_login "the greeter exited with $(cat -- "$run/failed")"
+fi
+# Killed by a signal (an abort, a segfault): a crash, said as one, at the
+# journal's error priority, never just an exit code the text login hides
+# behind (#174's ramfb case: "exited with 134" was all anyone saw).
+if ((rc > 128)) && sig=$(kill -l "$((rc - 128))" 2>/dev/null); then
+    text_login "Hyprland exited with $rc (killed by SIG$sig: it crashed)" err
 fi
 ((rc == 0)) || text_login "Hyprland exited with $rc"
 # Ended well without ever being on the screen: no one logged in through it.

@@ -104,7 +104,7 @@ tag=
 while (($#)); do
     case $1 in
         -t) tag=$2; shift 2 ;;
-        -p) shift 2 ;;
+        -p) echo "$2" >>"$WORK/journal-priority"; shift 2 ;;
         --) shift; exec "$@" ;;
         *) shift ;;
     esac
@@ -119,7 +119,7 @@ echo 'quiet splash' >"$work/cmdline"
 chmod +x "$bin"/*
 
 run() { # run [VAR=value...]: the launcher with the stand-ins
-    rm -f -- "$work/hyprland-args" "$work/agreety-args" "$work/hyprland-env" "$work/drawn" "$work/hyprland-stopped" "$work/journal" \
+    rm -f -- "$work/hyprland-args" "$work/agreety-args" "$work/hyprland-env" "$work/drawn" "$work/hyprland-stopped" "$work/journal" "$work/journal-priority" \
         "$work/busctl-args" "$work/order" "$work/login/state"
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" XDG_RUNTIME_DIR="$work/run" HOME=/ \
         SIMURVAN_SYS="$work/sys" SIMURVAN_GREETER_LIB="$work/lib" SIMURVAN_JOURNAL=journal \
@@ -342,11 +342,13 @@ run HYPR_MODE=gles
 check "no OpenGL ES 3.0: the text login" text_login
 check "Hyprland's words are kept for it" grep -qF 'failed to create a context with either GLES3.2 or 3.0' "$work/run/simurvan-greeter/hyprland.log"
 check "and still go to the journal" grep -qF 'simurvan-greeter-hyprland: [CRITICAL] Critical error thrown: EGL: failed to create a context' "$work/journal"
-check "recorded with its display cause" state "login=text reason=Hyprland exited with 134 cause=gles-below-3 gpu=virtio-pci 0x1af4:0x1050 "
+check "recorded with its display cause, as the crash it is" state "login=text reason=Hyprland exited with 134 (killed by SIGABRT: it crashed) cause=gles-below-3 gpu=virtio-pci 0x1af4:0x1050 "
+check "a crash is at the journal's error priority" grep -qx err "$work/journal-priority"
 check "the screen says what the next start does" grep -qxF "This GPU cannot draw the desktop: it has no OpenGL ES 3.0. From the next" "$work/stderr"
-check "the journal names the cause" grep -q 'could not start (Hyprland exited with 134), display cause: gles-below-3; text login' "$work/journal"
+check "the journal names the crash and the cause" grep -q 'could not start (Hyprland exited with 134 (killed by SIGABRT: it crashed)), display cause: gles-below-3; text login' "$work/journal"
 run HYPR_RC=3
 check "an ordinary failure has no display cause" state "login=text reason=Hyprland exited with 3 gpu=virtio-pci 0x1af4:0x1050 "
+check "and is no crash" bash -c '! grep -q crashed "$1/journal" && ! grep -qx err "$1/journal-priority"' _ "$work"
 check "and no word on the next start" bash -c '! grep -q "basic mode" "$1/stderr"' _ "$work"
 
 rm -rf -- "$work/sys" && mkdir -p "$work/sys/class/drm"
