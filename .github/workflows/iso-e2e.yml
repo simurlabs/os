@@ -545,12 +545,14 @@ jobs:
         timeout-minutes: 15
         run: bash tests/e2e/lowmem-x86_64.sh iso-out/simurvan-*.iso /tmp/lowmem-e2e 384 512 768
       # ADR 0070: the ISO as it is, from power-on to the installer, frame
-      # by frame at two screen sizes: the Simurgh shows, nothing black after
-      # it, the installer reached.
+      # by frame (ten a second) at three screen sizes, one HiDPI: the
+      # Simurgh shows within 10 s, then only the Simurgh until the
+      # installer's first frame (no black, no flat night but the handover's
+      # own), and the installer is reached.
       - name: The boot from power-on to the installer, frame by frame
         if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: bash tests/e2e/bootframes-x86_64.sh iso-out/simurvan-*.iso /tmp/bootframes-e2e 1024x768 1920x1080
+        timeout-minutes: 14
+        run: bash tests/e2e/bootframes-x86_64.sh iso-out/simurvan-*.iso /tmp/bootframes-e2e 1024x768 1920x1080 2560x1600
       - name: Starts from every kind of USB stick, Ventoy included
         if: ${{ !cancelled() }}
         timeout-minutes: 15
@@ -580,7 +582,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: boot-frames
-          path: /tmp/bootframes-e2e/shots/**/*.png
+          # Every screen's kind and time (boot.tsv), and the PNGs kept where
+          # the kind changed.
+          path: |
+            /tmp/bootframes-e2e/shots/**/*.tsv
+            /tmp/bootframes-e2e/shots/**/*.png
           if-no-files-found: ignore
       - if: always()
         uses: actions/upload-artifact@v4
