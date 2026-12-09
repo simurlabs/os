@@ -15,8 +15,9 @@
 # - a free channel ([simurvan], testing): no package of NONFREE_PACKAGES
 #   and no LicenseRef-* license (ADR 0043); simurvan-keyring,
 #   simurvan-snapshot, quickshell and hyprland each at its recipe's
-#   version; simurvan, built from a commit of this repository's history
-#   (when git can tell);
+#   version, and so the hardware kernels (ADR 0068 decision 4): linux-t2
+#   and linux-surface, each with its -headers; simurvan, built from a
+#   commit of this repository's history (when git can tell);
 # - a -nonfree channel ([simurvan-nonfree], ADR 0043): exactly
 #   NONFREE_PACKAGES, each at its recipe's version with a LicenseRef-*
 #   license; the modules depend on exactly the snapshot's linux and on
@@ -269,8 +270,9 @@ channel() {
         done
         # Each recipe of a fixed version (simurvan's counts commits).
         if [[ $channel == testing ]]; then
-            for p in simurvan-keyring simurvan-snapshot quickshell hyprland; do
-                want=$(recipe_version "$p")
+            for p in simurvan-keyring simurvan-snapshot quickshell hyprland \
+                linux-t2 linux-t2-headers linux-surface linux-surface-headers; do
+                want=$(recipe_version "${p%-headers}")
                 if [[ -z ${ver[$p]:-} ]]; then
                     bad "$channel: $p is not published (its recipe builds $want)"
                 else

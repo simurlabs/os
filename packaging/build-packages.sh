@@ -9,9 +9,18 @@
 #                                       [--nvidia-580xx] [--only PACKAGE]...
 #
 # --only builds just the named packages (simurvan, simurvan-keyring,
-# simurvan-snapshot, quickshell, hyprland, plymouth, greetd, and
-# nvidia-580xx for both packages of --nvidia-580xx): installer/install.sh
-# needs only the keyring to trust the repository, with no Rust build.
+# simurvan-snapshot, quickshell, hyprland, plymouth, greetd, nvidia-580xx
+# for both packages of --nvidia-580xx, linux-t2, linux-surface):
+# installer/install.sh needs only the keyring to trust the repository,
+# with no Rust build.
+#
+# linux-t2 and linux-surface, Simurvan's hardware kernels (ADR 0068
+# decision 4), are built only with --only, each alone: a kernel build
+# takes an hour or more (the Packages workflow's hardware-kernels jobs).
+# makepkg checks the kernel tarball's and Arch's patch's PGP signatures
+# against the recipe's validpgpkeys in builder's own keyring, so the keys
+# of packaging/hardware-kernels/keys are imported there first, and only
+# those.
 #
 # --quickshell also builds Simurvan's Quickshell (ADR 0015) against the Qt
 # installed here, and --hyprland Simurvan's patched Hyprland (ADR 0038)
@@ -42,6 +51,7 @@ PLYMOUTH=0
 GREETD=0
 NVIDIA580=0
 ONLY=()
+KERNELS=()
 while (($#)); do
     case $1 in
         --bin) BIN=$(realpath -- "$2"); shift ;;
@@ -51,7 +61,7 @@ while (($#)); do
         --greetd) GREETD=1 ;;
         --nvidia-580xx) NVIDIA580=1 ;;
         --only)
-            [[ ${2:-} =~ ^(simurvan|simurvan-keyring|simurvan-snapshot|quickshell|hyprland|plymouth|greetd|nvidia-580xx)$ ]] ||
+            [[ ${2:-} =~ ^(simurvan|simurvan-keyring|simurvan-snapshot|quickshell|hyprland|plymouth|greetd|nvidia-580xx|linux-t2|linux-surface)$ ]] ||
                 { echo "--only: not a package here: ${2:-}" >&2; exit 2; }
             ONLY+=("$2")
             shift ;;
@@ -117,6 +127,7 @@ if ((${#ONLY[@]})); then
             plymouth) PLYMOUTH=1 ;;
             greetd) GREETD=1 ;;
             nvidia-580xx) NVIDIA580=1 ;;
+            linux-t2 | linux-surface) KERNELS+=("$p") ;;
             *) pkgs+=("$p") ;;
         esac
     done
@@ -137,6 +148,28 @@ if ((PLYMOUTH)); then own_build plymouth; fi
 if ((GREETD)); then own_build greetd; fi
 # The user space first: the modules' package depends on it.
 if ((NVIDIA580)); then own_build nvidia-580xx-utils && own_build nvidia-580xx; fi
+# The hardware kernels' signers, in a keyring of builder's own under the
+# work copy (GNUPGHOME: runuser keeps root's HOME, and nothing of root's or
+# the machine's keyring is trusted), checked to be exactly the recipe's
+# validpgpkeys; makepkg reads the same keyring.
+for k in "${KERNELS[@]}"; do
+    keys=("$work"/src/packaging/hardware-kernels/keys/*.asc)
+    # shellcheck disable=SC2016
+    want=$(bash -c 'source "$1" >/dev/null; printf "%s\n" "${validpgpkeys[@]}"' _ "$ROOT/packaging/$k/PKGBUILD" | sort)
+    # Each file is the key its name says (its primary key's fingerprint).
+    have=$(for f in "${keys[@]}"; do
+        gpg --batch --show-keys --with-colons -- "$f" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }'
+    done | sort)
+    [[ $want == "$have" && $have == "$(for f in "${keys[@]}"; do basename -- "$f" .asc; done | sort)" ]] ||
+        die "packaging/hardware-kernels/keys is not $k's validpgpkeys"
+    if [[ ! -d $work/gnupg ]]; then
+        install -d -m700 -o builder -- "$work/gnupg"
+        env_bin+=(GNUPGHOME="$work/gnupg")
+    fi
+    runuser -u builder -- env GNUPGHOME="$work/gnupg" gpg --batch --quiet --import -- "${keys[@]}" ||
+        die "cannot import the hardware kernels' signing keys for builder"
+    own_build "$k"
+done
 # shellcheck disable=SC2016  # $1 is expanded by the inner bash
 for pkg in "${pkgs[@]}"; do
     runuser -u builder -- env "${env_bin[@]}" PKGDEST="$work/out" SRCDEST="$work/sources" \
