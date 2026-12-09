@@ -894,7 +894,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BENCH_SIDES: ${{ inputs.bench_sides }}
-          THIS_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
+          ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -903,7 +903,7 @@ jobs:
           for kv in "${sides[@]}"; do
             [[ $kv =~ ^([a-z0-9][a-z0-9-]*)=([0-9]+|this)$ ]] || { echo "::error::a side is NAME=RUN_ID: '$kv'"; exit 1; }
             name=${BASH_REMATCH[1]} run=${BASH_REMATCH[2]}
-            [[ $run == this ]] && run=$THIS_RUN
+            [[ $run == this ]] && run="$ISO_RUN"
             echo "$name: the ISO of run $run" | tee -a "$GITHUB_STEP_SUMMARY"
             rm -rf "$RUNNER_TEMP/iso"
             bash tests/ci/fetch-artifact.sh iso-under-test "$run" "$RUNNER_TEMP/iso"
