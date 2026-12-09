@@ -84,7 +84,7 @@ chosen; only the password is typed.
 | Key | Does |
 |---|---|
 | `Return` | log in |
-| `Tab` | show the password, and hide it again (the eye) |
+| `Tab` | show the password, and hide it again |
 | `Esc` | empty the field |
 | `Up` / `Down` | another person, on a machine with more than one (their name shows for a moment) |
 | `Ctrl+Alt+F2` | a text login |

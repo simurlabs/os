@@ -127,10 +127,12 @@ ok("0072: the bird is a third of the height, never wider than half the width, on
    sizes.every(([w, h]) => { const l = layout(w, h); return l.height <= h * 0.34 + 1 && l.width <= w * 0.5 + 1 && l.height >= Math.min(h * 0.34, w * 0.5 * birdH / birdW) - 2; }));
 ok("0072: the bird is centred, a little above the middle",
    sizes.every(([w, h]) => { const l = layout(w, h); return Math.abs(l.x + l.width / 2 - w / 2) <= 1 && l.y + l.height / 2 < h / 2; }));
-ok("0072: the field is under the bird, on the screen, the lock left of the line, the eye right of it",
+ok("0072: the field is under the bird, on the screen, the longest line on it",
    sizes.every(([w, h]) => { const l = layout(w, h);
        return l.featherY > l.y + l.height && l.lineY > l.featherY && l.lineY + l.gap + 20 < h &&
-              l.lockX >= 0 && l.lockX + l.icon < w / 2 - l.lineMax / 2 && l.eyeX > w / 2 + l.lineMax / 2 && l.eyeX + l.icon <= w; }));
+              w / 2 - l.lineMax / 2 >= 0 && w / 2 + l.lineMax / 2 <= w; }));
+ok("0072 (2026-12-10): no place for a lock or an eye",
+   sizes.every(([w, h]) => { const l = layout(w, h); return !("lockX" in l) && !("eyeX" in l) && !("iconY" in l); }));
 ok("0072: one picture at any scale: twice the screen is twice the field",
    (() => { const a = layout(1920, 1080), b = layout(3840, 2160); return Math.abs(b.lineY - 2 * a.lineY) <= 2 && Math.abs(b.icon - 2 * a.icon) <= 1; })());
 const l = layout(1280, 800);

@@ -52,19 +52,21 @@ check "the login screen draws the bird from the artwork's own paths" bash -c "
     p=\$(grep -o 'd=\"M[^\"]*\"' '$ROOT/docs/assets/simurgh/simurgh.svg' | head -n1)
     grep -qF \"\$p\" '$ROOT/shell/greeter/art/simurgh.svg' && grep -qF \"\$p\" '$ROOT/shell/greeter/art/gilt.svg'"
 check "in saffron and in gilt" bash -c "grep -q 'fill=\"#D9B66C\"' '$ROOT/shell/greeter/art/simurgh.svg' && grep -q 'fill=\"#F0D79C\"' '$ROOT/shell/greeter/art/gilt.svg'"
-for f in mote lock line feather; do
+for f in mote line feather; do
     check "the login screen's $f.png is the boot screen's" cmp -s "$ROOT/shell/greeter/art/$f.png" "$PLY/$f.png"
 done
 refuse "the passphrase is asked with no word (no prompt text, no dots)" \
     grep -nE 'Image\("(prompt|bullet)\.png"\)' "$PLY/simurvan.script"
-check "the passphrase field: the lock, the hairline, a feather for each character" bash -c "
-    grep -q 'Image(\"lock.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' &&
-    grep -q 'Image(\"feather.png\")' '$PLY/simurvan.script'"
+check "the passphrase field: the hairline, a feather for each character" bash -c "
+    grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"feather.png\")' '$PLY/simurvan.script'"
+# ADR 0072, 2026-12-10: the boot screen's passphrase field is the login
+# screen's, the Simurgh and one quiet field: no lock.
+refuse "no lock on the passphrase field (outside comments)" bash -c "grep -vE '^[[:space:]]*#' '$PLY/simurvan.script' | grep -nE '\\block(_source)?\\b|lock\\.png'"
+check "no lock image in the theme" test ! -e "$PLY/lock.png"
 check "each character typed sends a glint across the bird" grep -q 'glint_from = t;' "$PLY/simurvan.script"
 # The field where the login screen has it (shell/greeter/Zafaran.js).
 field_matches() {
     local f=$PLY/simurvan.script z=$ROOT/shell/greeter/Zafaran.js
-    grep -qF 'local.icon = Math.Int(Math.Max(14, bird_w * 0.055));' "$f" && grep -qF 'const icon = Math.floor(Math.max(14, w * 0.055));' "$z" &&
         grep -qF 'local.gap = Math.Int(bird_w * 0.05);' "$f" && grep -qF 'const gap = Math.floor(w * 0.05);' "$z" &&
         grep -qF 'local.max = bird_w * 1.1;' "$f" && grep -qF 'const lineMax = w * 1.1;' "$z" &&
         grep -qF 'local.ly = Math.Int(bird_y + bird_h + screen_h * 0.06);' "$f" && grep -qF 'const lineY = Math.floor(y + h + height * 0.06);' "$z" &&

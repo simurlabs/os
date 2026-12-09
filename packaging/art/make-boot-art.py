@@ -11,9 +11,9 @@ of the screen, so the name sits below the middle (ADR 0023). With
 PLYMOUTH_DIR and SIMURGH_SVG (docs/assets/simurgh/simurgh.svg, Saman's artwork),
 also the boot screen's images (ADR 0070): the Simurgh in saffron and in
 gilt, its halo, a mote of light, and the passphrase field (ADR 0072: a
-lock, a saffron hairline, a feather for each character typed); with
+saffron hairline, a feather for each character typed); with
 GREETER_DIR (shell/greeter/art), the login screen's images, the same bird
-and field and an eye to show the password (ADR 0072); and
+and field (ADR 0072; no lock and no eye since 2026-12-10); and
 packaging/art/boot-art.sha256, which tests/boot_screen_test.sh holds the
 committed images to. The boot screen draws no text, so it needs no font in
 the initramfs. The PNGs are committed under
@@ -295,28 +295,10 @@ def plymouth(svg: Path, out: Path) -> dict:
 
 
 # The field's art (ADR 0072): the passphrase on the boot screen and the
-# password on the login screen are one field. Plymouth shows the lock, the
-# hairline and the feathers; the login screen also the eye, and the ember
-# hairline of a wrong password.
-PLYMOUTH_FIELD = ("lock.png", "line.png", "feather.png")
-ICON_PX = 96  # the 24-unit icon grid at four times: sharp at scale 2
-
-
-def icon(name: str, colour) -> Image.Image:
-    """An icon of shell/components/Icons.js (Lucide geometry, ISC), its
-    1.75-unit round stroke, drawn by rsvg-convert in one colour: the same
-    line the shell's Glyph draws."""
-    js = (Path(__file__).resolve().parents[2] / "shell/components/Icons.js").read_text()
-    m = re.search(r'^\s*"' + re.escape(name) + r'":\s*"([^"]+)"', js, re.M)
-    if m is None:
-        sys.exit(f"Icons.js has no icon {name}")
-    doc = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
-        f'<path d="{m.group(1)}" fill="none" stroke="#{colour[0]:02X}{colour[1]:02X}{colour[2]:02X}" '
-        'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-    )
-    png = subprocess.run(["rsvg-convert", "-w", str(ICON_PX), "-h", str(ICON_PX)], input=doc.encode(), capture_output=True, check=True).stdout
-    return Image.open(io.BytesIO(png)).convert("RGBA")
+# password on the login screen are one field. Plymouth shows the hairline
+# and the feathers; the login screen also the ember hairline of a wrong
+# password. No lock and no eye (2026-12-10): the Simurgh and one quiet field.
+PLYMOUTH_FIELD = ("line.png", "feather.png")
 
 
 def line(colour) -> Image.Image:
@@ -370,9 +352,6 @@ def feather() -> Image.Image:
 
 def field_art() -> dict:
     return {
-        "lock.png": icon("lock", SAFFRON),
-        "eye.png": icon("eye", SAFFRON),
-        "eye-off.png": icon("eye-off", SAFFRON),
         "line.png": line(SAFFRON),
         "line-ember.png": line(EMBER),
         "feather.png": feather(),

@@ -484,6 +484,14 @@ check "the screen is the night, the Simurgh and its field" bash -c 'grep -qF "co
 for gone in SystemClock hostname 'Libron' 'Repeater {' poweroff reboot 'qs.components'; do
     check "nothing else on the login screen: no $gone" bash -c '! grep -qF -- "$2" "$1"' _ "$GQ" "$gone"
 done
+# ADR 0072, 2026-12-10 (Saman): the Simurgh and one quiet field, nothing
+# else: no lock glyph, no eye to click. Tab still shows the password.
+for glyph in lock eye eye-off; do
+    check "no $glyph on the login screen" bash -c '! grep -qF "art/$2.png" "$1" && [ ! -e "$3/$2.png" ]' _ "$ROOT/shell/greeter/Hairline.qml" "$glyph" "$ROOT/shell/greeter/art"
+done
+check "no place for a lock or an eye in the layout" bash -c '! grep -qE "lockX|eyeX|iconY" "$1" "$2"' _ "$ROOT/shell/greeter/Zafaran.js" "$ROOT/shell/greeter/Hairline.qml"
+check "nothing to click on the field" bash -c '! grep -q "MouseArea" "$1"' _ "$ROOT/shell/greeter/Hairline.qml"
+check "Tab still shows the password and hides it again" grep -qF 'field.revealed = !field.revealed;' "$ROOT/shell/greeter/Hairline.qml"
 check "the bird and the field on one screen only" bash -c '[ "$(grep -c "visible: win.primary" "$1")" -eq 2 ]' _ "$GQ"
 check "that screen is the one at the top left, not the first listed" grep -qF 's.x < best.x || (s.x === best.x && s.y < best.y)' "$GQ"
 # ADR 0074: from Return to the desktop, one picture, as fast as greetd goes.
@@ -492,7 +500,7 @@ COVER=$ROOT/shell/greeter/HandoffCover.qml
 check "0074: no light spreads into the theme's base any more" bash -c '! grep -qF "Theme.base" "$1"' _ "$GQ"
 check "0074: from Return on the field is the progress line" grep -qF 'readonly property bool going: phase === "auth" || phase === "launching"' "$HL"
 check "0074: the line is the track at rest, filled by progress" bash -c 'grep -qF "H.trackWidth(field.layout)" "$1" && grep -qF "width: Math.round(line.width * field.progress)" "$1"' _ "$HL"
-check "0074: the feathers, the lock and the eye go with the field" bash -c 'grep -qF "opacity: field.going ? 0 : 1" "$1" && [ "$(grep -c "opacity: field.going ? 0 : 0.9" "$1")" -eq 2 ]' _ "$HL"
+check "0074: the feathers go with the field" grep -qF "opacity: field.going ? 0 : 1" "$HL"
 check "0074: the bird holds still and gilt, as the cover draws it" bash -c 'grep -qF "held: root.phase === \"launching\"" "$1" && grep -qF "held: true" "$2" && ! grep -q "rising" "$3"' _ "$GQ" "$COVER" "$ROOT/shell/greeter/Simurgh.qml"
 check "0074: greetd gets the session at once, with when Return was pressed" grep -qF 'interval: 1
         onTriggered: Greetd.launch(["/usr/share/simurvan/bin/session"], ["SIMURVAN_ENTER_AT=" + Math.round(root.enterAt)], false)' "$GQ"
