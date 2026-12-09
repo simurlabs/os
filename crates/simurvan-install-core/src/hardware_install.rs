@@ -1365,7 +1365,7 @@ vendor = 0x046d
 
     #[test]
     fn broadcom_wl_waits_for_the_first_network_on_an_offline_install() {
-        // ADR 0069 decision 1: the driver cache leaves broadcom-wl-dkms,
+        // ADR 0073 decision 1: the driver cache leaves broadcom-wl-dkms,
         // dkms and linux-headers out; the row waits for a network, whole.
         let ix = cache_index();
         let d = Decision::decide(
