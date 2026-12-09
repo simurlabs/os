@@ -545,11 +545,11 @@ jobs:
           ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
         run: bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
       - name: Rescue shell takes the keyboard when the medium is not found
-        if: ${{ !cancelled() }}
+        if: false  # DIAGNOSTIC branch: boot frames only
         timeout-minutes: 10
         run: bash tests/e2e/shell-x86_64.sh iso-out/simurvan-*.iso /tmp/shell-e2e
       - name: Live ISO reaches its installer with little memory
-        if: ${{ !cancelled() }}
+        if: false  # DIAGNOSTIC branch: boot frames only
         timeout-minutes: 15
         run: bash tests/e2e/lowmem-x86_64.sh iso-out/simurvan-*.iso /tmp/lowmem-e2e 384 512 768
       # ADR 0070: the ISO as it is, from power-on to the installer, frame
@@ -559,14 +559,17 @@ jobs:
       # own), and the installer is reached.
       - name: The boot from power-on to the installer, frame by frame
         if: ${{ !cancelled() }}
-        timeout-minutes: 14
+        timeout-minutes: 35
+        env:
+          BOOTFRAMES_REPEAT: "6"
+          BOOTFRAMES_SECONDS: "55"
         run: bash tests/e2e/bootframes-x86_64.sh iso-out/simurvan-*.iso /tmp/bootframes-e2e 1024x768 1920x1080 2560x1600
       - name: Starts from every kind of USB stick, Ventoy included
-        if: ${{ !cancelled() }}
+        if: false  # DIAGNOSTIC branch: boot frames only
         timeout-minutes: 15
         run: bash tests/e2e/medium-x86_64.sh iso-out/simurvan-*.iso /tmp/medium-e2e
       - name: Refuses a damaged medium and Secure Boot on, nothing written
-        if: ${{ !cancelled() }}
+        if: false  # DIAGNOSTIC branch: boot frames only
         timeout-minutes: 15
         run: bash tests/e2e/refuse-x86_64.sh iso-out/simurvan-*.iso /tmp/refuse-e2e
       - if: always()
@@ -595,6 +598,7 @@ jobs:
           path: |
             /tmp/bootframes-e2e/shots/**/*.tsv
             /tmp/bootframes-e2e/shots/**/*.png
+            /tmp/bootframes-e2e/shots/**/*.log
           if-no-files-found: ignore
       - if: always()
         uses: actions/upload-artifact@v4

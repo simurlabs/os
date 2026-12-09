@@ -70,17 +70,25 @@ verdict() {
 }
 
 failed=()
-for size in "${SIZES[@]}"; do
+# DIAGNOSTIC (diag/live-iso-black): each size BOOTFRAMES_REPEAT times, the
+# guest's serial port in a file whose BS-* lines are marked in the TSV.
+REPEAT=${BOOTFRAMES_REPEAT:-1}
+MARKS=BS-START,BS-NIGHT,BS-BIND1,BS-DEACT,BS-DSTATE,BS-TEXT,BS-GONE,BS-QUITSENT,BS-QUIT,BS-BIND2,BS-END
+runs=()
+for ((i = 1; i <= REPEAT; i++)); do for size in "${SIZES[@]}"; do runs+=("$size#$i"); done; done
+for run in "${runs[@]}"; do
+    size=${run%#*}
     [[ $size =~ ^([0-9]+)x([0-9]+)$ ]] || die "not a screen size: $size"
-    shots=$WORK/shots/$size sock=$WORK/qmp-$size.sock
+    shots=$WORK/shots/$size-${run#*#} sock=$WORK/qmp-$size.sock
     rm -rf -- "$shots" "$sock" && mkdir -p -- "$shots"
     cp -- "${code/CODE/VARS}" "$WORK/vars-$size.fd"
     say "booting the ISO unchanged at $size, a frame every $EVERY s for $SECONDS_EACH s"
     # The watch (QMP_WATCH, PPM) takes every screen; no serial line ends
     # it (the log is empty), QEMU's exit does. One PNG of the first screen
     # only (an interval longer than the watch).
-    QMP_WATCH="$shots/boot.tsv" QMP_WATCH_EVERY="$EVERY" \
-        python3 "$HERE/qmp_shots.py" "$sock" "$shots" boot 86400 /dev/null &
+    : >"$shots/serial.log"
+    QMP_WATCH="$shots/boot.tsv" QMP_WATCH_EVERY="$EVERY" QMP_WATCH_MARKS="$MARKS" QMP_WATCH_UNTIL=BS-NEVER \
+        python3 "$HERE/qmp_shots.py" "$sock" "$shots" boot 86400 "$shots/serial.log" &
     shooter=$!
     rc=0
     # The display's preferred mode is the size; the firmware and Limine
@@ -92,14 +100,15 @@ for size in "${SIZES[@]}"; do
         -drive "if=pflash,format=raw,file=$WORK/vars-$size.fd" \
         -cdrom "$ISO" -boot d \
         -vga none -device "VGA,xres=${BASH_REMATCH[1]},yres=${BASH_REMATCH[2]},edid=on,vgamem_mb=64" \
+        -serial "file:$shots/serial.log" \
         -display none -no-reboot || rc=$?
     wait "$shooter" 2>/dev/null || true
-    [[ $rc == 0 || $rc == 124 ]] || { say "FAIL $size: QEMU exited with $rc"; failed+=("$size"); continue; }
+    [[ $rc == 0 || $rc == 124 ]] || { say "FAIL $run: QEMU exited with $rc"; failed+=("$run"); continue; }
     if why=$(verdict "$shots/boot.tsv" 2>&1); then
-        say "PASS $size: $why"
+        say "PASS $run: $why"
     else
-        say "FAIL $size: $why"
-        failed+=("$size")
+        say "FAIL $run: $why"
+        failed+=("$run")
     fi
 done
 ((${#failed[@]} == 0)) || die "the boot from power-on to the installer failed at: ${failed[*]}"

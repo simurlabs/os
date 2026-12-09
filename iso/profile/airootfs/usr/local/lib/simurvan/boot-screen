@@ -34,6 +34,94 @@ FBDEV=${SIMURVAN_FB:-/dev/fb0}
 DRI=${SIMURVAN_DRI:-/sys/kernel/debug/dri}
 LIMIT=${SIMURVAN_BOOT_SCREEN_LIMIT:-120}
 
+
+# ---- DIAGNOSTIC ONLY (branch diag/live-iso-black, never merged) ----
+DIAGLOG=/run/simurvan-boot-screen-diag.log
+DIAGSER=/dev/ttyS0
+diag_mark() {
+    local t=$EPOCHREALTIME u
+    u=$(</proc/uptime)
+    [[ -w $DIAGSER ]] && printf 'BS-%s rt=%s up=%s\n' "$1" "$t" "${u%% *}" >"$DIAGSER" 2>/dev/null
+    printf '<6>boot-screen-diag: BS-%s rt=%s\n' "$1" "$t" >/dev/kmsg 2>/dev/null
+    printf '== BS-%s rt=%s up=%s\n' "$1" "$t" "${u%% *}" >>"$DIAGLOG" 2>/dev/null
+}
+diag_kd() {
+    python3 -c '
+import fcntl, os
+for t in ("/dev/tty1", "/dev/tty0"):
+    try:
+        fd = os.open(t, os.O_RDONLY | os.O_NOCTTY)
+        b = bytearray(4); fcntl.ioctl(fd, 0x4B3B, b)
+        k = bytearray(4); fcntl.ioctl(fd, 0x4B44, k)
+        print(t, "KDGETMODE", int.from_bytes(b, "little"), "(0=TEXT 1=GRAPHICS) KBMODE", int.from_bytes(k, "little"))
+    except OSError as e:
+        print(t, "err", e)
+' 2>&1
+}
+diag_state() {
+    {
+        printf -- '-- state %s rt=%s\n' "$1" "$EPOCHREALTIME"
+        local v s
+        for v in "$SYS"/class/vtconsole/vtcon*; do
+            printf '%s name=%s bind=%s\n' "${v##*/}" "$(<"$v/name")" "$(<"$v/bind")"
+        done
+        printf 'tty0 active=%s\n' "$(<"$SYS/class/tty/tty0/active")"
+        [[ ${2:-} == kd ]] && diag_kd
+        for s in "$DRI"/*/state; do
+            printf -- '-- %s\n' "$s"
+            cat "$s"
+        done
+        for s in "$DRI"/*/framebuffer; do
+            printf -- '-- %s\n' "$s"
+            cat "$s"
+        done
+    } >>"$DIAGLOG" 2>&1
+}
+# Samples the scanout (plane fb, crtc enable/active, mode) and fbcon's bind
+# every ~3 ms while the handover runs, writing a line only on change.
+diag_sampler() {
+    local prev='' cur v s
+    local stop=$(( ${EPOCHREALTIME//[!0-9]/} + 12000000 ))
+    while (( ${EPOCHREALTIME//[!0-9]/} < stop )); do
+        [[ -e /run/simurvan-boot-screen-diag.stop ]] && break
+        cur=''
+        for v in "$SYS"/class/vtconsole/vtcon*; do cur+="${v##*/}=$(<"$v/bind") "; done
+        for s in "$DRI"/*/state; do
+            cur+="| ${s%/state} $(grep -E '^plane\[|crtc=|fb=|allocated by|^crtc\[|enable=|active=|mode:|mode_changed|connectors_changed|active_changed' "$s" | tr -s '\n\t' '  ')"
+        done
+        if [[ $cur != "$prev" ]]; then
+            printf 'S %s %s\n' "$EPOCHREALTIME" "$cur" >>/run/simurvan-boot-screen-sampler.log
+            prev=$cur
+        fi
+        sleep 0.003
+    done
+}
+# After the handover: the log, the sampler, and the kernel log from 3 s
+# before the handover to now (drm.debug=0x14) onto the serial port.
+diag_dump() {
+    sleep 5
+    touch /run/simurvan-boot-screen-diag.stop
+    stty -F "$DIAGSER" 115200 2>/dev/null
+    {
+        echo "BS-DUMP-BEGIN"
+        cat "$DIAGLOG"
+        echo "BS-SAMPLER-BEGIN"
+        cat /run/simurvan-boot-screen-sampler.log
+        echo "BS-DMESG-BEGIN"
+        local st
+        st=$(dmesg | grep -m1 'boot-screen-diag: BS-START' | sed -E 's/^\[ *([0-9.]+)\].*/\1/')
+        if [[ -n $st ]]; then
+            dmesg | awk -v st="$st" '{ t = $0; sub(/^\[ */, "", t); sub(/\].*/, "", t); if (t + 0 >= st - 3) print }'
+        else
+            dmesg | tail -n 4000
+        fi
+        echo "BS-JOURNAL-BEGIN"
+        journalctl -b -o short-monotonic --no-pager 2>/dev/null | grep -iE 'plymouth|boot-screen|fbcon|drm|vconsole|getty' | tail -n 300
+        echo "BS-DUMP-END"
+    } >"$DIAGSER" 2>/dev/null
+}
+# ---- end DIAGNOSTIC ----
+
 showing() { "$PLYMOUTH" --ping >/dev/null 2>&1; }
 
 # The waits below are bounded by the clock, not by a count of rounds: how
@@ -102,17 +190,27 @@ bind_console() {
 }
 
 handover() {
+    stty -F "$DIAGSER" 115200 2>/dev/null
+    diag_mark START
+    diag_state start
+    if [[ ! -e /run/simurvan-boot-screen-diag.sampling ]]; then
+        touch /run/simurvan-boot-screen-diag.sampling
+        diag_sampler </dev/null >/dev/null 2>&1 &
+    fi
     if showing; then
         # The console's framebuffer (the GPU driver's, or simpledrm's) is
         # painted the night first: it is the frame the kernel shows when
         # Plymouth lets go (ADR 0040 decision 6), so the frame after the
         # Simurgh is the night, never black.
         "$NIGHT" >/dev/null 2>&1 || true
+        diag_mark NIGHT
         # The console is bound while Plymouth still holds it in graphics
         # mode: fbcon then sets no mode and draws nothing (fbcon_init sets
         # the mode only in text mode), and it has a framebuffer to show
         # below.
         bind_console
+        diag_mark BIND1
+        diag_state after-bind1 kd
         # The live ISO's Plymouth is Arch's own (the live root installs
         # `plymouth` from the snapshot's extra; Simurvan's CLOSEFB build,
         # packaging/plymouth, goes only into the installed system). Its
@@ -130,6 +228,9 @@ handover() {
         #    it). The client returns once that is done (bounded: a hung
         #    plymouthd never holds the installer more than 2 s).
         timeout 2 "$PLYMOUTH" deactivate >/dev/null 2>&1 || true
+        diag_mark DEACT
+        diag_state after-deactivate kd
+        diag_mark DSTATE
         # 2. console-text: tty1's settings unlocked and canonical, keyboard
         #    on, text mode (fbcon puts its framebuffer back on the screen,
         #    FB_ACTIVATE_KD_TEXT), then the console's framebuffer set again
@@ -139,6 +240,7 @@ handover() {
         #    inside the ioctl: plane to the night-painted framebuffer, same
         #    mode, no CRTC off.
         "$TEXT" "$TTY" "$FBDEV" >/dev/null 2>&1 || true
+        diag_mark TEXT
         # 3. Until the kernel shows Plymouth's framebuffer no more: polled,
         #    no fixed sleep, at most 0.25 s (it is already gone after step
         #    2's ioctl returns; this only holds the quit if it is not).
@@ -149,18 +251,22 @@ handover() {
             plymouth_on_screen || break
             sleep 0.005
         done
+        diag_mark GONE
         # 4. quit: what Plymouth removes now is on no screen. Retained, so
         #    a deactivated Plymouth skips its details dump onto the console
         #    (a plain quit of an inactive Plymouth shows the details splash,
         #    dump_details_and_quit_splash, src/main.c) and leaves tty1 as
         #    step 2 set it.
         "$PLYMOUTH" quit --retain-splash >/dev/null 2>&1 || true
+        diag_mark QUITSENT
         deadline 2500000
         end=$REPLY
         while before "$end"; do
             showing || break
             sleep 0.01
         done
+        diag_mark QUIT
+        diag_state after-quit
     fi
     # The main entries defer fbcon's take-over (no fbcon=nodefer, ADR
     # 0070): while the Simurgh shows, the console is bound to no
@@ -170,6 +276,7 @@ handover() {
     # frame). Without Plymouth (a second handover, the speech entry) it is
     # bound here.
     bind_console
+    diag_mark BIND2
     # The font sized for this screen (the installer's glyphs): the kernel
     # refuses every font while Plymouth holds the console in graphics mode
     # or no framebuffer is bound, so it is set now, after both.
@@ -181,6 +288,12 @@ handover() {
     # (ISO E2E run 48280607667, installer-1-keyboard.png). The installer
     # draws UTF-8 whatever the caller's locale: SYSTEMD_UTF8=1 says so.
     [[ -x $FONT ]] && SYSTEMD_UTF8=1 "$FONT" >/dev/null 2>&1
+    diag_mark END
+    diag_state end kd
+    if [[ ! -e /run/simurvan-boot-screen-diag.dumping ]]; then
+        touch /run/simurvan-boot-screen-diag.dumping
+        setsid -f bash -c "$(declare -f diag_dump); DIAGSER=$DIAGSER DIAGLOG=$DIAGLOG diag_dump" </dev/null >/dev/null 2>&1
+    fi
     return 0
 }
 
