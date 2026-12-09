@@ -572,6 +572,12 @@ check "0076 hold: each card, never a connector, a render node or NVIDIA's" test 
 # second GPU), so only Plymouth's own cards are opened, and that holds
 # whenever the hold starts (it starts as soon as Plymouth is up).
 check "0076 hold: never a card Plymouth does not hold (it would become its master)" bash -c '! "$@" | grep -q card2' _ hold bash "$SH" --cards
+# Plymouth leaves simpledrm alone below 1024x768 and draws on /dev/fb0
+# instead (QEMU's ramfb: 800x600, #174's GPU job): card0 has no master, and
+# opened here it would have become this hold's, and the login screen's
+# Hyprland could not take it (it ended with SIGABRT, exit 134).
+mkdir -p "$hw/proc/4343/fd" && echo plymouthd >"$hw/proc/4343/comm" && : >"$hw/dev/fb0" && ln -s "$hw/dev/fb0" "$hw/proc/4343/fd/5"
+check "0076 hold: Plymouth on the framebuffer device, not on card0: no card held" test -z "$(env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$hw/sys" SIMURVAN_DEV="$hw/dev" SIMURVAN_PROC="$hw/proc-fb" bash -c 'mkdir -p "$SIMURVAN_PROC" && cp -a "$0/proc/4343" "$SIMURVAN_PROC/" && bash "$1" --cards' "$hw" "$SH")"
 check "0076 hold: no plymouthd, no card held" test -z "$(env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$hw/sys" SIMURVAN_DEV="$hw/dev" SIMURVAN_PROC="$hw/sys" bash "$SH" --cards)"
 env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$hw/sys" SIMURVAN_DEV="$hw/dev" SIMURVAN_PROC="$hw/proc" SIMURVAN_NOTIFY="touch $hw/ready" SIMURVAN_SPLASH_HOLD_LIMIT=20 \
     bash "$SH" 2>"$hw/log" &
