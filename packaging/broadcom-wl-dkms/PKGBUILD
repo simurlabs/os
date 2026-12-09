@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 # Simurvan's build of Broadcom's 802.11 STA driver `wl`, as DKMS source
-# (ADR 0068 decision 3, ADR 0069, ADR 0071): Arch's broadcom-wl-dkms
+# (ADR 0068 decision 3, ADR 0073, ADR 0071): Arch's broadcom-wl-dkms
 # 6.30.223.271-50 exactly (gitlab.archlinux.org/archlinux/packaging/packages/
 # broadcom-wl-dkms, tag 6.30.223.271-50, commit 281691ac02; maintainer
 # Alexander F. Rødseth), its 23 patches and files unchanged (the .install
