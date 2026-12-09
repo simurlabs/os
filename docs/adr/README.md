@@ -38,7 +38,7 @@ Template: copy [0000-template.md](0000-template.md).
 | [0027](0027-image-install-rescue-and-verified-boot.md) | Next-generation ISO: image install, rescue medium, verified boot | accepted (2026-12-01, Saman: "choose what install really needs and do it"); decision 6 stays proposed until its probe passes |
 | [0028](0028-one-home-for-simurvan-files.md) | One home for Simurvan's files, three layers, sectioned config | accepted |
 | [0029](0029-machine-state-converges.md) | Machine state converges on every update | accepted (amended 2026-12-02: decision 3 as built) |
-| [0030](0030-latin-first-keyboard.md) | The first keyboard layout always types Latin | accepted |
+| [0030](0030-latin-first-keyboard.md) | The first keyboard layout always types Latin | accepted; decision 1 amended by 0078 |
 | [0031](0031-firmware-boot-entry.md) | The firmware boot entry is matched by partition and read back | accepted; decision 4 superseded by [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) (a refused entry beside another system is a note) |
 | [0032](0032-trim-through-encryption.md) | TRIM passes through the encrypted root; no dm-crypt work queues on SSDs | accepted |
 | [0033](0033-keyboard-before-unlock.md) | The keyboard's own modules in the initramfs | accepted |
@@ -81,3 +81,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0072](0072-the-login-screen-is-the-simurgh-and-one-field.md) | The login screen is the Simurgh and one field: the boot screen carried on, nothing else on it, the passphrase drawn the same | proposed (2026-12-09); amends 0014 (what the login screen shows), 0070 decision 1 and 0034 (how the passphrase is drawn) |
 | [0073](0073-a-kernel-whose-wl-does-not-build-waits-alone.md) | A kernel whose `wl` does not build waits alone, and `wl` comes with the first network | accepted (2026-12-07, Saman); amends 0068 decision 3, 0045 decision 1 |
 | [0074](0074-from-the-password-to-the-desktop-one-fast-picture.md) | From the password to the desktop: one picture, a real progress line, faster than Omarchy (gate 4.5 s, toward 2 s) | proposed (2026-12-09); amends 0072 decisions 4 and 5, 0040 decision 7; builds hop `leave` of 0041; the console's night after the greeter (logind) is its next step |
+| [0078](0078-persian-only-where-the-machine-is-set-up-in-iran.md) | Persian only where the machine is set up in Iran (`Asia/Tehran`); Alt+Shift only with two layouts or more; defaults US English alone | accepted (2026-12-10, Saman); amends 0030 decision 1 |
