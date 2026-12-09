@@ -174,6 +174,10 @@ check "0074: the cover only in a session greetd started, once" bash -c 'grep -qF
 check "0074: one cover layer, at the top, taking no input" bash -c 'grep -qF "WlrLayershell.namespace: \"simurvan-cover\"" "$1" && grep -qF "WlrLayer.Overlay" "$1" && grep -qF "mask: Region {}" "$1" && grep -qF "WlrKeyboardFocus.None" "$1"' _ "$C2"
 check "0074: one monotonic fade, from 1 to 0" bash -c 'grep -A4 "id: fadeOut" "$1" | grep -qF "from: 1" && grep -A5 "id: fadeOut" "$1" | grep -qF "to: 0"' _ "$C2"
 check "0074: it logs the speed line when the desktop is on the screen" bash -c 'grep -qF "\"SIMURVAN-HANDOFF enter-to-desktop=\"" "$1" && grep -qF "\"systemd-cat\", \"-t\", \"simurvan-handoff\"" "$1" && grep -qF "onFinished: root.revealed()" "$1"' _ "$C2"
+# The login bench (tests/e2e/bench-guest.sh) reads Return to the desktop's
+# first frame from the same line: first=, when the cover's first frame was
+# swapped on every screen (Ui.coverDrawn), never a step of the line.
+check "the speed line says when the desktop's first frame was on every screen (first=)" bash -c 'grep -qF "\" first=\" + first" "$1" && grep -qF "const drawn = Ui.handoffAt.drawn;" "$1" && grep -A2 "Object.keys(n).length >= Quickshell.screens.length) {" "$2" | grep -qF "root.handoffAt = Object.assign({}, root.handoffAt, { drawn: Date.now() });"' _ "$C2" "$ROOT/shell/services/Ui.qml"
 check "0074: logout fades the cover in, then Hyprland exits" bash -c 'grep -A9 "id: fadeIn" "$1" | grep -qF "onFinished: leave.running = true" && grep -qF "command: [\"hyprctl\", \"dispatch\", \"hl.dsp.exit()\"]" "$1"' _ "$C2"
 check "0074: the power page logs out through the cover" grep -qF 'Ui.logout();' "$ROOT/shell/panels/pages/PowerPage.qml"
 check "0074: the shell starts the wallpaper and the cover" bash -c 'grep -qF "Wallpaper {}" "$1" && grep -qF "HandoffCover {}" "$1"' _ "$ROOT/shell/shell.qml"
