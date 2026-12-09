@@ -69,11 +69,14 @@ say "E2E-DESKTOP-SHOWN"
 
 # A unit's timestamp property, in µs on the monotonic clock (0: never).
 prop() { systemctl show -P "$2" -- "$1" 2>/dev/null; }
-# The first line of TAG matching REGEX this boot, as "MONO_US<TAB>MESSAGE".
+# The first line of TAG matching REGEX this boot, as
+# "MONO_US<TAB>REALTIME_US<TAB>MESSAGE". The JSON's fields come in any
+# order: MESSAGE is read up to its own closing quote (an escaped quote
+# inside it kept as written), never to the last quote of the line.
 jline() {
     journalctl -b -q --no-pager -o json -t "$1" --output-fields=__MONOTONIC_TIMESTAMP,__REALTIME_TIMESTAMP,MESSAGE 2>/dev/null |
         while IFS= read -r l; do
-            m=$(sed -n 's/.*"MESSAGE":"\(.*\)".*/\1/p' <<<"$l")
+            m=$(sed -n 's/.*"MESSAGE":"\(\([^"\\]\|\\.\)*\)".*/\1/p' <<<"$l")
             grep -qE -- "$2" <<<"$m" || continue
             printf '%s\t%s\t%s\n' "$(sed -n 's/.*"__MONOTONIC_TIMESTAMP":"\([0-9]*\)".*/\1/p' <<<"$l")" \
                 "$(sed -n 's/.*"__REALTIME_TIMESTAMP":"\([0-9]*\)".*/\1/p' <<<"$l")" "$m"

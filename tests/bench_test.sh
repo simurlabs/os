@@ -66,6 +66,23 @@ check "screens: power-on to the login screen, Return to the desktop seen" test "
 grep -v '^# typed' "$w/watch.tsv" >"$w/untyped.tsv"
 check "screens: never typed, no desktop time" test "$(python3 "$E/bench_screens.py" "$w/untyped.tsv")" = "screen_greeter=10200 screen_desktop=-"
 
+# The guest reads the journal as JSON, whose fields come in any order: a
+# MESSAGE that is not the last field must not take the fields after it
+# (bench run 48400658839: every head boot's first=, the speed line's last
+# field, read as "-" but one, and limit= read as no","__MONOTONIC...).
+eval "$(sed -n '/^jline() {/,/^}/p' "$E/bench-guest.sh")"
+# shellcheck disable=SC2317  # called by the eval'd jline
+journalctl() {
+    printf '%s\n' '{"MESSAGE":"other line","__MONOTONIC_TIMESTAMP":"1","__REALTIME_TIMESTAMP":"2"}' \
+        '{"MESSAGE":"SIMURVAN-HANDOFF enter-to-desktop=2341 limit=no first=1578","__MONOTONIC_TIMESTAMP":"12157261","_BOOT_ID":"0c6d","__REALTIME_TIMESTAMP":"1796852187774599"}' \
+        '{"__REALTIME_TIMESTAMP":"9","MESSAGE":"say \"hi\" first","__MONOTONIC_TIMESTAMP":"8"}'
+}
+check "guest: a MESSAGE before other fields is read whole and alone" \
+    test "$(jline simurvan-handoff '^SIMURVAN-HANDOFF ')" = "$(printf '12157261\t1796852187774599\tSIMURVAN-HANDOFF enter-to-desktop=2341 limit=no first=1578')"
+check "guest: a quote inside a MESSAGE is kept" \
+    test "$(jline x '^say ')" = "$(printf '8\t9\tsay \\"hi\\" first')"
+unset -f journalctl jline
+
 # The guest follows the journal; it never asks the session while it is timed.
 check "guest: no hyprctl, no runuser, no polling sleep" bash -c '! grep -qE "^[^#]*(hyprctl|runuser|sleep )" "$1"' _ "$E/bench-guest.sh"
 check "guest: its unit holds up no target" grep -qx 'Type=exec' "$E/bench-e2e.service"
