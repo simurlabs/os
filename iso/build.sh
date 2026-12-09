@@ -169,7 +169,11 @@ ln -sf ../simurvan-console-font.service \
 # each disk's own health verdict (smartmontools).
 # Limine (ADR 0021, amendment of 2026-12-01): the ISO's UEFI loader comes
 # from the live system's own limine package, the pinned version.
-for pkg in hwdata smartmontools limine; do
+# python: boot-screen's console-text gives tty1 back to the text console
+# after Plymouth quits retaining its frame (ADR 0070, amendment "no black
+# frame at the handover"); releng pulls it in already (archinstall), this
+# says so.
+for pkg in hwdata smartmontools limine python; do
     grep -qx "$pkg" "$P/packages.x86_64" || printf '%s\n' "$pkg" >>"$P/packages.x86_64"
 done
 # The live initramfs's hooks (iso/profile/airootfs/etc/mkinitcpio.conf.d/
@@ -520,6 +524,12 @@ live etc/systemd/system/simurvan-boot-screen.service | grep -qx 'ExecStart=/usr/
     die "the live system's boot screen has no way back to the console (simurvan-boot-screen.service)"
 live usr/local/lib/simurvan/boot-screen | grep -q '^handover()' ||
     die "the live system's installer cannot take the screen from the Simurgh (usr/local/lib/simurvan/boot-screen)"
+live usr/local/lib/simurvan/boot-screen | grep -q 'quit --retain-splash' ||
+    die "the live system's handover removes the Simurgh's framebuffer (a black frame) instead of retaining it (usr/local/lib/simurvan/boot-screen)"
+live usr/local/lib/simurvan/console-text | grep -q 'KDSETMODE' ||
+    die "the live system cannot give tty1 back to the text console after the Simurgh (usr/local/lib/simurvan/console-text)"
+unsquashfs -l "$sfs" usr/bin/python3 2>/dev/null | grep -qx 'squashfs-root/usr/bin/python3' ||
+    die "the live system lacks /usr/bin/python3 (console-text needs it)"
 live usr/share/plymouth/themes/simurvan/simurvan.script | grep -q 'Image("simurgh.png")' || die "Simurvan's Plymouth theme is not on the live system"
 live usr/share/plymouth/themes/simurvan/simurgh.png | cmp -s - "$ROOT/system/usr/share/simurvan/boot/plymouth/simurgh.png" ||
     die "the live system's Simurgh is not the committed one"
