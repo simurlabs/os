@@ -10,6 +10,8 @@ set -uo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=../packaging/repo.conf
 source "$ROOT/packaging/repo.conf"
+# shellcheck source=tamper.sh
+source "$ROOT/tests/tamper.sh"
 PASS=0 FAIL=0
 check() { # check <name> <cmd...>
     local name=$1 out
@@ -66,11 +68,19 @@ check "from the simurvan repository" bash -c "pacman -Si $REPO_NAME/simurvan | g
 pacman -R --noconfirm simurvan >/dev/null 2>&1
 rm -rf /var/cache/pacman/pkg/simurvan-*
 
-# A package changed after signing.
+# A package changed after signing: the file pacman fetches for simurvan.
 pkg=$(compgen -G "$repo/simurvan-[0-9]*.pkg.tar.zst" | head -n1)
+# pacman -Sp prints where it would fetch it from (the dependencies are
+# installed: the line is simurvan's), so the test changes that very file.
+loc=$(pacman -Sp --print-format %l "$REPO_NAME/simurvan" 2>&1)
+check "the package changed is the one pacman installs" test "${loc##*/}" = "${pkg##*/}"
 cp -- "$pkg" "$work/good.pkg"
 # Same size, one byte different: only the checksum and signature catch it.
-printf '\x55' | dd of="$pkg" bs=1 seek=4096 conv=notrunc status=none
+# The byte really differs (tests/tamper.sh): a fixed value can be the one
+# already there, and pacman then rightly installs the unchanged package.
+tamper "$pkg" 4096
+# shellcheck disable=SC2016
+check "the package is changed, at one byte" bash -c '[[ $(cmp -l -- "$1" "$2" | wc -l) == 1 ]]' _ "$pkg" "$work/good.pkg"
 refuse "a changed package is refused" pacman -S --noconfirm "$REPO_NAME/simurvan"
 cp -- "$work/good.pkg" "$pkg"
 rm -rf /var/cache/pacman/pkg/simurvan-*
@@ -83,7 +93,9 @@ rm -rf /var/cache/pacman/pkg/simurvan-*
 
 # A database changed after signing.
 cp -- "$repo/$REPO_NAME.db.tar.gz" "$work/good.db"
-printf '\x55' | dd of="$repo/$REPO_NAME.db.tar.gz" bs=1 seek=64 conv=notrunc status=none
+tamper "$repo/$REPO_NAME.db.tar.gz" 64
+# shellcheck disable=SC2016
+check "the database is changed, at one byte" bash -c '[[ $(cmp -l -- "$1" "$2" | wc -l) == 1 ]]' _ "$repo/$REPO_NAME.db.tar.gz" "$work/good.db"
 refuse "a changed database is refused" pacman -Syy
 cp -- "$work/good.db" "$repo/$REPO_NAME.db.tar.gz"
 check "the good database syncs again" pacman -Syy

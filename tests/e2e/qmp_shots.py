@@ -9,7 +9,7 @@ With LOG MARKER TEXT it also types: once MARKER appears in the serial log
 LOG, TEXT and Enter are sent as key presses (the login screen test).
 
 With LOG it also follows two kinds of lines in it, each once, in order:
-"E2E-KEYS <keys>" types <keys> ({ret} {esc} {up} {down} {tab} {bksp}
+"E2E-KEYS <keys>" types <keys> ({ret} {esc} {up} {down} {left} {right} {tab} {bksp}
 {space} for those keys, {super-e} for Super held with a letter, a digit
 or one of those keys ({super-ret}, {super-space}), {super-shift-2} with Shift too: the desktop's
 keys; any other character as itself, capitals with Shift), and
@@ -75,7 +75,7 @@ QCODES = {c: c for c in "abcdefghijklmnopqrstuvwxyz0123456789"}
 QCODES.update({"-": "minus", ".": "dot", " ": "spc", "_": None, "/": "slash", "=": "equal", ",": "comma"})
 # Characters typed with Shift on a US keyboard.
 SHIFTED = {":": "semicolon", ">": "dot"}
-NAMED = {"ret": "ret", "esc": "esc", "up": "up", "down": "down", "tab": "tab", "bksp": "backspace", "end": "end", "space": "spc"}
+NAMED = {"ret": "ret", "esc": "esc", "up": "up", "down": "down", "left": "left", "right": "right", "tab": "tab", "bksp": "backspace", "end": "end", "space": "spc"}
 # German (de, de-latin1): the keys that type these characters there. Y and
 # Z trade places; the rest of the letters and the digits are where US has
 # them.

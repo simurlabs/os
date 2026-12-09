@@ -4,19 +4,24 @@ name: Packages
 # the simurvan repository (packaging/repo.conf): after CI passed on main, or
 # by hand. Promotion to stable is a separate, gated step (ADR 0004).
 #
-# Two jobs, neither waiting for the other (ADR 0043):
+# Three publishers, none waiting for another (ADR 0043):
 # - publish: [simurvan] (free software), to GitHub and the Codeberg mirror;
 # - nonfree: [simurvan-nonfree], NVIDIA's 580 legacy driver built for the
 #   snapshot's linux, to GitHub ONLY (release testing-nonfree). Also daily,
 #   so a failed run heals; it builds only when its versions are not
-#   published, and a set for another linux is never published.
+#   published, and a set for another linux is never published;
+# - hardware-kernels: linux-t2 and linux-surface (ADR 0068 decision 4),
+#   free software into [simurvan] and its mirror. Also daily, so a failed
+#   run heals; each kernel is built (hours) only when its recipe's version
+#   is not published, outside the publish lock, checked on its packages,
+#   then published inside the lock.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
   schedule:
-    - cron: "41 4 * * *"   # nonfree only: the publish job runs after CI
+    - cron: "41 4 * * *"   # nonfree and hardware kernels: the publish job runs after CI
   workflow_dispatch:
 
 permissions:
@@ -146,6 +151,138 @@ jobs:
           . packaging/repo.conf
           KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh "testing$NONFREE_SUFFIX" out/*.pkg.tar.zst
 
+  hardware-kernels-plan:
+    name: Which hardware kernels testing lacks (ADR 0068)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: archlinux:latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - run: pacman -Sy --noconfirm --needed git
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # Not through a pipe: the step's shell has no pipefail.
+      - name: Plan
+        id: plan
+        run: |
+          set -eu
+          bash packaging/hardware-kernels/plan.sh testing >plan.txt
+          cat plan.txt
+          cat plan.txt >>"$GITHUB_OUTPUT"
+
+  hardware-kernels-build:
+    name: Build ${{ matrix.kernel }} (ADR 0068)
+    needs: hardware-kernels-plan
+    if: needs.hardware-kernels-plan.outputs.build != ''
+    # Outside the publish lock: a kernel build takes hours and must never
+    # hold [simurvan]'s publish back. Each kernel on its own runner; one
+    # that fails does not stop the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ${{ fromJSON(needs.hardware-kernels-plan.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 345   # under the 6-hour job limit: Arch's config, 4 cores
+    container:
+      image: archlinux:latest
+      # The runner's toolchains this job never uses, handed in to be
+      # deleted: a kernel build with Arch's config (debug info for BTF)
+      # needs more disk than the runner leaves free.
+      volumes:
+        - /usr/share/dotnet:/runner-free/dotnet
+        - /usr/local/lib/android:/runner-free/android
+        - /opt/ghc:/runner-free/ghc
+        - /opt/hostedtoolcache:/runner-free/toolcache
+    steps:
+      - name: Room for a kernel build
+        run: |
+          set -eu
+          df -h /
+          find /runner-free -mindepth 2 -maxdepth 2 -exec rm -rf -- {} +
+          df -h /
+      - run: pacman -Sy --noconfirm --needed git
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # Built with the toolchain of Simurvan's Arch snapshot (ADR 0012),
+      # as every package of [simurvan].
+      - run: bash packaging/use-snapshot.sh
+      - run: bash packaging/pacman-fetch.sh --needed base-devel git gnupg curl kmod zstd file && pacman -S --noconfirm --needed base-devel git gnupg curl kmod zstd file
+      - name: Build
+        env:
+          KERNEL: ${{ matrix.kernel }}
+        run: bash packaging/build-packages.sh out --only "$KERNEL"
+      # Its release, boot image, keyboard modules and headers, or nothing
+      # is published.
+      - name: Check what was built
+        env:
+          KERNEL: ${{ matrix.kernel }}
+        run: bash packaging/hardware-kernels/verify.sh "$KERNEL" out/*.pkg.tar.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hardware-kernel-${{ matrix.kernel }}
+          path: out/*.pkg.tar.zst
+          retention-days: 7
+          if-no-files-found: error
+
+  hardware-kernels-publish:
+    name: Publish the hardware kernels to testing (ADR 0068)
+    needs: [hardware-kernels-plan, hardware-kernels-build]
+    # Each kernel that built and passed its check is published, even when
+    # the other failed (that run is red, and the next run builds it again).
+    if: ${{ !cancelled() && needs.hardware-kernels-plan.outputs.build != '' }}
+    concurrency:
+      group: packages-publish   # one publisher at a time: the database is read-modify-write
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: archlinux:latest
+    steps:
+      - run: pacman -Sy --noconfirm --needed git
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - run: bash packaging/use-snapshot.sh
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hardware-kernel-*
+          path: out
+          merge-multiple: true
+      - name: What was built
+        id: built
+        run: |
+          set -eu
+          n=$(find out -maxdepth 1 -name '*.pkg.tar.zst' 2>/dev/null | wc -l)
+          echo "count=$n" >>"$GITHUB_OUTPUT"
+          [ "$n" -gt 0 ] || echo "::error::no hardware kernel was built"
+      - name: Import the signing key
+        if: steps.built.outputs.count != '0'
+        env:
+          KEY: ${{ secrets.PKG_SIGNING_KEY }}
+        run: bash packaging/import-signing-key.sh
+      - name: Publish
+        if: steps.built.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
+        run: |
+          set -eu
+          [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing"; exit 1; }
+          . packaging/repo.conf
+          KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh testing out/*.pkg.tar.zst
+      - name: Copy to the Codeberg mirror (ADR 0020)
+        if: steps.built.outputs.count != '0'
+        env:
+          MIRROR_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+        run: |
+          set -eu
+          [ -n "$MIRROR_TOKEN" ] || { echo "::error::the CODEBERG_TOKEN secret is missing"; exit 1; }
+          bash packaging/mirror-sync.sh testing
+
   audit:
     name: Audit what testing and testing-nonfree serve
     # Release step R1: what the two publishers left, read back from where
@@ -157,8 +294,9 @@ jobs:
     # GPU generation's path) installable from the snapshot and the
     # published repositories. After both jobs, whatever they did (the daily
     # run too, when publish does not run): a publisher that failed, or a
-    # snapshot move whose modules are not built yet, is red here.
-    needs: [publish, nonfree]
+    # snapshot move whose modules are not built yet, is red here; so is a
+    # hardware kernel whose recipe's version is not published (ADR 0068).
+    needs: [publish, nonfree, hardware-kernels-publish]
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

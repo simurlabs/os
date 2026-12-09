@@ -17,7 +17,8 @@
 #      removable disks to six directories deep, fixed disks to two. The
 #      partition stays mounted read-only at /run/simurvan/host and the file
 #      is attached as a read-only loop device.
-# Then archiso mounts what was found as if it had found it itself.
+# Then archiso mounts what was found as if it had found it itself, and the
+# device is kept in /run/simurvan/medium-device for the live system.
 
 run_hook() {
     # losetup (step 3, and archiso's own airootfs mount) autoloads loop only
@@ -97,7 +98,7 @@ _sm_log() {
 simurvan_medium_mount_handler() {
     # Passes are counted, not timed: mkinitcpio's busybox has no date, and
     # an unset end time once ended the wait before the stick had shown up.
-    local wait passes pass=0
+    local wait passes pass=0 number
     wait=$(getarg simurvan.medium_wait 45)
     case "$wait" in '' | *[!0-9]*) wait=45 ;; esac
     passes=$((wait / 2 + 1))
@@ -108,6 +109,14 @@ simurvan_medium_mount_handler() {
         _sm_log "pass $pass: $(lsblk -npo PATH,TYPE,RM,FSTYPE,UUID 2>&1 | while IFS= read -r l; do printf '%s; ' "$l"; done)"
         if _sm_by_uuid || _sm_scan; then
             _sm_log "found: $archisodevice"
+            # The live system looks for the medium again after copytoram
+            # (simurvan-installer: the image, the medium check). The
+            # command line cannot name a Ventoy mapper or an ISO file's
+            # loop device, so the device found here is what it reads: its
+            # path, and its number for when the live system's /dev does not
+            # make that name again (Ventoy's dmsetup mapper).
+            number=$(lsblk -ndo MAJ:MIN "$archisodevice" 2>/dev/null) || number=''
+            printf '%s\n%s\n' "$archisodevice" "${number##* }" >/run/simurvan/medium-device
             archisosearchfilename=''
             archiso_mount_handler "$@"
             return

@@ -35,7 +35,8 @@ import glob, re, sys
 sys.path.insert(0, sys.argv[1] + "/packaging/console-font")
 from make import load
 want = set()
-for p in glob.glob(sys.argv[1] + "/crates/simurvan-installer/src/*.rs"):
+src = sys.argv[1] + "/crates/simurvan-installer/src"
+for p in glob.glob(src + "/**/*.rs", recursive=True) + glob.glob(src + "/**/*.txt", recursive=True):
     s = open(p, encoding="utf-8").read()
     want |= {ord(c) for c in s if ord(c) > 0x7E}
     want |= {int(h, 16) for h in re.findall(r"\\u\{([0-9A-Fa-f]+)\}", s)}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Simurvan's console font: Terminus Bold with the glyphs the installer and
-the tools draw that Terminus lacks (check, cross, spinner, dots, bars).
+the tools draw that Terminus lacks (check, cross, spinner, dots, bars,
+rounded corners, half blocks).
 
     packaging/console-font/make.py OUT_DIR [TERMINUS_PKG]
 
@@ -206,6 +207,37 @@ def extra(glyphs, w, h, uni):
     def heavy(x, y):
         return abs(y - lmid) <= t
 
+    # Rounded box corners on the box-drawing lines' own row, column and
+    # weight, so a card's corner meets its ─ and │ without a step.
+    vline = bits(glyphs[find[0x2502]], w, h)
+    vx = [x for x in range(w) if any(row[x] for row in vline)]
+    vmid = (vx[0] + vx[-1] + 1) / 2
+    lw = (len(ly) + len(vx)) / 4  # half the stroke
+
+    def corner(right, down):
+        # The arc's centre sits where the two strokes would cross if bent.
+        rad = min(w - vmid if right else vmid, h - lmid if down else lmid, w * 0.6)
+        ox = vmid + (rad if right else -rad)
+        oy = lmid + (rad if down else -rad)
+
+        def f(x, y):
+            beyond_x = x >= ox if right else x <= ox
+            beyond_y = y >= oy if down else y <= oy
+            if beyond_x and abs(y - lmid) <= lw:
+                return True
+            if beyond_y and abs(x - vmid) <= lw:
+                return True
+            on_side = (x <= ox if right else x >= ox) and (y <= oy if down else y >= oy)
+            return on_side and abs(math.hypot(x - ox, y - oy) - rad) <= lw
+
+        return f
+
+    def left_half(x, y):
+        return x < w / 2
+
+    def right_half(x, y):
+        return x >= w / 2
+
     def tri(x, y):  # ▸ small right-pointing triangle, in O's box
         a = (y1 - y0) * 0.3
         return x0 + 0.5 <= x <= x1 - 0.5 and abs(y - cy) <= a * (x1 - 0.5 - x) / (x1 - x0 - 1)
@@ -224,6 +256,12 @@ def extra(glyphs, w, h, uni):
         0x2581: lower_eighth,  # ▁
         0x2501: heavy,  # ━
         0x25B8: tri,  # ▸
+        0x256D: corner(True, True),  # ╭
+        0x256E: corner(False, True),  # ╮
+        0x256F: corner(False, False),  # ╯
+        0x2570: corner(True, False),  # ╰
+        0x258C: left_half,  # ▌
+        0x2590: right_half,  # ▐
     }
 
 

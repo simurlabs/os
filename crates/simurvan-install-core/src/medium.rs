@@ -13,11 +13,12 @@
 //!
 //! Where the medium is: archiso leaves it mounted at [`BOOTMNT`], except
 //! when it copied the root image to RAM (`copytoram`, the default on a USB
-//! stick with enough memory) and unmounted it. Then the medium is found the
-//! way archiso found it (`archisosearchuuid`, `archisolabel` or
-//! `archisodevice` on the kernel command line), mounted read-only for the
-//! check and unmounted after it; the root image is checked as the copy in
-//! RAM, which is what the live system and the install read.
+//! stick with enough memory) and unmounted it. Then the medium is the
+//! device the initramfs found ([`DEVICE_RECORD`]; else archiso's
+//! `archisosearchuuid`, `archisolabel` or `archisodevice` on the kernel
+//! command line), mounted read-only for the check and unmounted after it;
+//! the root image is checked as the copy in RAM, which is what the live
+//! system and the install read.
 //!
 //! One file is not on the medium byte for byte as built: xorriso writes
 //! an El Torito boot information table (`-boot-info-table`, bytes 8 to 63)
@@ -60,6 +61,10 @@ pub const BOOTMNT: &str = "/run/archiso/bootmnt";
 pub const RAM_COPY: &str = "/run/archiso/copytoram";
 /// Where the check mounts the medium itself when archiso did not leave it.
 pub const OWN_MOUNT: &str = "/run/simurvan/medium-mnt";
+/// The medium's device as the initramfs found it (its `simurvan-medium`
+/// hook): Ventoy's mapper and an ISO file's loop device included, which no
+/// kernel parameter can name. Its path, then its `MAJOR:MINOR`.
+pub const DEVICE_RECORD: &str = "/run/simurvan/medium-device";
 
 /// Boot images into which xorriso writes an El Torito boot information
 /// table (archiso's `bios.syslinux` boot mode).
@@ -303,11 +308,26 @@ pub fn publish<E: Exec>(m: &Machine<E>, v: &Verdict) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The medium's device, from the kernel command line, as archiso found it:
-/// `archisodevice`, else `archisosearchuuid` (`/dev/disk/by-uuid`), else
+/// The medium's device: the one the initramfs found ([`DEVICE_RECORD`]),
+/// else from the kernel command line, as archiso's own mount handler finds
+/// it: `archisodevice`, else `archisosearchuuid` (`/dev/disk/by-uuid`), else
 /// `archisolabel` (`/dev/disk/by-label`). The link is resolved, so this is
 /// the block device itself (`/dev/sda`, `/dev/sr0`).
 pub fn device<E: Exec>(m: &Machine<E>) -> Option<PathBuf> {
+    if let Ok(found) = std::fs::read_to_string(m.path(DEVICE_RECORD)) {
+        let mut lines = found.lines().map(str::trim);
+        let dev = lines.next().unwrap_or("");
+        // The record is the initramfs' word for this boot: a device that
+        // is gone is no medium, never a guess from the command line.
+        if dev.starts_with("/dev/") && m.path(dev).exists() {
+            return Some(PathBuf::from(dev));
+        }
+        // A name the initramfs made that the live system's /dev does not
+        // keep (Ventoy's /dev/mapper/ventoy is made by its own dmsetup,
+        // not by udev): the same device by its number, which the kernel
+        // keeps for the whole boot.
+        return lines.next().and_then(|n| by_number(m, n));
+    }
     let cmdline = std::fs::read_to_string(m.path("/proc/cmdline")).ok()?;
     let arg = |k: &str| {
         cmdline
@@ -327,6 +347,23 @@ pub fn device<E: Exec>(m: &Machine<E>) -> Option<PathBuf> {
     let root = std::fs::canonicalize(&m.root).ok()?;
     let on_machine = target.strip_prefix(&root).ok()?;
     Some(Path::new("/").join(on_machine))
+}
+
+/// The block device numbered `major:minor` (`/sys/dev/block`), as `/dev`
+/// names it now.
+fn by_number<E: Exec>(m: &Machine<E>, number: &str) -> Option<PathBuf> {
+    let (major, minor) = number.split_once(':')?;
+    if [major, minor]
+        .iter()
+        .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let uevent =
+        std::fs::read_to_string(m.path(&format!("/sys/dev/block/{number}/uevent"))).ok()?;
+    let name = uevent.lines().find_map(|l| l.strip_prefix("DEVNAME="))?;
+    let dev = format!("/dev/{name}");
+    (!name.contains("..") && m.path(&dev).exists()).then(|| PathBuf::from(dev))
 }
 
 /// `UUID=x`, `LABEL=x` or a device path, as archiso's `resolve_device`
@@ -385,7 +422,8 @@ pub(crate) fn mount<E: Exec>(m: &Machine<E>) -> Result<Mounted<'_, E>, String> {
     let dev = dev.to_string_lossy();
     std::fs::create_dir_all(m.path(OWN_MOUNT)).map_err(|e| format!("{OWN_MOUNT}: {e}"))?;
     m.exec
-        .output("mount", &["-o", "ro", "-t", "iso9660", &dev, OWN_MOUNT])
+        // No -t: Rufus' ISO mode leaves a FAT copy of the files, not ISO 9660.
+        .output("mount", &["-o", "ro", &dev, OWN_MOUNT])
         .map_err(|e| format!("cannot mount {dev}: {e}"))?;
     Ok(Mounted {
         m,
@@ -895,10 +933,7 @@ mod tests {
         )
         .ok();
         let s = Script::default()
-            .ok(
-                "mount -o ro -t iso9660 /dev/sdb /run/simurvan/medium-mnt",
-                "",
-            )
+            .ok("mount -o ro /dev/sdb /run/simurvan/medium-mnt", "")
             .ok(
                 "gpgv --status-fd 1 --keyring",
                 &format!("[GNUPG:] VALIDSIG {FPR} x\n"),
@@ -984,6 +1019,84 @@ mod tests {
             write(r, "proc/cmdline", cmd.as_bytes());
             assert_eq!(device(&m), want.map(PathBuf::from), "{cmd}");
         }
+    }
+
+    /// The medium as the initramfs found it, which the command line
+    /// cannot name: Ventoy's mapper (it never gets a by-uuid link) or the
+    /// loop device of an ISO kept as a file. After copytoram the live
+    /// system finds it there, not as no medium at all (which made the
+    /// offline install go looking for download servers).
+    #[test]
+    fn the_medium_the_initramfs_found_is_found_again() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let m = Machine {
+            root: r.to_path_buf(),
+            exec: Script::default(),
+        };
+        write(r, "dev/mapper/ventoy", b"");
+        write(r, "dev/loop0", b"");
+        write(
+            r,
+            "proc/cmdline",
+            b"archisobasedir=arch archisosearchuuid=2026-12-08-00-00-00-00 quiet\n",
+        );
+        assert_eq!(device(&m), None, "no by-uuid link, no record");
+        for dev in ["/dev/mapper/ventoy", "/dev/loop0"] {
+            write(r, &DEVICE_RECORD[1..], format!("{dev}\n").as_bytes());
+            assert_eq!(device(&m), Some(PathBuf::from(dev)));
+        }
+        // A record naming what is not a device here is no medium.
+        write(r, &DEVICE_RECORD[1..], b"/dev/gone\n");
+        assert_eq!(device(&m), None);
+    }
+
+    /// Ventoy maps the ISO file inside its exFAT (or NTFS) partition to
+    /// `/dev/mapper/ventoy` with its own dmsetup in the initramfs; the live
+    /// system's udev may not make that name again after copytoram. The
+    /// record's device number finds the same mapper as `/dev/dm-0`.
+    #[test]
+    fn ventoys_mapper_is_found_again_by_its_number_after_copytoram() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let m = Machine {
+            root: r.to_path_buf(),
+            exec: Script::default().ok("mount -o ro /dev/dm-0 /run/simurvan/medium-mnt", ""),
+        };
+        write(r, "dev/dm-0", b"");
+        write(
+            r,
+            "sys/dev/block/253:0/uevent",
+            b"MAJOR=253\nMINOR=0\nDEVNAME=dm-0\nDEVTYPE=disk\n",
+        );
+        write(r, "run/archiso/copytoram/airootfs.sfs", b"");
+        write(r, &DEVICE_RECORD[1..], b"/dev/mapper/ventoy\n253:0\n");
+        assert_eq!(device(&m), Some(PathBuf::from("/dev/dm-0")));
+        assert!(mount(&m).is_ok(), "{:?}", m.exec.seen());
+        // A number that names no device, or is not a number, is no medium.
+        for bad in [
+            "/dev/mapper/ventoy\n253:9\n",
+            "/dev/mapper/ventoy\n../x\n",
+            "/dev/mapper/ventoy\n",
+        ] {
+            write(r, &DEVICE_RECORD[1..], bad.as_bytes());
+            assert_eq!(device(&m), None, "{bad}");
+        }
+    }
+
+    /// A medium found again is mounted as whatever it is: an ISO 9660
+    /// image, or the FAT copy of its files that Rufus' ISO mode writes.
+    #[test]
+    fn the_medium_is_mounted_as_whatever_file_system_it_has() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        write(r, "dev/sdb1", b"");
+        write(r, &DEVICE_RECORD[1..], b"/dev/sdb1\n");
+        let m = Machine {
+            root: r.to_path_buf(),
+            exec: Script::default().ok("mount -o ro /dev/sdb1 /run/simurvan/medium-mnt", ""),
+        };
+        assert!(mount(&m).is_ok(), "{:?}", m.exec.seen());
     }
 
     #[test]

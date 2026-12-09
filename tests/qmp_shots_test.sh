@@ -123,7 +123,9 @@ path, seq, log = sys.argv[1], sys.argv[2].split(","), sys.argv[3]
 if not any(k.startswith("@") for k in seq):
     seq.append("@E2E-GREETER-READY")
 W, H = 160, 100
-TOP, BOTTOM = (12, 20, 48), (7, 12, 30)
+# ADR 0070: the boot screen is the Simurgh in saffron on Zafaran night; the
+# greeter rising out of it is a dark screen that is not flat.
+NIGHT, SAFFRON, RISEN = (26, 29, 36), (217, 182, 108), (48, 52, 62)
 
 
 def screen(kind):
@@ -133,16 +135,16 @@ def screen(kind):
         for x in range(W):
             if kind == "black":
                 p = (0, 0, 0)
-            elif kind in ("splash", "rising"):
-                p = tuple(round(TOP[k] + (BOTTOM[k] - TOP[k]) * f) for k in range(3))
-                if kind == "splash" and 60 <= x < 100 and 45 <= y < 55:
-                    p = (238, 241, 248)
+            elif kind == "splash":
+                p = SAFFRON if 48 <= x < 112 and 30 <= y < 70 else NIGHT
+            elif kind == "rising":
+                p = tuple(round(NIGHT[k] + (RISEN[k] - NIGHT[k]) * f) for k in range(3))
             elif kind == "night":
-                p = (10, 16, 39)
+                p = NIGHT
             elif kind == "text":
                 # The console on the night with a word on it: thin
                 # glyphs, as the text login's (a few pixels of 16,000).
-                p = (170, 170, 170) if y == 12 and x in (12, 20, 28, 36) else (10, 16, 39)
+                p = (170, 170, 170) if y == 12 and x in (12, 20, 28, 36) else NIGHT
             elif kind == "blank":
                 p = (17, 17, 17)
             else:

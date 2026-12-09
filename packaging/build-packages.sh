@@ -49,6 +49,7 @@ GREETD=0
 NVIDIA580=0
 BROADCOMWL=0
 ONLY=()
+KERNELS=()
 while (($#)); do
     case $1 in
         --bin) BIN=$(realpath -- "$2"); shift ;;
