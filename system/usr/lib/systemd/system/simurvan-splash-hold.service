@@ -6,14 +6,19 @@
 #
 # greetd wants it. Ordered before Plymouth quits and ready only once the
 # devices are open (Type=notify), so they are open while Plymouth is still
-# the DRM master: this never takes the master. Only while Plymouth runs and
+# the DRM master; and it opens only the cards plymouthd itself holds, so it
+# never takes a master. It starts as soon as Plymouth is up, not after
+# systemd-user-sessions: on the boot of 2026-12-09 (#174's Install job)
+# its conditions and its start took 0.19 s between Permit User Sessions
+# and plymouth-quit, every boot, the boot's last gate to the login screen.
+# Started early, it is ready long before. Only while Plymouth runs and
 # where the frame is handed on at all (bin/leave-frame: not on NVIDIA, not
 # with simurvan.handoff=off); otherwise skipped, and the boot is what it
 # was before. Ends when the login is recorded (simurvan-login-watch stops
 # it), with greetd, or after 30 s: never fails the boot.
 [Unit]
 Description=Simurvan: the boot screen's frame held for the login screen
-After=systemd-user-sessions.service plymouth-start.service
+After=plymouth-start.service
 Before=plymouth-quit.service plymouth-quit-wait.service greetd.service
 PartOf=greetd.service
 

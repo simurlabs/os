@@ -544,15 +544,30 @@ mkdir -p "$hw/sys/class/drm/card0/device" "$hw/sys/class/drm/card0-Virtual-1/dev
 ln -s "$hw/sys/bus/pci/drivers/bochs-drm" "$hw/sys/class/drm/card0/device/driver"
 ln -s "$hw/sys/bus/pci/drivers/nvidia" "$hw/sys/class/drm/card1/device/driver"
 : >"$hw/dev/dri/card0" && : >"$hw/dev/dri/card1" && : >"$hw/dev/dri/renderD128"
-hold() { env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$hw/sys" SIMURVAN_DEV="$hw/dev" "$@"; }
+# A second GPU Plymouth never drew on (card2, amdgpu, a hybrid laptop's
+# other GPU): plymouthd (pid 4242) holds card0, card1 and the render node;
+# another process (pid 99) holds card2.
+mkdir -p "$hw/sys/class/drm/card2/device" "$hw/sys/bus/pci/drivers/amdgpu" "$hw/proc/4242/fd" "$hw/proc/99/fd"
+ln -s "$hw/sys/bus/pci/drivers/amdgpu" "$hw/sys/class/drm/card2/device/driver"
+: >"$hw/dev/dri/card2"
+echo plymouthd >"$hw/proc/4242/comm" && echo bash >"$hw/proc/99/comm"
+ln -s "$hw/dev/dri/card0" "$hw/proc/4242/fd/7" && ln -s "$hw/dev/dri/card1" "$hw/proc/4242/fd/8"
+ln -s "$hw/dev/dri/renderD128" "$hw/proc/4242/fd/9" && ln -s "$hw/dev/dri/card2" "$hw/proc/99/fd/3"
+hold() { env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$hw/sys" SIMURVAN_DEV="$hw/dev" SIMURVAN_PROC="$hw/proc" "$@"; }
 check "0076 hold: each card, never a connector, a render node or NVIDIA's" test "$(hold bash "$SH" --cards)" = "$hw/dev/dri/card0"
-env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$hw/sys" SIMURVAN_DEV="$hw/dev" SIMURVAN_NOTIFY="touch $hw/ready" SIMURVAN_SPLASH_HOLD_LIMIT=20 \
+# The first to open a card is its master: a card plymouthd does not hold
+# would be taken from the compositor that comes for it (a hybrid laptop's
+# second GPU), so only Plymouth's own cards are opened, and that holds
+# whenever the hold starts (it starts as soon as Plymouth is up).
+check "0076 hold: never a card Plymouth does not hold (it would become its master)" bash -c '! "$@" | grep -q card2' _ hold bash "$SH" --cards
+check "0076 hold: no plymouthd, no card held" test -z "$(env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$hw/sys" SIMURVAN_DEV="$hw/dev" SIMURVAN_PROC="$hw/sys" bash "$SH" --cards)"
+env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$hw/sys" SIMURVAN_DEV="$hw/dev" SIMURVAN_PROC="$hw/proc" SIMURVAN_NOTIFY="touch $hw/ready" SIMURVAN_SPLASH_HOLD_LIMIT=20 \
     bash "$SH" 2>"$hw/log" &
 hpid=$!
 for _ in $(seq 1 100); do [[ -e $hw/ready ]] && break; sleep 0.05; done
 check "0076 hold: ready once the cards are open" test -e "$hw/ready"
 check "0076 hold: it holds card0 open" bash -c 'ls -l /proc/$1/fd | grep -q "$2/dev/dri/card0$"' _ "$hpid" "$hw"
-check "0076 hold: and nothing else of the display" bash -c '! ls -l /proc/$1/fd | grep -q "$2/dev/dri/\(card1\|renderD128\)$"' _ "$hpid" "$hw"
+check "0076 hold: and nothing else of the display" bash -c '! ls -l /proc/$1/fd | grep -q "$2/dev/dri/\(card1\|card2\|renderD128\)$"' _ "$hpid" "$hw"
 t0=$(date +%s%N)
 kill -TERM "$hpid"
 wait "$hpid"
@@ -569,6 +584,11 @@ check "0076 hold: nothing to hold: ready, and ends at once" test $? -eq 0 -a -e 
 check "0076 hold: a word it does not know is a usage error" bash -c '"$@"; [ $? -eq 2 ]' _ bash "$SH" --nope
 rm -rf -- "$hw"
 check "0076 hold: before Plymouth quits, ready only once the cards are open" bash -c 'grep -qx "Before=plymouth-quit.service plymouth-quit-wait.service greetd.service" "$1" && grep -qx "Type=notify" "$1" && grep -qx "NotifyAccess=all" "$1"' _ "$SHU"
+# Nothing on the boot's way to the login screen waits for it: it starts
+# once Plymouth is up, so it is ready long before plymouth-quit is due
+# (after systemd-user-sessions it was the last gate before plymouth-quit,
+# 0.19 s every boot of #174's Install job, run 48369392699).
+check "0076 hold: starts once Plymouth is up, not after systemd-user-sessions" bash -c 'grep -qx "After=plymouth-start.service" "$1" && ! grep -q "^After=.*systemd-user-sessions" "$1"' _ "$SHU"
 check "0076 hold: only while Plymouth runs, and where the frame is handed on" bash -c 'grep -qx "ExecCondition=/usr/bin/plymouth --ping" "$1" && grep -qx "ExecCondition=/usr/share/simurvan/bin/leave-frame" "$1"' _ "$SHU"
 check "0076 hold: it goes with greetd, and greetd wants it" bash -c 'grep -qx "PartOf=greetd.service" "$1" && grep -qx "Wants=simurvan-splash-hold.service" "$2"' _ "$SHU" "$ROOT/system/usr/lib/systemd/system/greetd.service.d/simurvan.conf"
 check "0076 hold: the login watch lets it go once a login is recorded" bash -c 'sed -n "/^recorded() {/,/^}/p" "$1" | grep -qx "    release_splash_hold" && grep -qF "stop --no-block simurvan-splash-hold.service" "$1"' _ "$ROOT/system/usr/share/simurvan/bin/login-fallback"
