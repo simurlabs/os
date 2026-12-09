@@ -582,7 +582,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: boot-frames
-          path: /tmp/bootframes-e2e/shots/**/*.png
+          # Every screen's kind and time (boot.tsv), and the PNGs kept where
+          # the kind changed.
+          path: |
+            /tmp/bootframes-e2e/shots/**/*.tsv
+            /tmp/bootframes-e2e/shots/**/*.png
           if-no-files-found: ignore
       - if: always()
         uses: actions/upload-artifact@v4
