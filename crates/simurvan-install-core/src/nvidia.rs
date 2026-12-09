@@ -120,6 +120,7 @@ pub fn class_in(table: &Table, device: u16, arch: &str) -> Option<Class> {
             class: 0x0003_0000,
             vendor: VENDOR,
             device,
+            subsystem: None,
             driver: None,
         }],
         ..Facts::default()

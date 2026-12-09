@@ -179,6 +179,18 @@ enum HardwareCmd {
         #[arg(long, hide = true, default_value = "/")]
         root: PathBuf,
     },
+    /// How the kernel modules the hardware plan builds on this machine
+    /// with DKMS stand (ADR 0068: Broadcom's wl), for every installed
+    /// kernel, read from the module trees. One line each, tab separated:
+    /// `built ROW MODULE KERNEL RELEASE`; `missing ROW MODULE KERNEL
+    /// RELEASE WHAT TODO`; `held ROW MODULE KERNEL RELEASE WHY TODO` (that
+    /// kernel's update held back, ADR 0073); `waiting ROW MODULES
+    /// later|pending` (its packages are not installed). Changes nothing.
+    Modules {
+        /// Read under ROOT (tests).
+        #[arg(long, hide = true, default_value = "/")]
+        root: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -390,6 +402,7 @@ fn main() -> ExitCode {
         Command::Monitors(MonitorsCmd::Apply { dry_run }) => machine::apply(dry_run),
         Command::Hardware(HardwareCmd::Plan { json, root }) => hardware_plan(&root, json),
         Command::Hardware(HardwareCmd::Check { apply, root }) => hardware_check(&root, apply),
+        Command::Hardware(HardwareCmd::Modules { root }) => hardware_modules(&root),
     }
 }
 
@@ -418,6 +431,63 @@ fn hardware_plan(root: &Path, json: bool) -> ExitCode {
     let _ = std::io::stdout().lock().write_all(text.as_bytes());
     ExitCode::SUCCESS
 }
+/// `simurvan hardware modules`: the modules the hardware plan builds with
+/// DKMS, kernel by kernel (ADR 0068 decision 3). Nothing to say without a
+/// record; a record that does not read is an error.
+fn hardware_modules(root: &Path) -> ExitCode {
+    use simurvan_system::hardware_rows;
+    use std::fmt::Write as _;
+    let path = root.join(hardware_rows::RECORD.trim_start_matches('/'));
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {}: {e}", hardware_rows::RECORD);
+            return ExitCode::from(EXIT_FAILED);
+        }
+    };
+    let v: serde_json::Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("error: {}: {e}", hardware_rows::RECORD);
+            return ExitCode::from(EXIT_FAILED);
+        }
+    };
+    let installed = hardware_rows::installed_names(root);
+    let mut out = String::new();
+    for r in hardware_rows::dkms_rows(root, &v, &installed) {
+        let row = &r.row;
+        if !r.installed {
+            let when = if r.later { "later" } else { "pending" };
+            let _ = writeln!(out, "waiting\t{row}\t{}\t{when}", r.modules.join(","));
+            continue;
+        }
+        for k in &r.kernels {
+            for m in &r.modules {
+                let (base, rel) = (&k.pkgbase, &k.release);
+                match r.gaps.iter().find(|g| &g.module == m && g.kernel == *k) {
+                    Some(g) => {
+                        let (what, todo) = (g.text(), g.action());
+                        let _ = writeln!(out, "missing\t{row}\t{m}\t{base}\t{rel}\t{what}\t{todo}");
+                    }
+                    None => {
+                        let _ = writeln!(out, "built\t{row}\t{m}\t{base}\t{rel}");
+                    }
+                }
+            }
+        }
+        for h in &r.held {
+            let _ = writeln!(
+                out,
+                "held\t{row}\t{}\t{}\t{}\t{}\t{}",
+                h.module, h.kernel, h.release, h.why, h.todo
+            );
+        }
+    }
+    let _ = std::io::stdout().lock().write_all(out.as_bytes());
+    ExitCode::SUCCESS
+}
+
 /// `simurvan hardware check`: the plan made now against the install's
 /// record (ADR 0046). With `--apply`, new rows go into the record for
 /// simurvan-hardware-later. A boot is never held up or failed by it: with

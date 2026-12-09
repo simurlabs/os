@@ -75,6 +75,9 @@ jobs:
       - run: shellcheck iso/profile/airootfs/usr/local/lib/simurvan/boot-screen
       # NVIDIA's 580 legacy driver recipes (ADR 0042 H2b), short of makepkg.
       - run: bash tests/nvidia_580xx_test.sh
+      # Simurvan's broadcom-wl-dkms (ADR 0071): Arch's recipe and one patch
+      # for Linux 7.4, short of DKMS (the Broadcom wl workflow builds it).
+      - run: bash tests/broadcom_wl_test.sh
       # The drivers that wait for the first boot with a network (ADR 0045):
       # hardware-later and the desktop's notice, every failure injected.
       - run: bash tests/hardware_later_test.sh
@@ -157,7 +160,9 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - run: pacman -Syu --noconfirm --needed base-devel rust git lua python libisoburn syslinux libarchive gnupg mtools dosfstools
+      # jq: the hardware harness's cargo test runs the desktop's notice
+      # (hardware-notice), which reads the record with it.
+      - run: pacman -Syu --noconfirm --needed base-devel rust git lua python libisoburn syslinux libarchive gnupg mtools dosfstools jq
       - uses: actions/checkout@v4
       - run: cargo test --all --locked
       - run: cargo build --locked -p simurvan-cli -p simurvan-installer

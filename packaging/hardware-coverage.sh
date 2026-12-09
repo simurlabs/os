@@ -22,7 +22,13 @@
 # - linux-firmware's own dependencies: the parts the base set installs;
 # - the PCI ids NVIDIA's open kernel modules support, from the README of the
 #   exact nvidia-open version of that day's extra (NVIDIA's own list: the
-#   modules' aliases match every NVIDIA display device).
+#   modules' aliases match every NVIDIA display device);
+# - the PCI ids Broadcom's wl takes (ADR 0068), from the broadcom-wl-dkms
+#   package of that day's extra, checked against the SHA-256 extra.db gives:
+#   its alias is every network controller of class 0x0280, so the ids are
+#   read from the table of wlc_chipmatch in the binary object the module is
+#   linked from (broadcom-wl-ids.py, which says why and refuses any other
+#   shape).
 #
 # The output is sorted and the same for the same day: running it again
 # changes nothing. The weekly snapshot move runs it (move-snapshot.yml), so a
@@ -84,6 +90,11 @@ nv=$(pkgdir nvidia-open extra) || die "no nvidia-open in $SNAPSHOT's extra.db"
 nv_ver=$(field "$nv" VERSION)
 nv_up=${nv_ver#*:}
 nv_up=${nv_up%-*}
+wl=$(pkgdir broadcom-wl-dkms extra) || die "no broadcom-wl-dkms in $SNAPSHOT's extra.db"
+wl_ver=$(field "$wl" VERSION)
+wl_file=$(field "$wl" FILENAME)
+wl_sum=$(field "$wl" SHA256SUM)
+[[ -n $wl_ver && -n $wl_file && $wl_sum =~ ^[0-9a-f]{64}$ ]] || die "broadcom-wl-dkms's entry in extra.db is incomplete"
 
 say "linux $lx_ver ($lx_file)"
 get "$base/core/os/x86_64/$lx_file" "$work/linux.pkg"
@@ -101,6 +112,21 @@ say "nvidia-open $nv_ver: NVIDIA's list of supported GPUs"
 get "${README_URL//@VERSION@/$nv_up}" "$work/nvidia-readme.md"
 grep -q "^version $nv_up\.\?$" "$work/nvidia-readme.md" ||
     die "NVIDIA's README is not the one of $nv_up"
+
+say "broadcom-wl-dkms $wl_ver: the devices wl takes"
+get "$base/extra/os/x86_64/$wl_file" "$work/wl.pkg"
+[[ $(sha256sum "$work/wl.pkg" | cut -d' ' -f1) == "$wl_sum" ]] ||
+    die "$wl_file does not have the SHA-256 extra.db gives for it"
+mkdir -p "$work/wl"
+tar --zstd -xf "$work/wl.pkg" -C "$work/wl" --wildcards \
+    'usr/lib/broadcom-wl-dkms/wlc_hybrid.o_shipped' 'usr/src/broadcom-wl-*/src/wl/sys/wl_linux.c' ||
+    die "$wl_file has not the files wl is built from"
+wl_c=("$work"/wl/usr/src/broadcom-wl-*/src/wl/sys/wl_linux.c)
+if ((${#wl_c[@]} != 1)) || [[ ! -f ${wl_c[0]} ]]; then
+    die "$wl_file has not exactly one wl source tree"
+fi
+python3 "$HERE/broadcom-wl-ids.py" "${wl_c[0]}" "$work/wl/usr/lib/broadcom-wl-dkms/wlc_hybrid.o_shipped" >"$work/wl-ids" ||
+    die "the devices wl takes cannot be read from $wl_file"
 
 # Every module's firmware lines, by module name (dashes as underscores,
 # as modules.alias names them): "module<TAB>firmware".
@@ -125,7 +151,8 @@ python3 "$HERE/hardware-coverage.py" \
     --base-firmware <(field "$fw" DEPENDS) \
     --scope "$SCOPE" --modules "$mods" --firmware "$work/firmware.tsv" \
     --files "$work/core.files" --files "$work/extra.files" \
-    --nvidia-readme "$work/nvidia-readme.md" >"$work/out.tsv"
+    --nvidia-readme "$work/nvidia-readme.md" \
+    --wl-version "$wl_ver" --wl-sha256 "$wl_sum" --wl-ids "$work/wl-ids" >"$work/out.tsv"
 mkdir -p "$(dirname -- "$OUT")"
 count() { grep -c "^$1"$'\t' "$2" || true; }
 if [[ -f $OUT ]] && cmp -s "$work/out.tsv" "$OUT"; then

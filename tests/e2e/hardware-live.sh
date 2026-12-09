@@ -20,7 +20,7 @@ e2e_serial
 say() { printf 'HW-E2E: %s\n' "$*"; }
 B=http://10.0.2.2:8000
 PORT_NAME=org.simurvan.hardware.0
-for f in answers hardware-guest.sh hardware-e2e.service facts.sh; do
+for f in answers hardware-guest.sh hardware-e2e.service facts.sh notify-send.sh; do
     e2e_fetch "$B/$f" "/root/$f" || { say "FAIL fetch $f"; e2e_finish; }
 done
 chmod 600 /root/answers
@@ -69,6 +69,7 @@ ln -sf /dev/null /mnt/etc/systemd/system/simurvan-apps-online.service
 mkdir -p /mnt/root/e2e
 install -m755 /root/hardware-guest.sh /mnt/root/e2e/hardware-guest.sh
 install -m644 /root/facts.sh /mnt/root/e2e/facts.sh
+install -m755 /root/notify-send.sh /mnt/root/e2e/notify-send.sh
 install -m644 /root/hardware-e2e.service /mnt/etc/systemd/system/hardware-e2e.service
 ln -sf ../hardware-e2e.service /mnt/etc/systemd/system/multi-user.target.wants/hardware-e2e.service
 sync

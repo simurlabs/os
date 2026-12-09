@@ -442,6 +442,9 @@ pub(crate) fn wifi(host: &Host) -> CheckResult {
         .collect();
     let waits = waiting_firmware(host);
     if ifaces.is_empty() {
+        if let Some(r) = cards.iter().find_map(|c| wl_card(host, c)) {
+            return r;
+        }
         if let Some(c) = cards.iter().find(|c| c.driver.is_none()) {
             return warn(
                 ID,
@@ -485,6 +488,96 @@ pub(crate) fn wifi(host: &Host) -> CheckResult {
         ),
         (false, false) => pass(ID, format!("Wi-Fi ready ({})", ifaces.join(", "))),
     }
+}
+
+/// A Broadcom Wi-Fi card the hardware plan gives Broadcom's `wl` (ADR 0068
+/// decision 3: a row with `dkms` that fired on this card), when no Wi-Fi
+/// came up: what stands between it and its driver, with the one thing to
+/// do. `None` for any other card, or with no record.
+fn wl_card(host: &Host, c: &Pci) -> Option<CheckResult> {
+    const ID: &str = "wifi";
+    const ONLINE: &str =
+        "a network cable or a phone's internet shared over USB connects this computer meanwhile";
+    let v: serde_json::Value = serde_json::from_str(&host.read(crate::hardware::RECORD)?).ok()?;
+    let word = format!("pci {}", c.ids());
+    let have = installed(host);
+    let row = crate::hardware::dkms_rows(host, &v, &have)
+        .into_iter()
+        .find(|d| d.because.contains(&word))?;
+    let module = row.modules.join(", ");
+    let first = row.modules.first()?.clone();
+    if !row.installed {
+        return Some(warn(
+            ID,
+            format!(
+                "the Broadcom Wi-Fi card {} waits for its driver ({module}), built on this computer once it is installed",
+                c.ids()
+            ),
+            if row.later {
+                "connect a network cable, or share a phone's internet over USB: it installs on its own (see hardware)".to_owned()
+            } else {
+                format!("simurvan hardware plan says why it is not installed; {ONLINE}")
+            },
+        ));
+    }
+    let running = host
+        .read("/proc/sys/kernel/osrelease")
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
+    if let Some(g) = row
+        .gaps
+        .iter()
+        .find(|g| g.kernel.release == running)
+        .or_else(|| row.gaps.first())
+    {
+        return Some(warn(
+            ID,
+            format!("the Wi-Fi card {} has no driver: {}", c.ids(), g.text()),
+            format!("{}; {ONLINE}", g.action()),
+        ));
+    }
+    let in_use = c.driver.as_deref().is_some_and(|d| {
+        row.modules
+            .iter()
+            .any(|m| m.replace('-', "_") == d.replace('-', "_"))
+    });
+    if in_use {
+        return None;
+    }
+    // Built since this boot: a restart uses it. Built before it: the
+    // kernel had it at boot and did not take the card, which its log says.
+    let built_at = row
+        .kernels
+        .iter()
+        .find(|k| k.release == running)
+        .and_then(|k| simurvan_system::dkms::module_file(&host.root, k, &first))
+        .and_then(|f| std::fs::metadata(f).ok())
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs());
+    let booted = host.read("/proc/stat").and_then(|t| {
+        t.lines()
+            .find_map(|l| l.strip_prefix("btime "))
+            .and_then(|b| b.trim().parse::<u64>().ok())
+    });
+    Some(match (built_at, booted) {
+        (Some(b), Some(boot)) if b < boot => warn(
+            ID,
+            format!(
+                "the Wi-Fi card {} has its driver ({module}) built for this kernel, but the kernel did not take the card with it at boot",
+                c.ids()
+            ),
+            format!("{KERNEL_LOG} | grep -iw {first} says why; {ONLINE}"),
+        ),
+        _ => warn(
+            ID,
+            format!(
+                "the Wi-Fi card {} has its driver ({module}) built, but it is not in use yet",
+                c.ids()
+            ),
+            "restart the computer to use it",
+        ),
+    })
 }
 
 /// Whether the hardware plan has Wi-Fi firmware waiting for a network.
@@ -893,6 +986,118 @@ mod tests {
         m.real()
             .pci("0000:02:00.0", "0200", "10ec:8168", Some("r8169"));
         assert_eq!(wifi(&m.h).status, Status::Pass);
+    }
+
+    #[test]
+    fn a_wl_card_without_wifi_says_what_stands_between_it_and_wl() {
+        // ADR 0068 decision 3: the BCM4360 the broadcom-wl row fired on, no
+        // Wi-Fi up. Each stage says its own one thing, never the generic
+        // "has no driver" of a card nothing plans for.
+        const CARD: &str = "0000:03:00.0 [14e4:43a0]";
+        const ONLINE: &str = "a network cable or a phone's internet shared over USB connects this computer meanwhile";
+        let wl = |status: &str, later: bool| {
+            format!(
+                r#"{{"format":4,"rows":[{{"row":"broadcom-wl","status":"{status}","later":{later},"because":["pci {CARD}"],"packages":["broadcom-wl-dkms","dkms","linux-headers"],"nonfree":[],"dkms":["wl"]}}]}}"#
+            )
+        };
+        let card = |drv: Option<&str>| {
+            let m = M::new();
+            m.real().pci("0000:03:00.0", "0280", "14e4:43a0", drv);
+            m.put("proc/sys/kernel/osrelease", "7.3.6-arch1-1\n");
+            m.put("usr/lib/modules/7.3.6-arch1-1/pkgbase", "linux\n");
+            m
+        };
+        let record = crate::hardware::RECORD.trim_start_matches('/');
+
+        // Its packages wait for a network.
+        let m = card(None);
+        m.put(record, &wl("pending", true));
+        let r = wifi(&m.h);
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert_eq!(
+            r.summary,
+            format!(
+                "the Broadcom Wi-Fi card {CARD} waits for its driver (wl), built on this computer once it is installed"
+            )
+        );
+        assert_eq!(
+            r.hint,
+            "connect a network cable, or share a phone's internet over USB: it installs on its own (see hardware)"
+        );
+        // Not installed, and not waiting: the plan says why.
+        m.put(record, &wl("pending", false));
+        assert_eq!(
+            wifi(&m.h).hint,
+            format!("simurvan hardware plan says why it is not installed; {ONLINE}")
+        );
+
+        // Installed, but no headers for the running kernel: no module.
+        let m = card(None);
+        m.put(record, &wl("applied", false));
+        m.pkg("broadcom-wl-dkms").pkg("dkms").pkg("linux-headers");
+        let r = wifi(&m.h);
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert_eq!(
+            r.summary,
+            format!(
+                "the Wi-Fi card {CARD} has no driver: the wl module is not built for linux 7.3.6-arch1-1: its headers (linux-headers) are not installed"
+            )
+        );
+        assert_eq!(
+            r.hint,
+            format!(
+                "sudo simurvan update --add linux-headers: DKMS builds wl for it in that update; {ONLINE}"
+            )
+        );
+
+        // Built since this boot: a restart uses it.
+        m.put(
+            "usr/lib/modules/7.3.6-arch1-1/build/include/linux/version.h",
+            "",
+        );
+        m.put("usr/lib/modules/7.3.6-arch1-1/updates/dkms/wl.ko.zst", "");
+        m.put("proc/stat", "cpu  1 2 3\nbtime 1\n");
+        let r = wifi(&m.h);
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert_eq!(
+            r.summary,
+            format!("the Wi-Fi card {CARD} has its driver (wl) built, but it is not in use yet")
+        );
+        assert_eq!(r.hint, "restart the computer to use it");
+        // Built before this boot: the kernel had it and did not take the
+        // card; its log says why.
+        m.put("proc/stat", "cpu  1 2 3\nbtime 99999999999\n");
+        let r = wifi(&m.h);
+        assert_eq!(
+            r.summary,
+            format!(
+                "the Wi-Fi card {CARD} has its driver (wl) built for this kernel, but the kernel did not take the card with it at boot"
+            )
+        );
+        assert_eq!(
+            r.hint,
+            format!("{KERNEL_LOG} | grep -iw wl says why; {ONLINE}")
+        );
+
+        // wl drives the card: nothing of wl's to say; what came up (or not)
+        // is the usual check's.
+        let m = card(Some("wl"));
+        m.put(record, &wl("applied", false));
+        m.pkg("broadcom-wl-dkms").pkg("dkms").pkg("linux-headers");
+        m.put(
+            "usr/lib/modules/7.3.6-arch1-1/build/include/linux/version.h",
+            "",
+        );
+        m.put("usr/lib/modules/7.3.6-arch1-1/updates/dkms/wl.ko.zst", "");
+        assert!(
+            wifi(&m.h).summary.ends_with(
+                "has its driver (wl), but no Wi-Fi came up: usually firmware it could not load"
+            ),
+            "{}",
+            wifi(&m.h)
+        );
+        m.dir("sys/class/net/wlan0/wireless");
+        assert_eq!(wifi(&m.h).summary, "Wi-Fi ready (wlan0)");
     }
 
     #[test]

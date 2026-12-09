@@ -90,15 +90,30 @@ pub enum Outcome {
         warnings: Vec<String>,
         /// What the machine's state facts changed (ADR 0029), one line each.
         state: Vec<String>,
+        /// Kernels held back (ADR 0068 decision 3, ADR 0073): the whole
+        /// upgrade would have left each without a module the hardware plan
+        /// builds with DKMS, so it was undone and made again without that
+        /// kernel and its headers (`pacman --ignore`); everything else is
+        /// updated. Each as the first try left it. The hardware record
+        /// keeps them ([`crate::hardware_rows::record_held`]).
+        held: Vec<crate::dkms::Gap>,
     },
     /// Upgraded without snapshots (the user turned them off).
     UpdatedUnprotected { reboot: bool, problems: Vec<String> },
     /// The upgrade failed or broke the system and was undone in place.
     /// `post` is missing when the post snapshot could not be taken.
+    /// `held`: the kernels it would have left without a module the hardware
+    /// plan builds with DKMS (ADR 0068 decision 3), each as the update left
+    /// it before the undo, when those were its only reasons. A whole upgrade
+    /// is then made again without them ([`Outcome::Updated::held`]); this
+    /// outcome stays only when that cannot help: an update that adds
+    /// packages, one with nothing else to update (the record then keeps the
+    /// held kernels), or a second try undone for its own `reasons`.
     Undone {
         pre: u32,
         post: Option<u32>,
         reasons: Vec<String>,
+        held: Vec<crate::dkms::Gap>,
     },
 }
 
@@ -202,12 +217,122 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     state::forget(m)?;
     let desktop = present_desktop(m);
     let before = health(m, &desktop);
+    // The modules the hardware plan builds with DKMS whose packages are in
+    // before this update (ADR 0068 decision 3): only these can hold a
+    // kernel back. A module this update brings for the first time and
+    // cannot build took nothing away: its row is said to wait instead.
+    let had = dkms_modules(m);
+    let pass = Pass {
+        opts,
+        args: &pacman_args,
+        installs: &installs,
+        before: &before,
+        desktop: &desktop,
+        had: &had,
+        held_back: &[],
+    };
+    let first = protect(m, &pass)?;
+    let upgrade = opts.add.is_empty() && !opts.state_only;
+    match &first {
+        Outcome::Undone { held, .. } if upgrade && !held.is_empty() => {
+            let held = held.clone();
+            held_back(m, &pass, first, held)
+        }
+        _ => Ok(first),
+    }
+}
+
+/// The upgrade again after `first` was undone because the modules of
+/// `held` did not build (ADR 0073): only those kernels and their headers
+/// are left as they are (`pacman --ignore`), everything else goes in.
+fn held_back<E: Exec>(
+    m: &Machine<E>,
+    pass: &Pass<'_>,
+    first: Outcome,
+    held: Vec<crate::dkms::Gap>,
+) -> Result<Outcome, Error> {
+    let ignore = held_packages(&held);
+    eprintln!(
+        "simurvan: {}; updating everything else, {} held back",
+        held.iter()
+            .map(crate::dkms::Gap::text)
+            .collect::<Vec<_>>()
+            .join("; "),
+        ignore
+    );
+    state::forget(m)?;
+    let mut args: Vec<&str> = pass.args.to_vec();
+    args.extend(["--ignore", ignore.as_str()]);
+    let second = protect(
+        m,
+        &Pass {
+            args: &args,
+            held_back: &held,
+            ..*pass
+        },
+    )?;
+    Ok(match second {
+        Outcome::Updated { .. } => second,
+        // Nothing else to update: the held kernels are all there was. The
+        // record keeps them, as a kept update would.
+        Outcome::Unchanged { .. } => {
+            if let Err(e) = crate::hardware_rows::record_held(&m.path("/"), &held) {
+                eprintln!("simurvan: {e}");
+            }
+            first
+        }
+        Outcome::Undone {
+            pre, post, reasons, ..
+        } => Outcome::Undone {
+            pre,
+            post,
+            reasons,
+            held,
+        },
+        other => other,
+    })
+}
+
+/// The packages `--ignore` holds back for `held`: each kernel's package
+/// and its headers', comma separated, each once.
+fn held_packages(held: &[crate::dkms::Gap]) -> String {
+    held.iter()
+        .flat_map(|g| [g.kernel.pkgbase.clone(), g.kernel.headers()])
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// One protected pass of an update: what [`protect`] needs.
+struct Pass<'a> {
+    opts: &'a Options,
+    args: &'a [&'a str],
+    installs: &'a [(String, PathBuf)],
+    before: &'a [Problem],
+    desktop: &'a [String],
+    had: &'a [String],
+    held_back: &'a [crate::dkms::Gap],
+}
+
+/// The update's transaction inside its own snapshot pair, journal and
+/// fallback, then [`settle`].
+fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
+    let Pass {
+        opts,
+        args: pacman_args,
+        installs,
+        before,
+        desktop,
+        had,
+        held_back,
+    } = *p;
     boot::backup(m)?;
 
     let mut j = Entry {
         started: crate::now_unix(),
         phase: Phase::Started,
-        desktop: desktop.clone(),
+        desktop: desktop.to_vec(),
         known: before.iter().map(|p| p.key.clone()).collect(),
     };
     journal::write(m, &j)?;
@@ -238,12 +363,12 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     // already covers the whole transaction, so skip it (snap-pac reads
     // SNAP_PAC_SKIP).
     let mut skip_snap_pac = vec!["SNAP_PAC_SKIP=y", "pacman"];
-    skip_snap_pac.extend(&pacman_args);
+    skip_snap_pac.extend(pacman_args);
     // State only: no pacman; the facts below are the whole change.
     let code = if opts.state_only {
         0
     } else {
-        pacman_with_kept(m, &mut j, &skip_snap_pac, &installs)?
+        pacman_with_kept(m, &mut j, &skip_snap_pac, installs)?
     };
 
     settle(
@@ -253,7 +378,10 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
             pre,
             code,
             keep: opts.keep_snapshots,
-            before: &before,
+            before,
+            upgrade: opts.add.is_empty() && !opts.state_only,
+            had,
+            held_back,
         },
     )
 }
@@ -652,28 +780,88 @@ struct Settle<'a> {
     code: i32,
     keep: u32,
     before: &'a [Problem],
+    /// A whole upgrade (not `--add`, not `--state-only`): kept, the record
+    /// holds exactly `held_back` ([`settle`]).
+    upgrade: bool,
+    /// The DKMS modules whose packages were in before the update.
+    had: &'a [String],
+    /// The kernels this pass leaves out (`--ignore`): held back.
+    held_back: &'a [crate::dkms::Gap],
 }
 
 /// pacman has run: verify the result and keep it, or undo it. Never returns
 /// with the update in place unverified.
 fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outcome, Error> {
-    let Settle {
-        pre,
-        code,
-        keep,
-        before,
-    } = t;
+    let Settle { pre, code, .. } = t;
     let desktop = j.desktop.clone();
     // From here on pacman may have changed the system: no early return
     // without the verdict, and every failure is a reason to undo.
     let mut warnings = Vec::new();
-    let mut reasons = Vec::new();
+    let mut verdict = Verdict::default();
+    let (changed_state, post) =
+        converge_and_snapshot(m, j, pre, code, &mut verdict.reasons, &mut warnings);
+    if let Some(post) = post
+        && nothing_changed(
+            m,
+            pre,
+            post,
+            changed_state.as_ref().is_some_and(Vec::is_empty),
+            &mut warnings,
+        )
+    {
+        disarm(m, &mut Vec::new());
+        finish(m, j, "nothing changed");
+        return Ok(Outcome::Unchanged {
+            pre,
+            post,
+            pacman_code: code,
+        });
+    }
+    if verdict.reasons.is_empty() {
+        verdict = verify(m, &desktop, t, &mut warnings);
+    }
+    match post {
+        Some(post) if verdict.reasons.is_empty() => Ok(keep_update(
+            m,
+            j,
+            t,
+            post,
+            &verdict.gaps,
+            changed_state,
+            warnings,
+        )),
+        _ => undo_update(m, j, pre, post, &desktop, verdict, warnings),
+    }
+}
+
+/// What [`verify`] found after pacman: why to undo (none: keep), the
+/// kernels to hold back when only they are why, and the DKMS modules
+/// missing for a kernel.
+#[derive(Default)]
+struct Verdict {
+    reasons: Vec<String>,
+    held: Vec<crate::dkms::Gap>,
+    gaps: Vec<crate::dkms::Gap>,
+}
+
+/// The journal says pacman `code` has run; converge the machine's state
+/// and take the post snapshot. Returns the state facts changed (None: one
+/// failed half way, so something may have changed) and the post snapshot
+/// (None: it could not be taken, a reason to undo).
+fn converge_and_snapshot<E: Exec>(
+    m: &Machine<E>,
+    j: &mut Entry,
+    pre: u32,
+    code: i32,
+    reasons: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) -> (Option<Vec<String>>, Option<u32>) {
     j.phase = Phase::Applied {
         pre,
         code,
         post: None,
     };
-    note(m, j, &mut warnings);
+    note(m, j, warnings);
     if code != 0 {
         reasons.push(format!("pacman exited with code {code}"));
     }
@@ -682,7 +870,7 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
     // check and the undo cover them like the packages.
     // None: a fact failed half way, so something may have changed.
     let changed_state = if code == 0 {
-        converge_state(m, &mut reasons)
+        converge_state(m, reasons)
     } else {
         Some(Vec::new())
     };
@@ -703,68 +891,182 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
         }
     };
     j.phase = Phase::Applied { pre, code, post };
-    note(m, j, &mut warnings);
+    note(m, j, warnings);
+    (changed_state, post)
+}
 
-    if let Some(post) = post {
-        match crate::fail_point("update:compare")
-            .and_then(|()| snapper::changed(&m.exec, pre, post))
-        {
-            // The Limine config is on the EFI partition, which no snapshot
-            // sees: a state change there is still a change to verify.
-            Ok(false) if changed_state.as_ref().is_some_and(Vec::is_empty) => {
-                disarm(m, &mut Vec::new());
-                finish(m, j, "nothing changed");
-                return Ok(Outcome::Unchanged {
-                    pre,
-                    post,
-                    pacman_code: code,
-                });
-            }
-            Ok(_) => {}
-            // Cannot tell whether anything changed: assume it did, and
-            // let the health check decide.
-            Err(e) => warnings.push(format!(
+/// Whether the update changed nothing: the snapshots `pre` and `post` are
+/// the same and no state fact changed (`state_unchanged`).
+fn nothing_changed<E: Exec>(
+    m: &Machine<E>,
+    pre: u32,
+    post: u32,
+    state_unchanged: bool,
+    warnings: &mut Vec<String>,
+) -> bool {
+    match crate::fail_point("update:compare").and_then(|()| snapper::changed(&m.exec, pre, post)) {
+        // The Limine config is on the EFI partition, which no snapshot
+        // sees: a state change there is still a change to verify.
+        Ok(false) => state_unchanged,
+        Ok(true) => false,
+        // Cannot tell whether anything changed: assume it did, and
+        // let the health check decide.
+        Err(e) => {
+            warnings.push(format!(
                 "could not compare snapshots {pre} and {post} ({e}); the update was verified as a change"
-            )),
+            ));
+            false
         }
     }
+}
 
-    if reasons.is_empty() {
-        let after = health(m, &desktop);
-        let (new, old) = split_new(before, after);
-        reasons = new;
-        warnings.extend(
-            old.into_iter()
-                .map(|p| format!("already before the update: {p}")),
-        );
+/// The checks of an update pacman applied cleanly: the DKMS modules, then
+/// the health against `t.before`.
+///
+/// The modules the hardware plan builds with DKMS (ADR 0068 decision 3),
+/// as this update left them. One the machine had that is now missing for
+/// a kernel is a new problem: the update is undone, and the kernel held
+/// back (`held`; [`run`] makes the update again without it). One this
+/// update brought for the first time and could not build took nothing
+/// away: no reason to undo; the packages stay, and the record says the
+/// row waits and why, as the install does.
+fn verify<E: Exec>(
+    m: &Machine<E>,
+    desktop: &[String],
+    t: Settle<'_>,
+    warnings: &mut Vec<String>,
+) -> Verdict {
+    let Settle { before, had, .. } = t;
+    let gaps = dkms_gaps(m);
+    let firsts: Vec<String> = gaps
+        .iter()
+        .filter(|g| !had.contains(&g.module))
+        .map(crate::dkms::Gap::key)
+        .collect();
+    warnings.extend(gaps.iter().filter(|g| !had.contains(&g.module)).map(|g| {
+        format!(
+            "{}: {} (its packages are kept; simurvan doctor says it)",
+            g.text(),
+            g.action()
+        )
+    }));
+    let mut held: Vec<crate::dkms::Gap> = gaps
+        .iter()
+        .filter(|g| had.contains(&g.module) && !before.iter().any(|b| b.key == g.key()))
+        .cloned()
+        .collect();
+    let after: Vec<Problem> = health(m, desktop)
+        .into_iter()
+        .filter(|p| !firsts.contains(&p.key))
+        .collect();
+    let (new, old) = split_new(before, after);
+    // Undone only for its held kernels: `run` tries again without them.
+    let only_held = !held.is_empty()
+        && new.len() == held.len()
+        && new
+            .iter()
+            .all(|t| held.iter().any(|g| t.starts_with(&g.text())));
+    if !only_held {
+        held.clear();
     }
-    if let (true, Some(post)) = (reasons.is_empty(), post) {
-        j.phase = Phase::Verified { pre, post };
-        note(m, j, &mut warnings);
-        if let Err(e) = snapper::prune(&m.exec, keep.max(2)) {
-            warnings.push(format!("old snapshots were not pruned: {e}"));
-        }
-        disarm(m, &mut warnings);
-        if let Err(e) = state::forget(m) {
-            warnings.push(e.to_string());
-        }
-        finish(m, j, &format!("updated, snapshots {pre}..{post}"));
-        return Ok(Outcome::Updated {
-            pre,
-            post,
-            reboot: reboot_needed(m) || state_needs_reboot(m),
-            warnings,
-            state: changed_state.unwrap_or_default(),
-        });
+    warnings.extend(
+        old.into_iter()
+            .map(|p| format!("already before the update: {p}")),
+    );
+    Verdict {
+        reasons: new,
+        held,
+        gaps,
     }
+}
 
+/// Keep a verified update: the journal says so, old snapshots are pruned,
+/// and the hardware record follows the DKMS `gaps` and the kernels held
+/// back.
+fn keep_update<E: Exec>(
+    m: &Machine<E>,
+    j: &mut Entry,
+    t: Settle<'_>,
+    post: u32,
+    gaps: &[crate::dkms::Gap],
+    changed_state: Option<Vec<String>>,
+    mut warnings: Vec<String>,
+) -> Outcome {
+    let Settle {
+        pre,
+        keep,
+        upgrade,
+        held_back,
+        ..
+    } = t;
+    j.phase = Phase::Verified { pre, post };
+    note(m, j, &mut warnings);
+    if let Err(e) = snapper::prune(&m.exec, keep.max(2)) {
+        warnings.push(format!("old snapshots were not pruned: {e}"));
+    }
+    disarm(m, &mut warnings);
+    if let Err(e) = state::forget(m) {
+        warnings.push(e.to_string());
+    }
+    // What the record says of the DKMS rows follows their modules: a
+    // row whose module this update could not build waits, with why; one
+    // built now is applied again.
+    let root = m.path("/");
+    if let Err(e) = crate::hardware_rows::record_modules(
+        &root,
+        gaps,
+        &crate::hardware_rows::installed_names(&root),
+    ) {
+        warnings.push(e.to_string());
+    }
+    // A whole upgrade kept: every kernel it did not leave out is the
+    // snapshot's, with the modules it had, so the record holds exactly
+    // the kernels this pass left out. An update that only added
+    // packages or settings did not bring a held kernel: it stays held.
+    if upgrade {
+        match crate::hardware_rows::record_held(&root, held_back) {
+            Ok(_) => {}
+            Err(e) => warnings.push(e.to_string()),
+        }
+    }
+    finish(m, j, &format!("updated, snapshots {pre}..{post}"));
+    Outcome::Updated {
+        pre,
+        post,
+        reboot: reboot_needed(m) || state_needs_reboot(m),
+        warnings,
+        state: changed_state.unwrap_or_default(),
+        held: held_back.to_vec(),
+    }
+}
+
+/// Undo an update that failed its `verdict`, back to snapshot `pre`.
+///
+/// # Errors
+///
+/// Fails when the undo itself fails; the journal stays at `undoing` then.
+fn undo_update<E: Exec>(
+    m: &Machine<E>,
+    j: &mut Entry,
+    pre: u32,
+    post: Option<u32>,
+    desktop: &[String],
+    verdict: Verdict,
+    mut warnings: Vec<String>,
+) -> Result<Outcome, Error> {
+    let Verdict { reasons, held, .. } = verdict;
     j.phase = Phase::Undoing { pre, post };
     note(m, j, &mut warnings);
-    match undo(m, pre, post, &desktop, &j.known) {
+    match undo(m, pre, post, desktop, &j.known) {
         Ok(()) => {
             disarm(m, &mut Vec::new());
             finish(m, j, &format!("undone: {}", reasons.join("; ")));
-            Ok(Outcome::Undone { pre, post, reasons })
+            Ok(Outcome::Undone {
+                pre,
+                post,
+                reasons,
+                held,
+            })
         }
         // The journal stays at `undoing` and the fallback (the kernel from
         // before the update) stays the default: the next boot tries again.
@@ -1159,6 +1461,7 @@ pub fn health<E: Exec>(m: &Machine<E>, desktop: &[String]) -> Vec<Problem> {
         ));
     }
     problems.extend(kernel_problems(m));
+    problems.extend(dkms_problems(m));
     problems.extend(entry_problems(m));
     problems.extend(config_problems(m));
     let wanted = DESKTOP
@@ -1261,6 +1564,37 @@ fn kernel_problems<E: Exec>(m: &Machine<E>) -> Vec<Problem> {
         }
     }
     problems
+}
+
+/// The modules the hardware plan's rows build with DKMS (ADR 0068 decision
+/// 3), missing for an installed kernel, as of now under `m`'s root: one
+/// [`crate::dkms::Gap`] per module and kernel. Only rows whose packages are
+/// installed count. No signature is checked: the machine-local Secure Boot
+/// key does not exist yet (ADR 0053; [`crate::dkms::Signer`]).
+pub fn dkms_gaps<E: Exec>(m: &Machine<E>) -> Vec<crate::dkms::Gap> {
+    crate::dkms::gaps(&m.path("/"), &dkms_modules(m), None)
+}
+
+/// The modules the hardware plan builds with DKMS whose rows' packages are
+/// installed under `m`'s root (ADR 0068 decision 3).
+fn dkms_modules<E: Exec>(m: &Machine<E>) -> Vec<String> {
+    let root = m.path("/");
+    crate::hardware_rows::read(&root)
+        .map(|rows| {
+            crate::hardware_rows::dkms_modules(&rows, &crate::hardware_rows::installed_names(&root))
+        })
+        .unwrap_or_default()
+}
+
+/// [`dkms_gaps`] as health problems, keyed by module and kernel package:
+/// a kernel that had its module before an update and lacks it after is a
+/// new problem, so the update is undone and the kernel held back (ADR 0068
+/// decision 3, as ADR 0043 decision 6 holds it for NVIDIA's modules).
+fn dkms_problems<E: Exec>(m: &Machine<E>) -> Vec<Problem> {
+    dkms_gaps(m)
+        .into_iter()
+        .map(|g| problem(g.key(), format!("{}: {}", g.text(), g.action())))
+        .collect()
 }
 
 /// Every file a boot loader entry names must be in `/boot`.
@@ -1612,7 +1946,8 @@ mod tests {
                 post: 11,
                 reboot: true,
                 warnings: vec![],
-                state: vec![]
+                state: vec![],
+                held: vec![],
             })
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
@@ -1691,7 +2026,7 @@ mod tests {
         let m = machine(r, s);
         let got = run(&m, &opts());
         assert!(
-            matches!(&got, Ok(Outcome::Undone { pre: 50, post: Some(51), reasons })
+            matches!(&got, Ok(Outcome::Undone { pre: 50, post: Some(51), reasons, .. })
                 if reasons.len() == 1 && reasons[0].contains("machine's state")),
             "{got:?}"
         );
@@ -1742,7 +2077,8 @@ mod tests {
                 post: 21,
                 reboot: false,
                 warnings: vec![],
-                state: vec![]
+                state: vec![],
+                held: vec![],
             })
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
@@ -1873,7 +2209,7 @@ mod tests {
             },
         );
         assert!(
-            matches!(&got, Ok(Outcome::Undone { pre: 70, post: Some(71), reasons })
+            matches!(&got, Ok(Outcome::Undone { pre: 70, post: Some(71), reasons, .. })
                 if reasons.len() == 1 && reasons[0].contains("machine's state") && reasons[0].contains("mkinitcpio")),
             "{got:?}"
         );
@@ -1982,7 +2318,7 @@ mod tests {
         let m = machine(r, s);
         let got = run(&m, &state_only());
         assert!(
-            matches!(&got, Ok(Outcome::Undone { pre: 90, post: Some(91), reasons })
+            matches!(&got, Ok(Outcome::Undone { pre: 90, post: Some(91), reasons, .. })
                 if reasons.len() == 1 && reasons[0].contains("machine's state") && reasons[0].contains("mkinitcpio")),
             "{got:?}"
         );
@@ -2128,7 +2464,8 @@ mod tests {
             Some(Outcome::Undone {
                 pre: 20,
                 post: Some(21),
-                reasons: vec!["pacman exited with code 1".into()]
+                reasons: vec!["pacman exited with code 1".into()],
+                held: Vec::new(),
             })
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
@@ -2158,7 +2495,7 @@ mod tests {
         let m = machine(&r, s);
         let got = run(&m, &opts());
         assert!(
-            matches!(&got, Ok(Outcome::Undone { pre: 22, post: None, reasons })
+            matches!(&got, Ok(Outcome::Undone { pre: 22, post: None, reasons, .. })
                 if reasons[0].contains("post-update snapshot")),
             "{got:?}"
         );
@@ -2270,6 +2607,397 @@ mod tests {
             "{got:?}"
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
+    }
+
+    // ---- Broadcom's wl, built by DKMS (ADR 0068 decision 3, ADR 0073)
+
+    const WL_PKGS: [&str; 3] = ["broadcom-wl-dkms", "dkms", "linux-headers"];
+    const RECORD_PATH: &str = "var/lib/simurvan/hardware-plan.json";
+
+    /// pacman's local database says `name` is installed.
+    fn installed_pkg(r: &Path, name: &str) {
+        write(
+            r,
+            &format!("var/lib/pacman/local/{name}-1-1/desc"),
+            &format!("%NAME%\n{name}\n\n%VERSION%\n1-1\n"),
+        );
+    }
+
+    /// The install's record with the broadcom-wl row, `status` and `later`
+    /// as given, and an applied row of no concern.
+    fn wl_record(r: &Path, status: &str, later: bool) {
+        write(
+            r,
+            RECORD_PATH,
+            &serde_json::json!({"format": 4, "source": "image", "rows": [
+                {"row": "intel-microcode", "status": "applied", "later": false,
+                 "packages": ["intel-ucode"], "nonfree": []},
+                {"row": "broadcom-wl", "status": status, "later": later,
+                 "because": ["pci 0000:02:00.0 [14e4:43a0]"],
+                 "packages": WL_PKGS, "nonfree": [], "dkms": ["wl"]}
+            ]})
+            .to_string(),
+        );
+    }
+
+    /// A kernel's module tree: `pkgbase`, its index, its headers, and wl
+    /// when `wl`.
+    fn kernel_tree(r: &Path, release: &str, wl: bool) {
+        let d = format!("usr/lib/modules/{release}");
+        write(r, &format!("{d}/pkgbase"), "linux\n");
+        write(r, &format!("{d}/modules.dep"), "");
+        write(r, &format!("{d}/build/include/linux/version.h"), "");
+        if wl {
+            write(r, &format!("{d}/updates/dkms/wl.ko.zst"), "wl");
+        }
+    }
+
+    /// A wl machine: its packages installed and wl built for 6.17.
+    fn wl_machine(r: &Path) {
+        wl_record(r, "applied", false);
+        for p in WL_PKGS {
+            installed_pkg(r, p);
+        }
+        kernel_tree(r, "6.17.0-arch1-1", true);
+    }
+
+    /// pacman upgrading linux to 6.18, with wl built for it or not.
+    fn upgrade_kernel_wl(r: PathBuf, wl: bool) -> impl Fn() {
+        move || {
+            upgrade_kernel(r.clone())();
+            kernel_tree(&r, "6.18.0-arch1-1", wl);
+        }
+    }
+
+    /// `snapper undochange` after [`upgrade_kernel_wl`]: 6.17 back, with wl.
+    fn undo_kernel_wl(r: PathBuf) -> impl Fn() {
+        move || {
+            undo_kernel(r.clone())();
+            kernel_tree(&r, "6.17.0-arch1-1", true);
+        }
+    }
+
+    fn wl_gap(release: &str) -> crate::dkms::Gap {
+        crate::dkms::Gap {
+            module: "wl".into(),
+            kernel: crate::dkms::Kernel {
+                pkgbase: "linux".into(),
+                release: release.into(),
+            },
+            cause: crate::dkms::Cause::NotBuilt { log: None },
+        }
+    }
+
+    fn record_row(r: &Path) -> serde_json::Value {
+        let v: serde_json::Value =
+            serde_json::from_str(&read(&r.join(RECORD_PATH))).unwrap_or_default();
+        v["rows"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|x| x["row"] == "broadcom-wl").cloned())
+            .unwrap_or_default()
+    }
+
+    const HELD_PACMAN: &str =
+        "env SNAP_PAC_SKIP=y pacman -Su --noconfirm --ignore linux,linux-headers";
+
+    #[test]
+    fn a_kernel_whose_wl_does_not_build_is_held_back_alone_and_the_rest_is_updated() {
+        // ADR 0073 decision 2: the whole upgrade would leave linux 6.18
+        // without wl. It is undone, then made again in its own pair with
+        // linux and its headers left out; everything else goes in.
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        wl_machine(&r);
+        let cp = snap_dbs(&r, 40, Some(41));
+        let s = healthy(
+            begin(&[], 40)
+                .effect(PACMAN, upgrade_kernel_wl(r.clone(), false), Reply::Code(0))
+                .out(&post(40), "41\n")
+                .out(
+                    "snapper --no-dbus -c root status 40..41",
+                    "c..... /usr/lib/modules\n",
+                ),
+            &[],
+        )
+        .effect(
+            "snapper --no-dbus -c root undochange 40..41",
+            undo_kernel_wl(r.clone()),
+            Reply::Out(String::new()),
+        )
+        .out(&cp, "");
+        // The undo's own health check, then the second pass.
+        let s = healthy(
+            healthy(s, &[])
+                .out(PRE, "42\n")
+                .code(HELD_PACMAN, 0)
+                .out(&post(42), "43\n")
+                .out(
+                    "snapper --no-dbus -c root status 42..43",
+                    "c..... /usr/bin/qs\n",
+                ),
+            &[],
+        )
+        .out(PRUNE[0], "")
+        .out(PRUNE[1], "");
+        let m = machine(&r, s);
+        let got = run(&m, &opts());
+        assert_eq!(
+            got.ok(),
+            Some(Outcome::Updated {
+                pre: 42,
+                post: 43,
+                reboot: false,
+                warnings: vec![],
+                state: vec![],
+                held: vec![wl_gap("6.18.0-arch1-1")],
+            })
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(phase(&r), "finished");
+        // The machine keeps the kernel whose wl works.
+        assert!(
+            r.join("usr/lib/modules/6.17.0-arch1-1/updates/dkms/wl.ko.zst")
+                .is_file()
+        );
+        // The record keeps what is held, and why, for doctor and the notice.
+        assert_eq!(
+            record_row(&r)["held"],
+            serde_json::json!([{
+                "module": "wl", "kernel": "linux", "release": "6.18.0-arch1-1",
+                "why": "the wl module did not build for linux 6.18.0-arch1-1 (DKMS)",
+                "todo": "nothing to type: every Simurvan update tries linux again, and the first one whose wl builds for it installs it"
+            }])
+        );
+        assert_eq!(record_row(&r)["status"], "applied");
+    }
+
+    #[test]
+    fn a_held_kernel_with_nothing_else_to_update_stays_held_and_said() {
+        // The second pass changes nothing: the held kernel was all there
+        // was. The update ends undone (the kernel waits), and the record
+        // keeps it.
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        wl_machine(&r);
+        let cp = snap_dbs(&r, 40, Some(41));
+        let s = healthy(
+            begin(&[], 40)
+                .effect(PACMAN, upgrade_kernel_wl(r.clone(), false), Reply::Code(0))
+                .out(&post(40), "41\n")
+                .out(
+                    "snapper --no-dbus -c root status 40..41",
+                    "c..... /usr/lib/modules\n",
+                ),
+            &[],
+        )
+        .effect(
+            "snapper --no-dbus -c root undochange 40..41",
+            undo_kernel_wl(r.clone()),
+            Reply::Out(String::new()),
+        )
+        .out(&cp, "");
+        let s = healthy(s, &[])
+            .out(PRE, "42\n")
+            .code(HELD_PACMAN, 0)
+            .out(&post(42), "43\n")
+            .out("snapper --no-dbus -c root status 42..43", "");
+        let m = machine(&r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Ok(Outcome::Undone { pre: 40, post: Some(41), reasons, held })
+                if reasons.len() == 1
+                    && reasons[0].starts_with("the wl module did not build for linux 6.18.0-arch1-1 (DKMS): ")
+                    && *held == [wl_gap("6.18.0-arch1-1")]),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(record_row(&r)["held"][0]["release"], "6.18.0-arch1-1");
+    }
+
+    #[test]
+    fn a_kept_upgrade_whose_wl_builds_holds_nothing_any_more() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        wl_machine(&r);
+        let mut row = record_row(&r);
+        row["held"] = serde_json::json!([{"module": "wl", "kernel": "linux",
+            "release": "6.18.0-arch1-1", "why": "w", "todo": "t"}]);
+        write(
+            &r,
+            RECORD_PATH,
+            &serde_json::json!({"format": 4, "rows": [row]}).to_string(),
+        );
+        let s = healthy(
+            begin(&[], 50)
+                .effect(PACMAN, upgrade_kernel_wl(r.clone(), true), Reply::Code(0))
+                .out(&post(50), "51\n")
+                .out(
+                    "snapper --no-dbus -c root status 50..51",
+                    "c..... /usr/lib/modules\n",
+                ),
+            &[],
+        )
+        .out(PRUNE[0], "")
+        .out(PRUNE[1], "");
+        let m = machine(&r, s);
+        assert!(
+            matches!(run(&m, &opts()), Ok(Outcome::Updated { pre: 50, post: 51, ref held, .. }) if held.is_empty())
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(record_row(&r).get("held"), None);
+    }
+
+    fn add_wl() -> Options {
+        Options {
+            add: WL_PKGS.iter().map(|p| (*p).to_owned()).collect(),
+            ..opts()
+        }
+    }
+
+    const ADD_WL: &str =
+        "env SNAP_PAC_SKIP=y pacman -S --needed broadcom-wl-dkms dkms linux-headers --noconfirm";
+
+    #[test]
+    fn a_wl_that_does_not_build_the_first_time_keeps_its_packages_and_its_row_waits() {
+        // ADR 0073 decision 3: the first boot with a network installs the
+        // row's packages (`--add`); DKMS cannot build wl. Nothing was taken
+        // away: the update is kept, said, and the row waits with why,
+        // never `later` again (no retry with a rebuild every back-off).
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        wl_record(&r, "pending", true);
+        kernel_tree(&r, "6.17.0-arch1-1", false);
+        let installs = {
+            let r = r.clone();
+            move || {
+                for p in WL_PKGS {
+                    installed_pkg(&r, p);
+                }
+            }
+        };
+        let s = healthy(
+            healthy(
+                Script::default()
+                    .out(DF, "Avail\n53687091200\n")
+                    .out(SYNC, "")
+                    .code("pacman -Qqu", 1),
+                &[],
+            )
+            .out(PRE, "60\n")
+            .effect(ADD_WL, installs, Reply::Code(0))
+            .out(&post(60), "61\n")
+            .out(
+                "snapper --no-dbus -c root status 60..61",
+                "+..... /usr/src\n",
+            ),
+            &[],
+        )
+        .out(PRUNE[0], "")
+        .out(PRUNE[1], "");
+        let m = machine(&r, s);
+        let why = "the wl module did not build for linux 6.17.0-arch1-1 (DKMS): nothing to type: every Simurvan update builds wl again, and one that brings a version of it that builds for this kernel fixes it";
+        assert_eq!(
+            run(&m, &add_wl()).ok(),
+            Some(Outcome::Updated {
+                pre: 60,
+                post: 61,
+                reboot: false,
+                warnings: vec![format!(
+                    "{why} (its packages are kept; simurvan doctor says it)"
+                )],
+                state: vec![],
+                held: vec![],
+            })
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        let row = record_row(&r);
+        assert_eq!(
+            (&row["status"], &row["later"], &row["why"]),
+            (&"pending".into(), &false.into(), &why.into())
+        );
+        // Built later (a newer broadcom-wl-dkms in an update): applied
+        // again, why gone.
+        kernel_tree(&r, "6.17.0-arch1-1", true);
+        assert_eq!(
+            crate::hardware_rows::record_modules(
+                &r,
+                &[],
+                &crate::hardware_rows::installed_names(&r)
+            )
+            .ok(),
+            Some(true)
+        );
+        let row = record_row(&r);
+        assert_eq!((&row["status"], row.get("why")), (&"applied".into(), None));
+    }
+
+    #[test]
+    fn an_added_kernel_that_would_lack_wl_is_undone_whole_and_not_tried_again() {
+        // `--add` brings no upgrade to leave a kernel out of: a module the
+        // machine had, missing for a kernel the update adds, undoes it all.
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        wl_machine(&r);
+        let cp = snap_dbs(&r, 70, Some(71));
+        let lts = {
+            let r = r.clone();
+            move || {
+                write(&r, "usr/lib/modules/6.12.9-1-lts/pkgbase", "linux-lts\n");
+                write(&r, "usr/lib/modules/6.12.9-1-lts/modules.dep", "");
+                write(&r, "boot/vmlinuz-linux-lts", "lts");
+                write(&r, "boot/initramfs-linux-lts.img", "lts");
+            }
+        };
+        let s = healthy(
+            healthy(
+                Script::default()
+                    .out(DF, "Avail\n53687091200\n")
+                    .out(SYNC, "")
+                    .code("pacman -Qqu", 1),
+                &[],
+            )
+            .out(PRE, "70\n")
+            .effect(
+                "env SNAP_PAC_SKIP=y pacman -S --needed linux-lts --noconfirm",
+                lts,
+                Reply::Code(0),
+            )
+            .out(&post(70), "71\n")
+            .out(
+                "snapper --no-dbus -c root status 70..71",
+                "+..... /usr/lib/modules\n",
+            ),
+            &[],
+        )
+        .effect(
+            "snapper --no-dbus -c root undochange 70..71",
+            {
+                let r = r.clone();
+                move || {
+                    let _ = std::fs::remove_dir_all(r.join("usr/lib/modules/6.12.9-1-lts"));
+                }
+            },
+            Reply::Out(String::new()),
+        )
+        .out(&cp, "");
+        let s = healthy(s, &[]);
+        let m = machine(&r, s);
+        let got = run(
+            &m,
+            &Options {
+                add: vec!["linux-lts".into()],
+                ..opts()
+            },
+        );
+        assert!(
+            matches!(&got, Ok(Outcome::Undone { pre: 70, held, .. })
+                if held.len() == 1 && held[0].kernel.pkgbase == "linux-lts"
+                    && held[0].cause == crate::dkms::Cause::NoHeaders),
+            "{got:?}"
+        );
+        // No second pass: no other pre snapshot was asked for.
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(record_row(&r).get("held"), None);
     }
 
     #[test]

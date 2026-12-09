@@ -45,6 +45,9 @@ nvidia-open 620.73.04.
 | Thunderbolt 3 to 5, USB4 (any maker) | `bolt` (`boltctl`) | matched |
 | Wi-Fi 7: Intel BE200/BE201, MediaTek MT7925, Qualcomm WCN7850, Realtek RTL8922AE; every other Wi-Fi driver of the kernel | firmware in the base set | kernel only |
 | Marvell Wi-Fi (88W8897 in the Surface Pro 4 to 7, 88W8997, mwl8k cards) | `linux-firmware-marvell` | matched |
+| Broadcom Wi-Fi that only Broadcom's `wl` drives: BCM4360, BCM4352, BCM4331, BCM4311, BCM43142 (`14e4:4365` on any board but Broadcom's own) and the rest of `wl`'s table less what the kernel drives (75 ids, ADR 0068) | `broadcom-wl-dkms` (Arch's, unmodified, with its license) with `dkms` and `linux-headers`: `wl` is built on the machine for every installed kernel. Not on the ISO: at the first boot with a network (a cable, or a phone's internet over USB), retried until it is in. A build that fails is said by doctor and the notice; a kernel whose `wl` does not build is held back alone, the rest of the update goes in (ADR 0073). Arch's package turns off the kernel's own Broadcom Wi-Fi drivers while it is installed. Secure Boot must be off (unsigned module) | matched |
+| Broadcom Wi-Fi the kernel drives: `brcmfmac` (BCM4350, BCM4356, BCM4366 and the rest of its ids), `brcmsmac` behind `bcma` (BCM4313, BCM43224, BCM43225) | firmware in the base set; no `wl` | kernel only |
+| Broadcom Wi-Fi only `b43`/`b43legacy` would drive and `wl` does not list (BCM4301, BCM4306, BCM4322, BCM43222, BCM43227, BCM43228) | nothing: `b43`'s firmware is in no package | not supported |
 | Bluetooth (Intel on PCIe and USB, MediaTek, Realtek) | firmware in the base set, `bluez` | kernel only |
 | AMD Zen 5 CPUs | `amd-ucode`; `amd-pstate` (EPP) is the kernel's default, `power-profiles-daemon` is in the base set | matched |
 | Intel CPUs (family 6, and family 18: Nova Lake, Razor Lake) | `intel-ucode`; `thermald` on laptops (ADR 0047) | matched |
@@ -77,9 +80,11 @@ machine (the file's `sources`):
 It asserts what Simurvan decided, on the live ISO and on the installed
 system: the rows of `hardware-plan.json` with their `because` lines, the
 packages installed or left for the first boot with a network, the rows'
-services, the boot's own check finding nothing new, and `simurvan doctor`'s
-hardware check word for word. The same files are held to the table and to
-doctor by `cargo test` (`crates/simurvan-doctor/tests/hardware_harness.rs`)
+services, the boot's own check finding nothing new, `simurvan doctor`'s
+hardware check word for word, and the desktop's notice word for word
+(`hardware-notice` run once, its notifications written down instead of
+shown). The same files are held to the table, to doctor and to the notice
+by `cargo test` (`crates/simurvan-doctor/tests/hardware_harness.rs`)
 before any VM runs.
 
 What it never proves: that a driver drives the device. No device is behind
@@ -91,7 +96,20 @@ report from the real machine makes it **verified**.
 |---|---|
 | QEMU q35, nothing claimed (`qemu-q35`) | the control: no row fires, doctor says the base set is all it needs |
 | Apple MacBook Pro 16-inch 2019 (`apple-macbookpro16-1`) | `intel-microcode`, `intel-thermald`, `apple-t2` by its T2's two PCI functions; doctor warns that the internal keyboard, trackpad and sound do not work, and what works instead |
-| Microsoft Surface Pro 6 (`microsoft-surface-pro-6`) | `intel-microcode`, `intel-thermald`, `marvell-wifi` left for the first boot with a network (the VM's installed system has none), `microsoft-surface` by DMI; its ACPI `MSHW0084` claimed; doctor warns that the firmware waits for a network |
+| Microsoft Surface Pro 6 (`microsoft-surface-pro-6`) | `intel-microcode`, `intel-thermald`, `marvell-wifi` left for the first boot with a network (the VM's installed system has none), `microsoft-surface` by DMI; its ACPI `MSHW0084` claimed; doctor warns that the firmware waits for a network, and the notice asks for a cable or a phone over USB |
+| Broadcom BCM4360 on Apple's board (`broadcom-bcm4360-apple`), the card alone | `broadcom-wl` by `14e4:43a0`: `broadcom-wl-dkms`, `dkms`, `linux-headers` queued for the first boot with a network, not installed; doctor and the notice say the Broadcom card's Wi-Fi driver waits and ask for a cable or a phone over USB |
+| Broadcom BCM43142, Dell Wireless 1704 (`broadcom-bcm43142-dell-1704`), the card alone | the same, by `14e4:4365` on subsystem `1028:0016` |
+| Broadcom BCM4366 on Broadcom's own board (`broadcom-bcm4366-own-board`), the card alone | no row: `14e4:4365` on subsystem `14e4:4365` is `brcmfmac`'s; nothing waits, the notice says nothing |
+| Broadcom BCM4313 on Dell's board (`broadcom-bcm4313-dell`), the card alone | no row: `14e4:4727` is `brcmsmac`'s behind `bcma` |
+| Broadcom BCM4350, Dell Wireless 1820 (`broadcom-bcm4350-dell-1820`), the card alone | no row: `14e4:43a3` is `brcmfmac`'s |
+
+For the Broadcom machines the VM proves the claim reaching the guest (its
+subsystem too), the pick, the queue, the later run waiting without a
+network, and doctor's and the notice's words. It does not prove that DKMS
+builds `wl`, that `wl`, `bcma`, `brcmsmac` or `brcmfmac` drives a card, or
+anything about Secure Boot (the VM's firmware has it off, as every
+Simurvan install needs until the machine-local key exists, ADR 0053): that
+takes the real card.
 
 A new machine is a new file: `python3 tests/e2e/hardware/machine.py check
 FILE` says what is wrong with it, `cargo test -p simurvan-doctor --test

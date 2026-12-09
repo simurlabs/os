@@ -13,3 +13,4 @@ sources = [
 doctor = """
 [ ok ] hardware       the hardware plan is on this machine: no row of the table fired, the base set is all it needs
 """
+notice = ""

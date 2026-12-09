@@ -6,13 +6,14 @@
 #
 #   packaging/build-packages.sh OUT_DIR [--bin PREBUILT_SIMURVAN] [--quickshell]
 #                                       [--hyprland] [--plymouth] [--greetd]
-#                                       [--nvidia-580xx] [--only PACKAGE]...
+#                                       [--nvidia-580xx] [--broadcom-wl-dkms]
+#                                       [--only PACKAGE]...
 #
 # --only builds just the named packages (simurvan, simurvan-keyring,
 # simurvan-snapshot, quickshell, hyprland, plymouth, greetd, nvidia-580xx
-# for both packages of --nvidia-580xx, linux-t2, linux-surface):
-# installer/install.sh needs only the keyring to trust the repository,
-# with no Rust build.
+# for both packages of --nvidia-580xx, broadcom-wl-dkms, linux-t2,
+# linux-surface): installer/install.sh needs only the keyring to trust the
+# repository, with no Rust build.
 #
 # linux-t2 and linux-surface, Simurvan's hardware kernels (ADR 0068
 # decision 4), are built only with --only, each alone: a kernel build
@@ -36,6 +37,11 @@
 # Both read the same NVIDIA .run, downloaded once (SRCDEST). They are not
 # free software: they are published to [simurvan-nonfree] only (ADR 0043,
 # the Packages workflow's nonfree job), never with the packages above.
+#
+# --broadcom-wl-dkms builds Arch's broadcom-wl-dkms with the patch for
+# Linux 7.4 (ADR 0071): DKMS source, built on no kernel here. Not free
+# software either, and published nowhere yet: the Broadcom wl workflow
+# builds it to test it.
 
 set -Eeuo pipefail
 shopt -s inherit_errexit
@@ -50,6 +56,7 @@ HYPRLAND=0
 PLYMOUTH=0
 GREETD=0
 NVIDIA580=0
+BROADCOMWL=0
 ONLY=()
 KERNELS=()
 while (($#)); do
@@ -60,8 +67,9 @@ while (($#)); do
         --plymouth) PLYMOUTH=1 ;;
         --greetd) GREETD=1 ;;
         --nvidia-580xx) NVIDIA580=1 ;;
+        --broadcom-wl-dkms) BROADCOMWL=1 ;;
         --only)
-            [[ ${2:-} =~ ^(simurvan|simurvan-keyring|simurvan-snapshot|quickshell|hyprland|plymouth|greetd|nvidia-580xx|linux-t2|linux-surface)$ ]] ||
+            [[ ${2:-} =~ ^(simurvan|simurvan-keyring|simurvan-snapshot|quickshell|hyprland|plymouth|greetd|nvidia-580xx|broadcom-wl-dkms|linux-t2|linux-surface)$ ]] ||
                 { echo "--only: not a package here: ${2:-}" >&2; exit 2; }
             ONLY+=("$2")
             shift ;;
@@ -127,6 +135,7 @@ if ((${#ONLY[@]})); then
             plymouth) PLYMOUTH=1 ;;
             greetd) GREETD=1 ;;
             nvidia-580xx) NVIDIA580=1 ;;
+            broadcom-wl-dkms) BROADCOMWL=1 ;;
             linux-t2 | linux-surface) KERNELS+=("$p") ;;
             *) pkgs+=("$p") ;;
         esac
@@ -148,6 +157,7 @@ if ((PLYMOUTH)); then own_build plymouth; fi
 if ((GREETD)); then own_build greetd; fi
 # The user space first: the modules' package depends on it.
 if ((NVIDIA580)); then own_build nvidia-580xx-utils && own_build nvidia-580xx; fi
+if ((BROADCOMWL)); then own_build broadcom-wl-dkms; fi
 # The hardware kernels' signers, in a keyring of builder's own under the
 # work copy (GNUPGHOME: runuser keeps root's HOME, and nothing of root's or
 # the machine's keyring is trusted), checked to be exactly the recipe's

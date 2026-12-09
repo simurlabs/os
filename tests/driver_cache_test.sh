@@ -39,7 +39,7 @@ mkdir -p "$W/bin" "$W/img/var/lib/pacman/local" "$W/img/var/lib/pacman/sync" "$W
 cat >"$W/installer" <<'S'
 #!/usr/bin/env bash
 [[ $1 == --table-packages && $2 == x86_64 ]] || exit 2
-printf '%s\n' intel-ucode intel-media-driver libva-nvidia-driver linux-firmware-marvell nvidia-open nvidia-prime nvidia-utils thermald vulkan-intel
+printf '%s\n' broadcom-wl-dkms dkms intel-ucode intel-media-driver libva-nvidia-driver linux-firmware-marvell linux-headers nvidia-open nvidia-prime nvidia-utils thermald vulkan-intel
 S
 # What each package brings that the image lacks ($FAKE/deps: NAME DEP...).
 cat >"$W/deps" <<'S'
@@ -94,7 +94,7 @@ check "the cache builds" D
 check "index: format 1 and the snapshot of snapshot.conf" bash -c "grep -qx 'format 1' '$I' && grep -qx \"snapshot \$(sed -n 's/^SNAPSHOT=//p' '$ROOT/packaging/snapshot.conf')\" '$I'"
 check "index: each package with its dependencies the image lacks" grep -qx 'needs intel-media-driver intel-gmmlib intel-media-driver libva' "$I"
 check "index: every file named once" bash -c "[[ \$(grep -c '^package ' '$I') == 6 ]] && grep -qx 'package libva libva-1.0-1-x86_64.pkg.tar.zst' '$I'"
-check "nothing LEAVE_OUT names" fails grep -qE 'nvidia|marvell' "$I"
+check "nothing LEAVE_OUT names" fails grep -qE 'nvidia|marvell|broadcom|dkms|linux-headers' "$I"
 check "nothing the image holds" fails grep -q intel-ucode "$I"
 check "each file beside its signature, nothing else" bash -c "cd '$W/tree/simurvan/drivers' && [[ \$(ls | grep -c '\.sig\$') == 6 && \$(ls | wc -l) == 13 ]]"
 check "every package LEAVE_OUT names is resolved onto the image (first boot's path)" bash -c "source '$ROOT/iso/driver-cache.conf'; for p in \$LEAVE_OUT; do grep -qx \"\$p\" '$W/sp.calls' || exit 1; done"
@@ -111,7 +111,7 @@ echo "thermald nvidia-utils" >>"$W/deps"
 refuse "a package that brings one left out" 'thermald brings nvidia-utils, which LEAVE_OUT leaves out: add thermald to LEAVE_OUT' D
 mv -f "$W/deps.good" "$W/deps"
 check "and the cache builds again without it" D
-check "the conf's LEAVE_OUT is what the build reads" bash -c "source '$ROOT/iso/driver-cache.conf' && [[ \$LEAVE_OUT == 'nvidia-open nvidia-utils nvidia-prime libva-nvidia-driver linux-firmware-marvell' && \$ISO_MARGIN_MIB == 64 ]]"
+check "the conf's LEAVE_OUT is what the build reads" bash -c "source '$ROOT/iso/driver-cache.conf' && [[ \$LEAVE_OUT == 'nvidia-open nvidia-utils nvidia-prime libva-nvidia-driver linux-firmware-marvell broadcom-wl-dkms dkms linux-headers' && \$ISO_MARGIN_MIB == 64 ]]"
 
 # ---- the release ISO's size guard (ADR 0045)
 S() { bash -c 'source "$1/iso/compression.sh" && iso_size_check "$2" "$3" "$4"' _ "$ROOT" "$@"; }

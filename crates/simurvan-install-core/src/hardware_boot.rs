@@ -845,6 +845,7 @@ mod tests {
             cmdline: vec![],
             modprobe: modprobe.iter().map(|p| (*p).to_owned()).collect(),
             services: vec![],
+            dkms: vec![],
         };
         let mut found = Found {
             added: vec![

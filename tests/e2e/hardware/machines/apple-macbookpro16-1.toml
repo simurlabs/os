@@ -58,6 +58,7 @@ doctor = """
                       apple-t2 (pci 0000:00:05.0 [106b:1801], pci 0000:00:05.1 [106b:1802]): nothing to install; this Mac's T2 chip needs a kernel Simurvan does not ship: the internal keyboard, trackpad and sound will not work (ADR 0042 H4); what works instead: a USB keyboard and mouse, and a USB headset or speaker
                       -> what works instead: a USB keyboard and mouse, and a USB headset or speaker
 """
+notice = ""
 
 [[expect.row]]
 id = "intel-microcode"
