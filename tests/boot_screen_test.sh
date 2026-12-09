@@ -42,9 +42,35 @@ for i, h in enumerate(ladder):
         got = height(f"{d}/{name}")
         assert got == h, (name, got)
 PY
-check "every image of the theme has its sum" bash -c "
-    diff <(cd '$ROOT' && ls system/usr/share/simurvan/boot/plymouth/*.png) \
+check "every image of the theme and of the login screen has its sum" bash -c "
+    diff <(cd '$ROOT' && ls shell/greeter/art/*.png shell/greeter/art/*.svg system/usr/share/simurvan/boot/plymouth/*.png) \
          <(grep -v '^#' '$ROOT/packaging/art/boot-art.sha256' | awk '{print \$2}')"
+# ADR 0072: the login screen's bird is the boot screen's artwork, drawn
+# from its SVG at the screen's pixels; the passphrase field is the login
+# field's own art, byte for byte.
+check "the login screen draws the bird from the artwork's own paths" bash -c "
+    p=\$(grep -o 'd=\"M[^\"]*\"' '$ROOT/docs/assets/simurgh/simurgh.svg' | head -n1)
+    grep -qF \"\$p\" '$ROOT/shell/greeter/art/simurgh.svg' && grep -qF \"\$p\" '$ROOT/shell/greeter/art/gilt.svg'"
+check "in saffron and in gilt" bash -c "grep -q 'fill=\"#D9B66C\"' '$ROOT/shell/greeter/art/simurgh.svg' && grep -q 'fill=\"#F0D79C\"' '$ROOT/shell/greeter/art/gilt.svg'"
+for f in mote lock line feather; do
+    check "the login screen's $f.png is the boot screen's" cmp -s "$ROOT/shell/greeter/art/$f.png" "$PLY/$f.png"
+done
+refuse "the passphrase is asked with no word (no prompt text, no dots)" \
+    grep -nE 'Image\("(prompt|bullet)\.png"\)' "$PLY/simurvan.script"
+check "the passphrase field: the lock, the hairline, a feather for each character" bash -c "
+    grep -q 'Image(\"lock.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' &&
+    grep -q 'Image(\"feather.png\")' '$PLY/simurvan.script'"
+check "each character typed sends a glint across the bird" grep -q 'glint_from = t;' "$PLY/simurvan.script"
+# The field where the login screen has it (shell/greeter/Zafaran.js).
+field_matches() {
+    local f=$PLY/simurvan.script z=$ROOT/shell/greeter/Zafaran.js
+    grep -qF 'local.icon = Math.Int(Math.Max(14, bird_w * 0.055));' "$f" && grep -qF 'const icon = Math.floor(Math.max(14, w * 0.055));' "$z" &&
+        grep -qF 'local.gap = Math.Int(bird_w * 0.05);' "$f" && grep -qF 'const gap = Math.floor(w * 0.05);' "$z" &&
+        grep -qF 'local.max = bird_w * 1.1;' "$f" && grep -qF 'const lineMax = w * 1.1;' "$z" &&
+        grep -qF 'local.ly = Math.Int(bird_y + bird_h + screen_h * 0.06);' "$f" && grep -qF 'const lineY = Math.floor(y + h + height * 0.06);' "$z" &&
+        grep -qF 'bird_w * 0.36 + Math.Min(count, 32) * bird_w * 0.03' "$f" && grep -qF 'lineRest: w * 0.36,' "$z" && grep -qF 'lineStep: w * 0.03,' "$z"
+}
+check "the passphrase field is laid out as the login field" field_matches
 refuse "the theme draws no name, bar or text" \
     grep -nE 'wordmark|Image\.Text|SetBootProgress.*bar|Image\("(light|thread)\.png"\)' "$PLY/simurvan.script"
 check "the screen is Zafaran night, rgb(26, 29, 36)" bash -c "
@@ -125,23 +151,112 @@ check "iso/build.sh enables it" grep -qF 'multi-user.target.wants/simurvan-boot-
 check "the live system's file permissions make it a program" \
     grep -qF '["/usr/local/lib/simurvan/boot-screen"]="0:0:755"' "$ROOT/iso/profile/profiledef.sh"
 
-# boot-screen handover with stand-ins: Plymouth showing until asked to quit;
-# the night painted first; the console bound while Plymouth still holds it
-# (the quit sees it bound); the font after both, told the console is UTF-8
-# even when called with LC_ALL=C, as the installer calls it.
+# boot-screen handover with stand-ins, and a stand-in kernel that keeps what
+# the screen shows (screen: one line per change): Plymouth's frame, the
+# console's framebuffer (all zero until console-night paints it), or
+# nothing when the CRTC is off; and what debugfs says each plane shows
+# (dri/card0/state: who made the framebuffer on it).
+#
+# The stand-in Plymouth is the live ISO's: Arch's own, upstream's (the live
+# root installs `plymouth` from the snapshot; Simurvan's CLOSEFB build is the
+# installed system's only). deactivate drops DRM master and leaves its frame
+# on the screen. Its plain quit, active, drops master and puts tty1 in text
+# mode (fbcon, if bound, puts its framebuffer on the screen,
+# FB_ACTIVATE_KD_TEXT). Every quit, --retain-splash too, then removes its
+# framebuffers (drmModeRmFB, drm_fb_release at its exit), which turns the
+# screen off if one is still the one shown (drm_framebuffer_remove); then
+# the kernel puts the console's back (lastclose). The console's
+# framebuffer set again through /dev/fb0 (console-text's FB) goes on the
+# screen whenever no DRM master holds it, fbcon bound or not. The handover
+# must show the Simurgh, then the night, and never black, however late
+# fbcon binds: PR #170's ISO E2E runs caught the black frame of a retaining
+# quit at all three sizes, run 48310501062 that of a plain quit at 1920x1080.
 bs=$tmp/bs
-mkdir -p "$bs/sys/class/vtconsole/vtcon0" "$bs/sys/class/vtconsole/vtcon1" "$bs/bin"
+mkdir -p "$bs/sys/class/vtconsole/vtcon0" "$bs/sys/class/vtconsole/vtcon1" "$bs/bin" "$bs/dri/card0"
 echo '(S) dummy device' >"$bs/sys/class/vtconsole/vtcon0/name"
 echo 1 >"$bs/sys/class/vtconsole/vtcon0/bind"
 echo '(M) frame buffer device' >"$bs/sys/class/vtconsole/vtcon1/name"
-echo 0 >"$bs/sys/class/vtconsole/vtcon1/bind"
-# shellcheck disable=SC2016 # expanded by the stand-in, not here
-printf '#!/bin/bash\ncase $1 in\n    --ping) [[ ! -e %s/quit ]] ;;\n    quit) echo "quit $(cat %s/sys/class/vtconsole/vtcon1/bind)" >>%s/log; touch %s/quit ;;\nesac\n' "$bs" "$bs" "$bs" "$bs" >"$bs/bin/plymouth"
-printf '#!/bin/bash\necho night >>%s/log\n' "$bs" >"$bs/bin/night"
+cat >"$bs/kernel" <<'SH'
+# Sourced by the stand-ins; $K is the stand-in machine's directory.
+bound() { [[ $(cat "$K/sys/class/vtconsole/vtcon1/bind") == 1 ]]; }
+shows() {
+    case $(cat "$K/scanout") in
+        plymouth) echo simurgh ;;
+        off) echo black ;;
+        fbdev) if [[ $(cat "$K/fbdev") == night ]]; then echo night; else echo black; fi ;;
+    esac
+}
+seen() { local now; now=$(shows); [[ $(tail -n1 "$K/screen" 2>/dev/null) == "$now" ]] || echo "$now" >>"$K/screen"; }
+scanout() {
+    echo "$1" >"$K/scanout"
+    case $1 in
+        plymouth) printf 'plane[31]: plane-0\n\tfb=42\n\t\tallocated by = plymouthd\n' ;;
+        fbdev) printf 'plane[31]: plane-0\n\tfb=7\n\t\tallocated by = [fbcon]\n' ;;
+        off) printf 'plane[31]: plane-0\n\tfb=0\n' ;;
+    esac >"$K/dri/card0/state"
+    seen
+}
+SH
+# shellcheck disable=SC2016 # expanded by the stand-ins, not here
+{
+    printf '#!/bin/bash\nK=%q\n. "$K/kernel"\n' "$bs"
+    cat <<'SH'
+case $1 in
+    --ping) [[ ! -e $K/quit ]] ;;
+    deactivate)
+        echo "deactivate $(cat "$K/sys/class/vtconsole/vtcon1/bind")" >>"$K/log"
+        rm -f -- "$K/master" ;;
+    quit)
+        mode=plain
+        [[ ${2:-} == --retain-splash ]] && mode=retain
+        echo "quit $(cat "$K/sys/class/vtconsole/vtcon1/bind") $mode $(shows)" >>"$K/log"
+        if [[ $mode == plain && -e $K/master ]]; then
+            echo text >"$K/kd"
+            bound && scanout fbdev
+        fi
+        rm -f -- "$K/master"
+        [[ $(cat "$K/scanout") == plymouth ]] && scanout off
+        touch "$K/quit"
+        scanout fbdev ;;
+esac
+SH
+} >"$bs/bin/plymouth"
+# shellcheck disable=SC2016 # expanded by the stand-ins, not here
+printf '#!/bin/bash\nK=%q\n. "$K/kernel"\necho night >>"$K/log"\necho night >"$K/fbdev"\nseen\n' "$bs" >"$bs/bin/night"
+# console-text: text mode (a bound fbcon's framebuffer forced on the
+# screen), then, given FB, the console's framebuffer set again (on the
+# screen when no DRM master holds it). With $K/slow the kernel's swap comes
+# a little after the stand-in returns.
+# shellcheck disable=SC2016 # expanded by the stand-ins, not here
+{
+    printf '#!/bin/bash\nK=%q\n. "$K/kernel"\n' "$bs"
+    cat <<'SH'
+echo "text $1${2:+ fb}" >>"$K/log"
+echo text >"$K/kd"
+swap() {
+    if bound || [[ -n ${2:-} && ! -e $K/master ]]; then scanout fbdev; fi
+}
+if [[ -e $K/slow ]]; then
+    (sleep 0.1; swap "$@") >/dev/null 2>&1 &
+else
+    swap "$@"
+fi
+exit 0
+SH
+} >"$bs/bin/text"
 # shellcheck disable=SC2016 # expanded by the stand-in, not here
 printf '#!/bin/bash\necho "font $(cat %s/sys/class/vtconsole/vtcon1/bind) utf8=${SYSTEMD_UTF8:-unset}" >>%s/log\n' "$bs" "$bs" >"$bs/bin/font"
-chmod +x "$bs/bin/plymouth" "$bs/bin/night" "$bs/bin/font"
-: >"$bs/tty"
+chmod +x "$bs/bin/plymouth" "$bs/bin/night" "$bs/bin/text" "$bs/bin/font"
+boot() {
+    rm -f -- "$bs/log" "$bs/quit" "$bs/screen" "$bs/slow"
+    echo 0 >"$bs/sys/class/vtconsole/vtcon1/bind"
+    echo zero >"$bs/fbdev"
+    echo graphics >"$bs/kd"
+    touch "$bs/master"
+    # shellcheck disable=SC2016 # the stand-in kernel's own variables
+    K=$bs bash -c '. "$K/kernel" && scanout plymouth'
+    : >"$bs/tty"
+}
 # The kernel binds fbcon at the first text written to the console, and a
 # space in the current colours is no text to it (dummycon_putcs ignores
 # erases): only what is left once plain spaces and line controls are taken
@@ -153,26 +268,110 @@ for _ in $(seq 150); do
     sleep 0.02
 done
 SH
+bs_env=(LC_ALL=C SIMURVAN_PLYMOUTH="$bs/bin/plymouth" SIMURVAN_NIGHT="$bs/bin/night" SIMURVAN_TEXT="$bs/bin/text"
+    SIMURVAN_FONT="$bs/bin/font" SIMURVAN_SYS="$bs/sys" SIMURVAN_TTY="$bs/tty" SIMURVAN_FB="$bs/fb" SIMURVAN_DRI="$bs/dri")
+boot
 bash "$bs/binder" "$bs" &
 binder=$!
-bs_env=(LC_ALL=C SIMURVAN_PLYMOUTH="$bs/bin/plymouth" SIMURVAN_NIGHT="$bs/bin/night" SIMURVAN_FONT="$bs/bin/font"
-    SIMURVAN_SYS="$bs/sys" SIMURVAN_TTY="$bs/tty")
 check "boot-screen handover runs" env "${bs_env[@]}" bash "$BS" handover
 wait "$binder"
-check "night, the console bound before Plymouth quits, then the font in UTF-8 on it" \
-    test "$(paste -sd, "$bs/log")" = 'night,quit 1,font 1 utf8=1'
+check "night, the console bound, Plymouth deactivated, text mode and the console's framebuffer, Plymouth quit off the screen, then the font in UTF-8" \
+    test "$(paste -sd, "$bs/log")" = "night,deactivate 1,text $bs/tty fb,quit 1 retain night,font 1 utf8=1"
+check "the screen goes from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
+check "and tty1 is in text mode for the installer" test "$(cat "$bs/kd")" = text
 rm -f -- "$bs/log"
 check "a second handover only sets the font" env "${bs_env[@]}" bash "$BS" handover
 check "and quits nothing" test "$(paste -sd, "$bs/log")" = 'font 1 utf8=1'
+# The race of run 48310501062, at its worst: fbcon not bound when Plymouth
+# lets go (the bind's wait runs out). The order may not depend on it.
+boot
+check "a handover with fbcon never bound runs" env "${bs_env[@]}" bash "$BS" handover
+check "Plymouth was deactivated and quit off the screen all the same" \
+    test "$(grep -E '^(deactivate|quit)' "$bs/log" | paste -sd,)" = 'deactivate 0,quit 0 retain night'
+check "and the screen still went from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
+# The kernel's swap a little late: the quit waits for it (debugfs), never
+# a fixed sleep, and only as long as it takes.
+boot
+echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"
+touch "$bs/slow"
+check "a handover whose swap comes late runs" env "${bs_env[@]}" bash "$BS" handover
+check "Plymouth is quit only once its frame is off the screen" grep -qx 'quit 1 retain night' "$bs/log"
+check "and the screen went from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
+# The stand-in kernel holds to what the real one does, so the tests above
+# mean what they say: Plymouth's plain quit (the handover's old one) with
+# fbcon not yet bound is a black screen until the console's framebuffer
+# is put back; the night must be painted before it shows.
+boot
+env "${bs_env[@]}" bash -c "\"\$SIMURVAN_NIGHT\"; \"\$SIMURVAN_PLYMOUTH\" quit" >/dev/null 2>&1
+check "a plain quit before fbcon is bound turns the screen off (drm_framebuffer_remove)" \
+    test "$(paste -sd, "$bs/screen")" = 'simurgh,black,night'
+boot
+env "${bs_env[@]}" bash -c "\"\$SIMURVAN_PLYMOUTH\" quit --retain-splash" >/dev/null 2>&1
+check "an unpainted console framebuffer is black (console-night first)" \
+    test "$(paste -sd, "$bs/screen")" = 'simurgh,black'
+# PR #170's first handover (night, console bound, quit retaining, then text
+# mode) with the live ISO's Plymouth, as its ISO E2E runs saw it: the
+# retaining quit removes the framebuffer on the screen all the same.
+boot
+echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"
+env "${bs_env[@]}" bash -c "\"\$SIMURVAN_NIGHT\"; \"\$SIMURVAN_PLYMOUTH\" quit --retain-splash; \"\$SIMURVAN_TEXT\" \"\$SIMURVAN_TTY\"" >/dev/null 2>&1
+check "the live ISO's Plymouth quit retaining with its frame on the screen is a black frame" \
+    test "$(paste -sd, "$bs/screen")" = 'simurgh,black,night'
 # A plain space binds nothing (the handover's old write): the stand-in
 # kernel holds to that, so the test above means what it says.
 : >"$bs/tty2"
 printf ' \r' >"$bs/tty2"
 check "a plain space is no text to the console (dummycon ignores erases)" test -z "$(tr -d ' \r\n' <"$bs/tty2")"
-rm -f -- "$bs/log" "$bs/quit"
+boot
+echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"
 check "boot-screen watch hands over when nothing has within its limit" \
     env "${bs_env[@]}" SIMURVAN_BOOT_SCREEN_LIMIT=0 bash "$BS" watch
-check "the watch's handover quit Plymouth" grep -qE '^quit [01]$' "$bs/log"
+check "the watch's handover quit Plymouth off the screen" grep -qx 'quit 1 retain night' "$bs/log"
+check "and deactivated it first" test "$(sed -n 2p "$bs/log")" = 'deactivate 1'
+# shellcheck disable=SC2016 # the script's own text
+check "the handover never quits Plymouth plainly" \
+    test "$(grep -E '"\$PLYMOUTH" quit' "$BS" | grep -vc -- 'quit --retain-splash')" = 0
+# shellcheck disable=SC2016 # the script's own text, read by Python
+check "the handover deactivates Plymouth and gives the console the screen before it quits" python3 -c '
+import sys
+h = open(sys.argv[1]).read().split("handover() {", 1)[1]
+d, t, q = (h.index(w) for w in ("\"$PLYMOUTH\" deactivate", "\"$TEXT\" \"$TTY\" \"$FBDEV\"", "\"$PLYMOUTH\" quit"))
+sys.exit(0 if d < t < q else 1)
+' "$BS"
+check "the handover waits for the screen without a fixed sleep longer than a frame" bash -c "
+    ! sed -n '/^handover() {/,/^}/p' '$BS' | grep -nE '^[[:space:]]*sleep (0\.[1-9]|[1-9])'"
+
+# console-text on a pseudo-terminal left raw, as a retaining Plymouth leaves
+# tty1: canonical again, echo on (the VT-only steps fail on a pty and are
+# skipped); a missing console is no error.
+CT=$ROOT/iso/profile/airootfs/usr/local/lib/simurvan/console-text
+check "console-text is a program on the live system" bash -c "
+    test -x '$CT' && grep -qF '[\"/usr/local/lib/simurvan/console-text\"]=\"0:0:755\"' '$ROOT/iso/profile/profiledef.sh'"
+check "console-text makes a raw terminal canonical with echo" python3 - "$CT" <<'PY'
+import os, pty, subprocess, sys, termios, tty
+master, slave = pty.openpty()
+tty.setraw(slave)
+assert not termios.tcgetattr(slave)[3] & termios.ICANON
+subprocess.run([sys.argv[1], os.ttyname(slave)], check=True, timeout=20)
+a = termios.tcgetattr(slave)
+sys.exit(0 if a[3] & termios.ICANON and a[3] & termios.ECHO and a[3] & termios.ISIG and a[0] & termios.ICRNL else 1)
+PY
+check "console-text leaves canonical settings as they are" python3 - "$CT" <<'PY'
+import os, pty, subprocess, sys, termios
+master, slave = pty.openpty()
+a = termios.tcgetattr(slave)
+a[3] &= ~termios.ECHO
+termios.tcsetattr(slave, termios.TCSANOW, a)
+subprocess.run([sys.argv[1], os.ttyname(slave)], check=True, timeout=20)
+sys.exit(0 if not termios.tcgetattr(slave)[3] & termios.ECHO else 1)
+PY
+check "console-text never fails, even without a console" "$CT" "$tmp/no-such-tty"
+check "console-text never fails, even without a framebuffer" "$CT" "$tmp/no-such-tty" "$tmp/no-such-fb"
+check "console-text sets the console's framebuffer again with FB_ACTIVATE_FORCE" bash -c "
+    grep -q 'FBIOPUT_VSCREENINFO = 0x4601' '$CT' && grep -q 'FB_ACTIVATE_FORCE = 128' '$CT' && grep -q 'FB_ACTIVATE_OFFSET = 84' '$CT'"
+check "iso/build.sh refuses a live system that quits the Simurgh plainly or lacks console-text" bash -c "
+    grep -qF \"grep -q 'quit --retain-splash'\" '$ROOT/iso/build.sh' && grep -qF 'no plymouth deactivate first' '$ROOT/iso/build.sh' && grep -qF \"grep -q 'FBIOPUT_VSCREENINFO'\" '$ROOT/iso/build.sh' && grep -qF 'usr/local/lib/simurvan/console-text' '$ROOT/iso/build.sh' &&
+    grep -qE '^for pkg in .* python; do' '$ROOT/iso/build.sh'"
 
 # --- no Arch on the live system --------------------------------------------------
 refuse "the live banner has no kernel release (…-arch1-1)" grep -qF '\\r' "$ROOT/iso/profile/airootfs/usr/local/lib/simurvan/live-identity"

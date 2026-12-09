@@ -3,17 +3,20 @@
 
     python3 packaging/art/make-boot-art.py LIBRON_TTF OUT_DIR
 
-    python3 packaging/art/make-boot-art.py LIBRON_TTF OUT_DIR PLYMOUTH_DIR SIMURGH_SVG
+    python3 packaging/art/make-boot-art.py LIBRON_TTF OUT_DIR PLYMOUTH_DIR SIMURGH_SVG GREETER_DIR
 
 Writes OUT_DIR/limine.png: Limine's wallpaper, shown centered on the milk
 glaze backdrop (`backdrop: F6F3EC`). The menu's text sits in the upper part
 of the screen, so the name sits below the middle (ADR 0023). With
 PLYMOUTH_DIR and SIMURGH_SVG (docs/assets/simurgh/simurgh.svg, Saman's artwork),
 also the boot screen's images (ADR 0070): the Simurgh in saffron and in
-gilt, its halo, a mote of light, the passphrase prompt and its dots, and
+gilt, its halo, a mote of light, and the passphrase field (ADR 0072: a
+lock, a saffron hairline, a feather for each character typed); with
+GREETER_DIR (shell/greeter/art), the login screen's images, the same bird
+and field and an eye to show the password (ADR 0072); and
 packaging/art/boot-art.sha256, which tests/boot_screen_test.sh holds the
-committed images to. Text is drawn here, not by Plymouth, so the boot
-screen needs no font in the initramfs. The PNGs are committed under
+committed images to. The boot screen draws no text, so it needs no font in
+the initramfs. The PNGs are committed under
 system/; run this again (with the Libron release iso/fetch-fonts.sh pins)
 only to change the art. Needs Pillow and rsvg-convert (librsvg).
 """
@@ -95,8 +98,9 @@ def wallpaper(font_path: str) -> Image.Image:
 # crates/simurvan-installer): the Simurgh in exactly its artwork's saffron.
 SAFFRON = (0xD9, 0xB6, 0x6C)
 GILT = (0xF0, 0xD7, 0x9C)       # saffron's light, the high end of its shimmer
-IVORY = (0xE9, 0xE4, 0xDA)
-PARCHMENT = (0xB4, 0xAF, 0xA5)
+# A wrong password on the login screen: the hairline turns this soft ember
+# (ADR 0072), never the theme's danger red.
+EMBER = (0xD9, 0x83, 0x64)
 
 # The Simurgh's height in the theme's images. The script scales it to the
 # screen once at start (a third of its height), so this is the largest it
@@ -105,6 +109,7 @@ BIRD_H = 720
 # The halo is drawn at a quarter of that and scaled up by the script: it is
 # all blur, so it loses nothing, and it stays a few kilobytes.
 HALO_SCALE = 4
+
 
 # The Simurgh is also drawn at the height the script gives it on each common
 # screen (simurvan.script, `ladder`): a third of the screen's height, 0.34
@@ -145,6 +150,64 @@ def one_colour(img: Image.Image, colour) -> Image.Image:
     return p
 
 
+def simurgh_svg(svg: Path, colour) -> str:
+    """The bird alone (no plate) in one colour as an SVG of its own, its
+    viewBox the bird's outline: the login screen has Qt draw it at the
+    screen's own pixels (ADR 0072), so it is sharp at any size and scale."""
+    src = svg.read_text()
+    group = re.search(r"<g\b.*</g>", src, re.S)
+    view = [float(v) for v in re.search(r'viewBox="([^"]+)"', src).group(1).split()]
+    bird = re.sub(r'fill="#[0-9A-Fa-f]{6}"', 'fill="#{:02X}{:02X}{:02X}"'.format(*colour), group.group(0))
+    doc = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view[0]:g} {view[1]:g} {view[2]:g} {view[3]:g}">{bird}</svg>'
+    # The outline, measured at 4 px a unit, in the artwork's units.
+    k = 4
+    png = subprocess.run(["rsvg-convert", "-w", str(round(view[2] * k)), "-h", str(round(view[3] * k))], input=doc.encode(), capture_output=True, check=True).stdout
+    box = Image.open(io.BytesIO(png)).convert("RGBA").getbbox()
+    x, y = view[0] + box[0] / k, view[1] + box[1] / k
+    w, h = (box[2] - box[0]) / k, (box[3] - box[1]) / k
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x:g} {y:g} {w:g} {h:g}" width="{w:g}" height="{h:g}">'
+        f"{bird}</svg>\n"
+    )
+
+
+def blurred(alpha: Image.Image, radius: int) -> list:
+    """A Gaussian blur of an L image, as floats 0..1 (three box blurs each
+    way, in plain Python): Pillow's own blur rounds to 8 bits, which a halo
+    shown large turns into rings."""
+    w, h = alpha.size
+    data = [v / 255 for v in alpha.tobytes()]
+    box = max(1, round(radius * 0.86))  # three boxes of this width ~ the Gaussian
+
+    def run(line, n):
+        out = [0.0] * n
+        acc = sum(line[0 : box + 1]) + line[0] * box
+        for i in range(n):
+            out[i] = acc / (2 * box + 1)
+            lo, hi = i - box, i + box + 1
+            acc += line[min(hi, n - 1)] - line[max(lo, 0)]
+        return out
+
+    for _ in range(3):
+        for y in range(h):
+            data[y * w : (y + 1) * w] = run(data[y * w : (y + 1) * w], w)
+        for x in range(w):
+            col = run(data[x::w], h)
+            data[x::w] = col
+    return data
+
+
+def dithered(values: list, size, scale: float) -> Image.Image:
+    """Floats 0..1 times scale to an L image, each pixel rounded with a
+    fixed noise of under one step: no rings, the same bytes every run."""
+    seed = 0x5A1F
+    out = bytearray(len(values))
+    for i, v in enumerate(values):
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+        out[i] = max(0, min(255, int(v * scale * 255 + seed / 0x80000000)))
+    return Image.frombytes("L", size, bytes(out))
+
+
 def simurgh(svg: Path, colour, height: int, nudge: float = 0) -> Image.Image:
     """The bird of Saman's artwork alone (its slate plate left out), in one
     colour, cropped to its own outline, `height` pixels tall. rsvg-convert
@@ -169,24 +232,7 @@ def simurgh(svg: Path, colour, height: int, nudge: float = 0) -> Image.Image:
     return whole.crop(whole.getbbox())
 
 
-def text_image(font_path: str, size: int, text: str, colour, tracked: bool = False) -> Image.Image:
-    font = ImageFont.truetype(font_path, size)
-    probe = ImageDraw.Draw(Image.new("L", (1, 1)))
-    if tracked:
-        left, top, tw, th = tracked_box(probe, text, font, size)
-    else:
-        b = probe.textbbox((0, 0), text, font=font)
-        left, top, tw, th = b[0], b[1], b[2] - b[0], b[3] - b[1]
-    img = Image.new("RGBA", (tw + 8, th + 8), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    if tracked:
-        draw_tracked(d, (4 - left, 4 - top), text, font, size, colour + (255,))
-    else:
-        d.text((4 - left, 4 - top), text, font=font, fill=colour + (255,))
-    return img
-
-
-def dithered(alpha: Image.Image, gain: float) -> Image.Image:
+def ordered_dither(alpha: Image.Image, gain: float) -> Image.Image:
     """alpha * gain, rounded to 8 bits through an ordered (Bayer 4x4)
     dither of one step instead of truncated: no run of pixels rounds the
     same way, so the glow's fall-off shows no steps."""
@@ -202,11 +248,12 @@ def dithered(alpha: Image.Image, gain: float) -> Image.Image:
     return Image.frombytes("L", (w, h), bytes(out))
 
 
-def plymouth(font_path: str, svg: Path, out: Path) -> None:
+def plymouth(svg: Path, out: Path) -> dict:
     """The boot screen's images (simurvan.script): the Simurgh in saffron
     (its fill) and in gilt (the light at the edge of the fill and the sheen),
     one size and one outline so the script's crops of the two line up; its
-    halo; a mote of light; the passphrase prompt and its dots."""
+    halo; a mote of light; the passphrase field's lock, hairline and
+    feather. Returns the bird's images, for the login screen."""
     out.mkdir(parents=True, exist_ok=True)
     saffron = simurgh(svg, SAFFRON, BIRD_H)
     gilt = simurgh(svg, GILT, BIRD_H)
@@ -230,9 +277,9 @@ def plymouth(font_path: str, svg: Path, out: Path) -> None:
     pad = 48
     alpha = Image.new("L", (small.width + 2 * pad, small.height + 2 * pad), 0)
     alpha.paste(small.getchannel("A"), (pad, pad))
-    blurred = alpha.filter(ImageFilter.GaussianBlur(16))
+    glow = alpha.filter(ImageFilter.GaussianBlur(16))
     halo = Image.new("RGBA", alpha.size, SAFFRON + (0,))
-    halo.putalpha(dithered(blurred, 0.6))
+    halo.putalpha(ordered_dither(glow, 0.6))
     halo.save(out / "halo.png", optimize=True)
     # A mote of light, drawn large and soft so the script only ever shrinks
     # it.
@@ -241,20 +288,127 @@ def plymouth(font_path: str, svg: Path, out: Path) -> None:
     mote_img = Image.new("RGBA", mote.size, GILT + (0,))
     mote_img.putalpha(mote.filter(ImageFilter.GaussianBlur(6)))
     mote_img.save(out / "mote.png", optimize=True)
-    text_image(font_path, 26, "Passphrase", PARCHMENT).save(out / "prompt.png", optimize=True)
-    dot = Image.new("RGBA", (14, 14), (0, 0, 0, 0))
-    ImageDraw.Draw(dot).ellipse((2, 2, 11, 11), fill=IVORY + (255,))
-    dot.save(out / "bullet.png", optimize=True)
+    for name, img in field_art().items():
+        if name in PLYMOUTH_FIELD:
+            img.save(out / name, optimize=True)
+    return {"simurgh.png": saffron, "gilt.png": gilt, "halo.png": halo, "mote.png": mote_img}
 
 
-def sums(plymouth_dir: Path, record: Path) -> None:
+# The field's art (ADR 0072): the passphrase on the boot screen and the
+# password on the login screen are one field. Plymouth shows the lock, the
+# hairline and the feathers; the login screen also the eye, and the ember
+# hairline of a wrong password.
+PLYMOUTH_FIELD = ("lock.png", "line.png", "feather.png")
+ICON_PX = 96  # the 24-unit icon grid at four times: sharp at scale 2
+
+
+def icon(name: str, colour) -> Image.Image:
+    """An icon of shell/components/Icons.js (Lucide geometry, ISC), its
+    1.75-unit round stroke, drawn by rsvg-convert in one colour: the same
+    line the shell's Glyph draws."""
+    js = (Path(__file__).resolve().parents[2] / "shell/components/Icons.js").read_text()
+    m = re.search(r'^\s*"' + re.escape(name) + r'":\s*"([^"]+)"', js, re.M)
+    if m is None:
+        sys.exit(f"Icons.js has no icon {name}")
+    doc = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+        f'<path d="{m.group(1)}" fill="none" stroke="#{colour[0]:02X}{colour[1]:02X}{colour[2]:02X}" '
+        'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    )
+    png = subprocess.run(["rsvg-convert", "-w", str(ICON_PX), "-h", str(ICON_PX)], input=doc.encode(), capture_output=True, check=True).stdout
+    return Image.open(io.BytesIO(png)).convert("RGBA")
+
+
+def line(colour) -> Image.Image:
+    """The hairline: one colour, whole in the middle, fading out over the
+    outer third at each end; stretched to its length where it is drawn."""
+    w, h = 1024, 4
+    img = Image.new("RGBA", (w, h), colour + (0,))
+    alpha = Image.new("L", (w, h), 0)
+    for x in range(w):
+        t = min(x, w - 1 - x) / (w / 3)
+        t = min(1.0, t)
+        a = round(255 * t * t * (3 - 2 * t))
+        for y in range(h):
+            alpha.putpixel((x, y), a)
+    img.putalpha(alpha)
+    return img
+
+
+def feather() -> Image.Image:
+    """One character typed: a small saffron feather, its quill in gilt,
+    leaning a little, drawn eight times larger and brought down."""
+    import math
+
+    k = 8
+    w, h = 24, 48
+    big = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    cx, top, bottom = w * k / 2, 3 * k, (h - 4) * k
+    lean = math.radians(14)
+
+    def at(x, y):  # leaned about the quill's foot
+        dx, dy = x - cx, y - bottom
+        return (cx + dx * math.cos(lean) - dy * math.sin(lean), bottom + dx * math.sin(lean) + dy * math.cos(lean))
+
+    vane = []
+    steps = 48
+    for i in range(steps + 1):  # one side, tip to foot
+        t = i / steps
+        y = top + t * (bottom - top - 6 * k)
+        half = math.sin(math.pi * min(1.0, t * 1.08)) ** 0.8 * 7.2 * k
+        vane.append(at(cx + half, y))
+    for i in range(steps, -1, -1):  # the other side, a touch narrower
+        t = i / steps
+        y = top + t * (bottom - top - 6 * k)
+        half = math.sin(math.pi * min(1.0, t * 1.08)) ** 0.8 * 6.0 * k
+        vane.append(at(cx - half, y))
+    d.polygon(vane, fill=SAFFRON + (255,))
+    d.line([at(cx, top + 2 * k), at(cx, bottom)], fill=GILT + (255,), width=round(1.3 * k))
+    return big.resize((w, h), Image.LANCZOS)
+
+
+def field_art() -> dict:
+    return {
+        "lock.png": icon("lock", SAFFRON),
+        "eye.png": icon("eye", SAFFRON),
+        "eye-off.png": icon("eye-off", SAFFRON),
+        "line.png": line(SAFFRON),
+        "line-ember.png": line(EMBER),
+        "feather.png": feather(),
+    }
+
+
+def greeter(svg: Path, bird: dict, out: Path) -> None:
+    """The login screen's images (shell/greeter/art, ADR 0072): the boot
+    screen's mote, byte for byte, the bird and its gilt as SVG (what the login
+    screen draws, at the screen's own pixels), its halo at the bird's
+    full size, blurred in floats and dithered (no rings when it is large
+    on a 4K screen), and the whole field."""
+    out.mkdir(parents=True, exist_ok=True)
+    bird["mote.png"].save(out / "mote.png", optimize=True)
+    (out / "simurgh.svg").write_text(simurgh_svg(svg, SAFFRON))
+    (out / "gilt.svg").write_text(simurgh_svg(svg, GILT))
+    a = bird["simurgh.png"].getchannel("A")
+    pad = 48 * HALO_SCALE
+    alpha = Image.new("L", (a.width + 2 * pad, a.height + 2 * pad), 0)
+    alpha.paste(a, (pad, pad))
+    soft = dithered(blurred(alpha, 16 * HALO_SCALE), alpha.size, 3 / 5)
+    halo = Image.new("RGBA", alpha.size, SAFFRON + (0,))
+    halo.putalpha(soft)
+    halo.save(out / "halo-hd.png", optimize=True)
+    for name, img in field_art().items():
+        img.save(out / name, optimize=True)
+
+
+def sums(dirs, record: Path) -> None:
     """The images' SHA-256 as `sha256sum -c` reads them from the repository's
     root, with the tools that drew them: another librsvg or Pillow may draw
     other bytes, so a changed sum after a run here says which one did."""
     root = Path(__file__).resolve().parents[2]
     rsvg = subprocess.run(["rsvg-convert", "--version"], capture_output=True, text=True, check=True).stdout.strip()
     lines = [f"# Written by packaging/art/make-boot-art.py with {rsvg} and Pillow {PIL.__version__}."]
-    for f in sorted(plymouth_dir.resolve().glob("*.png")):
+    for f in sorted(p for d in dirs for g in ("*.png", "*.svg") for p in d.resolve().glob(g)):
         lines.append(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(root)}")
     record.write_text("\n".join(lines) + "\n")
 
@@ -263,11 +417,12 @@ def main() -> None:
     font, out = sys.argv[1], Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
     wallpaper(font).save(out / "limine.png", optimize=True)
-    if len(sys.argv) not in (3, 5):
+    if len(sys.argv) not in (3, 6):
         sys.exit(__doc__)
-    if len(sys.argv) == 5:
-        plymouth(font, Path(sys.argv[4]), Path(sys.argv[3]))
-        sums(Path(sys.argv[3]), Path(__file__).with_name("boot-art.sha256"))
+    if len(sys.argv) == 6:
+        bird = plymouth(Path(sys.argv[4]), Path(sys.argv[3]))
+        greeter(Path(sys.argv[4]), bird, Path(sys.argv[5]))
+        sums([Path(sys.argv[3]), Path(sys.argv[5])], Path(__file__).with_name("boot-art.sha256"))
 
 
 if __name__ == "__main__":

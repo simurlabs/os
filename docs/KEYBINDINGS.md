@@ -74,3 +74,17 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 | `MOD+CTRL+L` | `session.lock` | lock |
 | `MOD+CTRL+Escape` | `session.power` | power menu |
 | `MOD+CTRL+D` | `display.settings` | displays |
+
+## Login screen
+
+Before anyone is logged in no app runs, so these keys are the login
+screen's own and are not action ids (ADR 0072). The person is already
+chosen; only the password is typed.
+
+| Key | Does |
+|---|---|
+| `Return` | log in |
+| `Tab` | show the password, and hide it again (the eye) |
+| `Esc` | empty the field |
+| `Up` / `Down` | another person, on a machine with more than one (their name shows for a moment) |
+| `Ctrl+Alt+F2` | a text login |

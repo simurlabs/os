@@ -8,7 +8,10 @@ E2E-GREETER-READY. Each screen is sorted here (kind_of) and written as one
 line of a TSV: seconds since the VM started, kind, the share of black
 pixels, the mean colour and the PNG kept of it, if any. The kinds:
 
-  splash  Simurvan's boot screen (check_splash.py's own test)
+  splash  Simurvan's boot screen (check_splash.py's own test), its
+          passphrase field too
+  greeter the login screen (ADR 0072): the boot screen's picture with the
+          login field's eye under the bird (check_splash.login_field)
   black   BLACK_SHARE or more of the screen is black (no channel above
           BLACK_MAX): the firmware's screen, a console with nothing on it,
           a display that was let go of
@@ -20,8 +23,9 @@ pixels, the mean colour and the PNG kept of it, if any. The kinds:
           light grey pixels (the console's glyphs)
   blank   one flat dark colour that is not the night (an empty
           compositor, a greeter that has not risen yet)
-  light   the mean is light (luminance 170 or more): the login screen
-          (Chini) has risen, or the desktop is drawn
+  light   the mean is light (luminance 170 or more): the desktop is
+          drawn, the login screen's light spread into its background, or
+          (before ADR 0072) the Chini login screen has risen
   dark    the rest of the dark screens: the boot screen before its light,
           the greeter rising out of a picture that is not flat
   other   anything else
@@ -41,7 +45,7 @@ first mark).
 check_handoff.py --kind PNG... prints the kind of each picture.
 
 check_handoff.py TSV judges the TSV: exit 0 when the boot screen was seen,
-the login screen (light) was seen after it, no screen from the first boot
+the login screen (greeter, or light as before ADR 0072) was seen after it, no screen from the first boot
 screen to the end of the watch is black, and the screens were taken close
 enough to see a short black frame: no gap over MAX_GAP seconds from the last
 boot screen to the first light one. Only the screens up to the
@@ -50,7 +54,7 @@ found, 2 when the file cannot be read.
 
 check_handoff.py --held TSV judges ADR 0041's handoff: no console frame
 from the boot screen to the desktop. Two spans: from the first boot screen
-to the login screen (the first light screen), and from the password typed
+to the login screen (the first greeter or light screen), and from the password typed
 (the "typed" mark) to the desktop (the E2E-DESKTOP-SHOWN mark, and its
 tail). Exit 0 when no screen in either is black, night, text or blank,
 both spans were watched to their end (the last screen light), and no two
@@ -76,7 +80,7 @@ import sys
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_splash import shows_boot_screen  # noqa: E402
+from check_splash import login_field, shows_boot_screen  # noqa: E402
 
 BLACK_MAX = 12  # the boot screen's night, rgb(26, 29, 36), is not black
 BLACK_SHARE = 0.98
@@ -93,6 +97,9 @@ TEXT_MIN = 3
 # The kinds no frame of ADR 0041's handoff may be: what is on the screen
 # when nobody hands the picture on.
 NOT_HELD = ("black", "night", "text", "blank")
+# The kinds the login screen is: the Simurgh with its field (ADR 0072), or
+# a light screen, as the Chini login screen was before it.
+LOGIN = ("greeter", "light")
 READY = "E2E-GREETER-READY"
 SHOWN = "E2E-DESKTOP-SHOWN"
 TYPED = "typed"
@@ -176,7 +183,7 @@ def kind_of(width, height, rgb):
     if share >= BLACK_SHARE:
         kind = "black"
     elif shows_boot_screen(width, height, px):
-        kind = "splash"
+        kind = "greeter" if login_field(width, height, px) == "greeter" else "splash"
     elif flat is not None and lum(flat[0]) < 60:
         top, glyphs = flat
         if glyphs >= TEXT_MIN:
@@ -339,7 +346,7 @@ def judge(rows, until):
     if not splash:
         return False, f"the boot screen was never seen ({len(rows)} screens)"
     first = splash[0]
-    light = [i for i in range(first, len(rows)) if rows[i][1] == "light"]
+    light = [i for i in range(first, len(rows)) if rows[i][1] in LOGIN]
     if not light:
         return False, f"the login screen was never seen after the boot screen ({len(rows) - first} screens after {rows[first][0]:.1f} s)"
     risen = light[0]
@@ -439,7 +446,7 @@ def judge_held(rows, marks):
     if not splash:
         return False, f"the boot screen was never seen ({len(rows)} screens)"
     first = splash[0]
-    light = [i for i in range(first, len(rows)) if rows[i][1] == "light"]
+    light = [i for i in range(first, len(rows)) if rows[i][1] in LOGIN]
     if not light:
         problems.append("boot screen -> login screen: the login screen was never seen after the boot screen")
     else:

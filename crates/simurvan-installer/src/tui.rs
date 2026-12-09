@@ -2012,8 +2012,9 @@ fn install_finished(app: &mut App, log: &mut InstallLog, (outcome, closed): Fini
 /// The live ISO's boot screen (iso/profile/airootfs/usr/local/lib/simurvan/
 /// boot-screen, ADR 0070): Plymouth is not quit when the boot ends, so the
 /// Simurgh shows until the installer is about to draw; this paints the
-/// console's night, quits Plymouth and gives the console its framebuffer
-/// and font. Nothing on a system without it (looked for under the
+/// console's night, deactivates Plymouth, gives tty1 back to text mode and
+/// the console's framebuffer to the screen, and only then quits Plymouth (no
+/// black frame between the Simurgh and the night), then sets the font. Nothing on a system without it (looked for under the
 /// machine's root); a failure leaves the screen as it is (the installer
 /// draws all the same).
 const BOOT_SCREEN: &str = "/usr/local/lib/simurvan/boot-screen";

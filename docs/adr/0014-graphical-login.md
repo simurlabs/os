@@ -1,6 +1,6 @@
 # 0014. Graphical login: greetd and Simurvan's own greeter
 
-- Status: accepted
+- Status: accepted; what the login screen shows superseded by [0072](0072-the-login-screen-is-the-simurgh-and-one-field.md) (the Simurgh and one field on Zafaran night)
 - Date: 2026-11-29
 
 ## Context

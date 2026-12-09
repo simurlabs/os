@@ -4,8 +4,12 @@
 # branches of runs 47088517012, 47102265032 and 47231049804): the login
 # screen and the desktop as they drew, at 1280x800 and at 1024x768, and
 # the screens a broken one leaves (black, the text login, the background
-# without the shell, the boot screen). Each checker passes only its own
-# screen. check_handoff.py's kinds of a screen on the same pictures.
+# without the shell, the boot screen). The login screen of ADR 0072
+# (greeter-zafaran*.png) as Quickshell drew it in headless sway with
+# software rendering, at 1280x800 and 1024x768 (2026-12-09); the Chini
+# login screen before it (greeter-gpu, greeter-software, greeter-qxl-1024)
+# is no longer the login screen. Each checker passes only its own screen.
+# check_handoff.py's kinds of a screen on the same pictures.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -27,18 +31,38 @@ expect() { # expect CODE NAME CMD...: CMD exits with CODE
 greeter() { python3 "$E2E/check_greeter.py" "$@"; }
 desktop() { python3 "$E2E/check_desktop.py" "$@"; }
 
-# The login screen, drawn with the GPU (the install job's boot 1) and in
-# software (the watchdog's retry).
-expect 0 "greeter drawn with the GPU" greeter "$SHOTS/greeter-gpu.png"
-expect 0 "greeter drawn in software" greeter "$SHOTS/greeter-software.png"
-expect 0 "greeter drawn on qxl-vga, 1024x768" greeter "$SHOTS/greeter-qxl-1024.png"
-for s in black text-login desktop-no-shell desktop-bare desktop-nautilus desktop-nautilus-opening desktop-qxl-1024 boot-screen boot-screen-simurgh; do
+# The login screen (ADR 0072): the Simurgh on Zafaran night with the
+# login field under it, at QEMU's size and at 1024x768.
+expect 0 "greeter drawn, 1280x800" greeter "$SHOTS/greeter-zafaran.png"
+expect 0 "greeter drawn, 1024x768" greeter "$SHOTS/greeter-zafaran-1024.png"
+for s in black text-login desktop-no-shell desktop-bare desktop-nautilus desktop-nautilus-opening desktop-qxl-1024 boot-screen boot-screen-simurgh \
+    greeter-gpu greeter-software greeter-qxl-1024; do
     expect 1 "greeter refuses $s" greeter "$SHOTS/$s.png"
 done
-# The name area is what tells the login screen from a light screen with
-# the background in its corner: the bare desktop has both and no name.
-no_name() { local o; o=$(greeter "$SHOTS/desktop-bare.png"); grep -q 'name area: 0 ink rows above the centre' <<<"$o"; }
-expect 0 "greeter: no name area on the bare desktop" no_name
+# The field's eye is what tells the login screen from the boot screen: the
+# same picture with the eye painted over as the night is the boot screen
+# asking for the passphrase (its lock alone), never the login screen.
+noeye=${TMPDIR:-/tmp}/pixel-checks-passphrase.png
+python3 - "$E2E" "$SHOTS/greeter-zafaran.png" "$noeye" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import check_handoff as c
+from check_shot_edge import read_png
+from check_splash import field_layout
+w, h, bpp, rows = read_png(sys.argv[2])
+f = field_layout(w, h)
+rgb = bytearray(b"".join(bytes(r[x * bpp : x * bpp + 3]) for r in rows for x in range(w)))
+for y in range(f["icon_y"] - 12, f["icon_y"] + f["icon"] + 12):
+    for x in range(f["eye_x"] - 12, f["eye_x"] + f["icon"] + 12):
+        rgb[(y * w + x) * 3 : (y * w + x) * 3 + 3] = bytes((26, 29, 36))
+c.write_png(sys.argv[3], w, h, bytes(rgb))
+PY
+expect 1 "greeter refuses the boot screen asking for the passphrase (the lock, no eye)" greeter "$noeye"
+field() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_shot_edge import read_png; from check_splash import login_field; w, h, b, r = read_png(sys.argv[2]); print(login_field(w, h, lambda x, y: r[y][x * b : x * b + 3]))' "$E2E" "$1"; }
+expect 0 "the passphrase field is the lock alone" test "$(field "$noeye")" = passphrase
+expect 0 "the boot screen alone has no field" test "$(field "$SHOTS/boot-screen-simurgh.png")" = None
+expect 0 "the boot screen asking for the passphrase is the boot screen (check_splash.py)" python3 "$E2E/check_splash.py" "$noeye"
+expect 1 "the login screen is not the boot screen (check_splash.py)" python3 "$E2E/check_splash.py" "$SHOTS/greeter-zafaran.png"
 expect 0 "the text login is the text login" greeter --text-login "$SHOTS/text-login.png"
 expect 1 "a black screen is not the text login" greeter --text-login "$SHOTS/black.png"
 
@@ -54,7 +78,7 @@ expect 0 "desktop drawn on qxl-vga, 1024x768, larger" desktop "$SHOTS/desktop-qx
 # the middle column. The same screen with the island painted over as the
 # background (desktop-nautilus-no-island) is refused.
 expect 0 "desktop drawn, Nautilus opening over the bottom fifth" desktop "$SHOTS/desktop-nautilus-opening.png"
-for s in black text-login desktop-no-shell desktop-nautilus-no-island greeter-gpu greeter-software greeter-qxl-1024 boot-screen boot-screen-simurgh; do
+for s in black text-login desktop-no-shell desktop-nautilus-no-island greeter-gpu greeter-software greeter-qxl-1024 greeter-zafaran greeter-zafaran-1024 boot-screen boot-screen-simurgh; do
     expect 1 "desktop refuses $s" desktop "$SHOTS/$s.png"
 done
 
@@ -75,7 +99,9 @@ kind() { local o; o=$(python3 "$E2E/check_handoff.py" --kind "$SHOTS/$1.png") &&
 expect 0 "the boot screen, the Simurgh on Zafaran night, is the splash" kind boot-screen-simurgh splash
 expect 0 "the boot screen with the name (before ADR 0070) is not the splash" kind boot-screen-name dark
 expect 0 "a black screen is black" kind black black
-expect 0 "the login screen is light" kind greeter-gpu light
+expect 0 "the login screen is the greeter" kind greeter-zafaran greeter
+expect 0 "the login screen at 1024x768 is the greeter" kind greeter-zafaran-1024 greeter
+expect 0 "the Chini login screen (before ADR 0072) is light" kind greeter-gpu light
 # ADR 0041: the console's frames are told from the rest. The text login
 # on the night console is text (its glyphs are a few pixels of 16,000);
 # the night alone and an empty dark screen, made here at QEMU's size.
@@ -84,6 +110,7 @@ made() { # made NAME R G B: a flat 1280x800 PNG in the night's place
     python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; r, g, b = map(int, sys.argv[3:6]); c.write_png(sys.argv[2], 1280, 800, bytes((r, g, b)) * (1280 * 800))' "$E2E" "$1" "$2" "$3" "$4"
 }
 made_kind() { local o; o=$(python3 "$E2E/check_handoff.py" --kind "$1") && [[ $(cut -f2 <<<"$o") == "$2" ]]; }
+expect 0 "the boot screen asking for the passphrase is the splash, not the greeter" made_kind "$noeye" splash
 made "${TMPDIR:-/tmp}/pixel-checks-night.png" 26 29 36
 made "${TMPDIR:-/tmp}/pixel-checks-blank.png" 17 17 17
 made "${TMPDIR:-/tmp}/pixel-checks-light.png" 246 243 236
@@ -93,7 +120,7 @@ expect 0 "an empty light screen (the session's background) is light, never a con
 for s in greeter-gpu greeter-software greeter-qxl-1024 desktop-bare desktop-nautilus desktop-qxl-1024 desktop-no-shell; do
     expect 0 "$s is light, never a console frame" kind "$s" light
 done
-rm -f -- "${TMPDIR:-/tmp}"/pixel-checks-{night,blank,light}.png
+rm -f -- "${TMPDIR:-/tmp}"/pixel-checks-{night,blank,light,passphrase}.png
 expect 0 "the boot screen before the name is drawn is dark, not black" kind boot-screen dark
 
 # Not a PNG the reader takes: 2, never a pass.
