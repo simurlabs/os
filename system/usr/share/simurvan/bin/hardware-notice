@@ -11,7 +11,7 @@
 # is named as new hardware, not as something the install medium lacked.
 #
 # A module the plan builds on this computer with DKMS (Broadcom's wl, ADR
-# 0068 decision 3, ADR 0069) that is missing for a kernel, or a kernel
+# 0068 decision 3, ADR 0073) that is missing for a kernel, or a kernel
 # update held back because it did not build, is said once, from
 # `simurvan hardware modules` (the module trees, not a note): what, for
 # which kernel, what clears it, and a cable or a phone over USB meanwhile.
