@@ -366,8 +366,9 @@ else
 fi
 # ADR 0074: from Return to the desktop, one picture (none darker than the
 # login screen's background, a monotonic cross-fade) and fast (the guest's
-# E2E-TIME enter-to-desktop under the gate): always a check.
-if verdict=$(e2e_login_verdict "$WORK/handoff.tsv" "$WORK/boot1.log"); then
+# E2E-TIME enter-to-desktop under the gate of this runner's CPU class, the
+# cpu row of timings.tsv): always a check.
+if verdict=$(e2e_login_verdict "$WORK/handoff.tsv" "$WORK/boot1.log" "$WORK/timings.tsv"); then
     say "$verdict"
 else
     say "$verdict (handoff.tsv, shots/boot1-handoff-*.png)"

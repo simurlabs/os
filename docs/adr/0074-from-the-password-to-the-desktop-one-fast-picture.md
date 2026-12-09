@@ -245,3 +245,82 @@ never once the handoff is done, untouched outside it);
 cover releases it on its first swapped frame, no cover holds nothing);
 `tests/hyprland_patch_test.sh` (the fourth patch on the exact source, the
 mode asked for before the first cursor, its line in the PKGBUILD's check).
+
+## Amendment, 2026-12-09: a gate per runner CPU class; the desktop complete by the cover's own word
+
+ISO E2E run 48349861918 (this branch at 4b2a13c) failed two jobs that
+were green on run 48318704876 (235fe41). Between the two, only the live
+ISO's handover changed (`boot-screen`, `console-text`, `iso/build.sh`'s
+checks, a comment in the installer): nothing of the installed system.
+
+1. **The install job: 5284 ms against the gate of 4500 ms.** Its runner
+   was an AMD EPYC 7763; the green run's an AMD EPYC 9V45 (the `cpu` row
+   of `timings.tsv`, `tests/ci/host-cpu.sh`). The VM runs on the host's
+   CPU and draws in software, and every step of the desktop's start was
+   1.76 to 1.89 times slower on the 7763:
+
+   | step (ms from Return) | AMD EPYC 9V45, run 48318704876 | AMD EPYC 7763, run 48349861918 | ratio |
+   |---|---|---|---|
+   | compositor | 1672 | 3163 | 1.89 |
+   | shell | 1747 | 3276 | 1.88 |
+   | island | 1747 | 3276 | 1.88 |
+   | rail | 1713 | 3209 | 1.87 |
+   | wallpaper (after the cover's first frame) | 2565 | 4505 | 1.76 |
+   | enter-to-desktop | 3330 | 5284 | 1.59 |
+
+   The last 765 and 779 ms (the wallpaper to the end of the fade) are the
+   same on both. The 7763's other run of this work (05dfc21, run
+   48300568058, before the amendment "nothing before the cover") gave
+   compositor 3211 and shell 3403 ms: the same class, the same numbers.
+   The boot is slower there too (the login screen risen at 14.61 s
+   against 9.28 s). One number for every runner held the 7763 to what
+   only a faster class can do, which ADR 0051 already refused for the
+   install's count. So **the gate is per runner CPU class**, as the
+   install's budget is: `E2E_ENTER_GATES_MS` in `tests/e2e/handoff-lib.sh`,
+   picked by the `cpu` row of the run's `timings.tsv`
+   (`e2e_login_verdict TSV LOG TIMINGS`). Each class's gate is this ADR's
+   rule ("Measured": the first green run plus 25 %, rounded up to 250 ms)
+   applied to that class's first run of this tree: AMD EPYC 9V45 3330 ms
+   → **4250 ms** (lowered from 4500), AMD EPYC 7763 5284 ms → **6750 ms**.
+   A class not listed, or a run with no `cpu` row (the dual-boot job),
+   stays held to `E2E_ENTER_GATE_MS`, 4500 ms. A gate goes down with three
+   runs of its class under the lower number; up only with the run that
+   made it necessary, written here. The 7763's gate is a measure of that
+   runner, not a target: Saman's target stays 2 s, and the 7763's 3.2 s
+   to the desktop's compositor (greetd, the session, Hyprland's start) is
+   where its time goes.
+
+2. **The GPU job's gles2 case: `desktop-gles.png` with no rail and no
+   island**, though the guest said "the island and the rail are on the
+   screen". Its most common colour, rgb(225, 223, 217), is the desktop's
+   rgb(246, 243, 236) under 9.5 % of the cover's night rgb(26, 29, 36):
+   the screen was taken during the cover's fade. The guests took "the
+   cover's layer not listed" for "the cover gone"; it is not listed
+   before its window has drawn its first frame either, and on a slow CPU
+   the island and the rail are listed a second and more before that. The
+   install job shows the same: its guest said `E2E-DESKTOP-SHOWN` 4.19 s
+   after the password (2.32 s on run 48318704876, where the frame watcher
+   first saw the desktop's light 3.22 s after the password: after the
+   mark), while the cover went at 5.28 s. So the guests wait for **the
+   cover's own word**: `$XDG_RUNTIME_DIR/simurvan-handoff-done`, which the
+   cover leaves as its windows close (`revealed()`), with the island and
+   the rail listed and the cover not (`e2e_desktop_complete` in
+   `handoff-lib.sh`, used by `iso-guest.sh` and `dual-guest.sh`;
+   `gpu-guest.sh`'s `shell_drawn` the same). `E2E-TIME
+   login-to-shell-layers` stays what its budget measures, the login to
+   both shell layers listed, timed apart from the cover's going.
+
+The guest's own number (`SIMURVAN-HANDOFF enter-to-desktop`) was the
+sound one: it runs from the login screen's `login()` on Return
+(`SIMURVAN_ENTER_AT`) to the end of the cover's fade, the desktop
+complete; the runner's `typed` mark is taken just after the last key (Return, then an 80 ms pause), so the
+two clocks start about 0.1 s apart. The difference with the frame
+watcher's span was its end mark, the early `E2E-DESKTOP-SHOWN` above.
+
+Test: `tests/handoff_test.sh` (the gate per class: 5284 ms passes on the
+7763 and fails on the 9V45, a class without a gate and a run without a
+`cpu` row are held to 4500 ms, every gate under 7.5 s and written here;
+`e2e_desktop_complete` on `hyprctl layers` as printed and as `-j`: the
+island and the rail before the cover's first frame are not complete, nor
+the cover up, nor its mark with its layer still listed; the wiring in
+`iso-guest.sh`, `gpu-guest.sh` and `iso-x86_64.sh`).

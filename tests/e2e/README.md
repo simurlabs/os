@@ -167,13 +167,18 @@ text, none darker than the login screen's background (Zafaran night), no
 light screen before the cover's last dark one, a cross-fade to the
 desktop that only grows lighter, the desktop last, and no two screens
 more than 0.75 s apart. The desktop is complete when `hyprctl layers`
-lists the island and the rail and no longer the cover
-(`simurvan-cover`). The guest reads the cover's speed line from the
-journal (`SIMURVAN-HANDOFF enter-to-desktop=MS steps=...`, from Return
-on the login screen to the desktop's first complete frame) and says it
-as `E2E-TIME enter-to-desktop MS`, with the steps in a `NOTE handoff
-speed` line; the install job fails when it is over `E2E_ENTER_GATE_MS`
-(4500, lowered toward 2000 as the measured number falls) or missing. The
+lists the island and the rail, not the cover (`simurvan-cover`), and the
+cover has said it is gone (`$XDG_RUNTIME_DIR/simurvan-handoff-done`;
+`e2e_desktop_complete`): before its first frame the cover is not listed
+either, while the island and the rail already are. The guest reads the
+cover's speed line from the journal (`SIMURVAN-HANDOFF
+enter-to-desktop=MS steps=...`, from Return on the login screen to the
+desktop's first complete frame) and says it as `E2E-TIME
+enter-to-desktop MS`, with the steps in a `NOTE handoff speed` line; the
+install job fails when it is over the gate of its runner's CPU class
+(`E2E_ENTER_GATES_MS`, picked by the `cpu` row of `timings.tsv`;
+`E2E_ENTER_GATE_MS`, 4500, for a class without one; lowered toward 2000
+as the measured number falls) or missing. The
 dual-boot job writes the same verdict to its log without failing on it.
 
 ```sh
