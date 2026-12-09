@@ -1,0 +1,5 @@
+127.0.0.1 - - [09/Dec/2026 23:48:02] "HEAD /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 23:48:20] "GET /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 23:48:20] "GET /answers HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 23:48:20] "GET /migrate-guest.sh HTTP/1.1" 200 -
+127.0.0.1 - - [09/Dec/2026 23:48:20] "GET /migrate-e2e.service HTTP/1.1" 200 -
