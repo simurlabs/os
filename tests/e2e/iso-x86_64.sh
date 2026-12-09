@@ -74,7 +74,7 @@ say "ISO $ISO (label $label), firmware $code"
 rm -rf -- "$WORK/www" "$WORK/iso"
 mkdir -p -- "$WORK/www/guest/pool" "$WORK/iso"
 bsdtar -xf "$ISO" -C "$WORK/iso" arch/boot/x86_64/vmlinuz-linux arch/boot/x86_64/initramfs-linux.img
-e2e_live_script iso "$WORK/www/live.sh"
+e2e_live_script iso "$WORK/www/live.sh" "$INSTALL_TIMEOUT"
 install -m755 "$HERE/iso-guest.sh" "$WORK/www/guest/iso-guest.sh"
 # A hardware row's settings through the later path (iso-guest.sh, boots 12, 13).
 install -m644 "$HERE/hw-settings-guest.sh" "$WORK/www/guest/hw-settings-guest.sh"

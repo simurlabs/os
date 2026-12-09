@@ -88,10 +88,7 @@ else
 fi
 # The medium proved itself before anything is installed (ADR 0025): every
 # file against the signed manifest, read in the background from boot.
-for _ in $(seq 1 900); do
-    grep -qxE 'state=(good|bad|off|unavailable)' /run/simurvan/medium 2>/dev/null && break
-    sleep 1
-done
+e2e_wait 900 grep -qxE 'state=(good|bad|off|unavailable)' /run/simurvan/medium
 medium=$(tr '\n' ' ' </run/simurvan/medium 2>&1)
 if grep -qx 'state=good' /run/simurvan/medium 2>/dev/null &&
     [[ $(systemctl show -P Result simurvan-medium-check.service) == success ]]; then
@@ -172,6 +169,32 @@ tui_postmortem() {
     say "installer's stderr and exit: $(tr '\n' ' ' <"$1" 2>/dev/null)"
     dmesg | tail -n 15 | sed 's/^/    dmesg: /'
     journalctl -b --no-pager -n 30 -o short-monotonic 2>/dev/null | sed 's/^/    journal: /'
+}
+# The guided install's runs so far: each begins with this line in the
+# installer's full log, the moment the person confirms (or presses R).
+install_runs() {
+    local n
+    n=$(grep -c '^\[ *[0-9]*s\] === install begins' /run/simurvan/install.log 2>/dev/null)
+    printf '%s\n' "${n:-0}"
+}
+# gave_up WHAT SHOT: the step this test waited for never came. Say so with
+# the screen it shows and the installer's end of things, then power off
+# while the runner still waits (e2e_wait), instead of running into its
+# limit with nothing said (ISO E2E jobs 145669023683, 146088351618,
+# 146421694576: an Enter or R the installer never acted on, the screen
+# still on Look again or You, and 20 minutes of silence).
+gave_up() {
+    tui "E2E-SHOT $2" 1
+    say "FAIL $1 (screen: $2.png)"
+    tui_postmortem /root/tui-2.err
+    e2e_finish
+}
+cut_note() { ((E2E_WAIT_CUT)) && printf ' (ended %s s before the VM limit of %s s)' "$E2E_REPORT_RESERVE" "$E2E_VM_LIMIT"; }
+# began_since N WHAT SHOT: a new run began after the key WHAT, else gave_up.
+began_since() {
+    local n=$1
+    more_runs() { (($(install_runs) > n)); }
+    e2e_wait 60 more_runs || gave_up "the install did not begin after $2$(cut_note)" "$3"
 }
 on_tty2 /root/tui-1.err
 tui "E2E-SHOT installer-1-simurvan" 6
@@ -317,7 +340,7 @@ fi
 # (its output also on the serial log, where the runner checks step 6)
 { simurvan-install --answers /root/answers 2>&1 | tee /root/first.log; } &
 first=$!
-for _ in $(seq 1 900); do grep -q '\[7/12\] Install the base system' /root/first.log && break; sleep 1; done
+e2e_wait 900 grep -q '\[7/12\] Install the base system' /root/first.log
 sleep 15
 pkill -KILL -f '^/usr/local/bin/simurvan-installer'; pkill -KILL -x pacstrap; pkill -KILL -x pacman; pkill -KILL -f '^tar -x'
 wait "$first" 2>/dev/null
@@ -397,12 +420,15 @@ tui "E2E-SHOT installer-7-are-you-sure" 2
 # failure screen names the full log; R runs the same plan again from its
 # first step (which releases the mounts), with genfstab back.
 mv /usr/bin/genfstab /usr/bin/genfstab.e2e-off
+runs=$(install_runs)
 tui "E2E-KEYS {ret}"
-for _ in $(seq 1 900); do
-    grep -q '^\[ *[0-9]*s\] === stopped' /run/simurvan/install.log 2>/dev/null && break
-    pgrep -f '^/usr/local/bin/simurvan-installer' >/dev/null || break
-    sleep 1
-done
+began_since "$runs" "Enter on Are you sure" installer-9-not-begun
+installer_up() { pgrep -f '^/usr/local/bin/simurvan-installer' >/dev/null; }
+stopped_or_gone() { grep -q '^\[ *[0-9]*s\] === stopped' /run/simurvan/install.log 2>/dev/null || ! installer_up; }
+if ! e2e_wait 900 stopped_or_gone; then
+    mv /usr/bin/genfstab.e2e-off /usr/bin/genfstab
+    gave_up "the install without genfstab neither stopped nor ended in time$(cut_note)" installer-9-not-stopped
+fi
 mv /usr/bin/genfstab.e2e-off /usr/bin/genfstab
 tui "E2E-SHOT installer-9-stopped-once" 3
 lines=$(grep -c '^\[ *[0-9]*s\]       \./\|^\[ *[0-9]*s\]       /' /run/simurvan/install.log 2>/dev/null || true)
@@ -414,9 +440,11 @@ else
     say "FAIL a stopped install: $(grep -m3 '===' /run/simurvan/install.log 2>&1 | tr '\n' ' ') lines=$lines"
     tui_postmortem /root/tui-2.err
 fi
+runs=$(install_runs)
 tui "E2E-KEYS r"
 # The install time counts the run that finished.
 t0=$(date +%s)
+began_since "$runs" "R on the stopped install" installer-9-r-not-begun
 # Enter opens the details (each command, each file written) and Enter
 # closes them again; only while the install still runs, so no Enter
 # reaches Done (where Enter restarts the machine).
@@ -432,11 +460,8 @@ if running; then
         tui "E2E-SHOT installer-8-details-hidden" 2
     fi
 fi
-for _ in $(seq 1 2400); do
-    [[ -e /run/simurvan/released ]] && break
-    pgrep -f '^/usr/local/bin/simurvan-installer' >/dev/null || break
-    sleep 1
-done
+released_or_gone() { [[ -e /run/simurvan/released ]] || ! installer_up; }
+e2e_wait 2400 released_or_gone
 # The install's time ends when the installer has let go of the disk, not
 # after this test's own wait and screenshot below (ADR 0051): those added
 # about 7 s to every count.

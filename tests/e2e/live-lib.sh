@@ -10,6 +10,9 @@
 #                       failed one logged; an HTTP error is not retried
 #   e2e_finish          make sure the serial log has every line, then
 #                       power off; never returns
+#   e2e_wait SECS CMD…  0 once CMD succeeds (tried every second); 1 after
+#                       SECS, or sooner when the VM's own limit is near
+#                       (E2E_VM_LIMIT, see below; E2E_WAIT_CUT=1 then)
 #
 # Why e2e_finish: a bare poweroff stops tee with the last lines still in
 # its pipe, and the runner then misses the line that says the test ended
@@ -19,6 +22,13 @@
 # called it went on to its next steps; e2e_finish exits.
 
 E2E_TEE_PID=''
+# The runner's time limit for this VM, in seconds (e2e_live_script's
+# LIMIT; 0: none known), and what a wait leaves of it for the report: the
+# screen, the journal, the serial log drained and the power-off.
+E2E_VM_LIMIT=${E2E_VM_LIMIT:-0}
+E2E_REPORT_RESERVE=${E2E_REPORT_RESERVE:-90}
+E2E_UPTIME=${E2E_UPTIME:-/proc/uptime}
+E2E_WAIT_CUT=0
 
 e2e_serial() {
     exec > >(tee -a /dev/ttyS0) 2>&1
@@ -75,4 +85,37 @@ e2e_timeline() {
             if (k2 != kind) { sub(/       .*/, "       (files: " k2 ")", l); print l; kind = k2 }
         }
     }' /run/simurvan/install.log 2>/dev/null | cut -c1-200 | sed 's/^/E2E-TL /'
+}
+
+# Seconds since the guest's kernel started: the VM's own clock, which the
+# runner's limit also counts (from a few seconds earlier: the firmware).
+e2e_uptime() {
+    local up
+    read -r up _ <"$E2E_UPTIME" 2>/dev/null || up=0
+    printf '%s\n' "${up%%.*}"
+}
+
+# e2e_wait SECS CMD...: a wait that never outlives the VM. Without it a
+# step that never came (a key the guest never got, an install that never
+# began) held the script in a loop of up to 2400 s inside a VM limited to
+# 1200 s: the runner said only "the VM did not power off" (ISO E2E jobs
+# 145669023683, 146088351618, 146421694576), with no FAIL line, no screen
+# and no journal. Now the wait ends E2E_REPORT_RESERVE s before the
+# limit, so the test says what it waited for, and shows it.
+# shellcheck disable=SC2034  # E2E_WAIT_CUT is read by the *-live.sh scripts
+e2e_wait() {
+    local secs=$1 now end
+    shift
+    E2E_WAIT_CUT=0
+    now=$(e2e_uptime)
+    end=$((now + secs))
+    if ((E2E_VM_LIMIT > 0 && E2E_VM_LIMIT - E2E_REPORT_RESERVE < end)); then
+        end=$((E2E_VM_LIMIT - E2E_REPORT_RESERVE))
+        E2E_WAIT_CUT=1
+    fi
+    while true; do
+        "$@" && { E2E_WAIT_CUT=0; return 0; }
+        (($(e2e_uptime) >= end)) && return 1
+        sleep 1
+    done
 }

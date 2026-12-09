@@ -147,6 +147,9 @@ jobs:
       # tests/pinned-fetch.sh: a pinned download tried again on a network
       # failure only (gitlab.archlinux.org's TLS handshake, its 403s).
       - run: bash tests/pinned_fetch_test.sh
+      # tests/e2e/live-lib.sh's e2e_wait: no wait in a live E2E script
+      # outlives its VM, so a step that never came is a FAIL with its screen.
+      - run: bash tests/e2e_wait_test.sh
       # The ISO E2E's download of its ISO (tests/ci/fetch-artifact.sh):
       # stalls resumed, the digest checked, against a stand-in curl.
       - run: bash tests/fetch_artifact_test.sh
