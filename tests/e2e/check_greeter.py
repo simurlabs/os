@@ -9,10 +9,14 @@ black with a cursor):
                 picture, the Simurgh in saffron alone on Zafaran night
                 (check_splash.shows_boot_screen: the corners the night, the
                 bird's light in the middle, nothing drawn outside it), and
-                under it the login field: its eye drawn where
+                under it the login field: its hairline drawn where
                 shell/greeter/Zafaran.js puts it (check_splash.login_field).
-                The boot screen alone, and the boot screen asking for the
-                passphrase (the lock without the eye), are not it.
+                The boot screen alone is not it. The boot screen asking for
+                the disk's passphrase draws the same field (ADR 0072,
+                2026-12-10), so a screen is judged here only when its
+                taker knows the login screen is up: the guest's own shot
+                (shot greeter, from the running system, after the disk was
+                opened), never a screen of the boot.
   --text-login  the text login on tty1 instead: mostly the console's
                 black, with some light text on it.
 
@@ -64,10 +68,10 @@ def judge(path, text_login):
 
     bird = shows_boot_screen(w, h, px)
     field = login_field(w, h, px)
-    ok = top_n / total < 0.99 and bird and field == "greeter"
+    ok = top_n / total < 0.99 and bird and field == "field"
     return ok, (
         f"greeter: {found}; the Simurgh on the night: {'yes' if bird else 'no'}; "
-        f"the login field: {field or 'none'} (wanted greeter: its eye)"
+        f"the login field: {'its hairline' if field else 'none'}"
     )
 
 

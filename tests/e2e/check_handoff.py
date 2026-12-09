@@ -8,10 +8,18 @@ E2E-GREETER-READY. Each screen is sorted here (kind_of) and written as one
 line of a TSV: seconds since the VM started, kind, the share of black
 pixels, the mean colour and the PNG kept of it, if any. The kinds:
 
-  splash  Simurvan's boot screen (check_splash.py's own test), its
-          passphrase field too
-  greeter the login screen (ADR 0072): the boot screen's picture with the
-          login field's eye under the bird (check_splash.login_field)
+  splash  Simurvan's boot screen (check_splash.py's own test)
+  field   the boot screen's picture with a field's hairline under the bird
+          (check_splash.login_field): the login screen (ADR 0072) or the
+          boot screen asking for the disk's passphrase, which draw the
+          same field in the same place. Read back from a TSV (read_tsv),
+          each is named by when it was on the screen, not by its pixels
+          (name_fields): the field on the screen when the guest said
+          E2E-GREETER-READY, and every field after it, is the login screen,
+          "greeter"; a field before that ended before it is the passphrase,
+          part of the boot screen, "splash". With no E2E-GREETER-READY
+          in the TSV a field stays "field", which no judge takes as the
+          login screen.
   black   BLACK_SHARE or more of the screen is black (no channel above
           BLACK_MAX): the firmware's screen, a console with nothing on it,
           a display that was let go of
@@ -200,7 +208,7 @@ def kind_of(width, height, rgb):
     if share >= BLACK_SHARE:
         kind = "black"
     elif shows_boot_screen(width, height, px):
-        kind = "greeter" if login_field(width, height, px) == "greeter" else "splash"
+        kind = "field" if login_field(width, height, px) == "field" else "splash"
     elif flat is not None and lum(flat[0]) < 60:
         top, glyphs = flat
         if glyphs >= TEXT_MIN:
@@ -408,7 +416,31 @@ def read_tsv(path):
                 continue
             fields = line.split("\t")
             rows.append((float(fields[0]), fields[1]))
-    return rows, marks
+    return name_fields(rows, marks), marks
+
+
+def name_fields(rows, marks):
+    """The "field" rows named by when they were on the screen (the kinds'
+    list above): rows [(seconds, kind, ...)] with each "field" made
+    "greeter" or "splash", in place of the pixels that no longer say which
+    (ADR 0072, 2026-12-10: no lock and no eye on either). The guest says
+    E2E-GREETER-READY on the serial line once its login screen is up
+    (iso-guest.sh, dual-guest.sh, gpu-guest.sh, bench-guest.sh), after the
+    disk was opened, so the run of fields on the screen then is the login
+    screen, and so is every field after it; the passphrase's field was
+    over before the boot reached the guest."""
+    ready = mark(marks, READY)
+    if ready is None:
+        return rows
+    first = ready[1]
+    while first > 0 and rows[first - 1][1] == "field":
+        first -= 1
+    out = []
+    for i, row in enumerate(rows):
+        if row[1] == "field":
+            row = (row[0], "greeter" if i >= first else "splash") + tuple(row[2:])
+        out.append(row)
+    return out
 
 
 def mark(marks, name):
@@ -595,7 +627,7 @@ def read_tsv_means(path):
             fields = line.split("\t")
             mean = tuple(int(v) for v in fields[3].split(",")) if len(fields) > 3 and fields[3].count(",") == 2 else (0, 0, 0)
             rows.append((float(fields[0]), fields[1], mean))
-    return rows, marks
+    return name_fields(rows, marks), marks
 
 
 def judge_login(rows, marks):

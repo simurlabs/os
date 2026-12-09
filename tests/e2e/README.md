@@ -198,8 +198,10 @@ systemd credential `simurvan.e2e.case`), read before greetd by
 each VM has 2 CPUs and 4 GiB, a runner 4 and 16), as the job `gpu`, next to
 the other jobs. Every screen named below is QEMU's own screendump, judged
 on the host by its pixels: `check_greeter.py` (the login screen of
-ADR 0072: the Simurgh alone on Zafaran night with the login field's eye
-under it, where the boot screen has none; or `--text-login`) and `check_desktop.py` (the rail's
+ADR 0072: the Simurgh alone on Zafaran night with the login field's
+hairline under it, where the boot screen alone has none; the guest takes
+that shot once its login screen is up, since the boot screen asking for a
+disk's passphrase draws the same field; or `--text-login`) and `check_desktop.py` (the rail's
 track and the island's surface and accents at their known places, and not
 99 % one colour). `summary.md` (also the job's summary) says per case how
 it drew, with which renderer, in how many seconds.

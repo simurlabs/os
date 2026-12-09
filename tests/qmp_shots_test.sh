@@ -126,12 +126,12 @@ if not any(k.startswith("@") for k in seq):
 W, H = 640, 400
 # ADR 0070: the boot screen is the Simurgh in saffron on Zafaran night; the
 # greeter rising out of it is a dark screen that is not flat. ADR 0072: the
-# login screen is the boot screen with the login field's eye under the
-# bird, where check_splash.field_layout puts it at this size (a ring in
-# 404..418, 273..287); the bird is its box, 250..390, 120..256. Each screen
-# is made once.
+# login screen is the boot screen with the login field's hairline under
+# the bird, where check_splash.field_layout puts it at this size (row 280,
+# 295..345); the bird is its box, 250..390, 120..256. The boot screen
+# asking for the passphrase draws the same field. Each screen is made once.
 NIGHT, SAFFRON, RISEN = (26, 29, 36), (217, 182, 108), (48, 52, 62)
-EYE = (404, 273, 14)
+LINE = (280, 295, 345)
 made = {}
 
 
@@ -146,11 +146,8 @@ def screen(kind):
                 p = (0, 0, 0)
             elif kind in ("splash", "greeter"):
                 p = SAFFRON if 250 <= x < 390 and 120 <= y < 256 else NIGHT
-                if kind == "greeter":
-                    ex, ey, n = EYE
-                    d = ((x - ex - n / 2) ** 2 + (y - ey - n / 2) ** 2) ** 0.5
-                    if 4 <= d <= 5.5:
-                        p = SAFFRON
+                if kind == "greeter" and y == LINE[0] and LINE[1] <= x < LINE[2]:
+                    p = SAFFRON
             elif kind == "rising":
                 p = tuple(round(NIGHT[k] + (RISEN[k] - NIGHT[k]) * f) for k in range(3))
             elif kind == "night":
@@ -221,6 +218,12 @@ watch() { # watch SEQ [ARGS...]: the helper with the handoff watch; then check_h
     python3 "$ROOT/tests/e2e/check_handoff.py" "$work/handoff.tsv" >"$work/verdict"
 }
 kinds() { grep -v '^[#s]' "$work/handoff.tsv" | cut -f2 | uniq | paste -sd, -; }
+# check_handoff.name_fields on its own: rows and marks as read_tsv reads them.
+named() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_handoff import name_fields; rows = [(float(i), k) for i, k in enumerate(sys.argv[2].split(","))]; marks = [(m.split("@")[0], 0.0, int(m.split("@")[1])) for m in sys.argv[3:]]; print(",".join(k for _, k in name_fields(rows, marks)))' "$ROOT/tests/e2e" "$@"; }
+check "name_fields: the field at the ready line and after it is the greeter, an earlier one the boot screen" test "$(named splash,field,splash,field,field,field E2E-GREETER-READY@5)" = "splash,splash,splash,greeter,greeter,greeter"
+check "name_fields: a field after the ready line is the greeter" test "$(named splash,field,splash,field E2E-GREETER-READY@3)" = "splash,splash,splash,greeter"
+check "name_fields: no ready line, a field is named nothing (never taken as the login screen)" test "$(named splash,field,field)" = "splash,field,field"
+
 
 watch black,splash,splash,splash,night,night,light,light
 check "the boot screen, its night, the login screen: no black frame" test $? -eq 0
@@ -234,8 +237,20 @@ check "the black screen before the boot screen does not count" grep -q '^no blac
 # screen: sorted greeter, and the boot screen's verdict ends at it.
 watch black,splash,splash,night,greeter,greeter
 check "the boot screen, its night, the login screen of ADR 0072: no black frame" test $? -eq 0
-check "the Simurgh with the field's eye is the greeter, the bird alone the boot screen" test "$(kinds)" = "black,splash,night,greeter"
+check "the Simurgh with the field's hairline is a field, the bird alone the boot screen" test "$(kinds)" = "black,splash,night,field"
 check "the verdict ends at the greeter" grep -q 'between: splash -> night -> greeter' "$work/verdict"
+
+# ADR 0072, 2026-12-10: no lock and no eye, so the boot screen asking for
+# the passphrase and the login screen are the same picture. The field on
+# the screen when the guest says E2E-GREETER-READY is the login screen; a
+# field over before it (the passphrase) is the boot screen.
+watch black,splash,greeter,greeter,splash,splash,greeter,greeter
+check "the passphrase, then the login screen: no black frame" test $? -eq 0
+check "both fields are sorted field" test "$(kinds)" = "black,splash,field,splash,field"
+check "the passphrase's field is the boot screen, the field at the ready line the login screen" grep -q 'between: splash -> greeter;' "$work/verdict"
+risen=$(grep -o 'login screen risen [0-9.]*' "$work/verdict" | grep -o '[0-9.]*$')
+second=$(awk -F'\t' '!/^[#s]/ && $2 == "field" && prev == "splash" && seen { print $1; exit } !/^[#s]/ { if ($2 == "field") seen = 1; prev = $2 }' "$work/handoff.tsv")
+check "the login screen rose at the second field, not the passphrase's" test -n "$second" -a "$(printf '%.2f' "$second")" = "$risen"
 
 watch black,splash,splash,black,night,light,light
 check "a black frame between the boot screen and the login screen fails" test $? -eq 1
