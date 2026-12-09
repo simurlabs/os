@@ -166,6 +166,18 @@ check "0074: its Hyprland is asked to leave its last frame" in_env SIMURVAN_LEAV
 run HYPR_LAUNCHED=1 HYPR_GREETER_FAILS=1 HYPR_RC=0
 check "0074: after a login, Quickshell ending with its compositor is no failure" test $? -eq 0
 check "0074: ... and no text login" no_text_login
+# greetd gives the greeter tty1 as its stderr: a note written there is
+# drawn by the kernel's console whenever it gets the display back (between
+# the login screen and the desktop), so with the journal it goes there only.
+rm -f -- "$work/journal" "$work/login/state" "$work/hyprland-args" "$work/drawn" "$work/order"
+script -qec "$(printf '%q ' env -i PATH="$bin:/usr/bin:/bin" WORK="$work" XDG_RUNTIME_DIR="$work/run" HOME=/ \
+    SIMURVAN_SYS="$work/sys" SIMURVAN_GREETER_LIB="$work/lib" SIMURVAN_JOURNAL=journal \
+    SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" SIMURVAN_LOGIN_FALLBACK_CMD="$bin/login-fallback" \
+    SIMURVAN_LEAVE_FRAME_CMD="$bin/leave-frame" SIMURVAN_CMDLINE="$work/cmdline" \
+    SIMURVAN_LOGIN_RUN="$work/login" SIMURVAN_E2E_DIR="$work/e2e" SIMURVAN_GREETER_WAIT=2 SIMURVAN_GREETER_CARD_WAIT=1 bash "$GREETER")" \
+    "$work/tty" </dev/null >/dev/null 2>&1
+check "the login screen's notes reach the journal" grep -q 'simurvan-greeter: the login screen is on the screen' "$work/journal"
+check "... and never the VT, where the console would draw them later" bash -c '! grep -q "simurvan: " "$1"' _ "$work/tty"
 echo 'quiet splash simurvan.handoff=off' >"$work/cmdline"
 run
 check "0074: simurvan.handoff=off: Hyprland exits as upstream's" no_env SIMURVAN_LEAVE_FRAME

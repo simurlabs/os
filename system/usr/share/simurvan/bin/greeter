@@ -66,10 +66,22 @@ mkdir -p -- "$HOME" "$XDG_CACHE_HOME"
 export MESA_SHADER_CACHE_MAX_SIZE=${MESA_SHADER_CACHE_MAX_SIZE:-64M}
 
 journal_ok() { command -v "$JOURNAL" >/dev/null 2>&1; }
-note() { # note TEXT [PRIORITY]: to the journal (simurvan-greeter) and to stderr
-    printf 'simurvan: %s\n' "$1" >&2
+# To the journal (simurvan-greeter), and to stderr unless stderr is the
+# login's VT while the journal takes the note. greetd gives the greeter
+# tty1 as its stderr, in graphics mode (keep_graphics_mode, ADR 0049): a
+# line written there is not seen then, but it is in the console's buffer,
+# and the kernel's console draws it the moment it gets the display back:
+# between the login screen's exit and the desktop's first frame, nobody
+# holds the display and the console's night shows, with "simurvan: the
+# login screen is on the screen" on it (dual-boot E2E of #174, run
+# 48369392699: a text screen 0.15 s after the password). The text login
+# clears the screen and says its own words (text_login).
+note() { # note TEXT [PRIORITY]
     if journal_ok; then
+        [[ -t 2 ]] || printf 'simurvan: %s\n' "$1" >&2
         printf '%s\n' "$1" | "$JOURNAL" -t simurvan-greeter -p "${2:-warning}" 2>/dev/null || true
+    else
+        printf 'simurvan: %s\n' "$1" >&2
     fi
 }
 
