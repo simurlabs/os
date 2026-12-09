@@ -11,7 +11,7 @@
 # proves: the subsystem reaches the guest and the plan picks wl by it, the
 # packages are queued and not installed, the later run keeps waiting, and
 # doctor and the notice say so. What it does not: the DKMS build, wl
-# driving the chip, Secure Boot off on a real laptop (ADR 0053, ADR 0069);
+# driving the chip, Secure Boot off on a real laptop (ADR 0053, ADR 0073);
 # that needs the real card.
 machine = "broadcom-bcm43142-dell-1704"
 what = "Broadcom BCM43142 Wi-Fi (14e4:4365) on Dell's board 1028:0016 (Wireless 1704), the card alone on QEMU q35: wl's, left for the first boot with a network"

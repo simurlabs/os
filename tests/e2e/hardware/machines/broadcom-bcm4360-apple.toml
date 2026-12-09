@@ -14,7 +14,7 @@
 # doctor and the desktop's notice say the Broadcom Wi-Fi driver waits and
 # ask for a cable or a phone over USB. What it does not: that DKMS builds
 # wl, that wl drives the chip, that Secure Boot is off on a real Mac (wl
-# is unsigned until the machine-local key exists, ADR 0053, ADR 0069);
+# is unsigned until the machine-local key exists, ADR 0053, ADR 0073);
 # that needs the real card.
 machine = "broadcom-bcm4360-apple"
 what = "Broadcom BCM4360 Wi-Fi (14e4:43a0) on Apple's board 106b:0117, the card alone on QEMU q35: wl's, left for the first boot with a network"
