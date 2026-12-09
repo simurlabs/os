@@ -2279,7 +2279,8 @@ fn install_steps<E: Exec>(
     )?;
     // The same keyboard on the login screen and the desktop (Hyprland):
     // a password typed on the console during the install is then typed
-    // the same way everywhere. The table is the new system's own.
+    // the same way everywhere. The table is the new system's own. Persian
+    // follows only on a machine set up in Tehran's time zone (ADR 0078).
     let table_path = m.path(&format!("{}{}", env.mnt, regions::KBD_MODEL_MAP));
     let table = std::fs::read_to_string(&table_path).map_err(|e| Error::Step {
         step: STEPS[7],
@@ -2298,7 +2299,7 @@ fn install_steps<E: Exec>(
         env,
         STEPS[7],
         "/etc/simurvan/keyboard.lua",
-        &regions::keyboard_lua(&xkb),
+        &regions::keyboard_lua(&xkb, &a.timezone),
     )?;
     write(
         m,
@@ -4237,7 +4238,43 @@ mod install_tests {
         assert!(r.is_ok(), "{r:?}");
         let lua = std::fs::read_to_string(t.path().join("mnt/etc/simurvan/keyboard.lua"))
             .unwrap_or_default();
-        assert!(lua.contains("kb_layout = \"de,ir\""), "{lua}");
+        // ADR 0078: installed in UTC, German alone, nothing to switch to.
+        assert!(lua.contains("kb_layout = \"de\","), "{lua}");
+        assert!(lua.contains("kb_options = \"\","), "{lua}");
+    }
+
+    #[test]
+    fn persian_follows_the_keyboard_only_in_tehrans_time_zone() {
+        // ADR 0078: the same German keyboard, installed in Tehran's time
+        // zone, then in Berlin's.
+        for (zone, layout, options) in [
+            ("Asia/Tehran", "de,ir", "grp:alt_shift_toggle"),
+            ("Europe/Berlin", "de", ""),
+        ] {
+            let t = tempfile::tempdir().expect("temp dir");
+            setup(t.path());
+            let c = confirmed_with(|a| {
+                a.keymap = "de-latin1".into();
+                a.timezone = zone.into();
+            })
+            .expect("fixture plan");
+            let m = Machine {
+                root: t.path().to_owned(),
+                exec: script(),
+            };
+            let r = install(&m, &Env::default(), &c, &mut |_| {});
+            assert!(r.is_ok(), "{zone}: {r:?}");
+            let lua = std::fs::read_to_string(t.path().join("mnt/etc/simurvan/keyboard.lua"))
+                .unwrap_or_default();
+            assert!(
+                lua.contains(&format!("kb_layout = \"{layout}\",")),
+                "{zone}: {lua}"
+            );
+            assert!(
+                lua.contains(&format!("kb_options = \"{options}\",")),
+                "{zone}: {lua}"
+            );
+        }
     }
 
     #[test]
@@ -5662,7 +5699,8 @@ mod install_tests {
         // the desktop.
         let read = |p: &str| std::fs::read_to_string(t.path().join(p)).unwrap_or_default();
         assert_eq!(read("mnt/etc/vconsole.conf"), "KEYMAP=us\n");
-        assert!(read("mnt/etc/simurvan/keyboard.lua").contains("kb_layout = \"us,ir\""));
+        // Installed in UTC (the answers' default): US English alone (ADR 0078).
+        assert!(read("mnt/etc/simurvan/keyboard.lua").contains("kb_layout = \"us\","));
         // The details view: each command as it starts, never the password
         // or its hash (openssl printed "$6$salt$hash" here).
         let details: Vec<&str> = events

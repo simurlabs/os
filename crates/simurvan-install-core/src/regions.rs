@@ -361,19 +361,30 @@ pub fn types_latin(layout: &str, variant: &str) -> bool {
     LATIN.contains(&layout) || (layout == "rs" && variant.starts_with("latin"))
 }
 
+/// The time zone whose install adds the Persian layout (ADR 0078): a
+/// machine set up in Iran types Persian too; anyone else gets only the
+/// keyboard they chose.
+pub const PERSIAN_ZONE: &str = "Asia/Tehran";
+
+/// The XKB option that switches layouts with Alt+Shift, written only where
+/// there is more than one layout to switch to (ADR 0078): with one layout
+/// it would only turn Alt+Shift into a group switch that goes nowhere.
+pub const GROUP_TOGGLE: &str = "grp:alt_shift_toggle";
+
 /// `/etc/simurvan/keyboard.lua`: the layout chosen at install, read by
 /// the login screen, the lock screen and the desktop after their defaults
 /// (ADR 0030). The first layout is the one a password is typed with, so
 /// it always types Latin: a Latin choice comes first, any other comes
-/// after US English. The Persian layout stays in the list (switched with
-/// Alt+Shift).
-pub fn keyboard_lua(x: &Xkb) -> String {
+/// after US English. Persian follows only when the time zone chosen at
+/// install is [`PERSIAN_ZONE`] (ADR 0078); Alt+Shift switches layouts
+/// only when there are two or more.
+pub fn keyboard_lua(x: &Xkb, timezone: &str) -> String {
     let mut layouts: Vec<(&str, &str)> = Vec::new();
     if !types_latin(&x.layout, &x.variant) {
         layouts.push(("us", ""));
     }
     layouts.push((&x.layout, &x.variant));
-    if x.layout != "ir" {
+    if timezone == PERSIAN_ZONE && x.layout != "ir" {
         layouts.push(("ir", ""));
     }
     let layout = layouts
@@ -391,12 +402,14 @@ pub fn keyboard_lua(x: &Xkb) -> String {
             .join(",");
         format!("        kb_variant = \"{variant}\",\n")
     };
+    let options = if layouts.len() > 1 { GROUP_TOGGLE } else { "" };
     format!(
         "-- Written by simurvan-installer: the keyboard chosen at install, the\n\
          -- same as KEYMAP in /etc/vconsole.conf. Read by the login screen and the\n\
          -- desktop after their defaults; change both together. The first layout\n\
-         -- types Latin, as the password does (ADR 0030).\n\
-         hl.config({{\n    input = {{\n        kb_layout = \"{layout}\",\n{variant_line}    }},\n}})\n"
+         -- types Latin, as the password does (ADR 0030); Alt+Shift switches\n\
+         -- layouts only when there are two or more (ADR 0078).\n\
+         hl.config({{\n    input = {{\n        kb_layout = \"{layout}\",\n{variant_line}        kb_options = \"{options}\",\n    }},\n}})\n"
     )
 }
 
@@ -515,30 +528,49 @@ mod tests {
         assert_eq!(with_xkb(maps, MAP), vec!["us".to_owned(), "uk".into()]);
     }
 
+    fn lua_in(l: &str, v: &str, zone: &str) -> String {
+        keyboard_lua(
+            &Xkb {
+                layout: l.into(),
+                variant: v.into(),
+            },
+            zone,
+        )
+    }
+
     #[test]
-    fn keyboard_lua_keeps_persian_second() {
-        let us = keyboard_lua(&Xkb {
-            layout: "us".into(),
-            variant: String::new(),
-        });
+    fn keyboard_lua_keeps_persian_second_in_tehran() {
+        let us = lua_in("us", "", "Asia/Tehran");
         assert!(us.contains("kb_layout = \"us,ir\""), "{us}");
         assert!(!us.contains("kb_variant"), "{us}");
-        let de = keyboard_lua(&Xkb {
-            layout: "de".into(),
-            variant: "nodeadkeys".into(),
-        });
+        assert!(us.contains("kb_options = \"grp:alt_shift_toggle\""), "{us}");
+        let de = lua_in("de", "nodeadkeys", "Asia/Tehran");
         assert!(de.contains("kb_layout = \"de,ir\""), "{de}");
         assert!(de.contains("kb_variant = \"nodeadkeys,\""), "{de}");
+        assert!(de.contains("kb_options = \"grp:alt_shift_toggle\""), "{de}");
+    }
+
+    #[test]
+    fn outside_tehran_only_the_chosen_keyboard_and_no_toggle() {
+        // ADR 0078: someone installing in Berlin, New York or UTC never
+        // gets Persian, and with one layout Alt+Shift switches nothing.
+        for zone in ["UTC", "Europe/Berlin", "America/New_York", "Asia/Dubai", ""] {
+            let de = lua_in("de", "nodeadkeys", zone);
+            assert!(de.contains("kb_layout = \"de\","), "{zone}: {de}");
+            assert!(de.contains("kb_variant = \"nodeadkeys\","), "{zone}: {de}");
+            assert!(de.contains("kb_options = \"\","), "{zone}: {de}");
+            let us = lua_in("us", "", zone);
+            assert!(us.contains("kb_layout = \"us\","), "{zone}: {us}");
+            assert!(us.contains("kb_options = \"\","), "{zone}: {us}");
+        }
+        // Only the exact zone: a look-alike is not Tehran.
+        assert!(lua_in("us", "", "asia/tehran").contains("kb_layout = \"us\","));
+        assert!(lua_in("us", "", "Asia/Tehran ").contains("kb_layout = \"us\","));
     }
 
     #[test]
     fn a_layout_that_is_not_latin_comes_after_us_english() {
-        let lua = |l: &str, v: &str| {
-            keyboard_lua(&Xkb {
-                layout: l.into(),
-                variant: v.into(),
-            })
-        };
+        let lua = |l: &str, v: &str| lua_in(l, v, "Asia/Tehran");
         assert!(lua("ru", "").contains("kb_layout = \"us,ru,ir\""));
         assert!(lua("ir", "").contains("kb_layout = \"us,ir\""));
         let bg = lua("bg", "phonetic");
@@ -547,6 +579,19 @@ mod tests {
         assert!(lua("rs", "").contains("kb_layout = \"us,rs,ir\""));
         assert!(lua("rs", "latin").contains("kb_layout = \"rs,ir\""));
         assert!(lua("il", "").contains("kb_layout = \"us,il,ir\""));
+        // Outside Tehran a layout that is not Latin still comes after US
+        // English (ADR 0030), with nothing after it, and the two switch.
+        let lua = |l: &str, v: &str| lua_in(l, v, "UTC");
+        let ru = lua("ru", "");
+        assert!(ru.contains("kb_layout = \"us,ru\","), "{ru}");
+        assert!(ru.contains("kb_options = \"grp:alt_shift_toggle\""), "{ru}");
+        // Persian chosen anywhere is still Persian after US English.
+        assert!(lua("ir", "").contains("kb_layout = \"us,ir\","));
+        let bg = lua("bg", "phonetic");
+        assert!(bg.contains("kb_layout = \"us,bg\","), "{bg}");
+        assert!(bg.contains("kb_variant = \",phonetic\","), "{bg}");
+        assert!(lua("rs", "latin").contains("kb_layout = \"rs\","));
+        assert!(lua("il", "").contains("kb_layout = \"us,il\","));
     }
 
     /// systemd's kbd-model-map (src/locale/kbd-model-map, 2026-12-02): the
@@ -575,35 +620,37 @@ mod tests {
                 continue;
             };
             seen += 1;
-            let lua = keyboard_lua(&xkb);
-            let first = lua
-                .split("kb_layout = \"")
-                .nth(1)
-                .and_then(|r| r.split([',', '"']).next())
-                .unwrap_or_default()
-                .to_owned();
-            let cyrillic_serbian = xkb.layout == "rs" && !xkb.variant.starts_with("latin");
-            let expect_us = NOT_LATIN.contains(&xkb.layout.as_str()) || cyrillic_serbian;
-            assert_eq!(
-                first == "us",
-                expect_us || xkb.layout == "us",
-                "{entry}: {lua}"
-            );
-            assert!(
-                types_latin(
-                    &first,
-                    if first == xkb.layout {
-                        &xkb.variant
-                    } else {
-                        ""
-                    }
-                ),
-                "{entry}: the first layout {first} does not type Latin"
-            );
-            assert!(
-                lua.contains(&xkb.layout),
-                "{entry}: the chosen layout is kept"
-            );
+            for zone in [PERSIAN_ZONE, "UTC"] {
+                let lua = keyboard_lua(&xkb, zone);
+                let first = lua
+                    .split("kb_layout = \"")
+                    .nth(1)
+                    .and_then(|r| r.split([',', '"']).next())
+                    .unwrap_or_default()
+                    .to_owned();
+                let cyrillic_serbian = xkb.layout == "rs" && !xkb.variant.starts_with("latin");
+                let expect_us = NOT_LATIN.contains(&xkb.layout.as_str()) || cyrillic_serbian;
+                assert_eq!(
+                    first == "us",
+                    expect_us || xkb.layout == "us",
+                    "{entry}: {lua}"
+                );
+                assert!(
+                    types_latin(
+                        &first,
+                        if first == xkb.layout {
+                            &xkb.variant
+                        } else {
+                            ""
+                        }
+                    ),
+                    "{entry}: the first layout {first} does not type Latin"
+                );
+                assert!(
+                    lua.contains(&xkb.layout),
+                    "{entry}: the chosen layout is kept"
+                );
+            }
         }
         assert_eq!(seen, 62);
     }
