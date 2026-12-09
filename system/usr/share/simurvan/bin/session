@@ -34,6 +34,17 @@ if [[ -n $gpu ]] && grep -qxF "gpu	$gpu" "$shell_state" 2>/dev/null &&
 fi
 "$CLIENT_ENV" --push >/dev/null 2>&1
 
+# ADR 0074: the desktop starts behind its cover, the login screen's
+# picture carried on (shell/greeter/HandoffCover.qml); SIMURVAN_HANDOFF tells the
+# shell to draw it. At logout this Hyprland leaves the cover's last frame
+# on the screen for the login screen (bin/leave-frame says where not).
+export SIMURVAN_HANDOFF=1
+if "${SIMURVAN_LEAVE_FRAME_CMD:-/usr/share/simurvan/bin/leave-frame}"; then
+    export SIMURVAN_LEAVE_FRAME=1
+else
+    unset SIMURVAN_LEAVE_FRAME
+fi
+
 run=(Hyprland)
 command -v start-hyprland >/dev/null && run=(start-hyprland)
 if command -v systemd-cat >/dev/null; then

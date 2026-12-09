@@ -45,7 +45,7 @@ FALLBACK=${SIMURVAN_LOGIN_FALLBACK_CMD:-/usr/share/simurvan/bin/login-fallback}
 E2E=${SIMURVAN_E2E_DIR:-/etc/simurvan/e2e}
 run=${XDG_RUNTIME_DIR:-/tmp}/simurvan-greeter
 mkdir -p -- "$run"
-rm -f -- "$run/failed" "$run/instance"
+rm -f -- "$run/failed" "$run/instance" "$run/launched"
 export SIMURVAN_GREETER_STATE=$run
 # The user `greeter` has no home of its own (greetd starts it in /): Qt,
 # Mesa and fontconfig keep their caches in one under the runtime
@@ -173,6 +173,16 @@ if [[ -e $E2E/gles2-only ]] && ! firmware_only; then
     note "test: $E2E/gles2-only: the greeter's Hyprland gets OpenGL ES 2.0 only"
     hypr_env=(env MESA_GLES_VERSION_OVERRIDE=2.0)
 fi
+# ADR 0074: after a login this Hyprland exits with the greeter's last frame
+# (the bird and its progress line) still on the screen, for the desktop's
+# cover to carry on; bin/leave-frame says where that is not done.
+LEAVE_FRAME=${SIMURVAN_LEAVE_FRAME_CMD:-/usr/share/simurvan/bin/leave-frame}
+if "$LEAVE_FRAME"; then
+    export SIMURVAN_LEAVE_FRAME=1
+else
+    unset SIMURVAN_LEAVE_FRAME
+    note "the login screen's last frame is not left on the screen ($("$LEAVE_FRAME" --why 2>/dev/null))" info
+fi
 # Read by client-env, which the greeter's Hyprland puts in front of qs:
 # only the greeter draws in software, never Hyprland itself.
 ((software)) && export SIMURVAN_CLIENT_SOFTWARE=1
@@ -254,6 +264,11 @@ fi
 
 wait "$hypr"
 rc=$?
+# A login (ADR 0074): the greeter wrote `launched` and asked its Hyprland
+# to exit, the window still mapped; Quickshell ends with it. Done.
+if [[ -e $run/launched ]]; then
+    exit 0
+fi
 # greeter/hyprland.lua writes "failed" when quickshell itself ended badly.
 if [[ -e $run/failed ]]; then
     text_login "the greeter exited with $(cat -- "$run/failed")"

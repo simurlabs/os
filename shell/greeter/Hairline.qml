@@ -1,5 +1,6 @@
 import QtQuick
 import "Zafaran.js" as Z
+import "Handoff.js" as H
 
 // The password field of the login screen (ADR 0072), the boot screen's
 // passphrase field (simurvan.script) drawn again: no box, a saffron
@@ -9,6 +10,13 @@ import "Zafaran.js" as Z
 // password in gilt and hides it again; Esc empties the field. A wrong password turns the line a
 // soft ember until the next key. The real input is a TextInput no one
 // sees; nothing it holds is drawn but by this item.
+//
+// From Return on the field becomes the progress line in place (ADR
+// 0074): the feathers, the lock and the eye fade, the hairline draws in to
+// the track (its length at rest) and fills from its left end with
+// `progress`, what has really happened of the desktop's start
+// (Handoff.js). The desktop's cover draws the same track at the same place
+// (shell/greeter/HandoffCover.qml) and carries it on.
 //
 // It fills the screen and draws where Zafaran.layout says, so the field
 // is exactly where the boot screen asked for the passphrase. A focus scope:
@@ -28,6 +36,13 @@ FocusScope {
     // Words under the field: what PAM said, or whose login this is when
     // Up or Down chose another person.
     property string words: ""
+    // 0 to 1 once launching (Handoff.progress).
+    property real progress: 0
+    // From Return on (greetd checking, then starting the desktop) the field
+    // is the line, so the morph is done by the time the password is
+    // accepted and costs the login nothing; a wrong password brings the
+    // field back.
+    readonly property bool going: phase === "auth" || phase === "launching"
 
     readonly property alias text: input.text
     readonly property int count: input.length
@@ -107,6 +122,8 @@ FocusScope {
     Row {
         id: feathers
         visible: !field.revealed
+        opacity: field.going ? 0 : 1
+        Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion; easing.type: Easing.OutCubic } }
         x: Math.round(field.width / 2 - width / 2)
         y: field.layout.featherY
         spacing: field.layout.featherStep - field.layout.featherW
@@ -135,14 +152,13 @@ FocusScope {
     // The hairline: saffron, or ember after a wrong password, crossfaded.
     Item {
         id: line
-        readonly property real full: Z.lineWidth(field.layout, field.count)
+        readonly property real full: field.going ? H.trackWidth(field.layout) : Z.lineWidth(field.layout, field.count)
         width: full
         height: 1
         x: Math.round(field.width / 2 - width / 2)
         y: field.layout.lineY
         Behavior on width { enabled: !field.still; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        // At rest it breathes with the bird, softly; while greetd checks,
-        // two motes of light run from its centre to its ends.
+        // At rest it breathes with the bird, softly.
         property real breath: 1
         SequentialAnimation on breath {
             running: !field.still && field.phase === "idle" && field.count === 0
@@ -151,8 +167,9 @@ FocusScope {
             NumberAnimation { from: 1; to: 0.7; duration: 2000; easing.type: Easing.InOutSine }
             NumberAnimation { from: 0.7; to: 1; duration: 2000; easing.type: Easing.InOutSine }
         }
-        opacity: field.phase === "launching" ? 0 : breath
-        Behavior on opacity { enabled: !field.still && field.phase === "launching"; NumberAnimation { duration: field.motion * 2 } }
+        // The track: the hairline, dimmed, under the fill.
+        opacity: field.going ? 0.3 : breath
+        Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion } }
 
         Image {
             anchors.fill: parent
@@ -168,25 +185,24 @@ FocusScope {
             opacity: field.wrong ? 1 : 0
             Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion * 2 } }
         }
-        Repeater {
-            model: field.phase === "auth" && !field.still ? [-1, 1] : []
-            Image {
-                required property int modelData
-                source: "art/mote.png"
-                width: field.layout.featherW
-                height: width
-                property real run: 0
-                x: line.width / 2 - width / 2 + modelData * run * line.width / 2
-                y: -height / 2
-                opacity: Math.sin(run * Math.PI)
-                NumberAnimation on run {
-                    from: 0
-                    to: 1
-                    duration: 900
-                    loops: Animation.Infinite
-                    easing.type: Easing.InOutSine
-                }
-            }
+    }
+
+    // The fill: the hairline at full strength from the track's left end, as
+    // long as what has happened (never shorter than it was).
+    Item {
+        id: fill
+        visible: field.going
+        x: line.x
+        y: field.layout.lineY
+        height: 1
+        width: Math.round(line.width * field.progress)
+        clip: true
+        Behavior on width { enabled: !field.still; NumberAnimation { duration: H.fillDuration(field.motion); easing.type: Easing.OutCubic } }
+        Image {
+            width: line.width
+            height: 1
+            source: "art/line.png"
+            smooth: true
         }
     }
 
@@ -199,7 +215,7 @@ FocusScope {
         height: width
         smooth: true
         mipmap: true
-        opacity: field.phase === "launching" ? 0 : 0.9
+        opacity: field.going ? 0 : 0.9
         Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion * 2 } }
     }
     Image {
@@ -210,7 +226,7 @@ FocusScope {
         height: width
         smooth: true
         mipmap: true
-        opacity: field.phase === "launching" ? 0 : 0.9
+        opacity: field.going ? 0 : 0.9
         Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion * 2 } }
         MouseArea {
             anchors.fill: parent
@@ -234,7 +250,7 @@ FocusScope {
         color: Z.parchment
         font.family: "Inter"
         font.pixelSize: Math.max(13, Math.round(field.layout.icon * 0.85))
-        opacity: field.words !== "" && field.phase !== "launching" ? 1 : 0
+        opacity: field.words !== "" && !field.going ? 1 : 0
         Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion * 2 } }
     }
 }

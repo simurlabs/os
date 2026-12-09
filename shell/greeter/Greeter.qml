@@ -6,6 +6,7 @@ import Quickshell.Services.Greetd
 import qs.services
 import "Conversation.js" as Conversation
 import "Zafaran.js" as Z
+import "Handoff.js" as H
 
 // Simurvan's login screen (ADR 0014, its look ADR 0072), started through
 // shell/greeter.qml. greetd runs it as the user `greeter` inside a minimal
@@ -14,9 +15,11 @@ import "Zafaran.js" as Z
 // breathing, and under it one field, the boot screen's passphrase field
 // (Hairline.qml). The person is already chosen; only the password is
 // typed. Nothing else is on the screen: no clock, no name, no list. A good
-// password lets the bird's light rise and spread into the desktop's own
-// background, and greetd starts the desktop
-// (/usr/share/simurvan/bin/session). Other screens show only the night.
+// password turns the field into a progress line in place, filled by what
+// has really happened (ADR 0074, Handoff.js); greetd starts the desktop
+// (/usr/share/simurvan/bin/session) and this screen leaves with the bird
+// and its line still on the screen, for the desktop's cover to carry on.
+// Other screens show only the night.
 Scope {
     id: root
 
@@ -33,6 +36,20 @@ Scope {
     // Whose login it is, said for a moment after Up or Down chose another
     // person (a machine with more than one); otherwise nothing.
     property string chosen: ""
+    // ADR 0074: the steps of the desktop's start this screen has seen, and
+    // the progress line's length (it never shrinks).
+    property var seen: ({})
+    // When Return was pressed (ms since the epoch): handed to the session
+    // (SIMURVAN_ENTER_AT), whose cover logs Enter to the desktop's first
+    // complete frame (ADR 0074, the speed line).
+    property real enterAt: 0
+    property real progress: 0
+    function see(step) {
+        const s = Object.assign({}, seen);
+        s[step] = true;
+        seen = s;
+        progress = H.shown(progress, s);
+    }
 
     signal rejected
 
@@ -78,6 +95,7 @@ Scope {
         }
         message = "";
         phase = "auth";
+        enterAt = Date.now();
         conversation = Conversation.start(password);
         Greetd.createSession(user.name);
     }
@@ -90,6 +108,8 @@ Scope {
         message = text;
         phase = "idle";
         conversation = null;
+        seen = {};
+        progress = 0;
         rejected();
     }
 
@@ -124,17 +144,41 @@ Scope {
         }
         function onReadyToLaunch() {
             root.phase = "launching";
+            root.see("accepted");
             launchTimer.start();
+        }
+        // greetd took the session: this screen goes now (greetd wants the
+        // greeter gone at once, and every millisecond here is the
+        // person's).
+        function onLaunched() {
+            root.see("launched");
+            leaveTimer.start();
         }
     }
 
-    // The bird's light rises and spreads into the desktop's background
-    // first, then greetd gets the session: it expects the greeter to quit
-    // right after launch(). The last frame is that background, never black.
+    // greetd gets the session at once: the field becomes the line
+    // (Hairline.qml) while greetd starts it, never a wait of its own (ADR
+    // 0074: speed first). launch(..., false): Quickshell does not quit by itself,
+    // so the window is still on the screen when this screen's Hyprland
+    // ends (leaving, below), and its last frame is the bird and the line,
+    // never this Hyprland's empty background.
     Timer {
         id: launchTimer
-        interval: Math.max(1, root.motion * 6)
-        onTriggered: Greetd.launch(["/usr/share/simurvan/bin/session"])
+        interval: 1
+        onTriggered: Greetd.launch(["/usr/share/simurvan/bin/session"], ["SIMURVAN_ENTER_AT=" + Math.round(root.enterAt)], false)
+    }
+    Timer {
+        id: leaveTimer
+        interval: 1
+        onTriggered: leaving.running = true
+    }
+    // The login is done: `launched` tells greeter/hyprland.lua and
+    // bin/greeter that Quickshell ending with its compositor is no
+    // failure; then this Hyprland exits with the window mapped and leaves
+    // its last frame on the screen (SIMURVAN_LEAVE_FRAME, packaging/hyprland).
+    Process {
+        id: leaving
+        command: ["sh", "-c", "touch \"$SIMURVAN_GREETER_STATE/launched\"; exec hyprctl dispatch 'hl.dsp.exit()'"]
     }
 
     // Tests only (ADR 0036): with this file the greeter runs and shows
@@ -217,7 +261,7 @@ Scope {
                     height: face.layout.height
                     motion: root.motion
                     breathing: root.phase === "idle"
-                    rising: root.phase === "launching"
+                    held: root.phase === "launching"
                 }
 
                 Hairline {
@@ -227,6 +271,7 @@ Scope {
                     layout: face.layout
                     motion: root.motion
                     phase: root.phase
+                    progress: root.progress
                     focus: win.primary
                     open: root.phase === "idle" && root.user !== null
                     words: root.chosen !== "" ? root.chosen : Z.failureWords(root.message)
@@ -242,21 +287,6 @@ Scope {
                             field.wrong = true;
                             bird.shiver();
                             field.takeFocus();
-                        }
-                    }
-                }
-
-                // A good password: the bird's light spreads over every screen
-                // into the desktop's background (the theme's base, the first
-                // colour the desktop's Hyprland shows).
-                Rectangle {
-                    anchors.fill: parent
-                    color: Theme.base
-                    opacity: root.phase === "launching" ? 1 : 0
-                    Behavior on opacity {
-                        SequentialAnimation {
-                            PauseAnimation { duration: root.motion * 2 }
-                            NumberAnimation { duration: root.motion * 4; easing.type: Easing.InOutSine }
                         }
                     }
                 }

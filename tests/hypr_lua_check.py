@@ -9,7 +9,9 @@ generates from its source (tests/fixtures/hyprland-0.57.2-stubs.lua).
 It checks: every hl.config key exists, every hl.* and hl.dsp.* function
 exists, bind options and layer/monitor spec fields exist, no chord is
 bound twice, every event exists, and the theme file `simurvan theme
-render hyprland` writes.
+render hyprland` writes. And the cursor behind the login's cover (ADR
+0074): hidden in a session greetd started until the cover's layer closes
+(or 10 s), once a session.
 
 And the layers (ADR 0028 decision 2): every section loads system, then
 machine (/etc/simurvan, as `simurvan machine detect` and the installer
@@ -88,6 +90,7 @@ local function check_fields(what, t, allowed)
   end
 end
 
+local values = {}
 local function flatten(prefix, t)
   for k, v in pairs(t) do
     local key = prefix == "" and k or (prefix .. "." .. k)
@@ -95,9 +98,12 @@ local function flatten(prefix, t)
       flatten(key, v)
     elseif not keys[key] then
       err("hl.config: unknown option '" .. key .. "'")
+    else
+      values[key] = v
     end
   end
 end
+local timers = {}
 
 local function dispatcher(ns)
   local allowed = dsp[ns]
@@ -140,6 +146,14 @@ hl = setmetatable({
     return {}
   end,
   exec_cmd = function(cmd) if type(cmd) ~= "string" then err("hl.exec_cmd: not a string") end end,
+  timer = function(fn, opts)
+    if type(fn) ~= "function" or type(opts) ~= "table" or type(opts.timeout) ~= "number" or opts.timeout <= 0
+      or (opts.type ~= "oneshot" and opts.type ~= "repeat") then
+      err("hl.timer: needs a function and { timeout = ms > 0, type = \"oneshot\"|\"repeat\" }")
+    end
+    timers[#timers + 1] = { fn = fn, opts = opts }
+    return {}
+  end,
   curve = function(name, t) if type(name) ~= "string" or type(t) ~= "table" then err("hl.curve: bad arguments") end end,
   animation = function(t)
     if type(t) ~= "table" or type(t.leaf) ~= "string" then err("hl.animation: needs a leaf") end
@@ -163,6 +177,25 @@ local monitor = { name = "eDP-1", width = 1920, height = 1080, physical_width = 
 for _, s in ipairs(starts) do
   local ok, e = pcall(s[2], monitor)
   if not ok then err("hl.on(" .. s[1] .. "): " .. tostring(e)) end
+end
+-- ADR 0074: the cursor while the desktop starts behind its cover.
+io.write("CURSOR loaded " .. tostring(values["cursor.invisible"]) .. "\n")
+local probe = os.getenv("HANDOFF_PROBE")
+if probe == "cover" then
+  for _, s in ipairs(starts) do
+    if s[1] == "layer.closed" then s[2]({ namespace = "simurvan-wallpaper" }) end
+  end
+  io.write("CURSOR other-layer-closed " .. tostring(values["cursor.invisible"]) .. "\n")
+  for _, s in ipairs(starts) do
+    if s[1] == "layer.closed" then s[2]({ namespace = "simurvan-cover" }) end
+  end
+  io.write("CURSOR cover-closed " .. tostring(values["cursor.invisible"]) .. "\n")
+elseif probe == "timer" then
+  for _, t in ipairs(timers) do
+    io.write("TIMER " .. t.opts.type .. " " .. tostring(t.opts.timeout) .. "\n")
+    t.fn()
+  end
+  io.write("CURSOR timer " .. tostring(values["cursor.invisible"]) .. "\n")
 end
 local layers = package.loaded["/usr/share/simurvan/hypr/layers"]
 if layers then
@@ -245,9 +278,10 @@ def main():
         with open(path, "w", encoding="utf-8") as f:
             f.write(mock)
 
-        def run(home):
+        def run(home, extra=None):
             env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "SIMURVAN_ROOT": root,
                    "LUA_PATH": root + "?.lua"}
+            env.update(extra or {})
             r = subprocess.run([lua, path], capture_output=True, text=True, env=env)
             sys.stderr.write(r.stderr)
             out = r.stdout.splitlines()
@@ -306,6 +340,44 @@ def main():
             print("error: the user's apps.lua did not win over the system's", file=sys.stderr)
             return 1
         print("ok: layers load system, machine, user in order; later wins; missing silent; broken printed")
+
+        # 3. ADR 0074 (amended 2026-12-09, ISO E2E dual-boot run
+        # 48300568058: a cursor on the night before the cover): in a session
+        # greetd started, no cursor until the shell's cover has gone; shown
+        # again when its layer closes, or by a 10 s timer when no cover
+        # comes; never once the handoff is done (a reload later); never
+        # outside such a session.
+        if "CURSOR loaded nil" not in out:
+            print("error: outside a session greetd started the cursor must not be touched: "
+                  + "; ".join(l for l in out if l.startswith("CURSOR")), file=sys.stderr)
+            return 1
+        runtime = os.path.join(tmp, "run-user")
+        os.makedirs(runtime)
+        handoff = {"SIMURVAN_HANDOFF": "1", "XDG_RUNTIME_DIR": runtime}
+        rc, out = run(home, dict(handoff, HANDOFF_PROBE="cover"))
+        if rc != 0:
+            return rc
+        want = ["CURSOR loaded true", "CURSOR other-layer-closed true", "CURSOR cover-closed false"]
+        if [l for l in out if l.startswith("CURSOR")] != want:
+            print(f"error: the cursor behind the cover: {[l for l in out if l.startswith('CURSOR')]}, want {want}", file=sys.stderr)
+            return 1
+        rc, out = run(home, dict(handoff, HANDOFF_PROBE="timer"))
+        if rc != 0:
+            return rc
+        want = ["TIMER oneshot 10000", "CURSOR loaded true", "CURSOR timer false"]
+        got = sorted(l for l in out if l.startswith(("CURSOR", "TIMER")))
+        if got != sorted(want):
+            print(f"error: the cursor when no cover comes: {got}, want {want}", file=sys.stderr)
+            return 1
+        with open(os.path.join(runtime, "simurvan-handoff-done"), "w", encoding="utf-8"):
+            pass
+        rc, out = run(home, dict(handoff, HANDOFF_PROBE="timer"))
+        if rc != 0:
+            return rc
+        if [l for l in out if l.startswith(("CURSOR", "TIMER"))] != ["CURSOR loaded nil", "CURSOR timer nil"]:
+            print(f"error: once the handoff is done the cursor must not be hidden again: {out}", file=sys.stderr)
+            return 1
+        print("ok: no cursor behind the cover; back when it closes or after 10 s; once a session")
 
         # The user's entry file must require the system part and stay
         # tolerant of a missing user.lua.

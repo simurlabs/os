@@ -4,10 +4,12 @@ import QtQuick.Window
 // The Simurgh on the login screen (ADR 0072): the boot screen's bird, as
 // Plymouth left it (whole, saffron, its halo lit), breathing slowly. It
 // answers the field: a glint of gilt crosses it for each character typed,
-// it shivers its wings at a wrong password, and at a good one its light
-// rises and spreads. Only images move here (opacity, position, scale), so
+// it shivers its wings at a wrong password, and at a good one it turns
+// gilt and holds still (ADR 0074): from then on it is the picture the
+// desktop's cover draws too (shell/greeter/HandoffCover.qml, `held` from its first
+// frame), so the two are one. Only images move here (opacity, scale), so
 // any GPU keeps up, and software rendering too. With motion reduced it
-// stays still and only the light of a good password shows, at once.
+// stays still and the gilt of a good password shows at once.
 Item {
     id: bird
 
@@ -16,8 +18,9 @@ Item {
     readonly property bool still: motion === 0
     // Breathing, while the login screen waits.
     property bool breathing: true
-    // A good password: the light rises (Greeter.qml, launching).
-    property bool rising: false
+    // A good password (Greeter.qml, launching), and the desktop's cover:
+    // gilt, its halo steady, no breath, nothing moving.
+    property bool held: false
 
     // The halo's image is the bird's own scale with 192 pixels of room for
     // its blur on each side (make-boot-art.py, halo-hd.png).
@@ -30,13 +33,13 @@ Item {
     // and the next starts behind it, so fast typing is a stream of light,
     // never a glint jumping back to the tail.
     function glint() {
-        if (still || rising)
+        if (still || held)
             return;
         if (!glintRun.running || glintBand.at > 0.4)
             glintRun.restart();
     }
     function shiver() {
-        if (still || rising)
+        if (still || held)
             return;
         shiverRun.restart();
     }
@@ -45,7 +48,7 @@ Item {
     // every 4 s too).
     property real breath: 0
     SequentialAnimation on breath {
-        running: !bird.still && bird.breathing && !bird.rising
+        running: !bird.still && bird.breathing && !bird.held
         loops: Animation.Infinite
         NumberAnimation { from: 0; to: 1; duration: 2000; easing.type: Easing.InOutSine }
         NumberAnimation { from: 1; to: 0; duration: 2000; easing.type: Easing.InOutSine }
@@ -61,8 +64,8 @@ Item {
         smooth: true
         mipmap: true
         transformOrigin: Item.Center
-        opacity: bird.rising ? 1 : 0.6 + 0.15 * bird.breath
-        scale: bird.rising ? 2.6 : 1 + 0.02 * bird.breath
+        opacity: bird.held ? 0.75 : 0.6 + 0.15 * bird.breath
+        scale: bird.held ? 1 : 1 + 0.02 * bird.breath
         Behavior on opacity { enabled: !bird.still; NumberAnimation { duration: bird.motion * 4; easing.type: Easing.OutCubic } }
         Behavior on scale { enabled: !bird.still; NumberAnimation { duration: bird.motion * 5; easing.type: Easing.OutCubic } }
     }
@@ -73,10 +76,9 @@ Item {
         id: body
         width: bird.width
         height: bird.height
-        y: bird.rising ? -bird.height * 0.05 : 0
-        Behavior on y { enabled: !bird.still; NumberAnimation { duration: bird.motion * 5; easing.type: Easing.OutCubic } }
         transformOrigin: Item.Bottom
-        scale: 1 + 0.008 * bird.breath
+        scale: bird.held ? 1 : 1 + 0.008 * bird.breath
+        Behavior on scale { enabled: !bird.still && bird.held; NumberAnimation { duration: bird.motion * 2; easing.type: Easing.OutCubic } }
         property real turn: 0
         property real fold: 1
         transform: [
@@ -96,7 +98,7 @@ Item {
             source: "art/gilt.svg"
             sourceSize: bird.pixels
             smooth: true
-            opacity: bird.rising ? 1 : 0
+            opacity: bird.held ? 1 : 0
             Behavior on opacity { enabled: !bird.still; NumberAnimation { duration: bird.motion * 3; easing.type: Easing.OutCubic } }
         }
 

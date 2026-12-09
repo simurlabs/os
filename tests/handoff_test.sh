@@ -71,8 +71,13 @@ own=$R.own
 fresh "$own"
 grep '^+' "$ROOT/packaging/plymouth/closefb-retain-splash.patch" | grep -o '\[simurvan\] CLOSEFB[^"]*' >"$own/usr/lib/plymouth/renderers/drm.so"
 grep '^+' "$ROOT/packaging/greetd/keep-graphics-mode.patch" | grep -o '"keep_graphics_mode"' >"$own/usr/bin/greetd"
-same "Simurvan today (its system/ and its Plymouth and greetd): only Hyprland's hops are missing" "$(e2e_handoff_hops "$own")" \
+same "its system/ and its Plymouth and greetd, Arch's Hyprland: adopt and leave are missing" "$(e2e_handoff_hops "$own")" \
     "retain=yes closefb=yes vt_graphics=yes same_vt=yes adopt=no leave=no"
+# ADR 0074: Simurvan's Hyprland carries what leave-frame.patch adds.
+mkdir -p -- "$own/usr/bin"
+grep '^+' "$ROOT/packaging/hyprland/leave-frame.patch" | grep -o 'SIMURVAN_LEAVE_FRAME' | head -n1 >"$own/usr/bin/Hyprland"
+same "Simurvan today (and its Hyprland): only adopt is missing" "$(e2e_handoff_hops "$own")" \
+    "retain=yes closefb=yes vt_graphics=yes same_vt=yes adopt=no leave=yes"
 rm -f -- "$own/usr/lib/systemd/system/plymouth-quit.service.d/simurvan-retain.conf"
 same "without Simurvan's retain drop-in Plymouth quits as Arch's unit says" "$(hop "$own" retain)" no
 same "the line names every hop the verdict asks for" "$(e2e_handoff_hops "$R" | sed 's/=[a-z]*//g')" "${E2E_HANDOFF_HOPS[*]}"
@@ -145,8 +150,11 @@ same "and the greeter: still not the session" "$(hop "$R" adopt)" no
 echo 'export SIMURVAN_ADOPT_FRAME=1' >>"$R/usr/share/simurvan/bin/session"
 same "aquamarine, the greeter and the session: adopt" "$(hop "$R" adopt)" yes
 same "adopting is not leaving" "$(hop "$R" leave)" no
-printf 'aquamarine SIMURVAN_ADOPT_FRAME CLOSEFB\n' >"$R/usr/lib/libaquamarine.so.9"
-same "aquamarine with CLOSEFB: leave" "$(hop "$R" leave)" yes
+mkdir -p -- "$R/usr/bin"
+printf 'Hyprland SIMURVAN_LEAVE_FRAME\n' >"$R/usr/bin/Hyprland"
+same "Hyprland that leaves its frame, the greeter and the session ask it: leave" "$(hop "$R" leave)" yes
+sed -i 's/SIMURVAN_LEAVE_FRAME/SIMURVAN_NOTHING/g' "$R/usr/share/simurvan/bin/session"
+same "a session that does not ask: no" "$(hop "$R" leave)" no
 
 # --- the runner's verdict ---------------------------------------------------
 tsv() { # tsv FILE ROWS...: a watch TSV ("seconds kind", "#mark seconds")
@@ -191,6 +199,136 @@ check "a failure says every hop was built" grep -q "though every hop of ADR 0041
 printf 'E2E: E2E-HANDOFF-HOPS %s\nE2E: E2E-HANDOFF-HOPS %s\n' "$all" "${all/leave=yes/leave=no}" >"$W/last.log"
 verdict 0 MEASURE "$W/night.tsv" "$W/last.log"
 
+# --- ADR 0074: the login, one fast picture ----------------------------------
+tsvm() { # tsvm FILE ROWS...: "seconds kind r,g,b" rows and "#mark seconds" marks
+    local f=$1 r
+    shift
+    printf 'seconds\tkind\tblack\tmean\tpng\n' >"$f"
+    for r in "$@"; do
+        if [[ $r == '#'* ]]; then
+            printf '# %s at %s\n' "$(cut -d' ' -f1 <<<"${r#\#}")" "$(cut -d' ' -f2 <<<"$r")" >>"$f"
+        else
+            read -r t k m <<<"$r"
+            printf '%s\t%s\t0\t%s\t-\n' "$t" "$k" "$m" >>"$f"
+        fi
+    done
+}
+# The greeter with the bird (night, a little lighter), the night between
+# the compositors, the cover, a cross-fade, the desktop.
+good=('1.0 greeter 30,32,38' '#E2E-GREETER-READY 1.05' '#typed 2.0' '2.1 splash 30,32,38' '2.2 night 26,29,36' '2.3 night 26,29,36'
+    '2.4 splash 30,32,38' '2.5 splash 30,32,38' '2.6 other 120,118,112' '2.7 light 244,241,234' '#E2E-DESKTOP-SHOWN 2.75' '2.8 light 245,242,235')
+tsvm "$W/login-good.tsv" "${good[@]}"
+login() { python3 "$E2E/check_handoff.py" --login "$1"; }
+check "0074: the login as designed is one picture" bash -c 'python3 "$1" --login "$2" >/dev/null' _ "$E2E/check_handoff.py" "$W/login-good.tsv"
+tsvm "$W/login-black.tsv" "${good[@]/2.2 night 26,29,36/2.2 black 0,0,0}"
+check "0074: a black frame is refused" bash -c '! python3 "$1" --login "$2" >/dev/null' _ "$E2E/check_handoff.py" "$W/login-black.tsv"
+tsvm "$W/login-dark.tsv" "${good[@]/2.3 night 26,29,36/2.3 blank 10,16,39}"
+out=$(login "$W/login-dark.tsv")
+check "0074: a frame darker than the login screen's background is refused" grep -q "darker than the login screen's background" <<<"$out"
+tsvm "$W/login-flash.tsv" "${good[@]/2.2 night 26,29,36/2.2 light 246,243,236}"
+out=$(login "$W/login-flash.tsv")
+check "0074: a light flash between the login screen and the cover is refused" grep -q 'a light screen before the last dark one' <<<"$out"
+tsvm "$W/login-back.tsv" '1.0 greeter 30,32,38' '#typed 2.0' '2.1 splash 30,32,38' '2.2 other 140,140,140' '2.3 other 100,100,100' '2.4 light 245,242,235' '#E2E-DESKTOP-SHOWN 2.45' '2.5 light 245,242,235'
+out=$(login "$W/login-back.tsv")
+check "0074: a cross-fade that darkens again is refused" grep -q 'not monotonic' <<<"$out"
+tsvm "$W/login-text.tsv" "${good[@]/2.2 night 26,29,36/2.2 text 26,29,36}"
+check "0074: the console with text is refused" bash -c '! python3 "$1" --login "$2" >/dev/null' _ "$E2E/check_handoff.py" "$W/login-text.tsv"
+tsvm "$W/login-gap.tsv" '1.0 greeter 30,32,38' '#typed 2.0' '2.1 splash 30,32,38' '3.0 light 245,242,235' '#E2E-DESKTOP-SHOWN 3.05' '3.1 light 245,242,235'
+check "0074: a watch too sparse to tell is refused" bash -c '! python3 "$1" --login "$2" >/dev/null' _ "$E2E/check_handoff.py" "$W/login-gap.tsv"
+# Main before ADR 0074 (ISO E2E run 47513772777, its handoff.tsv's span
+# after the password): the old login screen's light, the console's night
+# and its text, then the desktop.
+tsvm "$W/login-main.tsv" '#typed 42.689' '42.689 light 218,223,225' '42.942 light 219,224,226' '43.204 night 10,16,39' '43.355 text 10,16,39' \
+    '43.485 night 10,16,39' '44.411 light 246,243,236' '#E2E-DESKTOP-SHOWN 46.314' '46.445 light 245,242,236'
+check "0074: main's login before this is refused" bash -c '! python3 "$1" --login "$2" >/dev/null' _ "$E2E/check_handoff.py" "$W/login-main.tsv"
+printf 'E2E: E2E-TIME enter-to-desktop 1830\n' >"$W/fast.log"
+printf 'E2E: E2E-TIME enter-to-desktop 6100\n' >"$W/slow.log"
+lverdict() { # lverdict CODE START TSV LOG
+    local out rc
+    out=$(e2e_login_verdict "$3" "$4")
+    rc=$?
+    if [[ $rc == "$1" && $out == "$2"* ]]; then ok; else bad "login verdict $3 $4" "exit $rc: $out"; fi
+}
+lverdict 0 PASS "$W/login-good.tsv" "$W/fast.log"
+lverdict 1 FAIL "$W/login-good.tsv" "$W/slow.log"
+lverdict 1 FAIL "$W/login-good.tsv" "$W/silent.log"
+lverdict 1 FAIL "$W/login-dark.tsv" "$W/fast.log"
+lverdict 1 FAIL "$W/none.tsv" "$W/fast.log"
+out=$(e2e_login_verdict "$W/login-good.tsv" "$W/slow.log")
+check "0074: a slow login says how slow, and the gate" grep -q 'took 6100 ms, over the gate of 4500 ms' <<<"$out"
+out=$(e2e_login_verdict "$W/login-good.tsv" "$W/fast.log")
+check "0074: a pass says how fast" grep -q 'in 1830 ms (gate 4500 ms' <<<"$out"
+check "0074: the gate is well under Omarchy 4.6's 7.5 s" test "$E2E_ENTER_GATE_MS" -lt 7500
+# The gate per runner CPU class (ADR 0074, amendment "a gate per runner
+# CPU class"; ADR 0051): the run's timings.tsv's cpu row picks it.
+for c in "${!E2E_ENTER_GATES_MS[@]}"; do
+    check "0074: the gate of $c is well under Omarchy 4.6's 7.5 s" test "${E2E_ENTER_GATES_MS[$c]}" -lt 7500
+    check "0074: the gate of $c is a class host-cpu.sh can name (lower case, no marks)" bash -c '[[ $1 == "${1,,}" && $1 != *"("* && $1 != *" @ "* ]]' _ "$c"
+done
+printf 'cpu\tAMD EPYC 7763\t4\tAMD EPYC 7763 64-Core Processor\ninstall\t300\tended\n' >"$W/t-7763.tsv"
+printf 'cpu\tAMD EPYC 9V45\t4\tAMD EPYC 9V45 96-Core Processor\n' >"$W/t-9v45.tsv"
+printf 'cpu\tIntel Xeon 9999Z\t4\tIntel(R) Xeon(R) 9999Z\n' >"$W/t-other.tsv"
+printf 'install\t300\tended\n' >"$W/t-none.tsv"
+printf 'E2E: E2E-TIME enter-to-desktop 5284\n' >"$W/run-7763.log"   # ISO E2E run 48349861918, AMD EPYC 7763
+printf 'E2E: E2E-TIME enter-to-desktop 4300\n' >"$W/mid.log"
+printf 'E2E: E2E-TIME enter-to-desktop 7000\n' >"$W/slower.log"
+check "0074: e2e_enter_gate reads the class from the cpu row" test "$(e2e_enter_gate "$W/t-7763.tsv")" = "${E2E_ENTER_GATES_MS["amd epyc 7763"]}"$'\t'"AMD EPYC 7763"
+lverdict3() { # lverdict3 CODE START TSV LOG TIMINGS
+    local out rc
+    out=$(e2e_login_verdict "$3" "$4" "$5")
+    rc=$?
+    if [[ $rc == "$1" && $out == "$2"* ]]; then ok; else bad "login verdict $3 $4 $5" "exit $rc: $out"; fi
+}
+lverdict3 0 PASS "$W/login-good.tsv" "$W/run-7763.log" "$W/t-7763.tsv"
+lverdict3 1 FAIL "$W/login-good.tsv" "$W/slower.log" "$W/t-7763.tsv"
+lverdict3 1 FAIL "$W/login-good.tsv" "$W/run-7763.log" "$W/t-9v45.tsv"
+lverdict3 1 FAIL "$W/login-good.tsv" "$W/mid.log" "$W/t-9v45.tsv"
+lverdict3 1 FAIL "$W/login-good.tsv" "$W/run-7763.log" "$W/t-other.tsv"
+lverdict3 1 FAIL "$W/login-good.tsv" "$W/run-7763.log" "$W/t-none.tsv"
+lverdict3 1 FAIL "$W/login-good.tsv" "$W/run-7763.log" ""
+lverdict3 0 PASS "$W/login-good.tsv" "$W/fast.log" "$W/t-9v45.tsv"
+lverdict3 1 FAIL "$W/login-dark.tsv" "$W/fast.log" "$W/t-7763.tsv"
+out=$(e2e_login_verdict "$W/login-good.tsv" "$W/slower.log" "$W/t-7763.tsv")
+check "0074: a slow login names the gate and its class" grep -q "took 7000 ms, over the gate of ${E2E_ENTER_GATES_MS["amd epyc 7763"]} ms (AMD EPYC 7763)" <<<"$out"
+out=$(e2e_login_verdict "$W/login-good.tsv" "$W/run-7763.log" "$W/t-other.tsv")
+check "0074: a class with no gate of its own is held to E2E_ENTER_GATE_MS, and says so" grep -q "over the gate of $E2E_ENTER_GATE_MS ms (Intel Xeon 9999Z, a class with no gate of its own)" <<<"$out"
+check "0074: no class has a gate over E2E_ENTER_GATE_MS without a run behind it in the ADR" bash -c '
+    for c in "$@"; do grep -qiF "$c" "$0" || exit 1; done' "$ROOT/docs/adr/0074-from-the-password-to-the-desktop-one-fast-picture.md" "${!E2E_ENTER_GATES_MS[@]}"
+
+# --- the desktop complete: the cover gone by its own word (ADR 0074) --------
+not() { ! "$@"; }
+# hyprctl layers as Hyprland prints it, and as -j prints it.
+lay_plain() { # lay_plain NAMESPACE...
+    local n
+    echo 'Monitor Virtual-1:'
+    for n in "$@"; do printf '    Layer 5a3c: xywh: 0 0 1280 800, namespace: %s, pid: 812\n' "$n"; done
+}
+lay_json() { # lay_json NAMESPACE...
+    local n
+    printf '{"Virtual-1": {"levels": {"2": ['
+    for n in "$@"; do printf '{"address": "0x5a3c", "namespace": "%s", "pid": 812},' "$n"; done
+    printf ']}}}\n'
+}
+RD=$W/run-user; mkdir -p "$RD"
+for fmt in lay_plain lay_json; do
+    rm -f "$RD/simurvan-handoff-done"
+    # Run 48349861918: the island and the rail listed, the cover not yet
+    # (its first frame still being drawn): not the desktop complete.
+    check "0074 ($fmt): island and rail listed before the cover's first frame is not the desktop complete" \
+        not e2e_desktop_complete "$($fmt simurvan-wallpaper simurvan-island simurvan-rail)" "$RD"
+    check "0074 ($fmt): the cover up is not the desktop complete" \
+        not e2e_desktop_complete "$($fmt simurvan-wallpaper simurvan-island simurvan-rail simurvan-cover)" "$RD"
+    check "0074 ($fmt): the shell's layers are listed all the same (login-to-shell-layers)" \
+        e2e_shell_layers_listed "$($fmt simurvan-wallpaper simurvan-island simurvan-rail)"
+    touch "$RD/simurvan-handoff-done"
+    check "0074 ($fmt): the cover's mark with its layer still listed is not yet complete" \
+        not e2e_desktop_complete "$($fmt simurvan-island simurvan-rail simurvan-cover)" "$RD"
+    check "0074 ($fmt): the cover gone by its mark, island and rail listed: complete" \
+        e2e_desktop_complete "$($fmt simurvan-wallpaper simurvan-island simurvan-rail)" "$RD"
+    check "0074 ($fmt): no rail is never complete" \
+        not e2e_desktop_complete "$($fmt simurvan-wallpaper simurvan-island)" "$RD"
+done
+
 # --- the wiring in the real scripts ----------------------------------------
 G=$E2E/iso-guest.sh D=$E2E/dual-guest.sh X=$E2E/iso-x86_64.sh B=$E2E/dualboot-x86_64.sh L=$E2E/dual-live.sh
 flat() { tr '\n' ' ' <"$1" | tr -s ' '; }
@@ -203,7 +341,7 @@ for f in "$G" "$D"; do
 done
 check "iso-guest.sh says its hops before the password is asked" grep -q 'E2E-HANDOFF-HOPS .* say "E2E-GREETER-READY"' <<<"$(body "$G" login_screen)"
 check "iso-guest.sh says the desktop is up once both layers are seen, after the password" \
-    grep -q 'say "E2E-GREETER-READY".*simurvan-island.*simurvan-rail.*shown=.*if \[\[ -n $shown \]\]; then say "E2E-DESKTOP-SHOWN"' <<<"$(body "$G" login_screen)"
+    grep -q 'say "E2E-GREETER-READY".*e2e_shell_layers_listed.*e2e_desktop_complete.*shown=.*if \[\[ -n $shown \]\]; then say "E2E-DESKTOP-SHOWN"' <<<"$(body "$G" login_screen)"
 check "dual-guest.sh says its hops before the password is asked, the desktop after" \
     grep -q 'E2E-HANDOFF-HOPS .* say "E2E-GREETER-READY" .* e2e_desktop_layers saman.* say "E2E-DESKTOP-SHOWN"' <<<"$(body "$D" greeter_login)"
 check "iso-guest.sh writes on tty1 only through E2E_TTY1" test "$(grep -c '/dev/tty1' "$G")" -eq 1
@@ -225,6 +363,20 @@ for f in "$X" "$B"; do
 done
 check "iso-x86_64.sh fails the run on a FAIL verdict" grep -q 'e2e_handoff_verdict .* else say "$verdict (handoff.tsv, shots/boot1-handoff-\*.png)" ok=0 fi' <<<"$(flat "$X")"
 check "dualboot-x86_64.sh's FAIL verdict reaches host.log as E2E: FAIL" grep -q 'e2e_handoff_verdict .* echo "E2E: $verdict' <<<"$(flat "$B")"
+for f in "$X" "$B"; do
+    check "0074: $(basename "$f") judges the login as one fast picture" grep -q 'if verdict=$(e2e_login_verdict "$WORK/handoff.tsv" "$WORK/boot1.log"\( "$WORK/timings.tsv"\)\?); then' "$f"
+done
+check "0074: iso-x86_64.sh fails the run on it" grep -q 'e2e_login_verdict .* else say "$verdict (handoff.tsv, shots/boot1-handoff-\*.png)" ok=0 fi' <<<"$(flat "$X")"
+for f in "$G" "$D"; do
+    check "0074: $(basename "$f") says Return to the desktop's time" grep -q 'say "E2E-TIME enter-to-desktop ${BASH_REMATCH\[1\]}"' "$f"
+done
+check "0074: iso-guest.sh says the desktop is up only once the cover is gone by its own word" grep -q 'if e2e_desktop_complete "$lay" "/run/user/$(id -u saman)"; then shown=.*say "E2E-DESKTOP-SHOWN"' <<<"$(body "$G" login_screen)"
+check "0074: iso-guest.sh times login-to-shell-layers to the layers, not to the cover's going" grep -q 'e2e_shell_layers_listed "$lay" && layers_at=.*-v b="$layers_at"' <<<"$(body "$G" login_screen)"
+check "0074: gpu-guest.sh's desktop is complete only once the cover is gone by its own word" grep -q '"simurvan-cover".*\[\[ -e $urun/simurvan-handoff-done \]\]' <<<"$(body "$E2E/gpu-guest.sh" shell_drawn)"
+check "0074: the mark the tests wait for is the one the cover leaves" bash -c 'grep -qF "root.runDir + \"/simurvan-handoff-done\"" "$1" && grep -qF "doneMark.running = true" "$1"' _ "$ROOT/shell/greeter/HandoffCover.qml"
+check "0074: iso-x86_64.sh gates the login on its runner's CPU class" grep -q 'e2e_login_verdict "$WORK/handoff.tsv" "$WORK/boot1.log" "$WORK/timings.tsv"' "$X"
+check "0074: iso-x86_64.sh writes the cpu row first, into the timings the gate reads" grep -q 'bash "$HERE/../ci/host-cpu.sh" >"$WORK/timings.tsv"' "$X"
+check "0074: the speed line the guests read is the one the cover writes" bash -c 'grep -qF "\"SIMURVAN-HANDOFF enter-to-desktop=\"" "$1" && grep -qF "simurvan-handoff" "$2"' _ "$ROOT/shell/greeter/HandoffCover.qml" "$E2E/handoff-lib.sh"
 check "qmp_shots.py writes the typed mark after the keys" grep -q 'typed = True .* watcher.note("typed", time.time() - t0)' <<<"$(flat "$E2E/qmp_shots.py")"
 
 # --- the judge's colours -----------------------------------------------------

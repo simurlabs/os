@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Whether a compositor started now should leave its last frame on the
+# screen when it exits (ADR 0074): bin/greeter and bin/session export
+# SIMURVAN_LEAVE_FRAME=1 for their Hyprland when this says yes (exit 0).
+# Simurvan's Hyprland (packaging/hyprland, leave-frame.patch) then closes
+# the framebuffers its displays show instead of turning them off, so the
+# next picture (the desktop's cover after a login, the login screen after a
+# logout) follows the last one with no black frame between.
+#
+# No (exit 1), and Hyprland exits as upstream's does, when:
+#   - the kernel command line says simurvan.handoff=off (a way out for a
+#     machine where a frame left on the screen misbehaves);
+#   - a display is driven by NVIDIA's driver (nvidia-drm): its flips
+#     around a handoff time out on some driver versions (Omarchy #21998),
+#     and a frame left on its planes is not proven there (ADR 0074,
+#     "NVIDIA"); it keeps the upstream exit and the night between.
+#
+#   leave-frame          exit 0 (yes) or 1 (no), nothing printed
+#   leave-frame --why    print yes or "no: REASON"; exit 0 either way
+# SIMURVAN_SYS and SIMURVAN_CMDLINE replace /sys and /proc/cmdline (tests).
+set -u
+SYS=${SIMURVAN_SYS:-/sys}
+CMDLINE=${SIMURVAN_CMDLINE:-/proc/cmdline}
+
+why() {
+    local d cmdline
+    cmdline=$(cat -- "$CMDLINE" 2>/dev/null)
+    if [[ " $cmdline " == *" simurvan.handoff=off "* ]]; then
+        echo "no: simurvan.handoff=off on the kernel command line"
+        return
+    fi
+    for d in "$SYS"/class/drm/card*/device/driver; do
+        [[ -e $d || -L $d ]] || continue
+        if [[ $(readlink -- "$d" 2>/dev/null) == */nvidia* ]]; then
+            echo "no: a display is on NVIDIA's driver"
+            return
+        fi
+    done
+    echo yes
+}
+
+case ${1:-} in
+    --why) why ;;
+    '') [[ $(why) == yes ]] ;;
+    *)
+        echo "usage: leave-frame [--why]" >&2
+        exit 2
+        ;;
+esac

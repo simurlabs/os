@@ -16,6 +16,11 @@ FocusScope {
         const asks = id === "logout" || id === "reboot" || id === "poweroff";
         if (asks && root.armed !== id) { root.armed = id; disarm.restart(); return; }
         root.armed = "";
+        if (id === "logout") {
+            // ADR 0074: the cover fades in first, then Hyprland exits.
+            Ui.logout();
+            return;
+        }
         Ui.close();
         Quickshell.execDetached(cmd);
     }

@@ -135,6 +135,11 @@ greeter_login() {
         fi
         sleep 0.2
     done
+    # ADR 0074: Return to the desktop's first complete frame (the runner
+    # gates on it).
+    local speed
+    speed=$(e2e_handoff_speed)
+    [[ $speed =~ enter-to-desktop=([0-9]+) ]] && say "E2E-TIME enter-to-desktop ${BASH_REMATCH[1]}"
     pgrep -u saman -x Hyprland >/dev/null &&
         pass "the Latin password logs in at the login screen of a Russian-keyboard machine" ||
         fail "login with a Russian keyboard" "$(login_report)"

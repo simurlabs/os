@@ -66,10 +66,13 @@ layers.load("input", { "machine" })
 -- `hyprctl dispatch` takes a Lua dispatcher since Hyprland 0.55: the
 -- plain word `exit` is an error there, and Hyprland would stay up after
 -- the greeter ended (a black screen, no text login).
+-- After a login (ADR 0074) the greeter itself asks this Hyprland to exit,
+-- its window still on the screen, and writes `launched` first: Quickshell
+-- then ends with its compositor, which is no failure.
 hl.on("hyprland.start", function()
     hl.exec_cmd("sh -c 'echo \"$HYPRLAND_INSTANCE_SIGNATURE\" > \"$SIMURVAN_GREETER_STATE/instance\"; "
         .. "systemd-cat -t simurvan-greeter-qs -- /usr/share/simurvan/bin/client-env "
         .. "qs -p /usr/share/simurvan/shell/greeter.qml; rc=$?; "
-        .. "[ \"$rc\" = 0 ] || echo \"$rc\" > \"$SIMURVAN_GREETER_STATE/failed\"; "
+        .. "[ \"$rc\" = 0 ] || [ -e \"$SIMURVAN_GREETER_STATE/launched\" ] || echo \"$rc\" > \"$SIMURVAN_GREETER_STATE/failed\"; "
         .. "hyprctl dispatch \"hl.dsp.exit()\"'")
 end)

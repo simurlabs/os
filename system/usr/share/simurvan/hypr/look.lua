@@ -37,3 +37,40 @@ hl.animation({ leaf = "workspaces", enabled = true, speed = 2, bezier = "calm", 
 hl.layer_rule({ name = "simurvan-island", match = { namespace = "^simurvan-island$" }, no_anim = true })
 hl.layer_rule({ name = "simurvan-rail", match = { namespace = "^simurvan-rail$" }, no_anim = true })
 hl.layer_rule({ name = "simurvan-wallpaper", match = { namespace = "^simurvan-wallpaper$" }, no_anim = true })
+-- The desktop's cover (ADR 0074) carries the login screen's picture on from
+-- its first frame and fades by itself: Hyprland never fades it in or out.
+hl.layer_rule({ name = "simurvan-cover", match = { namespace = "^simurvan-cover$" }, no_anim = true })
+
+-- No cursor before the desktop (ADR 0074, amended 2026-12-09): in a session
+-- greetd started (bin/session sets SIMURVAN_HANDOFF=1), until the shell's
+-- cover has gone, the screen is the login screen's picture carried on, and
+-- a cursor on it (Hyprland's own before any surface is under the pointer)
+-- was a picture of its own (ISO E2E dual-boot run 48300568058). Hidden from
+-- Hyprland's first frame (Simurvan's Hyprland, cursor-first-frame.patch),
+-- shown again when the cover's layer closes, or after 10 s when no cover
+-- ever comes (a shell that does not start: the cover gives up at 8 s).
+-- Once a session: the cover leaves $XDG_RUNTIME_DIR/simurvan-handoff-done,
+-- so a config reload later never hides the cursor again.
+simurvan.handoff = { cover = "simurvan-cover", limit_ms = 10000 }
+function simurvan.handoff.pending()
+    if os.getenv("SIMURVAN_HANDOFF") ~= "1" then return false end
+    local done = io.open((os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/simurvan-handoff-done", "r")
+    if done then
+        done:close()
+        return false
+    end
+    return true
+end
+if simurvan.handoff.pending() then
+    hl.config({ cursor = { invisible = true } })
+    local shown = false
+    local function show()
+        if shown then return end
+        shown = true
+        hl.config({ cursor = { invisible = false } })
+    end
+    hl.on("layer.closed", function(layer)
+        if layer and layer.namespace == simurvan.handoff.cover then show() end
+    end)
+    hl.timer(show, { timeout = simurvan.handoff.limit_ms, type = "oneshot" })
+end

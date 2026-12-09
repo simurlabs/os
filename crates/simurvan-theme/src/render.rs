@@ -304,6 +304,14 @@ fn quickshell(t: &Theme) -> String {
     s
 }
 
+/// The compositor's own colour, under everything (ADR 0074, amending ADR
+/// 0040 decision 7): Zafaran night, the boot screen's and the login
+/// screen's, for every theme. The desktop starts behind the login screen's
+/// picture carried on (the shell's cover, on that night), so Hyprland's
+/// first frame must be the night too, never the theme's base; the theme's
+/// base is the wallpaper, a layer of the shell's own.
+pub const COMPOSITOR_NIGHT: &str = "1A1D24";
+
 fn hyprland(t: &Theme) -> String {
     let c = &t.colors;
     let (shadow_on, range, alpha) = match t.shape.shadow {
@@ -333,7 +341,7 @@ hl.config({{
         }},
     }},
     misc = {{
-        background_color = \"rgb({base})\",
+        background_color = \"rgb({night})\",
         disable_hyprland_logo = true,
         force_default_wallpaper = 0,
     }},
@@ -344,7 +352,7 @@ hl.config({{
         inactive = c.border.hex(),
         radius = t.shape.radius_window,
         ink = c.text.hex(),
-        base = c.base.hex(),
+        night = COMPOSITOR_NIGHT,
     );
     s
 }
@@ -439,7 +447,9 @@ mod tests {
             let c = &th.colors;
             let h = render(&th, Target::Hyprland);
             assert!(h.contains(&format!("active_border = \"rgb({})\"", c.accent.hex())));
-            assert!(h.contains(&format!("background_color = \"rgb({})\"", c.base.hex())));
+            // The one colour that is not the theme's: the compositor's
+            // night under the shell's wallpaper (ADR 0074).
+            assert!(h.contains(&format!("background_color = \"rgb({COMPOSITOR_NIGHT})\"")));
             assert!(h.contains("hl.config({"));
             let f = render(&th, Target::Foot);
             assert!(f.contains(&format!("background={}", c.surface.hex())));

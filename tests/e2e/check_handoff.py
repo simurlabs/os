@@ -72,6 +72,16 @@ installer, no screen after it is black, no two screens from it to the
 installer are more than MAX_GAP apart, and the last screen is the
 installer's; 1 with what was found; 2 when the file cannot be read.
 Standard library only.
+
+check_handoff.py --login TSV judges ADR 0074's login, the span from the
+password typed to the desktop complete (E2E-DESKTOP-SHOWN, and its tail):
+exit 0 when no screen in it is black or the console with text, none is
+darker than the login screen's background (its mean luminance at least
+that of Zafaran night, less DARK_TOL), no light screen comes before the
+last dark one (no flash of a colour in between), the cross-fade from the
+last dark screen to the desktop is monotonic (each screen at least as light
+as the one before, less MONO_TOL), the last screen is the desktop (light),
+and no two screens are more than MAX_GAP apart; 1 with what was found.
 """
 
 import os
@@ -105,6 +115,13 @@ SHOWN = "E2E-DESKTOP-SHOWN"
 TYPED = "typed"
 STEP = 8  # every 8th pixel each way: 16,000 of a 1280x800 screen
 MAX_GAP = 0.75
+# ADR 0074: the login screen's background is Zafaran night; nothing from
+# the password to the desktop may be darker (mean luminance), and the
+# cross-fade to the desktop only grows lighter.
+DARK_TOL = 3
+MONO_TOL = 2
+DARK = 60  # a mean luminance under this is the night with the bird on it
+LIGHT = 170  # the desktop (the theme's base)
 HEADER = "seconds\tkind\tblack\tmean\tpng"
 
 
@@ -559,6 +576,77 @@ def read_pngs(path):
     return out
 
 
+def read_tsv_means(path):
+    """rows [(seconds, kind, mean rgb)] and marks, as read_tsv."""
+    rows, marks = [], []
+    with open(path, encoding="ascii") as f:
+        for line in f:
+            line = line.rstrip("\n")
+            if not line or line == HEADER:
+                continue
+            if line.startswith("#"):
+                text = line[1:].strip()
+                name, _, at = text.rpartition(" at ")
+                try:
+                    marks.append((name, float(at), len(rows)))
+                except ValueError:
+                    marks.append((text, rows[-1][0] if rows else 0.0, len(rows)))
+                continue
+            fields = line.split("\t")
+            mean = tuple(int(v) for v in fields[3].split(",")) if len(fields) > 3 and fields[3].count(",") == 2 else (0, 0, 0)
+            rows.append((float(fields[0]), fields[1], mean))
+    return rows, marks
+
+
+def judge_login(rows, marks):
+    """ADR 0074: (ok, what was found) for the password -> desktop span."""
+    typed = mark(marks, TYPED)
+    shown = mark(marks, SHOWN)
+    if typed is None:
+        return False, "the password was never typed while the screen was watched"
+    if shown is None:
+        return False, f"{SHOWN} never came (the watch ended at {rows[-1][0]:.2f} s)" if rows else "no screen was taken"
+    span = [r for r in rows if r[0] >= typed[0]]
+    if not span:
+        return False, "no screen was taken after the password"
+    floor = lum(NIGHT) - DARK_TOL
+    lums = [lum(m) for _, _, m in span]
+    problems = []
+    bad = [(t, k) for t, k, _ in span if k in ("black", "text")]
+    if bad:
+        problems.append("not the login screen's picture: " + _not_held(bad))
+    darker = [(t, lum(m)) for t, _, m in span if lum(m) < floor]
+    if darker:
+        problems.append(
+            f"{len(darker)} screen(s) darker than the login screen's background (luminance under {floor}): "
+            + ", ".join(f"{t:.2f} s ({v})" for t, v in darker[:8])
+        )
+    dark = [i for i, v in enumerate(lums) if v < DARK]
+    last_dark = dark[-1] if dark else -1
+    flash = [span[i][0] for i in range(0, max(last_dark, 0)) if lums[i] >= DARK]
+    if flash:
+        problems.append("a light screen before the last dark one (a flash between the login screen and its cover): " + ", ".join(f"{t:.2f} s" for t in flash[:8]))
+    back = [span[i + 1][0] for i in range(max(last_dark, 0), len(span) - 1) if lums[i + 1] < lums[i] - MONO_TOL]
+    if back:
+        problems.append("the cross-fade to the desktop is not monotonic (darker again at " + ", ".join(f"{t:.2f}" for t in back[:8]) + " s)")
+    if lums[-1] < LIGHT:
+        problems.append(f"the last screen is not the desktop (luminance {lums[-1]})")
+    widest = _widest([typed[0]] + [t for t, _, _ in span])
+    if widest > MAX_GAP:
+        problems.append(f"not watched closely enough (a gap of {widest:.2f} s, at most {MAX_GAP} s)")
+    first_light = next((span[i][0] for i, v in enumerate(lums) if v >= LIGHT), None)
+    fade = [lums[i] for i in range(max(last_dark, 0), len(span)) if lums[i] < LIGHT]
+    what = (
+        f"password {typed[0]:.2f} s, desktop first seen "
+        + (f"{first_light - typed[0]:.2f} s later" if first_light is not None else "never")
+        + f", complete ({SHOWN}) {shown[0] - typed[0]:.2f} s later; {len(span)} screens, darkest luminance {min(lums)} "
+        + f"(floor {floor}), cross-fade {' -> '.join(str(v) for v in fade + [lums[-1]])}, widest gap {widest:.2f} s"
+    )
+    if problems:
+        return False, "; ".join(problems) + " | " + what
+    return True, what
+
+
 def kind_of_png(path):
     """kind_of for a PNG on disk (check_handoff.py --kind PNG...)."""
     from check_shot_edge import read_png
@@ -598,6 +686,15 @@ def main():
         held, what = judge_held(rows, marks)
         print(f"{'held' if held else 'NOT held'}: {what}")
         return 0 if held else 1
+    if len(sys.argv) == 3 and sys.argv[1] == "--login":
+        try:
+            rows, marks = read_tsv_means(sys.argv[2])
+        except (OSError, ValueError, IndexError) as e:
+            print(f"{sys.argv[2]}: {e}", file=sys.stderr)
+            return 2
+        ok, what = judge_login(rows, marks)
+        print(f"{'one picture' if ok else 'NOT one picture'}: {what}")
+        return 0 if ok else 1
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2

@@ -44,4 +44,62 @@ Singleton {
         root.page = "";
         root.switcher = !root.switcher;
     }
+
+    // ADR 0074: the steps of the desktop's start the shell has seen
+    // (Handoff.js), each with when it was seen (ms since the epoch). The
+    // desktop's cover (greeter/HandoffCover.qml) fills its line with them
+    // and leaves once every one is seen. A step of every screen (the
+    // wallpaper, the island, the rail) is seen when each screen has it.
+    property var handoffSeen: ({})
+    property var handoffAt: ({})
+    property var handoffScreens: ({})
+    function handoffStep(step) {
+        if (root.handoffSeen[step])
+            return;
+        const seen = Object.assign({}, root.handoffSeen);
+        const at = Object.assign({}, root.handoffAt);
+        seen[step] = true;
+        at[step] = Date.now();
+        root.handoffAt = at;
+        root.handoffSeen = seen;
+    }
+    function handoffScreen(step) {
+        const n = Object.assign({}, root.handoffScreens);
+        n[step] = (n[step] || 0) + 1;
+        root.handoffScreens = n;
+        if (n[step] >= Quickshell.screens.length)
+            handoffStep(step);
+    }
+    // ADR 0074 (amended 2026-12-09): nothing lighter than the cover before
+    // it. In a session greetd started (SIMURVAN_HANDOFF=1) the desktop is
+    // held until the cover has drawn its first frame on every screen: the
+    // wallpaper keeps its colour back, so what shows before the cover is
+    // the compositor's night, never the theme's base (ISO E2E dual-boot run
+    // 48300568058: the wallpaper's light came 0.6 s before the cover).
+    // HandoffCover.qml lets go: at once when it shows no cover, per screen
+    // as its window swaps its first frame, and when it leaves its first
+    // phase (its limit, or the reveal).
+    property bool desktopHeld: Quickshell.env("SIMURVAN_HANDOFF") === "1"
+    property var coverDrawnOn: ({})
+    function coverDrawn(screenName) {
+        if (!root.desktopHeld || root.coverDrawnOn[screenName])
+            return;
+        const n = Object.assign({}, root.coverDrawnOn);
+        n[screenName] = true;
+        root.coverDrawnOn = n;
+        if (Object.keys(n).length >= Quickshell.screens.length)
+            root.desktopHeld = false;
+    }
+    function releaseDesktop() {
+        root.desktopHeld = false;
+    }
+    // Log out (the power page): the cover comes back over the desktop, and
+    // once it covers every screen, Hyprland exits leaving it on the screen
+    // for the login screen (HandoffCover.qml).
+    property bool leaving: false
+    function logout() {
+        root.page = "";
+        root.switcher = false;
+        root.leaving = true;
+    }
 }

@@ -1,0 +1,96 @@
+Simurvan's patch to Hyprland 0.57.2 (packaging/hyprland, ADR 0074).
+
+leave frame: a compositor that exits leaves its last frame on the screen.
+
+When Hyprland exits, aquamarine's backend teardown disconnects every
+output, and its disconnect commits the output off first; the process's
+exit then takes back its framebuffers, and one still on the screen is
+removed with RMFB's meaning (its CRTC turned off). Either way the display
+goes black between this compositor and the next (Simurvan's ISO E2E, ADR
+0048: one black frame after the password, from the login screen's
+Hyprland exiting).
+
+With SIMURVAN_LEAVE_FRAME set in its environment (Simurvan's greeter and
+session set it, bin/leave-frame), CCompositor::cleanup closes the
+framebuffer each lit CRTC shows with DRM_IOCTL_MODE_CLOSEFB (Linux 6.8,
+"useful to implement flicker-free transitions between two processes") and
+keeps the backend instead of tearing it down; the process ends right
+after, and the kernel takes back everything else. When nothing could be
+closed (a kernel without CLOSEFB, nothing lit), or the variable is not set,
+the teardown is upstream's, unchanged. It logs "[simurvan] leave frame".
+
+Not yet offered upstream.
+
+--- a/src/Compositor.cpp
++++ b/src/Compositor.cpp
+@@ -79,6 +79,7 @@
+ #include <sys/ioctl.h>
+ #include <unistd.h>
+ #include <xf86drm.h>
++#include <xf86drmMode.h>
+ 
+ #if !defined(__OpenBSD__)
+ #include <malloc.h>
+@@ -567,6 +568,36 @@
+     m_isShuttingDown = true;
+ }
+ 
++// [simurvan] leave frame (Simurvan ADR 0074): close, not remove, the
++// framebuffer each lit CRTC shows (DRM_IOCTL_MODE_CLOSEFB, Linux 6.8), so
++// that neither this process's exit nor its backend's teardown turns the
++// display off: its last frame stays on the screen for the next compositor.
++// The number of framebuffers closed; 0 when the kernel has no CLOSEFB or
++// nothing was lit (upstream's teardown then runs as is).
++static size_t simurvanLeaveFrame(const SP<Aquamarine::CBackend>& backend) {
++    size_t closed = 0;
++    for (auto const& impl : backend->getImplementations()) {
++        if (!impl || impl->type() != Aquamarine::AQ_BACKEND_DRM)
++            continue;
++        const int fd = impl->drmFD();
++        if (fd < 0)
++            continue;
++        drmModeRes* res = drmModeGetResources(fd);
++        if (!res)
++            continue;
++        for (int i = 0; i < res->count_crtcs; ++i) {
++            drmModeCrtc* crtc = drmModeGetCrtc(fd, res->crtcs[i]);
++            if (!crtc)
++                continue;
++            if (crtc->mode_valid && crtc->buffer_id && drmModeCloseFB(fd, crtc->buffer_id) == 0)
++                ++closed;
++            drmModeFreeCrtc(crtc);
++        }
++        drmModeFreeResources(res);
++    }
++    return closed;
++}
++
+ void CCompositor::cleanup() {
+     if (!m_wlDisplay)
+         return;
+@@ -643,8 +674,24 @@
+     Config::watcher().reset();
+     g_pAsyncResourceGatherer.reset();
+ 
+-    if (m_aqBackend)
++    if (m_aqBackend) {
++        // [simurvan] leave frame: with SIMURVAN_LEAVE_FRAME (set by Simurvan's
++        // greeter and session) the displays keep their last frame. The
++        // backend is kept, not torn down: its teardown commits every output
++        // off first (aquamarine's disconnect), which is the black frame
++        // between two compositors. The process ends right after; the kernel
++        // takes back everything but the closed framebuffers on the screen.
++        if (Env::envEnabled("SIMURVAN_LEAVE_FRAME")) {
++            const auto CLOSED = simurvanLeaveFrame(m_aqBackend);
++            if (CLOSED > 0) {
++                LOG(Log::DEBUG, "[simurvan] leave frame: CLOSEFB on {} display(s), the last frame stays", CLOSED);
++                static const auto* const KEPT = new SP<Aquamarine::CBackend>(m_aqBackend);
++                (void)KEPT;
++            } else
++                LOG(Log::DEBUG, "[simurvan] leave frame: nothing closed (no CLOSEFB, or nothing lit), upstream's teardown");
++        }
+         m_aqBackend.reset();
++    }
+ 
+     if (m_critSigSource)
+         wl_event_source_remove(m_critSigSource);

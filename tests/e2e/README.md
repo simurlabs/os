@@ -160,6 +160,27 @@ and the job stays green, once all are built a frame not held fails the
 run. On boot 1 the guest writes nothing on tty1 until the desktop is up,
 so no text of the test's own is on the screens judged.
 
+The login itself is always a check (ADR 0074, `e2e_login_verdict` in
+`handoff-lib.sh`). `check_handoff.py --login` judges the span from the
+password to the desktop complete: no screen black or the console with
+text, none darker than the login screen's background (Zafaran night), no
+light screen before the cover's last dark one, a cross-fade to the
+desktop that only grows lighter, the desktop last, and no two screens
+more than 0.75 s apart. The desktop is complete when `hyprctl layers`
+lists the island and the rail, not the cover (`simurvan-cover`), and the
+cover has said it is gone (`$XDG_RUNTIME_DIR/simurvan-handoff-done`;
+`e2e_desktop_complete`): before its first frame the cover is not listed
+either, while the island and the rail already are. The guest reads the
+cover's speed line from the journal (`SIMURVAN-HANDOFF
+enter-to-desktop=MS steps=...`, from Return on the login screen to the
+desktop's first complete frame) and says it as `E2E-TIME
+enter-to-desktop MS`, with the steps in a `NOTE handoff speed` line; the
+install job fails when it is over the gate of its runner's CPU class
+(`E2E_ENTER_GATES_MS`, picked by the `cpu` row of `timings.tsv`;
+`E2E_ENTER_GATE_MS`, 4500, for a class without one; lowered toward 2000
+as the measured number falls) or missing. The
+dual-boot job writes the same verdict to its log without failing on it.
+
 ```sh
 # Ubuntu/Debian x86_64 host with KVM:
 apt install qemu-system-x86 qemu-utils ovmf libarchive-tools python3

@@ -21,6 +21,9 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.namespace: "simurvan-island"
     WlrLayershell.layer: WlrLayer.Top
+    // ADR 0074: the island is on this screen (the desktop's cover waits
+    // for it on every screen).
+    Component.onCompleted: Ui.handoffScreen("island")
 
     readonly property var sink: Pipewire.defaultAudioSink
     PwObjectTracker { objects: [win.sink] }

@@ -177,7 +177,7 @@ jobs:
       # Simurvan's Hyprland (ADR 0038): the vmwgfx handle release against
       # stand-ins for libdrm, and the patch on the exact source it builds.
       # The build itself runs in the ISO build; the ISO E2E runs it.
-      - run: pacman -S --noconfirm --needed libdrm pkgconf && bash tests/hyprland_patch_test.sh
+      - run: pacman -S --noconfirm --needed libdrm pkgconf aquamarine hyprutils pixman && bash tests/hyprland_patch_test.sh
       # Simurvan's Plymouth and greetd (ADR 0049, two hops of ADR 0041's
       # handoff): each patch on the exact source it builds, greetd's tests
       # on the patched source, what the E2E's probes read, the wiring.
