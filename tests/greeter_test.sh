@@ -453,5 +453,16 @@ rm -rf -- "$pw"
 check "0074: bin/session asks the shell for its cover" grep -qx 'export SIMURVAN_HANDOFF=1' "$ROOT/system/usr/share/simurvan/bin/session"
 check "0074: and its Hyprland to leave its frame, where leave-frame says so" grep -qF 'if "${SIMURVAN_LEAVE_FRAME_CMD:-/usr/share/simurvan/bin/leave-frame}"; then' "$ROOT/system/usr/share/simurvan/bin/session"
 
+# The login path waits for no network (Omarchy #19888's change, measured on
+# Simurvan's E2E journals): systemd-user-sessions, which plymouth-quit and
+# greetd follow, keeps systemd's gates except network.target.
+US="$ROOT/system/etc/systemd/system/systemd-user-sessions.service"
+check "login path: systemd-user-sessions is not after network.target" bash -c '! grep -E "^(After|Wants|Requires)=.*network" "$1"' _ "$US"
+check "login path: and keeps remote-fs, nss-user-lookup and home.mount" grep -qx 'After=remote-fs.target nss-user-lookup.target home.mount' "$US"
+check "login path: and runs systemd's own program" bash -c 'grep -qx "ExecStart=/usr/lib/systemd/systemd-user-sessions start" "$1" && grep -qx "ExecStop=/usr/lib/systemd/systemd-user-sessions stop" "$1"' _ "$US"
+LD="$ROOT/system/usr/lib/systemd/system/ldconfig.service.d/simurvan.conf"
+check "boot: no second ldconfig after an update, an empty cache still rebuilt" bash -c 'grep -qx "ConditionNeedsUpdate=" "$1" && grep -qx "ConditionFileNotEmpty=|!/etc/ld.so.cache" "$1"' _ "$LD"
+check "boot: the first boot's disable reloads no unit" grep -qx 'systemctl disable --no-reload simurvan-firstboot.service' "$ROOT/system/usr/share/simurvan/bin/firstboot"
+
 echo "$PASS passed, $FAIL failed"
 ((FAIL == 0))

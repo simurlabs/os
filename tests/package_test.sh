@@ -156,6 +156,8 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/libalpm/hooks/00-simurvan-modules-save.hook \
     /usr/share/libalpm/hooks/94-simurvan-modules-restore.hook \
     /etc/snapper/filters/simurvan.txt \
+    /etc/systemd/system/systemd-user-sessions.service \
+    /usr/lib/systemd/system/ldconfig.service.d/simurvan.conf \
     /usr/share/simurvan/bin/greeter /usr/share/simurvan/bin/session /usr/share/simurvan/bin/pacman-fetch \
     /usr/share/simurvan/config/greetd.toml /usr/share/simurvan/config/repo.conf /usr/share/simurvan/config/hardware.toml \
     /usr/share/simurvan/greeter/hyprland.lua /usr/share/simurvan/hypr/layers.lua \
