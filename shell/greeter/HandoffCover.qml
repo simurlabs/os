@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -55,6 +56,9 @@ Scope {
         if (root.handoff && !root.done) {
             Ui.handoffStep("shell");
             limit.start();
+        } else {
+            // No cover: nothing to wait for (a shell started again later).
+            Ui.releaseDesktop();
         }
     }
 
@@ -76,7 +80,13 @@ Scope {
     // gone: off the screen; covering: fading in at logout.
     property string phase: handoff && !done ? "up" : "gone"
     onCompleteChanged: if (complete && phase === "up") settle.restart()
-    onPhaseChanged: if (phase === "revealing") reveal()
+    onPhaseChanged: {
+        // Past its first phase the cover no longer holds the desktop back.
+        if (phase !== "up")
+            Ui.releaseDesktop();
+        if (phase === "revealing")
+            reveal();
+    }
 
     // Two frames after the last step, so what was just made is drawn.
     Timer {
@@ -185,6 +195,16 @@ Scope {
             color: "transparent"
 
             Component.onCompleted: if (root.phase === "up") Ui.handoffStep("compositor")
+            // Its first frame swapped on this screen: the desktop beneath
+            // may draw now (Ui.desktopHeld), never before the cover.
+            Connections {
+                target: face.Window.window
+                ignoreUnknownSignals: true
+                function onFrameSwapped() {
+                    if (root.phase === "up")
+                        Ui.coverDrawn(win.modelData.name);
+                }
+            }
 
             Item {
                 id: face

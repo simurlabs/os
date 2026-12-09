@@ -178,7 +178,17 @@ check "0074: logout fades the cover in, then Hyprland exits" bash -c 'grep -A9 "
 check "0074: the power page logs out through the cover" grep -qF 'Ui.logout();' "$ROOT/shell/panels/pages/PowerPage.qml"
 check "0074: the shell starts the wallpaper and the cover" bash -c 'grep -qF "Wallpaper {}" "$1" && grep -qF "HandoffCover {}" "$1"' _ "$ROOT/shell/shell.qml"
 check "0074: the wallpaper, the island and the rail each say they are up" bash -c 'grep -qF "Ui.handoffScreen(\"wallpaper\")" "$1" && grep -qF "Ui.handoffScreen(\"island\")" "$2" && grep -qF "Ui.handoffScreen(\"rail\")" "$3"' _ "$ROOT/shell/bar/Wallpaper.qml" "$ROOT/shell/bar/Island.qml" "$ROOT/shell/bar/Rail.qml"
-check "0074: the wallpaper is the theme's base, under everything" bash -c 'grep -qF "color: Theme.ready ? Theme.base : \"transparent\"" "$1" && grep -qF "WlrLayer.Background" "$1" && grep -qF "\"simurvan-wallpaper\"" "$1"' _ "$ROOT/shell/bar/Wallpaper.qml"
+check "0074: the wallpaper is the theme's base, under everything" bash -c 'grep -qF "color: shown ? Theme.base : \"transparent\"" "$1" && grep -qF "WlrLayer.Background" "$1" && grep -qF "\"simurvan-wallpaper\"" "$1"' _ "$ROOT/shell/bar/Wallpaper.qml"
+# ADR 0074, amended 2026-12-09 (ISO E2E dual-boot run 48300568058: the
+# wallpaper's light, then the cover): nothing lighter than the cover before it.
+WP=$ROOT/shell/bar/Wallpaper.qml
+UI=$ROOT/shell/services/Ui.qml
+check "0074: the wallpaper's colour waits for the cover (Ui.desktopHeld)" grep -qxF '    readonly property bool shown: Theme.ready && !Ui.desktopHeld' "$WP"
+check "0074: ... and it says it is up only once that colour is there" bash -c 'grep -A2 "function tell()" "$1" | grep -qF "if (!told && shown) {" && grep -qF "onShownChanged: tell()" "$1" && ! grep -qF "Theme.ready ? Theme.base" "$1"' _ "$WP"
+check "0074: a session greetd started holds the desktop from the shell's start" grep -qxF '    property bool desktopHeld: Quickshell.env("SIMURVAN_HANDOFF") === "1"' "$UI"
+check "0074: it lets go once the cover has drawn on every screen" bash -c 'grep -A9 "function coverDrawn(screenName)" "$1" | grep -qF "Object.keys(n).length >= Quickshell.screens.length" && grep -A9 "function coverDrawn(screenName)" "$1" | grep -qF "root.desktopHeld = false;"' _ "$UI"
+check "0074: the cover says so when its window swaps its first frame" bash -c 'grep -qF "target: face.Window.window" "$1" && grep -A3 "function onFrameSwapped()" "$1" | grep -qF "Ui.coverDrawn(win.modelData.name);" && grep -qx "import QtQuick.Window" "$1"' _ "$C2"
+check "0074: no cover, or a cover past its first phase, holds nothing back" bash -c 'grep -B2 -A1 "Ui.releaseDesktop();" "$1" | grep -qF "No cover" && grep -A3 "onPhaseChanged: {" "$1" | grep -qF "if (phase !== \"up\")"' _ "$C2"
 
 check "0074: Hyprland never animates the cover or the wallpaper (the cover fades by itself)" bash -c 'grep -qxF "hl.layer_rule({ name = \"simurvan-cover\", match = { namespace = \"^simurvan-cover\$\" }, no_anim = true })" "$1" && grep -qF "namespace = \"^simurvan-wallpaper\$\" }, no_anim = true" "$1"' _ "$ROOT/system/usr/share/simurvan/hypr/look.lua"
 

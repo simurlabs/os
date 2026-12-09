@@ -197,3 +197,51 @@ held back unless the three above fail.
   theme's Hyprland.
 - CI: the ISO E2E install job gates on decision 5; the dual-boot job
   reports the same verdict in its log without failing on it.
+
+## Amendment, 2026-12-09: nothing before the cover
+
+The first ISO E2E run of this branch (dual-boot job, run 48300568058,
+`handoff.tsv`, `shots/boot1-handoff-*.png`) failed decision 5's check:
+after the password, the console's night (the gap above), then the
+desktop's Hyprland's first frames, its night with a large cursor, then the
+theme's light for 0.5 s with only a cursor on it, then the cover, then the
+desktop. Two causes, both in decision 3's code:
+
+1. **The wallpaper drew before the cover.** Each shell window maps as soon
+   as it has drawn; the wallpaper (`shell/bar/Wallpaper.qml`) is one colour
+   and drew about 0.6 s before the cover could draw the bird and the line.
+   The compositor's night was right; the shell's own light layer came
+   first. The wallpaper now keeps its colour back (transparent: the
+   compositor's night shows) while the desktop is held (`Ui.desktopHeld`,
+   true from the shell's start in a session `bin/session` started), and
+   says its step only once its colour is there. The cover lets go when its
+   window has swapped its first frame on every screen (`frameSwapped`), at
+   once when it shows no cover, and when it leaves its first phase (its
+   8 s limit or the reveal), so a cover that never draws still ends on the
+   desktop.
+2. **A cursor before the cover.** Hyprland draws its own cursor before any
+   surface is under the pointer (the large one), then the shell's. In a
+   session greetd started the desktop's Hyprland now hides the cursor
+   (`cursor.invisible`, `system/usr/share/simurvan/hypr/look.lua`) until
+   the cover's layer (`simurvan-cover`) closes, or after 10 s when no cover
+   comes; once a session (`$XDG_RUNTIME_DIR/simurvan-handoff-done`, which
+   the cover leaves), so a config reload later never hides it again.
+   Upstream applies `cursor:invisible` on a 500 ms ticker, after
+   `startCompositor` has set the first cursor, so it would still be drawn
+   on the first frames: Simurvan's Hyprland 0.57.2-2.3 adds
+   `packaging/hyprland/cursor-first-frame.patch`, which asks for the
+   cursor's mode once before that first cursor (nothing changes when the
+   option is unset; it logs `[simurvan] cursor hidden from the first
+   frame`).
+
+The check is unchanged: it still refuses a light screen before the last
+dark one and the console with text. The gap above (logind's text mode) is
+still not done.
+
+Test: `tests/hypr_lua_check.py` (the cursor hidden in such a session, back
+when the cover's layer closes and not another, back after the 10 s timer,
+never once the handoff is done, untouched outside it);
+`tests/shell_logic_test.sh` (the wallpaper waits for `Ui.desktopHeld`, the
+cover releases it on its first swapped frame, no cover holds nothing);
+`tests/hyprland_patch_test.sh` (the fourth patch on the exact source, the
+mode asked for before the first cursor, its line in the PKGBUILD's check).

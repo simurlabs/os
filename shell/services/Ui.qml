@@ -70,6 +70,29 @@ Singleton {
         if (n[step] >= Quickshell.screens.length)
             handoffStep(step);
     }
+    // ADR 0074 (amended 2026-12-09): nothing lighter than the cover before
+    // it. In a session greetd started (SIMURVAN_HANDOFF=1) the desktop is
+    // held until the cover has drawn its first frame on every screen: the
+    // wallpaper keeps its colour back, so what shows before the cover is
+    // the compositor's night, never the theme's base (ISO E2E dual-boot run
+    // 48300568058: the wallpaper's light came 0.6 s before the cover).
+    // HandoffCover.qml lets go: at once when it shows no cover, per screen
+    // as its window swaps its first frame, and when it leaves its first
+    // phase (its limit, or the reveal).
+    property bool desktopHeld: Quickshell.env("SIMURVAN_HANDOFF") === "1"
+    property var coverDrawnOn: ({})
+    function coverDrawn(screenName) {
+        if (!root.desktopHeld || root.coverDrawnOn[screenName])
+            return;
+        const n = Object.assign({}, root.coverDrawnOn);
+        n[screenName] = true;
+        root.coverDrawnOn = n;
+        if (Object.keys(n).length >= Quickshell.screens.length)
+            root.desktopHeld = false;
+    }
+    function releaseDesktop() {
+        root.desktopHeld = false;
+    }
     // Log out (the power page): the cover comes back over the desktop, and
     // once it covers every screen, Hyprland exits leaving it on the screen
     // for the login screen (HandoffCover.qml).

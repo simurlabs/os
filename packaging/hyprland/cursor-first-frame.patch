@@ -1,0 +1,40 @@
+Simurvan's patch to Hyprland 0.57.2 (packaging/hyprland, ADR 0074).
+
+cursor first frame: cursor:invisible holds from the compositor's first
+frame.
+
+Hyprland applies cursor:invisible (and the other hide conditions) in
+IHyprRenderer::ensureCursorRenderingMode, which runs on a 500 ms ticker
+armed when the renderer is made, on a key press, or on certain mouse
+moves. CCompositor::startCompositor sets the cursor (left_ptr) before
+the first frame, so a config that hides the cursor still had it drawn on
+the first frames, until the ticker came: on Simurvan's ISO E2E, a cursor
+on the desktop's night before the login screen's picture was carried on
+(dual-boot job, run 48300568058).
+
+startCompositor now asks the renderer for the cursor's mode once before it
+sets that cursor; with the cursor hidden, setCursorFromName only records
+the name, and the cursor comes back when cursor:invisible is unset (the
+ticker restores the last cursor). With cursor:invisible unset nothing
+changes: the call returns at once. It logs "[simurvan] cursor hidden from
+the first frame" when the config hides the cursor.
+
+Not yet offered upstream.
+
+--- a/src/Compositor.cpp
++++ b/src/Compositor.cpp
+@@ -865,6 +865,14 @@ void CCompositor::startCompositor() {
+ 
+     LOG(Log::DEBUG, "Running on WAYLAND_DISPLAY: {}", m_wlDisplaySocket);
+ 
++    // Simurvan (ADR 0074): cursor:invisible from the config holds from the
++    // first frame. Upstream applies it on the renderer's 500 ms cursor
++    // ticker, so the cursor set just below was drawn on the first frames.
++    static auto PSIMURVANINVISIBLE = CConfigValue<Config::INTEGER>("cursor:invisible");
++    g_pHyprRenderer->ensureCursorRenderingMode();
++    if (*PSIMURVANINVISIBLE)
++        LOG(Log::DEBUG, "[simurvan] cursor hidden from the first frame");
++
+     g_pHyprRenderer->setCursorFromName("left_ptr");
+ 
+ #ifdef USES_SYSTEMD
