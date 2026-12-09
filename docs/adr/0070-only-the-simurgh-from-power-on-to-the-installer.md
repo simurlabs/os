@@ -194,3 +194,52 @@ frames. Two causes, neither the art:
   `check_handoff.py --boot` with the same limits (10 s, 1.5 s), and one
   more: no two screens from first light to the installer more than
   0.75 s apart.
+
+## Amendment (2026-12-09): no black frame at the handover
+
+ISO E2E runs 48300568058 (1024x768 and 2560x1600), 48304374131 and
+48310501062 (1920x1080) each showed one fully black screen, rgb(0, 0, 0),
+between the Simurgh and the night when the installer took the screen;
+other runs of the same live ISO passed. Not the size: a window present at
+every handover that a screen ten times a second catches or misses.
+
+- **Cause.** `boot-screen handover` quit Plymouth plainly. Upstream's
+  plain quit drops DRM master and puts tty1 in text mode (`hide_splash`,
+  src/main.c), then frees its heads, removing the framebuffer it shows
+  (`drmModeRmFB`, src/plugins/renderers/drm/plugin.c). The kernel turns
+  the plane and the CRTC off when the framebuffer on the screen is
+  removed (`drm_framebuffer_remove`), and the screen is black until the
+  console's framebuffer is put back with a full mode set (on QEMU's
+  standard VGA the mode set clears the video memory first, the note
+  above). The window closes only if fbcon, bound and in its text-mode
+  switch, put the console's framebuffer on the screen before Plymouth
+  removed its own (`FB_ACTIVATE_KD_TEXT`): an order the handover hoped for
+  (a bounded wait for fbcon's bind) and never held.
+- **Decision.** The handover quits Plymouth with `--retain-splash`, as the
+  installed system has since ADR 0049: Simurvan's Plymouth closes its
+  framebuffer (`DRM_IOCTL_MODE_CLOSEFB`) instead of removing it, so the
+  CRTC never goes off, and when plymouthd exits the kernel puts the
+  console's night-painted framebuffer on the screen at the same mode in
+  one step. A retaining Plymouth leaves tty1 in graphics mode, its
+  keyboard off and its settings raw and locked;
+  `/usr/local/lib/simurvan/console-text` (Python, on the live system for
+  archinstall already; `iso/build.sh` lists `python` and refuses a live
+  system without `python3`) undoes these three as Plymouth's plain quit
+  does, text mode last, so fbcon shows the installer over the night
+  already on the screen. The order: night painted, console bound, quit
+  retaining, text mode, font. No step of it depends on when fbcon binds or
+  when a screen is taken. `iso/build.sh` refuses a live system whose
+  handover quits plainly or lacks `console-text`.
+- **Tests.** `tests/boot_screen_test.sh` runs the handover against a
+  stand-in kernel that keeps what the screen shows (Plymouth's frame, the
+  console's framebuffer, unpainted or night, or nothing with the CRTC off)
+  and a stand-in Plymouth whose plain quit removes its framebuffer: the
+  screen must go Simurgh then night, never black, with fbcon bound in time
+  and with fbcon never bound (the old handover fails the second);
+  `console-text` is run on a raw pseudo-terminal.
+- **Not shown without a VM** and left to the ISO E2E's boot frames: the
+  frames themselves, and that fbcon shows the installer after
+  `console-text`'s text mode on real hardware's GPU drivers. A kernel
+  without CLOSEFB (older than 6.8) or an upstream Plymouth (aarch64)
+  removes the framebuffer on exit as before: no worse than the plain quit.
+
