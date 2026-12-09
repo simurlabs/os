@@ -1,0 +1,34 @@
+# Broadcom BCM4313 802.11bgn (14e4:4727) on Dell's board 1028:0010
+# (Inspiron M5010, XPS 8300). wl lists it, but the kernel drives it: bcma
+# binds the chip and brcmsmac takes its core, with its firmware in the
+# base set (packaging/hardware-coverage/coverage.toml). So the
+# broadcom-wl row does not fire and no row of the table does (ADR 0068
+# decision 3).
+#
+# Only the card is claimed. What the VM proves: the claim reaches the
+# guest, the plan, the install and the boot leave wl out, and doctor and
+# the notice say nothing waits. What it does not: that bcma and brcmsmac
+# drive the chip (no device is behind the claimed id); that needs the
+# real card.
+machine = "broadcom-bcm4313-dell"
+what = "Broadcom BCM4313 Wi-Fi (14e4:4727) on Dell's board 1028:0010, the card alone on QEMU q35: bcma and brcmsmac's, no wl"
+sources = [
+    "https://pci-ids.ucw.cz/v2.2/pci.ids: 14e4 4727 BCM4313 802.11bgn Wireless Network Adapter, subsystem 1028 0010 Inspiron M5010 / XPS 8300",
+    "linux v7.3 drivers/net/wireless/broadcom/brcm80211/brcmsmac/main.c brcms_c_chipmatch_pci: 0x4727 is brcmsmac's (as hardware.toml's broadcom-wl source says)",
+    "https://wireless.docs.kernel.org/en/latest/en/users/drivers/brcm80211.html: brcmsmac, BCM4313 14e4:4727",
+    "packaging/hardware-coverage/coverage.toml: 0x4727 is one of wl's ids the kernel drives (bcma binds it, brcmsmac takes its core, firmware from linux-firmware-broadcom in the base set): wl is not given",
+]
+
+[[pci]]
+slot = "0000:00:05.0"
+vendor = 0x14e4
+device = 0x4727
+class = 0x028000
+subsystem_vendor = 0x1028
+subsystem_device = 0x0010
+
+[expect]
+doctor = """
+[ ok ] hardware       the hardware plan is on this machine: no row of the table fired, the base set is all it needs
+"""
+notice = ""

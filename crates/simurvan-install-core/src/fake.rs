@@ -169,7 +169,7 @@ fn pair(s: &str) -> Result<(&str, &str), String> {
 /// efi | efi secureboot=0|1 | bios
 /// efivar <name>
 /// mem <KiB>
-/// pci <slot> <class> <vendor>:<device> <driver|->
+/// pci <slot> <class> <vendor>:<device> <driver|-> [sub=<vendor>:<device>]
 /// bootvga <pci slot>                      the firmware's boot display
 /// usb <id> <class>/<sub>/<proto> <vendor>:<product> <driver|->
 /// net <iface> <wireless|wired> <pci slot|usb id>
@@ -227,12 +227,24 @@ pub fn machine(root: &std::path::Path, fixture: &str) -> Result<crate::hardware:
                     format!("MemTotal: {k} kB\n").as_bytes(),
                 )?;
             }
-            ["pci", slot, class, ids, drv] => {
+            ["pci", slot, class, ids, drv, rest @ ..] => {
                 let d = mk(&format!("sys/bus/pci/devices/{slot}"))?;
                 let (v, p) = pair(ids)?;
                 put(d.join("class"), format!("0x{class}00\n").as_bytes())?;
                 put(d.join("vendor"), format!("0x{v}\n").as_bytes())?;
                 put(d.join("device"), format!("0x{p}\n").as_bytes())?;
+                match rest {
+                    [] => {}
+                    [sub] => {
+                        let (sv, sd) = sub
+                            .strip_prefix("sub=")
+                            .ok_or_else(|| format!("not sub=vendor:device: {sub}"))
+                            .and_then(pair)?;
+                        put(d.join("subsystem_vendor"), format!("0x{sv}\n").as_bytes())?;
+                        put(d.join("subsystem_device"), format!("0x{sd}\n").as_bytes())?;
+                    }
+                    _ => return Err(format!("pci line with more than sub= after it: {l}")),
+                }
                 if *drv != "-" {
                     link(&d, "driver", &format!("../../../bus/pci/drivers/{drv}"))?;
                 }

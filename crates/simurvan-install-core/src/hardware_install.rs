@@ -121,6 +121,10 @@ pub struct RowOutcome {
     pub cmdline: Vec<String>,
     pub modprobe: Vec<String>,
     pub services: Vec<String>,
+    /// Kernel modules its packages build with DKMS (ADR 0068 decision 3):
+    /// checked for every installed kernel once its packages are in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dkms: Vec<String>,
 }
 
 impl RowOutcome {
@@ -318,6 +322,7 @@ impl Decision {
                     cmdline: Vec::new(),
                     modprobe: Vec::new(),
                     services: Vec::new(),
+                    dkms: Vec::new(),
                 });
                 continue;
             };
@@ -444,6 +449,43 @@ impl Decision {
         }
     }
 
+    /// After the packages are in: an applied row that builds a module with
+    /// DKMS (ADR 0068 decision 3) whose module is not there for an
+    /// installed kernel has failed. `gaps` answers for a row's modules,
+    /// read from the new system ([`simurvan_system::dkms::gaps`]). The row
+    /// becomes pending with each gap in `why` (its packages stay installed:
+    /// pacman put them there, and the update path's health check keeps the
+    /// machine from losing a kernel's module from then on). Not `later`: the
+    /// first boot with a network would only install what is installed.
+    /// Returns the lines to say, one per gap, `row: what; what to do`.
+    pub fn verify_modules(
+        &mut self,
+        gaps: &dyn Fn(&[String]) -> Vec<simurvan_system::dkms::Gap>,
+        base: &[String],
+    ) -> Vec<String> {
+        let mut said = Vec::new();
+        for o in &mut self.rows {
+            if !o.applied() || o.dkms.is_empty() {
+                continue;
+            }
+            let found = gaps(&o.dkms);
+            if found.is_empty() {
+                continue;
+            }
+            let why = found
+                .iter()
+                .map(|g| format!("{}: {}", g.text(), g.action()))
+                .collect::<Vec<_>>()
+                .join("; ");
+            said.push(format!("{}: {why}", o.row));
+            o.pend(why);
+        }
+        if !said.is_empty() {
+            self.recompute(base);
+        }
+        said
+    }
+
     /// The lists of the applied rows, again.
     fn recompute(&mut self, base: &[String]) {
         let applied = || self.rows.iter().filter(|o| o.applied());
@@ -556,6 +598,7 @@ pub(crate) fn outcome(r: &Row, because: &[String]) -> RowOutcome {
         cmdline: sorted(r.cmdline.iter().cloned()),
         modprobe: r.modprobe.clone(),
         services: sorted(r.services.iter().cloned()),
+        dkms: sorted(r.dkms.iter().cloned()),
     }
 }
 
@@ -1311,6 +1354,133 @@ vendor = 0x046d
         );
         assert_eq!(status(&p), status(&d));
         assert_eq!(p.later, d.later);
+    }
+
+    /// The `broadcom-wl` row of a decision (ADR 0068 decision 3).
+    fn wl_row(d: &Decision) -> RowOutcome {
+        let o = d.rows.iter().find(|o| o.row == "broadcom-wl").cloned();
+        assert!(o.is_some(), "{:?}", status(d));
+        o.unwrap_or_else(|| outcome(&table().rows[0], &[]))
+    }
+
+    #[test]
+    fn broadcom_wl_waits_for_the_first_network_on_an_offline_install() {
+        // ADR 0073 decision 1: the driver cache leaves broadcom-wl-dkms,
+        // dkms and linux-headers out; the row waits for a network, whole.
+        let ix = cache_index();
+        let d = Decision::decide(
+            &table(),
+            plan_of("laptop-intel-broadcom-wl.txt"),
+            "x86_64",
+            Source::Image,
+            &base(),
+            &mut Checks {
+                arch: &mut |m| {
+                    ix.files_for(m)
+                        .map(|_| ())
+                        .map_err(|l| not_in_cache(m, &format!("it lacks {}", l.join(", "))))
+                },
+                nonfree: &mut |_, nf| Err(nonfree_not_in_image(nf)),
+            },
+        );
+        let o = wl_row(&d);
+        assert_eq!((o.status, o.later), (PENDING, true));
+        assert_eq!(
+            o.why.as_deref(),
+            Some(
+                "broadcom-wl-dkms, dkms, linux-headers not in this medium's driver cache (it lacks broadcom-wl-dkms, dkms, linux-headers)"
+            )
+        );
+        assert_eq!(
+            strs(&o.packages),
+            ["broadcom-wl-dkms", "dkms", "linux-headers"]
+        );
+        assert_eq!(strs(&o.dkms), ["wl"]);
+        assert_eq!(o.because, ["pci 0000:02:00.0 [14e4:4365]"]);
+        assert_eq!(
+            strs(&d.later),
+            ["broadcom-wl-dkms", "dkms", "linux-headers"]
+        );
+        assert!(
+            !d.packages
+                .iter()
+                .any(|p| p.contains("dkms") || p == "linux-headers")
+        );
+        // The record says what builds on the machine, for doctor and the
+        // update's health check.
+        let v: serde_json::Value = serde_json::from_str(&d.to_json()).unwrap_or_default();
+        let row = v["rows"]
+            .as_array()
+            .and_then(|r| r.iter().find(|r| r["row"] == "broadcom-wl").cloned())
+            .unwrap_or_default();
+        assert_eq!(row["dkms"], serde_json::json!(["wl"]));
+        assert_eq!(row["later"], true);
+    }
+
+    fn gap(cause: simurvan_system::dkms::Cause) -> simurvan_system::dkms::Gap {
+        simurvan_system::dkms::Gap {
+            module: "wl".into(),
+            kernel: simurvan_system::dkms::Kernel {
+                pkgbase: "linux".into(),
+                release: "7.3.6-arch1-1".into(),
+            },
+            cause,
+        }
+    }
+
+    #[test]
+    fn a_wl_that_did_not_build_in_the_install_leaves_its_row_waiting_with_why() {
+        // ADR 0068 decisions 1 and 3: online, the packages go in and DKMS
+        // builds wl in the transaction; a module missing for a kernel is
+        // said, the row pending with the kernel and why, not `later` (the
+        // first boot with a network would install nothing new).
+        let mut d = pacstrap("laptop-intel-broadcom-wl.txt");
+        assert_eq!((wl_row(&d).status, wl_row(&d).later), (APPLIED, false));
+        let asked = std::cell::RefCell::new(Vec::new());
+        // Built for every kernel: nothing said, nothing changed.
+        let before = d.clone();
+        let said = d.verify_modules(
+            &|m: &[String]| {
+                asked.borrow_mut().push(m.to_vec());
+                Vec::new()
+            },
+            &base(),
+        );
+        assert!(said.is_empty() && d == before, "{said:?}");
+        assert_eq!(*asked.borrow(), [vec!["wl".to_owned()]]);
+        // Not built: headers missing, and a build that failed.
+        let said = d.verify_modules(
+            &|_| {
+                vec![
+                    gap(simurvan_system::dkms::Cause::NoHeaders),
+                    gap(simurvan_system::dkms::Cause::NotBuilt {
+                        log: Some("/var/lib/dkms/broadcom-wl/6.30.223.271/build/make.log".into()),
+                    }),
+                ]
+            },
+            &base(),
+        );
+        let why = "the wl module is not built for linux 7.3.6-arch1-1: its headers (linux-headers) are not installed: sudo simurvan update --add linux-headers: DKMS builds wl for it in that update; \
+                   the wl module did not build for linux 7.3.6-arch1-1 (DKMS); its build log is /var/lib/dkms/broadcom-wl/6.30.223.271/build/make.log: nothing to type: every Simurvan update builds wl again, and one that brings a version of it that builds for this kernel fixes it";
+        assert_eq!(said, [format!("broadcom-wl: {why}")]);
+        let o = wl_row(&d);
+        assert_eq!(
+            (o.status, o.later, o.why.as_deref()),
+            (PENDING, false, Some(why))
+        );
+        // Every other row stays as it was.
+        assert!(
+            d.rows
+                .iter()
+                .filter(|o| o.row != "broadcom-wl")
+                .all(|o| o.status == APPLIED)
+        );
+        // A row already pending is not checked again.
+        let again = d.verify_modules(
+            &|_| vec![gap(simurvan_system::dkms::Cause::NoHeaders)],
+            &base(),
+        );
+        assert_eq!(again, Vec::<String>::new());
     }
 
     #[test]

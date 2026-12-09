@@ -54,6 +54,9 @@ doctor = """
                       microsoft-surface (dmi sys_vendor=Microsoft Corporation, dmi product_name=Surface Pro 6): nothing to install; the Surface's touch screen and pen are not supported yet (ADR 0042 H4); its keyboard's modules are read from sysfs like any keyboard's (ADR 0033); what works instead: the Type Cover's keyboard and touchpad, or a USB mouse
                       -> connect a network cable, or share a phone's internet over USB: it installs on its own
 """
+notice = """
+[normal] Drivers are waiting for a network: This computer needs the Wi-Fi firmware for this computer's Marvell card, which was not on the install medium. This computer's Wi-Fi needs it, so connect a network cable, or share your phone's internet over USB (USB tethering). It installs on its own; nothing to type.
+"""
 
 [[expect.row]]
 id = "intel-microcode"

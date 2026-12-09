@@ -23,7 +23,7 @@ Two kinds of check, said apart so a red run says whose fault it is:
   (hardware-plan.json) with their evidence, status and packages; the
   packages installed, or queued for the first boot with a network and not
   installed; the rows' services enabled; doctor's `hardware` check word
-  for word; and the installed system reading the same machine at boot to
+  for word; the desktop's notice (hardware-notice) word for word; and the installed system reading the same machine at boot to
   the same plan, with nothing new to record.
 
 It never asserts that a driver drives a device: no device is behind a
@@ -219,6 +219,15 @@ def plan(m: machine.Machine, d: Path, v: Verdict) -> None:
     v.check("plan", got == list(m.doctor), "doctor's hardware check says, word for word:\n    "
             + "\n    ".join(m.doctor),
             "doctor says:\n    " + ("\n    ".join(got) if got else "(no hardware check in its output)"))
+
+    # The desktop's word (hardware-notice, run once by hardware-guest.sh):
+    # each notification it shows, or none.
+    ntext = read(d, "notice.txt")
+    got_n = [l.rstrip() for l in (ntext or "").splitlines() if l.strip()]
+    v.check("plan", ntext is not None and got_n == list(m.notice),
+            "the desktop's notice says, word for word:\n    " + ("\n    ".join(m.notice) or "(nothing)"),
+            "it says:\n    " + ("\n    ".join(got_n) if got_n else
+                                 "(nothing)" if ntext is not None else "(it was not run: no notice.txt)"))
 
     # The installed system reads the same machine at boot (ADR 0046) and
     # makes the same plan: the same rows, for the same reasons.

@@ -32,6 +32,9 @@ battery where the plan reads them:
   `hypervisor`.
 - `surface-laptop-3.txt`: Microsoft Surface Laptop 3 (Ice Lake).
 - `framework-13-intel.txt`: Framework Laptop 13 (Meteor Lake).
+- `laptop-intel-broadcom-wl.txt`: Haswell laptop with Broadcom's BCM43142
+  Wi-Fi (`14e4:4365` on Dell's board `1028:0016`), which only Broadcom's
+  `wl` drives (ADR 0068): a described machine, not a recording.
 
 Current generation (ADR 0044):
 

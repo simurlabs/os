@@ -9,6 +9,14 @@
 //! it). It names each row in effect with the evidence that made it fire
 //! (its `because` lines), and for a row that failed or waits, what
 //! happened and the one thing that clears it.
+//!
+//! A row that builds a kernel module with DKMS (`dkms`, ADR 0068 decision
+//! 3: Broadcom's `wl`) is named with the evidence that made it fire and how
+//! its module stands for every installed kernel, read from the module trees
+//! ([`simurvan_system::dkms`]), not from a note: built, missing for a
+//! kernel (with why and the one thing that clears it), or a kernel update
+//! held back because the module did not build for it (the record's `held`,
+//! written by the update that was undone).
 
 use crate::{CheckResult, Host, pass, warn};
 use simurvan_install_core::hardware_install::Gives;
@@ -56,6 +64,79 @@ fn nvidia(p: &str) -> bool {
     p.starts_with("nvidia-") || p == "libva-nvidia-driver"
 }
 
+/// The packages of the `broadcom-wl` row (ADR 0068): to a person, the
+/// driver of this computer's Broadcom Wi-Fi card.
+pub(crate) const BROADCOM_WL: [&str; 3] = ["broadcom-wl-dkms", "dkms", "linux-headers"];
+
+/// A package that is part of a Wi-Fi driver: without it the machine may
+/// have no Wi-Fi to fetch it with.
+pub(crate) fn wifi_package(p: &str) -> bool {
+    p == "linux-firmware-marvell" || BROADCOM_WL.contains(&p)
+}
+
+/// The rows of the record `v` that build modules with DKMS (ADR 0068
+/// decision 3), as they stand under the host's root.
+pub(crate) fn dkms_rows(
+    host: &Host,
+    v: &serde_json::Value,
+    have: &BTreeSet<String>,
+) -> Vec<simurvan_system::hardware_rows::DkmsRow> {
+    simurvan_system::hardware_rows::dkms_rows(&host.root, v, have)
+}
+
+/// Meanwhile, for a machine whose Wi-Fi may be the module that waits.
+const MEANWHILE: &str =
+    "meanwhile a network cable or a phone's internet shared over USB connects this computer";
+
+/// Where a row that builds modules with DKMS stands (ADR 0068 decision 3,
+/// ADR 0073), from the module trees and the record's `held`, not from the
+/// record's status: [`Standing::Built`] when every installed kernel has its
+/// modules and nothing is held, [`Standing::Modules`] when a module is
+/// missing for a kernel or a kernel update is held back; `None` while its
+/// packages are not installed (its standing in the record says that).
+fn dkms_standing(d: &simurvan_system::hardware_rows::DkmsRow) -> Option<Standing> {
+    if !d.installed {
+        return None;
+    }
+    if let Some(g) = d.gaps.first() {
+        let all: Vec<String> = d
+            .gaps
+            .iter()
+            .map(simurvan_system::dkms::Gap::text)
+            .collect();
+        return Some(Standing::Modules {
+            what: all.join("; "),
+            clear: format!("{}; {MEANWHILE}", g.action()),
+        });
+    }
+    if let Some(h) = d.held.first() {
+        let all: Vec<String> = d
+            .held
+            .iter()
+            .map(|h| format!("{} {} is held back ({})", h.kernel, h.release, h.why))
+            .collect();
+        return Some(Standing::Modules {
+            what: format!(
+                "{}; everything else is updated, and this computer keeps the {} it has, whose {} works",
+                all.join("; "),
+                h.kernel,
+                h.module
+            ),
+            clear: format!("{}; {MEANWHILE}", h.todo),
+        });
+    }
+    let built: Vec<String> = d
+        .kernels
+        .iter()
+        .map(|k| format!("{} {}", k.pkgbase, k.release))
+        .collect();
+    Some(Standing::Built(format!(
+        "{} built for {}",
+        d.modules.join(", "),
+        built.join(", ")
+    )))
+}
+
 /// What a person calls the packages that wait.
 fn words(pkgs: &[String]) -> String {
     let mut out = Vec::new();
@@ -65,9 +146,12 @@ fn words(pkgs: &[String]) -> String {
     if pkgs.iter().any(|p| p == "linux-firmware-marvell") {
         out.push("the Marvell Wi-Fi firmware".to_owned());
     }
+    if pkgs.iter().any(|p| BROADCOM_WL.contains(&p.as_str())) {
+        out.push("the Wi-Fi driver for this computer's Broadcom card".to_owned());
+    }
     let rest: Vec<&str> = pkgs
         .iter()
-        .filter(|p| !nvidia(p) && *p != "linux-firmware-marvell")
+        .filter(|p| !nvidia(p) && !wifi_package(p))
         .map(String::as_str)
         .collect();
     if !rest.is_empty() {
@@ -106,6 +190,16 @@ impl Row {
             cmdline: strs(&v["cmdline"]),
             modprobe: strs(&v["modprobe"]),
             services: strs(&v["services"]),
+        }
+    }
+
+    /// Its id and the evidence that made it fire:
+    /// `broadcom-wl (pci 0000:03:00.0 [14e4:43a0])`.
+    fn named(&self) -> String {
+        if self.because.is_empty() {
+            self.id.clone()
+        } else {
+            format!("{} ({})", self.id, self.because.join(", "))
         }
     }
 
@@ -162,6 +256,12 @@ enum Standing {
     NotApplied(Vec<String>),
     /// Applied by the install, and these are not installed any more.
     Gone(Vec<String>),
+    /// A DKMS row whose packages are installed and whose modules are
+    /// built for every installed kernel: what was built, for which.
+    Built(String),
+    /// A DKMS row whose packages are installed and whose module is missing
+    /// for a kernel, or a kernel update held back: what, and what clears it.
+    Modules { what: String, clear: String },
 }
 
 /// The damaged records the boot kept when it made [`RECORD`] again (ADR
@@ -235,7 +335,7 @@ fn later_state(host: &Host, waiting: &[String]) -> Later {
         },
         _ => Later {
             summary: format!("waiting for a network: {what}"),
-            action: if waiting.iter().any(|p| p == "linux-firmware-marvell") {
+            action: if waiting.iter().any(|p| wifi_package(p)) {
                 "connect a network cable, or share a phone's internet over USB: it installs on its own"
             } else {
                 "connect to a network: it installs on its own"
@@ -257,10 +357,7 @@ struct Note {
 /// A row's line: its id, the evidence that made it fire, and where it
 /// stands; for a row that failed or waits, what clears it.
 fn line(row: &Row, standing: &Standing, note: &Note, later: Option<&Later>) -> String {
-    let mut s = row.id.clone();
-    if !row.because.is_empty() {
-        let _ = write!(s, " ({})", row.because.join(", "));
-    }
+    let mut s = row.named();
     let why = || row.why.as_deref().unwrap_or("not applied");
     match standing {
         Standing::Applied => {
@@ -305,6 +402,12 @@ fn line(row: &Row, standing: &Standing, note: &Note, later: Option<&Later>) -> S
                 add_by_hand(missing)
             );
         }
+        Standing::Built(what) => {
+            let _ = write!(s, ": {what}");
+        }
+        Standing::Modules { what, clear } => {
+            let _ = write!(s, ": {what}; to clear it: {clear}");
+        }
     }
     s
 }
@@ -336,7 +439,15 @@ pub(crate) fn check(host: &Host) -> CheckResult {
         .flatten()
         .map(Row::of)
         .collect();
-    let standings: Vec<Standing> = rows.iter().map(|r| r.standing(&have)).collect();
+    // A DKMS row with its packages in stands by its module trees.
+    let mut dkms: BTreeMap<String, Standing> = dkms_rows(host, &v, &have)
+        .iter()
+        .filter_map(|d| dkms_standing(d).map(|s| (d.row.clone(), s)))
+        .collect();
+    let standings: Vec<Standing> = rows
+        .iter()
+        .map(|r| dkms.remove(&r.id).unwrap_or_else(|| r.standing(&have)))
+        .collect();
     // The packages the later rows still wait for, sorted, once each.
     let waiting: Vec<String> = standings
         .iter()
@@ -384,6 +495,24 @@ pub(crate) fn check(host: &Host) -> CheckResult {
             "; {RECORD} was damaged and made again at boot (the damaged one kept as {})",
             kept.join(", ")
         );
+    }
+    // A module missing for a kernel, or a kernel held back for it, comes
+    // first: it may be this machine's Wi-Fi (ADR 0073).
+    if let Some((r, what, clear)) = rows.iter().zip(&standings).find_map(|(r, s)| match s {
+        Standing::Modules { what, clear } => Some((r, what, clear)),
+        _ => None,
+    }) {
+        let also = if waiting.is_empty() {
+            String::new()
+        } else {
+            format!("; also waiting: {}", words(&waiting))
+        };
+        return warn(
+            ID,
+            format!("{}: {what}{also}{tail}", r.named()),
+            clear.clone(),
+        )
+        .with_details(details);
     }
     if let Some(l) = later {
         return warn(ID, format!("{}{tail}", l.summary), l.action).with_details(details);
@@ -912,5 +1041,121 @@ mod tests {
                 "{r:?}"
             );
         }
+    }
+
+    // ---- Broadcom's wl, built by DKMS (ADR 0068 decision 3, ADR 0073)
+
+    const WL_PKGS: [&str; 3] = ["broadcom-wl-dkms", "dkms", "linux-headers"];
+
+    fn wl_rec(status: &str, later: bool, held: &str) -> String {
+        format!(
+            r#"{{"format":4,"rows":[{{"row":"broadcom-wl","status":"{status}","later":{later},"because":["pci 0000:02:00.0 [14e4:43a0]"],"packages":["broadcom-wl-dkms","dkms","linux-headers"],"nonfree":[],"dkms":["wl"]{held}}}]}}"#
+        )
+    }
+
+    /// Kernel 7.3.6 with its headers, and wl built for it when `wl`.
+    fn wl_kernel(h: &Host, wl: bool) {
+        let put = |p: &str| {
+            let f = h.root.join(p);
+            let _ = std::fs::create_dir_all(f.parent().unwrap_or(&h.root));
+            let _ = std::fs::write(f, "linux\n");
+        };
+        put("usr/lib/modules/7.3.6-arch1-1/pkgbase");
+        put("usr/lib/modules/7.3.6-arch1-1/build/include/linux/version.h");
+        if wl {
+            put("usr/lib/modules/7.3.6-arch1-1/updates/dkms/wl.ko.zst");
+        }
+    }
+
+    #[test]
+    fn a_built_wl_is_named_with_what_made_it_fire_and_its_kernels() {
+        let (_t, h) = host(Some(&wl_rec("applied", false, "")), None, &WL_PKGS, false);
+        wl_kernel(&h, true);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Pass, "{r:?}");
+        assert_eq!(
+            printed(&r),
+            [
+                "[ ok ] hardware       the hardware plan is on this machine: 1 row in effect",
+                "                      broadcom-wl (pci 0000:02:00.0 [14e4:43a0]): wl built for linux 7.3.6-arch1-1",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_wl_missing_for_a_kernel_says_why_and_the_one_thing_that_clears_it() {
+        // The install recorded it pending (its module did not build).
+        let (_t, h) = host(Some(&wl_rec("pending", false, "")), None, &WL_PKGS, false);
+        // No headers at all: DKMS never tried.
+        let put = |p: &str| {
+            let f = h.root.join(p);
+            let _ = std::fs::create_dir_all(f.parent().unwrap_or(&h.root));
+            let _ = std::fs::write(f, "linux\n");
+        };
+        put("usr/lib/modules/7.3.6-arch1-1/pkgbase");
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert_eq!(
+            r.summary,
+            "broadcom-wl (pci 0000:02:00.0 [14e4:43a0]): the wl module is not built for linux 7.3.6-arch1-1: its headers (linux-headers) are not installed"
+        );
+        assert_eq!(
+            r.hint,
+            "sudo simurvan update --add linux-headers: DKMS builds wl for it in that update; meanwhile a network cable or a phone's internet shared over USB connects this computer"
+        );
+        // Headers there, the build failed.
+        wl_kernel(&h, false);
+        let r = check(&h);
+        assert_eq!(
+            r.summary,
+            "broadcom-wl (pci 0000:02:00.0 [14e4:43a0]): the wl module did not build for linux 7.3.6-arch1-1 (DKMS)"
+        );
+        assert!(
+            r.hint
+                .starts_with("nothing to type: every Simurvan update builds wl again"),
+            "{r:?}"
+        );
+        // Built since: well, and the record's pending is not repeated.
+        wl_kernel(&h, true);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Pass, "{r:?}");
+        assert!(!r.summary.contains("not applied"), "{r:?}");
+    }
+
+    #[test]
+    fn a_held_kernel_says_the_reason_the_update_recorded_not_a_guess() {
+        let held = r#","held":[{"module":"wl","kernel":"linux","release":"7.4.1-arch1-1","why":"the wl module is not built for linux 7.4.1-arch1-1: its headers (linux-headers) are not installed","todo":"sudo simurvan update --add linux-headers: DKMS builds wl for it in that update"}]"#;
+        let (_t, h) = host(Some(&wl_rec("applied", false, held)), None, &WL_PKGS, false);
+        wl_kernel(&h, true);
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert_eq!(
+            r.summary,
+            "broadcom-wl (pci 0000:02:00.0 [14e4:43a0]): linux 7.4.1-arch1-1 is held back (the wl module is not built for linux 7.4.1-arch1-1: its headers (linux-headers) are not installed); everything else is updated, and this computer keeps the linux it has, whose wl works"
+        );
+        assert_eq!(
+            r.hint,
+            "sudo simurvan update --add linux-headers: DKMS builds wl for it in that update; meanwhile a network cable or a phone's internet shared over USB connects this computer"
+        );
+    }
+
+    #[test]
+    fn wl_waiting_for_a_network_is_the_broadcom_wifi_driver_and_asks_for_a_cable_or_a_phone() {
+        let (_t, h) = host(
+            Some(&wl_rec("pending", true, "")),
+            Some("status=waiting-network\n"),
+            &[],
+            true,
+        );
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r:?}");
+        assert_eq!(
+            r.summary,
+            "waiting for a network: the Wi-Fi driver for this computer's Broadcom card (broadcom-wl-dkms dkms linux-headers)"
+        );
+        assert_eq!(
+            r.hint,
+            "connect a network cable, or share a phone's internet over USB: it installs on its own"
+        );
     }
 }

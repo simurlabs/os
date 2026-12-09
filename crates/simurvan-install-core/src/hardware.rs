@@ -214,6 +214,11 @@ pub struct Pci {
     pub class: u32,
     pub vendor: u16,
     pub device: u16,
+    /// `(subsystem_vendor, subsystem_device)`: the maker of the board the
+    /// chip is on and its own id for it. A few drivers take a chip only on
+    /// some boards (brcmfmac takes Broadcom's 14e4:4365 only as 14e4:4365,
+    /// ADR 0068); `None` where sysfs does not say.
+    pub subsystem: Option<(u16, u16)>,
     pub driver: Option<String>,
 }
 
@@ -271,6 +276,7 @@ pub fn pci(root: &Path) -> Vec<Pci> {
                 class: hex(rd("class"))?,
                 vendor: hex(rd("vendor"))?,
                 device: hex(rd("device"))?,
+                subsystem: hex(rd("subsystem_vendor")).zip(hex(rd("subsystem_device"))),
                 driver: link_name(&d.join("driver")),
                 slot,
             })

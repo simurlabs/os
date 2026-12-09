@@ -206,6 +206,11 @@ free_set() {
     mkpkg "$T" simurvan-snapshot "$(rv simurvan-snapshot)" any GPL-3.0-only pacman
     mkpkg "$T" quickshell "$(rv quickshell)" x86_64 LGPL-3.0-only qt6-base
     mkpkg "$T" hyprland "$(rv hyprland)" x86_64 BSD-3-Clause mesa
+    local k
+    for k in linux-t2 linux-surface; do
+        mkpkg "$T" "$k" "$(rv "$k")" x86_64 GPL-2.0-only kmod
+        mkpkg "$T" "$k-headers" "$(rv "$k")" x86_64 GPL-2.0-only pahole
+    done
     mkpkg "$T" simurvan "0.0.1.r1.g$(git -C "$ROOT" rev-parse --short=8 HEAD 2>/dev/null || echo 0)-1" x86_64 GPL-3.0-only pacman
 }
 free_set
@@ -228,6 +233,15 @@ free_set
 rm -f "$T"/quickshell-*
 mkdb "$T" simurvan
 refuse "a recipe's package missing" 'quickshell is not published' A channel testing
+free_set
+rm -f "$T"/linux-surface-headers-*
+mkdb "$T" simurvan
+refuse "a hardware kernel without its headers (ADR 0068)" "linux-surface-headers is not published \\(its recipe builds $(rv linux-surface)\\)" A channel testing
+free_set
+rm -f "$T"/linux-t2-[0-9]*
+mkpkg "$T" linux-t2 7.3.5.arch1-1 x86_64 GPL-2.0-only kmod
+mkdb "$T" simurvan
+refuse "a hardware kernel at another version (ADR 0068)" "linux-t2 is 7.3.5.arch1-1, but its recipe builds $(rv linux-t2)" A channel testing
 if git -C "$ROOT" rev-parse --is-shallow-repository 2>/dev/null | grep -qx false; then
     free_set
     rm -f "$T"/simurvan-0.0.1*
@@ -325,11 +339,11 @@ sed -i 's/^nvidia-580xx-utils .*/nvidia-580xx-utils 1-1 extra - -/' "$W/repo.tsv
 refuse "table: a nonfree package from another repository" 'nvidia-580xx-utils does not come from \[simurvan-nonfree\]' TA
 
 # ------------------------------------------------------------- wiring
-check "Packages audits both channels and the table after publishing" python3 - "$ROOT/.github/workflows/packages.yml" <<'PY'
+check "Packages audits both channels and the table after every publisher (the hardware kernels too, ADR 0068)" python3 - "$ROOT/.github/workflows/packages.yml" <<'PY'
 import sys, yaml
 w = yaml.safe_load(open(sys.argv[1]))
 j = w["jobs"]["audit"]
-assert set(j["needs"]) == {"publish", "nonfree"}, j["needs"]
+assert set(j["needs"]) == {"publish", "nonfree", "hardware-kernels-publish"}, j["needs"]
 assert "!cancelled()" in j["if"], j["if"]
 runs = "\n".join(s.get("run", "") for s in j["steps"])
 for c in ("channel testing", "channel testing-nonfree", "table testing", "use-snapshot.sh"):
