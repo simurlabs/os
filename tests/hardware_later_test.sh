@@ -369,7 +369,7 @@ EOF
 rm -f "$W/notify.log"
 check "notice: nothing waits, it ends at once and says nothing" bash -c "$(declare -f N); W='$W' B='$B'; N && ! test -e '$W/notify.log'"
 
-# ---- Broadcom's wl (ADR 0068 decision 3, ADR 0069): its packages wait for
+# ---- Broadcom's wl (ADR 0068 decision 3, ADR 0073): its packages wait for
 # a network like any row; a module that does not build is said, never
 # retried here, and the notice says it once
 wl_record() {
