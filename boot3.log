@@ -1,0 +1,13 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0009 "Simurvan" from HD(1,GPT,B150FA0D-C0EB-47AF-85B1-855971A891A7,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0009 "Simurvan" from HD(1,GPT,B150FA0D-C0EB-47AF-85B1-855971A891A7,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: PASS the boot screen let go: plymouth-quit.service succeeded in 67 ms, 6232 ms after the kernel started
+E2E: boot 3: after the power cut
+E2E: PASS K Limine booted the previous kernel's slot
+E2E: PASS K the boot service undid the update
+E2E: PASS K packages as before the cut
+E2E: PASS state: the parameter I brought is in the running kernel (slot entry too); every fact holds
+E2E: PASS K the normal initramfs is back
+E2E: PASS K pacman's stale lock is gone
+E2E: PASS K update I's untried kernel files wait for their trial again, the slot stays the default
+E2E: PASS K doctor: no unfinished update
+E2E: E2E-STAGE-DONE 3
