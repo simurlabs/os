@@ -104,6 +104,21 @@ silences failures (`loglevel=0`, `systemd.show_status=false`).
 - The theme's files are about 105 KB more than the name's; Plymouth's package
   no longer runs rsvg-convert on Arch's logo.
 - The live initramfs has no GPU driver (ADR 0035): its Plymouth is told to
+  draw on simpledrm at once (`UseSimpledrm=1` in the live
+  `plymouthd.conf`), or it waits its 8 s `DeviceTimeout` and the bird only
+  shows after switch-root, briefly on a quick boot (2026-12-09, ISO E2E run
+  48151762909).
+- Not shown in a VM is how the theme looks on real hardware's firmware
+  framebuffers; the ISO E2E's boot frames are taken in QEMU only.
+
+## Amendment (2026-12-09): the Simurgh from first light to the installer at every size
+
+The boot frames of the ISO E2E (artifact 16222437395) showed the live
+ISO's screen still left the Simurgh: flat night, a black frame, flat night
+again. What was found and changed, in place of the consequence above that
+set `UseSimpledrm=1`:
+
+- The live initramfs has no GPU driver (ADR 0035): its Plymouth is told to
   draw on simpledrm at once and at any size (`UseSimpledrm=2` in the live
   `plymouthd.conf`). Without it Plymouth waits its 8 s `DeviceTimeout` and
   the bird only shows after switch-root, briefly on a quick boot
@@ -150,5 +165,3 @@ silences failures (`loglevel=0`, `systemd.show_status=false`).
   than 10 s after power-on, when any frame after it is black, or when
   anything but the Simurgh shows before the installer's first frame other
   than the handover's own night (1.5 s at most).
-- Not shown in a VM is how the theme looks on real hardware's firmware
-  framebuffers; the ISO E2E's boot frames are taken in QEMU only.
