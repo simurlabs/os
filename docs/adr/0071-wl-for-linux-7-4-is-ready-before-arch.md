@@ -2,7 +2,7 @@
 
 - Status: accepted (2026-12-08, Saman: "prepare the Broadcom wl line for Linux 7.4, with a build test in CI; nothing must break") for decisions 1, 3 and 4; decision 2 (giving it to machines) waits for Saman
 - Date: 2026-12-08
-- Builds on: [0068](0068-every-machine-gets-its-hardwares-workaround.md) decision 3 (Broadcom `wl` through DKMS), [0069](0069-a-kernel-whose-wl-does-not-build-waits-alone.md) (a kernel whose `wl` does not build waits alone), [0043](0043-simurvan-nonfree.md) (what is not free software is published only to `[simurvan-nonfree]`)
+- Builds on: [0068](0068-every-machine-gets-its-hardwares-workaround.md) decision 3 (Broadcom `wl` through DKMS), [0073](0073-a-kernel-whose-wl-does-not-build-waits-alone.md) (a kernel whose `wl` does not build waits alone), [0043](0043-simurvan-nonfree.md) (what is not free software is published only to `[simurvan-nonfree]`)
 
 ## Context
 
@@ -27,7 +27,7 @@ closes #1155588). The hunks of Debian's file and Joan's are the same; only
 Debian's `amd64/` path prefix differs. Arch's package (still -50, no open
 merge request on 2026-12-08) does not have it yet.
 
-Without anything here, ADR 0069 already keeps a `wl` machine's Wi-Fi when
+Without anything here, ADR 0073 already keeps a `wl` machine's Wi-Fi when
 7.4 reaches the snapshot: the upgrade is made again with `linux` and
 `linux-headers` held back, and the machine keeps the 7.3 kernel whose `wl`
 works, until a later upgrade's `wl` builds. That is the safety net; this
@@ -78,7 +78,7 @@ ADR is about not needing it for long.
    moves under it. Moving it to a later rc, or to 7.4, is a one-line change
    by hand.
 
-4. **ADR 0069's hold-back is unchanged** and stays the safety net: if
+4. **ADR 0073's hold-back is unchanged** and stays the safety net: if
    Simurvan's package is ever given and a later kernel breaks it too, the
    kernel waits alone as before.
 
@@ -92,7 +92,7 @@ How should `wl` machines get a `wl` that builds on 7.4?
   then on, the nonfree job's check grows a second kind of package, and
   machines read `[simurvan-nonfree]` that did not before.
 - **B. Keep it ready, publish only if needed** (recommended): nothing
-  changes for machines now; ADR 0069 holds 7.4 back on `wl` machines if
+  changes for machines now; ADR 0073 holds 7.4 back on `wl` machines if
   7.4 reaches the snapshot before Arch's fix; this workflow says the day
   Arch's package builds on 7.4 (its job turns red with that message), and
   if Arch is still without it when the snapshot takes 7.4, A is done then,
