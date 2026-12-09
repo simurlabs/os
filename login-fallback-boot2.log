@@ -1,0 +1,11 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,8423BD68-0E16-441B-A740-5FE8B075D836,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,8423BD68-0E16-441B-A740-5FE8B075D836,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\P+q6E616D65\E2E: login-fallback, stage 2; GPU: bochs-drm 0x1234:0x1111
+E2E: PASS the greeter hung: the text login took tty1
+E2E: PASS the watch says so: the login screen did not come up within 30 s (GPU: bochs-drm 0x1234:0x1111); the text login takes tty1
+E2E: PASS the text login came 35 s after greetd started (deadline 30 s)
+E2E: PASS greetd was stopped for it
+E2E: PASS no greeter left on the display
+E2E: PASS the screen says why and how to report it
+E2E: E2E-SHOT text-login-watch
+E2E: E2E-RESULT PASS
