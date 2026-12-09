@@ -1600,6 +1600,9 @@ pub fn run(reboot: bool) -> Result<(), String> {
             default_hook(info);
         }
     }));
+    // The live ISO's Simurgh has shown while the machine was read; it goes
+    // now, right before the first frame (ADR 0070).
+    hand_over_boot_screen(&m);
     // Without the palette the installer still works, in the terminal's
     // own colours; the log says why.
     if let Err(why) = theme::set_palette(true, std::env::var("TERM").ok().as_deref()) {
@@ -2004,6 +2007,21 @@ fn install_finished(app: &mut App, log: &mut InstallLog, (outcome, closed): Fini
     app.outcome = Some(outcome);
     app.closed = closed;
     app.screen = Screen::Done;
+}
+
+/// The live ISO's boot screen (iso/profile/airootfs/usr/local/lib/simurvan/
+/// boot-screen, ADR 0070): Plymouth is not quit when the boot ends, so the
+/// Simurgh shows until the installer is about to draw; this paints the
+/// console's night, quits Plymouth and gives the console its framebuffer
+/// and font. Nothing on a system without it (looked for under the
+/// machine's root); a failure leaves the screen as it is (the installer
+/// draws all the same).
+const BOOT_SCREEN: &str = "/usr/local/lib/simurvan/boot-screen";
+
+fn hand_over_boot_screen<E: simurvan_system::Exec>(m: &Machine<E>) {
+    if m.path(BOOT_SCREEN).exists() {
+        let _ = m.exec.output(BOOT_SCREEN, &["handover"]);
+    }
 }
 
 /// Loads `map` on the console now (kbd's `loadkeys`): what is typed next
@@ -3712,6 +3730,28 @@ mod tests {
         fn live(&self, _: &str, _: &[&str]) -> Result<i32, simurvan_system::Error> {
             Ok(0)
         }
+    }
+
+    /// ADR 0070: the installer hands the live ISO's Simurgh over to its
+    /// first frame through the boot screen's script, and only where that
+    /// script is (an installed system or a plain Arch has none).
+    #[test]
+    fn the_boot_screen_is_handed_over_only_where_the_live_iso_has_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Rx(std::cell::RefCell::new(Vec::new())),
+        };
+        hand_over_boot_screen(&m);
+        assert!(m.exec.0.borrow().is_empty(), "{:?}", m.exec.0.borrow());
+        let script = t.path().join(BOOT_SCREEN.trim_start_matches('/'));
+        std::fs::create_dir_all(script.parent().expect("a parent")).expect("dirs");
+        std::fs::write(&script, "#!/bin/sh\n").expect("script");
+        hand_over_boot_screen(&m);
+        assert_eq!(
+            *m.exec.0.borrow(),
+            ["/usr/local/lib/simurvan/boot-screen handover"]
+        );
     }
 
     #[test]

@@ -27,11 +27,16 @@ SHEEN = 4.8;
 MOTE_LIFE = 4;
 BREATH = 4;
 
-# The animation runs on Plymouth's clock (the seconds its progress callback
-# is given), not on counted frames: a slow machine draws fewer frames, and
-# the bird must still rise in RISE seconds. Until the clock is first heard,
-# frames count at the script plugin's 50 a second.
-FPS = 50;
+# Frames come 60 times a second. The animation runs on Plymouth's clock
+# (the seconds its progress callback is given, 30 times a second), not on
+# counted frames: a slow machine draws fewer frames, and the bird must
+# still rise in RISE seconds. Each frame steps the time by a frame, held to
+# the clock: never behind it (a late frame catches up), never more than a
+# few hundredths ahead (the clock comes half as often as frames), so the
+# motion is even at the full frame rate. Until the clock is first heard,
+# frames count alone.
+FPS = 60;
+Plymouth.SetRefreshRate(FPS);
 clock = -1;
 clock_start = -1;
 t = 0;
@@ -40,6 +45,39 @@ t = 0;
 # slices at falling opacity: the rising light's front, and the sheen's.
 SLICES = 6;
 MOTES = 7;
+
+# The Simurgh as drawn from its SVG (make-boot-art.py) at the height it
+# has on each common screen (0.34 of the screen's height, rounded down):
+# such a screen shows it at exactly its own pixels, any other shrinks the
+# next larger one by a few. simurgh.png (720 pixels) is the largest, for
+# taller screens, and sets the bird's proportions.
+BIRD_SHARE = 0.34;
+LADDER_N = 20;
+LADDER[0] = 163; LADDER[1] = 204; LADDER[2] = 244; LADDER[3] = 261;
+LADDER[4] = 272; LADDER[5] = 293; LADDER[6] = 306; LADDER[7] = 326;
+LADDER[8] = 348; LADDER[9] = 357; LADDER[10] = 367; LADDER[11] = 408;
+LADDER[12] = 435; LADDER[13] = 489; LADDER[14] = 544; LADDER[15] = 612;
+LADDER[16] = 680; LADDER[17] = 734; LADDER[18] = 816; LADDER[19] = 979;
+SAFFRON_FILE[0] = "simurgh-163.png"; GILT_FILE[0] = "gilt-163.png";
+SAFFRON_FILE[1] = "simurgh-204.png"; GILT_FILE[1] = "gilt-204.png";
+SAFFRON_FILE[2] = "simurgh-244.png"; GILT_FILE[2] = "gilt-244.png";
+SAFFRON_FILE[3] = "simurgh-261.png"; GILT_FILE[3] = "gilt-261.png";
+SAFFRON_FILE[4] = "simurgh-272.png"; GILT_FILE[4] = "gilt-272.png";
+SAFFRON_FILE[5] = "simurgh-293.png"; GILT_FILE[5] = "gilt-293.png";
+SAFFRON_FILE[6] = "simurgh-306.png"; GILT_FILE[6] = "gilt-306.png";
+SAFFRON_FILE[7] = "simurgh-326.png"; GILT_FILE[7] = "gilt-326.png";
+SAFFRON_FILE[8] = "simurgh-348.png"; GILT_FILE[8] = "gilt-348.png";
+SAFFRON_FILE[9] = "simurgh-357.png"; GILT_FILE[9] = "gilt-357.png";
+SAFFRON_FILE[10] = "simurgh-367.png"; GILT_FILE[10] = "gilt-367.png";
+SAFFRON_FILE[11] = "simurgh-408.png"; GILT_FILE[11] = "gilt-408.png";
+SAFFRON_FILE[12] = "simurgh-435.png"; GILT_FILE[12] = "gilt-435.png";
+SAFFRON_FILE[13] = "simurgh-489.png"; GILT_FILE[13] = "gilt-489.png";
+SAFFRON_FILE[14] = "simurgh-544.png"; GILT_FILE[14] = "gilt-544.png";
+SAFFRON_FILE[15] = "simurgh-612.png"; GILT_FILE[15] = "gilt-612.png";
+SAFFRON_FILE[16] = "simurgh-680.png"; GILT_FILE[16] = "gilt-680.png";
+SAFFRON_FILE[17] = "simurgh-734.png"; GILT_FILE[17] = "gilt-734.png";
+SAFFRON_FILE[18] = "simurgh-816.png"; GILT_FILE[18] = "gilt-816.png";
+SAFFRON_FILE[19] = "simurgh-979.png"; GILT_FILE[19] = "gilt-979.png";
 
 source = Image("simurgh.png");
 gilt_source = Image("gilt.png");
@@ -89,13 +127,33 @@ fun layout() {
     screen_y = Window.GetY();
     screen_w = Window.GetWidth();
     screen_h = Window.GetHeight();
-    scale = Math.Min(screen_h * 0.34 / source.GetHeight(), screen_w * 0.5 / source.GetWidth());
-    bird_w = Math.Int(Math.Max(1, source.GetWidth() * scale));
-    bird_h = Math.Int(Math.Max(1, source.GetHeight() * scale));
+    bird_h = Math.Int(Math.Max(1, Math.Min(screen_h * BIRD_SHARE, screen_w * 0.5 * source.GetHeight() / source.GetWidth())));
+    local.pick = -1;
+    for (i = 0; i < LADDER_N; i++) {
+        if (local.pick < 0 && LADDER[i] >= bird_h) {
+            local.pick = i;
+        }
+    }
+    if (local.pick < 0) {
+        local.art = source;
+        local.art_gilt = gilt_source;
+    } else {
+        local.art = Image(SAFFRON_FILE[local.pick]);
+        local.art_gilt = Image(GILT_FILE[local.pick]);
+    }
+    if (local.art.GetHeight() == bird_h) {
+        # This screen's own size: the pixels as drawn from the SVG.
+        bird_w = local.art.GetWidth();
+        saffron = local.art;
+        gilt = local.art_gilt;
+    } else {
+        bird_w = Math.Int(Math.Max(1, local.art.GetWidth() * bird_h / local.art.GetHeight()));
+        saffron = local.art.Scale(bird_w, bird_h);
+        gilt = local.art_gilt.Scale(bird_w, bird_h);
+    }
+    scale = bird_h / source.GetHeight();
     bird_x = Math.Int(screen_x + screen_w / 2 - bird_w / 2);
     bird_y = Math.Int(screen_y + screen_h / 2 - bird_h / 2 - screen_h * 0.03);
-    saffron = source.Scale(bird_w, bird_h);
-    gilt = gilt_source.Scale(bird_w, bird_h);
     # The halo's image is a quarter of the bird's scale with 48 pixels of
     # blur room on each side (make-boot-art.py, HALO_SCALE).
     halo.SetImage(halo_source.Scale(Math.Int(halo_source.GetWidth() * 4 * scale), Math.Int(halo_source.GetHeight() * 4 * scale)));
@@ -135,10 +193,16 @@ fun columns(sprite, image, from, to, z, opacity) {
     sprite.SetOpacity(opacity);
 }
 
+# Eased from 0 to 1 with no jolt at either end (smootherstep: its speed
+# and its acceleration are both zero there).
+fun ease(x) {
+    local.r = Math.Min(1, Math.Max(0, x));
+    return local.r * local.r * local.r * (local.r * (local.r * 6 - 15) + 10);
+}
+
 # How far the rise has gone at time t, 0 to 1, eased.
 fun risen_at(t) {
-    local.r = Math.Min(1, Math.Max(0, (t - DARK) / RISE));
-    return local.r * local.r * (3 - 2 * local.r);
+    return ease((t - DARK) / RISE);
 }
 
 # The lit part, its feathered front and the gilt behind it. The solid part
@@ -179,7 +243,7 @@ fun shine(t) {
 fun sweep(phase) {
     local.phase = phase;
     local.width = SLICES * slice_w * 2;
-    local.x = -local.width + local.phase * 1.6 * (bird_w + local.width);
+    local.x = -local.width + ease(local.phase * 1.6) * (bird_w + 2 * local.width);
     for (i = 0; i < SLICES; i++) {
         local.peak = 1 - Math.Abs(i - (SLICES - 1) / 2) / (SLICES / 2);
         columns(sheen[i], gilt, local.x + i * 2 * slice_w, local.x + (i + 1) * 2 * slice_w, 4, local.peak * 0.55);
@@ -214,13 +278,13 @@ fun refresh_callback() {
     if (quitting) {
         return;
     }
-    if (clock < 0) {
-        t = t + 1 / FPS;
-    } else {
+    t = t + 1 / FPS;
+    if (clock >= 0) {
         if (clock_start < 0) {
             clock_start = clock - t;
         }
-        t = Math.Max(t, clock - clock_start);
+        local.c = clock - clock_start;
+        t = Math.Min(Math.Max(t, local.c), local.c + 0.05);
     }
     fit();
     local.r = risen_at(t);

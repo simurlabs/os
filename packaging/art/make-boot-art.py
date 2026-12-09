@@ -110,6 +110,17 @@ BIRD_H = 720
 # all blur, so it loses nothing, and it stays a few kilobytes.
 HALO_SCALE = 4
 
+# The Simurgh is also drawn at the height the script gives it on each common
+# screen (simurvan.script, `ladder`): a third of the screen's height, 0.34
+# of it, rounded down as Plymouth's Math.Int does. A screen of one of these
+# heights shows the bird rendered from the SVG at exactly its own pixels,
+# never a bitmap resampled at boot (Plymouth's scaler is bilinear: shrunk a
+# third, the 720-pixel bird came out jagged; grown, soft). Any other screen
+# shrinks the next larger one by a few pixels. With DeviceScale=1 on the
+# live ISO a HiDPI screen is laid out in its own pixels too.
+SCREEN_HEIGHTS = (480, 600, 720, 768, 800, 864, 900, 960, 1024, 1050, 1080,
+                  1200, 1280, 1440, 1600, 1800, 2000, 2160, 2400, 2880)
+BIRD_SHARE = 0.34
 
 def simurgh_svg(svg: Path, colour) -> str:
     """The bird alone (no plate) in one colour as an SVG of its own, its
@@ -189,7 +200,7 @@ def simurgh(svg: Path, colour, height: int) -> Image.Image:
     # itself, not the canvas around it, is `height` tall.
     probe = draw(1024)
     box = probe.getbbox()
-    whole = draw(round(1024 * height / (box[3] - box[1])))
+    whole = draw(round(1024 * (height + nudge) / (box[3] - box[1])))
     return whole.crop(whole.getbbox())
 
 
@@ -206,20 +217,32 @@ def plymouth(svg: Path, out: Path) -> dict:
         sys.exit("the saffron and gilt Simurgh differ in size; the script's crops would not line up")
     saffron.save(out / "simurgh.png", optimize=True)
     gilt.save(out / "gilt.png", optimize=True)
+    for h in ladder():
+        s_h = exact_height(svg, SAFFRON, h)
+        g_h = exact_height(svg, GILT, h)
+        if s_h.size != g_h.size:
+            sys.exit(f"the saffron and gilt Simurgh {h} pixels tall differ in size")
+        one_colour(s_h, SAFFRON).save(out / f"simurgh-{h}.png", optimize=True)
+        one_colour(g_h, GILT).save(out / f"gilt-{h}.png", optimize=True)
     # The halo: the bird's own outline, blurred far, on a canvas with room
-    # for the blur, at a quarter size.
+    # for the blur, at a quarter size. Its alpha is dimmed through an
+    # ordered dither (a fixed pattern, the same bytes every run) rather
+    # than truncated: the glow falls off over hundreds of pixels on a dark
+    # night, where truncation leaves visible rings.
     small = saffron.resize((saffron.width // HALO_SCALE, saffron.height // HALO_SCALE), Image.LANCZOS)
     pad = 48
     alpha = Image.new("L", (small.width + 2 * pad, small.height + 2 * pad), 0)
     alpha.paste(small.getchannel("A"), (pad, pad))
-    alpha = alpha.filter(ImageFilter.GaussianBlur(16)).point(lambda v: v * 3 // 5)
+    blurred = alpha.filter(ImageFilter.GaussianBlur(16))
     halo = Image.new("RGBA", alpha.size, SAFFRON + (0,))
-    halo.putalpha(alpha)
+    halo.putalpha(dithered(blurred, 0.6))
     halo.save(out / "halo.png", optimize=True)
-    mote = Image.new("L", (16, 16), 0)
-    ImageDraw.Draw(mote).ellipse((5, 5, 10, 10), fill=255)
+    # A mote of light, drawn large and soft so the script only ever shrinks
+    # it.
+    mote = Image.new("L", (48, 48), 0)
+    ImageDraw.Draw(mote).ellipse((15, 15, 32, 32), fill=255)
     mote_img = Image.new("RGBA", mote.size, GILT + (0,))
-    mote_img.putalpha(mote.filter(ImageFilter.GaussianBlur(2)))
+    mote_img.putalpha(mote.filter(ImageFilter.GaussianBlur(6)))
     mote_img.save(out / "mote.png", optimize=True)
     for name, img in field_art().items():
         if name in PLYMOUTH_FIELD:

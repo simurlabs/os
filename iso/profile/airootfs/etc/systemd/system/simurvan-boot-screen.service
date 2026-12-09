@@ -1,0 +1,16 @@
+# The live ISO's boot screen stays until the installer's first frame (ADR
+# 0070): the installer hands it over (/usr/local/lib/simurvan/boot-screen
+# handover). This only makes sure the console gets the screen back if
+# nothing does within two minutes (autologin turned off, a key pressed on
+# another console). Enabled by iso/build.sh.
+[Unit]
+Description=Simurvan: the boot screen until the installer's first frame
+Documentation=https://github.com/simurlabs/os/blob/main/docs/adr/0070-only-the-simurgh-from-power-on-to-the-installer.md
+ConditionKernelCommandLine=splash
+
+[Service]
+Type=exec
+ExecStart=/usr/local/lib/simurvan/boot-screen watch
+
+[Install]
+WantedBy=multi-user.target

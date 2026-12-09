@@ -28,11 +28,20 @@ theme=/usr/share/plymouth/themes/simurvan
     exit 1
 }
 mkdir -p /etc/plymouth
-# UseSimpledrm=1: the live initramfs has no GPU driver (ADR 0035), so the
+# UseSimpledrm=2: the live initramfs has no GPU driver (ADR 0035), so the
 # boot screen can only draw on the firmware's framebuffer through
-# simpledrm, and Plymouth ignores a simpledrm device until its
-# DeviceTimeout (8 s) has passed (ply-device-manager.c). Without it the
-# Simurgh first showed after the root's GPU driver loaded, about a second
-# before the installer took tty1 on a quick boot (ISO E2E run 48151762909).
+# simpledrm. Plymouth ignores a simpledrm device until its DeviceTimeout
+# (8 s) has passed (ply-device-manager.c, verify_drm_device) unless
+# UseSimpledrm is 1 or more; and even then its DRM renderer skips one at
+# 640x480, 800x600 or 1024x768 (renderers/drm/plugin.c,
+# check_simpledrm_resolution, "better to wait for the native driver")
+# unless it is opened with force, which 2 sets (FORCE_OPEN, as nomodeset
+# does). With 1 the Simurgh rose at 6 s at 1920x1080 but not before 12 s at
+# 1024x768, after 7 s of flat night (ISO E2E boot frames, artifact
+# 16222437395); before, it first showed after switch-root, about a second
+# before the installer (run 48151762909).
+# DeviceScale=1: the theme lays itself out in the screen's own pixels and
+# draws the Simurgh rendered at that size (make-boot-art.py), so a HiDPI
+# screen gets every pixel of it, not a half-size bird scaled up by two.
 # The mkinitcpio plymouth hook copies this file into the initramfs.
-printf '[Daemon]\nTheme=simurvan\nShowDelay=0\nUseSimpledrm=1\n' >/etc/plymouth/plymouthd.conf
+printf '[Daemon]\nTheme=simurvan\nShowDelay=0\nUseSimpledrm=2\nDeviceScale=1\n' >/etc/plymouth/plymouthd.conf

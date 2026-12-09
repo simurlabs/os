@@ -1,0 +1,98 @@
+#!/bin/bash
+# The live ISO's boot screen stays until the installer's first frame (ADR
+# 0070): Plymouth is not quit at the end of the boot (plymouth-quit.service
+# and plymouth-quit-wait.service are skipped on a splash boot,
+# simurvan-installer.conf), so the Simurgh keeps rising and breathing while
+# getty logs root in and the installer reads the machine, and goes only
+# when the installer is about to draw. Before, Plymouth quit as soon as the
+# boot ended and the screen was the console's flat night for about five
+# seconds before the installer (ISO E2E boot frames: night from 13 to 18 s).
+#
+#   boot-screen handover   the installer is about to draw (simurvan-installer,
+#                          simurvan-install, ~/.zlogin): paint the console's
+#                          night, quit Plymouth, give the console its
+#                          framebuffer and its font. Safe to run again.
+#   boot-screen watch      simurvan-boot-screen.service: if nothing hands the
+#                          screen over within SIMURVAN_BOOT_SCREEN_LIMIT
+#                          seconds (120), hand it over anyway.
+#
+# Never fails: every error ends it with 0, the screen as it is.
+# SIMURVAN_PLYMOUTH, SIMURVAN_NIGHT, SIMURVAN_FONT, SIMURVAN_SYS and
+# SIMURVAN_TTY replace plymouth, console-night, console-font, /sys and
+# /dev/tty1 (tests).
+set -u
+PLYMOUTH=${SIMURVAN_PLYMOUTH:-plymouth}
+NIGHT=${SIMURVAN_NIGHT:-/usr/share/simurvan/bin/console-night}
+FONT=${SIMURVAN_FONT:-/usr/share/simurvan/bin/console-font}
+SYS=${SIMURVAN_SYS:-/sys}
+TTY=${SIMURVAN_TTY:-/dev/tty1}
+LIMIT=${SIMURVAN_BOOT_SCREEN_LIMIT:-120}
+
+showing() { "$PLYMOUTH" --ping >/dev/null 2>&1; }
+
+# fbcon is bound to a framebuffer (the live main entries leave its take-over
+# deferred, without fbcon=nodefer: see handover).
+fbcon_bound() {
+    local v
+    for v in "$SYS"/class/vtconsole/vtcon*; do
+        [[ -r $v/name && -r $v/bind ]] || continue
+        grep -q 'frame buffer' "$v/name" 2>/dev/null && [[ $(cat "$v/bind" 2>/dev/null) == 1 ]] && return 0
+    done
+    return 1
+}
+
+handover() {
+    if showing; then
+        # The console's framebuffer (the GPU driver's, or simpledrm's) is
+        # painted the night first: when Plymouth lets go, the kernel shows
+        # it as it is (ADR 0040 decision 6), so the frame after the
+        # Simurgh is the night, never black.
+        "$NIGHT" >/dev/null 2>&1 || true
+        "$PLYMOUTH" quit >/dev/null 2>&1 || true
+        local i
+        for ((i = 0; i < 50; i++)); do
+            showing || break
+            sleep 0.05
+        done
+    fi
+    # The main entries defer fbcon's take-over (no fbcon=nodefer, ADR
+    # 0070): while the Simurgh shows, the console is bound to no
+    # framebuffer, so the GPU driver replacing the firmware's framebuffer
+    # mode-sets nothing until Plymouth draws on the driver's card (before,
+    # fbcon's first mode set on the new, empty framebuffer was a black
+    # frame). The first text the console shows binds it; one space and a
+    # carriage return on tty1 do that now, before the installer draws.
+    if ! fbcon_bound && [[ -w $TTY ]]; then
+        printf ' \r' >"$TTY" 2>/dev/null || true
+        local j
+        for ((j = 0; j < 40; j++)); do
+            fbcon_bound && break
+            sleep 0.05
+        done
+    fi
+    # The font sized for this screen (the installer's glyphs): the kernel
+    # refuses every font while Plymouth holds the console in graphics mode
+    # or no framebuffer is bound, so it is set now, after both.
+    [[ -x $FONT ]] && "$FONT" >/dev/null 2>&1
+    return 0
+}
+
+watch() {
+    local start=$SECONDS
+    while showing; do
+        if ((SECONDS - start >= LIMIT)); then
+            echo "boot-screen: nothing took the screen within $LIMIT s; handing it to the console" >&2
+            handover
+            return 0
+        fi
+        sleep 1
+    done
+    return 0
+}
+
+case ${1:-} in
+    handover) handover ;;
+    watch) watch ;;
+    *) echo "usage: boot-screen handover|watch" >&2 ;;
+esac
+exit 0
