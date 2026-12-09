@@ -111,7 +111,8 @@ check "Super with two keys or an unknown key types nothing" test "$(keys '{super
 # screen: LINE is written to LOG once the screen before it was shown, as
 # the guest says it. A SEQ without one gets the guest's ready line after
 # its last screen. It hangs up after the first PNG screendump that comes
-# once every line was written and every screen shown.
+# once every line was written and every screen shown, or at an item @QUIT
+# (the VM powered off while only the watch's PPM screens are asked for).
 # check_handoff.py judges what was seen.
 cat >"$work/screens.py" <<'PY'
 import json
@@ -174,6 +175,8 @@ for line in stream:
             with open(args["filename"], "wb") as picture:
                 picture.write(screen(kind))
             pos += 1
+            if pos < len(seq) and seq[pos] == "@QUIT":
+                end = True
             while pos < len(seq) and seq[pos].startswith("@"):
                 with open(log, "a") as l:
                     l.write("E2E: PASS ...\n" + seq[pos][1:] + "\n")
@@ -295,6 +298,75 @@ w.tsv.close()
 marks = {l[2:].rsplit(" at ", 1)[0]: float(l.rsplit(" at ", 1)[1]) for l in open(tsv) if l.startswith("# ")}
 sys.exit(0 if marks["watch limit, E2E-DESKTOP-SHOWN not seen"] - marks["E2E-GREETER-READY"] >= 0.3 else 1)
 PY
+
+# ADR 0070's boot from power-on to the installer
+# (tests/e2e/bootframes-x86_64.sh): the watch with no serial log, ended by
+# QEMU going away, every screen taken as PPM. QEMU writes a PNG screendump
+# in its main thread with the big lock held, so ten PNGs a second at
+# 2560x1600 slowed the very boot they watched (run 48280607667: the
+# firmware's screen held until 7.3, 9.1 and 12 s at the three sizes). The
+# boot watch asks for one PNG, at the start, and is judged on the screens'
+# own times (check_handoff.py --boot).
+bootwatch() { # bootwatch SEQ [FIRST_LIGHT [HANDOVER]]: the boot watch as bootframes-x86_64.sh runs it; then its verdict
+    local seq=$1
+    shift
+    rm -rf -- "$work/shots" "$work/qmp.sock" "$work/boot.tsv"
+    python3 "$work/screens.py" "$work/qmp.sock" "$seq,@QUIT" /dev/null &
+    monitor_pid=$!
+    QMP_WATCH=$work/boot.tsv QMP_WATCH_EVERY=0.02 timeout 30 python3 "$SHOTS" "$work/qmp.sock" "$work/shots" boot 86400 /dev/null
+    kill "$monitor_pid" 2>/dev/null
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    python3 "$ROOT/tests/e2e/check_handoff.py" --boot "$work/boot.tsv" "$@" >"$work/verdict"
+}
+BF=$ROOT/tests/e2e/bootframes-x86_64.sh
+# The script's own lines, $ and all.
+# shellcheck disable=SC2016
+{
+    check "bootframes-x86_64.sh takes its screens through the watch (PPM)" \
+        grep -qF 'QMP_WATCH="$shots/boot.tsv" QMP_WATCH_EVERY="$EVERY"' "$BF"
+    check "with one PNG screendump, at the start" grep -qF '"$sock" "$shots" boot 86400 /dev/null &' "$BF"
+    check "and judges them with check_handoff.py --boot" grep -qF 'check_handoff.py" --boot "$1" "$FIRST_LIGHT" "$HANDOVER"' "$BF"
+    check "the watch asks QEMU for PPM" grep -qF '"execute": "screendump", "arguments": {"filename": self.tmp, "format": "ppm"}' "$ROOT/tests/e2e/check_handoff.py"
+}
+
+bootwatch black,black,night,splash,splash,splash,splash,night,rising,rising
+check "the Simurgh from first light to the installer: passes" test $? -eq 0
+check "every screen is in the TSV, with its time" test "$(grep -cP '^[0-9.]+\t' "$work/boot.tsv")" -ge 10
+check "one PNG screendump, the first screen" test "$(find "$work/shots" -name 'boot-[0-9]*.png' | wc -l)" -eq 1
+check "the verdict says when the installer came" grep -q 'the installer at [0-9.]* s after [0-9.]* s of night' "$work/verdict"
+
+bootwatch black,black,night,splash,splash,splash,night,rising 0.01
+check "the Simurgh later than the first-light limit fails" test $? -eq 1
+check "and says when it came" grep -q '^the Simurgh first showed at [0-9.]* s, later than 0.01 s' "$work/verdict"
+
+bootwatch black,splash,splash,splash,black,splash,splash,night,rising
+check "a black frame under the Simurgh fails" test $? -eq 1
+check "and names its PNG" grep -q '^black after the boot screen at [0-9.]* s, boot-handoff-[0-9.]*s-black.png' "$work/verdict"
+
+# Run 48280607667 at 2560x1600, as the watch takes it: the GPU driver's
+# first mode set left a mostly black, torn frame ("dark") between Simurgh
+# frames at 23 s, long before the installer.
+python3 - "$ROOT/tests/e2e" >"$work/verdict" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from check_handoff import judge_boot
+rows = [(0.0, "black"), (5.0, "night")] + [(5.5 + i * 0.1, "splash") for i in range(176)]
+rows += [(23.1, "dark")] + [(23.2 + i * 0.1, "splash") for i in range(148)]
+rows += [(38.0, "night"), (38.3, "dark")]
+ok, what = judge_boot(rows, 10, 1.5)
+print(what)
+sys.exit(0 if ok else 1)
+PY
+check "a torn frame between Simurgh frames, long before the installer, fails" test $? -eq 1
+check "and says where the Simurgh left the screen" grep -q '^the Simurgh left the screen at 23.10 s (dark), 15.20 s before the installer' "$work/verdict"
+
+printf 'seconds\tkind\tblack\tmean\tpng\n0.0\tblack\t1\t0,0,0\t-\n4.0\tsplash\t0\t0,0,0\t-\n5.0\tsplash\t0\t0,0,0\t-\n5.1\tdark\t0\t0,0,0\t-\n' >"$work/sparse-boot.tsv"
+python3 "$ROOT/tests/e2e/check_handoff.py" --boot "$work/sparse-boot.tsv" >"$work/verdict"
+check "a boot watched a second apart cannot tell" test $? -eq 1
+check "and says so" grep -q '^not watched closely enough to tell (a gap of 1.00 s' "$work/verdict"
+python3 "$ROOT/tests/e2e/check_handoff.py" --boot "$work/nonexistent.tsv" 2>/dev/null
+check "a boot TSV that cannot be read is 2, never a pass" test $? -eq 2
 
 # A TSV of an ADR 0040 watch (to the ready line only): the password was
 # never watched, so it is not held, and the 0040 verdict is as before.
