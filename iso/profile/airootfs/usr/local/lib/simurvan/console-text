@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Gives tty1 back to the text console after `plymouth quit --retain-splash`
-# (boot-screen handover, ADR 0070 amendment of 2026-12-09, "no black frame
-# at the handover"). A retaining Plymouth leaves the console as it held it:
+# Gives tty1 back to the text console and the console's framebuffer back
+# to the screen while Plymouth, deactivated, still runs (boot-screen
+# handover, ADR 0070 amendments of 2026-12-09). Plymouth held the console:
 #
 #   - in graphics mode (KDSETMODE KD_GRAPHICS): the kernel's console draws
 #     nothing, and the installer's frames would not show;
@@ -9,15 +9,18 @@
 #   - its terminal settings raw and locked (TIOCSLCKTRMIOS, every bit), so
 #     neither the installer nor the shell could set its own.
 #
-# Plymouth's own quit without --retain-splash undoes the three
-# (hide_splash and quit_splash, src/main.c), but it also removes the
-# framebuffer it shows, which turns the screen off until the console's is
-# put back: the black frame between the Simurgh and the night. This undoes
-# them, and only them, in the order Plymouth does: settings unlocked and
-# canonical, keyboard on, text mode last; text mode lets fbcon show itself
-# (FB_ACTIVATE_KD_TEXT) over the frame the kernel already shows.
+# This undoes them, and only them, in the order Plymouth's own quit does
+# (hide_splash and quit_splash, src/main.c): settings unlocked and
+# canonical, keyboard on, text mode last; text mode lets a bound fbcon put
+# its framebuffer on the screen (FB_ACTIVATE_KD_TEXT). Then, given FB, the
+# console's framebuffer is set again as it is (FBIOPUT_VSCREENINFO with
+# FB_ACTIVATE_FORCE): with no DRM master (Plymouth deactivated) the kernel
+# puts it on the screen whether fbcon is bound or not (drm_fb_helper_set_par).
+# Each is one blocking commit inside its ioctl, so when this returns the
+# screen shows the console's night-painted framebuffer, and Plymouth's
+# quit removes a framebuffer that is on no screen: no black frame.
 #
-#   console-text [TTY]     TTY defaults to /dev/tty1
+#   console-text [TTY [FB]]     TTY defaults to /dev/tty1; no FB, no step
 #
 # Never fails: every error leaves that step as it was and ends with 0.
 import fcntl
@@ -35,14 +38,44 @@ TIOCSLCKTRMIOS = 0x5457
 # The kernel's struct termios (four flags, c_line, 19 control characters);
 # all zero is "nothing locked", what Plymouth found and puts back.
 UNLOCKED = bytes(36)
+FBIOGET_VSCREENINFO = 0x4600
+FBIOPUT_VSCREENINFO = 0x4601
+# struct fb_var_screeninfo: 160 bytes; its activate field after eight
+# 32-bit fields, four fb_bitfields (12 bytes each) and nonstd.
+FB_VAR_SIZE = 160
+FB_ACTIVATE_OFFSET = 84
+FB_ACTIVATE_FORCE = 128  # with FB_ACTIVATE_NOW, 0
+
+
+def console_on_screen(fb: str) -> None:
+    try:
+        fd = os.open(fb, os.O_RDWR)
+    except OSError:
+        return
+    try:
+        var = bytearray(FB_VAR_SIZE)
+        fcntl.ioctl(fd, FBIOGET_VSCREENINFO, var)
+        var[FB_ACTIVATE_OFFSET:FB_ACTIVATE_OFFSET + 4] = FB_ACTIVATE_FORCE.to_bytes(4, sys.byteorder)
+        fcntl.ioctl(fd, FBIOPUT_VSCREENINFO, var)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def main() -> int:
     tty = sys.argv[1] if len(sys.argv) > 1 else "/dev/tty1"
+    text_console(tty)
+    if len(sys.argv) > 2:
+        console_on_screen(sys.argv[2])
+    return 0
+
+
+def text_console(tty: str) -> None:
     try:
         fd = os.open(tty, os.O_RDWR | os.O_NOCTTY)
     except OSError:
-        return 0
+        return
     try:
         try:
             fcntl.ioctl(fd, TIOCSLCKTRMIOS, UNLOCKED)
@@ -72,7 +105,6 @@ def main() -> int:
             pass
     finally:
         os.close(fd)
-    return 0
 
 
 if __name__ == "__main__":

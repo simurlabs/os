@@ -154,18 +154,25 @@ check "the live system's file permissions make it a program" \
 # boot-screen handover with stand-ins, and a stand-in kernel that keeps what
 # the screen shows (screen: one line per change): Plymouth's frame, the
 # console's framebuffer (all zero until console-night paints it), or
-# nothing when the CRTC is off. Plymouth's plain quit is upstream's: it
-# drops DRM master and puts tty1 in text mode (fbcon, if bound, then puts
-# its framebuffer on the screen, FB_ACTIVATE_KD_TEXT), then removes its
-# framebuffer, which turns the screen off if it is still the one shown
-# (drm_framebuffer_remove), and on exit the kernel puts the console's back
-# (lastclose). Its quit --retain-splash is Simurvan's (CLOSEFB, ADR 0049):
-# its frame stays until the console's replaces it in one step. The
-# handover must show the Simurgh, then the night, and never black,
-# however late fbcon binds: ISO E2E run 48310501062 caught the black frame
-# of a plain quit at 1920x1080.
+# nothing when the CRTC is off; and what debugfs says each plane shows
+# (dri/card0/state: who made the framebuffer on it).
+#
+# The stand-in Plymouth is the live ISO's: Arch's own, upstream's (the live
+# root installs `plymouth` from the snapshot; Simurvan's CLOSEFB build is the
+# installed system's only). deactivate drops DRM master and leaves its frame
+# on the screen. Its plain quit, active, drops master and puts tty1 in text
+# mode (fbcon, if bound, puts its framebuffer on the screen,
+# FB_ACTIVATE_KD_TEXT). Every quit, --retain-splash too, then removes its
+# framebuffers (drmModeRmFB, drm_fb_release at its exit), which turns the
+# screen off if one is still the one shown (drm_framebuffer_remove); then
+# the kernel puts the console's back (lastclose). The console's
+# framebuffer set again through /dev/fb0 (console-text's FB) goes on the
+# screen whenever no DRM master holds it, fbcon bound or not. The handover
+# must show the Simurgh, then the night, and never black, however late
+# fbcon binds: PR #170's ISO E2E runs caught the black frame of a retaining
+# quit at all three sizes, run 48310501062 that of a plain quit at 1920x1080.
 bs=$tmp/bs
-mkdir -p "$bs/sys/class/vtconsole/vtcon0" "$bs/sys/class/vtconsole/vtcon1" "$bs/bin"
+mkdir -p "$bs/sys/class/vtconsole/vtcon0" "$bs/sys/class/vtconsole/vtcon1" "$bs/bin" "$bs/dri/card0"
 echo '(S) dummy device' >"$bs/sys/class/vtconsole/vtcon0/name"
 echo 1 >"$bs/sys/class/vtconsole/vtcon0/bind"
 echo '(M) frame buffer device' >"$bs/sys/class/vtconsole/vtcon1/name"
@@ -180,7 +187,15 @@ shows() {
     esac
 }
 seen() { local now; now=$(shows); [[ $(tail -n1 "$K/screen" 2>/dev/null) == "$now" ]] || echo "$now" >>"$K/screen"; }
-scanout() { echo "$1" >"$K/scanout"; seen; }
+scanout() {
+    echo "$1" >"$K/scanout"
+    case $1 in
+        plymouth) printf 'plane[31]: plane-0\n\tfb=42\n\t\tallocated by = plymouthd\n' ;;
+        fbdev) printf 'plane[31]: plane-0\n\tfb=7\n\t\tallocated by = [fbcon]\n' ;;
+        off) printf 'plane[31]: plane-0\n\tfb=0\n' ;;
+    esac >"$K/dri/card0/state"
+    seen
+}
 SH
 # shellcheck disable=SC2016 # expanded by the stand-ins, not here
 {
@@ -188,15 +203,19 @@ SH
     cat <<'SH'
 case $1 in
     --ping) [[ ! -e $K/quit ]] ;;
+    deactivate)
+        echo "deactivate $(cat "$K/sys/class/vtconsole/vtcon1/bind")" >>"$K/log"
+        rm -f -- "$K/master" ;;
     quit)
-        if [[ ${2:-} == --retain-splash ]]; then
-            echo "quit $(cat "$K/sys/class/vtconsole/vtcon1/bind") retain" >>"$K/log"
-        else
-            echo "quit $(cat "$K/sys/class/vtconsole/vtcon1/bind") plain" >>"$K/log"
+        mode=plain
+        [[ ${2:-} == --retain-splash ]] && mode=retain
+        echo "quit $(cat "$K/sys/class/vtconsole/vtcon1/bind") $mode $(shows)" >>"$K/log"
+        if [[ $mode == plain && -e $K/master ]]; then
             echo text >"$K/kd"
             bound && scanout fbdev
-            [[ $(cat "$K/scanout") == plymouth ]] && scanout off
         fi
+        rm -f -- "$K/master"
+        [[ $(cat "$K/scanout") == plymouth ]] && scanout off
         touch "$K/quit"
         scanout fbdev ;;
 esac
@@ -204,18 +223,38 @@ SH
 } >"$bs/bin/plymouth"
 # shellcheck disable=SC2016 # expanded by the stand-ins, not here
 printf '#!/bin/bash\nK=%q\n. "$K/kernel"\necho night >>"$K/log"\necho night >"$K/fbdev"\nseen\n' "$bs" >"$bs/bin/night"
+# console-text: text mode (a bound fbcon's framebuffer forced on the
+# screen), then, given FB, the console's framebuffer set again (on the
+# screen when no DRM master holds it). With $K/slow the kernel's swap comes
+# a little after the stand-in returns.
 # shellcheck disable=SC2016 # expanded by the stand-ins, not here
-printf '#!/bin/bash\nK=%q\n. "$K/kernel"\necho "text $1" >>"$K/log"\necho text >"$K/kd"\nbound && scanout fbdev\nexit 0\n' "$bs" >"$bs/bin/text"
+{
+    printf '#!/bin/bash\nK=%q\n. "$K/kernel"\n' "$bs"
+    cat <<'SH'
+echo "text $1${2:+ fb}" >>"$K/log"
+echo text >"$K/kd"
+swap() {
+    if bound || [[ -n ${2:-} && ! -e $K/master ]]; then scanout fbdev; fi
+}
+if [[ -e $K/slow ]]; then
+    (sleep 0.1; swap "$@") >/dev/null 2>&1 &
+else
+    swap "$@"
+fi
+exit 0
+SH
+} >"$bs/bin/text"
 # shellcheck disable=SC2016 # expanded by the stand-in, not here
 printf '#!/bin/bash\necho "font $(cat %s/sys/class/vtconsole/vtcon1/bind) utf8=${SYSTEMD_UTF8:-unset}" >>%s/log\n' "$bs" "$bs" >"$bs/bin/font"
 chmod +x "$bs/bin/plymouth" "$bs/bin/night" "$bs/bin/text" "$bs/bin/font"
 boot() {
-    rm -f -- "$bs/log" "$bs/quit" "$bs/screen"
+    rm -f -- "$bs/log" "$bs/quit" "$bs/screen" "$bs/slow"
     echo 0 >"$bs/sys/class/vtconsole/vtcon1/bind"
-    echo plymouth >"$bs/scanout"
     echo zero >"$bs/fbdev"
     echo graphics >"$bs/kd"
-    echo simurgh >"$bs/screen"
+    touch "$bs/master"
+    # shellcheck disable=SC2016 # the stand-in kernel's own variables
+    K=$bs bash -c '. "$K/kernel" && scanout plymouth'
     : >"$bs/tty"
 }
 # The kernel binds fbcon at the first text written to the console, and a
@@ -230,14 +269,14 @@ for _ in $(seq 150); do
 done
 SH
 bs_env=(LC_ALL=C SIMURVAN_PLYMOUTH="$bs/bin/plymouth" SIMURVAN_NIGHT="$bs/bin/night" SIMURVAN_TEXT="$bs/bin/text"
-    SIMURVAN_FONT="$bs/bin/font" SIMURVAN_SYS="$bs/sys" SIMURVAN_TTY="$bs/tty")
+    SIMURVAN_FONT="$bs/bin/font" SIMURVAN_SYS="$bs/sys" SIMURVAN_TTY="$bs/tty" SIMURVAN_FB="$bs/fb" SIMURVAN_DRI="$bs/dri")
 boot
 bash "$bs/binder" "$bs" &
 binder=$!
 check "boot-screen handover runs" env "${bs_env[@]}" bash "$BS" handover
 wait "$binder"
-check "night, the console bound, Plymouth quit retaining its frame, text mode on tty1, then the font in UTF-8" \
-    test "$(paste -sd, "$bs/log")" = "night,quit 1 retain,text $bs/tty,font 1 utf8=1"
+check "night, the console bound, Plymouth deactivated, text mode and the console's framebuffer, Plymouth quit off the screen, then the font in UTF-8" \
+    test "$(paste -sd, "$bs/log")" = "night,deactivate 1,text $bs/tty fb,quit 1 retain night,font 1 utf8=1"
 check "the screen goes from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
 check "and tty1 is in text mode for the installer" test "$(cat "$bs/kd")" = text
 rm -f -- "$bs/log"
@@ -247,8 +286,17 @@ check "and quits nothing" test "$(paste -sd, "$bs/log")" = 'font 1 utf8=1'
 # lets go (the bind's wait runs out). The order may not depend on it.
 boot
 check "a handover with fbcon never bound runs" env "${bs_env[@]}" bash "$BS" handover
-check "Plymouth was quit retaining its frame all the same" grep -qx 'quit 0 retain' "$bs/log"
+check "Plymouth was deactivated and quit off the screen all the same" \
+    test "$(grep -E '^(deactivate|quit)' "$bs/log" | paste -sd,)" = 'deactivate 0,quit 0 retain night'
 check "and the screen still went from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
+# The kernel's swap a little late: the quit waits for it (debugfs), never
+# a fixed sleep, and only as long as it takes.
+boot
+echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"
+touch "$bs/slow"
+check "a handover whose swap comes late runs" env "${bs_env[@]}" bash "$BS" handover
+check "Plymouth is quit only once its frame is off the screen" grep -qx 'quit 1 retain night' "$bs/log"
+check "and the screen went from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
 # The stand-in kernel holds to what the real one does, so the tests above
 # mean what they say: Plymouth's plain quit (the handover's old one) with
 # fbcon not yet bound is a black screen until the console's framebuffer
@@ -261,6 +309,14 @@ boot
 env "${bs_env[@]}" bash -c "\"\$SIMURVAN_PLYMOUTH\" quit --retain-splash" >/dev/null 2>&1
 check "an unpainted console framebuffer is black (console-night first)" \
     test "$(paste -sd, "$bs/screen")" = 'simurgh,black'
+# PR #170's first handover (night, console bound, quit retaining, then text
+# mode) with the live ISO's Plymouth, as its ISO E2E runs saw it: the
+# retaining quit removes the framebuffer on the screen all the same.
+boot
+echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"
+env "${bs_env[@]}" bash -c "\"\$SIMURVAN_NIGHT\"; \"\$SIMURVAN_PLYMOUTH\" quit --retain-splash; \"\$SIMURVAN_TEXT\" \"\$SIMURVAN_TTY\"" >/dev/null 2>&1
+check "the live ISO's Plymouth quit retaining with its frame on the screen is a black frame" \
+    test "$(paste -sd, "$bs/screen")" = 'simurgh,black,night'
 # A plain space binds nothing (the handover's old write): the stand-in
 # kernel holds to that, so the test above means what it says.
 : >"$bs/tty2"
@@ -270,10 +326,20 @@ boot
 echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"
 check "boot-screen watch hands over when nothing has within its limit" \
     env "${bs_env[@]}" SIMURVAN_BOOT_SCREEN_LIMIT=0 bash "$BS" watch
-check "the watch's handover quit Plymouth retaining its frame" grep -qx 'quit 1 retain' "$bs/log"
+check "the watch's handover quit Plymouth off the screen" grep -qx 'quit 1 retain night' "$bs/log"
+check "and deactivated it first" test "$(sed -n 2p "$bs/log")" = 'deactivate 1'
 # shellcheck disable=SC2016 # the script's own text
 check "the handover never quits Plymouth plainly" \
     test "$(grep -E '"\$PLYMOUTH" quit' "$BS" | grep -vc -- 'quit --retain-splash')" = 0
+# shellcheck disable=SC2016 # the script's own text, read by Python
+check "the handover deactivates Plymouth and gives the console the screen before it quits" python3 -c '
+import sys
+h = open(sys.argv[1]).read().split("handover() {", 1)[1]
+d, t, q = (h.index(w) for w in ("\"$PLYMOUTH\" deactivate", "\"$TEXT\" \"$TTY\" \"$FBDEV\"", "\"$PLYMOUTH\" quit"))
+sys.exit(0 if d < t < q else 1)
+' "$BS"
+check "the handover waits for the screen without a fixed sleep longer than a frame" bash -c "
+    ! sed -n '/^handover() {/,/^}/p' '$BS' | grep -nE '^[[:space:]]*sleep (0\.[1-9]|[1-9])'"
 
 # console-text on a pseudo-terminal left raw, as a retaining Plymouth leaves
 # tty1: canonical again, echo on (the VT-only steps fail on a pty and are
@@ -300,8 +366,11 @@ subprocess.run([sys.argv[1], os.ttyname(slave)], check=True, timeout=20)
 sys.exit(0 if not termios.tcgetattr(slave)[3] & termios.ECHO else 1)
 PY
 check "console-text never fails, even without a console" "$CT" "$tmp/no-such-tty"
+check "console-text never fails, even without a framebuffer" "$CT" "$tmp/no-such-tty" "$tmp/no-such-fb"
+check "console-text sets the console's framebuffer again with FB_ACTIVATE_FORCE" bash -c "
+    grep -q 'FBIOPUT_VSCREENINFO = 0x4601' '$CT' && grep -q 'FB_ACTIVATE_FORCE = 128' '$CT' && grep -q 'FB_ACTIVATE_OFFSET = 84' '$CT'"
 check "iso/build.sh refuses a live system that quits the Simurgh plainly or lacks console-text" bash -c "
-    grep -qF \"grep -q 'quit --retain-splash'\" '$ROOT/iso/build.sh' && grep -qF 'usr/local/lib/simurvan/console-text' '$ROOT/iso/build.sh' &&
+    grep -qF \"grep -q 'quit --retain-splash'\" '$ROOT/iso/build.sh' && grep -qF 'no plymouth deactivate first' '$ROOT/iso/build.sh' && grep -qF \"grep -q 'FBIOPUT_VSCREENINFO'\" '$ROOT/iso/build.sh' && grep -qF 'usr/local/lib/simurvan/console-text' '$ROOT/iso/build.sh' &&
     grep -qE '^for pkg in .* python; do' '$ROOT/iso/build.sh'"
 
 # --- no Arch on the live system --------------------------------------------------

@@ -10,17 +10,19 @@
 #
 #   boot-screen handover   the installer is about to draw (simurvan-installer,
 #                          simurvan-install, ~/.zlogin): paint the console's
-#                          night, quit Plymouth retaining its last frame,
-#                          give the console text mode, its framebuffer and
-#                          its font. Safe to run again.
+#                          night, deactivate Plymouth, give the console text
+#                          mode and its framebuffer on the screen, then quit
+#                          Plymouth, and set the console's font. Safe to run
+#                          again.
 #   boot-screen watch      simurvan-boot-screen.service: if nothing hands the
 #                          screen over within SIMURVAN_BOOT_SCREEN_LIMIT
 #                          seconds (120), hand it over anyway.
 #
 # Never fails: every error ends it with 0, the screen as it is.
 # SIMURVAN_PLYMOUTH, SIMURVAN_NIGHT, SIMURVAN_TEXT, SIMURVAN_FONT,
-# SIMURVAN_SYS and SIMURVAN_TTY replace plymouth, console-night,
-# console-text, console-font, /sys and /dev/tty1 (tests).
+# SIMURVAN_SYS, SIMURVAN_TTY, SIMURVAN_FB and SIMURVAN_DRI replace plymouth,
+# console-night, console-text, console-font, /sys, /dev/tty1, /dev/fb0 and
+# /sys/kernel/debug/dri (tests).
 set -u
 PLYMOUTH=${SIMURVAN_PLYMOUTH:-plymouth}
 NIGHT=${SIMURVAN_NIGHT:-/usr/share/simurvan/bin/console-night}
@@ -28,9 +30,24 @@ TEXT=${SIMURVAN_TEXT:-/usr/local/lib/simurvan/console-text}
 FONT=${SIMURVAN_FONT:-/usr/share/simurvan/bin/console-font}
 SYS=${SIMURVAN_SYS:-/sys}
 TTY=${SIMURVAN_TTY:-/dev/tty1}
+FBDEV=${SIMURVAN_FB:-/dev/fb0}
+DRI=${SIMURVAN_DRI:-/sys/kernel/debug/dri}
 LIMIT=${SIMURVAN_BOOT_SCREEN_LIMIT:-120}
 
 showing() { "$PLYMOUTH" --ping >/dev/null 2>&1; }
+
+# Plymouth's framebuffer is still on a screen: the kernel's view of what
+# each plane scans out (debugfs, root only) names the process that made
+# its framebuffer. Without debugfs this cannot be told, and says no: the
+# step it guards is synchronous anyway (see handover).
+plymouth_on_screen() {
+    local s
+    for s in "$DRI"/*/state; do
+        [[ -r $s ]] || continue
+        grep -q 'allocated by = plymouthd$' "$s" 2>/dev/null && return 0
+    done
+    return 1
+}
 
 # fbcon is bound to a framebuffer (the live main entries leave its take-over
 # deferred, without fbcon=nodefer: see handover).
@@ -75,38 +92,53 @@ handover() {
         "$NIGHT" >/dev/null 2>&1 || true
         # The console is bound while Plymouth still holds it in graphics
         # mode: fbcon then sets no mode and draws nothing (fbcon_init sets
-        # the mode only in text mode), and the font below has a
-        # framebuffer to go to.
+        # the mode only in text mode), and it has a framebuffer to show
+        # below.
         bind_console
-        # Quit retaining the last frame, never a plain quit. A plain quit
-        # removes the framebuffer Plymouth shows (drmModeRmFB as its
-        # renderer frees each head, src/plugins/renderers/drm/plugin.c),
-        # and removing the framebuffer on the screen turns the plane and
-        # the CRTC off (drm_framebuffer_remove); the screen is black until
-        # the console's framebuffer is put back with a full mode set, which
-        # on QEMU's standard VGA clears the video memory first (ADR 0070,
-        # note of 2026-12-09). Whether that window was seen depended on a
-        # race (had fbcon's text-mode switch put the console's framebuffer
-        # on the screen before Plymouth removed its own?) and on when a
-        # screen was taken: ISO E2E run 48310501062, 1920x1080, one black
-        # frame at 22.93 s between the Simurgh and the night. Retained,
-        # Simurvan's Plymouth closes its framebuffer instead (CLOSEFB,
-        # ADR 0049, packaging/plymouth): it stays on the screen, the CRTC
-        # never goes off, and when plymouthd exits the kernel swaps in the
-        # console's night-painted framebuffer at the same mode, in one
-        # step. The guarantee rests on no timing: not on when fbcon binds,
-        # nor on when a screen is taken.
-        "$PLYMOUTH" quit --retain-splash >/dev/null 2>&1 || true
+        # The live ISO's Plymouth is Arch's own (the live root installs
+        # `plymouth` from the snapshot's extra; Simurvan's CLOSEFB build,
+        # packaging/plymouth, goes only into the installed system). Its
+        # every quit, --retain-splash or not, ends with plymouthd's
+        # framebuffers removed (drmModeRmFB, or the kernel's drm_fb_release
+        # as it exits), and removing the framebuffer on the screen turns
+        # the plane and the CRTC off (drm_framebuffer_remove): black until
+        # something puts a framebuffer back (ISO E2E runs of PR #170: black
+        # at 21.4, 22.8 and 23.1 s for 0.12 to 0.17 s at the three sizes,
+        # between the Simurgh and the night). So Plymouth's framebuffer
+        # leaves the screen before Plymouth quits, never after:
+        #
+        # 1. deactivate: Plymouth stops drawing, drops DRM master and lets
+        #    tty1 go; its last frame stays on the screen (nothing removes
+        #    it). The client returns once that is done (bounded: a hung
+        #    plymouthd never holds the installer more than 2 s).
+        timeout 2 "$PLYMOUTH" deactivate >/dev/null 2>&1 || true
+        # 2. console-text: tty1's settings unlocked and canonical, keyboard
+        #    on, text mode (fbcon puts its framebuffer back on the screen,
+        #    FB_ACTIVATE_KD_TEXT), then the console's framebuffer set again
+        #    through /dev/fb0 with FB_ACTIVATE_FORCE, which with no DRM
+        #    master puts it on the screen whether fbcon is bound or not
+        #    (drm_fb_helper_set_par). Both are one blocking atomic commit
+        #    inside the ioctl: plane to the night-painted framebuffer, same
+        #    mode, no CRTC off.
+        "$TEXT" "$TTY" "$FBDEV" >/dev/null 2>&1 || true
+        # 3. Until the kernel shows Plymouth's framebuffer no more: polled,
+        #    no fixed sleep, at most 0.25 s (it is already gone after step
+        #    2's ioctl returns; this only holds the quit if it is not).
         local i
         for ((i = 0; i < 50; i++)); do
-            showing || break
-            sleep 0.05
+            plymouth_on_screen || break
+            sleep 0.005
         done
-        # A retaining Plymouth leaves tty1 in graphics mode, its keyboard
-        # off and its settings raw and locked; console-text gives them
-        # back, text mode last, so fbcon shows the installer's frames over
-        # the night already on the screen.
-        "$TEXT" "$TTY" >/dev/null 2>&1 || true
+        # 4. quit: what Plymouth removes now is on no screen. Retained, so
+        #    a deactivated Plymouth skips its details dump onto the console
+        #    (a plain quit of an inactive Plymouth shows the details splash,
+        #    dump_details_and_quit_splash, src/main.c) and leaves tty1 as
+        #    step 2 set it.
+        "$PLYMOUTH" quit --retain-splash >/dev/null 2>&1 || true
+        for ((i = 0; i < 250; i++)); do
+            showing || break
+            sleep 0.01
+        done
     fi
     # The main entries defer fbcon's take-over (no fbcon=nodefer, ADR
     # 0070): while the Simurgh shows, the console is bound to no
