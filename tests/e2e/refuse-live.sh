@@ -44,7 +44,8 @@ secure-boot-on)
 esac
 
 # The guided installer on the screen: its first screen (the medium's
-# verdict) and the hardware report, for the screenshots.
+# verdict, and a stop of the hardware report marked under it: ADR 0084),
+# then Enter (held back there on Secure Boot on), for the screenshots.
 systemctl mask --runtime --now getty@tty2.service autovt@tty2.service >/dev/null 2>&1 || true
 TERM=linux openvt -c 2 -s -- /bin/bash -c \
     'env TERM=linux /usr/local/bin/simurvan-installer 2>/root/tui.err' &
@@ -53,7 +54,7 @@ echo "E2E-SHOT refuse-$scenario-1-welcome"
 sleep 2
 echo "E2E-KEYS {ret}"
 sleep 3
-echo "E2E-SHOT refuse-$scenario-2-machine"
+echo "E2E-SHOT refuse-$scenario-2-enter"
 sleep 2
 echo "E2E-KEYS {ret}"
 sleep 3

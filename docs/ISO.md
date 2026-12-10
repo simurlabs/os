@@ -53,9 +53,11 @@ display **Spice** with **OpenGL**, disk 40 GB, RAM 6 GB.
    (Space) in the first second after the firmware's logo, when Limine
    starts; on BIOS, hold Shift. Leaving the installer gives a
    shell; `simurvan-install` starts it again (try `--dry-run` first).
-2. *This computer* lists what the machine needs (ADR 0025): only a *stop*
-   line (legacy BIOS, Secure Boot on, a failing disk) holds the install
-   back, and it says how to clear it. Pick the virtual disk, set user and password, type the disk path to confirm.
+2. The hardware report (ADR 0025) has no screen of its own (ADR 0084):
+   only a *stop* line holds the install back, marked where it applies
+   (legacy BIOS or Secure Boot on under *Welcome*, a failing disk under
+   it on *Disk*), with how to clear it; a note shows as one line on
+   *Summary*, and the whole report is in the install log. Pick the virtual disk, set user and password, type the disk path to confirm.
 3. When it says Done: power off, remove the ISO (drop `-cdrom ... -boot d`),
    boot again: Simurvan opens at its login screen; log in with the password
    you chose, and the desktop starts with the Chini theme. (Boot menu:
@@ -83,7 +85,7 @@ the installer printed (its last screen names the step that stopped).
 
 - Whole disk or free space next to another system (ADR 0023), with optional
   LUKS2 encryption of the root (ADR 0024). Secure Boot must be off (a *stop*
-  line on *This computer*); the ESP itself is never encrypted.
+  line, marked on *Welcome*); the ESP itself is never encrypted.
 - Installing needs no network: the base system is unpacked from the image
   on the ISO (ADR 0027). An ISO built with `SIMURVAN_ISO_IMAGE=0` downloads
   from the snapshot's servers instead (ADR 0012, 0019).
@@ -325,10 +327,13 @@ The ISO starts `simurvan-install` on tty1. With the system image on the
 medium it goes straight to `simurvan-installer`; only an ISO built without
 the image first checks the network against the snapshot's servers
 (netcheck). `simurvan-installer` is a terminal interface in Rust:
-*Welcome* (checks), *Keyboard*, *This computer* (the hardware report),
-*Disk* (one card per disk with a map of what is on it; the USB stick and
-busy disks are never offered), *How*, *You* (user, computer name), *Time
-zone*, *Summary*, *Installing*, *Done*.
+*Welcome* (checks, and what in the hardware report stops the install),
+*Keyboard*, *Disk* (one card per disk with a map of what is on it; the
+USB stick and busy disks are never offered), *How*, *You* (user, computer
+name), *Time zone*, *Summary*, *Installing*, *Done*. The Simurgh is at
+the top of every screen, gathering from thirty birds as the steps go by;
+on *Done* it takes off after a finished install and folds its wings and
+settles after a stopped one (ADR 0084).
 
 Arrows move, Enter takes, Esc goes back, on every screen; nothing asks for
 a device path (ADR 0069). *Summary* shows every answer, the disk by model

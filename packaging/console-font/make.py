@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Simurvan's console font: Terminus Bold with the glyphs the installer and
 the tools draw that Terminus lacks (check, cross, spinner, dots, bars,
-rounded corners, half blocks).
+rounded corners, half blocks, quadrants).
 
     packaging/console-font/make.py OUT_DIR [TERMINUS_PKG]
 
@@ -238,6 +238,15 @@ def extra(glyphs, w, h, uni):
     def right_half(x, y):
         return x >= w / 2
 
+    # Quadrants: the installer's Simurgh is drawn in them, two by two
+    # sub-cells to a cell, so it moves and beats its wings by half a cell.
+    def quad(ul, ur, ll, lr):
+        def f(x, y):
+            left, top = x < w / 2, y < h / 2
+            return {(True, True): ul, (False, True): ur, (True, False): ll, (False, False): lr}[(left, top)]
+
+        return f
+
     def tri(x, y):  # ▸ small right-pointing triangle, in O's box
         a = (y1 - y0) * 0.3
         return x0 + 0.5 <= x <= x1 - 0.5 and abs(y - cy) <= a * (x1 - 0.5 - x) / (x1 - x0 - 1)
@@ -262,6 +271,16 @@ def extra(glyphs, w, h, uni):
         0x2570: corner(True, False),  # ╰
         0x258C: left_half,  # ▌
         0x2590: right_half,  # ▐
+        0x2596: quad(0, 0, 1, 0),  # ▖
+        0x2597: quad(0, 0, 0, 1),  # ▗
+        0x2598: quad(1, 0, 0, 0),  # ▘
+        0x2599: quad(1, 0, 1, 1),  # ▙
+        0x259A: quad(1, 0, 0, 1),  # ▚
+        0x259B: quad(1, 1, 1, 0),  # ▛
+        0x259C: quad(1, 1, 0, 1),  # ▜
+        0x259D: quad(0, 1, 0, 0),  # ▝
+        0x259E: quad(0, 1, 1, 0),  # ▞
+        0x259F: quad(0, 1, 1, 1),  # ▟
     }
 
 
