@@ -2412,12 +2412,16 @@ fn install_steps<E: Exec>(
     }
     // Simurvan's boot screen (ADR 0023 decision 5): its theme comes with
     // the simurvan package (step 9), so the initramfs is built after it.
+    // Laid out in the screen's own pixels (ADR 0083), as on the live ISO
+    // (ADR 0070): Plymouth's own scale would draw the bird and the
+    // passphrase's wing at half the pixels and stretch them on a HiDPI
+    // screen; the script sizes everything from the screen's height.
     write(
         m,
         env,
         STEPS[7],
         "/etc/plymouth/plymouthd.conf",
-        "[Daemon]\nTheme=simurvan\nShowDelay=0\n",
+        "[Daemon]\nTheme=simurvan\nShowDelay=0\nDeviceScale=1\n",
     )?;
 
     // 8. The password is hashed from a file in RAM, never on the target.
@@ -5699,6 +5703,12 @@ mod install_tests {
         // the desktop.
         let read = |p: &str| std::fs::read_to_string(t.path().join(p)).unwrap_or_default();
         assert_eq!(read("mnt/etc/vconsole.conf"), "KEYMAP=us\n");
+        // The boot screen in the screen's own pixels (ADR 0083): the bird and
+        // the passphrase's wing as drawn, never stretched by Plymouth's scale.
+        assert_eq!(
+            read("mnt/etc/plymouth/plymouthd.conf"),
+            "[Daemon]\nTheme=simurvan\nShowDelay=0\nDeviceScale=1\n"
+        );
         // Installed in UTC (the answers' default): US English alone (ADR 0078).
         assert!(read("mnt/etc/simurvan/keyboard.lua").contains("kb_layout = \"us\","));
         // The details view: each command as it starts, never the password

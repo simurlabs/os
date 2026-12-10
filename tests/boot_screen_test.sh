@@ -52,27 +52,99 @@ check "the login screen draws the bird from the artwork's own paths" bash -c "
     p=\$(grep -o 'd=\"M[^\"]*\"' '$ROOT/docs/assets/simurgh/simurgh.svg' | head -n1)
     grep -qF \"\$p\" '$ROOT/shell/greeter/art/simurgh.svg' && grep -qF \"\$p\" '$ROOT/shell/greeter/art/gilt.svg'"
 check "in saffron and in gilt" bash -c "grep -q 'fill=\"#D9B66C\"' '$ROOT/shell/greeter/art/simurgh.svg' && grep -q 'fill=\"#F0D79C\"' '$ROOT/shell/greeter/art/gilt.svg'"
-for f in mote line feather; do
+# ADR 0083: the boot screen draws the login screen's wing from sheets drawn
+# for each size (wing-*.png), not from feather.png, which the theme no
+# longer carries; its ember hairline is the login screen's.
+for f in mote line line-ember; do
     check "the login screen's $f.png is the boot screen's" cmp -s "$ROOT/shell/greeter/art/$f.png" "$PLY/$f.png"
 done
 refuse "the passphrase is asked with no word (no prompt text, no dots)" \
     grep -nE 'Image\("(prompt|bullet)\.png"\)' "$PLY/simurvan.script"
-check "the passphrase field: the hairline, a feather for each character" bash -c "
-    grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"feather.png\")' '$PLY/simurvan.script'"
+check "the passphrase field: the hairline, its ember and the wing" bash -c "
+    grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"line-ember.png\")' '$PLY/simurvan.script' &&
+    grep -q 'Image(WING_FILE\[local.pick\])' '$PLY/simurvan.script'"
+check "no image the theme does not use (feather.png went with the counting field)" test ! -e "$PLY/feather.png"
 # ADR 0072, 2026-12-10: the boot screen's passphrase field is the login
 # screen's, the Simurgh and one quiet field: no lock.
 refuse "no lock on the passphrase field (outside comments)" bash -c "grep -vE '^[[:space:]]*#' '$PLY/simurvan.script' | grep -nE '\\block(_source)?\\b|lock\\.png'"
 check "no lock image in the theme" test ! -e "$PLY/lock.png"
 check "each character typed sends a glint across the bird" grep -q 'glint_from = t;' "$PLY/simurvan.script"
-# The field where the login screen has it (shell/greeter/Zafaran.js).
+# The field where the login screen has it (shell/greeter/Zafaran.js), laid
+# out from the login screen's bird (its width w), every edge on a whole
+# pixel. ADR 0083 replaced the line that grew with the count
+# ("bird_w * 0.36 + Math.Min(count, 32) * bird_w * 0.03", the length on the
+# screen) by the login screen's two lengths, at rest and open.
 field_matches() {
     local f=$PLY/simurvan.script z=$ROOT/shell/greeter/Zafaran.js
-        grep -qF 'local.gap = Math.Int(bird_w * 0.05);' "$f" && grep -qF 'const gap = Math.floor(w * 0.05);' "$z" &&
-        grep -qF 'local.max = bird_w * 1.1;' "$f" && grep -qF 'const lineMax = w * 1.1;' "$z" &&
-        grep -qF 'local.ly = Math.Int(bird_y + bird_h + screen_h * 0.06);' "$f" && grep -qF 'const lineY = Math.floor(y + h + height * 0.06);' "$z" &&
-        grep -qF 'bird_w * 0.36 + Math.Min(count, 32) * bird_w * 0.03' "$f" && grep -qF 'lineRest: w * 0.36,' "$z" && grep -qF 'lineStep: w * 0.03,' "$z"
+        grep -qF 'local.s = Math.Min(screen_h * 0.34 / 719, screen_w * 0.5 / 747);' "$f" &&
+        grep -qF 'const s = Math.min(height * 0.34 / birdH, width * 0.5 / birdW);' "$z" &&
+        grep -qF 'var birdW = 747;' "$z" && grep -qF 'var birdH = 719;' "$z" &&
+        grep -qF 'local.gap = Math.Int(local.w * 0.05);' "$f" && grep -qF 'const gap = Math.floor(w * 0.05);' "$z" &&
+        grep -qF 'local.ly = Math.Int(local.y + local.h + screen_h * 0.06);' "$f" && grep -qF 'const lineY = Math.floor(y + h + height * 0.06);' "$z" &&
+        grep -qF 'local.fh = Math.Int(Math.Max(12, local.w * 0.06));' "$f" && grep -qF 'const fh = Math.floor(Math.max(12, w * 0.06));' "$z" &&
+        grep -qF 'local.base = Math.Int(local.ly - local.gap * 0.6 - local.fh) + local.fh;' "$f" && grep -qF 'featherY: Math.floor(lineY - gap * 0.6 - fh),' "$z" &&
+        grep -qF 'line_rest = Math.Int(local.w * 0.36);' "$f" && grep -qF 'lineRest: w * 0.36,' "$z" &&
+        grep -qF 'line_open = Math.Int(Math.Min(local.w * 1.1, local.w * 0.36 + WING * local.w * 0.03));' "$f" &&
+        grep -qF 'lineOpen: Math.floor(Math.min(lineMax, w * 0.36 + wing * w * 0.03)),' "$z" && grep -qF 'const lineMax = w * 1.1;' "$z"
 }
 check "the passphrase field is laid out as the login field" field_matches
+# ADR 0083: nothing on the screen follows the passphrase's length. The
+# count may only say whether anything is typed and turn the pattern.
+# shellcheck disable=SC2016 # the script's own text
+check "the count reaches the screen only as typed > 0 and the pattern's turn" python3 - "$PLY/simurvan.script" <<'PY'
+import re, sys
+text = open(sys.argv[1]).read()
+code = "\n".join(l.split("#", 1)[0] for l in text.splitlines())
+uses = [l.strip() for l in code.splitlines() if re.search(r"\bcount\b", l)]
+allowed = {
+    "fun password_callback(prompt, count) {",
+    "typed = count;",
+    "if (count != typed) {",
+    "step = step + Math.Abs(count - typed);",
+    "if (count > typed) {",
+}
+bad = [u for u in uses if u not in allowed]
+assert not bad, bad
+typed = [l.strip() for l in code.splitlines() if re.search(r"\btyped\b", l)]
+ok = {"typed = 0;", "typed = count;", "if (count != typed) {", "step = step + Math.Abs(count - typed);",
+      "if (count > typed) {", "if (typed > 0 && (i * WING_STRIDE + local.turn) % WING < WING_LIT) {",
+      "if (typed > 0) {", "answered = typed > 0;"}
+bad = [u for u in typed if u not in ok]
+assert not bad, bad
+PY
+check "the wing's rules are the login screen's (Zafaran.js, make-boot-art.py)" bash -c "
+    f='$PLY/simurvan.script' z='$ROOT/shell/greeter/Zafaran.js' a='$ROOT/packaging/art/make-boot-art.py'
+    grep -qx 'WING = 13;' \"\$f\" && grep -qx 'var wing = 13;' \"\$z\" && grep -q '^WING = 13 ' \"\$a\" &&
+    grep -qx 'WING_LIT = 7;' \"\$f\" && grep -qx 'var wingLit = 7;' \"\$z\" &&
+    grep -qx 'WING_STRIDE = 5;' \"\$f\" && grep -qx 'var wingStride = 5;' \"\$z\" &&
+    grep -qx 'WING_TURN = 3;' \"\$f\" && grep -qx 'var wingTurn = 3;' \"\$z\" &&
+    grep -qx 'WING_REST = 0.16;' \"\$f\" && grep -qx 'var wingRest = 0.16;' \"\$z\" &&
+    grep -q '^WING_SPREAD = 32 ' \"\$a\" && grep -qx 'var wingSpread = 32;' \"\$z\" &&
+    grep -q '^FEATHER_LEAN = 14 ' \"\$a\" && grep -qx 'var featherLean = 14;' \"\$z\""
+check "the wing's sheets are the ones the script names, at the sizes it reads" python3 - "$ROOT" <<'PY'
+import importlib.util, re, struct, sys
+root = sys.argv[1]
+spec = importlib.util.spec_from_file_location("a", root + "/packaging/art/make-boot-art.py")
+a = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(a)
+ply = root + "/system/usr/share/simurvan/boot/plymouth"
+script = open(ply + "/simurvan.script").read()
+rows = re.findall(r'WING_W\[(\d+)\] = (\d+); WING_BASE\[\d+\] = (\d+); WING_FILE\[\d+\] = "([^"]+)";', script)
+assert len(rows) == len(a.SCREEN_HEIGHTS), len(rows)
+assert f"WING_N = {len(rows)};" in script
+for (i, w, base, name), height in zip(rows, a.SCREEN_HEIGHTS):
+    g = a.wing_geometry(height)
+    assert (int(w), int(base), name) == (g["w"], g["base"], f"wing-{int(height * a.BIRD_SHARE)}.png"), (i, w, base, name, g["w"], g["base"])
+    head = open(f"{ply}/{name}", "rb").read(24)
+    pw, ph = struct.unpack(">II", head[16:24])
+    assert (pw, ph) == (2 * g["half"], 2 * a.WING * g["rows"]), (name, pw, ph)
+# Ascending, so the first sheet at least as wide as the bird is the nearest.
+assert [int(r[1]) for r in rows] == sorted(int(r[1]) for r in rows)
+PY
+refuse "the wing is never turned or mirrored at boot (Plymouth's rotation is bilinear and clips)" grep -nE '\.Rotate\(' "$PLY/simurvan.script"
+check "the installed system lays the boot screen out in its own pixels too (DeviceScale=1)" \
+    grep -qF '"[Daemon]\nTheme=simurvan\nShowDelay=0\nDeviceScale=1\n"' "$ROOT/crates/simurvan-install-core/src/steps.rs"
+check "the real script in real Plymouth: tests/boot_wing_test.sh (its own job)" test -x "$ROOT/tests/boot_wing_test.sh"
 refuse "the theme draws no name, bar or text" \
     grep -nE 'wordmark|Image\.Text|SetBootProgress.*bar|Image\("(light|thread)\.png"\)' "$PLY/simurvan.script"
 check "the screen is Zafaran night, rgb(26, 29, 36)" bash -c "
