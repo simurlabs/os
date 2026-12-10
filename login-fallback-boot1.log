@@ -1,0 +1,14 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,91889171-FDC9-41C2-9CCA-0690F4FF3AEF,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,91889171-FDC9-41C2-9CCA-0690F4FF3AEF,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: case 'login-fallback' (credential: yes)
+P+q6E616D65\E2E: login-fallback, stage 1; GPU: bochs-drm 0x1234:0x1111
+E2E: PASS greetd could not start: Simurvan's text login took tty1
+E2E: PASS systemd gave up on greetd (start-limit-hit), and its OnFailure= started it
+E2E: PASS the screen says why, names the GPU and how to report it
+E2E: PASS this boot's login is recorded: text
+E2E: PASS the text login's files are root's own (root 755 root 644 )
+E2E: PASS nothing of root's in the greeter's directory
+E2E: PASS a login on tty1 gives a shell, never the desktop again
+E2E: PASS doctor: [warn] graphics       the login screen fell back to the text login at this boot: the login service (greetd) stopped: start-limit-hit (GPU: bochs-drm 0x1234:0x1111)
+E2E: E2E-SHOT text-login-greetd
+E2E: E2E-STAGE-DONE 1
