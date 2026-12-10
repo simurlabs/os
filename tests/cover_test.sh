@@ -111,7 +111,12 @@ run() {
         sleep 0.2
     done
     [[ -n $sock ]] || { cat "$rt/sway.log"; die "sway did not start"; }
-    XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=${sock##*/} QT_QPA_PLATFORM=wayland \
+    # QT_FORCE_STDERR_LOGGING: what the window says (console.log, QML
+    # errors) is read from its stderr. Arch's Qt is built with journald
+    # (qt6-base PKGBUILD: -DFEATURE_journald=ON), and Qt sends every message
+    # to the journal instead whenever the process has no controlling tty
+    # (qlogging.cpp, shouldLogToStderr), as in a CI step: the log was empty.
+    XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=${sock##*/} QT_QPA_PLATFORM=wayland QT_FORCE_STDERR_LOGGING=1 \
         "$QML" "$work/harness.qml" -- "$mode" "$dir" "$found" "$fill" >"$shot.log" 2>&1 &
     qpid=$!
     # Up to 10 s for what it says, then a moment for its last frame.
@@ -124,7 +129,8 @@ run() {
     kill "$qpid" "$sway_pid" 2>/dev/null
     wait "$qpid" "$sway_pid" 2>/dev/null
     sway_pid=
-    # A window that said nothing: what it and sway said, once.
+    # A window that said nothing fails every check that reads it; show what
+    # it and sway said, once, so the reason is in the log.
     if ! grep -q '^qml: STATE' "$shot.log" && [[ -z ${told:-} ]]; then
         told=1
         printf 'cover_test: %s said nothing; its log, then sway'"'"'s:\n' "${shot##*/}"
