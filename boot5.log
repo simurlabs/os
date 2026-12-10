@@ -1,0 +1,16 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0009 "Simurvan" from HD(1,GPT,753AE672-D4D5-450A-9FFB-03E1C975F351,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0009 "Simurvan" from HD(1,GPT,753AE672-D4D5-450A-9FFB-03E1C975F351,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: PASS the boot screen let go: plymouth-quit.service succeeded in 111 ms, 4340 ms after the kernel started
+E2E: boot 5: the trial of the new initramfs
+E2E: PASS N Limine booted simurvan-trial once (LoaderEntryOneShot)
+E2E: PASS N simurvan-boot-check confirmed the new initramfs: the normal entry is the default
+E2E: PASS N running the updated initramfs
+E2E: PASS P a full EFI partition: the update refuses, nothing changed
+E2E: PASS P a read-only EFI partition: the update refuses, nothing changed
+E2E: PASS P an unmounted EFI partition: the update refuses, doctor says so
+E2E: PASS P a Limine config that does not parse: the update refuses, nothing changed
+E2E: PASS P doctor: the boot check is ok again
+E2E: PASS S a corrupted kernel image was caught and undone, /boot restored, no trial armed
+E2E: PASS Q an unbootable initramfs passes the health check and waits for its trial
+E2E: E2E-NEXT-BOOT-FAILS
+E2E: E2E-STAGE-DONE 5
