@@ -1,6 +1,6 @@
 # 0072. The login screen is the Simurgh and one field
 
-- Status: proposed (2026-12-09); decisions 4 and 5 amended by [0074](0074-from-the-password-to-the-desktop-one-fast-picture.md) (the field becomes a progress line; no motes, no light into the theme's base); decisions 2 and 4 amended by [0081](0081-the-password-field-is-a-wing-that-does-not-count.md) on the login screen (a wing of 13 feathers that does not count, one line length, a glint, an ember shedding, a hint)
+- Status: proposed (2026-12-09); decisions 4 and 5 amended by [0074](0074-from-the-password-to-the-desktop-one-fast-picture.md) (the field becomes a progress line; no motes, no light into the theme's base); decisions 2 and 4 amended by [0081](0081-the-password-field-is-a-wing-that-does-not-count.md) on the login screen (a wing of 13 feathers that does not count, one line length, a glint, an ember shedding, a hint); decision 9 amended by [0083](0083-the-boot-screens-passphrase-is-the-wing-that-does-not-count.md) (the boot screen's passphrase field is the login screen's wing, drawn still, to the pixel)
 - Date: 2026-12-09
 - Amends: [0014](0014-graphical-login.md) (what the login screen shows); the passphrase prompt of [0070](0070-only-the-simurgh-from-power-on-to-the-installer.md) decision 1 and [0034](0034-boot-screen-holds-the-prompt.md) (how it is drawn, not where or by whom)
 
