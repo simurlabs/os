@@ -185,6 +185,40 @@ ok("0081: the hint: only what is so", hint(false, "") === "" && hint(true, "") =
 ok("0072: a wrong password says nothing (the ember line says it)", failureWords("Wrong password") === "");
 ok("0072: what PAM said is shown", failureWords("The account is locked due to 3 failed logins.") === "The account is locked due to 3 failed logins.");
 ok("0072: the text login a second prompt needs is shown", failureWords("This account needs the text login (Ctrl+Alt+F2)").indexOf("Ctrl+Alt+F2") >= 0);
+// ADR 0082: the light of the hour, by the local clock.
+const at = (h, m) => hourLight(h * 60 + (m || 0));
+const near1 = (x, y) => Math.abs(x - y) < 1e-9;
+const pure = (l, n) => near1(l[n], 1) && hourNames.every(k => k === n || l[k] === 0);
+ok("0082: the palette Saman chose (bird, halo, strength)",
+   hours.dawn.bird === "#F1D69C" && hours.dawn.halo === "#EFC98A" && hours.dawn.glow === 0.52 &&
+   hours.day.bird === saffron && hours.day.halo === saffron && hours.day.glow === 0.62 &&
+   hours.dusk.bird === "#E0995A" && hours.dusk.halo === "#E28A48" && hours.dusk.glow === 0.68 &&
+   hours.night.bird === "#B77A52" && hours.night.halo === "#C2623A" && hours.night.glow === 0.50);
+ok("0082: the night bird is #CC8758 at 0.88 over the night, baked opaque",
+   [0, 1, 2].every(k => { const hx = c => parseInt(c.slice(1 + 2 * k, 3 + 2 * k), 16); return Math.round(0.88 * hx("#CC8758") + 0.12 * hx(night)) === hx(hours.night.bird); }));
+ok("0082: each band at its hours", pure(at(0), "night") && pure(at(3), "night") && pure(at(4, 30), "night") && pure(at(5, 30), "dawn") && pure(at(6), "dawn") &&
+   pure(at(7), "dawn") && pure(at(8, 30), "day") && pure(at(12), "day") && pure(at(16, 30), "day") && pure(at(17, 30), "dusk") && pure(at(18), "dusk") &&
+   pure(at(19), "dusk") && pure(at(20, 30), "night") && pure(at(23, 59), "night") && pure(hourLight(1440), "night"));
+ok("0082: half way between two keys, half of each (smoothstep)",
+   near1(at(5).night, 0.5) && near1(at(5).dawn, 0.5) && near1(at(7, 45).dawn, 0.5) && near1(at(7, 45).day, 0.5) &&
+   near1(at(17).day, 0.5) && near1(at(17).dusk, 0.5) && near1(at(19, 45).dusk, 0.5) && near1(at(19, 45).night, 0.5));
+const day = Array.from({ length: 1441 * 4 }, (_, i) => hourLight(i / 4));
+ok("0082: every minute of the day: the weights sum to 1, at most two not zero, none outside 0..1",
+   day.every(l => near1(hourNames.reduce((a, n) => a + l[n], 0), 1) && hourNames.filter(n => l[n] > 0).length <= 2 && hourNames.every(n => l[n] >= 0 && l[n] <= 1)));
+ok("0082: the light never jumps: no weight moves more than 2 % in a quarter of a minute",
+   day.every((l, i) => i === 0 || hourNames.every(n => Math.abs(l[n] - day[i - 1][n]) <= 0.02)));
+ok("0082: the strength of the halo is the weighted mix", near1(at(12).glow, 0.62) && near1(at(17).glow, 0.65) && near1(at(0).glow, 0.5));
+ok("0082: any minute, before midnight or after, is a minute of the day", near1(hourLight(-60).night, 1) && near1(hourLight(1440 + 12 * 60).day, 1));
+ok("0082: the minute of a Date, by its local clock", minuteOf(new Date(2026, 11, 10, 17, 30, 30)) === 17 * 60 + 30.5);
+ok("0082: no hour is the saffron of the boot screen, its halo at 0.6", (l => l.day === 1 && l.dawn + l.dusk + l.night === 0 && l.glow === bootGlow && bootGlow === 0.6)(bootLight()));
+const mixOf = l => { let c = { day: 1 }; const L = birdLayers(l); ["dawn", "dusk", "night"].forEach((n, i) => { for (const k in c) c[k] *= 1 - L[i]; c[n] = (c[n] || 0) + L[i]; }); return c; };
+ok("0082: the birds over the saffron one make the mix exactly, every minute of the day",
+   day.every(l => { const c = mixOf(l); return hourNames.every(n => Math.abs((c[n] || 0) - l[n]) < 1e-9); }));
+ok("0082: one light alone: its bird at full, the halo raised by nothing",
+   hourNames.every(n => { const w = {}; w[n] = 1; const l = mixLight(w); return near1(haloGain(l), 1) && (n === "day" ? birdLayers(l).every(x => x === 0) : birdLayers(l)[["dawn", "dusk", "night"].indexOf(n)] === 1); }));
+ok("0082: two halos half each are raised to the strength of one halo (at its typical alpha)",
+   (l => { const g = haloGain(l), a = haloRef; return g > 1 && near1((1 - Math.pow(1 - 0.5 * a, 2)) * g, a); })(at(17)));
+ok("0082: the light moves slower than the bird breathes (4 s)", lightMs >= 4000 && lightMs <= 15000);
 ')
 check "0072: Greeter.qml lays the screen out with Zafaran.js" bash -c 'grep -qF "import \"Zafaran.js\" as Z" "$1" && grep -qF "Z.layout(width, height)" "$1" && grep -qF "Z.failureWords(root.message)" "$1"' _ "$GREETER"
 

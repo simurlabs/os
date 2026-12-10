@@ -41,6 +41,101 @@ var featherLean = 14;
 // it again is at once (audit LOGIN-TAB: never on the screen a moment more).
 var revealMs = 120;
 
+// The light of the hour (ADR 0082): while the login screen waits, the
+// Simurgh's light is the hour's, by the machine's own local clock, the same
+// hours in every region. A change of light only, nothing added: the bird and
+// its halo in another colour, the halo at another strength. Saman's palette
+// (2026-12-10): a colour for the bird, one for its halo and the halo's
+// strength (`glow`). Day is the boot screen's saffron bird as it is; night's
+// bird is #CC8758 at 0.88 over the night, baked so the bird stays opaque.
+// make-boot-art.py draws art/simurgh-HOUR.svg and art/halo-HOUR.png in these.
+var hours = {
+    dawn: { bird: "#F1D69C", halo: "#EFC98A", glow: 0.52 },
+    day: { bird: "#D9B66C", halo: "#D9B66C", glow: 0.62 },
+    dusk: { bird: "#E0995A", halo: "#E28A48", glow: 0.68 },
+    night: { bird: "#B77A52", halo: "#C2623A", glow: 0.50 }
+};
+// The order the lights are drawn in: day (the saffron bird) beneath.
+var hourNames = ["day", "dawn", "dusk", "night"];
+// The boot screen's light: the saffron bird, its halo at 0.6. The login
+// screen's first frame is this (ADR 0076); a held bird lets the hour go.
+var bootGlow = 0.6;
+// How long the light takes to move to a new hour's (ms): slower than the
+// bird's breath (4 s), so it is not seen to move.
+var lightMs = 8000;
+// The hour's keys, in minutes of the local day: between two keys the light
+// blends smoothly from one to the other.
+var hourKeys = [
+    [0, "night"], [270, "night"], [330, "dawn"], [420, "dawn"], [510, "day"],
+    [990, "day"], [1050, "dusk"], [1140, "dusk"], [1230, "night"], [1440, "night"]
+];
+
+// A light: the weight of each hour (summing to 1) and the halo's strength.
+function mixLight(w) {
+    const out = { glow: 0 };
+    for (const n of hourNames) {
+        out[n] = w[n] || 0;
+        out.glow += out[n] * hours[n].glow;
+    }
+    return out;
+}
+
+// The boot screen's light (no hour): the saffron bird at the boot's glow.
+function bootLight() {
+    return { day: 1, dawn: 0, dusk: 0, night: 0, glow: bootGlow };
+}
+
+// The minute of the local day of a Date (the machine's clock and zone).
+function minuteOf(date) {
+    return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
+}
+
+// The light at `minute` of the local day (0 to 1440).
+function hourLight(minute) {
+    const m = ((Number(minute) % 1440) + 1440) % 1440;
+    for (let i = 1; i < hourKeys.length; i++) {
+        const a = hourKeys[i - 1], b = hourKeys[i];
+        if (m > b[0])
+            continue;
+        const w = {};
+        if (a[1] === b[1]) {
+            w[a[1]] = 1;
+        } else {
+            const t = (m - a[0]) / (b[0] - a[0]);
+            const k = t * t * (3 - 2 * t);
+            w[a[1]] = 1 - k;
+            w[b[1]] = k;
+        }
+        return mixLight(w);
+    }
+    return mixLight({ night: 1 });
+}
+
+// The opacity of each hour's bird drawn over the saffron one (dawn, dusk,
+// night in that order), so the stack is the light's mix exactly: light k at
+// its weight over the sum of the weights up to it.
+function birdLayers(l) {
+    let sum = l.day;
+    const out = [];
+    for (const n of ["dawn", "dusk", "night"]) {
+        sum += l[n];
+        out.push(sum > 0 ? Math.min(1, l[n] / sum) : 0);
+    }
+    return out;
+}
+
+// The halos are drawn each at its weight; two half-strength halos over each
+// other are weaker than one (1 - (1 - a/2)^2 < a). The group is raised by
+// this, at a halo's typical alpha, so a mix is as strong as either alone
+// (1 for a single light).
+var haloRef = 0.3;
+function haloGain(l) {
+    let rest = 1;
+    for (const n of hourNames)
+        rest *= 1 - l[n] * haloRef;
+    return haloRef / (1 - rest);
+}
+
 // Where everything is on a screen of width x height (in the units the
 // caller draws in), exactly as simurvan.script places the bird and its
 // passphrase field: the bird a third of the height, never wider than half
