@@ -129,6 +129,26 @@ Rectangle {
         function settle() {
             wait(30);
         }
+        // Pixels of a box lit above the night (red at least lift over it)
+        // and of those, how many are warm (risen in red at least 1.4 times
+        // as much as in blue: gilt over the night rises 1.8 times, a grey
+        // or white word 1): a word in gilt, however a renderer smooths its
+        // small strokes.
+        function ink(img, box, lift) {
+            const n = Qt.color(Z.night);
+            const r0 = Math.round(n.r * 255), b0 = Math.round(n.b * 255);
+            let lit = 0, warm = 0;
+            for (let y = box.y0; y < box.y1; y++)
+                for (let x = box.x0; x < box.x1; x++) {
+                    const r = img.red(x, y);
+                    if (r >= r0 + lift) {
+                        lit++;
+                        if (r - r0 >= 1.4 * (img.blue(x, y) - b0))
+                            warm++;
+                    }
+                }
+            return { lit: lit, warm: warm };
+        }
         // How many pixels of the band two pictures differ in by more than
         // a rounding of the renderer (8 of 255 in a channel).
         function differ(a, b) {
@@ -355,13 +375,14 @@ Rectangle {
             type("abc");
             compare(hint.opacity, 0, "0081: nothing to heed: nothing under the line");
             settle();
-            compare(near(grabImage(screen), Z.gilt, 40, below), 0, "0081: ... drawn");
+            compare(ink(grabImage(screen), below, 24).lit, 0, "0081: ... nothing drawn there");
             keyClick("D");
             verify(field.capsLock, "0081: a capital without Shift: Caps Lock is on");
             compare(hint.text, "Caps Lock");
             verify(hint.opacity > 0.5);
             settle();
-            verify(near(grabImage(screen), Z.gilt, 40, below) > 5, "0081: ... said in gilt under the line");
+            const said = ink(grabImage(screen), below, 24);
+            verify(said.lit > 20 && said.warm >= said.lit * 0.9, "0081: ... said in gilt under the line (" + said.lit + " lit, " + said.warm + " warm)");
             verify(hint.font.pixelSize < screen.lay.featherH, "0081: ... tiny");
             keyClick("e");
             verify(!field.capsLock, "0081: a small letter without Shift: off");
