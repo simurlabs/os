@@ -1,0 +1,16 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001H[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,5C064709-CF0D-4367-BE05-F19A18C4EF87,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,5C064709-CF0D-4367-BE05-F19A18C4EF87,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: case 'vmware' (credential: yes)
+P+q6E616D65\E2E: vmware, stage 1; GPU: none
+E2E: PASS QEMU's VMware SVGA is on the PCI bus (0000:00:02.0, 0x15ad:0x0405)
+E2E: PASS vmwgfx refuses QEMU's device: Hardware has no pitchlock, probe error -38 (QEMU bug 1037606)
+E2E: PASS and no DRM device is left (GPU: none)
+E2E: PASS the machine layer claims no vmwgfx quirk: client.env and env.lua need nothing
+E2E: PASS the text login took tty1
+E2E: PASS the journal says why: the graphical login could not start (no display device (no DRM card) after 15 s), display cause: no-display; text login
+E2E: E2E-SHOT vmware-svga
+E2E: PASS the login is recorded with its cause: no-display
+E2E: PASS the display fallback put nomodeset on every boot entry ()
+E2E: PASS the record: fallback, no-display, put there by Simurvan
+E2E: PASS simurvan state: display after the next boot
+E2E: E2E-STAGE-DONE 1
