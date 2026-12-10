@@ -1,0 +1,12 @@
+1	Use Simurvan's package snapshot	0.0
+2	Prepare the disk	1.9
+3	Partition	1.1
+4	Make the file systems	0.1
+5	Btrfs subvolumes	0.1
+6	Get the base system	0.9
+7	Install the base system	38.2
+8	Configure the system	1.6
+9	Create the user	0.3
+10	Add Simurvan	24.2
+11	Install Limine	0.6
+12	Check the new system	1.3
