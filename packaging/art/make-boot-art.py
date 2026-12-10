@@ -13,7 +13,8 @@ also the boot screen's images (ADR 0070): the Simurgh in saffron and in
 gilt, its halo, a mote of light, and the passphrase field (ADR 0072: a
 saffron hairline, a feather for each character typed); with
 GREETER_DIR (shell/greeter/art), the login screen's images, the same bird
-and field (ADR 0072; no lock and no eye since 2026-12-10); and
+and field (ADR 0072; no lock and no eye since 2026-12-10) and the bird and
+its halo in the light of each hour (ADR 0082); and
 packaging/art/boot-art.sha256, which tests/boot_screen_test.sh holds the
 committed images to. The boot screen draws no text, so it needs no font in
 the initramfs. The PNGs are committed under
@@ -101,6 +102,15 @@ GILT = (0xF0, 0xD7, 0x9C)       # saffron's light, the high end of its shimmer
 # A wrong password on the login screen: the hairline turns this soft ember
 # (ADR 0072), never the theme's danger red.
 EMBER = (0xD9, 0x83, 0x64)
+# The login screen's light of the hour (ADR 0082, shell/greeter/Zafaran.js
+# `hours`): the bird and its halo in the light of dawn, dusk and night
+# (day is SAFFRON, the bird as it is). Night's bird is #CC8758 at 0.88 over
+# Zafaran night, baked so the bird stays opaque.
+HOURS = {
+    "dawn": ((0xF1, 0xD6, 0x9C), (0xEF, 0xC9, 0x8A)),
+    "dusk": ((0xE0, 0x99, 0x5A), (0xE2, 0x8A, 0x48)),
+    "night": ((0xB7, 0x7A, 0x52), (0xC2, 0x62, 0x3A)),
+}
 
 # The Simurgh's height in the theme's images. The script scales it to the
 # screen once at start (a third of its height), so this is the largest it
@@ -479,6 +489,13 @@ def greeter(svg: Path, bird: dict, out: Path) -> None:
     halo = Image.new("RGBA", alpha.size, SAFFRON + (0,))
     halo.putalpha(soft)
     halo.save(out / "halo-hd.png", optimize=True)
+    # The light of the hour (ADR 0082): the same bird and the same blur,
+    # only their colour changed.
+    for hour, (bird_colour, halo_colour) in HOURS.items():
+        (out / f"simurgh-{hour}.svg").write_text(simurgh_svg(svg, bird_colour))
+        tinted = Image.new("RGBA", alpha.size, halo_colour + (0,))
+        tinted.putalpha(soft)
+        tinted.save(out / f"halo-{hour}.png", optimize=True)
     for name, img in field_art().items():
         img.save(out / name, optimize=True)
     for name, img in trace_art(bird["simurgh.png"]).items():

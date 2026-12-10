@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import "Zafaran.js" as Z
 
 // The Simurgh on the login screen (ADR 0072): the boot screen's bird, as
 // Plymouth left it (whole, saffron, its halo lit), breathing slowly. It
@@ -19,6 +20,15 @@ import QtQuick.Window
 // wings open a breath's width and settle, and then it breathes. It is
 // light only: nothing waits for it, the field takes keys from the first
 // frame, and Return (any phase but idle) ends it at once.
+//
+// The light of the hour (ADR 0082, `light`, the login screen only): while
+// it waits, the bird and its halo take the hour's colour and strength
+// (Zafaran.js `hours`, by the local clock). A change of light only: the
+// saffron bird is drawn as always and the bird of each other hour over it
+// at the opacity that makes the mix (Z.birdLayers); the halos each at its
+// weight. It moves over Z.lightMs, at once with motion reduced; held (a
+// good password, the cover) it lets the hour go, so the gilt bird and its
+// halo are the same picture at every hour.
 Item {
     id: bird
 
@@ -32,6 +42,25 @@ Item {
     property bool held: false
     // The entrance (the login screen sets it; the desktop's cover never).
     property bool entrance: false
+    // The hour's light (Z.hourLight), or null: the boot screen's saffron.
+    property var light: null
+    readonly property var lightNow: held || light === null ? Z.bootLight() : light
+    // The light drawn: each hour's weight and the halo's strength, moving
+    // together (one duration, one easing: the weights always sum to 1).
+    readonly property int lightDuration: held ? motion * 3 : Z.lightMs
+    property real wDay: lightNow.day
+    property real wDawn: lightNow.dawn
+    property real wDusk: lightNow.dusk
+    property real wNight: lightNow.night
+    property real glow: lightNow.glow
+    Behavior on wDay { enabled: !bird.still; NumberAnimation { duration: bird.lightDuration; easing.type: Easing.InOutSine } }
+    Behavior on wDawn { enabled: !bird.still; NumberAnimation { duration: bird.lightDuration; easing.type: Easing.InOutSine } }
+    Behavior on wDusk { enabled: !bird.still; NumberAnimation { duration: bird.lightDuration; easing.type: Easing.InOutSine } }
+    Behavior on wNight { enabled: !bird.still; NumberAnimation { duration: bird.lightDuration; easing.type: Easing.InOutSine } }
+    Behavior on glow { enabled: !bird.still; NumberAnimation { duration: bird.lightDuration; easing.type: Easing.InOutSine } }
+    readonly property var mix: ({ day: wDay, dawn: wDawn, dusk: wDusk, night: wNight, glow: glow })
+    readonly property var hourWeights: [wDawn, wDusk, wNight]
+    readonly property var hourNames: ["dawn", "dusk", "night"]
     // Where the light's front is along the bird's lines: 0 at the beak, 1
     // at the farthest tip; -1 when there is no entrance (any more).
     property real front: -1
@@ -80,20 +109,41 @@ Item {
         NumberAnimation { from: 1; to: 0; duration: 2000; easing.type: Easing.InOutSine }
     }
 
-    Image {
+    // The halo: saffron, and the hour's halos over it each at its weight
+    // (with no hour, the saffron halo alone, as it always was).
+    Item {
         id: halo
-        source: "art/halo-hd.png"
         x: -192 * bird.k
         y: -192 * bird.k
-        width: implicitWidth * bird.k
-        height: implicitHeight * bird.k
-        smooth: true
-        mipmap: true
+        width: haloSaffron.implicitWidth * bird.k
+        height: haloSaffron.implicitHeight * bird.k
         transformOrigin: Item.Center
-        opacity: bird.held ? 0.75 : 0.6 + 0.15 * bird.breath
+        opacity: (bird.held ? 0.75 : bird.glow + 0.15 * bird.breath) * Z.haloGain(bird.mix)
         scale: bird.held ? 1 : 1 + 0.02 * bird.breath
         Behavior on opacity { enabled: !bird.still; NumberAnimation { duration: bird.motion * 4; easing.type: Easing.OutCubic } }
         Behavior on scale { enabled: !bird.still; NumberAnimation { duration: bird.motion * 5; easing.type: Easing.OutCubic } }
+        Image {
+            id: haloSaffron
+            anchors.fill: parent
+            source: "art/halo-hd.png"
+            smooth: true
+            mipmap: true
+            opacity: bird.wDay
+        }
+        Repeater {
+            model: 3
+            Image {
+                required property int index
+                anchors.fill: parent
+                // Loaded only while its hour has a weight, off the first
+                // frame's way.
+                source: bird.hourWeights[index] > 0 ? "art/halo-" + bird.hourNames[index] + ".png" : ""
+                asynchronous: true
+                smooth: true
+                mipmap: true
+                opacity: bird.hourWeights[index]
+            }
+        }
     }
 
     // The bird, with its wings' shiver: a small turn about its foot that
@@ -117,6 +167,19 @@ Item {
             source: "art/simurgh.svg"
             sourceSize: bird.pixels
             smooth: true
+        }
+        // The hour's light: each other hour's bird over the saffron one.
+        Repeater {
+            model: 3
+            Image {
+                required property int index
+                anchors.fill: parent
+                source: bird.hourWeights[index] > 0 ? "art/simurgh-" + bird.hourNames[index] + ".svg" : ""
+                sourceSize: bird.pixels
+                asynchronous: true
+                smooth: true
+                opacity: Z.birdLayers(bird.mix)[index]
+            }
         }
         // Its light: gilt over saffron when the password was good.
         Image {

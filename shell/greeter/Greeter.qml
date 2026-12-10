@@ -60,6 +60,22 @@ Scope {
         said = true;
         wake.running = true;
         askKeyboard();
+        readHour();
+    }
+
+    // ADR 0082: the bird takes the light of the hour, by this machine's
+    // local clock, only once the first frame is on the screen (that frame
+    // is the boot screen's saffron bird). Read again each minute while the
+    // screen waits; with motion reduced read once, and fixed.
+    property var light: null
+    function readHour() {
+        light = Z.hourLight(Z.minuteOf(new Date()));
+    }
+    Timer {
+        interval: 60000
+        repeat: true
+        running: root.said && root.motion > 0 && root.phase === "idle"
+        onTriggered: root.readHour()
     }
 
     // ADR 0081: the field's hint under the line. This screen's Hyprland is
@@ -372,6 +388,7 @@ Scope {
                     breathing: root.phase === "idle"
                     held: root.phase === "launching"
                     entrance: true
+                    light: root.light
                 }
 
                 Hairline {

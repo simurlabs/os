@@ -227,6 +227,13 @@ jobs:
       # hint.
       - name: The password field's feather wing (qmltestrunner, three sizes)
         run: bash tests/feather_wing_test.sh
+      # ADR 0082: the login screen's light of the hour as Qt draws it
+      # (qmltestrunner, offscreen, software renderer) at 1024x768, 1920x1080
+      # and 2560x1600: no light is the boot screen's bird, each hour's
+      # colours, a mix of two, held the same picture at every hour, the
+      # slow change and none with motion reduced.
+      - name: The login screen's light of the hour (qmltestrunner, three sizes)
+        run: bash tests/login_light_test.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
