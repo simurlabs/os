@@ -94,8 +94,7 @@ jobs:
       # only if the runner image lacks it.
       - run: |
           if ! command -v iasl >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq acpica-tools
+            bash tests/ci/apt-install.sh acpica-tools
           fi
       - run: bash tests/hardware_harness_test.sh
       # The ISO's driver cache build and the release size margin (ADR 0045)
@@ -108,8 +107,7 @@ jobs:
       # them, so a runner image change can't turn this red.
       - run: |
           if ! python3 -c 'import yaml' 2>/dev/null || ! command -v zstd >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq python3-yaml zstd
+            bash tests/ci/apt-install.sh python3-yaml zstd
           fi
       - run: bash tests/nonfree_test.sh
       # The audit of what the published channels serve (R1,
@@ -128,8 +126,7 @@ jobs:
       # runner image lacks them. The real data is checked by cargo test.
       - run: |
           if ! command -v gcc >/dev/null || ! command -v zstd >/dev/null || ! PATH=$PATH:/usr/sbin:/sbin command -v depmod >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq gcc zstd kmod
+            bash tests/ci/apt-install.sh gcc zstd kmod
           fi
       - run: bash tests/hardware_coverage_test.sh
       - run: bash tests/console_font_test.sh
@@ -147,6 +144,10 @@ jobs:
       # tests/pinned-fetch.sh: a pinned download tried again on a network
       # failure only (gitlab.archlinux.org's TLS handshake, its 403s).
       - run: bash tests/pinned_fetch_test.sh
+      # tests/ci/apt-install.sh (audit FLAKE-5): host tools installed only
+      # once the runner's package index has every one of them; else the
+      # update again, bounded, its sources printed, the missing ones named.
+      - run: bash tests/apt_install_test.sh
       # tests/e2e/live-lib.sh's e2e_wait: no wait in a live E2E script
       # outlives its VM, so a step that never came is a FAIL with its screen.
       - run: bash tests/e2e_wait_test.sh
