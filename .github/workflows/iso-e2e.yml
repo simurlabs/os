@@ -438,7 +438,8 @@ jobs:
           set -e
           d=$(mktemp -d)
           cp /tmp/iso-e2e/*.log /tmp/iso-e2e/*.tsv /tmp/iso-e2e/install-events.jsonl /tmp/iso-e2e/login-shell-ms "$d/" 2>/dev/null || true
-          mkdir -p "$d/shots" && cp /tmp/iso-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
+          mkdir -p "$d/shots"
+          cp /tmp/iso-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
           cd "$d"
           git init -q -b main .
           git add -A
@@ -498,7 +499,8 @@ jobs:
           set -e
           d=$(mktemp -d)
           cp /tmp/dual-e2e/*.log /tmp/dual-e2e/*.tsv "$d/" 2>/dev/null || true
-          mkdir -p "$d/shots" && cp /tmp/dual-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
+          mkdir -p "$d/shots"
+          cp /tmp/dual-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
           cd "$d"
           git init -q -b main .
           git add -A
@@ -618,8 +620,10 @@ jobs:
           set -e
           d=$(mktemp -d)
           cp /tmp/refuse-e2e/*.log "$d/" 2>/dev/null || true
-          mkdir -p "$d/shots" && cp /tmp/refuse-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
-          mkdir -p "$d/medium/shots" && cp /tmp/medium-e2e/*.log "$d/medium/" 2>/dev/null || true
+          mkdir -p "$d/shots"
+          cp /tmp/refuse-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
+          mkdir -p "$d/medium/shots"
+          cp /tmp/medium-e2e/*.log "$d/medium/" 2>/dev/null || true
           cp /tmp/medium-e2e/shots/*.png "$d/medium/shots/" 2>/dev/null || true
           cd "$d"
           git init -q -b main .
@@ -833,7 +837,8 @@ jobs:
           set -e
           d=$(mktemp -d)
           cp /tmp/gpu-e2e/*.log /tmp/gpu-e2e/summary.md "$d/" 2>/dev/null || true
-          mkdir -p "$d/shots" && cp /tmp/gpu-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
+          mkdir -p "$d/shots"
+          cp /tmp/gpu-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
           cd "$d"
           git init -q -b main .
           git add -A
