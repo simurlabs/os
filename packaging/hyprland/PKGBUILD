@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 # Simurvan's build of Hyprland (ADR 0038): Hyprland's own release, built
-# on Simurvan's Arch snapshot with four patches of Simurvan's, and served
+# on Simurvan's Arch snapshot with five patches of Simurvan's, and served
 # from the [simurvan] repository, which pacman reads before Arch's.
 #
 # The first patch (vmwgfx-dmabuf-handles.patch, with simurvan-drm-handles.hpp):
@@ -28,8 +28,15 @@
 # Hyprland hides the cursor until the login screen's picture carried on
 # (the shell's cover) is gone.
 #
+# The fifth (adopt-frame.patch, with simurvan-adopt-frame.hpp, ADR 0076):
+# with SIMURVAN_ADOPT_FRAME=NAMESPACE in its environment (the login
+# screen's, bin/greeter), the first modeset keeps what the display shows
+# (the boot screen's last frame) instead of painting the background, and
+# nothing is drawn until a layer of that namespace is mapped (5 s at most):
+# the bird stays on the screen while the login screen starts.
+#
 # The version is the snapshot's Hyprland with Arch's pkgrel and one more
-# number: 0.57.2-2.3 is Arch's 0.57.2-2 with these patches. When the snapshot
+# number: 0.57.2-2.4 is Arch's 0.57.2-2 with these patches. When the snapshot
 # moves to another Hyprland (or Arch rebuilds it), packaging/move-snapshot.sh
 # follows Arch's pkgrel or stops for a new pkgver here (the patch is then
 # checked against the new source by tests/hyprland_patch_test.sh).
@@ -40,8 +47,8 @@
 
 pkgname=hyprland
 pkgver=0.57.2
-pkgrel=2.3
-pkgdesc='Dynamic tiling Wayland compositor (Simurvan build: vmwgfx dmabuf handles, background first frame, leave frame, cursor first frame)'
+pkgrel=2.4
+pkgdesc='Dynamic tiling Wayland compositor (Simurvan build: vmwgfx dmabuf handles, background first frame, leave frame, cursor first frame, adopt frame)'
 # x86_64 only: aarch64 keeps Arch Linux ARM's Hyprland for now (ADR 0038).
 arch=(x86_64)
 url='https://github.com/hyprwm/Hyprland'
@@ -109,13 +116,17 @@ source=("$_src.tar.gz::$url/releases/download/v$pkgver/source-v$pkgver.tar.gz"
         simurvan-drm-handles.hpp
         first-frame-background.patch
         leave-frame.patch
-        cursor-first-frame.patch)
+        cursor-first-frame.patch
+        adopt-frame.patch
+        simurvan-adopt-frame.hpp)
 sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             'f72dcb2d10a759947a7058190797a695c42b97f86ce2af8bb47540862fbeea1f'
             'd6a33308ea57df86c7ef6c0f717f791515504c731e84c713dff320e53e191104'
             '9ff97869d7a1a58821dfb06e8a0b78242a8998a69b7f54f20921b8e5711e519f'
             '55e116c6dd6b6d0593f245ee5249b4091c4f2d14a44f74aa359856a635a8e956'
-            '5c0c392d173d2c70f6a606ecc0a29ce226babe812ce83cb93dcba6fe7f1e5ac9')
+            '5c0c392d173d2c70f6a606ecc0a29ce226babe812ce83cb93dcba6fe7f1e5ac9'
+            '2c28c7b2523a2c418186204c2117f0d58d6fd8176183f7c5da140205de4c8595'
+            'e0af43c62b554e3b6d3e5a04df687201637f722c4b9d1fd0f94995ac60017fd5')
 
 prepare() {
 	cd hyprland-source || return 1
@@ -124,6 +135,8 @@ prepare() {
 	patch -Np1 -i "$srcdir/first-frame-background.patch"
 	patch -Np1 -i "$srcdir/leave-frame.patch"
 	patch -Np1 -i "$srcdir/cursor-first-frame.patch"
+	install -m0644 "$srcdir/simurvan-adopt-frame.hpp" src/output/SimurvanAdoptFrame.hpp
+	patch -Np1 -i "$srcdir/adopt-frame.patch"
 	# start-hyprland asks for glaze 7; the snapshot has a newer glaze, and
 	# without one CMake would download glaze 7 while building. Take the
 	# installed one (FETCHCONTENT_FULLY_DISCONNECTED below keeps the build
@@ -155,6 +168,8 @@ check() {
 	grep -aq '\[simurvan\] leave frame' hyprland-source/build/Hyprland
 	grep -aq 'SIMURVAN_LEAVE_FRAME' hyprland-source/build/Hyprland
 	grep -aq '\[simurvan\] cursor hidden from the first frame' hyprland-source/build/Hyprland
+	grep -aq '\[simurvan\] adopt frame' hyprland-source/build/Hyprland
+	grep -aq 'SIMURVAN_ADOPT_FRAME' hyprland-source/build/Hyprland
 }
 
 package() {

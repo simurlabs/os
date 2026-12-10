@@ -184,7 +184,7 @@ jobs:
       # Simurvan's Hyprland (ADR 0038): the vmwgfx handle release against
       # stand-ins for libdrm, and the patch on the exact source it builds.
       # The build itself runs in the ISO build; the ISO E2E runs it.
-      - run: pacman -S --noconfirm --needed libdrm pkgconf aquamarine hyprutils pixman && bash tests/hyprland_patch_test.sh
+      - run: pacman -S --noconfirm --needed libdrm pkgconf aquamarine hyprutils pixman mesa && bash tests/hyprland_patch_test.sh
       # Arch's packaging files and the sources at their pinned tags, kept
       # between runs by the exact pins (the two PKGBUILDs): a run downloads
       # only when a pin moved, and every file is still checked by its sha256.

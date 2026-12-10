@@ -462,16 +462,20 @@ unit_ok() { # unit_ok FILE
                 Service:SendSIGHUP) ;;
             # The login prewarm (ADR 0074): at idle CPU priority (systemd.exec).
             Service:CPUSchedulingPolicy) ;;
+            # The boot screen's frame held (ADR 0076): ready once its devices
+            # are open, only while Plymouth runs, gone with greetd.
+            Unit:PartOf | Service:NotifyAccess | Service:ExecCondition) ;;
             Install:WantedBy | Timer:OnBootSec | Timer:OnUnitInactiveSec | Timer:AccuracySec) ;;
             *) echo "$f:$n: $key is not a key Simurvan's units use in [$sec]"; return 1 ;;
         esac
         case $key in
-            After | Before | Wants | WantedBy | Conflicts)
+            After | Before | Wants | WantedBy | Conflicts | PartOf)
                 for u in $val; do
                     [[ $u =~ ^[A-Za-z0-9@_.-]+\.(service|target|timer|socket|mount)$ ]] || { echo "$f:$n: $u is not a unit name"; return 1; }
                 done ;;
             ExecStart) execs=$((execs + 1)); [[ $val =~ ^-?/ ]] || { echo "$f:$n: ExecStart needs an absolute path"; return 1; } ;;
-            ExecStartPre) [[ $val =~ ^-?/ ]] || { echo "$f:$n: ExecStartPre needs an absolute path"; return 1; } ;;
+            ExecStartPre | ExecCondition) [[ $val =~ ^-?/ ]] || { echo "$f:$n: $key needs an absolute path"; return 1; } ;;
+            NotifyAccess) [[ $val =~ ^(main|exec|all)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             Type) [[ $val =~ ^(oneshot|simple|exec|notify|idle)$ ]] || { echo "$f:$n: Type=$val"; return 1; } ;;
             Restart) [[ $val =~ ^(no|always|on-failure)$ ]] || { echo "$f:$n: Restart=$val"; return 1; } ;;
             TTYReset | TTYVHangup | TTYVTDisallocate | IgnoreSIGPIPE | SendSIGHUP)

@@ -52,19 +52,21 @@ check "the login screen draws the bird from the artwork's own paths" bash -c "
     p=\$(grep -o 'd=\"M[^\"]*\"' '$ROOT/docs/assets/simurgh/simurgh.svg' | head -n1)
     grep -qF \"\$p\" '$ROOT/shell/greeter/art/simurgh.svg' && grep -qF \"\$p\" '$ROOT/shell/greeter/art/gilt.svg'"
 check "in saffron and in gilt" bash -c "grep -q 'fill=\"#D9B66C\"' '$ROOT/shell/greeter/art/simurgh.svg' && grep -q 'fill=\"#F0D79C\"' '$ROOT/shell/greeter/art/gilt.svg'"
-for f in mote lock line feather; do
+for f in mote line feather; do
     check "the login screen's $f.png is the boot screen's" cmp -s "$ROOT/shell/greeter/art/$f.png" "$PLY/$f.png"
 done
 refuse "the passphrase is asked with no word (no prompt text, no dots)" \
     grep -nE 'Image\("(prompt|bullet)\.png"\)' "$PLY/simurvan.script"
-check "the passphrase field: the lock, the hairline, a feather for each character" bash -c "
-    grep -q 'Image(\"lock.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' &&
-    grep -q 'Image(\"feather.png\")' '$PLY/simurvan.script'"
+check "the passphrase field: the hairline, a feather for each character" bash -c "
+    grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"feather.png\")' '$PLY/simurvan.script'"
+# ADR 0072, 2026-12-10: the boot screen's passphrase field is the login
+# screen's, the Simurgh and one quiet field: no lock.
+refuse "no lock on the passphrase field (outside comments)" bash -c "grep -vE '^[[:space:]]*#' '$PLY/simurvan.script' | grep -nE '\\block(_source)?\\b|lock\\.png'"
+check "no lock image in the theme" test ! -e "$PLY/lock.png"
 check "each character typed sends a glint across the bird" grep -q 'glint_from = t;' "$PLY/simurvan.script"
 # The field where the login screen has it (shell/greeter/Zafaran.js).
 field_matches() {
     local f=$PLY/simurvan.script z=$ROOT/shell/greeter/Zafaran.js
-    grep -qF 'local.icon = Math.Int(Math.Max(14, bird_w * 0.055));' "$f" && grep -qF 'const icon = Math.floor(Math.max(14, w * 0.055));' "$z" &&
         grep -qF 'local.gap = Math.Int(bird_w * 0.05);' "$f" && grep -qF 'const gap = Math.floor(w * 0.05);' "$z" &&
         grep -qF 'local.max = bird_w * 1.1;' "$f" && grep -qF 'const lineMax = w * 1.1;' "$z" &&
         grep -qF 'local.ly = Math.Int(bird_y + bird_h + screen_h * 0.06);' "$f" && grep -qF 'const lineY = Math.floor(y + h + height * 0.06);' "$z" &&
@@ -260,7 +262,8 @@ swap() {
     if bound || [[ -n ${2:-} && ! -e $K/master ]]; then scanout fbdev; fi
 }
 if [[ -e $K/slow ]]; then
-    (sleep 0.1; swap "$@") >/dev/null 2>&1 &
+    d=$(cat "$K/slow"); d=${d:-0.1}
+    (sleep "$d"; swap "$@") >/dev/null 2>&1 &
 else
     swap "$@"
 fi
@@ -333,6 +336,24 @@ touch "$bs/slow"
 check "a handover whose swap comes late runs" env "${bs_env[@]}" bash "$BS" handover
 check "Plymouth is quit only once its frame is off the screen" grep -qx 'quit 1 retain night' "$bs/log"
 check "and the screen went from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
+# Every wait in the handover is bounded by the clock: a count of rounds is
+# a bound whose length is whatever a fork and a sleep cost on the machine.
+refuse "no wait in boot-screen bounded by a count of rounds" grep -nE 'for \(\([a-z]+ = 0; [a-z]+ < [0-9]+' "$BS"
+# The same late swap where a round of the wait costs next to nothing (a
+# sleep that returns at once, as a fast runner's nearly did: Shell job
+# 148719104092): the wait is bounded by the clock (0.25 s), not by a count
+# of rounds, so a swap 0.2 s late is still waited for.
+mkdir -p "$bs/fastbin"
+# shellcheck disable=SC2016 # expanded by the stand-in, not here
+printf '#!/bin/bash\ncase $1 in 0.0*) exit 0 ;; esac\nexec %q "$@"\n' "$(command -v sleep)" >"$bs/fastbin/sleep"
+chmod +x "$bs/fastbin/sleep"
+boot
+echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"
+echo 0.2 >"$bs/slow"
+check "a handover whose swap comes 0.2 s late, with rounds that cost nothing, runs" \
+    env "${bs_env[@]}" PATH="$bs/fastbin:$PATH" bash "$BS" handover
+check "Plymouth is still quit only once its frame is off the screen" grep -qx 'quit 1 retain night' "$bs/log"
+check "and the screen still went from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
 # The stand-in kernel holds to what the real one does, so the tests above
 # mean what they say: Plymouth's plain quit (the handover's old one) with
 # fbcon not yet bound is a black screen until the console's framebuffer

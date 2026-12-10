@@ -23,8 +23,9 @@ var feathers = 24;
 // Where everything is on a screen of width x height (in the units the
 // caller draws in), exactly as simurvan.script places the bird and its
 // passphrase field: the bird a third of the height, never wider than half
-// the width, a little above the middle; the hairline under it; the lock at
-// its left end, the eye at its right; the feathers above it. Every size
+// the width, a little above the middle; the hairline under it, the
+// feathers above it, nothing else (2026-12-10: no lock, no eye). `icon` is
+// the size the few words under the field are set from. Every size
 // follows the bird's, so a screen of any size or scale is the same picture.
 function layout(width, height) {
     const s = Math.min(height * 0.34 / birdH, width * 0.5 / birdW);
@@ -48,9 +49,6 @@ function layout(width, height) {
         lineStep: w * 0.03,
         icon: icon,
         gap: gap,
-        lockX: Math.floor(width / 2 - lineMax / 2 - gap - icon),
-        eyeX: Math.floor(width / 2 + lineMax / 2 + gap),
-        iconY: Math.floor(lineY - icon / 2),
         featherW: fw,
         featherH: fh,
         featherStep: fw + Math.floor(Math.max(3, w * 0.012)),

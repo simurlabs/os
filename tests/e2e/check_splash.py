@@ -9,11 +9,13 @@ light, and nothing outside the middle is drawn. The firmware and the
 kernel console are black or carry text, the installer draws its title and
 keys at the screen's edges, and the night alone is the console's colour 0
 or an empty compositor (check_handoff.py's "night"). The login screen
-(ADR 0072) is the same picture with its field under the bird: the lock at
-the field's left end and the eye at its right, where shell/greeter/
-Zafaran.js puts them; the passphrase asked on the boot screen has the lock
-and no eye (login_field). A screen with the eye is the login screen, never
-the boot screen. Exit 0 when
+(ADR 0072) is the same picture with its field under the bird: a saffron
+hairline where shell/greeter/Zafaran.js puts it; the passphrase asked on
+the boot screen draws the same field in the same place (login_field). The
+pixels do not tell the two apart, by design (ADR 0072, 2026-12-10: the
+Simurgh and one quiet field, nothing else): which one a screen is comes
+from when it was taken, the guest's E2E-GREETER-READY on the serial line
+(check_handoff.py, name_fields). Exit 0 when
 at least one PNG shows it (its name is printed), 1 when none does, 2 when a
 file cannot be read. Standard library only.
 """
@@ -52,20 +54,25 @@ def is_boot_screen(path):
     def px(x, y):
         return rows[y][x * bpp : x * bpp + 3]
 
-    return shows_boot_screen(width, height, px) and login_field(width, height, px) != "greeter"
+    return shows_boot_screen(width, height, px)
 
 
 # The bird's image (make-boot-art.py, BIRD_H) and the field's place under
 # it: Zafaran.js layout(), which simurvan.script follows too. Every size
 # follows the bird's, so this holds at any screen size and scale.
 BIRD_W, BIRD_H = 747, 719
-# An icon's stroke is thin (1.75 units of 24, at 0.9 opacity): at 15 px
-# its brightest pixels are saffron at about two thirds, rgb(167, 142, 89)
-# on a 1280x800 screen (sway, 2026-12-09). The halo never reaches the
-# icons' places: the boot screen alone is the night there, red 26.
+# The hairline is one saffron line (Plymouth draws it a little thicker on
+# a large screen) at least lineRest long, breathing to 0.7 of its light:
+# rgb(166, 141, 90) at its dimmest on a 1280x800 screen (Quickshell, sway,
+# 2026-12-09). The halo never reaches it: a few rows above and below are
+# the night, red 26.
 FIELD_RED = 120
 FIELD_GAP = 45
-FIELD_MIN = 12
+# Of the samples along the middle half of the line at rest, at least this
+# share is lit on the line's row, and at most QUIET_SHARE a few rows away.
+LINE_SHARE = 0.5
+QUIET_SHARE = 0.1
+QUIET_ROWS = 5
 
 
 def field_layout(width, height):
@@ -73,43 +80,38 @@ def field_layout(width, height):
     w = max(1, int(BIRD_W * s))
     h = max(1, int(BIRD_H * s))
     y = int(height / 2 - h / 2 - height * 0.03)
-    icon = int(max(14, w * 0.055))
-    gap = int(w * 0.05)
-    line_max = w * 1.1
     line_y = int(y + h + height * 0.06)
     return {
-        "icon": icon,
-        "lock_x": int(width / 2 - line_max / 2 - gap - icon),
-        "eye_x": int(width / 2 + line_max / 2 + gap),
-        "icon_y": int(line_y - icon / 2),
         "line_y": line_y,
+        "line_rest": w * 0.36,
     }
 
 
-def warm_in(px, width, height, x0, y0, x1, y1):
-    n = 0
-    for y in range(max(0, y0), min(height, y1)):
-        for x in range(max(0, x0), min(width, x1)):
-            p = px(x, y)
-            if p[0] >= FIELD_RED and p[0] - p[2] >= FIELD_GAP:
-                n += 1
-    return n
+def _lit(p):
+    return p[0] >= FIELD_RED and p[0] - p[2] >= FIELD_GAP
+
+
+def _row_share(px, width, height, y, x0, x1):
+    if not 0 <= y < height:
+        return 0.0
+    xs = range(max(0, x0), min(width, x1))
+    return sum(1 for x in xs if _lit(px(x, y))) / max(1, len(xs))
 
 
 def login_field(width, height, px):
-    """The field under the bird: "greeter" when its eye is drawn (the login
-    screen, ADR 0072), "passphrase" when only its lock is (the boot screen
-    asking for the disk's passphrase), None when neither (the boot screen)."""
+    """"field" when the field's hairline is drawn under the bird (the login
+    screen, ADR 0072, or the boot screen asking for the disk's passphrase:
+    the same field in the same place), None when it is not (the boot screen
+    alone). Which of the two a field is, the pixels do not say: see
+    check_handoff.py's name_fields."""
     f = field_layout(width, height)
-    pad = max(2, f["icon"] // 3)
-
-    def warm(x):
-        return warm_in(px, width, height, x - pad, f["icon_y"] - pad, x + f["icon"] + pad, f["icon_y"] + f["icon"] + pad)
-
-    if warm(f["eye_x"]) >= FIELD_MIN:
-        return "greeter"
-    if warm(f["lock_x"]) >= FIELD_MIN:
-        return "passphrase"
+    half = int(f["line_rest"] / 4)
+    x0, x1 = width // 2 - half, width // 2 + half
+    y = f["line_y"]
+    on = max(_row_share(px, width, height, r, x0, x1) for r in range(y - 1, y + 3))
+    off = max(_row_share(px, width, height, y + d, x0, x1) for d in (-QUIET_ROWS, QUIET_ROWS + 2))
+    if on >= LINE_SHARE and off <= QUIET_SHARE:
+        return "field"
     return None
 
 

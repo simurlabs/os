@@ -116,6 +116,21 @@ B=http://10.0.2.2:8000
 SHELL_DIR=/usr/share/simurvan/shell
 
 say() { printf 'E2E: %s\n' "$*"; printf '%s\n' "$*" >>"$STATE/log"; }
+# Why the login screen's Hyprland ended, when it did not draw: its last
+# lines (the start's lines, which fill "greeter drawn", left out), the
+# kernel's and systemd-coredump's word on a crash, and Hyprland's own crash
+# report (#174's ramfb case: "Hyprland exited with 134" and nothing more
+# within the 3000 characters of a FAIL line).
+greeter_crash() {
+    local r
+    say "NOTE greeter's Hyprland, its last lines: $(journalctl -b --no-pager -o cat -t simurvan-greeter-hyprland 2>&1 | grep -avE 'EGL|initManagers|libinput|libseat' | tail -n 30 | tr '\n' '|' | cut -c1-2900)"
+    say "NOTE its crash, systemd-coredump: $(coredumpctl info --no-pager 2>&1 | grep -aE 'Signal:|Executable:|Command Line:|#[0-9]+ ' | head -n 40 | tr '\n' '|' | cut -c1-2900)"
+    say "NOTE its crash, the kernel: $(journalctl -b -k --no-pager -o cat 2>&1 | grep -aiE 'hyprland|segfault|traps:' | tail -n 8 | tr '\n' '|' | cut -c1-1500)"
+    for r in /var/lib/simurvan/greeter/cache/hyprland/hyprlandCrashReport*.txt /run/user/*/simurvan-greeter/home/.cache/hyprland/hyprlandCrashReport*.txt; do
+        [[ -f $r ]] && say "NOTE its crash report $r: $(grep -avE '^\s*$' "$r" | head -n 60 | tr '\n' '|' | cut -c1-2900)"
+    done
+    return 0
+}
 pass() { say "PASS $1"; }
 fail() { say "FAIL $1: $(printf '%s' "${2:-}" | tr '\n' ' ' | cut -c1-3000)"; FAILS=$((FAILS + 1)); echo "$1" >>"$STATE/failed"; }
 finish() {
@@ -287,6 +302,7 @@ if [[ -n ${DRIVER[$mode]:-} ]]; then
         pass "the greeter's layer is on the screen ($(jline simurvan-greeter 'is on the screen'))"
     else
         fail "greeter drawn" "$(greeter_layers); $(journalctl -b --no-pager -t simurvan-greeter -t simurvan-greeter-qs -t simurvan-greeter-hyprland 2>&1 | tail -n 40)"
+        greeter_crash
     fi
     [[ -z $(jline simurvan-greeter 'drew nothing|could not start') ]] && ! pgrep -x agreety >/dev/null &&
         pass "the greeter's watchdog stayed quiet" || fail "greeter watchdog" "$(journalctl -b --no-pager -t simurvan-greeter 2>&1)"

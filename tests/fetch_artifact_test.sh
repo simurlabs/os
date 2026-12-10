@@ -192,7 +192,7 @@ ok "refuses two arguments" test "$(bash "$FA" x 1 >/dev/null 2>&1; echo $?)" = 2
 # fetch-artifact.sh, and no step downloads iso-under-test any other way.
 WF=$ROOT/.github/workflows/iso-e2e.yml
 python3 - "$WF" >"$tmp/wf" 2>&1 <<'EOF'
-import sys, yaml
+import re, sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
 for name, job in jobs.items():
     steps = job.get("steps", [])
@@ -203,12 +203,21 @@ for name, job in jobs.items():
     fetch = [s for s in steps if "tests/ci/fetch-artifact.sh iso-under-test" in (s.get("run") or "")]
     if uses_iso and len(fetch) != 1:
         print(f"{name}: runs on iso-out/ with {len(fetch)} fetch-artifact.sh steps")
+    # The login bench is the one job that fetches several ISOs (one per
+    # side, in a loop, each installed and deleted before the next): its
+    # step's limit covers every side's fetch and install, and its run ids
+    # come from bench_sides, the side named "this" being this run's own
+    # (or the reused run's) ISO.
+    bench = name == "bench"
+    if bench and len(fetch) == 1 and not re.search(r'for kv in "\$\{sides\[@\]\}"; do', fetch[0]["run"]):
+        print(f"{name}: the bench's fetch-artifact.sh is not in its loop over the sides")
     for s in fetch:
         if s.get("env", {}).get("GITHUB_TOKEN") != "${{ github.token }}":
             print(f"{name}: fetch-artifact.sh without GITHUB_TOKEN")
         if s.get("env", {}).get("ISO_RUN") != "${{ needs.iso.outputs.reuse_run || github.run_id }}" or '"$ISO_RUN"' not in s["run"]:
             print(f"{name}: fetch-artifact.sh not on the reused run's id")
-        if not 10 <= s.get("timeout-minutes", 0) <= 25:
+        limit = (10, 150) if bench else (10, 25)
+        if not limit[0] <= s.get("timeout-minutes", 0) <= limit[1]:
             print(f"{name}: fetch-artifact.sh step limit {s.get('timeout-minutes')}")
     if fetch and "read" != (job.get("permissions") or {}).get("actions"):
         print(f"{name}: fetch-artifact.sh without actions: read")

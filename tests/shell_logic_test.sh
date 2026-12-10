@@ -127,10 +127,12 @@ ok("0072: the bird is a third of the height, never wider than half the width, on
    sizes.every(([w, h]) => { const l = layout(w, h); return l.height <= h * 0.34 + 1 && l.width <= w * 0.5 + 1 && l.height >= Math.min(h * 0.34, w * 0.5 * birdH / birdW) - 2; }));
 ok("0072: the bird is centred, a little above the middle",
    sizes.every(([w, h]) => { const l = layout(w, h); return Math.abs(l.x + l.width / 2 - w / 2) <= 1 && l.y + l.height / 2 < h / 2; }));
-ok("0072: the field is under the bird, on the screen, the lock left of the line, the eye right of it",
+ok("0072: the field is under the bird, on the screen, the longest line on it",
    sizes.every(([w, h]) => { const l = layout(w, h);
        return l.featherY > l.y + l.height && l.lineY > l.featherY && l.lineY + l.gap + 20 < h &&
-              l.lockX >= 0 && l.lockX + l.icon < w / 2 - l.lineMax / 2 && l.eyeX > w / 2 + l.lineMax / 2 && l.eyeX + l.icon <= w; }));
+              w / 2 - l.lineMax / 2 >= 0 && w / 2 + l.lineMax / 2 <= w; }));
+ok("0072 (2026-12-10): no place for a lock or an eye",
+   sizes.every(([w, h]) => { const l = layout(w, h); return !("lockX" in l) && !("eyeX" in l) && !("iconY" in l); }));
 ok("0072: one picture at any scale: twice the screen is twice the field",
    (() => { const a = layout(1920, 1080), b = layout(3840, 2160); return Math.abs(b.lineY - 2 * a.lineY) <= 2 && Math.abs(b.icon - 2 * a.icon) <= 1; })());
 const l = layout(1280, 800);
@@ -174,6 +176,10 @@ check "0074: the cover only in a session greetd started, once" bash -c 'grep -qF
 check "0074: one cover layer, at the top, taking no input" bash -c 'grep -qF "WlrLayershell.namespace: \"simurvan-cover\"" "$1" && grep -qF "WlrLayer.Overlay" "$1" && grep -qF "mask: Region {}" "$1" && grep -qF "WlrKeyboardFocus.None" "$1"' _ "$C2"
 check "0074: one monotonic fade, from 1 to 0" bash -c 'grep -A4 "id: fadeOut" "$1" | grep -qF "from: 1" && grep -A5 "id: fadeOut" "$1" | grep -qF "to: 0"' _ "$C2"
 check "0074: it logs the speed line when the desktop is on the screen" bash -c 'grep -qF "\"SIMURVAN-HANDOFF enter-to-desktop=\"" "$1" && grep -qF "\"systemd-cat\", \"-t\", \"simurvan-handoff\"" "$1" && grep -qF "onFinished: root.revealed()" "$1"' _ "$C2"
+# The login bench (tests/e2e/bench-guest.sh) reads Return to the desktop's
+# first frame from the same line: first=, when the cover's first frame was
+# swapped on every screen (Ui.coverDrawn), never a step of the line.
+check "the speed line says when the desktop's first frame was on every screen (first=)" bash -c 'grep -qF "\" first=\" + first" "$1" && grep -qF "const drawn = Ui.handoffAt.drawn;" "$1" && grep -A2 "Object.keys(n).length >= Quickshell.screens.length) {" "$2" | grep -qF "root.handoffAt = Object.assign({}, root.handoffAt, { drawn: Date.now() });"' _ "$C2" "$ROOT/shell/services/Ui.qml"
 check "0074: logout fades the cover in, then Hyprland exits" bash -c 'grep -A9 "id: fadeIn" "$1" | grep -qF "onFinished: leave.running = true" && grep -qF "command: [\"hyprctl\", \"dispatch\", \"hl.dsp.exit()\"]" "$1"' _ "$C2"
 check "0074: the power page logs out through the cover" grep -qF 'Ui.logout();' "$ROOT/shell/panels/pages/PowerPage.qml"
 check "0074: the shell starts the wallpaper and the cover" bash -c 'grep -qF "Wallpaper {}" "$1" && grep -qF "HandoffCover {}" "$1"' _ "$ROOT/shell/shell.qml"

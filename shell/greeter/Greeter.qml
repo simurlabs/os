@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -44,6 +45,20 @@ Scope {
     // complete frame (ADR 0074, the speed line).
     property real enterAt: 0
     property real progress: 0
+    // ADR 0076: this screen's Hyprland kept the boot screen's frame (the bird
+    // on the night) and draws nothing until this layer is mapped
+    // (SIMURVAN_ADOPT_FRAME, set by bin/greeter): the screen is then whole
+    // from its first frame, never faded in over the night in between.
+    readonly property bool adopted: (Quickshell.env("SIMURVAN_ADOPT_FRAME") || "") !== ""
+    // bin/greeter waits on this pipe for the first frame (ADR 0076).
+    readonly property string wakePipe: (Quickshell.env("SIMURVAN_GREETER_STATE") || "/nonexistent") + "/wake"
+    property bool said: false
+    function sayDrawn() {
+        if (said)
+            return;
+        said = true;
+        wake.running = true;
+    }
     function see(step) {
         const s = Object.assign({}, seen);
         s[step] = true;
@@ -197,6 +212,14 @@ Scope {
     }
     Component.onCompleted: drawNothingFile.text()
 
+    // One line into bin/greeter's pipe, opened for reading and writing so it
+    // never blocks, and only when it is the pipe (a path that is anything
+    // else is left alone).
+    Process {
+        id: wake
+        command: ["sh", "-c", "[ -p \"$1\" ] && echo drawn 1<>\"$1\"", "sh", root.wakePipe]
+    }
+
     FileView {
         path: "/etc/passwd"
         blockLoading: true
@@ -234,12 +257,25 @@ Scope {
             // boot screen to the login screen without a black frame.
             color: "transparent"
 
+            // Its first frame swapped on the first screen: the login screen is
+            // on the screen (bin/greeter is told at once, ADR 0076).
+            Connections {
+                target: face.Window.window
+                ignoreUnknownSignals: true
+                function onFrameSwapped() {
+                    if (win.primary)
+                        root.sayDrawn();
+                }
+            }
+
             // The whole login screen, its background with it, fades in once
-            // over the night; at once when motion is reduced.
+            // over the night; at once when motion is reduced, and whole from
+            // the first frame when the boot screen's frame was kept until it
+            // (root.adopted).
             Item {
                 id: face
                 anchors.fill: parent
-                opacity: 0
+                opacity: root.adopted ? 1 : 0
                 Component.onCompleted: opacity = 1
                 Behavior on opacity { NumberAnimation { duration: root.motion * 4; easing.type: Easing.OutCubic } }
 
@@ -262,6 +298,7 @@ Scope {
                     motion: root.motion
                     breathing: root.phase === "idle"
                     held: root.phase === "launching"
+                    entrance: true
                 }
 
                 Hairline {

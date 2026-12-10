@@ -5,14 +5,15 @@ import "Handoff.js" as H
 // The password field of the login screen (ADR 0072), the boot screen's
 // passphrase field (simurvan.script) drawn again: no box, a saffron
 // hairline under the Simurgh that grows from its centre as the password
-// is typed, a small saffron feather for each character, the lock at the
-// line's left end and the eye at its right. Tab (or the eye) shows the
-// password in gilt and hides it again; Esc empties the field. A wrong password turns the line a
+// is typed, and a small saffron feather for each character: the Simurgh
+// and one quiet field, nothing to look at or click beside it (ADR 0072,
+// 2026-12-10: no lock, no eye). Tab shows the password in gilt and hides
+// it again; Esc empties the field. A wrong password turns the line a
 // soft ember until the next key. The real input is a TextInput no one
 // sees; nothing it holds is drawn but by this item.
 //
 // From Return on the field becomes the progress line in place (ADR
-// 0074): the feathers, the lock and the eye fade, the hairline draws in to
+// 0074): the feathers fade, the hairline draws in to
 // the track (its length at rest) and fills from its left end with
 // `progress`, what has really happened of the desktop's start
 // (Handoff.js). The desktop's cover draws the same track at the same place
@@ -203,39 +204,6 @@ FocusScope {
             height: 1
             source: "art/line.png"
             smooth: true
-        }
-    }
-
-    // The lock and the eye, at the ends of the longest line.
-    Image {
-        source: "art/lock.png"
-        x: field.layout.lockX
-        y: field.layout.iconY
-        width: field.layout.icon
-        height: width
-        smooth: true
-        mipmap: true
-        opacity: field.going ? 0 : 0.9
-        Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion * 2 } }
-    }
-    Image {
-        source: field.revealed ? "art/eye-off.png" : "art/eye.png"
-        x: field.layout.eyeX
-        y: field.layout.iconY
-        width: field.layout.icon
-        height: width
-        smooth: true
-        mipmap: true
-        opacity: field.going ? 0 : 0.9
-        Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion * 2 } }
-        MouseArea {
-            anchors.fill: parent
-            anchors.margins: -8
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                field.revealed = !field.revealed;
-                input.forceActiveFocus();
-            }
         }
     }
 
