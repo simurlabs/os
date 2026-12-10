@@ -15,10 +15,12 @@
 //!   out along them, beaten down and back with its tips trailing and seen a
 //!   little end-on (shorter along its span, never flattened), the far wing
 //!   showing behind it in shadow; the body rises a little against each
-//!   downstroke, the head follows, the tail fans open with each beat a
-//!   little late. Then the wing rises slowly back into the logo's pose with
-//!   a small settle, and the tail closes last. Then [`glow`]: a wave of
-//!   light from its head to its tail.
+//!   downstroke, the head follows, and the whole tail stands up: every
+//!   plume lifted and straightened from its root out, held up firm through
+//!   the beats (lifted most on each downstroke), its tips a few frames
+//!   behind the root. Then the wing rises slowly back into the logo's pose
+//!   with a small settle, and the tail eases back down into its own curve.
+//!   Then [`glow`]: a wave of light from its head to its tail.
 //! * [`land`]: a stopped install, and it does not fly. It folds its wings,
 //!   settles a little lower, its gold cools to a dim amber, and the feathers
 //!   that were still on their way drift down.
@@ -99,8 +101,16 @@ struct Mask {
     centres: Vec<(f32, f32)>,
     /// Every coarse cell with ink, its centre (for the posed bird's box).
     pts: Vec<(f32, f32)>,
-    /// The tail's direction from its root, radians (the middle of its fan).
-    tail_axis: f32,
+    /// The tail's plumes, each a spine from the body out to its tip
+    /// ([`Plume`]).
+    plumes: Vec<Plume>,
+    /// Each mask pixel of the tail: the plume it belongs to (none: not
+    /// the tail), and whether it is at that plume's root, where all the
+    /// plumes are one and none of them bends (high bit).
+    plume_of: Vec<u8>,
+    /// The tail's inked feathers past its root, four points to a pixel,
+    /// each where it lies along its plume.
+    feathers: Vec<Feather>,
     /// The wing's direction from the shoulder, radians (the middle of its
     /// feathers).
     wing_axis: f32,
@@ -213,18 +223,12 @@ impl Mask {
             cw,
             centres,
             pts,
-            tail_axis: 0.0,
+            plumes: Vec::new(),
+            plume_of: Vec::new(),
+            feathers: Vec::new(),
             wing_axis: 0.0,
         };
-        let root = m.tail_root();
-        let tail: Vec<(f32, f32)> = m
-            .pts
-            .iter()
-            .filter(|p| m.part(p.0, p.1) == Part::Tail)
-            .copied()
-            .collect();
-        let t = mean(&tail);
-        m.tail_axis = (t.1 - root.1).atan2(t.0 - root.0);
+        m.stand_plumes();
         let shoulder = m.shoulder();
         let wing: Vec<(f32, f32)> = m
             .pts
@@ -235,6 +239,66 @@ impl Mask {
         let w = mean(&wing);
         m.wing_axis = (w.1 - shoulder.1).atan2(w.0 - shoulder.0);
         m
+    }
+
+    /// The tail's plumes ([`PLUMES`]), which plume each pixel of the tail
+    /// belongs to, and where along it each of its inked feathers lies.
+    fn stand_plumes(&mut self) {
+        let (w, h) = (self.w, self.h);
+        self.plumes = PLUMES
+            .iter()
+            .zip(PLUME_ROOTS)
+            .map(|(p, root)| Plume::new(self.wf(), p, root))
+            .collect();
+        self.plume_of = vec![NO_PLUME; w * h];
+        // Each pixel of the tail goes to the plume whose spine passes
+        // nearest it: every point of every spine claims the pixels round it
+        // that no nearer point has.
+        let reach = PLUME_REACH * self.wf();
+        let mut least = vec![f32::MAX; w * h];
+        let mut nearest = vec![0u16; w * h];
+        let span = reach.ceil() as isize;
+        for (k, plume) in self.plumes.iter().enumerate() {
+            for (i, q) in plume.rest.iter().enumerate() {
+                let (cx, cy) = (q.0 as isize, q.1 as isize);
+                for y in (cy - span).max(0)..=(cy + span).min(h as isize - 1) {
+                    for x in (cx - span).max(0)..=(cx + span).min(w as isize - 1) {
+                        let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                        let px = y as usize * w + x as usize;
+                        let d = dist((fx, fy), *q);
+                        if d <= reach && d < least[px] && self.in_tail(fx, fy) {
+                            least[px] = d;
+                            nearest[px] = i as u16;
+                            let root = plume.s[i] <= plume.sep;
+                            self.plume_of[px] = k as u8 | if root { AT_ROOT } else { 0 };
+                        }
+                    }
+                }
+            }
+        }
+        // Where each inked feather past the root lies along its plume's
+        // spine: four points of each pixel, so a plume stood up is drawn
+        // whole ([`Stood`]).
+        for (px, v) in self.plume_of.iter().enumerate() {
+            if *v == NO_PLUME || v & AT_ROOT != 0 || !self.ink[px] {
+                continue;
+            }
+            let k = usize::from(*v);
+            let plume = &self.plumes[k];
+            let i = usize::from(nearest[px]);
+            let stretches = i.saturating_sub(3)..(i + 3).min(plume.rest.len() - 1);
+            for (ox, oy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+                let p = ((px % w) as f32 + ox, (px / w) as f32 + oy);
+                let at = nearest_in(&plume.rest, p, stretches.clone());
+                self.feathers.push(Feather {
+                    px: px as u32,
+                    k: k as u8,
+                    i: at.i as u16,
+                    t: at.t,
+                    v: at.v,
+                });
+            }
+        }
     }
 
     fn ink(&self, x: f32, y: f32) -> bool {
@@ -272,10 +336,36 @@ impl Mask {
     /// too.
     fn flap_part(&self, x: f32, y: f32) -> Part {
         let w = self.wf();
+        if self.plume(x, y).is_some() {
+            return Part::Tail;
+        }
         match self.part(x, y) {
             Part::Body if y < 0.455 * w && x >= 0.40 * w && x < 0.62 * w => Part::Wing,
+            Part::Tail => Part::Body,
             p => p,
         }
+    }
+
+    /// Whether a point belongs to the tail while it flaps: the tail as
+    /// [`Mask::part`] has it, and the lower plume's end, which sweeps on
+    /// under the body.
+    fn in_tail(&self, x: f32, y: f32) -> bool {
+        let w = self.wf();
+        self.part(x, y) == Part::Tail || (y >= 0.70 * w && x >= 0.58 * w)
+    }
+
+    /// The plume an inked point of the tail belongs to, and whether it is
+    /// at the tail's root (where it never bends).
+    fn plume(&self, x: f32, y: f32) -> Option<(usize, bool)> {
+        if x < 0.0 || y < 0.0 {
+            return None;
+        }
+        let (x, y) = (x as usize, y as usize);
+        if x >= self.w || y >= self.h {
+            return None;
+        }
+        let v = self.plume_of[y * self.w + x];
+        (v != NO_PLUME).then_some((usize::from(v & !AT_ROOT), v & AT_ROOT != 0))
     }
 
     fn part(&self, x: f32, y: f32) -> Part {
@@ -315,9 +405,10 @@ pub struct Pose {
     pub crouch: f32,
     /// The whole bird turned about its middle, degrees (below 0: nose up).
     pub bank: f32,
-    /// The tail's feathers fanned about its root: 0 closed as in the logo,
-    /// 1 spread to twice its angle.
-    pub fan: f32,
+    /// The tail stood up (ADR 0085): each plume lifted and straightened
+    /// from its root out, as much as this at each station along it (0 as
+    /// in the logo, 1 held up firm), the tips a little behind the root.
+    pub stand: [f32; STATIONS],
     /// The flap (ADR 0085): the wing turned about its shoulder, degrees,
     /// from a soft root (none of it at the shoulder, all of it a seventh of
     /// the bird out), so it stays joined to the body: above 0 raised higher
@@ -349,7 +440,7 @@ impl Pose {
         tail: 0.0,
         crouch: 1.0,
         bank: 0.0,
-        fan: 0.0,
+        stand: [0.0; STATIONS],
         stroke: 0.0,
         trail: 0.0,
         splay: 0.0,
@@ -367,6 +458,7 @@ impl Pose {
             || (self.span - 1.0).abs() > f32::EPSILON
             || self.far != 0.0
             || self.head != 0.0
+            || self.stand.iter().any(|s| *s != 0.0)
     }
 
     /// The near wing's motion, or the far wing's: a little higher and more
@@ -404,18 +496,425 @@ fn wrap(a: f32) -> f32 {
     (a + PI).rem_euclid(TAU) - PI
 }
 
-/// A point about the tail's root fanned by `fan` (`open`) or the other way
-/// (`!open`): its angle from the tail's middle line grows by 1 + `fan`.
-fn fanned(m: &Mask, d: (f32, f32), fan: f32, open: bool) -> (f32, f32) {
-    if fan <= 0.0 {
-        return d;
+/// The tail's plumes as the logo draws them, each a spine from the body
+/// out to its tip (mask pixels, the mask 256 wide), with the heading each
+/// stretch of it turns to when the tail stands up (degrees; 0 to the right,
+/// 90 down): the outer plume, the middle one (on round under the body to
+/// its end at the bottom right), the inner one and the short one by the
+/// body. Stood up, each curls less and is held higher: lifted and
+/// straighter, never drooping.
+const PLUMES: [&[(f32, f32, f32)]; 4] = [
+    &[
+        (156.0, 150.0, 176.0),
+        (130.0, 153.0, 179.0),
+        (100.0, 156.0, 184.0),
+        (72.0, 159.0, 190.0),
+        (48.0, 164.0, 191.0),
+        (28.0, 174.0, 186.0),
+        (14.0, 190.0, 177.0),
+        (8.0, 206.0, 166.0),
+        (9.0, 222.0, 156.0),
+        (13.0, 234.0, 148.0),
+        (19.0, 243.0, 0.0),
+    ],
+    &[
+        (156.0, 154.0, 168.0),
+        (130.0, 160.0, 176.0),
+        (104.0, 163.0, 174.0),
+        (82.0, 167.0, 164.0),
+        (62.0, 174.0, 148.0),
+        (48.0, 184.0, 128.0),
+        (39.0, 197.0, 104.0),
+        (36.0, 212.0, 76.0),
+        (40.0, 226.0, 46.0),
+        (50.0, 235.0, 18.0),
+        (64.0, 239.0, -8.0),
+        (80.0, 238.0, -26.0),
+        (96.0, 232.0, -34.0),
+        (112.0, 222.0, -34.0),
+        (128.0, 211.0, -30.0),
+        (146.0, 201.0, -26.0),
+        (162.0, 193.0, -20.0),
+        (178.0, 189.0, -14.0),
+        (193.0, 189.0, -8.0),
+        (204.0, 193.0, -4.0),
+        (211.0, 199.0, 0.0),
+        (216.0, 207.0, 0.0),
+    ],
+    &[
+        (156.0, 156.0, 168.0),
+        (130.0, 163.0, 174.0),
+        (110.0, 166.0, 166.0),
+        (94.0, 171.0, 154.0),
+        (82.0, 178.0, 141.0),
+        (73.0, 188.0, 128.0),
+        (68.0, 200.0, 118.0),
+        (66.0, 214.0, 0.0),
+    ],
+    &[
+        (150.0, 160.0, 158.0),
+        (136.0, 166.0, 148.0),
+        (124.0, 174.0, 138.0),
+        (116.0, 182.0, 124.0),
+        (112.0, 190.0, 0.0),
+    ],
+];
+/// How far along each plume (mask pixels) it is one with the others at
+/// the tail's root and does not bend; it bends from there, fully a
+/// [`BEND_IN`] further on.
+const PLUME_ROOTS: [f32; 4] = [70.0, 52.0, 47.0, 14.0];
+const BEND_IN: f32 = 30.0;
+/// How far from its spine a point may be and still be of a plume (mask
+/// widths).
+const PLUME_REACH: f32 = 0.05;
+/// The tail lifted about its root as it stands up (degrees, the outer
+/// plumes rising).
+const TAIL_LIFT: f32 = 9.0;
+/// Where along a plume (0 at its root, 1 at its tip) the tail's stand is
+/// set: the tips follow the root a little late ([`stand_through`]).
+pub const STATIONS: usize = 5;
+const NO_PLUME: u8 = 0x7f;
+const AT_ROOT: u8 = 0x80;
+/// Spine points between two of the logo's.
+const PLUME_STEPS: usize = 6;
+
+/// One plume of the tail: its spine at rest, a point every few pixels on
+/// a smooth curve through the logo's, how far along it each is, and how
+/// far each stretch turns when the tail stands up.
+struct Plume {
+    rest: Vec<(f32, f32)>,
+    /// Arc length at each point.
+    s: Vec<f32>,
+    /// Each stretch's heading at rest and its turn stood up (radians).
+    heading: Vec<f32>,
+    turn: Vec<f32>,
+    /// Where it begins to bend (mask pixels along it), and how far on it
+    /// bends fully.
+    sep: f32,
+    bend_in: f32,
+}
+
+/// A point of an inked pixel of the tail past its root: the pixel, its
+/// plume, and where it lies along it (as [`Near`]).
+#[derive(Debug, Clone, Copy)]
+struct Feather {
+    px: u32,
+    k: u8,
+    i: u16,
+    t: f32,
+    v: f32,
+}
+
+/// The point of a spine nearest a point: on which stretch, how far along
+/// it (0 to 1), how far to the side (above 0: to the stretch's right as it
+/// runs), and how far away.
+#[derive(Debug, Clone, Copy)]
+struct Near {
+    i: usize,
+    t: f32,
+    v: f32,
+    d: f32,
+}
+
+impl Plume {
+    fn new(w: f32, keys: &[(f32, f32, f32)], root: f32) -> Self {
+        let k = w / 256.0;
+        let at = |i: isize| {
+            let i = i.clamp(0, keys.len() as isize - 1) as usize;
+            (keys[i].0 * k, keys[i].1 * k)
+        };
+        let key_heading = |i: usize| {
+            let (a, b) = (at(i as isize), at(i as isize + 1));
+            (b.1 - a.1).atan2(b.0 - a.0)
+        };
+        // How far each of the logo's stretches turns stood up.
+        let key_turn: Vec<f32> = (0..keys.len() - 1)
+            .map(|i| wrap(keys[i].2.to_radians() - key_heading(i)))
+            .collect();
+        let mut rest = Vec::new();
+        let mut along = Vec::new();
+        for i in 0..keys.len() - 1 {
+            let (p0, p1, p2, p3) = (
+                at(i as isize - 1),
+                at(i as isize),
+                at(i as isize + 1),
+                at(i as isize + 2),
+            );
+            for j in 0..PLUME_STEPS {
+                let u = j as f32 / PLUME_STEPS as f32;
+                let cr = |a: f32, b: f32, c: f32, d: f32| {
+                    0.5 * (2.0 * b
+                        + (c - a) * u
+                        + (2.0 * a - 5.0 * b + 4.0 * c - d) * u * u
+                        + (3.0 * b - a - 3.0 * c + d) * u * u * u)
+                };
+                rest.push((cr(p0.0, p1.0, p2.0, p3.0), cr(p0.1, p1.1, p2.1, p3.1)));
+                along.push(i as f32 + u);
+            }
+        }
+        rest.push(at(keys.len() as isize - 1));
+        along.push((keys.len() - 1) as f32);
+        let mut s = vec![0.0];
+        for w in rest.windows(2) {
+            s.push(s[s.len() - 1] + dist(w[0], w[1]));
+        }
+        let heading = rest
+            .windows(2)
+            .map(|w| (w[1].1 - w[0].1).atan2(w[1].0 - w[0].0))
+            .collect();
+        // Each stretch turns as the logo's around it do, eased from one to
+        // the next.
+        let turn = along
+            .windows(2)
+            .map(|a| {
+                let c = f32::midpoint(a[0], a[1]) - 0.5;
+                let i = c.floor().clamp(0.0, (key_turn.len() - 1) as f32) as usize;
+                let j = (i + 1).min(key_turn.len() - 1);
+                let f = (c - i as f32).clamp(0.0, 1.0);
+                key_turn[i] + (key_turn[j] - key_turn[i]) * f
+            })
+            .collect();
+        Self {
+            rest,
+            s,
+            heading,
+            turn,
+            sep: root * k,
+            bend_in: BEND_IN * k,
+        }
     }
-    let r = d.0.hypot(d.1);
-    let off = wrap(d.1.atan2(d.0) - m.tail_axis);
-    let k = 1.0 + fan;
-    let off = if open { off * k } else { off / k };
-    let a = m.tail_axis + off;
-    (r * a.cos(), r * a.sin())
+
+    fn length(&self) -> f32 {
+        self.s[self.s.len() - 1]
+    }
+
+    /// The spine as `stand` holds it: each stretch past the root turned by
+    /// its share of its stood-up turn (as much as the stand at its place
+    /// along the plume), each as long as at rest, so the plume keeps its
+    /// length and its taper and stays joined at its root.
+    fn stood(&self, stand: &[f32; STATIONS]) -> Vec<(f32, f32)> {
+        let len = self.length();
+        let mut out = Vec::with_capacity(self.rest.len());
+        out.push(self.rest[0]);
+        for i in 0..self.heading.len() {
+            let mid = f32::midpoint(self.s[i], self.s[i + 1]);
+            let share =
+                between(mid, (self.sep, self.sep + self.bend_in)) * station(stand, mid / len);
+            let a = self.heading[i] + share * self.turn[i];
+            let l = self.s[i + 1] - self.s[i];
+            let p = out[i];
+            out.push((p.0 + l * a.cos(), p.1 + l * a.sin()));
+        }
+        out
+    }
+}
+
+/// The point of `spine` nearest `p`, the last
+/// stretch running on past the tip: the nearest of every
+/// few points first, then every stretch around it.
+fn nearest(spine: &[(f32, f32)], p: (f32, f32)) -> Near {
+    const STRIDE: usize = 3;
+    let d2 = |q: &(f32, f32)| (q.0 - p.0).powi(2) + (q.1 - p.1).powi(2);
+    let mut at = 0;
+    let mut least = f32::MAX;
+    for i in (0..spine.len()).step_by(STRIDE) {
+        let d = d2(&spine[i]);
+        if d < least {
+            least = d;
+            at = i;
+        }
+    }
+    let from = at.saturating_sub(2 * STRIDE);
+    let to = (at + 2 * STRIDE).min(spine.len() - 1);
+    nearest_in(spine, p, from..to)
+}
+
+/// [`nearest`] among the stretches `stretches` of `spine`.
+fn nearest_in(spine: &[(f32, f32)], p: (f32, f32), stretches: std::ops::Range<usize>) -> Near {
+    let mut best = Near {
+        i: 0,
+        t: 0.0,
+        v: 0.0,
+        d: f32::MAX,
+    };
+    let last = spine.len() - 2;
+    for i in stretches {
+        let (a, b) = (spine[i], spine[i + 1]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let l2 = (dx * dx + dy * dy).max(1e-6);
+        let mut t = ((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2;
+        t = t.max(0.0);
+        if i < last {
+            t = t.min(1.0);
+        }
+        let q = (a.0 + t * dx, a.1 + t * dy);
+        let d = dist(p, q);
+        if d < best.d {
+            let l = l2.sqrt();
+            best = Near {
+                i,
+                t,
+                v: ((p.0 - q.0) * -dy + (p.1 - q.1) * dx) / l,
+                d,
+            };
+        }
+    }
+    best
+}
+
+/// The point `at` (a stretch, how far along it, how far to its side) on
+/// `spine`.
+fn on_spine(spine: &[(f32, f32)], at: &Near) -> (f32, f32) {
+    let (a, b) = (spine[at.i], spine[at.i + 1]);
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let l = dx.hypot(dy).max(1e-6);
+    (
+        a.0 + at.t * dx + at.v * -dy / l,
+        a.1 + at.t * dy + at.v * dx / l,
+    )
+}
+
+/// The tail's stand at `u` along a plume (0 at its root, 1 at its tip),
+/// between its stations.
+fn station(stand: &[f32; STATIONS], u: f32) -> f32 {
+    let f = u.clamp(0.0, 1.0) * (STATIONS - 1) as f32;
+    let i = (f.floor() as usize).min(STATIONS - 2);
+    stand[i] + (stand[i + 1] - stand[i]) * (f - i as f32)
+}
+
+/// A stretch of a spine: where it begins, where it runs, and its side.
+type Stretch = ((f32, f32), (f32, f32), (f32, f32));
+
+/// The plumes' spines stood up, and the tail drawn into a grid of mask
+/// pixels: in each, the inked pixel of the tail (past its root) that lands
+/// there, so a point finds its feather at once.
+struct Stood {
+    spines: Vec<Vec<(f32, f32)>>,
+    /// The grid's top left (mask pixels) and its size.
+    at: (isize, isize),
+    cols: usize,
+    rows: usize,
+    /// Each pixel's feather, one past its index in the mask (0: none).
+    landed: Vec<u32>,
+}
+
+impl Stood {
+    fn new(m: &Mask, stand: &[f32; STATIONS]) -> Self {
+        let spines: Vec<Vec<(f32, f32)>> = m.plumes.iter().map(|p| p.stood(stand)).collect();
+        // Each stretch of each spine: where it begins, where it runs, and
+        // its side.
+        let frames: Vec<Vec<Stretch>> = spines
+            .iter()
+            .map(|sp| {
+                sp.windows(2)
+                    .map(|w| {
+                        let d = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+                        let l = d.0.hypot(d.1).max(1e-6);
+                        (w[0], d, (-d.1 / l, d.0 / l))
+                    })
+                    .collect()
+            })
+            .collect();
+        let reach = PLUME_REACH * m.wf() + 2.0;
+        let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for q in spines.iter().flatten() {
+            b = (b.0.min(q.0), b.1.min(q.1), b.2.max(q.0), b.3.max(q.1));
+        }
+        let at = (
+            (b.0 - reach).floor() as isize,
+            (b.1 - reach).floor() as isize,
+        );
+        let cols = (b.2 + reach).ceil() as isize - at.0 + 1;
+        let rows = (b.3 + reach).ceil() as isize - at.1 + 1;
+        let (cols, rows) = (cols.max(1) as usize, rows.max(1) as usize);
+        let mut landed = vec![0u32; cols * rows];
+        for f in &m.feathers {
+            let (o, d, n) = frames[usize::from(f.k)][usize::from(f.i)];
+            let x = o.0 + f.t * d.0 + f.v * n.0;
+            let y = o.1 + f.t * d.1 + f.v * n.1;
+            let (gx, gy) = (x.floor() as isize - at.0, y.floor() as isize - at.1);
+            if gx >= 0 && gy >= 0 && (gx as usize) < cols && (gy as usize) < rows {
+                landed[gy as usize * cols + gx as usize] = f.px + 1;
+            }
+        }
+        Self {
+            spines,
+            at,
+            cols,
+            rows,
+            landed,
+        }
+    }
+
+    /// The inked pixel of the tail (past its root) that lands at `q`.
+    fn feather_at(&self, m: &Mask, q: (f32, f32)) -> Option<(f32, f32)> {
+        let gx = q.0.floor() as isize - self.at.0;
+        let gy = q.1.floor() as isize - self.at.1;
+        if gx < 0 || gy < 0 || gx as usize >= self.cols || gy as usize >= self.rows {
+            return None;
+        }
+        let v = self.landed[gy as usize * self.cols + gx as usize];
+        (v > 0).then(|| {
+            let px = (v - 1) as usize;
+            ((px % m.w) as f32 + 0.5, (px / m.w) as f32 + 0.5)
+        })
+    }
+}
+
+/// The plumes stood up as `stand` holds them, worked out once per stand
+/// (each frame samples its points many times).
+fn stood_spines(m: &Mask, stand: &[f32; STATIONS]) -> std::rc::Rc<Stood> {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    type Last = Option<([f32; STATIONS], Rc<Stood>)>;
+    thread_local! {
+        static LAST: RefCell<Last> = const { RefCell::new(None) };
+    }
+    LAST.with(|last| {
+        let mut last = last.borrow_mut();
+        if let Some((s, stood)) = last.as_ref()
+            && s.map(f32::to_bits) == stand.map(f32::to_bits)
+        {
+            return Rc::clone(stood);
+        }
+        let stood = Rc::new(Stood::new(m, stand));
+        *last = Some((*stand, Rc::clone(&stood)));
+        stood
+    })
+}
+
+/// Where a point of the tail (mask pixels) is with the tail stood up as
+/// `stand` holds it (before it is lifted about its root).
+fn plume_out(m: &Mask, stand: &[f32; STATIONS], p: (f32, f32)) -> (f32, f32) {
+    let Some((k, root)) = m.plume(p.0, p.1) else {
+        return p;
+    };
+    if root || stand.iter().all(|s| *s == 0.0) {
+        return p;
+    }
+    let plume = &m.plumes[k];
+    let at = nearest(&plume.rest, p);
+    on_spine(&stood_spines(m, stand).spines[k], &at)
+}
+
+/// The tail stood up as `pose` holds it, if it is.
+fn stood_for(m: &Mask, pose: &Pose) -> Option<std::rc::Rc<Stood>> {
+    pose.stand
+        .iter()
+        .any(|s| *s != 0.0)
+        .then(|| stood_spines(m, &pose.stand))
+}
+
+/// [`plume_out`] the other way: the inked point of the tail drawn at `q`,
+/// if any.
+fn plume_back(m: &Mask, stood: Option<&Stood>, q: (f32, f32)) -> Option<(f32, f32)> {
+    let ink = |p: (f32, f32)| m.ink(p.0, p.1);
+    match (m.plume(q.0, q.1), stood) {
+        (Some((_, root)), _) if (root || stood.is_none()) && ink(q) => return Some(q),
+        (_, None) => return None,
+        _ => {}
+    }
+    stood?.feather_at(m, q)
 }
 
 /// Where the bird is drawn: its top left in sub-cells of the canvas, and
@@ -582,15 +1081,16 @@ fn head_turn(m: &Mask, pose: &Pose, r: f32) -> f32 {
 }
 
 /// The point of the mask that lands at `q` (mask pixels, the bird's own
-/// frame) in `pose`, if any: each part is mapped back by its own motion.
-fn source(m: &Mask, pose: &Pose, q: (f32, f32)) -> Option<(f32, f32, Part)> {
+/// frame) in `pose`, if any: each part is mapped back by its own motion
+/// (`stood`: the tail as it holds it, [`stood_for`]).
+fn source(m: &Mask, pose: &Pose, stood: Option<&Stood>, q: (f32, f32)) -> Option<(f32, f32, Part)> {
     let c = (m.wf() / 2.0, m.h as f32 / 2.0);
     let r = rot((q.0 - c.0, q.1 - c.1), -pose.bank);
     let (x, y) = (r.0 + c.0, r.1 + c.1);
     let feet = m.h as f32;
     let y = feet + (y - feet) / pose.crouch.max(0.2);
     if pose.flapping() {
-        return flapped(m, pose, (x, y));
+        return flapped(m, pose, stood, (x, y));
     }
     if m.part(x, y) == Part::Body && m.ink(x, y) {
         return Some((x, y, Part::Body));
@@ -604,13 +1104,21 @@ fn source(m: &Mask, pose: &Pose, q: (f32, f32)) -> Option<(f32, f32, Part)> {
     if m.part(src.0, src.1) == Part::Wing && m.ink(src.0, src.1) {
         return Some((src.0, src.1, Part::Wing));
     }
-    tail_source(m, pose, (x, y))
+    tail_source(m, pose, stood, (x, y))
 }
 
-fn tail_source(m: &Mask, pose: &Pose, (x, y): (f32, f32)) -> Option<(f32, f32, Part)> {
+fn tail_source(
+    m: &Mask,
+    pose: &Pose,
+    stood: Option<&Stood>,
+    (x, y): (f32, f32),
+) -> Option<(f32, f32, Part)> {
     let t = m.tail_root();
-    let r = fanned(m, rot((x - t.0, y - t.1), -pose.tail), pose.fan, false);
+    let r = rot((x - t.0, y - t.1), -pose.tail);
     let src = (t.0 + r.0, t.1 + r.1);
+    if pose.flapping() {
+        return plume_back(m, stood, src).map(|p| (p.0, p.1, Part::Tail));
+    }
     (m.part(src.0, src.1) == Part::Tail && m.ink(src.0, src.1)).then_some((
         src.0,
         src.1,
@@ -620,7 +1128,12 @@ fn tail_source(m: &Mask, pose: &Pose, (x, y): (f32, f32)) -> Option<(f32, f32, P
 
 /// [`source`] while it flaps, from front to back: the near wing, the body
 /// (the head turned on its neck), the tail, the far wing.
-fn flapped(m: &Mask, pose: &Pose, (x, y): (f32, f32)) -> Option<(f32, f32, Part)> {
+fn flapped(
+    m: &Mask,
+    pose: &Pose,
+    stood: Option<&Stood>,
+    (x, y): (f32, f32),
+) -> Option<(f32, f32, Part)> {
     let s = m.shoulder();
     let wing = |far: bool| {
         let d = wing_back(m, &pose.wing_motion(far), (x - s.0, y - s.1));
@@ -647,7 +1160,7 @@ fn flapped(m: &Mask, pose: &Pose, (x, y): (f32, f32)) -> Option<(f32, f32, Part)
     if let Some(p) = hit {
         return Some((p.0, p.1, Part::Body));
     }
-    if let Some(t) = tail_source(m, pose, (x, y)) {
+    if let Some(t) = tail_source(m, pose, stood, (x, y)) {
         return Some(t);
     }
     if pose.far > 0.0 {
@@ -694,7 +1207,12 @@ fn posed(m: &Mask, pose: &Pose, p: (f32, f32)) -> [Option<(f32, f32)>; 2] {
         }
         Part::Tail => {
             let t = m.tail_root();
-            let r = rot(fanned(m, (p.0 - t.0, p.1 - t.1), pose.fan, true), pose.tail);
+            let p = if flap {
+                plume_out(m, &pose.stand, p)
+            } else {
+                p
+            };
+            let r = rot((p.0 - t.0, p.1 - t.1), pose.tail);
             (t.0 + r.0, t.1 + r.1)
         }
     };
@@ -733,6 +1251,7 @@ fn paint(
     shade: &dyn Fn(f32, f32, usize, Part) -> u8,
 ) {
     let m = mask();
+    let stood = stood_for(m, pose);
     let k = p.k();
     let (cw, ch) = c.size();
     let still = *pose == Pose::REST;
@@ -776,7 +1295,7 @@ fn paint(
             for oy in SY {
                 for ox in SX {
                     let q = ((sx as f32 + ox - p.x) * k, (sy as f32 + oy - p.y) * 2.0 * k);
-                    if let Some(src) = source(m, pose, q) {
+                    if let Some(src) = source(m, pose, stood.as_deref(), q) {
                         hits += 1;
                         if first.is_none() || (ox - 0.5).abs() + (oy - 0.5).abs() < 0.5 {
                             first = Some((src, dist(q, (src.0, src.1)) > 1.5 * k));
@@ -1053,6 +1572,43 @@ fn tips_through(n: usize, raise: f32) -> Vec<f32> {
     out
 }
 
+/// How firmly the tail is held up at frame `t` as the wing drives it (0
+/// at rest, 1 held up as far as it goes): it rises as the bird gathers
+/// itself, is held up through the beats, lifted most on each downstroke
+/// (when the body rises), and eases down as the wing folds home.
+fn stand_drive(t: f32, raise: f32) -> f32 {
+    let held = swing((t - 2.0) / 12.0) * (1.0 - swing((t - 58.0) / 24.0));
+    held * (0.76 + 0.24 * down(stroke_at(t - 1.5, raise)))
+}
+
+/// The tail's stand at each station along its plumes at every frame up to
+/// `n`: each station follows the drive on a soft spring, those further out
+/// later and looser (the tips a few frames behind the root, a little past
+/// it and back), all of it home by the last frame.
+fn stand_through(n: usize, raise: f32) -> Vec<[f32; STATIONS]> {
+    const STEPS: usize = 4;
+    let dt = 1.0 / STEPS as f32;
+    let mut at = [0.0f32; STATIONS];
+    let mut speed = [0.0f32; STATIONS];
+    let mut out = Vec::with_capacity(n + 1);
+    for i in 0..=n * STEPS {
+        let t = i as f32 * dt;
+        if i % STEPS == 0 {
+            let home = 1.0 - swing((t - 80.0) / 9.0);
+            out.push(at.map(|a| if t >= FOLDED { 0.0 } else { a * home }));
+        }
+        for j in 0..STATIONS {
+            let f = j as f32 / (STATIONS - 1) as f32;
+            let omega = TAU / (8.0 + 5.0 * f);
+            let damping = 2.0 * (0.75 - 0.2 * f) * omega;
+            let goal = stand_drive(t - 2.5 * f, raise);
+            speed[j] += (omega * omega * (goal - at[j]) - damping * speed[j]) * dt;
+            at[j] += speed[j] * dt;
+        }
+    }
+    out
+}
+
 /// One frame of the flap: how the bird holds itself, how bright it is (0
 /// to 1: the light it gathers and the glow at the top of each beat) and
 /// the light running out along the wing (how far, in mask widths from the
@@ -1069,11 +1625,12 @@ pub struct Beat {
 /// feathers do; frame 0 and every frame from [`FLAP_FRAMES`] are the bird at
 /// rest.
 pub fn beat(n: usize, raise: f32) -> Beat {
-    beat_with(n, raise, tips(n.min(FLAP_FRAMES), raise))
+    let n2 = n.min(FLAP_FRAMES);
+    beat_with(n, raise, tips(n2, raise), stand_through(n2, raise)[n2])
 }
 
 /// [`beat`], the wing's tips pointing at `tip`.
-fn beat_with(n: usize, raise: f32, tip: f32) -> Beat {
+fn beat_with(n: usize, raise: f32, tip: f32, stand: [f32; STATIONS]) -> Beat {
     let t = n as f32;
     if n == 0 || t >= FOLDED {
         return Beat {
@@ -1097,7 +1654,6 @@ fn beat_with(n: usize, raise: f32, tip: f32) -> Beat {
         0.0
     };
     let bob = down(at(1.5)) * whole + 0.5 * gathering - 0.3 * top(at(1.5)) * whole;
-    let tail_in = swing((t - 2.0) / 10.0) * (1.0 - swing((t - 70.0) / 20.0));
     let pose = Pose {
         stroke: s,
         trail: (tip - s) * (1.0 - swing((t - 80.0) / 9.0)),
@@ -1106,8 +1662,8 @@ fn beat_with(n: usize, raise: f32, tip: f32) -> Beat {
         far: 0.9 * whole,
         head: -4.0 * (down(at(3.0)) * whole + 0.4 * gathering),
         crouch: 1.0 + 0.022 * bob + settle,
-        fan: tail_in * (0.32 + 0.4 * down(at(3.5))),
-        tail: tail_in * 5.0 * (down(at(4.0)) - 0.35),
+        stand,
+        tail: TAIL_LIFT * stand[0],
         ..Pose::REST
     };
     // The light: gathered as it readies itself, a glow at the top of each
@@ -1145,9 +1701,10 @@ fn flap_top(raise: f32) -> f32 {
         .copied()
         .collect();
     let tips = tips_through(FLAP_FRAMES, raise);
+    let stands = stand_through(FLAP_FRAMES, raise);
     let mut top = f32::MAX;
     for (n, tip) in tips.iter().enumerate() {
-        let pose = beat_with(n, raise, *tip).pose;
+        let pose = beat_with(n, raise, *tip, stands[n]).pose;
         for q in &outer {
             for p in posed(m, &pose, *q).into_iter().flatten() {
                 top = top.min(p.1);
@@ -1576,39 +2133,97 @@ mod tests {
         }
     }
 
+    /// Plume `k` of the tail as `pose` holds it: its inked points.
+    fn plume_points(pose: &Pose, k: usize) -> Vec<(f32, f32)> {
+        let m = mask();
+        m.pts
+            .iter()
+            .filter(|q| m.ink(q.0, q.1) && m.plume(q.0, q.1).is_some_and(|(j, _)| j == k))
+            .filter_map(|q| posed(m, pose, *q)[0])
+            .collect()
+    }
+
+    /// How straight plume `k`'s free end (its outer half, past its root)
+    /// is as `stand` holds it: straight across over along it (1: a straight
+    /// line; less, the more it curls).
+    fn straightness(k: usize, stand: &[f32; STATIONS]) -> f32 {
+        let p = &mask().plumes[k];
+        let spine = p.stood(stand);
+        let from = p.s.partition_point(|s| *s <= p.sep.max(0.5 * p.length()));
+        let tip = spine.len() - 1;
+        dist(spine[from], spine[tip]) / (p.s[tip] - p.s[from])
+    }
+
     #[test]
-    fn the_tail_fans_with_each_beat_and_closes_last() {
+    fn the_whole_tail_stands_up_through_the_beats_and_comes_home() {
+        let m = mask();
         let raise = raise_for(top(160, 50));
         let frames: Vec<Pose> = (0..=FLAP_FRAMES + 5).map(|n| beat(n, raise).pose).collect();
-        assert_eq!(frames[0].fan, 0.0);
+        assert_eq!(frames[0], Pose::REST);
         for (n, f) in frames.iter().enumerate().skip(FLAP_FRAMES) {
             assert_eq!(*f, Pose::REST, "frame {n}");
         }
-        for (n, f) in frames
-            .iter()
-            .enumerate()
-            .take(BEATS[2].2 as usize + 1)
-            .skip(10)
-        {
-            assert!(f.fan > 0.15, "spread through the beats: frame {n} {f:?}");
+        assert_eq!(m.plumes.len(), 4);
+        // Every plume, all through the beats: held higher than at rest and
+        // straighter (its free end curls less).
+        for k in 0..m.plumes.len() {
+            let low = mean(&plume_points(&Pose::REST, k)).1;
+            let curled = straightness(k, &[0.0; STATIONS]);
+            let beating = frames
+                .iter()
+                .enumerate()
+                .take(BEATS[2].2 as usize + 1)
+                .skip(BEATS[0].0 as usize);
+            for (n, f) in beating {
+                let high = mean(&plume_points(f, k)).1;
+                assert!(high < low - 2.0, "plume {k} frame {n}: {high} of {low}");
+                let now = straightness(k, &f.stand);
+                assert!(
+                    1.0 - now < 0.85 * (1.0 - curled),
+                    "plume {k} frame {n}: straight {now} of {curled}"
+                );
+            }
         }
-        // Wider just after each downstroke than at the top before it.
+        // The tips follow the root a few frames late; nothing jumps.
+        let held = |j: usize| frames.iter().position(|f| f.stand[j] > 0.5).unwrap_or(0);
+        assert!(
+            held(STATIONS - 1) >= held(0) + 2,
+            "{} {}",
+            held(0),
+            held(STATIONS - 1)
+        );
+        for w in frames.windows(2) {
+            for j in 0..STATIONS {
+                assert!(
+                    (w[1].stand[j] - w[0].stand[j]).abs() < 0.12,
+                    "{:?}",
+                    w[1].stand
+                );
+            }
+        }
+        // Lifted most on the downstrokes, and home by the last frame.
         for (top, _, bottom, _) in BEATS {
-            assert!(frames[bottom as usize + 3].fan > frames[top as usize].fan + 0.05);
+            let lifted = |n: usize| frames[n].stand[0];
+            assert!(
+                lifted(bottom as usize + 2) > lifted(top as usize),
+                "{top} {bottom}"
+            );
         }
-        // It closes after the wing is home.
-        let last = |f: &dyn Fn(&Pose) -> bool| frames.iter().rposition(f).unwrap_or(0);
-        let wing = last(&|p| p.stroke.abs() > 0.5);
-        let tail = last(&|p| p.fan > 0.002);
-        assert!(tail > wing, "tail {tail} after wing {wing}");
-        // A fanned tail is drawn wider than a closed one.
-        let width = |fan: f32| {
-            let mut c = canvas(80, 40);
-            let p = Simurgh::fitting(40, 30).expect("fits").at(20, 4);
-            draw(&mut c, p, &Pose { fan, ..Pose::REST }, &|_, _, _| GOLD);
-            c.lit()
-        };
-        assert!(width(1.0) > width(0.0) + 20);
+        assert!(frames[FLAP_FRAMES - 1].stand.iter().all(|s| s.abs() < 0.02));
+        // A stood-up plume is drawn whole: every point of it maps back
+        // exactly to where it was at rest (no tear where it leaves the body).
+        let pose = frames[BEATS[0].2 as usize].stand;
+        for q in m.pts.iter().map(|q| (q.0 + 0.5, q.1 + 0.5)) {
+            if !m.ink(q.0, q.1) || m.plume(q.0, q.1).is_none() {
+                continue;
+            }
+            let out = plume_out(m, &pose, q);
+            let back = plume_back(m, Some(&stood_spines(m, &pose)), out);
+            assert!(
+                back.is_some_and(|b| dist(b, q) < 1.5),
+                "{q:?} {out:?} {back:?}"
+            );
+        }
     }
 
     /// Sub-cells of the near wing alone in `pose`.

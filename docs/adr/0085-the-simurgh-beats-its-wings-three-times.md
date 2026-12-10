@@ -69,16 +69,32 @@ else of the first version stays.
      at each top, a little late (at most one cell, its feet where they
      are), and settles once more as the wing comes home; the head and crest
      follow on the neck, a few degrees, later still.
-   - *The tail* fans open with each beat (wider just after each downstroke)
-     a little later than the wing, and closes last.
+   - *The tail stands up* (Saman: the whole tail, every plume, held up
+     firm and poised through the beats, never drooping): each of its four
+     plumes is a spine from the body to its tip (the outer plume, the
+     middle one with its long streamer on round under the body to the
+     bottom right, the inner one and the short one by the body), and every
+     stretch of it past the root, where the plumes are still one, turns
+     toward a lifted, straighter curve; each stretch keeps its length, so a
+     plume keeps its length and its taper and stays joined where it leaves
+     the others. How far it turns is set at five stations from root to tip,
+     each following the wing on a soft spring, those further out later and
+     looser: the tips come a few frames behind the root, a little past it
+     and back. It rises as the bird gathers itself, is held up through the
+     three beats (lifted most just after each downstroke, when the body
+     rises) with the whole tail lifted 9 degrees about its root, and eases
+     back down into its own curve as the wing folds home, at rest by the
+     last frame. The tail no longer fans.
    - *Light*: a soft glow at the top of each beat (the first the
      brightest), a light running out along the feathers on each upstroke,
      and (true colour) a glow that swells round the bird with it.
    - *Home*: from the third downstroke the wing rises slowly back into the
      logo's pose over 1.2 s, eased out, with a small rise past rest and back
-     where there is room above the bird; the tail closes after it.
+     where there is room above the bird; the tail eases back down with it.
    - Every sub-cell is sampled at six points mapped back through the pose
-     exactly, so the wing moves by fractions of a sub-cell; a partly covered
+     exactly, so the wing moves by fractions of a sub-cell (the tail's
+     feathers are drawn where they land once per frame, four points to a
+     mask pixel, so a stood-up plume is whole); a partly covered
      sub-cell is a step darker (0084), and with true colour a sub-cell the
      bird only touches lights its cell's ground a little (fading in and out
      with the flap, so the first and last frames are the bird at rest) and a
@@ -112,8 +128,12 @@ else of the first version stays.
    (its feet fixed, its body's middle never across and at most one cell up
    or down); exactly three tops of beats, each beat less deep and quicker
    than the last, gathered first, splayed at each top, no frame turning the
-   wing much further than the last; the tail spread through the beats,
-   wider after each downstroke, closed at rest and after the wing; the wing
+   wing much further than the last; every plume of the tail held higher
+   and straighter (its free end curling less) all through the beats, its
+   tips a few frames behind its root, lifted more just after each
+   downstroke than at the top before it, no frame moving it much further
+   than the last, at rest by the last frame, and every feather of it
+   drawn where it lands (each maps back to its place at rest); the wing
    never squashed (it covers 72 % to 140 % of what it covers at rest in
    every frame) and its turn undone exactly; every frame drawn only in the
    bird's room, the same every time and in under 60 ms (test build) at
@@ -136,6 +156,6 @@ else of the first version stays.
   console (it was under them, with the bird small); smaller screens show
   the words alone, as before.
 - The flap moves parts of Saman's logo (the wing about its shoulder, its
-  feathers splayed, the head on its neck, the tail fanned, and a shadow of
+  feathers splayed, the head on its neck, the tail stood up, and a shadow of
   the far wing); the logo, its mask and its colours are unchanged, and only
   the installer draws these poses, at his request.
