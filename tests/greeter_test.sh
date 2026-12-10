@@ -530,6 +530,12 @@ check "0074: Quickshell ending after a login is no failure (hyprland.lua)" grep 
 check "0074: nor for bin/greeter, which clears the mark at its start" bash -c 'grep -qF "rm -f -- \"\$run/failed\" \"\$run/instance\" \"\$run/launched\"" "$1" && grep -A3 "^rc=\$?" "$1" | grep -qF "if [[ -e \$run/launched ]]; then"' _ "$ROOT/system/usr/share/simurvan/bin/greeter"
 check "the field: Tab shows and hides the password" grep -qF 'if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {' "$ROOT/shell/greeter/Hairline.qml"
 check "the field never shows the password but when asked" grep -qF 'echoMode: field.revealed ? TextInput.Normal : TextInput.Password' "$ROOT/shell/greeter/Hairline.qml"
+# Audit LOGIN-TAB: a password shown with Tab is shown for that attempt
+# only. tests/greeter_keys_test.sh presses the keys; here the wiring.
+check "LOGIN-TAB: Return hides a password shown with Tab (before anything else)" bash -c 'sed -n "/onAccepted: {/,/^        }/p" "$1" | grep -v "^ *//" | sed -n 2p | grep -qxF "            field.revealed = false;"' _ "$HL"
+check "LOGIN-TAB: a wrong password hides it" bash -c 'grep -qxF "    onWrongChanged: if (wrong) revealed = false" "$1" && grep -A3 "function onRejected() {" "$2" | grep -qF "field.wrong = true;"' _ "$HL" "$GQ"
+check "LOGIN-TAB: another person chosen hides it" bash -c 'grep -qxF "    onPersonChanged: revealed = false" "$1" && grep -qxF "                    person: root.user ? root.user.name : \"\"" "$2"' _ "$HL" "$GQ"
+check "LOGIN-TAB: the field's keys are pressed in CI (greeter_keys_test.sh)" grep -qF 'bash tests/greeter_keys_test.sh' "$ROOT/.github/workflows/ci.yml"
 check "reduced motion stills the bird" grep -qF 'readonly property bool still: motion === 0' "$ROOT/shell/greeter/Simurgh.qml"
 # ADR 0079: the login screen makes the desktop's cover's first frame while
 # the password is typed; tests/cover_test.sh draws both and compares them.

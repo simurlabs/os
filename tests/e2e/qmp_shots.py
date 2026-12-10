@@ -134,6 +134,14 @@ def keys_of(spec: str, layout: str = "us") -> list:
     return out
 
 
+def whole_lines(data: bytes) -> list:
+    """The serial log's lines that are whole, stripped. The log is read
+    while QEMU writes it: its last line may be cut, and is a line only once
+    its newline is there (audit FLAKE-6: "E2E-SHOT installer-13-repair-doct"
+    was read half written, ISO E2E run 48510689602)."""
+    return [l.decode(errors="replace").strip() for l in data.split(b"\n")[:-1]]
+
+
 def connect(path: str, wait: float = 60.0) -> socket.socket:
     end = time.time() + wait
     while True:
@@ -215,7 +223,7 @@ def main() -> int:
             if log_path:
                 try:
                     with open(log_path, "rb") as lf:
-                        lines = [l.decode(errors="replace").strip() for l in lf.read().split(b"\n")]
+                        lines = whole_lines(lf.read())
                 except OSError:
                     lines = []
                 # A marker can share its serial line with other output: take

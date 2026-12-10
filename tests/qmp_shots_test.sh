@@ -92,6 +92,37 @@ check "the asked-for screen is saved" test -s "$work/shots/installer-9-done.png"
 check "the asked-for screen is acknowledged" grep -qx taken "$work/acks/installer-9-done"
 check "nothing else is acknowledged" test "$(find "$work/acks" -type f | wc -l)" -eq 1
 
+# Audit FLAKE-6: the serial log is read while QEMU writes it, so its last
+# line can be cut. A line is acted on only once it is whole (ISO E2E run
+# 48510689602, Install job: "E2E-SHOT installer-13-repair-doct" was read
+# half written, that screen was saved and acknowledged under the cut name,
+# and the guest waited for installer-13-repair-doctor in vain). Here the
+# line comes in two writes 1.5 s apart while the helper reads every 0.05 s.
+rm -rf -- "$work/acks" "$work/shots" "$work/qmp.sock"
+mkdir -p -- "$work/acks"
+printf 'ISO-E2E: E2E-SHOT installer-13-repair-doct' >"$work/serial.log"
+python3 "$work/monitor.py" "$work/qmp.sock" 100 0 &
+monitor_pid=$!
+(sleep 1.5 && printf 'or\n' >>"$work/serial.log") &
+QMP_SHOT_ACKS=$work/acks timeout 30 python3 "$SHOTS" "$work/qmp.sock" "$work/shots" vm 0.05 "$work/serial.log" E2E-GREETER-READY secret
+check "FLAKE-6: a line written in two parts: the helper ends" test $? -eq 0
+wait "$monitor_pid" 2>/dev/null
+monitor_pid=
+check "FLAKE-6: the screen is saved under its whole name" test -s "$work/shots/installer-13-repair-doctor.png"
+check "FLAKE-6: ... and acknowledged under it" grep -qx taken "$work/acks/installer-13-repair-doctor"
+check "FLAKE-6: nothing is taken under the cut name" test ! -e "$work/shots/installer-13-repair-doct.png"
+check "FLAKE-6: ... nor acknowledged" test ! -e "$work/acks/installer-13-repair-doct"
+# Keys too: a cut E2E-KEYS line would type only its first part.
+check "FLAKE-6: the cut line is never read as a line (keys)" python3 - "$ROOT/tests/e2e" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import qmp_shots
+lines = qmp_shots.whole_lines(b"E2E: one\nE2E-KEYS {ret}{u")
+assert lines == ["E2E: one"], lines
+assert qmp_shots.whole_lines(b"E2E-KEYS {up}\n") == ["E2E-KEYS {up}"]
+assert qmp_shots.whole_lines(b"") == []
+PY
+
 # The desktop's keys: Super held with a key (ADR 0036's E2E opens Nautilus
 # with Super+E, as a person does).
 keys() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import qmp_shots; print(qmp_shots.keys_of(sys.argv[2], sys.argv[3]))' "$ROOT/tests/e2e" "$1" "$2"; }

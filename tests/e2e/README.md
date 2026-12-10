@@ -17,7 +17,7 @@ Runs `guest.sh` with real pacman, snapper and btrfs, over three boots:
 | D | an update that deletes the initramfs is detected, undone, kernel files put back |
 | E-G | refused while another update runs, while pacman holds its lock, and without root |
 | H | `rollback` to the snapshot before B; its initramfs goes back into `/boot` |
-| stage 2 | after the reboot: packages, files and `/boot` are as before B, the old root is kept as `@.broken-…`, snapshots survived, updates work again |
+| stage 2 | after the reboot: packages, files and `/boot` are as before B, the old root is kept as `@.broken-…`, snapshots survived, updates work again; on its login screen (nobody logs in) a password typed, shown with Tab, given in with Return and refused by PAM, then typed again: the runner's three screens (`greeter-keys-*`) show it hidden again (`check_reveal.py`, audit LOGIN-TAB) |
 | J | an update hangs inside pacman after deleting the initramfs; the journal says `pacman`; the power is cut (sysrq b: no sync, no unmount) |
 | stage 3, K | the boot service undid it: journal finished, packages, files and `/boot` as before the cut, pacman's stale lock gone, doctor clean, `--recover` again is a no-op, updates work, snapper never sees the journal |
 
