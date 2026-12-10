@@ -30,6 +30,19 @@ versioning: [SemVer](https://semver.org).
 - Checks: the login bench read a journal line's message up to the line's last quote, and `journalctl -o json` gives its fields in any order: when the message was not last, the speed line's last field took the rest of the line (bench run 48400658839: the desktop's first frame, `first=`, kept for one head boot of five; `limit=` read as `no","__MONOTONIC_TIMESTAMP":...`). `tests/e2e/bench-guest.sh` now reads the message to its own closing quote. Tests: `tests/bench_test.sh` (a message before other fields, a quote inside one).
 - Checks: the E2E's pixel judges no longer need the login field's eye to tell the login screen from the boot screen asking for the disk's passphrase (the two are to be the same quiet field, ADR 0072). `check_splash.login_field` finds the field by its hairline; `check_handoff.py` sorts such a screen `field` and, reading a watch back, names it by when it showed (`name_fields`): the field on the screen when the guest said `E2E-GREETER-READY`, and every one after it, is the login screen, an earlier one the passphrase (the boot screen). No ready line, no login screen. `check_greeter.py` judges only the guest's own shot, taken once the login screen is up.
 
+### Changed (after the password, the desktop's cover took 0.4 to 1.1 s to draw its first frame, and the desktop waited for it; ADR 0079)
+- The login screen makes the desktop's cover's first frame while the
+  password is typed: two pictures of the cover's own scene (the whole
+  screen, the track's row), drawn by its renderer at the screen's size and
+  ratio from items it never shows, into `/run/simurvan/cover` (greetd's
+  unit makes it for the greeter and empties it at every start). The cover
+  shows them as one opaque texture: nothing to decode, rasterise or blend
+  before the desktop beneath may draw. Without them (another screen, other
+  code, a file not whole), the same picture drawn, as before. The speed
+  line says which (`cover=picture|drawn`).
+- `tests/cover_test.sh` (CI): the cover from the pictures and the cover
+  drawn, byte for byte at 1280x800, 1920x1080 and ratio 2.
+
 ### Changed (from the password to the desktop took about 4 s on the CI VM through a black frame and the console's night; ADR 0074)
 - From Return the login field becomes a progress line in place (the feathers, the lock and the eye fade; the hairline draws in to a dim track), filled from its left end by what has really happened of the desktop's start, never by a clock (`shell/greeter/Handoff.js`: PAM accepted, greetd launched, the desktop's compositor, the shell, the colours, then the wallpaper, island and rail on every screen). greetd gets the session at once; the login screen no longer waits for a light to spread into the theme's base.
 - The login screen's Hyprland leaves its last frame on the screen when it exits: Simurvan's Hyprland 0.57.2-2.3 (`packaging/hyprland/leave-frame.patch`) closes (`DRM_IOCTL_MODE_CLOSEFB`) the framebuffers its displays show and skips the teardown that turns them off, when `SIMURVAN_LEAVE_FRAME` is set. `bin/greeter` and `bin/session` set it through `bin/leave-frame`, which says no on NVIDIA's driver and with `simurvan.handoff=off` on the kernel command line.

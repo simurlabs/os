@@ -497,7 +497,7 @@ check "Tab still shows the password and hides it again" grep -qF 'field.revealed
 # screen's bird only, never the cover's.
 SQ=$ROOT/shell/greeter/Simurgh.qml
 check "0077: the login screen's bird enters" grep -qF 'entrance: true' "$GQ"
-check "0077: the desktop's cover's bird does not" bash -c '! grep -qF "entrance:" "$1"' _ "$ROOT/shell/greeter/HandoffCover.qml"
+check "0077: the desktop's cover's bird does not" bash -c '! grep -qF "entrance:" "$1" && ! grep -qF "entrance:" "$2"' _ "$ROOT/shell/greeter/HandoffCover.qml" "$ROOT/shell/greeter/CoverScene.qml"
 check "0077: its light is one image per band of the bird's lines (art/trace-00..15.png, pinned)" bash -c 'for i in $(seq -w 0 15); do f=shell/greeter/art/trace-$i.png; [ -s "$1/$f" ] && grep -qF "  $f" "$1/packaging/art/boot-art.sha256" || exit 1; done' _ "$ROOT"
 check "0077: drawn by make-boot-art.py from the bird's own shape" bash -c 'grep -qF "def trace_turns(alpha" "$1" && grep -qF "trace_art(bird[\"simurgh.png\"])" "$1"' _ "$ART"
 # HARD RULE (Saman, 2026-12-10): the entrance costs the login nothing. The
@@ -518,7 +518,7 @@ check "0074: no light spreads into the theme's base any more" bash -c '! grep -q
 check "0074: from Return on the field is the progress line" grep -qF 'readonly property bool going: phase === "auth" || phase === "launching"' "$HL"
 check "0074: the line is the track at rest, filled by progress" bash -c 'grep -qF "H.trackWidth(field.layout)" "$1" && grep -qF "width: Math.round(line.width * field.progress)" "$1"' _ "$HL"
 check "0074: the feathers go with the field" grep -qF "opacity: field.going ? 0 : 1" "$HL"
-check "0074: the bird holds still and gilt, as the cover draws it" bash -c 'grep -qF "held: root.phase === \"launching\"" "$1" && grep -qF "held: true" "$2" && ! grep -q "rising" "$3"' _ "$GQ" "$COVER" "$ROOT/shell/greeter/Simurgh.qml"
+check "0074: the bird holds still and gilt, as the cover draws it" bash -c 'grep -qF "held: root.phase === \"launching\"" "$1" && grep -qF "held: true" "$2" && grep -qF "CoverScene {" "$4" && ! grep -q "rising" "$3"' _ "$GQ" "$ROOT/shell/greeter/CoverScene.qml" "$ROOT/shell/greeter/Simurgh.qml" "$ROOT/shell/greeter/CoverFace.qml"
 check "0074: greetd gets the session at once, with when Return was pressed" grep -qF 'interval: 1
         onTriggered: Greetd.launch(["/usr/share/simurvan/bin/session"], ["SIMURVAN_ENTER_AT=" + Math.round(root.enterAt)], false)' "$GQ"
 check "0074: Quickshell does not quit by itself (its window stays mapped)" grep -qF '], false)' "$GQ"
@@ -531,6 +531,18 @@ check "0074: nor for bin/greeter, which clears the mark at its start" bash -c 'g
 check "the field: Tab shows and hides the password" grep -qF 'if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {' "$ROOT/shell/greeter/Hairline.qml"
 check "the field never shows the password but when asked" grep -qF 'echoMode: field.revealed ? TextInput.Normal : TextInput.Password' "$ROOT/shell/greeter/Hairline.qml"
 check "reduced motion stills the bird" grep -qF 'readonly property bool still: motion === 0' "$ROOT/shell/greeter/Simurgh.qml"
+# ADR 0079: the login screen makes the desktop's cover's first frame while
+# the password is typed; tests/cover_test.sh draws both and compares them.
+CG=$ROOT/shell/greeter/CoverGrab.qml
+DROP=$ROOT/system/usr/lib/systemd/system/greetd.service.d/simurvan.conf
+check "0079: the login screen makes the cover's pictures once its first frame is on the screen, on the first screen" bash -c 'grep -qF "active: win.primary && root.said && !root.coverDone" "$1" && grep -qF "sourceComponent: CoverGrab {" "$1"' _ "$GQ"
+check "0079: ... for this screen's size and ratio" bash -c 'grep -A6 "sourceComponent: CoverGrab {" "$1" | grep -qF "screenWidth: win.modelData.width" && grep -A6 "sourceComponent: CoverGrab {" "$1" | grep -qF "ratio: Screen.devicePixelRatio"' _ "$GQ"
+check "0079: ... renamed into place, the cover first and the strip last" grep -qF '"mv -f -- \"$1\" \"$2\" && mv -f -- \"$3\" \"$4\"", "sh", parts[0], finals[0], parts[1], finals[1]' "$GQ"
+check "0079: ... from items never drawn (opacity 0), nothing of the field in them" bash -c '[ "$(grep -c "^        opacity: 0$" "$1")" -eq 2 ] && ! grep -qE "^ *(Hairline|TextInput|TextEdit|Text|Repeater) *\{|feather\.png|\.text\b" "$1" && ! grep -qE "^ *(Hairline|TextInput|TextEdit|Text|Repeater) *\{|feather\.png|\.text\b" "$2"' _ "$CG" "$ROOT/shell/greeter/CoverScene.qml"
+check "0079: ... in PPM (no alpha, nothing to inflate), whole when the strip is there" bash -c 'grep -qF "partPicture: dir + \"/part-cover-\" + key + \".ppm\"" "$1" && grep -qF "strip: dir + \"/strip-\" + key + \".ppm\"" "$1"' _ "$ROOT/shell/greeter/Handoff.js"
+check "0079: ... only once it is the screen's size" grep -qF 'Math.round(width) !== Math.round(screenWidth) || Math.round(height) !== Math.round(screenHeight))' "$CG"
+check "0079: greetd makes their directory for the greeter, emptied at every start" bash -c 'grep -qx "ExecStartPre=-/usr/bin/rm -rf /run/simurvan/cover" "$1" && grep -qx "ExecStartPre=-/usr/bin/install -d -o greeter -g greeter -m 0755 /run/simurvan/cover" "$1" && [ "$(grep -n "rm -rf /run/simurvan/cover" "$1" | cut -d: -f1)" -lt "$(grep -n "0755 /run/simurvan/cover" "$1" | cut -d: -f1)" ]' _ "$DROP"
+check "0079: the login screen and the cover look in the same place" bash -c 'grep -qF "Quickshell.env(\"SIMURVAN_COVER_DIR\") || H.coverDir" "$1" && grep -qF "Quickshell.env(\"SIMURVAN_COVER_DIR\") || H.coverDir" "$2" && grep -qxF "var coverDir = \"/run/simurvan/cover\";" "$3"' _ "$GQ" "$COVER" "$ROOT/shell/greeter/Handoff.js"
 
 # ADR 0074: bin/leave-frame, on fake machines.
 LF=$ROOT/system/usr/share/simurvan/bin/leave-frame

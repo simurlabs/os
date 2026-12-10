@@ -73,3 +73,47 @@ function fadeDuration(motion) {
 // shown as it is (a shell that never says it is ready must not keep the
 // person in front of the bird).
 var coverLimit = 8000;
+
+// ADR 0079: the cover's first frame is a picture the login screen made of
+// it (CoverGrab.qml), shown as one plain texture instead of drawing the
+// bird again. Where the login screen (the user `greeter`) leaves it: made
+// for it by greetd's unit, emptied at greetd's every start, read by the
+// desktop's shell (SIMURVAN_COVER_DIR in the tests).
+var coverDir = "/run/simurvan/cover";
+// The version of everything the picture is drawn from (art/halo-hd.png,
+// art/simurgh.svg, art/gilt.svg, art/line.png, CoverScene.qml, Simurgh.qml,
+// Zafaran.js and this file but this line): tests/shell_logic_test.sh holds
+// it to their hash, so a picture made by other code or other art has
+// another name and is never shown for this one.
+var coverArt = "8bd8dfef0341";
+
+// The name of a picture made for a screen of width x height (logical) at
+// pixel ratio dpr ("1280x800-s1-..."; no "@", which Qt reads as a ratio in
+// a file's name).
+function coverKey(width, height, dpr) {
+    return Math.round(width) + "x" + Math.round(height) + "-s" + Math.round(dpr * 100) / 100 + "-" + coverArt;
+}
+
+// Its files in dir: the whole screen with the track empty, the track's row
+// full, and the names each is written under before it is renamed.
+function coverFiles(dir, key) {
+    return {
+        picture: dir + "/cover-" + key + ".ppm",
+        strip: dir + "/strip-" + key + ".ppm",
+        partPicture: dir + "/part-cover-" + key + ".ppm",
+        partStrip: dir + "/part-strip-" + key + ".ppm"
+    };
+}
+
+// Where the track is on a screen of this width with layout l: the strip's
+// place (CoverScene.qml draws the track exactly there).
+function stripRect(width, l) {
+    var w = trackWidth(l);
+    return { x: Math.round(width / 2 - w / 2), y: l.lineY, width: w, height: 1 };
+}
+
+// The size in pixels a picture for a screen of width x height at pixel
+// ratio dpr has (Qt's grab: the item's size times its window's ratio).
+function coverPixels(width, height, dpr) {
+    return { width: Math.round(width * dpr), height: Math.round(height * dpr) };
+}

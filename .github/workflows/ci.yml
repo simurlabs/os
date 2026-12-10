@@ -192,6 +192,11 @@ jobs:
           pacman -S --noconfirm --needed sway grim quickshell qt6-svg qt6-wayland inter-font ttf-jetbrains-mono libarchive curl
           bash iso/fetch-fonts.sh /usr/local/share/fonts && fc-cache -f
           bash tests/greeter_shot.sh target/debug/simurvan greeter.png
+      # ADR 0079: the desktop's cover's first frame, the login screen's
+      # picture of it, is the cover drawn, pixel for pixel (Qt's qml in
+      # headless sway, the packages of the step above).
+      - name: The cover's first frame is the cover drawn (tolerance 0)
+        run: bash tests/cover_test.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
