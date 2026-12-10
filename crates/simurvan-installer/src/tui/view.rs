@@ -4,7 +4,7 @@
 //! card with what the screen asks, the key caps at the bottom. Words only:
 //! what the install does in detail is in its log.
 
-use super::canvas::{self, BRIGHT, Canvas, DIM, EMBERED, GOLD, LIGHT};
+use super::canvas::{self, Canvas, LIGHT};
 use super::disk_map;
 use super::simurgh::{self, Gather, Simurgh};
 use super::theme::{
@@ -65,8 +65,24 @@ pub const STAGES: [(&str, usize); 6] = [
 
 /// The card's width.
 const CARD_W: u16 = 96;
+/// *Done*'s card with a recovery key: wide enough for the key's QR code
+/// beside its words, under the bird where it rests.
+const DONE_W: u16 = 112;
+
+/// The card's width on this screen.
+fn card_w(app: &App) -> u16 {
+    if app.screen == Screen::Done && app.outcome == Some(Ok(())) && app.recovery.is_some() {
+        DONE_W
+    } else {
+        CARD_W
+    }
+}
 /// Frames the thread takes to reach the next step.
 const GROW: usize = 10;
+/// Frames the light takes to run along the thread when the install is done.
+pub const SHINE: usize = 20;
+/// Frames the install's card takes to open out into *Done*'s.
+const CARD_GROW: usize = 12;
 /// Columns a typed field's label takes, and the field's own width.
 const LABEL_W: usize = 15;
 const FIELD_W: usize = 40;
@@ -276,6 +292,20 @@ pub fn thread(app: &App, width: u16) -> Vec<Line<'static>> {
         } else {
             ('\u{25CB}', DUSK)
         };
+    }
+    // The install done: one light runs along the whole thread, end to end.
+    if finished && app.anim < SHINE {
+        #[allow(clippy::cast_precision_loss, reason = "a column of the thread")]
+        let pos = ease(app.anim as f32 / SHINE as f32) * (w + 8) as f32 - 4.0;
+        for (i, c) in cells.iter_mut().enumerate() {
+            #[allow(clippy::cast_precision_loss, reason = "a column of the thread")]
+            let d = (i as f32 - pos).abs();
+            if d < 1.5 {
+                c.1 = LINEN;
+            } else if d < 4.0 {
+                c.1 = GILT;
+            }
+        }
     }
     let mut names: Vec<(char, Color)> = vec![(' ', DUSK); w];
     let all = STEPPER.iter().map(|n| n.chars().count() + 2).sum::<usize>() <= w
@@ -1018,41 +1048,81 @@ fn log_lines(app: &App, area: Rect) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// *Done* after a finished install: the name, the recovery key when there
-/// is one, and how to leave.
-fn done(app: &App, lines: &mut Vec<Line<'static>>, height: u16) {
-    if !app.anim_over() {
-        return;
+/// *Done* after a finished install: that Simurvan is installed and how
+/// long it took (the time in gold), one quiet line of what was made, the
+/// recovery key when there is one, and how to leave. `height` is the rows
+/// the card may take under the bird where it rests, so the bird comes back
+/// to exactly where it took off from; the key's QR code only where it fits.
+fn done(app: &App, lines: &mut Vec<Line<'static>>, height: u16, room: usize) {
+    lines.push(Line::from(vec![
+        Span::styled("Simurvan installed in ".to_owned(), fg(LINEN)),
+        Span::styled(
+            app.finished_in
+                .map_or_else(|| "a moment".to_owned(), fmt_clock),
+            fg(SAFFRON),
+        ),
+    ]));
+    if let Some(made) = made(app) {
+        lines.push(Line::styled(made, fg(PARCHMENT)));
     }
-    lines.push(heading("Simurvan is installed."));
     lines.push(blank());
     if let Some(k) = &app.recovery {
-        lines.push(Line::styled(
-            "Your recovery key: write it down now, it is shown only here.",
-            fg(AMBER),
-        ));
-        lines.push(Line::styled(k.clone(), fg(SAFFRON)));
-        lines.push(text(
-            "Forgot the passphrase? Type this at its prompt, dashes included.",
-        ));
-        lines.push(blank());
-        let qr = qr_rows(k);
-        if !qr.is_empty() && usize::from(height) >= lines.len() + qr.len() + 8 {
-            for r in qr {
-                lines.push(Line::styled(r, fg(IVORY)));
-            }
-            lines.push(blank());
-        }
         let typed = format!(
             "{}{}",
             app.key_back,
             "_".repeat(6usize.saturating_sub(app.key_back.len()))
         );
-        lines.push(Line::styled(
-            format!("Its last 6 digits, typed back: {typed}"),
-            fg(AMBER),
-        ));
-        lines.push(blank());
+        let words = [
+            Line::styled(
+                "Your recovery key: write it down now, it is shown only here.",
+                fg(AMBER),
+            ),
+            Line::styled(k.clone(), fg(SAFFRON)),
+            text("Forgot the passphrase? Type this at its prompt, dashes included."),
+            blank(),
+            Line::styled(format!("Its last 6 digits, typed back: {typed}"), fg(AMBER)),
+        ];
+        let qr = qr_rows(k);
+        let qr_w = qr.first().map_or(0, |r| r.chars().count());
+        let words_w = words.iter().map(Line::width).max().unwrap_or(0);
+        // Beside the words where the card is wide enough and the QR code
+        // would not fit under them (the bird keeps its place above).
+        let stacked = usize::from(height) >= lines.len() + words.len() + qr.len() + 3 + 4;
+        let beside = !qr.is_empty()
+            && !stacked
+            && room >= words_w + 3 + qr_w
+            && usize::from(height) >= lines.len() + qr.len() + 3 + 4;
+        if beside {
+            let top = (qr.len().saturating_sub(words.len())) / 2;
+            for (i, r) in qr.into_iter().enumerate() {
+                let mut spans: Vec<Span<'static>> = i
+                    .checked_sub(top)
+                    .and_then(|j| words.get(j))
+                    .map(|l| {
+                        l.spans
+                            .iter()
+                            .map(|s| s.clone().patch_style(l.style))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let w: usize = spans.iter().map(Span::width).sum();
+                spans.push(Span::raw(" ".repeat(room - qr_w - w)));
+                spans.push(Span::styled(r, fg(IVORY)));
+                lines.push(Line::from(spans));
+            }
+            lines.push(blank());
+        } else {
+            let [warn, key, forgot, gap, back] = words;
+            lines.extend([warn, key, forgot, gap]);
+            if !qr.is_empty() && stacked {
+                for r in qr {
+                    lines.push(Line::styled(r, fg(IVORY)));
+                }
+                lines.push(blank());
+            }
+            lines.push(back);
+            lines.push(blank());
+        }
     }
     let leave = match (&app.closed, app.reboot) {
         (Some(Err(e)), _) => {
@@ -1071,6 +1141,85 @@ fn done(app: &App, lines: &mut Vec<Line<'static>>, height: u16) {
     };
     lines.push(text(leave));
 }
+
+/// What was made, in one quiet line from the plan: the disk, encrypted
+/// when it is, and who on which computer (no secret).
+fn made(app: &App) -> Option<String> {
+    let p = app
+        .ran
+        .as_ref()
+        .map(simurvan_install_core::plan::Confirmed::plan)
+        .or(app.plan.as_ref())?;
+    let a = &p.answers;
+    let mut parts = vec![disk_map::title(&p.disk)];
+    if a.encrypt {
+        parts.push("encrypted".to_owned());
+    }
+    if !a.username.is_empty() && !a.hostname.is_empty() {
+        parts.push(format!("{}@{}", a.username, a.hostname));
+    }
+    Some(printable(&parts.join(" \u{00B7} ")))
+}
+
+/// How long the install took, as a clock reads it: `0:45`, `2:07`,
+/// `12:03`, and from an hour `1:02:09`.
+pub fn fmt_clock(s: u64) -> String {
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// Frames after the bird is home before the words begin (the light runs
+/// through it first).
+const WORDS_AT: usize = 12;
+
+/// *Done*'s words coming in `settle` frames after the bird is home: the
+/// first line typed in (three characters every two frames), then the
+/// line of what was made, then the rest, each fading in over a few frames;
+/// the card's rows stay as they will be, so nothing moves.
+pub fn reveal(mut lines: Vec<Line<'static>>, settle: usize) -> Vec<Line<'static>> {
+    let typed = settle.saturating_sub(WORDS_AT) * 3 / 2;
+    let head_len = lines.first().map_or(0, Line::width);
+    let second = WORDS_AT + head_len * 2 / 3 + 3;
+    let rest = second + 6;
+    for (i, l) in lines.iter_mut().enumerate() {
+        if i == 0 {
+            let mut left = typed;
+            for s in &mut l.spans {
+                let n = s.content.chars().count();
+                if left < n {
+                    let shown: String = s.content.chars().take(left).collect();
+                    s.content = format!("{shown}{}", " ".repeat(n - left)).into();
+                }
+                left = left.saturating_sub(n);
+            }
+            continue;
+        }
+        let from = if i == 1 { second } else { rest };
+        let to = match settle.checked_sub(from).map(|f| f / 3) {
+            None => None,
+            Some(0) => Some(DUSK),
+            Some(1) => Some(PARCHMENT),
+            Some(_) => continue,
+        };
+        for s in &mut l.spans {
+            s.style = match to {
+                Some(c) => s.style.fg(c),
+                None => s.style.fg(SLATE).bg(SLATE),
+            };
+            if to.is_none() {
+                s.content = " ".repeat(s.content.chars().count()).into();
+            }
+        }
+    }
+    lines
+}
+
+/// Frames *Done*'s words take to come in after the bird is home (the
+/// longest first line included).
+pub const WORDS_FRAMES: usize = WORDS_AT + 22 + 3 + 6 + 9;
 
 fn wifi(app: &App, lines: &mut Vec<Line<'static>>, list_h: usize) {
     let Some(w) = &app.wifi else { return };
@@ -1307,7 +1456,7 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
         ],
         Screen::Installing if app.details => vec![("Enter", "hide the details")],
         Screen::Installing => vec![("Enter", "show the details")],
-        Screen::Done if !app.anim_over() && !failed => vec![("any key", "skips")],
+        Screen::Done if !app.settled() && !failed => vec![("any key", "skips")],
         Screen::Done if app.recovery.is_some() && ok => {
             vec![("0-9", "the key's last 6 digits"), ("Enter", "go on")]
         }
@@ -1439,7 +1588,7 @@ fn screen_lines(
         }
         Screen::Installing => installing(app, &mut lines, room),
         Screen::Done if failed => installing(app, &mut lines, room),
-        Screen::Done => done(app, &mut lines, height),
+        Screen::Done => done(app, &mut lines, height, room),
         Screen::Rescue => repair(app, &mut lines, list_h),
         Screen::Wifi => wifi(app, &mut lines, list_h),
     }
@@ -1452,13 +1601,8 @@ fn screen_lines(
 
 /// How wide the bird may be: one size on every screen of the journey, a
 /// third of the screen's height at most, so it stays where it is from step
-/// to step; small once it has flown.
-fn bird_cap(app: &App) -> u16 {
-    match app.screen {
-        Screen::Done if app.outcome == Some(Ok(())) && app.anim_over() => 20,
-        _ => 48,
-    }
-}
+/// to step, *Done* included (it comes back to where it took off from).
+const BIRD_CAP: u16 = 48;
 
 /// Where everything goes on a screen.
 #[derive(Debug, Clone, Copy)]
@@ -1472,6 +1616,9 @@ struct Places {
 /// The screen laid out: the bird, the thread, the card holding `need`
 /// rows and, when shown, the details under it, from the top down.
 fn places(app: &App, area: Rect, need: u16, show_log: bool, cap: u16) -> Places {
+    let wide = card_w(app)
+        .min(area.width.saturating_sub(2))
+        .max(area.width.min(20));
     let body = Rect {
         height: area.height.saturating_sub(2),
         ..area
@@ -1513,12 +1660,12 @@ fn places(app: &App, area: Rect, need: u16, show_log: bool, cap: u16) -> Places 
         let card = Rect {
             y,
             height: card_h,
-            ..col
+            ..centre(body, wide)
         };
         let log = Rect {
             y: y + card_h,
             height: room_h - card_h,
-            ..col
+            ..centre(body, wide)
         };
         (card, Some(log))
     } else {
@@ -1526,7 +1673,7 @@ fn places(app: &App, area: Rect, need: u16, show_log: bool, cap: u16) -> Places 
             Rect {
                 y,
                 height: need.min(room_h),
-                ..col
+                ..centre(body, wide)
             },
             None,
         )
@@ -1539,83 +1686,118 @@ fn places(app: &App, area: Rect, need: u16, show_log: bool, cap: u16) -> Places 
     }
 }
 
+/// The install's card opening out into *Done*'s (`to`) over the first
+/// frames after a finished install, eased.
+fn opening(app: &App, area: Rect, to: Rect) -> Rect {
+    let w = CARD_W
+        .min(area.width.saturating_sub(2))
+        .max(area.width.min(20));
+    let mut l = Vec::new();
+    installing(app, &mut l, usize::from(w.saturating_sub(8)));
+    let from_h = rows_of(&l, w.saturating_sub(8)).saturating_add(4);
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a frame count and a few cells"
+    )]
+    let t = ease(app.anim as f32 / CARD_GROW as f32);
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "between two widths or heights of the screen"
+    )]
+    let lerp = |a: u16, b: u16| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u16;
+    let width = lerp(w.min(to.width), to.width);
+    Rect {
+        x: area.x + (area.width - width) / 2,
+        y: to.y,
+        width,
+        height: lerp(from_h.min(to.height), to.height),
+    }
+}
+
 /// Draw the current screen.
 pub fn draw(f: &mut ratatui::Frame, app: &App) {
     let area = f.area();
     f.render_widget(Block::default().style(Style::default().bg(NIGHT)), area);
     let ok = app.outcome == Some(Ok(()));
     let failed = app.screen == Screen::Done && matches!(app.outcome, Some(Err(_)));
-    // The take-off: laid out as *Installing* was, so it rises from where
-    // the bird gathered; no card while it flies.
-    let flying = app.screen == Screen::Done && ok && !app.anim_over();
-    let cw = CARD_W
+    let finished = app.screen == Screen::Done && ok;
+    let cw = card_w(app)
         .min(area.width.saturating_sub(2))
         .max(area.width.min(20));
     let inner_w = cw.saturating_sub(8);
     let room = usize::from(inner_w);
     let list_h = usize::from(area.height.saturating_sub(28)).clamp(3, 10);
-    let lines = if flying {
-        let mut l = Vec::new();
-        installing(app, &mut l, room);
-        l
-    } else {
-        screen_lines(app, room, list_h, area.height, failed)
-    };
+    // *Done*'s card is laid out for all its words from the first frame, and
+    // under the bird of every other step, so the bird lands where it was:
+    // the rows (borders included) the card has under it.
+    let usual = Simurgh::fitting(BIRD_CAP.min(area.width), area.height.saturating_sub(2) / 3)
+        .map_or(0, Simurgh::height);
+    let card_room = area.height.saturating_sub(2 + 3 + 2 + usual);
+    let lines = screen_lines(app, room, list_h, card_room, failed);
     let need = rows_of(&lines, inner_w).saturating_add(4);
     let show_log = (app.screen == Screen::Installing && app.details)
         || (failed && !app.log.is_empty() && !app.hide_log);
-    let cap = bird_cap(app);
-    let at = places(app, area, need, show_log, cap);
+    let at = places(app, area, need, show_log, BIRD_CAP);
+    let home = at.bird.map(|(bird, x, y)| bird.at(x - area.x, y - area.y));
+    // The three wing beats after a finished install, where there is a bird
+    // (it never leaves its place); with none the words are there at once.
+    let flaps = finished && home.is_some();
+    let flapping = flaps && !app.anim_over();
+    let settle = if flaps {
+        app.anim.saturating_sub(app.anim_len())
+    } else {
+        1 << 20
+    };
+    // As the install is done, its card opens out into *Done*'s.
+    let card_at = if finished && app.anim < CARD_GROW {
+        opening(app, area, at.card)
+    } else {
+        at.card
+    };
     // The keys a line under the card, where the eye already is.
-    let end = at.log.unwrap_or(at.card);
+    let end = at.log.unwrap_or(card_at);
     let bottom = area.y + area.height.saturating_sub(1);
     let foot = Rect {
-        y: if flying {
-            bottom
-        } else {
-            (end.y + end.height + 1).min(bottom)
-        },
+        y: (end.y + end.height + 1).min(bottom),
         height: 1.min(area.height),
         ..area
     };
     f.render_widget(Paragraph::new(footer(app, area.width)), foot);
-    // The thread steps aside for the flight: only the bird in the sky.
-    if let Some(t) = at.thread.filter(|_| !flying) {
+    if let Some(t) = at.thread {
         f.render_widget(Paragraph::new(thread(app, t.width)), t);
     }
-    let settle = app.anim.saturating_sub(app.anim_len());
-    if !flying {
-        let frame = if app.screen == Screen::Done && ok {
-            settle / 4
-        } else {
-            app.fade.min(FADE_FRAMES)
-        };
-        let lines = typed(faded(lines, frame), app.since);
-        let block = card(title(app));
+    let lines = if finished {
+        reveal(lines, settle)
+    } else {
+        let frame = app.fade.min(FADE_FRAMES);
+        typed(faded(lines, frame), app.since)
+    };
+    let block = card(title(app));
+    f.render_widget(
+        Paragraph::new(lines)
+            .block(block)
+            .wrap(Wrap { trim: false }),
+        card_at,
+    );
+    if let Some(log) = at.log {
         f.render_widget(
-            Paragraph::new(lines)
-                .block(block)
-                .wrap(Wrap { trim: false }),
-            at.card,
+            Paragraph::new(log_lines(app, log)).block(card("Details")),
+            log,
         );
-        if let Some(log) = at.log {
-            f.render_widget(
-                Paragraph::new(log_lines(app, log)).block(card("Details")),
-                log,
-            );
-        }
     }
     // The bird, over everything else.
     let mut c = Canvas::new(area);
-    if let Some((bird, x, y)) = at.bird {
-        let p = bird.at(x - area.x, y - area.y);
+    if let Some(p) = home {
         let (lit, breath) = gathered(app);
         match app.screen {
-            Screen::Done if flying => simurgh::fly(&mut c, p, app.anim, app.tick),
-            Screen::Done if ok => {
-                let fade = [DIM, EMBERED, GOLD, BRIGHT, LIGHT];
-                simurgh::mark(&mut c, p, app.tick, fade[(settle / 3).min(4)]);
+            Screen::Done if flapping => simurgh::flap(&mut c, p, app.anim, app.tick),
+            Screen::Done if ok && settle < simurgh::GLOW_FRAMES => {
+                simurgh::glow(&mut c, p, settle, app.tick);
             }
+            Screen::Done if ok => simurgh::mark(&mut c, p, app.tick, LIGHT),
             Screen::Done if failed => simurgh::land(&mut c, p, lit, app.anim, app.tick),
             _ => simurgh::gather(
                 &mut c,
