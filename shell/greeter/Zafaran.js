@@ -17,8 +17,29 @@ var ember = "#D98364";      // a wrong password: the hairline, never a shake
 // The Simurgh's image (art/simurgh.png, make-boot-art.py), in pixels.
 var birdW = 747;
 var birdH = 719;
-// The most feathers drawn: about as many as fit on the longest hairline.
-var feathers = 24;
+
+// The wing over the hairline (ADR 0081): always `wing` feathers fanned
+// along a curve that rises to its tips, as the Simurgh's wings do. A
+// password lights `wingLit` of them, whatever its length, in a pattern that
+// turns at every key, so how long it is cannot be read off the screen. The
+// pattern: feather i is lit when (i * wingStride + turn) mod wing is under
+// wingLit, and each key moves the turn on by wingTurn (wingStride and
+// wingTurn share no factor with wing, so every turn is another pattern and
+// each key relights a few feathers, never all of them).
+var wing = 13;
+var wingLit = 7;
+var wingStride = 5;
+var wingTurn = 3;
+// A feather not lit: the wing is there, quietly, even with nothing typed.
+var wingRest = 0.16;
+// How far the outermost feathers lean out from upright, in degrees.
+var wingSpread = 32;
+// The lean drawn into the feather's own image (make-boot-art.py, feather):
+// taken off, so the middle feather stands upright.
+var featherLean = 14;
+// Tab: the feathers become the password in gilt in this long (ms); hiding
+// it again is at once (audit LOGIN-TAB: never on the screen a moment more).
+var revealMs = 120;
 
 // Where everything is on a screen of width x height (in the units the
 // caller draws in), exactly as simurvan.script places the bird and its
@@ -47,24 +68,101 @@ function layout(width, height) {
         lineMax: lineMax,
         lineRest: w * 0.36,
         lineStep: w * 0.03,
+        // The hairline under a password, whatever its length (ADR 0081):
+        // the rest and a step for each feather of the wing.
+        lineOpen: Math.floor(Math.min(lineMax, w * 0.36 + wing * w * 0.03)),
         icon: icon,
         gap: gap,
         featherW: fw,
         featherH: fh,
         featherStep: fw + Math.floor(Math.max(3, w * 0.012)),
-        featherY: Math.floor(lineY - gap * 0.6 - fh)
+        featherY: Math.floor(lineY - gap * 0.6 - fh),
+        // How high the wing's tips rise above its middle.
+        wingLift: Math.round(fh * 0.6)
     };
 }
 
-// How long the hairline is with `count` characters typed: it grows from
-// its centre, a step a character, to the longest it gets.
+// How long the hairline is with `count` characters typed (ADR 0081): at
+// rest with nothing, open with anything, never longer or shorter for one
+// character more or fewer.
 function lineWidth(l, count) {
-    return Math.floor(Math.min(l.lineMax, l.lineRest + Math.min(Math.max(count, 0), 32) * l.lineStep));
+    return count > 0 ? l.lineOpen : Math.floor(l.lineRest);
 }
 
-// How many feathers show for `count` characters.
-function featherCount(count) {
-    return Math.min(Math.max(count, 0), feathers);
+// Where each feather of the wing stands, from left to right: its foot `x`
+// from the screen's centre and `lift` above the feathers' line, its size
+// (the outer feathers a little longer, as a wing's are), how far it is
+// turned about its foot (`turn`, degrees, the image's own lean taken off)
+// and whether its image is mirrored (the left half leans left).
+function wingPlaces(l) {
+    const half = (wing - 1) / 2;
+    const out = [];
+    for (let i = 0; i < wing; i++) {
+        const t = (i - half) / half;
+        const tilt = t * wingSpread;
+        const mirror = t < 0;
+        out.push({
+            x: Math.sign(t) * Math.round(Math.abs(t) * half * l.featherStep * 1.05),
+            lift: Math.round(l.wingLift * t * t),
+            size: 0.88 + 0.3 * Math.abs(t),
+            turn: mirror ? tilt + featherLean : tilt - featherLean,
+            mirror: mirror
+        });
+    }
+    return out;
+}
+
+// Which feathers are lit (true) after `step` keys of an attempt that began
+// at `seed`: always wingLit of the wing, never a count of the characters.
+function wingLight(seed, step) {
+    const turn = (((seed + step * wingTurn) % wing) + wing) % wing;
+    const out = [];
+    for (let i = 0; i < wing; i++)
+        out.push((i * wingStride + turn) % wing < wingLit);
+    return out;
+}
+
+// No feather lit: nothing typed.
+function wingDark() {
+    const out = [];
+    for (let i = 0; i < wing; i++)
+        out.push(false);
+    return out;
+}
+
+// What a key says of Caps Lock: true (on) or false (off) when it typed a
+// letter, by whether the letter came out in capitals against Shift; null
+// when it typed no letter and so says nothing.
+function capsFrom(text, shift) {
+    const ch = String(text || "");
+    if (ch.length !== 1 || ch.toUpperCase() === ch.toLowerCase())
+        return null;
+    return (ch === ch.toUpperCase()) !== !!shift;
+}
+
+// The keyboard of the login screen's Hyprland (`hyprctl devices -j`,
+// `json`): its layout's name, whether Caps Lock is on (null when Hyprland
+// did not say), and the layout it started with (`base`, kept by the
+// caller: the machine's first, ADR 0078). `other` is the layout's name
+// when it is not that one, else "".
+function keyboard(json, base) {
+    let kbs = [];
+    try {
+        kbs = (JSON.parse(String(json || "")) || {}).keyboards || [];
+    } catch (e) {
+        kbs = [];
+    }
+    const kb = kbs.find(k => k && k.main) || kbs[0];
+    if (!kb || typeof kb.active_keymap !== "string" || kb.active_keymap === "")
+        return { base: base || "", other: "", caps: null };
+    const first = base || kb.active_keymap;
+    return { base: first, other: kb.active_keymap !== first ? kb.active_keymap : "", caps: typeof kb.capsLock === "boolean" ? kb.capsLock : null };
+}
+
+// The tiny hint under the line (ADR 0081), only when there is something to
+// heed: Caps Lock on, or another layout than the machine's first.
+function hint(caps, other) {
+    return [caps ? "Caps Lock" : "", String(other || "")].filter(w => w !== "").join(" \u00b7 ");
 }
 
 // The words a failed login shows under the field. A wrong password says

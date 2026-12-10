@@ -537,6 +537,17 @@ check "LOGIN-TAB: a wrong password hides it" bash -c 'grep -qxF "    onWrongChan
 check "LOGIN-TAB: another person chosen hides it" bash -c 'grep -qxF "    onPersonChanged: revealed = false" "$1" && grep -qxF "                    person: root.user ? root.user.name : \"\"" "$2"' _ "$HL" "$GQ"
 check "LOGIN-TAB: the field's keys are pressed in CI (greeter_keys_test.sh)" grep -qF 'bash tests/greeter_keys_test.sh' "$ROOT/.github/workflows/ci.yml"
 check "reduced motion stills the bird" grep -qF 'readonly property bool still: motion === 0' "$ROOT/shell/greeter/Simurgh.qml"
+# ADR 0081: the feathers are a wing of Z.wing, lit in a pattern that turns
+# at every key; tests/feather_wing_test.sh draws it, here the wiring.
+check "0081: no feather a character any more (the wing is drawn whole)" bash -c '! grep -qE "featherCount|plumes|var feathers" "$1" "$2" && grep -qF "model: field.places" "$1" && grep -qF "readonly property var places: Z.wingPlaces(layout)" "$1"' _ "$HL" "$ROOT/shell/greeter/Zafaran.js"
+check "0081: lit by the attempt and the key, never by the count" bash -c 'grep -qxF "    readonly property var lit: count > 0 ? Z.wingLight(seed, step) : Z.wingDark()" "$1" && grep -qF "opacity: field.lit[index] ? 1 : Z.wingRest" "$1"' _ "$HL"
+check "0081: every key turns the pattern and sends one glint" bash -c 'grep -A3 "if (length !== was) {" "$1" | grep -qF "field.step += 1;" && grep -A3 "if (length !== was) {" "$1" | grep -qF "glint.send();"' _ "$HL"
+check "0081: each attempt starts its pattern somewhere new" bash -c 'sed -n "/onAccepted: {/,/^        }/p" "$1" | grep -qF "field.seed = Math.floor(Math.random() * Z.wing);"' _ "$HL"
+check "0081: a wrong password sheds the lit feathers in ember" bash -c 'grep -qF "source: \"art/feather-ember.png\"" "$1" && grep -qF "visible: field.shed[index] === true" "$1" && grep -qF "field.shed = field.lit;" "$1"' _ "$HL"
+check "0081: the wing's art is drawn and pinned (feather-ember.png, glint.png)" bash -c 'for f in feather-ember glint; do grep -qF "  shell/greeter/art/$f.png" "$1/packaging/art/boot-art.sha256" && grep -qF "\"$f.png\":" "$1/packaging/art/make-boot-art.py" || exit 1; done' _ "$ROOT"
+check "0081: Tab: in over Z.revealMs, out at once" bash -c 'grep -qF "duration: Z.revealMs" "$1" && sed -n "/onRevealedChanged: {/,/^    }/p" "$1" | grep -qF "if (revealed && !still)"' _ "$HL"
+check "0081: the hint: Caps Lock and another layout, from the keys and from Hyprland after the first frame" bash -c 'grep -qF "readonly property string says: Z.hint(field.capsLock, field.keymap)" "$1" && grep -qF "Z.capsFrom(event.text" "$1" && grep -A8 "function sayDrawn() {" "$2" | grep -qF "askKeyboard();" && grep -qF "command: [\"hyprctl\", \"devices\", \"-j\"]" "$2" && grep -qF "if (event.name === \"activelayout\")" "$2" && grep -qxF "                    keymap: root.keymap" "$2"' _ "$HL" "$GQ"
+check "0081: the wing is drawn in CI at three sizes (feather_wing_test.sh)" grep -qF 'bash tests/feather_wing_test.sh' "$ROOT/.github/workflows/ci.yml"
 # ADR 0079: the login screen makes the desktop's cover's first frame while
 # the password is typed; tests/cover_test.sh draws both and compares them.
 CG=$ROOT/shell/greeter/CoverGrab.qml

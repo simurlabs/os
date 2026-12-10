@@ -220,6 +220,13 @@ jobs:
       # (audit LOGIN-TAB).
       - name: The password field's keys (qmltestrunner)
         run: pacman -S --noconfirm --needed qt6-declarative && bash tests/greeter_keys_test.sh
+      # ADR 0081: the field's feather wing as Qt draws it (qmltestrunner,
+      # offscreen, software renderer) at 1024x768, 1920x1080 and 2560x1600:
+      # the length is not on the screen, a key makes no image, the glint,
+      # the ember of a wrong password, Tab's gilt, the Caps Lock and layout
+      # hint.
+      - name: The password field's feather wing (qmltestrunner, three sizes)
+        run: bash tests/feather_wing_test.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
