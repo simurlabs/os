@@ -3,7 +3,7 @@
 
     python3 packaging/art/make-boot-art.py LIBRON_TTF OUT_DIR
 
-    python3 packaging/art/make-boot-art.py LIBRON_TTF OUT_DIR PLYMOUTH_DIR SIMURGH_SVG GREETER_DIR
+    python3 packaging/art/make-boot-art.py LIBRON_TTF OUT_DIR PLYMOUTH_DIR SIMURGH_SVG GREETER_DIR INTER_TTC
 
 Writes OUT_DIR/limine.png: Limine's wallpaper, shown centered on the milk
 glaze backdrop (`backdrop: F6F3EC`). The menu's text sits in the upper part
@@ -12,15 +12,18 @@ PLYMOUTH_DIR and SIMURGH_SVG (docs/assets/simurgh/simurgh.svg, Saman's artwork),
 also the boot screen's images (ADR 0070): the Simurgh in saffron and in
 gilt, its halo, a mote of light, and the passphrase field (ADR 0072, 0083:
 the saffron hairline and its ember, and the login screen's wing of 13
-feathers drawn at each size of the bird's ladder); with
+feathers drawn at each size of the bird's ladder; ADR 0084: its Caps Lock
+hint, in Inter from INTER_TTC, Inter 4.1's Inter.ttc as Arch's inter-font
+installs it); with
 GREETER_DIR (shell/greeter/art), the login screen's images, the same bird
 and field (ADR 0072; no lock and no eye since 2026-12-10) and the bird and
 its halo in the light of each hour (ADR 0082); and
 packaging/art/boot-art.sha256, which tests/boot_screen_test.sh holds the
-committed images to. The boot screen draws no text, so it needs no font in
-the initramfs. The PNGs are committed under
+committed images to. The boot screen sets no text, so it needs no font in
+the initramfs: its one word is an image. The PNGs are committed under
 system/; run this again (with the Libron release iso/fetch-fonts.sh pins)
-only to change the art. Needs Pillow and rsvg-convert (librsvg).
+only to change the art. Needs Pillow (with libraqm for the hint) and
+rsvg-convert (librsvg).
 """
 from __future__ import annotations
 
@@ -268,12 +271,13 @@ def ordered_dither(alpha: Image.Image, gain: float) -> Image.Image:
     return Image.frombytes("L", (w, h), bytes(out))
 
 
-def plymouth(svg: Path, out: Path) -> dict:
+def plymouth(svg: Path, out: Path, inter: str) -> dict:
     """The boot screen's images (simurvan.script): the Simurgh in saffron
     (its fill) and in gilt (the light at the edge of the fill and the sheen),
     one size and one outline so the script's crops of the two line up; its
     halo; a mote of light; the passphrase field's hairline, its ember, and
-    its wing (ADR 0083). Returns the bird's images, for the login screen."""
+    its wing (ADR 0083); the Caps Lock hint at each of its sizes (ADR
+    0084). Returns the bird's images, for the login screen."""
     out.mkdir(parents=True, exist_ok=True)
     saffron = simurgh(svg, SAFFRON, BIRD_H)
     gilt = simurgh(svg, GILT, BIRD_H)
@@ -314,6 +318,9 @@ def plymouth(svg: Path, out: Path) -> dict:
     for height in SCREEN_HEIGHTS:
         sheet, _ = wing_sheet(height)
         sheet.save(out / f"wing-{int(height * BIRD_SHARE)}.png", optimize=True)
+    for px, k in hint_ladder():
+        words, _, _, _ = hint_words(inter, px, k * HINT_TRACK)
+        one_colour(words, GILT).save(out / f"caps-{px}.png", optimize=True)
     return {"simurgh.png": saffron, "gilt.png": gilt, "halo.png": halo, "mote.png": mote_img}
 
 
@@ -435,7 +442,7 @@ def greeter_layout(width: int, height: int) -> dict:
     line_y = math.floor(y + h + height * 0.06)
     fh = math.floor(max(12, w * 0.06))
     fw = math.floor(max(6, fh / 2))
-    return {"w": w, "fh": fh, "fw": fw, "step": fw + math.floor(max(3, w * 0.012)),
+    return {"w": w, "fh": fh, "fw": fw, "step": fw + math.floor(max(3, w * 0.012)), "gap": gap,
             "lineY": line_y, "featherY": math.floor(line_y - gap * 0.6 - fh), "lift": js_round(fh * 0.6)}
 
 
@@ -550,6 +557,96 @@ def wing_sheet(height: int, width: int = 0) -> tuple:
             sheet.paste(layer.reduce(WING_SS).convert("RGBA"), (0, n * lh))
             n += 1
     return sheet, geo
+
+
+# The boot screen's Caps Lock hint (ADR 0084), the login screen's (ADR 0081
+# decision 6, Hairline.qml `hint`): the words Zafaran.js hint() says for
+# Caps Lock, in English as the login screen says them in every locale, in
+# Inter Regular, gilt at 0.85, centred under the hairline. Plymouth's
+# Image.Text would set them in the one font file the initramfs carries,
+# hinted to whole pixels, without letter spacing, so they are drawn here:
+# one image for each size the bird's ladder gives them. A screen of a
+# ladder size shows the drawn pixels, any other the next larger brought
+# down a few percent, as the bird and the wing are.
+HINT_WORDS = "Caps Lock"     # Zafaran.js hint(caps, ""): never a layout's name at boot
+HINT_SHARE = 0.6             # Hairline.qml: font.pixelSize Math.max(10, Math.round(featherH * 0.6))
+HINT_MIN = 10
+HINT_DROP = 0.3              # Hairline.qml: y lineY + Math.max(3, Math.round(gap * 0.3))
+HINT_DROP_MIN = 3
+HINT_TRACK = 1               # Hairline.qml: font.letterSpacing 1
+HINT_OPACITY = 0.85          # Hairline.qml: opacity 0.85 (the script's, not the image's)
+HINT_SS = 8                  # the words are drawn this much larger, then reduced
+# Inter 4.1's Inter.ttc, from github.com/rsms/inter/releases (Inter-4.1.zip,
+# SHA-256 9883fdd4...b11e, the file Arch's inter-font 4.1 installs; OFL-1.1):
+# another file may draw other words.
+INTER_TTC_SHA256 = "ea4e3d9970b9b6b566110a1b0e13635fe235280b83dd2443dcb3faca1e2456ef"
+
+
+def hint_scale(height: int) -> int:
+    """The scale the login screen's words are drawn at on a screen `height`
+    tall: the one whose logical pixel is the hairline's thickness at boot
+    (ADR 0083, Max(1, height / 900)), the scale Hyprland picks by itself
+    for such a screen."""
+    return max(1, height // 900)
+
+
+def hint_geometry(width: int, height: int) -> dict:
+    """The words on a screen `width` x `height`, in its pixels: the login
+    screen laid out at hint_scale (`k`), its font size (`px`), its
+    tracking (`track`) and how far under the hairline its text box's top
+    stands (`drop`)."""
+    k = hint_scale(height)
+    lay = greeter_layout(width / k, height / k)
+    return {"k": k, "px": k * max(HINT_MIN, js_round(lay["fh"] * HINT_SHARE)), "track": k * HINT_TRACK,
+            "drop": k * max(HINT_DROP_MIN, js_round(lay["gap"] * HINT_DROP))}
+
+
+def hint_ladder() -> list:
+    """One entry for each size the words take on a screen of the bird's
+    ladder, in the order of their size: (px, k), each drawn once."""
+    sizes = sorted({(g["px"], g["k"]) for g in (hint_geometry(h * 4, h) for h in SCREEN_HEIGHTS)})
+    if len({px for px, _ in sizes}) != len(sizes):
+        sys.exit("two of the hint's sizes share a font size; caps-<px>.png would not name one image")
+    return sizes
+
+
+def hint_words(font_path: str, px: int, track: int) -> tuple:
+    """The words as the login screen sets them: Inter Regular (`font_path`,
+    Inter 4.1's Inter.ttc as Arch's inter-font installs it) at `px` pixels,
+    shaped with HarfBuzz (Pillow's raqm layout, as Qt shapes: kerning), each
+    character's advance widened by `track` (Qt's letterSpacing: every
+    character, the last too), the baseline the font's ascent under the text
+    box's top. Drawn HINT_SS times larger and reduced by area, so every
+    character stands at its own fraction of a pixel, as the login screen's
+    renderer places it. Returns the gilt words cropped to their ink, the
+    text box's width (the login screen centres the box) and the ink's
+    offset from the box's top left corner."""
+    from PIL import features
+
+    if hashlib.sha256(Path(font_path).read_bytes()).hexdigest() != INTER_TTC_SHA256:
+        sys.exit(f"{font_path}: not Inter 4.1's Inter.ttc (INTER_TTC_SHA256)")
+    if not features.check("raqm"):
+        sys.exit("make-boot-art.py: the Caps Lock hint needs Pillow with libraqm (HarfBuzz), to shape as Qt does")
+    big = ImageFont.truetype(font_path, px * HINT_SS, index=0, layout_engine=ImageFont.Layout.RAQM)
+    if big.getname() != ("Inter", "Regular"):
+        sys.exit(f"{font_path}: its first face is {big.getname()}, not Inter Regular (Inter 4.1's Inter.ttc)")
+    # The ascent as the login screen has it: the font's, at this size,
+    # rounded to a whole pixel (read at 2048 pixels, Inter's units per em,
+    # where FreeType's rounding loses nothing).
+    ascent = js_round(ImageFont.truetype(font_path, 2048, index=0).getmetrics()[0] * px / 2048)
+    pens = [big.getlength(HINT_WORDS[:i]) + i * track * HINT_SS for i in range(len(HINT_WORDS) + 1)]
+    box_w = pens[-1] / HINT_SS
+    pad = 2 * px
+    canvas = Image.new("L", ((math.ceil(box_w) + 2 * pad) * HINT_SS, (2 * px + 2 * pad) * HINT_SS), 0)
+    d = ImageDraw.Draw(canvas)
+    for i, c in enumerate(HINT_WORDS):
+        if c != " ":
+            d.text((pad * HINT_SS + pens[i], (pad + ascent) * HINT_SS), c, font=big, fill=255, anchor="ls")
+    alpha = canvas.reduce(HINT_SS)
+    left, top, right, bottom = alpha.getbbox()
+    img = Image.new("RGBA", (right - left, bottom - top), GILT + (0,))
+    img.putalpha(alpha.crop((left, top, right, bottom)))
+    return img, box_w, left - pad, top - pad
 
 
 def field_art() -> dict:
@@ -687,10 +784,10 @@ def main() -> None:
     font, out = sys.argv[1], Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
     wallpaper(font).save(out / "limine.png", optimize=True)
-    if len(sys.argv) not in (3, 6):
+    if len(sys.argv) not in (3, 7):
         sys.exit(__doc__)
-    if len(sys.argv) == 6:
-        bird = plymouth(Path(sys.argv[4]), Path(sys.argv[3]))
+    if len(sys.argv) == 7:
+        bird = plymouth(Path(sys.argv[4]), Path(sys.argv[3]), sys.argv[6])
         greeter(Path(sys.argv[4]), bird, Path(sys.argv[5]))
         sums([Path(sys.argv[3]), Path(sys.argv[5])], Path(__file__).with_name("boot-art.sha256"))
 
