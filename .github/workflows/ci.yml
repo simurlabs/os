@@ -228,6 +228,9 @@ jobs:
           if-no-files-found: ignore
       # setup-user (theme files, includes, migration) needs the binary too.
       - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/iso_test.sh
+      # ADR 0080: a changed theme reaches the files at the next login, through
+      # the session, before Hyprland; edits kept until then, then set aside.
+      - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_login_test.sh
       # The package: build it with makepkg, install it, and check that
       # pacman owns every file and the recovery service is enabled.
       - run: bash tests/package_test.sh

@@ -56,7 +56,8 @@ fi
 : "${XDG_CONFIG_HOME:=$HOME/.config}"
 readonly SKEL=${SIMURVAN_SKEL:-/usr/share/simurvan/skel}
 # The theme is system.toml's appearance.theme (ADR 0064); SIMURVAN_THEME
-# overrides it (screenshots, tests). Re-run setup-user after changing it.
+# overrides it (screenshots, tests) until the next login, which applies
+# appearance.theme again (ADR 0080).
 readonly THEME=${SIMURVAN_THEME:-}
 readonly C=$XDG_CONFIG_HOME
 
@@ -67,14 +68,12 @@ place() { # place <skel file> <dest>: copy unless the user has one
 
 simurvan config init >/dev/null 2>&1 || true   # exits 1 if one exists; fine
 
-# Generated from the theme: always rewritten.
-render() { simurvan theme render "$1" ${THEME:+--theme "$THEME"} --output "$2"; }
-render hyprland "$C/hypr/simurvan-theme.lua"
-render hyprlock "$C/hypr/hyprlock.conf"
-render quickshell "$C/simurvan/theme.json"
-render foot "$C/foot/simurvan-theme.ini"
-render fuzzel "$C/fuzzel/simurvan-theme.ini"
-render mako "$C/mako/simurvan-theme"
+# Generated from the theme, all six (hypr/simurvan-theme.lua,
+# hypr/hyprlock.conf, simurvan/theme.json, foot/, fuzzel/ and
+# mako/simurvan-theme*): each written unless it already holds the theme's
+# text, a changed one kept as .bak, and recorded so that each login writes
+# only what changed (ADR 0080).
+simurvan theme apply --force ${THEME:+--theme "$THEME"}
 
 # Entry files the user owns.
 place hypr/hyprland.lua "$C/hypr/hyprland.lua"

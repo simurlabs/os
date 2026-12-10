@@ -18,6 +18,21 @@ SYS=${SIMURVAN_SYS:-/sys}
 LIB=${SIMURVAN_GREETER_LIB:-/var/lib/simurvan/greeter}
 CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
 
+# ADR 0080: the theme, applied again before the desktop starts, only to the
+# generated theme files whose text changed (simurvan theme apply), while
+# the client environment below is made. Bounded; said in the journal
+# (journalctl -t simurvan-theme), never on the console; a failure or a
+# system.toml that is not valid never stops the login.
+theme_apply=
+if command -v simurvan >/dev/null; then
+    if command -v systemd-cat >/dev/null; then
+        timeout 2 simurvan theme apply 2>&1 | systemd-cat -t simurvan-theme &
+    else
+        timeout 2 simurvan theme apply >/dev/null 2>&1 &
+    fi
+    theme_apply=$!
+fi
+
 for d in "$SYS"/class/drm/card*/device/driver; do
     if [[ $(readlink -- "$d" 2>/dev/null) == */vmwgfx ]]; then
         export SIMURVAN_CLIENT_SOFTWARE=1
@@ -44,6 +59,9 @@ if "${SIMURVAN_LEAVE_FRAME_CMD:-/usr/share/simurvan/bin/leave-frame}"; then
 else
     unset SIMURVAN_LEAVE_FRAME
 fi
+
+# Hyprland and the shell read the theme files when they start.
+[[ -n $theme_apply ]] && wait "$theme_apply"
 
 run=(Hyprland)
 command -v start-hyprland >/dev/null && run=(start-hyprland)
