@@ -38,7 +38,7 @@ Template: copy [0000-template.md](0000-template.md).
 | [0027](0027-image-install-rescue-and-verified-boot.md) | Next-generation ISO: image install, rescue medium, verified boot | accepted (2026-12-01, Saman: "choose what install really needs and do it"); decision 6 stays proposed until its probe passes |
 | [0028](0028-one-home-for-simurvan-files.md) | One home for Simurvan's files, three layers, sectioned config | accepted |
 | [0029](0029-machine-state-converges.md) | Machine state converges on every update | accepted (amended 2026-12-02: decision 3 as built) |
-| [0030](0030-latin-first-keyboard.md) | The first keyboard layout always types Latin | accepted |
+| [0030](0030-latin-first-keyboard.md) | The first keyboard layout always types Latin | accepted; decision 1 amended by 0078 |
 | [0031](0031-firmware-boot-entry.md) | The firmware boot entry is matched by partition and read back | accepted; decision 4 superseded by [0058](0058-the-install-finishes-and-the-report-names-the-driver.md) (a refused entry beside another system is a note) |
 | [0032](0032-trim-through-encryption.md) | TRIM passes through the encrypted root; no dm-crypt work queues on SSDs | accepted |
 | [0033](0033-keyboard-before-unlock.md) | The keyboard's own modules in the initramfs | accepted |
@@ -84,4 +84,5 @@ Template: copy [0000-template.md](0000-template.md).
 | 0075 | Not used: skipped when 0076 was written (2026-12-09, #174). Kept unused rather than renumbering 0076, whose number is inside `packaging/hyprland/adopt-frame.patch` and `simurvan-adopt-frame.hpp`, whose checksums the Hyprland package pins (renumbering would rebuild Simurvan's Hyprland for a comment). The next ADR takes the next free number after the highest. | — |
 | [0076](0076-the-greeter-adopts-the-boot-screens-frame.md) | The login screen starts behind the boot screen's frame; the desktop does not share the login screen's compositor | proposed (2026-12-09); builds the greeter's half of 0041's `adopt` and 0074's holder for the boot screen's exit; amends 0072 (no fade over the night when the frame is kept) and 0014 (greeter caches kept) |
 | [0077](0077-the-login-screens-entrance-draws-the-simurghs-lines.md) | The login screen's entrance draws the Simurgh's lines in light, and costs the login nothing | proposed (2026-12-10); builds on 0072 (amended 2026-12-10: no lock, no eye), 0076, 0074 |
+| [0078](0078-persian-only-where-the-machine-is-set-up-in-iran.md) | Persian only where the machine is set up in Iran (`Asia/Tehran`); Alt+Shift only with two layouts or more; defaults US English alone | accepted (2026-12-10, Saman); amends 0030 decision 1 |
 | [0079](0079-the-covers-first-frame-is-the-login-screens-picture-of-it.md) | The desktop's cover's first frame is the login screen's picture of it: one plain texture, the same pixels | proposed (2026-12-10); amends 0074 decision 3 (how the first frame is drawn), 0076 decision 5 (one more thing the greeter leaves, for the session) |

@@ -361,9 +361,11 @@ login_screen() {
     # The keyboard chosen at install (German, iso-live.sh) on the console
     # and for the login screen and the desktop; the password below is typed
     # as on a German keyboard, so it only logs in when the login screen reads
-    # German too.
-    grep -qx 'KEYMAP=de' /etc/vconsole.conf && grep -q 'kb_layout = "de,ir"' /etc/simurvan/keyboard.lua &&
-        pass "the keyboard chosen at install: console de, login screen and desktop de,ir" ||
+    # German too. Installed in UTC, not Tehran's time zone: German alone,
+    # no Persian and no Alt+Shift switch (ADR 0078).
+    grep -qx 'KEYMAP=de' /etc/vconsole.conf && grep -q 'kb_layout = "de",' /etc/simurvan/keyboard.lua &&
+        grep -q 'kb_options = "",' /etc/simurvan/keyboard.lua &&
+        pass "the keyboard chosen at install: console de, login screen and desktop de (no Persian outside Tehran)" ||
         fail "keyboard" "$(cat /etc/vconsole.conf /etc/simurvan/keyboard.lua 2>&1)"
     # ADR 0040: when the boot screen let go and the login screen came, on
     # the guest's clock (the host's handoff.tsv has the screens).
@@ -461,7 +463,7 @@ login_screen() {
     fi
     local kb
     kb=$(runuser -u saman -- env XDG_RUNTIME_DIR="$run" HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl getoption input:kb_layout 2>&1)
-    grep -q 'de,ir' <<<"$kb" && pass "the desktop types with the keyboard chosen at install (de,ir)" ||
+    grep -qE '(^|[^,[:alnum:]])de([^,[:alnum:]]|$)' <<<"$kb" && ! grep -qE 'de,|,de' <<<"$kb" && pass "the desktop types with the keyboard chosen at install (de alone)" ||
         fail "desktop keyboard" "$kb"
     # ADR 0028: the three layers. The machine layer was written by the
     # installer and at this boot; the user layer by setup-user; every

@@ -1,6 +1,6 @@
 # 0030. The first keyboard layout always types Latin
 
-- Status: accepted
+- Status: accepted; decision 1 amended by [0078](0078-persian-only-where-the-machine-is-set-up-in-iran.md) (Persian only when installed in `Asia/Tehran`)
 - Date: 2026-12-02
 
 ## Context

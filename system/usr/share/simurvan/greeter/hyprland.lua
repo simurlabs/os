@@ -23,8 +23,9 @@ hl.config({
     decoration = { blur = { enabled = false } },
     animations = { enabled = false },
     input = {
-        kb_layout = "us,ir",
-        kb_options = "grp:alt_shift_toggle",
+        -- US English alone until the keyboard chosen at install (the
+        -- machine layer, below) says otherwise (ADR 0078).
+        kb_layout = "us",
         repeat_rate = 35,
         repeat_delay = 250,
     },
