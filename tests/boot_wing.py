@@ -118,10 +118,12 @@ class Plymouth:
             ["script", "-qfc", "plymouthd --no-daemon --debug --tty=$(tty) --mode=boot "
              f"--kernel-command-line='{cmdline}'", "/dev/null"],
             env=self.env, stdout=log, stderr=log, stdin=subprocess.DEVNULL))
-        for _ in range(100):
+        for _ in range(400):
             if subprocess.run(["plymouth", "--ping"], env=self.env).returncode == 0:
                 break
             time.sleep(0.05)
+        else:
+            sys.exit(f"boot_wing: plymouthd did not answer within 20 s (log: {log.name})")
         subprocess.run(["plymouth", "show-splash"], env=self.env, check=True)
         # The bird's rise (simurvan.script DARK + RISE) is over.
         time.sleep(3.6)
