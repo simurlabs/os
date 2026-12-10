@@ -96,6 +96,42 @@ diag_sampler() {
         sleep 0.003
     done
 }
+# DIAG 3: pixels of /dev/fb0 (fbcon's framebuffer, its shmem) and of the
+# card's VRAM (what QEMU scans out, BAR 0) every ~1 ms, each change into
+# the kernel log (exact order against drm.debug and the CT-* marks).
+diag_pixels() {
+    python3 - <<'PYX' >>/run/simurvan-boot-screen-pixels.log 2>&1
+import glob, mmap, os, time
+def kmsg(m):
+    try:
+        with open("/dev/kmsg", "w") as k: k.write("<6>boot-screen-diag: " + m + "\n")
+    except OSError as e: print("kmsg", e)
+w, h = map(int, open("/sys/class/graphics/fb0/virtual_size").read().split(","))
+stride = int(open("/sys/class/graphics/fb0/stride").read())
+pts = [(w // 2, h // 2), (8, 8), (w - 8, h - 8), (w // 2, h // 5), (w // 5, h // 2)]
+offs = [y * stride + x * 4 for x, y in pts]
+fb = os.open("/dev/fb0", os.O_RDONLY)
+vm = None
+for r in sorted(glob.glob("/sys/class/drm/card*/device/resource0")):
+    try:
+        vfd = os.open(r, os.O_RDONLY | os.O_SYNC)
+        vm = mmap.mmap(vfd, stride * h, mmap.MAP_SHARED, mmap.PROT_READ)
+        kmsg("PX vram " + r); break
+    except (OSError, ValueError) as e:
+        kmsg("PX vram-err %s %s" % (r, e))
+def px(b): return "%02x%02x%02x" % (b[2], b[1], b[0])
+prev = None; end = time.monotonic() + 6.0; n = 0
+while time.monotonic() < end and not os.path.exists("/run/simurvan-boot-screen-diag.stop"):
+    f = ",".join(px(os.pread(fb, 4, o)) for o in offs)
+    v = ",".join(px(vm[o:o + 4]) for o in offs) if vm is not None else "-"
+    cur = "fb=" + f + " vram=" + v
+    n += 1
+    if cur != prev:
+        kmsg("PX " + cur + " n=%d" % n); prev = cur
+    time.sleep(0.0007)
+kmsg("PX end n=%d" % n)
+PYX
+}
 # After the handover: the log, the sampler, and the kernel log from 3 s
 # before the handover to now (drm.debug=0x14) onto the serial port.
 diag_dump() {
@@ -105,6 +141,8 @@ diag_dump() {
     {
         echo "BS-DUMP-BEGIN"
         cat "$DIAGLOG"
+        echo "BS-PIXELS-BEGIN"
+        cat /run/simurvan-boot-screen-pixels.log
         echo "BS-SAMPLER-BEGIN"
         cat /run/simurvan-boot-screen-sampler.log
         echo "BS-DMESG-BEGIN"
@@ -196,6 +234,8 @@ handover() {
     if [[ ! -e /run/simurvan-boot-screen-diag.sampling ]]; then
         touch /run/simurvan-boot-screen-diag.sampling
         diag_sampler </dev/null >/dev/null 2>&1 &
+        diag_pixels </dev/null >/dev/null 2>&1 &
+        sleep 0.3
     fi
     if showing; then
         # The console's framebuffer (the GPU driver's, or simpledrm's) is

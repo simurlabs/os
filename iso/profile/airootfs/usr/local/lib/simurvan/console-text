@@ -28,6 +28,14 @@ import os
 import sys
 import termios
 
+
+def ct(m):  # DIAG 3 (never merge)
+    try:
+        with open('/dev/kmsg', 'w') as k:
+            k.write('<6>boot-screen-diag: CT-' + m + '\n')
+    except OSError:
+        pass
+
 KDSETMODE = 0x4B3A
 KD_TEXT = 0x00
 KDGKBMODE = 0x4B44
@@ -56,7 +64,9 @@ def console_on_screen(fb: str) -> None:
         var = bytearray(FB_VAR_SIZE)
         fcntl.ioctl(fd, FBIOGET_VSCREENINFO, var)
         var[FB_ACTIVATE_OFFSET:FB_ACTIVATE_OFFSET + 4] = FB_ACTIVATE_FORCE.to_bytes(4, sys.byteorder)
+        ct('FORCE-IN')
         fcntl.ioctl(fd, FBIOPUT_VSCREENINFO, var)
+        ct('FORCE-OUT')
     except OSError:
         pass
     finally:
@@ -78,6 +88,7 @@ def text_console(tty: str) -> None:
         return
     try:
         try:
+            ct('UNLOCK')
             fcntl.ioctl(fd, TIOCSLCKTRMIOS, UNLOCKED)
         except OSError:
             pass
@@ -96,11 +107,14 @@ def text_console(tty: str) -> None:
             mode = bytearray(4)
             fcntl.ioctl(fd, KDGKBMODE, mode)
             if int.from_bytes(mode, sys.byteorder) == K_OFF:
+                ct('KBMODE')
                 fcntl.ioctl(fd, KDSKBMODE, K_UNICODE)
         except OSError:
             pass
         try:
+            ct('KDTEXT-IN')
             fcntl.ioctl(fd, KDSETMODE, KD_TEXT)
+            ct('KDTEXT-OUT')
         except OSError:
             pass
     finally:
