@@ -10,8 +10,9 @@ glaze backdrop (`backdrop: F6F3EC`). The menu's text sits in the upper part
 of the screen, so the name sits below the middle (ADR 0023). With
 PLYMOUTH_DIR and SIMURGH_SVG (docs/assets/simurgh/simurgh.svg, Saman's artwork),
 also the boot screen's images (ADR 0070): the Simurgh in saffron and in
-gilt, its halo, a mote of light, and the passphrase field (ADR 0072: a
-saffron hairline, a feather for each character typed); with
+gilt, its halo, a mote of light, and the passphrase field (ADR 0072, 0083:
+the saffron hairline and its ember, and the login screen's wing of 13
+feathers drawn at each size of the bird's ladder); with
 GREETER_DIR (shell/greeter/art), the login screen's images, the same bird
 and field (ADR 0072; no lock and no eye since 2026-12-10) and the bird and
 its halo in the light of each hour (ADR 0082); and
@@ -23,6 +24,7 @@ only to change the art. Needs Pillow and rsvg-convert (librsvg).
 """
 import hashlib
 import io
+import math
 import re
 import subprocess
 import sys
@@ -262,8 +264,8 @@ def plymouth(svg: Path, out: Path) -> dict:
     """The boot screen's images (simurvan.script): the Simurgh in saffron
     (its fill) and in gilt (the light at the edge of the fill and the sheen),
     one size and one outline so the script's crops of the two line up; its
-    halo; a mote of light; the passphrase field's lock, hairline and
-    feather. Returns the bird's images, for the login screen."""
+    halo; a mote of light; the passphrase field's hairline, its ember, and
+    its wing (ADR 0083). Returns the bird's images, for the login screen."""
     out.mkdir(parents=True, exist_ok=True)
     saffron = simurgh(svg, SAFFRON, BIRD_H)
     gilt = simurgh(svg, GILT, BIRD_H)
@@ -301,16 +303,20 @@ def plymouth(svg: Path, out: Path) -> dict:
     for name, img in field_art().items():
         if name in PLYMOUTH_FIELD:
             img.save(out / name, optimize=True)
+    for height in SCREEN_HEIGHTS:
+        sheet, _ = wing_sheet(height)
+        sheet.save(out / f"wing-{int(height * BIRD_SHARE)}.png", optimize=True)
     return {"simurgh.png": saffron, "gilt.png": gilt, "halo.png": halo, "mote.png": mote_img}
 
 
 # The field's art (ADR 0072): the passphrase on the boot screen and the
-# password on the login screen are one field. Plymouth shows the hairline
-# and the feathers; the login screen also the ember hairline of a wrong
-# password, and for its wing (ADR 0081) the ember feather a wrong password
-# sheds and the glint a key sends along the line. No lock and no eye
-# (2026-12-10): the Simurgh and one quiet field.
-PLYMOUTH_FIELD = ("line.png", "feather.png")
+# password on the login screen are one field. Plymouth shows the hairline,
+# its ember for a wrong passphrase and the wing (wing_sheet, ADR 0083); the
+# login screen the same hairlines, its wing turned at run time from the
+# feather and the ember feather (ADR 0081), and the glint a key sends along
+# the line. No lock and no eye (2026-12-10): the Simurgh and one quiet
+# field.
+PLYMOUTH_FIELD = ("line.png", "line-ember.png")
 
 
 def line(colour) -> Image.Image:
@@ -383,6 +389,159 @@ def glint() -> Image.Image:
             alpha.putpixel((x, y), round(255 * along * across))
     img.putalpha(alpha)
     return img
+
+
+# The boot screen's wing (ADR 0083): the login screen's wing (ADR 0081,
+# shell/greeter/Zafaran.js `layout` and `wingPlaces`, Hairline.qml) in the
+# same places, sizes and turns, to the pixel, drawn here from the feather's
+# own shape at the size each common screen shows it, never a bitmap turned
+# at boot (Plymouth's rotation and scaling are bilinear and its script has
+# no mirror). One sheet per screen height of the bird's ladder: 26 layers
+# stacked, each the whole wing's width with one feather in its place, the
+# 13 saffron feathers (layer i is feather i, left to right) then the same
+# 13 in ember for a wrong passphrase. The script crops a layer and puts it
+# at the wing's place, so each feather's light is its own opacity. Layer
+# row WING_BASE (wing_sheet's second value) is the feathers' baseline, the
+# login screen's featherY + featherH; the sheet's middle column is the
+# screen's centre.
+GREETER_BIRD = (747, 719)    # Zafaran.js birdW, birdH
+WING = 13                    # Zafaran.js wing
+WING_SPREAD = 32             # Zafaran.js wingSpread
+FEATHER_LEAN = 14            # Zafaran.js featherLean, feather()'s lean
+WING_K = 32                  # the feather's shape is drawn this much larger
+WING_SS = 8                  # and each layer this much larger, then reduced
+
+
+def js_round(x: float) -> int:
+    """JavaScript's Math.round: halves go up."""
+    return math.floor(x + 0.5)
+
+
+def greeter_layout(width: int, height: int) -> dict:
+    """Zafaran.js layout(), the parts the wing is placed by."""
+    s = min(height * 0.34 / GREETER_BIRD[1], width * 0.5 / GREETER_BIRD[0])
+    w = max(1, math.floor(GREETER_BIRD[0] * s))
+    h = max(1, math.floor(GREETER_BIRD[1] * s))
+    y = math.floor(height / 2 - h / 2 - height * 0.03)
+    gap = math.floor(w * 0.05)
+    line_y = math.floor(y + h + height * 0.06)
+    fh = math.floor(max(12, w * 0.06))
+    fw = math.floor(max(6, fh / 2))
+    return {"w": w, "fh": fh, "fw": fw, "step": fw + math.floor(max(3, w * 0.012)),
+            "lineY": line_y, "featherY": math.floor(line_y - gap * 0.6 - fh), "lift": js_round(fh * 0.6)}
+
+
+def wing_places(lay: dict) -> list:
+    """Zafaran.js wingPlaces(), with each feather's drawn size (Hairline.qml:
+    Math.round of featherW and featherH times its size)."""
+    half = (WING - 1) / 2
+    out = []
+    for i in range(WING):
+        t = (i - half) / half
+        mirror = t < 0
+        tilt = t * WING_SPREAD
+        size = 0.88 + 0.3 * abs(t)
+        out.append({
+            "x": (1 if t > 0 else -1 if t < 0 else 0) * js_round(abs(t) * half * lay["step"] * 1.05),
+            "lift": js_round(lay["lift"] * t * t),
+            "w": js_round(lay["fw"] * size),
+            "h": js_round(lay["fh"] * size),
+            "turn": tilt + FEATHER_LEAN if mirror else tilt - FEATHER_LEAN,
+            "mirror": mirror,
+        })
+    return out
+
+
+def feather_shape(vane_colour, k: int) -> Image.Image:
+    """feather()'s drawing at k times its 24x48 size, not brought down."""
+    w, h = 24, 48
+    big = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    cx, top, bottom = w * k / 2, 3 * k, (h - 4) * k
+    lean = math.radians(FEATHER_LEAN)
+
+    def at(x, y):
+        dx, dy = x - cx, y - bottom
+        return (cx + dx * math.cos(lean) - dy * math.sin(lean), bottom + dx * math.sin(lean) + dy * math.cos(lean))
+
+    vane = []
+    steps = 48
+    for i in range(steps + 1):
+        t = i / steps
+        y = top + t * (bottom - top - 6 * k)
+        vane.append(at(cx + math.sin(math.pi * min(1.0, t * 1.08)) ** 0.8 * 7.2 * k, y))
+    for i in range(steps, -1, -1):
+        t = i / steps
+        y = top + t * (bottom - top - 6 * k)
+        vane.append(at(cx - math.sin(math.pi * min(1.0, t * 1.08)) ** 0.8 * 6.0 * k, y))
+    d.polygon(vane, fill=vane_colour + (255,))
+    d.line([at(cx, top + 2 * k), at(cx, bottom)], fill=GILT + (255,), width=round(1.3 * k))
+    return big
+
+
+def wing_foot(p: dict) -> tuple:
+    """A feather's foot from the screen's centre and the feathers' baseline:
+    Hairline.qml puts the feather's left edge at Math.round(centre + x -
+    width / 2), so a feather of odd width stands half a pixel right."""
+    return js_round(p["x"] - p["w"] / 2) + p["w"] / 2, -p["lift"]
+
+
+def wing_geometry(height: int, width: int = 0) -> dict:
+    """The wing on a screen `height` tall (and `width` wide; by default wide
+    enough not to matter): the login screen's layout and places, and the
+    sheet's size: `half` (its middle column, the screen's centre), `rows`
+    (a layer's height) and `base` (the baseline's row in a layer), with
+    two pixels of night around the feathers' turned outlines."""
+    lay = greeter_layout(width or height * 4, height)
+    places = wing_places(lay)
+    xs, ys = [], []
+    for p in places:
+        ox, oy = wing_foot(p)
+        th = math.radians(p["turn"])
+        for dx, dy in ((-p["w"] / 2, 0), (p["w"] / 2, 0), (-p["w"] / 2, -p["h"]), (p["w"] / 2, -p["h"])):
+            xs.append(ox + dx * math.cos(th) - dy * math.sin(th))
+            ys.append(oy + dx * math.sin(th) + dy * math.cos(th))
+    half = math.ceil(max(-min(xs), max(xs))) + 2
+    top, bottom = math.floor(min(ys)) - 2, math.ceil(max(ys)) + 2
+    return {"lay": lay, "places": places, "w": lay["w"], "half": half, "rows": bottom - top, "base": -top}
+
+
+def wing_sheet(height: int, width: int = 0) -> tuple:
+    """The wing's sheet for a screen `height` tall, and its geometry
+    (wing_geometry). A feather is the login screen's: feather.png's 24x48
+    stretched to its size, mirrored on the left, turned about its foot (the
+    middle of its bottom edge), the foot at its place; drawn from the
+    feather's shape, never from feather.png's pixels."""
+    geo = wing_geometry(height, width)
+    half, lh, base = geo["half"], geo["rows"], geo["base"]
+    sw = 2 * half
+    sheet = Image.new("RGBA", (sw, lh * 2 * WING), (0, 0, 0, 0))
+    n = 0
+    for colour in (SAFFRON, EMBER):
+        shape = feather_shape(colour, WING_K).convert("RGBa")
+        for p in geo["places"]:
+            ox, oy = wing_foot(p)
+            ox, oy = ox + half, oy + base
+            th = math.radians(p["turn"])
+            c, s = math.cos(th), math.sin(th)
+
+            def source(x, y, p=p, ox=ox, oy=oy, c=c, s=s):
+                x, y = x / WING_SS, y / WING_SS
+                dx = (x - ox) * c + (y - oy) * s
+                dy = -(x - ox) * s + (y - oy) * c
+                u, v = dx + p["w"] / 2, dy + p["h"]
+                if p["mirror"]:
+                    u = p["w"] - u
+                return u * 24 / p["w"] * WING_K, v * 48 / p["h"] * WING_K
+
+            x0, y0 = source(0, 0)
+            x1, y1 = source(1, 0)
+            x2, y2 = source(0, 1)
+            layer = shape.transform((sw * WING_SS, lh * WING_SS), Image.AFFINE,
+                                    (x1 - x0, x2 - x0, x0, y1 - y0, y2 - y0, y0), resample=Image.BICUBIC)
+            sheet.paste(layer.reduce(WING_SS).convert("RGBA"), (0, n * lh))
+            n += 1
+    return sheet, geo
 
 
 def field_art() -> dict:
