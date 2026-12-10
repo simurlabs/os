@@ -1,0 +1,16 @@
+[Unit]
+Description=simurvan login bench: times every boot's login (bench-x86_64.sh)
+After=local-fs.target
+
+[Service]
+# Type=exec: it follows the journal while the boot and the login run, and
+# holds up no target (a oneshot here would hold multi-user.target, and
+# graphical.target with it, for the whole login).
+Type=exec
+ExecStart=/root/e2e/bench-guest.sh
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/ttyS0
+
+[Install]
+WantedBy=multi-user.target

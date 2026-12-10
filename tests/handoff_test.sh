@@ -78,6 +78,16 @@ mkdir -p -- "$own/usr/bin"
 grep '^+' "$ROOT/packaging/hyprland/leave-frame.patch" | grep -o 'SIMURVAN_LEAVE_FRAME' | head -n1 >"$own/usr/bin/Hyprland"
 same "Simurvan today (and its Hyprland): only adopt is missing" "$(e2e_handoff_hops "$own")" \
     "retain=yes closefb=yes vt_graphics=yes same_vt=yes adopt=no leave=yes"
+# ADR 0076: its Hyprland adopts the boot screen's frame for the greeter
+# (adopt-frame.patch); the session does not ask yet, so the hop is still
+# missing and the strict judge stays off.
+grep '^+' "$ROOT/packaging/hyprland/adopt-frame.patch" | grep -o 'SIMURVAN_ADOPT_FRAME' | head -n1 >>"$own/usr/bin/Hyprland"
+check "the greeter asks its Hyprland to adopt the frame" grep -q 'export SIMURVAN_ADOPT_FRAME=simurvan-greeter' "$own/usr/share/simurvan/bin/greeter"
+same "Simurvan with ADR 0076: adopt still missing, the session's side is not built" "$(e2e_handoff_hops "$own")" \
+    "retain=yes closefb=yes vt_graphics=yes same_vt=yes adopt=no leave=yes"
+echo 'export SIMURVAN_ADOPT_FRAME=1' >>"$own/usr/share/simurvan/bin/session"
+same "a session that asked too would make it a hop (Hyprland carries it)" "$(hop "$own" adopt)" yes
+sed -i '$d' "$own/usr/share/simurvan/bin/session"
 rm -f -- "$own/usr/lib/systemd/system/plymouth-quit.service.d/simurvan-retain.conf"
 same "without Simurvan's retain drop-in Plymouth quits as Arch's unit says" "$(hop "$own" retain)" no
 same "the line names every hop the verdict asks for" "$(e2e_handoff_hops "$R" | sed 's/=[a-z]*//g')" "${E2E_HANDOFF_HOPS[*]}"

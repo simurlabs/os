@@ -11,9 +11,9 @@ of the screen, so the name sits below the middle (ADR 0023). With
 PLYMOUTH_DIR and SIMURGH_SVG (docs/assets/simurgh/simurgh.svg, Saman's artwork),
 also the boot screen's images (ADR 0070): the Simurgh in saffron and in
 gilt, its halo, a mote of light, and the passphrase field (ADR 0072: a
-lock, a saffron hairline, a feather for each character typed); with
+saffron hairline, a feather for each character typed); with
 GREETER_DIR (shell/greeter/art), the login screen's images, the same bird
-and field and an eye to show the password (ADR 0072); and
+and field (ADR 0072; no lock and no eye since 2026-12-10); and
 packaging/art/boot-art.sha256, which tests/boot_screen_test.sh holds the
 committed images to. The boot screen draws no text, so it needs no font in
 the initramfs. The PNGs are committed under
@@ -295,28 +295,10 @@ def plymouth(svg: Path, out: Path) -> dict:
 
 
 # The field's art (ADR 0072): the passphrase on the boot screen and the
-# password on the login screen are one field. Plymouth shows the lock, the
-# hairline and the feathers; the login screen also the eye, and the ember
-# hairline of a wrong password.
-PLYMOUTH_FIELD = ("lock.png", "line.png", "feather.png")
-ICON_PX = 96  # the 24-unit icon grid at four times: sharp at scale 2
-
-
-def icon(name: str, colour) -> Image.Image:
-    """An icon of shell/components/Icons.js (Lucide geometry, ISC), its
-    1.75-unit round stroke, drawn by rsvg-convert in one colour: the same
-    line the shell's Glyph draws."""
-    js = (Path(__file__).resolve().parents[2] / "shell/components/Icons.js").read_text()
-    m = re.search(r'^\s*"' + re.escape(name) + r'":\s*"([^"]+)"', js, re.M)
-    if m is None:
-        sys.exit(f"Icons.js has no icon {name}")
-    doc = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
-        f'<path d="{m.group(1)}" fill="none" stroke="#{colour[0]:02X}{colour[1]:02X}{colour[2]:02X}" '
-        'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-    )
-    png = subprocess.run(["rsvg-convert", "-w", str(ICON_PX), "-h", str(ICON_PX)], input=doc.encode(), capture_output=True, check=True).stdout
-    return Image.open(io.BytesIO(png)).convert("RGBA")
+# password on the login screen are one field. Plymouth shows the hairline
+# and the feathers; the login screen also the ember hairline of a wrong
+# password. No lock and no eye (2026-12-10): the Simurgh and one quiet field.
+PLYMOUTH_FIELD = ("line.png", "feather.png")
 
 
 def line(colour) -> Image.Image:
@@ -370,13 +352,86 @@ def feather() -> Image.Image:
 
 def field_art() -> dict:
     return {
-        "lock.png": icon("lock", SAFFRON),
-        "eye.png": icon("eye", SAFFRON),
-        "eye-off.png": icon("eye-off", SAFFRON),
         "line.png": line(SAFFRON),
         "line-ember.png": line(EMBER),
         "feather.png": feather(),
     }
+
+
+# The login screen's entrance (ADR 0077): light drawn along the Simurgh's
+# own lines, from its beak through its body to the tips of its wings and
+# its tail, over the bird the boot screen left on the screen. Each pixel's
+# turn is its distance from the beak walked inside the bird (a geodesic,
+# not a straight line), so the light follows each feather to its end the
+# way a pen would. The light is cut in TRACE_BANDS images, each lit where
+# the turn is near its own (a triangle: the bands sum to the whole bird),
+# at half the bird's size (light needs no fine edge); Simurgh.qml fades
+# each in and out as the front passes, so the sum is one front moving
+# smoothly, with only images and opacity (any GPU, and software too).
+TRACE_BANDS = 16
+TRACE_SCALE = 2
+TRACE_GAP = 4
+# The front's light: gilt brought towards white, so it reads as light on
+# the saffron bird and not as another gold.
+TRACE_LIGHT = (0xFF, 0xF3, 0xD6)
+
+
+def trace_turns(alpha: Image.Image) -> list:
+    """Each inside pixel's turn, 0 at the beak (the bird's rightmost point)
+    to 1 at the farthest tip; None outside the bird. The bird is drawn in
+    separate strokes (each wing, each plume of the tail), so the walk may
+    cross the night between them at TRACE_GAP times the cost: the light
+    leaps to the nearest next stroke and runs along it."""
+    import heapq
+
+    w, h = alpha.size
+    px = alpha.load()
+    inside = [[px[x, y] > 32 for x in range(w)] for y in range(h)]
+    seed = max(((x, y) for y in range(h) for x in range(w) if inside[y][x]), key=lambda p: (p[0], -p[1]))
+    dist = [[None] * w for _ in range(h)]
+    dist[seed[1]][seed[0]] = 0.0
+    todo = [(0.0, seed)]
+    steps = [(dx, dy, (dx * dx + dy * dy) ** 0.5) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
+    while todo:
+        d, (x, y) = heapq.heappop(todo)
+        if d > dist[y][x]:
+            continue
+        for dx, dy, c in steps:
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < w and 0 <= ny < h:
+                nd = d + (c if inside[ny][nx] else c * TRACE_GAP)
+                if dist[ny][nx] is None or nd < dist[ny][nx]:
+                    dist[ny][nx] = nd
+                    heapq.heappush(todo, (nd, (nx, ny)))
+    far = max(dist[y][x] for y in range(h) for x in range(w) if inside[y][x]) or 1.0
+    return [[dist[y][x] / far if inside[y][x] else None for x in range(w)] for y in range(h)]
+
+
+def trace_art(bird: Image.Image) -> dict:
+    """The entrance's bands, trace-00.png .. trace-15.png (TRACE_LIGHT, half the
+    bird's size): band i lit where a pixel's turn is near i / (bands - 1)."""
+    small = bird.getchannel("A").resize((bird.width // TRACE_SCALE, bird.height // TRACE_SCALE), Image.LANCZOS)
+    turns = trace_turns(small)
+    spacing = 1 / (TRACE_BANDS - 1)
+    src = small.load()
+    out = {}
+    for i in range(TRACE_BANDS):
+        centre = i * spacing
+        alpha = Image.new("L", small.size, 0)
+        a = alpha.load()
+        for y in range(small.height):
+            row = turns[y]
+            for x in range(small.width):
+                t = row[x]
+                if t is None:
+                    continue
+                lit = 1 - abs(t - centre) / spacing
+                if lit > 0:
+                    a[x, y] = round(src[x, y] * lit)
+        img = Image.new("RGBA", small.size, TRACE_LIGHT + (0,))
+        img.putalpha(alpha)
+        out[f"trace-{i:02d}.png"] = img
+    return out
 
 
 def greeter(svg: Path, bird: dict, out: Path) -> None:
@@ -398,6 +453,8 @@ def greeter(svg: Path, bird: dict, out: Path) -> None:
     halo.putalpha(soft)
     halo.save(out / "halo-hd.png", optimize=True)
     for name, img in field_art().items():
+        img.save(out / name, optimize=True)
+    for name, img in trace_art(bird["simurgh.png"]).items():
         img.save(out / name, optimize=True)
 
 

@@ -1,0 +1,25 @@
+# Simurvan: systemd's own unit, without network.target in After=.
+#
+# Upstream orders systemd-user-sessions after network.target, and
+# plymouth-quit, plymouth-quit-wait and greetd are ordered after it, so the
+# boot screen stays up and the login screen waits until NetworkManager has
+# started (E2E journals of 2026-12-09: network.target was the last gate of
+# this unit on every boot, 0.27-0.34 s on later boots, 0.67-0.76 s on the
+# first). Nothing on the login path needs the network: a login on this
+# machine is local, and simurvan-apps-online waits for network-online.target
+# on its own. remote-fs.target, nss-user-lookup.target and home.mount stay.
+#
+# A whole unit, not a drop-in: a drop-in can add to After= but cannot take
+# from it (systemd.unit(5)). It lives in /etc/systemd/system, which no
+# package but simurvan owns, so it does not collide with systemd's file.
+# Keep it in step with systemd's units/systemd-user-sessions.service.in.
+[Unit]
+Description=Permit User Sessions
+Documentation=man:systemd-user-sessions.service(8)
+After=remote-fs.target nss-user-lookup.target home.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/systemd/systemd-user-sessions start
+ExecStop=/usr/lib/systemd/systemd-user-sessions stop

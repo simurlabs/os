@@ -80,6 +80,9 @@ Singleton {
     // as its window swaps its first frame, and when it leaves its first
     // phase (its limit, or the reveal).
     property bool desktopHeld: Quickshell.env("SIMURVAN_HANDOFF") === "1"
+    // When the cover's first frame is on every screen, the desktop's first
+    // frame, handoffAt.drawn is when (the speed line's first=,
+    // HandoffCover.qml; not a step of the line).
     property var coverDrawnOn: ({})
     function coverDrawn(screenName) {
         if (!root.desktopHeld || root.coverDrawnOn[screenName])
@@ -87,8 +90,10 @@ Singleton {
         const n = Object.assign({}, root.coverDrawnOn);
         n[screenName] = true;
         root.coverDrawnOn = n;
-        if (Object.keys(n).length >= Quickshell.screens.length)
+        if (Object.keys(n).length >= Quickshell.screens.length) {
+            root.handoffAt = Object.assign({}, root.handoffAt, { drawn: Date.now() });
             root.desktopHeld = false;
+        }
     }
     function releaseDesktop() {
         root.desktopHeld = false;

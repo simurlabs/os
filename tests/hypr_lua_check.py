@@ -104,6 +104,13 @@ local function flatten(prefix, t)
   end
 end
 local timers = {}
+local execs = {}
+local execs_said = 0
+-- ADR 0076: what was started, and at which stage (EXEC STAGE CMD).
+local function say_execs(stage)
+  for i = execs_said + 1, #execs do io.write("EXEC " .. stage .. " " .. execs[i] .. "\n") end
+  execs_said = #execs
+end
 
 local function dispatcher(ns)
   local allowed = dsp[ns]
@@ -145,7 +152,10 @@ hl = setmetatable({
     starts[#starts + 1] = { event, fn }
     return {}
   end,
-  exec_cmd = function(cmd) if type(cmd) ~= "string" then err("hl.exec_cmd: not a string") end end,
+  exec_cmd = function(cmd)
+    if type(cmd) ~= "string" then err("hl.exec_cmd: not a string") end
+    execs[#execs + 1] = cmd
+  end,
   timer = function(fn, opts)
     if type(fn) ~= "function" or type(opts) ~= "table" or type(opts.timeout) ~= "number" or opts.timeout <= 0
       or (opts.type ~= "oneshot" and opts.type ~= "repeat") then
@@ -178,6 +188,7 @@ for _, s in ipairs(starts) do
   local ok, e = pcall(s[2], monitor)
   if not ok then err("hl.on(" .. s[1] .. "): " .. tostring(e)) end
 end
+say_execs("start")
 -- ADR 0074: the cursor while the desktop starts behind its cover.
 io.write("CURSOR loaded " .. tostring(values["cursor.invisible"]) .. "\n")
 local probe = os.getenv("HANDOFF_PROBE")
@@ -186,16 +197,23 @@ if probe == "cover" then
     if s[1] == "layer.closed" then s[2]({ namespace = "simurvan-wallpaper" }) end
   end
   io.write("CURSOR other-layer-closed " .. tostring(values["cursor.invisible"]) .. "\n")
+  say_execs("other-layer-closed")
   for _, s in ipairs(starts) do
     if s[1] == "layer.closed" then s[2]({ namespace = "simurvan-cover" }) end
   end
   io.write("CURSOR cover-closed " .. tostring(values["cursor.invisible"]) .. "\n")
+  say_execs("cover-closed")
+  for _, s in ipairs(starts) do
+    if s[1] == "layer.closed" then s[2]({ namespace = "simurvan-cover" }) end
+  end
+  say_execs("cover-closed-again")
 elseif probe == "timer" then
   for _, t in ipairs(timers) do
     io.write("TIMER " .. t.opts.type .. " " .. tostring(t.opts.timeout) .. "\n")
     t.fn()
   end
   io.write("CURSOR timer " .. tostring(values["cursor.invisible"]) .. "\n")
+  say_execs("timer")
 end
 local layers = package.loaded["/usr/share/simurvan/hypr/layers"]
 if layers then
@@ -364,7 +382,8 @@ def main():
         rc, out = run(home, dict(handoff, HANDOFF_PROBE="timer"))
         if rc != 0:
             return rc
-        want = ["TIMER oneshot 10000", "CURSOR loaded true", "CURSOR timer false"]
+        # Two timers of the cover's limit: the cursor's and the helpers' (ADR 0076).
+        want = ["TIMER oneshot 10000", "TIMER oneshot 10000", "CURSOR loaded true", "CURSOR timer false"]
         got = sorted(l for l in out if l.startswith(("CURSOR", "TIMER")))
         if got != sorted(want):
             print(f"error: the cursor when no cover comes: {got}, want {want}", file=sys.stderr)
@@ -378,6 +397,45 @@ def main():
             print(f"error: once the handoff is done the cursor must not be hidden again: {out}", file=sys.stderr)
             return 1
         print("ok: no cursor behind the cover; back when it closes or after 10 s; once a session")
+
+        # 4. ADR 0076: the shell first; the helpers once the cover has gone
+        # (or after its limit), once; at once outside such a session.
+        shell = "/usr/share/simurvan/bin/client-env qs -p /usr/share/simurvan/shell"
+        watch = "/usr/share/simurvan/bin/shell-watch"
+        helpers = ["/usr/share/simurvan/bin/client-env mako", "hyprsunset",
+                   "hypridle -c /usr/share/simurvan/hypr/hypridle.conf",
+                   "systemctl --user start hyprpolkitagent", "/usr/share/simurvan/bin/hardware-notice"]
+
+        def execs(out):  # the desktop's own starts (other files exec other things)
+            mine = set([shell, watch] + helpers)
+            return [l.split(" ", 2)[1:] for l in out if l.startswith("EXEC ") and l.split(" ", 2)[2] in mine]
+
+        os.remove(os.path.join(runtime, "simurvan-handoff-done"))
+        rc, out = run(home, dict(handoff, HANDOFF_PROBE="cover"))
+        if rc != 0:
+            return rc
+        want = [["start", shell], ["start", watch]] + [["cover-closed", h] for h in helpers]
+        if execs(out) != want:
+            print(f"error: behind the cover, the shell first and the helpers when it closes, once: {execs(out)}, want {want}", file=sys.stderr)
+            return 1
+        rc, out = run(home, dict(handoff, HANDOFF_PROBE="timer"))
+        if rc != 0:
+            return rc
+        if execs(out) != [["start", shell], ["start", watch]] + [["timer", h] for h in helpers]:
+            print(f"error: when no cover comes, the helpers after its limit: {execs(out)}", file=sys.stderr)
+            return 1
+        for name, env in (("outside a session greetd started", {}), ("once the handoff is done", None)):
+            if env is None:
+                with open(os.path.join(runtime, "simurvan-handoff-done"), "w", encoding="utf-8"):
+                    pass
+                env = handoff
+            rc, out = run(home, env)
+            if rc != 0:
+                return rc
+            if execs(out) != [["start", shell], ["start", watch]] + [["start", h] for h in helpers]:
+                print(f"error: {name} everything starts with the desktop: {execs(out)}", file=sys.stderr)
+                return 1
+        print("ok: the shell first; the helpers when the cover closes or after its limit, once; at once otherwise")
 
         # The user's entry file must require the system part and stay
         # tolerant of a missing user.lua.

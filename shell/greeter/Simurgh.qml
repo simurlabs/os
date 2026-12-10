@@ -10,6 +10,15 @@ import QtQuick.Window
 // frame), so the two are one. Only images move here (opacity, scale), so
 // any GPU keeps up, and software rendering too. With motion reduced it
 // stays still and the gilt of a good password shows at once.
+//
+// Its entrance (ADR 0077, `entrance`, the login screen only): over the
+// bird exactly as the boot screen left it, a front of gilt light is drawn
+// along its own lines, from the beak through the body to the tips of the
+// wings and the plumes of the tail (art/trace-*.png, make-boot-art.py:
+// each pixel lit in the order a pen inside the bird would reach it), the
+// wings open a breath's width and settle, and then it breathes. It is
+// light only: nothing waits for it, the field takes keys from the first
+// frame, and Return (any phase but idle) ends it at once.
 Item {
     id: bird
 
@@ -21,6 +30,23 @@ Item {
     // A good password (Greeter.qml, launching), and the desktop's cover:
     // gilt, its halo steady, no breath, nothing moving.
     property bool held: false
+    // The entrance (the login screen sets it; the desktop's cover never).
+    property bool entrance: false
+    // Where the light's front is along the bird's lines: 0 at the beak, 1
+    // at the farthest tip; -1 when there is no entrance (any more).
+    property real front: -1
+    readonly property int traceBands: 16
+    readonly property real traceSpacing: 1 / (traceBands - 1)
+    readonly property bool entering: entranceRun.running
+    // Ends the entrance where it is, in this frame: the light is gone and
+    // the wings are at rest (Return, a wrong password, the cover).
+    function stopEntrance() {
+        entranceRun.stop();
+        front = -1;
+        body.fold = 1;
+    }
+    onBreathingChanged: if (!breathing) stopEntrance()
+    onHeldChanged: if (held) stopEntrance()
 
     // The halo's image is the bird's own scale with 192 pixels of room for
     // its blur on each side (make-boot-art.py, halo-hd.png).
@@ -48,7 +74,7 @@ Item {
     // every 4 s too).
     property real breath: 0
     SequentialAnimation on breath {
-        running: !bird.still && bird.breathing && !bird.held
+        running: !bird.still && bird.breathing && !bird.held && !bird.entering
         loops: Animation.Infinite
         NumberAnimation { from: 0; to: 1; duration: 2000; easing.type: Easing.InOutSine }
         NumberAnimation { from: 1; to: 0; duration: 2000; easing.type: Easing.InOutSine }
@@ -102,6 +128,31 @@ Item {
             Behavior on opacity { enabled: !bird.still; NumberAnimation { duration: bird.motion * 3; easing.type: Easing.OutCubic } }
         }
 
+        // The entrance's light: one image per band of the bird's lines,
+        // each as bright as the front is near it, so their sum is one
+        // front moving smoothly. Loaded off the first frame's way
+        // (asynchronous); the entrance starts once every band is ready.
+        Item {
+            id: trace
+            anchors.fill: parent
+            visible: bird.front > -1
+            property int ready: 0
+            Repeater {
+                model: bird.entrance && !bird.still ? bird.traceBands : 0
+                Image {
+                    required property int index
+                    anchors.fill: parent
+                    source: "art/trace-" + (index < 10 ? "0" : "") + index + ".png"
+                    asynchronous: true
+                    smooth: true
+                    readonly property real lit: Math.max(0, 1 - Math.abs(bird.front - index * bird.traceSpacing) / bird.traceSpacing)
+                    visible: lit > 0
+                    opacity: lit
+                    onStatusChanged: if (status === Image.Ready && ++trace.ready === bird.traceBands && bird.breathing && !bird.held) entranceRun.start()
+                }
+            }
+        }
+
         // The glint: a band of the gilt bird, seen through three windows
         // of falling width, crossing the bird once from tail to crest.
         Item {
@@ -130,6 +181,24 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // The front runs the bird's lines in 2.2 s; as it reaches the wings
+    // they open a little and settle; then the breath begins (from rest:
+    // nothing jumps, the first frame is the boot screen's picture).
+    ParallelAnimation {
+        id: entranceRun
+        NumberAnimation { target: bird; property: "front"; from: 0; to: 1 + bird.traceSpacing; duration: 2200; easing.type: Easing.InOutSine }
+        SequentialAnimation {
+            PauseAnimation { duration: 650 }
+            NumberAnimation { target: body; property: "fold"; to: 1.012; duration: 420; easing.type: Easing.OutSine }
+            NumberAnimation { target: body; property: "fold"; to: 0.997; duration: 460; easing.type: Easing.InOutSine }
+            NumberAnimation { target: body; property: "fold"; to: 1; duration: 520; easing.type: Easing.OutCubic }
+        }
+        onFinished: {
+            bird.front = -1;
+            body.fold = 1;
         }
     }
 

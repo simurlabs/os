@@ -52,19 +52,21 @@ check "the login screen draws the bird from the artwork's own paths" bash -c "
     p=\$(grep -o 'd=\"M[^\"]*\"' '$ROOT/docs/assets/simurgh/simurgh.svg' | head -n1)
     grep -qF \"\$p\" '$ROOT/shell/greeter/art/simurgh.svg' && grep -qF \"\$p\" '$ROOT/shell/greeter/art/gilt.svg'"
 check "in saffron and in gilt" bash -c "grep -q 'fill=\"#D9B66C\"' '$ROOT/shell/greeter/art/simurgh.svg' && grep -q 'fill=\"#F0D79C\"' '$ROOT/shell/greeter/art/gilt.svg'"
-for f in mote lock line feather; do
+for f in mote line feather; do
     check "the login screen's $f.png is the boot screen's" cmp -s "$ROOT/shell/greeter/art/$f.png" "$PLY/$f.png"
 done
 refuse "the passphrase is asked with no word (no prompt text, no dots)" \
     grep -nE 'Image\("(prompt|bullet)\.png"\)' "$PLY/simurvan.script"
-check "the passphrase field: the lock, the hairline, a feather for each character" bash -c "
-    grep -q 'Image(\"lock.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' &&
-    grep -q 'Image(\"feather.png\")' '$PLY/simurvan.script'"
+check "the passphrase field: the hairline, a feather for each character" bash -c "
+    grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"feather.png\")' '$PLY/simurvan.script'"
+# ADR 0072, 2026-12-10: the boot screen's passphrase field is the login
+# screen's, the Simurgh and one quiet field: no lock.
+refuse "no lock on the passphrase field (outside comments)" bash -c "grep -vE '^[[:space:]]*#' '$PLY/simurvan.script' | grep -nE '\\block(_source)?\\b|lock\\.png'"
+check "no lock image in the theme" test ! -e "$PLY/lock.png"
 check "each character typed sends a glint across the bird" grep -q 'glint_from = t;' "$PLY/simurvan.script"
 # The field where the login screen has it (shell/greeter/Zafaran.js).
 field_matches() {
     local f=$PLY/simurvan.script z=$ROOT/shell/greeter/Zafaran.js
-    grep -qF 'local.icon = Math.Int(Math.Max(14, bird_w * 0.055));' "$f" && grep -qF 'const icon = Math.floor(Math.max(14, w * 0.055));' "$z" &&
         grep -qF 'local.gap = Math.Int(bird_w * 0.05);' "$f" && grep -qF 'const gap = Math.floor(w * 0.05);' "$z" &&
         grep -qF 'local.max = bird_w * 1.1;' "$f" && grep -qF 'const lineMax = w * 1.1;' "$z" &&
         grep -qF 'local.ly = Math.Int(bird_y + bird_h + screen_h * 0.06);' "$f" && grep -qF 'const lineY = Math.floor(y + h + height * 0.06);' "$z" &&
@@ -150,6 +152,23 @@ check "the watch unit gives the console the screen if nothing does" \
 check "iso/build.sh enables it" grep -qF 'multi-user.target.wants/simurvan-boot-screen.service' "$ROOT/iso/build.sh"
 check "the live system's file permissions make it a program" \
     grep -qF '["/usr/local/lib/simurvan/boot-screen"]="0:0:755"' "$ROOT/iso/profile/profiledef.sh"
+# LOGIN-BLACK: mkarchiso copies the profile's airootfs without its modes
+# and gives a file another one only through profiledef.sh's
+# file_permissions, so console-night, installed 755 by iso/build.sh but
+# not listed there, was no program on the live ISO: the handover's night
+# exited 126 unpainted (ISO E2E run 48456712687, all 27 boots), and text
+# mode put the console's all-zero framebuffer on the screen until fbcon
+# redrew it, a black frame between the Simurgh and the night. Every
+# program iso/build.sh installs into the live root, and every one the
+# handover runs, is a program there.
+# shellcheck disable=SC2016 # iso/build.sh's own text
+live_programs=$(sed -nE 's#^install [^"]*-D?m755 [^"]*"[^"]*" "\$P/airootfs(/[^"]+)"$#\1#p' "$ROOT/iso/build.sh")
+for f in $live_programs \
+    $(sed -nE 's#^(NIGHT|TEXT|FONT)=\$\{SIMURVAN_[A-Z]+:-(/[^}]+)\}$#\2#p' "$BS"); do
+    check "the live system's file permissions make $f a program" grep -qF "[\"$f\"]=\"0:0:755\"" "$ROOT/iso/profile/profiledef.sh"
+done
+check "the live root's programs and the handover's are all checked above" \
+    test "$(wc -l <<<"$live_programs")" -ge 3
 
 # boot-screen handover with stand-ins, and a stand-in kernel that keeps what
 # the screen shows (screen: one line per change): Plymouth's frame, the
@@ -183,7 +202,7 @@ shows() {
     case $(cat "$K/scanout") in
         plymouth) echo simurgh ;;
         off) echo black ;;
-        fbdev) if [[ $(cat "$K/fbdev") == night ]]; then echo night; else echo black; fi ;;
+        fbdev) case $(cat "$K/fbdev") in night) echo night ;; simurgh) echo simurgh ;; *) echo black ;; esac ;;
     esac
 }
 seen() { local now; now=$(shows); [[ $(tail -n1 "$K/screen" 2>/dev/null) == "$now" ]] || echo "$now" >>"$K/screen"; }
@@ -205,6 +224,12 @@ case $1 in
     --ping) [[ ! -e $K/quit ]] ;;
     deactivate)
         echo "deactivate $(cat "$K/sys/class/vtconsole/vtcon1/bind")" >>"$K/log"
+        # With $K/fbdisplay Plymouth holds /dev/fb0 as a second display
+        # and draws the Simurgh over whatever was painted there until it
+        # stops (/dev/fb0 read back the Simurgh in 3 of 54 boots, ISO E2E
+        # runs 48449504432 and 48456712687): its last frame is what it
+        # holds now.
+        [[ -e $K/fbdisplay && -e $K/master ]] && echo simurgh >"$K/fbdev"
         rm -f -- "$K/master" ;;
     quit)
         mode=plain
@@ -237,7 +262,8 @@ swap() {
     if bound || [[ -n ${2:-} && ! -e $K/master ]]; then scanout fbdev; fi
 }
 if [[ -e $K/slow ]]; then
-    (sleep 0.1; swap "$@") >/dev/null 2>&1 &
+    d=$(cat "$K/slow"); d=${d:-0.1}
+    (sleep "$d"; swap "$@") >/dev/null 2>&1 &
 else
     swap "$@"
 fi
@@ -248,7 +274,7 @@ SH
 printf '#!/bin/bash\necho "font $(cat %s/sys/class/vtconsole/vtcon1/bind) utf8=${SYSTEMD_UTF8:-unset}" >>%s/log\n' "$bs" "$bs" >"$bs/bin/font"
 chmod +x "$bs/bin/plymouth" "$bs/bin/night" "$bs/bin/text" "$bs/bin/font"
 boot() {
-    rm -f -- "$bs/log" "$bs/quit" "$bs/screen" "$bs/slow"
+    rm -f -- "$bs/log" "$bs/quit" "$bs/screen" "$bs/slow" "$bs/fbdisplay"
     echo 0 >"$bs/sys/class/vtconsole/vtcon1/bind"
     echo zero >"$bs/fbdev"
     echo graphics >"$bs/kd"
@@ -275,13 +301,26 @@ bash "$bs/binder" "$bs" &
 binder=$!
 check "boot-screen handover runs" env "${bs_env[@]}" bash "$BS" handover
 wait "$binder"
-check "night, the console bound, Plymouth deactivated, text mode and the console's framebuffer, Plymouth quit off the screen, then the font in UTF-8" \
-    test "$(paste -sd, "$bs/log")" = "night,deactivate 1,text $bs/tty fb,quit 1 retain night,font 1 utf8=1"
+check "the console bound, Plymouth deactivated, night, text mode and the console's framebuffer, Plymouth quit off the screen, then the font in UTF-8" \
+    test "$(paste -sd, "$bs/log")" = "deactivate 1,night,text $bs/tty fb,quit 1 retain night,font 1 utf8=1"
 check "the screen goes from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
 check "and tty1 is in text mode for the installer" test "$(cat "$bs/kd")" = text
 rm -f -- "$bs/log"
 check "a second handover only sets the font" env "${bs_env[@]}" bash "$BS" handover
 check "and quits nothing" test "$(paste -sd, "$bs/log")" = 'font 1 utf8=1'
+# Plymouth can hold /dev/fb0 as a second display of its own and draws over
+# it until it is deactivated (/dev/fb0 read back the Simurgh in 3 of 54
+# boots, ISO E2E runs 48449504432 and 48456712687): the night is painted
+# once Plymouth draws no more, before text mode shows that framebuffer.
+boot
+touch "$bs/fbdisplay"
+bash "$bs/binder" "$bs" &
+binder=$!
+check "a handover where Plymouth draws into the console's framebuffer runs" env "${bs_env[@]}" bash "$BS" handover
+wait "$binder"
+check "the night is painted after Plymouth is deactivated and before text mode" \
+    test "$(grep -E '^(deactivate|night|text)' "$bs/log" | paste -sd,)" = "deactivate 1,night,text $bs/tty fb"
+check "so the screen goes from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
 # The race of run 48310501062, at its worst: fbcon not bound when Plymouth
 # lets go (the bind's wait runs out). The order may not depend on it.
 boot
@@ -297,6 +336,24 @@ touch "$bs/slow"
 check "a handover whose swap comes late runs" env "${bs_env[@]}" bash "$BS" handover
 check "Plymouth is quit only once its frame is off the screen" grep -qx 'quit 1 retain night' "$bs/log"
 check "and the screen went from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
+# Every wait in the handover is bounded by the clock: a count of rounds is
+# a bound whose length is whatever a fork and a sleep cost on the machine.
+refuse "no wait in boot-screen bounded by a count of rounds" grep -nE 'for \(\([a-z]+ = 0; [a-z]+ < [0-9]+' "$BS"
+# The same late swap where a round of the wait costs next to nothing (a
+# sleep that returns at once, as a fast runner's nearly did: Shell job
+# 148719104092): the wait is bounded by the clock (0.25 s), not by a count
+# of rounds, so a swap 0.2 s late is still waited for.
+mkdir -p "$bs/fastbin"
+# shellcheck disable=SC2016 # expanded by the stand-in, not here
+printf '#!/bin/bash\ncase $1 in 0.0*) exit 0 ;; esac\nexec %q "$@"\n' "$(command -v sleep)" >"$bs/fastbin/sleep"
+chmod +x "$bs/fastbin/sleep"
+boot
+echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"
+echo 0.2 >"$bs/slow"
+check "a handover whose swap comes 0.2 s late, with rounds that cost nothing, runs" \
+    env "${bs_env[@]}" PATH="$bs/fastbin:$PATH" bash "$BS" handover
+check "Plymouth is still quit only once its frame is off the screen" grep -qx 'quit 1 retain night' "$bs/log"
+check "and the screen still went from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
 # The stand-in kernel holds to what the real one does, so the tests above
 # mean what they say: Plymouth's plain quit (the handover's old one) with
 # fbcon not yet bound is a black screen until the console's framebuffer
@@ -327,16 +384,16 @@ echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"
 check "boot-screen watch hands over when nothing has within its limit" \
     env "${bs_env[@]}" SIMURVAN_BOOT_SCREEN_LIMIT=0 bash "$BS" watch
 check "the watch's handover quit Plymouth off the screen" grep -qx 'quit 1 retain night' "$bs/log"
-check "and deactivated it first" test "$(sed -n 2p "$bs/log")" = 'deactivate 1'
+check "and deactivated it first, then painted the night" test "$(sed -n 1,2p "$bs/log" | paste -sd,)" = 'deactivate 1,night'
 # shellcheck disable=SC2016 # the script's own text
 check "the handover never quits Plymouth plainly" \
     test "$(grep -E '"\$PLYMOUTH" quit' "$BS" | grep -vc -- 'quit --retain-splash')" = 0
 # shellcheck disable=SC2016 # the script's own text, read by Python
-check "the handover deactivates Plymouth and gives the console the screen before it quits" python3 -c '
+check "the handover deactivates Plymouth, paints the night, and gives the console the screen before it quits" python3 -c '
 import sys
 h = open(sys.argv[1]).read().split("handover() {", 1)[1]
-d, t, q = (h.index(w) for w in ("\"$PLYMOUTH\" deactivate", "\"$TEXT\" \"$TTY\" \"$FBDEV\"", "\"$PLYMOUTH\" quit"))
-sys.exit(0 if d < t < q else 1)
+d, n, t, q = (h.index(w) for w in ("\"$PLYMOUTH\" deactivate", "\"$NIGHT\"", "\"$TEXT\" \"$TTY\" \"$FBDEV\"", "\"$PLYMOUTH\" quit"))
+sys.exit(0 if d < n < t < q else 1)
 ' "$BS"
 check "the handover waits for the screen without a fixed sleep longer than a frame" bash -c "
     ! sed -n '/^handover() {/,/^}/p' '$BS' | grep -nE '^[[:space:]]*sleep (0\.[1-9]|[1-9])'"
