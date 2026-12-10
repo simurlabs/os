@@ -1742,12 +1742,11 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
         || (failed && !app.log.is_empty() && !app.hide_log);
     let at = places(app, area, need, show_log, BIRD_CAP);
     let home = at.bird.map(|(bird, x, y)| bird.at(x - area.x, y - area.y));
-    let size = (usize::from(area.width) * 2, usize::from(area.height) * 2);
-    // The soar after a finished install, where the screen has room for it;
-    // else the bird stays home and the words are there at once.
-    let soars = finished && home.is_some_and(|p| simurgh::can_soar(p, size));
-    let flying = soars && !app.anim_over();
-    let settle = if soars {
+    // The three wing beats after a finished install, where there is a bird
+    // (it never leaves its place); with none the words are there at once.
+    let flaps = finished && home.is_some();
+    let flapping = flaps && !app.anim_over();
+    let settle = if flaps {
         app.anim.saturating_sub(app.anim_len())
     } else {
         1 << 20
@@ -1794,7 +1793,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
     if let Some(p) = home {
         let (lit, breath) = gathered(app);
         match app.screen {
-            Screen::Done if flying => simurgh::soar(&mut c, p, app.anim, app.tick),
+            Screen::Done if flapping => simurgh::flap(&mut c, p, app.anim, app.tick),
             Screen::Done if ok && settle < simurgh::GLOW_FRAMES => {
                 simurgh::glow(&mut c, p, settle, app.tick);
             }

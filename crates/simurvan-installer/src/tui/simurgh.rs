@@ -6,16 +6,19 @@
 //!   itself, and each step brings more of the thirty birds home: each flies
 //!   in, lands as a cluster of feathers that lights up, and stays. While the
 //!   install runs, the next one breathes with the progress.
-//! * [`soar`]: a finished install, and the whole Simurgh flies a loop
-//!   that stays on the screen (ADR 0085): it crouches, leaps with three full
-//!   wing beats (up, through, down: the wing is a plane hinged on the
-//!   shoulder, seen from the side), dives down one side, sweeps across the
-//!   bottom (nearer, a little larger), climbs the other side beating its
-//!   wings, turning about where its way across changes, and comes home
-//!   rising a little into a flare, its tail fanned wide as a brake; it lands
-//!   on the same sub-cells it left, sinks under its weight, springs back and
-//!   folds wings and tail. Then [`glow`]: a wave of light from its head to
-//!   its tail.
+//! * [`flap`]: a finished install, and the whole Simurgh beats its wings
+//!   three times where it is (ADR 0085): it never moves from its place. It
+//!   gathers itself (wings a little lower, chest up, light running in to its
+//!   heart), then three full beats, the first the largest and slowest: the
+//!   wing turns about its shoulder from a soft root, raised high with its
+//!   long feathers splayed apart at the top of each beat and a light running
+//!   out along them, beaten down and back with its tips trailing and seen a
+//!   little end-on (shorter along its span, never flattened), the far wing
+//!   showing behind it in shadow; the body rises a little against each
+//!   downstroke, the head follows, the tail fans open with each beat a
+//!   little late. Then the wing rises slowly back into the logo's pose with
+//!   a small settle, and the tail closes last. Then [`glow`]: a wave of
+//!   light from its head to its tail.
 //! * [`land`]: a stopped install, and it does not fly. It folds its wings,
 //!   settles a little lower, its gold cools to a dim amber, and the feathers
 //!   that were still on their way drift down.
@@ -48,9 +51,9 @@ pub const BIRDS: usize = 30;
 pub const ARRIVE: usize = 16;
 /// Frames between two birds setting off together.
 const STAGGER: usize = 3;
-/// Frames of the soar after a finished install, at 33 ms (30 a second):
-/// 4 s from the crouch to the bird settled where it took off.
-pub const SOAR_FRAMES: usize = 120;
+/// Frames of the flap after a finished install, at 33 ms (30 a second):
+/// 3 s from the bird at rest to the bird at rest again.
+pub const FLAP_FRAMES: usize = 90;
 /// Frames of the light that runs through the bird once it is home.
 pub const GLOW_FRAMES: usize = 18;
 /// Frames of the landing (1.8 s).
@@ -67,20 +70,23 @@ const WIDTHS: [u16; 9] = [60, 48, 40, 34, 28, 24, 20, 16, 12];
 /// this coarser grid).
 const COARSE: usize = 4;
 
-/// The soar's key frames: the crouch ends and it leaps, one wing beat
-/// lasts, it flares before home, its feet touch, it is still.
-const CROUCH: f32 = 10.0;
-const BEAT: f32 = 8.0;
-const BEATS: f32 = 3.0;
-const FLARE: f32 = 16.0;
-const TOUCH: f32 = 94.0;
-const STILL: f32 = SOAR_FRAMES as f32 - 3.0;
-/// Most the bird pitches along its path, and how much nearer (larger) it
-/// is at the bottom of its loop.
-const PITCH_MAX: f32 = 28.0;
-const NEARER: f32 = 0.12;
-/// Frames the bird takes to turn about.
-const TURN: f32 = 8.0;
+/// The flap's key frames and the wing's turn at each (degrees about the
+/// shoulder from the logo's pose; above 0 raised, below 0 beaten down):
+/// it gathers itself, then three beats, each up (raised as far as the room
+/// above the bird allows, [`raise_for`], times the second number) and down, the first the largest and
+/// slowest, each a little smaller and quicker; from the last downstroke
+/// the wing rises slowly back to rest ([`fold`]).
+const GATHER: f32 = 7.0;
+const BEATS: [(f32, f32, f32, f32); 3] = [
+    // (top, raise of the most, bottom, turn at the bottom)
+    (15.0, 1.0, 25.0, -72.0),
+    (32.0, 0.85, 40.0, -60.0),
+    (46.0, 0.7, 53.0, -52.0),
+];
+/// The wing a little lowered as it gathers itself.
+const GATHERED: f32 = -14.0;
+/// Where the wing has risen back to rest.
+const FOLDED: f32 = FLAP_FRAMES as f32;
 
 struct Mask {
     w: usize,
@@ -91,10 +97,13 @@ struct Mask {
     cw: usize,
     /// Each bird's centre, in mask pixels, by number.
     centres: Vec<(f32, f32)>,
-    /// Every coarse cell with ink, its centre (for a carried bird's box).
+    /// Every coarse cell with ink, its centre (for the posed bird's box).
     pts: Vec<(f32, f32)>,
     /// The tail's direction from its root, radians (the middle of its fan).
     tail_axis: f32,
+    /// The wing's direction from the shoulder, radians (the middle of its
+    /// feathers).
+    wing_axis: f32,
 }
 
 fn mask() -> &'static Mask {
@@ -205,6 +214,7 @@ impl Mask {
             centres,
             pts,
             tail_axis: 0.0,
+            wing_axis: 0.0,
         };
         let root = m.tail_root();
         let tail: Vec<(f32, f32)> = m
@@ -215,6 +225,15 @@ impl Mask {
             .collect();
         let t = mean(&tail);
         m.tail_axis = (t.1 - root.1).atan2(t.0 - root.0);
+        let shoulder = m.shoulder();
+        let wing: Vec<(f32, f32)> = m
+            .pts
+            .iter()
+            .filter(|p| m.part(p.0, p.1) == Part::Wing)
+            .copied()
+            .collect();
+        let w = mean(&wing);
+        m.wing_axis = (w.1 - shoulder.1).atan2(w.0 - shoulder.0);
         m
     }
 
@@ -247,6 +266,18 @@ impl Mask {
         (0.625 * self.wf(), 0.594 * self.wf())
     }
 
+    /// The part a point belongs to while the bird flaps: as
+    /// [`Mask::part`], and the underside of the wing's lowest feather,
+    /// which dips below the line the landing folds the wing on, is wing
+    /// too.
+    fn flap_part(&self, x: f32, y: f32) -> Part {
+        let w = self.wf();
+        match self.part(x, y) {
+            Part::Body if y < 0.455 * w && x >= 0.40 * w && x < 0.62 * w => Part::Wing,
+            p => p,
+        }
+    }
+
     fn part(&self, x: f32, y: f32) -> Part {
         let w = self.wf();
         if y < 0.417 * w && x < 0.75 * w {
@@ -264,25 +295,50 @@ enum Part {
     Body,
     Wing,
     Tail,
+    /// The far wing, seen behind the body and the near wing as it beats.
+    Far,
 }
 
 /// How the bird holds itself.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
     /// The wing's hinge, as the cosine of its angle seen from the side: 1
-    /// raised as in the logo, near 0 edge-on, below 0 beaten down.
+    /// raised as in the logo, near 0 edge-on, below 0 beaten down (the
+    /// stopped install's landing).
     pub wing: f32,
     /// The wing turned about the shoulder, degrees (below 0: lifted back).
     pub lift: f32,
     /// The tail turned about its root, degrees.
     pub tail: f32,
-    /// The body's height about the feet (below 1: crouched).
+    /// The body's height about the feet (below 1: crouched; above 1: the
+    /// chest up).
     pub crouch: f32,
     /// The whole bird turned about its middle, degrees (below 0: nose up).
     pub bank: f32,
     /// The tail's feathers fanned about its root: 0 closed as in the logo,
     /// 1 spread to twice its angle.
     pub fan: f32,
+    /// The flap (ADR 0085): the wing turned about its shoulder, degrees,
+    /// from a soft root (none of it at the shoulder, all of it a seventh of
+    /// the bird out), so it stays joined to the body: above 0 raised higher
+    /// than in the logo, below 0 beaten down and back.
+    pub stroke: f32,
+    /// How far the wing's outer feathers trail its turn, degrees (above 0:
+    /// higher than the wing), more toward their tips.
+    pub trail: f32,
+    /// The wing's long feathers splayed apart about the shoulder (0 as in
+    /// the logo), more toward their tips, on the side away from the head.
+    pub splay: f32,
+    /// The wing's length along its span as it is seen (1 as in the logo,
+    /// less seen a little end-on): shorter along the span, never flattened
+    /// across it.
+    pub span: f32,
+    /// How far the far wing shows apart from the near one (0: hidden
+    /// exactly behind it).
+    pub far: f32,
+    /// The head turned about the neck, degrees (below 0: lifted), more
+    /// toward the crest and the beak.
+    pub head: f32,
 }
 
 impl Pose {
@@ -294,7 +350,53 @@ impl Pose {
         crouch: 1.0,
         bank: 0.0,
         fan: 0.0,
+        stroke: 0.0,
+        trail: 0.0,
+        splay: 0.0,
+        span: 1.0,
+        far: 0.0,
+        head: 0.0,
     };
+
+    /// Whether the flap's own motions are in it (else it is drawn as ADR
+    /// 0084 drew it, the same to the sub-cell).
+    fn flapping(&self) -> bool {
+        self.stroke != 0.0
+            || self.trail != 0.0
+            || self.splay != 0.0
+            || (self.span - 1.0).abs() > f32::EPSILON
+            || self.far != 0.0
+            || self.head != 0.0
+    }
+
+    /// The near wing's motion, or the far wing's: a little higher and more
+    /// forward, smaller (farther away), as far apart as `far`.
+    fn wing_motion(&self, far: bool) -> WingMotion {
+        if far {
+            WingMotion {
+                stroke: self.stroke + 15.0 * self.far,
+                trail: self.trail,
+                splay: self.splay * 0.8,
+                span: self.span * (1.0 - 0.14 * self.far),
+            }
+        } else {
+            WingMotion {
+                stroke: self.stroke,
+                trail: self.trail,
+                splay: self.splay,
+                span: self.span,
+            }
+        }
+    }
+}
+
+/// One wing's part of a [`Pose`].
+#[derive(Debug, Clone, Copy)]
+struct WingMotion {
+    stroke: f32,
+    trail: f32,
+    splay: f32,
+    span: f32,
 }
 
 /// The angle `a` brought into -pi to pi.
@@ -403,6 +505,81 @@ fn away(v: f32, min: f32) -> f32 {
 fn spread(wing: f32) -> f32 {
     0.85 + 0.15 * wing.abs()
 }
+/// The wing's soft root (in mask widths from the shoulder): none of the
+/// stroke at the first, all of it from the second.
+const ROOT: (f32, f32) = (0.03, 0.15);
+/// Where the outer feathers begin to trail and where they all do.
+const TIPS: (f32, f32) = (0.18, 0.55);
+/// Where the long feathers begin to splay apart and where they all do.
+const FINGERS: (f32, f32) = (0.15, 0.5);
+/// The neck the head turns about, and how its turn grows out from it (in
+/// mask widths).
+const NECK: (f32, f32) = (0.80, 0.47);
+const NECK_REACH: (f32, f32) = (0.04, 0.2);
+
+/// 0 below `a`, 1 from `b`, eased between.
+fn between(v: f32, (a, b): (f32, f32)) -> f32 {
+    let t = ((v - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The head: what of the body turns with it.
+fn in_head(m: &Mask, x: f32, y: f32) -> bool {
+    x >= 0.76 * m.wf() && y < 0.405 * m.wf()
+}
+
+/// How far a wing point `r` (mask pixels) from the shoulder is turned.
+fn wing_turn(m: &Mask, w: &WingMotion, r: f32) -> f32 {
+    let r = r / m.wf();
+    w.stroke * between(r, ROOT) + w.trail * between(r, TIPS)
+}
+
+/// How much a wing point `r` from the shoulder, `off` from the wing's
+/// middle line, is splayed: its angle from that line grows by this on the
+/// side away from the head (the feathers nearer the head, the highest,
+/// stay as they are).
+fn splayed(m: &Mask, w: &WingMotion, r: f32, off: f32) -> f32 {
+    if off < 0.0 {
+        1.0 + w.splay * between(r / m.wf(), FINGERS)
+    } else {
+        1.0
+    }
+}
+
+/// A point of the wing (mask pixels from the shoulder) as `w` poses it:
+/// seen shorter along its span, splayed, then turned about the shoulder
+/// from its soft root out. Each step keeps or scales the distance from the
+/// shoulder, so [`wing_back`] undoes it exactly.
+fn wing_out(m: &Mask, w: &WingMotion, d: (f32, f32)) -> (f32, f32) {
+    let a = m.wing_axis;
+    let (ax, ay) = (a.cos(), a.sin());
+    let u = (d.0 * ax + d.1 * ay) * w.span;
+    let v = -d.0 * ay + d.1 * ax;
+    let d = (u * ax - v * ay, u * ay + v * ax);
+    let r = d.0.hypot(d.1);
+    let off = wrap(d.1.atan2(d.0) - a);
+    let b = a + off * splayed(m, w, r, off);
+    rot((r * b.cos(), r * b.sin()), wing_turn(m, w, r))
+}
+
+/// [`wing_out`] the other way.
+fn wing_back(m: &Mask, w: &WingMotion, d: (f32, f32)) -> (f32, f32) {
+    let a = m.wing_axis;
+    let r = d.0.hypot(d.1);
+    let d = rot(d, -wing_turn(m, w, r));
+    let off = wrap(d.1.atan2(d.0) - a);
+    let b = a + off / splayed(m, w, r, off);
+    let d = (r * b.cos(), r * b.sin());
+    let (ax, ay) = (a.cos(), a.sin());
+    let u = (d.0 * ax + d.1 * ay) / w.span.max(0.2);
+    let v = -d.0 * ay + d.1 * ax;
+    (u * ax - v * ay, u * ay + v * ax)
+}
+
+/// How far a point `r` (mask pixels) from the neck turns with the head.
+fn head_turn(m: &Mask, pose: &Pose, r: f32) -> f32 {
+    pose.head * between(r / m.wf(), NECK_REACH)
+}
 
 /// The point of the mask that lands at `q` (mask pixels, the bird's own
 /// frame) in `pose`, if any: each part is mapped back by its own motion.
@@ -412,6 +589,9 @@ fn source(m: &Mask, pose: &Pose, q: (f32, f32)) -> Option<(f32, f32, Part)> {
     let (x, y) = (r.0 + c.0, r.1 + c.1);
     let feet = m.h as f32;
     let y = feet + (y - feet) / pose.crouch.max(0.2);
+    if pose.flapping() {
+        return flapped(m, pose, (x, y));
+    }
     if m.part(x, y) == Part::Body && m.ink(x, y) {
         return Some((x, y, Part::Body));
     }
@@ -424,21 +604,90 @@ fn source(m: &Mask, pose: &Pose, q: (f32, f32)) -> Option<(f32, f32, Part)> {
     if m.part(src.0, src.1) == Part::Wing && m.ink(src.0, src.1) {
         return Some((src.0, src.1, Part::Wing));
     }
+    tail_source(m, pose, (x, y))
+}
+
+fn tail_source(m: &Mask, pose: &Pose, (x, y): (f32, f32)) -> Option<(f32, f32, Part)> {
     let t = m.tail_root();
     let r = fanned(m, rot((x - t.0, y - t.1), -pose.tail), pose.fan, false);
     let src = (t.0 + r.0, t.1 + r.1);
-    if m.part(src.0, src.1) == Part::Tail && m.ink(src.0, src.1) {
-        return Some((src.0, src.1, Part::Tail));
+    (m.part(src.0, src.1) == Part::Tail && m.ink(src.0, src.1)).then_some((
+        src.0,
+        src.1,
+        Part::Tail,
+    ))
+}
+
+/// [`source`] while it flaps, from front to back: the near wing, the body
+/// (the head turned on its neck), the tail, the far wing.
+fn flapped(m: &Mask, pose: &Pose, (x, y): (f32, f32)) -> Option<(f32, f32, Part)> {
+    let s = m.shoulder();
+    let wing = |far: bool| {
+        let d = wing_back(m, &pose.wing_motion(far), (x - s.0, y - s.1));
+        let src = (s.0 + d.0, s.1 + d.1);
+        (m.flap_part(src.0, src.1) == Part::Wing && m.ink(src.0, src.1)).then_some(src)
+    };
+    if let Some(src) = wing(false) {
+        return Some((src.0, src.1, Part::Wing));
+    }
+    let n = (NECK.0 * m.wf(), NECK.1 * m.wf());
+    let d = (x - n.0, y - n.1);
+    let h = rot(d, -head_turn(m, pose, d.0.hypot(d.1)));
+    let head = (n.0 + h.0, n.1 + h.1);
+    let body = |p: (f32, f32)| m.flap_part(p.0, p.1) == Part::Body && m.ink(p.0, p.1);
+    // Inside the head's reach the turned head; outside it the body as it
+    // is, and the head where it has turned out over it.
+    let hit = if in_head(m, x, y) {
+        body(head).then_some(head)
+    } else if in_head(m, head.0, head.1) && body(head) {
+        Some(head)
+    } else {
+        body((x, y)).then_some((x, y))
+    };
+    if let Some(p) = hit {
+        return Some((p.0, p.1, Part::Body));
+    }
+    if let Some(t) = tail_source(m, pose, (x, y)) {
+        return Some(t);
+    }
+    if pose.far > 0.0 {
+        return wing(true).map(|src| (src.0, src.1, Part::Far));
     }
     None
 }
 
-/// Where a point of the mask is in `pose`: [`source`] the other way.
-fn posed(m: &Mask, pose: &Pose, p: (f32, f32)) -> (f32, f32) {
-    let (x, y) = match m.part(p.0, p.1) {
-        Part::Body => p,
+/// Where a point of the mask is in `pose` ([`source`] the other way), and
+/// for a wing's point while it flaps, where the far wing's is too.
+fn posed(m: &Mask, pose: &Pose, p: (f32, f32)) -> [Option<(f32, f32)>; 2] {
+    let flap = pose.flapping();
+    let s = m.shoulder();
+    let mut far = None;
+    let part = if flap {
+        m.flap_part(p.0, p.1)
+    } else {
+        m.part(p.0, p.1)
+    };
+    let (x, y) = match part {
+        Part::Body | Part::Far => {
+            if flap && in_head(m, p.0, p.1) {
+                let n = (NECK.0 * m.wf(), NECK.1 * m.wf());
+                let d = (p.0 - n.0, p.1 - n.1);
+                let h = rot(d, head_turn(m, pose, d.0.hypot(d.1)));
+                (n.0 + h.0, n.1 + h.1)
+            } else {
+                p
+            }
+        }
+        Part::Wing if flap => {
+            let d = (p.0 - s.0, p.1 - s.1);
+            let o = wing_out(m, &pose.wing_motion(false), d);
+            if pose.far > 0.0 {
+                let f = wing_out(m, &pose.wing_motion(true), d);
+                far = Some((s.0 + f.0, s.1 + f.1));
+            }
+            (s.0 + o.0, s.1 + o.1)
+        }
         Part::Wing => {
-            let s = m.shoulder();
             let w = ((p.0 - s.0) * spread(pose.wing), (p.1 - s.1) * pose.wing);
             let w = rot(w, pose.lift);
             (s.0 + w.0, s.1 + w.1)
@@ -449,150 +698,128 @@ fn posed(m: &Mask, pose: &Pose, p: (f32, f32)) -> (f32, f32) {
             (t.0 + r.0, t.1 + r.1)
         }
     };
-    let feet = m.h as f32;
-    let y = feet + (y - feet) * pose.crouch;
-    let c = (m.wf() / 2.0, m.h as f32 / 2.0);
-    let r = rot((x - c.0, y - c.1), pose.bank);
-    (r.0 + c.0, r.1 + c.1)
-}
-
-/// How the whole bird is carried from its place: moved by (`dx`, `dy`)
-/// sub-cells, `scale` times its size (nearer is larger), turned to face the
-/// way it flies (`face` 1 as in the logo, -1 the other way, between the two
-/// seen narrower as it turns), pitched `pitch` degrees along its path
-/// (above 0: nose down). The pitch is the bird's own, so it does not jump
-/// as the bird turns about.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Carry {
-    pub dx: f32,
-    pub dy: f32,
-    pub scale: f32,
-    pub face: f32,
-    pub pitch: f32,
-}
-
-impl Carry {
-    /// Where it was drawn: nothing moved.
-    pub const HOME: Self = Self {
-        dx: 0.0,
-        dy: 0.0,
-        scale: 1.0,
-        face: 1.0,
-        pitch: 0.0,
+    let whole = |(x, y): (f32, f32)| {
+        let feet = m.h as f32;
+        let y = feet + (y - feet) * pose.crouch;
+        let c = (m.wf() / 2.0, m.h as f32 / 2.0);
+        let r = rot((x - c.0, y - c.1), pose.bank);
+        (r.0 + c.0, r.1 + c.1)
     };
-
-    /// A point of the bird's own frame (mask pixels from its middle) on
-    /// the screen, in sub-cells from the place's middle.
-    fn out(&self, k: f32, d: (f32, f32)) -> (f32, f32) {
-        let r = rot((d.0 / k, d.1 / k), self.pitch);
-        (
-            self.dx + r.0 * self.face * self.scale,
-            self.dy + r.1 * self.scale / 2.0,
-        )
-    }
-
-    /// [`Carry::out`] the other way.
-    fn back(&self, k: f32, s: (f32, f32)) -> (f32, f32) {
-        let v = (
-            (s.0 - self.dx) / (away(self.face, 0.03) * self.scale),
-            2.0 * (s.1 - self.dy) / self.scale,
-        );
-        let r = rot(v, -self.pitch);
-        (r.0 * k, r.1 * k)
-    }
-}
-
-/// The box (sub-cells: left, top, right, bottom) the bird at `p` in `pose`
-/// carried by `carry` can draw in: every inked point of the mask taken
-/// there, with a coarse cell's reach around it.
-pub fn carried_box(p: Place, pose: &Pose, carry: &Carry) -> (f32, f32, f32, f32) {
-    let m = mask();
-    let k = p.k();
-    let mid = (p.x + f32::from(p.cols), p.y + p.sub_rows() / 2.0);
-    let c = (m.wf() / 2.0, m.h as f32 / 2.0);
-    let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for q in &m.pts {
-        let s = posed(m, pose, *q);
-        let o = carry.out(k, (s.0 - c.0, s.1 - c.1));
-        let (x, y) = (mid.0 + o.0, mid.1 + o.1);
-        b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
-    }
-    let reach = (COARSE as f32 / k) * carry.scale;
-    (
-        b.0 - reach,
-        b.1 - reach / 2.0,
-        b.2 + reach,
-        b.3 + reach / 2.0,
-    )
+    [Some(whole((x, y))), far.map(whole)]
 }
 
 /// The bird into `c` at `p` in `pose`, each covered sub-cell in the tone
 /// `shade` gives its source point (mask pixels) and bird; a sub-cell only
 /// partly covered is a step darker, so the edge is shaded, not stepped.
 fn draw(c: &mut Canvas, p: Place, pose: &Pose, shade: &dyn Fn(f32, f32, usize) -> u8) {
-    draw_carried(c, p, pose, &Carry::HOME, shade);
+    paint(c, p, pose, 0.0, &|x, y, b, _| shade(x, y, b));
 }
 
-/// [`draw`], the whole bird carried by `carry`. Every sub-cell is sampled
-/// at six points mapped back exactly (fractions of a sub-cell included),
-/// so the bird moves, turns and grows smoothly; with true colour a
-/// sub-cell it only touches lights the cell's ground a little.
-fn draw_carried(
+/// A sub-cell as sampled: how many of its six samples are covered, the
+/// point of the mask (and its part) at its middle, and whether that has
+/// moved from where it is at rest.
+type Sample = (usize, (f32, f32, Part), bool);
+
+/// [`draw`], each sub-cell's tone from its source point, bird and part.
+/// Every sub-cell is sampled at six points mapped back through the pose
+/// exactly (fractions of a sub-cell included), so the bird moves smoothly;
+/// with true colour a sub-cell it only touches lights the cell's ground by
+/// `soft` of what it covers (0: not at all, as at rest).
+fn paint(
     c: &mut Canvas,
     p: Place,
     pose: &Pose,
-    carry: &Carry,
-    shade: &dyn Fn(f32, f32, usize) -> u8,
+    soft: f32,
+    shade: &dyn Fn(f32, f32, usize, Part) -> u8,
 ) {
     let m = mask();
     let k = p.k();
     let (cw, ch) = c.size();
-    let home = *carry == Carry::HOME;
-    let still = home && *pose == Pose::REST;
+    let still = *pose == Pose::REST;
     let wide = 2.0 * f32::from(p.cols);
     let tall = p.sub_rows();
     let (bx0, by0, bx1, by1) = if still {
         (p.x - 1.0, p.y - 1.0, p.x + wide + 1.0, p.y + tall + 1.0)
-    } else if home {
+    } else if pose.flapping() {
+        // Every inked point of the mask taken through the pose, with a
+        // coarse cell's reach around it.
+        let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for q in &m.pts {
+            for (x, y) in posed(m, pose, *q).into_iter().flatten() {
+                b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+            }
+        }
+        let reach = COARSE as f32;
+        (
+            p.x + (b.0 - reach) / k,
+            p.y + (b.1 - reach) / (2.0 * k),
+            p.x + (b.2 + reach) / k,
+            p.y + (b.3 + reach) / (2.0 * k),
+        )
+    } else {
         let (mx, my) = (wide * 0.3, tall * 0.45);
         (p.x - mx, p.y - my, p.x + wide + mx, p.y + tall + my)
-    } else {
-        carried_box(p, pose, carry)
     };
     let x0 = bx0.floor().max(0.0) as usize;
     let y0 = by0.floor().max(0.0) as usize;
-    let x1 = (bx1.ceil().max(0.0) as usize).min(cw);
-    let y1 = (by1.ceil().max(0.0) as usize).min(ch);
-    let mid = (p.x + f32::from(p.cols), p.y + tall / 2.0);
-    let centre = (m.wf() / 2.0, m.h as f32 / 2.0);
+    let x1 = (bx1.ceil().max(0.0) as usize).min(cw).max(x0);
+    let y1 = (by1.ceil().max(0.0) as usize).min(ch).max(y0);
+    let bw = x1 - x0;
+    // Each sub-cell: how many of its samples are covered, by which part,
+    // from which point of the mask, and whether what covers it has moved
+    // from where it is at rest.
+    let mut at: Vec<Option<Sample>> = vec![None; bw * (y1 - y0)];
     for sy in y0..y1 {
         for sx in x0..x1 {
             let mut hits = 0;
             let mut first = None;
             for oy in SY {
                 for ox in SX {
-                    let q = if home {
-                        ((sx as f32 + ox - p.x) * k, (sy as f32 + oy - p.y) * 2.0 * k)
-                    } else {
-                        let b = carry.back(k, (sx as f32 + ox - mid.0, sy as f32 + oy - mid.1));
-                        (centre.0 + b.0, centre.1 + b.1)
-                    };
+                    let q = ((sx as f32 + ox - p.x) * k, (sy as f32 + oy - p.y) * 2.0 * k);
                     if let Some(src) = source(m, pose, q) {
                         hits += 1;
                         if first.is_none() || (ox - 0.5).abs() + (oy - 0.5).abs() < 0.5 {
-                            first = Some(src);
+                            first = Some((src, dist(q, (src.0, src.1)) > 1.5 * k));
                         }
                     }
                 }
             }
-            let Some(src) = first else { continue };
-            let mut tone = shade(src.0, src.1, m.bird(src.0, src.1));
+            if let Some((src, moved)) = first {
+                at[(sy - y0) * bw + (sx - x0)] = Some((hits, src, moved));
+            }
+        }
+    }
+    // The near wing, where it has moved over the body or the tail, is cut
+    // out of them by a hairline of night: its feathers read over what is
+    // behind them.
+    let cut = |sx: usize, sy: usize| {
+        let near = |x: usize, y: usize| {
+            (x >= x0 && x < x1 && y >= y0 && y < y1)
+                .then(|| at[(y - y0) * bw + (x - x0)])
+                .flatten()
+                .is_some_and(|(h, src, moved)| h >= 3 && moved && src.2 == Part::Wing)
+        };
+        pose.flapping()
+            && (near(sx + 1, sy)
+                || near(sx.wrapping_sub(1), sy)
+                || near(sx, sy + 1)
+                || near(sx, sy.wrapping_sub(1)))
+    };
+    for sy in y0..y1 {
+        for sx in x0..x1 {
+            let Some((hits, src, _)) = at[(sy - y0) * bw + (sx - x0)] else {
+                continue;
+            };
+            if src.2 != Part::Wing && cut(sx, sy) {
+                continue;
+            }
+            let mut tone = shade(src.0, src.1, m.bird(src.0, src.1), src.2);
             if tone == NONE {
                 continue;
             }
             if hits < 3 {
-                if !home {
-                    c.touch(sx, sy, tone, hits as f32 / 6.0);
+                if soft > 0.0 {
+                    c.touch(sx, sy, tone, soft * hits as f32 / 6.0);
                 }
                 continue;
             }
@@ -602,8 +829,8 @@ fn draw_carried(
                 tone = tone.min(EMBERED);
             }
             if hits < 5 && tone > DIM {
-                if !home {
-                    c.touch(sx, sy, tone, hits as f32 / 6.0);
+                if soft > 0.0 {
+                    c.touch(sx, sy, tone, soft * hits as f32 / 6.0);
                 }
                 tone -= 1;
             }
@@ -757,461 +984,257 @@ fn smooth(t: f32) -> f32 {
     t * t * t * (t * (6.0 * t - 15.0) + 10.0)
 }
 
-/// The loop the bird flies, through these points, as fractions of its
-/// half width (across, from home) and of its depth (down, from home): it
-/// leaves home to the right, dives down the right side, sweeps across the
-/// bottom (nearest), climbs the left side with its wings beating, and
-/// comes back to home from the left, rising a little into it.
-const LOOP: [(f32, f32); 12] = [
-    (0.0, 0.0),
-    (0.30, 0.05),
-    (0.72, 0.22),
-    (0.96, 0.52),
-    (0.80, 0.86),
-    (0.30, 1.0),
-    (-0.30, 1.0),
-    (-0.80, 0.86),
-    (-0.97, 0.52),
-    (-0.74, 0.20),
-    (-0.34, 0.09),
-    (0.0, 0.0),
-];
-
-/// The soar's path: points along the loop (sub-cells across, sub-cells
-/// times two down, so a step is as long on the screen either way) and the
-/// distance flown to each.
-struct Path {
-    at: Vec<(f32, f32)>,
-    run: Vec<f32>,
-}
-
-/// A centripetal Catmull-Rom segment from `p1` to `p2` at `t`.
-fn catmull(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), p3: (f32, f32), t: f32) -> (f32, f32) {
-    let knot = |a: (f32, f32), b: (f32, f32)| dist(a, b).sqrt().max(1e-3);
-    let (t0, t1) = (0.0, knot(p0, p1));
-    let t2 = t1 + knot(p1, p2);
-    let t3 = t2 + knot(p2, p3);
-    let u = t1 + (t2 - t1) * t;
-    let lerp = |a: (f32, f32), b: (f32, f32), ta: f32, tb: f32| {
-        let w = (u - ta) / (tb - ta);
-        (a.0 + (b.0 - a.0) * w, a.1 + (b.1 - a.1) * w)
-    };
-    let a1 = lerp(p0, p1, t0, t1);
-    let a2 = lerp(p1, p2, t1, t2);
-    let a3 = lerp(p2, p3, t2, t3);
-    let b1 = lerp(a1, a2, t0, t2);
-    let b2 = lerp(a2, a3, t1, t3);
-    lerp(b1, b2, t1, t2)
-}
-
-impl Path {
-    fn new(half: f32, deep: f32) -> Self {
-        let p: Vec<(f32, f32)> = LOOP.iter().map(|(x, y)| (x * half, y * deep)).collect();
-        let n = p.len();
-        let get = |i: isize| -> (f32, f32) {
-            if i < 0 {
-                (2.0 * p[0].0 - p[1].0, 2.0 * p[0].1 - p[1].1)
-            } else if i as usize >= n {
-                (2.0 * p[n - 1].0 - p[n - 2].0, 2.0 * p[n - 1].1 - p[n - 2].1)
-            } else {
-                p[i as usize]
-            }
-        };
-        let mut at = vec![p[0]];
-        for i in 0..n - 1 {
-            let i = i as isize;
-            for s in 1..=48 {
-                at.push(catmull(
-                    get(i - 1),
-                    get(i),
-                    get(i + 1),
-                    get(i + 2),
-                    s as f32 / 48.0,
-                ));
-            }
-        }
-        let mut run = vec![0.0];
-        for w in at.windows(2) {
-            let last = run.last().copied().unwrap_or(0.0);
-            run.push(last + dist(w[0], w[1]));
-        }
-        Self { at, run }
-    }
-
-    fn len(&self) -> f32 {
-        self.run.last().copied().unwrap_or(0.0)
-    }
-
-    /// Where the bird is `s` along the path, and which way it flies.
-    fn at(&self, s: f32) -> ((f32, f32), (f32, f32)) {
-        let s = s.clamp(0.0, self.len());
-        let i = self
-            .run
-            .partition_point(|r| *r < s)
-            .clamp(1, self.at.len() - 1);
-        let (a, b) = (self.at[i - 1], self.at[i]);
-        let seg = (self.run[i] - self.run[i - 1]).max(1e-6);
-        let w = ((s - self.run[i - 1]) / seg).clamp(0.0, 1.0);
-        let p = (a.0 + (b.0 - a.0) * w, a.1 + (b.1 - a.1) * w);
-        // The way it flies, over a little of the path either side, so it
-        // turns smoothly from one sample to the next.
-        let reach = (self.len() * 0.012).max(0.5);
-        let (s0, s1) = ((s - reach).max(0.0), (s + reach).min(self.len()));
-        let f = |s: f32| {
-            let i = self
-                .run
-                .partition_point(|r| *r < s)
-                .clamp(1, self.at.len() - 1);
-            let (a, b) = (self.at[i - 1], self.at[i]);
-            let seg = (self.run[i] - self.run[i - 1]).max(1e-6);
-            let w = ((s - self.run[i - 1]) / seg).clamp(0.0, 1.0);
-            (a.0 + (b.0 - a.0) * w, a.1 + (b.1 - a.1) * w)
-        };
-        let (q0, q1) = (f(s0), f(s1));
-        let d = (q1.0 - q0.0, q1.1 - q0.1);
-        let l = d.0.hypot(d.1).max(1e-6);
-        (p, (d.0 / l, d.1 / l))
-    }
-}
-
-/// How far along the loop the bird is at `t` (0 leap to 1 touch), 0 to 1:
-/// it leaps off at a third of its speed, is up to speed within the first
-/// beats, faster down the dive and over the bottom, slower up the climb,
-/// and brakes to nothing as it flares into home.
-fn flown(t: f32) -> f32 {
-    const STEPS: usize = 240;
-    let speed = |t: f32| {
-        let start = 0.3 + 0.7 * smooth(t / 0.14);
-        let dive = 1.0 + 0.22 * (PI * ((t - 0.12) / 0.5).clamp(0.0, 1.0)).sin();
-        let climb = 1.0 - 0.12 * (PI * ((t - 0.6) / 0.22).clamp(0.0, 1.0)).sin();
-        let brake = ((1.0 - t) / 0.2).clamp(0.0, 1.0);
-        start * dive * climb * brake.powf(0.85)
-    };
+/// `t` eased in and out over 0 to 1, as a pendulum swings.
+fn swing(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
-    let step = 1.0 / STEPS as f32;
-    let (mut total, mut upto) = (0.0, 0.0);
-    for i in 0..STEPS {
-        let (a, b) = (i as f32 * step, (i + 1) as f32 * step);
-        let v = f32::midpoint(speed(a), speed(b)) * step;
-        total += v;
-        if b <= t {
-            upto += v;
-        } else if a < t {
-            upto += v * (t - a) / step;
-        }
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The fold from the last downstroke back to rest at `u` (0 to 1): no
+/// speed to begin with, fastest a third of the way, then slowly in, with a
+/// small rise past rest and back (as much as `raise` allows) to settle.
+fn fold(u: f32, raise: f32) -> f32 {
+    let u = u.clamp(0.0, 1.0);
+    let left = (1.0 - u).powi(3) * (1.0 + 3.0 * u);
+    let settle = 0.3 * raise.min(6.0) * (PI * ((u - 0.68) / 0.32).clamp(0.0, 1.0)).sin().powi(2);
+    BEATS[2].3 * left + settle
+}
+
+/// The wing's turn at frame `t` of the flap (degrees from the logo's
+/// pose), its tops raised by up to `raise`.
+fn stroke_at(t: f32, raise: f32) -> f32 {
+    if t <= 0.0 || t >= FOLDED {
+        return 0.0;
     }
-    if total <= 0.0 {
-        t
-    } else {
-        (upto / total).clamp(0.0, 1.0)
+    let mut keys = [(0.0, 0.0); 8];
+    keys[1] = (GATHER, GATHERED);
+    for (i, (top, of, bottom, down)) in BEATS.iter().enumerate() {
+        keys[2 + 2 * i] = (*top, raise * of);
+        keys[3 + 2 * i] = (*bottom, *down);
     }
-}
-
-/// Where the soar has room for its loop: its half width and depth
-/// (sub-cells across, sub-cells times two down) on a `size` canvas from
-/// `home`, the bird kept off the last row (the keys). None where the screen
-/// is too small for it: the bird then stays home.
-fn room(home: Place, (w, h): (usize, usize)) -> Option<(f32, f32)> {
-    let half_w = f32::from(home.cols);
-    let half_h = home.sub_rows();
-    // How far the bird reaches from its middle, pitched and nearer.
-    let (s, c) = PITCH_MAX.to_radians().sin_cos();
-    let grow = (1.0 + NEARER) * 1.08;
-    let ext_x = (half_w * c + half_h * s) * grow;
-    let ext_y = (half_w * s + half_h * c) * grow;
-    let mid = (home.x + half_w, home.y + half_h / 2.0);
-    let floor = h as f32 - 2.0;
-    let half = (mid.0 - ext_x - 1.0)
-        .min(w as f32 - mid.0 - ext_x - 1.0)
-        .min(half_w * 4.6);
-    let deep = (2.0 * (floor - mid.1) - ext_y - 2.0).min(half_h * 2.0 * 2.6);
-    (half >= half_w * 1.6 && deep >= half_h * 2.0 * 1.1).then_some((half, deep))
-}
-
-/// The soar can be flown from `home` on a `size` canvas (else the bird
-/// stays home and the screen goes straight to its settled state).
-pub fn can_soar(home: Place, size: (usize, usize)) -> bool {
-    room(home, size).is_some()
-}
-
-/// How the bird is at one frame of the soar.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Moment {
-    pub pose: Pose,
-    pub carry: Carry,
-}
-
-impl Moment {
-    const HOME: Self = Self {
-        pose: Pose::REST,
-        carry: Carry::HOME,
-    };
-}
-
-/// After its feet touch: how far it has sunk under its own weight (0 to
-/// 1, a little below 0 as it springs back), dying away to nothing by
-/// [`STILL`].
-fn settle(n: f32) -> (f32, f32) {
-    let tau = (n - TOUCH).max(0.0);
-    let left = 1.0 - smooth(tau / (STILL - TOUCH));
-    let spring = (-(tau) / 4.2).exp() * (TAU * tau / 11.0).sin();
-    (spring * left, left)
-}
-
-/// Every frame of the soar from `home` on a `size` canvas, from its first
-/// (the bird at home, as it was) to its last (the same): what each part
-/// does follows from the frame before, so they are worked out in order.
-#[allow(
-    clippy::too_many_lines,
-    reason = "one frame's every part, in the order each follows from the last"
-)]
-pub fn soar_frames(home: Place, size: (usize, usize)) -> Vec<Moment> {
-    let Some((half, deep)) = room(home, size) else {
-        return vec![Moment::HOME; SOAR_FRAMES + 1];
-    };
-    let path = Path::new(half, deep);
-    let air = TOUCH - CROUCH;
-    let mut out = Vec::with_capacity(SOAR_FRAMES + 1);
-    let (mut beat, mut fan, mut pitch_lag) = (0.0f32, 0.0f32, 0.0f32);
-    let mut last: Option<(f32, f32)> = None;
-    // Where it is and which way it flies, frame by frame.
-    let track: Vec<((f32, f32), (f32, f32))> = (0..=SOAR_FRAMES)
-        .map(|i| {
-            let n = i as f32;
-            if n > CROUCH && n < TOUCH {
-                path.at(flown((n - CROUCH) / air) * path.len())
-            } else {
-                ((0.0, 0.0), (1.0, 0.0))
-            }
-        })
-        .collect();
-    // Where it turns about: the frames where its way across changes sign.
-    let turns: Vec<usize> = track
-        .windows(2)
-        .enumerate()
-        .filter(|(_, w)| w[0].1.0.signum() != w[1].1.0.signum())
-        .map(|(i, _)| i + 1)
-        .collect();
-    for i in 0..=SOAR_FRAMES {
-        let n = i as f32;
-        if i == 0 || n >= STILL {
-            out.push(Moment::HOME);
-            continue;
-        }
-        let ((px, py), (tx, ty)) = track[i];
-        let crouch_t = smooth(n / CROUCH);
-        let flare = smooth((n - (TOUCH - FLARE)) / FLARE) * f32::from(n < TOUCH);
-        let (sink, remain) = settle(n);
-        // It faces the way it flies, and where that changes it turns about
-        // in [`TURN`] frames, seen narrower halfway (as a bird turning on a
-        // ring seen from the side).
-        let face = turns
-            .iter()
-            .find(|c| (n - **c as f32).abs() < TURN / 2.0)
-            .map_or(tx.signum(), |c| {
-                let before = track[c - 1].1.0.signum();
-                let u = (n - (*c as f32 - TURN / 2.0)) / TURN;
-                before * (PI * smooth(u)).cos()
-            });
-        let face = if n <= CROUCH || n >= TOUCH { 1.0 } else { face };
-        let along = ty.atan2(tx.abs()).to_degrees().clamp(-PITCH_MAX, PITCH_MAX) * 0.8;
-        let pitch = if n <= CROUCH {
-            6.0 * crouch_t
-        } else if n < TOUCH {
-            let launch = smooth((n - CROUCH) / 6.0);
-            let p = along * launch + 6.0 * (1.0 - launch);
-            p * (1.0 - flare) - 11.0 * flare
-        } else {
-            -11.0 * remain * (1.0 - sink.max(0.0) * 0.6)
-        };
-        let scale = 1.0 + NEARER * (py / deep.max(1.0)).clamp(0.0, 1.0);
-        // The wings: three full beats to leave, then beating where it
-        // climbs and held, a little lowered, where it glides or dives.
-        let beats_end = CROUCH + BEAT * BEATS;
-        let want = if n <= CROUCH {
-            0.0
-        } else if n < beats_end {
-            1.0
-        } else if n < TOUCH - FLARE + 2.0 {
-            (-ty * 2.4).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        beat += (want - beat) * 0.3;
-        if n < beats_end && n > CROUCH {
-            beat = 1.0;
-        }
-        let phi = TAU * ((n - CROUCH).max(0.0) / BEAT);
-        let glide = if n > CROUCH && n < TOUCH {
-            (1.0 - beat) * (1.0 - flare)
-        } else {
-            0.0
-        };
-        let wing = 1.0 - beat * 0.72 * (1.0 - phi.cos()) - 0.1 * glide;
-        let lift = -10.0 * crouch_t * f32::from(n <= CROUCH)
-            + beat * (5.0 * phi.cos() - 7.0 * phi.sin().max(0.0))
-            + 2.0 * glide
-            - 15.0 * flare
-            - 15.0 * remain * f32::from(n >= TOUCH);
-        // The tail: it trails each beat a little late and swings against
-        // the turn of the body; it fans as it climbs, turns and above all
-        // as it brakes, then folds as the bird settles.
-        let turn = (pitch - pitch_lag).abs() + last.map_or(0.0, |(f, _)| (face - f).abs() * 12.0);
-        pitch_lag += (pitch - pitch_lag) * 0.35;
-        let want_fan = if n <= CROUCH {
-            0.25 * crouch_t
-        } else if n < TOUCH {
-            (0.18 * beat + (turn / 10.0).min(0.3) + 0.75 * flare).min(0.75)
-        } else {
-            remain
-        };
-        fan += (want_fan - fan) * 0.28;
-        let fan_now = if n >= TOUCH {
-            fan.min(remain.powf(0.8))
-        } else {
-            fan
-        };
-        let tail = beat * 9.0 * (phi - 1.1).sin() + 0.6 * (pitch_lag - pitch)
-            - 7.0 * flare
-            - 7.0 * remain * f32::from(n >= TOUCH);
-        let crouch = if n <= CROUCH {
-            1.0 - 0.08 * crouch_t
-        } else if n < TOUCH {
-            1.0 - 0.08 * (1.0 - smooth((n - CROUCH) / 4.0))
-        } else {
-            1.0 - 0.07 * sink
-        };
-        let dy_touch = if n >= TOUCH { 1.6 * sink } else { 0.0 };
-        last = Some((face, pitch));
-        out.push(Moment {
-            pose: Pose {
-                wing,
-                lift,
-                tail,
-                crouch,
-                bank: 0.0,
-                fan: fan_now.max(0.0),
-            },
-            carry: Carry {
-                dx: px,
-                dy: py / 2.0 + dy_touch,
-                scale,
-                face,
-                pitch,
-            },
-        });
+    let last = keys[7].0;
+    if t >= last {
+        return fold((t - last) / (FOLDED - last), raise);
     }
-    keep_on(home, size, &mut out);
+    let i = keys.partition_point(|k| k.0 <= t).clamp(1, 7);
+    let ((t0, v0), (t1, v1)) = (keys[i - 1], keys[i]);
+    v0 + (v1 - v0) * swing((t - t0) / (t1 - t0))
+}
+
+/// How far down the wing is beaten at `stroke` (0 at rest, 1 at the
+/// first beat's bottom).
+fn down(stroke: f32) -> f32 {
+    (stroke / BEATS[0].3).clamp(0.0, 1.0)
+}
+
+/// Where the wing's tips point at frame `t` (degrees, as the stroke):
+/// they follow the wing on a soft spring, trailing it as it turns and
+/// flicking past it as it stops, at the top and the bottom of each beat.
+fn tips(n: usize, raise: f32) -> f32 {
+    tips_through(n, raise)[n]
+}
+
+/// [`tips`] at every frame up to `n`.
+fn tips_through(n: usize, raise: f32) -> Vec<f32> {
+    const STEPS: usize = 4;
+    let omega = TAU / 6.5;
+    let damping = 2.0 * 0.5 * omega;
+    let (mut at, mut speed) = (0.0f32, 0.0f32);
+    let dt = 1.0 / STEPS as f32;
+    let mut out = Vec::with_capacity(n + 1);
+    for i in 0..=n * STEPS {
+        if i % STEPS == 0 {
+            out.push(at);
+        }
+        let s = stroke_at(i as f32 * dt, raise);
+        speed += (omega * omega * (s - at) - damping * speed) * dt;
+        at += speed * dt;
+    }
     out
 }
 
-/// Each frame moved back onto the screen where any of it would leave it
-/// (the edges and the keys' row): by just as much as it would, so the
-/// path bends smoothly along the edge instead of being cut.
-fn keep_on(home: Place, (w, h): (usize, usize), frames: &mut [Moment]) {
-    for f in frames.iter_mut() {
-        if f.carry == Carry::HOME && f.pose == Pose::REST {
-            continue;
+/// One frame of the flap: how the bird holds itself, how bright it is (0
+/// to 1: the light it gathers and the glow at the top of each beat) and
+/// the light running out along the wing (how far, in mask widths from the
+/// shoulder; none when below 0).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Beat {
+    pub pose: Pose,
+    pub light: f32,
+    pub run: f32,
+}
+
+/// Frame `n` of the flap with its tops raised by up to `raise` degrees:
+/// every part follows the wing's turn, some a little late, as a body and
+/// feathers do; frame 0 and every frame from [`FLAP_FRAMES`] are the bird at
+/// rest.
+pub fn beat(n: usize, raise: f32) -> Beat {
+    beat_with(n, raise, tips(n.min(FLAP_FRAMES), raise))
+}
+
+/// [`beat`], the wing's tips pointing at `tip`.
+fn beat_with(n: usize, raise: f32, tip: f32) -> Beat {
+    let t = n as f32;
+    if n == 0 || t >= FOLDED {
+        return Beat {
+            pose: Pose::REST,
+            light: 0.0,
+            run: -1.0,
+        };
+    }
+    let at = |late: f32| stroke_at(t - late, raise);
+    let s = at(0.0);
+    // How much of the flap is in it: none at rest, all through the beats.
+    let whole = swing(t / 8.0) * (1.0 - swing((t - 54.0) / 30.0));
+    let top = |v: f32| swing((v - GATHERED) / (raise - GATHERED).max(1.0));
+    let gathering = swing(t / GATHER) * (1.0 - swing((t - GATHER) / 6.0));
+    // The chest lifts as it gathers itself and against each downstroke,
+    // a little late, and settles once more as the wing comes home.
+    let after = t - 66.0;
+    let settle = if after > 0.0 {
+        -0.006 * (-after / 7.0).exp() * (TAU * after / 14.0).sin() * (1.0 - swing((t - 80.0) / 9.0))
+    } else {
+        0.0
+    };
+    let bob = down(at(1.5)) * whole + 0.5 * gathering - 0.3 * top(at(1.5)) * whole;
+    let tail_in = swing((t - 2.0) / 10.0) * (1.0 - swing((t - 70.0) / 20.0));
+    let pose = Pose {
+        stroke: s,
+        trail: (tip - s) * (1.0 - swing((t - 80.0) / 9.0)),
+        splay: 0.8 * whole * top(at(0.5)).powi(2),
+        span: 1.0 - 0.16 * whole * (PI * down(s)).sin(),
+        far: 0.9 * whole,
+        head: -4.0 * (down(at(3.0)) * whole + 0.4 * gathering),
+        crouch: 1.0 + 0.022 * bob + settle,
+        fan: tail_in * (0.32 + 0.4 * down(at(3.5))),
+        tail: tail_in * 5.0 * (down(at(4.0)) - 0.35),
+        ..Pose::REST
+    };
+    // The light: gathered as it readies itself, a glow at the top of each
+    // beat (the first the brightest), fading as it folds.
+    let mut light = 0.45 * gathering + 0.3 * whole;
+    let mut run = -1.0f32;
+    for (i, (peak, ..)) in BEATS.iter().enumerate() {
+        let d = (t - peak) / 3.0;
+        light = light.max((1.0 - 0.12 * i as f32) * (-d * d).exp());
+        // Out along the wing from its root to its tips over the upstroke.
+        let u = (t - (peak - 5.0)) / 7.0;
+        if (0.0..=1.0).contains(&u) {
+            run = 0.08 + 0.55 * u;
         }
-        let b = carried_box(home, &f.pose, &f.carry);
-        let floor = h as f32 - 2.0;
-        let mut d = (0.0, 0.0);
-        if b.0 < 0.0 {
-            d.0 = -b.0;
-        } else if b.2 > w as f32 {
-            d.0 = w as f32 - b.2;
-        }
-        if b.1 < 0.0 {
-            d.1 = -b.1;
-        } else if b.3 > floor {
-            d.1 = floor - b.3;
-        }
-        f.carry.dx += d.0;
-        f.carry.dy += d.1;
+    }
+    Beat {
+        pose,
+        light: light.clamp(0.0, 1.0) * (1.0 - swing((t - 60.0) / 22.0)),
+        run,
     }
 }
 
-/// Feathers shed on the way: two from the wing's tip on each of the first
-/// beats' downstrokes, three from the tail as it brakes. Each drifts back
-/// from where it left, falls a little and fades over its life; none is
-/// left by the time the bird is still.
-fn shed(home: Place, frames: &[Moment], n: usize, c: &mut Canvas) {
+/// The highest any frame of the flap reaches with its tops raised by
+/// `raise` (mask pixels above the logo's own top, below 0; a fraction of a
+/// pixel is none).
+#[cfg(test)]
+fn flap_top(raise: f32) -> f32 {
     let m = mask();
-    let k = home.k();
-    let mid = (
-        home.x + f32::from(home.cols),
-        home.y + home.sub_rows() / 2.0,
-    );
-    let centre = (m.wf() / 2.0, m.h as f32 / 2.0);
-    let (cw, ch) = c.size();
-    let mut born: Vec<(usize, (f32, f32), u32)> = Vec::new();
-    for b in 0..BEATS as usize {
-        let at = (CROUCH + BEAT * b as f32 + BEAT * 0.5) as usize;
-        born.push((at, (0.43, 0.03), b as u32 * 2));
-        born.push((at + 1, (0.30, 0.10), b as u32 * 2 + 1));
-    }
-    let brake = (TOUCH - FLARE * 0.5) as usize;
-    for (i, e) in [(0.03, 0.80), (0.22, 0.93), (0.12, 0.88)]
+    let s = m.shoulder();
+    // Only the wing's outer half can rise past the logo's top.
+    let outer: Vec<(f32, f32)> = m
+        .pts
         .iter()
-        .enumerate()
-    {
-        born.push((brake + i * 2, *e, 20 + i as u32));
-    }
-    for (at, (fx, fy), seed) in born {
-        let life = 11.0 + hash(seed + 5) * 5.0;
-        let Some(age) = n.checked_sub(at).map(|a| a as f32) else {
-            continue;
-        };
-        if age >= life || at >= frames.len() {
-            continue;
-        }
-        let f = frames[at];
-        let p = posed(m, &f.pose, (fx * m.wf(), fy * m.wf()));
-        let o = f.carry.out(k, (p.0 - centre.0, p.1 - centre.1));
-        let v = (
-            -0.25 * f.carry.face + (hash(seed + 9) - 0.5) * 0.4,
-            0.3 + hash(seed + 13) * 0.25,
-        );
-        let x = mid.0 + o.0 + v.0 * age + 0.6 * (age * 0.5 + seed as f32).sin();
-        let y = mid.1 + o.1 + v.1 * age + 0.012 * age * age;
-        let tone = match age / life {
-            a if a < 0.2 => LIGHT,
-            a if a < 0.45 => BRIGHT,
-            a if a < 0.7 => GOLD,
-            _ => DIM,
-        };
-        if x >= 0.0 && y >= 0.0 && (x as usize) < cw && y < ch as f32 - 2.0 {
-            c.put(x as i32, y as i32, tone);
+        .filter(|q| m.flap_part(q.0, q.1) == Part::Wing && dist(**q, s) > 0.3 * m.wf())
+        .copied()
+        .collect();
+    let tips = tips_through(FLAP_FRAMES, raise);
+    let mut top = f32::MAX;
+    for (n, tip) in tips.iter().enumerate() {
+        let pose = beat_with(n, raise, *tip).pose;
+        for q in &outer {
+            for p in posed(m, &pose, *q).into_iter().flatten() {
+                top = top.min(p.1);
+            }
         }
     }
+    let rest = m.pts.iter().map(|q| q.1).fold(f32::MAX, f32::min);
+    (top - rest + 0.5).min(0.0)
 }
 
-/// Frame `n` of the soar from `home` (the bird at rest at the top, all
-/// thirty birds home): it crouches, leaps with three full beats, flies its
-/// loop around the screen and comes back to land where it was, as it was.
-/// Fast stretches leave a faint after-image of the frame before.
-pub fn soar(c: &mut Canvas, home: Place, n: usize, tick: usize) {
-    let frames = soar_frames(home, c.size());
-    let n = n.min(SOAR_FRAMES);
-    let f = frames[n];
-    let gold = |x: f32, y: f32, _| shimmer(x, y, tick, 1);
-    if f == Moment::HOME {
+/// How high the wing is raised at the top of a beat for a bird at `home`:
+/// 12 degrees above the logo's pose where there is room above it (two sub-cells
+/// at most), less where there is not, so nothing is drawn above the room
+/// it has.
+pub fn raise_for(home: Place) -> f32 {
+    let room = home.y.min(2.0) * 2.0 * home.k();
+    RAISES
+        .iter()
+        .zip(RAISE_TOPS)
+        .find(|(_, top)| *top >= -room)
+        .map_or(RAISES[RAISES.len() - 1], |(r, _)| *r)
+}
+
+/// The raises tried, highest first, and how far above the logo's top each
+/// flap reaches ([`flap_top`], worked out once here so no frame waits on
+/// it; a test checks them).
+const RAISES: [f32; 10] = [12.0, 10.0, 8.0, 6.0, 4.0, 2.0, 0.0, -2.0, -4.0, -6.0];
+const RAISE_TOPS: [f32; 10] = [
+    -15.28, -13.25, -11.11, -8.84, -6.47, -3.79, -1.21, 0.0, 0.0, 0.0,
+];
+
+/// The sub-cells (left, top, right, bottom; the last two past the end) the
+/// flap of a bird at `home` may draw in on a `size` canvas: its own box,
+/// a fifth of its width either side, up to two sub-cells above it and two
+/// below it, never past the screen.
+#[cfg(test)]
+pub fn flap_room(home: Place, (w, h): (usize, usize)) -> (usize, usize, usize, usize) {
+    let wide = 2.0 * f32::from(home.cols);
+    let x0 = (home.x - wide * 0.2).max(0.0) as usize;
+    let x1 = ((home.x + wide * 1.2).ceil() as usize).min(w);
+    let y0 = (home.y - 2.0).max(0.0) as usize;
+    let y1 = ((home.y + home.sub_rows()).ceil() as usize + 2).min(h);
+    (x0, y0, x1, y1)
+}
+
+/// Frame `n` of the flap of a bird at `home` (at rest, all thirty birds
+/// home): it beats its wings three times where it is and comes back to
+/// rest, as it was. With true colour a glow swells around it at the top of
+/// each beat and its edges are soft.
+pub fn flap(c: &mut Canvas, home: Place, n: usize, tick: usize) {
+    let b = beat(n.min(FLAP_FRAMES), raise_for(home));
+    if b.pose == Pose::REST {
         mark(c, home, tick, LIGHT);
         return;
     }
-    let before = frames[n.saturating_sub(1)];
-    let moved = (f.carry.dx - before.carry.dx).hypot(2.0 * (f.carry.dy - before.carry.dy));
-    c.bloom = (0.15 + moved / 10.0).min(0.45);
-    if moved > 2.5 && before != Moment::HOME {
-        let trail = Carry {
-            dx: before.carry.dx + (f.carry.dx - before.carry.dx) * 0.35,
-            dy: before.carry.dy + (f.carry.dy - before.carry.dy) * 0.35,
-            ..before.carry
-        };
-        draw_carried(c, home, &before.pose, &trail, &|_, _, _| DIM);
-    }
-    draw_carried(c, home, &f.pose, &f.carry, &gold);
-    shed(home, &frames, n, c);
+    let m = mask();
+    let s = m.shoulder();
+    c.bloom = 0.1 + 0.45 * b.light;
+    let pose = b.pose;
+    let soft = swing(n as f32 / 4.0) * swing((FOLDED - n as f32) / 6.0);
+    paint(c, home, &pose, soft, &|x, y, _, part| {
+        let gold = shimmer(x, y, tick, 1);
+        let r = dist((x, y), s) / m.wf();
+        match part {
+            // The far wing, in shadow behind.
+            Part::Far => EMBERED,
+            Part::Wing => {
+                // A glow at the top of each beat, brightest at the tips,
+                // and a light running out along the feathers before it.
+                let mut t = gold;
+                if b.light > 0.55 || (b.run >= 0.0 && r > b.run - 0.1 && r < b.run + 0.04) {
+                    t = t.max(BRIGHT);
+                }
+                if b.light > 0.88 && r > 0.4 {
+                    t = LIGHT;
+                }
+                t
+            }
+            _ => {
+                if b.light > 0.7 {
+                    gold.max(BRIGHT)
+                } else {
+                    gold
+                }
+            }
+        }
+    });
 }
 
 /// Frame `k` of the light that runs through the bird once it is home: a
@@ -1248,7 +1271,7 @@ pub fn landing_pose(n: f32) -> Pose {
         tail: -4.0 * e,
         crouch: 1.0 - 0.03 * e,
         bank: 4.0 * e,
-        fan: 0.0,
+        ..Pose::REST
     }
 }
 
@@ -1438,141 +1461,147 @@ mod tests {
         s.at((w - s.width()) / 2, u16::from(h > 32))
     }
 
-    fn soar_shot(w: u16, h: u16, n: usize, tick: usize) -> Vec<u8> {
+    /// The screens the flap is checked on.
+    const SCREENS: [(u16, u16); 5] = [(80, 25), (100, 34), (120, 40), (160, 50), (240, 67)];
+
+    fn flap_canvas(w: u16, h: u16, n: usize, tick: usize) -> Canvas {
         let mut c = canvas(w, h);
-        soar(&mut c, top(w, h), n, tick);
-        shot(&c)
+        flap(&mut c, top(w, h), n, tick);
+        c
+    }
+
+    /// The canvas as the screen shows it, cell by cell (true colour or
+    /// the console).
+    fn cells_of(c: &Canvas, w: u16, h: u16, rgb: bool) -> ratatui::buffer::Buffer {
+        let mut buf = ratatui::buffer::Buffer::empty(Rect::new(0, 0, w, h));
+        c.paint(&mut buf, rgb);
+        buf
     }
 
     #[test]
-    fn the_soar_begins_and_ends_as_the_bird_at_home_to_the_sub_cell() {
-        for (w, h) in [(80u16, 25u16), (100, 34), (160, 50), (240, 67)] {
+    fn the_flap_begins_and_ends_as_the_bird_at_rest_cell_for_cell() {
+        for (w, h) in SCREENS {
             let home = top(w, h);
-            assert!(
-                can_soar(home, (usize::from(w) * 2, usize::from(h) * 2)),
-                "{w}x{h}"
-            );
             for tick in [0, 7, 40] {
                 let mut rest = canvas(w, h);
                 mark(&mut rest, home, tick, LIGHT);
-                assert_eq!(
-                    soar_shot(w, h, 0, tick),
-                    shot(&rest),
-                    "{w}x{h}: first frame"
-                );
-                assert_eq!(
-                    soar_shot(w, h, SOAR_FRAMES, tick),
-                    shot(&rest),
-                    "{w}x{h}: last frame"
-                );
-                assert_eq!(soar_shot(w, h, SOAR_FRAMES + 9, tick), shot(&rest));
+                for n in [0, FLAP_FRAMES, FLAP_FRAMES + 9] {
+                    let c = flap_canvas(w, h, n, tick);
+                    assert_eq!(shot(&c), shot(&rest), "{w}x{h} frame {n}");
+                    for rgb in [false, true] {
+                        assert_eq!(
+                            cells_of(&c, w, h, rgb),
+                            cells_of(&rest, w, h, rgb),
+                            "{w}x{h} frame {n} rgb {rgb}"
+                        );
+                    }
+                }
             }
-            // In between, it has left home.
-            assert_ne!(soar_shot(w, h, SOAR_FRAMES / 2, 0), soar_shot(w, h, 0, 0));
+            // In between, it beats its wings.
+            assert_ne!(
+                shot(&flap_canvas(w, h, 25, 0)),
+                shot(&flap_canvas(w, h, 0, 0))
+            );
         }
     }
 
     #[test]
-    fn every_frame_of_the_soar_stays_on_the_screen_and_in_time() {
-        for (w, h) in [(80u16, 25u16), (120, 40), (160, 50), (240, 67)] {
+    fn the_bird_never_leaves_its_place() {
+        let m = mask();
+        let body: Vec<(f32, f32)> = m
+            .pts
+            .iter()
+            .filter(|p| m.flap_part(p.0, p.1) == Part::Body && !in_head(m, p.0, p.1))
+            .copied()
+            .collect();
+        let middle = |pose: &Pose| {
+            let at: Vec<(f32, f32)> = body.iter().filter_map(|p| posed(m, pose, *p)[0]).collect();
+            mean(&at)
+        };
+        let rest = middle(&Pose::REST);
+        for (w, h) in SCREENS {
             let home = top(w, h);
-            let size = (usize::from(w) * 2, usize::from(h) * 2);
-            let frames = soar_frames(home, size);
-            assert_eq!(frames.len(), SOAR_FRAMES + 1);
-            for (n, f) in frames.iter().enumerate() {
-                let b = carried_box(home, &f.pose, &f.carry);
-                assert!(
-                    b.0 >= 0.0 && b.1 >= 0.0 && b.2 <= size.0 as f32 && b.3 <= size.1 as f32 - 2.0
-                        || *f == Moment::HOME,
-                    "{w}x{h} frame {n}: {b:?}"
-                );
-                let began = std::time::Instant::now();
-                let mut c = canvas(w, h);
-                soar(&mut c, home, n, n);
-                let mut buf = ratatui::buffer::Buffer::empty(Rect::new(0, 0, w, h));
-                c.paint(&mut buf, true);
-                let took = began.elapsed();
-                assert!(
-                    took < std::time::Duration::from_millis(60),
-                    "{w}x{h} frame {n}: {took:?}"
-                );
-                // Nothing on the keys' row, at the bottom.
-                let (cw, ch) = c.size();
-                assert!((0..cw).all(|x| c.get(x, ch - 1) == NONE && c.get(x, ch - 2) == NONE));
-                let mut again = canvas(w, h);
-                soar(&mut again, home, n, n);
-                assert_eq!(shot(&c), shot(&again), "frame {n} is the same every time");
+            let raise = raise_for(home);
+            for n in 0..=FLAP_FRAMES + 3 {
+                let pose = beat(n, raise).pose;
+                // Its feet stay where they are; the body only rises and
+                // sinks a little over them, never across.
+                let feet = (0.7 * m.wf(), m.h as f32);
+                assert_eq!(posed(m, &pose, feet)[0], Some(feet), "frame {n}");
+                let at = middle(&pose);
+                assert!((at.0 - rest.0).abs() < 1e-3, "{w}x{h} frame {n}: {at:?}");
+                let lifted = (at.1 - rest.1).abs() / (2.0 * home.k());
+                assert!(lifted <= 2.0, "{w}x{h} frame {n}: {lifted} sub-cells");
             }
         }
     }
 
     #[test]
-    fn the_soar_flies_a_loop_round_the_screen_and_turns_about() {
-        let (w, h) = (160u16, 50u16);
-        let home = top(w, h);
-        let frames = soar_frames(home, (320, 100));
-        let deep = frames.iter().map(|f| f.carry.dy).fold(0.0, f32::max);
-        assert!(deep > home.sub_rows() * 1.2, "down the screen: {deep}");
-        let right = frames.iter().map(|f| f.carry.dx).fold(0.0, f32::max);
-        let left = frames.iter().map(|f| f.carry.dx).fold(0.0, f32::min);
-        assert!(right > f32::from(home.cols) * 2.0 && left < -f32::from(home.cols) * 2.0);
-        // Out to the right facing right, back along the bottom facing left,
-        // home facing right again.
-        let i = frames
+    fn it_beats_its_wings_three_times_the_first_the_largest() {
+        let raise = raise_for(top(160, 50));
+        let strokes: Vec<f32> = (0..=FLAP_FRAMES)
+            .map(|n| beat(n, raise).pose.stroke)
+            .collect();
+        // The tops of the beats: the wing at its highest, well above where
+        // it was beaten down to on either side.
+        let tops: Vec<usize> = (1..FLAP_FRAMES)
+            .filter(|n| strokes[*n] >= strokes[n - 1] && strokes[*n] > strokes[n + 1])
+            .filter(|n| {
+                let low = |r: &[f32]| r.iter().copied().fold(f32::MAX, f32::min);
+                strokes[*n] - low(&strokes[..*n]) > 20.0 && strokes[*n] - low(&strokes[*n..]) > 20.0
+            })
+            .collect();
+        assert_eq!(tops.len(), 3, "{tops:?} {strokes:?}");
+        // Each beat down a little less deep and a little quicker than the
+        // last.
+        let bottoms: Vec<f32> = BEATS.iter().map(|b| strokes[b.2 as usize]).collect();
+        assert!(
+            bottoms[0] < bottoms[1] && bottoms[1] < bottoms[2],
+            "{bottoms:?}"
+        );
+        assert!(bottoms[0] < -60.0, "a full beat: {bottoms:?}");
+        let long = |i: usize| BEATS[i].2 - if i == 0 { GATHER } else { BEATS[i - 1].2 };
+        assert!(long(0) > long(1) && long(1) > long(2));
+        // Gathered first: the wing a little lowered and the chest up.
+        let g = beat(GATHER as usize, raise).pose;
+        assert!(g.stroke < -8.0 && g.crouch > 1.0, "{g:?}");
+        // Splayed at the top of each beat, closed again at the bottom.
+        for (top, _, bottom, _) in BEATS {
+            assert!(beat(top as usize, raise).pose.splay > 0.4);
+            assert!(beat(bottom as usize, raise).pose.splay < 0.1);
+        }
+        // Smooth: no frame turns the wing much further than the last.
+        for w in strokes.windows(2) {
+            assert!((w[1] - w[0]).abs() < 22.0, "{strokes:?}");
+        }
+    }
+
+    #[test]
+    fn the_tail_fans_with_each_beat_and_closes_last() {
+        let raise = raise_for(top(160, 50));
+        let frames: Vec<Pose> = (0..=FLAP_FRAMES + 5).map(|n| beat(n, raise).pose).collect();
+        assert_eq!(frames[0].fan, 0.0);
+        for (n, f) in frames.iter().enumerate().skip(FLAP_FRAMES) {
+            assert_eq!(*f, Pose::REST, "frame {n}");
+        }
+        for (n, f) in frames
             .iter()
             .enumerate()
-            .max_by(|a, b| a.1.carry.dy.total_cmp(&b.1.carry.dy))
-            .map(|(i, _)| i)
-            .expect("a deepest frame");
-        assert!(frames[i].carry.face < -0.9, "{:?}", frames[i].carry);
-        assert!(frames[i].carry.scale > 1.05, "nearer at the bottom");
-        assert!(frames[SOAR_FRAMES - 6].carry.face > 0.99);
-        // Smooth: no frame jumps from the one before.
-        for p in frames.windows(2) {
-            let (a, b) = (p[0].carry, p[1].carry);
-            let step = (b.dx - a.dx).hypot(2.0 * (b.dy - a.dy));
-            assert!(step < f32::from(home.cols) * 0.35, "{a:?} {b:?}");
-            assert!((b.pitch - a.pitch).abs() < 7.0, "{a:?} {b:?}");
-            assert!((b.face - a.face).abs() < 0.8, "{a:?} {b:?}");
-            assert!((b.scale - a.scale).abs() < 0.02);
+            .take(BEATS[2].2 as usize + 1)
+            .skip(10)
+        {
+            assert!(f.fan > 0.15, "spread through the beats: frame {n} {f:?}");
         }
-    }
-
-    #[test]
-    fn the_wings_beat_to_leave_and_the_tail_fans_then_folds() {
-        let frames = soar_frames(top(160, 50), (320, 100));
-        let at = |n: f32| frames[n as usize].pose;
-        assert_eq!(at(0.0), Pose::REST);
-        assert!(
-            at(CROUCH).crouch < 0.95 && at(CROUCH).lift < -8.0,
-            "crouched, wings lifted"
-        );
-        for b in 0..3 {
-            let start = CROUCH + BEAT * b as f32;
-            assert!(
-                at(start + BEAT / 2.0).wing < -0.3,
-                "beat {b} down: {:?}",
-                at(start + BEAT / 2.0)
-            );
-            assert!(at(start + BEAT).wing > 0.9, "beat {b} up");
+        // Wider just after each downstroke than at the top before it.
+        for (top, _, bottom, _) in BEATS {
+            assert!(frames[bottom as usize + 3].fan > frames[top as usize].fan + 0.05);
         }
-        // The tail spreads as it flies and above all as it brakes, closed at
-        // rest.
-        let fans: Vec<f32> = frames.iter().map(|f| f.pose.fan).collect();
-        assert!(fans[0] == 0.0 && fans[SOAR_FRAMES] == 0.0);
-        assert!(fans[(CROUCH + 12.0) as usize] > 0.1, "{fans:?}");
-        let flare = fans[(TOUCH - 3.0) as usize];
-        assert!(flare > 0.5, "fanned wide as it brakes: {flare}");
-        assert!(
-            frames[(TOUCH - 3.0) as usize].carry.pitch < -5.0,
-            "nose up, braking"
-        );
-        // It folds as the bird settles, and is still for the last frames.
-        assert!(fans[(STILL - 1.0) as usize] < 0.1);
-        for f in frames.iter().skip(STILL as usize) {
-            assert_eq!(*f, Moment::HOME);
-        }
-        // A fanned tail is wider than a closed one.
+        // It closes after the wing is home.
+        let last = |f: &dyn Fn(&Pose) -> bool| frames.iter().rposition(f).unwrap_or(0);
+        let wing = last(&|p| p.stroke.abs() > 0.5);
+        let tail = last(&|p| p.fan > 0.002);
+        assert!(tail > wing, "tail {tail} after wing {wing}");
+        // A fanned tail is drawn wider than a closed one.
         let width = |fan: f32| {
             let mut c = canvas(80, 40);
             let p = Simurgh::fitting(40, 30).expect("fits").at(20, 4);
@@ -1582,11 +1611,119 @@ mod tests {
         assert!(width(1.0) > width(0.0) + 20);
     }
 
+    /// Sub-cells of the near wing alone in `pose`.
+    fn wing_cells(pose: &Pose) -> usize {
+        let mut c = canvas(120, 60);
+        let p = Simurgh::fitting(48, 30).expect("fits").at(36, 12);
+        paint(&mut c, p, pose, 0.0, &|_, _, _, part| {
+            if part == Part::Wing { GOLD } else { NONE }
+        });
+        c.lit()
+    }
+
     #[test]
-    fn a_small_screen_keeps_the_bird_home() {
-        let p = Simurgh::fitting(20, 10).expect("fits").at(10, 0);
-        assert!(!can_soar(p, (60, 24)));
-        assert!(soar_frames(p, (60, 24)).iter().all(|f| *f == Moment::HOME));
+    fn the_wing_is_never_squashed() {
+        // Turned and seen a little end-on, never flattened: in every frame
+        // the near wing covers most of what it covers at rest.
+        let rest = wing_cells(&Pose::REST);
+        let raise = raise_for(top(160, 50));
+        for n in 0..=FLAP_FRAMES {
+            let pose = beat(n, raise).pose;
+            let now = wing_cells(&pose);
+            assert!(
+                now * 100 >= rest * 72,
+                "frame {n}: {now} of {rest} ({pose:?})"
+            );
+            // Far from it, it would not cover more and more either.
+            assert!(now * 100 <= rest * 140, "frame {n}: {now} of {rest}");
+        }
+        // Its turn is undone exactly: every wing point maps back home.
+        let m = mask();
+        let pose = beat(BEATS[0].0 as usize + 4, raise).pose;
+        let s = m.shoulder();
+        for q in m.pts.iter().filter(|q| m.flap_part(q.0, q.1) == Part::Wing) {
+            let d = (q.0 - s.0, q.1 - s.1);
+            let w = pose.wing_motion(false);
+            let back = wing_back(m, &w, wing_out(m, &w, d));
+            assert!(dist(back, d) < 1e-2, "{q:?}");
+        }
+    }
+
+    #[test]
+    fn every_frame_of_the_flap_keeps_to_its_room_and_its_time() {
+        for (w, h) in SCREENS {
+            let home = top(w, h);
+            let size = (usize::from(w) * 2, usize::from(h) * 2);
+            let (x0, y0, x1, y1) = flap_room(home, size);
+            for n in 0..=FLAP_FRAMES {
+                let began = std::time::Instant::now();
+                let c = flap_canvas(w, h, n, n);
+                let _ = cells_of(&c, w, h, true);
+                let took = began.elapsed();
+                assert!(
+                    took < std::time::Duration::from_millis(60),
+                    "{w}x{h} frame {n}: {took:?}"
+                );
+                let (cw, ch) = c.size();
+                for y in 0..ch {
+                    for x in 0..cw {
+                        if c.get(x, y) != NONE {
+                            assert!(
+                                (x0..x1).contains(&x) && (y0..y1).contains(&y),
+                                "{w}x{h} frame {n}: ({x}, {y}) out of {:?}",
+                                (x0, y0, x1, y1)
+                            );
+                        }
+                    }
+                }
+                assert_eq!(
+                    shot(&c),
+                    shot(&flap_canvas(w, h, n, n)),
+                    "the same every time"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_raises_reach_as_high_as_worked_out() {
+        for (r, top) in RAISES.iter().zip(RAISE_TOPS) {
+            assert!((flap_top(*r) - top).abs() < 0.05, "{r}: {}", flap_top(*r));
+        }
+    }
+
+    #[test]
+    fn the_wing_rises_only_as_high_as_there_is_room() {
+        // Under the screen's top edge (80x25) it is raised no higher than
+        // the logo's own top; with room above it, higher.
+        let tight = top(80, 25);
+        assert_eq!(tight.y, 0.0);
+        assert!(flap_top(raise_for(tight)) >= 0.0);
+        let roomy = top(160, 50);
+        assert!(raise_for(roomy) > raise_for(tight));
+        let room = roomy.y.min(2.0) * 2.0 * roomy.k();
+        assert!(flap_top(raise_for(roomy)) >= -room);
+    }
+
+    #[test]
+    fn the_top_of_each_beat_glows() {
+        let raise = raise_for(top(160, 50));
+        for (top, ..) in BEATS {
+            let b = beat(top as usize, raise);
+            assert!(b.light > 0.7, "{b:?}");
+        }
+        assert!(beat(BEATS[0].2 as usize, raise).light < 0.6);
+        let home = top(160, 50);
+        let lights = |n| {
+            shot(&flap_canvas(160, 50, n, 0))
+                .into_iter()
+                .filter(|t| *t >= BRIGHT)
+                .count()
+        };
+        let mut rest = canvas(160, 50);
+        mark(&mut rest, home, 0, LIGHT);
+        let at_rest = shot(&rest).into_iter().filter(|t| *t >= BRIGHT).count();
+        assert!(lights(BEATS[0].0 as usize) > at_rest + 20);
     }
 
     #[test]

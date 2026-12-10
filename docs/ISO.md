@@ -332,10 +332,10 @@ the image first checks the network against the snapshot's servers
 USB stick and busy disks are never offered), *How*, *You* (user, computer
 name), *Time zone*, *Summary*, *Installing*, *Done*. The Simurgh is at
 the top of every screen, gathering from thirty birds as the steps go by;
-on *Done* after a finished install it flies a loop round the screen and
-lands back where it was, then *Simurvan installed in M:SS* says how long
-the install took (ADR 0085); after a stopped one it folds its wings and
-settles (ADR 0084).
+on *Done* after a finished install it beats its wings three times where
+it is and comes back to rest, then *Simurvan installed in M:SS* says how
+long the install took (ADR 0085); after a stopped one it folds its wings
+and settles (ADR 0084).
 
 Arrows move, Enter takes, Esc goes back, on every screen; nothing asks for
 a device path (ADR 0069). *Summary* shows every answer, the disk by model

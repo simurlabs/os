@@ -202,13 +202,13 @@ const YOU: [&str; 5] = [
     "Computer name",
 ];
 
-/// Frames of the Simurgh's soar on *Done* after a finished install (ADR
-/// 0085), at [`SOAR_FRAME`] each.
-const ANIM_FRAMES: usize = simurgh::SOAR_FRAMES;
+/// Frames of the Simurgh's three wing beats on *Done* after a finished
+/// install (ADR 0085), at [`FLAP_FRAME`] each.
+const ANIM_FRAMES: usize = simurgh::FLAP_FRAMES;
 /// Frames of its landing on *Done* after a stopped one (ADR 0084).
 const LAND_FRAMES: usize = simurgh::LAND_FRAMES;
-/// Frames after the soar, the bird home: the light runs through it and
-/// *Done*'s words come in (ADR 0085), at [`SOAR_FRAME`] each.
+/// Frames after the flap, the bird at rest: the light runs through it and
+/// *Done*'s words come in (ADR 0085), at [`FLAP_FRAME`] each.
 const SETTLE_FRAMES: usize = view::WORDS_FRAMES;
 /// Frames since a screen came are counted up to here (enough for every
 /// arrival on it).
@@ -216,8 +216,8 @@ const SINCE_MAX: usize = 600;
 /// One frame of anything that moves: the animations, the Simurgh's light,
 /// a screen fading in. Keys are read between frames, never after them.
 const FRAME: Duration = Duration::from_millis(60);
-/// One frame of the soar and what follows it, 30 a second (ADR 0085).
-const SOAR_FRAME: Duration = Duration::from_millis(33);
+/// One frame of the flap and what follows it, 30 a second (ADR 0085).
+const FLAP_FRAME: Duration = Duration::from_millis(33);
 /// Frames a new screen takes to fade in.
 const FADE_FRAMES: usize = 2;
 
@@ -672,7 +672,7 @@ impl App {
         }
     }
 
-    /// Frames of *Done*'s animation: the soar after a finished
+    /// Frames of *Done*'s animation: the three wing beats after a finished
     /// install (ADR 0085), the landing after a stopped one (ADR 0084).
     pub fn anim_len(&self) -> usize {
         if matches!(self.outcome, Some(Err(_))) {
@@ -1793,8 +1793,8 @@ fn attend<B: Backend>(
             return Ok(());
         }
         let animating = app.screen == Screen::Done && app.anim < app.anim_len() + SETTLE_FRAMES;
-        let soaring = animating && app.outcome == Some(Ok(()));
-        let frame = if soaring { SOAR_FRAME } else { FRAME };
+        let flapping = animating && app.outcome == Some(Ok(()));
+        let frame = if flapping { FLAP_FRAME } else { FRAME };
         if event::poll(frame).map_err(|e| e.to_string())? {
             if let Ev::Key(k) = event::read().map_err(|e| e.to_string())?
                 && let Some(confirmed) = app.key(k)
@@ -3459,7 +3459,7 @@ mod tests {
     }
 
     #[test]
-    fn a_finished_install_soars_and_lands_where_it_took_off() {
+    fn a_finished_install_beats_its_wings_where_it_is_and_comes_to_rest() {
         let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::Done;
@@ -3474,13 +3474,14 @@ mod tests {
         let first = cells(&a, 160, 50);
         assert!(bird_cells(&first) > 100);
         assert!(!render_text(&a, 160, 50).contains("Simurvan installed"));
-        // Mid-flight it is away from home, still whole, the words not yet in.
-        a.anim = ANIM_FRAMES / 2;
+        // Mid-beat its wings have moved, the bird whole where it is, the
+        // words not yet in.
+        a.anim = ANIM_FRAMES / 4;
         let mid = cells(&a, 160, 50);
         assert_ne!(mid, first);
-        assert!(bird_cells(&mid) > 60, "the whole bird, on the screen");
+        assert!(bird_cells(&mid) > 100, "the whole bird, where it is");
         assert!(!render_text(&a, 160, 50).contains("Simurvan installed"));
-        // Home again at the end of the soar, the same to the cell.
+        // At rest again at the end of the flap, the same to the cell.
         a.anim = ANIM_FRAMES;
         assert_eq!(cells(&a, 160, 50), first);
         // The light runs through it, then the words come in, typed.
