@@ -124,6 +124,13 @@ run() {
     kill "$qpid" "$sway_pid" 2>/dev/null
     wait "$qpid" "$sway_pid" 2>/dev/null
     sway_pid=
+    # A window that said nothing: what it and sway said, once.
+    if ! grep -q '^qml: STATE' "$shot.log" && [[ -z ${told:-} ]]; then
+        told=1
+        printf 'cover_test: %s said nothing; its log, then sway'"'"'s:\n' "${shot##*/}"
+        head -n 40 "$shot.log"
+        head -n 40 "$rt/sway.log"
+    fi
     if grep -Ei 'failed to load|is not a type|not installed|ReferenceError|TypeError|SyntaxError|Cannot assign|Unable to assign|Cannot open' "$shot.log"; then
         FAIL=$((FAIL + 1)); printf 'FAIL QML errors in %s\n' "${shot##*/}"
     fi
