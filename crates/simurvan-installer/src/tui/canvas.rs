@@ -55,6 +55,10 @@ pub struct Canvas {
     w: usize,
     h: usize,
     tone: Vec<u8>,
+    /// How much of each sub-cell a moving bird only touches (0 to 1), and
+    /// in which tone: true colour lights the cell's ground by it, so a
+    /// moving edge is smooth rather than stepped (the console shows none).
+    soft: Vec<(u8, f32)>,
     /// Light around the bird, RGB only (0 none).
     pub bloom: f32,
 }
@@ -68,6 +72,7 @@ impl Canvas {
             w,
             h,
             tone: vec![NONE; w * h],
+            soft: Vec::new(),
             bloom: 0.0,
         }
     }
@@ -86,6 +91,21 @@ impl Canvas {
         if x < self.w && y < self.h {
             let t = &mut self.tone[y * self.w + x];
             *t = (*t).max(tone);
+        }
+    }
+
+    /// A sub-cell a moving bird covers `cover` of (0 to 1), in `tone`.
+    pub fn touch(&mut self, x: usize, y: usize, tone: u8, cover: f32) {
+        if x >= self.w || y >= self.h {
+            return;
+        }
+        if self.soft.is_empty() {
+            self.soft = vec![(NONE, 0.0); self.w * self.h];
+        }
+        let s = &mut self.soft[y * self.w + x];
+        let v = f32::from(tone) * cover;
+        if v > f32::from(s.0) * s.1 {
+            *s = (tone, cover.clamp(0.0, 1.0));
         }
     }
 
@@ -162,11 +182,59 @@ impl Canvas {
                 }
                 let cell = &mut buf[(x, y)];
                 cell.set_symbol(QUADRANT[bits]);
-                cell.set_fg(colour(tone, rgb));
+                if rgb {
+                    // The exact mean of the tones, between two of the ramp.
+                    #[allow(clippy::cast_precision_loss, reason = "four tones")]
+                    let mean = sum as f32 / n.max(1) as f32;
+                    cell.set_fg(ramp(mean));
+                } else {
+                    cell.set_fg(colour(tone, rgb));
+                }
             }
+        }
+        if rgb && !self.soft.is_empty() {
+            self.paint_soft(buf);
         }
         if rgb && self.bloom > 0.0 {
             self.paint_bloom(buf);
+        }
+    }
+
+    /// The sub-cells a moving bird only touches, as the ground of their
+    /// cell lit a little toward their tone (RGB only).
+    fn paint_soft(&self, buf: &mut Buffer) {
+        for cy in 0..usize::from(self.area.height) {
+            for cx in 0..usize::from(self.area.width) {
+                let (mut lit, mut tone) = (0.0f32, NONE);
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (x, y) = (2 * cx + dx, 2 * cy + dy);
+                    if self.get(x, y) > GHOST {
+                        continue;
+                    }
+                    let (t, c) = self.soft[y * self.w + x];
+                    if t > GHOST && c > 0.0 {
+                        lit += c / 4.0;
+                        tone = tone.max(t);
+                    }
+                }
+                if lit <= 0.0 {
+                    continue;
+                }
+                let (Ok(x), Ok(y)) = (u16::try_from(cx), u16::try_from(cy)) else {
+                    continue;
+                };
+                let (x, y) = (self.area.x + x, self.area.y + y);
+                if !buf.area.contains((x, y).into()) {
+                    continue;
+                }
+                let cell = &mut buf[(x, y)];
+                if matches!(cell.bg, Color::Indexed(0) | Color::Reset)
+                    || cell.bg == Color::Rgb(0x1A, 0x1D, 0x24)
+                {
+                    let to = RAMP[usize::from(tone.min(LIGHT))];
+                    cell.set_bg(mix((0x1A, 0x1D, 0x24), (to.0, to.1, to.2), lit * 0.55));
+                }
+            }
         }
     }
 
@@ -215,6 +283,22 @@ impl Canvas {
             }
         }
     }
+}
+
+/// A tone between two of the ramp's (`t` 0 to [`LIGHT`]), in RGB.
+fn ramp(t: f32) -> Color {
+    let t = t.clamp(0.0, f32::from(LIGHT));
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "0 to 6"
+    )]
+    let lo = t.floor() as usize;
+    let hi = (lo + 1).min(usize::from(LIGHT));
+    let (a, b) = (RAMP[lo], RAMP[hi]);
+    #[allow(clippy::cast_precision_loss, reason = "0 to 6")]
+    let f = t - lo as f32;
+    mix((a.0, a.1, a.2), (b.0, b.1, b.2), f)
 }
 
 /// `a` toward `b` by `f` (0 to 1).

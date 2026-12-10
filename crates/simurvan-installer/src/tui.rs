@@ -202,20 +202,22 @@ const YOU: [&str; 5] = [
     "Computer name",
 ];
 
-/// Frames of the Simurgh's take-off on *Done* after a finished install
-/// (ADR 0084), at [`FRAME`] each.
-const ANIM_FRAMES: usize = simurgh::FLY_FRAMES;
+/// Frames of the Simurgh's soar on *Done* after a finished install (ADR
+/// 0085), at [`SOAR_FRAME`] each.
+const ANIM_FRAMES: usize = simurgh::SOAR_FRAMES;
 /// Frames of its landing on *Done* after a stopped one (ADR 0084).
 const LAND_FRAMES: usize = simurgh::LAND_FRAMES;
-/// Frames the words of *Done* and the small bird take to settle in after
-/// the flight.
-const SETTLE_FRAMES: usize = 16;
+/// Frames after the soar, the bird home: the light runs through it and
+/// *Done*'s words come in (ADR 0085), at [`SOAR_FRAME`] each.
+const SETTLE_FRAMES: usize = view::WORDS_FRAMES;
 /// Frames since a screen came are counted up to here (enough for every
 /// arrival on it).
 const SINCE_MAX: usize = 600;
 /// One frame of anything that moves: the animations, the Simurgh's light,
 /// a screen fading in. Keys are read between frames, never after them.
 const FRAME: Duration = Duration::from_millis(60);
+/// One frame of the soar and what follows it, 30 a second (ADR 0085).
+const SOAR_FRAME: Duration = Duration::from_millis(33);
 /// Frames a new screen takes to fade in.
 const FADE_FRAMES: usize = 2;
 
@@ -383,6 +385,8 @@ pub struct App {
     /// finished step took, in seconds.
     pub began: Option<Instant>,
     pub step_began: Option<Instant>,
+    /// Seconds the whole install took, from its first step to its end.
+    pub finished_in: Option<u64>,
     /// The medium carries the system image (an offline install): which
     /// step takes the time, for the bar and the time left.
     pub source: Source,
@@ -461,6 +465,7 @@ impl App {
             step_seen: 0,
             began: None,
             step_began: None,
+            finished_in: None,
             source: Source::Image,
             part: None,
             took: vec![None; steps::STEPS.len()],
@@ -667,8 +672,8 @@ impl App {
         }
     }
 
-    /// Frames of *Done*'s animation: the take-off after a finished
-    /// install, the landing after a stopped one (ADR 0084).
+    /// Frames of *Done*'s animation: the soar after a finished
+    /// install (ADR 0085), the landing after a stopped one (ADR 0084).
     pub fn anim_len(&self) -> usize {
         if matches!(self.outcome, Some(Err(_))) {
             LAND_FRAMES
@@ -680,6 +685,26 @@ impl App {
     /// The *Done* animation is over (or skipped).
     pub fn anim_over(&self) -> bool {
         self.anim >= self.anim_len()
+    }
+
+    /// Frames after the animation until *Done* is settled: after a finished
+    /// install, the light through the bird and the words coming in.
+    fn settle_len(&self) -> usize {
+        if self.outcome == Some(Ok(())) {
+            SETTLE_FRAMES
+        } else {
+            0
+        }
+    }
+
+    /// *Done* is as it stays: the animation and the words have come in.
+    pub fn settled(&self) -> bool {
+        self.anim >= self.anim_len() + self.settle_len()
+    }
+
+    /// Any key: straight to *Done* as it stays.
+    fn skip_anim(&mut self) {
+        self.anim = self.anim.max(self.anim_len() + self.settle_len());
     }
 
     /// The hardware report (ADR 0025). A keyboard that could not unlock
@@ -731,10 +756,10 @@ impl App {
                 // ADR 0027 decision 4 holds for Ctrl+C too: the key exists
                 // only on this screen (and in RAM), so it is typed back first.
                 Screen::Done if self.recovery_unconfirmed() => {
-                    if self.anim_over() {
+                    if self.settled() {
                         self.error = Some(TYPE_THE_KEY_BACK.into());
                     } else {
-                        self.anim = self.anim_len();
+                        self.skip_anim();
                     }
                     return None;
                 }
@@ -933,9 +958,9 @@ impl App {
             }
             Screen::Done => {
                 let last = self.recovery_last();
-                if !self.anim_over() {
+                if !self.settled() {
                     // Any key skips the animation.
-                    self.anim = self.anim_len();
+                    self.skip_anim();
                 } else if let Some(last) = last {
                     // ADR 0027 decision 4: its last group typed back, so
                     // nobody leaves without having written it down.
@@ -1454,6 +1479,7 @@ impl App {
         self.step_seen = 0;
         self.began = None;
         self.step_began = None;
+        self.finished_in = None;
         self.part = None;
         self.took = vec![None; steps::STEPS.len()];
         self.anim = 0;
@@ -1767,7 +1793,9 @@ fn attend<B: Backend>(
             return Ok(());
         }
         let animating = app.screen == Screen::Done && app.anim < app.anim_len() + SETTLE_FRAMES;
-        if event::poll(FRAME).map_err(|e| e.to_string())? {
+        let soaring = animating && app.outcome == Some(Ok(()));
+        let frame = if soaring { SOAR_FRAME } else { FRAME };
+        if event::poll(frame).map_err(|e| e.to_string())? {
             if let Ev::Key(k) = event::read().map_err(|e| e.to_string())?
                 && let Some(confirmed) = app.key(k)
             {
@@ -2056,6 +2084,7 @@ fn install_finished(app: &mut App, log: &mut InstallLog, (outcome, closed): Fini
         .then(|| std::fs::read_to_string(steps::RECOVERY_KEY).ok())
         .flatten()
         .map(|k| k.trim().to_owned());
+    app.finished_in = app.began.map(|t| t.elapsed().as_secs());
     app.outcome = Some(outcome);
     app.closed = closed;
     app.screen = Screen::Done;
@@ -2236,9 +2265,10 @@ pub fn render_all(dir: &std::path::Path) -> Result<(), String> {
     a.screen = Screen::Done;
     a.done_steps = steps::STEPS.len();
     a.outcome = Some(Ok(()));
+    a.finished_in = Some(127);
     a.anim = ANIM_FRAMES / 2;
     shot("8-done-moving", &a)?;
-    a.anim = ANIM_FRAMES;
+    a.anim = ANIM_FRAMES + SETTLE_FRAMES;
     a.closed = Some(Ok(()));
     shot("9-done", &a)?;
     a.recovery = Some("123456-234567-345678-456789-567890-678901-789012-890123".into());
@@ -2903,11 +2933,11 @@ mod tests {
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
         a.anim = 3;
-        assert!(!render_text(&a, 100, 34).contains("Simurvan is installed"));
+        assert!(!render_text(&a, 100, 34).contains("Simurvan installed"));
         let _ = a.key(key(KeyCode::Char('x')));
-        assert!(a.anim_over() && !a.quit, "a key skips the animation only");
+        assert!(a.settled() && !a.quit, "a key skips the animation only");
         let text = render_text(&a, 100, 34);
-        assert!(text.contains("Simurvan is installed") && text.contains("███"));
+        assert!(text.contains("Simurvan installed in") && text.contains("███"));
         let _ = a.key(key(KeyCode::Enter));
         assert!(a.quit);
     }
@@ -3133,7 +3163,7 @@ mod tests {
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        a.anim = ANIM_FRAMES;
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         a.closed = Some(Ok(()));
         let text = render_text(&a, 160, 50);
         assert!(text.contains("Remove the USB stick"), "{text}");
@@ -3429,31 +3459,110 @@ mod tests {
     }
 
     #[test]
-    fn a_finished_install_flies_then_settles_into_a_small_mark() {
+    fn a_finished_install_soars_and_lands_where_it_took_off() {
         let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
         a.closed = Some(Ok(()));
+        a.finished_in = Some(127);
+        a.ran = confirmed_plan();
         a.done_steps = steps::STEPS.len();
-        // The first frame: the whole bird, no words yet.
+        // The first frame: the whole bird where it was, no words yet.
         a.anim = 0;
+        a.tick = 0;
         let first = cells(&a, 160, 50);
         assert!(bird_cells(&first) > 100);
-        assert!(!render_text(&a, 160, 50).contains("Simurvan is installed"));
-        // Gone at the top by the end of the flight: only feathers left.
-        a.anim = ANIM_FRAMES - 1;
-        assert!(bird_cells(&cells(&a, 160, 50)) < 40);
-        // Settled: the words, and the bird small at the top.
+        assert!(!render_text(&a, 160, 50).contains("Simurvan installed"));
+        // Mid-flight it is away from home, still whole, the words not yet in.
+        a.anim = ANIM_FRAMES / 2;
+        let mid = cells(&a, 160, 50);
+        assert_ne!(mid, first);
+        assert!(bird_cells(&mid) > 60, "the whole bird, on the screen");
+        assert!(!render_text(&a, 160, 50).contains("Simurvan installed"));
+        // Home again at the end of the soar, the same to the cell.
+        a.anim = ANIM_FRAMES;
+        assert_eq!(cells(&a, 160, 50), first);
+        // The light runs through it, then the words come in, typed.
+        a.anim = ANIM_FRAMES + 2;
+        assert!(!render_text(&a, 160, 50).contains("Simurvan installed"));
         a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         let text = render_text(&a, 160, 50);
-        assert!(text.contains("Simurvan is installed."), "{text}");
-        let settled = bird_cells(&cells(&a, 160, 50));
-        assert!(settled > 40 && settled < bird_cells(&first), "{settled}");
-        // A key skips the flight, and nothing else.
+        assert!(text.contains("Simurvan installed in 2:07"), "{text}");
+        assert!(
+            text.contains("encrypted") || text.contains("\u{00B7}"),
+            "what was made: {text}"
+        );
+        let settled = cells(&a, 160, 50);
+        assert_eq!(
+            bird_cells(&settled),
+            bird_cells(&first),
+            "the same bird, home"
+        );
+        // A key skips straight to the settled screen, and nothing else.
         a.anim = 5;
         let _ = a.key(key(KeyCode::Char('x')));
-        assert!(a.anim_over() && !a.quit);
+        assert!(a.settled() && !a.quit);
+        assert!(render_text(&a, 160, 50).contains("Simurvan installed in 2:07"));
+    }
+
+    #[test]
+    fn a_small_screen_shows_done_at_once() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.screen = Screen::Done;
+        a.outcome = Some(Ok(()));
+        a.closed = Some(Ok(()));
+        a.finished_in = Some(45);
+        a.anim = 0;
+        assert!(render_text(&a, 60, 20).contains("Simurvan installed in 0:45"));
+    }
+
+    #[test]
+    fn the_install_time_reads_as_a_clock() {
+        assert_eq!(view::fmt_clock(0), "0:00");
+        assert_eq!(view::fmt_clock(45), "0:45");
+        assert_eq!(view::fmt_clock(127), "2:07");
+        assert_eq!(view::fmt_clock(723), "12:03");
+        assert_eq!(view::fmt_clock(3599), "59:59");
+        assert_eq!(view::fmt_clock(3600), "1:00:00");
+        assert_eq!(view::fmt_clock(3729), "1:02:09");
+        assert_eq!(view::fmt_clock(36_000), "10:00:00");
+    }
+
+    #[test]
+    fn the_whole_install_is_timed_from_its_first_step_to_its_end() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.event(&Event::Start(0, steps::STEPS[0]));
+        a.began = Instant::now().checked_sub(Duration::from_secs(127));
+        let mut log = InstallLog::new(&t.path().join("log"));
+        install_finished(&mut a, &mut log, (Ok(()), Some(Ok(()))));
+        assert_eq!(a.finished_in, Some(127));
+        assert_eq!(a.screen, Screen::Done);
+        // R after a stopped install times the new run from its own start.
+        a.ran = confirmed_plan();
+        let _ = a.again();
+        assert_eq!(a.finished_in, None);
+    }
+
+    #[test]
+    fn the_thread_shines_end_to_end_as_the_install_is_done() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.screen = Screen::Done;
+        a.outcome = Some(Ok(()));
+        let lit = |a: &App| {
+            view::thread(a, 80)[0]
+                .spans
+                .iter()
+                .filter(|s| s.style.fg == Some(view_theme::LINEN))
+                .count()
+        };
+        a.anim = view::SHINE / 2;
+        assert!(lit(&a) > 0, "a light on the thread");
+        a.anim = view::SHINE;
+        assert_eq!(lit(&a), 0, "once, then the thread is gold");
     }
 
     #[test]
@@ -3871,7 +3980,7 @@ mod tests {
         // A finished install never runs again.
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        a.anim = ANIM_FRAMES;
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         assert!(a.key(key(KeyCode::Char('r'))).is_none());
     }
 
@@ -3992,7 +4101,7 @@ mod tests {
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        a.anim = ANIM_FRAMES;
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         a.closed = Some(Ok(()));
         a.recovery = Some("111111-222222-333333-444444-555555-666666-777777-888888".into());
         // The installer's 1280x800 console is 160 columns; 100 still fits.
@@ -4049,7 +4158,7 @@ mod tests {
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        a.anim = ANIM_FRAMES;
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         a.closed = Some(Ok(()));
         a.recovery = Some(k.into());
         // The installer's console: 1280x800 in the 16 px font.
@@ -4287,7 +4396,7 @@ mod tests {
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        a.anim = ANIM_FRAMES;
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         a.closed = Some(Ok(()));
         a.recovery = Some("111111-222222-333333-444444-555555-666666-777777-888888".into());
         let _ = a.key(key(KeyCode::Enter));
@@ -4309,7 +4418,7 @@ mod tests {
         let mut b = ready(t.path());
         b.screen = Screen::Done;
         b.outcome = Some(Ok(()));
-        b.anim = ANIM_FRAMES;
+        b.anim = ANIM_FRAMES + SETTLE_FRAMES;
         let _ = b.key(key(KeyCode::Enter));
         assert!(b.quit);
     }
@@ -4352,7 +4461,7 @@ mod tests {
         let mut b = ready(t.path());
         b.screen = Screen::Done;
         b.outcome = Some(Err("Install the base system: no space".into()));
-        b.anim = ANIM_FRAMES;
+        b.anim = ANIM_FRAMES + SETTLE_FRAMES;
         b.recovery = None;
         let _ = b.key(ctrl_c);
         assert!(b.quit);
