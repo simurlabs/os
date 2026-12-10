@@ -72,6 +72,24 @@ expect 0 "the field is its hairline (no lock, no eye)" test "$(field "$quiet")" 
 expect 0 "the field with the lock and the eye is a field too" test "$(field "$SHOTS/greeter-zafaran.png")" = field
 expect 0 "the boot screen alone has no field" test "$(field "$SHOTS/boot-screen-simurgh.png")" = None
 expect 0 "check_splash.py: the boot screen's picture, with or without a field (the passphrase's or the login's)" python3 "$E2E/check_splash.py" "$quiet"
+# Audit LOGIN-TAB: check_reveal.py, the ISO E2E's judge of the login
+# screen after a password shown with Tab was refused. The field as Qt drew
+# it (shell/greeter/Hairline.qml, qmltestrunner offscreen, 2026-12-10)
+# over greeter-zafaran.png with its lock and eye painted out:
+# greeter-reveal-hidden (abcd typed: four feathers) and
+# greeter-reveal-shown (Tab: abcd in gilt).
+reveal() { python3 "$E2E/check_reveal.py" "$@"; }
+expect 0 "the field shown with Tab, then hidden again after a wrong password" \
+    reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-shown.png" "$SHOTS/greeter-reveal-hidden.png"
+expect 1 "LOGIN-TAB: still shown after a wrong password is refused" \
+    reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-shown.png" "$SHOTS/greeter-reveal-shown.png"
+expect 1 "Tab that showed nothing proves nothing" \
+    reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-hidden.png"
+expect 1 "the empty field is not the password typed again" \
+    reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-shown.png" "$SHOTS/greeter-zafaran.png"
+expect 2 "screens of different sizes are not compared" \
+    reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-shown.png" "$SHOTS/greeter-zafaran-1024.png"
+expect 0 "both are the login screen" greeter "$SHOTS/greeter-reveal-shown.png"
 expect 0 "the text login is the text login" greeter --text-login "$SHOTS/text-login.png"
 expect 1 "a black screen is not the text login" greeter --text-login "$SHOTS/black.png"
 

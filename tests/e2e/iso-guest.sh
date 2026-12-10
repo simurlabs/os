@@ -1117,6 +1117,53 @@ stage1() {
     next_boot 2
 }
 
+# Audit LOGIN-TAB: a password shown with Tab on the login screen is shown
+# for that attempt only. Boot 2's login screen, where nobody logs in: the
+# runner types the same characters three times (E2E-KEYS) and takes the
+# screen each time: typed (feathers), shown with Tab (gilt), and typed
+# again after Return gave the shown password in and PAM refused it (it is
+# not saman's password). check_reveal.py on the runner judges the three
+# (iso-x86_64.sh). One refusal, well under pam_faillock's lockout; nothing
+# logs in on this boot.
+greeter_keys() {
+    local i t
+    for i in $(seq 1 90); do
+        pgrep -u greeter -f 'simurvan/shell/greeter.qml' >/dev/null && break
+        sleep 1
+    done
+    pgrep -u greeter -f 'simurvan/shell/greeter.qml' >/dev/null ||
+        { fail "LOGIN-TAB: the login screen is not up on boot 2" "$(journalctl -b -u greetd --no-pager 2>&1 | tail -n 10)"; return; }
+    sleep 4   # the field takes focus, the Simurgh and its field have faded in
+    # Each line waits for the runner's pass over the serial log before the
+    # next: keys and the screen after them are never taken in one pass.
+    say "E2E-KEYS abcd"
+    sleep 3
+    shot greeter-keys-hidden
+    say "E2E-KEYS {tab}"
+    sleep 3
+    shot greeter-keys-shown
+    t=$(date +%s)
+    say "E2E-KEYS {ret}"
+    local end=$((SECONDS + 30)) refused=0
+    while ((SECONDS < end)); do
+        if journalctl -b -q --no-pager -S "@$t" 2>/dev/null | grep -q 'authentication failure.*user=saman'; then
+            refused=1
+            break
+        fi
+        sleep 0.5
+    done
+    if ((refused)); then
+        pass "LOGIN-TAB: the password given in while shown was refused by PAM"
+    else
+        fail "LOGIN-TAB: no refusal from PAM after Return" "$(journalctl -b -q --no-pager -S "@$t" 2>&1 | tail -n 15)"
+    fi
+    sleep 6   # PAM's delay after a failure, then greetd's answer to the screen
+    say "E2E-KEYS abcd"
+    sleep 3
+    shot greeter-keys-after-wrong
+    say "E2E-KEYS {esc}"
+}
+
 stage2() {
     say "boot 2: after the rollback"
     [[ $(findmnt -no FSROOT /) == /@ ]] && pass "root is the subvolume @" || fail "root subvolume"
@@ -1128,6 +1175,7 @@ stage2() {
     # back), so the running kernel lacks the parameter.
     ! grep -qwE 'fbcon=nodefer|initramfs_async=0' /proc/cmdline && grep -q '^cmdline .*next update' <<<"$(simurvan state)" &&
         pass "state: booted as an older machine (no fbcon=nodefer)" || fail "state before I" "$(cat /proc/cmdline); $(simurvan state 2>&1)"
+    greeter_keys
     publish 2
     local o
     o=$(out_of simurvan update -y)

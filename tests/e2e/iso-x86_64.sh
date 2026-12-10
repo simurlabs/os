@@ -343,6 +343,22 @@ for s in greeter:check_greeter.py desktop:check_desktop.py desktop-apps:check_de
         ok=0
     fi
 done
+# Audit LOGIN-TAB: boot 2's login screen, a password shown with Tab and
+# refused, then typed again: hidden again (iso-guest.sh greeter_keys).
+reveal=() taken=1
+for s in greeter-keys-hidden greeter-keys-shown greeter-keys-after-wrong; do
+    reveal+=("$WORK/shots/$s.png")
+    [[ -s $WORK/shots/$s.png ]] || taken=0
+done
+if ((!taken)); then
+    say "FAIL boot 2's login screen was not taken three times for the Tab check (shots/greeter-keys-*.png)"
+    ok=0
+elif verdict=$(python3 "$HERE/check_reveal.py" "${reveal[@]}"); then
+    say "PASS a password shown with Tab is hidden again after a wrong one: $verdict"
+else
+    say "FAIL a password shown with Tab after a wrong one: $verdict (shots/greeter-keys-*.png in iso-e2e-screens)"
+    ok=0
+fi
 # ADR 0040: from the boot screen to the login screen on boot 1, a screen
 # every 0.1 s (handoff.tsv; the screens where it changed are
 # shots/boot1-handoff-*.png): never a black one.

@@ -8,9 +8,12 @@ import "Handoff.js" as H
 // is typed, and a small saffron feather for each character: the Simurgh
 // and one quiet field, nothing to look at or click beside it (ADR 0072,
 // 2026-12-10: no lock, no eye). Tab shows the password in gilt and hides
-// it again; Esc empties the field. A wrong password turns the line a
-// soft ember until the next key. The real input is a TextInput no one
-// sees; nothing it holds is drawn but by this item.
+// it again, for this attempt only: Return, a wrong password and another
+// person chosen hide it again, so the next attempt and the next person
+// never start with it on the screen (audit LOGIN-TAB). Esc empties the
+// field. A wrong password turns the line a soft ember until the next key.
+// The real input is a TextInput no one sees; nothing it holds is drawn
+// but by this item.
 //
 // From Return on the field becomes the progress line in place (ADR
 // 0074): the feathers fade, the hairline draws in to
@@ -33,7 +36,15 @@ FocusScope {
     // Whether a password can be typed now (not while greetd checks one).
     property bool open: true
     property bool wrong: false
+    // Tab: the password shown in gilt. Never outlives the attempt it was
+    // asked for (audit LOGIN-TAB): hidden again on Return (onAccepted),
+    // when the password was refused (wrong) and when another person is
+    // chosen (person).
     property bool revealed: false
+    onWrongChanged: if (wrong) revealed = false
+    // Whose password this is (Greeter.qml: the chosen user's name).
+    property string person: ""
+    onPersonChanged: revealed = false
     // Words under the field: what PAM said, or whose login this is when
     // Up or Down chose another person.
     property string words: ""
@@ -99,6 +110,9 @@ FocusScope {
                 field.wrong = false;
         }
         onAccepted: {
+            // Given in (or nothing to give): what the next attempt types is
+            // hidden until Tab is pressed again.
+            field.revealed = false;
             if (text === "")
                 return;
             const p = text;

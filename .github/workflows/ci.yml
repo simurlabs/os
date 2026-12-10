@@ -214,6 +214,12 @@ jobs:
       # headless sway, the packages of the step above).
       - name: The cover's first frame is the cover drawn (tolerance 0)
         run: bash tests/cover_test.sh
+      # The login screen's password field under real key presses (Qt's
+      # qmltestrunner, offscreen): Tab shows the password for one attempt
+      # only; Return, a wrong password and another person hide it again
+      # (audit LOGIN-TAB).
+      - name: The password field's keys (qmltestrunner)
+        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/greeter_keys_test.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

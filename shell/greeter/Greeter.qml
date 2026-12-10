@@ -342,6 +342,9 @@ Scope {
                     progress: root.progress
                     focus: win.primary
                     open: root.phase === "idle" && root.user !== null
+                    // Another person chosen (Up or Down): a password shown
+                    // with Tab is hidden again (audit LOGIN-TAB).
+                    person: root.user ? root.user.name : ""
                     words: root.chosen !== "" ? root.chosen : Z.failureWords(root.message)
                     onTyped: {
                         bird.glint();
