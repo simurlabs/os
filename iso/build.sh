@@ -539,6 +539,16 @@ live usr/local/lib/simurvan/console-text | grep -q 'KDSETMODE' ||
     die "the live system cannot give tty1 back to the text console after the Simurgh (usr/local/lib/simurvan/console-text)"
 unsquashfs -l "$sfs" usr/bin/python3 2>/dev/null | grep -qx 'squashfs-root/usr/bin/python3' ||
     die "the live system lacks /usr/bin/python3 (console-text needs it)"
+# mkarchiso gives the live root's files their modes only through
+# profiledef.sh's file_permissions: a program missing there is no program
+# on the ISO, and the handover's night (console-night) exited 126
+# unpainted, a black frame between the Simurgh and the night (audit
+# LOGIN-BLACK, ISO E2E run 48456712687).
+for f in usr/local/lib/simurvan/boot-screen usr/local/lib/simurvan/console-text \
+    usr/share/simurvan/bin/console-night usr/share/simurvan/bin/console-font usr/local/bin/simurvan-installer; do
+    unsquashfs -lls "$sfs" "$f" 2>/dev/null | grep -qE "^-rwx.* squashfs-root/$f\$" ||
+        die "the live system's /$f is not a program (iso/profile/profiledef.sh file_permissions)"
+done
 live usr/share/plymouth/themes/simurvan/simurvan.script | grep -q 'Image("simurgh.png")' || die "Simurvan's Plymouth theme is not on the live system"
 live usr/share/plymouth/themes/simurvan/simurgh.png | cmp -s - "$ROOT/system/usr/share/simurvan/boot/plymouth/simurgh.png" ||
     die "the live system's Simurgh is not the committed one"
