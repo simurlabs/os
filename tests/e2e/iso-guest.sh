@@ -313,6 +313,33 @@ wait_until() { # wait_until SECONDS CMD...: true once CMD is
     "$@"
 }
 
+# ADR 0080: the theme is applied again at the login, before the desktop
+# starts, only to the generated files whose text changed. Before the login,
+# saman's home is made as an install from before ADR 0080 with one stale
+# file would be: no record, and foot's theme file another theme's (the
+# terminal is not on the screen at the login). At the login: that file is
+# the configured theme's again, its old copy kept as .bak, the six files on
+# record, and the shell's theme.json, already right, not written (its time
+# kept).
+THEME_C=/home/saman/.config
+THEME_RECORD=/home/saman/.local/state/simurvan/theme-applied
+theme_login_prepare() {
+    rm -f -- "$THEME_RECORD"
+    runuser -u saman -- simurvan theme render foot --theme lajvard --output "$THEME_C/foot/simurvan-theme.ini" >>"$STATE/log" 2>&1
+    stat -c %y -- "$THEME_C/simurvan/theme.json" >"$STATE/theme-json-time" 2>&1
+}
+theme_login_check() {
+    local want got
+    want=$(runuser -u saman -- env HOME=/home/saman simurvan theme render foot 2>&1)
+    got=$(cat -- "$THEME_C/foot/simurvan-theme.ini" 2>&1)
+    [[ $got == "$want" ]] && grep -qF -- '--theme lajvard' "$THEME_C/foot/simurvan-theme.ini.bak" 2>/dev/null &&
+        [[ $(grep -c $'^[a-z]*\t[0-9a-f]\{64\}$' "$THEME_RECORD" 2>/dev/null) == 6 ]] &&
+        [[ $(stat -c %y -- "$THEME_C/simurvan/theme.json" 2>&1) == "$(cat "$STATE/theme-json-time")" ]] &&
+        journalctl -b -q --no-pager -o cat -t simurvan-theme 2>/dev/null | grep -qF 'foot/simurvan-theme.ini.bak' &&
+        pass "ADR 0080: the login applied the theme again: a stale foot theme file is the configured theme's, its copy kept as .bak, theme.json untouched, six files on record" ||
+        fail "ADR 0080 theme at login" "$(head -n 2 "$THEME_C/foot/simurvan-theme.ini" 2>&1); bak: $(head -n 1 "$THEME_C/foot/simurvan-theme.ini.bak" 2>&1); record: $(cat "$THEME_RECORD" 2>&1); theme.json $(stat -c %y -- "$THEME_C/simurvan/theme.json" 2>&1) was $(cat "$STATE/theme-json-time" 2>&1); journal: $(journalctl -b -q --no-pager -o cat -t simurvan-theme 2>&1 | tail -n 8)"
+}
+
 # ADR 0014: the machine boots quietly to Simurvan's own login screen, and
 # the password set at install time logs in to the desktop. The host types
 # it (qmp_shots.py) once this says E2E-GREETER-READY.
@@ -373,6 +400,7 @@ login_screen() {
     # ADR 0041: which hops of the frame handed on this system carries; the
     # runner arms the strict judge of the screen only when every one is.
     say "E2E-HANDOFF-HOPS $(e2e_handoff_hops /)"
+    theme_login_prepare
     sleep 3   # the field takes focus, the Simurgh and its field have faded in
     # What reached the screen, judged by its pixels on the host
     # (check_greeter.py): a greeter that runs and shows nothing passes
@@ -417,6 +445,7 @@ login_screen() {
     fi
     if pgrep -u saman -x Hyprland >/dev/null && pgrep -u saman -f '/usr/share/simurvan/shell' >/dev/null; then
         pass "the password from the install logs in: saman's desktop and shell are running"
+        theme_login_check
     else
         fail "login" "$(journalctl -b -u greetd --no-pager 2>&1 | tail -n 15; pgrep -a -f 'Hyprland|quickshell|agreety')"
     fi

@@ -42,6 +42,7 @@ S
 cat >"$bin/Hyprland" <<'S'
 #!/usr/bin/env bash
 env | sort >"$WORK/hyprland-env"
+cp -- "$WORK/simurvan" "$WORK/simurvan-at-hyprland" 2>/dev/null
 S
 # systemd-cat: runs the command after --; without one, keeps what it reads.
 cat >"$bin/systemd-cat" <<'S'
@@ -83,6 +84,16 @@ if [[ -n ${DRAWS_IN_SOFTWARE:-} && ${LIBGL_ALWAYS_SOFTWARE:-} == 1 ]]; then
     echo '{"Virtual-1":{"levels":{"2":[{"namespace": "simurvan-rail"},{"namespace": "simurvan-island"}]}}}' >"$WORK/layers"
 fi
 S
+# simurvan theme apply (ADR 0080): slow enough that a session that did not
+# wait for it would start Hyprland first (Hyprland keeps what it had said).
+cat >"$bin/simurvan" <<'S'
+#!/usr/bin/env bash
+echo "$*" >>"$WORK/simurvan"
+sleep 0.3
+echo 'wrote a theme file'
+echo done >>"$WORK/simurvan"
+[[ -z ${THEME_APPLY_FAILS:-} ]] || { echo 'error: no theme' >&2; exit 1; }
+S
 cat >"$bin/notify-send" <<'S'
 #!/usr/bin/env bash
 echo "$*" >>"$WORK/notified"
@@ -90,7 +101,7 @@ S
 chmod +x "$bin"/*
 
 fresh() {
-    rm -f -- "$work"/{systemctl,systemctl-env,dbus,child-env,hyprland-env,journal,journal-tags,layers,pkill,restarted,qs-env,notified}
+    rm -f -- "$work"/{systemctl,systemctl-env,dbus,child-env,hyprland-env,journal,journal-tags,layers,pkill,restarted,qs-env,notified,simurvan,simurvan-at-hyprland}
 }
 E() { # E [VAR=value...] CMD...: with the stand-ins and nothing else
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" HOME="$work/home" SIMURVAN_SYS="$work/sys" \
@@ -194,6 +205,14 @@ E bash "$B/session"
 check "session: an ordinary GPU, nothing forced" lacks hyprland-env SIMURVAN_CLIENT_SOFTWARE
 check "session: through systemd-cat (simurvan-session)" has journal-tags simurvan-session
 check "session: nothing to push" test ! -e "$work/dbus"
+check "session: the theme applied again (ADR 0080)" has simurvan 'theme apply'
+check "session: ... and done before Hyprland starts" has simurvan-at-hyprland 'done'
+check "session: ... said in the journal (simurvan-theme)" has journal 'simurvan-theme: wrote a theme file'
+fresh
+E THEME_APPLY_FAILS=1 SIMURVAN_LEAVE_FRAME_CMD=false bash "$B/session" >"$work/console" 2>&1
+check "session: a failed theme apply does not stop the desktop" test -s "$work/hyprland-env"
+check "session: ... its error in the journal" has journal 'simurvan-theme: error: no theme'
+check "session: ... nothing on the console" test ! -s "$work/console"
 
 gpu vmwgfx 0x15ad 0x0405
 fresh

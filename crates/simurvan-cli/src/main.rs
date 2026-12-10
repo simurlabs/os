@@ -26,6 +26,7 @@ macro_rules! say {
 mod machine;
 mod shell_cmds;
 mod sys_cmds;
+mod theme_apply;
 use shell_cmds::{OnOff, WifiCmd};
 
 const EXIT_FAILED: u8 = 1;
@@ -311,6 +312,18 @@ enum ThemeCmd {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Write the six theme files in ~/.config where the theme's text for
+    /// them changed since simurvan last wrote them (ADR 0080; run at each
+    /// login). A file changed since is kept as <file>.bak when written.
+    Apply {
+        /// A built-in theme; without it, `appearance.theme` from system.toml.
+        #[arg(long)]
+        theme: Option<String>,
+        /// Write every file that differs from the theme's text, on record or
+        /// not (setup-user).
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -364,6 +377,7 @@ fn main() -> ExitCode {
                 theme,
                 output,
             } => theme_render(&target, theme.as_deref(), output.as_deref()),
+            ThemeCmd::Apply { theme, force } => theme_apply_cmd(theme.as_deref(), force),
         },
         Command::Status {
             watch,
@@ -816,6 +830,60 @@ fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> Exi
                 ExitCode::from(EXIT_IO)
             }
         },
+    }
+}
+
+/// `simurvan theme apply` (ADR 0080): the theme and every target's text are
+/// made before any file is written, so an unknown theme or an invalid
+/// system.toml writes nothing.
+fn theme_apply_cmd(theme: Option<&str>, force: bool) -> ExitCode {
+    let name = match theme {
+        Some(name) => name.to_owned(),
+        None => match configured_theme() {
+            Ok(name) => name,
+            Err(code) => return code,
+        },
+    };
+    let t = match load_theme(&name) {
+        Ok(t) => t,
+        Err(code) => return code,
+    };
+    let texts: Vec<_> = simurvan_theme::render::Target::ALL
+        .into_iter()
+        .map(|target| (target, simurvan_theme::render::render(&t, target)))
+        .collect();
+    let env = |k| std::env::var_os(k).map(PathBuf::from);
+    let Some((config, state)) =
+        theme_apply::dirs(env("XDG_CONFIG_HOME"), env("XDG_STATE_HOME"), env("HOME"))
+    else {
+        eprintln!("error: cannot find the config and state locations; set $HOME");
+        return ExitCode::from(EXIT_IO);
+    };
+    let report = theme_apply::apply(
+        &texts,
+        &config,
+        &state.join(theme_apply::RECORD),
+        force,
+        &write_atomic,
+    );
+    for (path, outcome) in &report.files {
+        match outcome {
+            theme_apply::Outcome::Written => say!("wrote {} ({name})", path.display()),
+            theme_apply::Outcome::WrittenKept(kept) => say!(
+                "wrote {} ({name}); its changed copy is kept as {}",
+                path.display(),
+                kept.display()
+            ),
+            theme_apply::Outcome::Unchanged | theme_apply::Outcome::Recorded => {}
+        }
+    }
+    for (path, e) in &report.errors {
+        eprintln!("error: could not write {}: {e}", path.display());
+    }
+    if report.errors.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(EXIT_IO)
     }
 }
 

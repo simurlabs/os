@@ -13,7 +13,7 @@ Unknown keys are **errors**. Every section is optional except `schema_version`.
 | `system.timezone` | string | unset | IANA zone (`Asia/Tehran`, `UTC`, `CET`) |
 | `system.locale` | string | `en_US.UTF-8` | non-empty |
 | `system.keyboard_layouts` | [string] | `["us"]` | ≥1, XKB names; duplicates warn |
-| `appearance.theme` | string | `chini` | a built-in theme (`simurvan theme list`); applied by `setup-user` (ADR 0064) |
+| `appearance.theme` | string | `chini` | a built-in theme (`simurvan theme list`); applied at the next login (ADR 0080), or at once by `setup-user` (ADR 0064) |
 | `appearance.font` | string | `JetBrainsMono Nerd Font` | non-empty |
 | `appearance.font_size` | int | `11` | 6–32 |
 | `appearance.gaps` | int | `6` | 0–64 |
