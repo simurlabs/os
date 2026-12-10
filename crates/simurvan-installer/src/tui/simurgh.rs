@@ -248,7 +248,8 @@ impl Mask {
         self.plumes = PLUMES
             .iter()
             .zip(PLUME_ROOTS)
-            .map(|(p, root)| Plume::new(self.wf(), p, root))
+            .zip(PLUME_DRAW_IN)
+            .map(|((p, root), draw_in)| Plume::new(self.wf(), p, root, draw_in))
             .collect();
         self.plume_of = vec![NO_PLUME; w * h];
         // Each pixel of the tail goes to the plume whose spine passes
@@ -502,7 +503,9 @@ fn wrap(a: f32) -> f32 {
 /// 90 down): the outer plume, the middle one (on round under the body to
 /// its end at the bottom right), the inner one and the short one by the
 /// body. Stood up, each curls less and is held higher: lifted and
-/// straighter, never drooping.
+/// straighter, never drooping; the big middle one uncurls its whole loop
+/// and its streamer into one long plume out behind, as the outer one does
+/// ([`PLUME_DRAW_IN`]).
 const PLUMES: [&[(f32, f32, f32)]; 4] = [
     &[
         (156.0, 150.0, 176.0),
@@ -519,36 +522,36 @@ const PLUMES: [&[(f32, f32, f32)]; 4] = [
     ],
     &[
         (156.0, 154.0, 168.0),
-        (130.0, 160.0, 176.0),
-        (104.0, 163.0, 174.0),
-        (82.0, 167.0, 164.0),
-        (62.0, 174.0, 148.0),
-        (48.0, 184.0, 128.0),
-        (39.0, 197.0, 104.0),
-        (36.0, 212.0, 76.0),
-        (40.0, 226.0, 46.0),
-        (50.0, 235.0, 18.0),
-        (64.0, 239.0, -8.0),
-        (80.0, 238.0, -26.0),
-        (96.0, 232.0, -34.0),
-        (112.0, 222.0, -34.0),
-        (128.0, 211.0, -30.0),
-        (146.0, 201.0, -26.0),
-        (162.0, 193.0, -20.0),
-        (178.0, 189.0, -14.0),
-        (193.0, 189.0, -8.0),
-        (204.0, 193.0, -4.0),
-        (211.0, 199.0, 0.0),
+        (130.0, 160.0, 170.0),
+        (104.0, 163.0, 170.0),
+        (82.0, 167.0, 168.0),
+        (62.0, 174.0, 166.0),
+        (48.0, 184.0, 165.0),
+        (39.0, 197.0, 164.0),
+        (36.0, 212.0, 163.0),
+        (40.0, 226.0, 162.0),
+        (50.0, 235.0, 161.0),
+        (64.0, 239.0, 160.0),
+        (80.0, 238.0, 159.0),
+        (96.0, 232.0, 158.0),
+        (112.0, 222.0, 157.0),
+        (128.0, 211.0, 156.0),
+        (146.0, 201.0, 155.0),
+        (162.0, 193.0, 154.0),
+        (178.0, 189.0, 153.0),
+        (193.0, 189.0, 152.0),
+        (204.0, 193.0, 151.0),
+        (211.0, 199.0, 150.0),
         (216.0, 207.0, 0.0),
     ],
     &[
         (156.0, 156.0, 168.0),
-        (130.0, 163.0, 174.0),
-        (110.0, 166.0, 166.0),
-        (94.0, 171.0, 154.0),
-        (82.0, 178.0, 141.0),
-        (73.0, 188.0, 128.0),
-        (68.0, 200.0, 118.0),
+        (130.0, 163.0, 166.0),
+        (110.0, 166.0, 162.0),
+        (94.0, 171.0, 158.0),
+        (82.0, 178.0, 154.0),
+        (73.0, 188.0, 150.0),
+        (68.0, 200.0, 146.0),
         (66.0, 214.0, 0.0),
     ],
     &[
@@ -564,6 +567,22 @@ const PLUMES: [&[(f32, f32, f32)]; 4] = [
 /// [`BEND_IN`] further on.
 const PLUME_ROOTS: [f32; 4] = [70.0, 52.0, 47.0, 14.0];
 const BEND_IN: f32 = 30.0;
+/// How much of its length each plume keeps when it is stood up, its loop
+/// and its streamer straightened out behind: as much as `.0` up to `.2`
+/// along it (mask pixels), as much as `.1` from `.3` on, eased between.
+/// The big middle plume is far longer than the room behind the bird, so
+/// stood up it is seen end-on, drawn in toward the body (its streamer the
+/// most, its loop less, where it leaves the others not at all), and drawn
+/// in early as it rises, so it never sweeps down out of the room as it
+/// uncurls; the others keep their whole length.
+const PLUME_DRAW_IN: [(f32, f32, f32, f32); 4] = [
+    (1.0, 1.0, 0.0, 1.0),
+    (1.0, 0.2, 100.0, 220.0),
+    (1.0, 1.0, 0.0, 1.0),
+    (1.0, 1.0, 0.0, 1.0),
+];
+/// How far into its stand a stretch is drawn in fully ([`PLUME_DRAW_IN`]).
+const DRAWN_IN: f32 = 0.2;
 /// How far from its spine a point may be and still be of a plume (mask
 /// widths).
 const PLUME_REACH: f32 = 0.05;
@@ -592,6 +611,8 @@ struct Plume {
     /// bends fully.
     sep: f32,
     bend_in: f32,
+    /// How much of its length each stretch keeps stood up.
+    keep: Vec<f32>,
 }
 
 /// A point of an inked pixel of the tail past its root: the pixel, its
@@ -617,7 +638,7 @@ struct Near {
 }
 
 impl Plume {
-    fn new(w: f32, keys: &[(f32, f32, f32)], root: f32) -> Self {
+    fn new(w: f32, keys: &[(f32, f32, f32)], root: f32, draw_in: (f32, f32, f32, f32)) -> Self {
         let k = w / 256.0;
         let at = |i: isize| {
             let i = i.clamp(0, keys.len() as isize - 1) as usize;
@@ -627,10 +648,17 @@ impl Plume {
             let (a, b) = (at(i as isize), at(i as isize + 1));
             (b.1 - a.1).atan2(b.0 - a.0)
         };
-        // How far each of the logo's stretches turns stood up.
-        let key_turn: Vec<f32> = (0..keys.len() - 1)
-            .map(|i| wrap(keys[i].2.to_radians() - key_heading(i)))
-            .collect();
+        // How far each of the logo's stretches turns stood up: the first
+        // the short way round, each next as much more as its heading and
+        // its target differ from the last's, so a plume that curls right
+        // round (the big middle one) uncurls all the way, never back the
+        // other way.
+        let mut key_turn: Vec<f32> = vec![wrap(keys[0].2.to_radians() - key_heading(0))];
+        for i in 1..keys.len() - 1 {
+            let target = wrap(keys[i].2.to_radians() - keys[i - 1].2.to_radians());
+            let curl = wrap(key_heading(i) - key_heading(i - 1));
+            key_turn.push(key_turn[i - 1] + target - curl);
+        }
         let mut rest = Vec::new();
         let mut along = Vec::new();
         for i in 0..keys.len() - 1 {
@@ -674,6 +702,14 @@ impl Plume {
                 key_turn[i] + (key_turn[j] - key_turn[i]) * f
             })
             .collect();
+        let (most, least, from, to) = draw_in;
+        let keep = s
+            .windows(2)
+            .map(|a| {
+                let mid = f32::midpoint(a[0], a[1]);
+                most + (least - most) * between(mid, (from * k, to * k))
+            })
+            .collect();
         Self {
             rest,
             s,
@@ -681,6 +717,7 @@ impl Plume {
             turn,
             sep: root * k,
             bend_in: BEND_IN * k,
+            keep,
         }
     }
 
@@ -690,8 +727,9 @@ impl Plume {
 
     /// The spine as `stand` holds it: each stretch past the root turned by
     /// its share of its stood-up turn (as much as the stand at its place
-    /// along the plume), each as long as at rest, so the plume keeps its
-    /// length and its taper and stays joined at its root.
+    /// along the plume), each as long as at rest (or drawn in as much as
+    /// [`PLUME_DRAW_IN`] says, early in its share), so the plume keeps its
+    /// taper and stays joined at its root.
     fn stood(&self, stand: &[f32; STATIONS]) -> Vec<(f32, f32)> {
         let len = self.length();
         let mut out = Vec::with_capacity(self.rest.len());
@@ -701,7 +739,8 @@ impl Plume {
             let share =
                 between(mid, (self.sep, self.sep + self.bend_in)) * station(stand, mid / len);
             let a = self.heading[i] + share * self.turn[i];
-            let l = self.s[i + 1] - self.s[i];
+            let drawn = 1.0 - (1.0 - (share / DRAWN_IN).min(1.0)).powi(2);
+            let l = (self.s[i + 1] - self.s[i]) * (1.0 - drawn * (1.0 - self.keep[i]));
             let p = out[i];
             out.push((p.0 + l * a.cos(), p.1 + l * a.sin()));
         }
@@ -2144,14 +2183,29 @@ mod tests {
     }
 
     /// How straight plume `k`'s free end (its outer half, past its root)
-    /// is as `stand` holds it: straight across over along it (1: a straight
-    /// line; less, the more it curls).
+    /// is as `stand` holds it: straight across over along it as it is
+    /// drawn (1: a straight line; less, the more it curls).
     fn straightness(k: usize, stand: &[f32; STATIONS]) -> f32 {
         let p = &mask().plumes[k];
         let spine = p.stood(stand);
         let from = p.s.partition_point(|s| *s <= p.sep.max(0.5 * p.length()));
         let tip = spine.len() - 1;
-        dist(spine[from], spine[tip]) / (p.s[tip] - p.s[from])
+        let along: f32 = spine[from..].windows(2).map(|w| dist(w[0], w[1])).sum();
+        dist(spine[from], spine[tip]) / along
+    }
+
+    /// How far plume `k` turns, all told, from where it bends to its tip
+    /// as `stand` holds it (radians: its loop and its streamer too; 0 for
+    /// a straight plume).
+    fn curl(k: usize, stand: &[f32; STATIONS]) -> f32 {
+        let p = &mask().plumes[k];
+        let spine = p.stood(stand);
+        let from = p.s.partition_point(|s| *s <= p.sep);
+        let heading: Vec<f32> = spine[from..]
+            .windows(2)
+            .map(|w| (w[1].1 - w[0].1).atan2(w[1].0 - w[0].0))
+            .collect();
+        heading.windows(2).map(|h| wrap(h[1] - h[0]).abs()).sum()
     }
 
     #[test]
@@ -2184,6 +2238,29 @@ mod tests {
                 );
             }
         }
+        // The big tail opens out as the small upper plume does: the loop
+        // under the body and the streamer to the bottom right (the middle
+        // plume) and the inner plume inside the loop uncurl, all through
+        // the beats, at least as far as the outer plume does (how much of
+        // its turning from where it bends to its tip is left), the middle
+        // one to under half its curl.
+        let outer = curl(0, &[0.0; STATIONS]);
+        for k in [1, 2] {
+            let curled = curl(k, &[0.0; STATIONS]);
+            let beating = frames
+                .iter()
+                .enumerate()
+                .take(BEATS[2].2 as usize + 1)
+                .skip(BEATS[0].0 as usize);
+            for (n, f) in beating {
+                let left = curl(k, &f.stand) / curled;
+                let small = curl(0, &f.stand) / outer;
+                assert!(left <= small, "plume {k} frame {n}: curl {left} of {small}");
+                if k == 1 {
+                    assert!(left < 0.45, "plume 1 frame {n}: curl {left}");
+                }
+            }
+        }
         // The tips follow the root a few frames late; nothing jumps.
         let held = |j: usize| frames.iter().position(|f| f.stand[j] > 0.5).unwrap_or(0);
         assert!(
@@ -2210,17 +2287,28 @@ mod tests {
             );
         }
         assert!(frames[FLAP_FRAMES - 1].stand.iter().all(|s| s.abs() < 0.02));
-        // A stood-up plume is drawn whole: every point of it maps back
-        // exactly to where it was at rest (no tear where it leaves the body).
+        // A stood-up plume is drawn whole: wherever it keeps its length,
+        // every point of it maps back exactly to where it was at rest (no
+        // tear where it leaves the body); where the big plume is drawn in,
+        // several of its feathers land on one spot, and the one drawn
+        // there is one of its own that lands there too (in the same pixel:
+        // its middle within two pixels of the spot).
         let pose = frames[BEATS[0].2 as usize].stand;
+        let stood = stood_spines(m, &pose);
         for q in m.pts.iter().map(|q| (q.0 + 0.5, q.1 + 0.5)) {
-            if !m.ink(q.0, q.1) || m.plume(q.0, q.1).is_none() {
+            let Some((k, _)) = m.plume(q.0, q.1).filter(|_| m.ink(q.0, q.1)) else {
                 continue;
-            }
+            };
             let out = plume_out(m, &pose, q);
-            let back = plume_back(m, Some(&stood_spines(m, &pose)), out);
+            let back = plume_back(m, Some(&stood), out);
+            let plume = &m.plumes[k];
+            let kept = plume.keep[nearest(&plume.rest, q).i] >= 1.0;
+            let own = |b: (f32, f32)| {
+                m.plume(b.0, b.1).is_some_and(|(j, _)| j == k)
+                    && dist(plume_out(m, &pose, b), out) < 2.0
+            };
             assert!(
-                back.is_some_and(|b| dist(b, q) < 1.5),
+                back.is_some_and(|b| if kept { dist(b, q) < 1.5 } else { own(b) }),
                 "{q:?} {out:?} {back:?}"
             );
         }

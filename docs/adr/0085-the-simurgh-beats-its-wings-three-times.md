@@ -75,9 +75,20 @@ else of the first version stays.
      middle one with its long streamer on round under the body to the
      bottom right, the inner one and the short one by the body), and every
      stretch of it past the root, where the plumes are still one, turns
-     toward a lifted, straighter curve; each stretch keeps its length, so a
-     plume keeps its length and its taper and stays joined where it leaves
-     the others. How far it turns is set at five stations from root to tip,
+     toward a lifted, straighter curve, so a plume keeps its taper and stays
+     joined where it leaves the others. The big tail opens out as the small
+     upper plume does (Saman: «اون دم بزرگتر هم باید اینجوری باشه مثل دم
+     کوچیکه ک باز میشه»): the middle plume's loop under the body and its
+     long streamer uncurl all the way into one long straight plume out
+     behind, under the outer one, and the inner plume inside the loop
+     straightens beside it; each stretch turns as much more than the last
+     as it curled more at rest, so the loop unrolls and never curls back the
+     other way. The middle plume is far longer than the room behind the
+     bird, so stood up it is seen end-on, drawn in toward the body (its
+     streamer to a fifth of its length, its loop less, where it leaves the
+     others not at all) and drawn in early as it rises, so it never sweeps
+     down out of the bird's room while it uncurls; every other plume keeps
+     its length. How far it turns is set at five stations from root to tip,
      each following the wing on a soft spring, those further out later and
      looser: the tips come a few frames behind the root, a little past it
      and back. It rises as the bird gathers itself, is held up through the
@@ -129,11 +140,17 @@ else of the first version stays.
    or down); exactly three tops of beats, each beat less deep and quicker
    than the last, gathered first, splayed at each top, no frame turning the
    wing much further than the last; every plume of the tail held higher
-   and straighter (its free end curling less) all through the beats, its
+   and straighter (its free end curling less) all through the beats, the
+   big tail (the middle plume's loop and streamer, and the inner plume)
+   uncurled at least as far as the small upper plume (how much of its
+   turning from where it bends to its tip is left), the middle one to under
+   half its curl, its
    tips a few frames behind its root, lifted more just after each
    downstroke than at the top before it, no frame moving it much further
    than the last, at rest by the last frame, and every feather of it
-   drawn where it lands (each maps back to its place at rest); the wing
+   drawn where it lands (each maps back to its place at rest wherever its
+   plume keeps its length; where the big plume is drawn in, to one of its
+   own feathers that lands there too); the wing
    never squashed (it covers 72 % to 140 % of what it covers at rest in
    every frame) and its turn undone exactly; every frame drawn only in the
    bird's room, the same every time and in under 60 ms (test build) at
