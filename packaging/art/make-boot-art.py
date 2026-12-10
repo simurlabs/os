@@ -22,6 +22,8 @@ the initramfs. The PNGs are committed under
 system/; run this again (with the Libron release iso/fetch-fonts.sh pins)
 only to change the art. Needs Pillow and rsvg-convert (librsvg).
 """
+from __future__ import annotations
+
 import hashlib
 import io
 import math
@@ -30,8 +32,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-import PIL
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+# Drawing needs Pillow; the wing's geometry (wing_geometry and the ladder it
+# reads) does not, and tests/boot_screen_test.sh reads it where Pillow is not
+# installed (CI's Shell job), so Pillow is asked for only when drawing.
+try:
+    import PIL
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+except ImportError:
+    PIL = None
 
 BASE = (0xF6, 0xF3, 0xEC)       # milk glaze
 INK = (0x13, 0x20, 0x3F)        # cobalt ink
@@ -674,6 +682,8 @@ def sums(dirs, record: Path) -> None:
 
 
 def main() -> None:
+    if PIL is None:
+        sys.exit("make-boot-art.py: drawing needs Pillow (python3-pil / python-pillow)")
     font, out = sys.argv[1], Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
     wallpaper(font).save(out / "limine.png", optimize=True)
