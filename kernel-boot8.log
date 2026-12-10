@@ -1,0 +1,7 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0009 "Simurvan" from HD(1,GPT,10A5B680-7085-4120-9F86-97F70136EA52,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0009 "Simurvan" from HD(1,GPT,10A5B680-7085-4120-9F86-97F70136EA52,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: PASS the boot screen let go: plymouth-quit.service succeeded in 81 ms, 4627 ms after the kernel started
+E2E: boot 8 (kernel chain): the fresh install, set up for a real kernel update
+E2E: PASS U both linux packages carry valid signatures from Arch's keyring
+E2E: PASS U the running kernel's modules are kept after its package went (7.3.6-arch1-1)
+E2E: E2E-STAGE-DONE 8
