@@ -4,8 +4,13 @@
 # (dualboot-, gpu-, hardware-, iso-, lowmem-, migrate- and
 # refuse-x86_64.sh). Sourced; defines functions only.
 #
-#   e2e_live_script NAME DEST   live-lib.sh, then NAME-live.sh, as DEST: the
-#                               one live.sh the guest's script= fetches
+#   e2e_live_script NAME DEST [LIMIT]
+#                               live-lib.sh, then NAME-live.sh, as DEST: the
+#                               one live.sh the guest's script= fetches;
+#                               LIMIT, the runner's time limit for this VM
+#                               (s), becomes the guest's E2E_VM_LIMIT, so
+#                               its waits end in a FAIL the runner sees
+#                               before the limit stops the VM (e2e_wait)
 #   e2e_serve DIR LOG           the guest's files over HTTP on port 8000;
 #                               returns once the server answers, so no boot
 #                               starts before it (stopped at exit)
@@ -43,9 +48,15 @@ e2e_accel() {
 }
 
 e2e_live_script() {
-    local src=$E2E_LIB_DIR/$1-live.sh dest=$2
+    local src=$E2E_LIB_DIR/$1-live.sh dest=$2 limit=${3:-}
     [[ -f $src ]] || { printf 'error: no %s\n' "$src" >&2; return 1; }
-    { cat -- "$E2E_LIB_DIR/live-lib.sh"; printf '\n# ----- %s -----\n' "$1-live.sh"; cat -- "$src"; } >"$dest"
+    [[ -z $limit || $limit =~ ^[0-9]+$ ]] || { printf 'error: the VM limit is seconds, not %s\n' "$limit" >&2; return 1; }
+    {
+        cat -- "$E2E_LIB_DIR/live-lib.sh"
+        [[ -z $limit ]] || printf '\nE2E_VM_LIMIT=%s\n' "$limit"
+        printf '\n# ----- %s -----\n' "$1-live.sh"
+        cat -- "$src"
+    } >"$dest"
     chmod 755 -- "$dest"
 }
 

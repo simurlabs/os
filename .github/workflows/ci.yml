@@ -94,8 +94,7 @@ jobs:
       # only if the runner image lacks it.
       - run: |
           if ! command -v iasl >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq acpica-tools
+            bash tests/ci/apt-install.sh acpica-tools
           fi
       - run: bash tests/hardware_harness_test.sh
       # The ISO's driver cache build and the release size margin (ADR 0045)
@@ -108,8 +107,7 @@ jobs:
       # them, so a runner image change can't turn this red.
       - run: |
           if ! python3 -c 'import yaml' 2>/dev/null || ! command -v zstd >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq python3-yaml zstd
+            bash tests/ci/apt-install.sh python3-yaml zstd
           fi
       - run: bash tests/nonfree_test.sh
       # The audit of what the published channels serve (R1,
@@ -128,8 +126,7 @@ jobs:
       # runner image lacks them. The real data is checked by cargo test.
       - run: |
           if ! command -v gcc >/dev/null || ! command -v zstd >/dev/null || ! PATH=$PATH:/usr/sbin:/sbin command -v depmod >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq gcc zstd kmod
+            bash tests/ci/apt-install.sh gcc zstd kmod
           fi
       - run: bash tests/hardware_coverage_test.sh
       - run: bash tests/console_font_test.sh
@@ -144,6 +141,16 @@ jobs:
       # CI's own tools (ADR 0037): retries only on network flakes; the
       # speed summary of the ISO E2E run.
       - run: bash tests/net_retry_test.sh
+      # tests/pinned-fetch.sh: a pinned download tried again on a network
+      # failure only (gitlab.archlinux.org's TLS handshake, its 403s).
+      - run: bash tests/pinned_fetch_test.sh
+      # tests/ci/apt-install.sh (audit FLAKE-5): host tools installed only
+      # once the runner's package index has every one of them; else the
+      # update again, bounded, its sources printed, the missing ones named.
+      - run: bash tests/apt_install_test.sh
+      # tests/e2e/live-lib.sh's e2e_wait: no wait in a live E2E script
+      # outlives its VM, so a step that never came is a FAIL with its screen.
+      - run: bash tests/e2e_wait_test.sh
       # The ISO E2E's download of its ISO (tests/ci/fetch-artifact.sh):
       # stalls resumed, the digest checked, against a stand-in curl.
       - run: bash tests/fetch_artifact_test.sh
@@ -178,10 +185,20 @@ jobs:
       # stand-ins for libdrm, and the patch on the exact source it builds.
       # The build itself runs in the ISO build; the ISO E2E runs it.
       - run: pacman -S --noconfirm --needed libdrm pkgconf aquamarine hyprutils pixman mesa && bash tests/hyprland_patch_test.sh
+      # Arch's packaging files and the sources at their pinned tags, kept
+      # between runs by the exact pins (the two PKGBUILDs): a run downloads
+      # only when a pin moved, and every file is still checked by its sha256.
+      - uses: actions/cache@v4
+        with:
+          path: /var/cache/simurvan-handoff
+          key: handoff-sources-${{ hashFiles('packaging/plymouth/PKGBUILD', 'packaging/greetd/PKGBUILD') }}
       # Simurvan's Plymouth and greetd (ADR 0049, two hops of ADR 0041's
       # handoff): each patch on the exact source it builds, greetd's tests
       # on the patched source, what the E2E's probes read, the wiring.
       - run: pacman -S --noconfirm --needed patch curl pam && bash tests/handoff_patches_test.sh
+        env:
+          HANDOFF_SOURCE_CACHE: /var/cache/simurvan-handoff
+          HANDOFF_GREETD_TARGET: /tmp/greetd-target
       # The Hyprland config against the 0.57.2 Lua API stubs, with every
       # theme rendered by the binary just built.
       - run: python3 tests/hypr_lua_check.py target/debug/simurvan
