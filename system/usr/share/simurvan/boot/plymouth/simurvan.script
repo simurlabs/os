@@ -4,7 +4,8 @@
 # crosses it, motes of light drift up from it, its halo breathes. Nothing
 # else is drawn: no name, no bar, no text. The passphrase of an encrypted
 # disk (ADR 0024, 0034) is asked under it, in the login screen's field
-# (ADR 0072). Every image is drawn by
+# (ADR 0072), its wing that does not count (ADR 0081, 0083). Every image is
+# drawn by
 # packaging/art/make-boot-art.py, so no font is needed in the initramfs.
 #
 # The bird is not a progress bar. Plymouth's progress has no history on a
@@ -224,7 +225,8 @@ fun rise(r) {
 
 # A sheen of gilt crosses the risen bird, soft at both sides, then rests.
 # While the passphrase is asked it crosses once for each character typed
-# instead (the login screen's glint, ADR 0072), and rests between.
+# instead (the login screen's glint, ADR 0072), and rests between: the one
+# thing that moves while the passphrase is asked (ADR 0083).
 fun shine(t) {
     if (asking) {
         local.g = (t - glint_from) / GLINT;
@@ -268,6 +270,10 @@ fun drift(t, lit_to) {
 
 asking = 0;
 quitting = 0;
+# While the passphrase is asked the halo holds the breath it had: nothing
+# on the screen moves but the answer to a key.
+last_breath = 1;
+held_breath = 1;
 
 fun progress_callback(duration, progress) {
     clock = duration;
@@ -298,6 +304,10 @@ fun refresh_callback() {
     if (local.r >= 1) {
         local.breath = 0.8 + 0.2 * Math.Cos((t - DARK - RISE) * Math.Pi * 2 / BREATH);
     }
+    if (asking) {
+        local.breath = held_breath;
+    }
+    last_breath = local.breath;
     halo.SetOpacity(0.75 * local.r * local.breath);
 }
 Plymouth.SetRefreshFunction(refresh_callback);
@@ -320,71 +330,244 @@ fun quit_callback() {
 }
 Plymouth.SetQuitFunction(quit_callback);
 
-# The passphrase field (ADR 0072): the login screen's field, drawn the same
-# way and in the same place (shell/greeter/Zafaran.js, layout): a
-# saffron hairline under the bird that grows from its centre as the
-# passphrase is typed, and a small saffron feather for each character, no
-# word, no lock (ADR 0072, 2026-12-10). Each character sends a glint of
-# gilt across the bird.
+# The passphrase field (ADR 0072, 0083): the login screen's field as it
+# draws it with motion reduced (ADR 0081), in the same places, to the pixel,
+# so the boot screen and the login screen are one field. Over a saffron
+# hairline, a wing of WING feathers, always all of them; anything typed
+# lights WING_LIT of them, whatever its length, in a pattern that turns at
+# each change of the passphrase, and opens the line to one length. The
+# length is not on the screen. Nothing in the field moves: a key changes
+# which feathers are lit, and sends the bird's glint (ADR 0072). A wrong
+# passphrase: the feathers it lit stay, still and ember, over the wing at
+# rest, the line ember, the field empty, until the next key. No box, no
+# lock, no word.
+WING = 13;
+WING_LIT = 7;
+WING_STRIDE = 5;
+WING_TURN = 3;
+WING_REST = 0.16;
+# The wing as make-boot-art.py drew it for each height of the bird's
+# ladder (wing_sheet): drawn for a login-screen bird WING_W[i] pixels wide,
+# its feathers' baseline WING_BASE[i] rows down each of its layers.
+WING_W[0] = 169; WING_BASE[0] = 24; WING_FILE[0] = "wing-163.png";
+WING_W[1] = 211; WING_BASE[1] = 24; WING_FILE[1] = "wing-204.png";
+WING_W[2] = 254; WING_BASE[2] = 30; WING_FILE[2] = "wing-244.png";
+WING_W[3] = 271; WING_BASE[3] = 32; WING_FILE[3] = "wing-261.png";
+WING_W[4] = 282; WING_BASE[4] = 32; WING_FILE[4] = "wing-272.png";
+WING_W[5] = 305; WING_BASE[5] = 35; WING_FILE[5] = "wing-293.png";
+WING_W[6] = 317; WING_BASE[6] = 36; WING_FILE[6] = "wing-306.png";
+WING_W[7] = 339; WING_BASE[7] = 39; WING_FILE[7] = "wing-326.png";
+WING_W[8] = 361; WING_BASE[8] = 41; WING_FILE[8] = "wing-348.png";
+WING_W[9] = 370; WING_BASE[9] = 42; WING_FILE[9] = "wing-357.png";
+WING_W[10] = 381; WING_BASE[10] = 42; WING_FILE[10] = "wing-367.png";
+WING_W[11] = 423; WING_BASE[11] = 48; WING_FILE[11] = "wing-408.png";
+WING_W[12] = 452; WING_BASE[12] = 51; WING_FILE[12] = "wing-435.png";
+WING_W[13] = 508; WING_BASE[13] = 57; WING_FILE[13] = "wing-489.png";
+WING_W[14] = 565; WING_BASE[14] = 63; WING_FILE[14] = "wing-544.png";
+WING_W[15] = 635; WING_BASE[15] = 72; WING_FILE[15] = "wing-612.png";
+WING_W[16] = 706; WING_BASE[16] = 79; WING_FILE[16] = "wing-680.png";
+WING_W[17] = 762; WING_BASE[17] = 84; WING_FILE[17] = "wing-734.png";
+WING_W[18] = 847; WING_BASE[18] = 93; WING_FILE[18] = "wing-816.png";
+WING_W[19] = 1017; WING_BASE[19] = 113; WING_FILE[19] = "wing-979.png";
+WING_N = 20;
+
 line_source = Image("line.png");
-feather_source = Image("feather.png");
+line_ember_source = Image("line-ember.png");
 line = Sprite();
 line.SetOpacity(0);
-FEATHERS = 24;
-feathers_shown = 0;
-typed = 0;
+line_ember = Sprite();
+line_ember.SetOpacity(0);
+for (i = 0; i < WING; i++) {
+    plume[i] = Sprite();
+    plume[i].SetOpacity(0);
+    ember[i] = Sprite();
+    ember[i].SetOpacity(0);
+    lit[i] = 0;
+    shed[i] = 0;
+}
 GLINT = 0.9;
 glint_from = -1;
+typed = 0;
+step = 0;
+seed = 0;
+wrong = 0;
+asking_for = "";
+answered = 0;
+answered_for = "";
+field_w = -1;
+field_h = -1;
+line_rest = 1;
+line_open = 1;
+line_x_rest = 0;
+line_x_open = 0;
+line_y = 0;
+# A variable first set inside a function is that function's own in
+# Plymouth's script: everything the field keeps is made here first.
+line_rest_image = line_source;
+line_open_image = line_source;
+ember_rest_image = line_ember_source;
+ember_open_image = line_ember_source;
 
-fun hide_feathers() {
-    for (i = 0; i < feathers_shown; i++) {
-        feathers[i].SetOpacity(0);
+# Math.round, for a number that is not negative.
+fun round(x) {
+    return Math.Int(x + 0.5);
+}
+
+# The field laid out as the login screen lays it out (Zafaran.js layout,
+# its bird WING_W wide, not this screen's bird image): the line's lengths
+# and place, the wing's layers, every edge on a whole pixel. Again
+# whenever the screen changes.
+fun field_layout() {
+    field_w = screen_w;
+    field_h = screen_h;
+    local.s = Math.Min(screen_h * 0.34 / 719, screen_w * 0.5 / 747);
+    local.w = Math.Int(Math.Max(1, 747 * local.s));
+    local.h = Math.Int(Math.Max(1, 719 * local.s));
+    local.y = Math.Int(screen_h / 2 - local.h / 2 - screen_h * 0.03);
+    local.gap = Math.Int(local.w * 0.05);
+    local.ly = Math.Int(local.y + local.h + screen_h * 0.06);
+    local.fh = Math.Int(Math.Max(12, local.w * 0.06));
+    local.base = Math.Int(local.ly - local.gap * 0.6 - local.fh) + local.fh;
+    local.cx = screen_x + screen_w / 2;
+    line_rest = Math.Int(local.w * 0.36);
+    line_open = Math.Int(Math.Min(local.w * 1.1, local.w * 0.36 + WING * local.w * 0.03));
+    line_x_rest = Math.Int(local.cx - line_rest / 2 + 0.5);
+    line_x_open = Math.Int(local.cx - line_open / 2 + 0.5);
+    local.thick = Math.Int(Math.Max(1, screen_h / 900));
+    line_rest_image = line_source.Scale(line_rest, local.thick);
+    line_open_image = line_source.Scale(line_open, local.thick);
+    ember_rest_image = line_ember_source.Scale(line_rest, local.thick);
+    ember_open_image = line_ember_source.Scale(line_open, local.thick);
+    line_y = screen_y + local.ly;
+    # The sheet drawn for this bird, or the next larger one brought down.
+    local.pick = WING_N - 1;
+    for (i = WING_N - 1; i >= 0; i--) {
+        if (WING_W[i] >= local.w) {
+            local.pick = i;
+        }
+    }
+    local.sheet = Image(WING_FILE[local.pick]);
+    local.sw = local.sheet.GetWidth();
+    local.lh = Math.Int(local.sheet.GetHeight() / (2 * WING));
+    local.b = WING_BASE[local.pick];
+    local.exact = WING_W[local.pick] == local.w;
+    local.f = local.w / WING_W[local.pick];
+    local.dw = local.sw;
+    local.dh = local.lh;
+    if (!local.exact) {
+        local.dw = round(local.sw * local.f);
+        local.dh = round(local.lh * local.f);
+        local.b = round(local.b * local.f);
+    }
+    local.x = Math.Int(local.cx - local.dw / 2);
+    local.top = screen_y + local.base - local.b;
+    for (i = 0; i < WING; i++) {
+        local.p = local.sheet.Crop(0, i * local.lh, local.sw, local.lh);
+        local.e = local.sheet.Crop(0, (WING + i) * local.lh, local.sw, local.lh);
+        if (!local.exact) {
+            local.p = local.p.Scale(local.dw, local.dh);
+            local.e = local.e.Scale(local.dw, local.dh);
+        }
+        plume[i].SetImage(local.p);
+        plume[i].SetPosition(local.x, local.top, 7);
+        ember[i].SetImage(local.e);
+        ember[i].SetPosition(local.x, local.top, 8);
     }
 }
 
-fun password_callback(text, count) {
-    asking = 1;
-    fit();
-    local.gap = Math.Int(bird_w * 0.05);
-    local.max = bird_w * 1.1;
-    local.ly = Math.Int(bird_y + bird_h + screen_h * 0.06);
-    local.cx = screen_x + screen_w / 2;
-    local.n = Math.Min(count, FEATHERS);
-    local.lw = Math.Int(Math.Min(local.max, bird_w * 0.36 + Math.Min(count, 32) * bird_w * 0.03));
-    local.thick = Math.Int(Math.Max(1, screen_h / 900));
-    line.SetImage(line_source.Scale(local.lw, local.thick));
-    line.SetPosition(Math.Int(local.cx - local.lw / 2), local.ly, 7);
-    line.SetOpacity(1);
-    hide_feathers();
-    local.fh = Math.Int(Math.Max(12, bird_w * 0.06));
-    local.fw = Math.Int(Math.Max(6, local.fh / 2));
-    local.step = local.fw + Math.Int(Math.Max(3, bird_w * 0.012));
-    local.start = local.cx - (local.n * local.step - (local.step - local.fw)) / 2;
-    local.fy = Math.Int(local.ly - local.gap * 0.6 - local.fh);
-    local.image = feather_source.Scale(local.fw, local.fh);
-    for (i = 0; i < local.n; i++) {
-        if (!feathers[i]) {
-            feathers[i] = Sprite();
+# What the field shows: the wing, lit or at rest, the ember feathers of a
+# wrong passphrase, and the line, at rest with nothing typed, open with
+# anything.
+fun field_draw() {
+    local.turn = (seed + step * WING_TURN) % WING;
+    for (i = 0; i < WING; i++) {
+        lit[i] = 0;
+        if (typed > 0 && (i * WING_STRIDE + local.turn) % WING < WING_LIT) {
+            lit[i] = 1;
         }
-        feathers[i].SetImage(local.image);
-        feathers[i].SetPosition(Math.Int(local.start + i * local.step), local.fy, 7);
-        feathers[i].SetOpacity(1);
+        if (lit[i]) {
+            plume[i].SetOpacity(1);
+        } else {
+            plume[i].SetOpacity(WING_REST);
+        }
+        if (wrong && shed[i]) {
+            ember[i].SetOpacity(1);
+        } else {
+            ember[i].SetOpacity(0);
+        }
     }
-    if (local.n > feathers_shown) {
-        feathers_shown = local.n;
+    # The line's four images are made once per screen: a key only picks.
+    if (wrong) {
+        line_ember.SetImage(ember_rest_image);
+        line_ember.SetPosition(line_x_rest, line_y, 7);
+        line_ember.SetOpacity(1);
+        line.SetOpacity(0);
+    } else {
+        if (typed > 0) {
+            line.SetImage(line_open_image);
+            line.SetPosition(line_x_open, line_y, 7);
+        } else {
+            line.SetImage(line_rest_image);
+            line.SetPosition(line_x_rest, line_y, 7);
+        }
+        line.SetOpacity(1);
+        line_ember.SetOpacity(0);
     }
-    if (count > typed) {
-        glint_from = t;
+}
+
+fun field_hide() {
+    line.SetOpacity(0);
+    line_ember.SetOpacity(0);
+    for (i = 0; i < WING; i++) {
+        plume[i].SetOpacity(0);
+        ember[i].SetOpacity(0);
+    }
+}
+
+fun password_callback(prompt, count) {
+    fit();
+    if (field_w != screen_w || field_h != screen_h) {
+        field_layout();
+    }
+    if (!asking) {
+        # A new ask. The same prompt again right after an answer to it:
+        # that answer was wrong (systemd asks the same disk again).
+        asking = 1;
+        held_breath = last_breath;
+        wrong = answered && prompt == answered_for;
+        answered = 0;
+        asking_for = prompt;
+        # Each ask's pattern starts somewhere else, so a pattern does not
+        # say how many keys were pressed either.
+        seed = Math.Int(Math.Random() * WING + t * FPS) % WING;
+        step = 0;
+        typed = count;
+    }
+    if (count != typed) {
+        # Each character typed or taken away turns the pattern on.
+        step = step + Math.Abs(count - typed);
+        wrong = 0;
+        if (count > typed) {
+            glint_from = t;
+        }
     }
     typed = count;
+    field_draw();
 }
 Plymouth.SetDisplayPasswordFunction(password_callback);
 
 fun normal_callback() {
     if (asking) {
-        line.SetOpacity(0);
-        hide_feathers();
+        # The passphrase was given in (or the ask ended): remember which
+        # feathers it lit, in case the same disk is asked again.
+        answered = typed > 0;
+        answered_for = asking_for;
+        for (i = 0; i < WING; i++) {
+            shed[i] = lit[i];
+        }
+        field_hide();
         asking = 0;
+        wrong = 0;
         typed = 0;
         glint_from = -1;
     }

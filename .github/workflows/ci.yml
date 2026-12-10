@@ -234,11 +234,21 @@ jobs:
       # slow change and none with motion reduced.
       - name: The login screen's light of the hour (qmltestrunner, three sizes)
         run: bash tests/login_light_test.sh
+      # ADR 0083: the boot screen's passphrase field as Plymouth itself draws
+      # it (the real script in plymouthd, its X11 renderer in Xvfb) at nine
+      # sizes: the login screen's wing to the pixel, 7 of 13 lit for any
+      # length 1..100, the line one length, a wrong passphrase in ember.
+      - name: The boot screen's passphrase wing (plymouthd in Xvfb, nine sizes)
+        run: |
+          pacman -S --noconfirm --needed plymouth gtk3 xorg-server-xvfb xdotool imagemagick python-pillow
+          BOOT_WING_OUT=$PWD/boot-wing bash tests/boot_wing_test.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: login-screen
-          path: greeter.png
+          path: |
+            greeter.png
+            boot-wing/*.png
           if-no-files-found: ignore
       # setup-user (theme files, includes, migration) needs the binary too.
       - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/iso_test.sh
