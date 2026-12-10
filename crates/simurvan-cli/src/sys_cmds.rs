@@ -2,6 +2,7 @@
 
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
 use simurvan_system::{Error, Machine, boot, rollback as rb, snapper, update as up};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -134,19 +135,20 @@ pub fn update(
     let m = Machine::system();
     match up::run(&m, &opts) {
         Ok(up::Outcome::Pending(list)) => {
-            println!("{} package(s) would be upgraded:", list.len());
+            // What a dry run gives: its output is the product.
+            let mut text = format!("{} package(s) would be upgraded:\n", list.len());
             for l in list {
-                println!("  {l}");
+                let _ = writeln!(text, "  {l}");
             }
-            ExitCode::SUCCESS
+            crate::emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS)
         }
         Ok(up::Outcome::UpToDate) => {
-            println!("Everything is up to date.");
+            say!("Everything is up to date.");
             ExitCode::SUCCESS
         }
         Ok(up::Outcome::Unchanged { pacman_code, .. }) => {
             if pacman_code == 0 {
-                println!("Nothing was changed.");
+                say!("Nothing was changed.");
                 ExitCode::SUCCESS
             } else {
                 eprintln!("pacman stopped (exit {pacman_code}) before changing anything.");
@@ -161,12 +163,12 @@ pub fn update(
             state,
             held,
         }) => {
-            println!("Updated. Snapshots {pre} (before) and {post} (after).");
+            say!("Updated. Snapshots {pre} (before) and {post} (after).");
             for s in state {
-                println!("State: {s}");
+                say!("State: {s}");
             }
             for g in &held {
-                println!(
+                say!(
                     "Held back: {} {} and its headers, because {}. Everything else is updated, and this computer keeps the {} it has. {}",
                     g.kernel.pkgbase,
                     g.kernel.release,
@@ -179,18 +181,18 @@ pub fn update(
                 eprintln!("warning: {w}");
             }
             if reboot {
-                println!("The kernel or its settings changed: reboot when convenient.");
+                say!("The kernel or its settings changed: reboot when convenient.");
             }
-            println!("Changed your mind? `sudo simurvan rollback {pre}` and reboot.");
+            say!("Changed your mind? `sudo simurvan rollback {pre}` and reboot.");
             ExitCode::SUCCESS
         }
         Ok(up::Outcome::UpdatedUnprotected { reboot, problems }) => {
-            println!("Updated without snapshots (update.snapshot_before_update is off).");
+            say!("Updated without snapshots (update.snapshot_before_update is off).");
             for p in &problems {
                 eprintln!("problem: {p}");
             }
             if reboot {
-                println!("The kernel was updated: reboot when convenient.");
+                say!("The kernel was updated: reboot when convenient.");
             }
             if problems.is_empty() {
                 ExitCode::SUCCESS
@@ -238,30 +240,28 @@ pub fn recover(reboot_if_needed: bool) -> ExitCode {
     };
     match rec.action {
         up::Recovered::Nothing => {
-            println!("No unfinished update.");
+            say!("No unfinished update.");
         }
         up::Recovered::Closed { phase } => {
-            println!("An update stopped before changing anything ({phase}); closed it.");
+            say!("An update stopped before changing anything ({phase}); closed it.");
         }
         up::Recovered::Kept { pre, post } => {
-            println!(
+            say!(
                 "The last update had finished and was healthy (snapshots {pre}..{post}); kept it."
             );
         }
         up::Recovered::Undone { pre } => {
-            println!(
-                "An interrupted update was undone; your system is as it was (snapshot {pre})."
-            );
+            say!("An interrupted update was undone; your system is as it was (snapshot {pre}).");
         }
     }
     if !rec.reboot {
         return ExitCode::SUCCESS;
     }
     if !reboot_if_needed {
-        println!("Reboot now: the running kernel does not match the modules on disk.");
+        say!("Reboot now: the running kernel does not match the modules on disk.");
         return ExitCode::SUCCESS;
     }
-    println!("The running kernel does not match the modules on disk: rebooting.");
+    say!("The running kernel does not match the modules on disk: rebooting.");
     match std::process::Command::new("systemctl")
         .arg("reboot")
         .status()
@@ -278,10 +278,7 @@ pub fn rollback(number: Option<u32>, list: bool, factory: bool) -> ExitCode {
     let m = Machine::system();
     if list {
         return match snapper::list(&m.exec) {
-            Ok(snaps) => {
-                print_list(&snaps);
-                ExitCode::SUCCESS
-            }
+            Ok(snaps) => crate::emit(&list_text(&snaps)).map_or_else(|c| c, |()| ExitCode::SUCCESS),
             Err(e) => fail(&e),
         };
     }
@@ -306,41 +303,43 @@ pub fn rollback(number: Option<u32>, list: bool, factory: bool) -> ExitCode {
     };
     match rb::run(&m, n, simurvan_system::now_unix()) {
         Ok(done) => {
-            println!(
+            say!(
                 "Snapshot {} will be your system from the next boot.",
                 done.number
             );
-            println!(
+            say!(
                 "The current system is kept as the subvolume {}.",
                 done.kept_as
             );
-            println!("Reboot now: `systemctl reboot`.");
+            say!("Reboot now: `systemctl reboot`.");
             ExitCode::SUCCESS
         }
         Err(e) => fail(&e),
     }
 }
 
-fn print_list(snaps: &[snapper::Snapshot]) {
+/// `simurvan rollback --list`: the snapshots, one per line.
+fn list_text(snaps: &[snapper::Snapshot]) -> String {
     if snaps.is_empty() {
-        println!("No snapshots yet.");
-        return;
+        return "No snapshots yet.\n".to_owned();
     }
-    println!("{:>5}  {:<19}  {:<6}  description", "#", "date", "type");
+    let mut text = format!("{:>5}  {:<19}  {:<6}  description\n", "#", "date", "type");
     for s in snaps {
         let kind = match (s.kind.as_str(), s.pre_number) {
             ("post", Some(p)) => format!("after {p}"),
             ("pre", _) => "before".to_owned(),
             (k, _) => k.to_owned(),
         };
-        println!(
+        let _ = writeln!(
+            text,
             "{:>5}  {:<19}  {:<6}  {}",
             s.number, s.date, kind, s.description
         );
     }
-    println!(
-        "Roll back with `sudo simurvan rollback <#>`; a \"before\" snapshot is the system before an update."
+    text.push_str(
+        "Roll back with `sudo simurvan rollback <#>`; a \"before\" snapshot is the system before an update.\n",
     );
+    text
 }
 
 pub fn boot_backup() -> ExitCode {
@@ -350,7 +349,7 @@ pub fn boot_backup() -> ExitCode {
     }
     match boot::backup(&m) {
         Ok(names) => {
-            println!(
+            say!(
                 "Copied {} kernel file(s) to {}.",
                 names.len(),
                 Path::new(boot::BACKUP_DIR).display()
@@ -368,7 +367,7 @@ pub fn limine_update() -> ExitCode {
     }
     match simurvan_system::limine::update_binary(&m) {
         Ok(true) => {
-            println!(
+            say!(
                 "The new Limine is on the EFI partition; its removable copy follows after the next boot."
             );
             ExitCode::SUCCESS
@@ -399,7 +398,7 @@ pub fn boot_config() -> ExitCode {
             } else {
                 format!("Simurvan, then {}", others.join(", "))
             };
-            println!(
+            say!(
                 "{} Limine's menu: {what}.",
                 if changed { "Rewrote" } else { "Unchanged:" }
             );
@@ -433,7 +432,7 @@ pub fn modules_save() -> ExitCode {
     match simurvan_system::modules::save(&m) {
         Ok(v) if v.is_empty() => ExitCode::SUCCESS,
         Ok(v) => {
-            println!("Kept a copy of the modules of {}.", v.join(", "));
+            say!("Kept a copy of the modules of {}.", v.join(", "));
             ExitCode::SUCCESS
         }
         Err(e) => fail(&e),
@@ -448,13 +447,13 @@ pub fn modules_restore() -> ExitCode {
     match simurvan_system::modules::restore(&m) {
         Ok(k) => {
             if !k.restored.is_empty() {
-                println!(
+                say!(
                     "Kept the modules of {} for the boot entry that can still start it.",
                     k.restored.join(", ")
                 );
             }
             if !k.pruned.is_empty() {
-                println!(
+                say!(
                     "Removed the kept modules of {}: no boot entry starts it any more.",
                     k.pruned.join(", ")
                 );
@@ -476,7 +475,7 @@ pub fn boot_migrate(back: bool) -> ExitCode {
     if back {
         return match migrate::back(&m) {
             Ok(()) => {
-                println!(
+                say!(
                     "Back to systemd-boot: it is first in the firmware's boot order again, and updates use its fallback entry. Restart when you like."
                 );
                 ExitCode::SUCCESS
@@ -485,16 +484,17 @@ pub fn boot_migrate(back: bool) -> ExitCode {
         };
     }
     if simurvan_system::limine::installed_limine_package(&m).is_none() {
-        println!("Installing limine from this machine's snapshot");
+        say!("Installing limine from this machine's snapshot");
         if let Err(e) = migrate::install_limine(&m) {
             return fail(&e);
         }
     }
     match migrate::to_limine(&m) {
         Ok(moved) => {
-            println!(
+            say!(
                 "Limine is set up next to systemd-boot (firmware entry Boot{}), with this command line:\n  {}\nRestart: the next boot goes through Limine once. If it comes up, Limine stays; if not, the machine starts systemd-boot as before and the move is undone. `sudo simurvan boot migrate --back` returns to systemd-boot later.",
-                moved.entry, moved.cmdline
+                moved.entry,
+                moved.cmdline
             );
             ExitCode::SUCCESS
         }
@@ -512,12 +512,12 @@ pub fn boot_check() -> ExitCode {
     match migrate::check(&m) {
         Ok(migrate::Check::Nothing) => {}
         Ok(migrate::Check::Committed) => {
-            println!(
+            say!(
                 "This boot came through Limine: the move from systemd-boot is done, and Limine is first from now on."
             );
         }
         Ok(migrate::Check::Undone { booted }) => {
-            println!(
+            say!(
                 "The trial boot through Limine did not come up (this boot: {booted}); systemd-boot stays in charge and the move is undone."
             );
             return ExitCode::SUCCESS;
@@ -530,11 +530,11 @@ pub fn boot_check() -> ExitCode {
     let verdict = match limine::boot_check(&m) {
         Ok(Check::Nothing) => ExitCode::SUCCESS,
         Ok(Check::Blessed) => {
-            println!("The new kernel booted: it is the default from now on.");
+            say!("The new kernel booted: it is the default from now on.");
             ExitCode::SUCCESS
         }
         Ok(Check::Failed { booted }) => {
-            println!(
+            say!(
                 "The new kernel did not boot (this boot is {booted}): the previous kernel stays the default. `simurvan doctor` shows it; `sudo simurvan rollback` can undo the update."
             );
             ExitCode::SUCCESS
@@ -543,26 +543,26 @@ pub fn boot_check() -> ExitCode {
             booted,
             why: limine::Offer::KnownGoodOnly,
         }) => {
-            println!(
+            say!(
                 "This boot came through the removable path's known-good config (this boot is {booted}): the firmware lost or ignored Simurvan's boot entry, so the new kernel was not offered. It is not judged and keeps waiting for its trial on a boot through the firmware entry; a restart alone does not bring that while the firmware keeps starting the removable path. `simurvan doctor` says how to put the entry back."
             );
             ExitCode::SUCCESS
         }
         Ok(Check::NotOffered { booted, why }) => {
-            println!(
+            say!(
                 "This boot ({booted}) is no verdict on the new kernel: {}. The new kernel was not offered, so it is not judged; it keeps waiting for its trial, set again for the next boot through Simurvan's Limine. `simurvan doctor` shows it.",
                 why.why_not()
             );
             ExitCode::SUCCESS
         }
         Ok(Check::OneShotLost { booted }) => {
-            println!(
+            say!(
                 "This boot ({booted}) did not start the new kernel's trial because its one-shot could not be set again after an earlier boot that did not offer it. It is set now: the new kernel is not judged and gets its trial on the next boot."
             );
             ExitCode::SUCCESS
         }
         Ok(Check::Unhealthy { problems }) => {
-            println!(
+            say!(
                 "The new kernel booted, but the system it started failed the health check: {}. It is not made the default: restart to go back to the previous kernel. `simurvan doctor` shows it; `sudo simurvan rollback` can undo the update.",
                 problems.join("; ")
             );
@@ -598,6 +598,7 @@ pub fn state(check: bool) -> ExitCode {
     use simurvan_system::state::{self, Status};
     let m = Machine::system();
     let mut open = false;
+    let mut text = String::new();
     for r in state::check(&m) {
         let (word, why) = match &r.status {
             Status::Holds => ("holds", ""),
@@ -613,10 +614,15 @@ pub fn state(check: bool) -> ExitCode {
             Status::Differs(_) | Status::Reboot(_) | Status::Blocked(_) | Status::Unchecked(_)
         );
         if why.is_empty() {
-            println!("{:<10} {word}", r.name);
+            let _ = writeln!(text, "{:<10} {word}", r.name);
         } else {
-            println!("{:<10} {word}: {why}", r.name);
+            let _ = writeln!(text, "{:<10} {word}: {why}", r.name);
         }
+    }
+    // The facts are what `state` gives; `| grep -q` under pipefail
+    // closes the pipe at its match.
+    if let Err(c) = crate::emit(&text) {
+        return c;
     }
     if check && open {
         ExitCode::from(EXIT_FAILED)

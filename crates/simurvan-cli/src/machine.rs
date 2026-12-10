@@ -487,14 +487,15 @@ pub fn detect(root: &Path) -> ExitCode {
         let p = etc.join(name);
         match write_ours(&p, &text) {
             Ok(true) => {}
-            Ok(false) => println!("{}: kept (the admin's file)", p.display()),
+            Ok(false) => say!("{}: kept (the admin's file)", p.display()),
             Err(e) => {
                 eprintln!("error: {}: {e}", p.display());
                 return ExitCode::from(EXIT_IO);
             }
         }
     }
-    print!("{}", machine_txt(&sc, &gp, &nv));
+    // The files are the work; this is their report.
+    crate::say(&machine_txt(&sc, &gp, &nv));
     ExitCode::SUCCESS
 }
 
@@ -602,11 +603,11 @@ pub fn display_fallback(root: &Path, cause: &str) -> ExitCode {
     let sys = root.join("sys");
     let running = std::fs::read_to_string(root.join("proc/cmdline")).unwrap_or_default();
     if let Some(why) = display_refusal(&sys, cause, &running) {
-        println!("display fallback: not for this boot: {why}");
+        say!("display fallback: not for this boot: {why}");
         return ExitCode::from(EXIT_FAILED);
     }
     if !simurvan_system::limine::configured(&m) {
-        println!(
+        say!(
             "display fallback: not booted by Limine; add {} to the kernel's command line yourself",
             display::PARAM
         );
@@ -686,7 +687,7 @@ pub fn display_retry() -> ExitCode {
         return ExitCode::from(EXIT_FAILED);
     }
     let Some(mut rec) = display::read(&m) else {
-        println!("No display fallback is recorded: the GPU's driver is in use.");
+        say!("No display fallback is recorded: the GPU's driver is in use.");
         return ExitCode::SUCCESS;
     };
     if !rec.added {
@@ -694,7 +695,7 @@ pub fn display_retry() -> ExitCode {
             eprintln!("error: {e}");
             return ExitCode::from(EXIT_IO);
         }
-        println!(
+        say!(
             "{} was on the boot entries before Simurvan's fallback: it is yours and is kept (/boot/limine.conf).",
             display::PARAM
         );
@@ -711,7 +712,7 @@ pub fn display_retry() -> ExitCode {
             eprintln!("error: {e}");
             return ExitCode::from(EXIT_IO);
         }
-        println!(
+        say!(
             "The GPU's driver is tried again from the next boot ({} taken out). Should the login screen fail again, the fallback comes back by itself.",
             display::PARAM
         );
@@ -791,7 +792,11 @@ pub fn apply(dry_run: bool) -> ExitCode {
     let mut code = ExitCode::SUCCESS;
     for (output, step) in plan(&monitors, &PathBuf::from("/sys")) {
         let rule = eval_rule(&output, step);
-        println!("{output}: scale {}", show(step));
+        // The plan is what a dry run gives.
+        let line = format!("{output}: scale {}\n", show(step));
+        if let Err(c) = crate::emit_or_say(dry_run, &line) {
+            return c;
+        }
         if dry_run {
             continue;
         }

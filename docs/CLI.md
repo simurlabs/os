@@ -9,6 +9,8 @@
 | 2 | usage error |
 | 3 | I/O error (missing file, permission) |
 
+A reader that closes stdout early (`simurvan state | head -1`, `| grep -q`) is not an error: the command finishes its work and exits as it would have. Any other failed write of a command's output (a full disk behind a redirect) is exit 3; a failed write of a report on work done (an update, a rollback) is a warning on stderr and leaves the exit to the work.
+
 ## Commands
 
 | Command | Since | Changes the system? |

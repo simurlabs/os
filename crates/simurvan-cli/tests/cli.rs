@@ -646,6 +646,97 @@ fn a_reader_that_goes_away_never_makes_a_command_panic() {
     }
 }
 
+/// A program `name` in `dir` that runs this shell `body`.
+fn fake_program(dir: &std::path::Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join(name);
+    std::fs::write(&p, format!("#!/bin/sh\n{body}")).expect("write program");
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod program");
+}
+
+/// The rest of CR-18: the system and machine commands (`state`, `rollback`,
+/// `monitors apply`, `machine detect`, `hardware check`, `config init`)
+/// printed with `println!`, which panics (exit 101) on a reader that went
+/// away and stops the command half way: `machine detect` never wrote the
+/// files after the admin's one, `monitors apply` never set the scale it had
+/// printed. A closed stdout now changes nothing the command does.
+#[test]
+fn a_reader_that_goes_away_never_stops_a_system_or_machine_command() {
+    let t = tempfile::tempdir().expect("tmp");
+    let dir = t.path();
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    fake_program(
+        &bin,
+        "snapper",
+        r#"printf '%s' '{"root":[{"number":0},{"number":7,"type":"pre","date":"2026-12-10 10:00:00","description":"simurvan update"},{"number":8,"type":"post","pre-number":7,"date":"2026-12-10 10:01:00","description":"simurvan update"}]}'
+"#,
+    );
+    let evals = dir.join("hyprctl.log");
+    fake_program(
+        &bin,
+        "hyprctl",
+        &format!(
+            r#"case "$1" in
+-j) printf '%s' '[{{"name":"eDP-1","width":2560,"height":1600,"physicalWidth":300,"physicalHeight":190,"scale":1.0}},{{"name":"DP-1","width":3840,"height":2160,"physicalWidth":600,"physicalHeight":340,"scale":1.0}}]' ;;
+eval) printf '%s\n' "$2" >> '{}'; echo ok ;;
+esac
+"#,
+            evals.display()
+        ),
+    );
+    let path = bin.to_str().expect("utf8");
+    // A machine whose monitors.lua is the admin's: `machine detect` says it
+    // keeps it, then writes the other three.
+    let root = dir.join("root");
+    let etc = root.join("etc/simurvan");
+    std::fs::create_dir_all(&etc).expect("etc");
+    std::fs::create_dir_all(root.join("sys")).expect("sys");
+    std::fs::write(etc.join("monitors.lua"), "-- mine\n").expect("admin's file");
+    let root_s = root.to_str().expect("utf8");
+    let init = dir.join("new/system.toml");
+    let init_s = init.to_str().expect("utf8");
+    for (args, env) in [
+        (&["state"][..], &[][..]),
+        (&["rollback", "--list"][..], &[("PATH", path)][..]),
+        (
+            &["monitors", "apply", "--dry-run"][..],
+            &[("PATH", path)][..],
+        ),
+        (&["monitors", "apply"][..], &[("PATH", path)][..]),
+        (&["machine", "detect", "--root", root_s][..], &[][..]),
+        (&["hardware", "check", "--root", root_s][..], &[][..]),
+        (&["config", "init", "--file", init_s][..], &[][..]),
+    ] {
+        let o = simurvan_to_closed_stdout(args, env);
+        let err = String::from_utf8_lossy(&o.stderr);
+        let what = format!("simurvan {}: {:?} {err}", args.join(" "), o.status);
+        assert!(!err.contains("panicked"), "{what}");
+        assert_ne!(code(&o), 101, "{what}");
+        // Nothing here fails but the write: a gone reader is no error.
+        if args[0] != "state" {
+            assert_eq!(code(&o), 0, "{what}");
+        }
+    }
+    // The work behind the lines was done all the same.
+    assert_eq!(
+        std::fs::read_to_string(etc.join("monitors.lua")).expect("monitors.lua"),
+        "-- mine\n"
+    );
+    for name in ["env.lua", "client.env", "machine.txt"] {
+        let text = std::fs::read_to_string(etc.join(name))
+            .unwrap_or_else(|e| panic!("machine detect left {name} unwritten: {e}"));
+        assert!(
+            text.starts_with("-- Written by") || text.starts_with("# Written by"),
+            "{name}: {text}"
+        );
+    }
+    let evals = std::fs::read_to_string(&evals).expect("monitors apply ran hyprctl eval");
+    assert_eq!(evals.lines().count(), 2, "{evals}");
+    assert!(evals.contains("output = \"eDP-1\""), "{evals}");
+    assert!(init.exists(), "config init wrote nothing");
+}
+
 #[test]
 fn status_works_without_a_runtime_dir() {
     // `sudo simurvan brightness 50`, `simurvan status` over SSH or from a

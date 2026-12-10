@@ -2,6 +2,11 @@
 //!
 //! Exit codes are part of the public interface (see docs/CLI.md):
 //! 0 success, 1 a check or validation failed, 2 usage error, 3 I/O error.
+//!
+//! Nothing here writes to stdout with `print!` or `println!`: they panic
+//! (exit 101) on a reader that went away, and stop the command half way
+//! (audit CR-18). Output goes through [`emit`] or [`say!`].
+#![deny(clippy::print_stdout)]
 
 use clap::{Parser, Subcommand};
 use simurvan_config::{ConfigError, Severity};
@@ -9,6 +14,14 @@ use simurvan_doctor::{Host, Status};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+/// A line of a command's report on stdout, as `println!` takes it, through
+/// [`say`]: never a panic, never a stop.
+macro_rules! say {
+    ($($arg:tt)*) => {
+        $crate::say(&format!("{}\n", format_args!($($arg)*)))
+    };
+}
 
 mod machine;
 mod shell_cmds;
@@ -506,7 +519,7 @@ fn hardware_check(root: &Path, apply: bool) -> ExitCode {
     let text = match std::fs::read_to_string(&record_path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            println!(
+            say!(
                 "no hardware plan record ({}): installed before ADR 0042, or not by Simurvan's installer; nothing to compare",
                 hardware_install::RECORD
             );
@@ -552,7 +565,10 @@ fn hardware_check(root: &Path, apply: bool) -> ExitCode {
             ));
         }
     };
-    print!("{}", found.render(&installed));
+    // Without --apply the report is the product; at boot, for the journal.
+    if let Err(code) = emit_or_say(!apply, &found.render(&installed)) {
+        return code;
+    }
     let waiting = found.waiting(&installed);
     let settings = found.settings_only(&installed);
     if !apply || !found.changes() {
@@ -576,24 +592,30 @@ fn hardware_check(root: &Path, apply: bool) -> ExitCode {
             hardware_install::RECORD
         ));
     }
-    println!("recorded in {}", hardware_install::RECORD);
+    say!("recorded in {}", hardware_install::RECORD);
+    hand_to_hardware_later(root, &waiting, &settings);
+    ExitCode::SUCCESS
+}
+
+/// After `hardware check --apply` recorded new rows: what waits for
+/// simurvan-hardware-later, which is started when anything does.
+fn hand_to_hardware_later(root: &Path, waiting: &[String], settings: &[String]) {
     if waiting.is_empty() && settings.is_empty() {
-        return ExitCode::SUCCESS;
+        return;
     }
     if !waiting.is_empty() {
-        println!(
+        say!(
             "waiting for a network: {} (simurvan-hardware-later installs them; the desktop says what is missing)",
             waiting.join(" ")
         );
     }
     if !settings.is_empty() {
-        println!(
+        say!(
             "settings to apply: {} (nothing to install; simurvan-hardware-later applies them with simurvan update --state-only)",
             settings.join(" ")
         );
     }
     start_hardware_later(root);
-    ExitCode::SUCCESS
 }
 
 /// Enables simurvan-hardware-later.timer for the boots to come and starts
@@ -675,7 +697,7 @@ fn rebuild_hardware_record(
         kept.display()
     );
     if !d.later.is_empty() {
-        println!(
+        say!(
             "waiting for a network: {} (simurvan-hardware-later installs them; the desktop says what is missing)",
             d.later.join(" ")
         );
@@ -807,14 +829,47 @@ fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> Exi
 ///
 /// The exit code to return after a failed write.
 pub(crate) fn emit(text: &str) -> Result<(), ExitCode> {
+    write_stdout(text).map_err(|e| {
+        eprintln!("error: could not write the output: {e}");
+        ExitCode::from(EXIT_IO)
+    })
+}
+
+/// Writes a line of a command's report on what it did or is doing (an
+/// update, a rollback, a boot step, a file kept) to stdout; [`say!`] takes
+/// it as `println!` does. The work decides the exit, never the line: a
+/// reader that went away is not said, any other write failure is said once
+/// on stderr as a warning, and the command goes on either way.
+pub(crate) fn say(text: &str) {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if let Err(e) = write_stdout(text)
+        && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        eprintln!("warning: could not write the output: {e}");
+    }
+}
+
+/// [`emit`] when `text` is what the command gives, else [`say`].
+///
+/// # Errors
+///
+/// The exit code to return after a failed write of the product.
+pub(crate) fn emit_or_say(product: bool, text: &str) -> Result<(), ExitCode> {
+    if product {
+        emit(text)
+    } else {
+        say(text);
+        Ok(())
+    }
+}
+
+/// `text` on stdout, flushed; a reader that went away (EPIPE: Rust ignores
+/// SIGPIPE) is no error.
+fn write_stdout(text: &str) -> std::io::Result<()> {
     let mut out = std::io::stdout().lock();
     match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-        Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
-        Err(e) => {
-            eprintln!("error: could not write the output: {e}");
-            Err(ExitCode::from(EXIT_IO))
-        }
+        r => r,
     }
 }
 
@@ -905,9 +960,9 @@ fn config_init(path: &Path, force: bool) -> ExitCode {
     match write_atomic(path, simurvan_config::EXAMPLE.as_bytes(), true) {
         Ok(backup) => {
             if let Some(b) = backup {
-                println!("previous config saved to {}", b.display());
+                say!("previous config saved to {}", b.display());
             }
-            println!("wrote {}", path.display());
+            say!("wrote {}", path.display());
             ExitCode::SUCCESS
         }
         Err(e) => {
