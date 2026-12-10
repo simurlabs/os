@@ -1959,6 +1959,9 @@ fn stopped_unexpectedly(what: &str) -> String {
 /// The install thread's events and outcome, into `app` and the log. A
 /// thread that ended without sending its outcome (it is sent last, so it
 /// is here once the thread is over) is a failed install, said as such.
+/// The outcome is the thread's last act, so the thread is joined as soon
+/// as it arrives: a thread still exiting when its outcome was read must
+/// never be taken later for one that ended without one.
 fn receive(
     app: &mut App,
     rx: &mpsc::Receiver<Result<Event, Finished>>,
@@ -1981,18 +1984,23 @@ fn receive(
             }
         }
     }
+    if outcome {
+        if let Some(handle) = worker.take() {
+            // Only the thread's exit is left after its outcome; a panic
+            // there cannot change how the install went, which is said.
+            let _ = handle.join();
+        }
+        return;
+    }
     if !ended {
         return;
     }
     if let Some(handle) = worker.take() {
-        let joined = handle.join();
-        if !outcome {
-            let what = joined.err().map_or_else(
-                || "its thread ended without saying how the install went".to_owned(),
-                |payload| panic_text(payload.as_ref()),
-            );
-            install_finished(app, log, (Err(stopped_unexpectedly(&what)), None));
-        }
+        let what = handle.join().err().map_or_else(
+            || "its thread ended without saying how the install went".to_owned(),
+            |payload| panic_text(payload.as_ref()),
+        );
+        install_finished(app, log, (Err(stopped_unexpectedly(&what)), None));
     }
 }
 
@@ -3437,6 +3445,42 @@ mod tests {
         let written = std::fs::read_to_string(&path).expect("install log");
         assert!(written.contains(" ok [1]"), "{written}");
         assert!(written.contains("=== installed"), "{written}");
+    }
+
+    /// The outcome read while its thread was still exiting used to be
+    /// taken, one frame later, for a thread that ended without one: a
+    /// finished install was turned into "stopped unexpectedly" (CI job
+    /// 148762701314). The outcome stands, and the thread is let go of.
+    #[test]
+    fn an_outcome_read_before_its_thread_exits_stands() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut log = InstallLog::new(&t.path().join("install.log"));
+        let mut a = App::new(Vec::new(), Vec::new());
+        a.screen = Screen::Installing;
+        let (tx, rx) = mpsc::channel::<Result<Event, Finished>>();
+        let (exit_tx, exit_rx) = mpsc::channel::<()>();
+        let (sent_tx, sent_rx) = mpsc::channel::<()>();
+        let sender = tx.clone();
+        let mut worker = Some(std::thread::spawn(move || {
+            let _ = sender.send(Err((Ok(()), Some(Ok(())))));
+            let _ = sent_tx.send(());
+            // Still exiting when the outcome is read.
+            let _ = exit_rx.recv_timeout(Duration::from_millis(200));
+        }));
+        sent_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the outcome was sent");
+        receive(&mut a, &rx, &mut log, &mut worker);
+        assert_eq!(a.outcome, Some(Ok(())));
+        let _ = exit_tx.send(());
+        let until = Instant::now() + Duration::from_secs(10);
+        while worker.as_ref().is_some_and(|w| !w.is_finished()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        receive(&mut a, &rx, &mut log, &mut worker);
+        assert_eq!(a.outcome, Some(Ok(())), "a finished install stays finished");
+        assert_eq!(a.screen, Screen::Done);
+        assert!(worker.is_none(), "the ended thread is let go of");
     }
 
     /// Without an install running, leaving is what the loop returned.
