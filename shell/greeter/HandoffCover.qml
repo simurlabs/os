@@ -31,9 +31,10 @@ import "Handoff.js" as H
 //
 // When it goes it logs one line (journalctl -t simurvan-handoff), the
 // speed of this login on any machine: "SIMURVAN-HANDOFF enter-to-desktop=MS
-// steps=NAME:MS,..." from Return on the login screen (SIMURVAN_ENTER_AT,
-// which the login screen hands greetd) to the desktop's first complete
-// frame, and when each step came.
+// steps=NAME:MS,... limit=no|yes first=MS" from Return on the login screen
+// (SIMURVAN_ENTER_AT, which the login screen hands greetd) to the desktop's
+// first complete frame, when each step came, and (first=) when the
+// desktop's first frame, the cover's, was on every screen.
 Scope {
     id: root
 
@@ -113,8 +114,12 @@ Scope {
                 steps.push(st.name + ":" + Math.round(at - root.enterAt));
         }
         const total = root.enterAt > 0 ? String(Math.round(now - root.enterAt)) : "unknown";
+        // first=: from Return to the desktop's first frame (the cover's)
+        // swapped on every screen (Ui.coverDrawn).
+        const drawn = Ui.handoffAt.drawn;
+        const first = drawn && root.enterAt > 0 ? String(Math.round(drawn - root.enterAt)) : "unknown";
         speedLog.command = ["systemd-cat", "-t", "simurvan-handoff", "--", "echo",
-            "SIMURVAN-HANDOFF enter-to-desktop=" + total + " steps=" + steps.join(",") + " limit=" + (root.complete ? "no" : "yes")];
+            "SIMURVAN-HANDOFF enter-to-desktop=" + total + " steps=" + steps.join(",") + " limit=" + (root.complete ? "no" : "yes") + " first=" + first];
         speedLog.running = true;
         doneMark.running = true;
         root.phase = "gone";

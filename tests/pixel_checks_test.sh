@@ -39,30 +39,39 @@ for s in black text-login desktop-no-shell desktop-bare desktop-nautilus desktop
     greeter-gpu greeter-software greeter-qxl-1024; do
     expect 1 "greeter refuses $s" greeter "$SHOTS/$s.png"
 done
-# The field's eye is what tells the login screen from the boot screen: the
-# same picture with the eye painted over as the night is the boot screen
-# asking for the passphrase (its lock alone), never the login screen.
-noeye=${TMPDIR:-/tmp}/pixel-checks-passphrase.png
-python3 - "$E2E" "$SHOTS/greeter-zafaran.png" "$noeye" <<'PY'
+# ADR 0072, 2026-12-10: the login field is the Simurgh's hairline alone,
+# no lock and no eye. The same picture with the lock and the eye painted
+# over as the night (where Zafaran.js put them before) is still the login
+# screen, and it is also what the boot screen asking for the passphrase
+# looks like: the pixels do not tell the two apart (check_handoff.py's
+# name_fields does, by E2E-GREETER-READY).
+quiet=${TMPDIR:-/tmp}/pixel-checks-quiet.png
+python3 - "$E2E" "$SHOTS/greeter-zafaran.png" "$quiet" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
 import check_handoff as c
 from check_shot_edge import read_png
-from check_splash import field_layout
 w, h, bpp, rows = read_png(sys.argv[2])
-f = field_layout(w, h)
+# Zafaran.js layout() before 2026-12-10: the icons at the longest line's ends.
+s = min(h * 0.34 / 719, w * 0.5 / 747)
+bw, bh = int(747 * s), int(719 * s)
+y = int(h / 2 - bh / 2 - h * 0.03)
+icon, gap, line_max = int(max(14, bw * 0.055)), int(bw * 0.05), bw * 1.1
+line_y = int(y + bh + h * 0.06)
+icon_y = int(line_y - icon / 2)
 rgb = bytearray(b"".join(bytes(r[x * bpp : x * bpp + 3]) for r in rows for x in range(w)))
-for y in range(f["icon_y"] - 12, f["icon_y"] + f["icon"] + 12):
-    for x in range(f["eye_x"] - 12, f["eye_x"] + f["icon"] + 12):
-        rgb[(y * w + x) * 3 : (y * w + x) * 3 + 3] = bytes((26, 29, 36))
+for x0 in (int(w / 2 - line_max / 2 - gap - icon), int(w / 2 + line_max / 2 + gap)):
+    for yy in range(icon_y - 12, icon_y + icon + 12):
+        for x in range(x0 - 12, x0 + icon + 12):
+            rgb[(yy * w + x) * 3 : (yy * w + x) * 3 + 3] = bytes((26, 29, 36))
 c.write_png(sys.argv[3], w, h, bytes(rgb))
 PY
-expect 1 "greeter refuses the boot screen asking for the passphrase (the lock, no eye)" greeter "$noeye"
+expect 0 "greeter drawn: the Simurgh and its hairline, no lock, no eye" greeter "$quiet"
 field() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_shot_edge import read_png; from check_splash import login_field; w, h, b, r = read_png(sys.argv[2]); print(login_field(w, h, lambda x, y: r[y][x * b : x * b + 3]))' "$E2E" "$1"; }
-expect 0 "the passphrase field is the lock alone" test "$(field "$noeye")" = passphrase
+expect 0 "the field is its hairline (no lock, no eye)" test "$(field "$quiet")" = field
+expect 0 "the field with the lock and the eye is a field too" test "$(field "$SHOTS/greeter-zafaran.png")" = field
 expect 0 "the boot screen alone has no field" test "$(field "$SHOTS/boot-screen-simurgh.png")" = None
-expect 0 "the boot screen asking for the passphrase is the boot screen (check_splash.py)" python3 "$E2E/check_splash.py" "$noeye"
-expect 1 "the login screen is not the boot screen (check_splash.py)" python3 "$E2E/check_splash.py" "$SHOTS/greeter-zafaran.png"
+expect 0 "check_splash.py: the boot screen's picture, with or without a field (the passphrase's or the login's)" python3 "$E2E/check_splash.py" "$quiet"
 expect 0 "the text login is the text login" greeter --text-login "$SHOTS/text-login.png"
 expect 1 "a black screen is not the text login" greeter --text-login "$SHOTS/black.png"
 
@@ -99,8 +108,8 @@ kind() { local o; o=$(python3 "$E2E/check_handoff.py" --kind "$SHOTS/$1.png") &&
 expect 0 "the boot screen, the Simurgh on Zafaran night, is the splash" kind boot-screen-simurgh splash
 expect 0 "the boot screen with the name (before ADR 0070) is not the splash" kind boot-screen-name dark
 expect 0 "a black screen is black" kind black black
-expect 0 "the login screen is the greeter" kind greeter-zafaran greeter
-expect 0 "the login screen at 1024x768 is the greeter" kind greeter-zafaran-1024 greeter
+expect 0 "the login screen is a field (named greeter by when it shows)" kind greeter-zafaran field
+expect 0 "the login screen at 1024x768 is a field" kind greeter-zafaran-1024 field
 expect 0 "the Chini login screen (before ADR 0072) is light" kind greeter-gpu light
 # ADR 0041: the console's frames are told from the rest. The text login
 # on the night console is text (its glyphs are a few pixels of 16,000);
@@ -110,7 +119,7 @@ made() { # made NAME R G B: a flat 1280x800 PNG in the night's place
     python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; r, g, b = map(int, sys.argv[3:6]); c.write_png(sys.argv[2], 1280, 800, bytes((r, g, b)) * (1280 * 800))' "$E2E" "$1" "$2" "$3" "$4"
 }
 made_kind() { local o; o=$(python3 "$E2E/check_handoff.py" --kind "$1") && [[ $(cut -f2 <<<"$o") == "$2" ]]; }
-expect 0 "the boot screen asking for the passphrase is the splash, not the greeter" made_kind "$noeye" splash
+expect 0 "the login screen without its lock and eye is a field" made_kind "$quiet" field
 made "${TMPDIR:-/tmp}/pixel-checks-night.png" 26 29 36
 made "${TMPDIR:-/tmp}/pixel-checks-blank.png" 17 17 17
 made "${TMPDIR:-/tmp}/pixel-checks-light.png" 246 243 236
@@ -120,7 +129,7 @@ expect 0 "an empty light screen (the session's background) is light, never a con
 for s in greeter-gpu greeter-software greeter-qxl-1024 desktop-bare desktop-nautilus desktop-qxl-1024 desktop-no-shell; do
     expect 0 "$s is light, never a console frame" kind "$s" light
 done
-rm -f -- "${TMPDIR:-/tmp}"/pixel-checks-{night,blank,light,passphrase}.png
+rm -f -- "${TMPDIR:-/tmp}"/pixel-checks-{night,blank,light,quiet}.png
 expect 0 "the boot screen before the name is drawn is dark, not black" kind boot-screen dark
 
 # Not a PNG the reader takes: 2, never a pass.

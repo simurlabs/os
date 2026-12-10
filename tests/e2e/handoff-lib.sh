@@ -66,9 +66,11 @@
 #   same_vt      greetd's VT is the one Plymouth held (tty1, or the
 #                plymouth.tty= on the command line), and is the active VT
 #                once the login screen is up
-#   adopt        Hyprland adopts a lit display: aquamarine knows
+#   adopt        Hyprland adopts a lit display: Simurvan's Hyprland (its
+#                adopt-frame.patch, ADR 0076) or aquamarine knows
 #                SIMURVAN_ADOPT_FRAME and both the greeter and the session
-#                set it
+#                set it (ADR 0076 sets it for the greeter only: the hop
+#                stays "no" until the session's side is built)
 #   leave        the greeter's Hyprland leaves its last frame as it exits
 #                (ADR 0074): Simurvan's Hyprland knows SIMURVAN_LEAVE_FRAME
 #                (it closes its scanout framebuffers and keeps its backend;
@@ -187,7 +189,8 @@ _handoff_same_vt() {
 
 _handoff_adopt() {
     local root=$1
-    _handoff_has SIMURVAN_ADOPT_FRAME "$root"/usr/lib/libaquamarine.so* &&
+    { _handoff_has SIMURVAN_ADOPT_FRAME "$root/usr/bin/Hyprland" ||
+        _handoff_has SIMURVAN_ADOPT_FRAME "$root"/usr/lib/libaquamarine.so*; } &&
         _handoff_has SIMURVAN_ADOPT_FRAME "$root/usr/share/simurvan/bin/greeter" &&
         _handoff_has SIMURVAN_ADOPT_FRAME "$root/usr/share/simurvan/bin/session"
 }

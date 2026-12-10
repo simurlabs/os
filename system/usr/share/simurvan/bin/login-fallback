@@ -234,13 +234,24 @@ someone_logged_in() {
     return 1
 }
 
-# A login recorded: when it is a text login for a display cause, the
-# display fallback is asked for (ADR 0052).
+# A login recorded: the boot screen's frame need not be held any more
+# (ADR 0076: the login screen's Hyprland has the display, or the text login
+# takes it); when it is a text login for a display cause, the display
+# fallback is asked for (ADR 0052). Only the record's presence lets the
+# hold go, never its words: the greeter can at most end it early, which
+# costs a frame of night at worst.
 recorded() {
     local c
+    release_splash_hold
     c=$(state_cause)
     [[ -n $c ]] && display_later "$c"
     return 0
+}
+
+# simurvan-splash-hold.service (ADR 0076) holds the display devices from
+# before Plymouth quits until the login screen is up; never waited for.
+release_splash_hold() {
+    "${SIMURVAN_SYSTEMCTL:-systemctl}" stop --no-block simurvan-splash-hold.service >/dev/null 2>&1 || true
 }
 
 watch() {

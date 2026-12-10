@@ -12,7 +12,11 @@
 #   modeset is painted the background first (ADR 0040); an exiting
 #   Hyprland with SIMURVAN_LEAVE_FRAME closes its scanout framebuffers and
 #   keeps its backend (ADR 0074); cursor:invisible holds from the first
-#   frame (ADR 0074).
+#   frame (ADR 0074); with SIMURVAN_ADOPT_FRAME the first modeset keeps
+#   what the display shows and nothing is drawn until the named layer is
+#   mapped, 5 s at most (ADR 0076);
+# - the frame copy (simurvan-adopt-frame.hpp) against stand-ins for libdrm
+#   (tests/hyprland/adopt_frame_test.cpp), -Wall -Wextra -Werror.
 #
 # Needs a C++20 compiler (CXX, default g++), libdrm's headers (DRM_CFLAGS,
 # default `pkg-config --cflags libdrm`), git, curl and sha256sum. The
@@ -42,7 +46,7 @@ mapfile -t src < <(bash -c 'source "$1/PKGBUILD"; printf "%s\n" "${source[@]}"' 
 mapfile -t sums < <(bash -c 'source "$1/PKGBUILD"; printf "%s\n" "${sha256sums[@]}"' _ "$PKG")
 # shellcheck disable=SC2016
 ver=$(bash -c 'source "$1/PKGBUILD"; echo "$pkgver-$pkgrel"' _ "$PKG")
-check "one checksum per source" test "${#src[@]}" -eq "${#sums[@]}" -a "${#src[@]}" -eq 6
+check "one checksum per source" test "${#src[@]}" -eq "${#sums[@]}" -a "${#src[@]}" -eq 8
 same_sum() { [[ $(sha256sum -- "$1" | cut -d' ' -f1) == "$2" ]]; }
 for i in "${!src[@]}"; do
     s=${src[$i]}
@@ -65,6 +69,14 @@ build_unit() {
 }
 check "the handle release builds with the real libdrm headers" build_unit
 check "the handle release does what ADR 0038 says" "$work/drm_handles_test"
+# ADR 0076: the copy of the shown frame, against stand-ins for libdrm.
+build_adopt() {
+    [[ ${drm_cflags[0]:-} != MISSING ]] || { echo "libdrm's headers: pkg-config --cflags libdrm found nothing"; return 1; }
+    "$cxx" -std=c++20 -Wall -Wextra -Werror "${drm_cflags[@]}" -I"$PKG" \
+        -o "$work/adopt_frame_test" "$ROOT/tests/hyprland/adopt_frame_test.cpp"
+}
+check "the frame copy builds with the real libdrm headers" build_adopt
+check "the frame copy does what ADR 0076 says" "$work/adopt_frame_test"
 # ADR 0074: the leave-frame function as the patch adds it, compiled on its
 # own against aquamarine's and hyprutils' headers (AQUAMARINE_CFLAGS, default
 # `pkg-config --cflags aquamarine hyprutils pixman-1`: hyprutils' Region.hpp
@@ -107,10 +119,12 @@ apply() {
     git apply --check -p1 "$PKG/vmwgfx-dmabuf-handles.patch" && git apply -p1 "$PKG/vmwgfx-dmabuf-handles.patch" &&
         git apply --check -p1 "$PKG/first-frame-background.patch" && git apply -p1 "$PKG/first-frame-background.patch" &&
         git apply --check -p1 "$PKG/leave-frame.patch" && git apply -p1 "$PKG/leave-frame.patch" &&
-        git apply --check -p1 "$PKG/cursor-first-frame.patch" && git apply -p1 "$PKG/cursor-first-frame.patch"
+        git apply --check -p1 "$PKG/cursor-first-frame.patch" && git apply -p1 "$PKG/cursor-first-frame.patch" &&
+        install -m0644 "$PKG/simurvan-adopt-frame.hpp" src/output/SimurvanAdoptFrame.hpp &&
+        git apply --check -p1 "$PKG/adopt-frame.patch" && git apply -p1 "$PKG/adopt-frame.patch"
 }
-check "the four patches apply to that source exactly, in the PKGBUILD's order" apply
-check "prepare() applies them, in that order" bash -c "grep -n 'patch -Np1' '$PKG/PKGBUILD' | grep -q 'vmwgfx-dmabuf-handles.patch' && grep -A1 'vmwgfx-dmabuf-handles.patch\"\$' '$PKG/PKGBUILD' | grep -q 'first-frame-background.patch' && grep -A1 'first-frame-background.patch\"\$' '$PKG/PKGBUILD' | grep -q 'leave-frame.patch' && grep -A1 'leave-frame.patch\"\$' '$PKG/PKGBUILD' | grep -q 'cursor-first-frame.patch'"
+check "the five patches apply to that source exactly, in the PKGBUILD's order" apply
+check "prepare() applies them, in that order" bash -c "grep -n 'patch -Np1' '$PKG/PKGBUILD' | grep -q 'vmwgfx-dmabuf-handles.patch' && grep -A1 'vmwgfx-dmabuf-handles.patch\"\$' '$PKG/PKGBUILD' | grep -q 'first-frame-background.patch' && grep -A1 'first-frame-background.patch\"\$' '$PKG/PKGBUILD' | grep -q 'leave-frame.patch' && grep -A1 'leave-frame.patch\"\$' '$PKG/PKGBUILD' | grep -q 'cursor-first-frame.patch' && grep -A2 'cursor-first-frame.patch\"\$' '$PKG/PKGBUILD' | grep -q 'adopt-frame.patch'"
 dmabuf=$work/hyprland-source/src/protocols/LinuxDMABUF.cpp
 check "linux-dmabuf includes the handle release" grep -qx '#include "SimurvanDrmHandles.hpp"' "$dmabuf"
 check "commence() releases through it" grep -q 'SimurvanDrm::releaseImportedHandle(fd, handle, \*vmwgfx)' "$dmabuf"
@@ -122,7 +136,7 @@ check "the device answer has a member to live in" grep -q 'std::optional<bool> *
 # background before it is committed.
 monitor=$work/hyprland-source/src/output/Monitor.cpp
 check "ensureBufferPresent paints the buffer it attaches" bash -c "sed -n '/^void CMonitorState::ensureBufferPresent/,/^}/p' '$monitor' | grep -q 'simurvanPaintBackground(m_owner->m_output->state->state().buffer);'"
-check "only the first buffer a monitor ever gets" bash -c "sed -n '/^void CMonitorState::ensureBufferPresent/,/^}/p' '$monitor' | grep -q 'SIMURVANFIRST = !STATE.buffer && simurvanPainted.insert(this).second;' && sed -n '/^void CMonitorState::ensureBufferPresent/,/^}/p' '$monitor' | grep -B1 'simurvanPaintBackground(' | grep -q 'if (SIMURVANFIRST)'"
+check "only the first buffer a monitor ever gets" bash -c "sed -n '/^void CMonitorState::ensureBufferPresent/,/^}/p' '$monitor' | grep -q 'SIMURVANFIRST = !STATE.buffer && simurvanPainted.insert(this).second;' && sed -n '/^void CMonitorState::ensureBufferPresent/,/^}/p' '$monitor' | grep -B1 'simurvanPaintBackground(' | grep -q 'if (SIMURVANFIRST[ )]'"
 check "only 8-bit RGB; any other format is left as it was" bash -c "sed -n '/^static void simurvanPaintBackground/,/^}/p' '$monitor' | grep -q 'default: return;'"
 check "with misc:background_color" bash -c "sed -n '/^static void simurvanPaintBackground/,/^}/p' '$monitor' | grep -q 'misc:background_color'"
 check "through a mapping for writing" bash -c "sed -n '/^static void simurvanPaintBackground/,/^}/p' '$monitor' | grep -q 'beginDataPtr(GBM_BO_TRANSFER_WRITE)'"
@@ -150,6 +164,48 @@ check "the renderer still declares that call" grep -q 'void *ensureCursorRenderi
 check "cursor:invisible is still the option ensureCursorRenderingMode reads" bash -c "sed -n '/^void IHyprRenderer::ensureCursorRenderingMode/,/^}/p' '$work/hyprland-source/src/render/Renderer.cpp' | grep -qF 'CConfigValue<Config::INTEGER>(\"cursor:invisible\")'"
 check "the cursor line is there" grep -q '\[simurvan\] cursor hidden from the first frame' "$comp"
 check "the PKGBUILD's check() looks for that same line" grep -qF "grep -aq '\\[simurvan\\] cursor hidden from the first frame'" "$PKG/PKGBUILD"
+# ADR 0076: the login screen's Hyprland keeps the boot screen's frame until
+# its layer is mapped, only when asked.
+check "prepare() puts the frame copy where Monitor.cpp includes it" bash -c "grep -qF 'install -m0644 \"\$srcdir/simurvan-adopt-frame.hpp\" src/output/SimurvanAdoptFrame.hpp' '$PKG/PKGBUILD' && grep -qx '#include \"SimurvanAdoptFrame.hpp\"' '$monitor'"
+sed -n '/^static bool simurvanAdoptFrame/,/^}/p' "$monitor" >"$work/adopt.cpp"
+check "the first buffer is the shown frame when asked, the background otherwise" bash -c "sed -n '/^void CMonitorState::ensureBufferPresent/,/^}/p' '$monitor' | grep -A1 'if (SIMURVANFIRST && !simurvanAdoptFrame(m_owner, m_owner->m_output->state->state().buffer))' | grep -q 'simurvanPaintBackground('"
+check "only with SIMURVAN_ADOPT_FRAME set and not empty" grep -qF 'if (!ADOPT || !*ADOPT ||' "$work/adopt.cpp"
+check "only on a DRM display" grep -qF 'AQ_BACKEND_DRM' "$work/adopt.cpp"
+check "through the new buffer's own mapping, let go every time" bash -c "grep -qF 'beginDataPtr(GBM_BO_TRANSFER_WRITE)' '$work/adopt.cpp' && grep -qF 'buf->endDataPtr();' '$work/adopt.cpp'"
+check "by the connector's name, with the copy that the unit test runs" grep -qF 'SimurvanAdopt::copyShownFrame(BACKEND->drmFD(), monitor->m_output->name,' "$work/adopt.cpp"
+# The function as the patch adds it, compiled on its own against
+# aquamarine's, hyprutils', gbm's and libdrm's headers, with a stand-in for
+# Hyprland's monitor (only m_output is read) and its log and cast helpers.
+build_adopt_monitor() {
+    local aq
+    if [[ -n ${AQUAMARINE_CFLAGS:-} ]]; then
+        read -ra aq <<<"$AQUAMARINE_CFLAGS"
+    else
+        read -ra aq < <(pkg-config --cflags aquamarine hyprutils pixman-1 2>/dev/null || echo MISSING)
+    fi
+    [[ ${aq[0]:-} != MISSING ]] || { echo "aquamarine's, hyprutils' and pixman's headers: pkg-config --cflags aquamarine hyprutils pixman-1 found nothing"; return 1; }
+    mkdir -p "$work/adopt-inc" && cp "$PKG/simurvan-adopt-frame.hpp" "$work/adopt-inc/SimurvanAdoptFrame.hpp"
+    {
+        printf '%s\n' '#include <aquamarine/output/Output.hpp>' '#include <aquamarine/backend/Backend.hpp>' '#include <gbm.h>' \
+            '#include <cstdlib>' '#include <format>' '#include "SimurvanAdoptFrame.hpp"' 'using Hyprutils::Memory::CSharedPointer;' \
+            '#define SP CSharedPointer' 'template <typename T, typename F> T sc(F f) { return static_cast<T>(f); }' \
+            'namespace Log { enum eLevel { DEBUG }; }' '#define LOG(level, ...) (void)std::format(__VA_ARGS__)' \
+            'struct CMonitor { SP<Aquamarine::IOutput> m_output; };'
+        cat "$work/adopt.cpp"
+        printf '%s\n' 'bool simurvanAdoptFrameProbe(CMonitor* m, const SP<Aquamarine::IBuffer>& b) { return simurvanAdoptFrame(m, b); }'
+    } >"$work/adopt_monitor.cpp"
+    "$cxx" -std=c++23 -fsyntax-only -Wall -Wextra -Werror "${aq[@]}" "${drm_cflags[@]}" -I"$work/adopt-inc" "$work/adopt_monitor.cpp"
+}
+check "the adopt code builds against aquamarine's, gbm's and libdrm's headers" build_adopt_monitor
+render=$work/hyprland-source/src/render/Renderer.cpp
+sed -n '/^void IHyprRenderer::renderMonitor/,/^}/p' "$render" >"$work/render.cpp"
+check "renderMonitor holds after the start event (the login screen starts) and before drawing" bash -c "grep -n 'm_events.start.emit()\|if (simurvanHolding())\|needsFrame && pMonitor->m_forceFullFrames' '$work/render.cpp' | cut -d: -f2- | tr -d ' ' | tr '\n' '|' | grep -q 'Event::bus()->m_events.start.emit();|if(simurvanHolding())|if(!pMonitor->m_output->needsFrame&&pMonitor->m_forceFullFrames==0&&!pMonitor->m_damage.hasChanged())|'"
+check "the hold ends when a layer of that namespace is mapped" grep -qF 'LS->mapped() && LS->m_namespace == simurvanHold.ns' "$render"
+check "or after 5 s, by a timer of the event loop" bash -c "grep -qF 'makeShared<CEventLoopTimer>(std::chrono::seconds(5)' '$render' && grep -qF 'g_pEventLoopManager->addTimer(simurvanHold.limit);' '$render'"
+check "and every display is damaged and drawn then" bash -c "sed -n '/void          simurvanReleaseHold/,/^    }/p' '$render' | grep -q 'damageMonitor(m);' && sed -n '/void          simurvanReleaseHold/,/^    }/p' '$render' | grep -q 'm->scheduleFrame();'"
+check "the members it reads are still where it reads them" bash -c "grep -q 'std::array<std::vector<PHLLSREF>, 4> m_layerSurfaceLayers;' '$work/hyprland-source/src/output/Monitor.hpp' && grep -q 'std::string  *m_namespace' '$work/hyprland-source/src/desktop/view/LayerSurface.hpp'"
+check "the adopt line the ISO E2E looks for is there" grep -q '\[simurvan\] adopt frame' "$render"
+check "the PKGBUILD's check() looks for that same line and the variable" bash -c "grep -qF \"grep -aq '\\[simurvan\\] adopt frame'\" '$PKG/PKGBUILD' && grep -qF \"grep -aq 'SIMURVAN_ADOPT_FRAME'\" '$PKG/PKGBUILD'"
 # The glaze line the PKGBUILD's prepare() rewrites is still where it was.
 check "start/ still asks for glaze 7 the way prepare() rewrites" grep -qF 'find_package(glaze 7...<8 QUIET)' "$work/hyprland-source/start/CMakeLists.txt"
 

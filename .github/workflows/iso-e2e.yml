@@ -22,12 +22,20 @@ on:
       only:
         description: "Which test job runs (all, or one)"
         type: choice
-        options: [all, install, gpu, live, dualboot, migrate, hardware]
+        options: [all, install, gpu, live, dualboot, migrate, hardware, bench]
         default: all
       gpu_cases:
         description: "gpu job: the cases, space-separated (empty: every case), e.g. qxl-vga"
         type: string
         default: ""
+      bench_sides:
+        description: "bench job: NAME=RUN_ID ... (each an ISO E2E run whose iso-under-test is kept; RUN_ID 'this' is this run's ISO); the first is the baseline"
+        type: string
+        default: ""
+      bench_boots:
+        description: "bench job: timed boots per side (the first is each side's first boot, reported apart)"
+        type: string
+        default: "6"
   # Every merge to main, with the release compression: the ISO a release
   # would ship is tested end to end too (ADR 0037).
   push:
@@ -837,6 +845,94 @@ jobs:
           git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "GPU E2E run ${{ github.run_id }}" || exit 0
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/e2e/gpu-${{ github.run_id }}
+
+  bench:
+    # The login bench (tests/e2e/bench-x86_64.sh), by hand only: several
+    # builds of Simurvan, each installed once from its ISO, then booted in
+    # turn on this one runner, so every number in its table was measured on
+    # the same CPU: power-on to the login screen, and Return to the
+    # desktop's first frame and to the desktop complete, each boot from
+    # QEMU's screens and the guest's journal. Its summary says the runner's
+    # CPU, n, median, min, max, stddev, and whether each side's difference
+    # from the first is beyond noise.
+    name: Login bench (x86_64 UEFI VM, one runner)
+    needs: [iso, build]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.only == 'bench'
+      && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      actions: read     # the ISOs of earlier runs
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tools
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils ovmf libarchive-tools python3
+      - name: Let QEMU use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      # One installed disk per side (each about 6 GB written) and one ISO
+      # at a time (2 GB): room the hosted runner has once its unused
+      # toolchains are gone.
+      - name: Room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h / | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The runner's CPU
+        run: |
+          bash tests/ci/host-cpu.sh | tee "$RUNNER_TEMP/host-cpu.tsv"
+          echo "Runner CPU: $(cut -f2- "$RUNNER_TEMP/host-cpu.tsv" | tr '\t' ' ')" >>"$GITHUB_STEP_SUMMARY"
+      - name: Install every side from its ISO
+        timeout-minutes: 120
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BENCH_SIDES: ${{ inputs.bench_sides }}
+          ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r -a sides <<<"$BENCH_SIDES"
+          ((${#sides[@]} >= 1)) || { echo "::error::bench_sides is empty"; exit 1; }
+          for kv in "${sides[@]}"; do
+            [[ $kv =~ ^([a-z0-9][a-z0-9-]*)=([0-9]+|this)$ ]] || { echo "::error::a side is NAME=RUN_ID: '$kv'"; exit 1; }
+            name=${BASH_REMATCH[1]} run=${BASH_REMATCH[2]}
+            [[ $run == this ]] && run="$ISO_RUN"
+            echo "$name: the ISO of run $run" | tee -a "$GITHUB_STEP_SUMMARY"
+            rm -rf "$RUNNER_TEMP/iso"
+            bash tests/ci/fetch-artifact.sh iso-under-test "$run" "$RUNNER_TEMP/iso"
+            bash tests/e2e/bench-x86_64.sh install /var/tmp/bench "$name" "$RUNNER_TEMP"/iso/simurvan-*.iso
+            rm -rf "$RUNNER_TEMP/iso"
+            df -h / | tail -n 1
+          done
+      - name: Time the boots and logins, interleaved
+        timeout-minutes: 150
+        env:
+          BENCH_SIDES: ${{ inputs.bench_sides }}
+          BOOTS: ${{ inputs.bench_boots }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r -a sides <<<"$BENCH_SIDES"
+          names=()
+          for kv in "${sides[@]}"; do names+=("${kv%%=*}"); done
+          bash tests/e2e/bench-x86_64.sh run /var/tmp/bench "$BOOTS" "${names[@]}"
+          cat /var/tmp/bench/summary.md >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: login-bench
+          path: |
+            /var/tmp/bench/*.tsv
+            /var/tmp/bench/*.log
+            /var/tmp/bench/summary.md
+          if-no-files-found: warn
 
   summary:
     # The run's speed in its own summary (ADR 0037): each job's wall time,

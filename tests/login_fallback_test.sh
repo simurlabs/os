@@ -117,7 +117,8 @@ mkdir -p "$work/run" && printf 'login\tgraphical\n' >"$work/run/state"
 t0=$SECONDS
 L SIMURVAN_LOGIN_DEADLINE=5 watch
 check "a login on the screen: the watch ends at once" test $((SECONDS - t0)) -le 1
-check "and starts nothing" test ! -e "$work/systemctl"
+check "and starts nothing" bash -c '! grep -q "^start" "$1/systemctl" 2>/dev/null' _ "$work"
+check "0076: it lets the boot screen's frame go, without waiting on it" test "$(cat "$work/systemctl")" = 'stop --no-block simurvan-splash-hold.service'
 
 fresh
 t0=$SECONDS
@@ -215,7 +216,8 @@ check "once a boot" test "$(grep -c display-fallback "$work/systemctl")" = 1
 fresh
 mkdir -p "$work/run" && printf 'login\ttext\nreason\tHyprland exited with 3\n' >"$work/run/state"
 L SIMURVAN_LOGIN_DEADLINE=3 watch
-check "a text login with no display cause: no fallback" test ! -e "$work/systemctl"
+check "a text login with no display cause: no fallback" bash -c '! grep -q "^start" "$1/systemctl" 2>/dev/null' _ "$work"
+check "0076: a text login lets the boot screen's frame go too" grep -qx 'stop --no-block simurvan-splash-hold.service' "$work/systemctl"
 fresh
 L issue
 check "the text login service: no picture is a display cause too" grep -qx 'start --no-block simurvan-display-fallback.service' "$work/systemctl"

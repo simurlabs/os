@@ -154,3 +154,7 @@ went from the bird on the night to a light screen of a different design.
   of ADR 0072.
 - CI: `tests/greeter_shot.sh` in the Arch job (artifact `login-screen`);
   the ISO E2E install, dual-boot and GPU jobs judge the screen QEMU shows.
+
+## Amendment (2026-12-10)
+
+- Saman, 2026-12-10 (delegated decision): the lock and the eye are gone from both the login screen and the boot screen's passphrase prompt; the field is the Simurgh's hairline and its feathers only. Decision 2's "the lock at the longest line's left end and the eye at its right" no longer holds; Tab still shows the password (nothing is drawn for it). Since the two screens are now the same picture, the E2E tells them apart by the guest's `E2E-GREETER-READY` on the serial line (`check_handoff.name_fields`), not by pixels. Tests: `tests/greeter_test.sh`, `tests/boot_screen_test.sh`, `tests/shell_logic_test.sh` (no lock, no eye, nothing to click), `tests/pixel_checks_test.sh`, `tests/qmp_shots_test.sh`.

@@ -4,4 +4,7 @@ set -Eeuo pipefail
 if snapper --no-dbus -c root list >/dev/null 2>&1; then
     snapper --no-dbus -c root create --description "simurvan: fresh install" --cleanup-algorithm number
 fi
-systemctl disable simurvan-firstboot.service
+# --no-reload: a daemon-reload here stalls the boot (systemd starts no job
+# while it reloads; 0.3-0.46 s on the E2E first boot, NetworkManager's start
+# recorded 0.23 s late). The link is gone either way; the next boot reads it.
+systemctl disable --no-reload simurvan-firstboot.service

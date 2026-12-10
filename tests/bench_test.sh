@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # literal $ in the checks, as the files hold them
+# The login bench's own arithmetic (tests/e2e/bench_stats.py,
+# tests/e2e/bench_screens.py) on fixtures whose answers are known, and its
+# scripts' shape: the numbers Saman reads off the bench must be right
+# before any of them is believed.
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+E=$ROOT/tests/e2e
+PASS=0 FAIL=0
+check() { # check <name> <cmd...>
+    local name=$1
+    shift
+    if "$@"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$name"; fi
+}
+w=$(mktemp -d)
+trap 'rm -rf -- "$w"' EXIT
+
+# Two sides, five normal boots each and a first boot: a, the baseline,
+# 1000..1040 ms; b 1500..1540 (beyond noise); c the same as a (within).
+{
+    printf 'side\tboot\tfirst\tmetric\tvalue\n'
+    for s in a b c; do
+        printf '%s\t1\t1\te_desktop\t9999\n' "$s"
+        for i in 0 1 2 3 4; do
+            case $s in a | c) v=$((1000 + i * 10)) ;; b) v=$((1500 + i * 10)) ;; esac
+            printf '%s\t%s\t0\te_desktop\t%s\n' "$s" $((i + 2)) "$v"
+        done
+        printf '%s\t7\t0\te_first\t-\n' "$s"
+    done
+} >"$w/bench.tsv"
+printf 'cpu\tAMD EPYC 7763\t4\tAMD EPYC 7763 64-Core Processor\n' >"$w/cpu.tsv"
+python3 "$E/bench_stats.py" "$w/bench.tsv" "$w/cpu.tsv" >"$w/out.md"
+check "stats: it reads" test $? -eq 0
+row() { grep -F "| e_desktop (Return -> the desktop complete (enter-to-desktop)) | $1 |" "$w/out.md"; }
+check "stats: n, median, min, max, stddev of the normal boots only" bash -c '[[ "$1" == *"| a | 5 | 1020 | 1000 | 1040 | 16 | baseline |"* ]]' _ "$(row a)"
+check "stats: a real difference is beyond noise" bash -c '[[ "$1" == *"| b | 5 | 1520 | 1500 | 1540 | 16 | +500 ["*"] beyond noise |"* ]]' _ "$(row b)"
+check "stats: no difference is within noise" bash -c '[[ "$1" == *"| c | 5 | 1020 | 1000 | 1040 | 16 | +0 ["*"] within noise |"* ]]' _ "$(row c)"
+check "stats: the runner's CPU is named" grep -qF 'Runner CPU: AMD EPYC 7763 4 AMD EPYC 7763 64-Core Processor.' "$w/out.md"
+check "stats: the first boots apart" grep -qxF '| e_desktop | 9999 | 9999 | 9999 |' "$w/out.md"
+check "stats: an unmeasured value is no row" bash -c '! grep -q "^| e_first (" "$1"' _ "$w/out.md"
+python3 "$E/bench_stats.py" "$w/bench.tsv" "$w/cpu.tsv" | cmp -s - "$w/out.md"
+check "stats: the same TSV, the same report (seeded)" test $? -eq 0
+printf 'side\tboot\tfirst\tmetric\tvalue\n' >"$w/empty.tsv"
+python3 "$E/bench_stats.py" "$w/empty.tsv" >/dev/null 2>&1
+check "stats: no row is an error" test $? -eq 2
+
+# One boot's watch: black, the splash, the login screen at 10.2 s, the
+# password typed at 30.0 s, the cover (dark), the desktop light at 33.4 s.
+cat >"$w/watch.tsv" <<'T'
+seconds	kind	black	mean	png
+0.001	black	0.9990	0,0,0	a.png
+5.500	splash	0.0000	26,29,35	b.png
+10.200	greeter	0.0001	30,32,37	c.png
+10.300	greeter	0.0001	30,32,37	-
+# E2E-GREETER-READY at 12.000
+# typed at 30.000
+30.100	greeter	0.0001	30,32,37	-
+31.000	night	0.0000	26,29,36	d.png
+33.000	other	0.0000	120,119,118	e.png
+33.400	light	0.0000	245,242,236	f.png
+# E2E-DESKTOP-SHOWN at 33.500
+T
+check "screens: power-on to the login screen, Return to the desktop seen" test "$(python3 "$E/bench_screens.py" "$w/watch.tsv")" = "screen_greeter=10200 screen_desktop=3400"
+grep -v '^# typed' "$w/watch.tsv" >"$w/untyped.tsv"
+check "screens: never typed, no desktop time" test "$(python3 "$E/bench_screens.py" "$w/untyped.tsv")" = "screen_greeter=10200 screen_desktop=-"
+
+# The guest reads the journal as JSON, whose fields come in any order: a
+# MESSAGE that is not the last field must not take the fields after it
+# (bench run 48400658839: every head boot's first=, the speed line's last
+# field, read as "-" but one, and limit= read as no","__MONOTONIC...).
+eval "$(sed -n '/^jline() {/,/^}/p' "$E/bench-guest.sh")"
+# shellcheck disable=SC2317,SC2329  # called by the eval'd jline
+journalctl() {
+    printf '%s\n' '{"MESSAGE":"other line","__MONOTONIC_TIMESTAMP":"1","__REALTIME_TIMESTAMP":"2"}' \
+        '{"MESSAGE":"SIMURVAN-HANDOFF enter-to-desktop=2341 limit=no first=1578","__MONOTONIC_TIMESTAMP":"12157261","_BOOT_ID":"0c6d","__REALTIME_TIMESTAMP":"1796852187774599"}' \
+        '{"__REALTIME_TIMESTAMP":"9","MESSAGE":"say \"hi\" first","__MONOTONIC_TIMESTAMP":"8"}'
+}
+check "guest: a MESSAGE before other fields is read whole and alone" \
+    test "$(jline simurvan-handoff '^SIMURVAN-HANDOFF ')" = "$(printf '12157261\t1796852187774599\tSIMURVAN-HANDOFF enter-to-desktop=2341 limit=no first=1578')"
+check "guest: a quote inside a MESSAGE is kept" \
+    test "$(jline x '^say ')" = "$(printf '8\t9\tsay \\"hi\\" first')"
+unset -f journalctl jline
+
+# The guest follows the journal; it never asks the session while it is timed.
+check "guest: no hyprctl, no runuser, no polling sleep" bash -c '! grep -qE "^[^#]*(hyprctl|runuser|sleep )" "$1"' _ "$E/bench-guest.sh"
+check "guest: its unit holds up no target" grep -qx 'Type=exec' "$E/bench-e2e.service"
+check "runner: boots interleaved, the start rotating each round" grep -qF 's=${sides[$(((i + r - 1) % k))]}' "$E/bench-x86_64.sh"
+for f in bench-guest.sh bench-live.sh bench-x86_64.sh; do
+    check "bash -n $f" bash -n "$E/$f"
+done
+
+printf 'bench: %d passed, %d failed\n' "$PASS" "$FAIL"
+((FAIL == 0))
