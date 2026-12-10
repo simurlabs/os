@@ -202,9 +202,8 @@ tui "E2E-KEYS {ret}"
 # The keyboard first (US English here; the real install below takes German).
 tui "E2E-SHOT installer-1-keyboard"
 tui "E2E-KEYS {ret}"
-# This computer (ADR 0025 decision 3): the hardware report, before the disk.
-tui "E2E-SHOT installer-2-machine"
-tui "E2E-KEYS {ret}"
+# The disk next: the hardware report has no screen of its own (ADR 0084);
+# nothing in it stops this VM, so Welcome let the install begin.
 tui "E2E-SHOT installer-2-disk"
 # How: the one way for an empty disk, then encryption yes and a passphrase
 # (ADR 0023, 0024; every choice a list).
@@ -403,8 +402,6 @@ else
     say "FAIL the chosen keyboard is not loaded: $(dumpkeys 2>&1 | grep -m1 -E '^keycode +21 =')"
 fi
 tui "E2E-LAYOUT de" 0
-# This computer: nothing stops this VM (ADR 0025 decision 3).
-tui "E2E-KEYS {ret}"
 # The disk of the cut-off run: its Simurvan partitions count as free space,
 # offered first; the whole disk ({down}) is what this run installs on. No
 # encryption here (the dual-boot run encrypts): Yes is preselected, so {up}.
