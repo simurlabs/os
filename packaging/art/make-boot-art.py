@@ -297,7 +297,9 @@ def plymouth(svg: Path, out: Path) -> dict:
 # The field's art (ADR 0072): the passphrase on the boot screen and the
 # password on the login screen are one field. Plymouth shows the hairline
 # and the feathers; the login screen also the ember hairline of a wrong
-# password. No lock and no eye (2026-12-10): the Simurgh and one quiet field.
+# password, and for its wing (ADR 0081) the ember feather a wrong password
+# sheds and the glint a key sends along the line. No lock and no eye
+# (2026-12-10): the Simurgh and one quiet field.
 PLYMOUTH_FIELD = ("line.png", "feather.png")
 
 
@@ -317,9 +319,10 @@ def line(colour) -> Image.Image:
     return img
 
 
-def feather() -> Image.Image:
-    """One character typed: a small saffron feather, its quill in gilt,
-    leaning a little, drawn eight times larger and brought down."""
+def feather(vane_colour=SAFFRON) -> Image.Image:
+    """One feather of the field: a small saffron feather, its quill in gilt,
+    leaning a little, drawn eight times larger and brought down. The login
+    screen's wing (ADR 0081) also sheds it in ember after a wrong password."""
     import math
 
     k = 8
@@ -345,9 +348,31 @@ def feather() -> Image.Image:
         y = top + t * (bottom - top - 6 * k)
         half = math.sin(math.pi * min(1.0, t * 1.08)) ** 0.8 * 6.0 * k
         vane.append(at(cx - half, y))
-    d.polygon(vane, fill=SAFFRON + (255,))
+    d.polygon(vane, fill=vane_colour + (255,))
     d.line([at(cx, top + 2 * k), at(cx, bottom)], fill=GILT + (255,), width=round(1.3 * k))
     return big.resize((w, h), Image.LANCZOS)
+
+
+def glint() -> Image.Image:
+    """The light a key sends along the login screen's hairline (ADR 0081):
+    saffron, two soft points of light near the ends of a faint thread, soft
+    above and below. Drawn from the line's centre outward, stretched as it
+    goes, so the two points run from the centre to the ends."""
+    import math
+
+    w, h = 512, 16
+    img = Image.new("RGBA", (w, h), SAFFRON + (0,))
+    alpha = Image.new("L", (w, h), 0)
+    for x in range(w):
+        u = x / (w - 1)
+        spot = max(math.exp(-(((u - 0.14) / 0.06) ** 2)), math.exp(-(((u - 0.86) / 0.06) ** 2)))
+        edge = min(1.0, min(u, 1 - u) / 0.1)
+        along = max(spot, 0.22 * edge)
+        for y in range(h):
+            across = math.exp(-(((y - (h - 1) / 2) / 2.4) ** 2))
+            alpha.putpixel((x, y), round(255 * along * across))
+    img.putalpha(alpha)
+    return img
 
 
 def field_art() -> dict:
@@ -355,6 +380,8 @@ def field_art() -> dict:
         "line.png": line(SAFFRON),
         "line-ember.png": line(EMBER),
         "feather.png": feather(),
+        "feather-ember.png": feather(EMBER),
+        "glint.png": glint(),
     }
 
 
