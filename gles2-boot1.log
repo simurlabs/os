@@ -1,0 +1,14 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "Simurvan" from HD(1,GPT,B158F52D-86BC-47CD-BBCF-1CDD04A49EF8,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0002 "Simurvan" from HD(1,GPT,B158F52D-86BC-47CD-BBCF-1CDD04A49EF8,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: case 'gles2' (credential: yes)
+P+q6E616D65\E2E: gles2, stage 1; GPU: bochs-drm 0x1234:0x1111
+E2E: PASS no OpenGL ES 3.0: the greeter's text login took tty1
+E2E: PASS the greeter's text login gives a shell (agreety: agreety --cmd /usr/share/simurvan/bin/text-session )
+E2E: PASS a login on tty1 gives a shell, never the desktop again
+E2E: PASS Hyprland itself says so: EGL: failed to create a context with either GLES3.2 or 3.0
+E2E: PASS the login is recorded with its cause: gles-below-3
+E2E: PASS the display fallback put nomodeset on every boot entry ()
+E2E: PASS the record: fallback, gles-below-3
+E2E: PASS a picture is there: no restart
+E2E: E2E-SHOT text-login-gles
+E2E: E2E-STAGE-DONE 1
