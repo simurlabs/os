@@ -1,0 +1,65 @@
+{"v":1,"seq":1,"ms":1,"event":"start","step":0,"name":"Use Simurvan's package snapshot"}
+{"v":1,"seq":2,"ms":80,"event":"note","detail":"the system image is on this medium: nothing will be downloaded"}
+{"v":1,"seq":3,"ms":80,"event":"note","detail":"hardware plan (ADR 0042): no row of the table fired on this machine"}
+{"v":1,"seq":4,"ms":80,"event":"done","step":0,"name":"Use Simurvan's package snapshot"}
+{"v":1,"seq":5,"ms":80,"event":"start","step":1,"name":"Prepare the disk"}
+{"v":1,"seq":6,"ms":1298,"event":"done","step":1,"name":"Prepare the disk"}
+{"v":1,"seq":7,"ms":1298,"event":"start","step":2,"name":"Partition"}
+{"v":1,"seq":8,"ms":2365,"event":"done","step":2,"name":"Partition"}
+{"v":1,"seq":9,"ms":2365,"event":"start","step":3,"name":"Make the file systems"}
+{"v":1,"seq":10,"ms":2525,"event":"done","step":3,"name":"Make the file systems"}
+{"v":1,"seq":11,"ms":2525,"event":"start","step":4,"name":"Btrfs subvolumes"}
+{"v":1,"seq":12,"ms":2649,"event":"done","step":4,"name":"Btrfs subvolumes"}
+{"v":1,"seq":13,"ms":2649,"event":"start","step":5,"name":"Get the base system"}
+{"v":1,"seq":14,"ms":3158,"event":"note","detail":"the system image is as built (10208 files come from the live system)"}
+{"v":1,"seq":15,"ms":3158,"event":"done","step":5,"name":"Get the base system"}
+{"v":1,"seq":16,"ms":3158,"event":"start","step":6,"name":"Install the base system"}
+{"v":1,"seq":1,"ms":2,"event":"start","step":0,"name":"Use Simurvan's package snapshot"}
+{"v":1,"seq":2,"ms":82,"event":"note","detail":"the system image is on this medium: nothing will be downloaded"}
+{"v":1,"seq":3,"ms":82,"event":"note","detail":"hardware plan (ADR 0042): no row of the table fired on this machine"}
+{"v":1,"seq":4,"ms":82,"event":"done","step":0,"name":"Use Simurvan's package snapshot"}
+{"v":1,"seq":5,"ms":82,"event":"start","step":1,"name":"Prepare the disk"}
+{"v":1,"seq":6,"ms":1358,"event":"done","step":1,"name":"Prepare the disk"}
+{"v":1,"seq":7,"ms":1358,"event":"start","step":2,"name":"Partition"}
+{"v":1,"seq":8,"ms":2458,"event":"done","step":2,"name":"Partition"}
+{"v":1,"seq":9,"ms":2458,"event":"start","step":3,"name":"Make the file systems"}
+{"v":1,"seq":10,"ms":2546,"event":"done","step":3,"name":"Make the file systems"}
+{"v":1,"seq":11,"ms":2546,"event":"start","step":4,"name":"Btrfs subvolumes"}
+{"v":1,"seq":12,"ms":2642,"event":"done","step":4,"name":"Btrfs subvolumes"}
+{"v":1,"seq":13,"ms":2642,"event":"start","step":5,"name":"Get the base system"}
+{"v":1,"seq":14,"ms":3175,"event":"note","detail":"the system image is as built (10208 files come from the live system)"}
+{"v":1,"seq":15,"ms":3175,"event":"done","step":5,"name":"Get the base system"}
+{"v":1,"seq":16,"ms":3175,"event":"start","step":6,"name":"Install the base system"}
+{"v":1,"seq":17,"ms":44076,"event":"note","detail":"10208 files (1467 MiB) copied from the live system and checked"}
+{"v":1,"seq":18,"ms":44548,"event":"failed","step":6,"name":"Install the base system","detail":"Install the base system: could not run genfstab: No such file or directory (os error 2)"}
+{"v":1,"seq":1,"ms":2,"event":"start","step":0,"name":"Use Simurvan's package snapshot"}
+{"v":1,"seq":2,"ms":32,"event":"note","detail":"the system image is on this medium: nothing will be downloaded"}
+{"v":1,"seq":3,"ms":32,"event":"note","detail":"hardware plan (ADR 0042): no row of the table fired on this machine"}
+{"v":1,"seq":4,"ms":32,"event":"done","step":0,"name":"Use Simurvan's package snapshot"}
+{"v":1,"seq":5,"ms":32,"event":"start","step":1,"name":"Prepare the disk"}
+{"v":1,"seq":6,"ms":1906,"event":"done","step":1,"name":"Prepare the disk"}
+{"v":1,"seq":7,"ms":1906,"event":"start","step":2,"name":"Partition"}
+{"v":1,"seq":8,"ms":3045,"event":"done","step":2,"name":"Partition"}
+{"v":1,"seq":9,"ms":3045,"event":"start","step":3,"name":"Make the file systems"}
+{"v":1,"seq":10,"ms":3138,"event":"done","step":3,"name":"Make the file systems"}
+{"v":1,"seq":11,"ms":3138,"event":"start","step":4,"name":"Btrfs subvolumes"}
+{"v":1,"seq":12,"ms":3271,"event":"done","step":4,"name":"Btrfs subvolumes"}
+{"v":1,"seq":13,"ms":3271,"event":"start","step":5,"name":"Get the base system"}
+{"v":1,"seq":14,"ms":4177,"event":"note","detail":"the system image is as built (10208 files come from the live system)"}
+{"v":1,"seq":15,"ms":4177,"event":"done","step":5,"name":"Get the base system"}
+{"v":1,"seq":16,"ms":4177,"event":"start","step":6,"name":"Install the base system"}
+{"v":1,"seq":17,"ms":40669,"event":"note","detail":"10208 files (1467 MiB) copied from the live system and checked"}
+{"v":1,"seq":18,"ms":41161,"event":"done","step":6,"name":"Install the base system"}
+{"v":1,"seq":19,"ms":41161,"event":"start","step":7,"name":"Configure the system"}
+{"v":1,"seq":20,"ms":43584,"event":"note","detail":"Wi-Fi kept for the new system: Simurvan-AP, Simurvan-E2E"}
+{"v":1,"seq":21,"ms":43585,"event":"done","step":7,"name":"Configure the system"}
+{"v":1,"seq":22,"ms":43585,"event":"start","step":8,"name":"Create the user"}
+{"v":1,"seq":23,"ms":43906,"event":"done","step":8,"name":"Create the user"}
+{"v":1,"seq":24,"ms":43906,"event":"start","step":9,"name":"Add Simurvan"}
+{"v":1,"seq":25,"ms":67324,"event":"done","step":9,"name":"Add Simurvan"}
+{"v":1,"seq":26,"ms":67324,"event":"start","step":10,"name":"Install Limine"}
+{"v":1,"seq":27,"ms":67958,"event":"note","detail":"hardware: nothing beyond the base set: no row of the table needs anything here"}
+{"v":1,"seq":28,"ms":67958,"event":"done","step":10,"name":"Install Limine"}
+{"v":1,"seq":29,"ms":67958,"event":"start","step":11,"name":"Check the new system"}
+{"v":1,"seq":30,"ms":69224,"event":"done","step":11,"name":"Check the new system"}
+{"v":1,"seq":31,"ms":69224,"event":"installed"}
