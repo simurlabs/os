@@ -136,11 +136,52 @@ ok("0072 (2026-12-10): no place for a lock or an eye",
 ok("0072: one picture at any scale: twice the screen is twice the field",
    (() => { const a = layout(1920, 1080), b = layout(3840, 2160); return Math.abs(b.lineY - 2 * a.lineY) <= 2 && Math.abs(b.icon - 2 * a.icon) <= 1; })());
 const l = layout(1280, 800);
-ok("0072: the hairline grows from its rest with each character",
-   lineWidth(l, 0) === Math.floor(l.lineRest) && lineWidth(l, 1) > lineWidth(l, 0) && lineWidth(l, 8) > lineWidth(l, 7));
+// ADR 0081 amends 0072 decision 2: the hairline no longer grows a step a
+// character, nor is there a feather a character (both said the length).
+ok("0081: the hairline is at rest with nothing typed, open with anything, one length for every length",
+   lineWidth(l, 0) === Math.floor(l.lineRest) && lineWidth(l, 1) > lineWidth(l, 0) &&
+   Array.from({ length: 300 }, (_, k) => lineWidth(l, k + 1)).every(w => w === l.lineOpen));
 ok("0072: ... never past its longest", lineWidth(l, 64) <= l.lineMax && lineWidth(l, 1000) === lineWidth(l, 64));
-ok("0072: a feather for each character, up to the most there is room for",
-   featherCount(0) === 0 && featherCount(5) === 5 && featherCount(100) === feathers && feathers * l.featherStep <= l.lineMax);
+ok("0081: the open line is the rest and a step a feather of the wing",
+   sizes.every(([w, h]) => { const m = layout(w, h); return m.lineOpen === Math.floor(Math.min(m.lineMax, m.lineRest + wing * m.lineStep)) && m.lineOpen <= m.lineMax; }));
+const turns = [];
+for (let seed = 0; seed < wing; seed++) for (let step = 0; step < 200; step++) turns.push(wingLight(seed, step));
+ok("0081: always wingLit of the feathers of the wing lit, whatever the attempt and the key",
+   wing === 13 && wingLit > 0 && wingLit < wing && turns.every(t => t.length === wing && t.filter(x => x).length === wingLit));
+ok("0081: every key relights some feathers, never none and never all",
+   Array.from({ length: wing }, (_, seed) => seed).every(seed => Array.from({ length: 50 }, (_, s) => {
+       const a = wingLight(seed, s), b = wingLight(seed, s + 1), d = a.filter((x, i) => x !== b[i]).length; return d > 0 && d < wing; }).every(x => x)));
+ok("0081: every pattern the wing can show comes in every attempt (no pattern says how many keys)",
+   (() => { const key = t => t.map(x => (x ? 1 : 0)).join(""); const all = new Set(turns.map(key));
+            return Array.from({ length: wing }, (_, seed) => new Set(Array.from({ length: wing }, (_, s) => key(wingLight(seed, s))))).every(s => s.size === all.size); })());
+ok("0081: nothing typed, nothing lit", wingDark().length === wing && wingDark().every(x => !x));
+ok("0081: the wing: its middle upright, its halves leaning out, rising to its tips",
+   sizes.every(([w, h]) => { const m = layout(w, h), p = wingPlaces(m), mid = p[(wing - 1) / 2];
+       return p.length === wing && mid.x === 0 && mid.lift === 0 && mid.turn === -featherLean && !mid.mirror &&
+              p.every((q, i) => q.mirror === i < (wing - 1) / 2 && q.lift === p[wing - 1 - i].lift && q.x === -p[wing - 1 - i].x) &&
+              p[0].lift === m.wingLift && m.wingLift > 0 && p.every((q, i) => i === 0 || q.x > p[i - 1].x) &&
+              p.every((q, i) => i < (wing - 1) / 2 ? q.lift >= p[i + 1].lift : true); }));
+ok("0081: the wing fits over the open line, between the bird and the line, on every screen",
+   sizes.every(([w, h]) => { const m = layout(w, h);
+       return wingPlaces(m).every(q => Math.abs(q.x) + m.featherW * q.size <= m.lineOpen / 2 &&
+                                       m.featherY + m.featherH - q.lift - m.featherH * q.size > m.y + m.height); }));
+ok("0081: Tab shows the password in about 120 ms", revealMs >= 80 && revealMs <= 160);
+ok("0081: a letter says how Caps Lock is, by its case against Shift",
+   capsFrom("A", false) === true && capsFrom("a", false) === false && capsFrom("A", true) === false && capsFrom("a", true) === true &&
+   capsFrom("\u0628", false) === null && capsFrom("1", true) === null && capsFrom("", false) === null && capsFrom("ab", false) === null && capsFrom(undefined, false) === null);
+const kb = (main, keymap, caps) => ({ name: main ? "at-translated-set-2-keyboard" : "power-button", main: main, active_keymap: keymap, capsLock: caps });
+const devices = (...k) => JSON.stringify({ mice: [], keyboards: k });
+ok("0081: the layout the screen started with is the first of the machine: nothing to say",
+   (k => k.base === "English (US)" && k.other === "" && k.caps === false)(keyboard(devices(kb(false, "English (US)", false), kb(true, "English (US)", false)), "")));
+ok("0081: another layout is named",
+   (k => k.base === "English (US)" && k.other === "Persian")(keyboard(devices(kb(true, "Persian", false)), "English (US)")));
+ok("0081: ... the main keyboard, not another device",
+   keyboard(devices(kb(false, "Persian", true), kb(true, "English (US)", false)), "English (US)").other === "" &&
+   keyboard(devices(kb(false, "Persian", true), kb(true, "English (US)", false)), "English (US)").caps === false);
+ok("0081: Caps Lock as Hyprland says", keyboard(devices(kb(true, "English (US)", true)), "").caps === true && keyboard(devices(kb(true, "English (US)", false)), "").caps === false);
+ok("0081: what Hyprland did not say says nothing",
+   ["", "not json", "{}", devices(), devices({ main: true }), devices({ main: true, active_keymap: "English (US)" })].every(j => (k => k.other === "" && k.caps === null && k.base === "English (US)")(keyboard(j, "English (US)"))));
+ok("0081: the hint: only what is so", hint(false, "") === "" && hint(true, "") === "Caps Lock" && hint(false, "Persian") === "Persian" && hint(true, "Persian") === "Caps Lock \u00b7 Persian");
 ok("0072: a wrong password says nothing (the ember line says it)", failureWords("Wrong password") === "");
 ok("0072: what PAM said is shown", failureWords("The account is locked due to 3 failed logins.") === "The account is locked due to 3 failed logins.");
 ok("0072: the text login a second prompt needs is shown", failureWords("This account needs the text login (Ctrl+Alt+F2)").indexOf("Ctrl+Alt+F2") >= 0);

@@ -90,6 +90,28 @@ expect 1 "the empty field is not the password typed again" \
 expect 2 "screens of different sizes are not compared" \
     reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-shown.png" "$SHOTS/greeter-zafaran-1024.png"
 expect 0 "both are the login screen" greeter "$SHOTS/greeter-reveal-shown.png"
+# ADR 0081: the field's feathers are a wing whose lit pattern turns at
+# every key and starts somewhere new at every attempt. The login screen as
+# Qt drew it (Simurgh.qml and Hairline.qml, qmltestrunner offscreen,
+# software renderer, 1280x800): greeter-wing-idle (nothing typed: the wing
+# at rest), greeter-wing-hidden (abcd typed), greeter-wing-shown (Tab: abcd
+# in gilt), greeter-wing-after (Return, refused, abcd typed again: other
+# feathers lit than before, never the characters).
+expect 0 "the wing: shown with Tab, then hidden again after a wrong password, other feathers lit" \
+    reveal "$SHOTS/greeter-wing-hidden.png" "$SHOTS/greeter-wing-shown.png" "$SHOTS/greeter-wing-after.png"
+expect 1 "the wing: LOGIN-TAB still shown after a wrong password" \
+    reveal "$SHOTS/greeter-wing-hidden.png" "$SHOTS/greeter-wing-shown.png" "$SHOTS/greeter-wing-shown.png"
+expect 1 "the wing: nothing typed again is not the password typed again" \
+    reveal "$SHOTS/greeter-wing-hidden.png" "$SHOTS/greeter-wing-shown.png" "$SHOTS/greeter-wing-idle.png"
+expect 1 "the wing: Tab that showed nothing proves nothing" \
+    reveal "$SHOTS/greeter-wing-hidden.png" "$SHOTS/greeter-wing-hidden.png" "$SHOTS/greeter-wing-after.png"
+wing_kind() { [[ $(python3 "$E2E/check_handoff.py" --kind "$SHOTS/greeter-wing-$1.png" | cut -f2) == field ]]; }
+for s in idle hidden shown after; do
+    expect 0 "the wing ($s) is the login screen" greeter "$SHOTS/greeter-wing-$s.png"
+    expect 0 "the wing ($s): the field is its hairline" test "$(field "$SHOTS/greeter-wing-$s.png")" = field
+    expect 0 "the wing ($s) is the boot screen's picture with a field (check_splash.py)" python3 "$E2E/check_splash.py" "$SHOTS/greeter-wing-$s.png"
+    expect 0 "the wing ($s) is a field to check_handoff.py" wing_kind "$s"
+done
 expect 0 "the text login is the text login" greeter --text-login "$SHOTS/text-login.png"
 expect 1 "a black screen is not the text login" greeter --text-login "$SHOTS/black.png"
 

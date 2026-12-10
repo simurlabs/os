@@ -2,18 +2,24 @@ import QtQuick
 import "Zafaran.js" as Z
 import "Handoff.js" as H
 
-// The password field of the login screen (ADR 0072), the boot screen's
-// passphrase field (simurvan.script) drawn again: no box, a saffron
-// hairline under the Simurgh that grows from its centre as the password
-// is typed, and a small saffron feather for each character: the Simurgh
-// and one quiet field, nothing to look at or click beside it (ADR 0072,
-// 2026-12-10: no lock, no eye). Tab shows the password in gilt and hides
-// it again, for this attempt only: Return, a wrong password and another
-// person chosen hide it again, so the next attempt and the next person
-// never start with it on the screen (audit LOGIN-TAB). Esc empties the
-// field. A wrong password turns the line a soft ember until the next key.
-// The real input is a TextInput no one sees; nothing it holds is drawn
-// but by this item.
+// The password field of the login screen (ADR 0072), its feathers a wing
+// since ADR 0081: no box, a saffron hairline under the Simurgh and over it
+// a wing of Z.wing small saffron feathers fanned along a curve that rises
+// to its tips, as the bird's wings do. Typing lights Z.wingLit of them in
+// a pattern that turns at every key and opens the line to one length, so
+// how long the password is cannot be read off the screen; each key sends a
+// soft saffron glint from the line's centre to its ends. The Simurgh and
+// one quiet field, nothing to look at or click beside it (ADR 0072,
+// 2026-12-10: no lock, no eye). Tab turns the feathers into the password
+// in gilt and hides it again, for this attempt only: Return, a wrong
+// password and another person chosen hide it again at once, so the next
+// attempt and the next person never start with it on the screen (audit
+// LOGIN-TAB). Esc empties the field. A wrong password sheds the lit
+// feathers: they loosen, drift a few pixels, turn ember and fade, and the
+// line stays a soft ember until the next key. Caps Lock, or another
+// keyboard layout than the machine's first, is said in a tiny gilt word
+// under the line, only then. The real input is a TextInput no one sees;
+// nothing it holds is drawn but by this item.
 //
 // From Return on the field becomes the progress line in place (ADR
 // 0074): the feathers fade, the hairline draws in to
@@ -59,6 +65,40 @@ FocusScope {
     readonly property alias text: input.text
     readonly property int count: input.length
 
+    // ADR 0081: the wing. Its places on this screen, made once per size.
+    readonly property var places: Z.wingPlaces(layout)
+    // Each attempt's pattern starts somewhere else (seed) and turns at
+    // every key (step), so neither says how many characters were typed.
+    property int seed: Math.floor(Math.random() * Z.wing)
+    property int step: 0
+    readonly property var lit: count > 0 ? Z.wingLight(seed, step) : Z.wingDark()
+    // The feathers lit when the password was given in: what a wrong one
+    // sheds.
+    property var shed: Z.wingDark()
+    // Caps Lock, as the keys typed say it (and Greeter.qml from Hyprland).
+    property bool capsLock: false
+    // Another keyboard layout than the machine's first, by its name; ""
+    // when it is the first (Greeter.qml, from Hyprland).
+    property string keymap: ""
+    // Tab: the feathers become the password in gilt in Z.revealMs; it is
+    // hidden again at once (audit LOGIN-TAB).
+    onRevealedChanged: {
+        letters.stop();
+        if (revealed && !still)
+            letters.start();
+        else
+            input.opacity = revealed ? 1 : 0;
+    }
+    NumberAnimation {
+        id: letters
+        target: input
+        property: "opacity"
+        from: 0
+        to: 1
+        duration: Z.revealMs
+        easing.type: Easing.OutCubic
+    }
+
     signal submitted(string password)
     signal typed
     signal chooseUser(int step)
@@ -89,7 +129,8 @@ FocusScope {
         color: Z.gilt
         selectionColor: "transparent"
         selectedTextColor: Z.gilt
-        opacity: field.revealed ? 1 : 0
+        // Shown only through onRevealedChanged: in over Z.revealMs, out at once.
+        opacity: 0
         font.family: "Inter"
         font.pixelSize: Math.max(13, Math.round(field.layout.featherH * 0.95))
         font.letterSpacing: 1.5
@@ -98,14 +139,14 @@ FocusScope {
         onTextChanged: {
             if (length > was)
                 field.typed();
+            // Every key turns the wing's pattern and sends one glint: the
+            // feathers are all there already, so a key never makes an image
+            // and typing never waits on drawing.
+            if (length !== was) {
+                field.step += 1;
+                glint.send();
+            }
             was = length;
-            // One feather more or fewer, never all of them made again: a
-            // key costs one small image, so typing never waits on drawing.
-            const want = Z.featherCount(length);
-            while (plumes.count < want)
-                plumes.append({});
-            while (plumes.count > want)
-                plumes.remove(plumes.count - 1);
             if (length > 0)
                 field.wrong = false;
         }
@@ -116,10 +157,22 @@ FocusScope {
             if (text === "")
                 return;
             const p = text;
+            field.shed = field.lit;
             text = "";
+            // The next attempt's pattern starts somewhere new.
+            field.seed = Math.floor(Math.random() * Z.wing);
+            field.step = 0;
             field.submitted(p);
         }
         Keys.onPressed: event => {
+            // Caps Lock: its key turns it; a letter says how it is.
+            if (event.key === Qt.Key_CapsLock) {
+                field.capsLock = !field.capsLock;
+            } else {
+                const caps = Z.capsFrom(event.text, (event.modifiers & Qt.ShiftModifier) !== 0);
+                if (caps !== null)
+                    field.capsLock = caps;
+            }
             if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
                 field.revealed = !field.revealed;
                 event.accepted = true;
@@ -133,33 +186,90 @@ FocusScope {
         }
     }
 
-    // The feathers, centred over the line; each comes in with a small fall.
-    Row {
-        id: feathers
-        visible: !field.revealed
+    // The wing, centred over the line: every feather always there, each lit
+    // or at rest. It goes with the field from Return on (ADR 0074), and
+    // gives way to the password in gilt while Tab shows it.
+    Item {
+        id: wingItem
+        objectName: "wing"
+        anchors.fill: parent
         opacity: field.going ? 0 : 1
         Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion; easing.type: Easing.OutCubic } }
-        x: Math.round(field.width / 2 - width / 2)
-        y: field.layout.featherY
-        spacing: field.layout.featherStep - field.layout.featherW
-        Behavior on x { enabled: !field.still; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+        Item {
+            id: plumage
+            objectName: "plumage"
+            anchors.fill: parent
+            opacity: field.revealed ? 0 : 1
+            Behavior on opacity { enabled: !field.still; NumberAnimation { duration: Z.revealMs; easing.type: Easing.OutCubic } }
+            Repeater {
+                model: field.places
+                Image {
+                    required property var modelData
+                    required property int index
+                    source: "art/feather.png"
+                    width: Math.round(field.layout.featherW * modelData.size)
+                    height: Math.round(field.layout.featherH * modelData.size)
+                    x: Math.round(field.width / 2 + modelData.x - width / 2)
+                    y: field.layout.featherY + field.layout.featherH - height - modelData.lift
+                    transformOrigin: Item.Bottom
+                    rotation: modelData.turn
+                    mirror: modelData.mirror
+                    smooth: true
+                    mipmap: true
+                    opacity: field.lit[index] ? 1 : Z.wingRest
+                    Behavior on opacity { enabled: !field.still; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                }
+            }
+        }
+    }
+
+    // A wrong password: the feathers it lit loosen, drift a few pixels out
+    // and down, turn ember and fade (loosen 0 to 1). With motion reduced
+    // they stay, still and ember, until the next key.
+    Item {
+        id: ember
+        objectName: "ember"
+        anchors.fill: parent
+        property real loosen: 1
+        visible: loosen < 1
+        readonly property real drift: Math.max(2, Math.round(field.layout.featherH * 0.22))
+        Connections {
+            target: field
+            function onWrongChanged() {
+                loosenRun.stop();
+                if (field.wrong && !field.still)
+                    loosenRun.start();
+                else
+                    ember.loosen = field.wrong ? 0 : 1;
+            }
+        }
+        NumberAnimation {
+            id: loosenRun
+            target: ember
+            property: "loosen"
+            from: 0
+            to: 1
+            duration: field.motion * 4.5
+            easing.type: Easing.InQuad
+        }
         Repeater {
-            model: ListModel { id: plumes }
+            model: field.places
             Image {
-                source: "art/feather.png"
-                width: field.layout.featherW
-                height: field.layout.featherH
+                required property var modelData
+                required property int index
+                readonly property real out: modelData.x === 0 ? 0 : (modelData.x > 0 ? 1 : -1)
+                source: "art/feather-ember.png"
+                visible: field.shed[index] === true
+                width: Math.round(field.layout.featherW * modelData.size)
+                height: Math.round(field.layout.featherH * modelData.size)
+                x: Math.round(field.width / 2 + modelData.x - width / 2 + out * ember.drift * ember.loosen)
+                y: field.layout.featherY + field.layout.featherH - height - modelData.lift + ember.drift * ember.loosen
+                transformOrigin: Item.Bottom
+                rotation: modelData.turn + out * 8 * ember.loosen
+                mirror: modelData.mirror
                 smooth: true
                 mipmap: true
-                opacity: 0
-                property real fall: field.still ? 0 : -field.layout.featherH * 0.25
-                Component.onCompleted: {
-                    opacity = 1;
-                    fall = 0;
-                }
-                Behavior on opacity { enabled: !field.still; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                Behavior on fall { enabled: !field.still; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                y: fall
+                opacity: 1 - ember.loosen
             }
         }
     }
@@ -167,6 +277,7 @@ FocusScope {
     // The hairline: saffron, or ember after a wrong password, crossfaded.
     Item {
         id: line
+        objectName: "line"
         readonly property real full: field.going ? H.trackWidth(field.layout) : Z.lineWidth(field.layout, field.count)
         width: full
         height: 1
@@ -202,6 +313,37 @@ FocusScope {
         }
     }
 
+    // The glint a key sends (ADR 0081): one small saffron image over the
+    // line, its two points of light running from the centre to the ends as
+    // it widens, fading as they go. A key during a glint starts it again.
+    Image {
+        id: glint
+        objectName: "glint"
+        source: "art/glint.png"
+        smooth: true
+        property real run: 1
+        visible: run < 1 && !field.going
+        width: Math.max(1, Math.round(line.width * (0.12 + 0.88 * run)))
+        height: Math.max(3, Math.round(field.layout.featherH * 0.45))
+        x: Math.round(field.width / 2 - width / 2)
+        y: Math.round(field.layout.lineY + 0.5 - height / 2)
+        opacity: 1 - run * run
+        function send() {
+            glintRun.stop();
+            if (!field.still)
+                glintRun.start();
+        }
+        NumberAnimation {
+            id: glintRun
+            target: glint
+            property: "run"
+            from: 0
+            to: 1
+            duration: field.motion * 2.6
+            easing.type: Easing.OutCubic
+        }
+    }
+
     // The fill: the hairline at full strength from the track's left end, as
     // long as what has happened (never shorter than it was).
     Item {
@@ -221,10 +363,27 @@ FocusScope {
         }
     }
 
+    // Caps Lock, or another layout than the machine's first (ADR 0081): a
+    // tiny gilt word under the line, only while it is so.
+    Text {
+        id: hint
+        objectName: "hint"
+        readonly property string says: Z.hint(field.capsLock, field.keymap)
+        x: Math.round(field.width / 2 - width / 2)
+        y: field.layout.lineY + Math.max(3, Math.round(field.layout.gap * 0.3))
+        text: says
+        color: Z.gilt
+        font.family: "Inter"
+        font.pixelSize: Math.max(10, Math.round(field.layout.featherH * 0.6))
+        font.letterSpacing: 1
+        opacity: says !== "" && !field.going ? 0.85 : 0
+        Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion } }
+    }
+
     // A few words under the line, only when there is something to say.
     Text {
         x: field.width / 2 - width / 2
-        y: field.layout.lineY + field.layout.gap
+        y: field.layout.lineY + field.layout.gap + (hint.says !== "" ? hint.height : 0)
         width: Math.min(field.width * 0.8, implicitWidth)
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap

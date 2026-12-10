@@ -3,6 +3,7 @@ import QtQuick.Window
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Hyprland
 import Quickshell.Services.Greetd
 import qs.services
 import "Conversation.js" as Conversation
@@ -58,6 +59,47 @@ Scope {
             return;
         said = true;
         wake.running = true;
+        askKeyboard();
+    }
+
+    // ADR 0081: the field's hint under the line. This screen's Hyprland is
+    // asked which layout its keyboard is on and whether Caps Lock is on,
+    // once the first frame is on the screen (never in its way) and again
+    // whenever the layout changes; the layout it started with is the
+    // machine's first (ADR 0078).
+    property string keymapBase: ""
+    property string keymap: ""
+    signal capsSeen(bool on)
+    property bool askAgain: false
+    function askKeyboard() {
+        if (keyboardAsk.running)
+            askAgain = true;
+        else
+            keyboardAsk.running = true;
+    }
+    Process {
+        id: keyboardAsk
+        command: ["hyprctl", "devices", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const k = Z.keyboard(text, root.keymapBase);
+                root.keymapBase = k.base;
+                root.keymap = k.other;
+                if (k.caps !== null)
+                    root.capsSeen(k.caps);
+            }
+        }
+        onExited: if (root.askAgain) {
+            root.askAgain = false;
+            running = true;
+        }
+    }
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event.name === "activelayout")
+                root.askKeyboard();
+        }
     }
     // ADR 0079: once this screen is up, it makes the desktop's cover's
     // first frame (CoverGrab.qml) where the desktop's shell reads it, from
@@ -345,6 +387,7 @@ Scope {
                     // Another person chosen (Up or Down): a password shown
                     // with Tab is hidden again (audit LOGIN-TAB).
                     person: root.user ? root.user.name : ""
+                    keymap: root.keymap
                     words: root.chosen !== "" ? root.chosen : Z.failureWords(root.message)
                     onTyped: {
                         bird.glint();
@@ -358,6 +401,9 @@ Scope {
                             field.wrong = true;
                             bird.shiver();
                             field.takeFocus();
+                        }
+                        function onCapsSeen(on) {
+                            field.capsLock = on;
                         }
                     }
                 }

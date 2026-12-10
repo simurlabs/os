@@ -85,7 +85,7 @@ var coverDir = "/run/simurvan/cover";
 // Zafaran.js and this file but this line): tests/shell_logic_test.sh holds
 // it to their hash, so a picture made by other code or other art has
 // another name and is never shown for this one.
-var coverArt = "8bd8dfef0341";
+var coverArt = "538eee17a385";
 
 // The name of a picture made for a screen of width x height (logical) at
 // pixel ratio dpr ("1280x800-s1-..."; no "@", which Qt reads as a ratio in
