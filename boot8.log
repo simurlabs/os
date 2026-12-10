@@ -1,0 +1,10 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0009 "Simurvan" from HD(1,GPT,8A2DF90F-9756-465D-8666-DBC1801EA781,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0009 "Simurvan" from HD(1,GPT,8A2DF90F-9756-465D-8666-DBC1801EA781,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: PASS the boot screen let go: plymouth-quit.service succeeded in 69 ms, 4167 ms after the kernel started
+E2E: boot 8: the trial of the fix
+E2E: PASS T Limine booted the fix's trial
+E2E: PASS T the fix's trial confirmed: the failed trial is answered, the normal entry is the default
+E2E: PASS T running the rebuilt initramfs
+E2E: PASS T doctor: the boot check is ok again
+E2E: PASS X doctor: no failures after every canary update, undo, rollback, power cut and failed trial
+E2E: E2E-RESULT PASS
