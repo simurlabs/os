@@ -9,11 +9,11 @@
 # seconds before the installer (ISO E2E boot frames: night from 13 to 18 s).
 #
 #   boot-screen handover   the installer is about to draw (simurvan-installer,
-#                          simurvan-install, ~/.zlogin): paint the console's
-#                          night, deactivate Plymouth, give the console text
-#                          mode and its framebuffer on the screen, then quit
-#                          Plymouth, and set the console's font. Safe to run
-#                          again.
+#                          simurvan-install, ~/.zlogin): deactivate
+#                          Plymouth, paint the console's night, give the
+#                          console text mode and its framebuffer on the
+#                          screen, then quit Plymouth, and set the console's
+#                          font. Safe to run again.
 #   boot-screen watch      simurvan-boot-screen.service: if nothing hands the
 #                          screen over within SIMURVAN_BOOT_SCREEN_LIMIT
 #                          seconds (120), hand it over anyway.
@@ -87,11 +87,6 @@ bind_console() {
 
 handover() {
     if showing; then
-        # The console's framebuffer (the GPU driver's, or simpledrm's) is
-        # painted the night first: it is the frame the kernel shows when
-        # Plymouth lets go (ADR 0040 decision 6), so the frame after the
-        # Simurgh is the night, never black.
-        "$NIGHT" >/dev/null 2>&1 || true
         # The console is bound while Plymouth still holds it in graphics
         # mode: fbcon then sets no mode and draws nothing (fbcon_init sets
         # the mode only in text mode), and it has a framebuffer to show
@@ -114,6 +109,21 @@ handover() {
         #    it). The client returns once that is done (bounded: a hung
         #    plymouthd never holds the installer more than 2 s).
         timeout 2 "$PLYMOUTH" deactivate >/dev/null 2>&1 || true
+        #    Then the console's framebuffer (the GPU driver's, or
+        #    simpledrm's) is painted the night: it is the frame text mode
+        #    puts on the screen (ADR 0040 decision 6), so the frame after
+        #    the Simurgh is the night, never black (unpainted, it is all
+        #    zero until fbcon redraws it, ISO E2E run 48456712687). Painted
+        #    now, once Plymouth draws nowhere: Plymouth can hold /dev/fb0
+        #    as a second display of its own (its udev event seen before
+        #    the GPU's DRM card is in use, ply-device-manager.c
+        #    fb_device_has_drm_device) and draws the Simurgh over it until
+        #    it is deactivated (/dev/fb0 read back the breathing Simurgh in
+        #    3 of 54 boots, runs 48449504432 and 48456712687). A bound
+        #    fbcon draws nothing into it in graphics mode, and the paint is
+        #    on no screen until step 2 (the plane still shows Plymouth's
+        #    last frame).
+        "$NIGHT" >/dev/null 2>&1 || true
         # 2. console-text: tty1's settings unlocked and canonical, keyboard
         #    on, text mode (fbcon puts its framebuffer back on the screen,
         #    FB_ACTIVATE_KD_TEXT), then the console's framebuffer set again
