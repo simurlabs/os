@@ -132,6 +132,28 @@ while time.monotonic() < end and not os.path.exists("/run/simurvan-boot-screen-d
 kmsg("PX end n=%d" % n)
 PYX
 }
+diag_probe() {
+    local r
+    r=$(python3 -c '
+import os
+fd = os.open("/dev/fb0", os.O_RDONLY)
+w, h = map(int, open("/sys/class/graphics/fb0/virtual_size").read().split(","))
+st = int(open("/sys/class/graphics/fb0/stride").read())
+b = os.pread(fd, 4, (h // 2) * st + (w // 2) * 4)
+print("%02x%02x%02x" % (b[2], b[1], b[0]))
+' 2>&1 | tr -c '0-9a-zA-Z' _)
+    diag_mark "PROBE-$1-px$r"
+    {
+        printf -- '-- probe %s px=%s\n' "$1" "$r"
+        local p
+        for p in $(pidof plymouthd); do
+            printf 'plymouthd %s fds:\n' "$p"; ls -l "/proc/$p/fd" 2>&1 | grep -E 'fb|dri|tty' 
+            printf 'maps:\n'; grep -E 'fb0|dri|drm' "/proc/$p/maps" 2>&1
+        done
+        ls -l /sys/class/graphics/ 2>&1
+        cat /sys/class/graphics/fb0/name 2>&1
+    } >>"$DIAGLOG" 2>&1
+}
 # After the handover: the log, the sampler, and the kernel log from 3 s
 # before the handover to now (drm.debug=0x14) onto the serial port.
 diag_dump() {
@@ -244,27 +266,11 @@ handover() {
         # Simurgh is the night, never black.
         "$NIGHT" >/dev/null 2>&1 || true
         diag_mark NIGHT
+        diag_probe NIGHT1
         # The console is bound while Plymouth still holds it in graphics
         # mode: fbcon then sets no mode and draws nothing (fbcon_init sets
         # the mode only in text mode), and it has a framebuffer to show
         # below.
-        # DIAG A/B: B binds fbcon now, in graphics mode, through
-        # FBIOPUT_CON2FBMAP (synchronous do_fbcon_takeover).
-        DIAG_VARIANT=A
-        (( RANDOM % 2 )) && DIAG_VARIANT=B
-        diag_mark "VARIANT-$DIAG_VARIANT"
-        if [[ $DIAG_VARIANT == B ]]; then
-            python3 -c '
-import fcntl, os, struct, sys
-fd = os.open(sys.argv[1], os.O_RDWR)
-try:
-    fcntl.ioctl(fd, 0x4610, struct.pack("II", 1, 0))
-    print("con2fb ok")
-except OSError as e:
-    print("con2fb err", e)
-' "$FBDEV" >>"$DIAGLOG" 2>&1
-            diag_mark CON2FB
-        fi
         bind_console
         diag_mark BIND1
         diag_state after-bind1 kd
@@ -288,6 +294,11 @@ except OSError as e:
         diag_mark DEACT
         diag_state after-deactivate kd
         diag_mark DSTATE
+        diag_probe PRE2
+        # DIAG 4 (candidate fix): the night painted again once Plymouth
+        # has stopped drawing, before text mode shows the console's buffer.
+        "$NIGHT" >/dev/null 2>&1; diag_mark "NIGHT2-rc$?"
+        diag_probe NIGHT2
         # 2. console-text: tty1's settings unlocked and canonical, keyboard
         #    on, text mode (fbcon puts its framebuffer back on the screen,
         #    FB_ACTIVATE_KD_TEXT), then the console's framebuffer set again

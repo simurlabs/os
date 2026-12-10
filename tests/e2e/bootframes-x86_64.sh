@@ -73,7 +73,7 @@ failed=()
 # DIAGNOSTIC (diag/live-iso-black): each size BOOTFRAMES_REPEAT times, the
 # guest's serial port in a file whose BS-* lines are marked in the TSV.
 REPEAT=${BOOTFRAMES_REPEAT:-1}
-MARKS=BS-VARIANT-A,BS-VARIANT-B,BS-CON2FB,BS-START,BS-NIGHT,BS-BIND1,BS-DEACT,BS-DSTATE,BS-TEXT,BS-GONE,BS-QUITSENT,BS-QUIT,BS-BIND2,BS-END
+MARKS=BS-START,BS-NIGHT,BS-BIND1,BS-DEACT,BS-DSTATE,BS-TEXT,BS-GONE,BS-QUITSENT,BS-QUIT,BS-BIND2,BS-END
 runs=()
 for ((i = 1; i <= REPEAT; i++)); do for size in "${SIZES[@]}"; do runs+=("$size#$i"); done; done
 for run in "${runs[@]}"; do
