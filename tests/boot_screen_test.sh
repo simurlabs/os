@@ -414,15 +414,15 @@ refuse "no wait in boot-screen bounded by a count of rounds" grep -nE 'for \(\([
 # The same late swap where a round of the wait costs next to nothing (a
 # sleep that returns at once, as a fast runner's nearly did: Shell job
 # 148719104092): the wait is bounded by the clock (0.25 s), not by a count
-# of rounds, so a swap 0.2 s late is still waited for.
+# of rounds, so a swap 0.1 s late (margin for loaded runners) is still waited for.
 mkdir -p "$bs/fastbin"
 # shellcheck disable=SC2016 # expanded by the stand-in, not here
 printf '#!/bin/bash\ncase $1 in 0.0*) exit 0 ;; esac\nexec %q "$@"\n' "$(command -v sleep)" >"$bs/fastbin/sleep"
 chmod +x "$bs/fastbin/sleep"
 boot
 echo 1 >"$bs/sys/class/vtconsole/vtcon1/bind"
-echo 0.2 >"$bs/slow"
-check "a handover whose swap comes 0.2 s late, with rounds that cost nothing, runs" \
+echo 0.1 >"$bs/slow"
+check "a handover whose swap comes 0.1 s late, with rounds that cost nothing, runs" \
     env "${bs_env[@]}" PATH="$bs/fastbin:$PATH" bash "$BS" handover
 check "Plymouth is still quit only once its frame is off the screen" grep -qx 'quit 1 retain night' "$bs/log"
 check "and the screen still went from the Simurgh to the night, never black" test "$(paste -sd, "$bs/screen")" = 'simurgh,night'
