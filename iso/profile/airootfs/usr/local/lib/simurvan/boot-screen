@@ -208,6 +208,23 @@ handover() {
         # mode: fbcon then sets no mode and draws nothing (fbcon_init sets
         # the mode only in text mode), and it has a framebuffer to show
         # below.
+        # DIAG A/B: B binds fbcon now, in graphics mode, through
+        # FBIOPUT_CON2FBMAP (synchronous do_fbcon_takeover).
+        DIAG_VARIANT=A
+        (( RANDOM % 2 )) && DIAG_VARIANT=B
+        diag_mark "VARIANT-$DIAG_VARIANT"
+        if [[ $DIAG_VARIANT == B ]]; then
+            python3 -c '
+import fcntl, os, struct, sys
+fd = os.open(sys.argv[1], os.O_RDWR)
+try:
+    fcntl.ioctl(fd, 0x4610, struct.pack("II", 1, 0))
+    print("con2fb ok")
+except OSError as e:
+    print("con2fb err", e)
+' "$FBDEV" >>"$DIAGLOG" 2>&1
+            diag_mark CON2FB
+        fi
         bind_console
         diag_mark BIND1
         diag_state after-bind1 kd

@@ -559,9 +559,9 @@ jobs:
       # own), and the installer is reached.
       - name: The boot from power-on to the installer, frame by frame
         if: ${{ !cancelled() }}
-        timeout-minutes: 35
+        timeout-minutes: 40
         env:
-          BOOTFRAMES_REPEAT: "6"
+          BOOTFRAMES_REPEAT: "9"
           BOOTFRAMES_SECONDS: "55"
         run: bash tests/e2e/bootframes-x86_64.sh iso-out/simurvan-*.iso /tmp/bootframes-e2e 1024x768 1920x1080 2560x1600
       - name: Starts from every kind of USB stick, Ventoy included
@@ -793,7 +793,7 @@ jobs:
       ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.iso.outputs.reuse_run != ''))
       && (github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'gpu') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     permissions:
       actions: read     # the ISO of an earlier run, when one is reused
       contents: write   # only to publish the logs and screens to an e2e/ branch
