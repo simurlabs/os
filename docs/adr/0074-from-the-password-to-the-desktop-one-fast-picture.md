@@ -1,6 +1,6 @@
 # 0074. From the password to the desktop: one picture, a real progress line, faster than Omarchy
 
-- Status: proposed (2026-12-09)
+- Status: proposed (2026-12-09); decision 3 amended by [0079](0079-the-covers-first-frame-is-the-login-screens-picture-of-it.md) (the cover's first frame is the login screen's picture of it)
 - Date: 2026-12-09
 - Amends: [0072](0072-the-login-screen-is-the-simurgh-and-one-field.md) decisions 4 and 5 (no motes while greetd checks; no light spreading into the theme's base: the field becomes the progress line); [0040](0040-one-night-from-boot-screen-to-login.md) decision 7 (the desktop's Hyprland paints Zafaran night first, not the theme's base); builds hop `leave` of [0041](0041-the-boot-screen-hands-its-frame-on.md) / [0049](0049-the-handoffs-first-hops.md)
 

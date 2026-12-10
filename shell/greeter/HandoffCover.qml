@@ -4,7 +4,6 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.services
-import "Zafaran.js" as Z
 import "Handoff.js" as H
 
 // The desktop's cover (ADR 0074): the login screen's last picture, drawn
@@ -29,12 +28,19 @@ import "Handoff.js" as H
 // cover that waits longer than Handoff.coverLimit (8 s) goes all the same.
 // It takes no input: the person can type and click from its first frame.
 //
+// Its first frame (ADR 0079) is the picture the login screen made of it
+// while the password was typed (CoverGrab.qml), shown as one plain texture
+// (CoverFace.qml): nothing to decode, rasterise or blend before the desktop
+// beneath may draw. Without one for this screen, the same picture drawn
+// (CoverScene.qml), as before.
+//
 // When it goes it logs one line (journalctl -t simurvan-handoff), the
 // speed of this login on any machine: "SIMURVAN-HANDOFF enter-to-desktop=MS
-// steps=NAME:MS,... limit=no|yes first=MS" from Return on the login screen
-// (SIMURVAN_ENTER_AT, which the login screen hands greetd) to the desktop's
-// first complete frame, when each step came, and (first=) when the
-// desktop's first frame, the cover's, was on every screen.
+// steps=NAME:MS,... limit=no|yes first=MS cover=picture|drawn" from Return
+// on the login screen (SIMURVAN_ENTER_AT, which the login screen hands
+// greetd) to the desktop's first complete frame, when each step came,
+// (first=) when the desktop's first frame, the cover's, was on every
+// screen, and (cover=) what that frame was (ADR 0079).
 Scope {
     id: root
 
@@ -42,6 +48,11 @@ Scope {
     readonly property string runDir: Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"
     readonly property bool handoff: Quickshell.env("SIMURVAN_HANDOFF") === "1"
     readonly property real enterAt: parseFloat(Quickshell.env("SIMURVAN_ENTER_AT") || "0") || 0
+    // ADR 0079: where the login screen left its pictures of this cover, and
+    // whether the first screen's first frame was one ("picture") or the
+    // cover drawn ("drawn").
+    readonly property string coverDir: Quickshell.env("SIMURVAN_COVER_DIR") || H.coverDir
+    property string coverWay: "drawn"
 
     // Read before any window exists, as shell.qml reads its test switch.
     property bool done: false
@@ -118,8 +129,10 @@ Scope {
         // swapped on every screen (Ui.coverDrawn).
         const drawn = Ui.handoffAt.drawn;
         const first = drawn && root.enterAt > 0 ? String(Math.round(drawn - root.enterAt)) : "unknown";
+        // cover=: whether its first frame was the login screen's picture of
+        // it or the cover drawn (ADR 0079).
         speedLog.command = ["systemd-cat", "-t", "simurvan-handoff", "--", "echo",
-            "SIMURVAN-HANDOFF enter-to-desktop=" + total + " steps=" + steps.join(",") + " limit=" + (root.complete ? "no" : "yes") + " first=" + first];
+            "SIMURVAN-HANDOFF enter-to-desktop=" + total + " steps=" + steps.join(",") + " limit=" + (root.complete ? "no" : "yes") + " first=" + first + " cover=" + root.coverWay];
         speedLog.running = true;
         doneMark.running = true;
         root.phase = "gone";
@@ -211,53 +224,35 @@ Scope {
                 }
             }
 
-            Item {
+            // ADR 0079: the first frame is one plain texture when the login
+            // screen made a picture of this cover for this screen (CoverFace).
+            CoverFace {
                 id: face
                 anchors.fill: parent
                 opacity: root.strength
-                readonly property var layout: Z.layout(width, height)
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: Z.night
-                }
-                Simurgh {
-                    visible: win.primary
-                    x: face.layout.x
-                    y: face.layout.y
-                    width: face.layout.width
-                    height: face.layout.height
-                    motion: root.motion
-                    breathing: false
-                    held: true
-                }
-                // The track and its fill, where the login screen's field
-                // became them (Hairline.qml, Handoff.trackWidth).
-                Item {
-                    id: track
-                    visible: win.primary
-                    width: H.trackWidth(face.layout)
-                    height: 1
-                    x: Math.round(face.width / 2 - width / 2)
-                    y: face.layout.lineY
-                    Image {
-                        anchors.fill: parent
-                        source: "art/line.png"
-                        smooth: true
-                        opacity: 0.3
-                    }
-                    Item {
-                        width: Math.round(track.width * root.progress)
-                        height: 1
-                        clip: true
-                        Behavior on width { enabled: root.motion > 0; NumberAnimation { duration: H.fillDuration(root.motion); easing.type: Easing.OutCubic } }
-                        Image {
-                            width: track.width
-                            height: 1
-                            source: "art/line.png"
-                            smooth: true
-                        }
-                    }
+                screenWidth: win.modelData.width
+                screenHeight: win.modelData.height
+                ratio: Screen.devicePixelRatio
+                dir: root.coverDir
+                primary: win.primary
+                progress: root.progress
+                motion: root.motion
+            }
+            // Its strip is renamed last: on disk, both pictures are whole.
+            // Looked for before the first frame (a blocking read of a few
+            // hundred bytes), on the first screen only.
+            FileView {
+                id: stripFile
+                path: win.primary ? face.files.strip : ""
+                blockLoading: true
+                printErrors: false
+                onLoaded: face.found = true
+                Component.onCompleted: {
+                    if (win.primary)
+                        stripFile.text();
+                    face.decided = true;
+                    if (win.primary)
+                        root.coverWay = face.shown ? "picture" : "drawn";
                 }
             }
         }

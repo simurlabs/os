@@ -169,8 +169,32 @@ ok("0074: the track is the hairline at rest", trackWidth({ lineRest: 120.7 }) ==
 ok("0074: the cross-fade is 250 ms, none when motion is reduced", fadeDuration(160) === 250 && fadeDuration(0) === 0);
 ok("0074: the fill follows quickly, at once when motion is reduced", fillDuration(160) > 0 && fillDuration(160) <= 300 && fillDuration(0) === 0);
 ok("0074: a cover never waits more than 8 s", coverLimit === 8000);
+ok("0079: a picture is named for the screen size, its ratio and the art", coverKey(1280, 800, 1) === "1280x800-s1-" + coverArt && coverKey(1280, 800, 2) === "1280x800-s2-" + coverArt && coverKey(2048, 1152, 1.25) === "2048x1152-s1.25-" + coverArt);
+ok("0079: ... never with an @ (Qt reads @2x in a name as a ratio)", coverKey(1280, 800, 2).indexOf("@") < 0);
+ok("0079: ... sizes and ratios that differ give names that differ", coverKey(1280, 800, 1) !== coverKey(1280, 801, 1) && coverKey(1280, 800, 1) !== coverKey(1280, 800, 1.5));
+ok("0079: its files: the picture, the strip, and the names written first",
+   (f => f.picture === "/d/cover-k.ppm" && f.strip === "/d/strip-k.ppm" && f.partPicture === "/d/part-cover-k.ppm" && f.partStrip === "/d/part-strip-k.ppm")(coverFiles("/d", "k")));
+ok("0079: the strip is the track, one row, centred under the bird",
+   (r => r.width === trackWidth({ lineRest: 120.7 }) && r.height === 1 && r.x === Math.round(1280 / 2 - 120 / 2) && r.y === 610)(stripRect(1280, { lineRest: 120.7, lineY: 610 })));
+ok("0079: a picture pixels: the screen size times its ratio", (p => p.width === 2560 && p.height === 1600)(coverPixels(1280, 800, 2)) && (p => p.width === 1280 && p.height === 800)(coverPixels(1280, 800, 1)));
+ok("0079: their place", coverDir === "/run/simurvan/cover");
 ')
+# ADR 0079: the art's version in a picture's name is the hash of everything
+# the picture is drawn from: change any of it and the name changes, so a
+# picture made by other code is never shown (update coverArt in Handoff.js
+# to the hash this prints).
+art=$(cd "$ROOT/shell/greeter" && { cat art/halo-hd.png art/simurgh.svg art/gilt.svg art/line.png CoverScene.qml Simurgh.qml Zafaran.js; grep -v '^var coverArt = ' Handoff.js; } | sha256sum | cut -c1-12)
+check "0079: Handoff.coverArt is the hash of what the cover's picture is drawn from ($art)" grep -qxF "var coverArt = \"$art\";" "$H"
 C2=$ROOT/shell/greeter/HandoffCover.qml
+CF=$ROOT/shell/greeter/CoverFace.qml
+CS=$ROOT/shell/greeter/CoverScene.qml
+check "0079: the cover's face on every screen, faded with the cover's strength" bash -c 'grep -A3 "    CoverFace {" "$1" | grep -qF "opacity: root.strength" || grep -A4 "CoverFace {" "$1" | grep -qF "opacity: root.strength"' _ "$C2"
+check "0079: the cover looks for the strip before its first frame, on the first screen" bash -c 'grep -qF "path: win.primary ? face.files.strip : \"\"" "$1" && grep -qF "onLoaded: face.found = true" "$1" && grep -A3 "Component.onCompleted: {" "$1" | grep -qF "stripFile.text();"' _ "$C2"
+check "0079: the speed line says which first frame it was (cover=picture|drawn)" bash -c 'grep -qF "\" cover=\" + root.coverWay" "$1" && grep -qF "root.coverWay = face.shown ? \"picture\" : \"drawn\";" "$1"' _ "$C2"
+check "0079: the picture is shown at once, pixel for pixel, opaque" bash -c '[ "$(grep -c "asynchronous: false" "$1")" -eq 2 ] && [ "$(grep -c "smooth: false" "$1")" -eq 2 ] && [ "$(grep -c "cache: false" "$1")" -eq 2 ] && ! grep -q "mipmap" "$1"' _ "$CF"
+check "0079: ... only when both are whole and the size they must be" bash -c 'grep -qF "picture.sourceSize.width === pixels.width && picture.sourceSize.height === pixels.height" "$1" && grep -qF "strip.sourceSize.width === Math.round(row.width * ratio) && strip.sourceSize.height === Math.round(ratio)" "$1"' _ "$CF"
+check "0079: ... and otherwise the same picture, drawn" bash -c 'grep -qF "active: face.decided && !face.shown" "$1" && grep -A1 "active: face.decided && !face.shown" "$1" | grep -qF "anchors.fill: parent" && grep -qF "sourceComponent: CoverScene {" "$1"' _ "$CF"
+check "0079: the scene drawn once into a texture and shown pixel for pixel" bash -c 'grep -qx "    layer.enabled: true" "$1" && grep -qx "    layer.smooth: false" "$1"' _ "$CS"
 check "0074: the cover fills from Handoff.js and leaves when complete" bash -c 'grep -qF "progress = H.shown(progress, seen)" "$1" && grep -qF "H.complete(seen)" "$1"' _ "$C2"
 check "0074: the cover only in a session greetd started, once" bash -c 'grep -qF "Quickshell.env(\"SIMURVAN_HANDOFF\") === \"1\"" "$1" && grep -qF "/simurvan-handoff-done" "$1"' _ "$C2"
 check "0074: one cover layer, at the top, taking no input" bash -c 'grep -qF "WlrLayershell.namespace: \"simurvan-cover\"" "$1" && grep -qF "WlrLayer.Overlay" "$1" && grep -qF "mask: Region {}" "$1" && grep -qF "WlrKeyboardFocus.None" "$1"' _ "$C2"

@@ -1,6 +1,6 @@
 # 0076. The login screen starts behind the boot screen's frame; the desktop does not share the login screen's compositor
 
-- Status: proposed (2026-12-09)
+- Status: proposed (2026-12-09); decision 5 amended by [0079](0079-the-covers-first-frame-is-the-login-screens-picture-of-it.md) (the greeter also leaves the cover's picture, which the session reads)
 - Date: 2026-12-09
 - Builds: the greeter's half of hop `adopt` of [0041](0041-the-boot-screen-hands-its-frame-on.md) decision 3 (the session's half stays to come, so the hop still reads `no` in [0048](0048-the-handoff-proven-before-it-is-built.md)'s probe and the strict judge stays off); the "holder" of [0074](0074-from-the-password-to-the-desktop-one-fast-picture.md)'s next step, for the boot screen's exit only
 - Amends: [0072](0072-the-login-screen-is-the-simurgh-and-one-field.md) (the login screen fades in over the night only when the boot screen's frame was not kept); [0014](0014-graphical-login.md)'s greeter caches (kept from boot to boot)

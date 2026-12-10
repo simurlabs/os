@@ -59,6 +59,22 @@ Scope {
         said = true;
         wake.running = true;
     }
+    // ADR 0079: once this screen is up, it makes the desktop's cover's
+    // first frame (CoverGrab.qml) where the desktop's shell reads it, from
+    // invisible items, once per start; the person can type all the while.
+    readonly property string coverDir: Quickshell.env("SIMURVAN_COVER_DIR") || H.coverDir
+    property bool coverDone: false
+    function keepCover(ok, parts, finals) {
+        // Its maker goes once it has said (not inside its own signal).
+        Qt.callLater(() => root.coverDone = true);
+        if (!ok)
+            return;
+        // The cover first, the strip last (HandoffCover.qml looks for the
+        // strip): on disk under its own name, a picture is whole.
+        coverKeep.command = ["sh", "-c", "mv -f -- \"$1\" \"$2\" && mv -f -- \"$3\" \"$4\"", "sh", parts[0], finals[0], parts[1], finals[1]];
+        coverKeep.running = true;
+    }
+    Process { id: coverKeep }
     function see(step) {
         const s = Object.assign({}, seen);
         s[step] = true;
@@ -280,6 +296,21 @@ Scope {
                 Behavior on opacity { NumberAnimation { duration: root.motion * 4; easing.type: Easing.OutCubic } }
 
                 readonly property var layout: Z.layout(width, height)
+
+                // ADR 0079: the cover's pictures, made of invisible items
+                // (never drawn here) once the first frame is on the screen.
+                Loader {
+                    active: win.primary && root.said && !root.coverDone
+                    anchors.fill: parent
+                    sourceComponent: CoverGrab {
+                        dir: root.coverDir
+                        screenWidth: win.modelData.width
+                        screenHeight: win.modelData.height
+                        ratio: Screen.devicePixelRatio
+                        motion: root.motion
+                        onMade: (ok, parts, finals) => root.keepCover(ok, parts, finals)
+                    }
+                }
 
                 // Zafaran night, the boot screen's (ADR 0070), on every screen.
                 Rectangle {
