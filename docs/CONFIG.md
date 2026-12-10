@@ -56,7 +56,7 @@ layers (`layers`) and the default apps (`apps`).
 |---|---|---|
 | `monitors` | one `hl.monitor` per screen, scaled from its real size; `simurvan monitors apply` on start, hot-plug and reload | `simurvan.monitors.auto = false` |
 | `env` | environment: cursor, Wayland for Qt, GTK and Electron, `EDITOR`; in the machine layer, GPU fallbacks for Hyprland itself (the cursor on VMware's `vmwgfx`). What apps need there (software rendering) is in `/etc/simurvan/client.env`, never here: it would reach Hyprland too (ADR 0036) | `hl.env("EDITOR", "hx")` |
-| `input` | keyboard (the installer's layout first), key repeat, touchpad | |
+| `input` | keyboard (US English alone by default; the installer's layout first, Persian after it only when installed in `Asia/Tehran`, Alt+Shift only with two layouts or more: ADR 0030, 0078), key repeat, touchpad | |
 | `look` | gaps, layout, decoration | |
 | `apps` | `simurvan.apps`: `terminal` foot, `launcher` fuzzel, `files` Nautilus, `browser` Chromium, `editor` Neovim in foot | `simurvan.apps.browser = "firefox"` |
 | `autostart` | what starts with the desktop: the shell, mako, hyprsunset, hypridle, the polkit agent | |

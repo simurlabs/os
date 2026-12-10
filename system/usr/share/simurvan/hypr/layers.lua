@@ -70,12 +70,38 @@ local function load_file(section, layer, file)
     return state
 end
 
+-- ADR 0078: Alt+Shift switches layouts only where there are two or more,
+-- so the defaults no longer carry the switch and the installer writes it
+-- into keyboard.lua with the layouts. A keyboard.lua written before that
+-- names two layouts and no options (it relied on the default's switch):
+-- it keeps its switch. Read as text, never run again.
+M.group_toggle = "grp:alt_shift_toggle"
+function M.keyboard_switch(text)
+    local layouts = text:match('kb_layout%s*=%s*"([^"]*)"')
+    if layouts and layouts:find(",", 1, true) and not text:find("kb_options", 1, true) then
+        return M.group_toggle
+    end
+    return nil
+end
+local function keyboard_compat(layer)
+    local f = io.open(M.dirs[layer] .. "/keyboard.lua", "r")
+    if not f then return end
+    local text = f:read("a") or ""
+    f:close()
+    local switch = M.keyboard_switch(text)
+    if switch and hl then
+        hl.config({ input = { kb_options = switch } })
+    end
+end
+
 -- One section, from the given layers (all three by default), in order.
 function M.load(section, layers)
     for _, layer in ipairs(layers or M.order) do
         if layer == "machine" then
             for _, extra in ipairs(M.machine_extra[section] or {}) do
-                load_file(section, layer, extra)
+                if load_file(section, layer, extra) == "loaded" and extra == "keyboard" then
+                    keyboard_compat(layer)
+                end
             end
         end
         load_file(section, layer, section)

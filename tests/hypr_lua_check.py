@@ -188,6 +188,8 @@ for _, s in ipairs(starts) do
   local ok, e = pcall(s[2], monitor)
   if not ok then err("hl.on(" .. s[1] .. "): " .. tostring(e)) end
 end
+-- ADR 0078: the keyboard the desktop and the login screen end with.
+io.write("KB " .. tostring(values["input.kb_layout"]) .. " " .. tostring(values["input.kb_options"]) .. "\n")
 say_execs("start")
 -- ADR 0074: the cursor while the desktop starts behind its cover.
 io.write("CURSOR loaded " .. tostring(values["cursor.invisible"]) .. "\n")
@@ -436,6 +438,42 @@ def main():
                 print(f"error: {name} everything starts with the desktop: {execs(out)}", file=sys.stderr)
                 return 1
         print("ok: the shell first; the helpers when the cover closes or after its limit, once; at once otherwise")
+
+        # 5. ADR 0078: Alt+Shift switches layouts only where there are two
+        # or more. The machine layer above is a keyboard.lua written before
+        # it ("de,ir", no options): it keeps its switch. The installer's
+        # files now say their options; no file at all is US English alone.
+        kbfile = os.path.join(root, "etc/simurvan/keyboard.lua")
+        with open(kbfile, encoding="utf-8") as f:
+            old_kb = f.read()
+
+        def kb(text):
+            if text is None:
+                os.remove(kbfile)
+            else:
+                with open(kbfile, "w", encoding="utf-8") as f:
+                    f.write(text)
+            rc, out = run(home)
+            if rc != 0:
+                return None
+            return [l for l in out if l.startswith("KB ")]
+
+        new_kb = 'hl.config({\n    input = {\n        kb_layout = "%s",\n        kb_options = "%s",\n    },\n})\n'
+        for text, want in (
+            (old_kb, "KB de,ir grp:alt_shift_toggle"),
+            (new_kb % ("de,ir", "grp:alt_shift_toggle"), "KB de,ir grp:alt_shift_toggle"),
+            (new_kb % ("de", ""), "KB de "),
+            (new_kb % ("us,ru", "grp:alt_shift_toggle"), "KB us,ru grp:alt_shift_toggle"),
+            ('hl.config({ input = { kb_layout = "us" } })\n', "KB us nil"),
+            (None, "KB us nil"),
+        ):
+            got = kb(text)
+            if got != [want]:
+                print(f"error: keyboard {text!r}: {got}, want {want!r}", file=sys.stderr)
+                return 1
+        with open(kbfile, "w", encoding="utf-8") as f:
+            f.write(old_kb)
+        print("ok: Alt+Shift only with two layouts or more; an older two-layout keyboard.lua keeps it; no file is us alone")
 
         # The user's entry file must require the system part and stay
         # tolerant of a missing user.lua.

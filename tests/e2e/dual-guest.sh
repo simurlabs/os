@@ -165,9 +165,12 @@ stage1() {
     # ADR 0030: a keyboard that is not Latin (KEYMAP=ru). The Latin
     # passphrase was typed with US English keys at the boot screen, which
     # reads keys with the Russian console keymap; the login screen and the
-    # desktop start on US English, the Russian and Persian layouts after it.
+    # desktop start on US English, the Russian and Persian layouts after it:
+    # Persian because this machine was installed in Tehran's time zone, and
+    # Alt+Shift switches between them (ADR 0078).
     grep -qx 'KEYMAP=ru' /etc/vconsole.conf && grep -q 'kb_layout = "us,ru,ir"' /etc/simurvan/keyboard.lua &&
-        pass "a Russian keyboard: console ru, login screen and desktop us,ru,ir (Latin first)" ||
+        grep -q 'kb_options = "grp:alt_shift_toggle"' /etc/simurvan/keyboard.lua &&
+        pass "a Russian keyboard in Tehran's time zone: console ru, login screen and desktop us,ru,ir (Latin first, Alt+Shift)" ||
         fail "keyboard" "$(cat /etc/vconsole.conf /etc/simurvan/keyboard.lua 2>&1)"
     # ADR 0033: this boot has no PS/2 keyboard, only virtio, so the
     # passphrase above came through virtio_input in the initramfs.
