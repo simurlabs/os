@@ -1,0 +1,137 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0009 "Simurvan" from HD(1,GPT,041F5F97-6CDF-48C2-8A0F-EF7577EA2656,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0009 "Simurvan" from HD(1,GPT,041F5F97-6CDF-48C2-8A0F-EF7577EA2656,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: PASS the boot screen let go: plymouth-quit.service succeeded in 110 ms, 4860 ms after the kernel started
+E2E: boot 1: the fresh install
+E2E: PASS boot menu hidden (timeout 0), quiet boot
+E2E: PASS the installed kernel binds its console early (fbcon=nodefer) and unpacks the initramfs before init (initramfs_async=0)
+E2E: PASS the console's black is the boot screen's night (vt.default_red/grn/blu: 26,29,36)
+E2E: PASS Limine carries Simurvan's look and wallpaper
+E2E: PASS the boot screen is Simurvan's (Plymouth theme in the initramfs, splash)
+E2E: PASS the user carries the person's name
+E2E: PASS simurvan boot config: Simurvan only, unchanged
+E2E: PASS Libron is installed
+E2E: PASS greetd enabled with Simurvan's configuration
+E2E: PASS Simurvan's login screen is up (1s after the guest test started)
+E2E: PASS the keyboard chosen at install: console de, login screen and desktop de (no Persian outside Tehran)
+E2E: NOTE handoff: 
+E2E: E2E-HANDOFF-HOPS retain=yes closefb=yes vt_graphics=yes same_vt=yes adopt=no leave=yes
+E2E: E2E-SHOT greeter
+E2E: E2E-GREETER-READY
+E2E: E2E-DESKTOP-SHOWN
+E2E: E2E-TIME enter-to-desktop 3433
+E2E: NOTE handoff speed: SIMURVAN-HANDOFF enter-to-desktop=3433 steps=compositor:1491,shell:1570,wallpaper:2227,island:1570,rail:1525 limit=no first=2227 cover=picture
+E2E: PASS the password from the install logs in: saman's desktop and shell are running
+E2E: PASS ADR 0080: the login applied the theme again: a stale foot theme file is the configured theme's, its copy kept as .bak, theme.json untouched, six files on record
+E2E: E2E-TIME login-to-shell-layers 2156
+E2E: PASS the shell's layers were up 2156 ms after the login (logind's session of saman to island and rail in hyprctl layers)
+E2E: PASS the desktop owns the screen: Virtual-1 1280x800
+E2E: PASS the desktop types with the keyboard chosen at install (de alone)
+E2E: PASS the machine layer: gpu card0 bochs-drm screen Virtual-1 1280x800 
+E2E: PASS the user layer: one file per section in ~/.config/simurvan
+E2E: PASS every section of every layer loaded without a config error
+E2E: PASS doctor reports the layers: system sealed · machine: client.env (detected), env (detected), keyboard (installer), machine.txt (detected), monitors (detected) · user: no home
+E2E: PASS one home: /usr/lib/simurvan only links into it, Plymouth's copy matches its source
+E2E: PASS the default apps and developer tools are installed
+E2E: PASS Chromium installed on the first boot with internet, through simurvan update (chromium 158.0.8127.88-2)
+E2E: PASS folders open in Nautilus for saman
+E2E: PASS the shell is on the desktop (island and rail layers)
+E2E: E2E-SHOT desktop
+find: ‘/run/user/1000/doc’: Permission denied
+find: ‘/run/user/1000/gvfs’: Permission denied
+E2E: PASS Simurvan's Quickshell, built for this Qt (0.3.2-1.2, Qt 6.12.1-1)
+E2E: PASS Simurvan's Hyprland runs the desktop (0.57.2-2.4, vmwgfx handle release and background first frame built in)
+E2E: PASS Simurvan's Plymouth and greetd hand the boot screen on (26.134.222-3.2, 0.10.3-2.1; CLOSEFB in the initramfs)
+find: ‘/run/user/1000/doc’: Permission denied
+find: ‘/run/user/1000/gvfs’: Permission denied
+find: ‘/run/user/1000/doc’: Permission denied
+find: ‘/run/user/1000/gvfs’: Permission denied
+E2E: PASS picture of the desktop after the login (grim)
+E2E: PASS no fallback to the text login
+E2E: PASS neither watchdog fired: login screen is on the screen (2 s after Hyprland started); shell is on the screen (1 s after the desktop started)
+E2E: PASS doctor: graphics drawn in software (no 3D on QEMU's display)
+E2E: PASS the login is recorded graphical; the login watch left tty1 alone
+E2E: PASS no display fallback on a display that works (no record, the unit never ran, no nomodeset)
+E2E: PASS the login screen started no portal and no sound server (nothing logged)
+E2E: PASS saman's session has its sound server (PipeWire, WirePlumber)
+E2E: PASS no unit failed on the installed system's first boot
+E2E: PASS the kernel logged no error (drivers, firmware, file systems)
+E2E: PASS no service logged an error on the first boot
+E2E: PASS NetworkManager connected by itself (enp0s2:ethernet:connected lo:loopback:connected (externally) after 1s)
+E2E: E2E-KEYS {super-ret}
+E2E: PASS Super+Enter opened the terminal: foot is mapped (pid 3977, workspace 1)
+E2E: E2E-KEYS {super-e}
+E2E: PASS Super+E opened the file manager: Nautilus is mapped (pid 4026, workspace 1)
+E2E: E2E-SHOT desktop-apps
+E2E: PASS both windows are on workspace 1 (2 windows there, hyprctl -j workspaces), org.gnome.Nautilus focused
+E2E: E2E-KEYS {super-t}
+E2E: E2E-KEYS {super-t}
+E2E: PASS Super+T floated the focused window (org.gnome.Nautilus), Super+T again tiled it (hyprctl -j activewindow)
+E2E: E2E-KEYS {super-shift-2}
+E2E: PASS Super+Shift+2 moved org.gnome.Nautilus to workspace 2 (workspace 1: 1 windows, workspace 2: 1)
+E2E: E2E-KEYS {super-1}
+E2E: E2E-KEYS {super-2}
+E2E: PASS Super+1 showed workspace 1 (foot focused), Super+2 workspace 2 (org.gnome.Nautilus focused) (hyprctl -j activeworkspace, activewindow)
+E2E: E2E-KEYS {super-shift-1}
+E2E: E2E-KEYS {super-1}
+E2E: PASS Super+Shift+1 brought it back: workspace 1 holds 2 windows again, workspace 2 is gone
+E2E: E2E-KEYS {super-space}
+E2E: E2E-KEYS {esc}
+E2E: PASS Super+Space opened the launcher (fuzzel, layer 'launcher' on the screen), Escape closed it
+E2E: E2E-KEYS {esc}
+E2E: PASS a portal file chooser answered: its dialog was mapped floating (xdg-desktop-portal-gtk), Escape closed it, the app got Response 2 (no file chosen)
+E2E: E2E-KEYS {super-q}
+E2E: E2E-KEYS {super-q}
+E2E: PASS Super+Q closed the focused window, then the other (both gone from hyprctl -j clients)
+E2E: PASS installed from the ISO in 55s (< 15 min)
+E2E: PASS root is the subvolume @
+E2E: PASS /.snapshots is @snapshots
+E2E: PASS the root file system fills its partition (29694 MiB) and fstab names its UUID (made at install)
+E2E: PASS booted by UEFI through Limine (limine 12.11.1-1), firmware entry Simurvan
+E2E: PASS Limine booted the normal entry (LoaderEntrySelected=simurvan)
+E2E: PASS no default override after the install
+E2E: PASS both fallback slots hold the installed kernel, verified
+E2E: PASS the fallback image is 69624774 bytes (66 MiB of its 80 MiB budget, 976 modules): every disk and keyboard driver, bochs, no other GPU's driver or firmware
+E2E: PASS Limine has the fallback entry
+E2E: PASS the installer verified the system before the reboot
+E2E: PASS the install medium's good verdict went with the system
+E2E: PASS the hardware report went with the system (UEFI, no stop)
+E2E: PASS the hardware plan's record went with the system (no GPU driver for this VM, nothing fell back)
+E2E: PASS nothing of the hardware plan waits for a network (no simurvan-hardware-later timer)
+E2E: PASS the install journal went with the system and ends installed
+E2E: PASS the system as installed is snapshot 1, with its kernel, for rollback --factory
+E2E: PASS doctor: no failures, rollback and update ok
+E2E: PASS doctor: the hardware plan is on this machine
+E2E: PASS doctor: Limine installed as pinned (12.11.1-1), configured, registered in BootOrder, running
+E2E: PASS recovery service enabled, snapper filter in place
+E2E: PASS simurvan is installed as its package, every file intact
+E2E: PASS user saman exists
+E2E: PASS Hyprland and qs start
+E2E: PASS the root holds a copy of the kernel files
+E2E: PASS install.sh --dry-run as saman: every preflight check passed, 6 steps listed
+E2E: PASS install.sh --dry-run changed nothing (packages, fstab, snapshots, state)
+E2E: PASS simurvan-keyring is installed as its package, every file intact
+E2E: PASS pacman trusts the repository key FEC6E0257688FDFC46736FAA83138652895DEFF6
+E2E: PASS [simurvan] is the first repository in pacman.conf
+E2E: PASS no [simurvan-nonfree] in pacman.conf, and none of its packages, on a machine that needs none
+E2E: PASS Arch's repositories read the snapshot of 2026/11/29
+E2E: PASS the installed system is exactly the snapshot (nothing newer in it)
+E2E: PASS [simurvan] serves testing, signatures required
+E2E: PASS state: a fresh install has every fact (fbcon=nodefer, fstrim.timer)
+E2E: PASS state: an older machine's facts are named, and doctor warns
+E2E: PASS real update from the mirrors: Updated. Snapshots 5 (before) and 7 (after).
+E2E: PASS state: the update brought the older machine forward, inside its snapshot pair
+E2E: PASS the signed [simurvan] database synced: simurvan, simurvan-keyring and simurvan-snapshot offered
+E2E: PASS [simurvan-nonfree] synced on the installed system with its own section (signatures required, the system's keyring)
+E2E: PASS [simurvan-nonfree] offers nvidia-580xx nvidia-580xx-utils
+E2E: PASS the Maxwell, Pascal, Volta row resolves onto this system (linux 7.3.6.arch1-1): nvidia-580xx nvidia-580xx-utils libva-nvidia-driver, the driver from [simurvan-nonfree]
+E2E: PASS the Turing-and-newer row resolves onto this system from the snapshot: libva-nvidia-driver nvidia-open nvidia-utils
+E2E: PASS the simurvan under test is still installed (simurvan 0.0.1.r1187.g7e5019d1-1)
+E2E: PASS after the update: no slot armed; the normal entry is the default (or a new kernel waits for its trial)
+E2E: PASS canary 1 installed
+E2E: PASS B good update kept (snapshot 10)
+E2E: PASS B the changed initramfs gets a trial boot; the previous one stays the default
+E2E: PASS D deleted initramfs detected and undone, /boot restored
+E2E: PASS D the undo put the Limine config and fstrim.timer back as they were
+E2E: PASS D the undo left no fallback image the update built
+E2E: PASS H rollback to before B prepared
+E2E: E2E-STAGE-DONE 1
