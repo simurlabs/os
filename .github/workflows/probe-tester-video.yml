@@ -1,0 +1,68 @@
+name: Probe tester video
+
+# A probe, not a test (branch probe/tester-video-2026-12-11): the ISO of
+# an earlier ISO E2E run, installed the way a person would through its
+# screens, then the login screen and the desktop used by keys; the screen
+# is recorded as three videos (probe/video/drive.py).
+on:
+  push:
+    branches: [probe/tester-video-2026-12-11]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ISO_RUN: "48786640796"   # ISO E2E on main 01c42c5, iso-under-test (release compression)
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tools
+        run: bash tests/ci/apt-install.sh qemu-system-x86 qemu-utils ovmf ffmpeg python3-pil fonts-dejavu-core btrfs-progs libarchive-tools
+      - name: Let QEMU use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          bash tests/ci/host-cpu.sh || true
+      - name: The ISO under test
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
+          ls -l iso-out; sha256sum iso-out/*.iso
+          bsdtar -xOf iso-out/*.iso simurvan/build-profile 2>/dev/null || true
+      - name: Install, log in, use the desktop (recorded)
+        timeout-minutes: 55
+        run: python3 probe/video/drive.py iso-out/simurvan-*.iso /tmp/probe 2>&1 | tee /tmp/probe-driver.log
+      - name: What the installed system kept
+        if: always()
+        run: |
+          cp /tmp/probe-driver.log /tmp/probe/ 2>/dev/null || true
+          sudo bash probe/video/extract.sh /tmp/probe || true
+          for f in /tmp/probe/*.mp4; do ffprobe -v error -show_entries format=duration,size -of compact "$f"; done || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-videos
+          path: /tmp/probe/*.mp4
+          compression-level: 0
+          if-no-files-found: ignore
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-logs
+          path: |
+            /tmp/probe/*.tsv
+            /tmp/probe/*.log
+            /tmp/probe/*.jsonl
+            /tmp/probe/shots/*.png
+            /tmp/probe/guest/**
+          if-no-files-found: ignore
