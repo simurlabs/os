@@ -95,9 +95,10 @@ sync_channel() {
     for n in db files; do
         for s in "" .sig; do
             # publish-github.sh replaces an asset by deleting it and then
-            # uploading the new one, so right after a publish the database
-            # or its signature can be missing for a moment (404). Stale, so
-            # tried again: Packages run 47258780252 got 404 on
+            # renaming the new one, already uploaded, to its name (it used
+            # to upload only after the delete), so right after a publish
+            # the database or its signature can be missing for a moment
+            # (404). Stale, so tried again: Packages run 47258780252 got 404 on
             # simurvan.files and Packages (aarch64) run 47258780361 on
             # simurvan.db, both seconds after their own publish (2026-12-04).
             get "$SRC/$ch/$REPO_NAME.$n$s" "$d/$REPO_NAME.$n$s" ||
@@ -136,10 +137,27 @@ sync_channel() {
     rid=$(jq -r .id <<<"$rel")
     [[ $rid =~ ^[0-9]+$ ]] || die "$ch: no release id"
     assets() { fj GET "$API/releases/$rid" | jq -r '.assets[] | [.id, .name, .size] | @tsv'; }
-    up() { # up FILE NAME: replace NAME with FILE
-        local i
-        while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done < <(assets | awk -F'\t' -v n="$2" '$2 == n { print $1 }')
-        fj POST "$API/releases/$rid/assets?name=$2" -F "attachment=@$1" >/dev/null || die "$ch: upload of $2 failed"
+    ids() { assets | awk -F'\t' -v n="$1" '$2 == n { print $1 }'; }
+    # up FILE NAME: FILE in NAME's place. One that replaces a file goes up
+    # under a staging name first and is renamed to NAME (PATCH
+    # .../releases/ID/assets/ATTACHMENT_ID) once the old one is deleted:
+    # an upload that fails leaves the mirror serving what it had, never
+    # nothing (audit SH-8). A staged file an earlier run left is deleted.
+    up() {
+        local i old new
+        old=$(ids "$2")
+        if [[ -z $old ]]; then
+            fj POST "$API/releases/$rid/assets?name=$2" -F "attachment=@$1" >/dev/null || die "$ch: upload of $2 failed"
+        else
+            while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done < <(ids "staged.$2")
+            new=$(fj POST "$API/releases/$rid/assets?name=staged.$2" -F "attachment=@$1" | jq -r .id) ||
+                die "$ch: upload of $2 failed (the mirror keeps the one it had)"
+            [[ $new =~ ^[0-9]+$ ]] || die "$ch: no attachment id for the upload of $2"
+            while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done <<<"$old"
+            fj PATCH "$API/releases/$rid/assets/$new" -H "Content-Type: application/json" \
+                -d "$(jq -n --arg n "$2" '{name: $n}')" >/dev/null ||
+                die "$ch: $2 is uploaded as staged.$2 (attachment $new) but could not be renamed: rename it to $2 on the mirror's $ch release"
+        fi
         say "$ch: uploaded $2"
     }
 

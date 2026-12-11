@@ -98,7 +98,8 @@ check "and the mirror's database is still the old one" bash -c "curl -fsS http:/
 
 # An upload the mirror stores wrongly is caught by the final comparison.
 make_channel tool-1.3-1
-echo "corrupt-upload simurvan.db" >"$work/fj/faults"
+# (It replaces a database, so it goes up as staged.simurvan.db first: SH-8.)
+echo "corrupt-upload staged.simurvan.db" >"$work/fj/faults"
 check "a database the mirror stores wrongly fails the run" fails sync testing
 check "the next run repairs it" sync testing
 check "now the same bytes" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$src/simurvan.db'"
@@ -163,6 +164,21 @@ check "a host without cmp copies the channel" grep -q 'mirror in step (1 package
 check "and never calls cmp" fails grep -q 'cmp: command not found' <<<"$out"
 out=$(PATH="$work/nocmp:$PATH" bash "$ROOT/packaging/mirror-sync.sh" testing 2>&1)
 check "and a second run there uploads nothing" fails grep -q uploaded <<<"$out"
+
+# A database whose upload fails (audit SH-8): the new one goes up under a
+# staging name first, so the mirror keeps serving the database it had
+# (it used to be deleted first, leaving none until the next good run);
+# the next run copies it and leaves no staging file.
+cp "$src/simurvan.db" "$work/prev.db"
+make_channel tool-1.9-1
+# Every try fails (fj tries 3 times more).
+for _ in 1 2 3 4; do printf '%s\n' "fail-upload simurvan.db" "fail-upload staged.simurvan.db"; done >"$work/fj/faults"
+check "a database whose upload fails fails the run" fails sync testing
+: >"$work/fj/faults"
+check "the mirror still serves the database it had" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$work/prev.db'"
+check "the next run copies the channel" sync testing
+check "now the new database" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$src/simurvan.db'"
+check "and no staging file is left" fails grep -q staged <<<"$(state testing)"
 
 # Run from a directory holding files named like its variables (audit
 # SH-9: "rm -rf -- \"$d\" rel rid n s ..." removed them from $PWD).
