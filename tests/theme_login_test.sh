@@ -11,6 +11,9 @@
 #     the edit kept as .bak
 #   - a system.toml that is not valid never stops the login and changes no
 #     file; the reason is in the journal (simurvan-theme), not the console
+#   - ADR 0093 (audit UI-1): a person the installer never set up (a fresh
+#     home) is set up by their first login (setup-user from the checkout's
+#     skel), and Hyprland starts with their entry file and the theme
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -62,12 +65,13 @@ while IFS= read -r l; do echo "$tag: $l" >>"$WORK/journal"; done
 S
 printf '#!/bin/sh\nexit 0\n' >"$bin/client-env"
 printf '#!/bin/sh\nexit 1\n' >"$bin/leave-frame"
+printf '#!/bin/sh\nexec bash %q "$@"\n' "$B/setup-user" >"$bin/setup-user"
 chmod +x "$bin"/*
 
 E() { # E CMD...: as the person, with the stand-ins
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" HOME="$h" SIMURVAN_SYS="$work/sys" \
         SIMURVAN_GREETER_LIB="$work/lib" SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" \
-        SIMURVAN_LEAVE_FRAME_CMD="$bin/leave-frame" SIMURVAN_SKEL="$ROOT/system/usr/share/simurvan/skel" "$@"
+        SIMURVAN_LEAVE_FRAME_CMD="$bin/leave-frame" SIMURVAN_SETUP_USER_CMD="$bin/setup-user" SIMURVAN_SKEL="$ROOT/system/usr/share/simurvan/skel" "$@"
 }
 login() { E bash "$B/session" >"$work/console" 2>&1; }
 files=(hypr/simurvan-theme.lua hypr/hyprlock.conf simurvan/theme.json foot/simurvan-theme.ini fuzzel/simurvan-theme.ini mako/simurvan-theme)
@@ -145,6 +149,29 @@ check "override: written" is_theme lajvard
 fresh
 login
 check "override: the next login follows appearance.theme (chini)" is_theme chini
+
+# ADR 0093 (audit UI-1): a person added after the install (useradd -m: an
+# empty home) logs in. Before, Hyprland started with no entry file: its own
+# config, not the desktop.
+h2=$work/home2
+mkdir -p "$h2"
+fresh
+E HOME="$h2" bash "$B/session" >"$work/console" 2>&1
+c=$h2/.config
+check "new person: Hyprland started" test -s "$work/hyprland"
+check "new person: their entry file is Simurvan's (it loads the desktop)" cmp -s "$ROOT/system/usr/share/simurvan/skel/hypr/hyprland.lua" "$c/hypr/hyprland.lua"
+layer_placed() { local f; for f in monitors env input look apps autostart rules keys; do test -s "$c/simurvan/$f.lua" || return 1; done; }
+check "new person: ... with their user layer" layer_placed
+check "new person: ... and system.toml" grep -qx 'theme = "chini"' "$c/simurvan/system.toml"
+check "new person: the theme's six files" is_theme chini
+check "new person: ... before Hyprland starts" started_with chini
+check "new person: nothing on the console" test ! -s "$work/console"
+before=$(times)
+sleep 1.1
+fresh
+E HOME="$h2" bash "$B/session" >"$work/console" 2>&1
+check "new person, next login: set up once (no file written again)" test "$(times)" = "$before"
+check "new person, next login: Hyprland started" test -s "$work/hyprland"
 
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

@@ -272,6 +272,11 @@ check "0079: ... and otherwise the same picture, drawn" bash -c 'grep -qF "activ
 check "0079: the scene drawn once into a texture and shown pixel for pixel" bash -c 'grep -qx "    layer.enabled: true" "$1" && grep -qx "    layer.smooth: false" "$1"' _ "$CS"
 check "0074: the cover fills from Handoff.js and leaves when complete" bash -c 'grep -qF "progress = H.shown(progress, seen)" "$1" && grep -qF "H.complete(seen)" "$1"' _ "$C2"
 check "0074: the cover only in a session greetd started, once" bash -c 'grep -qF "Quickshell.env(\"SIMURVAN_HANDOFF\") === \"1\"" "$1" && grep -qF "/simurvan-handoff-done" "$1"' _ "$C2"
+# Audit UI-10: the mark is never looked for or left in /tmp, where any
+# local user could make it; with no runtime directory the handoff counts
+# as done (no cover), as look.lua does.
+check "UI-10: the cover's mark only in the runtime directory, never /tmp" bash -c '! grep -qF "\"/tmp\"" "$1" && grep -qxF "    readonly property string runDir: Quickshell.env(\"XDG_RUNTIME_DIR\") || \"\"" "$1"' _ "$C2"
+check "UI-10: ... none: the handoff counts as done, no mark read or left" bash -c 'grep -qxF "    property bool done: root.runDir === \"\"" "$1" && grep -qF "path: root.runDir !== \"\" ? root.runDir + \"/simurvan-handoff-done\" : \"\"" "$1" && grep -qF "if (root.runDir !== \"\")" "$1"' _ "$C2"
 check "0074: one cover layer, at the top, taking no input" bash -c 'grep -qF "WlrLayershell.namespace: \"simurvan-cover\"" "$1" && grep -qF "WlrLayer.Overlay" "$1" && grep -qF "mask: Region {}" "$1" && grep -qF "WlrKeyboardFocus.None" "$1"' _ "$C2"
 check "0074: one monotonic fade, from 1 to 0" bash -c 'grep -A4 "id: fadeOut" "$1" | grep -qF "from: 1" && grep -A5 "id: fadeOut" "$1" | grep -qF "to: 0"' _ "$C2"
 check "0074: it logs the speed line when the desktop is on the screen" bash -c 'grep -qF "\"SIMURVAN-HANDOFF enter-to-desktop=\"" "$1" && grep -qF "\"systemd-cat\", \"-t\", \"simurvan-handoff\"" "$1" && grep -qF "onFinished: root.revealed()" "$1"' _ "$C2"

@@ -398,6 +398,16 @@ def main():
         if [l for l in out if l.startswith(("CURSOR", "TIMER"))] != ["CURSOR loaded nil", "CURSOR timer nil"]:
             print(f"error: once the handoff is done the cursor must not be hidden again: {out}", file=sys.stderr)
             return 1
+        # Audit UI-10: no runtime directory. The mark is never looked for in
+        # /tmp, where any local user could make it (or keep it away): with
+        # nowhere private for the mark, the handoff counts as done, as the
+        # shell's cover does (HandoffCover.qml).
+        rc, out = run(home, {"SIMURVAN_HANDOFF": "1", "HANDOFF_PROBE": "timer"})
+        if rc != 0:
+            return rc
+        if [l for l in out if l.startswith(("CURSOR", "TIMER"))] != ["CURSOR loaded nil", "CURSOR timer nil"]:
+            print(f"error: without XDG_RUNTIME_DIR the handoff must count as done (no /tmp mark): {[l for l in out if l.startswith(('CURSOR', 'TIMER'))]}", file=sys.stderr)
+            return 1
         print("ok: no cursor behind the cover; back when it closes or after 10 s; once a session")
 
         # 4. ADR 0076: the shell first; the helpers once the cover has gone

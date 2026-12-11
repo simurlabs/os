@@ -46,4 +46,6 @@ if ((${#missing[@]})); then
     done
 fi
 echo "installed: ${apps[*]}"
-systemctl disable simurvan-apps-online.service
+# --no-reload: this runs at boot, where a daemon-reload stalls every other
+# job (bin/firstboot); the link is gone either way, the next boot reads it.
+systemctl disable --no-reload simurvan-apps-online.service
