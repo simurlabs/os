@@ -8,7 +8,7 @@
 | `system/` | the installed tree, as it lands on disk (services, hook, snapper filter, Hyprland files, skel) |
 | `packaging/stage.sh DESTDIR BIN` | the one definition of the layout: `system/` plus the binary, the shell, rendered themes, docs, and the sealed `MANIFEST.sha256` |
 | `packaging/simurvan/PKGBUILD` | the package, built from this checkout |
-| `packaging/build-packages.sh OUT [--bin BIN] [--quickshell] [--hyprland] [--plymouth] [--greetd] [--nvidia-580xx] [--only PACKAGE]...` | runs makepkg (as user `builder`) on Arch; used by CI, the ISO and `install.sh`; `--only linux-t2` / `--only linux-surface` builds one hardware kernel alone, its signers' keys in a keyring of builder's own |
+| `packaging/build-packages.sh OUT [--bin BIN] [--quickshell] [--hyprland] [--plymouth] [--greetd] [--nvidia-580xx] [--only PACKAGE]...` | runs makepkg on Arch as a system account made for that build alone and removed after (never one the machine had); used by CI, the ISO and `install.sh`; `--only linux-t2` / `--only linux-surface` builds one hardware kernel alone, its signers' keys in a keyring of the build account's own |
 | `packaging/quickshell/PKGBUILD` | Quickshell built against the snapshot's Qt (ADR 0015) |
 | `packaging/hyprland/PKGBUILD` | Hyprland with Simurvan's vmwgfx handle release (ADR 0038): the patch, its header, x86_64; `tests/hyprland_patch_test.sh` checks them |
 | `packaging/plymouth/PKGBUILD` | Plymouth as Arch builds it, closing its last framebuffer (CLOSEFB) on `quit --retain-splash` (ADR 0049), x86_64; `tests/handoff_patches_test.sh` checks the patch |
