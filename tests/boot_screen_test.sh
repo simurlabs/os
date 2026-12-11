@@ -64,6 +64,22 @@ check "the passphrase field: the hairline, its ember and the wing" bash -c "
     grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"line-ember.png\")' '$PLY/simurvan.script' &&
     grep -q 'Image(WING_FILE\[local.pick\])' '$PLY/simurvan.script'"
 check "no image the theme does not use (feather.png went with the counting field)" test ! -e "$PLY/feather.png"
+# Audit UI-16: one name, one thing. A name the script makes a Sprite is
+# never also an array: `lit = Sprite(); lit[i] = 0;` worked only because
+# Plymouth's Sprite is an extend chain that holds an empty hash of its own
+# (script-object.c, script_obj_hash_get_element); on a plain native
+# object the same index would replace the sprite with a hash and the
+# bird's body would vanish. The wing's lit feathers are wing_lit[].
+check "UI-16: no Sprite is also used as an array" python3 - "$PLY/simurvan.script" <<'PY'
+import re, sys
+code = "\n".join(l.split("#", 1)[0] for l in open(sys.argv[1]))
+sprites = set(re.findall(r"(?m)^\s*([A-Za-z_]\w*)\s*=\s*Sprite\s*\(\s*\)\s*;", code))
+assert "halo" in sprites, sprites
+both = sorted(n for n in sprites if re.search(r"(?<![\w.])" + n + r"\s*\[", code))
+sys.exit(f"both a Sprite and an array: {both}" if both else 0)
+PY
+check "UI-16: the wing's lit feathers are wing_lit[], and shed[] remembers them" bash -c "
+    grep -q 'wing_lit\[i\] = 0;' '$PLY/simurvan.script' && grep -q 'shed\[i\] = wing_lit\[i\];' '$PLY/simurvan.script'"
 # ADR 0072, 2026-12-10: the boot screen's passphrase field is the login
 # screen's, the Simurgh and one quiet field: no lock.
 refuse "no lock on the passphrase field (outside comments)" bash -c "grep -vE '^[[:space:]]*#' '$PLY/simurvan.script' | grep -nE '\\block(_source)?\\b|lock\\.png'"
