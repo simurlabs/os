@@ -7,3 +7,19 @@
 *.whl
 __pycache__/
 *.pyc
+
+# What the build scripts and workflows write into the checkout (audit
+# SH-18): ISOs (iso/build.sh's default --out), packages and their
+# signatures, promote.yml's work files, the downloaded databases, the ISO
+# E2E's cache inputs. tests/repo_hygiene_test.sh holds it.
+/out/
+/pkgs/
+/cut/
+/locked/
+/new.lock
+/verify.txt
+/testing.db
+/stable.db
+/iso-inputs.txt
+*.iso
+*.pkg.tar.*

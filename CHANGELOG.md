@@ -27,6 +27,9 @@ versioning: [SemVer](https://semver.org).
 - The ISO E2E prints which way step 7 went (`NOTE step 7 (ADR 0088)`); its cut-off and stopped-install checks accept a root written from the block image; the installed system's test checks the root file system fills its partition and fstab names its UUID.
 - Tests: Rust unit tests for the block-write planner (superblock, refusals, writes in whole sectors, check, copy, `btrfstune -M` before the mount and the resize after, the copy's own UUID) and for the install with the block image (no mkfs, no subvolume created, order of tune/mount/grow/boot, fallbacks for a changed, unlisted, untunable or stale-UUID image); `tests/adr_0088_test.sh` (the ADR, the carry limit, the S1a regression, a real image written and tuned, mounted and grown on a loop device past the kernel's 256 MiB resize floor where there is one).
 
+### Fixed (package build hygiene; audit SH-12, SH-17, SH-18, SH-22)
+- SH-18: `.gitignore` had no rule for what the builds write into the checkout, so a `git add -A` after a local ISO or package build staged the ISO or the packages. It now ignores `/out/`, `/pkgs/`, promote's `/cut/`, `/locked/`, `/new.lock`, `/verify.txt`, the downloaded `/testing.db` and `/stable.db`, `/iso-inputs.txt`, and `*.iso` and `*.pkg.tar.*` anywhere. `tests/repo_hygiene_test.sh` (CI, which already refuses any tracked file over 1 MiB outside `docs/assets/`) holds the rules and that no source they could hide is ignored.
+
 ### Fixed (the block image of ADR 0087 was never built)
 - `iso/make-image.sh` removed the built root before the block image's section, and the size computed inside `$(( ))` then failed as an arithmetic error, which ended that section without stopping the build (run 48739917805 printed no block image). The root now stays until the block image took it, and each size is measured and checked on its own.
 
