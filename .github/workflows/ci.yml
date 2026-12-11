@@ -159,6 +159,7 @@ jobs:
       # a hit) and its runner's CPU row in timings.tsv.
       - run: bash tests/iso_e2e_speed_test.sh
       - run: bash tests/install_timeline_test.sh
+      - run: bash tests/adr_0086_test.sh
       # The key a run by hand reuses an earlier ISO by (ISO E2E, job "ISO inputs").
       - run: bash tests/iso_inputs_test.sh
 
