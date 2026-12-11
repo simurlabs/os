@@ -1,0 +1,7 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0002 "Linux Boot Manager" from HD(1,GPT,07BCEDAC-F85F-4D94-8033-931B71C6EBE6,0x800,0x200000)/\EFI\systemd\systemd-bootx64.efi
+BdsDxe: starting Boot0002 "Linux Boot Manager" from HD(1,GPT,07BCEDAC-F85F-4D94-8033-931B71C6EBE6,0x800,0x200000)/\EFI\systemd\systemd-bootx64.efi
+P+q6E616D65\E2E: migration stage 6 (systemd-boot 262.2-1-arch, entry simurvan.conf)
+E2E: PASS boot 6: systemd-boot again after --back
+E2E: PASS doctor: systemd-boot
+E2E: E2E-RESULT PASS
+E2E: E2E-STAGE-DONE 6
