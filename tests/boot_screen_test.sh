@@ -623,5 +623,44 @@ check "before mkinitcpio's hook copies os-release into the initramfs" \
     test "$(printf '%s\n' "${HOOK##*/}" 90-mkinitcpio-install.hook | LC_ALL=C sort | head -n1)" = "${HOOK##*/}"
 check "the installer's preflight resumes on a system so named" grep -q 'id == simurvan' "$ROOT/installer/lib/preflight.sh"
 
+# --- the login's root units, sandboxed (audit UI-12) ------------------------------
+# Defence in depth for the root units around the login screen: each is
+# allowed what its program does and nothing more (systemd.exec(5)).
+U=$ROOT/system/usr/lib/systemd/system
+key() { grep -qx -- "$2" "$U/$1"; } # key UNIT LINE: the line is in the unit, whole
+# The prewarm reads world-readable files under /usr into the page cache:
+# no root, no writes, no network.
+for line in DynamicUser=yes ProtectSystem=strict ProtectHome=yes PrivateNetwork=yes NoNewPrivileges=yes; do
+    check "UI-12 prewarm: $line" key simurvan-login-prewarm.service "$line"
+done
+# The watch reads the greeter's record (untrusted, ADR 0055) and writes
+# only root's own directory; systemctl and loginctl reach systemd and
+# logind over their sockets in /run, which a read-only /run still serves.
+for line in ProtectSystem=strict ProtectHome=yes PrivateNetwork=yes NoNewPrivileges=yes \
+    RuntimeDirectory=simurvan/login-root RuntimeDirectoryPreserve=yes; do
+    check "UI-12 watch: $line" key simurvan-login-watch.service "$line"
+done
+# Root's directory stays as ADR 0055 has it (gpu-guest.sh: root 755), and
+# outlives the watch: the text login and the display fallback read it.
+check "UI-12 watch: root's directory is 0755" key simurvan-login-watch.service RuntimeDirectoryMode=0755
+refuse "UI-12 watch: never the greeter's directory writable" grep -qE '^ReadWritePaths=.*/run/simurvan/login(/| |$)' "$U/simurvan-login-watch.service"
+# The hold opens DRM cards and nothing else, writes nothing.
+for line in 'DeviceAllow=char-drm rw' ProtectSystem=strict ProtectHome=yes NoNewPrivileges=yes RestrictAddressFamilies=AF_UNIX; do
+    check "UI-12 hold: $line" key simurvan-splash-hold.service "$line"
+done
+# Its condition, `plymouth --ping`, talks to plymouthd over an abstract
+# socket (ply-boot-protocol.h, "/org/freedesktop/plymouthd"), and abstract
+# sockets belong to a network namespace: PrivateNetwork=yes would fail the
+# ping, skip the hold and lose the boot screen's frame. AF_UNIX only keeps
+# the hold off every network without that.
+refuse "UI-12 hold: no private network (Plymouth's socket is abstract)" grep -q '^PrivateNetwork=' "$U/simurvan-splash-hold.service"
+if command -v systemd-analyze >/dev/null 2>&1; then
+    for u in simurvan-login-prewarm simurvan-login-watch simurvan-splash-hold; do
+        check "UI-12: $u.service is a valid unit (systemd-analyze verify)" bash -c '
+            out=$(cd "$1" && systemd-analyze verify --man=no --generators=no "$2" 2>&1)
+            ! grep -v -e "is not executable: No such file or directory" -e "^\$" <<<"$out" | grep -q .' _ "$U" "$u.service"
+    done
+fi
+
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]
