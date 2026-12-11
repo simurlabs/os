@@ -38,7 +38,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Copy from the lock, verify, sign, gate, closure
         run: |
-          export GNUPGHOME=$(mktemp -d)
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
           gpg --batch --quick-gen-key --passphrase '' 'throwaway <ci@simurvan.invalid>' ed25519 sign never
           KEY_FPR=$(gpg --with-colons --list-keys ci@simurvan.invalid | awk -F: '/^fpr/ { print $10; exit }')
           export KEY_FPR
