@@ -424,17 +424,10 @@ pub fn discover<E: Exec>(m: &Machine<E>, boot_disk: Option<&str>) -> Result<Vec<
     Ok(disks)
 }
 
-/// [`discover`] from lsblk's JSON.
-///
-/// # Errors
-///
-/// Fails when the JSON is not lsblk's.
-pub fn parse(json: &str, boot_disk: Option<&str>) -> Result<Vec<Disk>, Error> {
-    let l: Lsblk = serde_json::from_str(json)
-        .map_err(|e| Error::Disk(format!("cannot read lsblk's output: {e}")))?;
-    // A flat list (no tree): put every child under its parent by PKNAME.
-    let (mut tops, mut flat): (Vec<Dev>, Vec<Dev>) = l
-        .blockdevices
+/// lsblk's flat list (no tree) as a tree: every child under its parent by
+/// PKNAME.
+fn tree(devs: Vec<Dev>) -> Vec<Dev> {
+    let (mut tops, mut flat): (Vec<Dev>, Vec<Dev>) = devs
         .into_iter()
         .partition(|d| d.pkname.as_deref().is_none_or(str::is_empty));
     let mut rounds = 0;
@@ -454,7 +447,19 @@ pub fn parse(json: &str, boot_disk: Option<&str>) -> Result<Vec<Disk>, Error> {
             tops.push(c);
         }
     }
+    tops
+}
+
+/// [`discover`] from lsblk's JSON.
+///
+/// # Errors
+///
+/// Fails when the JSON is not lsblk's.
+pub fn parse(json: &str, boot_disk: Option<&str>) -> Result<Vec<Disk>, Error> {
+    let l: Lsblk = serde_json::from_str(json)
+        .map_err(|e| Error::Disk(format!("cannot read lsblk's output: {e}")))?;
     let mut disks = Vec::new();
+    let tops = tree(l.blockdevices);
     for d in tops.into_iter().filter(|d| d.kind == "disk") {
         let mut parts = Vec::new();
         let mut busy = None;
