@@ -94,7 +94,9 @@ live_cat() {
 
 live_lls() {
     local sfs=$1 a=$2 from=$3 path=$4 line
-    line=$(unsquashfs -lls "$sfs" "$path" 2>/dev/null | grep -E " squashfs-root/$path\$") || line=''
+    # A symlink's line ends in " -> TARGET" (usr/bin/python3): cut it, so
+    # every caller matches the path at the end of the line alike.
+    line=$(unsquashfs -lls "$sfs" "$path" 2>/dev/null | sed -E 's/ -> .*$//' | grep -E " squashfs-root/$path\$") || line=''
     if [[ -n $line ]]; then
         printf '%s\n' "$line"
         return 0

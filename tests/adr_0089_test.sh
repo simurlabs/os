@@ -143,6 +143,12 @@ if command -v mksquashfs >/dev/null && command -v unsquashfs >/dev/null; then
     ok "and one left to the image from the build's live root" test "$(live_cat "$tmp/layer.sfs" "$L" "$tmp/w/live-layer/from-image.list" usr/bin/same)" = same
     no "and nothing hidden" live_cat "$tmp/layer.sfs" "$L" "$tmp/w/live-layer/from-image.list" etc/image-only
     ok "live_lls gives the mode of a file left to the image" bash -c 'source "$1/iso/live-root.sh"; live_lls "$2" "$3" "$4" usr/bin/same | grep -qE "^-rw-r--r-- .* squashfs-root/usr/bin/same$"' _ "$ROOT" "$tmp/layer.sfs" "$L" "$tmp/w/live-layer/from-image.list"
+    # A symlink's -lls line ends in " -> TARGET": live_lls finds it all the
+    # same (usr/bin/python3, the Build the ISO job on PR #191).
+    mkdir -p "$tmp/ln/usr/bin" && printf 'py\n' >"$tmp/ln/usr/bin/python3.14" && ln -s python3.14 "$tmp/ln/usr/bin/python3"
+    mksquashfs "$tmp/ln" "$tmp/ln.sfs" -noappend -no-progress -quiet >/dev/null 2>&1
+    ok "live_lls finds a symlink in the layer, its target cut" bash -c 'source "$1/iso/live-root.sh"; live_lls "$2" /nonexistent /dev/null usr/bin/python3 | grep -qE "^l.* squashfs-root/usr/bin/python3$"' _ "$ROOT" "$tmp/ln.sfs"
+    no "and a path that is only a prefix of a symlink's is not found" bash -c 'source "$1/iso/live-root.sh"; live_lls "$2" /nonexistent /dev/null usr/bin/python' _ "$ROOT" "$tmp/ln.sfs"
     # Stacked: needs root, squashfs and overlayfs.
     S=$tmp/stack
     mkdir -p "$S/layer" "$S/rw" "$S/root"
