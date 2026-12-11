@@ -199,5 +199,15 @@ check "the database names both" test "$(sdb_names)" = "alpha beta "
 check "no staging file is left" absent staged "$(snames)"
 check "the signature matches the new database" bash -c "curl -fsS -o '$work/s.sig' 'http://127.0.0.1:$port/download/stable/simurvan.db.sig' && gpg --batch --verify '$work/s.sig' '$work/s.db'"
 
+# ------------------------- names GitHub would rename (audit SH-19)
+# An epoch (":") or a "+" in a version: GitHub stores the file under
+# another name than the database gives, so pacman gets a 404. Refused
+# before anything is uploaded.
+before=$(snames)
+K=$(mkpkg kappa 1:1.0-1) L=$(mkpkg lambda 1.0+git1-1)
+refused "a package name with an epoch is refused" "kappa-1:1.0-1-x86_64.pkg.tar.zst: .*renames" publish stable "$K"
+refused "a package name with a + is refused" "lambda-1.0\+git1-1-x86_64.pkg.tar.zst: .*renames" publish stable "$L"
+check "nothing uploaded" test "$(snames)" = "$before"
+
 printf 'publish-github: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

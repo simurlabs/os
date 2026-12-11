@@ -119,6 +119,13 @@ sync_channel() {
     done < <(mkdir -p "$d/db" && tar -xzf "$d/$REPO_NAME.db" -C "$d/db" && find "$d/db" -name desc -print0 | sort -z)
     awk -F'\t' 'NF != 3 || $1 == "" || $2 !~ /^[0-9a-f]{64}$/ || $3 !~ /^[0-9]+$/ { exit 1 }' "$d/pkgs.tsv" ||
         die "$ch: a package in the database lacks its file name, SHA-256 or size"
+    # A name an attachment cannot have as it is (audit SH-19): an epoch's
+    # ":" or a "+" in a version is changed on the way (a "+" in the
+    # upload's query is a space), and pacman would get a 404. Refused
+    # before anything is uploaded; publish-github.sh refuses them too.
+    local odd
+    odd=$(cut -f1 "$d/pkgs.tsv" | grep -Ev '^[A-Za-z0-9_-][A-Za-z0-9._-]*$' | tr '\n' ' ' || true)
+    [[ -z $odd ]] || die "$ch: ${odd% }: a release asset named with characters outside A-Z a-z 0-9 . _ - (an epoch's ':', a '+') is not served under that name (GitHub renames it; a '+' in the upload's query is a space), so pacman would get a 404; refusing the channel"
     # Free software only (ADR 0043): nothing is uploaded for a channel that
     # names a package of [simurvan-nonfree], however it got there.
     local bad

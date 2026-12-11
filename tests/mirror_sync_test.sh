@@ -187,6 +187,19 @@ make_channel tool-1.10-1
 check "a run from a directory with such names" bash -c "cd '$work/cwd' && bash '$ROOT/packaging/mirror-sync.sh' testing"
 check "leaves every one of them" bash -c "cd '$work/cwd' && [[ -d n ]] && for f in rel rid s want name id b sum size f; do [[ -f \$f ]] || exit 1; done"
 
+# Names Forgejo or a client's URL would change (audit SH-19): an epoch's
+# ":" or a "+" in a version. Refused before anything is uploaded.
+before=$(state testing)
+make_channel tool-1:2.0-1
+out=$(sync testing 2>&1)
+check "a package name with an epoch is refused" grep -q 'tool-1:2.0-1-x86_64.pkg.tar.zst: .*renames' <<<"$out"
+make_channel tool-2.0+git1-1
+out=$(sync testing 2>&1)
+check "a package name with a + is refused" grep -q 'tool-2.0+git1-1-x86_64.pkg.tar.zst: .*renames' <<<"$out"
+check "and nothing was uploaded" test "$(state testing)" = "$before"
+make_channel tool-1.11-1
+check "a channel with plain names is copied again" sync testing
+
 check "channels the mirror does not carry are refused" fails sync candidates
 
 # [simurvan-nonfree] (ADR 0043) is never copied: Codeberg takes free

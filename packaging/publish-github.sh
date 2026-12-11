@@ -71,6 +71,15 @@ is_nonfree() { # is_nonfree FILE: named in NONFREE_PACKAGES, or a LicenseRef-* l
     lic=$( (bsdtar -xOf "$1" .PKGINFO 2>/dev/null || tar -xOf "$1" .PKGINFO 2>/dev/null) | sed -n 's/^license = //p' || true)
     grep -q '^LicenseRef-' <<<"$lic"
 }
+# A name an asset cannot have as it is (audit SH-19): GitHub stores a
+# file named with anything outside [A-Za-z0-9._-] (an epoch's ":", a "+"
+# in a version) under another name than the database gives, and pacman
+# then gets a 404. aarch64-snapshot.sh renames such files before the
+# database is made; here they are refused before anything is uploaded.
+for p in "$@"; do
+    [[ $(basename -- "$p") =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] ||
+        die "$(basename -- "$p"): GitHub renames a release asset with characters outside A-Z a-z 0-9 . _ - (an epoch's ':', a '+'), and pacman would not find it under the database's name; refusing it"
+done
 for p in "$@"; do
     if ((NONFREE_CHANNEL)); then
         [[ " $NONFREE_PACKAGES " == *" $(pkg_name "$p") "* ]] ||
@@ -137,7 +146,7 @@ assets=$(all_assets)
 # and the rename, two API calls, not for a whole upload.
 declare -A staged=()
 post() { # post FILE NAME: uploaded under NAME, its asset id printed
-    gh_api POST "$UPLOADS/releases/$rid/assets?name=$2" \
+    gh_api POST "$UPLOADS/releases/$rid/assets?name=$(jq -rn --arg n "$2" '$n | @uri')" \
         -H "Content-Type: application/octet-stream" --data-binary "@$1" | jq -r .id
 }
 stage() { # stage FILE NAME: FILE uploaded, under NAME if there is none yet
