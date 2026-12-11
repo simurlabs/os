@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (channel publishing; audit SH-8, SH-9, SH-19)
+- SH-9: `packaging/mirror-sync.sh` ran `rm -rf -- "$d" rel rid n s want name id b sum size f` (a `local` typo): run from a directory with a file or folder named `rel`, `n`, `f` or any of the others, it removed it without a word. The names are now local and only the channel's own work directory is removed. `tests/mirror_sync_test.sh` runs it from a directory holding all eleven.
+
 ### Changed (install speed program, S1e: a smaller block image; ADR 0090)
 - The block image is written with every block group `single` (`--metadata single --data single`, `root_image::PROFILE`): mkfs.btrfs's default DUP metadata came in 256 MiB chunks, two copies each, mostly empty. Step 7 makes the installed file system's metadata and system DUP again after the resize (`btrfs balance start -mconvert=dup,soft`, metadata only), as step 4's own mkfs.btrfs makes them; its note says so.
 - Fast builds write the image at zstd 6 (was 3; release stays 15). Any level reads the same; only the build is slower (about twice).

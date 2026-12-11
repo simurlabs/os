@@ -88,7 +88,8 @@ stale() {
 }
 sync_channel() {
     local ch=$1 d=$work/$1
-    rm -rf -- "$d" rel rid n s want name id b sum size f
+    local rel rid n s want name id b sum size f
+    rm -rf -- "$d"
     [[ $ch =~ ^(testing|stable)(-aarch64)?$ ]] || die "not a channel the mirror carries: $ch"
     mkdir -p -- "$d"
     for n in db files; do

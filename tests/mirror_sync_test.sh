@@ -164,6 +164,13 @@ check "and never calls cmp" fails grep -q 'cmp: command not found' <<<"$out"
 out=$(PATH="$work/nocmp:$PATH" bash "$ROOT/packaging/mirror-sync.sh" testing 2>&1)
 check "and a second run there uploads nothing" fails grep -q uploaded <<<"$out"
 
+# Run from a directory holding files named like its variables (audit
+# SH-9: "rm -rf -- \"$d\" rel rid n s ..." removed them from $PWD).
+mkdir -p "$work/cwd/n" && for f in rel rid s want name id b sum size f; do echo keep >"$work/cwd/$f"; done
+make_channel tool-1.10-1
+check "a run from a directory with such names" bash -c "cd '$work/cwd' && bash '$ROOT/packaging/mirror-sync.sh' testing"
+check "leaves every one of them" bash -c "cd '$work/cwd' && [[ -d n ]] && for f in rel rid s want name id b sum size f; do [[ -f \$f ]] || exit 1; done"
+
 check "channels the mirror does not carry are refused" fails sync candidates
 
 # [simurvan-nonfree] (ADR 0043) is never copied: Codeberg takes free
