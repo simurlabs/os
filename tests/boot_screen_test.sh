@@ -253,6 +253,41 @@ check "the installed system's console black is Zafaran night (steps.rs QUIET)" \
     grep -q "^pub const QUIET: &str = \".* $night\";" "$ROOT/crates/simurvan-install-core/src/steps.rs"
 check "console-night paints Zafaran night" \
     test "$(bash "$ROOT/system/usr/share/simurvan/bin/console-night" --pixel)" = 241d1a0a
+# Audit UI-15: console-night paints only a DRM driver's own framebuffer
+# (its fbdev emulation, off the screen while Plymouth draws through DRM).
+# Without a DRM driver (efifb, vesafb, plymouth.use-simpledrm=0) Plymouth
+# draws through its frame-buffer renderer into /dev/fb0 itself: that
+# buffer is the screen, holds the bird, and is never the all-zero one the
+# paint is for; painting it would put the flat night over the bird before
+# the retained splash. Told apart as Plymouth tells them apart
+# (ply-device-manager.c, fb_device_has_drm_device): a DRM framebuffer's
+# device has a DRM card.
+cn=$tmp/cn
+cn_paint() { # cn_paint drm|firmware|none: console-night on a stand-in fb0
+    rm -rf -- "$cn"
+    mkdir -p "$cn/sys/class/graphics/fb0" "$cn/devices/pci0000:00/0000:00:02.0" "$cn/devices/platform/efi-framebuffer.0"
+    printf '32\n' >"$cn/sys/class/graphics/fb0/bits_per_pixel"
+    printf '640,400\n' >"$cn/sys/class/graphics/fb0/virtual_size"
+    printf '2560\n' >"$cn/sys/class/graphics/fb0/stride"
+    case $1 in
+        drm)
+            mkdir -p "$cn/devices/pci0000:00/0000:00:02.0/drm/card0" "$cn/devices/pci0000:00/0000:00:02.0/drm/renderD128"
+            ln -s "$cn/devices/pci0000:00/0000:00:02.0" "$cn/sys/class/graphics/fb0/device"
+            ;;
+        firmware) ln -s "$cn/devices/platform/efi-framebuffer.0" "$cn/sys/class/graphics/fb0/device" ;;
+    esac
+    printf 'bird' >"$cn/fb0"
+    SIMURVAN_SYS=$cn/sys SIMURVAN_FB=$cn/fb0 bash "$ROOT/system/usr/share/simurvan/bin/console-night"
+}
+cn_paint drm
+# shellcheck disable=SC2016 # expanded by bash -c, not here
+check "UI-15: a DRM driver's framebuffer is painted the night, whole" \
+    bash -c 'test "$(stat -c %s "$1")" = $((2560 * 400)) && test "$(head -c 4 "$1" | od -An -tx1 | tr -d " \n")" = 241d1a0a' _ "$cn/fb0"
+cn_paint firmware
+check "UI-15: the firmware's framebuffer (efifb, vesafb: Plymouth's own screen) is left as Plymouth drew it" \
+    test "$(cat "$cn/fb0")" = bird
+cn_paint none
+check "UI-15: a framebuffer with no device is left alone" test "$(cat "$cn/fb0")" = bird
 check "the greeter rises out of Zafaran night" \
     grep -q 'background_color = "rgb(1a1d24)"' "$ROOT/system/usr/share/simurvan/greeter/hyprland.lua"
 
