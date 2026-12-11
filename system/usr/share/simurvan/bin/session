@@ -17,6 +17,22 @@
 SYS=${SIMURVAN_SYS:-/sys}
 LIB=${SIMURVAN_GREETER_LIB:-/var/lib/simurvan/greeter}
 CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
+SETUP_USER=${SIMURVAN_SETUP_USER_CMD:-/usr/share/simurvan/bin/setup-user}
+
+# ADR 0093: a person this machine has not set up yet (added after the
+# install, `useradd -m`) is set up now, as the installer set up its own
+# (bin/setup-user), before the theme and Hyprland: without their entry
+# file (~/.config/hypr/hyprland.lua) Hyprland starts with a config of its
+# own, not the desktop. Only while that file is missing; bounded; said in
+# the journal (journalctl -t simurvan-setup-user), never on the console. A
+# failure never stops the login.
+if [[ ! -e ${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua ]]; then
+    if command -v systemd-cat >/dev/null; then
+        timeout 20 "$SETUP_USER" 2>&1 | systemd-cat -t simurvan-setup-user
+    else
+        timeout 20 "$SETUP_USER" >/dev/null 2>&1
+    fi
+fi
 
 # ADR 0080: the theme, applied again before the desktop starts, only to the
 # generated theme files whose text changed (simurvan theme apply), while

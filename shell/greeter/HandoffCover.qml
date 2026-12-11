@@ -45,7 +45,10 @@ Scope {
     id: root
 
     readonly property int motion: Theme.motion
-    readonly property string runDir: Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"
+    // Never /tmp, where any local user could make the mark (audit UI-10):
+    // with no runtime directory the handoff counts as done (no cover), as
+    // look.lua counts it.
+    readonly property string runDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
     readonly property bool handoff: Quickshell.env("SIMURVAN_HANDOFF") === "1"
     readonly property real enterAt: parseFloat(Quickshell.env("SIMURVAN_ENTER_AT") || "0") || 0
     // ADR 0079: where the login screen left its pictures of this cover, and
@@ -55,10 +58,10 @@ Scope {
     property string coverWay: "drawn"
 
     // Read before any window exists, as shell.qml reads its test switch.
-    property bool done: false
+    property bool done: root.runDir === ""
     FileView {
         id: doneFile
-        path: root.runDir + "/simurvan-handoff-done"
+        path: root.runDir !== "" ? root.runDir + "/simurvan-handoff-done" : ""
         blockLoading: true
         printErrors: false
         onLoaded: root.done = true
@@ -134,7 +137,8 @@ Scope {
         speedLog.command = ["systemd-cat", "-t", "simurvan-handoff", "--", "echo",
             "SIMURVAN-HANDOFF enter-to-desktop=" + total + " steps=" + steps.join(",") + " limit=" + (root.complete ? "no" : "yes") + " first=" + first + " cover=" + root.coverWay];
         speedLog.running = true;
-        doneMark.running = true;
+        if (root.runDir !== "")
+            doneMark.running = true;
         root.phase = "gone";
     }
     Process { id: speedLog }
