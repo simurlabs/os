@@ -72,33 +72,48 @@ step_packages() {
 # snapper for / in the layout `simurvan update` and `rollback` need: the
 # snapshots in the separate subvolume @snapshots, mounted at /.snapshots by
 # name (Arch wiki, Snapper: "Configuration of snapper and mount point").
+# Each part is made only when it is missing, so a run cut off anywhere
+# resumes (audit SH-11); the step is done only when /.snapshots is
+# @snapshots, never because snapper's config exists.
 step_snapper_config() {
-    if ask_sudo snapper -c root list; then
-        log_dim "snapper root config already exists"
-        if [[ $(findmnt -no FSROOT /.snapshots 2>/dev/null) != /@snapshots ]]; then
-            log_warn "/.snapshots is not the subvolume @snapshots: simurvan update and rollback will refuse to run (see simurvan doctor)"
-        fi
-        return 0
-    fi
     if [[ $(findmnt -no FSROOT / 2>/dev/null) != /@ ]]; then
         log_err "/ is not the btrfs subvolume @; rollback needs the @ layout (install from the simurvan ISO)"
         return 1
     fi
-    local dev uuid top
+    local dev uuid top made=0
     dev=$(findmnt -nvo SOURCE /)
     uuid=$(findmnt -no UUID /)
-    run sudo snapper -c root create-config /
-    # create-config made a nested .snapshots inside @; snapshots must live
-    # outside @ so replacing @ keeps them.
-    run sudo btrfs subvolume delete /.snapshots
-    top=$(scratch_dir)
-    run sudo mount -t btrfs -o subvolid=5 -- "$dev" "$top"
-    if [[ ! -d $top/@snapshots ]]; then
-        run sudo btrfs subvolume create "$top/@snapshots"
+    if ask_sudo snapper -c root list; then
+        log_dim "snapper root config already exists"
+    else
+        run sudo snapper -c root create-config /
+        made=1
     fi
-    run sudo umount -- "$top"
-    run rmdir -- "$top"
-    run sudo install -d -m 750 /.snapshots
+    if [[ $(findmnt -no FSROOT /.snapshots 2>/dev/null) != /@snapshots ]]; then
+        if mountpoint -q /.snapshots; then
+            log_err "/.snapshots is another file system or subvolume, not @snapshots; unmount it and run the installer again"
+            return 1
+        fi
+        # create-config makes a nested .snapshots inside @; snapshots must
+        # live outside @ so replacing @ keeps them. Deleted only while it
+        # is empty: snapshots already taken there are never thrown away.
+        if ((made)) || nested_snapshots_subvolume; then
+            # shellcheck disable=SC2016 # expanded by root's sh, not here
+            if ((!made)) && ! ask_sudo sh -c '[ -z "$(ls -A /.snapshots)" ]'; then
+                log_err "/.snapshots is a subvolume inside @ that holds snapshots, which a rollback would destroy; move them into @snapshots (Arch wiki, Snapper) and run the installer again"
+                return 1
+            fi
+            run sudo btrfs subvolume delete /.snapshots
+        fi
+        top=$(scratch_dir)
+        run sudo mount -t btrfs -o subvolid=5 -- "$dev" "$top"
+        if [[ ! -d $top/@snapshots ]]; then
+            run sudo btrfs subvolume create "$top/@snapshots"
+        fi
+        run sudo umount -- "$top"
+        run rmdir -- "$top"
+        run sudo install -d -m 750 /.snapshots
+    fi
     # Mounted first, by the very line fstab gets: a line for a subvolume
     # that cannot be mounted would stop the next boot in emergency mode
     # (audit SH-H2).
@@ -106,12 +121,24 @@ step_snapper_config() {
     if ! mountpoint -q /.snapshots; then
         run sudo mount -t btrfs -o "$opts" -- "UUID=$uuid" /.snapshots
     fi
-    if ! grep -qE '[[:space:]]/\.snapshots[[:space:]]' /etc/fstab; then
+    if ((!DRY_RUN)) && [[ $(findmnt -no FSROOT /.snapshots 2>/dev/null) != /@snapshots ]]; then
+        log_err "/.snapshots is not the subvolume @snapshots after mounting it"
+        return 1
+    fi
+    if ! grep -qE '[[:space:]]/\.snapshots[[:space:]]' "$SIMURVAN_ROOT/etc/fstab"; then
         append_fstab "UUID=$uuid	/.snapshots	btrfs	$opts	0 0"
     fi
     run sudo chmod 750 /.snapshots
     # Mount by name only: a restored @ is a new subvolume with a new id.
     run sudo sed -i -E '/[[:space:]]btrfs[[:space:]]/ { s/,subvolid=[0-9]+//g; s/subvolid=[0-9]+,//g }' /etc/fstab
+}
+
+# nested_snapshots_subvolume: whether /.snapshots is a subvolume of its own
+# inside @ (snapper's create-config makes one), not a mount: "a directory
+# representing a subvolume has always inode number 256" (btrfs docs,
+# Subvolumes, "Inode numbers"); a plain directory never has it.
+nested_snapshots_subvolume() {
+    ! mountpoint -q /.snapshots && [[ $(stat -c %i /.snapshots 2>/dev/null) == 256 ]]
 }
 
 append_fstab() {

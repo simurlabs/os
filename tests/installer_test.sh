@@ -164,7 +164,7 @@ echo "$*" >>"$STUB_LOG"
 case "$1 $*" in
     "snapper "*list*) exit 1 ;;
     "mount "*subvolid=5*) [[ -n ${STUB_TOP_OK:-} ]] || exit 32 ;;
-    "mount "*) [[ -n ${STUB_MOUNT_OK:-} ]] || exit 32 ;;
+    "mount "*) [[ -n ${STUB_MOUNT_OK:-} ]] || exit 32; touch "$STUB_LOG.mounted" ;;
     "tee "*) cat >>"$STUB_FSTAB" ;;
 esac
 exit 0
@@ -172,16 +172,19 @@ S
 cat >"$stubs/findmnt" <<'S'
 #!/usr/bin/env bash
 case "$*" in
-    *FSROOT*/.snapshots*) echo "" ;;
+    *FSROOT*/.snapshots*) [[ -e $STUB_LOG.mounted ]] && echo /@snapshots ;;
     *FSROOT*) echo /@ ;;
     *SOURCE*) echo /dev/vda2 ;;
     *UUID*) echo 1234-abcd ;;
 esac
 S
-printf '#!/bin/sh\nexit 1\n' >"$stubs/mountpoint"
+cat >"$stubs/mountpoint" <<'S'
+#!/usr/bin/env bash
+[[ -e $STUB_LOG.mounted ]]
+S
 chmod +x "$stubs"/*
 snapper_step() {
-    rm -f -- "$TMP/fstab" "$TMP/sudo.log"
+    rm -f -- "$TMP/fstab" "$TMP/sudo.log" "$TMP/sudo.log.mounted"
     sed -i '/^snapper-config$/d' "$SIMURVAN_STATE_FILE" 2>/dev/null
     PATH="$stubs:$PATH" STUB_LOG="$TMP/sudo.log" STUB_FSTAB="$TMP/fstab" STUB_MOUNT_OK=${1:-} \
         STUB_TOP_OK=${2:-} run_step snapper-config step_snapper_config "snapper"
@@ -195,6 +198,105 @@ expect 0 "SH-H2: snapper: everything works: the step is done" snapper_step 1 1
 expect 0 "SH-H2: ... mounted by the line fstab gets" grep -qx 'mount -t btrfs -o rw,noatime,subvol=/@snapshots -- UUID=1234-abcd /.snapshots' "$TMP/sudo.log"
 expect 0 "SH-H2: ... and fstab has it, once" test "$(grep -c '/.snapshots' "$TMP/fstab")" = 1
 expect 0 "SH-H2: ... recorded as done" step_is_done snapper-config
+
+# SH-11: a re-run resumes the snapper step wherever the last run stopped.
+# The config alone is not "done": the step makes each part only when it is
+# missing (the config, the nested .snapshots snapper makes gone, @snapshots,
+# its mount, its fstab line) and is done only when /.snapshots is the
+# subvolume @snapshots. A stand-in machine in $SNAP: files say which parts
+# exist (config, nested, held, mounted, other) and what fails (mount-fails;
+# mount-lies: mount says yes and nothing is mounted).
+snap=$TMP/snap
+mkdir -p "$snap/bin"
+cat >"$snap/bin/sudo" <<'S'
+#!/usr/bin/env bash
+echo "$*" >>"$SNAP/sudo.log"
+case "$1 $*" in
+    "snapper "*" list"*) [[ -e $SNAP/config ]]; exit ;;
+    "snapper "*create-config*) touch "$SNAP/config" "$SNAP/nested" ;;
+    "btrfs "*"subvolume delete /.snapshots"*) rm -f -- "$SNAP/nested" ;;
+    "sh "*) [[ ! -e $SNAP/held ]]; exit ;;
+    "mount "*subvolid=5*) ;;
+    "mount "*subvol=/@snapshots*) [[ ! -e $SNAP/mount-fails ]] || exit 32; [[ -e $SNAP/mount-lies ]] || touch "$SNAP/mounted" ;;
+    "tee "*) cat >>"$SNAP/fstab" ;;
+esac
+exit 0
+S
+cat >"$snap/bin/findmnt" <<'S'
+#!/usr/bin/env bash
+case "$*" in
+    *FSROOT*/.snapshots*)
+        if [[ -e $SNAP/other ]]; then echo /@other
+        elif [[ -e $SNAP/mounted ]]; then echo /@snapshots
+        else exit 1; fi ;;
+    *FSROOT*) echo /@ ;;
+    *SOURCE*) echo /dev/vda2 ;;
+    *UUID*) echo 1234-abcd ;;
+esac
+S
+cat >"$snap/bin/mountpoint" <<'S'
+#!/usr/bin/env bash
+[[ -e $SNAP/mounted || -e $SNAP/other ]]
+S
+cat >"$snap/bin/stat" <<'S'
+#!/usr/bin/env bash
+# stat -c %i /.snapshots: 256 is the root of a subvolume on btrfs.
+[[ ${!#} == /.snapshots ]] || exec /usr/bin/stat "$@"
+if [[ -e $SNAP/nested ]]; then echo 256; elif [[ -e $SNAP/dir ]]; then echo 4242; else exit 1; fi
+S
+chmod +x "$snap/bin"/*
+# snap_machine PARTS...: a fresh stand-in machine with these parts.
+snap_machine() {
+    rm -f -- "$snap"/{config,nested,held,mounted,other,mount-fails,mount-lies,dir,fstab,sudo.log} "$SIMURVAN_ROOT/etc/fstab"
+    local p
+    for p; do touch "$snap/$p"; done
+    sed -i '/^snapper-config$/d' "$SIMURVAN_STATE_FILE" 2>/dev/null
+    return 0
+}
+snap_step() {
+    PATH="$snap/bin:$PATH" SNAP=$snap run_step snapper-config step_snapper_config "snapper"
+}
+asked() { grep -qF -- "$1" "$snap/sudo.log"; }
+fstab_lines() { grep -c '/.snapshots' "$snap/fstab" 2>/dev/null || true; }
+
+# The first run made the config and @snapshots, then the mount failed:
+# before, the re-run saw the config, warned and recorded the step as done.
+snap_machine config dir mount-fails
+expect 1 "SH-11: re-run, the config exists but /.snapshots does not mount: the step fails" snap_step
+expect 1 "SH-11: ... is not recorded as done" step_is_done snapper-config
+expect 0 "SH-11: ... it tried the mount" asked 'mount -t btrfs -o rw,noatime,subvol=/@snapshots -- UUID=1234-abcd /.snapshots'
+expect 1 "SH-11: ... fstab gets no line for a subvolume that did not mount" test -s "$snap/fstab"
+snap_machine config dir
+expect 0 "SH-11: re-run, the config exists, @snapshots not mounted: the step finishes it" snap_step
+expect 0 "SH-11: ... mounts it" test -e "$snap/mounted"
+expect 0 "SH-11: ... adds its fstab line" test "$(fstab_lines)" = 1
+expect 1 "SH-11: ... and makes no second config" asked 'create-config'
+expect 0 "SH-11: ... recorded as done" step_is_done snapper-config
+snap_machine config dir mount-lies
+expect 1 "SH-11: the mount says it worked but /.snapshots is not @snapshots: the step fails" snap_step
+expect 1 "SH-11: ... and fstab gets no line" test -s "$snap/fstab"
+# Stopped right after create-config: the nested .snapshots is still in @.
+snap_machine config nested
+expect 0 "SH-11: re-run after create-config alone: the step finishes" snap_step
+expect 0 "SH-11: ... deletes the empty nested .snapshots snapper made" asked 'btrfs subvolume delete /.snapshots'
+expect 0 "SH-11: ... and mounts @snapshots there" test -e "$snap/mounted"
+# Everything is in place: nothing is made again.
+snap_machine config mounted
+printf 'UUID=1234-abcd\t/.snapshots\tbtrfs\trw,noatime,subvol=/@snapshots\t0 0\n' >"$SIMURVAN_ROOT/etc/fstab"
+expect 0 "SH-11: all in place: the step is done" snap_step
+expect 1 "SH-11: ... with no new config" asked 'create-config'
+expect 1 "SH-11: ... no delete" asked 'subvolume delete'
+expect 1 "SH-11: ... no mount" asked 'mount '
+expect 1 "SH-11: ... and fstab, which has the line, gets no second one" asked 'tee '
+# Snapshots taken in a nested .snapshots inside @ (a config made by hand):
+# never deleted; the step fails and says why.
+snap_machine config nested held
+expect 1 "SH-11: a nested .snapshots that holds snapshots: the step fails" snap_step
+expect 1 "SH-11: ... and deletes nothing" asked 'subvolume delete'
+# Something else is mounted at /.snapshots: never mounted over.
+snap_machine config other
+expect 1 "SH-11: another subvolume at /.snapshots: the step fails" snap_step
+expect 1 "SH-11: ... and mounts nothing over it" asked 'mount '
 
 # SH-L3: `install.sh --dry-run` shows every command each step would run,
 # changes nothing, records nothing, and never asks for a password: sudo
