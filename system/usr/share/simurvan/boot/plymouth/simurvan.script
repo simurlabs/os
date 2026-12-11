@@ -4,9 +4,10 @@
 # crosses it, motes of light drift up from it, its halo breathes. Nothing
 # else is drawn: no name, no bar, no text. The passphrase of an encrypted
 # disk (ADR 0024, 0034) is asked under it, in the login screen's field
-# (ADR 0072), its wing that does not count (ADR 0081, 0083). Every image is
-# drawn by
-# packaging/art/make-boot-art.py, so no font is needed in the initramfs.
+# (ADR 0072), its wing that does not count (ADR 0081, 0083), with the
+# login screen's "Caps Lock" under it while Caps Lock is on (ADR 0091).
+# Every image is drawn by packaging/art/make-boot-art.py, the words too, so
+# no font is needed in the initramfs.
 #
 # The bird is not a progress bar. Plymouth's progress has no history on a
 # live ISO and stalls near a quarter (ply-progress.c, DEFAULT_BOOT_DURATION
@@ -293,6 +294,7 @@ fun refresh_callback() {
         t = Math.Min(Math.Max(t, local.c), local.c + 0.05);
     }
     fit();
+    caps_hint();
     local.r = risen_at(t);
     rise(local.r);
     if (local.r >= 1) {
@@ -327,6 +329,7 @@ fun quit_callback() {
         mote[i].sprite.SetOpacity(0);
     }
     halo.SetOpacity(0.75);
+    hint_show(0);
 }
 Plymouth.SetQuitFunction(quit_callback);
 
@@ -340,7 +343,7 @@ Plymouth.SetQuitFunction(quit_callback);
 # which feathers are lit, and sends the bird's glint (ADR 0072). A wrong
 # passphrase: the feathers it lit stay, still and ember, over the wing at
 # rest, the line ember, the field empty, until the next key. No box, no
-# lock, no word.
+# lock, no word but Caps Lock's, only while it is on (ADR 0091).
 WING = 13;
 WING_LIT = 7;
 WING_STRIDE = 5;
@@ -370,6 +373,58 @@ WING_W[17] = 762; WING_BASE[17] = 84; WING_FILE[17] = "wing-734.png";
 WING_W[18] = 847; WING_BASE[18] = 93; WING_FILE[18] = "wing-816.png";
 WING_W[19] = 1017; WING_BASE[19] = 113; WING_FILE[19] = "wing-979.png";
 WING_N = 20;
+
+# The Caps Lock hint (ADR 0091): the login screen's (ADR 0081 decision 6),
+# in its words, place and light: "Caps Lock" under the hairline in gilt at
+# HINT_OPACITY, only while a passphrase is asked and Caps Lock is on, still
+# (the login screen's with motion reduced). Nothing in the field moves or
+# changes for it. make-boot-art.py draws the words (hint_words) at each size
+# the bird's ladder gives them, for the login screen at scale HINT_K[i] (the
+# one whose logical pixel is the hairline's thickness): a text box
+# HINT_W[i] wide whose ink, the image, stands HINT_DX[i], HINT_DY[i] from
+# the box's top left corner.
+HINT_OPACITY = 0.85;
+HINT_PX[0] = 10; HINT_K[0] = 1; HINT_W[0] = 58.986328125; HINT_DX[0] = 0; HINT_DY[0] = 2; HINT_FILE[0] = "caps-10.png";
+HINT_PX[1] = 11; HINT_K[1] = 1; HINT_W[1] = 63.98828125; HINT_DX[1] = 0; HINT_DY[1] = 2; HINT_FILE[1] = "caps-11.png";
+HINT_PX[2] = 12; HINT_K[2] = 1; HINT_W[2] = 68.982421875; HINT_DX[2] = 0; HINT_DY[2] = 3; HINT_FILE[2] = "caps-12.png";
+HINT_PX[3] = 13; HINT_K[3] = 1; HINT_W[3] = 73.984375; HINT_DX[3] = 0; HINT_DY[3] = 3; HINT_FILE[3] = "caps-13.png";
+HINT_PX[4] = 15; HINT_K[4] = 1; HINT_W[4] = 83.982421875; HINT_DX[4] = 0; HINT_DY[4] = 4; HINT_FILE[4] = "caps-15.png";
+HINT_PX[5] = 16; HINT_K[5] = 1; HINT_W[5] = 88.9765625; HINT_DX[5] = 0; HINT_DY[5] = 4; HINT_FILE[5] = "caps-16.png";
+HINT_PX[6] = 18; HINT_K[6] = 1; HINT_W[6] = 98.974609375; HINT_DX[6] = 1; HINT_DY[6] = 3; HINT_FILE[6] = "caps-18.png";
+HINT_PX[7] = 20; HINT_K[7] = 1; HINT_W[7] = 108.970703125; HINT_DX[7] = 1; HINT_DY[7] = 4; HINT_FILE[7] = "caps-20.png";
+HINT_PX[8] = 22; HINT_K[8] = 2; HINT_W[8] = 127.96875; HINT_DX[8] = 1; HINT_DY[8] = 4; HINT_FILE[8] = "caps-22.png";
+HINT_PX[9] = 26; HINT_K[9] = 2; HINT_W[9] = 147.962890625; HINT_DX[9] = 1; HINT_DY[9] = 5; HINT_FILE[9] = "caps-26.png";
+HINT_PX[10] = 30; HINT_K[10] = 2; HINT_W[10] = 167.95703125; HINT_DX[10] = 1; HINT_DY[10] = 6; HINT_FILE[10] = "caps-30.png";
+HINT_PX[11] = 36; HINT_K[11] = 3; HINT_W[11] = 206.947265625; HINT_DX[11] = 2; HINT_DY[11] = 8; HINT_FILE[11] = "caps-36.png";
+HINT_N = 12;
+
+hint = Sprite();
+hint.SetOpacity(0);
+hint_on = 0;
+# Plymouth.GetCapslockState asks the keyboard Plymouth had when this script
+# started, which goes when its screen's renderer goes (a graphics driver
+# taking the screen from the firmware's framebuffer). The script is told of
+# every screen added or removed, before that keyboard is freed: once a screen
+# has gone, Caps Lock is never asked again, and the hint is not shown.
+fun count_screens() {
+    local.n = 0;
+    while (Window.GetWidth(local.n)) {
+        local.n = local.n + 1;
+    }
+    return local.n;
+}
+screens = count_screens();
+caps_known = 1;
+
+fun hotplug_callback() {
+    local.n = count_screens();
+    if (local.n < screens) {
+        caps_known = 0;
+        hint_show(0);
+    }
+    screens = local.n;
+}
+Plymouth.SetDisplayHotplugFunction(hotplug_callback);
 
 line_source = Image("line.png");
 line_ember_source = Image("line-ember.png");
@@ -439,6 +494,43 @@ fun field_layout() {
     ember_rest_image = line_ember_source.Scale(line_rest, local.thick);
     ember_open_image = line_ember_source.Scale(line_open, local.thick);
     line_y = screen_y + local.ly;
+    # The hint, laid out as the login screen lays it out at the scale whose
+    # logical pixel is the line's thickness, under this screen's own line.
+    local.k = local.thick;
+    local.ls = Math.Min(screen_h / local.k * 0.34 / 719, screen_w / local.k * 0.5 / 747);
+    local.lw = Math.Int(Math.Max(1, 747 * local.ls));
+    local.px = local.k * Math.Max(10, round(Math.Int(Math.Max(12, local.lw * 0.06)) * 0.6));
+    local.drop = local.k * Math.Max(3, round(Math.Int(local.lw * 0.05) * 0.3));
+    # The words drawn at this size and scale, else the next larger brought
+    # down (the largest, past the ladder).
+    local.hp = -1;
+    for (i = 0; i < HINT_N; i++) {
+        if (local.hp < 0 && HINT_PX[i] == local.px && HINT_K[i] == local.k) {
+            local.hp = i;
+        }
+    }
+    local.words_exact = local.hp >= 0;
+    if (!local.words_exact) {
+        local.hp = HINT_N - 1;
+        for (i = HINT_N - 1; i >= 0; i--) {
+            if (HINT_PX[i] >= local.px) {
+                local.hp = i;
+            }
+        }
+    }
+    local.words = Image(HINT_FILE[local.hp]);
+    local.iw = HINT_W[local.hp];
+    local.dx = HINT_DX[local.hp];
+    local.dy = HINT_DY[local.hp];
+    if (!local.words_exact) {
+        local.f = local.px / HINT_PX[local.hp];
+        local.words = local.words.Scale(round(local.words.GetWidth() * local.f), round(local.words.GetHeight() * local.f));
+        local.iw = local.iw * local.f;
+        local.dx = round(local.dx * local.f);
+        local.dy = round(local.dy * local.f);
+    }
+    hint.SetImage(local.words);
+    hint.SetPosition(screen_x + round(screen_w / 2 - local.iw / 2) + local.dx, line_y + local.drop + local.dy, 7);
     # The sheet drawn for this bird, or the next larger one brought down.
     local.pick = WING_N - 1;
     for (i = WING_N - 1; i >= 0; i--) {
@@ -516,11 +608,40 @@ fun field_draw() {
 }
 
 fun field_hide() {
+    hint_show(0);
     line.SetOpacity(0);
     line_ember.SetOpacity(0);
     for (i = 0; i < WING; i++) {
         plume[i].SetOpacity(0);
         ember[i].SetOpacity(0);
+    }
+}
+
+# The hint shown (1) or not (0), at once: it never fades.
+fun hint_show(on) {
+    hint_on = on;
+    if (on) {
+        hint.SetOpacity(HINT_OPACITY);
+    } else {
+        hint.SetOpacity(0);
+    }
+}
+
+# Caps Lock asked, only while a passphrase is asked and while the keyboard
+# Plymouth's script asks is still there (hotplug_callback); the hint follows
+# it. Plymouth says nothing when Caps Lock turns (its key types nothing), so
+# this runs at each key and at each frame of the ask.
+fun caps_hint() {
+    local.on = 0;
+    if (asking) {
+        if (caps_known) {
+            if (Plymouth.GetCapslockState()) {
+                local.on = 1;
+            }
+        }
+    }
+    if (local.on != hint_on) {
+        hint_show(local.on);
     }
 }
 
@@ -553,6 +674,7 @@ fun password_callback(prompt, count) {
     }
     typed = count;
     field_draw();
+    caps_hint();
 }
 Plymouth.SetDisplayPasswordFunction(password_callback);
 

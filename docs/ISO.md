@@ -7,7 +7,7 @@ OS to a disk you choose. Alpha: use it in a virtual machine.
 
 ```sh
 sudo pacman -S --needed archiso btrfs-progs rust
-git clone https://github.com/simurlabs/os && cd os
+git clone --single-branch https://github.com/simurlabs/os && cd os
 sudo iso/build.sh            # about 15-30 min, needs ~6 GB free in /var/tmp
 ls out/                      # simurvan-YYYY.MM.DD-x86_64.iso and .sha256
 ```
@@ -462,7 +462,7 @@ kept as `/var/log/simurvan/install.jsonl` in the new system, and to the
 virtio-serial port `org.simurvan.install.0` when a VM offers one: the ISO
 end-to-end test decides on those events (`tests/e2e/check_events.py`). The ISO
 end-to-end test drives the interface to its last screen (screenshots in the
-`e2e/iso-<run>` branch, `shots/installer-*.png`), then installs unattended.
+run's `iso-e2e-screens` artifact, `installer-*.png`), then installs unattended.
 
 ## A disk with an old system still active
 

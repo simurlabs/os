@@ -12,6 +12,17 @@
 # names are deleted afterwards. GH_TOKEN needs Contents: write on
 # $REPO_GITHUB and nothing else.
 #
+# What is built on is the release's own database asset, read through the
+# API by its id: never the public download link, which can serve the
+# previous database for minutes after a publish, and never "no database"
+# because a download failed (audit SH-2). A database that cannot be read
+# stops the publish; so does a release that holds packages but no
+# database, and a database another publish replaced while this one was
+# building (its id and updated_at are checked again before anything is
+# uploaded), and the clean-up runs only while the database is still the
+# one this publish uploaded. Nothing is uploaded or removed in any of
+# these cases.
+#
 # A channel is a pacman repository, not a release of Simurvan: a release
 # this script creates is never marked "latest" (GitHub marks a new release
 # latest unless told otherwise), and one that exists is left as it is.
@@ -60,6 +71,15 @@ is_nonfree() { # is_nonfree FILE: named in NONFREE_PACKAGES, or a LicenseRef-* l
     lic=$( (bsdtar -xOf "$1" .PKGINFO 2>/dev/null || tar -xOf "$1" .PKGINFO 2>/dev/null) | sed -n 's/^license = //p' || true)
     grep -q '^LicenseRef-' <<<"$lic"
 }
+# A name an asset cannot have as it is (audit SH-19): GitHub stores a
+# file named with anything outside [A-Za-z0-9._-] (an epoch's ":", a "+"
+# in a version) under another name than the database gives, and pacman
+# then gets a 404. aarch64-snapshot.sh renames such files before the
+# database is made; here they are refused before anything is uploaded.
+for p in "$@"; do
+    [[ $(basename -- "$p") =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] ||
+        die "$(basename -- "$p"): GitHub renames a release asset with characters outside A-Z a-z 0-9 . _ - (an epoch's ':', a '+'), and pacman would not find it under the database's name; refusing it"
+done
 for p in "$@"; do
     if ((NONFREE_CHANNEL)); then
         [[ " $NONFREE_PACKAGES " == *" $(pkg_name "$p") "* ]] ||
@@ -97,7 +117,7 @@ rid=$(jq -r .id <<<"$release")
 all_assets() { # every asset of the release, all pages
     local page=1 batch out='[]'
     while :; do
-        batch=$(gh_api GET "$API/releases/$rid/assets?per_page=100&page=$page")
+        batch=$(gh_api GET "$API/releases/$rid/assets?per_page=100&page=$page" --retry 5 --retry-all-errors)
         [[ $(jq length <<<"$batch") -gt 0 ]] || break
         out=$(jq -s 'add' <(printf '%s' "$out") <(printf '%s' "$batch"))
         page=$((page + 1))
@@ -105,23 +125,69 @@ all_assets() { # every asset of the release, all pages
     printf '%s' "$out"
 }
 asset_id() { jq -r --arg n "$1" '.[] | select(.name == $n) | .id' <<<"$assets"; }
+# asset_stamp NAME: "ID UPDATED_AT STATE" of NAME in $assets, empty if absent
+asset_stamp() { jq -r --arg n "$1" '.[] | select(.name == $n) | "\(.id) \(.updated_at) \(.state)"' <<<"$assets"; }
+# gh_download ID FILE: an asset's bytes through the API (GitHub answers 302
+# to its storage; the token is not sent there). GitHub's release storage
+# answers 500 at times (aarch64-snapshot.sh), so every error is tried again.
+gh_download() {
+    curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" \
+        -H "Accept: application/octet-stream" -H "X-GitHub-Api-Version: 2022-11-28" \
+        -o "$2" "${API}/releases/assets/$1"
+}
 assets=$(all_assets)
-upload() { # upload FILE NAME
-    local id
+# A file that replaces an asset goes up under a staging name ("staged."
+# and its own name, the extension kept) and takes the asset's place only
+# once it is there: the old asset is deleted and the staged one renamed
+# (PATCH .../releases/assets/ID, GitHub's "update a release asset"). An
+# upload that fails leaves the channel as it was, never without the file
+# or with half of it (audit SH-8); a staged file an earlier publish left
+# behind is deleted first. The name is missing only between the delete
+# and the rename, two API calls, not for a whole upload.
+declare -A staged=()
+post() { # post FILE NAME: uploaded under NAME, its asset id printed
+    gh_api POST "$UPLOADS/releases/$rid/assets?name=$(jq -rn --arg n "$2" '$n | @uri')" \
+        -H "Content-Type: application/octet-stream" --data-binary "@$1" | jq -r .id
+}
+stage() { # stage FILE NAME: FILE uploaded, under NAME if there is none yet
+    local id old
     id=$(asset_id "$2")
-    if [[ -n $id ]]; then
-        # Package files are named by version, so one that is already there
-        # is the same file: replacing it would only open a window in which
-        # a client finds it missing. Databases are always replaced.
-        if [[ ${EXACT:-} == 1 || $CHANNEL == candidates ]] && [[ $2 != "$REPO_NAME".db* && $2 != "$REPO_NAME".files* ]]; then
-            say "kept $2 (already there)"
-            return 0
-        fi
-        gh_api DELETE "$API/releases/assets/$id" >/dev/null
+    if [[ -z $id ]]; then
+        uploaded_id=$(post "$1" "$2")
+        staged[$2]=''
+        return 0
     fi
-    gh_api POST "$UPLOADS/releases/$rid/assets?name=$2" \
-        -H "Content-Type: application/octet-stream" --data-binary "@$1" >/dev/null
-    say "uploaded $2"
+    # Package files are named by version, so one that is already there
+    # is the same file: replacing it would only open a window in which
+    # a client finds it missing. Databases are always replaced.
+    if [[ ${EXACT:-} == 1 || $CHANNEL == candidates ]] && [[ $2 != "$REPO_NAME".db* && $2 != "$REPO_NAME".files* ]]; then
+        say "kept $2 (already there)"
+        staged[$2]=kept
+        return 0
+    fi
+    old=$(asset_id "staged.$2")
+    [[ -z $old ]] || gh_api DELETE "$API/releases/assets/$old" >/dev/null
+    uploaded_id=$(post "$1" "staged.$2")
+    [[ $uploaded_id =~ ^[0-9]+$ ]] || die "no asset id for the upload of $2"
+    staged[$2]="$id $uploaded_id"
+}
+swap() { # swap NAME: a staged upload of NAME takes the old asset's place
+    local id new
+    if [[ -n ${staged[$1]} && ${staged[$1]} != kept ]]; then
+        read -r id new <<<"${staged[$1]}"
+        gh_api DELETE "$API/releases/assets/$id" >/dev/null
+        gh_api PATCH "$API/releases/assets/$new" --retry 5 --retry-all-errors \
+            -d "$(jq -n --arg n "$1" '{name: $n}')" >/dev/null ||
+            die "$1 is uploaded as staged.$1 (asset $new) but could not be renamed: rename it to $1 on the $CHANNEL release"
+    fi
+    unset 'staged[$1]'
+}
+upload() { # upload FILE NAME
+    local how
+    stage "$1" "$2"
+    how=${staged[$2]}
+    swap "$2"
+    [[ $how == kept ]] || say "uploaded $2"
 }
 
 # candidates (ADR 0013) is a store of exact files for promotion, not a
@@ -144,12 +210,24 @@ mkdir -p -- "$repo"
 # The current database, if the channel has one. EXACT=1 (promotion, ADR
 # 0013) starts from an empty database instead: the channel then serves
 # exactly the packages given, and the clean-up below removes the rest.
-[[ ${EXACT:-} == 1 ]] || for n in db files; do
-    for s in "" .sig; do
-        url=$REPO_URL/$CHANNEL/$REPO_NAME.$n$s
-        if curl -fsSL -o "$repo/$REPO_NAME.$n.tar.gz$s" "$url" 2>/dev/null; then :; else rm -f -- "$repo/$REPO_NAME.$n.tar.gz$s"; fi
-    done
-done
+db_stamp=''
+if [[ ${EXACT:-} != 1 ]]; then
+    db_stamp=$(asset_stamp "$REPO_NAME.db")
+    if [[ -n $db_stamp ]]; then
+        [[ $db_stamp == *" uploaded" ]] ||
+            die "the $CHANNEL release's $REPO_NAME.db is not a finished upload ($db_stamp); refusing to build on it"
+        for n in db files; do
+            for s in "" .sig; do
+                id=$(asset_id "$REPO_NAME.$n$s")
+                [[ -n $id ]] || continue
+                gh_download "$id" "$repo/$REPO_NAME.$n.tar.gz$s" ||
+                    die "cannot download $REPO_NAME.$n$s (asset $id) of the $CHANNEL release; refusing to build without the published database"
+            done
+        done
+    elif [[ $(jq length <<<"$assets") -gt 0 ]]; then
+        die "the $CHANNEL release holds $(jq length <<<"$assets") files but no $REPO_NAME.db (a publish stopped half-way?); refusing to build a database of only these packages, which would drop every other one"
+    fi
+fi
 if [[ -f $repo/$REPO_NAME.db.tar.gz ]]; then
     gpg --batch --verify "$repo/$REPO_NAME.db.tar.gz.sig" "$repo/$REPO_NAME.db.tar.gz" 2>/dev/null ||
         die "the published $CHANNEL database does not match its signature; refusing to build on it"
@@ -197,20 +275,35 @@ if (($# == 0 && retired == 0)); then
 fi
 (($# == 0)) || "$HERE/make-repo.sh" "$repo" "$@" >/dev/null
 
+# The database built on must still be the published one.
 assets=$(all_assets)
+if [[ ${EXACT:-} != 1 && $(asset_stamp "$REPO_NAME.db") != "$db_stamp" ]]; then
+    die "the $CHANNEL database changed while this publish was building on it (was ${db_stamp:-none}, now $(asset_stamp "$REPO_NAME.db" | sed 's/^$/none/')); nothing uploaded: publish again"
+fi
 for p in "$@"; do
     b=$(basename -- "$p")
     upload "$repo/$b" "$b"
     upload "$repo/$b.sig" "$b.sig"
 done
+# Each database and its signature are both uploaded before either takes
+# its place, so a client finds the new database next to the old signature
+# only for the few API calls between their swaps.
 for n in db files; do
-    upload "$repo/$REPO_NAME.$n.tar.gz" "$REPO_NAME.$n"
-    upload "$repo/$REPO_NAME.$n.tar.gz.sig" "$REPO_NAME.$n.sig"
+    stage "$repo/$REPO_NAME.$n.tar.gz" "$REPO_NAME.$n"
+    [[ $n != db ]] || our_db=$uploaded_id
+    stage "$repo/$REPO_NAME.$n.tar.gz.sig" "$REPO_NAME.$n.sig"
+    swap "$REPO_NAME.$n"
+    swap "$REPO_NAME.$n.sig"
+    say "uploaded $REPO_NAME.$n and $REPO_NAME.$n.sig"
 done
 
-# Remove package files the database no longer names.
+# Remove package files the database no longer names, while the database is
+# still the one just uploaded: a later publish's names files this one never
+# saw.
 keep=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print; print $0 ".sig" }')
 assets=$(all_assets)
+[[ $(asset_id "$REPO_NAME.db") == "$our_db" ]] ||
+    die "another publish replaced the $CHANNEL database after this one; removing nothing (it names the files it needs)"
 while IFS=$'\t' read -r id name; do
     [[ $name == "$REPO_NAME".db* || $name == "$REPO_NAME".files* ]] && continue
     grep -qxF -- "$name" <<<"$keep" && continue

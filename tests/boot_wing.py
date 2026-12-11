@@ -86,10 +86,12 @@ def gone():
 
 
 class Plymouth:
-    """Xvfb and plymouthd at one size, the theme from the repository."""
+    """Xvfb and plymouthd at one size, the theme from the repository;
+    `preload`, a library preloaded into plymouthd alone (tests/boot_caps.py)."""
 
-    def __init__(self, width, height, out):
+    def __init__(self, width, height, out, preload=None):
         self.w, self.h, self.out = width, height, out
+        self.preload = preload
         self.env = dict(os.environ, DISPLAY=DISPLAY)
         self.procs = []
         self.asks = []
@@ -114,8 +116,9 @@ class Plymouth:
             sys.exit(f"boot_wing: no X server of {self.w}x{self.h} on {DISPLAY}")
         cmdline = f"quiet splash plymouth.ignore-serial-consoles plymouth.splash={THEME}"
         log = open(self.out / f"plymouthd-{self.w}x{self.h}.log", "w")
+        preload = f"LD_PRELOAD='{self.preload}' " if self.preload else ""
         self.procs.append(subprocess.Popen(
-            ["script", "-qfc", "plymouthd --no-daemon --debug --tty=$(tty) --mode=boot "
+            ["script", "-qfc", f"{preload}plymouthd --no-daemon --debug --tty=$(tty) --mode=boot "
              f"--kernel-command-line='{cmdline}'", "/dev/null"],
             env=self.env, stdout=log, stderr=log, stdin=subprocess.DEVNULL))
         for _ in range(400):
