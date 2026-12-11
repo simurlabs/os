@@ -39,6 +39,9 @@ check "throwaway key" test -n "$KEY_FPR"
 
 sed -i -E 's/^[[:space:]]*NoExtract/#&/' /etc/pacman.conf
 pacman -S --needed --noconfirm snapper btrfs-progs pacman-contrib fakeroot >/dev/null
+# simurvan's version counts every commit (audit SH-17): a depth-1 checkout
+# (CI's) gets its whole history first.
+(cd "$ROOT" && bash packaging/fetch-history.sh) || { echo "FAIL the checkout's history (packaging/fetch-history.sh)"; exit 1; }
 "$ROOT/packaging/build-packages.sh" "$work/pkgs" >/dev/null || { echo "FAIL build"; exit 1; }
 repo=$work/repo
 # pacman downloads as its own unprivileged user (DownloadUser): the
