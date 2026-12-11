@@ -263,6 +263,11 @@ jobs:
       # slow change and none with motion reduced.
       - name: The login screen's light of the hour (qmltestrunner, three sizes)
         run: bash tests/login_light_test.sh
+      # ADR 0074, audit UI-14: the desktop's cover counts the island and
+      # the rail once their windows have swapped a frame, not when made
+      # (shell/components/FirstFrame.qml under qmltestrunner, offscreen).
+      - name: The island and the rail are counted once drawn (qmltestrunner)
+        run: bash tests/first_frame_test.sh
       # ADR 0083: the boot screen's passphrase field as Plymouth itself draws
       # it (the real script in plymouthd, its X11 renderer in Xvfb) at nine
       # sizes: the login screen's wing to the pixel, 7 of 13 lit for any
