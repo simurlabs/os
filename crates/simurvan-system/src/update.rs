@@ -134,6 +134,9 @@ pub enum Recovered {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recovery {
     pub action: Recovered,
+    /// A rollback that was cut off, finished or taken back first
+    /// ([`crate::rollback::recover`], ADR 0094).
+    pub rollback: Option<crate::rollback::Resumed>,
     /// The running kernel no longer matches the modules on disk (the
     /// machine booted the fallback kernel, or the undone update's): reboot.
     pub reboot: bool,
@@ -477,6 +480,12 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry) -> Result<(), Er
 /// Nothing in the way of an update: no unfinished one, no pacman running;
 /// kept modules an earlier update stopped short of putting back are back.
 fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    if crate::rollback::pending(m) {
+        return Err(Error::Busy(
+            "a rollback was cut off before it finished. Run `sudo simurvan update --recover` first"
+                .into(),
+        ));
+    }
     if let Some(j) = read_journal(m)?
         && !j.phase.is_finished()
     {
@@ -1090,6 +1099,9 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
         return Err(Error::NotRoot);
     }
     let _lock = lock(m)?;
+    // A rollback cut off first: it decides which root this is, and the
+    // update journal below is that root's (ADR 0094).
+    let rollback = crate::rollback::recover(m)?;
     let action = recover_journal(m)?;
     // Recovered (or nothing to recover): the normal entry is the default
     // again. The undo above already ran on the fallback kernel if the
@@ -1097,6 +1109,7 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
     fallback::disarm(m)?;
     Ok(Recovery {
         action,
+        rollback,
         reboot: modules_missing(m),
     })
 }
@@ -3503,6 +3516,7 @@ mod tests {
             recover(&m).ok(),
             Some(Recovery {
                 action: Recovered::Undone { pre: 60 },
+                rollback: None,
                 reboot: false
             })
         );

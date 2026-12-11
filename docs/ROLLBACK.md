@@ -97,6 +97,26 @@ a driver's kernel arguments that Simurvan added after N are taken out,
 and the ones N's records want are put back. Parameters you set yourself
 stay as they are.
 
+### When a rollback is cut off
+
+A power cut or a kill can stop a rollback anywhere, and the machine
+still boots. Before anything changes it writes a journal into
+`@snapshots` (`/.snapshots/.simurvan-rollback`, which the swap leaves in
+place) and makes the update fallback (the Limine slot, or the
+systemd-boot fallback entry) the boot default, so the files in `/boot`
+are never what starts while they are rewritten. The copy of N is made
+beside `@` (`@.rollback-<id>`), gets the fallback kernel's modules when
+it has none, and is swapped with `@` in one atomic step: there is never a
+moment without `@`. Only then do N's kernel files go into `/boot`, and
+one write of the boot default makes N's own kernel the one that starts.
+
+At the next boot `simurvan-update-recover.service` reads the journal: a
+rollback cut off after the swap is finished (snapshot N is your system),
+one cut off before it is taken back (your system is as it was; run the
+rollback again). `sudo simurvan update --recover` does the same by hand;
+`simurvan rollback` and `simurvan update` wait until it has. Design:
+[ADR 0094](adr/0094-a-rollback-cut-off-anywhere-still-boots.md).
+
 ## The layout it needs
 
 ```text
