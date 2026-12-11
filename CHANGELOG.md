@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (install speed program, S1 part 1: the block image; ADR 0087)
+- Every ISO build writes the new system as one btrfs image (`iso/root-image.sh`, called by `iso/make-image.sh`): the whole root laid out as the install mounts it (`@ @home @snapshots @log @pkg`, `/boot` left to the ESP), written by `mkfs.btrfs --rootdir --shrink` with its data compressed (zstd 15 for release, 3 for fast), label `simurvan`; checked (`btrfs check`, label, one subvolume each) and its size, uncompressed size, time and SHA-256 printed. A fast build writes it twice and stops if the two differ. It is not on the medium yet and no install changes.
+- The same every time from the same tree: its time is the newest package build date (`SOURCE_DATE_EPOCH`), its UUIDs are derived from the package set, btrfs-progs 7.3's deterministic mode walks the tree sorted, and `iso/reproducible/mkfs-seed.c` fixes the clock and the UUIDs mkfs.btrfs 7.3 still takes for the subvolumes it makes (it stops mkfs.btrfs without its seed or time).
+- `simurvan-installer --root-image-layout` and `--root-image-mkfs STAGE OUT PROFILE` (crate `root_image`): the layout and the whole mkfs.btrfs call, decided and unit-tested in Rust; step 4 labels its file system with the same constant.
+- The ISO builds (`iso-e2e.yml`, `iso.yml`) install btrfs-progs; `iso/build.sh` says so when it is missing.
+- Tests: `tests/root_image_test.sh` (Arch job: two trees made in opposite orders a second apart give one SHA-256, the image read back whole with `btrfs restore`, package files keep their time and the build's own take the image's, symlinks and extended attributes kept, another package set another UUID, the shim stops mkfs.btrfs without its seed or time, the check refuses a damaged image and another label); Rust unit tests for the time, the UUIDs, the levels, the call and the layout; `tests/adr_0087_test.sh`.
+
 ### Added (install speed program, ADR 0086)
 - ADR 0086: the install's measured baseline (70.4 s in a VM on the slowest CI class, 62 s of it in two steps) and the plan S0 to S5 to a 10 to 20 s install and a reproducible ISO. No record is claimed.
 - Test: `tests/adr_0086_test.sh` (baseline adds up, plan complete, indexed).

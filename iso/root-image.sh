@@ -1,0 +1,99 @@
+# shellcheck shell=bash
+# The new system as one block image (ADR 0087, S1 of ADR 0086): the root
+# file system an install will write to the disk as it is. Sourced by
+# iso/make-image.sh and tests/root_image_test.sh. Needs mkfs.btrfs and
+# btrfs from btrfs-progs 7.3 or later (SOURCE_DATE_EPOCH, DETERMINISTIC_SEED)
+# and a C compiler (CC, or cc).
+#
+# root_image_shim WORK
+#   compiles iso/reproducible/mkfs-seed.c to WORK/mkfs-seed.so and prints
+#   its path: the clock and the random UUIDs mkfs.btrfs 7.3 still takes
+#   for the subvolumes it makes, fixed for mkfs.btrfs alone.
+#
+# root_image_stage TREE STAGE INSTALLER ASIDE
+#   lays the built root TREE out in STAGE as the install's btrfs is laid
+#   out (INSTALLER --root-image-layout, crate::plan::SUBVOLUMES): TREE
+#   becomes STAGE/@; what is under each other subvolume's mount point
+#   moves to STAGE/<name>, and the mount point stays in @ as an empty
+#   directory with its owner and mode (0755 root for one TREE did not
+#   have, /.snapshots). /boot is the ESP's, not the image's: what is in it
+#   moves to ASIDE and /boot stays empty. Renames only: TREE is gone
+#   after, nothing is copied.
+#
+# root_image_build STAGE OUT INSTALLER PROFILE SHIM
+#   writes STAGE to the file OUT with mkfs.btrfs exactly as INSTALLER
+#   --root-image-mkfs says for PROFILE (release or fast, ADR 0037), SHIM
+#   preloaded into it and nothing else.
+#
+# root_image_check OUT INSTALLER
+#   the image is a whole btrfs (btrfs check), labelled as step 4 labels
+#   the one it makes, with one subvolume for each the install mounts.
+
+root_image_shim() {
+    local work=$1 here
+    here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || return 1
+    "${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror \
+        -o "$work/mkfs-seed.so" "$here/reproducible/mkfs-seed.c" || {
+        printf 'root-image: cannot build %s\n' "$here/reproducible/mkfs-seed.c" >&2
+        return 1
+    }
+    printf '%s\n' "$work/mkfs-seed.so"
+}
+
+root_image_stage() {
+    local tree=$1 stage=$2 installer=$3 aside=$4 sv at layout
+    [[ -d $tree/usr ]] || { printf 'root-image: no built root at "%s"\n' "$tree" >&2; return 1; }
+    [[ ! -e $stage ]] || { printf 'root-image: "%s" is already there\n' "$stage" >&2; return 1; }
+    layout=$("$installer" --root-image-layout) || return 1
+    [[ $(head -n1 <<<"$layout") == '@ /' ]] || { printf 'root-image: the layout does not start with @ /: %s\n' "$layout" >&2; return 1; }
+    mkdir -p -- "$stage" "$aside" || return 1
+    mv -T -- "$tree" "$stage/@" || return 1
+    while read -r sv at; do
+        [[ $at == / ]] && continue
+        [[ $sv == @* && $at == /* && $at != */../* ]] || { printf 'root-image: a strange subvolume line: %s %s\n' "$sv" "$at" >&2; return 1; }
+        if [[ -d $stage/@$at ]]; then
+            mv -T -- "$stage/@$at" "$stage/$sv" || return 1
+            install -d -- "$stage/@$at" || return 1
+            chmod --reference="$stage/$sv" -- "$stage/@$at" || return 1
+            chown --reference="$stage/$sv" -- "$stage/@$at" || return 1
+        else
+            install -d -m 0755 -- "$stage/$sv" "$stage/@$at" || return 1
+        fi
+    done <<<"$layout"
+    if [[ -d $stage/@/boot ]]; then
+        find "$stage/@/boot" -mindepth 1 -maxdepth 1 -exec mv -t "$aside" -- {} + || return 1
+    else
+        install -d -m 0755 -- "$stage/@/boot" || return 1
+    fi
+}
+
+root_image_build() {
+    local stage=$1 out=$2 installer=$3 profile=$4 shim=$5 kind value
+    local -a env=() args=()
+    [[ -f $shim ]] || { printf 'root-image: no %s\n' "$shim" >&2; return 1; }
+    while IFS=' ' read -r kind value; do
+        case $kind in
+            env) env+=("$value") ;;
+            arg) args+=("$value") ;;
+            *) printf 'root-image: the installer said "%s %s"\n' "$kind" "$value" >&2; return 1 ;;
+        esac
+    done < <("$installer" --root-image-mkfs "$stage" "$out" "$profile" || echo "fail")
+    ((${#env[@]} == 3 && ${#args[@]} > 10)) || { printf 'root-image: no mkfs.btrfs call for %s\n' "$stage" >&2; return 1; }
+    rm -f -- "$out" || return 1
+    : >"$out" || return 1
+    env "${env[@]}" LD_PRELOAD="$shim" mkfs.btrfs "${args[@]}"
+}
+
+root_image_check() {
+    local out=$1 installer=$2 sv at label refs
+    btrfs check --readonly -- "$out" >/dev/null 2>&1 || {
+        printf 'root-image: btrfs check finds %s damaged\n' "$out" >&2
+        return 1
+    }
+    label=$(btrfs inspect-internal dump-super -- "$out" | awk -F'\t+' '$1 == "label" {print $2}')
+    [[ $label == simurvan ]] || { printf 'root-image: %s is labelled "%s", not simurvan\n' "$out" "$label" >&2; return 1; }
+    refs=$(btrfs inspect-internal dump-tree -t root -- "$out" | sed -n 's/^[[:space:]]*root ref key dirid 256 sequence [0-9]* name \(.*\)$/\1/p' | LC_ALL=C sort)
+    while read -r sv at; do
+        grep -qxF -- "$sv" <<<"$refs" || { printf 'root-image: %s has no subvolume %s (for %s)\n' "$out" "$sv" "$at" >&2; return 1; }
+    done < <("$installer" --root-image-layout)
+}

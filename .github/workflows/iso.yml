@@ -36,7 +36,7 @@ jobs:
       - run: bash packaging/use-snapshot.sh
       # Through pacman-fetch (ADR 0019): a live mirror missing a signature
       # (openssl-3 on 2026-12-02) falls back to the archive.
-      - run: bash packaging/pacman-fetch.sh --needed archiso base-devel rust git file libarchive gnupg jq curl && pacman -S --noconfirm --needed archiso base-devel rust git file libarchive gnupg jq curl
+      - run: bash packaging/pacman-fetch.sh --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl && pacman -S --noconfirm --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl
       # A release (v* tag) is signed by the repository key (ADR 0025): the
       # medium manifest inside the ISO, and the ISO itself. A build by hand
       # uses a throwaway key for the medium and is never signed or released.

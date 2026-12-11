@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: shellcheck -x -P installer installer/install.sh installer/lib/*.sh
       - run: shellcheck -x -P tests tests/*.sh tests/e2e/*.sh tests/e2e/hardware/*.sh tests/limine/*.sh tests/ci/*.sh
-      - run: shellcheck iso/build.sh iso/make-image.sh iso/image-lib.sh iso/driver-cache.sh iso/compression.sh iso/limine-iso.sh iso/fetch-fonts.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/root/.automated_script.sh system/usr/share/simurvan/bin/*
+      - run: shellcheck iso/build.sh iso/make-image.sh iso/image-lib.sh iso/root-image.sh iso/driver-cache.sh iso/compression.sh iso/limine-iso.sh iso/fetch-fonts.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/root/.automated_script.sh system/usr/share/simurvan/bin/*
       - run: shellcheck -x -P packaging packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
       - run: bash tests/iso_test.sh
       - run: bash tests/installer_test.sh
@@ -160,6 +160,7 @@ jobs:
       - run: bash tests/iso_e2e_speed_test.sh
       - run: bash tests/install_timeline_test.sh
       - run: bash tests/adr_0086_test.sh
+      - run: bash tests/adr_0087_test.sh
       # The key a run by hand reuses an earlier ISO by (ISO E2E, job "ISO inputs").
       - run: bash tests/iso_inputs_test.sh
 
@@ -174,6 +175,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo test --all --locked
       - run: cargo build --locked -p simurvan-cli -p simurvan-installer
+      # ADR 0087: the block image of the new system, built the same twice
+      # from trees made in different orders, read back whole
+      # (btrfs-progs 7.3 or later; gcc for its mkfs-seed).
+      - run: pacman -S --noconfirm --needed btrfs-progs && bash tests/root_image_test.sh
       # The medium check (ADR 0025) on a real ISO made by xorriso as
       # mkarchiso makes it, read back as iso/build.sh does.
       - run: bash tests/medium_iso_test.sh
