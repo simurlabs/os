@@ -38,6 +38,9 @@ jobs:
       - run: cargo build --locked -p simurvan-installer
       - run: bash tests/ci/apt-install.sh btrfs-progs
       - run: sudo INSTALLER="$PWD/target/debug/simurvan-installer" bash tests/adr_0088_test.sh
+      # ADR 0090: a single image written, tuned, mounted, grown and its
+      # metadata made DUP as step 7 does (root, a loop device, btrfs).
+      - run: sudo INSTALLER="$PWD/target/debug/simurvan-installer" bash tests/adr_0090_test.sh
 
   msrv:
     name: Rust MSRV (1.89)
@@ -192,6 +195,9 @@ jobs:
       # from trees made in different orders, read back whole
       # (btrfs-progs 7.3 or later; gcc for its mkfs-seed).
       - run: pacman -S --noconfirm --needed btrfs-progs && bash tests/root_image_test.sh
+      # ADR 0090: the image single and compressed, measured and guarded,
+      # built with the real flags (btrfs-progs 7.3).
+      - run: bash tests/adr_0090_test.sh
       # ADR 0088 with Arch's btrfs-progs (7.3, the live system's): the
       # image written and tuned; its loop part runs in the Rust job (this
       # container has no loop device and says so).

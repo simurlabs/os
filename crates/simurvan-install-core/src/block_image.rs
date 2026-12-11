@@ -435,7 +435,12 @@ pub struct Command {
 ///   UUID, the superblock only (the image's stays in its metadata as
 ///   `metadata_uuid`); never `-U`, which rewrites every metadata block.
 /// * `after_mount`: `btrfs filesystem resize max MOUNT`: the file system
-///   grows to the whole partition.
+///   grows to the whole partition; then `btrfs balance start
+///   -mconvert=dup,soft MOUNT`: the image's metadata (and system) chunks
+///   are `single` (ADR 0090, [`crate::root_image::PROFILE`]) and become
+///   `DUP`, as step 4's own `mkfs.btrfs` makes them; `soft` leaves chunks
+///   that are `DUP` already. Only metadata is rewritten (about 1 KiB a
+///   file), never data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AfterWrite {
     pub before_mount: Vec<Command>,
@@ -451,17 +456,32 @@ pub fn after_write(device: &str, mnt: &str, new: &[u8; 16]) -> AfterWrite {
             program: "btrfstune",
             args: vec!["-M".into(), uuid_text(new), device.into()],
         }],
-        after_mount: vec![Command {
-            program: "btrfs",
-            args: vec![
-                "filesystem".into(),
-                "resize".into(),
-                "max".into(),
-                mnt.into(),
-            ],
-        }],
+        after_mount: vec![
+            Command {
+                program: "btrfs",
+                args: vec![
+                    "filesystem".into(),
+                    "resize".into(),
+                    "max".into(),
+                    mnt.into(),
+                ],
+            },
+            Command {
+                program: "btrfs",
+                args: vec![
+                    "balance".into(),
+                    "start".into(),
+                    METADATA_DUP.into(),
+                    mnt.into(),
+                ],
+            },
+        ],
     }
 }
+
+/// The balance filter that makes the copy's metadata `DUP` (system chunks
+/// follow metadata), only where it is not already.
+pub const METADATA_DUP: &str = "-mconvert=dup,soft";
 
 /// Whether `device`, after `btrfstune`, is the copy made its own: the same
 /// file system as the image (its metadata UUID is the image's), its own
@@ -779,15 +799,34 @@ mod tests {
         );
         assert_eq!(
             a.after_mount,
-            vec![Command {
-                program: "btrfs",
-                args: vec![
-                    "filesystem".into(),
-                    "resize".into(),
-                    "max".into(),
-                    "/mnt".into()
-                ],
-            }]
+            vec![
+                Command {
+                    program: "btrfs",
+                    args: vec![
+                        "filesystem".into(),
+                        "resize".into(),
+                        "max".into(),
+                        "/mnt".into()
+                    ],
+                },
+                // ADR 0090: the image's single metadata made DUP again,
+                // after the grow (room to write it), metadata only.
+                Command {
+                    program: "btrfs",
+                    args: vec![
+                        "balance".into(),
+                        "start".into(),
+                        "-mconvert=dup,soft".into(),
+                        "/mnt".into()
+                    ],
+                },
+            ]
+        );
+        assert!(
+            !a.after_mount
+                .iter()
+                .any(|c| c.args.iter().any(|x| x.starts_with("-d") || x == "-f")),
+            "no data rewritten, nothing forced"
         );
     }
 

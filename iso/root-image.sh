@@ -47,6 +47,26 @@
 #   prints how many bytes of the image btrfs uses (its superblock's
 #   bytes_used): the rest of the file is chunks mkfs.btrfs allocated and
 #   left empty (ADR 0089 measures it on every build).
+#
+# root_image_measure OUT
+#   prints one line, all in bytes: SIZE USED WRITTEN DATA METADATA SYSTEM
+#   DUP: the file's size, what btrfs uses of it (bytes_used), what of the
+#   file is written on the build's disk (its allocated blocks: the chunks
+#   mkfs.btrfs allocated and left empty are holes there, zeros on an ISO,
+#   ADR 0090), the bytes the data, metadata and system chunks take in it
+#   (DUP counted twice), and how many chunks are DUP.
+#
+# root_image_guard SIZE USED RAW DUP [SFS]
+#   fails loudly on a block image that regressed (ADR 0090), each in bytes
+#   but DUP (a count): any DUP chunk (the image is single, step 7 makes
+#   the installed metadata DUP); btrfs using more than 3/4 of RAW, the
+#   files' own size (the data was not compressed); an image over 3/2 of
+#   what btrfs uses plus 64 MiB, once it uses 512 MiB or more (mkfs.btrfs
+#   7.3 allocates a new chunk when its groups are 70 % full, so up to 10/7
+#   of what is used is expected, never more); and, given SFS (the live
+#   root's airootfs.sfs, the same compression profile), an image over 3
+#   times it. Prints why; returns 0 when none, 1 for a regression, 2 for a
+#   wrong call.
 
 root_image_shim() {
     local work=$1 here
@@ -163,4 +183,54 @@ root_image_used() {
     used=$(btrfs inspect-internal dump-super -- "$out" 2>/dev/null | awk '$1 == "bytes_used" && !n++ { print $2 }') || used=''
     [[ $used =~ ^[0-9]+$ ]] || { printf 'root-image: cannot read bytes_used of %s\n' "$out" >&2; return 1; }
     printf '%s\n' "$used"
+}
+
+root_image_measure() {
+    local out=$1 size used written chunks
+    size=$(stat -c %s -- "$out" 2>/dev/null) || size=''
+    used=$(root_image_used "$out") || return 1
+    written=$(du --block-size=1 -- "$out" 2>/dev/null | cut -f1) || written=''
+    # The chunk tree: each chunk's length and type, then its stripe count.
+    chunks=$(btrfs inspect-internal dump-tree -t chunk -- "$out" 2>/dev/null | awk '
+        $1 == "length" && $7 == "type" { len = $2; type = $8; next }
+        $1 == "num_stripes" && type != "" {
+            b = len * $2
+            if (type ~ /^DATA/) d += b; else if (type ~ /^METADATA/) m += b; else if (type ~ /^SYSTEM/) s += b
+            if (type ~ /DUP/) dup++
+            n++; type = ""
+        }
+        END { if (n) printf "%.0f %.0f %.0f %.0f\n", d, m, s, dup }') || chunks=''
+    [[ $size =~ ^[0-9]+$ && $written =~ ^[0-9]+$ && $chunks =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]] || {
+        printf 'root-image: cannot measure %s (size "%s", written "%s", chunks "%s")\n' "$out" "$size" "$written" "$chunks" >&2
+        return 1
+    }
+    printf '%s %s %s %s\n' "$size" "$used" "$written" "$chunks"
+}
+
+root_image_guard() {
+    local size=${1:-} used=${2:-} raw=${3:-} dup=${4:-} sfs=${5:-} v bad=0
+    for v in "$size" "$used" "$raw" "$dup"; do
+        [[ $v =~ ^[0-9]+$ ]] || { printf 'root-image: the guard wants numbers, not "%s" "%s" "%s" "%s"\n' "$size" "$used" "$raw" "$dup" >&2; return 2; }
+    done
+    [[ -z $sfs || $sfs =~ ^[0-9]+$ ]] || { printf 'root-image: the live root size is not a number: "%s"\n' "$sfs" >&2; return 2; }
+    if ((dup > 0)); then
+        printf 'root-image: the block image has %s DUP chunks: it is written single (ADR 0090)\n' "$dup" >&2
+        bad=1
+    fi
+    if ((used * 4 > raw * 3)); then
+        printf 'root-image: btrfs uses %s MiB of the block image for %s MiB of files: its data is not compressed (ADR 0090)\n' \
+            "$((used >> 20))" "$((raw >> 20))" >&2
+        bad=1
+    fi
+    if ((used >= (512 << 20) && size * 2 > used * 3 + (64 << 20) * 2)); then
+        printf 'root-image: the block image is %s MiB for %s MiB btrfs uses: more empty chunks than mkfs.btrfs leaves (ADR 0090)\n' \
+            "$((size >> 20))" "$((used >> 20))" >&2
+        bad=1
+    fi
+    if [[ -n $sfs ]] && ((size > sfs * 3)); then
+        printf 'root-image: the block image is %s MiB, over 3 times the live root (%s MiB) (ADR 0090)\n' \
+            "$((size >> 20))" "$((sfs >> 20))" >&2
+        bad=1
+    fi
+    return "$bad"
 }
