@@ -23,7 +23,6 @@ local function helpers()
     helpers_started = true
     hl.exec_cmd(simurvan.client .. "mako")
     hl.exec_cmd("hyprsunset")
-    hl.exec_cmd("hypridle -c /usr/share/simurvan/hypr/hypridle.conf")
     hl.exec_cmd("systemctl --user start hyprpolkitagent")
     hl.exec_cmd("/usr/share/simurvan/bin/hardware-notice")
 end
@@ -39,5 +38,8 @@ end
 hl.on("hyprland.start", function()
     hl.exec_cmd(simurvan.client .. "qs -p /usr/share/simurvan/shell")
     hl.exec_cmd("/usr/share/simurvan/bin/shell-watch")
+    -- MEASUREMENT ONLY (audit UI-3 proposal, not for merge): hypridle with
+    -- the shell, before the handoff, to measure enter-to-desktop.
+    hl.exec_cmd("hypridle -c /usr/share/simurvan/hypr/hypridle.conf")
     if not after_cover then helpers() end
 end)
