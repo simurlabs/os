@@ -23,6 +23,34 @@ check() { # check <name> <cmd...>
 # tmpfs there that simurvan's builds outgrew (build-packages.sh).
 check "the work copy is not under /tmp" bash -c "grep -qx 'work=\$(mktemp -d -p /var/tmp simurvan-build.XXXXXX)' '$ROOT/packaging/build-packages.sh' && ! grep -qE '^work=\\\$\(mktemp -d\)' '$ROOT/packaging/build-packages.sh'"
 
+# SH-17: simurvan's version is r<commits behind HEAD>.g<HEAD>, and the
+# count orders the versions. Without the whole history there is no count:
+# pkgver() fails instead of guessing r0 (which sorts below every published
+# version, so the package never upgrades). The PKGBUILD's own pkgver() on
+# a small history: whole, shallow (a depth-1 checkout), and no git at all.
+sh17=$(mktemp -d) || { echo "FAIL temp dir"; exit 1; }
+sh17_pkgver() { # sh17_pkgver CHECKOUT: the PKGBUILD's pkgver() run there, as makepkg does
+    mkdir -p "$1/packaging/simurvan" && cp -- "$ROOT/packaging/simurvan/PKGBUILD" "$1/packaging/simurvan/"
+    GIT_CEILING_DIRECTORIES=$sh17 bash -c 'startdir=$1/packaging/simurvan; source "$startdir/PKGBUILD"; pkgver' _ "$1" 2>"$sh17/err"
+}
+git init -q -b main "$sh17/whole"
+printf '[package]\nversion = "0.0.1"\n' >"$sh17/whole/Cargo.toml"
+for i in 1 2 3; do
+    echo "$i" >"$sh17/whole/n"
+    git -C "$sh17/whole" add -A && git -C "$sh17/whole" -c user.name=t -c user.email=t@t commit -qm "$i"
+done
+h=$(git -C "$sh17/whole" rev-parse --short=8 HEAD)
+git clone -q --depth 1 "file://$sh17/whole" "$sh17/shallow"
+mkdir "$sh17/nogit" && cp -- "$sh17/whole/Cargo.toml" "$sh17/nogit/"
+sh17_fails() { # sh17_fails CHECKOUT WORDS: pkgver() fails there, prints no version, and says WORDS
+    local v
+    ! v=$(sh17_pkgver "$1") && [[ -z $v ]] && grep -q -- "$2" "$sh17/err"
+}
+check "SH-17: pkgver counts the whole history" test "$(sh17_pkgver "$sh17/whole")" = "0.0.1.r3.g$h"
+check "SH-17: a shallow checkout fails, no version guessed" sh17_fails "$sh17/shallow" shallow
+check "SH-17: a tree without git fails, no version guessed" sh17_fails "$sh17/nogit" 'not a git checkout'
+rm -rf -- "$sh17"
+
 # SH-M5: installer/install.sh runs build-packages.sh on the person's own
 # machine. It must leave git's ownership check (CVE-2022-24765) as it was
 # for everyone else, and no `builder` account behind. Stand-ins for the
@@ -80,6 +108,10 @@ out=$(mktemp -d)
 # ...); a real system installs them, so the test does too.
 sed -i -E 's/^[[:space:]]*NoExtract/#&/' /etc/pacman.conf
 pacman -S --needed --noconfirm snapper btrfs-progs pacman-contrib fakeroot >/dev/null
+# simurvan's version counts every commit (SH-17): a depth-1 checkout
+# (CI's) gets its whole history first, and main's for the upgrade below.
+(cd "$ROOT" && bash packaging/fetch-history.sh) || { echo "FAIL the checkout's history (packaging/fetch-history.sh)"; exit 1; }
+git -C "$ROOT" fetch -q --no-tags origin '+refs/heads/main:refs/remotes/origin/main' 2>/dev/null || true
 "$ROOT/packaging/build-packages.sh" "$out" || { echo "FAIL build"; exit 1; }
 pkg=$(compgen -G "$out/simurvan-[0-9]*.pkg.tar.*" | head -n1)
 snap=$(compgen -G "$out/simurvan-snapshot-*.pkg.tar.*" | head -n1)
@@ -116,8 +148,9 @@ check "the lock is for that day" grep -qxF "date=$SNAPSHOT" "$ROOT/packaging/aar
 # upgraded in place by the new package, and every old path still works.
 old=$(mktemp -d)
 git config --global --add safe.directory '*' 2>/dev/null || true
-if git -C "$ROOT" fetch -q --depth=1 origin main 2>/dev/null &&
-    git -C "$ROOT" worktree add -q --detach "$old/os" FETCH_HEAD 2>/dev/null; then
+# origin/main with its whole history (fetch-history.sh above): a depth-1
+# fetch here would make the repository shallow again (SH-17).
+if git -C "$ROOT" worktree add -q --detach "$old/os" origin/main 2>/dev/null; then
     bsdtar -xOf "$pkg" usr/bin/simurvan >"$old/simurvan" && chmod 755 "$old/simurvan"
     if bash "$old/os/packaging/build-packages.sh" "$old/out" --bin "$old/simurvan" --only simurvan >"$old/build.log" 2>&1; then
         oldpkg=$(compgen -G "$old/out/simurvan-[0-9]*.pkg.tar.*" | head -n1)

@@ -21,13 +21,30 @@ options=(!debug !lto)
 
 _src() { cd "$startdir/../.." && pwd; }
 
+# r<commits behind HEAD>.g<HEAD> of the checkout DIR. The count orders
+# simurvan's versions, so it needs the whole history (a depth-1 checkout:
+# packaging/fetch-history.sh first). Any doubt fails the build: a guessed
+# count sorts below the published versions, and that package would never
+# upgrade (audit SH-17).
+_revision() { # _revision DIR
+    local shallow n h
+    shallow=$(git -C "$1" rev-parse --is-shallow-repository) ||
+        { echo "pkgver: $1 is not a git checkout: simurvan's version counts its commits" >&2; return 1; }
+    [[ $shallow == false ]] ||
+        { echo "pkgver: $1 is a shallow checkout: simurvan's version counts every commit (packaging/fetch-history.sh)" >&2; return 1; }
+    if ! n=$(git -C "$1" rev-list --count HEAD) || ! h=$(git -C "$1" rev-parse --short=8 HEAD); then
+        echo "pkgver: cannot read the history of $1" >&2
+        return 1
+    fi
+    printf 'r%s.g%s' "$n" "$h"
+}
+
 pkgver() {
-    local src v n h
+    local src v rev
     src=$(_src)
     v=$(sed -nE 's/^version = "([^"]+)"/\1/p' "$src/Cargo.toml" | head -n1)
-    n=$(git -C "$src" rev-list --count HEAD 2>/dev/null || echo 0)
-    h=$(git -C "$src" rev-parse --short=8 HEAD 2>/dev/null || echo 0)
-    printf '%s.r%s.g%s' "$v" "$n" "$h"
+    rev=$(_revision "$src") || return 1
+    printf '%s.%s' "$v" "$rev"
 }
 
 build() {
