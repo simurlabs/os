@@ -155,7 +155,14 @@ jobs:
         if: hashFiles('cut/.nothing') == ''
         env:
           GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
-        run: bash packaging/publish-github.sh candidates $(ls cut/*.pkg.tar.* | grep -v '\.sig$')
+        run: |
+          set -eu
+          shopt -s nullglob
+          packages=()
+          for f in cut/*.pkg.tar.*; do
+            [[ $f == *.sig ]] || packages+=("$f")
+          done
+          bash packaging/publish-github.sh candidates "${packages[@]}"
       - name: Open the draft pull request
         if: hashFiles('cut/.nothing') == ''
         env:
@@ -170,7 +177,7 @@ jobs:
           git -c user.name="simurvan promote" -c user.email="noreply@github.com" \
             commit -m "stable: promote testing's packages of $(date -u +%Y-%m-%d) (ADR 0013)"
           git push origin "$b"
-          body=$(printf 'Cut from testing. Stable serves these files from %s on, once merged.\n\n```\n%s\n```\n\nChecked: %s\n' \
+          body=$(printf 'Cut from testing. Stable serves these files from %s on, once merged.\n\n~~~\n%s\n~~~\n\nChecked: %s\n' \
             "$(sed -n 's/^soak_until=//p' new.lock)" "$(grep -E '^[0-9a-f]{64}  ' new.lock)" "$(cat verify.txt)")
           code=$(curl -sS -o pr.json -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/pulls" \
