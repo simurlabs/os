@@ -29,14 +29,24 @@
 #   the image is a whole btrfs (btrfs check), labelled as step 4 labels
 #   the one it makes, with one subvolume for each the install mounts.
 #
-# root_image_carry PROFILE ISO_BYTES IMAGE_BYTES
+# root_image_carry PROFILE ISO_BYTES IMAGE_BYTES [RELEASE_MARGIN_MIB]
 #   whether the medium carries the block image, so step 7 writes it
 #   (ADR 0088 decision 5): a fast ISO does when ISO_BYTES (what the ISO
 #   holds without it) and IMAGE_BYTES stay under the fast ISO's 2900 MiB
 #   (ADR 0037, its medium test's 3 GiB stick) by ROOT_IMAGE_MARGIN_MIB
-#   (default 64: what xorriso adds); a release ISO not before S1c (ADR
-#   0087 decision 5). Prints the verdict with the sizes; returns 0 to
-#   carry it, 1 not to, 2 for a wrong call.
+#   (default 64: what xorriso adds). A release ISO (S1c, ADR 0089) does
+#   when they also stay under GitHub's 2 GiB (2048 MiB) for one release
+#   file by RELEASE_MARGIN_MIB (iso/driver-cache.conf's ISO_MARGIN_MIB, ADR
+#   0045); without RELEASE_MARGIN_MIB never, as before S1c (ADR 0087
+#   decision 5). With the image carried the live root stands on it (ADR
+#   0089), so ISO_BYTES counts the live system's layer, not its whole root.
+#   Prints the verdict with the sizes; returns 0 to carry it, 1 not to, 2
+#   for a wrong call.
+#
+# root_image_used OUT
+#   prints how many bytes of the image btrfs uses (its superblock's
+#   bytes_used): the rest of the file is chunks mkfs.btrfs allocated and
+#   left empty (ADR 0089 measures it on every build).
 
 root_image_shim() {
     local work=$1 here
@@ -108,10 +118,12 @@ root_image_check() {
 }
 
 root_image_carry() {
-    local profile=${1:-} iso=${2:-} img=${3:-} margin=${ROOT_IMAGE_MARGIN_MIB:-64}
+    local profile=${1:-} iso=${2:-} img=${3:-} relmargin=${4:-} margin=${ROOT_IMAGE_MARGIN_MIB:-64}
     local limit=$((2900 << 20)) total
     [[ $iso =~ ^[0-9]+$ && $img =~ ^[0-9]+$ && $margin =~ ^[0-9]+$ ]] ||
         { printf 'root-image: carry wants sizes in bytes, not "%s" "%s" (margin "%s")\n' "$iso" "$img" "$margin" >&2; return 2; }
+    [[ -z $relmargin || $relmargin =~ ^[0-9]+$ ]] ||
+        { printf 'root-image: the release margin is MiB, not "%s"\n' "$relmargin" >&2; return 2; }
     total=$((iso + img + (margin << 20)))
     case $profile in
         fast)
@@ -125,7 +137,18 @@ root_image_carry() {
             return 1
             ;;
         release)
-            printf 'the block image (%s MiB) stays off the release medium until S1c (ADR 0087 decision 5)\n' "$((img >> 20))"
+            if [[ -z $relmargin ]]; then
+                printf 'the block image (%s MiB) stays off the release medium until S1c (ADR 0087 decision 5)\n' "$((img >> 20))"
+                return 1
+            fi
+            limit=$(((2048 - relmargin) << 20))
+            if ((relmargin < 2048 && total < limit)); then
+                printf "the block image (%s MiB) goes on the release medium: the ISO comes to about %s MiB with it, under GitHub's 2 GiB by more than the %s MiB margin\n" \
+                    "$((img >> 20))" "$((total >> 20))" "$relmargin"
+                return 0
+            fi
+            printf "the block image (%s MiB) stays off the release medium: the ISO would come to about %s MiB with it, over %s MiB (GitHub's 2 GiB less the %s MiB margin, ADR 0045); installs from it copy files (ADR 0088)\n" \
+                "$((img >> 20))" "$((total >> 20))" "$((2048 - relmargin))" "$relmargin"
             return 1
             ;;
         *)
@@ -133,4 +156,11 @@ root_image_carry() {
             return 2
             ;;
     esac
+}
+
+root_image_used() {
+    local out=$1 used
+    used=$(btrfs inspect-internal dump-super -- "$out" 2>/dev/null | awk '$1 == "bytes_used" && !n++ { print $2 }') || used=''
+    [[ $used =~ ^[0-9]+$ ]] || { printf 'root-image: cannot read bytes_used of %s\n' "$out" >&2; return 1; }
+    printf '%s\n' "$used"
 }

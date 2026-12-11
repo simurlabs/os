@@ -1236,7 +1236,15 @@ fn unpack_boot<E: Exec>(
 /// device): the files are then read from the live root, as before. Either
 /// way every file is checked against its SHA-256 as it is copied. The
 /// mount point, as the live system names it.
+///
+/// ADR 0089: when the live root stands on the block image
+/// ([`crate::medium::LIVE_LAYER`]), the live root image is only the live
+/// system's layer and lacks the shared files, which the image under it
+/// holds: they are read from the live root.
 fn live_view<E: Exec>(m: &Machine<E>, env: &Env, f: &crate::image::Found<'_, E>) -> Option<String> {
+    if f.medium_root().join(crate::medium::LIVE_LAYER).is_file() {
+        return None;
+    }
     let image = f.root_image(m);
     if !image.is_file() {
         return None;
@@ -4567,10 +4575,28 @@ mod install_tests {
         );
     }
 
+    /// ADR 0089: a live root that stands on the block image (its layer
+    /// lacks the shared files) is never mounted again for them; they are
+    /// read from the live root, which shows the image's, and checked.
+    #[test]
+    fn the_shared_files_are_read_from_the_live_root_when_it_stands_on_the_image() {
+        let seen = image_install_on(false, true);
+        assert!(
+            !seen.iter().any(|c| c.starts_with("mount -t squashfs")),
+            "{seen:?}"
+        );
+    }
+
     /// An install from the image on the medium; with `view`, the shared
     /// file is only in the live image's own mount. The commands run.
-    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
     fn image_install(view: bool) -> Vec<String> {
+        image_install_on(view, false)
+    }
+
+    /// [`image_install`]; with `layered`, the medium says the live root
+    /// stands on the block image (ADR 0089).
+    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
+    fn image_install_on(view: bool, layered: bool) -> Vec<String> {
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         let fw = vec![3u8; 20000];
@@ -4609,6 +4635,9 @@ mod install_tests {
             crate::image::Shared::render_list(std::slice::from_ref(&shared)).as_bytes(),
         );
         put("arch/x86_64/airootfs.sfs", b"sfs");
+        if layered {
+            put(crate::medium::LIVE_LAYER, b"simurvan/image/root.btrfs @\n");
+        }
         let manifest = crate::medium::write_manifest(&mnt).unwrap_or_default();
         put("simurvan/medium.sha256", manifest.as_bytes());
         put("simurvan/medium.sha256.sig", b"sig");
