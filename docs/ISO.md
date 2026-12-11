@@ -27,6 +27,14 @@ and the install's step 7 then writes it to the disk as it is (ADR 0088); the
 log says either way. A release build does not carry it yet.
 `SIMURVAN_ROOT_IMAGE=0` leaves it out; `SIMURVAN_ROOT_IMAGE_CARRY=0` builds
 it but leaves it off the medium.
+The image is written with every block group single and its data zstd
+(6 fast, 15 release); step 7 makes the installed metadata DUP again
+(ADR 0090). The log gives its size, what btrfs uses, what of the file is
+written (the rest are empty chunks mkfs.btrfs 7.3 keeps), its chunks by
+type, and the medium with the image with and without `root.tar.zst` and
+`shared.list`; a DUP chunk, uncompressed data, more empty chunks than
+mkfs.btrfs leaves, or an image over three times the live root stops the
+build.
 
 When the medium carries the image, the live system boots from it too
 (ADR 0089, `iso/live-root.sh`), so the root is on the medium once:

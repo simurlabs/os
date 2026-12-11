@@ -25,6 +25,12 @@
 //!
 //! The label is [`FS_LABEL`], the one step 4 gives the file system it makes
 //! today, so either way the disk looks the same.
+//!
+//! Its block groups are all `single` ([`PROFILE`], ADR 0090): mkfs.btrfs
+//! 7.3 would make metadata `DUP` in 256 MiB chunks, two copies each, most
+//! of them empty on the medium. The image is read once, by the install;
+//! step 7 makes the installed file system's metadata `DUP` again
+//! ([`crate::block_image::after_write`]), as step 4's own mkfs.btrfs does.
 
 use crate::plan::SUBVOLUMES;
 use sha2::{Digest, Sha256};
@@ -44,16 +50,22 @@ pub const SEED_ENV: &str = "SIMURVAN_MKFS_SEED";
 /// The highest zstd level btrfs writes (mkfs.btrfs clamps above it).
 pub const ZSTD_MAX: u8 = 15;
 
+/// The image's block group profile, for data and metadata alike (and so
+/// for its system chunks): one copy, chunks of 8 MiB (ADR 0090).
+pub const PROFILE: &str = "single";
+
 /// The zstd level the image is written with, by the ISO's compression
 /// profile (ADR 0037): `release` the smallest btrfs writes, `fast` a pull
-/// request's quick one. Reading is as fast either way: zstd's decoder does
-/// not depend on the level, and the install does not decompress the
-/// image at all (the file system reads it as it boots).
+/// request's quicker one, 6 as its archives (ADR 0090: about 5 % less data
+/// than 3 for twice the time; 15 takes twelve times as long as 3 for 11 %
+/// less). Reading is as fast either way: zstd's decoder does not depend on
+/// the level, and the install does not decompress the image at all (the
+/// file system reads it as it boots).
 #[must_use]
 pub fn level(profile: &str) -> Option<u8> {
     match profile {
         "release" => Some(ZSTD_MAX),
-        "fast" => Some(3),
+        "fast" => Some(6),
         _ => None,
     }
 }
@@ -187,6 +199,10 @@ pub fn mkfs(stage: &Path, out: &str, level: u8) -> Result<Mkfs, String> {
         &device_uuid(&fs),
         "--rootdir",
         &stage.to_string_lossy(),
+        "--metadata",
+        PROFILE,
+        "--data",
+        PROFILE,
         "--compress",
         &format!("zstd:{level}"),
         "--shrink",
@@ -320,7 +336,7 @@ mod tests {
     #[test]
     fn the_levels_by_profile() {
         assert_eq!(level("release"), Some(15));
-        assert_eq!(level("fast"), Some(3));
+        assert_eq!(level("fast"), Some(6));
         assert_eq!(level("small"), None);
     }
 
@@ -347,6 +363,12 @@ mod tests {
             "{a}"
         );
         assert!(a.contains("--compress zstd:15 --shrink"), "{a}");
+        // ADR 0090: one copy of everything, no DUP chunk on the medium.
+        assert!(
+            a.contains("--metadata single --data single --compress"),
+            "{a}"
+        );
+        assert!(!a.to_lowercase().contains("dup"), "{a}");
         for (sv, _) in SUBVOLUMES {
             assert!(
                 a.contains(&format!("--subvol rw:{sv} "))

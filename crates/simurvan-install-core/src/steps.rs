@@ -981,8 +981,8 @@ fn install_block_or_files<E: Exec>(
 /// against the medium's signed manifest, written in one stream with one
 /// sync, given its own UUID (`btrfstune -M`, checked in the superblock and
 /// in udev's database, which genfstab reads), mounted as the install
-/// mounts its subvolumes, grown to the partition. The note to give, or
-/// why not, for the fallback.
+/// mounts its subvolumes, grown to the partition, its single metadata
+/// made DUP (ADR 0090). The note to give, or why not, for the fallback.
 fn write_block<E: Exec>(
     m: &Machine<E>,
     mnt: &str,
@@ -1048,7 +1048,7 @@ fn write_block<E: Exec>(
         run(m, step, c.program, &args).map_err(|e| why(&e))?;
     }
     Ok(format!(
-        "the block image is written: {mib} MiB in {:.1} s, checked against the manifest, its own file system UUID {want}, grown to {} MiB",
+        "the block image is written: {mib} MiB in {:.1} s, checked against the manifest, its own file system UUID {want}, grown to {} MiB, its metadata made DUP",
         took.as_secs_f64(),
         plan.device_size >> 20
     ))
@@ -4901,6 +4901,10 @@ mod install_tests {
         );
         assert!(in_order(mount, grow), "{seen:?}");
         assert!(in_order(grow, boot), "{seen:?}");
+        // ADR 0090: the image's single metadata made DUP once it is grown.
+        let dup = pos("btrfs balance start -mconvert=dup,soft /mnt");
+        assert!(in_order(grow, dup), "{seen:?}");
+        assert!(in_order(dup, boot), "{seen:?}");
         assert!(
             in_order(
                 boot,
@@ -4923,7 +4927,8 @@ mod install_tests {
             events.iter().any(|e| matches!(e, Event::Note(s)
                 if s.starts_with("the block image is written: 0 MiB")
                     && s.contains(&crate::block_image::uuid_text(&sb.fsid))
-                    && s.contains("grown to 4 MiB"))),
+                    && s.contains("grown to 4 MiB")
+                    && s.contains("metadata made DUP"))),
             "{events:?}"
         );
         // The timeline (tests/e2e/live-lib.sh) sees the check and the write

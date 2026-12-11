@@ -19,7 +19,8 @@
 #
 # Then it builds the block image of the same root (iso/root-image.sh, ADR
 # 0087), checks it and says its size, how much of it btrfs uses, and its
-# SHA-256. The medium carries it as TREE/simurvan/image/root.btrfs when the
+# SHA-256; it measures its chunks and stops on a regression (ADR 0090:
+# single, compressed, no more empty chunks than mkfs.btrfs leaves). The medium carries it as TREE/simurvan/image/root.btrfs when the
 # ISO stays under its limit with it (root_image_carry: 2900 MiB fast, ADR
 # 0088; under GitHub's 2 GiB by the release margin, ADR 0089): step 7 of the
 # install then writes it to the disk as it is, and the live system boots
@@ -203,10 +204,20 @@ if [[ ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
     else
         twice="built once"
     fi
-    # What btrfs uses of it (bytes_used): the rest is chunks mkfs.btrfs
-    # allocated and left empty (ADR 0089, measured, not changed here).
-    used=$(root_image_used "$blk") || die "cannot read how much of the block image btrfs uses"
-    say "image: block image $((size >> 20)) MiB ($((used >> 20)) MiB of it used by btrfs) for $((raw >> 20)) MiB of files (written in $took s), sha256 $sum, $twice"
+    # What btrfs uses of it (bytes_used), what of the file is written (the
+    # rest are holes here: chunks mkfs.btrfs allocated and left empty, zeros
+    # on the medium) and what its chunks take (ADR 0089, ADR 0090). Each
+    # measured and checked apart, never inside $(( )) unchecked.
+    measured=$(root_image_measure "$blk") || die "cannot measure the block image"
+    read -r msize used written cdata cmeta csys cdup <<<"$measured"
+    [[ $msize == "$size" && $cdup =~ ^[0-9]+$ ]] || die "the block image measures \"$measured\", not its size $size"
+    # Divisors below: never zero (an arithmetic error would end this block).
+    ((raw > 0 && used > 0)) || die "the block image uses $used bytes for $raw bytes of files"
+    say "image: block image $((size >> 20)) MiB ($((used >> 20)) MiB of it used by btrfs, $((written >> 20)) MiB written, the rest empty chunks) for $((raw >> 20)) MiB of files (written in $took s), sha256 $sum, $twice"
+    say "image: its chunks: data $((cdata >> 20)) MiB, metadata $((cmeta >> 20)) MiB, system $((csys >> 20)) MiB, $cdup DUP; btrfs uses $((used * 100 / raw)) % of the files' size, the image is $((size * 100 / used)) % of what it uses"
+    lsfs=$(stat -c %s -- "$tree/arch/x86_64/airootfs.sfs" 2>/dev/null) || lsfs=''
+    [[ -z $lsfs || $lsfs =~ ^[0-9]+$ ]] || lsfs=''
+    root_image_guard "$size" "$used" "$raw" "$cdup" "$lsfs" || die "the block image regressed (ADR 0090; the figures above)"
     # ADR 0088 decision 6, ADR 0089: on the medium when it fits, for step 7
     # and for the live root, which then stands on it (iso/live-root.sh).
     if [[ ${SIMURVAN_ROOT_IMAGE_CARRY:-1} != 0 ]]; then
@@ -228,12 +239,14 @@ if [[ ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
         rc=0
         verdict=$(root_image_carry "$ISO_COMPRESSION" "$bare" "$size" "$relmargin") || rc=$?
         ((rc < 2)) || die "cannot decide whether the block image goes on the medium"
-        layer=$work/live-layer.sfs
+        layer=$work/live-layer.sfs lsize=0 laid="without the layer (not built)"
         if ((rc == 0)); then
             say "image: the live system's own layer over the block image (ADR 0089)"
             counts=$(live_layer_build "$live" "$stage/@" "$work" "$layer") || die "cannot build the live system's layer over the block image"
             say "image: live layer: $counts"
             lsize=$(stat -c %s -- "$layer") || die "no $layer"
+            [[ $lsize =~ ^[0-9]+$ ]] || die "the layer's size is not a number: \"$lsize\""
+            laid="with the layer"
             rc=0
             verdict=$(root_image_carry "$ISO_COMPRESSION" "$((bare + lsize))" "$size" "$relmargin") || rc=$?
             ((rc < 2)) || die "cannot decide whether the block image goes on the medium"
@@ -244,6 +257,13 @@ if [[ ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
         say "image: $verdict"
         # For S1d (ADR 0089): what the archive takes, read with the verdict.
         say "image: root.tar.zst is $((tarb >> 20)) MiB of it; S1d removes it and shared.list"
+        # ADR 0090: the medium with the image, with and without the archives
+        # S1d removes (shared.list is a few hundred KiB), and the limits.
+        slist=$(stat -c %s -- "$out/shared.list") || die "no $out/shared.list"
+        [[ $slist =~ ^[0-9]+$ ]] || die "the size of shared.list is not a number: \"$slist\""
+        with=$((bare + size + lsize + (${ROOT_IMAGE_MARGIN_MIB:-64} << 20)))
+        without=$((with - tarb - slist))
+        say "image: the medium with the block image, $laid: about $((with >> 20)) MiB, $((without >> 20)) MiB without root.tar.zst and shared.list (S1d); limits 2900 MiB fast, $((2048 - relmargin)) MiB release"
         if ((rc == 0)); then
             install -m644 -- "$blk" "$out/root.btrfs" || die "cannot put the block image on the medium"
             [[ $(sha256sum <"$out/root.btrfs" | cut -d' ' -f1) == "$sum" ]] ||
