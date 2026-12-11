@@ -37,8 +37,9 @@ Scope {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         visible: !Ui.switcher
         // ADR 0074: the rail is on this screen (the desktop's cover waits
-        // for it on every screen).
-        Component.onCompleted: Ui.handoffScreen("rail")
+        // for it on every screen): once its window has swapped its first
+        // frame, never when it is only made (audit UI-14).
+        FirstFrame { onDrawn: Ui.handoffScreen("rail") }
 
         MouseArea {
             id: hover
