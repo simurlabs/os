@@ -656,10 +656,13 @@ done
 refuse "UI-12 hold: no private network (Plymouth's socket is abstract)" grep -q '^PrivateNetwork=' "$U/simurvan-splash-hold.service"
 if command -v systemd-analyze >/dev/null 2>&1; then
     for u in simurvan-login-prewarm simurvan-login-watch simurvan-splash-hold; do
-        # shellcheck disable=SC2016 # expanded by bash -c, not here
-        check "UI-12: $u.service is a valid unit (systemd-analyze verify)" bash -c '
-            out=$(cd "$1" && systemd-analyze verify --man=no --generators=no "$2" 2>&1)
-            ! grep -v -e "is not executable: No such file or directory" -e "^\$" <<<"$out" | grep -q .' _ "$U" "$u.service"
+        # Every key known and every value read: systemd-analyze names a
+        # line of the file (FILE:LINE: ...) for anything it ignores. The
+        # rest of what it says (programs and units of the real system
+        # missing here) differs between systemd versions and is no test.
+        ignored=$(cd "$U" && systemd-analyze verify --man=no --generators=no "$u.service" 2>&1 | grep -E "$u\.service:[0-9]+: ")
+        refuse "UI-12: $u.service: every line read (systemd-analyze verify)" test -n "$ignored"
+        [[ -z $ignored ]] || printf '%s\n' "$ignored"
     done
 fi
 
