@@ -12,6 +12,17 @@
 # names are deleted afterwards. GH_TOKEN needs Contents: write on
 # $REPO_GITHUB and nothing else.
 #
+# What is built on is the release's own database asset, read through the
+# API by its id: never the public download link, which can serve the
+# previous database for minutes after a publish, and never "no database"
+# because a download failed (audit SH-2). A database that cannot be read
+# stops the publish; so does a release that holds packages but no
+# database, and a database another publish replaced while this one was
+# building (its id and updated_at are checked again before anything is
+# uploaded), and the clean-up runs only while the database is still the
+# one this publish uploaded. Nothing is uploaded or removed in any of
+# these cases.
+#
 # A channel is a pacman repository, not a release of Simurvan: a release
 # this script creates is never marked "latest" (GitHub marks a new release
 # latest unless told otherwise), and one that exists is left as it is.
@@ -97,7 +108,7 @@ rid=$(jq -r .id <<<"$release")
 all_assets() { # every asset of the release, all pages
     local page=1 batch out='[]'
     while :; do
-        batch=$(gh_api GET "$API/releases/$rid/assets?per_page=100&page=$page")
+        batch=$(gh_api GET "$API/releases/$rid/assets?per_page=100&page=$page" --retry 5 --retry-all-errors)
         [[ $(jq length <<<"$batch") -gt 0 ]] || break
         out=$(jq -s 'add' <(printf '%s' "$out") <(printf '%s' "$batch"))
         page=$((page + 1))
@@ -105,6 +116,16 @@ all_assets() { # every asset of the release, all pages
     printf '%s' "$out"
 }
 asset_id() { jq -r --arg n "$1" '.[] | select(.name == $n) | .id' <<<"$assets"; }
+# asset_stamp NAME: "ID UPDATED_AT STATE" of NAME in $assets, empty if absent
+asset_stamp() { jq -r --arg n "$1" '.[] | select(.name == $n) | "\(.id) \(.updated_at) \(.state)"' <<<"$assets"; }
+# gh_download ID FILE: an asset's bytes through the API (GitHub answers 302
+# to its storage; the token is not sent there). GitHub's release storage
+# answers 500 at times (aarch64-snapshot.sh), so every error is tried again.
+gh_download() {
+    curl -fsSL --retry 5 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" \
+        -H "Accept: application/octet-stream" -H "X-GitHub-Api-Version: 2022-11-28" \
+        -o "$2" "${API}/releases/assets/$1"
+}
 assets=$(all_assets)
 upload() { # upload FILE NAME
     local id
@@ -119,8 +140,8 @@ upload() { # upload FILE NAME
         fi
         gh_api DELETE "$API/releases/assets/$id" >/dev/null
     fi
-    gh_api POST "$UPLOADS/releases/$rid/assets?name=$2" \
-        -H "Content-Type: application/octet-stream" --data-binary "@$1" >/dev/null
+    uploaded_id=$(gh_api POST "$UPLOADS/releases/$rid/assets?name=$2" \
+        -H "Content-Type: application/octet-stream" --data-binary "@$1" | jq -r .id)
     say "uploaded $2"
 }
 
@@ -144,12 +165,24 @@ mkdir -p -- "$repo"
 # The current database, if the channel has one. EXACT=1 (promotion, ADR
 # 0013) starts from an empty database instead: the channel then serves
 # exactly the packages given, and the clean-up below removes the rest.
-[[ ${EXACT:-} == 1 ]] || for n in db files; do
-    for s in "" .sig; do
-        url=$REPO_URL/$CHANNEL/$REPO_NAME.$n$s
-        if curl -fsSL -o "$repo/$REPO_NAME.$n.tar.gz$s" "$url" 2>/dev/null; then :; else rm -f -- "$repo/$REPO_NAME.$n.tar.gz$s"; fi
-    done
-done
+db_stamp=''
+if [[ ${EXACT:-} != 1 ]]; then
+    db_stamp=$(asset_stamp "$REPO_NAME.db")
+    if [[ -n $db_stamp ]]; then
+        [[ $db_stamp == *" uploaded" ]] ||
+            die "the $CHANNEL release's $REPO_NAME.db is not a finished upload ($db_stamp); refusing to build on it"
+        for n in db files; do
+            for s in "" .sig; do
+                id=$(asset_id "$REPO_NAME.$n$s")
+                [[ -n $id ]] || continue
+                gh_download "$id" "$repo/$REPO_NAME.$n.tar.gz$s" ||
+                    die "cannot download $REPO_NAME.$n$s (asset $id) of the $CHANNEL release; refusing to build without the published database"
+            done
+        done
+    elif [[ $(jq length <<<"$assets") -gt 0 ]]; then
+        die "the $CHANNEL release holds $(jq length <<<"$assets") files but no $REPO_NAME.db (a publish stopped half-way?); refusing to build a database of only these packages, which would drop every other one"
+    fi
+fi
 if [[ -f $repo/$REPO_NAME.db.tar.gz ]]; then
     gpg --batch --verify "$repo/$REPO_NAME.db.tar.gz.sig" "$repo/$REPO_NAME.db.tar.gz" 2>/dev/null ||
         die "the published $CHANNEL database does not match its signature; refusing to build on it"
@@ -197,7 +230,11 @@ if (($# == 0 && retired == 0)); then
 fi
 (($# == 0)) || "$HERE/make-repo.sh" "$repo" "$@" >/dev/null
 
+# The database built on must still be the published one.
 assets=$(all_assets)
+if [[ ${EXACT:-} != 1 && $(asset_stamp "$REPO_NAME.db") != "$db_stamp" ]]; then
+    die "the $CHANNEL database changed while this publish was building on it (was ${db_stamp:-none}, now $(asset_stamp "$REPO_NAME.db" | sed 's/^$/none/')); nothing uploaded: publish again"
+fi
 for p in "$@"; do
     b=$(basename -- "$p")
     upload "$repo/$b" "$b"
@@ -205,12 +242,17 @@ for p in "$@"; do
 done
 for n in db files; do
     upload "$repo/$REPO_NAME.$n.tar.gz" "$REPO_NAME.$n"
+    [[ $n != db ]] || our_db=$uploaded_id
     upload "$repo/$REPO_NAME.$n.tar.gz.sig" "$REPO_NAME.$n.sig"
 done
 
-# Remove package files the database no longer names.
+# Remove package files the database no longer names, while the database is
+# still the one just uploaded: a later publish's names files this one never
+# saw.
 keep=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print; print $0 ".sig" }')
 assets=$(all_assets)
+[[ $(asset_id "$REPO_NAME.db") == "$our_db" ]] ||
+    die "another publish replaced the $CHANNEL database after this one; removing nothing (it names the files it needs)"
 while IFS=$'\t' read -r id name; do
     [[ $name == "$REPO_NAME".db* || $name == "$REPO_NAME".files* ]] && continue
     grep -qxF -- "$name" <<<"$keep" && continue
