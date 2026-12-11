@@ -38,6 +38,7 @@ readonly ROOT
 BIN='' OUT="$ROOT/out" WORK=${SIMURVAN_ISO_WORK:-/var/tmp/simurvan-iso}
 while (($#)); do
     case $1 in
+        --bin | --out) (($# > 1)) || { echo "$1 needs a value; usage: iso/build.sh [--bin PATH] [--out DIR] (--help)" >&2; exit 2; } ;;&
         --bin) BIN=$2; shift ;;
         --out) OUT=$2; shift ;;
         -h | --help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;

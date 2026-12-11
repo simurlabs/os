@@ -88,15 +88,17 @@ stale() {
 }
 sync_channel() {
     local ch=$1 d=$work/$1
-    rm -rf -- "$d" rel rid n s want name id b sum size f
+    local rel rid n s want name id b sum size f
+    rm -rf -- "$d"
     [[ $ch =~ ^(testing|stable)(-aarch64)?$ ]] || die "not a channel the mirror carries: $ch"
     mkdir -p -- "$d"
     for n in db files; do
         for s in "" .sig; do
             # publish-github.sh replaces an asset by deleting it and then
-            # uploading the new one, so right after a publish the database
-            # or its signature can be missing for a moment (404). Stale, so
-            # tried again: Packages run 47258780252 got 404 on
+            # renaming the new one, already uploaded, to its name (it used
+            # to upload only after the delete), so right after a publish
+            # the database or its signature can be missing for a moment
+            # (404). Stale, so tried again: Packages run 47258780252 got 404 on
             # simurvan.files and Packages (aarch64) run 47258780361 on
             # simurvan.db, both seconds after their own publish (2026-12-04).
             get "$SRC/$ch/$REPO_NAME.$n$s" "$d/$REPO_NAME.$n$s" ||
@@ -117,6 +119,13 @@ sync_channel() {
     done < <(mkdir -p "$d/db" && tar -xzf "$d/$REPO_NAME.db" -C "$d/db" && find "$d/db" -name desc -print0 | sort -z)
     awk -F'\t' 'NF != 3 || $1 == "" || $2 !~ /^[0-9a-f]{64}$/ || $3 !~ /^[0-9]+$/ { exit 1 }' "$d/pkgs.tsv" ||
         die "$ch: a package in the database lacks its file name, SHA-256 or size"
+    # A name an attachment cannot have as it is (audit SH-19): an epoch's
+    # ":" or a "+" in a version is changed on the way (a "+" in the
+    # upload's query is a space), and pacman would get a 404. Refused
+    # before anything is uploaded; publish-github.sh refuses them too.
+    local odd
+    odd=$(cut -f1 "$d/pkgs.tsv" | grep -Ev '^[A-Za-z0-9_-][A-Za-z0-9._-]*$' | tr '\n' ' ' || true)
+    [[ -z $odd ]] || die "$ch: ${odd% }: a release asset named with characters outside A-Z a-z 0-9 . _ - (an epoch's ':', a '+') is not served under that name (GitHub renames it; a '+' in the upload's query is a space), so pacman would get a 404; refusing the channel"
     # Free software only (ADR 0043): nothing is uploaded for a channel that
     # names a package of [simurvan-nonfree], however it got there.
     local bad
@@ -135,10 +144,27 @@ sync_channel() {
     rid=$(jq -r .id <<<"$rel")
     [[ $rid =~ ^[0-9]+$ ]] || die "$ch: no release id"
     assets() { fj GET "$API/releases/$rid" | jq -r '.assets[] | [.id, .name, .size] | @tsv'; }
-    up() { # up FILE NAME: replace NAME with FILE
-        local i
-        while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done < <(assets | awk -F'\t' -v n="$2" '$2 == n { print $1 }')
-        fj POST "$API/releases/$rid/assets?name=$2" -F "attachment=@$1" >/dev/null || die "$ch: upload of $2 failed"
+    ids() { assets | awk -F'\t' -v n="$1" '$2 == n { print $1 }'; }
+    # up FILE NAME: FILE in NAME's place. One that replaces a file goes up
+    # under a staging name first and is renamed to NAME (PATCH
+    # .../releases/ID/assets/ATTACHMENT_ID) once the old one is deleted:
+    # an upload that fails leaves the mirror serving what it had, never
+    # nothing (audit SH-8). A staged file an earlier run left is deleted.
+    up() {
+        local i old new
+        old=$(ids "$2")
+        if [[ -z $old ]]; then
+            fj POST "$API/releases/$rid/assets?name=$2" -F "attachment=@$1" >/dev/null || die "$ch: upload of $2 failed"
+        else
+            while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done < <(ids "staged.$2")
+            new=$(fj POST "$API/releases/$rid/assets?name=staged.$2" -F "attachment=@$1" | jq -r .id) ||
+                die "$ch: upload of $2 failed (the mirror keeps the one it had)"
+            [[ $new =~ ^[0-9]+$ ]] || die "$ch: no attachment id for the upload of $2"
+            while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done <<<"$old"
+            fj PATCH "$API/releases/$rid/assets/$new" -H "Content-Type: application/json" \
+                -d "$(jq -n --arg n "$2" '{name: $n}')" >/dev/null ||
+                die "$ch: $2 is uploaded as staged.$2 (attachment $new) but could not be renamed: rename it to $2 on the mirror's $ch release"
+        fi
         say "$ch: uploaded $2"
     }
 

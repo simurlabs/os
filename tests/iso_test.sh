@@ -307,6 +307,13 @@ expect 0 "and only that line" test "$(diff "$tmp/profiledef.sh" iso/profile/prof
 printf 'x\nairootfs_image_tool_options=(a)\nairootfs_image_tool_options=(b)\n' >"$tmp/twice.sh"
 expect 1 "a profile with two squashfs option lines is refused" prof fast "$tmp/twice.sh"
 expect 2 "build.sh refuses an unknown compression profile" env SIMURVAN_ISO_COMPRESSION=quick bash iso/build.sh
+# SH-24: --bin or --out without its value is a usage error (exit 2, the
+# usage line), not bash's "unbound variable".
+for opt in --bin --out; do
+    expect 2 "build.sh $opt without a value is a usage error" bash iso/build.sh "$opt"
+    expect 0 "... that names $opt and shows the usage" bash -c "bash iso/build.sh $opt 2>&1 | grep -q -- '$opt needs a value' && bash iso/build.sh $opt 2>&1 | grep -qF 'usage: iso/build.sh [--bin PATH] [--out DIR]'"
+    expect 1 "... never bash's unbound variable" bash -c "bash iso/build.sh $opt 2>&1 | grep -q 'unbound variable'"
+done
 expect 1 "build.sh never signs a fast build" env SIMURVAN_ISO_COMPRESSION=fast SIMURVAN_MEDIUM_KEY=/k bash iso/build.sh
 expect 0 "and says why" bash -c 'SIMURVAN_ISO_COMPRESSION=fast SIMURVAN_MEDIUM_KEY=/k bash iso/build.sh 2>&1 | grep -q "never signed"'
 expect 1 "build.sh builds no fast ISO on a tag" env SIMURVAN_ISO_COMPRESSION=fast GITHUB_REF=refs/tags/v1.0.0 bash iso/build.sh

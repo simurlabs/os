@@ -72,10 +72,11 @@ check "the new package was added" bash -c "[[ \$(jq '.releases[0].assets | lengt
 # ------------------------------------------------- a pacman channel (SH-2)
 KEY_FPR=$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr:/ { print $10; exit }')
 export KEY_FPR
-mkpkg() { # mkpkg NAME: $work/pkgs/NAME-1.0-1-x86_64.pkg.tar.zst, a .PKGINFO and one file
-    local d=$work/src-$1 f=$work/pkgs/$1-1.0-1-x86_64.pkg.tar.zst
+mkpkg() { # mkpkg NAME [VERSION]: $work/pkgs/NAME-VERSION-x86_64.pkg.tar.zst (1.0-1), a .PKGINFO and one file
+    local v=${2:-1.0-1}
+    local d=$work/src-$1 f=$work/pkgs/$1-$v-x86_64.pkg.tar.zst
     rm -rf "$d" && mkdir -p "$d/usr/share/$1"
-    printf 'pkgname = %s\npkgbase = %s\npkgver = 1.0-1\npkgdesc = test\narch = x86_64\nlicense = GPL-3.0-only\nsize = 6\n' "$1" "$1" >"$d/.PKGINFO"
+    printf 'pkgname = %s\npkgbase = %s\npkgver = %s\npkgdesc = test\narch = x86_64\nlicense = GPL-3.0-only\nsize = 6\n' "$1" "$1" "$v" >"$d/.PKGINFO"
     printf '%s\n' "$1" >"$d/usr/share/$1/file"
     tar -C "$d" -cf - .PKGINFO usr | zstd -q -f -o "$f"
     printf '%s' "$f"
@@ -175,6 +176,38 @@ jq '(.releases[] | select(.tag_name == "testing") | .assets) |= map(select(.name
 before=$(names)
 refused "packages but no database stops the publish" 'no simurvan\.db' publish testing "$G"
 check "nothing uploaded or removed" test "$(names)" = "$before"
+
+# ------------------------------------ replacing a database (audit SH-8)
+# A replaced asset goes up under a staging name first: an upload that
+# fails leaves the channel serving the database it had (it used to be
+# deleted first, leaving none, or a half upload, until the next publish),
+# and the next publish goes through and leaves no staging file behind.
+snames() { jq -r '.releases[] | select(.tag_name == "stable") | .assets[].name' "$st" | sort | tr '\n' ' '; }
+sget() { curl -fsS -o "$2" "http://127.0.0.1:$port/download/stable/$1"; }
+sdb_names() { sget simurvan.db "$work/s.db" && tar -xzOf "$work/s.db" --wildcards '*/desc' | awk '/^%NAME%$/ { getline; print }' | sort | tr '\n' ' '; }
+check "stable: the first publish" publish stable "$A"
+sget simurvan.db "$work/s-before.db"
+faults "fail-upload simurvan.db" "fail-upload staged.simurvan.db"
+refused "an upload of the database that fails stops the publish" 'error: 500' publish stable "$B"
+: >"$work/gh/faults"
+check "the channel still serves a database" sget simurvan.db "$work/s-after.db"
+check "the one it had" cmp -s "$work/s-before.db" "$work/s-after.db"
+check "and its signature" sget simurvan.db.sig "$work/s-after.db.sig"
+check "which matches it" gpg --batch --verify "$work/s-after.db.sig" "$work/s-after.db"
+check "the next publish goes through" publish stable "$B"
+check "the database names both" test "$(sdb_names)" = "alpha beta "
+check "no staging file is left" absent staged "$(snames)"
+check "the signature matches the new database" bash -c "curl -fsS -o '$work/s.sig' 'http://127.0.0.1:$port/download/stable/simurvan.db.sig' && gpg --batch --verify '$work/s.sig' '$work/s.db'"
+
+# ------------------------- names GitHub would rename (audit SH-19)
+# An epoch (":") or a "+" in a version: GitHub stores the file under
+# another name than the database gives, so pacman gets a 404. Refused
+# before anything is uploaded.
+before=$(snames)
+K=$(mkpkg kappa 1:1.0-1) L=$(mkpkg lambda 1.0+git1-1)
+refused "a package name with an epoch is refused" "kappa-1:1.0-1-x86_64.pkg.tar.zst: .*renames" publish stable "$K"
+refused "a package name with a + is refused" "lambda-1.0\+git1-1-x86_64.pkg.tar.zst: .*renames" publish stable "$L"
+check "nothing uploaded" test "$(snames)" = "$before"
 
 printf 'publish-github: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))
