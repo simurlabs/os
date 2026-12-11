@@ -158,6 +158,19 @@ check "the greeter has a home of its own, not /" in_env "HOME=$work/run/simurvan
 check "0076: its caches kept from boot to boot, in its own directory" bash -c 'grep -qx "XDG_CACHE_HOME=$1/lib/cache" "$1/hyprland-env" && test -d "$1/lib/cache"' _ "$work"
 check "0076: Mesa's cache bounded" in_env MESA_SHADER_CACHE_MAX_SIZE=64M
 check "nothing remembered" test ! -e "$work/lib/drew-nothing" -a ! -e "$work/lib/software"
+
+# Audit UI-10: no runtime directory (pam_systemd missing from greetd's
+# PAM stack). The greeter's control files (launched, failed, instance,
+# wake) must never be in a directory anyone can make first: before, it
+# used /tmp/simurvan-greeter, which another local user could create and
+# own. Now a new private directory of its own (mktemp -d).
+mkdir -p "$work/tmp"
+run XDG_RUNTIME_DIR= TMPDIR="$work/tmp"
+check "UI-10: no runtime directory: still a login (exits 0)" test $? -eq 0
+fallback_home=$(sed -n 's/^HOME=//p' "$work/hyprland-env")
+check "UI-10: ... never /tmp/simurvan-greeter ($fallback_home)" bash -c '[[ $1 == "$2"/simurvan-greeter.*/home ]]' _ "$fallback_home" "$work/tmp"
+check "UI-10: ... a directory of its own, closed to others (0700)" bash -c 'test "$(stat -c %a "${1%/home}")" = 700' _ "$fallback_home"
+rm -rf -- "${work:?}/tmp"
 state() { [[ $(tr '\t\n' '= ' <"$work/login/state" 2>/dev/null) == "$1" ]]; }
 check "this boot's login is recorded: graphical (ADR 0050)" state "login=graphical gpu=virtio-pci 0x1af4:0x1050 "
 run

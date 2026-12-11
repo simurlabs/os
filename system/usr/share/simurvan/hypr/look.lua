@@ -50,11 +50,15 @@ hl.layer_rule({ name = "simurvan-cover", match = { namespace = "^simurvan-cover$
 -- shown again when the cover's layer closes, or after 10 s when no cover
 -- ever comes (a shell that does not start: the cover gives up at 8 s).
 -- Once a session: the cover leaves $XDG_RUNTIME_DIR/simurvan-handoff-done,
--- so a config reload later never hides the cursor again.
+-- so a config reload later never hides the cursor again. Never looked for
+-- in /tmp, where any local user could make it (audit UI-10): with no
+-- runtime directory the handoff counts as done, as the cover counts it.
 simurvan.handoff = { cover = "simurvan-cover", limit_ms = 10000 }
 function simurvan.handoff.pending()
     if os.getenv("SIMURVAN_HANDOFF") ~= "1" then return false end
-    local done = io.open((os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/simurvan-handoff-done", "r")
+    local run = os.getenv("XDG_RUNTIME_DIR")
+    if not run or run == "" then return false end
+    local done = io.open(run .. "/simurvan-handoff-done", "r")
     if done then
         done:close()
         return false
