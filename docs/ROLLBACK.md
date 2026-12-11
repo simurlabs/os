@@ -132,17 +132,69 @@ All mounted by `subvol=`, never `subvolid=`. The Simurvan ISO sets this up;
 
 ## If the machine does not boot
 
-From the Simurvan ISO (or any Arch ISO):
+From the Simurvan ISO (or any Arch ISO), booted in UEFI mode on the same
+machine:
 
 ```sh
 mount -o subvolid=5 /dev/<root-partition> /mnt
-ls /mnt/@snapshots                     # pick a number N
+ls -a /mnt/@snapshots                  # pick a number N
+```
+
+If `/mnt/@snapshots/.simurvan-rollback` is there, a `simurvan rollback`
+was cut off and its journal is still waiting to be finished: do not
+restore by hand. Boot the installed system (any entry of the boot menu)
+and let `simurvan-update-recover.service` finish or take it back, or run
+`sudo simurvan update --recover`, then use `simurvan rollback`. Otherwise:
+
+```sh
 mv /mnt/@ /mnt/@.broken
 btrfs subvolume snapshot /mnt/@snapshots/N/snapshot /mnt/@
+# The snapshot holds the update journal as it was when it was taken (an
+# update's after snapshot says the update is still unfinished): remove it,
+# or the first boot would undo that update as well.
+rm -f /mnt/@/var/lib/simurvan/update/journal
 mount /dev/<efi-partition> /mnt/@/boot  # put its kernel back
 cp /mnt/@/var/lib/simurvan/boot/* /mnt/@/boot/
+```
+
+Then put the boot menu back to the restored kernel. With Limine
+(`/mnt/@/boot/limine/limine.conf` exists), clear what an update or a
+kernel trial may have left: the boot variables, which can name a slot
+holding another kernel than the restored one, and the markers:
+
+```sh
+for v in LoaderEntryDefault LoaderEntryOneShot; do
+  f=/sys/firmware/efi/efivars/$v-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+  [ -e "$f" ] && chattr -i "$f" && rm "$f"
+done
+rm -f /mnt/@/boot/simurvan/armed /mnt/@/boot/simurvan/trial \
+      /mnt/@/boot/simurvan/trial-failed
+```
+
+With systemd-boot, an update cut off while it ran leaves its fallback
+entry (`simurvan-fallback-*`, the kernel from before that update) as the
+default, and `/boot/simurvan-fallback/armed` says so. If that file is
+there, set the default back to the entry its `previous=` line names (none:
+the one in `loader.conf`) and remove it:
+
+```sh
+a=/mnt/@/boot/simurvan-fallback/armed
+if [ -e "$a" ]; then
+  bootctl --esp-path=/mnt/@/boot set-default "$(sed -n 's/^previous=//p' "$a")"
+  rm "$a"
+fi
+```
+
+Finally:
+
+```sh
 umount -R /mnt && reboot
 ```
+
+`simurvan rollback` does all of this itself. Even if the journal is not
+removed, recovery leaves alone a journal written on another root, so a
+root restored from a snapshot is not moved further back
+([ADR 0095](adr/0095-an-update-journal-belongs-to-the-root-that-wrote-it.md)).
 
 ## Cleaning up
 

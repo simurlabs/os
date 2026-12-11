@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a root restored by hand from an update's after snapshot was moved one update further back at its first boot; audit SY-2, ADR 0095)
+- Every snapshot of `@` holds the update journal as it was then, and Simurvan's own are taken in the middle of an update (the after snapshot holds `applied`, the "(interrupted)" one `undoing`). A root restored from such a snapshot by the steps in docs/ROLLBACK.md booted, `simurvan-update-recover.service` found an unfinished journal and undid that update as well: packages, files and kernel of the snapshot before it.
+- Every journal write now records the root it was made on (`root=`, the btrfs id of the subvolume at `/`, read from `subvolid=` in `/proc/self/mountinfo`). A restored root is a new subvolume with a new id, so `simurvan update --recover` closes a journal another root wrote and undoes nothing ("came with the snapshot this system was restored from"). A journal without `root=` (written before this) is trusted as before.
+- docs/ROLLBACK.md: the hand steps remove the restored copy's update journal and put the boot menu back as `simurvan rollback` does (on Limine `LoaderEntryDefault`, `LoaderEntryOneShot` and the `armed`, `trial` and `trial-failed` markers; on systemd-boot the default the armed fallback replaced), and say not to restore by hand while a rollback journal is in `@snapshots`.
+- Tests: `update::tests::a_root_restored_by_hand_is_not_undone_further` (an after snapshot's `applied` journal written on subvolume 256, recovered on 300: closed, no snapper, package or kernel step; on 256 still undone; failed before with the undo run), `layout::tests::the_root_id_is_the_subvolid_of_the_last_mount_at_root`.
+
 ### Changed (install speed program, S1e: a smaller block image; ADR 0090)
 - The block image is written with every block group `single` (`--metadata single --data single`, `root_image::PROFILE`): mkfs.btrfs's default DUP metadata came in 256 MiB chunks, two copies each, mostly empty. Step 7 makes the installed file system's metadata and system DUP again after the resize (`btrfs balance start -mconvert=dup,soft`, metadata only), as step 4's own mkfs.btrfs makes them; its note says so.
 - Fast builds write the image at zstd 6 (was 3; release stays 15). Any level reads the same; only the build is slower (about twice).

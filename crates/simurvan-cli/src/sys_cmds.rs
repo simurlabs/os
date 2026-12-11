@@ -266,6 +266,11 @@ pub fn recover(reboot_if_needed: bool) -> ExitCode {
         up::Recovered::Undone { pre } => {
             say!("An interrupted update was undone; your system is as it was (snapshot {pre}).");
         }
+        up::Recovered::AnotherRoot { phase, root } => {
+            say!(
+                "An unfinished update ({phase}) came with the snapshot this system was restored from (it was written on subvolume {root}); closed it, nothing undone."
+            );
+        }
     }
     if !rec.reboot {
         return ExitCode::SUCCESS;
