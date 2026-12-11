@@ -1,0 +1,41 @@
+127.0.0.1 - - [11/Dec/2026 16:15:37] "HEAD /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:16:09] "GET /live.sh HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:16:09] "GET /answers HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:16:09] "GET /guest.tar HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:16:16] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:16] "GET /shots/installer-1-simurvan HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:16] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:16] "GET /shots/installer-1-simurvan HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:17] "GET /shots/installer-1-simurvan HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:16:21] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:21] "GET /shots/installer-1-keyboard HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:21] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:21] "GET /shots/installer-1-keyboard HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:22] "GET /shots/installer-1-keyboard HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:16:26] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:26] "GET /shots/installer-2-disk HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:26] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:26] "GET /shots/installer-2-disk HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:27] "GET /shots/installer-2-disk HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:16:34] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:34] "GET /shots/installer-3-how HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:34] "GET /shots/installer-3-how HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:16:41] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:41] "GET /shots/installer-4-you HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:42] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:42] "GET /shots/installer-4-you HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:42] "GET /shots/installer-4-you HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:16:49] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:49] "GET /shots/installer-5-region HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:50] "GET /shots/installer-5-region HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:16:55] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:16:55] "GET /shots/installer-6-summary HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:16:55] "GET /shots/installer-6-summary HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:17:00] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:17:00] "GET /shots/installer-6-are-you-sure HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:17:01] "GET /shots/installer-6-are-you-sure HTTP/1.1" 200 -
+127.0.0.1 - - [11/Dec/2026 16:17:28] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:17:28] "GET /shots/installer-15-wifi HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:17:29] code 404, message File not found
+127.0.0.1 - - [11/Dec/2026 16:17:29] "GET /shots/installer-15-wifi HTTP/1.1" 404 -
+127.0.0.1 - - [11/Dec/2026 16:17:29] "GET /shots/installer-15-wifi HTTP/1.1" 200 -
