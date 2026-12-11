@@ -39,11 +39,16 @@ _revision() { # _revision DIR
     printf 'r%s.g%s' "$n" "$h"
 }
 
+# SIMURVAN_REVISION: the revision read already (build-packages.sh, whose
+# copy of the checkout has no .git).
 pkgver() {
-    local src v rev
+    local src v rev=${SIMURVAN_REVISION:-}
     src=$(_src)
     v=$(sed -nE 's/^version = "([^"]+)"/\1/p' "$src/Cargo.toml" | head -n1)
-    rev=$(_revision "$src") || return 1
+    if [[ -z $rev ]]; then
+        rev=$(_revision "$src") || return 1
+    fi
+    [[ $rev =~ ^r[1-9][0-9]*\.g[0-9a-f]{8,}$ ]] || { echo "pkgver: not a revision: '$rev'" >&2; return 1; }
     printf '%s.%s' "$v" "$rev"
 }
 

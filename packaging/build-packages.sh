@@ -110,17 +110,32 @@ OUT=$(realpath -- "$OUT")
 # ("No space left on device" in check(), Packages (aarch64) 47596671295,
 # with 87 GB free on the runner's disk). /var/tmp is on that disk.
 work=$(mktemp -d -p /var/tmp simurvan-build.XXXXXX)
-cp -a -- "$ROOT/." "$work/src"
+# git refuses a checkout another user owns (CVE-2022-24765), as root's
+# here when install.sh runs this on the person's own clone. The exception
+# is given to these git commands and to makepkg alone, in their own
+# environment (git's "command" scope, which git trusts for
+# safe.directory), never in /etc/gitconfig, where it turned the check off
+# for every user of the machine, root included (audit SH-M5).
+safe_git=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*')
+src_git() { env "${safe_git[@]}" git -C "$ROOT" "$@"; }
+# The copy is the checkout's files as git sees them: tracked ones as they
+# are now, and new ones not ignored. Never .git, target/ or out/: a whole
+# history, a cargo build and the last ISO, gigabytes copied into /var/tmp
+# on the person's own machine for nothing (audit SH-12). Not a checkout
+# (a source tarball): the tree as it is.
+mkdir -p -- "$work/src"
+if [[ $(src_git rev-parse --show-toplevel 2>/dev/null) -ef $ROOT ]]; then
+    src_git ls-files -z --cached --others --exclude-standard |
+        while IFS= read -r -d '' f; do [[ -e $ROOT/$f || -L $ROOT/$f ]] && printf '%s\0' "$f"; done |
+        tar -C "$ROOT" --null --no-recursion -T - -cf - | tar -C "$work/src" -xf - ||
+        die "cannot copy the checkout"
+else
+    cp -a -- "$ROOT/." "$work/src"
+fi
 # One download of each source for every package that names it.
 mkdir -p -- "$work/sources"
 chown -R builder: "$work"
-# git, run by makepkg as builder (pkgver), refuses a checkout whose git
-# directory another user owns (CVE-2022-24765), as when the checkout is a
-# git worktree whose .git points outside the copy. The exception is given
-# to makepkg alone, in its own environment (git's "command" scope, which
-# git trusts for safe.directory), never in /etc/gitconfig, where it turned
-# the check off for every user of the machine, root included (audit SH-M5).
-env_bin=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*')
+env_bin=("${safe_git[@]}")
 if [[ -n $BIN ]]; then
     install -m755 -o builder -- "$BIN" "$work/simurvan"
     env_bin+=(SIMURVAN_BIN="$work/simurvan")
@@ -141,6 +156,16 @@ if ((${#ONLY[@]})); then
         esac
     done
 fi
+# simurvan's version counts the checkout's commits, which the copy has
+# not (no .git): read here, and refused here without the whole history
+# (the PKGBUILD's _revision, audit SH-17).
+for p in "${pkgs[@]}"; do
+    [[ $p == simurvan ]] || continue
+    # shellcheck disable=SC2016  # $1 and $2 are expanded by the inner bash
+    rev=$(env "${safe_git[@]}" bash -c 'source "$1" && _revision "$2"' _ "$ROOT/packaging/simurvan/PKGBUILD" "$ROOT") ||
+        die "simurvan's version needs this checkout's whole git history"
+    env_bin+=(SIMURVAN_REVISION="$rev")
+done
 # The packages built from someone else's source against the snapshot's
 # libraries: makepkg runs with --nodeps as builder, so install what each
 # needs first (sonames are provided by the packages also named).

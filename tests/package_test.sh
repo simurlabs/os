@@ -31,7 +31,7 @@ check "the work copy is not under /tmp" bash -c "grep -qx 'work=\$(mktemp -d -p 
 sh17=$(mktemp -d) || { echo "FAIL temp dir"; exit 1; }
 sh17_pkgver() { # sh17_pkgver CHECKOUT: the PKGBUILD's pkgver() run there, as makepkg does
     mkdir -p "$1/packaging/simurvan" && cp -- "$ROOT/packaging/simurvan/PKGBUILD" "$1/packaging/simurvan/"
-    GIT_CEILING_DIRECTORIES=$sh17 bash -c 'startdir=$1/packaging/simurvan; source "$startdir/PKGBUILD"; pkgver' _ "$1" 2>"$sh17/err"
+    env -u SIMURVAN_REVISION GIT_CEILING_DIRECTORIES="$sh17" bash -c 'startdir=$1/packaging/simurvan; source "$startdir/PKGBUILD"; pkgver' _ "$1" 2>"$sh17/err"
 }
 git init -q -b main "$sh17/whole"
 printf '[package]\nversion = "0.0.1"\n' >"$sh17/whole/Cargo.toml"
@@ -66,9 +66,11 @@ if ((EUID != 0)) && command -v fakeroot >/dev/null; then bp_wrap=(fakeroot); fi
 if ((EUID == 0)) || ((${#bp_wrap[@]})); then
     bpw=$(mktemp -d) || { echo "FAIL temp dir"; exit 1; }
     mkdir -p "$bpw/bin"
-    for t in useradd userdel chown git; do
+    for t in useradd userdel chown; do
         printf '#!/bin/sh\necho "%s $*" >>"$BPW/calls.log"\n' "$t" >"$bpw/bin/$t"
     done
+    # git: logged; `git config` changes nothing, anything else is the real git.
+    printf '#!/bin/sh\necho "git $*" >>"$BPW/calls.log"\n[ "$1" = config ] && exit 0\nexec %s "$@"\n' "$(command -v git)" >"$bpw/bin/git"
     # id builder: the account exists only when BUILDER_EXISTS=1.
     printf '#!/bin/sh\necho "id $*" >>"$BPW/calls.log"\n[ "${BUILDER_EXISTS:-0}" = 1 ]\n' >"$bpw/bin/id"
     printf '#!/bin/sh\nexit 0\n' >"$bpw/bin/makepkg"
@@ -81,6 +83,9 @@ printf '%s\n' "$@" >>"$BPW/runuser.log"
 work=${*: -2:1} pkg=${*: -1}
 mkdir -p "$work/out" && : >"$work/out/$pkg-1-1-any.pkg.tar.zst"
 echo "$work" >"$BPW/work"
+# SNAP=1: what the build's work copy held for makepkg.
+[[ ${SNAP:-0} == 1 ]] && cp -a -- "$work/src" "$BPW/src"
+exit 0
 S
     chmod +x "$bpw/bin"/*
     check "SH-M5: build-packages.sh builds with the stand-ins" bp_run
@@ -93,6 +98,40 @@ S
     check "SH-M5: ... (not made, not removed)" bash -c "! grep -qE '^(useradd|userdel) ' '$bpw/calls.log'"
     check "SH-M5: a failed build ends non-zero" bash -c "! env PATH='$bpw/bin:$PATH' BPW='$bpw' MAKEPKG_FAIL=1 ${bp_wrap[*]} bash '$ROOT/packaging/build-packages.sh' '$bpw/out' --only simurvan-keyring"
     check "SH-M5: ... and removes the account it made too" grep -qx 'userdel -r builder' "$bpw/calls.log"
+
+    # SH-12: the work copy is the checkout's files as git sees them (tracked,
+    # as edited, and new ones not ignored), never its .git, target/ or
+    # out/ (an 18 GB history, a cargo build, the last ISO, copied to
+    # /var/tmp by install.sh on the person's machine). simurvan's version
+    # comes from the checkout itself (SH-17). A checkout of its own:
+    fx=$bpw/fx
+    mkdir -p "$fx/packaging/simurvan"
+    cp -- "$ROOT/packaging/build-packages.sh" "$fx/packaging/"
+    cp -- "$ROOT/packaging/simurvan/PKGBUILD" "$fx/packaging/simurvan/"
+    cp -- "$ROOT/.gitignore" "$fx/"
+    echo one >"$fx/kept" && echo gone >"$fx/deleted"
+    git init -q -b main "$fx" && git -C "$fx" add -A && git -C "$fx" -c user.name=t -c user.email=t@t commit -qm 1
+    echo two >"$fx/kept" && git -C "$fx" -c user.name=t -c user.email=t@t commit -qam 2
+    echo edited >"$fx/kept" && rm "$fx/deleted" && echo new >"$fx/untracked"
+    mkdir -p "$fx/target/release" "$fx/out" && echo build >"$fx/target/release/simurvan" && echo iso >"$fx/out/simurvan.iso"
+    fxh=$(git -C "$fx" rev-parse --short=8 HEAD)
+    fx_run() { # fx_run CHECKOUT: its build-packages.sh --only simurvan with the stand-ins, the copy kept
+        rm -rf -- "$bpw"/*.log "$bpw/src"
+        env PATH="$bpw/bin:$PATH" BPW="$bpw" SNAP=1 ${bp_wrap[@]+"${bp_wrap[@]}"} bash "$1/packaging/build-packages.sh" "$bpw/out" --only simurvan >"$bpw/run.out" 2>&1
+    }
+    check "SH-12: build-packages.sh builds from a checkout" fx_run "$fx"
+    check "SH-12: the copy has no .git" test ! -e "$bpw/src/.git"
+    check "SH-12: ... no target/ (ignored)" test ! -e "$bpw/src/target"
+    check "SH-12: ... no out/ (ignored)" test ! -e "$bpw/src/out"
+    check "SH-12: ... the tracked files as edited" grep -qx edited "$bpw/src/kept"
+    check "SH-12: ... a new file not ignored" grep -qx new "$bpw/src/untracked"
+    check "SH-12: ... not a file deleted in the checkout" test ! -e "$bpw/src/deleted"
+    check "SH-12: ... and the recipes" test -f "$bpw/src/packaging/simurvan/PKGBUILD"
+    check "SH-12: makepkg gets the checkout's revision" grep -qxF "SIMURVAN_REVISION=r2.g$fxh" "$bpw/runuser.log"
+    git clone -q --depth 1 "file://$fx" "$bpw/fxs"
+    rm -f -- "$bpw/runuser.log"
+    check "SH-17: a shallow checkout builds no simurvan" bash -c "! env PATH='$bpw/bin:$PATH' BPW='$bpw' ${bp_wrap[*]} bash '$bpw/fxs/packaging/build-packages.sh' '$bpw/out' --only simurvan"
+    check "SH-17: ... before makepkg" test ! -e "$bpw/runuser.log"
     rm -rf -- "$bpw"
 else
     echo "skip: build-packages.sh with stand-ins (needs root or fakeroot)"
