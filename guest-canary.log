@@ -1,0 +1,2403 @@
+PASS the boot screen let go: plymouth-quit.service succeeded in 102 ms, 4718 ms after the kernel started
+boot 1: the fresh install
+PASS boot menu hidden (timeout 0), quiet boot
+PASS the installed kernel binds its console early (fbcon=nodefer) and unpacks the initramfs before init (initramfs_async=0)
+PASS the console's black is the boot screen's night (vt.default_red/grn/blu: 26,29,36)
+PASS Limine carries Simurvan's look and wallpaper
+PASS the boot screen is Simurvan's (Plymouth theme in the initramfs, splash)
+PASS the user carries the person's name
+PASS simurvan boot config: Simurvan only, unchanged
+PASS Libron is installed
+PASS greetd enabled with Simurvan's configuration
+PASS Simurvan's login screen is up (1s after the guest test started)
+PASS the keyboard chosen at install: console de, login screen and desktop de (no Persian outside Tehran)
+NOTE handoff: 
+E2E-HANDOFF-HOPS retain=yes closefb=yes vt_graphics=yes same_vt=yes adopt=no leave=yes
+E2E-SHOT greeter
+E2E-GREETER-READY
+E2E-DESKTOP-SHOWN
+E2E-TIME enter-to-desktop 2916
+NOTE handoff speed: SIMURVAN-HANDOFF enter-to-desktop=2916 steps=compositor:1504,shell:1591,wallpaper:2142,island:1591,rail:1548 limit=no first=2142 cover=picture
+PASS the password from the install logs in: saman's desktop and shell are running
+PASS ADR 0080: the login applied the theme again: a stale foot theme file is the configured theme's, its copy kept as .bak, theme.json untouched, six files on record
+E2E-TIME login-to-shell-layers 2052
+PASS the shell's layers were up 2052 ms after the login (logind's session of saman to island and rail in hyprctl layers)
+--- from the login to the shell's layers: the journal (session opened at 1796995606.582466, layers seen at 1796995608.634970533, desktop complete at 1796995609.353466851)
+Dec 11 13:26:46.004589 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.005353 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.005421 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.005461 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.005500 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.005530 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.025202 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.025982 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.025982 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.026079 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.026079 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.026079 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.042399 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.043420 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.043420 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.043420 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.043532 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.043532 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.065204 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.065204 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.065204 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.065204 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.065204 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.065204 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.083867 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.083867 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.083867 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.083867 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.083867 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.083867 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.100922 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.101341 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.101366 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.101366 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.101389 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.101417 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.125553 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.125553 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.125553 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.125553 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.125553 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.125553 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.146314 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.147145 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.147228 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.147268 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.147325 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.147369 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.165560 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.165560 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.165560 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.165560 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.165560 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.165560 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.186866 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.186866 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.186866 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.186866 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.186866 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.186866 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.203065 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.203787 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.203860 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.203892 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.203932 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.203960 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.225170 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.225170 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.225170 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.225170 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.225170 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.225170 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.240667 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.241367 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.241408 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.241446 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.241482 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.241512 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.257339 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.258036 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.258077 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.258106 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.258149 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.258198 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.261279 simurvan-e2e simurvan-greeter-qs[1209]:  DEBUG quickshell.service.greetd: Sending greetd request: {"type":"create_session","username":"saman"}
+Dec 11 13:26:46.266706 simurvan-e2e greetd[2268]: config: Config { file: ConfigFile { terminal: ConfigTerminal { vt: None, switch: false, keep_graphics_mode: false }, general: ConfigGeneral { source_profile: true, runfile: "/run/greetd.run", service: "greetd" }, default_session: ConfigSession { command: "", user: "", service: "" }, initial_session: None }, internal: ConfigInternal { session_worker: 12 } }
+Dec 11 13:26:46.284032 simurvan-e2e simurvan-greeter-qs[1209]:  DEBUG quickshell.service.greetd: Received greetd response: {"type":"auth_message","auth_message_type":"secret","auth_message":"Password: "}
+Dec 11 13:26:46.285541 simurvan-e2e simurvan-greeter-qs[1209]:  DEBUG quickshell.service.greetd: Sending greetd request: {"response":"<CENSORED>","type":"post_auth_message_response"}
+Dec 11 13:26:46.286957 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.287619 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.287619 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.287619 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.287619 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.287619 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.293958 simurvan-e2e simurvan-greeter-qs[1209]:  DEBUG quickshell.service.greetd: Received greetd response: {"type":"success"}
+Dec 11 13:26:46.294165 simurvan-e2e simurvan-greeter-qs[1209]:  DEBUG quickshell.service.greetd: Authentication complete.
+Dec 11 13:26:46.307303 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.307986 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.308907 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.308907 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.308907 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.308907 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.311466 simurvan-e2e simurvan-greeter-qs[1209]:  DEBUG quickshell.service.greetd: Sending greetd request: {"cmd":["/usr/share/simurvan/bin/session"],"env":["SIMURVAN_ENTER_AT=1796995606261"],"type":"start_session"}
+Dec 11 13:26:46.314823 simurvan-e2e simurvan-greeter-qs[1209]:  DEBUG quickshell.service.greetd: Received greetd response: {"type":"success"}
+Dec 11 13:26:46.314823 simurvan-e2e simurvan-greeter-qs[1209]:  DEBUG quickshell.service.greetd: Target session set successfully.
+Dec 11 13:26:46.325253 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.325253 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.325253 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.325253 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.325253 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.325253 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.352864 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:46.353584 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.353663 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:46.353702 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+Dec 11 13:26:46.353745 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: initMgpu: no renderer
+Dec 11 13:26:46.353778 simurvan-e2e simurvan-greeter-hyprland[687]: ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+Dec 11 13:26:46.354024 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [IPC::Socket1::CUnixImpl::onServerEvent] [Socket1::Unix] accepted fd 86 from pid 2272
+Dec 11 13:26:46.357835 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [CCompositor::stopCompositor] Hyprland is stopping!
+Dec 11 13:26:46.357835 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [CEventLoopManager::enterLoop] Kicked off the event loop! :(
+Dec 11 13:26:46.357835 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [unsigned int> Config::Supplementary::CExecutor::spawnRawProc] [executor] Executing systemctl --user stop graphical-session.target
+Dec 11 13:26:46.368599 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [unsigned int> Config::Supplementary::CExecutor::spawnRawProc] [executor] Process created with pid 2276
+Dec 11 13:26:46.374053 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [unsigned int> Config::Supplementary::CExecutor::spawnRawProc] [executor] Executing systemctl --user unset-environment DISPLAY WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP QT_QPA_PLATFORMTHEME PATH XDG_DATA_DIRS && hash dbus-update-activation-environment 2>/dev/null && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORMTHEME PATH XDG_DATA_DIRS
+Dec 11 13:26:46.381883 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [unsigned int> Config::Supplementary::CExecutor::spawnRawProc] [executor] Process created with pid 2277
+Dec 11 13:26:46.381883 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [Desktop::View::CWLSurface::destroy] CWLSurface 55cf48f9ae40 called destroy()
+Dec 11 13:26:46.381883 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [Render::GL::CHyprOpenGLImpl::destroyMonitorResources] Monitor Virtual-1 -> destroyed all render data
+Dec 11 13:26:46.381883 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [CXCBConnection::~CXCBConnection] Disconnecting XCB connection 55cf48f867d0
+Dec 11 13:26:46.393072 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [Workspace::CHLWorkspace::~CHLWorkspace] Destroying workspace 1
+Dec 11 13:26:46.395567 simurvan-e2e systemd[500]: Stopped target Hyprland session.
+Dec 11 13:26:46.396244 simurvan-e2e systemd[500]: Stopped target Current graphical user session.
+Dec 11 13:26:46.412623 simurvan-e2e systemd[500]: Stopping Virtual filesystem service...
+Dec 11 13:26:46.413094 simurvan-e2e systemd[500]: Stopped target Session services which should run early before the graphical session is brought up.
+Dec 11 13:26:46.418417 simurvan-e2e simurvan-greeter-qs[1209]:   WARN: Hyprland event socket error: QLocalSocket::PeerClosedError
+Dec 11 13:26:46.419855 simurvan-e2e simurvan-greeter-qs[1209]:   WARN: The Wayland connection broke. Did the Wayland compositor die?
+Dec 11 13:26:46.421614 simurvan-e2e systemd[1]: run-user-966-gvfs.mount: Deactivated successfully.
+Dec 11 13:26:46.430241 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [CCompositor::cleanup] [simurvan] leave frame: CLOSEFB on 1 display(s), the last frame stays
+Dec 11 13:26:46.430241 simurvan-e2e simurvan-greeter-hyprland[687]: DEBUG ]: [main] Hyprland has reached the end.
+Dec 11 13:26:46.432030 simurvan-e2e simurvan-greeter-hyprland[687]: (EE) could not connect to wayland server
+Dec 11 13:26:46.437284 simurvan-e2e systemd[500]: Stopped Virtual filesystem service.
+Dec 11 13:26:46.493683 simurvan-e2e greetd[477]: pam_unix(greetd:session): session closed for user greeter
+Dec 11 13:26:46.565392 simurvan-e2e systemd[1]: session-1.scope: Deactivated successfully.
+Dec 11 13:26:46.566325 simurvan-e2e greetd[2268]: pam_unix(greetd:session): session opened for user saman(uid=1000) by saman(uid=0)
+Dec 11 13:26:46.566907 simurvan-e2e systemd[1]: session-1.scope: Consumed 35.539s CPU time over 34.837s wall clock time, 640.4M memory peak.
+Dec 11 13:26:46.568512 simurvan-e2e systemd-logind[371]: Session 1 logged out. Waiting for processes to exit.
+Dec 11 13:26:46.570251 simurvan-e2e systemd-logind[371]: Removed session 1.
+Dec 11 13:26:46.582466 simurvan-e2e systemd-logind[371]: New session '5' of user 'saman' with class 'user' and type 'tty'.
+Dec 11 13:26:46.588218 simurvan-e2e systemd[1]: Started Session 5 of User saman.
+Dec 11 13:26:46.635425 simurvan-e2e simurvan-theme[2313]: wrote /home/saman/.config/foot/simurvan-theme.ini (chini); its changed copy is kept as /home/saman/.config/foot/simurvan-theme.ini.bak
+Dec 11 13:26:46.793470 simurvan-e2e runuser[2356]: pam_unix(runuser:session): session opened for user saman(uid=1000) by saman(uid=0)
+Dec 11 13:26:46.801290 simurvan-e2e simurvan-session[2345]: Welcome to Hyprland!
+Dec 11 13:26:46.801290 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::bumpNofile] Old rlimit: soft -> 1024, hard -> 524288
+Dec 11 13:26:46.801290 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::bumpNofile] New rlimit: soft -> 524288, hard -> 524288
+Dec 11 13:26:46.801290 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the EventLoopManager!
+Dec 11 13:26:46.801290 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the KeybindManager!
+Dec 11 13:26:46.802252 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the AnimationManager!
+Dec 11 13:26:46.802252 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the DynamicPermissionManager!
+Dec 11 13:26:46.802252 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the MonitorState!
+Dec 11 13:26:46.802252 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the WorkspaceState!
+Dec 11 13:26:46.802252 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the ConfigManager!
+Dec 11 13:26:46.802252 simurvan-e2e simurvan-session[2345]: DEBUG ]: [Config::initConfigManager] [cfg] Regular config at /home/saman/.config/hypr/hyprland.lua
+Dec 11 13:26:46.802252 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the Error Overlay!
+Dec 11 13:26:46.802252 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the LayoutManager!
+Dec 11 13:26:46.802252 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the TokenManager!
+Dec 11 13:26:46.805323 simurvan-e2e simurvan-session[2345]: DEBUG ]: [Config::Lua::CConfigManager::postConfigReload] Disabling stdout logs (debug.enable_stdout_logs = 0). Further logs will be written to /run/user/1000/hypr/11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947_1796995606_268382149/hyprland.log
+Dec 11 13:26:46.805323 simurvan-e2e simurvan-session[2345]: DEBUG ]: [unsigned int> Config::Supplementary::CExecutor::spawnRawProc] [executor] Executing simurvan monitors apply
+Dec 11 13:26:46.807298 simurvan-e2e simurvan-session[2345]: DEBUG ]: [unsigned int> Config::Supplementary::CExecutor::spawnRawProc] [executor] Process created with pid 2357
+Dec 11 13:26:46.807298 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the PointerManager!
+Dec 11 13:26:46.807298 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the AsyncResourceGatherer!
+Dec 11 13:26:46.821025 simurvan-e2e systemd[1]: Started Session 6 of User saman.
+Dec 11 13:26:46.831466 simurvan-e2e runuser[2356]: pam_unix(runuser:session): session closed for user saman
+Dec 11 13:26:46.833010 simurvan-e2e systemd[1]: session-6.scope: Deactivated successfully.
+Dec 11 13:26:46.876834 simurvan-e2e simurvan-session[2345]: pci id for fd 27: 1234:1111, driver (null)
+Dec 11 13:26:46.878721 simurvan-e2e simurvan-session[2345]: pci id for fd 28: 1234:1111, driver (null)
+Dec 11 13:26:46.879779 simurvan-e2e simurvan-session[2345]: pci id for fd 29: 1234:1111, driver (null)
+Dec 11 13:26:46.881621 simurvan-e2e simurvan-session[2345]: pci id for fd 28: 1234:1111, driver (null)
+Dec 11 13:26:46.882573 simurvan-e2e simurvan-session[2345]: pci id for fd 29: 1234:1111, driver (null)
+Dec 11 13:26:46.886753 simurvan-e2e simurvan-session[2345]: pci id for fd 34: 1234:1111, driver (null)
+Dec 11 13:26:46.888744 simurvan-e2e simurvan-session[2345]: pci id for fd 35: 1234:1111, driver (null)
+Dec 11 13:26:46.889835 simurvan-e2e simurvan-session[2345]: pci id for fd 36: 1234:1111, driver (null)
+Dec 11 13:26:46.891706 simurvan-e2e simurvan-session[2345]: pci id for fd 35: 1234:1111, driver (null)
+Dec 11 13:26:46.892741 simurvan-e2e simurvan-session[2345]: pci id for fd 36: 1234:1111, driver (null)
+Dec 11 13:26:46.924579 simurvan-e2e simurvan-session[2345]: pci id for fd 37: 1234:1111, driver (null)
+Dec 11 13:26:46.926610 simurvan-e2e simurvan-session[2345]: pci id for fd 38: 1234:1111, driver (null)
+Dec 11 13:26:46.927620 simurvan-e2e simurvan-session[2345]: pci id for fd 39: 1234:1111, driver (null)
+Dec 11 13:26:46.929607 simurvan-e2e simurvan-session[2345]: pci id for fd 38: 1234:1111, driver (null)
+Dec 11 13:26:46.930622 simurvan-e2e simurvan-session[2345]: pci id for fd 39: 1234:1111, driver (null)
+Dec 11 13:26:46.986018 simurvan-e2e systemd[2211]: Created slice User Core Session Slice.
+Dec 11 13:26:46.986900 simurvan-e2e systemd[2211]: Starting D-Bus User Message Bus...
+Dec 11 13:26:46.999743 simurvan-e2e dbus-broker-launch[2378]: Service file '/usr/share/dbus-1/services/fr.emersion.mako.service' is not named after the D-Bus name 'org.freedesktop.Notifications'.
+Dec 11 13:26:47.000295 simurvan-e2e dbus-broker-launch[2378]: Policy to allow eavesdropping in /usr/share/dbus-1/session.conf +31: Eavesdropping is deprecated and ignored
+Dec 11 13:26:47.000295 simurvan-e2e dbus-broker-launch[2378]: Policy to allow eavesdropping in /usr/share/dbus-1/session.conf +33: Eavesdropping is deprecated and ignored
+Dec 11 13:26:47.000500 simurvan-e2e systemd[2211]: Started D-Bus User Message Bus.
+Dec 11 13:26:47.003325 simurvan-e2e dbus-broker-launch[2378]: Ready
+Dec 11 13:26:47.008995 simurvan-e2e systemd[2211]: Starting Virtual filesystem service...
+Dec 11 13:26:47.036254 simurvan-e2e systemd[2211]: Started Virtual filesystem service.
+Dec 11 13:26:47.059548 simurvan-e2e systemd[2211]: Starting User preferences database...
+Dec 11 13:26:47.075224 simurvan-e2e systemd[2211]: Started User preferences database.
+Dec 11 13:26:47.081173 simurvan-e2e runuser[2404]: pam_unix(runuser:session): session opened for user saman(uid=1000) by saman(uid=0)
+Dec 11 13:26:47.108004 simurvan-e2e systemd[1]: Started Session 7 of User saman.
+Dec 11 13:26:47.224038 simurvan-e2e systemd[2211]: Starting Portal service...
+Dec 11 13:26:47.245953 simurvan-e2e systemd[2211]: Starting sandboxed app permission store...
+Dec 11 13:26:47.262930 simurvan-e2e systemd[2211]: Started sandboxed app permission store.
+Dec 11 13:26:47.276457 simurvan-e2e systemd[2211]: Starting flatpak document portal service...
+Dec 11 13:26:47.297617 simurvan-e2e systemd[2211]: Started flatpak document portal service.
+Dec 11 13:26:47.310346 simurvan-e2e systemd[2211]: Starting Portal service (GTK/GNOME implementation)...
+Dec 11 13:26:47.451001 simurvan-e2e simurvan-session[2296]: DEBUG from start-hyprland ]: got an event from hyprland
+Dec 11 13:26:47.464998 simurvan-e2e systemd[2211]: Starting User folders update...
+Dec 11 13:26:47.486927 simurvan-e2e systemd[2211]: Finished User folders update.
+Dec 11 13:26:47.487317 simurvan-e2e systemd[2211]: Reached target Session services which should run early before the graphical session is brought up.
+Dec 11 13:26:47.487436 simurvan-e2e systemd[2211]: Reached target Current graphical user session.
+Dec 11 13:26:47.487525 simurvan-e2e systemd[2211]: Reached target Hyprland session.
+Dec 11 13:26:47.490950 simurvan-e2e runuser[2404]: pam_unix(runuser:session): session closed for user saman
+Dec 11 13:26:47.495782 simurvan-e2e systemd[1]: session-7.scope: Deactivated successfully.
+Dec 11 13:26:47.544537 simurvan-e2e simurvan-session[2456]: XWAYLAND: Disabling GLAMOR support
+Dec 11 13:26:47.553069 simurvan-e2e systemd[2211]: Starting Accessibility services bus...
+Dec 11 13:26:47.596204 simurvan-e2e systemd[2211]: Started Accessibility services bus.
+Dec 11 13:26:47.604536 simurvan-e2e dbus-broker-launch[2475]: Ready
+Dec 11 13:26:47.608243 simurvan-e2e simurvan-session[2476]: The XKEYBOARD keymap compiler (xkbcomp) reports:
+Dec 11 13:26:47.608243 simurvan-e2e simurvan-session[2476]: > Warning:          Unsupported maximum keycode 709, clipping.
+Dec 11 13:26:47.608243 simurvan-e2e simurvan-session[2476]: >                   X11 cannot support keycodes above 255.
+Dec 11 13:26:47.608660 simurvan-e2e simurvan-session[2476]: > Warning:          Virtual modifier Hyper multiply defined
+Dec 11 13:26:47.608660 simurvan-e2e simurvan-session[2476]: >                   Using 0, ignoring 0
+Dec 11 13:26:47.608660 simurvan-e2e simurvan-session[2476]: > Warning:          Virtual modifier ScrollLock multiply defined
+Dec 11 13:26:47.608660 simurvan-e2e simurvan-session[2476]: >                   Using 0, ignoring 0
+Dec 11 13:26:47.638458 simurvan-e2e systemd[2211]: Created slice Slice /app/dbus-:1.15-org.a11y.atspi.Registry.
+Dec 11 13:26:47.645104 simurvan-e2e systemd[2211]: Started dbus-:1.15-org.a11y.atspi.Registry@0.service.
+Dec 11 13:26:47.647919 simurvan-e2e systemd[2211]: Started Portal service (GTK/GNOME implementation).
+Dec 11 13:26:47.684557 simurvan-e2e systemd[1]: Starting RealtimeKit Scheduling Policy Service...
+Dec 11 13:26:47.703480 simurvan-e2e at-spi2-registryd[2479]: SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+Dec 11 13:26:47.726731 simurvan-e2e systemd[1]: Started RealtimeKit Scheduling Policy Service.
+Dec 11 13:26:47.728406 simurvan-e2e rtkit-daemon[2482]: Handling system-suspend using logind.
+Dec 11 13:26:47.773198 simurvan-e2e systemd[2211]: Started PipeWire Multimedia Service.
+Dec 11 13:26:47.779091 simurvan-e2e systemd[2211]: Started Multimedia Service Session Manager.
+Dec 11 13:26:47.781103 simurvan-e2e runuser[2498]: pam_unix(runuser:session): session opened for user saman(uid=1000) by saman(uid=0)
+Dec 11 13:26:47.833036 simurvan-e2e systemd[1]: Started Session 8 of User saman.
+Dec 11 13:26:47.858620 simurvan-e2e systemd[1]: Starting Authorization Manager...
+Dec 11 13:26:47.867930 simurvan-e2e runuser[2498]: pam_unix(runuser:session): session closed for user saman
+Dec 11 13:26:47.871315 simurvan-e2e systemd[1]: session-8.scope: Deactivated successfully.
+Dec 11 13:26:47.872950 simurvan-e2e systemd[2211]: Starting Portal service (Hyprland implementation)...
+Dec 11 13:26:47.916452 simurvan-e2e systemd[2211]: Started Portal service (Hyprland implementation).
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG] Initializing xdph...
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG] XDG_CURRENT_DESKTOP set to Hyprland
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG] Gathering exported interfaces
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wl_seat (ver 9)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wl_data_device_manager (ver 3)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wl_compositor (ver 6)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wl_subcompositor (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wl_shm (ver 2)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_viewporter (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_tearing_control_manager_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_fractional_scale_manager_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zxdg_output_manager_v1 (ver 3)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_cursor_shape_manager_v1 (ver 2)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_idle_inhibit_manager_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_relative_pointer_manager_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zxdg_decoration_manager_v1 (ver 2)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_alpha_modifier_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwlr_gamma_control_manager_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: ext_foreign_toplevel_list_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_pointer_gestures_v1 (ver 3)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwlr_foreign_toplevel_manager_v1 (ver 3)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG] [toplevel] (activate) locks: 1
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_keyboard_shortcuts_inhibit_manager_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_text_input_manager_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_text_input_manager_v3 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_pointer_constraints_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwlr_output_power_manager_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: xdg_activation_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: ext_idle_notifier_v1 (ver 2)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: hyprland_lock_notifier_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: ext_session_lock_manager_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_input_method_manager_v2 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_virtual_keyboard_manager_v1 (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwlr_virtual_pointer_manager_v1 (ver 2)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwlr_output_manager_v1 (ver 4)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: org_kde_kwin_server_decoration_manager (ver 1)
+Dec 11 13:26:47.952431 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: hyprland_focus_grab_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_tablet_manager_v2 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwlr_layer_shell_v1 (ver 5)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_presentation (ver 2)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: xdg_wm_base (ver 7)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwlr_data_control_manager_v1 (ver 2)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwp_primary_selection_device_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: xwayland_shell_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: hyprland_toplevel_mapping_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG] [toplevel mapping] registered manager
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: hyprland_global_shortcuts_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG] [globalshortcuts] registered
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: xdg_wm_dialog_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_single_pixel_buffer_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_security_context_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: hyprland_ctm_control_manager_v1 (ver 2)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: hyprland_input_capture_manager_v1 (ver 2)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG] [input-capture] initializing input capture portal
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG] [input-capture] init successful
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: hyprland_surface_manager_v1 (ver 2)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_content_type_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: xdg_toplevel_tag_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: xdg_system_bell_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: vicinae_hotkey_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: xx_hotkey_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: ext_workspace_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: ext_data_control_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_pointer_warp_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_fifo_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zxdg_exporter_v2 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zxdg_importer_v2 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: ext_background_effect_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: wp_commit_timing_manager_v1 (ver 1)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: zwlr_screencopy_manager_v1 (ver 3)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG] [pipewire] connected
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG] [screencopy] init successful
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: hyprland_toplevel_export_manager_v1 (ver 2)
+Dec 11 13:26:47.953449 simurvan-e2e xdg-desktop-portal-hyprland[2513]: [LOG]  | Got interface: ext_output_image_capture_source_manager_v1 (ver 1)
+Dec 11 13:26:47.984347 simurvan-e2e polkitd[2504]: Started polkitd version 128
+Dec 11 13:26:47.996361 simurvan-e2e systemd[2211]: Started Portal service.
+Dec 11 13:26:47.999965 simurvan-e2e systemd[1]: Started Authorization Manager.
+Dec 11 13:26:48.074071 simurvan-e2e rtkit-daemon[2482]: Successfully made thread 2497 of process 2497 owned by '1000' high priority at nice level -11.
+Dec 11 13:26:48.086820 simurvan-e2e rtkit-daemon[2482]: Successfully made thread 2503 of process 2497 owned by '1000' RT at priority 20.
+Dec 11 13:26:48.109690 simurvan-e2e wireplumber[2499]: default: Failed to get percentage from UPower: org.freedesktop.DBus.Error.NameHasNoOwner
+Dec 11 13:26:48.109708 simurvan-e2e wireplumber[2499]: spa.bluez5: BlueZ system service is not available
+Dec 11 13:26:48.110657 simurvan-e2e rtkit-daemon[2482]: Successfully made thread 2499 of process 2499 owned by '1000' high priority at nice level -11.
+Dec 11 13:26:48.126862 simurvan-e2e rtkit-daemon[2482]: Successfully made thread 2556 of process 2499 owned by '1000' RT at priority 20.
+Dec 11 13:26:48.144091 simurvan-e2e rtkit-daemon[2482]: Successfully made thread 2499 of process 2499 owned by '1000' high priority at nice level -11.
+Dec 11 13:26:48.158725 simurvan-e2e rtkit-daemon[2482]: Successfully made thread 2524 of process 2499 owned by '1000' RT at priority 20.
+Dec 11 13:26:48.159603 simurvan-e2e wireplumber[2499]: wp-device: SPA handle 'api.libcamera.enum.manager' could not be loaded: No such file or directory
+Dec 11 13:26:48.159616 simurvan-e2e wireplumber[2499]: s-monitors-libcamera: PipeWire's libcamera SPA plugin is missing or broken. Some camera types may not be supported.
+Dec 11 13:26:48.165545 simurvan-e2e runuser[2575]: pam_unix(runuser:session): session opened for user saman(uid=1000) by saman(uid=0)
+Dec 11 13:26:48.206001 simurvan-e2e systemd[1]: Started Session 9 of User saman.
+Dec 11 13:26:48.257019 simurvan-e2e runuser[2575]: pam_unix(runuser:session): session closed for user saman
+Dec 11 13:26:48.263357 simurvan-e2e systemd[1]: session-9.scope: Deactivated successfully.
+Dec 11 13:26:48.305201 simurvan-e2e systemd[2211]: Starting Lightweight Wayland notification daemon...
+Dec 11 13:26:48.364285 simurvan-e2e systemd[2211]: Started Lightweight Wayland notification daemon.
+Dec 11 13:26:48.552496 simurvan-e2e runuser[2608]: pam_unix(runuser:session): session opened for user saman(uid=1000) by saman(uid=0)
+Dec 11 13:26:48.598209 simurvan-e2e simurvan-shell-watch[2612]: the shell is on the screen (1 s after the desktop started)
+Dec 11 13:26:48.612108 simurvan-e2e systemd[1]: Started Session 10 of User saman.
+Dec 11 13:26:48.621840 simurvan-e2e runuser[2608]: pam_unix(runuser:session): session closed for user saman
+Dec 11 13:26:48.623557 simurvan-e2e systemd[1]: session-10.scope: Deactivated successfully.
+Dec 11 13:26:48.892312 simurvan-e2e runuser[2633]: pam_unix(runuser:session): session opened for user saman(uid=1000) by saman(uid=0)
+Dec 11 13:26:48.914586 simurvan-e2e systemd-journald[239]: Received client request to sync journal (with offlining).
+Dec 11 13:26:48.954916 simurvan-e2e systemd[1]: Started Session 11 of User saman.
+Dec 11 13:26:48.972663 simurvan-e2e systemd[1]: session-11.scope: Deactivated successfully.
+Dec 11 13:26:48.967989 simurvan-e2e runuser[2633]: pam_unix(runuser:session): session closed for user saman
+Dec 11 13:26:49.199172 simurvan-e2e simurvan-handoff[2643]: SIMURVAN-HANDOFF enter-to-desktop=2916 steps=compositor:1504,shell:1591,wallpaper:2142,island:1591,rail:1548 limit=no first=2142 cover=picture
+Dec 11 13:26:49.225622 simurvan-e2e runuser[2654]: pam_unix(runuser:session): session opened for user saman(uid=1000) by saman(uid=0)
+Dec 11 13:26:49.258839 simurvan-e2e systemd[1]: Started Session 12 of User saman.
+Dec 11 13:26:49.302003 simurvan-e2e systemd[2211]: Started Hyprland Polkit Authentication Agent.
+Dec 11 13:26:49.313354 simurvan-e2e runuser[2654]: pam_unix(runuser:session): session closed for user saman
+Dec 11 13:26:49.316646 simurvan-e2e systemd[1]: session-12.scope: Deactivated successfully.
+Dec 11 13:26:49.347029 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: CConfigManager: no hyprtoolkit.conf found, using defaults (expected at $XDG_CONFIG_HOME/hypr/hyprtoolkit.conf or ~/.config/hypr/hyprtoolkit.conf)
+Dec 11 13:26:49.351510 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: Starting the Wayland platform
+Dec 11 13:26:49.351510 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: Connected to a wayland compositor: Hyprland
+Dec 11 13:26:49.351510 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: Got registry at 0x55cec9e204c0
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB4H with modifier LINEAR
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB4H with modifier INVALID
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XB4H with modifier LINEAR
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XB4H with modifier INVALID
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB48 with modifier LINEAR
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB48 with modifier INVALID
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XB48 with modifier LINEAR
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XB48 with modifier INVALID
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AR30 with modifier LINEAR
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AR30 with modifier INVALID
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XR30 with modifier LINEAR
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XR30 with modifier INVALID
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB30 with modifier LINEAR
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB30 with modifier INVALID
+Dec 11 13:26:49.373519 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XB30 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XB30 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AR24 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AR24 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format BA24 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format BA24 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB24 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB24 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format RA24 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format RA24 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XR24 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XR24 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format BX24 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format BX24 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XB24 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format XB24 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format RX24 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format RX24 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AR15 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AR15 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB15 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB15 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AR12 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AR12 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB12 with modifier LINEAR
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB12 with modifier INVALID
+Dec 11 13:26:49.373953 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format RG16 with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format RG16 with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format R8 with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format R8 with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format R16 with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format R16 with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format GR88 with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format GR88 with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format GR32 with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format GR32 with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format R  H with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format R  H with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format R  F with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format R  F with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format GR H with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format GR H with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format GR F with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format GR F with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format BGRF with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format BGRF with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB8F with modifier LINEAR
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got format AB8F with modifier INVALID
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got main device
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: WARN ]: zwp_linux_dmabuf_v1: DRM device has no render node, using primary.
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got node /dev/dri/card0
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: Got done
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: wayland output 72: name Virtual-1
+Dec 11 13:26:49.376531 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: wayland output 72: description Red Hat Inc. QEMU Monitor  (Virtual-1)
+Dec 11 13:26:49.377027 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: wayland output 72: dimensions [Vector2D: x: 1280, y: 800]
+Dec 11 13:26:49.377027 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: wayland output 72: make Red Hat, Inc. model QEMU Monitor
+Dec 11 13:26:49.377027 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: wayland output 72: done
+Dec 11 13:26:49.377027 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: zwp_linux_dmabuf_v1: opened node /dev/dri/card0 with fd 10
+Dec 11 13:26:49.406144 simurvan-e2e runuser[2688]: pam_unix(runuser:session): session opened for user saman(uid=1000) by saman(uid=0)
+Dec 11 13:26:49.416619 simurvan-e2e hyprpolkitagent[2661]: pci id for fd 10: 1234:1111, driver (null)
+Dec 11 13:26:49.418946 simurvan-e2e hyprpolkitagent[2661]: pci id for fd 11: 1234:1111, driver (null)
+Dec 11 13:26:49.420039 simurvan-e2e hyprpolkitagent[2661]: pci id for fd 12: 1234:1111, driver (null)
+Dec 11 13:26:49.422479 simurvan-e2e hyprpolkitagent[2661]: pci id for fd 11: 1234:1111, driver (null)
+Dec 11 13:26:49.424286 simurvan-e2e hyprpolkitagent[2661]: pci id for fd 12: 1234:1111, driver (null)
+Dec 11 13:26:49.427599 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: Supported EGL global extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+Dec 11 13:26:49.428831 simurvan-e2e hyprpolkitagent[2661]: ERR ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:49.428831 simurvan-e2e hyprpolkitagent[2661]: ERR ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+Dec 11 13:26:49.428831 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: eglDeviceFromDRMFD: No drm devices found
+Dec 11 13:26:49.428831 simurvan-e2e hyprpolkitagent[2661]: WARN ]: EGL: EXT_platform_device or EGL_EXT_device_query not supported, using gbm
+Dec 11 13:26:49.428831 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: DRM dev /dev/dri/card0 has no render node, falling back to primary
+Dec 11 13:26:49.428831 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: DRM dev versionName
+Dec 11 13:26:49.428831 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: openRenderNode got drm device /dev/dri/card0
+Dec 11 13:26:49.431275 simurvan-e2e hyprpolkitagent[2661]: pci id for fd 17: 1234:1111, driver (null)
+Dec 11 13:26:49.434037 simurvan-e2e hyprpolkitagent[2661]: pci id for fd 18: 1234:1111, driver (null)
+Dec 11 13:26:49.436472 simurvan-e2e hyprpolkitagent[2661]: pci id for fd 19: 1234:1111, driver (null)
+Dec 11 13:26:49.437199 simurvan-e2e hyprpolkitagent[2661]: pci id for fd 18: 1234:1111, driver (null)
+Dec 11 13:26:49.437969 simurvan-e2e systemd[1]: Started Session 13 of User saman.
+Dec 11 13:26:49.438354 simurvan-e2e hyprpolkitagent[2661]: pci id for fd 19: 1234:1111, driver (null)
+Dec 11 13:26:49.441650 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: EGL: EXT_create_context_robustness supported, requesting lose on reset
+Dec 11 13:26:49.445758 simurvan-e2e runuser[2688]: pam_unix(runuser:session): session closed for user saman
+Dec 11 13:26:49.452409 simurvan-e2e systemd[1]: session-13.scope: Deactivated successfully.
+Dec 11 13:26:49.475073 simurvan-e2e hyprpolkitagent[2661]: DEBUG ]: DRM syncobj timeline support: no
+--- saman's user units by start time (systemd-analyze --user blame)
+772ms xdg-desktop-portal.service
+337ms xdg-desktop-portal-gtk.service
+ 59ms mako.service
+ 43ms xdg-desktop-portal-hyprland.service
+ 43ms at-spi-dbus-bus.service
+ 30ms dbus.socket
+ 27ms gvfs-daemon.service
+ 21ms xdg-document-portal.service
+ 18ms xdg-user-dirs.service
+ 16ms xdg-permission-store.service
+ 15ms dconf.service
+ 13ms dbus-broker.service
+786us systemd-ask-password.socket
+619us systemd-storage-fs.socket
+596us systemd-journalctl.socket
+ 73us dirmngr.socket
+ 63us systemd-machined.socket
+ 51us pipewire-pulse.socket
+ 31us pipewire.socket
+ 31us systemd-importd.socket
+ 30us p11-kit-server.socket
+ 20us gpg-agent-browser.socket
+ 17us keyboxd.socket
+ 17us gpg-agent-ssh.socket
+ 15us gpg-agent-extra.socket
+ 15us gpg-agent.socket
+PASS the desktop owns the screen: Virtual-1 1280x800
+PASS the desktop types with the keyboard chosen at install (de alone)
+PASS the machine layer: gpu card0 bochs-drm screen Virtual-1 1280x800 
+PASS the user layer: one file per section in ~/.config/simurvan
+--- hyprctl configerrors
+
+PASS every section of every layer loaded without a config error
+PASS doctor reports the layers: system sealed · machine: client.env (detected), env (detected), keyboard (installer), machine.txt (detected), monitors (detected) · user: no home
+PASS one home: /usr/lib/simurvan only links into it, Plymouth's copy matches its source
+PASS the default apps and developer tools are installed
+PASS Chromium installed on the first boot with internet, through simurvan update (chromium 158.0.8127.88-2)
+PASS folders open in Nautilus for saman
+PASS the shell is on the desktop (island and rail layers)
+E2E-SHOT desktop
+PASS Simurvan's Quickshell, built for this Qt (0.3.2-1.2, Qt 6.12.1-1)
+PASS Simurvan's Hyprland runs the desktop (0.57.2-2.4, vmwgfx handle release and background first frame built in)
+PASS Simurvan's Plymouth and greetd hand the boot screen on (26.134.222-3.2, 0.10.3-2.1; CLOSEFB in the initramfs)
+--- hyprctl layers
+Monitor Virtual-1:
+	Layer level 0 (background):
+		Layer 55b7a79efac0: xywh: 0 0 1280 800, a: 1, namespace: simurvan-wallpaper, pid: 2419
+	Layer level 1 (bottom):
+	Layer level 2 (top):
+		Layer 55b7a7a158a0: xywh: 422 704 436 96, a: 1, namespace: simurvan-island, pid: 2419
+		Layer 55b7a79c6ad0: xywh: 4 285 18 160, a: 1, namespace: simurvan-rail, pid: 2419
+	Layer level 3 (overlay):
+--- saman's shell log
+[READER] 2026-12-11 13:27:05.517 DEBUG quickshell.logging: Created memfd 3 for early logs.
+[READER] 2026-12-11 13:27:05.517 DEBUG quickshell.logging: Created memfd 4 for early detailed logs.
+[READER] 2026-12-11 13:27:05.517 DEBUG quickshell.logging: Logger initialized.
+[READER] 2026-12-11 13:27:05.517 DEBUG quickshell.paths: Initialized base runtime path: "/run/user/1000/quickshell"
+[READER] 2026-12-11 13:27:05.518 DEBUG quickshell.paths: Collecting instances from "/run/user/1000/quickshell/by-path/7951f1d7a61c152eabcced202601d2c5"
+[READER] 2026-12-11 13:27:05.518 DEBUG quickshell.paths: Found instance "7v1nouvpt" (pid 2419) at "/run/user/1000/quickshell/by-path/7951f1d7a61c152eabcced202601d2c5/7v1nouvpt"
+2026-12-11 13:26:47.000  INFO: Launching config: "/usr/share/simurvan/shell/shell.qml"
+2026-12-11 13:26:47.000  INFO: Shell ID: "7951f1d7a61c152eabcced202601d2c5" Path ID "7951f1d7a61c152eabcced202601d2c5"
+2026-12-11 13:26:47.000  INFO: Saving logs to "/run/user/1000/quickshell/by-id/7v1nouvpt/log.qslog"
+2026-12-11 13:26:47.000  INFO: Configuration Loaded
+2026-12-11 13:26:48.000  WARN qt.qpa.services: Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: Connection already associated with an application ID")
+--- saman's Hyprland log
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: CDRMRenderer(drm): Can't create renderer, no matching devices found
+ERR from aquamarine ]: drm: initMgpu: no renderer
+ERR from aquamarine ]: drm: Failed to update renderer state for Virtual-1 on applyCommit
+ERR from aquamarine ]: atomic drm: failed to commit ctm: no ctm prop support
+DEBUG from aquamarine ]: Supported EGL client extensions: (16) EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXT
+ERR from aquamarine ]: [EGL] Command eglQueryDeviceStringEXT errored out with EGL_BAD_PARAMETER (0x12300): eglQueryDeviceStringEXTPASS picture of the desktop after the login (grim)
+Dec 11 13:26:10 simurvan-e2e systemd[1]: Starting Greeter daemon...
+Dec 11 13:26:10 simurvan-e2e systemd[1]: Started Greeter daemon.
+Dec 11 13:26:10 simurvan-e2e greetd[467]: config: Config { file: ConfigFile { terminal: ConfigTerminal { vt: Specific(1), switch: true, keep_graphics_mode: true }, general: ConfigGeneral { source_profile: true, runfile: "/run/greetd.run", service: "greetd" }, default_session: ConfigSession { command: "/usr/share/simurvan/bin/greeter", user: "greeter", service: "greetd-greeter" }, initial_session: None }, internal: ConfigInternal { session_worker: 0 } }
+Dec 11 13:26:10 simurvan-e2e greetd[477]: config: Config { file: ConfigFile { terminal: ConfigTerminal { vt: None, switch: false, keep_graphics_mode: false }, general: ConfigGeneral { source_profile: true, runfile: "/run/greetd.run", service: "greetd" }, default_session: ConfigSession { command: "", user: "", service: "" }, initial_session: None }, internal: ConfigInternal { session_worker: 11 } }
+Dec 11 13:26:10 simurvan-e2e greetd[477]: pam_unix(greetd:session): session opened for user greeter(uid=966) by greeter(uid=0)
+Dec 11 13:26:46 simurvan-e2e greetd[2268]: config: Config { file: ConfigFile { terminal: ConfigTerminal { vt: None, switch: false, keep_graphics_mode: false }, general: ConfigGeneral { source_profile: true, runfile: "/run/greetd.run", service: "greetd" }, default_session: ConfigSession { command: "", user: "", service: "" }, initial_session: None }, internal: ConfigInternal { session_worker: 12 } }
+Dec 11 13:26:46 simurvan-e2e greetd[2268]: pam_unix(greetd:session): session opened for user saman(uid=1000) by saman(uid=0)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: Welcome to Hyprland!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:                      YY    UJ
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:                     YYY    UUJ
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:                    XXXY    UUUU
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:                   zXXXX    UUUUU
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:                 zzzzX        UUUUJ
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:                cczzz          UUUUJ
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:              vccccz            UUUUUJ
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:             vvcccc              UUUUUJ
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:            vvvvv                  UUUUJ
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:           uuuvv                    UUUUJ
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:          uuuuu                      UUUUU
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:         nnnuu                        UUUUU
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:        nnnnn                          YUUUU
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:        xxnn                            YUUU
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:        xxxn                            YYUU
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:       xxxx                              YYUU
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:       rxxx                              YYYY
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:       rrrx                              YYYY
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:        rrrx                            XXXY
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:        rrrr                            XXXX
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:         rrrr                          zzXX
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:          rrrr                        zzzz
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:           rrrrr                    ccczz
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:            rrrrrx                vccccc
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:              rrrrxxxx        uuvvvvvc
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:                 rrxxxxxxnnnnuuuuuv
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]:                     xxxxxnnnnu
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::bumpNofile] Old rlimit: soft -> 1024, hard -> 524288
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::bumpNofile] New rlimit: soft -> 524288, hard -> 524288
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the EventLoopManager!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the KeybindManager!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the AnimationManager!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the DynamicPermissionManager!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the MonitorState!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the WorkspaceState!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the ConfigManager!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [Config::initConfigManager] [cfg] Regular config at /home/saman/.config/hypr/hyprland.lua
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the Error Overlay!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the LayoutManager!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the TokenManager!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [Config::Lua::CConfigManager::postConfigReload] Disabling stdout logs (debug.enable_stdout_logs = 0). Further logs will be written to /run/user/1000/hypr/11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947_1796995606_268382149/hyprland.log
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [unsigned int> Config::Supplementary::CExecutor::spawnRawProc] [executor] Executing simurvan monitors apply
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [unsigned int> Config::Supplementary::CExecutor::spawnRawProc] [executor] Process created with pid 2357
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the PointerManager!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: DEBUG ]: [CCompositor::initManagers] Creating the AsyncResourceGatherer!
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 27: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 28: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 29: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 28: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 29: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 34: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 35: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 36: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 35: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 36: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 37: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 38: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 39: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 38: 1234:1111, driver (null)
+Dec 11 13:26:46 simurvan-e2e simurvan-session[2345]: pci id for fd 39: 1234:1111, driver (null)
+Dec 11 13:26:47 simurvan-e2e simurvan-session[2296]: DEBUG from start-hyprland ]: got an event from hyprland
+Dec 11 13:26:47 simurvan-e2e simurvan-session[2456]: XWAYLAND: Disabling GLAMOR support
+Dec 11 13:26:47 simurvan-e2e simurvan-session[2476]: The XKEYBOARD keymap compiler (xkbcomp) reports:
+Dec 11 13:26:47 simurvan-e2e simurvan-session[2476]: > Warning:          Unsupported maximum keycode 709, clipping.
+Dec 11 13:26:47 simurvan-e2e simurvan-session[2476]: >                   X11 cannot support keycodes above 255.
+Dec 11 13:26:47 simurvan-e2e simurvan-session[2476]: > Warning:          Virtual modifier Hyper multiply defined
+Dec 11 13:26:47 simurvan-e2e simurvan-session[2476]: >                   Using 0, ignoring 0
+Dec 11 13:26:47 simurvan-e2e simurvan-session[2476]: > Warning:          Virtual modifier ScrollLock multiply defined
+Dec 11 13:26:47 simurvan-e2e simurvan-session[2476]: >                   Using 0, ignoring 0
+Dec 11 13:26:47 simurvan-e2e simurvan-session[2476]: Errors from xkbcomp are not fatal to the X server
+PASS no fallback to the text login
+--- watchdogs
+the login screen is on the screen (2 s after Hyprland started)
+the shell is on the screen (1 s after the desktop started)
+PASS neither watchdog fired: login screen is on the screen (2 s after Hyprland started); shell is on the screen (1 s after the desktop started)
+PASS doctor: graphics drawn in software (no 3D on QEMU's display)
+PASS the login is recorded graphical; the login watch left tty1 alone
+PASS no display fallback on a display that works (no record, the unit never ran, no nomodeset)
+PASS the login screen started no portal and no sound server (nothing logged)
+PASS saman's session has its sound server (PipeWire, WirePlumber)
+PASS no unit failed on the installed system's first boot
+PASS the kernel logged no error (drivers, firmware, file systems)
+PASS no service logged an error on the first boot
+PASS NetworkManager connected by itself (enp0s2:ethernet:connected lo:loopback:connected (externally) after 1s)
+--- journal -p warning (first boot)
+[    1.372226] archlinux kernel: Speculative Return Stack Overflow: IBPB-extending microcode not applied!
+[    1.372232] archlinux kernel: Speculative Return Stack Overflow: WARNING: See https://kernel.org/doc/html/latest/admin-guide/hw-vuln/srso.html for mitigation options.
+[    1.372607] archlinux kernel: virt/tdx: TDX not supported by the host platform
+[    4.997711] simurvan-e2e dbus-broker-launch[363]: Activation request for 'org.freedesktop.resolve1' failed: The systemd unit 'dbus-org.freedesktop.resolve1.service' could not be found.
+[    5.064246] simurvan-e2e dbus-broker-launch[363]: Activation request for 'org.freedesktop.home1' failed: The systemd unit 'dbus-org.freedesktop.home1.service' could not be found.
+[    6.163576] simurvan-e2e dbus-broker-launch[1041]: Service file '/usr/share/dbus-1/services/fr.emersion.mako.service' is not named after the D-Bus name 'org.freedesktop.Notifications'.
+[   40.606954] simurvan-e2e dbus-broker-launch[2378]: Service file '/usr/share/dbus-1/services/fr.emersion.mako.service' is not named after the D-Bus name 'org.freedesktop.Notifications'.
+[   41.716901] simurvan-e2e wireplumber[2499]: default: Failed to get percentage from UPower: org.freedesktop.DBus.Error.NameHasNoOwner
+[   41.716918] simurvan-e2e wireplumber[2499]: spa.bluez5: BlueZ system service is not available
+E2E-KEYS {super-ret}
+PASS Super+Enter opened the terminal: foot is mapped (pid 3952, workspace 1)
+E2E-KEYS {super-e}
+PASS Super+E opened the file manager: Nautilus is mapped (pid 4012, workspace 1)
+E2E-SHOT desktop-apps
+PASS both windows are on workspace 1 (2 windows there, hyprctl -j workspaces), org.gnome.Nautilus focused
+E2E-KEYS {super-t}
+E2E-KEYS {super-t}
+PASS Super+T floated the focused window (org.gnome.Nautilus), Super+T again tiled it (hyprctl -j activewindow)
+E2E-KEYS {super-shift-2}
+PASS Super+Shift+2 moved org.gnome.Nautilus to workspace 2 (workspace 1: 1 windows, workspace 2: 1)
+E2E-KEYS {super-1}
+E2E-KEYS {super-2}
+PASS Super+1 showed workspace 1 (foot focused), Super+2 workspace 2 (org.gnome.Nautilus focused) (hyprctl -j activeworkspace, activewindow)
+E2E-KEYS {super-shift-1}
+E2E-KEYS {super-1}
+PASS Super+Shift+1 brought it back: workspace 1 holds 2 windows again, workspace 2 is gone
+E2E-KEYS {super-space}
+E2E-KEYS {esc}
+PASS Super+Space opened the launcher (fuzzel, layer 'launcher' on the screen), Escape closed it
+E2E-KEYS {esc}
+PASS a portal file chooser answered: its dialog was mapped floating (xdg-desktop-portal-gtk), Escape closed it, the app got Response 2 (no file chosen)
+E2E-KEYS {super-q}
+E2E-KEYS {super-q}
+PASS Super+Q closed the focused window, then the other (both gone from hyprctl -j clients)
+--- desktop actions: clients
+[]
+PASS installed from the ISO in 56s (< 15 min)
+PASS root is the subvolume @
+PASS /.snapshots is @snapshots
+PASS the root file system fills its partition (29694 MiB) and fstab names its UUID (made at install)
+PASS booted by UEFI through Limine (limine 12.11.1-1), firmware entry Simurvan
+PASS Limine booted the normal entry (LoaderEntrySelected=simurvan)
+PASS no default override after the install
+PASS both fallback slots hold the installed kernel, verified
+PASS the fallback image is 69624774 bytes (66 MiB of its 80 MiB budget, 976 modules): every disk and keyboard driver, bochs, no other GPU's driver or firmware
+PASS Limine has the fallback entry
+PASS the installer verified the system before the reboot
+PASS the install medium's good verdict went with the system
+PASS the hardware report went with the system (UEFI, no stop)
+PASS the hardware plan's record went with the system (no GPU driver for this VM, nothing fell back)
+PASS nothing of the hardware plan waits for a network (no simurvan-hardware-later timer)
+PASS the install journal went with the system and ends installed
+PASS the system as installed is snapshot 1, with its kernel, for rollback --factory
+[ ok ] os             Simurvan (Arch Linux)
+[ ok ] uefi           booted in UEFI mode
+[ ok ] root-fs        / is btrfs
+[ ok ] rollback       @ and @snapshots on /dev/vda2: updates and rollback are safe
+[ ok ] update         no unfinished update; snapper filter in place
+[ ok ] state          all 6 facts hold
+[ ok ] storage        the root (/dev/vda2) is not encrypted
+[ ok ] boot           Limine: config, both fallback slots, EFI binaries and firmware entry in order; the current kernel is the default; this boot came through Limine 12.11.1
+[ ok ] pacman         pacman found
+[ ok ] snapper        snapper found
+[ ok ] hyprland       Hyprland found
+[ ok ] quickshell     quickshell found
+[warn] config         no config location ($HOME unset)
+                      -> set $HOME
+[ ok ] apps           terminal, launcher, files, browser and editor are installed
+[ ok ] system-files   217 files in /usr/share/simurvan match the manifest, and 74 copies their source
+[ ok ] layers         system sealed · machine: client.env (detected), env (detected), keyboard (installer), machine.txt (detected), monitors (detected) · user: no home
+[ ok ] graphics       drawn in software by the CPU: bochs-drm has no 3D (Mesa's llvmpipe)
+[ ok ] renderer       a virtual GPU (bochs-drm) without 3D: apps draw in software, as a virtual machine does
+[ ok ] video          a virtual GPU (bochs-drm): videos are decoded by the CPU, as in any virtual machine
+[ ok ] audio          no sound card: this virtual machine has none
+[ ok ] wifi           no Wi-Fi card: a network cable or a phone over USB connects
+[ ok ] hardware       the hardware plan is on this machine: no row of the table fired, the base set is all it needs
+[ ok ] kernel         running the installed kernel 7.3.6-arch1-1
+[ ok ] repo-key       the repository key is valid until 2028-11-27 (716 days)
+[ ok ] arch-snapshot  Arch from the snapshot of 2026/11/29 (12 days old)
+
+Usable, with warnings.
+PASS doctor: no failures, rollback and update ok
+PASS doctor: the hardware plan is on this machine
+PASS doctor: Limine installed as pinned (12.11.1-1), configured, registered in BootOrder, running
+PASS recovery service enabled, snapper filter in place
+PASS simurvan is installed as its package, every file intact
+PASS user saman exists
+PASS Hyprland and qs start
+PASS the root holds a copy of the kernel files
+==> Simurvan installer 0.0.1-alpha (dry run)
+ ok os: Simurvan (Arch Linux)
+ ok uefi: booted in UEFI mode
+ ok root-fs: / is btrfs
+ ok user: saman
+ ok sudo: available
+ ok disk: 25 GB free
+ ok network: mirror archive.archlinux.org answers
+ ok all preflight checks passed
+==> would run: pre-snapshot: snapshot / before changing anything
+    (dry run: `snapper -c root list` needs sudo's password; shown as if it answered no)
+warn no snapper root config yet; the first snapshot is taken after setup
+==> would run: packages: install base packages
+    $ sudo pacman -S --needed --noconfirm snapper snap-pac pacman-contrib fakeroot greetd hyprland xdg-desktop-portal-hyprland hyprpolkitagent qt6-wayland foot fuzzel mako wl-clipboard grim slurp quickshell qt6-svg hyprsunset hypridle hyprlock adwaita-cursors libnotify brightnessctl playerctl power-profiles-daemon upower bluez bluez-utils inter-font noto-fonts noto-fonts-emoji ttf-jetbrains-mono sudo git less nano
+==> would run: snapper-config: configure snapper for / (@snapshots)
+    (dry run: `snapper -c root list` needs sudo's password; shown as if it answered no)
+    $ sudo snapper -c root create-config /
+    $ sudo btrfs subvolume delete /.snapshots
+    $ sudo mount -t btrfs -o subvolid=5 -- /dev/vda2 /tmp/tmp.XXXXXXXXXX
+    $ sudo btrfs subvolume create /tmp/tmp.XXXXXXXXXX/@snapshots
+    $ sudo umount -- /tmp/tmp.XXXXXXXXXX
+    $ rmdir -- /tmp/tmp.XXXXXXXXXX
+    $ sudo install -d -m 750 /.snapshots
+    $ sudo chmod 750 /.snapshots
+    $ sudo sed -i -E /[[:space:]]btrfs[[:space:]]/ { s/,subvolid=[0-9]+//g; s/subvolid=[0-9]+,//g } /etc/fstab
+==> would run: simurvan: install simurvan (update with undo, rollback, boot copy)
+    $ sudo systemctl enable simurvan-update-recover.service
+    $ sudo simurvan boot backup
+==> would run: repo: add the signed simurvan package repository
+    $ sudo bash /tmp/simurvan-installer.WJ3Wwk/installer/../packaging/pacman-repo.sh /etc/pacman.conf
+==> would run: post-snapshot: snapshot the freshly installed base
+    $ sudo snapper -c root create --description simurvan: base installed --cleanup-algorithm number
+ ok done. Next: simurvan doctor
+exit=0
+PASS install.sh --dry-run as saman: every preflight check passed, 6 steps listed
+PASS install.sh --dry-run changed nothing (packages, fstab, snapshots, state)
+PASS simurvan-keyring is installed as its package, every file intact
+PASS pacman trusts the repository key FEC6E0257688FDFC46736FAA83138652895DEFF6
+PASS [simurvan] is the first repository in pacman.conf
+PASS no [simurvan-nonfree] in pacman.conf, and none of its packages, on a machine that needs none
+PASS Arch's repositories read the snapshot of 2026/11/29
+PASS the installed system is exactly the snapshot (nothing newer in it)
+PASS [simurvan] serves testing, signatures required
+cmdline    holds
+fstrim     holds
+modprobe   holds
+services   holds
+fallback   holds
+display    holds
+exit=0
+PASS state: a fresh install has every fact (fbcon=nodefer, fstrim.timer)
+cmdline    next update: simurvan lacks fbcon=nodefer initramfs_async=0; simurvan-previous-a lacks fbcon=nodefer initramfs_async=0; simurvan-previous-b lacks fbcon=nodefer initramfs_async=0; simurvan-trial lacks fbcon=nodefer initramfs_async=0
+fstrim     next update: fstrim.timer is not enabled
+modprobe   holds
+services   holds
+fallback   next update: mkinitcpio's preset builds no fallback image
+display    holds
+exit=1
+PASS state: an older machine's facts are named, and doctor warns
+:: Synchronizing package databases...
+ simurvan downloading...
+ core downloading...
+ extra downloading...
+warning: simurvan-snapshot-2026.11.29-2 is up to date -- skipping
+ there is nothing to do
+:: Starting full system upgrade...
+ there is nothing to do
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+ there is nothing to do
+Updated. Snapshots 5 (before) and 6 (after).
+State: cmdline: simurvan lacks fbcon=nodefer initramfs_async=0; simurvan-previous-a lacks fbcon=nodefer initramfs_async=0; simurvan-previous-b lacks fbcon=nodefer initramfs_async=0; simurvan-trial lacks fbcon=nodefer initramfs_async=0, now set
+State: fstrim: fstrim.timer is not enabled, now set
+State: fallback: mkinitcpio's preset builds no fallback image, now set
+Changed your mind? `sudo simurvan rollback 5` and reboot.
+exit=0
+PASS real update from the mirrors: Updated. Snapshots 5 (before) and 6 (after).
+PASS state: the update brought the older machine forward, inside its snapshot pair
+PASS the signed [simurvan] database synced: simurvan, simurvan-keyring and simurvan-snapshot offered
+PASS [simurvan-nonfree] synced on the installed system with its own section (signatures required, the system's keyring)
+PASS [simurvan-nonfree] offers nvidia-580xx nvidia-580xx-utils
+PASS the Maxwell, Pascal, Volta row resolves onto this system (linux 7.3.6.arch1-1): nvidia-580xx nvidia-580xx-utils libva-nvidia-driver, the driver from [simurvan-nonfree]
+PASS the Turing-and-newer row resolves onto this system from the snapshot: libva-nvidia-driver nvidia-open nvidia-utils
+PASS the simurvan under test is still installed (simurvan 0.0.1.r1192.g01c42c52-1)
+PASS after the update: no slot armed; the normal entry is the default (or a new kernel waits for its trial)
+:: Synchronizing package databases...
+ e2e downloading...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) e2e-canary-1-1
+
+Total Download Size:   0.00 MiB
+Total Installed Size:  0.00 MiB
+
+:: Proceed with installation? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-1-1-any downloading...
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+:: Running pre-transaction hooks...
+(1/1) Performing snapper pre snapshots for the following configurations...
+==> root: 7
+:: Processing package changes...
+installing e2e-canary...
+:: Running post-transaction hooks...
+(1/2) Arming ConditionNeedsUpdate...
+(2/2) Performing snapper post snapshots for the following configurations...
+==> root: 8
+Copied 5 kernel file(s) to /var/lib/simurvan/boot.
+PASS canary 1 installed
+:: Synchronizing package databases...
+ e2e downloading...
+simurvan: the repository offers no simurvan-snapshot; staying on simurvan-snapshot 2026.11.29-2
+:: Starting full system upgrade...
+resolving dependencies...
+
+Packages (1) e2e-canary-2-1
+
+Total Download Size:  0.00 MiB
+
+:: Proceed with download? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-2-1-any downloading...
+checking keyring...
+checking package integrity...
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) e2e-canary-2-1
+
+Total Installed Size:  0.00 MiB
+Net Upgrade Size:      0.00 MiB
+
+:: Proceed with installation? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-2-1-any downloading...
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+:: Running pre-transaction hooks...
+(1/1) Performing snapper pre snapshots for the following configurations...
+snapper snapshots skipped
+:: Processing package changes...
+upgrading e2e-canary...
+:: Running post-transaction hooks...
+(1/2) Arming ConditionNeedsUpdate...
+(2/2) Performing snapper post snapshots for the following configurations...
+snapper snapshots skipped
+Updated. Snapshots 9 (before) and 10 (after).
+Changed your mind? `sudo simurvan rollback 9` and reboot.
+exit=0
+PASS B good update kept (snapshot 9)
+PASS B the changed initramfs gets a trial boot; the previous one stays the default
+:: Synchronizing package databases...
+ e2e downloading...
+simurvan: the repository offers no simurvan-snapshot; staying on simurvan-snapshot 2026.11.29-2
+:: Starting full system upgrade...
+resolving dependencies...
+
+Packages (1) e2e-canary-4-1
+
+Total Download Size:  0.00 MiB
+
+:: Proceed with download? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-4-1-any downloading...
+checking keyring...
+checking package integrity...
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) e2e-canary-4-1
+
+Total Installed Size:  0.00 MiB
+Net Upgrade Size:      0.00 MiB
+
+:: Proceed with installation? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-4-1-any downloading...
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+:: Running pre-transaction hooks...
+(1/1) Performing snapper pre snapshots for the following configurations...
+snapper snapshots skipped
+:: Processing package changes...
+upgrading e2e-canary...
+:: Running post-transaction hooks...
+(1/2) Arming ConditionNeedsUpdate...
+(2/2) Performing snapper post snapshots for the following configurations...
+snapper snapshots skipped
+The update was undone; your system is as it was (snapshot 11).
+  because: could not bring the machine's state up to date: refusing to write limine/limine.conf: entry `simurvan`: initramfs-linux.img is missing; entry `simurvan-trial`: initramfs-linux.img is missing
+exit=1
+PASS D deleted initramfs detected and undone, /boot restored
+PASS D the undo put the Limine config and fstrim.timer back as they were
+PASS D the undo left no fallback image the update built
+Snapshot 9 will be your system from the next boot.
+The current system is kept as the subvolume @.broken-20261211T132958Z.
+Reboot now: `systemctl reboot`.
+exit=0
+PASS H rollback to before B prepared
+E2E-STAGE-DONE 1
+PASS the boot screen let go: plymouth-quit.service succeeded in 76 ms, 3922 ms after the kernel started
+boot 2: after the rollback
+PASS root is the subvolume @
+PASS packages as before B (canary 1-1)
+PASS the snapshot's initramfs booted
+PASS booted the normal entry
+PASS state: booted as an older machine (no fbcon=nodefer)
+E2E-KEYS abcd
+E2E-SHOT greeter-keys-hidden
+E2E-KEYS {tab}
+E2E-SHOT greeter-keys-shown
+E2E-KEYS {ret}
+PASS LOGIN-TAB: the password given in while shown was refused by PAM
+E2E-KEYS abcd
+E2E-SHOT greeter-keys-after-wrong
+E2E-KEYS {esc}
+:: Synchronizing package databases...
+ e2e downloading...
+simurvan: the repository offers no simurvan-snapshot; staying on simurvan-snapshot 2026.11.29-2
+:: Starting full system upgrade...
+resolving dependencies...
+
+Packages (1) e2e-canary-2-1
+
+Total Download Size:  0.00 MiB
+
+:: Proceed with download? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-2-1-any downloading...
+checking keyring...
+checking package integrity...
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) e2e-canary-2-1
+
+Total Installed Size:  0.00 MiB
+Net Upgrade Size:      0.00 MiB
+
+:: Proceed with installation? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-2-1-any downloading...
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+:: Running pre-transaction hooks...
+(1/1) Performing snapper pre snapshots for the following configurations...
+snapper snapshots skipped
+:: Processing package changes...
+upgrading e2e-canary...
+:: Running post-transaction hooks...
+(1/2) Arming ConditionNeedsUpdate...
+(2/2) Performing snapper post snapshots for the following configurations...
+snapper snapshots skipped
+Updated. Snapshots 13 (before) and 14 (after).
+State: cmdline: simurvan lacks fbcon=nodefer initramfs_async=0; simurvan-previous-a lacks fbcon=nodefer initramfs_async=0; simurvan-previous-b lacks fbcon=nodefer initramfs_async=0; simurvan-trial lacks fbcon=nodefer initramfs_async=0, now set
+State: fallback: the Limine config has no fallback entry, now set
+The kernel or its settings changed: reboot when convenient.
+Changed your mind? `sudo simurvan rollback 13` and reboot.
+exit=0
+PASS I update works after the rollback
+PASS state: I brought the parameter; it waits for the next boot
+:: Synchronizing package databases...
+ e2e downloading...
+simurvan: the repository offers no simurvan-snapshot; staying on simurvan-snapshot 2026.11.29-2
+:: Starting full system upgrade...
+resolving dependencies...
+
+Packages (1) e2e-canary-5-1
+
+Total Download Size:  0.00 MiB
+
+:: Proceed with download? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-5-1-any downloading...
+checking keyring...
+checking package integrity...
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) e2e-canary-5-1
+
+Total Installed Size:  0.00 MiB
+Net Upgrade Size:      0.00 MiB
+
+:: Proceed with installation? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-5-1-any downloading...
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+:: Running pre-transaction hooks...
+(1/1) Performing snapper pre snapshots for the following configurations...
+snapper snapshots skipped
+:: Processing package changes...
+upgrading e2e-canary...
+PASS J the journal says pacman
+PASS J the normal entry cannot boot now (no initramfs)
+PASS J the previous kernel's slot is the default while pacman runs
+--- ESP (J, page cache, just before the power cut)
+/boot:
+total 101752
+drwx------ 6 root root     4096 Jan  1  1970 .
+dr-xr-xr-x 1 root root      142 Dec 11 13:23 ..
+-rwx------ 1 root root   307200 Dec 11 13:29 amd-ucode.img
+drwx------ 4 root root     4096 Dec 11 13:24 EFI
+-rwx------ 1 root root 69643087 Dec 11 13:30 initramfs-linux-fallback.img
+-rwx------ 1 root root 16774144 Dec 11 13:29 intel-ucode.img
+drwx------ 2 root root     4096 Dec 11 13:30 limine
+drwx------ 2 root root     4096 Dec 11 13:30 loader
+drwx------ 4 root root     4096 Dec 11 13:30 simurvan
+-rwx------ 1 root root 17441280 Dec 11 13:29 vmlinuz-linux
+
+/boot/limine:
+total 56
+drwx------ 2 root root  4096 Dec 11 13:30 .
+drwx------ 6 root root  4096 Jan  1  1970 ..
+-rwx------ 1 root root  2857 Dec 11 13:30 limine.conf
+-rwx------ 1 root root  2382 Dec 11 13:30 limine.conf.prev
+-rwx------ 1 root root 38812 Dec 11 13:24 simurvan.png
+
+/boot/simurvan:
+total 20
+drwx------ 4 root root 4096 Dec 11 13:30 .
+drwx------ 6 root root 4096 Jan  1  1970 ..
+-rwx------ 1 root root   20 Dec 11 13:30 armed
+drwx------ 2 root root 4096 Dec 11 13:30 slot-a
+drwx------ 2 root root 4096 Dec 11 13:24 slot-b
+
+/boot/simurvan/slot-a:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:30 .
+drwx------ 4 root root     4096 Dec 11 13:30 ..
+-rwx------ 1 root root 22169457 Dec 11 13:24 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:30 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+
+/boot/simurvan/slot-b:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:24 .
+drwx------ 4 root root     4096 Dec 11 13:30 ..
+-rwx------ 1 root root 22169457 Dec 11 13:24 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:24 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline
+# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).
+timeout: 0
+interface_branding: Simurvan
+interface_branding_colour: 1D44C2
+interface_help_hidden: yes
+wallpaper: boot():/limine/simurvan.png
+wallpaper_style: centered
+backdrop: F6F3EC
+term_foreground: 13203F
+term_foreground_bright: 1D44C2
+term_background: 80F6F3EC
+term_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8
+term_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8
+terse: yes
+
+/simurvan
+    comment: Simurvan
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-a
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-a/vmlinuz-linux
+    module_path: boot():/simurvan/slot-a/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-b
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-b/vmlinuz-linux
+    module_path: boot():/simurvan/slot-b/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-trial
+    comment: Simurvan, first boot of a new kernel
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 panic=10 rd.shell=0 rd.emergency=reboot fbcon=nodefer initramfs_async=0
+
+/simurvan-fallback-initramfs
+    comment: Simurvan with every disk and keyboard driver in the initramfs
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux-fallback.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+LoaderEntryDefault=simurvan-previous-a
+LoaderEntryOneShot=
+LoaderEntrySelected=simurvan
+LoaderImageIdentifier=
+LoaderInfo=Limine 12.11.1
+LoaderEntries=simurvan simurvan-previous-a simurvan-previous-b simurvan-trial 
+BootCurrent: 0009
+Timeout: 0 seconds
+BootOrder: 0009,0000,0001,0004,0005,0006,0007,0008,0002
+Boot0000* BootManagerMenuApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(eec25bdc-67f2-4d95-b1d5-f81b2039d11d)
+Boot0001* EFI Firmware Setup	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0002* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Simurvan	HD(1,GPT,85f8023a-8b18-4350-bec1-3b4ff1f82e2b,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+PASS the boot screen let go: plymouth-quit.service succeeded in 63 ms, 5578 ms after the kernel started
+boot 3: after the power cut
+--- ESP (boot 3, as it came back from the disk)
+/boot:
+total 123404
+drwx------ 6 root root     4096 Jan  1  1970 .
+dr-xr-xr-x 1 root root      142 Dec 11 13:23 ..
+-rwx------ 1 root root   307200 Dec 11 13:31 amd-ucode.img
+drwx------ 4 root root     4096 Dec 11 13:24 EFI
+-rwx------ 1 root root 69643087 Dec 11 13:31 initramfs-linux-fallback.img
+-rwx------ 1 root root 22169969 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root 16774144 Dec 11 13:31 intel-ucode.img
+drwx------ 2 root root     4096 Dec 11 13:30 limine
+drwx------ 2 root root     4096 Dec 11 13:31 loader
+drwx------ 4 root root     4096 Dec 11 13:31 simurvan
+-rwx------ 1 root root 17441280 Dec 11 13:31 vmlinuz-linux
+
+/boot/limine:
+total 56
+drwx------ 2 root root  4096 Dec 11 13:30 .
+drwx------ 6 root root  4096 Jan  1  1970 ..
+-rwx------ 1 root root  2857 Dec 11 13:30 limine.conf
+-rwx------ 1 root root  2382 Dec 11 13:30 limine.conf.prev
+-rwx------ 1 root root 38812 Dec 11 13:24 simurvan.png
+
+/boot/simurvan:
+total 20
+drwx------ 4 root root 4096 Dec 11 13:31 .
+drwx------ 6 root root 4096 Jan  1  1970 ..
+drwx------ 2 root root 4096 Dec 11 13:30 slot-a
+drwx------ 2 root root 4096 Dec 11 13:24 slot-b
+-rwx------ 1 root root   62 Dec 11 13:31 trial
+
+/boot/simurvan/slot-a:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:30 .
+drwx------ 4 root root     4096 Dec 11 13:31 ..
+-rwx------ 1 root root 22169457 Dec 11 13:24 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:30 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+
+/boot/simurvan/slot-b:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:24 .
+drwx------ 4 root root     4096 Dec 11 13:31 ..
+-rwx------ 1 root root 22169457 Dec 11 13:24 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:24 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline
+# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).
+timeout: 0
+interface_branding: Simurvan
+interface_branding_colour: 1D44C2
+interface_help_hidden: yes
+wallpaper: boot():/limine/simurvan.png
+wallpaper_style: centered
+backdrop: F6F3EC
+term_foreground: 13203F
+term_foreground_bright: 1D44C2
+term_background: 80F6F3EC
+term_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8
+term_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8
+terse: yes
+
+/simurvan
+    comment: Simurvan
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-a
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-a/vmlinuz-linux
+    module_path: boot():/simurvan/slot-a/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-b
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-b/vmlinuz-linux
+    module_path: boot():/simurvan/slot-b/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-trial
+    comment: Simurvan, first boot of a new kernel
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 panic=10 rd.shell=0 rd.emergency=reboot fbcon=nodefer initramfs_async=0
+
+/simurvan-fallback-initramfs
+    comment: Simurvan with every disk and keyboard driver in the initramfs
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux-fallback.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+LoaderEntryDefault=simurvan-previous-a
+LoaderEntryOneShot=simurvan-trial
+LoaderEntrySelected=simurvan-previous-a
+LoaderImageIdentifier=
+LoaderInfo=Limine 12.11.1
+LoaderEntries=simurvan simurvan-previous-a simurvan-previous-b simurvan-trial simurvan-fallback-initramfs 
+BootCurrent: 0009
+Timeout: 0 seconds
+BootOrder: 0009,0000,0001,0004,0005,0006,0007,0008,0002
+Boot0000* BootManagerMenuApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(eec25bdc-67f2-4d95-b1d5-f81b2039d11d)
+Boot0001* EFI Firmware Setup	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0002* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Simurvan	HD(1,GPT,85f8023a-8b18-4350-bec1-3b4ff1f82e2b,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+PASS K Limine booted the previous kernel's slot
+version=1
+started=1796995854
+phase=finished
+result=undone after the update was interrupted
+desktop=Hyprland,qs
+known=
+Dec 11 13:31:02 simurvan-e2e systemd[1]: Starting Simurvan: recover an interrupted update...
+Dec 11 13:31:04 simurvan-e2e simurvan[363]: An interrupted update was undone; your system is as it was (snapshot 15).
+Dec 11 13:31:04 simurvan-e2e systemd[1]: simurvan-update-recover.service: Deactivated successfully.
+Dec 11 13:31:04 simurvan-e2e systemd[1]: Finished Simurvan: recover an interrupted update.
+Dec 11 13:31:04 simurvan-e2e systemd[1]: simurvan-update-recover.service: Consumed 620ms CPU time over 1.574s wall clock time, 473.9M memory peak.
+PASS K the boot service undid the update
+PASS K packages as before the cut
+PASS state: the parameter I brought is in the running kernel (slot entry too); every fact holds
+PASS K the normal initramfs is back
+PASS K pacman's stale lock is gone
+PASS K update I's untried kernel files wait for their trial again, the slot stays the default
+PASS K doctor: no unfinished update
+E2E-STAGE-DONE 3
+PASS the boot screen let go: plymouth-quit.service succeeded in 88 ms, 4053 ms after the kernel started
+boot 4: a normal boot after the recovery
+PASS L Limine started the trial of update I's kernel files
+PASS L the trial confirmed them: the normal entry is the default
+PASS L with the restored initramfs
+PASS L nothing left to recover
+:: Synchronizing package databases...
+ e2e downloading...
+simurvan: the repository offers no simurvan-snapshot; staying on simurvan-snapshot 2026.11.29-2
+:: Starting full system upgrade...
+resolving dependencies...
+
+Packages (1) e2e-canary-6-1
+
+Total Download Size:  0.00 MiB
+
+:: Proceed with download? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-6-1-any downloading...
+checking keyring...
+checking package integrity...
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) e2e-canary-6-1
+
+Total Installed Size:  0.00 MiB
+Net Upgrade Size:      0.00 MiB
+
+:: Proceed with installation? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-6-1-any downloading...
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+:: Running pre-transaction hooks...
+(1/1) Performing snapper pre snapshots for the following configurations...
+snapper snapshots skipped
+:: Processing package changes...
+upgrading e2e-canary...
+:: Running post-transaction hooks...
+(1/2) Arming ConditionNeedsUpdate...
+(2/2) Performing snapper post snapshots for the following configurations...
+snapper snapshots skipped
+Updated. Snapshots 17 (before) and 18 (after).
+Changed your mind? `sudo simurvan rollback 17` and reboot.
+exit=0
+PASS M update kept; its new initramfs waits for a trial boot
+--- ESP (M, before the trial)
+/boot:
+total 123404
+drwx------ 6 root root     4096 Jan  1  1970 .
+dr-xr-xr-x 1 root root      142 Dec 11 13:23 ..
+-rwx------ 1 root root   307200 Dec 11 13:31 amd-ucode.img
+drwx------ 4 root root     4096 Dec 11 13:24 EFI
+-rwx------ 1 root root 69643087 Dec 11 13:31 initramfs-linux-fallback.img
+-rwx------ 1 root root 22170481 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root 16774144 Dec 11 13:31 intel-ucode.img
+drwx------ 2 root root     4096 Dec 11 13:30 limine
+drwx------ 2 root root     4096 Dec 11 13:31 loader
+drwx------ 4 root root     4096 Dec 11 13:31 simurvan
+-rwx------ 1 root root 17441280 Dec 11 13:31 vmlinuz-linux
+
+/boot/limine:
+total 56
+drwx------ 2 root root  4096 Dec 11 13:30 .
+drwx------ 6 root root  4096 Jan  1  1970 ..
+-rwx------ 1 root root  2857 Dec 11 13:30 limine.conf
+-rwx------ 1 root root  2382 Dec 11 13:30 limine.conf.prev
+-rwx------ 1 root root 38812 Dec 11 13:24 simurvan.png
+
+/boot/simurvan:
+total 20
+drwx------ 4 root root 4096 Dec 11 13:31 .
+drwx------ 6 root root 4096 Jan  1  1970 ..
+drwx------ 2 root root 4096 Dec 11 13:30 slot-a
+drwx------ 2 root root 4096 Dec 11 13:31 slot-b
+-rwx------ 1 root root   62 Dec 11 13:31 trial
+
+/boot/simurvan/slot-a:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:30 .
+drwx------ 4 root root     4096 Dec 11 13:31 ..
+-rwx------ 1 root root 22169457 Dec 11 13:24 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:30 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+
+/boot/simurvan/slot-b:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:31 .
+drwx------ 4 root root     4096 Dec 11 13:31 ..
+-rwx------ 1 root root 22169969 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:31 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline
+# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).
+timeout: 0
+interface_branding: Simurvan
+interface_branding_colour: 1D44C2
+interface_help_hidden: yes
+wallpaper: boot():/limine/simurvan.png
+wallpaper_style: centered
+backdrop: F6F3EC
+term_foreground: 13203F
+term_foreground_bright: 1D44C2
+term_background: 80F6F3EC
+term_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8
+term_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8
+terse: yes
+
+/simurvan
+    comment: Simurvan
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-a
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-a/vmlinuz-linux
+    module_path: boot():/simurvan/slot-a/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-b
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-b/vmlinuz-linux
+    module_path: boot():/simurvan/slot-b/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-trial
+    comment: Simurvan, first boot of a new kernel
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 panic=10 rd.shell=0 rd.emergency=reboot fbcon=nodefer initramfs_async=0
+
+/simurvan-fallback-initramfs
+    comment: Simurvan with every disk and keyboard driver in the initramfs
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux-fallback.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+LoaderEntryDefault=simurvan-previous-b
+LoaderEntryOneShot=simurvan-trial
+LoaderEntrySelected=simurvan-trial
+LoaderImageIdentifier=
+LoaderInfo=Limine 12.11.1
+LoaderEntries=simurvan simurvan-previous-a simurvan-previous-b simurvan-trial simurvan-fallback-initramfs 
+BootCurrent: 0009
+Timeout: 0 seconds
+BootOrder: 0009,0000,0001,0004,0005,0006,0007,0008,0002
+Boot0000* BootManagerMenuApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(eec25bdc-67f2-4d95-b1d5-f81b2039d11d)
+Boot0001* EFI Firmware Setup	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0002* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Simurvan	HD(1,GPT,85f8023a-8b18-4350-bec1-3b4ff1f82e2b,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+E2E-STAGE-DONE 4
+PASS the boot screen let go: plymouth-quit.service succeeded in 105 ms, 4034 ms after the kernel started
+boot 5: the trial of the new initramfs
+--- ESP (boot 5)
+/boot:
+total 123404
+drwx------ 6 root root     4096 Jan  1  1970 .
+dr-xr-xr-x 1 root root      142 Dec 11 13:23 ..
+-rwx------ 1 root root   307200 Dec 11 13:31 amd-ucode.img
+drwx------ 4 root root     4096 Dec 11 13:24 EFI
+-rwx------ 1 root root 69643087 Dec 11 13:31 initramfs-linux-fallback.img
+-rwx------ 1 root root 22170481 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root 16774144 Dec 11 13:31 intel-ucode.img
+drwx------ 2 root root     4096 Dec 11 13:30 limine
+drwx------ 2 root root     4096 Dec 11 13:31 loader
+drwx------ 4 root root     4096 Dec 11 13:31 simurvan
+-rwx------ 1 root root 17441280 Dec 11 13:31 vmlinuz-linux
+
+/boot/limine:
+total 56
+drwx------ 2 root root  4096 Dec 11 13:30 .
+drwx------ 6 root root  4096 Jan  1  1970 ..
+-rwx------ 1 root root  2857 Dec 11 13:30 limine.conf
+-rwx------ 1 root root  2382 Dec 11 13:30 limine.conf.prev
+-rwx------ 1 root root 38812 Dec 11 13:24 simurvan.png
+
+/boot/simurvan:
+total 16
+drwx------ 4 root root 4096 Dec 11 13:31 .
+drwx------ 6 root root 4096 Jan  1  1970 ..
+drwx------ 2 root root 4096 Dec 11 13:30 slot-a
+drwx------ 2 root root 4096 Dec 11 13:31 slot-b
+
+/boot/simurvan/slot-a:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:30 .
+drwx------ 4 root root     4096 Dec 11 13:31 ..
+-rwx------ 1 root root 22169457 Dec 11 13:24 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:30 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+
+/boot/simurvan/slot-b:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:31 .
+drwx------ 4 root root     4096 Dec 11 13:31 ..
+-rwx------ 1 root root 22169969 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:31 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline
+# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).
+timeout: 0
+interface_branding: Simurvan
+interface_branding_colour: 1D44C2
+interface_help_hidden: yes
+wallpaper: boot():/limine/simurvan.png
+wallpaper_style: centered
+backdrop: F6F3EC
+term_foreground: 13203F
+term_foreground_bright: 1D44C2
+term_background: 80F6F3EC
+term_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8
+term_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8
+terse: yes
+
+/simurvan
+    comment: Simurvan
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-a
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-a/vmlinuz-linux
+    module_path: boot():/simurvan/slot-a/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-b
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-b/vmlinuz-linux
+    module_path: boot():/simurvan/slot-b/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-trial
+    comment: Simurvan, first boot of a new kernel
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 panic=10 rd.shell=0 rd.emergency=reboot fbcon=nodefer initramfs_async=0
+
+/simurvan-fallback-initramfs
+    comment: Simurvan with every disk and keyboard driver in the initramfs
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux-fallback.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+LoaderEntryDefault=
+LoaderEntryOneShot=
+LoaderEntrySelected=simurvan-trial
+LoaderImageIdentifier=
+LoaderInfo=Limine 12.11.1
+LoaderEntries=simurvan simurvan-previous-a simurvan-previous-b simurvan-trial simurvan-fallback-initramfs 
+BootCurrent: 0009
+Timeout: 0 seconds
+BootOrder: 0009,0000,0001,0004,0005,0006,0007,0008,0002
+Boot0000* BootManagerMenuApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(eec25bdc-67f2-4d95-b1d5-f81b2039d11d)
+Boot0001* EFI Firmware Setup	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0002* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Simurvan	HD(1,GPT,85f8023a-8b18-4350-bec1-3b4ff1f82e2b,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+PASS N Limine booted simurvan-trial once (LoaderEntryOneShot)
+Dec 11 13:31:24 simurvan-e2e systemd[1]: Starting Simurvan: confirm a new kernel after its first boot...
+Dec 11 13:31:25 simurvan-e2e simurvan[376]: The new kernel booted: it is the default from now on.
+Dec 11 13:31:25 simurvan-e2e systemd[1]: simurvan-boot-check.service: Deactivated successfully.
+Dec 11 13:31:25 simurvan-e2e systemd[1]: Finished Simurvan: confirm a new kernel after its first boot.
+Dec 11 13:31:25 simurvan-e2e systemd[1]: simurvan-boot-check.service: Consumed 264ms CPU time over 624ms wall clock time, 177.8M memory peak.
+PASS N simurvan-boot-check confirmed the new initramfs: the normal entry is the default
+PASS N running the updated initramfs
+error: /boot has 4 MiB free, 38 MiB are needed for a copy of the kernel
+exit=2
+PASS P a full EFI partition: the update refuses, nothing changed
+error: /boot is mounted read-only (a FAT error makes the kernel do that: run fsck.fat on /dev/vda1)
+exit=2
+PASS P a read-only EFI partition: the update refuses, nothing changed
+error: /etc/fstab mounts the EFI partition at /boot, but nothing is mounted there; mount it (sudo mount /boot) and update again
+exit=2
+PASS P an unmounted EFI partition: the update refuses, doctor says so
+error: limine/limine.conf: no timeout
+exit=2
+PASS P a Limine config that does not parse: the update refuses, nothing changed
+PASS P doctor: the boot check is ok again
+:: Synchronizing package databases...
+ e2e downloading...
+simurvan: the repository offers no simurvan-snapshot; staying on simurvan-snapshot 2026.11.29-2
+:: Starting full system upgrade...
+resolving dependencies...
+
+Packages (1) e2e-canary-9-1
+
+Total Download Size:  0.00 MiB
+
+:: Proceed with download? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-9-1-any downloading...
+checking keyring...
+checking package integrity...
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) e2e-canary-9-1
+
+Total Installed Size:  0.00 MiB
+Net Upgrade Size:      0.00 MiB
+
+:: Proceed with installation? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-9-1-any downloading...
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+:: Running pre-transaction hooks...
+(1/1) Performing snapper pre snapshots for the following configurations...
+snapper snapshots skipped
+:: Processing package changes...
+upgrading e2e-canary...
+:: Running post-transaction hooks...
+(1/2) Arming ConditionNeedsUpdate...
+(2/2) Performing snapper post snapshots for the following configurations...
+snapper snapshots skipped
+The update was undone; your system is as it was (snapshot 19).
+  because: /boot/vmlinuz-linux, which the boot entry simurvan starts, is not a Linux kernel image (no boot signature): it would not boot
+exit=1
+PASS S a corrupted kernel image was caught and undone, /boot restored, no trial armed
+:: Synchronizing package databases...
+ e2e downloading...
+simurvan: the repository offers no simurvan-snapshot; staying on simurvan-snapshot 2026.11.29-2
+:: Starting full system upgrade...
+resolving dependencies...
+
+Packages (1) e2e-canary-8-1
+
+Total Download Size:  0.00 MiB
+
+:: Proceed with download? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-8-1-any downloading...
+checking keyring...
+checking package integrity...
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) e2e-canary-8-1
+
+Total Installed Size:  0.00 MiB
+Net Upgrade Size:      0.00 MiB
+
+:: Proceed with installation? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-8-1-any downloading...
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+:: Running pre-transaction hooks...
+(1/1) Performing snapper pre snapshots for the following configurations...
+snapper snapshots skipped
+:: Processing package changes...
+upgrading e2e-canary...
+:: Running post-transaction hooks...
+(1/2) Arming ConditionNeedsUpdate...
+(2/2) Performing snapper post snapshots for the following configurations...
+snapper snapshots skipped
+Updated. Snapshots 21 (before) and 22 (after).
+Changed your mind? `sudo simurvan rollback 21` and reboot.
+exit=0
+PASS Q an unbootable initramfs passes the health check and waits for its trial
+--- ESP (Q, before the trial that must fail)
+/boot:
+total 101816
+drwx------ 6 root root     4096 Jan  1  1970 .
+dr-xr-xr-x 1 root root      142 Dec 11 13:23 ..
+-rwx------ 1 root root   307200 Dec 11 13:31 amd-ucode.img
+drwx------ 4 root root     4096 Dec 11 13:24 EFI
+-rwx------ 1 root root 69643087 Dec 11 13:31 initramfs-linux-fallback.img
+-rwx------ 1 root root    65536 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root 16774144 Dec 11 13:31 intel-ucode.img
+drwx------ 2 root root     4096 Dec 11 13:31 limine
+drwx------ 2 root root     4096 Dec 11 13:31 loader
+drwx------ 4 root root     4096 Dec 11 13:31 simurvan
+-rwx------ 1 root root 17441280 Dec 11 13:31 vmlinuz-linux
+
+/boot/limine:
+total 56
+drwx------ 2 root root  4096 Dec 11 13:31 .
+drwx------ 6 root root  4096 Jan  1  1970 ..
+-rwx------ 1 root root  2857 Dec 11 13:31 limine.conf
+-rwx------ 1 root root  2382 Dec 11 13:30 limine.conf.prev
+-rwx------ 1 root root 38812 Dec 11 13:24 simurvan.png
+
+/boot/simurvan:
+total 20
+drwx------ 4 root root 4096 Dec 11 13:31 .
+drwx------ 6 root root 4096 Jan  1  1970 ..
+drwx------ 2 root root 4096 Dec 11 13:31 slot-a
+drwx------ 2 root root 4096 Dec 11 13:31 slot-b
+-rwx------ 1 root root   62 Dec 11 13:31 trial
+
+/boot/simurvan/slot-a:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:31 .
+drwx------ 4 root root     4096 Dec 11 13:31 ..
+-rwx------ 1 root root 22170481 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:31 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+
+/boot/simurvan/slot-b:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:31 .
+drwx------ 4 root root     4096 Dec 11 13:31 ..
+-rwx------ 1 root root 22169969 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:31 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline
+# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).
+timeout: 0
+interface_branding: Simurvan
+interface_branding_colour: 1D44C2
+interface_help_hidden: yes
+wallpaper: boot():/limine/simurvan.png
+wallpaper_style: centered
+backdrop: F6F3EC
+term_foreground: 13203F
+term_foreground_bright: 1D44C2
+term_background: 80F6F3EC
+term_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8
+term_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8
+terse: yes
+
+/simurvan
+    comment: Simurvan
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-a
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-a/vmlinuz-linux
+    module_path: boot():/simurvan/slot-a/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-b
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-b/vmlinuz-linux
+    module_path: boot():/simurvan/slot-b/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-trial
+    comment: Simurvan, first boot of a new kernel
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 panic=10 rd.shell=0 rd.emergency=reboot fbcon=nodefer initramfs_async=0
+
+/simurvan-fallback-initramfs
+    comment: Simurvan with every disk and keyboard driver in the initramfs
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux-fallback.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+LoaderEntryDefault=simurvan-previous-a
+LoaderEntryOneShot=simurvan-trial
+LoaderEntrySelected=simurvan-trial
+LoaderImageIdentifier=
+LoaderInfo=Limine 12.11.1
+LoaderEntries=simurvan simurvan-previous-a simurvan-previous-b simurvan-trial simurvan-fallback-initramfs 
+BootCurrent: 0009
+Timeout: 0 seconds
+BootOrder: 0009,0000,0001,0004,0005,0006,0007,0008,0002
+Boot0000* BootManagerMenuApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(eec25bdc-67f2-4d95-b1d5-f81b2039d11d)
+Boot0001* EFI Firmware Setup	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0002* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Simurvan	HD(1,GPT,85f8023a-8b18-4350-bec1-3b4ff1f82e2b,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+E2E-NEXT-BOOT-FAILS
+E2E-STAGE-DONE 5
+PASS the boot screen let go: plymouth-quit.service succeeded in 71 ms, 4116 ms after the kernel started
+boot 7: after the trial boot that panicked
+--- ESP (boot 7)
+/boot:
+total 101816
+drwx------ 6 root root     4096 Jan  1  1970 .
+dr-xr-xr-x 1 root root      142 Dec 11 13:23 ..
+-rwx------ 1 root root   307200 Dec 11 13:31 amd-ucode.img
+drwx------ 4 root root     4096 Dec 11 13:24 EFI
+-rwx------ 1 root root 69643087 Dec 11 13:31 initramfs-linux-fallback.img
+-rwx------ 1 root root    65536 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root 16774144 Dec 11 13:31 intel-ucode.img
+drwx------ 2 root root     4096 Dec 11 13:31 limine
+drwx------ 2 root root     4096 Dec 11 13:32 loader
+drwx------ 4 root root     4096 Dec 11 13:32 simurvan
+-rwx------ 1 root root 17441280 Dec 11 13:31 vmlinuz-linux
+
+/boot/limine:
+total 56
+drwx------ 2 root root  4096 Dec 11 13:31 .
+drwx------ 6 root root  4096 Jan  1  1970 ..
+-rwx------ 1 root root  2857 Dec 11 13:31 limine.conf
+-rwx------ 1 root root  2382 Dec 11 13:30 limine.conf.prev
+-rwx------ 1 root root 38812 Dec 11 13:24 simurvan.png
+
+/boot/simurvan:
+total 20
+drwx------ 4 root root 4096 Dec 11 13:32 .
+drwx------ 6 root root 4096 Jan  1  1970 ..
+drwx------ 2 root root 4096 Dec 11 13:31 slot-a
+drwx------ 2 root root 4096 Dec 11 13:31 slot-b
+-rwx------ 1 root root  146 Dec 11 13:32 trial-failed
+
+/boot/simurvan/slot-a:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:31 .
+drwx------ 4 root root     4096 Dec 11 13:32 ..
+-rwx------ 1 root root 22170481 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:31 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+
+/boot/simurvan/slot-b:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:31 .
+drwx------ 4 root root     4096 Dec 11 13:32 ..
+-rwx------ 1 root root 22169969 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:31 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline
+# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).
+timeout: 0
+interface_branding: Simurvan
+interface_branding_colour: 1D44C2
+interface_help_hidden: yes
+wallpaper: boot():/limine/simurvan.png
+wallpaper_style: centered
+backdrop: F6F3EC
+term_foreground: 13203F
+term_foreground_bright: 1D44C2
+term_background: 80F6F3EC
+term_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8
+term_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8
+terse: yes
+
+/simurvan
+    comment: Simurvan
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-a
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-a/vmlinuz-linux
+    module_path: boot():/simurvan/slot-a/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-b
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-b/vmlinuz-linux
+    module_path: boot():/simurvan/slot-b/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-trial
+    comment: Simurvan, first boot of a new kernel
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 panic=10 rd.shell=0 rd.emergency=reboot fbcon=nodefer initramfs_async=0
+
+/simurvan-fallback-initramfs
+    comment: Simurvan with every disk and keyboard driver in the initramfs
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux-fallback.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+LoaderEntryDefault=simurvan-previous-a
+LoaderEntryOneShot=
+LoaderEntrySelected=simurvan-previous-a
+LoaderImageIdentifier=
+LoaderInfo=Limine 12.11.1
+LoaderEntries=simurvan simurvan-previous-a simurvan-previous-b simurvan-trial simurvan-fallback-initramfs 
+BootCurrent: 0009
+Timeout: 0 seconds
+BootOrder: 0009,0000,0001,0004,0005,0006,0007,0008,0002
+Boot0000* BootManagerMenuApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(eec25bdc-67f2-4d95-b1d5-f81b2039d11d)
+Boot0001* EFI Firmware Setup	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0002* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Simurvan	HD(1,GPT,85f8023a-8b18-4350-bec1-3b4ff1f82e2b,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+PASS R the firmware's next boot was the previous kernel's slot (simurvan-previous-a), by itself
+PASS R not the trial entry
+PASS R this boot came through Limine, whose menu offered simurvan-trial (Limine 12.11.1)
+Dec 11 13:32:02 simurvan-e2e systemd[1]: Starting Simurvan: confirm a new kernel after its first boot...
+Dec 11 13:32:02 simurvan-e2e simurvan[378]: The new kernel did not boot (this boot is simurvan-previous-a): the previous kernel stays the default. `simurvan doctor` shows it; `sudo simurvan rollback` can undo the update.
+Dec 11 13:32:02 simurvan-e2e systemd[1]: simurvan-boot-check.service: Deactivated successfully.
+Dec 11 13:32:02 simurvan-e2e systemd[1]: Finished Simurvan: confirm a new kernel after its first boot.
+PASS R simurvan-boot-check recorded the failed trial: booted simurvan-previous-a instead of simurvan-trial
+file vmlinuz-linux 17441280 8c327a96df1fbb68
+file initramfs-linux.img 65536 eb05052ea5b62325
+[ ok ] os             Simurvan (Arch Linux)
+[ ok ] uefi           booted in UEFI mode
+[ ok ] root-fs        / is btrfs
+[ ok ] rollback       @ and @snapshots on /dev/vda2: updates and rollback are safe
+[ ok ] update         no unfinished update; snapper filter in place
+[ ok ] state          all 6 facts hold
+[ ok ] storage        the root (/dev/vda2) is not encrypted
+[FAIL] boot           the last new kernel did not boot (booted simurvan-previous-a instead of simurvan-trial); the previous kernel is the default
+                      -> undo the update that brought it: sudo simurvan rollback --list
+[ ok ] pacman         pacman found
+[ ok ] snapper        snapper found
+[ ok ] hyprland       Hyprland found
+[ ok ] quickshell     quickshell found
+[warn] config         no config location ($HOME unset)
+                      -> set $HOME
+[ ok ] apps           terminal, launcher, files, browser and editor are installed
+[ ok ] system-files   217 files in /usr/share/simurvan match the manifest, and 74 copies their source
+[ ok ] layers         system sealed · machine: client.env (detected), env (detected), keyboard (installer), machine.txt (detected), monitors (detected) · user: no home
+[ ok ] graphics       drawn in software by the CPU: bochs-drm has no 3D (Mesa's llvmpipe)
+[ ok ] renderer       a virtual GPU (bochs-drm) without 3D: apps draw in software, as a virtual machine does
+[ ok ] video          a virtual GPU (bochs-drm): videos are decoded by the CPU, as in any virtual machine
+[ ok ] audio          no sound card: this virtual machine has none
+[ ok ] wifi           no Wi-Fi card: a network cable or a phone over USB connects
+[ ok ] hardware       the hardware plan is on this machine: no row of the table fired, the base set is all it needs
+[ ok ] kernel         running the installed kernel 7.3.6-arch1-1
+[ ok ] repo-key       the simurvan repository is not in pacman.conf; nothing to check
+[ ok ] arch-snapshot  the Simurvan repository is not in pacman.conf; nothing to check
+
+Some checks failed.
+PASS R doctor names the failed kernel and the way back
+:: Synchronizing package databases...
+ e2e downloading...
+simurvan: the repository offers no simurvan-snapshot; staying on simurvan-snapshot 2026.11.29-2
+:: Starting full system upgrade...
+ there is nothing to do
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+ there is nothing to do
+Nothing was changed.
+exit=0
+PASS R2 an update with nothing new never arms the failed kernel's trial again; simurvan-previous-a stays the default
+:: Synchronizing package databases...
+ e2e downloading...
+simurvan: the repository offers no simurvan-snapshot; staying on simurvan-snapshot 2026.11.29-2
+:: Starting full system upgrade...
+resolving dependencies...
+
+Packages (1) e2e-canary-10-1
+
+Total Download Size:  0.00 MiB
+
+:: Proceed with download? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-10-1-any downloading...
+checking keyring...
+checking package integrity...
+pacman-fetch: downloaded (package caches, then the archive)
+:: Starting full system upgrade...
+resolving dependencies...
+looking for conflicting packages...
+
+Packages (1) e2e-canary-10-1
+
+Total Installed Size:  0.00 MiB
+Net Upgrade Size:      0.00 MiB
+
+:: Proceed with installation? [Y/n] 
+:: Retrieving packages...
+ e2e-canary-10-1-any downloading...
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+:: Running pre-transaction hooks...
+(1/1) Performing snapper pre snapshots for the following configurations...
+snapper snapshots skipped
+:: Processing package changes...
+upgrading e2e-canary...
+==> Building image from preset: /etc/mkinitcpio.d/linux.preset: 'default'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux -g /boot/initramfs-linux.img
+==> Using drop-in configuration file: 'simurvan.conf'
+==> Using drop-in configuration file: 'simurvan-input.conf'
+==> Starting build: '7.3.6-arch1-1'
+  -> Running build hook: [base]
+  -> Running build hook: [systemd]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [autodetect]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [kms]
+  -> Running build hook: [keyboard]
+  -> Running build hook: [sd-vconsole]
+  -> Running build hook: [block]
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+==> Building image from preset: /etc/mkinitcpio.d/linux.preset: 'fallback'
+==> Using default configuration file: '/etc/mkinitcpio.conf'
+  -> -k /boot/vmlinuz-linux -g /boot/initramfs-linux-fallback.img -S autodetect,kms -A simurvan-kms
+==> Using drop-in configuration file: 'simurvan.conf'
+==> Using drop-in configuration file: 'simurvan-input.conf'
+==> Starting build: '7.3.6-arch1-1'
+  -> Running build hook: [base]
+  -> Running build hook: [systemd]
+  -> Running build hook: [plymouth]
+  -> Running build hook: [microcode]
+  -> Running build hook: [modconf]
+  -> Running build hook: [keyboard]
+==> WARNING: Possibly missing firmware for module: 'xhci_pci_renesas'
+  -> Running build hook: [sd-vconsole]
+  -> Running build hook: [block]
+==> WARNING: Possibly missing firmware for module: 'aic94xx'
+==> WARNING: Possibly missing firmware for module: 'bfa'
+==> WARNING: Possibly missing firmware for module: 'qed'
+==> WARNING: Possibly missing firmware for module: 'qla1280'
+==> WARNING: Possibly missing firmware for module: 'qla2xxx'
+==> WARNING: Possibly missing firmware for module: 'wd719x'
+  -> Running build hook: [filesystems]
+  -> Running build hook: [fsck]
+  -> Running build hook: [simurvan-kms]
+==> Generating module dependencies
+==> Creating zstd-compressed initcpio image: '/boot/initramfs-linux-fallback.img'
+  -> Early uncompressed CPIO image generation successful
+==> Initcpio image generation successful
+:: Running post-transaction hooks...
+(1/2) Arming ConditionNeedsUpdate...
+(2/2) Performing snapper post snapshots for the following configurations...
+snapper snapshots skipped
+Updated. Snapshots 25 (before) and 26 (after).
+Changed your mind? `sudo simurvan rollback 25` and reboot.
+exit=0
+PASS T the fix keeps the slot that booted (simurvan-previous-a) as the fallback, untouched, and waits for its trial
+--- ESP (T, before the trial of the fix)
+/boot:
+total 123412
+drwx------ 6 root root     4096 Jan  1  1970 .
+dr-xr-xr-x 1 root root      142 Dec 11 13:23 ..
+-rwx------ 1 root root   307200 Dec 11 13:31 amd-ucode.img
+drwx------ 4 root root     4096 Dec 11 13:24 EFI
+-rwx------ 1 root root 69643087 Dec 11 13:32 initramfs-linux-fallback.img
+-rwx------ 1 root root 22177099 Dec 11 13:32 initramfs-linux.img
+-rwx------ 1 root root 16774144 Dec 11 13:31 intel-ucode.img
+drwx------ 2 root root     4096 Dec 11 13:31 limine
+drwx------ 2 root root     4096 Dec 11 13:32 loader
+drwx------ 4 root root     4096 Dec 11 13:32 simurvan
+-rwx------ 1 root root 17441280 Dec 11 13:31 vmlinuz-linux
+
+/boot/limine:
+total 56
+drwx------ 2 root root  4096 Dec 11 13:31 .
+drwx------ 6 root root  4096 Jan  1  1970 ..
+-rwx------ 1 root root  2857 Dec 11 13:31 limine.conf
+-rwx------ 1 root root  2382 Dec 11 13:30 limine.conf.prev
+-rwx------ 1 root root 38812 Dec 11 13:24 simurvan.png
+
+/boot/simurvan:
+total 24
+drwx------ 4 root root 4096 Dec 11 13:32 .
+drwx------ 6 root root 4096 Jan  1  1970 ..
+drwx------ 2 root root 4096 Dec 11 13:31 slot-a
+drwx------ 2 root root 4096 Dec 11 13:31 slot-b
+-rwx------ 1 root root   62 Dec 11 13:32 trial
+-rwx------ 1 root root  146 Dec 11 13:32 trial-failed
+
+/boot/simurvan/slot-a:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:31 .
+drwx------ 4 root root     4096 Dec 11 13:32 ..
+-rwx------ 1 root root 22170481 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:31 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+
+/boot/simurvan/slot-b:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:31 .
+drwx------ 4 root root     4096 Dec 11 13:32 ..
+-rwx------ 1 root root 22169969 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:31 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline
+# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).
+timeout: 0
+interface_branding: Simurvan
+interface_branding_colour: 1D44C2
+interface_help_hidden: yes
+wallpaper: boot():/limine/simurvan.png
+wallpaper_style: centered
+backdrop: F6F3EC
+term_foreground: 13203F
+term_foreground_bright: 1D44C2
+term_background: 80F6F3EC
+term_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8
+term_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8
+terse: yes
+
+/simurvan
+    comment: Simurvan
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-a
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-a/vmlinuz-linux
+    module_path: boot():/simurvan/slot-a/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-b
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-b/vmlinuz-linux
+    module_path: boot():/simurvan/slot-b/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-trial
+    comment: Simurvan, first boot of a new kernel
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 panic=10 rd.shell=0 rd.emergency=reboot fbcon=nodefer initramfs_async=0
+
+/simurvan-fallback-initramfs
+    comment: Simurvan with every disk and keyboard driver in the initramfs
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux-fallback.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+LoaderEntryDefault=simurvan-previous-a
+LoaderEntryOneShot=simurvan-trial
+LoaderEntrySelected=simurvan-previous-a
+LoaderImageIdentifier=
+LoaderInfo=Limine 12.11.1
+LoaderEntries=simurvan simurvan-previous-a simurvan-previous-b simurvan-trial simurvan-fallback-initramfs 
+BootCurrent: 0009
+Timeout: 0 seconds
+BootOrder: 0009,0000,0001,0004,0005,0006,0007,0008,0002
+Boot0000* BootManagerMenuApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(eec25bdc-67f2-4d95-b1d5-f81b2039d11d)
+Boot0001* EFI Firmware Setup	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0002* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Simurvan	HD(1,GPT,85f8023a-8b18-4350-bec1-3b4ff1f82e2b,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+E2E-STAGE-DONE 7
+PASS the boot screen let go: plymouth-quit.service succeeded in 81 ms, 4051 ms after the kernel started
+boot 8: the trial of the fix
+--- ESP (boot 8)
+/boot:
+total 123412
+drwx------ 6 root root     4096 Jan  1  1970 .
+dr-xr-xr-x 1 root root      142 Dec 11 13:23 ..
+-rwx------ 1 root root   307200 Dec 11 13:31 amd-ucode.img
+drwx------ 4 root root     4096 Dec 11 13:24 EFI
+-rwx------ 1 root root 69643087 Dec 11 13:32 initramfs-linux-fallback.img
+-rwx------ 1 root root 22177099 Dec 11 13:32 initramfs-linux.img
+-rwx------ 1 root root 16774144 Dec 11 13:31 intel-ucode.img
+drwx------ 2 root root     4096 Dec 11 13:31 limine
+drwx------ 2 root root     4096 Dec 11 13:32 loader
+drwx------ 4 root root     4096 Dec 11 13:32 simurvan
+-rwx------ 1 root root 17441280 Dec 11 13:31 vmlinuz-linux
+
+/boot/limine:
+total 56
+drwx------ 2 root root  4096 Dec 11 13:31 .
+drwx------ 6 root root  4096 Jan  1  1970 ..
+-rwx------ 1 root root  2857 Dec 11 13:31 limine.conf
+-rwx------ 1 root root  2382 Dec 11 13:30 limine.conf.prev
+-rwx------ 1 root root 38812 Dec 11 13:24 simurvan.png
+
+/boot/simurvan:
+total 16
+drwx------ 4 root root 4096 Dec 11 13:32 .
+drwx------ 6 root root 4096 Jan  1  1970 ..
+drwx------ 2 root root 4096 Dec 11 13:31 slot-a
+drwx------ 2 root root 4096 Dec 11 13:31 slot-b
+
+/boot/simurvan/slot-a:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:31 .
+drwx------ 4 root root     4096 Dec 11 13:32 ..
+-rwx------ 1 root root 22170481 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:31 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+
+/boot/simurvan/slot-b:
+total 38700
+drwx------ 2 root root     4096 Dec 11 13:31 .
+drwx------ 4 root root     4096 Dec 11 13:32 ..
+-rwx------ 1 root root 22169969 Dec 11 13:31 initramfs-linux.img
+-rwx------ 1 root root       86 Dec 11 13:31 manifest
+-rwx------ 1 root root 17441280 Dec 11 13:24 vmlinuz-linux
+# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline
+# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).
+timeout: 0
+interface_branding: Simurvan
+interface_branding_colour: 1D44C2
+interface_help_hidden: yes
+wallpaper: boot():/limine/simurvan.png
+wallpaper_style: centered
+backdrop: F6F3EC
+term_foreground: 13203F
+term_foreground_bright: 1D44C2
+term_background: 80F6F3EC
+term_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8
+term_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8
+terse: yes
+
+/simurvan
+    comment: Simurvan
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-a
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-a/vmlinuz-linux
+    module_path: boot():/simurvan/slot-a/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-previous-b
+    comment: Simurvan with a kernel from before an update
+    protocol: linux
+    path: boot():/simurvan/slot-b/vmlinuz-linux
+    module_path: boot():/simurvan/slot-b/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+
+/simurvan-trial
+    comment: Simurvan, first boot of a new kernel
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 panic=10 rd.shell=0 rd.emergency=reboot fbcon=nodefer initramfs_async=0
+
+/simurvan-fallback-initramfs
+    comment: Simurvan with every disk and keyboard driver in the initramfs
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    module_path: boot():/initramfs-linux-fallback.img
+    cmdline: root=UUID=863b96b3-d16c-49fd-88bb-ed77c1def1a1 rw rootflags=subvol=@ quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36 fbcon=nodefer initramfs_async=0
+LoaderEntryDefault=
+LoaderEntryOneShot=
+LoaderEntrySelected=simurvan-trial
+LoaderImageIdentifier=
+LoaderInfo=Limine 12.11.1
+LoaderEntries=simurvan simurvan-previous-a simurvan-previous-b simurvan-trial simurvan-fallback-initramfs 
+BootCurrent: 0009
+Timeout: 0 seconds
+BootOrder: 0009,0000,0001,0004,0005,0006,0007,0008,0002
+Boot0000* BootManagerMenuApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(eec25bdc-67f2-4d95-b1d5-f81b2039d11d)
+Boot0001* EFI Firmware Setup	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0002* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Simurvan	HD(1,GPT,85f8023a-8b18-4350-bec1-3b4ff1f82e2b,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+PASS T Limine booted the fix's trial
+PASS T the fix's trial confirmed: the failed trial is answered, the normal entry is the default
+PASS T running the rebuilt initramfs
+[ ok ] os             Simurvan (Arch Linux)
+[ ok ] uefi           booted in UEFI mode
+[ ok ] root-fs        / is btrfs
+[ ok ] rollback       @ and @snapshots on /dev/vda2: updates and rollback are safe
+[ ok ] update         no unfinished update; snapper filter in place
+[ ok ] state          all 6 facts hold
+[ ok ] storage        the root (/dev/vda2) is not encrypted
+[ ok ] boot           Limine: config, both fallback slots, EFI binaries and firmware entry in order; the current kernel is the default; this boot came through Limine 12.11.1
+[ ok ] pacman         pacman found
+[ ok ] snapper        snapper found
+[ ok ] hyprland       Hyprland found
+[ ok ] quickshell     quickshell found
+[warn] config         no config location ($HOME unset)
+                      -> set $HOME
+[ ok ] apps           terminal, launcher, files, browser and editor are installed
+[ ok ] system-files   217 files in /usr/share/simurvan match the manifest, and 74 copies their source
+[ ok ] layers         system sealed · machine: client.env (detected), env (detected), keyboard (installer), machine.txt (detected), monitors (detected) · user: no home
+[ ok ] graphics       drawn in software by the CPU: bochs-drm has no 3D (Mesa's llvmpipe)
+[ ok ] renderer       a virtual GPU (bochs-drm) without 3D: apps draw in software, as a virtual machine does
+[ ok ] video          a virtual GPU (bochs-drm): videos are decoded by the CPU, as in any virtual machine
+[ ok ] audio          no sound card: this virtual machine has none
+[ ok ] wifi           no Wi-Fi card: a network cable or a phone over USB connects
+[ ok ] hardware       the hardware plan is on this machine: no row of the table fired, the base set is all it needs
+[ ok ] kernel         running the installed kernel 7.3.6-arch1-1
+[ ok ] repo-key       the simurvan repository is not in pacman.conf; nothing to check
+[ ok ] arch-snapshot  the Simurvan repository is not in pacman.conf; nothing to check
+
+Usable, with warnings.
+PASS T doctor: the boot check is ok again
+PASS X doctor: no failures after every canary update, undo, rollback, power cut and failed trial
+E2E-RESULT PASS
