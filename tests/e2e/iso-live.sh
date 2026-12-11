@@ -47,6 +47,35 @@ if grep -qx 'PRETTY_NAME="Simurvan"' /etc/os-release && grep -q '^Simurvan ' /et
 else
     say "FAIL the live system's names: $(grep PRETTY /etc/os-release) / $(head -n1 /etc/issue) / $(cat /etc/hostname) / $(ls /etc/pacman.d/hooks)"
 fi
+# ADR 0089: the medium carries the root once. When it carries the block
+# image (simurvan/image/root.btrfs), the live root stands on that same
+# file: its root subvolume mounted read-only from a loop device on it, the
+# live system's layer (airootfs.sfs) over it, a tmpfs over both. Without
+# the image, airootfs.sfs is the whole live root, as before.
+live_on_image=0
+if [[ -e /run/archiso/bootmnt/simurvan/image/root.btrfs || -e /run/archiso/bootmnt/arch/x86_64/airootfs.layer ]]; then
+    live_on_image=1
+    ir_src=$(findmnt -n -o SOURCE --mountpoint /run/simurvan/image-root 2>/dev/null)
+    ir_fs=$(findmnt -n -o FSTYPE --mountpoint /run/simurvan/image-root 2>/dev/null)
+    ir_opts=$(findmnt -n -o OPTIONS --mountpoint /run/simurvan/image-root 2>/dev/null)
+    ir_back=$(losetup -n -O BACK-FILE "${ir_src:-none}" 2>/dev/null | sed 's/[[:space:]]*$//')
+    root_fs=$(findmnt -n -o FSTYPE --mountpoint / 2>/dev/null)
+    root_opts=$(findmnt -n -o OPTIONS --mountpoint / 2>/dev/null)
+    if [[ $(cat /run/archiso/bootmnt/arch/x86_64/airootfs.layer 2>/dev/null) == 'simurvan/image/root.btrfs @' &&
+        $ir_fs == btrfs && ,$ir_opts, == *,ro,* && $ir_opts == *subvol=/@* && $ir_back == */simurvan/image/root.btrfs &&
+        $root_fs == overlay && $root_opts == *image-root* && -s /run/simurvan/live-root ]] &&
+        cmp -s /usr/bin/pacman /run/simurvan/image-root/usr/bin/pacman; then
+        say "PASS the live root is the system image: root.btrfs (@, read-only, $ir_src) under the live layer, one copy of the root on the medium (ADR 0089)"
+    else
+        say "FAIL the live root does not stand on the block image the medium carries: / $root_fs [$root_opts], image-root $ir_fs [$ir_opts] from ${ir_src:-nothing} (${ir_back:-no file}), live-root $(cat /run/simurvan/live-root 2>&1)"
+    fi
+else
+    if [[ $(findmnt -n -o FSTYPE --mountpoint / 2>/dev/null) == overlay ]] && ! findmnt /run/simurvan/image-root >/dev/null 2>&1; then
+        say "NOTE the live root is airootfs.sfs alone: this medium carries no block image (ADR 0089 needs it on the medium)"
+    else
+        say "FAIL the live root: $(findmnt -n -o FSTYPE,OPTIONS --mountpoint / 2>&1), image-root $(findmnt -n /run/simurvan/image-root 2>&1)"
+    fi
+fi
 # Plymouth ran from the initramfs and gave the screen back before tty1.
 if [[ $(systemctl show -P ActiveState plymouth-quit-wait.service) != failed ]] && ! pgrep -x plymouthd >/dev/null; then
     say "PASS the boot screen ended before the installer"
@@ -490,6 +519,25 @@ e2e_timeline
 # block image written, or the files copied (and why).
 step7=$(grep -o 'the block image is written: .*\|the block image is not used (.*' /run/simurvan/install.log 2>/dev/null | tail -n 1)
 say "NOTE step 7 (ADR 0088): ${step7:-the files were copied (this medium carries no block image)}"
+# ADR 0089: a live root that stands on the image means the medium carries
+# it, so step 7 writes that same image; a copy of files here is a fault.
+if ((live_on_image)); then
+    if [[ $step7 == 'the block image is written'* ]]; then
+        say "PASS step 7 took the block path (ADR 0088) with the image the live root stands on"
+    else
+        say "FAIL step 7 copied files although the live root stands on the block image: ${step7:-no word of the block image in the log}"
+    fi
+fi
+# The medium check reads every file of the medium (ADR 0025), the block
+# image too when it is there: how long it took, measured, never judged.
+mc_a=$(systemctl show -P ExecMainStartTimestampMonotonic simurvan-medium-check.service 2>/dev/null)
+mc_b=$(systemctl show -P ExecMainExitTimestampMonotonic simurvan-medium-check.service 2>/dev/null)
+mc_bytes=$(du -sb /run/archiso/bootmnt 2>/dev/null | cut -f1)
+if [[ $mc_a =~ ^[0-9]+$ && $mc_b =~ ^[0-9]+$ && $mc_b -gt $mc_a ]]; then
+    say "NOTE medium check (ADR 0025): $(((mc_b - mc_a) / 1000000)) s for ${mc_bytes:-?} bytes, verdict $(sed -n 's/^state=//p' /run/simurvan/medium 2>/dev/null)"
+else
+    say "NOTE medium check (ADR 0025): no time read (start ${mc_a:-?}, end ${mc_b:-?}), verdict $(sed -n 's/^state=//p' /run/simurvan/medium 2>/dev/null)"
+fi
 # R ran the same plan again: the log holds both runs, the stopped one and
 # this one (gap 3).
 runs=$(grep -c '^\[ *[0-9]*s\] === install begins' /run/simurvan/install.log 2>/dev/null || true)

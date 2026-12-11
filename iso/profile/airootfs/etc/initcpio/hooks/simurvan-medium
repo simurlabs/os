@@ -19,15 +19,34 @@
 #      is attached as a read-only loop device.
 # Then archiso mounts what was found as if it had found it itself, and the
 # device is kept in /run/simurvan/medium-device for the live system.
+#
+# The live root (ADR 0089): when the medium carries the system's block
+# image, its arch/<arch>/airootfs.layer names it and its root subvolume
+# ("simurvan/image/root.btrfs @"), and airootfs.sfs is only the live
+# system's own layer. simurvan_live_mount_handler then mounts the image
+# read-only, that subvolume, at /run/simurvan/image-root, the layer at
+# /run/archiso/airootfs, and makes the live root an overlay of the layer
+# over the image with a tmpfs over both (archiso's cowspace). The medium
+# carries the root once: the install writes the same image (ADR 0088).
+# Copying the root to RAM is off unless copytoram=y is on the command line
+# (archiso's auto would copy only the layer, and could then not unmount a
+# medium the image is still read from). Without airootfs.layer, archiso's
+# own handler mounts airootfs.sfs as the whole live root, as before.
+# SM_ROOT (unset at boot) is where tests/adr_0089_test.sh roots the paths.
 
 run_hook() {
     # losetup (step 3, and archiso's own airootfs mount) autoloads loop only
     # through /dev/loop-control, which the udev hook's static nodes make and
     # a Ventoy boot does not have.
     modprobe -q loop 2>/dev/null || true
-    [ -n "$archisosearchuuid" ] || return 0
     [ "$mount_handler" = archiso_mount_handler ] || return 0
-    export mount_handler=simurvan_medium_mount_handler
+    # Without the ISO's UUID there is nothing to look for again: archiso's
+    # own search, then the live root (ADR 0089).
+    if [ -n "$archisosearchuuid" ]; then
+        export mount_handler=simurvan_medium_mount_handler
+    else
+        export mount_handler=simurvan_live_mount_handler
+    fi
 }
 
 _sm_parts() { # removable first, then fixed; partitions, whole disks, CD drives
@@ -118,7 +137,7 @@ simurvan_medium_mount_handler() {
             number=$(lsblk -ndo MAJ:MIN "$archisodevice" 2>/dev/null) || number=''
             printf '%s\n%s\n' "$archisodevice" "${number##* }" >/run/simurvan/medium-device
             archisosearchfilename=''
-            archiso_mount_handler "$@"
+            simurvan_live_mount_handler "$@"
             return
         fi
         [ "$pass" -lt "$passes" ] || break
@@ -127,4 +146,103 @@ simurvan_medium_mount_handler() {
     echo "ERROR: the Simurvan medium (UUID $archisosearchuuid) was not found on any disk."
     echo "   Looked for the device, a copy of its files, and the .iso file on every partition."
     launch_interactive_shell
+}
+
+_sm_live_fail() {
+    echo "ERROR: $*"
+    echo "   Falling back to interactive prompt"
+    echo "   You can try to fix the problem manually, log out when you are finished"
+    launch_interactive_shell
+}
+
+# The live root from the medium found (ADR 0089, see the top of this file).
+# args: /path/to/newroot
+# archiso's run_hook sets arch, archisobasedir, copytoram*, cow_*.
+# shellcheck disable=SC2154
+simurvan_live_mount_handler() {
+    local newroot="$1" run="${SM_ROOT:-}/run" base mark img sub layer dev ram
+    if [ -n "$archisosearchfilename" ]; then
+        _search_for_archisodevice
+        archisosearchfilename=''
+    fi
+    if ! mountpoint -q "$run/archiso/bootmnt"; then
+        _mnt_dev "${archisodevice}" "$run/archiso/bootmnt" "-r" "defaults"
+    fi
+    base="$run/archiso/bootmnt/${archisobasedir}/${arch}"
+    mark="$base/airootfs.layer"
+    if [ ! -f "$mark" ]; then
+        archiso_mount_handler "$newroot"
+        return
+    fi
+    img='' sub=''
+    read -r img sub <"$mark" || true
+    case "$img" in
+        '' | /* | *..* | *' '*) _sm_live_fail "the medium's $mark names no image of its own: '$img'"; return ;;
+    esac
+    case "$sub" in
+        @ | @[a-z]*) ;;
+        *) _sm_live_fail "the medium's $mark names no subvolume of the image: '$sub'"; return ;;
+    esac
+    layer="$base/airootfs.sfs"
+    img="$run/archiso/bootmnt/$img"
+    if [ ! -f "$layer" ] || [ ! -f "$img" ]; then
+        _sm_live_fail "the live root stands on $img with the layer $layer, and one of them is not on the medium"
+        return
+    fi
+    msg ":: Simurvan: the live root stands on the system image (${img#"$run/archiso/bootmnt/"}, $sub)"
+
+    # Off unless asked for: auto would copy only the layer.
+    [ "$copytoram" = y ] || copytoram=n
+    if [ "$copytoram" = y ]; then
+        ram="$run/archiso/copytoram"
+        msg ":: Mounting $ram (tmpfs) filesystem, size=${copytoram_size}"
+        mount --mkdir -t tmpfs -o "x-initrd.mount,size=${copytoram_size}",mode=0755 copytoram "$ram"
+        msg ":: Copying the live layer and the system image to RAM..."
+        if ! cp -- "$layer" "$ram/airootfs.sfs" || ! cp -- "$img" "$ram/${img##*/}"; then
+            _sm_live_fail "cannot copy the live root to RAM (copytoram=y); boot without copytoram"
+            return
+        fi
+        layer="$ram/airootfs.sfs"
+        img="$ram/${img##*/}"
+    fi
+
+    if [ -n "${cow_device}" ]; then
+        _mnt_dev "${cow_device}" "$run/archiso/cowspace" "-r" "${cow_flags}"
+        mount -o x-initrd.mount,remount,rw "$run/archiso/cowspace"
+    else
+        msg ":: Mounting $run/archiso/cowspace (tmpfs) filesystem, size=${cow_spacesize}..."
+        mount --mkdir -t tmpfs -o "x-initrd.mount,size=${cow_spacesize}",mode=0755 cowspace "$run/archiso/cowspace"
+    fi
+    mkdir -p "$run/archiso/cowspace/${cow_directory}/upperdir" "$run/archiso/cowspace/${cow_directory}/workdir"
+    chmod 0700 "$run/archiso/cowspace/${cow_directory}"
+
+    modprobe -q btrfs 2>/dev/null || true
+    modprobe -q overlay 2>/dev/null || true
+    # The live system's layer, read-only.
+    if ! dev=$(losetup --find --show --read-only -- "$layer") ||
+        ! mount --mkdir -o x-initrd.mount -r -t squashfs "$dev" "$run/archiso/airootfs"; then
+        _sm_live_fail "cannot mount the live layer $layer"
+        return
+    fi
+    # The system image, read-only, its root subvolume: the same file step 7
+    # writes to the disk (ADR 0088), never written here.
+    if ! dev=$(losetup --find --show --read-only -- "$img") ||
+        ! mount --mkdir -o "x-initrd.mount,ro,subvol=$sub" -t btrfs "$dev" "$run/simurvan/image-root"; then
+        _sm_live_fail "cannot mount the system image $img (btrfs, subvolume $sub)"
+        return
+    fi
+    if ! mount -t overlay -o \
+        "x-initrd.mount,lowerdir=$run/archiso/airootfs:$run/simurvan/image-root,upperdir=$run/archiso/cowspace/${cow_directory}/upperdir,workdir=$run/archiso/cowspace/${cow_directory}/workdir" \
+        airootfs "${newroot}/"; then
+        _sm_live_fail "cannot put the live layer over the system image"
+        return
+    fi
+    # What the live root stands on, for the live system (and its E2E).
+    mkdir -p "$run/simurvan"
+    printf '/run/%s %s %s\n' "${img#"$run/"}" "$sub" "$dev" >"$run/simurvan/live-root"
+
+    if [ "$copytoram" = y ]; then
+        umount -d "$run/archiso/bootmnt"
+        rmdir "$run/archiso/bootmnt"
+    fi
 }

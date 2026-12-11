@@ -54,7 +54,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: shellcheck -x -P installer installer/install.sh installer/lib/*.sh
       - run: shellcheck -x -P tests tests/*.sh tests/e2e/*.sh tests/e2e/hardware/*.sh tests/limine/*.sh tests/ci/*.sh
-      - run: shellcheck iso/build.sh iso/make-image.sh iso/image-lib.sh iso/root-image.sh iso/driver-cache.sh iso/compression.sh iso/limine-iso.sh iso/fetch-fonts.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/root/.automated_script.sh system/usr/share/simurvan/bin/*
+      - run: shellcheck iso/build.sh iso/make-image.sh iso/image-lib.sh iso/root-image.sh iso/live-root.sh iso/driver-cache.sh iso/compression.sh iso/limine-iso.sh iso/fetch-fonts.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/root/.automated_script.sh system/usr/share/simurvan/bin/*
       - run: shellcheck -x -P packaging packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
       - run: bash tests/iso_test.sh
       - run: bash tests/installer_test.sh
@@ -167,6 +167,13 @@ jobs:
       - run: bash tests/install_timeline_test.sh
       - run: bash tests/adr_0086_test.sh
       - run: bash tests/adr_0087_test.sh
+      # ADR 0089: the live root standing on the block image, short of a VM:
+      # the layer's lists, the layer as the build makes it (squashfs-tools),
+      # stacked over the image tree as the initramfs stacks it (root, a
+      # loop device, overlayfs: this runner has them), the initramfs's
+      # handler in dash and busybox ash against stand-ins.
+      - run: bash tests/ci/apt-install.sh squashfs-tools btrfs-progs busybox
+      - run: sudo bash tests/adr_0089_test.sh
       # The key a run by hand reuses an earlier ISO by (ISO E2E, job "ISO inputs").
       - run: bash tests/iso_inputs_test.sh
 

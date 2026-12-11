@@ -28,6 +28,22 @@ log says either way. A release build does not carry it yet.
 `SIMURVAN_ROOT_IMAGE=0` leaves it out; `SIMURVAN_ROOT_IMAGE_CARRY=0` builds
 it but leaves it off the medium.
 
+When the medium carries the image, the live system boots from it too
+(ADR 0089, `iso/live-root.sh`), so the root is on the medium once:
+`arch/x86_64/airootfs.layer` names the image and its subvolume, and
+`arch/x86_64/airootfs.sfs` is then only the live system's own layer (the
+installer, the live units, what differs from the installed system, and a
+whiteout for each path of the image the live system does not have). The
+live initramfs mounts `root.btrfs`'s `@` read-only from the medium, the layer
+over it and a tmpfs over both; the live root is the same files as before.
+Copying the root to RAM is then off unless `copytoram=y` is on the kernel
+command line. A release build may carry it too, when the ISO stays under
+GitHub's 2 GiB by the release margin; both decide on the sizes the build
+measures (the log prints the image's size, how much of it btrfs uses, the
+layer and the verdict), and today's image is too large for either (ADR
+0089 decision 6). Without the image the live root is `airootfs.sfs` alone,
+as before.
+
 `build.sh` copies archiso's `releng` profile, adds the overlay in
 `iso/profile`, builds the `simurvan` package (`packaging/build-packages.sh`;
 what it installs and where: `packaging/stage.sh`, from `system/`) and adds

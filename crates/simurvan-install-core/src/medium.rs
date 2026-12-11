@@ -55,6 +55,11 @@ pub const INSTALLED_RECORD: &str = "/var/log/simurvan/medium.txt";
 pub const OFF: &str = "simurvan.medium_check=off";
 /// The live root image every manifest must cover: the install reads it.
 pub const ROOT_IMAGE: &str = "arch/x86_64/airootfs.sfs";
+/// ADR 0089: on a medium that carries the block image, the live root
+/// stands on it, and [`ROOT_IMAGE`] is only the live system's own layer
+/// over it. This file says so (`simurvan/image/root.btrfs @`: the image
+/// and its subvolume the live initramfs mounts under the layer).
+pub const LIVE_LAYER: &str = "arch/x86_64/airootfs.layer";
 /// Where archiso mounts the medium (unmounted again after `copytoram`).
 pub const BOOTMNT: &str = "/run/archiso/bootmnt";
 /// archiso's copy of the root image in RAM (`copytoram`).
