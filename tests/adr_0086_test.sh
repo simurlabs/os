@@ -3,7 +3,7 @@
 # its stated total, the plan names S0 to S5, and the index lists it.
 set -uo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-A=$(ls "$ROOT"/docs/adr/0086-*.md 2>/dev/null | head -1)
+A=$(find "$ROOT/docs/adr" -maxdepth 1 -name "0086-*.md" 2>/dev/null | sort | head -1)
 PASS=0 FAIL=0
 ok() { local n=$1; shift; if "$@"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$n"; fi; }
 ok "the ADR exists" test -n "$A"
