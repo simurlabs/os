@@ -1,4 +1,4 @@
-# 0084. The boot screen says Caps Lock as the login screen does
+# 0091. The boot screen says Caps Lock as the login screen does
 
 - Status: proposed (2026-12-10)
 - Date: 2026-12-10

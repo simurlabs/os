@@ -12,7 +12,7 @@ PLYMOUTH_DIR and SIMURGH_SVG (docs/assets/simurgh/simurgh.svg, Saman's artwork),
 also the boot screen's images (ADR 0070): the Simurgh in saffron and in
 gilt, its halo, a mote of light, and the passphrase field (ADR 0072, 0083:
 the saffron hairline and its ember, and the login screen's wing of 13
-feathers drawn at each size of the bird's ladder; ADR 0084: its Caps Lock
+feathers drawn at each size of the bird's ladder; ADR 0091: its Caps Lock
 hint, in Inter from INTER_TTC, Inter 4.1's Inter.ttc as Arch's inter-font
 installs it); with
 GREETER_DIR (shell/greeter/art), the login screen's images, the same bird
@@ -277,7 +277,7 @@ def plymouth(svg: Path, out: Path, inter: str) -> dict:
     one size and one outline so the script's crops of the two line up; its
     halo; a mote of light; the passphrase field's hairline, its ember, and
     its wing (ADR 0083); the Caps Lock hint at each of its sizes (ADR
-    0084). Returns the bird's images, for the login screen."""
+    0091). Returns the bird's images, for the login screen."""
     out.mkdir(parents=True, exist_ok=True)
     saffron = simurgh(svg, SAFFRON, BIRD_H)
     gilt = simurgh(svg, GILT, BIRD_H)
@@ -559,7 +559,7 @@ def wing_sheet(height: int, width: int = 0) -> tuple:
     return sheet, geo
 
 
-# The boot screen's Caps Lock hint (ADR 0084), the login screen's (ADR 0081
+# The boot screen's Caps Lock hint (ADR 0091), the login screen's (ADR 0081
 # decision 6, Hairline.qml `hint`): the words Zafaran.js hint() says for
 # Caps Lock, in English as the login screen says them in every locale, in
 # Inter Regular, gilt at 0.85, centred under the hairline. Plymouth's
