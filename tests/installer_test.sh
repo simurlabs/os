@@ -110,6 +110,10 @@ SIMURVAN_OFFLINE=1 expect 0 "SIMURVAN_OFFLINE skips the check" net
 pkg_line=$(read_packages | tr '\n' ' ')
 expect 0 "package list has snapper" grep -q 'snapper ' <<<"$pkg_line"
 expect 1 "package list has no comments" grep -q '#' <<<"$pkg_line"
+# SH-24: the ISO reads the list with Simurvan's own installer
+# (simurvan-installer, install-core steps::package_list); archinstall is not
+# on it, and the list's header must not send a reader looking for it.
+expect 1 "SH-24: the package list's header names no archinstall" grep -qi archinstall "$ROOT_DIR/installer/packages/base.txt"
 
 # --- step runner ---
 # A step runs in a process of its own (step_isolated): it counts in a file.
@@ -297,6 +301,43 @@ expect 1 "SH-11: ... and deletes nothing" asked 'subvolume delete'
 snap_machine config other
 expect 1 "SH-11: another subvolume at /.snapshots: the step fails" snap_step
 expect 1 "SH-11: ... and mounts nothing over it" asked 'mount '
+
+# SH-24: the packages the simurvan and keyring steps build go into a
+# scratch directory of their own, removed once they are installed (before,
+# every run left one behind in $TMPDIR). The build runs as root, so root
+# removes it. Stand-ins: pacman says neither package is installed, sudo
+# runs only rm for real.
+pk=$TMP/pk
+mkdir -p "$pk/bin" "$pk/tmp"
+cat >"$pk/bin/sudo" <<'S'
+#!/usr/bin/env bash
+echo "$*" >>"$PK/sudo.log"
+case $1 in
+    rm) exec "$@" ;;
+    */build-packages.sh) touch "$2/simurvan-1-1-x86_64.pkg.tar.zst" "$2/simurvan-keyring-1-1-any.pkg.tar.zst" ;;
+esac
+exit 0
+S
+printf '#!/bin/sh\nexit 1\n' >"$pk/bin/pacman"
+chmod +x "$pk/bin"/*
+pk_step() {
+    rm -rf -- "$pk/tmp" "$pk/sudo.log"
+    mkdir -p "$pk/tmp"
+    sed -i "/^$1\$/d" "$SIMURVAN_STATE_FILE" 2>/dev/null
+    PATH="$pk/bin:$PATH" PK=$pk TMPDIR=$pk/tmp run_step "$1" "$2" "$1"
+}
+scratch_left() { [[ -n $(ls -A "$pk/tmp") ]]; }
+expect 0 "SH-24: the simurvan step installs what it built" pk_step simurvan step_simurvan
+expect 0 "SH-24: ... from its scratch directory" grep -qE "^pacman -U --noconfirm $pk/tmp/[^ ]+/simurvan-" "$pk/sudo.log"
+expect 1 "SH-24: ... and leaves no scratch directory behind" scratch_left
+expect 0 "SH-24: the keyring step installs what it built" pk_step repo step_repo
+expect 0 "SH-24: ... from its scratch directory" grep -qE "^pacman -U --noconfirm $pk/tmp/[^ ]+/simurvan-keyring-" "$pk/sudo.log"
+expect 1 "SH-24: ... and leaves no scratch directory behind" scratch_left
+DRY_RUN=1
+pk_step simurvan step_simurvan >"$pk/dry.out" 2>&1
+DRY_RUN=0
+expect 0 "SH-24: a dry run shows the removal" grep -qF '$ sudo rm -rf -- ' "$pk/dry.out"
+expect 1 "SH-24: ... and makes no scratch directory" scratch_left
 
 # SH-L3: `install.sh --dry-run` shows every command each step would run,
 # changes nothing, records nothing, and never asks for a password: sudo

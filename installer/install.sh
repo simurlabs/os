@@ -165,6 +165,8 @@ step_simurvan() {
         else
             run sudo pacman -U --noconfirm "$out"/simurvan-*.pkg.tar.*
         fi
+        # Built as root: root removes them (audit SH-24).
+        run sudo rm -rf -- "$out"
     fi
     run sudo systemctl enable simurvan-update-recover.service
     run sudo simurvan boot backup
@@ -182,6 +184,7 @@ step_repo() {
         run sudo pacman -S --needed --noconfirm base-devel git
         run sudo "$INSTALLER_DIR/../packaging/build-packages.sh" "$out" --only simurvan-keyring
         run sudo pacman -U --noconfirm "$out"/simurvan-keyring-*.pkg.tar.*
+        run sudo rm -rf -- "$out"
     fi
     run sudo bash "$INSTALLER_DIR/../packaging/pacman-repo.sh" /etc/pacman.conf
 }
