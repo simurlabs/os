@@ -4,8 +4,14 @@
 # is never marked "latest" (GitHub would make every new channel the latest
 # release of simurlabs/pkgs), and a release that already exists keeps the
 # flag it has. Uses the candidates channel, whose path needs only gpg: the
-# release is created the same way for every channel. Needs python3, curl,
-# jq, gpg; no root, nothing outside a temporary directory.
+# release is created the same way for every channel. Then a pacman channel
+# (testing) built on its published database (audit SH-2): the database is
+# the release's own asset, read through the API; a database that cannot be
+# read (5xx), one that another publish replaced meanwhile, and a release
+# with packages but no database each stop the publish before anything is
+# uploaded or removed, and the normal path adds and keeps as before. Needs
+# python3, curl, jq, gpg, zstd, bsdtar, repo-add; no root, nothing outside a
+# temporary directory.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -36,7 +42,8 @@ head -c 2000 /dev/urandom >"$p"
 gpg --batch --quiet --detach-sign -o "$p.sig" "$p"
 
 export GH_TOKEN=test-token PUBLISH_API=http://127.0.0.1:$port PUBLISH_UPLOADS=http://127.0.0.1:$port
-export PUBLISH_REPO_URL=http://127.0.0.1:$port/no-such-download
+# The releases' public download links, as GitHub serves them.
+export PUBLISH_REPO_URL=http://127.0.0.1:$port/download
 publish() { bash "$ROOT/packaging/publish-github.sh" "$@"; }
 
 # The stand-in follows GitHub: a release created without make_latest is
@@ -61,6 +68,113 @@ check "publish to the existing release" publish candidates "$q"
 check "still one release" bash -c "[[ \$(jq '.releases | length' '$work/gh/state.json') == 1 ]]"
 check "its flag is unchanged" bash -c "[[ \$(jq -r '.releases[0].make_latest' '$work/gh/state.json') == true ]]"
 check "the new package was added" bash -c "[[ \$(jq '.releases[0].assets | length' '$work/gh/state.json') == 4 ]]"
+
+# ------------------------------------------------- a pacman channel (SH-2)
+KEY_FPR=$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr:/ { print $10; exit }')
+export KEY_FPR
+mkpkg() { # mkpkg NAME: $work/pkgs/NAME-1.0-1-x86_64.pkg.tar.zst, a .PKGINFO and one file
+    local d=$work/src-$1 f=$work/pkgs/$1-1.0-1-x86_64.pkg.tar.zst
+    rm -rf "$d" && mkdir -p "$d/usr/share/$1"
+    printf 'pkgname = %s\npkgbase = %s\npkgver = 1.0-1\npkgdesc = test\narch = x86_64\nlicense = GPL-3.0-only\nsize = 6\n' "$1" "$1" >"$d/.PKGINFO"
+    printf '%s\n' "$1" >"$d/usr/share/$1/file"
+    tar -C "$d" -cf - .PKGINFO usr | zstd -q -f -o "$f"
+    printf '%s' "$f"
+}
+st=$work/gh/state.json
+names() { jq -r '.releases[] | select(.tag_name == "testing") | .assets[].name' "$st" | sort | tr '\n' ' '; }
+db_digest() { jq -r '.releases[] | select(.tag_name == "testing") | .assets[] | select(.name == "simurvan.db") | .digest' "$st"; }
+db_names() { # the packages the published testing database names
+    curl -fsS -o "$work/check.db" "http://127.0.0.1:$port/download/testing/simurvan.db" &&
+        tar -xzOf "$work/check.db" --wildcards '*/desc' | awk '/^%NAME%$/ { getline; print }' | sort | tr '\n' ' '
+}
+faults() { printf '%s\n' "$@" >>"$work/gh/faults"; }
+refused() { # refused NAME PATTERN CMD...: CMD fails and says PATTERN
+    local name=$1 pat=$2 out
+    shift 2
+    if out=$("$@" 2>&1); then
+        FAIL=$((FAIL + 1)); printf 'FAIL %s (it went through)\n%s\n' "$name" "$(tail -n 8 <<<"$out")"
+    elif grep -qE -- "$pat" <<<"$out"; then
+        PASS=$((PASS + 1))
+    else
+        FAIL=$((FAIL + 1)); printf 'FAIL %s (not said: %s)\n%s\n' "$name" "$pat" "$(tail -n 8 <<<"$out")"
+    fi
+}
+absent() { ! grep -q -- "$1" <<<"$2"; }
+
+A=$(mkpkg alpha) B=$(mkpkg beta) C=$(mkpkg gamma) D=$(mkpkg delta) E=$(mkpkg epsilon) F=$(mkpkg zeta) G=$(mkpkg eta)
+
+# The normal path: a new channel, then a package added to its database.
+check "testing: the first publish" publish testing "$A"
+check "testing: a second package, built on the published database" publish testing "$B"
+check "the database names both" test "$(db_names)" = "alpha beta "
+check "and the release holds both, signed, with the databases" test "$(names)" = \
+    "alpha-1.0-1-x86_64.pkg.tar.zst alpha-1.0-1-x86_64.pkg.tar.zst.sig beta-1.0-1-x86_64.pkg.tar.zst beta-1.0-1-x86_64.pkg.tar.zst.sig simurvan.db simurvan.db.sig simurvan.files simurvan.files.sig "
+
+# The database answers 5xx however often it is tried: the publish stops,
+# nothing is uploaded or removed (the database a failed download left out
+# would have named only delta, and the clean-up removed alpha and beta).
+before=$(names) dig=$(db_digest)
+for _ in 1 2 3 4 5 6 7 8; do faults "fail-download simurvan.db"; done
+refused "a database that cannot be downloaded stops the publish" 'cannot download simurvan\.db' publish testing "$D"
+: >"$work/gh/faults"
+check "nothing uploaded or removed" test "$(names)" = "$before"
+check "the database is the one before" test "$(db_digest)" = "$dig"
+check "it still names both" test "$(db_names)" = "alpha beta "
+
+# One 5xx is tried again: the publish goes on as normal.
+faults "fail-download simurvan.db"
+check "a database that fails once is downloaded again" publish testing "$C"
+check "and gamma joins alpha and beta" test "$(db_names)" = "alpha beta gamma "
+: >"$work/gh/faults"
+
+# Another publish replaces the database while this one builds (the
+# packages-publish group's next job, or a download link still serving the
+# previous one): this publish stops before uploading, so the other's
+# epsilon stays in the database and in the release.
+mkdir -p "$work/other"
+curl -fsS -o "$work/other/simurvan.db.tar.gz" "http://127.0.0.1:$port/download/testing/simurvan.db"
+curl -fsS -o "$work/other/simurvan.db.tar.gz.sig" "http://127.0.0.1:$port/download/testing/simurvan.db.sig"
+bash "$ROOT/packaging/make-repo.sh" "$work/other" "$E" >/dev/null 2>&1
+rid=$(jq -r '.releases[] | select(.tag_name == "testing") | .id' "$st")
+for f in "$work/other/$(basename "$E")" "$work/other/$(basename "$E").sig"; do
+    curl -fsS -o /dev/null -H 'Authorization: Bearer test-token' -H 'Content-Type: application/octet-stream' \
+        --data-binary "@$f" "http://127.0.0.1:$port/repos/o/r/releases/$rid/assets?name=$(basename "$f")"
+done
+faults "swap-after-download simurvan.db $work/other/simurvan.db.tar.gz" \
+    "swap-after-download simurvan.db.sig $work/other/simurvan.db.tar.gz.sig"
+before=$(names)
+refused "a database replaced during the build stops the publish" 'changed while this publish' publish testing "$F"
+check "nothing uploaded or removed" test "$(names)" = "$before"
+check "the other publish's database stands, epsilon in it" test "$(db_names)" = "alpha beta epsilon gamma "
+check "zeta was not uploaded" absent zeta "$(names)"
+: >"$work/gh/faults"
+
+# Another publish replaces the database right after this one uploaded its
+# own: this one removes nothing (theta stays, its own file named by the
+# other database).
+T=$(mkpkg theta) H=$(mkpkg iota)
+rm -rf "$work/other" && mkdir -p "$work/other"
+curl -fsS -o "$work/other/simurvan.db.tar.gz" "http://127.0.0.1:$port/download/testing/simurvan.db"
+curl -fsS -o "$work/other/simurvan.db.tar.gz.sig" "http://127.0.0.1:$port/download/testing/simurvan.db.sig"
+bash "$ROOT/packaging/make-repo.sh" "$work/other" "$T" >/dev/null 2>&1
+for f in "$work/other/$(basename "$T")" "$work/other/$(basename "$T").sig"; do
+    curl -fsS -o /dev/null -H 'Authorization: Bearer test-token' -H 'Content-Type: application/octet-stream' \
+        --data-binary "@$f" "http://127.0.0.1:$port/repos/o/r/releases/$rid/assets?name=$(basename "$f")"
+done
+faults "swap-after-upload simurvan.db $work/other/simurvan.db.tar.gz" \
+    "swap-after-upload simurvan.db.sig $work/other/simurvan.db.tar.gz.sig"
+refused "a database replaced after this upload: no clean-up" 'removing nothing' publish testing "$H"
+: >"$work/gh/faults"
+check "theta, which only the other database names, is still there" grep -q theta-1.0-1-x86_64.pkg.tar.zst.sig <<<"$(names)"
+
+# A release with packages but no database (a publish that stopped between
+# deleting the old database and uploading the new one): never a database of
+# only the new package, and never the clean-up.
+jq '(.releases[] | select(.tag_name == "testing") | .assets) |= map(select(.name != "simurvan.db" and .name != "simurvan.db.sig"))' \
+    "$st" >"$st.new" && mv "$st.new" "$st"
+before=$(names)
+refused "packages but no database stops the publish" 'no simurvan\.db' publish testing "$G"
+check "nothing uploaded or removed" test "$(names)" = "$before"
 
 printf 'publish-github: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

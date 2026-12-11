@@ -1,23 +1,31 @@
 #!/usr/bin/env python3
 """A stand-in for the part of GitHub's REST API that packaging/publish-aarch64.sh,
 packaging/publish-github.sh and packaging/release-iso.sh use: releases (list, get by tag, create,
-update, delete) and their assets (list, upload, delete), with GitHub's own
-rules that matter to them: a release created without "make_latest" is made
-the latest (GitHub's default, "true"), names outside
-[A-Za-z0-9._-] are renamed, a draft is only visible with a token, and every
-asset carries a "sha256:" digest.
+update, delete) and their assets (list, upload, delete, download), with
+GitHub's own rules that matter to them: a release created without
+"make_latest" is made the latest (GitHub's default, "true"), names outside
+[A-Za-z0-9._-] are renamed, a draft is only visible with a token, every
+asset carries a "sha256:" digest and an "updated_at", and an asset's bytes
+come through the API (GET .../releases/assets/ID with "Accept:
+application/octet-stream": a 302 to /blob/ID) or through its public
+download link, served here as /download/TAG/NAME (no token).
 
     github_releases_mock.py PORT STATE_DIR
 
 STATE_DIR/state.json holds the releases; STATE_DIR/faults holds one fault per
 line, consumed when used: "fail-upload NAME" (a 500 after a partial asset),
 "rename-upload NAME" (stores the name with "_" in place of its first "."),
-"corrupt-upload NAME" (stores other bytes).
+"corrupt-upload NAME" (stores other bytes), "fail-download NAME" (a 500
+for one download of it, by either way), "swap-after-download NAME FILE"
+(once a download of NAME is served, NAME becomes FILE's bytes under a new
+asset id and updated_at: another publish replacing it meanwhile),
+"swap-after-upload NAME FILE" (the same, right after NAME is uploaded).
 """
 import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -25,6 +33,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 PORT, STATE = int(sys.argv[1]), sys.argv[2]
 STATE_FILE = os.path.join(STATE, "state.json")
 FAULTS = os.path.join(STATE, "faults")
+BLOBS = os.path.join(STATE, "blobs")
+os.makedirs(BLOBS, exist_ok=True)
 
 
 def load():
@@ -40,18 +50,26 @@ def save(s):
     os.replace(STATE_FILE + ".new", STATE_FILE)
 
 
-def fault(kind, name):
+def fault(kind, name, arg=False):
+    """True (or, with arg, the line's argument) once per matching line."""
     if not os.path.exists(FAULTS):
         return False
     with open(FAULTS) as f:
         lines = f.read().splitlines()
     want = f"{kind} {name}"
-    if want not in lines:
+    hit = next((l for l in lines if l == want or (arg and l.startswith(want + " "))), None)
+    if hit is None:
         return False
-    lines.remove(want)
+    lines.remove(hit)
     with open(FAULTS, "w") as f:
         f.write("".join(l + "\n" for l in lines))
-    return True
+    return hit[len(want) + 1:] if arg else True
+
+
+def stamp(s):
+    """A new updated_at, later than every earlier one."""
+    s["clock"] = s.get("clock", 0) + 1
+    return "2026-01-01T00:%02d:%02dZ" % divmod(s["clock"], 60)
 
 
 class H(BaseHTTPRequestHandler):
@@ -69,13 +87,49 @@ class H(BaseHTTPRequestHandler):
     def body(self):
         return self.rfile.read(int(self.headers.get("Content-Length", 0)))
 
+    def serve(self, s, r, a):
+        """An asset's bytes, then any swap that was waiting for it."""
+        if fault("fail-download", a["name"]):
+            return self.reply(500, {"message": "storage error"})
+        with open(os.path.join(BLOBS, str(a["id"])), "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+        src = fault("swap-after-download", a["name"], arg=True)
+        if src:
+            na = dict(a, id=s["next"], updated_at=stamp(s))
+            s["next"] += 1
+            shutil.copyfile(src, os.path.join(BLOBS, str(na["id"])))
+            with open(src, "rb") as f:
+                data = f.read()
+            na.update(size=len(data), digest="sha256:" + hashlib.sha256(data).hexdigest())
+            r["assets"][r["assets"].index(a)] = na
+            save(s)
+
     def route(self, method):
-        if self.headers.get("Authorization") != "Bearer test-token":
-            return self.reply(401, {"message": "Bad credentials"})
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         s = load()
         rels = s["releases"]
+        m = re.fullmatch(r"/blob/(\d+)", u.path)
+        if m and method == "GET":
+            for r in rels:
+                for a in r["assets"]:
+                    if a["id"] == int(m[1]):
+                        return self.serve(s, r, a)
+            return self.reply(404, {"message": "Not Found"})
+        m = re.fullmatch(r"/download/([^/]+)/([^/]+)", u.path)
+        if m and method == "GET":
+            r = next((r for r in rels if r["tag_name"] == m[1] and not r["draft"]), None)
+            a = r and next((a for a in r["assets"] if a["name"] == m[2]), None)
+            if not a:
+                return self.reply(404, {"message": "Not Found"})
+            return self.serve(s, r, a)
+        if self.headers.get("Authorization") != "Bearer test-token":
+            return self.reply(401, {"message": "Bad credentials"})
         m = re.fullmatch(r"/repos/[^/]+/[^/]+/releases", u.path)
         if m and method == "GET":
             page, per = int(q.get("page", ["1"])[0]), int(q.get("per_page", ["30"])[0])
@@ -120,7 +174,7 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(404, {"message": "Not Found"})
             if method == "GET":
                 page, per = int(q.get("page", ["1"])[0]), int(q.get("per_page", ["30"])[0])
-                out = [{k: a[k] for k in ("id", "name", "size", "state", "digest")} for a in r["assets"]]
+                out = [{k: a[k] for k in ("id", "name", "size", "state", "digest", "updated_at")} for a in r["assets"]]
                 return self.reply(200, out[(page - 1) * per: page * per])
             if method == "POST":
                 name = q["name"][0]
@@ -133,8 +187,10 @@ class H(BaseHTTPRequestHandler):
                 if fault("corrupt-upload", name):
                     data = data + b"x"
                 a = {"id": s["next"], "name": stored, "size": len(data), "state": "uploaded",
-                     "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+                     "digest": "sha256:" + hashlib.sha256(data).hexdigest(), "updated_at": stamp(s)}
                 s["next"] += 1
+                with open(os.path.join(BLOBS, str(a["id"])), "wb") as f:
+                    f.write(data)
                 if fault("fail-upload", name):
                     a["state"] = "starter"
                     a["size"] = len(data) // 2
@@ -142,9 +198,27 @@ class H(BaseHTTPRequestHandler):
                     save(s)
                     return self.reply(500, {"message": "upload failed"})
                 r["assets"].append(a)
+                src = fault("swap-after-upload", name, arg=True)
+                if src:
+                    na = dict(a, id=s["next"], updated_at=stamp(s))
+                    s["next"] += 1
+                    shutil.copyfile(src, os.path.join(BLOBS, str(na["id"])))
+                    r["assets"][r["assets"].index(a)] = na
                 save(s)
                 return self.reply(201, a)
         m = re.fullmatch(r"/repos/[^/]+/[^/]+/releases/assets/(\d+)", u.path)
+        if m and method == "GET":
+            for r in rels:
+                for a in r["assets"]:
+                    if a["id"] == int(m[1]):
+                        if self.headers.get("Accept") != "application/octet-stream":
+                            return self.reply(200, a)
+                        self.send_response(302)
+                        self.send_header("Location", f"http://127.0.0.1:{PORT}/blob/{a['id']}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+            return self.reply(404, {"message": "Not Found"})
         if m and method == "DELETE":
             for r in rels:
                 for a in r["assets"]:
