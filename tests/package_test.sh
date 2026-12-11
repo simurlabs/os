@@ -66,7 +66,9 @@ if ((EUID != 0)) && command -v fakeroot >/dev/null; then bp_wrap=(fakeroot); fi
 if ((EUID == 0)) || ((${#bp_wrap[@]})); then
     bpw=$(mktemp -d) || { echo "FAIL temp dir"; exit 1; }
     mkdir -p "$bpw/bin"
-    for t in useradd userdel chown; do
+    # useradd: fails as for a name taken when USERADD_FAIL=1.
+    printf '#!/bin/sh\necho "useradd $*" >>"$BPW/calls.log"\n[ "${USERADD_FAIL:-0}" != 1 ] || exit 9\n' >"$bpw/bin/useradd"
+    for t in userdel chown; do
         printf '#!/bin/sh\necho "%s $*" >>"$BPW/calls.log"\n' "$t" >"$bpw/bin/$t"
     done
     # git: logged; `git config` changes nothing, anything else is the real git.
@@ -91,13 +93,24 @@ S
     check "SH-M5: build-packages.sh builds with the stand-ins" bp_run
     check "SH-M5: it never changes git's system configuration" bash -c "! grep -q '^git config --system' '$bpw/calls.log'"
     check "SH-M5: makepkg alone gets safe.directory, in its own environment" bash -c "grep -qxF GIT_CONFIG_COUNT=1 '$bpw/runuser.log' && grep -qxF GIT_CONFIG_KEY_0=safe.directory '$bpw/runuser.log' && grep -qxF 'GIT_CONFIG_VALUE_0=*' '$bpw/runuser.log'"
-    check "SH-M5: the builder account it made is removed again" bash -c "grep -qx 'useradd -m builder' '$bpw/calls.log' && grep -qx 'userdel -r builder' '$bpw/calls.log'"
+    check "SH-M5: the account it made is removed again" bash -c "u=\$(sed -n 's/^useradd .* //p' '$bpw/calls.log' | tail -n1); [[ -n \$u ]] && grep -qx \"userdel \$u\" '$bpw/calls.log'"
     check "SH-M5: ... after the build, never before" bash -c "[[ \$(grep -n 'userdel' '$bpw/calls.log' | cut -d: -f1) -gt \$(grep -n 'chown' '$bpw/calls.log' | cut -d: -f1) ]]"
     check "SH-M5: and its work copy" bash -c "w=\$(cat '$bpw/work'); [[ -n \$w && ! -e \$w ]]"
     check "SH-M5: a builder account that was there stays" bp_run BUILDER_EXISTS=1
-    check "SH-M5: ... (not made, not removed)" bash -c "! grep -qE '^(useradd|userdel) ' '$bpw/calls.log'"
+    check "SH-M5: ... (not made, not removed)" bash -c "! grep -qE '^(useradd|userdel) (.* )?builder\$' '$bpw/calls.log'"
+    # SH-22: ... and makepkg never runs as it: an account the machine had
+    # (a build box's own builder, its processes maybe running) could write
+    # into the work copy while the packages install.sh installs as root
+    # are built. Each build makes a system account of its own, by a name
+    # of its own, and refuses one that is there already.
+    check "SH-22: ... nor builds as it" bash -c "! grep -qx builder '$bpw/runuser.log' && ! grep -q 'builder:' '$bpw/calls.log'"
+    check "SH-22: the build makes an account of its own" bash -c "grep -qE '^useradd --system --no-create-home --home-dir /var/tmp/simurvan-build\.[A-Za-z0-9]+ --shell /usr/bin/nologin simurvan-build-[0-9]+\$' '$bpw/calls.log'"
+    check "SH-22: ... builds as it, removes it after" bash -c "u=\$(sed -n 's/^useradd .* //p' '$bpw/calls.log' | tail -n1); grep -qx \"\$u\" '$bpw/runuser.log' && grep -qx \"userdel \$u\" '$bpw/calls.log'"
+    bp_fails() { ! bp_run "$@"; }
+    check "SH-22: an account by that name already there is refused" bp_fails USERADD_FAIL=1
+    check "SH-22: ... nothing built as it, and it is not removed" bash -c "[[ ! -s '$bpw/runuser.log' ]] && ! grep -q '^userdel' '$bpw/calls.log'"
     check "SH-M5: a failed build ends non-zero" bash -c "! env PATH='$bpw/bin:$PATH' BPW='$bpw' MAKEPKG_FAIL=1 ${bp_wrap[*]} bash '$ROOT/packaging/build-packages.sh' '$bpw/out' --only simurvan-keyring"
-    check "SH-M5: ... and removes the account it made too" grep -qx 'userdel -r builder' "$bpw/calls.log"
+    check "SH-M5: ... and removes the account it made too" bash -c "u=\$(sed -n 's/^useradd .* //p' '$bpw/calls.log' | tail -n1); [[ -n \$u ]] && grep -qx \"userdel \$u\" '$bpw/calls.log'"
 
     # SH-12: the work copy is the checkout's files as git sees them (tracked,
     # as edited, and new ones not ignored), never its .git, target/ or
@@ -163,6 +176,7 @@ check "and nothing else" bash -c "ls '$konly' | grep -v '\.sig\$' | grep -qvx 's
 # they were (the container has no builder account and no /etc/gitconfig).
 check "SH-M5: the builds added no safe.directory to git's system configuration" bash -c '[[ -z $(git config --system --get-all safe.directory) ]]'
 check "SH-M5: and left no builder account" bash -c '! id builder'
+check "SH-22: nor an account of their own" bash -c '! getent passwd | grep -q "^simurvan-build-"'
 # The snapshot package: the testing date from snapshot.conf, as its version
 # and in its server list.
 # shellcheck source=../packaging/snapshot.conf
