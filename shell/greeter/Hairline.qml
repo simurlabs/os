@@ -14,11 +14,11 @@ import "Handoff.js" as H
 // in gilt and hides it again, for this attempt only: Return, a wrong
 // password and another person chosen hide it again at once, so the next
 // attempt and the next person never start with it on the screen (audit
-// LOGIN-TAB). Esc empties the field. A wrong password sheds the lit
-// feathers: they loosen, drift a few pixels, turn ember and fade, and the
-// line stays a soft ember until the next key. Caps Lock, or another
-// keyboard layout than the machine's first, is said in a tiny gilt word
-// under the line, only then. The real input is a TextInput no one sees;
+// LOGIN-TAB), and 15 s without a key does too (audit UI-9). Esc empties
+// the field. A wrong password sheds the lit feathers: they loosen, drift a
+// few pixels, turn ember and fade, and the line stays a soft ember until
+// the next key. Caps Lock, or another keyboard layout than the machine's
+// first, is said in a tiny gilt word under the line, only then. The real input is a TextInput no one sees;
 // nothing it holds is drawn but by this item.
 //
 // From Return on the field becomes the progress line in place (ADR
@@ -45,8 +45,13 @@ FocusScope {
     // Tab: the password shown in gilt. Never outlives the attempt it was
     // asked for (audit LOGIN-TAB): hidden again on Return (onAccepted),
     // when the password was refused (wrong) and when another person is
-    // chosen (person).
+    // chosen (person). Nor the person at the keyboard (audit UI-9): with no
+    // key for revealIdle ms it is hidden again, the password still typed.
     property bool revealed: false
+    // 15 s: a pause to read the password back or think is far shorter, and
+    // the screen never holds it for anyone who walked away; the time the
+    // desktop takes to dim (hypridle, 240 s) is a screen's, not a password's.
+    property int revealIdle: 15000
     onWrongChanged: if (wrong) revealed = false
     // Whose password this is (Greeter.qml: the chosen user's name).
     property string person: ""
@@ -83,6 +88,10 @@ FocusScope {
     // Tab: the feathers become the password in gilt in Z.revealMs; it is
     // hidden again at once (audit LOGIN-TAB).
     onRevealedChanged: {
+        if (revealed)
+            revealWatch.restart();
+        else
+            revealWatch.stop();
         letters.stop();
         if (revealed && !still)
             letters.start();
@@ -97,6 +106,14 @@ FocusScope {
         to: 1
         duration: Z.revealMs
         easing.type: Easing.OutCubic
+    }
+
+    // Nobody at the keyboard while the password is shown: hidden, at once
+    // (onRevealedChanged), with motion reduced too. Every key counts again.
+    Timer {
+        id: revealWatch
+        interval: field.revealIdle
+        onTriggered: field.revealed = false
     }
 
     signal submitted(string password)
@@ -165,6 +182,9 @@ FocusScope {
             field.submitted(p);
         }
         Keys.onPressed: event => {
+            // Someone is there: a password shown stays shown (audit UI-9).
+            if (field.revealed)
+                revealWatch.restart();
             // Caps Lock: its key turns it; a letter says how it is.
             if (event.key === Qt.Key_CapsLock) {
                 field.capsLock = !field.capsLock;

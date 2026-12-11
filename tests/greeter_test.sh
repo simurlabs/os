@@ -536,6 +536,7 @@ check "LOGIN-TAB: Return hides a password shown with Tab (before anything else)"
 check "LOGIN-TAB: a wrong password hides it" bash -c 'grep -qxF "    onWrongChanged: if (wrong) revealed = false" "$1" && grep -A3 "function onRejected() {" "$2" | grep -qF "field.wrong = true;"' _ "$HL" "$GQ"
 check "LOGIN-TAB: another person chosen hides it" bash -c 'grep -qxF "    onPersonChanged: revealed = false" "$1" && grep -qxF "                    person: root.user ? root.user.name : \"\"" "$2"' _ "$HL" "$GQ"
 check "LOGIN-TAB: the field's keys are pressed in CI (greeter_keys_test.sh)" grep -qF 'bash tests/greeter_keys_test.sh' "$ROOT/.github/workflows/ci.yml"
+check "UI-9: a password shown with Tab is hidden after 15 s without a key, each key counting again" bash -c 'grep -qxF "    property int revealIdle: 15000" "$1" && grep -A3 "id: revealWatch" "$1" | grep -qF "onTriggered: field.revealed = false" && grep -A3 "Keys.onPressed: event => {" "$1" | grep -qF "revealWatch.restart();" && sed -n "/onRevealedChanged: {/,/^    }/p" "$1" | grep -qF "revealWatch.restart();"' _ "$HL"
 # Audit UI-8: what the login screen shows that it did not write (PAM's
 # words, a full name from /etc/passwd, a layout's name) is plain text, never
 # markup; tests/greeter_keys_test.sh draws "<b>", "<img>" and "<table>".

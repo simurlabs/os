@@ -9,7 +9,10 @@
 # Tab shows the password in gilt and hides it again. A password shown with
 # Tab is hidden again on Return (it was given in), on a wrong password and
 # when Up or Down chose another person, so the next attempt and the next
-# person never start with it on the screen (audit LOGIN-TAB).
+# person never start with it on the screen (audit LOGIN-TAB). Nor does it
+# stay while nobody is there: 15 s after the last key (the field's
+# revealIdle) it is hidden again, and every key counts that time again
+# (audit UI-9).
 #
 # What the field says that it did not make (PAM's words, a person's full
 # name from /etc/passwd, a keyboard layout's name) is drawn as the plain
@@ -182,6 +185,48 @@ Item {
             keyClick(Qt.Key_Tab);
             verify(shown(), "one Tab shows it again after it was hidden for the person");
         }
+
+        // UI-9, at the field's own time: shown, nobody there, then hidden
+        // with the password still typed (only hidden, nothing lost).
+        function test_8_shown_and_left_is_hidden_again() {
+            type("hunter2");
+            keyClick(Qt.Key_Tab);
+            verify(shown());
+            wait(15000 - 1500);
+            verify(shown(), "UI-9: still shown just before the time is up");
+            tryVerify(() => hidden(), 3000, "UI-9: a password shown with Tab and left is hidden again");
+            compare(field.text, "hunter2", "UI-9: hidden, not emptied: the person types on");
+            keyClick(Qt.Key_Tab);
+            verify(shown(), "UI-9: one Tab shows it again");
+            compare(field.revealIdle, 15000, "UI-9: a password shown with Tab is hidden 15 s after the last key");
+        }
+
+        // UI-9: every key counts the time again, so it is never hidden
+        // under the hands of someone typing or reading it back.
+        function test_9_keys_keep_it_shown() {
+            field.revealIdle = 800;
+            field.motion = 160;
+            type("hunter2");
+            keyClick(Qt.Key_Tab);
+            tryVerify(() => shown(), 1000);
+            for (let i = 0; i < 6; i++) {
+                wait(400);
+                keyClick(i % 2 ? Qt.Key_Backspace : Qt.Key_X);
+                verify(shown(), "UI-9: a key keeps the password shown (" + (i + 1) * 400 + " ms)");
+            }
+            tryVerify(() => hidden(), 3000, "UI-9: hidden again once the keys stop");
+            // With motion reduced (the field still) it is hidden all the same.
+            field.motion = 0;
+            keyClick(Qt.Key_Tab);
+            verify(shown());
+            tryVerify(() => hidden(), 3000, "UI-9: hidden again with motion reduced too");
+        }
+
+        function cleanup() {
+            field.motion = 0;
+            if (field.revealIdle !== undefined)
+                field.revealIdle = 15000;
+        }
     }
 
     // UI-8: the words under the line and the hint, as Hairline.qml draws
@@ -267,4 +312,4 @@ fail=$(grep -c '^FAIL!  :' <<<"$out")
 # initTestCase and cleanupTestCase are counted by Qt too; a test that never
 # ran (a QML error) leaves no PASS line and a non-zero exit.
 echo "greeter_keys: $pass passed, $fail failed (qmltestrunner exit $rc)"
-((rc == 0 && fail == 0 && pass >= 14))
+((rc == 0 && fail == 0 && pass >= 16))
