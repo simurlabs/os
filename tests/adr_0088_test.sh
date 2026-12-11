@@ -151,7 +151,11 @@ if ((have)); then
     # 5. On a loop device: mounted and grown.
     if ((EUID != 0)); then
         skip "loop part: not root"
-    elif ! command -v losetup >/dev/null || ! loop=$(losetup --find --show -- "$dev" 2>/dev/null); then
+    # The kernel refuses to resize a btrfs to under 256 MiB (EINVAL in
+    # btrfs_ioctl_resize), so the loop device is grown past that first: a
+    # real root partition is always far larger. Sparse, so it costs nothing.
+    elif ! truncate -s $((size + 320 * MiB)) -- "$dev" ||
+        ! command -v losetup >/dev/null || ! loop=$(losetup --find --show -- "$dev" 2>/dev/null); then
         loop=
         skip "loop part: no loop device here (an unprivileged container)"
     else
