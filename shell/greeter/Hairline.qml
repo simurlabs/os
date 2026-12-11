@@ -372,6 +372,9 @@ FocusScope {
         x: Math.round(field.width / 2 - width / 2)
         y: field.layout.lineY + Math.max(3, Math.round(field.layout.gap * 0.3))
         text: says
+        // A layout's name is the system's words, not this screen's markup
+        // (audit UI-8).
+        textFormat: Text.PlainText
         color: Z.gilt
         font.family: "Inter"
         font.pixelSize: Math.max(10, Math.round(field.layout.featherH * 0.6))
@@ -381,6 +384,10 @@ FocusScope {
     }
 
     // A few words under the line, only when there is something to say.
+    // They are PAM's, or a person's full name from /etc/passwd: drawn as the
+    // characters they are, never read as markup, so no name or message can
+    // lay out a picture, a table or a fake notice on the login screen
+    // (audit UI-8).
     Text {
         x: field.width / 2 - width / 2
         y: field.layout.lineY + field.layout.gap + (hint.says !== "" ? hint.height : 0)
@@ -388,6 +395,7 @@ FocusScope {
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
         text: field.words
+        textFormat: Text.PlainText
         color: Z.parchment
         font.family: "Inter"
         font.pixelSize: Math.max(13, Math.round(field.layout.icon * 0.85))

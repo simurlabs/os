@@ -11,6 +11,11 @@
 # when Up or Down chose another person, so the next attempt and the next
 # person never start with it on the screen (audit LOGIN-TAB).
 #
+# What the field says that it did not make (PAM's words, a person's full
+# name from /etc/passwd, a keyboard layout's name) is drawn as the plain
+# characters it is, never read as markup: a name such as "<b>x</b>" or
+# "<img src=...>" is shown as typed, at the size of its letters (audit UI-8).
+#
 #   tests/greeter_keys_test.sh
 #
 # Needs Qt 6's qmltestrunner with the QtTest and QtQuick QML modules (Arch:
@@ -178,6 +183,79 @@ Item {
             verify(shown(), "one Tab shows it again after it was hidden for the person");
         }
     }
+
+    // UI-8: the words under the line and the hint, as Hairline.qml draws
+    // them, against the same characters drawn as plain text.
+    Text {
+        id: plain
+        visible: false
+        textFormat: Text.PlainText
+        font.family: "Inter"
+    }
+
+    TestCase {
+        name: "UntrustedWords"
+        when: windowShown
+
+        // The words under the line: the field's Text that wraps.
+        function wordsItem() {
+            for (const c of field.children)
+                if (c.wrapMode !== undefined && c.objectName !== "hint" && c.echoMode === undefined)
+                    return c;
+            return null;
+        }
+        function hintItem() {
+            for (const c of field.children)
+                if (c.objectName === "hint")
+                    return c;
+            return null;
+        }
+        // Drawn as the plain characters: the same size as a plain Text of
+        // the same font, one line, and the characters it holds are those.
+        function asPlain(item, what) {
+            plain.font.pixelSize = item.font.pixelSize;
+            plain.font.letterSpacing = item.font.letterSpacing;
+            plain.text = item.text;
+            compare(Math.round(item.implicitWidth), Math.round(plain.implicitWidth), "UI-8: " + what + " is as wide as its characters");
+            compare(Math.round(item.implicitHeight), Math.round(plain.implicitHeight), "UI-8: " + what + " is one line of its letters");
+            compare(item.textFormat, Text.PlainText, "UI-8: " + what + " is plain text");
+        }
+
+        function init() {
+            field.words = "";
+            field.keymap = "";
+            field.capsLock = false;
+        }
+        function cleanup() {
+            init();
+        }
+
+        function test_a_markup_in_a_name_is_shown_as_typed() {
+            const w = wordsItem();
+            verify(w !== null, "the words under the line");
+            for (const name of ["<b>Saman</b>", "<font size=7 color=red>System update required</font>", "<table><tr><td>a</td><td>b</td></tr></table>", "<h1>Root</h1>"]) {
+                field.words = name;
+                compare(w.text, name);
+                asPlain(w, JSON.stringify(name));
+            }
+        }
+
+        function test_b_an_image_in_pam_words_is_never_loaded() {
+            const w = wordsItem();
+            const img = "<img src=\"file:///usr/share/simurvan/greeter/art/feather.png\" width=\"600\" height=\"600\">";
+            field.words = img;
+            verify(w.implicitHeight < 100, "UI-8: no 600 px picture under the line (" + w.implicitHeight + " px high)");
+            asPlain(w, "an <img> in PAM's words");
+        }
+
+        function test_c_a_layout_name_is_plain_too() {
+            const h = hintItem();
+            verify(h !== null, "the hint under the line");
+            field.keymap = "<font size=7>Persian</font>";
+            compare(h.text, "<font size=7>Persian</font>");
+            asPlain(h, "the layout's name in the hint");
+        }
+    }
 }
 EOF
 
@@ -189,4 +267,4 @@ fail=$(grep -c '^FAIL!  :' <<<"$out")
 # initTestCase and cleanupTestCase are counted by Qt too; a test that never
 # ran (a QML error) leaves no PASS line and a non-zero exit.
 echo "greeter_keys: $pass passed, $fail failed (qmltestrunner exit $rc)"
-((rc == 0 && fail == 0 && pass >= 9))
+((rc == 0 && fail == 0 && pass >= 14))
