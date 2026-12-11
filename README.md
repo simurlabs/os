@@ -76,7 +76,7 @@ repository), and your own repository holding your `system.toml`.
 ## Try it (developers)
 
 ```sh
-git clone https://github.com/simurlabs/os && cd os
+git clone --single-branch https://github.com/simurlabs/os && cd os
 cargo build --release
 ./target/release/simurvan doctor
 ./target/release/simurvan config init

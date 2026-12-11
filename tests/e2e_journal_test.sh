@@ -183,7 +183,7 @@ check "the runner mounts each layer through a qemu-nbd snapshot" grep -q 'sudo q
 if grep -qE 'qemu-nbd (-r|--read-only)' "$X"; then bad "the runner no longer mounts a layer read-only (no btrfs log replay)"; else ok; fi
 check "the runner copies each boot's record" grep -q '"$WORK/journal-$(basename "$f")"' "$X"
 check "the runner exports each chain's persistent journal" grep -q 'e2e_journal_export "$WORK/journal-$1.log" "$root" "$root/var/log/journal"' "$X"
-check "the logs artifact and the e2e/ branch take the journal files (*.log)" \
+check "the logs artifact takes the journal files (*.log)" \
     grep -q '/tmp/iso-e2e/\*.log' "$ROOT/.github/workflows/iso-e2e.yml"
 
 printf '%s passed, %s failed\n' "$PASSED" "$FAILED"
