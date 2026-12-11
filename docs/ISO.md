@@ -6,7 +6,7 @@ OS to a disk you choose. Alpha: use it in a virtual machine.
 ## Build (on any Arch Linux machine, or in GitHub Actions)
 
 ```sh
-sudo pacman -S --needed archiso rust
+sudo pacman -S --needed archiso btrfs-progs rust
 git clone https://github.com/simurlabs/os && cd os
 sudo iso/build.sh            # about 15-30 min, needs ~6 GB free in /var/tmp
 ls out/                      # simurvan-YYYY.MM.DD-x86_64.iso and .sha256
@@ -17,6 +17,40 @@ will not publish, `sudo SIMURVAN_ISO_COMPRESSION=fast iso/build.sh` stores
 the same files in zstd: larger, and about ten minutes faster (ADR 0037).
 Pull request checks build that way; the ISO says which in
 `simurvan/build-profile`, and only a release build is ever signed.
+
+Each build also writes the new system as one btrfs image (ADR 0087,
+`iso/root-image.sh`: btrfs-progs 7.3 or later and a C compiler) and says
+its size and SHA-256 in the log; a fast build makes it twice and stops if
+the two differ. A fast build puts it on the medium
+(`simurvan/image/root.btrfs`) when the ISO stays under its 2900 MiB with it,
+and the install's step 7 then writes it to the disk as it is (ADR 0088); the
+log says either way. A release build does not carry it yet.
+`SIMURVAN_ROOT_IMAGE=0` leaves it out; `SIMURVAN_ROOT_IMAGE_CARRY=0` builds
+it but leaves it off the medium.
+The image is written with every block group single and its data zstd
+(6 fast, 15 release); step 7 makes the installed metadata DUP again
+(ADR 0090). The log gives its size, what btrfs uses, what of the file is
+written (the rest are empty chunks mkfs.btrfs 7.3 keeps), its chunks by
+type, and the medium with the image with and without `root.tar.zst` and
+`shared.list`; a DUP chunk, uncompressed data, more empty chunks than
+mkfs.btrfs leaves, or an image over three times the live root stops the
+build.
+
+When the medium carries the image, the live system boots from it too
+(ADR 0089, `iso/live-root.sh`), so the root is on the medium once:
+`arch/x86_64/airootfs.layer` names the image and its subvolume, and
+`arch/x86_64/airootfs.sfs` is then only the live system's own layer (the
+installer, the live units, what differs from the installed system, and a
+whiteout for each path of the image the live system does not have). The
+live initramfs mounts `root.btrfs`'s `@` read-only from the medium, the layer
+over it and a tmpfs over both; the live root is the same files as before.
+Copying the root to RAM is then off unless `copytoram=y` is on the kernel
+command line. A release build may carry it too, when the ISO stays under
+GitHub's 2 GiB by the release margin; both decide on the sizes the build
+measures (the log prints the image's size, how much of it btrfs uses, the
+layer and the verdict), and today's image is too large for either (ADR
+0089 decision 6). Without the image the live root is `airootfs.sfs` alone,
+as before.
 
 `build.sh` copies archiso's `releng` profile, adds the overlay in
 `iso/profile`, builds the `simurvan` package (`packaging/build-packages.sh`;
@@ -53,9 +87,11 @@ display **Spice** with **OpenGL**, disk 40 GB, RAM 6 GB.
    (Space) in the first second after the firmware's logo, when Limine
    starts; on BIOS, hold Shift. Leaving the installer gives a
    shell; `simurvan-install` starts it again (try `--dry-run` first).
-2. *This computer* lists what the machine needs (ADR 0025): only a *stop*
-   line (legacy BIOS, Secure Boot on, a failing disk) holds the install
-   back, and it says how to clear it. Pick the virtual disk, set user and password, type the disk path to confirm.
+2. The hardware report (ADR 0025) has no screen of its own (ADR 0084):
+   only a *stop* line holds the install back, marked where it applies
+   (legacy BIOS or Secure Boot on under *Welcome*, a failing disk under
+   it on *Disk*), with how to clear it; a note shows as one line on
+   *Summary*, and the whole report is in the install log. Pick the virtual disk, set user and password, type the disk path to confirm.
 3. When it says Done: power off, remove the ISO (drop `-cdrom ... -boot d`),
    boot again: Simurvan opens at its login screen; log in with the password
    you chose, and the desktop starts with the Chini theme. (Boot menu:
@@ -83,7 +119,7 @@ the installer printed (its last screen names the step that stopped).
 
 - Whole disk or free space next to another system (ADR 0023), with optional
   LUKS2 encryption of the root (ADR 0024). Secure Boot must be off (a *stop*
-  line on *This computer*); the ESP itself is never encrypted.
+  line, marked on *Welcome*); the ESP itself is never encrypted.
 - Installing needs no network: the base system is unpacked from the image
   on the ISO (ADR 0027). An ISO built with `SIMURVAN_ISO_IMAGE=0` downloads
   from the snapshot's servers instead (ADR 0012, 0019).
@@ -325,10 +361,15 @@ The ISO starts `simurvan-install` on tty1. With the system image on the
 medium it goes straight to `simurvan-installer`; only an ISO built without
 the image first checks the network against the snapshot's servers
 (netcheck). `simurvan-installer` is a terminal interface in Rust:
-*Welcome* (checks), *Keyboard*, *This computer* (the hardware report),
-*Disk* (one card per disk with a map of what is on it; the USB stick and
-busy disks are never offered), *How*, *You* (user, computer name), *Time
-zone*, *Summary*, *Installing*, *Done*.
+*Welcome* (checks, and what in the hardware report stops the install),
+*Keyboard*, *Disk* (one card per disk with a map of what is on it; the
+USB stick and busy disks are never offered), *How*, *You* (user, computer
+name), *Time zone*, *Summary*, *Installing*, *Done*. The Simurgh is at
+the top of every screen, gathering from thirty birds as the steps go by;
+on *Done* after a finished install it beats its wings three times where
+it is and comes back to rest, then *Simurvan installed in M:SS* says how
+long the install took (ADR 0085); after a stopped one it folds its wings
+and settles (ADR 0084).
 
 Arrows move, Enter takes, Esc goes back, on every screen; nothing asks for
 a device path (ADR 0069). *Summary* shows every answer, the disk by model

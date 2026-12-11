@@ -6,13 +6,16 @@ build() {
     # the medium, and no other hook adds it since the live initramfs left
     # out mkinitcpio's filesystems hook (ADR 0035).
     add_module "squashfs"
+    # The live root stands on the system's block image when the medium
+    # carries it (ADR 0089): btrfs, read-only, under an overlay.
+    add_module "btrfs"
+    add_module "overlay"
     add_module "loop?"
     add_module "isofs?"
     add_module "vfat?"
     add_module "exfat?"
     add_module "ntfs3?"
     add_module "ext4?"
-    add_module "btrfs?"
     add_module "xfs?"
     add_module "f2fs?"
     add_module "udf?"

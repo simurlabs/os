@@ -226,8 +226,8 @@ jobs:
       # it again only on a known network flake (ADR 0037).
       - name: Host tools
         run: |
-          bash tests/ci/net-retry.sh -- bash packaging/pacman-fetch.sh --needed archiso base-devel rust git file libarchive
-          pacman -S --noconfirm --needed archiso base-devel rust git file libarchive
+          bash tests/ci/net-retry.sh -- bash packaging/pacman-fetch.sh --needed archiso base-devel btrfs-progs rust git file libarchive
+          pacman -S --noconfirm --needed archiso base-devel btrfs-progs rust git file libarchive
       - name: Build the ISO (${{ env.SIMURVAN_ISO_COMPRESSION }} compression)
         env:
           SIMURVAN_QUICKSHELL_CACHE: /var/cache/simurvan-quickshell

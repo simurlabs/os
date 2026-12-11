@@ -1,19 +1,22 @@
-//! What each screen draws (ADR 0069). One rounded slate card per screen,
-//! the steps at its left (or above it on a small console), the key caps at
-//! the bottom. Words only: what the install does in detail is in its log.
+//! What each screen draws (ADR 0069, ADR 0084). At the top of every screen
+//! the Simurgh gathers from its thirty birds as the journey goes on; under
+//! it a thin gold thread runs through the steps; then one rounded slate
+//! card with what the screen asks, the key caps at the bottom. Words only:
+//! what the install does in detail is in its log.
 
+use super::canvas::{self, Canvas, LIGHT};
 use super::disk_map;
-use super::simurgh::Simurgh;
+use super::simurgh::{self, Gather, Simurgh};
 use super::theme::{
-    AMBER, CLAY, DUSK, FIRUZE, HAIRLINE, IVORY, LIFT, LINEN, NIGHT, PARCHMENT, SAFFRON, SAGE,
-    SLATE, VEIL, fg,
+    AMBER, CLAY, DUSK, EMBER, FIRUZE, GILT, HAIRLINE, IVORY, LIFT, LINEN, NIGHT, PARCHMENT,
+    SAFFRON, SAGE, SLATE, VEIL, fg,
 };
 use super::{
-    ANIM_FRAMES, App, FADE_FRAMES, HowStep, INSTALL_LOG, Picker, RAction, RESCUE_MENU, RStage,
-    Screen, WAction, YOU, fit, fmt_left, fmt_secs, printable, qr_rows,
+    App, FADE_FRAMES, HowStep, INSTALL_LOG, Picker, RAction, RESCUE_MENU, RStage, Screen, WAction,
+    YOU, fit, fmt_left, fmt_secs, printable, qr_rows,
 };
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap};
 use simurvan_install_core::answers::Install;
@@ -23,11 +26,10 @@ use simurvan_install_core::plan::Plan;
 use simurvan_install_core::regions::Zone;
 use simurvan_install_core::rescue;
 
-/// The steps of the guided install, as the rail names them.
-pub const STEPPER: [&str; 9] = [
+/// The steps of the guided install, as the thread names them.
+pub const STEPPER: [&str; 8] = [
     "Welcome",
     "Keyboard",
-    "Computer",
     "Disk",
     "How",
     "You",
@@ -36,18 +38,17 @@ pub const STEPPER: [&str; 9] = [
     "Installing",
 ];
 
-/// Where the stepper is: the index of the current screen in [`STEPPER`].
+/// Where the thread is: the index of the current screen in [`STEPPER`].
 pub fn stepper_at(screen: Screen) -> usize {
     match screen {
         Screen::Welcome | Screen::Rescue | Screen::Wifi => 0,
         Screen::Keyboard => 1,
-        Screen::Machine => 2,
-        Screen::Disk => 3,
-        Screen::How => 4,
-        Screen::You => 5,
-        Screen::Region => 6,
-        Screen::Summary => 7,
-        Screen::Installing | Screen::Done => 8,
+        Screen::Disk => 2,
+        Screen::How => 3,
+        Screen::You => 4,
+        Screen::Region => 5,
+        Screen::Summary => 6,
+        Screen::Installing | Screen::Done => 7,
     }
 }
 
@@ -62,12 +63,61 @@ pub const STAGES: [(&str, usize); 6] = [
     ("Checking everything", 11),
 ];
 
-/// Columns the rail of steps takes at the card's left, its gap included.
-const RAIL_W: u16 = 22;
-/// Rows a screen needs for the rail: every step with a line between.
-const RAIL_MIN_H: u16 = 24;
-/// The card's width (the rail beside it on a wide console).
+/// The card's width.
 const CARD_W: u16 = 96;
+/// *Done*'s card with a recovery key: wide enough for the key's QR code
+/// beside its words, under the bird where it rests.
+const DONE_W: u16 = 112;
+
+/// The card's width on this screen.
+fn card_w(app: &App) -> u16 {
+    if app.screen == Screen::Done && app.outcome == Some(Ok(())) && app.recovery.is_some() {
+        DONE_W
+    } else {
+        CARD_W
+    }
+}
+/// Frames the thread takes to reach the next step.
+const GROW: usize = 10;
+/// Frames the light takes to run along the thread when the install is done.
+pub const SHINE: usize = 20;
+/// Frames the install's card takes to open out into *Done*'s.
+const CARD_GROW: usize = 12;
+/// Columns a typed field's label takes, and the field's own width.
+const LABEL_W: usize = 15;
+const FIELD_W: usize = 40;
+
+/// Of the thirty birds, how many are home on a screen of the journey
+/// before the install: a few more with each step (ADR 0084).
+pub fn gathered_on(screen: Screen) -> usize {
+    match screen {
+        Screen::Welcome | Screen::Rescue | Screen::Wifi => 2,
+        Screen::Keyboard => 5,
+        Screen::Disk => 8,
+        Screen::How => 11,
+        Screen::You => 14,
+        Screen::Region => 17,
+        Screen::Summary | Screen::Installing => 20,
+        Screen::Done => simurgh::BIRDS,
+    }
+}
+
+/// How many are home now, and how far the next one is (of 1000) while the
+/// install runs: the last ten come home with the install itself.
+pub fn gathered(app: &App) -> (usize, Option<u16>) {
+    let running = |app: &App| {
+        let p = usize::from(app.estimate().permille.min(1000));
+        let home = 20 + p * 10 / 1000;
+        let next = u16::try_from(p * 10 % 1000).unwrap_or(0);
+        (home.min(simurgh::BIRDS), Some(next))
+    };
+    match app.screen {
+        Screen::Installing => running(app),
+        Screen::Done if app.outcome == Some(Ok(())) => (simurgh::BIRDS, None),
+        Screen::Done => (running(app).0, None),
+        s => (gathered_on(s), None),
+    }
+}
 
 fn hint(s: &str) -> Line<'static> {
     Line::styled(s.to_owned(), fg(DUSK))
@@ -75,6 +125,10 @@ fn hint(s: &str) -> Line<'static> {
 
 fn text(s: &str) -> Line<'static> {
     Line::styled(s.to_owned(), fg(IVORY))
+}
+
+fn heading(s: &str) -> Line<'static> {
+    Line::styled(s.to_owned(), fg(LINEN))
 }
 
 fn blank() -> Line<'static> {
@@ -95,35 +149,58 @@ fn choice(text: &str, sel: bool, enabled: bool) -> Line<'static> {
     ])
 }
 
-/// A typed field: label, value (dots for secrets), a blinking cursor.
-fn field(app: &App, label: &str, value: &str, secret: bool, sel: bool) -> Line<'static> {
-    let v = if secret {
+/// A typed field, two rows: its label at the right of a column, what is
+/// typed (dots for a secret) with a caret, and a line under it, gold while
+/// it is the one being typed in.
+fn field(app: &App, label: &str, value: &str, secret: bool, sel: bool) -> Vec<Line<'static>> {
+    field_with(app, label, value, secret, sel, String::new())
+}
+
+fn field_with(
+    app: &App,
+    label: &str,
+    value: &str,
+    secret: bool,
+    sel: bool,
+    after: String,
+) -> Vec<Line<'static>> {
+    let shown: String = if secret {
         "\u{2022}".repeat(value.chars().count())
     } else {
         value.to_owned()
     };
-    let cursor = if sel && (app.tick / 8).is_multiple_of(2) {
-        "\u{2581}"
+    // The end of a long value stays in view, where the caret is.
+    let n = shown.chars().count();
+    let shown: String = shown.chars().skip(n.saturating_sub(FIELD_W - 2)).collect();
+    let caret = if sel && (app.tick / 8).is_multiple_of(2) {
+        "\u{258C}"
     } else {
         " "
     };
-    Line::from(vec![
-        Span::styled(
-            format!("  {label:<16}"),
-            if sel { fg(SAFFRON) } else { fg(PARCHMENT) },
-        ),
-        Span::styled(
-            format!(" {v}{cursor} "),
-            if sel {
-                Style::default().fg(LINEN).bg(LIFT)
-            } else {
-                fg(IVORY)
-            },
-        ),
-    ])
+    let label_w = LABEL_W.max(label.chars().count());
+    let pad = FIELD_W.saturating_sub(shown.chars().count() + 1);
+    vec![
+        Line::from(vec![
+            Span::styled(
+                format!("{label:>label_w$}   "),
+                fg(if sel { SAFFRON } else { DUSK }),
+            ),
+            Span::styled(shown, fg(if sel { LINEN } else { IVORY })),
+            Span::styled(caret, fg(SAFFRON)),
+            Span::raw(" ".repeat(pad)),
+        ]),
+        Line::from(vec![
+            Span::raw(" ".repeat(label_w + 3)),
+            Span::styled(
+                (if sel { "\u{2501}" } else { "\u{2500}" }).repeat(FIELD_W),
+                fg(if sel { SAFFRON } else { HAIRLINE }),
+            ),
+            Span::styled(after, fg(DUSK)),
+        ]),
+    ]
 }
 
-/// A searchable list: the query line, then a window of rows around the
+/// A searchable list: the search field, then a window of rows around the
 /// selection.
 fn picker_lines(
     app: &App,
@@ -131,7 +208,13 @@ fn picker_lines(
     rows: &dyn Fn(usize) -> String,
     height: usize,
 ) -> Vec<Line<'static>> {
-    let mut lines = vec![field(app, "Search", &p.query, false, true), blank()];
+    let count = if p.shown.is_empty() {
+        String::new()
+    } else {
+        format!("   {} of {}", p.sel + 1, p.shown.len())
+    };
+    let mut lines = field_with(app, "Search", &p.query, false, true, count);
+    lines.push(blank());
     if p.shown.is_empty() {
         lines.push(hint("   nothing matches; Backspace to widen the search"));
         return lines;
@@ -144,91 +227,130 @@ fn picker_lines(
     for (pos, i) in p.shown.iter().enumerate().skip(start).take(h) {
         lines.push(choice(&rows(*i), pos == p.sel, true));
     }
-    lines.push(hint(&format!("   {} of {}", p.sel + 1, p.shown.len())));
     lines
 }
 
-/// The steps as a rail beside the card: each step on its own row, a line
-/// joining them that fills as they are done, the current one lit, and
-/// where it stands under them.
-pub fn rail(app: &App, room: u16) -> Vec<Line<'static>> {
-    let at = stepper_at(app.screen);
-    let finished = app.screen == Screen::Done && app.outcome == Some(Ok(()));
-    let joins = usize::from(room) >= STEPPER.len() * 2 + 2;
-    let mut out: Vec<Line<'static>> = Vec::new();
-    for (i, n) in STEPPER.iter().enumerate() {
-        if i > 0 && joins {
-            let col = if i <= at || finished {
-                SAFFRON
-            } else {
-                HAIRLINE
-            };
-            out.push(Line::styled("  \u{2502}", fg(col)));
-        }
-        let done = i < at || finished;
-        out.push(if done {
-            Line::from(vec![
-                Span::styled("  \u{2713}  ", fg(SAGE)),
-                Span::styled((*n).to_owned(), fg(PARCHMENT)),
-            ])
-        } else if i == at {
-            Line::from(vec![
-                Span::styled("  \u{25CF}  ", fg(SAFFRON)),
-                Span::styled(format!("{n} "), fg(LINEN)),
-            ])
-        } else {
-            Line::from(vec![
-                Span::styled("  \u{25CB}  ", fg(HAIRLINE)),
-                Span::styled((*n).to_owned(), fg(DUSK)),
-            ])
-        });
-    }
-    out.push(blank());
-    let where_ = if finished {
-        "all done".to_owned()
-    } else {
-        format!("step {} of {}", at + 1, STEPPER.len())
-    };
-    out.push(hint(&format!("  {where_}")));
-    out
+/// Where each step's mark sits on a thread `width` columns wide: in from
+/// each end by half the name under it, so every name fits under its mark.
+fn stops(width: usize) -> Vec<usize> {
+    let n = STEPPER.len();
+    let first = STEPPER[0].chars().count() / 2;
+    let last = STEPPER[n - 1].chars().count() / 2;
+    let span = width.saturating_sub(first + last + 1);
+    (0..n).map(|i| first + i * span / (n - 1)).collect()
 }
 
-/// The steps in one line above the card, on a small console: each step
-/// done with a check, the current one lit, the rest dim. Where even that
-/// is too wide, only the marks and the current step's name.
-pub fn stepper(app: &App, room: u16) -> Line<'static> {
+fn ease(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+/// The journey as one thin thread: gold up to where the install is (it
+/// draws itself on to the new step as the screen comes), a mark at every
+/// step, and their names under it where they fit (else the current one).
+pub fn thread(app: &App, width: u16) -> Vec<Line<'static>> {
+    let w = usize::from(width).max(STEPPER.len());
     let at = stepper_at(app.screen);
     let finished = app.screen == Screen::Done && app.outcome == Some(Ok(()));
-    let full: usize =
-        STEPPER.iter().map(|n| n.chars().count() + 2).sum::<usize>() + 3 * (STEPPER.len() - 1) + 2;
-    let names = full <= usize::from(room);
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    for (i, n) in STEPPER.iter().enumerate() {
-        if i > 0 {
-            let col = if i <= at { SAFFRON } else { HAIRLINE };
-            let join = if names { " \u{2500} " } else { "\u{2500}" };
-            spans.push(Span::styled(join, fg(col)));
-        }
-        let done = i < at || finished;
-        let (mark, st) = if done {
-            ("\u{2713}", fg(SAGE))
-        } else if i == at {
-            ("\u{25CF}", Style::default().fg(NIGHT).bg(SAFFRON))
+    let failed = app.screen == Screen::Done && matches!(app.outcome, Some(Err(_)));
+    let x = stops(w);
+    let came = stepper_at(app.came_from);
+    let lit_to = if finished {
+        w
+    } else if came < at && app.since < GROW {
+        #[allow(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a column of the thread"
+        )]
+        let grown = {
+            let t = ease(app.since as f32 / GROW as f32);
+            let from = x[came] as f32;
+            (from + (x[at] as f32 - from) * t) as usize
+        };
+        grown
+    } else {
+        x[at]
+    };
+    let mut cells: Vec<(char, Color)> = (0..w)
+        .map(|i| {
+            if i <= lit_to {
+                ('\u{2501}', SAFFRON)
+            } else {
+                ('\u{2500}', HAIRLINE)
+            }
+        })
+        .collect();
+    for (i, xi) in x.iter().enumerate() {
+        let reached = *xi <= lit_to;
+        cells[*xi] = if finished || i < at {
+            ('\u{25CF}', SAFFRON)
+        } else if i == at && failed {
+            ('\u{25CF}', EMBER)
+        } else if i == at && reached {
+            ('\u{25C6}', GILT)
         } else {
-            ("\u{25CB}", fg(DUSK))
+            ('\u{25CB}', DUSK)
         };
-        let lit = i == at && !done;
-        let label = match (names || lit, lit) {
-            (true, true) => format!(" {mark} {n} "),
-            (true, false) => format!("{mark} {n}"),
-            (false, _) => mark.to_owned(),
-        };
-        spans.push(Span::styled(label, st));
     }
-    let width: usize = spans.iter().map(Span::width).sum();
-    let pad = usize::from(room).saturating_sub(width) / 2;
-    spans.insert(0, Span::raw(" ".repeat(pad)));
-    Line::from(spans)
+    // The install done: one light runs along the whole thread, end to end.
+    if finished && app.anim < SHINE {
+        #[allow(clippy::cast_precision_loss, reason = "a column of the thread")]
+        let pos = ease(app.anim as f32 / SHINE as f32) * (w + 8) as f32 - 4.0;
+        for (i, c) in cells.iter_mut().enumerate() {
+            #[allow(clippy::cast_precision_loss, reason = "a column of the thread")]
+            let d = (i as f32 - pos).abs();
+            if d < 1.5 {
+                c.1 = LINEN;
+            } else if d < 4.0 {
+                c.1 = GILT;
+            }
+        }
+    }
+    let mut names: Vec<(char, Color)> = vec![(' ', DUSK); w];
+    let all = STEPPER.iter().map(|n| n.chars().count() + 2).sum::<usize>() <= w
+        && w / STEPPER.len() >= 11;
+    for (i, n) in STEPPER.iter().enumerate() {
+        if !all && i != at {
+            continue;
+        }
+        let col = if i == at && !finished {
+            if failed { AMBER } else { LINEN }
+        } else if i < at || finished {
+            PARCHMENT
+        } else {
+            DUSK
+        };
+        let len = n.chars().count();
+        let start = x[i].saturating_sub(len / 2).min(w.saturating_sub(len));
+        for (k, ch) in n.chars().enumerate() {
+            if let Some(c) = names.get_mut(start + k) {
+                *c = (ch, col);
+            }
+        }
+    }
+    vec![spans(&cells), spans(&names)]
+}
+
+/// Characters with colours as a line, one span per run of a colour.
+fn spans(cells: &[(char, Color)]) -> Line<'static> {
+    let mut out: Vec<Span<'static>> = Vec::new();
+    let mut run = String::new();
+    let mut col = None;
+    for (ch, c) in cells {
+        if col != Some(*c) && !run.is_empty() {
+            out.push(Span::styled(
+                std::mem::take(&mut run),
+                fg(col.unwrap_or(DUSK)),
+            ));
+        }
+        col = Some(*c);
+        run.push(*ch);
+    }
+    if !run.is_empty() {
+        out.push(Span::styled(run, fg(col.unwrap_or(DUSK))));
+    }
+    Line::from(out)
 }
 
 /// The card every screen is drawn in.
@@ -237,7 +359,10 @@ fn card(title: &str) -> Block<'static> {
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(fg(HAIRLINE).bg(NIGHT))
-        .title(Span::styled(format!(" {title} "), fg(LINEN)))
+        .title(Line::from(vec![
+            Span::styled(" \u{25C6} ", fg(SAFFRON)),
+            Span::styled(format!("{title} "), fg(PARCHMENT)),
+        ]))
         .padding(Padding::new(3, 3, 1, 1))
         .style(Style::default().bg(SLATE).fg(IVORY))
 }
@@ -286,6 +411,22 @@ fn faded(lines: Vec<Line<'static>>, frame: usize) -> Vec<Line<'static>> {
         .collect()
 }
 
+/// The first line as it is typed in: two characters a frame, the rest
+/// still to come.
+fn typed(mut lines: Vec<Line<'static>>, frame: usize) -> Vec<Line<'static>> {
+    if let Some(first) = lines.first_mut()
+        && let [only] = first.spans.as_mut_slice()
+    {
+        let n = only.content.chars().count();
+        let show = (frame * 2 + 2).min(n);
+        if show < n {
+            let shown: String = only.content.chars().take(show).collect();
+            only.content = format!("{shown}{}", " ".repeat(n - show)).into();
+        }
+    }
+    lines
+}
+
 /// How the stick's self-check stands, in one quiet line.
 fn medium_line(v: &Verdict, tick: usize) -> Line<'static> {
     let spin = ["\u{25D0}", "\u{25D3}", "\u{25D1}", "\u{25D2}"][(tick / 4) % 4];
@@ -318,14 +459,50 @@ fn medium_line(v: &Verdict, tick: usize) -> Line<'static> {
     ])
 }
 
-fn welcome(app: &App, lines: &mut Vec<Line<'static>>) {
-    lines.push(Line::styled("Welcome to Simurvan", fg(LINEN)));
+/// A finding with its mark and name, wrapped under its own column, and
+/// what to do about it under that.
+fn finding(
+    lines: &mut Vec<Line<'static>>,
+    (mark, col): (&str, Color),
+    name: &str,
+    found: &str,
+    todo: &str,
+    room: usize,
+) {
+    let name_w = name.chars().count() + 2;
+    let indent = name_w + 5;
+    let width = room.saturating_sub(indent);
+    for (n, piece) in pieces(found, width).into_iter().enumerate() {
+        let mut spans = if n == 0 {
+            vec![
+                Span::styled(format!("  {mark}  "), fg(col)),
+                Span::styled(format!("{name:<name_w$}"), fg(IVORY)),
+            ]
+        } else {
+            vec![Span::raw(" ".repeat(indent))]
+        };
+        spans.push(Span::styled(piece, fg(PARCHMENT)));
+        lines.push(Line::from(spans));
+    }
+    if !todo.is_empty() {
+        for piece in pieces(todo, width) {
+            lines.push(Line::from(vec![
+                Span::raw(" ".repeat(indent)),
+                Span::styled(piece, fg(col)),
+            ]));
+        }
+    }
+}
+
+fn welcome(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
+    lines.push(heading("Welcome to Simurvan"));
     lines.push(text(
         "Let's put Simurvan on this computer. Nothing changes on any disk until you say so on the last screen.",
     ));
     lines.push(blank());
     let missing: Vec<_> = app.checks.iter().filter(|c| !c.ok).collect();
-    if missing.is_empty() {
+    let blockers = app.hardware.blockers();
+    if missing.is_empty() && blockers.is_empty() {
         lines.push(Line::from(vec![
             Span::styled("  \u{2713}  ", fg(SAGE)),
             Span::styled("This computer is ready", fg(IVORY)),
@@ -338,7 +515,324 @@ fn welcome(app: &App, lines: &mut Vec<Line<'static>>) {
             Span::styled(printable(&c.detail), fg(PARCHMENT)),
         ]));
     }
+    // What the hardware report says stops any install (ADR 0025 decision
+    // 3): here, where Enter would begin it.
+    for i in blockers {
+        let (name, found) = part(app, &i.what, &i.found);
+        finding(
+            lines,
+            ("\u{2715}", CLAY),
+            &name,
+            &found,
+            &printable(&i.todo),
+            room,
+        );
+    }
     lines.push(medium_line(&app.medium, app.tick));
+}
+
+fn choose_disk(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
+    lines.push(heading("Where should Simurvan go?"));
+    lines.push(hint(
+        "Choose a disk. Nothing is written until the last screen.",
+    ));
+    lines.push(blank());
+    let map_w = room.saturating_sub(6).min(72);
+    for (i, d) in app.disks.iter().enumerate() {
+        let sel = i == app.disk;
+        let refused = app.hardware.refuses(&d.path);
+        let usable = d.installable() && refused.is_none();
+        let title = disk_map::title(d);
+        let tag = disk_map::tag(d).to_owned();
+        let gap = room.saturating_sub(title.chars().count() + tag.chars().count() + 4);
+        let mut head = choice(&title, sel, usable);
+        head.spans.push(Span::styled(
+            format!("{}{tag}", " ".repeat(gap)),
+            if sel { fg(DUSK).bg(VEIL) } else { fg(DUSK) },
+        ));
+        lines.push(head);
+        if let Some(r) = &d.refused {
+            lines.push(Line::styled(format!("   {}", printable(r)), fg(DUSK)));
+            lines.push(blank());
+            continue;
+        }
+        // The hardware report refuses this disk (its own health): said
+        // here, by its name, where it would be chosen.
+        if let Some(i) = refused {
+            lines.push(Line::styled(
+                format!("   {}; {}", printable(&i.found), printable(&i.todo)),
+                fg(AMBER),
+            ));
+        }
+        lines.extend(disk_map::map_now(d, map_w, 3));
+        for h in &d.held {
+            lines.push(Line::styled(
+                format!(
+                    "   {} on it is in use; erasing this disk stops it",
+                    h.what()
+                ),
+                fg(AMBER),
+            ));
+        }
+        lines.push(blank());
+    }
+    if app.disks.is_empty() {
+        lines.push(Line::styled(
+            "No disk was found on this computer.",
+            fg(AMBER),
+        ));
+    }
+}
+
+fn how(app: &App, lines: &mut Vec<Line<'static>>) {
+    let Some(d) = app.disks.get(app.disk) else {
+        return;
+    };
+    let name = disk_map::name(d);
+    lines.push(Line::styled(
+        format!("How should Simurvan go onto {name}?"),
+        fg(if app.how == HowStep::Way {
+            LINEN
+        } else {
+            PARCHMENT
+        }),
+    ));
+    lines.push(blank());
+    for (i, w) in app.ways.iter().enumerate() {
+        let t = match w {
+            Install::Free => format!(
+                "Next to what is there, in the free space ({}); every other partition is kept",
+                d.free_space()
+                    .map(|g| disk_map::size(g.bytes()))
+                    .unwrap_or_default()
+            ),
+            Install::Disk => "Erase the whole disk and use all of it".to_owned(),
+        };
+        lines.push(choice(&t, i == app.way && app.how == HowStep::Way, true));
+    }
+    if app.ways.len() == 1
+        && let Err(why) = d.free_space()
+    {
+        lines.push(hint(&format!("   Not next to what is there: {why}")));
+    }
+    if app.how != HowStep::Way {
+        lines.push(blank());
+        lines.push(Line::styled(
+            "Encrypt Simurvan?",
+            fg(if app.how == HowStep::Encrypt {
+                LINEN
+            } else {
+                PARCHMENT
+            }),
+        ));
+        lines.push(blank());
+        for (i, t) in [
+            "No",
+            "Yes: a passphrase at every start, plus a recovery key",
+        ]
+        .iter()
+        .enumerate()
+        {
+            lines.push(choice(
+                t,
+                i == app.encrypt && app.how == HowStep::Encrypt,
+                true,
+            ));
+        }
+        match app.hardware.against_encryption() {
+            Some(i) => {
+                lines.push(hint(&format!("   No is preselected: {}.", i.found)));
+                lines.push(hint(&format!("   {}.", i.todo)));
+            }
+            None => lines.push(hint(
+                "   Yes is preselected: a lost laptop then gives nothing away.",
+            )),
+        }
+    }
+    if app.how == HowStep::Passphrase {
+        lines.push(blank());
+        lines.extend(field(
+            app,
+            "Passphrase",
+            &app.pass[0],
+            true,
+            app.pass_field == 0,
+        ));
+        lines.extend(field(app, "Again", &app.pass[1], true, app.pass_field == 1));
+        lines.push(blank());
+        lines.push(hint(
+            "At least 8 characters. You type it at every start, on this keyboard.",
+        ));
+    }
+}
+
+/// What each field of *You* is for, said under the fields while it is
+/// the one being typed in.
+const YOU_HINT: [&str; 5] = [
+    "Your name as the login screen shows it.",
+    "What you log in as. Your user looks after this computer (sudo).",
+    "Typed at the login screen, on this keyboard.",
+    "The same password once more.",
+    "This computer's name on a network.",
+];
+
+fn you(app: &App, lines: &mut Vec<Line<'static>>) {
+    lines.push(heading("Who will use this computer?"));
+    lines.push(hint("About you, and a name for this computer."));
+    lines.push(blank());
+    for (i, name) in YOU.iter().enumerate() {
+        lines.extend(field(
+            app,
+            name,
+            &app.you[i],
+            i == 2 || i == 3,
+            i == app.you_field,
+        ));
+    }
+    lines.push(blank());
+    lines.push(hint(YOU_HINT.get(app.you_field).copied().unwrap_or("")));
+}
+
+/// One row of the summary: what, then what was chosen.
+fn fact(what: &str, value: String) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(format!("  {what:>12}   "), fg(DUSK)),
+        Span::styled(value, fg(LINEN)),
+    ])
+}
+
+/// `text` with its first letter a capital.
+fn capital(text: &str) -> String {
+    let mut c = text.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+/// What the hardware report notes that does not stop the install, as one
+/// calm line: the note that matters most for the install itself (Wi-Fi,
+/// which it may need), and how many more the install log keeps when that
+/// fits on the line too.
+fn good_to_know(app: &App, room: usize) -> Option<String> {
+    let mut notes: Vec<_> = app
+        .hardware
+        .items
+        .iter()
+        .filter(|i| i.level == Level::Note && i.what != "encryption")
+        .collect();
+    notes.sort_by_key(|i| i.what != "wifi");
+    let first = notes.first()?;
+    let (name, found) = part(app, &first.what, &first.found);
+    let said = if first.todo.is_empty() {
+        format!("{name}: {found}")
+    } else {
+        capital(&without_pci_ids(&printable(&first.todo)))
+    };
+    let more = match notes.len() - 1 {
+        0 => String::new(),
+        1 => " (one more note is in the install log)".to_owned(),
+        n => format!(" ({n} more notes are in the install log)"),
+    };
+    if said.chars().count() + more.chars().count() + 3 <= room {
+        Some(format!("{said}{more}."))
+    } else {
+        Some(format!("{said}."))
+    }
+}
+
+fn summary(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize) {
+    let a = &p.answers;
+    let disk = disk_map::title(&p.disk);
+    lines.push(heading(
+        "Here is everything you chose. Look it over once more.",
+    ));
+    lines.push(blank());
+    lines.push(fact("Disk", disk.clone()));
+    lines.push(fact(
+        "Install",
+        if p.erases() {
+            "on the whole disk, erased first".to_owned()
+        } else {
+            "next to what is there, in the free space".to_owned()
+        },
+    ));
+    lines.push(fact(
+        "Encryption",
+        if a.encrypt {
+            "on, with a recovery key shown at the end".to_owned()
+        } else {
+            "off".to_owned()
+        },
+    ));
+    if !a.fullname.is_empty() {
+        lines.push(fact("Your name", a.fullname.clone()));
+    }
+    lines.push(fact(
+        "User",
+        format!("{} (looks after this computer)", a.username),
+    ));
+    lines.push(fact("Computer", a.hostname.clone()));
+    let zone = app
+        .zones
+        .iter()
+        .find(|z| z.zone == a.timezone)
+        .map_or_else(|| a.timezone.clone(), Zone::label);
+    lines.push(fact("Time zone", zone));
+    lines.push(fact("Keyboard", a.keymap.clone()));
+    lines.push(blank());
+    lines.extend(disk_map::before_after(p, room.saturating_sub(12).min(70)));
+    lines.push(blank());
+    if p.erases() {
+        lines.push(Line::styled(
+            format!("Everything on {disk} will be erased."),
+            fg(CLAY),
+        ));
+    } else {
+        lines.push(Line::styled(
+            format!("Nothing else on {} is changed.", disk_map::name(&p.disk)),
+            fg(SAGE),
+        ));
+    }
+    if p.erases() {
+        for h in &p.disk.held {
+            lines.push(Line::styled(
+                format!(
+                    "{} on it is in use: it is stopped and erased with the disk.",
+                    capital(h.what())
+                ),
+                fg(AMBER),
+            ));
+        }
+    }
+    for w in p.warnings_naming(|_| "Its Windows partition".to_owned()) {
+        lines.push(Line::styled(printable(&w), fg(AMBER)));
+    }
+    if let Some(note) = good_to_know(app, room) {
+        lines.push(Line::from(vec![
+            Span::styled("\u{2022} ", fg(FIRUZE)),
+            Span::styled(note, fg(PARCHMENT)),
+        ]));
+    }
+    lines.push(blank());
+    if app.pending.is_some() {
+        lines.push(Line::styled(
+            "Confirmed. The install begins as soon as the USB stick's check is done.",
+            fg(SAFFRON),
+        ));
+        lines.push(medium_line(&app.medium, app.tick));
+        lines.push(hint("Any key but Enter takes it back."));
+        return;
+    }
+    if !app.medium.allows_install() {
+        lines.push(medium_line(&app.medium, app.tick));
+        lines.push(blank());
+    }
+    lines.push(buttons(
+        "\u{2039} Change something",
+        "Install Simurvan",
+        app.focus,
+        false,
+    ));
 }
 
 /// A hardware report's row as the screen says it: the part in words, and a
@@ -419,308 +913,6 @@ fn pieces(s: &str, width: usize) -> Vec<String> {
     out
 }
 
-fn machine(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
-    let stops = app.hardware.items.iter().any(|i| i.level == Level::Stop);
-    lines.push(text(if stops {
-        "Something here needs to change before Simurvan can go on this computer:"
-    } else {
-        "This computer, as Simurvan will use it. Everything here works with Simurvan."
-    }));
-    lines.push(blank());
-    let rows: Vec<(String, String)> = app
-        .hardware
-        .items
-        .iter()
-        .map(|i| part(app, &i.what, &i.found))
-        .collect();
-    let col_w = rows
-        .iter()
-        .map(|(name, _)| name.chars().count() + 2)
-        .max()
-        .unwrap_or(12);
-    // Mark (5 columns) and name, then the finding and its advice in one
-    // column of their own, so a wrapped line reads on under its text.
-    let indent = col_w + 5;
-    let width = room.saturating_sub(indent);
-    for (i, (name, found)) in app.hardware.items.iter().zip(rows) {
-        let (mark, col) = match i.level {
-            Level::Ok => ("\u{2713}", SAGE),
-            Level::Note => ("\u{2022}", AMBER),
-            Level::Stop => ("\u{2715}", CLAY),
-        };
-        for (n, piece) in pieces(&found, width).into_iter().enumerate() {
-            let head = if n == 0 {
-                vec![
-                    Span::styled(format!("  {mark}  "), fg(col)),
-                    Span::styled(format!("{name:<col_w$}"), fg(IVORY)),
-                ]
-            } else {
-                vec![Span::raw(" ".repeat(indent))]
-            };
-            let mut spans = head;
-            spans.push(Span::styled(piece, fg(PARCHMENT)));
-            lines.push(Line::from(spans));
-        }
-        if !i.todo.is_empty() {
-            let advice = if i.level == Level::Stop { CLAY } else { DUSK };
-            for piece in pieces(&printable(&i.todo), width) {
-                lines.push(Line::from(vec![
-                    Span::raw(" ".repeat(indent)),
-                    Span::styled(piece, fg(advice)),
-                ]));
-            }
-        }
-    }
-    if app.hardware.items.is_empty() {
-        lines.push(Line::styled("The hardware could not be read.", fg(AMBER)));
-    }
-}
-
-fn choose_disk(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
-    lines.push(text("Where should Simurvan go? Choose a disk:"));
-    lines.push(blank());
-    let map_w = room.saturating_sub(6).min(72);
-    for (i, d) in app.disks.iter().enumerate() {
-        let sel = i == app.disk;
-        let usable = d.installable();
-        let title = disk_map::title(d);
-        let tag = disk_map::tag(d).to_owned();
-        let gap = room.saturating_sub(title.chars().count() + tag.chars().count() + 4);
-        let mut head = choice(&title, sel, usable);
-        head.spans.push(Span::styled(
-            format!("{}{tag}", " ".repeat(gap)),
-            if sel { fg(DUSK).bg(VEIL) } else { fg(DUSK) },
-        ));
-        lines.push(head);
-        if let Some(r) = &d.refused {
-            lines.push(Line::styled(format!("   {}", printable(r)), fg(DUSK)));
-            lines.push(blank());
-            continue;
-        }
-        lines.extend(disk_map::map_now(d, map_w, 3));
-        for h in &d.held {
-            lines.push(Line::styled(
-                format!(
-                    "   {} on it is in use; erasing this disk stops it",
-                    h.what()
-                ),
-                fg(AMBER),
-            ));
-        }
-        lines.push(blank());
-    }
-    if app.disks.is_empty() {
-        lines.push(Line::styled(
-            "No disk was found on this computer.",
-            fg(AMBER),
-        ));
-    }
-}
-
-fn how(app: &App, lines: &mut Vec<Line<'static>>) {
-    let Some(d) = app.disks.get(app.disk) else {
-        return;
-    };
-    let name = disk_map::name(d);
-    lines.push(Line::styled(
-        format!("How should Simurvan go onto {name}?"),
-        fg(if app.how == HowStep::Way {
-            IVORY
-        } else {
-            PARCHMENT
-        }),
-    ));
-    lines.push(blank());
-    for (i, w) in app.ways.iter().enumerate() {
-        let t = match w {
-            Install::Free => format!(
-                "Next to what is there, in the free space ({}); every other partition is kept",
-                d.free_space()
-                    .map(|g| disk_map::size(g.bytes()))
-                    .unwrap_or_default()
-            ),
-            Install::Disk => "Erase the whole disk and use all of it".to_owned(),
-        };
-        lines.push(choice(&t, i == app.way && app.how == HowStep::Way, true));
-    }
-    if app.ways.len() == 1
-        && let Err(why) = d.free_space()
-    {
-        lines.push(hint(&format!("   Not next to what is there: {why}")));
-    }
-    if app.how != HowStep::Way {
-        lines.push(blank());
-        lines.push(Line::styled(
-            "Encrypt Simurvan?",
-            fg(if app.how == HowStep::Encrypt {
-                IVORY
-            } else {
-                PARCHMENT
-            }),
-        ));
-        lines.push(blank());
-        for (i, t) in [
-            "No",
-            "Yes: a passphrase at every start, plus a recovery key",
-        ]
-        .iter()
-        .enumerate()
-        {
-            lines.push(choice(
-                t,
-                i == app.encrypt && app.how == HowStep::Encrypt,
-                true,
-            ));
-        }
-        match app.hardware.against_encryption() {
-            Some(i) => {
-                lines.push(hint(&format!("   No is preselected: {}.", i.found)));
-                lines.push(hint(&format!("   {}.", i.todo)));
-            }
-            None => lines.push(hint(
-                "   Yes is preselected: a lost laptop then gives nothing away.",
-            )),
-        }
-    }
-    if app.how == HowStep::Passphrase {
-        lines.push(blank());
-        lines.push(field(
-            app,
-            "Passphrase",
-            &app.pass[0],
-            true,
-            app.pass_field == 0,
-        ));
-        lines.push(field(app, "Again", &app.pass[1], true, app.pass_field == 1));
-        lines.push(hint(
-            "   At least 8 characters. You type it at every start, on this keyboard.",
-        ));
-    }
-}
-
-fn you(app: &App, lines: &mut Vec<Line<'static>>) {
-    lines.push(text("About you, and a name for this computer."));
-    lines.push(blank());
-    for (i, name) in YOU.iter().enumerate() {
-        lines.push(field(
-            app,
-            name,
-            &app.you[i],
-            i == 2 || i == 3,
-            i == app.you_field,
-        ));
-    }
-    lines.push(blank());
-    lines.push(hint(
-        "Your name is shown on the login screen. Your user looks after this computer (sudo).",
-    ));
-}
-
-/// One row of the summary: what, then what was chosen.
-fn fact(what: &str, value: String) -> Line<'static> {
-    Line::from(vec![
-        Span::styled(format!("  {what:<14}"), fg(PARCHMENT)),
-        Span::styled(value, fg(LINEN)),
-    ])
-}
-
-/// `text` with its first letter a capital.
-fn capital(text: &str) -> String {
-    let mut c = text.chars();
-    c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
-}
-
-fn summary(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize) {
-    let a = &p.answers;
-    let disk = disk_map::title(&p.disk);
-    lines.push(text(
-        "Here is everything you chose. Look it over once more.",
-    ));
-    lines.push(blank());
-    lines.push(fact("Disk", disk.clone()));
-    lines.push(fact(
-        "Install",
-        if p.erases() {
-            "on the whole disk, erased first".to_owned()
-        } else {
-            "next to what is there, in the free space".to_owned()
-        },
-    ));
-    lines.push(fact(
-        "Encryption",
-        if a.encrypt {
-            "on, with a recovery key shown at the end".to_owned()
-        } else {
-            "off".to_owned()
-        },
-    ));
-    if !a.fullname.is_empty() {
-        lines.push(fact("Your name", a.fullname.clone()));
-    }
-    lines.push(fact(
-        "User",
-        format!("{} (looks after this computer)", a.username),
-    ));
-    lines.push(fact("Computer", a.hostname.clone()));
-    let zone = app
-        .zones
-        .iter()
-        .find(|z| z.zone == a.timezone)
-        .map_or_else(|| a.timezone.clone(), Zone::label);
-    lines.push(fact("Time zone", zone));
-    lines.push(fact("Keyboard", a.keymap.clone()));
-    lines.push(blank());
-    lines.extend(disk_map::before_after(p, room.saturating_sub(12).min(70)));
-    lines.push(blank());
-    if p.erases() {
-        lines.push(Line::styled(
-            format!("Everything on {disk} will be erased."),
-            fg(CLAY),
-        ));
-    } else {
-        lines.push(Line::styled(
-            format!("Nothing else on {} is changed.", disk_map::name(&p.disk)),
-            fg(SAGE),
-        ));
-    }
-    if p.erases() {
-        for h in &p.disk.held {
-            lines.push(Line::styled(
-                format!(
-                    "{} on it is in use: it is stopped and erased with the disk.",
-                    capital(h.what())
-                ),
-                fg(AMBER),
-            ));
-        }
-    }
-    for w in p.warnings_naming(|_| "Its Windows partition".to_owned()) {
-        lines.push(Line::styled(printable(&w), fg(AMBER)));
-    }
-    lines.push(blank());
-    if app.pending.is_some() {
-        lines.push(Line::styled(
-            "Confirmed. The install begins as soon as the USB stick's check is done.",
-            fg(SAFFRON),
-        ));
-        lines.push(medium_line(&app.medium, app.tick));
-        lines.push(hint("Any key but Enter takes it back."));
-        return;
-    }
-    if !app.medium.allows_install() {
-        lines.push(medium_line(&app.medium, app.tick));
-        lines.push(blank());
-    }
-    lines.push(buttons(
-        "\u{2039} Change something",
-        "Install Simurvan",
-        app.focus,
-        false,
-    ));
-}
-
 /// The question over the summary, before anything is written.
 fn are_you_sure(frame: &mut ratatui::Frame, app: &App, plan: &Plan, over: Rect, focus: usize) {
     let disk = disk_map::title(&plan.disk);
@@ -781,7 +973,7 @@ fn installing(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
         Span::raw("  "),
         Span::styled(
             "\u{2501}".repeat(filled),
-            fg(if failed { CLAY } else { SAFFRON }),
+            fg(if failed { EMBER } else { SAFFRON }),
         ),
         Span::styled("\u{2501}".repeat(bar_w - filled), fg(HAIRLINE)),
     ]));
@@ -808,7 +1000,7 @@ fn installing(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
         let (mark, mark_st, name_st) = if done {
             ("\u{2713}", fg(SAGE), fg(PARCHMENT))
         } else if here && failed {
-            ("\u{2715}", fg(CLAY), fg(CLAY))
+            ("\u{2715}", fg(AMBER), fg(AMBER))
         } else if here {
             (spin, fg(SAFFRON), fg(LINEN))
         } else {
@@ -822,7 +1014,7 @@ fn installing(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
     }
     lines.push(blank());
     if let Some(Err(e)) = &app.outcome {
-        lines.push(Line::styled("The install stopped.", fg(CLAY)));
+        lines.push(Line::styled("The install stopped.", fg(AMBER)));
         lines.push(Line::styled(printable(e), fg(IVORY)));
         lines.push(Line::styled(app.what_changed().to_owned(), fg(PARCHMENT)));
         lines.push(Line::styled(
@@ -856,41 +1048,81 @@ fn log_lines(app: &App, area: Rect) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// *Done* after a finished install: the name, the recovery key when there
-/// is one, and how to leave.
-fn done(app: &App, lines: &mut Vec<Line<'static>>, height: u16) {
-    if !app.anim_over() {
-        return;
+/// *Done* after a finished install: that Simurvan is installed and how
+/// long it took (the time in gold), one quiet line of what was made, the
+/// recovery key when there is one, and how to leave. `height` is the rows
+/// the card may take under the bird where it rests, so the bird comes back
+/// to exactly where it took off from; the key's QR code only where it fits.
+fn done(app: &App, lines: &mut Vec<Line<'static>>, height: u16, room: usize) {
+    lines.push(Line::from(vec![
+        Span::styled("Simurvan installed in ".to_owned(), fg(LINEN)),
+        Span::styled(
+            app.finished_in
+                .map_or_else(|| "a moment".to_owned(), fmt_clock),
+            fg(SAFFRON),
+        ),
+    ]));
+    if let Some(made) = made(app) {
+        lines.push(Line::styled(made, fg(PARCHMENT)));
     }
-    lines.push(Line::styled("Simurvan is installed.", fg(LINEN)));
     lines.push(blank());
     if let Some(k) = &app.recovery {
-        lines.push(Line::styled(
-            "Your recovery key: write it down now, it is shown only here.",
-            fg(AMBER),
-        ));
-        lines.push(Line::styled(k.clone(), fg(SAFFRON)));
-        lines.push(text(
-            "Forgot the passphrase? Type this at its prompt, dashes included.",
-        ));
-        lines.push(blank());
-        let qr = qr_rows(k);
-        if !qr.is_empty() && usize::from(height) >= lines.len() + qr.len() + 8 {
-            for r in qr {
-                lines.push(Line::styled(r, fg(IVORY)));
-            }
-            lines.push(blank());
-        }
         let typed = format!(
             "{}{}",
             app.key_back,
             "_".repeat(6usize.saturating_sub(app.key_back.len()))
         );
-        lines.push(Line::styled(
-            format!("Its last 6 digits, typed back: {typed}"),
-            fg(AMBER),
-        ));
-        lines.push(blank());
+        let words = [
+            Line::styled(
+                "Your recovery key: write it down now, it is shown only here.",
+                fg(AMBER),
+            ),
+            Line::styled(k.clone(), fg(SAFFRON)),
+            text("Forgot the passphrase? Type this at its prompt, dashes included."),
+            blank(),
+            Line::styled(format!("Its last 6 digits, typed back: {typed}"), fg(AMBER)),
+        ];
+        let qr = qr_rows(k);
+        let qr_w = qr.first().map_or(0, |r| r.chars().count());
+        let words_w = words.iter().map(Line::width).max().unwrap_or(0);
+        // Beside the words where the card is wide enough and the QR code
+        // would not fit under them (the bird keeps its place above).
+        let stacked = usize::from(height) >= lines.len() + words.len() + qr.len() + 3 + 4;
+        let beside = !qr.is_empty()
+            && !stacked
+            && room >= words_w + 3 + qr_w
+            && usize::from(height) >= lines.len() + qr.len() + 3 + 4;
+        if beside {
+            let top = (qr.len().saturating_sub(words.len())) / 2;
+            for (i, r) in qr.into_iter().enumerate() {
+                let mut spans: Vec<Span<'static>> = i
+                    .checked_sub(top)
+                    .and_then(|j| words.get(j))
+                    .map(|l| {
+                        l.spans
+                            .iter()
+                            .map(|s| s.clone().patch_style(l.style))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let w: usize = spans.iter().map(Span::width).sum();
+                spans.push(Span::raw(" ".repeat(room - qr_w - w)));
+                spans.push(Span::styled(r, fg(IVORY)));
+                lines.push(Line::from(spans));
+            }
+            lines.push(blank());
+        } else {
+            let [warn, key, forgot, gap, back] = words;
+            lines.extend([warn, key, forgot, gap]);
+            if !qr.is_empty() && stacked {
+                for r in qr {
+                    lines.push(Line::styled(r, fg(IVORY)));
+                }
+                lines.push(blank());
+            }
+            lines.push(back);
+            lines.push(blank());
+        }
     }
     let leave = match (&app.closed, app.reboot) {
         (Some(Err(e)), _) => {
@@ -909,6 +1141,85 @@ fn done(app: &App, lines: &mut Vec<Line<'static>>, height: u16) {
     };
     lines.push(text(leave));
 }
+
+/// What was made, in one quiet line from the plan: the disk, encrypted
+/// when it is, and who on which computer (no secret).
+fn made(app: &App) -> Option<String> {
+    let p = app
+        .ran
+        .as_ref()
+        .map(simurvan_install_core::plan::Confirmed::plan)
+        .or(app.plan.as_ref())?;
+    let a = &p.answers;
+    let mut parts = vec![disk_map::title(&p.disk)];
+    if a.encrypt {
+        parts.push("encrypted".to_owned());
+    }
+    if !a.username.is_empty() && !a.hostname.is_empty() {
+        parts.push(format!("{}@{}", a.username, a.hostname));
+    }
+    Some(printable(&parts.join(" \u{00B7} ")))
+}
+
+/// How long the install took, as a clock reads it: `0:45`, `2:07`,
+/// `12:03`, and from an hour `1:02:09`.
+pub fn fmt_clock(s: u64) -> String {
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// Frames after the bird is home before the words begin (the light runs
+/// through it first).
+const WORDS_AT: usize = 12;
+
+/// *Done*'s words coming in `settle` frames after the bird is home: the
+/// first line typed in (three characters every two frames), then the
+/// line of what was made, then the rest, each fading in over a few frames;
+/// the card's rows stay as they will be, so nothing moves.
+pub fn reveal(mut lines: Vec<Line<'static>>, settle: usize) -> Vec<Line<'static>> {
+    let typed = settle.saturating_sub(WORDS_AT) * 3 / 2;
+    let head_len = lines.first().map_or(0, Line::width);
+    let second = WORDS_AT + head_len * 2 / 3 + 3;
+    let rest = second + 6;
+    for (i, l) in lines.iter_mut().enumerate() {
+        if i == 0 {
+            let mut left = typed;
+            for s in &mut l.spans {
+                let n = s.content.chars().count();
+                if left < n {
+                    let shown: String = s.content.chars().take(left).collect();
+                    s.content = format!("{shown}{}", " ".repeat(n - left)).into();
+                }
+                left = left.saturating_sub(n);
+            }
+            continue;
+        }
+        let from = if i == 1 { second } else { rest };
+        let to = match settle.checked_sub(from).map(|f| f / 3) {
+            None => None,
+            Some(0) => Some(DUSK),
+            Some(1) => Some(PARCHMENT),
+            Some(_) => continue,
+        };
+        for s in &mut l.spans {
+            s.style = match to {
+                Some(c) => s.style.fg(c),
+                None => s.style.fg(SLATE).bg(SLATE),
+            };
+            if to.is_none() {
+                s.content = " ".repeat(s.content.chars().count()).into();
+            }
+        }
+    }
+    lines
+}
+
+/// Frames *Done*'s words take to come in after the bird is home (the
+/// longest first line included).
+pub const WORDS_FRAMES: usize = WORDS_AT + 22 + 3 + 6 + 9;
 
 fn wifi(app: &App, lines: &mut Vec<Line<'static>>, list_h: usize) {
     let Some(w) = &app.wifi else { return };
@@ -973,7 +1284,7 @@ fn wifi(app: &App, lines: &mut Vec<Line<'static>>, list_h: usize) {
     }
     if let (Some(t), Some(n)) = (&w.typing, w.nets.get(w.sel)) {
         lines.push(blank());
-        lines.push(field(
+        lines.extend(field(
             app,
             &format!("Passphrase for {}", n.name),
             t,
@@ -1029,7 +1340,7 @@ fn repair(app: &App, lines: &mut Vec<Line<'static>>, list_h: usize) {
                 f.map_or("", |f| f.root.as_str())
             )));
             lines.push(blank());
-            lines.push(field(app, "Passphrase", &r.secret, true, true));
+            lines.extend(field(app, "Passphrase", &r.secret, true, true));
         }
         RStage::Menu => {
             lines.push(text(
@@ -1078,6 +1389,7 @@ fn repair(app: &App, lines: &mut Vec<Line<'static>>, list_h: usize) {
 /// The keys this screen takes, as `(key, what it does)`.
 fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
     let ok = app.outcome == Some(Ok(()));
+    let failed = matches!(app.outcome, Some(Err(_)));
     match app.screen {
         Screen::Welcome => vec![
             ("Enter", "begin"),
@@ -1108,18 +1420,19 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
                 ("Esc", "back"),
             ],
         },
-        Screen::Machine => vec![("Enter", "continue"), ("Esc", "back")],
         Screen::Disk => vec![
             ("\u{2191}\u{2193}", "choose"),
             ("Enter", "this disk"),
             ("Esc", "back"),
         ],
         Screen::How if app.how == HowStep::Passphrase => vec![
+            ("type", "the passphrase"),
             ("\u{2191}\u{2193}", "move"),
             ("Enter", "next"),
             ("Esc", "back"),
         ],
         Screen::You => vec![
+            ("type", "to fill in"),
             ("\u{2191}\u{2193}", "move"),
             ("Enter", "next"),
             ("Esc", "back"),
@@ -1143,21 +1456,36 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
         ],
         Screen::Installing if app.details => vec![("Enter", "hide the details")],
         Screen::Installing => vec![("Enter", "show the details")],
-        Screen::Done if !app.anim_over() && ok => vec![("any key", "skips")],
+        Screen::Done if !app.settled() && !failed => vec![("any key", "skips")],
         Screen::Done if app.recovery.is_some() && ok => {
             vec![("0-9", "the key's last 6 digits"), ("Enter", "go on")]
         }
         Screen::Done if app.reboot && ok => vec![("Enter", "restart")],
-        Screen::Done if matches!(app.outcome, Some(Err(_))) && app.ran.is_some() => {
-            vec![("R", "run it again"), ("Enter", "leave")]
+        Screen::Done if failed => {
+            let mut k = Vec::new();
+            if app.ran.is_some() {
+                k.push(("R", "try again"));
+            }
+            if !app.log.is_empty() {
+                k.push((
+                    "D",
+                    if app.hide_log {
+                        "show the details"
+                    } else {
+                        "hide the details"
+                    },
+                ));
+            }
+            k.push(("Enter", "leave"));
+            k
         }
         Screen::Done => vec![("Enter", "finish")],
     }
 }
 
-/// The key caps along the bottom.
-fn footer(app: &App) -> Line<'static> {
-    let mut spans = vec![Span::raw("  ")];
+/// The key caps along the bottom, in the middle.
+fn footer(app: &App, width: u16) -> Line<'static> {
+    let mut spans = Vec::new();
     for (i, (k, what)) in keys(app).into_iter().enumerate() {
         if i > 0 {
             spans.push(Span::raw("    "));
@@ -1168,6 +1496,9 @@ fn footer(app: &App) -> Line<'static> {
         ));
         spans.push(Span::styled(format!(" {what}"), fg(DUSK)));
     }
+    let w: usize = spans.iter().map(Span::width).sum();
+    let pad = usize::from(width).saturating_sub(w) / 2;
+    spans.insert(0, Span::raw(" ".repeat(pad.max(2))));
     Line::from(spans)
 }
 
@@ -1199,13 +1530,13 @@ fn title(app: &App) -> &'static str {
     match app.screen {
         Screen::Welcome => "Simurvan",
         Screen::Keyboard => "Keyboard",
-        Screen::Machine => "This computer",
         Screen::Disk => "Disk",
         Screen::How => "How",
         Screen::You => "You",
         Screen::Region => "Time zone",
         Screen::Summary => "Summary",
         Screen::Installing => "Installing Simurvan",
+        Screen::Done if matches!(app.outcome, Some(Err(_))) => "Stopped",
         Screen::Done => "Done",
         Screen::Rescue => "Repair",
         Screen::Wifi => "Wi-Fi",
@@ -1222,13 +1553,11 @@ fn screen_lines(
 ) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
     match app.screen {
-        Screen::Welcome => welcome(app, &mut lines),
+        Screen::Welcome => welcome(app, &mut lines, room),
         Screen::Keyboard => {
-            lines.push(text(
-                "Which keyboard? Type to search. It works as soon as you choose it,",
-            ));
-            lines.push(text(
-                "so the passphrase and password are typed as they will be at every start.",
+            lines.push(heading("Which keyboard do you type on?"));
+            lines.push(hint(
+                "It works as soon as you choose it, so the passphrase and password are typed as they will be at every start.",
             ));
             lines.push(blank());
             lines.extend(picker_lines(
@@ -1238,14 +1567,12 @@ fn screen_lines(
                 list_h,
             ));
         }
-        Screen::Machine => machine(app, &mut lines, room),
         Screen::Disk => choose_disk(app, &mut lines, room),
         Screen::How => how(app, &mut lines),
         Screen::You => you(app, &mut lines),
         Screen::Region => {
-            lines.push(text(
-                "Where are you? Type a country or a city: the clock follows it.",
-            ));
+            lines.push(heading("Where are you?"));
+            lines.push(hint("Type a country or a city: the clock follows it."));
             lines.push(blank());
             lines.extend(picker_lines(
                 app,
@@ -1261,134 +1588,235 @@ fn screen_lines(
         }
         Screen::Installing => installing(app, &mut lines, room),
         Screen::Done if failed => installing(app, &mut lines, room),
-        Screen::Done => done(app, &mut lines, height),
+        Screen::Done => done(app, &mut lines, height, room),
         Screen::Rescue => repair(app, &mut lines, list_h),
         Screen::Wifi => wifi(app, &mut lines, list_h),
     }
     if let Some(e) = app.error.as_ref().filter(|_| app.sure.is_none()) {
         lines.push(blank());
-        lines.push(Line::styled(
-            printable(e),
-            fg(if failed { CLAY } else { AMBER }),
-        ));
+        lines.push(Line::styled(printable(e), fg(AMBER)));
     }
     lines
 }
 
-/// The Simurgh above the card on *Welcome*, *Installing* and *Done*, when
-/// it fits beside the `need` rows the card takes. Returns where the card
-/// goes below it, or `None` when no bird fits.
-fn simurgh_above(f: &mut ratatui::Frame, app: &App, inner: Rect, need: u16) -> Option<Rect> {
-    let spare = inner.height.saturating_sub(need).saturating_sub(1);
-    let bird = if app.screen == Screen::Installing {
-        Simurgh::fitting(inner.width.min(36), spare.min(18))
-    } else {
-        Simurgh::fitting(inner.width, spare)
-    }?;
-    let [top, _, rest] = Layout::vertical([
-        Constraint::Length(bird.height()),
-        Constraint::Length(1),
-        Constraint::Min(3),
-    ])
-    .areas(inner);
-    let shown = if app.screen == Screen::Done && !app.anim_over() {
-        app.anim * usize::from(bird.width()) * 3 / (ANIM_FRAMES * 2)
-    } else {
-        usize::MAX
+/// How wide the bird may be: one size on every screen of the journey, a
+/// third of the screen's height at most, so it stays where it is from step
+/// to step, *Done* included (it comes back to where it took off from).
+const BIRD_CAP: u16 = 48;
+
+/// Where everything goes on a screen.
+#[derive(Debug, Clone, Copy)]
+struct Places {
+    bird: Option<(Simurgh, u16, u16)>,
+    thread: Option<Rect>,
+    card: Rect,
+    log: Option<Rect>,
+}
+
+/// The screen laid out: the bird, the thread, the card holding `need`
+/// rows and, when shown, the details under it, from the top down.
+fn places(app: &App, area: Rect, need: u16, show_log: bool, cap: u16) -> Places {
+    let wide = card_w(app)
+        .min(area.width.saturating_sub(2))
+        .max(area.width.min(20));
+    let body = Rect {
+        height: area.height.saturating_sub(2),
+        ..area
     };
-    f.render_widget(Paragraph::new(bird.lines(top.width, app.tick, shown)), top);
-    Some(rest)
+    let cw = CARD_W
+        .min(body.width.saturating_sub(2))
+        .max(body.width.min(20));
+    let col = centre(body, cw);
+    let steps_shown = !matches!(app.screen, Screen::Rescue | Screen::Wifi);
+    let thread_h: u16 = if steps_shown { 3 } else { 0 };
+    let log_min: u16 = if show_log { 8 } else { 0 };
+    let spare = body
+        .height
+        .saturating_sub(need + thread_h + log_min)
+        .saturating_sub(2);
+    let usual = Simurgh::fitting(cap.min(body.width), body.height / 3);
+    let bird = usual
+        .filter(|b| b.height() <= spare)
+        .or_else(|| Simurgh::fitting(cap.min(body.width), spare));
+    let bird_h = bird.map_or(0, |b| b.height() + 1);
+    // From the top, so the bird and the thread stay put from screen to
+    // screen and only the card below changes.
+    let top = body.y + u16::from(bird.is_some() && body.height > 30);
+    let bird = bird.map(|b| (b, body.x + (body.width - b.width()) / 2, top));
+    let mut y = top + bird_h;
+    let thread = steps_shown.then(|| {
+        let r = Rect {
+            x: col.x + 2,
+            y,
+            width: col.width.saturating_sub(4),
+            height: 2,
+        };
+        y += thread_h;
+        r
+    });
+    let room_h = (body.y + body.height).saturating_sub(y);
+    let (card, log) = if show_log {
+        let card_h = need.min(room_h.saturating_sub(6));
+        let card = Rect {
+            y,
+            height: card_h,
+            ..centre(body, wide)
+        };
+        let log = Rect {
+            y: y + card_h,
+            height: room_h - card_h,
+            ..centre(body, wide)
+        };
+        (card, Some(log))
+    } else {
+        (
+            Rect {
+                y,
+                height: need.min(room_h),
+                ..centre(body, wide)
+            },
+            None,
+        )
+    };
+    Places {
+        bird,
+        thread,
+        card,
+        log,
+    }
+}
+
+/// The install's card opening out into *Done*'s (`to`) over the first
+/// frames after a finished install, eased.
+fn opening(app: &App, area: Rect, to: Rect) -> Rect {
+    let w = CARD_W
+        .min(area.width.saturating_sub(2))
+        .max(area.width.min(20));
+    let mut l = Vec::new();
+    installing(app, &mut l, usize::from(w.saturating_sub(8)));
+    let from_h = rows_of(&l, w.saturating_sub(8)).saturating_add(4);
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a frame count and a few cells"
+    )]
+    let t = ease(app.anim as f32 / CARD_GROW as f32);
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "between two widths or heights of the screen"
+    )]
+    let lerp = |a: u16, b: u16| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u16;
+    let width = lerp(w.min(to.width), to.width);
+    Rect {
+        x: area.x + (area.width - width) / 2,
+        y: to.y,
+        width,
+        height: lerp(from_h.min(to.height), to.height),
+    }
 }
 
 /// Draw the current screen.
 pub fn draw(f: &mut ratatui::Frame, app: &App) {
     let area = f.area();
     f.render_widget(Block::default().style(Style::default().bg(NIGHT)), area);
-    let [_, body, _, foot] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(5),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(area);
-    f.render_widget(
-        Paragraph::new(footer(app)).style(Style::default().bg(NIGHT)),
-        foot,
-    );
-    let steps_shown = !matches!(app.screen, Screen::Rescue | Screen::Wifi);
-    let outer = centre(body, CARD_W + RAIL_W);
-    let rail_on = steps_shown && outer.width >= CARD_W + RAIL_W && body.height >= RAIL_MIN_H;
-    let mut inner = if rail_on {
-        Rect {
-            x: outer.x + RAIL_W,
-            width: outer.width - RAIL_W,
-            ..outer
-        }
-    } else {
-        centre(body, CARD_W)
-    };
-    if steps_shown && !rail_on {
-        let [line, _, rest] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Min(3),
-        ])
-        .areas(inner);
-        f.render_widget(Paragraph::new(stepper(app, line.width)), line);
-        inner = rest;
-    }
-    let room = usize::from(inner.width.saturating_sub(8));
-    let list_h = usize::from(inner.height.saturating_sub(12)).clamp(3, 14);
+    let ok = app.outcome == Some(Ok(()));
     let failed = app.screen == Screen::Done && matches!(app.outcome, Some(Err(_)));
-    let lines = screen_lines(app, room, list_h, inner.height, failed);
-    // The Simurgh above the card where it belongs and has the room.
-    let need = rows_of(&lines, inner.width.saturating_sub(8)).saturating_add(4);
-    let hero = matches!(app.screen, Screen::Welcome | Screen::Installing)
-        || (app.screen == Screen::Done && !failed);
-    let show_log =
-        (app.screen == Screen::Installing && app.details) || (failed && !app.log.is_empty());
-    let mut card_area = if hero && !show_log {
-        simurgh_above(f, app, inner, need).unwrap_or(inner)
+    let finished = app.screen == Screen::Done && ok;
+    let cw = card_w(app)
+        .min(area.width.saturating_sub(2))
+        .max(area.width.min(20));
+    let inner_w = cw.saturating_sub(8);
+    let room = usize::from(inner_w);
+    let list_h = usize::from(area.height.saturating_sub(28)).clamp(3, 10);
+    // *Done*'s card is laid out for all its words from the first frame, and
+    // under the bird of every other step, so the bird lands where it was:
+    // the rows (borders included) the card has under it.
+    let usual = Simurgh::fitting(BIRD_CAP.min(area.width), area.height.saturating_sub(2) / 3)
+        .map_or(0, Simurgh::height);
+    let card_room = area.height.saturating_sub(2 + 3 + 2 + usual);
+    let lines = screen_lines(app, room, list_h, card_room, failed);
+    let need = rows_of(&lines, inner_w).saturating_add(4);
+    let show_log = (app.screen == Screen::Installing && app.details)
+        || (failed && !app.log.is_empty() && !app.hide_log);
+    let at = places(app, area, need, show_log, BIRD_CAP);
+    let home = at.bird.map(|(bird, x, y)| bird.at(x - area.x, y - area.y));
+    // The three wing beats after a finished install, where there is a bird
+    // (it never leaves its place); with none the words are there at once.
+    let flaps = finished && home.is_some();
+    let flapping = flaps && !app.anim_over();
+    let settle = if flaps {
+        app.anim.saturating_sub(app.anim_len())
     } else {
-        inner
+        1 << 20
     };
-    // A card ends below what it says; the screen around it stays night.
-    if !show_log {
-        card_area.height = card_area.height.min(need);
+    // As the install is done, its card opens out into *Done*'s.
+    let card_at = if finished && app.anim < CARD_GROW {
+        opening(app, area, at.card)
+    } else {
+        at.card
+    };
+    // The keys a line under the card, where the eye already is.
+    let end = at.log.unwrap_or(card_at);
+    let bottom = area.y + area.height.saturating_sub(1);
+    let foot = Rect {
+        y: (end.y + end.height + 1).min(bottom),
+        height: 1.min(area.height),
+        ..area
+    };
+    f.render_widget(Paragraph::new(footer(app, area.width)), foot);
+    if let Some(t) = at.thread {
+        f.render_widget(Paragraph::new(thread(app, t.width)), t);
     }
-    if rail_on {
-        let r = Rect {
-            x: outer.x,
-            y: card_area.y,
-            width: RAIL_W - 2,
-            height: inner.height.saturating_sub(card_area.y - inner.y),
-        };
-        f.render_widget(Paragraph::new(rail(app, r.height)), r);
-    }
-    let lines = faded(lines, app.fade.min(FADE_FRAMES));
-    if show_log {
-        let top_h = need.min(card_area.height.saturating_sub(6));
-        let [top, log] =
-            Layout::vertical([Constraint::Length(top_h), Constraint::Min(5)]).areas(card_area);
-        f.render_widget(
-            Paragraph::new(lines)
-                .block(card(title(app)))
-                .wrap(Wrap { trim: false }),
-            top,
-        );
+    let lines = if finished {
+        reveal(lines, settle)
+    } else {
+        let frame = app.fade.min(FADE_FRAMES);
+        typed(faded(lines, frame), app.since)
+    };
+    let block = card(title(app));
+    f.render_widget(
+        Paragraph::new(lines)
+            .block(block)
+            .wrap(Wrap { trim: false }),
+        card_at,
+    );
+    if let Some(log) = at.log {
         f.render_widget(
             Paragraph::new(log_lines(app, log)).block(card("Details")),
             log,
         );
-    } else {
-        f.render_widget(
-            Paragraph::new(lines)
-                .block(card(title(app)))
-                .wrap(Wrap { trim: false }),
-            card_area,
-        );
     }
+    // The bird, over everything else.
+    let mut c = Canvas::new(area);
+    if let Some(p) = home {
+        let (lit, breath) = gathered(app);
+        match app.screen {
+            Screen::Done if flapping => simurgh::flap(&mut c, p, app.anim, app.tick),
+            Screen::Done if ok && settle < simurgh::GLOW_FRAMES => {
+                simurgh::glow(&mut c, p, settle, app.tick);
+            }
+            Screen::Done if ok => simurgh::mark(&mut c, p, app.tick, LIGHT),
+            Screen::Done if failed => simurgh::land(&mut c, p, lit, app.anim, app.tick),
+            _ => simurgh::gather(
+                &mut c,
+                p,
+                &Gather {
+                    lit,
+                    from: gathered_on(app.came_from).min(lit),
+                    since: app.since,
+                    breath,
+                    tick: app.tick,
+                },
+            ),
+        }
+    }
+    c.paint(f.buffer_mut(), app.rgb);
     if let (Screen::Summary, Some(focus), Some(p)) = (app.screen, app.sure, &app.plan) {
-        are_you_sure(f, app, p, card_area, focus);
+        are_you_sure(f, app, p, at.card, focus);
+    }
+    if app.rgb {
+        canvas::to_rgb(f.buffer_mut());
     }
 }

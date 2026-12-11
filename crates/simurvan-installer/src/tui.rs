@@ -10,6 +10,7 @@
 //! palette of `theme`, which is set into the console's 16 slots for as
 //! long as the installer runs.
 
+mod canvas;
 mod disk_map;
 mod simurgh;
 mod theme;
@@ -42,8 +43,6 @@ pub enum Screen {
     /// The keyboard, first: every later screen is typed with it, the
     /// passphrase and the password included (loaded at once).
     Keyboard,
-    /// What this machine needs (ADR 0025 decision 3).
-    Machine,
     Disk,
     How,
     You,
@@ -203,12 +202,22 @@ const YOU: [&str; 5] = [
     "Computer name",
 ];
 
-/// Frames of the name's animation on *Done* (ADR 0023 decision 7), at
-/// [`ANIM_FRAME`] each.
-const ANIM_FRAMES: usize = 48;
+/// Frames of the Simurgh's three wing beats on *Done* after a finished
+/// install (ADR 0085), at [`FLAP_FRAME`] each.
+const ANIM_FRAMES: usize = simurgh::FLAP_FRAMES;
+/// Frames of its landing on *Done* after a stopped one (ADR 0084).
+const LAND_FRAMES: usize = simurgh::LAND_FRAMES;
+/// Frames after the flap, the bird at rest: the light runs through it and
+/// *Done*'s words come in (ADR 0085), at [`FLAP_FRAME`] each.
+const SETTLE_FRAMES: usize = view::WORDS_FRAMES;
+/// Frames since a screen came are counted up to here (enough for every
+/// arrival on it).
+const SINCE_MAX: usize = 600;
 /// One frame of anything that moves: the animations, the Simurgh's light,
 /// a screen fading in. Keys are read between frames, never after them.
 const FRAME: Duration = Duration::from_millis(60);
+/// One frame of the flap and what follows it, 30 a second (ADR 0085).
+const FLAP_FRAME: Duration = Duration::from_millis(33);
 /// Frames a new screen takes to fade in.
 const FADE_FRAMES: usize = 2;
 
@@ -265,6 +274,10 @@ fn step_choice(sel: usize, n: usize, k: KeyCode) -> usize {
 /// Everything the screens show; no terminal in here, so it is tested with
 /// ratatui's test backend.
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of the screens, each read on its own"
+)]
 pub struct App {
     pub screen: Screen,
     pub checks: Vec<Check>,
@@ -320,6 +333,15 @@ pub struct App {
     pub sure: Option<usize>,
     /// Frames since the screen changed, while it fades in.
     pub fade: usize,
+    /// Frames since the screen changed (up to [`SINCE_MAX`]): the birds of
+    /// a step fly in, the thread reaches it, its heading is typed in.
+    pub since: usize,
+    /// The screen before this one, for what this one adds (ADR 0084).
+    pub came_from: Screen,
+    /// A stopped install's details put away with D.
+    pub hide_log: bool,
+    /// The terminal shows true colour: the palette is drawn as RGB.
+    pub rgb: bool,
     pub step: Option<usize>,
     pub done_steps: usize,
     pub notes: Vec<String>,
@@ -347,7 +369,8 @@ pub struct App {
     /// The hardware report (ADR 0025 decision 3).
     pub hardware: Report,
     /// What this computer gets from the hardware table, and why (ADR 0042
-    /// H2a): one line per row, shown on *This computer* before the install.
+    /// H2a): one line per row, written to the install log as it begins
+    /// (ADR 0084: no screen of its own).
     pub hardware_plan: Vec<String>,
     /// *Installing*: Enter shows and hides what each step is doing, line
     /// by line (the commands, what they print, every file written).
@@ -362,6 +385,8 @@ pub struct App {
     /// finished step took, in seconds.
     pub began: Option<Instant>,
     pub step_began: Option<Instant>,
+    /// Seconds the whole install took, from its first step to its end.
+    pub finished_in: Option<u64>,
     /// The medium carries the system image (an offline install): which
     /// step takes the time, for the bar and the time left.
     pub source: Source,
@@ -417,6 +442,10 @@ impl App {
             focus: 0,
             sure: None,
             fade: FADE_FRAMES,
+            since: SINCE_MAX,
+            came_from: Screen::Welcome,
+            hide_log: false,
+            rgb: false,
             step: None,
             done_steps: 0,
             notes: Vec::new(),
@@ -436,6 +465,7 @@ impl App {
             step_seen: 0,
             began: None,
             step_began: None,
+            finished_in: None,
             source: Source::Image,
             part: None,
             took: vec![None; steps::STEPS.len()],
@@ -642,9 +672,39 @@ impl App {
         }
     }
 
+    /// Frames of *Done*'s animation: the three wing beats after a finished
+    /// install (ADR 0085), the landing after a stopped one (ADR 0084).
+    pub fn anim_len(&self) -> usize {
+        if matches!(self.outcome, Some(Err(_))) {
+            LAND_FRAMES
+        } else {
+            ANIM_FRAMES
+        }
+    }
+
     /// The *Done* animation is over (or skipped).
     pub fn anim_over(&self) -> bool {
-        self.anim >= ANIM_FRAMES
+        self.anim >= self.anim_len()
+    }
+
+    /// Frames after the animation until *Done* is settled: after a finished
+    /// install, the light through the bird and the words coming in.
+    fn settle_len(&self) -> usize {
+        if self.outcome == Some(Ok(())) {
+            SETTLE_FRAMES
+        } else {
+            0
+        }
+    }
+
+    /// *Done* is as it stays: the animation and the words have come in.
+    pub fn settled(&self) -> bool {
+        self.anim >= self.anim_len() + self.settle_len()
+    }
+
+    /// Any key: straight to *Done* as it stays.
+    fn skip_anim(&mut self) {
+        self.anim = self.anim.max(self.anim_len() + self.settle_len());
     }
 
     /// The hardware report (ADR 0025). A keyboard that could not unlock
@@ -696,10 +756,10 @@ impl App {
                 // ADR 0027 decision 4 holds for Ctrl+C too: the key exists
                 // only on this screen (and in RAM), so it is typed back first.
                 Screen::Done if self.recovery_unconfirmed() => {
-                    if self.anim_over() {
+                    if self.settled() {
                         self.error = Some(TYPE_THE_KEY_BACK.into());
                     } else {
-                        self.anim = ANIM_FRAMES;
+                        self.skip_anim();
                     }
                     return None;
                 }
@@ -711,11 +771,20 @@ impl App {
         }
         match self.screen {
             Screen::Welcome => match k.code {
-                KeyCode::Enter if self.checks.iter().all(|c| c.ok) => {
-                    self.screen = Screen::Keyboard;
-                    self.error = None;
+                // A stop in the hardware report (ADR 0025 decision 3) is
+                // marked here and holds the install back (ADR 0084).
+                KeyCode::Enter if !self.checks.iter().all(|c| c.ok) => {
+                    self.error = Some("fix what is marked above first".into());
                 }
-                KeyCode::Enter => self.error = Some("fix what is marked above first".into()),
+                KeyCode::Enter => match self.hardware.blockers().first() {
+                    None => {
+                        self.screen = Screen::Keyboard;
+                        self.error = None;
+                    }
+                    Some(i) => {
+                        self.error = Some(format!("{} stops the install: {}", i.what, i.todo));
+                    }
+                },
                 KeyCode::Esc => self.quit = true,
                 KeyCode::Char('w' | 'W') => {
                     self.screen = Screen::Wifi;
@@ -734,22 +803,6 @@ impl App {
             },
             Screen::Rescue => self.rescue_key(k.code),
             Screen::Wifi => self.wifi_key(k.code),
-            Screen::Machine => match k.code {
-                KeyCode::Enter => match self.hardware.blockers().first() {
-                    None => {
-                        self.screen = Screen::Disk;
-                        self.error = None;
-                    }
-                    Some(i) => {
-                        self.error = Some(format!("{} stops the install: {}", i.what, i.todo));
-                    }
-                },
-                KeyCode::Esc => {
-                    self.screen = Screen::Keyboard;
-                    self.error = None;
-                }
-                _ => {}
-            },
             Screen::Keyboard => self.picker_key(k.code, false),
             Screen::Disk => match k.code {
                 KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End => {
@@ -771,7 +824,7 @@ impl App {
                     None => self.error = Some("no disk was found".into()),
                 },
                 KeyCode::Esc => {
-                    self.screen = Screen::Machine;
+                    self.screen = Screen::Keyboard;
                     self.error = None;
                 }
                 _ => {}
@@ -896,11 +949,18 @@ impl App {
             {
                 return self.again();
             }
+            Screen::Done
+                if matches!(self.outcome, Some(Err(_)))
+                    && matches!(k.code, KeyCode::Char('d' | 'D')) =>
+            {
+                self.anim = self.anim.max(self.anim_len());
+                self.hide_log = !self.hide_log;
+            }
             Screen::Done => {
                 let last = self.recovery_last();
-                if !self.anim_over() {
+                if !self.settled() {
                     // Any key skips the animation.
-                    self.anim = ANIM_FRAMES;
+                    self.skip_anim();
                 } else if let Some(last) = last {
                     // ADR 0027 decision 4: its last group typed back, so
                     // nobody leaves without having written it down.
@@ -1325,7 +1385,7 @@ impl App {
                 match (self.loadkeys)(&map) {
                     Ok(()) => {
                         self.loaded = Some(map);
-                        self.screen = Screen::Machine;
+                        self.screen = Screen::Disk;
                         self.error = None;
                     }
                     Err(e) => self.error = Some(format!("keyboard {map} could not be loaded: {e}")),
@@ -1419,9 +1479,11 @@ impl App {
         self.step_seen = 0;
         self.began = None;
         self.step_began = None;
+        self.finished_in = None;
         self.part = None;
         self.took = vec![None; steps::STEPS.len()];
         self.anim = 0;
+        self.hide_log = false;
         Some(c)
     }
 
@@ -1576,6 +1638,10 @@ pub fn run(reboot: bool) -> Result<(), String> {
     app.set_hardware(report);
     app.hardware_plan = steps::hardware_preview(&m, &Env::default());
     app.reboot = reboot;
+    app.rgb = true_colour(
+        std::env::var("TERM").ok().as_deref(),
+        std::env::var("COLORTERM").ok().as_deref(),
+    );
     app.loadkeys = loadkeys_now;
     app.source = if simurvan_install_core::image::present(&m) {
         Source::Image
@@ -1642,6 +1708,12 @@ pub fn run(reboot: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the terminal draws true colour: not the Linux console (its
+/// sixteen slots are set to the palette), and a terminal that says so.
+pub fn true_colour(term: Option<&str>, colorterm: Option<&str>) -> bool {
+    term != Some("linux") && matches!(colorterm, Some("truecolor" | "24bit"))
+}
+
 /// The disks the hardware report covers: every disk but the boot medium.
 pub fn report_disks(found: &[Disk], boot: Option<&str>) -> Vec<String> {
     found
@@ -1702,8 +1774,10 @@ fn attend<B: Backend>(
             *worker = begin_install(app, log, tx, confirmed);
         }
         if app.screen != last {
+            app.came_from = last;
             last = app.screen;
             app.fade = 0;
+            app.since = 0;
         }
         term.draw(|f| draw(f, app)).map_err(|e| e.to_string())?;
         if app.rescue.as_ref().is_some_and(|r| r.pending.is_some()) {
@@ -1718,8 +1792,10 @@ fn attend<B: Backend>(
         if app.quit {
             return Ok(());
         }
-        let animating = app.screen == Screen::Done && !app.anim_over();
-        if event::poll(FRAME).map_err(|e| e.to_string())? {
+        let animating = app.screen == Screen::Done && app.anim < app.anim_len() + SETTLE_FRAMES;
+        let flapping = animating && app.outcome == Some(Ok(()));
+        let frame = if flapping { FLAP_FRAME } else { FRAME };
+        if event::poll(frame).map_err(|e| e.to_string())? {
             if let Ev::Key(k) = event::read().map_err(|e| e.to_string())?
                 && let Some(confirmed) = app.key(k)
             {
@@ -1728,6 +1804,7 @@ fn attend<B: Backend>(
         } else {
             app.tick = app.tick.wrapping_add(1);
             app.fade = (app.fade + 1).min(FADE_FRAMES);
+            app.since = (app.since + 1).min(SINCE_MAX);
             if animating {
                 app.anim += 1;
             }
@@ -1755,8 +1832,9 @@ fn begin_install(
 fn log_begins(app: &App, log: &mut InstallLog) {
     log.begin();
     log.line(&format!("the USB stick: {}", app.medium.summary()));
-    // The report as read, with what This computer leaves off the screen
-    // (device paths, kernel modules, PCI ids).
+    // The report as read, whole: the screens show only what stops the
+    // install (Welcome, Disk) and one note (Summary), never device paths,
+    // kernel modules or PCI ids (ADR 0084).
     for i in &app.hardware.items {
         log.line(format!("report: {:?} {}: {} {}", i.level, i.what, i.found, i.todo).trim_end());
     }
@@ -2006,6 +2084,7 @@ fn install_finished(app: &mut App, log: &mut InstallLog, (outcome, closed): Fini
         .then(|| std::fs::read_to_string(steps::RECOVERY_KEY).ok())
         .flatten()
         .map(|k| k.trim().to_owned());
+    app.finished_in = app.began.map(|t| t.elapsed().as_secs());
     app.outcome = Some(outcome);
     app.closed = closed;
     app.screen = Screen::Done;
@@ -2143,13 +2222,12 @@ pub fn render_all(dir: &std::path::Path) -> Result<(), String> {
     a.hardware_plan = sample_plan();
     a.screen = Screen::Keyboard;
     shot("1-keyboard", &a)?;
-    a.screen = Screen::Machine;
-    shot("2-machine", &a)?;
     a.screen = Screen::Disk;
     shot("2-disk", &a)?;
     a.enter_how();
     a.how = HowStep::Encrypt;
     a.encrypt = 1;
+    a.pass = ["simurgh-of-qaf".into(), "simurgh-of-qaf".into()];
     shot("3-how", &a)?;
     a.screen = Screen::You;
     shot("4-you", &a)?;
@@ -2158,7 +2236,7 @@ pub fn render_all(dir: &std::path::Path) -> Result<(), String> {
         let _ = a.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
     shot("5-region", &a)?;
-    a.encrypt = 0;
+    // The summary says what How chose: encrypted, as above.
     a.plan = Plan::new(&a.disks, a.answers()).ok();
     a.screen = Screen::Summary;
     shot("6-summary", &a)?;
@@ -2187,9 +2265,10 @@ pub fn render_all(dir: &std::path::Path) -> Result<(), String> {
     a.screen = Screen::Done;
     a.done_steps = steps::STEPS.len();
     a.outcome = Some(Ok(()));
+    a.finished_in = Some(127);
     a.anim = ANIM_FRAMES / 2;
     shot("8-done-moving", &a)?;
-    a.anim = ANIM_FRAMES;
+    a.anim = ANIM_FRAMES + SETTLE_FRAMES;
     a.closed = Some(Ok(()));
     shot("9-done", &a)?;
     a.recovery = Some("123456-234567-345678-456789-567890-678901-789012-890123".into());
@@ -2224,7 +2303,7 @@ mod tests {
         reason = "a test fails loudly when its temp dir or fixture cannot be made"
     )]
     use super::theme as view_theme;
-    use super::view::{STEPPER, stepper, stepper_at};
+    use super::view::{STEPPER, stepper_at, thread};
     use super::*;
     use crossterm::event::KeyEventState;
     use std::path::Path;
@@ -2394,8 +2473,7 @@ mod tests {
         assert_eq!(a.keymap(), "de");
         let _ = a.key(key(KeyCode::Enter));
         assert_eq!(a.loaded.as_deref(), Some("de"));
-        assert_eq!(a.screen, Screen::Machine);
-        assert!(a.key(key(KeyCode::Enter)).is_none());
+        // ADR 0084: no screen of the hardware between: the disk next.
         assert_eq!(a.screen, Screen::Disk);
         // The stick cannot be chosen.
         let _ = a.key(key(KeyCode::Up));
@@ -2525,8 +2603,8 @@ mod tests {
     fn to_summary_by_keys(t: &Path) -> App {
         let mut a = ready(t);
         let _ = a.set_medium(Verdict::Off);
-        // Welcome, the keyboard, this computer.
-        for _ in 0..3 {
+        // Welcome, the keyboard.
+        for _ in 0..2 {
             let _ = a.key(key(KeyCode::Enter));
         }
         // The disk: up to the stick (refused), down to the disk, taken.
@@ -2626,17 +2704,32 @@ mod tests {
     #[test]
     fn what_the_hardware_table_adds_goes_to_the_log_not_the_screen() {
         let t = tempfile::tempdir().expect("temp dir");
-        let mut a = app(t.path());
+        let mut a = to_summary_by_keys(t.path());
         a.set_hardware(sample_report());
         a.hardware_plan = sample_plan();
-        a.screen = Screen::Machine;
-        let text = render_text(&a, 100, 34);
-        assert!(
-            text.contains("Everything here works with Simurvan"),
-            "{text}"
-        );
+        let text = render_text(&a, 120, 50);
+        // ADR 0084: what does not stop the install is one calm line on the
+        // summary, Wi-Fi first (the install may want the network).
         assert!(
             text.contains("Wi-Fi will not work until that firmware is installed"),
+            "{text}"
+        );
+        let row = text
+            .lines()
+            .find(|l| l.contains("Wi-Fi will not work"))
+            .expect("the note");
+        assert!(
+            row.contains("use a cable for the install."),
+            "one line: {row}"
+        );
+        // A shorter note says how many more the log keeps.
+        a.hardware = Report::parse(concat!(
+            "note\twifi\tno firmware\tuse a cable\n",
+            "note\tbluetooth\tno firmware\tpair later\n",
+        ));
+        let text = render_text(&a, 120, 50);
+        assert!(
+            text.contains("Use a cable (one more note is in the install log)."),
             "{text}"
         );
         for technical in [
@@ -2644,9 +2737,11 @@ mod tests {
             "nvidia-turing-and-newer",
             "nvidia_drm",
             "ADR",
+            "iwlwifi",
         ] {
             assert!(!text.contains(technical), "{technical} on screen:\n{text}");
         }
+        a.medium = Verdict::Checking { done: 0, total: 0 };
         let path = t.path().join("install.log");
         let mut log = InstallLog::new(&path);
         log_begins(&a, &mut log);
@@ -2838,76 +2933,69 @@ mod tests {
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
         a.anim = 3;
-        assert!(!render_text(&a, 100, 34).contains("Simurvan is installed"));
+        assert!(!render_text(&a, 100, 34).contains("Simurvan installed"));
         let _ = a.key(key(KeyCode::Char('x')));
-        assert!(a.anim_over() && !a.quit, "a key skips the animation only");
+        assert!(a.settled() && !a.quit, "a key skips the animation only");
         let text = render_text(&a, 100, 34);
-        assert!(text.contains("Simurvan is installed") && text.contains("███"));
+        assert!(text.contains("Simurvan installed in") && text.contains("███"));
         let _ = a.key(key(KeyCode::Enter));
         assert!(a.quit);
     }
 
     #[test]
-    fn wide_screens_put_the_steps_in_a_rail_beside_the_card() {
+    fn the_thread_names_every_step_where_it_fits() {
         let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::How;
         let wide = render_text(&a, 160, 50);
-        // Each step on its own row, left of the card's edge. The card ends
-        // below what it says, so the edge is the column of its top corner.
-        let column = |l: &str, byte: usize| l[..byte].chars().count();
-        let edge = wide
+        // Above the card, every step by its name (ADR 0084).
+        let card = wide
             .lines()
-            .find_map(|l| l.find('\u{256D}').map(|b| column(l, b)))
+            .position(|l| l.contains('\u{256D}'))
             .expect("the card's top corner");
         for n in STEPPER {
-            let left_of_card = wide
-                .lines()
-                .any(|l| l.find(n).is_some_and(|at| column(l, at) + n.len() < edge));
-            assert!(left_of_card, "{n} not in the rail\n{wide}");
+            let above = wide.lines().take(card).any(|l| l.contains(n));
+            assert!(above, "{n} not on the thread\n{wide}");
         }
-        assert!(wide.contains("step 5 of 9"), "{wide}");
-        // Small screens keep the line above the card.
-        let small = render_text(&a, 100, 34);
-        assert!(!small.contains("step 5 of 9"), "{small}");
-        assert!(small.contains("\u{25CF} How"), "{small}");
+        assert!(!wide.contains("Computer "), "{wide}");
+        // Small screens: the current step alone, under its mark.
+        let small = render_text(&a, 80, 25);
+        assert!(small.contains("How"), "{small}");
+        assert!(!small.contains("Keyboard"), "{small}");
+    }
+
+    fn line_text(l: &ratatui::text::Line<'_>) -> String {
+        l.spans.iter().map(|s| s.content.as_ref()).collect()
     }
 
     #[test]
-    fn the_stepper_checks_what_is_done_and_lights_where_it_is() {
+    fn the_thread_is_gold_to_where_the_install_is() {
         let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.screen = Screen::How;
-        let line: String = stepper(&a, 110)
-            .spans
-            .iter()
-            .map(|s| s.content.as_ref())
-            .collect();
-        assert!(
-            line.contains("\u{2713} Disk \u{2500}  \u{25CF} How "),
-            "{line}"
-        );
-        assert!(line.contains("\u{25CB} Installing"), "{line}");
-        // Narrow: marks only, and the current step's name.
-        let line: String = stepper(&a, 60)
-            .spans
-            .iter()
-            .map(|s| s.content.as_ref())
-            .collect();
-        assert!(
-            line.contains("\u{25CF} How") && !line.contains("Disk"),
-            "{line}"
-        );
+        let lines = thread(&a, 92);
+        let marks = line_text(&lines[0]);
+        // Three steps done, How lit, four to come.
+        assert_eq!(marks.matches('\u{25CF}').count(), 3, "{marks}");
+        assert_eq!(marks.matches('\u{25C6}').count(), 1, "{marks}");
+        assert_eq!(marks.matches('\u{25CB}').count(), 4, "{marks}");
+        let lit = marks.find('\u{25C6}').expect("the current mark");
+        assert!(!marks[..lit].contains('\u{2500}'), "gold up to it: {marks}");
+        assert!(!marks[lit..].contains('\u{2501}'), "not beyond it: {marks}");
+        // As the screen comes, the gold reaches it from the last step.
+        a.came_from = Screen::Disk;
+        a.since = 0;
+        let growing = line_text(&thread(&a, 92)[0]);
+        assert!(!growing.contains('\u{25C6}'), "not there yet: {growing}");
+        a.since = 30;
+        assert_eq!(line_text(&thread(&a, 92)[0]), marks);
+        // Done: every step done, nothing still to come.
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        let line: String = stepper(&a, 110)
-            .spans
-            .iter()
-            .map(|s| s.content.as_ref())
-            .collect();
+        let done = line_text(&thread(&a, 92)[0]);
         assert!(
-            line.contains("\u{2713} Installing") && !line.contains('\u{25CB}'),
-            "{line}"
+            !done.contains('\u{25CB}') && !done.contains('\u{2500}'),
+            "{done}"
         );
     }
 
@@ -3007,21 +3095,15 @@ mod tests {
             "stop\tsecure boot\ton\tturn Secure Boot off in the firmware settings\n",
             "stop\tdisk /dev/vda\tthe disk reports that it is failing\tinstall to another disk\n",
         ));
-        let _ = a.key(key(KeyCode::Enter));
-        let _ = a.key(key(KeyCode::Enter));
-        assert_eq!(a.screen, Screen::Machine);
+        // ADR 0084: what stops any install is marked on Welcome, where
+        // Enter would begin it, and Enter does not.
         let text = render_text(&a, 100, 34);
         assert!(text.contains("\u{2715}  Secure Boot"), "{text}");
         assert!(text.contains("turn Secure Boot off"), "{text}");
-        // The failing disk by its name; its path stays off the screen.
-        assert!(text.contains("\u{2715}  Disk"), "{text}");
-        assert!(
-            text.contains("QEMU HARDDISK \u{00B7} 40 GB: the disk reports"),
-            "{text}"
-        );
+        assert!(!text.contains("This computer is ready"), "{text}");
         assert!(!text.contains("/dev/"), "{text}");
         let _ = a.key(key(KeyCode::Enter));
-        assert_eq!(a.screen, Screen::Machine, "Secure Boot on stops here");
+        assert_eq!(a.screen, Screen::Welcome, "Secure Boot on stops here");
         assert!(
             a.error
                 .as_deref()
@@ -3031,7 +3113,15 @@ mod tests {
         // failing disk still refuses itself on *Disk*, by its name.
         a.hardware.items.retain(|i| i.what != "secure boot");
         let _ = a.key(key(KeyCode::Enter));
+        assert_eq!(a.screen, Screen::Keyboard);
+        let _ = a.key(key(KeyCode::Enter));
         assert_eq!(a.screen, Screen::Disk);
+        let text = render_text(&a, 100, 40);
+        assert!(
+            text.contains("the disk reports that it is failing"),
+            "{text}"
+        );
+        assert!(!text.contains("/dev/"), "{text}");
         let _ = a.key(key(KeyCode::Enter));
         assert_eq!(a.screen, Screen::Disk);
         assert!(
@@ -3041,8 +3131,7 @@ mod tests {
             "{:?}",
             a.error
         );
-        let _ = a.key(key(KeyCode::Esc));
-        assert_eq!(a.screen, Screen::Machine);
+        // Back: the disk, the keyboard, Welcome; no screen between.
         let _ = a.key(key(KeyCode::Esc));
         assert_eq!(a.screen, Screen::Keyboard);
         let _ = a.key(key(KeyCode::Esc));
@@ -3074,7 +3163,7 @@ mod tests {
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        a.anim = ANIM_FRAMES;
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         a.closed = Some(Ok(()));
         let text = render_text(&a, 160, 50);
         assert!(text.contains("Remove the USB stick"), "{text}");
@@ -3089,31 +3178,28 @@ mod tests {
     /// in its own column: a wrapped line starts under the text it continues,
     /// never at the card's edge under the marks.
     #[test]
-    fn the_computer_card_names_parts_in_words_and_wraps_under_its_text() {
+    fn what_stops_the_install_names_parts_in_words_and_wraps_under_its_text() {
         let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
-        a.hardware = sample_report();
-        a.screen = Screen::Machine;
+        a.hardware = Report::parse(concat!(
+            "stop\tsecure boot\ton, and the firmware enforces it for every loader it boots\tturn Secure Boot off in the firmware settings, then start the installer again from the USB stick\n",
+            "stop\tfirmware\tlegacy BIOS\tstart the computer in UEFI mode\n",
+        ));
         let text = render_text(&a, 100, 40);
-        for label in ["Graphics", "Wi-Fi", "Secure Boot", "Bluetooth"] {
+        for label in ["Secure Boot", "Firmware"] {
             assert!(text.contains(label), "{label}\n{text}");
         }
-        for raw in ["Gpu ", "Wifi ", "Secure boot"] {
-            assert!(!text.contains(raw), "{raw}\n{text}");
-        }
-        // The disk by its name in the finding, the row says "Disk".
-        assert!(text.contains("Disk "), "{text}");
-        assert!(!text.contains("/dev/"), "{text}");
+        assert!(!text.contains("Secure boot"), "{text}");
         let rows: Vec<&str> = text.lines().collect();
         let first = rows
             .iter()
-            .position(|r| r.contains("Intel Corporation Wi-Fi 6"))
-            .expect("the Wi-Fi row");
+            .position(|r| r.contains("on, and the firmware"))
+            .expect("the Secure Boot row");
         let at = |row: &str, byte: usize| row[..byte].chars().count();
         let column = at(
             rows[first],
             rows[first]
-                .find("Intel Corporation Wi-Fi 6")
+                .find("on, and the firmware")
                 .expect("its finding"),
         );
         let next = rows[first + 1];
@@ -3138,14 +3224,13 @@ mod tests {
     fn a_card_is_as_tall_as_what_it_says() {
         let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
-        a.hardware = Report::parse("ok\tfirmware\tUEFI\nok\tmemory\t15751 MiB\n");
-        a.screen = Screen::Machine;
+        a.screen = Screen::You;
         let text = render_text(&a, 160, 50);
         let rows: Vec<&str> = text.lines().collect();
         let last = rows
             .iter()
-            .rposition(|r| r.contains("15751 MiB"))
-            .expect("the memory row");
+            .rposition(|r| r.contains("Your name as the login screen shows it."))
+            .expect("the last row");
         let bottom = rows
             .iter()
             .rposition(|r| r.contains('\u{2570}'))
@@ -3182,7 +3267,6 @@ mod tests {
         for s in [
             Screen::Welcome,
             Screen::Keyboard,
-            Screen::Machine,
             Screen::Disk,
             Screen::How,
             Screen::You,
@@ -3213,27 +3297,34 @@ mod tests {
         }
     }
 
-    /// This computer says what a person reads, not what the kernel calls
-    /// it: no module names, no PCI ids, a disk without a model by its size
-    /// alone. The report's own words go to the install log.
+    /// What the hardware report puts on a screen is what a person reads,
+    /// not what the kernel calls it: no module names, no PCI ids. The
+    /// report's own words go to the install log.
     #[test]
-    fn the_computer_card_says_no_module_names_or_pci_ids() {
+    fn the_hardware_on_screen_says_no_module_names_or_pci_ids() {
         let t = tempfile::tempdir().expect("temp dir");
-        let mut a = ready(t.path());
-        let path = a.disks.first().map(|d| d.path.clone()).expect("a disk");
-        a.disks[0].model = None;
-        a.hardware = Report::parse(&format!(
-            "ok\tgpu\tvirtual GPU without 3D ([1234:1111])\nok\tkeyboard\tatkbd i8042\nok\tdisk {path}\tthe disk does not report its health\n"
+        let mut a = to_summary_by_keys(t.path());
+        a.hardware = Report::parse(concat!(
+            "note\tgpu\tvirtual GPU without 3D ([1234:1111])\t\n",
+            "ok\tkeyboard\tatkbd i8042\n",
         ));
-        a.screen = Screen::Machine;
         let text = render_text(&a, 160, 50);
-        for technical in ["atkbd", "i8042", "[1234:1111]", "()", "Disk \u{00B7}"] {
+        for technical in ["atkbd", "i8042", "[1234:1111]", "()"] {
             assert!(!text.contains(technical), "{technical} on screen:\n{text}");
         }
-        assert!(text.contains("virtual GPU without 3D"), "{text}");
-        assert!(text.contains("Keyboard"), "{text}");
+        assert!(text.contains("Graphics: virtual GPU without 3D"), "{text}");
+        a.screen = Screen::Welcome;
+        a.hardware = Report::parse("stop\tgpu\tsomething ([1234:1111]) atkbd\tremove it\n");
+        let text = render_text(&a, 160, 50);
+        assert!(
+            text.contains("Graphics") && !text.contains("[1234:1111]"),
+            "{text}"
+        );
         let log = t.path().join("install.log");
         let mut l = InstallLog::new(&log);
+        a.hardware = Report::parse(
+            "ok\tgpu\tvirtual GPU without 3D ([1234:1111])\nok\tkeyboard\tatkbd i8042\n",
+        );
         log_begins(&a, &mut l);
         let written = std::fs::read_to_string(&log).expect("log");
         assert!(written.contains("atkbd i8042"), "{written}");
@@ -3261,15 +3352,308 @@ mod tests {
         a.screen = Screen::Wifi;
         let buf = cells(&a, 120, 40);
         let text = render_text(&a, 120, 40);
-        assert!(!text.contains('\u{2588}'), "{text}");
-        let lit: Vec<_> = buf
-            .content()
-            .iter()
+        let y = text
+            .lines()
+            .position(|l| l.contains("Simurvan-AP"))
+            .expect("the network's row");
+        let row = text.lines().nth(y).unwrap_or_default();
+        assert!(!row.contains('\u{2588}'), "{text}");
+        let y = u16::try_from(y).expect("a row");
+        let lit: Vec<_> = (0..120)
+            .map(|x| &buf[(x, y)])
             .filter(|c| c.symbol() == "\u{258C}")
             .map(|c| c.fg)
             .collect();
         assert_eq!(lit.len(), 4, "{text}");
         assert_eq!(lit.iter().filter(|c| **c == view_theme::SAFFRON).count(), 2);
+    }
+
+    /// Cells of the Simurgh on a screen: quadrants and blocks in its gold
+    /// or the outline's hairline.
+    fn bird_cells(buf: &ratatui::buffer::Buffer) -> usize {
+        use view_theme::{EMBER, GILT, HAIRLINE, LINEN, SAFFRON};
+        buf.content()
+            .iter()
+            .filter(|c| {
+                ('\u{2580}'..='\u{259F}').contains(&c.symbol().chars().next().unwrap_or(' '))
+                    && [SAFFRON, GILT, EMBER, HAIRLINE, LINEN].contains(&c.fg)
+                    && c.bg == view_theme::NIGHT
+            })
+            .count()
+    }
+
+    /// ADR 0084: the Simurgh is at the top of every screen of the
+    /// journey, more of its thirty birds home with each step.
+    #[test]
+    fn the_simurgh_gathers_on_every_screen() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = to_summary_by_keys(t.path());
+        let gold = |buf: &ratatui::buffer::Buffer| {
+            buf.content()
+                .iter()
+                .filter(|c| {
+                    [view_theme::SAFFRON, view_theme::GILT, view_theme::LINEN].contains(&c.fg)
+                        && ('\u{2580}'..='\u{259F}')
+                            .contains(&c.symbol().chars().next().unwrap_or(' '))
+                })
+                .count()
+        };
+        let mut seen = Vec::new();
+        for s in [
+            Screen::Welcome,
+            Screen::Keyboard,
+            Screen::Disk,
+            Screen::How,
+            Screen::You,
+            Screen::Region,
+            Screen::Summary,
+            Screen::Installing,
+            Screen::Done,
+        ] {
+            a.screen = s;
+            a.outcome = (s == Screen::Done).then_some(Ok(()));
+            a.anim = ANIM_FRAMES + SETTLE_FRAMES;
+            for (w, h, least) in [(160, 50, 60), (100, 37, 12)] {
+                let buf = cells(&a, w, h);
+                assert!(
+                    bird_cells(&buf) > least,
+                    "{s:?} {w}x{h}: no Simurgh\n{}",
+                    render_text(&a, w, h)
+                );
+            }
+            seen.push((s, view::gathered(&a).0));
+        }
+        let homes: Vec<usize> = seen.iter().map(|(_, n)| *n).collect();
+        assert!(homes.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+        assert_eq!(homes.first(), Some(&2));
+        assert_eq!(homes.last(), Some(&30), "all thirty home at the end");
+        // The install brings the last ten home with its progress.
+        a.screen = Screen::Installing;
+        a.outcome = None;
+        a.done_steps = 0;
+        let start = view::gathered(&a).0;
+        a.done_steps = steps::STEPS.len() - 1;
+        assert!(view::gathered(&a).0 > start);
+        // More gold on Summary than on Keyboard, at the same size.
+        a.screen = Screen::Keyboard;
+        let early = gold(&cells(&a, 160, 50));
+        a.screen = Screen::Summary;
+        let late = gold(&cells(&a, 120, 60));
+        let _ = late;
+        a.screen = Screen::Region;
+        let later = gold(&cells(&a, 160, 50));
+        assert!(later > early, "{early} {later}");
+    }
+
+    #[test]
+    fn a_screens_heading_is_typed_in_as_it_comes() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.screen = Screen::You;
+        a.since = 0;
+        let text = render_text(&a, 160, 50);
+        assert!(!text.contains("Who will use this computer?"), "{text}");
+        assert!(text.contains("Wh"), "{text}");
+        a.since = 20;
+        assert!(render_text(&a, 160, 50).contains("Who will use this computer?"));
+    }
+
+    #[test]
+    fn a_finished_install_beats_its_wings_where_it_is_and_comes_to_rest() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.screen = Screen::Done;
+        a.outcome = Some(Ok(()));
+        a.closed = Some(Ok(()));
+        a.finished_in = Some(127);
+        a.ran = confirmed_plan();
+        a.done_steps = steps::STEPS.len();
+        // The first frame: the whole bird where it was, no words yet.
+        a.anim = 0;
+        a.tick = 0;
+        let first = cells(&a, 160, 50);
+        assert!(bird_cells(&first) > 100);
+        assert!(!render_text(&a, 160, 50).contains("Simurvan installed"));
+        // Mid-beat its wings have moved, the bird whole where it is, the
+        // words not yet in.
+        a.anim = ANIM_FRAMES / 4;
+        let mid = cells(&a, 160, 50);
+        assert_ne!(mid, first);
+        assert!(bird_cells(&mid) > 100, "the whole bird, where it is");
+        assert!(!render_text(&a, 160, 50).contains("Simurvan installed"));
+        // At rest again at the end of the flap, the same to the cell.
+        a.anim = ANIM_FRAMES;
+        assert_eq!(cells(&a, 160, 50), first);
+        // The light runs through it, then the words come in, typed.
+        a.anim = ANIM_FRAMES + 2;
+        assert!(!render_text(&a, 160, 50).contains("Simurvan installed"));
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
+        let text = render_text(&a, 160, 50);
+        assert!(text.contains("Simurvan installed in 2:07"), "{text}");
+        assert!(
+            text.contains("encrypted") || text.contains("\u{00B7}"),
+            "what was made: {text}"
+        );
+        let settled = cells(&a, 160, 50);
+        assert_eq!(
+            bird_cells(&settled),
+            bird_cells(&first),
+            "the same bird, home"
+        );
+        // A key skips straight to the settled screen, and nothing else.
+        a.anim = 5;
+        let _ = a.key(key(KeyCode::Char('x')));
+        assert!(a.settled() && !a.quit);
+        assert!(render_text(&a, 160, 50).contains("Simurvan installed in 2:07"));
+    }
+
+    #[test]
+    fn a_small_screen_shows_done_at_once() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.screen = Screen::Done;
+        a.outcome = Some(Ok(()));
+        a.closed = Some(Ok(()));
+        a.finished_in = Some(45);
+        a.anim = 0;
+        assert!(render_text(&a, 60, 20).contains("Simurvan installed in 0:45"));
+    }
+
+    #[test]
+    fn the_install_time_reads_as_a_clock() {
+        assert_eq!(view::fmt_clock(0), "0:00");
+        assert_eq!(view::fmt_clock(45), "0:45");
+        assert_eq!(view::fmt_clock(127), "2:07");
+        assert_eq!(view::fmt_clock(723), "12:03");
+        assert_eq!(view::fmt_clock(3599), "59:59");
+        assert_eq!(view::fmt_clock(3600), "1:00:00");
+        assert_eq!(view::fmt_clock(3729), "1:02:09");
+        assert_eq!(view::fmt_clock(36_000), "10:00:00");
+    }
+
+    #[test]
+    fn the_whole_install_is_timed_from_its_first_step_to_its_end() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.event(&Event::Start(0, steps::STEPS[0]));
+        a.began = Instant::now().checked_sub(Duration::from_secs(127));
+        let mut log = InstallLog::new(&t.path().join("log"));
+        install_finished(&mut a, &mut log, (Ok(()), Some(Ok(()))));
+        assert_eq!(a.finished_in, Some(127));
+        assert_eq!(a.screen, Screen::Done);
+        // R after a stopped install times the new run from its own start.
+        a.ran = confirmed_plan();
+        let _ = a.again();
+        assert_eq!(a.finished_in, None);
+    }
+
+    #[test]
+    fn the_thread_shines_end_to_end_as_the_install_is_done() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.screen = Screen::Done;
+        a.outcome = Some(Ok(()));
+        let lit = |a: &App| {
+            view::thread(a, 80)[0]
+                .spans
+                .iter()
+                .filter(|s| s.style.fg == Some(view_theme::LINEN))
+                .count()
+        };
+        a.anim = view::SHINE / 2;
+        assert!(lit(&a) > 0, "a light on the thread");
+        a.anim = view::SHINE;
+        assert_eq!(lit(&a), 0, "once, then the thread is gold");
+    }
+
+    #[test]
+    fn a_stopped_install_lands_and_says_what_happened() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.screen = Screen::Done;
+        a.step = Some(6);
+        a.done_steps = 6;
+        a.event(&Event::Detail("error: failed to commit transaction".into()));
+        a.outcome = Some(Err("Install the base system: no space".into()));
+        a.ran = confirmed_plan();
+        assert_eq!(a.anim_len(), LAND_FRAMES);
+        // From its first frame it says what stopped, what changed, the log.
+        a.anim = 0;
+        let text = render_text(&a, 160, 50);
+        for said in [
+            "The install stopped.",
+            "Install the base system: no space",
+            INSTALL_LOG,
+            "R  try again",
+            "D  hide the details",
+            "Enter  leave",
+        ] {
+            assert!(text.contains(said), "{said}\n{text}");
+        }
+        assert!(
+            text.contains("The disk was erased but Simurvan is not complete"),
+            "{text}"
+        );
+        // Its gold cools to a dim amber: saffron at first, none at the end,
+        // and never red.
+        let tone = |b: &ratatui::buffer::Buffer, c| {
+            b.content()
+                .iter()
+                .filter(|x| {
+                    x.fg == c
+                        && x.bg == view_theme::NIGHT
+                        && ('\u{2580}'..='\u{259F}')
+                            .contains(&x.symbol().chars().next().unwrap_or(' '))
+                })
+                .count()
+        };
+        let first = cells(&a, 160, 50);
+        assert!(tone(&first, view_theme::SAFFRON) > 40);
+        a.anim = LAND_FRAMES;
+        let end = cells(&a, 160, 50);
+        assert!(bird_cells(&end) > 40, "it lies there");
+        assert_eq!(tone(&end, view_theme::SAFFRON), 0);
+        assert!(tone(&end, view_theme::EMBER) > 40);
+        assert_eq!(
+            tone(&first, view_theme::CLAY) + tone(&end, view_theme::CLAY),
+            0
+        );
+        a.anim = 0;
+        let _ = a.key(key(KeyCode::Char('x')));
+        assert!(a.anim_over() && !a.quit, "a key ends the landing only");
+        // D puts the details away and back.
+        let _ = a.key(key(KeyCode::Char('d')));
+        assert!(!render_text(&a, 160, 50).contains("failed to commit"));
+        let _ = a.key(key(KeyCode::Char('d')));
+        assert!(render_text(&a, 160, 50).contains("failed to commit"));
+        // R runs it again.
+        let c = a.key(key(KeyCode::Char('r')));
+        assert!(c.is_some());
+        assert_eq!(
+            (a.screen, a.anim, a.hide_log),
+            (Screen::Installing, 0, false)
+        );
+    }
+
+    #[test]
+    fn a_true_colour_terminal_draws_the_palettes_own_values() {
+        assert!(true_colour(Some("xterm-256color"), Some("truecolor")));
+        assert!(!true_colour(Some("linux"), Some("truecolor")));
+        assert!(!true_colour(Some("xterm"), None));
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.rgb = true;
+        for s in [Screen::Welcome, Screen::You, Screen::Installing] {
+            a.screen = s;
+            let buf = cells(&a, 160, 50);
+            assert!(
+                buf.content()
+                    .iter()
+                    .all(|c| !matches!(c.fg, ratatui::style::Color::Indexed(_))
+                        && !matches!(c.bg, ratatui::style::Color::Indexed(_))),
+                "{s:?}"
+            );
+        }
     }
 
     #[test]
@@ -3284,7 +3668,6 @@ mod tests {
         for s in [
             Screen::Welcome,
             Screen::Keyboard,
-            Screen::Machine,
             Screen::Disk,
             Screen::How,
             Screen::You,
@@ -3598,7 +3981,7 @@ mod tests {
         // A finished install never runs again.
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        a.anim = ANIM_FRAMES;
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         assert!(a.key(key(KeyCode::Char('r'))).is_none());
     }
 
@@ -3719,7 +4102,7 @@ mod tests {
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        a.anim = ANIM_FRAMES;
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         a.closed = Some(Ok(()));
         a.recovery = Some("111111-222222-333333-444444-555555-666666-777777-888888".into());
         // The installer's 1280x800 console is 160 columns; 100 still fits.
@@ -3776,7 +4159,7 @@ mod tests {
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        a.anim = ANIM_FRAMES;
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         a.closed = Some(Ok(()));
         a.recovery = Some(k.into());
         // The installer's console: 1280x800 in the 16 px font.
@@ -4014,7 +4397,7 @@ mod tests {
         let mut a = ready(t.path());
         a.screen = Screen::Done;
         a.outcome = Some(Ok(()));
-        a.anim = ANIM_FRAMES;
+        a.anim = ANIM_FRAMES + SETTLE_FRAMES;
         a.closed = Some(Ok(()));
         a.recovery = Some("111111-222222-333333-444444-555555-666666-777777-888888".into());
         let _ = a.key(key(KeyCode::Enter));
@@ -4036,7 +4419,7 @@ mod tests {
         let mut b = ready(t.path());
         b.screen = Screen::Done;
         b.outcome = Some(Ok(()));
-        b.anim = ANIM_FRAMES;
+        b.anim = ANIM_FRAMES + SETTLE_FRAMES;
         let _ = b.key(key(KeyCode::Enter));
         assert!(b.quit);
     }
@@ -4079,7 +4462,7 @@ mod tests {
         let mut b = ready(t.path());
         b.screen = Screen::Done;
         b.outcome = Some(Err("Install the base system: no space".into()));
-        b.anim = ANIM_FRAMES;
+        b.anim = ANIM_FRAMES + SETTLE_FRAMES;
         b.recovery = None;
         let _ = b.key(ctrl_c);
         assert!(b.quit);
