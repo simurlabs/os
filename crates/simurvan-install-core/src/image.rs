@@ -295,6 +295,11 @@ pub fn excludes(list: &[Shared]) -> String {
 pub struct Found<'a, E: Exec> {
     medium: medium::Mounted<'a, E>,
     pub shared: Vec<Shared>,
+    /// The block image ([`crate::block_image::BLOCK`], ADR 0088) when the
+    /// medium carries it, with the SHA-256 the signed manifest gives it
+    /// (`None`: not covered, never written). Not hashed here: step 7
+    /// reads it whole before it writes it, and only when it writes it.
+    pub block: Option<(PathBuf, Option<[u8; 32]>)>,
 }
 
 impl<E: Exec> std::fmt::Debug for Found<'_, E> {
@@ -302,6 +307,7 @@ impl<E: Exec> std::fmt::Debug for Found<'_, E> {
         f.debug_struct("Found")
             .field("dir", &self.dir())
             .field("shared", &self.shared.len())
+            .field("block", &self.block.as_ref().map(|(p, _)| p))
             .finish_non_exhaustive()
     }
 }
@@ -352,6 +358,15 @@ pub fn on_medium<E: Exec>(m: &Machine<E>) -> OnMedium {
     }
 }
 
+/// Whether this medium carries the block image (ADR 0088), no check yet:
+/// step 4 then leaves the root partition to step 7, which writes it.
+pub fn block_present<E: Exec>(m: &Machine<E>) -> bool {
+    medium::mount(m).is_ok_and(|md| {
+        let d = md.root().join(DIR);
+        d.join(ROOT_TAR).is_file() && d.join(crate::block_image::BLOCK).is_file()
+    })
+}
+
 /// Whether this medium carries an image at all (no check yet).
 pub fn present<E: Exec>(m: &Machine<E>) -> bool {
     on_medium(m) == OnMedium::Image
@@ -400,7 +415,20 @@ pub fn open<E: Exec>(m: &Machine<E>) -> Result<Option<Found<'_, E>>, String> {
         &std::fs::read_to_string(root.join(DIR).join(SHARED))
             .map_err(|e| format!("{SHARED}: {e}"))?,
     )?;
-    Ok(Some(Found { medium: md, shared }))
+    let block_rel = format!("{DIR}/{}", crate::block_image::BLOCK);
+    let block = root.join(&block_rel).is_file().then(|| {
+        let sha = list
+            .entries
+            .iter()
+            .find(|e| e.path == block_rel)
+            .map(|e| e.sha256);
+        (root.join(&block_rel), sha)
+    });
+    Ok(Some(Found {
+        medium: md,
+        shared,
+        block,
+    }))
 }
 
 /// Copy the [`Shared`] files from the live root `live` into the new system

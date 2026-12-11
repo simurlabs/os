@@ -17,6 +17,20 @@
 #           with what they need, so the install's step 9 finds them there and
 #           downloads nothing
 #
+# Then it builds the block image of the same root (iso/root-image.sh, ADR
+# 0087), checks it and says its size, how much of it btrfs uses, and its
+# SHA-256; it measures its chunks and stops on a regression (ADR 0090:
+# single, compressed, no more empty chunks than mkfs.btrfs leaves). The medium carries it as TREE/simurvan/image/root.btrfs when the
+# ISO stays under its limit with it (root_image_carry: 2900 MiB fast, ADR
+# 0088; under GitHub's 2 GiB by the release margin, ADR 0089): step 7 of the
+# install then writes it to the disk as it is, and the live system boots
+# from it too (ADR 0089, iso/live-root.sh): LIVE's airootfs.sfs is replaced
+# by the live system's own layer over the image, so the medium carries the
+# root once. The signed manifest covers both like every file of the tree.
+# SIMURVAN_ISO_EXTRA_BYTES is what the ISO holds beyond TREE (iso/build.sh:
+# the ESP image xorriso appends). Needs btrfs-progs 7.3 or later, a C
+# compiler, mksquashfs and python3.
+#
 # SIMURVAN_ISO_COMPRESSION (iso/compression.sh, ADR 0037) sets the zstd
 # level: 19 for release (the default), lower for a fast pull request build.
 # The window (--long=27) is the same in both: the installer reads it.
@@ -42,6 +56,10 @@ die() { printf 'make-image: %s\n' "$*" >&2; exit 1; }
 source "$HERE/compression.sh"
 # shellcheck source=image-lib.sh disable=SC1091
 source "$HERE/image-lib.sh"
+# shellcheck source=root-image.sh disable=SC1091
+source "$HERE/root-image.sh"
+# shellcheck source=live-root.sh disable=SC1091
+source "$HERE/live-root.sh"
 iso_compression "${SIMURVAN_ISO_COMPRESSION:-release}" || exit 2
 
 [[ -d $live/usr && -d $tree ]] || die "no live root at $live or no ISO tree at $tree"
@@ -145,4 +163,121 @@ zstd -dc --long=27 "$out/root.tar.zst" | tar --quoting-style=literal -tvf - |
     awk '$1 ~ /^-/ {p = substr($0, index($0, $6)); n = split(p, d, "/"); k = d[2] "/" d[3] "/" d[4]; a[k] += $3}
          END {for (k in a) printf "%d\t%s\n", a[k] / 1048576, k}' | sort -rn | head -n 12 |
     while IFS=$'\t' read -r mib dir; do printf '    %6d  %s\n' "$mib" "$dir"; done || true
+# The built root stays for the block image below, which takes it.
+rm -f -- "$listed" "$work/image-all" "$work/image-covered"
+
+# The block image (ADR 0087, S1 of ADR 0086): the same root laid out as
+# the install's btrfs and written as one file system image, its data
+# compressed here (zstd, btrfs's own), the same file every time from the
+# same packages. Built and measured on every ISO build. A fast build makes
+# it twice and refuses two different images, then carries it when the ISO
+# stays under its limit with it (ADR 0088; the archives above stay, the
+# install's fallback until S1d). SIMURVAN_ROOT_IMAGE=0 leaves it out;
+# SIMURVAN_ROOT_IMAGE_CARRY=0 builds it but leaves it off the medium.
+if [[ ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
+    blk=$work/root.btrfs stage=$work/root-image-stage
+    rm -rf -- "$stage" "$work/root-image-boot"
+    shim=$(root_image_shim "$work") || die "cannot build the block image's mkfs-seed"
+    # Measured apart, each checked: inside $(( )) a failed du was an
+    # arithmetic error, which bash takes as the end of this whole block
+    # without set -e stopping the build (ISO E2E run 48739917805: the
+    # block image of S1a was never built, the root was already removed).
+    all=$(du -sb -- "$tgt" | cut -f1) || die "cannot measure the built root at $tgt"
+    boot=$(du -sb -- "$tgt/boot" | cut -f1) || die "cannot measure $tgt/boot"
+    [[ $all =~ ^[0-9]+$ && $boot =~ ^[0-9]+$ ]] || die "the built root's size is not a number: \"$all\" \"$boot\""
+    raw=$((all - boot))
+    root_image_stage "$tgt" "$stage" "$installer" "$work/root-image-boot" ||
+        die "cannot lay the image's root out as subvolumes"
+    say "image: writing the block image (mkfs.btrfs --rootdir, $ISO_COMPRESSION, $(mkfs.btrfs --version | sed -n 1p))"
+    t0=$SECONDS
+    root_image_build "$stage" "$blk" "$installer" "$ISO_COMPRESSION" "$shim" || die "mkfs.btrfs failed"
+    took=$((SECONDS - t0))
+    root_image_check "$blk" "$installer" || die "the block image is not the install's file system"
+    sum=$(sha256sum <"$blk" | cut -d' ' -f1)
+    size=$(stat -c %s -- "$blk")
+    if [[ $ISO_COMPRESSION == fast ]]; then
+        rm -f -- "$blk"
+        root_image_build "$stage" "$blk" "$installer" "$ISO_COMPRESSION" "$shim" || die "mkfs.btrfs failed the second time"
+        again=$(sha256sum <"$blk" | cut -d' ' -f1)
+        [[ $again == "$sum" ]] || die "the block image is not the same twice: $sum, then $again"
+        twice="the same twice"
+    else
+        twice="built once"
+    fi
+    # What btrfs uses of it (bytes_used), what of the file is written (the
+    # rest are holes here: chunks mkfs.btrfs allocated and left empty, zeros
+    # on the medium) and what its chunks take (ADR 0089, ADR 0090). Each
+    # measured and checked apart, never inside $(( )) unchecked.
+    measured=$(root_image_measure "$blk") || die "cannot measure the block image"
+    read -r msize used written cdata cmeta csys cdup <<<"$measured"
+    [[ $msize == "$size" && $cdup =~ ^[0-9]+$ ]] || die "the block image measures \"$measured\", not its size $size"
+    # Divisors below: never zero (an arithmetic error would end this block).
+    ((raw > 0 && used > 0)) || die "the block image uses $used bytes for $raw bytes of files"
+    say "image: block image $((size >> 20)) MiB ($((used >> 20)) MiB of it used by btrfs, $((written >> 20)) MiB written, the rest empty chunks) for $((raw >> 20)) MiB of files (written in $took s), sha256 $sum, $twice"
+    say "image: its chunks: data $((cdata >> 20)) MiB, metadata $((cmeta >> 20)) MiB, system $((csys >> 20)) MiB, $cdup DUP; btrfs uses $((used * 100 / raw)) % of the files' size, the image is $((size * 100 / used)) % of what it uses"
+    lsfs=$(stat -c %s -- "$tree/arch/x86_64/airootfs.sfs" 2>/dev/null) || lsfs=''
+    [[ -z $lsfs || $lsfs =~ ^[0-9]+$ ]] || lsfs=''
+    root_image_guard "$size" "$used" "$raw" "$cdup" "$lsfs" || die "the block image regressed (ADR 0090; the figures above)"
+    # ADR 0088 decision 6, ADR 0089: on the medium when it fits, for step 7
+    # and for the live root, which then stands on it (iso/live-root.sh).
+    if [[ ${SIMURVAN_ROOT_IMAGE_CARRY:-1} != 0 ]]; then
+        held=$(du -sb -- "$tree" | cut -f1) || die "cannot measure the ISO's tree at $tree"
+        sfs=$(stat -c %s -- "$tree/arch/x86_64/airootfs.sfs") || die "no live root image at $tree/arch/x86_64/airootfs.sfs"
+        extra=${SIMURVAN_ISO_EXTRA_BYTES:-0}
+        tarb=$(stat -c %s -- "$out/root.tar.zst") || die "no $out/root.tar.zst"
+        [[ $held =~ ^[0-9]+$ && $sfs =~ ^[0-9]+$ && $extra =~ ^[0-9]+$ && $tarb =~ ^[0-9]+$ ]] ||
+            die "the ISO's size so far is not a number: \"$held\" \"$sfs\" \"$extra\" \"$tarb\""
+        # The release margin under GitHub's 2 GiB (ADR 0045), for a release.
+        relmargin=$(
+            # shellcheck source=driver-cache.conf disable=SC1091
+            source "$HERE/driver-cache.conf"
+            printf '%s\n' "$ISO_MARGIN_MIB"
+        ) || die "cannot read the release margin (iso/driver-cache.conf)"
+        # First with no layer at all: when even that does not fit, the
+        # layer is not built (its time is the build's, mksquashfs xz).
+        bare=$((held - sfs + extra))
+        rc=0
+        verdict=$(root_image_carry "$ISO_COMPRESSION" "$bare" "$size" "$relmargin") || rc=$?
+        ((rc < 2)) || die "cannot decide whether the block image goes on the medium"
+        layer=$work/live-layer.sfs lsize=0 laid="without the layer (not built)"
+        if ((rc == 0)); then
+            say "image: the live system's own layer over the block image (ADR 0089)"
+            counts=$(live_layer_build "$live" "$stage/@" "$work" "$layer") || die "cannot build the live system's layer over the block image"
+            say "image: live layer: $counts"
+            lsize=$(stat -c %s -- "$layer") || die "no $layer"
+            [[ $lsize =~ ^[0-9]+$ ]] || die "the layer's size is not a number: \"$lsize\""
+            laid="with the layer"
+            rc=0
+            verdict=$(root_image_carry "$ISO_COMPRESSION" "$((bare + lsize))" "$size" "$relmargin") || rc=$?
+            ((rc < 2)) || die "cannot decide whether the block image goes on the medium"
+            verdict="$verdict (the live root: a layer of $((lsize >> 20)) MiB over it in place of the whole live root, $((sfs >> 20)) MiB)"
+        else
+            verdict="$verdict (even with no live root of its own beside it: the live root over it would replace $((sfs >> 20)) MiB)"
+        fi
+        say "image: $verdict"
+        # For S1d (ADR 0089): what the archive takes, read with the verdict.
+        say "image: root.tar.zst is $((tarb >> 20)) MiB of it; S1d removes it and shared.list"
+        # ADR 0090: the medium with the image, with and without the archives
+        # S1d removes (shared.list is a few hundred KiB), and the limits.
+        slist=$(stat -c %s -- "$out/shared.list") || die "no $out/shared.list"
+        [[ $slist =~ ^[0-9]+$ ]] || die "the size of shared.list is not a number: \"$slist\""
+        with=$((bare + size + lsize + (${ROOT_IMAGE_MARGIN_MIB:-64} << 20)))
+        without=$((with - tarb - slist))
+        say "image: the medium with the block image, $laid: about $((with >> 20)) MiB, $((without >> 20)) MiB without root.tar.zst and shared.list (S1d); limits 2900 MiB fast, $((2048 - relmargin)) MiB release"
+        if ((rc == 0)); then
+            install -m644 -- "$blk" "$out/root.btrfs" || die "cannot put the block image on the medium"
+            [[ $(sha256sum <"$out/root.btrfs" | cut -d' ' -f1) == "$sum" ]] ||
+                die "the block image on the medium is not the one checked"
+            live_layer_swap "$tree" "$layer" || die "cannot make the live root stand on the block image"
+            install -m644 -- "$work/live-layer/from-image.list" "$work/live-from-image.list"
+            say "image: the live system boots from the block image: $LIVE_LAYER_MARK says $(cat -- "$tree/$LIVE_LAYER_MARK")"
+        else
+            rm -f -- "$work/live-from-image.list"
+        fi
+        rm -rf -- "$layer" "$work/live-layer" "$work/live-layer.log"
+    else
+        say "image: the block image stays off the medium (SIMURVAN_ROOT_IMAGE_CARRY=0)"
+    fi
+    rm -rf -- "$blk" "$stage" "$work/root-image-boot" "$work/mkfs-seed.so"
+fi
 rm -rf -- "$tgt" "$listed" "$work/image-all" "$work/image-covered"

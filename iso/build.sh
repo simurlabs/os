@@ -62,6 +62,11 @@ say "compression: $ISO_COMPRESSION (live root $SFS_COMP, system image zstd -$IMA
 
 ((EUID == 0)) || die "run as root (mkarchiso needs it)"
 command -v mkarchiso >/dev/null || die "install archiso first: pacman -S archiso"
+# The block image (iso/root-image.sh, ADR 0087) is built with the system
+# image: mkfs.btrfs with SOURCE_DATE_EPOCH (btrfs-progs 7.3 or later).
+if [[ ${SIMURVAN_ISO_IMAGE:-1} != 0 && ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
+    command -v mkfs.btrfs >/dev/null || die "install btrfs-progs first: pacman -S btrfs-progs"
+fi
 [[ -d /usr/share/archiso/configs/releng ]] || die "archiso releng profile not found"
 
 if [[ -z $BIN ]]; then
@@ -408,7 +413,10 @@ mapfile -t lim < <(find "$A/var/lib/pacman/local" -maxdepth 1 -type d -name 'lim
 # SIMURVAN_ISO_IMAGE=0 builds an ISO without it (installs then download).
 if [[ ${SIMURVAN_ISO_IMAGE:-1} != 0 ]]; then
     say "building the system image"
-    SIMURVAN_ISO_COMPRESSION=$ISO_COMPRESSION "$ROOT/iso/make-image.sh" "$A" "$T" "$INSTALLER" \
+    # What the ISO holds beyond its tree: the ESP image xorriso appends,
+    # counted when make-image.sh decides whether the block image fits (ADR 0088).
+    efi_bytes=$(stat -c %s -- "$WORK/work/efiboot.img") || die "no ESP image at $WORK/work/efiboot.img"
+    SIMURVAN_ISO_EXTRA_BYTES=$efi_bytes SIMURVAN_ISO_COMPRESSION=$ISO_COMPRESSION "$ROOT/iso/make-image.sh" "$A" "$T" "$INSTALLER" \
         "$ROOT/installer/packages/base.txt" "$P/pacman.conf" "$WORK" "$S/pkgs"
 fi
 
@@ -507,7 +515,38 @@ if MTOOLS_SKIP_CHECK=1 mdir -i "$iso@@$esp_off" ::/loader >/dev/null 2>&1; then
 fi
 rm -f -- "$WORK/esp-file"
 sfs=$R/arch/x86_64/airootfs.sfs
-live() { unsquashfs -cat "$sfs" "$1" 2>/dev/null; }
+# The live root the medium makes (ADR 0089, iso/live-root.sh): airootfs.sfs
+# alone, or, when the medium carries the block image, airootfs.sfs as the
+# live system's layer over the image's root. Then a file the layer leaves to
+# the image is read from the live root mkarchiso built ($A), which
+# live-layer.py held byte for byte, mode and owner to the image's copy.
+# shellcheck source=live-root.sh disable=SC1091
+source "$ROOT/iso/live-root.sh"
+from_image=$WORK/live-from-image.list
+if [[ -e $R/$LIVE_LAYER_MARK || -e $R/$LIVE_LAYER_IMAGE ]]; then
+    [[ -f $R/$LIVE_LAYER_MARK && -f $R/$LIVE_LAYER_IMAGE ]] ||
+        die "the medium carries the block image without the live root on it, or the other way round (ADR 0089): one copy of the root, both or neither"
+    [[ $(cat -- "$R/$LIVE_LAYER_MARK") == "$LIVE_LAYER_IMAGE $LIVE_LAYER_SUBVOL" ]] ||
+        die "the medium's $LIVE_LAYER_MARK does not name $LIVE_LAYER_IMAGE $LIVE_LAYER_SUBVOL: $(head -c 200 -- "$R/$LIVE_LAYER_MARK")"
+    for f in "$LIVE_LAYER_MARK" "$LIVE_LAYER_IMAGE" arch/x86_64/airootfs.sfs; do
+        grep -qF "  $f" "$R/simurvan/medium.sha256" || die "$f is not in the medium's manifest"
+    done
+    [[ -s $from_image ]] || die "the live root stands on the block image, but the build has no list of what it reads from it"
+    # The layer's whiteouts are overlayfs's: character devices 0:0.
+    # Counted apart and checked as numbers: an arithmetic error inside this
+    # block would end it without set -e stopping the build (ADR 0088).
+    lls=$(unsquashfs -lls "$sfs" 2>/dev/null) || die "cannot list the live layer $sfs"
+    wo=$(awk '$1 ~ /^c/ && !($3 == "0," && $4 == "0") { n++ } END { print n + 0 }' <<<"$lls")
+    hidden=$(awk '$1 ~ /^c/ { n++ } END { print n + 0 }' <<<"$lls")
+    lbytes=$(stat -c %s -- "$sfs") || die "cannot measure $sfs"
+    [[ $wo =~ ^[0-9]+$ && $hidden =~ ^[0-9]+$ && $lbytes =~ ^[0-9]+$ ]] || die "cannot count the live layer's whiteouts"
+    [[ $wo == 0 ]] || die "the live layer holds $wo character devices that are not whiteouts (0:0)"
+    say "the live root stands on the block image: $(wc -l <"$from_image") files from it, $hidden of its paths hidden, the layer $((lbytes >> 20)) MiB"
+else
+    from_image=/dev/null
+    say "the live root is airootfs.sfs alone (the medium carries no block image)"
+fi
+live() { live_cat "$sfs" "$A" "$from_image" "$1"; }
 live etc/os-release | grep -qx 'PRETTY_NAME="Simurvan"' || die "the live system's os-release is not Simurvan's (80-simurvan-live.hook)"
 live etc/issue | grep -q '^Simurvan ' || die "the live system's /etc/issue is not Simurvan's"
 live etc/hostname | grep -qx simurvan || die "the live system's host name is not simurvan"
@@ -537,7 +576,7 @@ live usr/local/lib/simurvan/console-text | grep -q 'FBIOPUT_VSCREENINFO' ||
     die "the live system's console-text cannot put the console's framebuffer on the screen (usr/local/lib/simurvan/console-text)"
 live usr/local/lib/simurvan/console-text | grep -q 'KDSETMODE' ||
     die "the live system cannot give tty1 back to the text console after the Simurgh (usr/local/lib/simurvan/console-text)"
-unsquashfs -l "$sfs" usr/bin/python3 2>/dev/null | grep -qx 'squashfs-root/usr/bin/python3' ||
+live_lls "$sfs" "$A" "$from_image" usr/bin/python3 | grep -q ' squashfs-root/usr/bin/python3$' ||
     die "the live system lacks /usr/bin/python3 (console-text needs it)"
 # mkarchiso gives the live root's files their modes only through
 # profiledef.sh's file_permissions: a program missing there is no program
@@ -546,7 +585,7 @@ unsquashfs -l "$sfs" usr/bin/python3 2>/dev/null | grep -qx 'squashfs-root/usr/b
 # LOGIN-BLACK, ISO E2E run 48456712687).
 for f in usr/local/lib/simurvan/boot-screen usr/local/lib/simurvan/console-text \
     usr/share/simurvan/bin/console-night usr/share/simurvan/bin/console-font usr/local/bin/simurvan-installer; do
-    unsquashfs -lls "$sfs" "$f" 2>/dev/null | grep -qE "^-rwx.* squashfs-root/$f\$" ||
+    live_lls "$sfs" "$A" "$from_image" "$f" | grep -qE "^-rwx.* squashfs-root/$f\$" ||
         die "the live system's /$f is not a program (iso/profile/profiledef.sh file_permissions)"
 done
 live usr/share/plymouth/themes/simurvan/simurvan.script | grep -q 'Image("simurgh.png")' || die "Simurvan's Plymouth theme is not on the live system"
@@ -557,7 +596,7 @@ live usr/share/plymouth/themes/simurvan/simurgh.png | cmp -s - "$ROOT/system/usr
 live usr/share/plymouth/themes/simurvan/LICENSE | cmp -s - "$ROOT/docs/assets/simurgh/LICENSE" ||
     die "the live system lacks the Simurgh's licence (docs/assets/simurgh/LICENSE)"
 for f in usr/share/hwdata/pci.ids usr/bin/smartctl; do
-    unsquashfs -l "$sfs" "$f" 2>/dev/null | grep -qx "squashfs-root/$f" ||
+    live_lls "$sfs" "$A" "$from_image" "$f" | grep -q " squashfs-root/$f\$" ||
         die "the live system lacks /$f (the hardware report needs it)"
 done
 if live etc/pacman.d/hooks/80-simurvan-live.hook >/dev/null; then
@@ -599,7 +638,7 @@ has_module() {
 }
 # What reaches the medium and the live root, and a keyboard for the rescue
 # shell, however the medium is attached.
-for mod in squashfs overlay loop dm-snapshot isofs vfat exfat ntfs3 ext4 udf sr_mod sd_mod usb-storage uas \
+for mod in squashfs overlay btrfs loop dm-snapshot isofs vfat exfat ntfs3 ext4 udf sr_mod sd_mod usb-storage uas \
     ahci nvme virtio_blk virtio_scsi xhci-pci ehci-pci mmc_block sdhci-pci usbhid hid-generic atkbd simpledrm bochs; do
     has_module "$mod" || die "the live initramfs lacks $mod (ADR 0035)"
 done

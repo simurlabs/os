@@ -6,6 +6,10 @@ use std::cell::RefCell;
 /// Something a call changes on disk, as the real program would.
 type Effect = (String, Box<dyn Fn()>);
 
+/// An answer made from the call itself (its whole command line), for a
+/// program whose output depends on its arguments or on an earlier call.
+type Responder = (String, Box<dyn Fn(&str) -> String>);
+
 /// A scripted call's answer: its output, or the exit status and standard
 /// error of a failure.
 type Reply = Result<String, (i32, String)>;
@@ -20,6 +24,7 @@ pub struct Script {
     /// sequences where only some calls matter).
     pub lenient: bool,
     effects: RefCell<Vec<Effect>>,
+    responders: RefCell<Vec<Responder>>,
 }
 
 impl std::fmt::Debug for Script {
@@ -57,6 +62,14 @@ impl Script {
             .push((prefix.to_owned(), Box::new(then)));
         self
     }
+    /// Answer every call starting with `prefix` with `answer(command)`,
+    /// before any scripted call is looked at (it may change files too).
+    pub fn respond(self, prefix: &str, answer: impl Fn(&str) -> String + 'static) -> Self {
+        self.responders
+            .borrow_mut()
+            .push((prefix.to_owned(), Box::new(answer)));
+        self
+    }
     pub fn lenient(mut self) -> Self {
         self.lenient = true;
         self
@@ -74,6 +87,14 @@ impl Script {
             if cmd.starts_with(prefix.as_str()) {
                 then();
             }
+        }
+        if let Some((_, answer)) = self
+            .responders
+            .borrow()
+            .iter()
+            .find(|(p, _)| cmd.starts_with(p.as_str()))
+        {
+            return Ok(answer(&cmd));
         }
         let mut calls = self.calls.borrow_mut();
         let pos = if self.lenient {

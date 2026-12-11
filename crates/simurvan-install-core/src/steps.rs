@@ -852,14 +852,218 @@ fn unpack<E: Exec>(
         f.shared.len(),
         bytes >> 20
     )));
+    // The machine's own pacman keyring is made beside the next steps (ADR
+    // 0051); every pacman transaction waits for it ([`keyring_wait`]).
+    unpack_tail(m, env)
+}
+
+/// The root file system, made by the install itself (step 4, or step 7
+/// when the block image was not written): btrfs, labelled as the block
+/// image is.
+fn mkfs_root<E: Exec>(m: &Machine<E>, step: &'static str, dev: &str) -> Result<(), Error> {
+    run(
+        m,
+        step,
+        "mkfs.btrfs",
+        &["-f", "-L", crate::root_image::FS_LABEL, dev],
+    )
+    .map(|_| ())
+}
+
+/// The subvolumes mounted by name at `mnt`, then the ESP at `mnt/boot`;
+/// with `create`, the subvolumes are made first (a file system of the
+/// install's own; the block image brings them).
+fn mount_root<E: Exec>(
+    m: &Machine<E>,
+    step: &'static str,
+    root: &str,
+    esp: &str,
+    mnt: &str,
+    create: bool,
+) -> Result<(), Error> {
+    if create {
+        run(m, step, "mount", &["-t", "btrfs", root, mnt])?;
+        for (sv, _) in SUBVOLUMES {
+            run(
+                m,
+                step,
+                "btrfs",
+                &["subvolume", "create", &format!("{mnt}/{sv}")],
+            )?;
+        }
+        run(m, step, "umount", &[mnt])?;
+    }
+    for (sv, at) in SUBVOLUMES {
+        let target = format!("{mnt}{}", if at == "/" { "" } else { at });
+        if at != "/" {
+            run(m, step, "mkdir", &["-p", &target])?;
+        }
+        run(
+            m,
+            step,
+            "mount",
+            &[
+                "-t",
+                "btrfs",
+                "-o",
+                &format!("subvol={sv},{INSTALL_COMPRESS},noatime"),
+                root,
+                &target,
+            ],
+        )?;
+    }
+    run(m, step, "mkdir", &["-p", &format!("{mnt}/boot")])?;
+    run(
+        m,
+        step,
+        "mount",
+        &[
+            "-t",
+            "vfat",
+            "-o",
+            "fmask=0077,dmask=0077",
+            esp,
+            &format!("{mnt}/boot"),
+        ],
+    )?;
+    Ok(())
+}
+
+/// Where libblkid keeps what it read of each device: dropped after the
+/// block image's UUID changed, so the `blkid` of step 11 reads the device
+/// again rather than an entry from before.
+const BLKID_CACHE: &str = "/run/blkid/blkid.tab";
+
+/// Step 7 with the block image (ADR 0088): written, made this machine's
+/// own and grown ([`write_block`]); `/boot` onto the ESP from its archive;
+/// then what each machine makes for itself, as [`unpack`] does. When the
+/// block image cannot be written, checked or mounted, the file system is
+/// made over whatever was written and the files are copied as before:
+/// said in a note, never a stop.
+fn install_block_or_files<E: Exec>(
+    m: &Machine<E>,
+    env: &Env,
+    mnt: &str,
+    root: &str,
+    esp: &str,
+    f: &crate::image::Found<'_, E>,
+    progress: &mut dyn FnMut(Event),
+) -> Result<(), Error> {
+    match write_block(m, mnt, root, esp, f, progress) {
+        Ok(note) => {
+            target_mounted(m, STEPS[6], mnt, root, esp)?;
+            progress(Event::Note(note));
+            let dir = f.dir();
+            unpack_boot(
+                m,
+                mnt,
+                &dir,
+                crate::image::BOOT_TAR,
+                crate::image::ZSTD_LONG,
+            )?;
+            unpack_tail(m, env)
+        }
+        Err(why) => {
+            progress(Event::Note(format!(
+                "the block image is not used ({why}): the files are copied instead"
+            )));
+            // Whatever of it is mounted goes; the file system is made anew.
+            let _ = m.exec.output("umount", &["-R", mnt]);
+            mkfs_root(m, STEPS[6], root)?;
+            mount_root(m, STEPS[6], root, esp, mnt, true)?;
+            target_mounted(m, STEPS[6], mnt, root, esp)?;
+            unpack(m, env, mnt, f, progress)
+        }
+    }
+}
+
+/// The block image onto `root` (ADR 0088 decision 3): planned, read whole
+/// against the medium's signed manifest, written in one stream with one
+/// sync, given its own UUID (`btrfstune -M`, checked in the superblock and
+/// in udev's database, which genfstab reads), mounted as the install
+/// mounts its subvolumes, grown to the partition, its single metadata
+/// made DUP (ADR 0090). The note to give, or why not, for the fallback.
+fn write_block<E: Exec>(
+    m: &Machine<E>,
+    mnt: &str,
+    root: &str,
+    esp: &str,
+    f: &crate::image::Found<'_, E>,
+    progress: &mut dyn FnMut(Event),
+) -> Result<String, String> {
+    use crate::block_image as bi;
+    let (image, sha) = f
+        .block
+        .as_ref()
+        .ok_or_else(|| bi::Refusal::Missing.to_string())?;
+    let size = std::fs::metadata(image)
+        .map_err(|e| format!("{}: {e}", image.display()))?
+        .len();
+    let sb = bi::Super::read(image)?;
+    let dev = m.path(root);
+    let plan =
+        bi::plan(image, size, &sb, *sha, bi::device_size(&dev)?).map_err(|r| r.to_string())?;
+    let mib = size >> 20;
+    progress(Event::Detail(format!(
+        "$ simurvan-installer: sha256 {} ({mib} MiB) against the medium's manifest",
+        image.display()
+    )));
+    bi::verify(&plan, &mut |d, t| progress(Event::Progress(d, t)))?;
+    progress(Event::Detail(format!(
+        "$ simurvan-installer: write {} to {root} ({mib} MiB, {} MiB writes, one sync)",
+        image.display(),
+        bi::CHUNK >> 20
+    )));
+    let began = std::time::Instant::now();
+    bi::write(&plan, &dev, &mut |d, t| progress(Event::Progress(d, t)))?;
+    let took = began.elapsed();
+    let new = bi::new_uuid()?;
+    let after = bi::after_write(root, mnt, &new);
+    let step = STEPS[6];
+    // udev reads the written device first (its watch sees the close), so
+    // its probe never races btrfstune's write of the superblock.
+    let _ = m.exec.output("udevadm", &["settle"]);
+    for c in &after.before_mount {
+        let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
+        run(m, step, c.program, &args).map_err(|e| why(&e))?;
+    }
+    bi::check_own(&dev, &plan, &new)?;
+    let want = bi::uuid_text(&new);
+    // udev reads the new UUID (genfstab and /dev/disk/by-uuid use it), and
+    // libblkid's cache forgets the old one.
+    let _ = m
+        .exec
+        .output("udevadm", &["trigger", "--settle", "--action=change", root]);
+    let _ = std::fs::remove_file(m.path(BLKID_CACHE));
+    let seen = run(m, step, "lsblk", &["-d", "-n", "-o", "UUID", root]).map_err(|e| why(&e))?;
+    if seen.trim() != want {
+        return Err(format!(
+            "udev gives {root} the UUID \"{}\", not the new {want}",
+            seen.trim()
+        ));
+    }
+    mount_root(m, step, root, esp, mnt, false).map_err(|e| why(&e))?;
+    for c in &after.after_mount {
+        let args: Vec<&str> = c.args.iter().map(String::as_str).collect();
+        run(m, step, c.program, &args).map_err(|e| why(&e))?;
+    }
+    Ok(format!(
+        "the block image is written: {mib} MiB in {:.1} s, checked against the manifest, its own file system UUID {want}, grown to {} MiB, its metadata made DUP",
+        took.as_secs_f64(),
+        plan.device_size >> 20
+    ))
+}
+
+/// What each machine makes for itself once its root is there, from the
+/// image's files or its block image: its mirror list, its own pacman
+/// keyring (beside the next steps, ADR 0051), its machine id.
+fn unpack_tail<E: Exec>(m: &Machine<E>, env: &Env) -> Result<(), Error> {
     let ml =
         std::fs::read_to_string(m.path("/etc/pacman.d/mirrorlist")).map_err(|e| Error::Step {
             step: STEPS[6],
             message: format!("/etc/pacman.d/mirrorlist: {e}"),
         })?;
     write(m, env, STEPS[6], "/etc/pacman.d/mirrorlist", &ml)?;
-    // The machine's own pacman keyring is made beside the next steps (ADR
-    // 0051); every pacman transaction waits for it ([`keyring_wait`]).
     keyring_start(m, env)?;
     chroot(m, env, STEPS[6], &["systemd-machine-id-setup"])?;
     Ok(())
@@ -993,6 +1197,17 @@ fn unpack_archives<E: Exec>(
             mnt,
         ],
     )?;
+    unpack_boot(m, mnt, dir, boot_tar, long)
+}
+
+/// The image's `/boot` archive onto the ESP mounted at `mnt/boot`.
+fn unpack_boot<E: Exec>(
+    m: &Machine<E>,
+    mnt: &str,
+    dir: &Path,
+    boot_tar: &str,
+    long: &str,
+) -> Result<(), Error> {
     // FAT keeps no owners or modes: the ESP's own mount options decide.
     let esp_cmd = format!(
         "zstd -dc {long} -- \"$1\" | tar -xvf - --no-same-owner --no-same-permissions -C \"$2\""
@@ -1021,7 +1236,15 @@ fn unpack_archives<E: Exec>(
 /// device): the files are then read from the live root, as before. Either
 /// way every file is checked against its SHA-256 as it is copied. The
 /// mount point, as the live system names it.
+///
+/// ADR 0089: when the live root stands on the block image
+/// ([`crate::medium::LIVE_LAYER`]), the live root image is only the live
+/// system's layer and lacks the shared files, which the image under it
+/// holds: they are read from the live root.
 fn live_view<E: Exec>(m: &Machine<E>, env: &Env, f: &crate::image::Found<'_, E>) -> Option<String> {
+    if f.medium_root().join(crate::medium::LIVE_LAYER).is_file() {
+        return None;
+    }
     let image = f.root_image(m);
     if !image.is_file() {
         return None;
@@ -1990,64 +2213,37 @@ fn install_steps<E: Exec>(
     } else {
         root.clone()
     };
-    run(
-        m,
-        STEPS[3],
-        "mkfs.btrfs",
-        &["-f", "-L", "simurvan", &fs_dev],
-    )?;
+    // ADR 0088: with the block image on the medium, step 7 writes the
+    // root file system whole (its subvolumes in it); none is made here.
+    // Should it not be written after all, the file system is made then.
+    let block_first = has_image && crate::image::block_present(m);
+    if block_first {
+        progress(Event::Note(
+            "the block image is on this medium: step 7 writes the root file system (ADR 0088)"
+                .into(),
+        ));
+    } else {
+        mkfs_root(m, STEPS[3], &fs_dev)?;
+    }
     let root = fs_dev;
 
     // 4. Subvolumes, mounted by name (a rolled-back @ is a new subvolume).
     begin(4, progress);
-    run(m, STEPS[4], "mount", &["-t", "btrfs", &root, mnt])?;
-    for (sv, _) in SUBVOLUMES {
-        run(
-            m,
-            STEPS[4],
-            "btrfs",
-            &["subvolume", "create", &format!("{mnt}/{sv}")],
-        )?;
+    let mut root_ready = !block_first;
+    if root_ready {
+        mount_root(m, STEPS[4], &root, &esp, mnt, true)?;
+    } else {
+        progress(Event::Note(
+            "the subvolumes come with the block image (step 7)".into(),
+        ));
     }
-    run(m, STEPS[4], "umount", &[mnt])?;
-    for (sv, at) in SUBVOLUMES {
-        let target = format!("{mnt}{}", if at == "/" { "" } else { at });
-        if at != "/" {
-            run(m, STEPS[4], "mkdir", &["-p", &target])?;
-        }
-        run(
-            m,
-            STEPS[4],
-            "mount",
-            &[
-                "-t",
-                "btrfs",
-                "-o",
-                &format!("subvol={sv},{INSTALL_COMPRESS},noatime"),
-                &root,
-                &target,
-            ],
-        )?;
-    }
-    run(m, STEPS[4], "mkdir", &["-p", &format!("{mnt}/boot")])?;
-    run(
-        m,
-        STEPS[4],
-        "mount",
-        &[
-            "-t",
-            "vfat",
-            "-o",
-            "fmask=0077,dmask=0077",
-            &esp,
-            &format!("{mnt}/boot"),
-        ],
-    )?;
 
     // 5. ADR 0019: every package into the new system's own cache first, the
     // archive behind each mirror, before anything is installed.
     begin(5, progress);
-    target_mounted(m, STEPS[5], mnt, &root, &esp)?;
+    if root_ready {
+        target_mounted(m, STEPS[5], mnt, &root, &esp)?;
+    }
     let found = if has_image {
         let f = crate::image::open(m).map_err(|message| Error::Step {
             step: STEPS[5],
@@ -2065,6 +2261,18 @@ fn install_steps<E: Exec>(
     } else {
         None
     };
+    // The block image was left to step 7 but cannot be written after all
+    // (the medium went away, or carries no block image now): the file
+    // system is made here, as without it.
+    if !root_ready && found.as_ref().and_then(|f| f.block.as_ref()).is_none() {
+        progress(Event::Note(
+            "the block image is no longer on this medium: making the file system instead".into(),
+        ));
+        mkfs_root(m, STEPS[5], &root)?;
+        mount_root(m, STEPS[5], &root, &esp, mnt, true)?;
+        target_mounted(m, STEPS[5], mnt, &root, &esp)?;
+        root_ready = true;
+    }
     // The hardware part (ADR 0042 H2a): decided with the packages, so its
     // packages join the base set's one download and one transaction.
     let mut hwd = Decision::unavailable(arch, Source::Image, "not decided yet");
@@ -2103,9 +2311,15 @@ fn install_steps<E: Exec>(
     // 6. The base system: unpacked from the image, or pacstrap reading the
     // new system's cache (its default without -c).
     begin(6, progress);
-    target_mounted(m, STEPS[6], mnt, &root, &esp)?;
+    if root_ready {
+        target_mounted(m, STEPS[6], mnt, &root, &esp)?;
+    }
     if let Some(f) = &found {
-        unpack(m, env, mnt, f, progress)?;
+        if root_ready {
+            unpack(m, env, mnt, f, progress)?;
+        } else {
+            install_block_or_files(m, env, mnt, &root, &esp, f, progress)?;
+        }
         // Nothing is downloaded with the image (ADR 0027): a row applies
         // when the image already holds all its packages, or the medium's
         // driver cache holds what the image lacks (ADR 0045); the rest is
@@ -4361,10 +4575,28 @@ mod install_tests {
         );
     }
 
+    /// ADR 0089: a live root that stands on the block image (its layer
+    /// lacks the shared files) is never mounted again for them; they are
+    /// read from the live root, which shows the image's, and checked.
+    #[test]
+    fn the_shared_files_are_read_from_the_live_root_when_it_stands_on_the_image() {
+        let seen = image_install_on(false, true);
+        assert!(
+            !seen.iter().any(|c| c.starts_with("mount -t squashfs")),
+            "{seen:?}"
+        );
+    }
+
     /// An install from the image on the medium; with `view`, the shared
     /// file is only in the live image's own mount. The commands run.
-    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
     fn image_install(view: bool) -> Vec<String> {
+        image_install_on(view, false)
+    }
+
+    /// [`image_install`]; with `layered`, the medium says the live root
+    /// stands on the block image (ADR 0089).
+    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
+    fn image_install_on(view: bool, layered: bool) -> Vec<String> {
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         let fw = vec![3u8; 20000];
@@ -4403,6 +4635,9 @@ mod install_tests {
             crate::image::Shared::render_list(std::slice::from_ref(&shared)).as_bytes(),
         );
         put("arch/x86_64/airootfs.sfs", b"sfs");
+        if layered {
+            put(crate::medium::LIVE_LAYER, b"simurvan/image/root.btrfs @\n");
+        }
         let manifest = crate::medium::write_manifest(&mnt).unwrap_or_default();
         put("simurvan/medium.sha256", manifest.as_bytes());
         put("simurvan/medium.sha256.sig", b"sig");
@@ -4520,6 +4755,286 @@ mod install_tests {
             "{seen:?}"
         );
         seen
+    }
+
+    /// How the block image is on the medium for [`block_install`].
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Block {
+        /// As built, in the manifest: written.
+        Good,
+        /// Changed after the manifest was made.
+        Changed,
+        /// On the medium but not in the manifest.
+        Unlisted,
+        /// Written, but `btrfstune` fails.
+        TuneFails,
+        /// Written and tuned, but udev still gives the image's UUID.
+        StaleUdev,
+    }
+
+    /// The image's own file system UUID in [`block_install`].
+    const IMAGE_FS: [u8; 16] = [0x42; 16];
+
+    /// An install from a medium carrying the block image (ADR 0088) as
+    /// `case` says, the root partition `/dev/vda2` a file of 4 MiB. The
+    /// commands run, the events, and the partition's bytes after.
+    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
+    fn block_install(case: Block) -> (Vec<String>, Vec<Event>, Vec<u8>, Vec<u8>) {
+        use crate::block_image::fixture;
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let mnt = t.path().join("run/archiso/bootmnt");
+        let put = |rel: &str, b: &[u8]| {
+            let p = mnt.join(rel);
+            assert!(std::fs::create_dir_all(p.parent().unwrap_or(&mnt)).is_ok());
+            assert!(std::fs::write(p, b).is_ok());
+        };
+        put("simurvan/image/root.tar.zst", b"root");
+        put("simurvan/image/boot.tar.zst", b"boot");
+        put(
+            "simurvan/image/shared.list",
+            crate::image::Shared::render_list(&[]).as_bytes(),
+        );
+        put("arch/x86_64/airootfs.sfs", b"sfs");
+        let img = fixture::image(&mnt.join("simurvan/image"), 0x1_0000 + 16 * 4096, IMAGE_FS);
+        let image = std::fs::read(&img).unwrap_or_default();
+        if case == Block::Unlisted {
+            assert!(std::fs::rename(&img, t.path().join("aside")).is_ok());
+        }
+        let manifest = crate::medium::write_manifest(&mnt).unwrap_or_default();
+        if case == Block::Unlisted {
+            assert!(std::fs::rename(t.path().join("aside"), &img).is_ok());
+        }
+        if case == Block::Changed {
+            let mut b = image.clone();
+            b[100] ^= 1;
+            assert!(std::fs::write(&img, b).is_ok());
+        }
+        put("simurvan/medium.sha256", manifest.as_bytes());
+        put("simurvan/medium.sha256.sig", b"sig");
+        let key = t.path().join("usr/local/share/simurvan/medium/key.gpg");
+        assert!(std::fs::create_dir_all(key.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::write(&key, b"key").is_ok());
+        let dev = t.path().join("dev/vda2");
+        assert!(std::fs::create_dir_all(dev.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::write(&dev, vec![0xeeu8; 4 << 20]).is_ok());
+        let c = confirmed().expect("fixture plan");
+        let tuned = Rc::new(RefCell::new(String::new()));
+        let (tuned_w, tuned_r, dev_w) = (tuned.clone(), tuned.clone(), dev.clone());
+        let mut exec = script().ok(
+            "gpgv",
+            "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
+        );
+        if case == Block::TuneFails {
+            exec = exec.fail("btrfstune", "ERROR: superblock checksum mismatch");
+        } else {
+            exec = exec.respond("btrfstune -M ", move |cmd| {
+                let u = cmd.split_whitespace().nth(2).unwrap_or_default().to_owned();
+                let hex: String = u.chars().filter(char::is_ascii_hexdigit).collect();
+                let mut new = [0u8; 16];
+                for (i, b) in new.iter_mut().enumerate() {
+                    *b = u8::from_str_radix(hex.get(2 * i..2 * i + 2).unwrap_or("00"), 16)
+                        .unwrap_or(0);
+                }
+                fixture::tune(&dev_w, new);
+                *tuned_w.borrow_mut() = u;
+                String::new()
+            });
+        }
+        let stale = case == Block::StaleUdev;
+        exec = exec.respond("lsblk -d -n -o UUID /dev/vda2", move |_| {
+            if stale {
+                format!("{}\n", crate::block_image::uuid_text(&IMAGE_FS))
+            } else {
+                format!("{}\n", tuned_r.borrow())
+            }
+        });
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec,
+        };
+        let mut events = Vec::new();
+        let r = install(&m, &Env::default(), &c, &mut |e| events.push(e));
+        assert!(r.is_ok(), "{case:?}: {r:?}");
+        let seen = m.exec.seen();
+        let after = std::fs::read(&dev).unwrap_or_default();
+        (seen, events, after, image)
+    }
+
+    /// ADR 0088: with the block image, step 7 writes it onto the root
+    /// partition as it is, gives it its own UUID before it is mounted,
+    /// mounts the subvolumes it brings, grows it, puts /boot on the ESP;
+    /// no file system is made, no subvolume created, no file unpacked or
+    /// copied into the root.
+    #[test]
+    fn step_7_writes_the_block_image_tunes_mounts_and_grows_it() {
+        let (seen, events, dev, image) = block_install(Block::Good);
+        for never in [
+            "mkfs.btrfs",
+            "btrfs subvolume create",
+            "pacstrap",
+            "mount -t squashfs",
+        ] {
+            assert!(
+                !seen.iter().any(|c| c.starts_with(never)),
+                "{never}: {seen:?}"
+            );
+        }
+        assert!(!seen.iter().any(|c| c.contains("root.tar.zst")), "{seen:?}");
+        let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
+        let at = |p: &str| seen.iter().position(|c| c.contains(p));
+        let tune = pos("btrfstune -M ");
+        let mount = pos("mount -t btrfs -o subvol=@,compress=zstd:1,noatime /dev/vda2 /mnt");
+        let grow = pos("btrfs filesystem resize max /mnt");
+        let boot = at("boot.tar.zst /mnt/boot");
+        let fat = pos("mkfs.fat");
+        assert!(in_order(fat, tune), "{seen:?}");
+        assert!(
+            in_order(tune, pos("lsblk -d -n -o UUID /dev/vda2")),
+            "{seen:?}"
+        );
+        assert!(
+            in_order(pos("lsblk -d -n -o UUID /dev/vda2"), mount),
+            "{seen:?}"
+        );
+        assert!(in_order(mount, grow), "{seen:?}");
+        assert!(in_order(grow, boot), "{seen:?}");
+        // ADR 0090: the image's single metadata made DUP once it is grown.
+        let dup = pos("btrfs balance start -mconvert=dup,soft /mnt");
+        assert!(in_order(grow, dup), "{seen:?}");
+        assert!(in_order(dup, boot), "{seen:?}");
+        assert!(
+            in_order(
+                boot,
+                at("simurvan-keyring /mnt /tmp/simurvan-install/keyring.log")
+            ),
+            "{seen:?}"
+        );
+        assert!(in_order(grow, pos("genfstab")), "{seen:?}");
+        // The copy: the image's bytes, but for its superblock (btrfstune's),
+        // and nothing past it.
+        let n = image.len();
+        assert_eq!(dev.len(), 4 << 20, "the partition keeps its size");
+        assert_eq!(&dev[..0x1_0000], &image[..0x1_0000]);
+        assert_eq!(&dev[0x1_1000..n], &image[0x1_1000..n]);
+        assert!(dev[n..].iter().all(|b| *b == 0xee));
+        let sb = crate::block_image::Super::parse(&dev[0x1_0000..0x1_1000]).expect("btrfs");
+        assert_ne!(sb.fsid, IMAGE_FS, "its own UUID");
+        assert_eq!(sb.metadata_uuid, Some(IMAGE_FS));
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(s)
+                if s.starts_with("the block image is written: 0 MiB")
+                    && s.contains(&crate::block_image::uuid_text(&sb.fsid))
+                    && s.contains("grown to 4 MiB")
+                    && s.contains("metadata made DUP"))),
+            "{events:?}"
+        );
+        // The timeline (tests/e2e/live-lib.sh) sees the check and the write
+        // as two stretches of step 7.
+        let details: Vec<&String> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Detail(d) if d.starts_with("$ simurvan-installer: ") => Some(d),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(details.len(), 2, "{details:?}");
+        assert!(details[0].contains("sha256") && details[1].contains("write"));
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(s)
+                if s.contains("step 7 writes the root file system"))),
+            "{events:?}"
+        );
+    }
+
+    /// ADR 0088: a block image that is not as the manifest says, or that
+    /// the manifest does not cover, is never written: the file system is
+    /// made and the files copied, as without it; the partition is not
+    /// touched by the image.
+    #[test]
+    fn a_block_image_not_as_built_is_never_written_and_files_are_copied() {
+        for case in [Block::Changed, Block::Unlisted] {
+            let (seen, events, dev, _) = block_install(case);
+            assert!(
+                dev.iter().all(|b| *b == 0xee),
+                "{case:?}: nothing written to the partition"
+            );
+            assert!(!seen.iter().any(|c| c.starts_with("btrfstune")), "{seen:?}");
+            let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
+            let at = |p: &str| seen.iter().position(|c| c.contains(p));
+            let mkfs = pos("mkfs.btrfs -f -L simurvan /dev/vda2");
+            assert!(mkfs.is_some(), "{case:?}: {seen:?}");
+            assert!(in_order(mkfs, pos("btrfs subvolume create /mnt/@")));
+            assert!(in_order(mkfs, at("root.tar.zst /mnt")), "{seen:?}");
+            let want = if case == Block::Changed {
+                "not as built"
+            } else {
+                "not in the medium's signed manifest"
+            };
+            assert!(
+                events.iter().any(|e| matches!(e, Event::Note(s)
+                    if s.starts_with("the block image is not used (") && s.contains(want)
+                        && s.ends_with("the files are copied instead"))),
+                "{case:?}: {events:?}"
+            );
+            assert!(
+                !seen
+                    .iter()
+                    .any(|c| c.starts_with("btrfs filesystem resize"))
+            );
+        }
+    }
+
+    /// ADR 0088: a copy that cannot be made the machine's own (btrfstune
+    /// fails, or udev keeps the image's UUID, which genfstab would write
+    /// into fstab) is not used: unmounted, made anew, the files copied.
+    #[test]
+    fn a_block_image_that_cannot_be_made_its_own_falls_back_to_files() {
+        for case in [Block::TuneFails, Block::StaleUdev] {
+            let (seen, events, _, _) = block_install(case);
+            let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
+            let at = |p: &str| seen.iter().position(|c| c.contains(p));
+            let tune = pos("btrfstune -M ");
+            let mkfs = pos("mkfs.btrfs -f -L simurvan /dev/vda2");
+            // The fallback's own unmount, not the one of step 2.
+            let unmount = seen.iter().rposition(|c| c == "umount -R /mnt");
+            assert!(in_order(tune, unmount), "{case:?}: {seen:?}");
+            assert!(in_order(unmount, mkfs), "{case:?}: {seen:?}");
+            assert!(
+                in_order(mkfs, at("root.tar.zst /mnt")),
+                "{case:?}: {seen:?}"
+            );
+            assert!(
+                !seen
+                    .iter()
+                    .any(|c| c.starts_with("btrfs filesystem resize"))
+            );
+            let want = if case == Block::TuneFails {
+                "superblock checksum mismatch"
+            } else {
+                "not the new"
+            };
+            assert!(
+                events.iter().any(|e| matches!(e, Event::Note(s)
+                    if s.starts_with("the block image is not used (") && s.contains(want))),
+                "{case:?}: {events:?}"
+            );
+        }
+    }
+
+    /// Without the block image on the medium nothing of ADR 0088 runs:
+    /// step 4 makes the file system as before.
+    #[test]
+    fn without_a_block_image_step_4_makes_the_file_system_as_before() {
+        let seen = image_install(false);
+        let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
+        assert!(in_order(
+            pos("mkfs.btrfs -f -L simurvan /dev/vda2"),
+            pos("btrfs subvolume create /mnt/@")
+        ));
+        assert!(!seen.iter().any(|c| c.starts_with("btrfstune")));
     }
 
     /// An image that is not as built stops the install before step 6.

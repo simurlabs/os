@@ -12,7 +12,8 @@ another product, need written permission.
 
 Covered: the Simurgh logo and every art derived from it, including
   docs/assets/simurgh/ (the SVG and its PNG renders)
-  crates/simurvan-installer/src/tui/simurgh-*.txt (the logo as console
-    half-block cells, made by packaging/simurgh/cells.py)
+  crates/simurvan-installer/src/tui/simurgh-*.txt (the logo as a 1-bit
+    mask the installer draws in console cells, made by
+    packaging/simurgh/cells.py)
 and any other half-block cells, PNG or splash image made from it.
 The script packaging/simurgh/cells.py itself is code, under GPL-3.0-only.

@@ -68,8 +68,10 @@ e2e_fetch() {
 
 # e2e_timeline: the last install run's timeline, for the run's per-step
 # times (tests/e2e/install_timeline.py, ADR 0039): from the installer's own log,
-# each step, each command it ran, and where a stretch of files began
-# (./ from the image's archive, / copied from the live system). Seconds
+# each step, each command it ran (the block image's check and write, ADR
+# 0088, are such lines: "$ simurvan-installer: ..."), and where a stretch
+# of files began (./ from the image's archive, / copied from the live
+# system). Seconds
 # as the log counts them; nothing secret is in these lines (the log masks
 # a hash, and no passphrase is ever an argument).
 e2e_timeline() {
