@@ -167,6 +167,10 @@ jobs:
       # The ISO E2E install job's kernel cache (every check still made on
       # a hit) and its runner's CPU row in timings.tsv.
       - run: bash tests/iso_e2e_speed_test.sh
+      # ISO E2E keeps its logs and screens as artifacts with a retention,
+      # never in a branch of this repository, and writes no contents
+      # (audit SH-1).
+      - run: bash tests/e2e_logs_test.sh
       - run: bash tests/install_timeline_test.sh
       - run: bash tests/adr_0086_test.sh
       - run: bash tests/adr_0087_test.sh
