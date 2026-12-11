@@ -110,8 +110,8 @@ nothing was chosen (Response 2 from the GTK back end, 1 from one that
 cancels); Super+Q closes the focused window, then the other. A screen that
 fails is in the artifact `iso-e2e-screens`; a desktop step that fails
 also takes the screen as it was then (`shots/desktop-fail-N.png`) and
-writes Hyprland's view of it to the guest's log. Logs and screens go to
-the branch `e2e/iso-<run id>` too, readable with plain git.
+writes Hyprland's view of it to the guest's log. Logs are in the
+artifact `iso-e2e-logs`; both artifacts are kept 90 days.
 
 `timings.tsv` starts with the runner's CPU (`cpu`, its class, cores,
 model; `tests/ci/host-cpu.sh`): the VMs run on the host's CPU, so the

@@ -5,12 +5,14 @@
 #
 # simurvan's version counts the commits behind HEAD (rev-list --count), so
 # the build needs all of them. `actions/checkout` with `fetch-depth: 0` also
-# fetches every branch and tag, and this repository holds about 870 `e2e/*`
-# branches of E2E logs and screens: 7.7 GiB, copied twice more by the
-# builds. Packages (aarch64) ran out of disk on it ("No space left on
-# device"). This fetches HEAD's own history only (15 MiB), the same count,
-# and each BRANCH named (main, for a run that merges main into its commit)
-# as origin/BRANCH.
+# fetches every branch and tag, and this repository holds `e2e/*` branches
+# of E2E logs and screens (1,882 of them, most of its 18 GB, on
+# 2026-12-11), copied twice more by the builds. Packages (aarch64) ran out
+# of disk on it ("No space left on device"). ISO E2E no longer pushes them
+# (its logs are artifacts only, audit SH-1), but the old ones stay until
+# they are deleted by hand. This fetches HEAD's own history only (15 MiB),
+# the same count, and each BRANCH named (main, for a run that merges main
+# into its commit) as origin/BRANCH: still the fast way once they are gone.
 set -Eeuo pipefail
 
 git config --global --add safe.directory "$PWD"
