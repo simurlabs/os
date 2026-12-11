@@ -66,4 +66,10 @@ line (the file count and the key are in `/run/simurvan/install.log`), and
 *Erase and install* waits for it. A damaged stick is named by its file:
 write the ISO to it again.
 
+Looking for the stick never writes to the computer's own disks: they are
+looked into only when no stick has answered for most of the wait (about
+30 s; `simurvan.medium_wait` sets the wait), each partition read-only and
+without replaying its journal (ADR 0092). An ISO kept as a file on an
+internal disk is found then.
+
 Then follow `docs/FIRST-INSTALL.md`.

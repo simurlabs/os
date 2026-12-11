@@ -175,8 +175,12 @@ jobs:
       # stacked over the image tree as the initramfs stacks it (root, a
       # loop device, overlayfs: this runner has them), the initramfs's
       # handler in dash and busybox ash against stand-ins.
-      - run: bash tests/ci/apt-install.sh squashfs-tools btrfs-progs busybox
+      - run: bash tests/ci/apt-install.sh squashfs-tools btrfs-progs busybox xfsprogs
       - run: sudo bash tests/adr_0089_test.sh
+      # ADR 0092: the medium search never writes to a disk: in dash and
+      # busybox ash against stand-ins, and as root on loop devices (an ext4,
+      # btrfs and XFS copied while mounted, byte for byte the same after).
+      - run: sudo bash tests/adr_0092_test.sh
       # The key a run by hand reuses an earlier ISO by (ISO E2E, job "ISO inputs").
       - run: bash tests/iso_inputs_test.sh
 

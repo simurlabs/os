@@ -479,7 +479,7 @@ for off in 0 $offs; do
     fi
 done
 [[ -n $ilist ]] || die "cannot find the main archive (init, busybox) in the live initramfs ($(wc -w <<<"$offs") stream starts tried; first archive: $(bsdtar -tf "$img" 2>&1 | head -3 | paste -sd" "); head: $(head -c 8 -- "$img" | od -An -tx1 | tr -d "\n"))"
-for c in sh mount umount mkdir sleep find losetup blkid lsblk mountpoint readlink modprobe dmesg tail cat; do
+for c in sh mount umount mkdir sleep find losetup blkid lsblk mountpoint blockdev readlink modprobe dmesg tail cat; do
     grep -qE "^(usr/)?s?bin/$c\$" <<<"$ilist" || die "the live initramfs has no $c, which hooks/simurvan-medium or simurvan-shell runs"
 done
 for c in date tr; do
