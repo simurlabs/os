@@ -521,7 +521,9 @@ A() { # apps-online with the stand-ins; its output in $W/apps.out
 calls() { if [[ -f $W/apps-simurvan.log ]]; then wc -l <"$W/apps-simurvan.log"; else echo 0; fi; }
 check "SH-M3: apps-online: another update holding the lock is waited for" A APPS_BUSY=2
 check "SH-M3: ... tried again in the same run (3 calls)" test "$(calls)" = 3
-check "SH-M3: ... Chromium installed this boot, and the service done" bash -c "grep -qx chromium '$W/installed' && grep -qx 'disable simurvan-apps-online.service' '$W/systemctl.log'"
+# UI-13: disabled without a daemon-reload, as firstboot does: a reload at
+# boot stalls every other job (bin/firstboot); the next boot reads the link.
+check "SH-M3: ... Chromium installed this boot, and the service done (UI-13: no reload)" bash -c "grep -qx chromium '$W/installed' && grep -qx 'disable --no-reload simurvan-apps-online.service' '$W/systemctl.log'"
 check "SH-M3: ... the journal says it waited" grep -q 'another update holds the lock' "$W/apps.out"
 check "no network (any other failure): ends 0" A APPS_UPDATE=fail
 check "... tried once, pending until the next boot" bash -c "[[ \$(wc -l <'$W/apps-simurvan.log') == 1 ]] && grep -q 'trying again at the next boot' '$W/apps.out'"

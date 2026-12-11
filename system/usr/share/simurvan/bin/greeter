@@ -43,7 +43,11 @@ CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
 FALLBACK=${SIMURVAN_LOGIN_FALLBACK_CMD:-/usr/share/simurvan/bin/login-fallback}
 # Test-only switches (ADR 0036 decision 9), made by the ISO E2E only.
 E2E=${SIMURVAN_E2E_DIR:-/etc/simurvan/e2e}
-run=${XDG_RUNTIME_DIR:-/tmp}/simurvan-greeter
+# Without a runtime directory (pam_systemd missing from greetd's PAM stack)
+# a new private one, never a fixed name in /tmp another user could make
+# first and steer these files through (audit UI-10).
+run=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/simurvan-greeter}
+[[ -n $run ]] || run=$(mktemp -d -t simurvan-greeter.XXXXXXXXXX) || exit 1
 mkdir -p -- "$run"
 rm -f -- "$run/failed" "$run/instance" "$run/launched"
 export SIMURVAN_GREETER_STATE=$run

@@ -42,6 +42,7 @@ S
 cat >"$bin/Hyprland" <<'S'
 #!/usr/bin/env bash
 env | sort >"$WORK/hyprland-env"
+[[ -e $HOME/.config/hypr/hyprland.lua ]] && echo yes >"$WORK/entry-at-hyprland"
 cp -- "$WORK/simurvan" "$WORK/simurvan-at-hyprland" 2>/dev/null
 S
 # systemd-cat: runs the command after --; without one, keeps what it reads.
@@ -94,6 +95,14 @@ echo 'wrote a theme file'
 echo done >>"$WORK/simurvan"
 [[ -z ${THEME_APPLY_FAILS:-} ]] || { echo 'error: no theme' >&2; exit 1; }
 S
+# setup-user (ADR 0093): places the person's entry file, says so.
+cat >"$bin/setup-user" <<'S'
+#!/usr/bin/env bash
+echo setup-user >>"$WORK/simurvan"
+[[ -z ${SETUP_FAILS:-} ]] || { echo 'error: cannot set up' >&2; exit 1; }
+mkdir -p "$HOME/.config/hypr" && : >"$HOME/.config/hypr/hyprland.lua"
+echo 'placed hypr/hyprland.lua'
+S
 cat >"$bin/notify-send" <<'S'
 #!/usr/bin/env bash
 echo "$*" >>"$WORK/notified"
@@ -101,12 +110,12 @@ S
 chmod +x "$bin"/*
 
 fresh() {
-    rm -f -- "$work"/{systemctl,systemctl-env,dbus,child-env,hyprland-env,journal,journal-tags,layers,pkill,restarted,qs-env,notified,simurvan,simurvan-at-hyprland}
+    rm -f -- "$work"/{systemctl,systemctl-env,dbus,child-env,hyprland-env,journal,journal-tags,layers,pkill,restarted,qs-env,notified,simurvan,simurvan-at-hyprland,entry-at-hyprland}
 }
 E() { # E [VAR=value...] CMD...: with the stand-ins and nothing else
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" HOME="$work/home" SIMURVAN_SYS="$work/sys" \
         SIMURVAN_CLIENT_ENV="$work/client.env" SIMURVAN_GREETER_LIB="$work/lib" \
-        SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" "$@"
+        SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" SIMURVAN_SETUP_USER_CMD="$bin/setup-user" "$@"
 }
 gpu() { # gpu DRIVER VENDOR DEVICE
     rm -rf -- "$work/sys"
@@ -213,6 +222,29 @@ E THEME_APPLY_FAILS=1 SIMURVAN_LEAVE_FRAME_CMD=false bash "$B/session" >"$work/c
 check "session: a failed theme apply does not stop the desktop" test -s "$work/hyprland-env"
 check "session: ... its error in the journal" has journal 'simurvan-theme: error: no theme'
 check "session: ... nothing on the console" test ! -s "$work/console"
+
+# ADR 0093 (audit UI-1): a person the machine has not set up yet (added
+# after the install) is set up at their login, before the theme and
+# Hyprland, once.
+rm -rf -- "${work:?}/home"
+fresh
+E SIMURVAN_LEAVE_FRAME_CMD=false bash "$B/session" >"$work/console" 2>&1
+check "UI-1: a person not set up yet is set up at the login" has simurvan setup-user
+check "UI-1: ... before the theme is applied" test "$(head -n1 "$work/simurvan")" = setup-user
+check "UI-1: ... and Hyprland starts with their entry file" test -s "$work/entry-at-hyprland"
+check "UI-1: ... said in the journal (simurvan-setup-user)" has journal 'simurvan-setup-user: placed hypr/hyprland.lua'
+check "UI-1: ... nothing on the console" test ! -s "$work/console"
+fresh
+E bash "$B/session"
+check "UI-1: set up once: the next login leaves them as they are" bash -c '! grep -qx setup-user "$1"' _ "$work/simurvan"
+check "UI-1: ... and starts the desktop" test -s "$work/entry-at-hyprland"
+rm -rf -- "${work:?}/home"
+fresh
+E SETUP_FAILS=1 SIMURVAN_LEAVE_FRAME_CMD=false bash "$B/session" >"$work/console" 2>&1
+check "UI-1: a failed setup never stops the login" test -s "$work/hyprland-env"
+check "UI-1: ... its error in the journal" has journal 'simurvan-setup-user: error: cannot set up'
+check "UI-1: ... nothing on the console" test ! -s "$work/console"
+rm -rf -- "${work:?}/home"
 
 gpu vmwgfx 0x15ad 0x0405
 fresh
