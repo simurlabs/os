@@ -400,7 +400,7 @@ fi
 # A step of the desktop stage that failed left the screen as it was then.
 for f in "$WORK"/shots/desktop-fail-*.png; do
     if [[ -e $f ]]; then
-        say "FAIL the desktop stage: its screen at the failure is shots/$(basename "$f") (iso-e2e-screens, and the e2e/ branch of this run)"
+        say "FAIL the desktop stage: its screen at the failure is shots/$(basename "$f") (artifact iso-e2e-screens)"
     fi
 done
 for c in canary:boot kernel:kernel-boot; do

@@ -23,6 +23,34 @@ check() { # check <name> <cmd...>
 # tmpfs there that simurvan's builds outgrew (build-packages.sh).
 check "the work copy is not under /tmp" bash -c "grep -qx 'work=\$(mktemp -d -p /var/tmp simurvan-build.XXXXXX)' '$ROOT/packaging/build-packages.sh' && ! grep -qE '^work=\\\$\(mktemp -d\)' '$ROOT/packaging/build-packages.sh'"
 
+# SH-17: simurvan's version is r<commits behind HEAD>.g<HEAD>, and the
+# count orders the versions. Without the whole history there is no count:
+# pkgver() fails instead of guessing r0 (which sorts below every published
+# version, so the package never upgrades). The PKGBUILD's own pkgver() on
+# a small history: whole, shallow (a depth-1 checkout), and no git at all.
+sh17=$(mktemp -d) || { echo "FAIL temp dir"; exit 1; }
+sh17_pkgver() { # sh17_pkgver CHECKOUT: the PKGBUILD's pkgver() run there, as makepkg does
+    mkdir -p "$1/packaging/simurvan" && cp -- "$ROOT/packaging/simurvan/PKGBUILD" "$1/packaging/simurvan/"
+    env -u SIMURVAN_REVISION GIT_CEILING_DIRECTORIES="$sh17" bash -c 'startdir=$1/packaging/simurvan; source "$startdir/PKGBUILD"; pkgver' _ "$1" 2>"$sh17/err"
+}
+git init -q -b main "$sh17/whole"
+printf '[package]\nversion = "0.0.1"\n' >"$sh17/whole/Cargo.toml"
+for i in 1 2 3; do
+    echo "$i" >"$sh17/whole/n"
+    git -C "$sh17/whole" add -A && git -C "$sh17/whole" -c user.name=t -c user.email=t@t commit -qm "$i"
+done
+h=$(git -C "$sh17/whole" rev-parse --short=8 HEAD)
+git clone -q --depth 1 "file://$sh17/whole" "$sh17/shallow"
+mkdir "$sh17/nogit" && cp -- "$sh17/whole/Cargo.toml" "$sh17/nogit/"
+sh17_fails() { # sh17_fails CHECKOUT WORDS: pkgver() fails there, prints no version, and says WORDS
+    local v
+    ! v=$(sh17_pkgver "$1") && [[ -z $v ]] && grep -q -- "$2" "$sh17/err"
+}
+check "SH-17: pkgver counts the whole history" test "$(sh17_pkgver "$sh17/whole")" = "0.0.1.r3.g$h"
+check "SH-17: a shallow checkout fails, no version guessed" sh17_fails "$sh17/shallow" shallow
+check "SH-17: a tree without git fails, no version guessed" sh17_fails "$sh17/nogit" 'not a git checkout'
+rm -rf -- "$sh17"
+
 # SH-M5: installer/install.sh runs build-packages.sh on the person's own
 # machine. It must leave git's ownership check (CVE-2022-24765) as it was
 # for everyone else, and no `builder` account behind. Stand-ins for the
@@ -38,9 +66,13 @@ if ((EUID != 0)) && command -v fakeroot >/dev/null; then bp_wrap=(fakeroot); fi
 if ((EUID == 0)) || ((${#bp_wrap[@]})); then
     bpw=$(mktemp -d) || { echo "FAIL temp dir"; exit 1; }
     mkdir -p "$bpw/bin"
-    for t in useradd userdel chown git; do
+    # useradd: fails as for a name taken when USERADD_FAIL=1.
+    printf '#!/bin/sh\necho "useradd $*" >>"$BPW/calls.log"\n[ "${USERADD_FAIL:-0}" != 1 ] || exit 9\n' >"$bpw/bin/useradd"
+    for t in userdel chown; do
         printf '#!/bin/sh\necho "%s $*" >>"$BPW/calls.log"\n' "$t" >"$bpw/bin/$t"
     done
+    # git: logged; `git config` changes nothing, anything else is the real git.
+    printf '#!/bin/sh\necho "git $*" >>"$BPW/calls.log"\n[ "$1" = config ] && exit 0\nexec %s "$@"\n' "$(command -v git)" >"$bpw/bin/git"
     # id builder: the account exists only when BUILDER_EXISTS=1.
     printf '#!/bin/sh\necho "id $*" >>"$BPW/calls.log"\n[ "${BUILDER_EXISTS:-0}" = 1 ]\n' >"$bpw/bin/id"
     printf '#!/bin/sh\nexit 0\n' >"$bpw/bin/makepkg"
@@ -53,18 +85,66 @@ printf '%s\n' "$@" >>"$BPW/runuser.log"
 work=${*: -2:1} pkg=${*: -1}
 mkdir -p "$work/out" && : >"$work/out/$pkg-1-1-any.pkg.tar.zst"
 echo "$work" >"$BPW/work"
+# SNAP=1: what the build's work copy held for makepkg.
+[[ ${SNAP:-0} == 1 ]] && cp -a -- "$work/src" "$BPW/src"
+exit 0
 S
     chmod +x "$bpw/bin"/*
     check "SH-M5: build-packages.sh builds with the stand-ins" bp_run
     check "SH-M5: it never changes git's system configuration" bash -c "! grep -q '^git config --system' '$bpw/calls.log'"
     check "SH-M5: makepkg alone gets safe.directory, in its own environment" bash -c "grep -qxF GIT_CONFIG_COUNT=1 '$bpw/runuser.log' && grep -qxF GIT_CONFIG_KEY_0=safe.directory '$bpw/runuser.log' && grep -qxF 'GIT_CONFIG_VALUE_0=*' '$bpw/runuser.log'"
-    check "SH-M5: the builder account it made is removed again" bash -c "grep -qx 'useradd -m builder' '$bpw/calls.log' && grep -qx 'userdel -r builder' '$bpw/calls.log'"
+    check "SH-M5: the account it made is removed again" bash -c "u=\$(sed -n 's/^useradd .* //p' '$bpw/calls.log' | tail -n1); [[ -n \$u ]] && grep -qx \"userdel \$u\" '$bpw/calls.log'"
     check "SH-M5: ... after the build, never before" bash -c "[[ \$(grep -n 'userdel' '$bpw/calls.log' | cut -d: -f1) -gt \$(grep -n 'chown' '$bpw/calls.log' | cut -d: -f1) ]]"
     check "SH-M5: and its work copy" bash -c "w=\$(cat '$bpw/work'); [[ -n \$w && ! -e \$w ]]"
     check "SH-M5: a builder account that was there stays" bp_run BUILDER_EXISTS=1
-    check "SH-M5: ... (not made, not removed)" bash -c "! grep -qE '^(useradd|userdel) ' '$bpw/calls.log'"
+    check "SH-M5: ... (not made, not removed)" bash -c "! grep -qE '^(useradd|userdel) (.* )?builder\$' '$bpw/calls.log'"
+    # SH-22: ... and makepkg never runs as it: an account the machine had
+    # (a build box's own builder, its processes maybe running) could write
+    # into the work copy while the packages install.sh installs as root
+    # are built. Each build makes a system account of its own, by a name
+    # of its own, and refuses one that is there already.
+    check "SH-22: ... nor builds as it" bash -c "! grep -qx builder '$bpw/runuser.log' && ! grep -q 'builder:' '$bpw/calls.log'"
+    check "SH-22: the build makes an account of its own" bash -c "grep -qE '^useradd --system --no-create-home --home-dir /var/tmp/simurvan-build\.[A-Za-z0-9]+ --shell /usr/bin/nologin simurvan-build-[0-9]+\$' '$bpw/calls.log'"
+    check "SH-22: ... builds as it, removes it after" bash -c "u=\$(sed -n 's/^useradd .* //p' '$bpw/calls.log' | tail -n1); grep -qx \"\$u\" '$bpw/runuser.log' && grep -qx \"userdel \$u\" '$bpw/calls.log'"
+    bp_fails() { ! bp_run "$@"; }
+    check "SH-22: an account by that name already there is refused" bp_fails USERADD_FAIL=1
+    check "SH-22: ... nothing built as it, and it is not removed" bash -c "[[ ! -s '$bpw/runuser.log' ]] && ! grep -q '^userdel' '$bpw/calls.log'"
     check "SH-M5: a failed build ends non-zero" bash -c "! env PATH='$bpw/bin:$PATH' BPW='$bpw' MAKEPKG_FAIL=1 ${bp_wrap[*]} bash '$ROOT/packaging/build-packages.sh' '$bpw/out' --only simurvan-keyring"
-    check "SH-M5: ... and removes the account it made too" grep -qx 'userdel -r builder' "$bpw/calls.log"
+    check "SH-M5: ... and removes the account it made too" bash -c "u=\$(sed -n 's/^useradd .* //p' '$bpw/calls.log' | tail -n1); [[ -n \$u ]] && grep -qx \"userdel \$u\" '$bpw/calls.log'"
+
+    # SH-12: the work copy is the checkout's files as git sees them (tracked,
+    # as edited, and new ones not ignored), never its .git, target/ or
+    # out/ (an 18 GB history, a cargo build, the last ISO, copied to
+    # /var/tmp by install.sh on the person's machine). simurvan's version
+    # comes from the checkout itself (SH-17). A checkout of its own:
+    fx=$bpw/fx
+    mkdir -p "$fx/packaging/simurvan"
+    cp -- "$ROOT/packaging/build-packages.sh" "$fx/packaging/"
+    cp -- "$ROOT/packaging/simurvan/PKGBUILD" "$fx/packaging/simurvan/"
+    cp -- "$ROOT/.gitignore" "$fx/"
+    echo one >"$fx/kept" && echo gone >"$fx/deleted"
+    git init -q -b main "$fx" && git -C "$fx" add -A && git -C "$fx" -c user.name=t -c user.email=t@t commit -qm 1
+    echo two >"$fx/kept" && git -C "$fx" -c user.name=t -c user.email=t@t commit -qam 2
+    echo edited >"$fx/kept" && rm "$fx/deleted" && echo new >"$fx/untracked"
+    mkdir -p "$fx/target/release" "$fx/out" && echo build >"$fx/target/release/simurvan" && echo iso >"$fx/out/simurvan.iso"
+    fxh=$(git -C "$fx" rev-parse --short=8 HEAD)
+    fx_run() { # fx_run CHECKOUT: its build-packages.sh --only simurvan with the stand-ins, the copy kept
+        rm -rf -- "$bpw"/*.log "$bpw/src"
+        env PATH="$bpw/bin:$PATH" BPW="$bpw" SNAP=1 ${bp_wrap[@]+"${bp_wrap[@]}"} bash "$1/packaging/build-packages.sh" "$bpw/out" --only simurvan >"$bpw/run.out" 2>&1
+    }
+    check "SH-12: build-packages.sh builds from a checkout" fx_run "$fx"
+    check "SH-12: the copy has no .git" test ! -e "$bpw/src/.git"
+    check "SH-12: ... no target/ (ignored)" test ! -e "$bpw/src/target"
+    check "SH-12: ... no out/ (ignored)" test ! -e "$bpw/src/out"
+    check "SH-12: ... the tracked files as edited" grep -qx edited "$bpw/src/kept"
+    check "SH-12: ... a new file not ignored" grep -qx new "$bpw/src/untracked"
+    check "SH-12: ... not a file deleted in the checkout" test ! -e "$bpw/src/deleted"
+    check "SH-12: ... and the recipes" test -f "$bpw/src/packaging/simurvan/PKGBUILD"
+    check "SH-12: makepkg gets the checkout's revision" grep -qxF "SIMURVAN_REVISION=r2.g$fxh" "$bpw/runuser.log"
+    git clone -q --depth 1 "file://$fx" "$bpw/fxs"
+    rm -f -- "$bpw/runuser.log"
+    check "SH-17: a shallow checkout builds no simurvan" bash -c "! env PATH='$bpw/bin:$PATH' BPW='$bpw' ${bp_wrap[*]} bash '$bpw/fxs/packaging/build-packages.sh' '$bpw/out' --only simurvan"
+    check "SH-17: ... before makepkg" test ! -e "$bpw/runuser.log"
     rm -rf -- "$bpw"
 else
     echo "skip: build-packages.sh with stand-ins (needs root or fakeroot)"
@@ -80,6 +160,10 @@ out=$(mktemp -d)
 # ...); a real system installs them, so the test does too.
 sed -i -E 's/^[[:space:]]*NoExtract/#&/' /etc/pacman.conf
 pacman -S --needed --noconfirm snapper btrfs-progs pacman-contrib fakeroot >/dev/null
+# simurvan's version counts every commit (SH-17): a depth-1 checkout
+# (CI's) gets its whole history first, and main's for the upgrade below.
+(cd "$ROOT" && bash packaging/fetch-history.sh) || { echo "FAIL the checkout's history (packaging/fetch-history.sh)"; exit 1; }
+git -C "$ROOT" fetch -q --no-tags origin '+refs/heads/main:refs/remotes/origin/main' 2>/dev/null || true
 "$ROOT/packaging/build-packages.sh" "$out" || { echo "FAIL build"; exit 1; }
 pkg=$(compgen -G "$out/simurvan-[0-9]*.pkg.tar.*" | head -n1)
 snap=$(compgen -G "$out/simurvan-snapshot-*.pkg.tar.*" | head -n1)
@@ -92,6 +176,7 @@ check "and nothing else" bash -c "ls '$konly' | grep -v '\.sig\$' | grep -qvx 's
 # they were (the container has no builder account and no /etc/gitconfig).
 check "SH-M5: the builds added no safe.directory to git's system configuration" bash -c '[[ -z $(git config --system --get-all safe.directory) ]]'
 check "SH-M5: and left no builder account" bash -c '! id builder'
+check "SH-22: nor an account of their own" bash -c '! getent passwd | grep -q "^simurvan-build-"'
 # The snapshot package: the testing date from snapshot.conf, as its version
 # and in its server list.
 # shellcheck source=../packaging/snapshot.conf
@@ -116,8 +201,9 @@ check "the lock is for that day" grep -qxF "date=$SNAPSHOT" "$ROOT/packaging/aar
 # upgraded in place by the new package, and every old path still works.
 old=$(mktemp -d)
 git config --global --add safe.directory '*' 2>/dev/null || true
-if git -C "$ROOT" fetch -q --depth=1 origin main 2>/dev/null &&
-    git -C "$ROOT" worktree add -q --detach "$old/os" FETCH_HEAD 2>/dev/null; then
+# origin/main with its whole history (fetch-history.sh above): a depth-1
+# fetch here would make the repository shallow again (SH-17).
+if git -C "$ROOT" worktree add -q --detach "$old/os" origin/main 2>/dev/null; then
     bsdtar -xOf "$pkg" usr/bin/simurvan >"$old/simurvan" && chmod 755 "$old/simurvan"
     if bash "$old/os/packaging/build-packages.sh" "$old/out" --bin "$old/simurvan" --only simurvan >"$old/build.log" 2>&1; then
         oldpkg=$(compgen -G "$old/out/simurvan-[0-9]*.pkg.tar.*" | head -n1)

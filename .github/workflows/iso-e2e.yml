@@ -335,7 +335,7 @@ jobs:
     timeout-minutes: 50   # about 16 min: an install, then the two chains
     permissions:
       actions: read     # the ISO of an earlier run, when one is reused
-      contents: write   # only to publish the logs and screens to an e2e/ branch
+      contents: read
     outputs:
       timings: ${{ steps.speed.outputs.timings }}
       installed: ${{ steps.speed.outputs.installed }}
@@ -356,7 +356,7 @@ jobs:
       # The VMs run on the host's CPU (-cpu host), and runners differ: the
       # same tree's install job took 897 s on an Intel Xeon 6975P-C and
       # 1044 s on an AMD EPYC 7763. Its class goes into timings.tsv too
-      # (iso-x86_64.sh), so the speed summary and the e2e/iso-<run> branch
+      # (iso-x86_64.sh), so the speed summary and the iso-e2e-logs artifact
       # say which CPU every second was measured on.
       - name: The runner's CPU
         run: |
@@ -417,6 +417,10 @@ jobs:
             echo 'SPEED_EOF'
             echo "login_shell_ms=$(cat /tmp/iso-e2e/login-shell-ms 2>/dev/null)"
           } >>"$GITHUB_OUTPUT"
+      # Each job's logs and screens are its artifacts, kept 90 days (the
+      # longest GitHub keeps one). No job pushes them to a branch: one root
+      # commit per job per run made 1,882 e2e/* branches and an 18 GB
+      # repository (audit SH-1).
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -424,26 +428,17 @@ jobs:
           path: |
             /tmp/iso-e2e/*.log
             /tmp/iso-e2e/*.tsv
+            /tmp/iso-e2e/install-events.jsonl
+            /tmp/iso-e2e/login-shell-ms
           if-no-files-found: ignore
+          retention-days: 90
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: iso-e2e-screens
           path: /tmp/iso-e2e/shots/*.png
           if-no-files-found: ignore
-      # Logs and screenshots also go to a throwaway branch, readable with
-      # plain git (artifacts need the web UI).
-      - if: always()
-        run: |
-          set -e
-          d=$(mktemp -d)
-          cp /tmp/iso-e2e/*.log /tmp/iso-e2e/*.tsv /tmp/iso-e2e/install-events.jsonl /tmp/iso-e2e/login-shell-ms "$d/" 2>/dev/null || true
-          mkdir -p "$d/shots" && cp /tmp/iso-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
-          cd "$d"
-          git init -q -b main .
-          git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "ISO E2E run ${{ github.run_id }}" || exit 0
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/e2e/iso-${{ github.run_id }}
+          retention-days: 90
 
   dualboot:
     name: Dual boot next to Windows, encrypted, from the ISO (x86_64 UEFI VM)
@@ -455,7 +450,7 @@ jobs:
     timeout-minutes: 45  # a normal run takes about 8 min
     permissions:
       actions: read     # the ISO of an earlier run, when one is reused
-      contents: write   # only to publish the logs and screens to an e2e/ branch
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - name: Host tools
@@ -487,23 +482,14 @@ jobs:
             /tmp/dual-e2e/*.log
             /tmp/dual-e2e/*.tsv
           if-no-files-found: ignore
+          retention-days: 90
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dual-e2e-screens
           path: /tmp/dual-e2e/shots/*.png
           if-no-files-found: ignore
-      - if: always()
-        run: |
-          set -e
-          d=$(mktemp -d)
-          cp /tmp/dual-e2e/*.log /tmp/dual-e2e/*.tsv "$d/" 2>/dev/null || true
-          mkdir -p "$d/shots" && cp /tmp/dual-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
-          cd "$d"
-          git init -q -b main .
-          git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "Dual-boot E2E run ${{ github.run_id }}" || exit 0
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/e2e/dual-${{ github.run_id }}
+          retention-days: 90
 
   live:
     # The tests that only boot the live ISO, one after another on one
@@ -518,7 +504,7 @@ jobs:
     timeout-minutes: 45  # about 15 min: five tests of a few live boots each
     permissions:
       actions: read     # the ISO of an earlier run, when one is reused
-      contents: write   # only to publish the refusal test's logs and screens to an e2e/ branch
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - name: Host tools
@@ -574,6 +560,7 @@ jobs:
             /tmp/shell-e2e/*.log
             /tmp/shell-e2e/shots/*.png
           if-no-files-found: ignore
+          retention-days: 90
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -583,6 +570,7 @@ jobs:
             /tmp/lowmem-e2e/*.jsonl
             /tmp/lowmem-e2e/shots/**/*.png
           if-no-files-found: ignore
+          retention-days: 90
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -593,6 +581,7 @@ jobs:
             /tmp/bootframes-e2e/shots/**/*.tsv
             /tmp/bootframes-e2e/shots/**/*.png
           if-no-files-found: ignore
+          retention-days: 90
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -601,31 +590,21 @@ jobs:
             /tmp/medium-e2e/*.log
             /tmp/medium-e2e/shots/*.png
           if-no-files-found: ignore
+          retention-days: 90
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: refuse-e2e-logs
           path: /tmp/refuse-e2e/*.log
           if-no-files-found: ignore
+          retention-days: 90
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: refuse-e2e-screens
           path: /tmp/refuse-e2e/shots/*.png
           if-no-files-found: ignore
-      - if: always()
-        run: |
-          set -e
-          d=$(mktemp -d)
-          cp /tmp/refuse-e2e/*.log "$d/" 2>/dev/null || true
-          mkdir -p "$d/shots" && cp /tmp/refuse-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
-          mkdir -p "$d/medium/shots" && cp /tmp/medium-e2e/*.log "$d/medium/" 2>/dev/null || true
-          cp /tmp/medium-e2e/shots/*.png "$d/medium/shots/" 2>/dev/null || true
-          cd "$d"
-          git init -q -b main .
-          git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "Refusal E2E run ${{ github.run_id }}" || exit 0
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/e2e/refuse-${{ github.run_id }}
+          retention-days: 90
 
   migrate:
     name: systemd-boot install moved to Limine and back, through the real chain (x86_64 UEFI VM)
@@ -637,7 +616,7 @@ jobs:
     timeout-minutes: 40  # an install and six boots: about 6 min
     permissions:
       actions: read     # the ISO of an earlier run, when one is reused
-      contents: write   # only to publish the logs to an e2e/ branch
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - name: Host tools
@@ -666,16 +645,7 @@ jobs:
           name: migrate-e2e-logs
           path: /tmp/migrate-e2e/*.log
           if-no-files-found: ignore
-      - if: always()
-        run: |
-          set -e
-          d=$(mktemp -d)
-          cp /tmp/migrate-e2e/*.log "$d/" 2>/dev/null || true
-          cd "$d"
-          git init -q -b main .
-          git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "Migration E2E run ${{ github.run_id }}" || exit 0
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/e2e/migrate-${{ github.run_id }}
+          retention-days: 90
 
   hardware-machines:
     # The hardware harness's machines (ADR 0068 decision 7), one job each
@@ -765,6 +735,7 @@ jobs:
             ${{ runner.temp }}/hardware-e2e/result.txt
             ${{ runner.temp }}/hardware-e2e/results/
           if-no-files-found: ignore
+          retention-days: 90
 
   gpu:
     # ADR 0036. One unattended install, then each case on its own
@@ -787,7 +758,7 @@ jobs:
     timeout-minutes: 35
     permissions:
       actions: read     # the ISO of an earlier run, when one is reused
-      contents: write   # only to publish the logs and screens to an e2e/ branch
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - name: Host tools
@@ -828,17 +799,7 @@ jobs:
             /tmp/gpu-e2e/summary.md
             /tmp/gpu-e2e/shots/*.png
           if-no-files-found: ignore
-      - if: always()
-        run: |
-          set -e
-          d=$(mktemp -d)
-          cp /tmp/gpu-e2e/*.log /tmp/gpu-e2e/summary.md "$d/" 2>/dev/null || true
-          mkdir -p "$d/shots" && cp /tmp/gpu-e2e/shots/*.png "$d/shots/" 2>/dev/null || true
-          cd "$d"
-          git init -q -b main .
-          git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "GPU E2E run ${{ github.run_id }}" || exit 0
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/e2e/gpu-${{ github.run_id }}
+          retention-days: 90
 
   bench:
     # The login bench (tests/e2e/bench-x86_64.sh), by hand only: several
@@ -927,6 +888,7 @@ jobs:
             /var/tmp/bench/*.log
             /var/tmp/bench/summary.md
           if-no-files-found: warn
+          retention-days: 90
 
   summary:
     # The run's speed in its own summary (ADR 0037): each job's wall time,

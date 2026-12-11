@@ -59,7 +59,8 @@ jobs:
       - name: Root filesystem from the pinned aarch64 copy, simurvan from [simurvan]
         run: |
           export GNUPGHOME=/tmp/gnupg-e2e
-          mkdir -m700 -p "$GNUPGHOME"
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
           gpg --batch --quick-gen-key --passphrase '' 'throwaway <e2e@simurvan.invalid>' ed25519 sign never
           KEY_FPR=$(gpg --with-colons --list-keys e2e@simurvan.invalid | awk -F: '/^fpr/ { print $10; exit }')
           export KEY_FPR

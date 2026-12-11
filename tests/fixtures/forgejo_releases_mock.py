@@ -9,7 +9,9 @@ are at /<owner>/<repo>/releases/download/<tag>/<name>.
 
 STATE_DIR/state.json holds the repository; STATE_DIR/blobs the files;
 STATE_DIR/faults one fault per line, consumed when used: "corrupt-upload NAME"
-(stores other bytes).
+(stores other bytes), "fail-upload NAME" (a 500, nothing stored). An
+attachment is renamed with PATCH .../releases/ID/assets/ATTACHMENT_ID
+{"name": ...}, as on Forgejo.
 """
 import email.parser
 import email.policy
@@ -126,6 +128,8 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(400, {"message": "no attachment field"})
             data = part.get_payload(decode=True)
             name = q.get("name", [part.get_filename()])[0]
+            if fault("fail-upload", name):
+                return self.reply(500, {"message": "upload failed"})
             if fault("corrupt-upload", name):
                 data = data + b"x"
             a = {"id": s["next"], "name": name, "size": len(data)}
@@ -136,6 +140,14 @@ class H(BaseHTTPRequestHandler):
             save(s)
             return self.reply(201, a)
         m = re.fullmatch(base + r"/releases/(\d+)/assets/(\d+)", u.path)
+        if m and method == "PATCH":
+            r = next((r for r in rels if r["id"] == int(m[1])), None)
+            a = r and next((a for a in r["assets"] if a["id"] == int(m[2])), None)
+            if not a:
+                return self.reply(404, {"message": "Not Found"})
+            a["name"] = json.loads(self.body()).get("name") or a["name"]
+            save(s)
+            return self.reply(201, a)
         if m and method == "DELETE":
             r = next((r for r in rels if r["id"] == int(m[1])), None)
             a = r and next((a for a in r["assets"] if a["id"] == int(m[2])), None)
@@ -151,6 +163,9 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.route("POST")
+
+    def do_PATCH(self):
+        self.route("PATCH")
 
     def do_DELETE(self):
         self.route("DELETE")

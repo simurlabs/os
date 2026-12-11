@@ -67,7 +67,8 @@ jobs:
       - name: The copy, from the lock (throwaway key for the build root)
         run: |
           export GNUPGHOME=/tmp/gnupg-build
-          mkdir -m700 -p "$GNUPGHOME"
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
           gpg --batch --quick-gen-key --passphrase '' 'throwaway <build@simurvan.invalid>' ed25519 sign never
           KEY_FPR=$(gpg --with-colons --list-keys build@simurvan.invalid | awk -F: '/^fpr/ { print $10; exit }')
           echo "BUILD_KEY_FPR=$KEY_FPR" >>"$GITHUB_ENV"

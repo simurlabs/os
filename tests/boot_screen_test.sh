@@ -147,6 +147,76 @@ check "the installed system lays the boot screen out in its own pixels too (Devi
 check "the real script in real Plymouth: tests/boot_wing_test.sh (its own job)" test -x "$ROOT/tests/boot_wing_test.sh"
 refuse "the theme draws no name, bar or text" \
     grep -nE 'wordmark|Image\.Text|SetBootProgress.*bar|Image\("(light|thread)\.png"\)' "$PLY/simurvan.script"
+# ADR 0091: the login screen's Caps Lock hint, drawn for each size by
+# make-boot-art.py, asked only while a passphrase is asked and never once a
+# screen has gone (the keyboard Plymouth's script asks may have gone with
+# it).
+check "the Caps Lock words are the login screen's (Zafaran.js, Hairline.qml, make-boot-art.py)" bash -c "
+    z='$ROOT/shell/greeter/Zafaran.js' q='$ROOT/shell/greeter/Hairline.qml' a='$ROOT/packaging/art/make-boot-art.py' f='$PLY/simurvan.script'
+    grep -qF 'return [caps ? \"Caps Lock\" : \"\",' \"\$z\" && grep -q '^HINT_WORDS = \"Caps Lock\" ' \"\$a\" &&
+    grep -qF 'font.pixelSize: Math.max(10, Math.round(field.layout.featherH * 0.6))' \"\$q\" &&
+    grep -q '^HINT_SHARE = 0.6 ' \"\$a\" && grep -q '^HINT_MIN = 10\$' \"\$a\" &&
+    grep -qF 'local.px = local.k * Math.Max(10, round(Math.Int(Math.Max(12, local.lw * 0.06)) * 0.6));' \"\$f\" &&
+    grep -qF 'y: field.layout.lineY + Math.max(3, Math.round(field.layout.gap * 0.3))' \"\$q\" &&
+    grep -q '^HINT_DROP = 0.3 ' \"\$a\" && grep -q '^HINT_DROP_MIN = 3\$' \"\$a\" &&
+    grep -qF 'local.drop = local.k * Math.Max(3, round(Math.Int(local.lw * 0.05) * 0.3));' \"\$f\" &&
+    grep -qF 'font.letterSpacing: 1' \"\$q\" && grep -q '^HINT_TRACK = 1 ' \"\$a\" &&
+    grep -qF 'font.family: \"Inter\"' \"\$q\" && grep -qF 'color: Z.gilt' \"\$q\" &&
+    grep -qF 'opacity: says !== \"\" && !field.going ? 0.85 : 0' \"\$q\" &&
+    grep -q '^HINT_OPACITY = 0.85 ' \"\$a\" && grep -qx 'HINT_OPACITY = 0.85;' \"\$f\" &&
+    grep -qF 'local.k = local.thick;' \"\$f\""
+check "the hint's images are the ones the script names, at the sizes and scales it reads" python3 - "$ROOT" <<'PY'
+import importlib.util, re, struct, sys
+root = sys.argv[1]
+spec = importlib.util.spec_from_file_location("a", root + "/packaging/art/make-boot-art.py")
+a = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(a)
+ply = root + "/system/usr/share/simurvan/boot/plymouth"
+script = open(ply + "/simurvan.script").read()
+rows = re.findall(r'HINT_PX\[(\d+)\] = (\d+); HINT_K\[\d+\] = (\d+); HINT_W\[\d+\] = ([0-9.]+); '
+                  r'HINT_DX\[\d+\] = (\d+); HINT_DY\[\d+\] = (\d+); HINT_FILE\[\d+\] = "([^"]+)";', script)
+ladder = a.hint_ladder()
+assert [(int(r[1]), int(r[2]), r[6]) for r in rows] == [(px, k, f"caps-{px}.png") for px, k in ladder], rows
+assert [int(r[0]) for r in rows] == list(range(len(ladder)))
+assert f"HINT_N = {len(rows)};" in script
+for r in rows:
+    head = open(f"{ply}/{r[6]}", "rb").read(24)
+    w, h = struct.unpack(">II", head[16:24])
+    # The ink inside the text box, as wide as the words at that size.
+    assert 0 <= int(r[4]) and int(r[4]) + w <= float(r[3]) + 1 and h <= int(r[1]) * 1.2, (r, w, h)
+import glob, os
+assert sorted(os.path.basename(p) for p in glob.glob(ply + "/caps-*.png")) == sorted(r[6] for r in rows)
+# The nine sizes of tests/boot_caps_test.sh each have their words drawn.
+for size in ("800x600", "1024x768", "1366x768", "1920x1080", "2560x1440", "2560x1600", "3840x2160", "3440x1440", "1200x1920"):
+    g = a.hint_geometry(*(int(v) for v in size.split("x")))
+    assert (g["px"], g["k"]) in ladder, (size, g)
+PY
+check "Caps Lock is asked only while a passphrase is asked, and never once a screen has gone" python3 - "$PLY/simurvan.script" <<'PY'
+import re, sys
+text = open(sys.argv[1]).read()
+code = "\n".join(l.split("#", 1)[0].rstrip() for l in text.splitlines())
+assert code.count("GetCapslockState") == 1, code.count("GetCapslockState")
+body = re.search(r"fun caps_hint\(\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert re.search(r"if \(asking\) \{\s*if \(caps_known\) \{\s*if \(Plymouth\.GetCapslockState\(\)\) \{", body), body
+# caps_known starts true and is only ever made false, when a screen goes.
+assert [l.strip() for l in code.splitlines() if re.match(r"\s*caps_known\s*=", l)] == ["caps_known = 1;", "caps_known = 0;"]
+hot = re.search(r"fun hotplug_callback\(\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert re.search(r"if \(local\.n < screens\) \{\s*caps_known = 0;", hot), hot
+assert "Plymouth.SetDisplayHotplugFunction(hotplug_callback);" in code
+# Asked at each frame and at each key; the hint goes with the ask and at quit.
+refresh = re.search(r"fun refresh_callback\(\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert "caps_hint();" in refresh
+pw = re.search(r"fun password_callback\(prompt, count\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert pw.rstrip().endswith("field_draw();\n    caps_hint();"), pw
+for fn in ("field_hide", "quit_callback"):
+    b = re.search(r"fun " + fn + r"\(\) \{\n(.*?)\n\}", code, re.S).group(1)
+    assert "hint_show(0);" in b, fn
+# Shown or not, at once: never faded.
+show = re.search(r"fun hint_show\(on\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert "hint.SetOpacity(HINT_OPACITY);" in show and "hint.SetOpacity(0);" in show, show
+PY
+check "the real script in real Plymouth with Caps Lock: tests/boot_caps_test.sh (CI's Arch job)" bash -c "
+    test -x '$ROOT/tests/boot_caps_test.sh' && grep -qF 'bash tests/boot_caps_test.sh' '$ROOT/.github/workflows/ci.yml'"
 check "the screen is Zafaran night, rgb(26, 29, 36)" bash -c "
     grep -qx 'Window.SetBackgroundTopColor(0.102, 0.114, 0.141);' '$PLY/simurvan.script' &&
     grep -qx 'Window.SetBackgroundBottomColor(0.102, 0.114, 0.141);' '$PLY/simurvan.script'"
