@@ -1,0 +1,11 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001H[2J[001;001H[8;056;240t[2J[001;001HBdsDxe: loading Boot0009 "Simurvan" from HD(1,GPT,4FBA60FA-79CC-49B4-9EC7-EA45F24D8252,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+BdsDxe: starting Boot0009 "Simurvan" from HD(1,GPT,4FBA60FA-79CC-49B4-9EC7-EA45F24D8252,0x800,0x200000)/\EFI\simurvan\BOOTX64.EFI
+[001;001H[001;001HP+q6E616D65\E2E: PASS the boot screen let go: plymouth-quit.service succeeded in 103 ms, 4165 ms after the kernel started
+E2E: boot 10: the new kernel's trial
+E2E: PASS V the trial runs the new kernel (7.3.6-arch1-1)
+E2E: PASS V the new kernel confirmed: the normal entry is the default
+E2E: PASS V no unit failed on the new kernel
+E2E: PASS V doctor: no failures on the new kernel
+E2E: PASS V slot a starts 7.3.5-arch1-1, whose modules stay kept
+E2E: PASS V slot a's initramfs was built for 7.3.5-arch1-1
+E2E: E2E-STAGE-DONE 10
