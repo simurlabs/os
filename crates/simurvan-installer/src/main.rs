@@ -10,6 +10,8 @@
 //! simurvan-installer --table-packages ARCH         the hardware table's packages (iso/driver-cache.sh)
 //! simurvan-installer --medium-verify DIR KEYRING   check DIR as a medium (iso/build.sh)
 //! simurvan-installer --driver-cache                this medium's driver cache, checked (ISO E2E)
+//! simurvan-installer --root-image-layout           the block image's subvolumes (iso/root-image.sh)
+//! simurvan-installer --root-image-mkfs STAGE OUT PROFILE  its mkfs.btrfs call (iso/root-image.sh)
 //! ```
 
 mod tui;
@@ -48,6 +50,14 @@ fn main() -> ExitCode {
             .map_err(|e| format!("{base}: {e}"))
             .map(|t| println!("{}", steps::package_list(&t).join("\n"))),
         ["--image-shared", target, live, out] => image_shared(target, live, out),
+        // Build time (iso/root-image.sh, ADR 0087): the subvolumes the
+        // block image is laid out in, and the mkfs.btrfs call that writes
+        // a staged tree to it the same way every time.
+        ["--root-image-layout"] => {
+            print!("{}", simurvan_install_core::root_image::layout());
+            Ok(())
+        }
+        ["--root-image-mkfs", stage, out, profile] => root_image_mkfs(stage, out, profile),
         // Build time (iso/driver-cache.sh, ADR 0045): every package of
         // Arch's repositories the hardware table can give on ARCH.
         ["--table-packages", arch] => simurvan_install_core::hardware_plan::Table::embedded()
@@ -94,6 +104,17 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `--root-image-mkfs STAGE OUT PROFILE`: the mkfs.btrfs call for the
+/// staged tree, one `env`/`arg` line each (ADR 0087).
+fn root_image_mkfs(stage: &str, out: &str, profile: &str) -> Result<(), String> {
+    use simurvan_install_core::root_image;
+    let level = root_image::level(profile)
+        .ok_or_else(|| format!("the compression profile is release or fast, not {profile:?}"))?;
+    let m = root_image::mkfs(Path::new(stage), out, level)?;
+    print!("{}", m.render()?);
+    Ok(())
 }
 
 /// `--driver-cache`: the cache on the medium the live system booted from,

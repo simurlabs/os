@@ -1994,7 +1994,7 @@ fn install_steps<E: Exec>(
         m,
         STEPS[3],
         "mkfs.btrfs",
-        &["-f", "-L", "simurvan", &fs_dev],
+        &["-f", "-L", crate::root_image::FS_LABEL, &fs_dev],
     )?;
     let root = fs_dev;
 

@@ -17,6 +17,10 @@
 #           with what they need, so the install's step 9 finds them there and
 #           downloads nothing
 #
+# Then it builds the block image of the same root (iso/root-image.sh, ADR
+# 0087), checks it and says its size and SHA-256: measured, not yet put on
+# the medium. Needs btrfs-progs 7.3 or later and a C compiler.
+#
 # SIMURVAN_ISO_COMPRESSION (iso/compression.sh, ADR 0037) sets the zstd
 # level: 19 for release (the default), lower for a fast pull request build.
 # The window (--long=27) is the same in both: the installer reads it.
@@ -42,6 +46,8 @@ die() { printf 'make-image: %s\n' "$*" >&2; exit 1; }
 source "$HERE/compression.sh"
 # shellcheck source=image-lib.sh disable=SC1091
 source "$HERE/image-lib.sh"
+# shellcheck source=root-image.sh disable=SC1091
+source "$HERE/root-image.sh"
 iso_compression "${SIMURVAN_ISO_COMPRESSION:-release}" || exit 2
 
 [[ -d $live/usr && -d $tree ]] || die "no live root at $live or no ISO tree at $tree"
@@ -145,4 +151,39 @@ zstd -dc --long=27 "$out/root.tar.zst" | tar --quoting-style=literal -tvf - |
     awk '$1 ~ /^-/ {p = substr($0, index($0, $6)); n = split(p, d, "/"); k = d[2] "/" d[3] "/" d[4]; a[k] += $3}
          END {for (k in a) printf "%d\t%s\n", a[k] / 1048576, k}' | sort -rn | head -n 12 |
     while IFS=$'\t' read -r mib dir; do printf '    %6d  %s\n' "$mib" "$dir"; done || true
+rm -rf -- "$tgt" "$listed" "$work/image-all" "$work/image-covered"
+
+# The block image (ADR 0087, S1 of ADR 0086): the same root laid out as
+# the install's btrfs and written as one file system image, its data
+# compressed here (zstd, btrfs's own), the same file every time from the
+# same packages. Built and measured on every ISO build; not on the medium
+# yet (the install still unpacks the archives above): its size decides
+# how it goes on (ADR 0087 decision 5). A fast build makes it twice and
+# refuses two different images. SIMURVAN_ROOT_IMAGE=0 leaves it out.
+if [[ ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
+    blk=$work/root.btrfs stage=$work/root-image-stage
+    rm -rf -- "$stage" "$work/root-image-boot"
+    shim=$(root_image_shim "$work") || die "cannot build the block image's mkfs-seed"
+    raw=$(($(du -sb -- "$tgt" | cut -f1) - $(du -sb -- "$tgt/boot" | cut -f1)))
+    root_image_stage "$tgt" "$stage" "$installer" "$work/root-image-boot" ||
+        die "cannot lay the image's root out as subvolumes"
+    say "image: writing the block image (mkfs.btrfs --rootdir, $ISO_COMPRESSION, $(mkfs.btrfs --version | sed -n 1p))"
+    t0=$SECONDS
+    root_image_build "$stage" "$blk" "$installer" "$ISO_COMPRESSION" "$shim" || die "mkfs.btrfs failed"
+    took=$((SECONDS - t0))
+    root_image_check "$blk" "$installer" || die "the block image is not the install's file system"
+    sum=$(sha256sum <"$blk" | cut -d' ' -f1)
+    size=$(stat -c %s -- "$blk")
+    if [[ $ISO_COMPRESSION == fast ]]; then
+        rm -f -- "$blk"
+        root_image_build "$stage" "$blk" "$installer" "$ISO_COMPRESSION" "$shim" || die "mkfs.btrfs failed the second time"
+        again=$(sha256sum <"$blk" | cut -d' ' -f1)
+        [[ $again == "$sum" ]] || die "the block image is not the same twice: $sum, then $again"
+        twice="the same twice"
+    else
+        twice="built once"
+    fi
+    say "image: block image $((size >> 20)) MiB for $((raw >> 20)) MiB of files (written in $took s), sha256 $sum, $twice"
+    rm -rf -- "$blk" "$stage" "$work/root-image-boot" "$work/mkfs-seed.so"
+fi
 rm -rf -- "$tgt" "$listed" "$work/image-all" "$work/image-covered"

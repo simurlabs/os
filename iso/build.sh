@@ -62,6 +62,11 @@ say "compression: $ISO_COMPRESSION (live root $SFS_COMP, system image zstd -$IMA
 
 ((EUID == 0)) || die "run as root (mkarchiso needs it)"
 command -v mkarchiso >/dev/null || die "install archiso first: pacman -S archiso"
+# The block image (iso/root-image.sh, ADR 0087) is built with the system
+# image: mkfs.btrfs with SOURCE_DATE_EPOCH (btrfs-progs 7.3 or later).
+if [[ ${SIMURVAN_ISO_IMAGE:-1} != 0 && ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
+    command -v mkfs.btrfs >/dev/null || die "install btrfs-progs first: pacman -S btrfs-progs"
+fi
 [[ -d /usr/share/archiso/configs/releng ]] || die "archiso releng profile not found"
 
 if [[ -z $BIN ]]; then
