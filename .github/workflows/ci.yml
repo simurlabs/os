@@ -242,6 +242,12 @@ jobs:
         run: |
           pacman -S --noconfirm --needed plymouth gtk3 xorg-server-xvfb xdotool imagemagick python-pillow
           BOOT_WING_OUT=$PWD/boot-wing bash tests/boot_wing_test.sh
+      # ADR 0091: the boot screen's Caps Lock hint as Plymouth draws it (the
+      # real script in plymouthd in Xvfb, Caps Lock answered from the X
+      # server's by tests/plymouth/caps_x11.c) at nine sizes: the login
+      # screen's words in its place, only while asked and Caps Lock is on.
+      - name: The boot screen's Caps Lock hint (plymouthd in Xvfb, nine sizes)
+        run: BOOT_CAPS_OUT=$PWD/boot-caps bash tests/boot_caps_test.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -249,6 +255,7 @@ jobs:
           path: |
             greeter.png
             boot-wing/*.png
+            boot-caps/*.png
           if-no-files-found: ignore
       # setup-user (theme files, includes, migration) needs the binary too.
       - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/iso_test.sh
