@@ -71,6 +71,15 @@ is_nonfree() { # is_nonfree FILE: named in NONFREE_PACKAGES, or a LicenseRef-* l
     lic=$( (bsdtar -xOf "$1" .PKGINFO 2>/dev/null || tar -xOf "$1" .PKGINFO 2>/dev/null) | sed -n 's/^license = //p' || true)
     grep -q '^LicenseRef-' <<<"$lic"
 }
+# A name an asset cannot have as it is (audit SH-19): GitHub stores a
+# file named with anything outside [A-Za-z0-9._-] (an epoch's ":", a "+"
+# in a version) under another name than the database gives, and pacman
+# then gets a 404. aarch64-snapshot.sh renames such files before the
+# database is made; here they are refused before anything is uploaded.
+for p in "$@"; do
+    [[ $(basename -- "$p") =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] ||
+        die "$(basename -- "$p"): GitHub renames a release asset with characters outside A-Z a-z 0-9 . _ - (an epoch's ':', a '+'), and pacman would not find it under the database's name; refusing it"
+done
 for p in "$@"; do
     if ((NONFREE_CHANNEL)); then
         [[ " $NONFREE_PACKAGES " == *" $(pkg_name "$p") "* ]] ||
@@ -127,22 +136,58 @@ gh_download() {
         -o "$2" "${API}/releases/assets/$1"
 }
 assets=$(all_assets)
-upload() { # upload FILE NAME
-    local id
+# A file that replaces an asset goes up under a staging name ("staged."
+# and its own name, the extension kept) and takes the asset's place only
+# once it is there: the old asset is deleted and the staged one renamed
+# (PATCH .../releases/assets/ID, GitHub's "update a release asset"). An
+# upload that fails leaves the channel as it was, never without the file
+# or with half of it (audit SH-8); a staged file an earlier publish left
+# behind is deleted first. The name is missing only between the delete
+# and the rename, two API calls, not for a whole upload.
+declare -A staged=()
+post() { # post FILE NAME: uploaded under NAME, its asset id printed
+    gh_api POST "$UPLOADS/releases/$rid/assets?name=$(jq -rn --arg n "$2" '$n | @uri')" \
+        -H "Content-Type: application/octet-stream" --data-binary "@$1" | jq -r .id
+}
+stage() { # stage FILE NAME: FILE uploaded, under NAME if there is none yet
+    local id old
     id=$(asset_id "$2")
-    if [[ -n $id ]]; then
-        # Package files are named by version, so one that is already there
-        # is the same file: replacing it would only open a window in which
-        # a client finds it missing. Databases are always replaced.
-        if [[ ${EXACT:-} == 1 || $CHANNEL == candidates ]] && [[ $2 != "$REPO_NAME".db* && $2 != "$REPO_NAME".files* ]]; then
-            say "kept $2 (already there)"
-            return 0
-        fi
-        gh_api DELETE "$API/releases/assets/$id" >/dev/null
+    if [[ -z $id ]]; then
+        uploaded_id=$(post "$1" "$2")
+        staged[$2]=''
+        return 0
     fi
-    uploaded_id=$(gh_api POST "$UPLOADS/releases/$rid/assets?name=$2" \
-        -H "Content-Type: application/octet-stream" --data-binary "@$1" | jq -r .id)
-    say "uploaded $2"
+    # Package files are named by version, so one that is already there
+    # is the same file: replacing it would only open a window in which
+    # a client finds it missing. Databases are always replaced.
+    if [[ ${EXACT:-} == 1 || $CHANNEL == candidates ]] && [[ $2 != "$REPO_NAME".db* && $2 != "$REPO_NAME".files* ]]; then
+        say "kept $2 (already there)"
+        staged[$2]=kept
+        return 0
+    fi
+    old=$(asset_id "staged.$2")
+    [[ -z $old ]] || gh_api DELETE "$API/releases/assets/$old" >/dev/null
+    uploaded_id=$(post "$1" "staged.$2")
+    [[ $uploaded_id =~ ^[0-9]+$ ]] || die "no asset id for the upload of $2"
+    staged[$2]="$id $uploaded_id"
+}
+swap() { # swap NAME: a staged upload of NAME takes the old asset's place
+    local id new
+    if [[ -n ${staged[$1]} && ${staged[$1]} != kept ]]; then
+        read -r id new <<<"${staged[$1]}"
+        gh_api DELETE "$API/releases/assets/$id" >/dev/null
+        gh_api PATCH "$API/releases/assets/$new" --retry 5 --retry-all-errors \
+            -d "$(jq -n --arg n "$1" '{name: $n}')" >/dev/null ||
+            die "$1 is uploaded as staged.$1 (asset $new) but could not be renamed: rename it to $1 on the $CHANNEL release"
+    fi
+    unset 'staged[$1]'
+}
+upload() { # upload FILE NAME
+    local how
+    stage "$1" "$2"
+    how=${staged[$2]}
+    swap "$2"
+    [[ $how == kept ]] || say "uploaded $2"
 }
 
 # candidates (ADR 0013) is a store of exact files for promotion, not a
@@ -240,10 +285,16 @@ for p in "$@"; do
     upload "$repo/$b" "$b"
     upload "$repo/$b.sig" "$b.sig"
 done
+# Each database and its signature are both uploaded before either takes
+# its place, so a client finds the new database next to the old signature
+# only for the few API calls between their swaps.
 for n in db files; do
-    upload "$repo/$REPO_NAME.$n.tar.gz" "$REPO_NAME.$n"
+    stage "$repo/$REPO_NAME.$n.tar.gz" "$REPO_NAME.$n"
     [[ $n != db ]] || our_db=$uploaded_id
-    upload "$repo/$REPO_NAME.$n.tar.gz.sig" "$REPO_NAME.$n.sig"
+    stage "$repo/$REPO_NAME.$n.tar.gz.sig" "$REPO_NAME.$n.sig"
+    swap "$REPO_NAME.$n"
+    swap "$REPO_NAME.$n.sig"
+    say "uploaded $REPO_NAME.$n and $REPO_NAME.$n.sig"
 done
 
 # Remove package files the database no longer names, while the database is

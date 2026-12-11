@@ -19,7 +19,10 @@ line, consumed when used: "fail-upload NAME" (a 500 after a partial asset),
 for one download of it, by either way), "swap-after-download NAME FILE"
 (once a download of NAME is served, NAME becomes FILE's bytes under a new
 asset id and updated_at: another publish replacing it meanwhile),
-"swap-after-upload NAME FILE" (the same, right after NAME is uploaded).
+"swap-after-upload NAME FILE" (the same, right after NAME is uploaded, or
+right after another asset is renamed to NAME).
+An asset is renamed with PATCH .../releases/assets/ID {"name": ...}, as on
+GitHub; a name another asset of the release has is refused (422).
 """
 import hashlib
 import json
@@ -218,6 +221,24 @@ class H(BaseHTTPRequestHandler):
                         self.send_header("Content-Length", "0")
                         self.end_headers()
                         return
+            return self.reply(404, {"message": "Not Found"})
+        if m and method == "PATCH":
+            d = json.loads(self.body())
+            for r in rels:
+                for a in r["assets"]:
+                    if a["id"] == int(m[1]):
+                        name = re.sub(r"[^A-Za-z0-9._-]", "_", d.get("name", a["name"]))
+                        if any(o["name"] == name and o is not a for o in r["assets"]):
+                            return self.reply(422, {"message": "already_exists"})
+                        a.update(name=name, updated_at=stamp(s))
+                        src = fault("swap-after-upload", name, arg=True)
+                        if src:
+                            na = dict(a, id=s["next"], updated_at=stamp(s))
+                            s["next"] += 1
+                            shutil.copyfile(src, os.path.join(BLOBS, str(na["id"])))
+                            r["assets"][r["assets"].index(a)] = na
+                        save(s)
+                        return self.reply(200, a)
             return self.reply(404, {"message": "Not Found"})
         if m and method == "DELETE":
             for r in rels:
