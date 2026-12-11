@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the simurvan packages into OUT_DIR with makepkg. Runs on Arch Linux
-# (or an Arch container) as root: makepkg itself runs as the unprivileged
-# user `builder`, created if missing and removed again when this build made
-# it (installer/install.sh runs this on the person's own machine).
+# (or an Arch container) as root: makepkg itself runs as an unprivileged
+# system account this build makes for itself and removes again
+# (installer/install.sh runs this on the person's own machine).
 #
 #   packaging/build-packages.sh OUT_DIR [--bin PREBUILT_SIMURVAN] [--quickshell]
 #                                       [--hyprland] [--plymouth] [--greetd]
@@ -19,7 +19,7 @@
 # decision 4), are built only with --only, each alone: a kernel build
 # takes an hour or more (the Packages workflow's hardware-kernels jobs).
 # makepkg checks the kernel tarball's and Arch's patch's PGP signatures
-# against the recipe's validpgpkeys in builder's own keyring, so the keys
+# against the recipe's validpgpkeys in the build account's own keyring, so the keys
 # of packaging/hardware-kernels/keys are imported there first, and only
 # those.
 #
@@ -79,50 +79,68 @@ while (($#)); do
 done
 die() { printf 'build-packages: %s\n' "$*" >&2; exit 1; }
 
-((EUID == 0)) || die "run as root (makepkg runs as the user builder)"
+((EUID == 0)) || die "run as root (makepkg runs as an account the build makes)"
 command -v makepkg >/dev/null || die "makepkg not found (pacman/base-devel)"
 # What this build adds to the machine goes again when it ends, however
-# it ends: its work copy, and the account `builder` when this build made
-# it (audit SH-M5). An account that was there before is not this build's.
-work='' made_builder=0
+# it ends: its work copy and its account (audit SH-M5).
+work='' builder=''
 cleanup() {
-    [[ -n $work ]] && rm -rf -- "$work"
-    if ((made_builder)); then
-        # Anything still running as builder is this build's own leftover
-        # (a gpg-agent from a source signature check).
-        pkill -KILL -u builder 2>/dev/null || true
-        userdel -r builder >/dev/null 2>&1 ||
-            printf 'build-packages: could not remove the account builder this build made\n' >&2
+    if [[ -n $builder ]]; then
+        # Anything still running as it is this build's own leftover (a
+        # gpg-agent from a source signature check).
+        pkill -KILL -u "$builder" 2>/dev/null || true
+        userdel "$builder" >/dev/null 2>&1 ||
+            printf 'build-packages: could not remove the account %s this build made\n' "$builder" >&2
     fi
+    [[ -n $work ]] && rm -rf -- "$work"
 }
 trap cleanup EXIT
-if ! id builder >/dev/null 2>&1; then
-    useradd -m builder
-    made_builder=1
-fi
 mkdir -p -- "$OUT"
 OUT=$(realpath -- "$OUT")
 
 # makepkg writes next to the PKGBUILD and reads the checkout through git:
-# work on a copy owned by builder. Never under /tmp: arch-chroot
+# work on a copy owned by the build account. Never under /tmp: arch-chroot
 # (build-aarch64.sh) mounts a tmpfs there, sized at half the runner's
 # memory, and simurvan's release and test builds outgrew it on 2026-12-06
 # ("No space left on device" in check(), Packages (aarch64) 47596671295,
 # with 87 GB free on the runner's disk). /var/tmp is on that disk.
 work=$(mktemp -d -p /var/tmp simurvan-build.XXXXXX)
-cp -a -- "$ROOT/." "$work/src"
+# makepkg runs as a system account made for this build alone: no login, no
+# home but the work copy, a name of its own. Never an account the machine
+# had (a build box's `builder`): its processes may be running and could
+# write into the work copy while the packages are built that install.sh
+# then installs as root (audit SH-22). A name already taken is refused.
+useradd --system --no-create-home --home-dir "$work" --shell /usr/bin/nologin "simurvan-build-$$" ||
+    die "cannot make the build account simurvan-build-$$ (an account by that name is not this build's)"
+builder=simurvan-build-$$
+# git refuses a checkout another user owns (CVE-2022-24765), as root's
+# here when install.sh runs this on the person's own clone. The exception
+# is given to these git commands and to makepkg alone, in their own
+# environment (git's "command" scope, which git trusts for
+# safe.directory), never in /etc/gitconfig, where it turned the check off
+# for every user of the machine, root included (audit SH-M5).
+safe_git=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*')
+src_git() { env "${safe_git[@]}" git -C "$ROOT" "$@"; }
+# The copy is the checkout's files as git sees them: tracked ones as they
+# are now, and new ones not ignored. Never .git, target/ or out/: a whole
+# history, a cargo build and the last ISO, gigabytes copied into /var/tmp
+# on the person's own machine for nothing (audit SH-12). Not a checkout
+# (a source tarball): the tree as it is.
+mkdir -p -- "$work/src"
+if [[ $(src_git rev-parse --show-toplevel 2>/dev/null) -ef $ROOT ]]; then
+    src_git ls-files -z --cached --others --exclude-standard |
+        while IFS= read -r -d '' f; do [[ -e $ROOT/$f || -L $ROOT/$f ]] && printf '%s\0' "$f"; done |
+        tar -C "$ROOT" --null --no-recursion -T - -cf - | tar -C "$work/src" -xf - ||
+        die "cannot copy the checkout"
+else
+    cp -a -- "$ROOT/." "$work/src"
+fi
 # One download of each source for every package that names it.
 mkdir -p -- "$work/sources"
-chown -R builder: "$work"
-# git, run by makepkg as builder (pkgver), refuses a checkout whose git
-# directory another user owns (CVE-2022-24765), as when the checkout is a
-# git worktree whose .git points outside the copy. The exception is given
-# to makepkg alone, in its own environment (git's "command" scope, which
-# git trusts for safe.directory), never in /etc/gitconfig, where it turned
-# the check off for every user of the machine, root included (audit SH-M5).
-env_bin=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*')
+chown -R "$builder": "$work"
+env_bin=("${safe_git[@]}")
 if [[ -n $BIN ]]; then
-    install -m755 -o builder -- "$BIN" "$work/simurvan"
+    install -m755 -o "$builder" -- "$BIN" "$work/simurvan"
     env_bin+=(SIMURVAN_BIN="$work/simurvan")
 fi
 pkgs=(simurvan simurvan-keyring simurvan-snapshot)
@@ -141,8 +159,18 @@ if ((${#ONLY[@]})); then
         esac
     done
 fi
+# simurvan's version counts the checkout's commits, which the copy has
+# not (no .git): read here, and refused here without the whole history
+# (the PKGBUILD's _revision, audit SH-17).
+for p in "${pkgs[@]}"; do
+    [[ $p == simurvan ]] || continue
+    # shellcheck disable=SC2016  # $1 and $2 are expanded by the inner bash
+    rev=$(env "${safe_git[@]}" bash -c 'source "$1" && _revision "$2"' _ "$ROOT/packaging/simurvan/PKGBUILD" "$ROOT") ||
+        die "simurvan's version needs this checkout's whole git history"
+    env_bin+=(SIMURVAN_REVISION="$rev")
+done
 # The packages built from someone else's source against the snapshot's
-# libraries: makepkg runs with --nodeps as builder, so install what each
+# libraries: makepkg runs with --nodeps as the build account, so install what each
 # needs first (sonames are provided by the packages also named).
 own_build() { # own_build NAME
     local deps
@@ -158,7 +186,7 @@ if ((GREETD)); then own_build greetd; fi
 # The user space first: the modules' package depends on it.
 if ((NVIDIA580)); then own_build nvidia-580xx-utils && own_build nvidia-580xx; fi
 if ((BROADCOMWL)); then own_build broadcom-wl-dkms; fi
-# The hardware kernels' signers, in a keyring of builder's own under the
+# The hardware kernels' signers, in a keyring of the build account's own under the
 # work copy (GNUPGHOME: runuser keeps root's HOME, and nothing of root's or
 # the machine's keyring is trusted), checked to be exactly the recipe's
 # validpgpkeys; makepkg reads the same keyring.
@@ -173,16 +201,16 @@ for k in "${KERNELS[@]}"; do
     [[ $want == "$have" && $have == "$(for f in "${keys[@]}"; do basename -- "$f" .asc; done | sort)" ]] ||
         die "packaging/hardware-kernels/keys is not $k's validpgpkeys"
     if [[ ! -d $work/gnupg ]]; then
-        install -d -m700 -o builder -- "$work/gnupg"
+        install -d -m700 -o "$builder" -- "$work/gnupg"
         env_bin+=(GNUPGHOME="$work/gnupg")
     fi
-    runuser -u builder -- env GNUPGHOME="$work/gnupg" gpg --batch --quiet --import -- "${keys[@]}" ||
-        die "cannot import the hardware kernels' signing keys for builder"
+    runuser -u "$builder" -- env GNUPGHOME="$work/gnupg" gpg --batch --quiet --import -- "${keys[@]}" ||
+        die "cannot import the hardware kernels' signing keys for the build account"
     own_build "$k"
 done
 # shellcheck disable=SC2016  # $1 is expanded by the inner bash
 for pkg in "${pkgs[@]}"; do
-    runuser -u builder -- env "${env_bin[@]}" PKGDEST="$work/out" SRCDEST="$work/sources" \
+    runuser -u "$builder" -- env "${env_bin[@]}" PKGDEST="$work/out" SRCDEST="$work/sources" \
         bash -c 'cd "$1/src/packaging/$2" && makepkg --noconfirm --nodeps --cleanbuild' _ "$work" "$pkg"
 done
 cp -- "$work"/out/*.pkg.tar.* "$OUT/"
