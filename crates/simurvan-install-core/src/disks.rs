@@ -70,6 +70,11 @@ pub struct Disk {
     pub size: u64,
     pub model: Option<String>,
     pub serial: Option<String>,
+    /// The World Wide Name the disk reports, when it has one.
+    pub wwn: Option<String>,
+    /// Its shortest link in `/dev/disk/by-id/` (udev's `ID-LINK`), made
+    /// from what the disk says it is, not from the order it was found in.
+    pub id_link: Option<String>,
     pub transport: Option<String>,
     pub removable: bool,
     pub read_only: bool,
@@ -182,6 +187,17 @@ impl Disk {
             )),
         }
     }
+    /// What tells this disk from another the kernel may later give the
+    /// same name (audit IC-1).
+    pub fn identity(&self) -> Identity {
+        Identity {
+            size: self.size,
+            model: self.model.clone(),
+            serial: self.serial.clone(),
+            wwn: self.wwn.clone(),
+            id_link: self.id_link.clone(),
+        }
+    }
     /// `path  size  model`, one line.
     pub fn summary(&self) -> String {
         format!(
@@ -191,6 +207,140 @@ impl Disk {
             self.model.as_deref().unwrap_or("(no model name)")
         )
     }
+}
+
+/// What a disk says it is, apart from the name the kernel gave it.
+///
+/// A USB, Thunderbolt or SD disk is named (`/dev/sdb`) in the order it was
+/// found: unplug one and plug in another, and the other can take the same
+/// name. Its size, model, serial number, World Wide Name and udev's
+/// `/dev/disk/by-id/` link do not move with the name (audit IC-1). Two
+/// disks of one model and size that report no serial and no WWN cannot be
+/// told apart by any of these.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub size: u64,
+    pub model: Option<String>,
+    pub serial: Option<String>,
+    pub wwn: Option<String>,
+    pub id_link: Option<String>,
+}
+
+impl Identity {
+    /// `size  model  serial S`, as the summary named the disk.
+    fn words(&self) -> String {
+        format!(
+            "{}  {}{}",
+            human(self.size),
+            self.model.as_deref().unwrap_or("(no model name)"),
+            self.serial
+                .as_deref()
+                .map(|s| format!("  serial {s}"))
+                .unwrap_or_default()
+        )
+    }
+}
+
+/// The lsblk call [`still_there`] makes, the disk's path after it.
+pub const IDENTITY: [&str; 5] = [
+    "-J",
+    "-b",
+    "-d",
+    "-o",
+    "PATH,TYPE,SIZE,MODEL,SERIAL,WWN,ID-LINK",
+];
+
+/// Why `now` (what is at `want`'s path now; `None` when nothing is) is not
+/// the disk `want` was when it was confirmed, in words; `None` when it is.
+pub fn not_the_same(want: &Disk, now: Option<&Identity>) -> Option<String> {
+    let was = want.identity();
+    match now {
+        None => Some(format!(
+            "The disk {}  {} is no longer on this machine.",
+            want.path,
+            was.words()
+        )),
+        Some(n) if *n == was => None,
+        Some(n) => Some(format!(
+            "{} is now another disk: {} (the one confirmed was {}).",
+            want.path,
+            n.words(),
+            was.words()
+        )),
+    }
+}
+
+/// Whether the disk confirmed as `want` is still the disk at its path,
+/// read again now (audit IC-1, ADR 0069 decision 4): its `/dev/disk/by-id/`
+/// link, when it had one, still leads to that path, and what lsblk reads
+/// at the path (size, model, serial, WWN, by-id link) is what it was.
+/// Nothing is written.
+///
+/// # Errors
+///
+/// Why not, in words: gone, moved to another name, another disk under its
+/// name, or lsblk could not read it.
+pub fn still_there<E: Exec>(m: &Machine<E>, want: &Disk) -> Result<(), String> {
+    if let Some(link) = &want.id_link {
+        let at = std::path::Path::new("/dev/disk/by-id").join(link);
+        match std::fs::read_link(m.path(&at.to_string_lossy())) {
+            Err(_) => return Err(not_the_same(want, None).unwrap_or_default()),
+            Ok(to) => {
+                let to = lexical(&at.parent().unwrap_or(&at).join(to));
+                if to != std::path::Path::new(&want.path) {
+                    return Err(format!(
+                        "The disk {}  {} is now {}, not {}.",
+                        want.path,
+                        want.identity().words(),
+                        to.display(),
+                        want.path
+                    ));
+                }
+            }
+        }
+    }
+    let mut args = IDENTITY.to_vec();
+    args.push(&want.path);
+    let out = m
+        .exec
+        .output("lsblk", &args)
+        .map_err(|e| format!("{} cannot be read again ({e}).", want.path))?;
+    let now = parse_identity(&out, &want.path)
+        .map_err(|why| format!("{} cannot be read again ({why}).", want.path))?;
+    not_the_same(want, now.as_ref()).map_or(Ok(()), Err)
+}
+
+/// The identity in lsblk's [`IDENTITY`] answer for `path`; `None` when it
+/// names no whole disk there.
+fn parse_identity(json: &str, path: &str) -> Result<Option<Identity>, String> {
+    let l: Lsblk = serde_json::from_str(json).map_err(|e| format!("lsblk's output: {e}"))?;
+    Ok(l.blockdevices
+        .into_iter()
+        .find(|d| d.path == path && d.kind == "disk")
+        .map(|d| Identity {
+            size: d.size.unwrap_or(0),
+            model: clean(d.model),
+            serial: clean(d.serial),
+            wwn: clean(d.wwn),
+            id_link: clean(d.id_link),
+        }))
+}
+
+/// `p` with `.` and `..` taken out by name (a by-id link is relative:
+/// `../../sdb`), without asking the file system.
+fn lexical(p: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut out = std::path::PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Bytes as the interface shows them: GiB with one decimal, or MiB.
@@ -221,6 +371,10 @@ struct Dev {
     size: Option<u64>,
     model: Option<String>,
     serial: Option<String>,
+    #[serde(default)]
+    wwn: Option<String>,
+    #[serde(default, rename = "id-link")]
+    id_link: Option<String>,
     tran: Option<String>,
     #[serde(default)]
     rm: bool,
@@ -245,7 +399,7 @@ pub const LSBLK: [&str; 4] = [
     "-J",
     "-b",
     "-o",
-    "NAME,PKNAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,RM,RO,FSTYPE,LABEL,MOUNTPOINTS",
+    "NAME,PKNAME,PATH,TYPE,SIZE,MODEL,SERIAL,WWN,ID-LINK,TRAN,RM,RO,FSTYPE,LABEL,MOUNTPOINTS",
 ];
 
 fn clean(s: Option<String>) -> Option<String> {
@@ -367,6 +521,8 @@ pub fn parse(json: &str, boot_disk: Option<&str>) -> Result<Vec<Disk>, Error> {
             size,
             model: clean(d.model),
             serial: clean(d.serial),
+            wwn: clean(d.wwn),
+            id_link: clean(d.id_link),
             transport: clean(d.tran),
             removable: d.rm,
             read_only: d.ro,
@@ -802,6 +958,155 @@ pub(crate) mod tests {
             exec: Script::default().fail("findmnt", ""),
         };
         assert_eq!(boot_disk(&m), None);
+    }
+
+    /// A USB disk as discovery saw it: its by-id link and serial.
+    fn stick() -> Disk {
+        let json = r#"{"blockdevices":[{"path":"/dev/sdb","type":"disk","size":64023257088,"model":"Ultra","serial":"4C53","wwn":"0x5000000000000001","id-link":"usb-SanDisk_Ultra_4C53-0:0","tran":"usb","rm":true,"ro":false,"fstype":null,"label":null,"mountpoints":[null]}]}"#;
+        parse(json, None).expect("lsblk").remove(0)
+    }
+
+    fn lsblk_now(
+        path: &str,
+        size: u64,
+        model: &str,
+        serial: &str,
+        wwn: &str,
+        link: &str,
+    ) -> String {
+        format!(
+            r#"{{"blockdevices":[{{"path":"{path}","type":"disk","size":{size},"model":"{model}","serial":"{serial}","wwn":"{wwn}","id-link":"{link}"}}]}}"#
+        )
+    }
+
+    /// The machine under `t`, `/dev/disk/by-id/<link>` leading to `to`.
+    fn by_id(
+        t: &std::path::Path,
+        link: &str,
+        to: Option<&str>,
+        lsblk: Option<String>,
+    ) -> Machine<crate::fake::Script> {
+        let dir = t.join("dev/disk/by-id");
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        if let Some(to) = to {
+            assert!(std::os::unix::fs::symlink(to, dir.join(link)).is_ok());
+        }
+        let exec = crate::fake::Script::default();
+        let exec = match lsblk {
+            Some(j) => exec.respond("lsblk -J -b -d -o", move |_| j.clone()),
+            None => exec,
+        };
+        Machine {
+            root: t.to_owned(),
+            exec: exec.lenient(),
+        }
+    }
+
+    /// Audit IC-1: discovery keeps what tells the disk apart (WWN and its
+    /// /dev/disk/by-id/ link), and the same disk read again passes.
+    #[test]
+    fn the_same_disk_under_its_by_id_link_and_path_is_still_there() {
+        let d = stick();
+        assert_eq!(d.wwn.as_deref(), Some("0x5000000000000001"));
+        assert_eq!(d.id_link.as_deref(), Some("usb-SanDisk_Ultra_4C53-0:0"));
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = by_id(
+            t.path(),
+            "usb-SanDisk_Ultra_4C53-0:0",
+            Some("../../sdb"),
+            Some(lsblk_now(
+                "/dev/sdb",
+                64_023_257_088,
+                "Ultra",
+                "4C53",
+                "0x5000000000000001",
+                "usb-SanDisk_Ultra_4C53-0:0",
+            )),
+        );
+        assert_eq!(still_there(&m, &d), Ok(()));
+        assert!(
+            m.exec
+                .seen()
+                .iter()
+                .any(|c| c == "lsblk -J -b -d -o PATH,TYPE,SIZE,MODEL,SERIAL,WWN,ID-LINK /dev/sdb")
+        );
+    }
+
+    /// Audit IC-1: the confirmed stick re-enumerated as /dev/sdc while
+    /// another disk took /dev/sdb: its by-id link says so before lsblk is
+    /// asked, and the words name both.
+    #[test]
+    fn a_disk_whose_by_id_link_now_leads_elsewhere_is_not_there() {
+        let d = stick();
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = by_id(
+            t.path(),
+            "usb-SanDisk_Ultra_4C53-0:0",
+            Some("../../sdc"),
+            None,
+        );
+        let r = still_there(&m, &d);
+        assert!(
+            r.as_ref().is_err_and(
+                |w| w.contains("is now /dev/sdc, not /dev/sdb") && w.contains("serial 4C53")
+            ),
+            "{r:?}"
+        );
+        assert!(m.exec.seen().is_empty(), "nothing else was asked");
+        // Its link gone altogether: unplugged.
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = by_id(t.path(), "usb-SanDisk_Ultra_4C53-0:0", None, None);
+        let r = still_there(&m, &d);
+        assert!(
+            r.as_ref()
+                .is_err_and(|w| w.contains("no longer on this machine")),
+            "{r:?}"
+        );
+    }
+
+    /// Audit IC-1: under the same path and even the same model and size,
+    /// another serial, WWN or by-id link is another disk.
+    #[test]
+    fn another_serial_wwn_or_link_under_the_same_path_is_another_disk() {
+        let d = stick();
+        for (serial, wwn, link) in [
+            ("4C54", "0x5000000000000001", "usb-SanDisk_Ultra_4C53-0:0"),
+            ("4C53", "0x5000000000000002", "usb-SanDisk_Ultra_4C53-0:0"),
+            ("4C53", "0x5000000000000001", "usb-SanDisk_Ultra_9999-0:0"),
+        ] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let m = by_id(
+                t.path(),
+                "usb-SanDisk_Ultra_4C53-0:0",
+                Some("/dev/sdb"),
+                Some(lsblk_now(
+                    "/dev/sdb",
+                    64_023_257_088,
+                    "Ultra",
+                    serial,
+                    wwn,
+                    link,
+                )),
+            );
+            let r = still_there(&m, &d);
+            assert!(
+                r.as_ref()
+                    .is_err_and(|w| w.starts_with("/dev/sdb is now another disk")),
+                "{serial} {wwn} {link}: {r:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_by_id_link_is_followed_by_name() {
+        assert_eq!(
+            lexical(std::path::Path::new("/dev/disk/by-id/../../sdb")),
+            std::path::PathBuf::from("/dev/sdb")
+        );
+        assert_eq!(
+            lexical(std::path::Path::new("/dev/disk/by-id/./../../nvme0n1")),
+            std::path::PathBuf::from("/dev/nvme0n1")
+        );
     }
 
     #[test]
