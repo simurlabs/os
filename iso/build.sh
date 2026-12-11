@@ -413,7 +413,10 @@ mapfile -t lim < <(find "$A/var/lib/pacman/local" -maxdepth 1 -type d -name 'lim
 # SIMURVAN_ISO_IMAGE=0 builds an ISO without it (installs then download).
 if [[ ${SIMURVAN_ISO_IMAGE:-1} != 0 ]]; then
     say "building the system image"
-    SIMURVAN_ISO_COMPRESSION=$ISO_COMPRESSION "$ROOT/iso/make-image.sh" "$A" "$T" "$INSTALLER" \
+    # What the ISO holds beyond its tree: the ESP image xorriso appends,
+    # counted when make-image.sh decides whether the block image fits (ADR 0088).
+    efi_bytes=$(stat -c %s -- "$WORK/work/efiboot.img") || die "no ESP image at $WORK/work/efiboot.img"
+    SIMURVAN_ISO_EXTRA_BYTES=$efi_bytes SIMURVAN_ISO_COMPRESSION=$ISO_COMPRESSION "$ROOT/iso/make-image.sh" "$A" "$T" "$INSTALLER" \
         "$ROOT/installer/packages/base.txt" "$P/pacman.conf" "$WORK" "$S/pkgs"
 fi
 

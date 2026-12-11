@@ -18,8 +18,13 @@
 #           downloads nothing
 #
 # Then it builds the block image of the same root (iso/root-image.sh, ADR
-# 0087), checks it and says its size and SHA-256: measured, not yet put on
-# the medium. Needs btrfs-progs 7.3 or later and a C compiler.
+# 0087), checks it and says its size and SHA-256. A fast build puts it on
+# the medium as TREE/simurvan/image/root.btrfs when the ISO stays under its
+# 2900 MiB with it (root_image_carry, ADR 0088): step 7 of the install then
+# writes it to the disk as it is; the signed manifest covers it like every
+# file of the tree. SIMURVAN_ISO_EXTRA_BYTES is what the ISO holds beyond
+# TREE (iso/build.sh: the ESP image xorriso appends). Needs btrfs-progs 7.3
+# or later and a C compiler.
 #
 # SIMURVAN_ISO_COMPRESSION (iso/compression.sh, ADR 0037) sets the zstd
 # level: 19 for release (the default), lower for a fast pull request build.
@@ -151,20 +156,29 @@ zstd -dc --long=27 "$out/root.tar.zst" | tar --quoting-style=literal -tvf - |
     awk '$1 ~ /^-/ {p = substr($0, index($0, $6)); n = split(p, d, "/"); k = d[2] "/" d[3] "/" d[4]; a[k] += $3}
          END {for (k in a) printf "%d\t%s\n", a[k] / 1048576, k}' | sort -rn | head -n 12 |
     while IFS=$'\t' read -r mib dir; do printf '    %6d  %s\n' "$mib" "$dir"; done || true
-rm -rf -- "$tgt" "$listed" "$work/image-all" "$work/image-covered"
+# The built root stays for the block image below, which takes it.
+rm -f -- "$listed" "$work/image-all" "$work/image-covered"
 
 # The block image (ADR 0087, S1 of ADR 0086): the same root laid out as
 # the install's btrfs and written as one file system image, its data
 # compressed here (zstd, btrfs's own), the same file every time from the
-# same packages. Built and measured on every ISO build; not on the medium
-# yet (the install still unpacks the archives above): its size decides
-# how it goes on (ADR 0087 decision 5). A fast build makes it twice and
-# refuses two different images. SIMURVAN_ROOT_IMAGE=0 leaves it out.
+# same packages. Built and measured on every ISO build. A fast build makes
+# it twice and refuses two different images, then carries it when the ISO
+# stays under its limit with it (ADR 0088; the archives above stay, the
+# install's fallback until S1d). SIMURVAN_ROOT_IMAGE=0 leaves it out;
+# SIMURVAN_ROOT_IMAGE_CARRY=0 builds it but leaves it off the medium.
 if [[ ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
     blk=$work/root.btrfs stage=$work/root-image-stage
     rm -rf -- "$stage" "$work/root-image-boot"
     shim=$(root_image_shim "$work") || die "cannot build the block image's mkfs-seed"
-    raw=$(($(du -sb -- "$tgt" | cut -f1) - $(du -sb -- "$tgt/boot" | cut -f1)))
+    # Measured apart, each checked: inside $(( )) a failed du was an
+    # arithmetic error, which bash takes as the end of this whole block
+    # without set -e stopping the build (ISO E2E run 48739917805: the
+    # block image of S1a was never built, the root was already removed).
+    all=$(du -sb -- "$tgt" | cut -f1) || die "cannot measure the built root at $tgt"
+    boot=$(du -sb -- "$tgt/boot" | cut -f1) || die "cannot measure $tgt/boot"
+    [[ $all =~ ^[0-9]+$ && $boot =~ ^[0-9]+$ ]] || die "the built root's size is not a number: \"$all\" \"$boot\""
+    raw=$((all - boot))
     root_image_stage "$tgt" "$stage" "$installer" "$work/root-image-boot" ||
         die "cannot lay the image's root out as subvolumes"
     say "image: writing the block image (mkfs.btrfs --rootdir, $ISO_COMPRESSION, $(mkfs.btrfs --version | sed -n 1p))"
@@ -184,6 +198,23 @@ if [[ ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
         twice="built once"
     fi
     say "image: block image $((size >> 20)) MiB for $((raw >> 20)) MiB of files (written in $took s), sha256 $sum, $twice"
+    # ADR 0088 decision 5: on the medium when it fits, for step 7.
+    if [[ ${SIMURVAN_ROOT_IMAGE_CARRY:-1} != 0 ]]; then
+        held=$(du -sb -- "$tree" | cut -f1) || die "cannot measure the ISO's tree at $tree"
+        extra=${SIMURVAN_ISO_EXTRA_BYTES:-0}
+        [[ $held =~ ^[0-9]+$ && $extra =~ ^[0-9]+$ ]] || die "the ISO's size so far is not a number: \"$held\" \"$extra\""
+        rc=0
+        verdict=$(root_image_carry "$ISO_COMPRESSION" "$((held + extra))" "$size") || rc=$?
+        ((rc < 2)) || die "cannot decide whether the block image goes on the medium"
+        say "image: $verdict"
+        if ((rc == 0)); then
+            install -m644 -- "$blk" "$out/root.btrfs" || die "cannot put the block image on the medium"
+            [[ $(sha256sum <"$out/root.btrfs" | cut -d' ' -f1) == "$sum" ]] ||
+                die "the block image on the medium is not the one checked"
+        fi
+    else
+        say "image: the block image stays off the medium (SIMURVAN_ROOT_IMAGE_CARRY=0)"
+    fi
     rm -rf -- "$blk" "$stage" "$work/root-image-boot" "$work/mkfs-seed.so"
 fi
 rm -rf -- "$tgt" "$listed" "$work/image-all" "$work/image-covered"

@@ -343,8 +343,17 @@ e2e_wait 900 grep -q '\[7/12\] Install the base system' /root/first.log
 sleep 15
 pkill -KILL -f '^/usr/local/bin/simurvan-installer'; pkill -KILL -x pacstrap; pkill -KILL -x pacman; pkill -KILL -f '^tar -x'
 wait "$first" 2>/dev/null
-if grep -q '\[7/12\] Install the base system' /root/first.log && ! grep -q 'Simurvan is installed' /root/first.log && findmnt /mnt >/dev/null; then
-    say "PASS a first install was cut off during the base system, its mounts left behind"
+# With the block image (ADR 0088) step 7 may still be writing the root
+# when the cut comes, before anything is mounted: a half-written root
+# partition is what the next run must release then.
+cut_left=
+if findmnt /mnt >/dev/null; then
+    cut_left="its mounts left behind"
+elif grep -q 'step 7 writes the root file system' /root/first.log; then
+    cut_left="its root partition half written from the block image (ADR 0088)"
+fi
+if grep -q '\[7/12\] Install the base system' /root/first.log && ! grep -q 'Simurvan is installed' /root/first.log && [[ -n $cut_left ]]; then
+    say "PASS a first install was cut off during the base system, $cut_left"
     if ((old_ok)) && ! dmsetup ls 2>/dev/null | grep -qE '^(old-e2e|oldvg-root)\b' &&
         ! lsblk -n -o TYPE /dev/vda | grep -qE '^(lvm|crypt)$'; then
         say "PASS the erase stopped the old LVM volume and LUKS container on /dev/vda"
@@ -429,10 +438,14 @@ fi
 mv /usr/bin/genfstab.e2e-off /usr/bin/genfstab
 tui "E2E-SHOT installer-9-stopped-once" 3
 lines=$(grep -c '^\[ *[0-9]*s\]       \./\|^\[ *[0-9]*s\]       /' /run/simurvan/install.log 2>/dev/null || true)
+# The block image (ADR 0088) writes the root as one stream: the log then
+# names only /boot's files, and says the image was written instead.
+block=
+grep -q 'the block image is written' /run/simurvan/install.log 2>/dev/null && block=", the root written from the block image"
 if grep -q '=== stopped: .*genfstab' /run/simurvan/install.log 2>/dev/null &&
-    pgrep -f '^/usr/local/bin/simurvan-installer' >/dev/null && ((${lines:-0} > 400)) &&
+    pgrep -f '^/usr/local/bin/simurvan-installer' >/dev/null && { ((${lines:-0} > 400)) || [[ -n $block ]]; } &&
     ! grep -qP '[\x00-\x08\x0b-\x1f\x7f]' /run/simurvan/install.log; then
-    say "PASS a stopped install: the full log ($lines file lines, no control characters) names genfstab, the installer waits"
+    say "PASS a stopped install: the full log ($lines file lines$block, no control characters) names genfstab, the installer waits"
 else
     say "FAIL a stopped install: $(grep -m3 '===' /run/simurvan/install.log 2>&1 | tr '\n' ' ') lines=$lines"
     tui_postmortem /root/tui-2.err
@@ -473,6 +486,10 @@ if [[ $(cat /run/simurvan/released 2>/dev/null) != ok ]]; then
 fi
 # The finished run's timeline, for the run's per-step times (live-lib.sh).
 e2e_timeline
+# How step 7 made the root this time (ADR 0088), beside its time: the
+# block image written, or the files copied (and why).
+step7=$(grep -o 'the block image is written: .*\|the block image is not used (.*' /run/simurvan/install.log 2>/dev/null | tail -n 1)
+say "NOTE step 7 (ADR 0088): ${step7:-the files were copied (this medium carries no block image)}"
 # R ran the same plan again: the log holds both runs, the stopped one and
 # this one (gap 3).
 runs=$(grep -c '^\[ *[0-9]*s\] === install begins' /run/simurvan/install.log 2>/dev/null || true)

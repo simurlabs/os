@@ -28,6 +28,15 @@
 # root_image_check OUT INSTALLER
 #   the image is a whole btrfs (btrfs check), labelled as step 4 labels
 #   the one it makes, with one subvolume for each the install mounts.
+#
+# root_image_carry PROFILE ISO_BYTES IMAGE_BYTES
+#   whether the medium carries the block image, so step 7 writes it
+#   (ADR 0088 decision 5): a fast ISO does when ISO_BYTES (what the ISO
+#   holds without it) and IMAGE_BYTES stay under the fast ISO's 2900 MiB
+#   (ADR 0037, its medium test's 3 GiB stick) by ROOT_IMAGE_MARGIN_MIB
+#   (default 64: what xorriso adds); a release ISO not before S1c (ADR
+#   0087 decision 5). Prints the verdict with the sizes; returns 0 to
+#   carry it, 1 not to, 2 for a wrong call.
 
 root_image_shim() {
     local work=$1 here
@@ -96,4 +105,32 @@ root_image_check() {
     while read -r sv at; do
         grep -qxF -- "$sv" <<<"$refs" || { printf 'root-image: %s has no subvolume %s (for %s)\n' "$out" "$sv" "$at" >&2; return 1; }
     done < <("$installer" --root-image-layout)
+}
+
+root_image_carry() {
+    local profile=${1:-} iso=${2:-} img=${3:-} margin=${ROOT_IMAGE_MARGIN_MIB:-64}
+    local limit=$((2900 << 20)) total
+    [[ $iso =~ ^[0-9]+$ && $img =~ ^[0-9]+$ && $margin =~ ^[0-9]+$ ]] ||
+        { printf 'root-image: carry wants sizes in bytes, not "%s" "%s" (margin "%s")\n' "$iso" "$img" "$margin" >&2; return 2; }
+    total=$((iso + img + (margin << 20)))
+    case $profile in
+        fast)
+            if ((total < limit)); then
+                printf 'the block image (%s MiB) goes on the medium: the fast ISO comes to about %s MiB with it, under its 2900 MiB limit\n' \
+                    "$((img >> 20))" "$((total >> 20))"
+                return 0
+            fi
+            printf 'the block image (%s MiB) stays off the medium: the fast ISO would come to about %s MiB with it, over its 2900 MiB limit (ADR 0037); installs from it copy files (ADR 0088)\n' \
+                "$((img >> 20))" "$((total >> 20))"
+            return 1
+            ;;
+        release)
+            printf 'the block image (%s MiB) stays off the release medium until S1c (ADR 0087 decision 5)\n' "$((img >> 20))"
+            return 1
+            ;;
+        *)
+            printf 'root-image: unknown profile "%s"\n' "$profile" >&2
+            return 2
+            ;;
+    esac
 }

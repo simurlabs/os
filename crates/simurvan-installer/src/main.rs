@@ -12,6 +12,8 @@
 //! simurvan-installer --driver-cache                this medium's driver cache, checked (ISO E2E)
 //! simurvan-installer --root-image-layout           the block image's subvolumes (iso/root-image.sh)
 //! simurvan-installer --root-image-mkfs STAGE OUT PROFILE  its mkfs.btrfs call (iso/root-image.sh)
+//! simurvan-installer --block-image-write IMAGE SHA256 DEVICE  step 7's copy alone (tests/adr_0088_test.sh)
+//! simurvan-installer --block-image-after DEVICE MOUNT UUID    the commands that follow it, one per line
 //! ```
 
 mod tui;
@@ -58,6 +60,11 @@ fn main() -> ExitCode {
             Ok(())
         }
         ["--root-image-mkfs", stage, out, profile] => root_image_mkfs(stage, out, profile),
+        // Step 7's block image (ADR 0088), alone, for its test on a loop
+        // device: planned, checked against SHA256, written as the install
+        // writes it; then the commands the install runs after the copy.
+        ["--block-image-write", image, sha, device] => block_image_write(image, sha, device),
+        ["--block-image-after", device, mnt, uuid] => block_image_after(device, mnt, uuid),
         // Build time (iso/driver-cache.sh, ADR 0045): every package of
         // Arch's repositories the hardware table can give on ARCH.
         ["--table-packages", arch] => simurvan_install_core::hardware_plan::Table::embedded()
@@ -114,6 +121,77 @@ fn root_image_mkfs(stage: &str, out: &str, profile: &str) -> Result<(), String> 
         .ok_or_else(|| format!("the compression profile is release or fast, not {profile:?}"))?;
     let m = root_image::mkfs(Path::new(stage), out, level)?;
     print!("{}", m.render()?);
+    Ok(())
+}
+
+/// 64 hex digits as the 32 bytes of a SHA-256.
+fn sha256_hex(s: &str) -> Result<[u8; 32], String> {
+    let bad = || format!("not a SHA-256 (64 hex digits): {s:?}");
+    if s.len() != 64 {
+        return Err(bad());
+    }
+    let mut out = [0u8; 32];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u8::from_str_radix(s.get(2 * i..2 * i + 2).ok_or_else(bad)?, 16).map_err(|_| bad())?;
+    }
+    Ok(out)
+}
+
+/// `--block-image-write IMAGE SHA256 DEVICE`: step 7's copy of the block
+/// image (ADR 0088), planned, checked and written exactly as the install
+/// does, nothing after it.
+fn block_image_write(image: &str, sha: &str, device: &str) -> Result<(), String> {
+    use simurvan_install_core::block_image as bi;
+    let (image, device) = (Path::new(image), Path::new(device));
+    let size = std::fs::metadata(image)
+        .map_err(|e| format!("{}: {e}", image.display()))?
+        .len();
+    let sb = bi::Super::read(image)?;
+    let plan = bi::plan(
+        image,
+        size,
+        &sb,
+        Some(sha256_hex(sha)?),
+        bi::device_size(device)?,
+    )
+    .map_err(|r| r.to_string())?;
+    bi::verify(&plan, &mut |_, _| {})?;
+    let began = std::time::Instant::now();
+    bi::write(&plan, device, &mut |_, _| {})?;
+    println!(
+        "wrote {} bytes of {} to {} ({} bytes) in {:.2} s; file system UUID {}",
+        plan.size,
+        image.display(),
+        device.display(),
+        plan.device_size,
+        began.elapsed().as_secs_f64(),
+        bi::uuid_text(&plan.image_fsid)
+    );
+    Ok(())
+}
+
+/// `--block-image-after DEVICE MOUNT UUID`: what follows the copy, one
+/// line each: `before PROGRAM ARGS...` (before the subvolumes are
+/// mounted), then `after PROGRAM ARGS...`.
+fn block_image_after(device: &str, mnt: &str, uuid: &str) -> Result<(), String> {
+    use simurvan_install_core::block_image as bi;
+    let hex: String = uuid.chars().filter(|c| *c != '-').collect();
+    if uuid.len() != 36 || hex.len() != 32 {
+        return Err(format!("not a UUID: {uuid:?}"));
+    }
+    let mut new = [0u8; 16];
+    for (i, b) in new.iter_mut().enumerate() {
+        *b = hex
+            .get(2 * i..2 * i + 2)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .ok_or_else(|| format!("not a UUID: {uuid:?}"))?;
+    }
+    let a = bi::after_write(device, mnt, &new);
+    for (when, list) in [("before", &a.before_mount), ("after", &a.after_mount)] {
+        for c in list {
+            println!("{when} {} {}", c.program, c.args.join(" "));
+        }
+    }
     Ok(())
 }
 
