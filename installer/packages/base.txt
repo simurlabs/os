@@ -1,7 +1,8 @@
 # Packages for a Simurvan system. One per line; comments allowed.
-# Used by installer/install.sh (on an existing Arch system) and by the ISO
-# installer (passed to archinstall). Versions are pinned through the simurvan
-# repository in phase 1, not here.
+# Used by installer/install.sh (on an existing Arch system) and by the ISO:
+# simurvan-installer adds them to its own base set, for pacstrap and for the
+# ISO's system image (--packages, iso/make-image.sh). Versions are pinned
+# through the simurvan repository in phase 1, not here.
 
 # Snapshots and rollback
 snapper
@@ -31,7 +32,8 @@ hyprlock
 adwaita-cursors
 libnotify
 
-# Hardware the shell controls (Wi-Fi is NetworkManager, from archinstall)
+# Hardware the shell controls (Wi-Fi is NetworkManager, in the installer's own
+# base set)
 brightnessctl
 playerctl
 power-profiles-daemon
