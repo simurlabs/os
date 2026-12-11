@@ -32,6 +32,26 @@ while IFS= read -r -d '' f; do
     fi
 done < <(git ls-files -z)
 
+# What the build scripts and workflows write into the checkout is ignored,
+# so `git add -A` after a local ISO or package build never stages a 2 GB
+# ISO or the packages (audit SH-18): iso/build.sh's default --out, the
+# workflows' `out`, `pkgs` and promote.yml's `cut`, `locked`, `new.lock`,
+# `verify.txt`, the downloaded `testing.db` and `stable.db`, and
+# iso-e2e.yml's `iso-inputs.txt`. --no-index: tracked or not, the rule
+# itself must match.
+for f in out/simurvan-x86_64.iso out/simurvan-1-1-x86_64.pkg.tar.zst \
+    out/simurvan-1-1-x86_64.pkg.tar.zst.sig pkgs/simurvan/x.pkg.tar.zst \
+    cut/x.pkg.tar.zst locked/x.pkg.tar.zst.sig new.lock verify.txt \
+    testing.db stable.db iso-inputs.txt simurvan.iso \
+    iso/simurvan.iso x-1-1-any.pkg.tar.zst; do
+    git check-ignore -q --no-index -- "$f" || { echo "FAIL: .gitignore does not ignore the build output $f"; fail=1; }
+done
+# ... and no source the build reads is ignored by those rules.
+for f in packaging/channels/stable.lock packaging/aarch64.lock Cargo.lock \
+    iso/build.sh packaging/simurvan/PKGBUILD; do
+    git check-ignore -q --no-index -- "$f" && { echo "FAIL: .gitignore ignores the source $f"; fail=1; }
+done
+
 # docs/ISO.md, section "Virtual machines" (gap 14).
 doc=docs/ISO.md
 # One line, spaces squeezed: a phrase is found however the text wraps.

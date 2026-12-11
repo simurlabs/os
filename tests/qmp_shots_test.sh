@@ -281,7 +281,22 @@ check "both fields are sorted field" test "$(kinds)" = "black,splash,field,splas
 check "the passphrase's field is the boot screen, the field at the ready line the login screen" grep -q 'between: splash -> greeter;' "$work/verdict"
 risen=$(grep -o 'login screen risen [0-9.]*' "$work/verdict" | grep -o '[0-9.]*$')
 second=$(awk -F'\t' '!/^[#s]/ && $2 == "field" && prev == "splash" && seen { print $1; exit } !/^[#s]/ { if ($2 == "field") seen = 1; prev = $2 }' "$work/handoff.tsv")
-check "the login screen rose at the second field, not the passphrase's" test -n "$second" -a "$(printf '%.2f' "$second")" = "$risen"
+# The TSV's time rounded as check_handoff.py rounds it (a Python float,
+# "{:.2f}"), never with bash's printf: that one reads the time as a long
+# double (80 bits on x86_64) and rounds a time ending in 5 at the third
+# decimal the other way about half the time (0.155 is 0.15 as a double,
+# 0.16 as an x86 long double), so this check failed by chance on the
+# x86_64 runners (CI Shell jobs 150108528062, 150117405129 on PR #194).
+two() { python3 -c 'import sys; print(f"{float(sys.argv[1]):.2f}")' "$1"; }
+check "the login screen rose at the second field, not the passphrase's" test -n "$second" -a "$(two "$second")" = "$risen"
+# ... also when that time ends in 5 at the third decimal: the same watch,
+# its times moved so the second field is at 0.155 s.
+awk -F'\t' -v OFS='\t' -v k="$(awk -F'\t' '!/^[#s]/ { n++ } !/^[#s]/ && $2 == "field" && prev == "splash" && seen { print n; exit } !/^[#s]/ { if ($2 == "field") seen = 1; prev = $2 }' "$work/handoff.tsv")" \
+    '/^#/ { sub(/ at [0-9.]*$/, " at 9.999") } !/^[#s]/ { n++; $1 = sprintf("%.3f", 0.155 + 0.02 * (n - k)) } { print }' "$work/handoff.tsv" >"$work/handoff-155.tsv"
+python3 "$ROOT/tests/e2e/check_handoff.py" "$work/handoff-155.tsv" >"$work/verdict-155"
+risen=$(grep -o 'login screen risen [0-9.]*' "$work/verdict-155" | grep -o '[0-9.]*$')
+second=$(awk -F'\t' '!/^[#s]/ && $2 == "field" && prev == "splash" && seen { print $1; exit } !/^[#s]/ { if ($2 == "field") seen = 1; prev = $2 }' "$work/handoff-155.tsv")
+check "... at 0.155 s too (rounded as check_handoff.py rounds it)" test "$second" = 0.155 -a "$(two "$second")" = "$risen"
 
 watch black,splash,splash,black,night,light,light
 check "a black frame between the boot screen and the login screen fails" test $? -eq 1
