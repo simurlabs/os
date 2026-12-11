@@ -974,6 +974,21 @@ stage1() {
     ((secs < 900)) && pass "installed from the ISO in ${secs}s (< 15 min)" || fail "install time" "${secs}s"
     [[ $(findmnt -no FSROOT /) == /@ ]] && pass "root is the subvolume @" || fail "root subvolume" "$(findmnt -no FSROOT /)"
     [[ $(findmnt -no FSROOT /.snapshots) == /@snapshots ]] && pass "/.snapshots is @snapshots" || fail "@snapshots"
+    # ADR 0088: the root file system fills its partition and fstab names
+    # its own UUID, whether step 7 made it or wrote the block image, gave it
+    # a UUID of its own (metadata_uuid then the image's) and grew it.
+    local rdev psize fsize ruuid how
+    rdev=$(findmnt -no SOURCE / | sed 's/\[.*//')
+    psize=$(blockdev --getsize64 "$rdev" 2>/dev/null)
+    fsize=$(btrfs inspect-internal dump-super "$rdev" 2>/dev/null | awk '$1 == "dev_item.total_bytes" {print $2}')
+    ruuid=$(findmnt -no UUID /)
+    how="made at install"
+    btrfs inspect-internal dump-super "$rdev" 2>/dev/null | awk '$1 == "metadata_uuid" {exit $2 == "00000000-0000-0000-0000-000000000000"}' &&
+        how="written from the block image, its UUID its own"
+    [[ $psize =~ ^[0-9]+$ && $fsize =~ ^[0-9]+$ ]] && ((fsize <= psize && psize - fsize < 1048576)) &&
+        [[ -n $ruuid ]] && awk '$2 == "/" {print $1}' /etc/fstab | grep -qxF "UUID=$ruuid" &&
+        pass "the root file system fills its partition ($((fsize >> 20)) MiB) and fstab names its UUID ($how)" ||
+        fail "root file system size or UUID" "partition $psize, file system $fsize, UUID $ruuid, fstab $(awk '$2 == "/" {print $1}' /etc/fstab)"
     [[ -d /sys/firmware/efi && -f /boot/limine/limine.conf && -f /boot/EFI/simurvan/BOOTX64.EFI && -f /boot/EFI/BOOT/BOOTX64.EFI ]] &&
         cmp -s /boot/EFI/simurvan/BOOTX64.EFI /usr/share/limine/BOOTX64.EFI && efibootmgr | grep -q 'Simurvan' &&
         pass "booted by UEFI through Limine ($(pacman -Q limine)), firmware entry Simurvan" || fail "Limine" "$(efibootmgr 2>&1 | head -n5); $(ls /boot/EFI/* 2>&1)"

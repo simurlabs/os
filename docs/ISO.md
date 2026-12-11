@@ -21,8 +21,12 @@ Pull request checks build that way; the ISO says which in
 Each build also writes the new system as one btrfs image (ADR 0087,
 `iso/root-image.sh`: btrfs-progs 7.3 or later and a C compiler) and says
 its size and SHA-256 in the log; a fast build makes it twice and stops if
-the two differ. It is not on the medium yet. `SIMURVAN_ROOT_IMAGE=0`
-leaves it out.
+the two differ. A fast build puts it on the medium
+(`simurvan/image/root.btrfs`) when the ISO stays under its 2900 MiB with it,
+and the install's step 7 then writes it to the disk as it is (ADR 0088); the
+log says either way. A release build does not carry it yet.
+`SIMURVAN_ROOT_IMAGE=0` leaves it out; `SIMURVAN_ROOT_IMAGE_CARRY=0` builds
+it but leaves it off the medium.
 
 `build.sh` copies archiso's `releng` profile, adds the overlay in
 `iso/profile`, builds the `simurvan` package (`packaging/build-packages.sh`;

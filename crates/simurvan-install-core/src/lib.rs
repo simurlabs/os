@@ -23,6 +23,8 @@
 //!   with search (ADR 0024).
 //! * [`image`]: the system image on the ISO, checked and unpacked instead
 //!   of downloading the base system (ADR 0027).
+//! * [`block_image`]: step 7 writes that image onto the disk as it is
+//!   (ADR 0088), or copies files when it cannot.
 //! * [`root_image`]: the new system as one block image, built the same
 //!   every time from the same packages (ADR 0087).
 //! * [`wifi`]: join a Wi-Fi network through iwd (D-Bus), for the new system.
@@ -34,6 +36,7 @@
 //!   the same module `simurvan update` and doctor use (ADR 0021).
 
 pub mod answers;
+pub mod block_image;
 pub mod disks;
 pub mod driver_cache;
 pub mod events;

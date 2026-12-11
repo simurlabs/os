@@ -32,6 +32,12 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --all --locked
+      # ADR 0088: step 7's block image written by the installer's own
+      # writer, tuned with btrfstune -M, then (root, a loop device: this
+      # runner has both) mounted and grown with btrfs filesystem resize max.
+      - run: cargo build --locked -p simurvan-installer
+      - run: bash tests/ci/apt-install.sh btrfs-progs
+      - run: sudo INSTALLER="$PWD/target/debug/simurvan-installer" bash tests/adr_0088_test.sh
 
   msrv:
     name: Rust MSRV (1.89)
@@ -179,6 +185,10 @@ jobs:
       # from trees made in different orders, read back whole
       # (btrfs-progs 7.3 or later; gcc for its mkfs-seed).
       - run: pacman -S --noconfirm --needed btrfs-progs && bash tests/root_image_test.sh
+      # ADR 0088 with Arch's btrfs-progs (7.3, the live system's): the
+      # image written and tuned; its loop part runs in the Rust job (this
+      # container has no loop device and says so).
+      - run: bash tests/adr_0088_test.sh
       # The medium check (ADR 0025) on a real ISO made by xorriso as
       # mkarchiso makes it, read back as iso/build.sh does.
       - run: bash tests/medium_iso_test.sh
