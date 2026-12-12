@@ -70,7 +70,7 @@ layers (`layers`) and the default apps (`apps`).
 
 | Section | Holds | Example in the user layer |
 |---|---|---|
-| `monitors` | one `hl.monitor` per screen, scaled from its real size; `simurvan monitors apply` on start, hot-plug and reload | `simurvan.monitors.auto = false` |
+| `monitors` | one `hl.monitor` per screen, scaled from its real size; `simurvan monitors apply` on start, hot-plug and reload changes only the scale, at the mode and place the screen has, and never a screen you gave a rule in `~/.config/simurvan` (`--skip`) | `hl.monitor({ output = "eDP-1", mode = "2560x1600@165", position = "0x0", scale = 1.25 })`; `simurvan.monitors.auto = false` to scale no screen |
 | `env` | environment: cursor, Wayland for Qt, GTK and Electron, `EDITOR`; in the machine layer, GPU fallbacks for Hyprland itself (the cursor on VMware's `vmwgfx`). What apps need there (software rendering) is in `/etc/simurvan/client.env`, never here: it would reach Hyprland too (ADR 0036) | `hl.env("EDITOR", "hx")` |
 | `input` | keyboard (US English alone by default; the installer's layout first, Persian after it only when installed in `Asia/Tehran`, Alt+Shift only with two layouts or more: ADR 0030, 0078), key repeat, touchpad | |
 | `look` | gaps, layout, decoration | |

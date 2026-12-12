@@ -1,0 +1,28 @@
+Audit UI-2: a monitor line of the user's own (~/.config/simurvan/monitors.lua) was applied and then replaced a moment after every login, hot-plug and config save.
+Root cause: the monitors section ran `simurvan monitors apply` on hyprland.start, monitor.added and config.reloaded for every screen; plan() took any enabled screen whose scale differed from its DPI scale, with no idea which screens the user had ruled, and eval_rule() sent mode = "preferred", position = "auto" with the new scale.
+Fix: the system monitors.lua wraps hl.monitor once per hl table; layers.lua says which layer is being read (simurvan.layer), and every output named in the user layer is recorded in simurvan.monitors.user and passed as `monitors apply --skip OUTPUT` (quoted for sh -c). plan() leaves out a screen named by connector, by desc: and the start of its description, or by "" (every screen). The skel comment no longer implies auto = false is needed for the user's line to win.
+Same commit: RC-21 (the rule's mode/position), see audit/proof/RC-21.txt.
+
+=== BEFORE (base 85bff07): python3 tests/hypr_lua_check.py target/debug/simurvan (new section 6), exit 1
+error: monitors apply must keep each screen's mode and place: ['hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 })', 'hl.monitor({ output = "DP-1", mode = "preferred", position = "auto", scale = 1.5 })'], want ['hl.monitor({ output = "DP-1", mode = "3840x2160@59.997", position = "2048x0", scale = 1.5 })', 'hl.monitor({ output = "eDP-1", mode = "2560x1600@165", position = "0x0", scale = 1.6 })']
+error: the user's own rule for eDP-1 is not passed on: ['simurvan monitors apply']
+error: with the user's own eDP-1 rule, monitors apply sent ['hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 })', 'hl.monitor({ output = "DP-1", mode = "preferred", position = "auto", scale = 1.5 })'], want ['hl.monitor({ output = "DP-1", mode = "3840x2160@59.997", position = "2048x0", scale = 1.5 })']
+
+=== BEFORE: cargo test -p simurvan-cli machine:: with plan()'s --skip filter and eval_rule() reverted to the old behaviour (tests kept)
+thread 'machine::tests::a_screen_with_the_users_own_rule_is_never_scaled' (90341) panicked at crates/simurvan-cli/src/machine.rs:1452:9:
+assertion `left == right` failed
+  left: ["eDP-1", "DP-1"]
+ right: ["DP-1"]
+
+=== AFTER: python3 tests/hypr_lua_check.py target/debug/simurvan, exit 0
+ok: layers load system, machine, user in order; later wins; missing silent; broken printed
+ok: no cursor behind the cover; back when it closes or after 10 s; once a session
+ok: the shell first; the helpers when the cover closes or after its limit, once; at once otherwise
+ok: Alt+Shift only with two layouts or more; an older two-layout keyboard.lua keeps it; no file is us alone
+ok: a screen with the user's own rule is left alone; the others keep their mode and place
+
+=== AFTER: cargo test -p simurvan-cli machine::
+test machine::tests::a_screen_with_the_users_own_rule_is_never_scaled ... ok
+test machine::tests::apply_keeps_each_screens_current_mode_and_place ... ok
+test machine::tests::plan_from_hyprctl ... ok
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.14s

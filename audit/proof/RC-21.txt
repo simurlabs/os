@@ -1,0 +1,25 @@
+Audit RC-21: `simurvan monitors apply` reset a chosen mode (and place) on every hot-plug and config reload, and computed the scale for the current mode while applying another.
+Root cause: eval_rule() always wrote mode = "preferred", position = "auto"; plan() computed the step from the screen's current width x height.
+Fix (one commit with UI-2): HyprMonitor reads refreshRate, x and y from hyprctl -j monitors; eval_rule() writes the current mode "WxH@Hz" (Hz to 3 decimals, trailing zeros dropped; no @ when hyprctl gives no rate) and position "XxY". Only the scale changes, and it is the scale computed for that mode.
+Changed expected value: plan_from_hyprctl's eval_rule for DP-1 was 'mode = "preferred", position = "auto"', now 'mode = "3840x2160", position = "0x0"' (that fixture gives no rate or place).
+
+=== BEFORE: cargo test -p simurvan-cli machine:: with eval_rule() reverted to the old format (tests kept)
+thread 'machine::tests::apply_keeps_each_screens_current_mode_and_place' (90344) panicked at crates/simurvan-cli/src/machine.rs:1428:9:
+assertion `left == right` failed
+  left: ["hl.monitor({ output = \"eDP-1\", mode = \"preferred\", position = \"auto\", scale = 1.6 })", "hl.monitor({ output = \"DP-1\", mode = \"preferred\", position = \"auto\", scale = 1.5 })"]
+ right: ["hl.monitor({ output = \"eDP-1\", mode = \"2560x1600@165\", position = \"0x0\", scale = 1.6 })", "hl.monitor({ output = \"DP-1\", mode = \"3840x2160@59.997\", position = \"2048x0\", scale = 1.5 })"]
+thread 'machine::tests::plan_from_hyprctl' (90361) panicked at crates/simurvan-cli/src/machine.rs:1400:9:
+assertion `left == right` failed
+  left: "hl.monitor({ output = \"DP-1\", mode = \"preferred\", position = \"auto\", scale = 1.5 })"
+ right: "hl.monitor({ output = \"DP-1\", mode = \"3840x2160\", position = \"0x0\", scale = 1.5 })"
+test result: FAILED. 18 passed; 3 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.09s
+
+=== BEFORE (base 85bff07): tests/hypr_lua_check.py section 6, the old binary against a stand-in hyprctl
+error: monitors apply must keep each screen's mode and place: ['hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.6 })', 'hl.monitor({ output = "DP-1", mode = "preferred", position = "auto", scale = 1.5 })'], want ['hl.monitor({ output = "DP-1", mode = "3840x2160@59.997", position = "2048x0", scale = 1.5 })', 'hl.monitor({ output = "eDP-1", mode = "2560x1600@165", position = "0x0", scale = 1.6 })']
+
+=== AFTER
+test machine::tests::a_screen_with_the_users_own_rule_is_never_scaled ... ok
+test machine::tests::apply_keeps_each_screens_current_mode_and_place ... ok
+test machine::tests::plan_from_hyprctl ... ok
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.14s
+ok: a screen with the user's own rule is left alone; the others keep their mode and place

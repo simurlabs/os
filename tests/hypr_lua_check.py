@@ -485,6 +485,16 @@ def main():
             f.write(old_kb)
         print("ok: Alt+Shift only with two layouts or more; an older two-layout keyboard.lua keeps it; no file is us alone")
 
+        # 6. Audit UI-2 / RC-21: a screen the user gave a rule of their own
+        # keeps it. `monitors apply` (start, hot-plug, reload) is told to
+        # leave it alone, and the screens it does scale keep the mode and
+        # place they have now: only the scale changes.
+        if simurvan:
+            rc = monitors_user_rule_wins(tmp, home, run, simurvan)
+            if rc != 0:
+                return rc
+            print("ok: a screen with the user's own rule is left alone; the others keep their mode and place")
+
         # The user's entry file must require the system part and stay
         # tolerant of a missing user.lua.
         with open(USER_SKEL, encoding="utf-8") as f:
@@ -499,6 +509,98 @@ def main():
             if r.returncode != 0:
                 return r.returncode
     return 0
+
+
+# What `hyprctl -j monitors` says in the monitors test: the user's laptop
+# panel at a mode and place they chose, and a 27" 4K monitor right of it
+# at 60 Hz (not its preferred 144 Hz) and scale 1.
+HYPRCTL_MONITORS = [
+    {"id": 0, "name": "eDP-1", "description": "BOE 0x0BCA", "width": 2560, "height": 1600,
+     "refreshRate": 165.0, "x": 0, "y": 0, "physicalWidth": 302, "physicalHeight": 189,
+     "scale": 1.25, "disabled": False},
+    {"id": 1, "name": "DP-1", "description": "Dell Inc. DELL U2723QE 1234", "width": 3840, "height": 2160,
+     "refreshRate": 59.997, "x": 2048, "y": 0, "physicalWidth": 600, "physicalHeight": 340,
+     "scale": 1.0, "disabled": False},
+]
+
+FAKE_HYPRCTL = """#!/bin/sh
+# Stands in for hyprctl: answers -j monitors, logs every eval.
+case "$1 $2" in
+  "-j monitors") cat "$HYPRCTL_JSON" ;;
+  eval\\ *) printf '%s\\n' "$2" >>"$HYPRCTL_LOG"; echo ok ;;
+  *) echo "fake hyprctl: $*" >&2; exit 2 ;;
+esac
+"""
+
+
+def monitors_user_rule_wins(tmp, home, run, simurvan):
+    """The desktop's `monitors apply` commands, as the monitors section
+    runs them, against a stand-in hyprctl: with no rule of the user's every
+    screen may be scaled; with the user's own rule for eDP-1 that screen is
+    never touched; a screen that is scaled keeps its mode and position."""
+    bindir = os.path.join(tmp, "monitors-bin")
+    os.makedirs(bindir)
+    os.symlink(os.path.abspath(simurvan), os.path.join(bindir, "simurvan"))
+    with open(os.path.join(bindir, "hyprctl"), "w", encoding="utf-8") as f:
+        f.write(FAKE_HYPRCTL)
+    os.chmod(os.path.join(bindir, "hyprctl"), 0o755)
+    json_path = os.path.join(tmp, "monitors.json")
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(HYPRCTL_MONITORS, f)
+
+    def applies(out):
+        return sorted({l.split(" ", 2)[2] for l in out if l.startswith("EXEC ") and "monitors apply" in l})
+
+    def evals(cmd):
+        log = os.path.join(tmp, "hyprctl-eval.log")
+        if os.path.exists(log):
+            os.remove(log)
+        env = dict(os.environ, PATH=bindir + ":" + os.environ.get("PATH", ""),
+                   HYPRCTL_JSON=json_path, HYPRCTL_LOG=log)
+        r = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            return None, r.stderr.strip()
+        if not os.path.exists(log):
+            return [], ""
+        with open(log, encoding="utf-8") as f:
+            return f.read().splitlines(), ""
+
+    failed = False
+    rc, out = run(home)
+    if rc != 0:
+        return rc
+    if applies(out) != ["simurvan monitors apply"]:
+        print(f"error: with no rule of the user's, the desktop runs: {applies(out)}", file=sys.stderr)
+        failed = True
+    # Both screens differ from the scale their size asks for (eDP-1: 1.6,
+    # DP-1: 1.5): with no user rule both are scaled, each at its own mode
+    # and place.
+    want = [
+        'hl.monitor({ output = "DP-1", mode = "3840x2160@59.997", position = "2048x0", scale = 1.5 })',
+        'hl.monitor({ output = "eDP-1", mode = "2560x1600@165", position = "0x0", scale = 1.6 })',
+    ]
+    got, why = evals("simurvan monitors apply")
+    if got is None or sorted(got) != want:
+        print(f"error: monitors apply must keep each screen's mode and place: {got or why}, want {want}", file=sys.stderr)
+        failed = True
+
+    home3 = os.path.join(tmp, "home-monitors")
+    u = os.path.join(home3, ".config/simurvan")
+    os.makedirs(u)
+    with open(os.path.join(u, "monitors.lua"), "w", encoding="utf-8") as f:
+        f.write('hl.monitor({ output = "eDP-1", mode = "2560x1600@165", position = "0x0", scale = 1.25 })\n')
+    rc, out = run(home3)
+    if rc != 0:
+        return rc
+    cmds = applies(out)
+    if cmds != ["simurvan monitors apply --skip 'eDP-1'"]:
+        print(f"error: the user's own rule for eDP-1 is not passed on: {cmds}", file=sys.stderr)
+        failed = True
+    got, why = evals(cmds[0]) if len(cmds) == 1 else (None, f"{len(cmds)} commands")
+    if got is None or got != want[:1]:
+        print(f"error: with the user's own eDP-1 rule, monitors apply sent {got or why}, want {want[:1]}", file=sys.stderr)
+        failed = True
+    return 1 if failed else 0
 
 
 def make_machine_layer(tmp, root, simurvan):

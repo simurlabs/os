@@ -51,7 +51,12 @@ local function load_file(section, layer, file)
     local saved = package.path
     package.path = path
     package.loaded[name] = nil
+    -- Which layer is being read, for the files that need to know whose a
+    -- line is (monitors.lua: the user's own screen rules win, audit UI-2).
+    local shared = rawget(_G, "simurvan")
+    if shared then shared.layer = layer end
     local ok, err = pcall(require, name)
+    if shared then shared.layer = nil end
     package.path = saved
     local state = "loaded"
     if not ok then

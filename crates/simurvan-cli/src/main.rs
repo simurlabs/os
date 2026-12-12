@@ -246,13 +246,20 @@ enum MachineCmd {
 
 #[derive(Debug, Subcommand)]
 enum MonitorsCmd {
-    /// Give each screen the scale its real size asks for (run by the
-    /// desktop when a screen is plugged in). Lasts until Hyprland reads
-    /// its config again.
+    /// Give each screen the scale its real size asks for, at the mode and
+    /// place it has now (run by the desktop at start, when a screen is
+    /// plugged in and when the config is read again). Lasts until Hyprland
+    /// reads its config again.
     Apply {
         /// Print the changes; make none.
         #[arg(long)]
         dry_run: bool,
+        /// A screen with a rule of the user's own, left as it is: its
+        /// connector (eDP-1), desc: and the start of its description, or ""
+        /// for every screen. The desktop passes one per `hl.monitor` in
+        /// ~/.config/simurvan/monitors.lua.
+        #[arg(long = "skip", value_name = "OUTPUT")]
+        skip: Vec<String>,
     },
 }
 
@@ -426,7 +433,7 @@ fn main() -> ExitCode {
         }
         Command::Machine(MachineCmd::DisplayRetry) => machine::display_retry(),
         Command::State { check } => sys_cmds::state(check),
-        Command::Monitors(MonitorsCmd::Apply { dry_run }) => machine::apply(dry_run),
+        Command::Monitors(MonitorsCmd::Apply { dry_run, skip }) => machine::apply(dry_run, &skip),
         Command::Hardware(HardwareCmd::Plan { json, root }) => hardware_plan(&root, json),
         Command::Hardware(HardwareCmd::Check { apply, root }) => hardware_check(&root, apply),
         Command::Hardware(HardwareCmd::Modules { root }) => hardware_modules(&root),
