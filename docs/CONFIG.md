@@ -5,6 +5,16 @@ Location: `$XDG_CONFIG_HOME/simurvan/system.toml`, else
 validate with `simurvan config check`. A full example lives in
 [config/system.example.toml](../config/system.example.toml).
 
+`simurvan update` reads one file (ADR 0096): `--file`; under `sudo`, the
+invoking person's; run by root with no person behind it (root's services:
+hardware-later, apps-online, the display fallback), only the machine's
+**`/etc/simurvan/system.toml`** (root-owned, a regular file, not a link;
+none is made, and without it these runs take a snapshot and keep the
+retention snapper has). A file read for another account must be a regular
+file of its owner, not a link, at most 256 KiB; one that cannot be used is
+a warning and the update goes on with a snapshot and the machine's
+retention.
+
 Unknown keys are **errors**. Every section is optional except `schema_version`.
 
 | Key | Type | Default | Rule |

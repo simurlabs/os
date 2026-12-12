@@ -45,8 +45,11 @@ pub struct Options {
     pub yes: bool,
     /// `update.snapshot_before_update` from system.toml.
     pub snapshot: bool,
-    /// `update.keep_snapshots` from system.toml.
-    pub keep_snapshots: u32,
+    /// `update.keep_snapshots` from system.toml. `None` keeps the limit
+    /// snapper has now and only cleans up to it: a root service with no
+    /// usable machine system.toml must not set the machine's retention
+    /// (ADR 0096).
+    pub keep_snapshots: Option<u32>,
     /// Packages to install, inside the same snapshot pair, health check and
     /// trial boot as an upgrade (`simurvan update --add`). With packages
     /// named, nothing else is upgraded and the machine stays on its Arch
@@ -792,7 +795,7 @@ fn unprotected<E: Exec>(
 struct Settle<'a> {
     pre: u32,
     code: i32,
-    keep: u32,
+    keep: Option<u32>,
     before: &'a [Problem],
     /// A whole upgrade (not `--add`, not `--state-only`): kept, the record
     /// holds exactly `held_back` ([`settle`]).
@@ -1015,7 +1018,7 @@ fn keep_update<E: Exec>(
     } = t;
     j.phase = Phase::Verified { pre, post };
     note(m, j, &mut warnings);
-    if let Err(e) = snapper::prune(&m.exec, keep.max(2)) {
+    if let Err(e) = snapper::prune(&m.exec, keep.map(|k| k.max(2))) {
         warnings.push(format!("old snapshots were not pruned: {e}"));
     }
     disarm(m, &mut warnings);
@@ -1916,7 +1919,7 @@ mod tests {
             dry_run: false,
             yes: true,
             snapshot: true,
-            keep_snapshots: 10,
+            keep_snapshots: Some(10),
             add: Vec::new(),
             state_only: false,
         }
@@ -1985,6 +1988,46 @@ mod tests {
             "k6.18"
         );
         assert_eq!(phase(r), "finished");
+    }
+
+    /// ADR 0096: a root service with no usable machine system.toml asks
+    /// for no retention; the update keeps snapper's limit (it must not be
+    /// set to the default 10, which deleted the snapshots a person kept,
+    /// CR-01) and only cleans up to it.
+    #[test]
+    fn an_update_with_no_retention_asked_keeps_snappers_limit() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let s = healthy(
+            begin(&[], 10)
+                .effect(PACMAN, upgrade_kernel(r.to_owned()), Reply::Code(0))
+                .out(&post(10), "11\n")
+                .out(
+                    "snapper --no-dbus -c root status 10..11",
+                    "c..... /usr/lib/modules\n",
+                ),
+            &[],
+        )
+        .out(PRUNE[1], "");
+        let m = machine(r, s);
+        let no_limit = Options {
+            keep_snapshots: None,
+            ..opts()
+        };
+        assert!(matches!(
+            run(&m, &no_limit),
+            Ok(Outcome::Updated {
+                pre: 10,
+                post: 11,
+                ..
+            })
+        ));
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(
+            !m.exec.seen().iter().any(|c| c.contains("set-config")),
+            "{:?}",
+            m.exec.seen()
+        );
     }
 
     /// fstrim.timer installed and not enabled: the state fact `fstrim`
