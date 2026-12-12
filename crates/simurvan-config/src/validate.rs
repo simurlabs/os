@@ -463,8 +463,8 @@ mod tests {
             "{}",
             typo[0].message
         );
-        assert!(with("Asia/Tehran").is_empty());
-        assert!(with("UTC").is_empty());
+        assert_eq!(with("Asia/Tehran"), Vec::<Diagnostic>::new());
+        assert_eq!(with("UTC"), Vec::<Diagnostic>::new());
     }
 
     #[test]
