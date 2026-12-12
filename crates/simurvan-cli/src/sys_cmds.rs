@@ -155,6 +155,45 @@ fn owned(path: &Path, uid: u32, missing: Settings) -> (Settings, Vec<String>) {
     }
 }
 
+/// Tells the owner what a protected update did: the snapshot pair, state
+/// changes, kernels held back, warnings and how to go back. Kept apart from
+/// `update` so each outcome's report reads on its own.
+fn report_updated(outcome: up::Outcome) -> ExitCode {
+    let up::Outcome::Updated {
+        pre,
+        post,
+        reboot,
+        warnings,
+        state,
+        held,
+    } = outcome
+    else {
+        unreachable!("report_updated is only called with Outcome::Updated");
+    };
+    say!("Updated. Snapshots {pre} (before) and {post} (after).");
+    for s in state {
+        say!("State: {s}");
+    }
+    for g in &held {
+        say!(
+            "Held back: {} {} and its headers, because {}. Everything else is updated, and this computer keeps the {} it has. {}",
+            g.kernel.pkgbase,
+            g.kernel.release,
+            g.text(),
+            g.kernel.pkgbase,
+            held_todo(g)
+        );
+    }
+    for w in warnings {
+        eprintln!("warning: {w}");
+    }
+    if reboot {
+        say!("The kernel or its settings changed: reboot when convenient.");
+    }
+    say!("Changed your mind? `sudo simurvan rollback {pre}` and reboot.");
+    ExitCode::SUCCESS
+}
+
 pub fn update(
     dry_run: bool,
     yes: bool,
@@ -188,7 +227,14 @@ pub fn update(
             say!("Everything is up to date.");
             ExitCode::SUCCESS
         }
-        Ok(up::Outcome::Unchanged { pacman_code, .. }) => {
+        Ok(up::Outcome::Unchanged {
+            pacman_code,
+            warnings,
+            ..
+        }) => {
+            for w in warnings {
+                eprintln!("warning: {w}");
+            }
             if pacman_code == 0 {
                 say!("Nothing was changed.");
                 ExitCode::SUCCESS
@@ -197,37 +243,7 @@ pub fn update(
                 ExitCode::from(EXIT_FAILED)
             }
         }
-        Ok(up::Outcome::Updated {
-            pre,
-            post,
-            reboot,
-            warnings,
-            state,
-            held,
-        }) => {
-            say!("Updated. Snapshots {pre} (before) and {post} (after).");
-            for s in state {
-                say!("State: {s}");
-            }
-            for g in &held {
-                say!(
-                    "Held back: {} {} and its headers, because {}. Everything else is updated, and this computer keeps the {} it has. {}",
-                    g.kernel.pkgbase,
-                    g.kernel.release,
-                    g.text(),
-                    g.kernel.pkgbase,
-                    held_todo(g)
-                );
-            }
-            for w in warnings {
-                eprintln!("warning: {w}");
-            }
-            if reboot {
-                say!("The kernel or its settings changed: reboot when convenient.");
-            }
-            say!("Changed your mind? `sudo simurvan rollback {pre}` and reboot.");
-            ExitCode::SUCCESS
-        }
+        Ok(updated @ up::Outcome::Updated { .. }) => report_updated(updated),
         Ok(up::Outcome::UpdatedUnprotected { reboot, problems }) => {
             say!("Updated without snapshots (update.snapshot_before_update is off).");
             for p in &problems {
@@ -243,7 +259,11 @@ pub fn update(
             }
         }
         Ok(up::Outcome::Undone {
-            pre, reasons, held, ..
+            pre,
+            reasons,
+            held,
+            warnings,
+            ..
         }) => {
             eprintln!("The update was undone; your system is as it was (snapshot {pre}).");
             for r in reasons {
@@ -257,6 +277,9 @@ pub fn update(
                     g.text(),
                     held_todo(g)
                 );
+            }
+            for w in warnings {
+                eprintln!("warning: {w}");
             }
             ExitCode::from(EXIT_FAILED)
         }

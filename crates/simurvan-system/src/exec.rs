@@ -42,6 +42,30 @@ pub trait Exec {
         }
         Ok(out)
     }
+
+    /// Like [`Exec::output`], with `input` written to the program's standard
+    /// input, which is then closed. For a secret the program reads there
+    /// (`chpasswd -e` takes `user:hash` lines): an argument is in
+    /// `/proc/PID/cmdline`, which every process on the machine can read
+    /// while the program runs (audit IC-9). The default refuses rather than
+    /// run the program without what it was meant to read: a runner of real
+    /// programs, and any test double whose tests feed input, overrides it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Exec::output`], and when standard input cannot be written; by
+    /// default, always.
+    fn output_with_input(
+        &self,
+        program: &str,
+        args: &[&str],
+        input: &[u8],
+    ) -> Result<String, Error> {
+        let _ = (args, input);
+        Err(Error::Invalid(format!(
+            "{program}: this runner cannot give a program standard input"
+        )))
+    }
 }
 
 /// Runs real processes, with `LC_ALL=C` for captured output so parsing does
@@ -80,6 +104,55 @@ impl Exec for System {
                 source,
             })?;
         Ok(status.code().unwrap_or(-1))
+    }
+
+    fn output_with_input(
+        &self,
+        program: &str,
+        args: &[&str],
+        input: &[u8],
+    ) -> Result<String, Error> {
+        use std::io::Write as _;
+        let spawn = |source| Error::Spawn {
+            program: program.to_owned(),
+            source,
+        };
+        let mut child = Command::new(program)
+            .args(args)
+            .env("LC_ALL", "C")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(spawn)?;
+        let stdin = child.stdin.take();
+        // Written on a thread of its own while the output is read here: a
+        // program that writes before it has read all its input never
+        // stalls on a full pipe, and neither does this one. Dropping the
+        // pipe once written is the end of input the program waits for.
+        let (out, written) = std::thread::scope(|s| {
+            let writer = s.spawn(move || stdin.map_or(Ok(()), |mut i| i.write_all(input)));
+            let out = child.wait_with_output();
+            let written = writer
+                .join()
+                .unwrap_or_else(|_| Err(std::io::Error::other("the writing thread stopped")));
+            (out, written)
+        });
+        let out = out.map_err(spawn)?;
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        match (out.status.success(), written) {
+            (true, Ok(())) => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
+            (true, Err(e)) => Err(Error::Failed {
+                program: program.to_owned(),
+                code: out.status.code(),
+                stderr: format!("it ended before reading all its input ({e})"),
+            }),
+            (false, _) => Err(Error::Failed {
+                program: program.to_owned(),
+                code: out.status.code(),
+                stderr,
+            }),
+        }
     }
 
     fn stream(
@@ -162,6 +235,14 @@ impl<T: Exec + ?Sized> Exec for &T {
     ) -> Result<String, Error> {
         (**self).stream(program, args, line)
     }
+    fn output_with_input(
+        &self,
+        program: &str,
+        args: &[&str],
+        input: &[u8],
+    ) -> Result<String, Error> {
+        (**self).output_with_input(program, args, input)
+    }
 }
 
 #[cfg(test)]
@@ -194,5 +275,28 @@ mod tests {
             System.stream("/nonexistent/program", &[], &mut |_| {}),
             Err(Error::Spawn { .. })
         ));
+    }
+
+    /// Audit IC-9: a secret reaches the program on standard input, never
+    /// as an argument; the pipe is closed after it, so a program reading
+    /// to the end finishes.
+    #[test]
+    fn output_with_input_gives_the_program_its_input_and_closes_it() {
+        let out = System.output_with_input("sh", &["-c", "cat; echo end"], b"user:$6$s$h\n");
+        assert_eq!(out.ok().as_deref(), Some("user:$6$s$h\nend\n"));
+        // Far more than a pipe holds, with output on the way: neither side
+        // waits on the other.
+        let big = vec![b'x'; 1 << 20];
+        let out = System.output_with_input("sh", &["-c", "wc -c; cat >/dev/null"], &big);
+        assert_eq!(
+            out.ok().map(|o| o.trim().to_owned()).as_deref(),
+            Some("1048576")
+        );
+        let r =
+            System.output_with_input("sh", &["-c", "cat >/dev/null; echo why >&2; exit 4"], b"x");
+        assert!(
+            matches!(&r, Err(Error::Failed { code: Some(4), stderr, .. }) if stderr == "why"),
+            "{r:?}"
+        );
     }
 }
