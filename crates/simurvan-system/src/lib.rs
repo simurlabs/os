@@ -238,6 +238,20 @@ impl<E: Exec> Machine<E> {
     }
 }
 
+/// The effective user id of this process, from `/proc/self/status` (no
+/// unsafe libc call): the owner of every directory and file it makes.
+/// Always the live process's, whatever [`Machine`] root a test uses.
+pub(crate) fn effective_uid() -> Option<u32> {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("Uid:"))?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
 /// Write `bytes` to `path` atomically: temp file in the same directory,
 /// fsync, rename, fsync the directory. The temp file never outlives an error.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {

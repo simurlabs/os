@@ -30,7 +30,7 @@
 
 use crate::journal::{self, Entry, Phase};
 use crate::{Error, Exec, Machine, boot, fallback, layout, snapper, state};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What the user asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,7 +151,15 @@ pub struct Recovery {
 }
 
 const DESCRIPTION: &str = snapper::UPDATE;
-const LOCK: &str = "/run/lock/simurvan-update.lock";
+/// The directory of the update lock: root's own, which nobody else can
+/// write, so no other user can take the lock first and hold off every
+/// update and rollback. `/run/lock` is world-writable on some systems
+/// (audit SY-22), and `/run/simurvan` itself is not private (the
+/// greeter's directories are in it).
+const LOCK_DIR: &str = "/run/simurvan/lock";
+/// The update lock, held with `flock` for a whole update, recovery,
+/// rollback or boot loader move ([`lock`]).
+const LOCK: &str = "/run/simurvan/lock/update";
 pub(crate) const PACMAN_LOCK: &str = "/var/lib/pacman/db.lck";
 /// Below this much free space on `/` an update is refused: snapshots,
 /// pacman's cache and the undo all need room.
@@ -1467,11 +1475,15 @@ fn check_space<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 }
 
 /// Hold the update lock for as long as the returned file lives.
+///
+/// # Errors
+///
+/// `Busy` when another update holds it, or when [`LOCK_DIR`] is not a
+/// directory of this user's that only it can write (someone else made it,
+/// or made it a link); the message says how to clear it.
 pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<std::fs::File, Error> {
+    private_dir(&m.path(LOCK_DIR))?;
     let path = m.path(LOCK);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(crate::io_err(dir))?;
-    }
     let f = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -1484,6 +1496,46 @@ pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<std::fs::File, Error> {
             Err(Error::Busy("another `simurvan update` is running".into()))
         }
         Err(std::fs::TryLockError::Error(e)) => Err(crate::io_err(&path)(e)),
+    }
+}
+
+/// Make `dir` (mode 0700) when it is missing, and check that it is a real
+/// directory owned by the user this process runs as, which no one else
+/// can write. Inside such a directory no other user can create, replace or
+/// link the lock file, so the file needs no checks of its own.
+fn private_dir(dir: &Path) -> Result<(), Error> {
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).map_err(crate::io_err(parent))?;
+    }
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+            return Err(crate::io_err(dir)(e));
+        }
+        _ => {}
+    }
+    let md = std::fs::symlink_metadata(dir).map_err(crate::io_err(dir))?;
+    let wrong = if md.file_type().is_symlink() {
+        Some("a link".to_owned())
+    } else if !md.is_dir() {
+        Some("not a directory".to_owned())
+    } else if crate::effective_uid() != Some(md.uid()) {
+        Some(format!("owned by user {}", md.uid()))
+    } else if md.mode() & 0o022 != 0 {
+        Some(format!(
+            "writable by others (mode {:o})",
+            md.mode() & 0o7777
+        ))
+    } else {
+        None
+    };
+    match wrong {
+        None => Ok(()),
+        Some(wrong) => Err(Error::Busy(format!(
+            "{} holds the update lock and must be root's own directory, but it is {wrong}: someone else may have made it to hold off updates. Remove it (`sudo rm -r {}`) and run the command again",
+            dir.display(),
+            dir.display()
+        ))),
     }
 }
 
@@ -3655,6 +3707,46 @@ mod tests {
         assert!(held.is_ok());
         assert!(matches!(run(&m, &opts()), Err(Error::Busy(_))));
         assert!(matches!(recover(&m), Err(Error::Busy(_))));
+    }
+
+    #[test]
+    fn the_update_lock_is_in_a_directory_only_its_owner_can_write() {
+        // audit SY-22: a lock in a directory others can write (/run/lock is
+        // 1777 on some systems) lets any user take it first and block
+        // every update and rollback.
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+        let t = setup().expect("test fixture");
+        let m = machine(t.path(), Script::default());
+        {
+            let held = lock(&m);
+            assert!(held.is_ok(), "{held:?}");
+            let dir = std::fs::symlink_metadata(t.path().join("run/simurvan/lock"));
+            assert!(
+                dir.as_ref()
+                    .is_ok_and(|d| d.is_dir() && d.mode() & 0o777 == 0o700),
+                "{dir:?}"
+            );
+            assert!(t.path().join("run/simurvan/lock/update").is_file());
+            assert!(matches!(lock(&m), Err(Error::Busy(_))));
+        }
+        let dir = t.path().join("run/simurvan/lock");
+        assert!(std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o1777)).is_ok());
+        let got = lock(&m);
+        assert!(
+            matches!(&got, Err(Error::Busy(e)) if e.contains("run/simurvan/lock") && e.contains("rm -r")),
+            "{got:?}"
+        );
+        assert!(std::fs::remove_dir_all(&dir).is_ok());
+        let elsewhere = t.path().join("elsewhere");
+        assert!(std::fs::create_dir_all(&elsewhere).is_ok());
+        assert!(
+            std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o700)).is_ok()
+        );
+        assert!(std::os::unix::fs::symlink(&elsewhere, &dir).is_ok());
+        assert!(
+            matches!(lock(&m), Err(Error::Busy(_))),
+            "a link is not ours"
+        );
     }
 
     #[test]
