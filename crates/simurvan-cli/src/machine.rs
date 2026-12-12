@@ -595,6 +595,7 @@ pub fn display_fallback(root: &Path, cause: &str) -> ExitCode {
     let m = simurvan_system::Machine {
         root: root.to_owned(),
         exec: simurvan_system::System,
+        arch: simurvan_system::Arch::HOST,
     };
     if !m.is_root() {
         eprintln!("error: needs root");

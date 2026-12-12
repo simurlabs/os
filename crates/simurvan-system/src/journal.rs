@@ -388,6 +388,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
+            arch: crate::Arch::X86_64,
         };
         assert_eq!(read(&m).ok(), Some(None));
         for phase in every_phase() {
@@ -455,6 +456,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
+            arch: crate::Arch::X86_64,
         };
         let p = m.path(PATH);
         assert!(std::fs::create_dir_all(p.parent().unwrap_or(t.path())).is_ok());
@@ -468,6 +470,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
+            arch: crate::Arch::X86_64,
         };
         assert!(!filter_installed(&m));
         let p = m.path(FILTER);

@@ -174,8 +174,8 @@ step_simurvan() {
 
 # The signed simurvan repository (packaging/repo.conf) in pacman.conf, in
 # front of Arch's, so `simurvan update` gets simurvan from it from now on.
-# pacman must trust its key first: simurvan-keyring, built with simurvan in
-# the step before (or here, for a system that has simurvan without it).
+# pacman must trust its key first: simurvan-keyring, built here from this
+# checkout (only the key file, no Rust build).
 step_repo() {
     if ! pacman -Q simurvan-keyring >/dev/null 2>&1; then
         local out
@@ -187,6 +187,32 @@ step_repo() {
         run sudo rm -rf -- "$out"
     fi
     run sudo bash "$INSTALLER_DIR/../packaging/pacman-repo.sh" /etc/pacman.conf
+}
+
+# Arch's repositories at Simurvan's dated snapshot (ADR 0012) before any
+# package is installed (audit SH-10): simurvan-snapshot names the archive's
+# date (built from this checkout until the signed repository serves it);
+# pacman-repo.sh, run again now that it is there, points [core], [extra]
+# and [multilib] at that date; and every installed package moves to that
+# day's version, down or up (-Syy, the downloads through pacman-fetch.sh,
+# then -Suu), as packaging/use-snapshot.sh does for CI. Installing from
+# today's mirrors first left the machine newer than its own repositories:
+# every later `pacman -S` was a partial upgrade, and Simurvan's own builds
+# (hyprland, quickshell), older than Arch's of the day, were never
+# installed. An install made before this step gets it on its next run.
+step_snapshot() {
+    if ! pacman -Q simurvan-snapshot >/dev/null 2>&1; then
+        local out
+        out=$(scratch_dir)
+        run sudo pacman -S --needed --noconfirm base-devel git
+        run sudo "$INSTALLER_DIR/../packaging/build-packages.sh" "$out" --only simurvan-snapshot
+        run sudo pacman -U --noconfirm "$out"/simurvan-snapshot-*.pkg.tar.*
+        run sudo rm -rf -- "$out"
+    fi
+    run sudo bash "$INSTALLER_DIR/../packaging/pacman-repo.sh" /etc/pacman.conf
+    run sudo pacman -Syy --noconfirm
+    run sudo bash "$INSTALLER_DIR/../packaging/pacman-fetch.sh" -uu
+    run sudo pacman -Suu --noconfirm
 }
 
 step_post_snapshot() {
@@ -205,11 +231,15 @@ main() {
         [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || { log_info "nothing changed"; exit 0; }
     fi
 
+    # The repository and the snapshot come before every package, so each
+    # one is installed at the version installed Simurvan systems run
+    # (audit SH-10).
     run_step pre-snapshot step_pre_snapshot "snapshot / before changing anything"
+    run_step repo step_repo "add the signed simurvan package repository"
+    run_step snapshot step_snapshot "move to Simurvan's dated Arch snapshot (pacman -Syyuu)"
     run_step packages step_packages "install base packages"
     run_step snapper-config step_snapper_config "configure snapper for / (@snapshots)"
     run_step simurvan step_simurvan "install simurvan (update with undo, rollback, boot copy)"
-    run_step repo step_repo "add the signed simurvan package repository"
     run_step post-snapshot step_post_snapshot "snapshot the freshly installed base"
 
     log_ok "done. Next: simurvan doctor"

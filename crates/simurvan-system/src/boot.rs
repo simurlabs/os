@@ -360,6 +360,7 @@ pub(crate) mod tests {
         Machine {
             root: t.to_owned(),
             exec: Script::default(),
+            arch: crate::Arch::X86_64,
         }
     }
 

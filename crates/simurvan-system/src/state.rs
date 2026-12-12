@@ -841,10 +841,12 @@ pub fn after_rollback_from<E: Exec>(
     let next_root = Machine {
         root: restored.to_owned(),
         exec: &m.exec,
+        arch: m.arch,
     };
     let prev_root = Machine {
         root: previous.to_owned(),
         exec: &m.exec,
+        arch: m.arch,
     };
     let (was, will) = (display::read(&prev_root), display::read(&next_root));
     let fallback = will
@@ -926,6 +928,7 @@ mod tests {
         Machine {
             root: r.to_owned(),
             exec: s,
+            arch: crate::Arch::X86_64,
         }
     }
 

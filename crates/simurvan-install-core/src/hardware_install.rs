@@ -843,7 +843,10 @@ mod tests {
 
     /// The real base set, as the installer reads it.
     fn base() -> Vec<String> {
-        crate::steps::package_list(include_str!("../../../installer/packages/base.txt"))
+        crate::steps::package_list(
+            simurvan_system::Arch::X86_64,
+            include_str!("../../../installer/packages/base.txt"),
+        )
     }
 
     fn pacstrap(fixture: &str) -> Decision {
@@ -1952,6 +1955,7 @@ vendor = 0x046d
                 root: root.to_owned(),
                 seen: std::cell::RefCell::new(Vec::new()),
             },
+            arch: simurvan_system::Arch::X86_64,
         };
         let done = simurvan_system::state::converge(&m);
         assert!(done.is_ok(), "{done:?}");

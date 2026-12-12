@@ -463,6 +463,7 @@ mod tests {
         Machine {
             root: r.to_owned(),
             exec: s,
+            arch: crate::Arch::X86_64,
         }
     }
 

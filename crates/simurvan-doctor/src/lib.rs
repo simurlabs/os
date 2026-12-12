@@ -28,6 +28,12 @@ pub struct Host {
     pub root: PathBuf,
     pub path_dirs: Vec<PathBuf>,
     pub config_path: Option<PathBuf>,
+    /// The machine's processor architecture: which row of
+    /// [`simurvan_system::Arch`]'s table its boot files, kernels, virtual
+    /// machine and graphics devices are judged by (ADR 0130). The real
+    /// machine's is the one this program was built for; a test says which
+    /// machine its root plays.
+    pub arch: simurvan_system::Arch,
 }
 
 impl Host {
@@ -41,6 +47,17 @@ impl Host {
             root: PathBuf::from("/"),
             path_dirs,
             config_path: simurvan_config::caller_path(),
+            arch: simurvan_system::Arch::HOST,
+        }
+    }
+
+    /// The machine the system crate's checks read: this root, its
+    /// architecture, and real programs.
+    pub(crate) fn machine(&self) -> simurvan_system::Machine<simurvan_system::System> {
+        simurvan_system::Machine {
+            root: self.root.clone(),
+            exec: simurvan_system::System,
+            arch: self.arch,
         }
     }
 
@@ -385,10 +402,7 @@ fn check_rollback_layout(host: &Host) -> CheckResult {
     if root_fstype(&mounts).as_deref() != Some("btrfs") {
         return warn("rollback", "not checked: / is not btrfs", "see root-fs");
     }
-    let m = simurvan_system::Machine {
-        root: host.root.clone(),
-        exec: simurvan_system::System,
-    };
+    let m = host.machine();
     match simurvan_system::layout::check(&m) {
         Ok(l) => pass(
             "rollback",
@@ -410,10 +424,7 @@ fn check_rollback_layout(host: &Host) -> CheckResult {
 /// or updates refuse to run.
 fn check_update(host: &Host) -> CheckResult {
     use simurvan_system::journal;
-    let m = simurvan_system::Machine {
-        root: host.root.clone(),
-        exec: simurvan_system::System,
-    };
+    let m = host.machine();
     match journal::read(&m) {
         Err(e) => {
             return fail(

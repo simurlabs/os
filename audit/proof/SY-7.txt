@@ -1,0 +1,23 @@
+Audit SY-7: x86_64-only assumptions in code that runs on aarch64 (kernel image signature, kernel release from the x86 setup header, other systems' x64 loader names).
+Root cause: update.rs KERNEL_SIGNATURE (0x202 HdrS) for every machine; modules::needed read releases only via kernel_version (x86 header), so on arm64 it was None and prune never removed anything; limine::loaders_on looked for shimx64/grubx64/systemd-bootx64 only.
+Fix: Arch::is_kernel_image, Arch::kernel_release (arm64: the /usr/lib/modules/<release>/vmlinuz with the same bytes), Arch::other_loaders; used by limine_kernel_problems, modules::kernel_release (needed, rollback::window_kernel) and loaders_on.
+
+=== BEFORE: the new tests with the aarch64 row answering as the code did before (HdrS, setup header, x64 loader names)
+test limine::tests::other_systems_are_found_by_their_own_architectures_loader_names ... FAILED
+test modules::tests::an_arm64_kernels_modules_go_once_no_entry_starts_it ... FAILED
+test update::tests::a_kernel_image_is_judged_by_the_machines_own_architecture ... FAILED
+thread 'limine::tests::other_systems_are_found_by_their_own_architectures_loader_names' (2877) panicked at crates/simurvan-system/src/limine.rs:2947:9:
+  left: ["grubx64.efi"]
+ right: ["shimaa64.efi", "systemd-bootaa64.efi"]
+thread 'modules::tests::an_arm64_kernels_modules_go_once_no_entry_starts_it' (2878) panicked at crates/simurvan-system/src/modules.rs:639:9:
+  left: None
+ right: Some("7.3.6-arch1-2")
+thread 'update::tests::a_kernel_image_is_judged_by_the_machines_own_architecture' (2879) panicked at crates/simurvan-system/src/update.rs:4609:17:
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 293 filtered out; finished in 0.00s
+
+=== AFTER
+test limine::tests::other_systems_are_found_by_their_own_architectures_loader_names ... ok
+test modules::tests::an_arm64_kernels_modules_go_once_no_entry_starts_it ... ok
+test update::tests::a_kernel_image_is_judged_by_the_machines_own_architecture ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 293 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

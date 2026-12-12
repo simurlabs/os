@@ -5,10 +5,7 @@ use crate::{CheckResult, Host, pass, warn};
 use simurvan_system::state::{self, Status};
 
 pub fn check(host: &Host) -> CheckResult {
-    let m = simurvan_system::Machine {
-        root: host.root.clone(),
-        exec: simurvan_system::System,
-    };
+    let m = host.machine();
     report(&state::check(&m))
 }
 

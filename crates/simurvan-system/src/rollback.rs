@@ -193,13 +193,13 @@ fn exchange<E: Exec>(m: &Machine<E>, a: &str, b: &str) -> Result<(), Error> {
 }
 
 /// The release of the kernel the armed fallback starts, so the restored
-/// root can be given its modules: from the image's header (x86), else the
-/// running kernel's (the fallback is a copy of what booted). `None` when
-/// nothing is armed (no boot entries to protect, as a VM started with
-/// `-kernel`).
+/// root can be given its modules: from the image as the architecture tells
+/// it ([`crate::modules::kernel_release`]), else the running kernel's (the
+/// fallback is a copy of what booted). `None` when nothing is armed (no
+/// boot entries to protect, as a VM started with `-kernel`).
 fn window_kernel<E: Exec>(m: &Machine<E>) -> Option<String> {
     let image = crate::fallback::armed_kernel(m)?;
-    crate::modules::kernel_version(&image).or_else(|| {
+    crate::modules::kernel_release(m, &image).or_else(|| {
         std::fs::read_to_string(m.path("/proc/sys/kernel/osrelease"))
             .ok()
             .map(|r| r.trim().to_owned())
@@ -885,6 +885,7 @@ mod tests {
         Machine {
             root: r.to_owned(),
             exec: s,
+            arch: crate::Arch::X86_64,
         }
     }
 
@@ -1621,6 +1622,7 @@ mod tests {
                     let m = Machine {
                         root: old.clone(),
                         exec: Script::default(),
+                        arch: crate::Arch::X86_64,
                     };
                     assert!(
                         crate::limine::write_config(&m, &crate::limine::standard(&files, CMDLINE))
@@ -1755,6 +1757,7 @@ mod tests {
             Machine {
                 root,
                 exec: Sim(world),
+                arch: crate::Arch::X86_64,
             }
         }
 
@@ -1976,6 +1979,7 @@ mod tests {
             let m = Machine {
                 root: world.vol("@"),
                 exec: Sim(&world),
+                arch: crate::Arch::X86_64,
             };
             let (steps, done) = killed_at(None, || run(&m, 7, NOW));
             let done = done.expect("not killed");
@@ -1991,6 +1995,7 @@ mod tests {
                 let m = Machine {
                     root: world.vol("@"),
                     exec: Sim(&world),
+                    arch: crate::Arch::X86_64,
                 };
                 let (seen, done) = killed_at(Some(at), || run(&m, 7, NOW));
                 assert!(done.is_none(), "{boots:?}: not killed at {at}");
@@ -2007,6 +2012,7 @@ mod tests {
                     let m = Machine {
                         root: world.vol("@"),
                         exec: Sim(&world),
+                        arch: crate::Arch::X86_64,
                     };
                     let _ = killed_at(Some(at), || run(&m, 7, NOW));
                     let when = format!("{when}, recovery cut at {cut}");

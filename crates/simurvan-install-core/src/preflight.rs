@@ -53,11 +53,13 @@ pub fn checks<E: Exec>(m: &Machine<E>) -> Vec<Check> {
             "start the ISO in UEFI mode (legacy BIOS is not supported)".into()
         },
     });
-    let arch = std::env::consts::ARCH;
+    // Simurvan installs on x86_64 only (its ISO is built for no other,
+    // ADR 0016 decision 9); the architecture table (ADR 0130) names the
+    // rest, so an aarch64 machine is refused here, not halfway through.
     out.push(Check {
         name: "x86_64",
-        ok: arch == "x86_64",
-        detail: format!("this machine is {arch}"),
+        ok: m.arch == simurvan_system::Arch::X86_64,
+        detail: format!("this machine is {}", m.arch.name()),
     });
     let mem = std::fs::read_to_string(m.path("/proc/meminfo"))
         .ok()
@@ -132,6 +134,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
         };
         let c = checks(&m);
         let get = |n: &str| c.iter().find(|x| x.name == n).cloned();
@@ -156,12 +159,38 @@ mod tests {
         }
     }
 
+    /// IC-6: the architecture check reads the machine's row of the table:
+    /// `x86_64` passes; an `aarch64` machine is refused before anything is
+    /// written, by name.
+    #[test]
+    fn only_an_x86_64_machine_passes_the_architecture_check() {
+        let t = tempfile::tempdir().expect("temp dir");
+        for (arch, ok) in [
+            (simurvan_system::Arch::X86_64, true),
+            (simurvan_system::Arch::Aarch64, false),
+        ] {
+            let m = Machine {
+                root: t.path().to_owned(),
+                exec: Script::default(),
+                arch,
+            };
+            let c = checks(&m).into_iter().find(|x| x.name == "x86_64");
+            assert!(
+                c.as_ref().is_some_and(
+                    |x| x.ok == ok && x.detail == format!("this machine is {}", arch.name())
+                ),
+                "{c:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_2_gib_machine_passes_the_memory_check_a_1_gib_one_does_not() {
         let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(std::fs::create_dir_all(t.path().join("proc")).is_ok());
         let mem = |kb: u64| {
@@ -185,6 +214,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
         };
         let journal = t
             .path()
