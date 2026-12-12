@@ -59,7 +59,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             theme: "chini".into(),
-            font: "JetBrainsMono Nerd Font".into(),
+            font: "JetBrains Mono".into(),
             font_size: 11,
             gaps: 6,
         }
@@ -158,4 +158,61 @@ pub struct Project {
     /// Project Rail. `None` shows the project's initial.
     #[serde(default)]
     pub icon: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn example() -> SystemConfig {
+        SystemConfig::from_toml_str(crate::EXAMPLE).unwrap_or_else(|_| SystemConfig {
+            schema_version: 0,
+            system: System {
+                timezone: Some("unparsable example".into()),
+                ..System::default()
+            },
+            appearance: Appearance::default(),
+            keybindings: Keybindings::default(),
+            apps: Apps::default(),
+            update: Update::default(),
+            projects: Vec::new(),
+        })
+    }
+
+    /// The family the shipped fontconfig prefers for `monospace`.
+    fn shipped_mono() -> Option<String> {
+        let conf = include_str!("../../../system/etc/fonts/local.conf");
+        let alias = conf
+            .lines()
+            .find(|l| l.contains("<family>monospace</family>"))?;
+        let prefer = alias.split("<prefer>").nth(1)?;
+        let first = prefer.strip_prefix("<family>")?;
+        Some(first.split('<').next()?.to_owned())
+    }
+
+    #[test]
+    fn the_example_keeps_the_system_defaults() {
+        // `config init` writes the example as each person's system.toml
+        // (setup-user): no zone set for them, and US English alone, as the
+        // desktop's defaults (ADR 0078 decision 3; audit UI-18).
+        let c = example();
+        assert_eq!(c.schema_version, crate::SCHEMA_VERSION);
+        assert_eq!(c.system, System::default());
+    }
+
+    #[test]
+    fn the_font_is_the_one_simurvan_ships() {
+        // ttf-jetbrains-mono's family, as fontconfig and foot name it
+        // (audit UI-18), in the default and in the example.
+        let mono = shipped_mono();
+        assert_eq!(mono.as_deref(), Some("JetBrains Mono"));
+        let foot = include_str!("../../../system/usr/share/simurvan/skel/foot/foot.ini");
+        assert!(
+            foot.lines()
+                .any(|l| l.starts_with(&format!("font={}:", mono.as_deref().unwrap_or("?")))),
+            "foot.ini names another font"
+        );
+        assert_eq!(Some(Appearance::default().font), mono);
+        assert_eq!(example().appearance.font, Appearance::default().font);
+    }
 }

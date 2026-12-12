@@ -437,7 +437,7 @@ for (i = 0; i < WING; i++) {
     plume[i].SetOpacity(0);
     ember[i] = Sprite();
     ember[i].SetOpacity(0);
-    lit[i] = 0;
+    wing_lit[i] = 0;
     shed[i] = 0;
 }
 GLINT = 0.9;
@@ -573,11 +573,11 @@ fun field_layout() {
 fun field_draw() {
     local.turn = (seed + step * WING_TURN) % WING;
     for (i = 0; i < WING; i++) {
-        lit[i] = 0;
+        wing_lit[i] = 0;
         if (typed > 0 && (i * WING_STRIDE + local.turn) % WING < WING_LIT) {
-            lit[i] = 1;
+            wing_lit[i] = 1;
         }
-        if (lit[i]) {
+        if (wing_lit[i]) {
             plume[i].SetOpacity(1);
         } else {
             plume[i].SetOpacity(WING_REST);
@@ -685,7 +685,7 @@ fun normal_callback() {
         answered = typed > 0;
         answered_for = asking_for;
         for (i = 0; i < WING; i++) {
-            shed[i] = lit[i];
+            shed[i] = wing_lit[i];
         }
         field_hide();
         asking = 0;

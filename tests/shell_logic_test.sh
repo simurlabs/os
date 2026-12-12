@@ -118,6 +118,12 @@ ok("SH-L5: every name is the last argument, straight after --",
 check "SH-L5: Status.qml imports the argument lists" grep -qF 'import "WifiArgs.js" as WifiArgs' "$STATUS"
 check "SH-L5: Status.qml connects and forgets only through them" bash -c 'grep -qF "WifiArgs.connect(ssid, password !== undefined)" "$1" && grep -qF "WifiArgs.forget(ssid)" "$1"' _ "$STATUS"
 check "SH-L5: no Wi-Fi argument list of Status.qml puts a name before --" bash -c '! grep -qE "\[\"wifi\", \"(connect|forget)\"" "$1"' _ "$STATUS"
+# Audit UI-11: the Wi-Fi page passed its password field as it was, so an
+# empty field was still a password (Status.qml adds --password-stdin for
+# anything but undefined) and an open hidden network got "needs a
+# password". An empty field is no password.
+WP=$ROOT/shell/panels/pages/WifiPage.qml
+check "UI-11: the Wi-Fi page sends a password only when one was typed" bash -c 'grep -qxF "        Status.connect(ssid, passField.text !== \"\" ? passField.text : undefined);" "$1" && [ "$(grep -c "Status.connect(" "$1")" = 1 ]' _ "$WP"
 
 # ---- ADR 0072: the login screen's layout, the boot screen's (Zafaran.js)
 Z=$ROOT/shell/greeter/Zafaran.js

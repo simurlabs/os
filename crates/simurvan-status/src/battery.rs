@@ -66,6 +66,14 @@ fn num(s: Option<String>) -> Option<u64> {
     s?.parse().ok()
 }
 
+/// A rate (`power_now`, `current_now`) as its size. The kernel's ABI signs
+/// a battery's current by its direction (negative while discharging), and
+/// many fuel gauges do so for the power too; `status` already says which
+/// way it flows.
+fn rate(s: Option<String>) -> Option<u64> {
+    s?.parse::<i64>().ok().map(i64::unsigned_abs)
+}
+
 /// What a pack's counters measure: energy (µWh, rate µW) or charge (µAh,
 /// rate µA, for batteries that report only that).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,9 +128,9 @@ fn pack(get: &dyn Fn(&str) -> Option<String>) -> Pack {
     };
     // Prefer energy (µWh, µW); some batteries only report charge (µAh, µA).
     let counters = match (num(get("energy_now")), num(get("energy_full"))) {
-        (Some(n), Some(f)) => Some((Unit::Energy, n, f, num(get("power_now")))),
+        (Some(n), Some(f)) => Some((Unit::Energy, n, f, rate(get("power_now")))),
         _ => match (num(get("charge_now")), num(get("charge_full"))) {
-            (Some(n), Some(f)) => Some((Unit::Charge, n, f, num(get("current_now")))),
+            (Some(n), Some(f)) => Some((Unit::Charge, n, f, rate(get("current_now")))),
             _ => None,
         },
     };
@@ -459,6 +467,45 @@ mod tests {
                 ("power_now", "1"),
             ],
         );
+        assert_eq!(read(&host(t.path())).and_then(|b| b.minutes), None);
+    }
+
+    /// Fuel gauges on many ARM boards and some laptops sign the rate by its
+    /// direction, as the kernel's ABI describes `current_now` (negative
+    /// while discharging): `-10000000` did not parse as a count, so such a
+    /// machine never had a time left. Audit RC-14.
+    #[test]
+    fn a_rate_signed_by_its_direction_still_gives_the_time() {
+        let t = tempfile::tempdir().expect("temp dir");
+        supply(
+            t.path(),
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("capacity", "78"),
+                ("energy_now", "39000000"),
+                ("energy_full", "50000000"),
+                ("power_now", "-10000000"),
+            ],
+        );
+        assert_eq!(read(&host(t.path())).and_then(|b| b.minutes), Some(234));
+        supply(
+            t.path(),
+            "BAT0",
+            &[
+                ("energy_now", ""),
+                ("energy_full", ""),
+                ("power_now", ""),
+                ("status", "Discharging"),
+                ("charge_now", "2000000"),
+                ("charge_full", "4000000"),
+                ("current_now", "-1000000"),
+            ],
+        );
+        assert_eq!(read(&host(t.path())).and_then(|b| b.minutes), Some(120));
+        // A counter that is not a count still gives nothing.
+        supply(t.path(), "BAT0", &[("current_now", "-x")]);
         assert_eq!(read(&host(t.path())).and_then(|b| b.minutes), None);
     }
 }

@@ -64,6 +64,22 @@ check "the passphrase field: the hairline, its ember and the wing" bash -c "
     grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"line-ember.png\")' '$PLY/simurvan.script' &&
     grep -q 'Image(WING_FILE\[local.pick\])' '$PLY/simurvan.script'"
 check "no image the theme does not use (feather.png went with the counting field)" test ! -e "$PLY/feather.png"
+# Audit UI-16: one name, one thing. A name the script makes a Sprite is
+# never also an array: `lit = Sprite(); lit[i] = 0;` worked only because
+# Plymouth's Sprite is an extend chain that holds an empty hash of its own
+# (script-object.c, script_obj_hash_get_element); on a plain native
+# object the same index would replace the sprite with a hash and the
+# bird's body would vanish. The wing's lit feathers are wing_lit[].
+check "UI-16: no Sprite is also used as an array" python3 - "$PLY/simurvan.script" <<'PY'
+import re, sys
+code = "\n".join(l.split("#", 1)[0] for l in open(sys.argv[1]))
+sprites = set(re.findall(r"(?m)^\s*([A-Za-z_]\w*)\s*=\s*Sprite\s*\(\s*\)\s*;", code))
+assert "halo" in sprites, sprites
+both = sorted(n for n in sprites if re.search(r"(?<![\w.])" + n + r"\s*\[", code))
+sys.exit(f"both a Sprite and an array: {both}" if both else 0)
+PY
+check "UI-16: the wing's lit feathers are wing_lit[], and shed[] remembers them" bash -c "
+    grep -q 'wing_lit\[i\] = 0;' '$PLY/simurvan.script' && grep -q 'shed\[i\] = wing_lit\[i\];' '$PLY/simurvan.script'"
 # ADR 0072, 2026-12-10: the boot screen's passphrase field is the login
 # screen's, the Simurgh and one quiet field: no lock.
 refuse "no lock on the passphrase field (outside comments)" bash -c "grep -vE '^[[:space:]]*#' '$PLY/simurvan.script' | grep -nE '\\block(_source)?\\b|lock\\.png'"
@@ -237,6 +253,41 @@ check "the installed system's console black is Zafaran night (steps.rs QUIET)" \
     grep -q "^pub const QUIET: &str = \".* $night\";" "$ROOT/crates/simurvan-install-core/src/steps.rs"
 check "console-night paints Zafaran night" \
     test "$(bash "$ROOT/system/usr/share/simurvan/bin/console-night" --pixel)" = 241d1a0a
+# Audit UI-15: console-night paints only a DRM driver's own framebuffer
+# (its fbdev emulation, off the screen while Plymouth draws through DRM).
+# Without a DRM driver (efifb, vesafb, plymouth.use-simpledrm=0) Plymouth
+# draws through its frame-buffer renderer into /dev/fb0 itself: that
+# buffer is the screen, holds the bird, and is never the all-zero one the
+# paint is for; painting it would put the flat night over the bird before
+# the retained splash. Told apart as Plymouth tells them apart
+# (ply-device-manager.c, fb_device_has_drm_device): a DRM framebuffer's
+# device has a DRM card.
+cn=$tmp/cn
+cn_paint() { # cn_paint drm|firmware|none: console-night on a stand-in fb0
+    rm -rf -- "$cn"
+    mkdir -p "$cn/sys/class/graphics/fb0" "$cn/devices/pci0000:00/0000:00:02.0" "$cn/devices/platform/efi-framebuffer.0"
+    printf '32\n' >"$cn/sys/class/graphics/fb0/bits_per_pixel"
+    printf '640,400\n' >"$cn/sys/class/graphics/fb0/virtual_size"
+    printf '2560\n' >"$cn/sys/class/graphics/fb0/stride"
+    case $1 in
+        drm)
+            mkdir -p "$cn/devices/pci0000:00/0000:00:02.0/drm/card0" "$cn/devices/pci0000:00/0000:00:02.0/drm/renderD128"
+            ln -s "$cn/devices/pci0000:00/0000:00:02.0" "$cn/sys/class/graphics/fb0/device"
+            ;;
+        firmware) ln -s "$cn/devices/platform/efi-framebuffer.0" "$cn/sys/class/graphics/fb0/device" ;;
+    esac
+    printf 'bird' >"$cn/fb0"
+    SIMURVAN_SYS=$cn/sys SIMURVAN_FB=$cn/fb0 bash "$ROOT/system/usr/share/simurvan/bin/console-night"
+}
+cn_paint drm
+# shellcheck disable=SC2016 # expanded by bash -c, not here
+check "UI-15: a DRM driver's framebuffer is painted the night, whole" \
+    bash -c 'test "$(stat -c %s "$1")" = $((2560 * 400)) && test "$(head -c 4 "$1" | od -An -tx1 | tr -d " \n")" = 241d1a0a' _ "$cn/fb0"
+cn_paint firmware
+check "UI-15: the firmware's framebuffer (efifb, vesafb: Plymouth's own screen) is left as Plymouth drew it" \
+    test "$(cat "$cn/fb0")" = bird
+cn_paint none
+check "UI-15: a framebuffer with no device is left alone" test "$(cat "$cn/fb0")" = bird
 check "the greeter rises out of Zafaran night" \
     grep -q 'background_color = "rgb(1a1d24)"' "$ROOT/system/usr/share/simurvan/greeter/hyprland.lua"
 
@@ -606,6 +657,49 @@ check "the hook runs it after filesystem and simurvan change" bash -c "
 check "before mkinitcpio's hook copies os-release into the initramfs" \
     test "$(printf '%s\n' "${HOOK##*/}" 90-mkinitcpio-install.hook | LC_ALL=C sort | head -n1)" = "${HOOK##*/}"
 check "the installer's preflight resumes on a system so named" grep -q 'id == simurvan' "$ROOT/installer/lib/preflight.sh"
+
+# --- the login's root units, sandboxed (audit UI-12) ------------------------------
+# Defence in depth for the root units around the login screen: each is
+# allowed what its program does and nothing more (systemd.exec(5)).
+U=$ROOT/system/usr/lib/systemd/system
+key() { grep -qx -- "$2" "$U/$1"; } # key UNIT LINE: the line is in the unit, whole
+# The prewarm reads world-readable files under /usr into the page cache:
+# no root, no writes, no network.
+for line in DynamicUser=yes ProtectSystem=strict ProtectHome=yes PrivateNetwork=yes NoNewPrivileges=yes; do
+    check "UI-12 prewarm: $line" key simurvan-login-prewarm.service "$line"
+done
+# The watch reads the greeter's record (untrusted, ADR 0055) and writes
+# only root's own directory; systemctl and loginctl reach systemd and
+# logind over their sockets in /run, which a read-only /run still serves.
+for line in ProtectSystem=strict ProtectHome=yes PrivateNetwork=yes NoNewPrivileges=yes \
+    RuntimeDirectory=simurvan/login-root RuntimeDirectoryPreserve=yes; do
+    check "UI-12 watch: $line" key simurvan-login-watch.service "$line"
+done
+# Root's directory stays as ADR 0055 has it (gpu-guest.sh: root 755), and
+# outlives the watch: the text login and the display fallback read it.
+check "UI-12 watch: root's directory is 0755" key simurvan-login-watch.service RuntimeDirectoryMode=0755
+refuse "UI-12 watch: never the greeter's directory writable" grep -qE '^ReadWritePaths=.*/run/simurvan/login(/| |$)' "$U/simurvan-login-watch.service"
+# The hold opens DRM cards and nothing else, writes nothing.
+for line in 'DeviceAllow=char-drm rw' ProtectSystem=strict ProtectHome=yes NoNewPrivileges=yes RestrictAddressFamilies=AF_UNIX; do
+    check "UI-12 hold: $line" key simurvan-splash-hold.service "$line"
+done
+# Its condition, `plymouth --ping`, talks to plymouthd over an abstract
+# socket (ply-boot-protocol.h, "/org/freedesktop/plymouthd"), and abstract
+# sockets belong to a network namespace: PrivateNetwork=yes would fail the
+# ping, skip the hold and lose the boot screen's frame. AF_UNIX only keeps
+# the hold off every network without that.
+refuse "UI-12 hold: no private network (Plymouth's socket is abstract)" grep -q '^PrivateNetwork=' "$U/simurvan-splash-hold.service"
+if command -v systemd-analyze >/dev/null 2>&1; then
+    for u in simurvan-login-prewarm simurvan-login-watch simurvan-splash-hold; do
+        # Every key known and every value read: systemd-analyze names a
+        # line of the file (FILE:LINE: ...) for anything it ignores. The
+        # rest of what it says (programs and units of the real system
+        # missing here) differs between systemd versions and is no test.
+        ignored=$(cd "$U" && systemd-analyze verify --man=no --generators=no "$u.service" 2>&1 | grep -E "$u\.service:[0-9]+: ")
+        refuse "UI-12: $u.service: every line read (systemd-analyze verify)" test -n "$ignored"
+        [[ -z $ignored ]] || printf '%s\n' "$ignored"
+    done
+fi
 
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]
