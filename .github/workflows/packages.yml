@@ -48,8 +48,8 @@ jobs:
     timeout-minutes: 90   # room for a Hyprland build (ADR 0038) when its version is new
     container: archlinux:latest
     steps:
-      - run: pacman -Sy --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -117,8 +117,8 @@ jobs:
     timeout-minutes: 90
     container: archlinux:latest
     steps:
-      - run: pacman -Sy --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -171,8 +171,8 @@ jobs:
       build: ${{ steps.plan.outputs.build }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
-      - run: pacman -Sy --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -215,8 +215,8 @@ jobs:
           df -h /
           find /runner-free -mindepth 2 -maxdepth 2 -exec rm -rf -- {} +
           df -h /
-      - run: pacman -Sy --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -234,7 +234,7 @@ jobs:
         env:
           KERNEL: ${{ matrix.kernel }}
         run: bash packaging/hardware-kernels/verify.sh "$KERNEL" out/*.pkg.tar.zst
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hardware-kernel-${{ matrix.kernel }}
           path: out/*.pkg.tar.zst
@@ -255,14 +255,14 @@ jobs:
     timeout-minutes: 30
     container: archlinux:latest
     steps:
-      - run: pacman -Sy --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: bash packaging/use-snapshot.sh
       - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: hardware-kernel-*
           path: out
@@ -316,8 +316,8 @@ jobs:
     timeout-minutes: 30
     container: archlinux:latest
     steps:
-      - run: pacman -Sy --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}

@@ -22,7 +22,9 @@
 # PyYAML): no expression is pasted into a step's shell text (audit SH-14);
 # writers that share a concurrency group queue, none cancels another's
 # waiting run (audit SH-15); a checkout leaves no token in .git/config
-# unless its job pushes with git (audit SH-7).
+# unless its job pushes with git (audit SH-7); every action runs at a
+# commit SHA Dependabot keeps current, and no job installs from a partial
+# sync (audit SH-20).
 #
 # Needs bash, coreutils, tar with zstd, gpg, curl, python3 (tomllib); no
 # root, no network.
@@ -432,6 +434,60 @@ for f in sys.argv[1:]:
                 bad.append(f"{name} job {jn} step {i + 1}: persist-credentials {persist}")
 assert not bad, "\n".join(bad)
 assert kept == {"move-snapshot.yml move", "promote.yml cut"}, kept
+PY
+
+
+# A tag can be moved to other code at any time; a commit SHA cannot. Every
+# action runs at a full SHA with its release in a comment, the comment
+# Dependabot reads to propose the next one (.github/dependabot.yml). One
+# SHA is one release everywhere, so a half-done bump cannot leave two
+# (audit SH-20).
+check "every action runs at a full commit SHA, its release in a comment (audit SH-20)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import collections, re, sys
+bad, seen = [], collections.defaultdict(set)
+for f in sys.argv[1:]:
+    name = f.rsplit("/", 1)[1]
+    for n, line in enumerate(open(f), 1):
+        m = re.match(r"\s*(?:-\s+)?uses:\s*(.*)$", line)
+        if not m:
+            continue
+        p = re.fullmatch(r"([\w.-]+/[\w.-]+)(/[\w./-]+)?@([0-9a-f]{40}) # (v\d+(?:\.\d+){0,2})", m.group(1).strip())
+        if not p:
+            bad.append(f"{name}:{n}: {m.group(1).strip()}")
+            continue
+        seen[(p.group(1), p.group(3))].add(p.group(4))
+        seen[(p.group(1), p.group(4))].add(p.group(3))
+bad += [f"{k[0]} {k[1]} is {sorted(v)}" for k, v in seen.items() if len(v) > 1]
+assert not bad, "\n".join(bad)
+assert seen, "no action found"
+PY
+check "Dependabot proposes the next release of every pinned action (audit SH-20)" python3 - "$ROOT/.github/dependabot.yml" <<'PY'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+assert d["version"] == 2, d
+u = [x for x in d["updates"] if x["package-ecosystem"] == "github-actions"]
+assert len(u) == 1 and u[0]["directory"] == "/", u
+assert u[0]["schedule"]["interval"] in ("daily", "weekly"), u[0]["schedule"]
+PY
+
+# pacman -Sy and then an install is a partial upgrade on a rolling image:
+# the new package can need a newer glibc than the image has. A sync that
+# installs is -Syu; -Sy that only reads the databases (E2E's pacman -Si
+# after it) installs nothing and stays (audit SH-20).
+check "no workflow installs a package from a partial sync (pacman -Sy without -u) (audit SH-20)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import re, sys, yaml
+bad = []
+for f in sys.argv[1:]:
+    w = yaml.safe_load(open(f))
+    for jn, j in (w.get("jobs") or {}).items():
+        for i, s in enumerate(j.get("steps") or []):
+            for m in re.finditer(r"pacman\s+-S([a-z]*)((?:[ \t]+[^\s;&|]+)*)", s.get("run") or ""):
+                ops, args = m.group(1), m.group(2).split()
+                if "y" not in ops or "u" in ops:
+                    continue
+                if any(not a.startswith("-") for a in args):
+                    bad.append(f"{f.rsplit('/', 1)[1]} job {jn} step {i + 1}: {m.group(0).strip()}")
+assert not bad, "\n".join(bad)
 PY
 
 printf 'repo audit: %d passed, %d failed\n' "$PASS" "$FAIL"

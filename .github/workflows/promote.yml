@@ -58,7 +58,7 @@ jobs:
       reconcile: ${{ steps.p.outputs.reconcile }}
       cut: ${{ steps.p.outputs.cut }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       # Inputs reach the shell as env: variables, never as its text (audit SH-14).
@@ -95,7 +95,7 @@ jobs:
     container: archlinux:latest
     steps:
       - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Import the signing key
@@ -137,7 +137,7 @@ jobs:
       pull-requests: write   # open its draft pull request
     steps:
       - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Trust the repository key
         run: gpg --batch --import packaging/simurvan-keyring/simurvan.asc
       # soak_days reaches the shell as SOAK_DAYS (audit SH-14); channel-lock.sh
@@ -216,7 +216,7 @@ jobs:
     container: archlinux:latest
     steps:
       - run: pacman -Syu --noconfirm --needed jq gnupg curl
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Copy every channel to the Codeberg mirror

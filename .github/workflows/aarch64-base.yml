@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - run: pacman -Syu --noconfirm --needed git curl
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Copy from the lock, verify, sign, gate, closure
         run: |
           GNUPGHOME=$(mktemp -d)
@@ -45,7 +45,7 @@ jobs:
           export KEY_FPR
           bash packaging/aarch64-snapshot.sh all /tmp/a64
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: aarch64-base
           path: |

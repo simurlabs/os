@@ -30,8 +30,8 @@ jobs:
     steps:
       # base-devel: cargo needs a C linker (cc), which the rust package
       # alone does not pull in. libarchive gives bsdtar for the font.
-      - run: pacman -Sy --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
@@ -83,7 +83,7 @@ jobs:
           isos=(out/simurvan-*.iso)
           [[ ${#isos[@]} -eq 1 ]] || { echo "::error::expected one ISO in out/, found ${#isos[@]}"; exit 1; }
           bash packaging/release-iso.sh sign "${isos[0]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: simurvan-iso
           path: out/simurvan-*

@@ -42,8 +42,8 @@ jobs:
     timeout-minutes: 45
     container: archlinux:latest
     steps:
-      - run: pacman -Sy --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # The snapshot's kernels and toolchain (ADR 0012): what machines build wl with.
       - run: bash packaging/use-snapshot.sh
       - run: |
@@ -61,13 +61,13 @@ jobs:
         run: bash tests/broadcom_wl_build.sh snapshot logs/snapshot pkgs/arch/*.pkg.tar.zst pkgs/simurvan/broadcom-wl-dkms-*.pkg.tar.zst
       - if: always()
         run: cat logs/snapshot/summary.txt 2>/dev/null || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: broadcom-wl-packages
           path: pkgs/
           retention-days: 7
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: broadcom-wl-snapshot-logs
           path: logs/
@@ -81,14 +81,14 @@ jobs:
     timeout-minutes: 45
     container: archlinux:latest
     steps:
-      - run: pacman -Sy --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # The snapshot's toolchain and its linux's configuration, given to 7.4.
       - run: bash packaging/use-snapshot.sh
       - run: |
           bash tests/ci/net-retry.sh -- bash packaging/pacman-fetch.sh --needed base-devel dkms linux-headers bc cpio perl libelf openssl python xz zstd flex bison libarchive
           pacman -S --noconfirm --needed base-devel dkms linux-headers bc cpio perl libelf openssl python xz zstd flex bison libarchive
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: broadcom-wl-packages
           path: pkgs
@@ -99,7 +99,7 @@ jobs:
       - if: always()
         run: cat logs/rc/summary.txt 2>/dev/null || true
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: broadcom-wl-linux-7.4-logs
           path: |

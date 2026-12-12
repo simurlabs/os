@@ -57,7 +57,7 @@ jobs:
           # The runner's disk is what the Rust tests run out of: give back what apt cached.
           apt-get clean
           rm -rf /var/lib/apt/lists/*
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
@@ -87,7 +87,7 @@ jobs:
             extra=
           fi
           GNUPGHOME=/tmp/gnupg-build KEY_FPR=$BUILD_KEY_FPR bash packaging/build-aarch64.sh /tmp/a64 out $extra
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: packages-aarch64
           path: out/*.pkg.tar.zst
