@@ -106,6 +106,75 @@ pub fn plan(pre_root: &Path, pre: &Db, post: &Db, names: &[String]) -> (Vec<Stri
     (restore.into_iter().collect(), delete)
 }
 
+/// The database after the update, saved by the undo before `snapper
+/// undochange` puts the old one back (audit SY-3). It lives beside the
+/// update journal, in the directory snapper's filter hides from every
+/// comparison, so `undochange` leaves it alone. An undo cut off after
+/// `undochange` reads the list of changed packages from here: by then the
+/// live database, and any "(interrupted)" post snapshot taken of it, is
+/// already the old one, and comparing it with the pre snapshot would find
+/// nothing to put back.
+pub const SAVED_POST_DB: &str = "/var/lib/simurvan/update/undo-post-db";
+
+/// The saved database of the undo back to `pre`, if there is one. A file
+/// saved for another pre snapshot (an undo that was never finished, then
+/// a hand-made rollback) is not this undo's and is not read.
+///
+/// # Errors
+///
+/// Fails when the file is there but cannot be read: the undo must not
+/// then go on as if nothing had been saved.
+pub fn saved_post_db<E: Exec>(m: &Machine<E>, pre: u32) -> Result<Option<Db>, Error> {
+    let p = m.path(SAVED_POST_DB);
+    let text = match std::fs::read_to_string(&p) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(crate::io_err(&p)(e)),
+    };
+    let (head, body) = text.split_once('\n').unwrap_or((text.as_str(), ""));
+    if head
+        .strip_prefix("pre=")
+        .and_then(|n| n.trim().parse::<u32>().ok())
+        != Some(pre)
+    {
+        return Ok(None);
+    }
+    serde_json::from_str(body).map(Some).map_err(|e| {
+        Error::Invalid(format!(
+            "{} is damaged ({e}); remove it and run `sudo simurvan update --recover` again",
+            p.display()
+        ))
+    })
+}
+
+/// Save `db`, the database after the update being undone back to `pre`,
+/// synced, before anything is undone.
+///
+/// # Errors
+///
+/// Fails when the file cannot be written.
+pub fn save_post_db<E: Exec>(m: &Machine<E>, pre: u32, db: &Db) -> Result<(), Error> {
+    let body = serde_json::to_string(db).map_err(|e| Error::Invalid(e.to_string()))?;
+    crate::write_atomic(
+        &m.path(SAVED_POST_DB),
+        format!("pre={pre}\n{body}").as_bytes(),
+    )
+}
+
+/// The undo is over: the saved database goes.
+///
+/// # Errors
+///
+/// Fails when the file is there and cannot be removed.
+pub fn forget_post_db<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    let p = m.path(SAVED_POST_DB);
+    match std::fs::remove_file(&p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(crate::io_err(&p)(e)),
+    }
+}
+
 /// Files per `cp` call, well under the kernel's argument limit.
 const CHUNK: usize = 400;
 

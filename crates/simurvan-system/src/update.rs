@@ -1219,10 +1219,17 @@ fn undo<E: Exec>(
     known: &[String],
 ) -> Result<(), Error> {
     // The package database after the update, read before undochange puts
-    // the live one back.
-    let post_db = match post {
-        Some(p) => crate::pkgfiles::read_db(&m.path(&format!("/.snapshots/{p}/snapshot")))?,
-        None => crate::pkgfiles::read_db(&m.root)?,
+    // the live one back, and saved: an undo cut off after undochange finds
+    // the old database everywhere it could read it again (audit SY-3).
+    let post_db = if let Some(db) = crate::pkgfiles::saved_post_db(m, pre)? {
+        db
+    } else {
+        let db = match post {
+            Some(p) => crate::pkgfiles::read_db(&m.path(&format!("/.snapshots/{p}/snapshot")))?,
+            None => crate::pkgfiles::read_db(&m.root)?,
+        };
+        crate::pkgfiles::save_post_db(m, pre, &db)?;
+        db
     };
     crate::fail_point("undo:undochange")?;
     // The Limine config from before the state facts changed it (it is on
@@ -1244,7 +1251,7 @@ fn undo<E: Exec>(
         .filter(|p| !known.contains(&p.key))
         .collect();
     if left.is_empty() {
-        Ok(())
+        crate::pkgfiles::forget_post_db(m)
     } else {
         Err(Error::Invalid(format!(
             "still unhealthy after undo: {}",
@@ -3718,6 +3725,74 @@ mod tests {
             recover(&m).map(|r| r.action),
             Ok(Recovered::Undone { pre: 68, .. })
         ));
+    }
+
+    /// What `snapper undochange` does to pacman's database: the canary
+    /// back from 3-1 to 2-1 in the live root.
+    fn undo_db(r: PathBuf) -> impl Fn() {
+        move || {
+            let _ = std::fs::remove_dir_all(r.join("var/lib/pacman/local/canary-3-1"));
+            crate::pkgfiles::tests::add_pkg(
+                &r,
+                "canary",
+                "2-1",
+                &["usr/", "usr/bin/", "usr/bin/qs"],
+            );
+        }
+    }
+
+    #[test]
+    fn an_undo_cut_off_after_undochange_still_puts_the_package_files_back() {
+        // audit SY-3: the first undo puts the database back, then stops
+        // before the package files are copied. The next run's comparison
+        // of databases would find nothing changed; the files must still
+        // come back.
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        journal_at(&r, "version=1\nphase=undoing\npre=70\n");
+        let cp = snap_dbs(&r, 70, None);
+        let s = Script::default()
+            .fail(&post_as(70, "simurvan update (interrupted)"), "no space")
+            .effect(
+                "snapper --no-dbus -c root undochange 70..0",
+                undo_db(r.clone()),
+                Reply::Out(String::new()),
+            )
+            .fail(&cp, "cp: power lost");
+        assert!(recover(&machine(&r, s)).is_err());
+        assert_eq!(phase(&r), "undoing");
+        // The next boot: now there is room for the interrupted post
+        // snapshot, which holds the half undone root (database already back).
+        let half = r.join(".snapshots/71/snapshot");
+        crate::pkgfiles::tests::add_pkg(
+            &half,
+            "canary",
+            "2-1",
+            &["usr/", "usr/bin/", "usr/bin/qs"],
+        );
+        let s = Script::default()
+            .out(&post_as(70, "simurvan update (interrupted)"), "71\n")
+            .out("snapper --no-dbus -c root undochange 70..71", "")
+            .out(&cp, "");
+        let m = machine(&r, healthy(s, &[]));
+        let got = recover(&m).map(|r| r.action);
+        assert!(
+            m.exec.seen().contains(&cp),
+            "the package files were not put back: {got:?} {:?}",
+            m.exec.seen()
+        );
+        assert!(
+            matches!(got, Ok(Recovered::Undone { pre: 70, .. })),
+            "{got:?}"
+        );
+        assert!(
+            m.exec.seen().contains(&cp),
+            "the package files were not put back: {:?}",
+            m.exec.seen()
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        // The saved database went with the finished undo.
+        assert!(!r.join("var/lib/simurvan/update/undo-post-db").exists());
     }
 
     // Health checks.

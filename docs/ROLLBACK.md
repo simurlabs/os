@@ -45,6 +45,12 @@ Power loss, a crash or a kill can stop an update anywhere. Before each step
 | pacman, applied, undoing | an *after* snapshot of the broken state is taken (when there is room), then everything is undone to the *before* snapshot, `/boot` included, and pacman's stale lock removed |
 | verified | the update had passed its health check; kept |
 
+The undo saves pacman's database from after the update in
+`/var/lib/simurvan/update/undo-post-db` before it puts the old one back, so
+an undo that is itself cut off still knows which packages' files to copy
+back the next time (by then the live database is already the old one). The
+file goes when the undo is done.
+
 If the running kernel was the half-installed one, the service reboots once
 into the restored kernel. If the undo itself fails, the journal stays and
 the next boot tries again; `sudo simurvan rollback N` (N is the *before*
