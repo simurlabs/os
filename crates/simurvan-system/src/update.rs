@@ -571,9 +571,6 @@ fn sync_once<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 /// archive alone (ADR 0019). Shipped by the simurvan package.
 pub const PACMAN_FETCH: &str = "/usr/share/simurvan/bin/pacman-fetch";
 
-/// Download what `pacman -Su` will install, before anything changes. A
-/// system without pacman-fetch (a simurvan older than ADR 0019) skips this
-/// and lets pacman download, as before.
 /// pacman's sync arguments for the transaction: `-Su` for an upgrade,
 /// `-S --needed PKG...` for packages added on the current snapshot.
 fn transaction(opts: &Options) -> Vec<String> {
@@ -650,8 +647,14 @@ pub(crate) fn sync_for<E: Exec>(
     )))
 }
 
+/// Download what `pacman -Su` will install, before anything changes
+/// (ADR 0019). Without [`PACMAN_FETCH`] pacman downloads as it installs,
+/// and a package cache missing a signature stops the transaction half way
+/// instead of here; that is said ([`missing_fetch_warning`]), so a
+/// packaging mistake cannot turn ADR 0019 off without a word (audit SY-21).
 fn download<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
     if !m.path(PACMAN_FETCH).exists() {
+        eprintln!("simurvan: warning: {}", missing_fetch_warning());
         return Ok(());
     }
     let code = m.exec.live(PACMAN_FETCH, &targets(add))?;
@@ -665,6 +668,13 @@ fn download<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
         });
     }
     Ok(())
+}
+
+/// What [`download`] says when [`PACMAN_FETCH`] is not installed.
+fn missing_fetch_warning() -> String {
+    format!(
+        "{PACMAN_FETCH} is missing, so packages are not downloaded before the snapshot (ADR 0019): pacman downloads them itself, and a package cache without a signature stops it after the snapshot. Reinstall it: sudo pacman -S simurvan"
+    )
 }
 
 /// The packages `pacman -Su` will install, each with its downloaded file,
@@ -4594,5 +4604,49 @@ mod tests {
         let m = machine(&r, Script::default().out(DISARM, ""));
         assert_eq!(recover(&m).ok().map(|r| r.action), Some(Recovered::Nothing));
         assert!(!fallback::is_armed(&m));
+    }
+
+    /// The texts that name pacman-fetch, the systemd-boot fallback entry
+    /// and the Limine slots say what the code does (audit SY-21). ADRs are
+    /// never rewritten: their Status line carries the correction.
+    #[test]
+    fn the_docs_name_what_the_code_uses() {
+        let status = |adr: &str| {
+            adr.lines()
+                .find(|l| l.starts_with("- Status:"))
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let adr19 = status(include_str!(
+            "../../../docs/adr/0019-signature-missing-on-a-package-cache.md"
+        ));
+        assert!(adr19.contains(&format!("`{PACMAN_FETCH}`")), "{adr19}");
+        let adr10 = status(include_str!(
+            "../../../docs/adr/0010-fallback-boot-entry.md"
+        ));
+        let entry = format!("`{}-<hash>.conf`", fallback::ENTRY_PREFIX);
+        assert!(adr10.contains(&entry), "{adr10}");
+        let guide = include_str!("../../../docs/ROLLBACK.md");
+        assert!(
+            !guide.contains("Until phase 1A is done"),
+            "ROLLBACK.md says Limine's slots are only planned"
+        );
+        for slot in [
+            crate::limine::SLOT_A,
+            crate::limine::SLOT_B,
+            crate::limine::ARMED,
+        ] {
+            assert!(guide.contains(&format!("`/{slot}`")), "ROLLBACK.md: {slot}");
+        }
+        assert!(guide.contains(&entry), "ROLLBACK.md: {entry}");
+    }
+
+    #[test]
+    fn a_missing_pacman_fetch_is_said_with_its_way_back() {
+        // audit SY-21: without it ADR 0019 is off; the update says so
+        // instead of skipping the download in silence.
+        let w = missing_fetch_warning();
+        assert!(w.contains(PACMAN_FETCH) && w.contains("ADR 0019"), "{w}");
+        assert!(w.contains("sudo pacman -S simurvan"), "{w}");
     }
 }

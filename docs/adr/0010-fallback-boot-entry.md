@@ -1,6 +1,6 @@
 # 0010. Boot the kernel from before the update while an update runs
 
-- Status: accepted; to be superseded by [0021](0021-limine-bootloader.md) (Limine) when ROADMAP phase 1A is done
+- Status: accepted; to be superseded by [0021](0021-limine-bootloader.md) (Limine) when ROADMAP phase 1A is done; the fallback entry is `simurvan-fallback-<hash>.conf` (named by its contents), not the `simurvan-fallback.conf` the consequences name (audit SY-21)
 - Date: 2026-11-28
 
 ## Context
