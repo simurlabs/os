@@ -30,6 +30,7 @@ The Hark GitHub App is installed on the organization. Old URLs
 - **For a release:** tag and push (`git tag -s v0.1.0 -m v0.1.0 && git push --tags`).
   The ISO is attached to the GitHub release for that tag.
 
-The job runs in an `archlinux:latest` container with `--privileged`, which
+The job runs in an Arch Linux container (pinned by digest, like every
+workflow's container; see RELEASING.md) with `--privileged`, which
 `mkarchiso` needs. Both repositories are public, so Actions minutes are
 free (standard runners).

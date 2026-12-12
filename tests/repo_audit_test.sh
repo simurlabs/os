@@ -24,7 +24,8 @@
 # waiting run (audit SH-15); a checkout leaves no token in .git/config
 # unless its job pushes with git (audit SH-7); every action runs at a
 # commit SHA Dependabot keeps current, and no job installs from a partial
-# sync (audit SH-20).
+# sync (audit SH-20); every container runs at an image digest (audit
+# SH-16).
 #
 # Needs bash, coreutils, tar with zstd, gpg, curl, python3 (tomllib); no
 # root, no network.
@@ -488,6 +489,32 @@ for f in sys.argv[1:]:
                 if any(not a.startswith("-") for a in args):
                     bad.append(f"{f.rsplit('/', 1)[1]} job {jn} step {i + 1}: {m.group(0).strip()}")
 assert not bad, "\n".join(bad)
+PY
+
+
+# archlinux:latest is rebuilt every week: two runs of one commit started
+# from different systems. Every job's container runs at an image index
+# digest, written with its dated tag (docs/RELEASING.md), and one image is
+# one digest in every workflow (audit SH-16).
+check "every job's container runs at an image digest, one digest per image (audit SH-16)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import collections, re, sys, yaml
+bad, seen = [], collections.defaultdict(set)
+for f in sys.argv[1:]:
+    w = yaml.safe_load(open(f))
+    for jn, j in (w.get("jobs") or {}).items():
+        refs = [j.get("container")] + [s for s in (j.get("services") or {}).values()]
+        for c in refs:
+            if c is None:
+                continue
+            ref = c if isinstance(c, str) else c.get("image", "")
+            m = re.fullmatch(r"([a-z0-9./_-]+):([\w.-]+)@sha256:([0-9a-f]{64})", ref)
+            if not m:
+                bad.append(f"{f.rsplit('/', 1)[1]} job {jn}: {ref}")
+                continue
+            seen[m.group(1)].add(f"{m.group(2)}@{m.group(3)}")
+bad += [f"{img} is {sorted(v)}" for img, v in seen.items() if len(v) > 1]
+assert not bad, "\n".join(bad)
+assert set(seen) == {"archlinux", "debian"}, sorted(seen)
 PY
 
 printf 'repo audit: %d passed, %d failed\n' "$PASS" "$FAIL"

@@ -66,6 +66,16 @@ was skipped.
 
 A security fix that cannot wait for the weekly move: the same steps, now.
 
+The workflows' containers (`archlinux`, `debian`) run at an image digest,
+written `name:<dated tag>@sha256:<index digest>` (audit SH-16): a rebuilt
+`latest` changes nothing until a pull request moves the pin, and the dated
+tag says how old it is. Dependabot does not read workflow `container:`
+lines, so move it by hand when the image is older than the snapshot day:
+`docker buildx imagetools inspect archlinux:base` gives the index digest
+(the `Digest:` line; the dated tag with the same digest is on Docker Hub),
+the same for `debian:trixie`; replace it in every workflow at once
+(`tests/repo_audit_test.sh` refuses two digests of one image).
+
 A package version, once published, never changes: Packages refuses to
 publish a rebuild of a published version that installs anything different.
 Changing what a package installs means bumping its `pkgrel` (or `pkgver`).

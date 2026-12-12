@@ -46,7 +46,7 @@ jobs:
       queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 90   # room for a Hyprland build (ADR 0038) when its version is new
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -115,7 +115,7 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -166,7 +166,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     outputs:
       build: ${{ steps.plan.outputs.build }}
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -199,7 +199,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 345   # under the 6-hour job limit: Arch's config, 4 cores
     container:
-      image: archlinux:latest
+      image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
       # The runner's toolchains this job never uses, handed in to be
       # deleted: a kernel build with Arch's config (debug info for BTF)
       # needs more disk than the runner leaves free.
@@ -253,7 +253,7 @@ jobs:
       queue: max   # waits its turn, never cancels a waiting publish (audit SH-15)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -314,7 +314,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

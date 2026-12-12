@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 300
     container:
-      image: debian:trixie
+      image: debian:trixie-20261123@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
       options: --privileged
     steps:
       - name: Host tools and a Debian arm64 kernel for the VM

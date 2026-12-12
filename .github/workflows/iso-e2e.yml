@@ -148,7 +148,7 @@ jobs:
     # neither published nor cached; otherwise the build is as before.
     timeout-minutes: 90
     container:
-      image: archlinux:latest
+      image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
       options: --privileged
     env:
       # ADR 0037: fast only for a pull request; main and a run by hand build

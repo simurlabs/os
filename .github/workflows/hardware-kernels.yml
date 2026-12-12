@@ -34,7 +34,7 @@ jobs:
     name: Which hardware kernels this change touches (ADR 0068)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     outputs:
       build: ${{ steps.plan.outputs.build }}
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -77,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 345   # under the 6-hour job limit: Arch's config, 4 cores
     container:
-      image: archlinux:latest
+      image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
       # As in packages.yml: the runner's toolchains this job never uses,
       # handed in to be deleted, for the disk a kernel build needs.
       volumes:

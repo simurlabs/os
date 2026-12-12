@@ -2,7 +2,8 @@
 # Build the Simurvan installer ISO. Runs on Arch Linux (or an Arch
 # container/chroot) as root.
 #
-#   sudo iso/build.sh                  build out/simurvan-<date>-x86_64.iso
+#   sudo iso/build.sh                  build out/simurvan-<date>-x86_64.iso,
+#                                      <date> the commit's (SOURCE_DATE_EPOCH)
 #   sudo iso/build.sh --bin PATH       use a prebuilt x86_64 `simurvan` binary
 #   sudo iso/build.sh --out DIR        put the ISO in DIR (default: ./out)
 #
@@ -49,6 +50,21 @@ done
 
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+# Every timestamp the build writes (mkarchiso's squashfs and ISO 9660 dates, the
+# ISO's name, label and version in profiledef.sh, makepkg's builddate) is
+# the commit's, never the clock's: two builds of one commit name and date
+# their ISO alike (audit SH-16). A SOURCE_DATE_EPOCH the caller set wins,
+# as everywhere it is honoured. safe.directory: sudo on a person's checkout.
+if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
+    SOURCE_DATE_EPOCH=$(git -c safe.directory="$ROOT" -C "$ROOT" log -1 --format=%ct 2>/dev/null) ||
+        die "no commit to date the build by in $ROOT: build from a git checkout, or set SOURCE_DATE_EPOCH"
+    say "timestamps: SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH, the time of commit $(git -c safe.directory="$ROOT" -C "$ROOT" rev-parse --short=12 HEAD)"
+else
+    say "timestamps: SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH, as set by the caller"
+fi
+[[ $SOURCE_DATE_EPOCH =~ ^[0-9]+$ ]] || die "SOURCE_DATE_EPOCH is not a number of seconds: $SOURCE_DATE_EPOCH"
+export SOURCE_DATE_EPOCH
 
 # shellcheck source=compression.sh disable=SC1091
 source "$ROOT/iso/compression.sh"
