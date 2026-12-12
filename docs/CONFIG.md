@@ -17,20 +17,26 @@ retention.
 
 Unknown keys are **errors**. Every section is optional except `schema_version`.
 
+Applied today: `appearance.theme`, `update.snapshot_before_update`,
+`update.keep_snapshots` and `[[project]]`. Every key marked **not applied
+yet** is validated but read by nothing until phase 2 (ROADMAP); set off its
+default, `simurvan config check` and `simurvan doctor` warn
+`not applied yet: …` and name where that setting lives today (audit RC-5).
+
 | Key | Type | Default | Rule |
 |---|---|---|---|
 | `schema_version` | int | required | must be `1` |
-| `system.timezone` | string | unset | IANA zone (`Asia/Tehran`, `UTC`, `CET`) |
-| `system.locale` | string | `en_US.UTF-8` | non-empty |
-| `system.keyboard_layouts` | [string] | `["us"]` | ≥1, XKB names; duplicates warn |
+| `system.timezone` | string | unset | IANA zone (`Asia/Tehran`, `UTC`, `CET`); **not applied yet**: `sudo timedatectl set-timezone <zone>` |
+| `system.locale` | string | `en_US.UTF-8` | non-empty; **not applied yet**: `sudo localectl set-locale LANG=<locale>` |
+| `system.keyboard_layouts` | [string] | `["us"]` | ≥1, XKB names; duplicates warn; **not applied yet**: the `input` section below |
 | `appearance.theme` | string | `chini` | a built-in theme (`simurvan theme list`); applied at the next login (ADR 0080), or at once by `setup-user` (ADR 0064) |
-| `appearance.font` | string | `JetBrains Mono` | non-empty |
-| `appearance.font_size` | int | `11` | 6–32 |
-| `appearance.gaps` | int | `6` | 0–64 |
-| `keybindings.modifier` | `super`/`alt` | `super` | |
-| `keybindings.overrides` | table | `{}` | `"action.id" = "MOD+Key"`; one key, ≥1 modifier, no chord used twice |
-| `apps.terminal` / `editor` / `browser` | string | `foot` / `nvim` / `chromium` | non-empty; not read by the desktop yet: its keys read the `apps` section (ADR 0028, below) |
-| `update.channel` | `stable`/`testing`/`nightly` | `stable` | nightly warns |
+| `appearance.font` | string | `JetBrains Mono` | non-empty; **not applied yet**: the terminal's font is in `~/.config/foot/foot.ini` |
+| `appearance.font_size` | int | `11` | 6–32; **not applied yet**: `~/.config/foot/foot.ini` |
+| `appearance.gaps` | int | `6` | 0–64; **not applied yet**: the `look` section below |
+| `keybindings.modifier` | `super`/`alt` | `super` | **not applied yet**: the `keys` section below |
+| `keybindings.overrides` | table | `{}` | `"action.id" = "MOD+Key"`; one key, ≥1 modifier, no chord used twice; **not applied yet**: the `keys` section below |
+| `apps.terminal` / `editor` / `browser` | string | `foot` / `nvim` / `chromium` | non-empty; **not applied yet**: the desktop's keys read the `apps` section (ADR 0028, below) |
+| `update.channel` | `stable`/`testing`/`nightly` | `stable` | **not applied yet**: the channel is the `[simurvan]` repository in `/etc/pacman.conf`; any channel but `stable` warns so |
 | `update.snapshot_before_update` | bool | `true` | `false` warns |
 | `update.keep_snapshots` | int | `10` | 1–100; how many updates keep their snapshots (each update is a pre and a post snapshot); snapper's own limits are not changed (ADR 0103) |
 | `[[project]].name` | string | required | `a-z0-9-`, 1–32, unique |
