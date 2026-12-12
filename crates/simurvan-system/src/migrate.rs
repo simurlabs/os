@@ -288,23 +288,35 @@ fn copy_verified(from: &Path, to: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// What the snapshot pair around [`install_limine`] is called.
+pub const LIMINE_PAIR: &str = "simurvan boot migrate: install limine";
+/// snapper's config for the root subvolume: with it, the install has a
+/// snapshot pair.
+const SNAPPER_ROOT: &str = "/etc/snapper/configs/root";
+
 /// Install the snapshot's limine, the version it pins, before
 /// [`to_limine`] (which refuses any other version): its databases first (a
 /// fresh install keeps none), from the repositories this machine already
 /// uses. Those databases may be newer than what is installed (the snapshot
 /// moved since the last `simurvan update`): installing limine against them
 /// would be a partial upgrade, so it is refused then, as `simurvan update
-/// --add` refuses it.
+/// --add` refuses it. It holds the update lock, so no update runs beside
+/// it, and on a machine with snapper's `root` config pacman runs inside a
+/// snapshot pair of its own ([`LIMINE_PAIR`]; ADR 0006, audit SY-6).
 ///
 /// # Errors
 ///
-/// Fails when the databases cannot be synced or pacman cannot install
-/// limine; refuses (`Busy`) when an installed package has an upgrade.
+/// Fails when an update is running, the databases cannot be synced, the
+/// pre snapshot cannot be taken or pacman cannot install limine; refuses
+/// (`Busy`) when an installed package has an upgrade.
 pub fn install_limine<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
-    crate::update::sync_for(m, &["limine".to_owned()])?;
-    let code = m
-        .exec
-        .live("pacman", &["-S", "--needed", "--noconfirm", "limine"])?;
+    let _lock = crate::update::lock(m)?;
+    crate::update::sync_for(m, &["limine".to_owned()], false)?;
+    let install = ["-S", "--needed", "--noconfirm", "limine"];
+    if m.path(SNAPPER_ROOT).is_file() {
+        return crate::update::pacman_in_pair(m, LIMINE_PAIR, &install);
+    }
+    let code = m.exec.live("pacman", &install)?;
     if code != 0 {
         return Err(Error::Failed {
             program: "pacman".into(),
@@ -649,11 +661,18 @@ mod tests {
                 .code("pacman -Sy", 0)
                 .out("pacman -Qqu", "glibc\nmesa\n"),
         );
+        write(t.path(), "etc/snapper/configs/root", "");
         let r = install_limine(&m);
         let seen = m.exec.seen();
         assert!(
             !seen.iter().any(|c| c.starts_with("pacman -S ")),
             "a partial upgrade ran: {seen:?}"
+        );
+        assert!(
+            !seen
+                .iter()
+                .any(|c| c.contains("pacman -S ") || c.starts_with("snapper")),
+            "a partial upgrade or its snapshot ran: {seen:?}"
         );
         assert!(
             matches!(&r, Err(Error::Busy(s)) if s.contains("glibc mesa") && s.contains("simurvan update")),
@@ -673,6 +692,44 @@ mod tests {
         );
         assert!(install_limine(&m).is_ok(), "{:?}", m.exec.seen());
         assert!(m.exec.done());
+    }
+
+    #[test]
+    fn limine_is_installed_inside_a_snapshot_pair_under_the_update_lock() {
+        // audit SY-6 (ADR 0006): the install changes the system, so it
+        // comes after a snapshot, and no update runs beside it.
+        let t = tempfile::tempdir().expect("temp dir");
+        let pair = |kind: &str| {
+            format!(
+                "snapper --no-dbus -c root create --type {kind} --print-number --userdata important=yes --description {LIMINE_PAIR}"
+            )
+        };
+        let post = pair("post --pre-number 8");
+        let m = mm(
+            t.path(),
+            Script::default()
+                .code("pacman -Sy", 0)
+                .code("pacman -Qqu", 1)
+                .out(&pair("pre"), "8\n")
+                .code(
+                    "env SNAP_PAC_SKIP=y pacman -S --needed --noconfirm limine",
+                    0,
+                )
+                .out(&post, "9\n"),
+        );
+        write(
+            t.path(),
+            "etc/snapper/configs/root",
+            "NUMBER_LIMIT=\"10\"\n",
+        );
+        {
+            let held = crate::update::lock(&m);
+            assert!(held.is_ok());
+            assert!(matches!(install_limine(&m), Err(Error::Busy(_))));
+            assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        }
+        assert!(install_limine(&m).is_ok(), "{:?}", m.exec.seen());
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
     const LISTING_SD: &str = "BootCurrent: 0001\nTimeout: 0 seconds\nBootOrder: 0001,0000,0002\nBoot0000* UiApp\tFvVol(7cb8bdc9)/FvFile(462caa21)\nBoot0001* Linux Boot Manager\tHD(1,GPT,abc,0x800,0x200000)/\\EFI\\systemd\\systemd-bootx64.efi\nBoot0002* UEFI Misc Device\tPciRoot(0x0)\n";

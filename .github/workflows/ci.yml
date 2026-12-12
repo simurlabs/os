@@ -66,6 +66,7 @@ jobs:
       # the Wi-Fi panel's simurvan arguments), run with the runner's node.
       - run: bash tests/shell_logic_test.sh
       - run: bash tests/client_env_test.sh
+      - run: bash tests/rollback_pending_hook_test.sh
       # ADR 0050: the login's safety net (the text login, the login watch).
       - run: bash tests/login_fallback_test.sh
       - run: bash tests/netcheck_test.sh

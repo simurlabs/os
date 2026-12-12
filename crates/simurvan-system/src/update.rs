@@ -45,8 +45,9 @@ pub struct Options {
     pub yes: bool,
     /// `update.snapshot_before_update` from system.toml.
     pub snapshot: bool,
-    /// `update.keep_snapshots` from system.toml. `None` keeps the limit
-    /// snapper has now and only cleans up to it: a root service with no
+    /// `update.keep_snapshots` from system.toml: how many updates keep
+    /// their snapshots (ADR 0103). `None` deletes none of them and leaves
+    /// snapper to clean up to its own limits: a root service with no
     /// usable machine system.toml must not set the machine's retention
     /// (ADR 0096).
     pub keep_snapshots: Option<u32>,
@@ -149,7 +150,7 @@ pub struct Recovery {
     pub reboot: bool,
 }
 
-const DESCRIPTION: &str = "simurvan update";
+const DESCRIPTION: &str = snapper::UPDATE;
 const LOCK: &str = "/run/lock/simurvan-update.lock";
 pub(crate) const PACMAN_LOCK: &str = "/var/lib/pacman/db.lck";
 /// Below this much free space on `/` an update is refused: snapshots,
@@ -185,7 +186,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     let pacman_args: Vec<&str> = transaction.iter().map(String::as_str).collect();
 
     if !opts.snapshot {
-        sync_for(m, &opts.add)?;
+        sync_for(m, &opts.add, false)?;
         download(m, &opts.add)?;
         let installs = incoming(m, &opts.add)?;
         return unprotected(m, &pacman_args, &installs);
@@ -209,7 +210,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     let installs = if opts.state_only {
         Vec::new()
     } else {
-        sync_for(m, &opts.add)?;
+        sync_for(m, &opts.add, true)?;
         // Every package before the snapshot: a download that fails (a cache
         // without a signature and the archive down too) stops here, with no
         // snapshot to clean up and nothing changed (ADR 0019).
@@ -488,6 +489,11 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry) -> Result<(), Er
 /// Nothing in the way of an update: no unfinished one, no pacman running;
 /// kept modules an earlier update stopped short of putting back are back.
 fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    // The old root still runs after a rollback until the reboot (audit
+    // SY-9): said here, not left to the layout check it happens to fail.
+    if let Some(why) = crate::rollback::reboot_pending(m) {
+        return Err(Error::Busy(why));
+    }
     if crate::rollback::pending(m) {
         return Err(Error::Busy(
             "a rollback was cut off before it finished. Run `sudo simurvan update --recover` first"
@@ -599,16 +605,21 @@ fn targets(add: &[String]) -> Vec<&str> {
 }
 
 /// Sync before the transaction. An upgrade may move the machine to a newer
-/// Arch snapshot ([`sync_databases`]); packages added on their own keep it
-/// where it is, and only when nothing installed is behind those databases.
+/// Arch snapshot ([`sync_databases`], in a snapshot pair of its own when
+/// `snapshot`); packages added on their own keep it where it is, and only
+/// when nothing installed is behind those databases.
 ///
 /// # Errors
 ///
 /// Fails when the databases cannot be synced, or when an installed package
 /// has an upgrade and packages were named to add; nothing is changed then.
-pub(crate) fn sync_for<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
+pub(crate) fn sync_for<E: Exec>(
+    m: &Machine<E>,
+    add: &[String],
+    snapshot: bool,
+) -> Result<(), Error> {
     if add.is_empty() {
-        return sync_databases(m);
+        return sync_databases(m, snapshot);
     }
     sync_once(m)?;
     // pacman -Qu exits 1, printing nothing, when nothing has an upgrade.
@@ -720,17 +731,63 @@ fn snapshot_version<E: Exec>(m: &Machine<E>) -> Option<String> {
         .map(|v| v.trim().to_owned())
 }
 
+/// What a snapshot pair of [`pacman_in_pair`] for a newer
+/// `simurvan-snapshot` is called.
+pub const SNAPSHOT_PAIR: &str = "simurvan update: newer Arch snapshot";
+
+/// `pacman ARGS` for a package installed before, or apart from, an update's
+/// own pair, inside a snapshot pair of its own (ADR 0006: every operation
+/// that changes the system first takes a snapshot; audit SY-6). snap-pac
+/// is told to skip its own pair inside this one. A post snapshot that
+/// cannot be taken is said, not a failure: the pre snapshot is what a
+/// rollback needs.
+///
+/// # Errors
+///
+/// Fails when the pre snapshot cannot be taken (pacman does not run then)
+/// or pacman fails; the message names the snapshot from before it.
+pub(crate) fn pacman_in_pair<E: Exec>(
+    m: &Machine<E>,
+    description: &str,
+    args: &[&str],
+) -> Result<(), Error> {
+    let pre = snapper::create_pre(&m.exec, description)?;
+    let mut all = vec!["SNAP_PAC_SKIP=y", "pacman"];
+    all.extend(args);
+    let ran = m.exec.live("env", &all);
+    if let Err(e) = snapper::create_post(&m.exec, pre, description) {
+        eprintln!(
+            "simurvan: no snapshot after `pacman {}` ({e}); snapshot {pre} is the system before it",
+            args.join(" ")
+        );
+    }
+    match ran? {
+        0 => Ok(()),
+        code => Err(Error::Failed {
+            program: "pacman".into(),
+            code: Some(code),
+            stderr: format!(
+                "`pacman {}` failed; snapshot {pre} is the system before it (`sudo simurvan rollback {pre}` goes back to it)",
+                args.join(" ")
+            ),
+        }),
+    }
+}
+
 /// Sync the databases, and move to a newer Arch snapshot first when the
 /// channel has one: install the newer `simurvan-snapshot` alone (it only
 /// carries the archive's server list), then sync again, so the upgrade
 /// that follows reads Arch's databases for the new day. Without that, the
-/// new snapshot would only take effect one update later.
+/// new snapshot would only take effect one update later. With `snapshot`
+/// (an update with snapshots on), that install has a snapshot pair of its
+/// own ([`SNAPSHOT_PAIR`]), before the update's pair and before anything is
+/// downloaded for it (ADR 0019).
 ///
 /// # Errors
 ///
 /// Fails when the databases cannot be synced, or the snapshot package
 /// cannot be installed; the system's packages are unchanged then.
-fn sync_databases<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+fn sync_databases<E: Exec>(m: &Machine<E>, snapshot: bool) -> Result<(), Error> {
     sync_once(m)?;
     let Some(before) = snapshot_version(m) else {
         return Ok(());
@@ -741,15 +798,33 @@ fn sync_databases<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         eprintln!("simurvan: the repository offers no {SNAPSHOT_PKG}; staying on {before}");
         return Ok(());
     }
-    let code = m
-        .exec
-        .live("pacman", &["-S", "--needed", "--noconfirm", SNAPSHOT_PKG])?;
-    if code != 0 {
-        return Err(Error::Failed {
-            program: "pacman".into(),
-            code: Some(code),
-            stderr: format!("could not install the newer {SNAPSHOT_PKG}; nothing else was changed"),
-        });
+    let install = ["-S", "--needed", "--noconfirm", SNAPSHOT_PKG];
+    if snapshot {
+        pacman_in_pair(m, SNAPSHOT_PAIR, &install).map_err(|e| match e {
+            Error::Failed {
+                program,
+                code,
+                stderr,
+            } => Error::Failed {
+                program,
+                code,
+                stderr: format!(
+                    "could not install the newer {SNAPSHOT_PKG}; nothing else was changed ({stderr})"
+                ),
+            },
+            other => other,
+        })?;
+    } else {
+        let code = m.exec.live("pacman", &install)?;
+        if code != 0 {
+            return Err(Error::Failed {
+                program: "pacman".into(),
+                code: Some(code),
+                stderr: format!(
+                    "could not install the newer {SNAPSHOT_PKG}; nothing else was changed"
+                ),
+            });
+        }
     }
     if snapshot_version(m).as_deref() != Some(before.as_str()) {
         sync_once(m)?;
@@ -1018,7 +1093,7 @@ fn keep_update<E: Exec>(
     } = t;
     j.phase = Phase::Verified { pre, post };
     note(m, j, &mut warnings);
-    if let Err(e) = snapper::prune(&m.exec, keep.map(|k| k.max(2))) {
+    if let Err(e) = snapper::prune(&m.exec, keep) {
         warnings.push(format!("old snapshots were not pruned: {e}"));
     }
     disarm(m, &mut warnings);
@@ -1219,10 +1294,17 @@ fn undo<E: Exec>(
     known: &[String],
 ) -> Result<(), Error> {
     // The package database after the update, read before undochange puts
-    // the live one back.
-    let post_db = match post {
-        Some(p) => crate::pkgfiles::read_db(&m.path(&format!("/.snapshots/{p}/snapshot")))?,
-        None => crate::pkgfiles::read_db(&m.root)?,
+    // the live one back, and saved: an undo cut off after undochange finds
+    // the old database everywhere it could read it again (audit SY-3).
+    let post_db = if let Some(db) = crate::pkgfiles::saved_post_db(m, pre)? {
+        db
+    } else {
+        let db = match post {
+            Some(p) => crate::pkgfiles::read_db(&m.path(&format!("/.snapshots/{p}/snapshot")))?,
+            None => crate::pkgfiles::read_db(&m.root)?,
+        };
+        crate::pkgfiles::save_post_db(m, pre, &db)?;
+        db
     };
     crate::fail_point("undo:undochange")?;
     // The Limine config from before the state facts changed it (it is on
@@ -1239,12 +1321,15 @@ fn undo<E: Exec>(
         m,
         &boot::source_in(&m.path(&format!("/.snapshots/{pre}/snapshot"))),
     )?;
+    // The Limine binary the update's hook put on the EFI partition goes
+    // back with the package (audit SY-5).
+    crate::limine::restore_binary(m)?;
     let left: Vec<Problem> = health(m, desktop)
         .into_iter()
         .filter(|p| !known.contains(&p.key))
         .collect();
     if left.is_empty() {
-        Ok(())
+        crate::pkgfiles::forget_post_db(m)
     } else {
         Err(Error::Invalid(format!(
             "still unhealthy after undo: {}",
@@ -1462,7 +1547,7 @@ pub fn present_desktop<E: Exec>(m: &Machine<E>) -> Vec<String> {
 /// blessed, and the previous kernel, which did boot, stays the default.
 /// That is the conservative reading (audit SYS-03); blessing instead would
 /// prune the previous kernel's kept modules on a guess.
-pub fn trial_problems<E: Exec>(m: &Machine<E>) -> Vec<String> {
+pub fn trial_problems<E: Exec>(m: &Machine<E>) -> Vec<Problem> {
     let (desktop, known) = match journal::read(m) {
         Ok(Some(j)) => (j.desktop, j.known),
         _ => (present_desktop(m), Vec::new()),
@@ -1470,8 +1555,23 @@ pub fn trial_problems<E: Exec>(m: &Machine<E>) -> Vec<String> {
     health(m, &desktop)
         .into_iter()
         .filter(|p| !known.contains(&p.key))
-        .map(|p| p.text)
         .collect()
+}
+
+/// Whether a health problem can be the booted kernel's fault, so a trial
+/// boot that has it fails (audit SY-20): its modules (`modules:`), its
+/// files in `/boot` (`boot:`, `kernel:`, `kernel` when none is installed),
+/// a boot entry's files (`entry:`), or a DKMS module missing for it
+/// (`dkms:`). Everything else (pacman's database, a program that does not
+/// start, `/etc/fstab`) comes with the packages, whichever kernel runs:
+/// booting the previous kernel would not fix it, and blaming the new one
+/// would keep it from ever being tried again.
+pub fn blames_the_kernel(problem: &Problem) -> bool {
+    let key = problem.key.as_str();
+    key == "kernel"
+        || ["modules:", "boot:", "kernel:", "entry:", "dkms:"]
+            .iter()
+            .any(|p| key.starts_with(p))
 }
 
 /// Problems that make the system unsafe to boot or use. Empty means
@@ -1773,22 +1873,26 @@ mod tests {
     use crate::layout::tests::good_root;
     use std::path::{Path, PathBuf};
 
-    const PRE: &str = "snapper --no-dbus -c root create --type pre --print-number --cleanup-algorithm number --userdata important=yes --description simurvan update";
+    const PRE: &str = "snapper --no-dbus -c root create --type pre --print-number --userdata important=yes --description simurvan update";
     const PACMAN: &str = "env SNAP_PAC_SKIP=y pacman -Su --noconfirm";
     const SYNC: &str = "pacman -Sy";
     const QSNAP: &str = "pacman -Q simurvan-snapshot";
     const DF: &str = "df --output=avail -B1 /";
     const PRUNE: [&str; 2] = [
-        "snapper --no-dbus -c root set-config NUMBER_LIMIT=10 NUMBER_LIMIT_IMPORTANT=10",
+        "snapper --no-dbus --jsonout -c root list",
         "snapper --no-dbus -c root cleanup number",
     ];
+
+    /// What `snapper list` shows when no update older than the kept ones
+    /// is there: [`snapper::prune`] deletes nothing.
+    const NO_OLDER_UPDATES: &str = r#"{"root":[]}"#;
 
     fn post(pre: u32) -> String {
         post_as(pre, "simurvan update")
     }
     fn post_as(pre: u32, description: &str) -> String {
         format!(
-            "snapper --no-dbus -c root create --type post --pre-number {pre} --print-number --cleanup-algorithm number --userdata important=yes --description {description}"
+            "snapper --no-dbus -c root create --type post --pre-number {pre} --print-number --userdata important=yes --description {description}"
         )
     }
 
@@ -1968,7 +2072,7 @@ mod tests {
                 ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         assert_eq!(
@@ -1990,10 +2094,64 @@ mod tests {
         assert_eq!(phase(r), "finished");
     }
 
+    /// Audit SY-14: `keep_snapshots = 1` keeps the update that just
+    /// finished and deletes the one before it, pair and all; it was raised
+    /// to two snapshots (one update) and written into snapper's config as
+    /// `NUMBER_LIMIT`, over the admin's.
+    #[test]
+    fn an_update_keeps_the_snapshots_of_as_many_updates_as_keep_snapshots_names() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let listed = r#"{"root":[
+            {"number":1,"type":"single","description":"Simurvan as installed"},
+            {"number":4,"type":"pre","description":"simurvan update","userdata":{"important":"yes"}},
+            {"number":5,"type":"post","pre-number":4,"description":"simurvan update","userdata":{"important":"yes"}},
+            {"number":10,"type":"pre","description":"simurvan update","userdata":{"important":"yes"}},
+            {"number":11,"type":"post","pre-number":10,"description":"simurvan update","userdata":{"important":"yes"}}
+        ]}"#;
+        let s = healthy(
+            begin(&[], 10)
+                .effect(PACMAN, upgrade_kernel(r.to_owned()), Reply::Code(0))
+                .out(&post(10), "11\n")
+                .out(
+                    "snapper --no-dbus -c root status 10..11",
+                    "c..... /usr/lib/modules\n",
+                ),
+            &[],
+        )
+        .out(PRUNE[0], listed)
+        .out("snapper --no-dbus -c root delete 4 5", "")
+        .out(PRUNE[1], "");
+        let m = machine(r, s);
+        let one_update = Options {
+            keep_snapshots: Some(1),
+            ..opts()
+        };
+        let outcome = run(&m, &one_update);
+        assert!(
+            matches!(
+                outcome,
+                Ok(Outcome::Updated {
+                    pre: 10,
+                    post: 11,
+                    ref warnings,
+                    ..
+                }) if warnings.is_empty()
+            ),
+            "{outcome:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(
+            !m.exec.seen().iter().any(|c| c.contains("set-config")),
+            "{:?}",
+            m.exec.seen()
+        );
+    }
+
     /// ADR 0096: a root service with no usable machine system.toml asks
-    /// for no retention; the update keeps snapper's limit (it must not be
-    /// set to the default 10, which deleted the snapshots a person kept,
-    /// CR-01) and only cleans up to it.
+    /// for no retention; the update deletes none of its snapshots and keeps
+    /// snapper's limit (it must not be set to the default 10, which deleted
+    /// the snapshots a person kept, CR-01): snapper only cleans up to it.
     #[test]
     fn an_update_with_no_retention_asked_keeps_snappers_limit() {
         let t = setup().expect("test fixture");
@@ -2066,7 +2224,7 @@ mod tests {
                 .out("snapper --no-dbus -c root status 40..41", ""),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(&m, &opts());
@@ -2139,7 +2297,7 @@ mod tests {
             ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         assert_eq!(
@@ -2233,7 +2391,7 @@ mod tests {
                 ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(
@@ -2341,7 +2499,7 @@ mod tests {
                 ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(&m, &state_only());
@@ -2586,7 +2744,7 @@ mod tests {
                 .fail("snapper --no-dbus -c root status 24..25", "boom"),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(&m, &opts());
@@ -2809,7 +2967,7 @@ mod tests {
                 ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(&r, s);
         let got = run(&m, &opts());
@@ -2909,7 +3067,7 @@ mod tests {
                 ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(&r, s);
         assert!(
@@ -2964,7 +3122,7 @@ mod tests {
             ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(&r, s);
         let why = "the wl module did not build for linux 6.17.0-arch1-1 (DKMS): nothing to type: every Simurvan update builds wl again, and one that brings a version of it that builds for this kernel fixes it";
@@ -3084,7 +3242,7 @@ mod tests {
                 .out("snapper --no-dbus -c root status 34..35", "c..... /usr\n"),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(&m, &opts());
@@ -3356,7 +3514,7 @@ mod tests {
             .out(SYNC, "");
         let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
-        assert!(sync_databases(&m).is_ok(), "{:?}", m.exec.seen());
+        assert!(sync_databases(&m, false).is_ok(), "{:?}", m.exec.seen());
         assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
@@ -3370,7 +3528,7 @@ mod tests {
             .out(QSNAP, "simurvan-snapshot 2026.11.28-1\n");
         let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
-        assert!(sync_databases(&m).is_ok());
+        assert!(sync_databases(&m, false).is_ok());
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         assert_eq!(m.exec.seen().iter().filter(|c| *c == SYNC).count(), 1);
     }
@@ -3383,7 +3541,7 @@ mod tests {
             .fail(SNAP_SI, "error: package 'simurvan-snapshot' was not found");
         let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
-        assert!(sync_databases(&m).is_ok());
+        assert!(sync_databases(&m, false).is_ok());
         assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
@@ -3396,12 +3554,43 @@ mod tests {
             .code(SNAP_S, 1);
         let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
-        let e = sync_databases(&m);
+        let e = sync_databases(&m, false);
         assert!(
             matches!(&e, Err(Error::Failed { stderr, .. }) if stderr.contains("simurvan-snapshot")),
             "{e:?}"
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
+    }
+
+    #[test]
+    fn a_newer_snapshot_package_is_installed_inside_its_own_snapshot_pair() {
+        // audit SY-6 (ADR 0006): every change to the system comes after a
+        // snapshot, the package naming the Arch day included.
+        let tmp = setup().expect("test fixture");
+        let pre = "snapper --no-dbus -c root create --type pre --print-number --userdata important=yes --description simurvan update: newer Arch snapshot";
+        let install = "env SNAP_PAC_SKIP=y pacman -S --needed --noconfirm simurvan-snapshot";
+        let post = "snapper --no-dbus -c root create --type post --pre-number 5 --print-number --userdata important=yes --description simurvan update: newer Arch snapshot";
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .out(SYNC, "")
+            .out(QSNAP, "simurvan-snapshot 2026.11.28-1\n")
+            .out(SNAP_SI, "Name : simurvan-snapshot\n")
+            .out(pre, "5\n")
+            .code(install, 0)
+            .out(post, "6\n")
+            .out(QSNAP, "simurvan-snapshot 2026.12.05-1\n")
+            .out(SYNC, "");
+        let m = machine(tmp.path(), script);
+        // The script ends after the second sync.
+        let _ = run(&m, &opts());
+        let seen = m.exec.seen();
+        let at = |c: &str| seen.iter().position(|s| s == c);
+        assert!(
+            at(pre).is_some() && at(pre) < at(install),
+            "simurvan-snapshot was installed with no snapshot before it: {seen:?}"
+        );
+        assert!(at(install) < at(post), "{seen:?}");
+        assert!(m.exec.done(), "{seen:?}");
     }
 
     #[test]
@@ -3426,6 +3615,26 @@ mod tests {
             m.exec.seen()
         );
         assert_eq!(m.exec.seen().iter().filter(|c| *c == SYNC).count(), 2);
+    }
+
+    #[test]
+    fn an_update_after_a_rollback_waits_for_the_reboot() {
+        // audit SY-9: the rollback is done, the old root still runs until
+        // the reboot; an update now would write its kernel into the /boot
+        // the restored root boots from.
+        let t = setup().expect("test fixture");
+        write(
+            t.path(),
+            "run/simurvan/rollback-pending",
+            "simurvan: the rollback to snapshot 7 is done, but this computer still runs the system it replaced; restart it now\n",
+        );
+        let m = machine(t.path(), Script::default());
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::Busy(e)) if e.contains("snapshot 7") && e.contains("restart")),
+            "{got:?}"
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
     }
 
     #[test]
@@ -3718,6 +3927,156 @@ mod tests {
             recover(&m).map(|r| r.action),
             Ok(Recovered::Undone { pre: 68, .. })
         ));
+    }
+
+    /// What `snapper undochange` does to pacman's database: the canary
+    /// back from 3-1 to 2-1 in the live root.
+    fn undo_db(r: PathBuf) -> impl Fn() {
+        move || {
+            let _ = std::fs::remove_dir_all(r.join("var/lib/pacman/local/canary-3-1"));
+            crate::pkgfiles::tests::add_pkg(
+                &r,
+                "canary",
+                "2-1",
+                &["usr/", "usr/bin/", "usr/bin/qs"],
+            );
+        }
+    }
+
+    #[test]
+    fn an_undo_cut_off_after_undochange_still_puts_the_package_files_back() {
+        // audit SY-3: the first undo puts the database back, then stops
+        // before the package files are copied. The next run's comparison
+        // of databases would find nothing changed; the files must still
+        // come back.
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        journal_at(&r, "version=1\nphase=undoing\npre=70\n");
+        let cp = snap_dbs(&r, 70, None);
+        let s = Script::default()
+            .fail(&post_as(70, "simurvan update (interrupted)"), "no space")
+            .effect(
+                "snapper --no-dbus -c root undochange 70..0",
+                undo_db(r.clone()),
+                Reply::Out(String::new()),
+            )
+            .fail(&cp, "cp: power lost");
+        assert!(recover(&machine(&r, s)).is_err());
+        assert_eq!(phase(&r), "undoing");
+        // The next boot: now there is room for the interrupted post
+        // snapshot, which holds the half undone root (database already back).
+        let half = r.join(".snapshots/71/snapshot");
+        crate::pkgfiles::tests::add_pkg(
+            &half,
+            "canary",
+            "2-1",
+            &["usr/", "usr/bin/", "usr/bin/qs"],
+        );
+        let s = Script::default()
+            .out(&post_as(70, "simurvan update (interrupted)"), "71\n")
+            .out("snapper --no-dbus -c root undochange 70..71", "")
+            .out(&cp, "");
+        let m = machine(&r, healthy(s, &[]));
+        let got = recover(&m).map(|r| r.action);
+        assert!(
+            m.exec.seen().contains(&cp),
+            "the package files were not put back: {got:?} {:?}",
+            m.exec.seen()
+        );
+        assert!(
+            matches!(got, Ok(Recovered::Undone { pre: 70, .. })),
+            "{got:?}"
+        );
+        assert!(
+            m.exec.seen().contains(&cp),
+            "the package files were not put back: {:?}",
+            m.exec.seen()
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        // The saved database went with the finished undo.
+        assert!(!r.join("var/lib/simurvan/update/undo-post-db").exists());
+    }
+
+    /// A kernel image Limine's health check takes for one: the boot
+    /// protocol's signature at 0x202.
+    fn bzimage(tag: &str) -> Vec<u8> {
+        let mut b = vec![0u8; 0x210];
+        b[0x202..0x206].copy_from_slice(b"HdrS");
+        b.extend(tag.bytes());
+        b
+    }
+
+    #[test]
+    fn an_undone_update_puts_the_previous_limine_binary_back() {
+        // audit SY-5: the update brought a new limine; its hook wrote the
+        // new binary to the firmware entry's copy and marked it pending.
+        // The undo puts the package back, and the binary with it.
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        journal_at(&r, "version=1\nphase=undoing\npre=72\npost=73\n");
+        let cp = snap_dbs(&r, 72, Some(73));
+        let old_kernel = bzimage("k6.17");
+        assert!(std::fs::write(r.join("boot/vmlinuz-linux"), &old_kernel).is_ok());
+        assert!(
+            std::fs::write(
+                r.join(".snapshots/72/snapshot/var/lib/simurvan/boot/vmlinuz-linux"),
+                &old_kernel
+            )
+            .is_ok()
+        );
+        let files = crate::limine::KernelFiles::arch_linux(None);
+        let esp = r.join("boot");
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert!(crate::limine::fill_slot(&esp, slot, &esp, &files).is_ok());
+        }
+        write(
+            &r,
+            "boot/limine/limine.conf",
+            &crate::limine::standard(&files, "root=UUID=x rw").render(),
+        );
+        write(&r, "usr/share/limine/BOOTX64.EFI", "limine-12.11.3");
+        write(&r, "boot/EFI/simurvan/BOOTX64.EFI", "limine-12.11.3");
+        write(&r, "boot/EFI/BOOT/BOOTX64.EFI", "limine-12.11.1");
+        write(
+            &r,
+            &format!("boot/{}", crate::limine::LIMINE_PENDING),
+            "pending",
+        );
+        let rr = r.clone();
+        let s = Script::default()
+            .effect(
+                "snapper --no-dbus -c root undochange 72..73",
+                move || {
+                    let _ =
+                        std::fs::write(rr.join("usr/share/limine/BOOTX64.EFI"), "limine-12.11.1");
+                },
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "")
+            .out(
+                "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot",
+                "/dev/vda1 vfat rw,relatime\n",
+            )
+            .out("df -B1 --output=avail /boot", "Avail\n524288000\n");
+        let m = machine(&r, healthy(s, &[]));
+        let got = recover(&m).map(|r| r.action);
+        assert_eq!(
+            read(&r.join("boot/EFI/simurvan/BOOTX64.EFI")),
+            "limine-12.11.1",
+            "the firmware entry still starts the Limine the undo took away: {got:?} {:?}",
+            m.exec.seen()
+        );
+        assert!(
+            !r.join(format!("boot/{}", crate::limine::LIMINE_PENDING))
+                .exists(),
+            "nothing new is pending any more"
+        );
+        assert_eq!(read(&r.join("boot/EFI/BOOT/BOOTX64.EFI")), "limine-12.11.1");
+        assert!(
+            matches!(got, Ok(Recovered::Undone { pre: 72, .. })),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
     // Health checks.
@@ -4014,6 +4373,42 @@ mod tests {
     }
 
     #[test]
+    fn a_trial_whose_userspace_fails_the_health_check_keeps_its_kernel() {
+        // audit SY-20: a program that no longer starts after the update is
+        // not the kernel's doing. Booting the previous kernel would not fix
+        // it, and blaming the new one would keep it from ever being tried
+        // again: it is blessed, and the problem is said.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        trial_booted(r, "");
+        let s = Script::default()
+            .out("pacman -Dk", "")
+            .out("/usr/bin/pacman --version", "ok")
+            .out("/usr/bin/snapper --version", "ok")
+            .out("/usr/lib/systemd/systemd --version", "ok")
+            .fail(
+                "/usr/bin/simurvan --version",
+                "error while loading shared libraries: libfoo.so.1",
+            )
+            .any_out("chattr -i", "");
+        let m = machine(r, s);
+        let got = crate::limine::boot_check(&m);
+        let said = format!("{got:?}");
+        assert!(said.starts_with("Ok(Blessed"), "{said}");
+        assert!(said.contains("simurvan"), "the problem is not said: {said}");
+        assert_eq!(
+            crate::limine::EfiVars::of(&m).get("LoaderEntryDefault"),
+            None,
+            "the previous kernel is still the default"
+        );
+        assert!(
+            !r.join(format!("boot/{}", crate::limine::TRIAL_FAILED))
+                .exists(),
+            "the new kernel is on record as failed"
+        );
+    }
+
+    #[test]
     fn a_problem_the_update_already_knew_does_not_fail_the_trial() {
         let t = setup().expect("test fixture");
         let r = t.path();
@@ -4032,7 +4427,7 @@ mod tests {
     }
 
     #[test]
-    fn without_the_updates_journal_every_problem_fails_the_trial() {
+    fn without_the_updates_journal_every_kernel_problem_fails_the_trial() {
         // No baseline to judge against: the strict reading. The previous
         // kernel booted before, so keeping it is the safe side; blessing
         // would prune its kept modules (audit SYS-03, decision for Saman).
@@ -4084,7 +4479,7 @@ mod tests {
                 .out("snapper --no-dbus -c root status 70..71", "c..... /usr\n"),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "")
         .out(DISARM, "");
         let m = machine(&r, s);

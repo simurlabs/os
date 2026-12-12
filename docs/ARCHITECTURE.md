@@ -90,7 +90,7 @@ sudo simurvan update                       (crates/simurvan-system)
   5. copy /boot again, snapper post snapshot
   6. health: pacman -Dk, kernel files for every installed kernel,
      pacman/snapper/Hyprland/qs/simurvan start
-  7. pass  -> prune to keep_snapshots
+  7. pass  -> delete the snapshots of updates older than the newest keep_snapshots
      fail  -> snapper undochange pre..post, old kernel files back in /boot
 ```
 

@@ -1817,11 +1817,13 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
 /// After a rollback put the snapshot's kernel files in `/boot`: the next
 /// boot is that system with its own kernel through the current entry, so
 /// no slot stays the default and no trial, or failed trial, is pending.
+/// Then every other way to boot follows it ([`slots_follow_the_current_kernel`]).
 /// Nothing on a machine that does not boot through Limine.
 ///
 /// # Errors
 ///
-/// Fails when a variable or marker cannot be removed.
+/// Fails when a variable or marker cannot be removed, or a slot or the
+/// known-good config cannot be written.
 pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     if !configured(m) {
         return Ok(());
@@ -1836,7 +1838,55 @@ pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
             std::fs::remove_file(&p).map_err(io_err(&p))?;
         }
     }
-    crate::boot::sync_dir(&esp.join("simurvan"))
+    crate::boot::sync_dir(&esp.join("simurvan"))?;
+    slots_follow_the_current_kernel(m)
+}
+
+/// The slot entry that boots `slot`.
+fn slot_entry(slot: &str) -> &'static str {
+    if slot == SLOT_A {
+        ENTRY_PREVIOUS_A
+    } else {
+        ENTRY_PREVIOUS_B
+    }
+}
+
+/// After a rollback (audit SY-10): the slots hold kernels of the root that
+/// was replaced, and their modules went with it, so "previous" in the menu
+/// and the removable path's [`KNOWN_GOOD_CONFIG`] would start a kernel the
+/// restored root cannot load a module for. Both slots get the current
+/// entry's kernel, the restored root's own. The slot the known-good config
+/// names is filled last: first the other one, then the config is pointed
+/// at it, so the removable path names a whole slot at every moment (ADR
+/// 0059). [`KNOWN_GOOD_PENDING`] then has the boot check write that config
+/// again once this kernel has booted, from the entries as the rollback
+/// leaves them. Filling a slot that already holds these files writes
+/// nothing, so a recovery that runs this again finishes it.
+///
+/// # Errors
+///
+/// Fails when a slot or the known-good config cannot be written or does
+/// not verify.
+fn slots_follow_the_current_kernel<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    let esp = m.path(ESP);
+    let files = current_files(&read_config(m)?)?;
+    let named = known_good_slot(&esp);
+    let (first, last) = if named == Some(SLOT_A) {
+        (SLOT_B, SLOT_A)
+    } else {
+        (SLOT_A, SLOT_B)
+    };
+    fill_slot(&esp, first, &esp, &files)?;
+    slot_ok(&esp, first).map_err(Error::Invalid)?;
+    if named.is_some() {
+        write_known_good(m, first)?;
+        crate::write_atomic(
+            &esp.join(KNOWN_GOOD_PENDING),
+            format!("{}\n", slot_entry(first)).as_bytes(),
+        )?;
+    }
+    fill_slot(&esp, last, &esp, &files)?;
+    slot_ok(&esp, last).map_err(Error::Invalid)
 }
 
 /// The kernel image the armed slot boots, while one is armed: what starts
@@ -2015,9 +2065,15 @@ pub enum Check {
     OneShotLost { booted: String },
     /// This boot is the trial, but the system it brought up fails the
     /// update's health check with problems the update did not already
-    /// have (ADR 0021 decision 6). It is not blessed: the previous kernel
-    /// stays the default, so the next boot starts it again.
+    /// have and that can be the kernel's (ADR 0021 decision 6;
+    /// [`crate::update::blames_the_kernel`]). It is not blessed: the
+    /// previous kernel stays the default, so the next boot starts it again.
     Unhealthy { problems: Vec<String> },
+    /// The trial booted and is blessed as with [`Check::Blessed`], but the
+    /// system has new problems that are not the kernel's: a program that
+    /// does not start, pacman's database (audit SY-20). They are said; the
+    /// previous kernel would not fix them, so it is not kept in their name.
+    BlessedWithProblems { problems: Vec<String> },
 }
 
 /// Run once per boot, after the system came up (`simurvan-boot-check`):
@@ -2043,7 +2099,7 @@ pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
 /// It runs only when this boot is the trial, before anything is changed.
 fn judge_trial<E: Exec>(
     m: &Machine<E>,
-    new_problems: impl FnOnce() -> Vec<String>,
+    new_problems: impl FnOnce() -> Vec<crate::update::Problem>,
 ) -> Result<Check, Error> {
     let esp = m.path(ESP);
     let trial = esp.join(TRIAL);
@@ -2056,7 +2112,11 @@ fn judge_trial<E: Exec>(
     let vars = EfiVars::of(m);
     let booted = vars.get("LoaderEntrySelected").unwrap_or_default();
     if booted == ENTRY_TRIAL {
-        let problems = new_problems();
+        let (problems, not_the_kernel): (Vec<_>, Vec<_>) = new_problems()
+            .into_iter()
+            .partition(crate::update::blames_the_kernel);
+        let problems: Vec<String> = problems.into_iter().map(|p| p.text).collect();
+        let not_the_kernel: Vec<String> = not_the_kernel.into_iter().map(|p| p.text).collect();
         if !problems.is_empty() {
             // The previous kernel's slot is still the default and the
             // one-shot is used up: the next boot starts the previous kernel.
@@ -2105,7 +2165,13 @@ fn judge_trial<E: Exec>(
         // boot check's own step ([`place_known_good`]) says why and tries
         // again on the next boot. The kernel's verdict is made either way.
         let _ = place_known_good(m);
-        return Ok(Check::Blessed);
+        return Ok(if not_the_kernel.is_empty() {
+            Check::Blessed
+        } else {
+            Check::BlessedWithProblems {
+                problems: not_the_kernel,
+            }
+        });
     }
     // A kernel is recorded as failed only when this boot is proved to have
     // offered its trial: Limine started it and its menu had the trial
@@ -2301,6 +2367,23 @@ pub fn place_known_good<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     let slot = slot_of(entry).ok_or_else(|| {
         Error::Invalid(format!("{KNOWN_GOOD_PENDING} names `{entry}`, not a slot"))
     })?;
+    write_known_good(m, slot)?;
+    std::fs::remove_file(&pending).map_err(io_err(&pending))?;
+    crate::boot::sync_dir(&esp.join("simurvan"))?;
+    Ok(true)
+}
+
+/// Write [`KNOWN_GOOD_CONFIG`] with [`CONFIG`]'s entry for `slot` alone,
+/// and read it back.
+///
+/// # Errors
+///
+/// Fails when the slot is not whole, [`CONFIG`] has no entry for it or
+/// names a missing file, or the write does not read back; the config
+/// before stays as it was.
+fn write_known_good<E: Exec>(m: &Machine<E>, slot: &str) -> Result<(), Error> {
+    let esp = m.path(ESP);
+    let entry = slot_entry(slot);
     slot_ok(&esp, slot).map_err(Error::Invalid)?;
     let e = read_config(m)?
         .entry(entry)
@@ -2331,9 +2414,7 @@ pub fn place_known_good<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
             "{KNOWN_GOOD_CONFIG} reads back different from what was written"
         )));
     }
-    std::fs::remove_file(&pending).map_err(io_err(&pending))?;
-    crate::boot::sync_dir(&esp.join("simurvan"))?;
-    Ok(true)
+    Ok(())
 }
 
 /// After the limine package changed: the copy the firmware entry starts gets
@@ -2383,6 +2464,39 @@ pub fn update_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
         b"new Limine at /EFI/simurvan; /EFI/BOOT keeps the previous one\n",
     )?;
     Ok(true)
+}
+
+/// After an update was undone (audit SY-5): the root holds the limine
+/// package from before it again, so the copy the firmware entry starts
+/// goes back to that package's binary ([`update_binary`] rewrites it when
+/// they differ), and a new Limine is no longer pending once the firmware
+/// entry's copy is the removable one again. Without this, an undone update
+/// left the new, untried Limine as the machine's loader. Returns whether
+/// anything changed. Does nothing on a machine without Limine.
+///
+/// # Errors
+///
+/// Fails when the binary cannot be written back or the marker removed;
+/// the undo then fails and is tried again.
+pub fn restore_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
+    if !configured(m) {
+        return Ok(false);
+    }
+    let mut changed = update_binary(m)?;
+    let esp = m.path(ESP);
+    let pending = esp.join(LIMINE_PENDING);
+    let removable = esp.join(LIMINE_REMOVABLE);
+    if pending.exists()
+        && removable.is_file()
+        && crate::boot::same_file(&esp.join(LIMINE_PRIMARY), &removable)
+    {
+        std::fs::remove_file(&pending).map_err(io_err(&pending))?;
+        if let Some(d) = pending.parent() {
+            crate::boot::sync_dir(d)?;
+        }
+        changed = true;
+    }
+    Ok(changed)
 }
 
 /// The installed limine package's upstream version (`12.11.1` of
@@ -4230,9 +4344,14 @@ mod tests {
         assert!(disarm(&mm).is_ok());
         let v = EfiVars::of(&mm);
         assert!(v.set(&mm.exec, "LoaderEntrySelected", ENTRY_TRIAL).is_ok());
-        let problem = "pacman database check failed: line one\nline two".to_owned();
+        let problem =
+            "/usr/lib/modules/6.18.0-arch1-1/modules.dep is missing: line one\nline two".to_owned();
+        let found = crate::update::Problem {
+            key: "modules:6.18.0-arch1-1".into(),
+            text: problem.clone(),
+        };
         assert_eq!(
-            judge_trial(&mm, || vec![problem.clone()]).ok(),
+            judge_trial(&mm, || vec![found.clone()]).ok(),
             Some(Check::Unhealthy {
                 problems: vec![problem.clone()]
             })
