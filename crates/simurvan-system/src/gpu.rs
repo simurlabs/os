@@ -184,6 +184,79 @@ mod tests {
         assert_eq!(got, vec!["amdgpu".to_owned(), "nouveau".to_owned()]);
     }
 
+    /// The running kernel's module index: `aliases` as modules.alias has
+    /// them (`alias PATTERN MODULE`), `paths` as modules.dep names files.
+    fn module_index(root: &Path, release: &str, aliases: &str, paths: &[&str]) -> Option<()> {
+        let dir = root.join("usr/lib/modules").join(release);
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::write(dir.join("modules.alias"), aliases).ok()?;
+        let dep: String = paths.iter().map(|p| format!("{p}:\n")).collect();
+        std::fs::write(dir.join("modules.dep"), dep).ok()?;
+        let proc = root.join("proc/sys/kernel");
+        std::fs::create_dir_all(&proc).ok()?;
+        std::fs::write(proc.join("osrelease"), format!("{release}\n")).ok()
+    }
+
+    #[test]
+    fn a_gpu_no_driver_took_this_boot_keeps_the_drivers_made_for_it() {
+        // audit SY-18: booted with nomodeset (the display fallback), or after
+        // its driver failed, the Intel GPU is bound to nothing; its own
+        // i915 then counted as another GPU's and the fallback image was
+        // built again without it. The kernel's own index says which DRM
+        // drivers are made for the device.
+        let t = tempfile::tempdir();
+        assert!(t.is_ok(), "temp dir");
+        let Ok(t) = t else { return };
+        let r = t.path();
+        assert!(device(r, "0000:00:02.0", "0x030000", None).is_some());
+        let dev = r.join("sys/devices/pci0000:00/0000:00:02.0");
+        let modalias = "pci:v00008086d00009A49sv00001028sd00000A38bc03sc00i00\n";
+        assert!(std::fs::write(dev.join("modalias"), modalias).is_ok());
+        assert!(
+            module_index(
+                r,
+                "7.3.6-arch1-1",
+                "\
+# Aliases extracted from modules themselves.
+alias pci:v00008086d00009A49sv*sd*bc03sc*i* i915
+alias pci:v00008086d0000A7A0sv*sd*bc03sc*i* xe
+alias pci:v00001002d*sv*sd*bc03sc*i* amdgpu
+alias pci:v00008086d*sv*sd*bc*sc*i* intel_vsec
+alias pci:v*d*sv*sd*bc03sc00i00* nvidia
+",
+                &[
+                    "kernel/drivers/gpu/drm/i915/i915.ko.zst",
+                    "kernel/drivers/gpu/drm/xe/xe.ko.zst",
+                    "kernel/drivers/gpu/drm/amd/amdgpu/amdgpu.ko.zst",
+                    "kernel/drivers/platform/x86/intel/vsec.ko.zst",
+                    "extramodules/nvidia.ko.zst",
+                ],
+            )
+            .is_some()
+        );
+        let got: Vec<String> = display_modules(r).into_iter().collect();
+        assert_eq!(got, vec!["i915".to_owned()]);
+        // A device its driver took is named by that driver only.
+        let t2 = tempfile::tempdir();
+        assert!(t2.is_ok(), "temp dir");
+        let Ok(t2) = t2 else { return };
+        let r2 = t2.path();
+        assert!(device(r2, "0000:00:02.0", "0x030000", Some("i915")).is_some());
+        let dev = r2.join("sys/devices/pci0000:00/0000:00:02.0");
+        assert!(std::fs::write(dev.join("modalias"), modalias).is_ok());
+        assert!(
+            module_index(
+                r2,
+                "7.3.6-arch1-1",
+                "alias pci:v00008086d00009A49sv*sd*bc03sc*i* xe\n",
+                &["kernel/drivers/gpu/drm/xe/xe.ko.zst"],
+            )
+            .is_some()
+        );
+        let got: Vec<String> = display_modules(r2).into_iter().collect();
+        assert_eq!(got, vec!["i915".to_owned()]);
+    }
+
     #[test]
     fn a_dashed_module_is_named_as_the_kernel_names_it() {
         let t = tempfile::tempdir();

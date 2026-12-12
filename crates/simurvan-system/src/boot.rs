@@ -579,6 +579,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_kernel_file_older_than_its_copy_is_not_read_again() {
+        // audit SY-23: the pacman hook compared every kernel and initramfs
+        // byte for byte after each transaction (hundreds of MB on eMMC).
+        // A copy now carries its file's modification time; a file of the
+        // same size and time, last written well before the copy was made,
+        // cannot have been written since (any later write has a later
+        // time, even on FAT's two-second clock), so it is not read.
+        use std::time::{Duration, SystemTime};
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        write_boot(r, "k6.17");
+        let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+        let src = r.join("boot/vmlinuz-linux");
+        let touch = |p: &Path, when: SystemTime| {
+            let f = std::fs::File::options().write(true).open(p);
+            assert!(f.and_then(|f| f.set_modified(when)).is_ok());
+        };
+        touch(&src, hour_ago);
+        assert!(backup(&m(r)).is_ok());
+        let copy = r.join("var/lib/simurvan/boot/vmlinuz-linux");
+        let mtime = |p: &Path| std::fs::metadata(p).and_then(|md| md.modified()).ok();
+        assert_eq!(
+            mtime(&copy),
+            Some(hour_ago),
+            "the copy keeps the file's time"
+        );
+        // Same size and time as the copy: not read (the bytes differ only
+        // because the test wrote them behind the clock's back).
+        assert!(std::fs::write(&src, "k6.99").is_ok());
+        touch(&src, hour_ago);
+        assert!(backup(&m(r)).is_ok());
+        assert_eq!(read(&copy), "k6.17");
+        // Written again (a new time): read, and copied.
+        assert!(std::fs::write(&src, "k6.18").is_ok());
+        assert!(backup(&m(r)).is_ok());
+        assert_eq!(read(&copy), "k6.18");
+    }
+
+    #[test]
     fn reads_the_files_boot_entries_name() {
         let t = tempfile::tempdir().expect("temp dir");
         let e = t.path().join("loader/entries");

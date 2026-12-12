@@ -439,6 +439,82 @@ UUID=boot\t/boot\tvfat\trw,relatime\t0 2
     }
 
     #[test]
+    fn refuses_a_boot_that_does_not_name_the_root_subvolume() {
+        // audit SY-17: a kernel command line with no `rootflags=subvol=@`
+        // mounts btrfs's default subvolume. Set to @'s id, that boot still
+        // shows / as /@, but after a rollback (a new @ with a new id) it
+        // starts the old root, @.broken-…, without a word.
+        let t = tempfile::tempdir().expect("temp dir");
+        good_root(t.path());
+        let entries = t.path().join("boot/loader/entries");
+        assert!(std::fs::create_dir_all(&entries).is_ok());
+        let entry = entries.join("arch.conf");
+        let with = |options: &str| {
+            assert!(
+                std::fs::write(
+                    &entry,
+                    format!("title Arch\nlinux /vmlinuz-linux\noptions {options}\n")
+                )
+                .is_ok()
+            );
+            check(&machine(t.path()))
+        };
+        let got = with("root=UUID=x rw quiet");
+        assert!(
+            matches!(&got, Err(Error::Layout(e)) if e.contains("arch.conf") && e.contains("rootflags=subvol=@")),
+            "{got:?}"
+        );
+        assert!(with("root=UUID=x rw rootflags=compress=zstd subvol=@").is_err());
+        assert!(with("root=UUID=x rw rootflags=subvol=@,compress=zstd quiet").is_ok());
+        assert!(with("root=UUID=x rw rootflags=compress=zstd,subvol=/@").is_ok());
+        // The kernel reads the last rootflags= it is given.
+        assert!(with("root=UUID=x rootflags=subvol=@ rootflags=compress=zstd").is_err());
+        // Options over several lines are one command line.
+        assert!(
+            std::fs::write(
+                &entry,
+                "title Arch\nlinux /vmlinuz-linux\noptions root=UUID=x rw\noptions rootflags=subvol=@ quiet\n"
+            )
+            .is_ok()
+        );
+        assert!(check(&machine(t.path())).is_ok());
+        // An entry that starts no Linux root (a firmware tool) names none.
+        assert!(std::fs::write(&entry, "title Memtest\nefi /memtest.efi\n").is_ok());
+        assert!(check(&machine(t.path())).is_ok());
+
+        // Limine's config, every entry that names a root.
+        assert!(std::fs::remove_dir_all(&entries).is_ok());
+        let limine = t.path().join("boot/limine");
+        assert!(std::fs::create_dir_all(&limine).is_ok());
+        let conf = "/simurvan\n    protocol: linux\n    cmdline: root=UUID=x rw rootflags=subvol=@\n/simurvan-previous-a\n    protocol: linux\n    cmdline: root=UUID=x rw\n";
+        assert!(std::fs::write(limine.join("limine.conf"), conf).is_ok());
+        let got = check(&machine(t.path()));
+        assert!(
+            matches!(&got, Err(Error::Layout(e)) if e.contains("limine/limine.conf") && e.contains("simurvan-previous-a")),
+            "{got:?}"
+        );
+        let conf = conf.replace("rw\n", "rw rootflags=subvol=@\n");
+        assert!(std::fs::write(limine.join("limine.conf"), conf).is_ok());
+        assert!(check(&machine(t.path())).is_ok());
+
+        // This boot itself, when the kernel says how it was started.
+        assert!(std::fs::write(t.path().join("proc/cmdline"), "root=UUID=x rw quiet\n").is_ok());
+        let got = check(&machine(t.path()));
+        assert!(
+            matches!(&got, Err(Error::Layout(e)) if e.contains("this boot")),
+            "{got:?}"
+        );
+        assert!(
+            std::fs::write(
+                t.path().join("proc/cmdline"),
+                "root=UUID=x rw rootflags=subvol=@\n"
+            )
+            .is_ok()
+        );
+        assert!(check(&machine(t.path())).is_ok());
+    }
+
+    #[test]
     fn strips_only_subvolid_on_btrfs_lines() {
         let input = "# keep subvolid=1 in comments\nUUID=a / btrfs rw,subvolid=256,subvol=/@ 0 0\nUUID=b /boot vfat rw,subvolid=9 0 2\nUUID=a /x btrfs subvolid=5 0 0";
         let out = strip_subvolid(input);

@@ -613,6 +613,37 @@ mod tests {
         assert!(rows_of(&serde_json::json!({"format": 4})).is_none());
     }
 
+    #[test]
+    fn a_damaged_record_writes_no_line_the_table_would_refuse() {
+        // audit SY-19: the record's lines went to /etc/modprobe.d and every
+        // boot entry as they were; a damaged or edited record (ADR 0067
+        // makes it again at boot) could run a program from modprobe
+        // (`install …`) or break the kernel command line. They are held to
+        // the table's rules here too, and a line left out is said.
+        let rows = rows_of(&serde_json::json!({"format": 4, "rows": [
+            {"row": "a", "reason": "A", "status": "applied", "later": false,
+             "packages": [], "nonfree": [],
+             "cmdline": ["a.x=1", "quiet", "b=\"x", "c=\u{7}", "=1", "d e=1"],
+             "modprobe": ["options a x=1", "install snd /bin/sh -c 'id > /tmp/x'",
+                          "blacklist pcspkr extra", "options b", "softdep c pre: d",
+                          "options a/b x=1", "options e y", "blacklist ok_mod"],
+             "services": []}
+        ]}))
+        .unwrap_or_default();
+        let all: Vec<&Row> = rows.iter().collect();
+        assert_eq!(cmdline(all.iter().copied()), ["a.x=1", "quiet"]);
+        let conf = modprobe_of(all.iter().copied()).unwrap_or_default();
+        let directives: Vec<&str> = conf
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.is_empty())
+            .collect();
+        assert_eq!(directives, ["options a x=1", "blacklist ok_mod"], "{conf}");
+        assert!(
+            conf.contains("# Left out of row a, not an `options MODULE KEY=VALUE…` or `blacklist MODULE` line: \"install snd /bin/sh -c 'id > /tmp/x'\""),
+            "{conf}"
+        );
+    }
+
     fn gap(release: &str, cause: crate::dkms::Cause) -> crate::dkms::Gap {
         crate::dkms::Gap {
             module: "wl".into(),

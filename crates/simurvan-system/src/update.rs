@@ -381,6 +381,9 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
         held_back,
     } = *p;
     boot::backup(m)?;
+    // From the journal to the verdict, Ctrl+C or a stop does not cut the
+    // update off half checked (audit SY-11).
+    let deferred = crate::interrupt::defer();
 
     let mut j = Entry {
         started: crate::now_unix(),
@@ -424,8 +427,15 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
     } else {
         pacman_with_kept(m, &mut j, &skip_snap_pac, installs)?
     };
+    let early = deferred.noted();
+    if let Some(sig) = early {
+        eprintln!(
+            "simurvan: {} received; pacman has finished, so this update is checked and kept or undone first (stopping now would leave the system unchecked until the next boot)",
+            crate::interrupt::name(sig)
+        );
+    }
 
-    settle(
+    let verdict = settle(
         m,
         &mut j,
         Settle {
@@ -437,7 +447,16 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
             had,
             held_back,
         },
-    )
+    );
+    if early.is_none()
+        && let Some(sig) = deferred.noted()
+    {
+        eprintln!(
+            "simurvan: {} received while the update was being checked; it was finished first",
+            crate::interrupt::name(sig)
+        );
+    }
+    verdict
 }
 
 /// For `--state-only`: whether a state fact differs, so there is something
@@ -804,6 +823,8 @@ pub(crate) fn pacman_in_pair<E: Exec>(
     args: &[&str],
 ) -> Result<(), Error> {
     let pre = snapper::create_pre(&m.exec, description)?;
+    // The post snapshot too, whatever Ctrl+C says meanwhile (audit SY-11).
+    let _deferred = crate::interrupt::defer();
     let mut all = vec!["SNAP_PAC_SKIP=y", "pacman"];
     all.extend(args);
     let ran = m.exec.live("env", &all);
@@ -892,6 +913,9 @@ fn unprotected<E: Exec>(
     installs: &[(String, PathBuf)],
 ) -> Result<Outcome, Error> {
     let desktop = present_desktop(m);
+    // The kept modules go back and the new kernel files are copied,
+    // whatever Ctrl+C says meanwhile (audit SY-11).
+    let _deferred = crate::interrupt::defer();
     if let Err(e) = crate::modules::stash_for(m, installs) {
         let _ = crate::modules::unstash(m);
         return Err(e);
@@ -2198,6 +2222,94 @@ mod tests {
             "k6.18"
         );
         assert_eq!(phase(r), "finished");
+    }
+
+    /// Set in the copy of the test binary that
+    /// [`ctrl_c_while_pacman_runs_still_ends_in_a_verdict`] starts.
+    const SIGNAL_CHILD: &str = "SIMURVAN_TEST_SIGNAL_CHILD";
+
+    /// audit SY-11: Ctrl+C reaches the whole foreground process group.
+    /// pacman holds it off while it commits; simurvan died at once,
+    /// leaving the journal at `pacman`, the fallback the default, no post
+    /// snapshot, no health check and no undo until the next boot. Now the
+    /// update goes on to its verdict. The signal would end this test
+    /// process itself on the old code, so the run happens in a child: this
+    /// same test binary, running only this test with [`SIGNAL_CHILD`] set.
+    #[test]
+    fn ctrl_c_while_pacman_runs_still_ends_in_a_verdict() {
+        if std::env::var_os(SIGNAL_CHILD).is_some() {
+            interrupted_update_in_this_process();
+            return;
+        }
+        let exe = std::env::current_exe().expect("test binary");
+        let out = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "update::tests::ctrl_c_while_pacman_runs_still_ends_in_a_verdict",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(SIGNAL_CHILD, "1")
+            .output()
+            .expect("the test binary runs");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.status.success(), "{:?}\n{text}", out.status);
+        assert!(text.contains("1 passed"), "{text}");
+    }
+
+    /// The child's half: a healthy kernel update during whose pacman the
+    /// process gets SIGINT, then SIGTERM, as from the terminal and from
+    /// `systemctl stop`.
+    fn interrupted_update_in_this_process() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let upgrade = upgrade_kernel(r.to_owned());
+        let s = healthy(
+            begin(&[], 10)
+                .effect(
+                    PACMAN,
+                    move || {
+                        let me = std::process::id().to_string();
+                        for sig in ["-INT", "-TERM"] {
+                            let sent = std::process::Command::new("kill").args([sig, &me]).status();
+                            assert!(sent.is_ok_and(|s| s.success()), "kill {sig}");
+                        }
+                        // Delivered by now on a live kernel; on the old
+                        // code the process is gone before this returns.
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                        upgrade();
+                    },
+                    Reply::Code(0),
+                )
+                .out(&post(10), "11\n")
+                .out(
+                    "snapper --no-dbus -c root status 10..11",
+                    "c..... /usr/lib/modules\n",
+                ),
+            &[],
+        )
+        .out(PRUNE[0], NO_OLDER_UPDATES)
+        .out(PRUNE[1], "");
+        let m = machine(r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(
+                got,
+                Ok(Outcome::Updated {
+                    pre: 10,
+                    post: 11,
+                    ..
+                })
+            ),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(phase(r), "finished");
+        assert!(!fallback::is_armed(&m));
     }
 
     /// Audit SY-14: `keep_snapshots = 1` keeps the update that just
