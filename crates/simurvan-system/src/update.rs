@@ -4646,6 +4646,42 @@ mod tests {
         assert!(!r.join(format!("boot/{}", crate::limine::TRIAL)).exists());
     }
 
+    /// Audit SY-24 (aarch64 fixtures): an aarch64 machine through the end
+    /// of an update on Limine: its new arm64 kernel boots as the trial, the
+    /// boot check finds the machine healthy and blesses it. With the x86
+    /// signature every arm64 kernel was "not a Linux kernel image", a
+    /// kernel problem, so every trial failed and the machine stayed on the
+    /// kernel from before every update.
+    #[test]
+    fn an_aarch64_machines_new_kernel_is_blessed_after_its_trial_boot() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        trial_booted(r, "");
+        for (dir, image) in [
+            ("boot", arm64_image("k6.18")),
+            ("boot/simurvan/slot-a", arm64_image("k6.17")),
+            ("boot/simurvan/slot-b", zboot_image("k6.17")),
+        ] {
+            assert!(std::fs::write(r.join(dir).join("vmlinuz-linux"), image).is_ok());
+        }
+        let s = healthy(Script::default(), &[]).any_out("chattr -i", "");
+        let m = machine_of(crate::Arch::Aarch64, r, s);
+        assert_eq!(
+            crate::limine::boot_check(&m).ok(),
+            Some(crate::limine::Check::Blessed)
+        );
+        assert_eq!(
+            crate::limine::EfiVars::of(&m).get("LoaderEntryDefault"),
+            None,
+            "the kernel from before is still the default"
+        );
+        assert!(!r.join(format!("boot/{}", crate::limine::TRIAL)).exists());
+        assert!(
+            !r.join(format!("boot/{}", crate::limine::TRIAL_FAILED))
+                .exists()
+        );
+    }
+
     #[test]
     fn a_trial_whose_userspace_fails_the_health_check_keeps_its_kernel() {
         // audit SY-20: a program that no longer starts after the update is
