@@ -1172,6 +1172,19 @@ pub(crate) mod tests {
         );
     }
 
+    /// [`WINDOWS_TABLE`] with Windows moved up by 1 GiB and an unfinished
+    /// Simurvan root (partition 5) in the space before it: a leftover in a
+    /// small gap, apart from the large one between Windows and recovery
+    /// (audit IC-2).
+    pub(crate) const LEFTOVER_OUTSIDE_THE_GAP: &str = r#"{"partitiontable":{"label":"gpt","id":"X","device":"/dev/nvme0n1","unit":"sectors","firstlba":34,"lastlba":1000215182,"sectorsize":512,
+      "partitions":[
+        {"node":"/dev/nvme0n1p1","start":2048,"size":204800,"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"EFI system partition"},
+        {"node":"/dev/nvme0n1p2","start":206848,"size":32768,"type":"E3C9E316-0B5C-4DB8-817D-F92DF00215AE","name":"Microsoft reserved partition"},
+        {"node":"/dev/nvme0n1p5","start":239616,"size":2097152,"type":"4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709","name":"Simurvan (unfinished)"},
+        {"node":"/dev/nvme0n1p3","start":2336768,"size":912187392,"type":"EBD0A0A2-B9E5-4433-87C0-68B6B72699C7","name":"Basic data partition"},
+        {"node":"/dev/nvme0n1p4","start":998166528,"size":2048000,"type":"DE94BBA4-06D1-4D40-A16A-BFD50179D6AC","name":"Recovery"}
+      ]}}"#;
+
     /// [`WINDOWS_TABLE`] with Simurvan's two partitions in its gap, named
     /// `esp` and `root`.
     pub(crate) fn windows_with_simurvan(esp: &str, root: &str) -> String {

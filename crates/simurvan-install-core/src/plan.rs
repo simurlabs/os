@@ -25,8 +25,9 @@ pub enum Target {
     /// The whole disk, erased: partitions 1 (ESP) and 2.
     Disk,
     /// Inside `gap` only (ADR 0023 decision 1): `reclaim` are Simurvan's
-    /// own partitions from an unfinished run, removed first; the new ESP
-    /// and root take partition numbers `esp` and `root`.
+    /// own partitions from an unfinished run inside that gap, as the plan
+    /// was made (step 1 removes what the table holds then, audit IC-2);
+    /// the new ESP and root take partition numbers `esp` and `root`.
     Free {
         gap: Gap,
         reclaim: Vec<u32>,
@@ -84,8 +85,18 @@ impl Plan {
                     ))
                 })?;
                 let t = disk.table.clone().unwrap_or_default();
+                // Only an unfinished Simurvan partition inside the chosen
+                // gap is this plan's to remove: "nothing outside it is
+                // written" (audit IC-2). One in another gap keeps its
+                // number, so the new partitions never take it.
+                let reclaim: Vec<u32> = t
+                    .reclaim_at
+                    .iter()
+                    .filter(|(_, first, last)| *first >= gap.start && *last <= gap.end)
+                    .map(|(n, _, _)| *n)
+                    .collect();
                 let mut free =
-                    (1..=128u32).filter(|n| !t.numbers.contains(n) || t.reclaim.contains(n));
+                    (1..=128u32).filter(|n| !t.numbers.contains(n) || reclaim.contains(n));
                 let (Some(esp), Some(root)) = (free.next(), free.next()) else {
                     return Err(Error::Disk(format!(
                         "{}: no free partition numbers",
@@ -94,7 +105,7 @@ impl Plan {
                 };
                 Target::Free {
                     gap,
-                    reclaim: t.reclaim.clone(),
+                    reclaim,
                     esp,
                     root,
                 }
@@ -448,6 +459,50 @@ mod tests {
             matches!(Plan::new(&[d], answers()), Err(Error::Disk(e)) if e.contains("ISO runs"))
         );
         assert!(Plan::new(&[], answers()).is_err());
+    }
+
+    /// Audit IC-2: the plan says "nothing outside it is written", so an
+    /// unfinished Simurvan partition in another gap is not the plan's to
+    /// remove, and its number is not taken for the new partitions.
+    #[test]
+    fn a_leftover_outside_the_chosen_gap_is_not_in_the_plan() {
+        let mut d = disk();
+        d.path = "/dev/nvme0n1".into();
+        d.parts = vec![];
+        d.table = crate::disks::parse_table(
+            crate::disks::tests::LEFTOVER_OUTSIDE_THE_GAP,
+            "/dev/nvme0n1",
+        )
+        .ok();
+        assert!(
+            d.table.as_ref().is_some_and(|t| t.reclaim == [5]),
+            "{:?}",
+            d.table
+        );
+        let a = Answers {
+            disk: "/dev/nvme0n1".into(),
+            install: Install::Free,
+            ..answers()
+        };
+        let p = Plan::new(&[d], a);
+        assert!(p.is_ok(), "{p:?}");
+        let Ok(p) = p else { return };
+        assert!(matches!(p.target, Target::Free { .. }), "{:?}", p.target);
+        let Target::Free {
+            gap,
+            reclaim,
+            esp,
+            root,
+        } = &p.target
+        else {
+            return;
+        };
+        // The large gap between Windows and recovery, not the leftover's.
+        assert_eq!((gap.start, gap.end), (914_524_160, 998_166_527));
+        assert!(reclaim.is_empty(), "{reclaim:?}");
+        assert_eq!((*esp, *root), (6, 7));
+        let acts = p.actions();
+        assert!(!acts.iter().any(|l| l.starts_with("Remove")), "{acts:?}");
     }
 
     #[test]
