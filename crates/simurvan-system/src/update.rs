@@ -974,12 +974,14 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
                 "snapshots {pre} and {post} hold nothing this update changed and could not be deleted ({e}); delete them with `sudo snapper -c root delete {pre} {post}`"
             ));
         }
+        let changed_state = changed_state.unwrap_or_default();
+        warnings.extend(changed_state.blocked);
         return Ok(Outcome::Unchanged {
             pre,
             post,
             pacman_code: code,
             warnings,
-            skipped: changed_state.map(|c| c.skipped).unwrap_or_default(),
+            skipped: changed_state.skipped,
         });
     }
     if verdict.reasons.is_empty() {
@@ -1165,6 +1167,7 @@ fn keep_update<E: Exec>(
         ..
     } = t;
     let changed = changed_state.unwrap_or_default();
+    warnings.extend(changed.blocked);
     j.phase = Phase::Verified { pre, post };
     note(m, j, &mut warnings);
     if let Err(e) = snapper::prune(&m.exec, keep) {
@@ -4608,9 +4611,33 @@ mod tests {
         );
         let got = check_boot(&machine(r, Script::default()));
         assert!(
-            matches!(&got, Err(Error::Invalid(e)) if e.contains("checksum enrolled") && e.contains("EFI/simurvan/BOOTX64.EFI")),
+            matches!(&got, Err(Error::Invalid(e)) if e.contains("checksum enrolled") && e.contains("EFI/simurvan/BOOTX64.EFI") && e.contains("sudo cp /usr/share/limine/BOOTX64.EFI /boot/EFI/simurvan/BOOTX64.EFI")),
             "{got:?}"
         );
+        // A checksum that starts with `0`, and a BLAKE3 one in the upper
+        // half of a 256-digit slot, are enrolled all the same (Limine's
+        // `hash_enrolled_empty`: any digit not `0`); the empty slot ends
+        // where its digits do.
+        for (sum, enrolled) in [
+            (format!("0{}", "f".repeat(127)), true),
+            (format!("{}{}", "0".repeat(128), "1".repeat(128)), true),
+            (format!("{}\0abc", "0".repeat(256)), false),
+            (format!("{}\0ffff", "0".repeat(128)), false),
+        ] {
+            let mut bin = b"MZ....++CONFIG_B2SUM_SIGNATURE++".to_vec();
+            bin.extend(sum.as_bytes());
+            write(
+                r,
+                "boot/EFI/simurvan/BOOTX64.EFI",
+                &String::from_utf8_lossy(&bin),
+            );
+            let got = check_boot(&machine(r, room()));
+            assert_eq!(
+                matches!(&got, Err(Error::Invalid(e)) if e.contains("checksum enrolled")),
+                enrolled,
+                "{sum}: {got:?}"
+            );
+        }
     }
 
     /// A default slot that is not whole stops the update before anything

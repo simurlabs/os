@@ -1183,6 +1183,20 @@ pub fn read_config<E: Exec>(m: &Machine<E>) -> Result<Config, Error> {
 /// mark, then the checksum's hex digits, all `0` while none is enrolled
 /// (Limine's `common/lib/config.c`, `limine enroll-config`).
 const B2SUM_MARK: &[u8] = b"++CONFIG_B2SUM_SIGNATURE++";
+/// The longest checksum slot after [`B2SUM_MARK`]: 128 hex digits for a
+/// `BLAKE2b` checksum, 256 in a Limine whose slot also takes `BLAKE3`
+/// (`common/crypt/hash.c`, `HASH_MAX_HEX_CHARS`).
+const B2SUM_SLOT: usize = 256;
+
+/// Whether the checksum slot after [`B2SUM_MARK`] holds an enrolled
+/// checksum: like Limine's `hash_enrolled_empty`, any digit that is not
+/// `0` (a checksum may well start with one).
+fn slot_enrolled(slot: &[u8]) -> bool {
+    slot.iter()
+        .take(B2SUM_SLOT)
+        .take_while(|b| b.is_ascii_hexdigit())
+        .any(|b| *b != b'0')
+}
 
 /// The Limine binary on the EFI partition that has a config checksum
 /// enrolled, if one has: that Limine panics ("CHECKSUM MISMATCH FOR CONFIG
@@ -1197,10 +1211,7 @@ pub fn enrolled_config_hash<E: Exec>(m: &Machine<E>) -> Option<String> {
                 bin.windows(B2SUM_MARK.len())
                     .position(|w| w == B2SUM_MARK)
                     .and_then(|i| bin.get(i + B2SUM_MARK.len()..))
-                    .is_some_and(|sum| {
-                        sum.first()
-                            .is_some_and(|b| b.is_ascii_hexdigit() && *b != b'0')
-                    })
+                    .is_some_and(slot_enrolled)
             })
         })
 }
@@ -1213,8 +1224,8 @@ pub fn enrolled_config_hash<E: Exec>(m: &Machine<E>) -> Option<String> {
 pub(crate) fn refuse_enrolled_hash<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     match enrolled_config_hash(m) {
         Some(bin) => Err(Error::Invalid(format!(
-            "{bin} on the EFI partition has a config checksum enrolled (limine enroll-config), so any change to {CONFIG} would stop the next boot at Limine's checksum panic; Simurvan changed nothing. Reinstall the binary without it (sudo cp {} {ESP}/{bin}) or enroll the new checksum yourself after the change",
-            limine_shipped(m.arch)
+            "{bin} on the EFI partition has a config checksum enrolled (limine enroll-config), so any change to {CONFIG} would stop the next boot at Limine's checksum panic; Simurvan changed nothing and does not enroll a new checksum, which would change the binary and break its Secure Boot signature (ADR 0131). To let Simurvan write the boot menu again, put back Limine's binary without a checksum (sudo cp {shipped} {ESP}/{bin}; sign it again first if your firmware checks your own Secure Boot key), then run the command again; until then every command that writes the boot menu, `simurvan update` included, stops here before changing anything",
+            shipped = limine_shipped(m.arch)
         ))),
         None => Ok(()),
     }

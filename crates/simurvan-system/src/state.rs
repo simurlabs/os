@@ -208,6 +208,10 @@ pub struct Converged {
     /// each with why: none of them can stop the next boot, each is written
     /// down ([`crate::pending`]) and tried again.
     pub skipped: Vec<String>,
+    /// The facts this machine has no room for now ([`Status::Blocked`]),
+    /// one line each with what frees the way: left as they are, said as a
+    /// warning, and made true by the first update that finds the room.
+    pub blocked: Vec<String>,
 }
 
 /// Every fact, in the order [`check`] gives them.
@@ -615,7 +619,7 @@ fn room_for_fallback<E: Exec>(m: &Machine<E>) -> Result<(), String> {
     match limine::esp_check(m, FALLBACK_BUDGET + limine::ARM_HEADROOM) {
         Ok(_) => Ok(()),
         Err(Error::NoSpace(_)) => Err(format!(
-            "no room on the EFI partition for a fallback image: it needs {} MiB free (sudo simurvan doctor shows what is there)",
+            "no room on the EFI partition to build the fallback image beside the one in use: it needs {} MiB free; free that much on the EFI partition (sudo simurvan doctor shows what is there, sudo du -sh /boot/* what takes it) and the next update builds it, nothing else waits for it",
             (FALLBACK_BUDGET + limine::ARM_HEADROOM) >> 20
         )),
         Err(e) => Err(e.to_string()),
@@ -703,8 +707,13 @@ pub fn converge<E: Exec>(m: &Machine<E>) -> Result<Converged, Error> {
     let mut facts = check(m);
     facts.sort_by_key(|r| !r.critical);
     for r in facts {
-        let Status::Differs(why) = r.status else {
-            continue;
+        let why = match r.status {
+            Status::Differs(why) => why,
+            Status::Blocked(why) if !r.critical => {
+                out.blocked.push(blocked(m, r.name, &why)?);
+                continue;
+            }
+            _ => continue,
         };
         if r.critical {
             crate::fail_point(&format!("state:{}", r.name))?;
@@ -785,6 +794,35 @@ pub fn converge<E: Exec>(m: &Machine<E>) -> Result<Converged, Error> {
         ));
     }
     Ok(out)
+}
+
+/// Fact `name` cannot be made true for lack of room (`why`): left as it
+/// is, in words for the admin. A fallback entry whose image no longer fits
+/// the kernel goes off the menu meanwhile, as when its build fails (ADR
+/// 0131: no entry pairs a kernel with an initramfs it cannot boot).
+///
+/// # Errors
+///
+/// Fails when that entry cannot be taken off the menu.
+fn blocked<E: Exec>(m: &Machine<E>, name: &str, why: &str) -> Result<String, Error> {
+    let mut said =
+        format!("{name}: {why}; left as it is, and the first update that finds the room brings it");
+    if name == "fallback" {
+        match drop_unfit_fallback_entry(m) {
+            Ok(Some(dropped)) => {
+                said = format!(
+                    "{said}; the fallback entry is off the menu until then, because {dropped}"
+                );
+            }
+            Ok(None) => {}
+            Err(e) => {
+                return Err(Error::Invalid(format!(
+                    "there is no room to build the fallback image ({why}), and its entry, which no longer fits the kernel, could not be taken off the menu ({e})"
+                )));
+            }
+        }
+    }
+    Ok(said)
 }
 
 impl Converged {
@@ -2190,6 +2228,61 @@ mod tests {
         assert!(config.entry(crate::limine::ENTRY_FALLBACK).is_none());
         assert!(config.entry(crate::limine::ENTRY_CURRENT).is_some());
         // The undo still has the config from before, entry and all.
+        assert!(
+            std::fs::read_to_string(m.path(CONFIG_BEFORE))
+                .is_ok_and(|c| c.contains(crate::limine::ENTRY_FALLBACK))
+        );
+    }
+
+    /// ADR 0131: with no room to build the fallback image beside the one
+    /// in use, the fact is blocked, said with what to do, and an entry
+    /// whose image no longer fits the kernel goes off the menu all the
+    /// same; nothing is built.
+    #[test]
+    fn no_room_for_the_fallback_says_what_to_do_and_takes_an_unfit_entry_off_the_menu() {
+        let t = setup_fallback(&full_cmdline(), Some(FALLBACK_PRESET));
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let r = t.path();
+        assert!(std::fs::write(r.join("boot").join(FALLBACK_IMAGE), "for 7.3.6").is_ok());
+        let m = machine(r, Script::default());
+        let files = crate::limine::KernelFiles::arch_linux(Some("amd-ucode.img"));
+        assert!(
+            crate::limine::write_config(&m, &crate::limine::standard(&files, &full_cmdline()))
+                .is_ok()
+        );
+        assert!(
+            std::fs::write(
+                r.join("boot/vmlinuz-linux"),
+                crate::modules::tests::image("7.3.7-arch1-1")
+            )
+            .is_ok()
+        );
+        let full = |s: Script| {
+            s.out(FINDMNT, "/dev/vda1 vfat rw,relatime")
+                .out(DF, "Avail\n50000000\n")
+        };
+        let script = full(Script::default().out(&lsinitcpio(r), BOCHS)).out(&lsinitcpio(r), BOCHS);
+        let m = machine(r, full(script.out(&lsinitcpio(r), BOCHS)));
+        let got = converge(&m);
+        assert!(
+            got.as_ref().is_ok_and(|c| c.skipped.is_empty()
+                && c.blocked.len() == 1
+                && c.blocked[0].starts_with("fallback: no room")
+                && c.blocked[0].contains("the next update builds it")
+                && c.blocked[0].contains("off the menu")
+                && c.blocked[0].contains("kernel 7.3.6-arch1-1, not of 7.3.7-arch1-1")),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(
+            !m.exec.seen().iter().any(|c| c.starts_with("mkinitcpio")),
+            "{:?}",
+            m.exec.seen()
+        );
+        let config = crate::limine::read_config(&m).expect("reads");
+        assert!(config.entry(crate::limine::ENTRY_FALLBACK).is_none());
+        assert!(config.entry(crate::limine::ENTRY_CURRENT).is_some());
         assert!(
             std::fs::read_to_string(m.path(CONFIG_BEFORE))
                 .is_ok_and(|c| c.contains(crate::limine::ENTRY_FALLBACK))

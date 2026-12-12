@@ -91,13 +91,15 @@ snapshot.
    the kernel it boots with) and only then renamed over it; mkinitcpio
    writes its output in place, so a cut build would otherwise leave the
    entry a broken image. A build needs room for a whole second image; with
-   less the fact is `Blocked`, as an image that does not exist yet was.
+   less the fact is `Blocked` (decision 18): the update says it as a
+   warning with how much to free, builds nothing and goes on.
 6. **A skipped fact never leaves an entry pairing a kernel with an
    initramfs it cannot boot.** When the fallback fails and the image of the
    fallback entry is gone, cannot be read, or carries another kernel's
    modules (a kernel upgrade whose own build of it failed), the entry goes
-   off the menu until the image is built again; the undo still has the
-   config from before, entry and all. The image is checked against the
+   off the menu until the image is built again, and so it does when the
+   fact is blocked for lack of room; the undo still has the config from
+   before, entry and all. The image is checked against the
    kernel at every update too, so a stale one is rebuilt.
 7. **Skipped facts are written down** in
    `/var/lib/simurvan/update/pending-facts` (the update's directory, out of
@@ -185,6 +187,56 @@ stays blocking; doctor names the exact fix so the block is short.
     and Simurvan holds no key to sign it again, so the admin who enrolled it
     decides. Simurvan's own lines use no macro.
 
+### Decided by the maintainer (2026-12-13)
+
+Four choices the research left open, decided by Saman Shirdel on
+2026-12-13, each with its reason and the way forward:
+
+16. **An enrolled config checksum: refuse, never re-enroll.** When a
+    Limine binary on the EFI partition has a config checksum enrolled
+    (any digit of its slot not `0`, as Limine's own `hash_enrolled_empty`
+    reads it, BLAKE2b or BLAKE3), every write of `limine.conf` refuses
+    before anything changes, and so does `simurvan update` before its
+    snapshot. *Why:* `limine enroll-config` writes the checksum into the
+    binary, which breaks the binary's Secure Boot signature, and Simurvan
+    has no key to sign it again; a write without it would stop the next
+    boot at Limine's checksum panic. The refusal names the binary and
+    says what to do: put back Limine's binary without a checksum
+    (`sudo cp /usr/share/limine/<loader> /boot/<binary>`, signed again
+    first where the firmware checks the admin's own key) and run the
+    command again. *Forward:* once Simurvan has its own Secure Boot
+    signing key (the planned signing work), re-enrolling the checksum and
+    signing the binary again becomes possible; that would supersede this
+    decision through a new ADR.
+17. **The admin's entries: a doctor warning only.** Doctor's `boot-menu`
+    check warns when an entry of the admin's names a file that is not on
+    the EFI partition or one in a Simurvan slot, which every update
+    replaces (decision 14). Simurvan does not keep files for it and does
+    not refuse an update for it. *Why:* the admin's entries are theirs
+    and never rewritten; predicting which package removal takes a file
+    away needs pacman's file lists at update time, more than SY-8 needs.
+    *Forward:* a prediction of package removals (warn before the
+    transaction, or keep the file) can come later through a new ADR.
+18. **No room for a second fallback image: blocked, with a warning.**
+    When the EFI partition has no room to build the fallback image beside
+    the one in use (decision 5), the fact is `Blocked`, not skipped:
+    nothing is built, the update says it as a warning with how much to
+    free and how to see what takes the room, doctor's `state` check warns
+    the same, and the first update that finds the room builds it. A
+    fallback entry whose image no longer fits the kernel goes off the menu
+    meanwhile (decision 6). *Why:* a build that cannot fit would only fail
+    or fill the partition the next boot needs; being blocked is a state of
+    the machine, not a failure to retry at every boot.
+19. **`timeout: 0` with `quiet: yes` is not refused.** An admin may hide
+    the menu. *Why:* the update's own recovery does not wait for the menu:
+    the undo and the trial boot (ADR 0021, 0092–0103) choose the entry
+    through `LoaderEntryDefault`, not a key press; and refusing a value
+    Limine accepts would be one more way an admin's choice stops an
+    update, which is what SY-8 removes. The admin who hides the menu
+    gives up choosing an entry by hand at boot, and that is theirs to
+    decide. *Forward:* if a later recovery path does need the menu shown,
+    its ADR revisits this.
+
 ## Consequences
 
 - A cosmetic boot preference, a menu entry of the admin's or a fact that
@@ -199,6 +251,7 @@ stays blocking; doctor names the exact fix so the block is short.
   marks.
 - Free-form parsing remains as the safety net, as in the Limine-native
   tools that compare; the drop-in is the way the admin is told to use.
-- Not done: Simurvan does not re-enroll a config checksum (point 15), and
-  doctor warns about an admin entry's missing or slot file rather than
-  predicting which package removal would take it.
+- Not done: Simurvan does not re-enroll a config checksum (point 15,
+  decision 16; a new ADR once Simurvan signs its own binaries), and doctor
+  warns about an admin entry's missing or slot file rather than predicting
+  which package removal would take it (decision 17; a new ADR may add it).

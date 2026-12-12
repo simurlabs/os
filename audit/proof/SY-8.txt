@@ -45,3 +45,8 @@ test update::tests::an_admins_own_boot_options_and_entry_no_longer_stop_the_upda
 test update::tests::a_skipped_fact_is_named_and_written_down_for_the_next_try ... ok
 test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 296 filtered out; finished in 0.02s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== AFTER the review fix (maintainer's decisions of 2026-12-13, ADR 0131 decisions 16-19)
+Before it: an enrolled checksum was found only when its first hex digit was not `0` (a BLAKE2b sum starting with `0`, one in 16, read as none enrolled, so Simurvan would write limine.conf and the next boot would stop at Limine's checksum panic; a BLAKE3 sum in the slot's upper half was missed too), and a fallback blocked for lack of room was silent in the update and left an entry whose image no longer fit the kernel on the menu.
+test update::tests::a_boot_path_that_would_break_the_next_boot_still_stops_the_update ... ok
+test state::tests::no_room_for_the_fallback_says_what_to_do_and_takes_an_unfit_entry_off_the_menu ... ok
