@@ -111,6 +111,16 @@ a driver's kernel arguments that Simurvan added after N are taken out,
 and the ones N's records want are put back. Parameters you set yourself
 stay as they are.
 
+Restart right after the rollback. Until then the system you rolled back
+from is still the one running, while `/boot` already holds N's kernel: a
+kernel or initramfs it installed or rebuilt now would be what N boots,
+without N's modules. So until the restart pacman refuses every
+transaction (`00-simurvan-rollback-pending.hook`), and `simurvan update`
+and a second `simurvan rollback` refuse too, each saying to restart. The
+marker they read, `/run/simurvan/rollback-pending`, is gone after the
+restart. `mkinitcpio` or a DKMS build run by hand is not stopped: leave
+them until after the restart.
+
 ### When a rollback is cut off
 
 A power cut or a kill can stop a rollback anywhere, and the machine

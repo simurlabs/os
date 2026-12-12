@@ -488,6 +488,11 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry) -> Result<(), Er
 /// Nothing in the way of an update: no unfinished one, no pacman running;
 /// kept modules an earlier update stopped short of putting back are back.
 fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    // The old root still runs after a rollback until the reboot (audit
+    // SY-9): said here, not left to the layout check it happens to fail.
+    if let Some(why) = crate::rollback::reboot_pending(m) {
+        return Err(Error::Busy(why));
+    }
     if crate::rollback::pending(m) {
         return Err(Error::Busy(
             "a rollback was cut off before it finished. Run `sudo simurvan update --recover` first"
@@ -3536,6 +3541,26 @@ mod tests {
             m.exec.seen()
         );
         assert_eq!(m.exec.seen().iter().filter(|c| *c == SYNC).count(), 2);
+    }
+
+    #[test]
+    fn an_update_after_a_rollback_waits_for_the_reboot() {
+        // audit SY-9: the rollback is done, the old root still runs until
+        // the reboot; an update now would write its kernel into the /boot
+        // the restored root boots from.
+        let t = setup().expect("test fixture");
+        write(
+            t.path(),
+            "run/simurvan/rollback-pending",
+            "simurvan: the rollback to snapshot 7 is done, but this computer still runs the system it replaced; restart it now\n",
+        );
+        let m = machine(t.path(), Script::default());
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::Busy(e)) if e.contains("snapshot 7") && e.contains("restart")),
+            "{got:?}"
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
     }
 
     #[test]

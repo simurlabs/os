@@ -46,6 +46,14 @@ pub const JOURNAL: &str = "/.snapshots/.simurvan-rollback";
 /// tells which root is which after a cut-off (see [`recover`]), and goes
 /// once the rollback is done.
 pub const MARK: &str = "/var/lib/simurvan/rollback-of";
+/// Present from a finished rollback until the reboot (`/run` is a tmpfs,
+/// so the reboot is what removes it). Until then the old root still runs,
+/// and anything it writes to `/boot` (a kernel pacman installs, an
+/// initramfs `mkinitcpio` or DKMS builds) is what the restored root boots,
+/// without modules for it (audit SY-9). The pacman hook
+/// `00-simurvan-rollback-pending.hook`, `simurvan update` and `simurvan
+/// rollback` refuse while it is there. It holds the words they print.
+pub const REBOOT_PENDING: &str = "/run/simurvan/rollback-pending";
 const VERSION: &str = "1";
 
 /// A finished rollback.
@@ -143,6 +151,26 @@ pub fn pending<E: Exec>(m: &Machine<E>) -> bool {
     m.path(JOURNAL).exists()
 }
 
+/// What a finished rollback to `number` left for the reboot to do, if the
+/// machine has not restarted since: the words to refuse with.
+pub fn reboot_pending<E: Exec>(m: &Machine<E>) -> Option<String> {
+    std::fs::read_to_string(m.path(REBOOT_PENDING))
+        .ok()
+        .map(|s| s.trim().to_owned())
+}
+
+/// Leave [`REBOOT_PENDING`] for the rollback to `number` that just swapped
+/// the roots.
+fn mark_reboot_pending<E: Exec>(m: &Machine<E>, number: u32) -> Result<(), Error> {
+    crate::write_atomic(
+        &m.path(REBOOT_PENDING),
+        format!(
+            "simurvan: the rollback to snapshot {number} is done, but this computer still runs the system it replaced; restart it now. Until then pacman and updates are refused: a kernel installed now would land in the /boot the restored system boots, without its modules\n"
+        )
+        .as_bytes(),
+    )
+}
+
 /// Whether the subvolume at `dir` is the copy rollback `id` made.
 fn marked(dir: &Path, id: &str) -> bool {
     std::fs::read_to_string(dir.join(MARK.trim_start_matches('/'))).is_ok_and(|s| s.trim() == id)
@@ -199,6 +227,9 @@ pub fn run<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done, 
         return Err(Error::NotRoot);
     }
     let _lock = update::lock(m)?;
+    if let Some(why) = reboot_pending(m) {
+        return Err(Error::Busy(why));
+    }
     if m.path(update::PACMAN_LOCK).exists() {
         return Err(Error::Busy(
             "pacman is running; try again when it is done".into(),
@@ -419,6 +450,14 @@ fn swap_root<E: Exec>(
     })();
     if let Err(e) = finished {
         return Err(take_back(m, &j, &top, (&armed, &before), device, e));
+    }
+    // From here until the reboot the old root runs on top of the restored
+    // one's /boot. Written before the journal goes, so a run cut off here
+    // still has its recovery, which runs only after a reboot.
+    if let Err(e) = mark_reboot_pending(m, number) {
+        eprintln!(
+            "simurvan: could not record that a restart is due ({e}); restart now, and do not run pacman until then"
+        );
     }
     // Done; a journal left by a failure here only makes the next recovery
     // find the work done and close it.
@@ -880,6 +919,63 @@ mod tests {
                 .as_deref(),
             Some("k6.17")
         );
+    }
+
+    #[test]
+    fn after_a_rollback_pacman_and_updates_wait_for_the_reboot() {
+        // audit SY-9: until the reboot the old root still runs; pacman on
+        // it would put a kernel in /boot the restored root has no modules
+        // for. The rollback leaves a marker in /run (gone at the reboot)
+        // that the pacman hook and `simurvan update` refuse on.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let s = to_the_swap(Script::default(), r)
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        assert!(run(&mach, 7, NOW).is_ok());
+        let marker =
+            std::fs::read_to_string(r.join("run/simurvan/rollback-pending")).unwrap_or_default();
+        assert!(
+            marker.contains("snapshot 7") && marker.contains("restart"),
+            "{marker:?}"
+        );
+        // A second rollback before the reboot is refused too.
+        let again = m(r, Script::default());
+        assert!(matches!(run(&again, 7, NOW), Err(Error::Busy(_))));
+        assert!(again.exec.seen().is_empty(), "{:?}", again.exec.seen());
+    }
+
+    /// The pacman hook refuses on the marker this module writes, before
+    /// the transaction. Its behaviour is run in
+    /// `tests/rollback_pending_hook_test.sh` (a process spawned here could
+    /// hold another test's update lock across its fork).
+    #[test]
+    fn the_pacman_hook_reads_the_marker_a_rollback_leaves() {
+        let hook = include_str!(
+            "../../../system/usr/share/libalpm/hooks/00-simurvan-rollback-pending.hook"
+        );
+        for line in ["When = PreTransaction", "AbortOnFail", "Target = *"] {
+            assert!(hook.lines().any(|l| l == line), "{line}");
+        }
+        let exec = hook
+            .lines()
+            .find(|l| l.starts_with("Exec = "))
+            .unwrap_or_default();
+        assert!(exec.contains(REBOOT_PENDING), "{exec}");
+    }
+
+    #[test]
+    fn a_rollback_that_did_not_happen_leaves_pacman_alone() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let s = Script::default()
+            .out(MOUNT, "")
+            .fail(SNAP, "ERROR: cannot snapshot")
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        assert!(run(&m(r, s), 7, NOW).is_err());
+        assert!(!r.join("run/simurvan/rollback-pending").exists());
     }
 
     #[test]

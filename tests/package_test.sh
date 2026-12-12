@@ -240,6 +240,7 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/lib/systemd/system/simurvan-hardware-check.service \
     /usr/share/libalpm/hooks/95-simurvan-boot-backup.hook \
     /usr/share/libalpm/hooks/00-simurvan-modules-save.hook \
+    /usr/share/libalpm/hooks/00-simurvan-rollback-pending.hook \
     /usr/share/libalpm/hooks/94-simurvan-modules-restore.hook \
     /etc/snapper/filters/simurvan.txt \
     /etc/systemd/system/systemd-user-sessions.service \
