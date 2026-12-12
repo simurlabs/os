@@ -5,8 +5,10 @@
 //! `/etc/pacman.d/simurvan-archive` (owned by the simurvan-snapshot
 //! package). Fails when pacman.conf points at that file and it is missing
 //! or empty (pacman cannot sync at all); warns when Arch is read from live
-//! mirrors instead (a partial upgrade against the tested set), or when the
-//! snapshot is so old that updates have evidently stopped.
+//! mirrors instead (a partial upgrade against the tested set; a `Server`
+//! line of an Arch section's own counts, beside the include or not), when
+//! the snapshot is so old that updates have evidently stopped, or when it
+//! is dated after today (the clock is behind).
 //!
 //! On aarch64 (ADR 0018) the base is Simurvan's pinned copy instead:
 //! `[simurvan-core]` and `[simurvan-extra]` include
@@ -26,8 +28,19 @@ const A64_LISTS: [&str; 2] = [
     "/etc/pacman.d/simurvan-aarch64-extra",
 ];
 
-/// The Include values of the sections `want` accepts.
-fn includes_of(conf: &str, want: impl Fn(&str) -> bool) -> Vec<String> {
+/// Where the sections `want` accepts read their packages from: each
+/// `Include` value as written, and `Server` for a server named in the
+/// section itself. pacman takes both (pacman.conf(5)), so a server beside
+/// an include is read too.
+fn sources_of(conf: &str, want: impl Fn(&str) -> bool) -> Vec<String> {
+    sources_by_section(conf, want)
+        .into_iter()
+        .map(|(_, source)| source)
+        .collect()
+}
+
+/// [`sources_of`], each with its section.
+fn sources_by_section(conf: &str, want: impl Fn(&str) -> bool) -> Vec<(String, String)> {
     let mut sec = String::new();
     let mut out = Vec::new();
     for line in conf.lines() {
@@ -36,19 +49,39 @@ fn includes_of(conf: &str, want: impl Fn(&str) -> bool) -> Vec<String> {
             l[1..l.len() - 1].clone_into(&mut sec);
             continue;
         }
-        if want(&sec)
-            && let Some(v) = l.strip_prefix("Include")
-            && let Some(v) = v.trim_start().strip_prefix('=')
-        {
-            out.push(v.trim().to_owned());
+        if !want(&sec) {
+            continue;
+        }
+        match l.split_once('=').map(|(k, v)| (k.trim(), v.trim())) {
+            Some(("Include", v)) => out.push((sec.clone(), v.to_owned())),
+            Some(("Server", _)) => out.push((sec.clone(), SERVER.to_owned())),
+            _ => {}
         }
     }
     out
 }
 
-/// The Include values of the official repository sections.
-fn official_includes(conf: &str) -> Vec<String> {
-    includes_of(conf, |s| matches!(s, "core" | "extra" | "multilib"))
+/// What [`sources_of`] says for a `Server` line of the section's own.
+const SERVER: &str = "Server";
+
+fn official(section: &str) -> bool {
+    matches!(section, "core" | "extra" | "multilib")
+}
+
+/// Where the official repository sections read from.
+fn official_sources(conf: &str) -> Vec<String> {
+    sources_of(conf, official)
+}
+
+/// The official repository sections that name a server of their own.
+fn official_with_servers(conf: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (sec, source) in sources_by_section(conf, official) {
+        if source == SERVER && !out.contains(&sec) {
+            out.push(sec);
+        }
+    }
+    out
 }
 
 /// Whether a server list names at least one server.
@@ -110,6 +143,15 @@ fn copy_date(list: &str) -> Option<String> {
 
 fn age_result(what: &str, date: &str, now_days: i64) -> CheckResult {
     let age = days(date).map_or(0, |d| now_days - d);
+    if age < 0 {
+        return warn(
+            ID,
+            format!(
+                "{what} is from the snapshot of {date}, which is after today: this machine's clock is behind"
+            ),
+            "check the clock with timedatectl; sudo timedatectl set-ntp true keeps it right",
+        );
+    }
     if age > OLD_DAYS {
         return warn(
             ID,
@@ -125,7 +167,7 @@ fn age_result(what: &str, date: &str, now_days: i64) -> CheckResult {
 
 /// aarch64: the base from Simurvan's pinned copy only.
 fn check_aarch64(host: &Host, conf: &str, now_days: i64) -> CheckResult {
-    let reads = includes_of(conf, |s| matches!(s, "simurvan-core" | "simurvan-extra"));
+    let reads = sources_of(conf, |s| matches!(s, "simurvan-core" | "simurvan-extra"));
     for list in A64_LISTS {
         if reads.iter().any(|i| i == list) && !has_server(host.read(list).as_deref()) {
             return fail(
@@ -144,7 +186,7 @@ fn check_aarch64(host: &Host, conf: &str, now_days: i64) -> CheckResult {
             "let simurvan set them again: sudo bash /usr/share/simurvan/bin/pacman-repo /etc/pacman.conf",
         );
     }
-    if !official_includes(conf).is_empty() {
+    if !official_sources(conf).is_empty() {
         return warn(
             ID,
             "an Arch repository is on next to the pinned aarch64 copy: a partial upgrade",
@@ -174,17 +216,33 @@ pub(crate) fn check(host: &Host, now_days: i64) -> CheckResult {
     if conf.lines().any(|l| l.trim() == "[simurvan-core]") {
         return check_aarch64(host, &conf, now_days);
     }
-    let includes = official_includes(&conf);
-    let on_archive = !includes.is_empty() && includes.iter().all(|i| i == ARCHIVE);
+    let sources = official_sources(&conf);
+    let on_archive = !sources.is_empty() && sources.iter().all(|i| i == ARCHIVE);
     let list = host.read(ARCHIVE);
     let servers = has_server(list.as_deref());
-    if includes.iter().any(|i| i == ARCHIVE) && !servers {
+    if sources.iter().any(|i| i == ARCHIVE) && !servers {
         return fail(
             ID,
             format!(
                 "pacman.conf reads Arch from {ARCHIVE}, which is missing or names no server: pacman cannot sync"
             ),
             "reinstall it: sudo pacman -U the simurvan-snapshot package from https://github.com/simurlabs/pkgs/releases",
+        );
+    }
+    let own = official_with_servers(&conf);
+    if !own.is_empty() {
+        // pacman-repo sets each section's Include and leaves its other
+        // lines as the admin wrote them: the Server lines are theirs to
+        // remove.
+        let secs = format!("[{}]", own.join("], ["));
+        return warn(
+            ID,
+            format!(
+                "Arch's repositories are read from live mirrors, not the tested snapshot: {secs} in /etc/pacman.conf names its own Server"
+            ),
+            format!(
+                "delete the Server lines of {secs} in /etc/pacman.conf (Arch's servers come from {ARCHIVE}), then sudo bash /usr/share/simurvan/bin/pacman-repo /etc/pacman.conf"
+            ),
         );
     }
     if !on_archive {
@@ -266,6 +324,36 @@ mod tests {
         assert_eq!(check(&h, today()).status, Status::Warn);
     }
 
+    /// RC-10: a `Server` line in an Arch section reads live mirrors, whatever
+    /// else the section includes.
+    #[test]
+    fn a_server_beside_the_archive_is_live_mirrors() {
+        let conf = CONF.replace(
+            "[core]\nInclude = /etc/pacman.d/simurvan-archive\n",
+            "[core]\nServer = https://mirror.example/$repo/os/$arch\nInclude = /etc/pacman.d/simurvan-archive\n",
+        );
+        let (_t, h) = host(&conf, Some(LIST)).expect("test fixture");
+        let r = check(&h, today());
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(r.summary.contains("live mirrors"), "{r}");
+        assert!(r.summary.contains("[core]"), "{r}");
+        assert!(r.hint.contains("delete the Server lines of [core]"), "{r}");
+    }
+
+    /// RC-10: a snapshot dated after today means the clock is behind; no
+    /// negative age.
+    #[test]
+    fn a_snapshot_from_the_future_warns_about_the_clock() {
+        let (_t, h) = host(CONF, Some(LIST)).expect("test fixture");
+        let r = check(&h, today() - 4);
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(r.summary.contains("after today"), "{r}");
+        assert!(!r.summary.contains('-'), "{r}");
+        assert!(r.hint.contains("timedatectl"), "{r}");
+        // The snapshot's own day is no warning.
+        assert_eq!(check(&h, today() - 1).status, Status::Pass);
+    }
+
     #[test]
     fn an_old_snapshot_warns() {
         let (_t, h) = host(CONF, Some(LIST)).expect("test fixture");
@@ -317,6 +405,16 @@ mod tests {
     #[test]
     fn aarch64_an_arch_section_left_on_warns() {
         let conf = format!("{A64_CONF}\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n");
+        let (_t, h) = a64_host(&conf, Some(A64_CORE)).expect("test fixture");
+        let r = check(&h, today());
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(r.summary.contains("partial upgrade"), "{r}");
+    }
+
+    /// RC-10: an Arch section with its own `Server` is on, too.
+    #[test]
+    fn aarch64_an_arch_server_left_on_warns() {
+        let conf = format!("{A64_CONF}\n[extra]\nServer = https://mirror.example/$repo/os/$arch\n");
         let (_t, h) = a64_host(&conf, Some(A64_CORE)).expect("test fixture");
         let r = check(&h, today());
         assert_eq!(r.status, Status::Warn, "{r}");
