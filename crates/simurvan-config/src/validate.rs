@@ -1,6 +1,7 @@
 use crate::model::{Channel, SystemConfig, Update};
 use std::collections::BTreeSet;
 use std::fmt;
+use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
@@ -74,13 +75,18 @@ impl SystemConfig {
     }
 
     fn validate_system(&self, out: &mut Vec<Diagnostic>) {
-        if let Some(tz) = &self.system.timezone
-            && !is_plausible_tz(tz)
-        {
-            out.push(Diagnostic::error(
-                "system.timezone",
-                format!("`{tz}` is not an IANA zone like `Asia/Tehran`, `UTC` or `CET`"),
-            ));
+        if let Some(tz) = &self.system.timezone {
+            if !is_plausible_tz(tz) {
+                out.push(Diagnostic::error(
+                    "system.timezone",
+                    format!("`{tz}` is not an IANA zone like `Asia/Tehran`, `UTC` or `CET`"),
+                ));
+            } else if zone_missing(Path::new(ZONEINFO), tz) {
+                out.push(Diagnostic::error(
+                    "system.timezone",
+                    format!("`{tz}` is not a time zone on this system (none in {ZONEINFO})"),
+                ));
+            }
         }
         if self.system.locale.trim().is_empty() {
             out.push(Diagnostic::error("system.locale", "must not be empty"));
@@ -276,6 +282,26 @@ fn is_plausible_tz(tz: &str) -> bool {
         && parts[0].starts_with(|c: char| c.is_ascii_uppercase())
 }
 
+/// Where the compiled zones are (tzdata), as the installer reads them.
+const ZONEINFO: &str = "/usr/share/zoneinfo";
+
+/// A plausible zone that `zoneinfo` does not hold as a compiled zone (its
+/// file starts with `TZif`, like the installer's check): a typo such as
+/// `Asia/Tehrn`. Without a `zoneinfo` directory nothing can be told, so
+/// nothing is missing. `tz` has passed [`is_plausible_tz`]: no `.`, no
+/// leading `/`.
+fn zone_missing(zoneinfo: &Path, tz: &str) -> bool {
+    use std::io::Read as _;
+    if !zoneinfo.is_dir() {
+        return false;
+    }
+    let mut magic = [0_u8; 4];
+    !(std::fs::File::open(zoneinfo.join(tz))
+        .and_then(|mut f| f.read_exact(&mut magic))
+        .is_ok()
+        && &magic == b"TZif")
+}
+
 fn is_action_id(s: &str) -> bool {
     let parts: Vec<&str> = s.split('.').collect();
     parts.len() >= 2
@@ -302,16 +328,31 @@ fn is_icon_name(s: &str) -> bool {
 
 const MODIFIERS: [&str; 4] = ["MOD", "SHIFT", "CTRL", "ALT"];
 
+/// The OS key by its own names: written `MOD`, which `keybindings.modifier`
+/// makes Super or Alt.
+const OS_KEY_NAMES: [&str; 2] = ["SUPER", "WIN"];
+
 /// Normalize a chord like `mod+shift+Return` to `MOD+SHIFT+RETURN` so two
 /// spellings of the same chord compare equal. Modifiers are sorted into a
-/// canonical order; exactly one non-modifier key is required.
+/// canonical order; exactly one non-modifier key is required. `+` joins the
+/// parts, so the plus key is written `Plus`.
 fn normalize_chord(chord: &str) -> Result<String, String> {
     let parts: Vec<String> = chord
         .split('+')
         .map(|p| p.trim().to_ascii_uppercase())
         .collect();
     if parts.iter().any(String::is_empty) {
+        if parts.len() > 1 && parts.last().is_some_and(String::is_empty) {
+            return Err(format!(
+                "`{chord}` has an empty part; the + key is written `Plus`, as in `MOD+Plus`"
+            ));
+        }
         return Err(format!("`{chord}` has an empty part"));
+    }
+    if let Some(os) = parts.iter().find(|p| OS_KEY_NAMES.contains(&p.as_str())) {
+        return Err(format!(
+            "`{chord}`: write `{os}` as `MOD`; keybindings.modifier sets what MOD is (super or alt)"
+        ));
     }
     let (mods, keys): (Vec<_>, Vec<_>) = parts
         .into_iter()
@@ -386,6 +427,90 @@ mod tests {
         // A region directory alone is not a zone; lowercase is a typo.
         for tz in ["Asia", "Europe", "America", "Etc", "gmt"] {
             assert!(!is_plausible_tz(tz), "{tz}");
+        }
+    }
+
+    #[test]
+    fn a_zone_this_system_does_not_have_is_an_error() {
+        // `Asia/Tehrn` looks like a zone; only zoneinfo knows it is not
+        // one (audit RC-16). Checked where zoneinfo is installed.
+        if !std::path::Path::new("/usr/share/zoneinfo/Asia/Tehran").is_file() {
+            return;
+        }
+        let with = |tz: &str| {
+            let c = SystemConfig {
+                schema_version: crate::SCHEMA_VERSION,
+                system: crate::model::System {
+                    timezone: Some(tz.to_owned()),
+                    ..Default::default()
+                },
+                appearance: crate::model::Appearance::default(),
+                keybindings: crate::model::Keybindings::default(),
+                apps: crate::model::Apps::default(),
+                update: Update::default(),
+                projects: Vec::new(),
+            };
+            c.validate()
+                .into_iter()
+                .filter(|d| d.field == "system.timezone")
+                .collect::<Vec<_>>()
+        };
+        let typo = with("Asia/Tehrn");
+        assert_eq!(typo.len(), 1, "{typo:?}");
+        assert_eq!(typo[0].severity, Severity::Error);
+        assert!(
+            typo[0].message.contains("Asia/Tehrn"),
+            "{}",
+            typo[0].message
+        );
+        assert_eq!(with("Asia/Tehran"), Vec::<Diagnostic>::new());
+        assert_eq!(with("UTC"), Vec::<Diagnostic>::new());
+    }
+
+    #[test]
+    #[allow(
+        clippy::expect_used,
+        reason = "a test fails loudly without its temp dir"
+    )]
+    fn a_zone_is_a_compiled_zone_under_zoneinfo() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let z = d.path();
+        let put = |p: &str, b: &[u8]| {
+            let f = z.join(p);
+            assert!(std::fs::create_dir_all(f.parent().unwrap_or(z)).is_ok());
+            assert!(std::fs::write(f, b).is_ok());
+        };
+        put("Asia/Tehran", b"TZif2...");
+        put("zone.tab", b"# tz zone descriptions\n");
+        assert!(!zone_missing(z, "Asia/Tehran"));
+        assert!(zone_missing(z, "Asia/Tehrn"));
+        assert!(zone_missing(z, "Asia"));
+        // A table beside the zones is no zone (as the installer, IL-06).
+        assert!(zone_missing(z, "zone.tab"));
+        // No zoneinfo here: nothing can be told.
+        assert!(!zone_missing(&z.join("none"), "Asia/Tehrn"));
+    }
+
+    #[test]
+    fn super_or_win_is_told_to_write_mod() {
+        // MOD is Super or Alt by keybindings.modifier (audit RC-16).
+        for chord in ["SUPER+X", "win+shift+X", "Super+Return"] {
+            let e = normalize_chord(chord).err().unwrap_or_default();
+            assert!(e.contains("`MOD`"), "{chord}: {e}");
+        }
+    }
+
+    #[test]
+    fn the_plus_key_is_written_plus() {
+        // `+` joins the parts, so the key itself is `Plus` (audit RC-16).
+        assert_eq!(
+            normalize_chord("MOD+Plus").ok(),
+            normalize_chord("mod+plus").ok()
+        );
+        assert!(normalize_chord("MOD+Plus").is_ok());
+        for chord in ["MOD++", "MOD+SHIFT++"] {
+            let e = normalize_chord(chord).err().unwrap_or_default();
+            assert!(e.contains("`Plus`"), "{chord}: {e}");
         }
     }
 

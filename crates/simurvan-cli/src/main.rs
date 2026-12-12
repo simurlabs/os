@@ -1070,12 +1070,18 @@ fn follow_symlinks(path: &Path) -> std::io::Result<PathBuf> {
 /// Write `bytes` to `path` so that a crash at any point leaves either the old
 /// file or the new one, never a partial file: write to a temp file in the same
 /// directory, fsync it, then rename over the target. A symlinked `path` keeps
-/// its link and its target is written. An existing target is first copied to
-/// `<name>.bak` when `backup` is set.
+/// its link and its target is written. An existing target keeps its mode and
+/// owner. With `backup`, an existing target is kept as `<name>.bak`, or as
+/// `<name>.bak.1`, `.bak.2`… when that is taken: a backup is never replaced.
+///
+/// The temp file is made with `O_EXCL` (never through a link someone planted
+/// at its name in a shared directory) and, over an existing file, readable by
+/// its owner only until it takes the old file's mode (audit RC-4).
 ///
 /// Once the rename is done the new file is in place: a failed sync of the
 /// directory afterwards is a warning, not a failed write.
 fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Option<PathBuf>> {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
     let path = &follow_symlinks(path)?;
     let dir = path
         .parent()
@@ -1083,28 +1089,36 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
         .unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
 
-    let backup = if backup && path.exists() {
-        let mut name = path.file_name().unwrap_or_default().to_os_string();
-        name.push(".bak");
-        let b = dir.join(name);
-        std::fs::copy(path, &b)?;
-        Some(b)
-    } else {
-        None
+    let old = match std::fs::metadata(path) {
+        Ok(m) => Some(m),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let backup = match &old {
+        Some(_) if backup => Some(keep_backup(path, dir)?),
+        _ => None,
     };
 
-    let mut tmp_name = std::ffi::OsString::from(".");
-    tmp_name.push(path.file_name().unwrap_or_default());
-    tmp_name.push(format!(".tmp-{}", std::process::id()));
-    let tmp = dir.join(tmp_name);
+    let (tmp, mut f) = create_temp(dir, path, old.is_some())?;
     let result = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
+        if let Some(m) = &old {
+            // The owner first: a chown clears the set-id bits.
+            let now = f.metadata()?;
+            if (now.uid(), now.gid()) != (m.uid(), m.gid()) {
+                std::os::unix::fs::fchown(&f, Some(m.uid()), Some(m.gid()))?;
+            }
+            f.set_permissions(std::fs::Permissions::from_mode(m.mode() & 0o7777))?;
+        }
         f.sync_all()?;
         std::fs::rename(&tmp, path)
     })();
     if let Err(e) = result {
         let _ = std::fs::remove_file(&tmp);
+        // The old file is still in place: a backup of it is not needed.
+        if let Some(b) = &backup {
+            let _ = std::fs::remove_file(b);
+        }
         return Err(e);
     }
     // Persist the rename itself.
@@ -1116,4 +1130,197 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
         );
     }
     Ok(backup)
+}
+
+/// A new temp file beside `path` (`.<name>.tmp-<pid>-<n>`), created with
+/// `O_EXCL`: a name that exists, a planted link included, is skipped, never
+/// opened. Over an existing file it starts as 0600; a new file gets 0666
+/// less the umask, as `File::create` gives.
+fn create_temp(
+    dir: &Path,
+    path: &Path,
+    over_old: bool,
+) -> std::io::Result<(PathBuf, std::fs::File)> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let pid = std::process::id();
+    for n in 0..100_u32 {
+        let mut name = std::ffi::OsString::from(".");
+        name.push(path.file_name().unwrap_or_default());
+        name.push(format!(".tmp-{pid}-{n}"));
+        let tmp = dir.join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(if over_old { 0o600 } else { 0o666 })
+            .open(&tmp)
+        {
+            Ok(f) => return Ok((tmp, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other(format!(
+        "no free temp file name beside {}",
+        path.display()
+    )))
+}
+
+/// Keep the file at `path` as the first free one of `<name>.bak`,
+/// `<name>.bak.1`, `<name>.bak.2`…, and return its path. A hard link: the
+/// old file itself (its mode, owner and time), made at once, and a name that
+/// exists is never replaced. Where links are refused (a FAT disk) it is
+/// copied into a new file instead, still never over another.
+fn keep_backup(path: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+    let name = path.file_name().unwrap_or_default();
+    for n in 0..1000_u32 {
+        let mut b = name.to_os_string();
+        b.push(if n == 0 {
+            ".bak".to_owned()
+        } else {
+            format!(".bak.{n}")
+        });
+        let b = dir.join(b);
+        let made = match std::fs::hard_link(path, &b) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => copy_new(path, &b),
+            r => r,
+        };
+        match made {
+            Ok(()) => return Ok(b),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other(format!(
+        "{}: 1000 backups exist already; remove some",
+        path.display()
+    )))
+}
+
+/// Copy `from` into `to`, which must not exist yet, with `from`'s mode.
+fn copy_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut src = std::fs::File::open(from)?;
+    let mut dst = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(to)?;
+    let result = (|| {
+        std::io::copy(&mut src, &mut dst)?;
+        dst.set_permissions(src.metadata()?.permissions())?;
+        dst.sync_all()
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(to);
+    }
+    result
+}
+
+#[cfg(test)]
+mod write_atomic_tests {
+    #![allow(
+        clippy::unwrap_used,
+        reason = "a test fails loudly on a broken fixture"
+    )]
+    use super::write_atomic;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    #[test]
+    fn a_link_planted_at_the_temp_name_is_not_followed() {
+        // Someone who can write the directory (`/tmp`, `--output`) plants
+        // the temp name before the write (audit RC-4).
+        let d = tempfile::tempdir().unwrap();
+        let victim = d.path().join("victim");
+        std::fs::write(&victim, "secret\n").unwrap();
+        let out = d.path().join("out.conf");
+        let planted = d
+            .path()
+            .join(format!(".out.conf.tmp-{}", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &planted).unwrap();
+
+        let _ = write_atomic(&out, b"new\n", false);
+
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "secret\n");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "new\n");
+        assert!(
+            std::fs::symlink_metadata(&planted)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the planted link was used"
+        );
+    }
+
+    #[test]
+    fn the_old_files_mode_is_kept() {
+        // `chmod 600 system.toml`, then `config init --force` (audit RC-4).
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("system.toml");
+        std::fs::write(&f, "mine\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        write_atomic(&f, b"new\n", true).unwrap();
+
+        let mode = std::fs::metadata(&f).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o600, "mode {mode:o}");
+    }
+
+    #[test]
+    fn a_new_file_gets_the_usual_mode() {
+        // No old file: 0666 less the umask, as `File::create` gave.
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("new.conf");
+        let plain = d.path().join("plain");
+        std::fs::File::create(&plain).unwrap();
+
+        write_atomic(&f, b"x\n", false).unwrap();
+
+        let mode =
+            |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode(&f), mode(&plain));
+    }
+
+    #[test]
+    fn a_second_backup_never_replaces_the_first() {
+        // Two `config init --force` in a row (audit RC-4), or two theme
+        // changes over an edited file (audit RC-20).
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("system.toml");
+        std::fs::write(&f, "first\n").unwrap();
+        let b1 = write_atomic(&f, b"second\n", true).unwrap().unwrap();
+        let b2 = write_atomic(&f, b"third\n", true).unwrap().unwrap();
+
+        assert_ne!(b1, b2);
+        assert_eq!(b1, d.path().join("system.toml.bak"));
+        assert_eq!(std::fs::read_to_string(&b1).unwrap(), "first\n");
+        assert_eq!(std::fs::read_to_string(&b2).unwrap(), "second\n");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "third\n");
+        // The backup is the old file, not a name for the new one.
+        std::fs::write(&f, "edited in place\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&b2).unwrap(), "second\n");
+    }
+
+    #[test]
+    fn a_backup_keeps_the_old_files_mode() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("system.toml");
+        std::fs::write(&f, "mine\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let b = write_atomic(&f, b"new\n", true).unwrap().unwrap();
+        let mode = std::fs::metadata(&b).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o600, "mode {mode:o}");
+    }
+
+    #[test]
+    fn nothing_is_left_beside_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("a.conf");
+        write_atomic(&f, b"1\n", false).unwrap();
+        write_atomic(&f, b"2\n", false).unwrap();
+        let names: Vec<_> = std::fs::read_dir(d.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["a.conf"]);
+    }
 }
