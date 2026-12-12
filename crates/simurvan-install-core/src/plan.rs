@@ -326,6 +326,8 @@ mod tests {
             size: 40 << 30,
             model: Some("QEMU HARDDISK".into()),
             serial: Some("S1".into()),
+            wwn: None,
+            id_link: None,
             transport: None,
             removable: false,
             read_only: false,
