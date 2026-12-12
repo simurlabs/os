@@ -59,7 +59,9 @@ hl.bind(key("CTRL + B"), run(panel .. " toggle bluetooth"))
 hl.bind(key("CTRL + A"), run(panel .. " toggle sound"))
 hl.bind(key("CTRL + D"), run(panel .. " toggle display"))
 hl.bind(key("CTRL + Escape"), run(panel .. " toggle power"))
-hl.bind(key("CTRL + L"), run("loginctl lock-session"))
+-- hyprlock itself, never only a lock request through logind (audit UI-3:
+-- with no hypridle listening, that request locks nothing).
+hl.bind(key("CTRL + L"), run("/usr/share/simurvan/bin/lock"))
 
 -- Hardware keys work on the lock screen too.
 local hw = { locked = true, repeating = true }

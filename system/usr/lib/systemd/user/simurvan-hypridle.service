@@ -1,0 +1,20 @@
+# Audit UI-3: idle and lock (hypridle, /usr/share/simurvan/hypr/hypridle.conf)
+# as a user service, started by the desktop the moment Hyprland is up
+# (hypr/autostart.lua) and started again whenever it dies. While it is not
+# running, `loginctl lock-session` (the idle lock, and the lock before a
+# sleep the system starts: the lid, the power key) reaches no one, succeeds
+# and locks nothing. The desktop's own Lock and Sleep start hyprlock
+# themselves (bin/lock) and never wait on it.
+[Unit]
+Description=Simurvan idle and lock (hypridle)
+# Hyprland's socket; the desktop imports it into this manager before the start.
+ConditionEnvironment=WAYLAND_DISPLAY
+# A hypridle that cannot stay up (its Hyprland gone at the logout) stops
+# being started after five tries in 30 s; the next desktop starts it anew.
+StartLimitIntervalSec=30
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/bin/hypridle -c /usr/share/simurvan/hypr/hypridle.conf
+Restart=on-failure
+RestartSec=1

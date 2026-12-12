@@ -69,6 +69,9 @@ jobs:
       - run: bash tests/rollback_pending_hook_test.sh
       # ADR 0050: the login's safety net (the text login, the login watch).
       - run: bash tests/login_fallback_test.sh
+      # ADR 0132 (audit UI-3): Lock and Sleep start hyprlock themselves; Sleep
+      # suspends only once it is up; hypridle a user service from the start.
+      - run: bash tests/lock_test.sh
       - run: bash tests/netcheck_test.sh
       # The live ISO's script= (every try logged, bounded) and the E2E's
       # own serial-log and server helpers.

@@ -1,0 +1,47 @@
+Audit UI-3: Lock (MOD+CTRL+L, the Power panel) and the panel's Sleep did not lock until hypridle was up (up to 10 s after the start), or at all after it died.
+Root cause: every lock was `loginctl lock-session`, which only hypridle answers; with no listener logind returns success and nothing locks. hypridle was a deferred helper (ADR 0076 decision 6) started by a plain hl.exec_cmd that nothing restarted, and the panel's Sleep was a bare `systemctl suspend`.
+Fix (ADR 0132): bin/lock starts hyprlock itself (setsid -f; logind only without hyprlock), waits up to 3 s for it; `lock --suspend` suspends only once hyprlock runs (+0.5 s), else stays awake and notifies. Key and panel run it. hypridle is simurvan-hypridle.service (Restart=on-failure, RestartSec=1, 5 tries/30 s), imported env + reset-failed + restart at hyprland.start before the shell, stopped at hyprland.shutdown.
+Changed expected value: tests/hypr_lua_check.py section 4 - hypridle is no longer one of the helpers started when the cover closes ('hypridle -c /usr/share/simurvan/hypr/hypridle.conf' removed); the unit's start ('systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE; systemctl --user reset-failed simurvan-hypridle.service; systemctl --user restart simurvan-hypridle.service') is expected at 'start', before the shell.
+
+=== BEFORE (base 85bff07 + the new tests): bash tests/lock_test.sh, exit 1
+FAIL the lock program exists
+FAIL lock starts hyprlock itself
+FAIL ... in its own session (it outlives the shell that ran it)
+FAIL ... exits 0 once the lock screen is up
+FAIL ... and lock still exits 0
+FAIL sleep locks first
+FAIL ... then suspends
+FAIL ... exits 0
+FAIL ... says why
+FAIL ... exits 1
+FAIL lock with no lock screen says so
+FAIL ... exits 1
+FAIL with no hyprlock, logind's lock is asked
+FAIL ... exits 1
+FAIL an unknown argument is a usage error (2)
+FAIL MOD+CTRL+L runs the lock program
+FAIL no key locks only through logind
+FAIL the panel's Lock runs the lock program
+FAIL the panel's Sleep locks, then suspends
+FAIL the panel never suspends without the lock
+FAIL hypridle is a user unit
+grep: /workspace/work/os-pr2/system/usr/lib/systemd/user/simurvan-hypridle.service: No such file or directory
+FAIL ... started again when it dies
+grep: /workspace/work/os-pr2/system/usr/lib/systemd/user/simurvan-hypridle.service: No such file or directory
+FAIL ... with Simurvan's config
+FAIL the desktop no longer starts hypridle as a plain process
+FAIL the desktop starts the unit
+5 passed, 25 failed
+
+=== BEFORE: python3 tests/hypr_lua_check.py with autostart.lua at base, exit 1
+error: behind the cover, the shell first and the helpers when it closes, once: [['start', '/usr/share/simurvan/bin/client-env qs -p /usr/share/simurvan/shell'], ['start', '/usr/share/simurvan/bin/shell-watch'], ['cover-closed', '/usr/share/simurvan/bin/client-env mako'], ['cover-closed', 'hyprsunset'], ['cover-closed', 'systemctl --user start hyprpolkitagent'], ['cover-closed', '/usr/share/simurvan/bin/hardware-notice']], want [['start', 'systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE; systemctl --user reset-failed simurvan-hypridle.service; systemctl --user restart simurvan-hypridle.service'], ['start', '/usr/share/simurvan/bin/client-env qs -p /usr/share/simurvan/shell'], ['start', '/usr/share/simurvan/bin/shell-watch'], ['cover-closed', '/usr/share/simurvan/bin/client-env mako'], ['cover-closed', 'hyprsunset'], ['cover-closed', 'systemctl --user start hyprpolkitagent'], ['cover-closed', '/usr/share/simurvan/bin/hardware-notice']]
+
+=== AFTER: bash tests/lock_test.sh, exit 0
+30 passed, 0 failed
+
+=== AFTER: python3 tests/hypr_lua_check.py, exit 0
+ok: layers load system, machine, user in order; later wins; missing silent; broken printed
+ok: no cursor behind the cover; back when it closes or after 10 s; once a session
+ok: hypridle's unit, then the shell; the helpers when the cover closes or after its limit, once; at once otherwise
+ok: Alt+Shift only with two layouts or more; an older two-layout keyboard.lua keeps it; no file is us alone
+ok: a screen with the user's own rule is left alone; the others keep their mode and place

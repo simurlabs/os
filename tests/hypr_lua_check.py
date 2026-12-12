@@ -414,26 +414,30 @@ def main():
         # (or after its limit), once; at once outside such a session.
         shell = "/usr/share/simurvan/bin/client-env qs -p /usr/share/simurvan/shell"
         watch = "/usr/share/simurvan/bin/shell-watch"
+        # ADR 0132 (audit UI-3): hypridle, the user service, before the
+        # shell and never behind the cover.
+        idle = ("systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE; "
+                "systemctl --user reset-failed simurvan-hypridle.service; "
+                "systemctl --user restart simurvan-hypridle.service")
         helpers = ["/usr/share/simurvan/bin/client-env mako", "hyprsunset",
-                   "hypridle -c /usr/share/simurvan/hypr/hypridle.conf",
                    "systemctl --user start hyprpolkitagent", "/usr/share/simurvan/bin/hardware-notice"]
 
         def execs(out):  # the desktop's own starts (other files exec other things)
-            mine = set([shell, watch] + helpers)
+            mine = set([idle, shell, watch] + helpers)
             return [l.split(" ", 2)[1:] for l in out if l.startswith("EXEC ") and l.split(" ", 2)[2] in mine]
 
         os.remove(os.path.join(runtime, "simurvan-handoff-done"))
         rc, out = run(home, dict(handoff, HANDOFF_PROBE="cover"))
         if rc != 0:
             return rc
-        want = [["start", shell], ["start", watch]] + [["cover-closed", h] for h in helpers]
+        want = [["start", idle], ["start", shell], ["start", watch]] + [["cover-closed", h] for h in helpers]
         if execs(out) != want:
             print(f"error: behind the cover, the shell first and the helpers when it closes, once: {execs(out)}, want {want}", file=sys.stderr)
             return 1
         rc, out = run(home, dict(handoff, HANDOFF_PROBE="timer"))
         if rc != 0:
             return rc
-        if execs(out) != [["start", shell], ["start", watch]] + [["timer", h] for h in helpers]:
+        if execs(out) != [["start", idle], ["start", shell], ["start", watch]] + [["timer", h] for h in helpers]:
             print(f"error: when no cover comes, the helpers after its limit: {execs(out)}", file=sys.stderr)
             return 1
         for name, env in (("outside a session greetd started", {}), ("once the handoff is done", None)):
@@ -444,10 +448,13 @@ def main():
             rc, out = run(home, env)
             if rc != 0:
                 return rc
-            if execs(out) != [["start", shell], ["start", watch]] + [["start", h] for h in helpers]:
+            if execs(out) != [["start", idle], ["start", shell], ["start", watch]] + [["start", h] for h in helpers]:
                 print(f"error: {name} everything starts with the desktop: {execs(out)}", file=sys.stderr)
                 return 1
-        print("ok: the shell first; the helpers when the cover closes or after its limit, once; at once otherwise")
+        if not any(l == "EXEC start systemctl --user stop simurvan-hypridle.service" for l in out):
+            print("error: hypridle's unit is not stopped at hyprland.shutdown", file=sys.stderr)
+            return 1
+        print("ok: hypridle's unit, then the shell; the helpers when the cover closes or after its limit, once; at once otherwise")
 
         # 5. ADR 0078: Alt+Shift switches layouts only where there are two
         # or more. The machine layer above is a keyboard.lua written before

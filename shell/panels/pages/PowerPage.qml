@@ -71,8 +71,11 @@ FocusScope {
             columns: 2
             columnSpacing: 8
             rowSpacing: 8
-            Button { id: lockBtn; Layout.fillWidth: true; icon: "lock"; text: "Lock"; onClicked: root.act("lock", ["loginctl", "lock-session"]) }
-            Button { Layout.fillWidth: true; icon: "moon"; text: "Sleep"; onClicked: root.act("suspend", ["systemctl", "suspend"]) }
+            // Audit UI-3: hyprlock itself (bin/lock), never only `loginctl
+            // lock-session`, which locks nothing while hypridle is not up;
+            // Sleep suspends only once the lock screen is up.
+            Button { id: lockBtn; Layout.fillWidth: true; icon: "lock"; text: "Lock"; onClicked: root.act("lock", ["/usr/share/simurvan/bin/lock"]) }
+            Button { Layout.fillWidth: true; icon: "moon"; text: "Sleep"; onClicked: root.act("suspend", ["/usr/share/simurvan/bin/lock", "--suspend"]) }
             Button {
                 Layout.fillWidth: true; icon: "log-out"
                 text: root.armed === "logout" ? "Press again to log out" : "Log out"
