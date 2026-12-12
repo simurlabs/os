@@ -2578,6 +2578,19 @@ fn install_steps<E: Exec>(
             first_line(&e.to_string())
         )),
     };
+    // The root records its own EFI partition, so a repair from the ISO
+    // mounts that one even beside another install's on the same disk
+    // (ADR 0098, audit IC-4). Without a GUID nothing is recorded, and the
+    // repair refuses when the disk has more than one.
+    if let Ok(id) = &own {
+        write(
+            m,
+            env,
+            STEPS[7],
+            crate::rescue::ESP_RECORD,
+            &format!("{}\n", id.to_ascii_lowercase()),
+        )?;
+    }
     let scratch = format!("{}/esp", env.work.to_string_lossy());
     let others = other_systems(m, own.as_deref().ok(), &scratch, progress);
     hardware_clock(
@@ -4519,6 +4532,47 @@ mod install_tests {
         // ADR 0078: installed in UTC, German alone, nothing to switch to.
         assert!(lua.contains("kb_layout = \"de\","), "{lua}");
         assert!(lua.contains("kb_options = \"\","), "{lua}");
+    }
+
+    /// Audit IC-4 (ADR 0098): the new root records its own EFI partition's
+    /// PARTUUID, which the repair pairs it by; with no GUID to read,
+    /// nothing is recorded (never a guess).
+    #[test]
+    fn the_root_records_its_own_efi_partition() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script(),
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("mnt/etc/simurvan/esp")).ok(),
+            Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n".to_owned())
+        );
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script_with(mounted(
+                Script::default().fail("blkid -s PARTUUID", "blkid: no PARTUUID"),
+                7,
+                "/dev/vda2",
+                "/dev/vda1",
+            )),
+        };
+        let _ = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(
+            m.exec
+                .seen()
+                .iter()
+                .any(|c| c.starts_with("blkid -s PARTUUID")),
+            "{:?}",
+            m.exec.seen()
+        );
+        assert!(!t.path().join("mnt/etc/simurvan/esp").exists());
     }
 
     #[test]

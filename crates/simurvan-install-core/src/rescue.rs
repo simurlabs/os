@@ -15,14 +15,28 @@ pub const MNT: &str = "/mnt";
 pub const MAPPER: &str = "simurvan-rescue";
 /// The passphrase, for the moment `cryptsetup open` reads it.
 const KEY: &str = "/run/simurvan/rescue-key";
+/// Where an installed root records its own EFI partition's PARTUUID
+/// (ADR 0098, audit IC-4): the install writes it, the repair reads it.
+pub const ESP_RECORD: &str = "/etc/simurvan/esp";
+
+/// A `Simurvan EFI` partition on the root's disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Esp {
+    pub path: String,
+    /// Its GPT partition GUID, lowercase, when lsblk gave one.
+    pub partuuid: Option<String>,
+}
 
 /// An installed Simurvan found on this machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     /// Its root partition (`PARTLABEL=Simurvan`).
     pub root: String,
-    /// Its EFI partition on the same disk (`PARTLABEL=Simurvan EFI`).
-    pub esp: Option<String>,
+    /// Every `Simurvan EFI` partition on the same disk. Which one is its
+    /// own is decided once the root is mounted, by what it records
+    /// ([`ESP_RECORD`]); with two installs on one disk the first is not
+    /// a guess (audit IC-4).
+    pub esps: Vec<Esp>,
     /// The root is LUKS: a passphrase or the recovery key opens it.
     pub encrypted: bool,
     /// Its disk's size and model, for the list.
@@ -41,6 +55,8 @@ struct Dev {
     pkname: Option<String>,
     #[serde(default)]
     partlabel: Option<String>,
+    #[serde(default)]
+    partuuid: Option<String>,
     #[serde(default)]
     fstype: Option<String>,
     #[serde(default)]
@@ -62,7 +78,7 @@ pub fn find<E: Exec>(m: &Machine<E>) -> Vec<Found> {
                 "-l",
                 "-p",
                 "-o",
-                "PATH,PKNAME,PARTLABEL,FSTYPE,MODEL,SIZE",
+                "PATH,PKNAME,PARTLABEL,PARTUUID,FSTYPE,MODEL,SIZE",
             ],
         )
         .unwrap_or_default();
@@ -81,13 +97,21 @@ fn parse(json: &str) -> Vec<Found> {
         })
         .map(|d| {
             let parent = d.pkname.clone().unwrap_or_default();
-            let esp = devs
+            let esps = devs
                 .iter()
-                .find(|e| {
+                .filter(|e| {
                     e.pkname.as_deref() == Some(parent.as_str())
                         && e.partlabel.as_deref() == Some(ESP_NAME)
                 })
-                .map(|e| e.path.clone());
+                .map(|e| Esp {
+                    path: e.path.clone(),
+                    partuuid: e
+                        .partuuid
+                        .as_deref()
+                        .map(|u| u.trim().to_ascii_lowercase())
+                        .filter(|u| !u.is_empty()),
+                })
+                .collect();
             let disk = devs
                 .iter()
                 .find(|x| x.path == parent)
@@ -102,7 +126,7 @@ fn parse(json: &str) -> Vec<Found> {
                 .unwrap_or(parent);
             Found {
                 root: d.path.clone(),
-                esp,
+                esps,
                 encrypted: d.fstype.as_deref() == Some("crypto_LUKS"),
                 disk: disk.trim().to_owned(),
             }
@@ -111,18 +135,19 @@ fn parse(json: &str) -> Vec<Found> {
 }
 
 /// Unlock (when encrypted) and mount `f` at [`MNT`] the way it boots: `@`
-/// at `/`, its other subvolumes, the EFI partition at `/boot`.
+/// at `/`, its other subvolumes, then its own EFI partition at `/boot`
+/// ([`own_esp`]).
 ///
 /// # Errors
 ///
 /// Says what failed; whatever was opened or mounted is let go again.
 pub fn open<E: Exec>(m: &Machine<E>, f: &Found, secret: &str) -> Result<(), String> {
-    let Some(esp) = &f.esp else {
+    if f.esps.is_empty() {
         return Err(format!(
             "{} has no \"{ESP_NAME}\" partition on its disk",
             f.root
         ));
-    };
+    }
     let dev = if f.encrypted {
         // A mapping left open by an earlier unlock (its /mnt only lazily
         // let go) makes cryptsetup refuse whatever the passphrase (audit
@@ -146,10 +171,80 @@ pub fn open<E: Exec>(m: &Machine<E>, f: &Found, secret: &str) -> Result<(), Stri
     } else {
         f.root.clone()
     };
-    mount_all(m, &dev, esp).map_err(|e| match close(m) {
+    mount_all(m, &dev, f).map_err(|e| match close(m) {
         Ok(()) => e,
         Err(c) => format!("{e}; {c}"),
     })
+}
+
+/// Which of `esps` is the mounted root's own (ADR 0098, audit IC-4): the
+/// one whose PARTUUID it records in [`ESP_RECORD`]. A root installed
+/// before that record existed has none: then only a disk with exactly one
+/// `Simurvan EFI` says which. Anything else (two and no record, a record
+/// naming none of them, a record that is not a partition GUID) is refused:
+/// a repair writes Limine and kernels to the ESP it mounts, and another
+/// install's would be damaged while this one stays broken.
+///
+/// # Errors
+///
+/// Says why no ESP can be told to be this root's.
+fn own_esp<'a>(recorded: Option<&str>, esps: &'a [Esp]) -> Result<&'a Esp, String> {
+    let all = || {
+        esps.iter()
+            .map(|e| e.path.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match recorded {
+        Some(id) => esps
+            .iter()
+            .find(|e| e.partuuid.as_deref() == Some(id))
+            .ok_or_else(|| {
+                format!(
+                    "this system records its EFI partition as PARTUUID {id} ({ESP_RECORD}), and no \"{ESP_NAME}\" partition on its disk ({}) is that one: nothing is mounted at /boot, so no other install's is touched",
+                    all()
+                )
+            }),
+        None => match esps {
+            [one] => Ok(one),
+            _ => Err(format!(
+                "its disk has {} \"{ESP_NAME}\" partitions ({}), one of them another install's, and this system does not record which is its own ({ESP_RECORD}, written by newer installs): nothing is mounted at /boot, so neither is touched",
+                esps.len(),
+                all()
+            )),
+        },
+    }
+}
+
+/// The PARTUUID the mounted root records as its own ESP's, lowercase;
+/// `None` when it records none (an install from before [`ESP_RECORD`]).
+///
+/// # Errors
+///
+/// When the record cannot be read or is not a partition GUID.
+fn recorded_esp<E: Exec>(m: &Machine<E>) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(m.path(&format!("{MNT}{ESP_RECORD}"))) {
+        Ok(s) => {
+            let id = s.trim().to_ascii_lowercase();
+            let guid = id.len() == 36
+                && id.char_indices().all(|(i, c)| {
+                    if matches!(i, 8 | 13 | 18 | 23) {
+                        c == '-'
+                    } else {
+                        c.is_ascii_hexdigit()
+                    }
+                });
+            if guid {
+                Ok(Some(id))
+            } else {
+                Err(format!(
+                    "{ESP_RECORD} does not hold a partition GUID, so its EFI partition cannot be told: nothing is mounted at /boot"
+                ))
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{ESP_RECORD}: {e}")),
+    }
 }
 
 /// What a failed `cryptsetup open` means for the person. Only its answer
@@ -186,7 +281,7 @@ fn close_mapping<E: Exec>(m: &Machine<E>) -> Result<(), String> {
         })
 }
 
-fn mount_all<E: Exec>(m: &Machine<E>, dev: &str, esp: &str) -> Result<(), String> {
+fn mount_all<E: Exec>(m: &Machine<E>, dev: &str, f: &Found) -> Result<(), String> {
     let at = |p: &str| {
         if p == "/" {
             MNT.to_owned()
@@ -203,9 +298,11 @@ fn mount_all<E: Exec>(m: &Machine<E>, dev: &str, esp: &str) -> Result<(), String
             .output("mount", &["-o", &format!("subvol={sub}"), dev, &to])
             .map_err(|e| format!("mount {sub}: {e}"))?;
     }
+    let recorded = recorded_esp(m)?;
+    let esp = own_esp(recorded.as_deref(), &f.esps)?;
     let boot = at("/boot");
     m.exec
-        .output("mount", &[esp, &boot])
+        .output("mount", &[esp.path.as_str(), &boot])
         .map_err(|e| format!("mount the EFI partition: {e}"))?;
     Ok(())
 }
@@ -327,12 +424,104 @@ mod tests {
       {"path":"/dev/sda1","pkname":"/dev/sda","partlabel":"Simurvan","fstype":"ext4","model":null,"size":1000}
     ]}"#;
 
+    /// Two finished installs on one disk (a second free-space install
+    /// beside the first): each root with its own ESP, by PARTUUID.
+    const TWO_ON_ONE_DISK: &str = r#"{"blockdevices":[
+      {"path":"/dev/nvme0n1","pkname":null,"partlabel":null,"partuuid":null,"fstype":null,"model":"Samsung SSD 980","size":512110190592},
+      {"path":"/dev/nvme0n1p5","pkname":"/dev/nvme0n1","partlabel":"Simurvan EFI","partuuid":"11111111-1111-4111-8111-111111111111","fstype":"vfat","model":null,"size":1073741824},
+      {"path":"/dev/nvme0n1p6","pkname":"/dev/nvme0n1","partlabel":"Simurvan","partuuid":"66666666-6666-4666-8666-666666666666","fstype":"btrfs","model":null,"size":107374182400},
+      {"path":"/dev/nvme0n1p7","pkname":"/dev/nvme0n1","partlabel":"Simurvan EFI","partuuid":"77777777-7777-4777-8777-777777777777","fstype":"vfat","model":null,"size":1073741824},
+      {"path":"/dev/nvme0n1p8","pkname":"/dev/nvme0n1","partlabel":"Simurvan","partuuid":"88888888-8888-4888-8888-888888888888","fstype":"btrfs","model":null,"size":107374182400}
+    ]}"#;
+
+    /// The second install's root, opened with `record` (or none) as its
+    /// `/etc/simurvan/esp`: what `open` said and every command it ran.
+    fn open_second(record: Option<&str>) -> (Result<(), String>, Vec<String>) {
+        let t = tempfile::tempdir().expect("temp dir");
+        if let Some(r) = record {
+            let p = t.path().join("mnt/etc/simurvan/esp");
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("etc");
+            std::fs::write(&p, r).expect("record");
+        }
+        let found = parse(TWO_ON_ONE_DISK);
+        assert_eq!(found.len(), 2, "{found:?}");
+        let f = found
+            .into_iter()
+            .find(|f| f.root == "/dev/nvme0n1p8")
+            .expect("the second install");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default().lenient(),
+        };
+        let r = open(&m, &f, "");
+        (r, m.exec.seen())
+    }
+
+    /// Audit IC-4: the second install's repair mounts its own ESP (as its
+    /// root records it), never the first install's, which comes first on
+    /// the disk.
+    #[test]
+    fn a_second_install_on_the_disk_is_paired_with_its_own_efi_partition() {
+        let (r, seen) = open_second(Some("77777777-7777-4777-8777-777777777777\n"));
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            seen.contains(&"mount /dev/nvme0n1p7 /mnt/boot".to_owned()),
+            "{seen:#?}"
+        );
+        assert!(
+            !seen.iter().any(|c| c.contains("/dev/nvme0n1p5")),
+            "{seen:#?}"
+        );
+        // Written in capitals by hand: the same partition.
+        let (r, seen) = open_second(Some(
+            "77777777-7777-4777-8777-777777777777"
+                .to_uppercase()
+                .as_str(),
+        ));
+        assert!(r.is_ok(), "{r:?}");
+        assert!(seen.contains(&"mount /dev/nvme0n1p7 /mnt/boot".to_owned()));
+    }
+
+    /// Audit IC-4: two "Simurvan EFI" partitions and no record of which is
+    /// this root's: the repair refuses, mounts neither and lets the root go.
+    #[test]
+    fn two_efi_partitions_and_no_record_is_refused() {
+        let (r, seen) = open_second(None);
+        assert!(
+            r.as_ref()
+                .is_err_and(|e| e.contains("/dev/nvme0n1p5") && e.contains("/dev/nvme0n1p7")),
+            "{r:?}"
+        );
+        assert!(!seen.iter().any(|c| c.ends_with("/mnt/boot")), "{seen:#?}");
+        assert!(seen.contains(&"umount -R /mnt".to_owned()), "{seen:#?}");
+    }
+
+    /// Audit IC-4: a record that names no ESP on the disk (or is not a
+    /// partition GUID) is refused too; the first ESP is never a guess.
+    #[test]
+    fn a_record_naming_no_efi_partition_on_the_disk_is_refused() {
+        for record in ["99999999-9999-4999-8999-999999999999\n", "not a guid\n", ""] {
+            let (r, seen) = open_second(Some(record));
+            assert!(r.is_err(), "{record:?}: {r:?}");
+            assert!(
+                !seen.iter().any(|c| c.ends_with("/mnt/boot")),
+                "{record:?}: {seen:#?}"
+            );
+        }
+    }
+
     #[test]
     fn finds_an_installed_system_with_its_efi_partition() {
         let f = parse(LSBLK);
         assert_eq!(f.len(), 1, "an ext4 'Simurvan' is not one");
         assert_eq!(f[0].root, "/dev/nvme0n1p6");
-        assert_eq!(f[0].esp.as_deref(), Some("/dev/nvme0n1p5"));
+        assert_eq!(
+            f[0].esps
+                .iter()
+                .map(|e| e.path.as_str())
+                .collect::<Vec<_>>(),
+            ["/dev/nvme0n1p5"]
+        );
         assert!(f[0].encrypted);
         assert!(f[0].disk.starts_with("/dev/nvme0n1") && f[0].disk.contains("Samsung"));
         assert_eq!(parse("not json"), Vec::new());
