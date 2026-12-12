@@ -14,8 +14,9 @@ The Hark GitHub App is installed on the organization. Old URLs
 ## Settings that matter
 
 - **Settings → Actions → General:** Actions allowed; workflow permissions
-  *Read and write* (the ISO E2E job publishes its logs to an `e2e/` branch,
-  release jobs attach the ISO).
+  *Read repository contents*. Every workflow names the permissions it
+  needs, per job where they differ (audit SH-7): only ISO's publish job (on
+  a `v*` tag), Move snapshot's move and Promote's cut can write here.
 - **Personal access tokens:** fine-grained tokens allowed. `PKGS_TOKEN` (a
   secret of `simurlabs/os`) is a fine-grained token with resource owner
   `simurlabs`, only `simurlabs/pkgs`, *Contents: read and write*.

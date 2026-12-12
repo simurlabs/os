@@ -22,10 +22,10 @@
 # PyYAML): no expression is pasted into a step's shell text (audit SH-14);
 # writers that share a concurrency group queue, none cancels another's
 # waiting run (audit SH-15); a checkout leaves no token in .git/config
-# unless its job pushes with git (audit SH-7); every action runs at a
-# commit SHA Dependabot keeps current, and no job installs from a partial
-# sync (audit SH-20); every container runs at an image digest (audit
-# SH-16).
+# unless its job pushes with git, and only the jobs that publish hold a
+# write token (audit SH-7); every action runs at a commit SHA Dependabot
+# keeps current, and no job installs from a partial sync (audit SH-20);
+# every container runs at an image digest (audit SH-16).
 #
 # Needs bash, coreutils, tar with zstd, gpg, curl, python3 (tomllib); no
 # root, no network.
@@ -409,18 +409,13 @@ PY
 # told not to, and every later step (the E2E harness, build scripts, what
 # they download) can read it there and push with it. Only a job that
 # pushes with git keeps it (Move snapshot's move, Promote's cut); the
-# others fetch this public repository without it (audit SH-7). The
-# workflows named in LATER are not held to it yet: ci.yml is another open
-# pull request's, the rest follow with it (audit SH-7, part B).
+# others, in every workflow, fetch this public repository without it
+# (audit SH-7).
 check "a checkout keeps no token unless its job pushes with git (audit SH-7)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
 import sys, yaml
-LATER = {"ci.yml", "aarch64-base.yml", "aarch64-publish.yml", "broadcom-wl.yml",
-         "e2e.yml", "key-expiry.yml", "limine.yml", "packages-aarch64.yml"}
 bad, kept = [], set()
 for f in sys.argv[1:]:
     name = f.rsplit("/", 1)[1]
-    if name in LATER:
-        continue
     w = yaml.safe_load(open(f))
     for jn, j in (w.get("jobs") or {}).items():
         steps = j.get("steps") or []
@@ -515,6 +510,65 @@ for f in sys.argv[1:]:
 bad += [f"{img} is {sorted(v)}" for img, v in seen.items() if len(v) > 1]
 assert not bad, "\n".join(bad)
 assert set(seen) == {"archlinux", "debian"}, sorted(seen)
+PY
+
+
+# A write-scoped token where a build runs lets that build (pacman, makepkg
+# of upstream sources, cargo, mkarchiso, and what each downloads) push to
+# this repository or rewrite its releases. Write is granted per job, to
+# exactly the jobs that write, each with why: ISO's publish job on a v*
+# tag (it builds nothing), Move snapshot's move and Promote's cut (their
+# branches and draft pull requests). Every other job reads at most (audit
+# SH-7).
+check "only the jobs that publish hold a write token; ISO's build reads, its publish job writes on a tag (audit SH-7)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import sys, yaml
+WRITERS = {
+    ("iso.yml", "publish"): {"contents"},
+    ("move-snapshot.yml", "move"): {"contents", "pull-requests"},
+    ("promote.yml", "cut"): {"contents", "pull-requests"},
+}
+def scopes(p):
+    if p is None:
+        return None
+    if isinstance(p, str):
+        return {"*": p}
+    return dict(p)
+bad, writes = [], {}
+for f in sys.argv[1:]:
+    name = f.rsplit("/", 1)[1]
+    w = yaml.safe_load(open(f))
+    top = scopes(w.get("permissions"))
+    if top is None:
+        bad.append(f"{name}: no permissions: (the repository default applies)")
+    for jn, j in (w.get("jobs") or {}).items():
+        p = scopes(j.get("permissions"))
+        p = top if p is None else p
+        wr = {k for k, v in (p or {}).items() if v in ("write", "write-all")}
+        if wr:
+            writes[(name, jn)] = wr
+bad += [f"{k[0]} job {k[1]} writes {sorted(v)}" for k, v in writes.items() if WRITERS.get(k) != v]
+bad += [f"{k[0]} job {k[1]} lacks the write it needs, {sorted(v)}" for k, v in WRITERS.items() if k not in writes]
+w = yaml.safe_load(open([f for f in sys.argv[1:] if f.endswith("/iso.yml")][0]))
+if w.get("permissions") != {}:
+    bad.append(f"iso.yml: workflow permissions {w.get('permissions')!r}, not {{}}")
+jobs = w["jobs"]
+if jobs["build"].get("permissions") != {"contents": "read"}:
+    bad.append(f"iso.yml build: permissions {jobs['build'].get('permissions')!r}")
+pub = jobs.get("publish")
+if pub is None:
+    bad.append("iso.yml: no publish job")
+else:
+    if pub.get("needs") != "build" or pub.get("if") != "startsWith(github.ref, 'refs/tags/v')":
+        bad.append(f"iso.yml publish: needs {pub.get('needs')!r}, if {pub.get('if')!r}")
+    runs = "\n".join(s.get("run") or "" for s in pub["steps"])
+    for word in ("build.sh", "pacman", "makepkg", "cargo", "PKG_SIGNING_KEY"):
+        if word in runs or word in str(pub.get("env", "")) or word in str([s.get("env") for s in pub["steps"]]):
+            bad.append(f"iso.yml publish: runs {word}")
+    if "release-iso.sh publish" not in runs:
+        bad.append("iso.yml publish: does not publish with release-iso.sh")
+if any("release-iso.sh publish" in (s.get("run") or "") for s in jobs["build"]["steps"]):
+    bad.append("iso.yml build: still publishes")
+assert not bad, "\n".join(bad)
 PY
 
 printf 'repo audit: %d passed, %d failed\n' "$PASS" "$FAIL"

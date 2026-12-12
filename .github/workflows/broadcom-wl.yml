@@ -23,6 +23,10 @@ on:
 permissions:
   contents: read
 
+# Every checkout leaves no token in .git/config (persist-credentials:
+# false): no job here pushes with git, and the tests, builds and what
+# they download cannot use it (audit SH-7).
+
 concurrency:
   group: broadcom-wl-${{ github.ref }}
   cancel-in-progress: true
@@ -44,6 +48,8 @@ jobs:
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       # The snapshot's kernels and toolchain (ADR 0012): what machines build wl with.
       - run: bash packaging/use-snapshot.sh
       - run: |
@@ -83,6 +89,8 @@ jobs:
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       # The snapshot's toolchain and its linux's configuration, given to 7.4.
       - run: bash packaging/use-snapshot.sh
       - run: |
