@@ -30,8 +30,59 @@ pub(crate) const STATE: &str = "/var/lib/simurvan/hardware-later.state";
 const TIMER_LINK: &str = "/etc/systemd/system/timers.target.wants/simurvan-hardware-later.timer";
 
 /// The names in pacman's local database under the host's root.
+///
+/// One `doctor` run asks several times (the graphics and Wi-Fi checks and
+/// this one), and each read is one `desc` per package, about a thousand
+/// files. The names are kept from the last read and given again while the
+/// database directory is unchanged: pacman adds and removes a
+/// `<name>-<version>` directory for every install, upgrade and removal,
+/// which changes the directory's modification time. A read made within
+/// [`SETTLED`] of that time is not kept (the time is too coarse to see a
+/// change made right after it), as git does for its index.
 pub(crate) fn installed(host: &Host) -> BTreeSet<String> {
-    let Ok(dirs) = std::fs::read_dir(host.root.join("var/lib/pacman/local")) else {
+    let dir = host.root.join("var/lib/pacman/local");
+    let Ok(changed) = std::fs::metadata(&dir).and_then(|m| m.modified()) else {
+        return BTreeSet::new();
+    };
+    let mut cache = INSTALLED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((at, names)) = cache.get(&dir)
+        && *at == changed
+    {
+        return names.clone();
+    }
+    let names = read_installed(&dir);
+    let settled = std::time::SystemTime::now()
+        .duration_since(changed)
+        .is_ok_and(|age| age >= SETTLED);
+    if settled {
+        cache.insert(dir, (changed, names.clone()));
+    } else {
+        cache.remove(&dir);
+    }
+    names
+}
+
+/// How long after the database's last change its names are kept.
+const SETTLED: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The names [`installed`] read, by database directory (one on a real
+/// machine), with the directory's modification time they were read at.
+type Installed = BTreeMap<std::path::PathBuf, (std::time::SystemTime, BTreeSet<String>)>;
+static INSTALLED: std::sync::Mutex<Installed> = std::sync::Mutex::new(BTreeMap::new());
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread read pacman's database, for the tests.
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Every `%NAME%` of the `desc` files under pacman's local database `dir`.
+fn read_installed(dir: &std::path::Path) -> BTreeSet<String> {
+    #[cfg(test)]
+    READS.with(|r| r.set(r.get() + 1));
+    let Ok(dirs) = std::fs::read_dir(dir) else {
         return BTreeSet::new();
     };
     dirs.flatten()
@@ -646,6 +697,61 @@ mod tests {
             config_path: None,
         };
         (t, h)
+    }
+
+    /// Sets the modification time of pacman's database directory under
+    /// `t` to `ago` before now, as a database last changed then.
+    fn db_changed(t: &tempfile::TempDir, ago: std::time::Duration) -> std::time::SystemTime {
+        let when = std::time::SystemTime::now() - ago;
+        std::fs::File::open(t.path().join("var/lib/pacman/local"))
+            .and_then(|d| d.set_modified(when))
+            .expect("set the database's time");
+        when
+    }
+
+    fn reads() -> usize {
+        READS.with(std::cell::Cell::get)
+    }
+
+    /// One `doctor` run used to read every package's `desc` again for each
+    /// check that asks what is installed (graphics, each Wi-Fi card, this
+    /// check). It reads them once while the database is unchanged, again
+    /// once a package is added or removed, and does not keep a read made
+    /// right after a change.
+    #[test]
+    fn pacman_s_database_is_read_once_while_it_is_unchanged() {
+        let (t, h) = host(
+            Some(r#"{"rows":[]}"#),
+            None,
+            &["mesa", "nvidia-utils"],
+            false,
+        );
+        let hour = std::time::Duration::from_secs(3600);
+        db_changed(&t, hour);
+        let before = reads();
+        let first = installed(&h);
+        assert_eq!(installed(&h), first);
+        assert_eq!(installed(&h), first);
+        let _ = check(&h);
+        assert_eq!(reads() - before, 1, "one read for one run");
+        assert!(first.contains("nvidia-utils"), "{first:?}");
+
+        // A package installed since: the directory changed, read again.
+        let add = t.path().join("var/lib/pacman/local/dkms-1-1");
+        std::fs::create_dir_all(&add).expect("mkdir");
+        std::fs::write(add.join("desc"), "%NAME%\ndkms\n").expect("write");
+        db_changed(&t, hour / 2);
+        let before = reads();
+        assert!(installed(&h).contains("dkms"));
+        assert!(installed(&h).contains("dkms"));
+        assert_eq!(reads() - before, 1);
+
+        // Changed just now: too recent to keep.
+        db_changed(&t, std::time::Duration::ZERO);
+        let before = reads();
+        let _ = installed(&h);
+        let _ = installed(&h);
+        assert_eq!(reads() - before, 2);
     }
 
     /// The check as `simurvan doctor` prints it, one line each.
