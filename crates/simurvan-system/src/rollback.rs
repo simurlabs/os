@@ -1084,6 +1084,47 @@ mod tests {
     }
 
     #[test]
+    fn after_a_rollback_on_limine_every_entry_and_the_removable_path_boot_the_restored_kernel() {
+        // audit SY-10: the slots held the old root's kernels, whose modules
+        // went with it, and the removable path's known-good config named
+        // one of them. Picking "previous" in the menu, or a firmware that
+        // falls back to /EFI/BOOT, started a kernel the restored root has
+        // no modules for.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        on_limine(r, "root=UUID=x rw quiet");
+        let esp = r.join("boot");
+        let mach = m(r, Script::default());
+        assert!(
+            std::fs::write(
+                esp.join(crate::limine::KNOWN_GOOD_PENDING),
+                format!("{}\n", crate::limine::ENTRY_PREVIOUS_A)
+            )
+            .is_ok()
+        );
+        assert_eq!(crate::limine::place_known_good(&mach).ok(), Some(true));
+        let old = std::fs::read_to_string(esp.join("vmlinuz-linux")).unwrap_or_default();
+        rollback_7(r);
+        let restored = std::fs::read_to_string(esp.join("vmlinuz-linux")).unwrap_or_default();
+        assert_ne!(old, restored, "the fixture's rollback changes the kernel");
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert_eq!(
+                std::fs::read_to_string(esp.join(slot).join("vmlinuz-linux")).unwrap_or_default(),
+                restored,
+                "{slot} still boots the kernel the rollback took away"
+            );
+            assert_eq!(crate::limine::slot_ok(&esp, slot), Ok(()), "{slot}");
+        }
+        let known = crate::limine::known_good_slot(&esp);
+        assert!(known.is_some(), "the removable path keeps a config");
+        assert_eq!(
+            std::fs::read_to_string(esp.join(known.unwrap_or_default()).join("vmlinuz-linux"))
+                .unwrap_or_default(),
+            restored
+        );
+    }
+
+    #[test]
     fn failed_snapshot_puts_the_root_back() {
         let t = setup().expect("test fixture");
         let r = t.path();
@@ -1842,6 +1883,7 @@ mod tests {
             );
             let who = std::fs::read_to_string(m.path("/etc/hostname")).unwrap_or_default();
             let (k, _, _) = what_boots(world);
+            every_way_to_boot_has_its_modules(world, when);
             let names = world.names();
             for name in &names {
                 assert!(
@@ -1876,6 +1918,34 @@ mod tests {
                 assert_eq!(names, ["@", "@snapshots"], "{when}");
             }
             who
+        }
+
+        /// On Limine, after recovery: each whole slot ("previous" in the
+        /// menu) and the slot the removable path's known-good config names
+        /// start a kernel the root at `@` has modules for (audit SY-10).
+        fn every_way_to_boot_has_its_modules(world: &World, when: &str) {
+            let esp = world.esp();
+            if !esp.join(crate::limine::CONFIG).is_file() {
+                return;
+            }
+            let root = world.vol("@");
+            for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+                if crate::limine::slot_ok(&esp, slot).is_err() {
+                    continue;
+                }
+                let k = crate::modules::kernel_version(&esp.join(slot).join("vmlinuz-linux"))
+                    .unwrap_or_else(|| format!("unreadable {slot}"));
+                assert!(
+                    root.join("usr/lib/modules").join(&k).is_dir(),
+                    "{when}: {slot} starts {k}, which the root has no modules for"
+                );
+            }
+            if let Some(slot) = crate::limine::known_good_slot(&esp) {
+                assert!(
+                    crate::limine::slot_ok(&esp, slot).is_ok(),
+                    "{when}: the removable path's config names {slot}, which is not whole"
+                );
+            }
         }
 
         /// Recover until done; `cut` kills the first recovery at that

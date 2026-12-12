@@ -1817,11 +1817,13 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
 /// After a rollback put the snapshot's kernel files in `/boot`: the next
 /// boot is that system with its own kernel through the current entry, so
 /// no slot stays the default and no trial, or failed trial, is pending.
+/// Then every other way to boot follows it ([`slots_follow_the_current_kernel`]).
 /// Nothing on a machine that does not boot through Limine.
 ///
 /// # Errors
 ///
-/// Fails when a variable or marker cannot be removed.
+/// Fails when a variable or marker cannot be removed, or a slot or the
+/// known-good config cannot be written.
 pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     if !configured(m) {
         return Ok(());
@@ -1836,7 +1838,55 @@ pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
             std::fs::remove_file(&p).map_err(io_err(&p))?;
         }
     }
-    crate::boot::sync_dir(&esp.join("simurvan"))
+    crate::boot::sync_dir(&esp.join("simurvan"))?;
+    slots_follow_the_current_kernel(m)
+}
+
+/// The slot entry that boots `slot`.
+fn slot_entry(slot: &str) -> &'static str {
+    if slot == SLOT_A {
+        ENTRY_PREVIOUS_A
+    } else {
+        ENTRY_PREVIOUS_B
+    }
+}
+
+/// After a rollback (audit SY-10): the slots hold kernels of the root that
+/// was replaced, and their modules went with it, so "previous" in the menu
+/// and the removable path's [`KNOWN_GOOD_CONFIG`] would start a kernel the
+/// restored root cannot load a module for. Both slots get the current
+/// entry's kernel, the restored root's own. The slot the known-good config
+/// names is filled last: first the other one, then the config is pointed
+/// at it, so the removable path names a whole slot at every moment (ADR
+/// 0059). [`KNOWN_GOOD_PENDING`] then has the boot check write that config
+/// again once this kernel has booted, from the entries as the rollback
+/// leaves them. Filling a slot that already holds these files writes
+/// nothing, so a recovery that runs this again finishes it.
+///
+/// # Errors
+///
+/// Fails when a slot or the known-good config cannot be written or does
+/// not verify.
+fn slots_follow_the_current_kernel<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    let esp = m.path(ESP);
+    let files = current_files(&read_config(m)?)?;
+    let named = known_good_slot(&esp);
+    let (first, last) = if named == Some(SLOT_A) {
+        (SLOT_B, SLOT_A)
+    } else {
+        (SLOT_A, SLOT_B)
+    };
+    fill_slot(&esp, first, &esp, &files)?;
+    slot_ok(&esp, first).map_err(Error::Invalid)?;
+    if named.is_some() {
+        write_known_good(m, first)?;
+        crate::write_atomic(
+            &esp.join(KNOWN_GOOD_PENDING),
+            format!("{}\n", slot_entry(first)).as_bytes(),
+        )?;
+    }
+    fill_slot(&esp, last, &esp, &files)?;
+    slot_ok(&esp, last).map_err(Error::Invalid)
 }
 
 /// The kernel image the armed slot boots, while one is armed: what starts
@@ -2301,6 +2351,23 @@ pub fn place_known_good<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     let slot = slot_of(entry).ok_or_else(|| {
         Error::Invalid(format!("{KNOWN_GOOD_PENDING} names `{entry}`, not a slot"))
     })?;
+    write_known_good(m, slot)?;
+    std::fs::remove_file(&pending).map_err(io_err(&pending))?;
+    crate::boot::sync_dir(&esp.join("simurvan"))?;
+    Ok(true)
+}
+
+/// Write [`KNOWN_GOOD_CONFIG`] with [`CONFIG`]'s entry for `slot` alone,
+/// and read it back.
+///
+/// # Errors
+///
+/// Fails when the slot is not whole, [`CONFIG`] has no entry for it or
+/// names a missing file, or the write does not read back; the config
+/// before stays as it was.
+fn write_known_good<E: Exec>(m: &Machine<E>, slot: &str) -> Result<(), Error> {
+    let esp = m.path(ESP);
+    let entry = slot_entry(slot);
     slot_ok(&esp, slot).map_err(Error::Invalid)?;
     let e = read_config(m)?
         .entry(entry)
@@ -2331,9 +2398,7 @@ pub fn place_known_good<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
             "{KNOWN_GOOD_CONFIG} reads back different from what was written"
         )));
     }
-    std::fs::remove_file(&pending).map_err(io_err(&pending))?;
-    crate::boot::sync_dir(&esp.join("simurvan"))?;
-    Ok(true)
+    Ok(())
 }
 
 /// After the limine package changed: the copy the firmware entry starts gets

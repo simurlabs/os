@@ -109,7 +109,10 @@ entry (no update fallback stays the default), and on Limine the entries'
 command lines follow N's own records. A display fallback (`nomodeset`) or
 a driver's kernel arguments that Simurvan added after N are taken out,
 and the ones N's records want are put back. Parameters you set yourself
-stay as they are.
+stay as they are. On Limine the two "previous" slots and the removable
+path's known-good config get N's kernel too: the kernels they held belong
+to the system you rolled back from, whose modules N does not have
+([ADR 0101](adr/0101-after-a-rollback-every-way-to-boot-starts-the-restored-kernel.md)).
 
 Restart right after the rollback. Until then the system you rolled back
 from is still the one running, while `/boot` already holds N's kernel: a
