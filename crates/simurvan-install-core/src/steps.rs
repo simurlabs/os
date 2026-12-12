@@ -848,16 +848,25 @@ fn unpack<E: Exec>(
                 cancel,
             )
         });
-        let tars = unpack_archives(m, mnt, &dir, ROOT_TAR, BOOT_TAR, ZSTD_LONG);
-        if tars.is_err() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // Each file the copy has done moves the bar. tar runs on this
+        // thread, since the runner and `progress` need not be shareable
+        // with another (`Exec` is not `Sync`), so what the copy reported
+        // is handed on at each line tar prints (one per file it unpacks)
+        // and the rest once tar is done. Audit IC-11: it was all handed on
+        // after tar, and the bar stood still for most of the step.
         let mut sent = 0u64;
-        for (p, size) in &rx {
+        let mut report = |(p, size): (String, u64)| {
             progress(Event::Detail(format!("/{p}")));
             sent += size;
             progress(Event::Progress(sent, all));
+        };
+        let tars = unpack_archives(m, mnt, &dir, ROOT_TAR, BOOT_TAR, ZSTD_LONG, &mut |_| {
+            rx.try_iter().for_each(&mut report);
+        });
+        if tars.is_err() {
+            cancel.store(true, Ordering::Relaxed);
         }
+        rx.iter().for_each(&mut report);
         let copied = copying
             .join()
             .unwrap_or_else(|_| Err("a copying thread stopped".into()));
@@ -1192,7 +1201,9 @@ fn keyring_stop<E: Exec>(m: &Machine<E>, mnt: &str) {
     }
 }
 
-/// The image's two archives: the root, then `/boot` onto the ESP.
+/// The image's two archives: the root, then `/boot` onto the ESP. `line`
+/// gets each line tar prints while it unpacks the root (`-v`: one per
+/// file), as it prints it.
 fn unpack_archives<E: Exec>(
     m: &Machine<E>,
     mnt: &str,
@@ -1200,24 +1211,26 @@ fn unpack_archives<E: Exec>(
     root_tar: &str,
     boot_tar: &str,
     long: &str,
+    line: &mut dyn FnMut(&str),
 ) -> Result<(), Error> {
     let root_cmd = format!(
         "zstd -dc {long} -- \"$1\" | tar -xvpf - --xattrs --xattrs-include='*' --acls --numeric-owner -C \"$2\""
     );
-    run(
-        m,
-        STEPS[6],
-        "bash",
-        &[
-            "-o",
-            "pipefail",
-            "-c",
-            &root_cmd,
-            "simurvan-image",
-            &dir.join(root_tar).to_string_lossy(),
-            mnt,
-        ],
-    )?;
+    m.exec
+        .stream(
+            "bash",
+            &[
+                "-o",
+                "pipefail",
+                "-c",
+                &root_cmd,
+                "simurvan-image",
+                &dir.join(root_tar).to_string_lossy(),
+                mnt,
+            ],
+            line,
+        )
+        .map_err(step_err(STEPS[6]))?;
     unpack_boot(m, mnt, dir, boot_tar, long)
 }
 
@@ -4849,32 +4862,106 @@ mod install_tests {
         );
     }
 
+    /// Audit IC-11: the bar for the files copied from the live system
+    /// moved only once tar had unpacked the whole root archive, so it stood
+    /// still for most of step 6 and then jumped. The copy here is done
+    /// while tar still runs (its file list comes after); the bar has moved
+    /// by the time the next archive starts.
+    #[test]
+    fn the_copy_moves_the_bar_while_tar_still_unpacks() {
+        use std::cell::{Cell, RefCell};
+        use std::rc::Rc;
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        image_medium(t.path(), false, false);
+        let copied = t.path().join("mnt/usr/lib/firmware/a.bin");
+        let events: Rc<RefCell<Vec<Event>>> = Rc::default();
+        let moved_before_boot = Rc::new(Cell::new(None));
+        let (seen_events, moved) = (Rc::clone(&events), Rc::clone(&moved_before_boot));
+        let exec = script()
+            .ok(
+                "gpgv",
+                "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
+            )
+            // The root archive: tar lists its files once the copy beside it
+            // is done, as a long unpack does while it runs.
+            .respond(
+                "bash -o pipefail -c zstd -dc --long=27 -- \"$1\" | tar -xvpf",
+                move |_| {
+                    let done = || std::fs::metadata(&copied).is_ok_and(|m| m.len() == 20000);
+                    for _ in 0..1000 {
+                        if done() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    // The copying thread reports a file just after writing it.
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    "./etc/\n./etc/hostname\n./usr/\n".to_owned()
+                },
+            )
+            .respond(
+                "bash -o pipefail -c zstd -dc --long=27 -- \"$1\" | tar -xvf",
+                move |_| {
+                    let n = seen_events
+                        .borrow()
+                        .iter()
+                        .filter(|e| matches!(e, Event::Progress(..)))
+                        .count();
+                    moved.set(Some(n));
+                    String::new()
+                },
+            );
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec,
+        };
+        let c = confirmed().expect("fixture plan");
+        let r = install(&m, &Env::default(), &c, &mut |e| {
+            events.borrow_mut().push(e)
+        });
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            moved_before_boot.get().is_some_and(|n| n > 0),
+            "progress events before /boot was unpacked: {:?}",
+            moved_before_boot.get()
+        );
+        assert!(
+            events
+                .borrow()
+                .iter()
+                .any(|e| *e == Event::Progress(20000, 20000)),
+            "{:?}",
+            events.borrow()
+        );
+    }
+
     /// An install from the image on the medium; with `view`, the shared
     /// file is only in the live image's own mount. The commands run.
     fn image_install(view: bool) -> Vec<String> {
         image_install_on(view, false)
     }
 
-    /// [`image_install`]; with `layered`, the medium says the live root
-    /// stands on the block image (ADR 0089).
-    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
-    fn image_install_on(view: bool, layered: bool) -> Vec<String> {
-        let t = tempfile::tempdir().expect("temp dir");
-        setup(t.path());
+    /// A medium under `root` that carries the system image, its shared
+    /// file (20000 bytes at `usr/lib/firmware/a.bin`, in the live root, or
+    /// with `view` only in the live image's own mount) and a manifest that
+    /// checks out; with `layered`, the live root stands on the block image
+    /// (ADR 0089). Returns the shared file's bytes.
+    fn image_medium(root: &Path, view: bool, layered: bool) -> Vec<u8> {
         let fw = vec![3u8; 20000];
-        let live_fw = t.path().join(if view {
+        let live_fw = root.join(if view {
             "run/simurvan/install/live-root/usr/lib/firmware/a.bin"
         } else {
             "usr/lib/firmware/a.bin"
         });
-        assert!(std::fs::create_dir_all(live_fw.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::create_dir_all(live_fw.parent().unwrap_or(root)).is_ok());
         assert!(std::fs::write(&live_fw, &fw).is_ok());
         let md = std::fs::metadata(&live_fw);
         let (uid, gid) = md.as_ref().map_or((0, 0), |m| {
             use std::os::unix::fs::MetadataExt;
             (m.uid(), m.gid())
         });
-        let mnt = t.path().join("run/archiso/bootmnt");
+        let mnt = root.join("run/archiso/bootmnt");
         let put = |rel: &str, b: &[u8]| {
             let p = mnt.join(rel);
             assert!(std::fs::create_dir_all(p.parent().unwrap_or(&mnt)).is_ok());
@@ -4903,9 +4990,19 @@ mod install_tests {
         let manifest = crate::medium::write_manifest(&mnt).unwrap_or_default();
         put("simurvan/medium.sha256", manifest.as_bytes());
         put("simurvan/medium.sha256.sig", b"sig");
-        let key = t.path().join("usr/local/share/simurvan/medium/key.gpg");
-        assert!(std::fs::create_dir_all(key.parent().unwrap_or(t.path())).is_ok());
+        let key = root.join("usr/local/share/simurvan/medium/key.gpg");
+        assert!(std::fs::create_dir_all(key.parent().unwrap_or(root)).is_ok());
         assert!(std::fs::write(&key, b"key").is_ok());
+        fw
+    }
+
+    /// [`image_install`]; with `layered`, the medium says the live root
+    /// stands on the block image (ADR 0089).
+    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
+    fn image_install_on(view: bool, layered: bool) -> Vec<String> {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let fw = image_medium(t.path(), view, layered);
         let c = confirmed().expect("fixture plan");
         let mut exec = script().ok(
             "gpgv",
