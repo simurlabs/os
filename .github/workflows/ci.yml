@@ -72,6 +72,9 @@ jobs:
       # ADR 0132 (audit UI-3): Lock and Sleep start hyprlock themselves; Sleep
       # suspends only once it is up; hypridle a user service from the start.
       - run: bash tests/lock_test.sh
+      # ADR 0133 (audit UI-4): the greeter's software verdict and cover pictures
+      # reach a session only checked; its caches emptied after every transaction.
+      - run: bash tests/greeter_trust_test.sh
       - run: bash tests/netcheck_test.sh
       # The live ISO's script= (every try logged, bounded) and the E2E's
       # own serial-log and server helpers.

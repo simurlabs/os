@@ -60,7 +60,9 @@ export SIMURVAN_GREETER_STATE=$run
 # them. Emptied when the GPU changed or the last start drew nothing (a
 # cache is never what stands between the person and a login screen);
 # Mesa's is capped at 64 MiB. Where $LIB cannot be written, the runtime
-# directory as before.
+# directory as before. Root empties them after every package transaction
+# (90-simurvan-greeter-cache.hook, audit UI-4): they never outlive the Qt,
+# Mesa and Simurvan that made them.
 export HOME=$run/home
 export XDG_CACHE_HOME=$LIB/cache
 if ! mkdir -p -- "$XDG_CACHE_HOME" 2>/dev/null || [[ ! -w $XDG_CACHE_HOME ]]; then

@@ -207,7 +207,9 @@ and `shell-watch`):
   within 20 s, Hyprland is stopped, the text login takes tty1, and the
   next start tries once more with the clients drawing in software. When that draws, software is kept for this GPU in
   `/var/lib/simurvan/greeter/software`, and the desktop session uses it
-  too. When the GPU changes, that is forgotten and the GPU is tried again.
+  too (only a small regular file naming this GPU; ADR 0133). When the GPU
+  changes, that is forgotten and the GPU is tried again. The login
+  screen's caches are emptied after every package transaction.
   There is no permanent text-only mode.
 - *The desktop shell.* If its rail and island are not on the screen 30 s
   after the desktop starts, it is restarted once in software, with a
