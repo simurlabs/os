@@ -3,6 +3,7 @@
 use crate::Error;
 use serde::Deserialize;
 use simurvan_system::{Exec, Machine};
+use std::collections::{HashMap, HashSet};
 
 /// The smallest disk Simurvan installs to.
 pub const MIN_SIZE: u64 = 20 << 30;
@@ -359,7 +360,7 @@ struct Lsblk {
     blockdevices: Vec<Dev>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Dev {
     #[serde(default)]
     name: Option<String>,
@@ -444,29 +445,50 @@ pub fn discover<E: Exec>(m: &Machine<E>, boot_disk: Option<&str>) -> Result<Vec<
 }
 
 /// lsblk's flat list (no tree) as a tree: every child under its parent by
-/// PKNAME.
+/// PKNAME, however deep the stack (audit IC-7).
+///
+/// The children are first grouped by their parent's name, then attached
+/// from each top-level device down, so neither the order lsblk prints them
+/// in nor the depth of a stack (partition, LUKS, LVM, ...) can leave one
+/// out. A device that names a parent no line has stays top-level, as lsblk
+/// shows it. A holder listed once per member (a RAID array, a volume group
+/// on two partitions) is attached under each, so each disk sees what is
+/// mounted on it.
 fn tree(devs: Vec<Dev>) -> Vec<Dev> {
-    let (mut tops, mut flat): (Vec<Dev>, Vec<Dev>) = devs
-        .into_iter()
-        .partition(|d| d.pkname.as_deref().is_none_or(str::is_empty));
-    let mut rounds = 0;
-    while let Some(c) = flat.pop() {
-        let parent = c.pkname.clone().unwrap_or_default();
-        if let Some(p) = find_named(&mut tops, &parent) {
-            p.children.push(c);
-        } else if rounds < 64
-            && flat
-                .iter()
-                .any(|f| f.name.as_deref() == Some(parent.as_str()))
-        {
-            // Its parent is itself still to be placed: later.
-            rounds += 1;
-            flat.insert(0, c);
-        } else {
-            tops.push(c);
+    let names: HashSet<String> = devs.iter().filter_map(|d| d.name.clone()).collect();
+    let mut tops = Vec::new();
+    let mut children: HashMap<String, Vec<Dev>> = HashMap::new();
+    for d in devs {
+        match d.pkname.as_deref().filter(|p| !p.is_empty()) {
+            Some(p) if names.contains(p) => children.entry(p.to_owned()).or_default().push(d),
+            _ => tops.push(d),
         }
     }
+    let mut path = Vec::new();
+    for t in &mut tops {
+        attach(t, &children, &mut path);
+    }
     tops
+}
+
+/// [`tree`]'s step: `d`'s children, each with its own below it. `path` is
+/// the chain of names above `d`; a name already on it (a loop, which only
+/// a malformed list can make) is not followed again.
+fn attach(d: &mut Dev, children: &HashMap<String, Vec<Dev>>, path: &mut Vec<String>) {
+    let Some(name) = d.name.clone() else { return };
+    let Some(kids) = children.get(&name) else {
+        return;
+    };
+    if path.contains(&name) {
+        return;
+    }
+    path.push(name);
+    for k in kids {
+        let mut k = k.clone();
+        attach(&mut k, children, path);
+        d.children.push(k);
+    }
+    path.pop();
 }
 
 /// [`discover`] from lsblk's JSON.
@@ -681,18 +703,6 @@ pub fn parse_table(json: &str, disk: &str) -> Result<Table, Error> {
         reclaim,
         reclaim_at,
     })
-}
-
-fn find_named<'a>(devs: &'a mut [Dev], name: &str) -> Option<&'a mut Dev> {
-    for d in devs {
-        if d.name.as_deref() == Some(name) {
-            return Some(d);
-        }
-        if let Some(c) = find_named(&mut d.children, name) {
-            return Some(c);
-        }
-    }
-    None
 }
 
 fn collect<'a>(devs: &'a [Dev], out: &mut Vec<&'a Dev>) {
@@ -1229,6 +1239,51 @@ pub(crate) mod tests {
                 .as_deref()
                 .is_some_and(|r| r.contains("/dev/vda2 is mounted at /mnt")),
             "{d:?}"
+        );
+    }
+
+    /// Audit IC-7: in a flat list, a child whose parent comes later waits
+    /// for it; a cap of 64 waits over *all* devices made the 65th wait a
+    /// top-level device, dropped as no disk, and an LV mounted on the disk
+    /// never refused it. Seventy volumes in a volume group on a LUKS
+    /// container, listed after it: every one stays under the disk, and the
+    /// mounted one refuses it.
+    #[test]
+    fn a_deep_stack_in_a_flat_list_keeps_every_volume_under_its_disk() {
+        let dev = |name: &str, pk: &str, kind: &str, mp: &str| {
+            let mp = if mp.is_empty() {
+                "null".to_owned()
+            } else {
+                format!("\"{mp}\"")
+            };
+            format!(
+                r#"{{"name":"{name}","pkname":"{pk}","path":"/dev/{name}","type":"{kind}","size":1073741824,"model":null,"serial":null,"tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[{mp}]}}"#
+            )
+        };
+        // The disk, its partitions and the container, then the volumes:
+        // each volume's parent is placed only after all of them are seen.
+        let mut devs = vec![
+            r#"{"name":"vda","pkname":null,"path":"/dev/vda","type":"disk","size":512110190592,"model":null,"serial":null,"tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]}"#
+                .to_owned(),
+            dev("vda1", "vda", "part", ""),
+            dev("vda2", "vda", "part", ""),
+            dev("luks", "vda2", "crypt", ""),
+        ];
+        devs.extend((0..70).map(|i| {
+            let mp = if i == 0 { "/home" } else { "" };
+            dev(&format!("vg-lv{i}"), "luks", "lvm", mp)
+        }));
+        let json = format!(r#"{{"blockdevices":[{}]}}"#, devs.join(","));
+        let d = parse(&json, None).unwrap_or_default();
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].parts.len(), 2, "{d:?}");
+        assert_eq!(d[0].held.len(), 71, "the LUKS container and 70 volumes");
+        assert!(
+            d[0].refused
+                .as_deref()
+                .is_some_and(|r| r.contains("/dev/vg-lv0 is mounted at /home")),
+            "{:?}",
+            d[0].refused
         );
     }
 
