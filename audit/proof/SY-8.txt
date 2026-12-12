@@ -50,3 +50,11 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 Before it: an enrolled checksum was found only when its first hex digit was not `0` (a BLAKE2b sum starting with `0`, one in 16, read as none enrolled, so Simurvan would write limine.conf and the next boot would stop at Limine's checksum panic; a BLAKE3 sum in the slot's upper half was missed too), and a fallback blocked for lack of room was silent in the update and left an entry whose image no longer fit the kernel on the menu.
 test update::tests::a_boot_path_that_would_break_the_next_boot_still_stops_the_update ... ok
 test state::tests::no_room_for_the_fallback_says_what_to_do_and_takes_an_unfit_entry_off_the_menu ... ok
+
+ISO E2E step P (tests/e2e/iso-guest.sh), PR CI on 032b6eb, job 150814462349:
+  E2E: FAIL P invalid config: ... Updated. Snapshots 21 (before) and 22 (after). ... exit=0; changed: canary=7-1 snapshots=25(was 23)
+  (S then failed only because P's update had installed canary 7: its check expects canary 6-1.)
+Cause: P removed `timeout:` to make a config that "does not parse"; since this fix a missing
+`timeout:` is Simurvan's own line and is written back, so the update rightly went on.
+P now inserts `default_entry: 2`, which still must be refused before anything changes
+(exit 2, message names `default_entry`), as update::tests::the_boot_side_refuses_before_anything_changes checks.
