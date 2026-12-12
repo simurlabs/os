@@ -987,6 +987,7 @@ pub(crate) mod tests {
             let m = Machine {
                 root: t.path().to_owned(),
                 exec: Script::default().ok("lsblk", json).lenient(),
+                arch: simurvan_system::Arch::X86_64,
             };
             discover(&m, None).unwrap_or_default()
         };
@@ -1011,6 +1012,7 @@ pub(crate) mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default().ok("lsblk", json).lenient(),
+            arch: simurvan_system::Arch::X86_64,
         };
         let d = discover(&m, Some("/dev/sda")).unwrap_or_default();
         assert!(d.iter().any(|d| d.path == "/dev/sda"
@@ -1033,6 +1035,7 @@ pub(crate) mod tests {
             exec: Script::default()
                 .fail("findmnt -n -o SOURCE /run/archiso/bootmnt", "")
                 .ok("lsblk -n -d -o PKNAME /dev/sda1", "sda\n"),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert_eq!(boot_disk(&m).as_deref(), Some("/dev/sda"));
         // Mounted: the mount says which.
@@ -1041,6 +1044,7 @@ pub(crate) mod tests {
             exec: Script::default()
                 .ok("findmnt -n -o SOURCE /run/archiso/bootmnt", "/dev/sr0\n")
                 .ok("lsblk -n -d -o PKNAME /dev/sr0", "\n"),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert_eq!(boot_disk(&m).as_deref(), Some("/dev/sr0"));
         // The ISO as a file on a Ventoy stick: the disk holding the file.
@@ -1057,6 +1061,7 @@ pub(crate) mod tests {
                     "/dev/sdb1\n",
                 )
                 .ok("lsblk -n -d -o PKNAME /dev/sdb1", "sdb\n"),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert_eq!(boot_disk(&m).as_deref(), Some("/dev/sdb"));
         // Neither: no boot disk, nothing guessed.
@@ -1064,6 +1069,7 @@ pub(crate) mod tests {
         let m = Machine {
             root: r.to_path_buf(),
             exec: Script::default().fail("findmnt", ""),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert_eq!(boot_disk(&m), None);
     }
@@ -1107,6 +1113,7 @@ pub(crate) mod tests {
         Machine {
             root: t.to_owned(),
             exec: exec.lenient(),
+            arch: simurvan_system::Arch::X86_64,
         }
     }
 

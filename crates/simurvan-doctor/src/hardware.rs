@@ -695,6 +695,7 @@ mod tests {
             root: t.path().to_owned(),
             path_dirs: Vec::new(),
             config_path: None,
+            arch: simurvan_system::Arch::X86_64,
         };
         (t, h)
     }

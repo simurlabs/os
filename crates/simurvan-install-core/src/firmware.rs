@@ -34,9 +34,10 @@ pub struct Registration {
     pub kept: Vec<(u16, String)>,
 }
 
-fn is_ours(e: &limine::FirmwareEntry) -> bool {
-    let want = format!("\\{}", limine::LIMINE_PRIMARY.replace('/', "\\"));
-    e.path.replace('/', "\\").eq_ignore_ascii_case(&want)
+fn is_ours(arch: simurvan_system::Arch, e: &limine::FirmwareEntry) -> bool {
+    e.path
+        .replace('/', "\\")
+        .eq_ignore_ascii_case(&limine::limine_loader_path(arch))
 }
 
 fn on(e: &limine::FirmwareEntry, partuuid: &str) -> bool {
@@ -123,7 +124,7 @@ pub fn register<E: Exec>(
     let mut removed = Vec::new();
     let mut kept = Vec::new();
     let mut present = false;
-    for e in before.iter().filter(|e| is_ours(e)) {
+    for e in before.iter().filter(|e| is_ours(live.arch, e)) {
         let stale = if on(e, partuuid) {
             if e.in_order {
                 present = true;
@@ -176,7 +177,7 @@ pub fn register<E: Exec>(
             "--part",
             part,
             "--loader",
-            "\\EFI\\simurvan\\BOOTX64.EFI",
+            &limine::limine_loader_path(live.arch),
             "--label",
             "Simurvan",
             "--unicode",
@@ -188,7 +189,7 @@ pub fn register<E: Exec>(
             Some(after)
                 if after
                     .iter()
-                    .any(|e| is_ours(e) && on(e, partuuid) && e.in_order) =>
+                    .any(|e| is_ours(live.arch, e) && on(e, partuuid) && e.in_order) =>
             {
                 Outcome::Created
             }
@@ -271,6 +272,7 @@ pub(crate) mod tests {
         Machine {
             root: root.to_owned(),
             exec: exec.lenient(),
+            arch: simurvan_system::Arch::X86_64,
         }
     }
 

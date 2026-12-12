@@ -467,6 +467,7 @@ pub(crate) mod tests {
         Machine {
             root: r.to_path_buf(),
             exec: s,
+            arch: crate::Arch::X86_64,
         }
     }
 

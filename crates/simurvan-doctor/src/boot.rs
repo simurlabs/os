@@ -36,8 +36,8 @@ fn loader_checks<E: simurvan_system::Exec>(
         Some(true) => {}
         Some(false) => notes.push(format!(
             "no firmware boot entry in BootOrder starts /{}; the firmware falls back to /{}",
-            limine::LIMINE_PRIMARY,
-            limine::LIMINE_REMOVABLE
+            limine::limine_primary(m.arch),
+            limine::limine_removable(m.arch)
         )),
         None => notes.push("the firmware's boot entries cannot be read".to_owned()),
     }
@@ -142,7 +142,7 @@ fn firmware_entry_fix<E: simurvan_system::Exec>(m: &simurvan_system::Machine<E>)
         return "the firmware's boot entries cannot be read here: put the Simurvan entry first in the firmware setup's boot order, then restart".to_owned();
     };
     let order = limine::boot_order(m).unwrap_or_default();
-    match limine::simurvan_entry(&entries) {
+    match limine::simurvan_entry(m.arch, &entries) {
         Some(e) if order.first() == Some(&e.number) => format!(
             "its entry Boot{:04X} (\"{}\") is already first in BootOrder, so this firmware does not use its own boot entries (or that entry does not point at this EFI partition); pick \"{}\" in the firmware's boot menu (the key at power-on, often F8, F11, F12 or Esc), or update the firmware; until then the new kernel waits and the previous one keeps booting",
             e.number, e.description, e.description
@@ -169,7 +169,7 @@ fn firmware_entry_fix<E: simurvan_system::Exec>(m: &simurvan_system::Machine<E>)
                 .unwrap_or_else(|| "the EFI partition".to_owned());
             format!(
                 "the firmware has no entry for /{} any more: make one with sudo efibootmgr --create --disk <the disk of {source}> --part <its partition number> --loader '\\EFI\\simurvan\\BOOTX64.EFI' --label Simurvan --unicode (it goes first in BootOrder), then restart",
-                limine::LIMINE_PRIMARY
+                limine::limine_primary(m.arch)
             )
         }
     }
@@ -445,10 +445,7 @@ fn limine_config(
 }
 
 pub fn check(host: &Host) -> CheckResult {
-    let m = simurvan_system::Machine {
-        root: host.root.clone(),
-        exec: simurvan_system::System,
-    };
+    let m = host.machine();
     if let Err(not_limine) = limine_config(host, &m) {
         return not_limine;
     }
@@ -552,6 +549,7 @@ mod tests {
             root: t.to_owned(),
             path_dirs: vec![],
             config_path: None,
+            arch: simurvan_system::Arch::X86_64,
         }
     }
     fn w(t: &Path, p: &str, b: &[u8]) {
@@ -576,6 +574,7 @@ mod tests {
         let m = simurvan_system::Machine {
             root: t.to_owned(),
             exec: simurvan_system::System,
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(limine::write_config(&m, &limine::standard(&files, "root=UUID=x rw")).is_ok());
         for b in [
@@ -819,6 +818,7 @@ mod tests {
         let fix = firmware_entry_fix(&simurvan_system::Machine {
             root: t.path().to_owned(),
             exec: simurvan_system::System,
+            arch: simurvan_system::Arch::X86_64,
         });
         assert!(fix.contains("firmware setup's boot order"), "{fix}");
     }
@@ -1161,6 +1161,7 @@ mod tests {
         let m = simurvan_system::Machine {
             root: t.path().to_owned(),
             exec: simurvan_system::System,
+            arch: simurvan_system::Arch::X86_64,
         };
         // No /proc/1/root under the test's root: not a chroot.
         assert!(!in_chroot(&m));

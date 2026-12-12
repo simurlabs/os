@@ -24,7 +24,7 @@
 //!   microcode and its initramfs, with a manifest written last
 //!   ([`fill_slot`], [`slot_ok`]).
 
-use crate::{Error, Exec, Machine, io_err};
+use crate::{Arch, Error, Exec, Machine, io_err};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -68,10 +68,35 @@ pub const ONESHOT_LOST: &str = "oneshot=lost";
 /// Present while a new Limine binary waits for a boot through it before it
 /// replaces the removable copy too.
 pub const LIMINE_PENDING: &str = "simurvan/limine-pending";
-/// The package's binary, and the two copies on the EFI partition.
-pub const LIMINE_SHIPPED: &str = "/usr/share/limine/BOOTX64.EFI";
-pub const LIMINE_PRIMARY: &str = "EFI/simurvan/BOOTX64.EFI";
-pub const LIMINE_REMOVABLE: &str = "EFI/BOOT/BOOTX64.EFI";
+/// The limine package's EFI binary for `arch`. The package ships it under
+/// the name UEFI starts from a removable path, and so does every copy of
+/// it on the EFI partition: one name per architecture, from
+/// [`Arch::removable_loader`] (ADR 0130).
+#[must_use]
+pub fn limine_shipped(arch: Arch) -> String {
+    format!("/usr/share/limine/{}", arch.removable_loader())
+}
+
+/// The copy Simurvan's firmware entry starts, on the EFI partition.
+#[must_use]
+pub fn limine_primary(arch: Arch) -> String {
+    format!("EFI/simurvan/{}", arch.removable_loader())
+}
+
+/// The copy on the disk's removable path, which every firmware tries when
+/// no entry of its own starts anything, on the EFI partition.
+#[must_use]
+pub fn limine_removable(arch: Arch) -> String {
+    format!("EFI/BOOT/{}", arch.removable_loader())
+}
+
+/// [`limine_primary`] as a firmware boot entry names it
+/// (`\EFI\simurvan\BOOTX64.EFI`): what efibootmgr's `--loader` is given,
+/// and what tells Simurvan's entry among the firmware's.
+#[must_use]
+pub fn limine_loader_path(arch: Arch) -> String {
+    format!("\\{}", limine_primary(arch).replace('/', "\\"))
+}
 /// Left by a trial that did not reach the boot check, or reached it and
 /// failed the health check: the machine runs the previous kernel (from the
 /// next boot, in the second case); doctor and `simurvan status` report it.
@@ -1620,9 +1645,10 @@ pub fn firmware_entries<E: Exec>(m: &Machine<E>) -> Option<Vec<FirmwareEntry>> {
     Some(out)
 }
 
-/// The firmware entry that starts Simurvan's Limine, if any.
-pub fn simurvan_entry(entries: &[FirmwareEntry]) -> Option<&FirmwareEntry> {
-    let want = format!("\\{}", LIMINE_PRIMARY.replace('/', "\\"));
+/// The firmware entry that starts Simurvan's Limine on a machine of `arch`,
+/// if any.
+pub fn simurvan_entry(arch: Arch, entries: &[FirmwareEntry]) -> Option<&FirmwareEntry> {
+    let want = limine_loader_path(arch);
     entries
         .iter()
         .find(|e| e.path.replace('/', "\\").eq_ignore_ascii_case(&want))
@@ -1714,7 +1740,8 @@ pub fn state<E: Exec>(m: &Machine<E>) -> State {
     State {
         installed: installed_limine_package(m),
         configured: configured(m),
-        registered: firmware_entries(m).map(|es| simurvan_entry(&es).is_some_and(|e| e.in_order)),
+        registered: firmware_entries(m)
+            .map(|es| simurvan_entry(m.arch, &es).is_some_and(|e| e.in_order)),
         running: running_loader(m),
     }
 }
@@ -2436,11 +2463,12 @@ pub fn update_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
         return Ok(false);
     }
     let esp = m.path(ESP);
-    let shipped = m.path(LIMINE_SHIPPED);
-    let primary = esp.join(LIMINE_PRIMARY);
+    let (shipped_name, primary_name) = (limine_shipped(m.arch), limine_primary(m.arch));
+    let shipped = m.path(&shipped_name);
+    let primary = esp.join(&primary_name);
     if !shipped.is_file() {
         return Err(Error::Invalid(format!(
-            "{LIMINE_SHIPPED} is missing (is the limine package installed?)"
+            "{shipped_name} is missing (is the limine package installed?)"
         )));
     }
     if primary.exists() && crate::boot::same_file(&shipped, &primary) {
@@ -2460,7 +2488,7 @@ pub fn update_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     crate::settle_rename(&primary).map_err(io_err(&primary))?;
     if !crate::boot::same_file(&shipped, &primary) {
         return Err(Error::Invalid(format!(
-            "{LIMINE_PRIMARY} reads back different from {LIMINE_SHIPPED}"
+            "{primary_name} reads back different from {shipped_name}"
         )));
     }
     crate::write_atomic(
@@ -2489,10 +2517,10 @@ pub fn restore_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     let mut changed = update_binary(m)?;
     let esp = m.path(ESP);
     let pending = esp.join(LIMINE_PENDING);
-    let removable = esp.join(LIMINE_REMOVABLE);
+    let removable = esp.join(limine_removable(m.arch));
     if pending.exists()
         && removable.is_file()
-        && crate::boot::same_file(&esp.join(LIMINE_PRIMARY), &removable)
+        && crate::boot::same_file(&esp.join(limine_primary(m.arch)), &removable)
     {
         std::fs::remove_file(&pending).map_err(io_err(&pending))?;
         if let Some(d) = pending.parent() {
@@ -2564,8 +2592,9 @@ pub fn promote_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     if !(image.contains("\\efi\\simurvan\\") || via_info) {
         return Ok(false);
     }
-    let primary = esp.join(LIMINE_PRIMARY);
-    let removable = esp.join(LIMINE_REMOVABLE);
+    let (primary_name, removable_name) = (limine_primary(m.arch), limine_removable(m.arch));
+    let primary = esp.join(&primary_name);
+    let removable = esp.join(&removable_name);
     if let Some(d) = removable.parent() {
         std::fs::create_dir_all(d).map_err(io_err(d))?;
     }
@@ -2578,7 +2607,7 @@ pub fn promote_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     crate::settle_rename(&removable).map_err(io_err(&removable))?;
     if !crate::boot::same_file(&primary, &removable) {
         return Err(Error::Invalid(format!(
-            "{LIMINE_REMOVABLE} reads back different from {LIMINE_PRIMARY}"
+            "{removable_name} reads back different from {primary_name}"
         )));
     }
     std::fs::remove_file(&pending).map_err(io_err(&pending))?;
@@ -2633,6 +2662,7 @@ mod tests {
         Machine {
             root: t.to_owned(),
             exec: s,
+            arch: crate::Arch::X86_64,
         }
     }
 
@@ -2709,7 +2739,7 @@ mod tests {
         assert_eq!(state(&mm).registered, Some(true));
         let es = firmware_entries(&mm).unwrap_or_default();
         assert_eq!(es.len(), 2);
-        let ours = simurvan_entry(&es);
+        let ours = simurvan_entry(Arch::X86_64, &es);
         assert_eq!(ours.map(|e| e.number), Some(3));
         assert_eq!(ours.map(|e| e.description.as_str()), Some("Simurvan"));
         assert_eq!(
@@ -4638,8 +4668,8 @@ mod tests {
         // A new Limine waits for promotion, and this boot came through it.
         assert!(std::fs::create_dir_all(esp.join("EFI/BOOT")).is_ok());
         assert!(std::fs::create_dir_all(esp.join("EFI/simurvan")).is_ok());
-        assert!(std::fs::write(esp.join(LIMINE_PRIMARY), "limine-new").is_ok());
-        assert!(std::fs::write(esp.join(LIMINE_REMOVABLE), "limine-old").is_ok());
+        assert!(std::fs::write(esp.join(limine_primary(Arch::X86_64)), "limine-new").is_ok());
+        assert!(std::fs::write(esp.join(limine_removable(Arch::X86_64)), "limine-old").is_ok());
         assert!(std::fs::write(esp.join(LIMINE_PENDING), "pending").is_ok());
         let v = EfiVars::of(&mm);
         assert!(
@@ -4718,6 +4748,7 @@ mod tests {
         let mm = Machine {
             root: t.path().to_owned(),
             exec: s,
+            arch: crate::Arch::X86_64,
         };
         assert!(matches!(arm(&mm), Err(Error::Layout(_))));
     }
@@ -4753,11 +4784,11 @@ mod tests {
         w("boot/EFI/BOOT/BOOTX64.EFI", "limine-12.11.1");
         assert_eq!(update_binary(&mm).ok(), Some(true));
         assert_eq!(
-            std::fs::read_to_string(esp.join(LIMINE_PRIMARY)).unwrap_or_default(),
+            std::fs::read_to_string(esp.join(limine_primary(Arch::X86_64))).unwrap_or_default(),
             "limine-12.11.3"
         );
         assert_eq!(
-            std::fs::read_to_string(esp.join(LIMINE_REMOVABLE)).unwrap_or_default(),
+            std::fs::read_to_string(esp.join(limine_removable(Arch::X86_64))).unwrap_or_default(),
             "limine-12.11.1",
             "the fallback moved too early"
         );
@@ -4774,7 +4805,7 @@ mod tests {
         assert!(std::fs::write(var(t.path(), "LoaderImageIdentifier"), v).is_ok());
         assert_eq!(promote_binary(&mm).ok(), Some(true));
         assert_eq!(
-            std::fs::read_to_string(esp.join(LIMINE_REMOVABLE)).unwrap_or_default(),
+            std::fs::read_to_string(esp.join(limine_removable(Arch::X86_64))).unwrap_or_default(),
             "limine-12.11.3"
         );
         assert!(!esp.join(LIMINE_PENDING).exists());
@@ -4803,11 +4834,11 @@ mod tests {
         assert!(update_binary(&mm).is_err());
         crate::failpoint::disarm_all();
         assert_eq!(
-            std::fs::read_to_string(esp.join(LIMINE_PRIMARY)).unwrap_or_default(),
+            std::fs::read_to_string(esp.join(limine_primary(Arch::X86_64))).unwrap_or_default(),
             "old"
         );
         assert_eq!(
-            std::fs::read_to_string(esp.join(LIMINE_REMOVABLE)).unwrap_or_default(),
+            std::fs::read_to_string(esp.join(limine_removable(Arch::X86_64))).unwrap_or_default(),
             "old"
         );
         assert!(!esp.join(LIMINE_PENDING).exists());
@@ -5043,7 +5074,7 @@ mod tests {
         info("Limine 12.11.3");
         assert_eq!(promote_binary(&mm).ok(), Some(true));
         assert_eq!(
-            std::fs::read_to_string(esp.join(LIMINE_REMOVABLE)).unwrap_or_default(),
+            std::fs::read_to_string(esp.join(limine_removable(Arch::X86_64))).unwrap_or_default(),
             "new"
         );
     }

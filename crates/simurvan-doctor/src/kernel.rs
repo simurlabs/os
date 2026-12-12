@@ -272,10 +272,7 @@ fn not_restarted(
             "sudo simurvan update --add linux, then restart".to_owned(),
         ));
     }
-    let m = simurvan_system::Machine {
-        root: host.root.clone(),
-        exec: simurvan_system::System,
-    };
+    let m = host.machine();
     let names = kernels
         .iter()
         .map(|(r, b)| format!("{r} ({b})"))
@@ -359,6 +356,7 @@ mod tests {
             root: t.path().to_owned(),
             path_dirs: vec![],
             config_path: None,
+            arch: simurvan_system::Arch::X86_64,
         };
         (t, h)
     }

@@ -200,6 +200,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: crate::fake::Script::default(),
+            arch: crate::Arch::X86_64,
         };
         let dir = m.path(RECORD);
         let dir = dir.parent().expect("record has a directory");

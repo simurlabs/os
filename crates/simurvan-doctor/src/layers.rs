@@ -248,6 +248,7 @@ mod tests {
             root: root.to_owned(),
             path_dirs: vec![],
             config_path: Some(root.join("home/u/.config/simurvan/system.toml")),
+            arch: simurvan_system::Arch::X86_64,
         }
     }
 

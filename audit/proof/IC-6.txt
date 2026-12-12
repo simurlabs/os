@@ -1,0 +1,36 @@
+Audit IC-6: x86_64 hard-coded in the install path (BOOTX64.EFI, root type 8304, intel/amd-ucode, arch/x86_64), nothing naming it beside the values.
+Root cause: each architecture-dependent value was a literal where it was used (firmware.rs, steps.rs, medium.rs, limine.rs, migrate.rs, doctor boot.rs); no machine carried its architecture.
+Fix: simurvan_system::arch::Arch, one table (ADR 0130); Machine.arch / Host.arch; every use reads its row. x86_64 row = old values (pinned).
+
+=== BEFORE: the new tests with the table's aarch64 row holding the x86_64 values, i.e. what the code did before the table on every machine (sandbox host is aarch64)
+test arch::tests::a_kernel_image_is_told_by_its_own_architectures_header ... FAILED
+test arch::tests::the_aarch64_row_names_arm64_files_and_no_x86_one ... FAILED
+test arch::tests::the_host_is_the_architecture_this_was_built_for ... ok
+test arch::tests::the_x86_64_row_is_what_simurvan_always_used ... ok
+thread 'arch::tests::a_kernel_image_is_told_by_its_own_architectures_header' (2402) panicked at crates/simurvan-system/src/arch.rs:263:9:
+assertion failed: Arch::Aarch64.is_kernel_image(&image)
+thread 'arch::tests::the_aarch64_row_names_arm64_files_and_no_x86_one' (2403) panicked at crates/simurvan-system/src/arch.rs:229:9:
+assertion `left == right` failed
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 289 filtered out; finished in 0.00s
+test medium::tests::the_root_image_is_under_the_live_systems_own_architecture ... FAILED
+test preflight::tests::only_an_x86_64_machine_passes_the_architecture_check ... ok
+test steps::install_tests::microcode_follows_the_architecture_and_keeps_its_place_on_x86_64 ... FAILED
+test steps::install_tests::an_aarch64_machine_installs_with_aarch64_names_from_the_table ... FAILED
+thread 'medium::tests::the_root_image_is_under_the_live_systems_own_architecture' (2488) panicked at crates/simurvan-install-core/src/medium.rs:1136:9:
+assertion `left == right` failed
+thread 'steps::install_tests::microcode_follows_the_architecture_and_keeps_its_place_on_x86_64' (2491) panicked at crates/simurvan-install-core/src/steps.rs:6878:9:
+thread 'steps::install_tests::an_aarch64_machine_installs_with_aarch64_names_from_the_table' (2490) panicked at crates/simurvan-install-core/src/steps.rs:6813:9:
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 351 filtered out; finished in 0.03s
+
+=== AFTER
+test arch::tests::the_aarch64_row_names_arm64_files_and_no_x86_one ... ok
+test arch::tests::a_kernel_image_is_told_by_its_own_architectures_header ... ok
+test arch::tests::the_host_is_the_architecture_this_was_built_for ... ok
+test arch::tests::the_x86_64_row_is_what_simurvan_always_used ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 289 filtered out; finished in 0.00s
+test medium::tests::the_root_image_is_under_the_live_systems_own_architecture ... ok
+test preflight::tests::only_an_x86_64_machine_passes_the_architecture_check ... ok
+test steps::install_tests::microcode_follows_the_architecture_and_keeps_its_place_on_x86_64 ... ok
+test steps::install_tests::an_aarch64_machine_installs_with_aarch64_names_from_the_table ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 351 filtered out; finished in 0.03s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

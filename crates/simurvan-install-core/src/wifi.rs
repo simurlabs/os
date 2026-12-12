@@ -262,6 +262,7 @@ mod tests {
         Machine {
             root: t.to_owned(),
             exec: s,
+            arch: simurvan_system::Arch::X86_64,
         }
     }
 

@@ -885,6 +885,7 @@ mod tests {
         Machine {
             root: r.to_owned(),
             exec: s,
+            arch: crate::Arch::X86_64,
         }
     }
 
@@ -1621,6 +1622,7 @@ mod tests {
                     let m = Machine {
                         root: old.clone(),
                         exec: Script::default(),
+                        arch: crate::Arch::X86_64,
                     };
                     assert!(
                         crate::limine::write_config(&m, &crate::limine::standard(&files, CMDLINE))
@@ -1755,6 +1757,7 @@ mod tests {
             Machine {
                 root,
                 exec: Sim(world),
+                arch: crate::Arch::X86_64,
             }
         }
 
@@ -1976,6 +1979,7 @@ mod tests {
             let m = Machine {
                 root: world.vol("@"),
                 exec: Sim(&world),
+                arch: crate::Arch::X86_64,
             };
             let (steps, done) = killed_at(None, || run(&m, 7, NOW));
             let done = done.expect("not killed");
@@ -1991,6 +1995,7 @@ mod tests {
                 let m = Machine {
                     root: world.vol("@"),
                     exec: Sim(&world),
+                    arch: crate::Arch::X86_64,
                 };
                 let (seen, done) = killed_at(Some(at), || run(&m, 7, NOW));
                 assert!(done.is_none(), "{boots:?}: not killed at {at}");
@@ -2007,6 +2012,7 @@ mod tests {
                     let m = Machine {
                         root: world.vol("@"),
                         exec: Sim(&world),
+                        arch: crate::Arch::X86_64,
                     };
                     let _ = killed_at(Some(at), || run(&m, 7, NOW));
                     let when = format!("{when}, recovery cut at {cut}");

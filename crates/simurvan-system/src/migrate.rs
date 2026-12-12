@@ -17,22 +17,29 @@
 //! refused while a move waits for its trial boot.
 
 use crate::limine::{self, EfiVars, KernelFiles, Loader};
-use crate::{Error, Exec, Machine, io_err};
+use crate::{Arch, Error, Exec, Machine, io_err};
 use std::path::Path;
 
 /// The move's record on the ESP: `state=trial|done|failed`, the boot that
 /// wrote it, the firmware entry it made and the `BootOrder` before it.
 pub const MARKER: &str = "simurvan/migration";
-/// systemd-boot's removable copy, kept for the way back.
-pub const REMOVABLE_KEPT: &str = "EFI/BOOT/BOOTX64.EFI.systemd-boot";
+/// systemd-boot's removable copy on a machine of `arch`, kept beside the
+/// removable path for the way back.
+#[must_use]
+pub fn removable_kept(arch: Arch) -> String {
+    format!("{}.systemd-boot", limine::limine_removable(arch))
+}
 /// Where a config that lost its trial is set aside.
 pub const CONFIG_FAILED: &str = "limine/limine.conf.failed";
 /// Where the config goes on the way back.
 pub const CONFIG_OFF: &str = "limine/limine.conf.off";
-/// systemd-boot's own files, which the way back needs.
-pub const SYSTEMD_BOOT: &str = "EFI/systemd/systemd-bootx64.efi";
+/// systemd-boot's own binary on a machine of `arch`
+/// ([`Arch::systemd_boot`]), which the way back needs.
+#[must_use]
+pub fn systemd_boot(arch: Arch) -> String {
+    format!("EFI/systemd/{}", arch.systemd_boot())
+}
 const FW_LABEL: &str = "Simurvan";
-const FW_LOADER: &str = "\\EFI\\simurvan\\BOOTX64.EFI";
 
 /// The move's record.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,10 +165,9 @@ fn simurvan_entries(listing: &str) -> Vec<String> {
     })
 }
 
-fn systemd_boot_entries(listing: &str) -> Vec<String> {
+fn systemd_boot_entries(arch: Arch, listing: &str) -> Vec<String> {
     entries_where(listing, |r| {
-        r.starts_with("Linux Boot Manager")
-            || r.to_ascii_lowercase().contains("systemd-bootx64.efi")
+        r.starts_with("Linux Boot Manager") || r.to_ascii_lowercase().contains(arch.systemd_boot())
     })
 }
 
@@ -400,13 +406,14 @@ pub fn to_limine<E: Exec>(m: &Machine<E>) -> Result<Moved, Error> {
         }
     }
     let esp = m.path(limine::ESP);
-    if !esp.join(SYSTEMD_BOOT).is_file() {
+    let systemd_boot = systemd_boot(m.arch);
+    if !esp.join(&systemd_boot).is_file() {
         return Err(Error::Layout(format!(
-            "/boot/{SYSTEMD_BOOT} is missing: the way back to systemd-boot would not work"
+            "/boot/{systemd_boot} is missing: the way back to systemd-boot would not work"
         )));
     }
     let (files, cmdline) = from_systemd_boot(m)?;
-    let shipped = m.path(limine::LIMINE_SHIPPED);
+    let shipped = m.path(&limine::limine_shipped(m.arch));
     let mut need =
         std::fs::metadata(&shipped).map_err(io_err(&shipped))?.len() + limine::ARM_HEADROOM;
     for slot in [limine::SLOT_A, limine::SLOT_B] {
@@ -421,10 +428,11 @@ pub fn to_limine<E: Exec>(m: &Machine<E>) -> Result<Moved, Error> {
     }
     let look = limine::place_wallpaper(m)?;
     crate::fail_point("migrate:binary")?;
-    copy_verified(&shipped, &esp.join(limine::LIMINE_PRIMARY))?;
-    let removable = esp.join(limine::LIMINE_REMOVABLE);
-    if removable.is_file() && !esp.join(REMOVABLE_KEPT).exists() {
-        copy_verified(&removable, &esp.join(REMOVABLE_KEPT))?;
+    copy_verified(&shipped, &esp.join(limine::limine_primary(m.arch)))?;
+    let removable = esp.join(limine::limine_removable(m.arch));
+    let kept = esp.join(removable_kept(m.arch));
+    if removable.is_file() && !kept.exists() {
+        copy_verified(&removable, &kept)?;
     }
 
     // 2. The firmware entry, not first: systemd-boot keeps its place.
@@ -443,7 +451,7 @@ pub fn to_limine<E: Exec>(m: &Machine<E>) -> Result<Moved, Error> {
                 "--part",
                 &part,
                 "--loader",
-                FW_LOADER,
+                &limine::limine_loader_path(m.arch),
                 "--label",
                 FW_LABEL,
                 "--unicode",
@@ -519,8 +527,8 @@ pub fn check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
         EfiVars::of(m).remove(&m.exec, "LoaderEntryOneShot")?;
         crate::fail_point("migrate:removable")?;
         copy_verified(
-            &esp.join(limine::LIMINE_PRIMARY),
-            &esp.join(limine::LIMINE_REMOVABLE),
+            &esp.join(limine::limine_primary(m.arch)),
+            &esp.join(limine::limine_removable(m.arch)),
         )?;
         mk.state = State::Done;
         write_marker(m, &mk)?;
@@ -579,9 +587,10 @@ pub fn back<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
             "the move to Limine was undone already; systemd-boot is in charge".into(),
         ));
     }
-    if !esp.join(SYSTEMD_BOOT).is_file() || crate::fallback::normal_entry(m).is_none() {
+    let systemd_boot = systemd_boot(m.arch);
+    if !esp.join(&systemd_boot).is_file() || crate::fallback::normal_entry(m).is_none() {
         return Err(Error::Layout(format!(
-            "systemd-boot is not complete on /boot ({SYSTEMD_BOOT} and an entry in loader/entries are needed)"
+            "systemd-boot is not complete on /boot ({systemd_boot} and an entry in loader/entries are needed)"
         )));
     }
     if limine::is_armed(m) || crate::journal::read(m)?.is_some_and(|j| !j.phase.is_finished()) {
@@ -592,7 +601,7 @@ pub fn back<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     limine::esp_check(m, 0)?;
     // 1. Firmware: systemd-boot first, Limine's entry gone.
     let listing = m.exec.output("efibootmgr", &[])?;
-    let sd = systemd_boot_entries(&listing);
+    let sd = systemd_boot_entries(m.arch, &listing);
     let mut order: Vec<String> = sd.clone();
     order.extend(
         boot_order(&listing)
@@ -606,11 +615,12 @@ pub fn back<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
             .output("efibootmgr", &["--bootnum", &e, "--delete-bootnum"])?;
     }
     // 2. The removable copy: systemd-boot's again.
-    let kept = esp.join(REMOVABLE_KEPT);
+    let kept = esp.join(removable_kept(m.arch));
+    let removable = esp.join(limine::limine_removable(m.arch));
     if kept.is_file() {
-        copy_verified(&kept, &esp.join(limine::LIMINE_REMOVABLE))?;
+        copy_verified(&kept, &removable)?;
     } else {
-        copy_verified(&esp.join(SYSTEMD_BOOT), &esp.join(limine::LIMINE_REMOVABLE))?;
+        copy_verified(&esp.join(&systemd_boot), &removable)?;
     }
     // 3. Limine's config aside: updates use systemd-boot's fallback again.
     EfiVars::of(m).remove(&m.exec, "LoaderEntryOneShot")?;
@@ -798,6 +808,7 @@ mod tests {
         Machine {
             root: t.to_owned(),
             exec: s,
+            arch: crate::Arch::X86_64,
         }
     }
     const FINDMNT: &str = "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot";
@@ -837,7 +848,7 @@ mod tests {
             Some("SDBOOT")
         );
         assert_eq!(
-            std::fs::read_to_string(e.join(REMOVABLE_KEPT))
+            std::fs::read_to_string(e.join(removable_kept(Arch::X86_64)))
                 .ok()
                 .as_deref(),
             Some("SDBOOT")
@@ -845,7 +856,7 @@ mod tests {
         assert!(e.join("loader/entries/simurvan.conf").is_file());
         // Limine beside it.
         assert_eq!(
-            std::fs::read_to_string(e.join(limine::LIMINE_PRIMARY))
+            std::fs::read_to_string(e.join(limine::limine_primary(crate::Arch::X86_64)))
                 .ok()
                 .as_deref(),
             Some("LIMINE")
@@ -916,7 +927,7 @@ mod tests {
         assert!(to_limine(&mm(t.path(), Script::default())).is_err());
         var(t.path(), "LoaderEntrySelected", "simurvan.conf");
         // No systemd-boot binary: no way back.
-        let _ = std::fs::remove_file(esp(t.path()).join(SYSTEMD_BOOT));
+        let _ = std::fs::remove_file(esp(t.path()).join(systemd_boot(Arch::X86_64)));
         assert!(matches!(
             to_limine(&mm(t.path(), Script::default())),
             Err(Error::Layout(_))
@@ -1186,7 +1197,7 @@ mod tests {
         assert!(still.is_empty(), "left behind by the way back: {still:?}");
         // systemd-boot's own removable copy stays.
         assert_eq!(
-            std::fs::read_to_string(e.join(limine::LIMINE_REMOVABLE))
+            std::fs::read_to_string(e.join(limine::limine_removable(crate::Arch::X86_64)))
                 .ok()
                 .as_deref(),
             Some("SDBOOT")
@@ -1197,7 +1208,7 @@ mod tests {
     fn efibootmgr_listings_are_read_by_number_and_label() {
         assert_eq!(boot_order(LISTING_BOTH), ["0003", "0001", "0000", "0002"]);
         assert_eq!(simurvan_entries(LISTING_BOTH), ["0003"]);
-        assert_eq!(systemd_boot_entries(LISTING_SD), ["0001"]);
+        assert_eq!(systemd_boot_entries(Arch::X86_64, LISTING_SD), ["0001"]);
         assert_eq!(
             simurvan_entries("Boot0004* Simurvan Old\n"),
             Vec::<String>::new()

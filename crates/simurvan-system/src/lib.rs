@@ -23,6 +23,7 @@
 //! Every external program goes through [`Exec`] and every file through the
 //! [`Machine`]'s root, so the whole flow is tested without a real machine.
 
+pub mod arch;
 pub mod boot;
 pub mod display;
 pub mod dkms;
@@ -45,6 +46,7 @@ pub mod update;
 #[cfg(test)]
 pub(crate) mod fake;
 
+pub use arch::Arch;
 pub use exec::{Exec, System};
 
 use std::path::{Path, PathBuf};
@@ -206,6 +208,11 @@ pub(crate) fn fail_point(name: &str) -> Result<(), Error> {
 pub struct Machine<E: Exec> {
     pub root: PathBuf,
     pub exec: E,
+    /// Its processor architecture: the row of [`Arch`]'s table its boot
+    /// files, kernel images and partition types follow (ADR 0130). The real
+    /// machine's is the one this program was built for; a test says which
+    /// machine it plays, so its fixtures never depend on the host it runs on.
+    pub arch: Arch,
 }
 
 impl Machine<System> {
@@ -214,6 +221,7 @@ impl Machine<System> {
         Self {
             root: PathBuf::from("/"),
             exec: System,
+            arch: Arch::HOST,
         }
     }
 }
@@ -474,6 +482,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: fake::Script::default(),
+            arch: crate::Arch::X86_64,
         };
         assert!(!m.is_root());
         let p = t.path().join("proc/self");

@@ -3045,7 +3045,7 @@ mod tests {
     fn a_medium_that_did_not_prove_itself_never_starts_the_install() {
         let t = tempfile::tempdir().expect("temp dir");
         let bad = Verdict::Bad {
-            file: medium::ROOT_IMAGE.into(),
+            file: medium::root_image(simurvan_system::Arch::X86_64),
             detail: "is not as built (its SHA-256 differs)".into(),
         };
         // Bad before Enter: refused, with the file named.
@@ -4457,6 +4457,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Rx(std::cell::RefCell::new(Vec::new())),
+            arch: simurvan_system::Arch::X86_64,
         };
         hand_over_boot_screen(&m);
         assert!(m.exec.0.borrow().is_empty(), "{:?}", m.exec.0.borrow());
@@ -4477,6 +4478,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Rx(std::cell::RefCell::new(Vec::new())),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(render_text(&a, 120, 40).contains("R  repair an installed Simurvan"));
         let _ = a.key(key(KeyCode::Char('r')));
@@ -4607,6 +4609,7 @@ mod tests {
                 fails: "arch-chroot /mnt simurvan rollback --list",
                 stderr: "chroot: failed to run command 'simurvan': No such file or directory",
             },
+            arch: simurvan_system::Arch::X86_64,
         };
         let mut a = rescue_opened(t.path(), &m);
         let _ = a.key(key(KeyCode::Down));
@@ -4631,6 +4634,7 @@ mod tests {
                 fails: "cryptsetup close simurvan-rescue",
                 stderr: "Device simurvan-rescue is still in use.",
             },
+            arch: simurvan_system::Arch::X86_64,
         };
         let mut a = rescue_opened(t.path(), &m);
         let mapper = t.path().join("dev/mapper/simurvan-rescue");
@@ -4785,6 +4789,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Iwd(std::cell::RefCell::new(Vec::new())),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(render_text(&a, 120, 40).contains("W  Wi-Fi"));
         let _ = a.key(key(KeyCode::Char('w')));

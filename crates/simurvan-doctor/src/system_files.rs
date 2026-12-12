@@ -180,6 +180,7 @@ mod tests {
             root: root.to_owned(),
             path_dirs: vec![],
             config_path: None,
+            arch: simurvan_system::Arch::X86_64,
         }
     }
 

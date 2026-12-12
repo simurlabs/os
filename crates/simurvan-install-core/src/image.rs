@@ -332,9 +332,10 @@ impl<E: Exec> Found<'_, E> {
     #[must_use]
     pub fn root_image(&self, m: &Machine<E>) -> PathBuf {
         medium::source(
+            m.arch,
             self.medium.root(),
             &m.path(medium::RAM_COPY),
-            medium::ROOT_IMAGE,
+            &medium::root_image(m.arch),
         )
     }
 }
@@ -397,7 +398,7 @@ pub fn open<E: Exec>(m: &Machine<E>) -> Result<Option<Found<'_, E>>, String> {
     .map_err(|e| format!("{}: {e}", medium::MANIFEST))?;
     let text =
         std::fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", medium::MANIFEST))?;
-    let list = Manifest::parse(&text)?;
+    let list = Manifest::parse(m.arch, &text)?;
     let mut buf = vec![0u8; 1 << 20];
     for name in [ROOT_TAR, BOOT_TAR, SHARED] {
         let rel = format!("{DIR}/{name}");
@@ -948,7 +949,8 @@ mod tests {
         }]);
         put(&mnt, "simurvan/image/shared.list", line.as_bytes());
         put(&mnt, "arch/x86_64/airootfs.sfs", b"sfs");
-        let manifest = medium::write_manifest(&mnt).unwrap_or_default();
+        let manifest =
+            medium::write_manifest(simurvan_system::Arch::X86_64, &mnt).unwrap_or_default();
         if tamper {
             put(&mnt, "simurvan/image/root.tar.zst", b"evil");
         }
@@ -966,6 +968,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default().ok("gpgv", VALID),
+            arch: simurvan_system::Arch::X86_64,
         };
         let f = open(&m);
         assert!(f.as_ref().is_ok_and(|f| {
@@ -981,6 +984,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default().ok("gpgv", VALID),
+            arch: simurvan_system::Arch::X86_64,
         };
         let r = open(&m);
         assert!(
@@ -993,6 +997,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default().fail("gpgv", "BAD signature"),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(open(&m).is_err());
     }
@@ -1004,6 +1009,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(matches!(open(&m), Ok(None)));
         assert!(!present(&m));
@@ -1023,6 +1029,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(matches!(on_medium(&m), OnMedium::NotFound(_)));
         assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
