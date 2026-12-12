@@ -294,7 +294,6 @@ pub fn package_list(base_txt: &str) -> Vec<String> {
     out
 }
 
-/// A package file shipped on the ISO, by name prefix (`simurvan-keyring-`).
 /// Whether the new system at `root` has the package file `file`
 /// (`NAME-VER-REL-ARCH.pkg.tar.*`) installed at exactly that version: its
 /// entry `NAME-VER-REL` in pacman's local database.
@@ -314,6 +313,7 @@ fn installed_build(root: &Path, file: &str) -> bool {
         .is_file()
 }
 
+/// A package file shipped on the ISO, by name prefix (`simurvan-keyring-`).
 fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, Error> {
     let dir = m.path(&env.share.join("pkgs").to_string_lossy());
     let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
@@ -1380,13 +1380,6 @@ fn partitions<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(String, String), E
     }
 }
 
-/// The two partitions a free-space install just made: partition numbers
-/// `esp` and `root` of `disk`, each still carrying its unfinished name
-/// (ADR 0054), or the install stops before formatting anything.
-///
-/// `lsblk -P` prints `KEY="value"` pairs, so a column that is empty or
-/// padded (`-l` pads PATH on disks with ten or more partitions) cannot
-/// shift the others.
 /// The partitions step 1 of a free-space install removes, decided from the
 /// table as it is now, never from the numbers the plan was made with (audit
 /// IC-2): every partition that still carries an unfinished Simurvan name
@@ -1514,9 +1507,6 @@ fn unescape_lsblk(v: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Let go of what an earlier, interrupted run of the installer left in its
-/// own mount point: the gpg-agent pacstrap started for the new keyring, and
-/// the mounts under [`Env::mnt`] (lazily when a process still holds one).
 /// Stops the LVM volumes, RAID arrays and unlocked LUKS containers built on
 /// `disk`, innermost first, as the erase the person confirmed needs (the
 /// *Where* screen named them; a holder shared with another disk was refused
@@ -1681,6 +1671,9 @@ fn keyfile_ssid(ssid: &str) -> String {
     }
 }
 
+/// Let go of what an earlier, interrupted run of the installer left in its
+/// own mount point: the gpg-agent pacstrap started for the new keyring, and
+/// the mounts under [`Env::mnt`] (lazily when a process still holds one).
 /// Run before the disks are read, so the disk of that run is offered again.
 /// Touches nothing outside the installer's mount point.
 pub fn release_previous<E: Exec>(m: &Machine<E>, env: &Env) {
@@ -3107,12 +3100,6 @@ fn install_steps<E: Exec>(
     Ok(())
 }
 
-/// The hardware clock's time scale in the new system (ADR 0062): local
-/// time when Windows is on the machine, since Windows keeps the clock in
-/// local time and a UTC clock would put Windows off by the zone's offset;
-/// UTC otherwise, which needs no change at daylight saving. `/etc/adjtime`
-/// says which, for `hwclock` and for systemd, which keeps the clock in
-/// that scale from then on.
 /// The other systems on the machine for step 7 (ADR 0023, ADR 0062): what
 /// [`limine::other_systems`] found. A search that fails, or an EFI partition
 /// it could not look into, leaves those systems out as before (never a
@@ -3157,6 +3144,12 @@ fn other_systems<E: Exec>(
     }
 }
 
+/// The hardware clock's time scale in the new system (ADR 0062): local
+/// time when Windows is on the machine, since Windows keeps the clock in
+/// local time and a UTC clock would put Windows off by the zone's offset;
+/// UTC otherwise, which needs no change at daylight saving. `/etc/adjtime`
+/// says which, for `hwclock` and for systemd, which keeps the clock in
+/// that scale from then on.
 fn hardware_clock<E: Exec>(
     m: &Machine<E>,
     env: &Env,
@@ -3605,6 +3598,75 @@ mod tests {
         assert!(!showable("bash", "user:$6$salt$hash"));
         assert!(!showable("tar", "   "));
         assert!(showable("tar", "./usr/bin/ls"));
+    }
+
+    /// The `///` block right above `fn name` in `src` (attributes between
+    /// them skipped), as `cargo doc` attaches it: empty when there is none.
+    fn doc_above(src: &str, name: &str) -> String {
+        let lines: Vec<&str> = src.lines().collect();
+        let head = [format!("fn {name}("), format!("fn {name}<")];
+        let Some(at) = lines.iter().position(|l| {
+            let t = l.trim_start();
+            let t = t.strip_prefix("pub ").unwrap_or(t);
+            head.iter().any(|h| t.starts_with(h.as_str()))
+        }) else {
+            return String::new();
+        };
+        let mut doc: Vec<&str> = lines[..at]
+            .iter()
+            .rev()
+            .map(|l| l.trim_start())
+            .skip_while(|l| l.starts_with("#[") || l.starts_with("reason =") || *l == ")]")
+            .take_while(|l| l.starts_with("///"))
+            .collect();
+        doc.reverse();
+        doc.join("\n")
+    }
+
+    /// Audit IC-14: four doc blocks headed the function after the one they
+    /// describe, so `cargo doc` explained the wrong thing on functions that
+    /// decide what is deleted and what is let go of.
+    #[test]
+    fn each_doc_block_heads_the_function_it_describes() {
+        let src = include_str!("steps.rs");
+        for (name, says, never) in [
+            ("iso_pkg", "A package file shipped on the ISO", ""),
+            (
+                "installed_build",
+                "has the package file",
+                "A package file shipped on the ISO",
+            ),
+            (
+                "free_space_leftovers",
+                "The partitions step 1 of a free-space install removes",
+                "The two partitions a free-space install just made",
+            ),
+            (
+                "named_partitions",
+                "The two partitions a free-space install just made",
+                "",
+            ),
+            (
+                "release_previous",
+                "Let go of what an earlier, interrupted run",
+                "",
+            ),
+            (
+                "stop_holders",
+                "Stops the LVM volumes",
+                "Let go of what an earlier, interrupted run",
+            ),
+            ("hardware_clock", "The hardware clock's time scale", ""),
+            (
+                "other_systems",
+                "The other systems on the machine for step 7",
+                "The hardware clock's time scale",
+            ),
+        ] {
+            let doc = doc_above(src, name);
+            assert!(doc.contains(says), "{name}: {doc}");
+            assert!(never.is_empty() || !doc.contains(never), "{name}: {doc}");
+        }
     }
 
     #[test]
