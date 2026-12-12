@@ -30,7 +30,7 @@
 
 use crate::journal::{self, Entry, Phase};
 use crate::{Error, Exec, Machine, boot, fallback, layout, snapper, state};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What the user asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,11 +77,15 @@ pub enum Outcome {
     /// Nothing to upgrade.
     UpToDate,
     /// pacman ran and changed nothing (declined, or failed before changing
-    /// anything); `pacman_code` is its exit code.
+    /// anything); `pacman_code` is its exit code. The pair `pre`/`post` it
+    /// took holds nothing new and is deleted again, so updates with nothing
+    /// to do pile up no snapshots (audit SY-13); a deletion that failed is
+    /// in `warnings`, with the boot default left on the fallback, if it was.
     Unchanged {
         pre: u32,
         post: u32,
         pacman_code: i32,
+        warnings: Vec<String>,
     },
     /// Upgraded and healthy. `reboot` is set when the running kernel's
     /// modules are gone, so a reboot is needed to load modules again.
@@ -113,11 +117,15 @@ pub enum Outcome {
     /// outcome stays only when that cannot help: an update that adds
     /// packages, one with nothing else to update (the record then keeps the
     /// held kernels), or a second try undone for its own `reasons`.
+    /// `warnings`: what the undo could not tidy (the boot default left on
+    /// the fallback, a progress record not written); the system is as it
+    /// was all the same.
     Undone {
         pre: u32,
         post: Option<u32>,
         reasons: Vec<String>,
         held: Vec<crate::dkms::Gap>,
+        warnings: Vec<String>,
     },
 }
 
@@ -151,7 +159,15 @@ pub struct Recovery {
 }
 
 const DESCRIPTION: &str = snapper::UPDATE;
-const LOCK: &str = "/run/lock/simurvan-update.lock";
+/// The directory of the update lock: root's own, which nobody else can
+/// write, so no other user can take the lock first and hold off every
+/// update and rollback. `/run/lock` is world-writable on some systems
+/// (audit SY-22), and `/run/simurvan` itself is not private (the
+/// greeter's directories are in it).
+const LOCK_DIR: &str = "/run/simurvan/lock";
+/// The update lock, held with `flock` for a whole update, recovery,
+/// rollback or boot loader move ([`lock`]).
+const LOCK: &str = "/run/simurvan/lock/update";
 pub(crate) const PACMAN_LOCK: &str = "/var/lib/pacman/db.lck";
 /// Below this much free space on `/` an update is refused: snapshots,
 /// pacman's cache and the undo all need room.
@@ -177,6 +193,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         return Err(Error::NotRoot);
     }
     let _lock = lock(m)?;
+    crate::sweep_stale_temps(m);
     ready(m)?;
     if opts.state_only && !state_differs(m, opts)? {
         return Ok(Outcome::UpToDate);
@@ -286,19 +303,44 @@ fn held_back<E: Exec>(
         Outcome::Updated { .. } => second,
         // Nothing else to update: the held kernels are all there was. The
         // record keeps them, as a kept update would.
-        Outcome::Unchanged { .. } => {
+        Outcome::Unchanged {
+            warnings: second, ..
+        } => {
             if let Err(e) = crate::hardware_rows::record_held(&m.path("/"), &held) {
                 eprintln!("simurvan: {e}");
             }
-            first
+            match first {
+                Outcome::Undone {
+                    pre,
+                    post,
+                    reasons,
+                    held,
+                    mut warnings,
+                } => {
+                    warnings.extend(second);
+                    Outcome::Undone {
+                        pre,
+                        post,
+                        reasons,
+                        held,
+                        warnings,
+                    }
+                }
+                other => other,
+            }
         }
         Outcome::Undone {
-            pre, post, reasons, ..
+            pre,
+            post,
+            reasons,
+            warnings,
+            ..
         } => Outcome::Undone {
             pre,
             post,
             reasons,
             held,
+            warnings,
         },
         other => other,
     })
@@ -571,9 +613,6 @@ fn sync_once<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 /// archive alone (ADR 0019). Shipped by the simurvan package.
 pub const PACMAN_FETCH: &str = "/usr/share/simurvan/bin/pacman-fetch";
 
-/// Download what `pacman -Su` will install, before anything changes. A
-/// system without pacman-fetch (a simurvan older than ADR 0019) skips this
-/// and lets pacman download, as before.
 /// pacman's sync arguments for the transaction: `-Su` for an upgrade,
 /// `-S --needed PKG...` for packages added on the current snapshot.
 fn transaction(opts: &Options) -> Vec<String> {
@@ -650,8 +689,14 @@ pub(crate) fn sync_for<E: Exec>(
     )))
 }
 
+/// Download what `pacman -Su` will install, before anything changes
+/// (ADR 0019). Without [`PACMAN_FETCH`] pacman downloads as it installs,
+/// and a package cache missing a signature stops the transaction half way
+/// instead of here; that is said ([`missing_fetch_warning`]), so a
+/// packaging mistake cannot turn ADR 0019 off without a word (audit SY-21).
 fn download<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
     if !m.path(PACMAN_FETCH).exists() {
+        eprintln!("simurvan: warning: {}", missing_fetch_warning());
         return Ok(());
     }
     let code = m.exec.live(PACMAN_FETCH, &targets(add))?;
@@ -665,6 +710,13 @@ fn download<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
         });
     }
     Ok(())
+}
+
+/// What [`download`] says when [`PACMAN_FETCH`] is not installed.
+fn missing_fetch_warning() -> String {
+    format!(
+        "{PACMAN_FETCH} is missing, so packages are not downloaded before the snapshot (ADR 0019): pacman downloads them itself, and a package cache without a signature stops it after the snapshot. Reinstall it: sudo pacman -S simurvan"
+    )
 }
 
 /// The packages `pacman -Su` will install, each with its downloaded file,
@@ -901,12 +953,20 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
             &mut warnings,
         )
     {
-        disarm(m, &mut Vec::new());
+        disarm(m, &mut warnings);
         finish(m, j, "nothing changed");
+        // After the journal is finished: a cut before this leaves a journal
+        // whose snapshots are all still there to recover with.
+        if let Err(e) = snapper::delete(&m.exec, &[pre, post]) {
+            warnings.push(format!(
+                "snapshots {pre} and {post} hold nothing this update changed and could not be deleted ({e}); delete them with `sudo snapper -c root delete {pre} {post}`"
+            ));
+        }
         return Ok(Outcome::Unchanged {
             pre,
             post,
             pacman_code: code,
+            warnings,
         });
     }
     if verdict.reasons.is_empty() {
@@ -1151,13 +1211,14 @@ fn undo_update<E: Exec>(
     note(m, j, &mut warnings);
     match undo(m, pre, post, desktop, &j.known) {
         Ok(()) => {
-            disarm(m, &mut Vec::new());
+            disarm(m, &mut warnings);
             finish(m, j, &format!("undone: {}", reasons.join("; ")));
             Ok(Outcome::Undone {
                 pre,
                 post,
                 reasons,
                 held,
+                warnings,
             })
         }
         // The journal stays at `undoing` and the fallback (the kernel from
@@ -1182,6 +1243,7 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
         return Err(Error::NotRoot);
     }
     let _lock = lock(m)?;
+    crate::sweep_stale_temps(m);
     // A rollback cut off first: it decides which root this is, and the
     // update journal below is that root's (ADR 0094).
     let rollback = crate::rollback::recover(m)?;
@@ -1457,11 +1519,15 @@ fn check_space<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 }
 
 /// Hold the update lock for as long as the returned file lives.
+///
+/// # Errors
+///
+/// `Busy` when another update holds it, or when [`LOCK_DIR`] is not a
+/// directory of this user's that only it can write (someone else made it,
+/// or made it a link); the message says how to clear it.
 pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<std::fs::File, Error> {
+    private_dir(&m.path(LOCK_DIR))?;
     let path = m.path(LOCK);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(crate::io_err(dir))?;
-    }
     let f = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -1474,6 +1540,46 @@ pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<std::fs::File, Error> {
             Err(Error::Busy("another `simurvan update` is running".into()))
         }
         Err(std::fs::TryLockError::Error(e)) => Err(crate::io_err(&path)(e)),
+    }
+}
+
+/// Make `dir` (mode 0700) when it is missing, and check that it is a real
+/// directory owned by the user this process runs as, which no one else
+/// can write. Inside such a directory no other user can create, replace or
+/// link the lock file, so the file needs no checks of its own.
+fn private_dir(dir: &Path) -> Result<(), Error> {
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).map_err(crate::io_err(parent))?;
+    }
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+            return Err(crate::io_err(dir)(e));
+        }
+        _ => {}
+    }
+    let md = std::fs::symlink_metadata(dir).map_err(crate::io_err(dir))?;
+    let wrong = if md.file_type().is_symlink() {
+        Some("a link".to_owned())
+    } else if !md.is_dir() {
+        Some("not a directory".to_owned())
+    } else if crate::effective_uid() != Some(md.uid()) {
+        Some(format!("owned by user {}", md.uid()))
+    } else if md.mode() & 0o022 != 0 {
+        Some(format!(
+            "writable by others (mode {:o})",
+            md.mode() & 0o7777
+        ))
+    } else {
+        None
+    };
+    match wrong {
+        None => Ok(()),
+        Some(wrong) => Err(Error::Busy(format!(
+            "{} holds the update lock and must be root's own directory, but it is {wrong}: someone else may have made it to hold off updates. Remove it (`sudo rm -r {}`) and run the command again",
+            dir.display(),
+            dir.display()
+        ))),
     }
 }
 
@@ -2696,6 +2802,7 @@ mod tests {
                 post: Some(21),
                 reasons: vec!["pacman exited with code 1".into()],
                 held: Vec::new(),
+                warnings: Vec::new(),
             })
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
@@ -3034,7 +3141,7 @@ mod tests {
         let m = machine(&r, s);
         let got = run(&m, &opts());
         assert!(
-            matches!(&got, Ok(Outcome::Undone { pre: 40, post: Some(41), reasons, held })
+            matches!(&got, Ok(Outcome::Undone { pre: 40, post: Some(41), reasons, held, .. })
                 if reasons.len() == 1
                     && reasons[0].starts_with("the wl module did not build for linux 6.18.0-arch1-1 (DKMS): ")
                     && *held == [wl_gap("6.18.0-arch1-1")]),
@@ -3279,12 +3386,31 @@ mod tests {
     }
 
     #[test]
+    fn an_update_that_changed_nothing_leaves_no_snapshots() {
+        // audit SY-13: every `simurvan update` runs pacman (ADR 0029), so a
+        // machine updated often with nothing new kept two important
+        // snapshots per run, until a kept update pruned them.
+        let t = setup().expect("test fixture");
+        let s = begin(&[], 60)
+            .code(PACMAN, 0)
+            .out(&post(60), "61\n")
+            .out("snapper --no-dbus -c root status 60..61", "")
+            .out("snapper --no-dbus -c root delete 60 61", "");
+        let m = machine(t.path(), s);
+        let got = run(&m, &opts());
+        assert!(matches!(got, Ok(Outcome::Unchanged { .. })), "{got:?}");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(phase(t.path()), "finished");
+    }
+
+    #[test]
     fn declined_upgrade_changes_nothing() {
         let t = setup().expect("test fixture");
         let s = begin(&[], 50)
             .code("env SNAP_PAC_SKIP=y pacman -Su", 1)
             .out(&post(50), "51\n")
-            .out("snapper --no-dbus -c root status 50..51", "");
+            .out("snapper --no-dbus -c root status 50..51", "")
+            .out("snapper --no-dbus -c root delete 50 51", "");
         let m = machine(t.path(), s);
         let o = Options {
             yes: false,
@@ -3295,7 +3421,8 @@ mod tests {
             Some(Outcome::Unchanged {
                 pre: 50,
                 post: 51,
-                pacman_code: 1
+                pacman_code: 1,
+                warnings: Vec::new(),
             })
         );
         assert_eq!(phase(t.path()), "finished");
@@ -3648,6 +3775,46 @@ mod tests {
     }
 
     #[test]
+    fn the_update_lock_is_in_a_directory_only_its_owner_can_write() {
+        // audit SY-22: a lock in a directory others can write (/run/lock is
+        // 1777 on some systems) lets any user take it first and block
+        // every update and rollback.
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+        let t = setup().expect("test fixture");
+        let m = machine(t.path(), Script::default());
+        {
+            let held = lock(&m);
+            assert!(held.is_ok(), "{held:?}");
+            let dir = std::fs::symlink_metadata(t.path().join("run/simurvan/lock"));
+            assert!(
+                dir.as_ref()
+                    .is_ok_and(|d| d.is_dir() && d.mode() & 0o777 == 0o700),
+                "{dir:?}"
+            );
+            assert!(t.path().join("run/simurvan/lock/update").is_file());
+            assert!(matches!(lock(&m), Err(Error::Busy(_))));
+        }
+        let dir = t.path().join("run/simurvan/lock");
+        assert!(std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o1777)).is_ok());
+        let got = lock(&m);
+        assert!(
+            matches!(&got, Err(Error::Busy(e)) if e.contains("run/simurvan/lock") && e.contains("rm -r")),
+            "{got:?}"
+        );
+        assert!(std::fs::remove_dir_all(&dir).is_ok());
+        let elsewhere = t.path().join("elsewhere");
+        assert!(std::fs::create_dir_all(&elsewhere).is_ok());
+        assert!(
+            std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o700)).is_ok()
+        );
+        assert!(std::os::unix::fs::symlink(&elsewhere, &dir).is_ok());
+        assert!(
+            matches!(lock(&m), Err(Error::Busy(_))),
+            "a link is not ours"
+        );
+    }
+
+    #[test]
     fn dry_run_lists_without_root() {
         let t = setup().expect("test fixture");
         let r = t.path();
@@ -3674,6 +3841,43 @@ mod tests {
     }
 
     // Recovery: one test per journal phase a crash can leave behind.
+
+    #[test]
+    fn recovery_sweeps_the_temp_files_a_crash_left() {
+        // audit SY-15: a crash between writing a temp file and renaming it
+        // left `.NAME.simurvan-PID.tmp` on the EFI partition (whose room an
+        // update needs) and in /var/lib/simurvan and /etc (carried into
+        // every snapshot). Only the boot copy's fixed name was ever swept.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let stale = [
+            "boot/limine/.limine.conf.simurvan-4001.tmp",
+            "boot/simurvan/.armed.simurvan-4002.tmp",
+            "boot/simurvan/slot-a/.vmlinuz-linux.simurvan.tmp",
+            "var/lib/simurvan/.update-journal.simurvan-4003.tmp",
+            "var/lib/simurvan/boot/.initramfs-linux.img.simurvan-4004.tmp",
+            "etc/modprobe.d/.simurvan-hardware.conf.simurvan-4005.tmp",
+        ];
+        // A process still running writes this one; the others are not ours.
+        let kept = [
+            "var/lib/simurvan/.hardware-plan.json.simurvan-4242.tmp",
+            "etc/.fstab.tmp",
+            "boot/.simurvan-notes.tmp",
+            "etc/modprobe.d/.x.simurvan-12ab.tmp",
+        ];
+        for f in stale.iter().chain(&kept) {
+            write(r, f, "partial");
+        }
+        assert!(std::fs::create_dir_all(r.join("proc/4242")).is_ok());
+        let m = machine(r, Script::default());
+        assert_eq!(recover(&m).ok().map(|r| r.action), Some(Recovered::Nothing));
+        for f in stale {
+            assert!(!r.join(f).exists(), "{f} left");
+        }
+        for f in kept {
+            assert!(r.join(f).exists(), "{f} removed");
+        }
+    }
 
     #[test]
     fn recover_with_no_journal_or_a_finished_one_does_nothing() {
@@ -4504,6 +4708,40 @@ mod tests {
     }
 
     #[test]
+    fn an_update_that_changed_nothing_says_when_the_fallback_stays_the_default() {
+        // audit SY-13: the "nothing changed" end and the undo dropped the
+        // warning that the boot default could not be taken off the
+        // fallback; the user was not told the machine boots the old kernel
+        // until `simurvan update --recover`.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        with_entry(r);
+        let s = begin(&[], 74)
+            .out(ARM, "")
+            .code(PACMAN, 0)
+            .out(&post(74), "75\n")
+            .out("snapper --no-dbus -c root status 74..75", "")
+            .fail(DISARM, "Failed to write EFI variable")
+            .fail("snapper --no-dbus -c root delete 74 75", "busy");
+        let m = machine(r, s);
+        let got = run(&m, &opts());
+        assert!(matches!(got, Ok(Outcome::Unchanged { .. })), "{got:?}");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        let Ok(Outcome::Unchanged { warnings, .. }) = &got else {
+            return;
+        };
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings[0].contains("still the default") && warnings[0].contains("--recover"),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings[1].contains("snapper -c root delete 74 75"),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
     fn no_fallback_no_update() {
         let t = setup().expect("test fixture");
         let r = t.path();
@@ -4594,5 +4832,49 @@ mod tests {
         let m = machine(&r, Script::default().out(DISARM, ""));
         assert_eq!(recover(&m).ok().map(|r| r.action), Some(Recovered::Nothing));
         assert!(!fallback::is_armed(&m));
+    }
+
+    /// The texts that name pacman-fetch, the systemd-boot fallback entry
+    /// and the Limine slots say what the code does (audit SY-21). ADRs are
+    /// never rewritten: their Status line carries the correction.
+    #[test]
+    fn the_docs_name_what_the_code_uses() {
+        let status = |adr: &str| {
+            adr.lines()
+                .find(|l| l.starts_with("- Status:"))
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let adr19 = status(include_str!(
+            "../../../docs/adr/0019-signature-missing-on-a-package-cache.md"
+        ));
+        assert!(adr19.contains(&format!("`{PACMAN_FETCH}`")), "{adr19}");
+        let adr10 = status(include_str!(
+            "../../../docs/adr/0010-fallback-boot-entry.md"
+        ));
+        let entry = format!("`{}-<hash>.conf`", fallback::ENTRY_PREFIX);
+        assert!(adr10.contains(&entry), "{adr10}");
+        let guide = include_str!("../../../docs/ROLLBACK.md");
+        assert!(
+            !guide.contains("Until phase 1A is done"),
+            "ROLLBACK.md says Limine's slots are only planned"
+        );
+        for slot in [
+            crate::limine::SLOT_A,
+            crate::limine::SLOT_B,
+            crate::limine::ARMED,
+        ] {
+            assert!(guide.contains(&format!("`/{slot}`")), "ROLLBACK.md: {slot}");
+        }
+        assert!(guide.contains(&entry), "ROLLBACK.md: {entry}");
+    }
+
+    #[test]
+    fn a_missing_pacman_fetch_is_said_with_its_way_back() {
+        // audit SY-21: without it ADR 0019 is off; the update says so
+        // instead of skipping the download in silence.
+        let w = missing_fetch_warning();
+        assert!(w.contains(PACMAN_FETCH) && w.contains("ADR 0019"), "{w}");
+        assert!(w.contains("sudo pacman -S simurvan"), "{w}");
     }
 }

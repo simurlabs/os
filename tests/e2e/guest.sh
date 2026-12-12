@@ -171,7 +171,8 @@ CONF
         pass "D deleted initramfs detected, undone, kernel files back in /boot" || fail "D boot undo" "$o"
 
     # E-G. refusals change nothing.
-    exec 9>/run/lock/simurvan-update.lock
+    install -d -m 0700 /run/simurvan/lock
+    exec 9>/run/simurvan/lock/update
     flock 9
     o=$(out_of simurvan update -y 9>&-)
     exec 9>&-

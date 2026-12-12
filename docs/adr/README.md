@@ -18,7 +18,7 @@ Template: copy [0000-template.md](0000-template.md).
 | [0007](0007-iso-installer-uses-archinstall.md) | The ISO installer drives archinstall | accepted; to be superseded by [0022](0022-native-installer.md) (own installer) when ROADMAP phase 1B is done |
 | [0008](0008-rollback-by-subvolume-swap.md) | Undo updates in place; roll back by swapping the root subvolume | accepted |
 | [0009](0009-update-journal.md) | An update journal, recovered at boot | accepted |
-| [0010](0010-fallback-boot-entry.md) | Boot the kernel from before the update while an update runs | accepted; to be superseded by [0021](0021-limine-bootloader.md) (Limine) when ROADMAP phase 1A is done |
+| [0010](0010-fallback-boot-entry.md) | Boot the kernel from before the update while an update runs | accepted; to be superseded by [0021](0021-limine-bootloader.md) (Limine) when ROADMAP phase 1A is done; the entry is `simurvan-fallback-<hash>.conf` (audit SY-21) |
 | [0011](0011-three-repositories.md) | Three repositories: source, packages, the user's config | proposed |
 | [0012](0012-dated-arch-snapshots.md) | Arch from a dated snapshot, per channel | accepted; one date for all channels since [0013](0013-stable-channel-by-promotion.md) |
 | [0013](0013-stable-channel-by-promotion.md) | The stable channel: a lock file, promoted bytes, a time gate | accepted |
@@ -27,7 +27,7 @@ Template: copy [0000-template.md](0000-template.md).
 | [0016](0016-aarch64-packages.md) | aarch64: a signed, dated copy of the install set, hosted on GitHub | accepted (2026-11-29; may be revised by a later ADR) |
 | [0017](0017-aarch64-lock-and-publication.md) | aarch64: a lock file for the copy, and how it is published | accepted (2026-11-29) |
 | [0018](0018-simurvan-on-aarch64.md) | `[simurvan]` on aarch64: build, channels and pacman.conf | accepted (2026-11-29) |
-| [0019](0019-signature-missing-on-a-package-cache.md) | A signature missing on a package cache: fetch it again from the archive | accepted (2026-11-29; the build side in PR #26, the installer and `simurvan update` after it) |
+| [0019](0019-signature-missing-on-a-package-cache.md) | A signature missing on a package cache: fetch it again from the archive | accepted (2026-11-29; the build side in PR #26, the installer and `simurvan update` after it); shipped as `/usr/share/simurvan/bin/pacman-fetch` (audit SY-21) |
 | [0020](0020-second-repository-host.md) | A second host for the simurvan channels: Codeberg | accepted (2026-11-30; Saman created codeberg.org/simurlabs/pkgs and the `CODEBERG_TOKEN` secret) |
 | [0021](0021-limine-bootloader.md) | Limine is Simurvan's boot loader | accepted (2026-11-30, Saman); implementation pending (ROADMAP phase 1A). Until every phase 1A item is ticked, installed systems keep systemd-boot and ADR 0010. |
 | [0022](0022-native-installer.md) | Simurvan's own installer on the ISO | accepted (2026-11-30, Saman); implementation pending (ROADMAP phase 1B). Until every phase 1B item is ticked, the ISO keeps `simurvan-install` with archinstall (ADR 0007). Decision 5's device-mapper sentence superseded by the installer as built (audit IL-08, IC-15): active, unmounted holders on the chosen disk alone are stopped by the erase |

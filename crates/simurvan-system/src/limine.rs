@@ -1930,9 +1930,11 @@ pub fn disarm<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         return Ok(());
     };
     let vars = EfiVars::of(m);
-    // arm makes the slot the default before it writes the marker, so a
-    // marker a power cut on FAT left empty still has its slot in the
-    // default. When neither names a slot, or the config cannot be read,
+    // arm writes the marker first and makes the slot the default only
+    // after it (audit SY-21). A power cut on FAT can leave the marker
+    // empty: if arm got as far as the default, the default names the
+    // slot; if it did not, neither names one, the case below. When neither
+    // names a slot, or the config cannot be read,
     // nothing says whether the kernel changed: the slot stays the default
     // (it boots the kernel from before the update) and the marker stays
     // for the next try (audit SYS-11).
@@ -2091,6 +2093,8 @@ pub enum Check {
 ///
 /// Fails when a variable or marker cannot be changed.
 pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
+    // Every boot, before the EFI partition's room is counted on again.
+    crate::sweep_stale_temps(m);
     judge_trial(m, || crate::update::trial_problems(m))
 }
 

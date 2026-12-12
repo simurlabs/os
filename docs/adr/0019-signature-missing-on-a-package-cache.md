@@ -1,6 +1,6 @@
 # 0019. A signature missing on a package cache: fetch it again from the archive
 
-- Status: accepted (2026-11-29; the build side in PR #26, the installer and `simurvan update` after it)
+- Status: accepted (2026-11-29; the build side in PR #26, the installer and `simurvan update` after it); the script is shipped as `/usr/share/simurvan/bin/pacman-fetch`, not the `/usr/lib/simurvan/pacman-fetch` decision 3, decision 6 and the implementation notes name (audit SY-21)
 - Date: 2026-11-29
 - Amends: [0012](0012-dated-arch-snapshots.md) (package caches)
 

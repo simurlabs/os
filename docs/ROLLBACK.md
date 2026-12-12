@@ -77,14 +77,29 @@ half-finished update. Design: [ADR 0009](adr/0009-update-journal.md).
 
 ### When `/boot` itself is half written
 
-> Planned (ADR 0021, ROADMAP phase 1A): with Limine, the fallback becomes two fixed slots on the ESP chosen through `LoaderEntryDefault`, and the first boot of a new kernel becomes a trial that falls back to the previous kernel by itself. Until phase 1A is done, what follows describes the running system.
+The recovery service needs a machine that boots, so while an update runs
+the boot default is a kernel from before it, never the files pacman is
+rewriting.
 
-The recovery service needs a machine that boots. While an update runs, the
-default systemd-boot entry is `simurvan-fallback-<hash>.conf`: a copy of the kernel,
-microcode and initramfs from before the update, on the EFI partition, with
-the normal entry's options. Power lost while pacman rewrites `/boot`, the
-next boot starts that kernel, recovery undoes the update and makes the
-normal entry the default again. Design:
+With Limine (what the ISO installs, and what `sudo simurvan boot migrate`
+moves an older machine to), the EFI partition holds two fixed slots,
+`/simurvan/slot-a` and `/simurvan/slot-b`, each a whole kernel, microcode
+and initramfs with a manifest written last. Before pacman runs, the update
+fills a slot with the kernel from before it, records it in
+`/simurvan/armed` and makes it the default (`LoaderEntryDefault`). Power
+lost while pacman rewrites `/boot`, the next boot starts that slot,
+recovery undoes the update and clears the default. A new kernel's first
+boot is a trial (`simurvan-trial`, started once through
+`LoaderEntryOneShot`, with `panic=10`): a kernel that does not come up
+resets, and the firmware starts the slot again by itself; one that comes
+up is blessed by `simurvan-boot-check`. Design:
+[ADR 0021](adr/0021-limine-bootloader.md).
+
+A machine installed before Limine and not moved still boots through
+systemd-boot. There the default entry during an update is
+`simurvan-fallback-<hash>.conf`: a copy of the kernel, microcode and
+initramfs from before the update, on the EFI partition, with the normal
+entry's options, used the same way. Design:
 [ADR 0010](adr/0010-fallback-boot-entry.md).
 
 ### Kernel files in `/boot`
