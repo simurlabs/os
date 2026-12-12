@@ -12,70 +12,59 @@ pub fn check(host: &Host) -> CheckResult {
     report(&state::check(&m))
 }
 
+/// Each kind of open fact, in the order it matters: what it is called and
+/// what to do about it.
+const KINDS: [(&str, &str); 4] = [
+    (
+        "not up to date",
+        "sudo simurvan update (it brings them, with a snapshot and undo)",
+    ),
+    (
+        "cannot be brought now",
+        "free the room it names; the next sudo simurvan update then brings it",
+    ),
+    ("waiting for a reboot", "reboot when convenient"),
+    ("not checked", "sudo simurvan doctor checks them"),
+];
+
+/// A fact's kind in [`KINDS`] and the reason it gives; `None` when it
+/// holds or the admin keeps it.
+fn open(status: &Status) -> Option<(usize, &str)> {
+    match status {
+        Status::Differs(why) => Some((0, why)),
+        Status::Blocked(why) => Some((1, why)),
+        Status::Reboot(why) => Some((2, why)),
+        Status::Unchecked(why) => Some((3, why)),
+        Status::Holds | Status::Kept(_) => None,
+    }
+}
+
 fn report(facts: &[state::Report]) -> CheckResult {
-    let line = |f: &state::Report, why: &str| format!("{} ({why})", f.name);
-    let differs: Vec<String> = facts
-        .iter()
-        .filter_map(|f| match &f.status {
-            Status::Differs(why) => Some(line(f, why)),
-            _ => None,
-        })
-        .collect();
-    let reboot: Vec<String> = facts
-        .iter()
-        .filter_map(|f| match &f.status {
-            Status::Reboot(why) => Some(line(f, why)),
-            _ => None,
-        })
-        .collect();
-    let blocked: Vec<String> = facts
-        .iter()
-        .filter_map(|f| match &f.status {
-            Status::Blocked(why) => Some(line(f, why)),
-            _ => None,
-        })
-        .collect();
-    let unchecked: Vec<&str> = facts
-        .iter()
-        .filter(|f| matches!(f.status, Status::Unchecked(_)))
-        .map(|f| f.name)
-        .collect();
+    // Every kind present is said, each fact with its own reason: one kind
+    // never hides another.
+    let mut said = Vec::new();
+    let mut hints = Vec::new();
+    for (k, (what, hint)) in KINDS.iter().enumerate() {
+        let lines: Vec<String> = facts
+            .iter()
+            .filter_map(|f| match open(&f.status) {
+                Some((kind, why)) if kind == k => Some(format!("{} ({why})", f.name)),
+                _ => None,
+            })
+            .collect();
+        if !lines.is_empty() {
+            said.push(format!("{what}: {}", lines.join("; ")));
+            hints.push(*hint);
+        }
+    }
+    if !said.is_empty() {
+        return warn("state", said.join("; also "), hints.join("; "));
+    }
+    let all = facts.len();
     let kept = facts
         .iter()
         .filter(|f| matches!(f.status, Status::Kept(_)))
         .count();
-    if !differs.is_empty() {
-        return warn(
-            "state",
-            format!("not up to date: {}", differs.join("; ")),
-            "sudo simurvan update (it brings them, with a snapshot and undo)",
-        );
-    }
-    if !blocked.is_empty() {
-        return warn(
-            "state",
-            format!("cannot be brought now: {}", blocked.join("; ")),
-            "free the room it names; the next sudo simurvan update then brings it",
-        );
-    }
-    if !reboot.is_empty() {
-        return warn(
-            "state",
-            format!("waiting for a reboot: {}", reboot.join("; ")),
-            "reboot when convenient",
-        );
-    }
-    let all = facts.len();
-    if !unchecked.is_empty() {
-        return warn(
-            "state",
-            format!(
-                "not checked: {} (only root can read the EFI partition)",
-                unchecked.join(", ")
-            ),
-            "sudo simurvan doctor checks them",
-        );
-    }
     if kept == 0 {
         pass("state", format!("all {all} facts hold"))
     } else {
@@ -120,6 +109,59 @@ mod tests {
         assert_eq!(r.status, Check::Warn);
         assert!(r.summary.contains("not checked: cmdline"), "{}", r.summary);
         assert!(r.hint.contains("sudo simurvan doctor"), "{}", r.hint);
+    }
+
+    /// RC-6: the reason the fact itself gives is said, not a fixed one.
+    #[test]
+    fn an_unchecked_fact_says_its_own_reason() {
+        let r = report(&[fact(
+            "cmdline",
+            Status::Unchecked("only root can read /boot".into()),
+        )]);
+        assert_eq!(r.status, Check::Warn);
+        assert!(
+            r.summary
+                .contains("not checked: cmdline (only root can read /boot)"),
+            "{}",
+            r.summary
+        );
+        assert!(!r.summary.contains("EFI partition"), "{}", r.summary);
+    }
+
+    /// RC-6: every kind of open fact is said, each with what to do; one
+    /// kind does not hide another.
+    #[test]
+    fn every_kind_of_open_fact_is_said_together() {
+        let r = report(&[
+            fact("cmdline", Status::Differs("lacks fbcon=nodefer".into())),
+            fact(
+                "fallback",
+                Status::Blocked("no room on the EFI partition".into()),
+            ),
+            fact("modules", Status::Reboot("after the next boot".into())),
+            fact(
+                "limine",
+                Status::Unchecked("only root can read /boot".into()),
+            ),
+            fact("fstrim", Status::Holds),
+        ]);
+        assert_eq!(r.status, Check::Warn);
+        for want in [
+            "not up to date: cmdline (lacks fbcon=nodefer)",
+            "cannot be brought now: fallback (no room on the EFI partition)",
+            "waiting for a reboot: modules (after the next boot)",
+            "not checked: limine (only root can read /boot)",
+        ] {
+            assert!(r.summary.contains(want), "{want}: {}", r.summary);
+        }
+        for want in [
+            "sudo simurvan update",
+            "free the room it names",
+            "reboot when convenient",
+            "sudo simurvan doctor checks them",
+        ] {
+            assert!(r.hint.contains(want), "{want}: {}", r.hint);
+        }
     }
 
     #[test]

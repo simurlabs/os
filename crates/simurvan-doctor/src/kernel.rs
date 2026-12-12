@@ -7,9 +7,10 @@
 //! kernel has not restarted since the update, or started the previous
 //! kernel's slot (a failed trial, the menu). Until it restarts on the
 //! installed kernel it lacks the update's fixes. And a kernel package held
-//! back from updates (`IgnorePkg` in `/etc/pacman.conf`) gets no security
-//! fixes at all. Both are warnings with the one thing to do; neither stops
-//! anything, the machine runs.
+//! back from updates (`IgnorePkg` or `IgnoreGroup` in `[options]` of
+//! `/etc/pacman.conf` or a file it includes) gets no security fixes at
+//! all. Both are warnings with the one thing to do, said together when
+//! both hold; neither stops anything, the machine runs.
 //!
 //! The fallback initramfs and its boot entry are the `fallback` fact of
 //! ADR 0035, said by the `state` check; this check does not repeat it.
@@ -40,31 +41,143 @@ fn installed(host: &Host) -> Vec<(String, String)> {
     v
 }
 
-/// The packages pacman never updates: every `IgnorePkg` line of
-/// `[options]` in `/etc/pacman.conf`.
-fn ignored(host: &Host) -> Vec<String> {
-    let Some(text) = host.read("/etc/pacman.conf") else {
-        return Vec::new();
-    };
-    let mut in_options = false;
-    let mut out = Vec::new();
-    for l in text.lines() {
-        let l = l.split('#').next().unwrap_or_default().trim();
-        if l.starts_with('[') {
-            in_options = l == "[options]";
-            continue;
-        }
-        if !in_options {
-            continue;
-        }
-        match l.split_once('=') {
-            Some((k, v)) if k.trim() == "IgnorePkg" => {
-                out.extend(v.split_whitespace().map(str::to_owned));
-            }
-            _ => {}
+const PACMAN_CONF: &str = "/etc/pacman.conf";
+/// pacman's own limit on nested `Include`s (src/pacman/conf.c).
+const MAX_INCLUDE_DEPTH: usize = 10;
+
+/// The `[options]` directives that hold packages back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Directive {
+    /// `IgnorePkg`: packages by name.
+    IgnorePkg,
+    /// `IgnoreGroup`: every package of a group.
+    IgnoreGroup,
+}
+
+impl Directive {
+    fn name(self) -> &'static str {
+        match self {
+            Self::IgnorePkg => "IgnorePkg",
+            Self::IgnoreGroup => "IgnoreGroup",
         }
     }
+}
+
+/// One pattern of an `IgnorePkg` or `IgnoreGroup` line of `[options]`,
+/// and the file that says it.
+struct Hold {
+    directive: Directive,
+    pattern: String,
+    file: String,
+}
+
+/// What pacman never updates: the `IgnorePkg` and `IgnoreGroup` patterns
+/// of `[options]`, with `/etc/pacman.conf` read as pacman reads it
+/// (pacman.conf(5), src/pacman/conf.c): an `Include` reads its files,
+/// glob patterns expanded in sorted order, where the line stands, and a
+/// section an included file opens goes on after it.
+fn holds(host: &Host) -> Vec<Hold> {
+    let mut out = Vec::new();
+    read_conf(host, PACMAN_CONF, 0, &mut String::new(), &mut out);
     out
+}
+
+fn read_conf(host: &Host, file: &str, depth: usize, section: &mut String, out: &mut Vec<Hold>) {
+    let Some(text) = host.read(file) else {
+        return;
+    };
+    for l in text.lines() {
+        let l = l.split('#').next().unwrap_or_default().trim();
+        if let Some(name) = l.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+            name.clone_into(section);
+            continue;
+        }
+        let Some((key, value)) = l.split_once('=') else {
+            continue;
+        };
+        let directive = match key.trim() {
+            "Include" => {
+                if depth < MAX_INCLUDE_DEPTH {
+                    for f in expand(host, value.trim()) {
+                        read_conf(host, &f, depth + 1, section, out);
+                    }
+                }
+                continue;
+            }
+            "IgnorePkg" => Directive::IgnorePkg,
+            "IgnoreGroup" => Directive::IgnoreGroup,
+            _ => continue,
+        };
+        if section == "options" {
+            out.extend(value.split_whitespace().map(|p| Hold {
+                directive,
+                pattern: p.to_owned(),
+                file: file.to_owned(),
+            }));
+        }
+    }
+}
+
+/// The files an `Include` value names, as glob(3) expands it for pacman:
+/// `*` and `?` in any part of the path, matches in sorted order, a name
+/// starting with a dot only for a part that starts with one.
+fn expand(host: &Host, value: &str) -> Vec<String> {
+    let mut found = vec![String::new()];
+    for part in value.split('/').filter(|p| !p.is_empty()) {
+        let mut next = Vec::new();
+        for dir in &found {
+            if !part.contains(['*', '?']) {
+                next.push(format!("{dir}/{part}"));
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(host.path(if dir.is_empty() { "/" } else { dir }))
+            else {
+                continue;
+            };
+            let mut names: Vec<String> = entries
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| (part.starts_with('.') || !n.starts_with('.')) && pattern(part, n))
+                .collect();
+            names.sort();
+            next.extend(names.into_iter().map(|n| format!("{dir}/{n}")));
+        }
+        found = next;
+    }
+    found
+}
+
+/// The groups of the installed package `name` (`%GROUPS%` of its entry in
+/// pacman's local database).
+fn groups_of(host: &Host, name: &str) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(host.path("/var/lib/pacman/local")) else {
+        return Vec::new();
+    };
+    for e in entries.flatten() {
+        if !e
+            .file_name()
+            .to_string_lossy()
+            .strip_prefix(name)
+            .is_some_and(|r| r.starts_with('-'))
+        {
+            continue;
+        }
+        let Ok(desc) = std::fs::read_to_string(e.path().join("desc")) else {
+            continue;
+        };
+        let field = |key: &str| -> Vec<String> {
+            desc.lines()
+                .skip_while(|l| *l != key)
+                .skip(1)
+                .take_while(|l| !l.is_empty())
+                .map(str::to_owned)
+                .collect()
+        };
+        if field("%NAME%").first().map(String::as_str) == Some(name) {
+            return field("%GROUPS%");
+        }
+    }
+    Vec::new()
 }
 
 /// A pacman pattern (`*` and `?`) against a package name.
@@ -81,70 +194,99 @@ fn pattern(p: &str, name: &str) -> bool {
     go(p.as_bytes(), name.as_bytes())
 }
 
-pub(crate) fn check(host: &Host) -> CheckResult {
-    let Some(running) = host
-        .read("/proc/sys/kernel/osrelease")
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-    else {
-        return pass(ID, "not checked: the running kernel cannot be read here");
-    };
-    let kernels = installed(host);
-    let m = simurvan_system::Machine {
-        root: host.root.clone(),
-        exec: simurvan_system::System,
-    };
-    let names = |ks: &[(String, String)]| {
-        ks.iter()
-            .map(|(r, b)| format!("{r} ({b})"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let held: Vec<String> = {
-        let ign = ignored(host);
-        let mut bases: Vec<&str> = kernels.iter().map(|(_, b)| b.as_str()).collect();
-        if bases.is_empty() {
-            bases.push("linux");
-        }
-        bases.dedup();
-        bases
-            .into_iter()
-            .filter(|b| ign.iter().any(|p| pattern(p, b)))
-            .map(str::to_owned)
-            .collect()
-    };
-    if !held.is_empty() {
-        return warn(
-            ID,
-            format!(
-                "{} is held back from updates (IgnorePkg in /etc/pacman.conf): it gets no security fixes",
-                held.join(", ")
-            ),
-            format!(
-                "remove {} from IgnorePkg in /etc/pacman.conf, then sudo simurvan update (a snapshot pair keeps the way back)",
-                held.join(", ")
-            ),
-        );
+/// The installed kernels held back from updates, as one finding with its
+/// fix: `None` when none is.
+fn held(host: &Host, kernels: &[(String, String)]) -> Option<(String, String)> {
+    let holds = holds(host);
+    let mut bases: Vec<&str> = kernels.iter().map(|(_, b)| b.as_str()).collect();
+    if bases.is_empty() {
+        bases.push("linux");
     }
-    if kernels.iter().any(|(r, _)| *r == running) {
-        return pass(ID, format!("running the installed kernel {running}"));
+    bases.dedup();
+    let mut names = Vec::new();
+    let mut wheres = Vec::new();
+    let mut fixes = Vec::new();
+    for base in bases {
+        let groups = groups_of(host, base);
+        let by: Vec<&Hold> = holds
+            .iter()
+            .filter(|h| match h.directive {
+                Directive::IgnorePkg => pattern(&h.pattern, base),
+                Directive::IgnoreGroup => groups.iter().any(|g| pattern(&h.pattern, g)),
+            })
+            .collect();
+        if by.is_empty() {
+            continue;
+        }
+        names.push(base.to_owned());
+        for h in by {
+            let d = h.directive.name();
+            let (what, said) = match h.directive {
+                Directive::IgnorePkg => (base, format!("{d} in {}", h.file)),
+                Directive::IgnoreGroup => (
+                    h.pattern.as_str(),
+                    format!("{d} {} in {}", h.pattern, h.file),
+                ),
+            };
+            let fix = format!("remove {what} from {d} in {}", h.file);
+            if !wheres.contains(&said) {
+                wheres.push(said);
+            }
+            if !fixes.contains(&fix) {
+                fixes.push(fix);
+            }
+        }
+    }
+    if names.is_empty() {
+        return None;
+    }
+    Some((
+        format!(
+            "{} is held back from updates ({}): it gets no security fixes",
+            names.join(", "),
+            wheres.join(", ")
+        ),
+        format!(
+            "{}, then sudo simurvan update (a snapshot pair keeps the way back)",
+            fixes.join(", ")
+        ),
+    ))
+}
+
+/// The running kernel against the installed ones, as one finding with
+/// what to do: `None` when the running kernel is an installed one.
+fn not_restarted(
+    host: &Host,
+    running: &str,
+    kernels: &[(String, String)],
+) -> Option<(String, String)> {
+    if kernels.iter().any(|(r, _)| r == running) {
+        return None;
     }
     if kernels.is_empty() {
-        return warn(
-            ID,
+        return Some((
             format!(
                 "running {running}, but no installed kernel is found in {}",
                 modules::MODULES
             ),
-            "sudo simurvan update --add linux, then restart",
-        );
+            "sudo simurvan update --add linux, then restart".to_owned(),
+        ));
     }
+    let m = simurvan_system::Machine {
+        root: host.root.clone(),
+        exec: simurvan_system::System,
+    };
+    let names = kernels
+        .iter()
+        .map(|(r, b)| format!("{r} ({b})"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let esp = m.path(limine::ESP);
-    let what = if modules::is_kept(&m, &running) {
+    let what = if modules::is_kept(&m, running) {
         format!(
             "running {running}, the kernel from before the last update (its modules kept aside)"
         )
-    } else if m.path(modules::MODULES).join(&running).is_dir() {
+    } else if m.path(modules::MODULES).join(running).is_dir() {
         format!("running {running}, which is not an installed kernel")
     } else {
         format!("running {running}, whose modules are gone: devices plugged in now may not work")
@@ -174,7 +316,32 @@ pub(crate) fn check(host: &Host) -> CheckResult {
     } else {
         "restart to use the installed kernel and the update's fixes".to_owned()
     };
-    warn(ID, format!("{what}; installed: {}", names(&kernels)), hint)
+    Some((format!("{what}; installed: {names}"), hint))
+}
+
+pub(crate) fn check(host: &Host) -> CheckResult {
+    let Some(running) = host
+        .read("/proc/sys/kernel/osrelease")
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+    else {
+        return pass(ID, "not checked: the running kernel cannot be read here");
+    };
+    let kernels = installed(host);
+    // Both are said when both hold: a held kernel does not hide a restart
+    // the machine still owes.
+    let found: Vec<(String, String)> = [
+        held(host, &kernels),
+        not_restarted(host, &running, &kernels),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if found.is_empty() {
+        return pass(ID, format!("running the installed kernel {running}"));
+    }
+    let (said, todo): (Vec<String>, Vec<String>) = found.into_iter().unzip();
+    warn(ID, said.join("; "), todo.join("; "))
 }
 
 #[cfg(test)]
@@ -333,6 +500,85 @@ mod tests {
             "[options]\nIgnorePkg = foo\n[core]\nIgnorePkg = linux\n",
         );
         assert_eq!(check(&h).status, Status::Pass);
+    }
+
+    /// RC-9: pacman reads `Include`d files where the line stands
+    /// (pacman.conf(5)), globs included, so a kernel held in one is held.
+    #[test]
+    fn a_kernel_held_in_an_included_file_is_a_warning() {
+        let (_t, h) = host();
+        put(&h, "proc/sys/kernel/osrelease", "6.17.9-arch1-1\n");
+        put(&h, "usr/lib/modules/6.17.9-arch1-1/pkgbase", "linux\n");
+        put(
+            &h,
+            "etc/pacman.conf",
+            "[options]\nInclude = /etc/pacman.d/*.conf\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n",
+        );
+        put(
+            &h,
+            "etc/pacman.d/hold.conf",
+            "# held for now\nIgnorePkg = linux\n",
+        );
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(
+            r.summary.starts_with("linux is held back from updates"),
+            "{r}"
+        );
+        // An included file that opens a section moves what follows there,
+        // as pacman's parser does: that IgnorePkg is not an option.
+        put(
+            &h,
+            "etc/pacman.d/hold.conf",
+            "[custom]\nServer = file:///x\nIgnorePkg = linux\n",
+        );
+        assert_eq!(check(&h).status, Status::Pass, "{}", check(&h));
+    }
+
+    /// RC-9: `IgnoreGroup` holds every package of the group.
+    #[test]
+    fn a_kernel_held_by_its_group_is_a_warning() {
+        let (_t, h) = host();
+        put(&h, "proc/sys/kernel/osrelease", "6.17.9-arch1-1\n");
+        put(&h, "usr/lib/modules/6.17.9-arch1-1/pkgbase", "linux\n");
+        put(
+            &h,
+            "var/lib/pacman/local/linux-6.17.9.arch1-1/desc",
+            "%NAME%\nlinux\n\n%VERSION%\n6.17.9.arch1-1\n\n%GROUPS%\nkernels\n\n",
+        );
+        put(&h, "etc/pacman.conf", "[options]\nIgnoreGroup = kernels\n");
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(
+            r.summary.starts_with("linux is held back from updates"),
+            "{r}"
+        );
+        assert!(r.summary.contains("IgnoreGroup"), "{r}");
+        put(&h, "etc/pacman.conf", "[options]\nIgnoreGroup = other\n");
+        assert_eq!(check(&h).status, Status::Pass, "{}", check(&h));
+    }
+
+    /// RC-9: a held kernel and a restart not done yet are both said.
+    #[test]
+    fn a_held_kernel_does_not_hide_the_restart() {
+        let (_t, h) = host();
+        put(&h, "proc/sys/kernel/osrelease", "6.17.8-arch1-1\n");
+        put(&h, "usr/lib/modules/6.17.9-arch1-1/pkgbase", "linux\n");
+        put(&h, "usr/lib/modules/6.17.8-arch1-1/.simurvan-kept", "");
+        put(&h, "etc/pacman.conf", "[options]\nIgnorePkg = linux\n");
+        let r = check(&h);
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(r.summary.contains("held back from updates"), "{r}");
+        assert!(
+            r.summary
+                .contains("running 6.17.8-arch1-1, the kernel from before the last update"),
+            "{r}"
+        );
+        assert!(r.hint.contains("remove linux from IgnorePkg"), "{r}");
+        assert!(
+            r.hint.contains("restart to use the installed kernel"),
+            "{r}"
+        );
     }
 
     #[test]
