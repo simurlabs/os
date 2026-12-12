@@ -1,0 +1,13 @@
+Audit SH-10: install.sh on an existing Arch left the system newer than its snapshot-pinned repositories; Simurvan's patched packages never installed.
+Root cause: main() ran packages (pacman -S from live mirrors) first and repo (pacman-repo.sh) last; simurvan-snapshot and the archive switch arrived after everything was installed; nothing moved packages to the snapshot (-uu).
+Fix: order pre-snapshot, repo, snapshot (new: build+install simurvan-snapshot, pacman-repo.sh, pacman -Syy, pacman-fetch.sh -uu, pacman -Suu), packages, snapper-config, simurvan, post-snapshot. Step ids unchanged, so an old install resumes with only 'snapshot'.
+
+=== BEFORE: bash tests/installer_test.sh with installer/install.sh of main 6370336
+FAIL: SH-L3: it lists every step (want 0, got 1)
+FAIL: SH-10: repo and snapshot run before the packages (want 0, got 1)
+FAIL: SH-10: the snapshot step builds simurvan-snapshot, re-points the repositories, then syncs, fetches and moves every package (-uu) (want 0, got 1)
+FAIL: SH-10: ... and gets the snapshot step, and only it (want 0, got 1)
+88 passed, 4 failed
+
+=== AFTER
+92 passed, 0 failed

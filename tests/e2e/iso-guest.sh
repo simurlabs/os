@@ -194,9 +194,10 @@ installer_dry_run() {
     o=$(out_of runuser -u saman -- env HOME=/home/saman NO_COLOR=1 bash "$d/installer/install.sh" --dry-run)
     after=$(install_state)
     printf '%s\n' "$o" >>"$STATE/log"
+    # Seven steps since audit SH-10 added `snapshot` (was 6).
     steps=$(grep -c '^==> would run: ' <<<"$o")
     if grep -q 'exit=0' <<<"$o" && grep -q 'all preflight checks passed' <<<"$o" &&
-        ! grep -q '^FAIL' <<<"$o" && ((steps == 6)); then
+        ! grep -q '^FAIL' <<<"$o" && ((steps == 7)); then
         pass "install.sh --dry-run as saman: every preflight check passed, $steps steps listed"
     else
         fail "install.sh --dry-run" "$o"
