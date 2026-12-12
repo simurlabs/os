@@ -4,8 +4,9 @@
 //!   apps drawing in software on a GPU that needs it (`VMware`'s vmwgfx);
 //! - the login screen's watchdog (`/var/lib/simurvan/greeter`): a start
 //!   that drew nothing, and software rendering kept for a GPU;
-//! - the shell's watchdog (`~/.local/state/simurvan/shell-drew-nothing`):
-//!   a session whose rail and island did not show;
+//! - the shell's watchdog (`$XDG_STATE_HOME/simurvan/shell-drew-nothing`,
+//!   `~/.local/state` without it, as bin/session and bin/shell-watch write
+//!   it): a session whose rail and island did not show;
 //! - how the desktop draws (`render` lines of `/etc/simurvan/machine.txt`,
 //!   ADR 0050): with the GPU, or in software where Mesa has no 3D driver
 //!   for the card (QEMU's displays, the firmware's framebuffer);
@@ -21,7 +22,7 @@
 //! it should with its GPU.
 
 use crate::{CheckResult, Host, pass, warn};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const ID: &str = "graphics";
 const CLIENT_ENV: &str = "/etc/simurvan/client.env";
@@ -62,17 +63,44 @@ fn software_only(machine_txt: &str) -> Option<Vec<String>> {
     any.then_some(drivers)
 }
 
-/// The person's shell watchdog file, next to their config:
-/// `~/.config/simurvan/system.toml` gives `~/.local/state/simurvan/...`.
-fn shell_state(config: Option<&Path>) -> Option<PathBuf> {
-    let cfg = config?.parent()?.parent()?;
-    if cfg.file_name()? != ".config" {
-        return None;
+/// Who runs doctor, for the shell watchdog file in their state directory.
+struct Caller {
+    /// `SUDO_USER`: under sudo, the person who ran it.
+    sudo_user: Option<String>,
+    /// `XDG_STATE_HOME` as doctor sees it.
+    state_home: Option<PathBuf>,
+    /// `HOME` as doctor sees it.
+    home: Option<PathBuf>,
+}
+
+impl Caller {
+    fn current() -> Self {
+        Self {
+            sudo_user: std::env::var("SUDO_USER").ok(),
+            state_home: std::env::var_os("XDG_STATE_HOME").map(PathBuf::from),
+            home: std::env::var_os("HOME").map(PathBuf::from),
+        }
     }
-    Some(
-        cfg.parent()?
-            .join(".local/state/simurvan/shell-drew-nothing"),
-    )
+}
+
+/// The person's shell watchdog file, where their session writes it
+/// (bin/session, bin/shell-watch): `$XDG_STATE_HOME/simurvan/...`, else
+/// `~/.local/state/simurvan/...`. Under sudo the environment is root's, so
+/// it is the invoking person's home from `passwd`, as
+/// [`simurvan_config::caller_path`] finds their config; a `$XDG_STATE_HOME`
+/// of theirs is not passed on by sudo and cannot be known. Relative values
+/// are ignored, as the XDG spec says.
+fn shell_state(caller: &Caller, passwd: &str) -> Option<PathBuf> {
+    let absolute = |p: &Option<PathBuf>| p.clone().filter(|p| p.is_absolute());
+    let base = caller
+        .sudo_user
+        .as_deref()
+        .filter(|u| *u != "root")
+        .and_then(|u| simurvan_config::home_of(passwd, u))
+        .map(|h| h.join(".local/state"))
+        .or_else(|| absolute(&caller.state_home))
+        .or_else(|| absolute(&caller.home).map(|h| h.join(".local/state")))?;
+    Some(base.join("simurvan/shell-drew-nothing"))
 }
 
 /// A `key\tvalue` line of the shell watchdog's file.
@@ -104,6 +132,10 @@ fn display_fallback(host: &Host, found: &mut Vec<String>, hints: &mut Vec<String
 }
 
 pub(crate) fn check(host: &Host) -> CheckResult {
+    check_for(host, &Caller::current())
+}
+
+fn check_for(host: &Host, caller: &Caller) -> CheckResult {
     let mut found: Vec<String> = Vec::new();
     let mut hints: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
@@ -154,8 +186,9 @@ pub(crate) fn check(host: &Host) -> CheckResult {
 
     display_fallback(host, &mut found, &mut hints);
 
-    if let Some(path) = shell_state(host.config_path.as_deref())
-        && let Ok(text) = std::fs::read_to_string(&path)
+    let passwd = host.read("/etc/passwd").unwrap_or_default();
+    if let Some(path) = shell_state(caller, &passwd)
+        && let Ok(text) = std::fs::read_to_string(host.path(&path.to_string_lossy()))
     {
         let (gpu, when) = (field(&text, "gpu"), field(&text, "when"));
         match field(&text, "result") {
@@ -193,12 +226,11 @@ pub(crate) fn check(host: &Host) -> CheckResult {
             ),
             None => "drawn with the GPU".to_owned(),
         };
-        let summary = if notes.is_empty() {
-            drawn
-        } else {
-            notes.join("; ")
-        };
-        return pass(ID, summary);
+        // How the desktop draws, then what the client environment adds:
+        // on vmwgfx both hold.
+        let mut said = vec![drawn];
+        said.extend(notes);
+        return pass(ID, said.join("; "));
     }
     found.extend(notes);
     warn(ID, found.join("; "), hints.join("; "))
@@ -209,6 +241,7 @@ mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
     use crate::Status;
+    use std::path::Path;
 
     fn write(root: &Path, rel: &str, text: &str) {
         let p = root.join(rel);
@@ -250,6 +283,15 @@ mod tests {
             "want\tdriver\ncause\tno-display\n",
         );
         assert_eq!(check(&host(t.path())).status, Status::Pass);
+    }
+
+    /// The person at `/home/u`, running doctor themselves.
+    fn person() -> Caller {
+        Caller {
+            sudo_user: None,
+            state_home: None,
+            home: Some(PathBuf::from("/home/u")),
+        }
     }
 
     #[test]
@@ -322,7 +364,7 @@ mod tests {
                     "gpu\tvmwgfx 0x15ad:0x0405\nwhen\t2026-12-03T10:00:00+00:00\nresult\t{result}\n"
                 ),
             );
-            let r = check(&host(t.path()));
+            let r = check_for(&host(t.path()), &person());
             assert_eq!(r.status, Status::Warn, "{r}");
             assert!(r.summary.contains(want), "{result}: {r}");
             assert!(r.summary.contains("GPU: vmwgfx 0x15ad:0x0405"), "{r}");
@@ -354,6 +396,50 @@ mod tests {
         // A machine.txt from before ADR 0050 says nothing about it.
         write(t.path(), m, "gpu\tcard0\ti915\t0x8086\n");
         assert_eq!(check(&host(t.path())).summary, "drawn with the GPU");
+    }
+
+    /// RC-7: on vmwgfx both are true: apps draw in software, and the
+    /// desktop is drawn by the CPU. Neither replaces the other.
+    #[test]
+    fn apps_in_software_do_not_hide_how_the_desktop_draws() {
+        let t = tempfile::tempdir().expect("tmp");
+        write(
+            t.path(),
+            "etc/simurvan/client.env",
+            "# Written\nLIBGL_ALWAYS_SOFTWARE=1\n",
+        );
+        write(
+            t.path(),
+            "etc/simurvan/machine.txt",
+            "render\tcard0\tsoftware\tvmwgfx has no 3D driver: Mesa draws with llvmpipe (the CPU)\n",
+        );
+        let r = check(&host(t.path()));
+        assert_eq!(r.status, Status::Pass, "{r}");
+        assert_eq!(
+            r.summary,
+            "drawn in software by the CPU: vmwgfx has no 3D (Mesa's llvmpipe); apps draw in software (/etc/simurvan/client.env)"
+        );
+    }
+
+    /// RC-7: a session with `XDG_STATE_HOME` (or `XDG_CONFIG_HOME`)
+    /// moved writes its watchdog file there; doctor reads it there.
+    #[test]
+    fn a_relocated_state_directory_is_read() {
+        let t = tempfile::tempdir().expect("tmp");
+        write(
+            t.path(),
+            "data/u/state/simurvan/shell-drew-nothing",
+            "gpu\tvmwgfx 0x15ad:0x0405\nwhen\t2026-12-03T10:00:00+00:00\nresult\tnothing\n",
+        );
+        let mut h = host(t.path());
+        h.config_path = Some(t.path().join("data/u/conf/simurvan/system.toml"));
+        let caller = Caller {
+            state_home: Some(PathBuf::from("/data/u/state")),
+            ..person()
+        };
+        let r = check_for(&h, &caller);
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(r.summary.contains("the desktop shell drew nothing"), "{r}");
     }
 
     #[test]
@@ -407,17 +493,40 @@ mod tests {
     }
 
     #[test]
-    fn the_state_file_is_found_next_to_the_config() {
-        assert_eq!(
-            shell_state(Some(Path::new("/home/u/.config/simurvan/system.toml"))),
-            Some(PathBuf::from(
-                "/home/u/.local/state/simurvan/shell-drew-nothing"
-            ))
-        );
-        assert_eq!(
-            shell_state(Some(Path::new("/x/conf/simurvan/system.toml"))),
-            None
-        );
-        assert_eq!(shell_state(None), None);
+    fn the_state_file_is_where_the_session_writes_it() {
+        let file = |p: &str| Some(PathBuf::from(p).join("simurvan/shell-drew-nothing"));
+        assert_eq!(shell_state(&person(), ""), file("/home/u/.local/state"));
+        let moved = Caller {
+            state_home: Some(PathBuf::from("/data/u/state")),
+            ..person()
+        };
+        assert_eq!(shell_state(&moved, ""), file("/data/u/state"));
+        // The XDG spec: a relative value is ignored.
+        let relative = Caller {
+            state_home: Some(PathBuf::from("state")),
+            ..person()
+        };
+        assert_eq!(shell_state(&relative, ""), file("/home/u/.local/state"));
+        // Under sudo: the invoking person's home, not root's environment.
+        let passwd = "root:x:0:0::/root:/bin/bash\nsaman:x:1000:1000::/home/saman:/bin/bash\n";
+        let sudo = Caller {
+            sudo_user: Some("saman".into()),
+            state_home: Some(PathBuf::from("/root/.state")),
+            home: Some(PathBuf::from("/root")),
+        };
+        assert_eq!(shell_state(&sudo, passwd), file("/home/saman/.local/state"));
+        // `sudo -i` and a plain root shell are root's own.
+        let root = Caller {
+            sudo_user: Some("root".into()),
+            state_home: None,
+            home: Some(PathBuf::from("/root")),
+        };
+        assert_eq!(shell_state(&root, passwd), file("/root/.local/state"));
+        let nobody = Caller {
+            sudo_user: None,
+            state_home: None,
+            home: None,
+        };
+        assert_eq!(shell_state(&nobody, ""), None);
     }
 }
