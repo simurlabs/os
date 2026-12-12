@@ -1,12 +1,16 @@
 //! The machine's state facts (ADR 0029): a fact that is not true yet is a
 //! warning with the command that makes it true; nothing here changes it.
+//! A fact an update skipped is named with its last error, and one that
+//! failed [`pending::ESCALATE_AFTER`] times fails the check: it will not
+//! come by itself (ADR 0131).
 
-use crate::{CheckResult, Host, pass, warn};
+use crate::{CheckResult, Host, fail, pass, warn};
+use simurvan_system::pending::{self, Pending};
 use simurvan_system::state::{self, Status};
 
 pub fn check(host: &Host) -> CheckResult {
     let m = host.machine();
-    report(&state::check(&m))
+    report(&state::check(&m), &pending::read(&m))
 }
 
 /// Each kind of open fact, in the order it matters: what it is called and
@@ -36,7 +40,7 @@ fn open(status: &Status) -> Option<(usize, &str)> {
     }
 }
 
-fn report(facts: &[state::Report]) -> CheckResult {
+fn report(facts: &[state::Report], skipped: &[Pending]) -> CheckResult {
     // Every kind present is said, each fact with its own reason: one kind
     // never hides another.
     let mut said = Vec::new();
@@ -53,6 +57,32 @@ fn report(facts: &[state::Report]) -> CheckResult {
             said.push(format!("{what}: {}", lines.join("; ")));
             hints.push(*hint);
         }
+    }
+    // Only what still does not hold: a record left from before says
+    // nothing about a fact that holds now.
+    let skipped: Vec<&Pending> = skipped
+        .iter()
+        .filter(|p| {
+            facts.iter().any(|f| {
+                f.name == p.fact && matches!(f.status, Status::Differs(_) | Status::Blocked(_))
+            })
+        })
+        .collect();
+    if !skipped.is_empty() {
+        said.push(format!(
+            "skipped by an update: {}",
+            skipped
+                .iter()
+                .map(|p| p.text())
+                .collect::<Vec<_>>()
+                .join("; ")
+        ));
+        hints.push(
+            "the last error says what stops it; once that is fixed, sudo simurvan update --state-only brings it now",
+        );
+    }
+    if skipped.iter().any(|p| p.escalated()) {
+        return fail("state", said.join("; also "), hints.join("; "));
     }
     if !said.is_empty() {
         return warn("state", said.join("; also "), hints.join("; "));
@@ -80,13 +110,55 @@ mod tests {
     use super::*;
     use crate::Status as Check;
 
+    fn report_now(facts: &[state::Report]) -> CheckResult {
+        report(facts, &[])
+    }
+
     fn fact(name: &'static str, status: Status) -> state::Report {
-        state::Report { name, status }
+        state::Report {
+            name,
+            status,
+            critical: false,
+        }
+    }
+
+    fn skipped(fact: &str, attempts: u32) -> Pending {
+        Pending {
+            fact: fact.into(),
+            attempts,
+            first: 1,
+            last: 2,
+            why: "mkinitcpio failed".into(),
+        }
+    }
+
+    /// ADR 0131: a fact an update skipped is named with its last error,
+    /// and after repeated failures the check fails instead of warning.
+    #[test]
+    fn a_skipped_fact_is_named_and_fails_the_check_once_it_keeps_failing() {
+        let open = [fact("fallback", Status::Differs("no image".into()))];
+        let r = report(&open, &[skipped("fallback", 1)]);
+        assert_eq!(r.status, Check::Warn);
+        assert!(
+            r.summary
+                .contains("skipped by an update: fallback could not be brought 1 time(s)")
+                && r.summary.contains("mkinitcpio failed"),
+            "{}",
+            r.summary
+        );
+        let r = report(&open, &[skipped("fallback", pending::ESCALATE_AFTER)]);
+        assert_eq!(r.status, Check::Fail);
+        // A record for a fact that holds now says nothing.
+        let r = report(
+            &[fact("fallback", Status::Holds)],
+            &[skipped("fallback", 9)],
+        );
+        assert_eq!(r.status, Check::Pass);
     }
 
     #[test]
     fn every_fact_holding_passes() {
-        let r = report(&[
+        let r = report_now(&[
             fact("cmdline", Status::Holds),
             fact("fstrim", Status::Holds),
         ]);
@@ -96,7 +168,7 @@ mod tests {
 
     #[test]
     fn a_fact_only_root_can_check_is_a_warning_not_a_pass() {
-        let r = report(&[
+        let r = report_now(&[
             fact(
                 "cmdline",
                 Status::Unchecked("only root can read /boot".into()),
@@ -111,7 +183,7 @@ mod tests {
     /// RC-6: the reason the fact itself gives is said, not a fixed one.
     #[test]
     fn an_unchecked_fact_says_its_own_reason() {
-        let r = report(&[fact(
+        let r = report_now(&[fact(
             "cmdline",
             Status::Unchecked("only root can read /boot".into()),
         )]);
@@ -129,7 +201,7 @@ mod tests {
     /// kind does not hide another.
     #[test]
     fn every_kind_of_open_fact_is_said_together() {
-        let r = report(&[
+        let r = report_now(&[
             fact("cmdline", Status::Differs("lacks fbcon=nodefer".into())),
             fact(
                 "fallback",
@@ -163,7 +235,7 @@ mod tests {
 
     #[test]
     fn a_differing_fact_warns_by_name_with_the_command() {
-        let r = report(&[
+        let r = report_now(&[
             fact(
                 "cmdline",
                 Status::Differs("simurvan lacks fbcon=nodefer".into()),
@@ -181,7 +253,7 @@ mod tests {
 
     #[test]
     fn waiting_for_a_reboot_says_so() {
-        let r = report(&[fact(
+        let r = report_now(&[fact(
             "cmdline",
             Status::Reboot("fbcon=nodefer after the next boot".into()),
         )]);
@@ -191,7 +263,7 @@ mod tests {
 
     #[test]
     fn a_blocked_fact_warns_with_what_stops_it() {
-        let r = report(&[
+        let r = report_now(&[
             fact("cmdline", Status::Holds),
             fact(
                 "fallback",
@@ -209,7 +281,7 @@ mod tests {
 
     #[test]
     fn the_admins_choice_passes_and_is_counted() {
-        let r = report(&[
+        let r = report_now(&[
             fact("cmdline", Status::Holds),
             fact("fstrim", Status::Kept("masked".into())),
         ]);

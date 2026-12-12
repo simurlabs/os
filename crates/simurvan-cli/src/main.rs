@@ -32,6 +32,12 @@ use shell_cmds::{OnOff, WifiCmd};
 const EXIT_FAILED: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 const EXIT_IO: u8 = 3;
+/// The work is done and kept, but part of it was skipped and is tried
+/// again later (ADR 0131): an update whose state fact could not be made
+/// true. Never 0, so a script, the E2E and the update notification tell
+/// it from a clean success, as NixOS's switch-to-configuration (4) and
+/// transactional-update (2) do.
+const EXIT_SKIPPED: u8 = 4;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -120,6 +126,12 @@ enum Command {
         /// install (simurvan-hardware-later).
         #[arg(long, conflicts_with_all = ["dry_run", "add"])]
         state_only: bool,
+        /// Try again the state facts an earlier update skipped (see
+        /// `simurvan state`), as --state-only does, once each one's wait
+        /// since its last failure is over; nothing when none is due. Run
+        /// at boot by simurvan-state-retry.service (ADR 0131).
+        #[arg(long, conflicts_with_all = ["dry_run", "add", "state_only", "recover"])]
+        retry_pending: bool,
         /// Finish an update that was cut off (power loss, crash): undo it
         /// back to its pre snapshot. Run at boot by
         /// simurvan-update-recover.service; harmless when there is none.
@@ -276,8 +288,16 @@ enum BootCmd {
     /// after a boot through it (run by a pacman hook; ADR 0021).
     LimineUpdate,
     /// Write Limine's menu again: Simurvan's look, and the other systems on
-    /// this machine (Windows installed later shows up; ADR 0023).
+    /// this machine (Windows installed later shows up; ADR 0023). An edit
+    /// made to limine.conf by hand is kept in /etc/simurvan/boot/limine.d/
+    /// first (ADR 0131).
     Config,
+    /// Give a Limine option back to Simurvan: its lines go out of
+    /// /etc/simurvan/boot/limine.d/ and the menu is written again (ADR 0131).
+    Reset {
+        /// The option, as in limine.conf (`timeout`, `verbose`).
+        option: String,
+    },
     /// Move this machine from systemd-boot to Limine: set up beside it,
     /// one trial boot, kept only if it comes up (ADR 0021). `--back`
     /// returns to systemd-boot.
@@ -417,6 +437,11 @@ fn main() -> ExitCode {
             ..
         } => sys_cmds::recover(reboot_if_needed),
         Command::Update {
+            retry_pending: true,
+            file,
+            ..
+        } => sys_cmds::retry_pending(file),
+        Command::Update {
             dry_run,
             yes,
             file,
@@ -433,6 +458,7 @@ fn main() -> ExitCode {
         Command::Boot(BootCmd::Check) => sys_cmds::boot_check(),
         Command::Boot(BootCmd::LimineUpdate) => sys_cmds::limine_update(),
         Command::Boot(BootCmd::Config) => sys_cmds::boot_config(),
+        Command::Boot(BootCmd::Reset { option }) => sys_cmds::boot_reset(&option),
         Command::Boot(BootCmd::Migrate { back }) => sys_cmds::boot_migrate(back),
         Command::Boot(BootCmd::ModulesSave) => sys_cmds::modules_save(),
         Command::Boot(BootCmd::ModulesRestore) => sys_cmds::modules_restore(),
