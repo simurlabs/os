@@ -1348,7 +1348,10 @@ stage5() {
 }
 
 # P. The update refuses before anything changes when the EFI partition is
-# full, read-only, unmounted, or its Limine config does not parse.
+# full, read-only, unmounted, or its Limine config would break the next
+# boot: a `default_entry` would decide what boots instead of the
+# LoaderEntryDefault variable the fallback and the trial set (ADR 0021,
+# ADR 0131; a missing `timeout:` is Simurvan's line and is written back).
 refusals() {
     local o snaps before_sha
     publish 7
@@ -1395,13 +1398,13 @@ refusals() {
         grep -q '^\[FAIL\] boot .*nothing is mounted there' <<<"$d" &&
         pass "P an unmounted EFI partition: the update refuses, doctor says so" || fail "P unmounted ESP" "$o; $(grep boot <<<"$d"); changed: $(what_changed)"
     cp /boot/limine/limine.conf "$STATE/limine.conf.good"
-    sed -i '/^timeout:/d' /boot/limine/limine.conf
+    sed -i '/^timeout:/a default_entry: 2' /boot/limine/limine.conf
     o=$(out_of simurvan update -y)
     printf '%s\n' "$o" >>"$STATE/log"
     cp "$STATE/limine.conf.good" /boot/limine/limine.conf
     sync
-    grep -q 'exit=2' <<<"$o" && grep -q 'no timeout' <<<"$o" && unchanged &&
-        pass "P a Limine config that does not parse: the update refuses, nothing changed" || fail "P invalid config" "$o; changed: $(what_changed)"
+    grep -q 'exit=2' <<<"$o" && grep -q 'default_entry' <<<"$o" && unchanged &&
+        pass "P a Limine config that would decide the boot default: the update refuses, nothing changed" || fail "P invalid config" "$o; changed: $(what_changed)"
     grep -q '^\[ ok \] boot' <<<"$(simurvan doctor 2>&1)" && pass "P doctor: the boot check is ok again" || fail "P doctor after"
 }
 

@@ -1,0 +1,24 @@
+# Simurvan: try again, at boot, the state facts an update skipped (ADR
+# 0131): a fact that cannot stop the next boot (the weekly TRIM timer,
+# Simurvan's own kernel parameters, the fallback image) is left as it was
+# when it cannot be brought, and written down in
+# /var/lib/simurvan/update/pending-facts. This runs only while one is
+# written down, after the boot was judged good, at low priority; simurvan
+# waits longer after each failure (a run inside the wait ends at once).
+# Exit 4 is "kept, with a fact still skipped": written down and shown by
+# `simurvan state` and doctor, not a failed unit.
+[Unit]
+Description=Simurvan: try again the state facts an update skipped
+After=boot-complete.target simurvan-update-recover.service simurvan-boot-check.service
+ConditionPathExists=/var/lib/simurvan/update/pending-facts
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/simurvan update --retry-pending
+SuccessExitStatus=4
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target
