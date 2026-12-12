@@ -1,0 +1,47 @@
+Audit SY-8: any state fact that could not converge, or a hand-edited limine.conf, stopped every update (security updates included).
+Root cause: (1) state::converge returned Err when any fact still differed or failed, and the update took every converge error as a reason to undo; (2) limine::Config::parse accepted exactly what Config::render writes, and check_boot and every boot-menu fact read the config through it.
+Fix (ADR 0131): facts are critical by consequence (display, modprobe, services, a hardware row's kernel parameter); the rest are applied after them as a no-op on failure (files put back), written down in /var/lib/simurvan/update/pending-facts, retried at each update and at boot with backoff, exit 4. The admin's Limine options and entries live in /etc/simurvan/boot/limine.d/ and are rendered into limine.conf; a tolerant round-trip parser keeps hand edits (moved into the drop-in), refusing only what would break Simurvan's boot.
+
+=== BEFORE (base 0b64575 with the regression tests added; the state test in its before-run form `converge(&m).is_ok()`)
+test limine::tests::a_hand_added_global_option_is_read_and_kept ... FAILED
+test limine::tests::an_admins_own_entry_is_kept_with_its_inline_hash ... FAILED
+test state::tests::a_failing_enable_of_the_timer_is_skipped_and_written_down ... FAILED
+test update::tests::a_fact_that_cannot_stop_the_next_boot_no_longer_undoes_the_update ... FAILED
+test update::tests::an_admins_own_boot_options_and_entry_no_longer_stop_the_update ... FAILED
+thread 'limine::tests::a_hand_added_global_option_is_read_and_kept' (1439) panicked at crates/simurvan-system/src/limine.rs:5141:9:
+Err(Invalid("limine/limine.conf line 4: global option `verbose` is not one simurvan writes"))
+thread 'limine::tests::an_admins_own_entry_is_kept_with_its_inline_hash' (1440) panicked at crates/simurvan-system/src/limine.rs:5154:9:
+Err(Invalid("limine/limine.conf line 47: paths are `boot():/<file>` on the EFI partition, without a hash"))
+thread 'state::tests::a_failing_enable_of_the_timer_is_skipped_and_written_down' (1441) panicked at crates/simurvan-system/src/state.rs:1776:9:
+Err(Failed { program: "systemctl", code: Some(1), stderr: "no" })
+thread 'update::tests::a_fact_that_cannot_stop_the_next_boot_no_longer_undoes_the_update' (1442) panicked at crates/simurvan-system/src/update.rs:5059:9:
+Err(Invalid("the update failed (could not bring the machine's state up to date: systemctl failed (exit 1): no such unit) and undoing it failed too (/tmp/.tmpoBbLFD/.snapshots/51/snapshot/var/lib/pacman/local: No such file or directory (os error 2)). The next boot will try the undo again. Your system before the update is snapshot 50: to go back to it now, run `sudo simurvan rollback 50`, then reboot"))
+thread 'update::tests::an_admins_own_boot_options_and_entry_no_longer_stop_the_update' (1443) panicked at crates/simurvan-system/src/update.rs:5032:9:
+Err(Invalid("limine/limine.conf line 4: global option `verbose` is not one simurvan writes"))
+test result: FAILED. 0 passed; 5 failed; 0 ignored; 0 measured; 298 filtered out; finished in 0.00s
+
+=== AFTER (fix/audit-sy8-boot-ownership)
+test boot_admin::tests::a_config_from_before_the_drop_ins_moves_over_with_nothing_of_the_admins ... ok
+test boot_admin::tests::a_config_saved_meanwhile_is_not_written_over ... ok
+test boot_admin::tests::a_drop_in_that_would_take_the_boot_default_is_refused_by_its_line ... ok
+test boot_admin::tests::a_later_drop_in_overrides_an_earlier_one_and_limine_sees_one_line ... ok
+test boot_admin::tests::a_line_the_admin_takes_out_of_the_drop_in_leaves_the_menu_at_the_next_write ... ok
+test boot_admin::tests::a_hand_edit_of_the_config_is_kept_in_the_drop_in_and_by_every_later_write ... ok
+test boot_admin::tests::a_write_that_would_drop_the_root_is_refused ... ok
+test boot_admin::tests::crlf_and_non_ascii_lines_of_the_admin_keep_their_bytes ... ok
+test boot_admin::tests::doctor_names_what_of_the_admins_part_does_nothing ... ok
+test limine::tests::a_crlf_config_with_a_non_ascii_title_reads_and_keeps_its_bytes ... ok
+test limine::tests::a_hand_added_global_option_is_read_and_kept ... ok
+test limine::tests::an_admins_own_entry_is_kept_with_its_inline_hash ... ok
+test boot_admin::tests::reset_gives_an_option_back_to_simurvan ... ok
+test pending::tests::a_fact_that_holds_again_leaves_the_record ... ok
+test pending::tests::a_fact_that_keeps_failing_is_counted_waits_longer_and_escalates ... ok
+test state::tests::a_failing_enable_of_the_timer_is_skipped_and_written_down ... ok
+test state::tests::a_fallback_entry_whose_image_no_longer_fits_the_kernel_goes_off_the_menu ... ok
+test update::tests::a_boot_path_that_would_break_the_next_boot_still_stops_the_update ... ok
+test state::tests::a_fallback_image_that_does_not_build_is_skipped_and_leaves_everything_as_it_was ... ok
+test update::tests::a_fact_that_cannot_stop_the_next_boot_no_longer_undoes_the_update ... ok
+test update::tests::an_admins_own_boot_options_and_entry_no_longer_stop_the_update ... ok
+test update::tests::a_skipped_fact_is_named_and_written_down_for_the_next_try ... ok
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 296 filtered out; finished in 0.02s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
