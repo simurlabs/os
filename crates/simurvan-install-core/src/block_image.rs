@@ -293,46 +293,6 @@ pub fn chunks(size: u64, chunk: usize) -> Vec<(u64, usize)> {
     out
 }
 
-/// Whether the image is as the medium's manifest says, read whole before
-/// anything is written (ADR 0088 decision 3). `progress(done, total)`.
-///
-/// # Errors
-///
-/// Unreadable, or another SHA-256.
-pub fn verify(plan: &Plan, progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
-    let mut f =
-        std::fs::File::open(&plan.image).map_err(|e| format!("{}: {e}", plan.image.display()))?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; CHUNK];
-    let mut done = 0u64;
-    loop {
-        let n = match f.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(format!("{}: {e}", plan.image.display())),
-        };
-        h.update(&buf[..n]);
-        done += n as u64;
-        progress(done, plan.size);
-    }
-    if done != plan.size {
-        return Err(format!(
-            "{} is {done} bytes, not {}",
-            plan.image.display(),
-            plan.size
-        ));
-    }
-    let got: [u8; 32] = h.finalize().into();
-    if got != plan.sha256 {
-        return Err(format!(
-            "{} is not as built (its SHA-256 differs from the manifest's)",
-            plan.image.display()
-        ));
-    }
-    Ok(())
-}
-
 /// The size of `p` in bytes: a block device's or a file's (tests).
 ///
 /// # Errors
@@ -364,9 +324,19 @@ fn fill(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 /// The device is opened for writing only, never created or truncated.
 /// `progress(done, total)` after each write.
 ///
+/// The image is read once (ADR 0097, audit IC-3): each chunk is hashed as
+/// it is handed to the device, and after the sync the SHA-256 of exactly
+/// the bytes written must be the medium's manifest's (ADR 0025). A second
+/// read could differ from the first (a marginal stick, a USB reset, a
+/// medium swapped when the ISO is not in RAM); the bytes on the disk are
+/// the ones checked. When anything fails once writing began, what was
+/// written is zeroed again (best effort): nothing unverified is kept, and
+/// the install falls back to the file copy (ADR 0088 decision 4).
+///
 /// # Errors
 ///
-/// A read or a write that fails or comes up short.
+/// A read or a write that fails or comes up short, or bytes that are not
+/// as built.
 pub fn write(plan: &Plan, device: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
     let mut src =
         std::fs::File::open(&plan.image).map_err(|e| format!("{}: {e}", plan.image.display()))?;
@@ -374,6 +344,24 @@ pub fn write(plan: &Plan, device: &Path, progress: &mut dyn FnMut(u64, u64)) -> 
         .write(true)
         .open(device)
         .map_err(|e| format!("{}: {e}", device.display()))?;
+    let mut written = 0u64;
+    let r = copy(plan, &mut src, &mut dst, device, &mut written, progress);
+    if r.is_err() && written > 0 {
+        let _ = zero(&mut dst, written);
+    }
+    r
+}
+
+/// [`write`]'s copy and check; `written` counts the bytes handed to the
+/// device so far.
+fn copy(
+    plan: &Plan,
+    src: &mut std::fs::File,
+    dst: &mut std::fs::File,
+    device: &Path,
+    written: &mut u64,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), String> {
     let list = chunks(plan.size, CHUNK);
     let (full_tx, full_rx) = std::sync::mpsc::sync_channel::<Result<Vec<u8>, String>>(1);
     let (empty_tx, empty_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(2);
@@ -381,13 +369,14 @@ pub fn write(plan: &Plan, device: &Path, progress: &mut dyn FnMut(u64, u64)) -> 
         let _ = empty_tx.send(vec![0u8; CHUNK]);
     }
     let image = plan.image.clone();
+    let mut h = Sha256::new();
     std::thread::scope(|scope| {
         let reading = &list;
         scope.spawn(move || {
             for (_, len) in reading {
                 let Ok(mut buf) = empty_rx.recv() else { return };
                 buf.resize(*len, 0);
-                let r = match fill(&mut src, &mut buf) {
+                let r = match fill(src, &mut buf) {
                     Ok(n) if n == *len => Ok(buf),
                     Ok(n) => Err(format!(
                         "{}: ended {n} bytes into a {len}-byte read",
@@ -401,16 +390,16 @@ pub fn write(plan: &Plan, device: &Path, progress: &mut dyn FnMut(u64, u64)) -> 
                 }
             }
         });
-        let mut done = 0u64;
         for (at, len) in &list {
             let buf = full_rx
                 .recv()
                 .map_err(|_| "the image's reader stopped".to_owned())??;
             debug_assert_eq!(buf.len(), *len);
+            h.update(&buf);
+            *written += *len as u64;
             dst.write_all(&buf)
                 .map_err(|e| format!("{} at byte {at}: {e}", device.display()))?;
-            done += *len as u64;
-            progress(done, plan.size);
+            progress(*written, plan.size);
             // Back to the reader; it may have ended already.
             let _ = empty_tx.send(buf);
         }
@@ -418,7 +407,29 @@ pub fn write(plan: &Plan, device: &Path, progress: &mut dyn FnMut(u64, u64)) -> 
         Ok::<(), String>(())
     })?;
     dst.sync_all()
-        .map_err(|e| format!("{}: sync: {e}", device.display()))
+        .map_err(|e| format!("{}: sync: {e}", device.display()))?;
+    let got: [u8; 32] = h.finalize().into();
+    if got != plan.sha256 {
+        return Err(format!(
+            "{} is not as built: the {} bytes written differ from the medium's manifest (SHA-256), so they are not kept",
+            plan.image.display(),
+            plan.size
+        ));
+    }
+    Ok(())
+}
+
+/// The first `len` bytes of `dst` zeroed again, synced.
+fn zero(dst: &mut std::fs::File, len: u64) -> std::io::Result<()> {
+    dst.seek(SeekFrom::Start(0))?;
+    let buf = vec![0u8; CHUNK];
+    let mut at = 0u64;
+    while at < len {
+        let n = usize::try_from((len - at).min(CHUNK as u64)).unwrap_or(CHUNK);
+        dst.write_all(&buf[..n])?;
+        at += n as u64;
+    }
+    dst.sync_all()
 }
 
 /// One command of [`after_write`]: the program and its arguments.
@@ -695,31 +706,52 @@ mod tests {
         assert_eq!(chunks(0, CHUNK), Vec::<(u64, usize)>::new());
     }
 
+    /// ADR 0097 (audit IC-3): the bytes handed to the device are the ones
+    /// held to the manifest, in the one read the write makes; an image not
+    /// as built is refused and nothing of it stays on the device.
     #[test]
-    fn verify_reads_the_whole_image_against_the_manifest() {
+    fn write_checks_the_bytes_it_wrote_against_the_manifest() {
         let t = tempfile::tempdir().expect("fixture");
         let size = 2 * SECTOR + SUPER_AT;
         let img = image(t.path(), size, FS);
-        let mut p = plan(&img, size, &sb(size), Some(sha(&img)), 1 << 30).expect("planned");
+        let dev = t.path().join("vda2");
+        let dev_size = 2 * size;
+        let fill = |b: u8| {
+            std::fs::write(&dev, vec![b; usize::try_from(dev_size).expect("fits")])
+                .expect("fixture");
+        };
+        fill(0xee);
+        let mut p = plan(&img, size, &sb(size), Some(sha(&img)), dev_size).expect("planned");
         let mut seen = 0;
-        verify(&p, &mut |d, total| {
+        write(&p, &dev, &mut |d, total| {
             assert_eq!(total, size);
             seen = d;
         })
         .expect("as built");
         assert_eq!(seen, size);
+        fill(0xee);
         p.sha256[0] ^= 1;
+        let r = write(&p, &dev, &mut |_, _| {});
         assert!(
-            verify(&p, &mut |_, _| {})
-                .expect_err("refused")
-                .contains("not as built")
+            r.as_ref().is_err_and(|e| e.contains("not as built")),
+            "{r:?}"
         );
+        let got = std::fs::read(&dev).expect("fixture");
+        let n = usize::try_from(size).expect("fits");
+        assert!(
+            got[..n].iter().all(|b| *b == 0),
+            "nothing unverified is kept"
+        );
+        assert!(got[n..].iter().all(|b| *b == 0xee), "nothing past it");
+        assert!(Super::read(&dev).is_err(), "no btrfs is left to mount");
         // Shorter than planned (the medium changed under it).
+        p.sha256[0] ^= 1;
         let p2 = Plan {
             size: size + SECTOR,
             ..p.clone()
         };
-        assert!(verify(&p2, &mut |_, _| {}).is_err());
+        fill(0xee);
+        assert!(write(&p2, &dev, &mut |_, _| {}).is_err());
     }
 
     #[test]

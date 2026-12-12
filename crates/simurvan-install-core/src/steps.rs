@@ -977,9 +977,9 @@ fn install_block_or_files<E: Exec>(
     }
 }
 
-/// The block image onto `root` (ADR 0088 decision 3): planned, read whole
-/// against the medium's signed manifest, written in one stream with one
-/// sync, given its own UUID (`btrfstune -M`, checked in the superblock and
+/// The block image onto `root` (ADR 0088): planned, written in one stream
+/// with one sync and the bytes written held to the medium's signed
+/// manifest (ADR 0097), given its own UUID (`btrfstune -M`, checked in the superblock and
 /// in udev's database, which genfstab reads), mounted as the install
 /// mounts its subvolumes, grown to the partition, its single metadata
 /// made DUP (ADR 0090). The note to give, or why not, for the fallback.
@@ -1004,13 +1004,11 @@ fn write_block<E: Exec>(
     let plan =
         bi::plan(image, size, &sb, *sha, bi::device_size(&dev)?).map_err(|r| r.to_string())?;
     let mib = size >> 20;
+    // One read (ADR 0097, audit IC-3): the bytes written are the ones held
+    // to the medium's manifest, after the sync; not as built, the copy is
+    // zeroed and the files are copied instead.
     progress(Event::Detail(format!(
-        "$ simurvan-installer: sha256 {} ({mib} MiB) against the medium's manifest",
-        image.display()
-    )));
-    bi::verify(&plan, &mut |d, t| progress(Event::Progress(d, t)))?;
-    progress(Event::Detail(format!(
-        "$ simurvan-installer: write {} to {root} ({mib} MiB, {} MiB writes, one sync)",
+        "$ simurvan-installer: write {} to {root} ({mib} MiB, {} MiB writes, one sync), sha256 of what is written against the medium's manifest",
         image.display(),
         bi::CHUNK >> 20
     )));
@@ -5020,8 +5018,8 @@ mod install_tests {
                     && s.contains("metadata made DUP"))),
             "{events:?}"
         );
-        // The timeline (tests/e2e/live-lib.sh) sees the check and the write
-        // as two stretches of step 7.
+        // The timeline (tests/e2e/live-lib.sh) sees the write, checked as it
+        // goes, as one stretch of step 7: the image is read once (ADR 0097).
         let details: Vec<&String> = events
             .iter()
             .filter_map(|e| match e {
@@ -5029,8 +5027,8 @@ mod install_tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(details.len(), 2, "{details:?}");
-        assert!(details[0].contains("sha256") && details[1].contains("write"));
+        assert_eq!(details.len(), 1, "{details:?}");
+        assert!(details[0].contains("write") && details[0].contains("sha256"));
         assert!(
             events.iter().any(|e| matches!(e, Event::Note(s)
                 if s.contains("step 7 writes the root file system"))),
@@ -5038,18 +5036,34 @@ mod install_tests {
         );
     }
 
-    /// ADR 0088: a block image that is not as the manifest says, or that
-    /// the manifest does not cover, is never written: the file system is
-    /// made and the files copied, as without it; the partition is not
-    /// touched by the image.
+    /// ADR 0088, 0097: a block image that is not as the manifest says, or
+    /// that the manifest does not cover, is never kept: the file system is
+    /// made and the files copied, as without it. One the manifest does not
+    /// cover is never written; one that is not as built is found so as it
+    /// is written (one read, audit IC-3), and what was written is zeroed
+    /// again before the fallback: no byte of it stays, nothing past it is
+    /// touched, and no btrfs is left there to tune or mount.
     #[test]
-    fn a_block_image_not_as_built_is_never_written_and_files_are_copied() {
+    fn a_block_image_not_as_built_is_never_kept_and_files_are_copied() {
         for case in [Block::Changed, Block::Unlisted] {
-            let (seen, events, dev, _) = block_install(case);
-            assert!(
-                dev.iter().all(|b| *b == 0xee),
-                "{case:?}: nothing written to the partition"
-            );
+            let (seen, events, dev, image) = block_install(case);
+            if case == Block::Changed {
+                let n = image.len();
+                assert!(
+                    dev[..n].iter().all(|b| *b == 0),
+                    "{case:?}: nothing of the image is kept"
+                );
+                assert!(
+                    dev[n..].iter().all(|b| *b == 0xee),
+                    "{case:?}: nothing past it is written"
+                );
+                assert!(crate::block_image::Super::parse(&dev[0x1_0000..0x1_1000]).is_err());
+            } else {
+                assert!(
+                    dev.iter().all(|b| *b == 0xee),
+                    "{case:?}: nothing written to the partition"
+                );
+            }
             assert!(!seen.iter().any(|c| c.starts_with("btrfstune")), "{seen:?}");
             let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
             let at = |p: &str| seen.iter().position(|c| c.contains(p));
