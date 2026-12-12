@@ -701,7 +701,7 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         let pair = |kind: &str| {
             format!(
-                "snapper --no-dbus -c root create --type {kind} --print-number --cleanup-algorithm number --userdata important=yes --description {LIMINE_PAIR}"
+                "snapper --no-dbus -c root create --type {kind} --print-number --userdata important=yes --description {LIMINE_PAIR}"
             )
         };
         let post = pair("post --pre-number 8");

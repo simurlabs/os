@@ -32,7 +32,7 @@ Unknown keys are **errors**. Every section is optional except `schema_version`.
 | `apps.terminal` / `editor` / `browser` | string | `foot` / `nvim` / `chromium` | non-empty; not read by the desktop yet: its keys read the `apps` section (ADR 0028, below) |
 | `update.channel` | `stable`/`testing`/`nightly` | `stable` | nightly warns |
 | `update.snapshot_before_update` | bool | `true` | `false` warns |
-| `update.keep_snapshots` | int | `10` | 1–100 |
+| `update.keep_snapshots` | int | `10` | 1–100; how many updates keep their snapshots (each update is a pre and a post snapshot); snapper's own limits are not changed (ADR 0103) |
 | `[[project]].name` | string | required | `a-z0-9-`, 1–32, unique |
 | `[[project]].path` | path | required | absolute or `~/…` |
 | `[[project]].terminals` | [string] | `[]` | non-empty entries |

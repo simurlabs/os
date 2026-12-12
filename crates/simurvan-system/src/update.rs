@@ -45,8 +45,9 @@ pub struct Options {
     pub yes: bool,
     /// `update.snapshot_before_update` from system.toml.
     pub snapshot: bool,
-    /// `update.keep_snapshots` from system.toml. `None` keeps the limit
-    /// snapper has now and only cleans up to it: a root service with no
+    /// `update.keep_snapshots` from system.toml: how many updates keep
+    /// their snapshots (ADR 0103). `None` deletes none of them and leaves
+    /// snapper to clean up to its own limits: a root service with no
     /// usable machine system.toml must not set the machine's retention
     /// (ADR 0096).
     pub keep_snapshots: Option<u32>,
@@ -149,7 +150,7 @@ pub struct Recovery {
     pub reboot: bool,
 }
 
-const DESCRIPTION: &str = "simurvan update";
+const DESCRIPTION: &str = snapper::UPDATE;
 const LOCK: &str = "/run/lock/simurvan-update.lock";
 pub(crate) const PACMAN_LOCK: &str = "/var/lib/pacman/db.lck";
 /// Below this much free space on `/` an update is refused: snapshots,
@@ -1092,7 +1093,7 @@ fn keep_update<E: Exec>(
     } = t;
     j.phase = Phase::Verified { pre, post };
     note(m, j, &mut warnings);
-    if let Err(e) = snapper::prune(&m.exec, keep.map(|k| k.max(2))) {
+    if let Err(e) = snapper::prune(&m.exec, keep) {
         warnings.push(format!("old snapshots were not pruned: {e}"));
     }
     disarm(m, &mut warnings);
@@ -1872,22 +1873,26 @@ mod tests {
     use crate::layout::tests::good_root;
     use std::path::{Path, PathBuf};
 
-    const PRE: &str = "snapper --no-dbus -c root create --type pre --print-number --cleanup-algorithm number --userdata important=yes --description simurvan update";
+    const PRE: &str = "snapper --no-dbus -c root create --type pre --print-number --userdata important=yes --description simurvan update";
     const PACMAN: &str = "env SNAP_PAC_SKIP=y pacman -Su --noconfirm";
     const SYNC: &str = "pacman -Sy";
     const QSNAP: &str = "pacman -Q simurvan-snapshot";
     const DF: &str = "df --output=avail -B1 /";
     const PRUNE: [&str; 2] = [
-        "snapper --no-dbus -c root set-config NUMBER_LIMIT=10 NUMBER_LIMIT_IMPORTANT=10",
+        "snapper --no-dbus --jsonout -c root list",
         "snapper --no-dbus -c root cleanup number",
     ];
+
+    /// What `snapper list` shows when no update older than the kept ones
+    /// is there: [`snapper::prune`] deletes nothing.
+    const NO_OLDER_UPDATES: &str = r#"{"root":[]}"#;
 
     fn post(pre: u32) -> String {
         post_as(pre, "simurvan update")
     }
     fn post_as(pre: u32, description: &str) -> String {
         format!(
-            "snapper --no-dbus -c root create --type post --pre-number {pre} --print-number --cleanup-algorithm number --userdata important=yes --description {description}"
+            "snapper --no-dbus -c root create --type post --pre-number {pre} --print-number --userdata important=yes --description {description}"
         )
     }
 
@@ -2067,7 +2072,7 @@ mod tests {
                 ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         assert_eq!(
@@ -2089,10 +2094,64 @@ mod tests {
         assert_eq!(phase(r), "finished");
     }
 
+    /// Audit SY-14: `keep_snapshots = 1` keeps the update that just
+    /// finished and deletes the one before it, pair and all; it was raised
+    /// to two snapshots (one update) and written into snapper's config as
+    /// `NUMBER_LIMIT`, over the admin's.
+    #[test]
+    fn an_update_keeps_the_snapshots_of_as_many_updates_as_keep_snapshots_names() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let listed = r#"{"root":[
+            {"number":1,"type":"single","description":"Simurvan as installed"},
+            {"number":4,"type":"pre","description":"simurvan update","userdata":{"important":"yes"}},
+            {"number":5,"type":"post","pre-number":4,"description":"simurvan update","userdata":{"important":"yes"}},
+            {"number":10,"type":"pre","description":"simurvan update","userdata":{"important":"yes"}},
+            {"number":11,"type":"post","pre-number":10,"description":"simurvan update","userdata":{"important":"yes"}}
+        ]}"#;
+        let s = healthy(
+            begin(&[], 10)
+                .effect(PACMAN, upgrade_kernel(r.to_owned()), Reply::Code(0))
+                .out(&post(10), "11\n")
+                .out(
+                    "snapper --no-dbus -c root status 10..11",
+                    "c..... /usr/lib/modules\n",
+                ),
+            &[],
+        )
+        .out(PRUNE[0], listed)
+        .out("snapper --no-dbus -c root delete 4 5", "")
+        .out(PRUNE[1], "");
+        let m = machine(r, s);
+        let one_update = Options {
+            keep_snapshots: Some(1),
+            ..opts()
+        };
+        let outcome = run(&m, &one_update);
+        assert!(
+            matches!(
+                outcome,
+                Ok(Outcome::Updated {
+                    pre: 10,
+                    post: 11,
+                    ref warnings,
+                    ..
+                }) if warnings.is_empty()
+            ),
+            "{outcome:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(
+            !m.exec.seen().iter().any(|c| c.contains("set-config")),
+            "{:?}",
+            m.exec.seen()
+        );
+    }
+
     /// ADR 0096: a root service with no usable machine system.toml asks
-    /// for no retention; the update keeps snapper's limit (it must not be
-    /// set to the default 10, which deleted the snapshots a person kept,
-    /// CR-01) and only cleans up to it.
+    /// for no retention; the update deletes none of its snapshots and keeps
+    /// snapper's limit (it must not be set to the default 10, which deleted
+    /// the snapshots a person kept, CR-01): snapper only cleans up to it.
     #[test]
     fn an_update_with_no_retention_asked_keeps_snappers_limit() {
         let t = setup().expect("test fixture");
@@ -2165,7 +2224,7 @@ mod tests {
                 .out("snapper --no-dbus -c root status 40..41", ""),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(&m, &opts());
@@ -2238,7 +2297,7 @@ mod tests {
             ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         assert_eq!(
@@ -2332,7 +2391,7 @@ mod tests {
                 ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(
@@ -2440,7 +2499,7 @@ mod tests {
                 ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(&m, &state_only());
@@ -2685,7 +2744,7 @@ mod tests {
                 .fail("snapper --no-dbus -c root status 24..25", "boom"),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(&m, &opts());
@@ -2908,7 +2967,7 @@ mod tests {
                 ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(&r, s);
         let got = run(&m, &opts());
@@ -3008,7 +3067,7 @@ mod tests {
                 ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(&r, s);
         assert!(
@@ -3063,7 +3122,7 @@ mod tests {
             ),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(&r, s);
         let why = "the wl module did not build for linux 6.17.0-arch1-1 (DKMS): nothing to type: every Simurvan update builds wl again, and one that brings a version of it that builds for this kernel fixes it";
@@ -3183,7 +3242,7 @@ mod tests {
                 .out("snapper --no-dbus -c root status 34..35", "c..... /usr\n"),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(&m, &opts());
@@ -3508,9 +3567,9 @@ mod tests {
         // audit SY-6 (ADR 0006): every change to the system comes after a
         // snapshot, the package naming the Arch day included.
         let tmp = setup().expect("test fixture");
-        let pre = "snapper --no-dbus -c root create --type pre --print-number --cleanup-algorithm number --userdata important=yes --description simurvan update: newer Arch snapshot";
+        let pre = "snapper --no-dbus -c root create --type pre --print-number --userdata important=yes --description simurvan update: newer Arch snapshot";
         let install = "env SNAP_PAC_SKIP=y pacman -S --needed --noconfirm simurvan-snapshot";
-        let post = "snapper --no-dbus -c root create --type post --pre-number 5 --print-number --cleanup-algorithm number --userdata important=yes --description simurvan update: newer Arch snapshot";
+        let post = "snapper --no-dbus -c root create --type post --pre-number 5 --print-number --userdata important=yes --description simurvan update: newer Arch snapshot";
         let script = Script::default()
             .out(DF, "Avail\n53687091200\n")
             .out(SYNC, "")
@@ -4420,7 +4479,7 @@ mod tests {
                 .out("snapper --no-dbus -c root status 70..71", "c..... /usr\n"),
             &[],
         )
-        .out(PRUNE[0], "")
+        .out(PRUNE[0], NO_OLDER_UPDATES)
         .out(PRUNE[1], "")
         .out(DISARM, "");
         let m = machine(&r, s);

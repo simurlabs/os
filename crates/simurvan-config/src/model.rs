@@ -125,7 +125,10 @@ pub struct Update {
     /// Take a btrfs snapshot before every update. Turning this off is allowed
     /// but produces a warning: it removes the rollback guarantee.
     pub snapshot_before_update: bool,
-    /// How many pre-update snapshots to keep.
+    /// How many updates keep their snapshots (a pre and a post each, with
+    /// the other pairs simurvan took before them); older ones are deleted
+    /// after an update is kept. snapper's own limits are left to the admin
+    /// (ADR 0103).
     pub keep_snapshots: u32,
 }
 

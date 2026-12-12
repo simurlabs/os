@@ -43,6 +43,7 @@ browser = "chromium"
 channel = "stable"
 # Keep this on: it is what makes every update reversible.
 snapshot_before_update = true
+# How many updates keep their snapshots (a pre and a post each).
 keep_snapshots = 10
 
 # Project workspaces (phase 4). One [[project]] block per project.

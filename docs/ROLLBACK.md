@@ -29,7 +29,10 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
    and `simurvan` are executable and start, and so do `Hyprland` and `qs`
    when they were installed before. A program whose file is gone is a
    failure, never skipped.
-8. Healthy: old snapshots are pruned to `update.keep_snapshots`.
+8. Healthy: the snapshots of updates older than the newest
+   `update.keep_snapshots` are deleted, with the other pairs simurvan
+   took before them; snapper's own limits are left as they are and
+   apply to the snapshots others take (ADR 0103).
    Not healthy, pacman failed, or the after snapshot could not be taken:
    everything is undone in place (`snapper undochange`, then every file of
    the changed packages copied back from the before snapshot), the
