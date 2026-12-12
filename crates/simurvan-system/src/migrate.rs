@@ -338,17 +338,23 @@ pub struct Moved {
 /// Nothing systemd-boot reads is changed: its files, its entries, its place
 /// first in `BootOrder`. Can be run again after it failed half way.
 ///
+/// It holds the update lock from before its checks to its end: an update
+/// started after the check for one under way would choose between
+/// systemd-boot's fallback and Limine's slots ([`limine::configured`])
+/// while this writes Limine's config (audit SY-16).
+///
 /// # Errors
 ///
 /// Refuses when this boot did not come through systemd-boot, Limine is set
 /// up already, the pinned limine package is not installed, an update is
-/// under way, or the ESP is short of room; fails on a write or a firmware
+/// running or under way, or the ESP is short of room; fails on a write or a firmware
 /// call, leaving the config unwritten (systemd-boot stays in charge).
 #[allow(
     clippy::too_many_lines,
     reason = "the move's steps in the order that keeps systemd-boot in charge until the end"
 )]
 pub fn to_limine<E: Exec>(m: &Machine<E>) -> Result<Moved, Error> {
+    let _lock = crate::update::lock(m)?;
     match limine::running_loader(m) {
         Loader::Other(s) if s.starts_with("systemd-boot") => {}
         Loader::Limine(_) => {
@@ -554,12 +560,14 @@ fn set_config_aside<E: Exec>(m: &Machine<E>, to: &str) -> Result<(), Error> {
 /// again) and its slots, its boot markers and the removable path's
 /// known-good config are removed. systemd-boot's entries were never
 /// changed; the kernel files they name are the ones updates keep current.
+/// Under the update lock, as [`to_limine`] (audit SY-16).
 ///
 /// # Errors
 ///
 /// Refuses when no move is on record, systemd-boot's files are gone, or an
-/// update is under way.
+/// update is running or under way.
 pub fn back<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    let _lock = crate::update::lock(m)?;
     let esp = m.path(limine::ESP);
     let Some(mk) = marker(m) else {
         return Err(Error::Invalid(
@@ -992,6 +1000,40 @@ mod tests {
             .out("efibootmgr --bootorder 0001,0000,0002", "")
             .out("efibootmgr --bootnext 0003", "");
         assert!(to_limine(&mm(t, s)).is_ok());
+    }
+
+    #[test]
+    fn the_move_and_the_way_back_wait_for_an_update() {
+        // audit SY-16: both check for an update under way and then act; an
+        // update started in between would decide between systemd-boot's
+        // and Limine's path while the move rewrites the boot loader. Under
+        // the update lock nothing starts in between.
+        let t = tempfile::tempdir().expect("temp dir");
+        sd_machine(t.path());
+        let m = mm(t.path(), Script::default());
+        {
+            let held = crate::update::lock(&m);
+            assert!(held.is_ok(), "{held:?}");
+            let got = to_limine(&m);
+            assert!(matches!(&got, Err(Error::Busy(_))), "{got:?}");
+            assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+            assert!(!limine::configured(&m) && marker(&m).is_none());
+        }
+        moved(t.path());
+        boot(t.path(), "boot-2");
+        var(t.path(), "LoaderInfo", "Limine 12.11.1");
+        let s = Script::default()
+            .out("efibootmgr", ORDER_SD_FIRST)
+            .out("efibootmgr --bootorder 0003,0001,0000,0002", "")
+            .any_out("chattr -i ", "");
+        assert_eq!(check(&mm(t.path(), s)).ok(), Some(Check::Committed));
+        let m = mm(t.path(), Script::default());
+        let held = crate::update::lock(&m);
+        assert!(held.is_ok(), "{held:?}");
+        let got = back(&m);
+        assert!(matches!(&got, Err(Error::Busy(_))), "{got:?}");
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        assert!(limine::configured(&m) && marker(&m).is_some());
     }
 
     #[test]
