@@ -41,11 +41,6 @@ fn kernel_files(dir: &Path) -> Result<Vec<String>, Error> {
     Ok(names)
 }
 
-/// The temp name [`copy_durable`] writes beside `to`.
-fn tmp_name(name: &str) -> String {
-    format!(".{name}.simurvan.tmp")
-}
-
 /// Copy `from` to `to` durably: write a temp file next to `to`, fsync,
 /// check its length, rename over `to`. A failure never leaves `to` half
 /// written.
@@ -66,14 +61,11 @@ fn copy_durable(from: &Path, to: &Path) -> Result<(), Error> {
 /// Copy `from` to the temp file beside `to`, synced and checked, and
 /// return its path. `to` itself is not touched.
 pub(crate) fn stage(from: &Path, to: &Path) -> Result<PathBuf, Error> {
-    let dir = to
-        .parent()
-        .ok_or_else(|| Error::Invalid(format!("{} has no parent", to.display())))?;
     let name = to
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let tmp = dir.join(tmp_name(&name));
+    let tmp = crate::temp_beside(to)?;
     let result = (|| {
         crate::fail_point(&format!("boot.copy:{name}"))?;
         let want = std::fs::metadata(from).map_err(io_err(from))?.len();
@@ -101,18 +93,6 @@ pub(crate) fn sync_dir(dir: &Path) -> Result<(), Error> {
     std::fs::File::open(dir)
         .and_then(|d| d.sync_all())
         .map_err(io_err(dir))
-}
-
-/// Remove temp files a crashed copy left in `dir`.
-fn remove_stale_tmp(dir: &Path) {
-    if let Ok(d) = std::fs::read_dir(dir) {
-        for e in d.filter_map(Result::ok) {
-            let n = e.file_name().to_string_lossy().into_owned();
-            if n.starts_with('.') && n.ends_with(".simurvan.tmp") {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
-    }
 }
 
 /// The copy's siblings while it is being replaced.
@@ -299,7 +279,7 @@ pub fn restore_from<E: Exec>(m: &Machine<E>, source: &Path) -> Result<Vec<String
         )));
     }
     let boot = m.path(BOOT_DIR);
-    remove_stale_tmp(&boot);
+    crate::sweep_stale_temps(m);
     let mut staged = Vec::with_capacity(names.len());
     for n in &names {
         // A file that is already right is not written again: on FAT a
@@ -380,6 +360,7 @@ pub(crate) mod tests {
         Machine {
             root: t.to_owned(),
             exec: Script::default(),
+            arch: crate::Arch::X86_64,
         }
     }
 

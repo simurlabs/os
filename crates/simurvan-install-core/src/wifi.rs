@@ -5,6 +5,7 @@
 //! the install then hands to the new system's `NetworkManager`
 //! (`steps::wifi_profiles`).
 
+use crate::secret::write_secret;
 use simurvan_system::{Exec, Machine};
 
 const IWD: &str = "net.connman.iwd";
@@ -241,22 +242,6 @@ pub(crate) fn unescape_value(v: &str) -> Option<String> {
     Some(out)
 }
 
-fn write_secret(p: &std::path::Path, s: &str) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
-    }
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(p)
-        .map_err(|e| e.to_string())?;
-    f.write_all(s.as_bytes()).map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -277,6 +262,7 @@ mod tests {
         Machine {
             root: t.to_owned(),
             exec: s,
+            arch: simurvan_system::Arch::X86_64,
         }
     }
 

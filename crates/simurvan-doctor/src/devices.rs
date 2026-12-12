@@ -14,7 +14,10 @@
 use crate::{CheckResult, Host, pass, warn};
 use std::collections::BTreeSet;
 
-/// A PCI device as `/sys/bus/pci/devices/<slot>` has it.
+/// A PCI device as `/sys/bus/pci/devices/<slot>` has it, or a graphics
+/// device that is not on PCI (the GPU of an arm64 system on a chip, a
+/// virtio-mmio GPU), as its DRM card's `device` has it: then `slot` is the device's name, the
+/// class display (0x03) and the ids 0 (audit RC-2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Pci {
     slot: String,
@@ -22,6 +25,8 @@ struct Pci {
     vendor: u16,
     device: u16,
     driver: Option<String>,
+    /// On the PCI bus; `false` for a DRM card's device found off it.
+    on_the_bus: bool,
 }
 
 impl Pci {
@@ -32,7 +37,11 @@ impl Pci {
         (self.class >> 8) & 0xff
     }
     fn ids(&self) -> String {
-        format!("{} [{:04x}:{:04x}]", self.slot, self.vendor, self.device)
+        if self.on_the_bus {
+            format!("{} [{:04x}:{:04x}]", self.slot, self.vendor, self.device)
+        } else {
+            self.slot.clone()
+        }
     }
 }
 
@@ -59,6 +68,7 @@ fn pci(host: &Host) -> Option<Vec<Pci>> {
                 driver: std::fs::read_link(d.join("driver"))
                     .ok()
                     .and_then(|l| l.file_name().map(|n| n.to_string_lossy().into_owned())),
+                on_the_bus: true,
             })
         })
         .collect();
@@ -66,13 +76,146 @@ fn pci(host: &Host) -> Option<Vec<Pci>> {
     Some(v)
 }
 
-/// The CPU says it runs under a hypervisor.
+/// The last name of the link at `link`, as the kernel's `driver` and
+/// `subsystem` links name a driver and a bus.
+fn link_name(link: &std::path::Path) -> Option<String> {
+    std::fs::read_link(link)
+        .ok()?
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+}
+
+/// The devices behind DRM cards (`/sys/class/drm/card<N>`) that are not on
+/// PCI: on arm64 a GPU is usually a platform device of the system on a
+/// chip, with no PCI class to find it by. `None` when `/sys/class/drm`
+/// cannot be read.
+fn drm_cards_off_pci(host: &Host) -> Option<Vec<Pci>> {
+    let base = host.path("/sys/class/drm");
+    let dir = std::fs::read_dir(&base).ok()?;
+    let mut v: Vec<Pci> = Vec::new();
+    for e in dir.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let is_card = name
+            .strip_prefix("card")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if !is_card {
+            continue;
+        }
+        let Ok(dev) = std::fs::canonicalize(e.path().join("device")) else {
+            continue;
+        };
+        if link_name(&dev.join("subsystem")).as_deref() == Some("pci") {
+            continue;
+        }
+        let slot = dev
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or(name);
+        if v.iter().any(|g| g.slot == slot) {
+            continue;
+        }
+        v.push(Pci {
+            slot,
+            class: 0x03_00_00,
+            vendor: 0,
+            device: 0,
+            driver: link_name(&dev.join("driver")),
+            on_the_bus: false,
+        });
+    }
+    v.sort_by(|a, b| a.slot.cmp(&b.slot));
+    Some(v)
+}
+
+/// The machine's graphics devices, found as its architecture's row says
+/// ([`simurvan_system::arch::GpuDiscovery`]): PCI display devices, and on
+/// aarch64 also the DRM cards that are not on PCI. `None` when none of the
+/// places they are found in can be read.
+fn gpus(host: &Host) -> Option<Vec<Pci>> {
+    use simurvan_system::arch::GpuDiscovery;
+    let on_pci = pci(host).map(|d| d.into_iter().filter(|d| d.base() == 0x03).collect());
+    match host.arch.gpu_discovery() {
+        GpuDiscovery::PciClass => on_pci,
+        GpuDiscovery::PciClassAndDrmCards => {
+            let off_pci = drm_cards_off_pci(host);
+            if on_pci.is_none() && off_pci.is_none() {
+                return None;
+            }
+            let mut v: Vec<Pci> = on_pci.unwrap_or_default();
+            v.extend(off_pci.unwrap_or_default());
+            Some(v)
+        }
+    }
+}
+
+/// What [`gpus`] reads, for "not checked" when it can read none of it.
+fn gpu_sources(host: &Host) -> &'static str {
+    use simurvan_system::arch::GpuDiscovery;
+    match host.arch.gpu_discovery() {
+        GpuDiscovery::PciClass => "/sys/bus/pci",
+        GpuDiscovery::PciClassAndDrmCards => "/sys/bus/pci or /sys/class/drm",
+    }
+}
+
+/// DMI vendor and product names hypervisors give their machines (as
+/// systemd-detect-virt reads them), matched at the start of
+/// `sys_vendor` or `product_name`. Hyper-V is "Microsoft Corporation"
+/// with product "Virtual Machine" ([`dmi_says_virtual`]); a vendor that
+/// also sells bare metal under the same name (Amazon EC2) is left out.
+const HYPERVISOR_DMI: [&str; 13] = [
+    "QEMU",
+    "KVM",
+    "VMware",
+    "VMW",
+    "innotek GmbH",
+    "VirtualBox",
+    "Xen",
+    "Bochs",
+    "Parallels",
+    "BHYVE",
+    "OpenStack",
+    "KubeVirt",
+    "Apple Virtualization",
+];
+
+/// The firmware's DMI tables name a hypervisor's machine.
+fn dmi_says_virtual(host: &Host) -> bool {
+    let read = |f: &str| {
+        host.read(&format!("/sys/class/dmi/id/{f}"))
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default()
+    };
+    let (vendor, product) = (read("sys_vendor"), read("product_name"));
+    HYPERVISOR_DMI
+        .iter()
+        .any(|h| vendor.starts_with(h) || product.starts_with(h))
+        || (vendor == "Microsoft Corporation" && product == "Virtual Machine")
+}
+
+/// The machine says it runs under a hypervisor, where its architecture
+/// says it ([`simurvan_system::arch::VmEvidence`]): on `x86_64` the CPU's
+/// `hypervisor` flag in `/proc/cpuinfo`. arm64's `/proc/cpuinfo` has
+/// `Features` and no such bit (audit RC-2), so there the firmware's
+/// description is read: a device tree `hypervisor` node (Xen) or QEMU's
+/// `fw-cfg@` node, `/sys/hypervisor/type`, or a hypervisor's DMI names.
 fn virtual_machine(host: &Host) -> bool {
-    host.read("/proc/cpuinfo").is_some_and(|t| {
-        t.lines()
-            .filter(|l| l.starts_with("flags"))
-            .any(|l| l.split_whitespace().any(|f| f == "hypervisor"))
-    })
+    use simurvan_system::arch::VmEvidence;
+    match host.arch.vm_evidence() {
+        VmEvidence::CpuFlag => host.read("/proc/cpuinfo").is_some_and(|t| {
+            t.lines()
+                .filter(|l| l.starts_with("flags"))
+                .any(|l| l.split_whitespace().any(|f| f == "hypervisor"))
+        }),
+        VmEvidence::Firmware => {
+            names_in(host, "/proc/device-tree")
+                .iter()
+                .any(|n| n == "hypervisor" || n.starts_with("fw-cfg@"))
+                || host
+                    .read("/sys/hypervisor/type")
+                    .is_some_and(|t| !t.trim().is_empty())
+                || dmi_says_virtual(host)
+        }
+    }
 }
 
 fn names_in(host: &Host, abs: &str) -> Vec<String> {
@@ -186,10 +329,13 @@ fn wrong_nvidia_driver(g: &Pci, have: &BTreeSet<String>) -> Option<(String, Stri
 /// when it is installed, and there is a render node for apps to draw with.
 pub(crate) fn renderer(host: &Host) -> CheckResult {
     const ID: &str = "renderer";
-    let Some(devs) = pci(host) else {
-        return pass(ID, "not checked: /sys/bus/pci cannot be read here");
+    let Some(found) = gpus(host) else {
+        return pass(
+            ID,
+            format!("not checked: {} cannot be read here", gpu_sources(host)),
+        );
     };
-    let gpus: Vec<&Pci> = devs.iter().filter(|d| d.base() == 0x03).collect();
+    let gpus: Vec<&Pci> = found.iter().collect();
     if gpus.is_empty() {
         return warn(
             ID,
@@ -271,10 +417,13 @@ pub(crate) fn renderer(host: &Host) -> CheckResult {
 /// GPU, not the CPU.
 pub(crate) fn video(host: &Host) -> CheckResult {
     const ID: &str = "video";
-    let Some(devs) = pci(host) else {
-        return pass(ID, "not checked: /sys/bus/pci cannot be read here");
+    let Some(found) = gpus(host) else {
+        return pass(
+            ID,
+            format!("not checked: {} cannot be read here", gpu_sources(host)),
+        );
     };
-    let gpus: Vec<&Pci> = devs.iter().filter(|d| d.base() == 0x03).collect();
+    let gpus: Vec<&Pci> = found.iter().collect();
     let Some(g) = primary(host, &gpus) else {
         return pass(ID, "not checked: no graphics card (see renderer)");
     };
@@ -618,11 +767,46 @@ mod tests {
                 root: t.path().to_owned(),
                 path_dirs: vec![t.path().join("usr/bin")],
                 config_path: None,
+                arch: simurvan_system::Arch::X86_64,
             };
             let m = Self { _t: t, h };
             m.dir("sys/bus/pci/devices");
             m.dir("sys/class/net");
             m
+        }
+        /// An aarch64 machine: its `/proc/cpuinfo` has `Features`, never
+        /// a `hypervisor` flag.
+        fn aarch64() -> Self {
+            let mut m = Self::new();
+            m.h.arch = simurvan_system::Arch::Aarch64;
+            m.put(
+                "proc/cpuinfo",
+                "processor\t: 0\nFeatures\t: fp asimd evtstrm aes pmull sha1 sha2 crc32\n",
+            );
+            m
+        }
+        /// A DRM card whose device is the platform device `name` on
+        /// `driver`, linked as the kernel links them.
+        fn platform_card(&self, card: &str, name: &str, driver: &str) -> &Self {
+            let dev = format!("sys/devices/platform/{name}");
+            self.dir(&format!("{dev}/drm/{card}"));
+            self.dir("sys/bus/platform");
+            self.dir(&format!("sys/bus/platform/drivers/{driver}"));
+            self.dir("sys/class/drm");
+            let link = |to: &str, at: &str| {
+                let _ = std::os::unix::fs::symlink(to, self.h.root.join(at));
+            };
+            link("../../../bus/platform", &format!("{dev}/subsystem"));
+            link(
+                &format!("../../../bus/platform/drivers/{driver}"),
+                &format!("{dev}/driver"),
+            );
+            link(
+                &format!("../../devices/platform/{name}/drm/{card}"),
+                &format!("sys/class/drm/{card}"),
+            );
+            link("../..", &format!("{dev}/drm/{card}/device"));
+            self
         }
         fn dir(&self, rel: &str) {
             let _ = std::fs::create_dir_all(self.h.root.join(rel));
@@ -673,6 +857,7 @@ mod tests {
             root: t.path().to_owned(),
             path_dirs: vec![],
             config_path: None,
+            arch: simurvan_system::Arch::X86_64,
         };
         for r in [renderer(&h), video(&h), audio(&h), wifi(&h)] {
             assert_eq!(r.status, Status::Pass, "{r}");
@@ -894,6 +1079,111 @@ mod tests {
                 "no Wi-Fi card: a network cable or a phone over USB connects"
             );
         }
+    }
+
+    /// Audit RC-2: an aarch64 virtual machine has no `hypervisor` flag in
+    /// `/proc/cpuinfo`, so `renderer` warned "no render node" and `audio`
+    /// "no sound card found" for what every such VM lacks. Its firmware
+    /// says it: QEMU's `fw-cfg` device tree node, a hypervisor's DMI
+    /// names, or `/sys/hypervisor/type`.
+    #[test]
+    fn an_aarch64_virtual_machine_is_known_by_its_firmware() {
+        let evidence: [(&str, &str); 4] = [
+            (
+                "proc/device-tree/fw-cfg@9020000/compatible",
+                "qemu,fw-cfg-mmio",
+            ),
+            ("proc/device-tree/hypervisor/compatible", "xen,xen"),
+            ("sys/hypervisor/type", "xen\n"),
+            ("sys/class/dmi/id/sys_vendor", "QEMU\n"),
+        ];
+        for (file, text) in evidence {
+            let m = M::aarch64();
+            m.pci("0000:00:01.0", "0300", "1af4:1050", Some("virtio-pci"));
+            m.put(file, text);
+            let r = renderer(&m.h);
+            assert_eq!(r.status, Status::Pass, "{file}: {r}");
+            assert_eq!(
+                r.summary,
+                "a virtual GPU (virtio-pci) without 3D: apps draw in software, as a virtual machine does",
+                "{file}"
+            );
+            let a = audio(&m.h);
+            assert_eq!(a.status, Status::Pass, "{file}: {a}");
+            assert_eq!(a.summary, "no sound card: this virtual machine has none");
+        }
+        // Hyper-V is Microsoft's "Virtual Machine"; a Surface is not one.
+        for (product, vm) in [("Virtual Machine", true), ("Surface Pro 11", false)] {
+            let m = M::aarch64();
+            m.put("sys/class/dmi/id/sys_vendor", "Microsoft Corporation\n");
+            m.put("sys/class/dmi/id/product_name", &format!("{product}\n"));
+            assert_eq!(virtual_machine(&m.h), vm, "{product}");
+        }
+        // Real arm64 hardware says none of it.
+        let m = M::aarch64();
+        m.put("sys/class/dmi/id/sys_vendor", "LENOVO\n");
+        m.dir("proc/device-tree/cpus");
+        assert!(!virtual_machine(&m.h));
+    }
+
+    /// Audit RC-2: an arm64 GPU is usually a platform device of the system
+    /// on a chip, with no PCI class: `renderer` said "no graphics card
+    /// found: the desktop cannot draw" on a working desktop. Its DRM card
+    /// is a GPU too, named by its device.
+    #[test]
+    fn an_aarch64_gpu_off_pci_is_found_by_its_drm_card() {
+        let m = M::aarch64();
+        m.platform_card("card0", "fde60000.gpu", "panfrost");
+        m.put("dev/dri/renderD128", "");
+        let r = renderer(&m.h);
+        assert_eq!(r.status, Status::Pass, "{r}");
+        assert_eq!(
+            r.summary,
+            "the desktop draws on panfrost (fde60000.gpu); render node renderD128"
+        );
+        let v = video(&m.h);
+        assert_eq!(
+            v.summary,
+            "not checked for panfrost: Simurvan knows the decoders of Intel, AMD and NVIDIA's own driver"
+        );
+        // Without its render node the board is warned for it, as x86 is.
+        let _ = std::fs::remove_file(m.h.root.join("dev/dri/renderD128"));
+        let r = renderer(&m.h);
+        assert_eq!(r.status, Status::Warn, "{r}");
+        assert!(r.summary.contains("no render node"), "{r}");
+    }
+
+    /// RC-2 changed nothing on `x86_64`: an `x86_64` machine is judged by its
+    /// CPU flag and PCI alone, whatever firmware nodes or non-PCI DRM
+    /// cards its root holds, word for word as before.
+    #[test]
+    fn an_x86_64_machine_reads_only_its_cpu_flag_and_pci() {
+        let results = |extra: bool| -> Vec<String> {
+            let m = M::new();
+            m.real().pci("0000:00:02.0", "0300", "8086:9a49", None).pci(
+                "0000:00:1f.3",
+                "0401",
+                "8086:a0c8",
+                Some("snd_hda_intel"),
+            );
+            if extra {
+                m.put("proc/device-tree/fw-cfg@9020000/compatible", "qemu");
+                m.put("sys/class/dmi/id/sys_vendor", "QEMU\n");
+                m.put("sys/hypervisor/type", "xen\n");
+                m.platform_card("card1", "simple-framebuffer.0", "simpledrm");
+            }
+            [renderer(&m.h), video(&m.h), audio(&m.h)]
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        };
+        assert_eq!(results(true), results(false));
+        let none = M::new();
+        none.real();
+        assert_eq!(
+            renderer(&none.h).summary,
+            "no graphics card found: the desktop cannot draw"
+        );
     }
 
     #[test]

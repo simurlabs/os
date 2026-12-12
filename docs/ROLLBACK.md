@@ -9,12 +9,18 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
 1. Checks: root, no other update or pacman running, no earlier update left
    unfinished, the btrfs layout below, the snapper filter
    `/etc/snapper/filters/simurvan.txt`, at least 1 GiB free.
-2. Health check *before*, so a problem the system already had is not
+2. `pacman -Sy`. When the channel has moved to a newer Arch snapshot, the
+   newer `simurvan-snapshot` (only the archive's server list) is installed
+   first, inside a snapshot pair of its own ("simurvan update: newer Arch
+   snapshot"), and the databases are synced again for the new day. Then
+   every package the upgrade needs is downloaded. Nothing of the update
+   has changed yet: a failure here stops it.
+3. Health check *before*, so a problem the system already had is not
    blamed on the update (it is reported as a warning instead).
-3. Copies the kernel files of `/boot` into the root (so the snapshot has
+4. Copies the kernel files of `/boot` into the root (so the snapshot has
    them; skipped when the copy is already identical).
-4. Snapshot *before* (snapper pre).
-5. `pacman -Syu` (add `-y` to skip pacman's questions).
+5. Snapshot *before* (snapper pre), then `pacman -Su` from the databases
+   of step 2 (add `-y` to skip pacman's questions).
 6. Snapshot *after* (snapper post).
 7. Health check *after*: `pacman -Dk`; every installed kernel has its
    modules index (`modules.dep`), `vmlinuz` and a non-empty initramfs in
@@ -23,11 +29,16 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
    and `simurvan` are executable and start, and so do `Hyprland` and `qs`
    when they were installed before. A program whose file is gone is a
    failure, never skipped.
-8. Healthy: old snapshots are pruned to `update.keep_snapshots`.
+8. Healthy: the snapshots of updates older than the newest
+   `update.keep_snapshots` are deleted, with the other pairs simurvan
+   took before them; snapper's own limits are left as they are and
+   apply to the snapshots others take (ADR 0103).
    Not healthy, pacman failed, or the after snapshot could not be taken:
    everything is undone in place (`snapper undochange`, then every file of
-   the changed packages copied back from the before snapshot) and the
-   kernel files of the before snapshot go back into `/boot`.
+   the changed packages copied back from the before snapshot), the
+   kernel files of the before snapshot go back into `/boot`, and on a
+   Limine machine the Limine binary the update put on the EFI partition
+   is replaced by the one of the restored package.
 
 `simurvan update --dry-run` lists what would be upgraded and changes nothing.
 
@@ -45,6 +56,12 @@ Power loss, a crash or a kill can stop an update anywhere. Before each step
 | pacman, applied, undoing | an *after* snapshot of the broken state is taken (when there is room), then everything is undone to the *before* snapshot, `/boot` included, and pacman's stale lock removed |
 | verified | the update had passed its health check; kept |
 
+The undo saves pacman's database from after the update in
+`/var/lib/simurvan/update/undo-post-db` before it puts the old one back, so
+an undo that is itself cut off still knows which packages' files to copy
+back the next time (by then the live database is already the old one). The
+file goes when the undo is done.
+
 If the running kernel was the half-installed one, the service reboots once
 into the restored kernel. If the undo itself fails, the journal stays and
 the next boot tries again; `sudo simurvan rollback N` (N is the *before*
@@ -60,14 +77,29 @@ half-finished update. Design: [ADR 0009](adr/0009-update-journal.md).
 
 ### When `/boot` itself is half written
 
-> Planned (ADR 0021, ROADMAP phase 1A): with Limine, the fallback becomes two fixed slots on the ESP chosen through `LoaderEntryDefault`, and the first boot of a new kernel becomes a trial that falls back to the previous kernel by itself. Until phase 1A is done, what follows describes the running system.
+The recovery service needs a machine that boots, so while an update runs
+the boot default is a kernel from before it, never the files pacman is
+rewriting.
 
-The recovery service needs a machine that boots. While an update runs, the
-default systemd-boot entry is `simurvan-fallback-<hash>.conf`: a copy of the kernel,
-microcode and initramfs from before the update, on the EFI partition, with
-the normal entry's options. Power lost while pacman rewrites `/boot`, the
-next boot starts that kernel, recovery undoes the update and makes the
-normal entry the default again. Design:
+With Limine (what the ISO installs, and what `sudo simurvan boot migrate`
+moves an older machine to), the EFI partition holds two fixed slots,
+`/simurvan/slot-a` and `/simurvan/slot-b`, each a whole kernel, microcode
+and initramfs with a manifest written last. Before pacman runs, the update
+fills a slot with the kernel from before it, records it in
+`/simurvan/armed` and makes it the default (`LoaderEntryDefault`). Power
+lost while pacman rewrites `/boot`, the next boot starts that slot,
+recovery undoes the update and clears the default. A new kernel's first
+boot is a trial (`simurvan-trial`, started once through
+`LoaderEntryOneShot`, with `panic=10`): a kernel that does not come up
+resets, and the firmware starts the slot again by itself; one that comes
+up is blessed by `simurvan-boot-check`. Design:
+[ADR 0021](adr/0021-limine-bootloader.md).
+
+A machine installed before Limine and not moved still boots through
+systemd-boot. There the default entry during an update is
+`simurvan-fallback-<hash>.conf`: a copy of the kernel, microcode and
+initramfs from before the update, on the EFI partition, with the normal
+entry's options, used the same way. Design:
 [ADR 0010](adr/0010-fallback-boot-entry.md).
 
 ### Kernel files in `/boot`
@@ -95,7 +127,20 @@ entry (no update fallback stays the default), and on Limine the entries'
 command lines follow N's own records. A display fallback (`nomodeset`) or
 a driver's kernel arguments that Simurvan added after N are taken out,
 and the ones N's records want are put back. Parameters you set yourself
-stay as they are.
+stay as they are. On Limine the two "previous" slots and the removable
+path's known-good config get N's kernel too: the kernels they held belong
+to the system you rolled back from, whose modules N does not have
+([ADR 0101](adr/0101-after-a-rollback-every-way-to-boot-starts-the-restored-kernel.md)).
+
+Restart right after the rollback. Until then the system you rolled back
+from is still the one running, while `/boot` already holds N's kernel: a
+kernel or initramfs it installed or rebuilt now would be what N boots,
+without N's modules. So until the restart pacman refuses every
+transaction (`00-simurvan-rollback-pending.hook`), and `simurvan update`
+and a second `simurvan rollback` refuse too, each saying to restart. The
+marker they read, `/run/simurvan/rollback-pending`, is gone after the
+restart. `mkinitcpio` or a DKMS build run by hand is not stopped: leave
+them until after the restart.
 
 ### When a rollback is cut off
 

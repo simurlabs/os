@@ -377,13 +377,52 @@ dry_run() {
 }
 expect 0 "SH-L3: install.sh --dry-run ends 0" dry_run
 shows() { grep -qF -- "$1" "$dry/out"; }
-expect 0 "SH-L3: it lists every step" test "$(grep -c '^==> would run: ' "$dry/out")" = 6
+# Seven steps since SH-10 added `snapshot` (changed expected value: 6).
+expect 0 "SH-L3: it lists every step" test "$(grep -c '^==> would run: ' "$dry/out")" = 7
 expect 0 "SH-L3: and shows the base packages it would install" shows '$ sudo pacman -S --needed --noconfirm'
 expect 0 "SH-L3: snapper's config it would make" shows '$ sudo snapper -c root create-config /'
 expect 0 "SH-L3: @snapshots, and the fstab line" shows '$ append to /etc/fstab: UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@snapshots	0 0'
 expect 0 "SH-L3: the simurvan package it would build" shows 'packaging/build-packages.sh'
 expect 0 "SH-L3: and the repository it would add" shows 'packaging/pacman-repo.sh /etc/pacman.conf'
 expect 1 "SH-L3: nothing recorded as done" test -e "$dry/state/install.done"
+
+# SH-10: the repository and Simurvan's dated snapshot come before every
+# package (installing from today's mirrors first left the machine newer
+# than its repositories, and Simurvan's own builds never installed), and
+# the snapshot step moves everything to that date in use-snapshot.sh's
+# order.
+steps_in_order() {
+    local got
+    got=$(sed -n 's/^==> would run: \([a-z-]*\):.*/\1/p' "$dry/out" | paste -sd' ')
+    [[ $got == "$1" ]] || { printf 'steps: %s\n' "$got" >&2; return 1; }
+}
+expect 0 "SH-10: repo and snapshot run before the packages" \
+    steps_in_order "pre-snapshot repo snapshot packages snapper-config simurvan post-snapshot"
+commands_in_order() { # commands_in_order <fixed string>...: each shown, in this order
+    local line=0 at shown
+    for shown in "$@"; do
+        at=$(grep -nF -- "$shown" "$dry/out" | awk -F: -v after="$line" '$1 > after { print $1; exit }')
+        [[ -n $at ]] || { printf 'missing after line %s: %s\n' "$line" "$shown" >&2; return 1; }
+        line=$at
+    done
+}
+expect 0 "SH-10: the snapshot step builds simurvan-snapshot, re-points the repositories, then syncs, fetches and moves every package (-uu)" \
+    commands_in_order "would run: snapshot" "--only simurvan-snapshot" \
+    "simurvan-snapshot-*.pkg.tar.*" \
+    "packaging/pacman-repo.sh /etc/pacman.conf" '$ sudo pacman -Syy --noconfirm' \
+    "packaging/pacman-fetch.sh -uu" '$ sudo pacman -Suu --noconfirm' \
+    "would run: packages" '$ sudo pacman -S --needed --noconfirm'
+# An install made before the step resumes with it alone.
+old_install() {
+    mkdir -p "$dry/state"
+    printf '%s\n' pre-snapshot packages snapper-config simurvan repo post-snapshot >"$dry/state/install.done"
+    dry_run
+    local rc=$?
+    rm -rf -- "$dry/state"
+    return "$rc"
+}
+expect 0 "SH-10: an install made before the step runs again" old_install
+expect 0 "SH-10: ... and gets the snapshot step, and only it" steps_in_order "snapshot"
 expect 1 "SH-L3: sudo never asked for a password (only -n questions)" grep -qv '^-n ' "$dry/sudo.log"
 
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

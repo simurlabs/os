@@ -1,0 +1,21 @@
+Audit RC-2: doctor's VM and GPU detection were x86/PCI-only, so aarch64 VMs and SoC GPUs got false warnings.
+Root cause: devices.rs virtual_machine read only the 'hypervisor' flag of /proc/cpuinfo 'flags' (arm64 has 'Features', no such bit); renderer/video took GPUs only from PCI class 0x03.
+Fix: Arch::vm_evidence / Arch::gpu_discovery (ADR 0130); aarch64: device tree hypervisor / fw-cfg@ node, /sys/hypervisor/type, hypervisor DMI names; DRM cards off PCI count as GPUs. x86_64 reads exactly what it read before (pinned by an_x86_64_machine_reads_only_its_cpu_flag_and_pci).
+
+=== BEFORE: the new tests with the aarch64 row reading the CPU flag and PCI only, as before
+test devices::tests::an_aarch64_virtual_machine_is_known_by_its_firmware ... FAILED
+test devices::tests::an_aarch64_gpu_off_pci_is_found_by_its_drm_card ... FAILED
+test devices::tests::an_x86_64_machine_reads_only_its_cpu_flag_and_pci ... ok
+thread 'devices::tests::an_aarch64_virtual_machine_is_known_by_its_firmware' (3539) panicked at crates/simurvan-doctor/src/devices.rs:1104:13:
+  left: Warn
+ right: Pass
+thread 'devices::tests::an_aarch64_gpu_off_pci_is_found_by_its_drm_card' (3538) panicked at crates/simurvan-doctor/src/devices.rs:1138:9:
+  left: Warn
+ right: Pass
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 116 filtered out; finished in 0.00s
+
+=== AFTER
+test devices::tests::an_aarch64_gpu_off_pci_is_found_by_its_drm_card ... ok
+test devices::tests::an_x86_64_machine_reads_only_its_cpu_flag_and_pci ... ok
+test devices::tests::an_aarch64_virtual_machine_is_known_by_its_firmware ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 116 filtered out; finished in 0.00s

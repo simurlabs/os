@@ -286,7 +286,7 @@ pub fn open_at<E: Exec>(m: &Machine<E>, root: &Path) -> Result<Option<Cache>, St
     .map_err(|e| format!("{}: {e}", medium::MANIFEST))?;
     let text =
         std::fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", medium::MANIFEST))?;
-    let manifest = Manifest::parse(&text)?;
+    let manifest = Manifest::parse(m.arch, &text)?;
     let rel = format!("{DIR}/{INDEX}");
     let bytes = std::fs::read(dir.join(INDEX)).map_err(|e| format!("{rel}: {e}"))?;
     let want = manifest
@@ -533,7 +533,8 @@ mod tests {
             put(&format!("{DIR}/{f}"), f.as_bytes());
             put(&format!("{DIR}/{f}.sig"), b"sig");
         }
-        let manifest = medium::write_manifest(&md).unwrap_or_default();
+        let manifest =
+            medium::write_manifest(simurvan_system::Arch::X86_64, &md).unwrap_or_default();
         put("simurvan/medium.sha256", manifest.as_bytes());
         put("simurvan/medium.sha256.sig", b"sig");
         if tamper {
@@ -551,6 +552,7 @@ mod tests {
                 "gpgv",
                 "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
             ),
+            arch: simurvan_system::Arch::X86_64,
         }
     }
 
@@ -592,6 +594,7 @@ mod tests {
         let none = Machine {
             root: t.path().to_owned(),
             exec: crate::fake::Script::default(),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(matches!(open_at(&none, t.path()), Ok(None)));
         let mut m = medium(t.path(), false);

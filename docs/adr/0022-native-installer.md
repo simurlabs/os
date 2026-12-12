@@ -1,6 +1,6 @@
 # 0022. Simurvan's own installer on the ISO
 
-- Status: accepted (2026-11-30, Saman); implementation pending (ROADMAP phase 1B). Until every phase 1B item is ticked, the ISO keeps `simurvan-install` with archinstall (ADR 0007). Decision 5's typed disk path superseded by [0069](0069-the-summary-replaces-the-typed-disk-path.md) (the summary and its second question)
+- Status: accepted (2026-11-30, Saman); implementation pending (ROADMAP phase 1B). Until every phase 1B item is ticked, the ISO keeps `simurvan-install` with archinstall (ADR 0007). Decision 5's typed disk path superseded by [0069](0069-the-summary-replaces-the-typed-disk-path.md) (the summary and its second question). Decision 5's "device-mapper device ... never offered" superseded by the installer as built (audit IL-08, IC-15): LVM volumes, RAID arrays, unlocked LUKS containers and other device-mapper devices that are active but not mounted, on the chosen disk alone, keep it offered and are stopped by the erase; a mounted one or active swap still refuses the disk, and one shared with another disk refuses both
 - Date: 2026-11-30
 - Supersedes: [0007](0007-iso-installer-uses-archinstall.md) (the ISO installer drives archinstall), once phase 1B is done
 - Depends on: [0021](0021-limine-bootloader.md) (Limine)

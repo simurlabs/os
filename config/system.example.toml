@@ -1,17 +1,21 @@
 # Simurvan — system.toml
 #
-# This one file describes your whole machine. Edit it, then run:
+# This file will describe your whole machine. Check an edit with:
 #
 #   simurvan config check    # validate without changing anything
-#   simurvan apply --dry-run # show what would change   (phase 2)
-#   simurvan apply           # make it so               (phase 2)
+#
+# Simurvan applies appearance.theme, update.snapshot_before_update,
+# update.keep_snapshots and [[project]] today. The keys marked
+# "not applied yet" are validated but read by nothing until phase 2
+# (docs/ROADMAP.md); set one off its default and `simurvan config check`
+# warns and says where that setting lives today (docs/CONFIG.md).
 #
 # Every section is optional except schema_version. Unknown keys are errors,
 # so a typo never silently falls back to a default.
 
 schema_version = 1
 
-[system]
+[system]  # not applied yet
 # IANA zone. Leave it out to keep the current system setting.
 # timezone = "Asia/Tehran"
 locale = "en_US.UTF-8"
@@ -21,11 +25,11 @@ keyboard_layouts = ["us"]
 [appearance]
 # chini (light, porcelain) | lajvard (dark, lapis)
 theme = "chini"
-font = "JetBrains Mono"
-font_size = 11
-gaps = 6
+font = "JetBrains Mono"  # not applied yet
+font_size = 11          # not applied yet
+gaps = 6                # not applied yet
 
-[keybindings]
+[keybindings]  # not applied yet: docs/KEYBINDINGS.md, ~/.config/simurvan/keys.lua
 # The OS modifier: "super" or "alt". Built-in bindings are written as MOD+...
 modifier = "super"
 
@@ -33,16 +37,17 @@ modifier = "super"
 [keybindings.overrides]
 # "terminal.open" = "MOD+Return"
 
-[apps]
+[apps]  # not applied yet: ~/.config/simurvan/apps.lua
 terminal = "foot"
 editor = "nvim"
 browser = "chromium"
 
 [update]
 # stable | testing | nightly
-channel = "stable"
+channel = "stable"  # not applied yet: /etc/pacman.conf's [simurvan]
 # Keep this on: it is what makes every update reversible.
 snapshot_before_update = true
+# How many updates keep their snapshots (a pre and a post each).
 keep_snapshots = 10
 
 # Project workspaces (phase 4). One [[project]] block per project.

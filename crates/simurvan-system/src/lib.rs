@@ -23,7 +23,9 @@
 //! Every external program goes through [`Exec`] and every file through the
 //! [`Machine`]'s root, so the whole flow is tested without a real machine.
 
+pub mod arch;
 pub mod boot;
+pub mod boot_admin;
 pub mod display;
 pub mod dkms;
 pub mod exec;
@@ -36,6 +38,7 @@ pub mod layout;
 pub mod limine;
 pub mod migrate;
 pub mod modules;
+pub mod pending;
 pub mod pkgfiles;
 pub mod rollback;
 pub mod snapper;
@@ -45,6 +48,7 @@ pub mod update;
 #[cfg(test)]
 pub(crate) mod fake;
 
+pub use arch::Arch;
 pub use exec::{Exec, System};
 
 use std::path::{Path, PathBuf};
@@ -119,6 +123,26 @@ pub(crate) mod failpoint {
     }
     pub fn disarm_all() {
         ARMED.with(|a| a.borrow_mut().clear());
+        MEANWHILE.with(|m| m.borrow_mut().clear());
+    }
+    type Meanwhile = Vec<(String, Box<dyn FnOnce()>)>;
+    thread_local! {
+        /// What someone else does at a point, once: another program saving
+        /// a file the operation is about to replace.
+        static MEANWHILE: RefCell<Meanwhile> = RefCell::new(Vec::new());
+    }
+    /// Run `act` when the operation next reaches `name`, as another
+    /// program would at that moment.
+    pub fn meanwhile(name: &str, act: impl FnOnce() + 'static) {
+        MEANWHILE.with(|m| m.borrow_mut().push((name.to_owned(), Box::new(act))));
+    }
+    /// The act waiting at `name`, taken out.
+    pub fn take_meanwhile(name: &str) -> Option<Box<dyn FnOnce()>> {
+        MEANWHILE.with(|m| {
+            let mut m = m.borrow_mut();
+            let i = m.iter().position(|(n, _)| n == name)?;
+            Some(m.remove(i).1)
+        })
     }
     /// A simulated kill (power cut, `kill -9`) at a step boundary: the
     /// panic payload [`step`] throws. Nothing after the boundary runs, not
@@ -190,6 +214,10 @@ pub(crate) fn fail_point(name: &str) -> Result<(), Error> {
     #[cfg(test)]
     failpoint::step(name);
     #[cfg(test)]
+    if let Some(act) = failpoint::take_meanwhile(name) {
+        act();
+    }
+    #[cfg(test)]
     if failpoint::hit(name) {
         return Err(Error::Io {
             path: PathBuf::from(name),
@@ -206,6 +234,11 @@ pub(crate) fn fail_point(name: &str) -> Result<(), Error> {
 pub struct Machine<E: Exec> {
     pub root: PathBuf,
     pub exec: E,
+    /// Its processor architecture: the row of [`Arch`]'s table its boot
+    /// files, kernel images and partition types follow (ADR 0130). The real
+    /// machine's is the one this program was built for; a test says which
+    /// machine it plays, so its fixtures never depend on the host it runs on.
+    pub arch: Arch,
 }
 
 impl Machine<System> {
@@ -214,6 +247,7 @@ impl Machine<System> {
         Self {
             root: PathBuf::from("/"),
             exec: System,
+            arch: Arch::HOST,
         }
     }
 }
@@ -238,6 +272,20 @@ impl<E: Exec> Machine<E> {
     }
 }
 
+/// The effective user id of this process, from `/proc/self/status` (no
+/// unsafe libc call): the owner of every directory and file it makes.
+/// Always the live process's, whatever [`Machine`] root a test uses.
+pub(crate) fn effective_uid() -> Option<u32> {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("Uid:"))?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
 /// Write `bytes` to `path` atomically: temp file in the same directory,
 /// fsync, rename, fsync the directory. The temp file never outlives an error.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
@@ -246,11 +294,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
         .parent()
         .ok_or_else(|| Error::Invalid(format!("{} has no parent", path.display())))?;
     std::fs::create_dir_all(dir).map_err(io_err(dir))?;
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.simurvan-{}.tmp", std::process::id()));
+    let tmp = temp_beside(path)?;
     let result = (|| {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
@@ -263,6 +307,98 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
         let _ = std::fs::remove_file(&tmp);
     }
     result.map_err(io_err(path))
+}
+
+/// The temp file every write of simurvan's makes beside `path` before it
+/// renames it into place: `.NAME.simurvan-PID.tmp`, where PID is the
+/// writing process. The one scheme ([`write_atomic`],
+/// [`boot::stage`]) is what lets [`sweep_stale_temps`] tell a temp file a
+/// crash left from one a running process is still writing (audit SY-15).
+pub(crate) fn temp_beside(path: &Path) -> Result<PathBuf, Error> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| Error::Invalid(format!("{} has no parent", path.display())))?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(dir.join(format!(".{name}.simurvan-{}.tmp", std::process::id())))
+}
+
+/// Who wrote one of simurvan's temp files.
+#[derive(Debug, PartialEq, Eq)]
+enum TempWriter {
+    /// The process with this PID ([`temp_beside`]'s scheme).
+    Process(u32),
+    /// A release before that scheme (the fixed `.NAME.simurvan.tmp`): its
+    /// writer cannot be running any more, the release that wrote it was
+    /// replaced.
+    OldRelease,
+}
+
+/// Who wrote a temp file named `name`; `None` when it is not one of
+/// simurvan's.
+fn temp_writer(name: &str) -> Option<TempWriter> {
+    let rest = name.strip_prefix('.')?.strip_suffix(".tmp")?;
+    if rest.ends_with(".simurvan") {
+        return Some(TempWriter::OldRelease);
+    }
+    let (_, pid) = rest.rsplit_once(".simurvan-")?;
+    if pid.is_empty() || !pid.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    pid.parse().ok().map(TempWriter::Process)
+}
+
+/// Where simurvan writes through temp files, each with how deep to look:
+/// the EFI partition (its room is what an update arms with), simurvan's
+/// own state, `/etc` (modprobe.d, mkinitcpio's preset) and the kept
+/// modules' marks one level into `/usr/lib/modules`.
+const TEMP_DIRS: [(&str, usize); 4] = [
+    ("/boot", 6),
+    ("/var/lib/simurvan", 6),
+    ("/etc", 4),
+    ("/usr/lib/modules", 1),
+];
+
+/// Remove the temp files of simurvan's ([`temp_beside`]) whose writer is no
+/// longer running: what a crash, a power cut or `kill -9` between a write
+/// and its rename left. They took room on the EFI partition and went into
+/// every snapshot. A file a running process writes (its `/proc/PID` is
+/// there) and every file of anyone else's stay. Links are not followed.
+/// Best effort: a file that cannot be removed is left for the next run.
+pub(crate) fn sweep_stale_temps<E: Exec>(m: &Machine<E>) {
+    fn sweep(dir: &Path, depth: usize, proc: &Path) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.filter_map(Result::ok) {
+            let Ok(kind) = e.file_type() else { continue };
+            if kind.is_dir() {
+                if depth > 0 {
+                    sweep(&e.path(), depth - 1, proc);
+                }
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let stale = match temp_writer(&e.file_name().to_string_lossy()) {
+                Some(TempWriter::OldRelease) => true,
+                Some(TempWriter::Process(pid)) => {
+                    pid != std::process::id() && !proc.join(pid.to_string()).exists()
+                }
+                None => false,
+            };
+            if stale {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    let proc = m.path("/proc");
+    for (dir, depth) in TEMP_DIRS {
+        sweep(&m.path(dir), depth, &proc);
+    }
 }
 
 /// Make a rename to `path` durable: fsync the file under its new name, then
@@ -339,11 +475,40 @@ mod tests {
     }
 
     #[test]
+    fn temp_files_are_known_by_their_writer() {
+        assert_eq!(
+            temp_writer(".limine.conf.simurvan-123.tmp"),
+            Some(TempWriter::Process(123))
+        );
+        assert_eq!(
+            temp_writer(".vmlinuz-linux.simurvan.tmp"),
+            Some(TempWriter::OldRelease)
+        );
+        assert_eq!(temp_writer(".a.simurvan-.tmp"), None);
+        assert_eq!(temp_writer(".a.simurvan-12x.tmp"), None);
+        assert_eq!(temp_writer("limine.conf.simurvan-1.tmp"), None);
+        assert_eq!(temp_writer(".fstab.tmp"), None);
+        let p = Path::new("/boot/limine/limine.conf");
+        let tmp = temp_beside(p).ok();
+        let name = tmp
+            .as_ref()
+            .and_then(|t| t.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        assert_eq!(
+            temp_writer(&name),
+            Some(TempWriter::Process(std::process::id()))
+        );
+        assert_eq!(tmp.as_deref().and_then(Path::parent), p.parent());
+    }
+
+    #[test]
     fn root_from_proc_status() {
         let t = tempfile::tempdir().expect("temp dir");
         let m = Machine {
             root: t.path().to_owned(),
             exec: fake::Script::default(),
+            arch: crate::Arch::X86_64,
         };
         assert!(!m.is_root());
         let p = t.path().join("proc/self");

@@ -7,6 +7,7 @@
 
 use crate::disks::{ESP_NAME, ROOT_NAME};
 use crate::plan::SUBVOLUMES;
+use crate::secret::write_secret;
 use simurvan_system::{Exec, Machine};
 
 /// Where the installed system is mounted.
@@ -390,22 +391,6 @@ pub fn snapshots<E: Exec>(m: &Machine<E>) -> Result<Vec<(u32, String)>, String> 
     Ok(v)
 }
 
-fn write_secret(p: &std::path::Path, s: &str) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
-    }
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(p)
-        .map_err(|e| e.to_string())?;
-    f.write_all(s.as_bytes()).map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -452,6 +437,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default().lenient(),
+            arch: simurvan_system::Arch::X86_64,
         };
         let r = open(&m, &f, "");
         (r, m.exec.seen())
@@ -534,6 +520,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default().lenient(),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(open(&m, &f, "secret words").is_ok());
         let seen = m.exec.seen();
@@ -570,6 +557,7 @@ mod tests {
             exec: Script::default()
                 .lenient()
                 .fail("cryptsetup open", "No key available"),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(open(&m, &f, "wrong").is_err_and(|e| e.contains("does not open it")));
         assert!(!m.exec.seen().iter().any(|c| c.starts_with("mount")));
@@ -592,6 +580,7 @@ mod tests {
                     let _ = std::fs::remove_file(&gone);
                 })
                 .lenient(),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(open(&m, &f, "secret words").is_ok());
         let seen = m.exec.seen();
@@ -627,6 +616,7 @@ mod tests {
                     "Device simurvan-rescue already exists.",
                 )
                 .lenient(),
+            arch: simurvan_system::Arch::X86_64,
         };
         let r = open(&m, &f, "the right one");
         assert!(
@@ -656,6 +646,7 @@ mod tests {
                 exec: Script::default()
                     .fail_with("cryptsetup open", code, stderr)
                     .lenient(),
+                arch: simurvan_system::Arch::X86_64,
             };
             open(&m, &f, "words")
         };
@@ -700,6 +691,7 @@ mod tests {
                     "Device simurvan-rescue is still in use.",
                 )
                 .lenient(),
+            arch: simurvan_system::Arch::X86_64,
         };
         let r = close(&m);
         assert!(
@@ -718,6 +710,7 @@ mod tests {
                 "arch-chroot /mnt simurvan rollback --list",
                 "chroot: failed to run command 'simurvan': No such file or directory",
             ),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(snapshots(&m).is_err_and(|e| e.contains("No such file or directory")));
     }
@@ -731,6 +724,7 @@ mod tests {
                 "arch-chroot /mnt simurvan rollback --list",
                 "    #  date                 type    description\n    1  2026-12-02 03:00:00  single  Simurvan as installed\n    2  2026-12-03 10:00:00  before  simurvan update\n",
             ),
+            arch: simurvan_system::Arch::X86_64,
         };
         let s = snapshots(&m).expect("the list");
         assert_eq!(s.iter().map(|x| x.0).collect::<Vec<_>>(), vec![2, 1]);

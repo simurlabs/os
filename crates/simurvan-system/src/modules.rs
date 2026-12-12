@@ -92,10 +92,17 @@ fn cp<E: Exec>(m: &Machine<E>, from: &Path, to: &Path, no_clobber: bool) -> Resu
 /// Before a transaction that upgrades or removes a kernel: copy the modules
 /// of every installed kernel aside. Returns the versions copied.
 ///
+/// Copies already in [`KEEP`] are what a [`restore`] that failed left, and
+/// may be the only copy of a removed kernel's modules, the ones a slot's
+/// kernel needs: they are put back first, as [`restore`] would have, and
+/// only then is [`KEEP`] used again (audit SY-12).
+///
 /// # Errors
 ///
 /// Fails when a copy fails; pacman then stops before it changes anything
-/// (the hook has `AbortOnFail`), with the partial copy removed.
+/// (the hook has `AbortOnFail`), with the partial copy removed. Fails too,
+/// before copying anything, when a copy left by an earlier transaction
+/// cannot be put back; it stays in [`KEEP`].
 pub fn save<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
     let keep = m.path(KEEP);
     // Only Limine's slots start a kernel whose package is gone, and only
@@ -104,7 +111,12 @@ pub fn save<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
         return Ok(Vec::new());
     }
     if keep.exists() {
-        std::fs::remove_dir_all(&keep).map_err(io_err(&keep))?;
+        put_back(m).map_err(|e| {
+            Error::Invalid(format!(
+                "{} holds modules an earlier kernel transaction saved and could not put back ({e}); they may be the only copy a kernel Limine can still start needs, so nothing was changed. Free space or fix the cause, then run the transaction again",
+                keep.display()
+            ))
+        })?;
     }
     let mut saved = Vec::new();
     for (ver, dir) in version_dirs(&m.path(MODULES)) {
@@ -129,11 +141,28 @@ pub fn save<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
 ///
 /// # Errors
 ///
-/// Fails when a copy cannot be put back; the copies stay in [`KEEP`].
+/// Fails when a copy cannot be put back; the copies stay in [`KEEP`], and
+/// the next [`save`] puts them back before anything else.
 pub fn restore<E: Exec>(m: &Machine<E>) -> Result<Kept, Error> {
+    let restored = put_back(m)?;
+    Ok(Kept {
+        restored,
+        pruned: prune(m)?,
+    })
+}
+
+/// Empty [`KEEP`]: each copy of a kernel whose package is gone goes back
+/// to its directory as a kept copy ([`KEPT_MARK`]), each copy of a kernel
+/// still installed is dropped. Returns the versions put back.
+///
+/// # Errors
+///
+/// Fails when a copy cannot be put back; it and those after it stay in
+/// [`KEEP`].
+fn put_back<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
     let modules = m.path(MODULES);
     let keep = m.path(KEEP);
-    let mut out = Kept::default();
+    let mut restored = Vec::new();
     for (ver, saved) in version_dirs(&keep) {
         let dir = modules.join(&ver);
         if owned(&dir) {
@@ -160,13 +189,12 @@ pub fn restore<E: Exec>(m: &Machine<E>) -> Result<Kept, Error> {
             &dir.join(KEPT_MARK),
             b"The modules of a kernel whose package was upgraded or removed, kept by\nsimurvan for the boot entry that can still start it (ADR 0021).\n",
         )?;
-        out.restored.push(ver);
+        restored.push(ver);
     }
     if keep.exists() {
         std::fs::remove_dir_all(&keep).map_err(io_err(&keep))?;
     }
-    out.pruned = prune(m)?;
-    Ok(out)
+    Ok(restored)
 }
 
 /// Before a transaction: move aside every kept directory whose release a
@@ -329,9 +357,40 @@ fn needed<E: Exec>(m: &Machine<E>) -> Option<BTreeSet<String>> {
     let c = crate::limine::read_config(m).ok()?;
     let images: BTreeSet<&String> = c.entries.iter().map(|e| &e.kernel).collect();
     for k in images {
-        v.insert(kernel_version(&esp.join(k))?);
+        v.insert(kernel_release(m, &esp.join(k))?);
     }
     Some(v)
+}
+
+/// The release (`uname -r`) of the kernel image at `image` (a path on this
+/// machine), told the way the machine's architecture allows
+/// ([`crate::Arch::kernel_release`]): from an x86 image's setup header
+/// ([`kernel_version`]); on aarch64, whose images carry no version Simurvan
+/// can read, by the package's own copy of it, the
+/// `/usr/lib/modules/<release>/vmlinuz` of the same bytes (a kept
+/// directory keeps its copy too). `None` when it cannot be told: then
+/// [`prune`] removes nothing. On aarch64 the x86 header was never there,
+/// so every kept directory stayed forever (audit SY-7).
+pub fn kernel_release<E: Exec>(m: &Machine<E>, image: &Path) -> Option<String> {
+    match m.arch.kernel_release() {
+        crate::arch::KernelRelease::SetupHeader => kernel_version(image),
+        crate::arch::KernelRelease::PackageImage => package_release(m, image),
+    }
+}
+
+/// The release whose module directory holds a `vmlinuz` with the same
+/// bytes as `image`: Arch's kernel packages install the image there, and
+/// mkinitcpio copies that file to `/boot`, as Simurvan copies it to its
+/// slots. Sizes are compared first ([`crate::boot::same_file`]), so only a
+/// candidate is read through.
+fn package_release<E: Exec>(m: &Machine<E>, image: &Path) -> Option<String> {
+    if !image.is_file() {
+        return None;
+    }
+    version_dirs(&m.path(MODULES))
+        .into_iter()
+        .find(|(_, dir)| crate::boot::same_file(image, &dir.join("vmlinuz")))
+        .map(|(ver, _)| ver)
 }
 
 /// The release (`uname -r`) of an x86 Linux kernel image, from its setup
@@ -343,7 +402,7 @@ pub fn kernel_version(image: &Path) -> Option<String> {
     let mut f = std::fs::File::open(image).ok()?;
     let mut hdr = [0u8; 0x210];
     f.read_exact(&mut hdr).ok()?;
-    if &hdr[0x202..0x206] != b"HdrS" {
+    if !crate::Arch::X86_64.is_kernel_image(&hdr) {
         return None;
     }
     let ptr = u16::from_le_bytes([hdr[0x20E], hdr[0x20F]]);
@@ -439,6 +498,7 @@ pub(crate) mod tests {
         Machine {
             root: r.to_path_buf(),
             exec: s,
+            arch: crate::Arch::X86_64,
         }
     }
 
@@ -541,6 +601,59 @@ pub(crate) mod tests {
         assert!(r.join("usr/lib/modules/7.3.6-arch1-2/pkgbase").is_file());
     }
 
+    /// An arm64 kernel Image (`ARM\x64` at 0x38): it names no release,
+    /// so `tag` only makes two of them differ.
+    fn arm64_image(tag: &str) -> Vec<u8> {
+        let mut k = vec![0u8; 0x200];
+        k[0..2].copy_from_slice(b"MZ");
+        k[0x38..0x3C].copy_from_slice(b"ARM\x64");
+        k.extend(tag.bytes());
+        k
+    }
+
+    /// Audit SY-7: an arm64 image has no x86 setup header, so no release
+    /// was ever read from one, `needed` was `None` and a kept module tree
+    /// stayed under /usr/lib/modules forever. On aarch64 an image's release
+    /// is the module directory whose `vmlinuz` has the same bytes (the
+    /// package's own copy, kept with a kept tree), and the tree goes once
+    /// no entry starts its kernel.
+    #[test]
+    fn an_arm64_kernels_modules_go_once_no_entry_starts_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let m = Machine {
+            root: r.to_path_buf(),
+            exec: Script::default(),
+            arch: crate::Arch::Aarch64,
+        };
+        let (old, new) = (arm64_image("7.3.5"), arm64_image("7.3.6"));
+        kernel_dir(r, "7.3.6-arch1-2");
+        put(&r.join("usr/lib/modules/7.3.6-arch1-2/vmlinuz"), &new);
+        let kept = r.join("usr/lib/modules/7.3.5-arch1-1");
+        put(&kept.join(KEPT_MARK), b"");
+        put(&kept.join("vmlinuz"), &old);
+        put(&r.join("proc/sys/kernel/osrelease"), b"7.3.6-arch1-2\n");
+        esp(r, "7.3.6-arch1-2", "7.3.5-arch1-1");
+        put(&r.join("boot/vmlinuz-linux"), &new);
+        put(&r.join("boot/simurvan/slot-a/vmlinuz-linux"), &old);
+        assert_eq!(
+            kernel_release(&m, &r.join("boot/vmlinuz-linux")).as_deref(),
+            Some("7.3.6-arch1-2")
+        );
+        assert_eq!(
+            kernel_release(&m, &r.join("boot/simurvan/slot-a/vmlinuz-linux")).as_deref(),
+            Some("7.3.5-arch1-1")
+        );
+        assert_eq!(prune(&m).ok(), Some(Vec::new()), "slot A starts 7.3.5");
+        assert!(kept.exists());
+        put(&r.join("boot/simurvan/slot-a/vmlinuz-linux"), &new);
+        assert_eq!(prune(&m).ok(), Some(vec!["7.3.5-arch1-1".to_owned()]));
+        assert!(!kept.exists());
+        // An image no package installed names no release: nothing goes.
+        put(&r.join("boot/vmlinuz-linux"), &arm64_image("built by hand"));
+        assert_eq!(kernel_release(&m, &r.join("boot/vmlinuz-linux")), None);
+    }
+
     #[test]
     fn the_running_kernel_and_unreadable_images_keep_their_modules() {
         let t = tempfile::tempdir().expect("temp dir");
@@ -586,6 +699,39 @@ pub(crate) mod tests {
         assert!(!r.join("usr/lib/modules/.simurvan-keep").exists());
         assert!(!is_kept(&m, "7.3.6-arch1-2"));
         assert!(r.join("usr/lib/modules/7.3.6-arch1-2/pkgbase").is_file());
+    }
+
+    #[test]
+    fn a_copy_a_failed_restore_left_is_put_back_before_the_next_save() {
+        // audit SY-12: a restore that failed leaves its copies in KEEP, the
+        // only copy of a removed kernel's modules (the slot's kernel needs
+        // them). The next transaction's save cleared KEEP first and lost
+        // them; it puts them back first now.
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        // The kernel installed now, and the one a failed restore left in
+        // KEEP: its package is gone, its directory with it.
+        kernel_dir(r, "7.3.6-arch1-2");
+        esp(r, "7.3.6-arch1-2", "7.3.5-arch1-1");
+        let left = r.join("usr/lib/modules/.simurvan-keep/7.3.5-arch1-1");
+        put(&left.join("pkgbase"), b"linux\n");
+        put(&left.join("kernel/net/dummy.ko.zst"), b"7.3.5-arch1-1");
+        let m = machine(
+            r,
+            effect_script(vec![cp_effect(
+                r,
+                "usr/lib/modules/7.3.6-arch1-2",
+                "usr/lib/modules/.simurvan-keep/7.3.6-arch1-2",
+                false,
+            )]),
+        );
+        let saved = save(&m);
+        assert_eq!(saved.ok(), Some(vec!["7.3.6-arch1-2".to_owned()]));
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        let back = r.join("usr/lib/modules/7.3.5-arch1-1");
+        assert!(back.join("kernel/net/dummy.ko.zst").is_file(), "lost");
+        assert!(is_kept(&m, "7.3.5-arch1-1") && !back.join("pkgbase").exists());
+        assert!(!left.exists());
     }
 
     #[test]

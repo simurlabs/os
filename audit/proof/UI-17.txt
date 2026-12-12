@@ -1,0 +1,15 @@
+Audit UI-17: the Limine libalpm hook targeted only usr/share/limine/BOOTX64.EFI while the package is arch=(x86_64 aarch64).
+Root cause: one hard-coded Target; nothing tied it to the architectures the package is built for.
+Fix: Target for BOOTAA64.EFI too; test reads the hook and requires exactly limine_shipped(arch) for every Arch row.
+
+=== BEFORE (hook of main 6370336)
+test limine::tests::the_limine_hook_fires_for_every_architectures_binary ... FAILED
+assertion `left == right` failed
+  left: ["usr/share/limine/BOOTX64.EFI"]
+ right: ["usr/share/limine/BOOTX64.EFI", "usr/share/limine/BOOTAA64.EFI"]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 296 filtered out; finished in 0.00s
+
+=== AFTER
+test limine::tests::the_limine_hook_fires_for_every_architectures_binary ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 296 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

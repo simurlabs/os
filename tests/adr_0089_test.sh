@@ -308,9 +308,12 @@ I2=$ROOT/iso/profile/airootfs/etc/initcpio/install/simurvan-medium
 ok "the live initramfs always has btrfs" grep -qx '    add_module "btrfs"' "$I2"
 ok "and overlay" grep -qx '    add_module "overlay"' "$I2"
 ok "the marker is one path everywhere: live-root.sh" grep -qx 'LIVE_LAYER_MARK=arch/x86_64/airootfs.layer' "$ROOT/iso/live-root.sh"
-ok "the installer" grep -qF 'pub const LIVE_LAYER: &str = "arch/x86_64/airootfs.layer";' "$ROOT/crates/simurvan-install-core/src/medium.rs"
+# ADR 0130: the installer builds the marker from the architecture table;
+# the x86_64 row's archiso directory and the pinned unit test keep it this
+# same path, byte for byte.
+ok "the installer" bash -c 'grep -qF "format!(\"{}/airootfs.layer\", arch.archiso_dir())" "$1" && grep -qF "Self::X86_64 => \"arch/x86_64\"," "$2" && grep -qF "assert_eq!(live_layer(Arch::X86_64), \"arch/x86_64/airootfs.layer\");" "$1"' _ "$ROOT/crates/simurvan-install-core/src/medium.rs" "$ROOT/crates/simurvan-system/src/arch.rs"
 ok "the hook" grep -qF 'mark="$base/airootfs.layer"' "$HOOK"
-ok "the installer reads the shared files from the live root then" grep -qF 'f.medium_root().join(crate::medium::LIVE_LAYER).is_file()' "$ROOT/crates/simurvan-install-core/src/steps.rs"
+ok "the installer reads the shared files from the live root then" bash -c 'tr -d " \n" <"$1" | grep -qF "f.medium_root().join(crate::medium::live_layer(m.arch)).is_file()"' _ "$ROOT/crates/simurvan-install-core/src/steps.rs"
 E=$ROOT/tests/e2e/iso-live.sh
 ok "the E2E asserts the live root is the image" grep -q 'PASS the live root is the system image' "$E"
 ok "and fails when the medium carries the image but the live root is not on it" grep -q 'FAIL the live root does not stand on the block image' "$E"

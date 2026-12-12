@@ -17,22 +17,29 @@
 //! refused while a move waits for its trial boot.
 
 use crate::limine::{self, EfiVars, KernelFiles, Loader};
-use crate::{Error, Exec, Machine, io_err};
+use crate::{Arch, Error, Exec, Machine, io_err};
 use std::path::Path;
 
 /// The move's record on the ESP: `state=trial|done|failed`, the boot that
 /// wrote it, the firmware entry it made and the `BootOrder` before it.
 pub const MARKER: &str = "simurvan/migration";
-/// systemd-boot's removable copy, kept for the way back.
-pub const REMOVABLE_KEPT: &str = "EFI/BOOT/BOOTX64.EFI.systemd-boot";
+/// systemd-boot's removable copy on a machine of `arch`, kept beside the
+/// removable path for the way back.
+#[must_use]
+pub fn removable_kept(arch: Arch) -> String {
+    format!("{}.systemd-boot", limine::limine_removable(arch))
+}
 /// Where a config that lost its trial is set aside.
 pub const CONFIG_FAILED: &str = "limine/limine.conf.failed";
 /// Where the config goes on the way back.
 pub const CONFIG_OFF: &str = "limine/limine.conf.off";
-/// systemd-boot's own files, which the way back needs.
-pub const SYSTEMD_BOOT: &str = "EFI/systemd/systemd-bootx64.efi";
+/// systemd-boot's own binary on a machine of `arch`
+/// ([`Arch::systemd_boot`]), which the way back needs.
+#[must_use]
+pub fn systemd_boot(arch: Arch) -> String {
+    format!("EFI/systemd/{}", arch.systemd_boot())
+}
 const FW_LABEL: &str = "Simurvan";
-const FW_LOADER: &str = "\\EFI\\simurvan\\BOOTX64.EFI";
 
 /// The move's record.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,10 +165,9 @@ fn simurvan_entries(listing: &str) -> Vec<String> {
     })
 }
 
-fn systemd_boot_entries(listing: &str) -> Vec<String> {
+fn systemd_boot_entries(arch: Arch, listing: &str) -> Vec<String> {
     entries_where(listing, |r| {
-        r.starts_with("Linux Boot Manager")
-            || r.to_ascii_lowercase().contains("systemd-bootx64.efi")
+        r.starts_with("Linux Boot Manager") || r.to_ascii_lowercase().contains(arch.systemd_boot())
     })
 }
 
@@ -288,23 +294,35 @@ fn copy_verified(from: &Path, to: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// What the snapshot pair around [`install_limine`] is called.
+pub const LIMINE_PAIR: &str = "simurvan boot migrate: install limine";
+/// snapper's config for the root subvolume: with it, the install has a
+/// snapshot pair.
+const SNAPPER_ROOT: &str = "/etc/snapper/configs/root";
+
 /// Install the snapshot's limine, the version it pins, before
 /// [`to_limine`] (which refuses any other version): its databases first (a
 /// fresh install keeps none), from the repositories this machine already
 /// uses. Those databases may be newer than what is installed (the snapshot
 /// moved since the last `simurvan update`): installing limine against them
 /// would be a partial upgrade, so it is refused then, as `simurvan update
-/// --add` refuses it.
+/// --add` refuses it. It holds the update lock, so no update runs beside
+/// it, and on a machine with snapper's `root` config pacman runs inside a
+/// snapshot pair of its own ([`LIMINE_PAIR`]; ADR 0006, audit SY-6).
 ///
 /// # Errors
 ///
-/// Fails when the databases cannot be synced or pacman cannot install
-/// limine; refuses (`Busy`) when an installed package has an upgrade.
+/// Fails when an update is running, the databases cannot be synced, the
+/// pre snapshot cannot be taken or pacman cannot install limine; refuses
+/// (`Busy`) when an installed package has an upgrade.
 pub fn install_limine<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
-    crate::update::sync_for(m, &["limine".to_owned()])?;
-    let code = m
-        .exec
-        .live("pacman", &["-S", "--needed", "--noconfirm", "limine"])?;
+    let _lock = crate::update::lock(m)?;
+    crate::update::sync_for(m, &["limine".to_owned()], false)?;
+    let install = ["-S", "--needed", "--noconfirm", "limine"];
+    if m.path(SNAPPER_ROOT).is_file() {
+        return crate::update::pacman_in_pair(m, LIMINE_PAIR, &install);
+    }
+    let code = m.exec.live("pacman", &install)?;
     if code != 0 {
         return Err(Error::Failed {
             program: "pacman".into(),
@@ -326,17 +344,23 @@ pub struct Moved {
 /// Nothing systemd-boot reads is changed: its files, its entries, its place
 /// first in `BootOrder`. Can be run again after it failed half way.
 ///
+/// It holds the update lock from before its checks to its end: an update
+/// started after the check for one under way would choose between
+/// systemd-boot's fallback and Limine's slots ([`limine::configured`])
+/// while this writes Limine's config (audit SY-16).
+///
 /// # Errors
 ///
 /// Refuses when this boot did not come through systemd-boot, Limine is set
 /// up already, the pinned limine package is not installed, an update is
-/// under way, or the ESP is short of room; fails on a write or a firmware
+/// running or under way, or the ESP is short of room; fails on a write or a firmware
 /// call, leaving the config unwritten (systemd-boot stays in charge).
 #[allow(
     clippy::too_many_lines,
     reason = "the move's steps in the order that keeps systemd-boot in charge until the end"
 )]
 pub fn to_limine<E: Exec>(m: &Machine<E>) -> Result<Moved, Error> {
+    let _lock = crate::update::lock(m)?;
     match limine::running_loader(m) {
         Loader::Other(s) if s.starts_with("systemd-boot") => {}
         Loader::Limine(_) => {
@@ -382,13 +406,14 @@ pub fn to_limine<E: Exec>(m: &Machine<E>) -> Result<Moved, Error> {
         }
     }
     let esp = m.path(limine::ESP);
-    if !esp.join(SYSTEMD_BOOT).is_file() {
+    let systemd_boot = systemd_boot(m.arch);
+    if !esp.join(&systemd_boot).is_file() {
         return Err(Error::Layout(format!(
-            "/boot/{SYSTEMD_BOOT} is missing: the way back to systemd-boot would not work"
+            "/boot/{systemd_boot} is missing: the way back to systemd-boot would not work"
         )));
     }
     let (files, cmdline) = from_systemd_boot(m)?;
-    let shipped = m.path(limine::LIMINE_SHIPPED);
+    let shipped = m.path(&limine::limine_shipped(m.arch));
     let mut need =
         std::fs::metadata(&shipped).map_err(io_err(&shipped))?.len() + limine::ARM_HEADROOM;
     for slot in [limine::SLOT_A, limine::SLOT_B] {
@@ -403,10 +428,11 @@ pub fn to_limine<E: Exec>(m: &Machine<E>) -> Result<Moved, Error> {
     }
     let look = limine::place_wallpaper(m)?;
     crate::fail_point("migrate:binary")?;
-    copy_verified(&shipped, &esp.join(limine::LIMINE_PRIMARY))?;
-    let removable = esp.join(limine::LIMINE_REMOVABLE);
-    if removable.is_file() && !esp.join(REMOVABLE_KEPT).exists() {
-        copy_verified(&removable, &esp.join(REMOVABLE_KEPT))?;
+    copy_verified(&shipped, &esp.join(limine::limine_primary(m.arch)))?;
+    let removable = esp.join(limine::limine_removable(m.arch));
+    let kept = esp.join(removable_kept(m.arch));
+    if removable.is_file() && !kept.exists() {
+        copy_verified(&removable, &kept)?;
     }
 
     // 2. The firmware entry, not first: systemd-boot keeps its place.
@@ -425,7 +451,7 @@ pub fn to_limine<E: Exec>(m: &Machine<E>) -> Result<Moved, Error> {
                 "--part",
                 &part,
                 "--loader",
-                FW_LOADER,
+                &limine::limine_loader_path(m.arch),
                 "--label",
                 FW_LABEL,
                 "--unicode",
@@ -501,8 +527,8 @@ pub fn check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
         EfiVars::of(m).remove(&m.exec, "LoaderEntryOneShot")?;
         crate::fail_point("migrate:removable")?;
         copy_verified(
-            &esp.join(limine::LIMINE_PRIMARY),
-            &esp.join(limine::LIMINE_REMOVABLE),
+            &esp.join(limine::limine_primary(m.arch)),
+            &esp.join(limine::limine_removable(m.arch)),
         )?;
         mk.state = State::Done;
         write_marker(m, &mk)?;
@@ -542,12 +568,14 @@ fn set_config_aside<E: Exec>(m: &Machine<E>, to: &str) -> Result<(), Error> {
 /// again) and its slots, its boot markers and the removable path's
 /// known-good config are removed. systemd-boot's entries were never
 /// changed; the kernel files they name are the ones updates keep current.
+/// Under the update lock, as [`to_limine`] (audit SY-16).
 ///
 /// # Errors
 ///
 /// Refuses when no move is on record, systemd-boot's files are gone, or an
-/// update is under way.
+/// update is running or under way.
 pub fn back<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    let _lock = crate::update::lock(m)?;
     let esp = m.path(limine::ESP);
     let Some(mk) = marker(m) else {
         return Err(Error::Invalid(
@@ -559,9 +587,10 @@ pub fn back<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
             "the move to Limine was undone already; systemd-boot is in charge".into(),
         ));
     }
-    if !esp.join(SYSTEMD_BOOT).is_file() || crate::fallback::normal_entry(m).is_none() {
+    let systemd_boot = systemd_boot(m.arch);
+    if !esp.join(&systemd_boot).is_file() || crate::fallback::normal_entry(m).is_none() {
         return Err(Error::Layout(format!(
-            "systemd-boot is not complete on /boot ({SYSTEMD_BOOT} and an entry in loader/entries are needed)"
+            "systemd-boot is not complete on /boot ({systemd_boot} and an entry in loader/entries are needed)"
         )));
     }
     if limine::is_armed(m) || crate::journal::read(m)?.is_some_and(|j| !j.phase.is_finished()) {
@@ -572,7 +601,7 @@ pub fn back<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     limine::esp_check(m, 0)?;
     // 1. Firmware: systemd-boot first, Limine's entry gone.
     let listing = m.exec.output("efibootmgr", &[])?;
-    let sd = systemd_boot_entries(&listing);
+    let sd = systemd_boot_entries(m.arch, &listing);
     let mut order: Vec<String> = sd.clone();
     order.extend(
         boot_order(&listing)
@@ -586,11 +615,12 @@ pub fn back<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
             .output("efibootmgr", &["--bootnum", &e, "--delete-bootnum"])?;
     }
     // 2. The removable copy: systemd-boot's again.
-    let kept = esp.join(REMOVABLE_KEPT);
+    let kept = esp.join(removable_kept(m.arch));
+    let removable = esp.join(limine::limine_removable(m.arch));
     if kept.is_file() {
-        copy_verified(&kept, &esp.join(limine::LIMINE_REMOVABLE))?;
+        copy_verified(&kept, &removable)?;
     } else {
-        copy_verified(&esp.join(SYSTEMD_BOOT), &esp.join(limine::LIMINE_REMOVABLE))?;
+        copy_verified(&esp.join(&systemd_boot), &removable)?;
     }
     // 3. Limine's config aside: updates use systemd-boot's fallback again.
     EfiVars::of(m).remove(&m.exec, "LoaderEntryOneShot")?;
@@ -649,11 +679,18 @@ mod tests {
                 .code("pacman -Sy", 0)
                 .out("pacman -Qqu", "glibc\nmesa\n"),
         );
+        write(t.path(), "etc/snapper/configs/root", "");
         let r = install_limine(&m);
         let seen = m.exec.seen();
         assert!(
             !seen.iter().any(|c| c.starts_with("pacman -S ")),
             "a partial upgrade ran: {seen:?}"
+        );
+        assert!(
+            !seen
+                .iter()
+                .any(|c| c.contains("pacman -S ") || c.starts_with("snapper")),
+            "a partial upgrade or its snapshot ran: {seen:?}"
         );
         assert!(
             matches!(&r, Err(Error::Busy(s)) if s.contains("glibc mesa") && s.contains("simurvan update")),
@@ -673,6 +710,44 @@ mod tests {
         );
         assert!(install_limine(&m).is_ok(), "{:?}", m.exec.seen());
         assert!(m.exec.done());
+    }
+
+    #[test]
+    fn limine_is_installed_inside_a_snapshot_pair_under_the_update_lock() {
+        // audit SY-6 (ADR 0006): the install changes the system, so it
+        // comes after a snapshot, and no update runs beside it.
+        let t = tempfile::tempdir().expect("temp dir");
+        let pair = |kind: &str| {
+            format!(
+                "snapper --no-dbus -c root create --type {kind} --print-number --userdata important=yes --description {LIMINE_PAIR}"
+            )
+        };
+        let post = pair("post --pre-number 8");
+        let m = mm(
+            t.path(),
+            Script::default()
+                .code("pacman -Sy", 0)
+                .code("pacman -Qqu", 1)
+                .out(&pair("pre"), "8\n")
+                .code(
+                    "env SNAP_PAC_SKIP=y pacman -S --needed --noconfirm limine",
+                    0,
+                )
+                .out(&post, "9\n"),
+        );
+        write(
+            t.path(),
+            "etc/snapper/configs/root",
+            "NUMBER_LIMIT=\"10\"\n",
+        );
+        {
+            let held = crate::update::lock(&m);
+            assert!(held.is_ok());
+            assert!(matches!(install_limine(&m), Err(Error::Busy(_))));
+            assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        }
+        assert!(install_limine(&m).is_ok(), "{:?}", m.exec.seen());
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
     const LISTING_SD: &str = "BootCurrent: 0001\nTimeout: 0 seconds\nBootOrder: 0001,0000,0002\nBoot0000* UiApp\tFvVol(7cb8bdc9)/FvFile(462caa21)\nBoot0001* Linux Boot Manager\tHD(1,GPT,abc,0x800,0x200000)/\\EFI\\systemd\\systemd-bootx64.efi\nBoot0002* UEFI Misc Device\tPciRoot(0x0)\n";
@@ -733,6 +808,7 @@ mod tests {
         Machine {
             root: t.to_owned(),
             exec: s,
+            arch: crate::Arch::X86_64,
         }
     }
     const FINDMNT: &str = "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot";
@@ -772,7 +848,7 @@ mod tests {
             Some("SDBOOT")
         );
         assert_eq!(
-            std::fs::read_to_string(e.join(REMOVABLE_KEPT))
+            std::fs::read_to_string(e.join(removable_kept(Arch::X86_64)))
                 .ok()
                 .as_deref(),
             Some("SDBOOT")
@@ -780,7 +856,7 @@ mod tests {
         assert!(e.join("loader/entries/simurvan.conf").is_file());
         // Limine beside it.
         assert_eq!(
-            std::fs::read_to_string(e.join(limine::LIMINE_PRIMARY))
+            std::fs::read_to_string(e.join(limine::limine_primary(crate::Arch::X86_64)))
                 .ok()
                 .as_deref(),
             Some("LIMINE")
@@ -851,7 +927,7 @@ mod tests {
         assert!(to_limine(&mm(t.path(), Script::default())).is_err());
         var(t.path(), "LoaderEntrySelected", "simurvan.conf");
         // No systemd-boot binary: no way back.
-        let _ = std::fs::remove_file(esp(t.path()).join(SYSTEMD_BOOT));
+        let _ = std::fs::remove_file(esp(t.path()).join(systemd_boot(Arch::X86_64)));
         assert!(matches!(
             to_limine(&mm(t.path(), Script::default())),
             Err(Error::Layout(_))
@@ -935,6 +1011,40 @@ mod tests {
             .out("efibootmgr --bootorder 0001,0000,0002", "")
             .out("efibootmgr --bootnext 0003", "");
         assert!(to_limine(&mm(t, s)).is_ok());
+    }
+
+    #[test]
+    fn the_move_and_the_way_back_wait_for_an_update() {
+        // audit SY-16: both check for an update under way and then act; an
+        // update started in between would decide between systemd-boot's
+        // and Limine's path while the move rewrites the boot loader. Under
+        // the update lock nothing starts in between.
+        let t = tempfile::tempdir().expect("temp dir");
+        sd_machine(t.path());
+        let m = mm(t.path(), Script::default());
+        {
+            let held = crate::update::lock(&m);
+            assert!(held.is_ok(), "{held:?}");
+            let got = to_limine(&m);
+            assert!(matches!(&got, Err(Error::Busy(_))), "{got:?}");
+            assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+            assert!(!limine::configured(&m) && marker(&m).is_none());
+        }
+        moved(t.path());
+        boot(t.path(), "boot-2");
+        var(t.path(), "LoaderInfo", "Limine 12.11.1");
+        let s = Script::default()
+            .out("efibootmgr", ORDER_SD_FIRST)
+            .out("efibootmgr --bootorder 0003,0001,0000,0002", "")
+            .any_out("chattr -i ", "");
+        assert_eq!(check(&mm(t.path(), s)).ok(), Some(Check::Committed));
+        let m = mm(t.path(), Script::default());
+        let held = crate::update::lock(&m);
+        assert!(held.is_ok(), "{held:?}");
+        let got = back(&m);
+        assert!(matches!(&got, Err(Error::Busy(_))), "{got:?}");
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        assert!(limine::configured(&m) && marker(&m).is_some());
     }
 
     #[test]
@@ -1087,7 +1197,7 @@ mod tests {
         assert!(still.is_empty(), "left behind by the way back: {still:?}");
         // systemd-boot's own removable copy stays.
         assert_eq!(
-            std::fs::read_to_string(e.join(limine::LIMINE_REMOVABLE))
+            std::fs::read_to_string(e.join(limine::limine_removable(crate::Arch::X86_64)))
                 .ok()
                 .as_deref(),
             Some("SDBOOT")
@@ -1098,7 +1208,7 @@ mod tests {
     fn efibootmgr_listings_are_read_by_number_and_label() {
         assert_eq!(boot_order(LISTING_BOTH), ["0003", "0001", "0000", "0002"]);
         assert_eq!(simurvan_entries(LISTING_BOTH), ["0003"]);
-        assert_eq!(systemd_boot_entries(LISTING_SD), ["0001"]);
+        assert_eq!(systemd_boot_entries(Arch::X86_64, LISTING_SD), ["0001"]);
         assert_eq!(
             simurvan_entries("Boot0004* Simurvan Old\n"),
             Vec::<String>::new()

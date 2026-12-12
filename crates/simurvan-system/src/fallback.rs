@@ -31,6 +31,7 @@
 //! have nothing to fall back to: [`arm`] then does nothing.
 
 use crate::{Error, Exec, Machine, boot};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -48,7 +49,8 @@ pub(crate) const ARMED: &str = "/boot/simurvan-fallback/armed";
 const PREVIOUS: &str = "previous=";
 
 /// FNV-1a, 64 bits: names files by their contents (not a security check;
-/// a name that exists with other bytes is never reused).
+/// a name that exists with other bytes is never overwritten while a boot
+/// entry names it, see [`place`]).
 fn fnv(bytes: impl IntoIterator<Item = u8>, mut h: u64) -> u64 {
     for b in bytes {
         h ^= u64::from(b);
@@ -73,16 +75,32 @@ fn hash_file(p: &Path) -> Result<u64, Error> {
 }
 
 /// `to` holds exactly `from`'s bytes, written without overwriting
-/// anything: `to` must not exist yet, or already be identical.
-fn place(from: &Path, to: &Path) -> Result<(), Error> {
+/// anything a boot may use: `to` must not exist yet, or already be
+/// identical. A file of that name with other bytes is what a power cut
+/// between the rename and its sync leaves on FAT (ADR 0010: the name with
+/// size 0); its name comes from the bytes it should have held, so when no
+/// entry a boot may take names it (`in_use`), nothing can be relying on it:
+/// it is deleted, the deletion synced, and the copy placed again (audit
+/// SY-4). One a boot may take is never touched.
+fn place(from: &Path, to: &Path, in_use: &BTreeSet<String>) -> Result<(), Error> {
     if to.exists() {
         if boot::same_file(from, to) {
             return Ok(());
         }
-        return Err(Error::Invalid(format!(
-            "{} exists with other contents; refusing to overwrite it on the EFI partition",
-            to.display()
-        )));
+        let name = to
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if in_use.contains(&name) {
+            return Err(Error::Invalid(format!(
+                "{} exists with other contents, and the boot default or the armed update fallback starts it, so it is not overwritten. Make another entry the default (`sudo bootctl set-default <entry>`; `bootctl list` shows them), then update again",
+                to.display()
+            )));
+        }
+        std::fs::remove_file(to).map_err(crate::io_err(to))?;
+        if let Some(d) = to.parent() {
+            boot::sync_dir(d)?;
+        }
     }
     let tmp = boot::stage(from, to)?;
     if let Err(e) = std::fs::rename(&tmp, to) {
@@ -243,6 +261,31 @@ fn chosen_default<E: Exec>(m: &Machine<E>) -> Result<Option<String>, Error> {
     Ok(Some(value).filter(|v| !v.is_empty()))
 }
 
+/// The fallback entries a boot may take now, and the files under [`DIR`]
+/// they name: the one the `armed` marker names and the one
+/// `LoaderEntryDefault` names, when it is ours. Every other fallback file
+/// is referenced by nothing that boots ([`arm`] writes the marker and sets
+/// the default only after every file it names is in place).
+fn in_use<E: Exec>(m: &Machine<E>) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut entries = BTreeSet::new();
+    entries.extend(armed_id(m).filter(|id| !id.is_empty()));
+    entries.extend(
+        crate::limine::EfiVars::of(m)
+            .get("LoaderEntryDefault")
+            .filter(|v| is_ours(v)),
+    );
+    let dir = m.path(ENTRIES);
+    let images = entries
+        .iter()
+        .filter_map(|id| {
+            let text = std::fs::read_to_string(dir.join(id)).ok()?;
+            parse_entry(id, &text)
+        })
+        .flat_map(|e| e.images.into_iter().map(|i| image_name(&i)))
+        .collect();
+    (entries, images)
+}
+
 /// Copy the kernel files the normal entry boots, write the fallback entry
 /// and make it the default. Returns `false` when the machine has no
 /// systemd-boot entry to copy (nothing to do).
@@ -266,12 +309,13 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     let dir = m.path(DIR);
     std::fs::create_dir_all(&dir).map_err(crate::io_err(&dir))?;
     boot::sync_dir(&boot)?;
+    let (used_entries, used_images) = in_use(m);
     let mut images = Vec::with_capacity(normal.images.len());
-    let mut keep = std::collections::BTreeSet::new();
+    let mut keep = BTreeSet::new();
     for rel in &normal.images {
         let from = boot.join(rel);
         let name = format!("{:016x}-{}", hash_file(&from)?, image_name(rel));
-        place(&from, &dir.join(&name))?;
+        place(&from, &dir.join(&name), &used_images)?;
         images.push(format!("/simurvan-fallback/{name}"));
         keep.insert(name);
     }
@@ -290,11 +334,17 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     let entries = m.path(ENTRIES);
     let entry = entries.join(&id);
     if std::fs::read_to_string(&entry).ok().as_deref() != Some(text.as_str()) {
+        // Same as the images (see [`place`]): an entry of this name with
+        // other bytes is a write cut short, unless a boot may take it.
         if entry.exists() {
-            return Err(Error::Invalid(format!(
-                "{} exists with other contents",
-                entry.display()
-            )));
+            if used_entries.contains(&id) {
+                return Err(Error::Invalid(format!(
+                    "{} exists with other contents, and it is the boot default or the armed update fallback, so it is not overwritten. Make another entry the default (`sudo bootctl set-default <entry>`; `bootctl list` shows them), then update again",
+                    entry.display()
+                )));
+            }
+            std::fs::remove_file(&entry).map_err(crate::io_err(&entry))?;
+            boot::sync_dir(&entries)?;
         }
         crate::write_atomic(&entry, text.as_bytes())?;
     }
@@ -314,7 +364,7 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
 
 /// Delete older fallback copies and entries. Best effort: what is left is
 /// deleted next time.
-fn prune(dir: &Path, entries: &Path, keep: &std::collections::BTreeSet<String>, id: &str) {
+fn prune(dir: &Path, entries: &Path, keep: &BTreeSet<String>, id: &str) {
     let list = |d: &Path| -> Vec<String> {
         std::fs::read_dir(d)
             .map(|r| {
@@ -413,6 +463,7 @@ mod tests {
         Machine {
             root: r.to_owned(),
             exec: s,
+            arch: crate::Arch::X86_64,
         }
     }
 
@@ -616,17 +667,89 @@ mod tests {
     }
 
     #[test]
-    fn never_overwrites_a_file_with_other_contents() {
+    fn never_overwrites_a_file_with_other_contents_that_a_boot_entry_names() {
+        // The copy is named by the entry that is the boot default now
+        // (another update's fallback, or one an admin made the default):
+        // it is never touched, whatever it holds.
         let t = esp(&[("b_linux.conf", ARCH)]).expect("test fixture");
         let r = t.path();
         let h = hash_file(&r.join("boot/vmlinuz-linux")).unwrap_or(0);
         let fb = r.join("boot/simurvan-fallback");
         assert!(std::fs::create_dir_all(&fb).is_ok());
-        assert!(std::fs::write(fb.join(format!("{h:016x}-vmlinuz-linux")), "other").is_ok());
+        let name = format!("{h:016x}-vmlinuz-linux");
+        assert!(std::fs::write(fb.join(&name), "other").is_ok());
+        let id = "simurvan-fallback-00000000000000aa.conf";
+        assert!(
+            std::fs::write(
+                r.join("boot/loader/entries").join(id),
+                format!("title x\nlinux /simurvan-fallback/{name}\n")
+            )
+            .is_ok()
+        );
         let mach = m(r, Script::default());
+        let vars = crate::limine::EfiVars::of(&mach);
+        assert!(std::fs::create_dir_all(&vars.dir).is_ok());
+        assert!(
+            vars.set(&Script::default(), "LoaderEntryDefault", id)
+                .is_ok()
+        );
         assert!(arm(&mach).is_err());
         assert!(!is_armed(&mach));
         assert!(mach.exec.seen().is_empty(), "{:?}", mach.exec.seen());
+        assert_eq!(read(&fb.join(&name)), "other");
+    }
+
+    fn read(p: &Path) -> String {
+        std::fs::read_to_string(p).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_copy_cut_short_by_a_power_cut_is_placed_again() {
+        // audit SY-4: power lost between the rename and its sync leaves the
+        // copy's name with other bytes (0 on FAT). Nothing names it yet,
+        // so the next arm replaces it instead of refusing every update.
+        let t = esp(&[("b_linux.conf", ARCH)]).expect("test fixture");
+        let r = t.path();
+        let h = hash_file(&r.join("boot/vmlinuz-linux")).unwrap_or(0);
+        let fb = r.join("boot/simurvan-fallback");
+        assert!(std::fs::create_dir_all(&fb).is_ok());
+        let name = format!("{h:016x}-vmlinuz-linux");
+        assert!(std::fs::write(fb.join(&name), "").is_ok());
+        let mach = m(
+            r,
+            Script::default().any_out("bootctl set-default simurvan-fallback-", ""),
+        );
+        let got = arm(&mach);
+        assert_eq!(got.as_ref().ok(), Some(&true), "{got:?}");
+        assert!(is_armed(&mach));
+        assert_eq!(read(&fb.join(&name)), read(&r.join("boot/vmlinuz-linux")));
+        let (_, entry) = armed_entry(r);
+        assert!(entry.contains(&name), "{entry}");
+    }
+
+    #[test]
+    fn an_entry_cut_short_by_a_power_cut_is_written_again() {
+        // The same for the entry: a fallback entry of the name arm writes,
+        // with other bytes, that is neither armed nor the default.
+        let t = esp(&[("b_linux.conf", ARCH)]).expect("test fixture");
+        let r = t.path();
+        let s = Script::default()
+            .any_out("bootctl set-default simurvan-fallback-", "")
+            .out("bootctl set-default ", "");
+        let mach = m(r, s);
+        assert_eq!(arm(&mach).ok(), Some(true));
+        let (id, text) = armed_entry(r);
+        assert!(disarm(&mach).is_ok());
+        let entry = r.join("boot/loader/entries").join(&id);
+        assert!(std::fs::write(&entry, "").is_ok());
+        let mach = m(
+            r,
+            Script::default().any_out("bootctl set-default simurvan-fallback-", ""),
+        );
+        let got = arm(&mach);
+        assert_eq!(got.as_ref().ok(), Some(&true), "{got:?}");
+        assert_eq!(read(&entry), text);
+        assert_eq!(armed_id(&mach).as_deref(), Some(id.as_str()));
     }
 
     #[test]

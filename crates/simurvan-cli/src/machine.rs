@@ -595,6 +595,7 @@ pub fn display_fallback(root: &Path, cause: &str) -> ExitCode {
     let m = simurvan_system::Machine {
         root: root.to_owned(),
         exec: simurvan_system::System,
+        arch: simurvan_system::Arch::HOST,
     };
     if !m.is_root() {
         eprintln!("error: needs root");
@@ -660,19 +661,21 @@ fn apply_fallback(
         "display fallback: {says} (GPU: {gpu}); recorded, applying it to the boot entries"
     );
     let code = apply();
-    if code == ExitCode::SUCCESS {
+    // Skipped facts (ADR 0131) are not the display's: it is critical, so
+    // an update that was kept made it true; the rest waits for its retry.
+    if crate::sys_cmds::kept(code) {
         let _ = writeln!(
             out,
             "display fallback: from the next boot the GPU's driver is kept off the display ({}) and the firmware's framebuffer shows the login, drawn by the CPU",
             display::PARAM
         );
-    } else {
-        let _ = writeln!(
-            out,
-            "display fallback: recorded, but not on the boot entries yet: the update above failed; the next successful `simurvan update` adds {}",
-            display::PARAM
-        );
+        return ExitCode::SUCCESS;
     }
+    let _ = writeln!(
+        out,
+        "display fallback: recorded, but not on the boot entries yet: the update above failed; the next successful `simurvan update` adds {}",
+        display::PARAM
+    );
     code
 }
 
@@ -707,7 +710,7 @@ pub fn display_retry() -> ExitCode {
         return ExitCode::from(EXIT_IO);
     }
     let code = crate::sys_cmds::update(false, true, None, Vec::new(), true);
-    if code == ExitCode::SUCCESS {
+    if crate::sys_cmds::kept(code) {
         if let Err(e) = display::remove(&m) {
             eprintln!("error: {e}");
             return ExitCode::from(EXIT_IO);
@@ -838,6 +841,19 @@ mod tests {
         assert!(text.contains("not on the boot entries yet"), "{text}");
         // The shell's retry loop stops on a refusal; this is not one.
         assert!(!text.contains("display fallback: not "), "{text}");
+
+        // Kept with a fact that is not the display's skipped (ADR 0131,
+        // exit 4): the display fallback is in place, and the unit is fine.
+        let mut out = Vec::new();
+        let code = apply_fallback(
+            "no display",
+            "nvidia 10de",
+            || ExitCode::from(crate::EXIT_SKIPPED),
+            &mut out,
+        );
+        let text = String::from_utf8(out).expect("utf8");
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert!(text.contains("from the next boot"), "{text}");
 
         let mut out = Vec::new();
         let code = apply_fallback("no display", "nvidia 10de", || ExitCode::SUCCESS, &mut out);

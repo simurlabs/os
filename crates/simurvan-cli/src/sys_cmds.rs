@@ -155,6 +155,83 @@ fn owned(path: &Path, uid: u32, missing: Settings) -> (Settings, Vec<String>) {
     }
 }
 
+/// Tells the owner what a protected update did: the snapshot pair, state
+/// changes, kernels held back, warnings and how to go back. Kept apart from
+/// `update` so each outcome's report reads on its own.
+fn report_updated(outcome: up::Outcome) -> ExitCode {
+    let up::Outcome::Updated {
+        pre,
+        post,
+        reboot,
+        warnings,
+        state,
+        skipped,
+        held,
+    } = outcome
+    else {
+        unreachable!("report_updated is only called with Outcome::Updated");
+    };
+    say!("Updated. Snapshots {pre} (before) and {post} (after).");
+    for s in state {
+        say!("State: {s}");
+    }
+    for g in &held {
+        say!(
+            "Held back: {} {} and its headers, because {}. Everything else is updated, and this computer keeps the {} it has. {}",
+            g.kernel.pkgbase,
+            g.kernel.release,
+            g.text(),
+            g.kernel.pkgbase,
+            held_todo(g)
+        );
+    }
+    for w in warnings {
+        eprintln!("warning: {w}");
+    }
+    if reboot {
+        say!("The kernel or its settings changed: reboot when convenient.");
+    }
+    say!("Changed your mind? `sudo simurvan rollback {pre}` and reboot.");
+    skipped_exit(&skipped)
+}
+
+/// `simurvan update --retry-pending`, at boot (simurvan-state-retry.service):
+/// the state facts an earlier update skipped, as `--state-only` brings
+/// them, once a skipped fact's wait since its last failure is over, so
+/// one that fails at every boot does not take a snapshot pair and an
+/// initramfs build from every boot (ADR 0131).
+pub fn retry_pending(file: Option<PathBuf>) -> ExitCode {
+    if !simurvan_system::pending::due(&Machine::system(), simurvan_system::now_unix()) {
+        say!("No skipped state fact is due to be tried again.");
+        return ExitCode::SUCCESS;
+    }
+    update(false, true, file, Vec::new(), true)
+}
+
+/// Whether `simurvan update` ended with its change in place: a success,
+/// or [`crate::EXIT_SKIPPED`], kept with a fact that is not critical
+/// skipped (ADR 0131). A critical fact (the display fallback, a hardware
+/// row's) is then true.
+pub fn kept(code: ExitCode) -> bool {
+    code == ExitCode::SUCCESS || code == ExitCode::from(crate::EXIT_SKIPPED)
+}
+
+/// Say the state facts an update skipped (ADR 0131); the exit is
+/// [`crate::EXIT_SKIPPED`] when there are any, success otherwise.
+fn skipped_exit(skipped: &[String]) -> ExitCode {
+    if skipped.is_empty() {
+        return ExitCode::SUCCESS;
+    }
+    eprintln!(
+        "{} item(s) could not be brought up to date and were left as they were; none of them stops the next boot, and each is tried again at the next update and boot (simurvan state names them):",
+        skipped.len()
+    );
+    for s in skipped {
+        eprintln!("  skipped: {s}");
+    }
+    ExitCode::from(crate::EXIT_SKIPPED)
+}
+
 pub fn update(
     dry_run: bool,
     yes: bool,
@@ -188,46 +265,24 @@ pub fn update(
             say!("Everything is up to date.");
             ExitCode::SUCCESS
         }
-        Ok(up::Outcome::Unchanged { pacman_code, .. }) => {
+        Ok(up::Outcome::Unchanged {
+            pacman_code,
+            warnings,
+            skipped,
+            ..
+        }) => {
+            for w in warnings {
+                eprintln!("warning: {w}");
+            }
             if pacman_code == 0 {
                 say!("Nothing was changed.");
-                ExitCode::SUCCESS
+                skipped_exit(&skipped)
             } else {
                 eprintln!("pacman stopped (exit {pacman_code}) before changing anything.");
                 ExitCode::from(EXIT_FAILED)
             }
         }
-        Ok(up::Outcome::Updated {
-            pre,
-            post,
-            reboot,
-            warnings,
-            state,
-            held,
-        }) => {
-            say!("Updated. Snapshots {pre} (before) and {post} (after).");
-            for s in state {
-                say!("State: {s}");
-            }
-            for g in &held {
-                say!(
-                    "Held back: {} {} and its headers, because {}. Everything else is updated, and this computer keeps the {} it has. {}",
-                    g.kernel.pkgbase,
-                    g.kernel.release,
-                    g.text(),
-                    g.kernel.pkgbase,
-                    held_todo(g)
-                );
-            }
-            for w in warnings {
-                eprintln!("warning: {w}");
-            }
-            if reboot {
-                say!("The kernel or its settings changed: reboot when convenient.");
-            }
-            say!("Changed your mind? `sudo simurvan rollback {pre}` and reboot.");
-            ExitCode::SUCCESS
-        }
+        Ok(updated @ up::Outcome::Updated { .. }) => report_updated(updated),
         Ok(up::Outcome::UpdatedUnprotected { reboot, problems }) => {
             say!("Updated without snapshots (update.snapshot_before_update is off).");
             for p in &problems {
@@ -243,7 +298,11 @@ pub fn update(
             }
         }
         Ok(up::Outcome::Undone {
-            pre, reasons, held, ..
+            pre,
+            reasons,
+            held,
+            warnings,
+            ..
         }) => {
             eprintln!("The update was undone; your system is as it was (snapshot {pre}).");
             for r in reasons {
@@ -257,6 +316,9 @@ pub fn update(
                     g.text(),
                     held_todo(g)
                 );
+            }
+            for w in warnings {
+                eprintln!("warning: {w}");
             }
             ExitCode::from(EXIT_FAILED)
         }
@@ -437,12 +499,40 @@ pub fn limine_update() -> ExitCode {
     }
 }
 
+/// `simurvan boot reset <option>` (ADR 0131): the admin's value for the
+/// option is taken out of the drop-ins and Simurvan's applies again.
+pub fn boot_reset(option: &str) -> ExitCode {
+    let m = Machine::system();
+    if !m.is_root() {
+        return fail(&Error::NotRoot);
+    }
+    match simurvan_system::boot_admin::reset(&m, option) {
+        Ok(files) => {
+            say!(
+                "`{option}` is Simurvan's again (taken out of {}); Limine's menu is written again.",
+                files.join(", ")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(&e),
+    }
+}
+
 pub fn boot_config() -> ExitCode {
     let m = Machine::system();
     if !m.is_root() {
         return fail(&Error::NotRoot);
     }
     let scratch = "/run/simurvan/esp";
+    // A hand edit is kept before the menu is written again, and said.
+    match simurvan_system::boot_admin::adopt_edits(&m) {
+        Ok(kept) => {
+            for k in kept {
+                say!("Boot menu: {k}.");
+            }
+        }
+        Err(e) => return fail(&e),
+    }
     match simurvan_system::limine::refresh_config(&m, scratch) {
         Ok(simurvan_system::limine::Refresh { changed, unread }) => {
             let others = simurvan_system::limine::read_config(&m)
@@ -593,6 +683,13 @@ pub fn boot_check() -> ExitCode {
             say!("The new kernel booted: it is the default from now on.");
             ExitCode::SUCCESS
         }
+        Ok(Check::BlessedWithProblems { problems }) => {
+            say!(
+                "The new kernel booted: it is the default from now on. The update left problems that are not the kernel's, so starting the previous kernel would not fix them: {}. `simurvan doctor` shows them; `sudo simurvan rollback` can undo the update.",
+                problems.join("; ")
+            );
+            ExitCode::SUCCESS
+        }
         Ok(Check::Failed { booted }) => {
             say!(
                 "The new kernel did not boot (this boot is {booted}): the previous kernel stays the default. `simurvan doctor` shows it; `sudo simurvan rollback` can undo the update."
@@ -659,7 +756,8 @@ pub fn state(check: bool) -> ExitCode {
     let m = Machine::system();
     let mut open = false;
     let mut text = String::new();
-    for r in state::check(&m) {
+    let facts = state::check(&m);
+    for r in &facts {
         let (word, why) = match &r.status {
             Status::Holds => ("holds", ""),
             Status::Differs(w) => ("next update", w.as_str()),
@@ -677,6 +775,15 @@ pub fn state(check: bool) -> ExitCode {
             let _ = writeln!(text, "{:<10} {word}", r.name);
         } else {
             let _ = writeln!(text, "{:<10} {word}: {why}", r.name);
+        }
+    }
+    // What an update skipped and tries again (ADR 0131), for a fact that
+    // still does not hold.
+    for p in simurvan_system::pending::read(&m) {
+        if facts.iter().any(|f| {
+            f.name == p.fact && matches!(f.status, Status::Differs(_) | Status::Blocked(_))
+        }) {
+            let _ = writeln!(text, "{:<10} skipped: {}", p.fact, p.text());
         }
     }
     // The facts are what `state` gives; `| grep -q` under pipefail
@@ -697,6 +804,20 @@ mod tests {
     use super::{Settings, Source, exit_code, settings_for, source};
     use simurvan_config::home_of;
     use std::path::{Path, PathBuf};
+
+    /// ADR 0131: an update kept with a state fact skipped exits 4, never
+    /// 0, so a script tells it from a clean success; it still counts as
+    /// kept for the display fallback, whose fact is critical.
+    #[test]
+    fn an_update_kept_with_a_skipped_fact_exits_4() {
+        use std::process::ExitCode;
+        let code = super::skipped_exit(&["fstrim: no such unit".to_owned()]);
+        assert_eq!(code, ExitCode::from(4));
+        assert_ne!(code, ExitCode::SUCCESS);
+        assert!(super::kept(code));
+        assert_eq!(super::skipped_exit(&[]), ExitCode::SUCCESS);
+        assert!(!super::kept(ExitCode::from(crate::EXIT_FAILED)));
+    }
 
     #[test]
     fn a_rollback_left_half_undone_exits_failed_not_usage() {

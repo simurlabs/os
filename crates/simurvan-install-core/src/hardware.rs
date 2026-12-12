@@ -1152,6 +1152,7 @@ C 00  Unclassified device
             exec: crate::fake::Script::default()
                 .ok("journalctl -k", "")
                 .ok("sh -c", r#"{"smart_status":{"passed":false}}"#),
+            arch: simurvan_system::Arch::X86_64,
         };
         let r = gather(&m, &["/dev/vda".into()]);
         assert!(

@@ -1,0 +1,21 @@
+Audit RC-5: most of system.toml was validated but applied by nothing; check/doctor said valid; the example named a nonexistent 'simurvan apply'.
+Root cause: validate() only checked shapes; nothing distinguished applied keys (theme, snapshot_before_update, keep_snapshots, project[]) from the rest; update.channel's only diagnostic was a 'nightly may break' warning.
+Fix: SystemConfig::not_applied_yet: every unapplied key off its default warns 'not applied yet' with where it lives today (skipped while the key is in error). Example and docs/CONFIG.md mark the keys; 'simurvan apply' lines dropped.
+
+=== BEFORE: the tests with not_applied_yet not called (the old validate; the old nightly 'may break' warning was also removed in this fix, so the nightly test shows 0 instead of 1)
+thread 'validate::tests::a_key_nothing_applies_yet_warns_where_it_lives_today' (4455) panicked at crates/simurvan-config/src/validate.rs:539:9:
+  left: []
+ right: ["system.timezone", "system.locale", "system.keyboard_layouts", "appearance.font", "appearance.font_size", "appearance.gaps", "keybindings.modifier", "keybindings.overrides", "apps.terminal", "apps.editor", "apps.browser", "update.channel"]
+thread 'validate::tests::a_nightly_channel_is_said_to_be_not_applied' (4457) panicked at crates/simurvan-config/src/validate.rs:576:9:
+  left: 0
+ right: 1
+thread 'validate::tests::a_zone_this_system_does_not_have_is_an_error' (4459) panicked at crates/simurvan-config/src/validate.rs:668:13:
+  left: 0
+ right: 1
+test result: FAILED. 18 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== AFTER
+test validate::tests::a_nightly_channel_is_said_to_be_not_applied ... ok
+test validate::tests::a_zone_this_system_does_not_have_is_an_error ... ok
+test validate::tests::a_key_nothing_applies_yet_warns_where_it_lives_today ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s

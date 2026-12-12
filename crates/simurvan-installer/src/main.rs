@@ -50,7 +50,7 @@ fn main() -> ExitCode {
         // the files it leaves to the live root.
         ["--packages", base] => std::fs::read_to_string(base)
             .map_err(|e| format!("{base}: {e}"))
-            .map(|t| println!("{}", steps::package_list(&t).join("\n"))),
+            .map(|t| println!("{}", steps::package_list(simurvan_system::Arch::HOST, &t).join("\n"))),
         ["--image-shared", target, live, out] => image_shared(target, live, out),
         // Build time (iso/root-image.sh, ADR 0087): the subvolumes the
         // block image is laid out in, and the mkfs.btrfs call that writes
@@ -91,7 +91,7 @@ fn main() -> ExitCode {
         // cache, read as the install reads it (the manifest's signature,
         // the index as built) and held to the table (ADR 0045).
         ["--driver-cache"] => driver_cache(),
-        ["--medium-manifest", dir] => medium::write_manifest(Path::new(dir)).map(|t| print!("{t}")),
+        ["--medium-manifest", dir] => medium::write_manifest(simurvan_system::Arch::HOST, Path::new(dir)).map(|t| print!("{t}")),
         ["--medium-verify", dir, keyring] => medium_verify(dir, keyring),
         ["-h" | "--help"] => {
             println!(
@@ -560,6 +560,7 @@ mod tests {
                 root: root.to_owned(),
                 seen: RefCell::new(Vec::new()),
             },
+            arch: simurvan_system::Arch::X86_64,
         };
         let said = after_failure(&m, &Env::default(), "step 6 failed".into());
         let seen = m.exec.seen.borrow();

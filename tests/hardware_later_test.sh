@@ -470,6 +470,9 @@ unit_ok() { # unit_ok FILE
             Service:DynamicUser | Service:ProtectSystem | Service:ProtectHome | Service:PrivateNetwork | \
                 Service:NoNewPrivileges | Service:RuntimeDirectory | Service:RuntimeDirectoryMode | \
                 Service:RuntimeDirectoryPreserve | Service:DeviceAllow | Service:RestrictAddressFamilies) ;;
+            # Exit 4 of `simurvan update` is "kept, with a state fact
+            # skipped and written down" (ADR 0131): not a failed unit.
+            Service:SuccessExitStatus) ;;
             Install:WantedBy | Timer:OnBootSec | Timer:OnUnitInactiveSec | Timer:AccuracySec) ;;
             *) echo "$f:$n: $key is not a key Simurvan's units use in [$sec]"; return 1 ;;
         esac
@@ -492,6 +495,7 @@ unit_ok() { # unit_ok FILE
             RestrictAddressFamilies) [[ $val =~ ^(none|~?AF_[A-Z0-9]+( AF_[A-Z0-9]+)*)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             Type) [[ $val =~ ^(oneshot|simple|exec|notify|idle)$ ]] || { echo "$f:$n: Type=$val"; return 1; } ;;
             Restart) [[ $val =~ ^(no|always|on-failure)$ ]] || { echo "$f:$n: Restart=$val"; return 1; } ;;
+            SuccessExitStatus) [[ $val =~ ^[0-9]+( [0-9]+)*$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             TTYReset | TTYVHangup | TTYVTDisallocate | IgnoreSIGPIPE | SendSIGHUP)
                 [[ $val =~ ^(yes|no)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             StandardInput) [[ $val =~ ^(null|tty)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;

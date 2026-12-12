@@ -47,8 +47,10 @@ pub const FAST_LIMIT_MIB: u64 = 2900;
 /// One write: large and sequential, so the disk sees few, long requests.
 pub const CHUNK: usize = 16 << 20;
 
-/// btrfs's sector size on x86-64, the one `mkfs.btrfs` gives the image;
-/// every write is a whole number of them.
+/// The sector size `mkfs.btrfs` gives the image: 4 KiB on every
+/// architecture since btrfs-progs 6.7 (before it, the build machine's page
+/// size). The image's superblock must say so; every write is a whole number
+/// of them.
 pub const SECTOR: u64 = 4096;
 
 /// Where btrfs's primary superblock is, and its size.

@@ -843,7 +843,10 @@ mod tests {
 
     /// The real base set, as the installer reads it.
     fn base() -> Vec<String> {
-        crate::steps::package_list(include_str!("../../../installer/packages/base.txt"))
+        crate::steps::package_list(
+            simurvan_system::Arch::X86_64,
+            include_str!("../../../installer/packages/base.txt"),
+        )
     }
 
     fn pacstrap(fixture: &str) -> Decision {
@@ -1952,12 +1955,19 @@ vendor = 0x046d
                 root: root.to_owned(),
                 seen: std::cell::RefCell::new(Vec::new()),
             },
+            arch: simurvan_system::Arch::X86_64,
         };
         let done = simurvan_system::state::converge(&m);
-        assert!(done.is_ok(), "{done:?}");
+        assert!(
+            done.as_ref().is_ok_and(|d| d.skipped.is_empty()),
+            "{done:?}"
+        );
         // Once: a second update runs nothing.
         let calls = m.exec.seen.borrow().len();
-        assert_eq!(simurvan_system::state::converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(
+            simurvan_system::state::converge(&m).ok(),
+            Some(simurvan_system::state::Converged::default())
+        );
         assert_eq!(m.exec.seen.borrow().len(), calls, "{:?}", m.exec.seen);
         let modprobe = std::fs::read_to_string(m.path(MODPROBE)).ok();
         // The initramfs is built again exactly when module lines came.

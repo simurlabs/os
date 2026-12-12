@@ -35,7 +35,7 @@
 //! the release ISO never sets it.
 
 use sha2::{Digest, Sha256};
-use simurvan_system::{Exec, Machine};
+use simurvan_system::{Arch, Exec, Machine};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -54,12 +54,21 @@ pub const INSTALLED_RECORD: &str = "/var/log/simurvan/medium.txt";
 /// On the kernel command line: no check (developers only).
 pub const OFF: &str = "simurvan.medium_check=off";
 /// The live root image every manifest must cover: the install reads it.
-pub const ROOT_IMAGE: &str = "arch/x86_64/airootfs.sfs";
+/// archiso puts it under `arch/<architecture>` ([`Arch::archiso_dir`]):
+/// the live system's own, which is the machine being installed.
+#[must_use]
+pub fn root_image(arch: Arch) -> String {
+    format!("{}/airootfs.sfs", arch.archiso_dir())
+}
+
 /// ADR 0089: on a medium that carries the block image, the live root
-/// stands on it, and [`ROOT_IMAGE`] is only the live system's own layer
+/// stands on it, and [`root_image`] is only the live system's own layer
 /// over it. This file says so (`simurvan/image/root.btrfs @`: the image
 /// and its subvolume the live initramfs mounts under the layer).
-pub const LIVE_LAYER: &str = "arch/x86_64/airootfs.layer";
+#[must_use]
+pub fn live_layer(arch: Arch) -> String {
+    format!("{}/airootfs.layer", arch.archiso_dir())
+}
 /// Where archiso mounts the medium (unmounted again after `copytoram`).
 pub const BOOTMNT: &str = "/run/archiso/bootmnt";
 /// archiso's copy of the root image in RAM (`copytoram`).
@@ -98,12 +107,13 @@ impl Manifest {
     /// `sha256sum` lines: 64 lowercase hex digits, two spaces, a relative
     /// path. Refused: anything else (escaped names, binary mode, absolute
     /// paths, `.` or `..` components, a path twice), and a manifest that
-    /// does not cover [`ROOT_IMAGE`].
+    /// does not cover the live root image of an `arch` medium
+    /// ([`root_image`]).
     ///
     /// # Errors
     ///
     /// Names the first line that is not acceptable.
-    pub fn parse(text: &str) -> Result<Self, String> {
+    pub fn parse(arch: Arch, text: &str) -> Result<Self, String> {
         let mut entries: Vec<Entry> = Vec::new();
         for (n, line) in text.lines().enumerate() {
             let at = |why: &str| format!("manifest line {}: {why}", n + 1);
@@ -122,8 +132,9 @@ impl Manifest {
                 path: path.to_owned(),
             });
         }
-        if !entries.iter().any(|e| e.path == ROOT_IMAGE) {
-            return Err(format!("the manifest does not cover {ROOT_IMAGE}"));
+        let root_image = root_image(arch);
+        if !entries.iter().any(|e| e.path == root_image) {
+            return Err(format!("the manifest does not cover {root_image}"));
         }
         Ok(Self { entries })
     }
@@ -484,7 +495,7 @@ pub fn check_at<E: Exec>(
             };
         }
     };
-    let list = match Manifest::parse(&text) {
+    let list = match Manifest::parse(m.arch, &text) {
         Ok(l) => l,
         Err(detail) => {
             return Verdict::Bad {
@@ -497,7 +508,7 @@ pub fn check_at<E: Exec>(
     let files: Vec<(PathBuf, &Entry)> = list
         .entries
         .iter()
-        .map(|e| (source(root, &ram, &e.path), e))
+        .map(|e| (source(m.arch, root, &ram, &e.path), e))
         .collect();
     let mut total = 0u64;
     for (p, e) in &files {
@@ -541,8 +552,8 @@ fn bad(e: &Entry, detail: &str) -> Verdict {
 /// Where a manifest entry is read from: the root image from archiso's copy
 /// in RAM when there is one (what the live system runs on), every other
 /// file from the medium.
-pub(crate) fn source(root: &Path, ram: &Path, rel: &str) -> PathBuf {
-    if rel == ROOT_IMAGE {
+pub(crate) fn source(arch: Arch, root: &Path, ram: &Path, rel: &str) -> PathBuf {
+    if rel == root_image(arch) {
         let copy = ram.join("airootfs.sfs");
         if copy.is_file() {
             return copy;
@@ -690,7 +701,7 @@ fn boot_info_table(image: &[u8]) -> Result<(), String> {
 ///
 /// Fails on a file that cannot be read, a symlink or special file (an ISO
 /// 9660 tree has none), or a name the manifest cannot carry.
-pub fn write_manifest(root: &Path) -> Result<String, String> {
+pub fn write_manifest(arch: Arch, root: &Path) -> Result<String, String> {
     let mut paths = Vec::new();
     walk(root, root, &mut paths)?;
     paths.sort();
@@ -711,7 +722,7 @@ pub fn write_manifest(root: &Path) -> Result<String, String> {
         out.push_str(&rel);
         out.push('\n');
     }
-    Manifest::parse(&out)?;
+    Manifest::parse(arch, &out)?;
     Ok(out)
 }
 
@@ -749,6 +760,9 @@ mod tests {
     use super::*;
     use crate::fake::Script;
 
+    /// The `x86_64` ISO's live root image: what every fixture medium here is.
+    const ROOT_IMAGE: &str = "arch/x86_64/airootfs.sfs";
+
     const FPR: &str = "0123456789ABCDEF0123456789ABCDEF01234567";
 
     fn write(root: &Path, rel: &str, data: &[u8]) {
@@ -768,7 +782,7 @@ mod tests {
         write(&med, ROOT_IMAGE, &vec![7u8; 3 * BUF + 5]);
         write(&med, "arch/boot/x86_64/vmlinuz-linux", b"kernel");
         write(&med, "EFI/BOOT/BOOTx64.EFI", b"loader");
-        let man = write_manifest(&med).ok()?;
+        let man = write_manifest(Arch::X86_64, &med).ok()?;
         write(&med, MANIFEST, man.as_bytes());
         write(&med, SIGNATURE, b"sig");
         write(r, KEYRING, b"key");
@@ -780,6 +794,7 @@ mod tests {
         let m = Machine {
             root: r.to_path_buf(),
             exec: script,
+            arch: simurvan_system::Arch::X86_64,
         };
         Some((t, m))
     }
@@ -947,6 +962,7 @@ mod tests {
         let m = Machine {
             root: m.root.clone(),
             exec: s,
+            arch: simurvan_system::Arch::X86_64,
         };
         let (v, _) = run(&m);
         assert!(matches!(v, Verdict::Good { files: 3, .. }), "{v:?}");
@@ -967,6 +983,7 @@ mod tests {
         let m = Machine {
             root: m.root.clone(),
             exec: s,
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(matches!(run(&m).0, Verdict::Bad { file, .. } if file == ROOT_IMAGE));
     }
@@ -1002,6 +1019,7 @@ mod tests {
         let m = Machine {
             root: r.to_path_buf(),
             exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
         };
         write(r, "dev/sr0", b"");
         write(r, "dev/sda", b"");
@@ -1038,6 +1056,7 @@ mod tests {
         let m = Machine {
             root: r.to_path_buf(),
             exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
         };
         write(r, "dev/mapper/ventoy", b"");
         write(r, "dev/loop0", b"");
@@ -1067,6 +1086,7 @@ mod tests {
         let m = Machine {
             root: r.to_path_buf(),
             exec: Script::default().ok("mount -o ro /dev/dm-0 /run/simurvan/medium-mnt", ""),
+            arch: simurvan_system::Arch::X86_64,
         };
         write(r, "dev/dm-0", b"");
         write(
@@ -1100,15 +1120,41 @@ mod tests {
         let m = Machine {
             root: r.to_path_buf(),
             exec: Script::default().ok("mount -o ro /dev/sdb1 /run/simurvan/medium-mnt", ""),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert!(mount(&m).is_ok(), "{:?}", m.exec.seen());
+    }
+
+    /// IC-6 (ADR 0130): the live root image is under archiso's directory
+    /// for the medium's architecture, the live system's own: an `x86_64`
+    /// medium's manifest must cover `arch/x86_64`, an aarch64 one's
+    /// `arch/aarch64`, and neither passes for the other.
+    #[test]
+    fn the_root_image_is_under_the_live_systems_own_architecture() {
+        assert_eq!(root_image(Arch::X86_64), ROOT_IMAGE);
+        assert_eq!(live_layer(Arch::X86_64), "arch/x86_64/airootfs.layer");
+        assert_eq!(root_image(Arch::Aarch64), "arch/aarch64/airootfs.sfs");
+        assert_eq!(live_layer(Arch::Aarch64), "arch/aarch64/airootfs.layer");
+        let h = "a".repeat(64);
+        let x86 = format!("{h}  arch/x86_64/airootfs.sfs\n");
+        let arm = format!("{h}  arch/aarch64/airootfs.sfs\n");
+        assert!(Manifest::parse(Arch::X86_64, &x86).is_ok());
+        assert!(Manifest::parse(Arch::Aarch64, &arm).is_ok());
+        assert_eq!(
+            Manifest::parse(Arch::Aarch64, &x86).err().as_deref(),
+            Some("the manifest does not cover arch/aarch64/airootfs.sfs")
+        );
+        assert!(Manifest::parse(Arch::X86_64, &arm).is_err());
     }
 
     #[test]
     fn manifests_are_strict() {
         let h = "a".repeat(64);
         let ok = format!("{h}  {ROOT_IMAGE}\n{h}  EFI/BOOT/BOOTx64.EFI\n");
-        assert_eq!(Manifest::parse(&ok).map(|m| m.entries.len()), Ok(2));
+        assert_eq!(
+            Manifest::parse(Arch::X86_64, &ok).map(|m| m.entries.len()),
+            Ok(2)
+        );
         for bad in [
             format!("{h}  EFI/x\n"),
             format!("{h}  {ROOT_IMAGE}\n{h}  {ROOT_IMAGE}\n"),
@@ -1122,7 +1168,7 @@ mod tests {
             format!("{h}  {ROOT_IMAGE}\n{h}  a//b\n"),
             format!("{h}  {ROOT_IMAGE}\n{h}  ./a\n"),
         ] {
-            assert!(Manifest::parse(&bad).is_err(), "{bad}");
+            assert!(Manifest::parse(Arch::X86_64, &bad).is_err(), "{bad}");
         }
     }
 
@@ -1133,7 +1179,7 @@ mod tests {
         write(r, ROOT_IMAGE, b"abc");
         write(r, MANIFEST, b"old");
         write(r, SIGNATURE, b"old");
-        let man = write_manifest(r).unwrap_or_default();
+        let man = write_manifest(Arch::X86_64, r).unwrap_or_default();
         // sha256("abc"), as sha256sum prints it.
         assert_eq!(
             man,
@@ -1184,7 +1230,11 @@ mod tests {
         let med = t.path().join(BOOTMNT.trim_start_matches('/'));
         let built = built_boot_image();
         write(&med, BOOT_INFO_TABLE_FILES[0], &built);
-        write(&med, MANIFEST, write_manifest(&med).ok()?.as_bytes());
+        write(
+            &med,
+            MANIFEST,
+            write_manifest(Arch::X86_64, &med).ok()?.as_bytes(),
+        );
         write(&med, BOOT_INFO_TABLE_FILES[0], &onmedium(&built));
         let (v, _) = run(&m);
         Some((v, t))
@@ -1275,7 +1325,7 @@ mod tests {
         let root = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  arch/x86_64/airootfs.sfs\n";
         let built = built_boot_image();
         write(t.path(), BOOT_INFO_TABLE_FILES[0], &on_iso(&built, 40));
-        let man = write_manifest(t.path()).unwrap_or_default();
+        let man = write_manifest(Arch::X86_64, t.path()).unwrap_or_default();
         let mut zeroed = built.clone();
         zeroed[8..64].fill(0);
         let mut h = Sha256::new();
@@ -1292,7 +1342,7 @@ mod tests {
         let other = on_iso(&built, 40);
         std::fs::remove_file(t.path().join(BOOT_INFO_TABLE_FILES[0])).ok();
         write(t.path(), "boot/syslinux/other.bin", &other);
-        let man = write_manifest(t.path()).unwrap_or_default();
+        let man = write_manifest(Arch::X86_64, t.path()).unwrap_or_default();
         let mut h = Sha256::new();
         h.update(&other);
         assert_eq!(
@@ -1360,6 +1410,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_path_buf(),
             exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
         };
         let now = std::time::Instant::now();
         assert_eq!(observed(&m, now), Verdict::Checking { done: 0, total: 0 });
@@ -1376,6 +1427,7 @@ mod tests {
         let m = Machine {
             root: t.path().to_path_buf(),
             exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
         };
         assert_eq!(current(&m), Verdict::Checking { done: 0, total: 0 });
         let v = Verdict::Good {

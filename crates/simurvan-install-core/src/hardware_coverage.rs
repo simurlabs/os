@@ -350,7 +350,7 @@ fn the_data_is_the_snapshots_kernel() {
         "linux.tsv is for another linux than the snapshot's"
     );
     // The base set installs linux-firmware, whose parts are base-firmware.
-    assert!(crate::steps::BASE.contains(&"linux-firmware"));
+    assert!(crate::steps::BASE_KERNEL.contains(&"linux-firmware"));
     assert!(d.base_firmware.contains("linux-firmware-intel"), "{d:?}");
     // The kernel's lists are all there, not a sample.
     for (driver, at_least) in [
@@ -422,7 +422,7 @@ fn every_id_the_kernel_drives_is_decided_and_gets_its_firmware() {
         .base_firmware
         .iter()
         .map(String::as_str)
-        .chain(crate::steps::BASE.iter().copied())
+        .chain(crate::steps::base_packages(simurvan_system::Arch::X86_64))
         .collect();
     let mut problems = Vec::new();
     let mut checked = 0usize;

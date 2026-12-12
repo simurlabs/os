@@ -1,4 +1,4 @@
-use crate::model::{Channel, SystemConfig, Update};
+use crate::model::{Appearance, Apps, Keybindings, System, SystemConfig, Update};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::Path;
@@ -69,6 +69,7 @@ impl SystemConfig {
         self.validate_apps(&mut out);
         validate_update(&self.update, &mut out);
         self.validate_projects(&mut out);
+        self.not_applied_yet(&mut out);
 
         out.sort_by_key(|d| std::cmp::Reverse(d.severity));
         out
@@ -240,12 +241,118 @@ fn validate_update(u: &Update, out: &mut Vec<Diagnostic>) {
             ),
         ));
     }
-    if u.channel == Channel::Nightly {
-        out.push(Diagnostic::warning(
-            "update.channel",
-            "nightly is for development and may break; use stable on daily machines",
-        ));
+}
+
+/// Keys `system.toml` validates that nothing applies yet (ROADMAP phase 2,
+/// audit RC-5), each with where that setting lives today. Only
+/// `appearance.theme`, `update.snapshot_before_update`,
+/// `update.keep_snapshots` and `[[project]]` are read outside this crate.
+const NOT_APPLIED: [(&str, &str); 11] = [
+    (
+        "system.timezone",
+        "the machine's zone is set with `sudo timedatectl set-timezone <zone>`",
+    ),
+    (
+        "system.locale",
+        "the language is set with `sudo localectl set-locale LANG=<locale>`",
+    ),
+    (
+        "system.keyboard_layouts",
+        "layouts are set in the desktop's `input` section, `~/.config/simurvan/input.lua` (docs/CONFIG.md)",
+    ),
+    (
+        "appearance.font",
+        "the terminal's font is set in `~/.config/foot/foot.ini`",
+    ),
+    (
+        "appearance.font_size",
+        "the terminal's font size is set in `~/.config/foot/foot.ini`",
+    ),
+    (
+        "appearance.gaps",
+        "gaps are set in the desktop's `look` section, `~/.config/simurvan/look.lua` (docs/CONFIG.md)",
+    ),
+    (
+        "keybindings.modifier",
+        "keys are set in the desktop's `keys` section, `~/.config/simurvan/keys.lua` (docs/KEYBINDINGS.md)",
+    ),
+    (
+        "keybindings.overrides",
+        "keys are set in the desktop's `keys` section, `~/.config/simurvan/keys.lua` (docs/KEYBINDINGS.md)",
+    ),
+    (
+        "apps.terminal",
+        "the desktop's apps are set as `simurvan.apps.terminal` in `~/.config/simurvan/apps.lua`",
+    ),
+    (
+        "apps.editor",
+        "the desktop's apps are set as `simurvan.apps.editor` in `~/.config/simurvan/apps.lua`",
+    ),
+    (
+        "apps.browser",
+        "the desktop's apps are set as `simurvan.apps.browser` in `~/.config/simurvan/apps.lua`",
+    ),
+];
+
+/// Where `update.channel` lives today: the `[simurvan]` repository in
+/// pacman's configuration, which the installer writes for stable.
+const CHANNEL_LIVES: &str = "the channel is the `[simurvan]` repository in `/etc/pacman.conf` (`packaging/pacman-repo.sh --channel`)";
+
+impl SystemConfig {
+    /// Audit RC-5: a key that is validated but applied by nothing said
+    /// "ok" for an edit that changed nothing. Each such key set off its
+    /// default is a warning that names it and where the setting lives
+    /// today; at its default it says nothing, so the shipped example and
+    /// a fresh file stay warning-free.
+    fn not_applied_yet(&self, out: &mut Vec<Diagnostic>) {
+        let (s, a, k, p) = (
+            System::default(),
+            Appearance::default(),
+            Keybindings::default(),
+            Apps::default(),
+        );
+        let off_default = [
+            self.system.timezone != s.timezone,
+            self.system.locale != s.locale,
+            self.system.keyboard_layouts != s.keyboard_layouts,
+            self.appearance.font != a.font,
+            self.appearance.font_size != a.font_size,
+            self.appearance.gaps != a.gaps,
+            self.keybindings.modifier != k.modifier,
+            self.keybindings.overrides != k.overrides,
+            self.apps.terminal != p.terminal,
+            self.apps.editor != p.editor,
+            self.apps.browser != p.browser,
+        ];
+        let channel_off = self.update.channel != Update::default().channel;
+        let unapplied: Vec<(&str, &str)> = NOT_APPLIED
+            .iter()
+            .zip(off_default)
+            .filter(|(_, off)| *off)
+            .map(|(&(field, today), _)| (field, today))
+            .chain(channel_off.then_some(("update.channel", CHANNEL_LIVES)))
+            .collect();
+        for (field, today) in unapplied {
+            // A key that is wrong is said as an error first; that it is
+            // not applied yet matters once it is right.
+            let in_error = out.iter().any(|d| {
+                d.severity == Severity::Error
+                    && (d.field == field || d.field.starts_with(&format!("{field}.")))
+            });
+            if !in_error {
+                out.push(not_applied(field, today));
+            }
+        }
     }
+}
+
+fn not_applied(field: &str, today: &str) -> Diagnostic {
+    Diagnostic::warning(
+        field,
+        format!(
+            "not applied yet: Simurvan does not read this key yet (docs/ROADMAP.md, phase 2); {today}"
+        ),
+    )
 }
 
 /// The directories directly under `/usr/share/zoneinfo` that hold zones;
@@ -381,6 +488,97 @@ fn normalize_chord(chord: &str) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    fn not_applied_fields(c: &SystemConfig) -> Vec<String> {
+        c.validate()
+            .into_iter()
+            .filter(|d| d.message.starts_with("not applied yet: "))
+            .map(|d| d.field)
+            .collect()
+    }
+
+    /// Audit RC-5: every validated key nothing applies, set off its
+    /// default, is a warning naming the key and where the setting lives
+    /// today; the keys Simurvan applies (theme, snapshots, projects) and
+    /// every default say nothing.
+    #[test]
+    #[allow(
+        clippy::expect_used,
+        reason = "a fixture that does not parse fails the test loudly"
+    )]
+    fn a_key_nothing_applies_yet_warns_where_it_lives_today() {
+        let text = r#"
+schema_version = 1
+[system]
+timezone = "UTC"
+locale = "de_DE.UTF-8"
+keyboard_layouts = ["us", "de"]
+[appearance]
+theme = "lajvard"
+font = "Inter"
+font_size = 12
+gaps = 4
+[keybindings]
+modifier = "alt"
+[keybindings.overrides]
+"terminal.open" = "MOD+T"
+[apps]
+terminal = "kitty"
+editor = "hx"
+browser = "firefox"
+[update]
+channel = "testing"
+snapshot_before_update = true
+keep_snapshots = 3
+[[project]]
+name = "os"
+path = "~/os"
+"#;
+        let c = SystemConfig::from_toml_str(text).expect("parse");
+        let mut want: Vec<String> = NOT_APPLIED.iter().map(|(f, _)| (*f).to_owned()).collect();
+        want.push("update.channel".to_owned());
+        assert_eq!(not_applied_fields(&c), want);
+        for d in c.validate() {
+            assert_eq!(d.severity, Severity::Warning, "{d}");
+            assert!(d.message.contains("docs/ROADMAP.md"), "{d}");
+        }
+        let said = |field: &str| {
+            c.validate()
+                .into_iter()
+                .find(|d| d.field == field)
+                .map(|d| d.to_string())
+                .unwrap_or_default()
+        };
+        assert!(said("system.timezone").contains("timedatectl set-timezone"));
+        assert!(said("apps.browser").contains("simurvan.apps.browser"));
+        assert!(said("update.channel").contains("/etc/pacman.conf"));
+        let defaults = SystemConfig::from_toml_str("schema_version = 1\n").expect("parse");
+        assert_eq!(not_applied_fields(&defaults), Vec::<String>::new());
+        let applied = SystemConfig::from_toml_str(
+            "schema_version = 1\n[appearance]\ntheme = \"lajvard\"\n[update]\nkeep_snapshots = 3\n",
+        )
+        .expect("parse");
+        assert_eq!(applied.validate(), Vec::new());
+    }
+
+    /// RC-5: nightly was warned as "may break" although no key reads the
+    /// channel; the warning is now that it is not applied, like every
+    /// other channel off stable.
+    #[test]
+    #[allow(
+        clippy::expect_used,
+        reason = "a fixture that does not parse fails the test loudly"
+    )]
+    fn a_nightly_channel_is_said_to_be_not_applied() {
+        let c =
+            SystemConfig::from_toml_str("schema_version = 1\n[update]\nchannel = \"nightly\"\n")
+                .expect("parse");
+        let d = c.validate();
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].field, "update.channel");
+        assert!(d[0].message.starts_with("not applied yet: "), "{}", d[0]);
+        assert!(!d[0].message.contains("may break"), "{}", d[0]);
+    }
+
     #[test]
     fn chord_normalization_is_order_and_case_insensitive() {
         assert_eq!(
@@ -463,8 +661,14 @@ mod tests {
             "{}",
             typo[0].message
         );
-        assert_eq!(with("Asia/Tehran"), Vec::<Diagnostic>::new());
-        assert_eq!(with("UTC"), Vec::<Diagnostic>::new());
+        // A real zone is no error; since RC-5 it is said to be not applied
+        // yet (changed expected value: it was no diagnostic at all).
+        for zone in ["Asia/Tehran", "UTC"] {
+            let said = with(zone);
+            assert_eq!(said.len(), 1, "{zone}: {said:?}");
+            assert_eq!(said[0].severity, Severity::Warning, "{zone}");
+            assert!(said[0].message.starts_with("not applied yet: "), "{zone}");
+        }
     }
 
     #[test]

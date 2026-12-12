@@ -78,6 +78,7 @@ fn healthy() -> (tempfile::TempDir, Host) {
         root: r.to_path_buf(),
         path_dirs: vec![bin],
         config_path: Some(cfg),
+        arch: simurvan_system::Arch::X86_64,
     };
     (t, host)
 }
