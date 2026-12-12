@@ -13,15 +13,15 @@ schema_version = 1
 
 [system]
 # IANA zone. Leave it out to keep the current system setting.
-timezone = "Asia/Tehran"
+# timezone = "Asia/Tehran"
 locale = "en_US.UTF-8"
-# XKB layouts in switch order.
-keyboard_layouts = ["us", "ir"]
+# XKB layouts in switch order, e.g. ["us", "ir"].
+keyboard_layouts = ["us"]
 
 [appearance]
 # chini (light, porcelain) | lajvard (dark, lapis)
 theme = "chini"
-font = "JetBrainsMono Nerd Font"
+font = "JetBrains Mono"
 font_size = 11
 gaps = 6
 

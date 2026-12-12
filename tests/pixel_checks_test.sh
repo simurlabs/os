@@ -155,6 +155,25 @@ expect 0 "the Chini login screen (before ADR 0072) is light" kind greeter-gpu li
 # on the night console is text (its glyphs are a few pixels of 16,000);
 # the night alone and an empty dark screen, made here at QEMU's size.
 expect 0 "the text login on the night console is text, not black" kind text-login-night text
+# The desktop's bar alone on the night, the frame before the wallpaper
+# (run 48953834289, Dual boot, boot 1 at 54.39 s): one solid light pill,
+# 257 light samples, not glyphs. It was read as text when the screen was
+# 98.22 % flat (the same frame at 97.8 % was dark).
+kind_of_png() { python3 "$E2E/check_handoff.py" --kind "$1" | cut -f2; }
+not_console() { local k; k=$(kind_of_png "$1") && [[ $k != text && $k != black ]]; }
+expect 0 "the desktop's bar alone on the night is not text" not_console "$SHOTS/desktop-bar-night.png"
+# The bar takes nothing from text beside it: the text login with the
+# desktop's bar drawn over its bottom is still text.
+both() { # both OUT: text-login-night with desktop-bar-night's light pill on it
+    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; from check_shot_edge import read_png
+w, h, _, t = read_png(sys.argv[2]); _, _, _, b = read_png(sys.argv[3])
+rows = [bytes(bb if y >= 700 else tt for tt, bb in zip(t[y], b[y])) for y in range(h)]
+c.write_png(sys.argv[4], w, h, b"".join(rows))' "$E2E" "$SHOTS/text-login-night.png" "$SHOTS/desktop-bar-night.png" "$1"
+}
+both "${TMPDIR:-/tmp}/pixel-checks-both.png"
+is_text() { [[ $(kind_of_png "$1") == text ]]; }
+expect 0 "the text login with the desktop's bar over its bottom is still text" is_text "${TMPDIR:-/tmp}/pixel-checks-both.png"
+rm -f -- "${TMPDIR:-/tmp}/pixel-checks-both.png"
 made() { # made NAME R G B: a flat 1280x800 PNG in the night's place
     python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; r, g, b = map(int, sys.argv[3:6]); c.write_png(sys.argv[2], 1280, 800, bytes((r, g, b)) * (1280 * 800))' "$E2E" "$1" "$2" "$3" "$4"
 }

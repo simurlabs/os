@@ -238,6 +238,19 @@ pub fn recover(reboot_if_needed: bool) -> ExitCode {
         Ok(r) => r,
         Err(e) => return fail(&e),
     };
+    match &rec.rollback {
+        Some(rb::Resumed::Finished { number, kept_as }) => {
+            say!(
+                "A rollback to snapshot {number} was cut off after the roots were swapped; finished it: snapshot {number} is your system (the one before is kept as {kept_as})."
+            );
+        }
+        Some(rb::Resumed::Cancelled { number }) => {
+            say!(
+                "A rollback to snapshot {number} was cut off before it changed your system; took it back. Run `sudo simurvan rollback {number}` again to roll back."
+            );
+        }
+        None => {}
+    }
     match rec.action {
         up::Recovered::Nothing => {
             say!("No unfinished update.");
@@ -252,6 +265,11 @@ pub fn recover(reboot_if_needed: bool) -> ExitCode {
         }
         up::Recovered::Undone { pre } => {
             say!("An interrupted update was undone; your system is as it was (snapshot {pre}).");
+        }
+        up::Recovered::AnotherRoot { phase, root } => {
+            say!(
+                "An unfinished update ({phase}) came with the snapshot this system was restored from (it was written on subvolume {root}); closed it, nothing undone."
+            );
         }
     }
     if !rec.reboot {

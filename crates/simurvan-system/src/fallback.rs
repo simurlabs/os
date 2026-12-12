@@ -192,6 +192,18 @@ pub fn armed_id<E: Exec>(m: &Machine<E>) -> Option<String> {
         .map(|s| s.lines().next().unwrap_or_default().trim().to_owned())
 }
 
+/// The kernel image the armed fallback boots (a Limine slot's, or the
+/// systemd-boot fallback entry's `linux`), while one is armed.
+pub fn armed_kernel<E: Exec>(m: &Machine<E>) -> Option<PathBuf> {
+    if crate::limine::configured(m) {
+        return crate::limine::armed_kernel(m);
+    }
+    let id = armed_id(m)?;
+    let text = std::fs::read_to_string(m.path(ENTRIES).join(&id)).ok()?;
+    let entry = parse_entry(&id, &text)?;
+    Some(m.path(boot::BOOT_DIR).join(entry.images.first()?))
+}
+
 /// The default the armed fallback replaced, if one was set.
 fn armed_previous<E: Exec>(m: &Machine<E>) -> Option<String> {
     std::fs::read_to_string(m.path(ARMED)).ok().and_then(|s| {

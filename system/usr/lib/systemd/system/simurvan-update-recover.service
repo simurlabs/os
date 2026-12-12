@@ -3,12 +3,19 @@
 # /var/lib/simurvan/update/journal; if the last update did not finish, it is
 # undone back to its pre snapshot. With no unfinished update this does
 # nothing. See crates/simurvan-system/src/journal.rs.
+#
+# `simurvan rollback` keeps its own journal in @snapshots
+# (/.snapshots/.simurvan-rollback), which the swap of @ leaves in place: a
+# rollback cut off before the swap is taken back, one cut off after it is
+# finished (ADR 0094). Either journal starts this unit (`|`: either one is
+# enough, systemd.unit(5)).
 
 [Unit]
-Description=Simurvan: recover an interrupted update
+Description=Simurvan: recover an interrupted update or rollback
 After=local-fs.target
 Before=systemd-user-sessions.service display-manager.service
-ConditionPathExists=/var/lib/simurvan/update/journal
+ConditionPathExists=|/var/lib/simurvan/update/journal
+ConditionPathExists=|/.snapshots/.simurvan-rollback
 
 [Service]
 Type=oneshot
