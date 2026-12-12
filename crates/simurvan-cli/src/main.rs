@@ -269,16 +269,8 @@ enum BootCmd {
     /// after a boot through it (run by a pacman hook; ADR 0021).
     LimineUpdate,
     /// Write Limine's menu again: Simurvan's look, and the other systems on
-    /// this machine (Windows installed later shows up; ADR 0023). An edit
-    /// made to limine.conf by hand is kept in /etc/simurvan/boot/limine.d/
-    /// first (ADR 0131).
+    /// this machine (Windows installed later shows up; ADR 0023).
     Config,
-    /// Give a Limine option back to Simurvan: its lines go out of
-    /// /etc/simurvan/boot/limine.d/ and the menu is written again (ADR 0131).
-    Reset {
-        /// The option, as in limine.conf (`timeout`, `verbose`).
-        option: String,
-    },
     /// Move this machine from systemd-boot to Limine: set up beside it,
     /// one trial boot, kept only if it comes up (ADR 0021). `--back`
     /// returns to systemd-boot.
@@ -424,7 +416,6 @@ fn main() -> ExitCode {
         Command::Boot(BootCmd::Check) => sys_cmds::boot_check(),
         Command::Boot(BootCmd::LimineUpdate) => sys_cmds::limine_update(),
         Command::Boot(BootCmd::Config) => sys_cmds::boot_config(),
-        Command::Boot(BootCmd::Reset { option }) => sys_cmds::boot_reset(&option),
         Command::Boot(BootCmd::Migrate { back }) => sys_cmds::boot_migrate(back),
         Command::Boot(BootCmd::ModulesSave) => sys_cmds::modules_save(),
         Command::Boot(BootCmd::ModulesRestore) => sys_cmds::modules_restore(),

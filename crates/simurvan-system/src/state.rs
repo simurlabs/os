@@ -760,7 +760,6 @@ fn converge_fallback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         kernel: current.kernel.clone(),
         modules,
         cmdline: current.cmdline.clone(),
-        extra: Vec::new(),
     };
     let mut next = now.clone();
     next.entries.push(entry);

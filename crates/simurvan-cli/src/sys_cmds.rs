@@ -460,40 +460,12 @@ pub fn limine_update() -> ExitCode {
     }
 }
 
-/// `simurvan boot reset <option>` (ADR 0131): the admin's value for the
-/// option is taken out of the drop-ins and Simurvan's applies again.
-pub fn boot_reset(option: &str) -> ExitCode {
-    let m = Machine::system();
-    if !m.is_root() {
-        return fail(&Error::NotRoot);
-    }
-    match simurvan_system::boot_admin::reset(&m, option) {
-        Ok(files) => {
-            say!(
-                "`{option}` is Simurvan's again (taken out of {}); Limine's menu is written again.",
-                files.join(", ")
-            );
-            ExitCode::SUCCESS
-        }
-        Err(e) => fail(&e),
-    }
-}
-
 pub fn boot_config() -> ExitCode {
     let m = Machine::system();
     if !m.is_root() {
         return fail(&Error::NotRoot);
     }
     let scratch = "/run/simurvan/esp";
-    // A hand edit is kept before the menu is written again, and said.
-    match simurvan_system::boot_admin::adopt_edits(&m) {
-        Ok(kept) => {
-            for k in kept {
-                say!("Boot menu: {k}.");
-            }
-        }
-        Err(e) => return fail(&e),
-    }
     match simurvan_system::limine::refresh_config(&m, scratch) {
         Ok(simurvan_system::limine::Refresh { changed, unread }) => {
             let others = simurvan_system::limine::read_config(&m)

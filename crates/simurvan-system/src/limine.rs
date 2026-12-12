@@ -129,11 +129,6 @@ pub struct Entry {
     /// Microcode then initramfs, paths on the EFI partition.
     pub modules: Vec<String>,
     pub cmdline: String,
-    /// Options the admin added to this entry that Simurvan does not
-    /// write (`resolution: 1920x1080`, a `comment` of their own), each
-    /// line verbatim; kept where they are (ADR 0131). Empty for an entry
-    /// Simurvan makes.
-    pub extra: Vec<String>,
 }
 
 /// Another system on the machine, chainloaded from its own EFI partition
@@ -146,9 +141,6 @@ pub struct Chain {
     pub path: String,
     /// What the menu says about it (`Windows`).
     pub comment: String,
-    /// Options the admin added to this entry, verbatim, as
-    /// [`Entry::extra`].
-    pub extra: Vec<String>,
 }
 
 impl Chain {
@@ -182,9 +174,6 @@ pub struct Config {
     pub entries: Vec<Entry>,
     /// Other systems, after Simurvan's entries (ADR 0023 decision 3).
     pub chains: Vec<Chain>,
-    /// The admin's options and entries (ADR 0131). [`write_config`]
-    /// writes the drop-in directory's, whatever this holds.
-    pub admin: Admin,
 }
 
 /// The menu waits this long when another system is on the machine.
@@ -254,301 +243,6 @@ fn chain_path_ok(p: &str) -> bool {
         && path.chars().all(|c| c.is_ascii_graphic() && c != '\\')
 }
 
-/// Every global option of Limine 12 (its CONFIG.md), by the name Limine
-/// looks up first. A line with one of these keys after the first menu
-/// entry is ignored by Limine without a word (the options of an entry are
-/// read only by their own names), so the parser moves such a line above
-/// the entries instead of keeping it where it does nothing (ADR 0131).
-const GLOBAL_OPTIONS: [&str; 41] = [
-    "timeout",
-    "quiet",
-    "serial",
-    "serial_baudrate",
-    "global_dtb",
-    "default_entry",
-    "remember_last_entry",
-    "graphics",
-    "wallpaper",
-    "wallpaper_style",
-    "backdrop",
-    "verbose",
-    "terse",
-    "randomise_memory",
-    "hash_mismatch_panic",
-    "measured_boot",
-    "firmware_logo",
-    "keyboard_layout",
-    "mouse",
-    "interface_resolution",
-    "interface_rotation",
-    "interface_branding",
-    "interface_branding_colour",
-    "interface_help_hidden",
-    "interface_help_colour",
-    "interface_help_colour_bright",
-    "term_font",
-    "term_font_size",
-    "term_font_scale",
-    "term_font_spacing",
-    "term_palette",
-    "term_palette_bright",
-    "term_background",
-    "term_foreground",
-    "term_background_bright",
-    "term_foreground_bright",
-    "term_margin",
-    "term_margin_gradient",
-    "editor_enabled",
-    "editor_highlighting",
-    "editor_validation",
-];
-
-/// Other names Limine accepts for an option, and the name they stand for.
-/// An admin's `interface_branding_color` is the same option as Simurvan's
-/// `interface_branding_colour`: both in one file would leave one ignored.
-const ALIASES: [(&str, &str); 7] = [
-    ("interface_branding_color", "interface_branding_colour"),
-    ("interface_help_color", "interface_help_colour"),
-    ("interface_help_color_bright", "interface_help_colour_bright"),
-    ("randomize_memory", "randomise_memory"),
-    ("kernel_cmdline", "cmdline"),
-    ("kernel_path", "path"),
-    ("image_path", "path"),
-];
-
-/// Global options that may be given more than once (Limine picks one of
-/// the wallpapers at random); every other one counts once, the first line.
-pub(crate) const MULTI_VALUED: [&str; 1] = ["wallpaper"];
-
-/// The options `key: value` of a line, its key lowercased and with an
-/// alias put to the name it stands for; `None` for a comment, a blank
-/// line, a macro definition (`${NAME}=value`) or an entry's title. A `#`
-/// inside a value is part of it: Limine has comments only on their own
-/// lines (path hashes and `\#` in titles carry it).
-#[must_use]
-pub fn option_of(line: &str) -> Option<(String, &str)> {
-    let l = line.trim();
-    if l.is_empty() || l.starts_with('#') || l.starts_with('/') || l.starts_with("${") {
-        return None;
-    }
-    let (k, v) = l.split_once(':')?;
-    let k = k.trim().to_ascii_lowercase();
-    let k = ALIASES
-        .iter()
-        .find(|(a, _)| *a == k)
-        .map_or(k.clone(), |(_, to)| (*to).to_owned());
-    Some((k, v.trim()))
-}
-
-/// Whether `key` is one of Limine's global options.
-#[must_use]
-pub fn is_global(key: &str) -> bool {
-    GLOBAL_OPTIONS.contains(&key)
-}
-
-/// The global options Simurvan writes, in the order it writes them.
-fn simurvan_keys() -> impl Iterator<Item = &'static str> {
-    std::iter::once("timeout").chain(LOOK.iter().map(|(k, _)| *k))
-}
-
-/// The lines of `text` without their `\n`, a `\r` before it kept: the
-/// admin's lines go back byte for byte (Limine strips it when it reads).
-pub(crate) fn split_lines(text: &str) -> impl Iterator<Item = &str> {
-    text.split_inclusive('\n')
-        .map(|l| l.strip_suffix('\n').unwrap_or(l))
-}
-
-/// First line of Simurvan's block of entries in [`CONFIG`]: own-line
-/// comments, which the menu never shows (ADR 0131). Every line outside
-/// the block, but for Simurvan's own global options, is the admin's.
-pub const BLOCK_BEGIN: &str = "# simurvan:begin";
-/// Last line of Simurvan's block; the admin's own entries come after it.
-pub const BLOCK_END: &str = "# simurvan:end";
-/// Marks a global option of Simurvan's that the admin owns, on the line
-/// before the admin's value: `# simurvan:admin-owned timeout; Simurvan's
-/// value: 0` (or `; Simurvan writes none`). It keeps what Simurvan would
-/// write, so taking the option back ([`crate::boot_admin::reset`]) needs
-/// nothing but the file.
-const OWNED: &str = "# simurvan:admin-owned ";
-const OWNED_VALUE: &str = "; Simurvan's value: ";
-const OWNED_NONE: &str = "; Simurvan writes none";
-
-/// The comment Simurvan writes at the top of [`CONFIG`].
-const HEADER: &str = "\
-# Written by simurvan (ADR 0021, ADR 0131). Your own options and menu entries
-# go in /etc/simurvan/boot/limine.d/*.conf, which is written into this file
-# at every change; an edit made here is moved there. `sudo simurvan boot reset
-# <option>` gives an option back to Simurvan. A kernel parameter added to a
-# cmdline line of Simurvan's entries is kept (ADR 0029).
-";
-/// The header of configs written before ADR 0131: Simurvan's, not the
-/// admin's, when such a config is read.
-const LEGACY_HEADER: [&str; 2] = [
-    "# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline",
-    "# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).",
-];
-
-/// The entries Simurvan writes, by title: its own, whatever else is in
-/// the file (ADR 0131: a tool knows its artifacts by a token, as the Boot
-/// Loader Specification's entry token does).
-pub const SIMURVAN_TITLES: [&str; 5] = [
-    ENTRY_CURRENT,
-    ENTRY_PREVIOUS_A,
-    ENTRY_PREVIOUS_B,
-    ENTRY_TRIAL,
-    ENTRY_FALLBACK,
-];
-
-/// The admin's part of [`CONFIG`] (ADR 0131): kept verbatim, written by
-/// [`Config::render`] around Simurvan's own lines, never changed by
-/// Simurvan. Its source is the drop-in directory
-/// ([`crate::boot_admin::DROP_IN`]), inside the snapshot pair, so it rolls
-/// back with the system it belongs to.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Admin {
-    /// Global lines, each verbatim without its line ending: options (one
-    /// Simurvan also writes is then the admin's: [`Admin::owns`]), macro
-    /// definitions, comments, blank lines. Those for Simurvan's options
-    /// come first, in the order Simurvan writes them ([`Admin::normalized`]).
-    pub globals: Vec<String>,
-    /// The admin's own menu entries, verbatim, after Simurvan's block.
-    pub entries: Vec<String>,
-}
-
-impl Admin {
-    /// The admin's lines for option `key`.
-    #[must_use]
-    pub fn lines_for(&self, key: &str) -> Vec<&str> {
-        self.globals
-            .iter()
-            .map(String::as_str)
-            .filter(|l| option_of(l).is_some_and(|(k, _)| k == key))
-            .collect()
-    }
-
-    /// Whether the admin sets option `key`.
-    #[must_use]
-    pub fn owns(&self, key: &str) -> bool {
-        !self.lines_for(key).is_empty()
-    }
-
-    /// The options the admin sets, each once, in order.
-    #[must_use]
-    pub fn options(&self) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for (k, _) in self.globals.iter().filter_map(|l| option_of(l)) {
-            if !out.contains(&k) {
-                out.push(k);
-            }
-        }
-        out
-    }
-
-    /// The canonical form [`Config::render`] and [`Config::parse`] agree
-    /// on, and what changed to get there, in words for the admin: a global
-    /// option inside an entry (ignored there by Limine) moved above the
-    /// entries, and the lines of Simurvan's options first, in Simurvan's
-    /// order.
-    #[must_use]
-    pub fn normalized(&self) -> (Self, Vec<String>) {
-        let mut said = Vec::new();
-        let mut globals = self.globals.clone();
-        let mut entries = Vec::new();
-        let mut title = String::new();
-        for l in &self.entries {
-            if let Some(t) = l.trim().strip_prefix('/') {
-                t.trim().clone_into(&mut title);
-            }
-            match option_of(l) {
-                Some((k, _)) if is_global(&k) => {
-                    said.push(format!(
-                        "`{}` was inside the entry `{title}`, where Limine ignores a global option; it now comes before the entries",
-                        l.trim()
-                    ));
-                    globals.push(l.trim().to_owned());
-                }
-                _ => entries.push(l.clone()),
-            }
-        }
-        let mut ordered: Vec<String> = Vec::new();
-        for k in simurvan_keys() {
-            ordered.extend(
-                globals
-                    .iter()
-                    .filter(|l| option_of(l).is_some_and(|(o, _)| o == k))
-                    .cloned(),
-            );
-        }
-        ordered.extend(
-            globals
-                .iter()
-                .filter(|l| option_of(l).is_none_or(|(o, _)| !simurvan_keys().any(|k| k == o)))
-                .cloned(),
-        );
-        trim_blank_end(&mut ordered);
-        (
-            Self {
-                globals: ordered,
-                entries,
-            },
-            said,
-        )
-    }
-
-    /// A drop-in file's text as the admin's part: global lines up to the
-    /// first menu entry, entries from there. `name` is for the errors.
-    ///
-    /// # Errors
-    ///
-    /// Fails on an option Simurvan cannot let anyone set
-    /// ([`refused_option`]) and on a line that would pass for Simurvan's
-    /// own marks.
-    pub fn from_drop_in(text: &str, name: &str) -> Result<Self, Error> {
-        let mut admin = Self::default();
-        let mut in_entries = false;
-        for (n, line) in split_lines(text).enumerate() {
-            let at = || format!("{name} line {}", n + 1);
-            if line.trim_start().starts_with("# simurvan:") {
-                return Err(Error::Invalid(format!(
-                    "{}: lines starting `# simurvan:` are Simurvan's marks in {CONFIG}; take it out of the drop-in",
-                    at()
-                )));
-            }
-            if let Some((k, _)) = option_of(line)
-                && let Some(why) = refused_option(&k)
-            {
-                return Err(Error::Invalid(format!("{}: {why}", at())));
-            }
-            in_entries |= line.trim_start().starts_with('/');
-            if in_entries {
-                admin.entries.push(line.to_owned());
-            } else {
-                admin.globals.push(line.to_owned());
-            }
-        }
-        Ok(admin)
-    }
-}
-
-/// Why option `key` cannot be the admin's, or `None` when it can. The
-/// boot default is Simurvan's to set, through the `LoaderEntryDefault` EFI
-/// variable (ADR 0021): the fallback slot after an update and the trial of
-/// a new kernel depend on it, and Limine reads that variable only while
-/// neither of these is set.
-#[must_use]
-pub fn refused_option(key: &str) -> Option<String> {
-    matches!(key, "default_entry" | "remember_last_entry").then(|| format!(
-        "`{key}` would decide what boots instead of the LoaderEntryDefault EFI variable, which Simurvan's update fallback and new-kernel trial set (ADR 0021); remove the line"
-    ))
-}
-
-/// `lines` without the blank lines at their end.
-fn trim_blank_end(lines: &mut Vec<String>) {
-    while lines.last().is_some_and(|l| l.trim().is_empty()) {
-        lines.pop();
-    }
-}
-
 /// What the files of a kernel are called, on the EFI partition or in a slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KernelFiles {
@@ -599,7 +293,6 @@ pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
         kernel: format!("{dir}/{}", files.kernel),
         modules: files.modules(dir, &files.initramfs),
         cmdline: cmdline.into(),
-        extra: Vec::new(),
     };
     let mut entries = vec![
         Entry {
@@ -607,7 +300,6 @@ pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
             kernel: files.kernel.clone(),
             modules: files.modules("", &files.initramfs),
             cmdline: cmdline.into(),
-            extra: Vec::new(),
         },
         slot(ENTRY_PREVIOUS_A, SLOT_A),
         slot(ENTRY_PREVIOUS_B, SLOT_B),
@@ -617,7 +309,6 @@ pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
         kernel: files.kernel.clone(),
         modules: files.modules("", &files.initramfs),
         cmdline: format!("{cmdline} {TRIAL_ARGS}"),
-        extra: Vec::new(),
     });
     if let Some(fb) = &files.fallback_initramfs {
         entries.push(Entry {
@@ -625,7 +316,6 @@ pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
             kernel: files.kernel.clone(),
             modules: files.modules("", fb),
             cmdline: cmdline.into(),
-            extra: Vec::new(),
         });
     }
     Config {
@@ -633,7 +323,6 @@ pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
         look: false,
         entries,
         chains: Vec::new(),
-        admin: Admin::default(),
     }
 }
 
@@ -658,7 +347,6 @@ pub fn with_trial_entry(config: &Config) -> Result<Option<Config>, Error> {
         kernel: current.kernel.clone(),
         modules: current.modules.clone(),
         cmdline: format!("{} {TRIAL_ARGS}", current.cmdline),
-        extra: Vec::new(),
     };
     let mut next = config.clone();
     let at = next
@@ -715,66 +403,29 @@ impl Config {
         self
     }
 
-    /// The text Limine reads: Simurvan's header and global options (the
-    /// admin's value in place of Simurvan's for an option the admin owns,
-    /// marked), the admin's other global lines, Simurvan's block of
-    /// entries between [`BLOCK_BEGIN`] and [`BLOCK_END`], then the admin's
-    /// own entries, verbatim (ADR 0131).
+    /// The text Limine reads.
     pub fn render(&self) -> String {
-        let mut s = String::from(HEADER);
-        for key in simurvan_keys() {
-            let ours = if key == "timeout" {
-                Some(self.timeout.to_string())
-            } else {
-                LOOK.iter()
-                    .find(|(k, _)| *k == key)
-                    .filter(|_| self.look)
-                    .map(|(_, v)| (*v).to_owned())
-            };
-            let theirs = self.admin.lines_for(key);
-            if theirs.is_empty() {
-                if let Some(v) = ours {
-                    let _ = writeln!(s, "{key}: {v}");
-                }
-                continue;
-            }
-            match ours {
-                Some(v) => {
-                    let _ = writeln!(s, "{OWNED}{key}{OWNED_VALUE}{v}");
-                }
-                None => {
-                    let _ = writeln!(s, "{OWNED}{key}{OWNED_NONE}");
-                }
-            }
-            for l in theirs {
-                let _ = writeln!(s, "{l}");
+        let mut s = String::from(
+            "# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline\n# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).\n",
+        );
+        let _ = writeln!(s, "timeout: {}", self.timeout);
+        if self.look {
+            for (k, v) in LOOK {
+                let _ = writeln!(s, "{k}: {v}");
             }
         }
-        for l in &self.admin.globals {
-            if option_of(l).is_none_or(|(k, _)| !simurvan_keys().any(|o| o == k)) {
-                let _ = writeln!(s, "{l}");
-            }
-        }
-        let _ = writeln!(s, "{BLOCK_BEGIN}");
         for e in &self.entries {
-            let comment = e
-                .extra
-                .iter()
-                .find(|l| option_of(l).is_some_and(|(k, _)| k == "comment"))
-                .cloned()
-                .unwrap_or_else(|| format!("    comment: {}", comment_for(&e.title)));
             let _ = write!(
                 s,
-                "\n/{}\n{comment}\n    protocol: linux\n    path: boot():/{}\n",
-                e.title, e.kernel
+                "\n/{}\n    comment: {}\n    protocol: linux\n    path: boot():/{}\n",
+                e.title,
+                comment_for(&e.title),
+                e.kernel
             );
             for m in &e.modules {
                 let _ = writeln!(s, "    module_path: boot():/{m}");
             }
             let _ = writeln!(s, "    cmdline: {}", e.cmdline);
-            for l in e.extra.iter().filter(|l| *l != &comment) {
-                let _ = writeln!(s, "{l}");
-            }
         }
         for c in &self.chains {
             let _ = write!(
@@ -782,299 +433,204 @@ impl Config {
                 "\n/{}\n    comment: {}\n    protocol: efi\n    path: {}\n",
                 c.title, c.comment, c.path
             );
-            for l in &c.extra {
-                let _ = writeln!(s, "{l}");
-            }
-        }
-        let _ = writeln!(s, "\n{BLOCK_END}");
-        for l in &self.admin.entries {
-            let _ = writeln!(s, "{l}");
         }
         s
     }
 
-    /// Read a config: Simurvan's options and entries, and the admin's part
-    /// kept verbatim ([`Admin`]). Simurvan's entries are known by their
-    /// titles ([`SIMURVAN_TITLES`]); every other entry is the admin's and
-    /// comes after Simurvan's block. A value of one of Simurvan's options
-    /// other than Simurvan's own, or a second line for it, is the admin's
-    /// (Limine reads the first line, so a value added below Simurvan's
-    /// would otherwise do nothing). An option of Simurvan's entries that
-    /// Simurvan does not write is kept on that entry. Line endings and
-    /// text that is not ASCII come back as they were. A config written
-    /// before ADR 0131, without the block's marks, reads the same way.
+    /// Read a config, accepting exactly what [`Config::render`] writes plus
+    /// comments and blank lines; anything else is an error naming the line,
+    /// so a config edited by hand is never silently rewritten.
     ///
     /// # Errors
     ///
-    /// Fails on what would break the boot Simurvan sets up, naming the
-    /// line: an option that would take the boot default from Simurvan
-    /// ([`refused_option`]), a sub-entry under one of Simurvan's entries, a
-    /// Simurvan entry without a kernel or with a path that is not a plain
-    /// file on the EFI partition, and a `timeout` of Simurvan's that is not
-    /// a whole number of seconds.
+    /// Fails on an option or entry Simurvan does not write.
     #[allow(
         clippy::too_many_lines,
-        reason = "one reader for the whole grammar, top to bottom"
+        reason = "one strict reader for the whole grammar, top to bottom"
     )]
     pub fn parse(text: &str) -> Result<Self, Error> {
         #[derive(PartialEq)]
-        enum Part {
-            Globals,
-            Block,
-            Admins,
+        enum Kind {
+            Unset,
+            Linux,
+            Efi,
         }
         struct Raw {
             title: String,
-            lines: Vec<(usize, String)>,
+            kind: Kind,
+            path: String,
+            modules: Vec<String>,
+            cmdline: String,
+            comment: String,
         }
         let bad = |n: usize, why: &str| Error::Invalid(format!("{CONFIG} line {}: {why}", n + 1));
-        let keys: Vec<&str> = simurvan_keys().collect();
-        let mut part = Part::Globals;
-        let mut marked: Option<String> = None;
-        let mut timeout: Option<u32> = None;
-        let mut timeout_line: Option<String> = None;
-        let mut look = false;
-        let mut look_seen: Vec<String> = Vec::new();
-        let mut owned: Vec<Vec<String>> = vec![Vec::new(); keys.len()];
-        let mut rest: Vec<String> = Vec::new();
+        let mut timeout = None;
+        let mut look: Vec<(String, String)> = Vec::new();
         let mut raws: Vec<Raw> = Vec::new();
-        let mut moved: Vec<String> = Vec::new();
-        let mut admins: Vec<String> = Vec::new();
-        let mut header = HEADER.lines().chain(LEGACY_HEADER).collect::<Vec<_>>();
-        for (n, raw) in split_lines(text).enumerate() {
+        for (n, raw) in text.lines().enumerate() {
             let line = raw.trim();
-            // Anywhere: moved above the entries, an entry's copy would count.
-            if let Some(why) = option_of(raw).and_then(|(k, _)| refused_option(&k)) {
-                return Err(bad(n, &why));
-            }
-            if part == Part::Admins {
-                admins.push(raw.to_owned());
-                continue;
-            }
-            if part == Part::Globals {
-                if line == BLOCK_BEGIN {
-                    part = Part::Block;
-                    trim_blank_end(&mut rest);
-                    continue;
-                }
-                if let Some(i) = header.iter().position(|h| *h == line) {
-                    header.remove(i);
-                    continue;
-                }
-                if let Some(m) = line.strip_prefix(OWNED.trim_end()).map(str::trim) {
-                    let (key, ours) = m
-                        .split_once(OWNED_VALUE.trim_end())
-                        .map(|(k, v)| (k.trim(), Some(v.trim())))
-                        .or_else(|| m.strip_suffix(OWNED_NONE).map(|k| (k.trim(), None)))
-                        .ok_or_else(|| bad(n, "a `# simurvan:admin-owned` line Simurvan did not write; take it out"))?;
-                    if !keys.contains(&key) {
-                        return Err(bad(n, &format!("`{key}` is not an option Simurvan writes")));
-                    }
-                    match (key, ours) {
-                        ("timeout", Some(v)) => {
-                            timeout = Some(v.parse().map_err(|_| {
-                                bad(n, "Simurvan's timeout is not a whole number of seconds")
-                            })?);
-                        }
-                        ("timeout", None) => return Err(bad(n, "Simurvan always writes a timeout")),
-                        (_, Some(_)) => look = true,
-                        (_, None) => {}
-                    }
-                    marked = Some(key.to_owned());
-                    continue;
-                }
-                if line.starts_with('/') {
-                    part = Part::Block;
-                    trim_blank_end(&mut rest);
-                } else {
-                    match option_of(raw) {
-                        Some((k, v)) if keys.contains(&k.as_str()) => {
-                            let i = keys.iter().position(|o| *o == k).unwrap_or_default();
-                            let ours = LOOK.iter().find(|(l, _)| *l == k).map(|(_, v)| *v);
-                            if marked.as_deref() == Some(k.as_str()) {
-                                owned[i].push(raw.to_owned());
-                            } else if k == "timeout"
-                                && timeout.is_none()
-                                && timeout_line.is_none()
-                                && owned[i].is_empty()
-                                && v.parse::<u32>().is_ok()
-                            {
-                                // Simurvan's, unless it is not the value
-                                // Simurvan writes: decided below, once
-                                // the other systems are known.
-                                timeout_line = Some(raw.to_owned());
-                            } else if ours == Some(v)
-                                && !look_seen.contains(&k)
-                                && owned[i].is_empty()
-                            {
-                                look = true;
-                                look_seen.push(k);
-                            } else {
-                                owned[i].push(raw.to_owned());
-                            }
-                        }
-                        _ => {
-                            marked = None;
-                            rest.push(raw.to_owned());
-                        }
-                    }
-                    continue;
-                }
-            }
-            // Simurvan's block, or the entries of a config without its marks.
-            if line == BLOCK_END {
-                part = Part::Admins;
-                continue;
-            }
-            if line.is_empty() {
-                continue;
-            }
-            if line.starts_with('#') {
-                // An admin's comment among Simurvan's entries: kept, above them.
-                rest.push(raw.to_owned());
+            if line.is_empty() || line.starts_with('#') {
                 continue;
             }
             if let Some(title) = line.strip_prefix('/') {
                 if title.starts_with('/') {
-                    let under = raws.last().map(|r| r.title.clone()).unwrap_or_default();
-                    if SIMURVAN_TITLES.contains(&under.as_str()) {
-                        return Err(bad(
-                            n,
-                            &format!("a sub-entry would make Simurvan's entry `{under}` a directory that boots nothing; put your entries in /etc/simurvan/boot/limine.d/"),
-                        ));
-                    }
+                    return Err(bad(n, "sub-entries are not used by simurvan"));
                 }
                 raws.push(Raw {
                     title: title.trim().to_owned(),
-                    lines: vec![(n, raw.to_owned())],
+                    kind: Kind::Unset,
+                    path: String::new(),
+                    modules: Vec::new(),
+                    cmdline: String::new(),
+                    comment: String::new(),
                 });
                 continue;
             }
-            if let Some(r) = raws.last_mut() {
-                r.lines.push((n, raw.to_owned()));
+            let (key, value) = line
+                .split_once(':')
+                .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim()))
+                .ok_or_else(|| bad(n, "not `option: value`"))?;
+            let Some(e) = raws.last_mut() else {
+                match key.as_str() {
+                    "timeout" => {
+                        timeout = Some(
+                            value
+                                .parse::<u32>()
+                                .map_err(|_| bad(n, "timeout is not a whole number of seconds"))?,
+                        );
+                    }
+                    "default_entry" | "remember_last_entry" => {
+                        return Err(bad(
+                            n,
+                            "must not be set: LoaderEntryDefault decides (ADR 0021)",
+                        ));
+                    }
+                    k if LOOK.iter().any(|(l, _)| *l == k) => {
+                        let want = LOOK.iter().find(|(l, _)| *l == k).map(|(_, v)| *v);
+                        if want != Some(value) {
+                            return Err(bad(
+                                n,
+                                &format!(
+                                    "`{k}` is `{value}`; simurvan writes `{}`",
+                                    want.unwrap_or_default()
+                                ),
+                            ));
+                        }
+                        if look.iter().any(|(l, _)| l == k) {
+                            return Err(bad(n, &format!("`{k}` appears twice")));
+                        }
+                        look.push((key.clone(), value.to_owned()));
+                    }
+                    other => {
+                        return Err(bad(
+                            n,
+                            &format!("global option `{other}` is not one simurvan writes"),
+                        ));
+                    }
+                }
+                continue;
+            };
+            let boot_path = |v: &str| {
+                v.strip_prefix("boot():/")
+                    .map(str::to_owned)
+                    .filter(|p| !p.is_empty() && !p.contains('#') && !p.starts_with('/'))
+                    .ok_or_else(|| {
+                        bad(
+                            n,
+                            "paths are `boot():/<file>` on the EFI partition, without a hash",
+                        )
+                    })
+            };
+            match key.as_str() {
+                "protocol" if value == "linux" && e.kind == Kind::Unset => e.kind = Kind::Linux,
+                "protocol"
+                    if (value == "efi" || value == "efi_chainload") && e.kind == Kind::Unset =>
+                {
+                    e.kind = Kind::Efi;
+                }
+                "protocol" => {
+                    return Err(bad(
+                        n,
+                        "only `protocol: linux` (Simurvan) and `protocol: efi` (another system) are used, once per entry",
+                    ));
+                }
+                "comment" => {
+                    if value.contains('\n') {
+                        return Err(bad(n, "a comment is one line"));
+                    }
+                    value.clone_into(&mut e.comment);
+                }
+                "path" | "kernel_path" | "image_path" => match e.kind {
+                    Kind::Linux => e.path = boot_path(value)?,
+                    Kind::Efi if chain_path_ok(value) => value.clone_into(&mut e.path),
+                    Kind::Efi => {
+                        return Err(bad(
+                            n,
+                            "another system's loader is `guid(<partition GUID>):/<path>`, without a hash",
+                        ));
+                    }
+                    Kind::Unset => return Err(bad(n, "`path` before `protocol`")),
+                },
+                "module_path" if e.kind == Kind::Linux => e.modules.push(boot_path(value)?),
+                "cmdline" | "kernel_cmdline" if e.kind == Kind::Linux => {
+                    value.clone_into(&mut e.cmdline);
+                }
+                other => {
+                    return Err(bad(
+                        n,
+                        &format!("entry option `{other}` is not one simurvan writes here"),
+                    ));
+                }
             }
         }
+        let timeout = timeout.ok_or_else(|| Error::Invalid(format!("{CONFIG}: no timeout")))?;
+        let look = match look.len() {
+            0 => false,
+            n if n == LOOK.len() => true,
+            _ => {
+                return Err(Error::Invalid(format!(
+                    "{CONFIG}: only part of Simurvan's look is set ({} of {} options)",
+                    look.len(),
+                    LOOK.len()
+                )));
+            }
+        };
         let mut entries = Vec::new();
         let mut chains = Vec::new();
         for r in raws {
-            let opts: Vec<(usize, String, String, String)> = r
-                .lines
-                .iter()
-                .skip(1)
-                .filter_map(|(n, l)| option_of(l).map(|(k, v)| (*n, k, v.to_owned(), l.clone())))
-                .collect();
-            let protocol = opts
-                .iter()
-                .find(|(_, k, _, _)| k == "protocol")
-                .map(|(_, _, v, _)| v.as_str());
-            let ours = SIMURVAN_TITLES.contains(&r.title.as_str()) && protocol == Some("linux");
-            let chain = protocol.is_some_and(|p| matches!(p, "efi" | "efi_chainload" | "uefi"))
-                && opts
-                    .iter()
-                    .find(|(_, k, _, _)| k == "path")
-                    .is_some_and(|(_, _, v, _)| chain_path_ok(v));
-            if !ours && !chain {
-                // The admin's entry: kept whole, after Simurvan's block.
-                moved.extend(r.lines.into_iter().map(|(_, l)| l));
-                continue;
-            }
-            let mut seen: Vec<String> = Vec::new();
-            let mut extra: Vec<String> = Vec::new();
-            let mut path = String::new();
-            let mut modules = Vec::new();
-            let mut cmdline = String::new();
-            let mut comment = String::new();
-            for (n, k, v, l) in opts {
-                if is_global(&k) {
-                    let i = keys.iter().position(|o| *o == k);
-                    match i {
-                        Some(i) => owned[i].push(l.trim().to_owned()),
-                        None => rest.push(l.trim().to_owned()),
+            match r.kind {
+                Kind::Linux if !r.path.is_empty() => {
+                    if !chains.is_empty() {
+                        return Err(Error::Invalid(format!(
+                            "{CONFIG}: entry `{}` comes after another system's; Simurvan's entries are first",
+                            r.title
+                        )));
                     }
-                    continue;
+                    entries.push(Entry {
+                        title: r.title,
+                        kernel: r.path,
+                        modules: r.modules,
+                        cmdline: r.cmdline,
+                    });
                 }
-                let first = !seen.contains(&k);
-                seen.push(k.clone());
-                match k.as_str() {
-                    "protocol" if first => {}
-                    "path" if first && ours => {
-                        path = v
-                            .strip_prefix("boot():/")
-                            .filter(|p| !p.is_empty() && !p.contains('#') && !p.starts_with('/'))
-                            .map(str::to_owned)
-                            .ok_or_else(|| {
-                                bad(n, &format!("the kernel of Simurvan's entry `{}` must be `boot():/<file>` on the EFI partition, without a hash; Simurvan writes this line, so put an entry of your own in /etc/simurvan/boot/limine.d/ instead", r.title))
-                            })?;
-                    }
-                    "path" if first => path = v,
-                    "module_path" if ours => modules.push(
-                        v.strip_prefix("boot():/")
-                            .filter(|p| !p.is_empty() && !p.contains('#') && !p.starts_with('/'))
-                            .map(str::to_owned)
-                            .ok_or_else(|| {
-                                bad(n, &format!("a module of Simurvan's entry `{}` must be `boot():/<file>` on the EFI partition, without a hash; Simurvan writes this line, so put an entry of your own in /etc/simurvan/boot/limine.d/ instead", r.title))
-                            })?,
-                    ),
-                    "cmdline" if first && ours => cmdline = v,
-                    "comment" if first && !ours => comment = v,
-                    "comment" if first && v == comment_for(&r.title) => {}
-                    "comment" if first => extra.insert(0, l),
-                    _ => extra.push(l),
-                }
-            }
-            if ours {
-                if path.is_empty() {
+                Kind::Efi if !r.path.is_empty() => chains.push(Chain {
+                    title: r.title,
+                    path: r.path,
+                    comment: r.comment,
+                }),
+                _ => {
                     return Err(Error::Invalid(format!(
-                        "{CONFIG}: Simurvan's entry `{}` has no kernel (`path`); `sudo simurvan rollback` or the installer's repair writes it again",
+                        "{CONFIG}: entry `{}` has no protocol or no path",
                         r.title
                     )));
                 }
-                entries.push(Entry {
-                    title: r.title,
-                    kernel: path,
-                    modules,
-                    cmdline,
-                    extra,
-                });
-            } else {
-                chains.push(Chain {
-                    title: r.title,
-                    path,
-                    comment,
-                    extra,
-                });
             }
         }
-        let wants = if chains.is_empty() {
-            0
-        } else {
-            TIMEOUT_WITH_OTHERS
-        };
-        let timeout = match (timeout, timeout_line) {
-            (Some(t), Some(l)) => {
-                owned[0].insert(0, l);
-                t
-            }
-            (Some(t), None) => t,
-            (None, Some(l)) if option_of(&l).is_some_and(|(_, v)| v.parse() == Ok(wants)) => wants,
-            (None, Some(l)) => {
-                owned[0].insert(0, l);
-                wants
-            }
-            (None, None) => wants,
-        };
-        let mut globals: Vec<String> = owned.into_iter().flatten().collect();
-        globals.extend(rest);
-        moved.extend(admins);
         Ok(Self {
             timeout,
             look,
             entries,
             chains,
-            admin: Admin {
-                globals,
-                entries: moved,
-            },
         })
     }
 
@@ -1158,9 +714,7 @@ pub fn read_config<E: Exec>(m: &Machine<E>) -> Result<Config, Error> {
 
 /// Write `config` as the machine's config, after checking it: it must parse
 /// back to itself and name only files that exist and are not empty. The
-/// current config is kept as [`CONFIG_PREV`] first. The admin's part is
-/// the drop-ins' ([`crate::boot_admin::current`]), whatever `config` holds,
-/// after a hand edit of the current config is kept among them (ADR 0131).
+/// current config is kept as [`CONFIG_PREV`] first.
 ///
 /// FAT has no atomic replace (ADR 0010): the new text is written beside,
 /// synced, and renamed over, then synced again under its name. This runs
@@ -1180,11 +734,6 @@ pub fn read_config<E: Exec>(m: &Machine<E>) -> Result<Config, Error> {
 /// already in place and the error says so; the one before it is
 /// [`CONFIG_PREV`].
 pub fn write_config<E: Exec>(m: &Machine<E>, config: &Config) -> Result<(), Error> {
-    let (admin, _) = crate::boot_admin::current(m)?;
-    let config = &Config {
-        admin,
-        ..config.clone()
-    };
     let esp = m.path(ESP);
     let text = config.render();
     if Config::parse(&text)? != *config {
@@ -1207,12 +756,6 @@ pub fn write_config<E: Exec>(m: &Machine<E>, config: &Config) -> Result<(), Erro
         std::fs::rename(&tmp, &prev).map_err(io_err(&prev))?;
         crate::settle_rename(&prev).map_err(io_err(&prev))?;
     }
-    // What is about to be written, recorded first: a hand edit is told
-    // from Simurvan's write by it (ADR 0131). Should the write below fail,
-    // the config left in place no longer matches it and the next write
-    // keeps whatever of the admin's it holds, which is the same admin's
-    // part again.
-    crate::boot_admin::record_written(m, &text)?;
     crate::fail_point("limine.config:write")?;
     crate::write_atomic(&path, text.as_bytes())?;
     // Read it back from the disk: what Limine will see. The rename is done,
@@ -1280,7 +823,6 @@ fn loaders_on(arch: Arch, dir: &Path, partuuid: &str) -> Vec<Chain> {
                 name_of(&f)
             )),
             comment: "Windows".into(),
-            extra: Vec::new(),
         });
     }
     let mut dirs: Vec<(String, PathBuf)> = std::fs::read_dir(&efi)
@@ -1317,7 +859,6 @@ fn loaders_on(arch: Arch, dir: &Path, partuuid: &str) -> Vec<Chain> {
                     title: format!("other-{}", ident.trim_matches('-')),
                     path: at(&format!("{name}/{file}")),
                     comment: name.clone(),
-                    extra: Vec::new(),
                 });
                 break;
             }
@@ -1548,20 +1089,12 @@ pub fn refresh_config<E: Exec>(m: &Machine<E>, scratch: &str) -> Result<Refresh,
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
-    let Others { mut chains, unread } =
-        other_systems(m, own.as_deref(), scratch, &now.chains)?;
-    // Options the admin added to a system still found stay with it.
-    for c in &mut chains {
-        if let Some(was) = now.chains.iter().find(|w| w.path == c.path) {
-            c.extra.clone_from(&was.extra);
-        }
-    }
+    let Others { chains, unread } = other_systems(m, own.as_deref(), scratch, &now.chains)?;
     let mut next = Config {
         timeout: 0,
         look,
         entries: now.entries.clone(),
         chains: Vec::new(),
-        admin: now.admin.clone(),
     }
     .with_chains(chains);
     if !look {
@@ -2893,7 +2426,6 @@ fn write_known_good<E: Exec>(m: &Machine<E>, slot: &str) -> Result<(), Error> {
         look: false,
         entries: vec![e],
         chains: Vec::new(),
-        admin: Admin::default(),
     };
     let problems = config.problems(&esp);
     if !problems.is_empty() {
@@ -3286,7 +2818,6 @@ mod tests {
             path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi"
                 .into(),
             comment: "Windows".into(),
-            extra: Vec::new(),
         }
     }
 
@@ -3299,10 +2830,8 @@ mod tests {
         let text = c.render();
         assert!(text.contains("interface_branding: Simurvan\n"));
         assert!(text.contains("wallpaper: boot():/limine/simurvan.png\n"));
-        // Other systems close Simurvan's block (ADR 0131: the admin's own
-        // entries come after its end mark).
         assert!(text.ends_with(
-            "\n/windows\n    comment: Windows\n    protocol: efi\n    path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\n\n# simurvan:end\n"
+            "\n/windows\n    comment: Windows\n    protocol: efi\n    path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\n"
         ));
         // Global options come before the first entry.
         let first_entry = text.find("\n/").unwrap_or(0);
@@ -3313,47 +2842,29 @@ mod tests {
     }
 
     #[test]
-    fn the_look_is_simurvans_and_a_value_of_the_admins_is_theirs() {
-        let one = "timeout: 0\n/simurvan\n protocol: linux\n path: boot():/k\n";
+    fn the_look_is_all_or_nothing_and_exactly_simurvans() {
+        let one = "timeout: 0\n/a\n protocol: linux\n path: boot():/k\n";
         let look = LOOK.iter().fold(String::new(), |mut acc, (k, v)| {
             let _ = writeln!(acc, "{k}: {v}");
             acc
         });
-        let full = format!("timeout: 0\n{look}/simurvan\n protocol: linux\n path: boot():/k\n");
-        assert!(Config::parse(&full).is_ok_and(|c| c.look && c.admin == Admin::default()));
+        let full = format!("timeout: 0\n{look}/a\n protocol: linux\n path: boot():/k\n");
+        assert!(Config::parse(&full).is_ok_and(|c| c.look));
         assert!(Config::parse(one).is_ok_and(|c| !c.look));
-        // A line of the look taken out: the look is still Simurvan's, and
-        // the next write puts the line back (an admin who wants it
-        // otherwise sets a value of their own).
         let partial = format!(
-            "timeout: 0\n{}/simurvan\n protocol: linux\n path: boot():/k\n",
+            "timeout: 0\n{}/a\n protocol: linux\n path: boot():/k\n",
             &look[..look.find("wallpaper").unwrap_or(0)]
         );
-        let c = Config::parse(&partial);
-        assert!(c.as_ref().is_ok_and(|c| c.look), "{c:?}");
-        assert!(c.is_ok_and(|c| c.render().contains("\nwallpaper_style: centered\n")));
-        // Another value: the admin's, written in place of Simurvan's.
+        assert!(Config::parse(&partial).is_err());
         let changed = full.replace("backdrop: F6F3EC", "backdrop: 000000");
-        let c = Config::parse(&changed);
-        assert!(
-            c.as_ref()
-                .is_ok_and(|c| c.look && c.admin.globals == ["backdrop: 000000"]),
-            "{c:?}"
-        );
-        let text = c.map(|c| c.render()).unwrap_or_default();
-        assert!(text.contains(
-            "\n# simurvan:admin-owned backdrop; Simurvan's value: F6F3EC\nbackdrop: 000000\n"
-        ));
-        assert!(!text.contains("backdrop: F6F3EC\n"), "{text}");
-        assert!(Config::parse(&text).is_ok_and(|b| b.render() == text));
-        // The same value twice: the second line is the admin's.
+        assert!(Config::parse(&changed).is_err());
         let twice = full.replace("terse: yes\n", "terse: yes\nterse: yes\n");
-        assert!(Config::parse(&twice).is_ok_and(|c| c.admin.globals == ["terse: yes"]));
+        assert!(Config::parse(&twice).is_err());
     }
 
     #[test]
     fn other_systems_are_chainloaded_by_partition_and_come_last() {
-        let lin = "timeout: 5\n/simurvan\n protocol: linux\n path: boot():/k\n";
+        let lin = "timeout: 5\n/a\n protocol: linux\n path: boot():/k\n";
         let ok = format!(
             "{lin}/w\n comment: Windows\n protocol: efi\n path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\n"
         );
@@ -3372,29 +2883,16 @@ mod tests {
             format!(
                 "{lin}/w\n protocol: efi\n path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/../x.efi\n"
             ),
-            // Two protocols.
+            // Options that do not belong to a chainload.
+            format!(
+                "{lin}/w\n protocol: efi\n path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/x.efi\n cmdline: x\n"
+            ),
+            // Two protocols, or Simurvan after another system.
             format!("{lin}/w\n protocol: efi\n protocol: linux\n path: boot():/k\n"),
+            "timeout: 5\n/w\n protocol: efi\n path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/x.efi\n/a\n protocol: linux\n path: boot():/k\n".to_owned(),
         ] {
-            // Not a system Simurvan chainloads (ADR 0023 decision 3): the
-            // admin's own entry, kept as it is after Simurvan's (ADR 0131).
-            let c = Config::parse(&bad);
-            assert!(
-                c.as_ref().is_ok_and(|c| c.chains.is_empty()
-                    && c.admin.entries.first().map(String::as_str) == Some("/w")),
-                "{bad:?}: {c:?}"
-            );
+            assert!(Config::parse(&bad).is_err(), "accepted: {bad:?}");
         }
-        // An option the admin added to a system Simurvan found stays on it.
-        let res = format!(
-            "{lin}/w\n comment: Windows\n protocol: efi\n path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/x.efi\n cmdline: x\n"
-        );
-        assert!(Config::parse(&res).is_ok_and(|c| c.chains.len() == 1 && c.chains[0].extra == [" cmdline: x"]));
-        // Simurvan's entries come first however the file had them.
-        let after = "timeout: 5\n/w\n protocol: efi\n path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/x.efi\n/simurvan\n protocol: linux\n path: boot():/k\n";
-        let c = Config::parse(after);
-        assert!(c.as_ref().is_ok_and(|c| c.entries.len() == 1 && c.chains.len() == 1), "{c:?}");
-        let text = c.map(|c| c.render()).unwrap_or_default();
-        assert!(text.find("/simurvan\n") < text.find("/w\n"), "{text}");
     }
 
     #[test]
@@ -3554,7 +3052,6 @@ mod tests {
             title: "other-windows".into(),
             path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Windows/grubx64.efi".into(),
             comment: "Windows".into(),
-            extra: Vec::new(),
         };
         assert!(!named_windows.is_windows());
         // Every one of them is a config Simurvan would write.
@@ -3562,79 +3059,25 @@ mod tests {
         assert!(Config::parse(&c.render()).is_ok_and(|r| r == c));
     }
 
-    /// SY-8: an option Simurvan does not write, added by hand, is read and
-    /// kept instead of stopping every update before its snapshot.
     #[test]
-    fn a_hand_added_global_option_is_read_and_kept() {
-        let mut text = standard(&files(), "quiet").render();
-        text = text.replacen("timeout: 0\n", "timeout: 0\nverbose: yes\ngraphics: no\n", 1);
-        let c = Config::parse(&text);
-        assert!(c.is_ok(), "{c:?}");
-        let back = c.map(|c| c.render()).unwrap_or_default();
-        assert!(back.contains("\nverbose: yes\n"), "{back}");
-        assert!(back.contains("\ngraphics: no\n"), "{back}");
-    }
-
-    /// SY-8: an admin's own menu entry, after Simurvan's, is read and kept
-    /// byte for byte; a `#` inside a value is part of it, not a comment.
-    #[test]
-    fn an_admins_own_entry_is_kept_with_its_inline_hash() {
-        let mine = "/my-arch\n    protocol: linux\n    path: boot():/vmlinuz-linux-lts#0123abcd\n    cmdline: root=LABEL=x#1 quiet\n";
-        let text = format!("{}\n{mine}", standard(&files(), "quiet").render());
-        let c = Config::parse(&text);
-        assert!(c.is_ok(), "{c:?}");
-        let back = c.map(|c| c.render()).unwrap_or_default();
-        assert!(back.ends_with(mine), "{back}");
-    }
-
-    /// SY-8: a config saved with CRLF line endings and an entry title that
-    /// is not ASCII reads, and the admin's lines keep their bytes.
-    #[test]
-    fn a_crlf_config_with_a_non_ascii_title_reads_and_keeps_its_bytes() {
-        let mine = "/ویندوز قدیمی\r\n    protocol: efi\r\n    path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\r\n";
-        let text = format!("{}\r\n{mine}", standard(&files(), "quiet").render().replace('\n', "\r\n"));
-        let c = Config::parse(&text);
-        assert!(c.is_ok(), "{c:?}");
-        let back = c.map(|c| c.render()).unwrap_or_default();
-        assert!(back.contains(mine), "{back:?}");
-    }
-
-    #[test]
-    fn parse_refuses_what_would_break_simurvans_boot() {
-        let ok = "timeout: 0\n/simurvan\n protocol: linux\n path: boot():/k\n";
+    fn parse_refuses_what_simurvan_does_not_write() {
+        let ok = "timeout: 0\n/a\n protocol: linux\n path: boot():/k\n";
         assert!(Config::parse(ok).is_ok());
         for bad in [
-            "timeout: 0\ndefault_entry: 2\n/simurvan\n protocol: linux\n path: boot():/k\n",
-            "timeout: 0\nremember_last_entry: yes\n/simurvan\n protocol: linux\n path: boot():/k\n",
-            // In an entry Limine ignores it, but no one should think it set.
-            "timeout: 0\n/mine\n protocol: linux\n path: boot():/k\n default_entry: 2\n",
-            "timeout: 0\n/simurvan\n protocol: linux\n path: hdd(1:1):/k\n",
-            "timeout: 0\n/simurvan\n protocol: linux\n path: boot():/k#abc\n",
-            "timeout: 0\n/simurvan\n protocol: linux\n module_path: boot():/k#abc\n path: boot():/k\n",
-            "timeout: 0\n/simurvan\n protocol: linux\n",
-            "timeout: 0\n/simurvan\n//b\n protocol: linux\n path: boot():/k\n",
-            "# simurvan:admin-owned timeout; Simurvan's value: soon\ntimeout: 3\n",
-            "# simurvan:admin-owned verbose; Simurvan's value: yes\nverbose: yes\n",
+            "timeout: 0\ndefault_entry: 2\n/a\n protocol: linux\n path: boot():/k\n",
+            "timeout: 0\nremember_last_entry: yes\n/a\n protocol: linux\n path: boot():/k\n",
+            "timeout: 0\nwallpaper: boot():/w.png\n",
+            "timeout: 0\n/a\n protocol: efi\n path: boot():/k\n",
+            "timeout: 0\n/a\n protocol: linux\n path: hdd(1:1):/k\n",
+            "timeout: 0\n/a\n protocol: linux\n path: boot():/k#abc\n",
+            "timeout: 0\n/a\n path: boot():/k\n",
+            "timeout: 0\n/a\n protocol: linux\n",
+            "timeout: 0\n/a\n//b\n protocol: linux\n path: boot():/k\n",
+            "timeout: soon\n",
+            "/a\n protocol: linux\n path: boot():/k\n",
+            "timeout 0\n",
         ] {
             assert!(Config::parse(bad).is_err(), "accepted: {bad:?}");
-        }
-        // What the admin may write: their own options and entries, a
-        // Simurvan title with another protocol (not Simurvan's then), and
-        // lines Limine itself would not understand, all kept verbatim.
-        for (text, globals, entries) in [
-            ("timeout: 0\nwallpaper: boot():/w.png\n", 1, 0),
-            ("timeout: soon\n", 1, 0),
-            ("timeout 0\n", 1, 0),
-            ("/simurvan\n path: boot():/k\n", 0, 2),
-            ("timeout: 0\n/a\n protocol: linux\n path: boot():/k#abc\n//b\n protocol: linux\n", 0, 5),
-        ] {
-            let c = Config::parse(text);
-            assert!(
-                c.as_ref().is_ok_and(|c| c.admin.globals.len() == globals
-                    && c.admin.entries.len() == entries
-                    && c.entries.is_empty()),
-                "{text:?}: {c:?}"
-            );
         }
     }
 
@@ -3667,8 +3110,7 @@ mod tests {
                 timeout: 0,
                 look: false,
                 entries: vec![],
-                chains: vec![],
-                admin: Admin::default(),
+                chains: vec![]
             }
             .problems(&esp)
             .contains(&"no entries".to_owned())
@@ -3977,7 +3419,6 @@ mod tests {
             title: "other-fedora".into(),
             path: "guid(33333333-2222-3333-4444-555555555555):/EFI/fedora/shimx64.efi".into(),
             comment: "fedora".into(),
-            extra: Vec::new(),
         };
         assert!(
             write_config(
@@ -4145,7 +3586,6 @@ mod tests {
                     path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/ubuntu/shimx64.efi"
                         .into(),
                     comment: "ubuntu".into(),
-                    extra: Vec::new(),
                 }]),
             "{after:?}"
         );
@@ -4327,7 +3767,6 @@ mod tests {
             look: false,
             entries: vec![a],
             chains: Vec::new(),
-            admin: Admin::default(),
         };
         assert!(std::fs::create_dir_all(esp.join("EFI/BOOT")).is_ok());
         assert!(std::fs::write(esp.join("EFI/BOOT/limine.conf"), kg.render()).is_ok());

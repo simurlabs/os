@@ -183,7 +183,6 @@ pub fn run_all(host: &Host) -> Vec<CheckResult> {
         state::check(host),
         storage::check(host),
         boot::check(host),
-        boot::admin_check(host),
         check_binary(
             host,
             "pacman",

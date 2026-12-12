@@ -540,40 +540,6 @@ pub fn check(host: &Host) -> CheckResult {
     )
 }
 
-/// The admin's own part of Limine's menu (ADR 0131): what of it does not
-/// do what it says, each with what to do. A warning, never a failure: an
-/// update keeps it and goes on.
-pub fn admin_check(host: &Host) -> CheckResult {
-    const ID: &str = "boot-menu";
-    let m = host.machine();
-    if !limine::config_present(&m).unwrap_or(false) {
-        return crate::pass(ID, "no Limine menu here to check");
-    }
-    let said = simurvan_system::boot_admin::problems(&m);
-    if said.is_empty() {
-        let own = limine::read_config(&m)
-            .map(|c| (c.admin.options().len(), c.admin.entries.iter().filter(|l| l.trim_start().starts_with('/')).count()))
-            .unwrap_or_default();
-        return crate::pass(
-            ID,
-            format!(
-                "{} option(s) and {} menu entr(y/ies) of your own, kept in {}",
-                own.0,
-                own.1,
-                simurvan_system::boot_admin::DROP_IN
-            ),
-        );
-    }
-    crate::warn(
-        ID,
-        said.join("; "),
-        format!(
-            "your boot options and entries go in {}/*.conf; `sudo simurvan boot reset <option>` gives one back to Simurvan",
-            simurvan_system::boot_admin::DROP_IN
-        ),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(
