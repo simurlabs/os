@@ -1851,19 +1851,19 @@ fn entry_problems<E: Exec>(m: &Machine<E>) -> Vec<Problem> {
                 format!("the boot entry {entry} needs /boot/{f}, which is missing or empty"),
             )
         })
-        .chain(limine_kernel_problems(&boot))
+        .chain(limine_kernel_problems(m.arch, &boot))
         .collect()
 }
 
-/// The x86 Linux boot protocol's signature, at offset 0x202 of a bzImage.
-const KERNEL_SIGNATURE: (usize, &[u8]) = (0x202, b"HdrS");
-
-/// Kernels Limine's entries start must carry the boot protocol's signature:
+/// Kernels Limine's entries start must be kernel images of the machine's
+/// architecture ([`crate::Arch::is_kernel_image`]: an x86 bzImage's boot
+/// protocol signature, an arm64 Image's or EFI zboot image's header):
 /// Limine refuses an image without it ("PANIC: linux: Invalid kernel
 /// signature") and then waits for a key, so a trial of a corrupted vmlinuz
 /// would not come back by itself (Limine probe, PR #63). Caught here, the
-/// update is undone before the reboot.
-fn limine_kernel_problems(boot: &std::path::Path) -> Vec<Problem> {
+/// update is undone before the reboot. On aarch64 the x86 signature made
+/// every kernel look corrupt (audit SY-7).
+fn limine_kernel_problems(arch: crate::Arch, boot: &std::path::Path) -> Vec<Problem> {
     let mut seen = std::collections::BTreeSet::new();
     crate::limine::entry_files(boot)
         .into_iter()
@@ -1875,13 +1875,13 @@ fn limine_kernel_problems(boot: &std::path::Path) -> Vec<Problem> {
         .filter(|(_, f)| seen.insert(f.clone()))
         .filter_map(|(entry, f)| {
             let p = boot.join(&f);
-            let ok = std::fs::File::open(&p).is_ok_and(|mut h| {
-                use std::io::{Read, Seek, SeekFrom};
-                let (at, sig) = KERNEL_SIGNATURE;
-                let mut buf = [0u8; 4];
-                h.seek(SeekFrom::Start(at as u64)).is_ok()
-                    && h.read_exact(&mut buf).is_ok()
-                    && buf == sig
+            let ok = std::fs::File::open(&p).is_ok_and(|h| {
+                use std::io::Read;
+                let mut head = Vec::with_capacity(crate::Arch::KERNEL_HEAD);
+                h.take(crate::Arch::KERNEL_HEAD as u64)
+                    .read_to_end(&mut head)
+                    .is_ok()
+                    && arch.is_kernel_image(&head)
             });
             // A missing or empty file is already named above.
             let present = std::fs::metadata(&p).is_ok_and(|md| md.is_file() && md.len() > 0);
@@ -4545,6 +4545,75 @@ mod tests {
             );
         }
         vars
+    }
+
+    /// An arm64 kernel Image: no x86 setup header, `ARM\x64` at 0x38
+    /// (Documentation/arch/arm64/booting.rst), then `tag` so two kernels
+    /// differ.
+    fn arm64_image(tag: &str) -> Vec<u8> {
+        let mut b = vec![0u8; 0x210];
+        b[0..2].copy_from_slice(b"MZ");
+        b[0x38..0x3C].copy_from_slice(b"ARM\x64");
+        b.extend(tag.bytes());
+        b
+    }
+
+    /// An EFI zboot kernel (arm64's compressed image): `MZ`, then `zimg`
+    /// at 4 (drivers/firmware/efi/libstub/zboot-header.S).
+    fn zboot_image(tag: &str) -> Vec<u8> {
+        let mut b = vec![0u8; 0x210];
+        b[0..2].copy_from_slice(b"MZ");
+        b[4..8].copy_from_slice(b"zimg");
+        b.extend(tag.bytes());
+        b
+    }
+
+    fn machine_of(arch: crate::Arch, r: &Path, s: Script) -> Machine<Script> {
+        Machine {
+            root: r.to_owned(),
+            exec: s,
+            arch,
+        }
+    }
+
+    /// Audit SY-7: the update's health check tested every Limine kernel for
+    /// the x86 boot protocol's `HdrS`, so on aarch64 every good kernel was
+    /// "not a Linux kernel image" (and a really corrupt one was hidden
+    /// among them). Each machine judges images by its own architecture.
+    #[test]
+    fn a_kernel_image_is_judged_by_the_machines_own_architecture() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        write(
+            r,
+            "boot/limine/limine.conf",
+            "timeout: 0\n\n/simurvan\n    protocol: linux\n    path: boot():/vmlinuz-linux\n    module_path: boot():/initramfs-linux.img\n    cmdline: root=UUID=x rw rootflags=subvol=@\n",
+        );
+        let texts = |arch| -> Vec<String> {
+            let m = machine_of(arch, r, healthy(Script::default(), &[]));
+            health(&m, &[]).into_iter().map(|p| p.text).collect()
+        };
+        let not_a_kernel =
+            "vmlinuz-linux, which the boot entry simurvan starts, is not a Linux kernel image";
+        for (arch, image, good) in [
+            (crate::Arch::Aarch64, arm64_image("k6.18"), true),
+            (crate::Arch::Aarch64, zboot_image("k6.18"), true),
+            (crate::Arch::Aarch64, bzimage("k6.18"), false),
+            (crate::Arch::Aarch64, b"MZ not a kernel".to_vec(), false),
+            (crate::Arch::X86_64, bzimage("k6.18"), true),
+            (crate::Arch::X86_64, arm64_image("k6.18"), false),
+        ] {
+            assert!(std::fs::write(r.join("boot/vmlinuz-linux"), &image).is_ok());
+            let got = texts(arch);
+            if good {
+                assert!(got.is_empty(), "{arch:?}: {got:?}");
+            } else {
+                assert!(
+                    got.len() == 1 && got[0].contains(not_a_kernel),
+                    "{arch:?}: {got:?}"
+                );
+            }
+        }
     }
 
     #[test]

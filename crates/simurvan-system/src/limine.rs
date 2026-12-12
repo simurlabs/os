@@ -791,9 +791,10 @@ fn find_ci(dir: &Path, name: &str) -> Option<PathBuf> {
 /// The other systems on one EFI partition, mounted at `root` (a path on
 /// the machine), as [`Chain`]s on partition `partuuid`: Windows Boot
 /// Manager, then each other loader directory under `/EFI` (shim, GRUB or
-/// systemd-boot), never `BOOT` (the removable copy of whichever system
-/// put it there) or Simurvan's own.
-fn loaders_on(dir: &Path, partuuid: &str) -> Vec<Chain> {
+/// systemd-boot, by their names for `arch`: `shimx64.efi`, `grubaa64.efi`,
+/// [`Arch::other_loaders`]), never `BOOT` (the removable copy of whichever
+/// system put it there) or Simurvan's own.
+fn loaders_on(arch: Arch, dir: &Path, partuuid: &str) -> Vec<Chain> {
     let mut out = Vec::new();
     let Some(efi) = find_ci(dir, "EFI") else {
         return out;
@@ -847,7 +848,7 @@ fn loaders_on(dir: &Path, partuuid: &str) -> Vec<Chain> {
         {
             continue;
         }
-        for loader in ["shimx64.efi", "grubx64.efi", "systemd-bootx64.efi"] {
+        for loader in arch.other_loaders() {
             if let Some(f) = find_ci(&d, loader).filter(|f| f.is_file()) {
                 let file = f
                     .file_name()
@@ -1032,7 +1033,7 @@ pub fn other_systems<E: Exec>(
             }
             (d, true)
         };
-        for c in loaders_on(&m.path(&dir), &uuid) {
+        for c in loaders_on(m.arch, &m.path(&dir), &uuid) {
             push_chain(&mut chains, c);
         }
         if ours {
@@ -2916,6 +2917,35 @@ mod tests {
                 .iter()
                 .any(|p| p.contains("comment"))
         );
+    }
+
+    /// Audit SY-7: other systems' loaders carry UEFI's machine name in
+    /// their file names; an arm64 machine looked only for `shimx64.efi`,
+    /// `grubx64.efi` and `systemd-bootx64.efi`, so it offered none of its
+    /// own systems. Each machine looks for its own architecture's names.
+    #[test]
+    fn other_systems_are_found_by_their_own_architectures_loader_names() {
+        let t = tempfile::tempdir().expect("temp dir");
+        for rel in [
+            "EFI/ubuntu/shimaa64.efi",
+            "EFI/ubuntu/grubaa64.efi",
+            "EFI/arch/systemd-bootaa64.efi",
+            "EFI/fedora/grubx64.efi",
+        ] {
+            let p = t.path().join(rel);
+            assert!(std::fs::create_dir_all(p.parent().unwrap_or(&p)).is_ok());
+            assert!(std::fs::write(&p, "efi").is_ok());
+        }
+        let found = |arch| -> Vec<String> {
+            loaders_on(arch, t.path(), "0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f")
+                .into_iter()
+                .map(|c| c.path.rsplit('/').next().unwrap_or_default().to_owned())
+                .collect()
+        };
+        let mut arm = found(Arch::Aarch64);
+        arm.sort();
+        assert_eq!(arm, ["shimaa64.efi", "systemd-bootaa64.efi"]);
+        assert_eq!(found(Arch::X86_64), ["grubx64.efi"]);
     }
 
     #[test]
