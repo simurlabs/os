@@ -193,6 +193,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         return Err(Error::NotRoot);
     }
     let _lock = lock(m)?;
+    crate::sweep_stale_temps(m);
     ready(m)?;
     if opts.state_only && !state_differs(m, opts)? {
         return Ok(Outcome::UpToDate);
@@ -1242,6 +1243,7 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
         return Err(Error::NotRoot);
     }
     let _lock = lock(m)?;
+    crate::sweep_stale_temps(m);
     // A rollback cut off first: it decides which root this is, and the
     // update journal below is that root's (ADR 0094).
     let rollback = crate::rollback::recover(m)?;
@@ -3839,6 +3841,43 @@ mod tests {
     }
 
     // Recovery: one test per journal phase a crash can leave behind.
+
+    #[test]
+    fn recovery_sweeps_the_temp_files_a_crash_left() {
+        // audit SY-15: a crash between writing a temp file and renaming it
+        // left `.NAME.simurvan-PID.tmp` on the EFI partition (whose room an
+        // update needs) and in /var/lib/simurvan and /etc (carried into
+        // every snapshot). Only the boot copy's fixed name was ever swept.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let stale = [
+            "boot/limine/.limine.conf.simurvan-4001.tmp",
+            "boot/simurvan/.armed.simurvan-4002.tmp",
+            "boot/simurvan/slot-a/.vmlinuz-linux.simurvan.tmp",
+            "var/lib/simurvan/.update-journal.simurvan-4003.tmp",
+            "var/lib/simurvan/boot/.initramfs-linux.img.simurvan-4004.tmp",
+            "etc/modprobe.d/.simurvan-hardware.conf.simurvan-4005.tmp",
+        ];
+        // A process still running writes this one; the others are not ours.
+        let kept = [
+            "var/lib/simurvan/.hardware-plan.json.simurvan-4242.tmp",
+            "etc/.fstab.tmp",
+            "boot/.simurvan-notes.tmp",
+            "etc/modprobe.d/.x.simurvan-12ab.tmp",
+        ];
+        for f in stale.iter().chain(&kept) {
+            write(r, f, "partial");
+        }
+        assert!(std::fs::create_dir_all(r.join("proc/4242")).is_ok());
+        let m = machine(r, Script::default());
+        assert_eq!(recover(&m).ok().map(|r| r.action), Some(Recovered::Nothing));
+        for f in stale {
+            assert!(!r.join(f).exists(), "{f} left");
+        }
+        for f in kept {
+            assert!(r.join(f).exists(), "{f} removed");
+        }
+    }
 
     #[test]
     fn recover_with_no_journal_or_a_finished_one_does_nothing() {
