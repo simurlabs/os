@@ -23,6 +23,9 @@ permissions:
   contents: write        # push the snapshot/ branch
   pull-requests: write   # open its draft pull request
 
+# The checkout keeps its token in .git/config: the last step pushes the
+# branch with git. Only a job that pushes keeps one (audit SH-7).
+
 concurrency:
   group: move-snapshot
   cancel-in-progress: false

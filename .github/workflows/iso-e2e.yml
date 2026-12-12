@@ -77,6 +77,10 @@ on:
 permissions:
   contents: read
 
+# Every checkout leaves no token in .git/config (persist-credentials:
+# false): the harness and what it downloads cannot use it; the steps
+# that call the API get it as an env: variable (audit SH-7).
+
 # A new push to a pull request cancels its run still going; runs on main
 # are never cancelled, each merge gets its own.
 concurrency:
@@ -106,6 +110,8 @@ jobs:
       reuse_run: ${{ steps.find.outputs.run }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: The history of this commit, and main (no other branch, the e2e/* ones hold gigabytes)
         run: bash packaging/fetch-history.sh main
       - name: A branch run tests the branch merged with main
@@ -154,6 +160,8 @@ jobs:
     steps:
       - run: pacman -Sy --noconfirm --needed git
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: The history of this commit, and main (no other branch, the e2e/* ones hold gigabytes)
         run: bash packaging/fetch-history.sh main
         # pkgver counts commits: the ISO's simurvan must not look older than the published one
@@ -343,6 +351,8 @@ jobs:
       steps: ${{ steps.speed.outputs.steps }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Host tools
         run: |
           bash tests/ci/apt-install.sh \
@@ -453,6 +463,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Host tools
         run: |
           bash tests/ci/apt-install.sh \
@@ -507,6 +519,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Host tools
         run: |
           bash tests/ci/apt-install.sh \
@@ -619,6 +633,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Host tools
         run: |
           bash tests/ci/apt-install.sh \
@@ -660,6 +676,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           sparse-checkout: tests/e2e/hardware
       - id: list
         run: echo "machines=$(python3 tests/e2e/hardware/machine.py list tests/e2e/hardware/machines)" >>"$GITHUB_OUTPUT"
@@ -687,6 +704,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Host tools
         run: |
           bash tests/ci/apt-install.sh \
@@ -767,6 +786,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Host tools
         run: |
           bash tests/ci/apt-install.sh \
@@ -828,6 +849,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Host tools
         run: |
           sudo apt-get -o Acquire::Retries=5 update
@@ -911,6 +934,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           sparse-checkout: tests/ci
       - name: Write the speed summary
         env:

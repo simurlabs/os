@@ -36,6 +36,9 @@ on:
 permissions:
   contents: read
 
+# Checkouts leave no token in .git/config (persist-credentials: false),
+# except cut's, which pushes the promote/ branch with git (audit SH-7).
+
 defaults:
   run:
     shell: bash
@@ -56,6 +59,8 @@ jobs:
       cut: ${{ steps.p.outputs.cut }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       # Inputs reach the shell as env: variables, never as its text (audit SH-14).
       - id: p
         env:
@@ -91,6 +96,8 @@ jobs:
     steps:
       - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Import the signing key
         env:
           KEY: ${{ secrets.PKG_SIGNING_KEY }}
@@ -210,6 +217,8 @@ jobs:
     steps:
       - run: pacman -Syu --noconfirm --needed jq gnupg curl
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Copy every channel to the Codeberg mirror
         env:
           MIRROR_TOKEN: ${{ secrets.CODEBERG_TOKEN }}

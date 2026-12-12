@@ -21,7 +21,8 @@
 # And the workflows that publish and test (.github/workflows/, read with
 # PyYAML): no expression is pasted into a step's shell text (audit SH-14);
 # writers that share a concurrency group queue, none cancels another's
-# waiting run (audit SH-15).
+# waiting run (audit SH-15); a checkout leaves no token in .git/config
+# unless its job pushes with git (audit SH-7).
 #
 # Needs bash, coreutils, tar with zstd, gpg, curl, python3 (tomllib); no
 # root, no network.
@@ -399,6 +400,38 @@ for f in sys.argv[1:]:
 bad = [f"{w}: group {g} queue {q}" for g, ms in groups.items() if len(ms) > 1 for w, q in ms if q != "max"]
 assert not bad, "\n".join(bad)
 assert len(groups["packages-publish"]) == 3, groups["packages-publish"]
+PY
+
+# actions/checkout writes the job's GITHUB_TOKEN into .git/config unless
+# told not to, and every later step (the E2E harness, build scripts, what
+# they download) can read it there and push with it. Only a job that
+# pushes with git keeps it (Move snapshot's move, Promote's cut); the
+# others fetch this public repository without it (audit SH-7). The
+# workflows named in LATER are not held to it yet: ci.yml is another open
+# pull request's, the rest follow with it (audit SH-7, part B).
+check "a checkout keeps no token unless its job pushes with git (audit SH-7)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import sys, yaml
+LATER = {"ci.yml", "aarch64-base.yml", "aarch64-publish.yml", "broadcom-wl.yml",
+         "e2e.yml", "key-expiry.yml", "limine.yml", "packages-aarch64.yml"}
+bad, kept = [], set()
+for f in sys.argv[1:]:
+    name = f.rsplit("/", 1)[1]
+    if name in LATER:
+        continue
+    w = yaml.safe_load(open(f))
+    for jn, j in (w.get("jobs") or {}).items():
+        steps = j.get("steps") or []
+        pushes = any("git push" in (s.get("run") or "") for s in steps)
+        for i, s in enumerate(steps):
+            if not str(s.get("uses", "")).startswith("actions/checkout@"):
+                continue
+            persist = (s.get("with") or {}).get("persist-credentials", True)
+            if pushes:
+                kept.add(f"{name} {jn}")
+            elif persist is not False:
+                bad.append(f"{name} job {jn} step {i + 1}: persist-credentials {persist}")
+assert not bad, "\n".join(bad)
+assert kept == {"move-snapshot.yml move", "promote.yml cut"}, kept
 PY
 
 printf 'repo audit: %d passed, %d failed\n' "$PASS" "$FAIL"

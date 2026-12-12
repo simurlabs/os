@@ -27,6 +27,10 @@ on:
 permissions:
   contents: read
 
+# Every checkout leaves no token in .git/config (persist-credentials:
+# false): no job here pushes with git, and the builds and what they
+# download cannot use it (audit SH-7).
+
 jobs:
   publish:
     name: Publish to testing
@@ -47,6 +51,7 @@ jobs:
       - run: pacman -Sy --noconfirm --needed git
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
         run: bash packaging/fetch-history.sh
@@ -115,6 +120,7 @@ jobs:
       - run: pacman -Sy --noconfirm --needed git
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       # The snapshot's linux and linux-headers (ADR 0012): the modules are
       # built for exactly the kernel installs get.
@@ -168,6 +174,7 @@ jobs:
       - run: pacman -Sy --noconfirm --needed git
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       # Not through a pipe: the step's shell has no pipefail.
       - name: Plan
@@ -211,6 +218,7 @@ jobs:
       - run: pacman -Sy --noconfirm --needed git
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       # Built with the toolchain of Simurvan's Arch snapshot (ADR 0012),
       # as every package of [simurvan].
@@ -250,6 +258,7 @@ jobs:
       - run: pacman -Sy --noconfirm --needed git
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: bash packaging/use-snapshot.sh
       - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl
@@ -310,6 +319,7 @@ jobs:
       - run: pacman -Sy --noconfirm --needed git
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
         run: bash packaging/fetch-history.sh
