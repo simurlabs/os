@@ -406,8 +406,16 @@ fn clean(s: Option<String>) -> Option<String> {
     s.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
 }
 
+/// Where archiso keeps its state: there while the live ISO runs.
+const ARCHISO: &str = "/run/archiso";
+
+/// Why a removable disk is not offered when the ISO's own disk is unknown
+/// (ADR 0099, audit IC-8).
+pub const BOOT_DISK_UNKNOWN: &str = "the disk the Simurvan ISO started from could not be found, and it may be this one: no removable disk is offered. Start the ISO again (without copying it to memory), or install to a disk that is not removable";
+
 /// Every whole disk, each with the reason it may not be erased, if any.
-/// `boot_disk` is the disk the live ISO runs from (see [`boot_disk`]).
+/// `boot_disk` is the disk the live ISO runs from (see [`boot_disk`]);
+/// when the ISO runs and it is unknown, every removable disk is refused.
 ///
 /// # Errors
 ///
@@ -415,6 +423,17 @@ fn clean(s: Option<String>) -> Option<String> {
 pub fn discover<E: Exec>(m: &Machine<E>, boot_disk: Option<&str>) -> Result<Vec<Disk>, Error> {
     let out = m.exec.output("lsblk", &LSBLK)?;
     let mut disks = parse(&out, boot_disk)?;
+    // ADR 0099 (audit IC-8): the ISO runs, and the disk it started from
+    // could not be found (`copytoram` unmounted it, a helper failed): any
+    // removable disk may be it, so none is offered, and each says why.
+    if boot_disk.is_none() && m.path(ARCHISO).exists() {
+        for d in disks
+            .iter_mut()
+            .filter(|d| d.removable && d.refused.is_none())
+        {
+            d.refused = Some(BOOT_DISK_UNKNOWN.to_owned());
+        }
+    }
     for d in disks.iter_mut().filter(|d| d.installable()) {
         // An empty disk has no table: sfdisk says so and fails.
         if let Ok(json) = m.exec.output("sfdisk", &["--json", &d.path]) {
@@ -912,6 +931,55 @@ pub(crate) mod tests {
                     .as_deref()
                     .is_some_and(|r| r.contains("mounted at /run/archiso/bootmnt"))
         }));
+    }
+
+    /// Audit IC-8: the ISO runs (`/run/archiso`) from a stick it copied to
+    /// RAM and unmounted, and the disk it started from cannot be found:
+    /// every removable disk is refused, saying why; the internal disk is
+    /// still offered. Outside the ISO nothing is refused for it.
+    #[test]
+    fn removable_disks_are_refused_when_the_iso_runs_from_an_unknown_disk() {
+        use crate::fake::Script;
+        let json = r#"{"blockdevices":[
+          {"path":"/dev/sda","type":"disk","size":64023257088,"model":"Ultra","serial":"4C53","tran":"usb","rm":true,"ro":false,"fstype":null,"label":null,"mountpoints":[null],
+           "children":[{"path":"/dev/sda1","type":"part","size":1000000000,"fstype":"iso9660","label":"SIMURVAN","mountpoints":[null]}]},
+          {"path":"/dev/nvme0n1","type":"disk","size":512110190592,"model":"NVMe","serial":"S","tran":"nvme","rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]}]}"#;
+        let t = tempfile::tempdir().expect("temp dir");
+        let found = |iso: bool| {
+            if iso {
+                std::fs::create_dir_all(t.path().join("run/archiso")).expect("run/archiso");
+            }
+            let m = Machine {
+                root: t.path().to_owned(),
+                exec: Script::default().ok("lsblk", json).lenient(),
+            };
+            discover(&m, None).unwrap_or_default()
+        };
+        let outside = found(false);
+        assert_eq!(outside.len(), 2, "{outside:?}");
+        assert!(outside.iter().all(|d| d.refused.is_none()), "{outside:?}");
+        let d = found(true);
+        let stick = d.iter().find(|d| d.path == "/dev/sda");
+        assert!(
+            stick.is_some_and(|s| s
+                .refused
+                .as_deref()
+                .is_some_and(|r| r.contains("could not be found") && r.contains("removable"))),
+            "{d:?}"
+        );
+        assert!(
+            d.iter()
+                .any(|d| d.path == "/dev/nvme0n1" && d.refused.is_none()),
+            "{d:?}"
+        );
+        // Known, it is the one refused, by its own reason; others stay.
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default().ok("lsblk", json).lenient(),
+        };
+        let d = discover(&m, Some("/dev/sda")).unwrap_or_default();
+        assert!(d.iter().any(|d| d.path == "/dev/sda"
+            && d.refused.as_deref() == Some("the Simurvan ISO runs from this disk")));
     }
 
     #[test]
