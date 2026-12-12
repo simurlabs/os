@@ -185,7 +185,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     let pacman_args: Vec<&str> = transaction.iter().map(String::as_str).collect();
 
     if !opts.snapshot {
-        sync_for(m, &opts.add)?;
+        sync_for(m, &opts.add, false)?;
         download(m, &opts.add)?;
         let installs = incoming(m, &opts.add)?;
         return unprotected(m, &pacman_args, &installs);
@@ -209,7 +209,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     let installs = if opts.state_only {
         Vec::new()
     } else {
-        sync_for(m, &opts.add)?;
+        sync_for(m, &opts.add, true)?;
         // Every package before the snapshot: a download that fails (a cache
         // without a signature and the archive down too) stops here, with no
         // snapshot to clean up and nothing changed (ADR 0019).
@@ -599,16 +599,21 @@ fn targets(add: &[String]) -> Vec<&str> {
 }
 
 /// Sync before the transaction. An upgrade may move the machine to a newer
-/// Arch snapshot ([`sync_databases`]); packages added on their own keep it
-/// where it is, and only when nothing installed is behind those databases.
+/// Arch snapshot ([`sync_databases`], in a snapshot pair of its own when
+/// `snapshot`); packages added on their own keep it where it is, and only
+/// when nothing installed is behind those databases.
 ///
 /// # Errors
 ///
 /// Fails when the databases cannot be synced, or when an installed package
 /// has an upgrade and packages were named to add; nothing is changed then.
-pub(crate) fn sync_for<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
+pub(crate) fn sync_for<E: Exec>(
+    m: &Machine<E>,
+    add: &[String],
+    snapshot: bool,
+) -> Result<(), Error> {
     if add.is_empty() {
-        return sync_databases(m);
+        return sync_databases(m, snapshot);
     }
     sync_once(m)?;
     // pacman -Qu exits 1, printing nothing, when nothing has an upgrade.
@@ -720,17 +725,63 @@ fn snapshot_version<E: Exec>(m: &Machine<E>) -> Option<String> {
         .map(|v| v.trim().to_owned())
 }
 
+/// What a snapshot pair of [`pacman_in_pair`] for a newer
+/// `simurvan-snapshot` is called.
+pub const SNAPSHOT_PAIR: &str = "simurvan update: newer Arch snapshot";
+
+/// `pacman ARGS` for a package installed before, or apart from, an update's
+/// own pair, inside a snapshot pair of its own (ADR 0006: every operation
+/// that changes the system first takes a snapshot; audit SY-6). snap-pac
+/// is told to skip its own pair inside this one. A post snapshot that
+/// cannot be taken is said, not a failure: the pre snapshot is what a
+/// rollback needs.
+///
+/// # Errors
+///
+/// Fails when the pre snapshot cannot be taken (pacman does not run then)
+/// or pacman fails; the message names the snapshot from before it.
+pub(crate) fn pacman_in_pair<E: Exec>(
+    m: &Machine<E>,
+    description: &str,
+    args: &[&str],
+) -> Result<(), Error> {
+    let pre = snapper::create_pre(&m.exec, description)?;
+    let mut all = vec!["SNAP_PAC_SKIP=y", "pacman"];
+    all.extend(args);
+    let ran = m.exec.live("env", &all);
+    if let Err(e) = snapper::create_post(&m.exec, pre, description) {
+        eprintln!(
+            "simurvan: no snapshot after `pacman {}` ({e}); snapshot {pre} is the system before it",
+            args.join(" ")
+        );
+    }
+    match ran? {
+        0 => Ok(()),
+        code => Err(Error::Failed {
+            program: "pacman".into(),
+            code: Some(code),
+            stderr: format!(
+                "`pacman {}` failed; snapshot {pre} is the system before it (`sudo simurvan rollback {pre}` goes back to it)",
+                args.join(" ")
+            ),
+        }),
+    }
+}
+
 /// Sync the databases, and move to a newer Arch snapshot first when the
 /// channel has one: install the newer `simurvan-snapshot` alone (it only
 /// carries the archive's server list), then sync again, so the upgrade
 /// that follows reads Arch's databases for the new day. Without that, the
-/// new snapshot would only take effect one update later.
+/// new snapshot would only take effect one update later. With `snapshot`
+/// (an update with snapshots on), that install has a snapshot pair of its
+/// own ([`SNAPSHOT_PAIR`]), before the update's pair and before anything is
+/// downloaded for it (ADR 0019).
 ///
 /// # Errors
 ///
 /// Fails when the databases cannot be synced, or the snapshot package
 /// cannot be installed; the system's packages are unchanged then.
-fn sync_databases<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+fn sync_databases<E: Exec>(m: &Machine<E>, snapshot: bool) -> Result<(), Error> {
     sync_once(m)?;
     let Some(before) = snapshot_version(m) else {
         return Ok(());
@@ -741,15 +792,33 @@ fn sync_databases<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         eprintln!("simurvan: the repository offers no {SNAPSHOT_PKG}; staying on {before}");
         return Ok(());
     }
-    let code = m
-        .exec
-        .live("pacman", &["-S", "--needed", "--noconfirm", SNAPSHOT_PKG])?;
-    if code != 0 {
-        return Err(Error::Failed {
-            program: "pacman".into(),
-            code: Some(code),
-            stderr: format!("could not install the newer {SNAPSHOT_PKG}; nothing else was changed"),
-        });
+    let install = ["-S", "--needed", "--noconfirm", SNAPSHOT_PKG];
+    if snapshot {
+        pacman_in_pair(m, SNAPSHOT_PAIR, &install).map_err(|e| match e {
+            Error::Failed {
+                program,
+                code,
+                stderr,
+            } => Error::Failed {
+                program,
+                code,
+                stderr: format!(
+                    "could not install the newer {SNAPSHOT_PKG}; nothing else was changed ({stderr})"
+                ),
+            },
+            other => other,
+        })?;
+    } else {
+        let code = m.exec.live("pacman", &install)?;
+        if code != 0 {
+            return Err(Error::Failed {
+                program: "pacman".into(),
+                code: Some(code),
+                stderr: format!(
+                    "could not install the newer {SNAPSHOT_PKG}; nothing else was changed"
+                ),
+            });
+        }
     }
     if snapshot_version(m).as_deref() != Some(before.as_str()) {
         sync_once(m)?;
@@ -3366,7 +3435,7 @@ mod tests {
             .out(SYNC, "");
         let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
-        assert!(sync_databases(&m).is_ok(), "{:?}", m.exec.seen());
+        assert!(sync_databases(&m, false).is_ok(), "{:?}", m.exec.seen());
         assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
@@ -3380,7 +3449,7 @@ mod tests {
             .out(QSNAP, "simurvan-snapshot 2026.11.28-1\n");
         let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
-        assert!(sync_databases(&m).is_ok());
+        assert!(sync_databases(&m, false).is_ok());
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         assert_eq!(m.exec.seen().iter().filter(|c| *c == SYNC).count(), 1);
     }
@@ -3393,7 +3462,7 @@ mod tests {
             .fail(SNAP_SI, "error: package 'simurvan-snapshot' was not found");
         let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
-        assert!(sync_databases(&m).is_ok());
+        assert!(sync_databases(&m, false).is_ok());
         assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
@@ -3406,12 +3475,43 @@ mod tests {
             .code(SNAP_S, 1);
         let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), script);
-        let e = sync_databases(&m);
+        let e = sync_databases(&m, false);
         assert!(
             matches!(&e, Err(Error::Failed { stderr, .. }) if stderr.contains("simurvan-snapshot")),
             "{e:?}"
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
+    }
+
+    #[test]
+    fn a_newer_snapshot_package_is_installed_inside_its_own_snapshot_pair() {
+        // audit SY-6 (ADR 0006): every change to the system comes after a
+        // snapshot, the package naming the Arch day included.
+        let tmp = setup().expect("test fixture");
+        let pre = "snapper --no-dbus -c root create --type pre --print-number --cleanup-algorithm number --userdata important=yes --description simurvan update: newer Arch snapshot";
+        let install = "env SNAP_PAC_SKIP=y pacman -S --needed --noconfirm simurvan-snapshot";
+        let post = "snapper --no-dbus -c root create --type post --pre-number 5 --print-number --cleanup-algorithm number --userdata important=yes --description simurvan update: newer Arch snapshot";
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .out(SYNC, "")
+            .out(QSNAP, "simurvan-snapshot 2026.11.28-1\n")
+            .out(SNAP_SI, "Name : simurvan-snapshot\n")
+            .out(pre, "5\n")
+            .code(install, 0)
+            .out(post, "6\n")
+            .out(QSNAP, "simurvan-snapshot 2026.12.05-1\n")
+            .out(SYNC, "");
+        let m = machine(tmp.path(), script);
+        // The script ends after the second sync.
+        let _ = run(&m, &opts());
+        let seen = m.exec.seen();
+        let at = |c: &str| seen.iter().position(|s| s == c);
+        assert!(
+            at(pre).is_some() && at(pre) < at(install),
+            "simurvan-snapshot was installed with no snapshot before it: {seen:?}"
+        );
+        assert!(at(install) < at(post), "{seen:?}");
+        assert!(m.exec.done(), "{seen:?}");
     }
 
     #[test]

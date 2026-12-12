@@ -9,12 +9,18 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
 1. Checks: root, no other update or pacman running, no earlier update left
    unfinished, the btrfs layout below, the snapper filter
    `/etc/snapper/filters/simurvan.txt`, at least 1 GiB free.
-2. Health check *before*, so a problem the system already had is not
+2. `pacman -Sy`. When the channel has moved to a newer Arch snapshot, the
+   newer `simurvan-snapshot` (only the archive's server list) is installed
+   first, inside a snapshot pair of its own ("simurvan update: newer Arch
+   snapshot"), and the databases are synced again for the new day. Then
+   every package the upgrade needs is downloaded. Nothing of the update
+   has changed yet: a failure here stops it.
+3. Health check *before*, so a problem the system already had is not
    blamed on the update (it is reported as a warning instead).
-3. Copies the kernel files of `/boot` into the root (so the snapshot has
+4. Copies the kernel files of `/boot` into the root (so the snapshot has
    them; skipped when the copy is already identical).
-4. Snapshot *before* (snapper pre).
-5. `pacman -Syu` (add `-y` to skip pacman's questions).
+5. Snapshot *before* (snapper pre), then `pacman -Su` from the databases
+   of step 2 (add `-y` to skip pacman's questions).
 6. Snapshot *after* (snapper post).
 7. Health check *after*: `pacman -Dk`; every installed kernel has its
    modules index (`modules.dep`), `vmlinuz` and a non-empty initramfs in
