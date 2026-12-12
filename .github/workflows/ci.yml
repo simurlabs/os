@@ -68,10 +68,24 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: shellcheck -x -P installer installer/install.sh installer/lib/*.sh
+      # ShellCheck at a pinned release (tests/ci/lint-tools.sh), not the
+      # runner image's, which changes with ubuntu-latest (audit SH-23).
+      - run: |
+          bash tests/ci/lint-tools.sh "$RUNNER_TEMP/lint-tools"
+          echo "$RUNNER_TEMP/lint-tools" >>"$GITHUB_PATH"
+      # Every shell script in the repository (tests/ci_lint_test.sh holds
+      # these lines to it), each following what it sources (-x). A source=
+      # directive is read from the script's own directory (SCRIPTDIR); the
+      # tests' and the PKGBUILDs' are written from tests/ and from the top.
+      # Here too: the live ISO's handover from the Simurgh to the installer
+      # (boot-screen, ADR 0070) and the live and installed initramfs hooks.
+      - run: shellcheck -x -P SCRIPTDIR installer/install.sh installer/lib/*.sh
       - run: shellcheck -x -P tests tests/*.sh tests/e2e/*.sh tests/e2e/hardware/*.sh tests/limine/*.sh tests/ci/*.sh
-      - run: shellcheck iso/build.sh iso/make-image.sh iso/image-lib.sh iso/root-image.sh iso/live-root.sh iso/driver-cache.sh iso/compression.sh iso/limine-iso.sh iso/fetch-fonts.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/root/.automated_script.sh system/usr/share/simurvan/bin/*
-      - run: shellcheck -x -P packaging packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
+      - run: shellcheck -x -P SCRIPTDIR iso/*.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/usr/local/lib/simurvan/boot-screen iso/profile/airootfs/root/.automated_script.sh iso/profile/airootfs/etc/initcpio/hooks/* iso/profile/airootfs/etc/initcpio/install/* system/usr/share/simurvan/bin/* system/etc/initcpio/install/*
+      - run: shellcheck -x -P SCRIPTDIR packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
+      # No script is left off the lines above, the linters are the pinned
+      # ones, and actionlint refuses to pass with its ShellCheck rule off.
+      - run: bash tests/ci_lint_test.sh
       - run: bash tests/iso_test.sh
       - run: bash tests/installer_test.sh
       - run: bash tests/greeter_test.sh
@@ -92,9 +106,6 @@ jobs:
       # ADR 0070: only the Simurgh from power-on to the installer, nothing of
       # Arch, one night; the files that make it, before any ISO is built.
       - run: bash tests/boot_screen_test.sh
-      # The live ISO's handover from the Simurgh to the installer (ADR 0070):
-      # the script the installer runs right before its first frame.
-      - run: shellcheck iso/profile/airootfs/usr/local/lib/simurvan/boot-screen
       # NVIDIA's 580 legacy driver recipes (ADR 0042 H2b), short of makepkg.
       - run: bash tests/nvidia_580xx_test.sh
       # Simurvan's broadcom-wl-dkms (ADR 0071): Arch's recipe and one patch
@@ -200,6 +211,19 @@ jobs:
       - run: sudo bash tests/adr_0092_test.sh
       # The key a run by hand reuses an earlier ISO by (ISO E2E, job "ISO inputs").
       - run: bash tests/iso_inputs_test.sh
+
+  workflows:
+    name: Workflows (actionlint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Every workflow's keys, expressions, needs and permissions, and the
+      # shell text of each step, which no shellcheck line reads, through
+      # the pinned ShellCheck (audit SH-23).
+      - run: bash tests/ci/lint-tools.sh "$RUNNER_TEMP/lint-tools"
+      - run: bash tests/ci/actionlint.sh "$RUNNER_TEMP/lint-tools"
 
   arch:
     name: Build and test on Arch Linux
