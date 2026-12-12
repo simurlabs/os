@@ -4918,7 +4918,7 @@ mod install_tests {
         };
         let c = confirmed().expect("fixture plan");
         let r = install(&m, &Env::default(), &c, &mut |e| {
-            events.borrow_mut().push(e)
+            events.borrow_mut().push(e);
         });
         assert!(r.is_ok(), "{r:?}");
         assert!(
@@ -4927,10 +4927,7 @@ mod install_tests {
             moved_before_boot.get()
         );
         assert!(
-            events
-                .borrow()
-                .iter()
-                .any(|e| *e == Event::Progress(20000, 20000)),
+            events.borrow().contains(&Event::Progress(20000, 20000)),
             "{:?}",
             events.borrow()
         );
