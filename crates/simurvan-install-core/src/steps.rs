@@ -1789,6 +1789,10 @@ impl<E: Exec> Exec for Shown<'_, E> {
     }
 }
 
+/// What follows a disk that is no longer the one confirmed (audit IC-1).
+pub const NOT_THE_DISK: &str =
+    "Nothing was written to any disk: start the installer again and choose the disk.";
+
 /// Run the whole install. `progress` gets each step's start and end.
 ///
 /// # Errors
@@ -2006,6 +2010,14 @@ fn install_steps<E: Exec>(
         ),
         Err(why) => format!("hardware plan (ADR 0042): none ({why}); the base set is installed"),
     }));
+
+    // ADR 0069 decision 4, audit IC-1: the disk at the confirmed path is
+    // read again right before anything of it is touched. A removable disk
+    // is named in the order it was found, so another can have taken the
+    // name since the summary (or since the run *Run again* repeats):
+    // nothing starts on a disk that is not the one confirmed.
+    crate::disks::still_there(m, &plan.disk)
+        .map_err(|why| Error::Disk(format!("{why} {NOT_THE_DISK}")))?;
 
     // 1. Nothing of the disk may be mounted (ours from an earlier run);
     // the whole disk is erased, or only Simurvan's own partitions of an
@@ -2318,6 +2330,13 @@ fn install_steps<E: Exec>(
         if root_ready {
             unpack(m, env, mnt, f, progress)?;
         } else {
+            // The block image is written to the partition as raw bytes,
+            // and its fallback makes a file system there: both only while
+            // the disk under it is still the one confirmed (audit IC-1).
+            crate::disks::still_there(m, &plan.disk).map_err(|why| Error::Step {
+                step: STEPS[6],
+                message: format!("{why} The block image was not written."),
+            })?;
             install_block_or_files(m, env, mnt, &root, &esp, f, progress)?;
         }
         // Nothing is downloaded with the image (ADR 0027): a row applies
@@ -4063,8 +4082,41 @@ mod install_tests {
         script_with(mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1"))
     }
 
+    /// The lsblk call that reads a disk's identity again (audit IC-1).
+    fn identity_call(path: &str) -> String {
+        format!("lsblk {} {path}", crate::disks::IDENTITY.join(" "))
+    }
+
+    /// lsblk's answer for one disk's identity.
+    fn identity_json(path: &str, size: u64, model: &str, serial: Option<&str>) -> String {
+        let serial = serial.map_or("null".to_owned(), |s| format!("\"{s}\""));
+        format!(
+            r#"{{"blockdevices":[{{"path":"{path}","type":"disk","size":{size},"model":"{model}","serial":{serial},"wwn":null,"id-link":null}}]}}"#
+        )
+    }
+
+    /// `/dev/nvme0n1` of the free-space fixtures answers as itself.
+    fn same_nvme(s: Script) -> Script {
+        s.respond(&identity_call("/dev/nvme0n1"), |_| {
+            identity_json("/dev/nvme0n1", 512_110_190_592, "NVMe", Some("S"))
+        })
+    }
+
+    /// The fixture's disk ([`confirmed`]) answers as itself whenever its
+    /// identity is read again: the same disk, still there (audit IC-1).
+    fn same_vda(s: Script) -> Script {
+        s.respond(&identity_call("/dev/vda"), |_| {
+            identity_json("/dev/vda", 42_949_672_960, "QEMU", None)
+        })
+    }
+
     /// The whole install's answers after the `findmnt` ones in `base`.
     fn script_with(base: Script) -> Script {
+        script_with_no_disk(same_vda(base))
+    }
+
+    /// [`script_with`] without the disk's identity: `base` answers it.
+    fn script_with_no_disk(base: Script) -> Script {
         base
             .ok(
                 "bsdtar -xOf",
@@ -4770,6 +4822,9 @@ mod install_tests {
         TuneFails,
         /// Written and tuned, but udev still gives the image's UUID.
         StaleUdev,
+        /// Another disk took the confirmed disk's name after step 1: the
+        /// identity read again before the write is not the confirmed one.
+        Swapped,
     }
 
     /// The image's own file system UUID in [`block_install`].
@@ -4823,7 +4878,22 @@ mod install_tests {
         let c = confirmed().expect("fixture plan");
         let tuned = Rc::new(RefCell::new(String::new()));
         let (tuned_w, tuned_r, dev_w) = (tuned.clone(), tuned.clone(), dev.clone());
-        let mut exec = script().ok(
+        // Swapped: the disk is itself at step 1, another one from then on
+        // (this responder comes before script()'s own for the same call).
+        let base = if case == Block::Swapped {
+            let reads = std::cell::Cell::new(0);
+            Script::default().respond(&identity_call("/dev/vda"), move |_| {
+                reads.set(reads.get() + 1);
+                if reads.get() == 1 {
+                    identity_json("/dev/vda", 42_949_672_960, "QEMU", None)
+                } else {
+                    identity_json("/dev/vda", 64_023_257_088, "Backup Plus", Some("NA9X"))
+                }
+            })
+        } else {
+            Script::default()
+        };
+        let mut exec = script_with(mounted(base, 7, "/dev/vda2", "/dev/vda1")).ok(
             "gpgv",
             "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
         );
@@ -4857,7 +4927,16 @@ mod install_tests {
         };
         let mut events = Vec::new();
         let r = install(&m, &Env::default(), &c, &mut |e| events.push(e));
-        assert!(r.is_ok(), "{case:?}: {r:?}");
+        if case == Block::Swapped {
+            assert!(
+                matches!(&r, Err(Error::Step { step, message }) if *step == STEPS[6]
+                    && message.contains("now another disk")
+                    && message.contains("The block image was not written")),
+                "{r:?}"
+            );
+        } else {
+            assert!(r.is_ok(), "{case:?}: {r:?}");
+        }
         let seen = m.exec.seen();
         let after = std::fs::read(&dev).unwrap_or_default();
         (seen, events, after, image)
@@ -6504,7 +6583,7 @@ mod install_tests {
         assert!(c.is_ok(), "{c:?}");
         let Ok(c) = c else { return None };
         crate::fake::virtio_keyboard(t);
-        let exec = mounted(Script::default(), 7, "/dev/mapper/simurvan", "/dev/nvme0n1p5")
+        let exec = mounted(same_nvme(Script::default()), 7, "/dev/mapper/simurvan", "/dev/nvme0n1p5")
                 .ok(
                     "arch-chroot /mnt lsinitcpio -l /boot/initramfs-linux.img",
                     "usr/lib/modules/6.17.9-arch1-1/kernel/drivers/virtio/virtio_pci.ko.zst\nusr/lib/modules/6.17.9-arch1-1/kernel/drivers/virtio/virtio_input.ko.zst\n",
@@ -6760,7 +6839,7 @@ mod install_tests {
         setup(t.path());
         let m = Machine {
             root: t.path().to_owned(),
-            exec: Script::default()
+            exec: same_nvme(Script::default())
                 .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
                 .fail("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", "gone")
                 .lenient(),
@@ -6828,7 +6907,7 @@ mod install_tests {
         // Run 1: the partitions are made, then mkfs fails.
         let m = Machine {
             root: t.path().to_owned(),
-            exec: Script::default()
+            exec: same_nvme(Script::default())
                 .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
                 .ok("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", lsblk)
                 .fail("mkfs.fat", "mkfs.fat: unable to open /dev/nvme0n1p5")
@@ -6860,7 +6939,7 @@ mod install_tests {
         );
         let m = Machine {
             root: t.path().to_owned(),
-            exec: Script::default()
+            exec: same_nvme(Script::default())
                 .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
                 .ok("sfdisk --json /dev/nvme0n1", &table)
                 .ok("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", lsblk)
@@ -7175,7 +7254,7 @@ mod install_tests {
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         let c = confirmed().expect("fixture plan");
-        let s = Script::default()
+        let s = same_vda(Script::default())
             .ok("bsdtar -xOf", "Server = https://a/$repo\n")
             .ok("lsblk -n -l -p -o PATH,TYPE /dev/vda", "/dev/vda disk\n")
             .lenient();
@@ -7349,6 +7428,232 @@ mod install_tests {
         );
     }
 
+    /// The commands that change a disk: none may run on a disk that is not
+    /// the one confirmed (audit IC-1).
+    fn erased_or_written(seen: &[String]) -> Vec<String> {
+        seen.iter()
+            .filter(|c| {
+                [
+                    "wipefs",
+                    "sgdisk",
+                    "mkfs",
+                    "cryptsetup",
+                    "partprobe",
+                    "vgchange",
+                    "dmsetup",
+                    "mdadm",
+                ]
+                .iter()
+                .any(|p| c.starts_with(p))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Audit IC-1, ADR 0069 decision 4: the disk is read again right
+    /// before step 1, and the same disk under its path is installed to.
+    #[test]
+    fn the_confirmed_disk_is_read_again_before_it_is_erased_and_the_same_disk_passes() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let (r, seen, events) = whole_install(t.path(), script());
+        assert!(r.is_ok(), "{r:?}");
+        let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
+        let read = pos(&identity_call("/dev/vda"));
+        assert!(in_order(read, pos("wipefs -a -f /dev/vda")), "{seen:?}");
+        assert!(
+            in_order(read, pos("lsblk -l -n -o PARTUUID /dev/vda")),
+            "{seen:?}"
+        );
+        // Read before step 1 begins: a refusal is then "nothing changed".
+        let step1 = events
+            .iter()
+            .position(|e| matches!(e, Event::Start(1, _)))
+            .expect("step 1");
+        let at = events
+            .iter()
+            .position(|e| matches!(e, Event::Detail(d) if d.contains("ID-LINK")));
+        assert!(at.is_some_and(|a| a < step1), "{events:?}");
+    }
+
+    /// Audit IC-1: a USB disk unplugged after the summary and another one
+    /// plugged in under the same name is never erased.
+    #[test]
+    fn another_disk_under_the_confirmed_path_is_refused_and_nothing_is_written() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        // The person's backup disk now answers at /dev/vda.
+        let s = Script::default().respond(&identity_call("/dev/vda"), |_| {
+            identity_json("/dev/vda", 64_023_257_088, "Backup Plus", Some("NA9X"))
+        });
+        let (r, seen, events) = whole_install(
+            t.path(),
+            script_with(mounted(s, 7, "/dev/vda2", "/dev/vda1")),
+        );
+        assert!(
+            matches!(&r, Err(Error::Disk(why)) if why.contains("/dev/vda is now another disk")
+                && why.contains("Backup Plus") && why.contains("serial NA9X")
+                && why.contains("QEMU") && why.contains(NOT_THE_DISK)),
+            "{r:?}"
+        );
+        assert_eq!(erased_or_written(&seen), Vec::<String>::new(), "{seen:?}");
+        assert!(
+            !events.iter().any(|e| matches!(e, Event::Start(1, _))),
+            "{events:?}"
+        );
+        // The journal ends with the refusal, at step 1 not begun.
+        let journal = std::fs::read_to_string(
+            t.path()
+                .join(crate::events::JOURNAL.trim_start_matches('/')),
+        )
+        .unwrap_or_default();
+        assert!(journal.contains("now another disk"), "{journal}");
+    }
+
+    /// Audit IC-1: a disk that reports no serial number is compared by
+    /// what it does report; a serial that appears or goes is another disk.
+    #[test]
+    fn a_missing_serial_is_compared_as_missing() {
+        let run = |model: &'static str, serial: Option<&'static str>| {
+            let t = tempfile::tempdir().expect("temp dir");
+            setup(t.path());
+            let s = Script::default().respond(&identity_call("/dev/vda"), move |_| {
+                identity_json("/dev/vda", 42_949_672_960, model, serial)
+            });
+            whole_install(
+                t.path(),
+                script_with(mounted(s, 7, "/dev/vda2", "/dev/vda1")),
+            )
+        };
+        // The fixture's disk has no serial: the same model and size pass.
+        let (r, _, _) = run("QEMU", None);
+        assert!(r.is_ok(), "{r:?}");
+        // A serial where there was none: another disk.
+        let (r, seen, _) = run("QEMU", Some("S2"));
+        assert!(
+            matches!(&r, Err(Error::Disk(w)) if w.contains("serial S2")),
+            "{r:?}"
+        );
+        assert_eq!(erased_or_written(&seen), Vec::<String>::new());
+        // No serial, another model: another disk.
+        let (r, seen, _) = run("Generic Flash", None);
+        assert!(
+            matches!(&r, Err(Error::Disk(w)) if w.contains("Generic Flash")),
+            "{r:?}"
+        );
+        assert_eq!(erased_or_written(&seen), Vec::<String>::new());
+    }
+
+    /// Audit IC-1: lsblk that cannot read the disk again (it is gone, or
+    /// answers no disk at that path) stops the install before step 1.
+    #[test]
+    fn a_disk_that_cannot_be_read_again_is_refused() {
+        for answer in [
+            None,
+            Some(r#"{"blockdevices":[]}"#),
+            Some(
+                r#"{"blockdevices":[{"path":"/dev/vda","type":"part","size":1,"model":null,"serial":null}]}"#,
+            ),
+        ] {
+            let t = tempfile::tempdir().expect("temp dir");
+            setup(t.path());
+            let s = match answer {
+                None => Script::default().fail(
+                    &identity_call("/dev/vda"),
+                    "lsblk: /dev/vda: not a block device",
+                ),
+                Some(a) => {
+                    Script::default().respond(&identity_call("/dev/vda"), move |_| a.to_owned())
+                }
+            };
+            // A failure is scripted, not a responder: script_with's own
+            // answer must not be reached first.
+            let s = if answer.is_none() {
+                script_with_no_disk(mounted(s, 7, "/dev/vda2", "/dev/vda1"))
+            } else {
+                script_with(mounted(s, 7, "/dev/vda2", "/dev/vda1"))
+            };
+            let (r, seen, _) = whole_install(t.path(), s);
+            assert!(
+                matches!(&r, Err(Error::Disk(w)) if w.contains("/dev/vda")
+                    && (w.contains("cannot be read again") || w.contains("no longer on this machine"))),
+                "{answer:?}: {r:?}"
+            );
+            assert_eq!(erased_or_written(&seen), Vec::<String>::new(), "{answer:?}");
+        }
+    }
+
+    /// Audit IC-1: *Run again* repeats the confirmed plan, possibly much
+    /// later: the disk is read again then too, and a disk swapped in since
+    /// the first run is not erased.
+    #[test]
+    fn run_again_reads_the_disk_again_and_refuses_a_swapped_one() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let swapped = std::rc::Rc::new(std::cell::Cell::new(false));
+        let now = swapped.clone();
+        let s = Script::default()
+            .respond(&identity_call("/dev/vda"), move |_| {
+                if now.get() {
+                    identity_json("/dev/vda", 42_949_672_960, "QEMU", Some("OTHER"))
+                } else {
+                    identity_json("/dev/vda", 42_949_672_960, "QEMU", None)
+                }
+            })
+            // Each run reads the snapshot's server list.
+            .respond("bsdtar -xOf", |_| "Server = https://a/$repo\n".into())
+            .fail("mkfs.fat", "mkfs.fat: unable to open /dev/vda1");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script_with(mounted(s, 7, "/dev/vda2", "/dev/vda1")),
+        };
+        // Run 1 stops at step 4: the disk was erased.
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(
+            matches!(&r, Err(Error::Step { step, .. }) if *step == STEPS[3]),
+            "{r:?}"
+        );
+        let first = m.exec.seen().len();
+        assert!(m.exec.seen().iter().any(|c| c == "wipefs -a -f /dev/vda"));
+        // Another disk takes /dev/vda; R runs the same plan again.
+        swapped.set(true);
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(
+            matches!(&r, Err(Error::Disk(w)) if w.contains("serial OTHER")),
+            "{r:?}"
+        );
+        let again: Vec<String> = m.exec.seen()[first..].to_vec();
+        assert!(
+            again
+                .iter()
+                .any(|c| c.starts_with(&identity_call("/dev/vda"))),
+            "{again:?}"
+        );
+        assert_eq!(erased_or_written(&again), Vec::<String>::new(), "{again:?}");
+    }
+
+    /// Audit IC-1, ADR 0088: the block image is written as raw bytes onto
+    /// the root partition at step 7. A disk swapped in after step 1 is
+    /// read again there: nothing is written to it, not the image and not
+    /// the fallback's file system.
+    #[test]
+    fn the_block_image_is_never_written_to_a_disk_swapped_in_after_step_1() {
+        let (seen, _, dev, _) = block_install(Block::Swapped);
+        assert!(dev.iter().all(|b| *b == 0xee), "the partition was written");
+        let reads = seen
+            .iter()
+            .filter(|c| c.starts_with(&identity_call("/dev/vda")))
+            .count();
+        assert_eq!(reads, 2, "{seen:?}");
+        for never in ["mkfs.btrfs", "btrfstune", "mount -t btrfs"] {
+            assert!(
+                !seen.iter().any(|c| c.starts_with(never)),
+                "{never}: {seen:?}"
+            );
+        }
+    }
+
     /// Audit IL-07: "nothing mounted" is only true when lsblk could say so.
     #[test]
     fn a_failing_lsblk_stops_the_erase_before_anything_is_written() {
@@ -7412,7 +7717,7 @@ mod install_tests {
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         let c = confirmed().expect("fixture plan");
-        let s = Script::default()
+        let s = same_vda(Script::default())
             .ok("bsdtar -xOf", "Server = https://a/$repo\n")
             .fail("umount -R /mnt", "target is busy")
             .ok(
