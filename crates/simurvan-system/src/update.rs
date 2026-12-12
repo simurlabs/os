@@ -86,6 +86,10 @@ pub enum Outcome {
         post: u32,
         pacman_code: i32,
         warnings: Vec<String>,
+        /// State facts that could not be made true and were left as they
+        /// were ([`state::Converged::skipped`]): none can stop the next
+        /// boot, each is tried again (ADR 0131).
+        skipped: Vec<String>,
     },
     /// Upgraded and healthy. `reboot` is set when the running kernel's
     /// modules are gone, so a reboot is needed to load modules again.
@@ -98,6 +102,11 @@ pub enum Outcome {
         warnings: Vec<String>,
         /// What the machine's state facts changed (ADR 0029), one line each.
         state: Vec<String>,
+        /// State facts that could not be made true and were left as they
+        /// were, one line each with why ([`state::Converged::skipped`]):
+        /// none can stop the next boot, the update is kept, and each is
+        /// tried again at the next update and boot (ADR 0131).
+        skipped: Vec<String>,
         /// Kernels held back (ADR 0068 decision 3, ADR 0073): the whole
         /// upgrade would have left each without a module the hardware plan
         /// builds with DKMS, so it was undone and made again without that
@@ -196,6 +205,9 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     crate::sweep_stale_temps(m);
     ready(m)?;
     if opts.state_only && !state_differs(m, opts)? {
+        // A fact written down as skipped that holds now (the admin made it
+        // true, or took it over) waits for nothing any more.
+        let _ = crate::pending::keep_only(m, &[]);
         return Ok(Outcome::UpToDate);
     }
 
@@ -949,7 +961,7 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
             m,
             pre,
             post,
-            changed_state.as_ref().is_some_and(Vec::is_empty),
+            changed_state.as_ref().is_some_and(|c| c.changed.is_empty()),
             &mut warnings,
         )
     {
@@ -967,6 +979,7 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
             post,
             pacman_code: code,
             warnings,
+            skipped: changed_state.map(|c| c.skipped).unwrap_or_default(),
         });
     }
     if verdict.reasons.is_empty() {
@@ -1007,7 +1020,7 @@ fn converge_and_snapshot<E: Exec>(
     code: i32,
     reasons: &mut Vec<String>,
     warnings: &mut Vec<String>,
-) -> (Option<Vec<String>>, Option<u32>) {
+) -> (Option<state::Converged>, Option<u32>) {
     j.phase = Phase::Applied {
         pre,
         code,
@@ -1024,7 +1037,7 @@ fn converge_and_snapshot<E: Exec>(
     let changed_state = if code == 0 {
         converge_state(m, reasons)
     } else {
-        Some(Vec::new())
+        Some(state::Converged::default())
     };
     // The pacman hook copies /boot after every transaction; do it here too
     // so the post snapshot is consistent even without the hook.
@@ -1141,7 +1154,7 @@ fn keep_update<E: Exec>(
     t: Settle<'_>,
     post: u32,
     gaps: &[crate::dkms::Gap],
-    changed_state: Option<Vec<String>>,
+    changed_state: Option<state::Converged>,
     mut warnings: Vec<String>,
 ) -> Outcome {
     let Settle {
@@ -1151,6 +1164,7 @@ fn keep_update<E: Exec>(
         held_back,
         ..
     } = t;
+    let changed = changed_state.unwrap_or_default();
     j.phase = Phase::Verified { pre, post };
     note(m, j, &mut warnings);
     if let Err(e) = snapper::prune(&m.exec, keep) {
@@ -1187,7 +1201,8 @@ fn keep_update<E: Exec>(
         post,
         reboot: reboot_needed(m) || state_needs_reboot(m),
         warnings,
-        state: changed_state.unwrap_or_default(),
+        state: changed.changed,
+        skipped: changed.skipped,
         held: held_back.to_vec(),
     }
 }
@@ -1485,7 +1500,18 @@ fn check_boot<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     if !crate::limine::configured(m) {
         return Ok(());
     }
+    // The boot path is critical whoever changed it (ADR 0131): a Limine
+    // that checks an enrolled checksum panics at the update's first change
+    // to its config, and an entry without its root boots nothing.
+    crate::limine::refuse_enrolled_hash(m)?;
     let cfg = crate::limine::read_config(m)?;
+    if !cfg.names_the_root() {
+        return Err(Error::Invalid(format!(
+            "the `{}` entry of {} has no root= in its cmdline, so the next boot would not find the system; put it back (sudo simurvan doctor names the entry), then update",
+            crate::limine::ENTRY_CURRENT,
+            crate::limine::CONFIG
+        )));
+    }
     let files = crate::limine::current_files(&cfg)?;
     let esp = m.path(crate::limine::ESP);
     let vars = crate::limine::EfiVars::of(m);
@@ -1923,7 +1949,7 @@ fn config_problems<E: Exec>(m: &Machine<E>) -> Vec<Problem> {
 
 /// [`state::converge`] after pacman: what it changed, or `None` when it
 /// failed (a reason to undo, and something may have changed already).
-fn converge_state<E: Exec>(m: &Machine<E>, reasons: &mut Vec<String>) -> Option<Vec<String>> {
+fn converge_state<E: Exec>(m: &Machine<E>, reasons: &mut Vec<String>) -> Option<state::Converged> {
     match state::converge(m) {
         Ok(done) => Some(done),
         Err(e) => {
@@ -2188,6 +2214,7 @@ mod tests {
                 pre: 10,
                 post: 11,
                 reboot: true,
+                skipped: Vec::new(),
                 warnings: vec![],
                 state: vec![],
                 held: vec![],
@@ -2344,31 +2371,90 @@ mod tests {
         assert_eq!(phase(r), "finished");
     }
 
+    /// Audit SY-8: a state fact whose failure cannot stop the next boot
+    /// (here the weekly TRIM timer) undid every update, security updates
+    /// included, for as long as it failed. It is left as it was, named,
+    /// written down for the next try, and the upgrade is kept (ADR 0131).
     #[test]
-    fn a_state_fact_that_cannot_be_made_true_undoes_the_update() {
+    fn a_fact_that_cannot_stop_the_next_boot_no_longer_undoes_the_update() {
         let t = setup().expect("test fixture");
         let r = t.path();
         fstrim_installed(r);
-        let cp = snap_dbs(r, 50, Some(51));
         let s = healthy(
             begin(&[], 50)
-                .code(PACMAN, 0)
+                .effect(PACMAN, upgrade_kernel(r.to_owned()), Reply::Code(0))
                 .fail("systemctl enable --quiet fstrim.timer", "no such unit")
                 .out(&post(50), "51\n")
-                .out("snapper --no-dbus -c root status 50..51", "")
-                .out("snapper --no-dbus -c root undochange 50..51", "")
-                .out(&cp, ""),
+                .out(
+                    "snapper --no-dbus -c root status 50..51",
+                    "c..... /usr/lib/modules\n",
+                ),
             &[],
-        );
+        )
+        .out(PRUNE[0], NO_OLDER_UPDATES)
+        .out(PRUNE[1], "");
         let m = machine(r, s);
         let got = run(&m, &opts());
         assert!(
-            matches!(&got, Ok(Outcome::Undone { pre: 50, post: Some(51), reasons, .. })
-                if reasons.len() == 1 && reasons[0].contains("machine's state")),
+            matches!(
+                &got,
+                Ok(Outcome::Updated {
+                    pre: 50,
+                    post: 51,
+                    ..
+                })
+            ),
             "{got:?}"
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         assert_eq!(phase(r), "finished");
+        assert_eq!(
+            read(&r.join("var/lib/simurvan/boot/vmlinuz-linux")),
+            "k6.18",
+            "the upgrade is kept"
+        );
+    }
+
+    /// The skipped fact of the update above is said, with why, and written
+    /// down for the next update and boot (ADR 0131, R5).
+    #[test]
+    fn a_skipped_fact_is_named_and_written_down_for_the_next_try() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        fstrim_installed(r);
+        let s = healthy(
+            begin(&[], 50)
+                .effect(PACMAN, upgrade_kernel(r.to_owned()), Reply::Code(0))
+                .fail("systemctl enable --quiet fstrim.timer", "no such unit")
+                .out(&post(50), "51\n")
+                .out(
+                    "snapper --no-dbus -c root status 50..51",
+                    "c..... /usr/lib/modules\n",
+                ),
+            &[],
+        )
+        .out(PRUNE[0], NO_OLDER_UPDATES)
+        .out(PRUNE[1], "");
+        let m = machine(r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Ok(Outcome::Updated { skipped, state, .. })
+                if state.is_empty() && skipped.len() == 1
+                    && skipped[0].starts_with("fstrim: ")
+                    && skipped[0].contains("no such unit")
+                    && skipped[0].contains("tried again")),
+            "{got:?}"
+        );
+        let pending = crate::pending::read(&m);
+        assert_eq!(pending.len(), 1, "{pending:?}");
+        assert_eq!(
+            (pending[0].fact.as_str(), pending[0].attempts),
+            ("fstrim", 1)
+        );
+        assert!(
+            !r.join("etc/systemd/system/timers.target.wants/fstrim.timer")
+                .exists()
+        );
     }
 
     fn chromium() -> Options {
@@ -2413,6 +2499,7 @@ mod tests {
                 pre: 20,
                 post: 21,
                 reboot: false,
+                skipped: Vec::new(),
                 warnings: vec![],
                 state: vec![],
                 held: vec![],
@@ -3085,6 +3172,7 @@ mod tests {
                 pre: 42,
                 post: 43,
                 reboot: false,
+                skipped: Vec::new(),
                 warnings: vec![],
                 state: vec![],
                 held: vec![wl_gap("6.18.0-arch1-1")],
@@ -3240,6 +3328,7 @@ mod tests {
                 pre: 60,
                 post: 61,
                 reboot: false,
+                skipped: Vec::new(),
                 warnings: vec![format!(
                     "{why} (its packages are kept; simurvan doctor says it)"
                 )],
@@ -3423,6 +3512,7 @@ mod tests {
                 pre: 50,
                 post: 51,
                 pacman_code: 1,
+                skipped: Vec::new(),
                 warnings: Vec::new(),
             })
         );
@@ -4396,9 +4486,11 @@ mod tests {
         write(
             r,
             "boot/limine/limine.conf",
-            &conf.replace("timeout:", "# timeout:"),
+            &conf.replace("timeout: 0\n", "timeout: 0\ndefault_entry: 2\n"),
         );
-        assert!(matches!(check_boot(&none()), Err(Error::Invalid(e)) if e.contains("no timeout")));
+        assert!(
+            matches!(check_boot(&none()), Err(Error::Invalid(e)) if e.contains("line 7") && e.contains("default_entry"))
+        );
         write(r, "boot/limine/limine.conf", &conf);
         let fm = "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot";
         let df = "df -B1 --output=avail /boot";
@@ -4416,6 +4508,109 @@ mod tests {
             .out(fm, "/dev/vda1 vfat rw,relatime\n")
             .out(df, "Avail\n524288000\n");
         assert!(check_boot(&machine(r, room)).is_ok());
+    }
+
+    /// A Limine machine whose boot side is fine but for `conf`: the mounts,
+    /// the kernel files and room on the EFI partition, as `check_boot` reads
+    /// them. Returns `check_boot`'s verdict.
+    fn check_boot_with(conf: &str) -> Result<(), Error> {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        write(
+            r,
+            "etc/fstab",
+            "UUID=a / btrfs rw,subvol=/@ 0 0\nUUID=B /boot vfat rw 0 2\n",
+        );
+        write(
+            r,
+            "proc/self/mountinfo",
+            "36 1 0:30 /@ / rw - btrfs /dev/vda2 rw,subvol=/@\n40 36 254:1 / /boot rw,relatime - vfat /dev/vda1 rw\n",
+        );
+        for (n, b) in [("vmlinuz-linux", "K"), ("initramfs-linux.img", "I")] {
+            write(r, &format!("boot/{n}"), b);
+        }
+        write(r, "boot/limine/limine.conf", conf);
+        let room = Script::default()
+            .out(
+                "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot",
+                "/dev/vda1 vfat rw,relatime\n",
+            )
+            .out("df -B1 --output=avail /boot", "Avail\n524288000\n");
+        check_boot(&machine(r, room))
+    }
+
+    /// Audit SY-8: options of the admin's own in limine.conf (Limine's
+    /// `verbose`, `graphics`, another wallpaper) and a menu entry of their
+    /// own stopped every update before its snapshot, security updates too,
+    /// because the config was read as exactly what Simurvan writes. They are
+    /// the admin's to keep (ADR 0131): the update goes on.
+    #[test]
+    fn an_admins_own_boot_options_and_entry_no_longer_stop_the_update() {
+        let files = crate::limine::KernelFiles::arch_linux(None);
+        let conf = crate::limine::standard(&files, "root=UUID=x rw").render();
+        let edited = format!(
+            "{}\n/my-lts\n    protocol: linux\n    path: boot():/vmlinuz-linux-lts#0123abcd\n    cmdline: root=UUID=x rw\n",
+            conf.replace(
+                "timeout: 0\n",
+                "timeout: 0\nverbose: yes\ngraphics: no\nwallpaper: boot():/w.png\n"
+            )
+        );
+        let got = check_boot_with(&edited);
+        assert!(got.is_ok(), "{got:?}");
+    }
+
+    /// The boot path stays critical (ADR 0131): an entry that lost its
+    /// root, or a Limine that checks an enrolled config checksum (every
+    /// change to the config would stop the next boot at its panic), stops
+    /// the update before its snapshot.
+    #[test]
+    fn a_boot_path_that_would_break_the_next_boot_still_stops_the_update() {
+        let files = crate::limine::KernelFiles::arch_linux(None);
+        let rootless = crate::limine::standard(&files, "rw quiet").render();
+        assert!(
+            matches!(check_boot_with(&rootless), Err(Error::Invalid(e)) if e.contains("no root=")),
+            "{:?}",
+            check_boot_with(&rootless)
+        );
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let conf = crate::limine::standard(&files, "root=UUID=x rw").render();
+        for (n, b) in [("vmlinuz-linux", "K"), ("initramfs-linux.img", "I")] {
+            write(r, &format!("boot/{n}"), b);
+        }
+        write(r, "boot/limine/limine.conf", &conf);
+        write(r, "etc/fstab", "UUID=a / btrfs rw,subvol=/@ 0 0\n");
+        let mut bin = b"MZ....++CONFIG_B2SUM_SIGNATURE++".to_vec();
+        bin.extend(std::iter::repeat_n(b'0', 128));
+        write(
+            r,
+            "boot/EFI/simurvan/BOOTX64.EFI",
+            &String::from_utf8_lossy(&bin),
+        );
+        let room = || {
+            Script::default()
+                .out(
+                    "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot",
+                    "/dev/vda1 vfat rw,relatime\n",
+                )
+                .out("df -B1 --output=avail /boot", "Avail\n524288000\n")
+        };
+        assert!(
+            check_boot(&machine(r, room())).is_ok(),
+            "no checksum enrolled"
+        );
+        let mut enrolled = b"MZ....++CONFIG_B2SUM_SIGNATURE++".to_vec();
+        enrolled.extend(std::iter::repeat_n(b'a', 128));
+        write(
+            r,
+            "boot/EFI/simurvan/BOOTX64.EFI",
+            &String::from_utf8_lossy(&enrolled),
+        );
+        let got = check_boot(&machine(r, Script::default()));
+        assert!(
+            matches!(&got, Err(Error::Invalid(e)) if e.contains("checksum enrolled") && e.contains("EFI/simurvan/BOOTX64.EFI")),
+            "{got:?}"
+        );
     }
 
     /// A default slot that is not whole stops the update before anything

@@ -25,6 +25,7 @@
 
 pub mod arch;
 pub mod boot;
+pub mod boot_admin;
 pub mod display;
 pub mod dkms;
 pub mod exec;
@@ -37,6 +38,7 @@ pub mod layout;
 pub mod limine;
 pub mod migrate;
 pub mod modules;
+pub mod pending;
 pub mod pkgfiles;
 pub mod rollback;
 pub mod snapper;
@@ -121,6 +123,26 @@ pub(crate) mod failpoint {
     }
     pub fn disarm_all() {
         ARMED.with(|a| a.borrow_mut().clear());
+        MEANWHILE.with(|m| m.borrow_mut().clear());
+    }
+    type Meanwhile = Vec<(String, Box<dyn FnOnce()>)>;
+    thread_local! {
+        /// What someone else does at a point, once: another program saving
+        /// a file the operation is about to replace.
+        static MEANWHILE: RefCell<Meanwhile> = RefCell::new(Vec::new());
+    }
+    /// Run `act` when the operation next reaches `name`, as another
+    /// program would at that moment.
+    pub fn meanwhile(name: &str, act: impl FnOnce() + 'static) {
+        MEANWHILE.with(|m| m.borrow_mut().push((name.to_owned(), Box::new(act))));
+    }
+    /// The act waiting at `name`, taken out.
+    pub fn take_meanwhile(name: &str) -> Option<Box<dyn FnOnce()>> {
+        MEANWHILE.with(|m| {
+            let mut m = m.borrow_mut();
+            let i = m.iter().position(|(n, _)| n == name)?;
+            Some(m.remove(i).1)
+        })
     }
     /// A simulated kill (power cut, `kill -9`) at a step boundary: the
     /// panic payload [`step`] throws. Nothing after the boundary runs, not
@@ -191,6 +213,10 @@ pub(crate) mod failpoint {
 pub(crate) fn fail_point(name: &str) -> Result<(), Error> {
     #[cfg(test)]
     failpoint::step(name);
+    #[cfg(test)]
+    if let Some(act) = failpoint::take_meanwhile(name) {
+        act();
+    }
     #[cfg(test)]
     if failpoint::hit(name) {
         return Err(Error::Io {

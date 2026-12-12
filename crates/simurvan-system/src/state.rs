@@ -146,16 +146,22 @@ fallback_options=(-S autodetect,kms -A simurvan-kms)
 /// later kernels add, as the live image's budget has.
 pub const FALLBACK_BUDGET: u64 = 80 << 20;
 
+/// Where [`converge`] builds a new fallback image, beside the one the
+/// fallback entry boots: mkinitcpio writes its output in place, so a build
+/// cut short would otherwise leave the entry a broken image. Checked, then
+/// renamed over [`FALLBACK_IMAGE`] (ADR 0131).
+pub const FALLBACK_STAGED: &str = "initramfs-linux-fallback.img.simurvan-new";
+
 /// How [`converge`] builds the fallback image alone, with the options of
-/// [`FALLBACK_PRESET`]'s `fallback` entry. Not `mkinitcpio -p linux`: that
-/// writes the default image again too, and an update must leave the image
-/// its packages wrote (a kernel upgrade's, or one its health check would
-/// find broken) as they left it.
+/// [`FALLBACK_PRESET`]'s `fallback` entry, into [`FALLBACK_STAGED`]. Not
+/// `mkinitcpio -p linux`: that writes the default image again too, and an
+/// update must leave the image its packages wrote (a kernel upgrade's, or
+/// one its health check would find broken) as they left it.
 pub const FALLBACK_BUILD: [&str; 8] = [
     "-k",
     "/boot/vmlinuz-linux",
     "-g",
-    "/boot/initramfs-linux-fallback.img",
+    "/boot/initramfs-linux-fallback.img.simurvan-new",
     "-S",
     "autodetect,kms",
     "-A",
@@ -186,7 +192,28 @@ pub enum Status {
 pub struct Report {
     pub name: &'static str,
     pub status: Status,
+    /// Whether leaving it as it is can stop the next boot or leave the
+    /// hardware without what it needs ([`is_critical`]): such a fact that
+    /// cannot be made true undoes the update; any other is skipped, and
+    /// the update goes on (ADR 0131).
+    pub critical: bool,
 }
+
+/// What [`converge`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Converged {
+    /// The facts it made true, one line each.
+    pub changed: Vec<String>,
+    /// The facts it could not make true and left as they were, one line
+    /// each with why: none of them can stop the next boot, each is written
+    /// down ([`crate::pending`]) and tried again.
+    pub skipped: Vec<String>,
+}
+
+/// Every fact, in the order [`check`] gives them.
+const FACTS: [&str; 6] = [
+    "cmdline", "fstrim", "modprobe", "services", "fallback", "display",
+];
 
 /// For a fact kept in Limine's config: `None` when the config is there to
 /// compare against, otherwise where the fact stands without it. A machine
@@ -205,34 +232,56 @@ fn without_limine_config<E: Exec>(m: &Machine<E>) -> Option<Status> {
     }
 }
 
-/// Every fact, in the order [`converge`] applies them.
+/// Every fact and where it stands. [`converge`] applies the critical ones
+/// first.
 pub fn check<E: Exec>(m: &Machine<E>) -> Vec<Report> {
-    vec![
-        Report {
-            name: "cmdline",
-            status: cmdline_status(m),
-        },
-        Report {
-            name: "fstrim",
-            status: fstrim_status(m),
-        },
-        Report {
-            name: "modprobe",
-            status: modprobe_status(m),
-        },
-        Report {
-            name: "services",
-            status: services_status(m),
-        },
-        Report {
-            name: "fallback",
-            status: fallback_status(m),
-        },
-        Report {
-            name: "display",
-            status: display_status(m),
-        },
-    ]
+    FACTS
+        .iter()
+        .map(|name| Report {
+            name,
+            status: status_of(m, name),
+            critical: is_critical(m, name),
+        })
+        .collect()
+}
+
+fn status_of<E: Exec>(m: &Machine<E>, name: &str) -> Status {
+    match name {
+        "cmdline" => cmdline_status(m),
+        "fstrim" => fstrim_status(m),
+        "modprobe" => modprobe_status(m),
+        "services" => services_status(m),
+        "fallback" => fallback_status(m),
+        _ => display_status(m),
+    }
+}
+
+/// Whether fact `name`, left as it is, can stop the next boot or leave
+/// required hardware unusable (ADR 0131, by consequence, not by kind). The
+/// display fallback, the hardware rows' module lines and services, and a
+/// hardware row's kernel parameter not yet on an entry are: the machine
+/// would come up with a black screen or without a driver its row needs.
+/// Simurvan's own kernel parameters ([`CMDLINE_PARAMS`]), the weekly TRIM
+/// and the fallback image are not: the next boot starts all the same,
+/// with the console colour, the trim or the second way in of the boot
+/// before. The rest of the boot path (the config, the kernel and
+/// initramfs of the default entry, `root=`) is checked before the update
+/// starts and by its health check, and Simurvan's writes never take it out
+/// ([`limine::write_config`]).
+fn is_critical<E: Exec>(m: &Machine<E>, name: &str) -> bool {
+    match name {
+        "fstrim" | "fallback" => false,
+        "cmdline" => {
+            let hardware = hardware_params(m);
+            !hardware.is_empty()
+                && limine::read_config(m).map_or(true, |c| {
+                    c.entries
+                        .iter()
+                        .any(|e| !missing_of(&e.cmdline, &hardware).is_empty())
+                })
+        }
+        _ => true,
+    }
 }
 
 /// The display fallback (ADR 0052, [`display::RECORD`]): every entry has
@@ -591,11 +640,10 @@ fn fallback_status<E: Exec>(m: &Machine<E>) -> Status {
             Err(why) => why,
         },
     };
-    // Building it may need room the EFI partition does not have: then the
+    // A build needs room for a whole image beside the one in use
+    // ([`FALLBACK_STAGED`]) that the EFI partition may not have: then the
     // update leaves it rather than failing every time.
-    if !image.is_file()
-        && let Err(blocked) = room_for_fallback(m)
-    {
+    if let Err(blocked) = room_for_fallback(m) {
         return Status::Blocked(blocked);
     }
     Status::Differs(why)
@@ -608,6 +656,9 @@ fn fallback_image_status<E: Exec>(m: &Machine<E>, image: &std::path::Path) -> Re
         .exec
         .output("lsinitcpio", &["-l", &image.to_string_lossy()])
         .map_err(|e| format!("the fallback image cannot be read: {e}"))?;
+    if let Some(why) = kernel_mismatch(m, &listing) {
+        return Err(why);
+    }
     let foreign = gpu::foreign_drivers(&listing, &gpu::display_modules(&m.root));
     if foreign.is_empty() {
         Ok(())
@@ -632,48 +683,219 @@ fn fallback_entry_status<E: Exec>(m: &Machine<E>) -> Status {
     }
 }
 
-/// Make every fact that differs true. Returns what was changed, one line
-/// each. The first failure stops it; the caller undoes the whole update.
+/// Make every fact that differs true: the critical ones first
+/// ([`Report::critical`]), then the rest (ADR 0131).
+///
+/// A fact that is not critical and cannot be made true is left exactly as
+/// it was (the files it would change are put back, [`Stash`]), written
+/// down for the next try ([`crate::pending`]) and named in
+/// [`Converged::skipped`]: a TRIM timer or a second boot image never holds
+/// back an update, security updates included (audit SY-8). A fact that
+/// holds again leaves that record.
 ///
 /// # Errors
 ///
-/// Fails when the Limine config cannot be read, kept or written, or when
-/// `systemctl enable` fails.
-pub fn converge<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
-    let mut done = Vec::new();
-    for r in check(m) {
+/// Fails when a critical fact cannot be made true or still differs after
+/// it was applied; the caller undoes the whole update. Fails too when what
+/// a skipped fact changed cannot be put back: it would be half applied.
+pub fn converge<E: Exec>(m: &Machine<E>) -> Result<Converged, Error> {
+    let mut out = Converged::default();
+    let mut facts = check(m);
+    facts.sort_by_key(|r| !r.critical);
+    for r in facts {
         let Status::Differs(why) = r.status else {
             continue;
         };
-        crate::fail_point(&format!("state:{}", r.name))?;
-        match r.name {
-            "cmdline" => converge_cmdline(m)?,
-            "fstrim" => {
-                m.exec
-                    .output("systemctl", &["enable", "--quiet", FSTRIM_TIMER])?;
-            }
-            "modprobe" => converge_modprobe(m)?,
-            "services" => converge_services(m)?,
-            "fallback" => converge_fallback(m)?,
-            "display" => converge_display(m)?,
-            _ => continue,
+        if r.critical {
+            crate::fail_point(&format!("state:{}", r.name))?;
+            apply(m, r.name)?;
+            out.changed.push(format!("{}: {why}, now set", r.name));
+            continue;
         }
-        done.push(format!("{}: {why}, now set", r.name));
+        let stash = Stash::take(m, &touches(r.name))?;
+        let applied =
+            crate::fail_point(&format!("state:{}", r.name)).and_then(|()| apply(m, r.name));
+        match applied {
+            Ok(()) => out.changed.push(format!("{}: {why}, now set", r.name)),
+            Err(e) => {
+                stash.put_back().map_err(|back| {
+                    Error::Invalid(format!(
+                        "{} could not be brought ({e}), and what it had changed could not be put back ({back})",
+                        r.name
+                    ))
+                })?;
+                let mut said = e.to_string();
+                if r.name == "fallback" {
+                    match drop_unfit_fallback_entry(m) {
+                        Ok(Some(dropped)) => {
+                            said = format!(
+                                "{said}; the fallback entry is off the menu until then, because {dropped}"
+                            );
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            return Err(Error::Invalid(format!(
+                                "the fallback image could not be built ({said}), and its entry, which no longer fits the kernel, could not be taken off the menu ({e})"
+                            )));
+                        }
+                    }
+                }
+                out.skip(m, r.name, &said);
+            }
+        }
     }
-    let left: Vec<String> = check(m)
-        .into_iter()
-        .filter_map(|r| match r.status {
-            Status::Differs(why) => Some(format!("{}: {why}", r.name)),
+    let after = check(m);
+    let left: Vec<String> = after
+        .iter()
+        .filter_map(|r| match &r.status {
+            Status::Differs(why) if r.critical => Some(format!("{}: {why}", r.name)),
             _ => None,
         })
         .collect();
-    if left.is_empty() {
-        Ok(done)
-    } else {
-        Err(Error::Invalid(format!(
+    if !left.is_empty() {
+        return Err(Error::Invalid(format!(
             "the machine's state did not converge: {}",
             left.join("; ")
-        )))
+        )));
+    }
+    // Applied without an error and still not true: skipped all the same,
+    // as it is now (what was applied passed its own checks).
+    for r in &after {
+        if let Status::Differs(why) = &r.status
+            && !out
+                .skipped
+                .iter()
+                .any(|s| s.starts_with(&format!("{}:", r.name)))
+        {
+            out.skip(
+                m,
+                r.name,
+                &format!("still differs after it was applied: {why}"),
+            );
+        }
+    }
+    let open: Vec<&str> = after
+        .iter()
+        .filter(|r| matches!(r.status, Status::Differs(_)))
+        .map(|r| r.name)
+        .collect();
+    if let Err(e) = crate::pending::keep_only(m, &open) {
+        out.skipped.push(format!(
+            "the record of skipped facts could not be written: {e}"
+        ));
+    }
+    Ok(out)
+}
+
+impl Converged {
+    /// Fact `name` is left as it was, for `why`: said, and written down
+    /// for the next try.
+    fn skip<E: Exec>(&mut self, m: &Machine<E>, name: &str, why: &str) {
+        let noted = match crate::pending::failed(m, name, why, crate::now_unix()) {
+            Ok(()) => "it is tried again at the next update and the next boot".to_owned(),
+            Err(e) => format!("it is tried again at the next update (not written down: {e})"),
+        };
+        self.skipped
+            .push(format!("{name}: {why}; left as it was, {noted}"));
+    }
+}
+
+/// Make fact `name` true.
+fn apply<E: Exec>(m: &Machine<E>, name: &str) -> Result<(), Error> {
+    match name {
+        "cmdline" => converge_cmdline(m),
+        "fstrim" => m
+            .exec
+            .output("systemctl", &["enable", "--quiet", FSTRIM_TIMER])
+            .map(drop),
+        "modprobe" => converge_modprobe(m),
+        "services" => converge_services(m),
+        "fallback" => converge_fallback(m),
+        _ => converge_display(m),
+    }
+}
+
+/// The files a fact that is not critical may change, so a failure puts
+/// them back ([`Stash`]): the Limine config with Simurvan's record of it
+/// and the admin's adopted edit (a write keeps a hand edit first, ADR
+/// 0131), the timer's link, the preset and the staged image.
+fn touches(name: &str) -> Vec<String> {
+    let config = [
+        format!("{}/{}", limine::ESP, limine::CONFIG),
+        format!("{}/{}", limine::ESP, crate::boot_admin::RENDERED),
+        format!(
+            "{}/{}",
+            crate::boot_admin::DROP_IN,
+            crate::boot_admin::ADOPTED
+        ),
+    ];
+    match name {
+        "cmdline" => config.to_vec(),
+        "fstrim" => vec![FSTRIM_WANTS.to_owned()],
+        "fallback" => {
+            let mut v = config.to_vec();
+            v.push(PRESET.to_owned());
+            v.push(format!("{}/{FALLBACK_STAGED}", limine::ESP));
+            v
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Files as they were before a fact was applied (ADR 0131, a skipped fact
+/// is a no-op): each one's bytes, the target of a link, or that it was
+/// not there.
+struct Stash(Vec<(std::path::PathBuf, Was)>);
+
+enum Was {
+    Absent,
+    File(Vec<u8>),
+    Link(std::path::PathBuf),
+}
+
+impl Stash {
+    fn take<E: Exec>(m: &Machine<E>, paths: &[String]) -> Result<Self, Error> {
+        paths
+            .iter()
+            .map(|p| {
+                let path = m.path(p);
+                let was = match std::fs::symlink_metadata(&path) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Was::Absent,
+                    Err(e) => return Err(io_err(&path)(e)),
+                    Ok(md) if md.file_type().is_symlink() => {
+                        Was::Link(std::fs::read_link(&path).map_err(io_err(&path))?)
+                    }
+                    Ok(_) => Was::File(std::fs::read(&path).map_err(io_err(&path))?),
+                };
+                Ok((path, was))
+            })
+            .collect::<Result<_, _>>()
+            .map(Self)
+    }
+
+    /// Every file as it was; one nothing changed is not written again.
+    fn put_back(self) -> Result<(), Error> {
+        for (path, was) in self.0 {
+            match was {
+                Was::Absent => match std::fs::symlink_metadata(&path) {
+                    Ok(_) => std::fs::remove_file(&path).map_err(io_err(&path))?,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(io_err(&path)(e)),
+                },
+                Was::File(bytes) => {
+                    if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+                        crate::write_atomic(&path, &bytes)?;
+                    }
+                }
+                Was::Link(target) => {
+                    if std::fs::read_link(&path).ok().as_deref() != Some(target.as_path()) {
+                        let _ = std::fs::remove_file(&path);
+                        std::os::unix::fs::symlink(&target, &path).map_err(io_err(&path))?;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -718,15 +940,35 @@ fn keep_config_before<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 }
 
 /// Simurvan's preset (later kernel upgrades build both images from it),
-/// the fallback image built alone ([`FALLBACK_BUILD`]), then the fallback
-/// entry, made from the current entry with the fallback image in place of
-/// its initramfs.
+/// the fallback image built alone ([`FALLBACK_BUILD`]) beside the one in
+/// use, checked as the next boot would read it and only then renamed over
+/// it, then the fallback entry, made from the current entry with the
+/// fallback image in place of its initramfs.
 fn converge_fallback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     let preset = m.path(PRESET);
     if std::fs::read_to_string(&preset).ok().as_deref() != Some(FALLBACK_PRESET) {
         crate::write_atomic(&preset, FALLBACK_PRESET.as_bytes())?;
     }
-    m.exec.output("mkinitcpio", &FALLBACK_BUILD)?;
+    let esp = m.path(limine::ESP);
+    let staged = esp.join(FALLBACK_STAGED);
+    // One a build cut off by a crash left: never renamed over, rebuilt.
+    let _ = std::fs::remove_file(&staged);
+    let built = m.exec.output("mkinitcpio", &FALLBACK_BUILD).and_then(|_| {
+        if !std::fs::metadata(&staged).is_ok_and(|md| md.is_file() && md.len() > 0) {
+            return Err(Error::Invalid(format!(
+                "mkinitcpio wrote no fallback image at {}",
+                staged.display()
+            )));
+        }
+        fallback_image_status(m, &staged).map_err(Error::Invalid)
+    });
+    if let Err(e) = built {
+        let _ = std::fs::remove_file(&staged);
+        return Err(e);
+    }
+    let image = esp.join(FALLBACK_IMAGE);
+    std::fs::rename(&staged, &image).map_err(io_err(&image))?;
+    crate::settle_rename(&image).map_err(io_err(&image))?;
     let now = limine::read_config(m)?;
     if now.entry(limine::ENTRY_FALLBACK).is_some() {
         let mut next = now.clone();
@@ -760,11 +1002,70 @@ fn converge_fallback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         kernel: current.kernel.clone(),
         modules,
         cmdline: current.cmdline.clone(),
+        extra: Vec::new(),
     };
     let mut next = now.clone();
     next.entries.push(entry);
     keep_config_before(m)?;
     limine::write_config(m, &next)
+}
+
+/// After the fallback fact failed: its entry goes off the menu when the
+/// image it boots no longer fits (ADR 0131: a skipped fact never leaves an
+/// entry that pairs a kernel with an initramfs it cannot boot), that is
+/// when the image is gone, cannot be read, or was built for another kernel
+/// than the one the entry starts (a kernel upgrade whose own build of it
+/// failed). Returns why it went, or `None` when it stays.
+fn drop_unfit_fallback_entry<E: Exec>(m: &Machine<E>) -> Result<Option<String>, Error> {
+    if !limine::configured(m) {
+        return Ok(None);
+    }
+    let now = limine::read_config(m)?;
+    if now.entry(limine::ENTRY_FALLBACK).is_none() {
+        return Ok(None);
+    }
+    let image = m.path(limine::ESP).join(FALLBACK_IMAGE);
+    let unfit = if image.is_file() {
+        match m
+            .exec
+            .output("lsinitcpio", &["-l", &image.to_string_lossy()])
+        {
+            Ok(listing) => kernel_mismatch(m, &listing),
+            Err(e) => Some(format!("its image cannot be read ({e})")),
+        }
+    } else {
+        Some("its image is gone".to_owned())
+    };
+    let Some(why) = unfit else {
+        return Ok(None);
+    };
+    let mut next = now.clone();
+    next.entries.retain(|e| e.title != limine::ENTRY_FALLBACK);
+    keep_config_before(m)?;
+    limine::write_config(m, &next)?;
+    Ok(Some(why))
+}
+
+/// The release whose modules an initramfs `listing` (`lsinitcpio -l`)
+/// carries: `usr/lib/modules/<release>/...`.
+fn image_release(listing: &str) -> Option<&str> {
+    listing.lines().find_map(|l| {
+        l.trim()
+            .strip_prefix("usr/lib/modules/")?
+            .split('/')
+            .next()
+            .filter(|r| !r.is_empty())
+    })
+}
+
+/// Why an image with `listing` does not fit the kernel the fallback entry
+/// starts, when both releases can be told and differ.
+fn kernel_mismatch<E: Exec>(m: &Machine<E>, listing: &str) -> Option<String> {
+    let kernel = crate::modules::kernel_release(m, &m.path("/boot/vmlinuz-linux"))?;
+    let image = image_release(listing)?;
+    (image != kernel).then(|| {
+        format!("the fallback image carries the modules of kernel {image}, not of {kernel}, the kernel it boots with")
+    })
 }
 
 /// The update is being undone: put back the Limine config [`converge`]
@@ -787,6 +1088,12 @@ pub fn restore_config<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
             "{} reads back different from the config it was put back to",
             live.display()
         )));
+    }
+    // Simurvan's own write, so not taken for a hand edit (ADR 0131). Not
+    // recorded, the config would only be read as edited once more, and the
+    // admin's part it holds is the one the undone root's drop-ins have.
+    if let Ok(text) = String::from_utf8(back) {
+        let _ = crate::boot_admin::record_written(m, &text);
     }
     // The config is back, so the undo does not fail over its copy: one
     // that cannot be removed now is that same config (an undo run again
@@ -985,7 +1292,7 @@ mod tests {
         let m = machine(t.path(), Script::default());
         assert_eq!(status(&m, "cmdline"), Some(Status::Holds));
         assert_eq!(status(&m, "fstrim"), Some(Status::Holds));
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
         assert!(!m.path(CONFIG_BEFORE).exists());
     }
 
@@ -1006,7 +1313,10 @@ mod tests {
             "{:?}",
             status(&m, "cmdline")
         );
-        assert_eq!(converge(&m).map(|d| d.len()).ok(), Some(1));
+        assert_eq!(
+            converge(&m).map(|c| c.changed).map(|d| d.len()).ok(),
+            Some(1)
+        );
         for p in CMDLINE_PARAMS {
             assert!(all_entries_have(&m, p), "{p}");
         }
@@ -1079,7 +1389,7 @@ mod tests {
         let before = std::fs::read_to_string(t.path().join("boot/limine/limine.conf")).ok();
         assert!(matches!(status(&m, "cmdline"), Some(Status::Differs(_))));
         assert!(matches!(status(&m, "fstrim"), Some(Status::Differs(_))));
-        let done = converge(&m).ok();
+        let done = converge(&m).map(|c| c.changed).ok();
         assert_eq!(done.as_ref().map(Vec::len), Some(2));
         for p in CMDLINE_PARAMS {
             assert!(all_entries_have(&m, p), "{p}");
@@ -1126,7 +1436,7 @@ mod tests {
         hardware_record(t.path(), &["nvidia-open"]);
         assert_eq!(hardware_params(&m), Vec::<String>::new());
         assert_eq!(status(&m, "cmdline"), Some(Status::Holds));
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
         // simurvan-hardware-later installed it: the same update writes the
         // row's arguments, in every entry, and nothing of the other rows.
         hardware_record(t.path(), &["nvidia-open", "nvidia-utils"]);
@@ -1135,13 +1445,36 @@ mod tests {
             ["nvidia_drm.fbdev=1", "nvidia_drm.modeset=1"]
         );
         assert!(matches!(status(&m, "cmdline"), Some(Status::Differs(_))));
-        assert_eq!(converge(&m).ok().map(|d| d.len()), Some(1));
+        // A row's driver argument missing can leave the screen black at the
+        // next boot: critical, so its failure undoes the update (ADR 0131).
+        let critical = |m: &Machine<Script>, name: &str| {
+            check(m).iter().find(|r| r.name == name).map(|r| r.critical)
+        };
+        assert_eq!(critical(&m, "cmdline"), Some(true));
+        assert_eq!(critical(&m, "fstrim"), Some(false));
+        assert_eq!(critical(&m, "fallback"), Some(false));
+        for name in ["modprobe", "services", "display"] {
+            assert_eq!(critical(&m, name), Some(true), "{name}");
+        }
+        assert_eq!(
+            converge(&m).map(|c| c.changed).ok().map(|d| d.len()),
+            Some(1)
+        );
+        assert_eq!(
+            critical(&m, "cmdline"),
+            Some(false),
+            "Simurvan's own are not"
+        );
         for p in ["nvidia_drm.fbdev=1", "nvidia_drm.modeset=1"] {
             assert!(all_entries_have(&m, p), "{p}");
         }
         assert!(!all_entries_have(&m, "i915.x=1") && !all_entries_have(&m, "own.y=1"));
         assert!(matches!(status(&m, "cmdline"), Some(Status::Reboot(_))));
-        assert_eq!(converge(&m).ok(), Some(Vec::new()), "once");
+        assert_eq!(
+            converge(&m).map(|c| c.changed).ok(),
+            Some(Vec::new()),
+            "once"
+        );
         // No record, or one that is not JSON: nothing beyond Simurvan's own.
         let _ = std::fs::write(m.path(HARDWARE_RECORD), "not json");
         assert_eq!(hardware_params(&m), Vec::<String>::new());
@@ -1208,7 +1541,7 @@ mod tests {
         let m = machine(r, Script::default());
         assert_eq!(status(&m, "modprobe"), Some(Status::Holds));
         assert_eq!(status(&m, "services"), Some(Status::Holds));
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
         // thermald installed (by simurvan-hardware-later's update): the same
         // update enables its service and writes its lines, then builds the
         // boot images again so the initramfs carries them.
@@ -1230,7 +1563,7 @@ mod tests {
                 "thermald.service of the hardware plan not enabled".into()
             ))
         );
-        let done = converge(&m);
+        let done = converge(&m).map(|c| c.changed);
         assert!(
             done.as_ref().is_ok_and(|d| d.len() == 2
                 && d[0].starts_with("modprobe:")
@@ -1248,7 +1581,7 @@ mod tests {
         assert!(hardware_rows::unit_enabled(r, "thermald.service"));
         // Once: the next update changes nothing and runs nothing.
         let m = machine(r, Script::default());
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
     }
 
     #[test]
@@ -1271,7 +1604,7 @@ mod tests {
             status(&m, "services"),
             Some(Status::Kept("masked by the admin: thermald.service".into()))
         );
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
         assert_eq!(
             std::fs::read_to_string(&conf).ok().as_deref(),
             Some("options thermal y=2\n")
@@ -1285,7 +1618,7 @@ mod tests {
         assert_eq!(status(&m, "modprobe"), Some(Status::Holds));
         assert_eq!(status(&m, "services"), Some(Status::Holds));
         let _ = std::fs::remove_file(m.path(HARDWARE_RECORD));
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
     }
 
     #[test]
@@ -1299,7 +1632,10 @@ mod tests {
             t.path(),
             Script::default().fail("mkinitcpio -P", "==> ERROR: no space"),
         );
-        assert!(converge(&m).is_err(), "the update is undone");
+        assert!(
+            converge(&m).map(|c| c.changed).is_err(),
+            "the update is undone"
+        );
         assert!(m.exec.done());
     }
 
@@ -1309,9 +1645,12 @@ mod tests {
         assert!(t.is_some(), "test machine");
         let Some(t) = t else { return };
         let m = machine(t.path(), Script::default());
-        assert_eq!(converge(&m).ok().map(|d| d.len()), Some(1));
+        assert_eq!(
+            converge(&m).map(|c| c.changed).ok().map(|d| d.len()),
+            Some(1)
+        );
         let once = std::fs::read_to_string(t.path().join("boot/limine/limine.conf")).ok();
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
         let twice = std::fs::read_to_string(t.path().join("boot/limine/limine.conf")).ok();
         assert_eq!(once, twice);
     }
@@ -1330,7 +1669,7 @@ mod tests {
             status(&m, "cmdline"),
             Some(Status::Kept("set by the admin: fbcon=map:1".into()))
         );
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
         assert!(!all_entries_have(&m, "fbcon=nodefer"));
     }
 
@@ -1345,11 +1684,13 @@ mod tests {
         assert!(std::os::unix::fs::symlink("/dev/null", &admin).is_ok());
         let m = machine(t.path(), Script::default());
         assert!(matches!(status(&m, "fstrim"), Some(Status::Kept(_))));
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
     }
 
+    /// Audit SY-8: the weekly TRIM timer that cannot be enabled is left as
+    /// it was and written down, and the convergence goes on (ADR 0131).
     #[test]
-    fn a_failing_enable_fails_the_convergence() {
+    fn a_failing_enable_of_the_timer_is_skipped_and_written_down() {
         let full = format!("{CMD} {}", CMDLINE_PARAMS.join(" "));
         let t = setup(&full, &full, false);
         assert!(t.is_some(), "test machine");
@@ -1358,7 +1699,19 @@ mod tests {
             t.path(),
             Script::default().fail("systemctl enable --quiet fstrim.timer", "no"),
         );
-        assert!(converge(&m).is_err());
+        let got = converge(&m);
+        assert!(
+            got.as_ref().is_ok_and(|c| c.changed.is_empty()
+                && c.skipped.len() == 1
+                && c.skipped[0].starts_with("fstrim: ")),
+            "{got:?}"
+        );
+        assert_eq!(crate::pending::read(&m).len(), 1);
+        // It holds once the admin enables it: the record forgets it.
+        enable(t.path());
+        let m = machine(t.path(), Script::default());
+        assert_eq!(converge(&m).ok(), Some(Converged::default()));
+        assert_eq!(crate::pending::read(&m), Vec::new());
     }
 
     #[test]
@@ -1369,7 +1722,7 @@ mod tests {
         let m = machine(t.path(), Script::default());
         let conf = t.path().join("boot/limine/limine.conf");
         let before = std::fs::read_to_string(&conf).ok();
-        assert!(converge(&m).is_ok());
+        assert!(converge(&m).map(|c| c.changed).is_ok());
         assert_ne!(std::fs::read_to_string(&conf).ok(), before);
         assert_eq!(restore_config(&m).ok(), Some(true));
         assert_eq!(std::fs::read_to_string(&conf).ok(), before);
@@ -1385,7 +1738,7 @@ mod tests {
         let m = machine(t.path(), Script::default());
         assert!(matches!(status(&m, "cmdline"), Some(Status::Kept(_))));
         assert!(matches!(status(&m, "fstrim"), Some(Status::Kept(_))));
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
     }
 
     const FINDMNT: &str = "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot";
@@ -1449,20 +1802,24 @@ mod tests {
         assert!(
             matches!(status(&m, "display"), Some(Status::Differs(w)) if w.contains("OpenGL ES 3.0") && w.contains("nomodeset"))
         );
-        assert!(converge(&m).is_ok());
+        assert!(converge(&m).map(|c| c.changed).is_ok());
         assert!(all_entries_have(&m, display::PARAM));
         assert!(m.path(CONFIG_BEFORE).is_file(), "kept for the undo");
         assert_eq!(display::read(&m).map(|r| r.added), Some(true));
         assert!(matches!(status(&m, "display"), Some(Status::Reboot(_))));
         let _ = std::fs::write(m.path("/proc/cmdline"), format!("{full} nomodeset\n"));
         assert_eq!(status(&m, "display"), Some(Status::Holds));
-        assert_eq!(converge(&m).ok(), Some(Vec::new()), "twice changes nothing");
+        assert_eq!(
+            converge(&m).map(|c| c.changed).ok(),
+            Some(Vec::new()),
+            "twice changes nothing"
+        );
 
         // display-retry: the driver again, the word taken out of every entry.
         display_record(&m, display::Want::Driver, true);
         assert!(matches!(status(&m, "display"), Some(Status::Differs(_))));
         let _ = std::fs::remove_file(m.path(CONFIG_BEFORE));
-        assert!(converge(&m).is_ok());
+        assert!(converge(&m).map(|c| c.changed).is_ok());
         let none = crate::limine::read_config(&m)
             .is_ok_and(|c| c.entries.iter().all(|e| !display::has_param(&e.cmdline)));
         assert!(none, "nomodeset taken out");
@@ -1484,7 +1841,7 @@ mod tests {
         assert_eq!(display::read(&m).map(|r| r.added), Some(false));
         display_record(&m, display::Want::Driver, false);
         assert_eq!(status(&m, "display"), Some(Status::Holds));
-        assert!(converge(&m).is_ok());
+        assert!(converge(&m).map(|c| c.changed).is_ok());
         assert!(all_entries_have(&m, display::PARAM));
     }
 
@@ -1499,7 +1856,7 @@ mod tests {
         let m = machine(t.path(), Script::default());
         hardware_record(t.path(), &["nvidia-open", "nvidia-utils"]);
         // The admin's own value of a key is kept, as converge keeps it.
-        assert!(converge(&m).is_ok());
+        assert!(converge(&m).map(|c| c.changed).is_ok());
         assert!(all_entries_have(&m, "nvidia_drm.fbdev=1"));
         assert!(all_entries_have(&m, "nvidia_drm.modeset=0"));
         let restored = tempfile::tempdir().expect("temp dir");
@@ -1549,10 +1906,18 @@ mod tests {
         )
     }
 
-    /// The fallback image built alone, as a side effect: it appears, and
-    /// nothing else in `/boot` changes.
+    /// The check of the image built beside the one in use.
+    fn lsinitcpio_staged(root: &Path) -> String {
+        format!(
+            "lsinitcpio -l {}",
+            root.join("boot").join(FALLBACK_STAGED).display()
+        )
+    }
+
+    /// The fallback image built alone, as a side effect: it appears beside
+    /// the one in use, and nothing else in `/boot` changes.
     fn builds(s: Script, root: &Path) -> Script {
-        let image = root.join("boot").join(FALLBACK_IMAGE);
+        let image = root.join("boot").join(FALLBACK_STAGED);
         s.effect(
             &format!("mkinitcpio {}", FALLBACK_BUILD.join(" ")),
             move || {
@@ -1575,11 +1940,16 @@ mod tests {
                 .out(DF, "Avail\n900000000\n"),
             r,
         )
+        .out(&lsinitcpio_staged(r), BOCHS)
         .out(&lsinitcpio(r), BOCHS)
         .out(&lsinitcpio(r), BOCHS);
         let m = machine(r, script);
-        let done = converge(&m);
+        let done = converge(&m).map(|c| c.changed);
         assert_eq!(done.as_ref().map(Vec::len).ok(), Some(1), "{done:?}");
+        assert!(
+            !r.join("boot").join(FALLBACK_STAGED).exists(),
+            "renamed over"
+        );
         assert_eq!(
             std::fs::read_to_string(m.path(PRESET)).ok().as_deref(),
             Some(FALLBACK_PRESET)
@@ -1633,9 +2003,13 @@ mod tests {
                 .out(DF, "Avail\n900000000\n"),
             r,
         )
+        .out(&lsinitcpio_staged(r), BOCHS)
         .out(&lsinitcpio(r), BOCHS);
         let m = machine(r, script);
-        assert_eq!(converge(&m).as_ref().map(Vec::len).ok(), Some(1));
+        assert_eq!(
+            converge(&m).map(|c| c.changed).as_ref().map(Vec::len).ok(),
+            Some(1)
+        );
         assert!(r.join("boot").join(FALLBACK_IMAGE).is_file());
         // The undo's order (update::undo): the config first, then the
         // kernel files of the pre snapshot's time.
@@ -1657,7 +2031,7 @@ mod tests {
         let Some(t) = t else { return };
         let m = machine(t.path(), Script::default());
         assert!(matches!(status(&m, "fallback"), Some(Status::Kept(w)) if w.contains("admin")));
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
         assert!(!m.path("/boot").join(FALLBACK_IMAGE).exists());
     }
 
@@ -1677,7 +2051,7 @@ mod tests {
                 .out(FINDMNT, "/dev/vda1 vfat rw,relatime")
                 .out(DF, "Avail\n50000000\n"),
         );
-        assert_eq!(converge(&m).ok(), Some(Vec::new()));
+        assert_eq!(converge(&m).map(|c| c.changed).ok(), Some(Vec::new()));
         assert!(m.exec.done());
         let m = machine(t.path(), full());
         assert!(
@@ -1697,17 +2071,129 @@ mod tests {
         let every_gpu = format!(
             "{BOCHS}usr/lib/modules/7.3.6-arch1-1/kernel/drivers/gpu/drm/amd/amdgpu/amdgpu.ko.zst\n"
         );
+        // Room for a whole image beside the one in use comes first.
         let m = machine(
             r,
-            builds(Script::default().out(&lsinitcpio(r), &every_gpu), r).out(&lsinitcpio(r), BOCHS),
+            builds(
+                Script::default()
+                    .out(&lsinitcpio(r), &every_gpu)
+                    .out(FINDMNT, "/dev/vda1 vfat rw,relatime")
+                    .out(DF, "Avail\n900000000\n"),
+                r,
+            )
+            .out(&lsinitcpio_staged(r), BOCHS)
+            .out(&lsinitcpio(r), BOCHS),
         );
-        let done = converge(&m);
+        let done = converge(&m).map(|c| c.changed);
         assert!(
             done.as_ref()
                 .is_ok_and(|d| d.len() == 1 && d.iter().any(|l| l.contains("amdgpu"))),
             "{done:?}"
         );
         assert!(m.exec.done());
+    }
+
+    /// Room on the EFI partition for a new fallback image, as asked.
+    fn room(s: Script) -> Script {
+        s.out(FINDMNT, "/dev/vda1 vfat rw,relatime")
+            .out(DF, "Avail\n900000000\n")
+    }
+
+    /// Audit SY-8: a fallback image that does not build undid every update
+    /// for as long as it failed. Now it is skipped as a no-op (ADR 0131):
+    /// the preset, the config and the image in use are as they were, the
+    /// half-written image is gone, and the fact is written down.
+    #[test]
+    fn a_fallback_image_that_does_not_build_is_skipped_and_leaves_everything_as_it_was() {
+        let t = setup_fallback(&full_cmdline(), None);
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let r = t.path();
+        let conf = r.join("boot/limine/limine.conf");
+        let config_before = std::fs::read(&conf).ok();
+        let preset_before = std::fs::read(r.join(PRESET.trim_start_matches('/'))).ok();
+        let staged = r.join("boot").join(FALLBACK_STAGED);
+        let half = staged.clone();
+        let script = room(Script::default()).effect(
+            &format!("mkinitcpio {}", FALLBACK_BUILD.join(" ")),
+            move || {
+                let _ = std::fs::write(&half, "half an im");
+            },
+            crate::fake::Reply::Fail("==> ERROR: No space left on device".into()),
+        );
+        let m = machine(r, room(script));
+        let got = converge(&m);
+        assert!(
+            got.as_ref().is_ok_and(|c| c.changed.is_empty()
+                && c.skipped.len() == 1
+                && c.skipped[0].starts_with("fallback: ")
+                && c.skipped[0].contains("No space left")),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(std::fs::read(&conf).ok(), config_before);
+        assert_eq!(
+            std::fs::read(r.join(PRESET.trim_start_matches('/'))).ok(),
+            preset_before
+        );
+        assert!(!staged.exists(), "the half-built image is gone");
+        assert!(!r.join("boot").join(FALLBACK_IMAGE).exists());
+        let pending = crate::pending::read(&m);
+        assert_eq!(
+            pending.iter().map(|p| p.fact.as_str()).collect::<Vec<_>>(),
+            ["fallback"]
+        );
+    }
+
+    /// ADR 0131: a skipped fact never leaves an entry that pairs a kernel
+    /// with an initramfs built for another one. The kernel was upgraded and
+    /// its fallback image could not be built again: the fallback entry
+    /// goes off the menu until it can, instead of offering a way in that
+    /// cannot load a module.
+    #[test]
+    fn a_fallback_entry_whose_image_no_longer_fits_the_kernel_goes_off_the_menu() {
+        let t = setup_fallback(&full_cmdline(), Some(FALLBACK_PRESET));
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let r = t.path();
+        assert!(std::fs::write(r.join("boot").join(FALLBACK_IMAGE), "for 7.3.6").is_ok());
+        let m = machine(r, Script::default());
+        let files = crate::limine::KernelFiles::arch_linux(Some("amd-ucode.img"));
+        assert!(
+            crate::limine::write_config(&m, &crate::limine::standard(&files, &full_cmdline()))
+                .is_ok()
+        );
+        // The upgraded kernel, whose release the image does not carry.
+        assert!(
+            std::fs::write(
+                r.join("boot/vmlinuz-linux"),
+                crate::modules::tests::image("7.3.7-arch1-1")
+            )
+            .is_ok()
+        );
+        let script = room(Script::default().out(&lsinitcpio(r), BOCHS))
+            .fail(
+                &format!("mkinitcpio {}", FALLBACK_BUILD.join(" ")),
+                "==> ERROR: module not found",
+            )
+            .out(&lsinitcpio(r), BOCHS);
+        let m = machine(r, room(script.out(&lsinitcpio(r), BOCHS)));
+        let got = converge(&m);
+        assert!(
+            got.as_ref().is_ok_and(|c| c.skipped.len() == 1
+                && c.skipped[0].contains("off the menu")
+                && c.skipped[0].contains("kernel 7.3.6-arch1-1, not of 7.3.7-arch1-1")),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        let config = crate::limine::read_config(&m).expect("reads");
+        assert!(config.entry(crate::limine::ENTRY_FALLBACK).is_none());
+        assert!(config.entry(crate::limine::ENTRY_CURRENT).is_some());
+        // The undo still has the config from before, entry and all.
+        assert!(
+            std::fs::read_to_string(m.path(CONFIG_BEFORE))
+                .is_ok_and(|c| c.contains(crate::limine::ENTRY_FALLBACK))
+        );
     }
 
     #[test]
@@ -1724,9 +2210,10 @@ mod tests {
                 .out(DF, "Avail\n900000000\n"),
             r,
         )
+        .out(&lsinitcpio_staged(r), BOCHS)
         .out(&lsinitcpio(r), BOCHS);
         let m = machine(r, script);
-        let done = converge(&m);
+        let done = converge(&m).map(|c| c.changed);
         assert_eq!(done.as_ref().map(Vec::len).ok(), Some(2), "{done:?}");
         assert_eq!(std::fs::read_to_string(m.path(CONFIG_BEFORE)).ok(), before);
         assert_eq!(restore_config(&m).ok(), Some(true));

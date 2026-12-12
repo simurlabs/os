@@ -20,6 +20,10 @@ post_install() {
     # needs waits for simurvan-hardware-later; nothing when nothing is new.
     systemctl enable --quiet simurvan-hardware-check.service 2>/dev/null ||
         echo "simurvan: enable simurvan-hardware-check.service by hand"
+    # The state facts an update skipped, tried again at boot (ADR 0131);
+    # nothing while none is written down.
+    systemctl enable --quiet simurvan-state-retry.service 2>/dev/null ||
+        echo "simurvan: enable simurvan-state-retry.service by hand"
     if [ -d /sys/class/drm ]; then
         simurvan machine detect >/dev/null 2>&1 ||
             echo "simurvan: \`simurvan machine detect\` failed; it runs again at boot"
@@ -59,5 +63,5 @@ post_upgrade() {
 }
 
 pre_remove() {
-    systemctl disable --quiet simurvan-update-recover.service simurvan-boot-check.service simurvan-console-font.service simurvan-machine.service simurvan-hardware-check.service 2>/dev/null || true
+    systemctl disable --quiet simurvan-update-recover.service simurvan-boot-check.service simurvan-console-font.service simurvan-machine.service simurvan-hardware-check.service simurvan-state-retry.service 2>/dev/null || true
 }
