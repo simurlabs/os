@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016  # literal $ in the stand-ins
 # Audit UI-3: the lock never depends on hypridle being up.
 # system/usr/share/simurvan/bin/lock with stand-ins for hyprlock, pidof,
-# setsid, loginctl, systemctl and notify-send: Lock starts hyprlock itself
+# pgrep, setsid, loginctl, systemctl and notify-send: Lock starts hyprlock itself
 # (never only `loginctl lock-session`, which with no hypridle listening
 # succeeds and locks nothing); Sleep suspends only once the lock screen is
 # up, and when it cannot come up stays awake and says so. Then the wiring:
@@ -29,19 +29,35 @@ bin=$work/bin
 mkdir -p "$bin"
 export WORK=$work
 # Every stand-in logs its call in calls; hyprlock "runs" while the file
-# hyprlock-up exists (HYPRLOCK_STARTS=no: it never comes up).
+# hyprlock-up exists, holding the uid it runs as (HYPRLOCK_STARTS=no: it
+# never comes up). pidof sees every account's processes, pgrep -u only
+# that uid's, as on a real machine.
 for c in loginctl systemctl notify-send; do
     printf '#!/usr/bin/env bash\necho "%s $*" >>"$WORK/calls"\n' "$c" >"$bin/$c"
 done
 cat >"$bin/hyprlock" <<'S'
 #!/usr/bin/env bash
 echo "hyprlock $*" >>"$WORK/calls"
-[[ ${HYPRLOCK_STARTS:-yes} == yes ]] && : >"$WORK/hyprlock-up"
+[[ ${HYPRLOCK_STARTS:-yes} == yes ]] && id -u >"$WORK/hyprlock-up"
 exit 0
 S
 cat >"$bin/pidof" <<'S'
 #!/usr/bin/env bash
 [[ $1 == hyprlock && -e $WORK/hyprlock-up ]]
+S
+cat >"$bin/pgrep" <<'S'
+#!/usr/bin/env bash
+uid='' exact=false name=''
+while (($#)); do
+    case $1 in
+        -u) uid=$2; shift ;;
+        -x) exact=true ;;
+        *) name=$1 ;;
+    esac
+    shift
+done
+[[ $exact == true && $name == hyprlock && -n $uid && -e $WORK/hyprlock-up ]] &&
+    [[ $(cat -- "$WORK/hyprlock-up") == "$uid" ]]
 S
 cat >"$bin/setsid" <<'S'
 #!/usr/bin/env bash
@@ -56,7 +72,8 @@ chmod +x "$bin"/*
 # its calls in $calls (one per line).
 run_lock() {
     rm -f -- "$work/calls" "$work/hyprlock-up"
-    [[ ${UP_BEFORE:-} == yes ]] && : >"$work/hyprlock-up"
+    [[ ${UP_BEFORE:-} == yes ]] && id -u >"$work/hyprlock-up"
+    [[ ${OTHER_UP:-} == yes ]] && echo 4242 >"$work/hyprlock-up"
     PATH=$bin:$PATH SIMURVAN_LOCK_WAIT_TENTHS=5 SIMURVAN_LOCK_SETTLE=0 bash "$LOCK" "$@" >/dev/null 2>"$work/err"
     rc=$?
     wait
@@ -86,6 +103,14 @@ UP_BEFORE=yes run_lock
 check "an existing lock screen is not started twice" test "$(grep -c '^hyprlock' <<<"$calls")" -eq 0
 check "... and lock still exits 0" test "$rc" -eq 0
 
+# Another person's lock screen (a second session on this machine) is not
+# this desktop's: lock still starts this person's own.
+OTHER_UP=yes run_lock
+check "another account's lock screen does not count as this desktop locked" has "setsid -f -- hyprlock"
+check "... and lock exits 0 once its own is up" test "$rc" -eq 0
+OTHER_UP=yes run_lock --suspend
+check "... nor lets Sleep suspend before its own is up" order "hyprlock " "systemctl suspend"
+
 # Sleep: locked first, then suspended.
 run_lock --suspend
 check "sleep locks first" order "hyprlock " "systemctl suspend"
@@ -104,7 +129,7 @@ check "... exits 1" test "$rc" -eq 1
 # No hyprlock installed: logind's lock (hypridle's lock_cmd) is the way left.
 nohl=$work/nohl
 mkdir -p "$nohl"
-cp -- "$bin"/{loginctl,systemctl,notify-send,pidof,setsid} "$nohl/"
+cp -- "$bin"/{loginctl,systemctl,notify-send,pidof,pgrep,setsid} "$nohl/"
 rm -f -- "$work/calls" "$work/hyprlock-up"
 PATH=$nohl:/usr/bin:/bin SIMURVAN_HYPRLOCK=no-such-hyprlock SIMURVAN_LOCK_WAIT_TENTHS=2 SIMURVAN_LOCK_SETTLE=0 \
     bash "$LOCK" --suspend >/dev/null 2>&1

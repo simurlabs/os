@@ -31,7 +31,10 @@ case ${1:-} in
         ;;
 esac
 
-running() { pidof hyprlock >/dev/null; }
+# This person's own lock screen only: pidof sees every account's
+# processes, so another person's hyprlock (a second session on this
+# machine) counted as this desktop locked, and nothing was started.
+running() { pgrep -u "$(id -u)" -x hyprlock >/dev/null; }
 
 if ! running; then
     if command -v -- "$HYPRLOCK" >/dev/null; then

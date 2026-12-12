@@ -45,3 +45,15 @@ ok: no cursor behind the cover; back when it closes or after 10 s; once a sessio
 ok: hypridle's unit, then the shell; the helpers when the cover closes or after its limit, once; at once otherwise
 ok: Alt+Shift only with two layouts or more; an older two-layout keyboard.lua keeps it; no file is us alone
 ok: a screen with the user's own rule is left alone; the others keep their mode and place
+
+=== Review follow-up (2026-12-13): another account's lock screen counted as this desktop locked
+Root cause: system/usr/share/simurvan/bin/lock:34 `running() { pidof hyprlock >/dev/null; }`: pidof lists every account's processes (/proc is not mounted hidepid on Simurvan), so with a second person's session on the machine and their hyprlock up, `lock` started nothing and exited 0, and `lock --suspend` suspended an open desktop.
+Fix: `pgrep -u "$(id -u)" -x hyprlock` (the same form bin/shell-watch uses). tests/lock_test.sh's stand-ins now model both: pidof sees every account's hyprlock, pgrep -u only that uid's; new case OTHER_UP=yes (a hyprlock of uid 4242 runs).
+
+=== BEFORE: bash tests/lock_test.sh with bin/lock at 770c7ab, exit 1
+FAIL another account's lock screen does not count as this desktop locked
+FAIL ... nor lets Sleep suspend before its own is up
+31 passed, 2 failed
+
+=== AFTER: bash tests/lock_test.sh, exit 0
+33 passed, 0 failed

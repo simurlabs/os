@@ -24,7 +24,8 @@ person believed it locked.
 
 1. **Lock starts hyprlock itself.** `/usr/share/simurvan/bin/lock` starts
    hyprlock in its own session (`setsid -f`, so it outlives the shell that
-   ran it) unless one already runs, and waits up to 3 s for it. Only
+   ran it) unless this person's own already runs (`pgrep -u` their uid;
+   another account's hyprlock on the same machine does not count), and waits up to 3 s for it. Only
    without hyprlock installed does it ask logind (`loginctl lock-session`).
    `MOD+CTRL+L` and the panel's Lock run it.
 2. **Sleep locks first.** The panel's Sleep runs `lock --suspend`: it
