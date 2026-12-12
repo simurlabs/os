@@ -1,0 +1,77 @@
+Audit SH-4: the live medium search could write to the machine's own disks (plain mount -r replays an ext4 journal / btrfs log tree / XFS log).
+Root cause (01c42c5): iso/profile/airootfs/etc/initcpio/hooks/simurvan-medium looked into every partition (fixed disks from the first pass) with a plain 'mount -r'; read-only mount still replays the journal (kernel Documentation/admin-guide/ext4.rst 'noload', btrfs(5) 'rescue=nologreplay', xfs(5) 'norecovery'); no blockdev --setro first.
+Fix: removable first, fixed disks only from pass passes-passes/3 (16 of 23 by default); blockdev --setro (checked) before every mount; ext3/ext4 ro,noload, btrfs ro,rescue=nologreplay, xfs/f2fs ro,norecovery, rest ro; made writable again after unless it holds the medium. ADR 0092 (Proposed).
+
+Comparison (read, not copied): archiso mkinitcpio-archiso b206f34 hooks/archiso _search_for_archisodevice: UUID via resolve_device, then removable then fixed partitions, each 'mount -o x-initrd.mount -r' (same journal replay, no setro).
+omarchy-iso 8942f19: uses archiso's hooks for the medium; its own Qualcomm early start mounts only the UUID device, never other partitions.
+
+=== BEFORE: sudo bash tests/adr_0092_test.sh with the hook, install hook, build.sh, ci.yml and docs of main 01c42c5 (aarch64 sandbox, kernel without btrfs/xfs)
+sudo: unable to resolve host (none): Name or service not known
+FAIL the changelog has it under Unreleased
+FAIL [dash] the machine's own disks only from pass 16, the last third
+FAIL [dash] never before
+FAIL [dash] the log says from which pass
+FAIL [dash] no plain mount -r
+FAIL [dash] ext4 is mounted ro,noload, its device read-only
+FAIL [dash] ext3 too
+FAIL [dash] btrfs ro,rescue=nologreplay
+FAIL [dash] xfs ro,norecovery
+FAIL [dash] f2fs ro,norecovery
+FAIL [dash] ntfs, vfat and exfat ro
+FAIL [dash] a partition that cannot be made read-only is never mounted
+FAIL [dash] made read-only before, writable after, each time
+FAIL [dash] the ISO file on a stick is found on the first pass
+FAIL [dash] without a look at the machine's own disks
+FAIL [dash] attached read-only
+FAIL [dash] its partition stays read-only
+FAIL [dash] and mounted
+FAIL [dash] a copy on an internal ext4 is found at pass 16
+FAIL [dash] it is mounted ro,noload to be looked into
+FAIL [dash] and is left read-only for archiso
+FAIL [dash] with medium_wait=0 the one pass looks at every disk
+FAIL [busybox ash] the machine's own disks only from pass 16, the last third
+FAIL [busybox ash] never before
+FAIL [busybox ash] the log says from which pass
+FAIL [busybox ash] no plain mount -r
+FAIL [busybox ash] ext4 is mounted ro,noload, its device read-only
+FAIL [busybox ash] ext3 too
+FAIL [busybox ash] btrfs ro,rescue=nologreplay
+FAIL [busybox ash] xfs ro,norecovery
+FAIL [busybox ash] f2fs ro,norecovery
+FAIL [busybox ash] ntfs, vfat and exfat ro
+FAIL [busybox ash] a partition that cannot be made read-only is never mounted
+FAIL [busybox ash] made read-only before, writable after, each time
+FAIL [busybox ash] the ISO file on a stick is found on the first pass
+FAIL [busybox ash] without a look at the machine's own disks
+FAIL [busybox ash] attached read-only
+FAIL [busybox ash] its partition stays read-only
+FAIL [busybox ash] and mounted
+FAIL [busybox ash] a copy on an internal ext4 is found at pass 16
+FAIL [busybox ash] it is mounted ro,noload to be looked into
+FAIL [busybox ash] and is left read-only for archiso
+FAIL [busybox ash] with medium_wait=0 the one pass looks at every disk
+NOTE ext4: a plain mount -r changed it (c150f83ba1ab0ef435affd375f0848d807d1005a4f39533ded79b5eb10624252 -> af27cbc959e7c6a6c7a80fee68eb58eb2db408e5f1cba451a69704db8afcfbc3)
+FAIL ext4 [dash]: the search's mount reads its files
+FAIL ext4 [dash]: the device is writable again after
+NOTE ext4 [dash]: sha256 c150f83ba1ab0ef435affd375f0848d807d1005a4f39533ded79b5eb10624252 before and c150f83ba1ab0ef435affd375f0848d807d1005a4f39533ded79b5eb10624252 after the search mounted it
+FAIL ext4 [busybox]: the search's mount reads its files
+FAIL ext4 [busybox]: the device is writable again after
+NOTE ext4 [busybox]: sha256 c150f83ba1ab0ef435affd375f0848d807d1005a4f39533ded79b5eb10624252 before and c150f83ba1ab0ef435affd375f0848d807d1005a4f39533ded79b5eb10624252 after the search mounted it
+SKIP btrfs: this kernel has no btrfs
+SKIP xfs: this kernel has no xfs
+FAIL the hook mounts nothing with a plain mount -r
+FAIL CI runs this test as root
+36 passed, 49 failed, 2 skipped
+
+=== AFTER: sudo bash tests/adr_0092_test.sh on fix/high-disk-safety (2026-12-11T16:41:07Z)
+sudo: unable to resolve host (none): Name or service not known
+NOTE ext4: a plain mount -r changed it (0e8a2c45b662558e79563d8d03de50a9582dd468e560d40ac035745892a16189 -> 249c019c7ac4720d91877dc64207b07ca9d00ae5a333f5067fd01bf5fe8a4699)
+NOTE ext4 [dash]: late.txt: not seen (left in the journal)
+NOTE ext4 [dash]: sha256 0e8a2c45b662558e79563d8d03de50a9582dd468e560d40ac035745892a16189 before and 0e8a2c45b662558e79563d8d03de50a9582dd468e560d40ac035745892a16189 after the search mounted it
+NOTE ext4 [busybox]: late.txt: not seen (left in the journal)
+NOTE ext4 [busybox]: sha256 0e8a2c45b662558e79563d8d03de50a9582dd468e560d40ac035745892a16189 before and 0e8a2c45b662558e79563d8d03de50a9582dd468e560d40ac035745892a16189 after the search mounted it
+SKIP btrfs: this kernel has no btrfs
+SKIP xfs: this kernel has no xfs
+85 passed, 0 failed, 2 skipped
+
+Not verified here: btrfs and XFS loop cases (this sandbox kernel has neither; CI's ubuntu runner runs them, xfsprogs installed). No real-hardware testing.

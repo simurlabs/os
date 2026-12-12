@@ -30,6 +30,8 @@ build() {
     add_binary blkid
     add_binary lsblk
     add_binary mountpoint
+    # The search makes each partition read-only before it looks (ADR 0092).
+    add_binary blockdev
     add_binary readlink
     # Not in mkinitcpio's busybox (run 46669241843: "date: not found",
     # "tr: not found"); the hook uses find for step 3.

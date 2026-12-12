@@ -1,0 +1,56 @@
+Audit IC-1: the installer erased whatever disk had the confirmed disk's name (a USB disk swapped after the summary, or before Run again).
+
+Root cause (main 01c42c5):
+- crates/simurvan-installer/src/tui.rs:1043 confirm() made the plan from self.disks, the list read when the installer started, so ADR 0069 decision 4's re-check compared the summary with itself.
+- crates/simurvan-install-core/src/steps.rs:2010 install_steps() began step 1 (wipefs/sgdisk on plan.disk.path) without reading the disk at that path again; Run again repeats the same plan however much later.
+- crates/simurvan-install-core/src/steps.rs:2321 step 7 writes the block image as raw bytes to the root partition (ADR 0088) with no check either.
+Fix: disks::still_there (by-id link must still lead to the path; lsblk SIZE,MODEL,SERIAL,WWN,ID-LINK at the path must match) before step 1 and before step 7's block write; TUI confirm re-reads the disks (App::disks_now), refuses another disk under the path, and makes the plan from the disks now.
+Limit: two disks of the same model and size reporting neither serial nor WWN nor by-id link cannot be told apart.
+
+Comparison (read, not copied): omarchy-iso 8942f19 orchestrator (archinstall_adapter.py, free_space.py, disk_udev.py) partitions the disk by the /dev path chosen on its disk screen and flocks/settles it; a search of the orchestrator for serial, WWN or /dev/disk/by-id finds nothing, so no identity re-check before partitioning there either. Upstream reference: lsblk(8) SERIAL/WWN/ID-LINK columns; udev persistent names under /dev/disk/by-id (kernel names like /dev/sdX follow discovery order and are not stable across hotplug).
+
+=== Mutation proof: each check removed alone, cargo test (aarch64 sandbox, 2026-12-11)
+=== M1: still_there before step 1 removed
+test steps::install_tests::a_disk_that_cannot_be_read_again_is_refused ... FAILED
+test steps::install_tests::a_missing_serial_is_compared_as_missing ... FAILED
+test steps::install_tests::another_disk_under_the_confirmed_path_is_refused_and_nothing_is_written ... FAILED
+test steps::install_tests::run_again_reads_the_disk_again_and_refuses_a_swapped_one ... FAILED
+test steps::install_tests::the_confirmed_disk_is_read_again_before_it_is_erased_and_the_same_disk_passes ... FAILED
+thread 'steps::install_tests::a_disk_that_cannot_be_read_again_is_refused' (268857) panicked at crates/simurvan-install-core/src/steps.rs:7576:13:
+thread 'steps::install_tests::a_missing_serial_is_compared_as_missing' (268858) panicked at crates/simurvan-install-core/src/steps.rs:7532:9:
+thread 'steps::install_tests::another_disk_under_the_confirmed_path_is_refused_and_nothing_is_written' (268862) panicked at crates/simurvan-install-core/src/steps.rs:7492:9:
+thread 'steps::install_tests::run_again_reads_the_disk_again_and_refuses_a_swapped_one' (268865) panicked at crates/simurvan-install-core/src/steps.rs:7621:9:
+thread 'steps::install_tests::the_confirmed_disk_is_read_again_before_it_is_erased_and_the_same_disk_passes' (268866) panicked at crates/simurvan-install-core/src/steps.rs:7462:9:
+test result: FAILED. 0 passed; 5 failed; 0 ignored; 0 measured; 326 filtered out; finished in 0.19s
+=== M2: still_there before the step 7 block image removed
+test steps::install_tests::the_block_image_is_never_written_to_a_disk_swapped_in_after_step_1 ... FAILED
+thread 'steps::install_tests::the_block_image_is_never_written_to_a_disk_swapped_in_after_step_1' (279526) panicked at crates/simurvan-install-core/src/steps.rs:4928:13:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 330 filtered out; finished in 0.18s
+=== M3: the TUI confirm's not_the_same removed
+test tui::tests::the_same_disk_read_again_confirms_and_a_changed_one_does_not ... ok
+test tui::tests::another_disk_under_the_path_shown_starts_nothing ... FAILED
+thread 'tui::tests::another_disk_under_the_path_shown_starts_nothing' (286407) panicked at crates/simurvan-installer/src/tui.rs:2745:9:
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 86 filtered out; finished in 0.01s
+=== M4: the TUI confirm makes the plan from the disks read at start (self.disks), not the disks read again
+test tui::tests::another_disk_under_the_path_shown_starts_nothing ... ok
+test tui::tests::the_same_disk_read_again_confirms_and_a_changed_one_does_not ... FAILED
+thread 'tui::tests::the_same_disk_read_again_confirms_and_a_changed_one_does_not' (350732) panicked at crates/simurvan-installer/src/tui.rs:2807:9:
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 86 filtered out; finished in 0.01s
+
+=== AFTER: all IC-1 tests with the fix
+=== AFTER (fix as committed)
+test disks::tests::a_disk_whose_by_id_link_now_leads_elsewhere_is_not_there ... ok
+test disks::tests::a_by_id_link_is_followed_by_name ... ok
+test disks::tests::another_serial_wwn_or_link_under_the_same_path_is_another_disk ... ok
+test disks::tests::the_same_disk_under_its_by_id_link_and_path_is_still_there ... ok
+test steps::install_tests::a_disk_that_cannot_be_read_again_is_refused ... ok
+test steps::install_tests::another_disk_under_the_confirmed_path_is_refused_and_nothing_is_written ... ok
+test steps::install_tests::a_missing_serial_is_compared_as_missing ... ok
+test steps::install_tests::run_again_reads_the_disk_again_and_refuses_a_swapped_one ... ok
+test steps::install_tests::the_confirmed_disk_is_read_again_before_it_is_erased_and_the_same_disk_passes ... ok
+test steps::install_tests::the_block_image_is_never_written_to_a_disk_swapped_in_after_step_1 ... ok
+test tui::tests::the_same_disk_read_again_confirms_and_a_changed_one_does_not ... ok
+test tui::tests::another_disk_under_the_path_shown_starts_nothing ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 86 filtered out; finished in 0.01s
+
+Full crates (cargo test -p simurvan-install-core -p simurvan-installer): install-core 331 passed 0 failed; installer 86 passed, 2 failed: tui::simurgh::tests::a_stopped_install_folds_cools_and_lies_still and every_frame_of_the_flap_keeps_to_its_room_and_its_time, wall-clock frame budgets (<60 ms) in simurgh.rs, a file this change does not touch, failing under sandbox load average ~9 on 2 CPUs (re-checked in the full-suite run).
