@@ -92,10 +92,17 @@ fn cp<E: Exec>(m: &Machine<E>, from: &Path, to: &Path, no_clobber: bool) -> Resu
 /// Before a transaction that upgrades or removes a kernel: copy the modules
 /// of every installed kernel aside. Returns the versions copied.
 ///
+/// Copies already in [`KEEP`] are what a [`restore`] that failed left, and
+/// may be the only copy of a removed kernel's modules, the ones a slot's
+/// kernel needs: they are put back first, as [`restore`] would have, and
+/// only then is [`KEEP`] used again (audit SY-12).
+///
 /// # Errors
 ///
 /// Fails when a copy fails; pacman then stops before it changes anything
-/// (the hook has `AbortOnFail`), with the partial copy removed.
+/// (the hook has `AbortOnFail`), with the partial copy removed. Fails too,
+/// before copying anything, when a copy left by an earlier transaction
+/// cannot be put back; it stays in [`KEEP`].
 pub fn save<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
     let keep = m.path(KEEP);
     // Only Limine's slots start a kernel whose package is gone, and only
@@ -104,7 +111,12 @@ pub fn save<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
         return Ok(Vec::new());
     }
     if keep.exists() {
-        std::fs::remove_dir_all(&keep).map_err(io_err(&keep))?;
+        put_back(m).map_err(|e| {
+            Error::Invalid(format!(
+                "{} holds modules an earlier kernel transaction saved and could not put back ({e}); they may be the only copy a kernel Limine can still start needs, so nothing was changed. Free space or fix the cause, then run the transaction again",
+                keep.display()
+            ))
+        })?;
     }
     let mut saved = Vec::new();
     for (ver, dir) in version_dirs(&m.path(MODULES)) {
@@ -129,11 +141,28 @@ pub fn save<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
 ///
 /// # Errors
 ///
-/// Fails when a copy cannot be put back; the copies stay in [`KEEP`].
+/// Fails when a copy cannot be put back; the copies stay in [`KEEP`], and
+/// the next [`save`] puts them back before anything else.
 pub fn restore<E: Exec>(m: &Machine<E>) -> Result<Kept, Error> {
+    let restored = put_back(m)?;
+    Ok(Kept {
+        restored,
+        pruned: prune(m)?,
+    })
+}
+
+/// Empty [`KEEP`]: each copy of a kernel whose package is gone goes back
+/// to its directory as a kept copy ([`KEPT_MARK`]), each copy of a kernel
+/// still installed is dropped. Returns the versions put back.
+///
+/// # Errors
+///
+/// Fails when a copy cannot be put back; it and those after it stay in
+/// [`KEEP`].
+fn put_back<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
     let modules = m.path(MODULES);
     let keep = m.path(KEEP);
-    let mut out = Kept::default();
+    let mut restored = Vec::new();
     for (ver, saved) in version_dirs(&keep) {
         let dir = modules.join(&ver);
         if owned(&dir) {
@@ -160,13 +189,12 @@ pub fn restore<E: Exec>(m: &Machine<E>) -> Result<Kept, Error> {
             &dir.join(KEPT_MARK),
             b"The modules of a kernel whose package was upgraded or removed, kept by\nsimurvan for the boot entry that can still start it (ADR 0021).\n",
         )?;
-        out.restored.push(ver);
+        restored.push(ver);
     }
     if keep.exists() {
         std::fs::remove_dir_all(&keep).map_err(io_err(&keep))?;
     }
-    out.pruned = prune(m)?;
-    Ok(out)
+    Ok(restored)
 }
 
 /// Before a transaction: move aside every kept directory whose release a
@@ -586,6 +614,39 @@ pub(crate) mod tests {
         assert!(!r.join("usr/lib/modules/.simurvan-keep").exists());
         assert!(!is_kept(&m, "7.3.6-arch1-2"));
         assert!(r.join("usr/lib/modules/7.3.6-arch1-2/pkgbase").is_file());
+    }
+
+    #[test]
+    fn a_copy_a_failed_restore_left_is_put_back_before_the_next_save() {
+        // audit SY-12: a restore that failed leaves its copies in KEEP, the
+        // only copy of a removed kernel's modules (the slot's kernel needs
+        // them). The next transaction's save cleared KEEP first and lost
+        // them; it puts them back first now.
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        // The kernel installed now, and the one a failed restore left in
+        // KEEP: its package is gone, its directory with it.
+        kernel_dir(r, "7.3.6-arch1-2");
+        esp(r, "7.3.6-arch1-2", "7.3.5-arch1-1");
+        let left = r.join("usr/lib/modules/.simurvan-keep/7.3.5-arch1-1");
+        put(&left.join("pkgbase"), b"linux\n");
+        put(&left.join("kernel/net/dummy.ko.zst"), b"7.3.5-arch1-1");
+        let m = machine(
+            r,
+            effect_script(vec![cp_effect(
+                r,
+                "usr/lib/modules/7.3.6-arch1-2",
+                "usr/lib/modules/.simurvan-keep/7.3.6-arch1-2",
+                false,
+            )]),
+        );
+        let saved = save(&m);
+        assert_eq!(saved.ok(), Some(vec!["7.3.6-arch1-2".to_owned()]));
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        let back = r.join("usr/lib/modules/7.3.5-arch1-1");
+        assert!(back.join("kernel/net/dummy.ko.zst").is_file(), "lost");
+        assert!(is_kept(&m, "7.3.5-arch1-1") && !back.join("pkgbase").exists());
+        assert!(!left.exists());
     }
 
     #[test]
