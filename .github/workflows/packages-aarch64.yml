@@ -37,8 +37,12 @@ permissions:
 # false): no job here pushes with git, and the tests, builds and what
 # they download cannot use it (audit SH-7).
 
+# Main's publishes (after CI, or by hand on main) wait in one group; any
+# other run, a pull request's or one started on a branch (packaging/
+# dispatch-checks.sh), has its ref's own, so it never takes the place of a
+# publish waiting there.
 concurrency:
-  group: packages-aarch64-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  group: packages-aarch64-${{ github.ref == 'refs/heads/main' && 'publish' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

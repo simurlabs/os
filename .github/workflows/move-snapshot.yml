@@ -22,6 +22,7 @@ on:
 permissions:
   contents: write        # push the snapshot/ branch
   pull-requests: write   # open its draft pull request
+  actions: write         # start its checks (workflow_dispatch, audit SH-13)
 
 # The checkout keeps its token in .git/config: the last step pushes the
 # branch with git. Only a job that pushes keeps one (audit SH-7).
@@ -36,7 +37,7 @@ jobs:
     timeout-minutes: 45
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
-      - run: pacman -Syu --noconfirm --needed git curl jq gnupg pacman-contrib libarchive kmod zstd python
+      - run: pacman -Syu --noconfirm --needed git curl jq gnupg pacman-contrib libarchive kmod zstd python python-yaml
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # The dispatch input reaches the script as a quoted argument, never as
       # shell text (audit SH-14); move-snapshot.sh checks it is a day.
@@ -57,6 +58,7 @@ jobs:
       - name: Write the aarch64 lock for the day
         run: bash packaging/aarch64-snapshot.sh lock /tmp/a64 | tee -a move.txt
       - name: Push the branch and open the draft pull request
+        id: push
         env:
           GH_TOKEN: ${{ github.token }}
           DAY: ${{ steps.day.outputs.day }}
@@ -74,6 +76,7 @@ jobs:
           git -c user.name="simurvan snapshot" -c user.email="noreply@github.com" \
             commit -m "snapshot: move to $day (ADR 0012)" -m "$(cat move.txt)"
           git push origin "$b"
+          echo "branch=$b" >>"$GITHUB_OUTPUT"
           code=$(curl -sS -o pr.json -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls" \
             -d "$(jq -n --arg h "$b" --arg t "snapshot: move to $day" --arg b "$(cat move.txt)" \
@@ -83,3 +86,14 @@ jobs:
             403) echo "::warning::branch $b is ready; open its pull request by hand (Actions may not open pull requests in this repository)" ;;
             *) echo "::error::could not open the pull request (HTTP $code): $(cat pr.json)"; exit 1 ;;
           esac
+      # A branch pushed and a pull request opened with this job's token
+      # start no workflow (GitHub's rule against recursion); a
+      # workflow_dispatch does. Every check a pull request of this branch
+      # would get, on its head commit, whatever became of the pull request
+      # (audit SH-13).
+      - name: Start the pull request's checks
+        if: ${{ !cancelled() && steps.push.outputs.branch != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.push.outputs.branch }}
+        run: bash packaging/dispatch-checks.sh "$BRANCH"

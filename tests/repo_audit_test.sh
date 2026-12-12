@@ -518,14 +518,14 @@ PY
 # this repository or rewrite its releases. Write is granted per job, to
 # exactly the jobs that write, each with why: ISO's publish job on a v*
 # tag (it builds nothing), Move snapshot's move and Promote's cut (their
-# branches and draft pull requests). Every other job reads at most (audit
-# SH-7).
+# branches, draft pull requests and the checks they start, audit SH-13).
+# Every other job reads at most (audit SH-7).
 check "only the jobs that publish hold a write token; ISO's build reads, its publish job writes on a tag (audit SH-7)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
 import sys, yaml
 WRITERS = {
     ("iso.yml", "publish"): {"contents"},
-    ("move-snapshot.yml", "move"): {"contents", "pull-requests"},
-    ("promote.yml", "cut"): {"contents", "pull-requests"},
+    ("move-snapshot.yml", "move"): {"contents", "pull-requests", "actions"},
+    ("promote.yml", "cut"): {"contents", "pull-requests", "actions"},
 }
 def scopes(p):
     if p is None:

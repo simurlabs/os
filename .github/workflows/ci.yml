@@ -154,6 +154,10 @@ jobs:
       # What the keyring package records of its key's expiry for simurvan
       # doctor: seconds or `never`, never an empty file (audit RC-8).
       - run: bash tests/keyring_expires_test.sh
+      # The snapshot and promote pull requests get their checks started by
+      # hand on their branch, the ones a pull request of theirs would get
+      # (packaging/dispatch-checks.sh, audit SH-13).
+      - run: bash tests/dispatch_checks_test.sh
       # Simurvan's hardware kernels (ADR 0068 decision 4), short of the
       # build (hours, the Packages workflow's): pins, sums, the bump, the
       # plan, the check of what a build made, against stand-ins.
