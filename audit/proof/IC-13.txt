@@ -1,0 +1,43 @@
+Audit IC-13: merge_cmdline was all-or-nothing, and kernel keys read at every occurrence counted as conflicts.
+Root cause: crates/simurvan-install-core/src/hardware_install.rs:713-732 (main 1d7ad4b) returned Err on any conflict, and steps.rs:3098-3106 then wrote the installer's own line (own_line): an unrelated conflict cost e.g. nvidia_drm.modeset=1. The key match (key(w) == key(a)) refused modprobe.blacklist=b after modprobe.blacklist=a, as did Table::problems (hardware_plan.rs:356-367) for two rows.
+Fix: merge_cmdline returns MergedCmdline { line, refused }: every argument that fits is added, each conflicting one is left out and named (a note and the record's fallback list say it). simurvan_system::hardware_rows::REPEATABLE_KERNEL_ARGS (modprobe.blacklist: kmod reads every occurrence, modprobe.d(5); console: one console per occurrence, Documentation/admin-guide/serial-console.rst) take each value, in the merge and in the table check.
+
+=== BEFORE (main 1d7ad4b + the new tests, written against the old Result API)
+test hardware_install::tests::a_key_read_at_every_occurrence_takes_each_value ... FAILED
+test hardware_install::tests::one_conflicting_kernel_argument_leaves_out_only_itself ... FAILED
+thread 'hardware_install::tests::a_key_read_at_every_occurrence_takes_each_value' (116612) panicked at crates/simurvan-install-core/src/hardware_install.rs:1708:9:
+  left: Err("modprobe.blacklist is modprobe.blacklist=pcspkr already, not modprobe.blacklist=nouveau; console is console=tty0 already, not console=ttyS0,115200")
+ right: Ok("quiet modprobe.blacklist=pcspkr modprobe.blacklist=nouveau console=tty0 console=ttyS0,115200")
+thread 'hardware_install::tests::one_conflicting_kernel_argument_leaves_out_only_itself' (116614) panicked at crates/simurvan-install-core/src/hardware_install.rs:1695:9:
+nvidia_drm.modeset=1 lost: Err("loglevel is loglevel=3 already, not loglevel=7")
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 355 filtered out; finished in 0.01s
+
+=== AFTER
+test hardware_install::tests::a_failed_cache_or_download_leaves_the_rows_for_the_first_boot_and_a_refusal_does_not ... ok
+test hardware_install::tests::a_key_read_at_every_occurrence_takes_each_value ... ok
+test hardware_install::tests::a_failed_cache_install_demotes_only_the_rows_that_needed_it ... ok
+test hardware_install::tests::a_nonfree_row_is_checked_by_the_nonfree_check_only_with_its_own_packages ... ok
+test hardware_install::tests::a_nonfree_package_missing_after_the_transaction_demotes_its_row ... ok
+test hardware_install::tests::a_package_missing_after_the_transaction_demotes_its_row ... ok
+test hardware_install::tests::a_qemu_virtio_machine_gets_nothing_beyond_the_base_set ... ok
+test hardware_install::tests::a_row_pacman_refuses_waits_and_the_others_go_on ... ok
+test hardware_install::tests::a_simurvan_row_is_never_offered_to_pacman_nor_the_image ... ok
+test hardware_install::tests::a_wl_that_did_not_build_in_the_install_leaves_its_row_waiting_with_why ... ok
+test hardware_install::tests::broadcom_wl_waits_for_the_first_network_on_an_offline_install ... ok
+test hardware_install::tests::falling_back_leaves_the_base_set_and_says_why ... ok
+test hardware_install::tests::installed_names_come_from_the_local_database ... ok
+test hardware_install::tests::intel_laptop_with_nvidia_turing_gets_both_drivers_in_one_transaction ... ok
+test hardware_install::tests::kernel_arguments_merge_once_and_conflicts_are_refused ... ok
+test hardware_install::tests::one_conflicting_kernel_argument_leaves_out_only_itself ... ok
+test hardware_install::tests::pascal_gets_its_driver_from_simurvan_nonfree_in_the_one_transaction ... ok
+test hardware_install::tests::pascal_waits_with_the_reason_when_simurvan_nonfree_cannot_give_it ... ok
+test hardware_install::tests::the_iso_e2e_checks_the_record_format_this_code_writes ... ok
+test hardware_install::tests::the_iso_e2e_refuses_every_package_the_table_can_give ... ok
+test hardware_install::tests::the_modprobe_file_names_its_rows_and_says_it_is_generated ... ok
+test hardware_install::tests::a_row_installed_later_is_applied_exactly_as_the_install_applies_it ... ok
+test hardware_install::tests::the_record_is_json_that_says_everything_and_is_the_same_every_time ... ok
+test hardware_install::tests::the_summary_says_when_simurvan_nonfree_went_into_pacman_conf ... ok
+test hardware_install::tests::with_the_driver_cache_an_offline_install_gets_all_but_what_it_leaves_out ... ok
+test hardware_install::tests::with_the_system_image_a_nonfree_row_waits_and_says_why ... ok
+test hardware_install::tests::with_the_system_image_only_what_it_holds_is_applied ... ok
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 333 filtered out; finished in 1.24s

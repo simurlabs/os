@@ -263,7 +263,8 @@ impl Table {
 
     /// Everything wrong with the table, one line each; empty when it is
     /// sound. A row that could only be wrong on some machine is wrong here:
-    /// a kernel argument given two values by two rows, a package both
+    /// a kernel argument given two values by two rows (except a key read
+    /// at every occurrence, `hardware_rows::REPEATABLE_KERNEL_ARGS`), a package both
     /// official and to be built, a row that gives nothing.
     #[allow(
         clippy::too_many_lines,
@@ -357,6 +358,9 @@ impl Table {
                     continue;
                 }
                 let (k, v) = a.split_once('=').unwrap_or((a.as_str(), ""));
+                if simurvan_system::hardware_rows::repeatable_kernel_arg(k) {
+                    continue;
+                }
                 match args.get(k) {
                     Some((other, ov)) if *ov != v => out.push(bad(format!(
                         "kernel argument {k} is {v:?} here and {ov:?} in row {other}"

@@ -3092,18 +3092,18 @@ fn install_steps<E: Exec>(
         None
     };
     // The plan's kernel arguments (ADR 0042 H2a) after the installer's own,
-    // each once; one that would give a key a second value is refused, and
-    // the line stays the installer's.
-    let own_line = cmdline(&uuid, luks.as_deref());
-    let cmdline = match hwi::merge_cmdline(&own_line, &hwd.cmdline) {
-        Ok(l) => l,
-        Err(why) => {
-            let why = format!("kernel arguments not written: {why}");
-            progress(Event::Note(format!("hardware: {why}")));
-            hwd.fallback.push(why);
-            own_line
-        }
-    };
+    // each once; one that would give a key a second value is left out and
+    // said, and every other one is still written (audit IC-13).
+    let merged = hwi::merge_cmdline(&cmdline(&uuid, luks.as_deref()), &hwd.cmdline);
+    if !merged.refused.is_empty() {
+        let why = format!(
+            "kernel arguments not written: {} (the others are)",
+            merged.refused.join("; ")
+        );
+        progress(Event::Note(format!("hardware: {why}")));
+        hwd.fallback.push(why);
+    }
+    let cmdline = merged.line;
     hwd.kernel_cmdline = Some(cmdline.clone());
     // The other systems found in step 7 go into Limine's menu (ADR 0023).
     for o in &others {
