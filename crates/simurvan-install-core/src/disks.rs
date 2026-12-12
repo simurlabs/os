@@ -870,6 +870,31 @@ pub(crate) mod tests {
         }));
     }
 
+    /// Audit IC-15: the crate's doc said a disk with a device-mapper
+    /// partition is never offered, while discovery offers one whose LVM,
+    /// RAID, LUKS or other device-mapper devices are active but unmounted
+    /// and on it alone, and the erase stops them
+    /// (`old_volumes_on_one_disk_are_held_on_two_refused_and_mounted_refused`
+    /// holds the behaviour). The doc now says what the code does.
+    #[test]
+    fn the_crate_doc_says_which_disks_discovery_offers() {
+        let doc: String = include_str!("lib.rs")
+            .lines()
+            .filter_map(|l| l.strip_prefix("//!"))
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(!doc.contains("swap or device-mapper partition"), "{doc}");
+        for says in [
+            "never one with a mounted partition or volume, or active swap",
+            "active but not mounted, on this disk alone, keep it offered",
+            "the erase stops them first",
+            "one shared with another disk refuses both",
+        ] {
+            assert!(doc.contains(says), "{says}: {doc}");
+        }
+    }
+
     /// Audit IL-08: a plain device-mapper mapping (dm-integrity, a
     /// `dmsetup create`) and a multipath map hold the disk like LVM does.
     #[test]
