@@ -318,6 +318,10 @@ pub struct App {
     /// Reads the machine's disks again when the install is confirmed
     /// (audit IC-1; tests replace it).
     pub disks_now: fn() -> Result<Vec<Disk>, String>,
+    /// The live system's root, `/`: the answers are checked against its
+    /// time zones and users when the install is confirmed (audit IC-5;
+    /// tests replace it).
+    pub live: std::path::PathBuf,
     /// The hardware clock's offset from UTC, when known (tests replace it).
     pub rtc_offset: fn() -> Option<i64>,
     /// The keymap last loaded on this console.
@@ -434,6 +438,7 @@ impl App {
             loadkeys: |_| Ok(()),
             power: || hardware::power(Path::new("/")),
             disks_now,
+            live: std::path::PathBuf::from("/"),
             rtc_offset: || regions::rtc_offset(Path::new("/")),
             loaded: None,
             closed: None,
@@ -1069,7 +1074,8 @@ impl App {
             self.take_disks(now);
             return None;
         }
-        let confirmed = Plan::new(&now, self.answers()).and_then(|p| p.confirm_shown(&shown));
+        let confirmed =
+            Plan::new(&now, self.answers()).and_then(|p| p.confirm_shown(&shown, &self.live));
         if confirmed.is_err() {
             self.take_disks(now);
         }
@@ -2388,7 +2394,12 @@ mod tests {
             password: "pw".into(),
             ..Default::default()
         };
-        Plan::new(&d, answers).ok()?.confirm("/dev/vda").ok()
+        let live = tempfile::tempdir().ok()?;
+        live_root(live.path());
+        Plan::new(&d, answers)
+            .ok()?
+            .confirm("/dev/vda", live.path())
+            .ok()
     }
     /// The test machine's disks: the stick the ISO runs from and `/dev/vda`.
     const APP_DISKS: &str = r#"{"blockdevices":[
@@ -2402,6 +2413,20 @@ mod tests {
         disks::parse(APP_DISKS, Some("/dev/sda")).map_err(|e| e.to_string())
     }
 
+    /// `t` as a live system's root for the answers' check (audit IC-5):
+    /// the time zones the tests choose, and no extra users.
+    fn live_root(t: &Path) {
+        let zi = t.join("usr/share/zoneinfo");
+        for z in ["UTC", "Europe/Berlin", "Asia/Tehran", "Asia/Baghdad"] {
+            let f = zi.join(z);
+            assert!(
+                f.parent()
+                    .is_some_and(|d| std::fs::create_dir_all(d).is_ok())
+            );
+            assert!(std::fs::write(f, "TZif").is_ok());
+        }
+    }
+
     fn app(t: &Path) -> App {
         let d = same_disks().unwrap_or_default();
         let ok = |n: &'static str| Check {
@@ -2411,6 +2436,8 @@ mod tests {
         };
         let mut a = App::new(vec![ok("root"), ok("UEFI")], d);
         a.disks_now = same_disks;
+        live_root(t);
+        a.live = t.to_path_buf();
         assert!(std::fs::create_dir_all(t.join("Asia")).is_ok());
         assert!(std::fs::write(t.join("Asia/Tehran"), "TZif").is_ok());
         assert!(std::fs::write(t.join("UTC"), "TZif").is_ok());
@@ -2956,6 +2983,13 @@ mod tests {
             "pw".into(),
             "pw".into(),
             "simurvan".into(),
+        ];
+        // Encrypted, as the installer starts (audit IC-5: the answers are
+        // checked at the confirmation, so they must pass for the medium's
+        // verdict to be what decides).
+        a.pass = [
+            "correct horse battery".into(),
+            "correct horse battery".into(),
         ];
         a.disk = 1;
         a.enter_how();
@@ -4232,6 +4266,18 @@ mod tests {
                 percent: Some(12),
             })
         };
+        // Answers that pass (audit IC-5), so the charger is what is tested.
+        a.you = [
+            "Saman".into(),
+            "saman".into(),
+            "pw".into(),
+            "pw".into(),
+            "simurvan".into(),
+        ];
+        a.pass = [
+            "correct horse battery".into(),
+            "correct horse battery".into(),
+        ];
         a.plan = Plan::new(&a.disks, a.answers()).ok();
         a.screen = Screen::Summary;
         // Install Simurvan, then Erase and install.
@@ -4257,6 +4303,8 @@ mod tests {
         };
         let _ = a.key(key(KeyCode::Enter));
         assert!(!a.error.as_deref().is_some_and(|e| e.contains("battery")));
+        // On the charger the install is confirmed; it waits for the stick.
+        assert!(a.pending.is_some(), "{:?}", a.error);
     }
 
     #[test]

@@ -4082,7 +4082,11 @@ mod install_tests {
         };
         let mut a = a;
         change(&mut a);
-        Plan::new(&disks, a).ok()?.confirm("/dev/vda").ok()
+        let live = crate::fake::live();
+        Plan::new(&disks, a)
+            .ok()?
+            .confirm("/dev/vda", live.path())
+            .ok()
     }
 
     const FSTAB: &str = "UUID=r\t/\tbtrfs\trw,subvolid=256,subvol=/@\t0 0\nUUID=r\t/home\tbtrfs\trw,subvolid=257,subvol=/@home\t0 0\nUUID=r\t/.snapshots\tbtrfs\trw,subvol=/@snapshots\t0 0\nUUID=r\t/var/log\tbtrfs\trw,subvol=/@log\t0 0\nUUID=r\t/var/cache/pacman/pkg\tbtrfs\trw,subvol=/@pkg\t0 0\nUUID=e\t/boot\tvfat\trw\t0 2\n";
@@ -6657,7 +6661,8 @@ mod install_tests {
             password: "secret".into(),
             ..Answers::default()
         };
-        let c = Plan::new(&disks, a).and_then(|p| p.confirm("/dev/nvme0n1"));
+        let c = Plan::new(&disks, a)
+            .and_then(|p| p.confirm("/dev/nvme0n1", crate::fake::live().path()));
         assert!(c.is_ok(), "{c:?}");
         let Ok(c) = c else { return None };
         crate::fake::virtio_keyboard(t);
@@ -6912,7 +6917,7 @@ mod install_tests {
             "{p:?}"
         );
         let c = p
-            .and_then(|p| p.confirm("/dev/nvme0n1"))
+            .and_then(|p| p.confirm("/dev/nvme0n1", crate::fake::live().path()))
             .expect("fixture plan");
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
@@ -6960,7 +6965,8 @@ mod install_tests {
             password: "x".into(),
             ..Answers::default()
         };
-        let c = Plan::new(&disks, a).and_then(|p| p.confirm("/dev/nvme0n1"));
+        let c = Plan::new(&disks, a)
+            .and_then(|p| p.confirm("/dev/nvme0n1", crate::fake::live().path()));
         assert!(c.is_ok(), "{c:?}");
         let Ok(c) = c else { return };
         let target = c.plan().target.clone();
@@ -7064,7 +7070,8 @@ mod install_tests {
             password: "x".into(),
             ..Answers::default()
         };
-        let c = Plan::new(&disks, a).and_then(|p| p.confirm("/dev/nvme0n1"));
+        let c = Plan::new(&disks, a)
+            .and_then(|p| p.confirm("/dev/nvme0n1", crate::fake::live().path()));
         assert!(c.is_ok(), "{c:?}");
         c.ok()
     }

@@ -46,7 +46,10 @@ pub struct Plan {
 
 /// A plan the user confirmed: on the installer's summary (ADR 0069), or
 /// unattended by `ERASE` repeating the disk's path. The install steps take
-/// only this, so nothing can erase a disk without it.
+/// only this, so nothing can erase a disk without it, and its answers were
+/// checked on the way ([`Answers::check_live`], audit IC-5): a hostname,
+/// time zone or user name the steps would write or run is never one no
+/// check passed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirmed(Plan);
 
@@ -289,14 +292,17 @@ impl Plan {
     }
 
     /// Confirm on the installer's summary (ADR 0069): `shown` is the plan
-    /// the summary drew, and only that plan, unchanged, is confirmed.
+    /// the summary drew, and only that plan, unchanged, is confirmed, its
+    /// answers checked against the live system at `live` (`/`).
     ///
     /// # Errors
     ///
     /// Fails, changing nothing, when this plan is not the one shown (an
-    /// answer or the disk changed after the summary was drawn).
-    pub fn confirm_shown(self, shown: &Self) -> Result<Confirmed, Error> {
+    /// answer or the disk changed after the summary was drawn), or an
+    /// answer is not acceptable (`Error::Answer`).
+    pub fn confirm_shown(self, shown: &Self, live: &std::path::Path) -> Result<Confirmed, Error> {
         if self == *shown {
+            self.answers.check_live(live)?;
             Ok(Confirmed(self))
         } else {
             Err(Error::Answer(
@@ -311,8 +317,9 @@ impl Plan {
     /// # Errors
     ///
     /// Fails, changing nothing, when it is anything else.
-    pub fn confirm(self, typed: &str) -> Result<Confirmed, Error> {
+    pub fn confirm(self, typed: &str, live: &std::path::Path) -> Result<Confirmed, Error> {
         if typed == self.disk.path {
+            self.answers.check_live(live)?;
             Ok(Confirmed(self))
         } else {
             Err(Error::Answer(format!(
@@ -414,28 +421,64 @@ mod tests {
         assert!(a.iter().any(|x| x.contains("Limine")));
     }
 
+    /// Audit IC-5: the steps write the hostname to `/etc/hosts`, link the
+    /// time zone and run `useradd` with the user name, so no plan with an
+    /// answer no check passed is confirmed, by either way: the typed path
+    /// or the summary. A user name the live system's own `/etc/passwd`
+    /// holds is refused too, before anything is written.
+    #[test]
+    fn unchecked_answers_are_never_confirmed() {
+        let live = crate::fake::live();
+        let live = live.path();
+        let bad: [fn(&mut Answers); 5] = [
+            |a| a.timezone = "../../../etc/shadow".into(),
+            |a| a.hostname = "two words".into(),
+            |a| a.username = "fwupd".into(),
+            |a| a.username = "geoclue2".into(),
+            |a| a.password = String::new(),
+        ];
+        for change in bad {
+            let mut a = answers();
+            change(&mut a);
+            let p = Plan::new(&[disk()], a);
+            assert!(p.is_ok(), "{p:?}");
+            let Ok(p) = p else { return };
+            let typed = p.clone().confirm("/dev/vda", live);
+            assert!(matches!(typed, Err(Error::Answer(_))), "{typed:?}");
+            let shown = p.clone().confirm_shown(&p, live);
+            assert!(matches!(shown, Err(Error::Answer(_))), "{shown:?}");
+        }
+        // The same answers, checked: confirmed.
+        let p = Plan::new(&[disk()], answers()).expect("fixture plan");
+        assert!(p.clone().confirm("/dev/vda", live).is_ok());
+        assert!(p.clone().confirm_shown(&p, live).is_ok());
+    }
+
     #[test]
     fn only_the_exact_disk_path_confirms() {
         let p = Plan::new(&[disk()], answers()).expect("fixture plan");
+        let live = crate::fake::live();
         for typed in ["", "vda", "/dev/vda ", "/dev/VDA", "yes"] {
-            assert!(p.clone().confirm(typed).is_err(), "{typed:?}");
+            assert!(p.clone().confirm(typed, live.path()).is_err(), "{typed:?}");
         }
-        assert!(p.confirm("/dev/vda").is_ok());
+        assert!(p.confirm("/dev/vda", live.path()).is_ok());
     }
 
     /// ADR 0069: the summary's plan, and nothing else, is confirmed.
     #[test]
     fn only_the_plan_shown_confirms() {
         let shown = Plan::new(&[disk()], answers()).expect("fixture plan");
-        assert!(shown.clone().confirm_shown(&shown).is_ok());
+        let live = crate::fake::live();
+        let live = live.path();
+        assert!(shown.clone().confirm_shown(&shown, live).is_ok());
         let mut other = answers();
         other.hostname = "elsewhere".into();
         let changed = Plan::new(&[disk()], other).expect("fixture plan");
-        assert!(changed.confirm_shown(&shown).is_err());
+        assert!(changed.confirm_shown(&shown, live).is_err());
         let mut bigger = disk();
         bigger.size *= 2;
         let moved = Plan::new(&[bigger], answers()).expect("fixture plan");
-        assert!(moved.confirm_shown(&shown).is_err());
+        assert!(moved.confirm_shown(&shown, live).is_err());
     }
 
     /// Simurvan's installer speaks as Simurvan: no step or plan line it

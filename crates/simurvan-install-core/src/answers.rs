@@ -489,6 +489,23 @@ impl Answers {
         field("KEYMAP", check_keymap(&self.keymap))?;
         Ok(())
     }
+
+    /// [`Self::check`] against the live system whose root is `live` (`/`
+    /// on the ISO): its time zones, and the user name free in its
+    /// `/etc/passwd` and `/etc/group` as well as [`RESERVED`], since a
+    /// name taken there stops the install at *Create the user*, after the
+    /// disk was written (audit IC-5). A file that cannot be read adds
+    /// nothing to [`RESERVED`].
+    ///
+    /// # Errors
+    ///
+    /// `Error::Answer` naming the first answer that is not acceptable.
+    pub fn check_live(&self, live: &std::path::Path) -> Result<(), Error> {
+        self.check(&live.join("usr/share/zoneinfo"))?;
+        let read = |f: &str| std::fs::read_to_string(live.join(f)).unwrap_or_default();
+        check_username_free(&self.username, &read("etc/passwd"), &read("etc/group"))
+            .map_err(|e| Error::Answer(format!("USERNAME: {e}")))
+    }
 }
 
 #[cfg(test)]

@@ -222,7 +222,9 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
         wait_for_medium(&m)?;
     }
     let a = Answers::parse(&text).map_err(|e| format!("{file}: {e}"))?;
-    a.check(Path::new("/usr/share/zoneinfo"))
+    // Checked against this live system before anything else (audit IC-5):
+    // a user name its packages took stops here, not after the erase.
+    a.check_live(Path::new("/"))
         .map_err(|e| format!("{file}: {e}"))?;
     if install {
         steps::release_previous(&m, &Env::default());
@@ -271,7 +273,7 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     // ERASE repeats the disk: the typed confirmation of the guided install
     // (for a free-space install too: the disk is written to).
     let c = plan
-        .confirm(&erase)
+        .confirm(&erase, Path::new("/"))
         .map_err(|e| format!("{file}: ERASE: {e}"))?;
     if let Some(p) =
         simurvan_install_core::hardware::power(std::path::Path::new("/")).filter(|p| p.too_low())
