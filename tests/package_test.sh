@@ -145,6 +145,61 @@ S
     rm -f -- "$bpw/runuser.log"
     check "SH-17: a shallow checkout builds no simurvan" bash -c "! env PATH='$bpw/bin:$PATH' BPW='$bpw' ${bp_wrap[*]} bash '$bpw/fxs/packaging/build-packages.sh' '$bpw/out' --only simurvan"
     check "SH-17: ... before makepkg" test ! -e "$bpw/runuser.log"
+
+    # ADR 0019: the build dependencies of a package built from someone
+    # else's source (greetd here; the hardware kernels, Quickshell,
+    # Hyprland, Plymouth, NVIDIA's and Broadcom's the same way) are
+    # downloaded through pacman-fetch before they are installed. A stand-in
+    # pacman plays the live mirror of 2026-12-12 (PR #211's linux-t2 and
+    # linux-surface builds): it has the snapshot's package but answers 404
+    # for its .sig, so every download through a configuration with a
+    # CacheServer fails, as a plain `pacman -S` did there; only a download
+    # from the archive alone (pacman-fetch's second pass) gets the files,
+    # and the install then reads them from the cache.
+    cat >"$bpw/pacman.conf" <<'C'
+[options]
+SigLevel = Required DatabaseOptional
+[extra]
+CacheServer = https://fastly.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://archive.archlinux.org/repos/2026/11/29/$repo/os/$arch
+C
+    cat >"$bpw/bin/pacman" <<'S'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$BPW/pacman.log"
+conf=/etc/pacman.conf download=0
+while (($#)); do
+    case $1 in
+        --config) conf=$2; shift ;;
+        -Sw) download=1 ;;
+    esac
+    shift
+done
+sig404() {
+    echo "error: failed retrieving file 'llvm-23.1.5-1-x86_64.pkg.tar.zst.sig' from fastly.mirror.pkgbuild.com : The requested URL returned error: 404" >&2
+    echo "error: failed to commit transaction (failed to retrieve some files)" >&2
+    exit 1
+}
+if ((download)); then
+    grep -q '^CacheServer' "$conf" && sig404
+    : >"$BPW/fetched"
+    exit 0
+fi
+# The transaction itself: from the cache when the files are there.
+[[ -e $BPW/fetched ]] || sig404
+echo installed >"$BPW/installed"
+S
+    chmod +x "$bpw/bin/pacman"
+    deps_run() { # deps_run: build-packages.sh --only greetd with the stand-ins and the mirror above
+        rm -f -- "$bpw"/*.log "$bpw/fetched" "$bpw/installed"
+        env PATH="$bpw/bin:$PATH" BPW="$bpw" PACMAN_CONF="$bpw/pacman.conf" ${bp_wrap[@]+"${bp_wrap[@]}"} bash "$ROOT/packaging/build-packages.sh" "$bpw/out" --only greetd >"$bpw/run.out" 2>&1 ||
+            { cat -- "$bpw/run.out"; return 1; }
+    }
+    check "ADR 0019: build dependencies install when the live mirror lacks a .sig" deps_run
+    check "ADR 0019: ... downloaded from the archive alone, then installed from the cache" \
+        bash -c "grep -q 'pacman-fetch: downloaded (archive only' '$bpw/run.out' && [[ -e '$bpw/installed' ]]"
+    check "ADR 0019: ... with the configuration they were downloaded with" \
+        bash -c "[[ \$(grep -c -- '--config $bpw/pacman.conf ' '$bpw/pacman.log') == 2 && \$(wc -l <'$bpw/pacman.log') == 3 ]] && ! grep -v -- '--config ' '$bpw/pacman.log'"
+    check "ADR 0019: ... and then greetd is built" grep -qx greetd "$bpw/runuser.log"
     rm -rf -- "$bpw"
 else
     echo "skip: build-packages.sh with stand-ins (needs root or fakeroot)"
