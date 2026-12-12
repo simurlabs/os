@@ -128,12 +128,19 @@ pub enum Recovered {
     Kept { pre: u32, post: u32 },
     /// The update was undone back to snapshot `pre`.
     Undone { pre: u32 },
+    /// The unfinished journal was written on another root (subvolume
+    /// `root`): it came with the snapshot this root was restored from.
+    /// Closed; nothing undone (audit SY-2, ADR 0095).
+    AnotherRoot { phase: String, root: u64 },
 }
 
 /// [`recover`]'s result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recovery {
     pub action: Recovered,
+    /// A rollback that was cut off, finished or taken back first
+    /// ([`crate::rollback::recover`], ADR 0094).
+    pub rollback: Option<crate::rollback::Resumed>,
     /// The running kernel no longer matches the modules on disk (the
     /// machine booted the fallback kernel, or the undone update's): reboot.
     pub reboot: bool,
@@ -334,6 +341,7 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
         phase: Phase::Started,
         desktop: desktop.to_vec(),
         known: before.iter().map(|p| p.key.clone()).collect(),
+        root: None,
     };
     journal::write(m, &j)?;
     let pre = match snapper::create_pre(&m.exec, DESCRIPTION) {
@@ -477,6 +485,12 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry) -> Result<(), Er
 /// Nothing in the way of an update: no unfinished one, no pacman running;
 /// kept modules an earlier update stopped short of putting back are back.
 fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    if crate::rollback::pending(m) {
+        return Err(Error::Busy(
+            "a rollback was cut off before it finished. Run `sudo simurvan update --recover` first"
+                .into(),
+        ));
+    }
     if let Some(j) = read_journal(m)?
         && !j.phase.is_finished()
     {
@@ -1090,6 +1104,9 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
         return Err(Error::NotRoot);
     }
     let _lock = lock(m)?;
+    // A rollback cut off first: it decides which root this is, and the
+    // update journal below is that root's (ADR 0094).
+    let rollback = crate::rollback::recover(m)?;
     let action = recover_journal(m)?;
     // Recovered (or nothing to recover): the normal entry is the default
     // again. The undo above already ran on the fallback kernel if the
@@ -1097,6 +1114,7 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
     fallback::disarm(m)?;
     Ok(Recovery {
         action,
+        rollback,
         reboot: modules_missing(m),
     })
 }
@@ -1107,6 +1125,17 @@ fn recover_journal<E: Exec>(m: &Machine<E>) -> Result<Recovered, Error> {
     };
     if j.phase.is_finished() {
         return Ok(Recovered::Nothing);
+    }
+    if let Some(root) = journal::written_on_another_root(m, &j) {
+        let what = j.phase.to_string();
+        finish(
+            m,
+            &mut j,
+            &format!(
+                "left at {what} on another root (subvolume {root}), which this root was restored from; nothing undone"
+            ),
+        );
+        return Ok(Recovered::AnotherRoot { phase: what, root });
     }
     if pacman_running(m) {
         return Err(Error::Busy(
@@ -3467,6 +3496,51 @@ mod tests {
         }
     }
 
+    /// `/` is the subvolume with this btrfs id.
+    fn root_is(r: &Path, id: u32) {
+        let text = crate::layout::tests::MOUNTINFO.replace(
+            "rw,compress=zstd:3,subvol=/@\n",
+            &format!("rw,compress=zstd:3,subvolid={id},subvol=/@\n"),
+        );
+        write(r, "proc/self/mountinfo", &text);
+    }
+
+    #[test]
+    fn a_root_restored_by_hand_is_not_undone_further() {
+        // The after snapshot of the last good update holds the journal as it
+        // was when it was taken: `applied`, written on the root of that time
+        // (subvolume 256). Restored by hand as subvolume 300, it is a new
+        // root: recovery must not undo that update on it as well (audit
+        // SY-2, ADR 0095).
+        const APPLIED: &str = "version=1\nphase=applied\npre=60\ncode=0\nroot=256\n";
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        root_is(r, 300);
+        journal_at(r, APPLIED);
+        let m = machine(r, Script::default());
+        let rec = recover(&m);
+        assert!(
+            rec.as_ref()
+                .is_ok_and(|r| !matches!(r.action, Recovered::Undone { .. })),
+            "{rec:?}"
+        );
+        assert!(
+            m.exec.seen().is_empty(),
+            "nothing undone: {:?}",
+            m.exec.seen()
+        );
+        assert_eq!(phase(r), "finished");
+        assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+        // On the root that wrote it, the same journal is still undone.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        root_is(r, 256);
+        journal_at(r, APPLIED);
+        let m = machine(r, Script::default());
+        let _ = recover(&m);
+        assert!(!m.exec.seen().is_empty(), "its own root's update is undone");
+    }
+
     #[test]
     fn recover_keeps_a_verified_update() {
         let t = setup().expect("test fixture");
@@ -3503,6 +3577,7 @@ mod tests {
             recover(&m).ok(),
             Some(Recovery {
                 action: Recovered::Undone { pre: 60 },
+                rollback: None,
                 reboot: false
             })
         );
