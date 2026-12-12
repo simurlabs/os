@@ -308,5 +308,43 @@ check "0074: no cover, or a cover past its first phase, holds nothing back" bash
 
 check "0074: Hyprland never animates the cover or the wallpaper (the cover fades by itself)" bash -c 'grep -qxF "hl.layer_rule({ name = \"simurvan-cover\", match = { namespace = \"^simurvan-cover\$\" }, no_anim = true })" "$1" && grep -qF "namespace = \"^simurvan-wallpaper\$\" }, no_anim = true" "$1"' _ "$ROOT/system/usr/share/simurvan/hypr/look.lua"
 
+# ---- UI-5: who can log in (shell/greeter/People.js), and a username typed
+P=$ROOT/shell/greeter/People.js
+tally < <(js "$P" '
+const passwd = [
+  "root:x:0:0::/root:/usr/bin/bash",
+  "saman:x:1000:1000:Saman Shirdel,,,:/home/saman:/usr/bin/bash",
+  "svc:x:1001:1001::/srv:/usr/bin/nologin",
+  "ftp:x:1002:1002::/srv:/bin/false",
+  "odd:x:1003:1003::/home/odd:/opt/shells/notfalse",
+  "homed:x:60123:60123:Home D:/home/homed:/bin/zsh",
+  "dyn:x:61500:61500::/:/bin/sh",
+  "nobody:x:65534:65534::/:/usr/bin/nologin",
+  "big:x:70000:70000::/:/bin/sh",
+  "saman:x:1000:1000:again:/home/saman:/usr/bin/bash",
+  "bad:x:abc:1::/:/bin/sh",
+  "short:x:1004",
+  ""
+].join("\n");
+const p = parse(passwd);
+ok("UI-5: regular accounts with a login shell, in order, each once", JSON.stringify(p.map(u => u.name)) === JSON.stringify(["saman", "odd", "homed"]));
+ok("UI-5: a systemd-homed account (uid 60001-60513) is a person", p.some(u => u.name === "homed" && u.display === "Home D"));
+ok("UI-5: the display is the full name, first part", p[0].display === "Saman Shirdel");
+ok("UI-5: a shell whose name only ends in false is a shell", loginShell("/opt/shells/notfalse") && !loginShell("/bin/false") && !loginShell("/usr/sbin/nologin") && !loginShell("nologin"));
+ok("UI-5: no dynamic, container, nobody or out-of-range account", !regularUid(61500) && !regularUid(65534) && !regularUid(60000) && !regularUid(70000) && !regularUid(999) && regularUid(1000) && regularUid(60513));
+ok("UI-5: nothing listed from an empty text", parse("").length === 0);
+ok("UI-5: a typed name is trimmed", typedName("  dana  ") === "dana");
+ok("UI-5: SSSD user@domain and dotted names are names", typedName("dana@corp.example") === "dana@corp.example" && typedName("first.last") === "first.last");
+ok("UI-5: no name with a space, colon, slash or control character", typedName("a b") === "" && typedName("a:b") === "" && typedName("../x") === "" && typedName("a\tb") === "" && typedName("") === "" && typedName("x".repeat(257)) === "");
+ok("UI-5: no one listed: the field says to type a username", nameWords(0) === "Type your username");
+ok("UI-5: after Ctrl+U: how to go back", nameWords(2) === "Type a username (Ctrl+U: back to the list)");
+')
+GQ5=$ROOT/shell/greeter/Greeter.qml
+HL5=$ROOT/shell/greeter/Hairline.qml
+check "UI-5: the login screen reads the people through People.js" bash -c 'grep -qx "import \"People.js\" as People" "$1" && grep -qF "root.users = People.parse(text())" "$1"' _ "$GQ5"
+check "UI-5: ... from systemd's user database once its first frame is on the screen" bash -c 'grep -qF "command: [\"userdbctl\", \"--output=classic\", \"--no-pager\", \"--no-legend\", \"user\"]" "$1" && grep -A8 "function sayDrawn()" "$1" | grep -qF "userdb.running = true;"' _ "$GQ5"
+check "UI-5: a username is asked when no one is listed, or after Ctrl+U" bash -c 'grep -qF "readonly property bool askingName: phase === \"idle\" && (users.length === 0 || nameAsked) && typedName === \"\"" "$1" && grep -qF "onAskName: root.askName()" "$1"' _ "$GQ5"
+check "UI-5: the field can take a username (Ctrl+U asks for one)" bash -c 'grep -qF "property bool askingName: false" "$1" && grep -qF "signal askName" "$1" && grep -qF "event.key === Qt.Key_U && (event.modifiers & Qt.ControlModifier)" "$1"' _ "$HL5"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

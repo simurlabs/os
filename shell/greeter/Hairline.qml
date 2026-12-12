@@ -21,6 +21,12 @@ import "Handoff.js" as H
 // first, is said in a tiny gilt word under the line, only then. The real input is a TextInput no one sees;
 // nothing it holds is drawn but by this item.
 //
+// A username (audit UI-5): while Greeter.qml asks for one (askingName: no
+// one is listed, or Ctrl+U), the same input takes it, drawn as typed in
+// gilt where the password shows with Tab, the wing at rest; Return gives
+// it in (submitted) and the field asks for the password. Ctrl+U asks for
+// a username at any time (askName).
+//
 // From Return on the field becomes the progress line in place (ADR
 // 0074): the feathers fade, the hairline draws in to
 // the track (its length at rest) and fills from its left end with
@@ -56,6 +62,15 @@ FocusScope {
     // Whose password this is (Greeter.qml: the chosen user's name).
     property string person: ""
     onPersonChanged: revealed = false
+    // A username is typed, not a password (Greeter.qml, audit UI-5): shown
+    // as typed; Tab and Up/Down do nothing. Whatever was typed for one is
+    // never kept for the other.
+    property bool askingName: false
+    onAskingNameChanged: {
+        revealed = false;
+        input.text = "";
+        input.opacity = askingName ? 1 : 0;
+    }
     // Words under the field: what PAM said, or whose login this is when
     // Up or Down chose another person.
     property string words: ""
@@ -96,7 +111,7 @@ FocusScope {
         if (revealed && !still)
             letters.start();
         else
-            input.opacity = revealed ? 1 : 0;
+            input.opacity = revealed || askingName ? 1 : 0;
     }
     NumberAnimation {
         id: letters
@@ -119,6 +134,8 @@ FocusScope {
     signal submitted(string password)
     signal typed
     signal chooseUser(int step)
+    // Ctrl+U: a username to type (Greeter.qml's askName).
+    signal askName
 
     function clear() {
         input.text = "";
@@ -137,7 +154,7 @@ FocusScope {
         horizontalAlignment: TextInput.AlignHCenter
         focus: true
         enabled: field.open
-        echoMode: field.revealed ? TextInput.Normal : TextInput.Password
+        echoMode: field.revealed || field.askingName ? TextInput.Normal : TextInput.Password
         passwordMaskDelay: 0
         cursorVisible: false
         cursorDelegate: Item {}
@@ -193,14 +210,19 @@ FocusScope {
                 if (caps !== null)
                     field.capsLock = caps;
             }
-            if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-                field.revealed = !field.revealed;
+            if (event.key === Qt.Key_U && (event.modifiers & Qt.ControlModifier)) {
+                field.askName();
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                if (!field.askingName)
+                    field.revealed = !field.revealed;
                 event.accepted = true;
             } else if (event.key === Qt.Key_Escape) {
                 text = "";
                 event.accepted = true;
             } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
-                field.chooseUser(event.key === Qt.Key_Down ? 1 : -1);
+                if (!field.askingName)
+                    field.chooseUser(event.key === Qt.Key_Down ? 1 : -1);
                 event.accepted = true;
             }
         }
@@ -219,7 +241,7 @@ FocusScope {
             id: plumage
             objectName: "plumage"
             anchors.fill: parent
-            opacity: field.revealed ? 0 : 1
+            opacity: field.revealed || field.askingName ? 0 : 1
             Behavior on opacity { enabled: !field.still; NumberAnimation { duration: Z.revealMs; easing.type: Easing.OutCubic } }
             Repeater {
                 model: field.places

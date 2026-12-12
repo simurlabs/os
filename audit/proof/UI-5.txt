@@ -1,0 +1,36 @@
+Audit UI-5: a login screen with no listable person showed the bird and a closed field, said nothing, and had no username entry; people outside /etc/passwd's uid 1000-59999 (systemd-homed 60001-60513, LDAP/SSSD) or with a shell whose name merely ends in 'false' could not log in graphically.
+Root cause: Greeter.qml's parseUsers read only /etc/passwd with `uid < 1000 || uid >= 60000` and `/(nologin|false)$/`; the field was `open: root.phase === "idle" && root.user !== null`, so with users.length 0 it stayed disabled and the words were empty; nothing could take a name.
+Fix (ADR 0134): shell/greeter/People.js (regular uids incl. homed's range, login shell as a whole file name, typed-name rules, the words); Greeter.qml reads /etc/passwd before the first frame and `userdbctl --output=classic --no-pager --no-legend user` after it (kept only when it names someone; the chosen person stays chosen); askingName when no one is listed or after Ctrl+U; the name given in with Return, then its password; Hairline.qml shows a username as typed, Tab/Up/Down inert, Ctrl+U -> askName.
+Changed expected values (tests/greeter_test.sh, same intent): 0077's open line is now 'open: root.phase === "idle" && (root.user !== null || root.askingName)'; 'the field never shows the password but when asked' greps 'echoMode: field.revealed || field.askingName ? TextInput.Normal : TextInput.Password'; UI-8's words check greps the three-line words expression and People.js's 'display: gecos || f[0]'. tests/greeter_shot.sh's container precondition awk uses People.js's rules. tests/greeter_keys_test.sh's floor: pass >= 23 (was 16; 7 new).
+
+=== BEFORE (base 85bff07): the old parseUsers (extracted from Greeter.qml) on three people
+old /etc/passwd filter lists: ["saman"] (want ["saman","odd","homed"])
+old filter on a machine whose people are all in systemd-homed: [] -> users.length 0: field closed (open: phase idle && user !== null), words empty, no username entry
+
+=== BEFORE: bash tests/shell_logic_test.sh with People.js absent and Greeter.qml/Hairline.qml at base, exit 1
+FAIL cannot read /workspace/work/os-pr2/shell/greeter/People.js
+FAIL UI-5: the login screen reads the people through People.js
+FAIL UI-5: ... from systemd's user database once its first frame is on the screen
+FAIL UI-5: a username is asked when no one is listed, or after Ctrl+U
+FAIL UI-5: the field can take a username (Ctrl+U asks for one)
+shell logic: 111 passed, 5 failed
+
+=== BEFORE: bash tests/greeter_keys_test.sh with Hairline.qml at base (QT_QPA_PLATFORM=offscreen), exit 1
+FAIL!  : qmltestrunner::tst_field::compile() Cannot assign to non-existent property "onAskName"
+greeter_keys: 0 passed, 1 failed (qmltestrunner exit 1)
+
+=== AFTER: bash tests/shell_logic_test.sh, exit 0
+shell logic: 126 passed, 0 failed
+
+=== AFTER: bash tests/greeter_keys_test.sh, exit 0
+PASS   : qmltestrunner::UsernameField::initTestCase()
+PASS   : qmltestrunner::UsernameField::test_a_a_username_is_shown_as_typed()
+PASS   : qmltestrunner::UsernameField::test_b_tab_and_up_down_do_nothing_for_a_username()
+PASS   : qmltestrunner::UsernameField::test_c_return_gives_the_username_in()
+PASS   : qmltestrunner::UsernameField::test_d_ctrl_u_asks_for_a_username()
+PASS   : qmltestrunner::UsernameField::test_e_nothing_typed_is_kept_across()
+PASS   : qmltestrunner::UsernameField::cleanupTestCase()
+greeter_keys: 23 passed, 0 failed (qmltestrunner exit 0)
+
+=== AFTER: bash tests/greeter_test.sh
+246 passed, 0 failed

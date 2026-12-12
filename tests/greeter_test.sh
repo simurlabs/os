@@ -520,7 +520,7 @@ check "0077: drawn by make-boot-art.py from the bird's own shape" bash -c 'grep 
 # field takes keys from the first frame: nothing that opens it or gives it
 # the keyboard waits for the entrance; Return ends the entrance in that
 # frame (the phase leaves idle, breathing goes false, stopEntrance).
-check "0077: input accepted during the entrance (the field never waits for it)" bash -c '! grep -qiE "entr(ance|ing)|front" "$1" && grep -qF "open: root.phase === \"idle\" && root.user !== null" "$2" && grep -qF "focus: win.primary" "$2"' _ "$ROOT/shell/greeter/Hairline.qml" "$GQ"
+check "0077: input accepted during the entrance (the field never waits for it)" bash -c '! grep -qiE "entr(ance|ing)|front" "$1" && grep -qF "open: root.phase === \"idle\" && (root.user !== null || root.askingName)" "$2" && grep -qF "focus: win.primary" "$2"' _ "$ROOT/shell/greeter/Hairline.qml" "$GQ"
 check "0077: Return ends the entrance at once" bash -c 'grep -qF "onBreathingChanged: if (!breathing) stopEntrance()" "$1" && sed -n "/function stopEntrance() {/,/^    }/p" "$1" | grep -qF "front = -1;" && ! grep -qE "Behavior on (front|fold)" "$1"' _ "$SQ"
 check "0077: the entrance loads off the first frame's way, and starts once every band is ready" bash -c 'grep -qF "asynchronous: true" "$1" && grep -qF "++trace.ready === bird.traceBands" "$1"' _ "$SQ"
 check "0077: reduced motion is static (no band, no entrance)" bash -c 'grep -qF "model: bird.entrance && !bird.still ? bird.traceBands : 0" "$1" && grep -qF "visible: bird.front > -1" "$1"' _ "$SQ"
@@ -545,7 +545,9 @@ LUA=$ROOT/system/usr/share/simurvan/greeter/hyprland.lua
 check "0074: Quickshell ending after a login is no failure (hyprland.lua)" grep -qF '[ -e \"$SIMURVAN_GREETER_STATE/launched\" ] || echo' "$LUA"
 check "0074: nor for bin/greeter, which clears the mark at its start" bash -c 'grep -qF "rm -f -- \"\$run/failed\" \"\$run/instance\" \"\$run/launched\"" "$1" && grep -A3 "^rc=\$?" "$1" | grep -qF "if [[ -e \$run/launched ]]; then"' _ "$ROOT/system/usr/share/simurvan/bin/greeter"
 check "the field: Tab shows and hides the password" grep -qF 'if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {' "$ROOT/shell/greeter/Hairline.qml"
-check "the field never shows the password but when asked" grep -qF 'echoMode: field.revealed ? TextInput.Normal : TextInput.Password' "$ROOT/shell/greeter/Hairline.qml"
+# Audit UI-5: a username asked for is shown as typed; a password only with
+# Tab (tests/greeter_keys_test.sh: nothing typed for one is kept for the other).
+check "the field never shows the password but when asked" grep -qF 'echoMode: field.revealed || field.askingName ? TextInput.Normal : TextInput.Password' "$ROOT/shell/greeter/Hairline.qml"
 # Audit LOGIN-TAB: a password shown with Tab is shown for that attempt
 # only. tests/greeter_keys_test.sh presses the keys; here the wiring.
 check "LOGIN-TAB: Return hides a password shown with Tab (before anything else)" bash -c 'sed -n "/onAccepted: {/,/^        }/p" "$1" | grep -v "^ *//" | sed -n 2p | grep -qxF "            field.revealed = false;"' _ "$HL"
@@ -557,7 +559,9 @@ check "UI-9: a password shown with Tab is hidden after 15 s without a key, each 
 # words, a full name from /etc/passwd, a layout's name) is plain text, never
 # markup; tests/greeter_keys_test.sh draws "<b>", "<img>" and "<table>".
 check "UI-8: every Text on the login screen is plain text" bash -c 'for f in "$1"/*.qml; do t=$(grep -cE "^ *Text \{" "$f"); p=$(grep -cxE " *textFormat: Text\.PlainText" "$f"); [ "$t" -eq "$p" ] || { echo "$f: $t Text, $p plain" >&2; exit 1; }; done; [ "$(cat "$1"/*.qml | grep -cE "^ *Text \{")" -ge 2 ]' _ "$ROOT/shell/greeter"
-check "UI-8: the words under the line are PAM's or the chosen person's full name" bash -c 'grep -qxF "                    words: root.chosen !== \"\" ? root.chosen : Z.failureWords(root.message)" "$1" && grep -qF "display: gecos || f[0]" "$1"' _ "$GQ"
+# Audit UI-5: or, while a username is asked for, the login screen's own
+# words (People.nameWords); the full name is read in People.js.
+check "UI-8: the words under the line are PAM's or the chosen person's full name" bash -c 'grep -qxF "                    words: root.chosen !== \"\" ? root.chosen" "$1" && grep -qxF "                        : root.message !== \"\" ? Z.failureWords(root.message)" "$1" && grep -qxF "                        : root.askingName ? People.nameWords(root.users.length) : \"\"" "$1" && grep -qF "display: gecos || f[0]" "$2"' _ "$GQ" "$ROOT/shell/greeter/People.js"
 check "reduced motion stills the bird" grep -qF 'readonly property bool still: motion === 0' "$ROOT/shell/greeter/Simurgh.qml"
 # ADR 0081: the feathers are a wing of Z.wing, lit in a pattern that turns
 # at every key; tests/feather_wing_test.sh draws it, here the wiring.
