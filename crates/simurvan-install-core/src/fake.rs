@@ -25,6 +25,8 @@ pub struct Script {
     pub lenient: bool,
     effects: RefCell<Vec<Effect>>,
     responders: RefCell<Vec<Responder>>,
+    /// Each call made with standard input: its command line and the input.
+    fed: RefCell<Vec<(String, String)>>,
 }
 
 impl std::fmt::Debug for Script {
@@ -77,6 +79,10 @@ impl Script {
     pub fn seen(&self) -> Vec<String> {
         self.seen.borrow().clone()
     }
+    /// The calls made with standard input, each with what it was given.
+    pub fn fed(&self) -> Vec<(String, String)> {
+        self.fed.borrow().clone()
+    }
     fn next(&self, program: &str, args: &[&str]) -> Result<String, Error> {
         let cmd = std::iter::once(program)
             .chain(args.iter().copied())
@@ -127,6 +133,21 @@ impl Exec for Script {
     }
     fn live(&self, program: &str, args: &[&str]) -> Result<i32, Error> {
         Ok(i32::from(self.next(program, args).is_err()))
+    }
+    fn output_with_input(
+        &self,
+        program: &str,
+        args: &[&str],
+        input: &[u8],
+    ) -> Result<String, Error> {
+        let cmd = std::iter::once(program)
+            .chain(args.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.fed
+            .borrow_mut()
+            .push((cmd, String::from_utf8_lossy(input).into_owned()));
+        self.next(program, args)
     }
 }
 

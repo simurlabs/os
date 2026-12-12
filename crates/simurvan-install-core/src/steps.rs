@@ -7,6 +7,7 @@ use crate::disks::{ESP_NAME, ESP_NAME_UNFINISHED, ROOT_NAME, ROOT_NAME_UNFINISHE
 use crate::events::{Journal, Record, State};
 use crate::plan::{Confirmed, SUBVOLUMES, Target};
 use crate::regions;
+use crate::secret::write_secret;
 use crate::{Error, step_err};
 use simurvan_system::limine::{self, KernelFiles};
 use simurvan_system::{Exec, Machine};
@@ -19,7 +20,9 @@ pub struct Env {
     pub share: PathBuf,
     /// Where the new system is mounted.
     pub mnt: String,
-    /// Scratch space on the live system (RAM).
+    /// Scratch space on the live system (RAM), root's alone (0700): the
+    /// LUKS passphrase, the recovery key and the password pass through it
+    /// (audit IC-10).
     pub work: PathBuf,
     /// The architecture the hardware table is read for (ADR 0042): this
     /// build's own; tests name the recorded machine's.
@@ -31,7 +34,10 @@ impl Default for Env {
         Self {
             share: PathBuf::from("/usr/local/share/simurvan"),
             mnt: "/mnt".into(),
-            work: PathBuf::from("/tmp/simurvan-install"),
+            // Under /run (a tmpfs only root can write to), never under
+            // world-writable /tmp, where anyone could make the folder or a
+            // link in it first (audit IC-10).
+            work: PathBuf::from("/run/simurvan/install"),
             arch: std::env::consts::ARCH.to_owned(),
         }
     }
@@ -238,6 +244,23 @@ fn chroot<E: Exec>(
     run(m, step, "arch-chroot", &a)
 }
 
+/// [`chroot`] with `input` on the program's standard input: for a secret,
+/// which a command line would show every process on the machine (audit
+/// IC-9).
+fn chroot_with_input<E: Exec>(
+    m: &Machine<E>,
+    env: &Env,
+    step: &'static str,
+    args: &[&str],
+    input: &str,
+) -> Result<String, Error> {
+    let mut a = vec![env.mnt.as_str()];
+    a.extend_from_slice(args);
+    m.exec
+        .output_with_input("arch-chroot", &a, input.as_bytes())
+        .map_err(step_err(step))
+}
+
 fn write(
     m: &Machine<impl Exec>,
     env: &Env,
@@ -294,7 +317,6 @@ pub fn package_list(base_txt: &str) -> Vec<String> {
     out
 }
 
-/// A package file shipped on the ISO, by name prefix (`simurvan-keyring-`).
 /// Whether the new system at `root` has the package file `file`
 /// (`NAME-VER-REL-ARCH.pkg.tar.*`) installed at exactly that version: its
 /// entry `NAME-VER-REL` in pacman's local database.
@@ -314,6 +336,7 @@ fn installed_build(root: &Path, file: &str) -> bool {
         .is_file()
 }
 
+/// A package file shipped on the ISO, by name prefix (`simurvan-keyring-`).
 fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, Error> {
     let dir = m.path(&env.share.join("pkgs").to_string_lossy());
     let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
@@ -825,16 +848,25 @@ fn unpack<E: Exec>(
                 cancel,
             )
         });
-        let tars = unpack_archives(m, mnt, &dir, ROOT_TAR, BOOT_TAR, ZSTD_LONG);
-        if tars.is_err() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // Each file the copy has done moves the bar. tar runs on this
+        // thread, since the runner and `progress` need not be shareable
+        // with another (`Exec` is not `Sync`), so what the copy reported
+        // is handed on at each line tar prints (one per file it unpacks)
+        // and the rest once tar is done. Audit IC-11: it was all handed on
+        // after tar, and the bar stood still for most of the step.
         let mut sent = 0u64;
-        for (p, size) in &rx {
+        let mut report = |(p, size): (String, u64)| {
             progress(Event::Detail(format!("/{p}")));
             sent += size;
             progress(Event::Progress(sent, all));
+        };
+        let tars = unpack_archives(m, mnt, &dir, ROOT_TAR, BOOT_TAR, ZSTD_LONG, &mut |_| {
+            rx.try_iter().for_each(&mut report);
+        });
+        if tars.is_err() {
+            cancel.store(true, Ordering::Relaxed);
         }
+        rx.iter().for_each(&mut report);
         let copied = copying
             .join()
             .unwrap_or_else(|_| Err("a copying thread stopped".into()));
@@ -1169,7 +1201,9 @@ fn keyring_stop<E: Exec>(m: &Machine<E>, mnt: &str) {
     }
 }
 
-/// The image's two archives: the root, then `/boot` onto the ESP.
+/// The image's two archives: the root, then `/boot` onto the ESP. `line`
+/// gets each line tar prints while it unpacks the root (`-v`: one per
+/// file), as it prints it.
 fn unpack_archives<E: Exec>(
     m: &Machine<E>,
     mnt: &str,
@@ -1177,24 +1211,26 @@ fn unpack_archives<E: Exec>(
     root_tar: &str,
     boot_tar: &str,
     long: &str,
+    line: &mut dyn FnMut(&str),
 ) -> Result<(), Error> {
     let root_cmd = format!(
         "zstd -dc {long} -- \"$1\" | tar -xvpf - --xattrs --xattrs-include='*' --acls --numeric-owner -C \"$2\""
     );
-    run(
-        m,
-        STEPS[6],
-        "bash",
-        &[
-            "-o",
-            "pipefail",
-            "-c",
-            &root_cmd,
-            "simurvan-image",
-            &dir.join(root_tar).to_string_lossy(),
-            mnt,
-        ],
-    )?;
+    m.exec
+        .stream(
+            "bash",
+            &[
+                "-o",
+                "pipefail",
+                "-c",
+                &root_cmd,
+                "simurvan-image",
+                &dir.join(root_tar).to_string_lossy(),
+                mnt,
+            ],
+            line,
+        )
+        .map_err(step_err(STEPS[6]))?;
     unpack_boot(m, mnt, dir, boot_tar, long)
 }
 
@@ -1380,13 +1416,6 @@ fn partitions<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(String, String), E
     }
 }
 
-/// The two partitions a free-space install just made: partition numbers
-/// `esp` and `root` of `disk`, each still carrying its unfinished name
-/// (ADR 0054), or the install stops before formatting anything.
-///
-/// `lsblk -P` prints `KEY="value"` pairs, so a column that is empty or
-/// padded (`-l` pads PATH on disks with ten or more partitions) cannot
-/// shift the others.
 /// The partitions step 1 of a free-space install removes, decided from the
 /// table as it is now, never from the numbers the plan was made with (audit
 /// IC-2): every partition that still carries an unfinished Simurvan name
@@ -1514,9 +1543,6 @@ fn unescape_lsblk(v: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Let go of what an earlier, interrupted run of the installer left in its
-/// own mount point: the gpg-agent pacstrap started for the new keyring, and
-/// the mounts under [`Env::mnt`] (lazily when a process still holds one).
 /// Stops the LVM volumes, RAID arrays and unlocked LUKS containers built on
 /// `disk`, innermost first, as the erase the person confirmed needs (the
 /// *Where* screen named them; a holder shared with another disk was refused
@@ -1681,6 +1707,9 @@ fn keyfile_ssid(ssid: &str) -> String {
     }
 }
 
+/// Let go of what an earlier, interrupted run of the installer left in its
+/// own mount point: the gpg-agent pacstrap started for the new keyring, and
+/// the mounts under [`Env::mnt`] (lazily when a process still holds one).
 /// Run before the disks are read, so the disk of that run is offered again.
 /// Touches nothing outside the installer's mount point.
 pub fn release_previous<E: Exec>(m: &Machine<E>, env: &Env) {
@@ -1793,6 +1822,22 @@ impl<E: Exec> Exec for Shown<'_, E> {
             }
             line(l);
         })
+    }
+
+    /// The command line is shown as for any other; the input never is,
+    /// and the program's output is shown as [`showable`] allows.
+    fn output_with_input(
+        &self,
+        program: &str,
+        args: &[&str],
+        input: &[u8],
+    ) -> Result<String, simurvan_system::Error> {
+        (self.emit)(Event::Detail(command_line(program, args)));
+        let out = self.inner.output_with_input(program, args, input)?;
+        for l in out.lines().filter(|l| showable(program, l)) {
+            (self.emit)(Event::Detail(l.to_owned()));
+        }
+        Ok(out)
     }
 }
 
@@ -1949,9 +1994,9 @@ fn install_steps<E: Exec>(
     let disk = plan.disk.path.as_str();
     let mnt = env.mnt.as_str();
     let work = m.path(&env.work.to_string_lossy());
-    std::fs::create_dir_all(&work).map_err(|e| Error::Step {
+    crate::secret::private_dir(&work).map_err(|message| Error::Step {
         step: STEPS[0],
-        message: e.to_string(),
+        message,
     })?;
     let mut step = 0;
     let mut begin = |i: usize, progress: &mut dyn FnMut(Event)| {
@@ -2619,9 +2664,9 @@ fn install_steps<E: Exec>(
             "{}/etc/NetworkManager/system-connections/{file}",
             env.mnt
         ));
-        write_secret(&p, text).map_err(|e| Error::Step {
+        write_secret(&p, text).map_err(|message| Error::Step {
             step: STEPS[7],
-            message: format!("{}: {e}", p.display()),
+            message,
         })?;
     }
     if !wifi.is_empty() {
@@ -2690,7 +2735,9 @@ fn install_steps<E: Exec>(
         .output("openssl", &["passwd", "-6", "-in", &pw.to_string_lossy()]);
     let _ = std::fs::remove_file(&pw);
     let hash = hash.map_err(step_err(STEPS[8]))?.trim().to_owned();
-    if !hash.starts_with("$6$") {
+    // `chpasswd` reads `user:hash` lines: a hash with a colon or a line
+    // break in it would be read as something else.
+    if !hash.starts_with("$6$") || hash.contains([':', '\n']) {
         return Err(Error::Step {
             step: STEPS[8],
             message: "openssl did not return a SHA-512 crypt hash".into(),
@@ -2712,7 +2759,15 @@ fn install_steps<E: Exec>(
             &a.username,
         ],
     )?;
-    chroot(m, env, STEPS[8], &["usermod", "-p", &hash, &a.username])?;
+    // The hash goes to chpasswd on standard input, never as an argument
+    // (`usermod -p HASH` showed it in /proc/PID/cmdline; audit IC-9).
+    chroot_with_input(
+        m,
+        env,
+        STEPS[8],
+        &["chpasswd", "-e"],
+        &format!("{}:{hash}\n", a.username),
+    )?;
     write(
         m,
         env,
@@ -3107,12 +3162,6 @@ fn install_steps<E: Exec>(
     Ok(())
 }
 
-/// The hardware clock's time scale in the new system (ADR 0062): local
-/// time when Windows is on the machine, since Windows keeps the clock in
-/// local time and a UTC clock would put Windows off by the zone's offset;
-/// UTC otherwise, which needs no change at daylight saving. `/etc/adjtime`
-/// says which, for `hwclock` and for systemd, which keeps the clock in
-/// that scale from then on.
 /// The other systems on the machine for step 7 (ADR 0023, ADR 0062): what
 /// [`limine::other_systems`] found. A search that fails, or an EFI partition
 /// it could not look into, leaves those systems out as before (never a
@@ -3157,6 +3206,12 @@ fn other_systems<E: Exec>(
     }
 }
 
+/// The hardware clock's time scale in the new system (ADR 0062): local
+/// time when Windows is on the machine, since Windows keeps the clock in
+/// local time and a UTC clock would put Windows off by the zone's offset;
+/// UTC otherwise, which needs no change at daylight saving. `/etc/adjtime`
+/// says which, for `hwclock` and for systemd, which keeps the clock in
+/// that scale from then on.
 fn hardware_clock<E: Exec>(
     m: &Machine<E>,
     env: &Env,
@@ -3311,22 +3366,6 @@ fn target_mounted<E: Exec>(
         }
     }
     Ok(())
-}
-
-fn write_secret(p: &Path, s: &str) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
-    }
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(p)
-        .map_err(|e| e.to_string())?;
-    f.write_all(s.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// `subvolid=` out of btrfs lines: a rolled-back `@` has a new id.
@@ -3605,6 +3644,75 @@ mod tests {
         assert!(!showable("bash", "user:$6$salt$hash"));
         assert!(!showable("tar", "   "));
         assert!(showable("tar", "./usr/bin/ls"));
+    }
+
+    /// The `///` block right above `fn name` in `src` (attributes between
+    /// them skipped), as `cargo doc` attaches it: empty when there is none.
+    fn doc_above(src: &str, name: &str) -> String {
+        let lines: Vec<&str> = src.lines().collect();
+        let head = [format!("fn {name}("), format!("fn {name}<")];
+        let Some(at) = lines.iter().position(|l| {
+            let t = l.trim_start();
+            let t = t.strip_prefix("pub ").unwrap_or(t);
+            head.iter().any(|h| t.starts_with(h.as_str()))
+        }) else {
+            return String::new();
+        };
+        let mut doc: Vec<&str> = lines[..at]
+            .iter()
+            .rev()
+            .map(|l| l.trim_start())
+            .skip_while(|l| l.starts_with("#[") || l.starts_with("reason =") || *l == ")]")
+            .take_while(|l| l.starts_with("///"))
+            .collect();
+        doc.reverse();
+        doc.join("\n")
+    }
+
+    /// Audit IC-14: four doc blocks headed the function after the one they
+    /// describe, so `cargo doc` explained the wrong thing on functions that
+    /// decide what is deleted and what is let go of.
+    #[test]
+    fn each_doc_block_heads_the_function_it_describes() {
+        let src = include_str!("steps.rs");
+        for (name, says, never) in [
+            ("iso_pkg", "A package file shipped on the ISO", ""),
+            (
+                "installed_build",
+                "has the package file",
+                "A package file shipped on the ISO",
+            ),
+            (
+                "free_space_leftovers",
+                "The partitions step 1 of a free-space install removes",
+                "The two partitions a free-space install just made",
+            ),
+            (
+                "named_partitions",
+                "The two partitions a free-space install just made",
+                "",
+            ),
+            (
+                "release_previous",
+                "Let go of what an earlier, interrupted run",
+                "",
+            ),
+            (
+                "stop_holders",
+                "Stops the LVM volumes",
+                "Let go of what an earlier, interrupted run",
+            ),
+            ("hardware_clock", "The hardware clock's time scale", ""),
+            (
+                "other_systems",
+                "The other systems on the machine for step 7",
+                "The hardware clock's time scale",
+            ),
+        ] {
+            let doc = doc_above(src, name);
+            assert!(doc.contains(says), "{name}: {doc}");
+            assert!(never.is_empty() || !doc.contains(never), "{name}: {doc}");
+        }
     }
 
     #[test]
@@ -4058,7 +4166,7 @@ mod install_tests {
         w("mnt/usr/share/simurvan/boot/limine.png", "png");
         // Windows on a second disk, as the installer's read-only mount shows it.
         w(
-            "tmp/simurvan-install/esp/1/EFI/Microsoft/Boot/bootmgfw.efi",
+            "run/simurvan/install/esp/1/EFI/Microsoft/Boot/bootmgfw.efi",
             "efi",
         );
     }
@@ -4657,6 +4765,55 @@ mod install_tests {
         assert!(rec.ends_with(other), "{rec}");
     }
 
+    /// Audit IC-9: the password's hash went on `usermod -p`'s command
+    /// line, which `/proc/PID/cmdline` shows every process while it runs.
+    /// It now reaches `chpasswd -e` on standard input alone.
+    #[test]
+    fn the_password_hash_is_never_on_a_command_line() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script(),
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        let seen = m.exec.seen();
+        assert!(
+            !seen.iter().any(|c| c.contains("$6$")),
+            "the hash reached a command line: {seen:?}"
+        );
+        assert_eq!(
+            m.exec.fed(),
+            vec![(
+                "arch-chroot /mnt chpasswd -e".to_owned(),
+                "saman:$6$salt$hash\n".to_owned()
+            )]
+        );
+    }
+
+    /// Audit IC-10: the scratch space the LUKS passphrase, the recovery
+    /// key and the password pass through is root's alone, under /run,
+    /// never under world-writable /tmp.
+    #[test]
+    fn the_scratch_space_is_roots_alone_under_run() {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(Env::default().work, Path::new("/run/simurvan/install"));
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script(),
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        let mode = std::fs::metadata(t.path().join("run/simurvan/install"))
+            .map(|md| md.permissions().mode() & 0o7777);
+        assert_eq!(mode.ok(), Some(0o700));
+    }
+
     /// ADR 0027 decision 3: with the image on the medium nothing is
     /// downloaded; the root and `/boot` are unpacked, the shared files
     /// copied from the live system and checked, and the machine's own
@@ -4678,16 +4835,16 @@ mod install_tests {
         assert!(mount.is_some(), "{seen:?}");
         assert!(seen.iter().any(|c| c.starts_with("mount -t squashfs")
             && c.ends_with(
-                "/run/archiso/bootmnt/arch/x86_64/airootfs.sfs /tmp/simurvan-install/live-root"
+                "/run/archiso/bootmnt/arch/x86_64/airootfs.sfs /run/simurvan/install/live-root"
             )));
         let unmount = seen
             .iter()
-            .rposition(|c| c == "umount /tmp/simurvan-install/live-root");
+            .rposition(|c| c == "umount /run/simurvan/install/live-root");
         assert!(unmount > mount, "{seen:?}");
         assert!(
             unmount
                 < seen.iter().position(
-                    |c| c.contains("simurvan-keyring /mnt /tmp/simurvan-install/keyring.log")
+                    |c| c.contains("simurvan-keyring /mnt /run/simurvan/install/keyring.log")
                 ),
             "{seen:?}"
         );
@@ -4705,32 +4862,106 @@ mod install_tests {
         );
     }
 
+    /// Audit IC-11: the bar for the files copied from the live system
+    /// moved only once tar had unpacked the whole root archive, so it stood
+    /// still for most of step 6 and then jumped. The copy here is done
+    /// while tar still runs (its file list comes after); the bar has moved
+    /// by the time the next archive starts.
+    #[test]
+    fn the_copy_moves_the_bar_while_tar_still_unpacks() {
+        use std::cell::{Cell, RefCell};
+        use std::rc::Rc;
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        image_medium(t.path(), false, false);
+        let copied = t.path().join("mnt/usr/lib/firmware/a.bin");
+        let events: Rc<RefCell<Vec<Event>>> = Rc::default();
+        let moved_before_boot = Rc::new(Cell::new(None));
+        let (seen_events, moved) = (Rc::clone(&events), Rc::clone(&moved_before_boot));
+        let exec = script()
+            .ok(
+                "gpgv",
+                "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
+            )
+            // The root archive: tar lists its files once the copy beside it
+            // is done, as a long unpack does while it runs.
+            .respond(
+                "bash -o pipefail -c zstd -dc --long=27 -- \"$1\" | tar -xvpf",
+                move |_| {
+                    let done = || std::fs::metadata(&copied).is_ok_and(|m| m.len() == 20000);
+                    for _ in 0..1000 {
+                        if done() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    // The copying thread reports a file just after writing it.
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    "./etc/\n./etc/hostname\n./usr/\n".to_owned()
+                },
+            )
+            .respond(
+                "bash -o pipefail -c zstd -dc --long=27 -- \"$1\" | tar -xvf",
+                move |_| {
+                    let n = seen_events
+                        .borrow()
+                        .iter()
+                        .filter(|e| matches!(e, Event::Progress(..)))
+                        .count();
+                    moved.set(Some(n));
+                    String::new()
+                },
+            );
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec,
+        };
+        let c = confirmed().expect("fixture plan");
+        let r = install(&m, &Env::default(), &c, &mut |e| {
+            events.borrow_mut().push(e)
+        });
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            moved_before_boot.get().is_some_and(|n| n > 0),
+            "progress events before /boot was unpacked: {:?}",
+            moved_before_boot.get()
+        );
+        assert!(
+            events
+                .borrow()
+                .iter()
+                .any(|e| *e == Event::Progress(20000, 20000)),
+            "{:?}",
+            events.borrow()
+        );
+    }
+
     /// An install from the image on the medium; with `view`, the shared
     /// file is only in the live image's own mount. The commands run.
     fn image_install(view: bool) -> Vec<String> {
         image_install_on(view, false)
     }
 
-    /// [`image_install`]; with `layered`, the medium says the live root
-    /// stands on the block image (ADR 0089).
-    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
-    fn image_install_on(view: bool, layered: bool) -> Vec<String> {
-        let t = tempfile::tempdir().expect("temp dir");
-        setup(t.path());
+    /// A medium under `root` that carries the system image, its shared
+    /// file (20000 bytes at `usr/lib/firmware/a.bin`, in the live root, or
+    /// with `view` only in the live image's own mount) and a manifest that
+    /// checks out; with `layered`, the live root stands on the block image
+    /// (ADR 0089). Returns the shared file's bytes.
+    fn image_medium(root: &Path, view: bool, layered: bool) -> Vec<u8> {
         let fw = vec![3u8; 20000];
-        let live_fw = t.path().join(if view {
-            "tmp/simurvan-install/live-root/usr/lib/firmware/a.bin"
+        let live_fw = root.join(if view {
+            "run/simurvan/install/live-root/usr/lib/firmware/a.bin"
         } else {
             "usr/lib/firmware/a.bin"
         });
-        assert!(std::fs::create_dir_all(live_fw.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::create_dir_all(live_fw.parent().unwrap_or(root)).is_ok());
         assert!(std::fs::write(&live_fw, &fw).is_ok());
         let md = std::fs::metadata(&live_fw);
         let (uid, gid) = md.as_ref().map_or((0, 0), |m| {
             use std::os::unix::fs::MetadataExt;
             (m.uid(), m.gid())
         });
-        let mnt = t.path().join("run/archiso/bootmnt");
+        let mnt = root.join("run/archiso/bootmnt");
         let put = |rel: &str, b: &[u8]| {
             let p = mnt.join(rel);
             assert!(std::fs::create_dir_all(p.parent().unwrap_or(&mnt)).is_ok());
@@ -4759,9 +4990,19 @@ mod install_tests {
         let manifest = crate::medium::write_manifest(&mnt).unwrap_or_default();
         put("simurvan/medium.sha256", manifest.as_bytes());
         put("simurvan/medium.sha256.sig", b"sig");
-        let key = t.path().join("usr/local/share/simurvan/medium/key.gpg");
-        assert!(std::fs::create_dir_all(key.parent().unwrap_or(t.path())).is_ok());
+        let key = root.join("usr/local/share/simurvan/medium/key.gpg");
+        assert!(std::fs::create_dir_all(key.parent().unwrap_or(root)).is_ok());
         assert!(std::fs::write(&key, b"key").is_ok());
+        fw
+    }
+
+    /// [`image_install`]; with `layered`, the medium says the live root
+    /// stands on the block image (ADR 0089).
+    #[allow(clippy::too_many_lines, reason = "one install, set up and checked")]
+    fn image_install_on(view: bool, layered: bool) -> Vec<String> {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let fw = image_medium(t.path(), view, layered);
         let c = confirmed().expect("fixture plan");
         let mut exec = script().ok(
             "gpgv",
@@ -4769,7 +5010,7 @@ mod install_tests {
         );
         if view {
             exec = exec.ok(
-                "findmnt -n -o FSTYPE --mountpoint /tmp/simurvan-install/live-root",
+                "findmnt -n -o FSTYPE --mountpoint /run/simurvan/install/live-root",
                 "squashfs\n",
             );
         }
@@ -4808,9 +5049,9 @@ mod install_tests {
         // unpack, and waited for after the boot images, before step 10;
         // nothing makes it in the chroot any more.
         let at = |p: &str| seen.iter().position(|c| c.contains(p));
-        let begun = at("simurvan-keyring /mnt /tmp/simurvan-install/keyring.log");
+        let begun = at("simurvan-keyring /mnt /run/simurvan/install/keyring.log");
         let waited = seen.iter().rposition(|c| {
-            c.contains("simurvan-keyring-wait /tmp/simurvan-install/keyring.status")
+            c.contains("simurvan-keyring-wait /run/simurvan/install/keyring.status")
         });
         assert!(in_order(at("root.tar.zst /mnt"), begun), "{seen:?}");
         assert!(
@@ -5053,7 +5294,7 @@ mod install_tests {
         assert!(
             in_order(
                 boot,
-                at("simurvan-keyring /mnt /tmp/simurvan-install/keyring.log")
+                at("simurvan-keyring /mnt /run/simurvan/install/keyring.log")
             ),
             "{seen:?}"
         );
@@ -5710,7 +5951,7 @@ mod install_tests {
         // Checked with the base set before anything is downloaded.
         let check = seen.iter().position(|c| {
             c.starts_with("pacman -Sp --root /")
-                && c.contains("/tmp/simurvan-install/fetch-root --print-format %n -- base linux ")
+                && c.contains("/run/simurvan/install/fetch-root --print-format %n -- base linux ")
         });
         assert!(check.is_some(), "{seen:?}");
         assert!(check < pos("bash /usr/local/share/simurvan/packaging/pacman-fetch.sh"));
@@ -5946,7 +6187,7 @@ mod install_tests {
             ],
         );
         let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
-        let conf = t.path().join("tmp/simurvan-install").join(NONFREE_CONF);
+        let conf = t.path().join("run/simurvan/install").join(NONFREE_CONF);
         let c = conf.to_string_lossy();
         // The key first, then the repository's database, then the check
         // with the base set, all before anything is downloaded.
@@ -6374,7 +6615,7 @@ mod install_tests {
             !seen.iter().any(|c| c.contains("secret")),
             "the password reached a command line"
         );
-        assert!(!t.path().join("tmp/simurvan-install/pw").exists());
+        assert!(!t.path().join("run/simurvan/install/pw").exists());
         // The keyboard: the console's, and the same on the login screen and
         // the desktop.
         let read = |p: &str| std::fs::read_to_string(t.path().join(p)).unwrap_or_default();
@@ -6403,7 +6644,7 @@ mod install_tests {
             "{details:?}"
         );
         assert!(
-            details.contains(&"$ arch-chroot /mnt usermod -p \u{2022}\u{2022}\u{2022} saman"),
+            details.contains(&"$ arch-chroot /mnt chpasswd -e"),
             "{details:?}"
         );
         assert!(
@@ -6439,7 +6680,7 @@ mod install_tests {
             && c.chains[0].path
                 == "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi"));
         assert!(seen.iter().any(|c| c
-            == "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /tmp/simurvan-install/esp/1"));
+            == "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /run/simurvan/install/esp/1"));
         assert!(events.contains(&Event::Note(
             "Windows found: it will be in the boot menu".into()
         )));
@@ -6483,7 +6724,7 @@ mod install_tests {
         assert!(!seen.iter().any(|c| c.contains("hwclock --systohc --utc")));
         // Windows was looked for before the clock was set.
         let looked =
-            pos("mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /tmp/simurvan-install/esp/1");
+            pos("mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /run/simurvan/install/esp/1");
         assert!(in_order(looked, clock), "{seen:?}");
         let adjtime = std::fs::read_to_string(t.path().join("mnt/etc/adjtime")).unwrap_or_default();
         assert_eq!(adjtime, "0.0 0 0.0\n0\nLOCAL\n");
@@ -6499,7 +6740,7 @@ mod install_tests {
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         // The other disk's EFI partition holds no Windows Boot Manager.
-        std::fs::remove_dir_all(t.path().join("tmp/simurvan-install/esp/1/EFI"))
+        std::fs::remove_dir_all(t.path().join("run/simurvan/install/esp/1/EFI"))
             .expect("remove the fixture's Windows");
         let (r, seen, events) = whole_install(t.path(), script());
         assert!(r.is_ok(), "{r:?}");
@@ -6581,7 +6822,7 @@ mod install_tests {
         let exec = script_with(
             mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1").fail(
                 "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1",
-                "mount: /tmp/simurvan-install/esp/1: wrong fs type, bad option, bad superblock on /dev/vdb1",
+                "mount: /run/simurvan/install/esp/1: wrong fs type, bad option, bad superblock on /dev/vdb1",
             ),
         );
         let (r, seen, events) = whole_install(t.path(), exec);
@@ -6751,7 +6992,7 @@ mod install_tests {
         assert!(
             seen.iter().any(|c| c.starts_with(
                 "cryptsetup luksFormat --type luks2 --batch-mode --pbkdf argon2id --label Simurvan --key-file "
-            ) && c.ends_with("/tmp/simurvan-install/luks-key /dev/nvme0n1p6"))
+            ) && c.ends_with("/run/simurvan/install/luks-key /dev/nvme0n1p6"))
         );
         // The recovery key: a second slot, from a file only the live
         // system's tmpfs holds, never on a command line.
@@ -6778,13 +7019,13 @@ mod install_tests {
         assert!(
             seen.iter()
                 .any(|c| c.starts_with("cryptsetup open --key-file ")
-                    && c.ends_with("/tmp/simurvan-install/luks-key /dev/nvme0n1p6 simurvan"))
+                    && c.ends_with("/run/simurvan/install/luks-key /dev/nvme0n1p6 simurvan"))
         );
         assert!(
             seen.iter()
                 .any(|c| c == "mkfs.btrfs -f -L simurvan /dev/mapper/simurvan")
         );
-        assert!(!t.path().join("tmp/simurvan-install/luks-key").exists());
+        assert!(!t.path().join("run/simurvan/install/luks-key").exists());
         for secret in ["correct horse", "secret"] {
             assert!(
                 !seen.iter().any(|c| c.contains(secret)),

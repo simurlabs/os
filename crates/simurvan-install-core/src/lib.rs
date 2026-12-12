@@ -3,8 +3,12 @@
 //! * [`preflight`]: may this machine be installed to at all (live ISO,
 //!   UEFI, `x86_64`, memory)?
 //! * [`disks`]: the disks, and which of them may be erased: never the one
-//!   the ISO runs from, never one with a mounted, swap or device-mapper
-//!   partition, never one under [`disks::MIN_SIZE`].
+//!   the ISO runs from, never one with a mounted partition or volume, or
+//!   active swap, never one under [`disks::MIN_SIZE`]. LVM volumes, RAID
+//!   arrays, unlocked LUKS containers and other device-mapper devices that
+//!   are active but not mounted, on this disk alone, keep it offered: the
+//!   erase stops them first ([`disks::Disk::held`]); one shared with
+//!   another disk refuses both.
 //! * [`medium`]: the boot medium proves itself against its signed
 //!   manifest before any disk is touched (ADR 0025).
 //! * [`answers`]: what the user chose, checked; read from the interface or
@@ -55,6 +59,7 @@ pub mod preflight;
 pub mod regions;
 pub mod rescue;
 pub mod root_image;
+mod secret;
 pub mod steps;
 pub mod wifi;
 
