@@ -3586,8 +3586,15 @@ fn boot_entry<E: Exec>(
             "Kept an old Simurvan boot entry (Boot{n:04X}): {why}. If it no longer starts anything, remove it in the firmware's setup or with `efibootmgr -b {n:04X} -B`"
         )));
     }
-    let crate::firmware::Outcome::Refused(why) = reg.outcome else {
-        return;
+    let why = match reg.outcome {
+        crate::firmware::Outcome::Refused(why) => why,
+        crate::firmware::Outcome::NotFirst(why) => {
+            progress(Event::Note(format!(
+                "Simurvan's boot entry is in the firmware's list but not first ({why}), so the firmware may start another system. Move \"Simurvan\" first in the firmware's setup, or run `sudo efibootmgr --bootorder` with its number first"
+            )));
+            return;
+        }
+        crate::firmware::Outcome::Present | crate::firmware::Outcome::Created => return,
     };
     progress(Event::Note(match target {
         Target::Disk => format!(
@@ -4167,6 +4174,46 @@ mod install_tests {
             no_guid.iter().any(|e| matches!(e, Event::Note(n)
                 if n.contains("no partition GUID") && n.contains("firmware's setup"))),
             "{no_guid:?}"
+        );
+    }
+    /// Audit IC-12: an entry the firmware keeps but will not put first is
+    /// a note that says how to put it first, never silence.
+    #[test]
+    fn an_entry_the_firmware_will_not_put_first_is_a_note_with_the_fix() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let ours = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        crate::firmware::tests::entry(
+            t.path(),
+            1,
+            "Simurvan",
+            ours,
+            "\\EFI\\simurvan\\BOOTX64.EFI",
+        );
+        crate::firmware::tests::order(t.path(), &[0, 1]);
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: Script::default()
+                .fail("efibootmgr --quiet --bootorder", "Input/output error")
+                .lenient(),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let mut events = Vec::new();
+        boot_entry(
+            &m,
+            "/dev/vda",
+            "1",
+            Ok(ours),
+            &[],
+            &Target::Disk,
+            &mut |e| {
+                events.push(e);
+            },
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("not first") && n.contains("Input/output error")
+                    && n.contains("efibootmgr --bootorder"))),
+            "{events:?}"
         );
     }
     use crate::answers::Answers;
