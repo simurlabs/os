@@ -168,8 +168,9 @@ fn firmware_entry_fix<E: simurvan_system::Exec>(m: &simurvan_system::Machine<E>)
                 })
                 .unwrap_or_else(|| "the EFI partition".to_owned());
             format!(
-                "the firmware has no entry for /{} any more: make one with sudo efibootmgr --create --disk <the disk of {source}> --part <its partition number> --loader '\\EFI\\simurvan\\BOOTX64.EFI' --label Simurvan --unicode (it goes first in BootOrder), then restart",
-                limine::limine_primary(m.arch)
+                "the firmware has no entry for /{} any more: make one with sudo efibootmgr --create --disk <the disk of {source}> --part <its partition number> --loader '{}' --label Simurvan --unicode (it goes first in BootOrder), then restart",
+                limine::limine_primary(m.arch),
+                limine::limine_loader_path(m.arch)
             )
         }
     }
@@ -492,13 +493,17 @@ pub fn check(host: &Host) -> CheckResult {
     {
         space_checks(&m, c, &mut problems, &mut notes);
     }
-    let shipped = digest(&host.path("/usr/share/limine/BOOTX64.EFI"));
-    for bin in ["EFI/simurvan/BOOTX64.EFI", "EFI/BOOT/BOOTX64.EFI"] {
+    // The machine's own Limine binary: the package's and both copies on the
+    // EFI partition carry its architecture's name (audit RC-11).
+    let shipped = digest(&host.path(&limine::limine_shipped(m.arch)));
+    let (primary, removable) = (
+        limine::limine_primary(m.arch),
+        limine::limine_removable(m.arch),
+    );
+    for bin in [&primary, &removable] {
         match digest(&esp.join(bin)) {
             None => problems.push(format!("{}/{bin} is missing", limine::ESP)),
-            Some(d)
-                if shipped.as_ref().is_some_and(|s| *s != d) && bin.starts_with("EFI/simurvan") =>
-            {
+            Some(d) if shipped.as_ref().is_some_and(|s| *s != d) && *bin == primary => {
                 problems.push(format!(
                     "{}/{bin} differs from the installed limine package's",
                     limine::ESP
@@ -545,11 +550,15 @@ mod tests {
     use std::path::Path;
 
     fn host(t: &Path) -> Host {
+        arch_host(t, simurvan_system::Arch::X86_64)
+    }
+    /// A root that plays a machine of `arch`.
+    fn arch_host(t: &Path, arch: simurvan_system::Arch) -> Host {
         Host {
             root: t.to_owned(),
             path_dirs: vec![],
             config_path: None,
-            arch: simurvan_system::Arch::X86_64,
+            arch,
         }
     }
     fn w(t: &Path, p: &str, b: &[u8]) {
@@ -558,6 +567,11 @@ mod tests {
         assert!(std::fs::write(p, b).is_ok());
     }
     fn limine_host(t: &Path) {
+        arch_limine_host(t, simurvan_system::Arch::X86_64);
+    }
+    /// A whole Limine setup on a machine of `arch`: its boot files carry
+    /// that architecture's names, as the installer writes them.
+    fn arch_limine_host(t: &Path, arch: simurvan_system::Arch) {
         for (n, b) in [("vmlinuz-linux", "K"), ("initramfs-linux.img", "I")] {
             w(t, &format!("boot/{n}"), b.as_bytes());
         }
@@ -574,15 +588,15 @@ mod tests {
         let m = simurvan_system::Machine {
             root: t.to_owned(),
             exec: simurvan_system::System,
-            arch: simurvan_system::Arch::X86_64,
+            arch,
         };
         assert!(limine::write_config(&m, &limine::standard(&files, "root=UUID=x rw")).is_ok());
         for b in [
-            "usr/share/limine/BOOTX64.EFI",
-            "boot/EFI/simurvan/BOOTX64.EFI",
-            "boot/EFI/BOOT/BOOTX64.EFI",
+            limine::limine_shipped(arch),
+            format!("{}/{}", limine::ESP, limine::limine_primary(arch)),
+            format!("{}/{}", limine::ESP, limine::limine_removable(arch)),
         ] {
-            w(t, b, b"limine");
+            w(t, b.trim_start_matches('/'), b"limine");
         }
         assert!(std::fs::create_dir_all(t.join("sys/firmware/efi/efivars")).is_ok());
         w(t, "proc/self/mountinfo", MOUNTS.as_bytes());
@@ -612,7 +626,7 @@ mod tests {
         w(
             t,
             &format!("sys/firmware/efi/efivars/Boot0001-{}", limine::GLOBAL_GUID),
-            &limine::load_option_bytes("Simurvan", [1; 16], "\\EFI\\simurvan\\BOOTX64.EFI"),
+            &limine::load_option_bytes("Simurvan", [1; 16], &limine::limine_loader_path(arch)),
         );
         w(
             t,
@@ -809,6 +823,7 @@ mod tests {
         assert!(
             r.hint.contains("sudo efibootmgr --create")
                 && r.hint.contains("/dev/vda1")
+                && r.hint.contains("--loader '\\EFI\\simurvan\\BOOTX64.EFI'")
                 && r.hint.contains("--label Simurvan"),
             "{}",
             r.hint
@@ -821,6 +836,42 @@ mod tests {
             arch: simurvan_system::Arch::X86_64,
         });
         assert!(fix.contains("firmware setup's boot order"), "{fix}");
+    }
+
+    /// Audit RC-11: doctor named the `x86_64` Limine files itself, so an
+    /// aarch64 machine's whole setup (`BOOTAA64.EFI` on both EFI paths)
+    /// was reported missing, and the efibootmgr command it gave for a lost
+    /// firmware entry pointed at a `BOOTX64.EFI` that machine does not have.
+    #[test]
+    fn an_aarch64_machine_is_judged_and_told_by_its_own_limine_files() {
+        let arm = simurvan_system::Arch::Aarch64;
+        let t = tempfile::tempdir().expect("temp dir");
+        arch_limine_host(t.path(), arm);
+        let r = check(&arch_host(t.path(), arm));
+        assert_eq!(r.status, Status::Pass, "{}", r.summary);
+        // The firmware entry is gone and the boot came through the
+        // removable path: the command makes an entry for this machine's file.
+        w(t.path(), "boot/simurvan/trial", b"simurvan-previous-a\n");
+        loader_entries(t.path(), &[limine::ENTRY_PREVIOUS_A]);
+        assert!(std::fs::remove_file(efivar(t.path(), "Boot0001", limine::GLOBAL_GUID)).is_ok());
+        let r = check(&arch_host(t.path(), arm));
+        assert!(
+            r.hint.contains("--loader '\\EFI\\simurvan\\BOOTAA64.EFI'")
+                && !r.hint.contains("BOOTX64"),
+            "{}",
+            r.hint
+        );
+        // A copy that differs from the package's is still named, by its
+        // own name.
+        w(t.path(), "boot/EFI/simurvan/BOOTAA64.EFI", b"old limine");
+        let r = check(&arch_host(t.path(), arm));
+        assert!(
+            r.summary.contains(
+                "/boot/EFI/simurvan/BOOTAA64.EFI differs from the installed limine package's"
+            ),
+            "{}",
+            r.summary
+        );
     }
 
     #[test]

@@ -1,11 +1,12 @@
 //! The firmware's boot entry for Simurvan (ADR 0031).
 //!
-//! An entry is Simurvan's when it starts `\EFI\simurvan\BOOTX64.EFI`, and
-//! it is this install's when its hard drive node names this install's EFI
-//! partition. Labels prove nothing: the firmware, the user or an earlier
-//! install may call anything "Simurvan". The entry is written, then read
-//! back from efivarfs: firmware that accepts the write and keeps nothing
-//! is refused, never assumed.
+//! An entry is Simurvan's when it starts the machine's
+//! [`limine::limine_loader_path`] (`\EFI\simurvan\BOOTX64.EFI` on `x86_64`,
+//! `BOOTAA64.EFI` on `aarch64`), and it is this install's when its hard
+//! drive node names this install's EFI partition. Labels prove nothing:
+//! the firmware, the user or an earlier install may call anything
+//! "Simurvan". The entry is written, then read back from efivarfs: firmware
+//! that accepts the write and keeps nothing is refused, never assumed.
 
 use simurvan_system::{Exec, Machine, limine};
 
