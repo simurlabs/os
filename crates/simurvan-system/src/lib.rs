@@ -103,22 +103,83 @@ pub(crate) fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
 pub(crate) mod failpoint {
     use std::cell::RefCell;
     thread_local! {
-        static ARMED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        /// Armed points, each with the hits it lets pass before it fails.
+        static ARMED: RefCell<Vec<(String, usize)>> = const { RefCell::new(Vec::new()) };
     }
     /// Make `name` fail, once.
     pub fn arm(name: &str) {
-        ARMED.with(|a| a.borrow_mut().push(name.to_owned()));
+        arm_nth(name, 1);
+    }
+    /// Make the `nth` hit of `name` from now fail (1: the next one), once.
+    pub fn arm_nth(name: &str, nth: usize) {
+        ARMED.with(|a| {
+            a.borrow_mut()
+                .push((name.to_owned(), nth.saturating_sub(1)));
+        });
     }
     pub fn disarm_all() {
         ARMED.with(|a| a.borrow_mut().clear());
     }
+    /// A simulated kill (power cut, `kill -9`) at a step boundary: the
+    /// panic payload [`step`] throws. Nothing after the boundary runs, not
+    /// even an error path; tests catch it and boot the machine as the
+    /// disk left it (ADR 0094).
+    #[derive(Debug)]
+    pub struct Crash;
+
+    thread_local! {
+        /// Boundaries passed since [`count`], and the one to die at.
+        static STEPS: RefCell<Option<(Vec<String>, Option<usize>)>> = const { RefCell::new(None) };
+    }
+    /// Count every boundary from now on; die at the `at`-th (from 1).
+    pub fn count(at: Option<usize>) {
+        STEPS.with(|s| *s.borrow_mut() = Some((Vec::new(), at)));
+    }
+    /// Stop counting; the boundaries passed, by name.
+    pub fn counted() -> Vec<String> {
+        STEPS.with(|s| {
+            s.borrow_mut()
+                .take()
+                .map(|(seen, _)| seen)
+                .unwrap_or_default()
+        })
+    }
+    /// A step boundary: every fail point is one, and so is each program the
+    /// fake machine runs (before and after it).
+    #[expect(
+        clippy::panic,
+        reason = "a simulated kill must stop the run where it is, past every error path"
+    )]
+    pub fn step(name: &str) {
+        let die = STEPS.with(|s| {
+            let mut s = s.borrow_mut();
+            let Some((seen, at)) = s.as_mut() else {
+                return false;
+            };
+            seen.push(name.to_owned());
+            let die = *at == Some(seen.len());
+            if die {
+                // The kill happens once; what was passed stays readable.
+                *at = None;
+            }
+            die
+        });
+        if die {
+            std::panic::panic_any(Crash);
+        }
+    }
     pub fn hit(name: &str) -> bool {
         ARMED.with(|a| {
             let mut a = a.borrow_mut();
-            a.iter()
-                .position(|n| n == name)
+            let fired = a
+                .iter()
+                .position(|(n, pass)| n == name && *pass == 0)
                 .map(|i| a.remove(i))
-                .is_some()
+                .is_some();
+            for (_, pass) in a.iter_mut().filter(|(n, pass)| n == name && *pass > 0) {
+                *pass -= 1;
+            }
+            fired
         })
     }
 }
@@ -126,6 +187,8 @@ pub(crate) mod failpoint {
 /// Fail here when a test armed `name`; nothing in real builds.
 #[allow(clippy::unnecessary_wraps)]
 pub(crate) fn fail_point(name: &str) -> Result<(), Error> {
+    #[cfg(test)]
+    failpoint::step(name);
     #[cfg(test)]
     if failpoint::hit(name) {
         return Err(Error::Io {

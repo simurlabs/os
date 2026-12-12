@@ -1,0 +1,8 @@
+E2E-TEXT-BAR: desktop bar read as console text (check_handoff.py kind_of)
+Evidence: run 48953834289 Dual boot jobs 150569729053, 150576368333, 150584336423: 'NOT one picture: not the login screen's picture: text x1'. Frame = desktop bar pill on night, 98.22% flat, 257 light samples (all in the pill).
+Root cause: tests/e2e/check_handoff.py flat_of() counts every light grey sample off the flat colour as a glyph; a solid UI panel is counted as text when the screen crosses FLAT_SHARE 0.98.
+Fix: panels() removes light samples joined to a sample with 4 light grid neighbours; text strokes never form one. Black/text refusal unchanged.
+Before (fix stashed): 87 passed, 1 failed (FAIL the desktop's bar alone on the night is not text)
+After: pixel_checks 88 passed, 0 failed; handoff_test 134/0; boot_screen_test 143/0
+desktop-bar-night.png	night	0.0000	29,32,39
+text-login-night.png	text	0.0000	26,29,36
