@@ -7,6 +7,7 @@ use crate::disks::{ESP_NAME, ESP_NAME_UNFINISHED, ROOT_NAME, ROOT_NAME_UNFINISHE
 use crate::events::{Journal, Record, State};
 use crate::plan::{Confirmed, SUBVOLUMES, Target};
 use crate::regions;
+use crate::secret::write_secret;
 use crate::{Error, step_err};
 use simurvan_system::limine::{self, KernelFiles};
 use simurvan_system::{Exec, Machine};
@@ -19,7 +20,9 @@ pub struct Env {
     pub share: PathBuf,
     /// Where the new system is mounted.
     pub mnt: String,
-    /// Scratch space on the live system (RAM).
+    /// Scratch space on the live system (RAM), root's alone (0700): the
+    /// LUKS passphrase, the recovery key and the password pass through it
+    /// (audit IC-10).
     pub work: PathBuf,
     /// The architecture the hardware table is read for (ADR 0042): this
     /// build's own; tests name the recorded machine's.
@@ -31,7 +34,10 @@ impl Default for Env {
         Self {
             share: PathBuf::from("/usr/local/share/simurvan"),
             mnt: "/mnt".into(),
-            work: PathBuf::from("/tmp/simurvan-install"),
+            // Under /run (a tmpfs only root can write to), never under
+            // world-writable /tmp, where anyone could make the folder or a
+            // link in it first (audit IC-10).
+            work: PathBuf::from("/run/simurvan/install"),
             arch: std::env::consts::ARCH.to_owned(),
         }
     }
@@ -1942,9 +1948,9 @@ fn install_steps<E: Exec>(
     let disk = plan.disk.path.as_str();
     let mnt = env.mnt.as_str();
     let work = m.path(&env.work.to_string_lossy());
-    std::fs::create_dir_all(&work).map_err(|e| Error::Step {
+    crate::secret::private_dir(&work).map_err(|message| Error::Step {
         step: STEPS[0],
-        message: e.to_string(),
+        message,
     })?;
     let mut step = 0;
     let mut begin = |i: usize, progress: &mut dyn FnMut(Event)| {
@@ -2612,9 +2618,9 @@ fn install_steps<E: Exec>(
             "{}/etc/NetworkManager/system-connections/{file}",
             env.mnt
         ));
-        write_secret(&p, text).map_err(|e| Error::Step {
+        write_secret(&p, text).map_err(|message| Error::Step {
             step: STEPS[7],
-            message: format!("{}: {e}", p.display()),
+            message,
         })?;
     }
     if !wifi.is_empty() {
@@ -3304,22 +3310,6 @@ fn target_mounted<E: Exec>(
         }
     }
     Ok(())
-}
-
-fn write_secret(p: &Path, s: &str) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
-    }
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(p)
-        .map_err(|e| e.to_string())?;
-    f.write_all(s.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// `subvolid=` out of btrfs lines: a rolled-back `@` has a new id.
@@ -4120,7 +4110,7 @@ mod install_tests {
         w("mnt/usr/share/simurvan/boot/limine.png", "png");
         // Windows on a second disk, as the installer's read-only mount shows it.
         w(
-            "tmp/simurvan-install/esp/1/EFI/Microsoft/Boot/bootmgfw.efi",
+            "run/simurvan/install/esp/1/EFI/Microsoft/Boot/bootmgfw.efi",
             "efi",
         );
     }
@@ -4719,6 +4709,27 @@ mod install_tests {
         assert!(rec.ends_with(other), "{rec}");
     }
 
+    /// Audit IC-10: the scratch space the LUKS passphrase, the recovery
+    /// key and the password pass through is root's alone, under /run,
+    /// never under world-writable /tmp.
+    #[test]
+    fn the_scratch_space_is_roots_alone_under_run() {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(Env::default().work, Path::new("/run/simurvan/install"));
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script(),
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        let mode = std::fs::metadata(t.path().join("run/simurvan/install"))
+            .map(|md| md.permissions().mode() & 0o7777);
+        assert_eq!(mode.ok(), Some(0o700));
+    }
+
     /// ADR 0027 decision 3: with the image on the medium nothing is
     /// downloaded; the root and `/boot` are unpacked, the shared files
     /// copied from the live system and checked, and the machine's own
@@ -4740,16 +4751,16 @@ mod install_tests {
         assert!(mount.is_some(), "{seen:?}");
         assert!(seen.iter().any(|c| c.starts_with("mount -t squashfs")
             && c.ends_with(
-                "/run/archiso/bootmnt/arch/x86_64/airootfs.sfs /tmp/simurvan-install/live-root"
+                "/run/archiso/bootmnt/arch/x86_64/airootfs.sfs /run/simurvan/install/live-root"
             )));
         let unmount = seen
             .iter()
-            .rposition(|c| c == "umount /tmp/simurvan-install/live-root");
+            .rposition(|c| c == "umount /run/simurvan/install/live-root");
         assert!(unmount > mount, "{seen:?}");
         assert!(
             unmount
                 < seen.iter().position(
-                    |c| c.contains("simurvan-keyring /mnt /tmp/simurvan-install/keyring.log")
+                    |c| c.contains("simurvan-keyring /mnt /run/simurvan/install/keyring.log")
                 ),
             "{seen:?}"
         );
@@ -4781,7 +4792,7 @@ mod install_tests {
         setup(t.path());
         let fw = vec![3u8; 20000];
         let live_fw = t.path().join(if view {
-            "tmp/simurvan-install/live-root/usr/lib/firmware/a.bin"
+            "run/simurvan/install/live-root/usr/lib/firmware/a.bin"
         } else {
             "usr/lib/firmware/a.bin"
         });
@@ -4831,7 +4842,7 @@ mod install_tests {
         );
         if view {
             exec = exec.ok(
-                "findmnt -n -o FSTYPE --mountpoint /tmp/simurvan-install/live-root",
+                "findmnt -n -o FSTYPE --mountpoint /run/simurvan/install/live-root",
                 "squashfs\n",
             );
         }
@@ -4870,9 +4881,9 @@ mod install_tests {
         // unpack, and waited for after the boot images, before step 10;
         // nothing makes it in the chroot any more.
         let at = |p: &str| seen.iter().position(|c| c.contains(p));
-        let begun = at("simurvan-keyring /mnt /tmp/simurvan-install/keyring.log");
+        let begun = at("simurvan-keyring /mnt /run/simurvan/install/keyring.log");
         let waited = seen.iter().rposition(|c| {
-            c.contains("simurvan-keyring-wait /tmp/simurvan-install/keyring.status")
+            c.contains("simurvan-keyring-wait /run/simurvan/install/keyring.status")
         });
         assert!(in_order(at("root.tar.zst /mnt"), begun), "{seen:?}");
         assert!(
@@ -5115,7 +5126,7 @@ mod install_tests {
         assert!(
             in_order(
                 boot,
-                at("simurvan-keyring /mnt /tmp/simurvan-install/keyring.log")
+                at("simurvan-keyring /mnt /run/simurvan/install/keyring.log")
             ),
             "{seen:?}"
         );
@@ -5772,7 +5783,7 @@ mod install_tests {
         // Checked with the base set before anything is downloaded.
         let check = seen.iter().position(|c| {
             c.starts_with("pacman -Sp --root /")
-                && c.contains("/tmp/simurvan-install/fetch-root --print-format %n -- base linux ")
+                && c.contains("/run/simurvan/install/fetch-root --print-format %n -- base linux ")
         });
         assert!(check.is_some(), "{seen:?}");
         assert!(check < pos("bash /usr/local/share/simurvan/packaging/pacman-fetch.sh"));
@@ -6008,7 +6019,7 @@ mod install_tests {
             ],
         );
         let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
-        let conf = t.path().join("tmp/simurvan-install").join(NONFREE_CONF);
+        let conf = t.path().join("run/simurvan/install").join(NONFREE_CONF);
         let c = conf.to_string_lossy();
         // The key first, then the repository's database, then the check
         // with the base set, all before anything is downloaded.
@@ -6436,7 +6447,7 @@ mod install_tests {
             !seen.iter().any(|c| c.contains("secret")),
             "the password reached a command line"
         );
-        assert!(!t.path().join("tmp/simurvan-install/pw").exists());
+        assert!(!t.path().join("run/simurvan/install/pw").exists());
         // The keyboard: the console's, and the same on the login screen and
         // the desktop.
         let read = |p: &str| std::fs::read_to_string(t.path().join(p)).unwrap_or_default();
@@ -6501,7 +6512,7 @@ mod install_tests {
             && c.chains[0].path
                 == "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi"));
         assert!(seen.iter().any(|c| c
-            == "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /tmp/simurvan-install/esp/1"));
+            == "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /run/simurvan/install/esp/1"));
         assert!(events.contains(&Event::Note(
             "Windows found: it will be in the boot menu".into()
         )));
@@ -6545,7 +6556,7 @@ mod install_tests {
         assert!(!seen.iter().any(|c| c.contains("hwclock --systohc --utc")));
         // Windows was looked for before the clock was set.
         let looked =
-            pos("mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /tmp/simurvan-install/esp/1");
+            pos("mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /run/simurvan/install/esp/1");
         assert!(in_order(looked, clock), "{seen:?}");
         let adjtime = std::fs::read_to_string(t.path().join("mnt/etc/adjtime")).unwrap_or_default();
         assert_eq!(adjtime, "0.0 0 0.0\n0\nLOCAL\n");
@@ -6561,7 +6572,7 @@ mod install_tests {
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         // The other disk's EFI partition holds no Windows Boot Manager.
-        std::fs::remove_dir_all(t.path().join("tmp/simurvan-install/esp/1/EFI"))
+        std::fs::remove_dir_all(t.path().join("run/simurvan/install/esp/1/EFI"))
             .expect("remove the fixture's Windows");
         let (r, seen, events) = whole_install(t.path(), script());
         assert!(r.is_ok(), "{r:?}");
@@ -6643,7 +6654,7 @@ mod install_tests {
         let exec = script_with(
             mounted(Script::default(), 7, "/dev/vda2", "/dev/vda1").fail(
                 "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1",
-                "mount: /tmp/simurvan-install/esp/1: wrong fs type, bad option, bad superblock on /dev/vdb1",
+                "mount: /run/simurvan/install/esp/1: wrong fs type, bad option, bad superblock on /dev/vdb1",
             ),
         );
         let (r, seen, events) = whole_install(t.path(), exec);
@@ -6813,7 +6824,7 @@ mod install_tests {
         assert!(
             seen.iter().any(|c| c.starts_with(
                 "cryptsetup luksFormat --type luks2 --batch-mode --pbkdf argon2id --label Simurvan --key-file "
-            ) && c.ends_with("/tmp/simurvan-install/luks-key /dev/nvme0n1p6"))
+            ) && c.ends_with("/run/simurvan/install/luks-key /dev/nvme0n1p6"))
         );
         // The recovery key: a second slot, from a file only the live
         // system's tmpfs holds, never on a command line.
@@ -6840,13 +6851,13 @@ mod install_tests {
         assert!(
             seen.iter()
                 .any(|c| c.starts_with("cryptsetup open --key-file ")
-                    && c.ends_with("/tmp/simurvan-install/luks-key /dev/nvme0n1p6 simurvan"))
+                    && c.ends_with("/run/simurvan/install/luks-key /dev/nvme0n1p6 simurvan"))
         );
         assert!(
             seen.iter()
                 .any(|c| c == "mkfs.btrfs -f -L simurvan /dev/mapper/simurvan")
         );
-        assert!(!t.path().join("tmp/simurvan-install/luks-key").exists());
+        assert!(!t.path().join("run/simurvan/install/luks-key").exists());
         for secret in ["correct horse", "secret"] {
             assert!(
                 !seen.iter().any(|c| c.contains(secret)),

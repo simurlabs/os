@@ -59,6 +59,7 @@ pub mod preflight;
 pub mod regions;
 pub mod rescue;
 pub mod root_image;
+mod secret;
 pub mod steps;
 pub mod wifi;
 
