@@ -245,8 +245,9 @@ fn validate_update(u: &Update, out: &mut Vec<Diagnostic>) {
 
 /// Keys `system.toml` validates that nothing applies yet (ROADMAP phase 2,
 /// audit RC-5), each with where that setting lives today. Only
-/// `appearance.theme`, `update.snapshot_before_update`,
-/// `update.keep_snapshots` and `[[project]]` are read outside this crate.
+/// `appearance.theme`, `appearance.reduced_motion`,
+/// `update.snapshot_before_update`, `update.keep_snapshots` and
+/// `[[project]]` are read outside this crate.
 const NOT_APPLIED: [(&str, &str); 11] = [
     (
         "system.timezone",

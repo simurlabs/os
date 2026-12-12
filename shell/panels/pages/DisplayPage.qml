@@ -21,6 +21,7 @@ FocusScope {
             id: bright
             Layout.fillWidth: true
             visible: Status.brightness !== null
+            label: "Brightness"
             icon: "sun"
             minimum: 5
             value: Status.brightness || 0
@@ -45,7 +46,7 @@ FocusScope {
                 Label { text: "Warm colors"; strong: true }
                 Label { text: "Easier on the eyes after dark (4500 K)"; small: true; color: Theme.muted }
             }
-            Toggle { id: night; on: Status.nightLight; onToggled: Status.setNightLight(!on) }
+            Toggle { id: night; label: "Night light"; on: Status.nightLight; onToggled: Status.setNightLight(!on) }
         }
 
         KeyHints {

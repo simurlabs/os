@@ -59,11 +59,15 @@ FocusScope {
             onBack: Ui.back()
             Item {
                 width: 28; height: 28
+                Accessible.role: Accessible.Button
+                Accessible.name: "Scan for networks"
+                Accessible.onPressAction: Status.scan(true)
                 Icon { anchors.centerIn: parent; name: "refresh"; size: 18; color: Status.scanning ? Theme.accent : Theme.subtext }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Status.scan(true) }
             }
             Toggle {
                 id: radio
+                label: "Wi-Fi"
                 on: Status.wifi !== null && Status.wifi.enabled
                 onToggled: Status.setWifi(!on)
             }

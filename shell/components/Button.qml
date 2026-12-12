@@ -17,6 +17,13 @@ Rectangle {
     border.color: primary ? Theme.accent : (danger ? Theme.dangerSoft : Theme.border)
     border.width: 1
     activeFocusOnTab: true
+    // For a screen reader (audit UI-6): its words, or `label` when the
+    // words alone do not say what it does.
+    property string label: ""
+    Accessible.role: Accessible.Button
+    Accessible.name: label !== "" ? label : text
+    Accessible.focusable: true
+    Accessible.onPressAction: root.clicked()
 
     readonly property color ink: primary ? Theme.accentInk : (danger ? Theme.danger : Theme.text)
 

@@ -86,11 +86,14 @@ build.
 ## Motion
 
 160 ms, ease-out, opacity and a 4 px rise ("glaze"). No bounce, no zoom.
-Everything respects reduced-motion.
+Everything respects reduced motion (`appearance.reduced_motion` in
+system.toml, `SIMURVAN_REDUCED_MOTION=1`; ADR 0135).
 
 ## Rules for components
 
 - Use tokens only; no raw colors in QML.
 - Every interactive element has a visible keyboard focus state.
+- Every interactive element has an accessible role and name; one with no
+  words of its own takes a `label` (ADR 0135). State is never colour alone.
 - Opaque pixels only in overlays (lesson learned on Hyprland: straight-alpha
   white can render black).

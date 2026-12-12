@@ -188,7 +188,7 @@ ok("0081: Caps Lock as Hyprland says", keyboard(devices(kb(true, "English (US)",
 ok("0081: what Hyprland did not say says nothing",
    ["", "not json", "{}", devices(), devices({ main: true }), devices({ main: true, active_keymap: "English (US)" })].every(j => (k => k.other === "" && k.caps === null && k.base === "English (US)")(keyboard(j, "English (US)"))));
 ok("0081: the hint: only what is so", hint(false, "") === "" && hint(true, "") === "Caps Lock" && hint(false, "Persian") === "Persian" && hint(true, "Persian") === "Caps Lock \u00b7 Persian");
-ok("0072: a wrong password says nothing (the ember line says it)", failureWords("Wrong password") === "");
+ok("UI-6: a wrong password is said in words, not by colour and motion alone", failureWords("Wrong password") === "Wrong password" && failureWords("  Wrong password\n") === "Wrong password");
 ok("0072: what PAM said is shown", failureWords("The account is locked due to 3 failed logins.") === "The account is locked due to 3 failed logins.");
 ok("0072: the text login a second prompt needs is shown", failureWords("This account needs the text login (Ctrl+Alt+F2)").indexOf("Ctrl+Alt+F2") >= 0);
 // ADR 0082: the light of the hour, by the local clock.
@@ -345,6 +345,55 @@ check "UI-5: the login screen reads the people through People.js" bash -c 'grep 
 check "UI-5: ... from systemd's user database once its first frame is on the screen" bash -c 'grep -qF "command: [\"userdbctl\", \"--output=classic\", \"--no-pager\", \"--no-legend\", \"user\"]" "$1" && grep -A8 "function sayDrawn()" "$1" | grep -qF "userdb.running = true;"' _ "$GQ5"
 check "UI-5: a username is asked when no one is listed, or after Ctrl+U" bash -c 'grep -qF "readonly property bool askingName: phase === \"idle\" && (users.length === 0 || nameAsked) && typedName === \"\"" "$1" && grep -qF "onAskName: root.askName()" "$1"' _ "$GQ5"
 check "UI-5: the field can take a username (Ctrl+U asks for one)" bash -c 'grep -qF "property bool askingName: false" "$1" && grep -qF "signal askName" "$1" && grep -qF "event.key === Qt.Key_U && (event.modifiers & Qt.ControlModifier)" "$1"' _ "$HL5"
+
+# ---- UI-6 (ADR 0135): what a screen reader is told
+HL6=$ROOT/shell/greeter/Hairline.qml
+check "UI-6: the login field is an editable text named for what it asks, a password edit while hidden" bash -c 'grep -qxF "        Accessible.role: Accessible.EditableText" "$1" && grep -qxF "        Accessible.name: field.askingName ? \"Username\" : field.person !== \"\" ? \"Password for \" + field.person : \"Password\"" "$1" && grep -qxF "        Accessible.passwordEdit: echoMode === TextInput.Password" "$1"' _ "$HL6"
+check "UI-6: ... and its description is the words under the line (Wrong password)" grep -qxF "        Accessible.description: field.words" "$HL6"
+check "UI-6: the words under the line are drawn in parchment" bash -c 'grep -A8 "        text: field.words" "$1" | grep -qxF "        color: Z.parchment"' _ "$HL6"
+# Every control has a role and a name; the ones with no words of their own
+# take a label, and every place that uses one gives it.
+tally < <(SHELL_DIR=$ROOT/shell node - <<'JS'
+const fs = require("fs"), path = require("path");
+const dir = process.env.SHELL_DIR;
+const ok = (name, cond) => console.log((cond ? "PASS " : "FAIL ") + name);
+const comp = n => fs.readFileSync(path.join(dir, "components", n + ".qml"), "utf8");
+const names = { Button: 'label !== "" ? label : text', Toggle: "label", Tile: "title", Segmented: "label", SliderRow: "label", ListRow: "title", Field: "root.placeholder", Pill: "label" };
+for (const [n, name] of Object.entries(names)) {
+    const t = comp(n);
+    ok("UI-6: " + n + " has an accessible role", /^\s+Accessible\.role: Accessible\.\w+$/m.test(t));
+    ok("UI-6: " + n + " is named by " + name, t.split("\n").some(l => l.trim() === "Accessible.name: " + name));
+}
+const header = comp("PageHeader");
+ok("UI-6: PageHeader's back arrow is a button named Back", /Accessible\.role: Accessible\.Button\n\s+Accessible\.name: "Back"\n\s+Accessible\.onPressAction: root\.back\(\)/.test(header));
+ok("UI-6: PageHeader's title is a heading", /Accessible\.role: Accessible\.Heading\n\s+Accessible\.name: root\.title/.test(header));
+// Each use of a control with no words of its own sets its label.
+const files = [];
+const walk = d => fs.readdirSync(d, { withFileTypes: true }).forEach(e => e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith(".qml") && files.push(path.join(d, e.name)));
+walk(dir);
+let uses = 0;
+for (const f of files.filter(f => path.dirname(f) !== path.join(dir, "components"))) {
+    const t = fs.readFileSync(f, "utf8");
+    const re = /\b(Toggle|SliderRow|Segmented|Pill) \{/g;
+    let m;
+    while ((m = re.exec(t))) {
+        let depth = 0, j = m.index + m[0].length - 1;
+        const start = j;
+        for (; j < t.length; j++) { if (t[j] === "{") depth++; else if (t[j] === "}" && --depth === 0) break; }
+        // The block's own lines only, not a child's.
+        let own = "", d = 0;
+        for (let k = start + 1; k < j; k++) { if (t[k] === "{") d++; else if (t[k] === "}") d--; else if (d === 0) own += t[k]; }
+        uses++;
+        const line = t.slice(0, m.index).split("\n").length;
+        ok("UI-6: " + path.relative(dir, f) + ":" + line + ": the " + m[1] + " has a label", /(^|[;\n])\s*label: \S/.test(own));
+    }
+}
+ok("UI-6: the controls that need a label were found (" + uses + ")", uses >= 14);
+JS
+)
+check "UI-6: the rail's projects and its Add are named buttons" bash -c 'grep -qxF "                Accessible.name: \"Project \" + modelData.name + (current ? \", current\" : \"\")" "$1" && grep -qxF "            Accessible.name: \"Add a project\"" "$1"' _ "$ROOT/shell/components/RailList.qml"
+check "UI-6: the island's workspace dots are named buttons" grep -qxF '                            Accessible.name: "Workspace " + modelData + (active ? ", current" : "")' "$ROOT/shell/bar/Island.qml"
+check "UI-6: the motion follows SIMURVAN_REDUCED_MOTION (set by the session and the login screen)" grep -qxF '    readonly property bool reducedMotion: Quickshell.env("SIMURVAN_REDUCED_MOTION") === "1"' "$ROOT/shell/services/Theme.qml"
 
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

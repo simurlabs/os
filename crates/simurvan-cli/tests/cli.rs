@@ -113,6 +113,52 @@ fn check_missing_file_is_io_error() {
     assert_eq!(code(&o), 3);
 }
 
+/// Audit UI-6, ADR 0135: `config get` is what the session and the login
+/// screen read `appearance.reduced_motion` with: the default without a
+/// file, the file's value, nothing from a file that is not valid.
+#[test]
+fn config_get_prints_one_value_or_its_default() {
+    let t = tempfile::tempdir().expect("tmp");
+    let get = |f: &std::path::Path, key: &str| {
+        let o = simurvan(&["config", "get", "--file", f.to_str().expect("utf8"), key]);
+        (code(&o), String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let none = t.path().join("none.toml");
+    assert_eq!(
+        get(&none, "appearance.reduced_motion"),
+        (0, "false\n".into())
+    );
+    assert_eq!(get(&none, "appearance.theme"), (0, "chini\n".into()));
+    let f = t.path().join("system.toml");
+    std::fs::write(
+        &f,
+        "schema_version = 1\n[appearance]\ntheme = \"lajvard\"\nreduced_motion = true\n",
+    )
+    .expect("write");
+    assert_eq!(get(&f, "appearance.reduced_motion"), (0, "true\n".into()));
+    assert_eq!(get(&f, "appearance.theme"), (0, "lajvard\n".into()));
+    assert_eq!(get(&f, "update.keep_snapshots"), (0, "10\n".into()));
+    assert_eq!(get(&f, "system.keyboard_layouts"), (0, "[\"us\"]\n".into()));
+    assert_eq!(get(&f, "system.timezone"), (0, "\n".into()));
+    assert_eq!(get(&f, "appearance.reduced_moton"), (2, String::new()));
+    std::fs::write(
+        &f,
+        "schema_version = 1\n[appearance]\nreduced_motion = true\nfont_size = 99\n",
+    )
+    .expect("write");
+    assert_eq!(get(&f, "appearance.reduced_motion"), (1, String::new()));
+    std::fs::write(
+        &f,
+        "schema_version = 1\n[appearance]\nreduced_motion = \"yes\"\n",
+    )
+    .expect("write");
+    assert_eq!(get(&f, "appearance.reduced_motion"), (1, String::new()));
+    assert_eq!(
+        get(t.path(), "appearance.reduced_motion"),
+        (3, String::new())
+    );
+}
+
 #[test]
 fn usage_error_is_exit_2() {
     assert_eq!(code(&simurvan(&["no-such-command"])), 2);

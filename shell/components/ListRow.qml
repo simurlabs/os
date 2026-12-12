@@ -13,6 +13,13 @@ Rectangle {
     signal activated
     signal removed
 
+    // For a screen reader (audit UI-6): its title and what it says beside.
+    Accessible.role: Accessible.Button
+    Accessible.name: title
+    Accessible.description: busy ? "Connecting…" : (current && detail === "" ? "In use" : detail)
+    Accessible.focusable: true
+    Accessible.onPressAction: root.activated()
+
     implicitHeight: 44
     radius: Theme.radiusControl
     color: current ? Theme.accentSoft : (mouse.containsMouse ? Theme.raised : "transparent")

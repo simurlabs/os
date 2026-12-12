@@ -345,6 +345,13 @@ enum ConfigCmd {
         #[arg(long)]
         file: Option<PathBuf>,
     },
+    /// Print one key's value (`appearance.reduced_motion`), the default
+    /// when the file or the key is not there.
+    Get {
+        key: String,
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
     /// Write the example config. Never overwrites unless --force, and then
     /// keeps the old file as system.toml.bak.
     Init {
@@ -369,6 +376,9 @@ fn main() -> ExitCode {
             }),
             ConfigCmd::Check { file } => {
                 with_path(file, simurvan_config::caller_path, |p| config_check(&p))
+            }
+            ConfigCmd::Get { key, file } => {
+                with_path(file, simurvan_config::caller_path, |p| config_get(&p, &key))
             }
             ConfigCmd::Init { file, force } => {
                 with_path(file, simurvan_config::default_path, |p| {
@@ -1022,6 +1032,55 @@ fn config_check(path: &Path) -> ExitCode {
             ExitCode::from(EXIT_IO)
         }
     }
+}
+
+/// `config get`: one key of system.toml as a script reads it (ADR 0135):
+/// a string as it is, a number or `true`/`false`, a list or a table as
+/// JSON, an unset key (`system.timezone`) as an empty line. No file is the defaults; a
+/// file that is not valid gives no value (exit 1), so a caller never acts
+/// on half a file.
+fn config_get(path: &Path, key: &str) -> ExitCode {
+    let config = match std::fs::read_to_string(path) {
+        Ok(text) => match simurvan_config::load_str(&text, path) {
+            Ok(loaded) => loaded.config,
+            Err(ConfigError::Invalid { diagnostics, .. }) => {
+                for d in diagnostics.iter().filter(|d| d.severity == Severity::Error) {
+                    eprintln!("{}: {d}", path.display());
+                }
+                return ExitCode::from(EXIT_FAILED);
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(EXIT_FAILED);
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            match simurvan_config::SystemConfig::from_toml_str("schema_version = 1") {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::from(EXIT_FAILED);
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("error: cannot read {}: {e}", path.display());
+            return ExitCode::from(EXIT_IO);
+        }
+    };
+    let value = serde_json::to_value(&config)
+        .ok()
+        .and_then(|v| key.split('.').try_fold(v, |v, part| v.get(part).cloned()));
+    let text = match value {
+        Some(serde_json::Value::String(s)) => s,
+        Some(serde_json::Value::Null) => String::new(),
+        Some(v) => v.to_string(),
+        None => {
+            eprintln!("error: `{key}` is not a key of system.toml (docs/CONFIG.md)");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    };
+    emit(&format!("{text}\n")).map_or_else(|c| c, |()| ExitCode::SUCCESS)
 }
 
 fn config_init(path: &Path, force: bool) -> ExitCode {

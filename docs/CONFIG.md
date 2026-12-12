@@ -17,8 +17,9 @@ retention.
 
 Unknown keys are **errors**. Every section is optional except `schema_version`.
 
-Applied today: `appearance.theme`, `update.snapshot_before_update`,
-`update.keep_snapshots` and `[[project]]`. Every key marked **not applied
+Applied today: `appearance.theme`, `appearance.reduced_motion`,
+`update.snapshot_before_update`, `update.keep_snapshots` and
+`[[project]]`. Every key marked **not applied
 yet** is validated but read by nothing until phase 2 (ROADMAP); set off its
 default, `simurvan config check` and `simurvan doctor` warn
 `not applied yet: …` and name where that setting lives today (audit RC-5).
@@ -33,6 +34,7 @@ default, `simurvan config check` and `simurvan doctor` warn
 | `appearance.font` | string | `JetBrains Mono` | non-empty; **not applied yet**: the terminal's font is in `~/.config/foot/foot.ini` |
 | `appearance.font_size` | int | `11` | 6–32; **not applied yet**: `~/.config/foot/foot.ini` |
 | `appearance.gaps` | int | `6` | 0–64; **not applied yet**: the `look` section below |
+| `appearance.reduced_motion` | bool | `false` | `true`: nothing moves in the shell and Hyprland animates no window, from the next login (the session exports `SIMURVAN_REDUCED_MOTION=1`, ADR 0135). The login screen, before anyone logs in, follows the machine's `/etc/simurvan/system.toml` (root-owned; none is made) from its next start |
 | `keybindings.modifier` | `super`/`alt` | `super` | **not applied yet**: the `keys` section below |
 | `keybindings.overrides` | table | `{}` | `"action.id" = "MOD+Key"`; one key, ≥1 modifier, no chord used twice; **not applied yet**: the `keys` section below |
 | `apps.terminal` / `editor` / `browser` | string | `foot` / `nvim` / `chromium` | non-empty; **not applied yet**: the desktop's keys read the `apps` section (ADR 0028, below) |

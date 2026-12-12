@@ -37,6 +37,7 @@ FocusScope {
             id: out
             Layout.fillWidth: true
             visible: root.sink !== null && root.sink.audio !== null
+            label: "Output volume"
             icon: root.sink && root.sink.audio && root.sink.audio.muted ? "volume-x" : "volume"
             value: root.sink && root.sink.audio ? root.sink.audio.volume * 100 : 0
             dim: root.sink !== null && root.sink.audio !== null && root.sink.audio.muted
@@ -60,6 +61,7 @@ FocusScope {
         SliderRow {
             Layout.fillWidth: true
             visible: root.source !== null && root.source.audio !== null
+            label: "Input volume"
             icon: "mic"
             value: root.source && root.source.audio ? root.source.audio.volume * 100 : 0
             dim: root.source !== null && root.source.audio !== null && root.source.audio.muted

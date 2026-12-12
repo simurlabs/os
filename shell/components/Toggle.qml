@@ -1,11 +1,21 @@
 import QtQuick
 import qs.services
 
-// An on/off switch. Space or Enter flips it.
+// An on/off switch. Space or Enter flips it. `label` names it for a
+// screen reader (audit UI-6): what it turns on and off.
 Rectangle {
     id: root
     property bool on: false
+    property string label: ""
     signal toggled
+
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: label
+    Accessible.checkable: true
+    Accessible.checked: on
+    Accessible.focusable: true
+    Accessible.onPressAction: root.toggled()
+    Accessible.onToggleAction: root.toggled()
 
     implicitWidth: 40
     implicitHeight: 24

@@ -14,6 +14,9 @@
 #   - ADR 0093 (audit UI-1): a person the installer never set up (a fresh
 #     home) is set up by their first login (setup-user from the checkout's
 #     skel), and Hyprland starts with their entry file and the theme
+#   - ADR 0135 (audit UI-6): appearance.reduced_motion = true reaches
+#     Hyprland and the shell as SIMURVAN_REDUCED_MOTION=1; off by default,
+#     and a system.toml that is not valid leaves it off
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -47,6 +50,7 @@ for f in hypr/simurvan-theme.lua hypr/hyprlock.conf simurvan/theme.json foot/sim
     cp -- "$HOME/.config/$f" "$WORK/at-hyprland/${f//\//_}" 2>/dev/null
 done
 echo started >>"$WORK/hyprland"
+env | sort >"$WORK/hyprland-env"
 S
 # systemd-cat: runs the command after --; without one, keeps what it reads
 # as the journal of its tag.
@@ -90,7 +94,7 @@ started_with() { # started_with THEME: Hyprland started with THEME's six files
 }
 times() { local f; for f in "${files[@]}"; do stat -c '%n %Y.%y' -- "$c/$f"; done; }
 set_theme() { sed -i "s/^theme = .*/theme = \"$1\"/" "$c/simurvan/system.toml"; }
-fresh() { rm -rf -- "$work/at-hyprland" "$work/hyprland" "$work/journal"; }
+fresh() { rm -rf -- "$work/at-hyprland" "$work/hyprland" "$work/hyprland-env" "$work/journal"; }
 
 check "setup-user runs" E bash "$B/setup-user" >"$work/setup-user.log"
 check "setup-user wrote system.toml's theme (chini)" is_theme chini
@@ -149,6 +153,30 @@ check "override: written" is_theme lajvard
 fresh
 login
 check "override: the next login follows appearance.theme (chini)" is_theme chini
+
+# ADR 0135 (audit UI-6): reduced motion, from this person's system.toml.
+reduced() { grep -qx SIMURVAN_REDUCED_MOTION=1 "$work/hyprland-env"; }
+moving() { test -e "$work/hyprland-env" && ! grep -q '^SIMURVAN_REDUCED_MOTION=' "$work/hyprland-env"; }
+set_motion() { sed -i "s/^reduced_motion = .*/reduced_motion = $1/" "$c/simurvan/system.toml"; }
+fresh
+login
+check "motion: the example names reduced_motion, off" grep -qx 'reduced_motion = false' "$c/simurvan/system.toml"
+check "motion: off by default (no SIMURVAN_REDUCED_MOTION)" moving
+set_motion true
+fresh
+login
+check "motion: appearance.reduced_motion = true reaches Hyprland and the shell" reduced
+check "motion: ... nothing on the console" test ! -s "$work/console"
+set_theme lajvrad
+fresh
+login
+check "motion: a system.toml that is not valid: the login goes on" test -s "$work/hyprland"
+check "motion: ... and the motion is left as it was (on)" moving
+set_theme chini
+set_motion false
+fresh
+login
+check "motion: back to false, motion again" moving
 
 # ADR 0093 (audit UI-1): a person added after the install (useradd -m: an
 # empty home) logs in. Before, Hyprland started with no entry file: its own

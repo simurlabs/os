@@ -4,11 +4,12 @@
 #
 #   simurvan config check    # validate without changing anything
 #
-# Simurvan applies appearance.theme, update.snapshot_before_update,
-# update.keep_snapshots and [[project]] today. The keys marked
-# "not applied yet" are validated but read by nothing until phase 2
-# (docs/ROADMAP.md); set one off its default and `simurvan config check`
-# warns and says where that setting lives today (docs/CONFIG.md).
+# Simurvan applies appearance.theme, appearance.reduced_motion,
+# update.snapshot_before_update, update.keep_snapshots and [[project]]
+# today. The keys marked "not applied yet" are validated but read by
+# nothing until phase 2 (docs/ROADMAP.md); set one off its default and
+# `simurvan config check` warns and says where that setting lives today
+# (docs/CONFIG.md).
 #
 # Every section is optional except schema_version. Unknown keys are errors,
 # so a typo never silently falls back to a default.
@@ -28,6 +29,9 @@ theme = "chini"
 font = "JetBrains Mono"  # not applied yet
 font_size = 11          # not applied yet
 gaps = 6                # not applied yet
+# true: nothing moves on the login screen, in the shell or in the desktop's
+# windows. The login screen reads the machine's /etc/simurvan/system.toml.
+reduced_motion = false
 
 [keybindings]  # not applied yet: docs/KEYBINDINGS.md, ~/.config/simurvan/keys.lua
 # The OS modifier: "super" or "alt". Built-in bindings are written as MOD+...

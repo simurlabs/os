@@ -17,7 +17,8 @@ import "Handoff.js" as H
 // LOGIN-TAB), and 15 s without a key does too (audit UI-9). Esc empties
 // the field. A wrong password sheds the lit feathers: they loosen, drift a
 // few pixels, turn ember and fade, and the line stays a soft ember until
-// the next key. Caps Lock, or another keyboard layout than the machine's
+// the next key; "Wrong password" is said under it (words, audit UI-6).
+// Caps Lock, or another keyboard layout than the machine's
 // first, is said in a tiny gilt word under the line, only then. The real input is a TextInput no one sees;
 // nothing it holds is drawn but by this item.
 //
@@ -169,6 +170,14 @@ FocusScope {
         font.pixelSize: Math.max(13, Math.round(field.layout.featherH * 0.95))
         font.letterSpacing: 1.5
         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText | Qt.ImhNoAutoUppercase
+        // For a screen reader (audit UI-6): a password edit while hidden
+        // (Qt then gives no name; its role and state say "password"),
+        // named for what it asks when shown or asking for a username; its
+        // description is the words under the line ("Wrong password").
+        Accessible.role: Accessible.EditableText
+        Accessible.name: field.askingName ? "Username" : field.person !== "" ? "Password for " + field.person : "Password"
+        Accessible.passwordEdit: echoMode === TextInput.Password
+        Accessible.description: field.words
         property int was: 0
         onTextChanged: {
             if (length > was)

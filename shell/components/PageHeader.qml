@@ -20,6 +20,10 @@ Item {
             height: 28
             radius: 8
             color: backMouse.containsMouse ? Theme.raised : "transparent"
+            // For a screen reader (audit UI-6).
+            Accessible.role: Accessible.Button
+            Accessible.name: "Back"
+            Accessible.onPressAction: root.back()
             Icon { anchors.centerIn: parent; name: "chevron-left"; size: 18; color: Theme.subtext }
             MouseArea { id: backMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.back() }
         }
@@ -28,6 +32,8 @@ Item {
             text: root.title
             font.pixelSize: 16
             strong: true
+            Accessible.role: Accessible.Heading
+            Accessible.name: root.title
         }
     }
     Row {

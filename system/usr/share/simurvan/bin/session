@@ -133,6 +133,16 @@ else
     export SIMURVAN_COVER_DIR=/nonexistent
 fi
 
+# ADR 0135 (audit UI-6): appearance.reduced_motion in this person's
+# system.toml stops the shell's motion and the desktop's window animations
+# (SIMURVAN_REDUCED_MOTION=1, read by the shell's Theme and hypr/look.lua).
+# A system.toml that is not valid, or no answer within 2 s, leaves the
+# motion as it was; it never stops the login.
+if [[ ${SIMURVAN_REDUCED_MOTION:-} != 1 ]] && command -v simurvan >/dev/null &&
+    [[ $(timeout 2 simurvan config get appearance.reduced_motion 2>/dev/null) == true ]]; then
+    export SIMURVAN_REDUCED_MOTION=1
+fi
+
 # ADR 0074: the desktop starts behind its cover, the login screen's
 # picture carried on (shell/greeter/HandoffCover.qml); SIMURVAN_HANDOFF tells the
 # shell to draw it. At logout this Hyprland leaves the cover's last frame

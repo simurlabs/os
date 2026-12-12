@@ -182,6 +182,8 @@ for _, file in ipairs(FILES) do
     local ok, e2 = pcall(chunk)
     if not ok then err(file .. ": " .. tostring(e2)) end
   end
+  -- ADR 0135: whether Hyprland animates, as each file leaves it.
+  io.write("ANIMATIONS " .. file:match("[^/]+$") .. " " .. tostring(values["animations.enabled"]) .. "\n")
 end
 local monitor = { name = "eDP-1", width = 1920, height = 1080, physical_width = 309, physical_height = 174, scale = 1.25 }
 for _, s in ipairs(starts) do
@@ -360,6 +362,23 @@ def main():
             print("error: the user's apps.lua did not win over the system's", file=sys.stderr)
             return 1
         print("ok: layers load system, machine, user in order; later wins; missing silent; broken printed")
+
+        # ADR 0135 (audit UI-6): the desktop animates windows unless
+        # appearance.reduced_motion (bin/session: SIMURVAN_REDUCED_MOTION=1);
+        # the login screen's compositor never does.
+        rc, out = run(home)
+        if rc != 0:
+            return rc
+        if "ANIMATIONS simurvan.lua true" not in out or "ANIMATIONS hyprland.lua false" not in out:
+            print(f"error: animations: {[l for l in out if l.startswith('ANIMATIONS')]}", file=sys.stderr)
+            return 1
+        rc, out = run(home, {"SIMURVAN_REDUCED_MOTION": "1"})
+        if rc != 0:
+            return rc
+        if "ANIMATIONS simurvan.lua false" not in out:
+            print(f"error: with reduced motion the desktop still animates: {[l for l in out if l.startswith('ANIMATIONS')]}", file=sys.stderr)
+            return 1
+        print("ok: no window animations with reduced motion")
 
         # 3. ADR 0074 (amended 2026-12-09, ISO E2E dual-boot run
         # 48300568058: a cursor on the night before the cover): in a session

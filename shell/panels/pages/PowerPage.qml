@@ -60,6 +60,7 @@ FocusScope {
             id: profile
             Layout.fillWidth: true
             visible: Status.powerProfile !== null
+            label: "Power profile"
             options: Format.profiles
             current: Status.powerProfile || ""
             onChosen: id => Status.setProfile(id)

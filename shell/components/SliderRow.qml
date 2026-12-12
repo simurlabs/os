@@ -2,10 +2,12 @@ import QtQuick
 import qs.services
 
 // Icon, track and value. Left/Right (or H/L) move by 5, Home/End to the
-// ends. Clicking the icon runs `iconClicked` (mute).
+// ends. Clicking the icon runs `iconClicked` (mute). `label` names it for
+// a screen reader (audit UI-6), which hears its value as its description.
 FocusScope {
     id: root
     property string icon: ""
+    property string label: ""
     property real value: 0          // 0..100
     property real minimum: 0
     property bool dim: false        // muted: track drawn faint
@@ -14,6 +16,12 @@ FocusScope {
 
     implicitHeight: 36
     activeFocusOnTab: true
+    Accessible.role: Accessible.Slider
+    Accessible.name: label
+    Accessible.description: Math.round(value) + "%" + (dim ? ", muted" : "")
+    Accessible.focusable: true
+    Accessible.onIncreaseAction: set(value + 5)
+    Accessible.onDecreaseAction: set(value - 5)
 
     function set(v) {
         const c = Math.max(root.minimum, Math.min(100, Math.round(v)));

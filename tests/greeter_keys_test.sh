@@ -24,6 +24,10 @@
 # nothing, Return gives it in; Ctrl+U asks for a username at any time; and
 # nothing typed for the name is kept for the password, or back.
 #
+# A screen reader (audit UI-6) hears an editable text named "Password for
+# <person>" (or "Username"), a password edit while hidden, whose
+# description is the words under the line ("Wrong password").
+#
 #   tests/greeter_keys_test.sh
 #
 # Needs Qt 6's qmltestrunner with the QtTest and QtQuick QML modules (Arch:
@@ -229,6 +233,32 @@ Item {
             tryVerify(() => hidden(), 3000, "UI-9: hidden again with motion reduced too");
         }
 
+        // Audit UI-6: what a screen reader is told about the field. Qt
+        // gives no name for a password edit (its role and state say
+        // "password"); shown with Tab, or asking for a username, it is named.
+        function test_f_a_screen_reader_hears_the_field() {
+            const i = input();
+            compare(i.Accessible.role, Accessible.EditableText, "UI-6: an editable text");
+            verify(i.Accessible.passwordEdit, "UI-6: a hidden password is a password edit");
+            type("hunter2");
+            keyClick(Qt.Key_Tab);
+            verify(shown());
+            verify(!i.Accessible.passwordEdit, "UI-6: shown with Tab, it is read as typed");
+            compare(i.Accessible.name, "Password for saman", "UI-6: named for whose password it is");
+            keyClick(Qt.Key_Down);
+            verify(hidden());
+            type("x");
+            keyClick(Qt.Key_Tab);
+            compare(i.Accessible.name, "Password for dana", "UI-6: another person, another name");
+            field.words = "Wrong password";
+            compare(i.Accessible.description, "Wrong password", "UI-6: the words under the line are its description");
+            field.words = "";
+            field.askingName = true;
+            verify(!i.Accessible.passwordEdit, "UI-6: a username is no password");
+            compare(i.Accessible.name, "Username", "UI-6: asking for a username, it says so");
+            field.askingName = false;
+        }
+
         function cleanup() {
             field.motion = 0;
             if (field.revealIdle !== undefined)
@@ -395,4 +425,4 @@ fail=$(grep -c '^FAIL!  :' <<<"$out")
 # initTestCase and cleanupTestCase are counted by Qt too; a test that never
 # ran (a QML error) leaves no PASS line and a non-zero exit.
 echo "greeter_keys: $pass passed, $fail failed (qmltestrunner exit $rc)"
-((rc == 0 && fail == 0 && pass >= 23))
+((rc == 0 && fail == 0 && pass >= 24))
