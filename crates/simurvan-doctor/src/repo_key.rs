@@ -3,15 +3,19 @@
 //! pacman refuses a repository whose key has expired (`SigLevel = Required
 //! DatabaseRequired`), and then no update reaches the machine, Arch's
 //! included: `pacman -Syu` stops at the database. The simurvan-keyring
-//! package records when its key expires (`simurvan.expires`); this check
-//! warns 90 days ahead and fails once it has passed. A machine that does
-//! not use the simurvan repository is not checked.
+//! package records when its key expires (`simurvan.expires`: seconds since
+//! 1970, or `never`); this check warns 90 days ahead and fails once it has
+//! passed. An empty record is what an interrupted write leaves, not a key
+//! that never expires: it is said as unreadable. A machine that does not
+//! use the simurvan repository is not checked.
 
 use crate::{CheckResult, Host, fail, pass, warn};
 
 const ID: &str = "repo-key";
 const EXPIRES: &str = "/usr/share/pacman/keyrings/simurvan.expires";
 const WARN_DAYS: u64 = 90;
+/// What the keyring package writes for a key with no expiry date.
+const NEVER: &str = "never";
 
 /// Whether pacman.conf has the `[simurvan]` repository.
 fn uses_repo(host: &Host) -> bool {
@@ -49,8 +53,15 @@ pub(crate) fn check(host: &Host, now: u64) -> CheckResult {
         );
     };
     let text = text.trim();
-    if text.is_empty() {
+    if text == NEVER {
         return pass(ID, "the repository key does not expire");
+    }
+    if text.is_empty() {
+        return warn(
+            ID,
+            format!("cannot tell when the repository key expires ({EXPIRES} is empty)"),
+            "reinstall the keyring: sudo pacman -S simurvan-keyring",
+        );
     }
     let Ok(expires) = text.parse::<u64>() else {
         return warn(
@@ -149,8 +160,25 @@ mod tests {
 
     #[test]
     fn a_key_without_expiry_passes() {
-        let (_t, h) = host(Some(CONF), Some("\n")).expect("test fixture");
-        assert_eq!(check(&h, EXP).status, Status::Pass);
+        let (_t, h) = host(Some(CONF), Some("never\n")).expect("test fixture");
+        let r = check(&h, EXP);
+        assert_eq!(r.status, Status::Pass, "{r}");
+        assert!(r.summary.contains("does not expire"), "{r}");
+    }
+
+    /// An empty record is what a write cut off leaves (a power cut during
+    /// a keyring upgrade); it used to pass as "does not expire" even with
+    /// the key about to expire. It is unreadable: a warning, with the way
+    /// to write it again.
+    #[test]
+    fn an_empty_record_warns_not_never_expires() {
+        for empty in ["", "\n", "  \n"] {
+            let (_t, h) = host(Some(CONF), Some(empty)).expect("test fixture");
+            let r = check(&h, EXP - DAY);
+            assert_eq!(r.status, Status::Warn, "{empty:?}: {r}");
+            assert!(r.summary.contains("is empty"), "{r}");
+            assert!(r.hint.contains("pacman -S simurvan-keyring"), "{r}");
+        }
     }
 
     #[test]

@@ -53,14 +53,48 @@ fn names(dir: &Path) -> Vec<String> {
     v
 }
 
+/// What a symbolic link under `/etc` stands for, as a path under the
+/// host's `root`, when it is a file outside the package's own trees: an
+/// admin's unit linked in (`systemctl link`). `None` for a link into
+/// `/usr` or `/lib` (a package's unit, enabled through a `*.wants/` link:
+/// the package's, not something outside it), into `/etc` (read where it
+/// is), or one that cannot be resolved under `root`.
+fn link_target(root: &Path, link: &Path) -> Option<std::path::PathBuf> {
+    let to = std::fs::read_link(link).ok()?;
+    let to = if to.is_absolute() {
+        if ["/usr", "/lib", "/etc"].iter().any(|p| to.starts_with(p)) {
+            return None;
+        }
+        root.join(to.strip_prefix("/").ok()?)
+    } else {
+        link.parent()?.join(to)
+    };
+    // Where it really is, links included: never a file of the machine
+    // running the check when `root` is another tree.
+    let real = to.canonicalize().ok()?;
+    (real.starts_with(root.canonicalize().ok()?) && real.is_file()).then_some(real)
+}
+
 /// Files under `dir` (two levels: drop-in directories) that name
-/// `/usr/lib/simurvan/`.
-fn old_path_users(dir: &Path, out: &mut Vec<String>, depth: u8) {
+/// `/usr/lib/simurvan/`, each read where it is under `root`: a symbolic
+/// link is read only through [`link_target`].
+fn old_path_users(root: &Path, dir: &Path, out: &mut Vec<String>, depth: u8) {
     for n in names(dir) {
         let p = dir.join(&n);
-        if p.is_dir() && depth > 0 {
-            old_path_users(&p, out, depth - 1);
-        } else if std::fs::read_to_string(&p).is_ok_and(|t| t.contains("/usr/lib/simurvan/")) {
+        let Ok(meta) = std::fs::symlink_metadata(&p) else {
+            continue;
+        };
+        let text = if meta.is_dir() {
+            if depth > 0 {
+                old_path_users(root, &p, out, depth - 1);
+            }
+            continue;
+        } else if meta.is_symlink() {
+            link_target(root, &p).and_then(|t| std::fs::read_to_string(t).ok())
+        } else {
+            std::fs::read_to_string(&p).ok()
+        };
+        if text.is_some_and(|t| t.contains("/usr/lib/simurvan/")) {
             out.push(p.display().to_string());
         }
     }
@@ -162,7 +196,7 @@ pub(crate) fn check(host: &Host) -> CheckResult {
     // The old home of Simurvan's programs, still named outside the package.
     let mut old = Vec::new();
     for place in OLD_PATH_PLACES {
-        old_path_users(&host.path(place), &mut old, 1);
+        old_path_users(&host.root, &host.path(place), &mut old, 1);
     }
     if !old.is_empty() {
         let root = host.root.display().to_string();
@@ -313,5 +347,58 @@ mod tests {
             ),
             "{c}"
         );
+    }
+
+    /// `*.wants/` links lead to the packages' own units in
+    /// `/usr/lib/systemd/system`: a package's unit that still names the
+    /// old home is the package's, not something outside it. Under a test
+    /// root, an absolute link used to be read on the machine running the
+    /// check. Only a link to an admin's file under the root is read.
+    #[test]
+    fn links_into_the_package_or_out_of_the_root_are_not_read() {
+        use std::os::unix::fs::symlink;
+        let t = tempfile::tempdir().expect("tmp");
+        let r = t.path();
+        let old = "[Service]\nExecStart=/usr/lib/simurvan/greeter\n";
+        // A package's unit naming the old home, enabled the usual way.
+        write(r, "usr/lib/systemd/system/simurvan-old.service", old);
+        let wants = r.join("etc/systemd/system/multi-user.target.wants");
+        std::fs::create_dir_all(&wants).expect("mkdir");
+        symlink(
+            "/usr/lib/systemd/system/simurvan-old.service",
+            wants.join("simurvan-old.service"),
+        )
+        .expect("link");
+        // The same unit on the machine running the test, by an absolute
+        // link out of the root (a file this test makes, outside `r`).
+        let host_side = tempfile::tempdir().expect("tmp");
+        let outside = host_side.path().join("outside.service");
+        std::fs::write(&outside, old).expect("write");
+        symlink(&outside, wants.join("outside.service")).expect("link");
+        // A relative link that climbs out of the root.
+        let climb = std::iter::repeat_n("..", 12).collect::<Vec<_>>().join("/");
+        symlink(
+            format!("{climb}{}", outside.display()),
+            wants.join("climb.service"),
+        )
+        .expect("link");
+        let c = check(&host(r));
+        assert_eq!(c.status, Status::Pass, "{c}");
+
+        // An admin's unit outside the package trees, linked in under the
+        // root (`systemctl link`): it is outside the package, so said.
+        write(r, "opt/site/site.service", old);
+        symlink("/opt/site/site.service", wants.join("site.service")).expect("link");
+        let c = check(&host(r));
+        assert_eq!(c.status, Status::Warn, "{c}");
+        assert!(
+            c.summary.contains(
+                "/etc/systemd/system/multi-user.target.wants/site.service still names /usr/lib/simurvan"
+            ),
+            "{c}"
+        );
+        assert!(!c.summary.contains("simurvan-old.service"), "{c}");
+        assert!(!c.summary.contains("outside.service"), "{c}");
+        assert!(!c.summary.contains("climb.service"), "{c}");
     }
 }

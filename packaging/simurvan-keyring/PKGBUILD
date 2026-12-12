@@ -30,10 +30,19 @@ package() {
     GNUPGHOME=$home gpg --batch --export "$fpr" >"$pkgdir/usr/share/pacman/keyrings/simurvan.gpg"
     printf '%s:4:\n' "$fpr" >"$pkgdir/usr/share/pacman/keyrings/simurvan-trusted"
     : >"$pkgdir/usr/share/pacman/keyrings/simurvan-revoked"
-    # When the key expires (seconds since 1970; empty: never), for
-    # `simurvan doctor`: after that pacman refuses the repository.
-    GNUPGHOME=$home gpg --batch --with-colons --list-keys "$fpr" |
-        awk -F: '$1 == "pub" { print $7; exit }' >"$pkgdir/usr/share/pacman/keyrings/simurvan.expires"
+    # When the key expires, for `simurvan doctor` (after that pacman
+    # refuses the repository): seconds since 1970, or `never` for a key
+    # without an expiry date. Never empty: an empty file is what a cut-off
+    # write leaves, and the doctor says it cannot tell.
+    local expires
+    expires=$(GNUPGHOME=$home gpg --batch --with-colons --list-keys "$fpr" |
+        awk -F: '$1 == "pub" { print $7; exit }')
+    [[ -z $expires ]] && expires=never
+    [[ $expires == never || $expires =~ ^[0-9]+$ ]] || {
+        echo "cannot read when $fpr expires: $expires" >&2
+        return 1
+    }
+    printf '%s\n' "$expires" >"$pkgdir/usr/share/pacman/keyrings/simurvan.expires"
     chmod 644 "$pkgdir"/usr/share/pacman/keyrings/*
     rm -rf "$home"
 }
