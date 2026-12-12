@@ -714,14 +714,20 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
         run: bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
+      # The machine's name reaches the shell as MACHINE, never as its text
+      # (audit SH-14).
       - name: Run the test
         timeout-minutes: 25
-        run: bash tests/e2e/hardware-x86_64.sh "${{ matrix.machine }}" iso-out/simurvan-*.iso "$RUNNER_TEMP/hardware-e2e"
+        env:
+          MACHINE: ${{ matrix.machine }}
+        run: bash tests/e2e/hardware-x86_64.sh "$MACHINE" iso-out/simurvan-*.iso "$RUNNER_TEMP/hardware-e2e"
       - name: Its verdict, in the summary
         if: always()
+        env:
+          MACHINE: ${{ matrix.machine }}
         run: |
           {
-            printf '### Hardware harness: %s\n\n```\n' "${{ matrix.machine }}"
+            printf '### Hardware harness: %s\n\n```\n' "$MACHINE"
             cat "$RUNNER_TEMP/hardware-e2e/result.txt" 2>/dev/null || echo "no verdict: the run stopped before check.py"
             printf '```\n'
           } >>"$GITHUB_STEP_SUMMARY"

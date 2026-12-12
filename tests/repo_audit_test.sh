@@ -18,6 +18,9 @@
 #   modules' kernel, nonfree packages from [simurvan-nonfree] only; a row
 #   pacman cannot resolve and modules for another kernel fail.
 #
+# And the workflows that publish and test (.github/workflows/, read with
+# PyYAML): no expression is pasted into a step's shell text (audit SH-14).
+#
 # Needs bash, coreutils, tar with zstd, gpg, curl, python3 (tomllib); no
 # root, no network.
 set -uo pipefail
@@ -349,6 +352,23 @@ runs = "\n".join(s.get("run", "") for s in j["steps"])
 for c in ("channel testing", "channel testing-nonfree", "table testing", "use-snapshot.sh"):
     assert c in runs, c
 assert any("fetch-history.sh" in s.get("run", "") for s in j["steps"])  # the commit's whole history, not every branch
+PY
+
+# ----------------------------------------------------------- workflows
+# A step's shell text holds no ${{ }}: GitHub pastes the value into the
+# script before bash reads it, so a dispatch input (a day, soak days), a
+# step's output or a matrix value would run as code. Values reach the
+# shell as env: variables, quoted there (audit SH-14).
+check "no workflow pastes an expression into a step's shell text (audit SH-14)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import re, sys, yaml
+bad = []
+for f in sys.argv[1:]:
+    w = yaml.safe_load(open(f))
+    for jn, j in (w.get("jobs") or {}).items():
+        for i, s in enumerate(j.get("steps") or []):
+            for m in re.finditer(r"\$\{\{.*?\}\}", s.get("run") or ""):
+                bad.append(f"{f.rsplit('/', 1)[1]} job {jn} step {i + 1} ({s.get('name', 'unnamed')}): {m.group(0)}")
+assert not bad, "\n".join(bad)
 PY
 
 printf 'repo audit: %d passed, %d failed\n' "$PASS" "$FAIL"
