@@ -19,7 +19,9 @@
 #   pacman cannot resolve and modules for another kernel fail.
 #
 # And the workflows that publish and test (.github/workflows/, read with
-# PyYAML): no expression is pasted into a step's shell text (audit SH-14).
+# PyYAML): no expression is pasted into a step's shell text (audit SH-14);
+# writers that share a concurrency group queue, none cancels another's
+# waiting run (audit SH-15).
 #
 # Needs bash, coreutils, tar with zstd, gpg, curl, python3 (tomllib); no
 # root, no network.
@@ -369,6 +371,34 @@ for f in sys.argv[1:]:
             for m in re.finditer(r"\$\{\{.*?\}\}", s.get("run") or ""):
                 bad.append(f"{f.rsplit('/', 1)[1]} job {jn} step {i + 1} ({s.get('name', 'unnamed')}): {m.group(0)}")
 assert not bad, "\n".join(bad)
+PY
+
+# A concurrency group shared by several writers (Packages' publish and
+# hardware-kernels-publish, Promote: one writer to the package repository
+# at a time) queues them: with GitHub's default (queue: single) a newer
+# member cancels the one waiting, so the daily Promote run could cancel a
+# waiting publish of a main commit without a word (audit SH-15). Only
+# where nothing is cancelled in progress: queue: max and
+# cancel-in-progress: true is a validation error.
+check "writers sharing a concurrency group queue instead of cancelling each other (audit SH-15)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import collections, sys, yaml
+groups = collections.defaultdict(list)
+for f in sys.argv[1:]:
+    w = yaml.safe_load(open(f))
+    name = f.rsplit("/", 1)[1]
+    blocks = [(name, w.get("concurrency"))]
+    blocks += [(f"{name} job {jn}", j.get("concurrency")) for jn, j in (w.get("jobs") or {}).items()]
+    for where, c in blocks:
+        if c is None:
+            continue
+        if isinstance(c, str):
+            c = {"group": c}
+        if c.get("cancel-in-progress") is True:
+            continue
+        groups[str(c["group"]).lower()].append((where, c.get("queue", "single")))
+bad = [f"{w}: group {g} queue {q}" for g, ms in groups.items() if len(ms) > 1 for w, q in ms if q != "max"]
+assert not bad, "\n".join(bad)
+assert len(groups["packages-publish"]) == 3, groups["packages-publish"]
 PY
 
 printf 'repo audit: %d passed, %d failed\n' "$PASS" "$FAIL"

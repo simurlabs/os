@@ -43,6 +43,7 @@ defaults:
 concurrency:
   group: packages-publish   # shared with Packages: one writer to the package repository
   cancel-in-progress: false
+  queue: max   # waits its turn, never cancels a waiting publish (audit SH-15)
 
 jobs:
   # Cheap check on a plain runner, so the daily run costs seconds when

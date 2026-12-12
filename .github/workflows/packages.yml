@@ -32,10 +32,14 @@ jobs:
     name: Publish to testing
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     # Per job, not per run: the daily nonfree run must never take the place
-    # of a publish waiting in this group (shared with Promote).
+    # of a publish waiting in this group (shared with Promote). Queued: with
+    # GitHub's default a newer member (hardware-kernels-publish, Promote's
+    # daily run) cancels the one waiting, and a main commit would never
+    # reach testing (audit SH-15).
     concurrency:
       group: packages-publish   # one publisher at a time: the database is read-modify-write
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 90   # room for a Hyprland build (ADR 0038) when its version is new
     container: archlinux:latest
@@ -238,6 +242,7 @@ jobs:
     concurrency:
       group: packages-publish   # one publisher at a time: the database is read-modify-write
       cancel-in-progress: false
+      queue: max   # waits its turn, never cancels a waiting publish (audit SH-15)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container: archlinux:latest
