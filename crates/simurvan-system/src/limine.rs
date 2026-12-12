@@ -2093,6 +2093,8 @@ pub enum Check {
 ///
 /// Fails when a variable or marker cannot be changed.
 pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
+    // Every boot, before the EFI partition's room is counted on again.
+    crate::sweep_stale_temps(m);
     judge_trial(m, || crate::update::trial_problems(m))
 }
 
