@@ -244,6 +244,23 @@ fn chroot<E: Exec>(
     run(m, step, "arch-chroot", &a)
 }
 
+/// [`chroot`] with `input` on the program's standard input: for a secret,
+/// which a command line would show every process on the machine (audit
+/// IC-9).
+fn chroot_with_input<E: Exec>(
+    m: &Machine<E>,
+    env: &Env,
+    step: &'static str,
+    args: &[&str],
+    input: &str,
+) -> Result<String, Error> {
+    let mut a = vec![env.mnt.as_str()];
+    a.extend_from_slice(args);
+    m.exec
+        .output_with_input("arch-chroot", &a, input.as_bytes())
+        .map_err(step_err(step))
+}
+
 fn write(
     m: &Machine<impl Exec>,
     env: &Env,
@@ -1793,6 +1810,22 @@ impl<E: Exec> Exec for Shown<'_, E> {
             line(l);
         })
     }
+
+    /// The command line is shown as for any other; the input never is,
+    /// and the program's output is shown as [`showable`] allows.
+    fn output_with_input(
+        &self,
+        program: &str,
+        args: &[&str],
+        input: &[u8],
+    ) -> Result<String, simurvan_system::Error> {
+        (self.emit)(Event::Detail(command_line(program, args)));
+        let out = self.inner.output_with_input(program, args, input)?;
+        for l in out.lines().filter(|l| showable(program, l)) {
+            (self.emit)(Event::Detail(l.to_owned()));
+        }
+        Ok(out)
+    }
 }
 
 /// What follows a disk that is no longer the one confirmed (audit IC-1).
@@ -2689,7 +2722,9 @@ fn install_steps<E: Exec>(
         .output("openssl", &["passwd", "-6", "-in", &pw.to_string_lossy()]);
     let _ = std::fs::remove_file(&pw);
     let hash = hash.map_err(step_err(STEPS[8]))?.trim().to_owned();
-    if !hash.starts_with("$6$") {
+    // `chpasswd` reads `user:hash` lines: a hash with a colon or a line
+    // break in it would be read as something else.
+    if !hash.starts_with("$6$") || hash.contains([':', '\n']) {
         return Err(Error::Step {
             step: STEPS[8],
             message: "openssl did not return a SHA-512 crypt hash".into(),
@@ -2711,7 +2746,15 @@ fn install_steps<E: Exec>(
             &a.username,
         ],
     )?;
-    chroot(m, env, STEPS[8], &["usermod", "-p", &hash, &a.username])?;
+    // The hash goes to chpasswd on standard input, never as an argument
+    // (`usermod -p HASH` showed it in /proc/PID/cmdline; audit IC-9).
+    chroot_with_input(
+        m,
+        env,
+        STEPS[8],
+        &["chpasswd", "-e"],
+        &format!("{}:{hash}\n", a.username),
+    )?;
     write(
         m,
         env,
@@ -4709,6 +4752,34 @@ mod install_tests {
         assert!(rec.ends_with(other), "{rec}");
     }
 
+    /// Audit IC-9: the password's hash went on `usermod -p`'s command
+    /// line, which `/proc/PID/cmdline` shows every process while it runs.
+    /// It now reaches `chpasswd -e` on standard input alone.
+    #[test]
+    fn the_password_hash_is_never_on_a_command_line() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script(),
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        let seen = m.exec.seen();
+        assert!(
+            !seen.iter().any(|c| c.contains("$6$")),
+            "the hash reached a command line: {seen:?}"
+        );
+        assert_eq!(
+            m.exec.fed(),
+            vec![(
+                "arch-chroot /mnt chpasswd -e".to_owned(),
+                "saman:$6$salt$hash\n".to_owned()
+            )]
+        );
+    }
+
     /// Audit IC-10: the scratch space the LUKS passphrase, the recovery
     /// key and the password pass through is root's alone, under /run,
     /// never under world-writable /tmp.
@@ -6476,7 +6547,7 @@ mod install_tests {
             "{details:?}"
         );
         assert!(
-            details.contains(&"$ arch-chroot /mnt usermod -p \u{2022}\u{2022}\u{2022} saman"),
+            details.contains(&"$ arch-chroot /mnt chpasswd -e"),
             "{details:?}"
         );
         assert!(
