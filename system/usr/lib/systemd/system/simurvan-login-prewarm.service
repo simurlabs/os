@@ -12,3 +12,11 @@ Nice=19
 IOSchedulingClass=idle
 CPUSchedulingPolicy=idle
 ExecStart=/usr/share/simurvan/bin/login-prewarm
+# Audit UI-12: it only reads world-readable files under /usr, so it runs
+# as no one in particular, sees the system read-only, no homes and no
+# network (systemd.exec(5)). The page cache it fills is the same for all.
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes

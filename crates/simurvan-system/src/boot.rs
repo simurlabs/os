@@ -280,8 +280,8 @@ pub fn entry_files(boot: &Path) -> Vec<(String, String)> {
 
 /// Put the kernel files from `source` (a [`BACKUP_DIR`], inside a snapshot or
 /// a restored root) back into `/boot`, so `/boot` holds exactly that kernel
-/// set. Every file is staged (copied, synced, checked) before any is
-/// replaced; then each is renamed into place, and kernel files `source`
+/// set. Every file that differs is staged (copied, synced, checked) before
+/// any is replaced; then each is renamed into place, and kernel files `source`
 /// does not have (a kernel the undone update added) are removed, except
 /// ones a boot loader entry names. Running it again after an interruption
 /// finishes the job. Returns the names restored.
@@ -302,6 +302,13 @@ pub fn restore_from<E: Exec>(m: &Machine<E>, source: &Path) -> Result<Vec<String
     remove_stale_tmp(&boot);
     let mut staged = Vec::with_capacity(names.len());
     for n in &names {
+        // A file that is already right is not written again: on FAT a
+        // rename over a file is what a power cut can damage (ADR 0010),
+        // and a rollback finished at boot runs this a second time
+        // (ADR 0094).
+        if same_file(&source.join(n), &boot.join(n)) {
+            continue;
+        }
         match stage(&source.join(n), &boot.join(n)) {
             Ok(tmp) => staged.push((tmp, boot.join(n))),
             Err(e) => {

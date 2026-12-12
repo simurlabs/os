@@ -1839,6 +1839,16 @@ pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     crate::boot::sync_dir(&esp.join("simurvan"))
 }
 
+/// The kernel image the armed slot boots, while one is armed: what starts
+/// if the machine is cut off before [`disarm`] (ADR 0094).
+pub fn armed_kernel<E: Exec>(m: &Machine<E>) -> Option<PathBuf> {
+    let esp = m.path(ESP);
+    let marker = std::fs::read_to_string(esp.join(ARMED)).ok()?;
+    let slot = slot_of(marker.trim())?;
+    let files = current_files(&read_config(m).ok()?).ok()?;
+    Some(esp.join(slot).join(files.kernel))
+}
+
 /// Whether a slot is the default for an update now.
 pub fn is_armed<E: Exec>(m: &Machine<E>) -> bool {
     m.path(ESP).join(ARMED).exists()

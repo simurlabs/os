@@ -11,6 +11,8 @@ authors.workspace = true
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
+# Signals a helper's whole process group on a timeout (kill(-pgid)), safely.
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
 
 [dev-dependencies]
 tempfile.workspace = true

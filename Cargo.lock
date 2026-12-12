@@ -864,6 +864,7 @@ dependencies = [
 name = "simurvan-status"
 version = "0.0.1"
 dependencies = [
+ "rustix 1.1.6",
  "serde",
  "tempfile",
  "thiserror",

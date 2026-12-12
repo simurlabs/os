@@ -75,6 +75,28 @@ pub fn parse_mountinfo(text: &str) -> Vec<Mount> {
         .collect()
 }
 
+/// The btrfs id of the subvolume mounted at `/`, from the `subvolid=`
+/// btrfs shows among its options in `/proc/self/mountinfo`
+/// (`btrfs_show_options`, fs/btrfs/super.c). Every subvolume has its own,
+/// so a root restored from a snapshot has a new one. `None` when it cannot
+/// be read.
+pub fn root_id<E: Exec>(m: &Machine<E>) -> Option<u64> {
+    let text = std::fs::read_to_string(m.path("/proc/self/mountinfo")).ok()?;
+    text.lines()
+        .filter_map(|line| {
+            let (left, right) = line.split_once(" - ")?;
+            let point = left.split(' ').nth(4)?;
+            (unescape(point) == "/").then_some(right)
+        })
+        .next_back()
+        .and_then(|right| right.split(' ').nth(2))
+        .and_then(|opts| {
+            opts.split(',')
+                .find_map(|o| o.strip_prefix("subvolid="))
+                .and_then(|v| v.parse().ok())
+        })
+}
+
 /// The layout as found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
@@ -283,6 +305,20 @@ UUID=boot\t/boot\tvfat\trw,relatime\t0 2
         assert_eq!(m[0].source, "/dev/sda1");
         let opt = parse_mountinfo("36 1 0:30 /@ / rw master:1 shared:2 - btrfs /dev/vda2 rw");
         assert_eq!(opt[0].source, "/dev/vda2");
+    }
+
+    #[test]
+    fn the_root_id_is_the_subvolid_of_the_last_mount_at_root() {
+        let t = tempfile::tempdir().expect("temp dir");
+        good_root(t.path());
+        // No subvolid= among the options: not known.
+        assert_eq!(root_id(&machine(t.path())), None);
+        let text = format!(
+            "{}40 36 0:30 /@ / rw shared:9 - btrfs /dev/vda2 rw,subvolid=300,subvol=/@\n",
+            MOUNTINFO.replace("subvol=/@\n", "subvolid=256,subvol=/@\n")
+        );
+        assert!(std::fs::write(t.path().join("proc/self/mountinfo"), text).is_ok());
+        assert_eq!(root_id(&machine(t.path())), Some(300));
     }
 
     #[test]

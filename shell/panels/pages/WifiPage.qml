@@ -39,7 +39,9 @@ FocusScope {
     function submit() {
         const ssid = root.hidden ? ssidField.text.trim() : Ui.wifiTarget;
         if (ssid === "") return;
-        Status.connect(ssid, passField.text);
+        // An empty field is no password: an open hidden network takes none,
+        // and Status.connect pipes any string, even "" (audit UI-11).
+        Status.connect(ssid, passField.text !== "" ? passField.text : undefined);
         passField.text = "";      // never kept in the UI
         Ui.wifiTarget = "";
         root.hidden = false;

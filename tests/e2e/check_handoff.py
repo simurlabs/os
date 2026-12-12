@@ -112,6 +112,10 @@ FLAT_TOL = 2
 NIGHT = (26, 29, 36)  # ADR 0040, 0070: the console's colour 0, the greeter's background
 NIGHT_TOL = 4
 TEXT_MIN = 3
+# A console's glyphs are strokes a pixel or two wide, so no sample of the
+# STEP grid has light samples on all four sides. A light sample that has is
+# inside a drawn panel (the desktop's bar, a pill hundreds of pixels wide),
+# and every light sample joined to it is that panel, not text.
 # The kinds no frame of ADR 0041's handoff may be: what is on the screen
 # when nobody hands the picture on.
 NOT_HELD = ("black", "night", "text", "blank")
@@ -161,6 +165,27 @@ def read_ppm(data):
     return width, height, pixels
 
 
+def is_glyph(c):
+    """A light grey pixel, as a console's glyphs are."""
+    return max(c) - min(c) <= 16 and min(c) >= 90
+
+
+def panels(light):
+    """The light samples (grid points) that belong to a solid light area:
+    every one joined, side by side, to a sample whose four neighbours are
+    all light. A console's text has none."""
+    seeds = [p for p in light if all(q in light for q in ((p[0] - 1, p[1]), (p[0] + 1, p[1]), (p[0], p[1] - 1), (p[0], p[1] + 1)))]
+    seen = set(seeds)
+    todo = list(seeds)
+    while todo:
+        x, y = todo.pop()
+        for q in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+            if q in light and q not in seen:
+                seen.add(q)
+                todo.append(q)
+    return seen
+
+
 def flat_of(colours, n):
     """(commonest colour, light grey pixels off it) when FLAT_SHARE of the
     n pixels counted in colours are within FLAT_TOL of the commonest; None
@@ -170,7 +195,7 @@ def flat_of(colours, n):
     for c, k in colours.items():
         if max(abs(c[j] - top[j]) for j in range(3)) <= FLAT_TOL:
             near += k
-        elif max(c) - min(c) <= 16 and min(c) >= 90:
+        elif is_glyph(c):
             glyphs += k
     if near < FLAT_SHARE * n:
         return None
@@ -187,11 +212,14 @@ def kind_of(width, height, rgb):
     n = black = 0
     sums = [0, 0, 0]
     colours = {}
-    for y in range(STEP // 2, height, STEP):
+    light = set()
+    for gy, y in enumerate(range(STEP // 2, height, STEP)):
         row = y * width * 3
-        for x in range(STEP // 2, width, STEP):
+        for gx, x in enumerate(range(STEP // 2, width, STEP)):
             i = row + x * 3
             r, g, b = rgb[i], rgb[i + 1], rgb[i + 2]
+            if is_glyph((r, g, b)):
+                light.add((gx, gy))
             n += 1
             sums[0] += r
             sums[1] += g
@@ -211,6 +239,8 @@ def kind_of(width, height, rgb):
         kind = "field" if login_field(width, height, px) == "field" else "splash"
     elif flat is not None and lum(flat[0]) < 60:
         top, glyphs = flat
+        if glyphs >= TEXT_MIN:
+            glyphs = len(light - panels(light))
         if glyphs >= TEXT_MIN:
             kind = "text"
         elif max(abs(top[k] - NIGHT[k]) for k in range(3)) <= NIGHT_TOL:

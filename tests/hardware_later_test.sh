@@ -465,6 +465,11 @@ unit_ok() { # unit_ok FILE
             # The boot screen's frame held (ADR 0076): ready once its devices
             # are open, only while Plymouth runs, gone with greetd.
             Unit:PartOf | Service:NotifyAccess | Service:ExecCondition) ;;
+            # The login's root units sandboxed to what their programs do
+            # (audit UI-12, systemd.exec(5), systemd.resource-control(5)).
+            Service:DynamicUser | Service:ProtectSystem | Service:ProtectHome | Service:PrivateNetwork | \
+                Service:NoNewPrivileges | Service:RuntimeDirectory | Service:RuntimeDirectoryMode | \
+                Service:RuntimeDirectoryPreserve | Service:DeviceAllow | Service:RestrictAddressFamilies) ;;
             Install:WantedBy | Timer:OnBootSec | Timer:OnUnitInactiveSec | Timer:AccuracySec) ;;
             *) echo "$f:$n: $key is not a key Simurvan's units use in [$sec]"; return 1 ;;
         esac
@@ -476,6 +481,15 @@ unit_ok() { # unit_ok FILE
             ExecStart) execs=$((execs + 1)); [[ $val =~ ^-?/ ]] || { echo "$f:$n: ExecStart needs an absolute path"; return 1; } ;;
             ExecStartPre | ExecCondition) [[ $val =~ ^-?/ ]] || { echo "$f:$n: $key needs an absolute path"; return 1; } ;;
             NotifyAccess) [[ $val =~ ^(main|exec|all)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            DynamicUser | PrivateNetwork | NoNewPrivileges) [[ $val =~ ^(yes|no)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            ProtectSystem) [[ $val =~ ^(yes|no|full|strict)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            ProtectHome) [[ $val =~ ^(yes|no|read-only|tmpfs)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            RuntimeDirectoryPreserve) [[ $val =~ ^(yes|no|restart)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            RuntimeDirectoryMode) [[ $val =~ ^0?[0-7]{3,4}$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            # Relative to /run, one directory or a path of them.
+            RuntimeDirectory) [[ $val =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$ && $val != *..* ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            DeviceAllow) [[ $val =~ ^(/dev/[^[:space:]]+|(char|block)-[A-Za-z0-9_-]+)( [rwm]{1,3})?$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            RestrictAddressFamilies) [[ $val =~ ^(none|~?AF_[A-Z0-9]+( AF_[A-Z0-9]+)*)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             Type) [[ $val =~ ^(oneshot|simple|exec|notify|idle)$ ]] || { echo "$f:$n: Type=$val"; return 1; } ;;
             Restart) [[ $val =~ ^(no|always|on-failure)$ ]] || { echo "$f:$n: Restart=$val"; return 1; } ;;
             TTYReset | TTYVHangup | TTYVTDisallocate | IgnoreSIGPIPE | SendSIGHUP)

@@ -29,3 +29,13 @@ ExecCondition=/usr/bin/plymouth --ping
 ExecCondition=/usr/share/simurvan/bin/leave-frame
 ExecStart=/usr/share/simurvan/bin/splash-hold
 TimeoutStartSec=5
+# Audit UI-12: it opens DRM cards and writes nothing: no other device, the
+# system read-only, no homes, and no socket but a local one. Not
+# PrivateNetwork=: `plymouth --ping` reaches plymouthd over an abstract
+# socket (ply-boot-protocol.h), and abstract sockets are per network
+# namespace, so a private one would skip the hold.
+DeviceAllow=char-drm rw
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
