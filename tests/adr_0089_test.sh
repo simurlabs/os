@@ -318,7 +318,25 @@ ok "and that step 7 took the block path then" grep -q 'PASS step 7 took the bloc
 ok "and fails when it copied files then" grep -q 'FAIL step 7 copied files although the live root stands on the block image' "$E"
 ok "and measures the medium check" grep -q 'NOTE medium check (ADR 0025)' "$E"
 ok "CI runs this test" grep -q 'tests/adr_0089_test.sh' "$ROOT/.github/workflows/ci.yml"
-ok "CI shellchecks live-root.sh" grep -q 'iso/live-root.sh' "$ROOT/.github/workflows/ci.yml"
+# CI's shellcheck lines name files by glob (audit SH-23), so the check asks
+# what the lines cover, expanded in the checkout, not how they spell it.
+ci_shellchecks() {
+    local want=$1 line arg f
+    while IFS= read -r line; do
+        line=${line#*- run: }
+        set -f
+        # shellcheck disable=SC2086  # split into the line's words; globs stay unexpanded
+        set -- $line
+        set +f
+        for arg; do
+            [[ $arg == -* || $arg == shellcheck || $arg == '&&' || $arg == SCRIPTDIR || $arg == tests || $arg == . ]] && continue
+            for f in "$ROOT"/$arg; do [[ $f == "$ROOT/$want" ]] && return 0; done
+        done
+    done < <(grep -E '^ +- run: shellcheck ' "$ROOT/.github/workflows/ci.yml")
+    return 1
+}
+ok "CI shellchecks live-root.sh" ci_shellchecks iso/live-root.sh
+no "and the check sees a file no shellcheck line covers" ci_shellchecks iso/no-such-script.sh
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [[ $FAIL -eq 0 ]]
