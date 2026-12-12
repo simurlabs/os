@@ -371,16 +371,28 @@ fn system_changes_refuse_cleanly() {
     assert_eq!(code(&run(&["update", "--state-only", "--add", "x"])), 2);
     assert_eq!(code(&run(&["update", "--state-only", "--dry-run"])), 2);
     assert_eq!(code(&run(&["update", "--state-only", "--recover"])), 2);
-    // A broken system.toml stops an update before anything runs.
+    // A broken system.toml the caller names, or their own when they are
+    // not root, stops an update before anything runs. Root with no person
+    // behind it reads only /etc/simurvan/system.toml (ADR 0096), so the
+    // own-file case holds only for a caller that is not root (CI's Arch
+    // container runs the tests as root).
     std::fs::create_dir_all(t.path().join(".config/simurvan")).expect("dir");
-    std::fs::write(
-        t.path().join(".config/simurvan/system.toml"),
-        "schema_version = 1\nbogus = 1\n",
-    )
-    .expect("write");
-    let o = run(&["update"]);
+    let broken = t.path().join(".config/simurvan/system.toml");
+    std::fs::write(&broken, "schema_version = 1\nbogus = 1\n").expect("write");
+    let o = run(&["update", "--file", broken.to_str().expect("utf-8 path")]);
     assert_eq!(code(&o), 2);
     assert!(String::from_utf8_lossy(&o.stderr).contains("simurvan config check"));
+    let root = std::fs::read_to_string("/proc/self/status").is_ok_and(|s| {
+        s.lines()
+            .find_map(|l| l.strip_prefix("Uid:"))
+            .and_then(|v| v.split_whitespace().nth(1))
+            == Some("0")
+    });
+    if !root {
+        let o = run(&["update"]);
+        assert_eq!(code(&o), 2);
+        assert!(String::from_utf8_lossy(&o.stderr).contains("simurvan config check"));
+    }
 }
 
 #[test]

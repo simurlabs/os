@@ -90,15 +90,18 @@ pub fn undochange<E: Exec>(exec: &E, a: u32, b: u32) -> Result<(), Error> {
 }
 
 /// Keep at most `keep` numbered snapshots (important ones included), then
-/// delete the rest now.
+/// delete the rest now. `None` leaves snapper's limit as it is and only
+/// cleans up to it (ADR 0096).
 ///
 /// # Errors
 ///
 /// Fails when snapper fails.
-pub fn prune<E: Exec>(exec: &E, keep: u32) -> Result<(), Error> {
-    let limit = format!("NUMBER_LIMIT={keep}");
-    let important = format!("NUMBER_LIMIT_IMPORTANT={keep}");
-    snapper(exec, &["set-config", &limit, &important])?;
+pub fn prune<E: Exec>(exec: &E, keep: Option<u32>) -> Result<(), Error> {
+    if let Some(keep) = keep {
+        let limit = format!("NUMBER_LIMIT={keep}");
+        let important = format!("NUMBER_LIMIT_IMPORTANT={keep}");
+        snapper(exec, &["set-config", &limit, &important])?;
+    }
     snapper(exec, &["cleanup", "number"]).map(drop)
 }
 
@@ -195,6 +198,23 @@ mod tests {
         assert_eq!(create_post(&s, 41, "simurvan update").ok(), Some(42));
         assert!(create_pre(&s, "x").is_err());
         assert!(s.done());
+    }
+
+    /// ADR 0096: with no retention asked for, snapper's limit is left as
+    /// it is (a root service must not set it to the default).
+    #[test]
+    fn prune_without_a_limit_only_cleans_up() {
+        let s = Script::default().out("snapper --no-dbus -c root cleanup number", "");
+        assert!(prune(&s, None).is_ok());
+        assert!(s.done(), "{:?}", s.seen());
+        let s = Script::default()
+            .out(
+                "snapper --no-dbus -c root set-config NUMBER_LIMIT=30 NUMBER_LIMIT_IMPORTANT=30",
+                "",
+            )
+            .out("snapper --no-dbus -c root cleanup number", "");
+        assert!(prune(&s, Some(30)).is_ok());
+        assert!(s.done(), "{:?}", s.seen());
     }
 
     #[test]
