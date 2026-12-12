@@ -25,6 +25,7 @@
 
 pub mod arch;
 pub mod boot;
+pub mod boot_admin;
 pub mod display;
 pub mod dkms;
 pub mod exec;

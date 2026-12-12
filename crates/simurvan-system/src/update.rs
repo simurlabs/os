@@ -4396,9 +4396,11 @@ mod tests {
         write(
             r,
             "boot/limine/limine.conf",
-            &conf.replace("timeout:", "# timeout:"),
+            &conf.replace("timeout: 0\n", "timeout: 0\ndefault_entry: 2\n"),
         );
-        assert!(matches!(check_boot(&none()), Err(Error::Invalid(e)) if e.contains("no timeout")));
+        assert!(
+            matches!(check_boot(&none()), Err(Error::Invalid(e)) if e.contains("line 7") && e.contains("default_entry"))
+        );
         write(r, "boot/limine/limine.conf", &conf);
         let fm = "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot";
         let df = "df -B1 --output=avail /boot";

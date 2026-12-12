@@ -34,3 +34,10 @@ test steps::install_tests::microcode_follows_the_architecture_and_keeps_its_plac
 test steps::install_tests::an_aarch64_machine_installs_with_aarch64_names_from_the_table ... ok
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 351 filtered out; finished in 0.03s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+CI follow-up (adr_0089_test.sh, root-only, not runnable in the first local run):
+  before: FAIL the installer / FAIL the installer reads the shared files from the live root then
+          (128 passed, 2 failed) - the checks grepped for `pub const LIVE_LAYER` and
+          `.join(crate::medium::LIVE_LAYER)`, which the architecture table replaced.
+  after:  the checks follow the table (live_layer(m.arch), archiso_dir, pinned x86_64 value);
+          `sudo bash tests/adr_0089_test.sh` -> 90 passed, 0 failed, 3 skipped (no squashfs/btrfs tools here).
