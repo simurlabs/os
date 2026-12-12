@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write   # only used to publish the release files on tags
 
+# The checkout leaves no token in .git/config (persist-credentials: false):
+# the build, its scripts and what they download cannot push with it; only
+# the publish step gets it, as GH_TOKEN (audit SH-7).
+
 concurrency:
   group: iso-${{ github.ref }}
   cancel-in-progress: true
@@ -28,6 +32,8 @@ jobs:
       # alone does not pull in. libarchive gives bsdtar for the font.
       - run: pacman -Sy --noconfirm --needed git
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
         run: bash packaging/fetch-history.sh
         # pkgver counts commits: the ISO's simurvan must not look older than the published one

@@ -23,6 +23,9 @@ permissions:
   contents: write        # push the snapshot/ branch
   pull-requests: write   # open its draft pull request
 
+# The checkout keeps its token in .git/config: the last step pushes the
+# branch with git. Only a job that pushes keeps one (audit SH-7).
+
 concurrency:
   group: move-snapshot
   cancel-in-progress: false
@@ -35,11 +38,15 @@ jobs:
     steps:
       - run: pacman -Syu --noconfirm --needed git curl jq gnupg pacman-contrib libarchive kmod zstd python
       - uses: actions/checkout@v4
+      # The dispatch input reaches the script as a quoted argument, never as
+      # shell text (audit SH-14); move-snapshot.sh checks it is a day.
       - name: Move the x86_64 day
         id: day
+        env:
+          DAY: ${{ inputs.day }}
         run: |
           set -eu
-          bash packaging/move-snapshot.sh ${{ inputs.day }} | tee move.txt
+          bash packaging/move-snapshot.sh "$DAY" | tee move.txt
           . packaging/snapshot.conf
           echo "day=$SNAPSHOT" >>"$GITHUB_OUTPUT"
       # The hardware coverage data from the new day's linux (ADR 0044), so
@@ -52,10 +59,11 @@ jobs:
       - name: Push the branch and open the draft pull request
         env:
           GH_TOKEN: ${{ github.token }}
+          DAY: ${{ steps.day.outputs.day }}
         run: |
           set -eu
           git config --global --add safe.directory "$PWD"
-          day="${{ steps.day.outputs.day }}"
+          day=$DAY
           b="snapshot/${day//\//-}"
           if git ls-remote --exit-code origin "refs/heads/$b" >/dev/null; then
             echo "::warning::branch $b exists already; nothing pushed"
@@ -67,7 +75,7 @@ jobs:
             commit -m "snapshot: move to $day (ADR 0012)" -m "$(cat move.txt)"
           git push origin "$b"
           code=$(curl -sS -o pr.json -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/pulls" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls" \
             -d "$(jq -n --arg h "$b" --arg t "snapshot: move to $day" --arg b "$(cat move.txt)" \
                   '{head: $h, base: "main", title: $t, body: $b, draft: true}')")
           case $code in

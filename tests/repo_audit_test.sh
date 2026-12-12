@@ -18,6 +18,12 @@
 #   modules' kernel, nonfree packages from [simurvan-nonfree] only; a row
 #   pacman cannot resolve and modules for another kernel fail.
 #
+# And the workflows that publish and test (.github/workflows/, read with
+# PyYAML): no expression is pasted into a step's shell text (audit SH-14);
+# writers that share a concurrency group queue, none cancels another's
+# waiting run (audit SH-15); a checkout leaves no token in .git/config
+# unless its job pushes with git (audit SH-7).
+#
 # Needs bash, coreutils, tar with zstd, gpg, curl, python3 (tomllib); no
 # root, no network.
 set -uo pipefail
@@ -349,6 +355,83 @@ runs = "\n".join(s.get("run", "") for s in j["steps"])
 for c in ("channel testing", "channel testing-nonfree", "table testing", "use-snapshot.sh"):
     assert c in runs, c
 assert any("fetch-history.sh" in s.get("run", "") for s in j["steps"])  # the commit's whole history, not every branch
+PY
+
+# ----------------------------------------------------------- workflows
+# A step's shell text holds no ${{ }}: GitHub pastes the value into the
+# script before bash reads it, so a dispatch input (a day, soak days), a
+# step's output or a matrix value would run as code. Values reach the
+# shell as env: variables, quoted there (audit SH-14).
+check "no workflow pastes an expression into a step's shell text (audit SH-14)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import re, sys, yaml
+bad = []
+for f in sys.argv[1:]:
+    w = yaml.safe_load(open(f))
+    for jn, j in (w.get("jobs") or {}).items():
+        for i, s in enumerate(j.get("steps") or []):
+            for m in re.finditer(r"\$\{\{.*?\}\}", s.get("run") or ""):
+                bad.append(f"{f.rsplit('/', 1)[1]} job {jn} step {i + 1} ({s.get('name', 'unnamed')}): {m.group(0)}")
+assert not bad, "\n".join(bad)
+PY
+
+# A concurrency group shared by several writers (Packages' publish and
+# hardware-kernels-publish, Promote: one writer to the package repository
+# at a time) queues them: with GitHub's default (queue: single) a newer
+# member cancels the one waiting, so the daily Promote run could cancel a
+# waiting publish of a main commit without a word (audit SH-15). Only
+# where nothing is cancelled in progress: queue: max and
+# cancel-in-progress: true is a validation error.
+check "writers sharing a concurrency group queue instead of cancelling each other (audit SH-15)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import collections, sys, yaml
+groups = collections.defaultdict(list)
+for f in sys.argv[1:]:
+    w = yaml.safe_load(open(f))
+    name = f.rsplit("/", 1)[1]
+    blocks = [(name, w.get("concurrency"))]
+    blocks += [(f"{name} job {jn}", j.get("concurrency")) for jn, j in (w.get("jobs") or {}).items()]
+    for where, c in blocks:
+        if c is None:
+            continue
+        if isinstance(c, str):
+            c = {"group": c}
+        if c.get("cancel-in-progress") is True:
+            continue
+        groups[str(c["group"]).lower()].append((where, c.get("queue", "single")))
+bad = [f"{w}: group {g} queue {q}" for g, ms in groups.items() if len(ms) > 1 for w, q in ms if q != "max"]
+assert not bad, "\n".join(bad)
+assert len(groups["packages-publish"]) == 3, groups["packages-publish"]
+PY
+
+# actions/checkout writes the job's GITHUB_TOKEN into .git/config unless
+# told not to, and every later step (the E2E harness, build scripts, what
+# they download) can read it there and push with it. Only a job that
+# pushes with git keeps it (Move snapshot's move, Promote's cut); the
+# others fetch this public repository without it (audit SH-7). The
+# workflows named in LATER are not held to it yet: ci.yml is another open
+# pull request's, the rest follow with it (audit SH-7, part B).
+check "a checkout keeps no token unless its job pushes with git (audit SH-7)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import sys, yaml
+LATER = {"ci.yml", "aarch64-base.yml", "aarch64-publish.yml", "broadcom-wl.yml",
+         "e2e.yml", "key-expiry.yml", "limine.yml", "packages-aarch64.yml"}
+bad, kept = [], set()
+for f in sys.argv[1:]:
+    name = f.rsplit("/", 1)[1]
+    if name in LATER:
+        continue
+    w = yaml.safe_load(open(f))
+    for jn, j in (w.get("jobs") or {}).items():
+        steps = j.get("steps") or []
+        pushes = any("git push" in (s.get("run") or "") for s in steps)
+        for i, s in enumerate(steps):
+            if not str(s.get("uses", "")).startswith("actions/checkout@"):
+                continue
+            persist = (s.get("with") or {}).get("persist-credentials", True)
+            if pushes:
+                kept.add(f"{name} {jn}")
+            elif persist is not False:
+                bad.append(f"{name} job {jn} step {i + 1}: persist-credentials {persist}")
+assert not bad, "\n".join(bad)
+assert kept == {"move-snapshot.yml move", "promote.yml cut"}, kept
 PY
 
 printf 'repo audit: %d passed, %d failed\n' "$PASS" "$FAIL"
