@@ -36,6 +36,30 @@ pub fn title(d: &Disk) -> String {
     format!("{} \u{00B7} {}", name(d), size(d.size))
 }
 
+/// What tells `d` apart from another disk in `all` with the same
+/// [`title`] (audit RC-3): its device tag and serial, else its
+/// `/dev/disk/by-id` name, else the tag alone. `None` when no other disk
+/// shares its title, so the title alone names it.
+pub fn which(d: &Disk, all: &[Disk]) -> Option<String> {
+    let t = title(d);
+    if !all.iter().any(|o| o.path != d.path && title(o) == t) {
+        return None;
+    }
+    let tag = tag(d);
+    let some = |v: Option<&str>| {
+        v.map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    Some(
+        match (some(d.serial.as_deref()), some(d.id_link.as_deref())) {
+            (Some(serial), _) => format!("{tag}, serial {serial}"),
+            (None, Some(id)) => format!("{tag}, {id}"),
+            (None, None) => tag.to_owned(),
+        },
+    )
+}
+
 /// The device's short name (`sda`), shown dim, never asked for.
 pub fn tag(d: &Disk) -> &str {
     d.path.rsplit('/').next().unwrap_or(&d.path)

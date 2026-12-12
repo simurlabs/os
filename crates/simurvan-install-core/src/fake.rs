@@ -345,3 +345,29 @@ pub fn machine(root: &std::path::Path, fixture: &str) -> Result<crate::hardware:
     }
     Ok(x)
 }
+
+/// A live system's root to check answers against (audit IC-5): the time
+/// zones the tests use, compiled zones as far as `check_timezone` looks
+/// (`TZif`), and `/etc/passwd` and `/etc/group` with system users, one of
+/// them (`geoclue2`) not in `answers::RESERVED`.
+#[allow(
+    clippy::expect_used,
+    reason = "a test fails loudly when its fixture cannot be made"
+)]
+pub fn live() -> tempfile::TempDir {
+    let t = tempfile::tempdir().expect("temp dir");
+    let zi = t.path().join("usr/share/zoneinfo");
+    for z in ["UTC", "Asia/Tehran", "Europe/Berlin"] {
+        let f = zi.join(z);
+        std::fs::create_dir_all(f.parent().expect("parent")).expect("zoneinfo");
+        std::fs::write(&f, "TZif2").expect("zone");
+    }
+    std::fs::create_dir_all(t.path().join("etc")).expect("etc");
+    std::fs::write(
+        t.path().join("etc/passwd"),
+        "root:x:0:0::/root:/bin/bash\nfwupd:x:961:961::/var/lib/fwupd:/usr/bin/nologin\ngeoclue2:x:960:960::/var/lib/geoclue:/usr/bin/nologin\n",
+    )
+    .expect("passwd");
+    std::fs::write(t.path().join("etc/group"), "root:x:0:\ngeoclue2:x:960:\n").expect("group");
+    t
+}

@@ -977,9 +977,9 @@ fn install_block_or_files<E: Exec>(
     }
 }
 
-/// The block image onto `root` (ADR 0088 decision 3): planned, read whole
-/// against the medium's signed manifest, written in one stream with one
-/// sync, given its own UUID (`btrfstune -M`, checked in the superblock and
+/// The block image onto `root` (ADR 0088): planned, written in one stream
+/// with one sync and the bytes written held to the medium's signed
+/// manifest (ADR 0097), given its own UUID (`btrfstune -M`, checked in the superblock and
 /// in udev's database, which genfstab reads), mounted as the install
 /// mounts its subvolumes, grown to the partition, its single metadata
 /// made DUP (ADR 0090). The note to give, or why not, for the fallback.
@@ -1004,13 +1004,11 @@ fn write_block<E: Exec>(
     let plan =
         bi::plan(image, size, &sb, *sha, bi::device_size(&dev)?).map_err(|r| r.to_string())?;
     let mib = size >> 20;
+    // One read (ADR 0097, audit IC-3): the bytes written are the ones held
+    // to the medium's manifest, after the sync; not as built, the copy is
+    // zeroed and the files are copied instead.
     progress(Event::Detail(format!(
-        "$ simurvan-installer: sha256 {} ({mib} MiB) against the medium's manifest",
-        image.display()
-    )));
-    bi::verify(&plan, &mut |d, t| progress(Event::Progress(d, t)))?;
-    progress(Event::Detail(format!(
-        "$ simurvan-installer: write {} to {root} ({mib} MiB, {} MiB writes, one sync)",
+        "$ simurvan-installer: write {} to {root} ({mib} MiB, {} MiB writes, one sync), sha256 of what is written against the medium's manifest",
         image.display(),
         bi::CHUNK >> 20
     )));
@@ -1389,35 +1387,44 @@ fn partitions<E: Exec>(m: &Machine<E>, disk: &str) -> Result<(String, String), E
 /// `lsblk -P` prints `KEY="value"` pairs, so a column that is empty or
 /// padded (`-l` pads PATH on disks with ten or more partitions) cannot
 /// shift the others.
-/// The partitions step 1 of a free-space install removes: the unfinished
-/// ones the plan was made with, and every unfinished one (by its exact
-/// name, ADR 0054) that lies wholly inside the plan's gap. Only this plan
-/// can have made those: a run that failed after step 2 left its two there,
-/// and *Run again* reuses the same plan, so without them step 2 met its own
-/// partitions and refused (audit IH-01). The table is read again for it;
-/// when it cannot be read, the plan's own list, and step 2's `sgdisk`
-/// refuses an overlap as before.
+/// The partitions step 1 of a free-space install removes, decided from the
+/// table as it is now, never from the numbers the plan was made with (audit
+/// IC-2): every partition that still carries an unfinished Simurvan name
+/// (ADR 0054) and lies wholly inside the plan's gap. A number that changed
+/// hands since the plan (another tool, a second installer on another
+/// console) or a leftover in another gap is left alone. A run that failed
+/// after step 2 left its two there and *Run again* reuses the same plan, so
+/// they are found here too (audit IH-01); a run that failed between the
+/// delete and step 2 finds nothing left to delete.
+///
+/// # Errors
+///
+/// When the table cannot be read: nothing is deleted on a guess.
 fn free_space_leftovers<E: Exec>(
     m: &Machine<E>,
     disk: &str,
-    reclaim: &[u32],
     gap: &crate::disks::Gap,
-) -> Vec<u32> {
-    let mut gone = reclaim.to_vec();
-    let now = m
-        .exec
-        .output("sfdisk", &["--json", disk])
-        .ok()
-        .and_then(|j| crate::disks::parse_table(&j, disk).ok());
-    for (n, first, last) in now.map(|t| t.reclaim_at).unwrap_or_default() {
-        if first >= gap.start && last <= gap.end && !gone.contains(&n) {
-            gone.push(n);
-        }
-    }
-    gone.sort_unstable();
-    gone
+) -> Result<Vec<u32>, Error> {
+    let json = run(m, STEPS[1], "sfdisk", &["--json", disk])?;
+    let now = crate::disks::parse_table(&json, disk).map_err(|e| Error::Step {
+        step: STEPS[1],
+        message: format!("{disk}'s partition table cannot be read, so nothing is removed: {e}"),
+    })?;
+    Ok(now
+        .reclaim_at
+        .iter()
+        .filter(|(_, first, last)| *first >= gap.start && *last <= gap.end)
+        .map(|(n, _, _)| *n)
+        .collect())
 }
 
+/// The two partitions a free-space install just made: partition numbers
+/// `esp` and `root` of `disk`, each still carrying its unfinished name
+/// (ADR 0054), or the install stops before formatting anything.
+///
+/// `lsblk -P` prints `KEY="value"` pairs, so a column that is empty or
+/// padded (`-l` pads PATH on disks with ten or more partitions) cannot
+/// shift the others.
 fn named_partitions<E: Exec>(
     m: &Machine<E>,
     disk: &str,
@@ -2072,8 +2079,8 @@ fn install_steps<E: Exec>(
             run(m, STEPS[1], "wipefs", &["-a", "-f", disk])?;
             run(m, STEPS[1], "sgdisk", &["--zap-all", disk])?;
         }
-        Target::Free { reclaim, gap, .. } => {
-            for n in free_space_leftovers(m, disk, reclaim, gap) {
+        Target::Free { gap, .. } => {
+            for n in free_space_leftovers(m, disk, gap)? {
                 run(m, STEPS[1], "sgdisk", &["-d", &n.to_string(), disk])?;
             }
         }
@@ -2571,6 +2578,19 @@ fn install_steps<E: Exec>(
             first_line(&e.to_string())
         )),
     };
+    // The root records its own EFI partition, so a repair from the ISO
+    // mounts that one even beside another install's on the same disk
+    // (ADR 0098, audit IC-4). Without a GUID nothing is recorded, and the
+    // repair refuses when the disk has more than one.
+    if let Ok(id) = &own {
+        write(
+            m,
+            env,
+            STEPS[7],
+            crate::rescue::ESP_RECORD,
+            &format!("{}\n", id.to_ascii_lowercase()),
+        )?;
+    }
     let scratch = format!("{}/esp", env.work.to_string_lossy());
     let others = other_systems(m, own.as_deref().ok(), &scratch, progress);
     hardware_clock(
@@ -3818,6 +3838,7 @@ mod tests {
 )]
 mod install_tests {
     use super::*;
+    use crate::disks::tests::WINDOWS_TABLE;
 
     /// Whether both commands ran and `first` came before `then` (audit
     /// IL-01). Comparing the two positions as `Option`s passes when
@@ -4061,7 +4082,11 @@ mod install_tests {
         };
         let mut a = a;
         change(&mut a);
-        Plan::new(&disks, a).ok()?.confirm("/dev/vda").ok()
+        let live = crate::fake::live();
+        Plan::new(&disks, a)
+            .ok()?
+            .confirm("/dev/vda", live.path())
+            .ok()
     }
 
     const FSTAB: &str = "UUID=r\t/\tbtrfs\trw,subvolid=256,subvol=/@\t0 0\nUUID=r\t/home\tbtrfs\trw,subvolid=257,subvol=/@home\t0 0\nUUID=r\t/.snapshots\tbtrfs\trw,subvol=/@snapshots\t0 0\nUUID=r\t/var/log\tbtrfs\trw,subvol=/@log\t0 0\nUUID=r\t/var/cache/pacman/pkg\tbtrfs\trw,subvol=/@pkg\t0 0\nUUID=e\t/boot\tvfat\trw\t0 2\n";
@@ -4511,6 +4536,47 @@ mod install_tests {
         // ADR 0078: installed in UTC, German alone, nothing to switch to.
         assert!(lua.contains("kb_layout = \"de\","), "{lua}");
         assert!(lua.contains("kb_options = \"\","), "{lua}");
+    }
+
+    /// Audit IC-4 (ADR 0098): the new root records its own EFI partition's
+    /// PARTUUID, which the repair pairs it by; with no GUID to read,
+    /// nothing is recorded (never a guess).
+    #[test]
+    fn the_root_records_its_own_efi_partition() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script(),
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("mnt/etc/simurvan/esp")).ok(),
+            Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n".to_owned())
+        );
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script_with(mounted(
+                Script::default().fail("blkid -s PARTUUID", "blkid: no PARTUUID"),
+                7,
+                "/dev/vda2",
+                "/dev/vda1",
+            )),
+        };
+        let _ = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(
+            m.exec
+                .seen()
+                .iter()
+                .any(|c| c.starts_with("blkid -s PARTUUID")),
+            "{:?}",
+            m.exec.seen()
+        );
+        assert!(!t.path().join("mnt/etc/simurvan/esp").exists());
     }
 
     #[test]
@@ -5010,8 +5076,8 @@ mod install_tests {
                     && s.contains("metadata made DUP"))),
             "{events:?}"
         );
-        // The timeline (tests/e2e/live-lib.sh) sees the check and the write
-        // as two stretches of step 7.
+        // The timeline (tests/e2e/live-lib.sh) sees the write, checked as it
+        // goes, as one stretch of step 7: the image is read once (ADR 0097).
         let details: Vec<&String> = events
             .iter()
             .filter_map(|e| match e {
@@ -5019,8 +5085,8 @@ mod install_tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(details.len(), 2, "{details:?}");
-        assert!(details[0].contains("sha256") && details[1].contains("write"));
+        assert_eq!(details.len(), 1, "{details:?}");
+        assert!(details[0].contains("write") && details[0].contains("sha256"));
         assert!(
             events.iter().any(|e| matches!(e, Event::Note(s)
                 if s.contains("step 7 writes the root file system"))),
@@ -5028,18 +5094,34 @@ mod install_tests {
         );
     }
 
-    /// ADR 0088: a block image that is not as the manifest says, or that
-    /// the manifest does not cover, is never written: the file system is
-    /// made and the files copied, as without it; the partition is not
-    /// touched by the image.
+    /// ADR 0088, 0097: a block image that is not as the manifest says, or
+    /// that the manifest does not cover, is never kept: the file system is
+    /// made and the files copied, as without it. One the manifest does not
+    /// cover is never written; one that is not as built is found so as it
+    /// is written (one read, audit IC-3), and what was written is zeroed
+    /// again before the fallback: no byte of it stays, nothing past it is
+    /// touched, and no btrfs is left there to tune or mount.
     #[test]
-    fn a_block_image_not_as_built_is_never_written_and_files_are_copied() {
+    fn a_block_image_not_as_built_is_never_kept_and_files_are_copied() {
         for case in [Block::Changed, Block::Unlisted] {
-            let (seen, events, dev, _) = block_install(case);
-            assert!(
-                dev.iter().all(|b| *b == 0xee),
-                "{case:?}: nothing written to the partition"
-            );
+            let (seen, events, dev, image) = block_install(case);
+            if case == Block::Changed {
+                let n = image.len();
+                assert!(
+                    dev[..n].iter().all(|b| *b == 0),
+                    "{case:?}: nothing of the image is kept"
+                );
+                assert!(
+                    dev[n..].iter().all(|b| *b == 0xee),
+                    "{case:?}: nothing past it is written"
+                );
+                assert!(crate::block_image::Super::parse(&dev[0x1_0000..0x1_1000]).is_err());
+            } else {
+                assert!(
+                    dev.iter().all(|b| *b == 0xee),
+                    "{case:?}: nothing written to the partition"
+                );
+            }
             assert!(!seen.iter().any(|c| c.starts_with("btrfstune")), "{seen:?}");
             let pos = |p: &str| seen.iter().position(|c| c.starts_with(p));
             let at = |p: &str| seen.iter().position(|c| c.contains(p));
@@ -6579,7 +6661,8 @@ mod install_tests {
             password: "secret".into(),
             ..Answers::default()
         };
-        let c = Plan::new(&disks, a).and_then(|p| p.confirm("/dev/nvme0n1"));
+        let c = Plan::new(&disks, a)
+            .and_then(|p| p.confirm("/dev/nvme0n1", crate::fake::live().path()));
         assert!(c.is_ok(), "{c:?}");
         let Ok(c) = c else { return None };
         crate::fake::virtio_keyboard(t);
@@ -6592,6 +6675,7 @@ mod install_tests {
                     "bsdtar -xOf",
                     "Server = https://archive.archlinux.org/repos/2026/11/29/$repo/os/$arch\n",
                 )
+                .ok("sfdisk --json /dev/nvme0n1", WINDOWS_TABLE)
                 .ok(
                     "lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL /dev/nvme0n1",
                     concat!(
@@ -6833,7 +6917,7 @@ mod install_tests {
             "{p:?}"
         );
         let c = p
-            .and_then(|p| p.confirm("/dev/nvme0n1"))
+            .and_then(|p| p.confirm("/dev/nvme0n1", crate::fake::live().path()))
             .expect("fixture plan");
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
@@ -6841,6 +6925,7 @@ mod install_tests {
             root: t.path().to_owned(),
             exec: same_nvme(Script::default())
                 .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
+                .ok("sfdisk --json /dev/nvme0n1", &json)
                 .fail("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", "gone")
                 .lenient(),
         };
@@ -6880,7 +6965,8 @@ mod install_tests {
             password: "x".into(),
             ..Answers::default()
         };
-        let c = Plan::new(&disks, a).and_then(|p| p.confirm("/dev/nvme0n1"));
+        let c = Plan::new(&disks, a)
+            .and_then(|p| p.confirm("/dev/nvme0n1", crate::fake::live().path()));
         assert!(c.is_ok(), "{c:?}");
         let Ok(c) = c else { return };
         let target = c.plan().target.clone();
@@ -6909,6 +6995,7 @@ mod install_tests {
             root: t.path().to_owned(),
             exec: same_nvme(Script::default())
                 .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
+                .ok("sfdisk --json /dev/nvme0n1", WINDOWS_TABLE)
                 .ok("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", lsblk)
                 .fail("mkfs.fat", "mkfs.fat: unable to open /dev/nvme0n1p5")
                 .lenient(),
@@ -6967,6 +7054,135 @@ mod install_tests {
         );
     }
 
+    /// A confirmed free-space plan beside Windows, made from `table` as
+    /// the installer read it at startup.
+    fn free_plan_from(table: &str) -> Option<Confirmed> {
+        let mut disks = crate::disks::parse(
+            r#"{"blockdevices":[{"path":"/dev/nvme0n1","type":"disk","size":512110190592,"model":"NVMe","serial":"S","tran":"nvme","rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]}]}"#,
+            None,
+        )
+        .unwrap_or_default();
+        disks[0].table = crate::disks::parse_table(table, "/dev/nvme0n1").ok();
+        let a = Answers {
+            disk: "/dev/nvme0n1".into(),
+            install: crate::answers::Install::Free,
+            username: "saman".into(),
+            password: "x".into(),
+            ..Answers::default()
+        };
+        let c = Plan::new(&disks, a)
+            .and_then(|p| p.confirm("/dev/nvme0n1", crate::fake::live().path()));
+        assert!(c.is_ok(), "{c:?}");
+        c.ok()
+    }
+
+    /// The unfinished ESP the plan was made with, as partition 5 in the
+    /// gap beside Windows.
+    fn with_unfinished_esp() -> String {
+        crate::disks::tests::WINDOWS_TABLE.replace(
+            r#"{"node":"/dev/nvme0n1p4""#,
+            r#"{"node":"/dev/nvme0n1p5","start":914524160,"size":2097152,"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"Simurvan EFI (unfinished)"},
+        {"node":"/dev/nvme0n1p4""#,
+        )
+    }
+
+    /// Audit IC-2: partition 5 was Simurvan's unfinished ESP when the plan
+    /// was made; by step 1 something else holds number 5 (another tool, a
+    /// second installer on another console). Step 1 decides from the table
+    /// it reads then, so number 5 is not deleted.
+    #[test]
+    fn a_partition_number_that_changed_since_the_plan_is_not_deleted() {
+        let Some(c) = free_plan_from(&with_unfinished_esp()) else {
+            return;
+        };
+        assert!(
+            matches!(&c.plan().target, Target::Free { reclaim, .. } if reclaim == &[5]),
+            "{:?}",
+            c.plan().target
+        );
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let now = with_unfinished_esp().replace(
+            r#""name":"Simurvan EFI (unfinished)""#,
+            r#""name":"Linux filesystem""#,
+        );
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: same_nvme(Script::default())
+                .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
+                .ok("sfdisk --json /dev/nvme0n1", &now)
+                .fail("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", "stop here")
+                .lenient(),
+        };
+        let _ = install(&m, &Env::default(), &c, &mut |_| {});
+        let seen = m.exec.seen();
+        assert!(
+            !seen.iter().any(|c| c.starts_with("sgdisk -d")),
+            "{seen:#?}"
+        );
+    }
+
+    /// Audit IC-2: when step 1 cannot read the partition table, it cannot
+    /// tell what a number names now, so it deletes nothing and stops.
+    #[test]
+    fn an_unreadable_table_deletes_nothing_and_stops() {
+        let Some(c) = free_plan_from(&with_unfinished_esp()) else {
+            return;
+        };
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: same_nvme(Script::default())
+                .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
+                .fail(
+                    "sfdisk --json /dev/nvme0n1",
+                    "sfdisk: cannot open /dev/nvme0n1",
+                )
+                .lenient(),
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        let seen = m.exec.seen();
+        assert!(!seen.iter().any(|c| c.starts_with("sgdisk")), "{seen:#?}");
+        assert!(
+            matches!(&r, Err(Error::Step { step, .. }) if *step == STEPS[1]),
+            "{r:?}"
+        );
+    }
+
+    /// Audit IC-2: an unfinished Simurvan partition in another gap than the
+    /// chosen one is never removed ("nothing outside it is written").
+    #[test]
+    fn an_unfinished_partition_in_another_gap_is_kept() {
+        let table = crate::disks::tests::LEFTOVER_OUTSIDE_THE_GAP;
+        let Some(c) = free_plan_from(table) else {
+            return;
+        };
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: same_nvme(Script::default())
+                .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
+                .ok("sfdisk --json /dev/nvme0n1", table)
+                .fail("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", "stop here")
+                .lenient(),
+        };
+        let _ = install(&m, &Env::default(), &c, &mut |_| {});
+        let seen = m.exec.seen();
+        assert!(
+            !seen.iter().any(|c| c.starts_with("sgdisk -d")),
+            "{seen:#?}"
+        );
+        assert!(
+            !seen.iter().any(|c| c.starts_with("sgdisk -n 5:")),
+            "{seen:#?}"
+        );
+    }
+
+    /// Audit IC-2: only the table read at step 1 decides, and only an
+    /// unfinished partition wholly inside the gap goes; a finished one
+    /// beside it never does.
     #[test]
     fn a_leftover_outside_the_gap_is_never_removed() {
         let gap = crate::disks::Gap {
@@ -6982,18 +7198,23 @@ mod install_tests {
             root: std::path::PathBuf::from("/nonexistent"),
             exec: Script::default().ok("sfdisk --json /dev/vda", table),
         };
-        assert_eq!(free_space_leftovers(&m, "/dev/vda", &[], &gap), vec![2]);
-        // The plan's own list is kept, once, in order.
-        assert_eq!(
-            free_space_leftovers(&m, "/dev/vda", &[2, 1], &gap),
-            vec![1, 2]
-        );
-        // The table cannot be read: the plan's list, as before.
+        let r = free_space_leftovers(&m, "/dev/vda", &gap);
+        assert!(matches!(&r, Ok(v) if v == &[2]), "{r:?}");
+        // The table cannot be read: nothing, and the step stops.
         let m = Machine {
             root: std::path::PathBuf::from("/nonexistent"),
             exec: Script::default().fail("sfdisk", "no"),
         };
-        assert_eq!(free_space_leftovers(&m, "/dev/vda", &[7], &gap), vec![7]);
+        let r = free_space_leftovers(&m, "/dev/vda", &gap);
+        assert!(
+            matches!(&r, Err(Error::Step { step, .. }) if *step == STEPS[1]),
+            "{r:?}"
+        );
+        let m = Machine {
+            root: std::path::PathBuf::from("/nonexistent"),
+            exec: Script::default().ok("sfdisk --json /dev/vda", "not json"),
+        };
+        assert!(free_space_leftovers(&m, "/dev/vda", &gap).is_err());
     }
 
     fn lsblk_rows(rows: &[(&str, &str, &str)]) -> String {

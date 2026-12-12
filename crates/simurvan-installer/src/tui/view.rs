@@ -742,7 +742,12 @@ fn good_to_know(app: &App, room: usize) -> Option<String> {
 
 fn summary(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize) {
     let a = &p.answers;
-    let disk = disk_map::title(&p.disk);
+    // Another disk of the same model and size: which one, by its device
+    // and serial (audit RC-3).
+    let disk = match disk_map::which(&p.disk, &app.disks) {
+        Some(w) => format!("{} ({})", disk_map::title(&p.disk), printable(&w)),
+        None => disk_map::title(&p.disk),
+    };
     lines.push(heading(
         "Here is everything you chose. Look it over once more.",
     ));
@@ -916,20 +921,25 @@ fn pieces(s: &str, width: usize) -> Vec<String> {
 /// The question over the summary, before anything is written.
 fn are_you_sure(frame: &mut ratatui::Frame, app: &App, plan: &Plan, over: Rect, focus: usize) {
     let disk = disk_map::title(&plan.disk);
-    let mut lines = if plan.erases() {
-        vec![
-            Line::styled(format!("Erase {disk} and install Simurvan?"), fg(LINEN)),
-            text("Everything on it is lost. This cannot be undone."),
-        ]
+    let mut lines = vec![if plan.erases() {
+        Line::styled(format!("Erase {disk} and install Simurvan?"), fg(LINEN))
     } else {
-        vec![
-            Line::styled(
-                format!("Install Simurvan in the free space on {disk}?"),
-                fg(LINEN),
-            ),
-            text("Every other partition stays as it is."),
-        ]
-    };
+        Line::styled(
+            format!("Install Simurvan in the free space on {disk}?"),
+            fg(LINEN),
+        )
+    }];
+    // Its name is another disk's too: the last screen before an erase
+    // says which one, on a line of its own (audit RC-3).
+    if let Some(w) = disk_map::which(&plan.disk, &app.disks) {
+        lines.push(text(&format!("It is {}.", printable(&w))));
+        lines.push(text("Another disk here has the same name and size."));
+    }
+    lines.push(text(if plan.erases() {
+        "Everything on it is lost. This cannot be undone."
+    } else {
+        "Every other partition stays as it is."
+    }));
     lines.push(blank());
     let erase = if plan.erases() {
         "Erase and install"

@@ -138,8 +138,8 @@ fn sha256_hex(s: &str) -> Result<[u8; 32], String> {
 }
 
 /// `--block-image-write IMAGE SHA256 DEVICE`: step 7's copy of the block
-/// image (ADR 0088), planned, checked and written exactly as the install
-/// does, nothing after it.
+/// image (ADR 0088), planned, written and checked exactly as the install
+/// does (ADR 0097), nothing after it.
 fn block_image_write(image: &str, sha: &str, device: &str) -> Result<(), String> {
     use simurvan_install_core::block_image as bi;
     let (image, device) = (Path::new(image), Path::new(device));
@@ -155,7 +155,6 @@ fn block_image_write(image: &str, sha: &str, device: &str) -> Result<(), String>
         bi::device_size(device)?,
     )
     .map_err(|r| r.to_string())?;
-    bi::verify(&plan, &mut |_, _| {})?;
     let began = std::time::Instant::now();
     bi::write(&plan, device, &mut |_, _| {})?;
     println!(
@@ -223,7 +222,9 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
         wait_for_medium(&m)?;
     }
     let a = Answers::parse(&text).map_err(|e| format!("{file}: {e}"))?;
-    a.check(Path::new("/usr/share/zoneinfo"))
+    // Checked against this live system before anything else (audit IC-5):
+    // a user name its packages took stops here, not after the erase.
+    a.check_live(Path::new("/"))
         .map_err(|e| format!("{file}: {e}"))?;
     if install {
         steps::release_previous(&m, &Env::default());
@@ -272,7 +273,7 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     // ERASE repeats the disk: the typed confirmation of the guided install
     // (for a free-space install too: the disk is written to).
     let c = plan
-        .confirm(&erase)
+        .confirm(&erase, Path::new("/"))
         .map_err(|e| format!("{file}: ERASE: {e}"))?;
     if let Some(p) =
         simurvan_install_core::hardware::power(std::path::Path::new("/")).filter(|p| p.too_low())

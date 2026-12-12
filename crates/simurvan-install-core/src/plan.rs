@@ -25,8 +25,9 @@ pub enum Target {
     /// The whole disk, erased: partitions 1 (ESP) and 2.
     Disk,
     /// Inside `gap` only (ADR 0023 decision 1): `reclaim` are Simurvan's
-    /// own partitions from an unfinished run, removed first; the new ESP
-    /// and root take partition numbers `esp` and `root`.
+    /// own partitions from an unfinished run inside that gap, as the plan
+    /// was made (step 1 removes what the table holds then, audit IC-2);
+    /// the new ESP and root take partition numbers `esp` and `root`.
     Free {
         gap: Gap,
         reclaim: Vec<u32>,
@@ -45,7 +46,10 @@ pub struct Plan {
 
 /// A plan the user confirmed: on the installer's summary (ADR 0069), or
 /// unattended by `ERASE` repeating the disk's path. The install steps take
-/// only this, so nothing can erase a disk without it.
+/// only this, so nothing can erase a disk without it, and its answers were
+/// checked on the way ([`Answers::check_live`], audit IC-5): a hostname,
+/// time zone or user name the steps would write or run is never one no
+/// check passed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirmed(Plan);
 
@@ -84,8 +88,18 @@ impl Plan {
                     ))
                 })?;
                 let t = disk.table.clone().unwrap_or_default();
+                // Only an unfinished Simurvan partition inside the chosen
+                // gap is this plan's to remove: "nothing outside it is
+                // written" (audit IC-2). One in another gap keeps its
+                // number, so the new partitions never take it.
+                let reclaim: Vec<u32> = t
+                    .reclaim_at
+                    .iter()
+                    .filter(|(_, first, last)| *first >= gap.start && *last <= gap.end)
+                    .map(|(n, _, _)| *n)
+                    .collect();
                 let mut free =
-                    (1..=128u32).filter(|n| !t.numbers.contains(n) || t.reclaim.contains(n));
+                    (1..=128u32).filter(|n| !t.numbers.contains(n) || reclaim.contains(n));
                 let (Some(esp), Some(root)) = (free.next(), free.next()) else {
                     return Err(Error::Disk(format!(
                         "{}: no free partition numbers",
@@ -94,7 +108,7 @@ impl Plan {
                 };
                 Target::Free {
                     gap,
-                    reclaim: t.reclaim.clone(),
+                    reclaim,
                     esp,
                     root,
                 }
@@ -278,14 +292,17 @@ impl Plan {
     }
 
     /// Confirm on the installer's summary (ADR 0069): `shown` is the plan
-    /// the summary drew, and only that plan, unchanged, is confirmed.
+    /// the summary drew, and only that plan, unchanged, is confirmed, its
+    /// answers checked against the live system at `live` (`/`).
     ///
     /// # Errors
     ///
     /// Fails, changing nothing, when this plan is not the one shown (an
-    /// answer or the disk changed after the summary was drawn).
-    pub fn confirm_shown(self, shown: &Self) -> Result<Confirmed, Error> {
+    /// answer or the disk changed after the summary was drawn), or an
+    /// answer is not acceptable (`Error::Answer`).
+    pub fn confirm_shown(self, shown: &Self, live: &std::path::Path) -> Result<Confirmed, Error> {
         if self == *shown {
+            self.answers.check_live(live)?;
             Ok(Confirmed(self))
         } else {
             Err(Error::Answer(
@@ -300,8 +317,9 @@ impl Plan {
     /// # Errors
     ///
     /// Fails, changing nothing, when it is anything else.
-    pub fn confirm(self, typed: &str) -> Result<Confirmed, Error> {
+    pub fn confirm(self, typed: &str, live: &std::path::Path) -> Result<Confirmed, Error> {
         if typed == self.disk.path {
+            self.answers.check_live(live)?;
             Ok(Confirmed(self))
         } else {
             Err(Error::Answer(format!(
@@ -403,28 +421,64 @@ mod tests {
         assert!(a.iter().any(|x| x.contains("Limine")));
     }
 
+    /// Audit IC-5: the steps write the hostname to `/etc/hosts`, link the
+    /// time zone and run `useradd` with the user name, so no plan with an
+    /// answer no check passed is confirmed, by either way: the typed path
+    /// or the summary. A user name the live system's own `/etc/passwd`
+    /// holds is refused too, before anything is written.
+    #[test]
+    fn unchecked_answers_are_never_confirmed() {
+        let live = crate::fake::live();
+        let live = live.path();
+        let bad: [fn(&mut Answers); 5] = [
+            |a| a.timezone = "../../../etc/shadow".into(),
+            |a| a.hostname = "two words".into(),
+            |a| a.username = "fwupd".into(),
+            |a| a.username = "geoclue2".into(),
+            |a| a.password = String::new(),
+        ];
+        for change in bad {
+            let mut a = answers();
+            change(&mut a);
+            let p = Plan::new(&[disk()], a);
+            assert!(p.is_ok(), "{p:?}");
+            let Ok(p) = p else { return };
+            let typed = p.clone().confirm("/dev/vda", live);
+            assert!(matches!(typed, Err(Error::Answer(_))), "{typed:?}");
+            let shown = p.clone().confirm_shown(&p, live);
+            assert!(matches!(shown, Err(Error::Answer(_))), "{shown:?}");
+        }
+        // The same answers, checked: confirmed.
+        let p = Plan::new(&[disk()], answers()).expect("fixture plan");
+        assert!(p.clone().confirm("/dev/vda", live).is_ok());
+        assert!(p.clone().confirm_shown(&p, live).is_ok());
+    }
+
     #[test]
     fn only_the_exact_disk_path_confirms() {
         let p = Plan::new(&[disk()], answers()).expect("fixture plan");
+        let live = crate::fake::live();
         for typed in ["", "vda", "/dev/vda ", "/dev/VDA", "yes"] {
-            assert!(p.clone().confirm(typed).is_err(), "{typed:?}");
+            assert!(p.clone().confirm(typed, live.path()).is_err(), "{typed:?}");
         }
-        assert!(p.confirm("/dev/vda").is_ok());
+        assert!(p.confirm("/dev/vda", live.path()).is_ok());
     }
 
     /// ADR 0069: the summary's plan, and nothing else, is confirmed.
     #[test]
     fn only_the_plan_shown_confirms() {
         let shown = Plan::new(&[disk()], answers()).expect("fixture plan");
-        assert!(shown.clone().confirm_shown(&shown).is_ok());
+        let live = crate::fake::live();
+        let live = live.path();
+        assert!(shown.clone().confirm_shown(&shown, live).is_ok());
         let mut other = answers();
         other.hostname = "elsewhere".into();
         let changed = Plan::new(&[disk()], other).expect("fixture plan");
-        assert!(changed.confirm_shown(&shown).is_err());
+        assert!(changed.confirm_shown(&shown, live).is_err());
         let mut bigger = disk();
         bigger.size *= 2;
         let moved = Plan::new(&[bigger], answers()).expect("fixture plan");
-        assert!(moved.confirm_shown(&shown).is_err());
+        assert!(moved.confirm_shown(&shown, live).is_err());
     }
 
     /// Simurvan's installer speaks as Simurvan: no step or plan line it
@@ -448,6 +502,50 @@ mod tests {
             matches!(Plan::new(&[d], answers()), Err(Error::Disk(e)) if e.contains("ISO runs"))
         );
         assert!(Plan::new(&[], answers()).is_err());
+    }
+
+    /// Audit IC-2: the plan says "nothing outside it is written", so an
+    /// unfinished Simurvan partition in another gap is not the plan's to
+    /// remove, and its number is not taken for the new partitions.
+    #[test]
+    fn a_leftover_outside_the_chosen_gap_is_not_in_the_plan() {
+        let mut d = disk();
+        d.path = "/dev/nvme0n1".into();
+        d.parts = vec![];
+        d.table = crate::disks::parse_table(
+            crate::disks::tests::LEFTOVER_OUTSIDE_THE_GAP,
+            "/dev/nvme0n1",
+        )
+        .ok();
+        assert!(
+            d.table.as_ref().is_some_and(|t| t.reclaim == [5]),
+            "{:?}",
+            d.table
+        );
+        let a = Answers {
+            disk: "/dev/nvme0n1".into(),
+            install: Install::Free,
+            ..answers()
+        };
+        let p = Plan::new(&[d], a);
+        assert!(p.is_ok(), "{p:?}");
+        let Ok(p) = p else { return };
+        assert!(matches!(p.target, Target::Free { .. }), "{:?}", p.target);
+        let Target::Free {
+            gap,
+            reclaim,
+            esp,
+            root,
+        } = &p.target
+        else {
+            return;
+        };
+        // The large gap between Windows and recovery, not the leftover's.
+        assert_eq!((gap.start, gap.end), (914_524_160, 998_166_527));
+        assert!(reclaim.is_empty(), "{reclaim:?}");
+        assert_eq!((*esp, *root), (6, 7));
+        let acts = p.actions();
+        assert!(!acts.iter().any(|l| l.starts_with("Remove")), "{acts:?}");
     }
 
     #[test]

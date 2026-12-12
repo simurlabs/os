@@ -318,6 +318,10 @@ pub struct App {
     /// Reads the machine's disks again when the install is confirmed
     /// (audit IC-1; tests replace it).
     pub disks_now: fn() -> Result<Vec<Disk>, String>,
+    /// The live system's root, `/`: the answers are checked against its
+    /// time zones and users when the install is confirmed (audit IC-5;
+    /// tests replace it).
+    pub live: std::path::PathBuf,
     /// The hardware clock's offset from UTC, when known (tests replace it).
     pub rtc_offset: fn() -> Option<i64>,
     /// The keymap last loaded on this console.
@@ -434,6 +438,7 @@ impl App {
             loadkeys: |_| Ok(()),
             power: || hardware::power(Path::new("/")),
             disks_now,
+            live: std::path::PathBuf::from("/"),
             rtc_offset: || regions::rtc_offset(Path::new("/")),
             loaded: None,
             closed: None,
@@ -1069,7 +1074,8 @@ impl App {
             self.take_disks(now);
             return None;
         }
-        let confirmed = Plan::new(&now, self.answers()).and_then(|p| p.confirm_shown(&shown));
+        let confirmed =
+            Plan::new(&now, self.answers()).and_then(|p| p.confirm_shown(&shown, &self.live));
         if confirmed.is_err() {
             self.take_disks(now);
         }
@@ -2388,7 +2394,12 @@ mod tests {
             password: "pw".into(),
             ..Default::default()
         };
-        Plan::new(&d, answers).ok()?.confirm("/dev/vda").ok()
+        let live = tempfile::tempdir().ok()?;
+        live_root(live.path());
+        Plan::new(&d, answers)
+            .ok()?
+            .confirm("/dev/vda", live.path())
+            .ok()
     }
     /// The test machine's disks: the stick the ISO runs from and `/dev/vda`.
     const APP_DISKS: &str = r#"{"blockdevices":[
@@ -2402,6 +2413,20 @@ mod tests {
         disks::parse(APP_DISKS, Some("/dev/sda")).map_err(|e| e.to_string())
     }
 
+    /// `t` as a live system's root for the answers' check (audit IC-5):
+    /// the time zones the tests choose, and no extra users.
+    fn live_root(t: &Path) {
+        let zi = t.join("usr/share/zoneinfo");
+        for z in ["UTC", "Europe/Berlin", "Asia/Tehran", "Asia/Baghdad"] {
+            let f = zi.join(z);
+            assert!(
+                f.parent()
+                    .is_some_and(|d| std::fs::create_dir_all(d).is_ok())
+            );
+            assert!(std::fs::write(f, "TZif").is_ok());
+        }
+    }
+
     fn app(t: &Path) -> App {
         let d = same_disks().unwrap_or_default();
         let ok = |n: &'static str| Check {
@@ -2411,6 +2436,8 @@ mod tests {
         };
         let mut a = App::new(vec![ok("root"), ok("UEFI")], d);
         a.disks_now = same_disks;
+        live_root(t);
+        a.live = t.to_path_buf();
         assert!(std::fs::create_dir_all(t.join("Asia")).is_ok());
         assert!(std::fs::write(t.join("Asia/Tehran"), "TZif").is_ok());
         assert!(std::fs::write(t.join("UTC"), "TZif").is_ok());
@@ -2437,6 +2464,47 @@ mod tests {
         let mut a = app(t);
         a.set_regions(zones(), vec!["us".into(), "de".into(), "fr".into()]);
         a
+    }
+
+    /// Audit RC-3: two disks of one model and size. The summary and "Are
+    /// you sure?" (the last screen before an erase, ADR 0069) name which
+    /// one by its device and serial; a disk whose name is its own is named
+    /// as before.
+    #[test]
+    fn two_identical_disks_are_told_apart_before_the_erase() {
+        const TWINS: &str = r#"{"blockdevices":[
+              {"path":"/dev/vda","type":"disk","size":42949672960,"model":"QEMU HARDDISK","serial":"QM1","tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]},
+              {"path":"/dev/vdb","type":"disk","size":42949672960,"model":"QEMU HARDDISK","serial":"QM2","tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]}]}"#;
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        let answers = Answers {
+            disk: "/dev/vdb".into(),
+            fullname: "Saman Shirdel".into(),
+            username: "saman".into(),
+            password: "pw".into(),
+            ..Default::default()
+        };
+        let shown = |a: &App| {
+            let mut a2 = App::new(Vec::new(), a.disks.clone());
+            a2.plan = a.plan.clone();
+            a2.screen = Screen::Summary;
+            let summary = render_text(&a2, 120, 50);
+            a2.sure = Some(0);
+            (summary, render_text(&a2, 120, 50))
+        };
+        a.disks = disks::parse(TWINS, None).unwrap_or_default();
+        a.plan = Plan::new(&a.disks, answers.clone()).ok();
+        assert!(a.plan.is_some());
+        let (summary, sure) = shown(&a);
+        assert!(summary.contains("vdb, serial QM2"), "{summary}");
+        assert!(sure.contains("vdb, serial QM2"), "{sure}");
+        assert!(!sure.contains("QM1") && !summary.contains("QM1"));
+        // Alone, its model and size name it.
+        a.disks.retain(|d| d.path == "/dev/vdb");
+        a.plan = Plan::new(&a.disks, answers).ok();
+        let (summary, sure) = shown(&a);
+        assert!(summary.contains("QEMU HARDDISK"), "{summary}");
+        assert!(!summary.contains("serial QM2") && !sure.contains("serial QM2"));
     }
 
     /// Audit IL-12: a keymap table that cannot be read, or one that leaves
@@ -2956,6 +3024,13 @@ mod tests {
             "pw".into(),
             "pw".into(),
             "simurvan".into(),
+        ];
+        // Encrypted, as the installer starts (audit IC-5: the answers are
+        // checked at the confirmation, so they must pass for the medium's
+        // verdict to be what decides).
+        a.pass = [
+            "correct horse battery".into(),
+            "correct horse battery".into(),
         ];
         a.disk = 1;
         a.enter_how();
@@ -4232,6 +4307,18 @@ mod tests {
                 percent: Some(12),
             })
         };
+        // Answers that pass (audit IC-5), so the charger is what is tested.
+        a.you = [
+            "Saman".into(),
+            "saman".into(),
+            "pw".into(),
+            "pw".into(),
+            "simurvan".into(),
+        ];
+        a.pass = [
+            "correct horse battery".into(),
+            "correct horse battery".into(),
+        ];
         a.plan = Plan::new(&a.disks, a.answers()).ok();
         a.screen = Screen::Summary;
         // Install Simurvan, then Erase and install.
@@ -4257,6 +4344,8 @@ mod tests {
         };
         let _ = a.key(key(KeyCode::Enter));
         assert!(!a.error.as_deref().is_some_and(|e| e.contains("battery")));
+        // On the charger the install is confirmed; it waits for the stick.
+        assert!(a.pending.is_some(), "{:?}", a.error);
     }
 
     #[test]
