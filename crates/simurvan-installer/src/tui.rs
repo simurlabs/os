@@ -2466,6 +2466,47 @@ mod tests {
         a
     }
 
+    /// Audit RC-3: two disks of one model and size. The summary and "Are
+    /// you sure?" (the last screen before an erase, ADR 0069) name which
+    /// one by its device and serial; a disk whose name is its own is named
+    /// as before.
+    #[test]
+    fn two_identical_disks_are_told_apart_before_the_erase() {
+        const TWINS: &str = r#"{"blockdevices":[
+              {"path":"/dev/vda","type":"disk","size":42949672960,"model":"QEMU HARDDISK","serial":"QM1","tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]},
+              {"path":"/dev/vdb","type":"disk","size":42949672960,"model":"QEMU HARDDISK","serial":"QM2","tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]}]}"#;
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        let answers = Answers {
+            disk: "/dev/vdb".into(),
+            fullname: "Saman Shirdel".into(),
+            username: "saman".into(),
+            password: "pw".into(),
+            ..Default::default()
+        };
+        let shown = |a: &App| {
+            let mut a2 = App::new(Vec::new(), a.disks.clone());
+            a2.plan = a.plan.clone();
+            a2.screen = Screen::Summary;
+            let summary = render_text(&a2, 120, 50);
+            a2.sure = Some(0);
+            (summary, render_text(&a2, 120, 50))
+        };
+        a.disks = disks::parse(TWINS, None).unwrap_or_default();
+        a.plan = Plan::new(&a.disks, answers.clone()).ok();
+        assert!(a.plan.is_some());
+        let (summary, sure) = shown(&a);
+        assert!(summary.contains("vdb, serial QM2"), "{summary}");
+        assert!(sure.contains("vdb, serial QM2"), "{sure}");
+        assert!(!sure.contains("QM1") && !summary.contains("QM1"));
+        // Alone, its model and size name it.
+        a.disks.retain(|d| d.path == "/dev/vdb");
+        a.plan = Plan::new(&a.disks, answers).ok();
+        let (summary, sure) = shown(&a);
+        assert!(summary.contains("QEMU HARDDISK"), "{summary}");
+        assert!(!summary.contains("serial QM2") && !sure.contains("serial QM2"));
+    }
+
     /// Audit IL-12: a keymap table that cannot be read, or one that leaves
     /// no keymap, is a failed check naming the file, not a list of US
     /// English alone; the install cannot start from *Welcome*.
