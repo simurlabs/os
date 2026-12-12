@@ -315,6 +315,9 @@ pub struct App {
     /// Reads the machine's power when the install is confirmed (tests
     /// replace it).
     pub power: fn() -> Option<hardware::Power>,
+    /// Reads the machine's disks again when the install is confirmed
+    /// (audit IC-1; tests replace it).
+    pub disks_now: fn() -> Result<Vec<Disk>, String>,
     /// The hardware clock's offset from UTC, when known (tests replace it).
     pub rtc_offset: fn() -> Option<i64>,
     /// The keymap last loaded on this console.
@@ -430,6 +433,7 @@ impl App {
             wifi: None,
             loadkeys: |_| Ok(()),
             power: || hardware::power(Path::new("/")),
+            disks_now,
             rtc_offset: || regions::rtc_offset(Path::new("/")),
             loaded: None,
             closed: None,
@@ -1039,8 +1043,36 @@ impl App {
             ));
             return None;
         }
-        let confirmed =
-            Plan::new(&self.disks, self.answers()).and_then(|p| p.confirm_shown(&shown));
+        // ADR 0069 decision 4, audit IC-1: the plan is made again from the
+        // disks as they are now, not as they were when the installer
+        // started: a USB disk is named in the order it was found, so
+        // another one can have taken the name of the one shown.
+        let now = match (self.disks_now)() {
+            Ok(d) => d,
+            Err(e) => {
+                self.error = Some(format!(
+                    "The disks cannot be read again ({e}). Nothing was changed."
+                ));
+                return None;
+            }
+        };
+        if let Some(why) = disks::not_the_same(
+            &shown.disk,
+            now.iter()
+                .find(|d| d.path == shown.disk.path)
+                .map(Disk::identity)
+                .as_ref(),
+        ) {
+            self.error = Some(format!(
+                "{why} Nothing was changed: go back and look at the summary again."
+            ));
+            self.take_disks(now);
+            return None;
+        }
+        let confirmed = Plan::new(&now, self.answers()).and_then(|p| p.confirm_shown(&shown));
+        if confirmed.is_err() {
+            self.take_disks(now);
+        }
         match confirmed {
             // ADR 0025: only from a medium that proved itself.
             Ok(c) if self.medium.allows_install() => {
@@ -1061,6 +1093,18 @@ impl App {
             Err(e) => self.error = Some(e.to_string()),
         }
         None
+    }
+
+    /// The disks as read again: the summary made next shows them, the
+    /// same disk kept chosen by its path while it is there.
+    fn take_disks(&mut self, now: Vec<Disk>) {
+        let chosen = self.disks.get(self.disk).map(|d| d.path.clone());
+        self.disk = now
+            .iter()
+            .position(|d| Some(&d.path) == chosen.as_ref())
+            .or_else(|| now.iter().position(Disk::installable))
+            .unwrap_or(0);
+        self.disks = now;
     }
 
     /// The recovery key's last group, which *Done* asks to be typed back
@@ -1613,6 +1657,14 @@ fn fit(text: &str, room: usize) -> String {
     let mut t: String = text.chars().take(room.saturating_sub(1)).collect();
     t.push('\u{2026}');
     t
+}
+
+/// The machine's disks as they are now, the ISO's own refused as at the
+/// start ([`run`]).
+fn disks_now() -> Result<Vec<Disk>, String> {
+    let m = Machine::system();
+    let boot = disks::boot_disk(&m);
+    disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())
 }
 
 /// Every repair job's output, on the live system.
@@ -2338,22 +2390,27 @@ mod tests {
         };
         Plan::new(&d, answers).ok()?.confirm("/dev/vda").ok()
     }
-    fn app(t: &Path) -> App {
-        let d = disks::parse(
-            r#"{"blockdevices":[
+    /// The test machine's disks: the stick the ISO runs from and `/dev/vda`.
+    const APP_DISKS: &str = r#"{"blockdevices":[
               {"path":"/dev/sda","type":"disk","size":16106127360,"model":"USB stick","serial":"1","tran":"usb","rm":true,"ro":false,"fstype":null,"label":null,"mountpoints":[null],
                "children":[{"path":"/dev/sda1","type":"part","size":1000,"fstype":"iso9660","label":"SIMURVAN","mountpoints":["/run/archiso/bootmnt"]}]},
               {"path":"/dev/vda","type":"disk","size":42949672960,"model":"QEMU HARDDISK","serial":"QM1","tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null],
-               "children":[{"path":"/dev/vda1","type":"part","size":42949672960,"fstype":"ext4","label":"old","mountpoints":[null]}]}]}"#,
-            Some("/dev/sda"),
-        )
-        .unwrap_or_default();
+               "children":[{"path":"/dev/vda1","type":"part","size":42949672960,"fstype":"ext4","label":"old","mountpoints":[null]}]}]}"#;
+
+    /// [`APP_DISKS`], read again: the same disks.
+    fn same_disks() -> Result<Vec<Disk>, String> {
+        disks::parse(APP_DISKS, Some("/dev/sda")).map_err(|e| e.to_string())
+    }
+
+    fn app(t: &Path) -> App {
+        let d = same_disks().unwrap_or_default();
         let ok = |n: &'static str| Check {
             name: n,
             ok: true,
             detail: "fine".into(),
         };
-        let a = App::new(vec![ok("root"), ok("UEFI")], d);
+        let mut a = App::new(vec![ok("root"), ok("UEFI")], d);
+        a.disks_now = same_disks;
         assert!(std::fs::create_dir_all(t.join("Asia")).is_ok());
         assert!(std::fs::write(t.join("Asia/Tehran"), "TZif").is_ok());
         assert!(std::fs::write(t.join("UTC"), "TZif").is_ok());
@@ -2649,6 +2706,112 @@ mod tests {
         assert!(confirmed.is_some(), "not confirmed: {:?}", a.error);
         assert!(confirmed.is_some_and(|c| c.plan().disk.path == "/dev/vda"));
         assert_eq!(a.screen, Screen::Installing);
+    }
+
+    /// The summary's install button and its question, by keys.
+    fn press_install(a: &mut App) -> Option<simurvan_install_core::plan::Confirmed> {
+        let mut confirmed = None;
+        for k in [
+            KeyCode::Right,
+            KeyCode::Enter,
+            KeyCode::Right,
+            KeyCode::Enter,
+        ] {
+            confirmed = confirmed.or(a.key(key(k)));
+        }
+        confirmed
+    }
+
+    /// Audit IC-1, ADR 0069 decision 4: the disks are read again at the
+    /// second Enter, not taken from when the installer started; another
+    /// disk under the path shown (a USB disk swapped for another) starts
+    /// nothing, the summary is not left, and the next one shows the disk
+    /// as it is now.
+    #[test]
+    fn another_disk_under_the_path_shown_starts_nothing() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = to_summary_by_keys(t.path());
+        a.disks_now = || {
+            disks::parse(
+                &APP_DISKS.replace(
+                    r#""model":"QEMU HARDDISK","serial":"QM1""#,
+                    r#""model":"Backup Plus","serial":"NA9X""#,
+                ),
+                Some("/dev/sda"),
+            )
+            .map_err(|e| e.to_string())
+        };
+        assert!(
+            press_install(&mut a).is_none(),
+            "a swapped disk was confirmed"
+        );
+        assert_eq!(a.screen, Screen::Summary);
+        let e = a.error.clone().unwrap_or_default();
+        assert!(
+            e.contains("/dev/vda is now another disk")
+                && e.contains("Backup Plus")
+                && e.contains("Nothing was changed"),
+            "{e}"
+        );
+        // The disk read again is the one the next summary is made from.
+        assert_eq!(a.disks[a.disk].model.as_deref(), Some("Backup Plus"));
+        // Unplugged altogether: nothing starts either.
+        let mut a = to_summary_by_keys(t.path());
+        a.disks_now = || {
+            disks::parse(APP_DISKS, Some("/dev/sda"))
+                .map(|d| d.into_iter().filter(|d| d.path != "/dev/vda").collect())
+                .map_err(|e| e.to_string())
+        };
+        assert!(press_install(&mut a).is_none());
+        assert!(
+            a.error
+                .as_deref()
+                .is_some_and(|e| e.contains("no longer on this machine")),
+            "{:?}",
+            a.error
+        );
+        // The disks cannot be read: nothing starts.
+        let mut a = to_summary_by_keys(t.path());
+        a.disks_now = || Err("lsblk: failed".into());
+        assert!(press_install(&mut a).is_none());
+        assert!(
+            a.error
+                .as_deref()
+                .is_some_and(|e| e.contains("cannot be read again")),
+            "{:?}",
+            a.error
+        );
+    }
+
+    /// Audit IC-1: the same disk read again confirms; a disk that is the
+    /// same but whose partitions changed since the summary is a changed
+    /// plan (ADR 0069 decision 4), never confirmed as shown.
+    #[test]
+    fn the_same_disk_read_again_confirms_and_a_changed_one_does_not() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = to_summary_by_keys(t.path());
+        let c = press_install(&mut a);
+        assert!(
+            c.is_some_and(|c| c.plan().disk.serial.as_deref() == Some("QM1")),
+            "{:?}",
+            a.error
+        );
+        let mut a = to_summary_by_keys(t.path());
+        a.disks_now = || {
+            disks::parse(
+                &APP_DISKS.replace(r#""label":"old""#, r#""label":"new""#),
+                Some("/dev/sda"),
+            )
+            .map_err(|e| e.to_string())
+        };
+        assert!(press_install(&mut a).is_none());
+        assert!(
+            a.error
+                .as_deref()
+                .is_some_and(|e| e.contains("the plan changed")),
+            "{:?}",
+            a.error
+        );
     }
 
     /// ADR 0069: nothing starts but the summary's install button and then

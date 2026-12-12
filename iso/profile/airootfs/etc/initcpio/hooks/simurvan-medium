@@ -17,6 +17,15 @@
 #      removable disks to six directories deep, fixed disks to two. The
 #      partition stays mounted read-only at /run/simurvan/host and the file
 #      is attached as a read-only loop device.
+# Steps 2 and 3 never write to a disk (ADR 0092, audit SH-4): the machine's
+# own (fixed) disks are only looked at in the last third of the wait, once a
+# late stick has had its time; each partition is made read-only at the block
+# layer before it is mounted, and is mounted with the options that keep its
+# file system from replaying a journal or log (ext3/ext4 ro,noload; btrfs
+# ro,rescue=nologreplay; xfs and f2fs ro,norecovery). A plain `mount -r`
+# replays them, writing to a Linux left hibernated or shut down uncleanly.
+# A partition that cannot be made read-only, or whose file system has no
+# such options here, is not mounted. The one found stays read-only.
 # Then archiso mounts what was found as if it had found it itself, and the
 # device is kept in /run/simurvan/medium-device for the live system.
 #
@@ -49,9 +58,51 @@ run_hook() {
     fi
 }
 
-_sm_parts() { # removable first, then fixed; partitions, whole disks, CD drives
+_sm_parts() { # _sm_parts FIXED: removable partitions, whole disks and CD
+    # drives; then, with FIXED=1, the fixed disks' partitions too.
     lsblk -npo PATH -Q 'RM == 1 && ( TYPE == "part" || TYPE == "disk" || TYPE == "rom" )' 2>/dev/null
+    [ "$1" = 1 ] || return 0
     lsblk -npo PATH -Q 'RM == 0 && ( TYPE == "part" || TYPE == "rom" )' 2>/dev/null
+}
+
+# The mount options that keep each file system from writing while it is
+# looked into: none of them replays a journal or log (the kernel's
+# Documentation/admin-guide/ext4.rst "ro", xfs.rst "norecovery",
+# filesystems/f2fs.rst "norecovery"; btrfs(5) "nologreplay", "rescue"). ntfs3
+# replays nothing on a read-only mount (fs/ntfs3/fslog.c, log_replay); the
+# others keep no journal.
+_sm_ro_opts() { # _sm_ro_opts FSTYPE
+    case "$1" in
+        ext3 | ext4) echo ro,noload ;;
+        btrfs) echo ro,rescue=nologreplay ;;
+        xfs | f2fs) echo ro,norecovery ;;
+        ext2 | vfat | exfat | ntfs | ntfs3 | udf | iso9660) echo ro ;;
+        *) return 1 ;;
+    esac
+}
+
+# DEV, of file system TYPE, at the search's mount point; the block device is
+# made read-only first (blockdev --setro), so nothing of the kernel writes to
+# it either (an ext4's orphan list is cleaned on a read-only mount otherwise).
+# _sm_was_rw says whether it was writable before, for _sm_release.
+_sm_mount() { # _sm_mount DEV TYPE
+    local opts
+    opts=$(_sm_ro_opts "$2") || return 1
+    _sm_was_rw=0
+    [ "$(blockdev --getro "$1" 2>/dev/null)" = 0 ] && _sm_was_rw=1
+    blockdev --setro "$1" 2>/dev/null || return 1
+    [ "$(blockdev --getro "$1" 2>/dev/null)" = 1 ] || return 1
+    if ! mount -t "$2" -o "$opts" "$1" "$_sm_host" 2>/dev/null; then
+        _sm_release "$1"
+        return 1
+    fi
+}
+
+# DEV, looked into and not the medium: unmounted, writable again as it was.
+_sm_release() { # _sm_release DEV
+    mountpoint -q "$_sm_host" && umount "$_sm_host" 2>/dev/null
+    [ "$_sm_was_rw" = 1 ] && blockdev --setrw "$1" 2>/dev/null
+    _sm_was_rw=0
 }
 
 # Asked of blkid, as archiso's resolve_device does, not of udev's by-uuid
@@ -70,19 +121,19 @@ _sm_by_uuid() {
 
 # archisodevice is read by archiso_mount_handler.
 # shellcheck disable=SC2034
-_sm_scan() { # one pass over every partition: steps 2 and 3
-    local dev depth f loop rm
-    mkdir -p /run/simurvan/host
-    for dev in $(_sm_parts); do
+_sm_scan() { # _sm_scan FIXED: one pass, steps 2 and 3 (fixed disks with 1)
+    local dev depth f loop rm type
+    _sm_host="${SM_ROOT:-}/run/simurvan/host"
+    mkdir -p "$_sm_host"
+    for dev in $(_sm_parts "$1"); do
         [ -b "$dev" ] || continue
-        case "$(blkid -o value -s TYPE "$dev" 2>/dev/null)" in
-            vfat | exfat | ntfs | ntfs3 | ext2 | ext3 | ext4 | btrfs | xfs | f2fs | udf | iso9660) ;;
-            *) continue ;;
-        esac
-        mountpoint -q /run/simurvan/host && umount /run/simurvan/host 2>/dev/null
-        mount -r "$dev" /run/simurvan/host 2>/dev/null || continue
-        if [ -e "/run/simurvan/host$archisosearchfilename" ]; then
-            umount /run/simurvan/host
+        type=$(blkid -o value -s TYPE "$dev" 2>/dev/null)
+        _sm_ro_opts "$type" >/dev/null || continue
+        mountpoint -q "$_sm_host" && umount "$_sm_host" 2>/dev/null
+        _sm_mount "$dev" "$type" || continue
+        if [ -e "$_sm_host$archisosearchfilename" ]; then
+            # The medium: archiso mounts it read-only, and so it stays.
+            umount "$_sm_host"
             archisodevice=$dev
             return 0
         fi
@@ -90,7 +141,7 @@ _sm_scan() { # one pass over every partition: steps 2 and 3
         rm=${rm##* }
         depth=2
         [ "$rm" = 1 ] && depth=6
-        f=$(find /run/simurvan/host -maxdepth "$depth" -type f \( -iname '*.iso' -o -iname '*.img' \) 2>/dev/null |
+        f=$(find "$_sm_host" -maxdepth "$depth" -type f \( -iname '*.iso' -o -iname '*.img' \) 2>/dev/null |
             while IFS= read -r f; do
                 if [ "$(blkid -p -o value -s UUID "$f" 2>/dev/null)" = "$archisosearchuuid" ]; then
                     printf '%s\n' "$f"
@@ -98,12 +149,12 @@ _sm_scan() { # one pass over every partition: steps 2 and 3
                 fi
             done)
         if [ -n "$f" ]; then
-            loop=$(losetup -r -f --show "$f") || { umount /run/simurvan/host; continue; }
-            msg ":: Simurvan: found the ISO as a file, ${f#/run/simurvan/host} on $dev"
+            loop=$(losetup -r -f --show "$f") || { _sm_release "$dev"; continue; }
+            msg ":: Simurvan: found the ISO as a file, ${f#"$_sm_host"} on $dev"
             archisodevice=$loop
             return 0
         fi
-        umount /run/simurvan/host 2>/dev/null
+        _sm_release "$dev"
     done
     return 1
 }
@@ -117,16 +168,19 @@ _sm_log() {
 simurvan_medium_mount_handler() {
     # Passes are counted, not timed: mkinitcpio's busybox has no date, and
     # an unset end time once ended the wait before the stick had shown up.
-    local wait passes pass=0 number
+    local wait passes pass=0 number late fixed=0
     wait=$(getarg simurvan.medium_wait 45)
     case "$wait" in '' | *[!0-9]*) wait=45 ;; esac
     passes=$((wait / 2 + 1))
+    # The machine's own disks from the last third of the wait (ADR 0092).
+    late=$((passes - passes / 3))
     msg ":: Simurvan: looking for the live medium"
-    _sm_log "looking for the medium with UUID $archisosearchuuid (file $archisosearchfilename), up to ${wait}s"
+    _sm_log "looking for the medium with UUID $archisosearchuuid (file $archisosearchfilename), up to ${wait}s; fixed disks from pass $late"
     while :; do
         pass=$((pass + 1))
-        _sm_log "pass $pass: $(lsblk -npo PATH,TYPE,RM,FSTYPE,UUID 2>&1 | while IFS= read -r l; do printf '%s; ' "$l"; done)"
-        if _sm_by_uuid || _sm_scan; then
+        [ "$pass" -ge "$late" ] && fixed=1
+        _sm_log "pass $pass$([ "$fixed" = 1 ] && printf ' (fixed disks too)'): $(lsblk -npo PATH,TYPE,RM,FSTYPE,UUID 2>&1 | while IFS= read -r l; do printf '%s; ' "$l"; done)"
+        if _sm_by_uuid || _sm_scan "$fixed"; then
             _sm_log "found: $archisodevice"
             # The live system looks for the medium again after copytoram
             # (simurvan-installer: the image, the medium check). The
