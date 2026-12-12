@@ -383,7 +383,8 @@ fn check_ssid(ssid: &str) -> Result<(), Error> {
 /// Connect to `ssid`. A saved network is brought up as saved. A new secured
 /// network needs `password`; it is saved to a new profile, and the profile is
 /// removed again if the first connection fails, so a wrong password leaves
-/// nothing behind.
+/// nothing behind. A network not in the scan is joined as a hidden one:
+/// WPA-PSK with a password, open without one (an empty password is none).
 ///
 /// # Errors
 ///
@@ -416,8 +417,27 @@ pub fn connect<R: Runner>(host: &Host<R>, ssid: &str, password: Option<&str>) ->
             .map(drop);
     }
 
-    let security = net.map_or(Security::Psk, |n| n.security);
-    match security {
+    // A network not in the scan is a hidden one (or out of range): nothing
+    // says how it is secured, so a password means WPA-PSK and none means
+    // open, and its profile says it is hidden so `NetworkManager` probes
+    // for it.
+    let Some(net) = net else {
+        return match password.filter(|p| !p.is_empty()) {
+            Some(pw) => {
+                check_password(Security::Psk, pw)?;
+                add_and_up(
+                    host,
+                    &saved,
+                    ssid,
+                    &["wifi-sec.key-mgmt", "wpa-psk"],
+                    true,
+                    Some(pw),
+                )
+            }
+            None => add_and_up(host, &saved, ssid, &[], true, None),
+        };
+    };
+    match net.security {
         Security::Open => host
             .runner
             .run(
@@ -433,7 +453,7 @@ pub fn connect<R: Runner>(host: &Host<R>, ssid: &str, password: Option<&str>) ->
         Security::Wep => Err(Error::Unsupported(format!(
             "{ssid} uses WEP, which is broken and not supported"
         ))),
-        Security::Psk | Security::Sae => {
+        security @ (Security::Psk | Security::Sae) => {
             let pw = password
                 .filter(|p| !p.is_empty())
                 .ok_or_else(|| Error::Invalid(format!("{ssid} needs a password")))?;
@@ -443,46 +463,94 @@ pub fn connect<R: Runner>(host: &Host<R>, ssid: &str, password: Option<&str>) ->
             } else {
                 "wpa-psk"
             };
-            host.run(
-                "nmcli",
-                &[
-                    "connection",
-                    "add",
-                    "type",
-                    "wifi",
-                    "con-name",
-                    ssid,
-                    "ssid",
-                    ssid,
-                    "wifi-sec.key-mgmt",
-                    key_mgmt,
-                ],
-            )?;
-            // The new profile is the one that was not there before and
-            // joins `ssid`: its name can be taken by another profile.
-            let mut made = None;
-            for (uuid, _) in saved_uuids(host)? {
-                if !saved.iter().any(|s| s.uuid == uuid) && ssid_of(host, &uuid)? == ssid {
-                    made = Some(uuid);
-                    break;
-                }
-            }
-            let uuid = made.ok_or_else(|| {
-                Error::Invalid(format!(
-                    "NetworkManager did not save the new profile for {ssid}"
-                ))
-            })?;
-            match up_with_secret(host, &uuid, pw) {
-                Ok(()) => Ok(()),
-                Err(e) => {
-                    // Leave nothing half-made behind. If this fails too,
-                    // report the original error, which is the useful one.
-                    let _ = host.run("nmcli", &["connection", "delete", "uuid", &uuid]);
-                    Err(e)
-                }
-            }
+            add_and_up(
+                host,
+                &saved,
+                ssid,
+                &["wifi-sec.key-mgmt", key_mgmt],
+                false,
+                Some(pw),
+            )
         }
     }
+}
+
+/// Saves a new profile joining `ssid` with `settings` (and
+/// `802-11-wireless.hidden yes` when `hidden`), brings it up (with
+/// `password`, through a private file) and only then lets it join by
+/// itself: saved joining by itself before it has its password,
+/// `NetworkManager` can start its own attempt and ask the session for the
+/// password while this one runs. A first connection that fails removes the
+/// profile again, so a wrong password or a network not found leaves nothing
+/// behind. `saved` are the profiles there were before.
+fn add_and_up<R: Runner>(
+    host: &Host<R>,
+    saved: &[Saved],
+    ssid: &str,
+    settings: &[&str],
+    hidden: bool,
+    password: Option<&str>,
+) -> Result<(), Error> {
+    let mut args = vec![
+        "connection",
+        "add",
+        "type",
+        "wifi",
+        "con-name",
+        ssid,
+        "ssid",
+        ssid,
+    ];
+    args.extend_from_slice(settings);
+    args.extend_from_slice(&["connection.autoconnect", "no"]);
+    if hidden {
+        args.extend_from_slice(&["802-11-wireless.hidden", "yes"]);
+    }
+    host.run("nmcli", &args)?;
+    // The new profile is the one that was not there before and joins
+    // `ssid`: its name can be taken by another profile.
+    let mut made = None;
+    for (uuid, _) in saved_uuids(host)? {
+        if !saved.iter().any(|s| s.uuid == uuid) && ssid_of(host, &uuid)? == ssid {
+            made = Some(uuid);
+            break;
+        }
+    }
+    let uuid = made.ok_or_else(|| {
+        Error::Invalid(format!(
+            "NetworkManager did not save the new profile for {ssid}"
+        ))
+    })?;
+    let up = match password {
+        Some(pw) => up_with_secret(host, &uuid, pw),
+        None => host
+            .runner
+            .run(
+                "nmcli",
+                &["connection", "up", "uuid", &uuid],
+                None,
+                SLOW_TIMEOUT,
+            )
+            .map(drop),
+    };
+    if let Err(e) = up {
+        // Leave nothing half-made behind. If this fails too, report the
+        // original error, which is the useful one.
+        let _ = host.run("nmcli", &["connection", "delete", "uuid", &uuid]);
+        return Err(e);
+    }
+    host.run(
+        "nmcli",
+        &[
+            "connection",
+            "modify",
+            "uuid",
+            &uuid,
+            "connection.autoconnect",
+            "yes",
+        ],
+    )
+    .map(drop)
 }
 
 /// Brings the profile `uuid` up with `password`, through a private file.
@@ -574,6 +642,8 @@ mod tests {
     const LIST: &str = "nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no";
     const SAVED: &str = "nmcli -t -f UUID,TYPE,TIMESTAMP connection show";
     const ACTIVE: &str = "nmcli -t -f UUID,TYPE connection show --active";
+    /// The new profile joins by itself only once its first connection worked.
+    const AUTOCONNECT_NEW: &str = "nmcli connection modify uuid u-new connection.autoconnect yes";
 
     /// The command that reads which SSID the profile `uuid` joins.
     fn ssid_of(uuid: &str) -> String {
@@ -669,12 +739,13 @@ mod tests {
                 .expect(SAVED, "u-wired:802-3-ethernet:0\n")
                 .expect(LIST, " :Saman-5G:82:WPA2\n")
                 .expect(
-                    "nmcli connection add type wifi con-name Saman-5G ssid Saman-5G wifi-sec.key-mgmt wpa-psk",
+                    "nmcli connection add type wifi con-name Saman-5G ssid Saman-5G wifi-sec.key-mgmt wpa-psk connection.autoconnect no",
                     "",
                 )
                 .expect(SAVED, "u-wired:802-3-ethernet:0\nu-new:802-11-wireless:0\n")
                 .expect(&ssid_of("u-new"), "Saman-5G\n")
-                .expect(&up, ""),
+                .expect(&up, "")
+                .expect(AUTOCONNECT_NEW, ""),
             t.path(),
         );
         assert!(connect(&h, "Saman-5G", Some("correct horse")).is_ok());
@@ -716,7 +787,7 @@ mod tests {
             Script::default()
                 .expect(SAVED, "")
                 .expect(LIST, " :Net:50:WPA2\n")
-                .expect("nmcli connection add type wifi con-name Net ssid Net wifi-sec.key-mgmt wpa-psk", "")
+                .expect("nmcli connection add type wifi con-name Net ssid Net wifi-sec.key-mgmt wpa-psk connection.autoconnect no", "")
                 .expect(SAVED, "u-net:802-11-wireless:0\n")
                 .expect(&ssid_of("u-net"), "Net\n")
                 .expect_fail(&up, "Secrets were required, but not provided")
@@ -832,6 +903,94 @@ mod tests {
             t.path(),
         );
         assert!(disconnect(&h).is_ok());
+        assert!(h.runner.done());
+    }
+
+    /// A network that is not in the scan (a hidden one) was taken for
+    /// WPA-PSK and saved without `802-11-wireless.hidden`, so it never
+    /// associated: `NetworkManager` only probes for hidden SSIDs. The new
+    /// profile was also saved joining by itself before it had its password,
+    /// so `NetworkManager` could start its own attempt and ask the session
+    /// for the password while this one ran. Audit RC-13.
+    #[test]
+    fn a_hidden_network_with_a_password_is_saved_hidden_and_joins_by_itself_after() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let file = t
+            .path()
+            .join(format!("simurvan-wifi-{}-0", std::process::id()));
+        let up = format!(
+            "nmcli connection up uuid u-new passwd-file {}",
+            file.display()
+        );
+        let h = host(
+            Script::default()
+                .expect(SAVED, "")
+                .expect(LIST, " :Cafe:70:WPA2\n")
+                .expect(
+                    "nmcli connection add type wifi con-name Attic ssid Attic wifi-sec.key-mgmt wpa-psk connection.autoconnect no 802-11-wireless.hidden yes",
+                    "",
+                )
+                .expect(SAVED, "u-new:802-11-wireless:0\n")
+                .expect(&ssid_of("u-new"), "Attic\n")
+                .expect(&up, "")
+                .expect(AUTOCONNECT_NEW, ""),
+            t.path(),
+        );
+        let got = connect(&h, "Attic", Some("correct horse"));
+        assert!(got.is_ok(), "{got:?}");
+        assert!(h.runner.done());
+        assert!(!file.exists());
+    }
+
+    /// With no password, a hidden network was still taken for WPA-PSK and
+    /// refused ("needs a password"): an open hidden network could not be
+    /// joined at all. It is now saved hidden and open, and brought up.
+    /// An empty password (the panel's empty field) is no password.
+    /// Audits RC-13, UI-11.
+    #[test]
+    fn a_hidden_network_without_a_password_is_joined_as_open() {
+        for password in [None, Some("")] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let h = host(
+                Script::default()
+                    .expect(SAVED, "")
+                    .expect(LIST, "")
+                    .expect(
+                        "nmcli connection add type wifi con-name Attic ssid Attic connection.autoconnect no 802-11-wireless.hidden yes",
+                        "",
+                    )
+                    .expect(SAVED, "u-new:802-11-wireless:0\n")
+                    .expect(&ssid_of("u-new"), "Attic\n")
+                    .expect("nmcli connection up uuid u-new", "")
+                    .expect(AUTOCONNECT_NEW, ""),
+                t.path(),
+            );
+            let got = connect(&h, "Attic", password);
+            assert!(got.is_ok(), "{password:?}: {got:?}");
+            assert!(h.runner.done(), "{password:?}");
+        }
+    }
+
+    /// A hidden network that cannot be joined leaves no profile behind,
+    /// as a wrong password on a visible one does.
+    #[test]
+    fn a_hidden_network_that_cannot_be_joined_leaves_nothing() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let h = host(
+            Script::default()
+                .expect(SAVED, "")
+                .expect(LIST, "")
+                .expect(
+                    "nmcli connection add type wifi con-name Attic ssid Attic connection.autoconnect no 802-11-wireless.hidden yes",
+                    "",
+                )
+                .expect(SAVED, "u-new:802-11-wireless:0\n")
+                .expect(&ssid_of("u-new"), "Attic\n")
+                .expect_fail("nmcli connection up uuid u-new", "No network with SSID 'Attic' found")
+                .expect("nmcli connection delete uuid u-new", ""),
+            t.path(),
+        );
+        assert!(connect(&h, "Attic", None).is_err());
         assert!(h.runner.done());
     }
 
