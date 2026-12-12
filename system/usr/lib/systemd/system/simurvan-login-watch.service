@@ -11,3 +11,15 @@ After=greetd.service
 [Service]
 Type=exec
 ExecStart=/usr/share/simurvan/bin/login-fallback watch
+# Audit UI-12: root, as it starts the text login and reads who is logged
+# in, but read-only everywhere save its own directory (ADR 0055; made here
+# root's 0755 and kept after the watch for the text login and the display
+# fallback), no homes and no network. systemctl, loginctl and the journal
+# are sockets in /run, which a read-only /run still serves.
+RuntimeDirectory=simurvan/login-root
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
