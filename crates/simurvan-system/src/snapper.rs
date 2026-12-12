@@ -123,16 +123,25 @@ pub fn undochange<E: Exec>(exec: &E, a: u32, b: u32) -> Result<(), Error> {
 /// Fails when snapper fails or `snapper list` prints something unexpected.
 pub fn prune<E: Exec>(exec: &E, keep: Option<u32>) -> Result<(), Error> {
     if let Some(keep) = keep {
-        let older = older_than_the_kept_updates(&list(exec)?, keep);
-        if !older.is_empty() {
-            let numbers: Vec<String> = older.iter().map(u32::to_string).collect();
-            let args: Vec<&str> = std::iter::once("delete")
-                .chain(numbers.iter().map(String::as_str))
-                .collect();
-            snapper(exec, &args)?;
-        }
+        delete(exec, &older_than_the_kept_updates(&list(exec)?, keep))?;
     }
     snapper(exec, &["cleanup", "number"]).map(drop)
+}
+
+/// Delete the snapshots `numbers`, in one `snapper delete`; none, nothing.
+///
+/// # Errors
+///
+/// Fails when snapper fails.
+pub fn delete<E: Exec>(exec: &E, numbers: &[u32]) -> Result<(), Error> {
+    if numbers.is_empty() {
+        return Ok(());
+    }
+    let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
+    let args: Vec<&str> = std::iter::once("delete")
+        .chain(numbers.iter().map(String::as_str))
+        .collect();
+    snapper(exec, &args).map(drop)
 }
 
 /// The numbers of simurvan's own snapshots that belong to updates older

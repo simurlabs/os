@@ -188,7 +188,14 @@ pub fn update(
             say!("Everything is up to date.");
             ExitCode::SUCCESS
         }
-        Ok(up::Outcome::Unchanged { pacman_code, .. }) => {
+        Ok(up::Outcome::Unchanged {
+            pacman_code,
+            warnings,
+            ..
+        }) => {
+            for w in warnings {
+                eprintln!("warning: {w}");
+            }
             if pacman_code == 0 {
                 say!("Nothing was changed.");
                 ExitCode::SUCCESS
@@ -243,7 +250,11 @@ pub fn update(
             }
         }
         Ok(up::Outcome::Undone {
-            pre, reasons, held, ..
+            pre,
+            reasons,
+            held,
+            warnings,
+            ..
         }) => {
             eprintln!("The update was undone; your system is as it was (snapshot {pre}).");
             for r in reasons {
@@ -257,6 +268,9 @@ pub fn update(
                     g.text(),
                     held_todo(g)
                 );
+            }
+            for w in warnings {
+                eprintln!("warning: {w}");
             }
             ExitCode::from(EXIT_FAILED)
         }

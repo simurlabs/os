@@ -77,11 +77,15 @@ pub enum Outcome {
     /// Nothing to upgrade.
     UpToDate,
     /// pacman ran and changed nothing (declined, or failed before changing
-    /// anything); `pacman_code` is its exit code.
+    /// anything); `pacman_code` is its exit code. The pair `pre`/`post` it
+    /// took holds nothing new and is deleted again, so updates with nothing
+    /// to do pile up no snapshots (audit SY-13); a deletion that failed is
+    /// in `warnings`, with the boot default left on the fallback, if it was.
     Unchanged {
         pre: u32,
         post: u32,
         pacman_code: i32,
+        warnings: Vec<String>,
     },
     /// Upgraded and healthy. `reboot` is set when the running kernel's
     /// modules are gone, so a reboot is needed to load modules again.
@@ -113,11 +117,15 @@ pub enum Outcome {
     /// outcome stays only when that cannot help: an update that adds
     /// packages, one with nothing else to update (the record then keeps the
     /// held kernels), or a second try undone for its own `reasons`.
+    /// `warnings`: what the undo could not tidy (the boot default left on
+    /// the fallback, a progress record not written); the system is as it
+    /// was all the same.
     Undone {
         pre: u32,
         post: Option<u32>,
         reasons: Vec<String>,
         held: Vec<crate::dkms::Gap>,
+        warnings: Vec<String>,
     },
 }
 
@@ -294,19 +302,44 @@ fn held_back<E: Exec>(
         Outcome::Updated { .. } => second,
         // Nothing else to update: the held kernels are all there was. The
         // record keeps them, as a kept update would.
-        Outcome::Unchanged { .. } => {
+        Outcome::Unchanged {
+            warnings: second, ..
+        } => {
             if let Err(e) = crate::hardware_rows::record_held(&m.path("/"), &held) {
                 eprintln!("simurvan: {e}");
             }
-            first
+            match first {
+                Outcome::Undone {
+                    pre,
+                    post,
+                    reasons,
+                    held,
+                    mut warnings,
+                } => {
+                    warnings.extend(second);
+                    Outcome::Undone {
+                        pre,
+                        post,
+                        reasons,
+                        held,
+                        warnings,
+                    }
+                }
+                other => other,
+            }
         }
         Outcome::Undone {
-            pre, post, reasons, ..
+            pre,
+            post,
+            reasons,
+            warnings,
+            ..
         } => Outcome::Undone {
             pre,
             post,
             reasons,
             held,
+            warnings,
         },
         other => other,
     })
@@ -919,12 +952,20 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
             &mut warnings,
         )
     {
-        disarm(m, &mut Vec::new());
+        disarm(m, &mut warnings);
         finish(m, j, "nothing changed");
+        // After the journal is finished: a cut before this leaves a journal
+        // whose snapshots are all still there to recover with.
+        if let Err(e) = snapper::delete(&m.exec, &[pre, post]) {
+            warnings.push(format!(
+                "snapshots {pre} and {post} hold nothing this update changed and could not be deleted ({e}); delete them with `sudo snapper -c root delete {pre} {post}`"
+            ));
+        }
         return Ok(Outcome::Unchanged {
             pre,
             post,
             pacman_code: code,
+            warnings,
         });
     }
     if verdict.reasons.is_empty() {
@@ -1169,13 +1210,14 @@ fn undo_update<E: Exec>(
     note(m, j, &mut warnings);
     match undo(m, pre, post, desktop, &j.known) {
         Ok(()) => {
-            disarm(m, &mut Vec::new());
+            disarm(m, &mut warnings);
             finish(m, j, &format!("undone: {}", reasons.join("; ")));
             Ok(Outcome::Undone {
                 pre,
                 post,
                 reasons,
                 held,
+                warnings,
             })
         }
         // The journal stays at `undoing` and the fallback (the kernel from
@@ -2758,6 +2800,7 @@ mod tests {
                 post: Some(21),
                 reasons: vec!["pacman exited with code 1".into()],
                 held: Vec::new(),
+                warnings: Vec::new(),
             })
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
@@ -3096,7 +3139,7 @@ mod tests {
         let m = machine(&r, s);
         let got = run(&m, &opts());
         assert!(
-            matches!(&got, Ok(Outcome::Undone { pre: 40, post: Some(41), reasons, held })
+            matches!(&got, Ok(Outcome::Undone { pre: 40, post: Some(41), reasons, held, .. })
                 if reasons.len() == 1
                     && reasons[0].starts_with("the wl module did not build for linux 6.18.0-arch1-1 (DKMS): ")
                     && *held == [wl_gap("6.18.0-arch1-1")]),
@@ -3341,12 +3384,31 @@ mod tests {
     }
 
     #[test]
+    fn an_update_that_changed_nothing_leaves_no_snapshots() {
+        // audit SY-13: every `simurvan update` runs pacman (ADR 0029), so a
+        // machine updated often with nothing new kept two important
+        // snapshots per run, until a kept update pruned them.
+        let t = setup().expect("test fixture");
+        let s = begin(&[], 60)
+            .code(PACMAN, 0)
+            .out(&post(60), "61\n")
+            .out("snapper --no-dbus -c root status 60..61", "")
+            .out("snapper --no-dbus -c root delete 60 61", "");
+        let m = machine(t.path(), s);
+        let got = run(&m, &opts());
+        assert!(matches!(got, Ok(Outcome::Unchanged { .. })), "{got:?}");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(phase(t.path()), "finished");
+    }
+
+    #[test]
     fn declined_upgrade_changes_nothing() {
         let t = setup().expect("test fixture");
         let s = begin(&[], 50)
             .code("env SNAP_PAC_SKIP=y pacman -Su", 1)
             .out(&post(50), "51\n")
-            .out("snapper --no-dbus -c root status 50..51", "");
+            .out("snapper --no-dbus -c root status 50..51", "")
+            .out("snapper --no-dbus -c root delete 50 51", "");
         let m = machine(t.path(), s);
         let o = Options {
             yes: false,
@@ -3357,7 +3419,8 @@ mod tests {
             Some(Outcome::Unchanged {
                 pre: 50,
                 post: 51,
-                pacman_code: 1
+                pacman_code: 1,
+                warnings: Vec::new(),
             })
         );
         assert_eq!(phase(t.path()), "finished");
@@ -4602,6 +4665,40 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["k6.17".to_owned()],
             "the fallback boots the kernel from before the update"
+        );
+    }
+
+    #[test]
+    fn an_update_that_changed_nothing_says_when_the_fallback_stays_the_default() {
+        // audit SY-13: the "nothing changed" end and the undo dropped the
+        // warning that the boot default could not be taken off the
+        // fallback; the user was not told the machine boots the old kernel
+        // until `simurvan update --recover`.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        with_entry(r);
+        let s = begin(&[], 74)
+            .out(ARM, "")
+            .code(PACMAN, 0)
+            .out(&post(74), "75\n")
+            .out("snapper --no-dbus -c root status 74..75", "")
+            .fail(DISARM, "Failed to write EFI variable")
+            .fail("snapper --no-dbus -c root delete 74 75", "busy");
+        let m = machine(r, s);
+        let got = run(&m, &opts());
+        assert!(matches!(got, Ok(Outcome::Unchanged { .. })), "{got:?}");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        let Ok(Outcome::Unchanged { warnings, .. }) = &got else {
+            return;
+        };
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings[0].contains("still the default") && warnings[0].contains("--recover"),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings[1].contains("snapper -c root delete 74 75"),
+            "{warnings:?}"
         );
     }
 
