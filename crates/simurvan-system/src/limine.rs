@@ -2919,6 +2919,25 @@ mod tests {
         );
     }
 
+    /// Audit UI-17: the libalpm hook that runs `simurvan boot
+    /// limine-update` triggered only on `usr/share/limine/BOOTX64.EFI`, so
+    /// on aarch64 (the package is `arch=(x86_64 aarch64)`) a new Limine
+    /// never reached the EFI partition. It names the shipped binary of
+    /// every row of the architecture table, and nothing else.
+    #[test]
+    fn the_limine_hook_fires_for_every_architectures_binary() {
+        let hook = include_str!("../../../system/usr/share/libalpm/hooks/96-simurvan-limine.hook");
+        let targets: Vec<&str> = hook
+            .lines()
+            .filter_map(|l| l.strip_prefix("Target = "))
+            .collect();
+        let want: Vec<String> = [Arch::X86_64, Arch::Aarch64]
+            .into_iter()
+            .map(|a| limine_shipped(a).trim_start_matches('/').to_owned())
+            .collect();
+        assert_eq!(targets, want);
+    }
+
     /// Audit SY-7: other systems' loaders carry UEFI's machine name in
     /// their file names; an arm64 machine looked only for `shimx64.efi`,
     /// `grubx64.efi` and `systemd-bootx64.efi`, so it offered none of its
