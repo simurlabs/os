@@ -1546,7 +1546,7 @@ pub fn present_desktop<E: Exec>(m: &Machine<E>) -> Vec<String> {
 /// blessed, and the previous kernel, which did boot, stays the default.
 /// That is the conservative reading (audit SYS-03); blessing instead would
 /// prune the previous kernel's kept modules on a guess.
-pub fn trial_problems<E: Exec>(m: &Machine<E>) -> Vec<String> {
+pub fn trial_problems<E: Exec>(m: &Machine<E>) -> Vec<Problem> {
     let (desktop, known) = match journal::read(m) {
         Ok(Some(j)) => (j.desktop, j.known),
         _ => (present_desktop(m), Vec::new()),
@@ -1554,8 +1554,23 @@ pub fn trial_problems<E: Exec>(m: &Machine<E>) -> Vec<String> {
     health(m, &desktop)
         .into_iter()
         .filter(|p| !known.contains(&p.key))
-        .map(|p| p.text)
         .collect()
+}
+
+/// Whether a health problem can be the booted kernel's fault, so a trial
+/// boot that has it fails (audit SY-20): its modules (`modules:`), its
+/// files in `/boot` (`boot:`, `kernel:`, `kernel` when none is installed),
+/// a boot entry's files (`entry:`), or a DKMS module missing for it
+/// (`dkms:`). Everything else (pacman's database, a program that does not
+/// start, `/etc/fstab`) comes with the packages, whichever kernel runs:
+/// booting the previous kernel would not fix it, and blaming the new one
+/// would keep it from ever being tried again.
+pub fn blames_the_kernel(problem: &Problem) -> bool {
+    let key = problem.key.as_str();
+    key == "kernel"
+        || ["modules:", "boot:", "kernel:", "entry:", "dkms:"]
+            .iter()
+            .any(|p| key.starts_with(p))
 }
 
 /// Problems that make the system unsafe to boot or use. Empty means
@@ -4299,6 +4314,42 @@ mod tests {
     }
 
     #[test]
+    fn a_trial_whose_userspace_fails_the_health_check_keeps_its_kernel() {
+        // audit SY-20: a program that no longer starts after the update is
+        // not the kernel's doing. Booting the previous kernel would not fix
+        // it, and blaming the new one would keep it from ever being tried
+        // again: it is blessed, and the problem is said.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        trial_booted(r, "");
+        let s = Script::default()
+            .out("pacman -Dk", "")
+            .out("/usr/bin/pacman --version", "ok")
+            .out("/usr/bin/snapper --version", "ok")
+            .out("/usr/lib/systemd/systemd --version", "ok")
+            .fail(
+                "/usr/bin/simurvan --version",
+                "error while loading shared libraries: libfoo.so.1",
+            )
+            .any_out("chattr -i", "");
+        let m = machine(r, s);
+        let got = crate::limine::boot_check(&m);
+        let said = format!("{got:?}");
+        assert!(said.starts_with("Ok(Blessed"), "{said}");
+        assert!(said.contains("simurvan"), "the problem is not said: {said}");
+        assert_eq!(
+            crate::limine::EfiVars::of(&m).get("LoaderEntryDefault"),
+            None,
+            "the previous kernel is still the default"
+        );
+        assert!(
+            !r.join(format!("boot/{}", crate::limine::TRIAL_FAILED))
+                .exists(),
+            "the new kernel is on record as failed"
+        );
+    }
+
+    #[test]
     fn a_problem_the_update_already_knew_does_not_fail_the_trial() {
         let t = setup().expect("test fixture");
         let r = t.path();
@@ -4317,7 +4368,7 @@ mod tests {
     }
 
     #[test]
-    fn without_the_updates_journal_every_problem_fails_the_trial() {
+    fn without_the_updates_journal_every_kernel_problem_fails_the_trial() {
         // No baseline to judge against: the strict reading. The previous
         // kernel booted before, so keeping it is the safe side; blessing
         // would prune its kept modules (audit SYS-03, decision for Saman).

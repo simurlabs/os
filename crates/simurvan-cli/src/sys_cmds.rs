@@ -593,6 +593,13 @@ pub fn boot_check() -> ExitCode {
             say!("The new kernel booted: it is the default from now on.");
             ExitCode::SUCCESS
         }
+        Ok(Check::BlessedWithProblems { problems }) => {
+            say!(
+                "The new kernel booted: it is the default from now on. The update left problems that are not the kernel's, so starting the previous kernel would not fix them: {}. `simurvan doctor` shows them; `sudo simurvan rollback` can undo the update.",
+                problems.join("; ")
+            );
+            ExitCode::SUCCESS
+        }
         Ok(Check::Failed { booted }) => {
             say!(
                 "The new kernel did not boot (this boot is {booted}): the previous kernel stays the default. `simurvan doctor` shows it; `sudo simurvan rollback` can undo the update."

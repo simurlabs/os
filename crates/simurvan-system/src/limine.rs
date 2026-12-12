@@ -2065,9 +2065,15 @@ pub enum Check {
     OneShotLost { booted: String },
     /// This boot is the trial, but the system it brought up fails the
     /// update's health check with problems the update did not already
-    /// have (ADR 0021 decision 6). It is not blessed: the previous kernel
-    /// stays the default, so the next boot starts it again.
+    /// have and that can be the kernel's (ADR 0021 decision 6;
+    /// [`crate::update::blames_the_kernel`]). It is not blessed: the
+    /// previous kernel stays the default, so the next boot starts it again.
     Unhealthy { problems: Vec<String> },
+    /// The trial booted and is blessed as with [`Check::Blessed`], but the
+    /// system has new problems that are not the kernel's: a program that
+    /// does not start, pacman's database (audit SY-20). They are said; the
+    /// previous kernel would not fix them, so it is not kept in their name.
+    BlessedWithProblems { problems: Vec<String> },
 }
 
 /// Run once per boot, after the system came up (`simurvan-boot-check`):
@@ -2093,7 +2099,7 @@ pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
 /// It runs only when this boot is the trial, before anything is changed.
 fn judge_trial<E: Exec>(
     m: &Machine<E>,
-    new_problems: impl FnOnce() -> Vec<String>,
+    new_problems: impl FnOnce() -> Vec<crate::update::Problem>,
 ) -> Result<Check, Error> {
     let esp = m.path(ESP);
     let trial = esp.join(TRIAL);
@@ -2106,7 +2112,11 @@ fn judge_trial<E: Exec>(
     let vars = EfiVars::of(m);
     let booted = vars.get("LoaderEntrySelected").unwrap_or_default();
     if booted == ENTRY_TRIAL {
-        let problems = new_problems();
+        let (problems, not_the_kernel): (Vec<_>, Vec<_>) = new_problems()
+            .into_iter()
+            .partition(crate::update::blames_the_kernel);
+        let problems: Vec<String> = problems.into_iter().map(|p| p.text).collect();
+        let not_the_kernel: Vec<String> = not_the_kernel.into_iter().map(|p| p.text).collect();
         if !problems.is_empty() {
             // The previous kernel's slot is still the default and the
             // one-shot is used up: the next boot starts the previous kernel.
@@ -2155,7 +2165,13 @@ fn judge_trial<E: Exec>(
         // boot check's own step ([`place_known_good`]) says why and tries
         // again on the next boot. The kernel's verdict is made either way.
         let _ = place_known_good(m);
-        return Ok(Check::Blessed);
+        return Ok(if not_the_kernel.is_empty() {
+            Check::Blessed
+        } else {
+            Check::BlessedWithProblems {
+                problems: not_the_kernel,
+            }
+        });
     }
     // A kernel is recorded as failed only when this boot is proved to have
     // offered its trial: Limine started it and its menu had the trial
@@ -4328,9 +4344,14 @@ mod tests {
         assert!(disarm(&mm).is_ok());
         let v = EfiVars::of(&mm);
         assert!(v.set(&mm.exec, "LoaderEntrySelected", ENTRY_TRIAL).is_ok());
-        let problem = "pacman database check failed: line one\nline two".to_owned();
+        let problem =
+            "/usr/lib/modules/6.18.0-arch1-1/modules.dep is missing: line one\nline two".to_owned();
+        let found = crate::update::Problem {
+            key: "modules:6.18.0-arch1-1".into(),
+            text: problem.clone(),
+        };
         assert_eq!(
-            judge_trial(&mm, || vec![problem.clone()]).ok(),
+            judge_trial(&mm, || vec![found.clone()]).ok(),
             Some(Check::Unhealthy {
                 problems: vec![problem.clone()]
             })
