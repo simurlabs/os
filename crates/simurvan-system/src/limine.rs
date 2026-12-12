@@ -2385,6 +2385,39 @@ pub fn update_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     Ok(true)
 }
 
+/// After an update was undone (audit SY-5): the root holds the limine
+/// package from before it again, so the copy the firmware entry starts
+/// goes back to that package's binary ([`update_binary`] rewrites it when
+/// they differ), and a new Limine is no longer pending once the firmware
+/// entry's copy is the removable one again. Without this, an undone update
+/// left the new, untried Limine as the machine's loader. Returns whether
+/// anything changed. Does nothing on a machine without Limine.
+///
+/// # Errors
+///
+/// Fails when the binary cannot be written back or the marker removed;
+/// the undo then fails and is tried again.
+pub fn restore_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
+    if !configured(m) {
+        return Ok(false);
+    }
+    let mut changed = update_binary(m)?;
+    let esp = m.path(ESP);
+    let pending = esp.join(LIMINE_PENDING);
+    let removable = esp.join(LIMINE_REMOVABLE);
+    if pending.exists()
+        && removable.is_file()
+        && crate::boot::same_file(&esp.join(LIMINE_PRIMARY), &removable)
+    {
+        std::fs::remove_file(&pending).map_err(io_err(&pending))?;
+        if let Some(d) = pending.parent() {
+            crate::boot::sync_dir(d)?;
+        }
+        changed = true;
+    }
+    Ok(changed)
+}
+
 /// The installed limine package's upstream version (`12.11.1` of
 /// `12.11.1-1`), from pacman's database.
 pub fn installed_limine_version<E: Exec>(m: &Machine<E>) -> Option<String> {

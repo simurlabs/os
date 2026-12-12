@@ -1246,6 +1246,9 @@ fn undo<E: Exec>(
         m,
         &boot::source_in(&m.path(&format!("/.snapshots/{pre}/snapshot"))),
     )?;
+    // The Limine binary the update's hook put on the EFI partition goes
+    // back with the package (audit SY-5).
+    crate::limine::restore_binary(m)?;
     let left: Vec<Problem> = health(m, desktop)
         .into_iter()
         .filter(|p| !known.contains(&p.key))
@@ -3793,6 +3796,88 @@ mod tests {
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         // The saved database went with the finished undo.
         assert!(!r.join("var/lib/simurvan/update/undo-post-db").exists());
+    }
+
+    /// A kernel image Limine's health check takes for one: the boot
+    /// protocol's signature at 0x202.
+    fn bzimage(tag: &str) -> Vec<u8> {
+        let mut b = vec![0u8; 0x210];
+        b[0x202..0x206].copy_from_slice(b"HdrS");
+        b.extend(tag.bytes());
+        b
+    }
+
+    #[test]
+    fn an_undone_update_puts_the_previous_limine_binary_back() {
+        // audit SY-5: the update brought a new limine; its hook wrote the
+        // new binary to the firmware entry's copy and marked it pending.
+        // The undo puts the package back, and the binary with it.
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        journal_at(&r, "version=1\nphase=undoing\npre=72\npost=73\n");
+        let cp = snap_dbs(&r, 72, Some(73));
+        let old_kernel = bzimage("k6.17");
+        assert!(std::fs::write(r.join("boot/vmlinuz-linux"), &old_kernel).is_ok());
+        assert!(
+            std::fs::write(
+                r.join(".snapshots/72/snapshot/var/lib/simurvan/boot/vmlinuz-linux"),
+                &old_kernel
+            )
+            .is_ok()
+        );
+        let files = crate::limine::KernelFiles::arch_linux(None);
+        let esp = r.join("boot");
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert!(crate::limine::fill_slot(&esp, slot, &esp, &files).is_ok());
+        }
+        write(
+            &r,
+            "boot/limine/limine.conf",
+            &crate::limine::standard(&files, "root=UUID=x rw").render(),
+        );
+        write(&r, "usr/share/limine/BOOTX64.EFI", "limine-12.11.3");
+        write(&r, "boot/EFI/simurvan/BOOTX64.EFI", "limine-12.11.3");
+        write(&r, "boot/EFI/BOOT/BOOTX64.EFI", "limine-12.11.1");
+        write(
+            &r,
+            &format!("boot/{}", crate::limine::LIMINE_PENDING),
+            "pending",
+        );
+        let rr = r.clone();
+        let s = Script::default()
+            .effect(
+                "snapper --no-dbus -c root undochange 72..73",
+                move || {
+                    let _ =
+                        std::fs::write(rr.join("usr/share/limine/BOOTX64.EFI"), "limine-12.11.1");
+                },
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "")
+            .out(
+                "findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint /boot",
+                "/dev/vda1 vfat rw,relatime\n",
+            )
+            .out("df -B1 --output=avail /boot", "Avail\n524288000\n");
+        let m = machine(&r, healthy(s, &[]));
+        let got = recover(&m).map(|r| r.action);
+        assert_eq!(
+            read(&r.join("boot/EFI/simurvan/BOOTX64.EFI")),
+            "limine-12.11.1",
+            "the firmware entry still starts the Limine the undo took away: {got:?} {:?}",
+            m.exec.seen()
+        );
+        assert!(
+            !r.join(format!("boot/{}", crate::limine::LIMINE_PENDING))
+                .exists(),
+            "nothing new is pending any more"
+        );
+        assert_eq!(read(&r.join("boot/EFI/BOOT/BOOTX64.EFI")), "limine-12.11.1");
+        assert!(
+            matches!(got, Ok(Recovered::Undone { pre: 72, .. })),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
     // Health checks.

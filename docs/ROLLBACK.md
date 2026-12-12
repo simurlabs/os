@@ -26,8 +26,10 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
 8. Healthy: old snapshots are pruned to `update.keep_snapshots`.
    Not healthy, pacman failed, or the after snapshot could not be taken:
    everything is undone in place (`snapper undochange`, then every file of
-   the changed packages copied back from the before snapshot) and the
-   kernel files of the before snapshot go back into `/boot`.
+   the changed packages copied back from the before snapshot), the
+   kernel files of the before snapshot go back into `/boot`, and on a
+   Limine machine the Limine binary the update put on the EFI partition
+   is replaced by the one of the restored package.
 
 `simurvan update --dry-run` lists what would be upgraded and changes nothing.
 
