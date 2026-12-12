@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# CI's own linting (audit SH-23), with no network:
+# CI's own coverage and linting, with no network:
 #
+# - every test (tests/*_test.sh, tests/*_test.py) runs in a workflow: a
+#   test that no job runs proves nothing (audit RC-8's keyring test was
+#   merged unwired);
 # - every shell script in the repository (*.sh, PKGBUILD, *.install, and
 #   any file whose first line runs sh, bash, dash or ash) is on one of the
 #   Shell job's shellcheck lines, and each line follows what a script
-#   sources (-x) from a search path it names (-P);
+#   sources (-x) from a search path it names (-P) (audit SH-23);
 # - the Shell job puts the pinned ShellCheck on PATH before it checks
-#   any script, and the Workflows job runs actionlint with it;
+#   any script, and the Workflows job runs actionlint with it (SH-23);
 # - tests/ci/lint-tools.sh pins each tool to a version and a SHA-256 per
 #   machine, and tests/ci/actionlint.sh refuses an actionlint whose
-#   ShellCheck rule did not run (stand-in actionlint here).
+#   ShellCheck rule did not run (stand-in actionlint here; SH-23).
 #
 # Needs bash, git, python3 with PyYAML.
 set -uo pipefail
@@ -28,6 +31,19 @@ trap 'rm -rf -- "$W"' EXIT
 
 git -c safe.directory="$ROOT" -C "$ROOT" ls-files >"$W/files" ||
     { echo "not a git checkout: the list of scripts is git's"; exit 1; }
+
+check "every test in tests/ runs in a workflow" python3 - "$ROOT" <<'PY'
+import glob, os, sys, yaml
+os.chdir(sys.argv[1])
+runs = ""
+for f in glob.glob(".github/workflows/*.yml"):
+    for j in (yaml.safe_load(open(f)).get("jobs") or {}).values():
+        runs += "\n".join(s.get("run") or "" for s in j.get("steps") or []) + "\n"
+tests = sorted(glob.glob("tests/*_test.sh") + glob.glob("tests/*_test.py"))
+assert len(tests) > 50, len(tests)
+missing = [t for t in tests if t not in runs]
+assert not missing, "no workflow runs: " + " ".join(missing)
+PY
 
 check "every shell script in the repository is on a shellcheck line of the Shell job, which follows its sources (-x -P)" python3 - "$ROOT" "$W/files" <<'PY'
 import glob, os, re, shlex, sys, yaml

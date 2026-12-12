@@ -120,6 +120,10 @@ jobs:
       # Every boot of the ISO E2E's installed system keeps its journal
       # (tests/e2e/journal-lib.sh) against stand-ins, before a VM.
       - run: bash tests/e2e_journal_test.sh
+      # The login bench's arithmetic on fixtures with known answers, and
+      # its scripts' shape (tests/e2e/bench_*.py, bench-*.sh), before any
+      # of its numbers is believed.
+      - run: bash tests/bench_test.sh
       # The hardware harness's parts (ADR 0068 decision 7) without a VM:
       # its machine files, the fake PCI server against a vfio-user client,
       # facts.sh and check.py, its runner with a stand-in QEMU. iasl
@@ -147,6 +151,9 @@ jobs:
       # packaging/repo-audit.sh; Packages runs it on main) against signed
       # stand-in repositories: every way a channel can be wrong fails.
       - run: bash tests/repo_audit_test.sh
+      # What the keyring package records of its key's expiry for simurvan
+      # doctor: seconds or `never`, never an empty file (audit RC-8).
+      - run: bash tests/keyring_expires_test.sh
       # Simurvan's hardware kernels (ADR 0068 decision 4), short of the
       # build (hours, the Packages workflow's): pins, sums, the bump, the
       # plan, the check of what a build made, against stand-ins.
