@@ -26,91 +26,133 @@ fn exit_code(e: &Error) -> u8 {
     }
 }
 
-/// The homes of the machine's people in an `/etc/passwd`-format text: the
-/// accounts from uid 1000 (`UID_MIN`), without `nobody`.
-fn people_homes(passwd: &str) -> Vec<PathBuf> {
-    passwd
-        .lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split(':').collect();
-            let uid: u32 = f.get(2)?.parse().ok()?;
-            (f.len() >= 7 && (1000..65534).contains(&uid) && f[5].starts_with('/'))
-                .then(|| PathBuf::from(f[5]))
-        })
-        .collect()
+/// What `simurvan update` takes from system.toml.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Settings {
+    /// `update.snapshot_before_update`.
+    snapshot: bool,
+    /// `update.keep_snapshots`; `None` keeps the limit snapper has.
+    keep: Option<u32>,
 }
 
-/// The system.toml files an update should obey. `--file` names one; under
-/// sudo it is the invoking user's, not root's; otherwise the caller's own,
-/// when it has one. A root service (hardware-later, apps-online, the display
-/// fallback) has no `SUDO_USER` and no system.toml of its own: it obeys the
-/// files of the machine's people, never the defaults over them (CR-01).
-fn config_paths(
+impl Settings {
+    /// For a file that is there and cannot be used, and for root's services
+    /// with no machine file: a snapshot before the update, and the
+    /// snapshots the machine keeps now, none deleted beyond its limit
+    /// (ADR 0096).
+    const SAFE: Self = Self {
+        snapshot: true,
+        keep: None,
+    };
+
+    fn of(u: &simurvan_config::Update) -> Self {
+        Self {
+            snapshot: u.snapshot_before_update,
+            keep: Some(u.keep_snapshots),
+        }
+    }
+}
+
+/// The one system.toml an update obeys (ADR 0096).
+#[derive(Debug, PartialEq, Eq)]
+enum Source {
+    /// `--file`: the caller named it; read as it is, and a file that does
+    /// not load stops the update.
+    Named(PathBuf),
+    /// Under sudo: the invoking person's, which must be theirs ([`owned`]).
+    Person { path: PathBuf, uid: u32 },
+    /// Root with no person behind it (root's services: hardware-later,
+    /// apps-online, the display fallback): the machine's own file, owned
+    /// by root (`uid` 0). No person's file is ever read.
+    Machine { path: PathBuf, uid: u32 },
+    /// Not root and no sudo: the caller's own, read with their own rights.
+    Own(Option<PathBuf>),
+}
+
+fn source(
     file: Option<PathBuf>,
     sudo_user: Option<&str>,
     passwd: &str,
+    root: bool,
     own: Option<PathBuf>,
-) -> Vec<PathBuf> {
+    machine: &Path,
+) -> Source {
     if let Some(f) = file {
-        return vec![f];
+        return Source::Named(f);
     }
-    if let Some(path) = simurvan_config::sudo_user_path(sudo_user, passwd) {
-        return vec![path];
+    let person = sudo_user.filter(|u| *u != "root").and_then(|u| {
+        Some(Source::Person {
+            path: simurvan_config::sudo_user_path(Some(u), passwd)?,
+            uid: simurvan_config::uid_of(passwd, u)?,
+        })
+    });
+    match person {
+        Some(p) => p,
+        None if root => Source::Machine {
+            path: machine.to_path_buf(),
+            uid: 0,
+        },
+        None => Source::Own(own),
     }
-    if let Some(own) = own.filter(|p| p.exists()) {
-        return vec![own];
-    }
-    people_homes(passwd)
-        .iter()
-        .map(|h| simurvan_config::user_path(h))
-        .filter(|p| p.exists())
-        .collect()
 }
 
 /// Update settings from system.toml, or the defaults when there is none.
-fn settings(file: Option<PathBuf>) -> Result<simurvan_config::Update, ExitCode> {
+fn settings(file: Option<PathBuf>) -> Result<Settings, ExitCode> {
     let sudo_user = std::env::var("SUDO_USER").ok();
     let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
-    settings_for(
+    let src = source(
         file,
         sudo_user.as_deref(),
         &passwd,
+        Machine::system().is_root(),
         simurvan_config::default_path(),
-    )
+        Path::new(simurvan_config::MACHINE_PATH),
+    );
+    let (s, warnings) = settings_for(src)?;
+    for w in warnings {
+        eprintln!("warning: {w}");
+    }
+    Ok(s)
 }
 
-/// The update settings of these files. Several (more than one person on a
-/// root service's machine) keep the most anyone asked for: the largest
-/// `keep_snapshots`, and a snapshot when any of them wants one.
-fn settings_for(
-    file: Option<PathBuf>,
-    sudo_user: Option<&str>,
-    passwd: &str,
-    own: Option<PathBuf>,
-) -> Result<simurvan_config::Update, ExitCode> {
-    let mut merged: Option<simurvan_config::Update> = None;
-    for path in config_paths(file, sudo_user, passwd, own) {
-        if !path.exists() {
-            continue;
-        }
-        let u = match simurvan_config::load(&path) {
-            Ok(l) => l.config.update,
-            Err(e) => {
-                eprintln!("error: {e}");
-                eprintln!("       fix it (`simurvan config check`) before updating");
-                return Err(ExitCode::from(EXIT_USAGE));
+/// The settings `src` gives, and what to warn about. Only `--file` and the
+/// caller's own file (read with the caller's rights) can stop the update;
+/// a person's file read by root, or the machine's, that cannot be used is
+/// a warning and [`Settings::SAFE`], so no one's file blocks root's repairs.
+fn settings_for(src: Source) -> Result<(Settings, Vec<String>), ExitCode> {
+    let defaults = Settings::of(&simurvan_config::Update::default());
+    match src {
+        Source::Named(path) | Source::Own(Some(path)) if path.exists() => {
+            match simurvan_config::load(&path) {
+                Ok(l) => Ok((Settings::of(&l.config.update), Vec::new())),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    eprintln!("       fix it (`simurvan config check`) before updating");
+                    Err(ExitCode::from(EXIT_USAGE))
+                }
             }
-        };
-        merged = Some(match merged {
-            None => u,
-            Some(m) => simurvan_config::Update {
-                snapshot_before_update: m.snapshot_before_update || u.snapshot_before_update,
-                keep_snapshots: m.keep_snapshots.max(u.keep_snapshots),
-                ..m
-            },
-        });
+        }
+        Source::Named(_) | Source::Own(_) => Ok((defaults, Vec::new())),
+        Source::Person { path, uid } => Ok(owned(&path, uid, defaults)),
+        Source::Machine { path, uid } => Ok(owned(&path, uid, Settings::SAFE)),
     }
-    Ok(merged.unwrap_or_default())
+}
+
+/// A file read for an account other than the reader's own: through
+/// [`simurvan_config::load_owned`], `missing` when there is none, and
+/// [`Settings::SAFE`] with a warning that quotes nothing of the file when
+/// it cannot be used.
+fn owned(path: &Path, uid: u32, missing: Settings) -> (Settings, Vec<String>) {
+    match simurvan_config::load_owned(path, uid) {
+        Ok(Some(l)) => (Settings::of(&l.config.update), Vec::new()),
+        Ok(None) => (missing, Vec::new()),
+        Err(e) => (
+            Settings::SAFE,
+            vec![format!(
+                "{e}; updating with a snapshot first and the snapshots this machine keeps now (`simurvan config check` as its owner says what is wrong)"
+            )],
+        ),
+    }
 }
 
 pub fn update(
@@ -127,8 +169,8 @@ pub fn update(
     let opts = up::Options {
         dry_run,
         yes,
-        snapshot: cfg.snapshot_before_update,
-        keep_snapshots: cfg.keep_snapshots,
+        snapshot: cfg.snapshot,
+        keep_snapshots: cfg.keep,
         add,
         state_only,
     };
@@ -652,7 +694,7 @@ pub fn state(check: bool) -> ExitCode {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
-    use super::{exit_code, settings_for};
+    use super::{Settings, Source, exit_code, settings_for, source};
     use simurvan_config::home_of;
     use std::path::{Path, PathBuf};
 
@@ -692,51 +734,230 @@ mod tests {
         home
     }
 
-    /// CR-01: root's services (hardware-later, apps-online, the display
-    /// fallback) run `simurvan update` with no `SUDO_USER` and no `--file`. They
-    /// must keep the snapshots the machine's user asked for, not reset
-    /// snapper to the default 10.
-    #[test]
-    fn a_root_service_update_keeps_the_users_settings() {
-        let t = tempfile::tempdir().expect("tmp");
-        let home = home_with(t.path(), "saman", 50, false);
-        let passwd = format!(
-            "root:x:0:0::/root:/bin/bash\nnobody:x:65534:65534::/:/usr/bin/nologin\nsaman:x:1000:1000:Saman:{}:/bin/bash\n",
-            home.display()
-        );
-        // Root's own HOME has no system.toml (or there is no HOME at all).
-        let roots = t.path().join("root/.config/simurvan/system.toml");
-        for own in [None, Some(roots)] {
-            let u = settings_for(None, None, &passwd, own).expect("settings");
-            assert_eq!(u.keep_snapshots, 50);
-            assert!(!u.snapshot_before_update);
-        }
-        // `sudo -i` (SUDO_USER=root) is a root run too.
-        let u = settings_for(None, Some("root"), &passwd, None).expect("settings");
-        assert_eq!(u.keep_snapshots, 50);
+    /// The uid the test runs as: the owner of a file it makes.
+    fn my_uid(p: &Path) -> u32 {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(p).expect("meta").uid()
     }
 
-    /// Two people on a root service's machine: the most either asked for.
-    /// Under sudo, or with --file, only that one file counts.
+    fn passwd_for(user: &str, uid: u32, home: &Path) -> String {
+        format!(
+            "root:x:0:0::/root:/bin/bash\nnobody:x:65534:65534::/:/usr/bin/nologin\n{user}:x:{uid}:{uid}::{}:/bin/bash\n",
+            home.display()
+        )
+    }
+
+    /// A file that is not the person's: the first line is what must never
+    /// reach root's journal.
+    const SECRET: &str = "root:$6$SECRETHASH$abc:20000:0:99999:7:::\n";
+
+    /// Audit RC-1: a root service (no `SUDO_USER`) reads the machine's file
+    /// only, never a person's: a person's `keep_snapshots = 100` and
+    /// `snapshot_before_update = false` do not count, and with no machine
+    /// file snapper's limit is left as it is (CR-01 stays fixed: nothing is
+    /// pruned to the default 10).
     #[test]
-    fn a_root_service_update_keeps_the_most_anyone_asked_for() {
+    fn a_root_service_reads_only_the_machine_file() {
+        let t = tempfile::tempdir().expect("tmp");
+        let home = home_with(t.path(), "saman", 100, false);
+        let uid = my_uid(&home);
+        let passwd = passwd_for("saman", uid, &home);
+        let machine = t.path().join("etc/simurvan/system.toml");
+        let roots = home_with(t.path(), "root", 77, false).join(".config/simurvan/system.toml");
+        for (sudo, own) in [(None, None), (Some("root"), Some(roots))] {
+            let src = source(None, sudo, &passwd, true, own, &machine);
+            assert_eq!(
+                src,
+                Source::Machine {
+                    path: machine.clone(),
+                    uid: 0
+                }
+            );
+            let (s, w) = settings_for(src).expect("settings");
+            assert_eq!(s, Settings::SAFE);
+            assert!(w.is_empty(), "{w:?}");
+        }
+        // The machine's own file is obeyed (owned by its owner; root's in
+        // real life).
+        let dir = home_with(t.path(), "etc-simurvan", 30, true);
+        let path = dir.join(".config/simurvan/system.toml");
+        let (s, _) = settings_for(Source::Machine { path, uid }).expect("settings");
+        assert_eq!(
+            s,
+            Settings {
+                snapshot: true,
+                keep: Some(30)
+            }
+        );
+    }
+
+    /// Under sudo the person's own file is obeyed when it is theirs.
+    #[test]
+    fn under_sudo_the_persons_own_file_is_obeyed() {
+        let t = tempfile::tempdir().expect("tmp");
+        let home = home_with(t.path(), "saman", 50, false);
+        let uid = my_uid(&home);
+        let passwd = passwd_for("saman", uid, &home);
+        let src = source(None, Some("saman"), &passwd, true, None, Path::new("/x"));
+        let (s, w) = settings_for(src).expect("settings");
+        assert_eq!(
+            s,
+            Settings {
+                snapshot: false,
+                keep: Some(50)
+            }
+        );
+        assert_eq!(w, Vec::<String>::new());
+        // No file: the documented defaults, as before.
+        let other = t.path().join("home/nobody-here");
+        let passwd = passwd_for("saman", uid, &other);
+        let (s, _) = settings_for(source(
+            None,
+            Some("saman"),
+            &passwd,
+            true,
+            None,
+            Path::new("/x"),
+        ))
+        .expect("settings");
+        assert_eq!(s, Settings::of(&simurvan_config::Update::default()));
+    }
+
+    /// The file a sudo run reads for a person, made bad in one way: what
+    /// root does with it. It never stops the run and never quotes it.
+    fn person_with(bad: impl FnOnce(&Path, &Path)) -> (Settings, Vec<String>) {
+        let t = tempfile::tempdir().expect("tmp");
+        let home = home_with(t.path(), "saman", 50, false);
+        let uid = my_uid(&home);
+        let file = home.join(".config/simurvan/system.toml");
+        bad(&file, t.path());
+        let passwd = passwd_for("saman", uid, &home);
+        let src = source(None, Some("saman"), &passwd, true, None, Path::new("/x"));
+        let r = settings_for(src).expect("a person's file never stops the run");
+        for w in &r.1 {
+            assert!(!w.contains("SECRET"), "quoted the file: {w}");
+            assert!(!w.contains("chinni"), "quoted the file: {w}");
+        }
+        r
+    }
+
+    #[test]
+    fn a_link_to_another_file_is_not_followed() {
+        let (s, w) = person_with(|file, tmp| {
+            let target = tmp.join("shadow");
+            assert!(std::fs::write(&target, SECRET).is_ok());
+            assert!(std::fs::remove_file(file).is_ok());
+            assert!(std::os::unix::fs::symlink(&target, file).is_ok());
+        });
+        assert_eq!(s, Settings::SAFE);
+        assert!(w[0].contains("symbolic link"), "{w:?}");
+    }
+
+    #[test]
+    fn a_fifo_does_not_hang_root() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = person_with(|file, _| {
+                assert!(std::fs::remove_file(file).is_ok());
+                let ok = std::process::Command::new("mkfifo")
+                    .arg(file)
+                    .status()
+                    .is_ok_and(|s| s.success());
+                assert!(ok, "mkfifo");
+            });
+            let _ = tx.send(r);
+        });
+        let (s, w) = rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("root hung on a FIFO");
+        assert_eq!(s, Settings::SAFE);
+        assert!(w[0].contains("not a regular file"), "{w:?}");
+    }
+
+    #[test]
+    fn a_file_of_another_owner_is_not_used() {
+        let t = tempfile::tempdir().expect("tmp");
+        let home = home_with(t.path(), "saman", 100, false);
+        let uid = my_uid(&home);
+        // passwd says saman is uid+1: the file is not theirs.
+        let passwd = passwd_for("saman", uid + 1, &home);
+        let src = source(None, Some("saman"), &passwd, true, None, Path::new("/x"));
+        let (s, w) = settings_for(src).expect("settings");
+        assert_eq!(s, Settings::SAFE);
+        assert!(w[0].contains("belongs to uid"), "{w:?}");
+    }
+
+    #[test]
+    fn an_oversized_file_is_not_read() {
+        let (s, w) = person_with(|file, _| {
+            let mut text = std::fs::read_to_string(file).expect("read");
+            text.push_str("# ");
+            text.push_str(&"x".repeat(300 * 1024));
+            text.push('\n');
+            assert!(std::fs::write(file, text).is_ok());
+        });
+        assert_eq!(s, Settings::SAFE);
+        assert!(w[0].contains("larger than"), "{w:?}");
+    }
+
+    /// A typo (ADR 0064 makes an unknown theme an error) or a file that is
+    /// not toml: a warning and the safe settings, never a refusal, and
+    /// neither the bad line nor the value is printed.
+    #[test]
+    fn a_malformed_file_warns_and_never_stops_the_run() {
+        let (s, w) = person_with(|file, _| {
+            let text = std::fs::read_to_string(file).expect("read");
+            let typo = text.replacen("theme = \"chini\"", "theme = \"chinni\"", 1);
+            assert_ne!(text, typo, "the example sets the theme");
+            assert!(std::fs::write(file, typo).is_ok());
+        });
+        assert_eq!(s, Settings::SAFE);
+        assert!(w[0].contains("not valid"), "{w:?}");
+        let (s, w) = person_with(|file, _| {
+            assert!(std::fs::write(file, format!("[update]\n{SECRET}")).is_ok());
+        });
+        assert_eq!(s, Settings::SAFE);
+        assert!(w[0].contains("line 2 is not valid"), "{w:?}");
+    }
+
+    /// `--file` and the caller's own file (not root, no sudo) are read
+    /// with the caller's rights and as before: a bad one stops the update.
+    #[test]
+    fn a_named_file_is_read_as_before() {
         let t = tempfile::tempdir().expect("tmp");
         let a = home_with(t.path(), "a", 30, false);
-        let b = home_with(t.path(), "b", 20, true);
-        let passwd = format!(
-            "a:x:1000:1000::{}:/bin/bash\nb:x:1001:1001::{}:/bin/bash\nsvc:x:990:990::/var/lib/svc:/usr/bin/nologin\n",
-            a.display(),
-            b.display()
-        );
-        let u = settings_for(None, None, &passwd, None).expect("settings");
-        assert_eq!((u.keep_snapshots, u.snapshot_before_update), (30, true));
-        let u = settings_for(None, Some("b"), &passwd, None).expect("settings");
-        assert_eq!((u.keep_snapshots, u.snapshot_before_update), (20, true));
         let file = a.join(".config/simurvan/system.toml");
-        let u = settings_for(Some(file), Some("b"), &passwd, None).expect("settings");
-        assert_eq!((u.keep_snapshots, u.snapshot_before_update), (30, false));
-        // Nobody has a system.toml: the defaults.
-        let u = settings_for(None, None, "root:x:0:0::/root:/bin/bash\n", None).expect("settings");
-        assert_eq!(u, simurvan_config::Update::default());
+        let (s, _) = settings_for(source(
+            Some(file.clone()),
+            Some("b"),
+            "",
+            true,
+            None,
+            Path::new("/x"),
+        ))
+        .expect("settings");
+        assert_eq!(
+            s,
+            Settings {
+                snapshot: false,
+                keep: Some(30)
+            }
+        );
+        let (s, _) = settings_for(source(
+            None,
+            None,
+            "",
+            false,
+            Some(file.clone()),
+            Path::new("/x"),
+        ))
+        .expect("settings");
+        assert_eq!(s.keep, Some(30));
+        assert!(std::fs::write(&file, "[update]\nkeep_snapshots = \"x\"\n").is_ok());
+        assert!(settings_for(Source::Named(file)).is_err());
+        // Nobody named a file and there is none: the defaults.
+        let (s, _) =
+            settings_for(source(None, None, "", false, None, Path::new("/x"))).expect("settings");
+        assert_eq!(s, Settings::of(&simurvan_config::Update::default()));
     }
 }

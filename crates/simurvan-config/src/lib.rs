@@ -51,6 +51,116 @@ pub enum ConfigError {
     },
 }
 
+/// A file [`load_owned`] would not use. `why` names what is wrong in
+/// words of this crate's own and never holds text of the file (ADR 0096):
+/// the reader may be root, and its messages go to the journal.
+#[derive(Debug, thiserror::Error)]
+#[error("{path}: not used: {why}")]
+pub struct Refused {
+    pub path: PathBuf,
+    pub why: String,
+}
+
+/// The machine's own system.toml: the only one root reads when no person
+/// is behind the command (root's services: hardware-later, apps-online,
+/// the display fallback). ADR 0096.
+pub const MACHINE_PATH: &str = "/etc/simurvan/system.toml";
+
+/// The largest system.toml [`load_owned`] reads. A real one is a few KiB.
+pub const MAX_BYTES: u64 = 256 * 1024;
+
+/// Read, parse and validate a system.toml that must belong to `uid`, for a
+/// reader that may be more privileged than its owner (root under `sudo`,
+/// root's services). `Ok(None)` when there is no file.
+///
+/// The last component is opened without following a link (`O_NOFOLLOW`)
+/// and without waiting (`O_NONBLOCK`, so a FIFO never hangs the reader);
+/// the file must be a regular file owned by `uid` and at most
+/// [`MAX_BYTES`]. Whatever is wrong is a [`Refused`] that
+/// never quotes the file: no toml source line, no value.
+///
+/// # Errors
+/// [`Refused`] for a link, a file that is not regular, owned
+/// by another account, too large, not UTF-8, not valid toml or not a valid
+/// system.toml, or that cannot be opened or read.
+pub fn load_owned(path: &Path, uid: u32) -> Result<Option<Loaded>, Refused> {
+    use std::io::Read as _;
+    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+    let refused = |why: String| Refused {
+        path: path.to_path_buf(),
+        why,
+    };
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
+            return Err(refused("it is a symbolic link".into()));
+        }
+        Err(e) => return Err(refused(format!("it cannot be opened ({e})"))),
+    };
+    let meta = file
+        .metadata()
+        .map_err(|e| refused(format!("it cannot be examined ({e})")))?;
+    if !meta.file_type().is_file() {
+        return Err(refused("it is not a regular file".into()));
+    }
+    if meta.uid() != uid {
+        return Err(refused(format!(
+            "it belongs to uid {}, not to uid {uid}",
+            meta.uid()
+        )));
+    }
+    let too_big = || refused(format!("it is larger than {MAX_BYTES} bytes"));
+    if meta.len() > MAX_BYTES {
+        return Err(too_big());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| refused(format!("it cannot be read ({e})")))?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(too_big());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| refused("it is not UTF-8 text".into()))?;
+    let config = SystemConfig::from_toml_str(&text).map_err(|e| {
+        refused(match e.span() {
+            Some(s) => format!(
+                "line {} is not valid system.toml",
+                text.bytes().take(s.start).filter(|b| *b == b'\n').count() + 1
+            ),
+            None => "it is not valid system.toml".into(),
+        })
+    })?;
+    let diagnostics = config.validate();
+    let errors = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .count();
+    if errors > 0 {
+        return Err(refused(format!("{errors} setting(s) in it are not valid")));
+    }
+    Ok(Some(Loaded {
+        config,
+        warnings: diagnostics,
+    }))
+}
+
+/// The uid of `user` from an `/etc/passwd`-format text.
+pub fn uid_of(passwd: &str, user: &str) -> Option<u32> {
+    passwd.lines().find_map(|l| {
+        let f: Vec<&str> = l.split(':').collect();
+        if f.len() >= 7 && f[0] == user {
+            f[2].parse().ok()
+        } else {
+            None
+        }
+    })
+}
+
 /// A config that parsed and has no validation errors. Warnings are kept so
 /// callers can show them.
 #[derive(Debug, Clone)]
@@ -174,6 +284,65 @@ fn default_path_from(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR 0096 (audit RC-1): what a privileged reader refuses, and that
+    /// a refusal never quotes the file.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn load_owned_reads_only_a_small_regular_file_of_its_owner() {
+        use std::os::unix::fs::MetadataExt as _;
+        let t = tempfile::tempdir().expect("tmp");
+        let me = std::fs::metadata(t.path()).expect("meta").uid();
+        let good = t.path().join("good.toml");
+        std::fs::write(&good, EXAMPLE).expect("write");
+        assert!(load_owned(&good, me).expect("ok").is_some());
+        assert!(
+            load_owned(&t.path().join("none.toml"), me)
+                .expect("ok")
+                .is_none()
+        );
+        let why = |p: &Path, uid: u32| match load_owned(p, uid) {
+            Err(Refused { why, .. }) => why,
+            other => format!("not refused: {other:?}"),
+        };
+        assert!(why(&good, me + 1).contains("belongs to uid"));
+        let link = t.path().join("link.toml");
+        std::os::unix::fs::symlink(&good, &link).expect("link");
+        assert_eq!(why(&link, me), "it is a symbolic link");
+        let fifo = t.path().join("fifo.toml");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .is_ok_and(|s| s.success())
+        );
+        assert_eq!(why(&fifo, me), "it is not a regular file");
+        let big = t.path().join("big.toml");
+        std::fs::write(&big, format!("{EXAMPLE}# {}\n", "x".repeat(300 * 1024))).expect("w");
+        assert!(why(&big, me).starts_with("it is larger than"));
+        let bin = t.path().join("bin.toml");
+        std::fs::write(&bin, [0xff, 0xfe, b'\n']).expect("w");
+        assert_eq!(why(&bin, me), "it is not UTF-8 text");
+        let bad = t.path().join("bad.toml");
+        std::fs::write(&bad, "schema_version = 1\nroot:$6$SECRET:1:\n").expect("w");
+        let w = why(&bad, me);
+        assert_eq!(w, "line 2 is not valid system.toml");
+        let e = load_owned(&bad, me).expect_err("refused").to_string();
+        assert!(!e.contains("SECRET"), "{e}");
+        let typo = t.path().join("typo.toml");
+        std::fs::write(&typo, EXAMPLE.replace("\"chini\"", "\"chinni\"")).expect("w");
+        let w = why(&typo, me);
+        assert!(w.ends_with("not valid") && !w.contains("chinni"), "{w}");
+    }
+
+    #[test]
+    fn finds_a_users_uid() {
+        let p = "root:x:0:0::/root:/bin/bash\nsaman:x:1000:1000::/home/saman:/bin/bash\nbad:x\n";
+        assert_eq!(uid_of(p, "saman"), Some(1000));
+        assert_eq!(uid_of(p, "root"), Some(0));
+        assert_eq!(uid_of(p, "bad"), None);
+        assert_eq!(uid_of(p, "ghost"), None);
+    }
 
     #[test]
     fn under_sudo_the_invoking_users_config_is_named() {
