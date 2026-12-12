@@ -13,9 +13,15 @@
 #   console-night            paint /dev/fb0 (ExecStartPre of plymouth-quit.service)
 #   console-night --pixel    print the pixel's four bytes as hex (tests)
 #
-# Only a 32-bit framebuffer (XRGB8888, as Linux's DRM fbdev gives) is
-# painted; anything else, or no framebuffer, is left alone. It never fails
-# the boot: every error ends it with 0.
+# Only a DRM driver's own framebuffer (its fbdev emulation) is painted,
+# and only a 32-bit one (XRGB8888, as Linux's DRM fbdev gives); anything
+# else, or no framebuffer, is left alone. Without a DRM driver (efifb or
+# vesafb, no simpledrm, or plymouth.use-simpledrm=0) Plymouth draws
+# through its frame-buffer renderer into /dev/fb0 itself: that buffer is
+# the one on the screen, it holds the bird, and it is never the unpainted
+# one this is for; painting it would put the flat night over the bird
+# before the splash is retained (audit UI-15). It never fails the boot:
+# every error ends it with 0.
 # SIMURVAN_SYS and SIMURVAN_FB replace /sys and /dev/fb0 (tests).
 set -u
 SYS=${SIMURVAN_SYS:-/sys}
@@ -33,6 +39,11 @@ if [[ ${1:-} == --pixel ]]; then
 fi
 
 [[ -e $FB ]] || exit 0
+# A DRM framebuffer's device has a DRM card: how Plymouth itself tells
+# them apart (ply-device-manager.c, fb_device_has_drm_device). The DRM
+# fbdev's name, "<driver>drmfb", is cut to 15 characters (fb_fix_screeninfo
+# id) and is no test.
+compgen -G "$fb/device/drm/card[0-9]*" >/dev/null || exit 0
 bpp=$(cat "$fb/bits_per_pixel" 2>/dev/null) || exit 0
 size=$(cat "$fb/virtual_size" 2>/dev/null) || exit 0
 stride=$(cat "$fb/stride" 2>/dev/null) || exit 0
