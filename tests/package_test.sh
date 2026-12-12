@@ -109,6 +109,18 @@ S
     bp_fails() { ! bp_run "$@"; }
     check "SH-22: an account by that name already there is refused" bp_fails USERADD_FAIL=1
     check "SH-22: ... nothing built as it, and it is not removed" bash -c "[[ ! -s '$bpw/runuser.log' ]] && ! grep -q '^userdel' '$bpw/calls.log'"
+    # ADR 0068: makepkg ran make one job at a time. Arch's makepkg.conf
+    # leaves MAKEFLAGS commented out, so linux-t2's `make all` used one of
+    # the runner's 4 cores and Hardware kernels cancelled it at its
+    # 345-minute limit, still compiling. makepkg gets -j<cores> unless the
+    # caller set MAKEFLAGS, which it then gets as it was.
+    mf_build() { # mf_build WANT [VAR=value...]: built, and makepkg's environment set MAKEFLAGS=WANT
+        local want=$1
+        shift
+        (unset MAKEFLAGS; bp_run "$@") && grep -qxF "MAKEFLAGS=$want" "$bpw/runuser.log"
+    }
+    check "ADR 0068: makepkg runs make with a job per core" mf_build "-j$(nproc)"
+    check "ADR 0068: ... and a caller's MAKEFLAGS as it was" mf_build '-j3 -l2' MAKEFLAGS='-j3 -l2'
     check "SH-M5: a failed build ends non-zero" bash -c "! env PATH='$bpw/bin:$PATH' BPW='$bpw' MAKEPKG_FAIL=1 ${bp_wrap[*]} bash '$ROOT/packaging/build-packages.sh' '$bpw/out' --only simurvan-keyring"
     check "SH-M5: ... and removes the account it made too" bash -c "u=\$(sed -n 's/^useradd .* //p' '$bpw/calls.log' | tail -n1); [[ -n \$u ]] && grep -qx \"userdel \$u\" '$bpw/calls.log'"
 

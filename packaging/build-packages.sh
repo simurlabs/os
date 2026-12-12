@@ -139,6 +139,15 @@ fi
 mkdir -p -- "$work/sources"
 chown -R "$builder": "$work"
 env_bin=("${safe_git[@]}")
+# make runs one job at a time unless told otherwise, and Arch's
+# makepkg.conf leaves its MAKEFLAGS="-j2" commented out: every make under
+# makepkg (the hardware kernels' `make all`, greetd's man pages) used one
+# core. linux-t2's build on a 4-core runner was cancelled still compiling
+# at Hardware kernels' 345-minute limit (PR #211, ADR 0068). makepkg gets
+# a job per core unless the caller set MAKEFLAGS (kept as it is); a
+# makepkg.conf that sets MAKEFLAGS still wins, as makepkg reads it last.
+# Kbuild and the other makefiles build the same files in any order.
+env_bin+=(MAKEFLAGS="${MAKEFLAGS:--j$(nproc)}")
 if [[ -n $BIN ]]; then
     install -m755 -o "$builder" -- "$BIN" "$work/simurvan"
     env_bin+=(SIMURVAN_BIN="$work/simurvan")
