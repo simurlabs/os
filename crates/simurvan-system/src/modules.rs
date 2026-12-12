@@ -253,6 +253,43 @@ pub fn unstash<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
     Ok(back)
 }
 
+/// Give the root at `root` (a copy about to become `@`, at a path on this
+/// machine) a kept copy of this machine's modules of `version`, when it has
+/// none of its own: a kernel that may boot it before its own kernel is in
+/// `/boot` then finds its modules (ADR 0094). Returns whether it copied.
+/// Nothing when this machine has no such directory either.
+///
+/// # Errors
+///
+/// Fails when the copy or its marks cannot be written.
+pub fn keep_in<E: Exec>(m: &Machine<E>, version: &str, root: &Path) -> Result<bool, Error> {
+    let from = m.path(MODULES).join(version);
+    let to = root.join(MODULES.trim_start_matches('/')).join(version);
+    if version.is_empty() || version.starts_with('.') || version.contains('/') {
+        return Ok(false);
+    }
+    if to.exists() || !from.is_dir() {
+        return Ok(false);
+    }
+    let parent = to
+        .parent()
+        .ok_or_else(|| Error::Invalid(format!("{} has no parent", to.display())))?;
+    std::fs::create_dir_all(parent).map_err(io_err(parent))?;
+    crate::fail_point(&format!("modules.keep_in:{version}"))?;
+    cp(m, &from, &to, false)?;
+    let pkgbase = to.join("pkgbase");
+    if pkgbase.exists() {
+        let name = std::fs::read_to_string(&pkgbase).map_err(io_err(&pkgbase))?;
+        crate::write_atomic(&to.join(KEPT_PKGBASE), name.trim().as_bytes())?;
+        std::fs::remove_file(&pkgbase).map_err(io_err(&pkgbase))?;
+    }
+    crate::write_atomic(
+        &to.join(KEPT_MARK),
+        b"The modules of a kernel this root's packages do not have, kept by\nsimurvan rollback for the boot entry that can start it (ADR 0094).\n",
+    )?;
+    Ok(true)
+}
+
 /// Whether any kept directory exists (then [`stash_for`] has work).
 pub fn any_kept<E: Exec>(m: &Machine<E>) -> bool {
     version_dirs(&m.path(MODULES))

@@ -819,6 +819,22 @@ pub fn restore_config<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
 /// Fails when the config cannot be read or written; the config is then
 /// as it was.
 pub fn after_rollback<E: Exec>(m: &Machine<E>, restored: &std::path::Path) -> Result<bool, Error> {
+    after_rollback_from(m, &m.root, restored)
+}
+
+/// [`after_rollback`] when the root the rollback replaced is not the
+/// running one: `previous` is where it is now (`@.broken-…` at the btrfs
+/// top level), as when a rollback cut off is finished at the next boot,
+/// from the restored root (ADR 0094). The EFI partition is `m`'s.
+///
+/// # Errors
+///
+/// As [`after_rollback`].
+pub fn after_rollback_from<E: Exec>(
+    m: &Machine<E>,
+    previous: &std::path::Path,
+    restored: &std::path::Path,
+) -> Result<bool, Error> {
     if !limine::configured(m) {
         return Ok(false);
     }
@@ -826,14 +842,18 @@ pub fn after_rollback<E: Exec>(m: &Machine<E>, restored: &std::path::Path) -> Re
         root: restored.to_owned(),
         exec: &m.exec,
     };
-    let (was, will) = (display::read(m), display::read(&next_root));
+    let prev_root = Machine {
+        root: previous.to_owned(),
+        exec: &m.exec,
+    };
+    let (was, will) = (display::read(&prev_root), display::read(&next_root));
     let fallback = will
         .as_ref()
         .is_some_and(|r| r.want == display::Want::Fallback);
     let simurvans = |r: &Option<display::Record>| r.as_ref().is_some_and(|r| r.added);
     let drop_display = !fallback && (simurvans(&was) || simurvans(&will));
     let wanted_hw = hardware_params(&next_root);
-    let gone_hw: Vec<String> = hardware_params(m)
+    let gone_hw: Vec<String> = hardware_params(&prev_root)
         .into_iter()
         .filter(|p| !wanted_hw.contains(p))
         .collect();

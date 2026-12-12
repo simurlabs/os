@@ -26,9 +26,14 @@
 //!   `simurvan rollback` removes it from the restored root, so a restored
 //!   system never inherits a half-finished update that is not its own.
 //!
-//! A snapshot simurvan takes itself only ever holds the `started` state (the
-//! pre snapshot is taken before its number is written down), which recovery
-//! treats as "nothing was changed".
+//! A snapshot holds the journal as it was then, and simurvan's own are taken
+//! in the middle of an update: the post snapshot holds `applied`, the
+//! "(interrupted)" one recovery takes holds `undoing`. (ADR 0009 said they
+//! only ever hold `started`; that was wrong, audit SY-2.) So every write
+//! records the root it was made on ([`Entry::root`], the btrfs id of the
+//! subvolume at `/`), and recovery leaves alone a journal that another root
+//! wrote: a root restored from a snapshot, by `simurvan rollback` or by
+//! hand, is a new subvolume with a new id (ADR 0095).
 
 use crate::{Error, Exec, Machine};
 
@@ -124,6 +129,10 @@ pub struct Entry {
     /// Health problems the system already had before the update (their
     /// keys): the undo is judged against these, not against perfection.
     pub known: Vec<String>,
+    /// The root the journal was written on (the btrfs id of the subvolume
+    /// at `/`); [`write`] sets it. `None` in a journal from before this was
+    /// recorded, or where it cannot be read.
+    pub root: Option<u64>,
 }
 
 /// One item of a comma-separated list field. Keys are made from file
@@ -228,6 +237,9 @@ impl Entry {
         }
         kv("desktop", render_list(&self.desktop));
         kv("known", render_list(&self.known));
+        if let Some(r) = self.root {
+            kv("root", r.to_string());
+        }
         out
     }
 
@@ -282,6 +294,7 @@ impl Entry {
             phase,
             desktop: list(get("desktop")),
             known: list(get("known")),
+            root: get("root").and_then(|r| r.parse().ok()),
         })
     }
 }
@@ -308,7 +321,23 @@ pub fn read<E: Exec>(m: &Machine<E>) -> Result<Option<Entry>, Error> {
 /// Fails when the file cannot be written and synced.
 pub fn write<E: Exec>(m: &Machine<E>, entry: &Entry) -> Result<(), Error> {
     crate::fail_point(&format!("journal:{}", entry.phase.name()))?;
-    crate::write_atomic(&m.path(PATH), entry.render().as_bytes())
+    let here = Entry {
+        root: crate::layout::root_id(m),
+        ..entry.clone()
+    };
+    crate::write_atomic(&m.path(PATH), here.render().as_bytes())
+}
+
+/// The root `entry` was written on, when it is not the one running now:
+/// the journal came with a snapshot this root was restored from, and the
+/// update it tells of is that root's, not this one's. `None` when it is
+/// this root's, or when either side is not known (a journal from before
+/// the root was recorded is trusted, as before).
+pub fn written_on_another_root<E: Exec>(m: &Machine<E>, entry: &Entry) -> Option<u64> {
+    let (Some(was), Some(now)) = (entry.root, crate::layout::root_id(m)) else {
+        return None;
+    };
+    (was != now).then_some(was)
 }
 
 /// Whether snapper is told to ignore the journal.
@@ -367,6 +396,7 @@ mod tests {
                 phase,
                 desktop: vec!["Hyprland".into(), "qs".into()],
                 known: vec!["program:qs".into(), "entry:a.conf:x".into()],
+                root: None,
             };
             assert!(write(&m, &e).is_ok());
             let back = read(&m).ok().flatten();
@@ -400,6 +430,7 @@ mod tests {
                 "kernel:%2C.img".into(),
                 "boot:cr\r".into(),
             ],
+            root: Some(256),
         };
         assert_eq!(Entry::parse(&e.render()).ok(), Some(e));
     }

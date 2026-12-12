@@ -453,7 +453,10 @@ check "console-night's pixel is the night, XRGB8888 (blue, green, red, unused)" 
 check "Plymouth's quit paints it first, and never fails for it" grep -qx 'ExecStartPre=-/usr/share/simurvan/bin/console-night' "$QUIT_CONF"
 nwork=$(mktemp -d)
 fbsys=$nwork/sys/class/graphics/fb0
-mkdir -p -- "$fbsys"
+mkdir -p -- "$fbsys" "$nwork/gpu/drm/card0"
+# A DRM driver's framebuffer: its device has a DRM card (audit UI-15:
+# console-night paints no other; tests/boot_screen_test.sh has the rest).
+ln -s -- "$nwork/gpu" "$fbsys/device"
 paint() { # paint <bpp> <w,h> <stride>: run console-night on a stand-in framebuffer
     printf '%s\n' "$1" >"$fbsys/bits_per_pixel"
     printf '%s\n' "$2" >"$fbsys/virtual_size"

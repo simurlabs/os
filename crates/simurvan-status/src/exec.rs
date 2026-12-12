@@ -5,7 +5,9 @@
 
 use crate::Error;
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 /// Runs a program and returns its standard output.
@@ -37,9 +39,16 @@ impl Runner for System {
         stdin: Option<&[u8]>,
         timeout: Duration,
     ) -> Result<String, Error> {
+        let spawn_error = |source| Error::Spawn {
+            program: program.to_owned(),
+            source,
+        };
+        // A group of its own, so a timeout stops whatever the program
+        // started too (a process left holding its output open).
         let mut child = Command::new(program)
             .args(args)
             .env("LC_ALL", "C")
+            .process_group(0)
             .stdin(if stdin.is_some() {
                 Stdio::piped()
             } else {
@@ -48,17 +57,15 @@ impl Runner for System {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|source| Error::Spawn {
-                program: program.to_owned(),
-                source,
-            })?;
+            .map_err(spawn_error)?;
+        let deadline = Instant::now() + timeout;
 
         if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
-            pipe.write_all(bytes).map_err(|source| Error::Spawn {
-                program: program.to_owned(),
-                source,
-            })?;
             // Dropping the pipe closes it so the program sees end of input.
+            if let Err(source) = pipe.write_all(bytes) {
+                stop(&mut child);
+                return Err(spawn_error(source));
+            }
         }
 
         // Read the pipes on threads so a chatty program cannot block on a
@@ -66,31 +73,30 @@ impl Runner for System {
         let out = child.stdout.take().map(spawn_reader);
         let err = child.stderr.take().map(spawn_reader);
 
-        let deadline = Instant::now() + timeout;
+        let timed_out = || Error::Timeout {
+            program: program.to_owned(),
+            seconds: timeout.as_secs(),
+        };
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) if Instant::now() >= deadline => {
-                    // Best effort: the process may have exited in between.
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(Error::Timeout {
-                        program: program.to_owned(),
-                        seconds: timeout.as_secs(),
-                    });
+                    stop(&mut child);
+                    return Err(timed_out());
                 }
                 Ok(None) => std::thread::sleep(Duration::from_millis(20)),
                 Err(source) => {
-                    return Err(Error::Spawn {
-                        program: program.to_owned(),
-                        source,
-                    });
+                    stop(&mut child);
+                    return Err(spawn_error(source));
                 }
             }
         };
 
-        let stdout = out.map(join_reader).unwrap_or_default();
-        let stderr = err.map(join_reader).unwrap_or_default();
+        // The program has ended, but something it started can still hold
+        // its output open: read until the deadline, then stop the group.
+        let Some([stdout, stderr]) = collect(&[out, err], deadline, &child) else {
+            return Err(timed_out());
+        };
         if status.success() {
             Ok(stdout)
         } else {
@@ -103,16 +109,196 @@ impl Runner for System {
     }
 }
 
-fn spawn_reader<R: Read + Send + 'static>(mut r: R) -> std::thread::JoinHandle<String> {
+/// How long the output may take to end once its writers were stopped.
+const GRACE: Duration = Duration::from_secs(1);
+
+/// Stops the program and everything in its group, and reaps it. Best
+/// effort: it may have ended in between.
+fn stop(child: &mut Child) {
+    kill_group(child);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// `SIGKILL` to the program's process group (its id: `process_group(0)`).
+/// The id stays the group's while any process is left in it, even once the
+/// program itself is reaped; it is sent only while the program runs or its
+/// output is still held open by something it started.
+fn kill_group(child: &Child) {
+    let _ = rustix::process::kill_process_group(
+        rustix::process::Pid::from_child(child),
+        rustix::process::Signal::KILL,
+    );
+}
+
+/// What the readers read, waiting for them until `deadline`. Past it, the
+/// program's group is stopped, which ends its output, and the readers get
+/// a moment more. `None` when the output still did not end (a process that
+/// left the group holds it open).
+fn collect(
+    readers: &[Option<Receiver<String>>; 2],
+    deadline: Instant,
+    child: &Child,
+) -> Option<[String; 2]> {
+    let wait = |r: &Option<Receiver<String>>, d: Duration| match r {
+        Some(r) => r.recv_timeout(d).ok(),
+        None => Some(String::new()),
+    };
+    let mut got = readers
+        .each_ref()
+        .map(|r| wait(r, deadline.saturating_duration_since(Instant::now())));
+    if got.iter().any(Option::is_none) {
+        kill_group(child);
+        for (g, r) in got.iter_mut().zip(readers) {
+            if g.is_none() {
+                *g = wait(r, GRACE);
+            }
+        }
+    }
+    let [Some(out), Some(err)] = got else {
+        return None;
+    };
+    Some([out, err])
+}
+
+/// Reads `r` to its end on a thread; the text arrives on the channel.
+fn spawn_reader<R: Read + Send + 'static>(mut r: R) -> Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = r.read_to_end(&mut buf);
-        String::from_utf8_lossy(&buf).into_owned()
-    })
+        let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
+    });
+    rx
 }
 
-fn join_reader(h: std::thread::JoinHandle<String>) -> String {
-    h.join().unwrap_or_default()
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
+    use super::{Runner, System};
+    use crate::Error;
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    /// Runs `sh -c script` through [`System`] on a thread and gives up after
+    /// `limit`, so a call that never returns fails the test instead of
+    /// hanging it.
+    fn run_sh(script: &str, timeout: Duration, limit: Duration) -> Option<Result<String, Error>> {
+        let script = script.to_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(System.run("sh", &["-c", &script], None, timeout));
+        });
+        rx.recv_timeout(limit).ok()
+    }
+
+    /// `pid` from the file a script wrote it to.
+    fn pid_in(file: &Path) -> u32 {
+        std::fs::read_to_string(file)
+            .expect("pid file")
+            .trim()
+            .parse()
+            .expect("pid")
+    }
+
+    /// The process `pid` still runs (a zombie has ended).
+    fn alive(pid: u32) -> bool {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+            stat.rsplit_once(") ")
+                .is_some_and(|(_, rest)| !rest.starts_with('Z'))
+        })
+    }
+
+    /// The pids of this process's children called `comm`, ended or not.
+    fn children_named(comm: &str) -> Vec<u32> {
+        let me = std::process::id().to_string();
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir("/proc")
+            .expect("/proc")
+            .filter_map(Result::ok)
+        {
+            let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+                continue;
+            };
+            let Some((head, rest)) = stat.rsplit_once(") ") else {
+                continue;
+            };
+            let Some((pid, name)) = head.split_once(" (") else {
+                continue;
+            };
+            let parent = rest.split_whitespace().nth(1);
+            if name == comm && parent == Some(me.as_str()) {
+                out.extend(pid.parse::<u32>().ok());
+            }
+        }
+        out
+    }
+
+    /// A helper that leaves a process behind holding its output (a daemon
+    /// it started, `sleep &`) used to hold the call until that process
+    /// ended: the output was read to its end with no deadline. Audit RC-12.
+    #[test]
+    fn a_process_left_holding_the_output_does_not_hold_the_call() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let pid_file = t.path().join("pid");
+        let script = format!("sleep 60 & echo $! >'{}'; echo hi", pid_file.display());
+        let started = Instant::now();
+        let got = run_sh(&script, Duration::from_secs(1), Duration::from_secs(15));
+        assert!(
+            got.is_some(),
+            "RC-12: the call was still waiting after 15 s for a process holding its output"
+        );
+        assert!(started.elapsed() < Duration::from_secs(15));
+        assert_eq!(got.and_then(Result::ok).as_deref(), Some("hi\n"));
+        assert!(
+            !alive(pid_in(&pid_file)),
+            "RC-12: the process left behind was stopped"
+        );
+    }
+
+    /// A timeout stopped the helper but not what it had started, which
+    /// kept running (and kept its output open). Audit RC-12.
+    #[test]
+    fn a_timeout_stops_everything_the_helper_started() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let pid_file = t.path().join("pid");
+        let script = format!("sleep 60 & echo $! >'{}'; wait", pid_file.display());
+        let got = run_sh(&script, Duration::from_secs(1), Duration::from_secs(15));
+        assert!(matches!(got, Some(Err(Error::Timeout { .. }))), "{got:?}");
+        let pid = pid_in(&pid_file);
+        // SIGKILL is delivered at once, the end is seen a moment later.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while alive(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !alive(pid),
+            "RC-12: a timeout stopped the helper's own children too"
+        );
+    }
+
+    /// A helper that ends without reading its input made writing the input
+    /// fail, and the call returned without waiting for the helper, which
+    /// stayed a zombie. Audit RC-12.
+    #[test]
+    fn a_helper_that_does_not_read_its_input_is_waited_for() {
+        let t = tempfile::tempdir().expect("temp dir");
+        // A name of its own, to find exactly this child in /proc.
+        let program = t.path().join("rc12-noread");
+        std::os::unix::fs::symlink("/bin/true", &program).expect("symlink");
+        let program = program.to_string_lossy().into_owned();
+        let input = vec![b'x'; 1 << 20];
+        let got = System.run(&program, &[], Some(&input), Duration::from_secs(10));
+        assert!(got.is_err(), "{got:?}");
+        assert_eq!(
+            children_named("rc12-noread"),
+            Vec::<u32>::new(),
+            "RC-12: the helper was left unreaped"
+        );
+    }
 }
 
 #[cfg(test)]
