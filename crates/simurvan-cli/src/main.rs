@@ -1153,13 +1153,38 @@ fn config_init(path: &Path, force: bool) -> ExitCode {
 /// The file a path finally names, following symlinks one link at a time
 /// (a dangling one too, so its target is created). A dotfile manager's
 /// link (stow, chezmoi) must stay a link: the new text goes to its target.
+///
+/// A link is followed only where [`may_follow`] allows it (ADR 0148): one
+/// someone else planted in a directory others can write (`/tmp`, a shared
+/// `--output` directory) is refused, so a write as root never lands in the
+/// file it points at (audit RC-4).
 fn follow_symlinks(path: &Path) -> std::io::Result<PathBuf> {
+    follow_symlinks_as(path, effective_uid())
+}
+
+/// [`follow_symlinks`] for a process whose effective uid is `euid`.
+fn follow_symlinks_as(path: &Path, euid: Option<u32>) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::MetadataExt as _;
     // The kernel's own limit (MAXSYMLINKS).
     const MAX_LINKS: usize = 40;
     let mut p = path.to_path_buf();
     for _ in 0..MAX_LINKS {
         match std::fs::symlink_metadata(&p) {
             Ok(m) if m.file_type().is_symlink() => {
+                let dir = p
+                    .parent()
+                    .filter(|d| !d.as_os_str().is_empty())
+                    .unwrap_or(Path::new("."));
+                let d = std::fs::metadata(dir)?;
+                if !may_follow(m.uid(), d.mode(), d.uid(), euid) {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        format!(
+                            "{} is a symbolic link another account made in a directory others can write; not following it (ADR 0148)",
+                            p.display()
+                        ),
+                    ));
+                }
                 let target = std::fs::read_link(&p)?;
                 p = match p.parent() {
                     Some(dir) if target.is_relative() => dir.join(target),
@@ -1175,6 +1200,32 @@ fn follow_symlinks(path: &Path) -> std::io::Result<PathBuf> {
         "{}: more than {MAX_LINKS} symbolic links",
         path.display()
     )))
+}
+
+/// Whether a link owned by `link_uid`, in a directory of mode `dir_mode`
+/// owned by `dir_uid`, may be followed by a process whose effective uid is
+/// `euid` (ADR 0148). The kernel's `fs.protected_symlinks` rule, applied to every
+/// directory others can write, sticky or not: there a link is followed
+/// only when it belongs to the directory's owner or to the follower. In a
+/// directory only its owner can write, every link is followed. `euid`
+/// `None` (not known) leaves only the owner's links.
+fn may_follow(link_uid: u32, dir_mode: u32, dir_uid: u32, euid: Option<u32>) -> bool {
+    let shared = dir_mode & 0o022 != 0;
+    !shared || link_uid == dir_uid || Some(link_uid) == euid
+}
+
+/// This process's effective uid, from the `Uid:` line of
+/// `/proc/self/status` (proc(5): real, effective, saved, filesystem);
+/// `None` when it cannot be read.
+fn effective_uid() -> Option<u32> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix("Uid:"))?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
 }
 
 /// Write `bytes` to `path` so that a crash at any point leaves either the old
@@ -1343,9 +1394,10 @@ mod write_atomic_tests {
         let victim = d.path().join("victim");
         std::fs::write(&victim, "secret\n").unwrap();
         let out = d.path().join("out.conf");
+        // The name `create_temp` tries first (`.<name>.tmp-<pid>-0`).
         let planted = d
             .path()
-            .join(format!(".out.conf.tmp-{}", std::process::id()));
+            .join(format!(".out.conf.tmp-{}-0", std::process::id()));
         std::os::unix::fs::symlink(&victim, &planted).unwrap();
 
         let _ = write_atomic(&out, b"new\n", false);
@@ -1419,6 +1471,67 @@ mod write_atomic_tests {
         let b = write_atomic(&f, b"new\n", true).unwrap().unwrap();
         let mode = std::fs::metadata(&b).unwrap().permissions().mode() & 0o7777;
         assert_eq!(mode, 0o600, "mode {mode:o}");
+    }
+
+    #[test]
+    fn the_protected_symlinks_rule() {
+        use super::may_follow;
+        // A directory only its owner (1000) can write: every link.
+        assert!(may_follow(2000, 0o40755, 1000, Some(0)));
+        // `/tmp` (root's, 1777): another account's link is refused for
+        // root, its owner's link and root's own are followed.
+        assert!(!may_follow(1000, 0o41777, 0, Some(0)));
+        assert!(may_follow(1000, 0o41777, 0, Some(1000)));
+        assert!(may_follow(0, 0o41777, 0, Some(1000)));
+        // Group-writable, not sticky: the same rule.
+        assert!(!may_follow(1001, 0o40775, 1000, Some(0)));
+        assert!(may_follow(1000, 0o40775, 1000, Some(0)));
+        // The follower not known: only the directory owner's links.
+        assert!(!may_follow(1001, 0o40777, 1000, None));
+        assert!(may_follow(1000, 0o40777, 1000, None));
+    }
+
+    #[test]
+    fn a_link_another_account_planted_in_tmp_is_not_followed() {
+        // Root writes `--output /tmp/x.conf`, where someone left
+        // `/tmp/x.conf -> /etc/shadow` (audit RC-4, ADR 0148). Seen from
+        // a follower that is neither the link's owner nor /tmp's.
+        use std::os::unix::fs::MetadataExt as _;
+        let tmp = std::path::Path::new("/tmp");
+        let t = std::fs::metadata(tmp).unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let victim = d.path().join("victim");
+        std::fs::write(&victim, "secret\n").unwrap();
+        // A fresh name in /tmp itself (the directory under test), taken
+        // from the temp dir's own unique name.
+        let link = tmp.join(format!(
+            "simurvan-rc4-{}",
+            d.path().file_name().unwrap().to_string_lossy()
+        ));
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        let me = std::fs::symlink_metadata(&link).unwrap().uid();
+        if t.mode() & 0o022 == 0 || t.uid() == me {
+            // This /tmp is not shared, or is our own: no other owner.
+            std::fs::remove_file(&link).unwrap();
+            return;
+        }
+        let stranger = me.max(t.uid()) + 1;
+
+        let refused = super::follow_symlinks_as(&link, Some(stranger));
+        let followed = super::follow_symlinks_as(&link, Some(me));
+        std::fs::remove_file(&link).unwrap();
+
+        assert_eq!(
+            refused.map_err(|e| e.kind()),
+            Err(std::io::ErrorKind::PermissionDenied),
+            "followed another account's link in /tmp"
+        );
+        assert_eq!(
+            followed.unwrap(),
+            victim,
+            "its owner's own link is followed"
+        );
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "secret\n");
     }
 
     #[test]
