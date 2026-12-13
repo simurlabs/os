@@ -185,7 +185,7 @@ jobs:
       # The release build (iso.yml) downloads everything fresh.
       - name: Restore the package cache
         id: pkgcache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/pacman/pkg
           key: iso-pkgs-v1-${{ hashFiles('packaging/snapshot.conf') }}
@@ -196,7 +196,7 @@ jobs:
       # sources changed (cargo compares them with what built the cache).
       - name: Restore the cargo cache
         id: cargocache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -208,21 +208,21 @@ jobs:
       # for the same PKGBUILD on the same snapshot only (ADR 0015).
       - name: Restore the Quickshell cache
         id: qscache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/simurvan-quickshell
           key: iso-quickshell-v1-${{ hashFiles('packaging/quickshell/**', 'packaging/snapshot.conf') }}
       # The same for Simurvan's Hyprland (ADR 0038).
       - name: Restore the Hyprland cache
         id: hyprcache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/simurvan-hyprland
           key: iso-hyprland-v1-${{ hashFiles('packaging/hyprland/**', 'packaging/snapshot.conf') }}
       # And for Simurvan's Plymouth and greetd (ADR 0049), in one directory.
       - name: Restore the Plymouth and greetd cache
         id: handoffcache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/simurvan-handoff
           key: iso-handoff-v1-${{ hashFiles('packaging/plymouth/**', 'packaging/greetd/**', 'packaging/snapshot.conf') }}
@@ -395,7 +395,7 @@ jobs:
       # checks the signatures with Arch's keyring as before.
       - name: Restore the kernel cache
         id: kernelcache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/simurvan-kernels
           key: iso-kernels-v1-${{ hashFiles('packaging/snapshot.conf', 'tests/e2e/fetch-kernels.sh') }}
