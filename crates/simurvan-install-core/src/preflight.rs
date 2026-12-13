@@ -18,6 +18,23 @@ pub const MIN_MEMORY: u64 = 2 << 30;
 /// VM), so the check allows for 1/8 of it.
 pub const MIN_MEMTOTAL: u64 = MIN_MEMORY - MIN_MEMORY / 8;
 
+/// The machine's memory as the kernel reports it (`MemTotal`), in bytes;
+/// `None` when `/proc/meminfo` cannot be read or does not say.
+pub fn mem_total<E: Exec>(m: &Machine<E>) -> Option<u64> {
+    std::fs::read_to_string(m.path("/proc/meminfo"))
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find_map(|l| l.strip_prefix("MemTotal:"))
+                .and_then(|v| {
+                    v.split_whitespace()
+                        .next()
+                        .and_then(|k| k.parse::<u64>().ok())
+                })
+                .map(|k| k * 1024)
+        })
+}
+
 /// The checks that need no network: root, the live ISO, UEFI, `x86_64`,
 /// memory. The network is checked by the ISO's netcheck, which the
 /// interface runs and shows separately.
@@ -61,18 +78,7 @@ pub fn checks<E: Exec>(m: &Machine<E>) -> Vec<Check> {
         ok: m.arch == simurvan_system::Arch::X86_64,
         detail: format!("this machine is {}", m.arch.name()),
     });
-    let mem = std::fs::read_to_string(m.path("/proc/meminfo"))
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find_map(|l| l.strip_prefix("MemTotal:"))
-                .and_then(|v| {
-                    v.split_whitespace()
-                        .next()
-                        .and_then(|k| k.parse::<u64>().ok())
-                })
-                .map(|k| k * 1024)
-        });
+    let mem = mem_total(m);
     // TLS to the download servers fails on a wrong clock, and file times
     // in the new system come from it.
     let sync = m

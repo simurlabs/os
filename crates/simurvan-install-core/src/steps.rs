@@ -2233,69 +2233,67 @@ fn install_steps<E: Exec>(
             message: e,
         })?;
         let k = key.to_string_lossy().into_owned();
-        let r = run(
-            m,
-            STEPS[3],
-            "cryptsetup",
-            &[
-                "luksFormat",
-                "--type",
-                "luks2",
-                "--batch-mode",
-                "--pbkdf",
-                "argon2id",
-                "--label",
-                ROOT_NAME,
-                "--key-file",
-                &k,
-                &root,
-            ],
-        )
-        .and_then(|_| {
-            // A second key slot for the recovery key. It has ~159 bits of
-            // its own, so a quick PBKDF2 is enough and opening with it
-            // does not wait seconds.
-            let rk = new_recovery_key().map_err(|e| Error::Step {
-                step: STEPS[3],
-                message: format!("no recovery key: {e}"),
-            })?;
-            let shown = m.path(RECOVERY_KEY);
-            write_secret(&shown, &rk).map_err(|e| Error::Step {
-                step: STEPS[3],
-                message: e,
-            })?;
-            run(
-                m,
-                STEPS[3],
-                "cryptsetup",
-                &[
-                    "luksAddKey",
-                    "--batch-mode",
-                    "--pbkdf",
-                    "pbkdf2",
-                    "--iter-time",
-                    "200",
-                    "--key-file",
-                    &k,
-                    &root,
-                    &shown.to_string_lossy(),
-                ],
-            )
-        })
-        .and_then(|_| {
-            // ADR 0032: the tuning is stored in the LUKS2 header
-            // (--persistent), so every later open (boot, rescue) uses it.
-            let mut args = vec!["open", "--key-file", &k];
-            let tuning = luks_tuning(m, disk);
-            if !tuning.is_empty() {
-                args.push("--persistent");
-                args.extend(tuning);
-            }
-            args.extend([root.as_str(), MAPPER]);
-            run(m, STEPS[3], "cryptsetup", &args)
-        });
+        let asked = luks_memory_kib(m);
+        let memory = asked.map(|kib| kib.to_string());
+        let mut format = vec![
+            "luksFormat",
+            "--type",
+            "luks2",
+            "--batch-mode",
+            "--pbkdf",
+            "argon2id",
+        ];
+        if let Some(kib) = &memory {
+            format.extend(["--pbkdf-memory", kib.as_str()]);
+        }
+        format.extend(["--label", ROOT_NAME, "--key-file", &k, &root]);
+        let r = run(m, STEPS[3], "cryptsetup", &format)
+            .and_then(|_| {
+                // A second key slot for the recovery key. It has ~159 bits of
+                // its own, so a quick PBKDF2 is enough and opening with it
+                // does not wait seconds.
+                let rk = new_recovery_key().map_err(|e| Error::Step {
+                    step: STEPS[3],
+                    message: format!("no recovery key: {e}"),
+                })?;
+                let shown = m.path(RECOVERY_KEY);
+                write_secret(&shown, &rk).map_err(|e| Error::Step {
+                    step: STEPS[3],
+                    message: e,
+                })?;
+                run(
+                    m,
+                    STEPS[3],
+                    "cryptsetup",
+                    &[
+                        "luksAddKey",
+                        "--batch-mode",
+                        "--pbkdf",
+                        "pbkdf2",
+                        "--iter-time",
+                        "200",
+                        "--key-file",
+                        &k,
+                        &root,
+                        &shown.to_string_lossy(),
+                    ],
+                )
+            })
+            .and_then(|_| {
+                // ADR 0032: the tuning is stored in the LUKS2 header
+                // (--persistent), so every later open (boot, rescue) uses it.
+                let mut args = vec!["open", "--key-file", &k];
+                let tuning = luks_tuning(m, disk);
+                if !tuning.is_empty() {
+                    args.push("--persistent");
+                    args.extend(tuning);
+                }
+                args.extend([root.as_str(), MAPPER]);
+                run(m, STEPS[3], "cryptsetup", &args)
+            });
         let _ = std::fs::remove_file(&key);
         r?;
+        progress(Event::Note(luks_cost_note(m, &root, asked)));
         format!("/dev/mapper/{MAPPER}")
     } else {
         root.clone()
@@ -3526,6 +3524,69 @@ fn keyboard_in_images<E: Exec>(
         }
     }
     Ok(())
+}
+
+/// The most memory one opening of the passphrase's key slot may take,
+/// in KiB: cryptsetup's own LUKS2 default, 1 GiB.
+pub const LUKS_MEMORY_MAX_KIB: u64 = 1 << 20;
+
+/// The memory cost asked of the passphrase's argon2id key slot, in KiB:
+/// [`LUKS_MEMORY_MAX_KIB`], or half of this machine's memory when that is
+/// less (the most cryptsetup itself would take). Asked for, not left to
+/// cryptsetup's benchmark, which sizes it by the memory free while it runs:
+/// on the live system, with the medium copied to RAM and the page cache
+/// full, that is far less than the installed system will have at every
+/// later boot (audit IC-17). `None` when the memory cannot be read:
+/// cryptsetup then decides alone.
+fn luks_memory_kib<E: Exec>(m: &Machine<E>) -> Option<u64> {
+    crate::preflight::mem_total(m).map(|b| (b / 1024 / 2).min(LUKS_MEMORY_MAX_KIB))
+}
+
+/// What the passphrase's key slot costs to open, as `luksDump` of `part`
+/// reads after the format, for the install log: cryptsetup still lowers
+/// the asked memory (`asked`, KiB) to its benchmark's time or, on a
+/// machine under 4 GiB without swap, to half of the memory then free
+/// (libcryptsetup `pbkdf_adjusted_phys_memory_kb`), and a weak slot is
+/// then on record.
+fn luks_cost_note<E: Exec>(m: &Machine<E>, part: &str, asked: Option<u64>) -> String {
+    let asked_mib = asked.map_or_else(
+        || "none asked: the memory could not be read".to_owned(),
+        |k| format!("{} MiB asked", k / 1024),
+    );
+    let kdf = m
+        .exec
+        .output("cryptsetup", &["luksDump", "--dump-json-metadata", part])
+        .ok()
+        .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
+        .and_then(|v| {
+            v.get("keyslots")?
+                .as_object()?
+                .values()
+                .filter_map(|s| s.get("kdf"))
+                .find(|k| k.get("type").and_then(|t| t.as_str()) == Some("argon2id"))
+                .cloned()
+        });
+    let num = |k: &serde_json::Value, f: &str| k.get(f).and_then(serde_json::Value::as_u64);
+    match kdf
+        .as_ref()
+        .and_then(|k| Some((num(k, "memory")?, num(k, "time")?, num(k, "cpus")?)))
+    {
+        Some((memory, time, cpus)) => {
+            let lower = asked.is_some_and(|a| memory < a);
+            format!(
+                "encryption: the passphrase's key slot takes {} MiB, {time} passes and {cpus} threads to open (argon2id; {asked_mib}){}",
+                memory / 1024,
+                if lower {
+                    "; cryptsetup took less, for its time limit or the free memory"
+                } else {
+                    ""
+                }
+            )
+        }
+        None => format!(
+            "encryption: the passphrase's key slot's cost could not be read back (argon2id; {asked_mib})"
+        ),
+    }
 }
 
 /// How the encrypted root opens on `disk` (ADR 0032): discards pass
@@ -7120,6 +7181,69 @@ mod install_tests {
                 .ok("blkid -s UUID -o value /dev/nvme0n1p6", "luks-uuid\n")
                 .lenient();
         Some((c, exec))
+    }
+
+    /// The free-space encrypted install on a machine with `mem_kib` of
+    /// memory whose `luksDump` answers `dump`: its commands and notes.
+    fn encrypted_install_on(mem_kib: u64, dump: &'static str) -> (Vec<String>, Vec<String>) {
+        let t = tempfile::tempdir().expect("temp dir");
+        let (c, exec) = free_space_install(t.path()).expect("fixture plan");
+        assert!(std::fs::create_dir_all(t.path().join("proc")).is_ok());
+        assert!(
+            std::fs::write(
+                t.path().join("proc/meminfo"),
+                format!("MemTotal:       {mem_kib} kB\nMemFree:          65536 kB\n"),
+            )
+            .is_ok()
+        );
+        let exec = exec.respond("cryptsetup luksDump", move |_| dump.to_owned());
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::firmware::keeps(t.path(), exec, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let mut notes = Vec::new();
+        let r = install(&m, &Env::default(), &c, &mut |e| {
+            if let Event::Note(n) = e {
+                notes.push(n);
+            }
+        });
+        assert!(r.is_ok(), "{r:?}");
+        (m.exec.seen(), notes)
+    }
+
+    const DUMP_1G: &str = r#"{"keyslots":{"0":{"type":"luks2","kdf":{"type":"argon2id","time":4,"memory":1048576,"cpus":4}},"1":{"type":"luks2","kdf":{"type":"pbkdf2","hash":"sha256","iterations":1000}}}}"#;
+    const DUMP_LOW: &str = r#"{"keyslots":{"0":{"type":"luks2","kdf":{"type":"argon2id","time":4,"memory":131072,"cpus":2}}}}"#;
+
+    #[test]
+    fn the_passphrase_slot_asks_one_gib_of_memory_whatever_is_free_during_the_install() {
+        let (seen, notes) = encrypted_install_on(16_318_352, DUMP_1G);
+        assert!(
+            seen.iter().any(|c| c.starts_with(
+                "cryptsetup luksFormat --type luks2 --batch-mode --pbkdf argon2id --pbkdf-memory 1048576 --label Simurvan --key-file "
+            )),
+            "{seen:?}"
+        );
+        assert!(
+            notes.iter().any(|n| n
+                == "encryption: the passphrase's key slot takes 1024 MiB, 4 passes and 4 threads to open (argon2id; 1024 MiB asked)"),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn a_small_machine_asks_half_its_memory_and_a_lowered_cost_is_logged() {
+        let (seen, notes) = encrypted_install_on(2_000_000, DUMP_LOW);
+        assert!(
+            seen.iter()
+                .any(|c| c.contains("--pbkdf argon2id --pbkdf-memory 1000000 --label")),
+            "{seen:?}"
+        );
+        assert!(
+            notes.iter().any(|n| n
+                == "encryption: the passphrase's key slot takes 128 MiB, 4 passes and 2 threads to open (argon2id; 976 MiB asked); cryptsetup took less, for its time limit or the free memory"),
+            "{notes:?}"
+        );
     }
 
     #[test]
