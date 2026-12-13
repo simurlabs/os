@@ -1945,6 +1945,49 @@ mod tests {
         s.at((w - s.width()) / 2, h / 2 - s.height() / 2)
     }
 
+    /// What a frame may take to draw in a test build (ADR 0084 decision 7).
+    const FRAME_BUDGET: std::time::Duration = std::time::Duration::from_millis(60);
+
+    /// Runs of a frame timed, at most, before its fastest is taken.
+    const TIMED_RUNS: usize = 5;
+
+    /// How long this thread has waited, ready, for a CPU the other tests
+    /// or programs held (the second field of `schedstat`, in nanoseconds).
+    /// Zero where the kernel does not say: then a run is its wall time.
+    fn waited_for_a_cpu() -> std::time::Duration {
+        std::fs::read_to_string("/proc/thread-self/schedstat")
+            .ok()
+            .and_then(|s| s.split_whitespace().nth(1)?.parse().ok())
+            .map_or(std::time::Duration::ZERO, std::time::Duration::from_nanos)
+    }
+
+    /// What `draw` takes at its fastest, and what it drew. A frame is pure
+    /// (ADR 0084 decision 7): every run does the same work, so what one
+    /// run takes beyond another is the machine's, never the frame's. Each
+    /// run is its wall time less the time its thread waited for a CPU
+    /// (tests run side by side), and the fastest of a few is taken (what
+    /// else preempts a run, the host of a shared runner too, only ever
+    /// adds to it). A frame slow in itself, its work or anything it waits
+    /// on, is slow in every run. It stops at the first run within
+    /// [`FRAME_BUDGET`].
+    fn frame_time<T>(mut draw: impl FnMut() -> T) -> (std::time::Duration, T) {
+        let mut fastest = std::time::Duration::MAX;
+        let mut drawn = None;
+        for _ in 0..TIMED_RUNS {
+            let waited = waited_for_a_cpu();
+            let began = std::time::Instant::now();
+            let frame = std::hint::black_box(draw());
+            let took = began.elapsed();
+            let waited = waited_for_a_cpu().saturating_sub(waited);
+            fastest = fastest.min(took.saturating_sub(waited));
+            drawn = Some(frame);
+            if fastest < FRAME_BUDGET {
+                break;
+            }
+        }
+        (fastest, drawn.expect("a frame is drawn at least once"))
+    }
+
     #[test]
     fn the_mask_is_thirty_birds_from_the_heart_out() {
         let m = mask();
@@ -2359,13 +2402,14 @@ mod tests {
             let size = (usize::from(w) * 2, usize::from(h) * 2);
             let (x0, y0, x1, y1) = flap_room(home, size);
             for n in 0..=FLAP_FRAMES {
-                let began = std::time::Instant::now();
-                let c = flap_canvas(w, h, n, n);
-                let _ = cells_of(&c, w, h, true);
-                let took = began.elapsed();
+                let (took, c) = frame_time(|| {
+                    let c = flap_canvas(w, h, n, n);
+                    let _ = cells_of(&c, w, h, true);
+                    c
+                });
                 assert!(
-                    took < std::time::Duration::from_millis(60),
-                    "{w}x{h} frame {n}: {took:?}"
+                    took < FRAME_BUDGET,
+                    "{w}x{h} frame {n}: {took:?} at its fastest"
                 );
                 let (cw, ch) = c.size();
                 for y in 0..ch {
@@ -2471,9 +2515,8 @@ mod tests {
         assert_eq!(end, shot(&frame(LAND_FRAMES + 40)), "still once landed");
         assert!(landing_pose(LAND_FRAMES as f32).wing < 0.2, "wings folded");
         for n in 0..=LAND_FRAMES {
-            let began = std::time::Instant::now();
-            let _ = frame(n);
-            assert!(began.elapsed() < std::time::Duration::from_millis(60));
+            let (took, _) = frame_time(|| frame(n));
+            assert!(took < FRAME_BUDGET, "frame {n}: {took:?} at its fastest");
         }
     }
 }
