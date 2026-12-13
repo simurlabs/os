@@ -291,9 +291,14 @@ mod tests {
     fn a_captured_program_gets_its_own_group_only_while_ctrl_c_is_held() {
         let own = pgrp(&std::fs::read_to_string("/proc/self/stat").unwrap_or_default());
         assert!(own.is_some(), "this process's group");
+        // The child reads its own entry through /proc/self: `$$` is its pid
+        // in its own PID namespace, which is not /proc's when the tests run
+        // under arch-chroot (`unshare --fork --pid` after mounting /proc,
+        // the aarch64 package build), so /proc/$$ named another process or
+        // none. `cat` is in the group the child was started in.
         let child = || {
             System
-                .output("sh", &["-c", "cat /proc/$$/stat"])
+                .output("sh", &["-c", "cat /proc/self/stat"])
                 .ok()
                 .and_then(|s| pgrp(&s))
         };
