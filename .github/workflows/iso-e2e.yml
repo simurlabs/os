@@ -262,13 +262,13 @@ jobs:
         run: bash packaging/prune-pkg-cache.sh /var/cache/pacman/pkg
       - name: Save the package cache
         if: steps.pkgcache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/pacman/pkg
           key: ${{ steps.pkgcache.outputs.cache-primary-key }}
       - name: Save the cargo cache
         if: steps.cargocache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -283,7 +283,7 @@ jobs:
         run: echo "any=$(compgen -G '/var/cache/simurvan-quickshell/quickshell-*.pkg.tar.zst' >/dev/null && echo yes || echo no)" >>"$GITHUB_OUTPUT"
       - name: Save the Quickshell cache
         if: steps.qscache.outputs.cache-hit != 'true' && steps.qsbuilt.outputs.any == 'yes'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/simurvan-quickshell
           key: ${{ steps.qscache.outputs.cache-primary-key }}
@@ -294,7 +294,7 @@ jobs:
         run: echo "any=$(compgen -G '/var/cache/simurvan-hyprland/hyprland-*.pkg.tar.zst' >/dev/null && echo yes || echo no)" >>"$GITHUB_OUTPUT"
       - name: Save the Hyprland cache
         if: steps.hyprcache.outputs.cache-hit != 'true' && steps.hyprbuilt.outputs.any == 'yes'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/simurvan-hyprland
           key: ${{ steps.hyprcache.outputs.cache-primary-key }}
@@ -307,7 +307,7 @@ jobs:
           echo "any=$any" >>"$GITHUB_OUTPUT"
       - name: Save the Plymouth and greetd cache
         if: steps.handoffcache.outputs.cache-hit != 'true' && steps.handoffbuilt.outputs.any == 'yes'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/simurvan-handoff
           key: ${{ steps.handoffcache.outputs.cache-primary-key }}
@@ -405,7 +405,7 @@ jobs:
       # this on any mismatch.
       - name: Save the kernel cache
         if: steps.kernelcache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/simurvan-kernels
           key: ${{ steps.kernelcache.outputs.cache-primary-key }}
