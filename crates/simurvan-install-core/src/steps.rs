@@ -1908,8 +1908,8 @@ pub fn install<E: Exec>(
     // checks the order and writes it for the person, the new system and a
     // test VM's virtio-serial port.
     let mut journal = Journal::live(&m.root);
-    // ADR 0025: nothing is written to a disk from a medium that has not
-    // proved itself (checked here too, whatever the interface did).
+    // ADR 0025: nothing is written to a disk from a medium whose check
+    // has not passed (checked here too, whatever the interface did).
     let medium = crate::medium::current(m);
     if !medium.allows_install() {
         journal.record(&Record::Refused(medium.summary()));
@@ -5085,7 +5085,7 @@ mod install_tests {
         let exec = script()
             .ok(
                 "gpgv",
-                "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
+                "[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
             )
             // The root archive: tar lists its files once the copy beside it
             // is done, as a long unpack does while it runs.
@@ -5212,7 +5212,7 @@ mod install_tests {
         let c = confirmed().expect("fixture plan");
         let mut exec = script().ok(
             "gpgv",
-            "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
+            "[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
         );
         if view {
             exec = exec.ok(
@@ -5410,7 +5410,7 @@ mod install_tests {
         };
         let mut exec = script_with(mounted(base, 7, "/dev/vda2", "/dev/vda1")).ok(
             "gpgv",
-            "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
+            "[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
         );
         if case == Block::TuneFails {
             exec = exec.fail("btrfstune", "ERROR: superblock checksum mismatch");
@@ -5676,7 +5676,7 @@ mod install_tests {
             root: t.path().to_owned(),
             exec: script().ok(
                 "gpgv",
-                "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
+                "[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
             ),
             arch: simurvan_system::Arch::X86_64,
         };
@@ -5899,7 +5899,8 @@ mod install_tests {
         Some((t, seen, events, v))
     }
 
-    const VALIDSIG: &str = "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n";
+    const VALIDSIG: &str =
+        "[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n";
     const FROM_CACHE: &str =
         "arch-chroot /mnt pacman --config /var/tmp/simurvan-drivers.conf -U --noconfirm --needed ";
     const CACHED: [&str; 5] = [

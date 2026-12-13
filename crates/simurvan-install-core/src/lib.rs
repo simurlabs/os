@@ -9,8 +9,9 @@
 //!   are active but not mounted, on this disk alone, keep it offered: the
 //!   erase stops them first ([`disks::Disk::held`]); one shared with
 //!   another disk refuses both.
-//! * [`medium`]: the boot medium proves itself against its signed
-//!   manifest before any disk is touched (ADR 0025).
+//! * [`medium`]: the boot medium is checked against its signed manifest
+//!   before any disk is touched, and the key that signed it is named:
+//!   Simurvan's release key or another (ADR 0025, ADR 0146).
 //! * [`answers`]: what the user chose, checked; read from the interface or
 //!   from an `--answers` file.
 //! * [`plan`]: everything that will happen, in words, and the only way to a

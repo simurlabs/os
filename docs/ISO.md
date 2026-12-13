@@ -383,7 +383,11 @@ the summary showed is confirmed: if an answer or the disk changed since,
 nothing starts. Technical lines (the medium check's file count and key, the
 hardware table's packages, each step's commands and files) are written to
 `/run/simurvan/install.log`; *Installing* shows six stages in words and
-keeps the details one Enter away.
+keeps the details one Enter away. The first screen says whether the USB
+stick is intact and whether Simurvan's release key signed it; a stick
+signed by any other key (every ISO but a release's) is said in amber there
+and again on *Summary* (ADR 0146: an integrity check, not proof that the
+ISO is Simurvan's).
 
 The installer sets the console's 16 colours to the palette built on the
 Simurgh logo (saffron `#D9B66C` on slate `#22262E`) while it runs and puts

@@ -550,7 +550,7 @@ mod tests {
             root: root.to_owned(),
             exec: crate::fake::Script::default().ok(
                 "gpgv",
-                "[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
+                "[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n",
             ),
             arch: simurvan_system::Arch::X86_64,
         }

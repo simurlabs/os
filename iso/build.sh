@@ -7,12 +7,16 @@
 #   sudo iso/build.sh --bin PATH       use a prebuilt x86_64 `simurvan` binary
 #   sudo iso/build.sh --out DIR        put the ISO in DIR (default: ./out)
 #
-# The medium proves itself (ADR 0025): the ISO carries simurvan/medium.sha256,
-# the SHA-256 of every other file on it, signed by the key in
-# SIMURVAN_MEDIUM_KEY (a secret key file, armored or not; for a release the
-# release key, RELEASE_PRIMARY_FPR, which packaging/release-iso.sh then
-# requires). Without it the build makes a throwaway key that only this ISO trusts (development
-# and CI); the live system's check says which key signed.
+# The medium checks itself (ADR 0025, ADR 0146): the ISO carries
+# simurvan/medium.sha256, the SHA-256 of every other file on it, signed by
+# the key in SIMURVAN_MEDIUM_KEY (a secret key file, armored or not; for a
+# release the release key, RELEASE_PRIMARY_FPR, which packaging/release-iso.sh
+# then requires). Without it the build makes a throwaway key that only this
+# ISO trusts (development and CI). The live system's check says whether the
+# medium is intact and whether the key that signed it is the release key,
+# whose fingerprint the installer has compiled in; it cannot say the ISO is
+# Simurvan's (the key and the installer are on it), which is what checking
+# the ISO's .sig before writing it is for (docs/INSTALL.md).
 #
 # SIMURVAN_ISO_COMPRESSION picks how the live root and the system image are
 # compressed (iso/compression.sh, ADR 0037): release (the default) or fast,
@@ -230,8 +234,10 @@ ln -sf ../simurvan-medium-check.service \
 ln -sf ../simurvan-boot-screen.service \
     "$P/airootfs/etc/systemd/system/multi-user.target.wants/simurvan-boot-screen.service"
 
-# The key the medium's manifest is signed with; the live system trusts only
-# its public half, inside the root image the manifest covers.
+# The key the medium's manifest is signed with; the live system checks the
+# signature against its public half alone, inside the root image the
+# manifest covers, and calls it the release key only when it is
+# RELEASE_PRIMARY_FPR (ADR 0146).
 MGPG=$WORK/medium-gnupg
 # The secret key (for a release, the release signing subkey) never outlives the
 # build, however it ends: a die, any failing command under set -e, a
@@ -471,8 +477,18 @@ say "checking the ISO as the live system will"
 rm -rf -- "$WORK/readback"
 install -d "$WORK/readback"
 bsdtar -xf "$iso" -C "$WORK/readback"
-"$INSTALLER" --medium-verify "$WORK/readback" "$P/airootfs/usr/local/share/simurvan/medium/key.gpg" ||
+verified=$("$INSTALLER" --medium-verify "$WORK/readback" "$P/airootfs/usr/local/share/simurvan/medium/key.gpg") ||
     die "the ISO does not pass its own medium check"
+say "$verified"
+# ADR 0146: signed with the release key, the medium must read as the
+# release medium to the installer it carries (its compiled-in fingerprint
+# is repo.conf's); with any other key, never.
+if [[ $MFPR == "$RELEASE_PRIMARY_FPR" ]]; then
+    grep -qF "signed by Simurvan's release key $RELEASE_PRIMARY_FPR" <<<"$verified" ||
+        die "the medium is signed by the release key, but its installer does not call it the release medium: $verified"
+elif ! grep -qF "but signed by $MFPR, which is not Simurvan's release key" <<<"$verified"; then
+    die "the medium is signed by $MFPR, not the release key, but its installer does not say so: $verified"
+fi
 # What the ISO shows while it starts (ADR 0026): Simurvan's entries, no
 # menu, and a live system that calls itself Simurvan with its boot screen.
 R=$WORK/readback

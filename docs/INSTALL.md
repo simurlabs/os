@@ -10,7 +10,10 @@ three files (ADR 0025):
 | `simurvan-YYYY.MM.DD-x86_64.iso.sig` | its signature by Simurvan's release key |
 
 Check both before you write the ISO to a stick. The SHA-256 proves the
-download is complete; only the signature proves it is Simurvan's.
+download is complete; only the signature, checked here against the
+fingerprint below, proves it is Simurvan's. Nothing on the stick can prove
+that later: the check the live system runs is on the stick itself (see
+*On the stick*).
 
 ## The release key
 
@@ -64,11 +67,27 @@ The two hashes must be the same. For the signature, install Gpg4win
 Write the ISO with any USB maker: as a whole-disk image (`dd`, Etcher,
 Rufus in DD mode), as a copy of its files (Rufus in ISO mode), or keep it as
 a file on a Ventoy stick. When it boots, the live system checks every file
-of the stick against a manifest signed by the same key before any disk is
-touched; the installer's first screen says how the check stands in one
-line (the file count and the key are in `/run/simurvan/install.log`), and
-*Erase and install* waits for it. A damaged stick is named by its file:
-write the ISO to it again.
+of the stick against its signed manifest before any disk is touched, and
+says which key signed it (ADR 0025, ADR 0146); *Erase and install* waits
+for the check. The installer's first screen says how it stands in one line
+(the file count and the key are in `/run/simurvan/install.log`):
+
+- *The USB stick is intact and signed by Simurvan's release key*: the
+  manifest is signed by the release key above, `8D34…252A`, whose
+  fingerprint the installer carries.
+- *The USB stick is intact, but not signed by Simurvan's release key*, in
+  amber, and again on *Summary*: a development or test ISO (every ISO that
+  is not a release's, ISO E2E's included), or one someone else built. You
+  can still install from it; do so only if you know where it came from.
+- A damaged stick is named by its file, and nothing is installed: write the
+  ISO to it again. So is a manifest signed by an expired or revoked key:
+  download a current ISO.
+
+This is an integrity check: it shows the stick is as it was built and
+which key signed it. It cannot show that the stick is Simurvan's, because
+the key it checks against and the installer that checks are on the stick
+too, and whoever rebuilt an ISO could change both. That is what the
+`gpg --verify` above is for, before you write the stick.
 
 Looking for the stick never writes to the computer's own disks: they are
 looked into only when no stick has answered for most of the wait (about

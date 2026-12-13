@@ -1,7 +1,9 @@
-# The boot medium proves itself before any disk is touched (ADR 0025).
-# Reads every file of the medium against its signed manifest in the
-# background, from boot; the installer waits for the verdict in
-# /run/simurvan/medium. Enabled by iso/build.sh.
+# The boot medium is checked before any disk is touched (ADR 0025, ADR
+# 0146): every file of the medium against its signed manifest, in the
+# background, from boot, and whether Simurvan's release key signed it; the
+# installer waits for the verdict in /run/simurvan/medium. An integrity
+# check: it cannot prove a medium someone rebuilt is not Simurvan's.
+# Enabled by iso/build.sh.
 [Unit]
 Description=Simurvan: check the install medium
 Documentation=https://github.com/simurlabs/os/blob/main/docs/adr/0025-trusted-medium-and-hardware-report.md

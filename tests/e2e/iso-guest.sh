@@ -1024,8 +1024,10 @@ stage1() {
     fallback_image_ok
     [[ -f /var/lib/simurvan/installed ]] && pass "the installer verified the system before the reboot" || fail "installer marker"
     # ADR 0025: what the system was installed from, and that it was good.
+    # ADR 0146: with which key signed it (an E2E ISO's is a throwaway key).
     head -n1 /var/log/simurvan/medium.txt 2>/dev/null | grep -qx 'state=good' &&
-        pass "the install medium's good verdict went with the system" || fail "medium record" "$(cat /var/log/simurvan/medium.txt 2>&1)"
+        grep -qx 'signer=other' /var/log/simurvan/medium.txt &&
+        pass "the install medium's good verdict went with the system, its key not the release key" || fail "medium record" "$(cat /var/log/simurvan/medium.txt 2>&1)"
     # ADR 0025 decision 3: the hardware report went with it, with no stop line.
     head -n1 /var/log/simurvan/hardware.txt 2>/dev/null | grep -q '^# Simurvan hardware report' &&
         grep -qP '^ok\tfirmware\tUEFI$' /var/log/simurvan/hardware.txt &&

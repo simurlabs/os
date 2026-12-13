@@ -21,7 +21,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap};
 use simurvan_install_core::answers::Install;
 use simurvan_install_core::hardware::Level;
-use simurvan_install_core::medium::Verdict;
+use simurvan_install_core::medium::{Signer, Verdict};
 use simurvan_install_core::plan::Plan;
 use simurvan_install_core::regions::Zone;
 use simurvan_install_core::rescue;
@@ -427,11 +427,28 @@ fn typed(mut lines: Vec<Line<'static>>, frame: usize) -> Vec<Line<'static>> {
     lines
 }
 
-/// How the stick's self-check stands, in one quiet line.
+/// How the stick's self-check stands, in one quiet line: intact, and
+/// whether Simurvan's release key signed it (ADR 0146; the key and the
+/// file count are in the log).
 fn medium_line(v: &Verdict, tick: usize) -> Line<'static> {
     let spin = ["\u{25D0}", "\u{25D3}", "\u{25D1}", "\u{25D2}"][(tick / 4) % 4];
     let (mark, col, words) = match v {
-        Verdict::Good { .. } => ("\u{2713}", SAGE, "The USB stick is intact".to_owned()),
+        Verdict::Good {
+            signer: Signer::Release,
+            ..
+        } => (
+            "\u{2713}",
+            SAGE,
+            "The USB stick is intact and signed by Simurvan's release key".to_owned(),
+        ),
+        Verdict::Good {
+            signer: Signer::Other,
+            ..
+        } => (
+            "!",
+            AMBER,
+            "The USB stick is intact, but not signed by Simurvan's release key".to_owned(),
+        ),
         Verdict::Off => (
             "\u{2022}",
             AMBER,
@@ -457,6 +474,19 @@ fn medium_line(v: &Verdict, tick: usize) -> Line<'static> {
         Span::styled(format!("  {mark}  "), fg(col)),
         Span::styled(words, fg(IVORY)),
     ])
+}
+
+/// Whether the summary says the medium's verdict again: when it stops the
+/// install, and when another key than the release key signed it (ADR 0146).
+fn medium_needs_saying(v: &Verdict) -> bool {
+    !v.allows_install()
+        || matches!(
+            v,
+            Verdict::Good {
+                signer: Signer::Other,
+                ..
+            }
+        )
 }
 
 /// A finding with its mark and name, wrapped under its own column, and
@@ -828,7 +858,9 @@ fn summary(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize) {
         lines.push(hint("Any key but Enter takes it back."));
         return;
     }
-    if !app.medium.allows_install() {
+    // ADR 0146: a medium another key signed is said again here, where
+    // Enter begins the install.
+    if medium_needs_saying(&app.medium) {
         lines.push(medium_line(&app.medium, app.tick));
         lines.push(blank());
     }

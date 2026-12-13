@@ -211,8 +211,8 @@ sed -n '/ISO-E2E: INSTALL-DONE/,$p' "$WORK/install.log" | grep -aq 'reboot: Rest
 say "PASS Enter on the installer's last screen restarted the machine"
 grep -aq 'ISO-E2E: PASS the live ISO booted through its own EFI loader' "$WORK/install.log" ||
     die "the live ISO did not boot through its own EFI loader"
-grep -aq 'ISO-E2E: PASS the install medium proved itself' "$WORK/install.log" ||
-    die "the install medium did not prove itself (ADR 0025)"
+grep -aq 'ISO-E2E: PASS the install medium is intact' "$WORK/install.log" ||
+    die "the install medium's check did not pass, or did not say its key is not the release key (ADR 0025, ADR 0146)"
 if grep -aq 'ISO-E2E: FAIL' "$WORK/install.log"; then
     grep -a 'ISO-E2E: FAIL' "$WORK/install.log" | tr -d '\r'
     die "a check on the live ISO failed"
