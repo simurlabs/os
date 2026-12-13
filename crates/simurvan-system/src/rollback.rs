@@ -947,6 +947,63 @@ mod tests {
         assert!(again.exec.seen().is_empty(), "{:?}", again.exec.seen());
     }
 
+    /// A rollback swaps the root that an update or pacman is changing at
+    /// that moment, and a cut-off rollback must be finished or taken back
+    /// first (ADR 0094): each is refused before any command runs.
+    #[test]
+    fn a_running_update_holds_a_rollback_off() {
+        let t = setup().expect("test fixture");
+        let mach = m(t.path(), Script::default());
+        let held = update::lock(&mach).expect("the update lock is free");
+        let got = run(&mach, 7, NOW);
+        assert!(
+            matches!(&got, Err(Error::Busy(why)) if why.contains("simurvan update")),
+            "{got:?}"
+        );
+        assert!(mach.exec.seen().is_empty(), "{:?}", mach.exec.seen());
+        // Free again once the update is done.
+        drop(held);
+        assert!(update::lock(&mach).is_ok());
+    }
+
+    #[test]
+    fn a_running_pacman_holds_a_rollback_off() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let db_lock = r.join(update::PACMAN_LOCK.trim_start_matches('/'));
+        std::fs::create_dir_all(db_lock.parent().expect("a parent")).expect("pacman's dir");
+        std::fs::write(&db_lock, "").expect("pacman's lock");
+        let mach = m(r, Script::default());
+        let got = run(&mach, 7, NOW);
+        assert!(
+            matches!(&got, Err(Error::Busy(why)) if why.contains("pacman is running")),
+            "{got:?}"
+        );
+        assert!(mach.exec.seen().is_empty(), "{:?}", mach.exec.seen());
+    }
+
+    #[test]
+    fn a_cut_off_rollback_is_finished_before_another_starts() {
+        let t = setup().expect("test fixture");
+        let mach = m(t.path(), Script::default());
+        let cut = Journal {
+            id: crate::utc_stamp(NOW - 60),
+            number: 5,
+        };
+        write_journal(&mach, &cut).expect("a rollback journal");
+        let got = run(&mach, 7, NOW);
+        assert!(
+            matches!(&got, Err(Error::Busy(why)) if why.contains("snapshot 5") && why.contains("--recover")),
+            "{got:?}"
+        );
+        assert!(mach.exec.seen().is_empty(), "{:?}", mach.exec.seen());
+        // The cut-off rollback's journal is left for its recovery.
+        assert_eq!(
+            read_journal(&mach).ok().flatten().map(|j| j.number),
+            Some(5)
+        );
+    }
+
     /// The pacman hook refuses on the marker this module writes, before
     /// the transaction. Its behaviour is run in
     /// `tests/rollback_pending_hook_test.sh` (a process spawned here could

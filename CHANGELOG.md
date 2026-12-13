@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Tests (a rollback waits for a running update, pacman, or a cut-off rollback)
+- `simurvan rollback` refuses, before any command runs, while an update holds its lock, while pacman's database lock exists, and while an earlier rollback's journal is unfinished. None of the three refusals had a test: removing any one of them left the suite green. Behaviour is unchanged. An unfinished *update* journal is still no reason to refuse, as docs/ROLLBACK.md promises: a rollback is the way out when an update's undo fails.
+- Tests: `rollback::tests::a_running_update_holds_a_rollback_off`, `a_running_pacman_holds_a_rollback_off`, `a_cut_off_rollback_is_finished_before_another_starts` (each fails with its refusal removed).
 ### Documentation (why the ISO's own packages carry no signature; audit IC-18; ADR 0152)
 - IC-18 asked for the seven packages the install takes from the ISO to be installed with `LocalFileSigLevel = Required`. Most are built by the ISO job, which holds no signing key (ADR 0144), and all sit in the live image the signed manifest covers, as the installer does, so a signature checked by that installer adds nothing. ADR 0152 records this and when to revisit it; `iso_pkg` names it.
 ### Fixed (a flaky test: the boot from power-on, frame by frame; ADR 0151)
