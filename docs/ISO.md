@@ -18,6 +18,21 @@ the same files in zstd: larger, and about ten minutes faster (ADR 0037).
 Pull request checks build that way; the ISO says which in
 `simurvan/build-profile`, and only a release build is ever signed.
 
+The ISO's Limine checks what it loads (ADR 0147): `iso/limine-iso.sh`
+writes each `path:` and `module_path:` of `EFI/BOOT/limine.conf` and its
+wallpaper with the file's BLAKE2b (`boot():/arch/boot/x86_64/vmlinuz-linux#…`),
+and the pinned package's `limine enroll-config` puts the config's own
+BLAKE2b into `BOOTX64.EFI` and `BOOTIA32.EFI`, before the medium's manifest
+is made. A stick whose config, kernel or initramfs changed after the build
+then stops in Limine. To change the ISO's config on purpose, enroll the
+new one too, in the ESP image as in the tree:
+`limine enroll-config EFI/BOOT/BOOTX64.EFI "$(b2sum EFI/BOOT/limine.conf | cut -d' ' -f1)"`
+(the E2E's `esp_add_options` does this; a one-off option is typed at the
+menu, whose editor stays on). This is tamper-evidence, not authenticity:
+without Secure Boot, whoever changes the binary's hash as well is not
+stopped. `tests/limine/hash-probe.sh` (Limine workflow) shows it on OVMF
+with the pinned Limine.
+
 Each build also writes the new system as one btrfs image (ADR 0087,
 `iso/root-image.sh`: btrfs-progs 7.3 or later and a C compiler) and says
 its size and SHA-256 in the log; a fast build makes it twice and stops if

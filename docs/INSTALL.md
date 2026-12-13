@@ -30,6 +30,13 @@ describes. ISOs released before ADR 0145 are signed by the earlier key
 `FEC6 E025 7688 FDFC 4673  6FAA 8313 8652 895D EFF6`
 (`packaging/simurvan-keyring/simurvan.asc`).
 
+The fingerprint on this page, `release.asc` and the ISO all come from
+GitHub, from the `simurlabs` organisation. Someone who took over that
+organisation could change all three together, and the check below would
+still pass. So compare the fingerprint with a copy you got some other way
+as well: one you noted from an earlier release, or one someone you trust
+read to you. A copy of it published away from GitHub is not available yet.
+
 ## Linux and macOS
 
 In the folder with the three files:
@@ -88,6 +95,17 @@ which key signed it. It cannot show that the stick is Simurvan's, because
 the key it checks against and the installer that checks are on the stick
 too, and whoever rebuilt an ISO could change both. That is what the
 `gpg --verify` above is for, before you write the stick.
+
+Before any of that, the stick's boot loader checks what it loads (ADR
+0147): Limine holds the BLAKE2b of its `limine.conf`, and the config holds
+the BLAKE2b of the kernel, the initramfs and the menu's picture. If the
+config, the kernel or the initramfs was changed or damaged after the
+build, Limine stops with an error instead of starting it; write the ISO
+to the stick again. (A BIOS machine, and a USB tool that starts the ISO
+through its own GRUB, skip this check.) This, too, catches a change, not a forger: whoever
+also changes the boot loader's 128 bytes of hash gets past it, since the
+ISO does not boot with Secure Boot. Only the `gpg --verify` above tells a
+release from a rebuilt ISO.
 
 Looking for the stick never writes to the computer's own disks: they are
 looked into only when no stick has answered for most of the wait (about

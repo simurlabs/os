@@ -427,9 +427,14 @@ mapfile -t lim < <(find "$A/var/lib/pacman/local" -maxdepth 1 -type d -name 'lim
     source "$ROOT/packaging/snapshot.conf"
     ((${#lim[@]} == 1)) && [[ ${lim[0]#limine-} == "$LIMINE" ]] ||
         die "the live system has ${lim[*]:-no limine}, but snapshot.conf pins limine $LIMINE"
+    # The config hash is enrolled by that same package's own program (ADR
+    # 0147), run here: this machine is on the snapshot too.
+    v=$("$A/usr/bin/limine" version --version-only 2>/dev/null) || v=''
+    [[ $v == "${LIMINE%-*}" ]] ||
+        die "the live system's $A/usr/bin/limine says version '${v:-nothing}', not ${LIMINE%-*} (snapshot.conf pins $LIMINE)"
 )
 "$ROOT/iso/limine-iso.sh" "$T" "$WORK/work/efiboot.img" "$A/usr/share/limine" \
-    "$ROOT/system/usr/share/simurvan/boot/limine.png"
+    "$ROOT/system/usr/share/simurvan/boot/limine.png" "$A/usr/bin/limine"
 
 # The system image (ADR 0027 decision 3): an install unpacks it, needing no
 # network. In the ISO's tree, so the signed manifest below covers it.
@@ -527,7 +532,21 @@ done
 lconf=$R/EFI/BOOT/limine.conf
 [[ -f $lconf && ! -e $R/loader ]] || die "the ISO's tree does not start Limine (limine.conf missing or loader/ left)"
 x64=$(find "$R/EFI/BOOT" -maxdepth 1 -iname 'BOOTX64.EFI' -print -quit)
-{ [[ -n $x64 ]] && cmp -s "$x64" "$A/usr/share/limine/BOOTX64.EFI"; } || die "the ISO's EFI/BOOT/BOOTX64.EFI is not the pinned Limine"
+# The hash chain (ADR 0147), read from the ISO itself: each Limine binary is
+# the pinned one but for the enrolled BLAKE2b, which is limine.conf's, and
+# every file limine.conf names is pinned by its own BLAKE2b.
+# shellcheck source=limine-hash.sh disable=SC1091
+source "$ROOT/iso/limine-hash.sh"
+lconf_b2=$(limine_b2 "$lconf") || die "cannot hash the ISO's limine.conf"
+[[ -n $x64 ]] || die "the ISO has no EFI/BOOT/BOOTX64.EFI"
+while IFS= read -r -d '' b; do
+    name=${b##*/}
+    limine_same_but_enrolled "$b" "$A/usr/share/limine/${name^^}" || die "the ISO's EFI/BOOT/$name is not the pinned Limine"
+    [[ $(limine_enrolled "$b") == "$lconf_b2" ]] ||
+        die "the ISO's EFI/BOOT/$name does not hold limine.conf's BLAKE2b (enrolled: $(limine_enrolled "$b" || echo none))"
+done < <(find "$R/EFI/BOOT" -maxdepth 1 -iname 'BOOT*.EFI' -print0)
+pinned=$(limine_conf_pinned "$lconf" "$R") || die "the ISO's limine.conf does not pin what it loads: $pinned"
+say "Limine's config hash enrolled (${lconf_b2:0:16}…), $pinned files pinned by their BLAKE2b"
 { grep -qx 'timeout: 1' "$lconf" && grep -qx 'quiet: yes' "$lconf"; } || die "the ISO's Limine shows a menu (ADR 0026)"
 [[ $(grep '^/' "$lconf" | paste -sd'|') == '/Simurvan|/Simurvan, with a screen reader' ]] ||
     die "the ISO's Limine entries are not Simurvan's two: $(grep '^/' "$lconf" | paste -sd' ')"
@@ -539,7 +558,7 @@ if grep -niE 'arch ?linux|install medium' "$lconf" "$R/boot/syslinux"/*.cfg; the
 fi
 esp_off=$(sfdisk -d -- "$iso" | awk -F'[=,]' 'tolower($0) ~ /type=(ef|c12a7328-f81f-11d2-ba4b-00a0c93ec93b)/ { gsub(/ /, "", $2); print $2 * 512; exit }')
 [[ $esp_off =~ ^[0-9]+$ ]] || die "no EFI system partition in the ISO's partition table"
-for f in "EFI/BOOT/${x64##*/}" EFI/BOOT/limine.conf limine/simurvan.png arch/boot/x86_64/vmlinuz-linux; do
+for f in "EFI/BOOT/${x64##*/}" EFI/BOOT/limine.conf limine/simurvan.png arch/boot/x86_64/vmlinuz-linux arch/boot/x86_64/initramfs-linux.img; do
     { MTOOLS_SKIP_CHECK=1 mtype -i "$iso@@$esp_off" "::/$f" >"$WORK/esp-file" 2>/dev/null &&
         cmp -s "$WORK/esp-file" "$R/$f"; } || die "the ISO's ESP holds a different /$f than its tree"
 done
