@@ -30,11 +30,11 @@ The Hark GitHub App is installed on the organization. Old URLs
   - `release`: tags `v*` only, required reviewer `itscallssh`; secret
     `RELEASE_SIGNING_SUBKEY`.
   - `key-transition` (ADR 0145): `main` only, required reviewer
-    `itscallssh`; secret `PKG_SIGNING_KEY`, the old repository key
+    `itscallssh`; no secret of its own; `PKG_SIGNING_KEY`, the old repository key
     `FEC6…DEFF6` whole (it has no subkeys), used by Key transition's `sign`
-    job alone. Move it here from the repository secrets and delete the
-    repository secret; delete it, and this environment, at the revocation
-    stage (docs/KEY-ROTATION.md).
+    job alone. It stays a repository secret (a secret cannot be read back to
+    move it); the environment's reviewer is what holds the job. Delete it,
+    and this environment, at the revocation stage (docs/KEY-ROTATION.md).
 
   `REPO_SIGNING_SUBKEY` is the export of the repository key
   `EC50D592AC5F2C53B0C8F8A121B6CA97518BCA48`, `RELEASE_SIGNING_SUBKEY` of the
