@@ -20,6 +20,26 @@ The Hark GitHub App is installed on the organization. Old URLs
 - **Personal access tokens:** fine-grained tokens allowed. `PKGS_TOKEN` (a
   secret of `simurlabs/os`) is a fine-grained token with resource owner
   `simurlabs`, only `simurlabs/pkgs`, *Contents: read and write*.
+- **Environments** (Settings → Environments, ADR 0144), each holding its
+  signing secret, a signing-subkey-only export
+  (`gpg --armor --export-secret-subkeys FPR`):
+  - `testing`: deployment branches `main` only, no reviewer; secret
+    `REPO_SIGNING_SUBKEY`.
+  - `stable`: `main` only, required reviewer `itscallssh`; secret
+    `REPO_SIGNING_SUBKEY`.
+  - `release`: tags `v*` only, required reviewer `itscallssh`; secret
+    `RELEASE_SIGNING_SUBKEY`.
+  - `key-transition` (ADR 0145): `main` only, required reviewer
+    `itscallssh`; secret `PKG_SIGNING_KEY`, the old repository key
+    `FEC6…DEFF6` whole (it has no subkeys), used by Key transition's `sign`
+    job alone. Move it here from the repository secrets and delete the
+    repository secret; delete it, and this environment, at the revocation
+    stage (docs/KEY-ROTATION.md).
+
+  `REPO_SIGNING_SUBKEY` is the export of the repository key
+  `EC50D592AC5F2C53B0C8F8A121B6CA97518BCA48`, `RELEASE_SIGNING_SUBKEY` of the
+  release key `8D349A107C5C2F7E9AB34F84F48E38ABAE38252A`
+  (`packaging/repo.conf`). No repository secret holds a signing key.
 - Protect `main`: require the `CI` workflow before merging.
 - Local clones: `git remote set-url origin https://github.com/simurlabs/os.git`.
 

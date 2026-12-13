@@ -3,6 +3,9 @@ name: ISO
 # Build the installer ISO. Run it by hand from the Actions tab
 # ("Run workflow"), or push a v* tag to also sign it and attach it, with
 # its .sha256 and .sig, to that tag's release (ADR 0025, docs/INSTALL.md).
+# The release signing subkey is a secret of the release environment
+# (v* tags, a reviewer): the release build (the medium) and the job that
+# signs the ISO hold it, nothing else (audit SH-3, ADR 0144).
 on:
   workflow_dispatch:
   push:
@@ -20,8 +23,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A build by hand (not a tag): no key at all. iso/build.sh signs the
+  # medium with a throwaway key only this ISO trusts; nothing is signed or
+  # released.
   build:
     name: Build the ISO
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -46,19 +53,77 @@ jobs:
       # Through pacman-fetch (ADR 0019): a live mirror missing a signature
       # (openssl-3 on 2026-12-02) falls back to the archive.
       - run: bash packaging/pacman-fetch.sh --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl && pacman -S --noconfirm --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl
-      # A release (v* tag) is signed by the repository key (ADR 0025): the
-      # medium manifest inside the ISO, and the ISO itself. A build by hand
-      # uses a throwaway key for the medium and is never signed or released.
-      - name: Import the signing key
-        if: startsWith(github.ref, 'refs/tags/v')
+      # A release ISO: the smallest compression, never the fast one of pull
+      # request checks (ADR 0037). Named here so it cannot change by default.
+      - name: Build the ISO (release compression)
         env:
-          KEY: ${{ secrets.PKG_SIGNING_KEY }}
+          SIMURVAN_ISO_COMPRESSION: release
+        run: bash iso/build.sh --out out
+      - name: The ISO says it is a release build
+        shell: bash
+        run: |
+          set -euo pipefail
+          isos=(out/simurvan-*.iso)
+          p=$(bsdtar -xOf "${isos[0]}" simurvan/build-profile)
+          echo "$p"
+          grep -qx 'compression=release' <<<"$p" || { echo "::error::not a release build"; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: simurvan-iso
+          path: out/simurvan-*
+          retention-days: 14
+          compression-level: 0   # the ISO is already compressed
+
+  # A release (v* tag). The medium manifest inside the ISO is signed in the
+  # middle of the build (iso/build.sh: the manifest is made between
+  # mkarchiso's two passes), so this job, privileged and running pacman,
+  # makepkg of upstream sources, cargo and mkarchiso, holds the release
+  # signing subkey: the one job that builds and holds a key (ADR 0144
+  # decision 4). It is the release environment's: v* tags only, and a
+  # reviewer approves each run before it starts. Only the subkeys reach
+  # the build (EXPORT_TO, the primary's secret stubbed), and the file is
+  # removed when the build ends. Splitting iso/build.sh in two (build
+  # without a key, then sign the manifest and make the ISO in a job that
+  # builds nothing) is the follow-up that takes the key out of here.
+  release-build:
+    name: Build the release ISO (signs the medium)
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read   # the checkout and fetch-history.sh
+    container:
+      image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+      # mkarchiso needs root and device access inside the container.
+      options: --privileged
+    steps:
+      # base-devel: cargo needs a C linker (cc), which the rust package
+      # alone does not pull in. libarchive gives bsdtar for the font.
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
+        run: bash packaging/fetch-history.sh
+        # pkgver counts commits: the ISO's simurvan must not look older than the published one
+      # The ISO is built from Simurvan's Arch snapshot (ADR 0012), so the
+      # Quickshell built here links the Qt installed systems have (ADR 0015).
+      - run: bash packaging/use-snapshot.sh
+      # Through pacman-fetch (ADR 0019): a live mirror missing a signature
+      # (openssl-3 on 2026-12-02) falls back to the archive.
+      - run: bash packaging/pacman-fetch.sh --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl && pacman -S --noconfirm --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl
+      # The release subkey signs the medium manifest (ADR 0025): the
+      # release key, RELEASE_PRIMARY_FPR (ADR 0145), which release-iso.sh
+      # verifies against.
+      - name: Import the release signing key
+        env:
+          KEY: ${{ secrets.RELEASE_SIGNING_SUBKEY }}
+          KEY_NAME: RELEASE_SIGNING_SUBKEY
         run: |
           set -eu
-          bash packaging/import-signing-key.sh
-          . packaging/repo.conf
           umask 077
-          gpg --batch --armor --export-secret-keys "$REPO_KEY_FPR" >"$RUNNER_TEMP/medium-key.gpg"
+          EXPORT_TO=$RUNNER_TEMP/medium-key.gpg bash packaging/import-signing-key.sh
           echo "SIMURVAN_MEDIUM_KEY=$RUNNER_TEMP/medium-key.gpg" >>"$GITHUB_ENV"
       # A release ISO: the smallest compression, never the fast one of pull
       # request checks (ADR 0037). Named here so it cannot change by default.
@@ -75,10 +140,49 @@ jobs:
           echo "$p"
           grep -qx 'compression=release' <<<"$p" || { echo "::error::not a release build"; exit 1; }
       - name: Forget the exported key
-        if: always() && startsWith(github.ref, 'refs/tags/v')
+        if: always()
         run: rm -f -- "$RUNNER_TEMP/medium-key.gpg"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: simurvan-iso
+          path: out/simurvan-*
+          retention-days: 14
+          compression-level: 0   # the ISO is already compressed
+
+  # The ISO's .sha256 and .sig, made by a job that builds nothing and runs
+  # in no privileged container: it fetches the release build's ISO, checks
+  # it is a release build whose medium manifest is signed, signs it with
+  # release-iso.sh and keeps only the two small files.
+  sign:
+    name: Sign the release ISO
+    needs: release-build
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read   # fetch-artifact.sh reads this run's simurvan-iso artifact
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # bsdtar: release-iso.sh reads the build profile and the medium
+      # manifest inside the ISO; installed only if the runner image lacks it.
+      - run: |
+          if ! command -v bsdtar >/dev/null; then
+            bash tests/ci/apt-install.sh libarchive-tools
+          fi
+      - name: The ISO this run built
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/ci/fetch-artifact.sh simurvan-iso "$GITHUB_RUN_ID" out
+      - name: Import the release signing key
+        env:
+          KEY: ${{ secrets.RELEASE_SIGNING_SUBKEY }}
+          KEY_NAME: RELEASE_SIGNING_SUBKEY
+        run: bash packaging/import-signing-key.sh
       - name: Sign the ISO
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           set -euo pipefail
@@ -88,22 +192,24 @@ jobs:
           bash packaging/release-iso.sh sign "${isos[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: simurvan-iso
-          path: out/simurvan-*
+          name: simurvan-iso-signature
+          path: |
+            out/simurvan-*.iso.sha256
+            out/simurvan-*.iso.sig
           retention-days: 14
-          compression-level: 0   # the ISO is already compressed
+          if-no-files-found: error
 
   # The ISO, its .sha256 and its .sig on the tag's release; nothing already
   # there is ever replaced, and release-iso.sh verifies all three against
-  # the repository key before it uploads (ADR 0025).
+  # the release key before it uploads (ADR 0025, ADR 0145).
   publish:
     name: Publish the release files
-    needs: build
+    needs: sign
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      actions: read     # fetch-artifact.sh reads this run's simurvan-iso artifact
+      actions: read     # fetch-artifact.sh reads this run's simurvan-iso and simurvan-iso-signature artifacts
       contents: write   # create the tag's release and attach the three files
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -118,11 +224,14 @@ jobs:
       # The 2 GB ISO through tests/ci/fetch-artifact.sh, as the ISO E2E
       # takes it: a stall ends a try, not the job, and the zip is unpacked
       # only when its sha256 is the artifact's digest.
-      - name: The ISO this run built and signed
+      - name: The ISO this run built, and its signature
         timeout-minutes: 15
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/ci/fetch-artifact.sh simurvan-iso "$GITHUB_RUN_ID" out
+        run: |
+          set -eu
+          bash tests/ci/fetch-artifact.sh simurvan-iso "$GITHUB_RUN_ID" out
+          bash tests/ci/fetch-artifact.sh simurvan-iso-signature "$GITHUB_RUN_ID" out
       - name: Publish the release files
         shell: bash
         env:
