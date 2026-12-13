@@ -1,0 +1,20 @@
+# audit SH-8: regression test(s), before (base a6ec121 = origin/main 1d7ad4b + IC-12/IC-13) and after (fix/audit-lows)
+Commands: RUSTFLAGS="-D warnings" CARGO_BUILD_JOBS=1 cargo test --locked (before: worktree at base with only the new test(s) added; after: full `cargo test --all --locked --no-fail-fast`).
+
+## Before
+### b-retry.log (exit 101)
+```
+test steps::install_tests::a_pascal_desktop_reads_simurvan_nonfree_on_a_second_try ... FAILED
+---- steps::install_tests::a_pascal_desktop_reads_simurvan_nonfree_on_a_second_try stdout ----
+thread 'steps::install_tests::a_pascal_desktop_reads_simurvan_nonfree_on_a_second_try' (174552) panicked at crates/simurvan-install-core/src/steps.rs:6373:9:
+  left: 1
+ right: 2
+    steps::install_tests::a_pascal_desktop_reads_simurvan_nonfree_on_a_second_try
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 358 filtered out; finished in 0.09s
+error: test failed, to rerun pass `-p simurvan-install-core --lib`
+```
+
+## After
+```
+[all2.log] test steps::install_tests::a_pascal_desktop_reads_simurvan_nonfree_on_a_second_try ... ok
+```

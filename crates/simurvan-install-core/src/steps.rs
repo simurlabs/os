@@ -27,6 +27,12 @@ pub struct Env {
     /// The architecture the hardware table is read for (ADR 0042): this
     /// build's own; tests name the recorded machine's.
     pub arch: String,
+    /// How long to wait before each further try of `[simurvan-nonfree]`'s
+    /// database (`pacman -Sy`) when one fails: a publish replaces the
+    /// database and its signature one after the other, so a read between
+    /// them fails for a few seconds, as a brief network drop does. Two
+    /// more tries by default; tests wait nothing.
+    pub sync_retry: Vec<std::time::Duration>,
 }
 
 impl Default for Env {
@@ -39,6 +45,10 @@ impl Default for Env {
             // link in it first (audit IC-10).
             work: PathBuf::from("/run/simurvan/install"),
             arch: std::env::consts::ARCH.to_owned(),
+            sync_retry: vec![
+                std::time::Duration::from_secs(3),
+                std::time::Duration::from_secs(10),
+            ],
         }
     }
 }
@@ -595,14 +605,29 @@ fn nonfree_setup<E: Exec>(
                 first_line(&e.to_string())
             )
         })?;
-    m.exec
+    // Tried again after each of `env.sync_retry`: what failed may be a
+    // publish between the database and its signature (audit SH-8), or the
+    // network for a moment. The last failure is the one said.
+    let mut waits = env.sync_retry.iter();
+    let mut tries = 1;
+    while let Err(e) = m
+        .exec
         .output("pacman", &["--config", &conf, "--root", fr, "-Sy"])
-        .map_err(|e| {
-            format!(
-                "[simurvan-nonfree] could not be read ({server}): {}",
-                pacman_reason(&e.to_string())
-            )
-        })?;
+    {
+        let Some(wait) = waits.next() else {
+            return Err(format!(
+                "[simurvan-nonfree] could not be read ({server}): {}{}",
+                pacman_reason(&e.to_string()),
+                if tries > 1 {
+                    format!(" (tried {tries} times)")
+                } else {
+                    String::new()
+                }
+            ));
+        };
+        std::thread::sleep(*wait);
+        tries += 1;
+    }
     Ok(Nonfree { conf, server })
 }
 
@@ -5707,8 +5732,10 @@ mod install_tests {
             arch: simurvan_system::Arch::X86_64,
         };
         let mut events = Vec::new();
+        // One more try of a repository read, at once.
         let env = Env {
             arch: "x86_64".into(),
+            sync_retry: vec![std::time::Duration::ZERO],
             ..Env::default()
         };
         let r = install(&m, &env, &c, &mut |e| events.push(e));
@@ -6386,6 +6413,42 @@ mod install_tests {
         )), "{events:?}");
     }
 
+    /// Audit SH-8 (the installer's half): a `pacman -Sy` of
+    /// `[simurvan-nonfree]` that falls between a publish's database and its
+    /// signature fails once; the row used to wait for the first boot with
+    /// a network for it. It is read on the next try and applied now.
+    #[test]
+    fn a_pascal_desktop_reads_simurvan_nonfree_on_a_second_try() {
+        let (_t, seen, _events, v) = pascal_install(
+            |t| {
+                with_nonfree(script(), t, true)
+                    .ok(&format!("{REPO_SH} --print-nonfree"), NONFREE_SECTION)
+                    .fail(
+                        "pacman --config",
+                        "error: simurvan-nonfree: signature from \"Simurvan\" is invalid\nerror: failed to synchronize all databases (invalid or corrupted database (PGP signature))",
+                    )
+                    .ok("pacman --config", "")
+                    .ok(
+                        "pacman --config",
+                        "base 1-1\nlinux 7.3.6.arch1-1\nnvidia-580xx-utils 580.196.07-1\nnvidia-580xx 580.196.07-2\n",
+                    )
+            },
+            &[
+                "amd-ucode",
+                "libva-nvidia-driver",
+                "nvidia-580xx",
+                "nvidia-580xx-utils",
+            ],
+        );
+        let syncs = seen
+            .iter()
+            .filter(|c| c.starts_with("pacman --config") && c.ends_with(" -Sy"))
+            .count();
+        assert_eq!(syncs, 2, "{seen:?}");
+        assert_eq!(v["rows"][1]["status"], "applied", "{v}");
+        assert_eq!(v["nonfree"][0], "nvidia-580xx", "{v}");
+    }
+
     /// A Pascal install whose `[simurvan-nonfree]` part answers as `then`
     /// scripts it: the driver waits, the rest is installed as without it.
     fn pascal_pending(
@@ -6448,12 +6511,14 @@ mod install_tests {
     #[test]
     fn a_pascal_desktop_waits_when_simurvan_nonfree_cannot_be_read() {
         let (seen, _events, v) = pascal_pending(|s| {
+            let no_host = "error: failed retrieving file 'simurvan-nonfree.db' from github.com : Could not resolve host";
             s.ok(&format!("{REPO_SH} --print-nonfree"), NONFREE_SECTION)
-                .fail("pacman --config", "error: failed retrieving file 'simurvan-nonfree.db' from github.com : Could not resolve host")
+                .fail("pacman --config", no_host)
+                .fail("pacman --config", no_host)
         });
         assert!(v["rows"][1]["why"].as_str().is_some_and(|w| w.starts_with(
             "[simurvan-nonfree] could not be read (https://github.com/simurlabs/pkgs/releases/download/testing-nonfree): "
-        )), "{v}");
+        ) && w.contains("(tried 2 times)")), "{v}");
         assert!(
             !seen
                 .iter()
