@@ -1006,16 +1006,72 @@ mod tests {
         r
     }
 
+    /// A file that belongs to an account other than the one the test runs
+    /// as, holding [`SECRET`] when the test can make one.
+    fn foreign_file(tmp: &Path) -> PathBuf {
+        use std::os::unix::fs::MetadataExt as _;
+        let me = std::fs::metadata(tmp).expect("tmp").uid();
+        if me != 0 {
+            return PathBuf::from("/etc/passwd");
+        }
+        let f = tmp.join("shadow");
+        assert!(std::fs::write(&f, SECRET).is_ok());
+        assert!(std::os::unix::fs::chown(&f, Some(65534), Some(65534)).is_ok());
+        f
+    }
+
     #[test]
-    fn a_link_to_another_file_is_not_followed() {
+    fn a_link_to_another_accounts_file_is_not_followed() {
+        // `system.toml -> /etc/shadow`: another account's file, never read
+        // for a person (ADR 0096, 0149). Run as a person, /etc/passwd
+        // stands in for it (root's); run as root (CI's Arch container), a
+        // file of its own handed to nobody (65534).
         let (s, w) = person_with(|file, tmp| {
-            let target = tmp.join("shadow");
-            assert!(std::fs::write(&target, SECRET).is_ok());
             assert!(std::fs::remove_file(file).is_ok());
+            let target = foreign_file(tmp);
             assert!(std::os::unix::fs::symlink(&target, file).is_ok());
         });
         assert_eq!(s, Settings::SAFE);
-        assert!(w[0].contains("symbolic link"), "{w:?}");
+        assert!(w[0].contains("symbolic link to no regular file"), "{w:?}");
+        assert!(!w[0].contains("root:"), "quoted the file: {w:?}");
+    }
+
+    #[test]
+    fn a_dangling_link_says_what_a_foreign_one_says() {
+        // No answer tells a person whether a path root can read exists.
+        let (s, w) = person_with(|file, tmp| {
+            assert!(std::fs::remove_file(file).is_ok());
+            assert!(std::os::unix::fs::symlink(tmp.join("no-such"), file).is_ok());
+        });
+        assert_eq!(s, Settings::SAFE);
+        assert!(w[0].contains("symbolic link to no regular file"), "{w:?}");
+    }
+
+    #[test]
+    fn a_persons_own_dotfile_link_is_obeyed_under_sudo() {
+        // stow or chezmoi: `~/.config/simurvan/system.toml` is the
+        // person's link to the person's own file (audit RC-1, ADR 0149).
+        let t = tempfile::tempdir().expect("tmp");
+        let home = home_with(t.path(), "saman", 50, false);
+        let uid = my_uid(&home);
+        let file = home.join(".config/simurvan/system.toml");
+        let repo = t.path().join("dotfiles");
+        assert!(std::fs::create_dir_all(&repo).is_ok());
+        assert!(std::fs::rename(&file, repo.join("system.toml")).is_ok());
+        // Relative, as stow makes it, and through a second link.
+        assert!(std::os::unix::fs::symlink(repo.join("system.toml"), repo.join("hop")).is_ok());
+        assert!(std::os::unix::fs::symlink("../../../../dotfiles/hop", &file).is_ok());
+        let passwd = passwd_for("saman", uid, &home);
+        let src = source(None, Some("saman"), &passwd, true, None, Path::new("/x"));
+        let (s, w) = settings_for(src).expect("settings");
+        assert_eq!(w, Vec::<String>::new());
+        assert_eq!(
+            s,
+            Settings {
+                snapshot: false,
+                keep: Some(50)
+            }
+        );
     }
 
     #[test]

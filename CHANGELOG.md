@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a person's own dotfile link is read under sudo; audit RC-1 follow-up; ADR 0149)
+- Under `sudo`, a `~/.config/simurvan/system.toml` that is a link (stow, chezmoi) was refused and the update ran on the safe settings with a warning. A chain of the person's own links ending at the person's own regular file is now read, with every check of ADR 0096. A link of another account, or to a missing, foreign or non-regular file, is still refused with one answer that quotes nothing and does not reveal what is at its end.
+- Tests: `sys_cmds::tests::a_persons_own_dotfile_link_is_obeyed_under_sudo`, `a_link_to_another_accounts_file_is_not_followed`, `a_dangling_link_says_what_a_foreign_one_says`; all three fail with the link walk taken out.
 ### Security (a write follows only a link it can trust; audit RC-4 follow-up; ADR 0148)
 - `write_atomic` followed a symbolic link at the path it writes with no rule, so root writing `--output /tmp/x.conf` where another account had planted `/tmp/x.conf -> /etc/shadow` wrote through the link. Links are now followed by the kernel's `fs.protected_symlinks` rule, applied to every directory others can write: only a link owned by the directory's owner or by the writer. A refused link is an error and nothing is written. Stow and chezmoi links in `~/.config` work as before.
 - The test that a link planted at the temp file's name is not used planted a name no write ever tries, so it could not fail; it now plants `.<name>.tmp-<pid>-0`.
