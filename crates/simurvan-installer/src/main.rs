@@ -344,14 +344,35 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     let began = run_steps(&m, &env, &c)?;
     finish(&m, &env)?;
     say!(" ok the install's steps took {}", tenths(began.elapsed()));
-    if let Ok(k) = std::fs::read_to_string(steps::RECOVERY_KEY) {
-        say!(
-            " ok Recovery key (write it down; it opens the disk if the passphrase is forgotten): {}",
-            k.trim()
-        );
+    if let Some(line) = recovery_key_line(
+        Path::new(steps::RECOVERY_KEY),
+        std::io::IsTerminal::is_terminal(&std::io::stdout()),
+    ) {
+        say!("{line}");
     }
     say!(" ok Simurvan is installed. Remove the USB stick (in the VM: eject the ISO) and reboot.");
     Ok(())
+}
+
+/// The unattended install's line about the recovery key in `key_file`
+/// (encrypted installs only; `None` without one). The key itself only when
+/// stdout is a terminal (`on_terminal`), where a person reads it; else
+/// (a serial console's capture, a CI or ssh log, a pipe) the line names
+/// the file, root's alone (0600, in a 0700 folder on the live system's
+/// RAM), so the secret is never in a log (audit RC-22, ADR 0143).
+fn recovery_key_line(key_file: &Path, on_terminal: bool) -> Option<String> {
+    let key = std::fs::read_to_string(key_file).ok()?;
+    Some(if on_terminal {
+        format!(
+            " ok Recovery key (write it down; it opens the disk if the passphrase is forgotten): {}",
+            key.trim()
+        )
+    } else {
+        format!(
+            " ok Recovery key: not printed, as this output is not a terminal. It is in {} (root only, in memory): copy it somewhere safe before you reboot; it opens the disk if the passphrase is forgotten.",
+            key_file.display()
+        )
+    })
 }
 
 /// The install's steps with their ok lines and full log; a failure lets go
@@ -671,5 +692,31 @@ mod tests {
                 .as_deref(),
             Some("ok\n")
         );
+    }
+
+    const KEY: &str = "123456-234567-345678-456789-567890-678901-789012-890123";
+
+    #[test]
+    fn the_recovery_key_is_printed_only_to_a_terminal() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let file = t.path().join("recovery-key");
+        std::fs::write(&file, format!("{KEY}\n")).expect("write");
+        let shown = recovery_key_line(&file, true).expect("a line");
+        assert!(shown.ends_with(&format!(": {KEY}")), "{shown}");
+        let logged = recovery_key_line(&file, false).expect("a line");
+        assert!(
+            !logged.contains("123456"),
+            "the key reached a log: {logged}"
+        );
+        assert!(logged.contains(&file.display().to_string()), "{logged}");
+        assert!(logged.contains("not printed"), "{logged}");
+    }
+
+    #[test]
+    fn an_install_without_a_recovery_key_says_nothing_of_one() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let file = t.path().join("recovery-key");
+        assert_eq!(recovery_key_line(&file, true), None);
+        assert_eq!(recovery_key_line(&file, false), None);
     }
 }

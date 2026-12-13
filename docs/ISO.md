@@ -500,7 +500,8 @@ this machine. A second key slot holds a recovery key: 8 groups of 6 digits
 system's tmpfs and passed to cryptsetup as a file, never on a command line,
 in the journal, or in the install log. *Done* shows it once with how to use
 it (typed at the passphrase prompt, dashes included); the unattended
-install prints it. The dual-boot E2E opens the root with it, checks two key
+install prints it only when its output is a terminal, and otherwise names
+the file (ADR 0143). The dual-boot E2E opens the root with it, checks two key
 slots and Argon2id, and checks no log holds it.
 
 ## Repair (R on Welcome)
