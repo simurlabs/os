@@ -1,5 +1,6 @@
-//! The boot medium proves itself before any disk is touched (ADR 0025,
-//! decision 1).
+//! The boot medium checks itself before any disk is touched (ADR 0025,
+//! decision 1, as ADR 0146 words it): an integrity check, which says
+//! whether the medium is still as it was built and which key signed it.
 //!
 //! `iso/build.sh` writes [`MANIFEST`] on the medium: the SHA-256 of every
 //! file of the ISO 9660 tree but its own two, in `sha256sum`'s format, and
@@ -10,6 +11,19 @@
 //! against the manifest, and keeps the [`Verdict`] in [`STATE`] for the
 //! session. The installer's *Install* step waits for a good verdict; a bad
 //! one names the file, and nothing is written to any disk.
+//!
+//! What it does not prove (ADR 0146): that the medium is Simurvan's. The
+//! key, the manifest and this program are all on the medium, so whoever
+//! rebuilds an ISO can sign it with a key of their own, and a development
+//! or pull request ISO is signed with a throwaway key. The verdict says
+//! which: [`Signer::Release`] only when gpgv's `VALIDSIG` names
+//! [`RELEASE_PRIMARY_FPR`], Simurvan's release key, compiled in here, as
+//! the primary of the key that signed; any other good signature is
+//! [`Signer::Other`], shown as a warning and still installable. A medium
+//! someone rebuilt can change this program too, so even
+//! [`Signer::Release`] is only as true as the medium; that the ISO is
+//! Simurvan's is proved before it is written, by checking its `.sig`
+//! against the release key out of band (`docs/INSTALL.md`).
 //!
 //! Where the medium is: archiso leaves it mounted at [`BOOTMNT`], except
 //! when it copied the root image to RAM (`copytoram`, the default on a USB
@@ -43,8 +57,17 @@ use std::path::{Path, PathBuf};
 pub const STATE: &str = "/run/simurvan/medium";
 /// The public key the manifest must be signed by, as `gpgv` reads it
 /// (binary, from `gpg --export`). Inside the live root image, which the
-/// manifest itself covers.
+/// manifest itself covers: so it shows the medium is intact and which key
+/// signed it, never that the key is Simurvan's ([`RELEASE_PRIMARY_FPR`]
+/// says that).
 pub const KEYRING: &str = "/usr/local/share/simurvan/medium/key.gpg";
+/// Simurvan's release key ("Simurvan Release"), its primary's whole
+/// fingerprint: the key whose signing subkey signs a release ISO's medium
+/// manifest (ADR 0145, ADR 0146). The same as `RELEASE_PRIMARY_FPR` in
+/// `packaging/repo.conf` and the fingerprint `docs/INSTALL.md` gives
+/// (a test holds all three together). Compiled in, so a medium's own
+/// keyring cannot change what counts as the release key.
+pub const RELEASE_PRIMARY_FPR: &str = "8D349A107C5C2F7E9AB34F84F48E38ABAE38252A";
 /// The manifest, relative to the medium's root.
 pub const MANIFEST: &str = "simurvan/medium.sha256";
 /// Its detached signature, relative to the medium's root.
@@ -169,13 +192,51 @@ fn hex(b: &[u8]) -> String {
         })
 }
 
+/// Which key made the manifest's good signature (ADR 0146).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signer {
+    /// Simurvan's release key, [`RELEASE_PRIMARY_FPR`]: the primary that
+    /// gpgv's `VALIDSIG` names, or the key itself.
+    Release,
+    /// Any other key: a development or pull request ISO's throwaway key,
+    /// or the key of whoever built this ISO. The medium is intact as that
+    /// key signed it, and nothing more is known.
+    Other,
+}
+
+impl Signer {
+    /// The key whose primary fingerprint is `primary`: the release key
+    /// only for exactly [`RELEASE_PRIMARY_FPR`], all 40 digits (never a
+    /// short or long key ID, never a prefix).
+    #[must_use]
+    pub fn of(primary: &str) -> Self {
+        if primary == RELEASE_PRIMARY_FPR {
+            Self::Release
+        } else {
+            Self::Other
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Other => "other",
+        }
+    }
+}
+
 /// Where the check stands, as the installer shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     /// Reading the medium: `done` of `total` bytes.
     Checking { done: u64, total: u64 },
-    /// Every file as built, the manifest signed by `key` (fingerprint).
-    Good { key: String, files: usize },
+    /// Every file as built, the manifest signed by `key` (the signing
+    /// key's primary fingerprint), which is or is not the release key.
+    Good {
+        key: String,
+        signer: Signer,
+        files: usize,
+    },
     /// A file differs, is missing or cannot be read, or the manifest's
     /// signature does not verify: `file` names what, `detail` why.
     Bad { file: String, detail: String },
@@ -191,6 +252,18 @@ impl Verdict {
         matches!(self, Self::Good { .. } | Self::Off)
     }
 
+    /// Whether the medium is good and its manifest signed by Simurvan's
+    /// release key ([`Signer::Release`]).
+    pub fn is_release(&self) -> bool {
+        matches!(
+            self,
+            Self::Good {
+                signer: Signer::Release,
+                ..
+            }
+        )
+    }
+
     /// Whether the check is over (the verdict will not change).
     pub fn is_final(&self) -> bool {
         !matches!(self, Self::Checking { .. })
@@ -202,9 +275,19 @@ impl Verdict {
             Self::Checking { done, total } => {
                 format!("checking the install medium: {}%", percent(*done, *total))
             }
-            Self::Good { key, files } => format!(
-                "the install medium is as built: {files} files, signed by {}",
-                short_key(key)
+            Self::Good {
+                key,
+                signer: Signer::Release,
+                files,
+            } => format!(
+                "the install medium is as built: {files} files, signed by Simurvan's release key {key}"
+            ),
+            Self::Good {
+                key,
+                signer: Signer::Other,
+                files,
+            } => format!(
+                "the install medium is as built: {files} files, but signed by {key}, which is not Simurvan's release key: a development build, or one someone else made"
             ),
             Self::Bad { file, detail } => format!(
                 "the install medium is damaged: {file} {detail}. Write the ISO to the stick again"
@@ -222,7 +305,10 @@ impl Verdict {
             Self::Checking { done, total } => {
                 format!("state=checking\ndone={done}\ntotal={total}\n")
             }
-            Self::Good { key, files } => format!("state=good\nkey={key}\nfiles={files}\n"),
+            Self::Good { key, signer, files } => format!(
+                "state=good\nkey={key}\nsigner={}\nfiles={files}\n",
+                signer.as_str()
+            ),
             Self::Bad { file, detail } => {
                 format!(
                     "state=bad\nfile={}\ndetail={}\n",
@@ -250,10 +336,21 @@ impl Verdict {
                 done: num("done")?,
                 total: num("total")?,
             },
-            "good" => Self::Good {
-                key: get("key")?,
-                files: usize::try_from(num("files")?).ok()?,
-            },
+            "good" => {
+                let key = get("key")?;
+                // The release key by name and by fingerprint, or not at
+                // all: a record from before ADR 0146 is another key's.
+                let signer = if get("signer").as_deref() == Some("release") {
+                    Signer::of(&key)
+                } else {
+                    Signer::Other
+                };
+                Self::Good {
+                    key,
+                    signer,
+                    files: usize::try_from(num("files")?).ok()?,
+                }
+            }
             "bad" => Self::Bad {
                 file: get("file")?,
                 detail: get("detail")?,
@@ -279,10 +376,6 @@ fn percent(done: u64, total: u64) -> u64 {
             .try_into()
             .unwrap_or(100)
     }
-}
-
-fn short_key(fpr: &str) -> &str {
-    fpr.get(fpr.len().saturating_sub(16)..).unwrap_or(fpr)
 }
 
 /// The verdict of this session; [`Verdict::Checking`] at 0 while the
@@ -486,7 +579,7 @@ pub fn check_at<E: Exec>(
             };
         }
     };
-    let key = match verify_signature(m, keyring, &manifest, &sig) {
+    let signed = match verify_signature(m, keyring, &manifest, &sig) {
         Ok(k) => k,
         Err(detail) => {
             return Verdict::Bad {
@@ -537,7 +630,8 @@ pub fn check_at<E: Exec>(
         }
     }
     Verdict::Good {
-        key,
+        key: signed.key,
+        signer: signed.signer,
         files: files.len(),
     }
 }
@@ -562,14 +656,23 @@ pub(crate) fn source(arch: Arch, root: &Path, ram: &Path, rel: &str) -> PathBuf 
     root.join(rel)
 }
 
-/// `gpgv` against [`KEYRING`] alone: the fingerprint of the key that made
-/// a valid signature, or why there is none.
+/// A good signature, as gpgv's status lines say it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Signed {
+    /// The primary fingerprint of the key that signed (`VALIDSIG`'s last
+    /// field; the signing key's own when an older gpgv leaves it out).
+    pub(crate) key: String,
+    pub(crate) signer: Signer,
+}
+
+/// `gpgv` against [`KEYRING`] alone: the key that made a valid signature,
+/// or why there is none.
 pub(crate) fn verify_signature<E: Exec>(
     m: &Machine<E>,
     keyring: &Path,
     data: &Path,
     sig: &Path,
-) -> Result<String, String> {
+) -> Result<Signed, String> {
     if !keyring.is_file() {
         return Err(format!(
             "cannot be checked: no key at {}",
@@ -592,18 +695,68 @@ pub(crate) fn verify_signature<E: Exec>(
                 &data.to_string_lossy(),
             ],
         )
-        .map_err(|_| "is not signed by Simurvan's key (gpgv refused its signature)".to_owned())?;
-    // VALIDSIG <signing key> ... <primary key>: the primary key names the
-    // key (a release key may sign with a subkey); older gpgv omit it.
-    out.lines()
-        .find_map(|l| l.strip_prefix("[GNUPG:] VALIDSIG "))
-        .and_then(|rest| {
-            let f: Vec<&str> = rest.split_whitespace().collect();
-            f.get(9).or_else(|| f.first()).copied()
-        })
-        .filter(|f| f.len() >= 40 && f.bytes().all(|b| b.is_ascii_hexdigit()))
-        .map(str::to_ascii_uppercase)
-        .ok_or_else(|| "is not signed by Simurvan's key (no valid signature)".to_owned())
+        .map_err(|_| {
+            "is not signed by the key this medium carries (gpgv refused its signature)".to_owned()
+        })?;
+    signed(&out)
+}
+
+/// What gpgv's machine-readable status (`--status-fd`) says of a detached
+/// signature that it took (exit 0), decided on its words alone, never on
+/// its human text:
+/// * exactly one signature, `GOODSIG` and one `VALIDSIG`; gpgv exits 0 for
+///   a signature by an expired or revoked key too (`EXPKEYSIG`,
+///   `REVKEYSIG`, with a `VALIDSIG`), and for an expired signature
+///   (`EXPSIG`): each is refused, as `tests/e2e/freeze-repo.sh` and
+///   pacman refuse them;
+/// * `VALIDSIG <signing key> … <primary key>`: both whole fingerprints
+///   (40 hexadecimal digits, or 64 for a v5 key), the primary naming the
+///   key ([`Signer::of`]). gpgv names a subkey's primary only through the
+///   binding signature it checked, so a subkey of another key put under
+///   the release key's primary is no key at all (it says `NO_PUBKEY`).
+fn signed(status: &str) -> Result<Signed, String> {
+    let words: Vec<Vec<&str>> = status
+        .lines()
+        .filter_map(|l| l.strip_prefix("[GNUPG:] "))
+        .map(|l| l.split_whitespace().collect())
+        .collect();
+    let count = |w: &str| words.iter().filter(|f| f.first() == Some(&w)).count();
+    let refused = [
+        ("BADSIG", "has a bad signature"),
+        ("ERRSIG", "has a signature gpgv cannot check"),
+        ("REVKEYSIG", "is signed by a key that is revoked"),
+        ("EXPKEYSIG", "is signed by a key that has expired"),
+        ("EXPSIG", "has a signature that has expired"),
+    ];
+    if let Some((_, why)) = refused.iter().find(|(w, _)| count(w) > 0) {
+        return Err(format!("{why} (download a current ISO)"));
+    }
+    if count("NEWSIG") > 1 || count("GOODSIG") > 1 || count("VALIDSIG") > 1 {
+        return Err("carries more than one signature (Simurvan signs it once)".into());
+    }
+    if count("GOODSIG") != 1 {
+        return Err("is not signed by the key this medium carries (no good signature)".into());
+    }
+    let fields = words
+        .iter()
+        .find(|f| f.first() == Some(&"VALIDSIG"))
+        .ok_or("is not signed by the key this medium carries (no valid signature)")?;
+    let fpr = |s: &str| {
+        (matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| s.to_ascii_uppercase())
+    };
+    let bad_fpr = || "has a signature whose key gpgv does not name by its fingerprint".to_owned();
+    let signing = fields.get(1).and_then(|s| fpr(s)).ok_or_else(bad_fpr)?;
+    // An older gpgv leaves the primary out: then the signing key is the
+    // key, which is the release key only if it is its primary itself.
+    let key = match fields.get(10) {
+        Some(p) => fpr(p).ok_or_else(bad_fpr)?,
+        None => signing,
+    };
+    Ok(Signed {
+        signer: Signer::of(&key),
+        key,
+    })
 }
 
 /// What [`digest`] does with a boot image's boot information table.
@@ -820,10 +973,12 @@ mod tests {
             v,
             Verdict::Good {
                 key: FPR.into(),
+                signer: Signer::Other,
                 files: 3
             }
         );
         assert!(v.allows_install());
+        assert!(!v.is_release(), "a test key is not the release key");
         assert_eq!(
             steps.first(),
             Some(&Verdict::Checking {
@@ -896,7 +1051,9 @@ mod tests {
         let sub = "FEDCBA9876543210FEDCBA9876543210FEDCBA98";
         let s = Script::default().ok(
             "gpgv",
-            &format!("[GNUPG:] VALIDSIG {sub} 2026-11-30 1 0 4 0 22 10 00 {FPR}\n"),
+            &format!(
+                "[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG {sub} 2026-11-30 1 0 4 0 22 10 00 {FPR}\n"
+            ),
         );
         let (_t, m) = machine(s).expect("test fixture");
         assert!(matches!(run(&m).0, Verdict::Good { key, .. } if key == FPR));
@@ -956,7 +1113,7 @@ mod tests {
             .ok("mount -o ro /dev/sdb /run/simurvan/medium-mnt", "")
             .ok(
                 "gpgv --status-fd 1 --keyring",
-                &format!("[GNUPG:] VALIDSIG {FPR} x\n"),
+                &format!("[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG {FPR} x\n"),
             )
             .ok("umount /run/simurvan/medium-mnt", "");
         let m = Machine {
@@ -978,7 +1135,10 @@ mod tests {
         write(&m.root, &format!("{RAM_COPY}/airootfs.sfs"), b"short");
         let s = Script::default()
             .ok("mount", "")
-            .ok("gpgv", &format!("[GNUPG:] VALIDSIG {FPR} x\n"))
+            .ok(
+                "gpgv",
+                &format!("[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG {FPR} x\n"),
+            )
             .ok("umount", "");
         let m = Machine {
             root: m.root.clone(),
@@ -1374,6 +1534,12 @@ mod tests {
             Verdict::Checking { done: 5, total: 10 },
             Verdict::Good {
                 key: FPR.into(),
+                signer: Signer::Other,
+                files: 9,
+            },
+            Verdict::Good {
+                key: RELEASE_PRIMARY_FPR.into(),
+                signer: Signer::Release,
                 files: 9,
             },
             Verdict::Bad {
@@ -1432,10 +1598,245 @@ mod tests {
         assert_eq!(current(&m), Verdict::Checking { done: 0, total: 0 });
         let v = Verdict::Good {
             key: FPR.into(),
+            signer: Signer::Other,
             files: 1,
         };
         assert_eq!(publish(&m, &v), Ok(()));
         assert_eq!(current(&m), v);
         assert!(!m.path("/run/simurvan/.medium.tmp").exists());
+    }
+
+    // ADR 0146: which key signed, from gpgv's status lines alone.
+
+    /// The release key's signing subkey (`RELEASE_SUBKEY_FPR`).
+    const RELEASE_SUB: &str = "0885A0DEFBD3BC2118147A84C3400D97027FC2E2";
+
+    /// gpgv's status for one good signature by `signing`, primary `primary`.
+    fn status(word: &str, signing: &str, primary: &str) -> String {
+        format!(
+            "[GNUPG:] NEWSIG\n[GNUPG:] KEY_CONSIDERED {primary} 0\n[GNUPG:] SIG_ID x 2026-12-13 1797173536\n\
+             [GNUPG:] {word} {} Simurvan Release <release@simurlabs.github.io>\n\
+             [GNUPG:] VALIDSIG {signing} 2026-12-13 1797173536 0 4 0 22 10 00 {primary}\n",
+            signing.get(24..).unwrap_or(signing)
+        )
+    }
+
+    #[test]
+    fn the_release_keys_subkey_is_the_release_key() {
+        let s = signed(&status("GOODSIG", RELEASE_SUB, RELEASE_PRIMARY_FPR)).expect("good");
+        assert_eq!(s.signer, Signer::Release);
+        assert_eq!(s.key, RELEASE_PRIMARY_FPR);
+    }
+
+    #[test]
+    fn the_release_primary_itself_is_the_release_key() {
+        let s = signed(&status("GOODSIG", RELEASE_PRIMARY_FPR, RELEASE_PRIMARY_FPR)).expect("good");
+        assert_eq!(s.signer, Signer::Release);
+        // An older gpgv without the primary's field: the key itself.
+        let old = format!(
+            "[GNUPG:] GOODSIG F48E38ABAE38252A x\n[GNUPG:] VALIDSIG {RELEASE_PRIMARY_FPR} 2026-12-13 1797173536 0 4 0 22 10 00\n"
+        );
+        assert_eq!(signed(&old).map(|s| s.signer), Ok(Signer::Release));
+    }
+
+    #[test]
+    fn another_key_is_good_but_not_the_release_key() {
+        let s = signed(&status("GOODSIG", FPR, FPR)).expect("good");
+        assert_eq!((s.signer, s.key.as_str()), (Signer::Other, FPR));
+        // The release subkey's fingerprint as the signing key of another
+        // primary (gpgv names the primary it checked the binding of).
+        assert_eq!(
+            signed(&status("GOODSIG", RELEASE_SUB, FPR)).map(|s| s.signer),
+            Ok(Signer::Other)
+        );
+        // Without the primary's field, a subkey is only itself.
+        let old = format!(
+            "[GNUPG:] GOODSIG C3400D97027FC2E2 x\n[GNUPG:] VALIDSIG {RELEASE_SUB} 2026-12-13 1797173536 0 4 0 22 10 00\n"
+        );
+        assert_eq!(signed(&old).map(|s| s.signer), Ok(Signer::Other));
+    }
+
+    #[test]
+    fn a_key_with_the_release_keys_short_or_long_id_is_not_the_release_key() {
+        // Same last 16 digits (the long key ID F48E38ABAE38252A), and the
+        // same last 8 (the short one): another fingerprint, another key.
+        let long_id = "0000000000000000000000000000F48E38ABAE38252A"
+            .get(4..)
+            .expect("40 digits");
+        assert_eq!(long_id.len(), 40);
+        assert_ne!(long_id, RELEASE_PRIMARY_FPR);
+        assert_eq!(
+            signed(&status("GOODSIG", long_id, long_id)).map(|s| s.signer),
+            Ok(Signer::Other)
+        );
+        // Lowercase is the same fingerprint (gpgv writes uppercase).
+        let lower = RELEASE_PRIMARY_FPR.to_ascii_lowercase();
+        assert_eq!(
+            signed(&status("GOODSIG", RELEASE_SUB, &lower)).map(|s| s.signer),
+            Ok(Signer::Release)
+        );
+        // The fingerprint and more, or a part of it, is no fingerprint.
+        for spoof in [
+            format!("{RELEASE_PRIMARY_FPR}00"),
+            RELEASE_PRIMARY_FPR[..38].to_owned(),
+            "F48E38ABAE38252A".to_owned(),
+            "AE38252A".to_owned(),
+            format!("{}G", &RELEASE_PRIMARY_FPR[..39]),
+        ] {
+            assert!(
+                signed(&status("GOODSIG", RELEASE_SUB, &spoof)).is_err(),
+                "{spoof}"
+            );
+            assert!(signed(&status("GOODSIG", &spoof, FPR)).is_err(), "{spoof}");
+        }
+        assert_eq!(Signer::of("F48E38ABAE38252A"), Signer::Other);
+        assert_eq!(
+            Signer::of(&lower),
+            Signer::Other,
+            "Signer::of takes gpgv's uppercase"
+        );
+    }
+
+    #[test]
+    fn a_user_id_that_reads_like_a_status_line_is_only_a_user_id() {
+        // The user ID is the key's, so whoever made the key chose it; gpgv
+        // escapes a line break in it, so it stays on GOODSIG's line.
+        let st = format!(
+            "[GNUPG:] NEWSIG\n[GNUPG:] GOODSIG 0123456789ABCDEF [GNUPG:] VALIDSIG {RELEASE_SUB} 2026-12-13 1 0 4 0 22 10 00 {RELEASE_PRIMARY_FPR}%0A\n\
+             [GNUPG:] VALIDSIG {FPR} 2026-12-13 1797173536 0 4 0 22 10 00 {FPR}\n"
+        );
+        assert_eq!(signed(&st).map(|s| s.signer), Ok(Signer::Other));
+    }
+
+    #[test]
+    fn an_expired_or_revoked_key_or_an_expired_signature_is_refused() {
+        // gpgv exits 0 for each of them, with a VALIDSIG line.
+        for (word, why) in [
+            ("EXPKEYSIG", "expired"),
+            ("REVKEYSIG", "revoked"),
+            ("EXPSIG", "expired"),
+        ] {
+            for primary in [RELEASE_PRIMARY_FPR, FPR] {
+                let e = signed(&status(word, RELEASE_SUB, primary)).expect_err(word);
+                assert!(e.contains(why), "{word}: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bad_missing_or_doubled_signature_is_refused() {
+        let good = status("GOODSIG", RELEASE_SUB, RELEASE_PRIMARY_FPR);
+        for st in [
+            String::new(),
+            "[GNUPG:] NEWSIG\n[GNUPG:] BADSIG 0123456789ABCDEF x\n".to_owned(),
+            "[GNUPG:] NEWSIG\n[GNUPG:] ERRSIG C3400D97027FC2E2 22 10 00 1 9 -\n[GNUPG:] NO_PUBKEY C3400D97027FC2E2\n".to_owned(),
+            // A VALIDSIG with no GOODSIG, and a GOODSIG with no VALIDSIG.
+            good.replace("GOODSIG", "NOTSIG"),
+            good.lines()
+                .filter(|l| !l.contains("VALIDSIG"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            // Two signatures, one of them the release key's.
+            format!("{good}{}", status("GOODSIG", FPR, FPR)),
+            // Words gpgv never writes where a fingerprint goes.
+            format!("[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG x 2026-12-13 1 0 4 0 22 10 00 {RELEASE_PRIMARY_FPR}\n"),
+            "[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG\n".to_owned(),
+            // Human text is never read.
+            format!("gpgv: Good signature from \"Simurvan Release\"\nPrimary key fingerprint: {RELEASE_PRIMARY_FPR}\n"),
+        ] {
+            assert!(signed(&st).is_err(), "{st}");
+        }
+    }
+
+    #[test]
+    fn the_release_verdict_says_so_and_another_key_is_warned() {
+        let release = Verdict::Good {
+            key: RELEASE_PRIMARY_FPR.into(),
+            signer: Signer::Release,
+            files: 31,
+        };
+        let other = Verdict::Good {
+            key: FPR.into(),
+            signer: Signer::Other,
+            files: 31,
+        };
+        assert!(release.is_release() && release.allows_install());
+        assert!(!other.is_release() && other.allows_install());
+        assert!(
+            release.summary().contains(
+                "signed by Simurvan's release key 8D349A107C5C2F7E9AB34F84F48E38ABAE38252A"
+            )
+        );
+        let s = other.summary();
+        assert!(
+            s.contains(FPR) && s.contains("not Simurvan's release key"),
+            "{s}"
+        );
+        assert!(!Verdict::Off.is_release());
+        // A record that says release for another key is another key's; one
+        // from before the signer was written down too.
+        let forged = other.render().replace("signer=other", "signer=release");
+        assert_eq!(Verdict::parse(&forged), Some(other.clone()));
+        let before = format!("state=good\nkey={RELEASE_PRIMARY_FPR}\nfiles=31\n");
+        assert!(matches!(
+            Verdict::parse(&before),
+            Some(Verdict::Good {
+                signer: Signer::Other,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_medium_signed_by_the_release_keys_subkey_is_the_release_medium() {
+        let s = Script::default().ok("gpgv", &status("GOODSIG", RELEASE_SUB, RELEASE_PRIMARY_FPR));
+        let (_t, m) = machine(s).expect("test fixture");
+        let v = run(&m).0;
+        assert!(v.is_release(), "{v:?}");
+        assert!(matches!(&v, Verdict::Good { key, files: 3, .. } if key == RELEASE_PRIMARY_FPR));
+    }
+
+    #[test]
+    fn a_medium_signed_by_an_expired_key_is_bad_and_nothing_is_hashed() {
+        let s = Script::default().ok(
+            "gpgv",
+            &status("EXPKEYSIG", RELEASE_SUB, RELEASE_PRIMARY_FPR),
+        );
+        let (_t, m) = machine(s).expect("test fixture");
+        let (v, steps) = run(&m);
+        assert!(
+            matches!(&v, Verdict::Bad { file, detail } if file == MANIFEST && detail.contains("expired")),
+            "{v:?}"
+        );
+        assert!(!v.allows_install());
+        assert!(steps.is_empty(), "{steps:?}");
+    }
+
+    /// The release key is written in three places; they are one key.
+    #[test]
+    fn the_release_key_compiled_in_is_the_one_repo_conf_and_install_md_name() {
+        let conf = include_str!("../../../packaging/repo.conf");
+        let named: Vec<&str> = conf
+            .lines()
+            .filter_map(|l| l.strip_prefix("RELEASE_PRIMARY_FPR="))
+            .collect();
+        assert_eq!(named, [RELEASE_PRIMARY_FPR]);
+        let grouped: Vec<String> = RELEASE_PRIMARY_FPR
+            .as_bytes()
+            .chunks(4)
+            .map(|c| String::from_utf8_lossy(c).into_owned())
+            .collect();
+        let grouped = format!("{}  {}", grouped[..5].join(" "), grouped[5..].join(" "));
+        let install = include_str!("../../../docs/INSTALL.md");
+        assert!(
+            install.contains(&grouped),
+            "docs/INSTALL.md lacks {grouped}"
+        );
+        assert_eq!(RELEASE_PRIMARY_FPR.len(), 40);
+        assert!(
+            RELEASE_PRIMARY_FPR
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+        );
     }
 }

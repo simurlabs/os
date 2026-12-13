@@ -26,6 +26,10 @@ first time it does, and what to send back.
 - Write it as a whole-disk image (`dd if=simurvan-*.iso of=/dev/sdX
   bs=4M oflag=sync status=progress`, Etcher, or Rufus), or copy it as a
   file onto a Ventoy stick.
+- That ISO is signed with a throwaway key, not the release key, so the
+  installer says in amber "The USB stick is intact, but not signed by
+  Simurvan's release key" (ADR 0146). That is expected for it; a release
+  ISO is checked as `docs/INSTALL.md` says.
 - Boot it from the firmware's boot menu in UEFI mode.
 
 ## During

@@ -24,7 +24,7 @@ use ratatui::backend::Backend;
 use simurvan_install_core::answers::{self, Answers, Install};
 use simurvan_install_core::disks::{self, Disk};
 use simurvan_install_core::hardware::{self, Report};
-use simurvan_install_core::medium::{self, Verdict};
+use simurvan_install_core::medium::{self, Signer, Verdict};
 use simurvan_install_core::plan::Plan;
 use simurvan_install_core::preflight::{self, Check};
 use simurvan_install_core::regions::{self, Zone};
@@ -1080,7 +1080,7 @@ impl App {
             self.take_disks(now);
         }
         match confirmed {
-            // ADR 0025: only from a medium that proved itself.
+            // ADR 0025: only from a medium whose check passed.
             Ok(c) if self.medium.allows_install() => {
                 self.sure = None;
                 self.screen = Screen::Installing;
@@ -2274,7 +2274,8 @@ pub fn render_all(dir: &std::path::Path) -> Result<(), String> {
     };
     shot("1-simurvan", &a)?;
     a.medium = Verdict::Good {
-        key: "0123456789ABCDEF0123456789ABCDEF01234567".into(),
+        key: medium::RELEASE_PRIMARY_FPR.into(),
+        signer: Signer::Release,
         files: 31,
     };
     a.hardware = sample_report();
@@ -2706,6 +2707,7 @@ mod tests {
         );
         let c = a.set_medium(Verdict::Good {
             key: "F".repeat(40),
+            signer: Signer::Other,
             files: 3,
         });
         assert!(c.is_some(), "not confirmed");
@@ -3084,6 +3086,7 @@ mod tests {
             Verdict::Off,
             Verdict::Good {
                 key: "F".repeat(40),
+                signer: Signer::Other,
                 files: 1,
             },
         ] {
@@ -3102,13 +3105,18 @@ mod tests {
         assert!(render_text(&a, 100, 34).contains("Checking the USB stick \u{00B7} 25 %"));
         let _ = a.set_medium(Verdict::Good {
             key: "AB".repeat(20),
+            signer: Signer::Other,
             files: 9,
         });
         let text = render_text(&a, 100, 34);
-        assert!(text.contains("The USB stick is intact"), "{text}");
+        // ADR 0146: another key than the release key is said on the screen.
+        assert!(
+            text.contains("The USB stick is intact, but not signed by Simurvan's release key"),
+            "{text}"
+        );
         // ADR 0069: the file count and the signing key are in the log.
         assert!(
-            !text.contains("signed by") && !text.contains("9 files"),
+            !text.contains("ABABABAB") && !text.contains("9 files"),
             "{text}"
         );
         let path = t.path().join("install.log");
@@ -3116,9 +3124,55 @@ mod tests {
         log_begins(&a, &mut log);
         let written = std::fs::read_to_string(&path).expect("log");
         assert!(
-            written.contains("as built: 9 files, signed by ABABABABABABABAB"),
+            written.contains(&format!(
+                "as built: 9 files, but signed by {}, which is not Simurvan's release key",
+                "AB".repeat(20)
+            )),
             "{written}"
         );
+    }
+
+    #[test]
+    fn the_release_key_and_another_key_look_different_on_every_screen_that_shows_the_medium() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let release = Verdict::Good {
+            key: medium::RELEASE_PRIMARY_FPR.into(),
+            signer: Signer::Release,
+            files: 9,
+        };
+        let other = Verdict::Good {
+            key: "AB".repeat(20),
+            signer: Signer::Other,
+            files: 9,
+        };
+        let mut a = app(t.path());
+        let _ = a.set_medium(release.clone());
+        let text = render_text(&a, 100, 34);
+        assert!(
+            text.contains("The USB stick is intact and signed by Simurvan's release key"),
+            "{text}"
+        );
+        assert!(!text.contains("8D349A10"), "{text}");
+        let _ = a.set_medium(other.clone());
+        let text = render_text(&a, 100, 34);
+        assert!(
+            text.contains("not signed by Simurvan's release key"),
+            "{text}"
+        );
+        assert!(!text.contains("and signed by"), "{text}");
+        // On the summary, where Enter begins the install: another key is
+        // said there too; the release key leaves the screen as it was.
+        let mut a = at_sure(t.path());
+        let _ = a.set_medium(other);
+        let text = render_text(&a, 120, 50);
+        assert!(
+            text.contains("not signed by Simurvan's release key"),
+            "{text}"
+        );
+        let mut a = at_sure(t.path());
+        let _ = a.set_medium(release);
+        let text = render_text(&a, 120, 50);
+        assert!(!text.contains("USB stick"), "{text}");
     }
 
     #[test]

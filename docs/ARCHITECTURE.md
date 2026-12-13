@@ -71,7 +71,7 @@ Recorded as ADRs in [docs/adr](adr/):
 - [0012](adr/0012-dated-arch-snapshots.md) to [0020](adr/0020-second-repository-host.md): dated Arch snapshots, stable by promotion, graphical login, Quickshell, aarch64, package caches, a second repository host
 - [0021](adr/0021-limine-bootloader.md) Limine is the boot loader (phase 1A; supersedes 0010 when done)
 - [0022](adr/0022-native-installer.md) Simurvan's own installer on the ISO (phase 1B; supersedes 0007 when done)
-- [0023](adr/0023-dual-boot-free-space-and-boot-look.md) to [0027](adr/0027-image-install-rescue-and-verified-boot.md): dual boot, encryption, a medium that proves itself, the ISO's boot look, the next-generation ISO
+- [0023](adr/0023-dual-boot-free-space-and-boot-look.md) to [0027](adr/0027-image-install-rescue-and-verified-boot.md): dual boot, encryption, a medium checked before the disk (an integrity check, ADR 0146), the ISO's boot look, the next-generation ISO
 - [0028](adr/0028-one-home-for-simurvan-files.md) One home for Simurvan's files (`/usr/share/simurvan`), three config layers, a sectioned desktop config
 - [0029](adr/0029-machine-state-converges.md) Machine state converges on every update (`simurvan state`)
 - [0030](adr/0030-latin-first-keyboard.md) to [0034](adr/0034-boot-screen-holds-the-prompt.md): a Latin first keyboard layout, the firmware entry by partition, TRIM through encryption, the keyboard before unlock, the passphrase on the boot screen

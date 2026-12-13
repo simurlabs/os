@@ -115,13 +115,16 @@ else
     journalctl -b -k -o short-monotonic --no-pager 2>&1 | tail -n 80
     journalctl -b -u systemd-udevd -o short-monotonic --no-pager 2>&1 | tail -n 20
 fi
-# The medium proved itself before anything is installed (ADR 0025): every
-# file against the signed manifest, read in the background from boot.
+# The medium's check passed before anything is installed (ADR 0025): every
+# file against the signed manifest, read in the background from boot. An
+# E2E ISO is signed with a throwaway key, so the verdict must say it is
+# not the release key's (ADR 0146).
 e2e_wait 900 grep -qxE 'state=(good|bad|off|unavailable)' /run/simurvan/medium
 medium=$(tr '\n' ' ' </run/simurvan/medium 2>&1)
 if grep -qx 'state=good' /run/simurvan/medium 2>/dev/null &&
+    grep -qx 'signer=other' /run/simurvan/medium &&
     [[ $(systemctl show -P Result simurvan-medium-check.service) == success ]]; then
-    say "PASS the install medium proved itself: $medium"
+    say "PASS the install medium is intact, signed by a key that is not the release key: $medium"
 else
     say "FAIL the install medium check: $medium"
     journalctl -b -u simurvan-medium-check.service --no-pager -o short-monotonic 2>&1 | tail -n 20
