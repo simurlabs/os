@@ -21,7 +21,10 @@ pub enum Target {
     /// `~/.config/mako/simurvan-theme`: notifications, with the do-not-disturb
     /// mode. The user's `~/.config/mako/config` includes it first.
     Mako,
-    /// `~/.config/hypr/hyprlock.conf`: the lock screen (hyprlang, not Lua).
+    /// `~/.config/hypr/simurvan-hyprlock-theme.conf`: the lock screen's
+    /// colours and rounding as hyprlang variables (`$simurvan_base`, …),
+    /// sourced by the person's own `hyprlock.conf` (skel), which holds the
+    /// layout and is never written again (ADR 0137).
     Hyprlock,
 }
 
@@ -126,68 +129,27 @@ fn hyprlock(t: &Theme) -> String {
     let mut s = header(t, Target::Hyprlock);
     let _ = write!(
         s,
-        "
-general {{
-    hide_cursor = true
-    ignore_empty_input = true
-}}
+        "# Sourced by ~/.config/hypr/hyprlock.conf (`source = simurvan-hyprlock-theme.conf`).
 
-background {{
-    monitor =
-    color = rgb({base})
-}}
-
-label {{
-    monitor =
-    text = $TIME
-    color = rgb({text})
-    font_size = 88
-    font_family = Inter
-    position = 0, 120
-    halign = center
-    valign = center
-}}
-
-label {{
-    monitor =
-    text = cmd[update:60000] date +'%A, %d %B'
-    color = rgb({muted})
-    font_size = 18
-    font_family = Inter
-    position = 0, 40
-    halign = center
-    valign = center
-}}
-
-input-field {{
-    monitor =
-    size = 320, 52
-    outline_thickness = 2
-    rounding = {radius}
-    outer_color = rgb({border})
-    inner_color = rgb({surface})
-    font_color = rgb({text})
-    check_color = rgb({accent})
-    fail_color = rgb({danger})
-    capslock_color = rgb({warning})
-    fade_on_empty = false
-    placeholder_text = Password
-    fail_text = Wrong password
-    dots_center = true
-    position = 0, -60
-    halign = center
-    valign = center
-}}
+$simurvan_base = rgb({base})
+$simurvan_surface = rgb({surface})
+$simurvan_border = rgb({border})
+$simurvan_text = rgb({text})
+$simurvan_muted = rgb({muted})
+$simurvan_accent = rgb({accent})
+$simurvan_danger = rgb({danger})
+$simurvan_warning = rgb({warning})
+$simurvan_radius = {radius}
 ",
         base = c.base.hex(),
+        surface = c.surface.hex(),
+        border = c.border.hex(),
         text = c.text.hex(),
         muted = c.muted.hex(),
-        radius = t.shape.radius_control,
-        border = c.border.hex(),
-        surface = c.surface.hex(),
         accent = c.accent.hex(),
         danger = c.danger.hex(),
         warning = c.warning.hex(),
+        radius = t.shape.radius_control,
     );
     s
 }
@@ -439,6 +401,43 @@ mod tests {
             assert_eq!(Target::from_name(t.name()), Some(t));
         }
         assert_eq!(Target::from_name("nope"), None);
+    }
+
+    /// Audit RC-20, ADR 0137: the lock screen's render is variables only,
+    /// never a layout of its own, and it defines every `$simurvan_*` name
+    /// the skel `hyprlock.conf` uses (an undefined one would be a literal
+    /// to hyprlock), from the theme.
+    #[test]
+    fn the_lock_screen_render_is_the_variables_the_skel_file_uses() {
+        let skel = include_str!("../../../system/usr/share/simurvan/skel/hypr/hyprlock.conf");
+        let first = skel
+            .lines()
+            .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'));
+        assert_eq!(first, Some("source = simurvan-hyprlock-theme.conf"));
+        // What hyprlang reads: a `#` starts a comment to the end of the line.
+        let used: std::collections::BTreeSet<&str> = skel
+            .lines()
+            .map(|l| l.split_once('#').map_or(l, |(code, _)| code))
+            .flat_map(|l| l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$')))
+            .filter(|w| w.starts_with("$simurvan_"))
+            .collect();
+        assert!(used.len() >= 8, "{used:?}");
+        for th in all() {
+            let r = render(&th, Target::Hyprlock);
+            let defined: std::collections::BTreeSet<&str> = r
+                .lines()
+                .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+                .map(|l| {
+                    let (name, value) = l.split_once(" = ").expect("a variable");
+                    assert!(!value.is_empty(), "{l}");
+                    name
+                })
+                .collect();
+            assert_eq!(defined, used, "{}", th.name);
+            assert!(!r.contains('{'), "no section of its own: {r}");
+            assert!(r.contains(&format!("$simurvan_base = rgb({})", th.colors.base.hex())));
+            assert!(r.contains(&format!("$simurvan_radius = {}", th.shape.radius_control)));
+        }
     }
 
     #[test]

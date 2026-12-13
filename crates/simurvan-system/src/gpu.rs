@@ -11,7 +11,12 @@
 //!
 //! The modules come from sysfs, as bound now (the drivers this machine
 //! really uses: Simurvan's own builds run on this machine, the installer's
-//! on the live system of the same hardware):
+//! on the live system of the same hardware), and from each display
+//! device's `modalias` resolved through every installed kernel's
+//! `modules.alias` less what modprobe.d blacklists, as udev would load
+//! them ([`alias_modules`], ADR 0121): a boot with the display fallback
+//! (`nomodeset`), or one whose GPU driver failed, binds none, and the
+//! machine's own driver must still be its driver (audit SY-18):
 //!
 //! - every PCI device of class `0x03` (VGA, XGA, 3D or other display
 //!   controller): its driver, and the drivers of the virtio devices under
@@ -54,12 +59,19 @@ fn bound_module(dev: &Path) -> Option<String> {
     Some(crate::input::norm(&link.file_name()?.to_string_lossy()))
 }
 
-/// The modules of the virtio devices under a PCI function (`virtioN`): a
-/// virtio GPU's PCI function is bound by `virtio_pci`, and `virtio_gpu`
-/// drives the virtio device under it. Its DRM card's device is the PCI
-/// function itself (run 47133617356: card1's device is 0000:00:02.0,
-/// driver virtio-pci), so only this names `virtio_gpu`.
-fn virtio_children(dev: &Path) -> Vec<String> {
+/// Whether a `/sys/class/drm` entry is a card (`card0`), not one of its
+/// connectors (`card0-HDMI-A-1`) or a render node (`renderD128`).
+fn is_card(name: &str) -> bool {
+    name.strip_prefix("card")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The virtio devices under a PCI function (`virtioN`): a virtio GPU's
+/// PCI function is bound by `virtio_pci`, and `virtio_gpu` drives the
+/// virtio device under it. Its DRM card's device is the PCI function
+/// itself (run 47133617356: card1's device is 0000:00:02.0, driver
+/// virtio-pci), so only this names `virtio_gpu`.
+fn virtio_devices(dev: &Path) -> Vec<std::path::PathBuf> {
     let Ok(list) = std::fs::read_dir(dev) else {
         return Vec::new();
     };
@@ -70,46 +82,200 @@ fn virtio_children(dev: &Path) -> Vec<String> {
                 .strip_prefix("virtio")
                 .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
         })
-        .filter_map(|e| bound_module(&e.path()))
+        .map(|e| e.path())
         .collect()
 }
 
-/// Whether a `/sys/class/drm` entry is a card (`card0`), not one of its
-/// connectors (`card0-HDMI-A-1`) or a render node (`renderD128`).
-fn is_card(name: &str) -> bool {
-    name.strip_prefix("card")
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// The modules of the drivers bound to the display devices of the machine
-/// under `root`: those of its DRM cards' devices (`sys/class/drm/cardN/
-/// device`) and of its PCI display controllers (`sys/bus/pci/devices`), by
-/// the kernel's name (dashes as underscores), sorted. Empty when sysfs
-/// cannot be read.
-pub fn display_modules(root: &Path) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
+/// The machine's display devices under `root`: its DRM cards' devices
+/// (`sys/class/drm/cardN/device`) and its PCI display controllers
+/// (`sys/bus/pci/devices`), each with the virtio devices under it.
+fn display_devices(root: &Path) -> Vec<std::path::PathBuf> {
+    let mut devs = Vec::new();
     if let Ok(cards) = std::fs::read_dir(root.join("sys/class/drm")) {
-        found.extend(
+        devs.extend(
             cards
                 .flatten()
                 .filter(|e| is_card(&e.file_name().to_string_lossy()))
-                .flat_map(|e| {
-                    let dev = e.path().join("device");
-                    bound_module(&dev).into_iter().chain(virtio_children(&dev))
-                }),
+                .map(|e| e.path().join("device")),
         );
     }
     if let Ok(list) = std::fs::read_dir(root.join("sys/bus/pci/devices")) {
-        found.extend(
-            list.flatten()
-                .map(|e| e.path())
-                .filter(|dev| {
-                    is_display(&std::fs::read_to_string(dev.join("class")).unwrap_or_default())
-                })
-                .flat_map(|dev| bound_module(&dev).into_iter().chain(virtio_children(&dev))),
-        );
+        devs.extend(list.flatten().map(|e| e.path()).filter(|dev| {
+            is_display(&std::fs::read_to_string(dev.join("class")).unwrap_or_default())
+        }));
     }
+    let children: Vec<_> = devs.iter().flat_map(|d| virtio_devices(d)).collect();
+    devs.extend(children);
+    devs
+}
+
+/// The modules of this machine's display devices under `root`, by the
+/// kernel's name (dashes as underscores), sorted: the drivers bound to
+/// them now, and the drivers their `modalias` asks for ([`alias_modules`]),
+/// so a boot that bound none (the display fallback's `nomodeset`, a GPU
+/// driver that failed) still names the machine's own (ADR 0121). Empty
+/// when sysfs cannot be read.
+pub fn display_modules(root: &Path) -> BTreeSet<String> {
+    let devs = display_devices(root);
+    let mut found: BTreeSet<String> = devs.iter().filter_map(|d| bound_module(d)).collect();
+    let aliases: Vec<String> = devs
+        .iter()
+        .filter_map(|d| std::fs::read_to_string(d.join("modalias")).ok())
+        .map(|a| a.trim().to_owned())
+        .filter(|a| !a.is_empty())
+        .collect();
+    found.extend(alias_modules(root, &aliases));
     found
+}
+
+/// The modules that udev would load for devices with the modaliases
+/// `aliases` (`modprobe -R`): every module an `alias PATTERN MODULE` line
+/// of an installed kernel's `usr/lib/modules/*/modules.alias` matches
+/// (fnmatch(3) patterns, as kmod matches them), less the modules a
+/// `blacklist` line of modprobe.d(5) names (`etc`, `run`, `usr/lib` and
+/// `lib` `modprobe.d/*.conf`), which aliases never load. Every kernel's
+/// list, not the running one's: the fallback is built for the installed
+/// kernel, and an update may have removed the running one's modules.
+pub fn alias_modules(root: &Path, aliases: &[String]) -> BTreeSet<String> {
+    if aliases.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut found = BTreeSet::new();
+    let Ok(kernels) = std::fs::read_dir(root.join("usr/lib/modules")) else {
+        return found;
+    };
+    for k in kernels.flatten() {
+        let Ok(text) = std::fs::read_to_string(k.path().join("modules.alias")) else {
+            continue;
+        };
+        for l in text.lines() {
+            let mut w = l.split_whitespace();
+            let (Some("alias"), Some(pattern), Some(module), None) =
+                (w.next(), w.next(), w.next(), w.next())
+            else {
+                continue;
+            };
+            if aliases
+                .iter()
+                .any(|a| fnmatch(pattern.as_bytes(), a.as_bytes()))
+            {
+                found.insert(crate::input::norm(module));
+            }
+        }
+    }
+    let blacklisted = blacklisted(root);
+    found.retain(|m| !blacklisted.contains(m));
+    found
+}
+
+/// The modules modprobe.d(5) blacklists under `root`, by the kernel's
+/// name: the `blacklist` lines of every `*.conf` in `etc`, `run`,
+/// `usr/lib` and `lib` `modprobe.d`, where a file name in an earlier
+/// directory hides the same name in a later one (so `/etc` overrides a
+/// package's file, and a link to `/dev/null` there disables it).
+fn blacklisted(root: &Path) -> BTreeSet<String> {
+    let mut files: std::collections::BTreeMap<std::ffi::OsString, std::path::PathBuf> =
+        std::collections::BTreeMap::new();
+    for dir in [
+        "etc/modprobe.d",
+        "run/modprobe.d",
+        "usr/lib/modprobe.d",
+        "lib/modprobe.d",
+    ] {
+        let Ok(list) = std::fs::read_dir(root.join(dir)) else {
+            continue;
+        };
+        for e in list.flatten() {
+            let path = e.path();
+            if path.extension().is_some_and(|x| x == "conf") {
+                files.entry(e.file_name()).or_insert(path);
+            }
+        }
+    }
+    files
+        .values()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .flat_map(|t| {
+            t.lines()
+                .filter_map(|l| {
+                    let mut w = l.split_whitespace();
+                    (w.next() == Some("blacklist"))
+                        .then(|| w.next().map(crate::input::norm))
+                        .flatten()
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// fnmatch(3) without flags, as kmod matches an alias pattern: `*` any
+/// run, `?` one byte, `[...]` a set (ranges, `!` or `^` to negate, a `]`
+/// first is in the set), `\` takes the next byte as itself, any other
+/// byte is itself. A failed match goes back only to the last `*`, so a
+/// pattern with many (`pci:v*d*sv*sd*bc*sc*i*`) costs at most its length
+/// times the text's, never one try per way to split the text.
+fn fnmatch(pattern: &[u8], text: &[u8]) -> bool {
+    let (mut p, mut t) = (0, 0);
+    // Where the last `*` was, and the text position it matched up to.
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        if pattern.get(p) == Some(&b'*') {
+            p += 1;
+            star = Some((p, t));
+            continue;
+        }
+        if let Some(len) = one(&pattern[p..], text[t]) {
+            p += len;
+            t += 1;
+            continue;
+        }
+        let Some((sp, st)) = star else {
+            return false;
+        };
+        // The last `*` takes one more byte, and the rest is tried again.
+        p = sp;
+        t = st + 1;
+        star = Some((sp, t));
+    }
+    pattern[p..].iter().all(|&b| b == b'*')
+}
+
+/// Whether the first element of `pattern` (not `*`) matches the byte `c`:
+/// the element's length when it does.
+fn one(pattern: &[u8], c: u8) -> Option<usize> {
+    match *pattern.first()? {
+        b'?' => Some(1),
+        b'\\' => match pattern.get(1) {
+            Some(&e) => (e == c).then_some(2),
+            None => (c == b'\\').then_some(1),
+        },
+        b'[' => {
+            let rest = &pattern[1..];
+            let (negate, set) = match rest.first() {
+                Some(b'!' | b'^') => (true, &rest[1..]),
+                _ => (false, rest),
+            };
+            // A `]` right after `[` (or `[!`) is in the set; none closing
+            // it makes the `[` itself.
+            let Some(end) = set.iter().skip(1).position(|&b| b == b']').map(|i| i + 1) else {
+                return (c == b'[').then_some(1);
+            };
+            let body = &set[..end];
+            let mut hit = false;
+            let mut i = 0;
+            while i < body.len() {
+                if i + 2 < body.len() && body[i + 1] == b'-' {
+                    hit |= (body[i]..=body[i + 2]).contains(&c);
+                    i += 3;
+                } else {
+                    hit |= body[i] == c;
+                    i += 1;
+                }
+            }
+            (hit != negate).then_some(pattern.len() - set.len() + end + 1)
+        }
+        b => (b == c).then_some(1),
+    }
 }
 
 /// The GPU drivers among [`FIRMWARE_DRIVERS`] that an initramfs listing
@@ -283,6 +449,116 @@ mod tests {
         );
         let got: Vec<String> = display_modules(t.path()).into_iter().collect();
         assert_eq!(got, vec!["udl".to_owned()]);
+    }
+
+    /// Audit SY-18, ADR 0121: with the display fallback (`nomodeset`), or
+    /// a GPU driver that failed this boot, no driver is bound, and the
+    /// machine's own counted as another GPU's: the next update rebuilt
+    /// the fallback image without it. Its modalias still names it, as
+    /// udev would load it; a blacklisted module is not counted.
+    #[test]
+    fn a_gpu_no_driver_took_this_boot_is_named_by_its_modalias() {
+        let t = tempfile::tempdir();
+        assert!(t.is_ok(), "temp dir");
+        let Ok(t) = t else { return };
+        let r = t.path();
+        assert!(device(r, "0000:00:02.0", "0x030000", None).is_some());
+        assert!(device(r, "0000:01:00.0", "0x030200", None).is_some());
+        let pci = r.join("sys/devices/pci0000:00");
+        let intel = "pci:v00008086d00009A49sv00001028sd00000A1Fbc03sc00i00";
+        let nvidia = "pci:v000010DEd00002520sv00001028sd00000A1Fbc03sc02i00";
+        assert!(std::fs::write(pci.join("0000:00:02.0/modalias"), format!("{intel}\n")).is_ok());
+        assert!(std::fs::write(pci.join("0000:01:00.0/modalias"), format!("{nvidia}\n")).is_ok());
+        assert_eq!(
+            display_modules(r),
+            BTreeSet::new(),
+            "no modules.alias: nothing to resolve"
+        );
+        let k = r.join("usr/lib/modules/6.18.0-arch1-1");
+        assert!(std::fs::create_dir_all(&k).is_ok());
+        assert!(
+            std::fs::write(
+                k.join("modules.alias"),
+                "# Aliases extracted from modules themselves.\n\
+                 alias pci:v00008086d00009A49sv*sd*bc03sc*i* i915\n\
+                 alias pci:v00008086d00009A40sv*sd*bc03sc*i* i915\n\
+                 alias pci:v000010DEd*sv*sd*bc03sc*i* nouveau\n\
+                 alias pci:v000010DEd*sv*sd*bc03sc0[02]i00* nvidia\n\
+                 alias pci:v00001002d*sv*sd*bc03sc*i* amdgpu\n\
+                 alias usb:v*p*d*dc*dsc*dp*ic*isc*ip*in* usbcore\n"
+            )
+            .is_ok()
+        );
+        let got: Vec<String> = display_modules(r).into_iter().collect();
+        assert_eq!(got, ["i915", "nouveau", "nvidia"]);
+        // nvidia-utils blacklists nouveau: udev never loads it.
+        let d = r.join("usr/lib/modprobe.d");
+        assert!(std::fs::create_dir_all(&d).is_ok());
+        assert!(std::fs::write(d.join("nvidia-utils.conf"), "blacklist nouveau\n").is_ok());
+        let present = display_modules(r);
+        let got: Vec<&str> = present.iter().map(String::as_str).collect();
+        assert_eq!(got, ["i915", "nvidia"]);
+        // The fallback fact no longer takes the machine's own i915 for
+        // another GPU's.
+        let listing = "usr/lib/modules/6.18.0-arch1-1/kernel/drivers/gpu/drm/i915/i915.ko.zst\n";
+        assert_eq!(foreign_drivers(listing, &present), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn alias_patterns_match_as_fnmatch_does() {
+        for (p, t, want) in [
+            ("pci:v00008086d*sv*", "pci:v00008086d00009A49sv0000", true),
+            ("pci:v00008086d*sv*", "pci:v00001002d00009A49sv0000", false),
+            ("a?c", "abc", true),
+            ("a?c", "ac", false),
+            ("sc0[02]i", "sc02i", true),
+            ("sc0[02]i", "sc01i", false),
+            ("sc0[!02]i", "sc01i", true),
+            ("x[0-9A-F]y", "xBy", true),
+            ("x[0-9A-F]y", "xby", false),
+            ("x[]]y", "x]y", true),
+            ("x[y", "x[y", true),
+            ("*", "", true),
+            ("", "a", false),
+            ("a*", "a", true),
+            ("*b", "ab", true),
+            ("*b", "ba", false),
+            ("a\\*b", "a*b", true),
+            ("a\\*b", "axb", false),
+            ("x[!]]y", "xay", true),
+            ("x[!]]y", "x]y", false),
+        ] {
+            assert_eq!(fnmatch(p.as_bytes(), t.as_bytes()), want, "{p} {t}");
+        }
+        // A generic class alias against a long modalias that fails at its
+        // end: one pass per `*`, not one try per way to split the text.
+        let generic = b"pci:v*d*sv*sd*bc*sc*i*x*y*z*q";
+        let alias = b"pci:v000010DEd00002520sv00001028sd00000A1Fbc03sc02i00";
+        let began = std::time::Instant::now();
+        assert!(!fnmatch(generic, alias));
+        assert!(began.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    /// modprobe.d(5): a file in `/etc` hides the package's file of the
+    /// same name, so an admin who masks a blacklist (`/dev/null`) gets the
+    /// module back as udev would.
+    #[test]
+    fn an_etc_file_hides_the_packages_blacklist_of_the_same_name() {
+        let t = tempfile::tempdir();
+        assert!(t.is_ok(), "temp dir");
+        let Ok(t) = t else { return };
+        let r = t.path();
+        for d in ["usr/lib/modprobe.d", "etc/modprobe.d"] {
+            assert!(std::fs::create_dir_all(r.join(d)).is_ok());
+        }
+        let pkg = r.join("usr/lib/modprobe.d/nvidia-utils.conf");
+        assert!(std::fs::write(&pkg, "blacklist nouveau\n").is_ok());
+        assert!(std::fs::write(r.join("usr/lib/modprobe.d/x.conf"), "blacklist radeon\n").is_ok());
+        let got: Vec<String> = blacklisted(r).into_iter().collect();
+        assert_eq!(got, ["nouveau", "radeon"]);
+        assert!(std::fs::write(r.join("etc/modprobe.d/nvidia-utils.conf"), "").is_ok());
+        let got: Vec<String> = blacklisted(r).into_iter().collect();
+        assert_eq!(got, ["radeon"]);
     }
 
     #[test]

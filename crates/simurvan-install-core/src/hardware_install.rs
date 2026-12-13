@@ -702,32 +702,48 @@ fn key(arg: &str) -> &str {
     arg.split_once('=').map_or(arg, |(k, _)| k)
 }
 
-/// `base` with `extra` appended: an argument already there with the same
-/// value is not repeated; one there with another value, or given two values
-/// by `extra` itself, is refused (as `Table::problems` refuses it in the
-/// table), and nothing is merged.
-///
-/// # Errors
-///
-/// Names each key given two values.
-pub fn merge_cmdline(base: &str, extra: &[String]) -> Result<String, String> {
+/// What [`merge_cmdline`] made of the plan's kernel arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergedCmdline {
+    /// The installer's line with every argument that could be added.
+    pub line: String,
+    /// Each argument left out, with why (a key already given another
+    /// value, or a word that is not one argument). Empty: all were added.
+    pub refused: Vec<String>,
+}
+
+/// `base` with `extra` appended. An argument already there is not
+/// repeated. One whose key is already there with another value, or given
+/// two values by `extra` itself, is left out and named in
+/// [`MergedCmdline::refused`] (as `Table::problems` refuses it in the
+/// table); every other argument is still added, so one row's conflict
+/// never costs another row its arguments (audit IC-13). A key the kernel
+/// or kmod reads at every occurrence
+/// ([`simurvan_system::hardware_rows::REPEATABLE_KERNEL_ARGS`], such as
+/// `modprobe.blacklist`) takes each value.
+pub fn merge_cmdline(base: &str, extra: &[String]) -> MergedCmdline {
     let mut words: Vec<String> = base.split_whitespace().map(str::to_owned).collect();
-    let mut conflicts = Vec::new();
+    let mut refused = Vec::new();
     for a in extra {
         if a.is_empty() || a.chars().any(char::is_whitespace) {
-            conflicts.push(format!("not one kernel argument: {a:?}"));
+            refused.push(format!("not one kernel argument: {a:?}"));
+            continue;
+        }
+        if words.iter().any(|w| w == a) {
+            continue;
+        }
+        if simurvan_system::hardware_rows::repeatable_kernel_arg(key(a)) {
+            words.push(a.clone());
             continue;
         }
         match words.iter().find(|w| key(w) == key(a)) {
-            Some(w) if w == a => {}
-            Some(w) => conflicts.push(format!("{} is {w} already, not {a}", key(a))),
+            Some(w) => refused.push(format!("{} is {w} already, not {a}", key(a))),
             None => words.push(a.clone()),
         }
     }
-    if conflicts.is_empty() {
-        Ok(words.join(" "))
-    } else {
-        Err(conflicts.join("; "))
+    MergedCmdline {
+        line: words.join(" "),
+        refused,
     }
 }
 
@@ -1638,12 +1654,16 @@ vendor = 0x046d
     #[test]
     fn kernel_arguments_merge_once_and_conflicts_are_refused() {
         let args = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let ok = |line: &str| MergedCmdline {
+            line: line.into(),
+            refused: Vec::new(),
+        };
         assert_eq!(
             merge_cmdline(
                 "root=UUID=r rw quiet",
                 &args(&["nvidia_drm.fbdev=1", "nvidia_drm.modeset=1"])
             ),
-            Ok("root=UUID=r rw quiet nvidia_drm.fbdev=1 nvidia_drm.modeset=1".into())
+            ok("root=UUID=r rw quiet nvidia_drm.fbdev=1 nvidia_drm.modeset=1")
         );
         // Already there with the same value: not repeated.
         assert_eq!(
@@ -1651,36 +1671,104 @@ vendor = 0x046d
                 "quiet nvidia_drm.modeset=1",
                 &args(&["nvidia_drm.modeset=1"])
             ),
-            Ok("quiet nvidia_drm.modeset=1".into())
+            ok("quiet nvidia_drm.modeset=1")
         );
         assert_eq!(
             merge_cmdline("quiet", &args(&["quiet", "quiet"])),
-            Ok("quiet".into())
+            ok("quiet")
         );
         assert_eq!(
             merge_cmdline(
                 "quiet nvidia_drm.modeset=0",
                 &args(&["nvidia_drm.modeset=1"])
             ),
-            Err(
-                "nvidia_drm.modeset is nvidia_drm.modeset=0 already, not nvidia_drm.modeset=1"
-                    .into()
-            )
+            MergedCmdline {
+                line: "quiet nvidia_drm.modeset=0".into(),
+                refused: vec![
+                    "nvidia_drm.modeset is nvidia_drm.modeset=0 already, not nvidia_drm.modeset=1"
+                        .into()
+                ],
+            }
         );
         assert_eq!(
-            merge_cmdline("quiet", &args(&["a=1", "a=2"])),
-            Err("a is a=1 already, not a=2".into())
+            merge_cmdline("quiet", &args(&["a=1", "a=2"])).refused,
+            ["a is a=1 already, not a=2"]
         );
-        assert!(merge_cmdline("quiet", &args(&["a=1 b=2"])).is_err());
-        assert!(merge_cmdline("quiet", &args(&[""])).is_err());
+        assert_eq!(merge_cmdline("quiet", &args(&["a=1 b=2"])).refused.len(), 1);
+        assert_eq!(merge_cmdline("quiet", &args(&[""])).refused.len(), 1);
         // The real command line takes the table's NVIDIA arguments.
         let d = pacstrap("desktop-nvidia-blackwell.txt");
-        let line = merge_cmdline(&crate::steps::cmdline("r", None), &d.cmdline);
+        let m = merge_cmdline(&crate::steps::cmdline("r", None), &d.cmdline);
+        assert!(m.refused.is_empty(), "{m:?}");
         assert!(
-            line.as_ref()
-                .is_ok_and(|l| l.ends_with("nvidia_drm.fbdev=1 nvidia_drm.modeset=1")),
-            "{line:?}"
+            m.line.ends_with("nvidia_drm.fbdev=1 nvidia_drm.modeset=1"),
+            "{m:?}"
         );
+    }
+
+    /// Audit IC-13: one conflicting argument left out the plan's every
+    /// argument (the install fell back to its own line, so an unrelated
+    /// row's conflict cost `nvidia_drm.modeset=1`). Now only the
+    /// conflicting one is left out and named.
+    #[test]
+    fn one_conflicting_kernel_argument_leaves_out_only_itself() {
+        let args = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let m = merge_cmdline(
+            "root=UUID=r rw loglevel=3",
+            &args(&["nvidia_drm.modeset=1", "loglevel=7", "nvidia_drm.fbdev=1"]),
+        );
+        assert_eq!(
+            m.line,
+            "root=UUID=r rw loglevel=3 nvidia_drm.modeset=1 nvidia_drm.fbdev=1"
+        );
+        assert_eq!(
+            m.refused,
+            ["loglevel is loglevel=3 already, not loglevel=7"]
+        );
+    }
+
+    /// Audit IC-13: keys read at every occurrence take each value; two
+    /// rows blacklisting two modules are not a conflict, in the table or
+    /// on the line.
+    #[test]
+    fn a_key_read_at_every_occurrence_takes_each_value() {
+        let args = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let m = merge_cmdline(
+            "quiet modprobe.blacklist=pcspkr",
+            &args(&[
+                "modprobe.blacklist=nouveau",
+                "modprobe.blacklist=pcspkr",
+                "console=tty0",
+                "console=ttyS0,115200",
+            ]),
+        );
+        assert_eq!(
+            m.line,
+            "quiet modprobe.blacklist=pcspkr modprobe.blacklist=nouveau console=tty0 console=ttyS0,115200"
+        );
+        assert!(m.refused.is_empty(), "{m:?}");
+        let t = Table::parse(
+            r#"
+version = 1
+[[row]]
+id = "a"
+reason = "r"
+source = ["s"]
+cmdline = ["modprobe.blacklist=nouveau"]
+[[row.when]]
+[row.when.usb]
+vendor = 0x046d
+[[row]]
+id = "b"
+reason = "r"
+source = ["s"]
+cmdline = ["modprobe.blacklist=pcspkr"]
+[[row.when]]
+[row.when.usb]
+vendor = 0x046e
+"#,
+        );
+        assert!(t.is_ok(), "{t:?}");
     }
 
     #[test]

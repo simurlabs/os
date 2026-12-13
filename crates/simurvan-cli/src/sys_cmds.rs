@@ -6,23 +6,26 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-fn fail(e: &Error) -> ExitCode {
+pub(crate) fn fail(e: &Error) -> ExitCode {
     eprintln!("error: {e}");
     ExitCode::from(exit_code(e))
 }
 
-/// The exit code for a system error: usage for what the caller can fix
-/// before running again, failed for a run that went wrong, including one
-/// whose way back did not finish (audit SYS-08).
+/// The exit code for a system error (docs/CLI.md): usage for how the
+/// command was called (a wrong argument, not root); failed for a refusal
+/// by the machine's state (another update or pacman running, a layout
+/// Simurvan cannot work on, no room), which changes nothing and is not the
+/// caller's syntax (audit RC-15), and for a run that went wrong, including
+/// one whose way back did not finish (audit SYS-08).
 fn exit_code(e: &Error) -> u8 {
     match e {
-        Error::Invalid(_)
-        | Error::NotRoot
-        | Error::Busy(_)
-        | Error::Layout(_)
-        | Error::NoSpace(_) => EXIT_USAGE,
+        Error::Invalid(_) | Error::NotRoot => EXIT_USAGE,
         Error::Io { .. } | Error::Spawn { .. } => EXIT_IO,
-        Error::Failed { .. } | Error::NotPutBack(_) => EXIT_FAILED,
+        Error::Busy(_)
+        | Error::Layout(_)
+        | Error::NoSpace(_)
+        | Error::Failed { .. }
+        | Error::NotPutBack(_) => EXIT_FAILED,
     }
 }
 
@@ -685,14 +688,14 @@ pub fn boot_check() -> ExitCode {
         }
         Ok(Check::BlessedWithProblems { problems }) => {
             say!(
-                "The new kernel booted: it is the default from now on. The update left problems that are not the kernel's, so starting the previous kernel would not fix them: {}. `simurvan doctor` shows them; `sudo simurvan rollback` can undo the update.",
+                "The new kernel booted: it is the default from now on. The update left problems that are not the kernel's, so starting the previous kernel would not fix them: {}. `simurvan doctor` shows them; `sudo simurvan rollback --list` shows the snapshot before the update to roll back to.",
                 problems.join("; ")
             );
             ExitCode::SUCCESS
         }
         Ok(Check::Failed { booted }) => {
             say!(
-                "The new kernel did not boot (this boot is {booted}): the previous kernel stays the default. `simurvan doctor` shows it; `sudo simurvan rollback` can undo the update."
+                "The new kernel did not boot (this boot is {booted}): the previous kernel stays the default. `simurvan doctor` shows it; `sudo simurvan rollback --list` shows the snapshot before the update to roll back to."
             );
             ExitCode::SUCCESS
         }
@@ -720,7 +723,7 @@ pub fn boot_check() -> ExitCode {
         }
         Ok(Check::Unhealthy { problems }) => {
             say!(
-                "The new kernel booted, but the system it started failed the health check: {}. It is not made the default: restart to go back to the previous kernel. `simurvan doctor` shows it; `sudo simurvan rollback` can undo the update.",
+                "The new kernel booted, but the system it started failed the health check: {}. It is not made the default: restart to go back to the previous kernel. `simurvan doctor` shows it; `sudo simurvan rollback --list` shows the snapshot before the update to roll back to.",
                 problems.join("; ")
             );
             ExitCode::SUCCESS
@@ -817,6 +820,47 @@ mod tests {
         assert!(super::kept(code));
         assert_eq!(super::skipped_exit(&[]), ExitCode::SUCCESS);
         assert!(!super::kept(ExitCode::from(crate::EXIT_FAILED)));
+    }
+
+    /// Audit RC-15: a refusal by the machine's state (busy, a layout
+    /// Simurvan cannot work on, no room) was exit 2, the code clap gives
+    /// a wrong argument, so a script could not tell "try later" from "you
+    /// called it wrong". It is exit 1 now; how it was called stays 2.
+    #[test]
+    fn a_refusal_by_the_machines_state_is_not_a_usage_error() {
+        for e in [
+            simurvan_system::Error::Busy("another `simurvan update` is running".into()),
+            simurvan_system::Error::Layout("/ is not the subvolume @".into()),
+            simurvan_system::Error::NoSpace("only 10 MiB free on /".into()),
+        ] {
+            assert_eq!(exit_code(&e), crate::EXIT_FAILED, "{e}");
+        }
+        for e in [
+            simurvan_system::Error::NotRoot,
+            simurvan_system::Error::Invalid("no snapshot 9".into()),
+        ] {
+            assert_eq!(exit_code(&e), crate::EXIT_USAGE, "{e}");
+        }
+    }
+
+    /// Audit RC-15: the hints told the person to run sudo simurvan rollback
+    /// with no argument, which rollback refuses (it needs a number,
+    /// `--list` or `--factory`).
+    #[test]
+    fn every_rollback_hint_is_a_command_that_runs() {
+        let bare = concat!("`sudo simurvan ", "rollback`");
+        for (file, src) in [
+            ("sys_cmds.rs", include_str!("sys_cmds.rs")),
+            (
+                "simurvan-system/src/limine.rs",
+                include_str!("../../simurvan-system/src/limine.rs"),
+            ),
+        ] {
+            assert!(
+                !src.contains(bare),
+                "{file}: a hint names {bare} without a number, --list or --factory"
+            );
+        }
     }
 
     #[test]

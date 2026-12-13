@@ -1,7 +1,9 @@
 //! `simurvan`: the command-line entry point of Simurvan.
 //!
 //! Exit codes are part of the public interface (see docs/CLI.md):
-//! 0 success, 1 a check or validation failed, 2 usage error, 3 I/O error.
+//! 0 success, 1 a check or validation failed or the machine's state
+//! refused (busy, layout, no space), 2 usage error, 3 I/O error, 4 done
+//! with a part skipped and tried again later.
 //!
 //! Nothing here writes to stdout with `print!` or `println!`: they panic
 //! (exit 101) on a reader that went away, and stop the command half way
@@ -35,8 +37,7 @@ const EXIT_IO: u8 = 3;
 /// The work is done and kept, but part of it was skipped and is tried
 /// again later (ADR 0131): an update whose state fact could not be made
 /// true. Never 0, so a script, the E2E and the update notification tell
-/// it from a clean success, as NixOS's switch-to-configuration (4) and
-/// transactional-update (2) do.
+/// it from a clean success.
 const EXIT_SKIPPED: u8 = 4;
 
 #[derive(Debug, Parser)]
@@ -222,7 +223,8 @@ enum HardwareCmd {
 #[derive(Debug, Subcommand)]
 enum MachineCmd {
     /// Find this machine's screens and GPU and write what they need into
-    /// /etc/simurvan (monitors.lua, env.lua, machine.txt). A file there
+    /// /etc/simurvan (monitors.lua, env.lua, client.env, machine.txt), and
+    /// the bar's date from the time zone (bar.json, ADR 0138). A file there
     /// without Simurvan's first line is the admin's and is kept. Run at
     /// install and at every boot (simurvan-machine.service); needs root.
     Detect {
@@ -919,6 +921,22 @@ fn theme_apply_cmd(theme: Option<&str>, force: bool) -> ExitCode {
             ),
             theme_apply::Outcome::Unchanged | theme_apply::Outcome::Recorded => {}
         }
+    }
+    match &report.lock {
+        Some((path, theme_apply::LockConf::Placed)) => say!(
+            "wrote {}: your lock screen, yours to change; the theme reaches it through simurvan-hyprlock-theme.conf",
+            path.display()
+        ),
+        Some((path, theme_apply::LockConf::Replaced)) => say!(
+            "wrote {}: the lock screen is yours to change from now on (it was simurvan's whole file); the theme reaches it through simurvan-hyprlock-theme.conf",
+            path.display()
+        ),
+        Some((path, theme_apply::LockConf::LeftChanged)) => say!(
+            "kept {} as you changed it; it no longer follows the theme. To follow it, make `source = simurvan-hyprlock-theme.conf` its first line and use the $simurvan_* colours, as {} does",
+            path.display(),
+            "/usr/share/simurvan/skel/hypr/hyprlock.conf"
+        ),
+        None => {}
     }
     for (path, e) in &report.errors {
         eprintln!("error: could not write {}: {e}", path.display());

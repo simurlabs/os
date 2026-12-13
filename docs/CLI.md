@@ -5,8 +5,8 @@
 | Code | Meaning |
 |---|---|
 | 0 | success (warnings allowed) |
-| 1 | a check or validation failed; nothing was changed |
-| 2 | usage error |
+| 1 | a check or validation failed, or the machine's state refused the command (another update or pacman running, a layout Simurvan cannot work on, not enough free space): nothing was changed; the message says what to do, then run it again |
+| 2 | usage error: how the command was called (a wrong argument, a missing `sudo`) |
 | 3 | I/O error (missing file, permission) |
 | 4 | done and kept, with part of it skipped and tried again later: `simurvan update` whose state fact could not be brought (ADR 0131; none of them can stop the next boot) |
 
@@ -24,7 +24,7 @@ A reader that closes stdout early (`simurvan state | head -1`, `| grep -q`) is n
 | `simurvan theme list` | Unreleased | never |
 | `simurvan theme check` | Unreleased | never; exit 1 if a built-in theme fails WCAG AA |
 | `simurvan theme render <hyprland\|foot\|fuzzel\|mako\|hyprlock\|quickshell> [--theme T] [--output F]` | Unreleased | writes F only; atomic, no backup (generated file); without `--theme`, `appearance.theme` from system.toml (ADR 0064) |
-| `simurvan theme apply [--theme T] [--force]` | Unreleased | writes the six generated theme files in `~/.config` only where the theme's text for them changed since simurvan last wrote them (record: `~/.local/state/simurvan/theme-applied`); a file changed since is kept as `.bak` when written; `--force` writes every file that differs. Run at each login by the session (ADR 0080) and by `setup-user`. Nothing written on an unknown theme or an invalid system.toml (exit 1) |
+| `simurvan theme apply [--theme T] [--force]` | Unreleased | writes the six generated theme files in `~/.config` only where the theme's text for them changed since simurvan last wrote them (record: `~/.local/state/simurvan/theme-applied`); a file changed since is kept as `.bak` (`.bak.1`, `.bak.2`… when taken; a backup is never replaced) when written; `--force` writes every file that differs. The lock screen's `~/.config/hypr/hyprlock.conf` is not one of them: it is placed from skel when missing (once, in place of an unchanged whole file an earlier simurvan wrote) and never written again; it sources the generated `hypr/simurvan-hyprlock-theme.conf` (ADR 0137). Run at each login by the session (ADR 0080) and by `setup-user`. Nothing written on an unknown theme or an invalid system.toml (exit 1) |
 | `simurvan status [--watch] [--interval S] [--helper-interval S]` | Unreleased | never; JSON. `--watch` reads files every `S` (2) seconds and starts helper programs only every `--helper-interval` (30) seconds |
 | `simurvan wifi <list [--rescan]\|connect SSID [--password-stdin]\|disconnect\|forget SSID\|on\|off>` | Unreleased | yes; a password only ever on stdin. `connect --password-stdin` needs `$XDG_RUNTIME_DIR` (the password goes to NetworkManager through a 0600 file there): without it (`sudo`, SSH, a root unit) exit 2 before anything is changed |
 | `simurvan brightness <N\|+N\|-N>`, `--dim N`, `--restore` | Unreleased | yes; one backlight device (firmware > platform > raw), never below 5% |

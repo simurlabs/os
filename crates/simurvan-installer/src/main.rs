@@ -15,6 +15,22 @@
 //! simurvan-installer --block-image-write IMAGE SHA256 DEVICE  step 7's copy alone (tests/adr_0088_test.sh)
 //! simurvan-installer --block-image-after DEVICE MOUNT UUID    the commands that follow it, one per line
 //! ```
+//!
+//! Nothing here writes to stdout with `print!` or `println!`: they panic
+//! (exit 101) when the reader went away (`--table-packages … | head`, a
+//! build script's pipe that closed), and stop the install or check half
+//! way (audit RC-17). A command's product goes through [`emit`], a line of
+//! its report through [`say!`].
+#![deny(clippy::print_stdout)]
+
+/// A line of the installer's report on stdout (an unattended install's
+/// steps, a check's verdict), as `println!` takes it, through [`say`]:
+/// never a panic, never a stop.
+macro_rules! say {
+    ($($arg:tt)*) => {
+        $crate::say(&format!("{}\n", format_args!($($arg)*)))
+    };
+}
 
 mod tui;
 
@@ -26,6 +42,7 @@ use simurvan_install_core::steps::{self, Env, Event};
 use simurvan_install_core::{disks, hardware, preflight};
 use simurvan_system::Machine;
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -50,15 +67,12 @@ fn main() -> ExitCode {
         // the files it leaves to the live root.
         ["--packages", base] => std::fs::read_to_string(base)
             .map_err(|e| format!("{base}: {e}"))
-            .map(|t| println!("{}", steps::package_list(simurvan_system::Arch::HOST, &t).join("\n"))),
+            .and_then(|t| emit(&lines(steps::package_list(simurvan_system::Arch::HOST, &t)))),
         ["--image-shared", target, live, out] => image_shared(target, live, out),
         // Build time (iso/root-image.sh, ADR 0087): the subvolumes the
         // block image is laid out in, and the mkfs.btrfs call that writes
         // a staged tree to it the same way every time.
-        ["--root-image-layout"] => {
-            print!("{}", simurvan_install_core::root_image::layout());
-            Ok(())
-        }
+        ["--root-image-layout"] => emit(&simurvan_install_core::root_image::layout()),
         ["--root-image-mkfs", stage, out, profile] => root_image_mkfs(stage, out, profile),
         // Step 7's block image (ADR 0088), alone, for its test on a loop
         // device: planned, checked against SHA256, written as the install
@@ -69,11 +83,7 @@ fn main() -> ExitCode {
         // Arch's repositories the hardware table can give on ARCH.
         ["--table-packages", arch] => simurvan_install_core::hardware_plan::Table::embedded()
             .map_err(|e| e.to_string())
-            .map(|t| {
-                for p in t.arch_packages(arch) {
-                    println!("{p}");
-                }
-            }),
+            .and_then(|t| emit(&lines(t.arch_packages(arch)))),
         // Exit status 0 when this medium carries the system image (the
         // install then needs no network; iso simurvan-install).
         // 0 the image is here, 1 this ISO was built without it, 2 the
@@ -91,14 +101,11 @@ fn main() -> ExitCode {
         // cache, read as the install reads it (the manifest's signature,
         // the index as built) and held to the table (ADR 0045).
         ["--driver-cache"] => driver_cache(),
-        ["--medium-manifest", dir] => medium::write_manifest(simurvan_system::Arch::HOST, Path::new(dir)).map(|t| print!("{t}")),
+        ["--medium-manifest", dir] => medium::write_manifest(simurvan_system::Arch::HOST, Path::new(dir)).and_then(|t| emit(&t)),
         ["--medium-verify", dir, keyring] => medium_verify(dir, keyring),
-        ["-h" | "--help"] => {
-            println!(
-                "simurvan-installer [--no-reboot | --answers FILE | --plan FILE | --render DIR | --medium-check]"
-            );
-            Ok(())
-        }
+        ["-h" | "--help"] => emit(
+            "simurvan-installer [--no-reboot | --answers FILE | --plan FILE | --render DIR | --medium-check]\n",
+        ),
         _ => Err(
             "usage: simurvan-installer [--no-reboot | --answers FILE | --plan FILE | --render DIR | --medium-check]"
                 .to_owned(),
@@ -113,6 +120,51 @@ fn main() -> ExitCode {
     }
 }
 
+/// Writes what a command gives (a list a build script reads, a manifest,
+/// a rendered call) to stdout. A reader that went away is no error: the
+/// command finishes and exits as it would have.
+///
+/// # Errors
+///
+/// Any other failed write (a full disk behind a redirect), in words: the
+/// product is incomplete, so the command fails.
+fn emit(text: &str) -> Result<(), String> {
+    write_stdout(text).map_err(|e| format!("could not write the output: {e}"))
+}
+
+/// Writes a line of the installer's report on what it did or is doing to
+/// stdout; [`say!`] takes it as `println!` does. The work decides the exit,
+/// never the line: a reader that went away is not said, any other write
+/// failure is said once on stderr, and the work goes on either way.
+pub(crate) fn say(text: &str) {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if let Err(e) = write_stdout(text)
+        && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        eprintln!("warning: could not write the output: {e}");
+    }
+}
+
+/// `text` on stdout, flushed; a reader that went away (EPIPE: Rust ignores
+/// SIGPIPE) is no error.
+fn write_stdout(text: &str) -> std::io::Result<()> {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        r => r,
+    }
+}
+
+/// Each item on its own line, for [`emit`].
+fn lines<T: std::fmt::Display>(items: impl IntoIterator<Item = T>) -> String {
+    let mut text = String::new();
+    for item in items {
+        // Writing to a String cannot fail.
+        let _ = writeln!(text, "{item}");
+    }
+    text
+}
+
 /// `--root-image-mkfs STAGE OUT PROFILE`: the mkfs.btrfs call for the
 /// staged tree, one `env`/`arg` line each (ADR 0087).
 fn root_image_mkfs(stage: &str, out: &str, profile: &str) -> Result<(), String> {
@@ -120,8 +172,7 @@ fn root_image_mkfs(stage: &str, out: &str, profile: &str) -> Result<(), String> 
     let level = root_image::level(profile)
         .ok_or_else(|| format!("the compression profile is release or fast, not {profile:?}"))?;
     let m = root_image::mkfs(Path::new(stage), out, level)?;
-    print!("{}", m.render()?);
-    Ok(())
+    emit(&m.render()?)
 }
 
 /// 64 hex digits as the 32 bytes of a SHA-256.
@@ -157,7 +208,7 @@ fn block_image_write(image: &str, sha: &str, device: &str) -> Result<(), String>
     .map_err(|r| r.to_string())?;
     let began = std::time::Instant::now();
     bi::write(&plan, device, &mut |_, _| {})?;
-    println!(
+    say!(
         "wrote {} bytes of {} to {} ({} bytes) in {:.2} s; file system UUID {}",
         plan.size,
         image.display(),
@@ -186,12 +237,14 @@ fn block_image_after(device: &str, mnt: &str, uuid: &str) -> Result<(), String> 
             .ok_or_else(|| format!("not a UUID: {uuid:?}"))?;
     }
     let a = bi::after_write(device, mnt, &new);
+    let mut text = String::new();
     for (when, list) in [("before", &a.before_mount), ("after", &a.after_mount)] {
         for c in list {
-            println!("{when} {} {}", c.program, c.args.join(" "));
+            // Writing to a String cannot fail.
+            let _ = writeln!(text, "{when} {} {}", c.program, c.args.join(" "));
         }
     }
-    Ok(())
+    emit(&text)
 }
 
 /// `--driver-cache`: the cache on the medium the live system booted from,
@@ -204,8 +257,10 @@ fn driver_cache() -> Result<(), String> {
     let table = simurvan_install_core::hardware_plan::Table::embedded()
         .map_err(|e| e.to_string())?
         .arch_packages(std::env::consts::ARCH);
-    println!("{}", cache.index.audit(&table, &driver_cache::leave_out())?);
-    Ok(())
+    emit(&format!(
+        "{}\n",
+        cache.index.audit(&table, &driver_cache::leave_out())?
+    ))
 }
 
 #[allow(
@@ -214,6 +269,9 @@ fn driver_cache() -> Result<(), String> {
 )]
 fn unattended(file: &str, install: bool) -> Result<(), String> {
     let m = Machine::system();
+    // One set of paths for every step, from the first release to the last
+    // (audit RC-18).
+    let env = Env::default();
     if install && let Some(why) = preflight::refuse(&m, &preflight::checks(&m)) {
         return Err(why);
     }
@@ -227,7 +285,7 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     a.check_live(Path::new("/"))
         .map_err(|e| format!("{file}: {e}"))?;
     if install {
-        steps::release_previous(&m, &Env::default());
+        steps::release_previous(&m, &env);
     }
     let boot = disks::boot_disk(&m);
     let found = disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())?;
@@ -236,31 +294,31 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     // ADR 0025 decision 3: the same report as the guided install, kept for
     // the new system; a stop line stops here too (steps::install).
     let report = hardware::gather(&m, &tui::report_disks(&found, boot.as_deref()))?;
-    println!("==> Simurvan installer, unattended from {file}");
-    println!("    {}:", plan.disk_heading());
+    say!("==> Simurvan installer, unattended from {file}");
+    say!("    {}:", plan.disk_heading());
     for l in plan.erased() {
-        println!("      {l}");
+        say!("      {l}");
     }
-    println!("    Then:");
+    say!("    Then:");
     for l in plan.actions() {
-        println!("      {l}");
+        say!("      {l}");
     }
     for w in plan.warnings() {
-        println!("    ! {w}");
+        say!("    ! {w}");
     }
-    println!("    This computer (ADR 0025):");
+    say!("    This computer (ADR 0025):");
     for i in &report.items {
         let todo = if i.todo.is_empty() {
             String::new()
         } else {
             format!(" ({})", i.todo)
         };
-        println!("      {:<4} {}: {}{todo}", i.level.word(), i.what, i.found);
+        say!("      {:<4} {}: {}{todo}", i.level.word(), i.what, i.found);
     }
     // ADR 0042 H2a: what the install adds for this hardware, and why.
-    println!("    What the install adds for this hardware (ADR 0042):");
-    for l in steps::hardware_preview(&m, &Env::default()) {
-        println!("      {l}");
+    say!("    What the install adds for this hardware (ADR 0042):");
+    for l in steps::hardware_preview(&m, &env) {
+        say!("      {l}");
     }
     if !install {
         return Ok(());
@@ -283,18 +341,16 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
             p.percent.unwrap_or(0)
         ));
     }
-    let began = run_steps(&m, &c)?;
-    finish(&m)?;
-    println!(" ok the install's steps took {}", tenths(began.elapsed()));
+    let began = run_steps(&m, &env, &c)?;
+    finish(&m, &env)?;
+    say!(" ok the install's steps took {}", tenths(began.elapsed()));
     if let Ok(k) = std::fs::read_to_string(steps::RECOVERY_KEY) {
-        println!(
+        say!(
             " ok Recovery key (write it down; it opens the disk if the passphrase is forgotten): {}",
             k.trim()
         );
     }
-    println!(
-        " ok Simurvan is installed. Remove the USB stick (in the VM: eject the ISO) and reboot."
-    );
+    say!(" ok Simurvan is installed. Remove the USB stick (in the VM: eject the ISO) and reboot.");
     Ok(())
 }
 
@@ -302,6 +358,7 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
 /// of the disk first (`after_failure`). Returns when the steps began.
 fn run_steps(
     m: &Machine<simurvan_system::System>,
+    env: &Env,
     c: &simurvan_install_core::plan::Confirmed,
 ) -> Result<std::time::Instant, String> {
     let n = steps::STEPS.len();
@@ -312,20 +369,20 @@ fn run_steps(
     log.begin();
     let began = std::time::Instant::now();
     let mut step_began = began;
-    let r = steps::install(m, &Env::default(), c, &mut |e| {
+    let r = steps::install(m, env, c, &mut |e| {
         log.event(&e);
         match e {
             Event::Start(i, name) => {
                 step_began = std::time::Instant::now();
-                println!("==> [{}/{n}] {name}", i + 1);
+                say!("==> [{}/{n}] {name}", i + 1);
             }
-            Event::Done(i) => println!(
+            Event::Done(i) => say!(
                 " ok [{}/{n}] {} ({})",
                 i + 1,
                 steps::STEPS[i],
                 tenths(step_began.elapsed())
             ),
-            Event::Note(s) => println!("    {s}"),
+            Event::Note(s) => say!("    {s}"),
             // The guided install's details view; tens of thousands of lines here.
             Event::Detail(_) | Event::Progress(..) => {}
         }
@@ -333,7 +390,7 @@ fn run_steps(
     .map_err(|e| e.to_string());
     log.end(&r);
     if let Err(e) = r {
-        return Err(after_failure(m, &Env::default(), e));
+        return Err(after_failure(m, env, e));
     }
     Ok(began)
 }
@@ -397,7 +454,7 @@ fn image_shared(target: &str, live: &str, out: &str) -> Result<(), String> {
     std::fs::write(o.join("shared.exclude"), image::excludes(&list))
         .map_err(|e| format!("{out}: {e}"))?;
     let bytes: u64 = list.iter().map(|s| s.size).sum();
-    println!(
+    say!(
         "{} files, {} MiB, shared with the live root",
         list.len(),
         bytes >> 20
@@ -421,7 +478,7 @@ fn medium_check() -> Result<(), String> {
     if let Some(e) = publish_err {
         return Err(e);
     }
-    println!("{}", v.summary());
+    say!("{}", v.summary());
     if v.allows_install() {
         Ok(())
     } else {
@@ -436,7 +493,7 @@ fn medium_verify(dir: &str, keyring: &str) -> Result<(), String> {
     let v = medium::check_at(&m, Path::new(dir), Path::new(keyring), &mut |_| {});
     match v {
         Verdict::Good { .. } => {
-            println!("{}", v.summary());
+            say!("{}", v.summary());
             Ok(())
         }
         _ => Err(v.summary()),
@@ -451,7 +508,7 @@ fn wait_for_medium(m: &Machine<simurvan_system::System>) -> Result<(), String> {
     loop {
         let v = medium::observed(m, since);
         if v.is_final() {
-            println!("==> {}", v.summary());
+            say!("==> {}", v.summary());
             return if v.allows_install() {
                 Ok(())
             } else {
@@ -462,7 +519,7 @@ fn wait_for_medium(m: &Machine<simurvan_system::System>) -> Result<(), String> {
             let tenth = (total > 0).then(|| done.saturating_mul(10) / total);
             if tenth != shown {
                 shown = tenth;
-                println!("==> {}", v.summary());
+                say!("==> {}", v.summary());
             }
         }
         std::thread::sleep(std::time::Duration::from_secs(1));
@@ -474,13 +531,13 @@ const RELEASED: &str = "/run/simurvan/released";
 
 /// An earlier install's word on letting go of its disk, gone before a new
 /// install starts.
-pub(crate) fn forget_released(m: &Machine<simurvan_system::System>) {
+pub(crate) fn forget_released<E: simurvan_system::Exec>(m: &Machine<E>) {
     let _ = std::fs::remove_file(m.path(RELEASED));
 }
 
-/// Unmount the new system, after a last sync.
-pub(crate) fn finish(m: &Machine<simurvan_system::System>) -> Result<(), String> {
-    let r = release_new_system(m);
+/// Unmount the new system at `env.mnt`, after a last sync.
+pub(crate) fn finish<E: simurvan_system::Exec>(m: &Machine<E>, env: &Env) -> Result<(), String> {
+    let r = release_new_system(m, env);
     // For whatever waits on the install (a test VM, a script): written
     // once the disk is let go of, with how that went.
     let said = match &r {
@@ -492,15 +549,16 @@ pub(crate) fn finish(m: &Machine<simurvan_system::System>) -> Result<(), String>
     r
 }
 
-fn release_new_system(m: &Machine<simurvan_system::System>) -> Result<(), String> {
-    use simurvan_system::Exec;
+/// Sync, unmount everything under `env.mnt` and close the encrypted root,
+/// the same mount point and mapper node (under the machine's root) that
+/// the install and [`after_failure`] use (audit RC-18).
+fn release_new_system<E: simurvan_system::Exec>(m: &Machine<E>, env: &Env) -> Result<(), String> {
     m.exec.output("sync", &[]).map_err(|e| e.to_string())?;
     m.exec
-        .output("umount", &["-R", "/mnt"])
+        .output("umount", &["-R", &env.mnt])
         .map_err(|e| e.to_string())?;
     // The encrypted root (ADR 0024) is closed, so the reboot finds it clean.
-    let mapper = format!("/dev/mapper/{}", steps::MAPPER);
-    if std::path::Path::new(&mapper).exists() {
+    if m.path(&format!("/dev/mapper/{}", steps::MAPPER)).exists() {
         m.exec
             .output("cryptsetup", &["close", steps::MAPPER])
             .map_err(|e| e.to_string())?;
@@ -573,5 +631,45 @@ mod tests {
         assert!(said.starts_with("step 6 failed"), "{said}");
         assert!(said.contains("/mnt is unmounted"), "{said}");
         assert!(said.contains("closed"), "{said}");
+    }
+
+    /// Audit RC-18: letting go of a finished install used `/mnt` and the
+    /// live system's `/dev/mapper`, whatever `Env.mnt` and the machine's
+    /// root were. It now unmounts `env.mnt` and closes the mapper node
+    /// under the machine's root, as `after_failure` does.
+    #[test]
+    fn a_finished_install_lets_go_of_its_own_mount_and_mapper() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let root = t.path();
+        std::fs::create_dir_all(root.join("dev/mapper")).expect("mkdir");
+        std::fs::write(root.join("dev/mapper").join(steps::MAPPER), "").expect("node");
+        let m = Machine {
+            root: root.to_owned(),
+            exec: Rec {
+                root: root.to_owned(),
+                seen: RefCell::new(Vec::new()),
+            },
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let env = Env {
+            mnt: "/target".into(),
+            ..Env::default()
+        };
+        assert_eq!(finish(&m, &env), Ok(()));
+        let seen = m.exec.seen.borrow();
+        assert_eq!(
+            *seen,
+            [
+                "sync".to_owned(),
+                "umount -R /target".to_owned(),
+                format!("cryptsetup close {}", steps::MAPPER),
+            ]
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("run/simurvan/released"))
+                .ok()
+                .as_deref(),
+            Some("ok\n")
+        );
     }
 }

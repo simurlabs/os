@@ -271,16 +271,39 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         had: &had,
         held_back: &[],
     };
-    let first = protect(m, &pass)?;
+    // From the journal's first line to the verdict, Ctrl+C and SIGTERM
+    // are held (ADR 0120): before pacman they stop the update cleanly,
+    // after it the update is carried to its verdict in this run.
+    let ctrl_c = crate::interrupt::hold();
     let upgrade = opts.add.is_empty() && !opts.state_only;
-    match &first {
-        Outcome::Undone { held, .. } if upgrade && !held.is_empty() => {
+    let done = protect(m, &pass).and_then(|first| match &first {
+        // A held-back retry is a second transaction: not after a Ctrl+C.
+        Outcome::Undone { held, .. }
+            if upgrade && !held.is_empty() && m.exec.interrupted().is_none() =>
+        {
             let held = held.clone();
             held_back(m, &pass, first, held)
         }
         _ => Ok(first),
+    });
+    drop(ctrl_c);
+    let stopped =
+        matches!(&done, Err(Error::Failed { program, code: None, .. }) if program == STOPPED);
+    if let Some(sig) = m.exec.interrupted()
+        && !stopped
+    {
+        eprintln!(
+            "simurvan: {} came while the system was being changed: the update was carried to its end and checked first, never cut off half way (ADR 0120)",
+            crate::interrupt::name(sig)
+        );
     }
+    done
 }
+
+/// The program an update stopped by Ctrl+C or SIGTERM before pacman
+/// started fails as ([`Error::Failed`] with no exit code): nothing was
+/// changed, and nothing more is said about the signal.
+const STOPPED: &str = "simurvan update";
 
 /// The upgrade again after `first` was undone because the modules of
 /// `held` did not build (ADR 0073): only those kernels and their headers
@@ -421,6 +444,31 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
             &format!("stopped: could not set up the fallback boot entry ({e})"),
         );
         return Err(e);
+    }
+    // The last point where nothing has changed: a Ctrl+C or SIGTERM held
+    // since the journal's first line (`run`) stops the update here (ADR
+    // 0120).
+    if let Some(sig) = m.exec.interrupted() {
+        let _ = fallback::disarm(m);
+        let mut why = format!(
+            "stopped by {} before pacman started; nothing was changed",
+            crate::interrupt::name(sig)
+        );
+        finish(m, &mut j, &format!("stopped: {why}"));
+        // After the journal is finished, as for an update that changed
+        // nothing: its snapshot holds nothing anyone needs.
+        if let Err(e) = snapper::delete(&m.exec, &[pre]) {
+            use std::fmt::Write as _;
+            let _ = write!(
+                why,
+                "; snapshot {pre} could not be deleted ({e}): `sudo snapper -c root delete {pre}`"
+            );
+        }
+        return Err(Error::Failed {
+            program: STOPPED.into(),
+            code: None,
+            stderr: why,
+        });
     }
     j.phase = Phase::Pacman { pre };
     record_before_pacman(m, &mut j)?;
@@ -1338,7 +1386,7 @@ fn recover_undo<E: Exec>(
     pre: u32,
     post: Option<u32>,
 ) -> Result<Recovered, Error> {
-    layout::check(m)?;
+    layout::check_to_finish(m)?;
     // Keep the state the interrupted update left as a snapshot: it is what
     // gets undone, and it shows later what happened.
     let post = post.or_else(|| {
@@ -2901,6 +2949,156 @@ mod tests {
         assert_eq!(phase(&r), "finished");
     }
 
+    /// Audit SY-11, ADR 0120: Ctrl+C reaches pacman and simurvan alike.
+    /// pacman stops (here during its downloads, exit 1); simurvan used to
+    /// die with it, leaving the journal at `pacman` and the fallback armed
+    /// until the next boot. It now carries the update to its verdict, the
+    /// undo, in the same run.
+    #[test]
+    fn a_ctrl_c_while_pacman_runs_is_carried_to_the_undo_in_the_same_run() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let cp = snap_dbs(&r, 20, Some(21));
+        let kernel = upgrade_kernel(r.clone());
+        let s = healthy(
+            begin(&[], 20)
+                .signal(
+                    PACMAN,
+                    signal_hook::consts::SIGINT,
+                    Reply::Effect(Box::new(kernel), Box::new(Reply::Code(1))),
+                )
+                .out(&post(20), "21\n")
+                .out("snapper --no-dbus -c root status 20..21", "c..... /usr\n")
+                .effect(
+                    "snapper --no-dbus -c root undochange 20..21",
+                    undo_kernel(r.clone()),
+                    Reply::Out(String::new()),
+                )
+                .out(&cp, ""),
+            &[],
+        );
+        let m = machine(&r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(
+                &got,
+                Ok(Outcome::Undone {
+                    pre: 20,
+                    post: Some(21),
+                    ..
+                })
+            ),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+        assert_eq!(phase(&r), "finished");
+    }
+
+    /// The script's programs, with the real machine's word on signals
+    /// ([`Exec::interrupted`]'s default): a real Ctrl+C sent to this
+    /// process is what the update sees.
+    #[derive(Debug)]
+    struct RealSignals(Script);
+
+    impl Exec for RealSignals {
+        fn output(&self, program: &str, args: &[&str]) -> Result<String, Error> {
+            self.0.output(program, args)
+        }
+        fn live(&self, program: &str, args: &[&str]) -> Result<i32, Error> {
+            self.0.live(program, args)
+        }
+    }
+
+    /// Audit SY-11, ADR 0120: a real SIGINT, sent to the process while
+    /// pacman runs, as the terminal sends Ctrl+C. It used to end the
+    /// process there (the test binary itself died); the update now goes on
+    /// to its undo and finishes the journal.
+    #[test]
+    fn a_real_ctrl_c_while_pacman_runs_does_not_end_the_update() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let cp = snap_dbs(&r, 20, Some(21));
+        let kernel = upgrade_kernel(r.clone());
+        // SIGINT, as Ctrl+C sends it; SIGTERM, handled the same, when the
+        // test runner was started with SIGINT ignored (a background job).
+        let sig = crate::interrupt::sendable().expect("SIGINT or SIGTERM not ignored");
+        let _one = crate::interrupt::SENDING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let s = healthy(
+            begin(&[], 20)
+                .effect(
+                    PACMAN,
+                    move || {
+                        kernel();
+                        assert!(signal_hook::low_level::raise(sig).is_ok());
+                    },
+                    Reply::Code(1),
+                )
+                .out(&post(20), "21\n")
+                .out("snapper --no-dbus -c root status 20..21", "c..... /usr\n")
+                .effect(
+                    "snapper --no-dbus -c root undochange 20..21",
+                    undo_kernel(r.clone()),
+                    Reply::Out(String::new()),
+                )
+                .out(&cp, ""),
+            &[],
+        );
+        let m = Machine {
+            root: r.clone(),
+            exec: RealSignals(s),
+            arch: crate::Arch::X86_64,
+        };
+        let got = run(&m, &opts());
+        assert!(
+            matches!(
+                &got,
+                Ok(Outcome::Undone {
+                    pre: 20,
+                    post: Some(21),
+                    ..
+                })
+            ),
+            "{got:?}"
+        );
+        assert!(m.exec.0.done(), "{:?}", m.exec.0.seen());
+        assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+        assert_eq!(phase(&r), "finished");
+    }
+
+    /// Audit SY-11, ADR 0120: a Ctrl+C before pacman starts (here while
+    /// the pre snapshot is taken) stops the update at its last point where
+    /// nothing has changed: no pacman, the fallback off, the journal
+    /// finished, the lone snapshot deleted.
+    #[test]
+    fn a_ctrl_c_before_pacman_stops_the_update_with_nothing_changed() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let s = healthy(
+            Script::default()
+                .out(DF, "Avail\n53687091200\n")
+                .out(SYNC, "")
+                .fail(QSNAP, "error: package 'simurvan-snapshot' was not found"),
+            &[],
+        )
+        .signal(PRE, signal_hook::consts::SIGINT, Reply::Out("20\n".into()))
+        .out("snapper --no-dbus -c root delete 20", "");
+        let m = machine(&r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::Failed { stderr, .. })
+                if stderr.contains("Ctrl+C (SIGINT) before pacman started") && stderr.contains("nothing was changed")),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!m.exec.seen().iter().any(|c| c.contains("pacman -Su")));
+        assert!(!fallback::is_armed(&m), "the fallback is off again");
+        assert_eq!(phase(&r), "finished");
+        assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+    }
+
     #[test]
     fn a_failed_post_snapshot_is_undone_against_the_live_system() {
         // The bug this guards against: pacman succeeded, then the post
@@ -4144,6 +4342,37 @@ mod tests {
         );
     }
 
+    /// Audit SY-17 review: a boot that does not name `@` stops a new update
+    /// or rollback, never the undo of one that was cut off; refusing that
+    /// would leave the half-applied update in place.
+    #[test]
+    fn a_boot_that_does_not_name_the_root_still_undoes_a_cut_off_update() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        write(&r, "proc/cmdline", "root=UUID=x rw quiet\n");
+        assert!(
+            matches!(crate::layout::check(&machine(&r, Script::default())), Err(Error::Layout(e)) if e.contains("this boot")),
+            "a new update is refused"
+        );
+        upgrade_kernel(r.clone())();
+        journal_at(&r, "version=1\nphase=pacman\npre=60\ndesktop=\n");
+        write(&r, "var/lib/pacman/db.lck", "");
+        let cp = snap_dbs(&r, 60, Some(61));
+        let s = Script::default()
+            .out(&post_as(60, "simurvan update (interrupted)"), "61\n")
+            .effect(
+                "snapper --no-dbus -c root undochange 60..61",
+                undo_kernel(r.clone()),
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "");
+        let m = machine(&r, healthy(s, &[]));
+        let got = recover(&m).map(|r| r.action);
+        assert_eq!(got.ok(), Some(Recovered::Undone { pre: 60 }));
+        assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+        assert_eq!(phase(&r), "finished");
+    }
+
     #[test]
     fn recover_without_room_for_a_snapshot_undoes_against_the_live_system() {
         let t = setup().expect("test fixture");
@@ -4330,7 +4559,7 @@ mod tests {
         write(
             &r,
             "boot/limine/limine.conf",
-            &crate::limine::standard(&files, "root=UUID=x rw").render(),
+            &crate::limine::standard(&files, "root=UUID=x rw rootflags=subvol=@").render(),
         );
         write(&r, "usr/share/limine/BOOTX64.EFI", "limine-12.11.3");
         write(&r, "boot/EFI/simurvan/BOOTX64.EFI", "limine-12.11.3");

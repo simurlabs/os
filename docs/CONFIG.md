@@ -57,7 +57,7 @@ later layer wins:
 | Layer | Path | Written by |
 |---|---|---|
 | system | `/usr/share/simurvan/hypr/<section>.lua`, `/usr/share/simurvan/shell/settings/<section>.json` | the `simurvan` package; sealed by `MANIFEST.sha256` |
-| machine | `/etc/simurvan/<section>.lua` / `.json`, `keyboard.lua` | the installer (`keyboard.lua`), `simurvan machine detect` at every boot (`monitors.lua`, `env.lua`, `machine.txt`), the admin |
+| machine | `/etc/simurvan/<section>.lua` / `.json`, `keyboard.lua` | the installer (`keyboard.lua`), `simurvan machine detect` at every boot (`monitors.lua`, `env.lua`, `machine.txt`, and `bar.json`'s date from the time zone: the Persian date only in `Asia/Tehran`, ADR 0138), the admin |
 | user | `~/.config/simurvan/<section>.lua` / `.json` | you; first login places short commented stubs, nothing rewrites them |
 
 Hyprland sections, in load order: `monitors`, `env`, `input`, `look`,

@@ -10,12 +10,17 @@ pub enum Reply {
     /// Run a side effect (simulate what the program does to files), then
     /// answer with the inner reply.
     Effect(Box<dyn Fn()>, Box<Reply>),
+    /// A held signal (2 Ctrl+C, 15 SIGTERM) comes while the program runs
+    /// ([`Exec::interrupted`] says it from then on), then the inner reply.
+    Signal(i32, Box<Reply>),
 }
 
 #[derive(Default)]
 pub struct Script {
     pub calls: RefCell<Vec<(String, Reply)>>,
     pub seen: RefCell<Vec<String>>,
+    /// The held signal a [`Reply::Signal`] played, if one did.
+    pub signal: std::cell::Cell<Option<i32>>,
 }
 
 impl std::fmt::Debug for Script {
@@ -47,6 +52,14 @@ impl Script {
         self.calls
             .borrow_mut()
             .push((cmd.to_owned(), Reply::Effect(Box::new(f), Box::new(then))));
+        self
+    }
+    /// The program `cmd` gets the held signal `sig` while it runs, then
+    /// answers `then`.
+    pub fn signal(self, cmd: &str, sig: i32, then: Reply) -> Self {
+        self.calls
+            .borrow_mut()
+            .push((cmd.to_owned(), Reply::Signal(sig, Box::new(then))));
         self
     }
     /// Expect a call that starts with `prefix` (the rest is not known in
@@ -82,17 +95,22 @@ impl Script {
         if !matches {
             return Err(Error::Invalid(format!("expected `{want}`, got `{cmd}`")));
         }
-        Ok(resolve(reply))
+        drop(calls);
+        Ok(self.resolve(reply))
     }
-}
 
-fn resolve(r: Reply) -> Reply {
-    match r {
-        Reply::Effect(f, then) => {
-            f();
-            resolve(*then)
+    fn resolve(&self, r: Reply) -> Reply {
+        match r {
+            Reply::Effect(f, then) => {
+                f();
+                self.resolve(*then)
+            }
+            Reply::Signal(sig, then) => {
+                self.signal.set(Some(sig));
+                self.resolve(*then)
+            }
+            other => other,
         }
-        other => other,
     }
 }
 
@@ -111,7 +129,7 @@ impl Exec for Script {
                 code: Some(c),
                 stderr: String::new(),
             }),
-            Reply::Effect(..) => Err(Error::Invalid("nested effect".into())),
+            Reply::Effect(..) | Reply::Signal(..) => Err(Error::Invalid("nested effect".into())),
         }
     }
 
@@ -120,7 +138,11 @@ impl Exec for Script {
             Reply::Code(c) => Ok(c),
             Reply::Out(_) => Ok(0),
             Reply::Fail(_) => Ok(1),
-            Reply::Effect(..) => Err(Error::Invalid("nested effect".into())),
+            Reply::Effect(..) | Reply::Signal(..) => Err(Error::Invalid("nested effect".into())),
         }
+    }
+
+    fn interrupted(&self) -> Option<i32> {
+        self.signal.get()
     }
 }

@@ -1,0 +1,25 @@
+# audit RC-17: regression test(s), before (base a6ec121 = origin/main 1d7ad4b + IC-12/IC-13) and after (fix/audit-lows)
+Commands: RUSTFLAGS="-D warnings" CARGO_BUILD_JOBS=1 cargo test --locked (before: worktree at base with only the new test(s) added; after: full `cargo test --all --locked --no-fail-fast`).
+
+## Before
+### b-inst-cli.log (exit 101)
+```
+test a_reader_that_goes_away_never_makes_the_installer_panic ... FAILED
+test a_product_that_cannot_be_written_fails_in_words ... FAILED
+---- a_reader_that_goes_away_never_makes_the_installer_panic stdout ----
+thread 'a_reader_that_goes_away_never_makes_the_installer_panic' (177910) panicked at crates/simurvan-installer/tests/cli.rs:31:9:
+thread 'main' (177912) panicked at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/io/stdio.rs:1209:9:
+---- a_product_that_cannot_be_written_fails_in_words stdout ----
+thread 'a_product_that_cannot_be_written_fails_in_words' (177909) panicked at crates/simurvan-installer/tests/cli.rs:51:5:
+thread 'main' (177911) panicked at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/io/stdio.rs:1209:9:
+    a_product_that_cannot_be_written_fails_in_words
+    a_reader_that_goes_away_never_makes_the_installer_panic
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+error: test failed, to rerun pass `-p simurvan-installer --test cli`
+```
+
+## After
+```
+[all2.log] test a_product_that_cannot_be_written_fails_in_words ... ok
+[all2.log] test a_reader_that_goes_away_never_makes_the_installer_panic ... ok
+```

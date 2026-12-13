@@ -1032,7 +1032,7 @@ impl Config {
             if ours {
                 if path.is_empty() {
                     return Err(Error::Invalid(format!(
-                        "{CONFIG}: Simurvan's entry `{}` has no kernel (`path`); `sudo simurvan rollback` or the installer's repair writes it again",
+                        "{CONFIG}: Simurvan's entry `{}` has no kernel (`path`); a rollback (`sudo simurvan rollback --list`, then `sudo simurvan rollback N`) or the installer's repair writes it again",
                         r.title
                     )));
                 }

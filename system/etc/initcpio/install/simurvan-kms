@@ -8,12 +8,14 @@
 # image on each upgrade of the package that ships it.
 build() {
     local mod
-    # simurvan machine gpu-modules: the modules bound to this machine's
-    # display devices now: its PCI display controllers' and the virtio
-    # devices' under them (virtio_pci and virtio_gpu on a virtio GPU), and
-    # its DRM cards' (a USB or platform GPU). None (no
-    # binary, no module) leaves the boot screen on the firmware's
-    # framebuffer through the built-in simpledrm.
+    # simurvan machine gpu-modules: the modules of this machine's display
+    # devices: those bound now (its PCI display controllers', the virtio
+    # devices' under them, virtio_pci and virtio_gpu on a virtio GPU, and
+    # its DRM cards', a USB or platform GPU), and those their modaliases
+    # name in modules.alias, so a boot with nomodeset or a failed driver
+    # still names its own (ADR 0121). None (no binary, no module) leaves
+    # the boot screen on the firmware's framebuffer through the built-in
+    # simpledrm.
     while read -r mod; do
         [[ $mod =~ ^[A-Za-z0-9_-]+$ ]] && add_module "$mod?"
     done < <(simurvan machine gpu-modules 2>/dev/null)

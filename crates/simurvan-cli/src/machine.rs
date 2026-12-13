@@ -16,6 +16,9 @@ use std::process::{Command, ExitCode};
 /// `/etc/simurvan` without it is the admin's and is never replaced.
 pub const MARKER: &str = "-- Written by `simurvan machine detect`";
 const MARKER_TXT: &str = "# Written by `simurvan machine detect`";
+/// The same, as the first line of a JSON file (a `//` key is a comment to
+/// the shell's layers, ADR 0028).
+const MARKER_JSON: &str = "{\"//\": \"Written by `simurvan machine detect`";
 
 /// Scales Hyprland can show without blur, as steps of 1/120 (the
 /// fractional-scale protocol's unit): 1, 1.25, 4/3, 1.5, 1.6, 5/3, 1.75, 2,
@@ -431,6 +434,33 @@ pub fn machine_txt(screens: &[Screen], gpus: &[Gpu], nvidia: &[nvidia::Found]) -
     s
 }
 
+/// `/etc/simurvan/bar.json`, the machine layer of the shell's bar (ADR
+/// 0028): the island's date as the machine's time zone asks (ADR 0138).
+/// The Persian (Solar Hijri) date only where the zone is exactly
+/// `Asia/Tehran` (`regions::PERSIAN_ZONE`, the rule ADR 0078 keeps for the
+/// keyboard), the Gregorian one, in English, everywhere else and when the
+/// zone cannot be read. `zone` is [`time_zone`]'s.
+pub fn bar_json(zone: Option<&str>) -> String {
+    let (date, why) = if zone == Some(simurvan_install_core::regions::PERSIAN_ZONE) {
+        ("jalali", "the time zone is Asia/Tehran")
+    } else {
+        ("gregorian", "the time zone is not Asia/Tehran")
+    };
+    format!(
+        "{MARKER_JSON} at every boot from the time zone (ADR 0138): {why}. Change these first words to keep the file as yours; ~/.config/simurvan/bar.json wins over it.\",\n \"date\": \"{date}\"}}\n"
+    )
+}
+
+/// The machine's time zone, as systemd keeps it: the name after
+/// `zoneinfo/` in the target of the `/etc/localtime` link under `root`
+/// (localtime(5)). `None` with no link, or one into no zoneinfo tree.
+pub fn time_zone(root: &Path) -> Option<String> {
+    let target = std::fs::read_link(root.join("etc/localtime")).ok()?;
+    let target = target.to_str()?;
+    let (_, zone) = target.rsplit_once("zoneinfo/")?;
+    (!zone.is_empty()).then(|| zone.to_owned())
+}
+
 /// Write `path` unless it exists without our marker (the admin's file).
 /// Returns whether it was written.
 ///
@@ -441,7 +471,10 @@ pub fn machine_txt(screens: &[Screen], gpus: &[Gpu], nvidia: &[nvidia::Found]) -
 /// left empty was otherwise kept as the admin's from then on.
 fn write_ours(path: &Path, text: &str) -> std::io::Result<bool> {
     if let Ok(old) = std::fs::read_to_string(path) {
-        let ours = old.trim().is_empty() || old.starts_with(MARKER) || old.starts_with(MARKER_TXT);
+        let ours = old.trim().is_empty()
+            || old.starts_with(MARKER)
+            || old.starts_with(MARKER_TXT)
+            || old.starts_with(MARKER_JSON);
         if !ours {
             return Ok(false);
         }
@@ -456,9 +489,10 @@ fn write_ours(path: &Path, text: &str) -> std::io::Result<bool> {
 /// `simurvan machine gpu-modules`: the modules of this machine's GPU
 /// drivers, one per line (ADR 0035 and its amendment of 2026-12-03: the
 /// PCI display controllers' drivers, the virtio devices' under them,
-/// and the DRM cards'). Nothing printed is not an error: a
-/// machine whose display has no driver module boots its fallback on the
-/// firmware's framebuffer.
+/// and the DRM cards'; ADR 0121: also those their modaliases name, so a
+/// boot that bound none still names them). Nothing printed is not an
+/// error: a machine whose display has no driver module boots its fallback
+/// on the firmware's framebuffer.
 pub fn gpu_modules(root: &Path) -> ExitCode {
     use std::io::Write as _;
     let mut out = std::io::stdout().lock();
@@ -477,11 +511,12 @@ pub fn detect(root: &Path) -> ExitCode {
     let etc = root.join("etc/simurvan");
     let (sc, gp) = (screens(&sys), gpus(&sys));
     let nv = nvidia::found(root, std::env::consts::ARCH);
-    let files: [(&str, String); 4] = [
+    let files: [(&str, String); 5] = [
         ("monitors.lua", monitors_lua(&sc)),
         ("env.lua", env_lua(&gp)),
         ("client.env", client_env(&gp)),
         ("machine.txt", machine_txt(&sc, &gp, &nv)),
+        ("bar.json", bar_json(time_zone(root).as_deref())),
     ];
     for (name, text) in files {
         let p = etc.join(name);
@@ -598,8 +633,7 @@ pub fn display_fallback(root: &Path, cause: &str) -> ExitCode {
         arch: simurvan_system::Arch::HOST,
     };
     if !m.is_root() {
-        eprintln!("error: needs root");
-        return ExitCode::from(EXIT_FAILED);
+        return crate::sys_cmds::fail(&simurvan_system::Error::NotRoot);
     }
     let sys = root.join("sys");
     let running = std::fs::read_to_string(root.join("proc/cmdline")).unwrap_or_default();
@@ -686,8 +720,7 @@ fn apply_fallback(
 pub fn display_retry() -> ExitCode {
     let m = simurvan_system::Machine::system();
     if !m.is_root() {
-        eprintln!("error: needs root (sudo simurvan machine display-retry)");
-        return ExitCode::from(EXIT_FAILED);
+        return crate::sys_cmds::fail(&simurvan_system::Error::NotRoot);
     }
     let Some(mut rec) = display::read(&m) else {
         say!("No display fallback is recorded: the GPU's driver is in use.");
@@ -1333,6 +1366,44 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(left, ["monitors.lua"]);
+    }
+
+    /// Audit UI-7, ADR 0138: the Persian date was every machine's default.
+    /// The shell's own default is the Gregorian date now, and the machine
+    /// layer asks for the Persian one only in Asia/Tehran's time zone,
+    /// following the zone at every boot; an admin's bar.json is kept.
+    #[test]
+    fn the_persian_date_is_only_for_a_machine_in_tehrans_time_zone() {
+        let system = include_str!("../../../shell/settings/bar.json");
+        assert!(system.contains("\"date\": \"gregorian\""), "{system}");
+        let t = tempfile::tempdir().unwrap();
+        let etc = t.path().join("etc");
+        std::fs::create_dir_all(etc.join("simurvan")).unwrap();
+        let bar = etc.join("simurvan/bar.json");
+        let date = || -> String {
+            let text = std::fs::read_to_string(&bar).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+            v["date"].as_str().unwrap_or_default().to_owned()
+        };
+        assert_eq!(detect(t.path()), ExitCode::SUCCESS);
+        assert_eq!(date(), "gregorian", "no /etc/localtime");
+        std::os::unix::fs::symlink("../usr/share/zoneinfo/Asia/Tehran", etc.join("localtime"))
+            .unwrap();
+        assert_eq!(time_zone(t.path()).as_deref(), Some("Asia/Tehran"));
+        assert_eq!(detect(t.path()), ExitCode::SUCCESS);
+        assert_eq!(date(), "jalali");
+        std::fs::remove_file(etc.join("localtime")).unwrap();
+        std::os::unix::fs::symlink("/usr/share/zoneinfo/Europe/Berlin", etc.join("localtime"))
+            .unwrap();
+        assert_eq!(detect(t.path()), ExitCode::SUCCESS);
+        assert_eq!(
+            date(),
+            "gregorian",
+            "the zone changed: followed at the next boot"
+        );
+        std::fs::write(&bar, "{\"date\": \"jalali\"}\n").unwrap();
+        assert_eq!(detect(t.path()), ExitCode::SUCCESS);
+        assert_eq!(date(), "jalali", "the admin's own file is kept");
     }
 
     #[test]

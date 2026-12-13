@@ -1,0 +1,26 @@
+Audit IC-12: an existing, in-order firmware entry of this install was not moved to the front of BootOrder, contrary to firmware::register's doc comment and ADR 0031 ("first in BootOrder").
+Root cause: crates/simurvan-install-core/src/firmware.rs:129-133 (main 1d7ad4b): `if e.in_order { present = true; }` and then `return Registration { outcome: Outcome::Present, .. }` at :165-171, with no look at BootOrder's first entry. Reachable when the EFI partition keeps its PARTUUID (rare); another system's entry then starts first.
+Fix: put_first() rewrites BootOrder with this install's entry first (efibootmgr --quiet --bootorder N,others in their order), reads BootOrder back from efivarfs, and returns Outcome::NotFirst(why) when efibootmgr fails or the firmware does not keep it; steps::boot_entry turns NotFirst into a note naming the fix. Nothing written when it is first already.
+Reference: efibootmgr(8) --bootorder; UEFI 2.10 3.1.3 BootOrder.
+
+=== BEFORE (main 1d7ad4b + the new test)
+test firmware::tests::an_entry_already_there_but_not_first_is_moved_to_the_front ... FAILED
+thread 'firmware::tests::an_entry_already_there_but_not_first_is_moved_to_the_front' (116611) panicked at crates/simurvan-install-core/src/firmware.rs:322:9:
+["lsblk -n -l -o PARTUUID"]
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 355 filtered out; finished in 0.01s
+
+=== AFTER
+test firmware::tests::a_label_alone_is_not_an_entry ... ok
+test firmware::tests::an_entry_already_there_but_not_first_is_moved_to_the_front ... ok
+test firmware::tests::an_entry_kept_that_would_have_been_removed_is_named_with_why ... ok
+test firmware::tests::an_entry_already_there_is_kept_and_nothing_written ... ok
+test firmware::tests::an_entry_out_of_boot_order_is_written_again_first ... ok
+test firmware::tests::an_entry_whose_disk_is_not_here_is_kept ... ok
+test firmware::tests::an_entry_written_and_read_back_is_created ... ok
+test firmware::tests::firmware_that_keeps_nothing_or_refuses_is_refused ... ok
+test firmware::tests::partitions_that_cannot_be_listed_remove_nothing ... ok
+test firmware::tests::an_entry_the_firmware_will_not_put_first_is_said ... ok
+test steps::install_tests::a_refused_boot_entry_is_a_note_alone_and_beside_another_system ... ok
+test steps::install_tests::an_entry_the_firmware_will_not_put_first_is_a_note_with_the_fix ... ok
+test steps::install_tests::a_refused_boot_entry_beside_another_system_still_finishes_the_install ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 347 filtered out; finished in 0.05s
