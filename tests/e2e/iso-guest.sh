@@ -88,6 +88,13 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/handoff-lib.sh"
 # nonfree-lib.sh, after the real update.
 # shellcheck source=e2e/nonfree-lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/nonfree-lib.sh"
+# Test-only: the simurvan channels come from the copy the runner froze
+# when the job started (repo-frozen-lib.sh; iso-live.sh set the servers
+# before the first boot and kept the installer's pacman.conf as
+# /root/e2e/pacman.conf.installed).
+# shellcheck source=e2e/repo-frozen-lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/repo-frozen-lib.sh"
+INSTALLED_CONF=/root/e2e/pacman.conf.installed
 
 # Also on the VM's screen (tty1), where the runner takes screenshots;
 # never while boot 1's handoff is watched (E2E_TTY1=0, below): text this
@@ -243,12 +250,20 @@ repo_installed() {
         fail "pacman -Sy against the snapshot" "$(pacman -Sy 2>&1 | tail -n3)"
     fi
     # pacman-conf spells the levels out (PackageRequired, DatabaseRequired).
-    conf=$(pacman-conf --repo "$REPO_NAME" 2>&1)
+    # The pacman.conf the installer wrote, as every real install has it.
+    conf=$(pacman-conf --config "$INSTALLED_CONF" --repo "$REPO_NAME" 2>&1)
     grep -qxF "Server = $REPO_URL/$REPO_CHANNEL" <<<"$conf" &&
         grep -qE '^SigLevel = (.* )?(Package)?Required( |$)' <<<"$conf" &&
         grep -qE '^SigLevel = (.* )?DatabaseRequired( |$)' <<<"$conf" &&
         pass "[$REPO_NAME] serves $REPO_CHANNEL, signatures required" || fail "repository section" "$(tr '\n' ';' <<<"$conf")"
+    repo_frozen_only "$REPO_NAME" "$REPO_CHANNEL" &&
+        pass "test-only: pacman reads [$REPO_NAME] from the run's frozen copy ($E2E_REPO_FROZEN/$REPO_CHANNEL) alone, every other line of the installer's pacman.conf as it was" ||
+        fail "frozen copy" "$(diff "$INSTALLED_CONF" /etc/pacman.conf 2>&1 | tr '\n' ';')"
 }
+# repo_frozen_only NAME CHANNEL: /etc/pacman.conf is the installer's but
+# for the Server lines, and [NAME]'s only server is the frozen CHANNEL,
+# with the installer's signature levels.
+repo_frozen_only() { e2e_repo_frozen_only /etc/pacman.conf "$INSTALLED_CONF" "$1" "$2"; }
 # After a real update: pacman synced the signed database from the
 # published repository (a database that fails its signature is an error).
 repo_synced() {
@@ -258,7 +273,14 @@ repo_synced() {
     n=$(pacman -Slq "$REPO_NAME" 2>/dev/null | grep -cxE 'simurvan|simurvan-keyring|simurvan-snapshot')
     ((n == 3)) && pass "the signed [$REPO_NAME] database synced: simurvan, simurvan-keyring and simurvan-snapshot offered" ||
         fail "repository sync" "$(pacman -Sl "$REPO_NAME" 2>&1 | head -n5)"
+    # Nothing the update ran wrote the live servers back.
+    repo_frozen_only "$REPO_NAME" "$REPO_CHANNEL" &&
+        pass "test-only: after the update pacman still reads [$REPO_NAME] from the frozen copy alone" ||
+        fail "frozen copy after the update" "$(diff "$INSTALLED_CONF" /etc/pacman.conf 2>&1 | tr '\n' ';')"
 }
+# The section nonfree_paths builds (pacman-repo.sh --print-nonfree, the
+# live server) reads the frozen copy too.
+repo_frozen_conf() { e2e_repo_frozen "$1" /root/e2e/repo.conf; }
 
 finish() {
     real_repos
@@ -1107,7 +1129,7 @@ stage1() {
         pass "state: the update brought the older machine forward, inside its snapshot pair" ||
         fail "state converged" "$o $(grep cmdline /boot/limine/limine.conf | head -n2)"
     repo_synced
-    nonfree_paths /root/e2e/repo.conf /usr/share/simurvan/bin/pacman-repo /usr/share/simurvan/config/hardware.toml
+    nonfree_paths /root/e2e/repo.conf /usr/share/simurvan/bin/pacman-repo /usr/share/simurvan/config/hardware.toml repo_frozen_conf
     [[ $(pacman -Q simurvan 2>/dev/null) == "$tested" ]] && pass "the simurvan under test is still installed ($tested)" ||
         fail "simurvan under test replaced" "$tested -> $(pacman -Q simurvan 2>&1)"
     [[ ! -e /boot/simurvan/armed ]] && { [[ -z $(efivar LoaderEntryDefault) ]] || [[ -e /boot/simurvan/trial && $(efivar LoaderEntryOneShot) == simurvan-trial ]]; } &&

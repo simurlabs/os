@@ -120,6 +120,32 @@ seconds after it are compared with runs on the same class only (ADR
 (`fetch-kernels.sh OUT_DIR [CACHE_DIR]`) come from the job's cache when
 it has them, checked as a download is.
 
+The installed system never reads the live simurvan repository. When the
+job starts, `freeze-repo.sh POOL_DIR/repo` downloads each channel a fresh
+install reads (`testing` and `testing-nonfree`): the database with its
+signature and the packages it names with theirs, every signature by a key
+of `REPO_TRUSTED_FPRS` (`packaging/simurvan-keyring/simurvan.asc`) and
+every package the database's sha256, the whole channel again while a
+publish leaves them out of step, and a failure saying so when it never
+ends. The workflow leaves out the packages only a hardware row installs
+(the hardware kernels, `[simurvan-nonfree]`'s driver), their database
+entries kept. The runner serves that copy at
+`http://10.0.2.2:8000/repo/<channel>/`, and `iso-live.sh` makes it the
+installed disk's only simurvan server before its first boot
+(`repo-frozen-lib.sh`), after it keeps the installer's `pacman.conf` as
+`/root/e2e/pacman.conf.installed`. The files are the published, signed
+ones and pacman checks them as always (`SigLevel = Required
+DatabaseRequired`, the system's keyring); only the transport is the
+test's. `iso-guest.sh` holds the installer's copy to `Server =
+$REPO_URL/$REPO_CHANNEL`, and checks that the system's file differs from
+it only in those Server lines, at the install and after the real update;
+the runner fails a run whose guest never read the frozen database, or
+asked for a file the copy lacks. So a publish during a run changes
+nothing the run sees (run 49078782434, attempt 1: a 404 for
+`simurvan.db.sig` while Packages published `testing`). Nothing that goes
+into the ISO or a package names any of it, and `pacman-repo.sh` refuses
+its `http://` server (`tests/repo_frozen_test.sh`).
+
 Every boot of the installed system keeps its own journal
 (`journal-lib.sh`), so what went wrong can be quoted from systemd's own
 words. While the test runs, journald writes its files to the `@log` disk
@@ -185,6 +211,8 @@ dual-boot job writes the same verdict to its log without failing on it.
 # Ubuntu/Debian x86_64 host with KVM:
 apt install qemu-system-x86 qemu-utils ovmf libarchive-tools python3
 python3 tests/e2e/make_packages.py --no-qs /tmp/pool
+tests/e2e/fetch-kernels.sh /tmp/pool
+tests/e2e/freeze-repo.sh /tmp/pool/repo
 tests/e2e/iso-x86_64.sh out/simurvan-*.iso /tmp/pool /tmp/iso-e2e
 ```
 

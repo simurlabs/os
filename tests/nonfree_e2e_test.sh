@@ -14,7 +14,11 @@
 # - a sync that fails, a package missing, a nonfree package from another
 #   repository, a row pacman refuses: each is a failure;
 # - each row's packages are read from the real table as the installer
-#   reads them; iso-guest.sh and the runner wire it in.
+#   reads them; iso-guest.sh and the runner wire it in;
+# - the test-only transport (a fourth argument; iso-guest.sh's
+#   repo_frozen_conf, tests/e2e/repo-frozen-lib.sh) moves the section's
+#   server to the run's frozen copy before pacman reads it, the signature
+#   levels kept; one that fails is a failure, and nothing is synced.
 #
 # Needs bash, coreutils, python3 (tomllib); no root, no network.
 set -uo pipefail
@@ -56,6 +60,7 @@ done
 case $op in
     -Q) echo "linux ${FAKE_ILINUX:-7.3.6.arch1-1}" ;;
     -Sy) [[ -z ${FAKE_SY_FAIL:-} ]] || { echo "error: simurvan-nonfree: signature from \"x\" is unknown trust" >&2; exit 1; }
+         cp "$conf" "$FAKE/sy.conf"
          sed -n '/^\[simurvan-nonfree\]$/,/^$/p' "$conf" | grep -qx 'SigLevel = Required DatabaseRequired' || { echo "no signed section" >&2; exit 1; }
          [[ -d $db/local ]] || { echo "no local copy" >&2; exit 1; } ;;
     -Slq) printf '%s\n' nvidia-580xx nvidia-580xx-utils | grep -vx "${FAKE_MISSING:-none}" ;;
@@ -74,13 +79,16 @@ chmod +x "$W/bin/pacman"
 # run [VAR=VALUE...]: the lib as iso-guest.sh calls it; prints PASS/FAIL lines.
 run() {
     # shellcheck disable=SC2016  # expanded by the inner bash
-    env "$@" PATH="$W/bin:$PATH" FAKE="$W" SIMURVAN_MACHINE=x86_64 \
+    env "$@" PATH="$W/bin:$PATH" FAKE="$W" ROOT="$ROOT" SIMURVAN_MACHINE=x86_64 \
         NONFREE_E2E_PACMAN_CONF="$W/pacman.conf" NONFREE_E2E_DBPATH="$W/var/lib/pacman" \
         bash -c '
             pass() { echo "PASS $1"; }
             fail() { echo "FAIL $1: ${2:-}"; }
             source "$1/tests/e2e/nonfree-lib.sh"
-            nonfree_paths "$1/packaging/repo.conf" "$1/packaging/pacman-repo.sh" "$1/system/usr/share/simurvan/config/hardware.toml"
+            source "$1/tests/e2e/repo-frozen-lib.sh"
+            repo_frozen_conf() { e2e_repo_frozen "$1" "$ROOT/packaging/repo.conf"; }
+            broken_transport() { echo "cannot move the servers" >&2; return 1; }
+            nonfree_paths "$1/packaging/repo.conf" "$1/packaging/pacman-repo.sh" "$1/system/usr/share/simurvan/config/hardware.toml" ${TRANSPORT:-}
         ' _ "$ROOT"
 }
 
@@ -107,6 +115,24 @@ check "pacman refusing the 580 row is a failure" grep -q '^FAIL nvidia 580 row o
 run FAKE_SP_FAIL=nvidia-open >"$W/out" 2>&1
 check "pacman refusing the open row is a failure" grep -q '^FAIL nvidia open row on this system: .*conflicting dependencies' "$W/out"
 
+# The test-only transport: the section pacman reads names the frozen copy
+# (and no live host), still signature-checked.
+NF_URL=$(bash -c 'source "$1"; printf "%s/%s%s" "$REPO_URL" "$REPO_CHANNEL" "$NONFREE_SUFFIX"' _ "$ROOT/packaging/repo.conf")
+NF_FROZEN=$(bash -c 'source "$1"; source "$2"; printf "%s/%s%s" "$E2E_REPO_FROZEN" "$REPO_CHANNEL" "$NONFREE_SUFFIX"' _ "$ROOT/packaging/repo.conf" "$ROOT/tests/e2e/repo-frozen-lib.sh")
+rm -f "$W/sy.conf"
+run >"$W/out" 2>&1
+check "without a transport the section names the live server" grep -qxF "Server = $NF_URL" "$W/sy.conf"
+rm -f "$W/sy.conf"
+run TRANSPORT=repo_frozen_conf >"$W/out" 2>&1
+check "with iso-guest.sh's transport: four passes, no failure" bash -c "[[ \$(grep -c '^PASS' '$W/out') == 4 ]] && ! grep -q '^FAIL' '$W/out'"
+check "with it, [simurvan-nonfree] is read from the frozen copy alone, signatures required" bash -c "
+    sec=\$(sed -n '/^\[simurvan-nonfree\]\$/,/^\$/p' '$W/sy.conf')
+    [[ \$(grep '^Server' <<<\"\$sec\") == 'Server = $NF_FROZEN' ]] && grep -qx 'SigLevel = Required DatabaseRequired' <<<\"\$sec\" &&
+        ! grep -qF '$NF_URL' '$W/sy.conf'"
+rm -f "$W/sy.conf"
+run TRANSPORT=broken_transport >"$W/out" 2>&1
+check "a transport that fails is a failure, and nothing is synced" bash -c "grep -q '^FAIL nvidia paths: broken_transport: cannot move the servers' '$W/out' && [[ \$(grep -c . '$W/out') == 1 && ! -e '$W/sy.conf' ]]"
+
 # Each row's packages as the table gives them (the installer reads TOML).
 for id in nvidia-maxwell-pascal-volta nvidia-turing-and-newer nvidia-hybrid amd-gpu; do
     want=$(python3 - "$TABLE" "$id" <<'PY'
@@ -124,7 +150,9 @@ check "the 580 row names both nonfree packages" bash -c "source '$ROOT/tests/e2e
 # runner ships it. The patterns are the literal lines.
 # shellcheck disable=SC2016
 check "iso-guest.sh sources nonfree-lib.sh" grep -q 'source "$(dirname -- "${BASH_SOURCE\[0\]}")/nonfree-lib.sh"' "$ROOT/tests/e2e/iso-guest.sh"
-check "iso-guest.sh runs it right after repo_synced, with the installed files" bash -c "grep -A1 '^    repo_synced\$' '$ROOT/tests/e2e/iso-guest.sh' | grep -qx '    nonfree_paths /root/e2e/repo.conf /usr/share/simurvan/bin/pacman-repo /usr/share/simurvan/config/hardware.toml'"
+check "iso-guest.sh runs it right after repo_synced, with the installed files and the frozen copy" bash -c "grep -A1 '^    repo_synced\$' '$ROOT/tests/e2e/iso-guest.sh' | grep -qx '    nonfree_paths /root/e2e/repo.conf /usr/share/simurvan/bin/pacman-repo /usr/share/simurvan/config/hardware.toml repo_frozen_conf'"
+# shellcheck disable=SC2016
+check "iso-guest.sh's transport is the frozen copy's, on the test's repo.conf" grep -qx 'repo_frozen_conf() { e2e_repo_frozen "$1" /root/e2e/repo.conf; }' "$ROOT/tests/e2e/iso-guest.sh"
 # shellcheck disable=SC2016
 check "the runner ships it to the guest" grep -q 'install -m644 "$HERE/nonfree-lib.sh" "$WORK/www/guest/nonfree-lib.sh"' "$ROOT/tests/e2e/iso-x86_64.sh"
 # shellcheck disable=SC2016
