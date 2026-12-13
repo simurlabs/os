@@ -1,0 +1,89 @@
+Audit UI-19 (info): ShellCheck results for system/usr/share/simurvan/bin/* (and system/etc/initcpio/install/simurvan-kms).
+Decision (Saman, handoff 2026-12-13 section 5): fix it too.
+Found (main 206a585, ShellCheck 0.11.0, -x -o all): 591 x SC2250 (braces; style), 60 x SC2312 (a command's failure hidden), 4 x SC2249 (no default case); 0 at the default checks CI runs. Root cause: the scripts read a failure as "empty" or "nothing" on purpose (the audit reviewed every site), but nothing said so, and nothing kept new code from hiding one.
+Fix: every SC2312 site says it (`|| true` on the command whose failure means nothing; `$UID` instead of `$(id -u)` in lock and shell-watch, and `getent passwd "$UID"` in text-session; console-night --pixel reads its four bytes with `od -N 4` from the stream); every case has a default branch saying why it does nothing. No script has errexit, and every changed site sat where its status was already discarded, so no control flow changes: tests below unchanged except one source-text expectation.
+Changed expected value: tests/login_fallback_test.sh "... which is where issue writes it" now looks for `{ note "$reason" "$c" || true; } | put text-login.issue` (was `note "$reason" "$c" | put text-login.issue`).
+Regression test: tests/system_scripts_strict_test.sh (ShellCheck -x -o check-extra-masked-returns,add-default-case over bin/*), wired into CI's Shell job.
+Not done here: SC2250 (591 brace-style sites: style only, a churn for Saman to decide); simurvan-kms:19 (`done < <(simurvan machine gpu-modules 2>/dev/null)`, SC2312) sits inside PR3's (fix/audit-lows) hunk on that file, so it is left for after PR3 merges: add `|| true` there and system/etc/initcpio/install/* to the strict test.
+
+=== BEFORE (main 206a585 + tests/system_scripts_strict_test.sh), ShellCheck 0.11.0: exit 1
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/client-env:60:46: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/client-env:65:64: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/client-env:69:1: note: Consider adding a default *) case, even if it just exits with error. [SC2249]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/console-font:35:11: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/console-night:36:5: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/console-night:36:13: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/console-night:36:25: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:135:14: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:149:21: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:161:12: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:164:19: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:165:16: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:168:45: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:223:70: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:244:10: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:256:13: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:256:45: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:291:9: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:292:9: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/greeter:364:43: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/hardware-later:87:12: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/hardware-later:130:40: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/hardware-later:130:76: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/hardware-notice:42:24: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/hardware-notice:45:9: note: Consider adding a default *) case, even if it just exits with error. [SC2249]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/hardware-notice:71:22: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/hardware-notice:121:50: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/hardware-notice:139:9: note: Consider adding a default *) case, even if it just exits with error. [SC2249]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/hardware-notice:143:90: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/hardware-notice:146:92: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/leave-frame:34:17: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/leave-frame:44:14: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/lock:37:25: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:123:5: note: Consider adding a default *) case, even if it just exits with error. [SC2249]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:138:26: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:147:27: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:221:10: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:231:16: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:232:14: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:275:26: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:288:5: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:289:5: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:290:46: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:307:76: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:348:13: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-fallback:348:45: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-prewarm:46:13: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-prewarm:56:13: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-prewarm:63:18: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/login-prewarm:63:26: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/session:32:9: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/session:46:9: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/session:54:13: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/session:71:5: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/session:101:12: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/session:142:10: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/shell-watch:45:60: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/shell-watch:65:13: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/shell-watch:67:17: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/shell-watch:70:19: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/splash-hold:95:10: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/text-session:13:9: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+/workspace/work/os/wt/pr4-before/system/usr/share/simurvan/bin/text-session:13:26: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+FAIL system scripts strict: 63 findings
+
+=== AFTER: exit 0
+system scripts strict: 19 programs, 0 findings
+
+=== Tests over the changed scripts, after (theme_login needs the built binary: run in the full checklist)
+lock: 39 passed, 0 failed
+greeter: 253 passed, 0 failed
+login_fallback: 108 passed, 0 failed
+client_env: 71 passed, 0 failed
+boot_screen: 146 passed, 0 failed
+hardware_later: hardware later: 163 passed, 0 failed
+greeter_trust: 18 passed, 0 failed
+live_script: live script: 47 passed, 0 failed
+handoff: 134 passed, 0 failed
+console_font: console font: 16 passed, 0 failed
+greeter_keys: greeter_keys: 24 passed, 0 failed (qmltestrunner exit 0)

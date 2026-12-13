@@ -32,7 +32,7 @@ if [[ ${1:-} == --print ]]; then
 fi
 [[ -e $fonts/$font.psf.gz ]] || exit 0
 
-current=$(sed -n 's/^FONT=//p' "$conf" 2>/dev/null | tail -n 1)
+current=$({ sed -n 's/^FONT=//p' "$conf" 2>/dev/null || true; } | tail -n 1)
 current=${current//\"/}
 if [[ -n $current && $current != simurvan-* ]]; then
     exit 0

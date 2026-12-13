@@ -42,7 +42,7 @@ wait_shown() { # wait_shown SECONDS
 }
 record() { # record RESULT
     mkdir -p -- "$state" &&
-        printf 'gpu\t%s\nwhen\t%s\nresult\t%s\n' "$gpu" "$(date -Iseconds)" "$1" >"$file"
+        printf 'gpu\t%s\nwhen\t%s\nresult\t%s\n' "$gpu" "$(date -Iseconds || true)" "$1" >"$file"
 }
 
 if wait_shown "$WAIT"; then
@@ -62,12 +62,12 @@ if [[ ${SIMURVAN_CLIENT_SOFTWARE:-} == 1 ]]; then
 fi
 note "the desktop shell drew nothing (GPU: $gpu); restarting it with software rendering"
 record restarted
-pkill -u "$(id -u)" -x -f "qs -p $SHELL_DIR"
+pkill -u "$UID" -x -f "qs -p $SHELL_DIR"
 for _ in $(seq 1 10); do
-    pgrep -u "$(id -u)" -x -f "qs -p $SHELL_DIR" >/dev/null || break
+    pgrep -u "$UID" -x -f "qs -p $SHELL_DIR" >/dev/null || break
     sleep 0.5
 done
-pkill -KILL -u "$(id -u)" -x -f "qs -p $SHELL_DIR"
+pkill -KILL -u "$UID" -x -f "qs -p $SHELL_DIR"
 export SIMURVAN_CLIENT_SOFTWARE=1
 "$CLIENT_ENV" --push >/dev/null 2>&1
 if journal_ok; then

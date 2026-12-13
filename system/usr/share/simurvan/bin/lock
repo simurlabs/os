@@ -34,7 +34,7 @@ esac
 # This person's own lock screen only: pidof sees every account's
 # processes, so another person's hyprlock (a second session on this
 # machine) counted as this desktop locked, and nothing was started.
-running() { pgrep -u "$(id -u)" -x hyprlock >/dev/null; }
+running() { pgrep -u "$UID" -x hyprlock >/dev/null; }
 
 if ! running; then
     if command -v -- "$HYPRLOCK" >/dev/null; then

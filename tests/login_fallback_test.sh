@@ -375,7 +375,7 @@ check "the text login stops greetd (and any getty on tty1)" key "$TEXT" 'Conflic
 check "it writes its screen first, never failing for it" key "$TEXT" 'ExecStartPre=-/usr/share/simurvan/bin/login-fallback issue'
 issue_path=$(grep -oP '^ExecStart=-/sbin/agetty --issue-file \K\S+' "$TEXT")
 check "agetty shows the file login-fallback writes" test "$issue_path" = /run/simurvan/login-root/text-login.issue
-check "... which is where issue writes it" grep -qF 'note "$reason" "$c" | put text-login.issue' "$LF"
+check "... which is where issue writes it" grep -qF '{ note "$reason" "$c" || true; } | put text-login.issue' "$LF"
 check "and login-fallback's own directory is that one (root's, not the greeter's)" grep -qF 'OWN=${SIMURVAN_LOGIN_OWN:-/run/simurvan/login-root}' "$LF"
 check "the greeter's directory is still the greeter's record's" grep -qF 'RUN=${SIMURVAN_LOGIN_RUN:-/run/simurvan/login}' "$LF"
 check "doctor reads root's record first, then the greeter's" bash -c 'grep -qF "\"/run/simurvan/login-root/state\"" "$1" && grep -qF "\"/run/simurvan/login/state\"" "$1"' _ "$DOCTOR"
