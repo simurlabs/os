@@ -57,3 +57,16 @@ FAIL ... nor lets Sleep suspend before its own is up
 
 === AFTER: bash tests/lock_test.sh, exit 0
 33 passed, 0 failed
+
+=== Review follow-up 2 (2026-12-13): hypridle's idle lock skipped this desktop when another account's lock screen was up
+Root cause: system/usr/share/simurvan/hypr/hypridle.conf:4 `lock_cmd = pidof hyprlock || hyprlock`. hypridle runs lock_cmd through /bin/sh -c (hypridle cd80b03 src/core/Hypridle.cpp spawn(): CProcess("/bin/sh", {"-c", args}), called from handleDbusLogin on logind's Lock, which the 300 s idle listener and before_sleep_cmd send with `loginctl lock-session`). pidof lists every account's processes, so with a second person's session on the machine and their hyprlock up, the idle lock and the lock before a lid or power-key sleep started nothing.
+Fix: `lock_cmd = pgrep -u "$(id -u)" -x hyprlock >/dev/null || hyprlock`, the check bin/lock uses. hyprlang substitutes only $<name> of declared variables (hyprlang bdcf310 src/config.cpp CConfig::parseLine), so $(id -u) reaches /bin/sh as written. lock_cmd keeps naming hyprlock instead of calling bin/lock: hypridle's default inhibit_sleep = 2 (src/config/ConfigManager.cpp) picks SLEEP_INHIBIT_LOCK_NOTIFY (hold the sleep until the session is locked) only while lock_cmd contains "hyprlock" and before_sleep_cmd contains "lock-session" (src/core/Hypridle.cpp run()); and bin/lock with no hyprlock installed calls `loginctl lock-session`, which would make hypridle run lock_cmd again.
+Test: tests/lock_test.sh extracts lock_cmd from hypridle.conf and runs it with /bin/sh -c against the same stand-ins (pidof sees every uid, pgrep -u only its own): no lock screen, this person's own up, another uid's (4242) up; it also holds that lock_cmd names hyprlock and before_sleep_cmd is loginctl lock-session.
+
+=== BEFORE: bash tests/lock_test.sh with hypridle.conf at 94a1840, exit 1
+FAIL ... and another account's lock screen does not skip it
+38 passed, 1 failed
+exit 1
+
+=== AFTER: bash tests/lock_test.sh, exit 0
+39 passed, 0 failed

@@ -7,7 +7,8 @@
 # succeeds and locks nothing); Sleep suspends only once the lock screen is
 # up, and when it cannot come up stays awake and says so. Then the wiring:
 # the Lock key and the Power panel's Lock and Sleep run it, and hypridle is
-# a user service started again when it dies, from the desktop's start.
+# a user service started again when it dies, from the desktop's start;
+# hypridle's own lock_cmd counts only this person's hyprlock.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -141,6 +142,31 @@ check "... exits 1" test "$rc" -eq 1
 
 PATH=$bin:$PATH bash "$LOCK" --now >/dev/null 2>&1
 check "an unknown argument is a usage error (2)" test $? -eq 2
+
+# hypridle's lock_cmd (the idle lock; the lock before a sleep the system
+# starts: the lid, the power key). hypridle runs it with /bin/sh -c; it
+# must start this person's hyprlock unless their own already runs.
+IDLE_CONF=$ROOT/system/usr/share/simurvan/hypr/hypridle.conf
+lock_cmd=$(sed -n 's/^[[:space:]]*lock_cmd[[:space:]]*=[[:space:]]*//p' "$IDLE_CONF")
+run_idle_lock() {
+    rm -f -- "$work/calls" "$work/hyprlock-up"
+    [[ ${UP_BEFORE:-} == yes ]] && id -u >"$work/hyprlock-up"
+    [[ ${OTHER_UP:-} == yes ]] && echo 4242 >"$work/hyprlock-up"
+    PATH=$bin:$PATH /bin/sh -c "$lock_cmd" >/dev/null 2>&1
+    calls=$(cat -- "$work/calls" 2>/dev/null)
+}
+check "hypridle.conf has one lock_cmd" test "$(grep -c '^[[:space:]]*lock_cmd[[:space:]]*=' "$IDLE_CONF")" -eq 1
+run_idle_lock
+check "the idle lock starts hyprlock" has "hyprlock "
+UP_BEFORE=yes run_idle_lock
+check "... not a second one over this person's own" test "$(grep -c '^hyprlock' <<<"$calls")" -eq 0
+OTHER_UP=yes run_idle_lock
+check "... and another account's lock screen does not skip it" has "hyprlock "
+# hypridle's default inhibit_sleep = 2 holds a sleep until the session is
+# locked only while lock_cmd names hyprlock (and before_sleep_cmd is
+# loginctl lock-session).
+check "... lock_cmd still names hyprlock" grep -qF hyprlock <<<"$lock_cmd"
+check "... before_sleep_cmd still locks through logind" grep -qx '[[:space:]]*before_sleep_cmd = loginctl lock-session' "$IDLE_CONF"
 
 # The wiring.
 check "MOD+CTRL+L runs the lock program" grep -qF 'hl.bind(key("CTRL + L"), run("/usr/share/simurvan/bin/lock"))' "$KEYS"

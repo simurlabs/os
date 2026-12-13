@@ -49,7 +49,13 @@ person believed it locked.
   in the first second of a session, or after hypridle crashed, is locked.
 - The idle lock and the lock before a sleep the system starts (the lid,
   the power key) still need hypridle; it is now up from the start and
-  comes back within a second when it dies.
+  comes back within a second when it dies. Its `lock_cmd` counts only this
+  person's hyprlock too (`pgrep -u "$(id -u)" -x hyprlock`, run by
+  hypridle under `/bin/sh -c`). It keeps naming hyprlock rather than
+  calling `bin/lock`: hypridle's default `inhibit_sleep = 2` holds a sleep
+  until the session is locked only while `lock_cmd` names hyprlock, and
+  `bin/lock` without hyprlock asks logind, which would run `lock_cmd`
+  again.
 - `tests/lock_test.sh` runs `bin/lock` against stand-ins (hyprlock that
   comes up, that never does; none installed) and holds the wiring;
   `tests/hypr_lua_check.py` holds the unit's start at `hyprland.start`,
