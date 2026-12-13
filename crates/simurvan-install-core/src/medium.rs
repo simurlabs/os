@@ -707,8 +707,7 @@ pub(crate) fn verify_signature<E: Exec>(
 /// * exactly one signature, `GOODSIG` and one `VALIDSIG`; gpgv exits 0 for
 ///   a signature by an expired or revoked key too (`EXPKEYSIG`,
 ///   `REVKEYSIG`, with a `VALIDSIG`), and for an expired signature
-///   (`EXPSIG`): each is refused, as `tests/e2e/freeze-repo.sh` and
-///   pacman refuse them;
+///   (`EXPSIG`): each is refused, as pacman refuses them;
 /// * `VALIDSIG <signing key> … <primary key>`: both whole fingerprints
 ///   (40 hexadecimal digits, or 64 for a v5 key), the primary naming the
 ///   key ([`Signer::of`]). gpgv names a subkey's primary only through the
