@@ -13,7 +13,9 @@
 
 ## The release ISO (ADR 0025, 0037)
 
-Pushing the tag builds, signs and attaches the ISO (Actions → ISO). It is
+Pushing the tag builds, signs and attaches the ISO (Actions → ISO); the
+release build and the signing job each wait for the `release`
+environment's reviewer (ADR 0144). It is
 always built with the release compression: the live root in xz, the system
 image in `zstd -19`, under GitHub's 2 GiB limit for a release file.
 

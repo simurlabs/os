@@ -158,9 +158,18 @@ jobs:
       # packaging/repo-audit.sh; Packages runs it on main) against signed
       # stand-in repositories: every way a channel can be wrong fails.
       - run: bash tests/repo_audit_test.sh
+      # The signing keys never reach build code (audit SH-3, ADR 0144):
+      # which jobs hold a signing secret, in which environment, and the
+      # import of a signing-subkey-only export, with throwaway keys.
+      - run: bash tests/signing_isolation_test.sh
       # What the keyring package records of its key's expiry for simurvan
       # doctor: seconds or `never`, never an empty file (audit RC-8).
       - run: bash tests/keyring_expires_test.sh
+      # Moving to a new repository key (audit SH-5, ADR 0145): repo.conf
+      # and the committed keys agree, the keyring ships the trusted and
+      # revoked lists, the transition job's keyring check, and a whole
+      # rotation through pacman's signature rule, with throwaway keys.
+      - run: bash tests/key_rotation_test.sh
       # The snapshot and promote pull requests get their checks started by
       # hand on their branch, the ones a pull request of theirs would get
       # (packaging/dispatch-checks.sh, audit SH-13).

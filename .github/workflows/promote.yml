@@ -73,7 +73,12 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$CUT" = true ]; then cut=true; fi
           if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(date -u +%u)" = 1 ]; then cut=true; fi
           reconcile=false
-          if [ -f "$lock" ]; then
+          if [ "$REPO_KEY_STAGE" != new ]; then
+            # ADR 0145: stable is what Key transition left it (the lock's
+            # files, the transition keyring); nothing signs it again
+            # before the new key may sign.
+            echo "REPO_KEY_STAGE=$REPO_KEY_STAGE: stable is not reconciled during the key transition"
+          elif [ -f "$lock" ]; then
             if bash packaging/channel-lock.sh due "$lock" "$(date -u +%s)"; then
               if curl -fsSL -o /tmp/stable.db "$REPO_URL/stable/$REPO_NAME.db" && bash packaging/channel-lock.sh same "$lock" /tmp/stable.db; then
                 echo "stable already serves the lock"
@@ -90,6 +95,11 @@ jobs:
   reconcile:
     needs: plan
     if: needs.plan.outputs.reconcile == 'true'
+    # The signing subkey is a secret of the stable environment: main only,
+    # and a reviewer approves each run before it starts (ADR 0144). It
+    # builds nothing: it signs the stable database over files held to the
+    # lock.
+    environment: stable
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
@@ -100,7 +110,7 @@ jobs:
           persist-credentials: false
       - name: Import the signing key
         env:
-          KEY: ${{ secrets.PKG_SIGNING_KEY }}
+          KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
         run: bash packaging/import-signing-key.sh
       - name: Fetch the locked files from candidates and check them
         run: |

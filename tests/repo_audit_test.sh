@@ -402,7 +402,9 @@ for f in sys.argv[1:]:
         groups[str(c["group"]).lower()].append((where, c.get("queue", "single")))
 bad = [f"{w}: group {g} queue {q}" for g, ms in groups.items() if len(ms) > 1 for w, q in ms if q != "max"]
 assert not bad, "\n".join(bad)
-assert len(groups["packages-publish"]) == 3, groups["packages-publish"]
+# Packages' publish and hardware-kernels-publish, Promote, and Key
+# transition's sign (ADR 0145).
+assert len(groups["packages-publish"]) == 4, groups["packages-publish"]
 PY
 
 # actions/checkout writes the job's GITHUB_TOKEN into .git/config unless
@@ -552,22 +554,26 @@ w = yaml.safe_load(open([f for f in sys.argv[1:] if f.endswith("/iso.yml")][0]))
 if w.get("permissions") != {}:
     bad.append(f"iso.yml: workflow permissions {w.get('permissions')!r}, not {{}}")
 jobs = w["jobs"]
-if jobs["build"].get("permissions") != {"contents": "read"}:
-    bad.append(f"iso.yml build: permissions {jobs['build'].get('permissions')!r}")
+for b in ("build", "release-build"):
+    if jobs[b].get("permissions") != {"contents": "read"}:
+        bad.append(f"iso.yml {b}: permissions {jobs[b].get('permissions')!r}")
+    if any("release-iso.sh publish" in (s.get("run") or "") for s in jobs[b]["steps"]):
+        bad.append(f"iso.yml {b}: still publishes")
+# The ISO's signature is made by a job that only reads (ADR 0144).
+if jobs["sign"].get("permissions") != {"actions": "read"}:
+    bad.append(f"iso.yml sign: permissions {jobs['sign'].get('permissions')!r}")
 pub = jobs.get("publish")
 if pub is None:
     bad.append("iso.yml: no publish job")
 else:
-    if pub.get("needs") != "build" or pub.get("if") != "startsWith(github.ref, 'refs/tags/v')":
+    if pub.get("needs") != "sign" or pub.get("if") != "startsWith(github.ref, 'refs/tags/v')":
         bad.append(f"iso.yml publish: needs {pub.get('needs')!r}, if {pub.get('if')!r}")
     runs = "\n".join(s.get("run") or "" for s in pub["steps"])
-    for word in ("build.sh", "pacman", "makepkg", "cargo", "PKG_SIGNING_KEY"):
+    for word in ("build.sh", "pacman", "makepkg", "cargo", "SIGNING", "secrets."):
         if word in runs or word in str(pub.get("env", "")) or word in str([s.get("env") for s in pub["steps"]]):
             bad.append(f"iso.yml publish: runs {word}")
     if "release-iso.sh publish" not in runs:
         bad.append("iso.yml publish: does not publish with release-iso.sh")
-if any("release-iso.sh publish" in (s.get("run") or "") for s in jobs["build"]["steps"]):
-    bad.append("iso.yml build: still publishes")
 assert not bad, "\n".join(bad)
 PY
 
