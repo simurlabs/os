@@ -638,6 +638,23 @@ else
 fi
 mkdir -p /mnt/root/e2e /mnt/var/log/e2e
 tar -xf /root/guest.tar -C /mnt/root/e2e
+# Test-only, before the first boot (simurvan-apps-online syncs then): the
+# installed system's simurvan servers become the copy the runner froze
+# when the job started (repo-frozen-lib.sh); everything else of the
+# pacman.conf the installer wrote stays. That file is kept first, as it
+# was, for iso-guest.sh to hold to what a real install has.
+# shellcheck source=e2e/repo-frozen-lib.sh
+source /mnt/root/e2e/repo-frozen-lib.sh
+if ! cp -a /mnt/etc/pacman.conf /mnt/root/e2e/pacman.conf.installed; then
+    say "FAIL keep the installer's pacman.conf as /root/e2e/pacman.conf.installed"
+    e2e_finish
+fi
+if err=$(e2e_repo_frozen /mnt/etc/pacman.conf /mnt/root/e2e/repo.conf 2>&1); then
+    say "PASS test-only: the installed system reads the simurvan channels from the run's frozen copy ($E2E_REPO_FROZEN)"
+else
+    say "FAIL the frozen copy for the installed system: $err"
+    e2e_finish
+fi
 # Arch's linux packages for the kernel update test, onto the installed
 # disk directly (too big for the live ISO's copy-on-write space).
 nk=0

@@ -19,6 +19,11 @@
 # - the Turing-and-newer row (nvidia-turing-and-newer): pacman resolves it
 #   onto this system from the snapshot.
 #
+# A fourth argument, test-only, names a command run on the pacman.conf
+# built for this (`COMMAND FILE`) before pacman reads it: iso-guest.sh's
+# repo_frozen_conf, so [simurvan-nonfree] is read from the run's frozen
+# copy like the rest (repo-frozen-lib.sh); signatures are still required.
+#
 # Calls pass and fail (iso-guest.sh's). tests/nonfree_e2e_test.sh runs it
 # against a stand-in pacman before a VM does (NONFREE_E2E_PACMAN_CONF and
 # NONFREE_E2E_DBPATH stand for /etc/pacman.conf and /var/lib/pacman).
@@ -35,9 +40,9 @@ nonfree_row_packages() {
         }' "$1"
 }
 
-# nonfree_paths REPO_CONF PACMAN_REPO TABLE
+# nonfree_paths REPO_CONF PACMAN_REPO TABLE [TRANSPORT]
 nonfree_paths() {
-    local repo_conf=$1 pacman_repo=$2 table=$3 w names p have mlinux ilinux pkgs list
+    local repo_conf=$1 pacman_repo=$2 table=$3 transport=${4:-} w names p have mlinux ilinux pkgs list
     local nfname nfpkgs
     # repo.conf's two values, read in a subshell (nothing else of it here).
     # shellcheck disable=SC1090,SC2016
@@ -52,6 +57,11 @@ nonfree_paths() {
         printf '\n'
         bash "$pacman_repo" --print-nonfree
     } >"$w/pacman.conf" 2>"$w/err" || { fail "nvidia paths" "pacman-repo.sh --print-nonfree: $(cat "$w/err")"; rm -rf -- "$w"; return; }
+    if [[ -n $transport ]] && ! "$transport" "$w/pacman.conf" 2>"$w/err"; then
+        fail "nvidia paths" "$transport: $(cat "$w/err")"
+        rm -rf -- "$w"
+        return
+    fi
     nf() { pacman --config "$w/pacman.conf" --dbpath "$w/db" --disable-sandbox "$@" </dev/null; }
     if nf -Sy >"$w/sy" 2>&1; then
         pass "[$NONFREE_NAME] synced on the installed system with its own section (signatures required, the system's keyring)"

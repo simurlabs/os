@@ -24,8 +24,11 @@
 #
 #   tests/e2e/iso-x86_64.sh ISO POOL_DIR WORK_DIR
 #
-# POOL_DIR holds the canary packages (make_packages.py --no-qs) and Arch's
-# linux in two releases (fetch-kernels.sh). Needs:
+# POOL_DIR holds the canary packages (make_packages.py --no-qs), Arch's
+# linux in two releases (fetch-kernels.sh) and, in POOL_DIR/repo, the
+# simurvan channels frozen when the job started (freeze-repo.sh): the
+# installed system reads those for the whole run, served here, and never
+# the live repository (repo-frozen-lib.sh). Needs:
 # qemu-system-x86 qemu-utils ovmf libarchive-tools util-linux mtools fdisk
 # python3, and /dev/kvm for a run of tens of minutes instead of hours. Never touches a
 # real disk: the VM's disk is a file in WORK_DIR.
@@ -84,6 +87,9 @@ install -m644 "$HERE/journal-lib.sh" "$WORK/www/guest/journal-lib.sh"
 install -m644 "$HERE/handoff-lib.sh" "$WORK/www/guest/handoff-lib.sh"
 # The NVIDIA paths as the installed system would take them (iso-guest.sh, R1).
 install -m644 "$HERE/nonfree-lib.sh" "$WORK/www/guest/nonfree-lib.sh"
+# Test-only: the installed system's simurvan servers are the frozen copy
+# below (iso-live.sh before its first boot, iso-guest.sh's checks).
+install -m644 "$HERE/repo-frozen-lib.sh" "$WORK/www/guest/repo-frozen-lib.sh"
 install -m644 "$HERE/iso-e2e.service" "$WORK/www/guest/iso-e2e.service"
 # The app that asks the portal for a file chooser (iso-guest.sh, boot 1).
 install -m755 "$HERE/portal_chooser.py" "$WORK/www/guest/portal_chooser.py"
@@ -101,6 +107,14 @@ cp -- "$POOL"/kernels.env "$WORK/www/guest/pool/"
 mkdir -p -- "$WORK/www/kernels"
 cp -- "$POOL"/linux-*.pkg.tar.zst "$POOL"/linux-*.pkg.tar.zst.sig "$WORK/www/kernels/"
 (cd "$WORK/www/kernels" && ls -1 >../kernels.list)
+# The simurvan channels as they were when the job started, each database
+# with its signature and the packages the guest may take, all checked by
+# freeze-repo.sh; served as www/repo/<channel>/ (E2E_REPO_FROZEN).
+read -r REPO_NAME REPO_CHANNEL < <(bash -c 'source "$1" && printf "%s %s\n" "$REPO_NAME" "$REPO_CHANNEL"' _ "$HERE/../../packaging/repo.conf")
+[[ -s $POOL/repo/$REPO_CHANNEL/$REPO_NAME.db && -s $POOL/repo/$REPO_CHANNEL/$REPO_NAME.db.sig ]] ||
+    die "no frozen $REPO_CHANNEL channel in $POOL/repo (run tests/e2e/freeze-repo.sh $POOL/repo)"
+rm -rf -- "$WORK/www/repo"
+cp -r -- "$POOL/repo" "$WORK/www/repo"
 tar -C "$WORK/www/guest" -cf "$WORK/www/guest.tar" .
 # The password the installer sets, and the login screen test types.
 E2E_PASSWORD=simurvan-e2e
@@ -403,6 +417,19 @@ for f in "$WORK"/shots/desktop-fail-*.png; do
         say "FAIL the desktop stage: its screen at the failure is shots/$(basename "$f") (artifact iso-e2e-screens)"
     fi
 done
+# The guest read [simurvan] from the frozen copy (repo-frozen-lib.sh),
+# and found everything it asked for there: the web server's log has its
+# requests (e2e_serve's http.log: "GET /repo/... HTTP/1.1" STATUS).
+missing=$(grep -aoE '"GET /repo/[^ ]+ HTTP/[0-9.]+" 404 ' "$WORK/http.log" | awk '{ print $2 }' | sort -u | tr '\n' ' ' || true)
+if ! grep -aqE "\"GET /repo/$REPO_CHANNEL/$REPO_NAME\.db HTTP/[0-9.]+\" (200|304) " "$WORK/http.log"; then
+    say "FAIL the installed system never read the frozen $REPO_CHANNEL channel (no GET /repo/$REPO_CHANNEL/$REPO_NAME.db in http.log)"
+    ok=0
+elif [[ -n $missing ]]; then
+    say "FAIL the installed system asked for files the frozen copy does not have (freeze-repo.sh --without in iso-e2e.yml?): $missing"
+    ok=0
+else
+    say "PASS the installed system read the simurvan channels from the copy frozen when the job started, and found all it asked for"
+fi
 for c in canary:boot kernel:kernel-boot; do
     if grep -aq 'E2E-RESULT PASS' "$WORK/${c#*:}"[0-9]*.log 2>/dev/null; then
         say "PASS the ${c%%:*} chain"
