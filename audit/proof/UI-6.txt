@@ -1,0 +1,111 @@
+Audit UI-6: a wrong password was shown only by colour and motion (the hairline saffron -> ember, the bird's shiver; with motion reduced only a one-pixel line changing colour); no control of the login screen or the shell had an accessible role or name (`grep -rn Accessible shell`: 0 hits); reduced motion existed only as SIMURVAN_REDUCED_MOTION=1, which nothing set.
+Root cause: Zafaran.failureWords returned "" for "Wrong password" (ADR 0072 decision 4: "no words"); no QML item set Accessible.*; Theme.reducedMotion read only the environment, and no system.toml key, session or greeter set it.
+Fix (ADR 0135): failureWords returns the words (trimmed): "Wrong password" in parchment under the line. The login field: Accessible.role EditableText, name "Password for <person>"/"Username", passwordEdit while hidden, description = the words under the line. Button, Toggle, Tile, Segmented (+ radio options), SliderRow, ListRow, Field (+ its eye), PageHeader (Back button, heading), Pill, the rail's projects and Add, the island's workspace dots and the Wi-Fi panel's scan button: Accessible role, name and actions; `label` added to Button, Toggle, Segmented, SliderRow, Pill and set at every use with no words of its own. appearance.reduced_motion (bool, default false) in the config model, the example, CONFIG.md; `simurvan config get KEY [--file F]` (docs/CLI.md); bin/session reads the person's file and bin/greeter the machine's /etc/simurvan/system.toml, each exporting SIMURVAN_REDUCED_MOTION=1 (2 s bound; an invalid file leaves motion on, never stops a login); hypr/look.lua turns Hyprland's animations off with it.
+Changed expected values: tests/shell_logic_test.sh failureWords("Wrong password") was "" ("0072: a wrong password says nothing"), now "Wrong password"; Handoff.coverArt 4c0d6d63aaea -> 45612622c750 (Zafaran.js changed; the hash test itself is unchanged); tests/greeter_keys_test.sh floor pass >= 24 (was 23).
+
+=== BEFORE (base c8ad523 code, the new tests): the simurvan binary
+$ simurvan config check --file system.toml  (appearance.reduced_motion = true)
+error: system.toml: TOML parse error at line 3, column 1
+  |
+3 | reduced_motion = true
+  | ^^^^^^^^^^^^^^
+unknown field `reduced_motion`, expected one of `theme`, `font`, `font_size`, `gaps`
+
+exit 1
+$ simurvan config get --file system.toml appearance.reduced_motion
+error: unrecognized subcommand 'get'
+
+Usage: simurvan config <COMMAND>
+exit 2
+
+=== BEFORE: cargo test -p simurvan-cli --test cli config_get (main.rs, model.rs, validate.rs, the example at c8ad523), exit 101
+test config_get_prints_one_value_or_its_default ... FAILED
+thread 'config_get_prints_one_value_or_its_default' (199622) panicked at crates/simurvan-cli/tests/cli.rs:127:5:
+  left: (2, "")
+ right: (0, "false\n")
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.02s
+
+=== BEFORE: bash tests/shell_logic_test.sh with shell/ at c8ad523, exit 1
+FAIL UI-6: a wrong password is said in words, not by colour and motion alone
+FAIL UI-6: the login field is an editable text named for what it asks, a password edit while hidden
+FAIL UI-6: ... and its description is the words under the line (Wrong password)
+FAIL UI-6: Button has an accessible role
+FAIL UI-6: Button is named by label !== "" ? label : text
+FAIL UI-6: Toggle has an accessible role
+FAIL UI-6: Toggle is named by label
+FAIL UI-6: Tile has an accessible role
+FAIL UI-6: Tile is named by title
+FAIL UI-6: Segmented has an accessible role
+FAIL UI-6: Segmented is named by label
+FAIL UI-6: SliderRow has an accessible role
+FAIL UI-6: SliderRow is named by label
+FAIL UI-6: ListRow has an accessible role
+FAIL UI-6: ListRow is named by title
+FAIL UI-6: Field has an accessible role
+FAIL UI-6: Field is named by root.placeholder
+FAIL UI-6: Pill has an accessible role
+FAIL UI-6: Pill is named by label
+FAIL UI-6: PageHeader's back arrow is a button named Back
+FAIL UI-6: PageHeader's title is a heading
+FAIL UI-6: bar/Island.qml:47: the Pill has a label
+FAIL UI-6: bar/Island.qml:66: the Pill has a label
+FAIL UI-6: bar/Island.qml:115: the Pill has a label
+FAIL UI-6: bar/Island.qml:148: the Pill has a label
+FAIL UI-6: panels/pages/BluetoothPage.qml:57: the Toggle has a label
+FAIL UI-6: panels/pages/DisplayPage.qml:20: the SliderRow has a label
+FAIL UI-6: panels/pages/DisplayPage.qml:48: the Toggle has a label
+FAIL UI-6: panels/pages/PowerPage.qml:59: the Segmented has a label
+FAIL UI-6: panels/pages/QuickPage.qml:88: the SliderRow has a label
+FAIL UI-6: panels/pages/QuickPage.qml:98: the SliderRow has a label
+FAIL UI-6: panels/pages/QuickPage.qml:145: the Segmented has a label
+FAIL UI-6: panels/pages/SoundPage.qml:36: the SliderRow has a label
+FAIL UI-6: panels/pages/SoundPage.qml:60: the SliderRow has a label
+FAIL UI-6: panels/pages/WifiPage.qml:65: the Toggle has a label
+FAIL UI-6: the rail's projects and its Add are named buttons
+FAIL UI-6: the island's workspace dots are named buttons
+shell logic: 128 passed, 37 failed
+
+=== BEFORE: bash tests/greeter_keys_test.sh with shell/ at c8ad523 (qmltestrunner, offscreen), exit 1
+FAIL!  : qmltestrunner::PasswordField::test_f_a_screen_reader_hears_the_field() UI-6: an editable text
+greeter_keys: 23 passed, 1 failed (qmltestrunner exit 1)
+
+=== BEFORE: bash tests/greeter_test.sh with bin/greeter at c8ad523, exit 1
+FAIL UI-6: reduced_motion = true: the login screen gets SIMURVAN_REDUCED_MOTION=1
+FAIL UI-6: ... read from the machine's file
+251 passed, 2 failed
+
+=== BEFORE: SIMURVAN_BIN=target/debug/simurvan bash tests/theme_login_test.sh with bin/session at c8ad523, exit 1
+FAIL motion: appearance.reduced_motion = true reaches Hyprland and the shell
+39 passed, 1 failed
+
+=== BEFORE: python3 tests/hypr_lua_check.py target/debug/simurvan with hypr/look.lua at c8ad523, exit 1
+error: with reduced motion the desktop still animates: ['ANIMATIONS simurvan.lua true', 'ANIMATIONS hyprland.lua false', 'ANIMATIONS theme-chini.lua false', 'ANIMATIONS theme-lajvard.lua false']
+
+=== AFTER: the simurvan binary
+$ simurvan config check --file system.toml  (appearance.reduced_motion = true)
+system.toml: ok
+exit 0
+$ simurvan config get --file system.toml appearance.reduced_motion
+true
+exit 0
+$ simurvan config get --file missing.toml appearance.reduced_motion
+false
+exit 0
+
+=== AFTER: cargo test -p simurvan-config --lib reduced_motion; cargo test -p simurvan-cli --test cli config_get
+test model::tests::reduced_motion_is_off_unless_asked_for ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.01s
+test config_get_prints_one_value_or_its_default ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.07s
+
+=== AFTER: bash tests/shell_logic_test.sh, exit 0
+shell logic: 165 passed, 0 failed
+=== AFTER: bash tests/greeter_keys_test.sh, exit 0
+PASS   : qmltestrunner::PasswordField::test_f_a_screen_reader_hears_the_field()
+greeter_keys: 24 passed, 0 failed (qmltestrunner exit 0)
+=== AFTER: bash tests/greeter_test.sh, exit 0
+253 passed, 0 failed
+=== AFTER: bash tests/theme_login_test.sh, exit 0
+40 passed, 0 failed
+=== AFTER: python3 tests/hypr_lua_check.py, exit 0
+ok: no window animations with reduced motion

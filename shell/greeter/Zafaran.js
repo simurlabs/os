@@ -260,10 +260,11 @@ function hint(caps, other) {
     return [caps ? "Caps Lock" : "", String(other || "")].filter(w => w !== "").join(" \u00b7 ");
 }
 
-// The words a failed login shows under the field. A wrong password says
-// nothing: the hairline turns ember and the bird shivers. Anything else PAM
-// said (a locked account, the text login a second prompt needs) is shown.
+// The words a failed login shows under the field, in parchment: what PAM
+// said (a locked account, the text login a second prompt needs), or
+// "Wrong password". The ember line and the bird's shiver say it too, but
+// never alone: colour and motion are not seen by everyone, and with motion
+// reduced nothing shivers (audit UI-6, ADR 0135).
 function failureWords(text) {
-    const words = String(text || "").trim();
-    return words === "Wrong password" ? "" : words;
+    return String(text || "").trim();
 }

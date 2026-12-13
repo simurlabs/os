@@ -115,17 +115,25 @@ S
 printf '#!/bin/sh\nexec bash %q "$@"\n' "$CLIENT_ENV" >"$bin/client-env"
 printf '#!/bin/sh\nexec bash %q "$@"\n' "$ROOT/system/usr/share/simurvan/bin/login-fallback" >"$bin/login-fallback"
 printf '#!/bin/sh\nexec bash %q "$@"\n' "$ROOT/system/usr/share/simurvan/bin/leave-frame" >"$bin/leave-frame"
+# simurvan (ADR 0135): `config get` answers FAKE_MOTION, exits FAKE_RC.
+cat >"$bin/simurvan" <<'S'
+#!/usr/bin/env bash
+echo "$*" >"$WORK/simurvan-args"
+[[ -n ${FAKE_MOTION:-} ]] && echo "$FAKE_MOTION"
+exit "${FAKE_RC:-0}"
+S
 echo 'quiet splash' >"$work/cmdline"
 chmod +x "$bin"/*
 
 run() { # run [VAR=value...]: the launcher with the stand-ins
     rm -f -- "$work/hyprland-args" "$work/agreety-args" "$work/hyprland-env" "$work/drawn" "$work/hyprland-stopped" "$work/journal" "$work/journal-priority" \
-        "$work/busctl-args" "$work/order" "$work/login/state"
+        "$work/busctl-args" "$work/order" "$work/login/state" "$work/simurvan-args"
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" XDG_RUNTIME_DIR="$work/run" HOME=/ \
         SIMURVAN_SYS="$work/sys" SIMURVAN_GREETER_LIB="$work/lib" SIMURVAN_JOURNAL=journal \
         SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" SIMURVAN_LOGIN_FALLBACK_CMD="$bin/login-fallback" \
         SIMURVAN_LEAVE_FRAME_CMD="$bin/leave-frame" SIMURVAN_CMDLINE="$work/cmdline" \
-        SIMURVAN_LOGIN_RUN="$work/login" SIMURVAN_E2E_DIR="$work/e2e" SIMURVAN_GREETER_WAIT=2 SIMURVAN_GREETER_CARD_WAIT=1 "$@" bash "$GREETER" \
+        SIMURVAN_LOGIN_RUN="$work/login" SIMURVAN_E2E_DIR="$work/e2e" SIMURVAN_GREETER_WAIT=2 SIMURVAN_GREETER_CARD_WAIT=1 \
+        SIMURVAN_MACHINE_CONFIG="$work/machine.toml" "$@" bash "$GREETER" \
         >"$work/stdout" 2>"$work/stderr"
 }
 gpu() { # gpu DRIVER VENDOR DEVICE: card0 of the fake machine
@@ -158,6 +166,22 @@ check "the greeter has a home of its own, not /" in_env "HOME=$work/run/simurvan
 check "0076: its caches kept from boot to boot, in its own directory" bash -c 'grep -qx "XDG_CACHE_HOME=$1/lib/cache" "$1/hyprland-env" && test -d "$1/lib/cache"' _ "$work"
 check "0076: Mesa's cache bounded" in_env MESA_SHADER_CACHE_MAX_SIZE=64M
 check "nothing remembered" test ! -e "$work/lib/drew-nothing" -a ! -e "$work/lib/software"
+
+# ADR 0135 (audit UI-6): the login screen's motion follows the machine's
+# appearance.reduced_motion (/etc/simurvan/system.toml); no file, nothing
+# asked; a file that is not valid leaves the motion on and the login.
+check "UI-6: no machine system.toml: nothing asked, motion on" bash -c 'test ! -e "$1/simurvan-args" && ! grep -q "^SIMURVAN_REDUCED_MOTION=" "$1/hyprland-env"' _ "$work"
+printf 'schema_version = 1\n[appearance]\nreduced_motion = true\n' >"$work/machine.toml"
+run FAKE_MOTION=true
+check "UI-6: reduced_motion = true: the login screen gets SIMURVAN_REDUCED_MOTION=1" in_env SIMURVAN_REDUCED_MOTION=1
+check "UI-6: ... read from the machine's file" grep -qx -- "config get --file $work/machine.toml appearance.reduced_motion" "$work/simurvan-args"
+check "UI-6: ... and the login is graphical" no_text_login
+run FAKE_MOTION=false
+check "UI-6: reduced_motion = false: motion on" no_env SIMURVAN_REDUCED_MOTION
+run FAKE_RC=1
+check "UI-6: a machine system.toml that is not valid: motion on" no_env SIMURVAN_REDUCED_MOTION
+check "UI-6: ... and still a graphical login" no_text_login
+rm -f -- "$work/machine.toml"
 
 # Audit UI-10: no runtime directory (pam_systemd missing from greetd's
 # PAM stack). The greeter's control files (launched, failed, instance,
@@ -520,7 +544,7 @@ check "0077: drawn by make-boot-art.py from the bird's own shape" bash -c 'grep 
 # field takes keys from the first frame: nothing that opens it or gives it
 # the keyboard waits for the entrance; Return ends the entrance in that
 # frame (the phase leaves idle, breathing goes false, stopEntrance).
-check "0077: input accepted during the entrance (the field never waits for it)" bash -c '! grep -qiE "entr(ance|ing)|front" "$1" && grep -qF "open: root.phase === \"idle\" && root.user !== null" "$2" && grep -qF "focus: win.primary" "$2"' _ "$ROOT/shell/greeter/Hairline.qml" "$GQ"
+check "0077: input accepted during the entrance (the field never waits for it)" bash -c '! grep -qiE "entr(ance|ing)|front" "$1" && grep -qF "open: root.phase === \"idle\" && (root.user !== null || root.askingName)" "$2" && grep -qF "focus: win.primary" "$2"' _ "$ROOT/shell/greeter/Hairline.qml" "$GQ"
 check "0077: Return ends the entrance at once" bash -c 'grep -qF "onBreathingChanged: if (!breathing) stopEntrance()" "$1" && sed -n "/function stopEntrance() {/,/^    }/p" "$1" | grep -qF "front = -1;" && ! grep -qE "Behavior on (front|fold)" "$1"' _ "$SQ"
 check "0077: the entrance loads off the first frame's way, and starts once every band is ready" bash -c 'grep -qF "asynchronous: true" "$1" && grep -qF "++trace.ready === bird.traceBands" "$1"' _ "$SQ"
 check "0077: reduced motion is static (no band, no entrance)" bash -c 'grep -qF "model: bird.entrance && !bird.still ? bird.traceBands : 0" "$1" && grep -qF "visible: bird.front > -1" "$1"' _ "$SQ"
@@ -545,7 +569,9 @@ LUA=$ROOT/system/usr/share/simurvan/greeter/hyprland.lua
 check "0074: Quickshell ending after a login is no failure (hyprland.lua)" grep -qF '[ -e \"$SIMURVAN_GREETER_STATE/launched\" ] || echo' "$LUA"
 check "0074: nor for bin/greeter, which clears the mark at its start" bash -c 'grep -qF "rm -f -- \"\$run/failed\" \"\$run/instance\" \"\$run/launched\"" "$1" && grep -A3 "^rc=\$?" "$1" | grep -qF "if [[ -e \$run/launched ]]; then"' _ "$ROOT/system/usr/share/simurvan/bin/greeter"
 check "the field: Tab shows and hides the password" grep -qF 'if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {' "$ROOT/shell/greeter/Hairline.qml"
-check "the field never shows the password but when asked" grep -qF 'echoMode: field.revealed ? TextInput.Normal : TextInput.Password' "$ROOT/shell/greeter/Hairline.qml"
+# Audit UI-5: a username asked for is shown as typed; a password only with
+# Tab (tests/greeter_keys_test.sh: nothing typed for one is kept for the other).
+check "the field never shows the password but when asked" grep -qF 'echoMode: field.revealed || field.askingName ? TextInput.Normal : TextInput.Password' "$ROOT/shell/greeter/Hairline.qml"
 # Audit LOGIN-TAB: a password shown with Tab is shown for that attempt
 # only. tests/greeter_keys_test.sh presses the keys; here the wiring.
 check "LOGIN-TAB: Return hides a password shown with Tab (before anything else)" bash -c 'sed -n "/onAccepted: {/,/^        }/p" "$1" | grep -v "^ *//" | sed -n 2p | grep -qxF "            field.revealed = false;"' _ "$HL"
@@ -557,7 +583,9 @@ check "UI-9: a password shown with Tab is hidden after 15 s without a key, each 
 # words, a full name from /etc/passwd, a layout's name) is plain text, never
 # markup; tests/greeter_keys_test.sh draws "<b>", "<img>" and "<table>".
 check "UI-8: every Text on the login screen is plain text" bash -c 'for f in "$1"/*.qml; do t=$(grep -cE "^ *Text \{" "$f"); p=$(grep -cxE " *textFormat: Text\.PlainText" "$f"); [ "$t" -eq "$p" ] || { echo "$f: $t Text, $p plain" >&2; exit 1; }; done; [ "$(cat "$1"/*.qml | grep -cE "^ *Text \{")" -ge 2 ]' _ "$ROOT/shell/greeter"
-check "UI-8: the words under the line are PAM's or the chosen person's full name" bash -c 'grep -qxF "                    words: root.chosen !== \"\" ? root.chosen : Z.failureWords(root.message)" "$1" && grep -qF "display: gecos || f[0]" "$1"' _ "$GQ"
+# Audit UI-5: or, while a username is asked for, the login screen's own
+# words (People.nameWords); the full name is read in People.js.
+check "UI-8: the words under the line are PAM's or the chosen person's full name" bash -c 'grep -qxF "                    words: root.chosen !== \"\" ? root.chosen" "$1" && grep -qxF "                        : root.message !== \"\" ? Z.failureWords(root.message)" "$1" && grep -qxF "                        : root.askingName ? People.nameWords(root.users.length) : \"\"" "$1" && grep -qF "display: gecos || f[0]" "$2"' _ "$GQ" "$ROOT/shell/greeter/People.js"
 check "reduced motion stills the bird" grep -qF 'readonly property bool still: motion === 0' "$ROOT/shell/greeter/Simurgh.qml"
 # ADR 0081: the feathers are a wing of Z.wing, lit in a pattern that turns
 # at every key; tests/feather_wing_test.sh draws it, here the wiring.

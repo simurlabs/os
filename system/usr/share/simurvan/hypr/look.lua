@@ -16,7 +16,8 @@ hl.config({
         inactive_opacity = 1.0,
         blur = { enabled = false },
     },
-    animations = { enabled = true },
+    -- ADR 0135 (audit UI-6): none with appearance.reduced_motion (bin/session).
+    animations = { enabled = os.getenv("SIMURVAN_REDUCED_MOTION") ~= "1" },
     dwindle = { preserve_split = true },
     misc = {
         disable_splash_rendering = true,

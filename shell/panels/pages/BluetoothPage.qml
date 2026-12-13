@@ -56,6 +56,7 @@ FocusScope {
             onBack: Ui.back()
             Toggle {
                 id: radio
+                label: "Bluetooth"
                 visible: root.adapter !== null
                 on: root.adapter !== null && root.adapter.enabled
                 onToggled: if (root.adapter) root.adapter.enabled = !root.adapter.enabled

@@ -26,6 +26,11 @@ Card {
                 readonly property bool current: modelData.name === Projects.currentName
                 readonly property bool sel: root.selected === index
                 readonly property bool hasIcon: modelData.icon !== null && modelData.icon !== undefined && modelData.icon !== ""
+                // For a screen reader (audit UI-6): its icon or initial alone
+                // says nothing there.
+                Accessible.role: Accessible.Button
+                Accessible.name: "Project " + modelData.name + (current ? ", current" : "")
+                Accessible.onPressAction: root.picked(index)
                 width: col.width
                 height: 44
                 Rectangle {
@@ -92,6 +97,9 @@ Card {
 
         Item {
             readonly property bool sel: root.selected === Projects.list.length
+            Accessible.role: Accessible.Button
+            Accessible.name: "Add a project"
+            Accessible.onPressAction: root.picked(Projects.list.length)
             width: col.width
             height: 44
             Rectangle {

@@ -17,8 +17,9 @@ retention.
 
 Unknown keys are **errors**. Every section is optional except `schema_version`.
 
-Applied today: `appearance.theme`, `update.snapshot_before_update`,
-`update.keep_snapshots` and `[[project]]`. Every key marked **not applied
+Applied today: `appearance.theme`, `appearance.reduced_motion`,
+`update.snapshot_before_update`, `update.keep_snapshots` and
+`[[project]]`. Every key marked **not applied
 yet** is validated but read by nothing until phase 2 (ROADMAP); set off its
 default, `simurvan config check` and `simurvan doctor` warn
 `not applied yet: …` and name where that setting lives today (audit RC-5).
@@ -33,6 +34,7 @@ default, `simurvan config check` and `simurvan doctor` warn
 | `appearance.font` | string | `JetBrains Mono` | non-empty; **not applied yet**: the terminal's font is in `~/.config/foot/foot.ini` |
 | `appearance.font_size` | int | `11` | 6–32; **not applied yet**: `~/.config/foot/foot.ini` |
 | `appearance.gaps` | int | `6` | 0–64; **not applied yet**: the `look` section below |
+| `appearance.reduced_motion` | bool | `false` | `true`: nothing moves in the shell and Hyprland animates no window, from the next login (the session exports `SIMURVAN_REDUCED_MOTION=1`, ADR 0135). The login screen, before anyone logs in, follows the machine's `/etc/simurvan/system.toml` (root-owned; none is made) from its next start |
 | `keybindings.modifier` | `super`/`alt` | `super` | **not applied yet**: the `keys` section below |
 | `keybindings.overrides` | table | `{}` | `"action.id" = "MOD+Key"`; one key, ≥1 modifier, no chord used twice; **not applied yet**: the `keys` section below |
 | `apps.terminal` / `editor` / `browser` | string | `foot` / `nvim` / `chromium` | non-empty; **not applied yet**: the desktop's keys read the `apps` section (ADR 0028, below) |
@@ -70,12 +72,12 @@ layers (`layers`) and the default apps (`apps`).
 
 | Section | Holds | Example in the user layer |
 |---|---|---|
-| `monitors` | one `hl.monitor` per screen, scaled from its real size; `simurvan monitors apply` on start, hot-plug and reload | `simurvan.monitors.auto = false` |
+| `monitors` | one `hl.monitor` per screen, scaled from its real size; `simurvan monitors apply` on start, hot-plug and reload changes only the scale, at the mode and place the screen has, and never a screen you gave a rule in `~/.config/simurvan` (`--skip`) | `hl.monitor({ output = "eDP-1", mode = "2560x1600@165", position = "0x0", scale = 1.25 })`; `simurvan.monitors.auto = false` to scale no screen |
 | `env` | environment: cursor, Wayland for Qt, GTK and Electron, `EDITOR`; in the machine layer, GPU fallbacks for Hyprland itself (the cursor on VMware's `vmwgfx`). What apps need there (software rendering) is in `/etc/simurvan/client.env`, never here: it would reach Hyprland too (ADR 0036) | `hl.env("EDITOR", "hx")` |
 | `input` | keyboard (US English alone by default; the installer's layout first, Persian after it only when installed in `Asia/Tehran`, Alt+Shift only with two layouts or more: ADR 0030, 0078), key repeat, touchpad | |
 | `look` | gaps, layout, decoration | |
 | `apps` | `simurvan.apps`: `terminal` foot, `launcher` fuzzel, `files` Nautilus, `browser` Chromium, `editor` Neovim in foot | `simurvan.apps.browser = "firefox"` |
-| `autostart` | what starts with the desktop: the shell, mako, hyprsunset, hypridle, the polkit agent | |
+| `autostart` | what starts with the desktop: hypridle (the user service `simurvan-hypridle.service`, restarted when it dies; ADR 0132), the shell, mako, hyprsunset, the polkit agent | |
 | `rules` | window rules | |
 | `keys` | the keys of [KEYBINDINGS.md](KEYBINDINGS.md); they open `simurvan.apps` | your own `hl.bind(...)` |
 | `bar` (JSON) | clock format, date calendar, workspace count | `{ "clock": "hh:mm" }` |

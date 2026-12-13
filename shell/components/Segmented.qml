@@ -1,12 +1,19 @@
 import QtQuick
 import qs.services
 
-// One of a few options. Left/Right (H/L) choose.
+// One of a few options. Left/Right (H/L) choose. `label` names the
+// choice for a screen reader (audit UI-6); each option is a radio button.
 Rectangle {
     id: root
     property var options: []      // [{ id, label, icon }]
     property string current: ""
+    property string label: ""
     signal chosen(string id)
+
+    Accessible.role: Accessible.List
+    Accessible.name: label
+    Accessible.description: index() >= 0 ? options[index()].label : ""
+    Accessible.focusable: true
 
     implicitHeight: 38
     radius: Theme.radiusControl
@@ -35,6 +42,11 @@ Rectangle {
                 height: parent.height
                 radius: Theme.radiusControl - 2
                 color: modelData.id === root.current ? Theme.surface : "transparent"
+                Accessible.role: Accessible.RadioButton
+                Accessible.name: modelData.label
+                Accessible.checkable: true
+                Accessible.checked: modelData.id === root.current
+                Accessible.onPressAction: root.chosen(modelData.id)
                 Row {
                     anchors.centerIn: parent
                     spacing: 6

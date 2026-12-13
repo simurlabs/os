@@ -53,6 +53,10 @@ pub struct Appearance {
     pub font: String,
     pub font_size: u8,
     pub gaps: u8,
+    /// No motion in the login screen, the shell and the desktop
+    /// (`SIMURVAN_REDUCED_MOTION=1`, ADR 0135). The login screen, where no
+    /// one is logged in yet, reads the machine's `/etc/simurvan/system.toml`.
+    pub reduced_motion: bool,
 }
 
 impl Default for Appearance {
@@ -62,6 +66,7 @@ impl Default for Appearance {
             font: "JetBrains Mono".into(),
             font_size: 11,
             gaps: 6,
+            reduced_motion: false,
         }
     }
 }
@@ -217,5 +222,23 @@ mod tests {
         );
         assert_eq!(Some(Appearance::default().font), mono);
         assert_eq!(example().appearance.font, Appearance::default().font);
+    }
+
+    #[test]
+    fn reduced_motion_is_off_unless_asked_for() {
+        // Audit UI-6, ADR 0135: off by default and in the example, which
+        // names the key so it can be found; on when a file says so.
+        assert!(!Appearance::default().reduced_motion);
+        assert!(!example().appearance.reduced_motion);
+        assert!(
+            crate::EXAMPLE
+                .lines()
+                .any(|l| l.starts_with("reduced_motion = false"))
+        );
+        let on = SystemConfig::from_toml_str(
+            "schema_version = 1\n[appearance]\nreduced_motion = true\n",
+        )
+        .map(|c| c.appearance.reduced_motion);
+        assert_eq!(on.ok(), Some(true));
     }
 }

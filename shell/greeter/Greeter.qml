@@ -7,6 +7,7 @@ import Quickshell.Hyprland
 import Quickshell.Services.Greetd
 import qs.services
 import "Conversation.js" as Conversation
+import "People.js" as People
 import "Zafaran.js" as Z
 import "Handoff.js" as H
 
@@ -16,7 +17,9 @@ import "Handoff.js" as H
 // The boot screen carried on: the Simurgh alone on Zafaran night,
 // breathing, and under it one field, the boot screen's passphrase field
 // (Hairline.qml). The person is already chosen; only the password is
-// typed. Nothing else is on the screen: no clock, no name, no list. A good
+// typed. Nothing else is on the screen: no clock, no name, no list. With
+// no one to list (People.js), or after Ctrl+U, the field first takes a
+// username, shown as typed (audit UI-5). A good
 // password turns the field into a progress line in place, filled by what
 // has really happened (ADR 0074, Handoff.js); greetd starts the desktop
 // (/usr/share/simurvan/bin/session) and this screen leaves with the bird
@@ -25,10 +28,18 @@ import "Handoff.js" as H
 Scope {
     id: root
 
-    // Who can log in: /etc/passwd, uid 1000-59999, with a real shell.
+    // Who can log in (People.js): regular accounts with a login shell,
+    // from /etc/passwd before the first frame, then from systemd's user
+    // database (systemd-homed, and LDAP or SSSD through NSS).
     property var users: []
     property int userIndex: 0
-    readonly property var user: users.length ? users[userIndex] : null
+    // Audit UI-5: a username typed into the field (no one listed, or
+    // Ctrl+U), and whether Ctrl+U asked for one.
+    property bool nameAsked: false
+    property string typedName: ""
+    readonly property bool askingName: phase === "idle" && (users.length === 0 || nameAsked) && typedName === ""
+    readonly property var user: typedName !== "" ? ({ name: typedName, display: typedName })
+        : (askingName || !users.length ? null : users[userIndex])
 
     // idle | auth | launching
     property string phase: "idle"
@@ -61,6 +72,7 @@ Scope {
         wake.running = true;
         askKeyboard();
         readHour();
+        userdb.running = true;
     }
 
     // ADR 0082: the bird takes the light of the hour, by this machine's
@@ -143,7 +155,7 @@ Scope {
     signal rejected
 
     function choose(step) {
-        if (users.length < 2 || phase !== "idle")
+        if (users.length < 2 || phase !== "idle" || askingName || typedName !== "")
             return;
         const n = users.length;
         userIndex = (userIndex + step + n) % n;
@@ -156,25 +168,46 @@ Scope {
         onTriggered: root.chosen = ""
     }
 
-    function parseUsers(text) {
-        const out = [];
-        for (const line of text.split("\n")) {
-            const f = line.split(":");
-            if (f.length < 7)
-                continue;
-            const uid = parseInt(f[2]);
-            if (uid < 1000 || uid >= 60000)
-                continue;
-            if (/(nologin|false)$/.test(f[6]))
-                continue;
-            const gecos = (f[4] || "").split(",")[0];
-            out.push({ name: f[0], display: gecos || f[0] });
-        }
-        users = out;
-        userIndex = 0;
+    // The people again, from systemd's user database: the one chosen
+    // stays chosen. Its list replaces /etc/passwd's only when it names
+    // someone, so a userdbctl that fails or is missing changes nothing.
+    function readUsers(text) {
+        const found = People.parse(text);
+        if (found.length === 0)
+            return;
+        const was = user && typedName === "" ? user.name : "";
+        users = found;
+        const i = found.findIndex(u => u.name === was);
+        userIndex = i < 0 ? 0 : i;
+    }
+
+    // Ctrl+U: a username to type; again (with people listed), back to the
+    // list. A name typed earlier is forgotten either way.
+    function askName() {
+        if (phase !== "idle")
+            return;
+        nameAsked = !(askingName && users.length > 0);
+        typedName = "";
+        message = "";
+        chosen = "";
     }
 
     function login(password) {
+        if (phase === "idle" && askingName) {
+            // The username, given in: the field asks for its password,
+            // and says whose for a moment.
+            const name = People.typedName(password);
+            if (name === "") {
+                message = "Not a username";
+                rejected();
+                return;
+            }
+            typedName = name;
+            message = "";
+            chosen = name;
+            chosenTimer.restart();
+            return;
+        }
         if (phase !== "idle" || !user)
             return;
         if (!Greetd.available) {
@@ -297,7 +330,14 @@ Scope {
     FileView {
         path: "/etc/passwd"
         blockLoading: true
-        onLoaded: root.parseUsers(text())
+        onLoaded: root.users = People.parse(text())
+    }
+    Process {
+        id: userdb
+        command: ["userdbctl", "--output=classic", "--no-pager", "--no-legend", "user"]
+        stdout: StdioCollector {
+            onStreamFinished: root.readUsers(text)
+        }
     }
     readonly property var primaryScreen: {
         let best = null;
@@ -400,18 +440,22 @@ Scope {
                     phase: root.phase
                     progress: root.progress
                     focus: win.primary
-                    open: root.phase === "idle" && root.user !== null
+                    open: root.phase === "idle" && (root.user !== null || root.askingName)
+                    askingName: root.askingName
                     // Another person chosen (Up or Down): a password shown
                     // with Tab is hidden again (audit LOGIN-TAB).
                     person: root.user ? root.user.name : ""
                     keymap: root.keymap
-                    words: root.chosen !== "" ? root.chosen : Z.failureWords(root.message)
+                    words: root.chosen !== "" ? root.chosen
+                        : root.message !== "" ? Z.failureWords(root.message)
+                        : root.askingName ? People.nameWords(root.users.length) : ""
                     onTyped: {
                         bird.glint();
                         root.message = "";
                     }
                     onSubmitted: password => root.login(password)
                     onChooseUser: step => root.choose(step)
+                    onAskName: root.askName()
                     Connections {
                         target: root
                         function onRejected() {

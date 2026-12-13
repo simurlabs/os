@@ -12,8 +12,9 @@
 # forced for this session on VMware's GPU (vmwgfx) where `simurvan machine
 # detect` has not run yet, and where the login screen or this person's
 # shell found that the GPU draws nothing and software rendering does
-# (/var/lib/simurvan/greeter/software; ~/.local/state/simurvan/
-# shell-drew-nothing, written by bin/shell-watch), for this GPU only.
+# (/var/lib/simurvan/greeter/software, read as untrusted; ~/.local/state/
+# simurvan/shell-drew-nothing, written by bin/shell-watch), for this GPU
+# only.
 SYS=${SIMURVAN_SYS:-/sys}
 LIB=${SIMURVAN_GREETER_LIB:-/var/lib/simurvan/greeter}
 CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
@@ -56,7 +57,20 @@ for d in "$SYS"/class/drm/card*/device/driver; do
     fi
 done
 gpu=$("$CLIENT_ENV" --gpu 2>/dev/null)
-kept=$(cat -- "$LIB/software" 2>/dev/null)
+# Audit UI-4: the login screen's verdict is written by the user `greeter`
+# (ADR 0055: nothing of the greeter's is trusted), so it is read as
+# untrusted: only a regular file, never a link, FIFO or device, of at most
+# 4 KiB, read with a bound; its first line must be this GPU's. A
+# compromised greeter can still force software rendering for this GPU (a
+# slower desktop, said by `simurvan doctor`), never hang or steer the login.
+greeter_line() { # greeter_line NAME: the first line of $LIB/NAME, or nothing
+    local f=$LIB/$1 size
+    [[ -f $f && ! -L $f ]] || return 0
+    size=$(stat -c %s -- "$f" 2>/dev/null) || return 0
+    ((size <= 4096)) || return 0
+    timeout 1 head -c 4096 -- "$f" 2>/dev/null | head -n 1
+}
+kept=$(greeter_line software)
 [[ -n $kept && $kept == "$gpu" ]] && export SIMURVAN_CLIENT_SOFTWARE=1
 shell_state=${XDG_STATE_HOME:-$HOME/.local/state}/simurvan/shell-drew-nothing
 if [[ -n $gpu ]] && grep -qxF "gpu	$gpu" "$shell_state" 2>/dev/null &&
@@ -64,6 +78,70 @@ if [[ -n $gpu ]] && grep -qxF "gpu	$gpu" "$shell_state" 2>/dev/null &&
     export SIMURVAN_CLIENT_SOFTWARE=1
 fi
 "$CLIENT_ENV" --push >/dev/null 2>&1
+
+# ADR 0079, audit UI-4: the login screen's pictures of the desktop's cover
+# are written by the user `greeter` into /run/simurvan/cover, and the shell
+# decodes one before its first frame. They reach it only as a copy in this
+# person's own runtime directory, which the greeter cannot change after
+# the check, and only when each is what CoverGrab.qml writes: a regular
+# file named cover-* or strip-*.ppm, a binary PPM ("P6", width and height
+# of 1 to 16384, maxval 255) whose size is its header plus exactly 3 bytes
+# a pixel, at most 128 MiB. Anything else is left behind, and the shell
+# draws the same cover itself. The copy is checked, not the original, so a
+# file swapped in between is never used.
+COVER_SRC=${SIMURVAN_COVER_SRC:-/run/simurvan/cover}
+COVER_MAX=$((128 << 20))
+ppm_ok() { # ppm_ok FILE: a whole binary PPM of 8 bits per channel
+    local f=$1 size head w h re
+    [[ -f $f && ! -L $f ]] || return 1
+    size=$(stat -c %s -- "$f" 2>/dev/null) || return 1
+    ((size <= COVER_MAX)) || return 1
+    # The header, with every other byte made '?'; the x keeps a pixel byte
+    # of 0x0a from being taken as trailing newlines and dropped.
+    head=$(head -c 32 -- "$f" 2>/dev/null | LC_ALL=C tr -c 'P0-9 \n' '?'; echo x)
+    re=$'^P6\n([1-9][0-9]{0,4}) ([1-9][0-9]{0,4})\n255\n'
+    [[ $head =~ $re ]] || return 1
+    w=${BASH_REMATCH[1]} h=${BASH_REMATCH[2]}
+    ((w <= 16384 && h <= 16384)) || return 1
+    ((size == ${#BASH_REMATCH[0]} + w * h * 3))
+}
+cover_take() { # cover_take: the checked copy; its directory on stdout
+    local dir f name
+    if [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR ]]; then
+        dir=$XDG_RUNTIME_DIR/simurvan-cover
+        rm -rf -- "$dir"
+        mkdir -m 0700 -- "$dir" 2>/dev/null || return 1
+    else
+        dir=$(mktemp -d -t simurvan-cover.XXXXXXXXXX) || return 1
+    fi
+    printf '%s\n' "$dir"
+    for f in "$COVER_SRC"/cover-*.ppm "$COVER_SRC"/strip-*.ppm; do
+        [[ -f $f && ! -L $f ]] || continue
+        name=${f##*/}
+        [[ $name =~ ^(cover|strip)-[A-Za-z0-9.x-]+\.ppm$ ]] || continue
+        # -R: a FIFO or device swapped in is copied as one, never read;
+        # --no-dereference: a link as a link. Both then fail ppm_ok.
+        timeout 2 cp -R --no-dereference -- "$f" "$dir/$name" 2>/dev/null || { rm -rf -- "${dir:?}/$name"; continue; }
+        ppm_ok "$dir/$name" || rm -rf -- "${dir:?}/$name"
+    done
+    return 0
+}
+if cover=$(cover_take); then
+    export SIMURVAN_COVER_DIR=$cover
+else
+    # Nowhere private to copy them: no picture; the shell draws the cover.
+    export SIMURVAN_COVER_DIR=/nonexistent
+fi
+
+# ADR 0135 (audit UI-6): appearance.reduced_motion in this person's
+# system.toml stops the shell's motion and the desktop's window animations
+# (SIMURVAN_REDUCED_MOTION=1, read by the shell's Theme and hypr/look.lua).
+# A system.toml that is not valid, or no answer within 2 s, leaves the
+# motion as it was; it never stops the login.
+if [[ ${SIMURVAN_REDUCED_MOTION:-} != 1 ]] && command -v simurvan >/dev/null &&
+    [[ $(timeout 2 simurvan config get appearance.reduced_motion 2>/dev/null) == true ]]; then
+    export SIMURVAN_REDUCED_MOTION=1
+fi
 
 # ADR 0074: the desktop starts behind its cover, the login screen's
 # picture carried on (shell/greeter/HandoffCover.qml); SIMURVAN_HANDOFF tells the
