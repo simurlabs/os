@@ -87,3 +87,12 @@ live_script: live script: 47 passed, 0 failed
 handoff: 134 passed, 0 failed
 console_font: console font: 16 passed, 0 failed
 greeter_keys: greeter_keys: 24 passed, 0 failed (qmltestrunner exit 0)
+
+=== UI-19 rest, after #217 (PR3) merged (2026-12-13): system/etc/initcpio/install/simurvan-kms:21 (was :19 at 206a585) `done < <(simurvan machine gpu-modules 2>/dev/null)` hid the command's failure (SC2312); now `|| true` with the comment saying a failure reads as none (the built-in simpledrm then carries the boot screen, as before). tests/system_scripts_strict_test.sh now also checks system/etc/initcpio/install/*.
+=== BEFORE (fix/audit-info 3bc07d1, the merge of main 661cb0a, + the widened test): exit 1
+<checkout>/system/etc/initcpio/install/simurvan-kms:21:14: note: Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore). [SC2312]
+FAIL system scripts strict: 1 findings
+exit 1
+=== AFTER
+system scripts strict: 20 programs and hooks, 0 findings
+exit 0
