@@ -73,7 +73,12 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$CUT" = true ]; then cut=true; fi
           if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(date -u +%u)" = 1 ]; then cut=true; fi
           reconcile=false
-          if [ -f "$lock" ]; then
+          if [ "$REPO_KEY_STAGE" != new ]; then
+            # ADR 0145: stable is what Key transition left it (the lock's
+            # files, the transition keyring); nothing signs it again
+            # before the new key may sign.
+            echo "REPO_KEY_STAGE=$REPO_KEY_STAGE: stable is not reconciled during the key transition"
+          elif [ -f "$lock" ]; then
             if bash packaging/channel-lock.sh due "$lock" "$(date -u +%s)"; then
               if curl -fsSL -o /tmp/stable.db "$REPO_URL/stable/$REPO_NAME.db" && bash packaging/channel-lock.sh same "$lock" /tmp/stable.db; then
                 echo "stable already serves the lock"

@@ -1,8 +1,10 @@
 name: Repository key
 
-# The key that signs the simurvan repository must not expire unnoticed:
-# after it does, pacman refuses the repository and no system can update.
-# Weekly, and on every change to the key. Fails 90 days before expiry.
+# The keys that sign the simurvan repository and the releases must not
+# expire unnoticed (tests/key_expiry_test.sh): after the repository's
+# signing subkey does, pacman refuses the repository and no system can
+# update. Weekly, and on every change to the keys. Fails 90 days before
+# a signing key expires.
 on:
   schedule:
     - cron: "17 6 * * 1"
@@ -30,7 +32,7 @@ permissions:
 
 jobs:
   expiry:
-    name: Signing key valid for 90 more days
+    name: Signing keys valid for 90 more days
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

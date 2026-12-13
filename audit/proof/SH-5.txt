@@ -1,0 +1,54 @@
+Audit SH-5: key rotation as documented could not be done: REPO_KEY_FPR was at once the key CI signed with and the only key machines trusted, packaging/simurvan-keyring/PKGBUILD exported that one key with an always empty simurvan-revoked, release-iso.sh wanted exactly that key, and every installed machine trusts only FEC6E0257688FDFC46736FAA83138652895DEFF6 (PKG_SIGNING_KEY), which PR #224 (SH-3) stopped using without a way onto the new keys.
+Fix: repo.conf lists REPO_TRUSTED_FPRS / REPO_REVOKED_FPRS, the signing key REPO_KEY_FPR (EC50D592AC5F2C53B0C8F8A121B6CA97518BCA48) and its subkey REPO_SUBKEY_FPR (59F64F624227AACE358050D5AC4CA3E6D95D0AB8), REPO_OLD_KEY_FPR, REPO_KEY_STAGE, and the release key apart (RELEASE_PRIMARY_FPR 8D349A107C5C2F7E9AB34F84F48E38ABAE38252A, RELEASE_SUBKEY_FPR 0885A0DEFBD3BC2118147A84C3400D97027FC2E2, release.asc, not in the pacman keyring); the keyring ships both repository keys; while REPO_KEY_STAGE=transition nothing signs with the new key and Key transition's sign job (environment key-transition, builds nothing) signs the keyring and each channel's database with the old key, the only use of PKG_SIGNING_KEY; revocation is a later stage (docs/KEY-ROTATION.md, ADR 0145).
+
+=== BEFORE: bash tests/key_rotation_test.sh (the new test copied into a worktree of fix/sh3-signing-isolation e0343ff)
+FAIL simurvan.asc holds exactly REPO_TRUSTED_FPRS and REPO_REVOKED_FPRS
+FAIL REPO_KEY_FPR is trusted
+FAIL REPO_KEY_FPR's primary only certifies
+FAIL REPO_KEY_STAGE is transition or new
+FAIL simurvan-trusted is REPO_TRUSTED_FPRS, each FPR:4:
+FAIL simurvan.gpg holds the trusted and revoked keys, and only those
+FAIL simurvan.expires is the earliest of the trusted keys' signing
+FAIL check-keyring-package.sh takes this checkout's keyring
+FAIL a keyring trusting two keys builds
+FAIL ... and trusts both
+FAIL a keyring revoking the old key builds
+FAIL ... lists it in simurvan-revoked
+FAIL ... and not in simurvan-trusted
+FAIL ... and ships it, for pacman-key --populate to disable
+FAIL simurvan.expires of the revoking keyring is the new key's signing subkey's
+FAIL a machine that trusts the old key takes the transition keyring signed by it
+FAIL ... and a database the old key signed
+FAIL with the transition keyring it takes the new key's packages
+FAIL ... and still the old key's
+FAIL ... and the revoking keyring, signed by the new key
+FAIL ... and takes the new key's
+FAIL ... but takes the transition keyring by hand (pacman -U from candidates)
+FAIL key-transition.sh refuses once REPO_KEY_STAGE=new
+FAIL ... and when the keyring does not trust the old key
+FAIL ... and without the old key's secret
+key rotation: 28 passed, 25 failed
+
+=== BEFORE: bash tests/signing_isolation_test.sh (this branch's test in the same worktree)
+FAIL no build job holds a signing secret; every job that holds one is in its environment (audit SH-3)
+FAIL each environment is the one ADR 0144 names for its job
+FAIL PKG_SIGNING_KEY: named by Key transition's sign job alone (ADR 0145)
+FAIL Key transition: by hand on main, a keyless build, then a sign job that builds nothing and checks the keyring first
+FAIL while REPO_KEY_STAGE=transition nothing publishes with the new key (ADR 0145)
+FAIL ... refused while REPO_KEY_STAGE=transition
+FAIL ... saying the new key may not sign yet
+FAIL a signing subkey other than REPO_SUBKEY_FPR is refused
+FAIL ... and so is it given as KEY_SUBKEY_FPR
+FAIL PKG_SIGNING_KEY is REPO_OLD_KEY_FPR, a primary that signs, while REPO_KEY_STAGE=transition
+FAIL ... saying it signs only the transition keyring
+FAIL ... and a new key given as PKG_SIGNING_KEY is refused
+FAIL a secret name repo.conf names no key for is refused
+FAIL the repository's public keys are imported beside the secret
+signing isolation: 32 passed, 14 failed
+
+=== AFTER (fix/sh5-key-transition)
+key rotation: 58 passed, 0 failed
+signing isolation: 46 passed, 0 failed
+ok: the repository signing subkey (59F64F624227AACE358050D5AC4CA3E6D95D0AB8) expires on 2028-12-12 (729 days left)
+ok: the release signing subkey (0885A0DEFBD3BC2118147A84C3400D97027FC2E2) expires on 2028-12-12 (729 days left)
+ok: the old repository key, still trusted (FEC6E0257688FDFC46736FAA83138652895DEFF6) expires on 2028-11-27 (714 days left)

@@ -7,11 +7,12 @@
 #   packaging/repo-audit.sh table CHANNEL     (on Arch, as root: pacman)
 #
 # channel: the channel's database and its file list, each checked against
-# its signature by REPO_KEY_FPR (packaging/repo.conf), with the key from
-# packaging/simurvan-keyring alone (no keyring of this machine is
-# trusted); then every package the database names is downloaded with its
-# signature: its SHA-256 and size are the database's, its signature is
-# REPO_KEY_FPR's. Then what must be there:
+# its signature by a key of REPO_TRUSTED_FPRS (packaging/repo.conf; during
+# a key rotation the old key's signatures are still good, ADR 0145), with
+# the keys from packaging/simurvan-keyring alone (no keyring of this
+# machine is trusted); then every package the database names is downloaded
+# with its signature: its SHA-256 and size are the database's, its
+# signature is by a trusted key. Then what must be there:
 # - a free channel ([simurvan], testing): no package of NONFREE_PACKAGES
 #   and no LicenseRef-* license (ADR 0043); simurvan-keyring,
 #   simurvan-snapshot, quickshell and hyprland each at its recipe's
@@ -62,7 +63,8 @@ bad() { printf 'FAIL  %s\n' "$*"; FAILS=$((FAILS + 1)); }
 REPO_BASE=${AUDIT_REPO_URL:-$REPO_URL}
 ARCHIVE=${AUDIT_ARCHIVE_URL:-$ARCHIVE_URL}
 KEYRING=${AUDIT_KEYRING:-$HERE/simurvan-keyring/simurvan.asc}
-KEY_FPR=${AUDIT_KEY_FPR:-$REPO_KEY_FPR}
+KEY_FPRS=${AUDIT_KEY_FPR:-$REPO_TRUSTED_FPRS}
+KEY_FPR=${KEY_FPRS// / or }   # in messages
 TABLE=$ROOT/system/usr/share/simurvan/config/hardware.toml
 read -r -a NONFREE <<<"${NONFREE_PACKAGES:-}"
 
@@ -85,7 +87,12 @@ signer() { # signer SIG FILE
             --status-fd 1 --verify -- "$1" "$2" 2>/dev/null || true
     fi | awk '$2 == "VALIDSIG" { print $NF; exit }'
 }
-signed_by_key() { [[ $(signer "$1" "$2") == "$KEY_FPR" ]]; }
+# A good signature by one of KEY_FPRS; SIGNER says whose.
+SIGNER=
+signed_by_key() {
+    SIGNER=$(signer "$1" "$2")
+    [[ -n $SIGNER && " $KEY_FPRS " == *" $SIGNER "* ]]
+}
 
 # --------------------------------------------------------------- helpers
 recipe_var() { # recipe_var RECIPE VAR
@@ -149,7 +156,7 @@ channel() {
             continue
         fi
         if get "$url/$db.$n.sig" "$work/$db.$n.sig" && signed_by_key "$work/$db.$n.sig" "$work/$db.$n"; then
-            ok "$channel: $db.$n is signed by $KEY_FPR"
+            ok "$channel: $db.$n is signed by $SIGNER"
         else
             bad "$channel: $db.$n has no good signature by $KEY_FPR"
         fi
@@ -173,7 +180,7 @@ channel() {
             bad "$channel: $f is not the file the database names (SHA-256 $got, want $sha)"
         fi
         if get "$url/$f.sig" "$work/pkg.sig" && signed_by_key "$work/pkg.sig" "$work/pkg"; then
-            ok "$channel: $f is signed by $KEY_FPR"
+            ok "$channel: $f is signed by $SIGNER"
         else
             bad "$channel: $f has no good signature by $KEY_FPR"
         fi
@@ -332,7 +339,10 @@ table() {
         || pacman-key --init >"$pk_log" 2>&1 \
         || { cat "$pk_log" >&2; die "pacman-key cannot make this machine's keyring"; }
     pacman-key --add "$KEYRING" >"$pk_log" 2>&1 || { cat "$pk_log" >&2; die "pacman-key cannot add $KEYRING"; }
-    pacman-key --lsign-key "$KEY_FPR" >"$pk_log" 2>&1 || { cat "$pk_log" >&2; die "pacman-key cannot trust $KEY_FPR"; }
+    local k
+    for k in $KEY_FPRS; do
+        pacman-key --lsign-key "$k" >"$pk_log" 2>&1 || { cat "$pk_log" >&2; die "pacman-key cannot trust $k"; }
+    done
     # This machine's pacman.conf (the snapshot) and the installer's own
     # section for [simurvan-nonfree], with a database of its own.
     conf=$work/pacman.conf

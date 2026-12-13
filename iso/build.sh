@@ -10,8 +10,8 @@
 # The medium proves itself (ADR 0025): the ISO carries simurvan/medium.sha256,
 # the SHA-256 of every other file on it, signed by the key in
 # SIMURVAN_MEDIUM_KEY (a secret key file, armored or not; for a release the
-# repository key, which packaging/release-iso.sh then requires). Without it
-# the build makes a throwaway key that only this ISO trusts (development
+# release key, RELEASE_PRIMARY_FPR, which packaging/release-iso.sh then
+# requires). Without it the build makes a throwaway key that only this ISO trusts (development
 # and CI); the live system's check says which key signed.
 #
 # SIMURVAN_ISO_COMPRESSION picks how the live root and the system image are
@@ -233,7 +233,7 @@ ln -sf ../simurvan-boot-screen.service \
 # The key the medium's manifest is signed with; the live system trusts only
 # its public half, inside the root image the manifest covers.
 MGPG=$WORK/medium-gnupg
-# The secret key (for a release, the repository key) never outlives the
+# The secret key (for a release, the release signing subkey) never outlives the
 # build, however it ends: a die, any failing command under set -e, a
 # signal. Before, only the success path below removed it, and a failed
 # build left it in the work directory with a gpg-agent holding it (audit

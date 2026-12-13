@@ -402,7 +402,9 @@ for f in sys.argv[1:]:
         groups[str(c["group"]).lower()].append((where, c.get("queue", "single")))
 bad = [f"{w}: group {g} queue {q}" for g, ms in groups.items() if len(ms) > 1 for w, q in ms if q != "max"]
 assert not bad, "\n".join(bad)
-assert len(groups["packages-publish"]) == 3, groups["packages-publish"]
+# Packages' publish and hardware-kernels-publish, Promote, and Key
+# transition's sign (ADR 0145).
+assert len(groups["packages-publish"]) == 4, groups["packages-publish"]
 PY
 
 # actions/checkout writes the job's GITHUB_TOKEN into .git/config unless

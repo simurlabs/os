@@ -2,11 +2,11 @@
 # Signed ISO releases (ADR 0025, decision 2).
 #
 #   release-iso.sh sign ISO              write ISO.sha256 and ISO.sig (the
-#                                        repository key, REPO_KEY_FPR, from
-#                                        the gpg keyring), then verify them
+#                                        release key, RELEASE_PRIMARY_FPR,
+#                                        from the gpg keyring), then verify
 #   release-iso.sh verify ISO            check ISO.sha256, ISO.sig and the
 #                                        medium manifest inside the ISO
-#                                        against the repository key
+#                                        against the release key
 #   GH_TOKEN=... release-iso.sh publish OWNER/REPO TAG ISO
 #                                        verify, then attach the three files
 #                                        to the release TAG of OWNER/REPO
@@ -15,9 +15,10 @@
 # simurvan/build-profile must say compression=release, and the signed
 # medium manifest must name that very file.
 #
-# Trust comes only from packaging/simurvan-keyring/simurvan.asc and the
-# fingerprint packaging/repo.conf names: a signature by any other key, or
-# a key file that does not hold that fingerprint, is refused. Inside the
+# Trust comes only from packaging/simurvan-keyring/release.asc and the
+# fingerprint packaging/repo.conf names for it (RELEASE_PRIMARY_FPR, ADR
+# 0145; the repository's keys sign packages, not ISOs): a signature by any
+# other key, or a key file that does not hold exactly that key, is refused. Inside the
 # ISO, simurvan/medium.sha256 (ADR 0025, decision 1) must be signed by the
 # same key, so a released ISO never trusts a throwaway key.
 #
@@ -36,12 +37,14 @@ shopt -s inherit_errexit
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=repo.conf
 source "$HERE/repo.conf"
-KEYFILE=$HERE/simurvan-keyring/simurvan.asc
+KEYFILE=$HERE/simurvan-keyring/release.asc
+FPR=$RELEASE_PRIMARY_FPR
 # Tests only: another key file and the fingerprint it must hold, together.
+# (Which is why repo.conf's name for the release key is not RELEASE_KEY_FPR.)
 if [[ -n ${RELEASE_KEYFILE:-}${RELEASE_KEY_FPR:-} ]]; then
     [[ -n ${RELEASE_KEYFILE:-} && -n ${RELEASE_KEY_FPR:-} ]] ||
         { printf 'release-iso: RELEASE_KEYFILE and RELEASE_KEY_FPR go together\n' >&2; exit 1; }
-    KEYFILE=$RELEASE_KEYFILE REPO_KEY_FPR=$RELEASE_KEY_FPR
+    KEYFILE=$RELEASE_KEYFILE FPR=$RELEASE_KEY_FPR
 fi
 MANIFEST=simurvan/medium.sha256
 # How the ISO was built (iso/build.sh, ADR 0037): only release is signed.
@@ -63,34 +66,34 @@ iso_ok() { # iso_ok ISO: an existing file with a release name
         die "$name: not an ISO name iso/build.sh writes (simurvan-YYYY.MM.DD-x86_64.iso)"
 }
 
-# The public keyring gpgv trusts: the repository key alone, checked to be
-# it. Sets KR.
+# The public keyring gpgv trusts: the release key alone, checked to be it.
+# Sets KR.
 KR=
 trust() {
     local fprs
     [[ -n $KR ]] && return
-    [[ $REPO_KEY_FPR =~ ^[0-9A-F]{40}$ ]] || die "REPO_KEY_FPR in repo.conf is not a fingerprint"
+    [[ $FPR =~ ^[0-9A-F]{40}$ ]] || die "RELEASE_PRIMARY_FPR in repo.conf is not a fingerprint"
     gpg --batch --quiet --dearmor <"$KEYFILE" >"$TMP/trusted.gpg" 2>/dev/null || die "$KEYFILE: not an OpenPGP key"
     fprs=$(gpg --batch --with-colons --show-keys "$TMP/trusted.gpg" 2>/dev/null |
         awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }')
-    [[ $fprs == "$REPO_KEY_FPR" ]] ||
-        die "$KEYFILE holds ${fprs//$'\n'/ } but repo.conf names $REPO_KEY_FPR (exactly one key, that one)"
+    [[ $fprs == "$FPR" ]] ||
+        die "$KEYFILE holds ${fprs//$'\n'/ } but repo.conf names $FPR (exactly one key, that one)"
     KR=$TMP/trusted.gpg
 }
 
 # signed_by WHAT SIG DATA: SIG is a valid signature of DATA whose primary
-# key is the repository key; WHAT names it in the error.
+# key is the release key; WHAT names it in the error.
 signed_by() {
     local what=$1 sig=$2 data=$3 status fpr
     trust
     [[ -s $sig ]] || die "$what: the signature is missing"
     if ! status=$(gpgv --status-fd 1 --keyring "$KR" "$sig" "$data" 2>/dev/null); then
-        die "$what: not a valid signature by $REPO_KEY_FPR"
+        die "$what: not a valid signature by $FPR"
     fi
     # VALIDSIG <signing key> <date> <ts> <expire> <ver> <res> <pk algo>
     # <hash algo> <class> <primary key>
     fpr=$(awk '$1 == "[GNUPG:]" && $2 == "VALIDSIG" { print ($12 != "" ? $12 : $3); exit }' <<<"$status")
-    [[ $fpr == "$REPO_KEY_FPR" ]] || die "$what: signed by ${fpr:-no key}, not $REPO_KEY_FPR"
+    [[ $fpr == "$FPR" ]] || die "$what: signed by ${fpr:-no key}, not $FPR"
 }
 
 verify() {
@@ -120,7 +123,7 @@ verify() {
         die "$name: no $MANIFEST with its signature inside (not built by iso/build.sh with ADR 0025?)"
     signed_by "$name: its $MANIFEST" "$TMP/medium/$MANIFEST.sig" "$TMP/medium/$MANIFEST"
     release_build "$iso" "$TMP/medium/$MANIFEST"
-    say "$name: SHA-256 and signature good, medium manifest signed, all by $REPO_KEY_FPR; a release build"
+    say "$name: SHA-256 and signature good, medium manifest signed, all by $FPR; a release build"
 }
 
 # release_build ISO [MANIFEST]: the ISO's build profile says release (ADR
@@ -146,12 +149,12 @@ sign() {
     local iso=$1 dir name
     iso_ok "$iso"
     dir=$(dirname -- "$iso") name=$(basename -- "$iso")
-    gpg --batch --list-secret-keys "$REPO_KEY_FPR" >/dev/null 2>&1 ||
-        die "the secret half of $REPO_KEY_FPR is not in the gpg keyring (packaging/import-signing-key.sh)"
+    gpg --batch --list-secret-keys "$FPR" >/dev/null 2>&1 ||
+        die "the secret half of $FPR is not in the gpg keyring (packaging/import-signing-key.sh)"
     release_build "$iso"
     rm -f -- "$iso.sha256" "$iso.sig"
     (cd -- "$dir" && sha256sum -- "$name" >"$name.sha256")
-    gpg --batch --quiet --yes --local-user "$REPO_KEY_FPR" --detach-sign --output "$iso.sig" -- "$iso" ||
+    gpg --batch --quiet --yes --local-user "$FPR" --detach-sign --output "$iso.sig" -- "$iso" ||
         die "cannot sign $name"
     verify "$iso"
 }

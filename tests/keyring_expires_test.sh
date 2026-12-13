@@ -23,7 +23,7 @@ build() {
     tree=$work/tree-$expire
     install -d "$tree/simurvan-keyring" "$tree/pkg"
     GNUPGHOME=$gh gpg --batch --armor --export "$fpr" >"$tree/simurvan-keyring/simurvan.asc"
-    printf 'REPO_KEY_FPR=%s\n' "$fpr" >"$tree/repo.conf"
+    printf 'REPO_TRUSTED_FPRS="%s"\nREPO_REVOKED_FPRS=""\n' "$fpr" >"$tree/repo.conf"
     (
         # shellcheck source=../packaging/simurvan-keyring/PKGBUILD
         source "$ROOT/packaging/simurvan-keyring/PKGBUILD"
