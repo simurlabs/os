@@ -260,6 +260,8 @@ srun = "\n".join(l for l in "\n".join(runs).splitlines() if "pacman-fetch.sh" no
 for word in ("build-packages.sh", "makepkg", "cargo", "iso/build.sh", "mkarchiso", "build-aarch64.sh"):
     assert word not in srun, f"the sign job runs {word}"
 at = lambda w: next(i for i, r in enumerate(runs) if w in r)
+inst = runs[at("pacman-fetch.sh")]
+assert all(p in inst.split() for p in ("diffutils", "gnupg", "zstd", "curl", "jq")), f"the sign job does not install what check-keyring-package.sh and key-transition.sh run (cmp/diff: diffutils): {inst}"
 assert at("check-keyring-package.sh") < at("import-signing-key.sh") < at("key-transition.sh"), "the keyring is not checked before the old key is imported and used"
 assert "container" in s and "privileged" not in yaml.safe_dump(s.get("container")), s.get("container")
 PY
