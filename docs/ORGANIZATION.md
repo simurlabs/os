@@ -20,6 +20,17 @@ The Hark GitHub App is installed on the organization. Old URLs
 - **Personal access tokens:** fine-grained tokens allowed. `PKGS_TOKEN` (a
   secret of `simurlabs/os`) is a fine-grained token with resource owner
   `simurlabs`, only `simurlabs/pkgs`, *Contents: read and write*.
+- **Environments** (Settings → Environments, ADR 0144), each holding its
+  signing secret, a signing-subkey-only export
+  (`gpg --armor --export-secret-subkeys FPR`):
+  - `testing`: deployment branches `main` only, no reviewer; secret
+    `REPO_SIGNING_SUBKEY`.
+  - `stable`: `main` only, required reviewer `itscallssh`; secret
+    `REPO_SIGNING_SUBKEY`.
+  - `release`: tags `v*` only, required reviewer `itscallssh`; secret
+    `RELEASE_SIGNING_SUBKEY`.
+
+  No repository secret holds a signing key (`PKG_SIGNING_KEY` is gone).
 - Protect `main`: require the `CI` workflow before merging.
 - Local clones: `git remote set-url origin https://github.com/simurlabs/os.git`.
 

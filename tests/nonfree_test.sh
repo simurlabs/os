@@ -211,22 +211,33 @@ p = yaml.safe_load((wf / "packages.yml").read_text())
 on = p.get(True, p.get("on"))
 assert "pull_request" not in on, "Packages must not run for pull requests"
 jobs = p["jobs"]
-nf, pub = jobs["nonfree"], jobs["publish"]
-assert "needs" not in nf and "needs" not in pub, "the two publishes must not wait for each other"
+# Each built with no key, then signed and published by a job that builds
+# nothing (audit SH-3, ADR 0144); neither pair waits for the other.
+nb, nf, pb, pub = jobs["nonfree-build"], jobs["nonfree"], jobs["build"], jobs["publish"]
+assert "needs" not in nb and "needs" not in pb, "the two builds must not wait for each other"
+assert nf["needs"] == "nonfree-build" and pub["needs"] == "build", "the two publishes must not wait for each other"
 assert nf["concurrency"]["group"] != pub["concurrency"]["group"]
+btext = "\n".join(s.get("run", "") for s in nb["steps"])
 text = "\n".join(s.get("run", "") for s in nf["steps"])
-assert "mirror-sync" not in text and "CODEBERG" not in str(nf), "nonfree goes to GitHub only"
-assert "nonfree.sh plan testing" in text and "nonfree.sh verify" in text
+assert "mirror-sync" not in btext + text and "CODEBERG" not in str(nb) + str(nf), "nonfree goes to GitHub only"
+assert "nonfree.sh plan testing" in btext and "nonfree.sh verify" in btext
+assert "--only nvidia-580xx" in btext
+assert "nonfree.sh verify" in text, "the publish checks the set it signs"
 assert 'publish-github.sh "testing$NONFREE_SUFFIX"' in text
-assert "--only nvidia-580xx" in text
-steps = [s.get("name", "") for s in nf["steps"]]
-assert steps.index("Check the set") < steps.index("Publish"), steps
-for s in nf["steps"]:
-    if s.get("name") in ("Build", "Check the set", "Publish", "Import the signing key"):
+assert "build-packages.sh" not in text, "the publish builds nothing"
+steps = [s.get("name", "") for s in nb["steps"]]
+assert steps.index("Build") < steps.index("Check the set"), steps
+for s in nb["steps"]:
+    if s.get("name") in ("Build", "Check the set", "Keep the set for the publish"):
         assert s.get("if") == "steps.plan.outputs.build == 'true'", s
-ptext = "\n".join(s.get("run", "") for s in pub["steps"])
+assert nb["outputs"]["build"] == "${{ steps.plan.outputs.build }}"
+assert nf["if"].startswith("needs.nonfree-build.outputs.build == 'true'"), nf["if"]
+steps = [s.get("name", "") for s in nf["steps"]]
+assert steps.index("Check the set") < steps.index("Import the signing key") < steps.index("Publish"), steps
+ptext = "\n".join(s.get("run", "") for s in pb["steps"] + pub["steps"])
 assert "nvidia" not in ptext, "[simurvan]'s publish must not build NVIDIA's driver"
-assert "schedule" in str(nf["if"]) and "schedule" not in str(pub["if"])
+assert "schedule" in str(nb["if"]) and "schedule" in str(nf["if"])
+assert "schedule" not in str(pb["if"]) and "schedule" not in str(pub["if"])
 EOF
 check "build-packages.sh builds no NVIDIA package by default" grep -qx 'pkgs=(simurvan simurvan-keyring simurvan-snapshot)' "$P/build-packages.sh"
 

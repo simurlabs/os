@@ -3,8 +3,9 @@ name: Packages (aarch64)
 # Build the simurvan packages for aarch64 against the pinned copy
 # (packaging/aarch64.lock) in an Arch root made only from it (ADR 0018). On
 # pull requests that touch the build: build only. After CI passed on main,
-# or by hand: build, sign with the repository key and publish to the
-# testing-aarch64 channel. stable-aarch64 only ever comes by promotion.
+# or by hand: build, then sign with the repository key and publish to the
+# testing-aarch64 channel in a job that builds nothing (ADR 0144).
+# stable-aarch64 only ever comes by promotion.
 on:
   pull_request:
     paths:
@@ -100,13 +101,44 @@ jobs:
         with:
           name: packages-aarch64
           path: out/*.pkg.tar.zst
+          retention-days: 3
+          if-no-files-found: error
+
+  # Signed and published by a job that builds nothing (audit SH-3, ADR
+  # 0144): the build above ran makepkg of upstream sources, cargo and what
+  # they download in a privileged container, with no key but its
+  # throwaway one.
+  publish:
+    name: Publish to testing-aarch64
+    needs: build
+    if: github.event_name != 'pull_request' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
+    # The signing subkey is a secret of the testing environment (main
+    # only, ADR 0144).
+    environment: testing
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    container:
+      image: debian:trixie-20261123@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    steps:
+      - name: Host tools
+        # makepkg: repo-add, which publish-github.sh signs the database with.
+        run: |
+          apt-get -o Acquire::Retries=5 update
+          DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+            pacman-package-manager makepkg gnupg curl jq git ca-certificates libarchive-tools zstd
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages-aarch64
+          path: out
       - name: Import the signing key
-        if: github.event_name != 'pull_request' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
         env:
-          KEY: ${{ secrets.PKG_SIGNING_KEY }}
+          KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
         run: bash packaging/import-signing-key.sh
       - name: Publish to testing-aarch64
-        if: github.event_name != 'pull_request' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
         run: |
@@ -115,7 +147,6 @@ jobs:
           . packaging/repo.conf
           KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh testing-aarch64 out/*.pkg.tar.zst
       - name: Copy to the Codeberg mirror (ADR 0020)
-        if: github.event_name != 'pull_request' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
         env:
           MIRROR_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
         run: |

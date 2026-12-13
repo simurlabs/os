@@ -1,0 +1,78 @@
+Audit SH-3: the package-repository signing key was reachable from build code: PKG_SIGNING_KEY was imported before build-packages.sh in Packages' publish and nonfree jobs and before build-aarch64.sh in Packages (aarch64)'s build, exported into iso/build.sh's privileged container in ISO's build (which also signed the ISO), and no job used an environment.
+Fix: build jobs hold no key and hand packages on as a 3-day artifact; signing jobs (environment testing / stable / release) build nothing; REPO_SIGNING_SUBKEY / RELEASE_SIGNING_SUBKEY, signing subkeys only; ISO's .sig made by an unprivileged job; the release medium build still holds the release subkey, gated by the release environment (ADR 0144 decision 4).
+
+=== BEFORE: bash tests/signing_isolation_test.sh (the new test copied into a worktree of origin/main 4479077)
+FAIL no build job holds a signing secret; every job that holds one is in its environment (audit SH-3)
+Traceback (most recent call last):
+  File "<stdin>", line 52, in <module>
+AssertionError: aarch64-publish.yml job publish: signing secret PKG_SIGNING_KEY is not one of ['RELEASE_SIGNING_SUBKEY', 'REPO_SIGNING_SUBKEY'] (PKG_SIGNING_KEY is gone)
+aarch64-publish.yml job publish: holds ['PKG_SIGNING_KEY'] with no environment
+iso.yml job build: signing secret PKG_SIGNING_KEY is not one of ['RELEASE_SIGNING_SUBKEY', 'REPO_SIGNING_SUBKEY'] (PKG_SIGNING_KEY is gone)
+iso.yml job build: holds ['PKG_SIGNING_KEY'] with no environment
+iso.yml job build: builds (iso/build.sh) and holds ['PKG_SIGNING_KEY']
+packages-aarch64.yml job build: signing secret PKG_SIGNING_KEY is not one of ['RELEASE_SIGNING_SUBKEY', 'REPO_SIGNING_SUBKEY'] (PKG_SIGNING_KEY is gone)
+packages-aarch64.yml job build: holds ['PKG_SIGNING_KEY'] with no environment
+packages-aarch64.yml job build: builds (build-aarch64.sh) and holds ['PKG_SIGNING_KEY']
+packages.yml job publish: signing secret PKG_SIGNING_KEY is not one of ['RELEASE_SIGNING_SUBKEY', 'REPO_SIGNING_SUBKEY'] (PKG_SIGNING_KEY is gone)
+packages.yml job publish: holds ['PKG_SIGNING_KEY'] with no environment
+packages.yml job publish: builds (build-packages.sh) and holds ['PKG_SIGNING_KEY']
+packages.yml job nonfree: signing secret PKG_SIGNING_KEY is not one of ['RELEASE_SIGNING_SUBKEY', 'REPO_SIGNING_SUBKEY'] (PKG_SIGNING_KEY is gone)
+packages.yml job nonfree: holds ['PKG_SIGNING_KEY'] with no environment
+packages.yml job nonfree: builds (build-packages.sh) and holds ['PKG_SIGNING_KEY']
+packages.yml job hardware-kernels-publish: signing secret PKG_SIGNING_KEY is not one of ['RELEASE_SIGNING_SUBKEY', 'REPO_SIGNING_SUBKEY'] (PKG_SIGNING_KEY is gone)
+packages.yml job hardware-kernels-publish: holds ['PKG_SIGNING_KEY'] with no environment
+promote.yml job reconcile: signing secret PKG_SIGNING_KEY is not one of ['RELEASE_SIGNING_SUBKEY', 'REPO_SIGNING_SUBKEY'] (PKG_SIGNING_KEY is gone)
+promote.yml job reconcile: holds ['PKG_SIGNING_KEY'] with no environment
+the jobs holding a signing key are [('aarch64-publish.yml', 'publish'), ('iso.yml', 'build'), ('packages-aarch64.yml', 'build'), ('packages.yml', 'hardware-kernels-publish'), ('packages.yml', 'nonfree'), ('packages.yml', 'publish'), ('promote.yml', 'reconcile')], not [('aarch64-publish.yml', 'publish'), ('iso.yml', 'release-build'), ('iso.yml', 'sign'), ('packages-aarch64.yml', 'publish'), ('packages.yml', 'hardware-kernels-publish'), ('packages.yml', 'nonfree'), ('packages.yml', 'publish'), ('promote.yml', 'reconcile')]
+FAIL each environment is the one ADR 0144 names for its job
+Traceback (most recent call last):
+  File "<stdin>", line 11, in <module>
+  File "<stdin>", line 4, in job
+KeyError: 'publish'
+FAIL Packages builds with no key and publishes from the artifact, inside the publish lock
+Traceback (most recent call last):
+  File "<stdin>", line 10, in <module>
+  File "<stdin>", line 4, in runs
+KeyError: 'build'
+FAIL Packages (aarch64) builds on pull requests with no key; only main's publish job signs
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+KeyError: 'publish'
+FAIL ISO: a build by hand holds no key; a tag's ISO is signed by a job that builds nothing
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+KeyError: 'release-build'
+FAIL Promote: only reconcile signs, in stable
+Traceback (most recent call last):
+  File "<stdin>", line 5, in <module>
+AssertionError: reconcile
+FAIL ADR 0144 names the three environments, their branches and reviewer
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+AssertionError: []
+FAIL a subkey-only export imports
+
+FAIL a whole secret key still imports
+
+FAIL ... with a warning to store the subkeys only
+
+FAIL the body without its armor lines imports
+
+FAIL ... naming the secret and its environment
+
+FAIL ... by the name it is given
+
+FAIL ... saying which key was wanted
+
+FAIL ... saying its signing subkey's secret is missing
+
+FAIL the fingerprint defaults to repo.conf's REPO_KEY_FPR, and is held to it
+
+FAIL EXPORT_TO writes the subkeys of a whole key, the primary stubbed
+
+FAIL a primary-only signing key (today's) still imports, warned
+
+signing isolation: 11 passed, 18 failed
+
+=== AFTER (fix/sh3-signing-isolation)
+signing isolation: 29 passed, 0 failed

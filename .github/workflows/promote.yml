@@ -90,6 +90,11 @@ jobs:
   reconcile:
     needs: plan
     if: needs.plan.outputs.reconcile == 'true'
+    # The signing subkey is a secret of the stable environment: main only,
+    # and a reviewer approves each run before it starts (ADR 0144). It
+    # builds nothing: it signs the stable database over files held to the
+    # lock.
+    environment: stable
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
@@ -100,7 +105,7 @@ jobs:
           persist-credentials: false
       - name: Import the signing key
         env:
-          KEY: ${{ secrets.PKG_SIGNING_KEY }}
+          KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
         run: bash packaging/import-signing-key.sh
       - name: Fetch the locked files from candidates and check them
         run: |

@@ -10,7 +10,7 @@ included. So the key is watched, and extended long before.
 |---|---|
 | Key | `FEC6E0257688FDFC46736FAA83138652895DEFF6` (ed25519; its user ID still reads "callssh OS packages", from before the rename: the fingerprint is what pacman checks) |
 | Expires | 2028-11-27 |
-| Secret half | with Saman (offline backup) and in the `PKG_SIGNING_KEY` Actions secret, nowhere else |
+| Secret half | with Saman (offline backup); CI holds it only as the `REPO_SIGNING_SUBKEY` secret of the `testing` and `stable` environments and the `RELEASE_SIGNING_SUBKEY` secret of `release` (ADR 0144), nowhere else |
 | Public half | `packaging/simurvan-keyring/simurvan.asc`, shipped by `simurvan-keyring` |
 | Watched by | `.github/workflows/key-expiry.yml` (weekly; fails 90 days before expiry) and `simurvan doctor` (`repo-key`: warns 90 days before, fails after) |
 
@@ -22,15 +22,18 @@ On the machine that holds the secret key (Termux works):
 FPR=FEC6E0257688FDFC46736FAA83138652895DEFF6
 gpg --quick-set-expire "$FPR" 2y
 gpg --armor --export "$FPR"               # the new public key
-gpg --armor --export-secret-keys "$FPR"   # the new secret key
+gpg --armor --export-secret-subkeys "$FPR" # what CI gets: the signing subkey, the primary stubbed
 ```
 
 1. Replace `packaging/simurvan-keyring/simurvan.asc` with the new public key
    (keep the BEGIN/END lines) and update the date in `packaging/repo.conf`
    and this file.
 2. Bump `pkgver` in `packaging/simurvan-keyring/PKGBUILD` (the date).
-3. Replace the `PKG_SIGNING_KEY` secret with the new secret key: gpg on CI
-   refuses to sign with a key its own copy says has expired.
+3. Replace the `REPO_SIGNING_SUBKEY` secret of the `testing` and `stable`
+   environments (and `RELEASE_SIGNING_SUBKEY` of `release` while it is the
+   same key) with that export: gpg on CI refuses to sign with a key its own
+   copy says has expired. A key with no signing subkey yet (today's) is
+   exported whole, `--export-secret-keys`, and the import warns (ADR 0144).
 4. Pull request; CI (`key-expiry.yml`) must pass. After merge the Packages
    workflow publishes the new keyring, and every machine picks it up with
    its next update, while the old date is still valid.

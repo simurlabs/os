@@ -158,6 +158,10 @@ jobs:
       # packaging/repo-audit.sh; Packages runs it on main) against signed
       # stand-in repositories: every way a channel can be wrong fails.
       - run: bash tests/repo_audit_test.sh
+      # The signing keys never reach build code (audit SH-3, ADR 0144):
+      # which jobs hold a signing secret, in which environment, and the
+      # import of a signing-subkey-only export, with throwaway keys.
+      - run: bash tests/signing_isolation_test.sh
       # What the keyring package records of its key's expiry for simurvan
       # doctor: seconds or `never`, never an empty file (audit RC-8).
       - run: bash tests/keyring_expires_test.sh
