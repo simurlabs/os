@@ -58,9 +58,12 @@ jobs:
     name: Sign and publish it with the old key
     needs: build
     if: github.ref == 'refs/heads/main'
-    # The old key's secret is PKG_SIGNING_KEY. This job is in an
-    # environment of its own (main only, reviewer itscallssh): move the
-    # secret into it and delete the repository secret (docs/ORGANIZATION.md).
+    # The old key's secret is PKG_SIGNING_KEY, a repository secret this job
+    # alone names (tests/signing_isolation_test.sh). The environment of its
+    # own (main only, reviewer itscallssh) holds the job until the reviewer
+    # approves; the secret stays where it is (docs/ORGANIZATION.md).
+    # check-keyring-package.sh needs cmp and diff: diffutils, which the base
+    # image lacks.
     environment: key-transition
     # A writer of the package repository like Packages' publish jobs and
     # Promote: one at a time, queued, never cancelled (audit SH-15).
@@ -77,7 +80,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash packaging/use-snapshot.sh
-      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl zstd && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl zstd
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl zstd diffutils && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl zstd diffutils
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: transition-keyring
