@@ -828,11 +828,133 @@ pub fn plan<'a>(
     out
 }
 
-/// The `hyprctl eval` argument that sets one screen's scale. The mode and
-/// position are the ones the screen has now (audit RC-21): the scale was
-/// computed for this mode, and a mode or place chosen after the config was
-/// read (with hyprctl, or a display tool) stays as it is.
-pub fn eval_rule(m: &HyprMonitor, step: u32) -> String {
+/// One screen's new rule: its scale (in 1/120 steps) and its place in the
+/// layout, in logical pixels.
+#[derive(Debug)]
+pub struct Change<'a> {
+    pub monitor: &'a HyprMonitor,
+    pub step: u32,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// A screen's size in logical pixels at scale `scale` (Hyprland divides
+/// the mode by the scale).
+fn logical(px: u32, scale: f64) -> i32 {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a mode's side over a scale of at least 0.25 fits an i32"
+    )]
+    let v = (f64::from(px) / scale).round() as i32;
+    v
+}
+
+/// The rules [`plan`]'s scales need, with the layout kept together (audit
+/// RC-21): a screen that touched another's right (or bottom) edge before
+/// still touches it after that screen's logical size changed, so a scale
+/// change leaves no gap and no overlap. Screens are placed in order of
+/// their old `x` (then `y`), so a row or a column of three follows along.
+/// A screen whose scale stays but whose place moves gets a rule too; a
+/// screen the user rules (`user`) or that is disabled is never moved.
+pub fn arrange<'a>(
+    monitors: &'a [HyprMonitor],
+    planned: &[(&'a HyprMonitor, u32)],
+    user: &[String],
+) -> Vec<Change<'a>> {
+    let on: Vec<&HyprMonitor> = monitors.iter().filter(|m| !m.disabled).collect();
+    let new_scale = |m: &HyprMonitor| {
+        planned
+            .iter()
+            .find(|(p, _)| std::ptr::eq(*p, m))
+            .map_or(m.scale, |(_, s)| f64::from(*s) / 120.0)
+    };
+    // Old and new logical sizes, and the new places, by index into `on`.
+    let old: Vec<(i32, i32)> = on
+        .iter()
+        .map(|m| (logical(m.width, m.scale), logical(m.height, m.scale)))
+        .collect();
+    let new: Vec<(i32, i32)> = on
+        .iter()
+        .map(|m| {
+            (
+                logical(m.width, new_scale(m)),
+                logical(m.height, new_scale(m)),
+            )
+        })
+        .collect();
+    let mut place: Vec<(i32, i32)> = on.iter().map(|m| (m.x, m.y)).collect();
+    let movable = |i: usize| !ruled_by_user(on[i], user);
+    // Along x: a screen whose left edge was another's right edge.
+    let mut by_x: Vec<usize> = (0..on.len()).collect();
+    by_x.sort_by_key(|&i| (on[i].x, on[i].y));
+    for &i in &by_x {
+        if !movable(i) {
+            continue;
+        }
+        let left = by_x.iter().copied().find(|&a| {
+            a != i
+                && on[a].x + old[a].0 == on[i].x
+                && overlaps(on[a].y, old[a].1, on[i].y, old[i].1)
+        });
+        if let Some(a) = left {
+            place[i].0 = place[a].0 + new[a].0;
+        }
+    }
+    // Along y: a screen whose top edge was another's bottom edge.
+    let mut by_y: Vec<usize> = (0..on.len()).collect();
+    by_y.sort_by_key(|&i| (on[i].y, on[i].x));
+    for &i in &by_y {
+        if !movable(i) {
+            continue;
+        }
+        let above = by_y.iter().copied().find(|&a| {
+            a != i
+                && on[a].y + old[a].1 == on[i].y
+                && overlaps(on[a].x, old[a].0, on[i].x, old[i].0)
+        });
+        if let Some(a) = above {
+            place[i].1 = place[a].1 + new[a].1;
+        }
+    }
+    let mut out = Vec::new();
+    for (i, m) in on.iter().enumerate() {
+        let step = planned
+            .iter()
+            .find(|(p, _)| std::ptr::eq(*p, *m))
+            .map(|(_, s)| *s);
+        let moved = place[i] != (m.x, m.y);
+        if step.is_none() && !moved {
+            continue;
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a scale Hyprland reports is between 0.25 and 10"
+        )]
+        let current = (m.scale * 120.0).round() as u32;
+        out.push(Change {
+            monitor: m,
+            step: step.unwrap_or(current),
+            x: place[i].0,
+            y: place[i].1,
+        });
+    }
+    out
+}
+
+/// Whether the spans `[a, a + al)` and `[b, b + bl)` share a pixel.
+fn overlaps(a: i32, al: i32, b: i32, bl: i32) -> bool {
+    a < b + bl && b < a + al
+}
+
+/// The `hyprctl eval` argument that sets one screen's scale and place. The
+/// mode is the one the screen has now (audit RC-21): the scale was
+/// computed for this mode, and a mode chosen after the config was read
+/// (with hyprctl, or a display tool) stays as it is. The place is
+/// [`arrange`]'s.
+pub fn eval_rule(c: &Change) -> String {
+    let m = c.monitor;
+    let step = c.step;
     let mut mode = format!("{}x{}", m.width, m.height);
     if m.refresh_rate > 0.0 {
         let mut hz = format!("{:.3}", m.refresh_rate);
@@ -847,8 +969,8 @@ pub fn eval_rule(m: &HyprMonitor, step: u32) -> String {
     format!(
         "hl.monitor({{ output = \"{}\", mode = \"{mode}\", position = \"{}x{}\", scale = {} }})",
         m.name,
-        m.x,
-        m.y,
+        c.x,
+        c.y,
         show(step)
     )
 }
@@ -878,10 +1000,12 @@ pub fn apply(dry_run: bool, user: &[String]) -> ExitCode {
         }
     };
     let mut code = ExitCode::SUCCESS;
-    for (m, step) in plan(&monitors, &PathBuf::from("/sys"), user) {
-        let rule = eval_rule(m, step);
+    let planned = plan(&monitors, &PathBuf::from("/sys"), user);
+    for c in arrange(&monitors, &planned, user) {
+        let rule = eval_rule(&c);
         // The plan is what a dry run gives.
-        let line = format!("{}: scale {}\n", m.name, show(step));
+        let m = c.monitor;
+        let line = format!("{}: scale {} at {}x{}\n", m.name, show(c.step), c.x, c.y);
         if let Err(c) = crate::emit_or_say(dry_run, &line) {
             return c;
         }
@@ -1495,8 +1619,14 @@ mod tests {
         let names: Vec<_> = p.iter().map(|(m, s)| (m.name.as_str(), *s)).collect();
         assert_eq!(names, vec![("DP-1", 180), ("Virtual-1", 180)]);
         // hyprctl gave no refresh rate or place: the mode alone, at 0x0.
+        let c = Change {
+            monitor: p[0].0,
+            step: 180,
+            x: 0,
+            y: 0,
+        };
         assert_eq!(
-            eval_rule(p[0].0, 180),
+            eval_rule(&c),
             "hl.monitor({ output = \"DP-1\", mode = \"3840x2160\", position = \"0x0\", scale = 1.5 })"
         );
     }
@@ -1515,21 +1645,85 @@ mod tests {
         .unwrap()
     }
 
+    fn rules(m: &[HyprMonitor], user: &[String]) -> Vec<String> {
+        let t = tempfile::tempdir().unwrap();
+        let p = plan(m, &t.path().join("sys"), user);
+        arrange(m, &p, user).iter().map(eval_rule).collect()
+    }
+
     #[test]
-    fn apply_keeps_each_screens_current_mode_and_place() {
+    fn apply_keeps_each_screens_current_mode() {
         // Audit RC-21: the rule used to say mode = "preferred", position =
         // "auto", undoing a chosen mode on every hot-plug and reload.
-        let t = tempfile::tempdir().unwrap();
-        let m = two_screens();
-        let p = plan(&m, &t.path().join("sys"), &[]);
-        let rules: Vec<_> = p.iter().map(|(m, s)| eval_rule(m, *s)).collect();
+        let r = rules(&two_screens(), &[]);
+        assert!(r[0].contains("mode = \"2560x1600@165\""), "{r:?}");
+        assert!(r[1].contains("mode = \"3840x2160@59.997\""), "{r:?}");
+    }
+
+    #[test]
+    fn a_neighbour_stays_beside_a_screen_whose_scale_changed() {
+        // Audit RC-21 follow-up: eDP-1 at 1.25 is 2048 logical px wide and
+        // DP-1 starts there. At 1.6 eDP-1 is 1600 wide; DP-1 left at 2048
+        // opened a 448 px gap the pointer could not cross.
         assert_eq!(
-            rules,
+            rules(&two_screens(), &[]),
             [
                 "hl.monitor({ output = \"eDP-1\", mode = \"2560x1600@165\", position = \"0x0\", scale = 1.6 })",
-                "hl.monitor({ output = \"DP-1\", mode = \"3840x2160@59.997\", position = \"2048x0\", scale = 1.5 })",
+                "hl.monitor({ output = \"DP-1\", mode = \"3840x2160@59.997\", position = \"1600x0\", scale = 1.5 })",
             ]
         );
+    }
+
+    #[test]
+    fn a_row_of_three_and_a_column_follow_along() {
+        // eDP-1 grows (2 -> 1.333333: 1280 -> 1920 wide, 800 -> 1200
+        // tall); DP-1 right of it and HDMI-A-1 right of DP-1 both move by
+        // 640; DP-2 below eDP-1 moves down by 400. DP-1, HDMI-A-1 and
+        // DP-2 are already at their scale: they only move, at it.
+        let m: Vec<HyprMonitor> = serde_json::from_str(
+            r#"[
+          {"name":"eDP-1","width":2560,"height":1600,"x":0,"y":0,"physicalWidth":344,"physicalHeight":215,"scale":2.0},
+          {"name":"DP-1","width":1920,"height":1080,"x":1280,"y":0,"physicalWidth":527,"physicalHeight":296,"scale":1.0},
+          {"name":"HDMI-A-1","width":1920,"height":1080,"x":3200,"y":0,"physicalWidth":527,"physicalHeight":296,"scale":1.0},
+          {"name":"DP-2","width":1920,"height":1080,"x":0,"y":800,"physicalWidth":527,"physicalHeight":296,"scale":1.0}
+        ]"#,
+        )
+        .unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let p = plan(&m, &t.path().join("sys"), &[]);
+        let steps: Vec<_> = p.iter().map(|(m, s)| (m.name.as_str(), *s)).collect();
+        assert_eq!(steps, [("eDP-1", 160)], "the fixture's premise");
+        let places: Vec<_> = arrange(&m, &p, &[])
+            .iter()
+            .map(|c| (c.monitor.name.as_str(), c.step, c.x, c.y))
+            .collect();
+        assert_eq!(
+            places,
+            [
+                ("eDP-1", 160, 0, 0),
+                ("DP-1", 120, 1920, 0),
+                ("HDMI-A-1", 120, 3840, 0),
+                ("DP-2", 120, 0, 1200),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_users_screen_is_never_moved_and_a_lone_screen_stays() {
+        // DP-1 is the user's (its own rule says where it goes): eDP-1 is
+        // scaled, DP-1 stays at 2048. A screen apart from the others (not
+        // touching any edge) keeps its place.
+        let r = rules(&two_screens(), &["DP-1".to_owned()]);
+        assert_eq!(
+            r,
+            [
+                "hl.monitor({ output = \"eDP-1\", mode = \"2560x1600@165\", position = \"0x0\", scale = 1.6 })"
+            ]
+        );
+        let mut apart = two_screens();
+        apart[1].x = 5000;
+        let r = rules(&apart, &[]);
+        assert!(r[1].contains("position = \"5000x0\""), "{r:?}");
     }
 
     #[test]
