@@ -223,7 +223,8 @@ enum HardwareCmd {
 #[derive(Debug, Subcommand)]
 enum MachineCmd {
     /// Find this machine's screens and GPU and write what they need into
-    /// /etc/simurvan (monitors.lua, env.lua, machine.txt). A file there
+    /// /etc/simurvan (monitors.lua, env.lua, client.env, machine.txt), and
+    /// the bar's date from the time zone (bar.json, ADR 0138). A file there
     /// without Simurvan's first line is the admin's and is kept. Run at
     /// install and at every boot (simurvan-machine.service); needs root.
     Detect {

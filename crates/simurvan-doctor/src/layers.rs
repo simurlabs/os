@@ -27,15 +27,24 @@ pub(crate) const SECTIONS: [&str; 8] = [
     "keys",
 ];
 const SHELL_SECTIONS: [&str; 2] = ["bar", "panels"];
-/// The first line of a file `simurvan machine detect` wrote.
-const MARKERS: [&str; 2] = [
+/// The first line of a file `simurvan machine detect` wrote (a JSON
+/// file's is its `//` comment key, ADR 0028, as `bar.json`'s, ADR 0138).
+const MARKERS: [&str; 3] = [
     "-- Written by `simurvan machine detect`",
     "# Written by `simurvan machine detect`",
+    "{\"//\": \"Written by `simurvan machine detect`",
 ];
 /// Written at every boot by the package's service: missing means it never ran.
 const DETECTED: [&str; 3] = ["monitors.lua", "env.lua", "machine.txt"];
-/// Every file `simurvan machine detect` writes.
-const DETECTED_ALL: [&str; 4] = ["monitors.lua", "env.lua", "client.env", "machine.txt"];
+/// Every file `simurvan machine detect` writes. `bar.json` (ADR 0138) is
+/// not in [`DETECTED`]: one from before it is written at the next boot.
+const DETECTED_ALL: [&str; 5] = [
+    "monitors.lua",
+    "env.lua",
+    "client.env",
+    "machine.txt",
+    "bar.json",
+];
 const DETECT_HINT: &str = "write it now: sudo simurvan machine detect";
 const MACHINE_SERVICE: &str = "/usr/lib/systemd/system/simurvan-machine.service";
 /// Places outside the package that could still start an old path.
@@ -270,6 +279,12 @@ mod tests {
             "etc/simurvan/machine.txt",
             "# Written by `simurvan machine detect` x\n",
         );
+        // ADR 0138: the bar's date, written from the time zone.
+        write(
+            r,
+            "etc/simurvan/bar.json",
+            "{\"//\": \"Written by `simurvan machine detect` at every boot\",\n \"date\": \"gregorian\"}\n",
+        );
         write(r, "home/u/.config/simurvan/keys.lua", "");
         write(r, "home/u/.config/simurvan/bar.json", "{}");
         let c = check(&host(r));
@@ -277,7 +292,7 @@ mod tests {
         assert!(c.summary.contains("system sealed"), "{c}");
         assert!(
             c.summary.contains(
-                "env (admin), keyboard (installer), machine.txt (detected), monitors (detected)"
+                "bar (detected), env (admin), keyboard (installer), machine.txt (detected), monitors (detected)"
             ),
             "{c}"
         );

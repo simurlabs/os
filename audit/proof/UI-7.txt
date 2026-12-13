@@ -1,0 +1,35 @@
+# audit UI-7: regression test(s), before (base a6ec121 = origin/main 1d7ad4b + IC-12/IC-13) and after (fix/audit-lows)
+Commands: RUSTFLAGS="-D warnings" CARGO_BUILD_JOBS=1 cargo test --locked (before: worktree at base with only the new test(s) added; after: full `cargo test --all --locked --no-fail-fast`).
+
+## Before
+### b-cli.log (exit 101)
+```
+test machine::tests::the_persian_date_is_only_for_a_machine_in_tehrans_time_zone ... FAILED
+---- machine::tests::the_persian_date_is_only_for_a_machine_in_tehrans_time_zone stdout ----
+thread 'machine::tests::the_persian_date_is_only_for_a_machine_in_tehrans_time_zone' (127663) panicked at crates/simurvan-cli/src/machine.rs:1291:9:
+thread 'sys_cmds::tests::a_refusal_by_the_machines_state_is_not_a_usage_error' (127664) panicked at crates/simurvan-cli/src/sys_cmds.rs:829:13:
+  left: 2
+ right: 1
+thread 'sys_cmds::tests::every_rollback_hint_is_a_command_that_runs' (127665) panicked at crates/simurvan-cli/src/sys_cmds.rs:843:13:
+thread 'theme_apply::tests::the_lock_screen_config_is_placed_once_and_never_written_again' (127666) panicked at crates/simurvan-cli/src/theme_apply.rs:386:9:
+  left: "hyprlock for lajvard\n"
+ right: "hyprlock for chini\nlabel {\n    text = mine\n}\n"
+    machine::tests::the_persian_date_is_only_for_a_machine_in_tehrans_time_zone
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 50 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p simurvan-cli --bin simurvan`
+```
+### b-doctor.log (exit 101)
+```
+test layers::tests::every_layer_is_reported ... FAILED
+---- layers::tests::every_layer_is_reported stdout ----
+thread 'layers::tests::every_layer_is_reported' (176499) panicked at crates/simurvan-doctor/src/layers.rs:284:9:
+    layers::tests::every_layer_is_reported
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 120 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p simurvan-doctor --lib`
+```
+
+## After
+```
+[all2.log] test machine::tests::the_persian_date_is_only_for_a_machine_in_tehrans_time_zone ... ok
+[all2.log] test layers::tests::every_layer_is_reported ... ok
+```

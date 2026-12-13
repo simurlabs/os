@@ -194,7 +194,7 @@ PanelWindow {
                 }
             }
 
-            // Clock and Persian date
+            // Clock and date
             Item {
                 width: clockCol.implicitWidth + 22
                 height: 44
@@ -211,15 +211,18 @@ PanelWindow {
                         font.features: { "tnum": 1 }
                     }
                     Label {
+                        // The bar section: "date" is "gregorian" (the
+                        // default), "jalali" (the machine layer's in
+                        // Asia/Tehran, ADR 0138) or "none".
+                        readonly property bool persian: Layers.bar.date === "jalali"
                         anchors.right: parent.right
-                        // The bar section: "date" is "jalali" or "none".
                         visible: Layers.bar.date !== "none"
-                        text: Clock.dateFa
-                        font.family: Theme.fontFa
+                        text: persian ? Clock.dateFa : Clock.dateEn
+                        font.family: persian ? Theme.fontFa : Theme.font
                         font.pixelSize: 12
                         color: Theme.muted
                         horizontalAlignment: Text.AlignRight
-                        LayoutMirroring.enabled: true
+                        LayoutMirroring.enabled: persian
                     }
                 }
                 MouseArea { anchors.fill: parent; onClicked: Ui.toggle("power") }

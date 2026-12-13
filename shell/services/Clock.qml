@@ -3,7 +3,9 @@ pragma Singleton
 import QtQuick
 import Quickshell
 
-// Time and the Persian (Solar Hijri) date for the island.
+// Time and the date for the island: Gregorian in English everywhere, the
+// Persian (Solar Hijri) one where the bar section asks for it, which the
+// machine layer does in Asia/Tehran's time zone (ADR 0138).
 Singleton {
     id: root
 
@@ -17,6 +19,8 @@ Singleton {
     readonly property string time: Qt.formatTime(now, Layers.bar.clock || "HH:mm")
     readonly property var jalali: toJalali(now.getFullYear(), now.getMonth() + 1, now.getDate())
     readonly property string dateFa: weekdaysFa[now.getDay()] + " " + digitsFa(jalali[2]) + " " + monthsFa[jalali[1] - 1]
+    // English whatever the system's locale: the UI is English (ADR 0138).
+    readonly property string dateEn: now.toLocaleDateString(Qt.locale("en_US"), "ddd d MMM")
 
     readonly property var weekdaysFa: ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"]
     readonly property var monthsFa: ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"]
