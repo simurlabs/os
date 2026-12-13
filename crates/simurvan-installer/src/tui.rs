@@ -2010,13 +2010,14 @@ fn start_install(
 ) -> Option<std::thread::JoinHandle<()>> {
     spawn_install(tx, move |progress| {
         let m = Machine::system();
+        let env = Env::default();
         crate::forget_released(&m);
-        let r = steps::install(&m, &Env::default(), &confirmed, progress);
+        let r = steps::install(&m, &env, &confirmed, progress);
         let closed = r.is_ok().then(|| {
             progress(Event::Detail(
                 "writing everything to the disk and letting go of it".into(),
             ));
-            crate::finish(&m)
+            crate::finish(&m, &env)
         });
         (r.map_err(|e| e.to_string()), closed)
     })

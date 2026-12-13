@@ -214,6 +214,9 @@ fn driver_cache() -> Result<(), String> {
 )]
 fn unattended(file: &str, install: bool) -> Result<(), String> {
     let m = Machine::system();
+    // One set of paths for every step, from the first release to the last
+    // (audit RC-18).
+    let env = Env::default();
     if install && let Some(why) = preflight::refuse(&m, &preflight::checks(&m)) {
         return Err(why);
     }
@@ -227,7 +230,7 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     a.check_live(Path::new("/"))
         .map_err(|e| format!("{file}: {e}"))?;
     if install {
-        steps::release_previous(&m, &Env::default());
+        steps::release_previous(&m, &env);
     }
     let boot = disks::boot_disk(&m);
     let found = disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())?;
@@ -259,7 +262,7 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     }
     // ADR 0042 H2a: what the install adds for this hardware, and why.
     println!("    What the install adds for this hardware (ADR 0042):");
-    for l in steps::hardware_preview(&m, &Env::default()) {
+    for l in steps::hardware_preview(&m, &env) {
         println!("      {l}");
     }
     if !install {
@@ -283,8 +286,8 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
             p.percent.unwrap_or(0)
         ));
     }
-    let began = run_steps(&m, &c)?;
-    finish(&m)?;
+    let began = run_steps(&m, &env, &c)?;
+    finish(&m, &env)?;
     println!(" ok the install's steps took {}", tenths(began.elapsed()));
     if let Ok(k) = std::fs::read_to_string(steps::RECOVERY_KEY) {
         println!(
@@ -302,6 +305,7 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
 /// of the disk first (`after_failure`). Returns when the steps began.
 fn run_steps(
     m: &Machine<simurvan_system::System>,
+    env: &Env,
     c: &simurvan_install_core::plan::Confirmed,
 ) -> Result<std::time::Instant, String> {
     let n = steps::STEPS.len();
@@ -312,7 +316,7 @@ fn run_steps(
     log.begin();
     let began = std::time::Instant::now();
     let mut step_began = began;
-    let r = steps::install(m, &Env::default(), c, &mut |e| {
+    let r = steps::install(m, env, c, &mut |e| {
         log.event(&e);
         match e {
             Event::Start(i, name) => {
@@ -333,7 +337,7 @@ fn run_steps(
     .map_err(|e| e.to_string());
     log.end(&r);
     if let Err(e) = r {
-        return Err(after_failure(m, &Env::default(), e));
+        return Err(after_failure(m, env, e));
     }
     Ok(began)
 }
@@ -474,13 +478,13 @@ const RELEASED: &str = "/run/simurvan/released";
 
 /// An earlier install's word on letting go of its disk, gone before a new
 /// install starts.
-pub(crate) fn forget_released(m: &Machine<simurvan_system::System>) {
+pub(crate) fn forget_released<E: simurvan_system::Exec>(m: &Machine<E>) {
     let _ = std::fs::remove_file(m.path(RELEASED));
 }
 
-/// Unmount the new system, after a last sync.
-pub(crate) fn finish(m: &Machine<simurvan_system::System>) -> Result<(), String> {
-    let r = release_new_system(m);
+/// Unmount the new system at `env.mnt`, after a last sync.
+pub(crate) fn finish<E: simurvan_system::Exec>(m: &Machine<E>, env: &Env) -> Result<(), String> {
+    let r = release_new_system(m, env);
     // For whatever waits on the install (a test VM, a script): written
     // once the disk is let go of, with how that went.
     let said = match &r {
@@ -492,15 +496,16 @@ pub(crate) fn finish(m: &Machine<simurvan_system::System>) -> Result<(), String>
     r
 }
 
-fn release_new_system(m: &Machine<simurvan_system::System>) -> Result<(), String> {
-    use simurvan_system::Exec;
+/// Sync, unmount everything under `env.mnt` and close the encrypted root,
+/// the same mount point and mapper node (under the machine's root) that
+/// the install and [`after_failure`] use (audit RC-18).
+fn release_new_system<E: simurvan_system::Exec>(m: &Machine<E>, env: &Env) -> Result<(), String> {
     m.exec.output("sync", &[]).map_err(|e| e.to_string())?;
     m.exec
-        .output("umount", &["-R", "/mnt"])
+        .output("umount", &["-R", &env.mnt])
         .map_err(|e| e.to_string())?;
     // The encrypted root (ADR 0024) is closed, so the reboot finds it clean.
-    let mapper = format!("/dev/mapper/{}", steps::MAPPER);
-    if std::path::Path::new(&mapper).exists() {
+    if m.path(&format!("/dev/mapper/{}", steps::MAPPER)).exists() {
         m.exec
             .output("cryptsetup", &["close", steps::MAPPER])
             .map_err(|e| e.to_string())?;
@@ -573,5 +578,45 @@ mod tests {
         assert!(said.starts_with("step 6 failed"), "{said}");
         assert!(said.contains("/mnt is unmounted"), "{said}");
         assert!(said.contains("closed"), "{said}");
+    }
+
+    /// Audit RC-18: letting go of a finished install used `/mnt` and the
+    /// live system's `/dev/mapper`, whatever `Env.mnt` and the machine's
+    /// root were. It now unmounts `env.mnt` and closes the mapper node
+    /// under the machine's root, as `after_failure` does.
+    #[test]
+    fn a_finished_install_lets_go_of_its_own_mount_and_mapper() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let root = t.path();
+        std::fs::create_dir_all(root.join("dev/mapper")).expect("mkdir");
+        std::fs::write(root.join("dev/mapper").join(steps::MAPPER), "").expect("node");
+        let m = Machine {
+            root: root.to_owned(),
+            exec: Rec {
+                root: root.to_owned(),
+                seen: RefCell::new(Vec::new()),
+            },
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let env = Env {
+            mnt: "/target".into(),
+            ..Env::default()
+        };
+        assert_eq!(finish(&m, &env), Ok(()));
+        let seen = m.exec.seen.borrow();
+        assert_eq!(
+            *seen,
+            [
+                "sync".to_owned(),
+                "umount -R /target".to_owned(),
+                format!("cryptsetup close {}", steps::MAPPER),
+            ]
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("run/simurvan/released"))
+                .ok()
+                .as_deref(),
+            Some("ok\n")
+        );
     }
 }
