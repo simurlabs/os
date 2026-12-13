@@ -13,6 +13,17 @@ Rectangle {
     signal toggled
     signal opened
 
+    // For a screen reader (audit UI-6): its title, on or off, and what it
+    // says; pressed, it toggles.
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: title
+    Accessible.description: subtitle
+    Accessible.checkable: available
+    Accessible.checked: on
+    Accessible.focusable: true
+    Accessible.onPressAction: if (available) root.toggled()
+    Accessible.onToggleAction: if (available) root.toggled()
+
     implicitHeight: 58
     radius: Theme.radiusControl
     color: on ? Theme.accent : Theme.raised

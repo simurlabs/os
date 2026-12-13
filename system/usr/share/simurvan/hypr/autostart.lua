@@ -1,6 +1,14 @@
 -- Simurvan: what starts with the desktop (system layer).
 -- The shell (rail, island, panels) is Quickshell; mako shows
 -- notifications; hyprsunset is night light; hypridle dims and locks.
+--
+-- hypridle is a user service (simurvan-hypridle.service, Restart=on-failure)
+-- started the moment Hyprland is up, before the shell (audit UI-3): until
+-- it listens, the idle lock and the lock before a sleep the system starts
+-- (the lid) lock nothing. Hyprland's socket is handed to the user manager
+-- first; a failed unit from an earlier session is cleared; at the end of
+-- the session it is stopped. Lock and Sleep in the desktop start hyprlock
+-- themselves (bin/lock).
 -- The shell and mako draw, so they start with this machine's client
 -- environment (simurvan.client, ADR 0036). shell-watch restarts the shell
 -- once in software rendering when its rail and island are not on the
@@ -23,7 +31,6 @@ local function helpers()
     helpers_started = true
     hl.exec_cmd(simurvan.client .. "mako")
     hl.exec_cmd("hyprsunset")
-    hl.exec_cmd("hypridle -c /usr/share/simurvan/hypr/hypridle.conf")
     hl.exec_cmd("systemctl --user start hyprpolkitagent")
     hl.exec_cmd("/usr/share/simurvan/bin/hardware-notice")
 end
@@ -37,7 +44,14 @@ if after_cover then
 end
 
 hl.on("hyprland.start", function()
+    hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE; "
+        .. "systemctl --user reset-failed simurvan-hypridle.service; "
+        .. "systemctl --user restart simurvan-hypridle.service")
     hl.exec_cmd(simurvan.client .. "qs -p /usr/share/simurvan/shell")
     hl.exec_cmd("/usr/share/simurvan/bin/shell-watch")
     if not after_cover then helpers() end
+end)
+
+hl.on("hyprland.shutdown", function()
+    hl.exec_cmd("systemctl --user stop simurvan-hypridle.service")
 end)

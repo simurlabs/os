@@ -34,6 +34,11 @@ Rectangle {
         activeFocusOnTab: true
         clip: true
         inputMethodHints: root.secret ? (Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText) : Qt.ImhNone
+        // For a screen reader (audit UI-6): named by its placeholder,
+        // which is gone from the screen once something is typed.
+        Accessible.role: Accessible.EditableText
+        Accessible.name: root.placeholder
+        Accessible.passwordEdit: echoMode === TextInput.Password
         onAccepted: root.accepted()
         Keys.onPressed: event => {
             if (root.secret && event.key === Qt.Key_H && (event.modifiers & Qt.ControlModifier)) {
@@ -56,6 +61,9 @@ Rectangle {
         height: 24
         visible: root.secret
         Icon { anchors.centerIn: parent; name: "eye"; size: 18; color: root.reveal ? Theme.accent : Theme.muted }
+        Accessible.role: Accessible.Button
+        Accessible.name: root.reveal ? "Hide password" : "Show password"
+        Accessible.onPressAction: root.reveal = !root.reveal
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.reveal = !root.reveal }
     }
 }

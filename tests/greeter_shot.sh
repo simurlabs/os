@@ -15,9 +15,10 @@ BIN=${1:?simurvan binary}
 OUT=${2:?OUT.png}
 die() { printf 'greeter_shot: %s\n' "$*" >&2; exit 1; }
 
-# The greeter lists the people who can log in (/etc/passwd, uid >= 1000);
-# a bare container has none, so give it the one an install has.
-if ((EUID == 0)) && ! awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { f = 1 } END { exit !f }' /etc/passwd; then
+# The greeter lists the people who can log in (shell/greeter/People.js:
+# regular uids, 1000-59999 and systemd-homed's 60001-60513, with a login
+# shell); a bare container has none, so give it the one an install has.
+if ((EUID == 0)) && ! awk -F: '($3 >= 1000 && $3 <= 59999 || $3 >= 60001 && $3 <= 60513) && $7 !~ /(^|\/)(nologin|false)$/ { f = 1 } END { exit !f }' /etc/passwd; then
     useradd -m -c Saman -s /bin/bash saman
 fi
 

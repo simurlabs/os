@@ -17,6 +17,14 @@ import "Handoff.js" as H
 // picture. Only the first screen has the bird; the others are the night.
 // The caller says whether the strip is on disk (found) and that it looked
 // (decided); HandoffCover.qml looks with a FileView.
+//
+// The pictures are written by the user `greeter`, so they are read only as
+// the checked copy bin/session makes in the person's runtime directory
+// (SIMURVAN_COVER_DIR; audit UI-4, ADR 0133): whole binary PPMs of at most
+// 128 MiB, which the greeter can no longer change. They are decoded on the
+// GUI thread before the first frame, as ADR 0079 decides: decoding a PPM
+// of the screen's size is a copy, and a first frame that waited for a
+// thread would be the drawn cover instead.
 Item {
     id: face
 

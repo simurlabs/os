@@ -89,6 +89,7 @@ FocusScope {
             Layout.fillWidth: true
             Layout.topMargin: 6
             visible: root.sink !== null && root.sink.audio !== null
+            label: "Volume"
             icon: root.sink && root.sink.audio && root.sink.audio.muted ? "volume-x" : "volume"
             value: root.sink && root.sink.audio ? root.sink.audio.volume * 100 : 0
             dim: root.sink !== null && root.sink.audio !== null && root.sink.audio.muted
@@ -98,6 +99,7 @@ FocusScope {
         SliderRow {
             Layout.fillWidth: true
             visible: Status.brightness !== null
+            label: "Brightness"
             icon: "sun"
             minimum: 5
             value: Status.brightness || 0
@@ -145,6 +147,7 @@ FocusScope {
         Segmented {
             Layout.fillWidth: true
             visible: Status.powerProfile !== null
+            label: "Power profile"
             options: Format.profiles
             current: Status.powerProfile || ""
             onChosen: id => Status.setProfile(id)

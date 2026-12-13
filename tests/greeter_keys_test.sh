@@ -19,6 +19,15 @@
 # characters it is, never read as markup: a name such as "<b>x</b>" or
 # "<img src=...>" is shown as typed, at the size of its letters (audit UI-8).
 #
+# A username (audit UI-5): while the login screen asks for one (no one
+# listed, or Ctrl+U), the field shows it as typed, Tab and Up/Down do
+# nothing, Return gives it in; Ctrl+U asks for a username at any time; and
+# nothing typed for the name is kept for the password, or back.
+#
+# A screen reader (audit UI-6) hears an editable text named "Password for
+# <person>" (or "Username"), a password edit while hidden, whose
+# description is the words under the line ("Wrong password").
+#
 #   tests/greeter_keys_test.sh
 #
 # Needs Qt 6's qmltestrunner with the QtTest and QtQuick QML modules (Arch:
@@ -53,6 +62,7 @@ Item {
     property var users: ["saman", "dana"]
     property int userIndex: 0
     property var given: []
+    property int asked: 0
 
     Hairline {
         id: field
@@ -62,6 +72,7 @@ Item {
         focus: true
         person: screen.users[screen.userIndex]
         onSubmitted: password => screen.given = screen.given.concat([password])
+        onAskName: screen.asked += 1
         onChooseUser: step => {
             // Greeter.qml's choose(): only with more than one person.
             if (screen.users.length < 2)
@@ -222,10 +233,112 @@ Item {
             tryVerify(() => hidden(), 3000, "UI-9: hidden again with motion reduced too");
         }
 
+        // Audit UI-6: what a screen reader is told about the field. Qt
+        // gives no name for a password edit (its role and state say
+        // "password"); shown with Tab, or asking for a username, it is named.
+        function test_f_a_screen_reader_hears_the_field() {
+            const i = input();
+            compare(i.Accessible.role, Accessible.EditableText, "UI-6: an editable text");
+            verify(i.Accessible.passwordEdit, "UI-6: a hidden password is a password edit");
+            type("hunter2");
+            keyClick(Qt.Key_Tab);
+            verify(shown());
+            verify(!i.Accessible.passwordEdit, "UI-6: shown with Tab, it is read as typed");
+            compare(i.Accessible.name, "Password for saman", "UI-6: named for whose password it is");
+            keyClick(Qt.Key_Down);
+            verify(hidden());
+            type("x");
+            keyClick(Qt.Key_Tab);
+            compare(i.Accessible.name, "Password for dana", "UI-6: another person, another name");
+            field.words = "Wrong password";
+            compare(i.Accessible.description, "Wrong password", "UI-6: the words under the line are its description");
+            field.words = "";
+            field.askingName = true;
+            verify(!i.Accessible.passwordEdit, "UI-6: a username is no password");
+            compare(i.Accessible.name, "Username", "UI-6: asking for a username, it says so");
+            field.askingName = false;
+        }
+
         function cleanup() {
             field.motion = 0;
             if (field.revealIdle !== undefined)
                 field.revealIdle = 15000;
+        }
+    }
+
+    TestCase {
+        name: "UsernameField"
+        when: windowShown
+
+        function input() {
+            for (const c of field.children)
+                if (c.echoMode !== undefined)
+                    return c;
+            return null;
+        }
+        function type(text) {
+            for (const ch of text)
+                keyClick(ch);
+        }
+        function init() {
+            screen.given = [];
+            screen.asked = 0;
+            screen.userIndex = 0;
+            field.askingName = false;
+            field.clear();
+            field.takeFocus();
+        }
+        function cleanup() {
+            field.askingName = false;
+            field.clear();
+        }
+
+        function test_a_a_username_is_shown_as_typed() {
+            field.askingName = true;
+            type("dana");
+            compare(field.text, "dana");
+            compare(input().echoMode, TextInput.Normal, "UI-5: a username is not masked");
+            compare(input().opacity, 1, "UI-5: ... and drawn, in gilt");
+            verify(!field.revealed, "UI-5: it is not a password shown with Tab");
+        }
+
+        function test_b_tab_and_up_down_do_nothing_for_a_username() {
+            field.askingName = true;
+            type("dana");
+            keyClick(Qt.Key_Tab);
+            verify(!field.revealed, "UI-5: Tab shows no password while a username is typed");
+            compare(input().echoMode, TextInput.Normal);
+            keyClick(Qt.Key_Down);
+            compare(screen.userIndex, 0, "UI-5: Down chooses no one while a username is typed");
+        }
+
+        function test_c_return_gives_the_username_in() {
+            field.askingName = true;
+            type("dana");
+            keyClick(Qt.Key_Return);
+            compare(screen.given, ["dana"], "UI-5: Return gave the username in");
+            compare(field.text, "");
+        }
+
+        function test_d_ctrl_u_asks_for_a_username() {
+            keyClick(Qt.Key_U, Qt.ControlModifier);
+            compare(screen.asked, 1, "UI-5: Ctrl+U asks for a username");
+            compare(field.text, "", "UI-5: ... and types no u");
+            field.askingName = true;
+            keyClick(Qt.Key_U, Qt.ControlModifier);
+            compare(screen.asked, 2, "UI-5: ... at any time");
+        }
+
+        function test_e_nothing_typed_is_kept_across() {
+            field.askingName = true;
+            type("dana");
+            field.askingName = false;
+            compare(field.text, "", "UI-5: a username typed is not kept for the password");
+            compare(input().echoMode, TextInput.Password, "UI-5: the password is masked again");
+            compare(input().opacity, 0, "UI-5: ... and not drawn");
+            type("secret");
+            field.askingName = true;
+            compare(field.text, "", "UI-5: a password typed is never shown as a username");
         }
     }
 
@@ -312,4 +425,4 @@ fail=$(grep -c '^FAIL!  :' <<<"$out")
 # initTestCase and cleanupTestCase are counted by Qt too; a test that never
 # ran (a QML error) leaves no PASS line and a non-zero exit.
 echo "greeter_keys: $pass passed, $fail failed (qmltestrunner exit $rc)"
-((rc == 0 && fail == 0 && pass >= 16))
+((rc == 0 && fail == 0 && pass >= 24))

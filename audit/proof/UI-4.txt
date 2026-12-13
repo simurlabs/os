@@ -1,0 +1,28 @@
+Audit UI-4: what the user `greeter` writes was used later as trusted: its caches persisted across boots until a GPU change; bin/session read its software verdict with cat (a FIFO hung every login, a link was followed); the shell decoded /run/simurvan/cover/*.ppm, whatever it held, and could read a file swapped after any check.
+Root cause: ADR 0076/0079 kept the greeter's files for speed with no check at the trust boundary ADR 0055 drew; session's `kept=$(cat -- "$LIB/software")` and the shell's direct read of the greeter's directory.
+Fix (ADR 0133): (1) 90-simurvan-greeter-cache.hook (any package transaction, PostTransaction) runs rm -rf --one-file-system /var/lib/simurvan/greeter/cache as root. (2) session's greeter_line: only a regular file (not a link) of <= 4 KiB, read with timeout 1, first line must equal client-env --gpu. (3) session copies cover-*/strip-*.ppm (cp -R --no-dereference, timeout 2) into $XDG_RUNTIME_DIR/simurvan-cover (0700, new each login; private mktemp dir without one), keeps a copy only if it is a regular file with a P6 header, 1..16384 x 1..16384, maxval 255, size == header + 3*w*h, <= 128 MiB; exports SIMURVAN_COVER_DIR.
+Decision taken: the cover's decode stays synchronous (see ADR 0133 decision 4 and the report): asynchronous decode would make ADR 0079's first frame the drawn cover.
+
+=== BEFORE (base 85bff07 session, no hook): bash tests/greeter_trust_test.sh, exit 1
+FAIL a FIFO in its place never hangs the login
+grep: /tmp/tmp.BFFYbZBZ0s/hyprland-env: No such file or directory
+FAIL a link in its place is not followed
+FAIL the shell reads the pictures from the person's runtime directory
+FAIL ... a directory only they can read
+FAIL a whole picture is copied, byte for byte
+FAIL ... and its strip
+FAIL nothing else: no short, long, oversized, gray, 16-bit, PNG, part-, link or FIFO ()
+FAIL without a runtime directory: a private one, never the greeter's ()
+sed: can't read /workspace/work/os-pr2/system/usr/share/libalpm/hooks/90-simurvan-greeter-cache.hook: No such file or directory
+grep: /workspace/work/os-pr2/system/usr/share/libalpm/hooks/90-simurvan-greeter-cache.hook: No such file or directory
+FAIL the hook runs after every package transaction
+FAIL it empties the greeter's caches
+FAIL ... the cache is gone
+FAIL a link in the cache's place: the link goes, not what it names
+6 passed, 12 failed
+
+=== AFTER: bash tests/greeter_trust_test.sh, exit 0
+18 passed, 0 failed
+
+=== AFTER: bash tests/client_env_test.sh (the session's other checks unchanged)
+71 passed, 0 failed

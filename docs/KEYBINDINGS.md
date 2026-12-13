@@ -71,7 +71,7 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 
 | Chord | Action id | Does |
 |---|---|---|
-| `MOD+CTRL+L` | `session.lock` | lock |
+| `MOD+CTRL+L` | `session.lock` | lock (hyprlock at once, `bin/lock`; ADR 0132) |
 | `MOD+CTRL+Escape` | `session.power` | power menu |
 | `MOD+CTRL+D` | `display.settings` | displays |
 
@@ -79,7 +79,10 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 
 Before anyone is logged in no app runs, so these keys are the login
 screen's own and are not action ids (ADR 0072). The person is already
-chosen; only the password is typed.
+chosen; only the password is typed. The people listed are the regular
+accounts with a login shell in systemd's user database (`/etc/passwd`,
+systemd-homed, LDAP or SSSD through NSS); when no one is listed, the field
+first asks for a username.
 
 | Key | Does |
 |---|---|
@@ -87,4 +90,5 @@ chosen; only the password is typed.
 | `Tab` | show the password, and hide it again |
 | `Esc` | empty the field |
 | `Up` / `Down` | another person, on a machine with more than one (their name shows for a moment) |
+| `Ctrl+U` | type a username (someone not listed); again, back to the list |
 | `Ctrl+Alt+F2` | a text login |

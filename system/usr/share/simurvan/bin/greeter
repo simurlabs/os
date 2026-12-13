@@ -60,7 +60,9 @@ export SIMURVAN_GREETER_STATE=$run
 # them. Emptied when the GPU changed or the last start drew nothing (a
 # cache is never what stands between the person and a login screen);
 # Mesa's is capped at 64 MiB. Where $LIB cannot be written, the runtime
-# directory as before.
+# directory as before. Root empties them after every package transaction
+# (90-simurvan-greeter-cache.hook, audit UI-4): they never outlive the Qt,
+# Mesa and Simurvan that made them.
 export HOME=$run/home
 export XDG_CACHE_HOME=$LIB/cache
 if ! mkdir -p -- "$XDG_CACHE_HOME" 2>/dev/null || [[ ! -w $XDG_CACHE_HOME ]]; then
@@ -231,6 +233,16 @@ if [[ -n ${SIMURVAN_LEAVE_FRAME:-} ]]; then
     export SIMURVAN_ADOPT_FRAME=simurvan-greeter
 else
     unset SIMURVAN_ADOPT_FRAME
+fi
+# ADR 0135 (audit UI-6): no one is logged in yet, so the login screen's
+# motion follows the machine's appearance.reduced_motion, in the
+# root-owned /etc/simurvan/system.toml (none is made): true stops it
+# (SIMURVAN_REDUCED_MOTION=1, read by the screen's Theme). A file that is
+# not valid, or no answer within 2 s, leaves the motion on.
+MACHINE_CONFIG=${SIMURVAN_MACHINE_CONFIG:-/etc/simurvan/system.toml}
+if [[ ${SIMURVAN_REDUCED_MOTION:-} != 1 && -f $MACHINE_CONFIG ]] && command -v simurvan >/dev/null &&
+    [[ $(timeout 2 simurvan config get --file "$MACHINE_CONFIG" appearance.reduced_motion 2>/dev/null) == true ]]; then
+    export SIMURVAN_REDUCED_MOTION=1
 fi
 # Read by client-env, which the greeter's Hyprland puts in front of qs:
 # only the greeter draws in software, never Hyprland itself.

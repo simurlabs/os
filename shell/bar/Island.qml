@@ -47,6 +47,7 @@ PanelWindow {
             Pill {
                 fill: Theme.accentSoft
                 visible: true
+                label: "Project: " + (Projects.current ? Projects.current.name : "none") + ". Switch project"
                 onClicked: Ui.toggleSwitcher()
                 Icon {
                     anchors.verticalCenter: parent.verticalCenter
@@ -65,6 +66,7 @@ PanelWindow {
             // Branch and changed files
             Pill {
                 visible: Projects.branch !== ""
+                label: "Branch " + Projects.branch + (Projects.changes > 0 ? ", " + Projects.changes + " changed files" : "")
                 Icon { anchors.verticalCenter: parent.verticalCenter; name: "git-branch"; color: Theme.subtext }
                 Label { anchors.verticalCenter: parent.verticalCenter; text: Projects.branch; font.pixelSize: 15; width: Math.min(implicitWidth, 160) }
                 Rectangle {
@@ -104,6 +106,10 @@ PanelWindow {
                             height: 7
                             radius: 4
                             color: active ? Theme.accent : (ws && ws.toplevels.values.length > 0 ? Theme.muted : Theme.border)
+                            // For a screen reader (audit UI-6): a dot says nothing there.
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Workspace " + modelData + (active ? ", current" : "")
+                            Accessible.onPressAction: Hypr.focusWorkspace(modelData)
                             Behavior on width { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
                             MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: Hypr.focusWorkspace(parent.modelData) }
                         }
@@ -114,6 +120,7 @@ PanelWindow {
             // Focus timer
             Pill {
                 visible: Focus.running
+                label: "Focus timer, " + Focus.label
                 onClicked: Focus.toggle()
                 Item {
                     anchors.verticalCenter: parent.verticalCenter
@@ -153,6 +160,7 @@ PanelWindow {
                 ink: alert ? Theme.danger : (open ? Theme.accent : Theme.subtext)
                 spacing: 16
                 horizontalPadding: 18
+                label: "Quick settings" + (alert ? ", battery low" : "")
                 onClicked: Ui.toggle("quick")
 
                 Icon {

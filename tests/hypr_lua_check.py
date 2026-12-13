@@ -182,6 +182,8 @@ for _, file in ipairs(FILES) do
     local ok, e2 = pcall(chunk)
     if not ok then err(file .. ": " .. tostring(e2)) end
   end
+  -- ADR 0135: whether Hyprland animates, as each file leaves it.
+  io.write("ANIMATIONS " .. file:match("[^/]+$") .. " " .. tostring(values["animations.enabled"]) .. "\n")
 end
 local monitor = { name = "eDP-1", width = 1920, height = 1080, physical_width = 309, physical_height = 174, scale = 1.25 }
 for _, s in ipairs(starts) do
@@ -361,6 +363,23 @@ def main():
             return 1
         print("ok: layers load system, machine, user in order; later wins; missing silent; broken printed")
 
+        # ADR 0135 (audit UI-6): the desktop animates windows unless
+        # appearance.reduced_motion (bin/session: SIMURVAN_REDUCED_MOTION=1);
+        # the login screen's compositor never does.
+        rc, out = run(home)
+        if rc != 0:
+            return rc
+        if "ANIMATIONS simurvan.lua true" not in out or "ANIMATIONS hyprland.lua false" not in out:
+            print(f"error: animations: {[l for l in out if l.startswith('ANIMATIONS')]}", file=sys.stderr)
+            return 1
+        rc, out = run(home, {"SIMURVAN_REDUCED_MOTION": "1"})
+        if rc != 0:
+            return rc
+        if "ANIMATIONS simurvan.lua false" not in out:
+            print(f"error: with reduced motion the desktop still animates: {[l for l in out if l.startswith('ANIMATIONS')]}", file=sys.stderr)
+            return 1
+        print("ok: no window animations with reduced motion")
+
         # 3. ADR 0074 (amended 2026-12-09, ISO E2E dual-boot run
         # 48300568058: a cursor on the night before the cover): in a session
         # greetd started, no cursor until the shell's cover has gone; shown
@@ -414,26 +433,30 @@ def main():
         # (or after its limit), once; at once outside such a session.
         shell = "/usr/share/simurvan/bin/client-env qs -p /usr/share/simurvan/shell"
         watch = "/usr/share/simurvan/bin/shell-watch"
+        # ADR 0132 (audit UI-3): hypridle, the user service, before the
+        # shell and never behind the cover.
+        idle = ("systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE; "
+                "systemctl --user reset-failed simurvan-hypridle.service; "
+                "systemctl --user restart simurvan-hypridle.service")
         helpers = ["/usr/share/simurvan/bin/client-env mako", "hyprsunset",
-                   "hypridle -c /usr/share/simurvan/hypr/hypridle.conf",
                    "systemctl --user start hyprpolkitagent", "/usr/share/simurvan/bin/hardware-notice"]
 
         def execs(out):  # the desktop's own starts (other files exec other things)
-            mine = set([shell, watch] + helpers)
+            mine = set([idle, shell, watch] + helpers)
             return [l.split(" ", 2)[1:] for l in out if l.startswith("EXEC ") and l.split(" ", 2)[2] in mine]
 
         os.remove(os.path.join(runtime, "simurvan-handoff-done"))
         rc, out = run(home, dict(handoff, HANDOFF_PROBE="cover"))
         if rc != 0:
             return rc
-        want = [["start", shell], ["start", watch]] + [["cover-closed", h] for h in helpers]
+        want = [["start", idle], ["start", shell], ["start", watch]] + [["cover-closed", h] for h in helpers]
         if execs(out) != want:
             print(f"error: behind the cover, the shell first and the helpers when it closes, once: {execs(out)}, want {want}", file=sys.stderr)
             return 1
         rc, out = run(home, dict(handoff, HANDOFF_PROBE="timer"))
         if rc != 0:
             return rc
-        if execs(out) != [["start", shell], ["start", watch]] + [["timer", h] for h in helpers]:
+        if execs(out) != [["start", idle], ["start", shell], ["start", watch]] + [["timer", h] for h in helpers]:
             print(f"error: when no cover comes, the helpers after its limit: {execs(out)}", file=sys.stderr)
             return 1
         for name, env in (("outside a session greetd started", {}), ("once the handoff is done", None)):
@@ -444,10 +467,13 @@ def main():
             rc, out = run(home, env)
             if rc != 0:
                 return rc
-            if execs(out) != [["start", shell], ["start", watch]] + [["start", h] for h in helpers]:
+            if execs(out) != [["start", idle], ["start", shell], ["start", watch]] + [["start", h] for h in helpers]:
                 print(f"error: {name} everything starts with the desktop: {execs(out)}", file=sys.stderr)
                 return 1
-        print("ok: the shell first; the helpers when the cover closes or after its limit, once; at once otherwise")
+        if not any(l == "EXEC start systemctl --user stop simurvan-hypridle.service" for l in out):
+            print("error: hypridle's unit is not stopped at hyprland.shutdown", file=sys.stderr)
+            return 1
+        print("ok: hypridle's unit, then the shell; the helpers when the cover closes or after its limit, once; at once otherwise")
 
         # 5. ADR 0078: Alt+Shift switches layouts only where there are two
         # or more. The machine layer above is a keyboard.lua written before
@@ -485,6 +511,16 @@ def main():
             f.write(old_kb)
         print("ok: Alt+Shift only with two layouts or more; an older two-layout keyboard.lua keeps it; no file is us alone")
 
+        # 6. Audit UI-2 / RC-21: a screen the user gave a rule of their own
+        # keeps it. `monitors apply` (start, hot-plug, reload) is told to
+        # leave it alone, and the screens it does scale keep the mode and
+        # place they have now: only the scale changes.
+        if simurvan:
+            rc = monitors_user_rule_wins(tmp, home, run, simurvan)
+            if rc != 0:
+                return rc
+            print("ok: a screen with the user's own rule is left alone; the others keep their mode and place")
+
         # The user's entry file must require the system part and stay
         # tolerant of a missing user.lua.
         with open(USER_SKEL, encoding="utf-8") as f:
@@ -499,6 +535,98 @@ def main():
             if r.returncode != 0:
                 return r.returncode
     return 0
+
+
+# What `hyprctl -j monitors` says in the monitors test: the user's laptop
+# panel at a mode and place they chose, and a 27" 4K monitor right of it
+# at 60 Hz (not its preferred 144 Hz) and scale 1.
+HYPRCTL_MONITORS = [
+    {"id": 0, "name": "eDP-1", "description": "BOE 0x0BCA", "width": 2560, "height": 1600,
+     "refreshRate": 165.0, "x": 0, "y": 0, "physicalWidth": 302, "physicalHeight": 189,
+     "scale": 1.25, "disabled": False},
+    {"id": 1, "name": "DP-1", "description": "Dell Inc. DELL U2723QE 1234", "width": 3840, "height": 2160,
+     "refreshRate": 59.997, "x": 2048, "y": 0, "physicalWidth": 600, "physicalHeight": 340,
+     "scale": 1.0, "disabled": False},
+]
+
+FAKE_HYPRCTL = """#!/bin/sh
+# Stands in for hyprctl: answers -j monitors, logs every eval.
+case "$1 $2" in
+  "-j monitors") cat "$HYPRCTL_JSON" ;;
+  eval\\ *) printf '%s\\n' "$2" >>"$HYPRCTL_LOG"; echo ok ;;
+  *) echo "fake hyprctl: $*" >&2; exit 2 ;;
+esac
+"""
+
+
+def monitors_user_rule_wins(tmp, home, run, simurvan):
+    """The desktop's `monitors apply` commands, as the monitors section
+    runs them, against a stand-in hyprctl: with no rule of the user's every
+    screen may be scaled; with the user's own rule for eDP-1 that screen is
+    never touched; a screen that is scaled keeps its mode and position."""
+    bindir = os.path.join(tmp, "monitors-bin")
+    os.makedirs(bindir)
+    os.symlink(os.path.abspath(simurvan), os.path.join(bindir, "simurvan"))
+    with open(os.path.join(bindir, "hyprctl"), "w", encoding="utf-8") as f:
+        f.write(FAKE_HYPRCTL)
+    os.chmod(os.path.join(bindir, "hyprctl"), 0o755)
+    json_path = os.path.join(tmp, "monitors.json")
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(HYPRCTL_MONITORS, f)
+
+    def applies(out):
+        return sorted({l.split(" ", 2)[2] for l in out if l.startswith("EXEC ") and "monitors apply" in l})
+
+    def evals(cmd):
+        log = os.path.join(tmp, "hyprctl-eval.log")
+        if os.path.exists(log):
+            os.remove(log)
+        env = dict(os.environ, PATH=bindir + ":" + os.environ.get("PATH", ""),
+                   HYPRCTL_JSON=json_path, HYPRCTL_LOG=log)
+        r = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            return None, r.stderr.strip()
+        if not os.path.exists(log):
+            return [], ""
+        with open(log, encoding="utf-8") as f:
+            return f.read().splitlines(), ""
+
+    failed = False
+    rc, out = run(home)
+    if rc != 0:
+        return rc
+    if applies(out) != ["simurvan monitors apply"]:
+        print(f"error: with no rule of the user's, the desktop runs: {applies(out)}", file=sys.stderr)
+        failed = True
+    # Both screens differ from the scale their size asks for (eDP-1: 1.6,
+    # DP-1: 1.5): with no user rule both are scaled, each at its own mode
+    # and place.
+    want = [
+        'hl.monitor({ output = "DP-1", mode = "3840x2160@59.997", position = "2048x0", scale = 1.5 })',
+        'hl.monitor({ output = "eDP-1", mode = "2560x1600@165", position = "0x0", scale = 1.6 })',
+    ]
+    got, why = evals("simurvan monitors apply")
+    if got is None or sorted(got) != want:
+        print(f"error: monitors apply must keep each screen's mode and place: {got or why}, want {want}", file=sys.stderr)
+        failed = True
+
+    home3 = os.path.join(tmp, "home-monitors")
+    u = os.path.join(home3, ".config/simurvan")
+    os.makedirs(u)
+    with open(os.path.join(u, "monitors.lua"), "w", encoding="utf-8") as f:
+        f.write('hl.monitor({ output = "eDP-1", mode = "2560x1600@165", position = "0x0", scale = 1.25 })\n')
+    rc, out = run(home3)
+    if rc != 0:
+        return rc
+    cmds = applies(out)
+    if cmds != ["simurvan monitors apply --skip 'eDP-1'"]:
+        print(f"error: the user's own rule for eDP-1 is not passed on: {cmds}", file=sys.stderr)
+        failed = True
+    got, why = evals(cmds[0]) if len(cmds) == 1 else (None, f"{len(cmds)} commands")
+    if got is None or got != want[:1]:
+        print(f"error: with the user's own eDP-1 rule, monitors apply sent {got or why}, want {want[:1]}", file=sys.stderr)
+        failed = True
+    return 1 if failed else 0
 
 
 def make_machine_layer(tmp, root, simurvan):

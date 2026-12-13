@@ -761,8 +761,19 @@ pub fn display_retry() -> ExitCode {
 #[serde(rename_all = "camelCase")]
 pub struct HyprMonitor {
     pub name: String,
+    /// Make, model and serial, as a `desc:` rule matches them.
+    #[serde(default)]
+    pub description: String,
     pub width: u32,
     pub height: u32,
+    /// The mode's refresh rate in Hz; 0 when hyprctl gives none.
+    #[serde(default)]
+    pub refresh_rate: f64,
+    /// Where the screen is in the layout, in logical pixels.
+    #[serde(default)]
+    pub x: i32,
+    #[serde(default)]
+    pub y: i32,
     #[serde(default)]
     pub physical_width: u32,
     #[serde(default)]
@@ -772,13 +783,36 @@ pub struct HyprMonitor {
     pub disabled: bool,
 }
 
-/// The screens whose scale should change: (output, step). A screen that
-/// reports no size gets its size from the EDID under `sys`, else is left
-/// alone; one already at its scale is left alone.
-pub fn plan(monitors: &[HyprMonitor], sys: &Path) -> Vec<(String, u32)> {
+/// Whether one of the user's own `hl.monitor` outputs (as the monitors
+/// section passes them with `--skip`) names this screen: its connector
+/// (`eDP-1`), `desc:` and the start of its description (Hyprland matches a
+/// description from its start), or `""`, Hyprland's rule for every screen.
+/// Such a screen is the user's: `monitors apply` never changes it (audit
+/// UI-2).
+pub fn ruled_by_user(m: &HyprMonitor, user: &[String]) -> bool {
+    user.iter().any(|o| {
+        o.is_empty()
+            || *o == m.name
+            || o.strip_prefix("desc:")
+                .is_some_and(|d| !d.is_empty() && m.description.starts_with(d))
+    })
+}
+
+/// The screens whose scale should change: (screen, step). A screen the
+/// user has a rule for (`user`, see [`ruled_by_user`]) is left alone; one
+/// that reports no size gets its size from the EDID under `sys`, else is
+/// left alone; one already at its scale is left alone.
+pub fn plan<'a>(
+    monitors: &'a [HyprMonitor],
+    sys: &Path,
+    user: &[String],
+) -> Vec<(&'a HyprMonitor, u32)> {
     let known = screens(sys);
     let mut out = Vec::new();
-    for m in monitors.iter().filter(|m| !m.disabled) {
+    for m in monitors
+        .iter()
+        .filter(|m| !m.disabled && !ruled_by_user(m, user))
+    {
         let mm = if m.physical_width > 0 && m.physical_height > 0 {
             Some((m.physical_width, m.physical_height))
         } else {
@@ -788,22 +822,40 @@ pub fn plan(monitors: &[HyprMonitor], sys: &Path) -> Vec<(String, u32)> {
             continue;
         };
         if (f64::from(step) / 120.0 - m.scale).abs() > 0.01 {
-            out.push((m.name.clone(), step));
+            out.push((m, step));
         }
     }
     out
 }
 
-/// The `hyprctl eval` argument that sets one screen's scale.
-pub fn eval_rule(output: &str, step: u32) -> String {
+/// The `hyprctl eval` argument that sets one screen's scale. The mode and
+/// position are the ones the screen has now (audit RC-21): the scale was
+/// computed for this mode, and a mode or place chosen after the config was
+/// read (with hyprctl, or a display tool) stays as it is.
+pub fn eval_rule(m: &HyprMonitor, step: u32) -> String {
+    let mut mode = format!("{}x{}", m.width, m.height);
+    if m.refresh_rate > 0.0 {
+        let mut hz = format!("{:.3}", m.refresh_rate);
+        while hz.ends_with('0') {
+            hz.pop();
+        }
+        if hz.ends_with('.') {
+            hz.pop();
+        }
+        let _ = write!(mode, "@{hz}");
+    }
     format!(
-        "hl.monitor({{ output = \"{output}\", mode = \"preferred\", position = \"auto\", scale = {} }})",
+        "hl.monitor({{ output = \"{}\", mode = \"{mode}\", position = \"{}x{}\", scale = {} }})",
+        m.name,
+        m.x,
+        m.y,
         show(step)
     )
 }
 
-/// `simurvan monitors apply`: scale the running desktop's screens.
-pub fn apply(dry_run: bool) -> ExitCode {
+/// `simurvan monitors apply`: scale the running desktop's screens, except
+/// those named in `user` (the user's own rules; see [`ruled_by_user`]).
+pub fn apply(dry_run: bool, user: &[String]) -> ExitCode {
     let out = match Command::new("hyprctl").args(["-j", "monitors"]).output() {
         Ok(o) if o.status.success() => o.stdout,
         Ok(o) => {
@@ -826,10 +878,10 @@ pub fn apply(dry_run: bool) -> ExitCode {
         }
     };
     let mut code = ExitCode::SUCCESS;
-    for (output, step) in plan(&monitors, &PathBuf::from("/sys")) {
-        let rule = eval_rule(&output, step);
+    for (m, step) in plan(&monitors, &PathBuf::from("/sys"), user) {
+        let rule = eval_rule(m, step);
         // The plan is what a dry run gives.
-        let line = format!("{output}: scale {}\n", show(step));
+        let line = format!("{}: scale {}\n", m.name, show(step));
         if let Err(c) = crate::emit_or_say(dry_run, &line) {
             return c;
         }
@@ -1437,16 +1489,70 @@ mod tests {
           {"id":4,"name":"DP-2","width":3840,"height":2160,"physicalWidth":600,"physicalHeight":340,"scale":1.00,"disabled":true}
         ]"#;
         let m: Vec<HyprMonitor> = serde_json::from_str(json).unwrap();
-        let p = plan(&m, &t.path().join("sys"));
+        let p = plan(&m, &t.path().join("sys"), &[]);
         // DP-1 changes, eDP-1 is already right, Virtual-1 gets its size
         // from sysfs, HDMI-A-1 has none, DP-2 is off.
+        let names: Vec<_> = p.iter().map(|(m, s)| (m.name.as_str(), *s)).collect();
+        assert_eq!(names, vec![("DP-1", 180), ("Virtual-1", 180)]);
+        // hyprctl gave no refresh rate or place: the mode alone, at 0x0.
         assert_eq!(
-            p,
-            vec![("DP-1".to_owned(), 180), ("Virtual-1".to_owned(), 180)]
+            eval_rule(p[0].0, 180),
+            "hl.monitor({ output = \"DP-1\", mode = \"3840x2160\", position = \"0x0\", scale = 1.5 })"
         );
+    }
+
+    /// Two screens as `hyprctl -j monitors` lists them: a laptop panel at a
+    /// mode and place the user chose, and a 27" 4K monitor right of it at
+    /// 60 Hz, not its preferred rate. Both differ from the scale their
+    /// size asks for.
+    fn two_screens() -> Vec<HyprMonitor> {
+        serde_json::from_str(
+            r#"[
+          {"id":0,"name":"eDP-1","description":"BOE 0x0BCA","width":2560,"height":1600,"refreshRate":165.00000,"x":0,"y":0,"physicalWidth":302,"physicalHeight":189,"scale":1.25,"disabled":false},
+          {"id":1,"name":"DP-1","description":"Dell Inc. DELL U2723QE 1234","width":3840,"height":2160,"refreshRate":59.99700,"x":2048,"y":0,"physicalWidth":600,"physicalHeight":340,"scale":1.00,"disabled":false}
+        ]"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn apply_keeps_each_screens_current_mode_and_place() {
+        // Audit RC-21: the rule used to say mode = "preferred", position =
+        // "auto", undoing a chosen mode on every hot-plug and reload.
+        let t = tempfile::tempdir().unwrap();
+        let m = two_screens();
+        let p = plan(&m, &t.path().join("sys"), &[]);
+        let rules: Vec<_> = p.iter().map(|(m, s)| eval_rule(m, *s)).collect();
         assert_eq!(
-            eval_rule("DP-1", 180),
-            "hl.monitor({ output = \"DP-1\", mode = \"preferred\", position = \"auto\", scale = 1.5 })"
+            rules,
+            [
+                "hl.monitor({ output = \"eDP-1\", mode = \"2560x1600@165\", position = \"0x0\", scale = 1.6 })",
+                "hl.monitor({ output = \"DP-1\", mode = \"3840x2160@59.997\", position = \"2048x0\", scale = 1.5 })",
+            ]
         );
+    }
+
+    #[test]
+    fn a_screen_with_the_users_own_rule_is_never_scaled() {
+        // Audit UI-2: the user's line in ~/.config/simurvan/monitors.lua
+        // was replaced a moment after every login and every save.
+        let t = tempfile::tempdir().unwrap();
+        let sys = t.path().join("sys");
+        let m = two_screens();
+        let names = |user: &[&str]| -> Vec<String> {
+            let user: Vec<String> = user.iter().map(|s| (*s).to_owned()).collect();
+            plan(&m, &sys, &user)
+                .iter()
+                .map(|(m, _)| m.name.clone())
+                .collect()
+        };
+        assert_eq!(names(&[]), ["eDP-1", "DP-1"]);
+        assert_eq!(names(&["eDP-1"]), ["DP-1"]);
+        assert_eq!(names(&["desc:Dell Inc. DELL U2723QE"]), ["eDP-1"]);
+        assert_eq!(names(&["eDP-1", "DP-1"]), Vec::<String>::new());
+        // Hyprland's rule for every screen ("") is the user's for all.
+        assert_eq!(names(&[""]), Vec::<String>::new());
+        // Another screen's rule, or a bare "desc:", names neither.
+        assert_eq!(names(&["HDMI-A-1", "desc:", "desc:LG"]), ["eDP-1", "DP-1"]);
     }
 }
