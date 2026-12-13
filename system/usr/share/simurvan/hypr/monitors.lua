@@ -5,8 +5,9 @@
 -- same size on every screen. The machine layer (/etc/simurvan/monitors.lua,
 -- written by `simurvan machine detect` at install and at every boot) sets
 -- it for each screen connected then; a screen plugged in later is scaled
--- when it appears by `simurvan monitors apply`, at the mode and place it
--- has then. Hyprland's own guess is the fallback for a screen that reports
+-- when it appears by `simurvan monitors apply`, at the mode it has then; a
+-- screen that touched its edge moves to keep touching it (ADR 0150).
+-- Hyprland's own guess is the fallback for a screen that reports
 -- no size.
 --
 -- Your own monitor lines go in ~/.config/simurvan/monitors.lua and always

@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a screen stays beside one whose scale changed; audit RC-21 follow-up; ADR 0150)
+- `simurvan monitors apply` kept every screen's position while it changed a neighbour's scale. A monitor right of a 2560 px panel at 1.25 (2048 logical px) stayed at x = 2048 when the panel went to 1.6 (1600 px): a 448 px gap the pointer could not cross. Screens that touched an edge now move to keep touching it, along rows and columns; the user's own screens and screens set apart never move. `--dry-run` prints each screen's new place.
+- Tests: `machine::tests::a_neighbour_stays_beside_a_screen_whose_scale_changed`, `a_row_of_three_and_a_column_follow_along` (both fail without the fix), `tests/hypr_lua_check.py`.
 ### Fixed (a person's own dotfile link is read under sudo; audit RC-1 follow-up; ADR 0149)
 - Under `sudo`, a `~/.config/simurvan/system.toml` that is a link (stow, chezmoi) was refused and the update ran on the safe settings with a warning. A chain of the person's own links ending at the person's own regular file is now read, with every check of ADR 0096. A link of another account, or to a missing, foreign or non-regular file, is still refused with one answer that quotes nothing and does not reveal what is at its end.
 - Tests: `sys_cmds::tests::a_persons_own_dotfile_link_is_obeyed_under_sudo`, `a_link_to_another_accounts_file_is_not_followed`, `a_dangling_link_says_what_a_foreign_one_says`; all three fail with the link walk taken out.

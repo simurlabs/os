@@ -513,13 +513,13 @@ def main():
 
         # 6. Audit UI-2 / RC-21: a screen the user gave a rule of their own
         # keeps it. `monitors apply` (start, hot-plug, reload) is told to
-        # leave it alone, and the screens it does scale keep the mode and
-        # place they have now: only the scale changes.
+        # leave it alone, and the screens it does scale keep the mode they
+        # have now; a neighbour moves only to stay beside them.
         if simurvan:
             rc = monitors_user_rule_wins(tmp, home, run, simurvan)
             if rc != 0:
                 return rc
-            print("ok: a screen with the user's own rule is left alone; the others keep their mode and place")
+            print("ok: a screen with the user's own rule is left alone; the others keep their mode, and a neighbour stays beside a resized screen")
 
         # The user's entry file must require the system part and stay
         # tolerant of a missing user.lua.
@@ -563,7 +563,8 @@ def monitors_user_rule_wins(tmp, home, run, simurvan):
     """The desktop's `monitors apply` commands, as the monitors section
     runs them, against a stand-in hyprctl: with no rule of the user's every
     screen may be scaled; with the user's own rule for eDP-1 that screen is
-    never touched; a screen that is scaled keeps its mode and position."""
+    never touched; a screen that is scaled keeps its mode, and a screen
+    beside one whose size changed stays beside it (audit RC-21)."""
     bindir = os.path.join(tmp, "monitors-bin")
     os.makedirs(bindir)
     os.symlink(os.path.abspath(simurvan), os.path.join(bindir, "simurvan"))
@@ -599,11 +600,17 @@ def monitors_user_rule_wins(tmp, home, run, simurvan):
         print(f"error: with no rule of the user's, the desktop runs: {applies(out)}", file=sys.stderr)
         failed = True
     # Both screens differ from the scale their size asks for (eDP-1: 1.6,
-    # DP-1: 1.5): with no user rule both are scaled, each at its own mode
-    # and place.
+    # DP-1: 1.5): with no user rule both are scaled, each at its own mode.
+    # DP-1 touched eDP-1's right edge (2560 / 1.25 = 2048) and still does
+    # at eDP-1's new width (2560 / 1.6 = 1600): no gap (audit RC-21).
     want = [
-        'hl.monitor({ output = "DP-1", mode = "3840x2160@59.997", position = "2048x0", scale = 1.5 })',
+        'hl.monitor({ output = "DP-1", mode = "3840x2160@59.997", position = "1600x0", scale = 1.5 })',
         'hl.monitor({ output = "eDP-1", mode = "2560x1600@165", position = "0x0", scale = 1.6 })',
+    ]
+    # With the user's own eDP-1 rule, eDP-1 keeps its size, so DP-1 keeps
+    # its place.
+    want_user = [
+        'hl.monitor({ output = "DP-1", mode = "3840x2160@59.997", position = "2048x0", scale = 1.5 })',
     ]
     got, why = evals("simurvan monitors apply")
     if got is None or sorted(got) != want:
@@ -623,8 +630,8 @@ def monitors_user_rule_wins(tmp, home, run, simurvan):
         print(f"error: the user's own rule for eDP-1 is not passed on: {cmds}", file=sys.stderr)
         failed = True
     got, why = evals(cmds[0]) if len(cmds) == 1 else (None, f"{len(cmds)} commands")
-    if got is None or got != want[:1]:
-        print(f"error: with the user's own eDP-1 rule, monitors apply sent {got or why}, want {want[:1]}", file=sys.stderr)
+    if got is None or got != want_user:
+        print(f"error: with the user's own eDP-1 rule, monitors apply sent {got or why}, want {want_user}", file=sys.stderr)
         failed = True
     return 1 if failed else 0
 
