@@ -1,0 +1,52 @@
+Audit SH-21 (boot part): the ISO's Limine loaded EFI/BOOT/limine.conf and the kernel and initramfs it names with no hash on any path and no config hash enrolled, so a stick whose config, kernel or initramfs was changed after the build started the changed one.
+Fix: iso/limine-iso.sh writes every path:, module_path: and the wallpaper with the file's BLAKE2b and enrolls the config's BLAKE2b into BOOTX64.EFI and BOOTIA32.EFI with the pinned package's limine enroll-config; iso/build.sh reads both back from the ISO; the ISO E2E re-enrolls after it edits the ESP's config (ADR 0147). Also: limine-iso.sh's readback of the ESP's kernel and initramfs never ran (it read the entries after loader/ was removed).
+
+=== BEFORE: bash tests/iso_limine_test.sh (the new test, iso/limine-hash.sh and tests/e2e/iso-esp.sh copied into a worktree of main 2493118; limine-iso.sh called with its four arguments)
+FAIL BOOTx64.EFI holds limine.conf's BLAKE2b
+FAIL ESP image: BOOTx64.EFI holds limine.conf's BLAKE2b
+FAIL BOOTIA32.EFI holds limine.conf's BLAKE2b
+FAIL ESP image: BOOTIA32.EFI holds limine.conf's BLAKE2b
+FAIL every path, module_path and the wallpaper are pinned, each by its file's BLAKE2b
+FAIL …five of them (two kernels, two initramfs, the wallpaper)
+FAIL …and no path line goes without a #hash
+FAIL the wallpaper's hash is the committed wallpaper's
+FAIL the menu's editor stays on with the hash enrolled (nomodeset at the menu)
+FAIL …put back, it matches again
+FAIL the main entry: kernel, initramfs, archiso's parameters, quiet splash
+FAIL …the edited config still pins every file
+FAIL …the tree's binary keeps the build's hash (the manifest's copy)
+FAIL no limine program (was accepted)
+FAIL …and the tree's loader is left alone
+FAIL a Limine binary without the config-hash marker (was accepted)
+FAIL …and the tree's loader is left alone
+FAIL a Limine binary with a hash enrolled already (was accepted)
+FAIL enroll-config failing (was accepted)
+FAIL …and the tree's loader is left alone
+FAIL an enroll-config that enrolls nothing (and changes more) (was accepted)
+FAIL an enroll-config that changes more than the hash (was accepted)
+FAIL an ESP image whose kernel is not the tree's (its hash is the tree's) (was accepted)
+FAIL an ESP image whose initramfs is not the tree's (was accepted)
+iso_limine_test: 51 passed, 24 failed
+
+=== AFTER: bash tests/iso_limine_test.sh (stand-in binaries)
+iso_limine_test: 75 passed, 0 failed
+
+=== AFTER: LIMINE_TEST_SHARE=<limine-12.11.1-1 usr/share/limine> LIMINE_TEST_PROGRAM=<limine 12.11.1 host tool, built from its release tarball> bash tests/iso_limine_test.sh
+iso_limine_test: 77 passed, 0 failed
+
+=== AFTER: bash tests/limine/hash-probe.sh (pinned limine 12.11.1-1 and linux of the snapshot day on OVMF, QEMU TCG; LIMINE_TEST_PROGRAM as above)
+PASS esp_enroll writes what the package's limine enroll-config writes
+PASS intact: the pinned kernel and initramfs boot with the config enrolled
+PASS config: an edited config with the old enrollment starts no kernel
+PASS config-ok: the same config enrolled again boots
+PASS config-ok: …with the edited command line
+PASS kernel: a changed kernel under its old hash is not started
+PASS kernel: …and Limine says its hash does not match (serial)
+PASS kernel-ok: the same kernel with its hash made again boots
+PASS initramfs: a changed initramfs under its old hash is not started
+PASS initramfs: …and Limine says its hash does not match (serial)
+PASS initrd-ok: the same initramfs with its hash made again boots
+PASS unpinned: without Secure Boot an enrolled config may load an unhashed file (why the ISO pins each)
+12 passed, 0 failed
+Screen of the 'config' boot (QMP screendump): PANIC: !!! CHECKSUM MISMATCH FOR CONFIG FILE !!! / Stacktrace: <panic> <init_config> <init_config_disk> <_menu> / End of trace. System halted.
+Serial of the 'kernel' boot: linux: Loading kernel `boot():/vmlinuz-linux`...PANIC: Blake2b hash for URI `boot():/vmlinuz-linux` does not match!

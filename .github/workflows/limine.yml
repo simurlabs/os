@@ -2,6 +2,8 @@ name: Limine
 
 # ADR 0021: what the Limine boot design rests on, on real UEFI firmware
 # (QEMU + OVMF through Limine's own EFI binary; never QEMU -kernel).
+# ADR 0147: the ISO's hash chain (pinned paths, an enrolled config) on the
+# same firmware (hash-probe).
 on:
   workflow_dispatch:
     inputs:
@@ -13,6 +15,9 @@ on:
       - tests/limine/**
       - packaging/snapshot.conf
       - crates/simurvan-system/src/limine*
+      - iso/limine-iso.sh
+      - iso/limine-hash.sh
+      - tests/e2e/iso-esp.sh
       - .github/workflows/limine.yml
 
 permissions:
@@ -62,4 +67,33 @@ jobs:
             /tmp/probe/run-*/boot-*-vars.fd
             /tmp/probe/run-*/qemu-*.log
             /tmp/probe/run-*/*.ppm
+          retention-days: 14
+
+  hash-probe:
+    name: Limine's hash chain on OVMF (enrolled config, pinned kernel and initramfs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20  # eight boots, under a minute each with KVM
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Host tools
+        run: |
+          bash tests/ci/apt-install.sh \
+            qemu-system-x86 ovmf libarchive-tools zstd cpio dosfstools mtools gdisk file
+      - name: Let QEMU use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Hash probe
+        run: bash tests/limine/hash-probe.sh /tmp/hash-probe
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: limine-hash-probe-logs
+          path: |
+            /tmp/hash-probe/*.txt
+            /tmp/hash-probe/*.conf
+            /tmp/hash-probe/*.ppm
           retention-days: 14

@@ -21,11 +21,37 @@ if [[ $li == [Ll]imine* && -n $sel ]]; then
 else
     say "FAIL the live ISO's loader: LoaderInfo='$li' LoaderEntrySelected='$sel'"
 fi
+# The binary is the pinned one with the config's BLAKE2b enrolled (ADR
+# 0147): with the hash reset by the live system's own limine program it is
+# the package's, and the hash it holds is that of the medium's limine.conf.
 esp_bin=$(find /run/archiso/bootmnt/EFI/BOOT -maxdepth 1 -iname 'BOOTX64.EFI' -print -quit)
-if [[ -n $esp_bin && -f /usr/share/limine/BOOTX64.EFI ]] && cmp -s "$esp_bin" /usr/share/limine/BOOTX64.EFI; then
-    say "PASS the ISO's EFI/BOOT/BOOTX64.EFI is the live system's limine ($(pacman -Q limine))"
+mark='++CONFIG_B2SUM_SIGNATURE++'
+held='' conf_b2=''
+if [[ -n $esp_bin ]]; then
+    at=$(LC_ALL=C grep -obUaF -- "$mark" "$esp_bin" | cut -d: -f1) || true
+    [[ $at =~ ^[0-9]+$ ]] && held=$(dd if="$esp_bin" bs=1 skip=$((at + ${#mark})) count=128 status=none)
+    conf_b2=$(b2sum /run/archiso/bootmnt/EFI/BOOT/limine.conf | cut -d' ' -f1) || true
+    cp -- "$esp_bin" /tmp/bootx64.reset && limine enroll-config --quiet --reset /tmp/bootx64.reset || true
+fi
+if [[ -n $esp_bin && -f /usr/share/limine/BOOTX64.EFI ]] && cmp -s /tmp/bootx64.reset /usr/share/limine/BOOTX64.EFI &&
+    [[ -n $held && $held == "$conf_b2" ]]; then
+    say "PASS the ISO's EFI/BOOT/BOOTX64.EFI is the live system's limine ($(pacman -Q limine)) with the medium's limine.conf enrolled"
 else
-    say "FAIL the ISO's EFI binary is not the live system's limine: $(pacman -Q limine 2>&1)"
+    say "FAIL the ISO's EFI binary is not the live system's limine with the medium's config enrolled: $(pacman -Q limine 2>&1), enrolled ${held:0:16}, limine.conf ${conf_b2:0:16}"
+fi
+rm -f /tmp/bootx64.reset
+# Every file the ISO's Limine loads names its BLAKE2b, and it is that
+# file's on the medium (ADR 0147).
+unpinned=$(sed -n 's/^[[:space:]]*\(path\|module_path\|wallpaper\):[[:space:]]*//p' /run/archiso/bootmnt/EFI/BOOT/limine.conf |
+    while read -r res; do
+        f=${res#boot():/} want=${f##*#} f=${f%#*}
+        [[ $res == *'#'* && $(b2sum "/run/archiso/bootmnt/$f" 2>/dev/null | cut -d' ' -f1) == "$want" ]] || printf '%s ' "$res"
+    done)
+pinned_n=$(grep -cE '^[[:space:]]*(path|module_path|wallpaper):' /run/archiso/bootmnt/EFI/BOOT/limine.conf) || true
+if [[ -z $unpinned && ${pinned_n:-0} -ge 5 ]]; then
+    say "PASS every file the ISO's Limine loads is pinned by its BLAKE2b ($pinned_n paths)"
+else
+    say "FAIL files the ISO's Limine loads without their BLAKE2b, or with another: ${unpinned:-none} ($pinned_n paths)"
 fi
 # The ISO starts as Simurvan (ADR 0026): its own entry, quiet with the boot
 # screen, the theme in the live initramfs, and the live system's names.
