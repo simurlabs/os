@@ -55,7 +55,9 @@ source line.
    Nothing is merged across people any more.
 2. **A file read for someone else is opened safely**
    (`simurvan_config::load_owned`): its last component with `O_NOFOLLOW`
-   (a link is refused, never followed) and `O_NONBLOCK` (a FIFO never
+   (a link is refused, never followed; amended by
+   [0149](0149-a-persons-own-dotfile-link-is-read-under-sudo.md): a
+   chain of the owner's own links to the owner's regular file is read) and `O_NONBLOCK` (a FIFO never
    blocks the open), then it must be a regular file, owned by the account
    it is read for (the sudo person's uid from `/etc/passwd`; root, uid 0,
    for the machine's file), and at most 256 KiB (`MAX_BYTES`), checked

@@ -76,11 +76,15 @@ pub const MAX_BYTES: u64 = 256 * 1024;
 /// The last component is opened without following a link (`O_NOFOLLOW`)
 /// and without waiting (`O_NONBLOCK`, so a FIFO never hangs the reader);
 /// the file must be a regular file owned by `uid` and at most
-/// [`MAX_BYTES`]. Whatever is wrong is a [`Refused`] that
-/// never quotes the file: no toml source line, no value.
+/// [`MAX_BYTES`]. A link is followed only when every link on the way is
+/// `uid`'s and it ends at a regular file of `uid` (ADR 0149): a dotfile
+/// manager's link works, one to anyone else's file does not. Whatever is
+/// wrong is a [`Refused`] that never quotes the file: no toml source
+/// line, no value.
 ///
 /// # Errors
-/// [`Refused`] for a link, a file that is not regular, owned
+/// [`Refused`] for a link of another account or to anything but a regular
+/// file of `uid`, a file that is not regular, owned
 /// by another account, too large, not UTF-8, not valid toml or not a valid
 /// system.toml, or that cannot be opened or read.
 pub fn load_owned(path: &Path, uid: u32) -> Result<Option<Loaded>, Refused> {
@@ -90,21 +94,36 @@ pub fn load_owned(path: &Path, uid: u32) -> Result<Option<Loaded>, Refused> {
         path: path.to_path_buf(),
         why,
     };
-    let file = match std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(path)
-    {
-        Ok(f) => f,
+    let open = |p: &Path| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(p)
+    };
+    // A link `uid` made (stow, chezmoi; ADR 0149) is followed to a regular
+    // file `uid` owns. Whatever else is at its end gets one answer, so a
+    // link cannot ask root whether a path it cannot read exists.
+    let not_own = || {
+        refused(format!(
+            "it is a symbolic link to no regular file of uid {uid}"
+        ))
+    };
+    let (file, via_link) = match open(path) {
+        Ok(f) => (f, false),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
-            return Err(refused("it is a symbolic link".into()));
+            let target = own_link_target(path, uid)
+                .ok_or_else(|| refused(format!("it is a symbolic link not made by uid {uid}")))?;
+            (open(&target).map_err(|_| not_own())?, true)
         }
         Err(e) => return Err(refused(format!("it cannot be opened ({e})"))),
     };
     let meta = file
         .metadata()
         .map_err(|e| refused(format!("it cannot be examined ({e})")))?;
+    if via_link && !(meta.file_type().is_file() && meta.uid() == uid) {
+        return Err(not_own());
+    }
     if !meta.file_type().is_file() {
         return Err(refused("it is not a regular file".into()));
     }
@@ -147,6 +166,35 @@ pub fn load_owned(path: &Path, uid: u32) -> Result<Option<Loaded>, Refused> {
         config,
         warnings: diagnostics,
     }))
+}
+
+/// Where the link at `path` finally points, when every link on the way
+/// belongs to `uid` (ADR 0149); `None` at the first link of another
+/// account, or after 40 links (the kernel's MAXSYMLINKS). The path it
+/// returns is opened with `O_NOFOLLOW` and owner-checked by the caller, so
+/// a link swapped after this read still reaches only `uid`'s own file.
+fn own_link_target(path: &Path, uid: u32) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt as _;
+    let mut p = path.to_path_buf();
+    for _ in 0..40 {
+        // A dangling end is returned too: its open fails like any end
+        // that is not `uid`'s own file.
+        let Ok(m) = std::fs::symlink_metadata(&p) else {
+            return Some(p);
+        };
+        if !m.file_type().is_symlink() {
+            return Some(p);
+        }
+        if m.uid() != uid {
+            return None;
+        }
+        let target = std::fs::read_link(&p).ok()?;
+        p = match p.parent() {
+            Some(dir) if target.is_relative() => dir.join(target),
+            _ => target,
+        };
+    }
+    None
 }
 
 /// The uid of `user` from an `/etc/passwd`-format text.
@@ -308,7 +356,29 @@ mod tests {
         assert!(why(&good, me + 1).contains("belongs to uid"));
         let link = t.path().join("link.toml");
         std::os::unix::fs::symlink(&good, &link).expect("link");
-        assert_eq!(why(&link, me), "it is a symbolic link");
+        // Its owner's link to its owner's file is followed (ADR 0149); read
+        // for another account, the link is not that account's.
+        assert!(load_owned(&link, me).expect("own link").is_some());
+        assert_eq!(
+            why(&link, me + 1),
+            format!("it is a symbolic link not made by uid {}", me + 1)
+        );
+        let foreign = t.path().join("passwd.toml");
+        std::os::unix::fs::symlink("/etc/passwd", &foreign).expect("link");
+        if me != 0 {
+            assert_eq!(
+                why(&foreign, me),
+                format!("it is a symbolic link to no regular file of uid {me}")
+            );
+        }
+        let dangling = t.path().join("dangling.toml");
+        std::os::unix::fs::symlink(t.path().join("none"), &dangling).expect("link");
+        assert_eq!(
+            why(&dangling, me),
+            format!("it is a symbolic link to no regular file of uid {me}")
+        );
+        let to_fifo = t.path().join("to-fifo.toml");
+        std::os::unix::fs::symlink(t.path().join("fifo.toml"), &to_fifo).expect("link");
         let fifo = t.path().join("fifo.toml");
         assert!(
             std::process::Command::new("mkfifo")
@@ -317,6 +387,10 @@ mod tests {
                 .is_ok_and(|s| s.success())
         );
         assert_eq!(why(&fifo, me), "it is not a regular file");
+        assert_eq!(
+            why(&to_fifo, me),
+            format!("it is a symbolic link to no regular file of uid {me}")
+        );
         let big = t.path().join("big.toml");
         std::fs::write(&big, format!("{EXAMPLE}# {}\n", "x".repeat(300 * 1024))).expect("w");
         assert!(why(&big, me).starts_with("it is larger than"));

@@ -1007,15 +1007,55 @@ mod tests {
     }
 
     #[test]
-    fn a_link_to_another_file_is_not_followed() {
-        let (s, w) = person_with(|file, tmp| {
-            let target = tmp.join("shadow");
-            assert!(std::fs::write(&target, SECRET).is_ok());
+    fn a_link_to_another_accounts_file_is_not_followed() {
+        // `system.toml -> /etc/shadow`: root's own file, never read for a
+        // person (ADR 0096, 0149). /etc/passwd stands in for it: root's,
+        // and no system.toml.
+        let (s, w) = person_with(|file, _| {
             assert!(std::fs::remove_file(file).is_ok());
-            assert!(std::os::unix::fs::symlink(&target, file).is_ok());
+            assert!(std::os::unix::fs::symlink("/etc/passwd", file).is_ok());
         });
         assert_eq!(s, Settings::SAFE);
-        assert!(w[0].contains("symbolic link"), "{w:?}");
+        assert!(w[0].contains("symbolic link to no regular file"), "{w:?}");
+        assert!(!w[0].contains("root:"), "quoted the file: {w:?}");
+    }
+
+    #[test]
+    fn a_dangling_link_says_what_a_foreign_one_says() {
+        // No answer tells a person whether a path root can read exists.
+        let (s, w) = person_with(|file, tmp| {
+            assert!(std::fs::remove_file(file).is_ok());
+            assert!(std::os::unix::fs::symlink(tmp.join("no-such"), file).is_ok());
+        });
+        assert_eq!(s, Settings::SAFE);
+        assert!(w[0].contains("symbolic link to no regular file"), "{w:?}");
+    }
+
+    #[test]
+    fn a_persons_own_dotfile_link_is_obeyed_under_sudo() {
+        // stow or chezmoi: `~/.config/simurvan/system.toml` is the
+        // person's link to the person's own file (audit RC-1, ADR 0149).
+        let t = tempfile::tempdir().expect("tmp");
+        let home = home_with(t.path(), "saman", 50, false);
+        let uid = my_uid(&home);
+        let file = home.join(".config/simurvan/system.toml");
+        let repo = t.path().join("dotfiles");
+        assert!(std::fs::create_dir_all(&repo).is_ok());
+        assert!(std::fs::rename(&file, repo.join("system.toml")).is_ok());
+        // Relative, as stow makes it, and through a second link.
+        assert!(std::os::unix::fs::symlink(repo.join("system.toml"), repo.join("hop")).is_ok());
+        assert!(std::os::unix::fs::symlink("../../../../dotfiles/hop", &file).is_ok());
+        let passwd = passwd_for("saman", uid, &home);
+        let src = source(None, Some("saman"), &passwd, true, None, Path::new("/x"));
+        let (s, w) = settings_for(src).expect("settings");
+        assert_eq!(w, Vec::<String>::new());
+        assert_eq!(
+            s,
+            Settings {
+                snapshot: false,
+                keep: Some(50)
+            }
+        );
     }
 
     #[test]
