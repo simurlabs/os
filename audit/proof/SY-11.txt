@@ -1,0 +1,14 @@
+# audit SY-11: regression test(s), before (base a6ec121 = origin/main 1d7ad4b + IC-12/IC-13) and after (fix/audit-lows)
+Commands: RUSTFLAGS="-D warnings" CARGO_BUILD_JOBS=1 cargo test --locked (before: worktree at base with only the new test(s) added; after: full `cargo test --all --locked --no-fail-fast`).
+
+## Before
+### b-sy11.log (exit 101)
+```
+error: test failed, to rerun pass `-p simurvan-system --lib`
+  process didn't exit successfully: `/workspace/work/os/target-pr3-before/debug/build/simurvan-system/e4067cd02626018d/out/simurvan_system-e4067cd02626018d a_real_ctrl_c_while_pacman_runs_does_not_end_the_update` (signal: 2, SIGINT: terminal interrupt signal)
+```
+
+## After
+```
+[all2.log] test update::tests::a_real_ctrl_c_while_pacman_runs_does_not_end_the_update ... ok
+```

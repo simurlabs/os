@@ -10,6 +10,10 @@ authors.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+# Ctrl+C and SIGTERM held while an update changes the system (ADR
+# 0120) without unsafe code, which the workspace forbids; the version the
+# installer's crossterm already uses.
+signal-hook = "0.3"
 thiserror.workspace = true
 
 [dev-dependencies]

@@ -66,6 +66,29 @@ pub trait Exec {
             "{program}: this runner cannot give a program standard input"
         )))
     }
+
+    /// The Ctrl+C or SIGTERM (2 or 15) that came while an update held them
+    /// ([`crate::interrupt::hold`], ADR 0120), if one did. A signal goes to
+    /// the whole process and its programs at once, so it is the runner's
+    /// to say; a test's script says it at the call it plays.
+    fn interrupted(&self) -> Option<i32> {
+        crate::interrupt::noted()
+    }
+}
+
+/// A program whose output is captured, with `LC_ALL=C`. While an update
+/// holds Ctrl+C ([`crate::interrupt::held`], ADR 0120) it starts in a
+/// process group of its own, so the terminal's Ctrl+C, sent to the
+/// foreground group, does not stop a snapshot or an undo half way; it
+/// never reads the terminal (its input is a pipe or nothing).
+fn captured(program: &str) -> Command {
+    use std::os::unix::process::CommandExt as _;
+    let mut c = Command::new(program);
+    c.env("LC_ALL", "C");
+    if crate::interrupt::held() {
+        c.process_group(0);
+    }
+    c
 }
 
 /// Runs real processes, with `LC_ALL=C` for captured output so parsing does
@@ -75,9 +98,8 @@ pub struct System;
 
 impl Exec for System {
     fn output(&self, program: &str, args: &[&str]) -> Result<String, Error> {
-        let out = Command::new(program)
+        let out = captured(program)
             .args(args)
-            .env("LC_ALL", "C")
             .stdin(Stdio::null())
             .output()
             .map_err(|source| Error::Spawn {
@@ -117,9 +139,8 @@ impl Exec for System {
             program: program.to_owned(),
             source,
         };
-        let mut child = Command::new(program)
+        let mut child = captured(program)
             .args(args)
-            .env("LC_ALL", "C")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -162,9 +183,8 @@ impl Exec for System {
         line: &mut dyn FnMut(&str),
     ) -> Result<String, Error> {
         use std::io::{BufRead as _, Read as _};
-        let mut child = Command::new(program)
+        let mut child = captured(program)
             .args(args)
-            .env("LC_ALL", "C")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -243,11 +263,46 @@ impl<T: Exec + ?Sized> Exec for &T {
     ) -> Result<String, Error> {
         (**self).output_with_input(program, args, input)
     }
+    fn interrupted(&self) -> Option<i32> {
+        (**self).interrupted()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The process group of the process `stat` describes (`/proc/PID/stat`
+    /// field 5, after the command's parenthesised name).
+    fn pgrp(stat: &str) -> Option<String> {
+        stat.rsplit_once(") ")?
+            .1
+            .split(' ')
+            .nth(2)
+            .map(str::to_owned)
+    }
+
+    /// ADR 0120: while an update holds Ctrl+C, a program it runs with
+    /// captured output is in a process group of its own, which the
+    /// terminal's Ctrl+C does not reach. (Without a hold it stays in this
+    /// process's group; not asserted here, as another test may hold at the
+    /// same time.)
+    #[test]
+    fn a_captured_program_gets_its_own_group_only_while_ctrl_c_is_held() {
+        let own = pgrp(&std::fs::read_to_string("/proc/self/stat").unwrap_or_default());
+        assert!(own.is_some(), "this process's group");
+        let child = || {
+            System
+                .output("sh", &["-c", "cat /proc/$$/stat"])
+                .ok()
+                .and_then(|s| pgrp(&s))
+        };
+        let h = crate::interrupt::hold();
+        let held = child();
+        drop(h);
+        assert!(held.is_some());
+        assert_ne!(held, own, "its own group while held");
+    }
 
     #[test]
     fn stream_hands_over_each_line_and_returns_the_whole_output() {
