@@ -363,14 +363,22 @@ mod tests {
             why(&link, me + 1),
             format!("it is a symbolic link not made by uid {}", me + 1)
         );
+        // Another account's file: root's /etc/passwd, or (run as root) a
+        // file of its own handed to nobody.
+        let other = if me == 0 {
+            let f = t.path().join("nobodys");
+            std::fs::write(&f, EXAMPLE).expect("w");
+            std::os::unix::fs::chown(&f, Some(65534), Some(65534)).expect("chown");
+            f
+        } else {
+            PathBuf::from("/etc/passwd")
+        };
         let foreign = t.path().join("passwd.toml");
-        std::os::unix::fs::symlink("/etc/passwd", &foreign).expect("link");
-        if me != 0 {
-            assert_eq!(
-                why(&foreign, me),
-                format!("it is a symbolic link to no regular file of uid {me}")
-            );
-        }
+        std::os::unix::fs::symlink(&other, &foreign).expect("link");
+        assert_eq!(
+            why(&foreign, me),
+            format!("it is a symbolic link to no regular file of uid {me}")
+        );
         let dangling = t.path().join("dangling.toml");
         std::os::unix::fs::symlink(t.path().join("none"), &dangling).expect("link");
         assert_eq!(

@@ -1006,14 +1006,30 @@ mod tests {
         r
     }
 
+    /// A file that belongs to an account other than the one the test runs
+    /// as, holding [`SECRET`] when the test can make one.
+    fn foreign_file(tmp: &Path) -> PathBuf {
+        use std::os::unix::fs::MetadataExt as _;
+        let me = std::fs::metadata(tmp).expect("tmp").uid();
+        if me != 0 {
+            return PathBuf::from("/etc/passwd");
+        }
+        let f = tmp.join("shadow");
+        assert!(std::fs::write(&f, SECRET).is_ok());
+        assert!(std::os::unix::fs::chown(&f, Some(65534), Some(65534)).is_ok());
+        f
+    }
+
     #[test]
     fn a_link_to_another_accounts_file_is_not_followed() {
-        // `system.toml -> /etc/shadow`: root's own file, never read for a
-        // person (ADR 0096, 0149). /etc/passwd stands in for it: root's,
-        // and no system.toml.
-        let (s, w) = person_with(|file, _| {
+        // `system.toml -> /etc/shadow`: another account's file, never read
+        // for a person (ADR 0096, 0149). Run as a person, /etc/passwd
+        // stands in for it (root's); run as root (CI's Arch container), a
+        // file of its own handed to nobody (65534).
+        let (s, w) = person_with(|file, tmp| {
             assert!(std::fs::remove_file(file).is_ok());
-            assert!(std::os::unix::fs::symlink("/etc/passwd", file).is_ok());
+            let target = foreign_file(tmp);
+            assert!(std::os::unix::fs::symlink(&target, file).is_ok());
         });
         assert_eq!(s, Settings::SAFE);
         assert!(w[0].contains("symbolic link to no regular file"), "{w:?}");
