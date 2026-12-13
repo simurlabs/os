@@ -1595,14 +1595,34 @@ fn check_space<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Hold the update lock for as long as the returned file lives.
+/// The update lock, held while this lives ([`lock`]).
+///
+/// Dropping it unlocks the file, then closes it. A `flock` belongs to the
+/// open file, and a process forked while it is held shares that file until
+/// its `exec` closes the copy, so a close alone left the lock taken while a
+/// program started from another thread was on its way: the next [`lock`]
+/// said `Busy` with no update running (Packages run 49098794905: a test's
+/// second `simurvan boot reset`, beside the tests that run `sh`). An unlock
+/// frees it for every copy.
+#[derive(Debug)]
+#[must_use = "the update lock is held only while this lives"]
+pub(crate) struct Lock(std::fs::File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Should it fail, the close frees the lock once the last copy goes.
+        let _ = self.0.unlock();
+    }
+}
+
+/// Hold the update lock for as long as the returned [`Lock`] lives.
 ///
 /// # Errors
 ///
 /// `Busy` when another update holds it, or when [`LOCK_DIR`] is not a
 /// directory of this user's that only it can write (someone else made it,
 /// or made it a link); the message says how to clear it.
-pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<std::fs::File, Error> {
+pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
     private_dir(&m.path(LOCK_DIR))?;
     let path = m.path(LOCK);
     let f = std::fs::OpenOptions::new()
@@ -1612,7 +1632,7 @@ pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<std::fs::File, Error> {
         .open(&path)
         .map_err(crate::io_err(&path))?;
     match f.try_lock() {
-        Ok(()) => Ok(f),
+        Ok(()) => Ok(Lock(f)),
         Err(std::fs::TryLockError::WouldBlock) => {
             Err(Error::Busy("another `simurvan update` is running".into()))
         }
@@ -4064,6 +4084,23 @@ mod tests {
         assert!(held.is_ok());
         assert!(matches!(run(&m, &opts()), Err(Error::Busy(_))));
         assert!(matches!(recover(&m), Err(Error::Busy(_))));
+    }
+
+    /// A program started while the lock is held shares its open file
+    /// until it execs (here a copy of the descriptor plays it): the lock
+    /// is free the moment the hold ends all the same, not when the last
+    /// copy closes.
+    #[test]
+    fn the_update_lock_is_free_when_its_hold_ends_though_a_copy_of_it_lives() {
+        let t = setup().expect("test fixture");
+        let m = machine(t.path(), Script::default());
+        let held = lock(&m);
+        let copy = held.as_ref().ok().and_then(|l| l.0.try_clone().ok());
+        assert!(copy.is_some(), "{held:?}");
+        drop(held);
+        let again = lock(&m);
+        assert!(again.is_ok(), "{again:?}");
+        drop(copy);
     }
 
     #[test]
