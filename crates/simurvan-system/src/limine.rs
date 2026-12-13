@@ -1824,7 +1824,12 @@ pub fn fill_slot(esp: &Path, slot: &str, src: &Path, from: &KernelFiles) -> Resu
         let s = src.join(name);
         let to = dir.join(name);
         let hash = content_hash(&s)?;
-        let fresh = to.exists() && content_hash(&to)? == hash;
+        // A file of another size is not the same: not read (audit SY-23).
+        let same_size = matches!(
+            (std::fs::metadata(&s), std::fs::metadata(&to)),
+            (Ok(a), Ok(b)) if a.len() == b.len()
+        );
+        let fresh = same_size && content_hash(&to)? == hash;
         if !fresh {
             crate::fail_point(&format!("limine.slot:{name}"))?;
             let tmp = crate::boot::stage(&s, &to)?;

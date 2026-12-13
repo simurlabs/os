@@ -1,0 +1,61 @@
+Audit SY-23 (info): whole-file comparisons of the kernel files on every pacman transaction.
+Decision (Saman, handoff 2026-12-13 section 5): fix the performance.
+Root cause (main 206a585): crates/simurvan-system/src/boot.rs:214-218 `same_files` read every kernel, initramfs and microcode file in /boot and its copy byte for byte (`same_file`) on each `simurvan boot backup`, which the pacman hook runs after every transaction touching firmware, mkinitcpio or systemd; crates/simurvan-system/src/limine.rs:1827 `fill_slot` hashed the slot's old file even when its size already differed.
+Fix: `copy_durable` gives the copy its source's mtime when that time was more than 2 s (FAT's grain) before the copy began; `unchanged_since_copy` trusts same size + same mtime only when the copy's ctime is at least the grain after that mtime (the time was given on purpose: a copy that kept its own time can share the source's by the kernel's clock tick, which the full test run here showed); everything else is compared byte for byte as before and, when the same, given the source's time. fill_slot reads the old file only at the same size. Same approach as git's racily-clean rule (https://git-scm.com/docs/racy-git). ADR 0142.
+Not taken: cached hashes in the slot manifest (a migration on every machine); the read-back after filling a slot (the proof of the write).
+Regression tests: boot::tests::a_kernel_with_its_copys_size_and_time_is_not_read_again, a_kernel_written_within_the_time_grain_of_its_copy_is_compared_byte_for_byte (after only: it calls the new function), a_kernel_changed_after_its_copy_is_copied_again_and_a_same_one_gets_its_time; the existing boot/update tests (an_unchanged_boot_is_not_copied_again, a_crash_between_the_two_renames_loses_nothing, a_failure_at_any_backup_step_keeps_the_previous_copy, healthy_upgrade_keeps_changes_and_prunes, a_fact_that_cannot_stop_the_next_boot_no_longer_undoes_the_update) also guard it: they failed on a first version that trusted a copy's own time.
+
+=== BEFORE (main 206a585 + only the new tests), RUSTFLAGS="-D warnings" cargo test --locked -p simurvan-system --lib -- a_kernel_ (before) / boot:: (after)
+running 8 tests
+test arch::tests::a_kernel_image_is_told_by_its_own_architectures_header ... ok
+test boot::tests::a_kernel_with_its_copys_size_and_time_is_not_read_again ... FAILED
+test boot::tests::a_kernel_changed_after_its_copy_is_copied_again_and_a_same_one_gets_its_time ... FAILED
+test modules::tests::a_kernel_whose_directory_is_gone_entirely_comes_back_whole ... ok
+test modules::tests::a_kernel_the_transaction_did_not_touch_is_left_alone ... ok
+test update::tests::a_kernel_image_is_judged_by_the_machines_own_architecture ... ok
+test rollback::tests::refuses_bad_numbers_and_snapshots_without_a_kernel_copy ... ok
+test update::tests::a_kernel_whose_wl_does_not_build_is_held_back_alone_and_the_rest_is_updated ... ok
+
+failures:
+
+---- boot::tests::a_kernel_with_its_copys_size_and_time_is_not_read_again stdout ----
+
+thread 'boot::tests::a_kernel_with_its_copys_size_and_time_is_not_read_again' panicked at crates/simurvan-system/src/boot.rs:450:9:
+assertion `left == right` failed: the copy keeps the kernel's time
+  left: Some(SystemTime { tv_sec: 1797128829, tv_nsec: 328000000 })
+ right: Some(SystemTime { tv_sec: 1797125229, tv_nsec: 328509051 })
+
+---- boot::tests::a_kernel_changed_after_its_copy_is_copied_again_and_a_same_one_gets_its_time stdout ----
+
+thread 'boot::tests::a_kernel_changed_after_its_copy_is_copied_again_and_a_same_one_gets_its_time' panicked at crates/simurvan-system/src/boot.rs:478:9:
+assertion `left == right` failed
+  left: Some(SystemTime { tv_sec: 1797128829, tv_nsec: 324000000 })
+ right: Some(SystemTime { tv_sec: 1797125229, tv_nsec: 328988780 })
+
+failures:
+    boot::tests::a_kernel_changed_after_its_copy_is_copied_again_and_a_same_one_gets_its_time
+    boot::tests::a_kernel_with_its_copys_size_and_time_is_not_read_again
+
+test result: FAILED. 6 passed; 2 failed; 0 ignored; 0 measured; 313 filtered out; finished in 0.02s
+
+exit 101
+
+=== AFTER (fix/audit-info)
+running 13 tests
+test boot::tests::a_crash_between_the_two_renames_loses_nothing ... ok
+test boot::tests::a_failed_restore_while_staging_leaves_boot_untouched ... ok
+test boot::tests::a_failure_at_any_backup_step_keeps_the_previous_copy ... ok
+test boot::tests::a_kernel_with_its_copys_size_and_time_is_not_read_again ... ok
+test boot::tests::a_kernel_changed_after_its_copy_is_copied_again_and_a_same_one_gets_its_time ... ok
+test boot::tests::a_kernel_written_within_the_time_grain_of_its_copy_is_compared_byte_for_byte ... ok
+test boot::tests::an_unchanged_boot_is_not_copied_again ... ok
+test boot::tests::backup_then_restore_round_trips ... ok
+test boot::tests::an_interrupted_restore_finishes_when_run_again ... ok
+test boot::tests::picks_kernel_files_only ... ok
+test boot::tests::reads_the_files_boot_entries_name ... ok
+test boot::tests::refuses_an_empty_boot ... ok
+test boot::tests::restore_removes_kernels_the_snapshot_did_not_have ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 309 filtered out; finished in 0.03s
+
+exit 0
