@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a flaky test: the update lock after its hold ended)
+- The update lock (`flock` on `/run/simurvan/lock/update`) was let go only by closing its file, and a program forked from another thread while it was held shares that file until its `exec`, so for that moment the lock stayed taken after the hold ended and the next take said `Busy` with no update running. In the Packages workflow's `cargo test` (run 49098794905) this failed `boot_admin::tests::reset_gives_an_option_back_to_simurvan` once: its second `reset` met the lock while the tests that run `sh` started theirs. The hold (`update::Lock`) now unlocks the file before closing it, which frees it for every copy; `simurvan update`, the recovery, `simurvan rollback`, `simurvan boot reset` and the boot loader move take and hold it as before. Test: `update::tests::the_update_lock_is_free_when_its_hold_ends_though_a_copy_of_it_lives`.
+
 ### Fixed (Key transition's sign job stopped at the package check)
 - Key transition #1 (2026-12-13) failed in its `sign` job before any key was imported: `packaging/check-keyring-package.sh` runs `cmp` (and `diff` to name a mismatch), from diffutils, which the `archlinux:base` image lacks, so `cmp: command not found` read as "its install script is not packaging/simurvan-keyring/simurvan-keyring.install". The job now installs diffutils. Nothing was signed or published; the old key was not imported. The `sign` job's comment, docs/ORGANIZATION.md and docs/KEY-ROTATION.md no longer say to move `PKG_SIGNING_KEY` into the `key-transition` environment and delete the repository secret: it stays a repository secret, named by this job alone, the environment's reviewer holding the job. Test: `tests/signing_isolation_test.sh` checks the sign job installs diffutils, gnupg, zstd, curl and jq (fails without diffutils).
 
