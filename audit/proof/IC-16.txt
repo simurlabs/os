@@ -1,0 +1,12 @@
+Audit IC-16 (info): the block image's internal identity is the same on every machine.
+Decision (Saman, handoff 2026-12-13 section 5): documentation only, a new ADR; no behaviour change.
+Where (main 206a585): crates/simurvan-install-core/src/root_image.rs:151-167 (uuid, device_uuid derived from the package set and time), :196-199 (given to mkfs.btrfs); iso/reproducible/mkfs-seed.c (subvolume UUIDs seeded); crates/simurvan-install-core/src/block_image.rs:447-470 (btrfstune -M: superblock only, metadata_uuid stays the image's). ADR 0087 decision 4 left open whether this needs changing.
+Done: docs/adr/0139-the-block-images-identity-is-shared-on-purpose.md (what is shared, what is each machine's, why nothing changes, what it means for send/receive and two disks, what is untested), its index row, tests/adr_0139_test.sh (also holds the code to what the ADR says: derived device UUID, -M, never -U), wired into ci.yml's Shell job.
+Correction to the audit's suggestion: btrfstune -u cannot give random subvolume UUIDs; it changes the file system UUID by rewriting every metadata block (btrfstune(8), https://btrfs.readthedocs.io/en/latest/btrfstune.html). btrfs receive keys incremental parents on received_uuid (btrfs-receive(8), https://btrfs.readthedocs.io/en/latest/btrfs-receive.html).
+Not verified: the two-disk case in a VM (written in the ADR as open).
+
+=== BEFORE (main 206a585 + tests/adr_0139_test.sh): exit 1
+FAIL the ADR exists
+
+=== AFTER: bash tests/adr_0139_test.sh, exit 0
+16 passed, 0 failed

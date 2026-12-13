@@ -181,6 +181,8 @@ jobs:
       - run: bash tests/install_timeline_test.sh
       - run: bash tests/adr_0086_test.sh
       - run: bash tests/adr_0087_test.sh
+      # ADR 0139: the block image's shared identity, written down (audit IC-16).
+      - run: bash tests/adr_0139_test.sh
       # ADR 0089: the live root standing on the block image, short of a VM:
       # the layer's lists, the layer as the build makes it (squashfs-tools),
       # stacked over the image tree as the initramfs stacks it (root, a
