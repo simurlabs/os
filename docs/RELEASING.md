@@ -35,7 +35,12 @@ image in `zstd -19`, under GitHub's 2 GiB limit for a release file.
 Mondays (or Actions → Move snapshot → Run, with a day) the Move snapshot
 workflow does steps 1 and 2 below (the hardware coverage data included), writes the aarch64 lock for the same day
 (`aarch64-snapshot.sh lock`, ADR 0017) and pushes a `snapshot/<day>` branch;
-open its draft pull request by hand if Actions may not. The aarch64 copy
+open its draft pull request by hand if Actions may not. What the job's
+token pushes starts no workflow, so the job then starts, by
+workflow_dispatch on the branch, every check a pull request of it would
+get (`packaging/dispatch-checks.sh`, audit SH-13); they show on the pull
+request's commit. Promote's cut does the same for its `promote/<day>`
+branch. The aarch64 copy
 must move at least every 45 days (`simurvan doctor`, `arch-snapshot`).
 After the merge, aarch64-publish publishes the new day's copy; then run E2E
 on main by hand once (Actions → E2E → Run workflow): in the pull request the
@@ -65,6 +70,16 @@ was skipped.
    the new date to testing; stable gets it by promotion (below).
 
 A security fix that cannot wait for the weekly move: the same steps, now.
+
+The workflows' containers (`archlinux`, `debian`) run at an image digest,
+written `name:<dated tag>@sha256:<index digest>` (audit SH-16): a rebuilt
+`latest` changes nothing until a pull request moves the pin, and the dated
+tag says how old it is. Dependabot does not read workflow `container:`
+lines, so move it by hand when the image is older than the snapshot day:
+`docker buildx imagetools inspect archlinux:base` gives the index digest
+(the `Digest:` line; the dated tag with the same digest is on Docker Hub),
+the same for `debian:trixie`; replace it in every workflow at once
+(`tests/repo_audit_test.sh` refuses two digests of one image).
 
 A package version, once published, never changes: Packages refuses to
 publish a rebuild of a published version that installs anything different.

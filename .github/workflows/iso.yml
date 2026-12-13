@@ -8,12 +8,12 @@ on:
   push:
     tags: ["v*"]
 
-permissions:
-  contents: write   # only used to publish the release files on tags
-
-# The checkout leaves no token in .git/config (persist-credentials: false):
-# the build, its scripts and what they download cannot push with it; only
-# the publish step gets it, as GH_TOKEN (audit SH-7).
+# Nothing by default: each job names what it needs (audit SH-7). The
+# build (pacman, makepkg of upstream sources, cargo, mkarchiso, and what
+# they download) holds a read-only token; only the publish job, which runs
+# none of that, can write, and only on a v* tag. No checkout leaves a
+# token in .git/config (persist-credentials: false).
+permissions: {}
 
 concurrency:
   group: iso-${{ github.ref }}
@@ -21,17 +21,20 @@ concurrency:
 
 jobs:
   build:
+    name: Build the ISO
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read   # the checkout and fetch-history.sh
     container:
-      image: archlinux:latest
+      image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
       # mkarchiso needs root and device access inside the container.
       options: --privileged
     steps:
       # base-devel: cargo needs a C linker (cc), which the rust package
       # alone does not pull in. libarchive gives bsdtar for the font.
-      - run: pacman -Sy --noconfirm --needed git
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
@@ -83,20 +86,50 @@ jobs:
           isos=(out/simurvan-*.iso)
           [[ ${#isos[@]} -eq 1 ]] || { echo "::error::expected one ISO in out/, found ${#isos[@]}"; exit 1; }
           bash packaging/release-iso.sh sign "${isos[0]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: simurvan-iso
           path: out/simurvan-*
           retention-days: 14
           compression-level: 0   # the ISO is already compressed
-      # The ISO, its .sha256 and its .sig on the tag's release; nothing
-      # already there is ever replaced (packaging/release-iso.sh).
+
+  # The ISO, its .sha256 and its .sig on the tag's release; nothing already
+  # there is ever replaced, and release-iso.sh verifies all three against
+  # the repository key before it uploads (ADR 0025).
+  publish:
+    name: Publish the release files
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read     # fetch-artifact.sh reads this run's simurvan-iso artifact
+      contents: write   # create the tag's release and attach the three files
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # bsdtar: release-iso.sh reads the build profile and the medium
+      # manifest inside the ISO; installed only if the runner image lacks it.
+      - run: |
+          if ! command -v bsdtar >/dev/null; then
+            bash tests/ci/apt-install.sh libarchive-tools
+          fi
+      # The 2 GB ISO through tests/ci/fetch-artifact.sh, as the ISO E2E
+      # takes it: a stall ends a try, not the job, and the zip is unpacked
+      # only when its sha256 is the artifact's digest.
+      - name: The ISO this run built and signed
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/ci/fetch-artifact.sh simurvan-iso "$GITHUB_RUN_ID" out
       - name: Publish the release files
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
           isos=(out/simurvan-*.iso)
+          [[ ${#isos[@]} -eq 1 ]] || { echo "::error::expected one ISO in out/, found ${#isos[@]}"; exit 1; }
           bash packaging/release-iso.sh publish "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "${isos[0]}"

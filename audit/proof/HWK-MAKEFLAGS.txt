@@ -1,0 +1,58 @@
+HWK-MAKEFLAGS: the hardware kernels' builds ran make one job at a time (PR #211, ADR 0068)
+
+What CI showed
+  Hardware kernels run 48996940663 on 686c0212 (PR #211):
+    Build linux-t2 (job 150704500218): cancelled after 5 h 45 min (timeout-minutes: 345,
+      .github/workflows/hardware-kernels.yml:78), log ending
+        "  CC [M]  sound/soc/codecs/snd-soc-adau1701.mod.o"
+        "##[error]The operation was canceled."
+      ("==> Starting build()" at 16:24 UTC, cancelled 22:06 UTC: ~5 h 42 min in make).
+    Build linux-surface (job 150704500160): success after 4 h 55 min.
+
+Root cause
+  packaging/build-packages.sh:238-239 (before this fix: 229-230) runs
+    runuser -u "$builder" -- env "${env_bin[@]}" ... makepkg --noconfirm --nodeps --cleanbuild
+  with no MAKEFLAGS. makepkg takes MAKEFLAGS from makepkg.conf, and Arch's
+  /etc/makepkg.conf (pacman package, gitlab.archlinux.org/archlinux/packaging/packages/pacman
+  makepkg.conf:54; upstream pacman etc/makepkg.conf.in:48) leaves it commented out:
+    #MAKEFLAGS="-j2"
+  The workflow sets none either, so packaging/hardware-kernels/kernel.sh:170 `make all`
+  (the kernel) ran one job on a 4-core ubuntu-latest runner. Neither kernel.sh nor
+  packaging/linux-t2|linux-surface/PKGBUILD passes -j or sets options=(!makeflags).
+  (Hyprland, Quickshell and Plymouth build with Ninja (cmake -G Ninja / meson), which is
+  parallel by itself, so they were not affected; greetd's `make -C man` was; nvidia-580xx
+  already passes -j"$(nproc)" itself.)
+
+  makepkg (pacman scripts/libmakepkg/util/config.sh.in, load_makepkg_config) keeps only
+  PKGDEST SRCDEST SRCPKGDEST LOGDEST BUILDDIR PKGEXT SRCEXT GPGKEY PACKAGER CARCH from the
+  environment over makepkg.conf; MAKEFLAGS set in the environment reaches make because
+  Arch's makepkg.conf does not set it, and a makepkg.conf that does set it still wins.
+  buildenv/makeflags.sh.in unsets it only for options=(!makeflags).
+
+Fix
+  build-packages.sh gives makepkg's environment MAKEFLAGS="${MAKEFLAGS:--j$(nproc)}":
+  a job per core, or the caller's MAKEFLAGS as it was. timeout-minutes is unchanged.
+
+Safe with parallel make
+  kernel.sh's make calls (olddefconfig, -s kernelrelease >version, all, bpftool vmlinux.h,
+  -s image_name, modules_install, vdso_install) are Kbuild targets, which Kbuild
+  builds in parallel; Arch's own linux package runs the same targets under Arch's build
+  servers' MAKEFLAGS. Output bytes do not depend on -j (makepkg's SOURCE_DATE_EPOCH and
+  Kbuild's own reproducibility settings are unchanged). packaging/hardware-kernels/verify.sh
+  runs in its own workflow step, outside makepkg, and never reads build-packages.sh's
+  environment: unaffected.
+
+Regression test: tests/package_test.sh, stand-in part (root or fakeroot):
+  "ADR 0068: makepkg runs make with a job per core"
+  "ADR 0068: ... and a caller's MAKEFLAGS as it was"
+Run here as root on the stand-in part of tests/package_test.sh (the real makepkg build that
+follows it needs Arch; CI's Arch job runs the whole file). aarch64 sandbox, nproc=2.
+
+== BEFORE: packaging/build-packages.sh as on fix/ci-hardening-b merged with main (7854718), tests/package_test.sh with the new checks; stand-in part as root ==
+FAIL ADR 0068: makepkg runs make with a job per core
+FAIL ADR 0068: ... and a caller's MAKEFLAGS as it was
+PASS=35 FAIL=2
+exit=0
+
+== AFTER: the fix in packaging/build-packages.sh ==
+PASS=37 FAIL=0

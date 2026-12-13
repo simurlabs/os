@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+# Every checkout leaves no token in .git/config (persist-credentials:
+# false): no job here pushes with git, and the tests, builds and what
+# they download cannot use it (audit SH-7).
+
 # A new push to a pull request cancels its run still going. Runs on main
 # are never cancelled: Packages publishes after each one passes.
 concurrency:
@@ -24,11 +28,14 @@ jobs:
     name: Rust (fmt, clippy, test)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --all --locked
@@ -46,19 +53,39 @@ jobs:
     name: Rust MSRV (1.89)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.89
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.89"
       - run: cargo check --all --locked
 
   shell:
     name: Shell (shellcheck, installer tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: shellcheck -x -P installer installer/install.sh installer/lib/*.sh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # ShellCheck at a pinned release (tests/ci/lint-tools.sh), not the
+      # runner image's, which changes with ubuntu-latest (audit SH-23).
+      - run: |
+          bash tests/ci/lint-tools.sh "$RUNNER_TEMP/lint-tools"
+          echo "$RUNNER_TEMP/lint-tools" >>"$GITHUB_PATH"
+      # Every shell script in the repository (tests/ci_lint_test.sh holds
+      # these lines to it), each following what it sources (-x). A source=
+      # directive is read from the script's own directory (SCRIPTDIR); the
+      # tests' and the PKGBUILDs' are written from tests/ and from the top.
+      # Here too: the live ISO's handover from the Simurgh to the installer
+      # (boot-screen, ADR 0070) and the live and installed initramfs hooks.
+      - run: shellcheck -x -P SCRIPTDIR installer/install.sh installer/lib/*.sh
       - run: shellcheck -x -P tests tests/*.sh tests/e2e/*.sh tests/e2e/hardware/*.sh tests/limine/*.sh tests/ci/*.sh
-      - run: shellcheck iso/build.sh iso/make-image.sh iso/image-lib.sh iso/root-image.sh iso/live-root.sh iso/driver-cache.sh iso/compression.sh iso/limine-iso.sh iso/fetch-fonts.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/root/.automated_script.sh system/usr/share/simurvan/bin/*
-      - run: shellcheck -x -P packaging packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
+      - run: shellcheck -x -P SCRIPTDIR iso/*.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/usr/local/lib/simurvan/boot-screen iso/profile/airootfs/root/.automated_script.sh iso/profile/airootfs/etc/initcpio/hooks/* iso/profile/airootfs/etc/initcpio/install/* system/usr/share/simurvan/bin/* system/etc/initcpio/install/*
+      - run: shellcheck -x -P SCRIPTDIR packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
+      # No script is left off the lines above, the linters are the pinned
+      # ones, and actionlint refuses to pass with its ShellCheck rule off.
+      - run: bash tests/ci_lint_test.sh
       - run: bash tests/iso_test.sh
       - run: bash tests/installer_test.sh
       - run: bash tests/greeter_test.sh
@@ -86,9 +113,6 @@ jobs:
       # ADR 0070: only the Simurgh from power-on to the installer, nothing of
       # Arch, one night; the files that make it, before any ISO is built.
       - run: bash tests/boot_screen_test.sh
-      # The live ISO's handover from the Simurgh to the installer (ADR 0070):
-      # the script the installer runs right before its first frame.
-      - run: shellcheck iso/profile/airootfs/usr/local/lib/simurvan/boot-screen
       # NVIDIA's 580 legacy driver recipes (ADR 0042 H2b), short of makepkg.
       - run: bash tests/nvidia_580xx_test.sh
       # Simurvan's broadcom-wl-dkms (ADR 0071): Arch's recipe and one patch
@@ -103,6 +127,10 @@ jobs:
       # Every boot of the ISO E2E's installed system keeps its journal
       # (tests/e2e/journal-lib.sh) against stand-ins, before a VM.
       - run: bash tests/e2e_journal_test.sh
+      # The login bench's arithmetic on fixtures with known answers, and
+      # its scripts' shape (tests/e2e/bench_*.py, bench-*.sh), before any
+      # of its numbers is believed.
+      - run: bash tests/bench_test.sh
       # The hardware harness's parts (ADR 0068 decision 7) without a VM:
       # its machine files, the fake PCI server against a vfio-user client,
       # facts.sh and check.py, its runner with a stand-in QEMU. iasl
@@ -130,6 +158,13 @@ jobs:
       # packaging/repo-audit.sh; Packages runs it on main) against signed
       # stand-in repositories: every way a channel can be wrong fails.
       - run: bash tests/repo_audit_test.sh
+      # What the keyring package records of its key's expiry for simurvan
+      # doctor: seconds or `never`, never an empty file (audit RC-8).
+      - run: bash tests/keyring_expires_test.sh
+      # The snapshot and promote pull requests get their checks started by
+      # hand on their branch, the ones a pull request of theirs would get
+      # (packaging/dispatch-checks.sh, audit SH-13).
+      - run: bash tests/dispatch_checks_test.sh
       # Simurvan's hardware kernels (ADR 0068 decision 4), short of the
       # build (hours, the Packages workflow's): pins, sums, the bump, the
       # plan, the check of what a build made, against stand-ins.
@@ -200,15 +235,30 @@ jobs:
       # The key a run by hand reuses an earlier ISO by (ISO E2E, job "ISO inputs").
       - run: bash tests/iso_inputs_test.sh
 
+  workflows:
+    name: Workflows (actionlint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Every workflow's keys, expressions, needs and permissions, and the
+      # shell text of each step, which no shellcheck line reads, through
+      # the pinned ShellCheck (audit SH-23).
+      - run: bash tests/ci/lint-tools.sh "$RUNNER_TEMP/lint-tools"
+      - run: bash tests/ci/actionlint.sh "$RUNNER_TEMP/lint-tools"
+
   arch:
     name: Build and test on Arch Linux
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       # jq: the hardware harness's cargo test runs the desktop's notice
       # (hardware-notice), which reads the record with it.
       - run: pacman -Syu --noconfirm --needed base-devel rust git lua python libisoburn syslinux libarchive gnupg mtools dosfstools jq
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - run: cargo test --all --locked
       - run: cargo build --locked -p simurvan-cli -p simurvan-installer
       # ADR 0087: the block image of the new system, built the same twice
@@ -237,7 +287,7 @@ jobs:
       # Arch's packaging files and the sources at their pinned tags, kept
       # between runs by the exact pins (the two PKGBUILDs): a run downloads
       # only when a pin moved, and every file is still checked by its sha256.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: /var/cache/simurvan-handoff
           key: handoff-sources-${{ hashFiles('packaging/plymouth/PKGBUILD', 'packaging/greetd/PKGBUILD') }}
@@ -302,7 +352,7 @@ jobs:
       # screen's words in its place, only while asked and Caps Lock is on.
       - name: The boot screen's Caps Lock hint (plymouthd in Xvfb, nine sizes)
         run: BOOT_CAPS_OUT=$PWD/boot-caps bash tests/boot_caps_test.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: login-screen
@@ -323,10 +373,12 @@ jobs:
   repo:
     name: Signed package repository (throwaway key)
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed base-devel rust git python pacman-contrib jq libisoburn libarchive
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       # Install from a signed repository; refuse a changed package, a changed
       # database, an unsigned package and an untrusted key.
       - run: bash tests/repo_test.sh
@@ -380,10 +432,12 @@ jobs:
   shell-qml:
     name: Quickshell shell (QML parse, offscreen start)
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed qt6-declarative quickshell git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       # Every file must parse. qmllint alone is not enough: it cannot resolve
       # the qs.* imports, and still exits 0 when they fail.
       - name: Parse every QML file

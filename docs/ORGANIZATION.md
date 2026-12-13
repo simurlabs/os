@@ -14,8 +14,9 @@ The Hark GitHub App is installed on the organization. Old URLs
 ## Settings that matter
 
 - **Settings → Actions → General:** Actions allowed; workflow permissions
-  *Read and write* (the ISO E2E job publishes its logs to an `e2e/` branch,
-  release jobs attach the ISO).
+  *Read repository contents*. Every workflow names the permissions it
+  needs, per job where they differ (audit SH-7): only ISO's publish job (on
+  a `v*` tag), Move snapshot's move and Promote's cut can write here.
 - **Personal access tokens:** fine-grained tokens allowed. `PKGS_TOKEN` (a
   secret of `simurlabs/os`) is a fine-grained token with resource owner
   `simurlabs`, only `simurlabs/pkgs`, *Contents: read and write*.
@@ -30,6 +31,7 @@ The Hark GitHub App is installed on the organization. Old URLs
 - **For a release:** tag and push (`git tag -s v0.1.0 -m v0.1.0 && git push --tags`).
   The ISO is attached to the GitHub release for that tag.
 
-The job runs in an `archlinux:latest` container with `--privileged`, which
+The job runs in an Arch Linux container (pinned by digest, like every
+workflow's container; see RELEASING.md) with `--privileged`, which
 `mkarchiso` needs. Both repositories are public, so Actions minutes are
 free (standard runners).

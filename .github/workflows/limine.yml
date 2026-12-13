@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+# Every checkout leaves no token in .git/config (persist-credentials:
+# false): no job here pushes with git, and the tests, builds and what
+# they download cannot use it (audit SH-7).
+
 concurrency:
   group: limine-${{ github.ref }}
   cancel-in-progress: true
@@ -28,7 +32,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.runs && 120 || 30 }}  # one probe takes about 5 min
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Host tools
         run: |
           bash tests/ci/apt-install.sh \
@@ -48,7 +54,7 @@ jobs:
             bash tests/limine/probe.sh "/tmp/probe/run-$i"
           done
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: limine-probe-logs
           path: |

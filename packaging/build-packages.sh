@@ -139,6 +139,15 @@ fi
 mkdir -p -- "$work/sources"
 chown -R "$builder": "$work"
 env_bin=("${safe_git[@]}")
+# make runs one job at a time unless told otherwise, and Arch's
+# makepkg.conf leaves its MAKEFLAGS="-j2" commented out: every make under
+# makepkg (the hardware kernels' `make all`, greetd's man pages) used one
+# core. linux-t2's build on a 4-core runner was cancelled still compiling
+# at Hardware kernels' 345-minute limit (PR #211, ADR 0068). makepkg gets
+# a job per core unless the caller set MAKEFLAGS (kept as it is); a
+# makepkg.conf that sets MAKEFLAGS still wins, as makepkg reads it last.
+# Kbuild and the other makefiles build the same files in any order.
+env_bin+=(MAKEFLAGS="${MAKEFLAGS:--j$(nproc)}")
 if [[ -n $BIN ]]; then
     install -m755 -o "$builder" -- "$BIN" "$work/simurvan"
     env_bin+=(SIMURVAN_BIN="$work/simurvan")
@@ -172,11 +181,27 @@ done
 # The packages built from someone else's source against the snapshot's
 # libraries: makepkg runs with --nodeps as the build account, so install what each
 # needs first (sonames are provided by the packages also named).
+# Downloaded first, through pacman-fetch, as use-snapshot.sh does (ADR
+# 0019): the machine follows the snapshot, whose mirrorlist tries the live
+# mirrors (CacheServer) before the archive, and a live mirror that still
+# has a snapshot package but no longer its .sig fails a plain `pacman -S`
+# outright; pacman never asks the archive for the signature. That is how
+# linux-t2's and linux-surface's builds failed on 2026-12-12 (llvm and
+# clang-libs 23.1.5-1, 404 for the .sig on fastly.mirror.pkgbuild.com).
+# Fetch and install read one configuration, so the install finds in the
+# cache exactly what was downloaded; PACMAN_CONF names another one (the
+# tests' stand-in mirror), /etc/pacman.conf otherwise. pacman-fetch's
+# output stays in the log: it says which pass got the files, so a cache
+# that keeps failing shows (ADR 0019 decision 3).
+PACMAN_CONF=${PACMAN_CONF:-/etc/pacman.conf}
 own_build() { # own_build NAME
     local deps
     # shellcheck disable=SC2016
     mapfile -t deps < <(bash -c 'source "$1"; printf "%s\n" "${depends[@]}" "${makedepends[@]}"' _ "$ROOT/packaging/$1/PKGBUILD" | grep -v '\.so$' | sed 's/[<>=].*//')
-    pacman -S --needed --noconfirm "${deps[@]}" >/dev/null || die "cannot install $1's build dependencies"
+    bash "$ROOT/packaging/pacman-fetch.sh" --config "$PACMAN_CONF" --needed "${deps[@]}" ||
+        die "cannot download $1's build dependencies, from the package caches or the archive (nothing installed)"
+    pacman --config "$PACMAN_CONF" -S --needed --noconfirm "${deps[@]}" >/dev/null ||
+        die "cannot install $1's build dependencies"
     pkgs+=("$1")
 }
 if ((QUICKSHELL)); then own_build quickshell; fi

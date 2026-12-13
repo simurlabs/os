@@ -317,6 +317,23 @@ done
 expect 1 "build.sh never signs a fast build" env SIMURVAN_ISO_COMPRESSION=fast SIMURVAN_MEDIUM_KEY=/k bash iso/build.sh
 expect 0 "and says why" bash -c 'SIMURVAN_ISO_COMPRESSION=fast SIMURVAN_MEDIUM_KEY=/k bash iso/build.sh 2>&1 | grep -q "never signed"'
 expect 1 "build.sh builds no fast ISO on a tag" env SIMURVAN_ISO_COMPRESSION=fast GITHUB_REF=refs/tags/v1.0.0 bash iso/build.sh
+# Every time the ISO carries is its commit's (audit SH-16): build.sh
+# exports SOURCE_DATE_EPOCH from the commit before anything else runs and
+# says so; the unknown compression stops it right after, before root.
+epoch=$(git -c safe.directory="$ROOT" -C "$ROOT" log -1 --format=%ct)
+expect 0 "SH-16: build.sh dates the build by its commit's time, not the clock" \
+    bash -c "env -u SOURCE_DATE_EPOCH SIMURVAN_ISO_COMPRESSION=quick bash iso/build.sh 2>&1 | grep -qx '==> timestamps: SOURCE_DATE_EPOCH=$epoch, the time of commit [0-9a-f]\{12\}'"
+expect 0 "SH-16: a SOURCE_DATE_EPOCH the caller set is kept" \
+    bash -c "SOURCE_DATE_EPOCH=1700000000 SIMURVAN_ISO_COMPRESSION=quick bash iso/build.sh 2>&1 | grep -qx '==> timestamps: SOURCE_DATE_EPOCH=1700000000, as set by the caller'"
+expect 1 "SH-16: a SOURCE_DATE_EPOCH that is not seconds stops the build" env SOURCE_DATE_EPOCH=yesterday SIMURVAN_ISO_COMPRESSION=quick bash iso/build.sh
+nogit=$tmp/nogit
+mkdir -p "$nogit/iso"
+cp iso/build.sh iso/compression.sh "$nogit/iso/"
+expect 1 "SH-16: outside a git checkout, without SOURCE_DATE_EPOCH, it stops instead of using the clock" \
+    env -u SOURCE_DATE_EPOCH GIT_CEILING_DIRECTORIES="$tmp" SIMURVAN_ISO_COMPRESSION=quick bash "$nogit/iso/build.sh"
+expect 0 "SH-16: ... and says how to go on" \
+    bash -c "env -u SOURCE_DATE_EPOCH GIT_CEILING_DIRECTORIES='$tmp' SIMURVAN_ISO_COMPRESSION=quick bash '$nogit/iso/build.sh' 2>&1 | grep -q 'build from a git checkout, or set SOURCE_DATE_EPOCH'"
+
 expect 0 "the release workflow builds release explicitly" grep -qE '^ +SIMURVAN_ISO_COMPRESSION: release$' .github/workflows/iso.yml
 expect 1 "the release workflow never builds fast" grep -qE 'SIMURVAN_ISO_COMPRESSION[:=].*fast' .github/workflows/iso.yml
 expect 0 "the ISO E2E builds fast only for a pull request" \

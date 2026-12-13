@@ -26,7 +26,7 @@ shopt -s inherit_errexit
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 PKG=$(dirname -- "$HERE")
-# shellcheck source=repo.conf
+# shellcheck source=../repo.conf
 source "$PKG/repo.conf"
 would=0 changed=''
 while [[ ${1:-} == --* ]]; do

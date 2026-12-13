@@ -1,0 +1,19 @@
+# Every action in .github/workflows/ runs at a full commit SHA, with the
+# release it is in a comment (audit SH-20): a tag that is moved later runs
+# nothing new here, least of all in the jobs that hold the signing key or
+# PKGS_TOKEN. Dependabot keeps the pins current: it reads the comment,
+# proposes the newer release's SHA and comment together, and the pull
+# request runs CI like any other before a person merges it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(ci)"
+    # One pull request a week for every minor and patch bump; a new major
+    # version comes on its own, since it can change what a step does.
+    groups:
+      actions:
+        update-types: [minor, patch]

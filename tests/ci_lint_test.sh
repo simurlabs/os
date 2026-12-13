@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# CI's own coverage and linting, with no network:
+#
+# - every test (tests/*_test.sh, tests/*_test.py) runs in a workflow: a
+#   test that no job runs proves nothing (audit RC-8's keyring test was
+#   merged unwired);
+# - every shell script in the repository (*.sh, PKGBUILD, *.install, and
+#   any file whose first line runs sh, bash, dash or ash) is on one of the
+#   Shell job's shellcheck lines, and each line follows what a script
+#   sources (-x) from a search path it names (-P) (audit SH-23);
+# - the Shell job puts the pinned ShellCheck on PATH before it checks
+#   any script, and the Workflows job runs actionlint with it (SH-23);
+# - tests/ci/lint-tools.sh pins each tool to a version and a SHA-256 per
+#   machine, and tests/ci/actionlint.sh refuses an actionlint whose
+#   ShellCheck rule did not run (stand-in actionlint here; SH-23).
+#
+# Needs bash, git, python3 with PyYAML.
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+PASS=0 FAIL=0
+check() { # check <name> <cmd...>
+    local name=$1 out
+    shift
+    if out=$("$@" 2>&1); then PASS=$((PASS + 1)); else
+        FAIL=$((FAIL + 1)); printf 'FAIL %s\n%s\n' "$name" "$(tail -n 25 <<<"$out")"
+    fi
+}
+W=$(mktemp -d)
+trap 'rm -rf -- "$W"' EXIT
+
+git -c safe.directory="$ROOT" -C "$ROOT" ls-files >"$W/files" ||
+    { echo "not a git checkout: the list of scripts is git's"; exit 1; }
+
+check "every test in tests/ runs in a workflow" python3 - "$ROOT" <<'PY'
+import glob, os, sys, yaml
+os.chdir(sys.argv[1])
+runs = ""
+for f in glob.glob(".github/workflows/*.yml"):
+    for j in (yaml.safe_load(open(f)).get("jobs") or {}).values():
+        runs += "\n".join(s.get("run") or "" for s in j.get("steps") or []) + "\n"
+tests = sorted(glob.glob("tests/*_test.sh") + glob.glob("tests/*_test.py"))
+assert len(tests) > 50, len(tests)
+missing = [t for t in tests if t not in runs]
+assert not missing, "no workflow runs: " + " ".join(missing)
+PY
+
+check "every shell script in the repository is on a shellcheck line of the Shell job, which follows its sources (-x -P)" python3 - "$ROOT" "$W/files" <<'PY'
+import glob, os, re, shlex, sys, yaml
+root, listing = sys.argv[1], sys.argv[2]
+os.chdir(root)
+def is_shell(f):
+    b = os.path.basename(f)
+    if f.endswith(".sh") or b == "PKGBUILD" or f.endswith(".install"):
+        return True
+    try:
+        first = open(f, "rb").readline(128).decode("utf-8", "replace")
+    except OSError:
+        return False
+    return re.match(r"#!\s*\S*/(?:env\s+)?(?:ba|da|a)?sh\b", first) is not None
+scripts = {f for f in open(listing).read().split("\n") if f and os.path.isfile(f) and is_shell(f)}
+w = yaml.safe_load(open(".github/workflows/ci.yml"))
+covered, bad = set(), []
+for s in w["jobs"]["shell"]["steps"]:
+    for cmd in re.split(r"&&|\n", s.get("run") or ""):
+        argv = shlex.split(cmd)
+        if not argv or argv[0] != "shellcheck":
+            continue
+        opts = [a for a in argv[1:] if a.startswith("-")]
+        if "-x" not in opts or "-P" not in argv:
+            bad.append(f"no -x -P: {cmd.strip()[:100]}")
+        args = argv[1:]
+        files = [a for i, a in enumerate(args) if not a.startswith("-") and args[i - 1] != "-P"]
+        for g in files:
+            m = sorted(glob.glob(g))
+            if not m:
+                bad.append(f"matches nothing: {g}")
+            covered.update(m)
+missing = sorted(scripts - covered)
+bad += [f"not shellchecked: {f}" for f in missing]
+assert len(scripts) > 150, len(scripts)
+assert not bad, "\n".join(bad)
+PY
+
+check "the Shell job puts the pinned ShellCheck on PATH before it checks any script" python3 - "$ROOT/.github/workflows/ci.yml" <<'PY'
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["shell"]["steps"]
+runs = [s.get("run") or "" for s in steps]
+pin = next(i for i, r in enumerate(runs) if "tests/ci/lint-tools.sh" in r)
+assert 'echo "$RUNNER_TEMP/lint-tools" >>"$GITHUB_PATH"' in runs[pin], runs[pin]
+first = next(i for i, r in enumerate(runs) if r.lstrip().startswith("shellcheck"))
+assert pin < first, (pin, first)
+assert any("bash tests/ci_lint_test.sh" in r for r in runs), "this test is not in the Shell job"
+PY
+
+check "the Workflows job runs actionlint with the pinned ShellCheck" python3 - "$ROOT/.github/workflows/ci.yml" <<'PY'
+import sys, yaml
+j = yaml.safe_load(open(sys.argv[1]))["jobs"]["workflows"]
+runs = [s.get("run") or "" for s in j["steps"]]
+assert runs[-2:] == ['bash tests/ci/lint-tools.sh "$RUNNER_TEMP/lint-tools"',
+                     'bash tests/ci/actionlint.sh "$RUNNER_TEMP/lint-tools"'], runs
+PY
+
+check "lint-tools.sh pins ShellCheck and actionlint to a version and a SHA-256 for x86_64 and aarch64" python3 - "$ROOT/tests/ci/lint-tools.sh" <<'PY'
+import re, sys
+t = open(sys.argv[1]).read()
+assert re.search(r"^SHELLCHECK_VERSION=\d+\.\d+\.\d+$", t, re.M)
+assert re.search(r"^ACTIONLINT_VERSION=\d+\.\d+\.\d+$", t, re.M)
+for arch in ("x86_64", "aarch64"):
+    m = re.search(rf"^    {arch}\)\n        sc_arch=\S+ sc_sum=([0-9a-f]{{64}})\n        al_arch=\S+ al_sum=([0-9a-f]{{64}}) ;;$", t, re.M)
+    assert m, arch
+assert "pinned_fetch" in t and "tar -x" in t
+PY
+
+# tests/ci/actionlint.sh against stand-ins: actionlint that runs no
+# ShellCheck (exit 0, says nothing) is refused before the workflows are
+# read; one that reports the canary's SC2086 goes on to the workflows.
+mkdir -p "$W/silent" "$W/works"
+printf '#!/bin/sh\necho "$*" >>"%s/silent/calls"\nexit 0\n' "$W" >"$W/silent/actionlint"
+cat >"$W/works/actionlint" <<S
+#!/usr/bin/env bash
+echo "\$*" >>"$W/works/calls"
+case "\$*" in
+    *canary.yml*) echo 'canary.yml:6:9: shellcheck reported issue in this script: SC2086:info:1:6: Double quote [shellcheck]'; exit 1 ;;
+    *) exit 0 ;;
+esac
+S
+printf '#!/bin/sh\necho "version: 0.11.0"\n' | tee "$W/silent/shellcheck" >"$W/works/shellcheck"
+chmod +x "$W"/silent/* "$W"/works/*
+check "actionlint.sh refuses an actionlint whose ShellCheck rule did not run" bash -c "! bash '$ROOT/tests/ci/actionlint.sh' '$W/silent' 2>'$W/silent/err' && grep -q 'ShellCheck rule did not run' '$W/silent/err' && [[ \$(wc -l <'$W/silent/calls') == 1 ]]"
+check "actionlint.sh checks the workflows once the canary is reported, ignoring only concurrency's queue:" bash -c "bash '$ROOT/tests/ci/actionlint.sh' '$W/works' && [[ \$(wc -l <'$W/works/calls') == 2 ]] && tail -n1 '$W/works/calls' | grep -qxF -- '-no-color -shellcheck $W/works/shellcheck -ignore unexpected key \"queue\" for \"concurrency\" section'"
+
+printf 'ci lint: %d passed, %d failed\n' "$PASS" "$FAIL"
+((FAIL == 0))

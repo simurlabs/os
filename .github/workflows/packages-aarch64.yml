@@ -33,8 +33,16 @@ on:
 permissions:
   contents: read
 
+# Every checkout leaves no token in .git/config (persist-credentials:
+# false): no job here pushes with git, and the tests, builds and what
+# they download cannot use it (audit SH-7).
+
+# Main's publishes (after CI, or by hand on main) wait in one group; any
+# other run, a pull request's or one started on a branch (packaging/
+# dispatch-checks.sh), has its ref's own, so it never takes the place of a
+# publish waiting there.
 concurrency:
-  group: packages-aarch64-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  group: packages-aarch64-${{ github.ref == 'refs/heads/main' && 'publish' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -44,7 +52,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     container:
-      image: debian:trixie
+      image: debian:trixie-20261123@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
       options: --privileged
     steps:
       - name: Host tools
@@ -57,8 +65,9 @@ jobs:
           # The runner's disk is what the Rust tests run out of: give back what apt cached.
           apt-get clean
           rm -rf /var/lib/apt/lists/*
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
         run: bash packaging/fetch-history.sh
@@ -87,7 +96,7 @@ jobs:
             extra=
           fi
           GNUPGHOME=/tmp/gnupg-build KEY_FPR=$BUILD_KEY_FPR bash packaging/build-aarch64.sh /tmp/a64 out $extra
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: packages-aarch64
           path: out/*.pkg.tar.zst

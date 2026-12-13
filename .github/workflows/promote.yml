@@ -58,7 +58,7 @@ jobs:
       reconcile: ${{ steps.p.outputs.reconcile }}
       cut: ${{ steps.p.outputs.cut }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       # Inputs reach the shell as env: variables, never as its text (audit SH-14).
@@ -92,10 +92,10 @@ jobs:
     if: needs.plan.outputs.reconcile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Import the signing key
@@ -131,13 +131,14 @@ jobs:
     if: needs.plan.outputs.cut == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     permissions:
       contents: write        # push the promote/ branch
       pull-requests: write   # open its draft pull request
+      actions: write         # start its checks (workflow_dispatch, audit SH-13)
     steps:
-      - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive
-      - uses: actions/checkout@v4
+      - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive python python-yaml
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Trust the repository key
         run: gpg --batch --import packaging/simurvan-keyring/simurvan.asc
       # soak_days reaches the shell as SOAK_DAYS (audit SH-14); channel-lock.sh
@@ -178,6 +179,7 @@ jobs:
           done
           bash packaging/publish-github.sh candidates "${packages[@]}"
       - name: Open the draft pull request
+        id: push
         if: hashFiles('cut/.nothing') == ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -191,6 +193,7 @@ jobs:
           git -c user.name="simurvan promote" -c user.email="noreply@github.com" \
             commit -m "stable: promote testing's packages of $(date -u +%Y-%m-%d) (ADR 0013)"
           git push origin "$b"
+          echo "branch=$b" >>"$GITHUB_OUTPUT"
           body=$(printf 'Cut from testing. Stable serves these files from %s on, once merged.\n\n~~~\n%s\n~~~\n\nChecked: %s\n' \
             "$(sed -n 's/^soak_until=//p' new.lock)" "$(grep -E '^[0-9a-f]{64}  ' new.lock)" "$(cat verify.txt)")
           code=$(curl -sS -o pr.json -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
@@ -207,16 +210,27 @@ jobs:
               ;;
             *) echo "::error::could not open the pull request (HTTP $code): $(cat pr.json)"; exit 1 ;;
           esac
+      # A branch pushed and a pull request opened with this job's token
+      # start no workflow (GitHub's rule against recursion); a
+      # workflow_dispatch does. Every check a pull request of this branch
+      # would get, the stable lock's check in CI among them, on its head
+      # commit, whatever became of the pull request (audit SH-13).
+      - name: Start the pull request's checks
+        if: ${{ !cancelled() && steps.push.outputs.branch != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.push.outputs.branch }}
+        run: bash packaging/dispatch-checks.sh "$BRANCH"
 
   mirror:
     needs: [plan, reconcile]
     if: always() && !cancelled() && needs.reconcile.result != 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed jq gnupg curl
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Copy every channel to the Codeberg mirror
