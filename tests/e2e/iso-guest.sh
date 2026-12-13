@@ -320,8 +320,9 @@ wait_until() { # wait_until SECONDS CMD...: true once CMD is
 # file would be: no record, and foot's theme file another theme's (the
 # terminal is not on the screen at the login). At the login: that file is
 # the configured theme's again, its old copy kept as .bak, the six files on
-# record, and the shell's theme.json, already right, not written (its time
-# kept).
+# record (a key is a lowercase name, `hyprlock-theme` with a hyphen since
+# ADR 0137), and the shell's theme.json, already right, not written (its
+# time kept).
 THEME_C=/home/saman/.config
 THEME_RECORD=/home/saman/.local/state/simurvan/theme-applied
 theme_login_prepare() {
@@ -334,7 +335,7 @@ theme_login_check() {
     want=$(runuser -u saman -- env HOME=/home/saman simurvan theme render foot 2>&1)
     got=$(cat -- "$THEME_C/foot/simurvan-theme.ini" 2>&1)
     [[ $got == "$want" ]] && grep -qF -- '--theme lajvard' "$THEME_C/foot/simurvan-theme.ini.bak" 2>/dev/null &&
-        [[ $(grep -c $'^[a-z]*\t[0-9a-f]\{64\}$' "$THEME_RECORD" 2>/dev/null) == 6 ]] &&
+        [[ $(grep -c $'^[a-z][a-z-]*\t[0-9a-f]\{64\}$' "$THEME_RECORD" 2>/dev/null) == 6 ]] &&
         [[ $(stat -c %y -- "$THEME_C/simurvan/theme.json" 2>&1) == "$(cat "$STATE/theme-json-time")" ]] &&
         journalctl -b -q --no-pager -o cat -t simurvan-theme 2>/dev/null | grep -qF 'foot/simurvan-theme.ini.bak' &&
         pass "ADR 0080: the login applied the theme again: a stale foot theme file is the configured theme's, its copy kept as .bak, theme.json untouched, six files on record" ||
@@ -1378,7 +1379,7 @@ refusals() {
     sync
     o=$(out_of simurvan update -y)
     printf '%s\n' "$o" >>"$STATE/log"
-    grep -q 'exit=2' <<<"$o" && grep -q 'MiB free' <<<"$o" && unchanged &&
+    grep -q 'exit=1' <<<"$o" && grep -q 'MiB free' <<<"$o" && unchanged &&
         pass "P a full EFI partition: the update refuses, nothing changed" || fail "P full ESP" "$o"
     rm -f /boot/e2e-fill
     sync
@@ -1386,7 +1387,7 @@ refusals() {
     o=$(out_of simurvan update -y)
     printf '%s\n' "$o" >>"$STATE/log"
     mount -o remount,rw /boot
-    grep -q 'exit=2' <<<"$o" && grep -q 'read-only' <<<"$o" && unchanged &&
+    grep -q 'exit=1' <<<"$o" && grep -q 'read-only' <<<"$o" && unchanged &&
         pass "P a read-only EFI partition: the update refuses, nothing changed" || fail "P read-only ESP" "$o"
     umount /boot
     o=$(out_of simurvan update -y)
@@ -1394,7 +1395,7 @@ refusals() {
     local d
     d=$(simurvan doctor 2>&1)
     mount /boot
-    grep -q 'exit=2' <<<"$o" && grep -q 'nothing is mounted there' <<<"$o" && unchanged &&
+    grep -q 'exit=1' <<<"$o" && grep -q 'nothing is mounted there' <<<"$o" && unchanged &&
         grep -q '^\[FAIL\] boot .*nothing is mounted there' <<<"$d" &&
         pass "P an unmounted EFI partition: the update refuses, doctor says so" || fail "P unmounted ESP" "$o; $(grep boot <<<"$d"); changed: $(what_changed)"
     cp /boot/limine/limine.conf "$STATE/limine.conf.good"

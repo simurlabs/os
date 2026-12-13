@@ -1,0 +1,32 @@
+# audit SY-11: regression test(s), before (base a6ec121 = origin/main 1d7ad4b + IC-12/IC-13) and after (fix/audit-lows)
+Commands: RUSTFLAGS="-D warnings" CARGO_BUILD_JOBS=1 cargo test --locked (before: worktree at base with only the new test(s) added; after: full `cargo test --all --locked --no-fail-fast`).
+
+## Before
+### b-sy11.log (exit 101)
+```
+error: test failed, to rerun pass `-p simurvan-system --lib`
+  process didn't exit successfully: `/workspace/work/os/target-pr3-before/debug/build/simurvan-system/e4067cd02626018d/out/simurvan_system-e4067cd02626018d a_real_ctrl_c_while_pacman_runs_does_not_end_the_update` (signal: 2, SIGINT: terminal interrupt signal)
+```
+
+## After
+```
+[all2.log] test update::tests::a_real_ctrl_c_while_pacman_runs_does_not_end_the_update ... ok
+```
+
+## CI fix (2026-12-13): exec::tests::a_captured_program_gets_its_own_group_only_while_ctrl_c_is_held under arch-chroot
+CI (PR #217, head a1cd30c): "Build for aarch64 against the pinned copy" job 150888330831 and "Update, undo, rollback, power cut (aarch64 VM)" job 150888330803, both in makepkg check() inside arch-chroot:
+  panicked at crates/simurvan-system/src/exec.rs:303:9: assertion failed: held.is_some()
+Root cause (test only): the child ran `cat /proc/$$/stat`. arch-chroot mounts /proc and then runs `unshare --fork --pid chroot …` (arch-install-scripts arch-chroot.in, offline_mode: $pid_unshare), so `$$` is the child's pid in the new PID namespace while /proc shows the parent's: /proc/$$ named no process. The child now reads /proc/self/stat (resolved by /proc in any namespace); the code under test is unchanged.
+Reproduced locally the same way (sudo unshare -pf, /proc of the parent namespace, 3000 pids used first):
+```
+== sysbin (PID namespace, parent's /proc, as arch-chroot)
+thread 'exec::tests::a_captured_program_gets_its_own_group_only_while_ctrl_c_is_held' (3003) panicked at crates/simurvan-system/src/exec.rs:303:9:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 332 filtered out; finished in 0.00s
+== sysbin plain
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 332 filtered out; finished in 0.00s
+== sysbin2 (PID namespace, parent's /proc, as arch-chroot)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 332 filtered out; finished in 0.00s
+== sysbin2 plain
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 332 filtered out; finished in 0.00s
+```
+(sysbin = before, sysbin2 = after.) Whole simurvan-system lib under that namespace after the fix: 333 passed, 0 failed.

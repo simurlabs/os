@@ -177,12 +177,12 @@ CONF
     o=$(out_of simurvan update -y 9>&-)
     exec 9>&-
     # shellcheck disable=SC2016  # literal backticks in simurvan's message
-    grep -q 'exit=2' <<<"$o" && grep -q 'another `simurvan update` is running' <<<"$o" &&
+    grep -q 'exit=1' <<<"$o" && grep -q 'another `simurvan update` is running' <<<"$o" &&
         pass "E a second update is refused while one runs" || fail "E update lock" "$o"
     touch /var/lib/pacman/db.lck
     o=$(out_of simurvan update -y)
     rm -f /var/lib/pacman/db.lck
-    grep -q 'exit=2' <<<"$o" && grep -q 'pacman is running' <<<"$o" &&
+    grep -q 'exit=1' <<<"$o" && grep -q 'pacman is running' <<<"$o" &&
         pass "F update refused while pacman holds its lock" || fail "F pacman lock" "$o"
     o=$(out_of runuser -u nobody -- simurvan update -y)
     grep -q 'exit=2' <<<"$o" && grep -q 'needs root' <<<"$o" &&

@@ -1,0 +1,54 @@
+# audit SY-17: regression test(s), before (base a6ec121 = origin/main 1d7ad4b + IC-12/IC-13) and after (fix/audit-lows)
+Commands: RUSTFLAGS="-D warnings" CARGO_BUILD_JOBS=1 cargo test --locked (before: worktree at base with only the new test(s) added; after: full `cargo test --all --locked --no-fail-fast`).
+
+## Before
+### b-sys.log (exit 101)
+```
+test layout::tests::refuses_a_boot_that_does_not_name_the_root_subvolume ... FAILED
+thread 'gpu::tests::a_gpu_no_driver_took_this_boot_is_named_by_its_modalias' (172849) panicked at crates/simurvan-system/src/gpu.rs:327:9:
+  left: []
+ right: ["i915", "nouveau", "nvidia"]
+thread 'hardware_rows::tests::a_damaged_record_puts_only_what_the_table_may_give_on_the_system' (172850) panicked at crates/simurvan-system/src/hardware_rows.rs:601:9:
+  left: ["=1", "mem_sleep_default=deep", "nvidia_drm.modeset=1", "quiet\"", "snd_hda_intel.power_save=0"]
+ right: ["mem_sleep_default=deep", "nvidia_drm.modeset=1", "snd_hda_intel.power_save=0"]
+---- layout::tests::refuses_a_boot_that_does_not_name_the_root_subvolume stdout ----
+thread 'layout::tests::refuses_a_boot_that_does_not_name_the_root_subvolume' (172851) panicked at crates/simurvan-system/src/layout.rs:467:9:
+    layout::tests::refuses_a_boot_that_does_not_name_the_root_subvolume
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p simurvan-system --lib`
+```
+
+## After
+```
+[all2.log] test layout::tests::refuses_a_boot_that_does_not_name_the_root_subvolume ... ok
+```
+
+## Review fix (2026-12-13): recovery is not refused; the message names the fix per boot
+Boot paths checked: every Simurvan Limine entry (current, two slots, trial, fallback initramfs) is built from one command line (limine.rs `standard`, `with_trial_entry`), which every install writes with rootflags=subvol=@ (install-core steps.rs `cmdline`); the systemd-boot update fallback copies the normal entry's options (fallback.rs); archinstall-era systemd-boot entries carry rootflags=subvol=@; nothing in Simurvan sets a btrfs default subvolume, so a boot without it on an installed machine mounts the top level and was already refused (/ is not /@); Simurvan writes no snapshot boot entries, and a root that is a snapshot is refused by the /@ check as before. Gap found: update and rollback *recovery* (update::recover_undo, rollback::recover) called layout::check, so the new refusal would stop the undo of a cut-off update or the finishing of a cut-off rollback, leaving the system half changed. Recovery now uses layout::check_to_finish (the layout without the boot-name check).
+
+### Before (recover_undo still calling layout::check; new test added)
+```
+---- update::tests::a_boot_that_does_not_name_the_root_still_undoes_a_cut_off_update stdout ----
+
+thread 'update::tests::a_boot_that_does_not_name_the_root_still_undoes_a_cut_off_update' (290401) panicked at crates/simurvan-system/src/update.rs:4371:9:
+assertion `left == right` failed
+  left: None
+ right: Some(Undone { pre: 60 })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    update::tests::a_boot_that_does_not_name_the_root_still_undoes_a_cut_off_update
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 332 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p simurvan-system --lib`
+```
+Before for layout::tests::a_boot_that_does_not_name_the_root_is_told_its_fix_and_does_not_stop_a_recovery: does not compile (no check_to_finish), and the old message had no GRUB fix nor "restart into Simurvan's own entry".
+
+### After
+```
+test layout::tests::a_boot_that_does_not_name_the_root_is_told_its_fix_and_does_not_stop_a_recovery ... ok
+test layout::tests::refuses_a_boot_that_does_not_name_the_root_subvolume ... ok
+test update::tests::a_boot_that_does_not_name_the_root_still_undoes_a_cut_off_update ... ok
+```

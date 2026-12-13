@@ -1,0 +1,24 @@
+# audit SY-19: regression test(s), before (base a6ec121 = origin/main 1d7ad4b + IC-12/IC-13) and after (fix/audit-lows)
+Commands: RUSTFLAGS="-D warnings" CARGO_BUILD_JOBS=1 cargo test --locked (before: worktree at base with only the new test(s) added; after: full `cargo test --all --locked --no-fail-fast`).
+
+## Before
+### b-sys.log (exit 101)
+```
+test hardware_rows::tests::a_damaged_record_puts_only_what_the_table_may_give_on_the_system ... FAILED
+thread 'gpu::tests::a_gpu_no_driver_took_this_boot_is_named_by_its_modalias' (172849) panicked at crates/simurvan-system/src/gpu.rs:327:9:
+  left: []
+ right: ["i915", "nouveau", "nvidia"]
+---- hardware_rows::tests::a_damaged_record_puts_only_what_the_table_may_give_on_the_system stdout ----
+thread 'hardware_rows::tests::a_damaged_record_puts_only_what_the_table_may_give_on_the_system' (172850) panicked at crates/simurvan-system/src/hardware_rows.rs:601:9:
+  left: ["=1", "mem_sleep_default=deep", "nvidia_drm.modeset=1", "quiet\"", "snd_hda_intel.power_save=0"]
+ right: ["mem_sleep_default=deep", "nvidia_drm.modeset=1", "snd_hda_intel.power_save=0"]
+thread 'layout::tests::refuses_a_boot_that_does_not_name_the_root_subvolume' (172851) panicked at crates/simurvan-system/src/layout.rs:467:9:
+    hardware_rows::tests::a_damaged_record_puts_only_what_the_table_may_give_on_the_system
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 320 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p simurvan-system --lib`
+```
+
+## After
+```
+[all2.log] test hardware_rows::tests::a_damaged_record_puts_only_what_the_table_may_give_on_the_system ... ok
+```

@@ -13,12 +13,17 @@ use simurvan_system::{Exec, Machine, limine};
 /// What became of this install's firmware entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// It was already there, in `BootOrder`.
+    /// It was already there, and is first in `BootOrder`: put there when
+    /// another entry came before it (ADR 0031: the firmware starts this
+    /// install first).
     Present,
     /// It was written and read back, first in `BootOrder`.
     Created,
     /// The firmware would not keep it (why, in words).
     Refused(String),
+    /// It is there, in `BootOrder`, but the firmware would not put it first
+    /// (why, in words): another entry may start before it.
+    NotFirst(String),
 }
 
 /// What [`register`] did, for the install's notes and journal.
@@ -124,11 +129,11 @@ pub fn register<E: Exec>(
     let alive = partitions(live);
     let mut removed = Vec::new();
     let mut kept = Vec::new();
-    let mut present = false;
+    let mut present = Vec::new();
     for e in before.iter().filter(|e| is_ours(live.arch, e)) {
         let stale = if on(e, partuuid) {
             if e.in_order {
-                present = true;
+                present.push(e.number);
             }
             !e.in_order
         } else {
@@ -162,9 +167,9 @@ pub fn register<E: Exec>(
             }
         }
     }
-    if present {
+    if !present.is_empty() {
         return Registration {
-            outcome: Outcome::Present,
+            outcome: put_first(live, &present),
             removed,
             kept,
         };
@@ -205,6 +210,43 @@ pub fn register<E: Exec>(
         outcome,
         removed,
         kept,
+    }
+}
+
+/// Put this install's entry first in `BootOrder`, the others kept in their
+/// order, and read the order back. `own` is every entry of this install's
+/// that `BootOrder` lists; the one it names first is moved. Nothing is
+/// written when it is first already.
+fn put_first<E: Exec>(live: &Machine<E>, own: &[u16]) -> Outcome {
+    let Some(order) = limine::boot_order(live) else {
+        return Outcome::NotFirst("the firmware's boot order cannot be read".to_owned());
+    };
+    let Some(&first_own) = order.iter().find(|n| own.contains(n)) else {
+        return Outcome::NotFirst("the firmware's boot order no longer lists it".to_owned());
+    };
+    if order.first() == Some(&first_own) {
+        return Outcome::Present;
+    }
+    let wanted: Vec<u16> = std::iter::once(first_own)
+        .chain(order.iter().copied().filter(|&n| n != first_own))
+        .collect();
+    let arg = wanted
+        .iter()
+        .map(|n| format!("{n:04X}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    if let Err(e) = live
+        .exec
+        .output("efibootmgr", &["--quiet", "--bootorder", &arg])
+    {
+        return Outcome::NotFirst(format!("efibootmgr could not change the boot order: {e}"));
+    }
+    match limine::boot_order(live) {
+        Some(after) if after.first() == Some(&first_own) => Outcome::Present,
+        Some(_) => Outcome::NotFirst(
+            "the firmware accepted the new boot order but did not keep it".to_owned(),
+        ),
+        None => Outcome::NotFirst("the firmware's boot order cannot be read back".to_owned()),
     }
 }
 
@@ -293,6 +335,63 @@ pub(crate) mod tests {
                 .iter()
                 .any(|c| c.starts_with("efibootmgr"))
         );
+    }
+
+    /// Audit IC-12: this install's entry is there (the EFI partition kept
+    /// its GUID) but another system's comes first in `BootOrder`. It is
+    /// moved to the front, the others keep their order, and nothing new
+    /// is created.
+    #[test]
+    fn an_entry_already_there_but_not_first_is_moved_to_the_front() {
+        let t = tempfile::tempdir().expect("temp dir");
+        entry(t.path(), 1, "Simurvan", OURS, LOADER);
+        entry(
+            t.path(),
+            0,
+            "Windows Boot Manager",
+            OTHER_DISK,
+            "\\EFI\\Microsoft\\Boot\\bootmgfw.efi",
+        );
+        order(t.path(), &[0, 2, 1]);
+        let root = t.path().to_owned();
+        let machine = live(
+            t.path(),
+            Script::default().effect("efibootmgr --quiet --bootorder", move || {
+                order(&root, &[1, 0, 2]);
+            }),
+        );
+        let r = register(&machine, "/dev/vda", "1", OURS, &[]);
+        assert_eq!(r.outcome, Outcome::Present);
+        let seen = machine.exec.seen();
+        assert!(
+            seen.iter()
+                .any(|c| c == "efibootmgr --quiet --bootorder 0001,0000,0002"),
+            "{seen:?}"
+        );
+        assert!(!seen.iter().any(|c| c.contains("--create")), "{seen:?}");
+        assert_eq!(limine::boot_order(&machine), Some(vec![1, 0, 2]));
+    }
+
+    /// Audit IC-12: when the firmware will not reorder (efibootmgr fails,
+    /// or the write is not kept), the outcome says so instead of claiming
+    /// the entry is first.
+    #[test]
+    fn an_entry_the_firmware_will_not_put_first_is_said() {
+        for script in [
+            Script::default().fail("efibootmgr --quiet --bootorder", "Input/output error"),
+            Script::default(),
+        ] {
+            let t = tempfile::tempdir().expect("temp dir");
+            entry(t.path(), 1, "Simurvan", OURS, LOADER);
+            order(t.path(), &[0, 1]);
+            let machine = live(t.path(), script);
+            let r = register(&machine, "/dev/vda", "1", OURS, &[]);
+            assert!(
+                matches!(&r.outcome, Outcome::NotFirst(why)
+                    if why.contains("Input/output error") || why.contains("did not keep")),
+                "{r:?}"
+            );
+        }
     }
 
     #[test]

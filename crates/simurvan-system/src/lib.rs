@@ -33,6 +33,7 @@ pub mod fallback;
 pub mod gpu;
 pub mod hardware_rows;
 pub mod input;
+pub mod interrupt;
 pub mod journal;
 pub mod layout;
 pub mod limine;

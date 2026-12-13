@@ -876,6 +876,7 @@ name = "simurvan-system"
 version = "0.0.1"
 dependencies = [
  "serde_json",
+ "signal-hook",
  "tempfile",
  "thiserror",
 ]
