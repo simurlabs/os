@@ -1,0 +1,60 @@
+Audit RC-25 (info): doc comments attached to the wrong item.
+Decision (Saman, handoff 2026-12-13 section 5): fix them (doc comments only).
+Root cause (main 206a585): a doc comment written for one item was left above another when code was inserted between them; rustdoc and readers take the `///` lines straight above an item as its doc.
+- crates/simurvan-doctor/src/lib.rs:169 "Run every check in a fixed order." sat on `fn now_unix` (:170) instead of `pub fn run_all` (:176).
+- crates/simurvan-installer/src/tui.rs:153 "What is typed on *You*" sat above `qr_rows`' own doc (:157) instead of `const YOU` (:197).
+- crates/simurvan-installer/src/tui.rs:1511 "What a stopped install changed on the disk" sat above `again`'s doc (:1518) instead of `what_changed` (:1540).
+- crates/simurvan-installer/src/tui.rs:2177 `render_all`'s doc with `# Errors` sat above `sample_report` (:2185) instead of `render_all` (:2207).
+Fix: each comment moved to its item; `now_unix` got its own one-line doc. No code changes.
+Regression test: crates/simurvan-installer/tests/doc_placement.rs (reads the sources: the items are private or in a binary crate, where rustdoc output is not built by tests).
+
+=== BEFORE (main 206a585 + only the new tests), RUSTFLAGS="-D warnings" cargo test --locked -p simurvan-installer --test doc_placement
+running 4 tests
+test again_and_what_changed_each_carry_their_own_doc ... FAILED
+test render_all_carries_its_doc_and_errors_section_not_sample_report ... FAILED
+test what_is_typed_on_you_is_the_doc_of_the_you_fields_not_of_the_qr_code ... FAILED
+test the_doctors_check_order_is_documented_on_run_all_not_on_the_clock ... FAILED
+
+failures:
+
+---- again_and_what_changed_each_carry_their_own_doc stdout ----
+
+thread 'again_and_what_changed_each_carry_their_own_doc' panicked at crates/simurvan-installer/tests/doc_placement.rs:66:5:
+assertion failed: first_line(TUI, "pub fn again(").starts_with("R on a stopped install")
+
+---- render_all_carries_its_doc_and_errors_section_not_sample_report stdout ----
+
+thread 'render_all_carries_its_doc_and_errors_section_not_sample_report' panicked at crates/simurvan-installer/tests/doc_placement.rs:77:5:
+assertion failed: first_line(TUI,
+        "pub fn render_all(").starts_with("Every screen with example data")
+
+---- what_is_typed_on_you_is_the_doc_of_the_you_fields_not_of_the_qr_code stdout ----
+
+thread 'what_is_typed_on_you_is_the_doc_of_the_you_fields_not_of_the_qr_code' panicked at crates/simurvan-installer/tests/doc_placement.rs:60:5:
+assertion failed: says(TUI, "const YOU:", "What is typed on *You*")
+
+---- the_doctors_check_order_is_documented_on_run_all_not_on_the_clock stdout ----
+
+thread 'the_doctors_check_order_is_documented_on_run_all_not_on_the_clock' panicked at crates/simurvan-installer/tests/doc_placement.rs:49:5:
+assertion failed: says(DOCTOR, "pub fn run_all(", "Run every check in a fixed order.")
+
+failures:
+    again_and_what_changed_each_carry_their_own_doc
+    render_all_carries_its_doc_and_errors_section_not_sample_report
+    the_doctors_check_order_is_documented_on_run_all_not_on_the_clock
+    what_is_typed_on_you_is_the_doc_of_the_you_fields_not_of_the_qr_code
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+exit 101
+
+=== AFTER (fix/audit-info)
+running 4 tests
+test again_and_what_changed_each_carry_their_own_doc ... ok
+test render_all_carries_its_doc_and_errors_section_not_sample_report ... ok
+test what_is_typed_on_you_is_the_doc_of_the_you_fields_not_of_the_qr_code ... ok
+test the_doctors_check_order_is_documented_on_run_all_not_on_the_clock ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+exit 0

@@ -39,7 +39,7 @@ notify() { # notify URGENCY TITLE BODY
 # The modules built with DKMS that are missing or hold a kernel back, as
 # `simurvan hardware modules` prints them; empty when all is well.
 unbuilt=$(simurvan hardware modules 2>/dev/null | awk -F'\t' '$1 == "missing" || $1 == "held"') || unbuilt=''
-if [[ -n $unbuilt && $(cat -- "$TOLD_MODULES" 2>/dev/null) != "$unbuilt" ]]; then
+if [[ -n $unbuilt && $(cat -- "$TOLD_MODULES" 2>/dev/null || true) != "$unbuilt" ]]; then
     meanwhile="Until then, a network cable or a phone's internet shared over USB (USB tethering) connects this computer. 'simurvan doctor' says more."
     while IFS=$'\t' read -r kind _row module kernel release what todo; do
         case $kind in
@@ -51,6 +51,7 @@ if [[ -n $unbuilt && $(cat -- "$TOLD_MODULES" 2>/dev/null) != "$unbuilt" ]]; the
                 id=''
                 notify normal "Kernel update held back" \
                     "$kernel $release waits: $what. Everything else is updated, and this computer keeps the kernel whose Wi-Fi works. ${todo^}." ;;
+            *) ;; # the awk above passes only missing and held
         esac
     done <<<"$unbuilt"
     mkdir -p -- "$(dirname -- "$TOLD_MODULES")" 2>/dev/null && printf '%s\n' "$unbuilt" >"$TOLD_MODULES" 2>/dev/null
@@ -68,7 +69,7 @@ for p in $later; do
     pacman -Qq -- "$p" >/dev/null 2>&1 || { missing=1; break; }
 done
 told_already() { # told_already LAST_TRY
-    [[ -r $TOLD && $(cat -- "$TOLD" 2>/dev/null) == "$1" ]]
+    [[ -r $TOLD && $(cat -- "$TOLD" 2>/dev/null || true) == "$1" ]]
 }
 remember_told() { # remember_told LAST_TRY
     mkdir -p -- "$(dirname -- "$TOLD")" 2>/dev/null && printf '%s\n' "$1" >"$TOLD" 2>/dev/null
@@ -118,7 +119,7 @@ if ((!missing)); then
         read -ra pkgs <<<"${st_pkgs:-$later}"
         # A driver that did not build was said above, not "installed".
         [[ -n $unbuilt ]] ||
-            notify normal "Drivers installed" "$(words "${pkgs[@]}") is installed. Restart the computer to start using it."
+            notify normal "Drivers installed" "$(words "${pkgs[@]}" || true) is installed. Restart the computer to start using it."
         remember_told "$st_last"
     fi
     exit 0
@@ -140,10 +141,10 @@ while :; do
             waiting-network)
                 if ((found_at_boot > 0)); then
                     notify normal "New hardware needs a driver" \
-                        "Simurvan found new hardware in this computer: it needs $what. $(how "${pkgs[@]}") It installs on its own; nothing to type."
+                        "Simurvan found new hardware in this computer: it needs $what. $(how "${pkgs[@]}" || true) It installs on its own; nothing to type."
                 else
                     notify normal "Drivers are waiting for a network" \
-                        "This computer needs $what, which was not on the install medium. $(how "${pkgs[@]}") It installs on its own; nothing to type."
+                        "This computer needs $what, which was not on the install medium. $(how "${pkgs[@]}" || true) It installs on its own; nothing to type."
                 fi ;;
             installing)
                 notify low "Installing drivers" "Installing $what. You can keep working; it is used from the next restart." ;;
@@ -169,6 +170,7 @@ while :; do
                 notify critical "Drivers cannot be installed" \
                     "${st[error]:-The hardware plan cannot be read.} Run 'simurvan doctor' for details."
                 exit 0 ;;
+            *) ;; # a state bin/hardware-later does not write: nothing to say
         esac
         said=$key
     fi

@@ -1,0 +1,50 @@
+Audit RC-22 (info): the unattended installer printed the recovery key to stdout whatever stdout was.
+Decision (Saman, handoff 2026-12-13 section 5): print the key only on a TTY, else write it to a 0600 file and point to it.
+Root cause (main 661cb0a): crates/simurvan-installer/src/main.rs:347-352 (`unattended`): after the install it read steps::RECOVERY_KEY and said ` ok Recovery key (...): <key>` on stdout unconditionally; a captured serial console, a CI or ssh log or a pipe kept the disk's second key.
+The 0600 file already exists: install-core steps.rs:2284-2288 writes the key with secret::write_secret (O_CREAT|O_EXCL|O_NOFOLLOW, mode 0600) to /run/simurvan/recovery-key, in a 0700 folder (secret::private_dir), on the live system's tmpfs, before luksAddKey reads it; nothing new is written.
+Fix: recovery_key_line(key_file, on_terminal): the key only when stdout is a terminal (std::io::IsTerminal); otherwise a line naming the file (root only, in memory, copy it before rebooting). docs/ISO.md updated; ADR 0143.
+Unchanged: the guided install (its Done screen is on the console), the E2E (tests/e2e/dual-live.sh reads the file).
+Regression tests: tests::the_recovery_key_is_printed_only_to_a_terminal, tests::an_install_without_a_recovery_key_says_nothing_of_one (simurvan-installer binary).
+Before: the tests do not compile on main (no function separates the line from stdout's kind); the old code printed the key on every stdout.
+
+=== BEFORE (main 661cb0a + only the two tests), RUSTFLAGS="-D warnings" cargo test --locked -p simurvan-installer --bin simurvan-installer recovery_key
+error[E0425]: cannot find function `recovery_key_line` in this scope
+   --> crates/simurvan-installer/src/main.rs:683:21
+    |
+683 |         let shown = recovery_key_line(&file, true).expect("a line");
+    |                     ^^^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `recovery_key_line` in this scope
+   --> crates/simurvan-installer/src/main.rs:685:22
+    |
+685 |         let logged = recovery_key_line(&file, false).expect("a line");
+    |                      ^^^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `recovery_key_line` in this scope
+   --> crates/simurvan-installer/src/main.rs:698:20
+    |
+698 |         assert_eq!(recovery_key_line(&file, true), None);
+    |                    ^^^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `recovery_key_line` in this scope
+   --> crates/simurvan-installer/src/main.rs:699:20
+    |
+699 |         assert_eq!(recovery_key_line(&file, false), None);
+    |                    ^^^^^^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `simurvan-installer` (bin "simurvan-installer" test) due to 4 previous errors
+exit 101
+
+=== AFTER (fix/audit-info)
+running 6 tests
+test tests::an_install_without_a_recovery_key_says_nothing_of_one ... ok
+test tests::the_recovery_key_is_printed_only_to_a_terminal ... ok
+test tui::tests::ctrl_c_on_done_waits_for_the_recovery_key_too ... ok
+test tui::tests::done_waits_for_the_recovery_keys_last_group_typed_back ... ok
+test tui::tests::done_shows_the_recovery_key_only_after_a_good_install ... ok
+test tui::tests::the_recovery_key_qr_code_is_half_blocks_with_a_quiet_zone ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 86 filtered out; finished in 0.14s
+
+exit 0

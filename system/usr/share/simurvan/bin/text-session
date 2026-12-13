@@ -10,7 +10,7 @@
 # greetd starts it as the person who logged in, through agreety --cmd.
 set -u
 
-shell=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)
+shell=$({ getent passwd "$UID" 2>/dev/null || true; } | cut -d: -f7)
 [[ -n $shell && -x $shell ]] || shell=/bin/bash
 printf '%s\n' \
     "A text session: the desktop is not started on this screen." \

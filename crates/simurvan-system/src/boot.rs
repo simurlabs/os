@@ -45,7 +45,17 @@ fn kernel_files(dir: &Path) -> Result<Vec<String>, Error> {
 /// check its length, rename over `to`. A failure never leaves `to` half
 /// written.
 fn copy_durable(from: &Path, to: &Path) -> Result<(), Error> {
+    // Read before the bytes are: a write to `from` during the copy then
+    // leaves it with a later time than the one the copy is given.
+    let began = std::time::SystemTime::now();
+    let modified = std::fs::metadata(from)
+        .and_then(|md| md.modified())
+        .map_err(io_err(from))?;
     let tmp = stage(from, to)?;
+    if let Err(e) = keep_time(&tmp, modified, began) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     let done = std::fs::rename(&tmp, to);
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -209,13 +219,82 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     same().unwrap_or(false)
 }
 
-/// Whether `copy` holds exactly `names`, each byte for byte the same as in
-/// `boot`.
+/// The coarsest time a file system Simurvan copies kernels from keeps:
+/// FAT's, 2 seconds (`/boot` is the EFI partition, ADR 0010).
+const TIME_GRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Give the copy `copy` its source's modification time `modified`, when
+/// that time was more than [`TIME_GRAIN`] before the copy `began`: no
+/// later write to the source can then be stamped with it, so a source
+/// that still has it is the bytes that were copied ([`unchanged_since_copy`]).
+/// A source written within the grain of the copy keeps the copy's own time,
+/// and the next comparison reads both (as git treats a "racily clean"
+/// file in its index).
+fn keep_time(
+    copy: &Path,
+    modified: std::time::SystemTime,
+    began: std::time::SystemTime,
+) -> Result<(), Error> {
+    if modified.checked_add(TIME_GRAIN).is_none_or(|t| t >= began) {
+        return Ok(());
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(copy)
+        .and_then(|f| f.set_modified(modified))
+        .map_err(io_err(copy))
+}
+
+/// Whether `copy`, made by [`copy_durable`] from `source`, still holds
+/// `source`'s bytes by what the two say of themselves: the same size and
+/// the same modification time, given to the copy on purpose
+/// ([`keep_time`]), which shows as its inode's change time (ctime) at
+/// least [`TIME_GRAIN`] after that time. A copy that kept its own time can
+/// share the source's by chance (the kernel stamps both from a clock that
+/// moves in ticks), so such a copy is never trusted this way. Nothing is
+/// read, so most pacman transactions (which do not touch the kernel) no
+/// longer read every kernel and initramfs twice (audit SY-23).
+fn unchanged_since_copy(source: &Path, copy: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(s), Ok(c)) = (std::fs::metadata(source), std::fs::metadata(copy)) else {
+        return false;
+    };
+    let (Ok(s_time), Ok(c_time)) = (s.modified(), c.modified()) else {
+        return false;
+    };
+    let changed = u64::try_from(c.ctime())
+        .ok()
+        .zip(u32::try_from(c.ctime_nsec()).ok());
+    let given = changed
+        .and_then(|(secs, nanos)| {
+            std::time::UNIX_EPOCH.checked_add(std::time::Duration::new(secs, nanos))
+        })
+        .zip(c_time.checked_add(TIME_GRAIN))
+        .is_some_and(|(changed, grain_later)| grain_later <= changed);
+    s.len() == c.len() && s_time == c_time && given
+}
+
+/// Whether `copy` holds exactly `names`, each the same as in `boot`: by
+/// size and time when the copy kept its source's time
+/// ([`unchanged_since_copy`]), else byte for byte. A copy found the same
+/// byte for byte is given its source's time then, when it can be
+/// ([`keep_time`]), so the next transaction need not read it again.
 fn same_files(boot: &Path, copy: &Path, names: &[String]) -> bool {
     kernel_files(copy).ok().as_deref() == Some(names)
-        && names
-            .iter()
-            .all(|n| same_file(&boot.join(n), &copy.join(n)))
+        && names.iter().all(|n| {
+            let (b, c) = (boot.join(n), copy.join(n));
+            if unchanged_since_copy(&b, &c) {
+                return true;
+            }
+            let began = std::time::SystemTime::now();
+            let modified = std::fs::metadata(&b).and_then(|md| md.modified());
+            let same = same_file(&b, &c);
+            if let (true, Ok(t)) = (same, modified) {
+                // A time it cannot be given only means reading it again.
+                let _ = keep_time(&c, t, began);
+            }
+            same
+        })
 }
 
 /// The kernel copy to restore from under `root` (a mounted snapshot, a
@@ -415,6 +494,94 @@ pub(crate) mod tests {
             .map(|d| d.filter_map(Result::ok).map(|e| e.file_name()).collect())
             .unwrap_or_default();
         assert_eq!(left, vec![std::ffi::OsString::from("boot")]);
+    }
+
+    /// Set `p`'s modification time `secs` seconds into the past.
+    fn age(p: &Path, secs: u64) {
+        let t = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(p)
+            .expect("open");
+        assert!(f.set_modified(t).is_ok());
+    }
+
+    fn age_boot(t: &Path, secs: u64) {
+        for n in names_in(&t.join("boot")) {
+            if is_kernel_file(&n) {
+                age(&t.join("boot").join(n), secs);
+            }
+        }
+    }
+
+    fn modified(p: &Path) -> Option<std::time::SystemTime> {
+        std::fs::metadata(p).and_then(|m| m.modified()).ok()
+    }
+
+    #[test]
+    fn a_kernel_with_its_copys_size_and_time_is_not_read_again() {
+        let t = tempfile::tempdir().expect("temp dir");
+        write_boot(t.path(), "k6.17");
+        age_boot(t.path(), 3600);
+        assert!(backup(&m(t.path())).is_ok());
+        let copy = backup_dir_in(t.path()).join("vmlinuz-linux");
+        let boot = t.path().join("boot/vmlinuz-linux");
+        assert_eq!(
+            modified(&copy),
+            modified(&boot),
+            "the copy keeps the kernel's time"
+        );
+        // Bytes changed behind the copy's back, size and time kept: only a
+        // read would see them, and an unchanged kernel is not read.
+        let kept = modified(&copy).expect("time");
+        assert!(std::fs::write(&copy, "XXXXX").is_ok());
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&copy)
+            .expect("open");
+        assert!(f.set_modified(kept).is_ok());
+        assert!(backup(&m(t.path())).is_ok());
+        assert_eq!(read(&copy), "XXXXX");
+    }
+
+    #[test]
+    fn a_kernel_written_within_the_time_grain_of_its_copy_is_compared_byte_for_byte() {
+        let t = tempfile::tempdir().expect("temp dir");
+        write_boot(t.path(), "k6.17");
+        assert!(backup(&m(t.path())).is_ok());
+        let copy = backup_dir_in(t.path()).join("vmlinuz-linux");
+        let boot = t.path().join("boot/vmlinuz-linux");
+        assert!(
+            !unchanged_since_copy(&boot, &copy),
+            "a fresh kernel's copy is not trusted by its time"
+        );
+        // Rewritten in the same grain, same size, same time: still copied.
+        let was = modified(&boot).expect("time");
+        assert!(std::fs::write(&boot, "k6.18").is_ok());
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&boot)
+            .expect("open");
+        assert!(f.set_modified(was).is_ok());
+        assert!(backup(&m(t.path())).is_ok());
+        assert_eq!(read(&copy), "k6.18");
+    }
+
+    #[test]
+    fn a_kernel_changed_after_its_copy_is_copied_again_and_a_same_one_gets_its_time() {
+        let t = tempfile::tempdir().expect("temp dir");
+        write_boot(t.path(), "k6.17");
+        assert!(backup(&m(t.path())).is_ok());
+        let copy = backup_dir_in(t.path()).join("vmlinuz-linux");
+        let boot = t.path().join("boot/vmlinuz-linux");
+        // Read byte for byte once its time is old enough, then given it.
+        age_boot(t.path(), 3600);
+        assert!(backup(&m(t.path())).is_ok());
+        assert_eq!(modified(&copy), modified(&boot));
+        // A new kernel of the same size has a new time: copied.
+        assert!(std::fs::write(&boot, "k6.18").is_ok());
+        assert!(backup(&m(t.path())).is_ok());
+        assert_eq!(read(&copy), "k6.18");
     }
 
     #[test]

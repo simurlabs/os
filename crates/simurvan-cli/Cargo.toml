@@ -22,11 +22,10 @@ simurvan-install-core = { path = "../simurvan-install-core" }
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
-sha2 = "0.10"
+sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-serde_json.workspace = true
 
 [lints]
 workspace = true

@@ -92,7 +92,7 @@ while IFS= read -r card; do
     else
         log "cannot hold $card"
     fi
-done < <(cards)
+done < <(cards || true)
 
 if [[ -n ${NOTIFY_SOCKET:-} || -n ${SIMURVAN_NOTIFY:-} ]]; then
     ${SIMURVAN_NOTIFY:-systemd-notify --ready} || true

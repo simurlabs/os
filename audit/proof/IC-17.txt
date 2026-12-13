@@ -1,0 +1,43 @@
+Audit IC-17 (info): the passphrase key slot's argon2id memory cost was left to cryptsetup's benchmark on the live system.
+Decision (Saman, handoff 2026-12-13 section 5): --pbkdf-memory = min(1 GiB, MemTotal/2), logged.
+Root cause (main 206a585): crates/simurvan-install-core/src/steps.rs:2236-2253 ran `cryptsetup luksFormat --type luks2 --batch-mode --pbkdf argon2id --label Simurvan --key-file K PART` with no memory cost. libcryptsetup then caps argon2 memory at half the physical memory and, under 4 GiB without swap, at half of the memory free at that moment (lib/utils_pbkdf.c pbkdf_adjusted_phys_memory_kb, _SC_AVPHYS_PAGES; cryptsetup(8) --pbkdf-memory, https://man7.org/linux/man-pages/man8/cryptsetup.8.html), which on the live system (medium in RAM, page cache full) is far below what the installed machine has; nothing recorded the result.
+Fix: preflight::mem_total (the MemTotal reader preflight already had, now shared); step 4 passes --pbkdf-memory min(1048576 KiB, MemTotal/2) (nothing when /proc/meminfo cannot be read); after the format the slot's kdf is read back with `cryptsetup luksDump --dump-json-metadata` and the install log (Event::Note, the journal) says memory, passes, threads, what was asked, and when cryptsetup took less. ADR 0141.
+Decision left for Saman (in the PR body): cryptsetup's benchmark and small-machine cap still apply; forcing the cost would need --pbkdf-force-iterations (fixed time cost), not taken.
+Regression tests: steps::install_tests::the_passphrase_slot_asks_one_gib_of_memory_whatever_is_free_during_the_install, a_small_machine_asks_half_its_memory_and_a_lowered_cost_is_logged.
+Not verified: a real cryptsetup run (the tests use the install's scripted executor).
+Before (main 206a585 + the two tests), the luksFormat command the install ran:
+  cryptsetup luksFormat --type luks2 --batch-mode --pbkdf argon2id --label Simurvan --key-file <tmp> /dev/nvme0n1p6
+
+=== BEFORE (main 206a585 + only the new tests), RUSTFLAGS="-D warnings" cargo test --locked -p simurvan-install-core --lib -- passphrase_slot small_machine_asks
+running 2 tests
+test steps::install_tests::the_passphrase_slot_asks_one_gib_of_memory_whatever_is_free_during_the_install ... FAILED
+test steps::install_tests::a_small_machine_asks_half_its_memory_and_a_lowered_cost_is_logged ... FAILED
+
+failures:
+
+---- steps::install_tests::the_passphrase_slot_asks_one_gib_of_memory_whatever_is_free_during_the_install stdout ----
+
+thread 'steps::install_tests::the_passphrase_slot_asks_one_gib_of_memory_whatever_is_free_during_the_install' panicked at crates/simurvan-install-core/src/steps.rs:7160:9:
+["bsdtar -xOf <tmp>/usr/local/share/simurvan/pkgs/simurvan-snapshot-2026.11.29-1-any.pkg.tar.zst etc/pacman.d/simurvan-archive", "systemctl stop reflector.service reflector.timer", "pacman -Syy --noconfirm", "lsblk -J -b -d -o PATH,TYPE,SIZE,MODEL,SERIAL,WWN,ID-LINK /dev/nvme0n1", "pkill -f simurvan-keyring /mnt ", "pkill -f pacman-key --gpgdir /mnt/etc/pacman.d/gnupg", "pkill -f gpg[a-z-]* .*--homedir /mnt/etc/pacman.d/gnupg", "pkill -f gpg-agent.*--homedir /mnt/etc/pacman.d/gnupg", "pkill -f ^tar -x.* -C /mnt", "umount -R /mnt", "umount -l /run/simurvan/install/live-root", "lsblk -l -n -o PA ...
+
+---- steps::install_tests::a_small_machine_asks_half_its_memory_and_a_lowered_cost_is_logged stdout ----
+
+thread 'steps::install_tests::a_small_machine_asks_half_its_memory_and_a_lowered_cost_is_logged' panicked at crates/simurvan-install-core/src/steps.rs:7176:9:
+["bsdtar -xOf <tmp>/usr/local/share/simurvan/pkgs/simurvan-snapshot-2026.11.29-1-any.pkg.tar.zst etc/pacman.d/simurvan-archive", "systemctl stop reflector.service reflector.timer", "pacman -Syy --noconfirm", "lsblk -J -b -d -o PATH,TYPE,SIZE,MODEL,SERIAL,WWN,ID-LINK /dev/nvme0n1", "pkill -f simurvan-keyring /mnt ", "pkill -f pacman-key --gpgdir /mnt/etc/pacman.d/gnupg", "pkill -f gpg[a-z-]* .*--homedir /mnt/etc/pacman.d/gnupg", "pkill -f gpg-agent.*--homedir /mnt/etc/pacman.d/gnupg", "pkill -f ^tar -x.* -C /mnt", "umount -R /mnt", "umount -l /run/simurvan/install/live-root", "lsblk -l -n -o PA ...
+
+failures:
+    steps::install_tests::a_small_machine_asks_half_its_memory_and_a_lowered_cost_is_logged
+    steps::install_tests::the_passphrase_slot_asks_one_gib_of_memory_whatever_is_free_during_the_install
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 355 filtered out; finished in 0.08s
+
+exit 101
+
+=== AFTER (fix/audit-info)
+running 2 tests
+test steps::install_tests::a_small_machine_asks_half_its_memory_and_a_lowered_cost_is_logged ... ok
+test steps::install_tests::the_passphrase_slot_asks_one_gib_of_memory_whatever_is_free_during_the_install ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 355 filtered out; finished in 0.14s
+
+exit 0

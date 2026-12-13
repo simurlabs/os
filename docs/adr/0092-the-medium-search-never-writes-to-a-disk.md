@@ -1,6 +1,6 @@
 # 0092. The medium search never writes to a disk
 
-- Status: proposed (2026-12-11)
+- Status: accepted (2026-12-13, Saman)
 - Date: 2026-12-11
 - Audit: SH-4 (high), at main 01c42c5
 - Builds on: the live initramfs's medium search (`hooks/simurvan-medium`, 2026-12-01, "it must work with every USB boot maker"), [0035](0035-small-live-initramfs-and-own-gpu-fallback.md) (the live initramfs), [0025](0025-trusted-medium-and-hardware-report.md) (nothing is written to a disk before the summary is confirmed), [0089](0089-the-live-system-boots-from-the-system-image.md) (the same hook mounts the live root; not changed here)

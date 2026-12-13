@@ -57,12 +57,12 @@ gpu_line() {
         # A PCI GPU by its ids; the firmware's framebuffer (simpledrm on
         # simple-framebuffer, ADR 0050) has none, and is named alone.
         ids=
-        [[ -r $c/device/vendor ]] && ids=" $(cat -- "$c/device/vendor" 2>/dev/null):$(cat -- "$c/device/device" 2>/dev/null)"
+        [[ -r $c/device/vendor ]] && ids=" $(cat -- "$c/device/vendor" 2>/dev/null || true):$(cat -- "$c/device/device" 2>/dev/null || true)"
         found+=("$(realpath -- "$c/device" 2>/dev/null || echo "$c")"$'\t'"${drv:-no driver}$ids")
     done
     while IFS=$'\t' read -r _ entry; do
         line+="${line:+, }$entry"
-    done < <(((${#found[@]})) && printf '%s\n' "${found[@]}" | LC_ALL=C sort)
+    done < <(((${#found[@]})) && { printf '%s\n' "${found[@]}" || true; } | LC_ALL=C sort || true)
     printf '%s\n' "${line:-none}"
 }
 
@@ -86,6 +86,7 @@ case ${1:-} in
         dbus-update-activation-environment "${vars[@]}" || rc=1
         exit "$rc"
         ;;
+    *) ;; # a command: run below, with the variables in front
 esac
 ((${#vars[@]} == 0)) && exec "$@"
 exec env "${vars[@]}" "$@"

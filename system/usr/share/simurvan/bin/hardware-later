@@ -84,7 +84,7 @@ fi
 # A record a power cut left empty or blank: jq reads no input there and
 # prints nothing, which read as "nothing waits" and disabled the timer for
 # good (audit CR-06). Said as damaged instead; the timer stays.
-if [[ -z $(tr -d '[:space:]' <"$RECORD") ]]; then
+if [[ -z $(tr -d '[:space:]' <"$RECORD" || true) ]]; then
     write_state error "error=the hardware plan record is damaged (empty): the hardware this machine needs is neither recorded nor installed"
     echo "the hardware plan record ($RECORD) is damaged (empty); nothing installed" >&2
     exit 0
@@ -127,7 +127,7 @@ if ((${#missing[@]} == 0)); then
     rows=$(jq -r '[.rows[] | select(.later == true and .status == "pending" and (((.cmdline // []) + (.modprobe // []) + (.services // [])) | length) > 0) | .row] | join(" ")' "$RECORD" 2>/dev/null) || rows=''
     [[ -n $rows ]] && settings=$(settings_waiting)
     if [[ -z $settings ]]; then
-        write_state "done" "packages=$(tr '\n' ' ' <<<"$later $later_nf" | xargs)" "attempts=${prev[attempts]:-0}" "last_try=${prev[last_try]:-}"
+        write_state "done" "packages=$(tr '\n' ' ' <<<"$later $later_nf" | xargs || true)" "attempts=${prev[attempts]:-0}" "last_try=${prev[last_try]:-}"
         echo "the hardware plan is whole: nothing left for later"
         finish
         exit 0

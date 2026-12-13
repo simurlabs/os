@@ -1,0 +1,39 @@
+Audit RC-23 (info): dependencies declared in several crates; a duplicate test dependency.
+Decision (Saman, handoff 2026-12-13 section 5): sha2 to the workspace dependencies, drop the duplicate dev-dependency; ratatui later. The toolchain pin in the same line of the handoff is left to Saman (not done here; `rust-toolchain.toml` keeps `channel = "stable"`).
+Root cause (main 206a585): `sha2 = "0.10"` in crates/simurvan-cli/Cargo.toml:25, crates/simurvan-doctor/Cargo.toml:15, crates/simurvan-install-core/Cargo.toml:17; `rustix 0.38` in crates/simurvan-install-core/Cargo.toml:18 and crates/simurvan-installer/Cargo.toml:23; crates/simurvan-config/Cargo.toml:19 lists `toml` again under [dev-dependencies] (already :14), crates/simurvan-cli/Cargo.toml:29 `serde_json` again (already :23).
+Fix: `sha2 = "0.10"` and `rustix = { version = "0.38", default-features = false }` in [workspace.dependencies]; the crates use `.workspace = true` with their own features; the two duplicate dev-dependency lines removed. Cargo.lock unchanged (`--locked` builds). ADR 0140.
+Regression test: crates/simurvan-config/tests/workspace_manifests.rs.
+
+=== BEFORE (main 206a585 + only the new tests), RUSTFLAGS="-D warnings" cargo test --locked -p simurvan-config --test workspace_manifests
+running 2 tests
+test no_member_lists_a_dependency_again_for_its_tests ... FAILED
+test a_crate_two_members_take_at_one_version_is_a_workspace_dependency ... FAILED
+
+failures:
+
+---- no_member_lists_a_dependency_again_for_its_tests stdout ----
+
+thread 'no_member_lists_a_dependency_again_for_its_tests' panicked at crates/simurvan-config/tests/workspace_manifests.rs:96:5:
+already a dependency: [("crates/simurvan-cli", "serde_json"), ("crates/simurvan-config", "toml")]
+
+---- a_crate_two_members_take_at_one_version_is_a_workspace_dependency stdout ----
+
+thread 'a_crate_two_members_take_at_one_version_is_a_workspace_dependency' panicked at crates/simurvan-config/tests/workspace_manifests.rs:74:5:
+declare these in [workspace.dependencies] and use `.workspace = true`: [(("rustix", "0.38"), ["crates/simurvan-install-core", "crates/simurvan-installer"]), (("sha2", "0.10"), ["crates/simurvan-cli", "crates/simurvan-doctor", "crates/simurvan-install-core"])]
+
+failures:
+    a_crate_two_members_take_at_one_version_is_a_workspace_dependency
+    no_member_lists_a_dependency_again_for_its_tests
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+exit 101
+
+=== AFTER (fix/audit-info)
+running 2 tests
+test a_crate_two_members_take_at_one_version_is_a_workspace_dependency ... ok
+test no_member_lists_a_dependency_again_for_its_tests ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+exit 0

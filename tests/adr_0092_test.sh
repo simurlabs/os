@@ -5,8 +5,8 @@
 # ext4 then replays its journal, btrfs its log tree and XFS its log, so a
 # Linux left hibernated or shut down uncleanly was written to by a live boot.
 #
-# 1. The ADR: proposed, indexed, in the changelog; it cites the kernel's
-#    documentation for each option and records what archiso and
+# 1. The ADR: accepted (2026-12-13), indexed, in the changelog; it cites
+#    the kernel's documentation for each option and records what archiso and
 #    omarchy-iso do.
 # 2. The search (_sm_scan and its handler), run in dash and busybox ash
 #    against stand-ins for lsblk, blkid, blockdev, mount and losetup:
@@ -49,7 +49,7 @@ trap cleanup EXIT
 # 1. The ADR.
 ok "the ADR exists" test -n "$A"
 if [[ -n $A ]]; then
-    ok "it is proposed" grep -q '^- Status: proposed' "$A"
+    ok "it is accepted" grep -qxF -- '- Status: accepted (2026-12-13, Saman)' "$A"
     ok "it is audit SH-4" grep -q 'SH-4' "$A"
     ok "it cites the kernel's ext4 documentation (ro,noload)" bash -c "grep -q 'admin-guide/ext4.rst' '$A' && grep -q 'ro,noload' '$A'"
     ok "btrfs's (rescue=nologreplay)" bash -c "grep -q 'rescue=nologreplay' '$A' && grep -qi 'btrfs-man5\|btrfs(5)' '$A'"

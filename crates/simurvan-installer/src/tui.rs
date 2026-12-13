@@ -150,7 +150,6 @@ impl Rescue {
     }
 }
 
-/// What is typed on *You* (ADR 0024 decision 1: typing only for these).
 /// `text` as a QR code in half blocks, two modules a cell, with the
 /// standard quiet zone of 4: light modules are drawn (the console is dark), so a phone
 /// reads dark on light. Empty when it does not fit a QR code.
@@ -194,6 +193,7 @@ fn hash_of(s: &str) -> u64 {
     h.finish()
 }
 
+/// What is typed on *You* (ADR 0024 decision 1: typing only for these).
 const YOU: [&str; 5] = [
     "Your name",
     "User name",
@@ -1508,9 +1508,6 @@ impl App {
         }
     }
 
-    /// What a stopped install changed on the disk, in words (ADR 0023
-    /// decision 8): before the partition step nothing; a free-space
-    /// install never touched the other partitions.
     /// R on a stopped install: the same plan from its first step, the
     /// screen as it was when it began. Step 1 releases what the stopped run
     /// left mounted or open and removes an unfinished free-space install
@@ -1537,6 +1534,9 @@ impl App {
         Some(c)
     }
 
+    /// What a stopped install changed on the disk, in words (ADR 0023
+    /// decision 8): before the partition step nothing; a free-space
+    /// install never touched the other partitions.
     pub fn what_changed(&self) -> &'static str {
         let free = self
             .plan
@@ -2175,12 +2175,6 @@ fn loadkeys_now(map: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Every screen with example data, as text, into `dir` (`--render DIR`):
-/// what the screens look like without a machine, for review and docs.
-///
-/// # Errors
-///
-/// Fails when a file cannot be written.
 /// The hardware report the rendered screens show: a laptop with hybrid
 /// graphics and Wi-Fi firmware missing.
 fn sample_report() -> Report {
@@ -2204,6 +2198,12 @@ fn sample_plan() -> Vec<String> {
     ]
 }
 
+/// Every screen with example data, as text, into `dir` (`--render DIR`):
+/// what the screens look like without a machine, for review and docs.
+///
+/// # Errors
+///
+/// Fails when a file cannot be written.
 #[allow(clippy::too_many_lines, reason = "one example per screen")]
 pub fn render_all(dir: &std::path::Path) -> Result<(), String> {
     let d = disks::parse(

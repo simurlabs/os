@@ -166,13 +166,15 @@ fn fail(id: &'static str, summary: impl Into<String>, hint: impl Into<String>) -
     }
 }
 
-/// Run every check in a fixed order.
+/// Seconds since the Unix epoch by the system clock; 0 when the clock
+/// reads earlier than that.
 fn now_unix() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
 
+/// Run every check in a fixed order.
 pub fn run_all(host: &Host) -> Vec<CheckResult> {
     vec![
         check_os(host),

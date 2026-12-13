@@ -29,7 +29,7 @@ SETUP_USER=${SIMURVAN_SETUP_USER_CMD:-/usr/share/simurvan/bin/setup-user}
 # failure never stops the login.
 if [[ ! -e ${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua ]]; then
     if command -v systemd-cat >/dev/null; then
-        timeout 20 "$SETUP_USER" 2>&1 | systemd-cat -t simurvan-setup-user
+        { timeout 20 "$SETUP_USER" 2>&1 || true; } | systemd-cat -t simurvan-setup-user
     else
         timeout 20 "$SETUP_USER" >/dev/null 2>&1
     fi
@@ -43,7 +43,7 @@ fi
 theme_apply=
 if command -v simurvan >/dev/null; then
     if command -v systemd-cat >/dev/null; then
-        timeout 2 simurvan theme apply 2>&1 | systemd-cat -t simurvan-theme &
+        { timeout 2 simurvan theme apply 2>&1 || true; } | systemd-cat -t simurvan-theme &
     else
         timeout 2 simurvan theme apply >/dev/null 2>&1 &
     fi
@@ -51,7 +51,7 @@ if command -v simurvan >/dev/null; then
 fi
 
 for d in "$SYS"/class/drm/card*/device/driver; do
-    if [[ $(readlink -- "$d" 2>/dev/null) == */vmwgfx ]]; then
+    if [[ $(readlink -- "$d" 2>/dev/null || true) == */vmwgfx ]]; then
         export SIMURVAN_CLIENT_SOFTWARE=1
         break
     fi
@@ -68,7 +68,7 @@ greeter_line() { # greeter_line NAME: the first line of $LIB/NAME, or nothing
     [[ -f $f && ! -L $f ]] || return 0
     size=$(stat -c %s -- "$f" 2>/dev/null) || return 0
     ((size <= 4096)) || return 0
-    timeout 1 head -c 4096 -- "$f" 2>/dev/null | head -n 1
+    { timeout 1 head -c 4096 -- "$f" 2>/dev/null || true; } | head -n 1
 }
 kept=$(greeter_line software)
 [[ -n $kept && $kept == "$gpu" ]] && export SIMURVAN_CLIENT_SOFTWARE=1
@@ -98,7 +98,7 @@ ppm_ok() { # ppm_ok FILE: a whole binary PPM of 8 bits per channel
     ((size <= COVER_MAX)) || return 1
     # The header, with every other byte made '?'; the x keeps a pixel byte
     # of 0x0a from being taken as trailing newlines and dropped.
-    head=$(head -c 32 -- "$f" 2>/dev/null | LC_ALL=C tr -c 'P0-9 \n' '?'; echo x)
+    head=$({ head -c 32 -- "$f" 2>/dev/null || true; } | LC_ALL=C tr -c 'P0-9 \n' '?'; echo x)
     re=$'^P6\n([1-9][0-9]{0,4}) ([1-9][0-9]{0,4})\n255\n'
     [[ $head =~ $re ]] || return 1
     w=${BASH_REMATCH[1]} h=${BASH_REMATCH[2]}
@@ -139,7 +139,7 @@ fi
 # A system.toml that is not valid, or no answer within 2 s, leaves the
 # motion as it was; it never stops the login.
 if [[ ${SIMURVAN_REDUCED_MOTION:-} != 1 ]] && command -v simurvan >/dev/null &&
-    [[ $(timeout 2 simurvan config get appearance.reduced_motion 2>/dev/null) == true ]]; then
+    [[ $(timeout 2 simurvan config get appearance.reduced_motion 2>/dev/null || true) == true ]]; then
     export SIMURVAN_REDUCED_MOTION=1
 fi
 

@@ -395,5 +395,26 @@ check "UI-6: the rail's projects and its Add are named buttons" bash -c 'grep -q
 check "UI-6: the island's workspace dots are named buttons" grep -qxF '                            Accessible.name: "Workspace " + modelData + (active ? ", current" : "")' "$ROOT/shell/bar/Island.qml"
 check "UI-6: the motion follows SIMURVAN_REDUCED_MOTION (set by the session and the login screen)" grep -qxF '    readonly property bool reducedMotion: Quickshell.env("SIMURVAN_REDUCED_MOTION") === "1"' "$ROOT/shell/services/Theme.qml"
 
+# ADR 0036's test-only switches are decided before any window exists: a
+# binding that reads the file while the objects are made (blockLoading,
+# text(), then FileView's `loaded`, since the file is empty), never a value
+# set in Component.onCompleted, which runs after the Variants made the
+# island and the rail (or the greeter's window) and Quickshell still gave
+# them windows: the flash the shell-watch E2E case caught (follow-up of
+# job 150856639153).
+draws_nothing_binding() { # draws_nothing_binding <qml> <file id>
+    python3 - "$1" "$2" <<'PY'
+import re, sys
+q, fid = open(sys.argv[1]).read(), sys.argv[2]
+m = re.search(r"readonly property bool drawNothing: \{\n\s*" + fid + r"\.text\(\);\n\s*return " + fid + r"\.loaded;\n\s*\}", q)
+assert m, "drawNothing is not a binding on " + fid + ".loaded"
+assert not re.search(r"drawNothing\s*=[^=]", q), "drawNothing is assigned"
+for block in re.findall(r"Component\.onCompleted:\s*(\{.*?\n\s*\}|[^\n]*)", q, re.S):
+    assert fid not in block, "read in Component.onCompleted"
+PY
+}
+check "ADR 0036: the shell's draw-nothing switch is a binding read before the island and the rail are made" draws_nothing_binding "$ROOT/shell/shell.qml" drawNothingFile
+check "ADR 0036: the greeter's draw-nothing switch is a binding read before its window is made" draws_nothing_binding "$ROOT/shell/greeter/Greeter.qml" drawNothingFile
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

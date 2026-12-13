@@ -1,6 +1,6 @@
 # 0094. A rollback cut off anywhere still boots, and the next boot finishes it or takes it back
 
-- Status: proposed (2026-12-11)
+- Status: accepted (2026-12-13, Saman)
 - Date: 2026-12-11
 - Audit fix SY-1 (high). Builds on [0008](0008-rollback-by-subvolume-swap.md) (rollback by swapping `@`), [0009](0009-update-journal.md) (a journal, recovered at boot), [0010](0010-fallback-boot-entry.md) (the fallback entry, nothing renamed over on FAT), [0021](0021-limine-bootloader.md) (Limine's slots and the kept modules of its amendment of 2026-11-30), [0059](0059-the-removable-path-keeps-a-known-good-config.md).
 - Does not edit 0008, 0009 or 0010 in place. Where it differs from them (0008's "every step that fails is undone", which held only for errors returned in the process), this ADR decides.

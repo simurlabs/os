@@ -31,7 +31,7 @@ why() {
     fi
     for d in "$SYS"/class/drm/card*/device/driver; do
         [[ -e $d || -L $d ]] || continue
-        if [[ $(readlink -- "$d" 2>/dev/null) == */nvidia* ]]; then
+        if [[ $(readlink -- "$d" 2>/dev/null || true) == */nvidia* ]]; then
             echo "no: a display is on NVIDIA's driver"
             return
         fi
@@ -41,7 +41,7 @@ why() {
 
 case ${1:-} in
     --why) why ;;
-    '') [[ $(why) == yes ]] ;;
+    '') [[ $(why || true) == yes ]] ;;
     *)
         echo "usage: leave-frame [--why]" >&2
         exit 2

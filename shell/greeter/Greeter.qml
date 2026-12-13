@@ -306,18 +306,20 @@ Scope {
     // Tests only (ADR 0036): with this file the greeter runs and shows
     // nothing, as on a GPU whose buffers Hyprland cannot show; its
     // watchdog (/usr/share/simurvan/bin/greeter) must then give tty1 to
-    // the text login. Nothing creates it outside the ISO E2E test. Read
-    // before any window exists (Component.onCompleted): FileView's own read
-    // is on a thread, and its answer can come after the window is shown.
-    property bool drawNothing: false
+    // the text login. Nothing creates it outside the ISO E2E test (an empty
+    // file: `loaded`, not its text, says it is there). A binding, read
+    // while the greeter's objects are made, before the Variants below make
+    // a window (as the desktop shell's, shell.qml).
+    readonly property bool drawNothing: {
+        drawNothingFile.text();
+        return drawNothingFile.loaded;
+    }
     FileView {
         id: drawNothingFile
         path: "/etc/simurvan/e2e/greeter-draws-nothing"
         blockLoading: true
         printErrors: false
-        onLoaded: root.drawNothing = true
     }
-    Component.onCompleted: drawNothingFile.text()
 
     // One line into bin/greeter's pipe, opened for reading and writing so it
     // never blocks, and only when it is the pipe (a path that is anything

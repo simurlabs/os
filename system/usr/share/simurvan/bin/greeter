@@ -132,7 +132,7 @@ text_login() { # text_login REASON [PRIORITY]: never returns
 vmwgfx() {
     local d
     for d in "$SYS"/class/drm/card*/device/driver; do
-        [[ $(readlink -- "$d" 2>/dev/null) == */vmwgfx ]] && return 0
+        [[ $(readlink -- "$d" 2>/dev/null || true) == */vmwgfx ]] && return 0
     done
     return 1
 }
@@ -146,7 +146,7 @@ cards() {
         readlink -- "$c/device/driver" 2>/dev/null || echo none
     done
 }
-firmware_only() { ! cards | grep -qv '/simple-framebuffer$'; }
+firmware_only() { ! { cards || true; } | grep -qv '/simple-framebuffer$'; }
 
 remember() { # remember NAME TEXT: $LIB/NAME holds TEXT
     mkdir -p -- "$LIB" 2>/dev/null
@@ -158,14 +158,14 @@ if ! command -v Hyprland >/dev/null || ! command -v qs >/dev/null; then
 fi
 
 # A GPU driver that binds late: the display device comes a moment later.
-if [[ -z $(cards) ]]; then
+if [[ -z $(cards || true) ]]; then
     note "no display device yet (no DRM card): waiting up to $CARD_WAIT s for the GPU's driver" info
     card_end=$((SECONDS + CARD_WAIT))
-    while [[ -z $(cards) ]] && ((SECONDS < card_end)); do sleep 0.5; done
-    if [[ -z $(cards) ]]; then
+    while [[ -z $(cards || true) ]] && ((SECONDS < card_end)); do sleep 0.5; done
+    if [[ -z $(cards || true) ]]; then
         text_login "no display device (no DRM card) after $CARD_WAIT s"
     fi
-    note "a display device appeared (GPU: $("$CLIENT_ENV" --gpu 2>/dev/null))" info
+    note "a display device appeared (GPU: $("$CLIENT_ENV" --gpu 2>/dev/null || true))" info
 fi
 
 # This machine's GPUs as one line: the key of what is remembered. A disk
@@ -220,7 +220,7 @@ if "$LEAVE_FRAME"; then
     export SIMURVAN_LEAVE_FRAME=1
 else
     unset SIMURVAN_LEAVE_FRAME
-    note "the login screen's last frame is not left on the screen ($("$LEAVE_FRAME" --why 2>/dev/null))" info
+    note "the login screen's last frame is not left on the screen ($("$LEAVE_FRAME" --why 2>/dev/null || true))" info
 fi
 # ADR 0076: where the frame is handed on at all (bin/leave-frame), the
 # greeter's Hyprland keeps what the display shows (the boot screen's bird,
@@ -241,7 +241,7 @@ fi
 # not valid, or no answer within 2 s, leaves the motion on.
 MACHINE_CONFIG=${SIMURVAN_MACHINE_CONFIG:-/etc/simurvan/system.toml}
 if [[ ${SIMURVAN_REDUCED_MOTION:-} != 1 && -f $MACHINE_CONFIG ]] && command -v simurvan >/dev/null &&
-    [[ $(timeout 2 simurvan config get --file "$MACHINE_CONFIG" appearance.reduced_motion 2>/dev/null) == true ]]; then
+    [[ $(timeout 2 simurvan config get --file "$MACHINE_CONFIG" appearance.reduced_motion 2>/dev/null || true) == true ]]; then
     export SIMURVAN_REDUCED_MOTION=1
 fi
 # Read by client-env, which the greeter's Hyprland puts in front of qs:
@@ -253,7 +253,7 @@ fi
 : >"$run/hyprland.log"
 if journal_ok; then
     "${hypr_env[@]}" Hyprland --config "$GREETER_HYPR" \
-        > >(tee -a -- "$run/hyprland.log" | "$JOURNAL" -t simurvan-greeter-hyprland) 2>&1 &
+        > >({ tee -a -- "$run/hyprland.log" || true; } | "$JOURNAL" -t simurvan-greeter-hyprland || true) 2>&1 &
 else
     "${hypr_env[@]}" Hyprland --config "$GREETER_HYPR" >"$run/hyprland.log" 2>&1 &
 fi
@@ -288,8 +288,8 @@ drawn() {
     sig=$(cat -- "$run/instance" 2>/dev/null)
     [[ -n $sig ]] || return 1
     {
-        HYPRLAND_INSTANCE_SIGNATURE=$sig hyprctl -j layers
-        HYPRLAND_INSTANCE_SIGNATURE=$sig hyprctl -j clients
+        HYPRLAND_INSTANCE_SIGNATURE=$sig hyprctl -j layers || true
+        HYPRLAND_INSTANCE_SIGNATURE=$sig hyprctl -j clients || true
     } 2>/dev/null | grep -qE '"(namespace|class)": *"simurvan-greeter"'
 }
 
@@ -361,7 +361,7 @@ if [[ -e $run/launched ]]; then
 fi
 # greeter/hyprland.lua writes "failed" when quickshell itself ended badly.
 if [[ -e $run/failed ]]; then
-    text_login "the greeter exited with $(cat -- "$run/failed")"
+    text_login "the greeter exited with $(cat -- "$run/failed" || true)"
 fi
 # Killed by a signal (an abort, a segfault): a crash, said as one, at the
 # journal's error priority, never just an exit code the text login hides

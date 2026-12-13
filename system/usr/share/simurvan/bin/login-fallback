@@ -133,9 +133,10 @@ note() {
                 "screen's basic mode is used, drawn by the CPU." \
                 ""
             ;;
+        *) ;; # no known cause (known_cause): only the lines above and below
     esac
     printf '%s\n' \
-        "Why: $1 (GPU: $(gpu))" \
+        "Why: $1 (GPU: $(gpu || true))" \
         "Report it: log in, run simurvan doctor, send to $REPORT" \
         ""
 }
@@ -144,7 +145,7 @@ state_lines() { # state_lines graphical|text [REASON [CAUSE]]: a login's record
     printf 'login\t%s\n' "$1"
     [[ -n ${2:-} ]] && printf 'reason\t%s\n' "$2"
     [[ -n ${3:-} ]] && printf 'cause\t%s\n' "$3"
-    printf 'gpu\t%s\n' "$(gpu)"
+    printf 'gpu\t%s\n' "$(gpu || true)"
 }
 
 # record: the greeter's own record, in its own directory, as the greeter.
@@ -218,7 +219,7 @@ display_later() {
 state_cause() {
     local s c
     s=$(greeter_state)
-    [[ $(awk -F'\t' '$1 == "login" { print $2; exit }' <<<"$s") == text ]] || return 0
+    [[ $(awk -F'\t' '$1 == "login" { print $2; exit }' <<<"$s" || true) == text ]] || return 0
     c=$(awk -F'\t' '$1 == "cause" { print $2; exit }' <<<"$s")
     known_cause "$c" && echo "$c"
     return 0
@@ -228,8 +229,8 @@ state_cause() {
 # text login), which the watch never takes tty1 from.
 someone_logged_in() {
     local s
-    for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
-        [[ $(loginctl show-session "$s" -p Class --value 2>/dev/null) == user ]] && return 0
+    for s in $({ loginctl list-sessions --no-legend 2>/dev/null || true; } | awk '{print $1}'); do
+        [[ $(loginctl show-session "$s" -p Class --value 2>/dev/null || true) == user ]] && return 0
     done
     return 1
 }
@@ -272,7 +273,7 @@ watch() {
         return 0
     fi
     reason="the login screen did not come up within $DEADLINE s"
-    log "$reason (GPU: $(gpu)); the text login takes tty1"
+    log "$reason (GPU: $(gpu || true)); the text login takes tty1"
     printf '%s\n' "$reason" | put reason || log "the reason could not be kept in $OWN; the text login gives greetd's"
     systemctl start --no-block simurvan-text-login.service
 }
@@ -285,9 +286,9 @@ issue() {
         reason="the login service (greetd) stopped${result:+: $result}"
     fi
     c=$(cause)
-    state_lines text "$reason" "$c" | put state || log "the text login could not be recorded in $OWN"
-    note "$reason" "$c" | put text-login.issue || log "the text login's screen could not be written in $OWN"
-    log "text login on tty1: $reason (GPU: $(gpu))"
+    { state_lines text "$reason" "$c" || true; } | put state || log "the text login could not be recorded in $OWN"
+    { note "$reason" "$c" || true; } | put text-login.issue || log "the text login's screen could not be written in $OWN"
+    log "text login on tty1: $reason (GPU: $(gpu || true))"
     [[ -n $c ]] && display_later "$c"
     return 0
 }
@@ -304,7 +305,7 @@ display() {
         end=$((SECONDS + SETTLE))
         while ((SECONDS < end)) && ! has_picture; do sleep 1; done
         if has_picture; then
-            log "a display appeared after the login screen gave up (GPU: $(gpu)): no driver kept off; the next boot tries the login screen again" info
+            log "a display appeared after the login screen gave up (GPU: $(gpu || true)): no driver kept off; the next boot tries the login screen again" info
             return 0
         fi
     fi
@@ -345,7 +346,7 @@ display() {
         log "the fallback is set for the next boot; not restarting now (a picture, or someone logged in)" info
         return 0
     fi
-    if [[ $("$SIMURVAN" state 2>/dev/null | awk '$1 == "display" { sub(/:$/, "", $2); print $2 }') != reboot ]]; then
+    if [[ $({ "$SIMURVAN" state 2>/dev/null || true; } | awk '$1 == "display" { sub(/:$/, "", $2); print $2 }' || true) != reboot ]]; then
         log "the fallback is not on the next boot's entries; not restarting"
         return 0
     fi
