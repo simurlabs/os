@@ -50,12 +50,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90   # room for a Hyprland build (ADR 0038) when its version is new
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    outputs:
+      key_stage: ${{ steps.stage.outputs.key_stage }}
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # The publish runs only once the new repository key may sign (ADR
+      # 0145): while REPO_KEY_STAGE=transition, machines trust the old key
+      # alone and publishing pauses; the build still runs.
+      - name: Where the key rotation stands
+        id: stage
+        run: |
+          set -eu
+          . packaging/repo.conf
+          echo "key_stage=$REPO_KEY_STAGE" >>"$GITHUB_OUTPUT"
+          [ "$REPO_KEY_STAGE" = new ] || echo "::notice::REPO_KEY_STAGE=$REPO_KEY_STAGE: built, not published (ADR 0145)"
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
         run: bash packaging/fetch-history.sh
         # pkgver counts commits, so versions only go up
@@ -95,7 +107,7 @@ jobs:
   publish:
     name: Publish to testing
     needs: build
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: needs.build.outputs.key_stage == 'new' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     # The signing subkey is a secret of the testing environment (main
     # only, ADR 0144); this job builds nothing, it signs what build made.
     environment: testing
@@ -172,6 +184,12 @@ jobs:
         # refusal must fail the step.
         run: |
           set -eu
+          . packaging/repo.conf
+          if [ "$REPO_KEY_STAGE" != new ]; then
+            echo "REPO_KEY_STAGE=$REPO_KEY_STAGE: nothing is signed with the new key yet, nothing built (ADR 0145)"
+            echo build=false >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           bash packaging/nonfree.sh plan testing >plan.txt
           cat plan.txt
           cat plan.txt >>"$GITHUB_OUTPUT"
@@ -257,6 +275,12 @@ jobs:
         id: plan
         run: |
           set -eu
+          . packaging/repo.conf
+          if [ "$REPO_KEY_STAGE" != new ]; then
+            echo "REPO_KEY_STAGE=$REPO_KEY_STAGE: nothing is signed with the new key yet, nothing built (ADR 0145)"
+            echo build= >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           bash packaging/hardware-kernels/plan.sh testing >plan.txt
           cat plan.txt
           cat plan.txt >>"$GITHUB_OUTPUT"

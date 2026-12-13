@@ -8,8 +8,13 @@
 #   environment, with the release subkey alone;
 # - every job that references a signing secret runs in an environment,
 #   the one its secret belongs to (REPO_SIGNING_SUBKEY: testing or stable;
-#   RELEASE_SIGNING_SUBKEY: release), and no workflow names the old
-#   PKG_SIGNING_KEY or any other signing secret;
+#   RELEASE_SIGNING_SUBKEY: release; PKG_SIGNING_KEY, the old repository
+#   key: key-transition), and no workflow names any other signing secret;
+# - PKG_SIGNING_KEY is named by Key transition's sign job alone (ADR
+#   0145), a job that builds nothing and signs only a keyring it held to
+#   this checkout first;
+# - nothing publishes with the new repository key while repo.conf says
+#   REPO_KEY_STAGE=transition;
 # - each build job and the job that signs what it made are split the way
 #   the ADR says (Packages, Packages (aarch64), ISO), the artifact between
 #   them short-lived;
@@ -39,7 +44,8 @@ check "no build job holds a signing secret; every job that holds one is in its e
 import re, sys, yaml
 BUILD = re.compile(r"build-packages\.sh|build-aarch64\.sh|\bmakepkg\b|\bcargo\b|iso/build\.sh|\bmkarchiso\b")
 SECRET = re.compile(r"secrets\.([A-Za-z0-9_]*(?:SIGN|GPG|PGP|_KEY\b)[A-Za-z0-9_]*)")
-ENVS = {"REPO_SIGNING_SUBKEY": {"testing", "stable"}, "RELEASE_SIGNING_SUBKEY": {"release"}}
+ENVS = {"REPO_SIGNING_SUBKEY": {"testing", "stable"}, "RELEASE_SIGNING_SUBKEY": {"release"},
+        "PKG_SIGNING_KEY": {"key-transition"}}
 # The one job that builds and holds a key (ADR 0144 decision 4).
 MEDIUM = ("iso.yml", "release-build")
 bad, holders = [], set()
@@ -60,7 +66,7 @@ for f in sys.argv[1:]:
             continue
         holders.add((name, jn))
         for s in signing - set(ENVS):
-            bad.append(f"{name} job {jn}: signing secret {s} is not one of {sorted(ENVS)} (PKG_SIGNING_KEY is gone)")
+            bad.append(f"{name} job {jn}: signing secret {s} is not one of {sorted(ENVS)} ")
         env = j.get("environment")
         env = env.get("name") if isinstance(env, dict) else env
         if not env:
@@ -83,7 +89,7 @@ for f in sys.argv[1:]:
 want = {
     ("packages.yml", "publish"), ("packages.yml", "nonfree"), ("packages.yml", "hardware-kernels-publish"),
     ("packages-aarch64.yml", "publish"), ("aarch64-publish.yml", "publish"), ("promote.yml", "reconcile"),
-    ("iso.yml", "release-build"), ("iso.yml", "sign"),
+    ("iso.yml", "release-build"), ("iso.yml", "sign"), ("key-transition.yml", "sign"),
 }
 if holders != want:
     bad.append(f"the jobs holding a signing key are {sorted(holders)}, not {sorted(want)}")
@@ -100,6 +106,7 @@ want = {
     ("packages.yml", "hardware-kernels-publish"): "testing", ("packages-aarch64.yml", "publish"): "testing",
     ("aarch64-publish.yml", "publish"): "testing", ("promote.yml", "reconcile"): "stable",
     ("iso.yml", "release-build"): "release", ("iso.yml", "sign"): "release",
+    ("key-transition.yml", "sign"): "key-transition",
 }
 bad = [f"{f} {j}: environment {job(f, j).get('environment')!r}, not {e}" for (f, j), e in want.items() if job(f, j).get("environment") != e]
 assert not bad, "\n".join(bad)
@@ -205,6 +212,86 @@ for jn, j in jobs.items():
 assert jobs["reconcile"]["environment"] == "stable"
 PY
 
+check "PKG_SIGNING_KEY: named by Key transition's sign job alone (ADR 0145)" python3 - "$ROOT/.github" <<'PY'
+import os, re, sys, yaml
+bad = []
+for d, _, fs in os.walk(sys.argv[1]):
+    for f in fs:
+        path = os.path.join(d, f)
+        t = open(path, errors="replace").read()
+        if "PKG_SIGNING_KEY" in t and not path.endswith("workflows/key-transition.yml"):
+            bad.append(f"{path} names PKG_SIGNING_KEY")
+w = yaml.safe_load(open(f"{sys.argv[1]}/workflows/key-transition.yml"))
+for jn, j in w["jobs"].items():
+    n = len(re.findall(r"secrets\.PKG_SIGNING_KEY\b", yaml.safe_dump(j)))
+    if n != (1 if jn == "sign" else 0):
+        bad.append(f"key-transition.yml job {jn} names secrets.PKG_SIGNING_KEY {n} times")
+steps = [st for st in w["jobs"]["sign"]["steps"] if "PKG_SIGNING_KEY" in yaml.safe_dump(st)]
+if len(steps) != 1 or (steps[0].get("env") or {}).get("KEY_NAME") != "PKG_SIGNING_KEY" or "import-signing-key.sh" not in steps[0].get("run", ""):
+    bad.append(f"the one step holding it is not import-signing-key.sh with KEY_NAME=PKG_SIGNING_KEY: {steps}")
+assert not bad, "\n".join(bad)
+PY
+
+check "Key transition: by hand on main, a keyless build, then a sign job that builds nothing and checks the keyring first" python3 - "$ROOT/.github/workflows/key-transition.yml" <<'PY'
+import sys, yaml
+w = yaml.safe_load(open(sys.argv[1]))
+on = w.get("on", w.get(True))
+assert on == {"workflow_dispatch": None}, f"triggers {on}"
+assert w.get("permissions") == {"contents": "read"}, w.get("permissions")
+jobs = w["jobs"]
+assert set(jobs) == {"build", "sign"}, set(jobs)
+b, s = jobs["build"], jobs["sign"]
+for j in (b, s):
+    assert j.get("if") == "github.ref == 'refs/heads/main'", j.get("if")
+    assert "permissions" not in j, j.get("permissions")
+brun = "\n".join(st.get("run") or "" for st in b["steps"])
+assert "build-packages.sh out --only simurvan-keyring" in brun, brun
+assert "secrets." not in yaml.safe_dump(b) and "environment" not in b, "the build holds a key"
+assert "REPO_KEY_STAGE" in brun, "the build does not check the stage"
+up = [st for st in b["steps"] if str(st.get("uses", "")).startswith("actions/upload-artifact@")]
+assert len(up) == 1 and up[0]["with"]["name"] == "transition-keyring" and int(up[0]["with"]["retention-days"]) <= 3, up
+assert s["needs"] == "build" and s["environment"] == "key-transition", (s.get("needs"), s.get("environment"))
+c = s.get("concurrency") or {}
+assert c.get("group") == "packages-publish" and c.get("queue") == "max" and c.get("cancel-in-progress") is False, c
+dl = [st for st in s["steps"] if str(st.get("uses", "")).startswith("actions/download-artifact@")]
+assert len(dl) == 1 and dl[0]["with"]["name"] == "transition-keyring", dl
+runs = [st.get("run") or "" for st in s["steps"]]
+srun = "\n".join(l for l in "\n".join(runs).splitlines() if "pacman-fetch.sh" not in l and "pacman -Syu" not in l)
+for word in ("build-packages.sh", "makepkg", "cargo", "iso/build.sh", "mkarchiso", "build-aarch64.sh"):
+    assert word not in srun, f"the sign job runs {word}"
+at = lambda w: next(i for i, r in enumerate(runs) if w in r)
+assert at("check-keyring-package.sh") < at("import-signing-key.sh") < at("key-transition.sh"), "the keyring is not checked before the old key is imported and used"
+assert "container" in s and "privileged" not in yaml.safe_dump(s.get("container")), s.get("container")
+PY
+
+check "while REPO_KEY_STAGE=transition nothing publishes with the new key (ADR 0145)" python3 - "$ROOT" <<'PY'
+import re, sys, yaml
+root = sys.argv[1]
+conf = open(f"{root}/packaging/repo.conf").read()
+stage = re.search(r"^REPO_KEY_STAGE=(\S+)$", conf, re.M).group(1)
+assert stage in ("transition", "new"), stage
+wf = lambda f: yaml.safe_load(open(f"{root}/.github/workflows/{f}"))["jobs"]
+p = wf("packages.yml")
+bad = []
+if p["build"].get("outputs", {}).get("key_stage") != "${{ steps.stage.outputs.key_stage }}":
+    bad.append("Packages build: no key_stage output")
+if not p["publish"]["if"].startswith("needs.build.outputs.key_stage == 'new' && "):
+    bad.append(f"Packages publish: if {p['publish']['if']}")
+for j in ("nonfree-build", "hardware-kernels-plan"):
+    plan = next(st for st in p[j]["steps"] if st.get("id") == "plan")["run"]
+    if 'if [ "$REPO_KEY_STAGE" != new ]; then' not in plan:
+        bad.append(f"Packages {j}: its plan does not stop at the key stage")
+a = wf("packages-aarch64.yml")
+if a["build"].get("outputs", {}).get("key_stage") != "${{ steps.stage.outputs.key_stage }}":
+    bad.append("Packages (aarch64) build: no key_stage output")
+if not a["publish"]["if"].startswith("needs.build.outputs.key_stage == 'new' && "):
+    bad.append(f"Packages (aarch64) publish: if {a['publish']['if']}")
+plan = next(st for st in wf("promote.yml")["plan"]["steps"] if st.get("id") == "p")["run"]
+if 'if [ "$REPO_KEY_STAGE" != new ]; then' not in plan:
+    bad.append("Promote plan: reconciles during the transition")
+assert not bad, "\n".join(bad)
+PY
+
 check "ADR 0144 names the three environments, their branches and reviewer" python3 - "$ROOT/docs/adr" <<'PY'
 import glob, re, sys
 f = glob.glob(f"{sys.argv[1]}/0144-*.md")
@@ -268,7 +355,7 @@ check "... saying its signing subkey's secret is missing" grep -q "holds no secr
 check "the subkey's own fingerprint is not taken for the primary's" fails imp asub "$W/subkeys.asc" KEY_FPR="$SUB"
 check "not a key fails" fails imp junk <(echo 'not a key')
 mkdir -m700 "$W/d2"
-check "the fingerprint defaults to repo.conf's REPO_KEY_FPR, and is held to it" bash -c "env GNUPGHOME='$W/d2' KEY=\"\$(cat '$W/subkeys.asc')\" bash '$IMPORT' 2>&1 | grep -q \"holds no secret of the key \$(. '$ROOT/packaging/repo.conf'; echo \"\$REPO_KEY_FPR\")\""
+
 check "EXPORT_TO writes the subkeys of a whole key, the primary stubbed" bash -c "
     rm -rf '$W/e' '$W/e2' && mkdir -m700 '$W/e' '$W/e2' &&
     GNUPGHOME='$W/e' KEY=\"\$(cat '$W/whole.asc')\" KEY_FPR='$FPR' EXPORT_TO='$W/medium.gpg' bash '$IMPORT' >/dev/null 2>&1 &&
@@ -286,6 +373,40 @@ check "a primary-only signing key (today's) still imports, warned" bash -c "
     GNUPGHOME='$W/l' KEY=\"\$(cat '$W/legacy.asc')\" KEY_FPR='$LEG' EXPORT_TO='$W/legacy.gpg' bash '$IMPORT' 2>&1 | grep -q '::warning::' &&
     rm -rf '$W/l2' && mkdir -m700 '$W/l2' && GNUPGHOME='$W/l2' gpg --batch --quiet --import '$W/legacy.gpg' 2>/dev/null &&
     GNUPGHOME='$W/l2' gpg --batch --yes --local-user '$LEG' --detach-sign -o '$W/l.sig' '$W/data' 2>/dev/null"
+
+# The fingerprints by secret name, from a copy of the script beside a
+# repo.conf of the test keys (stage STAGE).
+tree() { # tree DIR STAGE
+    rm -rf -- "$1" && mkdir -p -- "$1"
+    cp -- "$IMPORT" "$1/"
+    printf 'REPO_KEY_FPR=%s\nREPO_SUBKEY_FPR=%s\nREPO_OLD_KEY_FPR=%s\nREPO_KEY_STAGE=%s\nRELEASE_PRIMARY_FPR=%s\nRELEASE_SUBKEY_FPR=%s\n' \
+        "$FPR" "$SUB" "$LEG" "$2" "$FPR" "$SUB" >"$1/repo.conf"
+}
+timp() { # timp OUT DIR FILE [VAR=VALUE...]: the copy in DIR, no KEY_FPR
+    local o=$1 d=$2 f=$3
+    shift 3
+    rm -rf -- "${W:?}/${o:?}" && mkdir -m700 "$W/$o"
+    env GNUPGHOME="$W/$o" KEY="$(cat -- "$f")" "$@" bash "$d/import-signing-key.sh" >"$W/$o.out" 2>&1
+}
+tree "$W/tn" new
+tree "$W/tt" transition
+check "the default, REPO_SIGNING_SUBKEY, is repo.conf's REPO_KEY_FPR and REPO_SUBKEY_FPR (REPO_KEY_STAGE=new)" timp dn "$W/tn" "$W/subkeys.asc"
+check "... refused while REPO_KEY_STAGE=transition" fails timp dt "$W/tt" "$W/subkeys.asc"
+check "... saying the new key may not sign yet" grep -q "REPO_SIGNING_SUBKEY may not sign yet: packaging/repo.conf says REPO_KEY_STAGE=transition" "$W/dt.out"
+check "... and held to REPO_KEY_FPR" bash -c "sed -i 's/^REPO_KEY_FPR=.*/REPO_KEY_FPR=$OTHER/' '$W/tn/repo.conf'; ! env GNUPGHOME=\$(mktemp -d) KEY=\"\$(cat '$W/subkeys.asc')\" bash '$W/tn/import-signing-key.sh' >'$W/dn2.out' 2>&1 && grep -q 'holds no secret of the key $OTHER' '$W/dn2.out'"
+tree "$W/tn" new
+check "a signing subkey other than REPO_SUBKEY_FPR is refused" bash -c "sed -i 's/^REPO_SUBKEY_FPR=.*/REPO_SUBKEY_FPR=$OTHER/' '$W/tn/repo.conf'; ! env GNUPGHOME=\$(mktemp -d) KEY=\"\$(cat '$W/subkeys.asc')\" bash '$W/tn/import-signing-key.sh' >'$W/sub2.out' 2>&1 && grep -q 'not the signing key $OTHER named in packaging/repo.conf' '$W/sub2.out'"
+check "... and so is it given as KEY_SUBKEY_FPR" fails imp ksub "$W/subkeys.asc" KEY_SUBKEY_FPR="$OTHER"
+check "... while the right one passes" imp ksub2 "$W/subkeys.asc" KEY_SUBKEY_FPR="$SUB"
+tree "$W/tn" new
+check "RELEASE_SIGNING_SUBKEY is RELEASE_PRIMARY_FPR and RELEASE_SUBKEY_FPR, whatever the stage" timp rel "$W/tt" "$W/subkeys.asc" KEY_NAME=RELEASE_SIGNING_SUBKEY
+check "PKG_SIGNING_KEY is REPO_OLD_KEY_FPR, a primary that signs, while REPO_KEY_STAGE=transition" timp old "$W/tt" "$W/legacy.asc" KEY_NAME=PKG_SIGNING_KEY
+check "... with no warning: that key has no subkeys to store" fails grep -q '::warning::' "$W/old.out"
+check "... refused once REPO_KEY_STAGE=new" fails timp oldn "$W/tn" "$W/legacy.asc" KEY_NAME=PKG_SIGNING_KEY
+check "... saying it signs only the transition keyring" grep -q "PKG_SIGNING_KEY signs only the transition keyring" "$W/oldn.out"
+check "... and a new key given as PKG_SIGNING_KEY is refused" fails timp oldw "$W/tt" "$W/subkeys.asc" KEY_NAME=PKG_SIGNING_KEY
+check "a secret name repo.conf names no key for is refused" fails timp unk "$W/tn" "$W/subkeys.asc" KEY_NAME=SOMETHING_ELSE
+check "the repository's public keys are imported beside the secret" bash -c "GNUPGHOME='$W/sub' gpg --batch --with-colons --list-keys 2>/dev/null | grep -q \"^fpr:::::::::\$(. '$ROOT/packaging/repo.conf'; echo \"\$REPO_OLD_KEY_FPR\"):\""
 
 printf 'signing isolation: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

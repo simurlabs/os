@@ -1,31 +1,62 @@
 #!/usr/bin/env bash
-# The repository key must stay valid: after it expires pacman refuses the
-# simurvan repository and no system can update. Fails when the key in
-# packaging/simurvan-keyring/simurvan.asc is not the one repo.conf names, or
-# expires within MIN_DAYS (default 90): time to extend it
-# (docs/KEY-ROTATION.md). Needs gpg only.
+# The signing keys must stay valid: after the repository's signing key
+# expires pacman refuses the simurvan repository and no system can update;
+# after the release key's, no release can be signed. Fails when
+# packaging/simurvan-keyring/simurvan.asc does not hold exactly the keys
+# repo.conf trusts and revokes, or release.asc exactly the release key, or
+# when a key that signs (REPO_KEY_FPR's signing subkey REPO_SUBKEY_FPR, the
+# release key's RELEASE_SUBKEY_FPR, and while it is still trusted the old
+# key REPO_OLD_KEY_FPR) expires within MIN_DAYS (default 90): time to
+# renew it with its offline primary (docs/KEY-ROTATION.md). Needs gpg only.
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=../packaging/repo.conf
 source "$ROOT/packaging/repo.conf"
 MIN_DAYS=${MIN_DAYS:-90}
-rec=$(gpg --batch --with-colons --show-keys "$ROOT/packaging/simurvan-keyring/simurvan.asc" 2>/dev/null)
-fpr=$(awk -F: '$1 == "fpr" { print $10; exit }' <<<"$rec")
-exp=$(awk -F: '$1 == "pub" { print $7; exit }' <<<"$rec")
-if [[ $fpr != "$REPO_KEY_FPR" ]]; then
-    echo "FAIL simurvan.asc holds $fpr, repo.conf names $REPO_KEY_FPR"
-    exit 1
+K=$ROOT/packaging/simurvan-keyring
+fails=0
+fail() { echo "FAIL $*"; fails=$((fails + 1)); }
+
+primaries() { gpg --batch --with-colons --show-keys "$1" 2>/dev/null | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }' | sort; }
+# shellcheck disable=SC2086  # one word per fingerprint
+want=$(printf '%s\n' $REPO_TRUSTED_FPRS $REPO_REVOKED_FPRS | sort)
+[[ $(primaries "$K/simurvan.asc") == "$want" ]] ||
+    fail "simurvan.asc holds $(primaries "$K/simurvan.asc" | tr '\n' ' ')but repo.conf trusts and revokes $(tr '\n' ' ' <<<"$want")"
+[[ $(primaries "$K/release.asc") == "$RELEASE_PRIMARY_FPR" ]] ||
+    fail "release.asc holds $(primaries "$K/release.asc" | tr '\n' ' ')not the release key $RELEASE_PRIMARY_FPR alone"
+
+# expiry FILE FPR: when the key (primary or subkey) FPR in FILE expires:
+# seconds since 1970, empty for never, `none` when FILE has no such
+# usable signing key.
+expiry() {
+    gpg --batch --with-colons --show-keys "$1" 2>/dev/null | awk -F: -v want="$2" '
+        $1 == "pub" || $1 == "sub" { e = $7; use = ($2 !~ /[erdi]/ && $12 ~ /s/); next }
+        $1 == "fpr" && $10 == want { found = 1; print (use ? e : "none"); exit }
+        END { if (!found) print "none" }'
+}
+watch() { # watch WHAT FILE FPR
+    local what=$1 exp days when
+    exp=$(expiry "$2" "$3")
+    if [[ $exp == none ]]; then
+        fail "$what ($3) is not a usable signing key in ${2##*/}"
+        return
+    fi
+    if [[ -z $exp ]]; then
+        echo "ok: $what ($3) never expires"
+        return
+    fi
+    days=$(((exp - $(date +%s)) / 86400))
+    when=$(date -u -d "@$exp" +%Y-%m-%d)
+    if ((days < MIN_DAYS)); then
+        fail "$what ($3) expires on $when ($days days): renew it now (docs/KEY-ROTATION.md)"
+    else
+        echo "ok: $what ($3) expires on $when ($days days left)"
+    fi
+}
+watch "the repository signing subkey" "$K/simurvan.asc" "$REPO_SUBKEY_FPR"
+watch "the release signing subkey" "$K/release.asc" "$RELEASE_SUBKEY_FPR"
+if [[ " $REPO_TRUSTED_FPRS " == *" $REPO_OLD_KEY_FPR "* ]]; then
+    watch "the old repository key, still trusted" "$K/simurvan.asc" "$REPO_OLD_KEY_FPR"
 fi
-if [[ -z $exp ]]; then
-    echo "ok: the repository key never expires"
-    exit 0
-fi
-now=$(date +%s)
-days=$(((exp - now) / 86400))
-when=$(date -u -d "@$exp" +%Y-%m-%d)
-if ((days < MIN_DAYS)); then
-    echo "FAIL the repository key expires on $when ($days days): extend it now (docs/KEY-ROTATION.md)"
-    exit 1
-fi
-echo "ok: the repository key expires on $when ($days days left)"
+((fails == 0))

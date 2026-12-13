@@ -113,9 +113,9 @@ jobs:
       # Through pacman-fetch (ADR 0019): a live mirror missing a signature
       # (openssl-3 on 2026-12-02) falls back to the archive.
       - run: bash packaging/pacman-fetch.sh --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl && pacman -S --noconfirm --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl
-      # The release subkey signs the medium manifest (ADR 0025). Until the
-      # owner makes the release key, its fingerprint is the repository
-      # key's (REPO_KEY_FPR), which release-iso.sh verifies against.
+      # The release subkey signs the medium manifest (ADR 0025): the
+      # release key, RELEASE_PRIMARY_FPR (ADR 0145), which release-iso.sh
+      # verifies against.
       - name: Import the release signing key
         env:
           KEY: ${{ secrets.RELEASE_SIGNING_SUBKEY }}
@@ -201,7 +201,7 @@ jobs:
 
   # The ISO, its .sha256 and its .sig on the tag's release; nothing already
   # there is ever replaced, and release-iso.sh verifies all three against
-  # the repository key before it uploads (ADR 0025).
+  # the release key before it uploads (ADR 0025, ADR 0145).
   publish:
     name: Publish the release files
     needs: sign

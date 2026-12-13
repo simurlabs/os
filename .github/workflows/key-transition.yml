@@ -1,0 +1,103 @@
+name: Key transition
+
+# The one-time move from the old repository key to the new one (ADR 0145,
+# docs/KEY-ROTATION.md). By hand only, on main, while packaging/repo.conf
+# says REPO_KEY_STAGE=transition:
+#
+# - build: simurvan-keyring (trusting both keys) built with no key, handed
+#   on as a 3-day artifact, like every build of ADR 0144;
+# - sign: builds nothing. Holds the build's package to this checkout
+#   (check-keyring-package.sh), imports the old key (PKG_SIGNING_KEY, the
+#   only job anywhere that names it) and runs key-transition.sh: the
+#   keyring and each channel's database signed by the old key alone.
+#
+# After the transition the old key signs nothing more: REPO_KEY_STAGE=new
+# makes this workflow refuse, and import-signing-key.sh with it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Checkouts leave no token in .git/config (persist-credentials: false):
+# nothing here pushes with git (audit SH-7).
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build the transition keyring (no key)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: The key rotation is at its transition stage
+        run: |
+          set -eu
+          . packaging/repo.conf
+          [ "$REPO_KEY_STAGE" = transition ] || { echo "::error::REPO_KEY_STAGE=$REPO_KEY_STAGE: the transition is over (ADR 0145)"; exit 1; }
+      - run: bash packaging/use-snapshot.sh
+      - run: bash packaging/pacman-fetch.sh --needed base-devel git gnupg && pacman -S --noconfirm --needed base-devel git gnupg
+      - name: Build simurvan-keyring
+        run: bash packaging/build-packages.sh out --only simurvan-keyring
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: transition-keyring
+          path: out/simurvan-keyring-*.pkg.tar.zst
+          retention-days: 3
+          if-no-files-found: error
+
+  sign:
+    name: Sign and publish it with the old key
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    # The old key's secret is PKG_SIGNING_KEY. This job is in an
+    # environment of its own (main only, reviewer itscallssh): move the
+    # secret into it and delete the repository secret (docs/ORGANIZATION.md).
+    environment: key-transition
+    # A writer of the package repository like Packages' publish jobs and
+    # Promote: one at a time, queued, never cancelled (audit SH-15).
+    concurrency:
+      group: packages-publish
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: bash packaging/use-snapshot.sh
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl zstd && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl zstd
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: transition-keyring
+          path: out
+      - name: The package is this checkout's keyring, trusting both keys
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pkgs=(out/simurvan-keyring-*.pkg.tar.zst)
+          [[ ${#pkgs[@]} -eq 1 ]] || { echo "::error::expected one keyring package, found ${#pkgs[@]}"; exit 1; }
+          bash packaging/check-keyring-package.sh "${pkgs[0]}"
+      - name: Import the old repository key
+        env:
+          KEY: ${{ secrets.PKG_SIGNING_KEY }}
+          KEY_NAME: PKG_SIGNING_KEY
+        run: bash packaging/import-signing-key.sh
+      - name: Sign and publish the transition keyring
+        env:
+          GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing"; exit 1; }
+          bash packaging/key-transition.sh out/simurvan-keyring-*.pkg.tar.zst

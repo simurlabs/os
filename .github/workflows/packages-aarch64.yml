@@ -55,6 +55,8 @@ jobs:
     container:
       image: debian:trixie-20261123@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
       options: --privileged
+    outputs:
+      key_stage: ${{ steps.stage.outputs.key_stage }}
     steps:
       - name: Host tools
         # makepkg: repo-add sources its util scripts; --no-install-recommends drops it.
@@ -70,6 +72,12 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Where the key rotation stands (ADR 0145)
+        id: stage
+        run: |
+          set -eu
+          . packaging/repo.conf
+          echo "key_stage=$REPO_KEY_STAGE" >>"$GITHUB_OUTPUT"
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
         run: bash packaging/fetch-history.sh
         # pkgver counts commits, so versions only go up
@@ -111,7 +119,8 @@ jobs:
   publish:
     name: Publish to testing-aarch64
     needs: build
-    if: github.event_name != 'pull_request' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
+    # Only once the new repository key may sign (ADR 0145, REPO_KEY_STAGE).
+    if: needs.build.outputs.key_stage == 'new' && github.event_name != 'pull_request' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
     # The signing subkey is a secret of the testing environment (main
     # only, ADR 0144).
     environment: testing

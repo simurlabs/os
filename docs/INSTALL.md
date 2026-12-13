@@ -15,13 +15,17 @@ download is complete; only the signature proves it is Simurvan's.
 ## The release key
 
 ```
-FEC6 E025 7688 FDFC 4673  6FAA 8313 8652 895D EFF6
+8D34 9A10 7C5C 2F7E 9AB3  4F84 F48E 38AB AE38 252A
 ```
 
-The same key signs every Simurvan package (`packaging/repo.conf`). Its
-public half is `packaging/simurvan-keyring/simurvan.asc` in this
-repository. It expires on 2028-11-27; a new key is announced as
-`docs/KEY-ROTATION.md` describes.
+"Simurvan Release": it signs the ISOs and nothing else (packages are
+signed by the repository key, `packaging/repo.conf`). Its public half is
+`packaging/simurvan-keyring/release.asc` in this repository. The ISO is
+signed with its signing subkey, which expires on 2028-12-12; the key is
+renewed before then, and a new key is announced as `docs/KEY-ROTATION.md`
+describes. ISOs released before ADR 0145 are signed by the earlier key
+`FEC6 E025 7688 FDFC 4673  6FAA 8313 8652 895D EFF6`
+(`packaging/simurvan-keyring/simurvan.asc`).
 
 ## Linux and macOS
 
@@ -29,19 +33,19 @@ In the folder with the three files:
 
 ```sh
 sha256sum -c simurvan-*.iso.sha256         # macOS: shasum -a 256 -c simurvan-*.iso.sha256
-curl -fsSLO https://raw.githubusercontent.com/simurlabs/os/main/packaging/simurvan-keyring/simurvan.asc
-gpg --show-keys --with-fingerprint simurvan.asc   # must print the fingerprint above
-gpg --import simurvan.asc
+curl -fsSLO https://raw.githubusercontent.com/simurlabs/os/main/packaging/simurvan-keyring/release.asc
+gpg --show-keys --with-fingerprint release.asc   # must print the fingerprint above
+gpg --import release.asc
 gpg --verify simurvan-*.iso.sig simurvan-*.iso
 ```
 
-Good when `sha256sum` prints `OK` and `gpg` prints `Good signature`
-with `Primary key fingerprint: FEC6 E025 7688 FDFC 4673  6FAA 8313 8652
-895D EFF6`. The key's name still reads `callssh OS packages`, the
-project's earlier name; the fingerprint is what counts. gpg's warning that the key "is not certified with a
-trusted signature" only means you have not signed the key yourself. Anything else, such as `BAD signature`,
-another fingerprint or a failed SHA-256: do not use the ISO, download it
-again.
+Good when `sha256sum` prints `OK` and `gpg` prints `Good signature from
+"Simurvan Release <release@simurlabs.github.io>"` with `Primary key
+fingerprint: 8D34 9A10 7C5C 2F7E 9AB3  4F84 F48E 38AB AE38 252A`. gpg's
+warning that the key "is not certified with a trusted signature" only
+means you have not signed the key yourself. Anything else, such as `BAD
+signature`, another fingerprint or a failed SHA-256: do not use the ISO,
+download it again.
 
 ## Windows
 
