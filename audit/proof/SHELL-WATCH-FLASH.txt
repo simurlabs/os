@@ -1,0 +1,18 @@
+Follow-up (ISO E2E job 150856639153, "Login screen and desktop draw, or fall back", watchdog case): the shell's island and rail flashed on the screen with /etc/simurvan/e2e/shell-draws-nothing present, so shell-watch's second watch saw "the shell is on the screen (2 s after the desktop started)" and the case flaked (green on rerun 150862006849).
+Root cause: shell/shell.qml (main 206a585) declared `property bool drawNothing: false` (line 32) and set it only from FileView's onLoaded (line 38), triggered by `drawNothingFile.text()` in the root's Component.onCompleted (line 77). QML runs every object's componentComplete before any Component.onCompleted handler, and Quickshell's Variants (model `shellRoot.drawNothing ? [] : Quickshell.screens`, lines 49/53) makes its instances in componentComplete: the Island and the Rail were made with drawNothing still false. Setting it true afterwards deleteLater'd them, but they were still connected to EngineGeneration::reloadFinished, which the root wrapper emits right after the root completes, so each got its layer surface until the deletion ran. shell/greeter/Greeter.qml lines 312-320 had the same pattern for greeter-draws-nothing.
+Fix: drawNothing is a readonly binding `{ drawNothingFile.text(); return drawNothingFile.loaded; }`. Bindings are evaluated while the objects are made, before componentComplete; with blockLoading, text() reads the file then (Quickshell 0.3.2 src/io/fileview.cpp FileView::text -> loadSync, which waits for the preload job), and `loaded` (isLoadedOrAsync = path set and the file exists) is true for the empty file the E2E creates. The onLoaded assignment and the onCompleted read are gone. Production: the file never exists, `loaded` is false, the model is Quickshell.screens as before.
+Not run here: Quickshell itself (no display in the sandbox); the ISO E2E watchdog case is the runtime proof.
+
+=== BEFORE (main 206a585 + the new checks): bash tests/shell_logic_test.sh
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+AssertionError: drawNothing is not a binding on drawNothingFile.loaded
+FAIL ADR 0036: the shell's draw-nothing switch is a binding read before the island and the rail are made
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+AssertionError: drawNothing is not a binding on drawNothingFile.loaded
+FAIL ADR 0036: the greeter's draw-nothing switch is a binding read before its window is made
+shell logic: 165 passed, 2 failed
+
+=== AFTER: bash tests/shell_logic_test.sh
+shell logic: 167 passed, 0 failed
