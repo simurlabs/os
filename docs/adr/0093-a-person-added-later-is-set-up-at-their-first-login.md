@@ -1,6 +1,6 @@
 # 0093. A person added after the install is set up at their first login
 
-- Status: proposed (2026-12-11)
+- Status: accepted (2026-12-13, Saman)
 - Date: 2026-12-11
 - Builds on: [0014](0014-graphical-login.md) (greetd starts `bin/session`), [0028](0028-one-home-for-simurvan-files.md) (`setup-user`, the user layer), [0064](0064-appearance-theme-is-the-theme.md) (setup-user renders system.toml's theme), [0080](0080-the-theme-is-applied-again-at-each-login.md) (the theme at each login)
 - Fixes audit UI-1. Does not edit 0028 or 0080.

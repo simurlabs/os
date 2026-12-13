@@ -1,6 +1,6 @@
 # 0095. An update journal belongs to the root that wrote it
 
-- Status: proposed (2026-12-11)
+- Status: accepted (2026-12-13, Saman)
 - Date: 2026-12-11
 - Audit fix SY-2 (high). Builds on [0009](0009-update-journal.md) (the update journal, recovered at boot) and [0094](0094-a-rollback-cut-off-anywhere-still-boots.md) (the rollback journal).
 - Does not edit 0009 in place. It corrects one sentence of 0009's decision: "a Simurvan snapshot only ever holds the harmless `started` state". That was false; this ADR decides what makes it harmless.
