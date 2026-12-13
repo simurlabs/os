@@ -4528,7 +4528,7 @@ mod tests {
         write(
             &r,
             "boot/limine/limine.conf",
-            &crate::limine::standard(&files, "root=UUID=x rw").render(),
+            &crate::limine::standard(&files, "root=UUID=x rw rootflags=subvol=@").render(),
         );
         write(&r, "usr/share/limine/BOOTX64.EFI", "limine-12.11.3");
         write(&r, "boot/EFI/simurvan/BOOTX64.EFI", "limine-12.11.3");

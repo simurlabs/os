@@ -163,9 +163,70 @@ pub fn check<E: Exec>(m: &Machine<E>) -> Result<Layout, Error> {
             "the boot entry {entry} picks the root by subvolid=; a restored @ gets a new id and would not boot. Use rootflags=subvol=@"
         )));
     }
+    if let Some(boot) = unnamed_root_boots(m).first() {
+        return Err(Error::Layout(format!(
+            "{boot} starts the root without rootflags=subvol=@, so the kernel mounts btrfs's default subvolume; after a rollback (a new @) it would start the old root again. Add rootflags=subvol=@ to its kernel command line{}",
+            if boot == THIS_BOOT {
+                " (the boot entries name it already when only this line is said: restart)"
+            } else {
+                ""
+            }
+        )));
+    }
     Ok(Layout {
         device: root.source.clone(),
     })
+}
+
+/// How [`unnamed_root_boots`] names the boot that is running.
+const THIS_BOOT: &str = "this boot (/proc/cmdline)";
+
+/// Whether the kernel command line `cmdline` mounts the root subvolume
+/// [`ROOT_SUBVOL`] by name: its last `rootflags=` (the kernel keeps the
+/// last one it is given, `init/do_mounts.c`) holds `subvol=@` or
+/// `subvol=/@`.
+pub fn names_root_subvolume(cmdline: &str) -> bool {
+    cmdline
+        .split_whitespace()
+        .filter_map(|w| w.strip_prefix("rootflags="))
+        .next_back()
+        .is_some_and(|flags| {
+            flags.split(',').any(|o| {
+                o.strip_prefix("subvol=")
+                    .is_some_and(|v| v.trim_start_matches('/') == ROOT_SUBVOL)
+            })
+        })
+}
+
+/// Every way this root boots that does not name [`ROOT_SUBVOL`] (audit
+/// SY-17): Simurvan's Limine entries (another system's chainload is not
+/// one), or, on a machine Simurvan's Limine config does not boot yet, the
+/// systemd-boot entry it normally boots ([`crate::fallback::normal_entry`]);
+/// and the running boot when its command line names a root. Such a boot
+/// mounts btrfs's default subvolume: set to `@`'s id it shows `/` as `/@`,
+/// but a rollback makes a new `@` with a new id, and the next boot starts
+/// the old one (`@.broken-…`) without a word.
+fn unnamed_root_boots<E: Exec>(m: &Machine<E>) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(config) = crate::limine::read_config(m) {
+        out.extend(
+            config
+                .entries
+                .iter()
+                .filter(|e| !names_root_subvolume(&e.cmdline))
+                .map(|e| format!("the Limine entry {} (limine/limine.conf)", e.title)),
+        );
+    } else if let Some(e) = crate::fallback::normal_entry(m)
+        && !names_root_subvolume(&e.options.join(" "))
+    {
+        out.push(format!("the boot entry {}", e.file));
+    }
+    let running = std::fs::read_to_string(m.path("/proc/cmdline")).unwrap_or_default();
+    if running.split_whitespace().any(|w| w.starts_with("root=")) && !names_root_subvolume(&running)
+    {
+        out.push(THIS_BOOT.to_owned());
+    }
+    out
 }
 
 /// Boot entries (systemd-boot's, or Limine's config) whose kernel
@@ -436,6 +497,94 @@ UUID=boot\t/boot\tvfat\trw,relatime\t0 2
         // A line Limine skips (a comment) or an entry title pins nothing.
         let conf = "# cmdline: rootflags=subvolid=256\n/cmdline: subvolid=256\n    protocol: linux\n    KERNEL_CMDLINE: root=UUID=x rw rootflags=subvol=@\n";
         assert!(std::fs::write(limine.join("limine.conf"), conf).is_ok());
+        assert!(check(&machine(t.path())).is_ok());
+    }
+
+    /// Audit SY-17: a boot that does not name `@` mounts btrfs's default
+    /// subvolume; set to `@`'s id it passes the running-root check, and a
+    /// rollback then boots the old root. Every boot path must name it.
+    #[test]
+    fn refuses_a_boot_that_does_not_name_the_root_subvolume() {
+        let t = tempfile::tempdir().expect("temp dir");
+        good_root(t.path());
+        assert!(
+            check(&machine(t.path())).is_ok(),
+            "nothing to read: as before"
+        );
+        let entries = t.path().join("boot/loader/entries");
+        assert!(std::fs::create_dir_all(&entries).is_ok());
+        let entry = entries.join("arch.conf");
+        let with = |options: &str| {
+            assert!(
+                std::fs::write(
+                    &entry,
+                    format!("title Arch\nlinux /vmlinuz-linux\noptions {options}\n")
+                )
+                .is_ok()
+            );
+            check(&machine(t.path()))
+        };
+        let got = with("root=UUID=x rw quiet");
+        assert!(
+            matches!(&got, Err(Error::Layout(e)) if e.contains("arch.conf") && e.contains("rootflags=subvol=@")),
+            "{got:?}"
+        );
+        assert!(with("root=UUID=x rw rootflags=compress=zstd subvol=@").is_err());
+        assert!(with("root=UUID=x rw rootflags=subvol=@,compress=zstd quiet").is_ok());
+        assert!(with("root=UUID=x rw rootflags=compress=zstd,subvol=/@").is_ok());
+        assert!(with("root=UUID=x rw rootflags=subvol=@data").is_err());
+        // The kernel keeps the last rootflags= it is given.
+        assert!(with("root=UUID=x rootflags=subvol=@ rootflags=compress=zstd").is_err());
+        // Options over several lines are one command line.
+        assert!(
+            std::fs::write(
+                &entry,
+                "title Arch\nlinux /vmlinuz-linux\noptions root=UUID=x rw\noptions rootflags=subvol=@ quiet\n"
+            )
+            .is_ok()
+        );
+        assert!(check(&machine(t.path())).is_ok());
+        // Another system's entry beside it is not this root's to judge.
+        assert!(
+            std::fs::write(
+                entries.join("other.conf"),
+                "title Other\nlinux /other/vmlinuz\noptions root=UUID=y rw\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            std::fs::write(
+                t.path().join("boot/loader/loader.conf"),
+                "default arch.conf\n"
+            )
+            .is_ok()
+        );
+        assert!(check(&machine(t.path())).is_ok());
+        assert!(std::fs::remove_dir_all(&entries).is_ok());
+
+        // Simurvan's Limine entries, each.
+        let limine = t.path().join("boot/limine");
+        assert!(std::fs::create_dir_all(&limine).is_ok());
+        let conf = "timeout: 3\n\n/simurvan\n    protocol: linux\n    path: boot():/vmlinuz-linux\n    module_path: boot():/initramfs-linux.img\n    cmdline: root=UUID=x rw\n";
+        assert!(std::fs::write(limine.join("limine.conf"), conf).is_ok());
+        let got = check(&machine(t.path()));
+        assert!(
+            matches!(&got, Err(Error::Layout(e)) if e.contains("Limine entry simurvan")),
+            "{got:?}"
+        );
+        let conf = conf.replace("rw\n", "rw rootflags=subvol=@\n");
+        assert!(std::fs::write(limine.join("limine.conf"), conf).is_ok());
+        assert!(check(&machine(t.path())).is_ok());
+
+        // This boot, when the kernel says how it was started.
+        let cmdline = t.path().join("proc/cmdline");
+        assert!(std::fs::write(&cmdline, "root=UUID=x rw quiet\n").is_ok());
+        let got = check(&machine(t.path()));
+        assert!(
+            matches!(&got, Err(Error::Layout(e)) if e.contains("this boot") && e.contains("restart")),
+            "{got:?}"
+        );
+        assert!(std::fs::write(&cmdline, "root=UUID=x rw rootflags=subvol=@\n").is_ok());
         assert!(check(&machine(t.path())).is_ok());
     }
 

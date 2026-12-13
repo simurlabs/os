@@ -1060,7 +1060,7 @@ mod tests {
         // keep the GPU's driver off (audit SYS-04).
         let t = setup().expect("test fixture");
         let r = t.path();
-        on_limine(r, "root=UUID=x rw quiet nomodeset");
+        on_limine(r, "root=UUID=x rw rootflags=subvol=@ quiet nomodeset");
         fallback_record(r);
         rollback_7(r);
         assert_eq!(entries_with_nomodeset(r).0, 0);
@@ -1072,7 +1072,7 @@ mod tests {
         // (after a retry that took it out) does not.
         let t = setup().expect("test fixture");
         let r = t.path();
-        on_limine(r, "root=UUID=x rw quiet");
+        on_limine(r, "root=UUID=x rw rootflags=subvol=@ quiet");
         for snap in [
             ".snapshots/7/snapshot",
             "run/simurvan/btrfs-top/@snapshots/7/snapshot",
@@ -1093,7 +1093,7 @@ mod tests {
         // no modules for.
         let t = setup().expect("test fixture");
         let r = t.path();
-        on_limine(r, "root=UUID=x rw quiet");
+        on_limine(r, "root=UUID=x rw rootflags=subvol=@ quiet");
         let esp = r.join("boot");
         let mach = m(r, Script::default());
         assert!(
@@ -1215,7 +1215,7 @@ mod tests {
         // through the normal entry, with nothing on record (audit SYS-08).
         let t = setup().expect("test fixture");
         let r = t.path();
-        on_limine(r, "root=UUID=x rw quiet nomodeset");
+        on_limine(r, "root=UUID=x rw rootflags=subvol=@ quiet nomodeset");
         fallback_record(r);
         // The running root's own copy of its kernel, which the way back
         // puts into /boot again.
@@ -1296,7 +1296,7 @@ mod tests {
         // root is `@` again).
         let t = setup().expect("test fixture");
         let r = t.path();
-        on_limine(r, "root=UUID=x rw quiet nomodeset");
+        on_limine(r, "root=UUID=x rw rootflags=subvol=@ quiet nomodeset");
         fallback_record(r);
         // The running root's own copy of its kernel, which the way back
         // puts into /boot again.
