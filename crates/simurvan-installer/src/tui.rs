@@ -1746,11 +1746,11 @@ pub fn run(reboot: bool) -> Result<(), String> {
     restore_terminal();
     r?;
     if app.rescue.as_ref().is_some_and(|r| r.shell) {
-        println!("The installed system is mounted at /mnt.");
-        println!(
+        say!("The installed system is mounted at /mnt.");
+        say!(
             "  arch-chroot /mnt     work inside it (simurvan doctor, simurvan rollback --list, ...)"
         );
-        println!("  umount -R /mnt       let it go when done; then reboot");
+        say!("  umount -R /mnt       let it go when done; then reboot");
         return Ok(());
     }
     if let Some(r) = app.rescue.as_ref().filter(|r| r.opened) {
