@@ -409,6 +409,26 @@ jobs:
         with:
           path: ~/.cache/simurvan-kernels
           key: ${{ steps.kernelcache.outputs.cache-primary-key }}
+      # The simurvan channels the installed system reads, frozen once for
+      # the whole run (tests/e2e/freeze-repo.sh): each database with its
+      # signature and the packages it names with theirs, every signature
+      # by a key of REPO_TRUSTED_FPRS and every package the database's,
+      # downloaded again while a publish leaves them out of step, failing
+      # when it never ends. The guest reads only this copy, from the
+      # runner, signatures still required (tests/e2e/repo-frozen-lib.sh):
+      # a publish during the run changes nothing it sees (run 49078782434,
+      # attempt 1: simurvan.db.sig 404 while Packages published testing).
+      # Left out, their database entries kept: what only a hardware row
+      # installs, the hardware kernels (ADR 0068) and [simurvan-nonfree]'s
+      # NVIDIA driver (ADR 0043), about 1 GB this VM never takes (the
+      # guest checks its hardware plan installs nothing); a file the guest
+      # asks for and the copy lacks fails the run, named.
+      - name: The simurvan channels, frozen for this run
+        timeout-minutes: 10
+        run: >-
+          bash tests/e2e/freeze-repo.sh /tmp/pool/repo
+          --without linux-t2 --without linux-t2-headers --without linux-surface --without linux-surface-headers
+          --without nvidia-580xx --without nvidia-580xx-utils
       - name: Run the test
         timeout-minutes: 40
         run: bash tests/e2e/iso-x86_64.sh iso-out/simurvan-*.iso /tmp/pool /tmp/iso-e2e

@@ -181,6 +181,11 @@ jobs:
       # The ISO E2E's check of the NVIDIA paths on the installed system
       # (tests/e2e/nonfree-lib.sh) against a stand-in pacman, before a VM.
       - run: bash tests/nonfree_e2e_test.sh
+      # The ISO E2E's copy of the simurvan channels frozen for its run
+      # (tests/e2e/freeze-repo.sh, repo-frozen-lib.sh) against stand-in
+      # channels signed with throwaway keys, before a VM; and that it can
+      # reach no real ISO, package or installed system.
+      - run: bash tests/repo_frozen_test.sh
       # The hardware coverage data's maker (ADR 0044) on a made-up kernel
       # built here; its tools (gcc, zstd, kmod), installed only if the
       # runner image lacks them. The real data is checked by cargo test.
