@@ -69,10 +69,12 @@ place() { # place <skel file> <dest>: copy unless the user has one
 simurvan config init >/dev/null 2>&1 || true   # exits 1 if one exists; fine
 
 # Generated from the theme, all six (hypr/simurvan-theme.lua,
-# hypr/hyprlock.conf, simurvan/theme.json, foot/, fuzzel/ and
-# mako/simurvan-theme*): each written unless it already holds the theme's
-# text, a changed one kept as .bak, and recorded so that each login writes
-# only what changed (ADR 0080).
+# hypr/simurvan-hyprlock-theme.conf, simurvan/theme.json, foot/, fuzzel/
+# and mako/simurvan-theme*): each written unless it already holds the
+# theme's text, a changed one kept as .bak (.bak.1, ... when taken), and
+# recorded so that each login writes only what changed (ADR 0080). The
+# same run places hypr/hyprlock.conf from skel when there is none: the
+# lock screen is the person's and sources the generated file (ADR 0137).
 simurvan theme apply --force ${THEME:+--theme "$THEME"}
 
 # Entry files the user owns.

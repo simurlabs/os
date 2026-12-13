@@ -3,7 +3,8 @@
 # the desktop starts, only to the generated files whose theme output
 # changed. With the real simurvan binary (SIMURVAN_BIN) and stand-ins for
 # Hyprland, client-env, leave-frame and systemd-cat:
-#   - setup-user writes the six theme files (ADR 0064)
+#   - setup-user writes the six theme files (ADR 0064) and places the
+#     person's own hyprlock.conf, which no theme change writes (ADR 0137)
 #   - a changed appearance.theme reaches all six at the next login, and
 #     Hyprland starts with them already written
 #   - a login where nothing changed writes nothing (each file keeps its time)
@@ -43,7 +44,7 @@ printf '#!/bin/sh\nsleep 0.3\nexec %q "$@"\n' "$BIN" >"$bin/simurvan"
 cat >"$bin/Hyprland" <<'S'
 #!/usr/bin/env bash
 mkdir -p "$WORK/at-hyprland"
-for f in hypr/simurvan-theme.lua hypr/hyprlock.conf simurvan/theme.json foot/simurvan-theme.ini fuzzel/simurvan-theme.ini mako/simurvan-theme; do
+for f in hypr/simurvan-theme.lua hypr/simurvan-hyprlock-theme.conf simurvan/theme.json foot/simurvan-theme.ini fuzzel/simurvan-theme.ini mako/simurvan-theme; do
     cp -- "$HOME/.config/$f" "$WORK/at-hyprland/${f//\//_}" 2>/dev/null
 done
 echo started >>"$WORK/hyprland"
@@ -74,7 +75,7 @@ E() { # E CMD...: as the person, with the stand-ins
         SIMURVAN_LEAVE_FRAME_CMD="$bin/leave-frame" SIMURVAN_SETUP_USER_CMD="$bin/setup-user" SIMURVAN_SKEL="$ROOT/system/usr/share/simurvan/skel" "$@"
 }
 login() { E bash "$B/session" >"$work/console" 2>&1; }
-files=(hypr/simurvan-theme.lua hypr/hyprlock.conf simurvan/theme.json foot/simurvan-theme.ini fuzzel/simurvan-theme.ini mako/simurvan-theme)
+files=(hypr/simurvan-theme.lua hypr/simurvan-hyprlock-theme.conf simurvan/theme.json foot/simurvan-theme.ini fuzzel/simurvan-theme.ini mako/simurvan-theme)
 targets=(hyprland hyprlock quickshell foot fuzzel mako)
 is_theme() { # is_theme THEME: all six files are THEME's render
     local i
@@ -95,6 +96,11 @@ fresh() { rm -rf -- "$work/at-hyprland" "$work/hyprland" "$work/journal"; }
 check "setup-user runs" E bash "$B/setup-user" >"$work/setup-user.log"
 check "setup-user wrote system.toml's theme (chini)" is_theme chini
 check "system.toml names the theme" grep -qx 'theme = "chini"' "$c/simurvan/system.toml"
+# ADR 0137 (audit RC-20): the lock screen's own config is the person's,
+# from skel; only the variables it sources are the theme's.
+check "lock: setup-user placed hyprlock.conf from skel" cmp -s "$ROOT/system/usr/share/simurvan/skel/hypr/hyprlock.conf" "$c/hypr/hyprlock.conf"
+echo '# my own lock screen line' >>"$c/hypr/hyprlock.conf"
+cp -- "$c/hypr/hyprlock.conf" "$work/lock-mine"
 
 # A changed appearance.theme, no setup-user: the next login applies it.
 set_theme lajvard
@@ -113,7 +119,7 @@ fresh
 login
 check "again: Hyprland started" test -s "$work/hyprland"
 check "again: nothing changed, no file written (times kept)" test "$(times)" = "$before"
-check "again: no backup made" test -z "$(find "$c" -name '*simurvan-theme*.bak' -o -name 'theme.json.bak' -o -name 'hyprlock.conf.bak')"
+check "again: no backup made" test -z "$(find "$c" -name '*simurvan-theme*.bak' -o -name 'theme.json.bak' -o -name '*hyprlock*.bak')"
 check "again: nothing said" test ! -s "$work/journal"
 
 # An edit to a generated file: kept while the theme is the same ...
@@ -130,6 +136,7 @@ check "edit: the theme changed, all six files are the new theme" is_theme chini
 check "edit: the edited copy is kept as .bak" cmp -s "$work/edited" "$c/foot/simurvan-theme.ini.bak"
 check "edit: only the edited file got a .bak" test "$(find "$c" -name '*.bak' | wc -l)" -eq 1
 check "edit: the journal names the kept copy" grep -qs '^simurvan-theme: .*foot/simurvan-theme.ini.bak' "$work/journal"
+check "lock: the person's hyprlock.conf is as they left it after two theme changes" cmp -s "$work/lock-mine" "$c/hypr/hyprlock.conf"
 
 # A system.toml that is not valid: the login goes on, no file changes.
 before=$(times)

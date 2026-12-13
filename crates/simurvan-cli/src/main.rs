@@ -904,6 +904,22 @@ fn theme_apply_cmd(theme: Option<&str>, force: bool) -> ExitCode {
             theme_apply::Outcome::Unchanged | theme_apply::Outcome::Recorded => {}
         }
     }
+    match &report.lock {
+        Some((path, theme_apply::LockConf::Placed)) => say!(
+            "wrote {}: your lock screen, yours to change; the theme reaches it through simurvan-hyprlock-theme.conf",
+            path.display()
+        ),
+        Some((path, theme_apply::LockConf::Replaced)) => say!(
+            "wrote {}: the lock screen is yours to change from now on (it was simurvan's whole file); the theme reaches it through simurvan-hyprlock-theme.conf",
+            path.display()
+        ),
+        Some((path, theme_apply::LockConf::LeftChanged)) => say!(
+            "kept {} as you changed it; it no longer follows the theme. To follow it, make `source = simurvan-hyprlock-theme.conf` its first line and use the $simurvan_* colours, as {} does",
+            path.display(),
+            "/usr/share/simurvan/skel/hypr/hyprlock.conf"
+        ),
+        None => {}
+    }
     for (path, e) in &report.errors {
         eprintln!("error: could not write {}: {e}", path.display());
     }
