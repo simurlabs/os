@@ -353,7 +353,7 @@ impl Table {
                 }
             }
             for a in &r.cmdline {
-                if a.is_empty() || a.contains(char::is_whitespace) {
+                if !simurvan_system::hardware_rows::valid_kernel_arg(a) {
                     out.push(bad(format!("kernel argument {a:?}")));
                     continue;
                 }
@@ -371,10 +371,7 @@ impl Table {
                 }
             }
             for m in &r.modprobe {
-                let ok = (m.starts_with("options ") || m.starts_with("blacklist "))
-                    && m.split_whitespace().count() >= 2
-                    && !m.contains('\n');
-                if !ok {
+                if !simurvan_system::hardware_rows::valid_modprobe_line(m) {
                     out.push(bad(format!(
                         "modprobe line {m:?} (options … or blacklist …)"
                     )));
@@ -400,10 +397,7 @@ impl Table {
                 }
             }
             for s in &r.services {
-                let ok = [".service", ".timer", ".socket", ".path"]
-                    .iter()
-                    .any(|x| s.len() > x.len() && s.ends_with(x));
-                if !ok || s.contains(char::is_whitespace) || s.contains('/') {
+                if !simurvan_system::hardware_rows::valid_unit(s) {
                     out.push(bad(format!("unit {s:?}")));
                 }
             }
