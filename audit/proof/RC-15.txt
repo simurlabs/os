@@ -1,0 +1,30 @@
+# audit RC-15: regression test(s), before (base a6ec121 = origin/main 1d7ad4b + IC-12/IC-13) and after (fix/audit-lows)
+Commands: RUSTFLAGS="-D warnings" CARGO_BUILD_JOBS=1 cargo test --locked (before: worktree at base with only the new test(s) added; after: full `cargo test --all --locked --no-fail-fast`).
+
+## Before
+### b-cli.log (exit 101)
+```
+test sys_cmds::tests::a_refusal_by_the_machines_state_is_not_a_usage_error ... FAILED
+test sys_cmds::tests::every_rollback_hint_is_a_command_that_runs ... FAILED
+thread 'machine::tests::the_persian_date_is_only_for_a_machine_in_tehrans_time_zone' (127663) panicked at crates/simurvan-cli/src/machine.rs:1291:9:
+---- sys_cmds::tests::a_refusal_by_the_machines_state_is_not_a_usage_error stdout ----
+thread 'sys_cmds::tests::a_refusal_by_the_machines_state_is_not_a_usage_error' (127664) panicked at crates/simurvan-cli/src/sys_cmds.rs:829:13:
+  left: 2
+ right: 1
+---- sys_cmds::tests::every_rollback_hint_is_a_command_that_runs stdout ----
+thread 'sys_cmds::tests::every_rollback_hint_is_a_command_that_runs' (127665) panicked at crates/simurvan-cli/src/sys_cmds.rs:843:13:
+thread 'theme_apply::tests::the_lock_screen_config_is_placed_once_and_never_written_again' (127666) panicked at crates/simurvan-cli/src/theme_apply.rs:386:9:
+  left: "hyprlock for lajvard\n"
+ right: "hyprlock for chini\nlabel {\n    text = mine\n}\n"
+    sys_cmds::tests::a_refusal_by_the_machines_state_is_not_a_usage_error
+    sys_cmds::tests::every_rollback_hint_is_a_command_that_runs
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 50 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p simurvan-cli --bin simurvan`
+```
+
+## After
+```
+[all2.log] test sys_cmds::tests::a_refusal_by_the_machines_state_is_not_a_usage_error ... ok
+[all2.log] test sys_cmds::tests::every_rollback_hint_is_a_command_that_runs ... ok
+[t2.log] test sys_cmds::tests::every_rollback_hint_is_a_command_that_runs ... ok
+```

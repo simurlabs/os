@@ -69,7 +69,7 @@ case $1 in
         echo x >>"$WORK/df-calls"
         if (($(wc -l <"$WORK/df-calls") <= ${BUSY_CALLS:-0})); then
             echo 'error: another `simurvan update` is running' >&2
-            exit 2
+            exit 1
         fi
         echo "${DF_SAYS:-display fallback: as asked ($4)}"; exit "${DF_RC:-0}" ;;
     state) printf '%-10s %s\n' cmdline holds display "${DISPLAY_FACT:-reboot: nomodeset after the next boot}" ;;

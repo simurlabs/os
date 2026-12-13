@@ -521,7 +521,7 @@ printf '%s\n' "$*" >>"$FAKE/apps-simurvan.log"
 if (($(wc -l <"$FAKE/apps-simurvan.log") <= ${APPS_BUSY:-0})); then
     # simurvan update's own words (crates/simurvan-system/src/update.rs, lock).
     echo 'error: another `simurvan update` is running' >&2
-    exit 2
+    exit 1
 fi
 [[ "$1 $2 $3" == "update --yes --add" ]] || { echo "simurvan: unexpected $*" >&2; exit 2; }
 shift 3

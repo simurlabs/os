@@ -5,8 +5,8 @@
 | Code | Meaning |
 |---|---|
 | 0 | success (warnings allowed) |
-| 1 | a check or validation failed; nothing was changed |
-| 2 | usage error |
+| 1 | a check or validation failed, or the machine's state refused the command (another update or pacman running, a layout Simurvan cannot work on, not enough free space): nothing was changed; the message says what to do, then run it again |
+| 2 | usage error: how the command was called (a wrong argument, a missing `sudo`) |
 | 3 | I/O error (missing file, permission) |
 | 4 | done and kept, with part of it skipped and tried again later: `simurvan update` whose state fact could not be brought (ADR 0131; none of them can stop the next boot) |
 

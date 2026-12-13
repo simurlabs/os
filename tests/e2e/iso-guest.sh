@@ -1378,7 +1378,7 @@ refusals() {
     sync
     o=$(out_of simurvan update -y)
     printf '%s\n' "$o" >>"$STATE/log"
-    grep -q 'exit=2' <<<"$o" && grep -q 'MiB free' <<<"$o" && unchanged &&
+    grep -q 'exit=1' <<<"$o" && grep -q 'MiB free' <<<"$o" && unchanged &&
         pass "P a full EFI partition: the update refuses, nothing changed" || fail "P full ESP" "$o"
     rm -f /boot/e2e-fill
     sync
@@ -1386,7 +1386,7 @@ refusals() {
     o=$(out_of simurvan update -y)
     printf '%s\n' "$o" >>"$STATE/log"
     mount -o remount,rw /boot
-    grep -q 'exit=2' <<<"$o" && grep -q 'read-only' <<<"$o" && unchanged &&
+    grep -q 'exit=1' <<<"$o" && grep -q 'read-only' <<<"$o" && unchanged &&
         pass "P a read-only EFI partition: the update refuses, nothing changed" || fail "P read-only ESP" "$o"
     umount /boot
     o=$(out_of simurvan update -y)
@@ -1394,7 +1394,7 @@ refusals() {
     local d
     d=$(simurvan doctor 2>&1)
     mount /boot
-    grep -q 'exit=2' <<<"$o" && grep -q 'nothing is mounted there' <<<"$o" && unchanged &&
+    grep -q 'exit=1' <<<"$o" && grep -q 'nothing is mounted there' <<<"$o" && unchanged &&
         grep -q '^\[FAIL\] boot .*nothing is mounted there' <<<"$d" &&
         pass "P an unmounted EFI partition: the update refuses, doctor says so" || fail "P unmounted ESP" "$o; $(grep boot <<<"$d"); changed: $(what_changed)"
     cp /boot/limine/limine.conf "$STATE/limine.conf.good"

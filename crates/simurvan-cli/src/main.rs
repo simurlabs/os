@@ -1,7 +1,9 @@
 //! `simurvan`: the command-line entry point of Simurvan.
 //!
 //! Exit codes are part of the public interface (see docs/CLI.md):
-//! 0 success, 1 a check or validation failed, 2 usage error, 3 I/O error.
+//! 0 success, 1 a check or validation failed or the machine's state
+//! refused (busy, layout, no space), 2 usage error, 3 I/O error, 4 done
+//! with a part skipped and tried again later.
 //!
 //! Nothing here writes to stdout with `print!` or `println!`: they panic
 //! (exit 101) on a reader that went away, and stop the command half way
@@ -35,8 +37,7 @@ const EXIT_IO: u8 = 3;
 /// The work is done and kept, but part of it was skipped and is tried
 /// again later (ADR 0131): an update whose state fact could not be made
 /// true. Never 0, so a script, the E2E and the update notification tell
-/// it from a clean success, as NixOS's switch-to-configuration (4) and
-/// transactional-update (2) do.
+/// it from a clean success.
 const EXIT_SKIPPED: u8 = 4;
 
 #[derive(Debug, Parser)]

@@ -598,8 +598,7 @@ pub fn display_fallback(root: &Path, cause: &str) -> ExitCode {
         arch: simurvan_system::Arch::HOST,
     };
     if !m.is_root() {
-        eprintln!("error: needs root");
-        return ExitCode::from(EXIT_FAILED);
+        return crate::sys_cmds::fail(&simurvan_system::Error::NotRoot);
     }
     let sys = root.join("sys");
     let running = std::fs::read_to_string(root.join("proc/cmdline")).unwrap_or_default();
@@ -686,8 +685,7 @@ fn apply_fallback(
 pub fn display_retry() -> ExitCode {
     let m = simurvan_system::Machine::system();
     if !m.is_root() {
-        eprintln!("error: needs root (sudo simurvan machine display-retry)");
-        return ExitCode::from(EXIT_FAILED);
+        return crate::sys_cmds::fail(&simurvan_system::Error::NotRoot);
     }
     let Some(mut rec) = display::read(&m) else {
         say!("No display fallback is recorded: the GPU's driver is in use.");
