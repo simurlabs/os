@@ -1386,7 +1386,7 @@ fn recover_undo<E: Exec>(
     pre: u32,
     post: Option<u32>,
 ) -> Result<Recovered, Error> {
-    layout::check(m)?;
+    layout::check_to_finish(m)?;
     // Keep the state the interrupted update left as a snapshot: it is what
     // gets undone, and it shows later what happened.
     let post = post.or_else(|| {
@@ -4340,6 +4340,37 @@ mod tests {
                 .map(|r| r.action),
             Some(Recovered::Nothing)
         );
+    }
+
+    /// Audit SY-17 review: a boot that does not name `@` stops a new update
+    /// or rollback, never the undo of one that was cut off; refusing that
+    /// would leave the half-applied update in place.
+    #[test]
+    fn a_boot_that_does_not_name_the_root_still_undoes_a_cut_off_update() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        write(&r, "proc/cmdline", "root=UUID=x rw quiet\n");
+        assert!(
+            matches!(crate::layout::check(&machine(&r, Script::default())), Err(Error::Layout(e)) if e.contains("this boot")),
+            "a new update is refused"
+        );
+        upgrade_kernel(r.clone())();
+        journal_at(&r, "version=1\nphase=pacman\npre=60\ndesktop=\n");
+        write(&r, "var/lib/pacman/db.lck", "");
+        let cp = snap_dbs(&r, 60, Some(61));
+        let s = Script::default()
+            .out(&post_as(60, "simurvan update (interrupted)"), "61\n")
+            .effect(
+                "snapper --no-dbus -c root undochange 60..61",
+                undo_kernel(r.clone()),
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "");
+        let m = machine(&r, healthy(s, &[]));
+        let got = recover(&m).map(|r| r.action);
+        assert_eq!(got.ok(), Some(Recovered::Undone { pre: 60 }));
+        assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+        assert_eq!(phase(&r), "finished");
     }
 
     #[test]

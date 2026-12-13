@@ -284,7 +284,7 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Option<Resumed>, Error> {
     let Some(j) = read_journal(m)? else {
         return Ok(None);
     };
-    let lay = layout::check(m)?;
+    let lay = layout::check_to_finish(m)?;
     let top_dir = m.path(TOP);
     std::fs::create_dir_all(&top_dir).map_err(crate::io_err(&top_dir))?;
     m.exec.output(
