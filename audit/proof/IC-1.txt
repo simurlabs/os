@@ -7,7 +7,7 @@ Root cause (main 01c42c5):
 Fix: disks::still_there (by-id link must still lead to the path; lsblk SIZE,MODEL,SERIAL,WWN,ID-LINK at the path must match) before step 1 and before step 7's block write; TUI confirm re-reads the disks (App::disks_now), refuses another disk under the path, and makes the plan from the disks now.
 Limit: two disks of the same model and size reporting neither serial nor WWN nor by-id link cannot be told apart.
 
-Comparison (read, not copied): omarchy-iso 8942f19 orchestrator (archinstall_adapter.py, free_space.py, disk_udev.py) partitions the disk by the /dev path chosen on its disk screen and flocks/settles it; a search of the orchestrator for serial, WWN or /dev/disk/by-id finds nothing, so no identity re-check before partitioning there either. Upstream reference: lsblk(8) SERIAL/WWN/ID-LINK columns; udev persistent names under /dev/disk/by-id (kernel names like /dev/sdX follow discovery order and are not stable across hotplug).
+Comparison (read, not copied): the third-party distro's ISO (8942f19) orchestrator (archinstall_adapter.py, free_space.py, disk_udev.py) partitions the disk by the /dev path chosen on its disk screen and flocks/settles it; a search of the orchestrator for serial, WWN or /dev/disk/by-id finds nothing, so no identity re-check before partitioning there either. Upstream reference: lsblk(8) SERIAL/WWN/ID-LINK columns; udev persistent names under /dev/disk/by-id (kernel names like /dev/sdX follow discovery order and are not stable across hotplug).
 
 === Mutation proof: each check removed alone, cargo test (aarch64 sandbox, 2026-12-11)
 === M1: still_there before step 1 removed

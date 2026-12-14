@@ -41,13 +41,13 @@ mk_root() {
 # --- os ---
 mk_root
 expect 0 "arch passes" preflight_os
-printf 'ID="ubuntu"\n' >"$SIMURVAN_ROOT/etc/os-release"
-expect 1 "ubuntu fails" preflight_os
-printf 'ID=endeavouros\nID_LIKE=arch\n' >"$SIMURVAN_ROOT/etc/os-release"
+printf 'ID="otheros"\n' >"$SIMURVAN_ROOT/etc/os-release"
+expect 1 "another system fails" preflight_os
+printf 'ID=archderived\nID_LIKE=arch\n' >"$SIMURVAN_ROOT/etc/os-release"
 expect 1 "derivatives fail in the installer" preflight_os
 printf 'NAME="Simurvan"\nID=simurvan\nID_LIKE=arch\n' >"$SIMURVAN_ROOT/etc/os-release"
 expect 0 "Arch named Simurvan by its package passes (a re-run resumes)" preflight_os
-printf 'ID=simurvan\nID_LIKE=debian\n' >"$SIMURVAN_ROOT/etc/os-release"
+printf 'ID=simurvan\nID_LIKE=otherbase\n' >"$SIMURVAN_ROOT/etc/os-release"
 expect 1 "simurvan not on arch fails" preflight_os
 rm "$SIMURVAN_ROOT/etc/os-release"
 expect 1 "missing os-release fails" preflight_os

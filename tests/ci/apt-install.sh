@@ -4,9 +4,9 @@
 #
 #   tests/ci/apt-install.sh [--attempts N] [--delay SECONDS] PACKAGE...
 #
-# ISO E2E job 148876704251 (run 48464793129, ubuntu-26.04 image
+# ISO E2E job 148876704251 (run 48464793129, runner image
 # 20261207.23.1): `apt-get update` fetched only packages.microsoft.com and
-# exited 0, so the Ubuntu archive's index was missing; `apt-get install`
+# exited 0, so the main archive's index was missing; `apt-get install`
 # then failed with "Unable to locate package qemu-system-x86" and nothing
 # said why. Here every PACKAGE must have an install candidate after the
 # update (apt-cache policy) before anything is installed. When one has
@@ -16,7 +16,7 @@
 # Nothing is skipped and nothing else is installed instead.
 #
 # N is 1 to 5 (default 3), SECONDS 0 to 120 (default 15). Runs apt as root
-# through sudo unless it already is root (Debian containers have no sudo).
+# through sudo unless it already is root (the arm64 jobs' containers have no sudo).
 # APT_INSTALL_ETC (default /etc/apt) is where the sources are read from for
 # the diagnosis; tests point it at a stand-in.
 set -uo pipefail

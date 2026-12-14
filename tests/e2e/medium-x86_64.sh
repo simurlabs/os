@@ -91,7 +91,7 @@ make_ventoy() { # make_ventoy IMAGE
     # zero. Ventoy's GRUB then cannot chain-load ("cannot load image") and
     # falls back to its GRUB2-like path, which a real stick never takes. So
     # the partition is written again from Ventoy's image and compared.
-    # (Learned from omarchy-iso's bin/omarchy-iso-test-ventoy-disk.)
+    # (Learned from the third-party distro's ISO Ventoy disk test.)
     sudo partprobe "$loopdev" 2>/dev/null || true
     sudo udevadm settle 2>/dev/null || true
     local p2 img=$WORK/ventoy.disk.img

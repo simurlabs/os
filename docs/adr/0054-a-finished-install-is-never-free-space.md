@@ -13,7 +13,7 @@ any GPT partition with one of those names counted as free space.
 
 Every install writes those names, finished or not, whole-disk installs
 included. So booting the ISO on a machine with a working Simurvan, beside
-Windows or alone, made *Next to what is there* the first and selected
+another system or alone, made *Next to what is there* the first and selected
 choice, with "every other partition is kept" on the screen, and step 1
 deleted the working system and its `/home` (`sgdisk -d`). Nothing checked
 that the install had ever finished. ADR 0023 decision 1, "no change to an
@@ -41,7 +41,7 @@ writes and which the disk scan reads already (`sfdisk --json`).
 2. **Only the unfinished names are reclaimed.** `parse_table` counts a GPT
    partition as free only when its name is exactly one of the two
    unfinished names. A finished install's partitions are in use like
-   Windows'; *Look again* lists them as kept. Every install made before
+   another system's; *Look again* lists them as kept. Every install made before
    this ADR carries the finished names, so it is kept too.
 3. **A power cut at any point gives one honest state.** Before the rename:
    an unfinished install, reclaimed and done again by the next run. After

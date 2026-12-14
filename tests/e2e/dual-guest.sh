@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # `A && pass || fail` is intended: pass never fails
 # End-to-end test of a dual-boot, encrypted install (ADR 0023, 0024), started
-# at every boot by dual-e2e.service. The disk was prepared like a Windows
-# laptop (EFI system partition with Windows Boot Manager, MSR, NTFS,
+# at every boot by dual-e2e.service. The disk was prepared like a dual-boot
+# laptop (EFI system partition with Microsoft's boot manager, MSR, NTFS,
 # recovery, free space between), and the installer put Simurvan into the
 # free space, encrypted. State lives in /var/log/e2e (@log, never rolled
 # back). Prints "E2E: PASS|FAIL <name>", then "E2E-STAGE-DONE <n>" or
 # "E2E-RESULT PASS|FAIL". See dualboot-x86_64.sh.
 #
 #   boot 1  the passphrase opened the root; Simurvan's partitions are inside
-#           the gap and every other partition is there; Limine lists Windows
+#           the gap and every other partition is there; Limine lists the boot manager
 #           (by its partition GUID) after Simurvan, 5 s menu; doctor; when
 #           the runner gave canaries, an update the health check undoes
 #           (it deletes the initramfs) and one it keeps, inside the
 #           encrypted root; a snapshot, a change, and a rollback to it
 #   boot 2  the passphrase again; the change is gone (rolled back inside
-#           the encrypted root); Windows is booted once (LoaderEntryOneShot)
+#           the encrypted root); the other system is booted once (LoaderEntryOneShot)
 #
 # Never run this on a real machine.
 
@@ -233,19 +233,19 @@ stage1() {
         grep -q '^NAME="vda4" ' <<<"$parts" &&
         grep -q '^NAME="vda5" PARTLABEL="Simurvan EFI" FSTYPE="vfat"' <<<"$parts" &&
         grep -q '^NAME="vda6" PARTLABEL="Simurvan" FSTYPE="crypto_LUKS"' <<<"$parts" &&
-        pass "Simurvan took partitions 5 and 6; Windows' 1 to 4 are all there" || fail "partitions" "$parts"
+        pass "Simurvan took partitions 5 and 6; the other system's 1 to 4 are all there" || fail "partitions" "$parts"
     local wuuid conf
     wuuid=$(lsblk -n -o PARTUUID /dev/vda1 | tr '[:upper:]' '[:lower:]')
     conf=$(cat /boot/limine/limine.conf)
     grep -qx 'timeout: 5' <<<"$conf" && grep -q "path: guid($wuuid):/EFI/Microsoft/Boot/bootmgfw.efi" <<<"$conf" &&
-        [[ $(grep -n '^/windows' <<<"$conf" | cut -d: -f1) -gt $(grep -n '^/simurvan$' <<<"$conf" | cut -d: -f1) ]] &&
-        pass "Limine lists Windows by its partition GUID after Simurvan, with a 5 s menu" || fail "Windows in the menu" "$conf"
+        [[ $(grep -n '^/microsoft$' <<<"$conf" | cut -d: -f1) -gt $(grep -n '^/simurvan$' <<<"$conf" | cut -d: -f1) ]] &&
+        pass "Limine lists the boot manager by its partition GUID after Simurvan, with a 5 s menu" || fail "the boot manager in the menu" "$conf"
     grep -q '^    cmdline: rd.luks.name=.*=simurvan rd.luks.options=tries=0 root=/dev/mapper/simurvan ' <<<"$conf" &&
         pass "every Simurvan entry opens the encrypted root" || fail "cmdline" "$conf"
     [[ $(efibootmgr | grep -c Simurvan) -ge 1 ]] && efibootmgr -v | grep Simurvan | grep -qi "$(lsblk -n -o PARTUUID /dev/vda5)" &&
         pass "the firmware entry points at Simurvan's own EFI partition" || fail "firmware entry" "$(efibootmgr -v)"
-    out=$(simurvan boot config 2>&1) && grep -q 'Simurvan, then Windows' <<<"$out" &&
-        pass "simurvan boot config finds Windows again" || fail "boot config" "$out"
+    out=$(simurvan boot config 2>&1) && grep -q 'Simurvan, then Microsoft Boot Manager' <<<"$out" &&
+        pass "simurvan boot config finds the boot manager again" || fail "boot config" "$out"
     doc=$(simurvan doctor 2>&1)
     echo "$doc" >"$STATE/doctor"
     ! grep -q '^\[FAIL\] \(root-fs\|rollback\|boot\)' <<<"$doc" &&
@@ -269,8 +269,8 @@ stage2() {
     root_on_luks && pass "boot 2: the passphrase opened the root again" || fail "encrypted root, boot 2" "$(findmnt -n -o SOURCE /)"
     [[ ! -e /etc/simurvan-e2e-change ]] && pass "the change after the snapshot is gone: the rollback worked inside LUKS" ||
         fail "rollback result" "$(ls -la /etc/simurvan-e2e-change)"
-    setvar LoaderEntryOneShot windows
-    [[ $(efivar LoaderEntryOneShot) == windows ]] && pass "Windows asked for the next boot (one-shot)" || fail "one-shot" "$(efivar LoaderEntryOneShot)"
+    setvar LoaderEntryOneShot microsoft
+    [[ $(efivar LoaderEntryOneShot) == microsoft ]] && pass "the other system asked for the next boot (one-shot)" || fail "one-shot" "$(efivar LoaderEntryOneShot)"
     echo 3 >"$STATE/stage"
     finish
     say "E2E-STAGE-DONE 2"

@@ -9,9 +9,9 @@
 #
 #   024-linux704.patch  Joan Bruguera Micó's broadcom-wl-linux-mainline
 #                       patches/024-linux704.patch (commit a8652d62), the
-#                       same series Arch's 001 to 023 come from. Debian
-#                       carries it as 48-linux74.patch in broadcom-sta
-#                       6.30.223.271-33 (closes Debian bug #1155588; the
+#                       same series Arch's 001 to 023 come from. Another
+#                       distribution carries it as 48-linux74.patch in
+#                       broadcom-sta 6.30.223.271-33 (closes its bug #1155588; the
 #                       hunks are the same, only the amd64/ path prefix
 #                       differs). Linux 7.4-rc1 removed ndo_do_ioctl from
 #                       struct net_device_ops ("net: remove ndo_do_ioctl

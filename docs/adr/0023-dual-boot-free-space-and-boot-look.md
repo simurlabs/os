@@ -1,6 +1,6 @@
 # 0023. Dual boot, installing into free space, and how Simurvan looks at boot
 
-- Status: accepted (2026-11-30, Saman); its consequence on Windows' clock amended by [0062](0062-the-hardware-clock-follows-windows.md) (beside Windows the hardware clock keeps local time); decision 1's typed disk path superseded by [0069](0069-the-summary-replaces-the-typed-disk-path.md)
+- Status: accepted (2026-11-30, Saman); its consequence on the other system's clock amended by [0062](0062-the-hardware-clock-follows-the-other-system.md) (beside a system that keeps local time the hardware clock keeps local time); decision 1's typed disk path superseded by [0069](0069-the-summary-replaces-the-typed-disk-path.md)
 - Date: 2026-11-30
 - Amends: [0021](0021-limine-bootloader.md) (the config gains other systems and a look), [0022](0022-native-installer.md) (decision 4: whole disk only; decision 3: the *You* screen)
 
@@ -46,11 +46,11 @@ draw the menu; with `timeout: 0` the menu is skipped entirely.
      partition moved or resized. Confirming still needs the disk's path
      typed back, and *Look again* lists every existing partition as
      **kept**.
-   - Making room (shrinking Windows) stays with the other system's own
+   - Making room (shrinking the other system) stays with the other system's own
      tools: resizing NTFS, BitLocker or another system's partitions is not
      done and not offered. A disk with an MBR table, or a gap under 20 GiB,
      is shown with the reason it cannot be used for this.
-2. **Simurvan's own ESP, always.** Windows' ESP (often 100 MiB) cannot hold
+2. **Simurvan's own ESP, always.** The other system's ESP (often 100 MiB) cannot hold
    Simurvan's kernels and two fallback slots (ADR 0021). Simurvan never
    writes to another system's ESP; its own 1 GiB ESP (type EF00) holds
    Limine, the config, the kernels and the slots exactly as in ADR 0021,
@@ -59,7 +59,7 @@ draw the menu; with `timeout: 0` the menu is skipped entirely.
    points at Simurvan's.
 3. **Other systems in Limine's menu.** At install and whenever the config
    is written, Simurvan looks for other systems on every ESP of the
-   machine (mounted read-only): Windows (`/EFI/Microsoft/Boot/bootmgfw.efi`)
+   machine (mounted read-only): Microsoft's boot manager (`/EFI/Microsoft/Boot/bootmgfw.efi`)
    and other EFI loaders (`/EFI/<name>/shimx64.efi`, `grubx64.efi`,
    `systemd-bootx64.efi`; never `BOOT` or `simurvan`). Each becomes an
    `efi` entry after Simurvan's own, its path on its own partition
@@ -98,16 +98,16 @@ draw the menu; with `timeout: 0` the menu is skipped entirely.
    partition names, `Simurvan EFI` and `Simurvan`, inside the same gap).
 
 ## Consequences
-- Dual boot is supported and claimed for UEFI GPT machines with Windows or
-  another EFI system, installed into free space; docs/ISO.md says so.
-- A Windows update that moves Windows Boot Manager first in the firmware
-  order makes Windows boot by default; Simurvan stays reachable from the
-  firmware's boot menu and `simurvan doctor` reports the order. Windows'
+- Dual boot is supported and claimed for UEFI GPT machines with Microsoft's
+  boot manager or another EFI system, installed into free space; docs/ISO.md says so.
+- An update of the other system that moves its boot manager first in the
+  firmware order makes that system boot by default; Simurvan stays reachable from the
+  firmware's boot menu and `simurvan doctor` reports the order. That system's
   clock in local time is not changed by the installer.
 - The end-to-end tests gain a dual-boot run: a disk prepared with a
-  Windows-like layout (ESP with `bootmgfw.efi`, MSR, NTFS) and free space;
+  dual-boot layout (ESP with `bootmgfw.efi`, MSR, NTFS) and free space;
   the install goes into the free space; the other partitions are
-  byte-identical before and after; Limine's menu lists *Windows*; booting
+  byte-identical before and after; Limine's menu lists the boot manager; booting
   it (one-shot) reaches the stand-in loader.
 - More config options for Limine: each one is in the pinned version's
   `CONFIG.md`, and the validator refuses anything else, as before.

@@ -12,7 +12,7 @@ middle of the screen, beat its wings, climbed on a banking arc and left at
 the top; the words then settled in under a small mark of it. Saman,
 2026-12-11 00:05 to 00:14 +03:30: at the end of a successful install the
 Simurgh must not fly off the screen; it comes back to exactly the place and
-pose it had, and only then do the words come, as Omarchy says it:
+pose it had, and only then do the words come, as the third-party distro says it:
 *Simurvan installed in M:SS*, the real time the install took; smooth
 sub-cell motion, a higher frame rate, an eased settle; the gold thread
 finishing with one light, a soft glow through the bird from head to tail,

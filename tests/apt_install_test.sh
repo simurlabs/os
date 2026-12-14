@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/ci/apt-install.sh (audit FLAKE-5): a runner whose `apt-get update`
-# exits 0 with the Ubuntu archive's index missing (ISO E2E job
+# exits 0 with the main archive's index missing (ISO E2E job
 # 148876704251) installs nothing until every package has a candidate,
 # updates again a bounded number of times, prints its sources each time,
 # and at last fails naming every package it could not find. Stand-ins for
@@ -19,7 +19,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/bin" "$work/etc/sources.list.d"
 export WORK=$work APT_INSTALL_ETC=$work/etc
-printf 'Types: deb\nURIs: https://packages.microsoft.com/ubuntu/26.04/prod\n' \
+printf 'Types: deb\nURIs: https://packages.microsoft.com/repos/26.04/prod\n' \
     >"$work/etc/sources.list.d/microsoft-prod.sources"
 # apt-get update: takes the next line of $WORK/plan ("RC PACKAGE...": its
 # exit status and the packages the index then holds); apt-get install
@@ -31,7 +31,7 @@ if [[ $args == *" update "* ]]; then
     echo update >>"$WORK/calls"
     read -r rc pkgs < <(head -n1 "$WORK/plan"); sed -i 1d "$WORK/plan"
     printf '%s\n' "${pkgs:-}" >"$WORK/index"
-    echo "Hit:1 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease"
+    echo "Hit:1 https://packages.microsoft.com/repos/26.04/prod stable InRelease"
     exit "${rc:-0}"
 fi
 if [[ $args == *" install "* ]]; then
@@ -100,7 +100,7 @@ ok "empty index once: exit 0" rc 0
 ok "empty index once: updated again" updates 2
 ok "empty index once: installed once, after the index had them" installs 1
 ok "empty index once: warning names both packages" says '::warning::apt-install: attempt 1 of 3: no install candidate for: qemu-system-x86 ovmf'
-ok "empty index once: prints the sources it has" says 'packages.microsoft.com/ubuntu/26.04/prod'
+ok "empty index once: prints the sources it has" says 'packages.microsoft.com/repos/26.04/prod'
 ok "empty index once: prints the source file's name" says "--- $work/etc/sources.list.d/microsoft-prod.sources"
 ok "empty index once: prints apt's index" says 'Package files:'
 ok "empty index once: never 'Unable to locate'" lacks 'Unable to locate'

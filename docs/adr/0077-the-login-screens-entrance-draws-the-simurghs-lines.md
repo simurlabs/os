@@ -9,7 +9,7 @@
 Saman, 2026-12-10 (delegated): a signature entrance of the Simurgh on the
 login screen, continuing seamlessly from the boot screen's frame (same art,
 same place), focused and precise; original art only (his Simurgh,
-`docs/assets/simurgh/LICENSE`), nothing from Omarchy; reduced motion means
+`docs/assets/simurgh/LICENSE`), nothing from the third-party distro; reduced motion means
 static; smooth at 1920x1080 and 1024x768. Hard rule: zero cost to the
 login's record. The field takes keys from the first frame and the
 entrance gives way at once on Return.

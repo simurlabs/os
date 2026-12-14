@@ -72,14 +72,15 @@ pub fn kind(p: &Part) -> (&'static str, Color) {
         return ("Simurvan", SAFFRON);
     }
     match p.fstype.as_deref().unwrap_or("") {
-        "ntfs" | "ntfs3" => ("Windows", FIRUZE),
-        "BitLocker" => ("Windows (BitLocker)", FIRUZE),
+        "ntfs" | "ntfs3" => ("NTFS", FIRUZE),
+        "BitLocker" => ("BitLocker", FIRUZE),
         "vfat" | "fat32" | "fat16" | "fat12" if p.size < 2 << 30 => ("start-up", DUSK),
         "vfat" | "fat32" | "fat16" | "fat12" | "exfat" => ("files (FAT)", PARCHMENT),
         "ext4" | "ext3" | "ext2" | "btrfs" | "xfs" | "f2fs" | "jfs" => ("Linux", PARCHMENT),
         "crypto_LUKS" => ("encrypted", AMBER),
         "swap" => ("swap", DUSK),
-        "apfs" | "hfsplus" => ("macOS", PARCHMENT),
+        "apfs" => ("APFS", PARCHMENT),
+        "hfsplus" => ("HFS+", PARCHMENT),
         "iso9660" => ("installer", DUSK),
         _ => ("unformatted", LIFT),
     }
@@ -183,7 +184,7 @@ fn bar(parts: &[Stretch], width: usize) -> Vec<Span<'static>> {
     out
 }
 
-/// The map in words: `Windows 512 GB · Linux “home” 200 GB · free 288 GB`.
+/// The map in words: `NTFS 512 GB · Linux “home” 200 GB · free 288 GB`.
 fn words(parts: &[Stretch]) -> Vec<Span<'static>> {
     if parts.is_empty() {
         return vec![Span::styled("empty", fg(PARCHMENT))];
@@ -261,7 +262,7 @@ mod tests {
 
     #[test]
     fn partitions_are_said_in_words() {
-        assert_eq!(kind(&part(500 << 30, "ntfs", None)).0, "Windows");
+        assert_eq!(kind(&part(500 << 30, "ntfs", None)).0, "NTFS");
         assert_eq!(kind(&part(100 << 20, "vfat", Some("EFI"))).0, "start-up");
         assert_eq!(kind(&part(50 << 30, "ext4", None)).0, "Linux");
         assert_eq!(

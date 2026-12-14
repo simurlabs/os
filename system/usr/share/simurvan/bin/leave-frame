@@ -11,7 +11,7 @@
 #   - the kernel command line says simurvan.handoff=off (a way out for a
 #     machine where a frame left on the screen misbehaves);
 #   - a display is driven by NVIDIA's driver (nvidia-drm): its flips
-#     around a handoff time out on some driver versions (Omarchy #21998),
+#     around a handoff time out on some driver versions (a reported driver issue),
 #     and a frame left on its planes is not proven there (ADR 0074,
 #     "NVIDIA"); it keeps the upstream exit and the night between.
 #

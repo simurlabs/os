@@ -37,12 +37,12 @@ still pass. So compare the fingerprint with a copy you got some other way
 as well: one you noted from an earlier release, or one someone you trust
 read to you. A copy of it published away from GitHub is not available yet.
 
-## Linux and macOS
+## With sha256sum and gpg
 
 In the folder with the three files:
 
 ```sh
-sha256sum -c simurvan-*.iso.sha256         # macOS: shasum -a 256 -c simurvan-*.iso.sha256
+sha256sum -c simurvan-*.iso.sha256         # without sha256sum: shasum -a 256 -c simurvan-*.iso.sha256
 curl -fsSLO https://raw.githubusercontent.com/simurlabs/os/main/packaging/simurvan-keyring/release.asc
 gpg --show-keys --with-fingerprint release.asc   # must print the fingerprint above
 gpg --import release.asc
@@ -57,7 +57,7 @@ means you have not signed the key yourself. Anything else, such as `BAD
 signature`, another fingerprint or a failed SHA-256: do not use the ISO,
 download it again.
 
-## Windows
+## With PowerShell
 
 In PowerShell, in the folder with the three files:
 
@@ -67,7 +67,7 @@ Get-Content .\simurvan-*.iso.sha256
 ```
 
 The two hashes must be the same. For the signature, install Gpg4win
-(https://gpg4win.org) and run the same `gpg` lines as on Linux.
+(https://gpg4win.org) and run the same `gpg` lines as above.
 
 ## On the stick
 

@@ -33,12 +33,12 @@ strings, the CPU's vendor, family, model and flags, a battery. The hardware
 report reads exactly these, from a root directory, so its tests run on
 recorded machines (`tests/fixtures/hardware/`).
 
-Omarchy (github.com/omacom/omarchy, `install/config/hardware/`) handles the
+The third-party distro (its `install/config/hardware/`) handles the
 same ground with shell scripts run once at install: each greps `lspci` or
 DMI and, on a match, installs packages and writes files (`nvidia.sh`,
 `vulkan.sh`, `intel/video-acceleration.sh`, `fix-surface-keyboard.sh`,
 `apple/`, `asus/`, `framework/`, `lenovo/`). It tells NVIDIA generations
-apart by marketing names (`omarchy-hw-nvidia-gsp`: `RTX [2-5][0-9]{3}`,
+apart by marketing names (its NVIDIA GSP check: `RTX [2-5][0-9]{3}`,
 `GTX 16`…) and Intel generations by words in `lspci` ("gma", "uhd
 graphics"). We read those scripts for *what* hardware needs handling; none
 of their code or structure is taken. Their limits are the ones Simurvan
@@ -141,7 +141,7 @@ a later run can compare against.
      generations get the first row's driver; the plan names the GPU left
      without one, instead of installing two drivers that conflict.
    - **N1X (RTX Spark) and GB10 on aarch64: a placeholder row.** Scope as
-     Omarchy's: ASUS ProArt P14 and P16, Dell XPS 16. The row matches the
+     the third-party distro's: ASUS ProArt P14 and P16, Dell XPS 16. The row matches the
      GPU's ids (0x2e03, 0x2e06, 0x2e13, and GB10's 0x2e12) on aarch64 and
      says, as a note, that its kernel comes in a later change; it installs
      nothing. It matches by GPU id, not by DMI, because those machines'
@@ -200,7 +200,7 @@ a later run can compare against.
    2-in-1s; `libva-nvidia-driver` and its environment for NVIDIA-only
    desktops; NVIDIA's suspend services and early KMS in the initramfs.
 
-6. **Beyond Omarchy.** The same ground, handled differently:
+6. **Beyond the third-party distro.** The same ground, handled differently:
    - *Data, not scripts.* A machine is a row, read and checked, not a
      script that runs; the program cannot drift from the table.
    - *Ids from the vendors' own lists, not names.* NVIDIA's README lists

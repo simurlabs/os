@@ -12,7 +12,7 @@ removable path `\EFI\BOOT\BOOTX64.EFI`, then made a firmware entry with
 - It made none when *any* entry's line said "Simurvan". An entry from an
   earlier install (another disk, a partition since removed) or one the
   user named so stopped this install's own: the firmware then tried the
-  old entry and fell through to whatever came next, often Windows.
+  old entry and fell through to whatever came next, often the other system.
 - Any `efibootmgr` error ended the install at its last step. Firmware
   with a full variable store (common after years of entries, and on some
   laptops with little NVRAM) refuses the write, though the removable path
@@ -50,7 +50,7 @@ removable path `\EFI\BOOT\BOOTX64.EFI`, then made a firmware entry with
   (nothing removed). Installer: a refusal is a note on a whole disk and a
   stop beside another system.
 - Dual-boot ISO E2E: before the install, a decoy entry labelled
-  "Simurvan" that starts Simurvan's path on Windows' EFI partition. After
+  "Simurvan" that starts Simurvan's path on the other system's EFI partition. After
   it, exactly one entry starts Simurvan from its own EFI partition, first
   in `BootOrder`; the decoy is kept; both boots come up through it.
 - Not proved in a VM: a full variable store (unit tests only).

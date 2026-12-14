@@ -161,7 +161,7 @@ left half done. Audit SY-1 named what a power cut or `kill -9` left:
   it there. It is a reflinked copy while the old root exists.
 - A rollback cut off before its commit point is taken back, not finished:
   the user runs it again (the recovery says so).
-- Compared with Omarchy (basecamp/omarchy, docs/boot.md "Restore", read
+- Compared with the third-party distro (its boot documentation, "Restore", read
   2026-12-11): its systemd-boot restore stages a journal and a writable
   copy, records both roots by subvolume UUID and does the renames in an
   initramfs hook of a maintenance boot, with nothing running, each step

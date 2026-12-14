@@ -735,7 +735,7 @@ check "0076 hold: it goes with greetd, and greetd wants it" bash -c 'grep -qx "P
 check "0076 hold: the login watch lets it go once a login is recorded" bash -c 'sed -n "/^recorded() {/,/^}/p" "$1" | grep -qx "    release_splash_hold" && grep -qF "stop --no-block simurvan-splash-hold.service" "$1"' _ "$ROOT/system/usr/share/simurvan/bin/login-fallback"
 check "0076 hold: no fixed wait but its limit, ended by a signal" bash -c 'grep -qx "trap '"'"'exit 0'"'"' TERM INT" "$1" && grep -qx "wait \$!" "$1" && test "$(grep -c "sleep" "$1")" -eq 1' _ "$SH"
 
-# The login path waits for no network (Omarchy #19888's change, measured on
+# The login path waits for no network (a change learned from the third-party distro, measured on
 # Simurvan's E2E journals): systemd-user-sessions, which plymouth-quit and
 # greetd follow, keeps systemd's gates except network.target.
 US="$ROOT/system/etc/systemd/system/systemd-user-sessions.service"

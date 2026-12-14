@@ -27,11 +27,11 @@ away, read in the sources:
    VT to text mode before the session's Hyprland starts: the console shows
    again, now between the login screen and the desktop.
 
-Omarchy reached a seamless path from the drive unlock to the desktop by
+The third-party distro reached a seamless path from the drive unlock to the desktop by
 replacing Plymouth with its own splash (sway and Quickshell in the
 initramfs), holding the DRM devices open across the stop, a greetd setting
 that leaves the VT in graphics mode, and an aquamarine that adopts a lit
-display without a modeset (`docs/boot-splash.md` in omacom/omarchy). Its
+display without a modeset (its boot-splash documentation). Its
 own limit: from the login screen to the desktop the console still shows.
 Its splash makes the initramfs about 135 MiB uncompressed (its own figure).
 
@@ -57,7 +57,7 @@ carry its last frame through every hop to the desktop, each hop measured.
 4. **From the login screen to the desktop**, the greeter's Hyprland
    leaves its last frame with CLOSEFB-equivalent semantics and the
    session's Hyprland adopts it as in 3: the console never shows. This is
-   the step Omarchy has not done.
+   the step the third-party distro has not done.
 5. **NVIDIA and other drivers without the pieces** keep ADR 0040's night
    path; nothing here is required to boot.
 
@@ -80,5 +80,5 @@ virtio-vga, virtio-gpu, qxl, vmware-svga, bochs) reports which hops held.
 
 ## Not in this decision
 
-- Replacing Plymouth (Omarchy's way): weighed and set aside for now: a much
+- Replacing Plymouth (the third-party distro's way): weighed and set aside for now: a much
   larger initramfs and a second unlock UI to maintain.

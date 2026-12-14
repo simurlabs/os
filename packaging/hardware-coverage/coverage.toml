@@ -189,7 +189,7 @@ base = "Bluetooth: the kernel's driver and its firmware (Intel, MediaTek, Realte
 
 [[decision]]
 drivers = ["hci_bcm4377"]
-unsupported = "the Bluetooth of Apple's T2 and later Macs: its board files come from macOS (t2linux), see the apple-t2 row"
+unsupported = "the Bluetooth of Apple's T2 and later Macs: its board files come from Apple's own system (t2linux), see the apple-t2 row"
 
 # -------------------------------------------------------------- Cameras
 

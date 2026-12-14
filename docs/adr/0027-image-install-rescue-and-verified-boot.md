@@ -11,7 +11,7 @@
 
 ## Context
 Saman asked (2026-12-01) for an audit of Simurvan's ISO and installer
-against `omacom/omarchy-iso` (read at `c6b2ca9`, MIT; used for comparison
+against the third-party distro's ISO (read at `c6b2ca9`, MIT; used for comparison
 only, nothing copied) and a design that goes past it.
 
 What Simurvan has today (read from `main` at `2d6aa75`):
@@ -29,7 +29,7 @@ What Simurvan has today (read from `main` at `2d6aa75`):
 - Opt-in LUKS2 (argon2id defaults), no recovery key, no TPM, Secure Boot
   refused (a *stop* line).
 - Dual boot into free space with Simurvan's own ESP: nothing is ever
-  written to Windows' ESP; ISO E2E checks every foreign partition's
+  written to the other system's ESP; ISO E2E checks every foreign partition's
   SHA-256 is unchanged.
 - Limine with two kernel slots, trial boot, boot check, update journal,
   rollback by subvolume swap, power-cut tests, `boot migrate`.
@@ -50,7 +50,7 @@ Repository hygiene found in the audit:
 
 ### Comparison
 
-| | Simurvan today | omarchy-iso | Simurvan next (this ADR) |
+| | Simurvan today | Third-party distro's ISO | Simurvan next (this ADR) |
 |---|---|---|---|
 | Installer language | Rust engine + Rust TUI, typed plan | Python orchestrator over archinstall + Bash builder, C image writer | Rust engine as an explicit phase machine with a JSON event stream; TUI stays the one frontend in phase 1 |
 | How the system lands on disk | `pacstrap` from the network (pinned day) | pre-built btrfs image in squashfs, raw block write, new fsid, grow, reshape subvolumes, per-machine pacstrap delta from an offline mirror | `btrfs send` stream (zstd) received into the new filesystem as read-only `@factory`, `@` snapshotted from it; no raw write, no fsid rewrite, no resize; per-machine packages from the ISO |
@@ -147,7 +147,7 @@ Repository hygiene found in the audit:
    edited config; kernel/initramfs paths with hashes refuse a changed file;
    an unsigned UKI chainloaded through Limine is refused by firmware.
    Then, and only when the firmware is in Setup Mode: own keys made on the
-   machine (`sbctl create-keys`, enrolled with `--microsoft` so Windows and
+   machine (`sbctl create-keys`, enrolled with `--microsoft` so the other system and
    GPU option ROMs keep working), the private key only on the encrypted
    root, every slot write in an update signed, failure points in tests.
    TPM2 unlock is offered only on such a machine and binds to PCR 7 plus a
@@ -176,7 +176,7 @@ Repository hygiene found in the audit:
    and copies it to the new user. A Quickshell installer and live-to-disk
    handoff wait for phase 3, on top of the event stream of decision 2.
    XBOOTLDR is not adopted: Simurvan's own ESP (ADR 0023) already writes
-   nothing to Windows' ESP, which XBOOTLDR would not avoid for the loader.
+   nothing to the other system's ESP, which XBOOTLDR would not avoid for the loader.
 
 ## Consequences
 - Installs work without network, which matters most where the archive

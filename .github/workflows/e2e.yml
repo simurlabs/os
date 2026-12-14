@@ -41,7 +41,7 @@ jobs:
       image: debian:trixie-20261123@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
       options: --privileged
     steps:
-      - name: Host tools and a Debian arm64 kernel for the VM
+      - name: Host tools and the container's arm64 kernel for the VM
         # makepkg: repo-add sources its util scripts; --no-install-recommends drops it.
         run: |
           apt-get -o Acquire::Retries=5 update

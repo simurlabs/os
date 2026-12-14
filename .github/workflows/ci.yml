@@ -69,7 +69,7 @@ jobs:
         with:
           persist-credentials: false
       # ShellCheck at a pinned release (tests/ci/lint-tools.sh), not the
-      # runner image's, which changes with ubuntu-latest (audit SH-23).
+      # runner image's, which changes with the hosted runner label (audit SH-23).
       - run: |
           bash tests/ci/lint-tools.sh "$RUNNER_TEMP/lint-tools"
           echo "$RUNNER_TEMP/lint-tools" >>"$GITHUB_PATH"
@@ -107,6 +107,9 @@ jobs:
       # own serial-log and server helpers.
       - run: bash tests/live_script_test.sh
       - run: bash tests/repo_hygiene_test.sh
+      # No other operating system or distribution is named in the tree; only
+      # identifiers something reads verbatim are allowed, each with its reason.
+      - run: bash tests/no_foreign_os_names_test.sh
       # The one-byte change the signed repository test makes before pacman
       # must refuse it really changes the file (tests/tamper.sh).
       - run: bash tests/tamper_test.sh

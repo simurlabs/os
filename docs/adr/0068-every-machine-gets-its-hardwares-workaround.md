@@ -51,7 +51,7 @@ never a silent block. At 17:41 he decided the seven questions the first
 draft left open ("agreed, but it must be done with a guarantee"); they are
 folded into the decisions below and listed under Decided questions.
 
-Omarchy's ISO (omarchy-iso, read 2026-12-07) was read for what these
+The third-party distro's ISO (read 2026-12-07) was read for what these
 machines need and how it goes wrong; nothing of it is taken. It boots
 `linux-t2` as a second live kernel on Macs, installs the DKMS `wl` on the
 installed system, and handles x86 Surfaces not at all. Its way of making a

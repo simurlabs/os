@@ -71,7 +71,7 @@ interrupted snapshot holds `undoing` whatever the order.
   still undone. It fails before this change (recovery runs the undo).
 - `simurvan rollback` still removes the restored copy's journal (ADR
   0008, 0094): two guards for one case.
-- Omarchy (omacom/omarchy a596c92, docs/boot.md "Restore", read 2026-12-12)
+- The third-party distro (a596c92, its boot documentation, "Restore", read 2026-12-12)
   records both roots of a restore by subvolume UUID for the same reason:
   to know which root a record belongs to. Simurvan uses the subvolume id,
   which the kernel already shows for `/` and is unique among a file

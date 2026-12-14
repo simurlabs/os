@@ -7,11 +7,11 @@
 
 ## Context
 
-Saman, 2026-12-09: beat Omarchy's login record, from the boot screen to
+Saman, 2026-12-09: beat the third-party distro's login record, from the boot screen to
 the desktop in 2 to 3 s, with proof, quality and a clean implementation;
 nothing may break; no fixed sleep, wait for events.
 
-Measured before this (`study/LOGIN-VS-OMARCHY.md`, PR #172's Install job
+Measured before this (a login comparison study, PR #172's Install job
 148473807326, run 48349861918, 13 boots; QEMU/KVM, 4 vCPU, Mesa llvmpipe):
 
 | Span | Median (range) |
@@ -52,7 +52,7 @@ The task named four things to look at; what the sources showed for each:
    **Rejected.** The one design that removes the second cold start
    entirely without that is to start the person's own desktop before the
    password, locked (a lock screen in the person's compositor, as after a
-   suspend; Omarchy's autologin plus its disk passphrase is close to it).
+   suspend; the third-party distro's autologin plus its disk passphrase is close to it).
    That changes who is running what before anyone has authenticated (the
    person's services, their home's files open, on a machine whose disk may
    not be encrypted), which is Saman's decision, not this ADR's: set out
@@ -133,8 +133,8 @@ The task named four things to look at; what the sources showed for each:
    `hyprland.start`; mako, hyprsunset, hypridle, the polkit agent (which
    starts Qt and wakes the portals) and hardware-notice when the cover's
    layer closes, or after the cover's own limit (10 s) when no cover
-   comes; at once outside a session greetd started; once (Omarchy #21888,
-   #19891 deferred their helpers the same way; nothing copied).
+   comes; at once outside a session greetd started; once (the third-party distro
+   deferred its helpers the same way in two changes; nothing copied).
 7. **Measured on CI, not assumed.** The ISO E2E Install job is run at
    least five times on this change and on its base, and compared runner
    CPU class by class with `study/loginbench/parse_boots.py`

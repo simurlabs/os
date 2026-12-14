@@ -138,9 +138,9 @@ impl Disk {
     pub fn installable(&self) -> bool {
         self.refused.is_none()
     }
-    /// A partition encrypted with `BitLocker` (Windows): installing next to
-    /// it changes the boot order, and Windows may then ask for its recovery
-    /// key.
+    /// A partition encrypted with `BitLocker`: installing next to it
+    /// changes the boot order, and the system that encrypted it may then ask
+    /// for its recovery key.
     pub fn bitlocker(&self) -> Option<&Part> {
         self.parts
             .iter()
@@ -611,7 +611,7 @@ fn refuse_shared(disks: &mut [Disk]) {
 /// largest first) between the first and last usable sectors, the partition
 /// numbers in use, and the partitions of an earlier Simurvan install that
 /// never finished, which count as free. A finished install is kept: its
-/// partitions are as used as Windows' (ADR 0054).
+/// partitions are as used as any other system's (ADR 0054).
 ///
 /// # Errors
 ///
@@ -775,7 +775,7 @@ pub(crate) mod tests {
        "children":[{"path":"/dev/sda1","type":"part","size":1000000000,"fstype":"iso9660","label":"SIMURVAN","mountpoints":["/run/archiso/bootmnt"]}]},
       {"path":"/dev/nvme0n1","type":"disk","size":512110190592,"model":"Samsung SSD 980","serial":"S64","tran":"nvme","rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null],
        "children":[{"path":"/dev/nvme0n1p1","type":"part","size":104857600,"fstype":"vfat","label":"SYSTEM","mountpoints":[null]},
-                   {"path":"/dev/nvme0n1p2","type":"part","size":511000000000,"fstype":"ntfs","label":"Windows","mountpoints":[null]}]},
+                   {"path":"/dev/nvme0n1p2","type":"part","size":511000000000,"fstype":"ntfs","label":"OtherOS","mountpoints":[null]}]},
       {"path":"/dev/vda","type":"disk","size":10737418240,"model":null,"serial":null,"tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]},
       {"path":"/dev/sdb","type":"disk","size":64424509440,"model":"Data","serial":"X","tran":"sata","rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null],
        "children":[{"path":"/dev/sdb1","type":"part","size":64424509440,"fstype":"swap","label":null,"mountpoints":["[SWAP]"]}]},
@@ -802,7 +802,7 @@ pub(crate) mod tests {
             nvme.as_ref()
                 .and_then(|x| x.parts[1].label.clone())
                 .as_deref(),
-            Some("Windows")
+            Some("OtherOS")
         );
         assert_eq!(
             nvme.as_ref().and_then(|x| x.model.clone()).as_deref(),
@@ -1294,9 +1294,9 @@ pub(crate) mod tests {
         );
     }
 
-    /// A Windows laptop: ESP, MSR, Windows, recovery at the end, 40 GiB
-    /// free after Windows was shrunk.
-    pub(crate) const WINDOWS_TABLE: &str = r#"{"partitiontable":{"label":"gpt","id":"X","device":"/dev/nvme0n1","unit":"sectors","firstlba":34,"lastlba":1000215182,"sectorsize":512,
+    /// A dual-boot laptop: ESP, MSR, the other system's NTFS partition,
+    /// recovery at the end, 40 GiB free after that partition was shrunk.
+    pub(crate) const DUAL_BOOT_TABLE: &str = r#"{"partitiontable":{"label":"gpt","id":"X","device":"/dev/nvme0n1","unit":"sectors","firstlba":34,"lastlba":1000215182,"sectorsize":512,
       "partitions":[
         {"node":"/dev/nvme0n1p1","start":2048,"size":204800,"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","uuid":"0F6A1D7C-2B3E-4C5D-8E9F-0A1B2C3D4E5F","name":"EFI system partition"},
         {"node":"/dev/nvme0n1p2","start":206848,"size":32768,"type":"E3C9E316-0B5C-4DB8-817D-F92DF00215AE","name":"Microsoft reserved partition"},
@@ -1306,14 +1306,14 @@ pub(crate) mod tests {
 
     #[test]
     fn free_gaps_are_found_aligned_and_largest_first() {
-        let t = parse_table(WINDOWS_TABLE, "/dev/nvme0n1");
+        let t = parse_table(DUAL_BOOT_TABLE, "/dev/nvme0n1");
         assert!(t.is_ok(), "{t:?}");
         let Ok(t) = t else { return };
         assert_eq!(t.label, "gpt");
         assert_eq!(t.numbers, [1, 2, 3, 4]);
         assert_eq!(t.reclaim, [0u32; 0]);
         let g = t.gaps[0];
-        // Between Windows (ends at 914524159) and recovery (998166528).
+        // Between the NTFS partition (ends at 914524159) and recovery (998166528).
         assert_eq!(g.start, 914_524_160);
         assert_eq!(g.end, 998_166_527);
         assert_eq!(g.start % 2048, 0);
@@ -1327,9 +1327,9 @@ pub(crate) mod tests {
         );
     }
 
-    /// [`WINDOWS_TABLE`] with Windows moved up by 1 GiB and an unfinished
+    /// [`DUAL_BOOT_TABLE`] with the NTFS partition moved up by 1 GiB and an unfinished
     /// Simurvan root (partition 5) in the space before it: a leftover in a
-    /// small gap, apart from the large one between Windows and recovery
+    /// small gap, apart from the large one between the NTFS partition and recovery
     /// (audit IC-2).
     pub(crate) const LEFTOVER_OUTSIDE_THE_GAP: &str = r#"{"partitiontable":{"label":"gpt","id":"X","device":"/dev/nvme0n1","unit":"sectors","firstlba":34,"lastlba":1000215182,"sectorsize":512,
       "partitions":[
@@ -1340,10 +1340,10 @@ pub(crate) mod tests {
         {"node":"/dev/nvme0n1p4","start":998166528,"size":2048000,"type":"DE94BBA4-06D1-4D40-A16A-BFD50179D6AC","name":"Recovery"}
       ]}}"#;
 
-    /// [`WINDOWS_TABLE`] with Simurvan's two partitions in its gap, named
+    /// [`DUAL_BOOT_TABLE`] with Simurvan's two partitions in its gap, named
     /// `esp` and `root`.
-    pub(crate) fn windows_with_simurvan(esp: &str, root: &str) -> String {
-        WINDOWS_TABLE.replace(
+    pub(crate) fn dual_boot_with_simurvan(esp: &str, root: &str) -> String {
+        DUAL_BOOT_TABLE.replace(
             r#"{"node":"/dev/nvme0n1p4""#,
             &format!(
                 r#"{{"node":"/dev/nvme0n1p5","start":914524160,"size":2097152,"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"{esp}"}},
@@ -1355,7 +1355,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unfinished_install_is_counted_as_free_again() {
-        let json = windows_with_simurvan(ESP_NAME_UNFINISHED, ROOT_NAME_UNFINISHED);
+        let json = dual_boot_with_simurvan(ESP_NAME_UNFINISHED, ROOT_NAME_UNFINISHED);
         let t = parse_table(&json, "/dev/nvme0n1");
         assert!(t.is_ok(), "{t:?}");
         let Ok(t) = t else { return };
@@ -1370,7 +1370,7 @@ pub(crate) mod tests {
     fn a_finished_install_is_kept_like_any_other_partition() {
         // ADR 0054: before it, these two names were reclaimed, and "next
         // to what is there" deleted a working Simurvan and its /home.
-        let json = windows_with_simurvan(ESP_NAME, ROOT_NAME);
+        let json = dual_boot_with_simurvan(ESP_NAME, ROOT_NAME);
         let t = parse_table(&json, "/dev/nvme0n1");
         assert!(t.is_ok(), "{t:?}");
         let Ok(t) = t else { return };
@@ -1390,16 +1390,16 @@ pub(crate) mod tests {
     fn only_both_exact_unfinished_names_are_reclaimed() {
         // One finished, one unfinished (a crash cannot make this, a person
         // renaming by hand can): only the unfinished one goes.
-        let json = windows_with_simurvan(ESP_NAME_UNFINISHED, ROOT_NAME);
+        let json = dual_boot_with_simurvan(ESP_NAME_UNFINISHED, ROOT_NAME);
         let t = parse_table(&json, "/dev/nvme0n1").unwrap_or_default();
         assert_eq!(t.reclaim, [5]);
         // A name that only starts like ours is someone else's.
         let json =
-            windows_with_simurvan("Simurvan EFI (unfinished) copy", "Simurvan (unfinished)x");
+            dual_boot_with_simurvan("Simurvan EFI (unfinished) copy", "Simurvan (unfinished)x");
         let t = parse_table(&json, "/dev/nvme0n1").unwrap_or_default();
         assert_eq!(t.reclaim, [0u32; 0]);
         // On an MBR disk nothing has a GPT name, so nothing is reclaimed.
-        let json = windows_with_simurvan(ESP_NAME_UNFINISHED, ROOT_NAME_UNFINISHED)
+        let json = dual_boot_with_simurvan(ESP_NAME_UNFINISHED, ROOT_NAME_UNFINISHED)
             .replace(r#""label":"gpt""#, r#""label":"dos""#);
         let t = parse_table(&json, "/dev/nvme0n1").unwrap_or_default();
         assert_eq!(t.reclaim, [0u32; 0]);
@@ -1412,9 +1412,9 @@ pub(crate) mod tests {
             d.free_space()
                 .is_err_and(|e| e.contains("could not be read"))
         );
-        d.table = parse_table(WINDOWS_TABLE, "/dev/nvme0n1").ok();
+        d.table = parse_table(DUAL_BOOT_TABLE, "/dev/nvme0n1").ok();
         assert!(d.free_space().is_ok_and(|g| g.bytes() > MIN_SIZE));
-        let small = WINDOWS_TABLE.replace("914284544", "960000000");
+        let small = DUAL_BOOT_TABLE.replace("914284544", "960000000");
         d.table = parse_table(&small, "/dev/nvme0n1").ok();
         assert!(
             d.free_space()

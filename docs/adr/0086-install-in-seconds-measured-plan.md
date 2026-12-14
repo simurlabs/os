@@ -8,7 +8,7 @@
 
 Saman, 2026-12-11 03:24 +03:30: only install speed. First a whole install
 in 10 to 20 s, then a record of 3 to 5 s, measured and trustworthy; and an
-ISO that builds bit for bit the same twice, beyond Omarchy 4.6.1. No record
+ISO that builds bit for bit the same twice, beyond the third-party distro's 4.6.1. No record
 is claimed here: only what CI measured.
 
 ## Baseline

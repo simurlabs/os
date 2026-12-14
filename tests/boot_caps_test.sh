@@ -24,7 +24,7 @@
 #   sudo BOOT_CAPS_SIZES="1920x1080" tests/boot_caps_test.sh
 #
 # Needs what tests/boot_wing_test.sh needs, a C compiler with Xlib's
-# headers (Arch: base-devel, libx11; Debian: gcc, libx11-dev) and Inter
+# headers (Arch: base-devel, libx11; apt: gcc, libx11-dev) and Inter
 # 4.1's Inter.ttc (Arch: inter-font; elsewhere BOOT_CAPS_INTER=FILE). CI:
 # the Arch job.
 set -uo pipefail

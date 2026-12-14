@@ -3,7 +3,7 @@
 ![Chini concept (AI-generated mood image, not a screenshot)](assets/chini-concept.png)
 
 Simurvan does not look like a tiling setup with a status bar, and it does
-not imitate macOS or Windows. Its language comes from Persian blue-and-white
+not imitate another desktop system. Its language comes from Persian blue-and-white
 porcelain (*chini*) and cobalt tilework (*kashi*): milky glaze, cobalt ink,
 a thread of turquoise, and geometric patterns.
 
@@ -38,7 +38,7 @@ Icons are always the real symbol, never a pattern or a tile.
 - Candidate base set: Lucide (ISC license); final choice recorded as an ADR
   before phase 3.
 
-## Windows
+## Window surfaces
 
 - Tiled by default, drawn as cards: `radius_window` 14 px, soft shadow,
   no border.

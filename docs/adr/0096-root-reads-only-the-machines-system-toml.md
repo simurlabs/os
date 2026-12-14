@@ -107,5 +107,5 @@ source line.
   `snapper::tests::prune_without_a_limit_only_cleans_up` and
   `update::tests::an_update_with_no_retention_asked_keeps_snappers_limit`.
   The same scenarios against the old code fail (audit/proof/RC-1.txt).
-- Omarchy (omacom/omarchy) has no root service that reads per-user
+- The third-party distro has no root service that reads per-user
   configuration; nothing was compared or taken.

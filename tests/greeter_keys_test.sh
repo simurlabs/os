@@ -31,7 +31,7 @@
 #   tests/greeter_keys_test.sh
 #
 # Needs Qt 6's qmltestrunner with the QtTest and QtQuick QML modules (Arch:
-# qt6-declarative; Debian: qt6-declarative-dev-tools, qml6-module-qttest,
+# qt6-declarative; apt: qt6-declarative-dev-tools, qml6-module-qttest,
 # qml6-module-qtquick). CI: the Arch job, with the login screen's shot.
 set -uo pipefail
 

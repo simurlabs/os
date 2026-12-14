@@ -35,7 +35,7 @@ Three things decide how that proof can land before the hops do:
    context 3). The repository never lands a red check, and the hops will
    land one at a time.
 
-Omarchy (omacom/omarchy, `docs/boot-splash.md`) was studied for its
+The third-party distro (its boot-splash documentation) was studied for its
 handoff: it replaced Plymouth with sway and Quickshell in the initramfs,
 holds the DRM devices open across the stop, has greetd leave the VT in
 graphics mode (`text_mode = false` in its greetd's `[terminal]`), and an
