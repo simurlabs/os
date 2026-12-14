@@ -146,10 +146,15 @@ kernel files in `/var/lib/simurvan/boot`. A new copy is built and checked
 beside the old one and swapped in; the old one goes only once the new one
 is in place, and a crash between the two renames is healed on the next run
 (and a snapshot taken at that moment still restores from the old copy).
-Putting kernel files back stages every file first, so a failure leaves
-`/boot` untouched; then it renames them in and removes kernel files the
-restored system never had (unless a boot loader entry names them).
-Running it again after an interruption finishes the job.
+Putting kernel files back during an undo or a rollback, while the update
+fallback is the boot default, goes file by file: kernel files the restored
+system never had go first (unless a boot loader entry names them), then
+each changed file is replaced, the one that frees the most room first, so
+the EFI partition never needs room for two kernel sets at once
+([ADR 0155](adr/0155-an-undo-restores-the-kernel-in-place-while-the-fallback-boots.md)).
+Without the fallback armed it stages every file first, so a failure leaves
+`/boot` untouched, then renames them in and removes the files the restored
+system never had. Running it again after an interruption finishes the job.
 
 ## `sudo simurvan rollback N`
 

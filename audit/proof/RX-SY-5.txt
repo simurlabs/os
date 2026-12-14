@@ -1,0 +1,49 @@
+# audit RX-SY-5 (medium): an undo on a full EFI partition failed at every boot and blocked every update
+Finding: `boot::restore_from` staged every changed kernel file (copied beside, synced, checked) before renaming
+any, so an undo or a rollback needed free room on the EFI partition for both kernel sets at once (vmlinuz,
+initramfs and fallback initramfs, ~100-300 MB). The pre-flight (`check_boot`, `limine::arm`) reserves only the
+slot copy + ARM_HEADROOM (16 MiB). After a kernel update on the native 1 GiB ESP an undo could fail with ENOSPC
+while staging: journal stuck at `undoing`, every boot retries and fails, `ready()` refuses every update,
+`simurvan rollback <pre>` uses the same routine. Frequency on real machines unmeasured (verifier: UNCERTAIN).
+Root cause: the "stage everything first" contract keeps /boot's set whole, which only matters when /boot's set is
+what boots; every update/rollback caller runs it with the update fallback armed (the default boots the slot's or
+the fallback entry's own copy), so the doubled room bought nothing.
+Fix (ADR 0155): with `fallback::is_armed`, restore in place: kernel files the copy lacks go first (boot-entry
+references kept), then each changed file is removed, staged and renamed into place, ordered by copy size minus
+/boot size (most room freed first). Usage never exceeds the larger of the set before and after; the undo's end
+state (pre-update set + slots) is what `check_boot` already reserved, so no extra pre-flight reservation. Without
+the fallback armed the old contract (stage all, failure leaves /boot untouched) stays; its test is unchanged.
+Tests: boot::tests::an_undo_with_the_fallback_armed_never_needs_room_for_two_kernel_sets (fails before: measures
+the bytes on /boot plus the file being copied at every copy, against a partition exactly as full as either set),
+boot::tests::an_undo_with_the_fallback_armed_stopped_anywhere_finishes_when_run_again,
+boot::tests::without_the_fallback_armed_a_failed_restore_still_leaves_boot_untouched (both pass before and after:
+they pin the resumability and the unarmed contract). The rollback cut tests (rollback::tests::cut::*) boot at every
+step with the in-place restore. A real FAT filesystem was not used (the unit test models the room by bytes).
+Before = commit 21bbac2 (RX-SY-4) with only these tests added; after = this commit.
+
+=== BEFORE (cargo test -p simurvan-system --locked --lib -- boot::tests::)
+running 16 tests
+test boot::tests::a_crash_between_the_two_renames_loses_nothing ... ok
+test boot::tests::a_failed_restore_while_staging_leaves_boot_untouched ... ok
+test boot::tests::a_kernel_changed_after_its_copy_is_copied_again_and_a_same_one_gets_its_time ... ok
+test boot::tests::a_kernel_with_its_copys_size_and_time_is_not_read_again ... ok
+test boot::tests::a_failure_at_any_backup_step_keeps_the_previous_copy ... ok
+test boot::tests::an_interrupted_restore_finishes_when_run_again ... ok
+test boot::tests::a_kernel_written_within_the_time_grain_of_its_copy_is_compared_byte_for_byte ... ok
+test boot::tests::an_unchanged_boot_is_not_copied_again ... ok
+test boot::tests::an_undo_with_the_fallback_armed_never_needs_room_for_two_kernel_sets ... FAILED
+test boot::tests::backup_then_restore_round_trips ... ok
+test boot::tests::picks_kernel_files_only ... ok
+test boot::tests::reads_the_files_boot_entries_name ... ok
+test boot::tests::refuses_an_empty_boot ... ok
+test boot::tests::restore_removes_kernels_the_snapshot_did_not_have ... ok
+test boot::tests::without_the_fallback_armed_a_failed_restore_still_leaves_boot_untouched ... ok
+test boot::tests::an_undo_with_the_fallback_armed_stopped_anywhere_finishes_when_run_again ... ok
+thread 'boot::tests::an_undo_with_the_fallback_armed_never_needs_room_for_two_kernel_sets' (9356) panicked at crates/simurvan-system/src/boot.rs:773:13:
+initramfs-linux-fallback.img needed 9033 bytes on an EFI partition of 6033: [("initramfs-linux-fallback.img", 9033), ("initramfs-linux.img", 11033), ("vmlinuz-linux", 12033)]
+test result: FAILED. 15 passed; 1 failed; 0 ignored; 0 measured; 339 filtered out; finished in 0.04s
+=== AFTER (cargo test -p simurvan-system --locked, whole suite)
+test boot::tests::an_undo_with_the_fallback_armed_never_needs_room_for_two_kernel_sets ... ok
+test boot::tests::without_the_fallback_armed_a_failed_restore_still_leaves_boot_untouched ... ok
+test boot::tests::an_undo_with_the_fallback_armed_stopped_anywhere_finishes_when_run_again ... ok
+test result: ok. 355 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.76s

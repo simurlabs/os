@@ -339,16 +339,25 @@ pub fn entry_files(boot: &Path) -> Vec<(String, String)> {
 
 /// Put the kernel files from `source` (a [`BACKUP_DIR`], inside a snapshot or
 /// a restored root) back into `/boot`, so `/boot` holds exactly that kernel
-/// set. Every file that differs is staged (copied, synced, checked) before
-/// any is replaced; then each is renamed into place, and kernel files `source`
-/// does not have (a kernel the undone update added) are removed, except
-/// ones a boot loader entry names. Running it again after an interruption
-/// finishes the job. Returns the names restored.
+/// set: kernel files `source` does not have (a kernel the undone update
+/// added) are removed, except ones a boot loader entry names. Running it
+/// again after an interruption finishes the job. Returns the names
+/// restored.
+///
+/// How depends on what boots meanwhile (ADR 0155). With the update fallback
+/// armed, the default entry boots its own copy, so `/boot`'s set may be
+/// half one and half the other: the files `source` does not have go first,
+/// then each changed file is removed and its copy staged and renamed in its
+/// place, the one that frees the most room first. That needs no more room
+/// on the EFI partition than the larger of the two sets, where staging
+/// every file first needs room for both (audit RX-SY-5). Without it,
+/// `/boot`'s set is what boots: every file that differs is staged (copied,
+/// synced, checked) before any is replaced, then each is renamed.
 ///
 /// # Errors
 ///
-/// Fails when `source` holds no kernel or a copy fails. A failure while
-/// staging leaves `/boot` untouched.
+/// Fails when `source` holds no kernel or a copy fails. Without the
+/// fallback armed, a failure while staging leaves `/boot` untouched.
 pub fn restore_from<E: Exec>(m: &Machine<E>, source: &Path) -> Result<Vec<String>, Error> {
     let names = kernel_files(source)?;
     if !names.iter().any(|n| n.starts_with("vmlinuz-")) {
@@ -359,44 +368,66 @@ pub fn restore_from<E: Exec>(m: &Machine<E>, source: &Path) -> Result<Vec<String
     }
     let boot = m.path(BOOT_DIR);
     crate::sweep_stale_temps(m);
-    let mut staged = Vec::with_capacity(names.len());
-    for n in &names {
-        // A file that is already right is not written again: on FAT a
-        // rename over a file is what a power cut can damage (ADR 0010),
-        // and a rollback finished at boot runs this a second time
-        // (ADR 0094).
-        if same_file(&source.join(n), &boot.join(n)) {
-            continue;
+    // A file that is already right is not written again: on FAT a rename
+    // over a file is what a power cut can damage (ADR 0010), and a rollback
+    // finished at boot runs this a second time (ADR 0094).
+    let mut changed: Vec<&String> = names
+        .iter()
+        .filter(|n| !same_file(&source.join(n), &boot.join(n)))
+        .collect();
+    if crate::fallback::is_armed(m) {
+        remove_others(&boot, &names)?;
+        let len = |p: &Path| std::fs::metadata(p).map_or(0, |md| i128::from(md.len()));
+        changed.sort_by_key(|n| len(&source.join(n)) - len(&boot.join(n)));
+        for n in changed {
+            let to = boot.join(n);
+            if to.exists() {
+                std::fs::remove_file(&to).map_err(io_err(&to))?;
+            }
+            let tmp = stage(&source.join(n), &to)?;
+            crate::fail_point("boot.restore:install")?;
+            std::fs::rename(&tmp, &to).map_err(io_err(&to))?;
+            crate::settle_rename(&to).map_err(io_err(&to))?;
         }
-        match stage(&source.join(n), &boot.join(n)) {
-            Ok(tmp) => staged.push((tmp, boot.join(n))),
-            Err(e) => {
-                for (tmp, _) in &staged {
-                    let _ = std::fs::remove_file(tmp);
+    } else {
+        let mut staged = Vec::with_capacity(changed.len());
+        for n in changed {
+            match stage(&source.join(n), &boot.join(n)) {
+                Ok(tmp) => staged.push((tmp, boot.join(n))),
+                Err(e) => {
+                    for (tmp, _) in &staged {
+                        let _ = std::fs::remove_file(tmp);
+                    }
+                    return Err(e);
                 }
-                return Err(e);
             }
         }
+        for (tmp, to) in &staged {
+            crate::fail_point("boot.restore:install")?;
+            std::fs::rename(tmp, to).map_err(io_err(to))?;
+            crate::settle_rename(to).map_err(io_err(to))?;
+        }
+        remove_others(&boot, &names)?;
     }
-    for (tmp, to) in &staged {
-        crate::fail_point("boot.restore:install")?;
-        std::fs::rename(tmp, to).map_err(io_err(to))?;
-        crate::settle_rename(to).map_err(io_err(to))?;
-    }
-    // Files a boot entry names stay, systemd-boot's or Limine's (ADR 0021).
-    let referenced: std::collections::BTreeSet<String> = entry_files(&boot)
+    sync_dir(&boot)?;
+    Ok(names)
+}
+
+/// Remove the kernel files in `boot` that are not among `names`, except
+/// ones a boot entry names, systemd-boot's or Limine's (ADR 0021).
+fn remove_others(boot: &Path, names: &[String]) -> Result<(), Error> {
+    let referenced: std::collections::BTreeSet<String> = entry_files(boot)
         .into_iter()
-        .chain(crate::limine::entry_files(&boot))
+        .chain(crate::limine::entry_files(boot))
         .map(|(_, f)| f)
         .collect();
-    for extra in kernel_files(&boot)? {
+    for extra in kernel_files(boot)? {
         if !names.contains(&extra) && !referenced.contains(&extra) {
             let p = boot.join(&extra);
             std::fs::remove_file(&p).map_err(io_err(&p))?;
         }
     }
-    sync_dir(&boot)?;
-    Ok(names)
+    Ok(())
 }
 
 /// Whether `dir` holds a kernel (`vmlinuz-*`).
@@ -692,6 +723,149 @@ pub(crate) mod tests {
         // And once more: restoring is idempotent.
         assert!(restore_from(&m(r), &backup_dir_in(r)).is_ok());
         assert_eq!(names_in(&r.join("boot")), names);
+    }
+
+    /// The bytes of every file under `dir`: what it takes on the EFI
+    /// partition, give or take the clusters.
+    fn bytes_in(dir: &Path) -> u64 {
+        std::fs::read_dir(dir).map_or(0, |d| {
+            d.filter_map(Result::ok)
+                .map(|e| match e.file_type() {
+                    Ok(k) if k.is_dir() => bytes_in(&e.path()),
+                    _ => e.metadata().map_or(0, |md| md.len()),
+                })
+                .sum()
+        })
+    }
+
+    /// Kernel files of the given sizes, each filled with `fill`.
+    fn kernel_set(boot: &Path, sizes: [usize; 3], fill: u8) {
+        for (n, len) in [
+            "vmlinuz-linux",
+            "initramfs-linux.img",
+            "initramfs-linux-fallback.img",
+        ]
+        .into_iter()
+        .zip(sizes)
+        {
+            assert!(std::fs::write(boot.join(n), vec![fill; len]).is_ok());
+        }
+    }
+
+    /// A machine whose copy holds one kernel set while /boot holds another
+    /// of the same total size, files grown and shrunk; with the update
+    /// fallback the default entry when `armed`.
+    fn upgraded_with_sizes(armed: bool) -> Option<tempfile::TempDir> {
+        let t = tempfile::tempdir().ok()?;
+        let b = t.path().join("boot");
+        write_boot(t.path(), "k6.17");
+        kernel_set(&b, [1000, 2000, 3000], b'o');
+        backup(&m(t.path())).ok()?;
+        kernel_set(&b, [1100, 3000, 1900], b'n');
+        if armed {
+            let marker = t
+                .path()
+                .join(crate::fallback::ARMED.trim_start_matches('/'));
+            std::fs::create_dir_all(marker.parent()?).ok()?;
+            std::fs::write(&marker, "simurvan-fallback.conf\n").ok()?;
+        }
+        Some(t)
+    }
+
+    #[test]
+    fn an_undo_with_the_fallback_armed_never_needs_room_for_two_kernel_sets() {
+        // ADR 0155 (audit RX-SY-5): an EFI partition full after the update
+        // has room for the kernel set from before it, not for both at once.
+        let t = upgraded_with_sizes(true).expect("test fixture");
+        let r = t.path();
+        let b = r.join("boot");
+        let src = backup_dir_in(r);
+        // Both sets are 6000 bytes: the partition is as full before the
+        // restore as after it.
+        let room = bytes_in(&b);
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        for n in [
+            "vmlinuz-linux",
+            "initramfs-linux.img",
+            "initramfs-linux-fallback.img",
+        ] {
+            let (seen, b) = (seen.clone(), b.clone());
+            let len = std::fs::metadata(src.join(n)).map_or(0, |md| md.len());
+            crate::failpoint::meanwhile(&format!("boot.copy:{n}"), move || {
+                seen.borrow_mut().push((n, bytes_in(&b) + len));
+            });
+        }
+        let restored = restore_from(&m(r), &src);
+        crate::failpoint::disarm_all();
+        assert!(restored.is_ok(), "{restored:?}");
+        let seen = seen.borrow();
+        assert_eq!(seen.len(), 3, "{seen:?}");
+        for (n, need) in seen.iter() {
+            assert!(
+                *need <= room,
+                "{n} needed {need} bytes on an EFI partition of {room}: {seen:?}"
+            );
+        }
+        for (n, len) in [
+            ("vmlinuz-linux", 1000),
+            ("initramfs-linux.img", 2000),
+            ("initramfs-linux-fallback.img", 3000),
+        ] {
+            assert_eq!(std::fs::read(b.join(n)).ok(), Some(vec![b'o'; len]), "{n}");
+        }
+        assert_eq!(bytes_in(&b), room);
+    }
+
+    #[test]
+    fn an_undo_with_the_fallback_armed_stopped_anywhere_finishes_when_run_again() {
+        for point in [
+            "boot.copy:vmlinuz-linux",
+            "boot.copy:initramfs-linux.img",
+            "boot.copy:initramfs-linux-fallback.img",
+            "boot.restore:install",
+        ] {
+            for nth in 1..=3 {
+                let t = upgraded_with_sizes(true).expect("test fixture");
+                let r = t.path();
+                crate::failpoint::arm_nth(point, nth);
+                let _ = restore_from(&m(r), &backup_dir_in(r));
+                crate::failpoint::disarm_all();
+                assert!(
+                    restore_from(&m(r), &backup_dir_in(r)).is_ok(),
+                    "{point} {nth}"
+                );
+                let b = r.join("boot");
+                let names = names_in(&b);
+                assert!(
+                    !names.iter().any(|n| n.contains(".simurvan")),
+                    "{point} {nth}: {names:?}"
+                );
+                for (n, len) in [
+                    ("vmlinuz-linux", 1000),
+                    ("initramfs-linux.img", 2000),
+                    ("initramfs-linux-fallback.img", 3000),
+                ] {
+                    assert_eq!(
+                        std::fs::read(b.join(n)).ok(),
+                        Some(vec![b'o'; len]),
+                        "{point} {nth}: {n}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn without_the_fallback_armed_a_failed_restore_still_leaves_boot_untouched() {
+        let t = upgraded_with_sizes(false).expect("test fixture");
+        let r = t.path();
+        crate::failpoint::arm("boot.copy:initramfs-linux-fallback.img");
+        assert!(restore_from(&m(r), &backup_dir_in(r)).is_err());
+        crate::failpoint::disarm_all();
+        assert_eq!(
+            std::fs::read(r.join("boot/initramfs-linux.img")).ok(),
+            Some(vec![b'n'; 3000])
+        );
     }
 
     #[test]
