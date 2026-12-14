@@ -36,7 +36,7 @@ published `[simurvan]`, `[simurvan-core]` and `[simurvan-extra]` (ADR 0018),
 so it needs network.
 
 ```sh
-# Debian arm64 host, as root (Arch's pacman and makepkg from Debian's
+# apt-based arm64 host, as root (Arch's pacman and makepkg from its
 # pacman-package-manager and makepkg packages):
 apt install qemu-system-arm btrfs-progs dosfstools mtools linux-image-arm64 \
   libarchive-tools pacman-package-manager makepkg arch-install-scripts gnupg
@@ -208,7 +208,7 @@ as the measured number falls) or missing. The
 dual-boot job writes the same verdict to its log without failing on it.
 
 ```sh
-# Ubuntu/Debian x86_64 host with KVM:
+# apt-based x86_64 host with KVM:
 apt install qemu-system-x86 qemu-utils ovmf libarchive-tools python3
 python3 tests/e2e/make_packages.py --no-qs /tmp/pool
 tests/e2e/fetch-kernels.sh /tmp/pool
@@ -241,7 +241,7 @@ it drew, with which renderer, in how many seconds.
 
 | `gles2` | a GPU with OpenGL ES 2.0 only (ADR 0052), on `-vga std`: the test-only file `gles2-only` gives the greeter's Hyprland Mesa's `MESA_GLES_VERSION_OVERRIDE=2.0` (never on the firmware's framebuffer). Boot 1: Hyprland's "failed to create a context with either GLES3.2 or 3.0" in the journal, the greeter's text login says what the next start does (`check_greeter.py --text-login`), the login is recorded with `cause gles-below-3`, the display fallback puts `nomodeset` on every entry and does not restart. Boot 2: simpledrm, llvmpipe; the greeter (`check_greeter.py`), the password, the desktop (`check_desktop.py`); doctor says why |
 | `login-fallback` | the login's safety net (ADR 0050), on `-vga std`. Boot 1: `--prep` moves `/usr/bin/greetd` away, as a broken update could; systemd gives up on greetd (`start-limit-hit`) and its `OnFailure=` starts `simurvan-text-login.service`: agetty on tty1, whose screen says why (`the login service (greetd) stopped: start-limit-hit`), names the GPU and how to report it; the login is recorded `text`; doctor warns with where to report; the screen passes `check_greeter.py --text-login`. Boot 2: greetd is back and the greeter hangs (test-only file `greeter-hangs`); `simurvan-login-watch.service`'s deadline (30 s by a drop-in; 90 s on a person's machine) passes, its journal line says so, the text login starts 30 to 45 s after greetd and stops it, no greeter is left on the display, the screen is judged again |
-| `std`, `virtio-vga`, `virtio-gpu-pci`, `qxl-vga`, `bochs-display`, `ramfb` | the GPU matrix: one boot on that QEMU display device (`-vga std`, else `-vga none -device NAME`), 200 s at most. `ramfb` is no GPU at all: OVMF's framebuffer through QEMU's ramfb, which Linux drives with simpledrm (`simple-framebuffer`), as a GPU no driver takes, or `nomodeset`, leaves it (ADR 0050). The machine layer names the driver of the card's PCI function (`bochs-drm`, `qxl`; `virtio-pci` for the virtio GPUs, whose virtio device `virtio_gpu` drives, checked apart) and claims no quirk, `client.env` needs nothing; the greeter's layer is up with no software set and its watchdog quiet; its screen passes `check_greeter.py`; the password logs in; the island and the rail are up, the shell's watchdog quiet, and the desktop's screen passes `check_desktop.py`; machine.txt's `render` line says ahead that the card draws in software and doctor says so (ADR 0050); Mesa's renderer on the card is reported (`gl_renderer.py`: GBM, EGL and OpenGL ES on the card, as Hyprland opens it) and must be llvmpipe, as machine.txt said. On the two virtio cases `simurvan machine gpu-modules` must name `virtio_gpu` and the fallback initramfs, built as the preset builds it, must hold it (ADR 0035, amendment of 2026-12-03; the `FALLBACK` lines give each card's driver, the hook that added it and the image's DRM modules). The job installs `qemu-system-modules-spice`: on Ubuntu QEMU's `qxl-vga` is in that module package. QEMU gives these devices no 3D, so Mesa draws with llvmpipe: this is also the machine without a GPU |
+| `std`, `virtio-vga`, `virtio-gpu-pci`, `qxl-vga`, `bochs-display`, `ramfb` | the GPU matrix: one boot on that QEMU display device (`-vga std`, else `-vga none -device NAME`), 200 s at most. `ramfb` is no GPU at all: OVMF's framebuffer through QEMU's ramfb, which Linux drives with simpledrm (`simple-framebuffer`), as a GPU no driver takes, or `nomodeset`, leaves it (ADR 0050). The machine layer names the driver of the card's PCI function (`bochs-drm`, `qxl`; `virtio-pci` for the virtio GPUs, whose virtio device `virtio_gpu` drives, checked apart) and claims no quirk, `client.env` needs nothing; the greeter's layer is up with no software set and its watchdog quiet; its screen passes `check_greeter.py`; the password logs in; the island and the rail are up, the shell's watchdog quiet, and the desktop's screen passes `check_desktop.py`; machine.txt's `render` line says ahead that the card draws in software and doctor says so (ADR 0050); Mesa's renderer on the card is reported (`gl_renderer.py`: GBM, EGL and OpenGL ES on the card, as Hyprland opens it) and must be llvmpipe, as machine.txt said. On the two virtio cases `simurvan machine gpu-modules` must name `virtio_gpu` and the fallback initramfs, built as the preset builds it, must hold it (ADR 0035, amendment of 2026-12-03; the `FALLBACK` lines give each card's driver, the hook that added it and the image's DRM modules). The job installs `qemu-system-modules-spice`: on the runner image QEMU's `qxl-vga` is in that module package. QEMU gives these devices no 3D, so Mesa draws with llvmpipe: this is also the machine without a GPU |
 
 QEMU's VMware SVGA cannot show vmwgfx at work: the device has no
 pitchlock, so Linux's vmwgfx refuses it ("Hardware has no pitchlock",
@@ -291,7 +291,7 @@ never sent its facts is one); a `plan` line is what Simurvan decided. It
 never asserts that a driver drives a device.
 
 ```sh
-# Ubuntu/Debian x86_64 host with KVM and QEMU 10.1 or later:
+# apt-based x86_64 host with KVM and QEMU 10.1 or later:
 apt install qemu-system-x86 qemu-utils ovmf libarchive-tools acpica-tools python3
 python3 tests/e2e/hardware/machine.py list tests/e2e/hardware/machines
 tests/e2e/hardware-x86_64.sh microsoft-surface-pro-6 out/simurvan-*.iso /tmp/hardware-e2e

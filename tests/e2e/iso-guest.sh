@@ -895,8 +895,8 @@ kernel_errors() {
 # A race between two cleanups of the same session, inside systemd
 # (pam_systemd and logind), not an order of greetd's: systemd/systemd
 # pull request 36848 ("pam_systemd: don't warn if the logind session to
-# release doesn't exist (anymore)", open) describes it; Fedora, CachyOS
-# and NixOS users with other greeters log the same line. ISO E2E run
+# release doesn't exist (anymore)", open) describes it; users of other
+# distributions with other greeters log the same line. ISO E2E run
 # 47102265032 had it (53.5 s, 10 s after the login at 43.5 s). The line
 # is let through only when it is exactly that one, from the greeter's
 # (sd-pam) (journal field _UID), and logind holds no session of the

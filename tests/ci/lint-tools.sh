@@ -5,10 +5,10 @@
 #
 #   tests/ci/lint-tools.sh DIR    DIR/shellcheck and DIR/actionlint
 #
-# The runner image's ShellCheck is whatever its Ubuntu ships: 0.9.0 on
-# ubuntu-24.04, 0.11.0 on ubuntu-26.04, and the two do not agree on this
+# The runner image's ShellCheck is whatever its system ships: 0.9.0 on
+# one image release, 0.11.0 on the next, and the two do not agree on this
 # repository (0.9.0 reports SC2317 and SC2015 where 0.11.0 reports
-# nothing). ubuntu-latest moving would turn the gate red, or quiet, on a
+# nothing). The hosted runner label moving would turn the gate red, or quiet, on a
 # pull request that changed no script. Here each tool is the release
 # named below, its archive checked against its SHA-256 before it is
 # unpacked (tests/pinned-fetch.sh: network failures tried again, any other

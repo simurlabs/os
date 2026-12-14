@@ -19,7 +19,7 @@
 #   sudo BOOT_WING_SIZES="1920x1080" tests/boot_wing_test.sh
 #
 # Needs root (plymouthd), Plymouth with its X11 renderer (Arch: plymouth,
-# gtk3; Debian: plymouth, plymouth-x11), Xvfb, xdotool, ImageMagick's
+# gtk3; apt: plymouth, plymouth-x11), Xvfb, xdotool, ImageMagick's
 # import, util-linux's script and Python's Pillow. CI: the Arch job.
 set -uo pipefail
 

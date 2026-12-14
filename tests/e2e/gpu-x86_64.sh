@@ -77,7 +77,7 @@
 #   tests/e2e/gpu-x86_64.sh ISO WORK_DIR [CASE...]   (default: every case)
 #
 # Needs qemu-system-x86 ovmf libarchive-tools util-linux python3 (and, on
-# Debian and Ubuntu, qemu-system-modules-spice for qxl-vga), and
+# apt-based hosts, qemu-system-modules-spice for qxl-vga), and
 # /dev/kvm. The disks are files in WORK_DIR.
 
 set -Eeuo pipefail

@@ -6,7 +6,7 @@
 # rolled-back system and cuts the power mid-update; stage 3 checks that
 # the boot recovered it. See tests/e2e/guest.sh for what is tested.
 #
-# Needs root (to build the disk images), and on a Debian host:
+# Needs root (to build the disk images), and on an apt-based host:
 #   qemu-system-arm btrfs-progs dosfstools mtools linux-image-arm64
 #
 #   sudo tests/e2e/run-aarch64.sh ROOTFS_DIR SIMURVAN_BIN|--installed WORK_DIR
@@ -15,7 +15,7 @@
 # btrfs-progs, pacman-contrib, fakeroot); it is modified in place.
 # --installed: the simurvan package is in it already (built for aarch64
 # and installed from [simurvan], ADR 0018 step 5), so nothing is copied in;
-# SIMURVAN_BIN instead stages that binary where the package would put it. The VM boots the host's Debian arm64 kernel, whose
+# SIMURVAN_BIN instead stages that binary where the package would put it. The VM boots the host's arm64 kernel, whose
 # modules are copied into the guest and registered as the kernel "linux".
 
 set -Eeuo pipefail
