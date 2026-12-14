@@ -1077,15 +1077,9 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
         verdict = verify(m, &desktop, t, &mut warnings);
     }
     match post {
-        Some(post) if verdict.reasons.is_empty() => Ok(keep_update(
-            m,
-            j,
-            t,
-            post,
-            &verdict.gaps,
-            changed_state,
-            warnings,
-        )),
+        Some(post) if verdict.reasons.is_empty() => {
+            keep_update(m, j, t, post, &verdict.gaps, changed_state, warnings)
+        }
         _ => undo_update(m, j, pre, post, &desktop, verdict, warnings),
     }
 }
@@ -1239,6 +1233,13 @@ fn verify<E: Exec>(
 /// Keep a verified update: the journal says so, old snapshots are pruned,
 /// and the hardware record follows the DKMS `gaps` and the kernels held
 /// back.
+///
+/// # Errors
+///
+/// The journal cannot record the update as verified, its commit point
+/// (audit RX-SY-9): nothing after it runs, so the fallback boot entry and
+/// the boot config's copy from before stay for the undo the next boot
+/// makes of an update its journal still calls applied.
 fn keep_update<E: Exec>(
     m: &Machine<E>,
     j: &mut Entry,
@@ -1247,7 +1248,7 @@ fn keep_update<E: Exec>(
     gaps: &[crate::dkms::Gap],
     changed_state: Option<state::Converged>,
     mut warnings: Vec<String>,
-) -> Outcome {
+) -> Result<Outcome, Error> {
     let Settle {
         pre,
         keep,
@@ -1258,7 +1259,11 @@ fn keep_update<E: Exec>(
     let changed = changed_state.unwrap_or_default();
     warnings.extend(changed.blocked);
     j.phase = Phase::Verified { pre, post };
-    note(m, j, &mut warnings);
+    if let Err(e) = journal::write(m, j) {
+        return Err(Error::NotPutBack(format!(
+            "the update passed its checks, but its journal could not record it as kept ({e}), so the next start takes it back to snapshot {pre}, with the boot entry and boot menu from before the update. Free space on / if it is full, then update again"
+        )));
+    }
     if let Err(e) = snapper::prune(&m.exec, keep) {
         warnings.push(format!("old snapshots were not pruned: {e}"));
     }
@@ -1288,7 +1293,7 @@ fn keep_update<E: Exec>(
         }
     }
     finish(m, j, &format!("updated, snapshots {pre}..{post}"));
-    Outcome::Updated {
+    Ok(Outcome::Updated {
         pre,
         post,
         reboot: reboot_needed(m) || state_needs_reboot(m),
@@ -1296,7 +1301,7 @@ fn keep_update<E: Exec>(
         state: changed.changed,
         skipped: changed.skipped,
         held: held_back.to_vec(),
-    }
+    })
 }
 
 /// Undo an update that failed its `verdict`, back to snapshot `pre`.
@@ -2518,6 +2523,43 @@ mod tests {
             "k6.18"
         );
         assert_eq!(phase(r), "finished");
+    }
+
+    /// Audit RX-SY-9: the journal cannot record a healthy update as
+    /// verified (its commit point). Nothing after it runs: no prune, the
+    /// fallback and the boot config's copy from before stay for the undo
+    /// the next boot makes, and the run fails saying so.
+    #[test]
+    fn an_update_its_journal_cannot_mark_verified_keeps_its_way_back() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let journal = r.join(crate::journal::PATH.trim_start_matches('/'));
+        let jam = journal.clone();
+        let s = healthy(
+            begin(&[], 10)
+                .effect(PACMAN, upgrade_kernel(r.to_owned()), Reply::Code(0))
+                .out(&post(10), "11\n")
+                .effect(
+                    "snapper --no-dbus -c root status 10..11",
+                    move || {
+                        // From here on no journal write can land.
+                        let _ = std::fs::remove_file(&jam);
+                        let _ = std::fs::create_dir_all(jam.join("in-the-way"));
+                    },
+                    Reply::Out("c..... /usr/lib/modules\n".into()),
+                ),
+            &[],
+        );
+        let m = machine(r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::NotPutBack(why))
+                if why.contains("could not record it as kept") && why.contains("snapshot 10")),
+            "{got:?}"
+        );
+        let seen = m.exec.seen();
+        assert!(!seen.iter().any(|c| c.as_str() == PRUNE[0]), "{seen:?}");
+        assert!(journal.is_dir());
     }
 
     /// Audit SY-14: `keep_snapshots = 1` keeps the update that just

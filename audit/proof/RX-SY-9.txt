@@ -1,0 +1,14 @@
+Audit RX-SY-9 (Low): a healthy update could be undone after its way back was already thrown away. keep_update wrote the commit point (journal phase verified) with note(), which turns a failure into a warning, then pruned old snapshots, disarmed the fallback boot entry and ran state::forget (which removes the boot config's copy from before, CONFIG_BEFORE), and finish() wrote "finished" best effort. When both journal writes failed (a full / after a big update, EIO), the journal stayed at applied{post}: the next boot's recovery undid the healthy update, and with CONFIG_BEFORE gone state::restore_config had nothing to put back, so the ESP's config kept the post-update facts over the restored root.
+
+Root cause (the RX-SY-11 commit): the commit point was best effort, while what follows it assumes it landed.
+Fix: keep_update returns Result; the verified write is mandatory. When it fails, nothing after it runs (no prune, no disarm, no forget, no finish), so the undo the next boot makes still has the fallback entry and CONFIG_BEFORE, and the run fails with Error::NotPutBack: "the update passed its checks, but its journal could not record it as kept (...), so the next start takes it back to snapshot N, with the boot entry and boot menu from before the update. Free space on / if it is full, then update again".
+Test: update::tests::an_update_its_journal_cannot_mark_verified_keeps_its_way_back (the journal path becomes a directory after the post snapshot: the run fails with that error and never prunes).
+
+=== BEFORE (tree at the RX-SY-11 commit with the new test): cargo test -p simurvan-system --lib an_update_its_journal
+test update::tests::an_update_its_journal_cannot_mark_verified_keeps_its_way_back ... FAILED
+Ok(Updated { pre: 10, post: 11, reboot: true, warnings: ["could not record progress (verified (snapshots 10..11)): .../var/lib/simurvan/update/journal: Is a directory (os error 21)", "old snapshots were not pruned: unexpected call: snapper --no-dbus --jsonout -c root list"], ... })
+test result: FAILED. 0 passed; 1 failed
+
+=== AFTER
+test update::tests::an_update_its_journal_cannot_mark_verified_keeps_its_way_back ... ok
+cargo test -p simurvan-system --lib: test result: ok. 362 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.36s
