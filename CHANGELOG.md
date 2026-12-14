@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a flaky test: the installer's first keys in ISO E2E; ADR 0153)
+- ISO E2E typed the first key of each installer run after a fixed 6 or 8 s pause. The installer reads the machine before its first frame and then throws away keys typed ahead, so on a busy runner the Enter was lost and every later key landed one screen off (run 49190381809, attempt 2: "the chosen keyboard is not loaded", "the install did not begin"). The installer now logs `the interface reads keys on /dev/ttyN` once its first frame is drawn, and the E2E waits for that line (bounded, a FAIL with its screen if it never comes) before it types anything.
+- Tests: `tests/e2e_wait_test.sh` (each start in `iso-live.sh`, run as written against an installer that comes up after 9 s; all four fail with the old pauses), `tui::tests::the_interface_says_it_reads_keys_once_its_first_frame_is_drawn` (fails with the line taken out).
 ### Tests (a failed step of the ADR 0090 test says why)
 - `tests/adr_0090_test.sh` printed only the name of a failed step. The loop-mount part failed once on a CI runner (resize and balance, passed on rerun) and the log held no reason. A failed step now shows the command's own output (first 20 lines). Behaviour is unchanged; the test does not pass or fail differently.
 ### Fixed (the installer writes the /.snapshots fstab line even when a commented one is there)

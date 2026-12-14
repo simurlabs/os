@@ -195,12 +195,32 @@ systemctl mask --runtime --now getty@tty2.service autovt@tty2.service >/dev/null
 # shell's stderr is the console, and a shell whose program is killed says
 # so there ("Terminated env TERM=linux ..."), on a screen a later shot may
 # show; so the shell's stderr is FILE from its first command on.
+# It returns once the interface reads keys there (ADR 0153: its log says
+# so, e2e_tui_up in live-lib.sh), so the next key is never thrown away
+# with what was typed ahead. An installer that ended first, or did not
+# come up in TUI_UP_SECS, is a FAIL with its screen; nothing is typed.
+TUI_UP_SECS=120
 on_vt() { # on_vt N FILE ARGS...
-    local vt=$1 log=$2
+    local vt=$1 log=$2 n
     shift 2
+    n=$(e2e_tui_count "tty$vt")
+    : >"$log"
     # shellcheck disable=SC2016  # expanded by the inner bash
     TERM=linux openvt -c "$vt" -s -- /bin/bash -c \
         'exec 2>"$0"; env TERM=linux /usr/local/bin/simurvan-installer "$@"; echo "installer exit status $?" >&2' "$log" "$@" &
+    e2e_wait "$TUI_UP_SECS" tui_up_or_ended "tty$vt" "$n" "$log"
+    e2e_tui_up "tty$vt" "$n" && return 0
+    tui "E2E-SHOT installer-tty$vt-not-up" 1
+    if grep -q '^installer exit status' "$log" 2>/dev/null; then
+        say "FAIL the installer on tty$vt ended before it read a key; nothing was typed (screen: installer-tty$vt-not-up.png)"
+    else
+        say "FAIL the installer on tty$vt did not read keys within $TUI_UP_SECS s$(cut_note); nothing was typed (screen: installer-tty$vt-not-up.png)"
+    fi
+    tui_postmortem "$log"
+    e2e_finish
+}
+tui_up_or_ended() { # tui_up_or_ended TTY N FILE
+    e2e_tui_up "$1" "$2" || grep -q '^installer exit status' "$3" 2>/dev/null
 }
 on_tty2() { on_vt 2 "$@"; }
 # Ends the installer on tty N (if it still runs) and waits until nothing is
@@ -255,7 +275,7 @@ began_since() {
     e2e_wait 60 more_runs || gave_up "the install did not begin after $2$(cut_note)" "$3"
 }
 on_tty2 /root/tui-1.err
-tui "E2E-SHOT installer-1-simurvan" 6
+tui "E2E-SHOT installer-1-simurvan"
 tui "E2E-KEYS {ret}"
 # The keyboard first (US English here; the real install below takes German).
 tui "E2E-SHOT installer-1-keyboard"
@@ -347,7 +367,7 @@ if [[ -n $ap ]] && iwctl device "$ap" set-property Mode ap && sleep 2 &&
         sleep 1
     done
     on_vt 3 /root/tui-w.err --no-reboot
-    tui "E2E-KEYS w" 8
+    tui "E2E-KEYS w"
     tui "E2E-SHOT installer-15-wifi" 8
     tui "E2E-KEYS {ret}" 2
     tui "E2E-KEYS e2e-ap-pass{ret}" 2
@@ -456,7 +476,7 @@ else
 fi
 t0=$(date +%s)
 on_tty2 /root/tui-2.err
-tui "E2E-KEYS {ret}" 6
+tui "E2E-KEYS {ret}"
 # The keyboard: German, loaded on the console at once. From here on the
 # host sends the keys that type the text on a German keyboard (qmp_shots.py
 # E2E-LAYOUT): the user's password, typed here, only logs in on the login
@@ -592,7 +612,7 @@ fi
 rm -f /run/simurvan/repair.log
 systemctl mask --runtime --now getty@tty3.service autovt@tty3.service >/dev/null 2>&1 || true
 on_vt 3 /root/tui-r.err --no-reboot
-tui "E2E-KEYS r" 8
+tui "E2E-KEYS r"
 tui "E2E-SHOT installer-11-repair-found" 3
 tui "E2E-KEYS {ret}" 2
 tui "E2E-SHOT installer-12-repair-open" 4

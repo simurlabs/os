@@ -13,6 +13,9 @@
 #   e2e_wait SECS CMD…  0 once CMD succeeds (tried every second); 1 after
 #                       SECS, or sooner when the VM's own limit is near
 #                       (E2E_VM_LIMIT, see below; E2E_WAIT_CUT=1 then)
+#   e2e_tui_count TTY   how many times the installer's interface has come
+#                       up on /dev/TTY so far (its log, ADR 0153)
+#   e2e_tui_up TTY N    0 once it has come up there more than N times
 #
 # Why e2e_finish: a bare poweroff stops tee with the last lines still in
 # its pipe, and the runner then misses the line that says the test ended
@@ -120,4 +123,28 @@ e2e_wait() {
         (($(e2e_uptime) >= end)) && return 1
         sleep 1
     done
+}
+
+# The installer's interface says in its log, once per run, when it reads
+# keys on its terminal (simurvan-installer's READS_KEYS, ADR 0153): every
+# key typed before that is thrown away (it discards what was typed ahead
+# once the machine is read, which takes seconds on a busy runner). So a
+# console gets no key until that line names it, counted from before the
+# installer was started:
+#
+#   n=$(e2e_tui_count tty2); openvt -c 2 ... simurvan-installer &
+#   e2e_wait 120 e2e_tui_up tty2 "$n" || ...FAIL, no key sent...
+#
+# A fixed pause there lost the first keys of a run (ISO E2E run
+# 49190381809, attempt 2: Enter on Welcome gone, then every key one
+# screen off). Earlier runs' lines, and those for another console, do not
+# count.
+E2E_INSTALL_LOG=${E2E_INSTALL_LOG:-/run/simurvan/install.log}
+e2e_tui_count() { # e2e_tui_count TTY
+    local n
+    n=$(grep -c -- "^\[ *[0-9]*s\] the interface reads keys on /dev/$1 " "$E2E_INSTALL_LOG" 2>/dev/null)
+    printf '%s\n' "${n:-0}"
+}
+e2e_tui_up() { # e2e_tui_up TTY N
+    (($(e2e_tui_count "$1") > $2))
 }

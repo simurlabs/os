@@ -1680,6 +1680,7 @@ pub const REPAIR_LOG: &str = "/run/simurvan/repair.log";
 /// restarts the machine when the user leaves the last screen; without
 /// (`--no-reboot`), it only unmounts the new system and returns to the shell.
 pub fn run(reboot: bool) -> Result<(), String> {
+    let started = Instant::now();
     let m = Machine::system();
     let checks = preflight::checks(&m);
     steps::release_previous(&m, &Env::default());
@@ -1742,7 +1743,11 @@ pub fn run(reboot: bool) -> Result<(), String> {
     );
     let mut term = Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))
         .map_err(|e| e.to_string())?;
-    let r = event_loop(&mut term, &mut app);
+    let up = Up {
+        terminal: own_terminal(),
+        started,
+    };
+    let r = event_loop(&mut term, &mut app, &up);
     restore_terminal();
     r?;
     if app.rescue.as_ref().is_some_and(|r| r.shell) {
@@ -1781,6 +1786,15 @@ pub fn report_disks(found: &[Disk], boot: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+/// The terminal this process reads its keys from (`/dev/tty2`), as the
+/// kernel names its standard input; for the log line of [`Up`].
+fn own_terminal() -> String {
+    std::fs::read_link("/proc/self/fd/0").map_or_else(
+        |_| "an unknown terminal".to_owned(),
+        |p| p.display().to_string(),
+    )
+}
+
 /// Keys that waited on this terminal before the interface was up (pressed
 /// while the ISO booted, or left over from an earlier run on the same
 /// console) are thrown away: a stray Esc in them would leave the installer
@@ -1805,13 +1819,28 @@ fn restore_terminal() {
 
 /// The interface until the user leaves it. However it ends, a running
 /// install ends first ([`leave`]).
-fn event_loop<B: Backend>(term: &mut Terminal<B>, app: &mut App) -> Result<(), String> {
+fn event_loop<B: Backend>(term: &mut Terminal<B>, app: &mut App, up: &Up) -> Result<(), String> {
     let (tx, rx) = mpsc::channel::<Result<Event, Finished>>();
     let mut log = InstallLog::new(Path::new(INSTALL_LOG));
     let mut worker = None;
-    let r = attend(term, app, &tx, &rx, &mut log, &mut worker);
+    let r = attend(term, app, &tx, &rx, &mut log, &mut worker, up);
     leave(r, app, &rx, &mut log, &mut worker)
 }
+
+/// What [`READS_KEYS`] says once the interface is up: the terminal it
+/// reads, and when the process started (everything before the first frame
+/// is read from the machine first, and on a busy one that takes seconds).
+struct Up {
+    terminal: String,
+    started: Instant,
+}
+
+/// The line [`INSTALL_LOG`] gets once per run, the moment the interface
+/// reads keys (ADR 0153): keys typed earlier were thrown away
+/// ([`discard_typed_ahead`]), keys typed from here on are answered. The
+/// ISO E2E types nothing on a console before this line names it
+/// (`e2e_tui_up`, tests/e2e/live-lib.sh), instead of after a fixed pause.
+pub const READS_KEYS: &str = "the interface reads keys on";
 
 /// Draws `app` and answers its keys, starting the install when it is
 /// confirmed. An error is the console's (a draw, poll or read that failed:
@@ -1823,10 +1852,12 @@ fn attend<B: Backend>(
     rx: &mpsc::Receiver<Result<Event, Finished>>,
     log: &mut InstallLog,
     worker: &mut Option<std::thread::JoinHandle<()>>,
+    up: &Up,
 ) -> Result<(), String> {
     let m = Machine::system();
     let since = std::time::Instant::now();
     let mut last = app.screen;
+    first_frame(term, app, log, up)?;
     loop {
         if let Some(confirmed) = app.set_medium(medium::observed(&m, since)) {
             *worker = begin_install(app, log, tx, confirmed);
@@ -1868,6 +1899,21 @@ fn attend<B: Backend>(
             }
         }
     }
+}
+
+/// The first frame on the screen, then [`READS_KEYS`] in the log: what
+/// [`attend`] does next is read keys (typed-ahead ones were thrown away
+/// before the frame, [`discard_typed_ahead`]). A frame that could not be
+/// drawn says nothing: the interface is not up.
+fn first_frame<B: Backend>(
+    term: &mut Terminal<B>,
+    app: &App,
+    log: &mut InstallLog,
+    up: &Up,
+) -> Result<(), String> {
+    term.draw(|f| draw(f, app)).map_err(|e| e.to_string())?;
+    log.reads_keys(&up.terminal, up.started.elapsed());
+    Ok(())
 }
 
 /// The install confirmed: the log says what it begins with (the stick's
@@ -1972,6 +2018,14 @@ impl InstallLog {
         {
             self.file = None;
         }
+    }
+
+    /// [`READS_KEYS`] on `terminal`, `took` after the process started.
+    pub fn reads_keys(&mut self, terminal: &str, took: Duration) {
+        self.line(&format!(
+            "{READS_KEYS} {terminal} ({:.1} s after the installer started)",
+            took.as_secs_f64()
+        ));
     }
 
     pub fn begin(&mut self) {
@@ -4303,6 +4357,69 @@ mod tests {
         // A log that cannot be written is left out, nothing more.
         let mut none = InstallLog::new(Path::new("/proc/no/such/install.log"));
         none.begin();
+    }
+
+    #[test]
+    fn the_log_says_once_per_run_on_which_terminal_the_interface_reads_keys() {
+        // ADR 0153: the ISO E2E sends a console nothing before this line
+        // names it; tests/e2e/live-lib.sh's e2e_tui_count reads it in
+        // exactly this shape.
+        let t = tempfile::tempdir().expect("temp dir");
+        let p = t.path().join("install.log");
+        let mut log = InstallLog::new(&p);
+        log.reads_keys("/dev/tty2", Duration::from_millis(9_340));
+        log.begin();
+        let mut again = InstallLog::new(&p);
+        again.reads_keys("/dev/tty3", Duration::from_millis(1_060));
+        let t = std::fs::read_to_string(&p).expect("log");
+        let lines: Vec<&str> = t.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "[   0s] the interface reads keys on /dev/tty2 (9.3 s after the installer started)",
+                "[   0s] === install begins",
+                "[   0s] the interface reads keys on /dev/tty3 (1.1 s after the installer started)",
+            ],
+            "{t}"
+        );
+        let lib = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/e2e/live-lib.sh"),
+        )
+        .expect("tests/e2e/live-lib.sh");
+        assert!(
+            lib.contains(&format!("\\] {READS_KEYS} ")),
+            "live-lib.sh does not look for \"{READS_KEYS}\""
+        );
+    }
+
+    #[test]
+    fn the_interface_says_it_reads_keys_once_its_first_frame_is_drawn() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let a = ready(t.path());
+        let p = t.path().join("run/simurvan/install.log");
+        let mut log = InstallLog::new(&p);
+        let up = Up {
+            terminal: "/dev/tty2".into(),
+            started: Instant::now(),
+        };
+        let mut term =
+            Terminal::new(ratatui::backend::TestBackend::new(100, 30)).expect("terminal");
+        assert_eq!(first_frame(&mut term, &a, &mut log, &up), Ok(()));
+        let drawn: String = term
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
+        assert!(drawn.trim() != "", "nothing drawn");
+        let logged = std::fs::read_to_string(&p).expect("log");
+        let lines: Vec<&str> = logged.lines().collect();
+        assert_eq!(lines.len(), 1, "{logged}");
+        assert!(
+            lines[0].starts_with("[   0s] the interface reads keys on /dev/tty2 ("),
+            "{logged}"
+        );
     }
 
     #[test]

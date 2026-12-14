@@ -46,10 +46,15 @@ esac
 # The guided installer on the screen: its first screen (the medium's
 # verdict, and a stop of the hardware report marked under it: ADR 0084),
 # then Enter (held back there on Secure Boot on), for the screenshots.
+# No key before the interface reads them (ADR 0153: its log says so; keys
+# typed earlier are thrown away).
 systemctl mask --runtime --now getty@tty2.service autovt@tty2.service >/dev/null 2>&1 || true
+up=$(e2e_tui_count tty2)
 TERM=linux openvt -c 2 -s -- /bin/bash -c \
     'env TERM=linux /usr/local/bin/simurvan-installer 2>/root/tui.err' &
-sleep 6
+if ! e2e_wait 120 e2e_tui_up tty2 "$up"; then
+    say "FAIL the installer on tty2 did not read keys within 120 s: $(tr '\n' ' ' </root/tui.err 2>/dev/null)"
+fi
 echo "E2E-SHOT refuse-$scenario-1-welcome"
 sleep 2
 echo "E2E-KEYS {ret}"
