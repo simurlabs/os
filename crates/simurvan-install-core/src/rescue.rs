@@ -68,7 +68,12 @@ struct Dev {
 
 /// Every installed Simurvan: a partition labelled `Simurvan` holding btrfs
 /// or LUKS, with the `Simurvan EFI` partition of its disk.
-pub fn find<E: Exec>(m: &Machine<E>) -> Vec<Found> {
+///
+/// # Errors
+///
+/// lsblk fails or its output cannot be read: the disks were not read,
+/// which is never "none found" (audit RX-IN-9).
+pub fn find<E: Exec>(m: &Machine<E>) -> Result<Vec<Found>, String> {
     let out = m
         .exec
         .output(
@@ -82,16 +87,16 @@ pub fn find<E: Exec>(m: &Machine<E>) -> Vec<Found> {
                 "PATH,PKNAME,PARTLABEL,PARTUUID,FSTYPE,MODEL,SIZE",
             ],
         )
-        .unwrap_or_default();
+        .map_err(|e| format!("this computer's disks could not be read: {e}"))?;
     parse(&out)
 }
 
-fn parse(json: &str) -> Vec<Found> {
-    let Ok(l) = serde_json::from_str::<Lsblk>(json) else {
-        return Vec::new();
-    };
+fn parse(json: &str) -> Result<Vec<Found>, String> {
+    let l = serde_json::from_str::<Lsblk>(json)
+        .map_err(|e| format!("this computer's disks could not be read: lsblk's output: {e}"))?;
     let devs = l.blockdevices;
-    devs.iter()
+    Ok(devs
+        .iter()
         .filter(|d| {
             d.partlabel.as_deref() == Some(ROOT_NAME)
                 && matches!(d.fstype.as_deref(), Some("btrfs" | "crypto_LUKS"))
@@ -132,7 +137,7 @@ fn parse(json: &str) -> Vec<Found> {
                 disk: disk.trim().to_owned(),
             }
         })
-        .collect()
+        .collect())
 }
 
 /// Unlock (when encrypted) and mount `f` at [`MNT`] the way it boots: `@`
@@ -428,7 +433,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().expect("parent")).expect("etc");
             std::fs::write(&p, r).expect("record");
         }
-        let found = parse(TWO_ON_ONE_DISK);
+        let found = parse(TWO_ON_ONE_DISK).expect("fixture");
         assert_eq!(found.len(), 2, "{found:?}");
         let f = found
             .into_iter()
@@ -498,7 +503,7 @@ mod tests {
 
     #[test]
     fn finds_an_installed_system_with_its_efi_partition() {
-        let f = parse(LSBLK);
+        let f = parse(LSBLK).expect("fixture");
         assert_eq!(f.len(), 1, "an ext4 'Simurvan' is not one");
         assert_eq!(f[0].root, "/dev/nvme0n1p6");
         assert_eq!(
@@ -510,13 +515,34 @@ mod tests {
         );
         assert!(f[0].encrypted);
         assert!(f[0].disk.starts_with("/dev/nvme0n1") && f[0].disk.contains("Samsung"));
-        assert_eq!(parse("not json"), Vec::new());
+        assert!(parse("not json").is_err_and(|e| e.contains("could not be read")));
+    }
+
+    /// Audit RX-IN-9: lsblk failing is an error, not "none found".
+    #[test]
+    fn disks_that_cannot_be_read_are_an_error_not_none_found() {
+        let m = Machine {
+            root: std::path::PathBuf::from("/nonexistent"),
+            exec: Script::default().fail("lsblk", "lsblk: failed to access sysfs directory"),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        assert!(
+            find(&m).is_err_and(|e| e.contains("could not be read") && e.contains("sysfs")),
+            "{:?}",
+            find(&m)
+        );
+        let m = Machine {
+            root: std::path::PathBuf::from("/nonexistent"),
+            exec: Script::default().ok("lsblk", "{\"blockdevices\":"),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        assert!(find(&m).is_err());
     }
 
     #[test]
     fn opens_mounts_runs_and_closes() {
         let t = tempfile::tempdir().expect("temp dir");
-        let f = parse(LSBLK).remove(0);
+        let f = parse(LSBLK).expect("fixture").remove(0);
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default().lenient(),
@@ -551,7 +577,7 @@ mod tests {
     #[test]
     fn a_wrong_passphrase_mounts_nothing() {
         let t = tempfile::tempdir().expect("temp dir");
-        let f = parse(LSBLK).remove(0);
+        let f = parse(LSBLK).expect("fixture").remove(0);
         let m = Machine {
             root: t.path().to_owned(),
             exec: Script::default()
@@ -568,7 +594,7 @@ mod tests {
     #[test]
     fn an_earlier_unlock_still_open_is_closed_first() {
         let t = tempfile::tempdir().expect("temp dir");
-        let f = parse(LSBLK).remove(0);
+        let f = parse(LSBLK).expect("fixture").remove(0);
         let mapper = t.path().join("dev/mapper/simurvan-rescue");
         std::fs::create_dir_all(mapper.parent().expect("parent")).expect("dev/mapper");
         std::fs::write(&mapper, "").expect("mapper");
@@ -598,7 +624,7 @@ mod tests {
     #[test]
     fn an_earlier_unlock_that_cannot_be_closed_is_named_not_the_passphrase() {
         let t = tempfile::tempdir().expect("temp dir");
-        let f = parse(LSBLK).remove(0);
+        let f = parse(LSBLK).expect("fixture").remove(0);
         let mapper = t.path().join("dev/mapper/simurvan-rescue");
         std::fs::create_dir_all(mapper.parent().expect("parent")).expect("dev/mapper");
         std::fs::write(&mapper, "").expect("mapper");
@@ -639,7 +665,7 @@ mod tests {
     #[test]
     fn only_a_refused_key_is_reported_as_a_wrong_passphrase() {
         let t = tempfile::tempdir().expect("temp dir");
-        let f = parse(LSBLK).remove(0);
+        let f = parse(LSBLK).expect("fixture").remove(0);
         let opened = |code: i32, stderr: &str| {
             let m = Machine {
                 root: t.path().to_owned(),

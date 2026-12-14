@@ -1317,8 +1317,11 @@ impl App {
         };
         match action {
             RAction::Find => {
-                r.found = rescue::find(m);
                 r.sel = 0;
+                r.found = rescue::find(m).unwrap_or_else(|e| {
+                    self.error = Some(e);
+                    Vec::new()
+                });
             }
             RAction::Open => {
                 let Some(f) = r.found.get(r.sel).cloned() else {
@@ -4771,6 +4774,32 @@ mod tests {
         a.rescue_step(m);
         assert!(a.error.is_none(), "{:?}", a.error);
         a
+    }
+
+    /// Audit RX-IN-9: disks that cannot be read are said as such, never
+    /// as a computer with no Simurvan on it.
+    #[test]
+    fn a_disk_list_that_fails_says_why_not_that_there_is_no_simurvan() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: RxFailing {
+                rx: Rx(std::cell::RefCell::new(Vec::new())),
+                fails: "lsblk -J",
+                stderr: "lsblk: failed to access sysfs directory: /sys/dev/block",
+            },
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let mut a = ready(t.path());
+        let _ = a.key(key(KeyCode::Char('r')));
+        a.rescue_step(&m);
+        let text = render_text(&a, 120, 40);
+        assert!(
+            text.contains("this computer's disks could not be read")
+                && text.contains("lsblk: failed to access")
+                && !text.contains("No installed Simurvan was found"),
+            "{text}"
+        );
     }
 
     #[test]

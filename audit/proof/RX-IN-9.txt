@@ -1,0 +1,21 @@
+Audit RX-IN-9 (Low): Repair said there was no installed Simurvan when the disks could not be read. rescue::find took lsblk's output with .unwrap_or_default(), and rescue::parse turned output it could not read into an empty list. A failing lsblk (sysfs unreadable, a stuck device) showed "No installed Simurvan was found on this computer's disks.", and the user was told to install instead of being told the disks were not read.
+
+Root cause (the RX-IN-8 commit): the two failures were folded into "none found".
+Fix: rescue::find returns Result<Vec<Found>, String>: lsblk failing, or output that does not parse, is "this computer's disks could not be read: ...". Repair (tui.rs rescue_step, RAction::Find) shows that error and, with it, "Nothing can be offered to repair." instead of "No installed Simurvan was found".
+Expected value changed (existing test): rescue::tests::finds_an_installed_system_with_its_efi_partition asserted parse("not json") == [] and now asserts an error ("could not be read"). The other rescue tests take the fixtures' list with .expect("fixture").
+Tests: tui::tests::a_disk_list_that_fails_says_why_not_that_there_is_no_simurvan (simurvan-installer); rescue::tests::disks_that_cannot_be_read_are_an_error_not_none_found (simurvan-install-core; uses the new Result, so it is not compiled before).
+
+=== BEFORE (tree at the RX-IN-8 commit with the tui test): cargo test -p simurvan-installer --bin simurvan-installer -- a_disk_list_that_fails
+test tui::tests::a_disk_list_that_fails_says_why_not_that_there_is_no_simurvan ... FAILED
+  Repair showed:
+   No installed Simurvan was found on this computer's disks.
+   Esc goes back; Enter on Welcome installs it.
+test result: FAILED. 0 passed; 1 failed
+
+=== AFTER
+test tui::tests::a_disk_list_that_fails_says_why_not_that_there_is_no_simurvan ... ok
+  Repair shows:
+   Nothing can be offered to repair.
+   Esc goes back.
+   this computer's disks could not be read: lsblk failed (exit 1): lsblk: failed to access sysfs directory: /sys/dev/block
+cargo test -p simurvan-install-core --lib rescue::: 13 passed; 0 failed (disks_that_cannot_be_read_are_an_error_not_none_found ok)
