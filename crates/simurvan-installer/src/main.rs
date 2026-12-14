@@ -100,7 +100,7 @@ fn main() -> ExitCode {
             OnMedium::Image => Ok(()),
             OnMedium::NoImage => return ExitCode::from(1),
             OnMedium::NotFound(why) => {
-                eprintln!("the install medium was not found again: {why}");
+                warn(&format!("the install medium was not found again: {why}"));
                 return ExitCode::from(2);
             }
         },
@@ -121,7 +121,7 @@ fn main() -> ExitCode {
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
+            warn(&format!("error: {e}"));
             ExitCode::FAILURE
         }
     }
@@ -148,8 +148,15 @@ pub(crate) fn say(text: &str) {
     if let Err(e) = write_stdout(text)
         && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
     {
-        eprintln!("warning: could not write the output: {e}");
+        warn(&format!("warning: could not write the output: {e}"));
     }
+}
+
+/// A line on stderr for the person. One that cannot be written (stderr
+/// closed, its reader gone) is dropped, never a panic as `eprintln!` makes
+/// it: the exit status still says how the work ended (audit RX-IN-12).
+pub(crate) fn warn(text: &str) {
+    let _ = writeln!(std::io::stderr().lock(), "{text}");
 }
 
 /// `text` on stdout, flushed; a reader that went away (EPIPE: Rust ignores

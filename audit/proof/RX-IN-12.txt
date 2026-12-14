@@ -1,0 +1,18 @@
+Audit RX-IN-12 (Info): the installer panicked when its stderr could not be written. main.rs wrote its refusals and warnings with eprintln! (the medium not found again, "error: ...", "warning: could not write the output"), and tui.rs a failed close of a repaired system; eprintln! panics on a write error, and Rust ignores SIGPIPE, so a stderr whose reader was gone (a pipe, a closed console) turned a refusal (exit 1) into a panic (exit 101). Stdout already went through write_stdout, which takes EPIPE as no error (audit RC-17).
+
+Root cause (the RX-IN-11 commit): stderr was written with a macro that panics on failure.
+Fix: main.rs warn(text): writeln! to stderr, a failure dropped; every eprintln! in the installer uses it. The exit status still says how the work ended.
+Test: crates/simurvan-installer/tests/cli.rs a_stderr_that_cannot_be_written_never_makes_the_installer_panic (`--no-such-option` with stderr a pipe whose reader is gone: exit 1).
+
+=== BEFORE (main.rs and tui.rs as at the RX-IN-11 commit, the new test): cargo test -p simurvan-installer --test cli
+test a_stderr_that_cannot_be_written_never_makes_the_installer_panic ... FAILED
+assertion `left == right` failed: Output { status: ExitStatus(unix_wait_status(25856)), stdout: "", stderr: "" }
+  left: Some(101)
+ right: Some(1)
+test result: FAILED. 2 passed; 1 failed
+
+=== AFTER
+test a_product_that_cannot_be_written_fails_in_words ... ok
+test a_stderr_that_cannot_be_written_never_makes_the_installer_panic ... ok
+test a_reader_that_goes_away_never_makes_the_installer_panic ... ok
+test result: ok. 3 passed; 0 failed

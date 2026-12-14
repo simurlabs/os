@@ -1767,7 +1767,7 @@ pub fn run(reboot: bool) -> Result<(), String> {
     if let Some(r) = app.rescue.as_ref().filter(|r| r.opened) {
         let _ = r;
         if let Err(e) = rescue::close(&m) {
-            eprintln!("{e}");
+            crate::warn(&e);
         }
     }
     // The disk was let go of before Done showed (start_install).
