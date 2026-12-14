@@ -24,6 +24,7 @@ use ratatui::backend::Backend;
 use simurvan_install_core::answers::{self, Answers, Install};
 use simurvan_install_core::disks::{self, Disk};
 use simurvan_install_core::hardware::{self, Report};
+use simurvan_install_core::instance;
 use simurvan_install_core::medium::{self, Signer, Verdict};
 use simurvan_install_core::plan::Plan;
 use simurvan_install_core::preflight::{self, Check};
@@ -358,6 +359,9 @@ pub struct App {
     /// asks for the USB stick to be removed: the live system runs from
     /// the stick, so it must not go while the disk is still in use.
     pub closed: Option<Result<(), String>>,
+    /// The installer lock (audit RX-IN-1), held from the start until the
+    /// install has finished and let go of its disk ([`App::lets_go_of_the_lock`]).
+    pub lock: Option<instance::Held>,
     /// Frames of the *Done* animation drawn so far.
     pub anim: usize,
     pub tick: usize,
@@ -442,6 +446,7 @@ impl App {
             rtc_offset: || regions::rtc_offset(Path::new("/")),
             loaded: None,
             closed: None,
+            lock: None,
             zones: Vec::new(),
             zone: Picker::default(),
             maps: Vec::new(),
@@ -1316,8 +1321,11 @@ impl App {
         };
         match action {
             RAction::Find => {
-                r.found = rescue::find(m);
                 r.sel = 0;
+                r.found = rescue::find(m).unwrap_or_else(|e| {
+                    self.error = Some(e);
+                    Vec::new()
+                });
             }
             RAction::Open => {
                 let Some(f) = r.found.get(r.sel).cloned() else {
@@ -1508,6 +1516,18 @@ impl App {
         }
     }
 
+    /// *Done* after an install that finished and let go of its disk: the
+    /// lock goes then. Nothing of this run is mounted or open any more, so a
+    /// second installer's cleanup touches none of it, and the repair on
+    /// another console can open the new system while this one still waits
+    /// on *Done* for the USB stick to come out. A stopped install keeps the
+    /// lock: its mounts are still there, and R runs it again.
+    pub fn lets_go_of_the_lock(&self) -> bool {
+        self.screen == Screen::Done
+            && matches!(self.outcome, Some(Ok(())))
+            && matches!(self.closed, Some(Ok(())))
+    }
+
     /// R on a stopped install: the same plan from its first step, the
     /// screen as it was when it began. Step 1 releases what the stopped run
     /// left mounted or open and removes an unfinished free-space install
@@ -1683,11 +1703,14 @@ pub fn run(reboot: bool) -> Result<(), String> {
     let started = Instant::now();
     let m = Machine::system();
     let checks = preflight::checks(&m);
-    steps::release_previous(&m, &Env::default());
+    // Held until the install is done with its disk (audit RX-IN-1): a
+    // second installer is refused before it touches this one's install.
+    let lock = instance::claim(&m, &Env::default(), &instance::this_process())?;
     let boot = disks::boot_disk(&m);
     let found = disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())?;
     let report = hardware::gather(&m, &report_disks(&found, boot.as_deref()))?;
     let mut app = App::new(checks, found);
+    app.lock = Some(lock);
     app.load_zones(Path::new("/usr/share/zoneinfo"));
     app.load_keyboards(
         Path::new(regions::KBD_MODEL_MAP),
@@ -1761,7 +1784,7 @@ pub fn run(reboot: bool) -> Result<(), String> {
     if let Some(r) = app.rescue.as_ref().filter(|r| r.opened) {
         let _ = r;
         if let Err(e) = rescue::close(&m) {
-            eprintln!("{e}");
+            crate::warn(&e);
         }
     }
     // The disk was let go of before Done showed (start_install).
@@ -1855,11 +1878,11 @@ fn attend<B: Backend>(
     up: &Up,
 ) -> Result<(), String> {
     let m = Machine::system();
-    let since = std::time::Instant::now();
+    let mut watch = medium::Watch::new(std::time::Instant::now());
     let mut last = app.screen;
     first_frame(term, app, log, up)?;
     loop {
-        if let Some(confirmed) = app.set_medium(medium::observed(&m, since)) {
+        if let Some(confirmed) = app.set_medium(watch.verdict(&m, std::time::Instant::now())) {
             *worker = begin_install(app, log, tx, confirmed);
         }
         if app.screen != last {
@@ -1878,6 +1901,9 @@ fn attend<B: Backend>(
             continue;
         }
         receive(app, rx, log, worker);
+        if app.lock.is_some() && app.lets_go_of_the_lock() {
+            app.lock = None;
+        }
         if app.quit {
             return Ok(());
         }
@@ -3805,6 +3831,31 @@ mod tests {
         assert!(render_text(&a, 160, 50).contains("Who will use this computer?"));
     }
 
+    /// Audit RX-IN-1, as the ISO test found it: the guided installer kept
+    /// its lock on *Done*, so the repair started on another console while
+    /// it waited there for the USB stick was refused. The lock goes once
+    /// the install finished and let go of its disk, and only then.
+    #[test]
+    fn done_lets_go_of_the_installer_lock_only_after_the_disk_was_let_go() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.screen = Screen::Installing;
+        assert!(!a.lets_go_of_the_lock(), "still installing");
+        a.screen = Screen::Done;
+        a.outcome = Some(Err("stopped".into()));
+        assert!(
+            !a.lets_go_of_the_lock(),
+            "a stopped install runs again with R"
+        );
+        a.outcome = Some(Ok(()));
+        a.closed = None;
+        assert!(!a.lets_go_of_the_lock(), "the disk is not let go of yet");
+        a.closed = Some(Err("busy".into()));
+        assert!(!a.lets_go_of_the_lock(), "the new system is still in use");
+        a.closed = Some(Ok(()));
+        assert!(a.lets_go_of_the_lock());
+    }
+
     #[test]
     fn a_finished_install_beats_its_wings_where_it_is_and_comes_to_rest() {
         let t = tempfile::tempdir().expect("temp dir");
@@ -4768,6 +4819,32 @@ mod tests {
         a.rescue_step(m);
         assert!(a.error.is_none(), "{:?}", a.error);
         a
+    }
+
+    /// Audit RX-IN-9: disks that cannot be read are said as such, never
+    /// as a computer with no Simurvan on it.
+    #[test]
+    fn a_disk_list_that_fails_says_why_not_that_there_is_no_simurvan() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: RxFailing {
+                rx: Rx(std::cell::RefCell::new(Vec::new())),
+                fails: "lsblk -J",
+                stderr: "lsblk: failed to access sysfs directory: /sys/dev/block",
+            },
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let mut a = ready(t.path());
+        let _ = a.key(key(KeyCode::Char('r')));
+        a.rescue_step(&m);
+        let text = render_text(&a, 120, 40);
+        assert!(
+            text.contains("this computer's disks could not be read")
+                && text.contains("lsblk: failed to access")
+                && !text.contains("No installed Simurvan was found"),
+            "{text}"
+        );
     }
 
     #[test]

@@ -1,0 +1,14 @@
+Audit RX-SY-7 (Low): at boot, the machine layer could write /etc/simurvan while an unfinished update was being undone. simurvan-machine.service (`simurvan machine detect`, ADR 0028) was ordered after udev, modules and local-fs only; simurvan-update-recover.service is ordered after local-fs.target. Both start before the login screen with no order between them. Recovery takes its "(interrupted)" snapshot and runs snapper undochange on @, which includes /etc/simurvan; a temporary file machine detect was writing, caught in the post snapshot and absent from pre, is deleted, its rename fails, and the greeter can start with a stale or missing env.lua or monitors.lua. simurvan-hardware-check.service already waits for recovery.
+
+Root cause (the RX-SY-15 commit): a missing After= in simurvan-machine.service.
+Fix: After=... simurvan-update-recover.service (no cycle: recovery is ordered after local-fs.target only, and both stay before the display manager).
+Test: tests/hardware_later_test.sh "the machine layer writes /etc/simurvan after an unfinished update is undone", beside the same check for simurvan-hardware-check.service.
+Limit: the unit is read as text here; not booted.
+
+=== BEFORE (unit as at the RX-SY-15 commit, the new check): bash tests/hardware_later_test.sh
+FAIL the machine layer writes /etc/simurvan after an unfinished update is undone
+hardware later: 163 passed, 1 failed
+
+=== AFTER
+hardware later: 164 passed, 0 failed
+ShellCheck 0.11.0: clean

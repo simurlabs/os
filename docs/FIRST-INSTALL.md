@@ -16,8 +16,9 @@ first time it does, and what to send back.
   least 20 GiB are unallocated; turn off Fast Startup; if BitLocker is on,
   have the recovery key at hand (a changed boot order can make that system ask
   for it once).
-- Network: a cable works by itself; for Wi-Fi run `iwctl` on the live
-  system before the installer.
+- Network: an ISO that carries the system image installs without one; a
+  cable works by itself, and for Wi-Fi press W on the installer's first
+  screen.
 
 ## The USB stick
 

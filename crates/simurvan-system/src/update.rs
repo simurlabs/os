@@ -634,9 +634,7 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry, pre: u32) -> Res
 fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     // The old root still runs after a rollback until the reboot (audit
     // SY-9): said here, not left to the layout check it happens to fail.
-    if let Some(why) = crate::rollback::reboot_pending(m) {
-        return Err(Error::Busy(why));
-    }
+    crate::rollback::refuse_if_reboot_pending(m)?;
     if crate::rollback::pending(m) {
         return Err(Error::Busy(
             "a rollback was cut off before it finished. Run `sudo simurvan update --recover` first"
@@ -1079,15 +1077,9 @@ fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outco
         verdict = verify(m, &desktop, t, &mut warnings);
     }
     match post {
-        Some(post) if verdict.reasons.is_empty() => Ok(keep_update(
-            m,
-            j,
-            t,
-            post,
-            &verdict.gaps,
-            changed_state,
-            warnings,
-        )),
+        Some(post) if verdict.reasons.is_empty() => {
+            keep_update(m, j, t, post, &verdict.gaps, changed_state, warnings)
+        }
         _ => undo_update(m, j, pre, post, &desktop, verdict, warnings),
     }
 }
@@ -1241,6 +1233,13 @@ fn verify<E: Exec>(
 /// Keep a verified update: the journal says so, old snapshots are pruned,
 /// and the hardware record follows the DKMS `gaps` and the kernels held
 /// back.
+///
+/// # Errors
+///
+/// The journal cannot record the update as verified, its commit point
+/// (audit RX-SY-9): nothing after it runs, so the fallback boot entry and
+/// the boot config's copy from before stay for the undo the next boot
+/// makes of an update its journal still calls applied.
 fn keep_update<E: Exec>(
     m: &Machine<E>,
     j: &mut Entry,
@@ -1249,7 +1248,7 @@ fn keep_update<E: Exec>(
     gaps: &[crate::dkms::Gap],
     changed_state: Option<state::Converged>,
     mut warnings: Vec<String>,
-) -> Outcome {
+) -> Result<Outcome, Error> {
     let Settle {
         pre,
         keep,
@@ -1260,7 +1259,11 @@ fn keep_update<E: Exec>(
     let changed = changed_state.unwrap_or_default();
     warnings.extend(changed.blocked);
     j.phase = Phase::Verified { pre, post };
-    note(m, j, &mut warnings);
+    if let Err(e) = journal::write(m, j) {
+        return Err(Error::NotPutBack(format!(
+            "the update passed its checks, but its journal could not record it as kept ({e}), so the next start takes it back to snapshot {pre}, with the boot entry and boot menu from before the update. Free space on / if it is full, then update again"
+        )));
+    }
     if let Err(e) = snapper::prune(&m.exec, keep) {
         warnings.push(format!("old snapshots were not pruned: {e}"));
     }
@@ -1290,7 +1293,7 @@ fn keep_update<E: Exec>(
         }
     }
     finish(m, j, &format!("updated, snapshots {pre}..{post}"));
-    Outcome::Updated {
+    Ok(Outcome::Updated {
         pre,
         post,
         reboot: reboot_needed(m) || state_needs_reboot(m),
@@ -1298,7 +1301,7 @@ fn keep_update<E: Exec>(
         state: changed.changed,
         skipped: changed.skipped,
         held: held_back.to_vec(),
-    }
+    })
 }
 
 /// Undo an update that failed its `verdict`, back to snapshot `pre`.
@@ -1385,6 +1388,11 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
         return Err(Error::NotRoot);
     }
     let _lock = lock(m)?;
+    // Ctrl+C, SIGTERM and a hangup are held while the system is put back
+    // (audit RX-SY-12), as an update holds them (ADR 0120): the programs it
+    // starts get a group of their own, and an undo is never cut off half
+    // way by a manual `--recover`'s Ctrl+C or the unit's stop.
+    let _held = crate::interrupt::hold();
     crate::sweep_stale_temps(m);
     let armed = fallback::is_armed(m);
     // A rollback cut off first: it decides which root this is, and the
@@ -1841,6 +1849,31 @@ impl Drop for Lock {
 /// directory of this user's that only it can write (someone else made it,
 /// or made it a link); the message says how to clear it.
 pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
+    let (f, path) = lock_file(m)?;
+    match f.try_lock() {
+        Ok(()) => Ok(Lock(f)),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err(Error::Busy("another `simurvan update` is running".into()))
+        }
+        Err(std::fs::TryLockError::Error(e)) => Err(crate::io_err(&path)(e)),
+    }
+}
+
+/// [`lock`], waiting for an update, rollback or boot change that holds it
+/// to end: for the boot's own check, which must make its verdict this boot
+/// and never beside an update that arms the boot entries (audit RX-SY-6).
+///
+/// # Errors
+///
+/// As [`lock`], except that a held lock is waited for, not refused.
+pub(crate) fn wait_lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
+    let (f, path) = lock_file(m)?;
+    f.lock().map_err(crate::io_err(&path))?;
+    Ok(Lock(f))
+}
+
+/// The lock file, opened in its private directory.
+fn lock_file<E: Exec>(m: &Machine<E>) -> Result<(std::fs::File, PathBuf), Error> {
     private_dir(&m.path(LOCK_DIR))?;
     let path = m.path(LOCK);
     let f = std::fs::OpenOptions::new()
@@ -1849,13 +1882,7 @@ pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
         .write(true)
         .open(&path)
         .map_err(crate::io_err(&path))?;
-    match f.try_lock() {
-        Ok(()) => Ok(Lock(f)),
-        Err(std::fs::TryLockError::WouldBlock) => {
-            Err(Error::Busy("another `simurvan update` is running".into()))
-        }
-        Err(std::fs::TryLockError::Error(e)) => Err(crate::io_err(&path)(e)),
-    }
+    Ok((f, path))
 }
 
 /// Make `dir` (mode 0700) when it is missing, and check that it is a real
@@ -2515,6 +2542,43 @@ mod tests {
             "k6.18"
         );
         assert_eq!(phase(r), "finished");
+    }
+
+    /// Audit RX-SY-9: the journal cannot record a healthy update as
+    /// verified (its commit point). Nothing after it runs: no prune, the
+    /// fallback and the boot config's copy from before stay for the undo
+    /// the next boot makes, and the run fails saying so.
+    #[test]
+    fn an_update_its_journal_cannot_mark_verified_keeps_its_way_back() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let journal = r.join(crate::journal::PATH.trim_start_matches('/'));
+        let jam = journal.clone();
+        let s = healthy(
+            begin(&[], 10)
+                .effect(PACMAN, upgrade_kernel(r.to_owned()), Reply::Code(0))
+                .out(&post(10), "11\n")
+                .effect(
+                    "snapper --no-dbus -c root status 10..11",
+                    move || {
+                        // From here on no journal write can land.
+                        let _ = std::fs::remove_file(&jam);
+                        let _ = std::fs::create_dir_all(jam.join("in-the-way"));
+                    },
+                    Reply::Out("c..... /usr/lib/modules\n".into()),
+                ),
+            &[],
+        );
+        let m = machine(r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::NotPutBack(why))
+                if why.contains("could not record it as kept") && why.contains("snapshot 10")),
+            "{got:?}"
+        );
+        let seen = m.exec.seen();
+        assert!(!seen.iter().any(|c| c.as_str() == PRUNE[0]), "{seen:?}");
+        assert!(journal.is_dir());
     }
 
     /// Audit SY-14: `keep_snapshots = 1` keeps the update that just
@@ -3278,9 +3342,7 @@ mod tests {
         let r = t.path().to_owned();
         let cp = snap_dbs(&r, 20, Some(21));
         let kernel = upgrade_kernel(r.clone());
-        let _one = crate::interrupt::SENDING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one = crate::interrupt::sending();
         let s = healthy(
             begin(&[], 20)
                 .effect(
@@ -4797,6 +4859,35 @@ mod tests {
                 .map(|r| r.action),
             Some(Recovered::Nothing)
         );
+    }
+
+    /// Audit RX-SY-12: the undo runs with Ctrl+C, SIGTERM and a hangup
+    /// held, as an update's work does, so a stop never cuts it off half way.
+    #[test]
+    fn recovery_undoes_with_the_signals_held() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        upgrade_kernel(r.clone())();
+        journal_at(&r, "version=1\nphase=pacman\npre=60\ndesktop=\n");
+        write(&r, "var/lib/pacman/db.lck", "");
+        let cp = snap_dbs(&r, 60, Some(61));
+        let held = std::rc::Rc::new(std::cell::Cell::new(false));
+        let during = std::rc::Rc::clone(&held);
+        let undo = undo_kernel(r.clone());
+        let s = Script::default()
+            .out(&post_as(60, "simurvan update (interrupted)"), "61\n")
+            .effect(
+                "snapper --no-dbus -c root undochange 60..61",
+                move || {
+                    during.set(crate::interrupt::held());
+                    undo();
+                },
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "");
+        let m = machine(&r, healthy(s, &[]));
+        assert!(recover(&m).is_ok());
+        assert!(held.get(), "the undo ran with the signals not held");
     }
 
     /// Audit RX-SY-1, ADR 0154: the update was cut off while its pacman

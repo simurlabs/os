@@ -1354,6 +1354,12 @@ fn repair(app: &App, lines: &mut Vec<Line<'static>>, list_h: usize) {
         return;
     }
     match r.stage {
+        // Disks that could not be read (the error says why) are not disks
+        // with no Simurvan on them (audit RX-IN-9).
+        RStage::Pick if r.found.is_empty() && app.error.is_some() => {
+            lines.push(text("Nothing can be offered to repair."));
+            lines.push(hint("Esc goes back."));
+        }
         RStage::Pick if r.found.is_empty() => {
             lines.push(text(
                 "No installed Simurvan was found on this computer's disks.",

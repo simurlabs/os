@@ -33,6 +33,17 @@ expect 0 "only an ISO without the image checks the download servers" awk '
     /^    \*\) die / && online { stops = NR }
     /download servers/ { servers = NR }
     END { exit !(asked && offline && online && stops && servers > stops) }' "$INSTALL"
+# What the live system's motd says the installer does is what it does
+# (audit RX-IN-7): the guided install confirms its summary twice (ADR
+# 0069; only an answers file repeats the disk's path), and Wi-Fi is the
+# installer's W on its first screen.
+MOTD=$ROOT/iso/profile/airootfs/etc/motd
+expect 1 "the motd does not ask to type the disk's path" grep -qi 'type its path' "$MOTD"
+expect 0 "the motd says the summary is confirmed twice" grep -q 'confirm its' "$MOTD"
+expect 0 "... as the installer's summary does: Enter on its second question" grep -q '(Some(1), KeyCode::Enter) => return self.confirm(),' "$ROOT/crates/simurvan-installer/src/tui.rs"
+expect 0 "the motd sends Wi-Fi to the installer's W" grep -q 'for Wi-Fi, press W' "$MOTD"
+expect 0 "... which Welcome answers" grep -q "KeyCode::Char('w' | 'W') => {" "$ROOT/crates/simurvan-installer/src/tui.rs"
+expect 1 "neither the motd nor the first-install guide sends Wi-Fi to iwctl" grep -q 'iwctl' "$MOTD" "$ROOT/docs/FIRST-INSTALL.md"
 expect 0 "the initramfs keeps the medium it found, by path and number, for the live system" \
     grep -qF "printf '%s\\n%s\\n' \"\$archisodevice\" \"\${number##* }\" >/run/simurvan/medium-device" "$ROOT/iso/profile/airootfs/etc/initcpio/hooks/simurvan-medium"
 

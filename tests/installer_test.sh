@@ -219,6 +219,7 @@ case "$1 $*" in
     "snapper "*" list"*) [[ -e $SNAP/config ]]; exit ;;
     "snapper "*create-config*) touch "$SNAP/config" "$SNAP/nested" ;;
     "btrfs "*"subvolume delete /.snapshots"*) rm -f -- "$SNAP/nested" ;;
+    "btrfs "*"subvolume create "*) [[ ! -e $SNAP/create-fails ]] || exit 1 ;;
     "sh "*) [[ ! -e $SNAP/held ]]; exit ;;
     "mount "*subvolid=5*) ;;
     "mount "*subvol=/@snapshots*) [[ ! -e $SNAP/mount-fails ]] || exit 32; [[ -e $SNAP/mount-lies ]] || touch "$SNAP/mounted" ;;
@@ -251,7 +252,7 @@ S
 chmod +x "$snap/bin"/*
 # snap_machine PARTS...: a fresh stand-in machine with these parts.
 snap_machine() {
-    rm -f -- "$snap"/{config,nested,held,mounted,other,mount-fails,mount-lies,dir,fstab,sudo.log} "$SIMURVAN_ROOT/etc/fstab"
+    rm -f -- "$snap"/{config,nested,held,mounted,other,mount-fails,mount-lies,create-fails,dir,fstab,sudo.log} "$SIMURVAN_ROOT/etc/fstab"
     local p
     for p; do touch "$snap/$p"; done
     sed -i '/^snapper-config$/d' "$SIMURVAN_STATE_FILE" 2>/dev/null
@@ -279,6 +280,14 @@ expect 0 "SH-11: ... recorded as done" step_is_done snapper-config
 snap_machine config dir mount-lies
 expect 1 "SH-11: the mount says it worked but /.snapshots is not @snapshots: the step fails" snap_step
 expect 1 "SH-11: ... and fstab gets no line" test -s "$snap/fstab"
+# RX-IN-10: btrfs cannot create @snapshots: the step fails, and the top
+# level it mounted for that is unmounted again, not left until the reboot.
+snap_machine config create-fails
+expect 1 "RX-IN-10: @snapshots cannot be created: the step fails" snap_step
+expect 0 "RX-IN-10: ... it tried" asked 'btrfs subvolume create'
+expect 0 "RX-IN-10: ... after mounting the top level" asked 'mount -t btrfs -o subvolid=5 -- /dev/vda2 '
+expect 0 "RX-IN-10: ... it unmounted it again" asked 'umount -- '
+expect 1 "RX-IN-10: ... no fstab line" test -s "$snap/fstab"
 # Stopped right after create-config: the nested .snapshots is still in @.
 snap_machine config nested
 expect 0 "SH-11: re-run after create-config alone: the step finishes" snap_step

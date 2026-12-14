@@ -52,3 +52,20 @@ fn a_product_that_cannot_be_written_fails_in_words() {
     assert_eq!(o.status.code(), Some(1), "{err}");
     assert!(err.contains("could not write the output"), "{err}");
 }
+
+/// Audit RX-IN-12: `eprintln!` panicked (exit 101) when stderr could not
+/// be written (closed, its reader gone). A refusal says its exit status
+/// all the same.
+#[test]
+fn a_stderr_that_cannot_be_written_never_makes_the_installer_panic() {
+    let (reader, writer) = std::io::pipe().expect("pipe");
+    drop(reader);
+    let o = Command::new(env!("CARGO_BIN_EXE_simurvan-installer"))
+        .arg("--no-such-option")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(writer)
+        .output()
+        .expect("run simurvan-installer");
+    assert_eq!(o.status.code(), Some(1), "{o:?}");
+}

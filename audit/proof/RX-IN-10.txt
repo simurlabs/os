@@ -1,0 +1,13 @@
+Audit RX-IN-10 (Low): installer/install.sh left the btrfs top level mounted when @snapshots could not be created. step_snapper_config mounts the top level (subvolid=5) on a mktemp -d folder, runs `btrfs subvolume create $top/@snapshots`, then unmounts it. The step runs in step_isolated (a new bash with errexit), whose only trap logs the failure: a failing create ended the step with the top level still mounted under /tmp until the next boot, and every re-run mounted it again on a new folder.
+
+Root cause (the RX-IN-9 commit): the unmount came after the create on the errexit path only.
+Fix: the create runs as a condition; the top level is unmounted and its folder removed whatever it returned, then the step fails with "btrfs could not create the subvolume @snapshots on <dev>". A dry run is unchanged (run prints).
+Test: tests/installer_test.sh, the SH-11 stand-in machine with a failing `btrfs subvolume create`: the step fails, it tried the create after mounting the top level, it unmounted it again, and fstab gets no line.
+
+=== BEFORE (install.sh as at the RX-IN-9 commit, the new checks): bash tests/installer_test.sh
+FAIL: RX-IN-10: ... it unmounted it again (want 0, got 1)
+98 passed, 1 failed
+
+=== AFTER: bash tests/installer_test.sh
+99 passed, 0 failed
+ShellCheck 0.11.0 (ci.yml's lines for installer/ and tests/): clean

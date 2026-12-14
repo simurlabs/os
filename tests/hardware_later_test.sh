@@ -436,6 +436,9 @@ check "... only on an installed system with a record" grep -qx 'ConditionPathExi
 check "... never before the login screen" fails grep -qE '^Before=.*(greetd|display-manager)' "$C"
 check "... after an unfinished update is undone" grep -q '^After=.*simurvan-update-recover.service' "$C"
 check "... bounded" grep -qx 'TimeoutStartSec=60' "$C"
+# The machine layer (ADR 0028) writes /etc/simurvan at every boot, inside
+# @: never while an unfinished update is undone there (audit RX-SY-7).
+check "the machine layer writes /etc/simurvan after an unfinished update is undone" grep -q '^After=.*simurvan-update-recover.service' "$U/simurvan-machine.service"
 I=$ROOT/packaging/simurvan/simurvan.install
 check "the package enables it" grep -qx '    systemctl enable --quiet simurvan-hardware-check.service 2>/dev/null ||' "$I"
 check "... and disables it on removal" bash -c "grep -A3 '^pre_remove' '$I' | grep -q 'simurvan-hardware-check.service'"

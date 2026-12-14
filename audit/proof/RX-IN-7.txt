@@ -1,0 +1,16 @@
+Audit RX-IN-7 (Low): the live system told the user the wrong way to install. /etc/motd (shown at every console login) said the installer erases the chosen disk "after you type its path to confirm" and "for Wi-Fi run `iwctl`"; docs/FIRST-INSTALL.md said to run iwctl before the installer; simurvan-install-core's crate doc said the only way to a Confirmed plan is "typing the disk's path back". The guided install confirms its summary twice (ADR 0069: Plan::confirm_shown, Enter on the summary's second question); only an --answers file repeats the path (ERASE, Plan::confirm). The installer has its own Wi-Fi screen (W on Welcome), and an ISO that carries the system image needs no network.
+
+Root cause (the RX-IN-6 commit): the texts were written for the older flow and not changed with ADR 0069 and the installer's Wi-Fi screen.
+Fix: motd: "The installer erases the disk you choose only after you confirm its summary twice. It installs the Limine boot loader (UEFI). An ISO that carries the system image installs without a network; for Wi-Fi, press W on the installer's first screen." FIRST-INSTALL.md says the same about the network. The crate doc names both ways to a Confirmed plan. English only, as the ISO is.
+Test: tests/iso_test.sh, six checks: the motd does not ask to type the path; it says the summary is confirmed twice, as tui.rs's summary does; it sends Wi-Fi to W, which Welcome answers; neither the motd nor FIRST-INSTALL.md sends Wi-Fi to iwctl.
+
+=== BEFORE (motd and FIRST-INSTALL.md as at the RX-IN-6 commit, the new checks): bash tests/iso_test.sh
+FAIL the motd does not ask to type the disk's path: want 1, got 0
+FAIL the motd says the summary is confirmed twice: want 0, got 1
+FAIL the motd sends Wi-Fi to the installer's W: want 0, got 1
+FAIL neither the motd nor the first-install guide sends Wi-Fi to iwctl: want 1, got 0
+148 passed, 4 failed
+
+=== AFTER: bash tests/iso_test.sh
+skip: setup-user tests (no simurvan binary; set SIMURVAN_BIN)
+152 passed, 0 failed

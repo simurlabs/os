@@ -321,6 +321,29 @@ pub fn adopt_edits<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
     Ok(said)
 }
 
+/// `simurvan boot config`: the admin's hand edits kept ([`adopt_edits`],
+/// each said through `kept`), then Limine's menu written again
+/// ([`crate::limine::refresh_config`]). Under the update lock (audit
+/// RX-SY-6): beside an update's converge, its write would be lost or taken
+/// back by the update's undo.
+///
+/// # Errors
+///
+/// `Busy` while an update, a rollback or another boot change runs, or a
+/// rollback waits for the restart; else as its two steps.
+pub fn rewrite_menu<E: Exec>(
+    m: &Machine<E>,
+    scratch: &str,
+    kept: &mut dyn FnMut(String),
+) -> Result<crate::limine::Refresh, Error> {
+    let _lock = crate::update::lock(m)?;
+    crate::rollback::refuse_if_reboot_pending(m)?;
+    for k in adopt_edits(m)? {
+        kept(k);
+    }
+    crate::limine::refresh_config(m, scratch)
+}
+
 /// Give option `name` back to Simurvan (`simurvan boot reset <option>`):
 /// its lines go out of every drop-in, and the config is written again, so
 /// Simurvan's value (or Limine's default, for an option Simurvan does not
@@ -338,6 +361,7 @@ pub fn reset<E: Exec>(m: &Machine<E>, name: &str) -> Result<Vec<String>, Error> 
     // Nothing else writes the EFI partition meanwhile (an update, a
     // rollback).
     let _lock = crate::update::lock(m)?;
+    crate::rollback::refuse_if_reboot_pending(m)?;
     adopt_edits(m)?;
     let dir = m.path(DROP_IN);
     let mut changed = Vec::new();
@@ -674,6 +698,60 @@ mod tests {
         );
         let unknown = reset(&m, "not an option");
         assert!(matches!(&unknown, Err(Error::Invalid(_))), "{unknown:?}");
+    }
+
+    /// Audit RX-SY-6: `boot config` is refused while an update holds the
+    /// lock; it adopts nothing and writes no menu then.
+    #[test]
+    fn the_menu_is_not_rewritten_beside_a_running_update() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = machine(t.path());
+        let wrote = limine::write_config(&m, &ours());
+        assert!(wrote.is_ok(), "{wrote:?}");
+        let edited = live(t.path()).replace("timeout: 0\n", "timeout: 0\nquiet: yes\n");
+        assert!(std::fs::write(t.path().join("boot/limine/limine.conf"), &edited).is_ok());
+        let held = crate::update::lock(&m).expect("the lock is free");
+        let mut said = Vec::new();
+        let got = rewrite_menu(&m, "/run/s", &mut |k| said.push(k));
+        assert!(
+            matches!(&got, Err(Error::Busy(why)) if why.contains("another `simurvan update` is running")),
+            "{got:?}"
+        );
+        assert!(said.is_empty(), "{said:?}");
+        assert_eq!(live(t.path()), edited);
+        assert_eq!(adopted(t.path()), None);
+        drop(held);
+    }
+
+    /// Audit RX-SY-11, ADR 0100: `boot reset` writes no drop-in and no menu
+    /// from the root a finished rollback is replacing.
+    #[test]
+    fn reset_waits_for_the_restart_after_a_rollback() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = machine(t.path());
+        drop_in(t.path(), "10-mine.conf", "timeout: 4\n");
+        let wrote = limine::write_config(&m, &ours());
+        assert!(wrote.is_ok(), "{wrote:?}");
+        let before = live(t.path());
+        let marker = t
+            .path()
+            .join(crate::rollback::REBOOT_PENDING.trim_start_matches('/'));
+        assert!(std::fs::create_dir_all(marker.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::write(&marker, "simurvan: restart it now\n").is_ok());
+        let got = reset(&m, "timeout");
+        assert!(
+            matches!(&got, Err(Error::Busy(why)) if why.contains("restart it now")),
+            "{got:?}"
+        );
+        assert_eq!(live(t.path()), before);
+        assert!(
+            std::fs::read_to_string(
+                t.path()
+                    .join(DROP_IN.trim_start_matches('/'))
+                    .join("10-mine.conf")
+            )
+            .is_ok_and(|d| d == "timeout: 4\n")
+        );
     }
 
     #[test]

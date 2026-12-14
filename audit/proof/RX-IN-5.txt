@@ -1,0 +1,14 @@
+Audit RX-IN-5 (Low): a package missing from the medium was blamed on the wrong step. steps::iso_pkg named STEPS[9] ("Add Simurvan") in all three of its errors, whoever called it: step 0 reads simurvan-snapshot- there, and step 5's [simurvan-nonfree] setup reads simurvan-keyring-. A medium without its snapshot package stopped at step 0 but said "Add Simurvan".
+
+Root cause (c47ecfa): the step was hard-coded in iso_pkg instead of coming from its caller.
+Fix: iso_pkg takes the caller's step (STEPS[0] for the snapshot, STEPS[5] for the nonfree keyring, STEPS[9] for Simurvan's packages) and names it in every error.
+Test: steps::install_tests::a_package_missing_from_the_medium_stops_the_step_that_needs_it (no simurvan-snapshot- package: the install stops at "Use Simurvan's package snapshot", nothing erased). Existing of_two_builds_on_the_medium_the_newer_version_is_taken passes unchanged.
+
+=== BEFORE (tree at c47ecfa with the new test): cargo test -p simurvan-install-core --lib a_package_missing
+test steps::install_tests::a_package_missing_from_the_medium_stops_the_step_that_needs_it ... FAILED
+Err(Step { step: "Add Simurvan", message: "the simurvan-snapshot-… package is missing from this ISO" })
+
+=== AFTER
+test steps::install_tests::a_package_missing_from_the_medium_stops_the_step_that_needs_it ... ok
+test result: ok. 1 passed; 0 failed
+(cargo test -p simurvan-install-core --lib steps::: 107 passed; 0 failed)

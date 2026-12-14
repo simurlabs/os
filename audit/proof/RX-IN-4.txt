@@ -1,0 +1,19 @@
+Audit RX-IN-4 (Low): a finished install was reported as failed, and Run again could undo it. finish_names (step 11, after the installed mark and the factory snapshot) writes the partitions' finished names with sgdisk, then asked udev to read them: a failed `udevadm trigger` was an Err, and when `udevadm settle` fell back, one lsblk read that still showed the old name was an Err ("udev has not read /dev/vda1's finished name"). The install was finished and on the disk, but the interface said it stopped and offered Run again (tui.rs again()), which re-runs the confirmed plan with no new confirmation: on a whole disk it erased the finished system; in free space the now-finished partitions were no longer reclaimed and step 2's sgdisk -n failed on the gap.
+
+Root cause (daf4a1a): finish_names treated udev's view of the new names, which only matters for lsblk and /dev/disk/by-partlabel in this live session, as part of the install. The GPT on the disk is what later runs and the next boot read.
+Fix: once sgdisk has written the names, nothing in finish_names stops the install. A failed trigger, a settle whose fallback fails, or lsblk still showing an old name is a note ("The partitions have their finished names on the disk, but udev has not read them yet (...); lsblk may show the old names until the next start"); a failure of sgdisk itself is still an error. With this, the only failures after the installed mark are the factory snapshot and its sync, before the finished names: such an install is not complete, its partitions still carry the unfinished names, and Run again redoing it is what ADR 0054 intends. So again() needs no new check.
+Expected value changed (existing test): steps::install_tests::the_finished_names_are_checked_when_udev_queue_is_held_up_at_the_end, second case (lsblk shows "Simurvan EFI (unfinished)" at the end): was Err(Step "udev has not read /dev/vda1's finished name..."), now Ok with that note and Done(11).
+New test: steps::install_tests::udev_failing_after_the_finished_names_still_finishes_the_install (a trigger that fails; a settle whose udevadm wait times out).
+
+=== BEFORE (tree at daf4a1a with the tests as changed): cargo test -p simurvan-install-core --lib -- the_finished_names_are_checked udev_failing_after
+---- udev_failing_after_the_finished_names_still_finishes_the_install ----
+Err(Step { step: "Check the new system", message: "udevadm failed (exit 1): Permission denied" })
+---- the_finished_names_are_checked_when_udev_queue_is_held_up_at_the_end ----
+Err(Step { step: "Check the new system", message: "udev has not read /dev/vda1's finished name: lsblk shows `Simurvan EFI (unfinished)`, not `Simurvan EFI`" })
+test result: FAILED. 0 passed; 2 failed
+
+=== AFTER
+test steps::install_tests::udev_failing_after_the_finished_names_still_finishes_the_install ... ok
+test steps::install_tests::the_finished_names_are_checked_when_udev_queue_is_held_up_at_the_end ... ok
+test result: ok. 2 passed; 0 failed
+(cargo test -p simurvan-install-core --lib steps::: 106 passed; 0 failed)

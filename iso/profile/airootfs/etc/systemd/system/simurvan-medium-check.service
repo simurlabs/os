@@ -14,6 +14,10 @@ After=local-fs.target
 # Not oneshot: boot does not wait for the check (a stick takes minutes).
 Type=exec
 ExecStart=/usr/local/bin/simurvan-installer --medium-check
+# However the check ends: one killed before its verdict (out of memory, a
+# signal) leaves "unavailable", never "checking" for good (audit RX-IN-2,
+# ADR 0156).
+ExecStopPost=/usr/local/bin/simurvan-installer --medium-stopped
 # Its own read-only mount of the medium (after copytoram) stays in its own
 # namespace and goes with it.
 PrivateMounts=yes

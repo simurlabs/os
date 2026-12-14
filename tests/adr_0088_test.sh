@@ -18,6 +18,9 @@
 #    system grows to the device, its UUID is the new one in the kernel's
 #    eyes too. Skipped (said, not failed) where the environment has no
 #    loop device or is not root, as in an unprivileged container.
+# 6. As root with a loop device: a device in use (a file system mounted
+#    from it) is refused as busy, and nothing is written to it (audit
+#    RX-IN-6). Skipped the same way, or without mkfs.ext2.
 #
 # INSTALLER is the simurvan-installer binary (default target/debug).
 # Writes only to a temporary directory (and, for 5, one loop device it
@@ -94,7 +97,7 @@ fi
 tmp=$(mktemp -d)
 loop=
 cleanup() {
-    [[ -n $loop ]] && { umount -R "$tmp/mnt" 2>/dev/null; losetup -d "$loop" 2>/dev/null; }
+    [[ -n $loop ]] && { umount -R "$tmp/mnt" "$tmp/held" 2>/dev/null; losetup -d "$loop" 2>/dev/null; }
     rm -rf -- "$tmp"
 }
 trap cleanup EXIT
@@ -181,6 +184,36 @@ if ((have)); then
         fi
         losetup -d "$loop"
         loop=
+    fi
+
+    # 6. A device in use is not written to.
+    if ((EUID != 0)); then
+        skip "in-use part: not root"
+    elif ! command -v mkfs.ext2 >/dev/null; then
+        skip "in-use part: no mkfs.ext2 (install e2fsprogs)"
+    else
+        busy=$tmp/busy
+        truncate -s $((size + 64 * MiB)) -- "$busy"
+        if ! mkfs.ext2 -q -F -- "$busy" >/dev/null 2>&1 || ! loop=$(losetup --find --show -- "$busy" 2>/dev/null); then
+            loop=
+            skip "in-use part: no loop device here (an unprivileged container)"
+        else
+            mkdir -p "$tmp/held"
+            if mount -t ext2 -- "$loop" "$tmp/held" 2>/dev/null; then
+                first() { head -c "$MiB" -- "$loop" | sha256sum | cut -d' ' -f1; }
+                held=$(first)
+                out=$("$INSTALLER" --block-image-write "$img" "$sum" "$loop" 2>&1)
+                rc=$?
+                ok "a device with a file system mounted from it is refused" test "$rc" -ne 0
+                ok "as busy (opened with O_EXCL)" grep -q 'Device or resource busy' <<<"$out"
+                ok "and nothing of it is written" test "$(first)" = "$held"
+                umount -- "$tmp/held"
+            else
+                skip "in-use part: ext2 does not mount here"
+            fi
+            losetup -d "$loop"
+            loop=
+        fi
     fi
 fi
 

@@ -391,16 +391,85 @@ pub fn current<E: Exec>(m: &Machine<E>) -> Verdict {
 /// says the check is not running.
 pub const START_GRACE: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// [`current`], for a reader that started waiting at `since`: once
-/// [`START_GRACE`] has passed with no verdict written at all, the check is
-/// not running, and that is [`Verdict::Unavailable`] (never a silent wait).
-pub fn observed<E: Exec>(m: &Machine<E>, since: std::time::Instant) -> Verdict {
-    if !m.path(STATE).exists() && since.elapsed() >= START_GRACE {
-        return Verdict::Unavailable {
-            detail: "the check did not start (systemctl status simurvan-medium-check)".into(),
-        };
+/// How long a check that has begun may go without a new word in [`STATE`]
+/// before the installer takes it as stopped (audit RX-IN-2, ADR 0156). It
+/// writes one at least every 64 MiB, so this is a stalled read (a failing
+/// stick, a device that stopped answering), not a slow one.
+pub const SILENCE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// The check as the installer sees it over time: [`current`], except that a
+/// check that never starts ([`START_GRACE`]), whose word cannot be read, or
+/// that falls silent while checking ([`SILENCE`]) is
+/// [`Verdict::Unavailable`], never a wait without end (audit RX-IN-2).
+#[derive(Debug)]
+pub struct Watch {
+    since: std::time::Instant,
+    /// The last word read while checking, and when it was first read.
+    word: Option<(String, std::time::Instant)>,
+}
+
+impl Watch {
+    /// A watch that began at `since`.
+    pub fn new(since: std::time::Instant) -> Self {
+        Self { since, word: None }
     }
-    current(m)
+
+    /// The verdict at `now`.
+    pub fn verdict<E: Exec>(&mut self, m: &Machine<E>, now: std::time::Instant) -> Verdict {
+        let unavailable = |why: &str| Verdict::Unavailable {
+            detail: format!("{why} (systemctl status simurvan-medium-check)"),
+        };
+        let Ok(text) = std::fs::read_to_string(m.path(STATE)) else {
+            return if now.saturating_duration_since(self.since) >= START_GRACE {
+                unavailable("the check did not start")
+            } else {
+                Verdict::Checking { done: 0, total: 0 }
+            };
+        };
+        let Some(v) = Verdict::parse(&text) else {
+            return unavailable(&format!("its word in {STATE} cannot be read"));
+        };
+        if v.is_final() {
+            return v;
+        }
+        let first_read = match &self.word {
+            Some((last, at)) if *last == text => *at,
+            _ => {
+                self.word = Some((text, now));
+                now
+            }
+        };
+        if now.saturating_duration_since(first_read) >= SILENCE {
+            return unavailable(&format!(
+                "the check stopped: no word from it for {} minutes",
+                SILENCE.as_secs() / 60
+            ));
+        }
+        v
+    }
+}
+
+/// The service's last step (`ExecStopPost=`), however its check ended: a
+/// check that ended before its verdict (killed, out of memory) leaves
+/// [`Verdict::Unavailable`] naming `result` (systemd's `$SERVICE_RESULT`),
+/// never [`Verdict::Checking`] for good (audit RX-IN-2). A verdict already
+/// written stays.
+///
+/// # Errors
+///
+/// Fails when [`STATE`] cannot be written.
+pub fn stopped<E: Exec>(m: &Machine<E>, result: &str) -> Result<(), String> {
+    if current(m).is_final() {
+        return Ok(());
+    }
+    publish(
+        m,
+        &Verdict::Unavailable {
+            detail: format!(
+                "the check ended before its verdict ({result}; journalctl -u simurvan-medium-check)"
+            ),
+        },
+    )
 }
 
 /// Write the verdict so a reader never sees half of it.
@@ -1578,12 +1647,121 @@ mod tests {
             arch: simurvan_system::Arch::X86_64,
         };
         let now = std::time::Instant::now();
-        assert_eq!(observed(&m, now), Verdict::Checking { done: 0, total: 0 });
-        if let Some(then) = now.checked_sub(START_GRACE) {
-            assert!(matches!(observed(&m, then), Verdict::Unavailable { .. }));
-            assert_eq!(publish(&m, &Verdict::Off), Ok(()));
-            assert_eq!(observed(&m, then), Verdict::Off);
+        let mut w = Watch::new(now);
+        assert_eq!(w.verdict(&m, now), Verdict::Checking { done: 0, total: 0 });
+        let then = now + START_GRACE;
+        assert!(matches!(w.verdict(&m, then), Verdict::Unavailable { .. }));
+        assert_eq!(publish(&m, &Verdict::Off), Ok(()));
+        assert_eq!(w.verdict(&m, then), Verdict::Off);
+    }
+
+    fn checking(done: u64) -> Verdict {
+        Verdict::Checking {
+            done,
+            total: 1 << 32,
         }
+    }
+
+    /// Audit RX-IN-2: a check that stalls (a read that never returns) is
+    /// unavailable once it has said nothing new for [`SILENCE`]; the
+    /// unattended install stops instead of waiting for ever, and the
+    /// guided one says why it cannot install.
+    #[test]
+    fn a_check_that_falls_silent_is_unavailable() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_path_buf(),
+            exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let now = std::time::Instant::now();
+        let mut w = Watch::new(now);
+        assert_eq!(publish(&m, &checking(64 << 20)), Ok(()));
+        assert_eq!(w.verdict(&m, now), checking(64 << 20));
+        let quiet = now + std::time::Duration::from_secs(SILENCE.as_secs() - 1);
+        assert_eq!(w.verdict(&m, quiet), checking(64 << 20));
+        assert_eq!(
+            w.verdict(&m, now + SILENCE),
+            Verdict::Unavailable {
+                detail: "the check stopped: no word from it for 5 minutes (systemctl status simurvan-medium-check)".into()
+            }
+        );
+        assert!(!w.verdict(&m, now + SILENCE).allows_install());
+        // A check that speaks again is followed again.
+        assert_eq!(publish(&m, &checking(128 << 20)), Ok(()));
+        assert_eq!(w.verdict(&m, now + SILENCE), checking(128 << 20));
+    }
+
+    /// A slow check that keeps writing is never cut short, however long
+    /// it takes as a whole.
+    #[test]
+    fn a_slow_check_that_keeps_talking_is_followed_to_its_end() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_path_buf(),
+            exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let now = std::time::Instant::now();
+        let mut w = Watch::new(now);
+        let step = std::time::Duration::from_secs(SILENCE.as_secs() - 1);
+        for i in 0..12u32 {
+            assert_eq!(publish(&m, &checking(u64::from(i) << 26)), Ok(()));
+            assert_eq!(w.verdict(&m, now + step * i), checking(u64::from(i) << 26));
+        }
+        assert_eq!(publish(&m, &Verdict::Off), Ok(()));
+        assert_eq!(w.verdict(&m, now + step * 40), Verdict::Off);
+    }
+
+    /// A word that cannot be read is no reason to wait: it never becomes
+    /// a verdict.
+    #[test]
+    fn a_word_that_cannot_be_read_is_unavailable() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_path_buf(),
+            exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let state = m.path(STATE);
+        std::fs::create_dir_all(state.parent().expect("parent")).expect("run");
+        std::fs::write(&state, "state=checking\ndone=a lot\n").expect("state");
+        let now = std::time::Instant::now();
+        assert_eq!(
+            Watch::new(now).verdict(&m, now),
+            Verdict::Unavailable {
+                detail: "its word in /run/simurvan/medium cannot be read (systemctl status simurvan-medium-check)".into()
+            }
+        );
+    }
+
+    /// Audit RX-IN-2: a check killed before its verdict (out of memory, a
+    /// signal) leaves "unavailable" through the service's last step, not
+    /// "checking" for good; a verdict it wrote stays.
+    #[test]
+    fn a_check_that_ended_before_its_verdict_leaves_unavailable() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = Machine {
+            root: t.path().to_path_buf(),
+            exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        assert_eq!(publish(&m, &checking(64 << 20)), Ok(()));
+        assert_eq!(stopped(&m, "signal"), Ok(()));
+        assert_eq!(
+            current(&m),
+            Verdict::Unavailable {
+                detail: "the check ended before its verdict (signal; journalctl -u simurvan-medium-check)".into()
+            }
+        );
+
+        let bad = Verdict::Bad {
+            file: MANIFEST.into(),
+            detail: "cannot be read (Input/output error)".into(),
+        };
+        assert_eq!(publish(&m, &bad), Ok(()));
+        assert_eq!(stopped(&m, "exit-code"), Ok(()));
+        assert_eq!(current(&m), bad);
     }
 
     #[test]

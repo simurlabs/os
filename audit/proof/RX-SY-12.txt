@@ -1,0 +1,24 @@
+Audit RX-SY-12 (Low): recovery did not hold signals. update::recover (run at boot by simurvan-update-recover.service, or by hand as `simurvan update --recover`) undoes a cut-off update and finishes a cut-off rollback (rollback::recover, which it calls) without crate::interrupt::hold, which update::run takes for its whole work (ADR 0120). A manual --recover stopped by Ctrl+C, or the unit stopped by a shutdown or its 30-minute TimeoutStartSec, ended snapper's undochange half way, and the programs it ran shared the terminal's process group, so Ctrl+C reached them too. The undo is idempotent and the next run retries, but the system stayed half undone until then.
+
+Root cause (the RX-SY-7 commit): no hold in recover.
+Fix: update::recover holds SIGINT, SIGTERM and SIGHUP from after its lock to its end (this covers rollback::recover, which runs inside it); its programs then get a process group of their own (System::output), as an update's do.
+Test: update::tests::recovery_undoes_with_the_signals_held (the undochange of a cut-off update runs while interrupt::held() is true). The other recover tests pass unchanged.
+
+=== BEFORE (recover without the hold, the new test): cargo test -p simurvan-system --lib recovery_undoes_with
+test update::tests::recovery_undoes_with_the_signals_held ... FAILED
+the undo ran with the signals not held
+test result: FAILED. 0 passed; 1 failed
+
+=== AFTER
+test update::tests::recovery_undoes_with_the_signals_held ... ok
+cargo test -p simurvan-system --lib recover: test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 337 filtered out; finished in 10.07s
+
+=== FOLLOW-UP: a real-signal test read a signal another test left (PR #245, CI job "Update, undo, rollback, power cut (aarch64 VM)", 2026-12-14)
+CI (head 1eda7ec):
+  update::tests::a_real_hangup_while_pacman_runs_does_not_end_the_update panicked at crates/simurvan-system/src/update.rs:3374:9:
+  Err(Failed { program: "simurvan update", code: None, stderr: "stopped by Ctrl+C (SIGINT) before pacman started; nothing was changed; ..." })
+Root cause: the held signal is noted process-wide and reset only when a stretch of holds begins (interrupt::hold). Since recover holds too, the recover tests keep a stretch alive beside the real-signal tests, so the note one sending test left (SIGINT) was read by the next one, which never sent it. Test isolation only; the product code is unchanged.
+Fix: the sending tests take interrupt::sending(), which takes the SENDING lock and forgets the last note; no other test raises a signal, so the note is then the test's own.
+Evidence (40 runs each, cargo test -p simurvan-system --lib -- --test-threads=8 real_ recover a_ctrl_c):
+  BEFORE (1eda7ec): failed 9/40, each with the panic above
+  AFTER: failed 0/40 (27 passed per run); whole simurvan-system lib: 364 passed

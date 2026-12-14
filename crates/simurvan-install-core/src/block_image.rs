@@ -34,6 +34,7 @@
 
 use sha2::{Digest, Sha256};
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 /// The block image's name in [`crate::image::DIR`] on the medium.
@@ -323,15 +324,18 @@ fn fill(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 /// Copies the image to `device` as [`chunks`] says: a reader thread reads
 /// the next chunk while this one writes the last, two buffers between
 /// them; one `fsync` of the device at the end, none before (ADR 0086 S2).
-/// The device is opened for writing only, never created or truncated.
+/// The device is opened for writing only, never created or truncated, and
+/// exclusively (`O_EXCL`, audit RX-IN-6): a block device that is mounted or
+/// held by another exclusive opener (a mapper, another installer's write)
+/// is refused as busy before a byte is written.
 /// `progress(done, total)` after each write.
 ///
 /// The image is read once (ADR 0097, audit IC-3): each chunk is hashed as
 /// it is handed to the device, and after the sync the SHA-256 of exactly
 /// the bytes written must be the medium's manifest's (ADR 0025). A second
 /// read could differ from the first (a marginal stick, a USB reset, a
-/// medium swapped when the ISO is not in RAM); the bytes on the disk are
-/// the ones checked. When anything fails once writing began, what was
+/// medium swapped when the ISO is not in RAM); the bytes handed to the
+/// device are the ones checked, never read back from it. When anything fails once writing began, what was
 /// written is zeroed again (best effort): nothing unverified is kept, and
 /// the install falls back to the file copy (ADR 0088 decision 4).
 ///
@@ -344,6 +348,7 @@ pub fn write(plan: &Plan, device: &Path, progress: &mut dyn FnMut(u64, u64)) -> 
         std::fs::File::open(&plan.image).map_err(|e| format!("{}: {e}", plan.image.display()))?;
     let mut dst = std::fs::OpenOptions::new()
         .write(true)
+        .custom_flags(rustix::fs::OFlags::EXCL.bits().cast_signed())
         .open(device)
         .map_err(|e| format!("{}: {e}", device.display()))?;
     let mut written = 0u64;

@@ -178,7 +178,20 @@ pub(crate) fn ignored(sig: i32) -> bool {
 /// Taken by each test that sends a real signal, so two never overlap and
 /// each reads its own in [`noted`].
 #[cfg(test)]
-pub(crate) static SENDING: Mutex<()> = Mutex::new(());
+static SENDING: Mutex<()> = Mutex::new(());
+
+/// [`SENDING`], with what the test before it sent forgotten. A stretch of
+/// holds outlives a sending test while another test holds (an update or a
+/// recovery run beside it), and [`hold`] then keeps the old note: the next
+/// sending test would read a signal it never sent.
+#[cfg(test)]
+pub(crate) fn sending() -> std::sync::MutexGuard<'static, ()> {
+    let one = SENDING.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(h) = handlers() {
+        h.noted.store(0, Ordering::SeqCst);
+    }
+    one
+}
 
 /// The first held signal this process does not ignore, for a test to send.
 #[cfg(test)]
@@ -203,7 +216,7 @@ mod tests {
     /// the process.
     #[test]
     fn a_ctrl_c_during_a_hold_is_noted_and_does_not_end_the_process() {
-        let _one = SENDING.lock().unwrap_or_else(PoisonError::into_inner);
+        let _one = sending();
         let h = hold();
         assert!(held());
         // Each held signal this process was not started ignoring.

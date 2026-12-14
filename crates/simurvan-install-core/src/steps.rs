@@ -369,12 +369,18 @@ fn installed_build(root: &Path, file: &str) -> bool {
 /// Its `.sig`, when there is one, is left out: most of these files are
 /// built by the ISO job, which holds no signing key, and all of them are
 /// trusted through the medium's signed manifest, as this installer is
-/// (ADR 0152, audit IC-18).
-fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, Error> {
+/// (ADR 0152, audit IC-18). One that is missing, or two builds that cannot
+/// be compared, stop `step`: the step that needs it (audit RX-IN-5).
+fn iso_pkg<E: Exec>(
+    m: &Machine<E>,
+    env: &Env,
+    step: &'static str,
+    prefix: &str,
+) -> Result<PathBuf, Error> {
     let dir = m.path(&env.share.join("pkgs").to_string_lossy());
     let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map_err(|e| Error::Step {
-            step: STEPS[9],
+            step,
             message: format!("{}: {e}", dir.display()),
         })?
         .filter_map(Result::ok)
@@ -398,8 +404,8 @@ fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, 
     // (`0.9` after `0.10`). One that cannot be compared stops the step.
     let version = |p: &Path| {
         let n = p.file_name()?.to_str()?.strip_prefix(prefix)?;
-        let (stem, _) = n.split_once(".pkg.tar.")?;
-        Some(stem.rsplit_once('-')?.0.to_owned())
+        let (versioned, _) = n.split_once(".pkg.tar.")?;
+        Some(versioned.rsplit_once('-')?.0.to_owned())
     };
     let mut newest: Option<PathBuf> = None;
     for p in found {
@@ -416,7 +422,7 @@ fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, 
             Some(_) => {}
             None => {
                 return Err(Error::Step {
-                    step: STEPS[9],
+                    step,
                     message: format!(
                         "this ISO carries two builds of {prefix}…, {} and {}, and their versions cannot be compared",
                         best.display(),
@@ -427,7 +433,7 @@ fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, 
         }
     }
     newest.ok_or_else(|| Error::Step {
-        step: STEPS[9],
+        step,
         message: format!("the {prefix}… package is missing from this ISO"),
     })
 }
@@ -597,7 +603,7 @@ fn nonfree_setup<E: Exec>(
     .map_err(|e| format!("{}: {e}", conf.display()))?;
     let conf = conf.to_string_lossy().into_owned();
     // The key the repository and its packages are signed with.
-    let keyring = iso_pkg(m, env, "simurvan-keyring-").map_err(|e| why(&e))?;
+    let keyring = iso_pkg(m, env, STEPS[5], "simurvan-keyring-").map_err(|e| why(&e))?;
     m.exec
         .output(
             "pacman",
@@ -1657,16 +1663,15 @@ pub const IWD_DIR: &str = "/var/lib/iwd";
 /// contents). WPA-PSK (`.psk`, a passphrase or the 64-hex key) and open
 /// (`.open`) networks; a name iwd wrote as `=hex` is decoded, and one that
 /// is not UTF-8 or would not make a file name is left out, as are
-/// enterprise (`.8021x`) networks.
+/// enterprise (`.8021x`) networks. A network iwd knows twice is one
+/// profile, the secured one when there is one.
 pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
     files.sort();
-    files
-        .iter()
-        .filter_map(|p| {
+    let found = files.iter().filter_map(|p| {
             let ext = p.extension()?.to_str()?;
             let stem = p.file_stem()?.to_str()?;
             let ssid = match stem.strip_prefix('=') {
@@ -1692,6 +1697,7 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
                 })
             };
             let hidden = get("Hidden").as_deref().map(str::trim) == Some("true");
+            let psk = ext == "psk";
             let security = match ext {
                 "psk" => {
                     // The passphrase in iwd's escaping (audit IM-06),
@@ -1728,8 +1734,23 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
                     keyfile_ssid(&ssid),
                     if hidden { "hidden=true\n" } else { "" }
                 ),
+                psk,
             ))
-        })
+        });
+    // One profile per network (audit RX-IN-11): iwd can know a name twice
+    // (`Home.open` and `Home.psk`, or `=hex` and plain), and both would be
+    // the same keyfile, the one written last winning. The secured one is
+    // kept.
+    let mut out: Vec<(String, String, bool)> = Vec::new();
+    for (name, text, psk) in found {
+        match out.iter_mut().find(|(n, _, _)| *n == name) {
+            Some(kept) if psk && !kept.2 => *kept = (name, text, psk),
+            Some(_) => {}
+            None => out.push((name, text, psk)),
+        }
+    }
+    out.into_iter()
+        .map(|(name, text, _)| (name, text))
         .collect()
 }
 
@@ -1761,7 +1782,9 @@ fn keyfile_ssid(ssid: &str) -> String {
 /// Let go of what an earlier, interrupted run of the installer left in its
 /// own mount point: the gpg-agent pacstrap started for the new keyring, and
 /// the mounts under [`Env::mnt`] (lazily when a process still holds one).
-/// Run before the disks are read, so the disk of that run is offered again.
+/// Run before the disks are read, so the disk of that run is offered again,
+/// and only while holding the installer lock ([`crate::instance::claim`]):
+/// run beside a working installer, it would end that install.
 /// Touches nothing outside the installer's mount point.
 pub fn release_previous<E: Exec>(m: &Machine<E>, env: &Env) {
     let mnt = env.mnt.as_str();
@@ -2063,7 +2086,7 @@ fn install_steps<E: Exec>(
     begin(0, progress);
     // A recovery key shown at the end belongs to this install only.
     let _ = std::fs::remove_file(m.path(RECOVERY_KEY));
-    let snap = iso_pkg(m, env, "simurvan-snapshot-")?;
+    let snap = iso_pkg(m, env, STEPS[0], "simurvan-snapshot-")?;
     let list = run(
         m,
         STEPS[0],
@@ -2848,7 +2871,7 @@ fn install_steps<E: Exec>(
         "greetd-",
         "simurvan-",
     ] {
-        let f = iso_pkg(m, env, p)?;
+        let f = iso_pkg(m, env, STEPS[9], p)?;
         let name = f
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -3139,20 +3162,7 @@ fn install_steps<E: Exec>(
             o.comment
         )));
     }
-    let part = match &plan.target {
-        Target::Disk => "1".to_owned(),
-        Target::Free { esp, .. } => esp.to_string(),
-    };
     install_limine(&target, others, &cmdline).map_err(step_err(STEPS[10]))?;
-    boot_entry(
-        m,
-        disk,
-        &part,
-        own.as_deref().map_err(String::as_str),
-        &partitions_before,
-        &plan.target,
-        progress,
-    );
     // The first copy of the kernel files in @; the pacman hook keeps it current.
     chroot(m, env, STEPS[10], &["simurvan", "boot", "backup"])?;
     // What the hardware part did, for the person (the journal) and for the
@@ -3209,6 +3219,22 @@ fn install_steps<E: Exec>(
         ],
     )?;
     run(m, STEPS[11], "sync", &[])?;
+    // The firmware starts Simurvan first only once it is checked, marked
+    // and kept (ADR 0031, audit RX-IN-3): a check that fails, or a cut
+    // before here, leaves the machine starting what it started before.
+    let part = match &plan.target {
+        Target::Disk => "1".to_owned(),
+        Target::Free { esp, .. } => esp.to_string(),
+    };
+    boot_entry(
+        m,
+        disk,
+        &part,
+        own.as_deref().map_err(String::as_str),
+        &partitions_before,
+        &plan.target,
+        progress,
+    );
     finish_names(m, disk, &plan.target, &esp, &root_part, progress)?;
     progress(Event::Done(11));
     Ok(())
@@ -3311,7 +3337,8 @@ fn hardware_clock<E: Exec>(
 /// one after it a finished install that is kept. sgdisk writes both GPT
 /// headers in one go; udev reads the two partitions again (`esp_dev`,
 /// `root_dev`) so `lsblk` and `/dev/disk/by-partlabel` show the finished
-/// names at once.
+/// names at once. Once the names are written the install is finished: what
+/// udev has not read yet is a note, never an error (audit RX-IN-4).
 fn finish_names<E: Exec>(
     m: &Machine<E>,
     disk: &str,
@@ -3336,46 +3363,63 @@ fn finish_names<E: Exec>(
             disk,
         ],
     )?;
-    run(
+    // The names are on the disk: the install is finished, and nothing
+    // after this stops it (audit RX-IN-4). What udev has not read yet is
+    // said; it reads the table again at the next boot.
+    let pair = [esp_dev, root_dev];
+    let unread = |why: String| {
+        Event::Note(format!(
+            "The partitions have their finished names on the disk, but udev has not read them yet ({why}); lsblk may show the old names until the next start"
+        ))
+    };
+    if let Err(e) = run(
         m,
         STEPS[11],
         "udevadm",
         &["trigger", "--action=change", esp_dev, root_dev],
-    )?;
-    let fell_back = settle(
+    ) {
+        progress(unread(format!("udevadm trigger: {}", why(&e))));
+        return Ok(());
+    }
+    match settle(
         m,
         STEPS[11],
-        &|| Ok(vec![esp_dev.to_owned(), root_dev.to_owned()]),
+        &|| Ok(pair.map(str::to_owned).to_vec()),
         progress,
-    )?;
-    if fell_back {
+    ) {
+        Ok(false) => {}
         // `udevadm wait` sees a device initialized long ago: the names
         // themselves say whether udev read the change.
-        let out = run(
-            m,
-            STEPS[11],
-            "lsblk",
-            &["-n", "-P", "-o", "PATH,PARTLABEL", esp_dev, root_dev],
-        )?;
-        let label = |dev: &str| {
-            out.lines()
-                .map(lsblk_pairs)
-                .find(|r| r.iter().any(|(k, v)| k == "PATH" && v == dev))
-                .and_then(|r| r.into_iter().find(|(k, _)| k == "PARTLABEL"))
-                .map(|(_, v)| v)
-                .unwrap_or_default()
-        };
-        for (dev, name) in [(esp_dev, ESP_NAME), (root_dev, ROOT_NAME)] {
-            let got = label(dev);
-            if got != name {
-                return Err(Error::Step {
-                    step: STEPS[11],
-                    message: format!(
-                        "udev has not read {dev}'s finished name: lsblk shows `{got}`, not `{name}`"
-                    ),
-                });
+        Ok(true) => {
+            let shown = run(
+                m,
+                STEPS[11],
+                "lsblk",
+                &["-n", "-P", "-o", "PATH,PARTLABEL", esp_dev, root_dev],
+            )
+            .map_err(|e| why(&e))
+            .and_then(|out| {
+                let label = |dev: &str| {
+                    out.lines()
+                        .map(lsblk_pairs)
+                        .find(|r| r.iter().any(|(k, v)| k == "PATH" && v == dev))
+                        .and_then(|r| r.into_iter().find(|(k, _)| k == "PARTLABEL"))
+                        .map(|(_, v)| v)
+                        .unwrap_or_default()
+                };
+                [(esp_dev, ESP_NAME), (root_dev, ROOT_NAME)]
+                    .into_iter()
+                    .map(|(dev, name)| (dev, name, label(dev)))
+                    .find(|(_, name, got)| got != name)
+                    .map_or(Ok(()), |(dev, name, got)| {
+                        Err(format!("lsblk shows `{got}` for {dev}, not `{name}`"))
+                    })
+            });
+            if let Err(e) = shown {
+                progress(unread(e));
             }
         }
+        Err(e) => progress(unread(why(&e))),
     }
     Ok(())
 }
@@ -3645,10 +3689,10 @@ fn luks_tuning<E: Exec>(m: &Machine<E>, disk: &str) -> Vec<&'static str> {
     out
 }
 
-/// The firmware's entry for this install (ADR 0031). A refusal is a note,
-/// never a stop (ADR 0058): the install is whole by then and steps 10 and
-/// 11 still have to finish it (the first kernel copy, the hardware record,
-/// the checks, the installed mark, the factory snapshot). On a disk of its own
+/// The firmware's entry for this install (ADR 0031), made once the install
+/// is checked, marked and its factory snapshot synced (audit RX-IN-3). A
+/// refusal is a note, never a stop (ADR 0058): the install is whole by then
+/// and only its finished names are left to write. On a disk of its own
 /// the firmware starts the disk's standard path, which is Simurvan's.
 /// Beside another system the firmware may pick the other system's EFI
 /// partition, so the note says how to add the entry in its setup.
@@ -4500,6 +4544,27 @@ mod install_tests {
         assert_eq!(wifi_profiles(&d.join("none")), Vec::new());
     }
 
+    /// Audit RX-IN-11: a network iwd knows twice (open and with a
+    /// passphrase, or by its `=hex` name and its plain one) is one keyfile,
+    /// the one with the passphrase, whatever order the names sort in.
+    #[test]
+    fn a_network_known_twice_is_one_profile_with_its_passphrase() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let d = t.path();
+        let w = |f: &str, v: &str| assert!(std::fs::write(d.join(f), v).is_ok());
+        w("Home.open", "");
+        w("Home.psk", "[Security]\nPassphrase=correct horse\n");
+        // "Cafe" as iwd's =hex name (sorts first) with a passphrase, and
+        // its plain name open.
+        w("=43616665.psk", "[Security]\nPassphrase=latte art\n");
+        w("Cafe.open", "");
+        let p = wifi_profiles(d);
+        let names: Vec<&str> = p.iter().map(|(f, _)| f.as_str()).collect();
+        assert_eq!(names, ["Cafe.nmconnection", "Home.nmconnection"], "{p:?}");
+        assert!(p[0].1.contains("psk=latte art\n"), "{}", p[0].1);
+        assert!(p[1].1.contains("psk=correct horse\n"), "{}", p[1].1);
+    }
+
     /// Audit IM-06: the passphrase iwd keeps (in its escaping, trailing
     /// blanks kept) reaches `NetworkManager`'s keyfile as the same
     /// passphrase, in the keyfile's escaping.
@@ -4731,7 +4796,7 @@ mod install_tests {
             exec: Script::default().ok("vercmp 0.9.0-1 0.10.0-1", "-1\n"),
             arch: simurvan_system::Arch::X86_64,
         };
-        let p = iso_pkg(&m, &Env::default(), "simurvan-");
+        let p = iso_pkg(&m, &Env::default(), STEPS[9], "simurvan-");
         assert_eq!(
             p.as_ref()
                 .ok()
@@ -4746,10 +4811,46 @@ mod install_tests {
             exec: Script::default().fail("vercmp", "vercmp: not found"),
             arch: simurvan_system::Arch::X86_64,
         };
-        assert!(iso_pkg(&m, &Env::default(), "simurvan-").is_err_and(|e| {
-            let e = e.to_string();
-            e.contains("simurvan-0.9.0-1") && e.contains("simurvan-0.10.0-1")
-        }));
+        assert!(
+            iso_pkg(&m, &Env::default(), STEPS[9], "simurvan-").is_err_and(|e| {
+                let e = e.to_string();
+                e.contains("simurvan-0.9.0-1") && e.contains("simurvan-0.10.0-1")
+            })
+        );
+    }
+
+    /// Audit RX-IN-5: the snapshot package missing from the medium stops
+    /// step 0, which reads it, and the step it names is that one.
+    #[test]
+    fn a_package_missing_from_the_medium_stops_the_step_that_needs_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let pkgs = t.path().join("usr/local/share/simurvan/pkgs");
+        for e in std::fs::read_dir(&pkgs)
+            .expect("pkgs")
+            .filter_map(Result::ok)
+        {
+            if e.file_name()
+                .to_string_lossy()
+                .starts_with("simurvan-snapshot-")
+            {
+                std::fs::remove_file(e.path()).expect("remove");
+            }
+        }
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script(),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let mut events = Vec::new();
+        let r = install(&m, &Env::default(), &c, &mut |e| events.push(e));
+        assert!(
+            matches!(&r, Err(Error::Step { step, message }) if *step == STEPS[0]
+                && message == "the simurvan-snapshot-… package is missing from this ISO"),
+            "{r:?}"
+        );
+        assert!(!m.exec.seen().iter().any(|c| c.starts_with("wipefs")));
     }
 
     #[test]
@@ -6817,8 +6918,10 @@ mod install_tests {
                 .any(|c| c == "udevadm wait --timeout=60 /dev/vda1 /dev/vda2"),
             "{seen:?}"
         );
-        // Still the unfinished names: udev has not read the change.
-        let (_t, _m, r, _) = settle_install(
+        // Still the unfinished names: udev has not read the change. The
+        // names are on the disk and the install is finished: a note, not a
+        // stop that would offer to install again (audit RX-IN-4).
+        let (_t, _m, r, events) = settle_install(
             Script::default()
                 .ok("udevadm settle", "")
                 .fail("udevadm settle", QUEUE_STUCK)
@@ -6828,9 +6931,47 @@ mod install_tests {
                     "PATH=\"/dev/vda1\" PARTLABEL=\"Simurvan EFI (unfinished)\"\nPATH=\"/dev/vda2\" PARTLABEL=\"Simurvan\"\n",
                 ),
         );
+        assert!(r.is_ok(), "{r:?}");
         assert!(
-            matches!(&r, Err(Error::Step { message, .. }) if message.contains("udev has not read /dev/vda1's finished name")),
-            "{r:?}"
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("finished names on the disk")
+                    && n.contains("lsblk shows `Simurvan EFI (unfinished)` for /dev/vda1, not `Simurvan EFI`"))),
+            "{events:?}"
+        );
+        assert_eq!(events.last(), Some(&Event::Done(11)));
+    }
+
+    /// Audit RX-IN-4: udev cannot be asked to read the finished names (or
+    /// its queue never empties) after they are on the disk: the install is
+    /// finished and says so, with a note.
+    #[test]
+    fn udev_failing_after_the_finished_names_still_finishes_the_install() {
+        let (_t, _m, r, events) = settle_install(Script::default().fail(
+            "udevadm trigger --action=change /dev/vda1 /dev/vda2",
+            "Permission denied",
+        ));
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("finished names on the disk") && n.contains("Permission denied"))),
+            "{events:?}"
+        );
+        assert_eq!(events.last(), Some(&Event::Done(11)));
+
+        let (_t, _m, r, events) = settle_install(
+            Script::default()
+                .ok("udevadm settle", "")
+                .fail("udevadm settle", QUEUE_STUCK)
+                .fail(
+                    "udevadm wait",
+                    "Timed out for waiting devices being initialized.",
+                ),
+        );
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("finished names on the disk") && n.contains("did not become ready"))),
+            "{events:?}"
         );
     }
 
@@ -7505,6 +7646,37 @@ mod install_tests {
         assert!(
             seen.iter()
                 .any(|c| c.contains("useradd -m -G wheel -s /bin/bash -c Saman Shirdel saman"))
+        );
+    }
+
+    /// Audit RX-IN-3: step 11 fails (here the factory snapshot, after the
+    /// check and the mark): the firmware's boot list is not touched, so the
+    /// machine starts what it started before, not an install that stopped.
+    #[test]
+    fn a_failed_last_step_leaves_the_firmware_starting_what_it_started_before() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let (c, exec) = free_space_install(t.path()).expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::firmware::keeps(
+                t.path(),
+                exec.fail(
+                    "arch-chroot /mnt snapper --no-dbus -c root create --description",
+                    "Input/output error",
+                ),
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            ),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(
+            r.as_ref().is_err_and(|e| e.to_string().contains(STEPS[11])),
+            "{r:?}"
+        );
+        let seen = m.exec.seen();
+        assert!(
+            !seen.iter().any(|c| c.starts_with("efibootmgr")),
+            "{seen:?}"
         );
     }
 

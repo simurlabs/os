@@ -39,7 +39,7 @@ use simurvan_install_core::image::OnMedium;
 use simurvan_install_core::medium::{self, Verdict};
 use simurvan_install_core::plan::Plan;
 use simurvan_install_core::steps::{self, Env, Event};
-use simurvan_install_core::{disks, hardware, preflight};
+use simurvan_install_core::{disks, hardware, instance, preflight};
 use simurvan_system::Machine;
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -60,6 +60,13 @@ fn main() -> ExitCode {
         ["--plan", f] => unattended(f, false),
         ["--render", dir] => tui::render_all(std::path::Path::new(dir)),
         ["--medium-check"] => medium_check(),
+        // simurvan-medium-check.service's last step, however the check
+        // ended (audit RX-IN-2): one that ended before its verdict leaves
+        // "unavailable", never "checking".
+        ["--medium-stopped"] => medium::stopped(
+            &Machine::system(),
+            &std::env::var("SERVICE_RESULT").unwrap_or_else(|_| "stopped".to_owned()),
+        ),
         // Build time (iso/make-image.sh): exit 0 when NAME may be chosen as
         // a user name (the image's own users and groups must not be).
         ["--check-username", name] => simurvan_install_core::answers::check_username(name),
@@ -93,7 +100,7 @@ fn main() -> ExitCode {
             OnMedium::Image => Ok(()),
             OnMedium::NoImage => return ExitCode::from(1),
             OnMedium::NotFound(why) => {
-                eprintln!("the install medium was not found again: {why}");
+                warn(&format!("the install medium was not found again: {why}"));
                 return ExitCode::from(2);
             }
         },
@@ -114,7 +121,7 @@ fn main() -> ExitCode {
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
+            warn(&format!("error: {e}"));
             ExitCode::FAILURE
         }
     }
@@ -141,8 +148,15 @@ pub(crate) fn say(text: &str) {
     if let Err(e) = write_stdout(text)
         && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
     {
-        eprintln!("warning: could not write the output: {e}");
+        warn(&format!("warning: could not write the output: {e}"));
     }
+}
+
+/// A line on stderr for the person. One that cannot be written (stderr
+/// closed, its reader gone) is dropped, never a panic as `eprintln!` makes
+/// it: the exit status still says how the work ended (audit RX-IN-12).
+pub(crate) fn warn(text: &str) {
+    let _ = writeln!(std::io::stderr().lock(), "{text}");
 }
 
 /// `text` on stdout, flushed; a reader that went away (EPIPE: Rust ignores
@@ -284,9 +298,11 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     // a user name its packages took stops here, not after the erase.
     a.check_live(Path::new("/"))
         .map_err(|e| format!("{file}: {e}"))?;
-    if install {
-        steps::release_previous(&m, &env);
-    }
+    // Held until the process ends (audit RX-IN-1): a second installer is
+    // refused before it touches this one's install. A plan only reads.
+    let _installer = install
+        .then(|| instance::claim(&m, &env, &instance::this_process()))
+        .transpose()?;
     let boot = disks::boot_disk(&m);
     let found = disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())?;
     let erase = a.erase.clone();
@@ -358,8 +374,9 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
 /// (encrypted installs only; `None` without one). The key itself only when
 /// stdout is a terminal (`on_terminal`), where a person reads it; else
 /// (a serial console's capture, a CI or ssh log, a pipe) the line names
-/// the file, root's alone (0600, in a 0700 folder on the live system's
-/// RAM), so the secret is never in a log (audit RC-22, ADR 0143).
+/// the file, root's alone (made new with mode 0600, never through a link,
+/// in `/run/simurvan` on the live system's RAM; `secret::write_secret`), so
+/// the secret is never in a log (audit RC-22, ADR 0143, audit RX-IN-8).
 fn recovery_key_line(key_file: &Path, on_terminal: bool) -> Option<String> {
     let key = std::fs::read_to_string(key_file).ok()?;
     Some(if on_terminal {
@@ -524,10 +541,12 @@ fn medium_verify(dir: &str, keyring: &str) -> Result<(), String> {
 /// An unattended install waits for the medium's verdict and begins only on
 /// a good one (ADR 0025).
 fn wait_for_medium(m: &Machine<simurvan_system::System>) -> Result<(), String> {
-    let since = std::time::Instant::now();
+    // Ends: a check that does not start, or stops, is unavailable (audit
+    // RX-IN-2).
+    let mut watch = medium::Watch::new(std::time::Instant::now());
     let mut shown = None;
     loop {
-        let v = medium::observed(m, since);
+        let v = watch.verdict(m, std::time::Instant::now());
         if v.is_final() {
             say!("==> {}", v.summary());
             return if v.allows_install() {

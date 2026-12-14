@@ -1649,8 +1649,10 @@ pub fn place_wallpaper<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
 /// # Errors
 ///
 /// Fails, leaving the config as it was, when it cannot be read or the new
-/// one does not check out.
+/// one does not check out. Refused while a finished rollback waits for the
+/// restart: the menu would be the old root's (ADR 0100, audit RX-SY-11).
 pub fn refresh_config<E: Exec>(m: &Machine<E>, scratch: &str) -> Result<Refresh, Error> {
+    crate::rollback::refuse_if_reboot_pending(m)?;
     let now = read_config(m)?;
     let look = place_wallpaper(m)?;
     let own = m
@@ -2699,10 +2701,16 @@ pub enum Check {
 /// reaching this point proves the kernel starts, not that the system it
 /// starts works (audit SYS-03).
 ///
+/// It holds the update lock, waiting for it when an update a quick login
+/// started holds it (audit RX-SY-6): an update that armed the boot entries
+/// meanwhile is seen ([`armed_this_boot`]), never undone by this check's
+/// changes to them.
+///
 /// # Errors
 ///
 /// Fails when a variable or marker cannot be changed.
 pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
+    let _lock = crate::update::wait_lock(m)?;
     // Every boot, before the EFI partition's room is counted on again.
     crate::sweep_stale_temps(m);
     judge_trial(m, || crate::update::trial_problems(m))
@@ -3037,13 +3045,22 @@ fn write_known_good<E: Exec>(m: &Machine<E>, slot: &str) -> Result<(), Error> {
 /// the new binary (written beside, synced, renamed, checked). The removable
 /// copy keeps the previous one, which the firmware still finds when the new
 /// one cannot be loaded, until a boot through the new one (see
-/// [`promote_binary`]). Returns whether anything changed.
+/// [`promote_binary`]). Returns whether anything changed. `simurvan boot
+/// limine-update` runs it.
 ///
 /// # Errors
 ///
 /// Fails when the package's binary is missing or a write does not verify;
-/// the removable copy is untouched either way.
+/// the removable copy is untouched either way. Refused while a finished
+/// rollback waits for the restart: the binary would be the old root's
+/// (ADR 0100, audit RX-SY-11).
 pub fn update_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
+    crate::rollback::refuse_if_reboot_pending(m)?;
+    write_binary(m)
+}
+
+/// [`update_binary`]'s work, also what [`restore_binary`] puts back.
+fn write_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     if !configured(m) {
         return Ok(false);
     }
@@ -3099,7 +3116,7 @@ pub fn restore_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     if !configured(m) {
         return Ok(false);
     }
-    let mut changed = update_binary(m)?;
+    let mut changed = write_binary(m)?;
     let esp = m.path(ESP);
     let pending = esp.join(LIMINE_PENDING);
     let removable = esp.join(limine_removable(m.arch));
@@ -5510,6 +5527,63 @@ mod tests {
         )));
         assert!(f.contains(&(ENTRY_TRIAL.to_owned(), "vmlinuz-linux".to_owned())));
         assert_eq!(current_files(&standard(&files(), "q")).ok(), Some(files()));
+    }
+
+    /// Audit RX-SY-6: the boot's check waits for an update that holds the
+    /// lock (one a quick login started) before it touches the boot entries,
+    /// then makes its verdict.
+    #[test]
+    fn the_boot_check_waits_for_a_running_update() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let root = t.path().to_owned();
+        let held = crate::update::lock(&m(&root, Script::default())).expect("the lock is free");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let checker = std::thread::spawn(move || {
+            let checked = boot_check(&m(&root, Script::default()));
+            let _ = tx.send(matches!(checked, Ok(Check::Nothing)));
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "the boot check ran beside the update"
+        );
+        drop(held);
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(true)
+        );
+        assert!(checker.join().is_ok());
+    }
+
+    /// Audit RX-SY-11, ADR 0100: after a rollback, until the restart,
+    /// neither Limine's binary nor its menu is written from the root that
+    /// is going away.
+    #[test]
+    fn nothing_writes_the_efi_partition_while_a_rollback_waits_for_the_restart() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = limine_machine(t.path(), Script::default());
+        let w = |p: &str, b: &str| {
+            let p = t.path().join(p);
+            assert!(std::fs::create_dir_all(p.parent().unwrap_or(t.path())).is_ok());
+            assert!(std::fs::write(p, b).is_ok());
+        };
+        w("usr/share/limine/BOOTX64.EFI", "limine-12.11.3");
+        w("boot/EFI/simurvan/BOOTX64.EFI", "limine-12.11.1");
+        w(
+            crate::rollback::REBOOT_PENDING.trim_start_matches('/'),
+            "simurvan: the rollback to snapshot 4 is done; restart it now\n",
+        );
+        let config = read_config(&mm).ok();
+        let busy = |r: Result<(), Error>| matches!(r, Err(Error::Busy(why)) if why.contains("restart it now"));
+        assert!(busy(update_binary(&mm).map(drop)));
+        assert!(busy(refresh_config(&mm, "/run/s").map(drop)));
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("boot").join(limine_primary(Arch::X86_64)))
+                .unwrap_or_default(),
+            "limine-12.11.1"
+        );
+        assert_eq!(read_config(&mm).ok(), config);
+        assert!(mm.exec.seen().is_empty(), "{:?}", mm.exec.seen());
     }
 
     #[test]
