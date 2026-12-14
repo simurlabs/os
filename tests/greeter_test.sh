@@ -772,6 +772,10 @@ check "login path: and runs systemd's own program" bash -c 'grep -qx "ExecStart=
 A0170="$ROOT/docs/adr/0170-the-login-path-waits-for-no-network-and-what-that-costs.md"
 check "login path: the unit names the ADR that says what it costs" grep -qx '# What this costs at shutdown, and why it is taken: ADR 0170.' "$US"
 check "login path: ADR 0170 names the shutdown cost, and the index lists it" bash -c 'grep -q "^## Accepted residual risk" "$1" && grep -q "ssh" "$1" && grep -qF "$(basename "$1")" "$2"' _ "$A0170" "$ROOT/docs/adr/README.md"
+# The greeter is trusted with the next login (audit RX-UI-9).
+A0171="$ROOT/docs/adr/0171-greetd-trusts-its-greeter-with-the-next-login.md"
+check "greeter: the launch names the ADR that says the greeter is trusted" bash -c 'grep -B6 "Greetd.launch" "$1" | grep -qF "trusted" && grep -B6 "Greetd.launch" "$1" | grep -qF "(ADR 0171)"' _ "$ROOT/shell/greeter/Greeter.qml"
+check "greeter: ADR 0171 says what a taken greeter can do, and the index lists it" bash -c 'grep -q "passwords typed" "$1" && grep -q "LD_PRELOAD" "$1" && grep -qF "$(basename "$1")" "$2"' _ "$A0171" "$ROOT/docs/adr/README.md"
 LD="$ROOT/system/usr/lib/systemd/system/ldconfig.service.d/simurvan.conf"
 check "boot: no second ldconfig after an update, an empty cache still rebuilt" bash -c 'grep -qx "ConditionNeedsUpdate=" "$1" && grep -qx "ConditionFileNotEmpty=|!/etc/ld.so.cache" "$1"' _ "$LD"
 check "boot: the first boot's disable reloads no unit" grep -qx 'systemctl disable --no-reload simurvan-firstboot.service' "$ROOT/system/usr/share/simurvan/bin/firstboot"

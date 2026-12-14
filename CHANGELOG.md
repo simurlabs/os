@@ -7,6 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Fixed (recheck: the login path's shutdown cost and the greeter's trust; ADR 0170, 0171)
 - `systemd-user-sessions.service` ships without `network.target` so the login screen waits for no network, but no ADR said what that costs: at reboot an `ssh` session or a network home can lose the network before the session ends. ADR 0170 says it, the unit names it, and `tests/greeter_test.sh` checks both (audit RX-UI-15).
+- ADR 0055 and ADR 0133 read as if a taken greeter could do little more than draw wrong, but greetd hands the greeter every password typed and lets it choose the next session's command and environment. ADR 0171 says the greeter is trusted with the next login, the launch in `Greeter.qml` names it, and `tests/greeter_test.sh` checks both (audit RX-UI-9).
 
 ### Fixed (recheck: the command line's files and helpers)
 - When `simurvan` could not even start writing a file it keeps a backup of (`config init --force`, `theme set`), such as with no room left for its temp file, it failed but left a fresh `.bak` beside the untouched file, and the next run's backup took a new name. The temp file is now made first; a write that cannot start leaves no backup. Test: `a_write_that_cannot_start_leaves_no_backup` (audit RX-CL-14).

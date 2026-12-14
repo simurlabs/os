@@ -1,0 +1,12 @@
+RX-UI-9: greetd lets the greeter read the password and choose the session command and environment; ADR 0055 and 0133 did not say so.
+Fix: ADR 0171 (new, proposed; adds to 0055 and 0133, neither edited), index row, comment at Greetd.launch in shell/greeter/Greeter.qml.
+Regression test: tests/greeter_test.sh, checks 'greeter: the launch names the ADR that says the greeter is trusted' and 'greeter: ADR 0171 says what a taken greeter can do, and the index lists it'.
+
+Before (main 512ec2a files, new test):
+FAIL greeter: the launch names the ADR that says the greeter is trusted
+FAIL greeter: ADR 0171 says what a taken greeter can do, and the index lists it
+
+After (this commit):
+261 passed, 0 failed
+
+Documentation and a comment only; the greeter's behaviour is unchanged.
