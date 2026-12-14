@@ -445,8 +445,13 @@ check "and says where the Simurgh left the screen" grep -q '^the Simurgh left th
 
 printf 'seconds\tkind\tblack\tmean\tpng\n0.0\tblack\t1\t0,0,0\t-\n4.0\tsplash\t0\t0,0,0\t-\n5.0\tsplash\t0\t0,0,0\t-\n5.1\tdark\t0\t0,0,0\t-\n' >"$work/sparse-boot.tsv"
 python3 "$ROOT/tests/e2e/check_handoff.py" --boot "$work/sparse-boot.tsv" >"$work/verdict"
-check "a boot watched a second apart cannot tell" test $? -eq 1
+check "a boot watched a second apart cannot tell (3, never a pass or a fail; ADR 0151)" test $? -eq 3
 check "and says so" grep -q '^not watched closely enough to tell (a gap of 1.00 s' "$work/verdict"
+# A black frame and a wide gap in one watch: what was seen fails, the gap
+# does not make it a "cannot tell" that would be watched again.
+printf 'seconds\tkind\tblack\tmean\tpng\n0.0\tblack\t1\t0,0,0\t-\n4.0\tsplash\t0\t0,0,0\t-\n4.1\tblack\t1\t0,0,0\t-\n5.1\tsplash\t0\t0,0,0\t-\n5.2\tdark\t0\t0,0,0\t-\n' >"$work/black-sparse-boot.tsv"
+python3 "$ROOT/tests/e2e/check_handoff.py" --boot "$work/black-sparse-boot.tsv" >"$work/verdict"
+check "a black frame in a sparse watch still fails (1, not 3)" test $? -eq 1
 python3 "$ROOT/tests/e2e/check_handoff.py" --boot "$work/nonexistent.tsv" 2>/dev/null
 check "a boot TSV that cannot be read is 2, never a pass" test $? -eq 2
 

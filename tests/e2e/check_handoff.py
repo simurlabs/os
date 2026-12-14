@@ -78,7 +78,10 @@ installer's first (the first after the last boot screen that is not night
 or black) is the boot screen but for night in the last HANDOVER seconds (1.5) before the
 installer, no screen after it is black, no two screens from it to the
 installer are more than MAX_GAP apart, and the last screen is the
-installer's; 1 with what was found; 2 when the file cannot be read.
+installer's; 1 with what was found; 2 when the file cannot be read; 3 when
+the watch had a wider gap than MAX_GAP and nothing seen failed: it cannot
+tell (QEMU's screendump stalled on a busy host), and the boot is watched
+again (bootframes-x86_64.sh, ADR 0151).
 Standard library only.
 
 check_handoff.py --login TSV judges ADR 0074's login, the span from the
@@ -574,7 +577,8 @@ def judge_held(rows, marks):
 
 def judge_boot(rows, first_light_max=10.0, handover_max=1.5, pngs=None):
     """ADR 0070: (ok, what was found) for rows [(seconds, kind)] of a boot
-    watched from power-on. pngs, when given, names the PNG kept of each
+    watched from power-on. ok is None when nothing seen failed but two
+    screens were more than MAX_GAP apart: it cannot tell (ADR 0151). pngs, when given, names the PNG kept of each
     row ("-" for none), for the message."""
     if not rows:
         return False, "no screen was taken"
@@ -607,7 +611,9 @@ def judge_boot(rows, first_light_max=10.0, handover_max=1.5, pngs=None):
         return False, f"the installer was not reached (the last screen is {kinds[-1]}): {shown}"
     widest = _widest([t for t, _ in rows[first : installer + 1]])
     if widest > MAX_GAP:
-        return False, f"not watched closely enough to tell (a gap of {widest:.2f} s, at most {MAX_GAP} s); {shown}"
+        # Not a failure and not a pass (ADR 0151): None, falsy for callers
+        # that only ask whether it passed.
+        return None, f"not watched closely enough to tell (a gap of {widest:.2f} s, at most {MAX_GAP} s); {shown}"
     gaps = [i for i in range(first, installer) if kinds[i] != "splash"]
     early = [i for i in gaps if rows[installer][0] - rows[i][0] > handover_max]
     if early:
@@ -738,6 +744,8 @@ def main():
             return 2
         ok, what = judge_boot(rows, *limits, pngs=pngs)
         print(what)
+        if ok is None:
+            return 3
         return 0 if ok else 1
     if len(sys.argv) == 3 and sys.argv[1] == "--held":
         try:

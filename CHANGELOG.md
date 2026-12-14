@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a flaky test: the boot from power-on, frame by frame; ADR 0151)
+- ISO E2E's frame-by-frame boot failed about one main run in ten with "not watched closely enough to tell": QEMU's screendump stalled past 0.75 s on a busy runner (runs 48989966954, 49123282666), while the boot itself was correct. That verdict now means "cannot tell" (`check_handoff.py --boot` exit 3) and the size is booted and watched again, at most three watches, each kept in the artifact. A black frame or any other real failure still fails on the first watch; the 0.75 s limit is unchanged.
+- Tests: `tests/qmp_shots_test.sh` (a sparse watch exits 3; a black frame in a sparse watch still exits 1).
 ### Fixed (a screen stays beside one whose scale changed; audit RC-21 follow-up; ADR 0150)
 - `simurvan monitors apply` kept every screen's position while it changed a neighbour's scale. A monitor right of a 2560 px panel at 1.25 (2048 logical px) stayed at x = 2048 when the panel went to 1.6 (1600 px): a 448 px gap the pointer could not cross. Screens that touched an edge now move to keep touching it, along rows and columns; the user's own screens and screens set apart never move. `--dry-run` prints each screen's new place.
 - Tests: `machine::tests::a_neighbour_stays_beside_a_screen_whose_scale_changed`, `a_row_of_three_and_a_column_follow_along` (both fail without the fix), `tests/hypr_lua_check.py`.

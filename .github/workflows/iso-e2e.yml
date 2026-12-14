@@ -573,10 +573,13 @@ jobs:
       # by frame (ten a second) at three screen sizes, one HiDPI: the
       # Simurgh shows within 10 s, then only the Simurgh until the
       # installer's first frame (no black, no flat night but the handover's
-      # own), and the installer is reached.
+      # own), and the installer is reached. A watch that cannot tell (a
+      # screendump stall wider than 0.75 s) is booted again, at most three
+      # watches a size (ADR 0151): about 2 min a watch, so 22 min covers
+      # three sizes and a few watches again.
       - name: The boot from power-on to the installer, frame by frame
         if: ${{ !cancelled() }}
-        timeout-minutes: 14
+        timeout-minutes: 22
         run: bash tests/e2e/bootframes-x86_64.sh iso-out/simurvan-*.iso /tmp/bootframes-e2e 1024x768 1920x1080 2560x1600
       - name: Starts from every kind of USB stick, Ventoy included
         if: ${{ !cancelled() }}

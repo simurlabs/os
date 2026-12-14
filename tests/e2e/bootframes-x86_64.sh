@@ -21,6 +21,13 @@
 #     is neither the boot screen nor black: the installer was reached in
 #     time.
 #
+# A watch with a wider gap and nothing seen wrong cannot tell (verdict 3;
+# QEMU's screendump stalls on a busy shared runner: runs 48989966954,
+# 49123282666): that size is booted and watched again, at most
+# BOOTFRAMES_TRIES times (3), each watch kept (shots/SIZE, SIZE-try2...).
+# Anything seen wrong fails at once; the gap allowed is not widened
+# (ADR 0151).
+#
 # The screens are taken as raw PPM, never PNG: QEMU encodes a PNG
 # screendump in its main thread with the big lock held, and every disk
 # read and port write the guest makes waits for it. At ten a second that
@@ -51,6 +58,8 @@ SECONDS_EACH=${BOOTFRAMES_SECONDS:-120}
 EVERY=${BOOTFRAMES_EVERY:-0.1}
 FIRST_LIGHT=${BOOTFRAMES_FIRST_LIGHT:-10}
 HANDOVER=${BOOTFRAMES_HANDOVER:-1.5}
+TRIES=${BOOTFRAMES_TRIES:-3}
+[[ $TRIES =~ ^[1-9][0-9]*$ ]] || { printf 'error: BOOTFRAMES_TRIES is not a count: %s\n' "$TRIES" >&2; exit 1; }
 mkdir -p -- "$WORK"
 WORK=$(realpath -- "$WORK")
 say() { printf '==> %s\n' "$*"; }
@@ -69,10 +78,13 @@ verdict() {
     python3 "$HERE/check_handoff.py" --boot "$1" "$FIRST_LIGHT" "$HANDOVER"
 }
 
-failed=()
-for size in "${SIZES[@]}"; do
+# watch SIZE SHOTS: boot the ISO once at SIZE, its screens into SHOTS;
+# 0 pass, 1 fail, 3 cannot tell (check_handoff.py --boot), what was found
+# in $why.
+watch() {
+    local size=$1 shots=$2 sock rc=0
+    sock=$WORK/qmp-$size.sock
     [[ $size =~ ^([0-9]+)x([0-9]+)$ ]] || die "not a screen size: $size"
-    shots=$WORK/shots/$size sock=$WORK/qmp-$size.sock
     rm -rf -- "$shots" "$sock" && mkdir -p -- "$shots"
     cp -- "${code/CODE/VARS}" "$WORK/vars-$size.fd"
     say "booting the ISO unchanged at $size, a frame every $EVERY s for $SECONDS_EACH s"
@@ -81,8 +93,7 @@ for size in "${SIZES[@]}"; do
     # only (an interval longer than the watch).
     QMP_WATCH="$shots/boot.tsv" QMP_WATCH_EVERY="$EVERY" \
         python3 "$HERE/qmp_shots.py" "$sock" "$shots" boot 86400 /dev/null &
-    shooter=$!
-    rc=0
+    local shooter=$!
     # The display's preferred mode is the size; the firmware and Limine
     # keep the firmware's own until the kernel's driver takes it. 64 MiB of
     # video memory: a HiDPI size (2560x1600) does not fit QEMU's 16.
@@ -94,13 +105,34 @@ for size in "${SIZES[@]}"; do
         -vga none -device "VGA,xres=${BASH_REMATCH[1]},yres=${BASH_REMATCH[2]},edid=on,vgamem_mb=64" \
         -display none -no-reboot || rc=$?
     wait "$shooter" 2>/dev/null || true
-    [[ $rc == 0 || $rc == 124 ]] || { say "FAIL $size: QEMU exited with $rc"; failed+=("$size"); continue; }
-    if why=$(verdict "$shots/boot.tsv" 2>&1); then
-        say "PASS $size: $why"
-    else
-        say "FAIL $size: $why"
-        failed+=("$size")
+    if [[ $rc != 0 && $rc != 124 ]]; then
+        why="QEMU exited with $rc"
+        return 1
     fi
+    rc=0
+    why=$(verdict "$shots/boot.tsv" 2>&1) || rc=$?
+    return "$rc"
+}
+
+failed=()
+for size in "${SIZES[@]}"; do
+    for ((try = 1; ; try++)); do
+        shots=$WORK/shots/$size
+        ((try == 1)) || shots+=-try$try
+        rc=0
+        watch "$size" "$shots" || rc=$?
+        if ((rc == 0)); then
+            say "PASS $size: $why"
+        elif ((rc == 3 && try < TRIES)); then
+            say "CANNOT TELL $size (watch $try of $TRIES), watching again: $why"
+            continue
+        else
+            ((rc == 3)) && why="cannot tell after $TRIES watches; the last: $why"
+            say "FAIL $size: $why"
+            failed+=("$size")
+        fi
+        break
+    done
 done
 ((${#failed[@]} == 0)) || die "the boot from power-on to the installer failed at: ${failed[*]}"
 say "PASS the boot from power-on to the installer at ${SIZES[*]}"
