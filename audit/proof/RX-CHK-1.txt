@@ -1,0 +1,23 @@
+Audit RX-CHK-1 (found by the recheck's local checklist, STATUS-2026-12-14): the root block image
+is reproducible only with btrfs-progs 7.3 or later (SOURCE_DATE_EPOCH, DETERMINISTIC_SEED), as
+iso/root-image.sh, iso/make-image.sh and iso/build.sh say, but nothing checked the version. With
+an older mkfs.btrfs the build went through and made a different image every time; only
+root_image_test's comparison of two builds noticed, as three unexplained failures.
+Root cause: the requirement was a comment only.
+Fix: iso/root-image.sh root_image_btrfs_progs reads `mkfs.btrfs --version` and refuses anything
+below 7.3 (or a version it cannot read) with one line saying so; root_image_build calls it first.
+CI's container has btrfs-progs 7.3-1 (archlinux.org core, read 2026-12-14), so CI is unchanged.
+Test: tests/root_image_test.sh, stand-in mkfs.btrfs reporting v6.14 (refused) and v7.3 (taken),
+through root_image_build with the real installer and stage.
+
+BEFORE (root-image.sh as on main, new tests; this sandbox's real mkfs.btrfs is v6.14):
+  FAIL an mkfs.btrfs from btrfs-progs 6.14 is refused
+  FAIL the same packages make the same image, byte for byte (48e7e1aea92b558d8e3bb57c0cadf6d41e5799dcb427a414aebc5308625e58c4)
+  FAIL a file the build made takes the image's time
+  FAIL the data is compressed (zstd)
+  43 passed, 4 failed
+  (the last three: the old mkfs.btrfs made two different images, the failure the check now names)
+
+AFTER: the stand-in checks pass; the real builds now stop at once, saying why:
+  root-image: mkfs.btrfs is from btrfs-progs 6.14; 7.3 or later is needed for an image that is the same on every build
+  34 passed, 13 failed  (every failure here is this sandbox's old btrfs-progs)

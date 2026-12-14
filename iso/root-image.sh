@@ -10,6 +10,10 @@
 #   its path: the clock and the random UUIDs mkfs.btrfs 7.3 still takes
 #   for the subvolumes it makes, fixed for mkfs.btrfs alone.
 #
+# root_image_btrfs_progs
+#   fails, saying so, unless mkfs.btrfs is from btrfs-progs 7.3 or later;
+#   root_image_build checks it first.
+#
 # root_image_stage TREE STAGE INSTALLER ASIDE
 #   lays the built root TREE out in STAGE as the install's btrfs is laid
 #   out (INSTALLER --root-image-layout, crate::plan::SUBVOLUMES): TREE
@@ -106,10 +110,27 @@ root_image_stage() {
     fi
 }
 
+# root_image_btrfs_progs: mkfs.btrfs is from btrfs-progs 7.3 or later.
+# An older one ignores SOURCE_DATE_EPOCH and DETERMINISTIC_SEED and makes an
+# image that differs on every build, which nothing else would notice until
+# two builds were compared.
+root_image_btrfs_progs() {
+    local v major minor
+    v=$(mkfs.btrfs --version 2>/dev/null | sed -n 's/.*btrfs-progs v\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p' | head -n1)
+    read -r major minor <<<"$v"
+    if [[ -z ${major:-} ]] || ((major < 7 || (major == 7 && minor < 3))); then
+        v=${major:+$major.$minor}
+        printf 'root-image: mkfs.btrfs is from btrfs-progs %s; 7.3 or later is needed for an image that is the same on every build\n' \
+            "${v:-of an unknown version}" >&2
+        return 1
+    fi
+}
+
 root_image_build() {
     local stage=$1 out=$2 installer=$3 profile=$4 shim=$5 kind value
     local -a env=() args=()
     [[ -f $shim ]] || { printf 'root-image: no %s\n' "$shim" >&2; return 1; }
+    root_image_btrfs_progs || return 1
     while IFS=' ' read -r kind value; do
         case $kind in
             env) env+=("$value") ;;
