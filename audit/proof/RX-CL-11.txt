@@ -1,0 +1,27 @@
+Audit RX-CL-11: doctor ran its helpers with no time limit: simurvan_system::System::output through
+Host::machine(), and df in boot.rs; monitors apply ran hyprctl the same way.
+Fix: simurvan_system::Bounded(limit), an Exec that runs /usr/bin/timeout --kill-after=2 -- SECS PROG
+(coreutils timeout signals its own process group, so what the helper started stops too). 124/137 ->
+'did not finish within N s and was stopped'; 126/127 -> Spawn (as before). Doctor's machine() and
+df use it with HELPER_LIMIT = 10 s; monitors apply's hyprctl with 5 s. update and other runs that
+change the machine keep System (no limit).
+Caveat: a helper that itself exits 124, 126, 127 or 137 is read as timeout's code.
+Tests: simurvan-doctor tests::a_hung_helper_does_not_hang_doctor (sleep 60 through host.machine());
+simurvan-system exec::tests::a_bounded_run_stops_a_hung_helper_and_what_it_started (sleep & sleep, 1 s;
+normal output, exit code and stderr, missing program unchanged).
+BEFORE (doctor's machine() back on System):
+test tests::a_hung_helper_does_not_hang_doctor has been running for over 60 seconds
+test tests::a_hung_helper_does_not_hang_doctor ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 121 filtered out; finished in 60.30s
+before wall 96 s
+thread 'tests::a_hung_helper_does_not_hang_doctor' (18990) panicked at crates/simurvan-doctor/src/lib.rs:563:9:
+Ok("")
+
+AFTER:
+test tests::a_hung_helper_does_not_hang_doctor ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 121 filtered out; finished in 10.01s
+test exec::tests::a_bounded_run_stops_a_hung_helper_and_what_it_started ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 364 filtered out; finished in 1.01s
+
+simurvan-system, simurvan-doctor, simurvan-cli suites pass (incl. the closed-stdout monitors apply
+test with a PATH holding only a stand-in hyprctl); clippy --all-targets -D warnings clean.

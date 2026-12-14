@@ -77,6 +77,64 @@ pub trait Exec {
     }
 }
 
+/// Runs captured programs as [`System`] does, each stopped with everything
+/// it started once it has run for the limit (audit RX-CL-11): `simurvan
+/// doctor`, "safe to run anytime", waited for ever on a helper that hung
+/// (a failing ESP's file system under `df`, a stuck `snapper` or D-Bus).
+/// coreutils `timeout` runs the program in a process group of its own and
+/// signals the whole group, then kills it two seconds later. For checks
+/// that only read the machine; a run that changes it never takes a limit.
+#[derive(Debug, Clone, Copy)]
+pub struct Bounded(pub std::time::Duration);
+
+/// coreutils `timeout`.
+const TIMEOUT: &str = "/usr/bin/timeout";
+
+impl Exec for Bounded {
+    fn output(&self, program: &str, args: &[&str]) -> Result<String, Error> {
+        let secs = self.0.as_secs().max(1).to_string();
+        // `--` ends `timeout`'s options; after DURATION it would be the
+        // command. By its full path: a `PATH` set for the helper (a test's
+        // stand-in `hyprctl`) need not hold it.
+        let mut with = vec!["--kill-after=2", "--", secs.as_str(), program];
+        with.extend_from_slice(args);
+        match System.output(TIMEOUT, &with) {
+            Ok(out) => Ok(out),
+            // `timeout`'s own codes: 124 the limit, 137 the kill after
+            // it, 126 and 127 the program could not be run.
+            Err(Error::Failed {
+                code: Some(124 | 137),
+                ..
+            }) => Err(Error::Failed {
+                program: program.to_owned(),
+                code: None,
+                stderr: format!("did not finish within {secs} s and was stopped"),
+            }),
+            Err(Error::Failed {
+                code: Some(c @ (126 | 127)),
+                ..
+            }) => Err(Error::Spawn {
+                program: program.to_owned(),
+                source: std::io::Error::from(if c == 127 {
+                    std::io::ErrorKind::NotFound
+                } else {
+                    std::io::ErrorKind::PermissionDenied
+                }),
+            }),
+            Err(Error::Failed { code, stderr, .. }) => Err(Error::Failed {
+                program: program.to_owned(),
+                code,
+                stderr,
+            }),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn live(&self, program: &str, args: &[&str]) -> Result<i32, Error> {
+        System.live(program, args)
+    }
+}
+
 /// A program whose output is captured, with `LC_ALL=C`. While an update
 /// holds Ctrl+C ([`crate::interrupt::held`], ADR 0120) it starts in a
 /// process group of its own, so the terminal's Ctrl+C, sent to the
@@ -272,6 +330,37 @@ impl<T: Exec + ?Sized> Exec for &T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit RX-CL-11: a helper that hangs, and one it started holding the
+    /// output, are stopped at the limit; what finishes in time is unchanged.
+    #[test]
+    fn a_bounded_run_stops_a_hung_helper_and_what_it_started() {
+        let b = Bounded(std::time::Duration::from_secs(1));
+        let start = std::time::Instant::now();
+        let r = b.output("sh", &["-c", "sleep 30 & sleep 30"]);
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(
+            matches!(&r, Err(Error::Failed { program, code: None, stderr })
+                if program == "sh" && stderr.contains("did not finish within 1 s")),
+            "{r:?}"
+        );
+        assert_eq!(
+            b.output("sh", &["-c", "echo hi"]).ok().as_deref(),
+            Some("hi\n")
+        );
+        assert!(matches!(
+            b.output("sh", &["-c", "echo no >&2; exit 3"]),
+            Err(Error::Failed { code: Some(3), ref stderr, .. }) if stderr == "no"
+        ));
+        assert!(matches!(
+            b.output("simurvan-no-such-program", &[]),
+            Err(Error::Spawn { ref source, .. }) if source.kind() == std::io::ErrorKind::NotFound
+        ));
+    }
 
     /// The process group of the process `stat` describes (`/proc/PID/stat`
     /// field 5, after the command's parenthesised name).

@@ -60,7 +60,7 @@ pub mod update;
 pub(crate) mod fake;
 
 pub use arch::Arch;
-pub use exec::{Exec, System};
+pub use exec::{Bounded, Exec, System};
 
 use std::path::{Path, PathBuf};
 

@@ -10,7 +10,7 @@ use simurvan_install_core::nvidia;
 use simurvan_system::display;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 /// The first line of every file `machine detect` writes. A file in
 /// `/etc/simurvan` without it is the admin's and is never replaced.
@@ -998,24 +998,28 @@ pub fn eval_rule(c: &Change) -> String {
     )
 }
 
+/// How long one `hyprctl` call may take before it is stopped.
+const HYPRCTL_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// `simurvan monitors apply`: scale the running desktop's screens, except
 /// those named in `user` (the user's own rules; see [`ruled_by_user`]).
 pub fn apply(dry_run: bool, user: &[String]) -> ExitCode {
-    let out = match Command::new("hyprctl").args(["-j", "monitors"]).output() {
-        Ok(o) if o.status.success() => o.stdout,
-        Ok(o) => {
-            eprintln!(
-                "error: hyprctl monitors: {}",
-                String::from_utf8_lossy(&o.stderr).trim()
-            );
-            return ExitCode::from(EXIT_FAILED);
-        }
-        Err(e) => {
+    use simurvan_system::Exec as _;
+    // Hyprland's socket can hang: each call is stopped after a limit
+    // (audit RX-CL-11).
+    let hyprctl = simurvan_system::Bounded(HYPRCTL_LIMIT);
+    let out = match hyprctl.output("hyprctl", &["-j", "monitors"]) {
+        Ok(o) => o,
+        Err(e @ simurvan_system::Error::Spawn { .. }) => {
             eprintln!("error: hyprctl: {e}");
             return ExitCode::from(EXIT_IO);
         }
+        Err(e) => {
+            eprintln!("error: hyprctl monitors: {e}");
+            return ExitCode::from(EXIT_FAILED);
+        }
     };
-    let monitors: Vec<HyprMonitor> = match serde_json::from_slice(&out) {
+    let monitors: Vec<HyprMonitor> = match serde_json::from_str(&out) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("error: hyprctl monitors: {e}");
@@ -1035,18 +1039,19 @@ pub fn apply(dry_run: bool, user: &[String]) -> ExitCode {
         if dry_run {
             continue;
         }
-        match Command::new("hyprctl").args(["eval", &rule]).output() {
-            Ok(o) if o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "ok" => {}
+        match hyprctl.output("hyprctl", &["eval", &rule]) {
+            Ok(o) if o.trim() == "ok" => {}
             Ok(o) => {
-                eprintln!(
-                    "error: hyprctl eval: {}",
-                    String::from_utf8_lossy(&o.stdout).trim()
-                );
+                eprintln!("error: hyprctl eval: {}", o.trim());
                 code = ExitCode::from(EXIT_FAILED);
             }
-            Err(e) => {
+            Err(e @ simurvan_system::Error::Spawn { .. }) => {
                 eprintln!("error: hyprctl: {e}");
                 return ExitCode::from(EXIT_IO);
+            }
+            Err(e) => {
+                eprintln!("error: hyprctl eval: {e}");
+                code = ExitCode::from(EXIT_FAILED);
             }
         }
     }
