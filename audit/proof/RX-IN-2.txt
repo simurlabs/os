@@ -1,0 +1,34 @@
+Audit RX-IN-2 (Medium): the installer waited for ever on a medium check that had stopped. simurvan-medium-check.service writes /run/simurvan/medium ("checking" about every 64 MiB, then a verdict); the installer begins only on a good one. medium::current took a missing or unreadable state as Checking{0,0}, and medium::observed called the check unavailable only when no state file existed after START_GRACE (60 s). Once "checking" was written, a check killed before its verdict (OOM, SIGKILL), a read that never returned (a failing stick in D state) or a state that did not parse stayed "checking" for good. The unit has Type=exec, no Restart, no time limit. main.rs wait_for_medium (--answers) looped with no end; the guided install (tui.rs attend) could be left, never installed from, without a restart.
+
+Root cause (main fa28345 + RX-IN-1): nothing turned a stopped or silent check into a final verdict.
+Fix (ADR 0156):
+  1. simurvan-medium-check.service: ExecStopPost=/usr/local/bin/simurvan-installer --medium-stopped. medium::stopped(m, $SERVICE_RESULT) writes Unavailable ("the check ended before its verdict (<result>; journalctl -u simurvan-medium-check)") when the state is not a verdict; a written verdict stays.
+  2. medium::Watch replaces medium::observed: on the monotonic clock, a check with no new word for SILENCE (5 min) while checking is Unavailable; a state that does not parse is Unavailable; no state after START_GRACE is Unavailable as before. A check that speaks again is followed again. Used by wait_for_medium and the guided install.
+Tests (crates/simurvan-install-core/src/medium.rs):
+  a_check_that_falls_silent_is_unavailable
+  a_word_that_cannot_be_read_is_unavailable
+  a_check_that_ended_before_its_verdict_leaves_unavailable
+  a_slow_check_that_keeps_talking_is_followed_to_its_end   (guards the fix: passes before and after)
+  a_check_that_never_starts_is_unavailable_after_the_grace (existing, moved to Watch; same assertions)
+Limit: the unit's ExecStopPost is checked as written, not run under systemd here; tests use a temp root. Not run on hardware or the ISO.
+
+=== BEFORE (tree at cbf9370, the same tests; Watch::verdict there is main's observed() on the test's clock, and stopped() does nothing, as the unit had no last step)
+cargo test -p simurvan-install-core --lib medium::tests::a_
+---- a_check_that_ended_before_its_verdict_leaves_unavailable ----
+  left: Checking { done: 67108864, total: 4294967296 }
+ right: Unavailable { detail: "the check ended before its verdict (signal; journalctl -u simurvan-medium-check)" }
+---- a_check_that_falls_silent_is_unavailable ----
+  left: Checking { done: 67108864, total: 4294967296 }
+ right: Unavailable { detail: "the check stopped: no word from it for 5 minutes (systemctl status simurvan-medium-check)" }
+---- a_word_that_cannot_be_read_is_unavailable ----
+  left: Checking { done: 0, total: 0 }
+ right: Unavailable { detail: "its word in /run/simurvan/medium cannot be read (systemctl status simurvan-medium-check)" }
+test result: FAILED. 15 passed; 3 failed
+
+=== AFTER: cargo test -p simurvan-install-core --lib medium::tests::a_
+test medium::tests::a_check_that_ended_before_its_verdict_leaves_unavailable ... ok
+test medium::tests::a_check_that_falls_silent_is_unavailable ... ok
+test medium::tests::a_check_that_never_starts_is_unavailable_after_the_grace ... ok
+test medium::tests::a_slow_check_that_keeps_talking_is_followed_to_its_end ... ok
+test medium::tests::a_word_that_cannot_be_read_is_unavailable ... ok
+test result: ok. 18 passed; 0 failed

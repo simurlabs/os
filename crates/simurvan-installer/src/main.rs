@@ -60,6 +60,13 @@ fn main() -> ExitCode {
         ["--plan", f] => unattended(f, false),
         ["--render", dir] => tui::render_all(std::path::Path::new(dir)),
         ["--medium-check"] => medium_check(),
+        // simurvan-medium-check.service's last step, however the check
+        // ended (audit RX-IN-2): one that ended before its verdict leaves
+        // "unavailable", never "checking".
+        ["--medium-stopped"] => medium::stopped(
+            &Machine::system(),
+            &std::env::var("SERVICE_RESULT").unwrap_or_else(|_| "stopped".to_owned()),
+        ),
         // Build time (iso/make-image.sh): exit 0 when NAME may be chosen as
         // a user name (the image's own users and groups must not be).
         ["--check-username", name] => simurvan_install_core::answers::check_username(name),
@@ -526,10 +533,12 @@ fn medium_verify(dir: &str, keyring: &str) -> Result<(), String> {
 /// An unattended install waits for the medium's verdict and begins only on
 /// a good one (ADR 0025).
 fn wait_for_medium(m: &Machine<simurvan_system::System>) -> Result<(), String> {
-    let since = std::time::Instant::now();
+    // Ends: a check that does not start, or stops, is unavailable (audit
+    // RX-IN-2).
+    let mut watch = medium::Watch::new(std::time::Instant::now());
     let mut shown = None;
     loop {
-        let v = medium::observed(m, since);
+        let v = watch.verdict(m, std::time::Instant::now());
         if v.is_final() {
             say!("==> {}", v.summary());
             return if v.allows_install() {

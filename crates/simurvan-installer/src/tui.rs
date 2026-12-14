@@ -1858,11 +1858,11 @@ fn attend<B: Backend>(
     up: &Up,
 ) -> Result<(), String> {
     let m = Machine::system();
-    let since = std::time::Instant::now();
+    let mut watch = medium::Watch::new(std::time::Instant::now());
     let mut last = app.screen;
     first_frame(term, app, log, up)?;
     loop {
-        if let Some(confirmed) = app.set_medium(medium::observed(&m, since)) {
+        if let Some(confirmed) = app.set_medium(watch.verdict(&m, std::time::Instant::now())) {
             *worker = begin_install(app, log, tx, confirmed);
         }
         if app.screen != last {
