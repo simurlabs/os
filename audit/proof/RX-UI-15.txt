@@ -1,0 +1,12 @@
+RX-UI-15: systemd-user-sessions.service drops network.target with no ADR saying what that costs.
+Fix: ADR 0170 (new, proposed), index row, the unit's header names ADR 0170.
+Regression test: tests/greeter_test.sh, checks 'login path: the unit names the ADR that says what it costs' and 'login path: ADR 0170 names the shutdown cost, and the index lists it'.
+
+Before (main 512ec2a files, new test):
+FAIL login path: the unit names the ADR that says what it costs
+FAIL login path: ADR 0170 names the shutdown cost, and the index lists it
+
+After (this commit):
+259 passed, 0 failed
+
+Not run on a VM or real hardware; the unit's ordering itself is unchanged.

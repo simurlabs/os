@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (recheck: the login path's shutdown cost and the greeter's trust; ADR 0170, 0171)
+- `systemd-user-sessions.service` ships without `network.target` so the login screen waits for no network, but no ADR said what that costs: at reboot an `ssh` session or a network home can lose the network before the session ends. ADR 0170 says it, the unit names it, and `tests/greeter_test.sh` checks both (audit RX-UI-15).
+
 ### Fixed (recheck: the command line's files and helpers)
 - When `simurvan` could not even start writing a file it keeps a backup of (`config init --force`, `theme set`), such as with no room left for its temp file, it failed but left a fresh `.bak` beside the untouched file, and the next run's backup took a new name. The temp file is now made first; a write that cannot start leaves no backup. Test: `a_write_that_cannot_start_leaves_no_backup` (audit RX-CL-14).
 - The report of a kept `simurvan update` reached its fields through an `unreachable!`: a later change passing it another outcome would have turned a kept update into a crash (exit 101). It now takes the update's fields, so only a kept update can reach it; the compiler checks what the panic guarded. No behaviour changes (audit RX-CL-16).
