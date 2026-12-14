@@ -3141,20 +3141,7 @@ fn install_steps<E: Exec>(
             o.comment
         )));
     }
-    let part = match &plan.target {
-        Target::Disk => "1".to_owned(),
-        Target::Free { esp, .. } => esp.to_string(),
-    };
     install_limine(&target, others, &cmdline).map_err(step_err(STEPS[10]))?;
-    boot_entry(
-        m,
-        disk,
-        &part,
-        own.as_deref().map_err(String::as_str),
-        &partitions_before,
-        &plan.target,
-        progress,
-    );
     // The first copy of the kernel files in @; the pacman hook keeps it current.
     chroot(m, env, STEPS[10], &["simurvan", "boot", "backup"])?;
     // What the hardware part did, for the person (the journal) and for the
@@ -3211,6 +3198,22 @@ fn install_steps<E: Exec>(
         ],
     )?;
     run(m, STEPS[11], "sync", &[])?;
+    // The firmware starts Simurvan first only once it is checked, marked
+    // and kept (ADR 0031, audit RX-IN-3): a check that fails, or a cut
+    // before here, leaves the machine starting what it started before.
+    let part = match &plan.target {
+        Target::Disk => "1".to_owned(),
+        Target::Free { esp, .. } => esp.to_string(),
+    };
+    boot_entry(
+        m,
+        disk,
+        &part,
+        own.as_deref().map_err(String::as_str),
+        &partitions_before,
+        &plan.target,
+        progress,
+    );
     finish_names(m, disk, &plan.target, &esp, &root_part, progress)?;
     progress(Event::Done(11));
     Ok(())
@@ -3647,10 +3650,10 @@ fn luks_tuning<E: Exec>(m: &Machine<E>, disk: &str) -> Vec<&'static str> {
     out
 }
 
-/// The firmware's entry for this install (ADR 0031). A refusal is a note,
-/// never a stop (ADR 0058): the install is whole by then and steps 10 and
-/// 11 still have to finish it (the first kernel copy, the hardware record,
-/// the checks, the installed mark, the factory snapshot). On a disk of its own
+/// The firmware's entry for this install (ADR 0031), made once the install
+/// is checked, marked and its factory snapshot synced (audit RX-IN-3). A
+/// refusal is a note, never a stop (ADR 0058): the install is whole by then
+/// and only its finished names are left to write. On a disk of its own
 /// the firmware starts the disk's standard path, which is Simurvan's.
 /// Beside another system the firmware may pick the other system's EFI
 /// partition, so the note says how to add the entry in its setup.
@@ -7507,6 +7510,37 @@ mod install_tests {
         assert!(
             seen.iter()
                 .any(|c| c.contains("useradd -m -G wheel -s /bin/bash -c Saman Shirdel saman"))
+        );
+    }
+
+    /// Audit RX-IN-3: step 11 fails (here the factory snapshot, after the
+    /// check and the mark): the firmware's boot list is not touched, so the
+    /// machine starts what it started before, not an install that stopped.
+    #[test]
+    fn a_failed_last_step_leaves_the_firmware_starting_what_it_started_before() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let (c, exec) = free_space_install(t.path()).expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::firmware::keeps(
+                t.path(),
+                exec.fail(
+                    "arch-chroot /mnt snapper --no-dbus -c root create --description",
+                    "Input/output error",
+                ),
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            ),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(
+            r.as_ref().is_err_and(|e| e.to_string().contains(STEPS[11])),
+            "{r:?}"
+        );
+        let seen = m.exec.seen();
+        assert!(
+            !seen.iter().any(|c| c.starts_with("efibootmgr")),
+            "{seen:?}"
         );
     }
 

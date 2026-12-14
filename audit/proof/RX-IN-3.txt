@@ -1,0 +1,16 @@
+Audit RX-IN-3 (Low): the firmware was set to start Simurvan before the install was checked. steps::install registered the firmware boot entry (boot_entry -> firmware::register, Simurvan's entry first in BootOrder) in step 10, right after Limine was installed. Step 11 (verify, sync, the installed mark, the factory snapshot, the finished partition names) came after. A failure or power cut in step 11 left the firmware starting Simurvan's Limine for an install that was not checked or not marked.
+
+Root cause (2ad3d7e): boot_entry was called at the end of Limine's installation, not once the install was whole (ADR 0031: the entry is for a finished install).
+Fix: boot_entry moves into step 11, after the check, the sync, the installed mark, the factory snapshot and its sync, right before finish_names (still the install's last disk write, ADR 0054). Still best effort: a refusal is a note (ADR 0058). Step 10's other work (the first kernel copy, the hardware record) is unchanged.
+Test: steps::install_tests::a_failed_last_step_leaves_the_firmware_starting_what_it_started_before (the factory snapshot fails in step 11: the install stops at step 11 and no efibootmgr runs). Existing install tests (efibootmgr --create still runs on a whole disk and in free space; a refused entry still finishes the install; the finished names stay the last disk write) pass unchanged.
+
+=== BEFORE (tree at 2ad3d7e with the new test): cargo test -p simurvan-install-core --lib a_failed_last_step
+test steps::install_tests::a_failed_last_step_leaves_the_firmware_starting_what_it_started_before ... FAILED
+panicked at crates/simurvan-install-core/src/steps.rs:7538:9 (the efibootmgr assertion); commands run included, in this order:
+"efibootmgr --create --disk /dev/nvme0n1 --part 5 --loader \\EFI\\simurvan\\BOOTX64.EFI --label Simurvan --unicode"
+"arch-chroot /mnt snapper --no-dbus -c root create --description Simurvan as installed --userdata important=yes"   (fails: Input/output error)
+test result: FAILED. 0 passed; 1 failed
+
+=== AFTER: cargo test -p simurvan-install-core --lib steps::
+test steps::install_tests::a_failed_last_step_leaves_the_firmware_starting_what_it_started_before ... ok
+test result: ok. 105 passed; 0 failed
