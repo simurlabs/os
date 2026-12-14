@@ -369,12 +369,18 @@ fn installed_build(root: &Path, file: &str) -> bool {
 /// Its `.sig`, when there is one, is left out: most of these files are
 /// built by the ISO job, which holds no signing key, and all of them are
 /// trusted through the medium's signed manifest, as this installer is
-/// (ADR 0152, audit IC-18).
-fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, Error> {
+/// (ADR 0152, audit IC-18). One that is missing, or two builds that cannot
+/// be compared, stop `step`: the step that needs it (audit RX-IN-5).
+fn iso_pkg<E: Exec>(
+    m: &Machine<E>,
+    env: &Env,
+    step: &'static str,
+    prefix: &str,
+) -> Result<PathBuf, Error> {
     let dir = m.path(&env.share.join("pkgs").to_string_lossy());
     let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map_err(|e| Error::Step {
-            step: STEPS[9],
+            step,
             message: format!("{}: {e}", dir.display()),
         })?
         .filter_map(Result::ok)
@@ -398,8 +404,8 @@ fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, 
     // (`0.9` after `0.10`). One that cannot be compared stops the step.
     let version = |p: &Path| {
         let n = p.file_name()?.to_str()?.strip_prefix(prefix)?;
-        let (stem, _) = n.split_once(".pkg.tar.")?;
-        Some(stem.rsplit_once('-')?.0.to_owned())
+        let (versioned, _) = n.split_once(".pkg.tar.")?;
+        Some(versioned.rsplit_once('-')?.0.to_owned())
     };
     let mut newest: Option<PathBuf> = None;
     for p in found {
@@ -416,7 +422,7 @@ fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, 
             Some(_) => {}
             None => {
                 return Err(Error::Step {
-                    step: STEPS[9],
+                    step,
                     message: format!(
                         "this ISO carries two builds of {prefix}…, {} and {}, and their versions cannot be compared",
                         best.display(),
@@ -427,7 +433,7 @@ fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, 
         }
     }
     newest.ok_or_else(|| Error::Step {
-        step: STEPS[9],
+        step,
         message: format!("the {prefix}… package is missing from this ISO"),
     })
 }
@@ -597,7 +603,7 @@ fn nonfree_setup<E: Exec>(
     .map_err(|e| format!("{}: {e}", conf.display()))?;
     let conf = conf.to_string_lossy().into_owned();
     // The key the repository and its packages are signed with.
-    let keyring = iso_pkg(m, env, "simurvan-keyring-").map_err(|e| why(&e))?;
+    let keyring = iso_pkg(m, env, STEPS[5], "simurvan-keyring-").map_err(|e| why(&e))?;
     m.exec
         .output(
             "pacman",
@@ -2065,7 +2071,7 @@ fn install_steps<E: Exec>(
     begin(0, progress);
     // A recovery key shown at the end belongs to this install only.
     let _ = std::fs::remove_file(m.path(RECOVERY_KEY));
-    let snap = iso_pkg(m, env, "simurvan-snapshot-")?;
+    let snap = iso_pkg(m, env, STEPS[0], "simurvan-snapshot-")?;
     let list = run(
         m,
         STEPS[0],
@@ -2850,7 +2856,7 @@ fn install_steps<E: Exec>(
         "greetd-",
         "simurvan-",
     ] {
-        let f = iso_pkg(m, env, p)?;
+        let f = iso_pkg(m, env, STEPS[9], p)?;
         let name = f
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -4754,7 +4760,7 @@ mod install_tests {
             exec: Script::default().ok("vercmp 0.9.0-1 0.10.0-1", "-1\n"),
             arch: simurvan_system::Arch::X86_64,
         };
-        let p = iso_pkg(&m, &Env::default(), "simurvan-");
+        let p = iso_pkg(&m, &Env::default(), STEPS[9], "simurvan-");
         assert_eq!(
             p.as_ref()
                 .ok()
@@ -4769,10 +4775,46 @@ mod install_tests {
             exec: Script::default().fail("vercmp", "vercmp: not found"),
             arch: simurvan_system::Arch::X86_64,
         };
-        assert!(iso_pkg(&m, &Env::default(), "simurvan-").is_err_and(|e| {
-            let e = e.to_string();
-            e.contains("simurvan-0.9.0-1") && e.contains("simurvan-0.10.0-1")
-        }));
+        assert!(
+            iso_pkg(&m, &Env::default(), STEPS[9], "simurvan-").is_err_and(|e| {
+                let e = e.to_string();
+                e.contains("simurvan-0.9.0-1") && e.contains("simurvan-0.10.0-1")
+            })
+        );
+    }
+
+    /// Audit RX-IN-5: the snapshot package missing from the medium stops
+    /// step 0, which reads it, and the step it names is that one.
+    #[test]
+    fn a_package_missing_from_the_medium_stops_the_step_that_needs_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let pkgs = t.path().join("usr/local/share/simurvan/pkgs");
+        for e in std::fs::read_dir(&pkgs)
+            .expect("pkgs")
+            .filter_map(Result::ok)
+        {
+            if e.file_name()
+                .to_string_lossy()
+                .starts_with("simurvan-snapshot-")
+            {
+                std::fs::remove_file(e.path()).expect("remove");
+            }
+        }
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script(),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let mut events = Vec::new();
+        let r = install(&m, &Env::default(), &c, &mut |e| events.push(e));
+        assert!(
+            matches!(&r, Err(Error::Step { step, message }) if *step == STEPS[0]
+                && message == "the simurvan-snapshot-… package is missing from this ISO"),
+            "{r:?}"
+        );
+        assert!(!m.exec.seen().iter().any(|c| c.starts_with("wipefs")));
     }
 
     #[test]
