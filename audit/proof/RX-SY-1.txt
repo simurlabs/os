@@ -1,0 +1,95 @@
+# audit RX-SY-1 (high) + RX-SY-13 (low), docs RX-SY-14: a hangup during `simurvan update`
+Finding RX-SY-1: closing the terminal / an SSH drop during `sudo simurvan update` sent SIGHUP; simurvan
+died (SIGHUP not held, default action) while pacman (same handler as SIGINT) finished or exited. The
+journal stayed at `pacman`; the next boot's recovery took a post snapshot then and ran `undochange
+pre..post`: every change in `@` since the update, the person's own included, undone before login. A
+hangup while pacman was still downloading changed nothing and still led to that undo.
+Finding RX-SY-13: `eprintln!` in the held window panics on a dead stderr (EPIPE, or EIO after a hangup),
+exit 101, journal left without a verdict.
+Root cause: interrupt.rs `HELD = [SIGINT, SIGTERM]` (ADR 0120 d5 left the hangup to ADR 0009's
+next-boot undo); every message in simurvan-system was an `eprintln!`; recovery undid any journal at
+`pacman` without asking whether pacman had changed anything.
+Fix (ADR 0154): SIGHUP held with SIGINT/SIGTERM; `crate::warn` (drops a failed write) replaces every
+`eprintln!` in simurvan-system, with `clippy::print_stderr`/`print_stdout` denied in the crate; the CLI's
+update/recovery output (`sys_cmds.rs`) uses `tell!` (non-panicking) instead of `eprintln!`; recovery of a
+journal at `pacman` closes it without an undo (lock removed, lone pre deleted) when /var/log/pacman.log has
+a `[PACMAN] Running` line and no `[ALPM] transaction started` since the journal's `started` (libalpm
+logs that line after download and PreTransaction hooks, before the first package change:
+lib/libalpm/trans.c alpm_trans_commit); any other log state undoes as before.
+Tests: update::tests::a_real_hangup_while_pacman_runs_does_not_end_the_update,
+update::tests::a_dead_standard_error_does_not_end_an_update_half_way,
+update::tests::recover_closes_an_update_whose_pacman_began_no_transaction,
+update::tests::only_pacmans_log_proves_that_no_transaction_began (new helper, no before),
+tests::a_message_to_a_dead_terminal_is_dropped, tests::days_from_civil_is_the_inverse_of_civil_from_days
+(new helpers, no before), interrupt::tests (extended to SIGHUP).
+Before = base 8b10c66 with only the three regression tests added to update.rs; after = this commit.
+
+=== BEFORE: a_real_hangup_while_pacman_runs_does_not_end_the_update
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running unittests src/lib.rs (/workspace/work/recheck/t-rxa/debug/build/simurvan-system/b0a7814c6e7520b2/out/simurvan_system-b0a7814c6e7520b2)
+running 1 test
+error: test failed, to rerun pass `-p simurvan-system --lib`
+Caused by:
+  process didn't exit successfully: `/workspace/work/recheck/t-rxa/debug/build/simurvan-system/b0a7814c6e7520b2/out/simurvan_system-b0a7814c6e7520b2 a_real_hangup_while_pacman_runs_does_not_end_the_update` (signal: 1, SIGHUP: hangup)
+
+=== BEFORE: a_dead_standard_error_does_not_end_an_update_half_way (child = the held-back update test, stderr a pipe with no reader)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (/workspace/work/recheck/t-rxa/debug/build/simurvan-system/b0a7814c6e7520b2/out/simurvan_system-b0a7814c6e7520b2)
+running 1 test
+test update::tests::a_dead_standard_error_does_not_end_an_update_half_way ... FAILED
+failures:
+---- update::tests::a_dead_standard_error_does_not_end_an_update_half_way stdout ----
+thread 'update::tests::a_dead_standard_error_does_not_end_an_update_half_way' (18401) panicked at crates/simurvan-system/src/update.rs:3460:9:
+exit status: 101
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    update::tests::a_dead_standard_error_does_not_end_an_update_half_way
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 341 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p simurvan-system --lib`
+--- control on the same tree: the child test itself, stderr live vs. stderr a dead pipe
+## control: the same child test with a live stderr
+test update::tests::a_kernel_whose_wl_does_not_build_is_held_back_alone_and_the_rest_is_updated ... simurvan: warning: /usr/share/simurvan/bin/pacman-fetch is missing, so packages are not downloaded before the snapshot (ADR 0019): pacman downloads them itself, and a package cache without a signature stops it after the snapshot. Reinstall it: sudo pacman -S simurvan
+simurvan: the wl module did not build for linux 6.18.0-arch1-1 (DKMS); updating everything else, linux,linux-headers held back
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 341 filtered out; finished in 0.02s
+## the child with stderr a pipe whose reader is gone (python):
+exit 101
+
+running 1 test
+test update::tests::a_kernel_whose_wl_does_not_build_is_held_back_alone_and_the_rest_is_updated ... FAILED
+
+failures:
+
+failures:
+    update::tests::a_kernel_whose_wl_does_not_build_is_held_back_alone_and_the_rest_is_updated
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 341 filtered out; finished in 0.00s
+
+
+
+=== BEFORE: recover_closes_an_update_whose_pacman_began_no_transaction (old recovery went to the undo: no snapshot/undochange in the script -> Err)
+running 1 test
+test update::tests::recover_closes_an_update_whose_pacman_began_no_transaction ... FAILED
+failures:
+---- update::tests::recover_closes_an_update_whose_pacman_began_no_transaction stdout ----
+thread 'update::tests::recover_closes_an_update_whose_pacman_began_no_transaction' (4970) panicked at crates/simurvan-system/src/update.rs:4411:9:
+assertion `left == right` failed
+  left: None
+ right: Some(Closed { phase: "pacman (snapshot 60)" })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    update::tests::recover_closes_an_update_whose_pacman_began_no_transaction
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 340 filtered out; finished in 0.02s
+
+=== AFTER (RUSTFLAGS="-D warnings" cargo test -p simurvan-system --locked, whole suite)
+test exec::tests::a_captured_program_gets_its_own_group_only_while_ctrl_c_is_held ... ok
+test interrupt::tests::a_ctrl_c_during_a_hold_is_noted_and_does_not_end_the_process ... ok
+test tests::a_message_to_a_dead_terminal_is_dropped ... ok
+test tests::days_from_civil_is_the_inverse_of_civil_from_days ... ok
+test update::tests::a_ctrl_c_before_pacman_stops_the_update_with_nothing_changed ... ok
+test update::tests::a_ctrl_c_while_pacman_runs_is_carried_to_the_undo_in_the_same_run ... ok
+test update::tests::a_dead_standard_error_does_not_end_an_update_half_way ... ok
+test update::tests::a_real_ctrl_c_while_pacman_runs_does_not_end_the_update ... ok
+test update::tests::a_real_hangup_while_pacman_runs_does_not_end_the_update ... ok
+test update::tests::only_pacmans_log_proves_that_no_transaction_began ... ok
+test update::tests::recover_closes_an_update_whose_pacman_began_no_transaction ... ok
+test result: ok. 346 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.37s

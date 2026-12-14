@@ -455,9 +455,9 @@ fn swap_root<E: Exec>(
     // one's /boot. Written before the journal goes, so a run cut off here
     // still has its recovery, which runs only after a reboot.
     if let Err(e) = mark_reboot_pending(m, number) {
-        eprintln!(
+        crate::warn(&format!(
             "simurvan: could not record that a restart is due ({e}); restart now, and do not run pacman until then"
-        );
+        ));
     }
     // Done; a journal left by a failure here only makes the next recovery
     // find the work done and close it.

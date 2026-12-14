@@ -42,9 +42,23 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
 
 `simurvan update --dry-run` lists what would be upgraded and changes nothing.
 
+### Ctrl+C, a closed terminal, `systemctl stop`
+
+From its journal's first line to its verdict, `simurvan update` holds
+Ctrl+C (SIGINT), a hangup (SIGHUP: the terminal window closed, the SSH
+link dropped) and SIGTERM. Before pacman starts, one stops the update
+with nothing changed: the fallback is taken off, the journal finished,
+the *before* snapshot deleted, exit 1. Once pacman has run, the update
+is carried to its verdict in the same run (kept, or undone) and says the
+signal came. pacman takes Ctrl+C and a hangup itself: it finishes a
+transaction it is committing. A terminal that is gone does not stop the
+update either: what it cannot print is dropped, and its journal and exit
+code say how it ended. Design: [ADR 0120](adr/0120-ctrl-c-during-an-update-is-carried-to-its-verdict.md),
+[ADR 0154](adr/0154-a-hangup-during-an-update-is-held.md).
+
 ### When an update is cut off
 
-Power loss, a crash or a kill can stop an update anywhere. Before each step
+Power loss, a crash or a kill (SIGKILL) can stop an update anywhere. Before each step
 `simurvan update` writes where it is to `/var/lib/simurvan/update/journal`
 (atomically, synced to disk). At the next boot,
 `simurvan-update-recover.service` reads it before anyone can log in:
@@ -52,9 +66,17 @@ Power loss, a crash or a kill can stop an update anywhere. Before each step
 | The journal says | What happens |
 |---|---|
 | finished, or no journal | nothing |
-| started, pre-taken (pacman never ran) | closed; nothing changed |
-| pacman, applied, undoing | an *after* snapshot of the broken state is taken (when there is room), then everything is undone to the *before* snapshot, `/boot` included, and pacman's stale lock removed |
+| started, pre-taken (pacman never ran) | closed; nothing changed. A *before* snapshot already taken stays (`simurvan rollback --list`); `sudo snapper -c root delete N` removes it |
+| pacman, and `/var/log/pacman.log` shows pacman ran but began no transaction since the update started (it was still downloading) | closed; nothing undone, so what changed in `@` since then stays; pacman's stale lock and the *before* snapshot are removed |
+| pacman (any other case), applied, undoing | an *after* snapshot of the broken state is taken (when there is room), then everything is undone to the *before* snapshot, `/boot` included, and pacman's stale lock removed |
 | verified | the update had passed its health check; kept |
+
+An undo goes back to the *before* snapshot as a whole: everything changed
+in `@` since the update started goes with it, edits made later on the
+running system (in `/etc`, service data under `/var/lib`, another pacman
+run) included; `/home`, `/var/log` and pacman's package cache are
+separate subvolumes and stay. That is why a hangup no longer leaves an
+update for the next boot (above).
 
 The undo saves pacman's database from after the update in
 `/var/lib/simurvan/update/undo-post-db` before it puts the old one back, so
