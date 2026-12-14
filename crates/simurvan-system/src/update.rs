@@ -1313,6 +1313,7 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
     }
     let _lock = lock(m)?;
     crate::sweep_stale_temps(m);
+    let armed = fallback::is_armed(m);
     // A rollback cut off first: it decides which root this is, and the
     // update journal below is that root's (ADR 0094).
     let rollback = crate::rollback::recover(m)?;
@@ -1321,11 +1322,57 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
     // again. The undo above already ran on the fallback kernel if the
     // machine booted it.
     fallback::disarm(m)?;
+    let reboot = modules_missing(m) && reboot_once(m, &action, rollback.as_ref(), armed);
     Ok(Recovery {
         action,
         rollback,
-        reboot: modules_missing(m),
+        reboot,
     })
+}
+
+/// Where recovery writes what it last rebooted for (inside the snapper
+/// filter's directory, so an undo leaves it as it is).
+const REBOOTED_FOR: &str = "/var/lib/simurvan/update/rebooted-for";
+
+/// Whether recovery reboots, the running kernel's modules being gone: only
+/// when this run changed what the next boot starts (an update undone, a
+/// rollback finished, or a fallback it took off, `armed`), and at most once
+/// for that recovery (audit RX-SY-3). A machine whose running kernel has no
+/// modules for any other reason (a custom kernel, a VM started with
+/// `-kernel`) is not rebooted at every boot, which looped before login.
+/// The recovery is named by its journals in [`REBOOTED_FOR`]; a name that
+/// cannot be written there is no reboot, so the loop cannot come back.
+fn reboot_once<E: Exec>(
+    m: &Machine<E>,
+    action: &Recovered,
+    rollback: Option<&crate::rollback::Resumed>,
+    armed: bool,
+) -> bool {
+    let mut what = Vec::new();
+    if let Some(crate::rollback::Resumed::Finished { number, .. }) = rollback {
+        what.push(format!("rollback to snapshot {number}"));
+    }
+    if matches!(action, Recovered::Undone { .. }) || armed {
+        let started = read_journal(m).ok().flatten().map_or(0, |j| j.started);
+        what.push(format!("update started at {started}"));
+    }
+    if what.is_empty() {
+        return false;
+    }
+    let name = what.join(", ");
+    let path = m.path(REBOOTED_FOR);
+    if std::fs::read_to_string(&path).is_ok_and(|done| done.trim() == name) {
+        return false;
+    }
+    match crate::write_atomic(&path, format!("{name}\n").as_bytes()) {
+        Ok(()) => true,
+        Err(e) => {
+            crate::warn(&format!(
+                "simurvan: the running kernel has no modules, but recovery cannot record a reboot ({e}); reboot by hand"
+            ));
+            false
+        }
+    }
 }
 
 fn recover_journal<E: Exec>(m: &Machine<E>) -> Result<Recovered, Error> {
@@ -4383,13 +4430,89 @@ mod tests {
         );
     }
 
+    /// Audit RX-SY-3: a running kernel with no modules on disk (a custom
+    /// kernel, a VM started with `-kernel`) and nothing recovered: the
+    /// recovery service ran at every boot (the journal stays) and rebooted
+    /// every time, a loop before login. Nothing recovered is no reboot.
     #[test]
-    fn recovery_reboots_when_the_running_kernel_has_no_modules() {
+    fn recovery_with_nothing_recovered_does_not_reboot() {
         let t = setup().expect("test fixture");
         let r = t.path();
         write(r, "proc/sys/kernel/osrelease", "6.16.0-arch1-1\n");
         let m = machine(r, Script::default());
-        assert_eq!(recover(&m).ok().map(|r| r.reboot), Some(true));
+        assert_eq!(recover(&m).ok().map(|r| r.reboot), Some(false));
+        journal_at(
+            r,
+            "version=1\nstarted=1795000000\nphase=finished\nresult=ok\n",
+        );
+        for _ in 0..2 {
+            let rec = recover(&m).ok();
+            assert_eq!(rec.as_ref().map(|r| &r.action), Some(&Recovered::Nothing));
+            assert_eq!(rec.map(|r| r.reboot), Some(false));
+        }
+    }
+
+    /// Audit RX-SY-3, ADR 0010: an undo on the kernel it took away reboots
+    /// into the restored one, once for that recovery.
+    #[test]
+    fn recovery_reboots_once_after_undoing_the_running_kernel() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        upgrade_kernel(r.clone())();
+        // The new kernel runs; the undo takes its modules away.
+        write(&r, "proc/sys/kernel/osrelease", "6.18.0-arch1-1\n");
+        journal_at(
+            &r,
+            "version=1\nstarted=1795000000\nphase=pacman\npre=60\ndesktop=\n",
+        );
+        let cp = snap_dbs(&r, 60, Some(61));
+        let s = Script::default()
+            .out(&post_as(60, "simurvan update (interrupted)"), "61\n")
+            .effect(
+                "snapper --no-dbus -c root undochange 60..61",
+                undo_kernel(r.clone()),
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "");
+        let m = machine(&r, healthy(s, &[]));
+        let rec = recover(&m).ok();
+        assert_eq!(
+            rec.as_ref().map(|r| &r.action),
+            Some(&Recovered::Undone { pre: 60 })
+        );
+        assert_eq!(rec.map(|r| r.reboot), Some(true));
+        // The same recovery again (its finish not on disk) reboots no more.
+        assert!(!reboot_once(
+            &m,
+            &Recovered::Undone { pre: 60 },
+            None,
+            false
+        ));
+        assert!(!r.join("usr/lib/modules/6.18.0-arch1-1").exists());
+    }
+
+    /// ADR 0010: a verified update whose fallback was still the default
+    /// (the machine booted the kernel from before it, without its modules):
+    /// recovery takes the fallback off and reboots into the new kernel.
+    #[test]
+    fn recovery_reboots_after_taking_off_the_fallback_of_a_verified_update() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        with_entry(&r);
+        write(&r, "boot/simurvan-fallback/armed", "");
+        write(&r, "proc/sys/kernel/osrelease", "6.16.0-arch1-1\n");
+        journal_at(
+            &r,
+            "version=1\nstarted=1795000000\nphase=verified\npre=7\npost=8\n",
+        );
+        let m = machine(&r, Script::default().out(DISARM, ""));
+        let rec = recover(&m).ok();
+        assert_eq!(
+            rec.as_ref().map(|r| &r.action),
+            Some(&Recovered::Kept { pre: 7, post: 8 })
+        );
+        assert_eq!(rec.map(|r| r.reboot), Some(true));
+        assert!(!fallback::is_armed(&m));
     }
 
     #[test]

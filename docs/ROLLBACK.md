@@ -85,7 +85,12 @@ back the next time (by then the live database is already the old one). The
 file goes when the undo is done.
 
 If the running kernel was the half-installed one, the service reboots once
-into the restored kernel. If the undo itself fails, the journal stays and
+into the restored kernel. It reboots only when this recovery changed what
+the next boot starts (an update undone, a rollback finished, the fallback
+taken off) and the running kernel has no modules on disk, and only once
+for that recovery (`/var/lib/simurvan/update/rebooted-for` names it): a
+machine whose kernel has no modules for another reason (a custom kernel,
+a VM started with `-kernel`) is never rebooted by it. If the undo itself fails, the journal stays and
 the next boot tries again; `sudo simurvan rollback N` (N is the *before*
 snapshot the message names) is always available. A new `simurvan update`
 refuses to run until the journal is finished; `sudo simurvan update
