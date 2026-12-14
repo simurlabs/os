@@ -407,6 +407,30 @@ assert not bad, "\n".join(bad)
 assert len(groups["packages-publish"]) == 5, groups["packages-publish"]
 PY
 
+# actionlint is told to ignore the queue: key it does not know yet
+# (tests/ci/actionlint.sh), so nothing else would catch a typo or a
+# combination GitHub refuses, and a refused workflow file stops running
+# with no red check (audit RX-CI-15): queue is max or single, and queue:
+# max never goes with a cancel-in-progress that can be true.
+check "every concurrency queue: is max or single, and max never cancels in progress (audit RX-CI-15)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import sys, yaml
+bad = []
+for f in sys.argv[1:]:
+    w = yaml.safe_load(open(f))
+    name = f.rsplit("/", 1)[1]
+    blocks = [(name, w.get("concurrency"))]
+    blocks += [(f"{name} job {jn}", j.get("concurrency")) for jn, j in (w.get("jobs") or {}).items()]
+    for where, c in blocks:
+        if not isinstance(c, dict) or "queue" not in c:
+            continue
+        q, cip = c["queue"], c.get("cancel-in-progress", False)
+        if q not in ("max", "single"):
+            bad.append(f"{where}: queue {q!r}")
+        elif q == "max" and cip is not False:
+            bad.append(f"{where}: queue max with cancel-in-progress {cip!r}")
+assert not bad, "\n".join(bad)
+PY
+
 # Each Codeberg channel has writers in one concurrency group only: two
 # mirror-syncs of one channel at once (Promote's daily mirror and the
 # aarch64 publish) could upload an older database over a newer one and

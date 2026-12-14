@@ -1,0 +1,18 @@
+Audit RX-CI-15: tests/ci/actionlint.sh tells actionlint to ignore every error about the
+concurrency queue: key (actionlint does not know it yet), so a typo or a combination GitHub
+refuses (queue: max with cancel-in-progress: true) passed CI. GitHub then refuses the workflow
+file and the workflow stops running with only an "invalid workflow" notice. The SH-15 check in
+tests/repo_audit_test.sh caught it only for groups with two or more writers.
+Root cause: nothing checked queue: values on their own.
+Fix: tests/repo_audit_test.sh checks every workflow- and job-level concurrency block: queue is
+max or single, and queue: max never has a cancel-in-progress other than false (an expression
+counts as possibly true). The ignore in actionlint.sh stays until an actionlint that knows the
+key is pinned.
+Proof, with "queue: maxx" added to a group that has one writer (hardware-kernels-build):
+BEFORE (repo_audit_test.sh without the new check):
+  repo audit: 47 passed, 0 failed  (the typo passes)
+  tests/ci/actionlint.sh: actionlint: every workflow in .github/workflows passes, each step's shell text through ShellCheck 0.11.0
+AFTER (new check):
+  AssertionError: packages.yml job hardware-kernels-build: queue 'maxx'
+Also caught: queue: max with cancel-in-progress: true in promote.yml.
+Clean tree: repo audit: 48 passed, 0 failed
