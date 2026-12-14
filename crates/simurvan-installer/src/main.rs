@@ -367,8 +367,9 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
 /// (encrypted installs only; `None` without one). The key itself only when
 /// stdout is a terminal (`on_terminal`), where a person reads it; else
 /// (a serial console's capture, a CI or ssh log, a pipe) the line names
-/// the file, root's alone (0600, in a 0700 folder on the live system's
-/// RAM), so the secret is never in a log (audit RC-22, ADR 0143).
+/// the file, root's alone (made new with mode 0600, never through a link,
+/// in `/run/simurvan` on the live system's RAM; `secret::write_secret`), so
+/// the secret is never in a log (audit RC-22, ADR 0143, audit RX-IN-8).
 fn recovery_key_line(key_file: &Path, on_terminal: bool) -> Option<String> {
     let key = std::fs::read_to_string(key_file).ok()?;
     Some(if on_terminal {

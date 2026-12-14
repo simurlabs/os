@@ -1,0 +1,12 @@
+Audit RX-IN-8 (Info): a comment claimed a protection the recovery key does not have. main.rs recovery_key_line's doc said the key file is "0600, in a 0700 folder on the live system's RAM". RECOVERY_KEY is /run/simurvan/recovery-key, and /run/simurvan is made 0755 (medium::publish and the installer create it with the default mode; secret::write_secret only makes its folder 0700 when the folder does not exist yet). The key itself was never exposed: write_secret makes it new (create_new), mode 0600, O_NOFOLLOW.
+
+Root cause (the RX-IN-7 commit): the comment, not the code.
+Fix: the comment says what holds: made new with mode 0600, never through a link, in /run/simurvan on the live system's RAM (secret::write_secret). No behaviour changes; the message the user sees ("root only, in memory") was already true.
+Test: none can fail before and pass after a comment-only change. What the comment now claims is held by the existing tests secret::tests::a_file_already_there_ends_readable_by_root_alone (0600 on a file already there) and the rest of secret::tests (create_new, no link followed), and by main.rs's recovery_key_line tests (the key only on a terminal). Run on this commit:
+
+=== cargo test -p simurvan-install-core --lib secret::
+test secret::tests::a_missing_folder_is_made_for_root_alone ... ok
+test secret::tests::a_file_already_there_ends_readable_by_root_alone ... ok
+test secret::tests::a_symlink_in_the_way_is_replaced_never_written_through ... ok
+test secret::tests::the_private_folder_is_set_to_root_alone_and_never_a_link ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 380 filtered out; finished in 0.00s
