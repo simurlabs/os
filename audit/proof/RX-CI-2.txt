@@ -1,0 +1,21 @@
+Audit RX-CI-2: testing had no downgrade guard. When an older Packages run's publish ran after a
+newer one (for example "Re-run failed jobs" on the older run), repo-add only warned "a newer
+version is already present", replaced the entry, and publish-github.sh's clean-up then deleted
+the newer file. Testing served the older package. stable has channel-lock.sh's vercmp guard.
+Root cause: publish-github.sh skipped only identical file names; nothing compared versions.
+Fix: before make-repo.sh runs, every incoming package's pkgname and pkgver (.PKGINFO) are
+compared with vercmp against the published %NAME%/%VERSION%; an older one stops the publish
+before anything is uploaded or removed. EXACT=1 (stable, guarded by channel-lock.sh) is exempt;
+ALLOW_DOWNGRADE=1 lets a deliberate step back through.
+Test: tests/publish_github_test.sh "no step back a version": beta 1.1-1 published, then beta
+1.0-1 refused with nothing uploaded or removed and the database still naming 1.1-1; with
+ALLOW_DOWNGRADE=1 it goes through. (Local run with repo-add and vercmp from pacman.)
+
+BEFORE (publish-github.sh as on main, new test):
+  FAIL an older beta is refused (it went through)
+  FAIL nothing uploaded or removed for it
+  FAIL the database still names beta 1.1-1
+  publish-github: 42 passed, 3 failed
+
+AFTER:
+  publish-github: 45 passed, 0 failed

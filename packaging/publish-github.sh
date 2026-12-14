@@ -255,6 +255,23 @@ if [[ -f $repo/$REPO_NAME.db.tar.gz ]]; then
     done
     set -- "${new[@]}"
 fi
+# No package goes back a version (audit RX-CI-2): repo-add replaces the
+# newer entry with a warning and the clean-up below would delete the newer
+# file, as when "Re-run failed jobs" signs an older run's artifact after a
+# newer run published. EXACT (stable: channel-lock.sh's own vercmp guard)
+# is exempt; ALLOW_DOWNGRADE=1 lets a deliberate step back through.
+if [[ -f $repo/$REPO_NAME.db.tar.gz && ${EXACT:-} != 1 && ${ALLOW_DOWNGRADE:-} != 1 ]]; then
+    versions=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' |
+        awk '/^%NAME%$/ { getline; n = $0 } /^%VERSION%$/ { getline; print n "\t" $0 }')
+    for p in "$@"; do
+        info=$(bsdtar -xOf "$p" .PKGINFO) || die "$(basename -- "$p"): no .PKGINFO"
+        n=$(awk -F' = ' '$1 == "pkgname" { print $2; exit }' <<<"$info")
+        v=$(awk -F' = ' '$1 == "pkgver" { print $2; exit }' <<<"$info")
+        old=$(awk -F'\t' -v n="$n" '$1 == n { print $2; exit }' <<<"$versions")
+        [[ -n $old && $(vercmp "$v" "$old") -lt 0 ]] &&
+            die "$n $v is older than the published $n $old; refusing to step the $CHANNEL channel back (ALLOW_DOWNGRADE=1 to mean it)"
+    done
+fi
 # Packages no longer built (packaging/retired.txt) leave the database; the
 # clean-up below then removes their files.
 retired=0
