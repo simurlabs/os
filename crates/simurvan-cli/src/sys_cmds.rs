@@ -135,11 +135,24 @@ fn settings_for(src: Source) -> Result<(Settings, Vec<String>), ExitCode> {
                 Err(e) => {
                     tell!("error: {e}");
                     tell!("       fix it (`simurvan config check`) before updating");
-                    Err(ExitCode::from(EXIT_USAGE))
+                    // A file that does not validate is a failed check
+                    // (docs/CLI.md exit 1), not how the command was
+                    // called (audit RX-CL-5).
+                    Err(ExitCode::from(EXIT_FAILED))
                 }
             }
         }
-        Source::Named(_) | Source::Own(_) => Ok((defaults, Vec::new())),
+        // The file the caller named and is not there (a typo in `--file`)
+        // stops the update: only the caller's own default file may be
+        // absent (audit RX-CL-4).
+        Source::Named(path) => {
+            let why = std::fs::metadata(&path)
+                .err()
+                .map_or_else(|| "not a file".to_string(), |e| e.to_string());
+            tell!("error: could not read {}: {why}", path.display());
+            Err(ExitCode::from(EXIT_IO))
+        }
+        Source::Own(_) => Ok((defaults, Vec::new())),
         Source::Person { path, uid } => Ok(owned(&path, uid, defaults)),
         Source::Machine { path, uid } => Ok(owned(&path, uid, Settings::SAFE)),
     }
@@ -1174,7 +1187,15 @@ mod tests {
         .expect("settings");
         assert_eq!(s.keep, Some(30));
         assert!(std::fs::write(&file, "[update]\nkeep_snapshots = \"x\"\n").is_ok());
-        assert!(settings_for(Source::Named(file)).is_err());
+        // A named file that does not validate is a failed check: exit 1
+        // (audit RX-CL-5).
+        assert!(matches!(
+            settings_for(Source::Named(file)),
+            Err(c) if c == std::process::ExitCode::from(crate::EXIT_FAILED)
+        ));
+        // A named file that is not there is an error, not the defaults
+        // (audit RX-CL-4).
+        assert!(settings_for(Source::Named(PathBuf::from("/nonexistent/sytem.toml"))).is_err());
         // Nobody named a file and there is none: the defaults.
         let (s, _) =
             settings_for(source(None, None, "", false, None, Path::new("/x"))).expect("settings");

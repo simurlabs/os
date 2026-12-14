@@ -340,7 +340,8 @@ enum ThemeCmd {
     List,
     /// Check every built-in theme for contrast (WCAG AA).
     Check,
-    /// Render a theme for an app (hyprland, foot, fuzzel, quickshell) to stdout or --output.
+    /// Render a theme for an app (hyprland, foot, fuzzel, quickshell, mako, hyprlock) to stdout or
+    /// --output.
     Render {
         target: String,
         /// A built-in theme; without it, `appearance.theme` from system.toml.
@@ -405,12 +406,12 @@ fn main() -> ExitCode {
             ConfigCmd::Path { file } => with_path(file, simurvan_config::caller_path, |p| {
                 emit(&format!("{}\n", p.display())).map_or_else(|c| c, |()| ExitCode::SUCCESS)
             }),
-            ConfigCmd::Check { file } => {
-                with_path(file, simurvan_config::caller_path, |p| config_check(&p))
-            }
-            ConfigCmd::Get { key, file } => {
-                with_path(file, simurvan_config::caller_path, |p| config_get(&p, &key))
-            }
+            ConfigCmd::Check { file } => with_path(file, simurvan_config::caller_path, |p| {
+                config_check(&p, simurvan_config::caller_owner())
+            }),
+            ConfigCmd::Get { key, file } => with_path(file, simurvan_config::caller_path, |p| {
+                config_get(&p, &key, simurvan_config::caller_owner())
+            }),
             ConfigCmd::Init { file, force } => {
                 with_path(file, simurvan_config::default_path, |p| {
                     config_init(&p, force)
@@ -1061,18 +1062,26 @@ fn doctor() -> ExitCode {
     code
 }
 
-fn config_check(path: &Path) -> ExitCode {
+/// Under `sudo` (`owner`, [`simurvan_config::caller_owner`]) root reads
+/// the person's file as theirs: through `load_owned`, which follows only
+/// their own links, never waits on a FIFO, and says what is wrong in one
+/// line that quotes nothing of the file (ADR 0096, audit RX-CL-1).
+fn config_check(path: &Path, owner: Option<u32>) -> ExitCode {
+    if let Some(uid) = owner {
+        return match simurvan_config::load_owned(path, uid) {
+            Ok(Some(loaded)) => checked_ok(path, &loaded),
+            Ok(None) => {
+                eprintln!(
+                    "error: could not read {}: it does not exist",
+                    path.display()
+                );
+                ExitCode::from(EXIT_IO)
+            }
+            Err(e) => refused(&e),
+        };
+    }
     match simurvan_config::load(path) {
-        Ok(loaded) => {
-            let text = lines(
-                loaded
-                    .warnings
-                    .iter()
-                    .map(ToString::to_string)
-                    .chain([format!("{}: ok", path.display())]),
-            );
-            emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS)
-        }
+        Ok(loaded) => checked_ok(path, &loaded),
         Err(ConfigError::Invalid { diagnostics, .. }) => {
             let text = lines(&diagnostics);
             if let Err(code) = emit(&text) {
@@ -1101,36 +1110,56 @@ fn config_check(path: &Path) -> ExitCode {
 /// JSON, an unset key (`system.timezone`) as an empty line. No file is the defaults; a
 /// file that is not valid gives no value (exit 1), so a caller never acts
 /// on half a file.
-fn config_get(path: &Path, key: &str) -> ExitCode {
-    let config = match std::fs::read_to_string(path) {
+fn config_get(path: &Path, key: &str, owner: Option<u32>) -> ExitCode {
+    let config = match owner {
+        Some(uid) => match simurvan_config::load_owned(path, uid) {
+            Ok(Some(loaded)) => Ok(loaded.config),
+            Ok(None) => defaults(),
+            Err(e) => Err(refused(&e)),
+        },
+        None => own_config(path),
+    };
+    match config {
+        Ok(c) => config_value(&c, key),
+        Err(code) => code,
+    }
+}
+
+/// `config get`'s file, read with the caller's own rights.
+fn own_config(path: &Path) -> Result<simurvan_config::SystemConfig, ExitCode> {
+    match std::fs::read_to_string(path) {
         Ok(text) => match simurvan_config::load_str(&text, path) {
-            Ok(loaded) => loaded.config,
+            Ok(loaded) => Ok(loaded.config),
             Err(ConfigError::Invalid { diagnostics, .. }) => {
                 for d in diagnostics.iter().filter(|d| d.severity == Severity::Error) {
                     eprintln!("{}: {d}", path.display());
                 }
-                return ExitCode::from(EXIT_FAILED);
+                Err(ExitCode::from(EXIT_FAILED))
             }
             Err(e) => {
                 eprintln!("error: {e}");
-                return ExitCode::from(EXIT_FAILED);
+                Err(ExitCode::from(EXIT_FAILED))
             }
         },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            match simurvan_config::SystemConfig::from_toml_str("schema_version = 1") {
-                Ok(c) => c,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::from(EXIT_FAILED);
-                }
-            }
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => defaults(),
         Err(e) => {
             eprintln!("error: cannot read {}: {e}", path.display());
-            return ExitCode::from(EXIT_IO);
+            Err(ExitCode::from(EXIT_IO))
         }
-    };
-    let value = serde_json::to_value(&config)
+    }
+}
+
+/// The settings with no file: every key at its default.
+fn defaults() -> Result<simurvan_config::SystemConfig, ExitCode> {
+    simurvan_config::SystemConfig::from_toml_str("schema_version = 1").map_err(|e| {
+        eprintln!("error: {e}");
+        ExitCode::from(EXIT_FAILED)
+    })
+}
+
+/// One key of `config` as `config get` prints it.
+fn config_value(config: &simurvan_config::SystemConfig, key: &str) -> ExitCode {
+    let value = serde_json::to_value(config)
         .ok()
         .and_then(|v| key.split('.').try_fold(v, |v, part| v.get(part).cloned()));
     let text = match value {
@@ -1143,6 +1172,26 @@ fn config_get(path: &Path, key: &str) -> ExitCode {
         }
     };
     emit(&format!("{text}\n")).map_or_else(|c| c, |()| ExitCode::SUCCESS)
+}
+
+/// `config check`'s answer for a file that loaded: its warnings, then ok.
+fn checked_ok(path: &Path, loaded: &simurvan_config::Loaded) -> ExitCode {
+    let text = lines(
+        loaded
+            .warnings
+            .iter()
+            .map(ToString::to_string)
+            .chain([format!("{}: ok", path.display())]),
+    );
+    emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS)
+}
+
+/// A person's file root would not read for them (ADR 0096): one line, no
+/// text of the file, and where to see the details.
+fn refused(e: &simurvan_config::Refused) -> ExitCode {
+    eprintln!("error: {e}");
+    eprintln!("       run `simurvan config check` without sudo to see what is wrong");
+    ExitCode::from(EXIT_FAILED)
 }
 
 fn config_init(path: &Path, force: bool) -> ExitCode {
@@ -1563,5 +1612,65 @@ mod write_atomic_tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["a.conf"]);
+    }
+}
+
+/// Audit RX-CL-1: under `sudo`, `config check` and `config get` read the
+/// person's file as theirs. A link to a file they do not own and a FIFO
+/// are refused at once (exit 1), never read or waited on.
+#[cfg(test)]
+mod read_for_owner_tests {
+    #![allow(
+        clippy::unwrap_used,
+        reason = "a test fails loudly on a broken fixture"
+    )]
+    use super::{EXIT_FAILED, EXIT_IO, config_check, config_get};
+    use std::os::unix::fs::MetadataExt as _;
+    use std::process::ExitCode;
+
+    #[test]
+    fn a_link_to_a_file_the_person_does_not_own_and_a_fifo_are_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let me = std::fs::metadata(t.path()).unwrap().uid();
+        // A file of another account: the person is `me + 1`, so this one
+        // (and the link to it, made by `me`) is not theirs.
+        let secret = t.path().join("secret");
+        std::fs::write(&secret, "schema_version = 1\nroot:$6$SECRET\n").unwrap();
+        let link = t.path().join("system.toml");
+        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        let fifo = t.path().join("fifo.toml");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .is_ok_and(|s| s.success())
+        );
+        let other = Some(me + 1);
+        assert_eq!(config_check(&link, other), ExitCode::from(EXIT_FAILED));
+        assert_eq!(
+            config_get(&link, "schema_version", other),
+            ExitCode::from(EXIT_FAILED)
+        );
+        // With no reader on its other end, a plain open would wait for ever.
+        assert_eq!(config_check(&fifo, Some(me)), ExitCode::from(EXIT_FAILED));
+        assert_eq!(
+            config_get(&fifo, "schema_version", Some(me)),
+            ExitCode::from(EXIT_FAILED)
+        );
+        // The person's own file is read; none is the defaults for `get`
+        // and a missing file for `check`, as without sudo.
+        let own = t.path().join("own.toml");
+        std::fs::write(&own, simurvan_config::EXAMPLE).unwrap();
+        assert_eq!(config_check(&own, Some(me)), ExitCode::SUCCESS);
+        assert_eq!(
+            config_get(&own, "schema_version", Some(me)),
+            ExitCode::SUCCESS
+        );
+        let none = t.path().join("none.toml");
+        assert_eq!(config_check(&none, Some(me)), ExitCode::from(EXIT_IO));
+        assert_eq!(
+            config_get(&none, "schema_version", Some(me)),
+            ExitCode::SUCCESS
+        );
     }
 }

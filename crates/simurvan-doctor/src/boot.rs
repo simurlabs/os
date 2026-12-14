@@ -601,6 +601,7 @@ mod tests {
             root: t.to_owned(),
             path_dirs: vec![],
             config_path: None,
+            config_owner: None,
             arch,
         }
     }

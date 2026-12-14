@@ -285,6 +285,7 @@ mod tests {
             root: t.path().to_owned(),
             path_dirs: vec![],
             config_path: None,
+            config_owner: None,
             arch: simurvan_system::Arch::X86_64,
         };
         Some((t, h))

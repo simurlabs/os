@@ -1,0 +1,26 @@
+Audit RX-CL-12: docs/CLI.md (the stable interface) had drifted from the commands.
+- It listed `simurvan apply [--dry-run]` ("phase 2"), a command that does not exist, on a page that
+  says "Commands that are not implemented are not shown".
+- Visible commands had no row: `rollback --factory`, `update --recover [--reboot-if-needed]`,
+  `monitors apply`, `machine detect / gpu-modules / display-fallback / display-retry`,
+  `hardware modules`.
+- `theme render --help` named four apps (hyprland, foot, fuzzel, quickshell); the renderer has six
+  (Target::ALL adds mako and hyprlock).
+- docs/CONFIG.md said a file read for another account is "not a link", which ADR 0149 changed (a
+  person's own link chain is read).
+Fix: the `apply` row is gone; a row each for the missing commands with their exit codes, read from
+the code (machine.rs, sys_cmds.rs, clap's conflicts); the help names all six; CONFIG.md's link
+sentence follows ADR 0149.
+Tests (simurvan-cli tests/cli.rs):
+  every_visible_command_has_a_row_in_cli_md (clap's visible commands, and the subcommands of config,
+    theme, project, hardware, machine, monitors, each have a row; no `simurvan apply` row)
+  theme_render_help_names_every_target (every Target::ALL name is in `theme render --help`)
+
+BEFORE (docs/CLI.md and main.rs as in the RX-CL-5 commit, new tests):
+  theme_render_help_names_every_target ... FAILED
+    mako missing from: Render a theme for an app (hyprland, foot, fuzzel, quickshell) to stdout or --output
+  every_visible_command_has_a_row_in_cli_md ... FAILED
+    no row for `simurvan machine`
+AFTER:
+  theme_render_help_names_every_target ... ok
+  every_visible_command_has_a_row_in_cli_md ... ok

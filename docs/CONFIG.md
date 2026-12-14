@@ -5,24 +5,28 @@ Location: `$XDG_CONFIG_HOME/simurvan/system.toml`, else
 validate with `simurvan config check`. A full example lives in
 [config/system.example.toml](../config/system.example.toml).
 
-`simurvan update` reads one file (ADR 0096): `--file`; under `sudo`, the
+`simurvan update` reads one file (ADR 0096): `--file` (a named file that
+is not there stops the update, exit 3); under `sudo`, the
 invoking person's; run by root with no person behind it (root's services:
 hardware-later, apps-online, the display fallback), only the machine's
 **`/etc/simurvan/system.toml`** (root-owned, a regular file, not a link;
 none is made, and without it these runs take a snapshot and keep the
 retention snapper has). A file read for another account must be a regular
-file of its owner, not a link, at most 256 KiB; one that cannot be used is
+file of its owner, at most 256 KiB, reached directly or through links that
+all belong to that owner (a stow or chezmoi dotfile link, ADR 0149); a link
+to anyone else's file is refused. One that cannot be used is
 a warning and the update goes on with a snapshot and the machine's
 retention.
 
 Unknown keys are **errors**. Every section is optional except `schema_version`.
 
 Applied today: `appearance.theme`, `appearance.reduced_motion`,
-`update.snapshot_before_update`, `update.keep_snapshots` and
-`[[project]]`. Every key marked **not applied
-yet** is validated but read by nothing until phase 2 (ROADMAP); set off its
-default, `simurvan config check` and `simurvan doctor` warn
-`not applied yet: …` and name where that setting lives today (audit RC-5).
+`update.snapshot_before_update`, `update.keep_snapshots` and a
+`[[project]]`'s `name`, `path` and `icon` (the Project Rail). Every key
+marked **not applied yet** is validated but read by nothing until phase 2
+(ROADMAP), or phase 4 for a project's other keys; set off its default,
+`simurvan config check` and `simurvan doctor` warn `not applied yet: …` and
+name where that setting lives today (audit RC-5, audit RX-CL-3).
 
 | Key | Type | Default | Rule |
 |---|---|---|---|
@@ -43,9 +47,9 @@ default, `simurvan config check` and `simurvan doctor` warn
 | `update.keep_snapshots` | int | `10` | 1–100; how many updates keep their snapshots (each update is a pre and a post snapshot); snapper's own limits are not changed (ADR 0103) |
 | `[[project]].name` | string | required | `a-z0-9-`, 1–32, unique |
 | `[[project]].path` | path | required | absolute or `~/…` |
-| `[[project]].terminals` | [string] | `[]` | non-empty entries |
-| `[[project]].open_editor` | bool | `false` | |
-| `[[project]].browser_profile` | string | unset | |
+| `[[project]].terminals` | [string] | `[]` | non-empty entries; **not applied yet**: opening a project starts one terminal in its folder |
+| `[[project]].open_editor` | bool | `false` | **not applied yet** |
+| `[[project]].browser_profile` | string | unset | **not applied yet** |
 | `[[project]].icon` | string | unset | icon name, `a-z0-9-`, 1–48; unset shows the initial |
 
 ## The desktop's sections (ADR 0028)

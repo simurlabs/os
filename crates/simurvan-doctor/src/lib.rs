@@ -5,7 +5,7 @@
 //! [`Host::system`]. Checks never modify anything, so `simurvan doctor` is
 //! always safe to run, including from installers and CI.
 
-use simurvan_config::Severity as ConfigSeverity;
+use simurvan_config::{NotLoaded, Severity as ConfigSeverity};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -28,6 +28,10 @@ pub struct Host {
     pub root: PathBuf,
     pub path_dirs: Vec<PathBuf>,
     pub config_path: Option<PathBuf>,
+    /// Under `sudo`, the person whose `config_path` root reads: it is read
+    /// as theirs (`simurvan_config::load_owned`, audit RX-CL-1). `None`
+    /// reads it with this process's own rights.
+    pub config_owner: Option<u32>,
     /// The machine's processor architecture: which row of
     /// [`simurvan_system::Arch`]'s table its boot files, kernels, virtual
     /// machine and graphics devices are judged by (ADR 0130). The real
@@ -47,6 +51,7 @@ impl Host {
             root: PathBuf::from("/"),
             path_dirs,
             config_path: simurvan_config::caller_path(),
+            config_owner: simurvan_config::caller_owner(),
             arch: simurvan_system::Arch::HOST,
         }
     }
@@ -482,16 +487,19 @@ fn check_config(host: &Host) -> CheckResult {
     let Some(path) = &host.config_path else {
         return warn("config", "no config location ($HOME unset)", "set $HOME");
     };
-    if !path.exists() {
-        return warn(
+    let missing = || {
+        warn(
             "config",
             format!("{} does not exist", path.display()),
             "create it: simurvan config init",
-        );
-    }
-    match simurvan_config::load(path) {
-        Ok(l) if l.warnings.is_empty() => pass("config", format!("{} is valid", path.display())),
-        Ok(l) => warn(
+        )
+    };
+    match simurvan_config::load_for(path, host.config_owner) {
+        Ok(None) => missing(),
+        Ok(Some(l)) if l.warnings.is_empty() => {
+            pass("config", format!("{} is valid", path.display()))
+        }
+        Ok(Some(l)) => warn(
             "config",
             format!(
                 "{} is valid with {} warning(s)",
@@ -500,7 +508,7 @@ fn check_config(host: &Host) -> CheckResult {
             ),
             "see: simurvan config check",
         ),
-        Err(simurvan_config::ConfigError::Invalid { diagnostics, .. }) => fail(
+        Err(NotLoaded::Config(simurvan_config::ConfigError::Invalid { diagnostics, .. })) => fail(
             "config",
             format!(
                 "{} has {} error(s)",
@@ -512,7 +520,19 @@ fn check_config(host: &Host) -> CheckResult {
             ),
             "see: simurvan config check",
         ),
-        Err(e) => fail("config", e.to_string(), "see: simurvan config check"),
+        // toml's own message quotes the line it stopped at over several
+        // lines; a row of the report is one line (audit RX-CL-1).
+        Err(NotLoaded::Config(simurvan_config::ConfigError::Parse { .. })) => fail(
+            "config",
+            format!("{} is not valid system.toml", path.display()),
+            "see: simurvan config check",
+        ),
+        Err(NotLoaded::Config(e)) => fail("config", e.to_string(), "see: simurvan config check"),
+        Err(NotLoaded::Refused(e)) => fail(
+            "config",
+            e.to_string(),
+            "run `simurvan config check` without sudo",
+        ),
     }
 }
 

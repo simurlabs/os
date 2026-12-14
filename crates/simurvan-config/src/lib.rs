@@ -321,6 +321,72 @@ pub fn caller_path() -> Option<PathBuf> {
     sudo_user_path(sudo_user.as_deref(), &passwd).or_else(default_path)
 }
 
+/// The person a root process reads system.toml for (ADR 0096, audit
+/// RX-CL-1): under `sudo`, root (`euid` 0) reads the file `SUDO_USER`
+/// owns, so the read goes through [`load_owned`] with that person's uid
+/// and never quotes a file the link could point at. `None` when the
+/// process is not root, there is no `SUDO_USER`, it is root itself, or
+/// `passwd` does not know them: then the caller reads with its own rights.
+pub fn sudo_owner(euid: Option<u32>, sudo_user: Option<&str>, passwd: &str) -> Option<u32> {
+    let user = sudo_user.filter(|u| *u != "root")?;
+    (euid == Some(0)).then(|| uid_of(passwd, user)).flatten()
+}
+
+/// [`sudo_owner`] for this process: its effective uid from
+/// `/proc/self/status`, `$SUDO_USER` and `/etc/passwd`.
+pub fn caller_owner() -> Option<u32> {
+    let sudo_user = std::env::var("SUDO_USER").ok()?;
+    let euid = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| euid_of(&s));
+    let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    sudo_owner(euid, Some(&sudo_user), &passwd)
+}
+
+/// The effective uid in a `/proc/PID/status` text (its `Uid:` line's
+/// second field).
+fn euid_of(status: &str) -> Option<u32> {
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix("Uid:"))
+        .and_then(|v| v.split_whitespace().nth(1))
+        .and_then(|v| v.parse().ok())
+}
+
+/// Why [`load_for`] has no config to give.
+#[derive(Debug, thiserror::Error)]
+pub enum NotLoaded {
+    /// Read with the caller's own rights: the file's own error.
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    /// Read for its owner by a more privileged reader: one line that
+    /// quotes nothing of the file.
+    #[error(transparent)]
+    Refused(#[from] Refused),
+}
+
+/// Read system.toml for the person running the command: with
+/// [`load_owned`] as `owner` when root reads it for them ([`caller_owner`]),
+/// otherwise with [`load`]. `Ok(None)` when there is no file.
+///
+/// # Errors
+/// [`NotLoaded::Refused`] for what [`load_owned`] refuses,
+/// [`NotLoaded::Config`] for what [`load`] fails on.
+pub fn load_for(path: &Path, owner: Option<u32>) -> Result<Option<Loaded>, NotLoaded> {
+    match owner {
+        Some(uid) => Ok(load_owned(path, uid)?),
+        None => match load(path) {
+            Ok(l) => Ok(Some(l)),
+            Err(ConfigError::Io { source, .. })
+                if source.kind() == std::io::ErrorKind::NotFound =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e.into()),
+        },
+    }
+}
+
 fn default_path_from(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     // The XDG spec says relative values must be ignored.
     let base = xdg
@@ -332,6 +398,47 @@ fn default_path_from(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit RX-CL-1: root reads for the person `SUDO_USER` names, and
+    /// for no one else.
+    #[test]
+    fn sudo_owner_is_the_person_root_reads_for() {
+        let passwd = "root:x:0:0::/root:/bin/bash\nsaman:x:1000:1000::/home/saman:/bin/bash\n";
+        assert_eq!(sudo_owner(Some(0), Some("saman"), passwd), Some(1000));
+        assert_eq!(sudo_owner(Some(1000), Some("saman"), passwd), None);
+        assert_eq!(sudo_owner(None, Some("saman"), passwd), None);
+        assert_eq!(sudo_owner(Some(0), Some("root"), passwd), None);
+        assert_eq!(sudo_owner(Some(0), Some("ghost"), passwd), None);
+        assert_eq!(sudo_owner(Some(0), None, passwd), None);
+        assert_eq!(euid_of("Name:\tx\nUid:\t1000\t0\t0\t0\n"), Some(0));
+        assert_eq!(euid_of("Name:\tx\n"), None);
+    }
+
+    /// Audit RX-CL-1: [`load_for`] reads as the owner when there is one
+    /// (a refusal quotes nothing), and with the caller's rights otherwise.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn load_for_reads_as_the_owner_when_there_is_one() {
+        use std::os::unix::fs::MetadataExt as _;
+        let t = tempfile::tempdir().expect("tmp");
+        let me = std::fs::metadata(t.path()).expect("meta").uid();
+        let bad = t.path().join("bad.toml");
+        std::fs::write(&bad, "schema_version = 1\nroot:$6$SECRET\n").expect("write");
+        let refused = load_for(&bad, Some(me));
+        assert!(matches!(refused, Err(NotLoaded::Refused(_))), "{refused:?}");
+        assert!(!format!("{refused:?}").contains("SECRET"), "{refused:?}");
+        assert!(matches!(
+            load_for(&bad, None),
+            Err(NotLoaded::Config(ConfigError::Parse { .. }))
+        ));
+        let none = t.path().join("none.toml");
+        assert!(load_for(&none, Some(me)).expect("ok").is_none());
+        assert!(load_for(&none, None).expect("ok").is_none());
+        let good = t.path().join("good.toml");
+        std::fs::write(&good, EXAMPLE).expect("write");
+        assert!(load_for(&good, Some(me)).expect("ok").is_some());
+        assert!(load_for(&good, None).expect("ok").is_some());
+    }
 
     /// ADR 0096 (audit RC-1): what a privileged reader refuses, and that
     /// a refusal never quotes the file.

@@ -66,6 +66,19 @@ fn init_then_check_succeeds() {
     assert_eq!(code(&simurvan(&["config", "check", "--file", fs])), 0);
 }
 
+/// Audit RX-CL-2: the file `config init` writes (every first login's)
+/// names no project: the Project Rail shows only what the person adds.
+#[test]
+fn the_file_init_writes_names_no_project() {
+    let t = tempfile::tempdir().expect("tmp");
+    let f = t.path().join("system.toml");
+    let fs = f.to_str().expect("utf8");
+    assert_eq!(code(&simurvan(&["config", "init", "--file", fs])), 0);
+    let o = simurvan(&["project", "list", "--file", fs]);
+    assert_eq!(code(&o), 0, "{o:?}");
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "[]");
+}
+
 #[test]
 fn init_never_overwrites_without_force() {
     let t = tempfile::tempdir().expect("tmp");
@@ -212,6 +225,67 @@ fn theme_render_writes_atomically_without_backup() {
     assert!(!t.path().join("hypr/simurvan-theme.lua.bak").exists());
 }
 
+/// The subcommands clap lists under `Commands:` in `args --help`, without
+/// `help`.
+fn listed_commands(args: &[&str]) -> Vec<String> {
+    let mut a = args.to_vec();
+    a.push("--help");
+    let o = simurvan(&a);
+    assert_eq!(code(&o), 0);
+    String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .skip_while(|l| !l.starts_with("Commands:"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .filter_map(|l| l.split_whitespace().next().map(str::to_owned))
+        .filter(|c| c != "help")
+        .collect()
+}
+
+/// Audit RX-CL-12: docs/CLI.md, the stable interface, had drifted from the
+/// commands. Every visible command, and every subcommand of the groups
+/// whose rows name each one, has a row; a command that does not exist has
+/// none.
+#[test]
+fn every_visible_command_has_a_row_in_cli_md() {
+    let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/CLI.md"))
+        .expect("docs/CLI.md");
+    let commands = listed_commands(&[]);
+    assert!(commands.iter().any(|c| c == "doctor"), "{commands:?}");
+    for c in &commands {
+        assert!(
+            doc.contains(&format!("`simurvan {c}")),
+            "no row for `simurvan {c}`"
+        );
+    }
+    for group in [
+        "config", "theme", "project", "hardware", "machine", "monitors",
+    ] {
+        for sub in listed_commands(&[group]) {
+            assert!(
+                doc.contains(&format!("`simurvan {group} {sub}")),
+                "no row for `simurvan {group} {sub}`"
+            );
+        }
+    }
+    assert!(
+        !doc.contains("`simurvan apply"),
+        "a row for a command that does not exist"
+    );
+}
+
+/// Audit RX-CL-12: `theme render --help` named four of the six apps it
+/// renders for; it names every target the renderer has.
+#[test]
+fn theme_render_help_names_every_target() {
+    let o = simurvan(&["theme", "render", "--help"]);
+    assert_eq!(code(&o), 0);
+    let help = String::from_utf8_lossy(&o.stdout);
+    for t in simurvan_theme::render::Target::ALL {
+        assert!(help.contains(t.name()), "{} missing from: {help}", t.name());
+    }
+}
+
 #[test]
 fn theme_render_rejects_unknown_names() {
     assert_eq!(code(&simurvan(&["theme", "render", "nope"])), 2);
@@ -219,6 +293,19 @@ fn theme_render_rejects_unknown_names() {
         code(&simurvan(&["theme", "render", "foot", "--theme", "nope"])),
         2
     );
+    // `theme apply` with an unknown theme is a wrong argument too: exit 2
+    // and nothing written, as docs/CLI.md now says (audit RX-CL-5).
+    let t = tempfile::tempdir().expect("tmp");
+    let o = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .args(["theme", "apply", "--theme", "nope"])
+        .env("HOME", t.path())
+        .env("XDG_CONFIG_HOME", t.path().join(".config"))
+        .env("XDG_STATE_HOME", t.path().join(".local/state"))
+        .env_remove("SUDO_USER")
+        .output()
+        .expect("run");
+    assert_eq!(code(&o), 2);
+    assert_eq!(std::fs::read_dir(t.path()).expect("dir").count(), 0);
 }
 
 fn simurvan_env(args: &[&str], dir: &std::path::Path) -> Output {
@@ -426,8 +513,26 @@ fn system_changes_refuse_cleanly() {
     let broken = t.path().join(".config/simurvan/system.toml");
     std::fs::write(&broken, "schema_version = 1\nbogus = 1\n").expect("write");
     let o = run(&["update", "--file", broken.to_str().expect("utf-8 path")]);
-    assert_eq!(code(&o), 2);
+    // A file that does not validate is a failed check, exit 1, not a usage
+    // error (audit RX-CL-5).
+    assert_eq!(code(&o), 1);
     assert!(String::from_utf8_lossy(&o.stderr).contains("simurvan config check"));
+    // A file the caller names that is not there (a typo) stops the update
+    // too, before the machine is touched: exit 3, never the defaults
+    // (audit RX-CL-4).
+    let typo = t.path().join(".config/simurvan/sytem.toml");
+    let o = run(&[
+        "update",
+        "--dry-run",
+        "--file",
+        typo.to_str().expect("utf-8 path"),
+    ]);
+    assert_eq!(code(&o), 3);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("could not read") && err.contains("sytem.toml"),
+        "{err}"
+    );
     let root = std::fs::read_to_string("/proc/self/status").is_ok_and(|s| {
         s.lines()
             .find_map(|l| l.strip_prefix("Uid:"))
@@ -436,7 +541,7 @@ fn system_changes_refuse_cleanly() {
     });
     if !root {
         let o = run(&["update"]);
-        assert_eq!(code(&o), 2);
+        assert_eq!(code(&o), 1);
         assert!(String::from_utf8_lossy(&o.stderr).contains("simurvan config check"));
     }
 }

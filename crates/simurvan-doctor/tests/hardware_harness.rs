@@ -436,6 +436,7 @@ fn every_harness_machine_is_decided_as_its_file_expects() {
                 root: t.path().to_owned(),
                 path_dirs: Vec::new(),
                 config_path: None,
+                config_owner: None,
                 arch: simurvan_system::Arch::X86_64,
             };
             let hw = run_all(&host)
