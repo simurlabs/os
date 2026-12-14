@@ -441,6 +441,22 @@ fn system_changes_refuse_cleanly() {
     let o = run(&["update", "--file", broken.to_str().expect("utf-8 path")]);
     assert_eq!(code(&o), 2);
     assert!(String::from_utf8_lossy(&o.stderr).contains("simurvan config check"));
+    // A file the caller names that is not there (a typo) stops the update
+    // too, before the machine is touched: exit 3, never the defaults
+    // (audit RX-CL-4).
+    let typo = t.path().join(".config/simurvan/sytem.toml");
+    let o = run(&[
+        "update",
+        "--dry-run",
+        "--file",
+        typo.to_str().expect("utf-8 path"),
+    ]);
+    assert_eq!(code(&o), 3);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("could not read") && err.contains("sytem.toml"),
+        "{err}"
+    );
     let root = std::fs::read_to_string("/proc/self/status").is_ok_and(|s| {
         s.lines()
             .find_map(|l| l.strip_prefix("Uid:"))

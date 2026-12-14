@@ -5,7 +5,8 @@ Location: `$XDG_CONFIG_HOME/simurvan/system.toml`, else
 validate with `simurvan config check`. A full example lives in
 [config/system.example.toml](../config/system.example.toml).
 
-`simurvan update` reads one file (ADR 0096): `--file`; under `sudo`, the
+`simurvan update` reads one file (ADR 0096): `--file` (a named file that
+is not there stops the update, exit 3); under `sudo`, the
 invoking person's; run by root with no person behind it (root's services:
 hardware-later, apps-online, the display fallback), only the machine's
 **`/etc/simurvan/system.toml`** (root-owned, a regular file, not a link;

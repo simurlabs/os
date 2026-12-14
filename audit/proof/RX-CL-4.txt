@@ -1,0 +1,23 @@
+Audit RX-CL-4: `simurvan update --file PATH` with a PATH that is not there used the defaults in silence.
+`sudo simurvan update --file ~/.config/simurvan/sytem.toml` (a typo) ran with the default retention
+and a snapshot and said nothing about the file; `update --dry-run --file ./nope.toml` went on to the
+machine checks. docs/CONFIG.md says the caller named `--file`, and a named file that does not load
+stops the update.
+
+Root cause: settings_for() matched `Source::Named(path) if path.exists()`; otherwise `Source::Named(_)`
+fell into the same arm as the caller's own absent default file, which gives the defaults.
+Fix: a named file that is not there is `error: could not read PATH: <io error>`, EXIT_IO (3), before
+anything runs. Only `Source::Own` may be absent.
+Tests:
+  simurvan-cli src/sys_cmds.rs  tests::a_named_file_is_read_as_before (a named /nonexistent file is Err)
+  simurvan-cli tests/cli.rs     system_changes_refuse_cleanly (`update --dry-run --file .../sytem.toml`
+    exits 3 and says "could not read ... sytem.toml")
+
+BEFORE (old settings_for arm, new tests):
+  sys_cmds::tests::a_named_file_is_read_as_before ... FAILED (panicked at sys_cmds.rs:1180, Ok, not Err)
+  system_changes_refuse_cleanly ... FAILED
+    left: 1   (the run went on past the settings to the machine checks)
+    right: 3
+AFTER:
+  sys_cmds::tests::a_named_file_is_read_as_before ... ok
+  system_changes_refuse_cleanly ... ok
