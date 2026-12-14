@@ -5,6 +5,8 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Tests (a failed step of the ADR 0090 test says why)
+- `tests/adr_0090_test.sh` printed only the name of a failed step. The loop-mount part failed once on a CI runner (resize and balance, passed on rerun) and the log held no reason. A failed step now shows the command's own output (first 20 lines). Behaviour is unchanged; the test does not pass or fail differently.
 ### Fixed (the installer writes the /.snapshots fstab line even when a commented one is there)
 - The snapper step skipped its fstab line when any line, a `#` comment included, mentioned `/.snapshots`, so a system whose only such line was commented out booted without the mount. Only a real line (mount point in field 2) counts now. Test: `tests/installer_test.sh` (SH-H3).
 ### Tests (a rollback waits for a running update, pacman, or a cut-off rollback)
