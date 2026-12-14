@@ -365,6 +365,9 @@ check "EXPORT_TO writes the subkeys of a whole key, the primary stubbed" bash -c
     GNUPGHOME='$W/e2' gpg --batch --quiet --import '$W/medium.gpg' 2>/dev/null &&
     GNUPGHOME='$W/e2' gpg --batch --with-colons --list-secret-keys '$FPR' | awk -F: '\$1 == \"sec\" { exit \$15 != \"#\" }' &&
     GNUPGHOME='$W/e2' gpg --batch --yes --local-user '$FPR' --detach-sign -o '$W/m.sig' '$W/data' 2>/dev/null"
+check "EXPORT_TO leaves the caller's keyring without the key (audit RX-CI-11)" bash -c "
+    ! GNUPGHOME='$W/e' gpg --batch --with-colons --list-secret-keys 2>/dev/null | grep -q '^sec' &&
+    ! GNUPGHOME='$W/e' gpg --batch --with-colons --list-keys '$FPR' 2>/dev/null | grep -q '^pub'"
 # The key in use until the owner makes the signing subkeys: a primary
 # alone that signs. It still works, warned.
 gpg_ --passphrase '' --quick-gen-key 'Legacy <l@test.invalid>' ed25519 sign 1y

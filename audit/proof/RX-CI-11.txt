@@ -1,0 +1,20 @@
+Audit RX-CI-11: in iso.yml's release-build, import-signing-key.sh imported the release subkey
+into the job's default keyring (~/.gnupg, /github/home) before writing EXPORT_TO. "Forget the
+exported key" removed only $RUNNER_TEMP/medium-key.gpg, so the secret subkey stayed in the
+default keyring while cargo, makepkg and mkarchiso ran, and ADR 0144 decision 4's "removed when
+the build ends" did not hold for that copy.
+Root cause: with EXPORT_TO the script still imported into GNUPGHOME.
+Fix: with EXPORT_TO set, the script imports into a throwaway GNUPGHOME (mktemp -d), exports from
+it, and removes it (and its agent) on exit. The job's keyring never holds the key; the exported
+file is the only copy, and the workflow already removes it. ADR 0144's statement now holds, so no
+ADR change. The real fix stays the planned split of iso/build.sh into two jobs.
+Test: tests/signing_isolation_test.sh "EXPORT_TO leaves the caller's keyring without the key":
+after an EXPORT_TO run, the caller's GNUPGHOME has no secret key and no public key of FPR (the
+existing EXPORT_TO checks still pass: the file holds subkeys that sign).
+
+BEFORE (import-signing-key.sh as on main, new test):
+  FAIL EXPORT_TO leaves the caller's keyring without the key (audit RX-CI-11)
+  signing isolation: 46 passed, 1 failed
+
+AFTER:
+  signing isolation: 47 passed, 0 failed
