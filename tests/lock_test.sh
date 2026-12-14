@@ -13,6 +13,9 @@
 # own, never in hypridle's unit (whose restart stopped it); Hyprland lets a
 # new lock screen take over a session whose lock screen died, and the Lock
 # key works on the lock screen to start one; no lock passes a grace period.
+# ADR 0158 (audit RX-UI-3): hypridle is never given up for good during a
+# session (five failures in 30 s left it failed, and the lid then slept the
+# machine unlocked), and a stop the desktop did not ask for is said once.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -210,6 +213,54 @@ check "... started again when it dies" grep -qx 'Restart=on-failure' "$UNIT"
 check "... with Simurvan's config" grep -qx 'ExecStart=/usr/bin/hypridle -c /usr/share/simurvan/hypr/hypridle.conf' "$UNIT"
 check "the desktop no longer starts hypridle as a plain process" test "$(grep -c 'exec_cmd("hypridle' "$AUTOSTART")" -eq 0
 check "the desktop starts the unit" grep -qF 'systemctl --user restart simurvan-hypridle.service' "$AUTOSTART"
+
+
+# ADR 0158: never given up during a session, with a growing wait; a stop
+# the desktop did not ask for is said, in one notification.
+unit_has() { grep -qx -- "$1" "$UNIT"; }
+check "hypridle is never given up for good (no start limit)" unit_has 'StartLimitIntervalSec=0'
+check "... and no burst that would still give up" test "$(grep -c '^StartLimitBurst=' "$UNIT")" -eq 0
+check "... started again after 1 s, then after longer waits up to 10 s" \
+    bash -c 'grep -qx "RestartSec=1" "$1" && grep -qx "RestartSteps=3" "$1" && grep -qx "RestartMaxDelaySec=10" "$1"' _ "$UNIT"
+check "... and a stop it did not ask for runs the notice (its failure never fails the unit)" \
+    unit_has 'ExecStopPost=-/usr/share/simurvan/bin/idle-lock-stopped'
+STOPPED=$ROOT/system/usr/share/simurvan/bin/idle-lock-stopped
+# notify-send: logs, prints the id it was asked to replace, or 7.
+cat >"$bin/notify-send" <<'S'
+#!/usr/bin/env bash
+echo "notify-send $*" >>"$WORK/calls"
+id=7
+while (($#)); do [[ $1 == -r ]] && id=$2; shift; done
+echo "$id"
+S
+chmod +x "$bin/notify-send"
+mkdir -p "$work/xdg"
+run_stopped() { # run_stopped RESULT: the notice as systemd runs it
+    rm -f -- "$work/calls"
+    env -i PATH="$bin:/usr/bin:/bin" WORK="$work" XDG_RUNTIME_DIR="$work/xdg" SERVICE_RESULT="$1" \
+        bash "$STOPPED" >/dev/null 2>&1
+    rc=$?
+    calls=$(cat -- "$work/calls" 2>/dev/null)
+}
+run_stopped success
+check "a stop the desktop asked for (the logout) says nothing" test -z "$calls"
+check "... exits 0" test "$rc" -eq 0
+run_stopped signal
+check "a crash says the idle lock stopped" \
+    has "notify-send -a Simurvan -u critical -p The idle lock stopped; it is starting again Until it is back, the screen does not lock by itself or before the lid sleeps. Press Super+Ctrl+L to lock now."
+check "... exits 0" test "$rc" -eq 0
+run_stopped exit-code
+check "the next one replaces it, never a second notification" has_prefix "notify-send -a Simurvan -u critical -p -r 7 "
+rm -f -- "$work/xdg/simurvan-idle-lock-notice"
+echo 42 >"$work/elsewhere"
+ln -s "$work/elsewhere" "$work/xdg/simurvan-idle-lock-notice"
+run_stopped core-dump
+check "a link in the id's place is not read" has_prefix "notify-send -a Simurvan -u critical -p The idle lock"
+check "... nor written through" bash -c '[[ $(cat "$1") == 42 && ! -L $2 && $(cat "$2") == 7 ]]' _ "$work/elsewhere" "$work/xdg/simurvan-idle-lock-notice"
+rm -f -- "$work/xdg/simurvan-idle-lock-notice"
+printf '#!/bin/sh\nexit 1\n' >"$bin/notify-send"
+run_stopped signal
+check "no notification daemon: still exits 0" test "$rc" -eq 0
 
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

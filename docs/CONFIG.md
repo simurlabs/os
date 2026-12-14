@@ -77,7 +77,7 @@ layers (`layers`) and the default apps (`apps`).
 | `input` | keyboard (US English alone by default; the installer's layout first, Persian after it only when installed in `Asia/Tehran`, Alt+Shift only with two layouts or more: ADR 0030, 0078), key repeat, touchpad | |
 | `look` | gaps, layout, decoration | |
 | `apps` | `simurvan.apps`: `terminal` foot, `launcher` fuzzel, `files` Nautilus, `browser` Chromium, `editor` Neovim in foot | `simurvan.apps.browser = "firefox"` |
-| `autostart` | what starts with the desktop: hypridle (the user service `simurvan-hypridle.service`, restarted when it dies; ADR 0132), the shell, mako, hyprsunset, the polkit agent | |
+| `autostart` | what starts with the desktop: hypridle (the user service `simurvan-hypridle.service`, restarted when it dies, never given up during a session, and a crash said in a notification; ADR 0132, ADR 0158), the shell, mako, hyprsunset, the polkit agent | |
 | `rules` | window rules | |
 | `keys` | the keys of [KEYBINDINGS.md](KEYBINDINGS.md); they open `simurvan.apps` | your own `hl.bind(...)` |
 | `bar` (JSON) | clock format, date calendar, workspace count | `{ "clock": "hh:mm" }` |
