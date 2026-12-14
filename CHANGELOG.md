@@ -7,6 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Fixed (recheck: the command line's output, a racing test, a changelog name)
 - `simurvan hardware plan`, `hardware modules`, `machine gpu-modules` and `doctor` said nothing and exited 0 (doctor: the checks' status) when their output could not be written, such as to a full disk behind a redirect; docs/CLI.md says exit 3. They now write as every other report does: a reader that stops early is still success, any other failed write is `error: could not write the output: …` and exit 3. Test: `a_full_disk_behind_the_output_is_exit_3` (audit RX-CL-6).
+- A test of the helper runner, `a_process_left_holding_the_output_does_not_hold_the_call`, failed now and then on a busy machine: it looked for the killed process's end a moment before the kernel records it. It now waits up to 5 s for it, as its sibling test does; what it checks is unchanged (audit RX-CL-19).
 
 ### Fixed (recheck: the command line and the config)
 - Under `sudo`, `simurvan doctor`, `config check` and `config get` read the person's `system.toml` with root's rights: a link in its place to a root-only file had the file's line printed in toml's error (and broke doctor's columns), and a FIFO hung `config check` for ever. Under `sudo` they now read it as the person's own (ADR 0096, as `update` does): what cannot be used is one line that quotes nothing of the file, exit 1. Doctor's config row is one line also without `sudo` (audit RX-CL-1).
