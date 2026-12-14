@@ -78,6 +78,7 @@ fn healthy() -> (tempfile::TempDir, Host) {
         root: r.to_path_buf(),
         path_dirs: vec![bin],
         config_path: Some(cfg),
+        config_owner: None,
         arch: simurvan_system::Arch::X86_64,
     };
     (t, host)
@@ -171,6 +172,53 @@ fn config_states() {
     fs::remove_file(&cfg).expect("rm");
     assert_eq!(status_of(&host, "config"), Status::Warn);
     drop(t);
+}
+
+/// Audit RX-CL-1: the config row is one line that quotes nothing of the
+/// file. Under `sudo` (`config_owner`) a link to a file the person does
+/// not own and a FIFO are refused at once; without it, a file that is not
+/// toml is named, not printed.
+#[test]
+fn the_config_row_is_one_line_that_quotes_nothing_of_the_file() {
+    use std::os::unix::fs::MetadataExt as _;
+    let (t, mut host) = healthy();
+    let me = fs::metadata(t.path()).expect("meta").uid();
+    let cfg = host.config_path.clone().expect("cfg");
+    let row = |host: &Host| {
+        run_all(host)
+            .into_iter()
+            .find(|r| r.id == "config")
+            .expect("config row")
+    };
+    let quiet = |r: &simurvan_doctor::CheckResult| {
+        let text = r.to_string();
+        assert_eq!(r.status, Status::Fail, "{text}");
+        assert!(!r.summary.contains('\n'), "{text}");
+        assert!(!text.contains("SECRET"), "{text}");
+    };
+    fs::write(&cfg, "schema_version = 1\nroot:$6$SECRET:19000::\n").expect("write");
+    quiet(&row(&host));
+
+    let secret = t.path().join("secret");
+    fs::write(&secret, "schema_version = 1\nroot:$6$SECRET:19000::\n").expect("write");
+    fs::remove_file(&cfg).expect("rm");
+    std::os::unix::fs::symlink(&secret, &cfg).expect("link");
+    host.config_owner = Some(me + 1);
+    quiet(&row(&host));
+
+    fs::remove_file(&cfg).expect("rm");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&cfg)
+            .status()
+            .is_ok_and(|s| s.success())
+    );
+    host.config_owner = Some(me);
+    quiet(&row(&host));
+
+    fs::remove_file(&cfg).expect("rm");
+    fs::write(&cfg, simurvan_config::EXAMPLE).expect("write");
+    assert_eq!(row(&host).status, Status::Pass);
 }
 
 #[test]

@@ -1,0 +1,31 @@
+Audit RX-CL-1: under sudo, doctor / config check / config get read the person's system.toml with root's rights.
+`sudo simurvan doctor` and `sudo simurvan config check` pick the invoking user's file (SUDO_USER) but
+opened it as root. A link in its place to a root-only file (for example /etc/shadow) had the file's line
+quoted in toml's parse error, which also broke doctor's column layout; a FIFO in its place hung
+`config check` for ever.
+
+Root cause: the person's file was read with plain std::fs reads under euid 0, not through the
+owner-checked reader `update` already uses (ADR 0096).
+Fix: simurvan-config gains `caller_owner()` (euid 0 + SUDO_USER -> that account's uid), `sudo_owner()`
+and `load_for(path, owner)`, which read through `load_owned` when there is an owner: a link the person
+did not make or to a file not theirs, a FIFO, another account's file, one over 256 KiB or not valid is
+one line that quotes nothing of the file, exit 1. `config check`, `config get` and doctor's config row
+use it; doctor's config row is one line also without sudo.
+Tests:
+  simurvan-config src/lib.rs  sudo_owner_is_the_person_root_reads_for
+  simurvan-config src/lib.rs  load_for_reads_as_the_owner_when_there_is_one
+  simurvan-cli    src/main.rs read_for_owner_tests::a_link_to_a_file_the_person_does_not_own_and_a_fifo_are_refused
+  simurvan-doctor tests/fake_host.rs the_config_row_is_one_line_that_quotes_nothing_of_the_file
+
+BEFORE (worktree at the RX-CL-3 commit with the new tests, the owner check shimmed to the old plain read,
+doctor's check_config as before):
+  the_config_row_is_one_line_that_quotes_nothing_of_the_file --- FAILED
+    [FAIL] config  .../home/u/.config/simurvan/system.toml: TOML parse error at line 2, column 5
+      |
+    2 | root:$6$SECRET:19000::
+    (the foreign file's line is quoted and the row spans several lines)
+  read_for_owner_tests::a_link_to_a_file_the_person_does_not_own_and_a_fifo_are_refused
+    ... has been running for over 60 seconds (opening the FIFO blocks; killed by hand)
+AFTER (this commit), RUSTFLAGS="-D warnings" cargo test -p simurvan-config -p simurvan-cli -p simurvan-doctor --locked:
+  test result: ok. 67 passed / 30 passed / 25 passed / 13 passed / 2 passed / 121 passed / 14 passed / 2 passed
+  0 failed in every binary.

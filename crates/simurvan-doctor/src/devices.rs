@@ -767,6 +767,7 @@ mod tests {
                 root: t.path().to_owned(),
                 path_dirs: vec![t.path().join("usr/bin")],
                 config_path: None,
+                config_owner: None,
                 arch: simurvan_system::Arch::X86_64,
             };
             let m = Self { _t: t, h };
@@ -857,6 +858,7 @@ mod tests {
             root: t.path().to_owned(),
             path_dirs: vec![],
             config_path: None,
+            config_owner: None,
             arch: simurvan_system::Arch::X86_64,
         };
         for r in [renderer(&h), video(&h), audio(&h), wifi(&h)] {

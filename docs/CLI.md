@@ -16,10 +16,10 @@ A reader that closes stdout early (`simurvan state | head -1`, `| grep -q`) is n
 
 | Command | Since | Changes the system? |
 |---|---|---|
-| `simurvan doctor` | 0.0.1 | never |
+| `simurvan doctor` | 0.0.1 | never; under `sudo` its config row reads the invoking user's file as `config check` does, and is one line that quotes nothing of the file |
 | `simurvan config path [--file F]` | 0.0.1 | never; under `sudo`, the invoking user's file (`SUDO_USER`), as `doctor` |
-| `simurvan config check [--file F]` | 0.0.1 | never; under `sudo`, the invoking user's file (`SUDO_USER`), as `doctor` |
-| `simurvan config get KEY [--file F]` | Unreleased | never; prints one key (`appearance.reduced_motion`) as a script reads it: a string as it is, a number, `true`/`false`, a list or table as JSON, an unset key (`system.timezone`) as an empty line. No file: the default. A file that is not valid: nothing printed, exit 1; a key system.toml does not have: exit 2. The file as `config check` finds it. The session and the login screen read reduced motion with it (ADR 0135) |
+| `simurvan config check [--file F]` | 0.0.1 | never; under `sudo`, the invoking user's file (`SUDO_USER`), as `doctor`, read as theirs (ADR 0096): a link they did not make or to a file not theirs, a FIFO, a file of another account, one over 256 KiB or not valid is one line that quotes nothing of it, exit 1 (run it without `sudo` for the details) |
+| `simurvan config get KEY [--file F]` | Unreleased | never; prints one key (`appearance.reduced_motion`) as a script reads it: a string as it is, a number, `true`/`false`, a list or table as JSON, an unset key (`system.timezone`) as an empty line. No file: the default. A file that is not valid: nothing printed, exit 1; a key system.toml does not have: exit 2. The file as `config check` finds it, under `sudo` read as `config check` reads it. The session and the login screen read reduced motion with it (ADR 0135) |
 | `simurvan config init [--file F] [--force]` | 0.0.1 | writes the config file only; atomic; `--force` keeps `.bak`; `$HOME`'s file, also under `sudo` (never a root-owned file in someone's home) |
 | `simurvan theme list` | Unreleased | never |
 | `simurvan theme check` | Unreleased | never; exit 1 if a built-in theme fails WCAG AA |

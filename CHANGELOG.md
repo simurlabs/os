@@ -6,6 +6,7 @@ versioning: [SemVer](https://semver.org).
 ## [Unreleased]
 
 ### Fixed (recheck: the command line and the config)
+- Under `sudo`, `simurvan doctor`, `config check` and `config get` read the person's `system.toml` with root's rights: a link in its place to a root-only file had the file's line printed in toml's error (and broke doctor's columns), and a FIFO hung `config check` for ever. Under `sudo` they now read it as the person's own (ADR 0096, as `update` does): what cannot be used is one line that quotes nothing of the file, exit 1. Doctor's config row is one line also without `sudo` (audit RX-CL-1).
 - The Project Rail showed a project named "simurvan" at `~/code/simurvan` on every new account: the first `system.toml`, written by `simurvan config init`, was the shipped example, which set that project. The example's project is now commented out, so the first file names none, and the Rail shows only the projects you add (audit RX-CL-2).
 - A project's `terminals`, `open_editor` and `browser_profile` were accepted in silence although nothing reads them: the Project Rail takes a project's name, path and icon, and opens one terminal in its folder. Each now warns `not applied yet` (phase 4) in `simurvan config check` and `simurvan doctor`, and `docs/CONFIG.md` marks them so (audit RX-CL-3).
 
