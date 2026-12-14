@@ -27,7 +27,7 @@ crossfades the feathers into gilt letters in about 120 ms and the reveal
 resets on Return, a wrong password and another person (LOGIN-TAB, kept as
 merged); a tiny gilt hint under the line for Caps Lock or a layout other
 than the default, only when relevant; reduced motion is static; a key
-costs at most one small image and no dropped frame. Omarchy is learn-only
+costs at most one small image and no dropped frame. The third-party distro is learn-only
 here as everywhere: nothing of its code, art or text.
 
 ## Decision

@@ -612,7 +612,7 @@ devices = [
 [[row]]
 id = "nvidia-n1x"
 group = "nvidia-driver"
-reason = "NVIDIA's N1X (RTX Spark) and GB10 on aarch64: its GPU needs NVIDIA's kernel support for the SoC, which Simurvan does not ship yet; scope as Omarchy's: ASUS ProArt P14 and P16, Dell XPS 16"
+reason = "NVIDIA's N1X (RTX Spark) and GB10 on aarch64: its GPU needs NVIDIA's kernel support for the SoC, which Simurvan does not ship yet; scope: ASUS ProArt P14 and P16, Dell XPS 16"
 source = ["https://github.com/NVIDIA/open-gpu-kernel-modules (README 620.85.02: 0x2e03, 0x2e06, 0x2e13 RTX Spark N1X; 0x2e12 GB10)"]
 note = "N1X support is a placeholder: its kernel comes in a later change (ADR 0042); the desktop draws in software until then (ADR 0036)"
 [[row.when]]

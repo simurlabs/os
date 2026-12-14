@@ -11,7 +11,7 @@
 
 ## Context
 Saman asked (2026-12-01) for an audit of Simurvan's ISO and installer
-against `omacom/omarchy-iso` (read at `c6b2ca9`, MIT; used for comparison
+against the third-party distro's ISO (read at `c6b2ca9`, MIT; used for comparison
 only, nothing copied) and a design that goes past it.
 
 What Simurvan has today (read from `main` at `2d6aa75`):
@@ -50,7 +50,7 @@ Repository hygiene found in the audit:
 
 ### Comparison
 
-| | Simurvan today | omarchy-iso | Simurvan next (this ADR) |
+| | Simurvan today | Third-party distro's ISO | Simurvan next (this ADR) |
 |---|---|---|---|
 | Installer language | Rust engine + Rust TUI, typed plan | Python orchestrator over archinstall + Bash builder, C image writer | Rust engine as an explicit phase machine with a JSON event stream; TUI stays the one frontend in phase 1 |
 | How the system lands on disk | `pacstrap` from the network (pinned day) | pre-built btrfs image in squashfs, raw block write, new fsid, grow, reshape subvolumes, per-machine pacstrap delta from an offline mirror | `btrfs send` stream (zstd) received into the new filesystem as read-only `@factory`, `@` snapshotted from it; no raw write, no fsid rewrite, no resize; per-machine packages from the ISO |

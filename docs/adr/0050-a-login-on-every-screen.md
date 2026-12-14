@@ -43,8 +43,7 @@ proves either the desktop or the fallback draws.
      be shared with the display: ADR 0036's "no renderer left", now
      traced to the line. `MESA_LOADER_DRIVER_OVERRIDE=kms_swrast` fixes
      the compositor but breaks clients, which get the render node, where
-     dumb buffers are refused (a report on UTM with Hyprland 0.56.1,
-     https://github.com/ya-luotao/msb-omarchy/blob/main/docs/assessment.md).
+     dumb buffers are refused (a public report on UTM with Hyprland 0.56.1).
    - Where Mesa has no 3D driver for the card, it falls back to
      `kms_swrast` (llvmpipe on the primary node) by itself, for Hyprland
      and its clients alike. Every display of the GPU matrix does that
@@ -61,7 +60,7 @@ proves either the desktop or the fallback draws.
    Linux drives with simpledrm (`simple-framebuffer`). Hyprland runs there
    on llvmpipe (https://bbs.archlinux.org/viewtopic.php?id=313336,
    2026-04: aquamarine "with driver simpledrm", "Renderer: llvmpipe").
-   One report says otherwise for the same versions (Omarchy #21182: a
+   One report says otherwise for the same versions (a third-party distro issue: a
    session hung on simpledrm on an Apple M3 Pro); the `ramfb` case below
    is what shows it here. The matrix had no such case.
 3. **doctor said "drawn with the GPU" on every one of those cards**, which
@@ -93,8 +92,8 @@ proves either the desktop or the fallback draws.
    not judged). No text can show on that boot; only a later boot can do
    better (below, not in this decision).
 
-Omarchy (basecamp/omarchy) was read for this only to learn: it has no
-fallback of this kind (its `omarchy-hw-software-rendering` asks Mesa,
+The third-party distro was read for this only to learn: it has no
+fallback of this kind (its software-rendering check asks Mesa,
 after the fact, whether the session is on llvmpipe). Nothing is copied.
 
 ## Decision

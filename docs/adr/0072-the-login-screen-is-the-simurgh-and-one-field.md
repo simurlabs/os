@@ -6,8 +6,8 @@
 
 ## Context
 
-Saman, 2026-12-08: a login screen as simple as Omarchy's but far more
-beautiful, distinctive and Simurvan's own. Omarchy's idea, and only its
+Saman, 2026-12-08: a login screen as simple as the third-party distro's but far more
+beautiful, distinctive and Simurvan's own. The third-party distro's idea, and only its
 idea (learn-only, nothing of its code, assets, proportions, fonts or
 palette is used): on a dark screen one large brand mark in the centre, and
 under it one password field with a lock and an eye that shows the

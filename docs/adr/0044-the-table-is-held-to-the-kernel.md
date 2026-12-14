@@ -31,7 +31,7 @@ Lake, Battlemage and Panther Lake graphics are driven by `xe`, not
 IPU6 and IPU7; Wi-Fi 7 cards are Intel BE200/BE201, MediaTek MT7925,
 Qualcomm WCN7850 and Realtek RTL8922AE; laptops have sensor hubs and USB4.
 
-Omarchy (`install/config/hardware/`) was read for what such machines need
+The third-party distro (`install/config/hardware/`) was read for what such machines need
 and how it goes wrong; nothing of it is taken. It installs for current
 hardware by name patterns and DMI strings run once, and has no way to know
 that a kernel it ships drives hardware its scripts never mention, or that

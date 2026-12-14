@@ -51,7 +51,7 @@ What others do (read 2026-12-11, not copied):
   (mkinitcpio d613b21 `init_functions`: `poll_device`, 10 s by default),
   then searches removable and then fixed partitions once, each with
   `mount -r`: the same journal replay, after a 10 s wait.
-- omarchy-iso (8942f19): uses archiso's hooks for the medium; its own
+- The third-party distro's ISO (8942f19): uses archiso's hooks for the medium; its own
   early start on Qualcomm machines (`builder/qualcomm/early-startup`) waits
   for the `UUID=` device by blkid or its by-uuid link and mounts only that
   one; it never looks into other partitions.

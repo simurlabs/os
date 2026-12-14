@@ -28,9 +28,9 @@ x86_64 to the Arch Linux Archive, and that does not carry over:
   | Signatures | signed databases | package `.sig` files, key `9B2C213B21883BB65CE2FB900CF25682E6BA0751`; database unsigned (`extra.db.sig` returns 403) |
   | Maintainers | an established project | independent individuals |
 
-  ALARM's advantages are older boards and Apple Silicon (Asahi builds on
-  ALARM; Omarchy took ALARM for aarch64 in omacom/omarchy#16065,
-  2026-10-20). ADR 0005 supports Intel and AMD graphics only until 1.0-beta,
+  ALARM's advantages are older boards and Apple Silicon (a downstream
+  Apple Silicon project builds on ALARM; the third-party distro took ALARM
+  for aarch64 on 2026-10-20). ADR 0005 supports Intel and AMD graphics only until 1.0-beta,
   so neither counts for us yet: our aarch64 targets are virtual machines
   (UTM, Parallels, cloud) and the arm64 runner.
 - **Hosting.** A full dated copy of drzee's core and extra is 15,459 packages,

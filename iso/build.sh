@@ -378,7 +378,7 @@ rm -rf -- "$fetchdb"
 # directory: the first pass is told the image stage is done and builds
 # everything up to it; the manifest of the ISO's tree goes in; the second
 # pass finds every other stage done and only writes the image.
-# A valid GPT (2026-12-01, learned from omarchy-iso's docs/usb-boot.md).
+# A valid GPT (2026-12-01, learned from the third-party distro's ISO docs).
 # mkarchiso gives an ISO that also boots through BIOS an invalid one
 # (-isohybrid-gpt-basdat: the MBR first, a GPT behind it that firmware does
 # not take). UEFI firmware then reaches the boot files only through El

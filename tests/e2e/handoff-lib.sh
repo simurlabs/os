@@ -288,7 +288,7 @@ e2e_handoff_verdict() { # e2e_handoff_verdict TSV LOG: PASS|MEASURE|FAIL line; 1
 }
 
 # ADR 0074: Return to the desktop's first complete frame on the CI VM,
-# measured by the guest (the cover's speed line). Omarchy 4.6 takes about
+# measured by the guest (the cover's speed line). The third-party distro (4.6) takes about
 # 7.5 s to its wallpaper and 8.5 s to its dock on real hardware (Saman's
 # recording, 2026-12-09); main took 3.6 to 4.2 s from the password typed
 # to the shell's layers on the CI VM before ADR 0074 (ISO E2E runs

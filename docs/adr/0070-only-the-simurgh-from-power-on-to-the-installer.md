@@ -35,7 +35,7 @@ What a user saw before this:
   Plymouth's own themes and installed Arch's logo as the spinner theme's
   watermark: shown only if the theme were changed, but on the machine.
 
-Omarchy (learn-only, nothing copied) shows a static logo and a timer-driven
+The third-party distro (learn-only, nothing copied) shows a static logo and a timer-driven
 progress bar on its installed system and no splash at all on its ISO, and
 silences failures (`loglevel=0`, `systemd.show_status=false`).
 

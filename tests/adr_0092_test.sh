@@ -7,7 +7,7 @@
 #
 # 1. The ADR: accepted (2026-12-13), indexed, in the changelog; it cites
 #    the kernel's documentation for each option and records what archiso and
-#    omarchy-iso do.
+#    the third-party distro's ISO do.
 # 2. The search (_sm_scan and its handler), run in dash and busybox ash
 #    against stand-ins for lsblk, blkid, blockdev, mount and losetup:
 #    removable disks from the first pass, the machine's own disks only from
@@ -56,7 +56,7 @@ if [[ -n $A ]]; then
     ok "XFS's and f2fs's (norecovery)" bash -c "grep -q 'admin-guide/xfs.rst' '$A' && grep -q 'filesystems/f2fs.rst' '$A'"
     ok "ntfs3's read-only log handling" grep -q 'fs/ntfs3/fslog.c' "$A"
     ok "it records what archiso does" grep -q 'mkinitcpio-archiso' "$A"
-    ok "and omarchy-iso" grep -q 'omarchy-iso' "$A"
+    ok "and the third-party distro's ISO" grep -qi "the third-party distro's ISO" "$A"
     ok "it says what was not measured on hardware" grep -qi 'not on real hardware\|no real hardware' "$A"
     ok "the index lists it" grep -q "$(basename "$A")" "$ROOT/docs/adr/README.md"
     ok "the changelog has it under Unreleased" bash -c "sed -n '/^## \[Unreleased\]/,/^## \[/p' '$ROOT/CHANGELOG.md' | grep -q 'ADR 0092'"

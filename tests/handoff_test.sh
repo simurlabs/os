@@ -268,11 +268,11 @@ out=$(e2e_login_verdict "$W/login-good.tsv" "$W/slow.log")
 check "0074: a slow login says how slow, and the gate" grep -q 'took 6100 ms, over the gate of 4500 ms' <<<"$out"
 out=$(e2e_login_verdict "$W/login-good.tsv" "$W/fast.log")
 check "0074: a pass says how fast" grep -q 'in 1830 ms (gate 4500 ms' <<<"$out"
-check "0074: the gate is well under Omarchy 4.6's 7.5 s" test "$E2E_ENTER_GATE_MS" -lt 7500
+check "0074: the gate is well under the third-party distro's 7.5 s" test "$E2E_ENTER_GATE_MS" -lt 7500
 # The gate per runner CPU class (ADR 0074, amendment "a gate per runner
 # CPU class"; ADR 0051): the run's timings.tsv's cpu row picks it.
 for c in "${!E2E_ENTER_GATES_MS[@]}"; do
-    check "0074: the gate of $c is well under Omarchy 4.6's 7.5 s" test "${E2E_ENTER_GATES_MS[$c]}" -lt 7500
+    check "0074: the gate of $c is well under the third-party distro's 7.5 s" test "${E2E_ENTER_GATES_MS[$c]}" -lt 7500
     check "0074: the gate of $c is a class host-cpu.sh can name (lower case, no marks)" bash -c '[[ $1 == "${1,,}" && $1 != *"("* && $1 != *" @ "* ]]' _ "$c"
 done
 printf 'cpu\tAMD EPYC 7763\t4\tAMD EPYC 7763 64-Core Processor\ninstall\t300\tended\n' >"$W/t-7763.tsv"

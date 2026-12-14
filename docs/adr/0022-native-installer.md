@@ -47,7 +47,7 @@ format moves between releases (ADR 0007's own warning).
    → *Where* (disk) → *You* (name, user, password, time zone, keyboard) →
    *Look again* (everything that will happen, with the disk's path, model,
    size and current partitions, and what will be erased) → *Installing*
-   (steps with progress) → *Done* (verification, reboot). Omarchy's
+   (steps with progress) → *Done* (verification, reboot). The third-party distro's
    installer is at most the reminder that installing can be simple: no
    code, assets, layout, wording, documentation or flow of it is used.
 4. **Phase 1 installs on a whole disk** (clean install). Plan: GPT, ESP
