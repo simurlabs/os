@@ -1385,6 +1385,11 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
         return Err(Error::NotRoot);
     }
     let _lock = lock(m)?;
+    // Ctrl+C, SIGTERM and a hangup are held while the system is put back
+    // (audit RX-SY-12), as an update holds them (ADR 0120): the programs it
+    // starts get a group of their own, and an undo is never cut off half
+    // way by a manual `--recover`'s Ctrl+C or the unit's stop.
+    let _held = crate::interrupt::hold();
     crate::sweep_stale_temps(m);
     let armed = fallback::is_armed(m);
     // A rollback cut off first: it decides which root this is, and the
@@ -4797,6 +4802,35 @@ mod tests {
                 .map(|r| r.action),
             Some(Recovered::Nothing)
         );
+    }
+
+    /// Audit RX-SY-12: the undo runs with Ctrl+C, SIGTERM and a hangup
+    /// held, as an update's work does, so a stop never cuts it off half way.
+    #[test]
+    fn recovery_undoes_with_the_signals_held() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        upgrade_kernel(r.clone())();
+        journal_at(&r, "version=1\nphase=pacman\npre=60\ndesktop=\n");
+        write(&r, "var/lib/pacman/db.lck", "");
+        let cp = snap_dbs(&r, 60, Some(61));
+        let held = std::rc::Rc::new(std::cell::Cell::new(false));
+        let during = std::rc::Rc::clone(&held);
+        let undo = undo_kernel(r.clone());
+        let s = Script::default()
+            .out(&post_as(60, "simurvan update (interrupted)"), "61\n")
+            .effect(
+                "snapper --no-dbus -c root undochange 60..61",
+                move || {
+                    during.set(crate::interrupt::held());
+                    undo();
+                },
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "");
+        let m = machine(&r, healthy(s, &[]));
+        assert!(recover(&m).is_ok());
+        assert!(held.get(), "the undo ran with the signals not held");
     }
 
     /// Audit RX-SY-1, ADR 0154: the update was cut off while its pacman

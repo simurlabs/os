@@ -1,0 +1,14 @@
+Audit RX-SY-12 (Low): recovery did not hold signals. update::recover (run at boot by simurvan-update-recover.service, or by hand as `simurvan update --recover`) undoes a cut-off update and finishes a cut-off rollback (rollback::recover, which it calls) without crate::interrupt::hold, which update::run takes for its whole work (ADR 0120). A manual --recover stopped by Ctrl+C, or the unit stopped by a shutdown or its 30-minute TimeoutStartSec, ended snapper's undochange half way, and the programs it ran shared the terminal's process group, so Ctrl+C reached them too. The undo is idempotent and the next run retries, but the system stayed half undone until then.
+
+Root cause (the RX-SY-7 commit): no hold in recover.
+Fix: update::recover holds SIGINT, SIGTERM and SIGHUP from after its lock to its end (this covers rollback::recover, which runs inside it); its programs then get a process group of their own (System::output), as an update's do.
+Test: update::tests::recovery_undoes_with_the_signals_held (the undochange of a cut-off update runs while interrupt::held() is true). The other recover tests pass unchanged.
+
+=== BEFORE (recover without the hold, the new test): cargo test -p simurvan-system --lib recovery_undoes_with
+test update::tests::recovery_undoes_with_the_signals_held ... FAILED
+the undo ran with the signals not held
+test result: FAILED. 0 passed; 1 failed
+
+=== AFTER
+test update::tests::recovery_undoes_with_the_signals_held ... ok
+cargo test -p simurvan-system --lib recover: test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 337 filtered out; finished in 10.07s
