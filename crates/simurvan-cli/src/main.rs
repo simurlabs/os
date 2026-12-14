@@ -1326,6 +1326,9 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
     // The temp file first: a write that cannot start leaves no backup
     // behind it (audit RX-CL-14).
     let (tmp, mut f) = create_temp(dir, path, old.is_some())?;
+    if let Ok(m) = f.metadata() {
+        remove_stale_temps(dir, path, &tmp, m.uid());
+    }
     let backup = match &old {
         Some(_) if backup => match keep_backup(path, dir) {
             Ok(b) => Some(b),
@@ -1367,6 +1370,40 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
         );
     }
     Ok(backup)
+}
+
+/// Removes temp files an earlier write of `path` left behind when it was
+/// stopped between making and renaming them, such as the session's
+/// `timeout 2 simurvan theme apply` at a slow login (audit RX-CL-15):
+/// regular files named `.<name>.tmp-…` other than `ours`, owned by `me`
+/// (the owner of `ours`) and untouched for a minute, so a write running now
+/// keeps its own. Best effort: what cannot be read or removed stays, and
+/// the write goes on.
+fn remove_stale_temps(dir: &Path, path: &Path, ours: &Path, me: u32) {
+    use std::os::unix::fs::MetadataExt as _;
+    let mut prefix = std::ffi::OsString::from(".");
+    prefix.push(path.file_name().unwrap_or_default());
+    prefix.push(".tmp-");
+    let prefix = prefix.as_encoded_bytes();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().as_encoded_bytes().starts_with(prefix) || entry.path() == ours {
+            continue;
+        }
+        let Ok(m) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        let old = m
+            .modified()
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= std::time::Duration::from_secs(60));
+        if m.file_type().is_file() && m.uid() == me && old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// A new temp file beside `path` (`.<name>.tmp-<pid>-<n>`), created with
@@ -1538,6 +1575,39 @@ mod write_atomic_tests {
             !d.path().join("system.toml.bak").exists(),
             "a backup was left behind"
         );
+    }
+
+    /// Audit RX-CL-15: a write stopped between making its temp file and
+    /// renaming it left `.<name>.tmp-PID-N` behind, and nothing removed it.
+    #[test]
+    fn a_temp_file_left_by_a_stopped_write_is_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("colors.conf");
+        let stale = d.path().join(".colors.conf.tmp-999999-0");
+        let fresh = d.path().join(".colors.conf.tmp-999999-1");
+        let other = d.path().join(".other.conf.tmp-999999-0");
+        for p in [&stale, &fresh, &other] {
+            std::fs::write(p, "half\n").unwrap();
+        }
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for p in [&stale, &other] {
+            std::fs::File::options()
+                .write(true)
+                .open(p)
+                .unwrap()
+                .set_modified(hour_ago)
+                .unwrap();
+        }
+
+        write_atomic(&f, b"new\n", false).unwrap();
+
+        assert!(!stale.exists(), "the stale temp file stayed");
+        assert!(
+            fresh.exists(),
+            "a temp file a running write may own was removed"
+        );
+        assert!(other.exists(), "another file's temp file was removed");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "new\n");
     }
 
     #[test]
