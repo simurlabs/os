@@ -31,7 +31,7 @@
 # signing key must be that subkey. EXPORT_TO writes the least that signs,
 # for a program that keeps its own keyring (iso/build.sh's medium key):
 # the secret subkeys only when there is a secret signing subkey, else the
-# key.
+# key; the key then stays out of GNUPGHOME (a throwaway keyring is used).
 #
 # The public keys of packaging/simurvan-keyring/simurvan.asc (every key
 # the repository trusts) are imported too, so a publish can check the
@@ -71,6 +71,14 @@ case $k in
     *"BEGIN PGP PRIVATE KEY BLOCK"*) ;;
     *) k=$(printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n%s\n-----END PGP PRIVATE KEY BLOCK-----\n' "$k") ;;
 esac
+# With EXPORT_TO the key is wanted only in that file: it is imported into
+# a keyring of its own, removed on exit, so the job's own keyring (read by
+# everything the job runs later) never holds it (audit RX-CI-11).
+if [[ -n ${EXPORT_TO:-} ]]; then
+    GNUPGHOME=$(mktemp -d)
+    export GNUPGHOME
+    trap 'gpgconf --kill gpg-agent 2>/dev/null || :; rm -rf -- "$GNUPGHOME"' EXIT
+fi
 printf '%s\n' "$k" | gpg --batch --import ||
     err "$NAME is not an OpenPGP private key: paste the whole output of gpg --armor --export-secret-subkeys $FPR"
 # The primary key the secret belongs to is the one named, not a key that

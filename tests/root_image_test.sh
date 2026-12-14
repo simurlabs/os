@@ -31,6 +31,7 @@ source "$ROOT/iso/root-image.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
+
 # What packages' files look like (old, fixed times) and what a build makes
 # itself (now): the image's time is the newest build date, 1765000000.
 OLD=1700000000 EPOCH=1765000000
@@ -89,6 +90,18 @@ ok "/boot's files are put aside" test -f "$tmp/aside1/vmlinuz-linux"
 no "staging refuses a stage that is already there" root_image_stage "$tmp/stage2/@" "$tmp/stage1" "$INSTALLER" "$tmp/aside3"
 no "staging refuses a tree that is not a root" root_image_stage "$tmp/aside1" "$tmp/stage3" "$INSTALLER" "$tmp/aside3"
 
+# An mkfs.btrfs older than 7.3 ignores SOURCE_DATE_EPOCH and
+# DETERMINISTIC_SEED and makes a different image on every build: the build
+# refuses it by the version it reports (audit RX-CHK-1). The stand-ins
+# report a version and make nothing.
+mkdir -p "$tmp/oldbtrfs" "$tmp/newbtrfs"
+printf '#!/bin/sh\necho "mkfs.btrfs, part of btrfs-progs v%s"\n' 6.14 >"$tmp/oldbtrfs/mkfs.btrfs"
+printf '#!/bin/sh\necho "mkfs.btrfs, part of btrfs-progs v%s"\n' 7.3 >"$tmp/newbtrfs/mkfs.btrfs"
+chmod +x "$tmp/oldbtrfs/mkfs.btrfs" "$tmp/newbtrfs/mkfs.btrfs"
+# shellcheck disable=SC2016 # the inner bash expands its own arguments
+no "an mkfs.btrfs from btrfs-progs 6.14 is refused" env PATH="$tmp/oldbtrfs:$PATH" bash -c 'source "$1" && root_image_build "$2" "$3" "$4" fast "$5"' _ "$ROOT/iso/root-image.sh" "$tmp/stage1" "$tmp/old.btrfs" "$INSTALLER" "$shim"
+# shellcheck disable=SC2016 # the inner bash expands its own arguments
+ok "one from 7.3 is taken" env PATH="$tmp/newbtrfs:$PATH" bash -c 'source "$1" && root_image_build "$2" "$3" "$4" fast "$5"' _ "$ROOT/iso/root-image.sh" "$tmp/stage1" "$tmp/new.btrfs" "$INSTALLER" "$shim"
 ok "the first image is built" root_image_build "$tmp/stage1" "$tmp/one.btrfs" "$INSTALLER" fast "$shim"
 ok "the second image is built" root_image_build "$tmp/stage2" "$tmp/two.btrfs" "$INSTALLER" fast "$shim"
 one=$(sha256sum <"$tmp/one.btrfs" | cut -d' ' -f1)

@@ -1,0 +1,22 @@
+Audit RX-CI-18: two majors of the artifact actions were in use. upload-artifact v4.6.2 (packages,
+packages-nonfree, simurvan-iso twice, transition-keyring) beside v7.0.2 (28 uses), and
+download-artifact v4.3.0 (packages, packages-nonfree, packages-aarch64, transition-keyring) beside
+v8.0.2. v4 runs on the retired Node 20 runtime, and the majors differ in merging and digest
+checks, which makes a failure harder to reason about.
+Root cause: nothing held one pin per action; these steps were left at the old pins.
+Fix: every use moves to the pins already used elsewhere in the repository: upload-artifact
+cf430e030ddbb5b0abf93d22962f4752f3646cd9 (v7.0.2), download-artifact
+9000827ccba6bdab643e8b6fd33ac0654aef8333 (v8.0.2). The inputs used (name, path, retention-days,
+if-no-files-found, compression-level) are the ones the v7/v8 uses in this repository already
+pass. tests/repo_audit_test.sh now requires one commit per action across all workflows.
+Not run on GitHub here: the moved jobs run only on main, a tag, or a dispatch.
+
+BEFORE (workflows as on main, new check):
+  FAIL every action is pinned to one commit in every workflow (audit RX-CI-18)
+  AssertionError: actions/upload-artifact: ['cf430e030ddbb5b0abf93d22962f4752f3646cd9', 'ea165f8d65b6e75b540449e92b4886f43607fa02']
+  actions/download-artifact: ['9000827ccba6bdab643e8b6fd33ac0654aef8333', 'd3f86a106a0bac45b974a628896c90dbdf5c8093']
+  repo audit: 48 passed, 1 failed
+
+AFTER:
+  repo audit: 49 passed, 0 failed
+  tests/ci/actionlint.sh: passes

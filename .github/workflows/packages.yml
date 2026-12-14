@@ -97,7 +97,7 @@ jobs:
           done
           # shellcheck disable=SC2086  # zero to four words
           bash packaging/build-packages.sh out $extra
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
           path: out/*.pkg.tar.zst
@@ -131,10 +131,21 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: bash packaging/use-snapshot.sh
       - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packages
           path: out
+      # The build ran upstream code (cargo build scripts) as an account that
+      # could add files to out/: a simurvan-keyring there, which every
+      # machine would trust, must be this checkout's before a key signs it
+      # (audit RX-CI-3).
+      - name: A keyring package is this checkout's
+        run: |
+          set -eu
+          for k in out/simurvan-keyring-*.pkg.tar.zst; do
+            [ -e "$k" ] || continue
+            bash packaging/check-keyring-package.sh "$k"
+          done
       - name: Import the signing key
         env:
           KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
@@ -202,7 +213,7 @@ jobs:
         run: bash packaging/nonfree.sh verify out/*.pkg.tar.zst
       - name: Keep the set for the publish
         if: steps.plan.outputs.build == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-nonfree
           path: out/*.pkg.tar.zst
@@ -232,7 +243,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: bash packaging/use-snapshot.sh
       - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl libarchive && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl libarchive
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packages-nonfree
           path: out
@@ -296,6 +307,13 @@ jobs:
       fail-fast: false
       matrix:
         kernel: ${{ fromJSON(needs.hardware-kernels-plan.outputs.matrix) }}
+    # One build of a kernel at a time, and one waiting: every main merge and
+    # the daily run plan an unpublished kernel again, and each would start
+    # another build of hours (audit RX-CI-6). The default queue keeps only
+    # the newest pending run.
+    concurrency:
+      group: hardware-kernel-${{ matrix.kernel }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 345   # under the 6-hour job limit: Arch's config, 4 cores
     container:
@@ -376,7 +394,9 @@ jobs:
           set -eu
           n=$(find out -maxdepth 1 -name '*.pkg.tar.zst' 2>/dev/null | wc -l)
           echo "count=$n" >>"$GITHUB_OUTPUT"
-          [ "$n" -gt 0 ] || echo "::error::no hardware kernel was built"
+          # Red when no kernel came out: the error alone left the job green
+          # (audit RX-CI-16).
+          [ "$n" -gt 0 ] || { echo "::error::no hardware kernel was built"; exit 1; }
       - name: Import the signing key
         if: steps.built.outputs.count != '0'
         env:

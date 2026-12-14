@@ -402,9 +402,76 @@ for f in sys.argv[1:]:
         groups[str(c["group"]).lower()].append((where, c.get("queue", "single")))
 bad = [f"{w}: group {g} queue {q}" for g, ms in groups.items() if len(ms) > 1 for w, q in ms if q != "max"]
 assert not bad, "\n".join(bad)
-# Packages' publish and hardware-kernels-publish, Promote, and Key
-# transition's sign (ADR 0145).
-assert len(groups["packages-publish"]) == 4, groups["packages-publish"]
+# Packages' publish and hardware-kernels-publish, Promote, Key
+# transition's sign (ADR 0145), and Packages (aarch64)'s publish (RX-CI-9).
+assert len(groups["packages-publish"]) == 5, groups["packages-publish"]
+PY
+
+# One version of each action across the workflows: two majors of
+# upload-artifact or download-artifact behave differently (merging,
+# digests) and the older ran on a retired runtime (audit RX-CI-18).
+check "every action is pinned to one commit in every workflow (audit RX-CI-18)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import collections, sys, yaml
+pins = collections.defaultdict(set)
+for f in sys.argv[1:]:
+    for j in (yaml.safe_load(open(f)).get("jobs") or {}).values():
+        for st in j.get("steps") or []:
+            u = str(st.get("uses") or "")
+            if "@" in u and not u.startswith("./"):
+                a, ref = u.split("@", 1)
+                pins[a].add(ref)
+bad = [f"{a}: {sorted(r)}" for a, r in pins.items() if len(r) > 1]
+assert not bad, "\n".join(bad)
+PY
+
+# actionlint is told to ignore the queue: key it does not know yet
+# (tests/ci/actionlint.sh), so nothing else would catch a typo or a
+# combination GitHub refuses, and a refused workflow file stops running
+# with no red check (audit RX-CI-15): queue is max or single, and queue:
+# max never goes with a cancel-in-progress that can be true.
+check "every concurrency queue: is max or single, and max never cancels in progress (audit RX-CI-15)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import sys, yaml
+bad = []
+for f in sys.argv[1:]:
+    w = yaml.safe_load(open(f))
+    name = f.rsplit("/", 1)[1]
+    blocks = [(name, w.get("concurrency"))]
+    blocks += [(f"{name} job {jn}", j.get("concurrency")) for jn, j in (w.get("jobs") or {}).items()]
+    for where, c in blocks:
+        if not isinstance(c, dict) or "queue" not in c:
+            continue
+        q, cip = c["queue"], c.get("cancel-in-progress", False)
+        if q not in ("max", "single"):
+            bad.append(f"{where}: queue {q!r}")
+        elif q == "max" and cip is not False:
+            bad.append(f"{where}: queue max with cancel-in-progress {cip!r}")
+assert not bad, "\n".join(bad)
+PY
+
+# Each Codeberg channel has writers in one concurrency group only: two
+# mirror-syncs of one channel at once (Promote's daily mirror and the
+# aarch64 publish) could upload an older database over a newer one and
+# delete files the other's database names (audit RX-CI-9).
+check "every mirror-sync of a channel runs in one concurrency group (audit RX-CI-9)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import collections, re, sys, yaml
+chan = re.compile(r"\b(?:testing|stable)(?:-aarch64)?\b")
+writers = collections.defaultdict(set)
+for f in sys.argv[1:]:
+    w = yaml.safe_load(open(f))
+    for jn, j in (w.get("jobs") or {}).items():
+        c = j.get("concurrency") or w.get("concurrency")
+        g = (c if isinstance(c, str) else (c or {}).get("group")) or f"{f} job {jn} (no group)"
+        for st in j.get("steps") or []:
+            run = st.get("run") or ""
+            if "mirror-sync.sh" not in run:
+                continue
+            for line in run.splitlines():
+                if "mirror-sync.sh" in line or re.match(r"\s*for c in ", line):
+                    for ch in chan.findall(line):
+                        writers[ch].add(str(g))
+bad = [f"{ch}: {sorted(gs)}" for ch, gs in writers.items() if len(gs) > 1]
+assert writers, "no mirror-sync found"
+assert not bad, "\n".join(bad)
 PY
 
 # actions/checkout writes the job's GITHUB_TOKEN into .git/config unless

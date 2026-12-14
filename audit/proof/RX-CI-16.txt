@@ -1,0 +1,17 @@
+Audit RX-CI-16: hardware-kernels-publish was green when no kernel was built. Its "What was
+built" step did `[ "$n" -gt 0 ] || echo "::error::no hardware kernel was built"` with no exit,
+so when both matrix builds failed the job annotated an error and succeeded; only the later audit
+job turned red.
+Root cause: the annotation was not followed by a failing exit.
+Fix: `|| { echo "::error::no hardware kernel was built"; exit 1; }`. One kernel built still
+publishes that one (count=1, the later steps run as before).
+Test: tests/hardware_kernels_test.sh runs the step's own run text (read from packages.yml) with
+sh -e: an empty out/ must fail; one package in out/ must pass and write count=1.
+
+BEFORE (packages.yml without the fix, new test):
+  FAIL hardware-kernels-publish fails when no kernel was built
+  hardware kernels: 158 passed, 1 failed
+
+AFTER:
+  hardware kernels: 159 passed, 0 failed
+  tests/ci/actionlint.sh: passes

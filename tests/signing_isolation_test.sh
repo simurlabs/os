@@ -159,6 +159,22 @@ if c.get("group") == "packages-publish" or c.get("queue") != "max" or c.get("can
 assert not bad, "\n".join(bad)
 PY
 
+# Packages' publish checks a simurvan-keyring the build handed on before
+# the key is imported, and a forged one stops it (audit RX-CI-3).
+python3 - "$ROOT/.github/workflows/packages.yml" >"$W/kr-step.sh" <<'PY'
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["publish"]["steps"]
+names = [s.get("name") for s in steps]
+k, i = names.index("A keyring package is this checkout's"), names.index("Import the signing key")
+assert k < i, names
+print(steps[k]["run"])
+PY
+check "Packages' publish checks a keyring package before the key is imported (audit RX-CI-3)" test -s "$W/kr-step.sh"
+mkdir -p "$W/kr/out" "$W/kr-none/out" && ln -s "$ROOT/packaging" "$W/kr/packaging" && ln -s "$ROOT/packaging" "$W/kr-none/packaging"
+printf 'not this checkout'"'"'s keyring' >"$W/kr/out/simurvan-keyring-99-1-any.pkg.tar.zst"
+check "... and a keyring the build forged stops the publish" fails bash -c "cd '$W/kr' && sh -e '$W/kr-step.sh'"
+check "... while a build without one goes on" bash -c "cd '$W/kr-none' && sh -e '$W/kr-step.sh'"
+
 check "Packages (aarch64) builds on pull requests with no key; only main's publish job signs" python3 - "$ROOT/.github/workflows/packages-aarch64.yml" <<'PY'
 import sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
@@ -365,6 +381,9 @@ check "EXPORT_TO writes the subkeys of a whole key, the primary stubbed" bash -c
     GNUPGHOME='$W/e2' gpg --batch --quiet --import '$W/medium.gpg' 2>/dev/null &&
     GNUPGHOME='$W/e2' gpg --batch --with-colons --list-secret-keys '$FPR' | awk -F: '\$1 == \"sec\" { exit \$15 != \"#\" }' &&
     GNUPGHOME='$W/e2' gpg --batch --yes --local-user '$FPR' --detach-sign -o '$W/m.sig' '$W/data' 2>/dev/null"
+check "EXPORT_TO leaves the caller's keyring without the key (audit RX-CI-11)" bash -c "
+    ! GNUPGHOME='$W/e' gpg --batch --with-colons --list-secret-keys 2>/dev/null | grep -q '^sec' &&
+    ! GNUPGHOME='$W/e' gpg --batch --with-colons --list-keys '$FPR' 2>/dev/null | grep -q '^pub'"
 # The key in use until the owner makes the signing subkeys: a primary
 # alone that signs. It still works, warned.
 gpg_ --passphrase '' --quick-gen-key 'Legacy <l@test.invalid>' ed25519 sign 1y

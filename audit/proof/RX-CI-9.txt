@@ -1,0 +1,24 @@
+Audit RX-CI-9: two writers could update testing-aarch64 at the same time. Packages (aarch64)'s
+publish job (publish-github.sh, then mirror-sync.sh testing-aarch64) ran in the workflow group
+packages-aarch64-publish, while Promote's daily mirror (mirror-sync.sh of every channel) and Key
+transition's sign (publish-github.sh of every transition channel, testing-aarch64 included) run in
+packages-publish. One could upload an older database over the newer one and delete files the
+other's database names.
+Root cause: the aarch64 publish was outside the repository's one-writer group.
+Fix: the aarch64 publish job also takes the packages-publish group (job level, queue: max,
+never cancelled), so every writer of testing-aarch64, on GitHub and on Codeberg, waits its turn.
+Promote keeps copying every channel daily, so a Key transition re-sign still reaches Codeberg.
+Test: tests/repo_audit_test.sh "every mirror-sync of a channel runs in one concurrency group"
+(each channel named on a mirror-sync line, or Promote's channel loop, maps to one group); the
+SH-15 check now expects five members of packages-publish, the aarch64 publish among them.
+
+BEFORE (packages-aarch64.yml as on main, new tests):
+  FAIL writers sharing a concurrency group queue instead of cancelling each other (audit SH-15)
+  AssertionError: [('key-transition.yml job sign', 'max'), ('packages.yml job publish', 'max'), ('packages.yml job hardware-kernels-publish', 'max'), ('promote.yml', 'max')]
+  FAIL every mirror-sync of a channel runs in one concurrency group (audit RX-CI-9)
+  AssertionError: testing-aarch64: ["packages-aarch64-${{ github.ref == 'refs/heads/main' && 'publish' || github.ref }}", 'packages-publish']
+  repo audit: 45 passed, 2 failed
+
+AFTER:
+  repo audit: 47 passed, 0 failed
+  tests/ci/actionlint.sh: passes

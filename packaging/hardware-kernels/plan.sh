@@ -9,8 +9,11 @@
 # when every one is published) and `matrix=<the same as a JSON list>` (the
 # build job's matrix), and one line per recipe on standard error saying
 # which. DB is the channel's database file; without it, it is
-# downloaded from REPO_URL (packaging/repo.conf). A database that cannot be
-# read counts as empty: everything is built, which is the safe direction.
+# downloaded from REPO_URL (packaging/repo.conf): a channel with no
+# database yet (404) has nothing published, so everything is built; any
+# other failed download stops the plan, since building both kernels for a
+# network error costs hours of runners per run (audit RX-CI-6). A file
+# that is not a database counts as empty: everything is built.
 #
 # --would-build is the build-only workflow's (.github/workflows/
 # hardware-kernels.yml): a recipe change is proven before it merges, so
@@ -63,7 +66,13 @@ work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" hk-plan.XXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 if [[ -z $db ]]; then
     db=$work/db
-    curl -fsSL --retry 3 -o "$db" "$REPO_URL/$CHANNEL/$REPO_NAME.db" 2>/dev/null || : >"$db"
+    code=$(curl -sSL --retry 3 --retry-all-errors -o "$db" -w '%{http_code}' "$REPO_URL/$CHANNEL/$REPO_NAME.db") ||
+        code=failed
+    case $code in
+        200) ;;
+        404) : >"$db" ;;
+        *) echo "plan.sh: cannot download the $CHANNEL database ($code); planning nothing rather than rebuilding every kernel" >&2; exit 1 ;;
+    esac
 fi
 names=$work/names
 : >"$names"

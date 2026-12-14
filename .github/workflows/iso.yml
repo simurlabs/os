@@ -67,7 +67,7 @@ jobs:
           p=$(bsdtar -xOf "${isos[0]}" simurvan/build-profile)
           echo "$p"
           grep -qx 'compression=release' <<<"$p" || { echo "::error::not a release build"; exit 1; }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simurvan-iso
           path: out/simurvan-*
@@ -142,7 +142,7 @@ jobs:
       - name: Forget the exported key
         if: always()
         run: rm -f -- "$RUNNER_TEMP/medium-key.gpg"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simurvan-iso
           path: out/simurvan-*

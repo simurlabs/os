@@ -266,6 +266,24 @@ mkdb "$work/all.db" "linux-t2-$t2v-x86_64.pkg.tar.zst" "linux-t2-headers-$t2v-x8
 check "both published: nothing built" test "$(plan "$work/all.db")" = $'build=\nmatrix=[]'
 printf 'not a database' >"$work/bad.db"
 check "a database that cannot be read: everything built" test "$(plan "$work/bad.db")" = $'build=linux-t2 linux-surface\nmatrix=["linux-t2","linux-surface"]'
+# Downloaded (no DB argument), through a stand-in curl: a channel with no
+# database yet (404) builds everything; any other failure plans nothing and
+# fails, rather than starting both kernels for a network error (RX-CI-6).
+mkdir -p "$work/curl"
+cat >"$work/curl/curl" <<'C'
+#!/usr/bin/env bash
+out='' code=${FAKE_CODE:?}
+while (($#)); do case $1 in -o) out=$2; shift 2 ;; -w) shift 2 ;; *) shift ;; esac; done
+[[ $code == 200 ]] && cp -- "$FAKE_DB" "$out"
+[[ $code == 000 ]] && { echo "curl: (7) Failed to connect" >&2; exit 7; }
+printf '%s' "$code"
+C
+chmod +x "$work/curl/curl"
+dplan() { PATH="$work/curl:$PATH" FAKE_DB=$work/all.db FAKE_CODE=$1 TMPDIR=$work bash "$PLAN" testing 2>/dev/null; }
+check "a downloaded database is planned on" test "$(dplan 200)" = $'build=\nmatrix=[]'
+check "a channel with no database yet: everything built" test "$(dplan 404)" = $'build=linux-t2 linux-surface\nmatrix=["linux-t2","linux-surface"]'
+check "a database GitHub fails to serve stops the plan" fails dplan 503
+check "a download that cannot connect stops the plan" fails dplan 000
 # --would-build: the build-only workflow's plan, publication or not.
 wplan() { TMPDIR=$work bash "$PLAN" --would-build "$@" 2>/dev/null; }
 check "would-build: both built though testing has both" test "$(wplan testing "$work/all.db")" = $'build=linux-t2 linux-surface\nmatrix=["linux-t2","linux-surface"]'
@@ -396,6 +414,19 @@ has() { job "$1" | grep -qF -- "$2"; }
 check "the plan asks which versions testing lacks" has hardware-kernels-plan 'bash packaging/hardware-kernels/plan.sh testing'
 check "the build runs only when there is one to build" has hardware-kernels-build "if: needs.hardware-kernels-plan.outputs.build != ''"
 check "one runner per kernel, from the plan" has hardware-kernels-build 'kernel: ${{ fromJSON(needs.hardware-kernels-plan.outputs.matrix) }}'
+# hardware-kernels-publish's "What was built", run as the job runs it: no
+# kernel is a failed job, not a green one with an annotation (RX-CI-16).
+python3 -c '
+import sys, yaml
+j = yaml.safe_load(open(sys.argv[1]))["jobs"]["hardware-kernels-publish"]
+print(next(s["run"] for s in j["steps"] if s.get("name") == "What was built"))' "$ROOT/.github/workflows/packages.yml" >"$work/built.sh"
+mkdir -p "$work/built-none/out" "$work/built-one/out" && : >"$work/built-one/out/linux-t2-1-1-x86_64.pkg.tar.zst"
+check "hardware-kernels-publish fails when no kernel was built" fails bash -c "cd '$work/built-none' && GITHUB_OUTPUT='$work/built-none/o' sh -e '$work/built.sh'"
+check "and goes on with the kernels that were" bash -c "cd '$work/built-one' && GITHUB_OUTPUT='$work/built-one/o' sh -e '$work/built.sh' && grep -qx count=1 '$work/built-one/o'"
+check "one build per kernel at a time, never cancelled (RX-CI-6)" python3 -c '
+import sys, yaml
+c = yaml.safe_load(open(sys.argv[1]))["jobs"]["hardware-kernels-build"]["concurrency"]
+assert c == {"group": "hardware-kernel-${{ matrix.kernel }}", "cancel-in-progress": False}, c' "$ROOT/.github/workflows/packages.yml"
 check "the build makes it through build-packages.sh" has hardware-kernels-build 'build-packages.sh out --only "$KERNEL"'
 check "and checks what it made" has hardware-kernels-build 'hardware-kernels/verify.sh "$KERNEL" out/*.pkg.tar.zst'
 check "the build holds no publish lock" fails has hardware-kernels-build 'group: packages-publish'

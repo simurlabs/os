@@ -1,0 +1,22 @@
+Audit RX-CI-17: SECURITY.md said nothing about the supply chain: no repository or release key
+fingerprints, no way to check an ISO or a package, nothing on the key change under way.
+Root cause: the policy file predates the signing work; nothing held it to packaging/repo.conf.
+Fix: SECURITY.md has a "Checking what you install" section: the release key and subkey, the
+repository key and subkey, the key before it, how pacman checks packages, a pointer to
+docs/INSTALL.md (checking the ISO) and docs/KEY-ROTATION.md, and that while REPO_KEY_STAGE is
+not new nothing is published or promoted (the publish jobs and Promote's reconcile are off then).
+Test: tests/key_rotation_test.sh: SECURITY.md gives each of RELEASE_PRIMARY_FPR,
+RELEASE_SUBKEY_FPR, REPO_KEY_FPR, REPO_SUBKEY_FPR, REPO_OLD_KEY_FPR from repo.conf, and points to
+docs/INSTALL.md and docs/KEY-ROTATION.md; a key change that edits repo.conf alone now fails.
+
+BEFORE (SECURITY.md as on main, new checks):
+  FAIL SECURITY.md gives 8D349A107C5C2F7E9AB34F84F48E38ABAE38252A
+  FAIL SECURITY.md gives 0885A0DEFBD3BC2118147A84C3400D97027FC2E2
+  FAIL SECURITY.md gives EC50D592AC5F2C53B0C8F8A121B6CA97518BCA48
+  FAIL SECURITY.md gives 59F64F624227AACE358050D5AC4CA3E6D95D0AB8
+  FAIL SECURITY.md gives FEC6E0257688FDFC46736FAA83138652895DEFF6
+  FAIL SECURITY.md points to how to check the ISO and to the key change
+  key rotation: 58 passed, 6 failed
+
+AFTER:
+  key rotation: 64 passed, 0 failed
