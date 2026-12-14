@@ -22,13 +22,14 @@
 -- connects, a polkit agent that starts Qt and wakes the portals) competes
 -- with the shell's first frames for the CPU. They start when the cover's
 -- layer closes, or after the cover's own limit when no cover comes (a
--- shell that does not start); at once outside such a session, and after a
--- reload of the config they are not started twice.
+-- shell that does not start); at once outside such a session. Never twice
+-- in a session: a reload reads this file again with the same _G (as
+-- monitors.lua relies on), so the mark is kept there, not in a local that
+-- every reload starts afresh (audit RX-UI-14).
 
-local helpers_started = false
 local function helpers()
-    if helpers_started then return end
-    helpers_started = true
+    if rawget(_G, "simurvan_helpers_started") then return end
+    _G.simurvan_helpers_started = true
     hl.exec_cmd(simurvan.client .. "mako")
     hl.exec_cmd("hyprsunset")
     hl.exec_cmd("systemctl --user start hyprpolkitagent")

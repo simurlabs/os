@@ -218,6 +218,37 @@ elseif probe == "timer" then
   end
   io.write("CURSOR timer " .. tostring(values["cursor.invisible"]) .. "\n")
   say_execs("timer")
+elseif probe == "reload" or probe == "reload-early" then
+  -- Audit RX-UI-14: a config reload reads every file again with the same
+  -- _G and hl; hyprland.start does not fire again, config.reloaded does.
+  -- "reload": after the cover's limit ran out with no cover ever coming;
+  -- "reload-early": before it, the earlier timers still pending.
+  local earlier = {}
+  for _, t in ipairs(timers) do
+    if probe == "reload" then t.fn() else earlier[#earlier + 1] = t end
+  end
+  say_execs("before-reload")
+  for k in pairs(values) do values[k] = nil end
+  for k in pairs(chords) do chords[k] = nil end
+  starts, timers = {}, {}
+  for _, file in ipairs(FILES) do
+    local chunk, e = loadfile(file)
+    if not chunk then err(e) else
+      local ok, e2 = pcall(chunk)
+      if not ok then err(file .. ": " .. tostring(e2)) end
+    end
+  end
+  for _, s in ipairs(starts) do
+    if s[1] == "config.reloaded" then s[2]() end
+  end
+  io.write("CURSOR reload " .. tostring(values["cursor.invisible"]) .. "\n")
+  for _, t in ipairs(earlier) do t.fn() end
+  for _, t in ipairs(timers) do t.fn() end
+  for _, s in ipairs(starts) do
+    if s[1] == "layer.closed" then s[2]({ namespace = "simurvan-cover" }) end
+  end
+  io.write("CURSOR after-reload " .. tostring(values["cursor.invisible"]) .. "\n")
+  say_execs("reload")
 end
 local layers = package.loaded["/usr/share/simurvan/hypr/layers"]
 if layers then
@@ -474,6 +505,29 @@ def main():
             print("error: hypridle's unit is not stopped at hyprland.shutdown", file=sys.stderr)
             return 1
         print("ok: hypridle's unit, then the shell; the helpers when the cover closes or after its limit, once; at once otherwise")
+
+        # Audit RX-UI-14: no cover ever came (no done mark), then the config
+        # is read again. Not one helper starts twice, and once the limit has
+        # run out the cursor is never hidden again.
+        os.remove(os.path.join(runtime, "simurvan-handoff-done"))
+        start = [["start", idle], ["start", shell], ["start", watch]]
+        for probe, want, cursor in (
+            ("reload", start + [["before-reload", h] for h in helpers],
+             ["CURSOR loaded true", "CURSOR reload nil", "CURSOR after-reload nil"]),
+            ("reload-early", start + [["reload", h] for h in helpers],
+             ["CURSOR loaded true", "CURSOR reload true", "CURSOR after-reload false"]),
+        ):
+            rc, out = run(home, dict(handoff, HANDOFF_PROBE=probe))
+            if rc != 0:
+                return rc
+            if execs(out) != want:
+                print(f"error: a reload ({probe}) started the helpers again: {execs(out)}, want {want}", file=sys.stderr)
+                return 1
+            got = [l for l in out if l.startswith("CURSOR")]
+            if got != cursor:
+                print(f"error: the cursor after a reload ({probe}): {got}, want {cursor}", file=sys.stderr)
+                return 1
+        print("ok: a reload after or behind the cover's limit starts no helper twice and hides no cursor again")
 
         # 5. ADR 0078: Alt+Shift switches layouts only where there are two
         # or more. The machine layer above is a keyboard.lua written before
