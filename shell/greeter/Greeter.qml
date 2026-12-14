@@ -225,6 +225,22 @@ Scope {
     // the first prompt, and what PAM said, for the screen.
     property var conversation: null
 
+    // The login being checked given up, because greetd said nothing for
+    // Conversation.silenceMs() (audit RX-UI-7). Never once greetd accepted
+    // it (launching).
+    function cancel(text) {
+        if (phase !== "auth")
+            return;
+        Greetd.cancelSession();
+        fail(text);
+    }
+    Timer {
+        id: authWatch
+        interval: Conversation.silenceMs()
+        running: root.phase === "auth"
+        onTriggered: root.cancel(Conversation.silent())
+    }
+
     function fail(text) {
         failures += 1;
         message = text;
@@ -241,6 +257,7 @@ Scope {
         function onAuthMessage(text, error, responseRequired, echoResponse) {
             if (root.phase !== "auth" || !root.conversation)
                 return;
+            authWatch.restart();
             const step = Conversation.message(root.conversation, text, error, responseRequired);
             if (step.respond !== undefined) {
                 Greetd.respond(step.respond);

@@ -92,6 +92,46 @@ check "SH-M1: Greeter.qml answers prompts only through it" bash -c '! grep -q "G
 check "SH-M1: a failed login shows the conversation's words, never a fixed Wrong password" bash -c '! grep -qF "root.fail(\"Wrong password\")" "$1" && grep -qF "root.fail(Conversation.failure(root.conversation))" "$1"' _ "$GREETER"
 check "SH-M1: a cancelled login is cancelled at greetd" grep -qF 'Greetd.cancelSession();' "$GREETER"
 
+# ---- RX-UI-7: a login greetd never answers is given up
+tally < <(js "$C" '
+ok("RX-UI-7: greetd silent for 90 s gives the login up", silenceMs() === 90000);
+ok("RX-UI-7: ... and says so", silent() === "The login service did not answer");
+')
+# qml_block FILE NEEDLE: the brace-balanced block (a QML object or a
+# function) that opens on, or nearest above, the first line holding NEEDLE;
+# one trimmed line per line.
+qml_block() {
+    node -e '
+const src = require("fs").readFileSync(process.argv[1], "utf8").split("\n");
+let i = src.findIndex(l => l.includes(process.argv[2]));
+while (i >= 0 && !src[i].trimEnd().endsWith("{")) i--;
+if (i < 0) process.exit(1);
+let depth = 0;
+const out = [];
+for (const l of src.slice(i)) {
+    out.push(l.trim());
+    for (const ch of l) depth += ch === "{" ? 1 : ch === "}" ? -1 : 0;
+    if (depth === 0) break;
+}
+console.log(out.join("\n"));' "$1" "$2"
+}
+has_lines() { # has_lines TEXT LINE...: every LINE is a line of TEXT
+    local text=$1 line
+    shift
+    for line in "$@"; do grep -qxF -- "$line" <<<"$text" || return 1; done
+}
+watch_block=$(qml_block "$GREETER" "id: authWatch" 2>/dev/null || true)
+check "RX-UI-7: while greetd checks, a timer runs for Conversation.silenceMs()" \
+    has_lines "$watch_block" "id: authWatch" "interval: Conversation.silenceMs()" 'running: root.phase === "auth"'
+check "RX-UI-7: ... and when it runs out the login is given up as silent" \
+    has_lines "$watch_block" "onTriggered: root.cancel(Conversation.silent())"
+auth_block=$(qml_block "$GREETER" "function onAuthMessage(" 2>/dev/null || true)
+check "RX-UI-7: every PAM message starts the wait again" \
+    bash -c 'grep -A3 -F "if (root.phase !== \"auth\" || !root.conversation)" <<<"$1" | grep -qxF "authWatch.restart();"' _ "$auth_block"
+cancel_block=$(qml_block "$GREETER" "function cancel(text)" 2>/dev/null || true)
+check "RX-UI-7: giving up cancels at greetd, only while it checks" \
+    has_lines "$cancel_block" 'if (phase !== "auth")' "return;" "Greetd.cancelSession();" "fail(text);"
+
 # ---- SH-L5: a network name is never read as an option
 # simurvan's argument parser (clap) takes "-Guest" for an unknown option
 # (exit 2) and "--help" for its help (exit 0, so the panel showed success
