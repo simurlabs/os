@@ -279,7 +279,10 @@ Scope {
             if (root.phase === "idle")
                 return;
             Greetd.cancelSession();
-            root.fail(text || "Could not log in");
+            // greetd's own words, for whoever reads the journal
+            // (simurvan-greeter-qs), never for the screen.
+            console.warn("greetd error: " + text);
+            root.fail(Conversation.greetdError());
         }
         function onReadyToLaunch() {
             root.phase = "launching";

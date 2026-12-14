@@ -132,6 +132,16 @@ cancel_block=$(qml_block "$GREETER" "function cancel(text)" 2>/dev/null || true)
 check "RX-UI-7: giving up cancels at greetd, only while it checks" \
     has_lines "$cancel_block" 'if (phase !== "auth")' "return;" "Greetd.cancelSession();" "fail(text);"
 
+# ---- RX-UI-16: greetd's own error text never reaches the screen
+tally < <(js "$C" '
+ok("RX-UI-16: any greetd error says Could not log in", greetdError() === "Could not log in");
+')
+error_block=$(qml_block "$GREETER" "function onError(text)" 2>/dev/null || true)
+check "RX-UI-16: greetd's error goes to the journal and the screen says the conversation's words" \
+    has_lines "$error_block" 'console.warn("greetd error: " + text);' "root.fail(Conversation.greetdError());"
+check "RX-UI-16: ... and nothing in it hands greetd's text to the screen" \
+    bash -c '[[ -n $1 ]] && ! grep -qE "fail\(.*text|message *=.*text" <<<"$1"' _ "$error_block"
+
 # ---- SH-L5: a network name is never read as an option
 # simurvan's argument parser (clap) takes "-Guest" for an unknown option
 # (exit 2) and "--help" for its help (exit 0, so the panel showed success
