@@ -80,7 +80,7 @@ step_snapper_config() {
         log_err "/ is not the btrfs subvolume @; rollback needs the @ layout (install from the simurvan ISO)"
         return 1
     fi
-    local dev uuid top made=0
+    local dev uuid top made=0 have=0
     dev=$(findmnt -nvo SOURCE /)
     uuid=$(findmnt -no UUID /)
     if ask_sudo snapper -c root list; then
@@ -107,11 +107,18 @@ step_snapper_config() {
         fi
         top=$(scratch_dir)
         run sudo mount -t btrfs -o subvolid=5 -- "$dev" "$top"
-        if [[ ! -d $top/@snapshots ]]; then
-            run sudo btrfs subvolume create "$top/@snapshots"
+        # The top level is unmounted however the create ends (audit
+        # RX-IN-10): left mounted, it stayed until the next boot, and every
+        # re-run mounted it once more.
+        if [[ -d $top/@snapshots ]] || run sudo btrfs subvolume create "$top/@snapshots"; then
+            have=1
         fi
         run sudo umount -- "$top"
         run rmdir -- "$top"
+        if ((!have)); then
+            log_err "btrfs could not create the subvolume @snapshots on $dev"
+            return 1
+        fi
         run sudo install -d -m 750 /.snapshots
     fi
     # Mounted first, by the very line fstab gets: a line for a subvolume
