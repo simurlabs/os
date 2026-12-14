@@ -1,7 +1,15 @@
 # simurvan stable channel (ADR 0013). Written by the Promote workflow:
 # review it in its pull request; stable serves exactly these files.
-cut=2026-11-29T08:02:18Z
-soak_until=2026-12-06T08:02:18Z
-e82804d05f294944dc936b96bf37dc9df0d2e1184498f00dfc566dd0669e83d9  simurvan-0.0.1.r79.g89650ddc-1-x86_64.pkg.tar.zst
-90850f3c5ad013e774c0f08fae5832866b11535c894a427a2bff2f263db7f372  simurvan-keyring-20261128-1-any.pkg.tar.zst
-3b9a128fb6bf40786b9d0f195e9e92263b4cb6a43d1d409a1812321862a70e19  simurvan-snapshot-2026.11.28-1-any.pkg.tar.zst
+cut=2026-12-14T19:30:46Z
+soak_until=2026-12-21T19:30:46Z
+adbaba5cf4154c0ad6017388f3df9354f1be381e55bf76aafd688d00577952ac  greetd-0.10.3-2.1-x86_64.pkg.tar.zst
+a5acffb34012950c9260faa57f1523f6c27fc7c0a3ea94504a5d7db0b117e3f6  hyprland-0.57.2-2.4-x86_64.pkg.tar.zst
+60e1b51e736c084036bb5ff54fd55a6d2ecf76fb9cca50b71b1f27f5ab9df5dc  linux-surface-7.3.6.arch1-1-x86_64.pkg.tar.zst
+2f2c7de78eab8d4ddb405d2e128e87383e4794387582a56017014e1cc7950650  linux-surface-headers-7.3.6.arch1-1-x86_64.pkg.tar.zst
+e54d9acf10804122fe1eae64dc2c01da9c18217476e007b39ce15d00415951ed  linux-t2-7.3.6.arch1-1-x86_64.pkg.tar.zst
+541e031e1c9390d1e97f60286f5abd9f3343ad34da38045c45324c3fc2ed6a0e  linux-t2-headers-7.3.6.arch1-1-x86_64.pkg.tar.zst
+123beefa39c5b29213d9963052d4b66b9115eb3d0b683fee356cc8e05315572f  plymouth-26.134.222-3.2-x86_64.pkg.tar.zst
+26d45b18429fe1213c7d1a6394b28db05366510f467bed6704c4ce867fcd641d  quickshell-0.3.2-1.2-x86_64.pkg.tar.zst
+a4b35c247cae358a0407fa9fb0e5496a699d520f4f6ada552260314f5ab6e987  simurvan-0.0.1.r1424.g1f341036-1-x86_64.pkg.tar.zst
+42f3c3537abd7ef9e94f4b64323cdc841043e59dd54fb69dd0001d686bdbf039  simurvan-keyring-20261213-1-any.pkg.tar.zst
+a1d7e2f34c0f3efc7b25e5435923d26ec9fc20ad9ab34116361fe851b58d5008  simurvan-snapshot-2026.11.29-2-any.pkg.tar.zst
