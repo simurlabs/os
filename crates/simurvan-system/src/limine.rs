@@ -1255,12 +1255,27 @@ pub(crate) fn refuse_enrolled_hash<E: Exec>(m: &Machine<E>) -> Result<(), Error>
 /// already in place and the error says so; the one before it is
 /// [`CONFIG_PREV`].
 pub fn write_config<E: Exec>(m: &Machine<E>, config: &Config) -> Result<(), Error> {
+    write_config_for(m, config, &m.root)
+}
+
+/// [`write_config`] with the admin's part from the drop-ins of the root at
+/// `admin` ([`crate::boot_admin::current_for`]): a rollback writes the
+/// restored root's while the replaced one runs (ADR 0131 d9).
+///
+/// # Errors
+///
+/// As [`write_config`].
+pub fn write_config_for<E: Exec>(
+    m: &Machine<E>,
+    config: &Config,
+    admin: &Path,
+) -> Result<(), Error> {
     refuse_enrolled_hash(m)?;
     let path = m.path(ESP).join(CONFIG);
     // What is on the disk now, to tell at the rename whether someone saved
     // the file meanwhile (ADR 0131): their edit is then not overwritten.
     let seen = std::fs::read(&path).ok();
-    let (admin, _) = crate::boot_admin::current(m)?;
+    let (admin, _) = crate::boot_admin::current_for(m, admin)?;
     let config = &Config {
         admin,
         ..config.clone()

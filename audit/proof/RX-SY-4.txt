@@ -1,0 +1,77 @@
+# audit RX-SY-4 (low): a live rollback wrote the replaced root's admin drop-ins into the restored root's limine.conf
+Finding: `rollback` runs `forward(m, &j, &top, &m.root)` with `m` = the running root, the one being replaced;
+`state::after_rollback_from` then called `limine::write_config(m, ...)`, whose admin part is
+`boot_admin::current(m)`, i.e. the replaced root's `/etc/simurvan/boot/limine.d`. Its hash was recorded as
+Simurvan's own write, so the restored root never saw it as an edit. When no cmdline fact differed
+(`next == now`) nothing was written at all, so the ESP kept the old admin part on the live and the resume path.
+Contradicts ADR 0131 d9 ("the admin's part rolls back with the system it belongs to").
+Root cause: `write_config` took the drop-ins from the machine whose ESP it writes; a rollback is the one writer
+whose ESP and admin root differ, and `after_rollback_from` compared only the entries, not the admin part.
+Fix: `boot_admin::current_for(m, admin)` / `limine::write_config_for(m, config, admin)` take the drop-ins from
+the root at `admin` (a hand edit of the ESP config is still kept in `m`'s drop-ins, the root it was made on);
+`write_config`/`current` are those with `m.root`. `after_rollback_from` writes with `restored` and also writes
+when the restored root's drop-ins differ from the admin part the config holds now (unreadable drop-ins are
+left to the write that needs them). Implements ADR 0131 d9; no new ADR.
+Tests: state::tests::a_rollback_renders_the_restored_roots_drop_ins_not_the_replaced_ones,
+state::tests::a_rollback_that_changes_no_argument_still_follows_the_restored_roots_drop_ins.
+Before = commit 511d176 (RX-SY-2) with only these tests added; after = this commit.
+
+=== BEFORE
+running 4 tests
+test state::tests::a_rollback_keeps_a_nomodeset_simurvan_did_not_add ... ok
+test state::tests::a_rollback_renders_the_restored_roots_drop_ins_not_the_replaced_ones ... FAILED
+test state::tests::a_rollback_takes_out_a_drivers_arguments_the_restored_root_has_no_driver_for ... ok
+test state::tests::a_rollback_that_changes_no_argument_still_follows_the_restored_roots_drop_ins ... FAILED
+
+failures:
+
+---- state::tests::a_rollback_renders_the_restored_roots_drop_ins_not_the_replaced_ones stdout ----
+
+thread 'state::tests::a_rollback_renders_the_restored_roots_drop_ins_not_the_replaced_ones' (29853) panicked at crates/simurvan-system/src/state.rs:1952:9:
+# Written by simurvan (ADR 0021, ADR 0131). Your own options and menu entries
+# go in /etc/simurvan/boot/limine.d/*.conf, which is written into this file
+# at every change; an edit made here is moved there. `sudo simurvan boot reset
+# <option>` gives an option back to Simurvan. A kernel parameter added to a
+# cmdline line of Simurvan's entries is kept (ADR 0029).
+# simurvan:admin-owned timeout; Simurvan's value: 0
+timeout: 9
+[... Simurvan's entries cut; the dump is the ESP config after the rollback: still `timeout: 9`, the replaced root's drop-in]
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- state::tests::a_rollback_that_changes_no_argument_still_follows_the_restored_roots_drop_ins stdout ----
+
+thread 'state::tests::a_rollback_that_changes_no_argument_still_follows_the_restored_roots_drop_ins' (29855) panicked at crates/simurvan-system/src/state.rs:1967:9:
+assertion `left == right` failed
+  left: Some(false)
+ right: Some(true)
+
+
+failures:
+    state::tests::a_rollback_renders_the_restored_roots_drop_ins_not_the_replaced_ones
+    state::tests::a_rollback_that_changes_no_argument_still_follows_the_restored_roots_drop_ins
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 348 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p simurvan-system --lib`
+=== AFTER (RUSTFLAGS="-D warnings" cargo test -p simurvan-system --locked --lib -- state::tests::a_rollback_ boot_admin rollback)
+test limine::tests::a_rollback_leaves_no_slot_default_and_no_trial ... ok
+test rollback::tests::a_rollback_takes_out_the_display_fallback_the_snapshot_never_had ... ok
+test rollback::tests::a_rollback_that_did_not_happen_leaves_pacman_alone ... ok
+test rollback::tests::a_rollback_takes_the_systemd_boot_update_fallback_off ... ok
+test rollback::tests::a_rollback_to_a_root_with_the_display_fallback_puts_it_back ... ok
+test rollback::tests::a_running_pacman_holds_a_rollback_off ... ok
+test rollback::tests::a_running_update_holds_a_rollback_off ... ok
+test rollback::tests::a_rollback_that_fails_after_its_boot_steps_puts_the_old_roots_boot_state_back ... ok
+test rollback::tests::after_a_rollback_pacman_and_updates_wait_for_the_reboot ... ok
+test rollback::tests::after_a_rollback_on_limine_every_entry_and_the_removable_path_boot_the_restored_kernel ... ok
+test rollback::tests::cut::a_rollback_cut_off_anywhere_boots_and_is_recovered_after_a_failed_trial ... ok
+test rollback::tests::cut::a_rollback_cut_off_anywhere_boots_and_is_recovered_on_limine ... ok
+test rollback::tests::the_pacman_hook_reads_the_marker_a_rollback_leaves ... ok
+test state::tests::a_rollback_keeps_a_nomodeset_simurvan_did_not_add ... ok
+test state::tests::a_rollback_renders_the_restored_roots_drop_ins_not_the_replaced_ones ... ok
+test state::tests::a_rollback_takes_out_a_drivers_arguments_the_restored_root_has_no_driver_for ... ok
+test state::tests::a_rollback_that_changes_no_argument_still_follows_the_restored_roots_drop_ins ... ok
+test update::tests::an_update_after_a_rollback_waits_for_the_reboot ... ok
+test rollback::tests::cut::a_rollback_cut_off_anywhere_boots_and_is_recovered_on_systemd_boot ... ok
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 314 filtered out; finished in 11.99s
