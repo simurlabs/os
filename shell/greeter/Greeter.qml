@@ -305,6 +305,9 @@ Scope {
     // so the window is still on the screen when this screen's Hyprland
     // ends (leaving, below), and its last frame is the bird and the line,
     // never this Hyprland's empty background.
+    // greetd starts whatever command and environment the greeter names
+    // here, after the password it was handed: the greeter is trusted
+    // with the next login (ADR 0171).
     Timer {
         id: launchTimer
         interval: 1

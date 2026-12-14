@@ -1,0 +1,13 @@
+RX-UI-8: bin/session copied every cover-*/strip-*.ppm the greeter left, timeout 2 cp each, size checked after; 2000 pictures held the login ~37 s.
+Fix: at most 16 taken, stat size <= COVER_MAX before cp, loop stops after 3 s; ADR 0163 (new; adds to 0133).
+Regression test: tests/greeter_trust_test.sh, '2000 pictures never hold up the login' and '... and at most 16 are taken'.
+
+Before (bin/session of main 512ec2a, new test):
+FAIL 2000 pictures never hold up the login (in 10 s)
+FAIL ... and at most 16 are taken
+19 passed, 2 failed
+
+After (this commit):
+21 passed, 0 failed
+
+Before, the session hit the test's 10 s limit before Hyprland started.
