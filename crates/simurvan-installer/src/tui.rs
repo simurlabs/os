@@ -24,6 +24,7 @@ use ratatui::backend::Backend;
 use simurvan_install_core::answers::{self, Answers, Install};
 use simurvan_install_core::disks::{self, Disk};
 use simurvan_install_core::hardware::{self, Report};
+use simurvan_install_core::instance;
 use simurvan_install_core::medium::{self, Signer, Verdict};
 use simurvan_install_core::plan::Plan;
 use simurvan_install_core::preflight::{self, Check};
@@ -1683,7 +1684,9 @@ pub fn run(reboot: bool) -> Result<(), String> {
     let started = Instant::now();
     let m = Machine::system();
     let checks = preflight::checks(&m);
-    steps::release_previous(&m, &Env::default());
+    // Held until the process ends (audit RX-IN-1): a second installer is
+    // refused before it touches this one's install.
+    let _installer = instance::claim(&m, &Env::default(), &instance::this_process())?;
     let boot = disks::boot_disk(&m);
     let found = disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())?;
     let report = hardware::gather(&m, &report_disks(&found, boot.as_deref()))?;

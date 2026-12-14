@@ -39,7 +39,7 @@ use simurvan_install_core::image::OnMedium;
 use simurvan_install_core::medium::{self, Verdict};
 use simurvan_install_core::plan::Plan;
 use simurvan_install_core::steps::{self, Env, Event};
-use simurvan_install_core::{disks, hardware, preflight};
+use simurvan_install_core::{disks, hardware, instance, preflight};
 use simurvan_system::Machine;
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -284,9 +284,11 @@ fn unattended(file: &str, install: bool) -> Result<(), String> {
     // a user name its packages took stops here, not after the erase.
     a.check_live(Path::new("/"))
         .map_err(|e| format!("{file}: {e}"))?;
-    if install {
-        steps::release_previous(&m, &env);
-    }
+    // Held until the process ends (audit RX-IN-1): a second installer is
+    // refused before it touches this one's install. A plan only reads.
+    let _installer = install
+        .then(|| instance::claim(&m, &env, &instance::this_process()))
+        .transpose()?;
     let boot = disks::boot_disk(&m);
     let found = disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())?;
     let erase = a.erase.clone();

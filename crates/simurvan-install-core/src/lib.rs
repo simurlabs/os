@@ -17,6 +17,8 @@
 //! * [`plan`]: everything that will happen, in words, and the only way to a
 //!   [`plan::Confirmed`] plan: typing the disk's path back.
 //! * [`rescue`]: repair an installed Simurvan from the ISO (ADR 0027 D).
+//! * [`instance`]: one installer at a time; a second one is refused before
+//!   it touches the running install (audit RX-IN-1).
 //! * [`hardware_plan`]: what this machine's hardware needs (packages,
 //!   kernel arguments, module options, services), from a table of data
 //!   matched against `/sys` and `/proc` (ADR 0042).
@@ -53,6 +55,7 @@ mod hardware_coverage;
 pub mod hardware_install;
 pub mod hardware_plan;
 pub mod image;
+pub mod instance;
 pub mod medium;
 pub mod nvidia;
 pub mod plan;

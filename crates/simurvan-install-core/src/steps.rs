@@ -1761,7 +1761,9 @@ fn keyfile_ssid(ssid: &str) -> String {
 /// Let go of what an earlier, interrupted run of the installer left in its
 /// own mount point: the gpg-agent pacstrap started for the new keyring, and
 /// the mounts under [`Env::mnt`] (lazily when a process still holds one).
-/// Run before the disks are read, so the disk of that run is offered again.
+/// Run before the disks are read, so the disk of that run is offered again,
+/// and only while holding the installer lock ([`crate::instance::claim`]):
+/// run beside a working installer, it would end that install.
 /// Touches nothing outside the installer's mount point.
 pub fn release_previous<E: Exec>(m: &Machine<E>, env: &Env) {
     let mnt = env.mnt.as_str();

@@ -1,0 +1,39 @@
+Audit RX-IN-1 (Medium): a second installer ended the running install. Nothing kept two installers apart: the guided install (tui::run) and an unattended one (main.rs unattended, install=true) both start with steps::release_previous, before any screen and before the disks are read. Started on another console while a first installer works (the live system's motd gives simurvan-install at every login), it stopped the first one's image unpacking and keyring job (pkill under /mnt), unmounted /mnt (lazily when busy), closed /dev/mapper/simurvan, and offered the disk again.
+
+Root cause (main fa28345): release_previous assumes no other installer is running, and nothing checked that.
+Fix: crates/simurvan-install-core/src/instance.rs. instance::claim takes an exclusive, non-blocking flock on /run/simurvan/installer.lock (opened O_NOFOLLOW, mode 0600, close-on-exec so no step's command inherits it), writes "pid N on <tty>" into it, and only then runs release_previous. The lock lives as long as the returned Held value, which tui::run and unattended keep until the process ends; the kernel drops it however the process ends (exit, crash, SIGKILL), so a cut-off run never leaves it behind and the ADR 0022 re-run after a cut still works. A second installer gets "another installer is running (pid N on /dev/ttyN): let it finish, or leave it, before starting the installer again" and has run nothing. --plan only reads and takes no lock.
+Tests (crates/simurvan-install-core/src/instance.rs):
+  a_second_installer_is_refused_and_leaves_the_running_install_alone
+  a_name_left_by_an_ended_run_holds_nothing_up
+  a_link_in_place_of_the_lock_is_refused
+Limit: the tests use the crate's fake Exec on a temp root; the real flock is taken on the temp file. Checked on a sandbox, not on hardware or the ISO.
+
+=== BEFORE (main fa28345, the same tests; instance::claim there is what both entry points ran at start: release_previous alone, no lock; a println of what the second one ran added for this proof)
+cargo test -p simurvan-install-core --lib instance::
+---- a_second_installer_is_refused_and_leaves_the_running_install_alone ----
+the second installer ran: [
+    "pkill -f simurvan-keyring /mnt ",
+    "pkill -f pacman-key --gpgdir /mnt/etc/pacman.d/gnupg",
+    "pkill -f gpg[a-z-]* .*--homedir /mnt/etc/pacman.d/gnupg",
+    "pkill -f gpg-agent.*--homedir /mnt/etc/pacman.d/gnupg",
+    "pkill -f ^tar -x.* -C /mnt",
+    "umount -R /mnt",
+    "umount -l /run/simurvan/install/live-root",
+]
+assertion `left == right` failed
+  left: Ok(())
+ right: Err("another installer is running (pid 41 on /dev/tty1): let it finish, or leave it, before starting the installer again")
+---- a_name_left_by_an_ended_run_holds_nothing_up ----
+assertion `left == right` failed
+  left: "pid 7 on /dev/tty1, a much longer name than the next\n"
+ right: "pid 8 on /dev/tty1\n"
+---- a_link_in_place_of_the_lock_is_refused ----
+assertion failed: claim(&m, &Env::default(), "pid 9 on /dev/tty1").is_err()
+test result: FAILED. 0 passed; 3 failed
+(the encrypted root's cryptsetup close is not in the list only because the temp root has no /dev/mapper/simurvan)
+
+=== AFTER: cargo test -p simurvan-install-core --lib instance::
+test instance::tests::a_link_in_place_of_the_lock_is_refused ... ok
+test instance::tests::a_name_left_by_an_ended_run_holds_nothing_up ... ok
+test instance::tests::a_second_installer_is_refused_and_leaves_the_running_install_alone ... ok
+test result: ok. 3 passed; 0 failed
