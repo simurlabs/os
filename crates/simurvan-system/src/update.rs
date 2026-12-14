@@ -450,26 +450,26 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
     // hangup held since the journal's first line (`run`) stops the update
     // here (ADR 0120, ADR 0154).
     if let Some(sig) = m.exec.interrupted() {
-        let _ = fallback::disarm(m);
-        let mut why = format!(
+        let why = format!(
             "stopped by {} before pacman started; nothing was changed",
             crate::interrupt::name(sig)
         );
-        finish(m, &mut j, &format!("stopped: {why}"));
-        // After the journal is finished, as for an update that changed
-        // nothing: its snapshot holds nothing anyone needs.
-        if let Err(e) = snapper::delete(&m.exec, &[pre]) {
-            use std::fmt::Write as _;
-            let _ = write!(
-                why,
-                "; snapshot {pre} could not be deleted ({e}): `sudo snapper -c root delete {pre}`"
-            );
-        }
         return Err(Error::Failed {
             program: STOPPED.into(),
             code: None,
-            stderr: why,
+            stderr: stop_before_pacman(m, &mut j, pre, why),
         });
+    }
+    // A pacman started by someone else since the checks (`ready`): the
+    // update's own would fail on its lock, and its undo would then run
+    // underneath that pacman (audit RX-SY-2). Stopped here instead.
+    if m.path(PACMAN_LOCK).exists() || pacman_running(m) {
+        return Err(Error::Busy(stop_before_pacman(
+            m,
+            &mut j,
+            pre,
+            "another pacman started while the update got ready, so it stopped before its own; nothing was changed. Update again when that pacman is done".into(),
+        )));
     }
     j.phase = Phase::Pacman { pre };
     record_before_pacman(m, &mut j)?;
@@ -499,6 +499,25 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
             held_back,
         },
     )
+}
+
+/// End the update at its last point before pacman, where nothing has
+/// changed: the fallback off, the journal finished as stopped for `why`,
+/// then the lone pre snapshot deleted. Returns `why`, with the command to
+/// delete the snapshot when that failed.
+fn stop_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry, pre: u32, mut why: String) -> String {
+    let _ = fallback::disarm(m);
+    finish(m, j, &format!("stopped: {why}"));
+    // After the journal is finished, as for an update that changed
+    // nothing: its snapshot holds nothing anyone needs.
+    if let Err(e) = snapper::delete(&m.exec, &[pre]) {
+        use std::fmt::Write as _;
+        let _ = write!(
+            why,
+            "; snapshot {pre} could not be deleted ({e}): `sudo snapper -c root delete {pre}`"
+        );
+    }
+    why
 }
 
 /// For `--state-only`: whether a state fact differs, so there is something
@@ -1278,6 +1297,14 @@ fn undo_update<E: Exec>(
     let Verdict { reasons, held, .. } = verdict;
     j.phase = Phase::Undoing { pre, post };
     note(m, j, &mut warnings);
+    // The undo puts back pacman's database and files: never underneath a
+    // pacman someone else started (audit RX-SY-2).
+    if other_pacman_stays(m) {
+        return Err(Error::Busy(format!(
+            "the update failed ({}), and another pacman is still running, so it was not undone underneath it. The kernel from before the update stays the boot default and the journal is left for recovery: once that pacman is done, run `sudo simurvan update --recover` (a reboot does the same before login). Your system before the update is snapshot {pre}",
+            reasons.join("; ")
+        )));
+    }
     match undo(m, pre, post, desktop, &j.known) {
         Ok(()) => {
             disarm(m, &mut warnings);
@@ -1297,6 +1324,31 @@ fn undo_update<E: Exec>(
             reasons.join("; ")
         ))),
     }
+}
+
+/// How long the undo of a failed update waits for a pacman someone else
+/// started before it leaves the undo to recovery.
+const OTHER_PACMAN_WAIT_SECS: u64 = 300;
+
+/// Whether a pacman is still running after waiting up to
+/// [`OTHER_PACMAN_WAIT_SECS`] for it. The update's own pacman has exited
+/// by now, so a running one is someone else's (its lock file alone proves
+/// nothing: the update's pacman may have been killed holding it).
+fn other_pacman_stays<E: Exec>(m: &Machine<E>) -> bool {
+    if !pacman_running(m) {
+        return false;
+    }
+    crate::warn(&format!(
+        "simurvan: another pacman is running; the failed update is undone once it is done (waiting up to {} minutes)",
+        OTHER_PACMAN_WAIT_SECS / 60
+    ));
+    for _ in 0..OTHER_PACMAN_WAIT_SECS {
+        pause(1);
+        if !pacman_running(m) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Finish an update that was cut off, as the journal describes it. Safe to
@@ -3274,6 +3326,77 @@ mod tests {
         assert!(!fallback::is_armed(&m), "the fallback is off again");
         assert_eq!(phase(&r), "finished");
         assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+    }
+
+    /// Audit RX-SY-2: someone runs `pacman -S foo` while the update takes
+    /// its pre snapshot. The update's own pacman would fail on the lock
+    /// and its undo would run underneath that pacman; it stops before its
+    /// own instead, with nothing changed.
+    #[test]
+    fn a_pacman_started_after_the_checks_stops_the_update_before_its_own() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let other = r.clone();
+        let s = healthy(
+            Script::default()
+                .out(DF, "Avail\n53687091200\n")
+                .out(SYNC, "")
+                .fail(QSNAP, "error: package 'simurvan-snapshot' was not found"),
+            &[],
+        )
+        .effect(
+            PRE,
+            move || {
+                write(&other, "proc/4243/comm", "pacman\n");
+                write(&other, "var/lib/pacman/db.lck", "");
+            },
+            Reply::Out("20\n".into()),
+        )
+        .out("snapper --no-dbus -c root delete 20", "");
+        let m = machine(&r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::Busy(why))
+                if why.contains("another pacman started") && why.contains("nothing was changed")),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!m.exec.seen().iter().any(|c| c.contains("pacman -Su")));
+        assert!(!fallback::is_armed(&m), "the fallback is off again");
+        assert_eq!(phase(&r), "finished");
+    }
+
+    /// Audit RX-SY-2: the update's pacman failed (here: another pacman
+    /// took the lock between the check and its start). The undo would put
+    /// back pacman's database and files underneath that pacman; it waits,
+    /// and when that pacman stays, the journal is left for recovery with
+    /// the fallback the boot default.
+    #[test]
+    fn a_failed_update_is_not_undone_underneath_another_pacman() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let other = r.clone();
+        let s = begin(&[], 20)
+            .effect(
+                PACMAN,
+                move || write(&other, "proc/4243/comm", "pacman\n"),
+                Reply::Code(1),
+            )
+            .out(&post(20), "21\n")
+            .out("snapper --no-dbus -c root status 20..21", "c..... /usr\n");
+        let m = machine(&r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::Busy(why))
+                if why.contains("another pacman is still running") && why.contains("not undone")),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!m.exec.seen().iter().any(|c| c.contains("undochange")));
+        assert_eq!(phase(&r), "undoing");
+        // Once that pacman is done, recovery undoes it.
+        assert!(std::fs::remove_dir_all(r.join("proc/4243")).is_ok());
+        assert!(!other_pacman_stays(&m));
     }
 
     #[test]
