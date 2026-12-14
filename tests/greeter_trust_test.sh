@@ -102,6 +102,14 @@ got=$([[ -d $dir ]] && find "$dir" -mindepth 1 -printf '%f\n' | LC_ALL=C sort | 
 check "nothing else: no short, long, oversized, gray, 16-bit, PNG, part-, link or FIFO ($got)" \
     test "$got" = "cover-$K.ppm strip-$K.ppm "
 check "a FIFO among them never hangs the login" started
+# A directory filled with pictures (audit RX-UI-8): 2000 whole ones took
+# about 37 s before Hyprland. At most 16 are taken, in at most 3 s.
+for i in $(seq -w 1 2000); do printf 'P6\n1 1\n255\n\n\n\n' >"$work/cover/cover-a$i.ppm"; done
+start=$SECONDS
+session
+check "2000 pictures never hold up the login (in $((SECONDS - start)) s)" bash -c '[[ -s $1 ]] && (($2 <= 6))' _ "$work/hyprland-env" "$((SECONDS - start))"
+check "... and at most 16 are taken" bash -c '(($(find "$1" -mindepth 1 | wc -l) <= 16))' _ "$work/run/simurvan-cover"
+rm -f -- "$work"/cover/cover-a*.ppm
 # No runtime directory: a new private one, never the greeter's.
 rm -f -- "$work/hyprland-env"
 env -i PATH="$bin:/usr/bin:/bin" WORK="$work" HOME="$work/home" SIMURVAN_SYS="$work/sys" \

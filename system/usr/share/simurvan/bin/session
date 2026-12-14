@@ -91,6 +91,8 @@ fi
 # file swapped in between is never used.
 COVER_SRC=${SIMURVAN_COVER_SRC:-/run/simurvan/cover}
 COVER_MAX=$((128 << 20))
+COVER_FILES=16
+COVER_SECONDS=3
 ppm_ok() { # ppm_ok FILE: a whole binary PPM of 8 bits per channel
     local f=$1 size head w h re
     [[ -f $f && ! -L $f ]] || return 1
@@ -106,7 +108,7 @@ ppm_ok() { # ppm_ok FILE: a whole binary PPM of 8 bits per channel
     ((size == ${#BASH_REMATCH[0]} + w * h * 3))
 }
 cover_take() { # cover_take: the checked copy; its directory on stdout
-    local dir f name
+    local dir f name size
     if [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR ]]; then
         dir=$XDG_RUNTIME_DIR/simurvan-cover
         rm -rf -- "$dir"
@@ -115,10 +117,19 @@ cover_take() { # cover_take: the checked copy; its directory on stdout
         dir=$(mktemp -d -t simurvan-cover.XXXXXXXXXX) || return 1
     fi
     printf '%s\n' "$dir"
+    # CoverGrab.qml writes two pictures a screen: at most COVER_FILES are
+    # taken, each under COVER_MAX before it is copied, and all within
+    # COVER_SECONDS, so a directory filled by the greeter cannot hold up
+    # the login (audit RX-UI-8; ADR 0133).
+    local taken=0 until=$((SECONDS + COVER_SECONDS))
     for f in "$COVER_SRC"/cover-*.ppm "$COVER_SRC"/strip-*.ppm; do
+        ((taken < COVER_FILES && SECONDS < until)) || break
         [[ -f $f && ! -L $f ]] || continue
         name=${f##*/}
         [[ $name =~ ^(cover|strip)-[A-Za-z0-9.x-]+\.ppm$ ]] || continue
+        size=$(stat -c %s -- "$f" 2>/dev/null) || continue
+        ((size <= COVER_MAX)) || continue
+        taken=$((taken + 1))
         # -R: a FIFO or device swapped in is copied as one, never read;
         # --no-dereference: a link as a link. Both then fail ppm_ok.
         timeout 2 cp -R --no-dereference -- "$f" "$dir/$name" 2>/dev/null || { rm -rf -- "${dir:?}/$name"; continue; }
