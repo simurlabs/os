@@ -244,5 +244,25 @@ refused "a package name with an epoch is refused" "kappa-1:1.0-1-x86_64.pkg.tar.
 refused "a package name with a + is refused" "lambda-1.0\+git1-1-x86_64.pkg.tar.zst: .*renames" publish stable "$L"
 check "nothing uploaded" test "$(snames)" = "$before"
 
+# ------------------------------------ a rebuild of a published version (audit RX-CI-1)
+# Quickshell, Hyprland, Plymouth and greetd are never rebuilt the same
+# bytes: a build that read a stale database and rebuilt one that is
+# published keeps the published file. Any other package with other
+# contents under a published name still stops the publish.
+rebuilt() { # rebuilt NAME: NAME 1.0-1 again, with other contents
+    mkpkg "$1" >/dev/null
+    printf 'other bytes\n' >>"$work/src-$1/usr/share/$1/file"
+    tar -C "$work/src-$1" -cf - .PKGINFO usr | zstd -q -f -o "$work/pkgs/$1-1.0-1-x86_64.pkg.tar.zst"
+    printf '%s' "$work/pkgs/$1-1.0-1-x86_64.pkg.tar.zst"
+}
+qs=$(mkpkg quickshell)
+check "stable: quickshell published" publish stable "$qs"
+curl -fsS -o "$work/qs-before" "http://127.0.0.1:$port/download/stable/quickshell-1.0-1-x86_64.pkg.tar.zst"
+check "a rebuilt quickshell already published is kept, not refused" publish stable "$(rebuilt quickshell)" "$(mkpkg kappa)"
+curl -fsS -o "$work/qs-after" "http://127.0.0.1:$port/download/stable/quickshell-1.0-1-x86_64.pkg.tar.zst"
+check "... the published file stays as it was" cmp -s "$work/qs-before" "$work/qs-after"
+check "... and the other package of the publish goes through" grep -qw kappa <<<"$(sdb_names)"
+refused "another package rebuilt with other contents still stops the publish" 'already published with other contents' publish stable "$(rebuilt alpha)"
+
 printf 'publish-github: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

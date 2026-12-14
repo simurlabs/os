@@ -275,12 +275,22 @@ fi
 # package) would be other bytes under the same name, which a client that
 # cached the first one rejects. Such packages are left as published.
 contents() { "$HERE/channel-lock.sh" contents "$1"; }
+NEVER_SAME_BYTES="quickshell hyprland plymouth greetd"
 if [[ -f $repo/$REPO_NAME.db.tar.gz ]]; then
     published=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print }')
     new=()
     for p in "$@"; do
         if grep -qxF -- "$(basename -- "$p")" <<<"$published"; then
             b=$(basename -- "$p")
+            # Quickshell, Hyprland, Plymouth and greetd are built only when
+            # their version is not published (packages.yml) and a rebuild
+            # is never the same bytes: one rebuilt from a stale database
+            # keeps the published file instead of stopping every package
+            # of this publish (audit RX-CI-1).
+            if [[ " $NEVER_SAME_BYTES " == *" $(pkg_name "$p") "* ]]; then
+                printf '::notice::%s is already published; kept the published file (a rebuild is never the same bytes)\n' "$b"
+                continue
+            fi
             curl -fsSL --retry 3 -o "$work/published.pkg" "$REPO_URL/$CHANNEL/$b" ||
                 die "$b is in the $CHANNEL database but cannot be downloaded"
             [[ $(contents "$work/published.pkg") == "$(contents "$p")" ]] ||
