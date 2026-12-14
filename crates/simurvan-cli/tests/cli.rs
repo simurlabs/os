@@ -585,6 +585,32 @@ fn hardware_plan_reads_the_machine_and_installs_nothing() {
     assert!(!t.path().join("etc").exists());
 }
 
+/// Audit RX-CL-6: a failed write of the output other than a closed pipe (a
+/// full disk behind a redirect) is exit 3 with a line on stderr, as
+/// docs/CLI.md says; `hardware plan` exited 0 and `doctor` gave only the
+/// checks' status, with nothing said.
+#[test]
+fn a_full_disk_behind_the_output_is_exit_3() {
+    let Ok(full) = std::fs::OpenOptions::new().write(true).open("/dev/full") else {
+        return;
+    };
+    let t = tempfile::tempdir().expect("tmp");
+    let root = t.path().to_str().expect("utf8");
+    for args in [&["hardware", "plan", "--root", root][..], &["doctor"][..]] {
+        let o = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(args)
+            .stdout(full.try_clone().expect("dup"))
+            .output()
+            .expect("run");
+        assert_eq!(code(&o), 3, "{args:?}");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(
+            err.contains("could not write the output"),
+            "{args:?}: {err}"
+        );
+    }
+}
+
 /// An Intel GPU under `root`'s fake `/sys`, and the path of the
 /// hardware-plan record under `root` (its directory made, no file).
 fn intel_gpu_machine(root: &std::path::Path) -> std::path::PathBuf {

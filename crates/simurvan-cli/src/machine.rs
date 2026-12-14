@@ -494,15 +494,14 @@ fn write_ours(path: &Path, text: &str) -> std::io::Result<bool> {
 /// error: a machine whose display has no driver module boots its fallback
 /// on the firmware's framebuffer.
 pub fn gpu_modules(root: &Path) -> ExitCode {
-    use std::io::Write as _;
-    let mut out = std::io::stdout().lock();
+    let mut out = String::new();
     for m in simurvan_system::gpu::display_modules(root) {
-        // A reader that stops early is not an error.
-        if writeln!(out, "{m}").is_err() {
-            break;
-        }
+        out.push_str(&m);
+        out.push('\n');
     }
-    ExitCode::SUCCESS
+    // A reader that stops early is not an error; any other failed write is
+    // exit 3 (audit RX-CL-6).
+    crate::emit(&out).map_or_else(|c| c, |()| ExitCode::SUCCESS)
 }
 
 /// `simurvan machine detect`: write the machine layer's generated files.

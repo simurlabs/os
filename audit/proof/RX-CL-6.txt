@@ -1,0 +1,19 @@
+Audit RX-CL-6: a failed write of the output other than a closed pipe was not an error.
+docs/CLI.md: exit 3 = I/O error. `hardware plan` and `hardware modules` did `let _ = stdout.write_all`,
+`doctor` dropped the result of its writes, and `machine gpu-modules` stopped quietly on any write
+error. So `simurvan hardware plan > file` on a full disk exited 0 with an empty file and nothing said.
+Root cause: these four wrote stdout themselves instead of through `emit()`, the CLI's one writer for a
+command's product (BrokenPipe is success, ADR 0136; any other error: one stderr line, exit 3).
+Fix: all four build their text and hand it to `emit()`; doctor keeps the checks' exit status when the
+write succeeds.
+Test: simurvan-cli tests/cli.rs a_full_disk_behind_the_output_is_exit_3 (stdout is /dev/full; runs
+`hardware plan --root <empty dir>` and `doctor`; expects exit 3 and "could not write the output").
+Closed pipe unchanged: the existing `| head` / `grep -q` tests still pass.
+
+BEFORE (main.rs and machine.rs as on main, new test):
+  test a_full_disk_behind_the_output_is_exit_3 ... FAILED
+  assertion `left == right` failed: ["hardware", "plan", "--root", "/tmp/.tmpwMmZbq"]
+    left: 0
+   right: 3
+AFTER:
+  test a_full_disk_behind_the_output_is_exit_3 ... ok

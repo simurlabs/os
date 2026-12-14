@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (recheck: the command line's output, a racing test, a changelog name)
+- `simurvan hardware plan`, `hardware modules`, `machine gpu-modules` and `doctor` said nothing and exited 0 (doctor: the checks' status) when their output could not be written, such as to a full disk behind a redirect; docs/CLI.md says exit 3. They now write as every other report does: a reader that stops early is still success, any other failed write is `error: could not write the output: …` and exit 3. Test: `a_full_disk_behind_the_output_is_exit_3` (audit RX-CL-6).
+
 ### Fixed (recheck: the command line and the config)
 - Under `sudo`, `simurvan doctor`, `config check` and `config get` read the person's `system.toml` with root's rights: a link in its place to a root-only file had the file's line printed in toml's error (and broke doctor's columns), and a FIFO hung `config check` for ever. Under `sudo` they now read it as the person's own (ADR 0096, as `update` does): what cannot be used is one line that quotes nothing of the file, exit 1. Doctor's config row is one line also without `sudo` (audit RX-CL-1).
 - The Project Rail showed a project named "simurvan" at `~/code/simurvan` on every new account: the first `system.toml`, written by `simurvan config init`, was the shipped example, which set that project. The example's project is now commented out, so the first file names none, and the Rail shows only the projects you add (audit RX-CL-2).

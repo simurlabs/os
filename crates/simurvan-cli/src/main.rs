@@ -509,9 +509,9 @@ fn hardware_plan(root: &Path, json: bool) -> ExitCode {
     } else {
         plan.render()
     };
-    // A reader that stops early is not an error.
-    let _ = std::io::stdout().lock().write_all(text.as_bytes());
-    ExitCode::SUCCESS
+    // A reader that stops early is not an error; any other failed write
+    // (a full disk behind a redirect) is exit 3 (audit RX-CL-6).
+    emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS)
 }
 /// `simurvan hardware modules`: the modules the hardware plan builds with
 /// DKMS, kernel by kernel (ADR 0068 decision 3). Nothing to say without a
@@ -566,8 +566,7 @@ fn hardware_modules(root: &Path) -> ExitCode {
             );
         }
     }
-    let _ = std::io::stdout().lock().write_all(out.as_bytes());
-    ExitCode::SUCCESS
+    emit(&out).map_or_else(|c| c, |()| ExitCode::SUCCESS)
 }
 
 /// `simurvan hardware check`: the plan made now against the install's
@@ -1045,6 +1044,7 @@ fn with_path(
 }
 
 fn doctor() -> ExitCode {
+    use std::fmt::Write as _;
     let results = simurvan_doctor::run_all(&Host::system());
     let (summary, code) = match simurvan_doctor::overall(&results) {
         Status::Fail => ("Some checks failed.", ExitCode::from(EXIT_FAILED)),
@@ -1052,14 +1052,15 @@ fn doctor() -> ExitCode {
         Status::Pass => ("All checks passed.", ExitCode::SUCCESS),
     };
     // A reader that stops early (`simurvan doctor | grep -q …`, `| head`)
-    // closes the pipe: stop writing, and still answer with the checks'
-    // status instead of panicking on the broken pipe (exit 101).
-    let mut out = std::io::stdout().lock();
-    let _ = results
-        .iter()
-        .try_for_each(|r| writeln!(out, "{r}"))
-        .and_then(|()| writeln!(out, "\n{summary}"));
-    code
+    // closes the pipe: still answer with the checks' status instead of
+    // panicking on the broken pipe (exit 101). Any other failed write (a
+    // full disk behind a redirect) is exit 3 (audit RX-CL-6).
+    let mut text = String::new();
+    for r in &results {
+        let _ = writeln!(text, "{r}");
+    }
+    let _ = writeln!(text, "\n{summary}");
+    emit(&text).map_or_else(|c| c, |()| code)
 }
 
 /// Under `sudo` (`owner`, [`simurvan_config::caller_owner`]) root reads
