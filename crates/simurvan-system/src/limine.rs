@@ -2701,10 +2701,16 @@ pub enum Check {
 /// reaching this point proves the kernel starts, not that the system it
 /// starts works (audit SYS-03).
 ///
+/// It holds the update lock, waiting for it when an update a quick login
+/// started holds it (audit RX-SY-6): an update that armed the boot entries
+/// meanwhile is seen ([`armed_this_boot`]), never undone by this check's
+/// changes to them.
+///
 /// # Errors
 ///
 /// Fails when a variable or marker cannot be changed.
 pub fn boot_check<E: Exec>(m: &Machine<E>) -> Result<Check, Error> {
+    let _lock = crate::update::wait_lock(m)?;
     // Every boot, before the EFI partition's room is counted on again.
     crate::sweep_stale_temps(m);
     judge_trial(m, || crate::update::trial_problems(m))
@@ -5521,6 +5527,32 @@ mod tests {
         )));
         assert!(f.contains(&(ENTRY_TRIAL.to_owned(), "vmlinuz-linux".to_owned())));
         assert_eq!(current_files(&standard(&files(), "q")).ok(), Some(files()));
+    }
+
+    /// Audit RX-SY-6: the boot's check waits for an update that holds the
+    /// lock (one a quick login started) before it touches the boot entries,
+    /// then makes its verdict.
+    #[test]
+    fn the_boot_check_waits_for_a_running_update() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let root = t.path().to_owned();
+        let held = crate::update::lock(&m(&root, Script::default())).expect("the lock is free");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let checker = std::thread::spawn(move || {
+            let checked = boot_check(&m(&root, Script::default()));
+            let _ = tx.send(matches!(checked, Ok(Check::Nothing)));
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "the boot check ran beside the update"
+        );
+        drop(held);
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(true)
+        );
+        assert!(checker.join().is_ok());
     }
 
     /// Audit RX-SY-11, ADR 0100: after a rollback, until the restart,

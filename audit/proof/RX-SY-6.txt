@@ -1,0 +1,20 @@
+Audit RX-SY-6 (Low): the boot's check and `simurvan boot config` wrote the boot state without the update lock. limine::boot_check (simurvan-boot-check.service, ordered only after basic.target and recovery, not before the login screen) judges a trial boot: it removes LoaderEntryDefault/LoaderEntryOneShot and runs modules::unstash/prune. A quick login and `sudo simurvan update` could arm the slot default meanwhile, and the check then deleted it, so a cut-off update booted the half-written kernel; unstash could also run beside the update's pacman. `simurvan boot config` (adopt_edits + refresh_config in the CLI) took no lock either: beside an update's converge its write was lost, or taken back by the undo's CONFIG_BEFORE. `simurvan boot reset` already took the lock (boot_admin::reset).
+
+Root cause (the RX-SY-9 commit): neither path held the update lock.
+Fix:
+  - update::wait_lock: the same lock file, waited for (flock) instead of refused; limine::boot_check holds it for its whole check. After an update ends, a trial it armed this boot is seen by armed_this_boot and left alone. No unit ordering is added (verified-system.md: Before=display-manager could slow login; the lock is enough).
+  - boot_admin::rewrite_menu: `simurvan boot config` under the update lock (try: Busy "another `simurvan update` is running" while one runs), refusing while a rollback waits for the restart, then adopt_edits (each kept edit said) and refresh_config. sys_cmds::boot_config calls it.
+  - `simurvan boot limine-update` stays without the lock: the pacman hook 96-simurvan-limine.hook runs it inside an update's own transaction, which holds the lock.
+Tests: limine::tests::the_boot_check_waits_for_a_running_update (with the lock held, the check does not return within 300 ms; once released it returns its verdict); boot_admin::tests::the_menu_is_not_rewritten_beside_a_running_update (Busy, nothing adopted, the config as it was).
+
+=== BEFORE (tree at the RX-SY-9 commit with the new tests; boot config as the CLI ran it then: adopt_edits, then refresh_config, no lock)
+test limine::tests::the_boot_check_waits_for_a_running_update ... FAILED
+the boot check ran beside the update
+test boot_admin::tests::the_menu_is_not_rewritten_beside_a_running_update ... FAILED
+Err(Invalid("unexpected call: lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS"))   (it adopted the edit and went on to write the menu)
+test result: FAILED. 0 passed; 2 failed
+
+=== AFTER
+test boot_admin::tests::the_menu_is_not_rewritten_beside_a_running_update ... ok
+test limine::tests::the_boot_check_waits_for_a_running_update ... ok
+cargo test -p simurvan-system --lib: test result: ok. 364 passed; 0 failed

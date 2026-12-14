@@ -530,21 +530,12 @@ pub fn boot_config() -> ExitCode {
     if !m.is_root() {
         return fail(&Error::NotRoot);
     }
-    // Nothing is adopted into the root that is going away (ADR 0100).
-    if let Err(e) = simurvan_system::rollback::refuse_if_reboot_pending(&m) {
-        return fail(&e);
-    }
     let scratch = "/run/simurvan/esp";
-    // A hand edit is kept before the menu is written again, and said.
-    match simurvan_system::boot_admin::adopt_edits(&m) {
-        Ok(kept) => {
-            for k in kept {
-                say!("Boot menu: {k}.");
-            }
-        }
-        Err(e) => return fail(&e),
-    }
-    match simurvan_system::limine::refresh_config(&m, scratch) {
+    // A hand edit is kept before the menu is written again, and said; both
+    // under the update lock, never from a root a rollback is replacing.
+    match simurvan_system::boot_admin::rewrite_menu(&m, scratch, &mut |k| {
+        say!("Boot menu: {k}.");
+    }) {
         Ok(simurvan_system::limine::Refresh { changed, unread }) => {
             let others = simurvan_system::limine::read_config(&m)
                 .map(|c| {

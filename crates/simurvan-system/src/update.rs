@@ -1849,6 +1849,31 @@ impl Drop for Lock {
 /// directory of this user's that only it can write (someone else made it,
 /// or made it a link); the message says how to clear it.
 pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
+    let (f, path) = lock_file(m)?;
+    match f.try_lock() {
+        Ok(()) => Ok(Lock(f)),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err(Error::Busy("another `simurvan update` is running".into()))
+        }
+        Err(std::fs::TryLockError::Error(e)) => Err(crate::io_err(&path)(e)),
+    }
+}
+
+/// [`lock`], waiting for an update, rollback or boot change that holds it
+/// to end: for the boot's own check, which must make its verdict this boot
+/// and never beside an update that arms the boot entries (audit RX-SY-6).
+///
+/// # Errors
+///
+/// As [`lock`], except that a held lock is waited for, not refused.
+pub(crate) fn wait_lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
+    let (f, path) = lock_file(m)?;
+    f.lock().map_err(crate::io_err(&path))?;
+    Ok(Lock(f))
+}
+
+/// The lock file, opened in its private directory.
+fn lock_file<E: Exec>(m: &Machine<E>) -> Result<(std::fs::File, PathBuf), Error> {
     private_dir(&m.path(LOCK_DIR))?;
     let path = m.path(LOCK);
     let f = std::fs::OpenOptions::new()
@@ -1857,13 +1882,7 @@ pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
         .write(true)
         .open(&path)
         .map_err(crate::io_err(&path))?;
-    match f.try_lock() {
-        Ok(()) => Ok(Lock(f)),
-        Err(std::fs::TryLockError::WouldBlock) => {
-            Err(Error::Busy("another `simurvan update` is running".into()))
-        }
-        Err(std::fs::TryLockError::Error(e)) => Err(crate::io_err(&path)(e)),
-    }
+    Ok((f, path))
 }
 
 /// Make `dir` (mode 0700) when it is missing, and check that it is a real
