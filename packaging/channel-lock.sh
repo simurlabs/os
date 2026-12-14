@@ -73,7 +73,11 @@ verify)
             for n in "${!ver[@]}"; do
                 [[ $f =~ ^$n-([^-]+-[^-]+)-[^-]+\.pkg\.tar\. ]] || continue
                 old=${BASH_REMATCH[1]}
-                if (($(vercmp "${ver[$n]}" "$old") < 0)) && [[ $rollback != yes ]]; then
+                # A vercmp that cannot run must stop the check, not read as
+                # "not older" and let a step back through.
+                c=$(vercmp "${ver[$n]}" "$old") && [[ $c =~ ^-?[0-9]+$ ]] ||
+                    die "cannot compare $n ${ver[$n]} with $old (vercmp, from pacman, is needed)"
+                if ((c < 0)) && [[ $rollback != yes ]]; then
                     die "$n would go back from $old to ${ver[$n]} (rollback=yes allows a revert)"
                 fi
                 continue 2
