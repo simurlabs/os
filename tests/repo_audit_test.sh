@@ -407,6 +407,23 @@ assert not bad, "\n".join(bad)
 assert len(groups["packages-publish"]) == 5, groups["packages-publish"]
 PY
 
+# One version of each action across the workflows: two majors of
+# upload-artifact or download-artifact behave differently (merging,
+# digests) and the older ran on a retired runtime (audit RX-CI-18).
+check "every action is pinned to one commit in every workflow (audit RX-CI-18)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+import collections, sys, yaml
+pins = collections.defaultdict(set)
+for f in sys.argv[1:]:
+    for j in (yaml.safe_load(open(f)).get("jobs") or {}).values():
+        for st in j.get("steps") or []:
+            u = str(st.get("uses") or "")
+            if "@" in u and not u.startswith("./"):
+                a, ref = u.split("@", 1)
+                pins[a].add(ref)
+bad = [f"{a}: {sorted(r)}" for a, r in pins.items() if len(r) > 1]
+assert not bad, "\n".join(bad)
+PY
+
 # actionlint is told to ignore the queue: key it does not know yet
 # (tests/ci/actionlint.sh), so nothing else would catch a typo or a
 # combination GitHub refuses, and a refused workflow file stops running
