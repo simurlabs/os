@@ -10,6 +10,7 @@ import "Conversation.js" as Conversation
 import "People.js" as People
 import "Zafaran.js" as Z
 import "Handoff.js" as H
+import "Screens.js" as Screens
 
 // Simurvan's login screen (ADR 0014, its look ADR 0072), started through
 // shell/greeter.qml. greetd runs it as the user `greeter` inside a minimal
@@ -361,14 +362,9 @@ Scope {
             onStreamFinished: root.readUsers(text)
         }
     }
-    readonly property var primaryScreen: {
-        let best = null;
-        for (const s of Quickshell.screens) {
-            if (best === null || s.x < best.x || (s.x === best.x && s.y < best.y))
-                best = s;
-        }
-        return best;
-    }
+    // Another screen than the laptop's own panel when one is on, then the
+    // one at the top left (Screens.js, ADR 0160).
+    readonly property var primaryScreen: Screens.primary(Quickshell.screens)
 
     Variants {
         model: root.drawNothing ? [] : Quickshell.screens
@@ -377,9 +373,7 @@ Scope {
             id: win
             required property var modelData
             screen: modelData
-            // The Simurgh and the keyboard are on one screen: the one at the
-            // top left of the layout (Hyprland puts the first monitor at
-            // 0,0), whatever order the screens are listed in.
+            // The Simurgh and the keyboard are on one screen: primaryScreen.
             readonly property bool primary: modelData === root.primaryScreen
 
             anchors { top: true; bottom: true; left: true; right: true }

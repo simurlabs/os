@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import qs.services
 import "Handoff.js" as H
+import "Screens.js" as Screens
 
 // The desktop's cover (ADR 0074): the login screen's last picture, drawn
 // again by the desktop's shell from its first frame, so the screen goes
@@ -189,14 +190,9 @@ Scope {
         command: ["hyprctl", "dispatch", "hl.dsp.exit()"]
     }
 
-    readonly property var primaryScreen: {
-        let best = null;
-        for (const s of Quickshell.screens) {
-            if (best === null || s.x < best.x || (s.x === best.x && s.y < best.y))
-                best = s;
-        }
-        return best;
-    }
+    // Another screen than the laptop's own panel when one is on, then the
+    // one at the top left (Screens.js, ADR 0160).
+    readonly property var primaryScreen: Screens.primary(Quickshell.screens)
 
     Variants {
         model: root.phase === "gone" ? [] : Quickshell.screens

@@ -8,7 +8,7 @@ generates from its source (tests/fixtures/hyprland-0.57.2-stubs.lua).
 
 It checks: every hl.config key exists, every hl.* and hl.dsp.* function
 exists, bind options and layer/monitor spec fields exist, no chord is
-bound twice, every event exists, and the theme file `simurvan theme
+bound twice in one compositor's config, every event exists, and the theme file `simurvan theme
 render hyprland` writes. And the cursor behind the login's cover (ADR
 0074): hidden in a session greetd started until the cover's layer closes
 (or 10 s), once a session.
@@ -124,13 +124,19 @@ local function dispatcher(ns)
 end
 
 local chords = {}
+-- A chord bound twice in one compositor's config. The login screen's
+-- (GREETER) is another compositor: it may bind what the desktop binds
+-- (the lid's switch, ADR 0160).
+local bound_in = { desktop = {}, greeter = {} }
+local bound = bound_in.desktop
 local starts = {}
 hl = setmetatable({
   config = function(t) flatten("", t) end,
   bind = function(chord, d, opts)
     if type(chord) ~= "string" or chord == "" then err("hl.bind: empty chord") end
     local norm = chord:upper():gsub("%s+", "")
-    if chords[norm] then err("hl.bind: '" .. chord .. "' is bound twice") end
+    if bound[norm] then err("hl.bind: '" .. chord .. "' is bound twice") end
+    bound[norm] = true
     chords[norm] = (type(d) == "table" and type(d.arg) == "string") and d.arg or true
     if type(d) ~= "table" and type(d) ~= "function" then err("hl.bind '" .. chord .. "': not a dispatcher") end
     if opts then check_fields("hl.bind '" .. chord .. "' options", opts, bindopts) end
@@ -177,6 +183,7 @@ hl = setmetatable({
 })
 
 for _, file in ipairs(FILES) do
+  bound = bound_in[file == GREETER and "greeter" or "desktop"]
   local chunk, e = loadfile(file)
   if not chunk then err(e) else
     local ok, e2 = pcall(chunk)
@@ -230,8 +237,10 @@ elseif probe == "reload" or probe == "reload-early" then
   say_execs("before-reload")
   for k in pairs(values) do values[k] = nil end
   for k in pairs(chords) do chords[k] = nil end
+  bound_in = { desktop = {}, greeter = {} }
   starts, timers = {}, {}
   for _, file in ipairs(FILES) do
+    bound = bound_in[file == GREETER and "greeter" or "desktop"]
     local chunk, e = loadfile(file)
     if not chunk then err(e) else
       local ok, e2 = pcall(chunk)
@@ -326,6 +335,7 @@ def main():
         root = os.path.join(tmp, "root")
         machine = make_machine_layer(tmp, root, simurvan)
         mock = "local FILES = " + "{" + ",".join(json.dumps(f) for f in files) + "}\n"
+        mock += "local GREETER = " + json.dumps(GREETER) + "\n"
         mock += MOCK.replace("SPEC", spec, 1)
         path = os.path.join(tmp, "check.lua")
         with open(path, "w", encoding="utf-8") as f:

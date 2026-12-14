@@ -310,6 +310,23 @@ ok("0079: the strip is the track, one row, centred under the bird",
 ok("0079: a picture pixels: the screen size times its ratio", (p => p.width === 2560 && p.height === 1600)(coverPixels(1280, 800, 2)) && (p => p.width === 1280 && p.height === 800)(coverPixels(1280, 800, 1)));
 ok("0079: their place", coverDir === "/run/simurvan/cover");
 ')
+# ---- ADR 0160: the login screen and the cover on another screen than the
+# laptop's own panel when one is on (a docked laptop, its lid closed)
+tally < <(js "$ROOT/shell/greeter/Screens.js" '
+const scr = (name, x, y) => ({ name: name, x: x, y: y });
+ok("0160: a laptop panel by its connector", internal("eDP-1") && internal("LVDS-1") && internal("DSI-1"));
+ok("0160: ... and nothing else", !internal("DP-1") && !internal("HDMI-A-1") && !internal("Virtual-1") && !internal("") && !internal(undefined));
+ok("0160: no screen, none", primary([]) === null);
+ok("0160: one screen is the one", primary([scr("eDP-1", 0, 0)]).name === "eDP-1");
+ok("0160: a docked laptop: the other screen, though the panel is at 0,0",
+   primary([scr("eDP-1", 0, 0), scr("DP-1", 1920, 0)]).name === "DP-1");
+ok("0160: ... in either order", primary([scr("HDMI-A-1", 1536, 0), scr("eDP-1", 0, 0)]).name === "HDMI-A-1");
+ok("0160: two other screens: the top left of them",
+   primary([scr("eDP-1", 0, 0), scr("DP-2", 3840, 0), scr("DP-1", 1920, 0)]).name === "DP-1");
+ok("0160: no laptop panel: the top left, not the first listed",
+   primary([scr("DP-2", 1920, 0), scr("DP-1", 0, 0)]).name === "DP-1" && primary([scr("DP-1", 0, 900), scr("DP-2", 0, 0)]).name === "DP-2");
+ok("0160: only laptop panels: the top left", primary([scr("eDP-2", 1920, 0), scr("eDP-1", 0, 0)]).name === "eDP-1");
+')
 # ADR 0079: the art's version in a picture's name is the hash of everything
 # the picture is drawn from: change any of it and the name changes, so a
 # picture made by other code is never shown (update coverArt in Handoff.js

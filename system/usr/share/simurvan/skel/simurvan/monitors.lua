@@ -7,3 +7,4 @@
 -- hl.monitor({ output = "eDP-1", mode = "2560x1600@165", position = "0x0", scale = 1.25 })
 --
 -- simurvan.monitors.auto = false   -- scale no screen for you, not even new ones
+-- simurvan.monitors.lid = false    -- keep the laptop's panel on with the lid closed

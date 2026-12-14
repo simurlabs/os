@@ -1,6 +1,7 @@
 -- Simurvan: the compositor of the login screen (ADR 0014). Read-only,
 -- checked by `simurvan doctor`. It shows the greeter and nothing else:
--- no binds, no animations of its own, no splash. When the greeter quits
+-- no keys (only the lid's switch, ADR 0160), no animations of its own, no
+-- splash. When the greeter quits
 -- (after a login, or because it failed) Hyprland exits with it; a greeter
 -- that failed leaves its exit code in $SIMURVAN_GREETER_STATE/failed, and
 -- /usr/share/simurvan/bin/greeter falls back to the text login.
@@ -57,6 +58,11 @@ local layers = require("/usr/share/simurvan/hypr/layers")
 layers.load("monitors", { "machine" })
 layers.load("env", { "machine" })
 layers.load("input", { "machine" })
+
+-- The lid (ADR 0160): closed with another screen on, the laptop's own
+-- panel is off and the login screen is on the other screen, as on the
+-- desktop.
+require("/usr/share/simurvan/hypr/lid").watch()
 
 -- The greeter, through client-env: what this machine's clients need (ADR
 -- 0036: software rendering on VMware's GPU, or after a start that drew
