@@ -84,6 +84,20 @@ echo "setsid $*" >>"$WORK/calls"
 [[ $1 == -- ]] && shift
 "$@" &
 S
+# hyprctl -j monitors: this Hyprland's screens. While this person's hyprlock
+# runs, Hyprland holds the session locked and every screen's
+# solitaryBlockedBy names LOCK, as Hyprland 0.57.2 prints it
+# (src/ipc/s1/Commands.cpp); HYPR_LOCKS=no: a hyprlock that never takes
+# the session lock (it has not connected yet, or Hyprland refused it).
+cat >"$bin/hyprctl" <<'S'
+#!/usr/bin/env bash
+[[ $* == "-j monitors" ]] || exit 1
+blocked=null
+if [[ ${HYPR_LOCKS:-yes} == yes && -e $WORK/hyprlock-up && $(cat -- "$WORK/hyprlock-up") == "$(id -u)" ]]; then
+    blocked='["LOCK","WORKSPACE"]'
+fi
+printf '[{"id": 0, "name": "eDP-1", "description": "LOCK panel", "solitaryBlockedBy": %s, "tearingBlockedBy": null}]\n' "$blocked"
+S
 chmod +x "$bin"/*
 
 # lock [ARGS]: run it with the stand-ins first on PATH; its exit in $rc,
@@ -140,6 +154,17 @@ HYPRLOCK_STARTS=no run_lock --suspend
 check "sleep with no lock screen does not suspend" test "$(grep -c '^systemctl' <<<"$calls")" -eq 0
 check "... says why" has_prefix "notify-send -a Simurvan -u critical Sleep cancelled"
 check "... exits 1" test "$rc" -eq 1
+# Audit RX-UI-10: a hyprlock process is not a locked session. Sleep waits
+# until Hyprland itself holds the session locked; a hyprlock that never
+# gets there (not connected yet, refused) never lets the machine sleep.
+HYPR_LOCKS=no run_lock --suspend
+check "RX-UI-10: sleep with hyprlock running but the session not locked does not suspend" \
+    test "$(grep -c '^systemctl' <<<"$calls")" -eq 0
+check "RX-UI-10: ... says why" has_prefix "notify-send -a Simurvan -u critical Sleep cancelled"
+check "RX-UI-10: ... exits 1" test "$rc" -eq 1
+HYPR_LOCKS=no run_lock
+check "RX-UI-10: Lock alone still counts the lock screen up once it runs" test "$rc" -eq 0
+
 HYPRLOCK_STARTS=no run_lock
 check "lock with no lock screen says so" has_prefix "notify-send -a Simurvan -u critical The screen could not be locked"
 check "... exits 1" test "$rc" -eq 1

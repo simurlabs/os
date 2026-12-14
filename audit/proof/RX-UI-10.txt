@@ -1,0 +1,17 @@
+Audit RX-UI-10 (Low): the Power panel's Sleep counted the lock as up once a hyprlock process existed plus 0.5 s, not once the session was locked. With hypridle down (whose inhibit_sleep otherwise holds the suspend), a hyprlock that had not connected yet, or that Hyprland refused, let the machine sleep with the desktop open.
+
+Root cause (main 8b10c66, and as at the RX-UI-16 commit): system/usr/share/simurvan/bin/lock's only test of "up" was running() (pgrep -u $UID -x hyprlock), then sleep SETTLE, then running() again before systemctl suspend. A process is not a lock: nothing asked Hyprland whether it held the session locked.
+Fix: bin/lock --suspend waits (WAIT_TENTHS, 3 s) until this person's hyprlock runs AND Hyprland reports the session locked: `hyprctl -j monitors` lists LOCK in a screen's solitaryBlockedBy, which Hyprland 0.57.2 sets from SessionLockManager::isSessionLocked() (src/output/Monitor.cpp isSolitaryBlocked, SC_LOCK; src/ipc/s1/Commands.cpp SOLITARY_REASONS_JSON, read at tag v0.57.2). Then SETTLE for hyprlock's first frame, both checked again, then suspend. When it never gets there: no suspend, "Sleep cancelled: the screen could not be locked", exit 1. Plain `lock` is unchanged.
+Limit: Hyprland exposes the protocol lock, not the moment it sent "locked" (a lock frame on every screen); SETTLE still covers that frame.
+Test: tests/lock_test.sh (a hyprctl stand-in printing Hyprland 0.57.2's monitors JSON; Sleep with hyprlock running but the session not locked does not suspend, says why, exits 1; Lock alone unchanged).
+
+=== BEFORE (bin/lock as at the RX-UI-16 commit, new tests): bash tests/lock_test.sh
+FAIL RX-UI-10: sleep with hyprlock running but the session not locked does not suspend
+FAIL RX-UI-10: ... says why
+FAIL RX-UI-10: ... exits 1
+56 passed, 3 failed
+rc=1
+
+=== AFTER: bash tests/lock_test.sh
+59 passed, 0 failed
+rc=0
