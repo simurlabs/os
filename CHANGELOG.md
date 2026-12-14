@@ -10,6 +10,9 @@ versioning: [SemVer](https://semver.org).
 - A test of the helper runner, `a_process_left_holding_the_output_does_not_hold_the_call`, failed now and then on a busy machine: it looked for the killed process's end a moment before the kernel records it. It now waits up to 5 s for it, as its sibling test does; what it checks is unchanged (audit RX-CL-19).
 - The changelog named a test `apply_keeps_each_screens_current_mode_and_place` that does not exist; it now names the real one, `apply_keeps_each_screens_current_mode` (audit RX-CL-18).
 
+### Fixed (recheck: CI and publishing)
+- Eight CI jobs (`rust`, `msrv`, `shell`, `workflows`, `arch`, `repo`, `shell-qml`, and key-expiry's `expiry`) had no `timeout-minutes`, so a hung step held a runner, and the Packages publish waiting on CI, for GitHub's 6-hour default. Each now stops after 15 to 45 minutes, and `tests/ci_lint_test.sh` requires a timeout on every job that runs steps (audit RX-CI-12).
+
 ### Fixed (recheck: the command line and the config)
 - Under `sudo`, `simurvan doctor`, `config check` and `config get` read the person's `system.toml` with root's rights: a link in its place to a root-only file had the file's line printed in toml's error (and broke doctor's columns), and a FIFO hung `config check` for ever. Under `sudo` they now read it as the person's own (ADR 0096, as `update` does): what cannot be used is one line that quotes nothing of the file, exit 1. Doctor's config row is one line also without `sudo` (audit RX-CL-1).
 - The Project Rail showed a project named "simurvan" at `~/code/simurvan` on every new account: the first `system.toml`, written by `simurvan config init`, was the shipped example, which set that project. The example's project is now commented out, so the first file names none, and the Rail shows only the projects you add (audit RX-CL-2).
