@@ -225,6 +225,67 @@ fn theme_render_writes_atomically_without_backup() {
     assert!(!t.path().join("hypr/simurvan-theme.lua.bak").exists());
 }
 
+/// The subcommands clap lists under `Commands:` in `args --help`, without
+/// `help`.
+fn listed_commands(args: &[&str]) -> Vec<String> {
+    let mut a = args.to_vec();
+    a.push("--help");
+    let o = simurvan(&a);
+    assert_eq!(code(&o), 0);
+    String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .skip_while(|l| !l.starts_with("Commands:"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .filter_map(|l| l.split_whitespace().next().map(str::to_owned))
+        .filter(|c| c != "help")
+        .collect()
+}
+
+/// Audit RX-CL-12: docs/CLI.md, the stable interface, had drifted from the
+/// commands. Every visible command, and every subcommand of the groups
+/// whose rows name each one, has a row; a command that does not exist has
+/// none.
+#[test]
+fn every_visible_command_has_a_row_in_cli_md() {
+    let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/CLI.md"))
+        .expect("docs/CLI.md");
+    let commands = listed_commands(&[]);
+    assert!(commands.iter().any(|c| c == "doctor"), "{commands:?}");
+    for c in &commands {
+        assert!(
+            doc.contains(&format!("`simurvan {c}")),
+            "no row for `simurvan {c}`"
+        );
+    }
+    for group in [
+        "config", "theme", "project", "hardware", "machine", "monitors",
+    ] {
+        for sub in listed_commands(&[group]) {
+            assert!(
+                doc.contains(&format!("`simurvan {group} {sub}")),
+                "no row for `simurvan {group} {sub}`"
+            );
+        }
+    }
+    assert!(
+        !doc.contains("`simurvan apply"),
+        "a row for a command that does not exist"
+    );
+}
+
+/// Audit RX-CL-12: `theme render --help` named four of the six apps it
+/// renders for; it names every target the renderer has.
+#[test]
+fn theme_render_help_names_every_target() {
+    let o = simurvan(&["theme", "render", "--help"]);
+    assert_eq!(code(&o), 0);
+    let help = String::from_utf8_lossy(&o.stdout);
+    for t in simurvan_theme::render::Target::ALL {
+        assert!(help.contains(t.name()), "{} missing from: {help}", t.name());
+    }
+}
+
 #[test]
 fn theme_render_rejects_unknown_names() {
     assert_eq!(code(&simurvan(&["theme", "render", "nope"])), 2);

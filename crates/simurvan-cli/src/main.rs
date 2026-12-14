@@ -340,7 +340,8 @@ enum ThemeCmd {
     List,
     /// Check every built-in theme for contrast (WCAG AA).
     Check,
-    /// Render a theme for an app (hyprland, foot, fuzzel, quickshell) to stdout or --output.
+    /// Render a theme for an app (hyprland, foot, fuzzel, quickshell, mako, hyprlock) to stdout or
+    /// --output.
     Render {
         target: String,
         /// A built-in theme; without it, `appearance.theme` from system.toml.

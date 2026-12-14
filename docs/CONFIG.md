@@ -12,7 +12,9 @@ hardware-later, apps-online, the display fallback), only the machine's
 **`/etc/simurvan/system.toml`** (root-owned, a regular file, not a link;
 none is made, and without it these runs take a snapshot and keep the
 retention snapper has). A file read for another account must be a regular
-file of its owner, not a link, at most 256 KiB; one that cannot be used is
+file of its owner, at most 256 KiB, reached directly or through links that
+all belong to that owner (a stow or chezmoi dotfile link, ADR 0149); a link
+to anyone else's file is refused. One that cannot be used is
 a warning and the update goes on with a snapshot and the machine's
 retention.
 
