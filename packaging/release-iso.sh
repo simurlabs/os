@@ -190,6 +190,17 @@ same() {
         '.state == "uploaded" and .size == $s and .digest == $d' <<<"$a" >/dev/null
 }
 
+all_releases() { # every release of $API, all pages (a draft is listed only here)
+    local page=1 batch out='[]'
+    while :; do
+        batch=$(gh_api GET "$API/releases?per_page=100&page=$page")
+        [[ $(jq length <<<"$batch") -gt 0 ]] || break
+        out=$(jq -s 'add' <(printf '%s' "$out") <(printf '%s' "$batch"))
+        page=$((page + 1))
+    done
+    printf '%s\n' "$out"
+}
+
 publish() {
     local repo=$1 tag=$2 iso=$3 release f name id
     [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "$repo: not OWNER/REPO"
@@ -199,12 +210,21 @@ publish() {
     API=${PUBLISH_API:-https://api.github.com}/repos/$repo
     UPLOADS=${PUBLISH_UPLOADS:-https://uploads.github.com}/repos/$repo
 
+    # A new release is made as a draft and made public only once the ISO,
+    # its .sha256 and its .sig are all there with the right bytes, so no
+    # one is offered an ISO without its signature (audit RX-CI-10). A draft
+    # an earlier run left is finished, keeping what it already holds.
     release=$(gh_api GET "$API/releases/tags/$tag" 2>/dev/null || true)
     if [[ -z $release ]]; then
-        say "creating the $tag release"
-        release=$(gh_api POST "$API/releases" -d "$(jq -n --arg t "$tag" \
-            '{tag_name: $t, name: ("Simurvan " + $t), prerelease: ($t | startswith("v0.")),
-              body: "The installer ISO, its SHA-256 and its signature: docs/INSTALL.md says how to check both."}')")
+        release=$(all_releases | jq -c --arg t "$tag" '[.[] | select(.draft and .tag_name == $t)] | first // empty')
+        if [[ -n $release ]]; then
+            say "finishing the $tag draft an earlier run left"
+        else
+            say "creating the $tag release as a draft"
+            release=$(gh_api POST "$API/releases" -d "$(jq -n --arg t "$tag" \
+                '{tag_name: $t, name: ("Simurvan " + $t), prerelease: ($t | startswith("v0.")), draft: true,
+                  body: "The installer ISO, its SHA-256 and its signature: docs/INSTALL.md says how to check both."}')")
+        fi
     fi
     rid=$(jq -r .id <<<"$release")
     [[ $rid =~ ^[0-9]+$ ]] || die "no release id for $tag"
@@ -236,6 +256,10 @@ publish() {
         current=$(assets)
         same "$name" "$f" || die "$name: GitHub holds other bytes, or another name, than the file uploaded"
     done
+    if [[ $(jq -r '.draft // false' <<<"$release") == true ]]; then
+        gh_api PATCH "$API/releases/$rid" -d '{"draft": false}' >/dev/null ||
+            die "$tag holds all three files but could not be made public; run again to finish"
+    fi
     say "published $tag: $(basename -- "$iso"), .sha256, .sig"
 }
 

@@ -179,6 +179,16 @@ refuse "a failed upload stops publishing" 'uploading .*\.sha256 failed' publish 
 check "only the ISO is on v0.2.0 after the failure" test "$(state '[.releases[] | select(.tag_name == "v0.2.0") | .assets[].name] | join(" ")')" = "$B"
 check "the next run finishes v0.2.0" publish v0.2.0 "$ISO"
 check "v0.2.0 is complete" test "$(state '[.releases[] | select(.tag_name == "v0.2.0") | .assets[].name] | join(" ")')" = "$B $B.sha256 $B.sig"
+# A signature that fails to upload leaves a draft, never a public release
+# offering an ISO without its signature; the next run finishes the draft
+# and only then makes it public (audit RX-CI-10).
+for _ in 1 2 3 4; do printf 'fail-upload %s.sig\n' "$B"; done >"$work/gh/faults"
+refuse "a failed signature upload stops publishing" 'uploading .*\.sig failed' publish v0.6.0 "$ISO"
+: >"$work/gh/faults"
+check "the half-published v0.6.0 is a draft" test "$(state '[.releases[] | select(.tag_name == "v0.6.0") | .draft] | join(" ")')" = true
+check "a client cannot download its ISO" bash -c "! curl -fsS -o /dev/null http://127.0.0.1:$port/download/v0.6.0/$B"
+check "the next run finishes v0.6.0" publish v0.6.0 "$ISO"
+check "v0.6.0 is one public release with all three files" test "$(state '[.releases[] | select(.tag_name == "v0.6.0") | "\(.draft) \([.assets[].name] | join(" "))"] | join(";")')" = "false $B $B.sha256 $B.sig"
 check "a 1.x release is not a pre-release" publish v1.0.0 "$ISO"
 check "v1.0.0 is not a pre-release" test "$(state '.releases[] | select(.tag_name == "v1.0.0") | .prerelease')" = false
 
