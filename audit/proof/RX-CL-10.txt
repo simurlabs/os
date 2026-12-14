@@ -1,0 +1,20 @@
+Audit RX-CL-10: add_and_up (crates/simurvan-status/src/wifi.rs) found the profile it had just added
+by listing profiles and taking the new one that joins the SSID. When that lookup missed it (a
+profile saved at the same moment, or ssid_of failing with ?), it returned an error before the
+cleanup, so the half-made profile (autoconnect no) stayed saved.
+Fix: take the UUID from nmcli's answer to 'connection add' (LC_ALL=C: "Connection 'NAME' (UUID)
+successfully added."); the old lookup is kept only for an answer with no UUID.
+Test: wifi::tests::a_profile_the_lookup_misses_is_still_removed (scripted nmcli: the add answers
+with the UUID, the first connection fails, the delete must follow). Parser: nmclis_answer_names_the_new_profile.
+BEFORE (old lookup restored; the scripted list has no new profile, as when the lookup misses):
+test wifi::tests::a_profile_the_lookup_misses_is_still_removed ... FAILED
+thread 'wifi::tests::a_profile_the_lookup_misses_is_still_removed' (5129) panicked at crates/simurvan-status/src/wifi.rs:1039:9:
+the new profile was left behind
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 50 filtered out; finished in 0.00s
+
+AFTER:
+test wifi::tests::a_profile_the_lookup_misses_is_still_removed ... ok
+test wifi::tests::nmclis_answer_names_the_new_profile ... ok
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.00s
+
+All simurvan-status and simurvan-cli tests pass; clippy --all-targets -D warnings clean.

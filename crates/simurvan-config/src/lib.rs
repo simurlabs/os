@@ -197,6 +197,51 @@ fn own_link_target(path: &Path, uid: u32) -> Option<PathBuf> {
     None
 }
 
+/// `passwd` (an `/etc/passwd` text) with `user`'s line added from
+/// `lookup` when the file does not list them (audit RX-CL-13): an account
+/// from systemd-homed, LDAP or SSSD is only known to the name service, so
+/// under `sudo` their own file was silently passed over.
+pub fn with_account(
+    mut passwd: String,
+    user: Option<&str>,
+    lookup: impl FnOnce(&str) -> Option<String>,
+) -> String {
+    let Some(user) = user.filter(|u| *u != "root") else {
+        return passwd;
+    };
+    if uid_of(&passwd, user).is_some() {
+        return passwd;
+    }
+    if let Some(line) = lookup(user).filter(|l| uid_of(l, user).is_some()) {
+        if !passwd.is_empty() && !passwd.ends_with('\n') {
+            passwd.push('\n');
+        }
+        passwd.push_str(line.trim_end());
+        passwd.push('\n');
+    }
+    passwd
+}
+
+/// `user`'s line from the name service, as `getent passwd` prints it.
+pub fn name_service_entry(user: &str) -> Option<String> {
+    let out = std::process::Command::new("getent")
+        .args(["passwd", "--", user])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// `/etc/passwd` with `user` added from the name service when the file
+/// does not list them ([`with_account`]).
+pub fn passwd_for(user: Option<&str>) -> String {
+    let file = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    with_account(file, user, name_service_entry)
+}
+
 /// The uid of `user` from an `/etc/passwd`-format text.
 pub fn uid_of(passwd: &str, user: &str) -> Option<u32> {
     passwd.lines().find_map(|l| {
@@ -315,7 +360,7 @@ pub fn caller_path() -> Option<PathBuf> {
     // An unreadable /etc/passwd under sudo names no one; then the
     // environment's own location is the only one there is.
     let passwd = match sudo_user {
-        Some(_) => std::fs::read_to_string("/etc/passwd").unwrap_or_default(),
+        Some(_) => passwd_for(sudo_user.as_deref()),
         None => String::new(),
     };
     sudo_user_path(sudo_user.as_deref(), &passwd).or_else(default_path)
@@ -333,13 +378,13 @@ pub fn sudo_owner(euid: Option<u32>, sudo_user: Option<&str>, passwd: &str) -> O
 }
 
 /// [`sudo_owner`] for this process: its effective uid from
-/// `/proc/self/status`, `$SUDO_USER` and `/etc/passwd`.
+/// `/proc/self/status`, `$SUDO_USER` and [`passwd_for`].
 pub fn caller_owner() -> Option<u32> {
     let sudo_user = std::env::var("SUDO_USER").ok()?;
     let euid = std::fs::read_to_string("/proc/self/status")
         .ok()
         .and_then(|s| euid_of(&s));
-    let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    let passwd = passwd_for(Some(&sudo_user));
     sudo_owner(euid, Some(&sudo_user), &passwd)
 }
 
@@ -401,6 +446,33 @@ mod tests {
 
     /// Audit RX-CL-1: root reads for the person `SUDO_USER` names, and
     /// for no one else.
+    /// Audit RX-CL-13: a person the name service knows but /etc/passwd
+    /// does not (systemd-homed, LDAP, SSSD) had no file under `sudo`.
+    #[test]
+    fn a_person_only_the_name_service_knows_is_found() {
+        let file = "root:x:0:0::/root:/bin/bash\n".to_owned();
+        let homed = |u: &str| {
+            (u == "saman").then(|| "saman:x:60001:60001::/home/saman:/bin/bash\n".to_owned())
+        };
+        let passwd = with_account(file.clone(), Some("saman"), homed);
+        assert_eq!(
+            sudo_user_path(Some("saman"), &passwd),
+            Some(PathBuf::from("/home/saman/.config/simurvan/system.toml"))
+        );
+        assert_eq!(sudo_owner(Some(0), Some("saman"), &passwd), Some(60001));
+        // Listed in the file, or root, or unknown: the file as it is.
+        assert_eq!(with_account(file.clone(), Some("root"), homed), file);
+        assert_eq!(with_account(file.clone(), Some("nobody-here"), homed), file);
+        assert_eq!(with_account(file.clone(), None, homed), file);
+        // A line for someone else is not taken.
+        assert_eq!(
+            with_account(file.clone(), Some("ali"), |_| Some(
+                "eve:x:7:7::/home/eve:/bin/sh".into()
+            )),
+            file
+        );
+    }
+
     #[test]
     fn sudo_owner_is_the_person_root_reads_for() {
         let passwd = "root:x:0:0::/root:/bin/bash\nsaman:x:1000:1000::/home/saman:/bin/bash\n";

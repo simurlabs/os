@@ -1,0 +1,18 @@
+Audit RX-CL-15: write_atomic (crates/simurvan-cli/src/main.rs) names its temp file .<name>.tmp-<pid>-<n>.
+A write killed between create and rename (bin/session runs 'timeout 2 simurvan theme apply') left
+that file; nothing removed it, and each stopped login added one more.
+Fix: after making its own temp file, write_atomic removes the regular files named .<name>.tmp-*
+(not its own) that are owned by the same user and unmodified for at least 60 s. Best effort.
+Test: write_atomic_tests::a_temp_file_left_by_a_stopped_write_is_removed: an hour-old temp of the
+same name is removed; a fresh one (a running write) and another name's old one are kept.
+BEFORE (the sweep call removed):
+test write_atomic_tests::a_temp_file_left_by_a_stopped_write_is_removed ... FAILED
+thread 'write_atomic_tests::a_temp_file_left_by_a_stopped_write_is_removed' (7619) panicked at crates/simurvan-cli/src/main.rs:1601:9:
+the stale temp file stayed
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 0.00s
+
+AFTER:
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 0.01s
+test write_atomic_tests::a_temp_file_left_by_a_stopped_write_is_removed ... ok
+
+simurvan-cli suite: 70 + 33 passed; clippy --all-targets -D warnings clean.

@@ -1299,8 +1299,8 @@ fn effective_uid() -> Option<u32> {
 /// Write `bytes` to `path` so that a crash at any point leaves either the old
 /// file or the new one, never a partial file: write to a temp file in the same
 /// directory, fsync it, then rename over the target. A symlinked `path` keeps
-/// its link and its target is written. An existing target keeps its mode and
-/// owner. With `backup`, an existing target is kept as `<name>.bak`, or as
+/// its link and its target is written. An existing target keeps its mode and,
+/// when the writer may give it ([`owner_to_keep`]), its owner. With `backup`, an existing target is kept as `<name>.bak`, or as
 /// `<name>.bak.1`, `.bak.2`… when that is taken: a backup is never replaced.
 ///
 /// The temp file is made with `O_EXCL` (never through a link someone planted
@@ -1323,21 +1323,47 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
+    // The temp file first: a write that cannot start leaves no backup
+    // behind it (audit RX-CL-14).
+    let (tmp, mut f) = create_temp(dir, path, old.is_some())?;
+    if let Ok(m) = f.metadata() {
+        remove_stale_temps(dir, path, &tmp, m.uid());
+    }
     let backup = match &old {
-        Some(_) if backup => Some(keep_backup(path, dir)?),
+        Some(_) if backup => match keep_backup(path, dir) {
+            Ok(b) => Some(b),
+            Err(e) => {
+                drop(f);
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        },
         _ => None,
     };
-
-    let (tmp, mut f) = create_temp(dir, path, old.is_some())?;
     let result = (|| {
         f.write_all(bytes)?;
         if let Some(m) = &old {
             // The owner first: a chown clears the set-id bits.
             let now = f.metadata()?;
-            if (now.uid(), now.gid()) != (m.uid(), m.gid()) {
-                std::os::unix::fs::fchown(&f, Some(m.uid()), Some(m.gid()))?;
+            let mut mode = m.mode() & 0o7777;
+            match owner_to_keep((now.uid(), now.gid()), (m.uid(), m.gid())) {
+                Keep::Same => {}
+                Keep::Owner(uid, gid) => std::os::unix::fs::fchown(&f, Some(uid), Some(gid))?,
+                Keep::Group(gid) => {
+                    // Only a group the writer is in; otherwise the writer's.
+                    let _ = std::os::unix::fs::fchown(&f, None, Some(gid));
+                }
+                Keep::Writers => {
+                    tell!(
+                        "warning: {} belonged to uid {}; the new file is yours",
+                        path.display(),
+                        m.uid()
+                    );
+                    // Another account's set-id bits are not the writer's to give.
+                    mode &= 0o777;
+                }
             }
-            f.set_permissions(std::fs::Permissions::from_mode(m.mode() & 0o7777))?;
+            f.set_permissions(std::fs::Permissions::from_mode(mode))?;
         }
         f.sync_all()?;
         std::fs::rename(&tmp, path)
@@ -1359,6 +1385,69 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
         );
     }
     Ok(backup)
+}
+
+/// Removes temp files an earlier write of `path` left behind when it was
+/// stopped between making and renaming them, such as the session's
+/// `timeout 2 simurvan theme apply` at a slow login (audit RX-CL-15):
+/// regular files named `.<name>.tmp-…` other than `ours`, owned by `me`
+/// (the owner of `ours`) and untouched for a minute, so a write running now
+/// keeps its own. Best effort: what cannot be read or removed stays, and
+/// the write goes on.
+fn remove_stale_temps(dir: &Path, path: &Path, ours: &Path, me: u32) {
+    use std::os::unix::fs::MetadataExt as _;
+    let mut prefix = std::ffi::OsString::from(".");
+    prefix.push(path.file_name().unwrap_or_default());
+    prefix.push(".tmp-");
+    let prefix = prefix.as_encoded_bytes();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().as_encoded_bytes().starts_with(prefix) || entry.path() == ours {
+            continue;
+        }
+        let Ok(m) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        let old = m
+            .modified()
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= std::time::Duration::from_secs(60));
+        if m.file_type().is_file() && m.uid() == me && old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Whose the new file of [`write_atomic`] is, from the writer's (uid, gid)
+/// as the temp file has them and the old file's.
+#[derive(Debug, PartialEq, Eq)]
+enum Keep {
+    /// Already the old file's owner and group.
+    Same,
+    /// Root writes: the old file's owner and group.
+    Owner(u32, u32),
+    /// The writer owned the old file too: its group, when the writer may.
+    Group(u32),
+    /// Another account's file, written by someone else than root: the
+    /// writer cannot give it away (EPERM), so the new file is the writer's
+    /// (audit RX-CL-8: a file root once wrote in a person's home failed
+    /// `theme apply` at every login).
+    Writers,
+}
+
+fn owner_to_keep(writer: (u32, u32), old: (u32, u32)) -> Keep {
+    if writer == old {
+        Keep::Same
+    } else if writer.0 == 0 {
+        Keep::Owner(old.0, old.1)
+    } else if writer.0 == old.0 {
+        Keep::Group(old.1)
+    } else {
+        Keep::Writers
+    }
 }
 
 /// A new temp file beside `path` (`.<name>.tmp-<pid>-<n>`), created with
@@ -1451,8 +1540,8 @@ mod write_atomic_tests {
         clippy::unwrap_used,
         reason = "a test fails loudly on a broken fixture"
     )]
-    use super::write_atomic;
-    use std::os::unix::fs::PermissionsExt as _;
+    use super::{Keep, owner_to_keep, write_atomic};
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
     #[test]
     fn a_link_planted_at_the_temp_name_is_not_followed() {
@@ -1508,6 +1597,92 @@ mod write_atomic_tests {
         let mode =
             |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
         assert_eq!(mode(&f), mode(&plain));
+    }
+
+    /// Audit RX-CL-14: when no temp file could be made (a full disk, every
+    /// temp name taken) the write failed but a fresh backup stayed behind,
+    /// and the next run's backup took a new name beside it.
+    #[test]
+    fn a_write_that_cannot_start_leaves_no_backup() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("system.toml");
+        std::fs::write(&f, "old\n").unwrap();
+        let pid = std::process::id();
+        for n in 0..100 {
+            std::fs::write(d.path().join(format!(".system.toml.tmp-{pid}-{n}")), "").unwrap();
+        }
+
+        assert!(write_atomic(&f, b"new\n", true).is_err());
+
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "old\n");
+        assert!(
+            !d.path().join("system.toml.bak").exists(),
+            "a backup was left behind"
+        );
+    }
+
+    /// Audit RX-CL-15: a write stopped between making its temp file and
+    /// renaming it left `.<name>.tmp-PID-N` behind, and nothing removed it.
+    #[test]
+    fn a_temp_file_left_by_a_stopped_write_is_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("colors.conf");
+        let stale = d.path().join(".colors.conf.tmp-999999-0");
+        let fresh = d.path().join(".colors.conf.tmp-999999-1");
+        let other = d.path().join(".other.conf.tmp-999999-0");
+        for p in [&stale, &fresh, &other] {
+            std::fs::write(p, "half\n").unwrap();
+        }
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for p in [&stale, &other] {
+            std::fs::File::options()
+                .write(true)
+                .open(p)
+                .unwrap()
+                .set_modified(hour_ago)
+                .unwrap();
+        }
+
+        write_atomic(&f, b"new\n", false).unwrap();
+
+        assert!(!stale.exists(), "the stale temp file stayed");
+        assert!(
+            fresh.exists(),
+            "a temp file a running write may own was removed"
+        );
+        assert!(other.exists(), "another file's temp file was removed");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "new\n");
+    }
+
+    /// Audit RX-CL-8: a person's write of a file another account (root)
+    /// owns gave it back to that account, which only root may: EPERM, and
+    /// the write failed. Root still keeps the owner; the person keeps the
+    /// group when it is theirs to keep.
+    #[test]
+    fn a_file_another_account_owns_becomes_the_writers() {
+        assert_eq!(owner_to_keep((1000, 1000), (0, 0)), Keep::Writers);
+        assert_eq!(owner_to_keep((0, 0), (1000, 1000)), Keep::Owner(1000, 1000));
+        assert_eq!(owner_to_keep((1000, 1000), (1000, 1000)), Keep::Same);
+        assert_eq!(owner_to_keep((1000, 1000), (1000, 50)), Keep::Group(50));
+    }
+
+    /// The same with a real root-owned file, which needs `sudo -n` to make:
+    /// run with `cargo test -- --ignored a_root_owned_file`.
+    #[test]
+    #[ignore = "needs passwordless sudo to make a root-owned file"]
+    fn a_root_owned_file_in_the_persons_folder_is_replaced() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("simurvan-theme.ini");
+        std::fs::write(&f, "old\n").unwrap();
+        let chown = std::process::Command::new("sudo")
+            .args(["-n", "chown", "0:0"])
+            .arg(&f)
+            .status()
+            .unwrap();
+        assert!(chown.success(), "sudo -n chown");
+        write_atomic(&f, b"new\n", false).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "new\n");
+        assert_ne!(std::fs::metadata(&f).unwrap().uid(), 0);
     }
 
     #[test]

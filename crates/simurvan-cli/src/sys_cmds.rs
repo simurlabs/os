@@ -106,7 +106,14 @@ fn source(
 /// Update settings from system.toml, or the defaults when there is none.
 fn settings(file: Option<PathBuf>) -> Result<Settings, ExitCode> {
     let sudo_user = std::env::var("SUDO_USER").ok();
-    let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    let passwd = simurvan_config::passwd_for(sudo_user.as_deref());
+    if let Some(u) = sudo_user.as_deref().filter(|u| *u != "root")
+        && simurvan_config::uid_of(&passwd, u).is_none()
+    {
+        tell!(
+            "warning: no account named {u} (SUDO_USER) was found, so their system.toml is not read"
+        );
+    }
     let src = source(
         file,
         sudo_user.as_deref(),
@@ -178,8 +185,21 @@ fn owned(path: &Path, uid: u32, missing: Settings) -> (Settings, Vec<String>) {
 /// Tells the owner what a protected update did: the snapshot pair, state
 /// changes, kernels held back, warnings and how to go back. Kept apart from
 /// `update` so each outcome's report reads on its own.
-fn report_updated(outcome: up::Outcome) -> ExitCode {
-    let up::Outcome::Updated {
+/// What a kept update brought, as `up::Outcome::Updated` holds it: the
+/// report takes the fields, so no other outcome can reach it (audit
+/// RX-CL-16).
+struct Updated {
+    pre: u32,
+    post: u32,
+    reboot: bool,
+    warnings: Vec<String>,
+    state: Vec<String>,
+    skipped: Vec<String>,
+    held: Vec<simurvan_system::dkms::Gap>,
+}
+
+fn report_updated(updated: Updated) -> ExitCode {
+    let Updated {
         pre,
         post,
         reboot,
@@ -187,10 +207,7 @@ fn report_updated(outcome: up::Outcome) -> ExitCode {
         state,
         skipped,
         held,
-    } = outcome
-    else {
-        unreachable!("report_updated is only called with Outcome::Updated");
-    };
+    } = updated;
     say!("Updated. Snapshots {pre} (before) and {post} (after).");
     for s in state {
         say!("State: {s}");
@@ -302,7 +319,23 @@ pub fn update(
                 ExitCode::from(EXIT_FAILED)
             }
         }
-        Ok(updated @ up::Outcome::Updated { .. }) => report_updated(updated),
+        Ok(up::Outcome::Updated {
+            pre,
+            post,
+            reboot,
+            warnings,
+            state,
+            skipped,
+            held,
+        }) => report_updated(Updated {
+            pre,
+            post,
+            reboot,
+            warnings,
+            state,
+            skipped,
+            held,
+        }),
         Ok(up::Outcome::UpdatedUnprotected { reboot, problems }) => {
             say!("Updated without snapshots (update.snapshot_before_update is off).");
             for p in &problems {

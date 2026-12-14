@@ -1,0 +1,10 @@
+Audit RX-CL-16: report_updated (crates/simurvan-cli/src/sys_cmds.rs) took a whole up::Outcome and
+reached the Updated fields with `let ... else { unreachable!(...) }`. Not reachable today; a caller
+passing another variant would have panicked (exit 101) after the update was kept.
+Fix: report_updated takes a struct `Updated` with the variant's seven fields; `update` destructures
+Outcome::Updated and builds it. No other variant can reach the report: the compiler checks it.
+There is no fail-before test: the old path could not be reached at run time, and a call with a wrong
+variant now does not compile. Evidence:
+- `grep -n unreachable crates/simurvan-cli/src/sys_cmds.rs` -> no match (one before).
+- cargo clippy -p simurvan-cli --all-targets --locked -- -D warnings: clean.
+- simurvan-cli tests (update's report included) pass unchanged.

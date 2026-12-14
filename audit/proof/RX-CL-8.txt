@@ -1,0 +1,23 @@
+Audit RX-CL-8: write_atomic (crates/simurvan-cli/src/main.rs) gave the new file the old file's
+owner with fchown. A non-root writer replacing a file another account (root) owns got EPERM and
+the write failed (theme apply at every login after a root-written theme file).
+Fix: owner_to_keep(writer, old): root keeps the old owner and group; the same owner keeps the group
+when allowed (best effort); another account's file written by a non-root writer becomes the
+writer's, without set-id bits, with a warning on stderr.
+Not done here: the finding's second suggestion (refuse config init/theme apply as root when the
+target is under SUDO_USER's home) changes command behaviour; left for Saman to decide.
+Tests: write_atomic_tests::a_file_another_account_owns_becomes_the_writers (decision table) and
+a_root_owned_file_in_the_persons_folder_is_replaced (#[ignore]: makes a root-owned file with
+'sudo -n chown 0:0'; run here as uid 1000 with passwordless sudo, --include-ignored).
+BEFORE (the old fchown restored):
+test write_atomic_tests::a_root_owned_file_in_the_persons_folder_is_replaced ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 71 filtered out; finished in 0.02s
+thread 'write_atomic_tests::a_root_owned_file_in_the_persons_folder_is_replaced' (23299) panicked at crates/simurvan-cli/src/main.rs:1669:43:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+AFTER:
+test write_atomic_tests::a_file_another_account_owns_becomes_the_writers ... ok
+test write_atomic_tests::a_root_owned_file_in_the_persons_folder_is_replaced ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 70 filtered out; finished in 0.01s
+
+simurvan-cli suite: 71 passed, 1 ignored (the sudo test) + 33 passed; clippy -D warnings clean.

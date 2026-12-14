@@ -21,6 +21,10 @@ mod state;
 mod storage;
 mod system_files;
 
+/// How long one helper program a check runs may take before it is stopped:
+/// doctor is safe to run anytime, so a hung file system or service is a
+/// failed check, not a hung command (audit RX-CL-11).
+pub(crate) const HELPER_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Where checks look. `root` is prefixed to every absolute path read, and
 /// `path_dirs` replaces `$PATH` for binary lookups.
 #[derive(Debug, Clone)]
@@ -57,11 +61,12 @@ impl Host {
     }
 
     /// The machine the system crate's checks read: this root, its
-    /// architecture, and real programs.
-    pub(crate) fn machine(&self) -> simurvan_system::Machine<simurvan_system::System> {
+    /// architecture, and real programs, each stopped after [`HELPER_LIMIT`]
+    /// (audit RX-CL-11).
+    pub(crate) fn machine(&self) -> simurvan_system::Machine<simurvan_system::Bounded> {
         simurvan_system::Machine {
             root: self.root.clone(),
-            exec: simurvan_system::System,
+            exec: simurvan_system::Bounded(HELPER_LIMIT),
             arch: self.arch,
         }
     }
@@ -539,6 +544,29 @@ fn check_config(host: &Host) -> CheckResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit RX-CL-11: a helper a check runs that hangs (a failing ESP's
+    /// file system, a stuck service) stopped doctor for ever; it is now
+    /// stopped at [`HELPER_LIMIT`] and the check goes on.
+    #[test]
+    fn a_hung_helper_does_not_hang_doctor() {
+        use simurvan_system::Exec as _;
+        let host = Host {
+            root: PathBuf::from("/"),
+            path_dirs: Vec::new(),
+            config_path: None,
+            config_owner: None,
+            arch: simurvan_system::Arch::HOST,
+        };
+        let start = std::time::Instant::now();
+        let r = host.machine().exec.output("sleep", &["60"]);
+        assert!(r.is_err(), "{r:?}");
+        assert!(
+            start.elapsed() < HELPER_LIMIT + std::time::Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+    }
 
     #[test]
     fn os_release_parsing() {

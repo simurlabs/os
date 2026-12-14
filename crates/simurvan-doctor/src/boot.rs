@@ -268,16 +268,11 @@ fn forecast_problem(avail: u64, slot: u64, writes: u64) -> Option<String> {
 
 /// Free bytes on the file system holding `abs` on the running machine.
 fn free_bytes(abs: &str) -> Option<u64> {
-    let out = std::process::Command::new("df")
-        .args(["-B1", "--output=avail", abs])
-        .output()
+    use simurvan_system::Exec as _;
+    let out = simurvan_system::Bounded(crate::HELPER_LIMIT)
+        .output("df", &["-B1", "--output=avail", abs])
         .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .find_map(|l| l.trim().parse().ok())
+    out.lines().find_map(|l| l.trim().parse().ok())
 }
 
 /// Room on the EFI partition of the running machine: for the next
@@ -403,7 +398,7 @@ fn on_systemd_boot<E: simurvan_system::Exec>(m: &simurvan_system::Machine<E>) ->
 /// partition unreadable or not mounted, systemd-boot, or no Limine.
 fn limine_config(
     host: &Host,
-    m: &simurvan_system::Machine<simurvan_system::System>,
+    m: &simurvan_system::Machine<simurvan_system::Bounded>,
 ) -> Result<(), CheckResult> {
     let present = match limine::config_present(m) {
         Ok(p) => p,
