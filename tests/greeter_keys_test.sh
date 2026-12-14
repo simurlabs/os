@@ -24,6 +24,11 @@
 # nothing, Return gives it in; Ctrl+U asks for a username at any time; and
 # nothing typed for the name is kept for the password, or back.
 #
+# Esc (ADR 0162): while greetd checks a password (the field closed), Esc
+# gives that login up (the field's cancel); then the field has the keyboard
+# again. Otherwise it only empties the field, and a login greetd accepted
+# is never given up.
+#
 # A screen reader (audit UI-6) hears an editable text named "Password for
 # <person>" (or "Username"), a password edit while hidden, whose
 # description is the words under the line ("Wrong password").
@@ -63,6 +68,7 @@ Item {
     property int userIndex: 0
     property var given: []
     property int asked: 0
+    property int cancelled: 0
 
     Hairline {
         id: field
@@ -73,6 +79,7 @@ Item {
         person: screen.users[screen.userIndex]
         onSubmitted: password => screen.given = screen.given.concat([password])
         onAskName: screen.asked += 1
+        onCancel: screen.cancelled += 1
         onChooseUser: step => {
             // Greeter.qml's choose(): only with more than one person.
             if (screen.users.length < 2)
@@ -259,8 +266,38 @@ Item {
             field.askingName = false;
         }
 
+        // ADR 0162: Esc while greetd checks the password gives that login
+        // up; at any other time it only empties the field (ADR 0072).
+        function test_g_esc_gives_up_a_login_being_checked() {
+            screen.cancelled = 0;
+            type("hunter2");
+            keyClick(Qt.Key_Return);
+            compare(screen.given, ["hunter2"]);
+            // Greeter.qml's part: greetd checks it, the field takes no keys.
+            field.phase = "auth";
+            field.open = false;
+            verify(!input().enabled, "while greetd checks, nothing can be typed");
+            keyClick(Qt.Key_Escape);
+            compare(screen.cancelled, 1, "ADR 0162: Esc gives the login being checked up");
+            // Greeter.qml's giveUp: back to idle, the field open again.
+            field.phase = "idle";
+            field.open = true;
+            tryVerify(() => input().activeFocus, 1000, "ADR 0162: ... and the field has the keyboard again");
+            type("again");
+            compare(field.text, "again", "ADR 0162: ... and the next attempt is typed");
+            keyClick(Qt.Key_Escape);
+            compare(field.text, "", "ADR 0072: Esc with nothing being checked empties the field");
+            compare(screen.cancelled, 1, "ADR 0072: ... and gives nothing up");
+            field.phase = "launching";
+            field.open = false;
+            keyClick(Qt.Key_Escape);
+            compare(screen.cancelled, 1, "ADR 0162: a login greetd accepted is never given up");
+        }
+
         function cleanup() {
             field.motion = 0;
+            field.phase = "idle";
+            field.open = true;
             if (field.revealIdle !== undefined)
                 field.revealIdle = 15000;
         }

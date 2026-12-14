@@ -15,7 +15,8 @@ import "Handoff.js" as H
 // password and another person chosen hide it again at once, so the next
 // attempt and the next person never start with it on the screen (audit
 // LOGIN-TAB), and 15 s without a key does too (audit UI-9). Esc empties
-// the field. A wrong password sheds the lit feathers: they loosen, drift a
+// the field, and while greetd checks a password gives that login up
+// (cancel, ADR 0162). A wrong password sheds the lit feathers: they loosen, drift a
 // few pixels, turn ember and fade, and the line stays a soft ember until
 // the next key; "Wrong password" is said under it (words, audit UI-6).
 // Caps Lock, or another keyboard layout than the machine's
@@ -137,6 +138,17 @@ FocusScope {
     signal chooseUser(int step)
     // Ctrl+U: a username to type (Greeter.qml's askName).
     signal askName
+    // Esc while greetd checks the password (ADR 0162): give that login up
+    // (Greeter.qml's giveUp). The input takes no keys then (open is
+    // false), so the field itself hears it.
+    signal cancel
+
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Escape && field.phase === "auth") {
+            field.cancel();
+            event.accepted = true;
+        }
+    }
 
     function clear() {
         input.text = "";

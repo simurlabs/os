@@ -5,11 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
-### Fixed (recheck: the login path's shutdown cost and the greeter's trust; ADR 0170, 0171)
+### Fixed (recheck: the login path's shutdown cost and the greeter's trust; ADR 0162, 0170, 0171)
 - `systemd-user-sessions.service` ships without `network.target` so the login screen waits for no network, but no ADR said what that costs: at reboot an `ssh` session or a network home can lose the network before the session ends. ADR 0170 says it, the unit names it, and `tests/greeter_test.sh` checks both (audit RX-UI-15).
 - ADR 0055 and ADR 0133 read as if a taken greeter could do little more than draw wrong, but greetd hands the greeter every password typed and lets it choose the next session's command and environment. ADR 0171 says the greeter is trusted with the next login, the launch in `Greeter.qml` names it, and `tests/greeter_test.sh` checks both (audit RX-UI-9).
 - A login waited about 37 s before the desktop when the greeter's cover directory held 2000 pictures, and all of them were copied. `bin/session` now takes at most 16, each under 128 MiB before the copy, all within 3 s (ADR 0163). Test: `tests/greeter_trust_test.sh`, "2000 pictures never hold up the login" (audit RX-UI-8).
 - The lock screen ignored reduced motion (hyprlock animates unless told not to) and showed Caps Lock only as the field's colour. `simurvan theme apply` (and `theme render`) now ends `simurvan-hyprlock-theme.conf` with an `animations` block that is off when `appearance.reduced_motion` is on or `SIMURVAN_REDUCED_MOTION=1`, which reaches everyone's lock screen as their `hyprlock.conf` sources that file first; a new person's `hyprlock.conf` also says "Caps Lock is on" in words (audit RX-UI-12).
+- While the login screen checked a password, Esc did nothing: a login that hung (or a Return pressed by mistake) could only be left by waiting or with `Ctrl+Alt+F2`. Esc now gives that login up at greetd and returns the field open and empty, with no failure counted; once greetd accepted the login it does nothing (ADR 0162; audit RX-UI-7).
 
 ### Fixed (recheck: the command line's files and helpers)
 - When `simurvan` could not even start writing a file it keeps a backup of (`config init --force`, `theme set`), such as with no room left for its temp file, it failed but left a fresh `.bak` beside the untouched file, and the next run's backup took a new name. The temp file is now made first; a write that cannot start leaves no backup. Test: `a_write_that_cannot_start_leaves_no_backup` (audit RX-CL-14).

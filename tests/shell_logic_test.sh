@@ -142,6 +142,16 @@ check "RX-UI-16: greetd's error goes to the journal and the screen says the conv
 check "RX-UI-16: ... and nothing in it hands greetd's text to the screen" \
     bash -c '[[ -n $1 ]] && ! grep -qE "fail\(.*text|message *=.*text" <<<"$1"' _ "$error_block"
 
+# ---- ADR 0162: Esc gives a login being checked up (tests/greeter_keys_test.sh
+# presses it on the field)
+giveup_block=$(qml_block "$GREETER" "function giveUp()" 2>/dev/null || true)
+check "0162: giving up cancels at greetd, only while it checks, and says nothing" \
+    has_lines "$giveup_block" 'if (phase !== "auth")' "return;" "Greetd.cancelSession();" 'message = "";'
+check "0162: ... and the field is back as before Return: the line empty, nothing of that login kept" \
+    has_lines "$giveup_block" 'phase = "idle";' "conversation = null;" "seen = {};" "progress = 0;"
+check "0162: ... no ember, no shiver: not a failure" bash -c '! grep -qE "fail\(|rejected\(\)|failures" <<<"$1"' _ "$giveup_block"
+check "0162: the field's Esc gives the login up" grep -qxF "                    onCancel: root.giveUp()" "$GREETER"
+
 # ---- SH-L5: a network name is never read as an option
 # simurvan's argument parser (clap) takes "-Guest" for an unknown option
 # (exit 2) and "--help" for its help (exit 0, so the panel showed success

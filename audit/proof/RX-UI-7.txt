@@ -18,3 +18,17 @@ rc=1
 === AFTER: bash tests/shell_logic_test.sh
 shell logic: 173 passed, 0 failed
 rc=0
+
+== Part 2 (ADR 0162): Esc gives up a login being checked (main e4e3dd0)
+Root cause: while greetd checked a password the field (shell/greeter/Hairline.qml) took no keys (its input is disabled while open is false), so its Esc handler never ran; Greeter.qml had no way to cancel a login in phase "auth" (onAuthMessage and onError were the only exits).
+Fix (ADR 0162, new file; amends ADR 0072 decision 3): Hairline.qml's FocusScope hears Esc while phase is "auth" and sends cancel; Greeter.qml onCancel: root.giveUp(): only in "auth", Greetd.cancelSession(), field idle, empty, no failure counted.
+Tests: tests/shell_logic_test.sh (0162 wiring), tests/greeter_keys_test.sh test_g_esc_gives_up_a_login_being_checked (real key presses, qmltestrunner offscreen; qmltestrunner is not installed in this sandbox, so this one runs in CI only).
+
+=== BEFORE (QML from main e4e3dd0, new tests): bash tests/shell_logic_test.sh
+FAIL 0162: giving up cancels at greetd, only while it checks, and says nothing
+FAIL 0162: ... and the field is back as before Return: the line empty, nothing of that login kept
+FAIL 0162: the field's Esc gives the login up
+shell logic: 186 passed, 3 failed
+
+=== AFTER
+shell logic: 189 passed, 0 failed
