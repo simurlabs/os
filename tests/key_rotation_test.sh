@@ -270,5 +270,12 @@ check "... and when the keyring does not trust the old key" bash -c "! GH_TOKEN=
 sed 's/^REPO_KEY_STAGE=.*/REPO_KEY_STAGE=transition/' "$ROOT/packaging/repo.conf" >"$W/kt/repo.conf"
 check "... and without the old key's secret" bash -c "! GNUPGHOME='$W/gx' GH_TOKEN=x bash '$W/kt/key-transition.sh' '$PKG' 2>'$W/kt.err' && grep -q 'secret half of $REPO_OLD_KEY_FPR is not in the gpg keyring' '$W/kt.err'"
 
+# SECURITY.md gives every fingerprint repo.conf names, so a reader can
+# check an ISO or a package against a published key (audit RX-CI-17).
+for f in "$RELEASE_PRIMARY_FPR" "$RELEASE_SUBKEY_FPR" "$REPO_KEY_FPR" "$REPO_SUBKEY_FPR" "$REPO_OLD_KEY_FPR"; do
+    check "SECURITY.md gives $f" grep -qF -- "\`$f\`" "$ROOT/SECURITY.md"
+done
+check "SECURITY.md points to how to check the ISO and to the key change" bash -c "grep -qF docs/INSTALL.md '$ROOT/SECURITY.md' && grep -qF docs/KEY-ROTATION.md '$ROOT/SECURITY.md'"
+
 printf 'key rotation: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))
