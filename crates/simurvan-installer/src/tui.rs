@@ -359,6 +359,9 @@ pub struct App {
     /// asks for the USB stick to be removed: the live system runs from
     /// the stick, so it must not go while the disk is still in use.
     pub closed: Option<Result<(), String>>,
+    /// The installer lock (audit RX-IN-1), held from the start until the
+    /// install has finished and let go of its disk ([`App::lets_go_of_the_lock`]).
+    pub lock: Option<instance::Held>,
     /// Frames of the *Done* animation drawn so far.
     pub anim: usize,
     pub tick: usize,
@@ -443,6 +446,7 @@ impl App {
             rtc_offset: || regions::rtc_offset(Path::new("/")),
             loaded: None,
             closed: None,
+            lock: None,
             zones: Vec::new(),
             zone: Picker::default(),
             maps: Vec::new(),
@@ -1512,6 +1516,18 @@ impl App {
         }
     }
 
+    /// *Done* after an install that finished and let go of its disk: the
+    /// lock goes then. Nothing of this run is mounted or open any more, so a
+    /// second installer's cleanup touches none of it, and the repair on
+    /// another console can open the new system while this one still waits
+    /// on *Done* for the USB stick to come out. A stopped install keeps the
+    /// lock: its mounts are still there, and R runs it again.
+    pub fn lets_go_of_the_lock(&self) -> bool {
+        self.screen == Screen::Done
+            && matches!(self.outcome, Some(Ok(())))
+            && matches!(self.closed, Some(Ok(())))
+    }
+
     /// R on a stopped install: the same plan from its first step, the
     /// screen as it was when it began. Step 1 releases what the stopped run
     /// left mounted or open and removes an unfinished free-space install
@@ -1687,13 +1703,14 @@ pub fn run(reboot: bool) -> Result<(), String> {
     let started = Instant::now();
     let m = Machine::system();
     let checks = preflight::checks(&m);
-    // Held until the process ends (audit RX-IN-1): a second installer is
-    // refused before it touches this one's install.
-    let _installer = instance::claim(&m, &Env::default(), &instance::this_process())?;
+    // Held until the install is done with its disk (audit RX-IN-1): a
+    // second installer is refused before it touches this one's install.
+    let lock = instance::claim(&m, &Env::default(), &instance::this_process())?;
     let boot = disks::boot_disk(&m);
     let found = disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())?;
     let report = hardware::gather(&m, &report_disks(&found, boot.as_deref()))?;
     let mut app = App::new(checks, found);
+    app.lock = Some(lock);
     app.load_zones(Path::new("/usr/share/zoneinfo"));
     app.load_keyboards(
         Path::new(regions::KBD_MODEL_MAP),
@@ -1884,6 +1901,9 @@ fn attend<B: Backend>(
             continue;
         }
         receive(app, rx, log, worker);
+        if app.lock.is_some() && app.lets_go_of_the_lock() {
+            app.lock = None;
+        }
         if app.quit {
             return Ok(());
         }
@@ -3809,6 +3829,31 @@ mod tests {
         assert!(text.contains("Wh"), "{text}");
         a.since = 20;
         assert!(render_text(&a, 160, 50).contains("Who will use this computer?"));
+    }
+
+    /// Audit RX-IN-1, as the ISO test found it: the guided installer kept
+    /// its lock on *Done*, so the repair started on another console while
+    /// it waited there for the USB stick was refused. The lock goes once
+    /// the install finished and let go of its disk, and only then.
+    #[test]
+    fn done_lets_go_of_the_installer_lock_only_after_the_disk_was_let_go() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = ready(t.path());
+        a.screen = Screen::Installing;
+        assert!(!a.lets_go_of_the_lock(), "still installing");
+        a.screen = Screen::Done;
+        a.outcome = Some(Err("stopped".into()));
+        assert!(
+            !a.lets_go_of_the_lock(),
+            "a stopped install runs again with R"
+        );
+        a.outcome = Some(Ok(()));
+        a.closed = None;
+        assert!(!a.lets_go_of_the_lock(), "the disk is not let go of yet");
+        a.closed = Some(Err("busy".into()));
+        assert!(!a.lets_go_of_the_lock(), "the new system is still in use");
+        a.closed = Some(Ok(()));
+        assert!(a.lets_go_of_the_lock());
     }
 
     #[test]

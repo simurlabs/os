@@ -37,3 +37,21 @@ test instance::tests::a_link_in_place_of_the_lock_is_refused ... ok
 test instance::tests::a_name_left_by_an_ended_run_holds_nothing_up ... ok
 test instance::tests::a_second_installer_is_refused_and_leaves_the_running_install_alone ... ok
 test result: ok. 3 passed; 0 failed
+
+=== FOLLOW-UP: the lock on *Done* (PR #245, ISO E2E job "Install from the ISO and test the installed system", 2026-12-14)
+The ISO test runs the repair on tty3 while the guided installer waits on Done on tty2. With the lock held until the process exits, the repair was refused:
+  ISO-E2E: FAIL the installer on tty3 ended before it read a key; nothing was typed (screen: installer-tty3-not-up.png)
+  installer's stderr and exit: error: another installer is running (pid 2256 on /dev/tty2): let it finish, or leave it, before starting the installer again installer exit status 1
+Root cause: tui::run held the lock for the whole process, also after the install finished and let go of its disk, when nothing of it is left for a second installer to end.
+Fix: the lock lives in App::lock; the event loop drops it once App::lets_go_of_the_lock (Done, the install finished, its disk let go). A stopped install keeps it (its mounts are still there and R runs it again). Unattended installs keep it until they exit.
+Test (crates/simurvan-installer/src/tui.rs): done_lets_go_of_the_installer_lock_only_after_the_disk_was_let_go
+
+--- BEFORE (lets_go_of_the_lock returning false: the lock held until the process ended)
+cargo test -p simurvan-installer --locked --bin simurvan-installer done_lets_go
+thread 'tui::tests::done_lets_go_of_the_installer_lock_only_after_the_disk_was_let_go' (3677) panicked at crates/simurvan-installer/src/tui.rs:3856:9:
+assertion failed: a.lets_go_of_the_lock()
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 96 filtered out; finished in 0.00s
+--- AFTER
+test tui::tests::done_lets_go_of_the_installer_lock_only_after_the_disk_was_let_go ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 96 filtered out; finished in 0.00s
+Not run here: the ISO E2E itself (needs the CI VM); CI reruns it on push.

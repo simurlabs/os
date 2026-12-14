@@ -6,8 +6,11 @@
 //! encrypted root. Done while another installer is still working (the live
 //! system's motd names `simurvan-install` on every console), that ends the
 //! running install and offers its disk again. [`claim`] takes a lock first
-//! and lets go of an earlier run's leftovers only once it holds it; the
-//! lock stays held until the process exits. A second installer is refused
+//! and lets go of an earlier run's leftovers only once it holds it. The
+//! lock stays held until the process exits, or, in the guided install,
+//! until *Done* shows an install that finished and let go of its disk
+//! (nothing of it is left for a second installer to end, and the repair
+//! may open the new system from another console). A second installer is refused
 //! and names the one that is running. The kernel drops an `flock` when its
 //! holder exits, however it ends, so a run that crashed or was killed never
 //! leaves the lock behind.
