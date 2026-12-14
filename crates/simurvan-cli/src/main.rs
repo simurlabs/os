@@ -851,6 +851,17 @@ fn configured_theme() -> Result<String, ExitCode> {
     }
 }
 
+/// Whether the person asked for reduced motion (ADR 0135): in the session
+/// (`SIMURVAN_REDUCED_MOTION=1`) or in their config. A config that cannot
+/// be read counts as not asked; `configured_theme` reports it.
+fn reduced_motion() -> bool {
+    std::env::var_os("SIMURVAN_REDUCED_MOTION").is_some_and(|v| v == "1")
+        || simurvan_config::default_path()
+            .filter(|p| p.exists())
+            .and_then(|p| simurvan_config::load(&p).ok())
+            .is_some_and(|l| l.config.appearance.reduced_motion)
+}
+
 fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> ExitCode {
     let Some(target) = simurvan_theme::render::Target::from_name(target) else {
         let names: Vec<&str> = simurvan_theme::render::Target::ALL
@@ -874,7 +885,8 @@ fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> Exi
         Ok(t) => t,
         Err(code) => return code,
     };
-    let text = simurvan_theme::render::render(&t, target);
+    // The text `theme apply` writes for this person (audit RX-UI-12).
+    let text = simurvan_theme::render::for_person(&t, target, reduced_motion());
     match output {
         None => emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS),
         Some(path) => match write_atomic(path, text.as_bytes(), false) {
@@ -902,9 +914,15 @@ fn theme_apply_cmd(theme: Option<&str>, force: bool) -> ExitCode {
         Ok(t) => t,
         Err(code) => return code,
     };
+    let reduced = reduced_motion();
     let texts: Vec<_> = simurvan_theme::render::Target::ALL
         .into_iter()
-        .map(|target| (target, simurvan_theme::render::render(&t, target)))
+        .map(|target| {
+            (
+                target,
+                simurvan_theme::render::for_person(&t, target, reduced),
+            )
+        })
         .collect();
     let env = |k| std::env::var_os(k).map(PathBuf::from);
     let Some((config, state)) =

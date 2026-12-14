@@ -1,0 +1,31 @@
+Audit RX-UI-12: reduced motion did not reach the lock screen, and Caps Lock there was colour only (DESIGN.md: never colour alone).
+
+Root cause (main e4e3dd0): system/usr/share/simurvan/skel/hypr/hyprlock.conf has no animations block (hyprlock animates by default) and only capslock_color; crates/simurvan-theme/src/render.rs hyprlock() renders colours only, and simurvan theme apply never read appearance.reduced_motion.
+Fix: simurvan_theme::render::for_person appends to the Hyprlock file "animations { enabled = 0|1 }" (0 for reduced motion); the CLI's theme apply and theme render use it with reduced_motion() = SIMURVAN_REDUCED_MOTION=1 or the person's appearance.reduced_motion. The person's hyprlock.conf sources that file first (ADR 0137), so existing people get it at their next login (bin/session runs theme apply). The skel gets a label: cmd[update:500] reading /sys/class/leds/*::capslock/brightness, text "Caps Lock is on". That label reaches new people only: an existing hyprlock.conf is the person's own and is never rewritten (ADR 0137).
+Not tested: hyprlock itself (no display in the sandbox); the label command was not run against a real keyboard LED.
+Rejected part (by design, ADR 0135): the machine-wide value does not reach sessions.
+
+=== Rust, before (old skel, new tests)
+test render::tests::the_lock_screen_file_turns_animations_off_for_reduced_motion ... ok
+test render::tests::the_lock_screen_says_caps_lock_in_words ... FAILED
+test render::tests::the_lock_screen_render_is_the_variables_the_skel_file_uses ... ok
+---- render::tests::the_lock_screen_says_caps_lock_in_words stdout ----
+thread 'render::tests::the_lock_screen_says_caps_lock_in_words' (24426) panicked at crates/simurvan-theme/src/render.rs:454:14:
+    render::tests::the_lock_screen_says_caps_lock_in_words
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== Rust, after
+test render::tests::the_lock_screen_file_turns_animations_off_for_reduced_motion ... ok
+test render::tests::the_lock_screen_says_caps_lock_in_words ... ok
+test render::tests::the_lock_screen_render_is_the_variables_the_skel_file_uses ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== tests/theme_login_test.sh, before (old binary, new checks)
+FAIL motion: ... and the lock screen, its animations off (audit RX-UI-12)
+FAIL motion: ... and the lock screen's animations on again
+42 passed, 2 failed
+
+=== tests/theme_login_test.sh, after
+44 passed, 0 failed
+
+=== after: simurvan-cli tests 71 and 33 passed, 0 failed; greeter_test 261/0; greeter_trust_test 21/0

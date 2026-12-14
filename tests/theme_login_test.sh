@@ -17,7 +17,8 @@
 #     skel), and Hyprland starts with their entry file and the theme
 #   - ADR 0135 (audit UI-6): appearance.reduced_motion = true reaches
 #     Hyprland and the shell as SIMURVAN_REDUCED_MOTION=1; off by default,
-#     and a system.toml that is not valid leaves it off
+#     and a system.toml that is not valid leaves it off; audit RX-UI-12:
+#     it turns the lock screen's animations off too
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -173,6 +174,8 @@ set_motion true
 fresh
 login
 check "motion: appearance.reduced_motion = true reaches Hyprland and the shell" reduced
+lock_anim() { grep -qx "    enabled = $1" "$work/at-hyprland/hypr_simurvan-hyprlock-theme.conf"; }
+check "motion: ... and the lock screen, its animations off (audit RX-UI-12)" lock_anim 0
 check "motion: ... nothing on the console" test ! -s "$work/console"
 set_theme lajvrad
 fresh
@@ -184,6 +187,7 @@ set_motion false
 fresh
 login
 check "motion: back to false, motion again" moving
+check "motion: ... and the lock screen's animations on again" lock_anim 1
 
 # ADR 0093 (audit UI-1): a person added after the install (useradd -m: an
 # empty home) logs in. Before, Hyprland started with no entry file: its own
