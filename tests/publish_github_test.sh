@@ -264,5 +264,15 @@ check "... the published file stays as it was" cmp -s "$work/qs-before" "$work/q
 check "... and the other package of the publish goes through" grep -qw kappa <<<"$(sdb_names)"
 refused "another package rebuilt with other contents still stops the publish" 'already published with other contents' publish stable "$(rebuilt alpha)"
 
+# ------------------------------------ superseded files (audit RX-CI-7)
+# A file the database stops naming stays until the next publish: the
+# public link can serve the previous database, which names it, for minutes.
+check "stable: alpha 2.0-1 replaces 1.0-1" publish stable "$(mkpkg alpha 2.0-1)"
+check "... 1.0-1, which the previous database names, is still there" grep -qw alpha-1.0-1-x86_64.pkg.tar.zst <<<"$(snames)"
+check "... and its signature" grep -qw alpha-1.0-1-x86_64.pkg.tar.zst.sig <<<"$(snames)"
+check "stable: the next publish" publish stable "$(mkpkg lambda2)"
+check "... removes 1.0-1, which neither of the last two databases names" absent alpha-1.0-1-x86_64.pkg.tar.zst "$(snames)"
+check "... and 2.0-1 stays" grep -qw alpha-2.0-1-x86_64.pkg.tar.zst <<<"$(snames)"
+
 printf 'publish-github: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

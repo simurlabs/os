@@ -8,8 +8,8 @@
 # The current database is downloaded and checked against its signature,
 # the packages are signed and added (packaging/make-repo.sh), then uploaded:
 # packages first, the database last, so the published database never names
-# a package that is not there yet. Package files the database no longer
-# names are deleted afterwards. GH_TOKEN needs Contents: write on
+# a package that is not there yet. Package files neither this database
+# nor the previous one names are deleted afterwards. GH_TOKEN needs Contents: write on
 # $REPO_GITHUB and nothing else.
 #
 # What is built on is the release's own database asset, read through the
@@ -337,6 +337,11 @@ if (($# == 0 && retired == 0)); then
     say "$CHANNEL: nothing new to publish"
     exit 0
 fi
+# The files the database built on names: kept by this publish's clean-up
+# too, as the public link can serve that database for minutes yet.
+prev_keep=
+[[ ! -f $repo/$REPO_NAME.db.tar.gz ]] ||
+    prev_keep=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print; print $0 ".sig" }')
 (($# == 0)) || "$HERE/make-repo.sh" "$repo" "$@" >/dev/null
 
 # The database built on must still be the published one.
@@ -363,7 +368,9 @@ done
 
 # Remove package files the database no longer names, while the database is
 # still the one just uploaded: a later publish's names files this one never
-# saw.
+# saw. Files the previous database names are left for the next publish to
+# remove: a client given that database by the public link, minutes stale,
+# still finds them (audit RX-CI-7).
 keep=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print; print $0 ".sig" }')
 assets=$(all_assets)
 [[ $(asset_id "$REPO_NAME.db") == "$our_db" ]] ||
@@ -371,6 +378,10 @@ assets=$(all_assets)
 while IFS=$'\t' read -r id name; do
     [[ $name == "$REPO_NAME".db* || $name == "$REPO_NAME".files* ]] && continue
     grep -qxF -- "$name" <<<"$keep" && continue
+    if grep -qxF -- "$name" <<<"$prev_keep"; then
+        say "kept $name for now (the previous database names it)"
+        continue
+    fi
     gh_api DELETE "$API/releases/assets/$id" >/dev/null
     say "removed $name (no longer in the database)"
 done < <(jq -r '.[] | [.id, .name] | @tsv' <<<"$assets")
