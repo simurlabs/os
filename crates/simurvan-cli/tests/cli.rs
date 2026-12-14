@@ -66,6 +66,19 @@ fn init_then_check_succeeds() {
     assert_eq!(code(&simurvan(&["config", "check", "--file", fs])), 0);
 }
 
+/// Audit RX-CL-2: the file `config init` writes (every first login's)
+/// names no project: the Project Rail shows only what the person adds.
+#[test]
+fn the_file_init_writes_names_no_project() {
+    let t = tempfile::tempdir().expect("tmp");
+    let f = t.path().join("system.toml");
+    let fs = f.to_str().expect("utf8");
+    assert_eq!(code(&simurvan(&["config", "init", "--file", fs])), 0);
+    let o = simurvan(&["project", "list", "--file", fs]);
+    assert_eq!(code(&o), 0, "{o:?}");
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "[]");
+}
+
 #[test]
 fn init_never_overwrites_without_force() {
     let t = tempfile::tempdir().expect("tmp");

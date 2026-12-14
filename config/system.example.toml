@@ -54,11 +54,11 @@ snapshot_before_update = true
 # How many updates keep their snapshots (a pre and a post each).
 keep_snapshots = 10
 
-# Project workspaces (phase 4). One [[project]] block per project.
-[[project]]
-name = "simurvan"
-path = "~/code/simurvan"
-terminals = ["git status", "cargo watch -x test"]
-open_editor = true
-# Line icon shown in the Project Rail; leave out to show the initial.
-icon = "code"
+# Project workspaces, shown in the Project Rail. One [[project]] block per
+# project; none is set until you add one. For example:
+#
+# [[project]]
+# name = "simurvan"
+# path = "~/code/simurvan"
+# # Line icon shown in the Project Rail; leave out to show the initial.
+# icon = "code"

@@ -12,7 +12,28 @@ fn p() -> &'static Path {
 fn shipped_example_is_valid_and_warning_free() {
     let loaded = load_str(EXAMPLE, p()).expect("example must load");
     assert_eq!(loaded.warnings.len(), 0, "{:?}", loaded.warnings);
+    // Audit RX-CL-2: the first system.toml names no project; the Project
+    // Rail showed the example's as if it were the user's own.
+    assert_eq!(loaded.config.projects.len(), 0);
+}
+
+/// The example's commented project, uncommented, is one valid project that
+/// sets only keys something reads (no `not applied yet` warning).
+#[test]
+fn the_examples_commented_project_loads_as_written() {
+    let start = EXAMPLE
+        .find("# [[project]]")
+        .expect("the example shows a project");
+    let uncommented: String = EXAMPLE[start..]
+        .lines()
+        .map(|l| l.strip_prefix("# ").unwrap_or(l))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let text = format!("{}{uncommented}\n", &EXAMPLE[..start]);
+    let loaded = load_str(&text, p()).expect("the uncommented example must load");
+    assert_eq!(loaded.warnings.len(), 0, "{:?}", loaded.warnings);
     assert_eq!(loaded.config.projects.len(), 1);
+    assert_eq!(loaded.config.projects[0].name, "simurvan");
 }
 
 #[test]

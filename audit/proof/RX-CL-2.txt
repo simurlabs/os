@@ -1,0 +1,27 @@
+Audit RX-CL-2: the first system.toml named a demo project the Project Rail showed.
+`simurvan config init` (run at every first login) writes config/system.example.toml, which set a
+[[project]] "simurvan" at ~/code/simurvan with terminals and open_editor. The Project Rail lists
+every [[project]] of the file, so a new user saw a project that was not theirs, pointing at a folder
+that does not exist.
+
+Root cause: the shipped example doubled as the first file and set a real [[project]] block.
+Fix: the example's project is commented out ("none is set until you add one. For example:") and
+shows only the keys the Rail reads (name, path, icon).
+Tests:
+  simurvan-cli  tests/cli.rs  the_file_init_writes_names_no_project (config init, then project list is [])
+  simurvan-config tests/load.rs shipped_example_is_valid_and_warning_free (now expects 0 projects)
+  simurvan-config tests/load.rs the_examples_commented_project_loads_as_written (uncommented: 1 project
+    "simurvan", 0 warnings)
+
+BEFORE (old config/system.example.toml, new tests):
+  the_file_init_writes_names_no_project ... FAILED
+    left: "[{\"name\":\"simurvan\",\"path\":\"/home/sandbox/code/simurvan\",\"icon\":\"code\"}]"
+    right: "[]"
+  shipped_example_is_valid_and_warning_free --- FAILED (the old block sets terminals and
+    open_editor, which RX-CL-3 now warns about; without RX-CL-3 it fails on projects.len() 1 != 0)
+  the_examples_commented_project_loads_as_written --- FAILED (load.rs:26, the old example has no
+    "# [[project]]")
+AFTER:
+  the_file_init_writes_names_no_project ... ok
+  shipped_example_is_valid_and_warning_free ... ok
+  the_examples_commented_project_loads_as_written ... ok

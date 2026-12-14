@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (recheck: the command line and the config)
+- The Project Rail showed a project named "simurvan" at `~/code/simurvan` on every new account: the first `system.toml`, written by `simurvan config init`, was the shipped example, which set that project. The example's project is now commented out, so the first file names none, and the Rail shows only the projects you add (audit RX-CL-2).
+
 ### Fixed (recheck: the installer, the live system, updates and boot; ADR 0156)
 - A second installer started while one was installing (`simurvan-install` on another console, the command the live system's motd gives at every login) ended the running install: before its first screen it stopped that install's image unpacking and keyring job, unmounted `/mnt` and closed the encrypted root, then offered the disk again. Each installer now takes a lock first (`/run/simurvan/installer.lock`, held until it exits, however it ends) and only then lets go of what an earlier, interrupted run left behind; a second one is refused before it touches anything and names the one that is running ("another installer is running (pid N on /dev/ttyN): let it finish, or leave it, before starting the installer again"). `--plan` only reads and takes no lock. Tests: `instance::tests` in `simurvan-install-core` (audit RX-IN-1)
 - With the installer lock (RX-IN-1), the repair started on another console while the guided installer waited on *Done* for the USB stick was refused ("another installer is running"), as the ISO test found. The guided installer now lets go of the lock once *Done* shows an install that finished and let go of its disk; a stopped install keeps it, since R runs it again. Test: `done_lets_go_of_the_installer_lock_only_after_the_disk_was_let_go` in `simurvan-installer` (audit RX-IN-1)
