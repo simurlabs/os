@@ -1,0 +1,15 @@
+Audit RX-IN-11 (Info): a Wi-Fi network iwd knew twice became one keyfile written twice, the last one winning. steps::wifi_profiles names every profile {ssid}.nmconnection; iwd can hold the same network as Home.open and Home.psk, or by its =hex name and its plain name. Step 7 writes them in name order through write_secret, which replaces the file: the last name in sort order won, which for =hex.psk then Name.open is the open profile, without the passphrase; the note listed the network twice.
+
+Root cause (the RX-IN-10 commit): no deduplication by the file name the profiles share.
+Fix: wifi_profiles keeps one profile per network, the one with a passphrase (.psk) over an open one, whatever order the names sort in; otherwise the first.
+Test: steps::install_tests::a_network_known_twice_is_one_profile_with_its_passphrase (Home.open + Home.psk; =43616665.psk ("Cafe") + Cafe.open). Existing wifi_profiles tests pass unchanged.
+
+=== BEFORE (tree at the RX-IN-10 commit with the new test): cargo test -p simurvan-install-core --lib a_network_known_twice
+test steps::install_tests::a_network_known_twice_is_one_profile_with_its_passphrase ... FAILED
+  left: ["Cafe.nmconnection", "Cafe.nmconnection", "Home.nmconnection", "Home.nmconnection"]
+ right: ["Cafe.nmconnection", "Home.nmconnection"]
+ (the second Cafe profile, the one written last, had no [wifi-security])
+
+=== AFTER
+test steps::install_tests::a_network_known_twice_is_one_profile_with_its_passphrase ... ok
+test result: ok. 1 passed; 0 failed

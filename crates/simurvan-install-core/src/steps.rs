@@ -1663,16 +1663,15 @@ pub const IWD_DIR: &str = "/var/lib/iwd";
 /// contents). WPA-PSK (`.psk`, a passphrase or the 64-hex key) and open
 /// (`.open`) networks; a name iwd wrote as `=hex` is decoded, and one that
 /// is not UTF-8 or would not make a file name is left out, as are
-/// enterprise (`.8021x`) networks.
+/// enterprise (`.8021x`) networks. A network iwd knows twice is one
+/// profile, the secured one when there is one.
 pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
     files.sort();
-    files
-        .iter()
-        .filter_map(|p| {
+    let found = files.iter().filter_map(|p| {
             let ext = p.extension()?.to_str()?;
             let stem = p.file_stem()?.to_str()?;
             let ssid = match stem.strip_prefix('=') {
@@ -1698,6 +1697,7 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
                 })
             };
             let hidden = get("Hidden").as_deref().map(str::trim) == Some("true");
+            let psk = ext == "psk";
             let security = match ext {
                 "psk" => {
                     // The passphrase in iwd's escaping (audit IM-06),
@@ -1734,8 +1734,23 @@ pub fn wifi_profiles(dir: &Path) -> Vec<(String, String)> {
                     keyfile_ssid(&ssid),
                     if hidden { "hidden=true\n" } else { "" }
                 ),
+                psk,
             ))
-        })
+        });
+    // One profile per network (audit RX-IN-11): iwd can know a name twice
+    // (`Home.open` and `Home.psk`, or `=hex` and plain), and both would be
+    // the same keyfile, the one written last winning. The secured one is
+    // kept.
+    let mut out: Vec<(String, String, bool)> = Vec::new();
+    for (name, text, psk) in found {
+        match out.iter_mut().find(|(n, _, _)| *n == name) {
+            Some(kept) if psk && !kept.2 => *kept = (name, text, psk),
+            Some(_) => {}
+            None => out.push((name, text, psk)),
+        }
+    }
+    out.into_iter()
+        .map(|(name, text, _)| (name, text))
         .collect()
 }
 
@@ -4527,6 +4542,27 @@ mod install_tests {
         assert!(p[0].1.contains("hidden=true") && p[0].1.contains("psk=0011"));
         assert!(!p[1].1.contains("wifi-security"));
         assert_eq!(wifi_profiles(&d.join("none")), Vec::new());
+    }
+
+    /// Audit RX-IN-11: a network iwd knows twice (open and with a
+    /// passphrase, or by its `=hex` name and its plain one) is one keyfile,
+    /// the one with the passphrase, whatever order the names sort in.
+    #[test]
+    fn a_network_known_twice_is_one_profile_with_its_passphrase() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let d = t.path();
+        let w = |f: &str, v: &str| assert!(std::fs::write(d.join(f), v).is_ok());
+        w("Home.open", "");
+        w("Home.psk", "[Security]\nPassphrase=correct horse\n");
+        // "Cafe" as iwd's =hex name (sorts first) with a passphrase, and
+        // its plain name open.
+        w("=43616665.psk", "[Security]\nPassphrase=latte art\n");
+        w("Cafe.open", "");
+        let p = wifi_profiles(d);
+        let names: Vec<&str> = p.iter().map(|(f, _)| f.as_str()).collect();
+        assert_eq!(names, ["Cafe.nmconnection", "Home.nmconnection"], "{p:?}");
+        assert!(p[0].1.contains("psk=latte art\n"), "{}", p[0].1);
+        assert!(p[1].1.contains("psk=correct horse\n"), "{}", p[1].1);
     }
 
     /// Audit IM-06: the passphrase iwd keeps (in its escaping, trailing
