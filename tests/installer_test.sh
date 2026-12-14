@@ -292,6 +292,11 @@ expect 1 "SH-11: ... with no new config" asked 'create-config'
 expect 1 "SH-11: ... no delete" asked 'subvolume delete'
 expect 1 "SH-11: ... no mount" asked 'mount '
 expect 1 "SH-11: ... and fstab, which has the line, gets no second one" asked 'tee '
+# A commented-out line is not a line: fstab still needs the real one.
+snap_machine config mounted
+printf '# UUID=1234-abcd\t/.snapshots\tbtrfs\trw,noatime,subvol=/@snapshots\t0 0\n' >"$SIMURVAN_ROOT/etc/fstab"
+expect 0 "SH-H3: fstab holds only a commented /.snapshots line: the step is done" snap_step
+expect 0 "SH-H3: ... and the real line is added" asked 'tee '
 # Snapshots taken in a nested .snapshots inside @ (a config made by hand):
 # never deleted; the step fails and says why.
 snap_machine config nested held

@@ -125,7 +125,7 @@ step_snapper_config() {
         log_err "/.snapshots is not the subvolume @snapshots after mounting it"
         return 1
     fi
-    if ! grep -qE '[[:space:]]/\.snapshots[[:space:]]' "$SIMURVAN_ROOT/etc/fstab"; then
+    if ! fstab_has_mount_point /.snapshots; then
         append_fstab "UUID=$uuid	/.snapshots	btrfs	$opts	0 0"
     fi
     run sudo chmod 750 /.snapshots
@@ -139,6 +139,16 @@ step_snapper_config() {
 # Subvolumes, "Inode numbers"); a plain directory never has it.
 nested_snapshots_subvolume() {
     ! mountpoint -q /.snapshots && [[ $(stat -c %i /.snapshots 2>/dev/null) == 256 ]]
+}
+
+# fstab_has_mount_point DIR: whether a line of fstab, not a comment, mounts
+# something at DIR (second field). A commented-out line must not count: the
+# step would then never write the line that boots /.snapshots. No fstab file
+# is "no line"; any other read error stops the step.
+fstab_has_mount_point() {
+    local fstab=$SIMURVAN_ROOT/etc/fstab
+    [[ -e $fstab ]] || return 1
+    awk -v dir="$1" '$1 !~ /^#/ && $2 == dir { found = 1 } END { exit !found }' "$fstab"
 }
 
 append_fstab() {
