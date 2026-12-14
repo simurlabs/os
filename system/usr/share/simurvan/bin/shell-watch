@@ -10,12 +10,28 @@
 # `simurvan doctor` in $XDG_STATE_HOME/simurvan/shell-drew-nothing; when the
 # software start draws, the next sessions on this GPU start that way
 # (/usr/share/simurvan/bin/session).
+#
+# Once the shell is on the screen it is kept up for the session (ADR
+# 0161): a shell that stops (a crash) while this Hyprland runs is started
+# again, after 1 s, then 2, 4, 8 and 16 s, each start marking the login's
+# handoff done so no second cover is drawn. A sixth stop within
+# SIMURVAN_SHELL_WINDOW seconds (600) of the earlier starts is given up,
+# with a notification that says how to get the shell back. A shell started
+# again by someone else (within SIMURVAN_SHELL_GRACE seconds, 2) is left
+# alone; a session that ended ends this too.
 set -u
 
 WAIT=${SIMURVAN_SHELL_WAIT:-30}
 SHELL_DIR=${SIMURVAN_SHELL_DIR:-/usr/share/simurvan/shell}
 CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
 JOURNAL=${SIMURVAN_JOURNAL:-systemd-cat}
+# How often a shell that is up is looked at, the stops a session takes
+# within the window before the shell is given up, the window, and the
+# time another start gets (seconds).
+POLL=${SIMURVAN_SHELL_POLL:-5}
+RESTARTS=${SIMURVAN_SHELL_RESTARTS:-5}
+WINDOW=${SIMURVAN_SHELL_WINDOW:-600}
+GRACE=${SIMURVAN_SHELL_GRACE:-2}
 state=${XDG_STATE_HOME:-$HOME/.local/state}/simurvan
 file=$state/shell-drew-nothing
 
@@ -44,12 +60,59 @@ record() { # record RESULT
     mkdir -p -- "$state" &&
         printf 'gpu\t%s\nwhen\t%s\nresult\t%s\n' "$gpu" "$(date -Iseconds || true)" "$1" >"$file"
 }
+running() { pgrep -u "$UID" -x -f "qs -p $SHELL_DIR" >/dev/null; }
+desktop_up() { hyprctl -j version >/dev/null 2>&1; }
+start_shell() { # the shell, with this environment, its output to the journal
+    if journal_ok; then
+        setsid -f "$JOURNAL" -t simurvan-shell -- "$CLIENT_ENV" qs -p "$SHELL_DIR"
+    else
+        setsid -f "$CLIENT_ENV" qs -p "$SHELL_DIR" >/dev/null 2>&1
+    fi
+}
+# Kept up for the session (ADR 0161). Returns when the session ended;
+# exits 1 when the shell is given up.
+supervise() {
+    local -a starts=() kept=()
+    local t delay i
+    while :; do
+        while running; do sleep "$POLL"; done
+        sleep "$GRACE"
+        running && continue
+        desktop_up || return 0
+        kept=()
+        for t in "${starts[@]}"; do
+            ((SECONDS - t < WINDOW)) && kept+=("$t")
+        done
+        starts=("${kept[@]}")
+        if ((${#starts[@]} >= RESTARTS)); then
+            note "the desktop shell stopped again after ${#starts[@]} starts in $WINDOW s; it is not started again"
+            notify-send -a Simurvan -u critical "The desktop shell keeps stopping" \
+                "It stopped $((${#starts[@]} + 1)) times in a few minutes and is not started again. Log out and back in to start it." 2>/dev/null
+            exit 1
+        fi
+        delay=$((1 << ${#starts[@]}))
+        note "the desktop shell stopped; starting it again in $delay s"
+        sleep "$delay"
+        desktop_up || return 0
+        running && continue
+        starts+=("$SECONDS")
+        # The login's handoff is over: the shell started again draws no
+        # second cover (HandoffCover.qml reads this mark).
+        [[ -z ${XDG_RUNTIME_DIR:-} ]] || : >"$XDG_RUNTIME_DIR/simurvan-handoff-done"
+        start_shell
+        for ((i = 0; i < 20; i++)); do
+            running && break
+            sleep 0.5
+        done
+    done
+}
 
 if wait_shown "$WAIT"; then
     note "the shell is on the screen ($SECONDS s after the desktop started)" info
     # Drawn with the GPU: what an earlier session found is over. Drawn in
     # software because of it: that is still what works here.
     [[ ${SIMURVAN_CLIENT_SOFTWARE:-} == 1 ]] || rm -f -- "$file"
+    supervise
     exit 0
 fi
 
@@ -70,17 +133,14 @@ done
 pkill -KILL -u "$UID" -x -f "qs -p $SHELL_DIR"
 export SIMURVAN_CLIENT_SOFTWARE=1
 "$CLIENT_ENV" --push >/dev/null 2>&1
-if journal_ok; then
-    setsid -f "$JOURNAL" -t simurvan-shell -- "$CLIENT_ENV" qs -p "$SHELL_DIR"
-else
-    setsid -f "$CLIENT_ENV" qs -p "$SHELL_DIR" >/dev/null 2>&1
-fi
+start_shell
 notify-send -a Simurvan -u critical "The desktop shell drew nothing (GPU: $gpu)" \
     "Its rail and island did not show, so it was started again drawing in software. simurvan doctor says more." 2>/dev/null
 
 if wait_shown "$WAIT"; then
     note "the desktop shell drew with software rendering (GPU: $gpu); the next sessions on this GPU start that way"
     record software
+    supervise
     exit 0
 fi
 note "the desktop shell drew nothing in software rendering either (GPU: $gpu)"

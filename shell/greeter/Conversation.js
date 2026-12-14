@@ -46,3 +46,23 @@ function message(conv, text, error, responseRequired) {
 function failure(conv) {
     return conv && conv.said.length ? conv.said.join(" ") : "Wrong password";
 }
+
+// The words for any error greetd reports (Greetd's error: "unable to start
+// session: ...", a broken connection): never greetd's own, which name its
+// internals and can tell one account's failure from another's; those go
+// to the journal (Greeter.qml, audit RX-UI-16).
+function greetdError() {
+    return "Could not log in";
+}
+
+// A login greetd says nothing about for this long (a PAM module waiting on
+// a network or a device that never answers) is given up (audit RX-UI-7).
+// Every message PAM sends starts it again, so a prompt that talks (a
+// fingerprint reader's "Place your finger") is never cut short.
+function silenceMs() {
+    return 90000;
+}
+// The words for a login given up because greetd stayed silent.
+function silent() {
+    return "The login service did not answer";
+}

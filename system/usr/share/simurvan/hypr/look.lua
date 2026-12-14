@@ -24,6 +24,11 @@ hl.config({
         mouse_move_enables_dpms = true,
         key_press_enables_dpms = true,
         focus_on_activate = true,
+        -- ADR 0157 (audit RX-UI-1): a lock screen that died (a crash, the
+        -- OOM killer) leaves the session locked; a new hyprlock may take
+        -- it over (MOD+CTRL+L works while locked, the idle lock again).
+        -- Off, Hyprland refused every new one and only a TTY got back in.
+        allow_session_lock_restore = true,
     },
 })
 
@@ -51,12 +56,16 @@ hl.layer_rule({ name = "simurvan-cover", match = { namespace = "^simurvan-cover$
 -- shown again when the cover's layer closes, or after 10 s when no cover
 -- ever comes (a shell that does not start: the cover gives up at 8 s).
 -- Once a session: the cover leaves $XDG_RUNTIME_DIR/simurvan-handoff-done,
--- so a config reload later never hides the cursor again. Never looked for
+-- so a config reload later never hides the cursor again; when no cover
+-- ever wrote it, the handoff's end is kept in _G, which a reload keeps
+-- (audit RX-UI-14), so a reload neither hides the cursor for another 10 s
+-- nor arms the helpers again (autostart.lua). Never looked for
 -- in /tmp, where any local user could make it (audit UI-10): with no
 -- runtime directory the handoff counts as done, as the cover counts it.
 simurvan.handoff = { cover = "simurvan-cover", limit_ms = 10000 }
 function simurvan.handoff.pending()
     if os.getenv("SIMURVAN_HANDOFF") ~= "1" then return false end
+    if rawget(_G, "simurvan_handoff_over") then return false end
     local run = os.getenv("XDG_RUNTIME_DIR")
     if not run or run == "" then return false end
     local done = io.open(run .. "/simurvan-handoff-done", "r")
@@ -72,6 +81,7 @@ if simurvan.handoff.pending() then
     local function show()
         if shown then return end
         shown = true
+        _G.simurvan_handoff_over = true
         hl.config({ cursor = { invisible = false } })
     end
     hl.on("layer.closed", function(layer)

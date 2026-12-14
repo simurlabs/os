@@ -349,6 +349,24 @@ check "a new GPU: drawn with it again" no_env SIMURVAN_CLIENT_SOFTWARE
 check "the old GPU's memory is gone" test ! -e "$work/lib/software"
 check "and the journal says why" grep -q 'the GPU changed (was: virtio-pci 0x1af4:0x1050; now: i915 0x8086:0x46a6)' "$work/journal"
 
+# ADR 0159 (audit RX-UI-4): one start that drew nothing (slow after the
+# caches were emptied, or a broken update) kept software for this GPU until
+# the GPU changed. A package transaction now empties the verdict with the
+# caches: the pacman hook's own command, run on this test's directory.
+HOOK=$ROOT/system/usr/share/libalpm/hooks/90-simurvan-greeter-cache.hook
+run HYPR_MODE=nothing
+run
+check "software kept for this GPU after a retry that drew" grep -qx 'i915 0x8086:0x46a6' "$work/lib/software"
+read -ra hook_argv <<<"$(sed -n 's/^Exec = //p' "$HOOK")"
+"${hook_argv[@]//\/var\/lib\/simurvan\/greeter/$work/lib}"
+run
+check "after a package transaction the login screen draws with the GPU again" no_env SIMURVAN_CLIENT_SOFTWARE
+check "... and, drawn, nothing is remembered" test ! -e "$work/lib/software" -a ! -e "$work/lib/drew-nothing"
+printf 'i915 0x8086:0x46a6\n' >"$work/lib/drew-nothing"
+"${hook_argv[@]//\/var\/lib\/simurvan\/greeter/$work/lib}"
+run
+check "a retry still due is dropped too: the GPU first, not software" no_env SIMURVAN_CLIENT_SOFTWARE
+
 # Nothing drawn, then nothing in software either: software is kept and
 # every start still ends at a login.
 run HYPR_MODE=nothing
@@ -550,7 +568,10 @@ check "0077: the entrance loads off the first frame's way, and starts once every
 check "0077: reduced motion is static (no band, no entrance)" bash -c 'grep -qF "model: bird.entrance && !bird.still ? bird.traceBands : 0" "$1" && grep -qF "visible: bird.front > -1" "$1"' _ "$SQ"
 check "0077: no breath while it enters, so the breath starts from rest" grep -qF 'running: !bird.still && bird.breathing && !bird.held && !bird.entering' "$SQ"
 check "the bird and the field on one screen only" bash -c '[ "$(grep -c "visible: win.primary" "$1")" -eq 2 ]' _ "$GQ"
-check "that screen is the one at the top left, not the first listed" grep -qF 's.x < best.x || (s.x === best.x && s.y < best.y)' "$GQ"
+# ADR 0160: that screen, and the desktop's cover's, is Screens.js's
+# choice (tests/shell_logic_test.sh runs it): another screen than the
+# laptop's own panel when one is on, then the one at the top left.
+check "that screen is Screens.js's choice, on the login screen and the cover alike" bash -c 'for f in "$@"; do grep -qxF "    readonly property var primaryScreen: Screens.primary(Quickshell.screens)" "$f" && grep -qxF "import \"Screens.js\" as Screens" "$f" || exit 1; done' _ "$GQ" "$ROOT/shell/greeter/HandoffCover.qml"
 # ADR 0074: from Return to the desktop, one picture, as fast as greetd goes.
 HL=$ROOT/shell/greeter/Hairline.qml
 COVER=$ROOT/shell/greeter/HandoffCover.qml
@@ -694,7 +715,12 @@ check "0076 hold: each card, never a connector, a render node or NVIDIA's" test 
 # would be taken from the compositor that comes for it (a hybrid laptop's
 # second GPU), so only Plymouth's own cards are opened, and that holds
 # whenever the hold starts (it starts as soon as Plymouth is up).
-check "0076 hold: never a card Plymouth does not hold (it would become its master)" bash -c '! "$@" | grep -q card2' _ hold bash "$SH" --cards
+# Run here, not in a child bash that does not know the function hold (it
+# found no command, grep saw nothing, and the check passed whatever the
+# hold printed; audit RX-UI-13). Its error is kept: any line in it fails.
+held=$(hold bash "$SH" --cards 2>"$hw/cards-err")
+check "0076 hold: never a card Plymouth does not hold (it would become its master)" \
+    bash -c '[[ -n $1 && ! -s $2 ]] && ! grep -qF -- "$3/dev/dri/card2" <<<"$1"' _ "$held" "$hw/cards-err" "$hw"
 # Plymouth leaves simpledrm alone below 1024x768 and draws on /dev/fb0
 # instead (QEMU's ramfb: 800x600, #174's GPU job): card0 has no master, and
 # opened here it would have become this hold's, and the login screen's

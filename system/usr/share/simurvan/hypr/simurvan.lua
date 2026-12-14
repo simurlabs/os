@@ -26,3 +26,8 @@
 simurvan = { apps = {}, monitors = {}, client = "/usr/share/simurvan/bin/client-env " }
 
 require("/usr/share/simurvan/hypr/layers").load_all()
+
+-- The lid (ADR 0160): closed with another screen on, the laptop's own
+-- panel is off; simurvan.monitors.lid = false (monitors section) keeps it
+-- on. Not in a section: a section's require finds only its own file.
+require("/usr/share/simurvan/hypr/lid").watch(function() return simurvan.monitors.lid end)

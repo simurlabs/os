@@ -167,7 +167,7 @@ fn check_for(host: &Host, caller: &Caller) -> CheckResult {
             "the login screen draws in software: with the GPU it drew nothing (GPU: {gpu})"
         ));
         hints.push(format!(
-            "kept until the GPU changes; sudo rm {GREETER_LIB}/software tries the GPU again"
+            "kept until the GPU changes or the next package transaction; sudo rm {GREETER_LIB}/software tries the GPU again"
         ));
     }
 

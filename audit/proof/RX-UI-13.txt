@@ -1,0 +1,30 @@
+Audit RX-UI-13: tests/greeter_test.sh's check "0076 hold: never a card Plymouth does not hold (it would become its master)" passed whatever bin/splash-hold printed.
+
+Root cause (main 8b10c66, tests/greeter_test.sh:697): `check "…" bash -c '! "$@" | grep -q card2' _ hold bash "$SH" --cards`. hold is a shell function of the test, not exported, so the child bash found no command "hold", grep read nothing, and `! grep` was true. Minimal reproduction (a hold that prints card2):
+  hold(){ echo /x/dev/dri/card2; }; bash -c '! "$@" | grep -q card2' _ hold x
+  _: line 1: hold: command not found
+  rc=0
+Fix: the hold runs in the test's own shell (held=$(hold bash "$SH" --cards 2>…)); the check requires output, an empty error stream, and no card2 node in it.
+Test: tests/greeter_test.sh, the same check name.
+
+Mutation used for both runs: bin/splash-hold's cards() prints every card, not only those plymouthd holds (the `[[ $held == … ]] &&` condition taken out), so card2 (amdgpu, held by another process) is printed.
+
+=== BEFORE (test at 8b10c66, splash-hold mutated): bash tests/greeter_test.sh, the check under audit is NOT among the failures
+FAIL 0076 hold: each card, never a connector, a render node or NVIDIA's
+FAIL 0076 hold: Plymouth on the framebuffer device, not on card0: no card held
+FAIL 0076 hold: no plymouthd, no card held
+FAIL 0076 hold: and nothing else of the display
+FAIL 0076 hold: and says what it held
+248 passed, 5 failed
+
+=== AFTER (test fixed, splash-hold mutated): the check now fails
+FAIL 0076 hold: each card, never a connector, a render node or NVIDIA's
+FAIL 0076 hold: never a card Plymouth does not hold (it would become its master)
+FAIL 0076 hold: Plymouth on the framebuffer device, not on card0: no card held
+FAIL 0076 hold: no plymouthd, no card held
+FAIL 0076 hold: and nothing else of the display
+FAIL 0076 hold: and says what it held
+247 passed, 6 failed
+
+=== AFTER (test fixed, splash-hold as shipped): bash tests/greeter_test.sh
+253 passed, 0 failed

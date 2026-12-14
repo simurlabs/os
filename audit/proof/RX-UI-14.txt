@@ -1,0 +1,30 @@
+Audit RX-UI-14 (Low): when no shell cover ever wrote the handoff mark, every config reload started mako, hyprsunset, the polkit agent and hardware-notice again and hid the cursor for another 10 s.
+
+Root cause (main 8b10c66): system/usr/share/simurvan/hypr/autostart.lua:28 kept "helpers started" in a file-local, and look.lua's handoff state was only the done mark the shell's cover writes. A reload reads every file again (layers.lua clears package.loaded per file) with the same _G, so the local started afresh and, with no done mark (the shell never ran or died before its cover), simurvan.handoff.pending() was true again: a new 10 s timer, the cursor hidden, the helpers armed again.
+Fix: the helpers' mark lives in _G (simurvan_helpers_started), as monitors.lua keeps its wrapper; look.lua records the handoff's end in _G (simurvan_handoff_over) when the cover closes or its 10 s limit runs out, and pending() is false from then on.
+Test: tests/hypr_lua_check.py, new probes "reload" (the limit ran out, then a reload) and "reload-early" (a reload behind the limit, the earlier timers still pending): every helper starts once, the cursor is never hidden again after the limit.
+
+=== BEFORE (hypr/autostart.lua and hypr/look.lua as at the RX-UI-4 commit, new test): python3 tests/hypr_lua_check.py
+note: no simurvan binary; theme file not checked
+note: no simurvan binary; the machine layer has only keyboard.lua
+error: a reload (reload) started the helpers again: [['start', 'systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE; systemctl --user reset-failed simurvan-hypridle.service; systemctl --user restart simurvan-hypridle.service'], ['start', '/usr/share/simurvan/bin/client-env qs -p /usr/share/simurvan/shell'], ['start', '/usr/share/simurvan/bin/shell-watch'], ['before-reload', '/usr/share/simurvan/bin/client-env mako'], ['before-reload', 'hyprsunset'], ['before-reload', 'systemctl --user start hyprpolkitagent'], ['before-reload', '/usr/share/simurvan/bin/hardware-notice'], ['reload', '/usr/share/simurvan/bin/client-env mako'], ['reload', 'hyprsunset'], ['reload', 'systemctl --user start hyprpolkitagent'], ['reload', '/usr/share/simurvan/bin/hardware-notice']], want [['start', 'systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE; systemctl --user reset-failed simurvan-hypridle.service; systemctl --user restart simurvan-hypridle.service'], ['start', '/usr/share/simurvan/bin/client-env qs -p /usr/share/simurvan/shell'], ['start', '/usr/share/simurvan/bin/shell-watch'], ['before-reload', '/usr/share/simurvan/bin/client-env mako'], ['before-reload', 'hyprsunset'], ['before-reload', 'systemctl --user start hyprpolkitagent'], ['before-reload', '/usr/share/simurvan/bin/hardware-notice']]
+ok: layers load system, machine, user in order; later wins; missing silent; broken printed
+ok: no window animations with reduced motion
+ok: no cursor behind the cover; back when it closes or after 10 s; once a session
+ok: hypridle's unit, then the shell; the helpers when the cover closes or after its limit, once; at once otherwise
+rc=1
+
+=== BEFORE, only look.lua as at the RX-UI-4 commit (the cursor half):
+error: the cursor after a reload (reload): ['CURSOR loaded true', 'CURSOR reload true', 'CURSOR after-reload false'], want ['CURSOR loaded true', 'CURSOR reload nil', 'CURSOR after-reload nil']
+rc=1
+
+=== AFTER: python3 tests/hypr_lua_check.py
+note: no simurvan binary; theme file not checked
+note: no simurvan binary; the machine layer has only keyboard.lua
+ok: layers load system, machine, user in order; later wins; missing silent; broken printed
+ok: no window animations with reduced motion
+ok: no cursor behind the cover; back when it closes or after 10 s; once a session
+ok: hypridle's unit, then the shell; the helpers when the cover closes or after its limit, once; at once otherwise
+ok: a reload after or behind the cover's limit starts no helper twice and hides no cursor again
+ok: Alt+Shift only with two layouts or more; an older two-layout keyboard.lua keeps it; no file is us alone
+rc=0

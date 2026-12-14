@@ -317,5 +317,102 @@ check "started in software already and nothing: exit 1" test $? -eq 1
 check "not restarted again" test ! -e "$work/restarted" -a ! -e "$work/pkill"
 check "says it" grep -q 'drew nothing, in software rendering too' "$work/journal"
 
+# ---- shell-watch keeps the shell up for the session (ADR 0161, audit
+# RX-UI-11). Stand-ins that keep state: the shell runs while $WORK/qs-up
+# exists; this Hyprland runs until $WORK/desktop-gone exists. Every sleep
+# is logged and returns at once; a look at the running shell (POLL, 7 s
+# here) is where it stops: $WORK/crashes more times, then the session ends.
+# Within GRACE (3 s here) $WORK/other-start starts the shell from
+# elsewhere. The shell started again is logged in $WORK/starts.
+sbin=$work/sbin
+mkdir -p "$sbin"
+cat >"$sbin/pgrep" <<'S'
+#!/usr/bin/env bash
+[[ -e $WORK/qs-up ]]
+S
+cat >"$sbin/hyprctl" <<'S'
+#!/usr/bin/env bash
+case $* in
+    "-j layers") echo '{"Virtual-1":{"levels":{"2":[{"namespace": "simurvan-rail"},{"namespace": "simurvan-island"}]}}}' ;;
+    "-j version") [[ ! -e $WORK/desktop-gone ]] ;;
+    *) exit 1 ;;
+esac
+S
+cat >"$sbin/sleep" <<'S'
+#!/usr/bin/env bash
+echo "$1" >>"$WORK/sleeps"
+case $1 in
+    7)
+        n=$(cat "$WORK/crashes" 2>/dev/null || echo 0)
+        if ((n > 0)); then
+            echo $((n - 1)) >"$WORK/crashes"
+        else
+            : >"$WORK/desktop-gone"
+        fi
+        rm -f -- "$WORK/qs-up"
+        ;;
+    3)
+        if [[ -e $WORK/other-start ]]; then
+            rm -f -- "$WORK/other-start"
+            : >"$WORK/qs-up"
+        fi
+        ;;
+    *) ;;
+esac
+S
+cat >"$sbin/qs" <<'S'
+#!/usr/bin/env bash
+echo "qs $*" >>"$WORK/starts"
+: >"$WORK/qs-up"
+S
+chmod +x "$sbin"/*
+up() { # up CRASHES: a fresh session, its shell up
+    fresh
+    rm -rf -- "$work"/{sleeps,starts,crashes,qs-up,desktop-gone,other-start,run}
+    mkdir -p "$work/run"
+    echo "$1" >"$work/crashes"
+    : >"$work/qs-up"
+}
+SW() { # SW [VAR=value...]: shell-watch with the stateful stand-ins first
+    env -i PATH="$sbin:$bin:/usr/bin:/bin" WORK="$work" HOME="$work/home" XDG_RUNTIME_DIR="$work/run" \
+        SIMURVAN_CLIENT_ENV="$work/client.env" SIMURVAN_CLIENT_ENV_CMD="$bin/client-env" \
+        SIMURVAN_SHELL_WAIT=1 SIMURVAN_SHELL_DIR=/usr/share/simurvan/shell \
+        SIMURVAN_SHELL_POLL=7 SIMURVAN_SHELL_GRACE=3 "$@" bash "$B/shell-watch" 2>/dev/null
+}
+delays() { grep -vxE '7|3|0\.5' "$work/sleeps" | paste -sd ' '; }
+count() { [[ -e $work/$1 ]] && wc -l <"$work/$1" || echo 0; }
+
+up 1
+SW
+check "RX-UI-11: a shell that stops is started again (exit 0 when the session ends)" test $? -eq 0
+check "... once, through client-env, output to the journal" bash -c '[[ $(cat "$1/starts") == "qs -p /usr/share/simurvan/shell" ]] && grep -qx "systemd-cat -t simurvan-shell -- $2/client-env qs -p /usr/share/simurvan/shell" "$1/restarted"' _ "$work" "$bin"
+check "... after 1 s, and says so" bash -c '[[ $(grep -vxE "7|3|0\.5" "$1/sleeps") == 1 ]] && grep -qxF "simurvan-shell-watch: the desktop shell stopped; starting it again in 1 s" "$1/journal"' _ "$work"
+check "... with the login's handoff marked done (no second cover)" test -e "$work/run/simurvan-handoff-done"
+check "... and no notification" test ! -e "$work/notified"
+
+up 6
+SW
+check "RX-UI-11: a shell that keeps stopping is given up (exit 1)" test $? -eq 1
+check "... after five starts" test "$(count starts)" -eq 5
+check "... 1, 2, 4, 8 and 16 s apart" test "$(delays)" = "1 2 4 8 16"
+check "... and a notification says so and how to get it back" grep -qF 'The desktop shell keeps stopping It stopped 6 times in a few minutes and is not started again. Log out and back in to start it.' "$work/notified"
+check "... and the journal" grep -qxF 'simurvan-shell-watch: the desktop shell stopped again after 5 starts in 600 s; it is not started again' "$work/journal"
+
+up 7
+SW SIMURVAN_SHELL_WINDOW=0
+check "RX-UI-11: stops far apart are always started again" test $? -eq 0
+check "... every time, after 1 s" bash -c '[[ $(cat "$1/starts" | wc -l) -eq 7 && $(grep -vxE "7|3|0\.5" "$1/sleeps" | sort -u) == 1 ]] && [[ ! -e $1/notified ]]' _ "$work"
+
+up 0
+SW
+check "RX-UI-11: the session ends: exit 0" test $? -eq 0
+check "... nothing started" test ! -e "$work/starts"
+check "... and nothing said but that it showed" test "$(wc -l <"$work/journal")" -eq 1
+
+up 1
+: >"$work/other-start"
+SW
+check "RX-UI-11: a shell started again from elsewhere is left alone" bash -c '[[ ! -e $1/starts && ! -e $1/run/simurvan-handoff-done ]]' _ "$work"
+
 echo "$PASS passed, $FAIL failed"
 ((FAIL == 0))

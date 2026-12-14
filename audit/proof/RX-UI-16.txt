@@ -1,0 +1,17 @@
+Audit RX-UI-16 (Low): an error greetd reported (for example "unable to start session: ...") was shown on the login screen word for word.
+
+Root cause (main 8b10c66): shell/greeter/Greeter.qml onError(text) called root.fail(text || "Could not log in"), so greetd's own string became the words under the line. That broke Conversation.js's rule that greetd's own failure text is never shown (stated for authFailure) and could tell one failure from another for a typed name.
+Fix: onError writes greetd's text to the journal (console.warn, tag simurvan-greeter-qs) and the screen says Conversation.greetdError(), "Could not log in", whatever greetd said. PAM's own messages are still shown by design (Conversation.message).
+Test: tests/shell_logic_test.sh (the words; Greeter.qml's onError logs the text and shows only Conversation.greetdError(); nothing in it hands greetd's text to the screen).
+Limit: Greeter.qml needs Quickshell's Greetd, so onError is checked as written, not run.
+
+=== BEFORE (shell/greeter as at the RX-UI-7 commit, new tests): bash tests/shell_logic_test.sh
+FAIL ReferenceError: greetdError is not defined
+FAIL RX-UI-16: greetd's error goes to the journal and the screen says the conversation's words
+FAIL RX-UI-16: ... and nothing in it hands greetd's text to the screen
+shell logic: 173 passed, 3 failed
+rc=1
+
+=== AFTER: bash tests/shell_logic_test.sh
+shell logic: 176 passed, 0 failed
+rc=0

@@ -1,0 +1,20 @@
+Audit RX-UI-7 (Low): while a login was checked, the login screen had no timeout. A PAM module that never answered (SSSD or LDAP offline, systemd-homed waiting for a device, a slow fprintd) left the progress line on the screen for good; only Ctrl+Alt+F2 got out.
+
+Root cause (main 8b10c66): shell/greeter/Greeter.qml login() set phase "auth" and called Greetd.createSession() with nothing that ends the wait: onAuthMessage, onAuthFailure, onError and onReadyToLaunch were the only ways out, all greetd's.
+Fix: Greeter.qml cancel(text): only in "auth", Greetd.cancelSession() then fail(text). A Timer (authWatch) runs while phase is "auth" for Conversation.silenceMs() (90 s), started again by every PAM message (so a fingerprint or security-key prompt that talks is not cut), and gives the login up with "The login service did not answer"; the field comes back as after any failed login. A login greetd already accepted (launching) is never given up. Words and time in Conversation.js.
+Not done here: Esc to give up a login being checked. It is a new login-screen key (ADR 0072 decision 3 lists the keys; Ctrl+U came with ADR 0134), so it needs a new ADR, and this branch has none left.
+Test: tests/shell_logic_test.sh (the time and the words; Greeter.qml's timer, its restart on each PAM message, cancel at greetd only in auth).
+Limit: Greeter.qml needs Quickshell's Greetd, so the timer is checked as written, not run.
+
+=== BEFORE (shell/greeter as at the RX-UI-14 commit, new tests): bash tests/shell_logic_test.sh
+FAIL ReferenceError: silenceMs is not defined
+FAIL RX-UI-7: while greetd checks, a timer runs for Conversation.silenceMs()
+FAIL RX-UI-7: ... and when it runs out the login is given up as silent
+FAIL RX-UI-7: every PAM message starts the wait again
+FAIL RX-UI-7: giving up cancels at greetd, only while it checks
+shell logic: 167 passed, 5 failed
+rc=1
+
+=== AFTER: bash tests/shell_logic_test.sh
+shell logic: 173 passed, 0 failed
+rc=0

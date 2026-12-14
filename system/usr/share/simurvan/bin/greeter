@@ -10,7 +10,9 @@
 # SIMURVAN_GREETER_WAIT seconds (20), Hyprland is stopped and the text login
 # takes the VT. The next start tries once more with the clients drawing in
 # software (/usr/share/simurvan/bin/client-env); when that draws, it is
-# kept for this GPU, in /var/lib/simurvan/greeter, until the GPU changes.
+# kept for this GPU, in /var/lib/simurvan/greeter, until the GPU changes or
+# the next package transaction (90-simurvan-greeter-cache.hook empties it
+# with the caches, ADR 0159), after which the GPU is tried again.
 # Every word of it, Hyprland's and Quickshell's output too, goes to the
 # journal: journalctl -t simurvan-greeter -t simurvan-greeter-hyprland
 # -t simurvan-greeter-qs.

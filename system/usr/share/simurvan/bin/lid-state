@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Tell this Hyprland whether the lid is closed (ADR 0160): logind's
+# LidClosed, given to hypr/lid.lua as `hyprctl eval 'simurvan_lid(true)'`
+# (or false). The desktop and the login screen run it when Hyprland starts
+# (the lid may be closed already), at every config read and whenever a
+# screen comes or goes; the lid's own switch event needs no asking.
+#
+# A logind that does not answer, or says nothing of a lid, leaves the
+# screens as they are. Exit 0 always: there is nothing for anyone to do.
+set -u
+
+state=$(busctl --timeout=5 get-property org.freedesktop.login1 /org/freedesktop/login1 \
+    org.freedesktop.login1.Manager LidClosed 2>/dev/null) || exit 0
+case $state in
+    'b true') closed=true ;;
+    'b false') closed=false ;;
+    *) exit 0 ;;
+esac
+hyprctl eval "simurvan_lid($closed)" >/dev/null 2>&1 || true

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Says so when the idle lock stopped on its own (ADR 0158, audit RX-UI-3).
+# simurvan-hypridle.service runs this after every stop of hypridle
+# (ExecStopPost, with systemd's SERVICE_RESULT). A stop the desktop asked
+# for (the logout) is "success" and says nothing. Any other end (a crash,
+# an exit with an error) leaves the screen unlocked on idle and before a
+# sleep the system starts (the lid), until systemd has started hypridle
+# again: one notification says so, and the next stop replaces it rather
+# than adding another (its id is kept in the runtime directory).
+#
+# Never fails the unit: no notification daemon, no runtime directory, or a
+# notify-send that hangs (5 s) only means nothing is shown.
+set -u
+
+[[ ${SERVICE_RESULT:-success} == success ]] && exit 0
+
+kept=
+[[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR ]] && kept=$XDG_RUNTIME_DIR/simurvan-idle-lock-notice
+args=(-a Simurvan -u critical -p)
+if [[ -n $kept && -f $kept && ! -L $kept ]]; then
+    id=
+    { read -r -n 16 id <"$kept"; } 2>/dev/null || true
+    id=${id//[!0-9]/}
+    [[ -n $id ]] && args+=(-r "$id")
+fi
+id=$(timeout 5 notify-send "${args[@]}" "The idle lock stopped; it is starting again" \
+    "Until it is back, the screen does not lock by itself or before the lid sleeps. Press Super+Ctrl+L to lock now." \
+    2>/dev/null) || exit 0
+# Only ever a regular file of its own: a link in its place goes first.
+if [[ -n $kept && $id =~ ^[0-9]+$ ]]; then
+    [[ -L $kept ]] && rm -f -- "$kept"
+    printf '%s\n' "$id" >"$kept" 2>/dev/null
+fi
+exit 0

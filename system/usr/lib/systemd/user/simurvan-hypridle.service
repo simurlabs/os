@@ -9,12 +9,18 @@
 Description=Simurvan idle and lock (hypridle)
 # Hyprland's socket; the desktop imports it into this manager before the start.
 ConditionEnvironment=WAYLAND_DISPLAY
-# A hypridle that cannot stay up (its Hyprland gone at the logout) stops
-# being started after five tries in 30 s; the next desktop starts it anew.
-StartLimitIntervalSec=30
-StartLimitBurst=5
+# Never given up for good (ADR 0158, audit RX-UI-3): five failures in 30 s
+# used to leave it failed for the rest of the session, and the lid then
+# slept the machine unlocked. It is started again after 1 s, then after
+# longer waits up to 10 s while it keeps failing. The desktop stops it at
+# the logout (hypr/autostart.lua), and a stop ends the restarts.
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/bin/hypridle -c /usr/share/simurvan/hypr/hypridle.conf
 Restart=on-failure
 RestartSec=1
+RestartSteps=3
+RestartMaxDelaySec=10
+# A stop the desktop did not ask for is said in a notification.
+ExecStopPost=-/usr/share/simurvan/bin/idle-lock-stopped

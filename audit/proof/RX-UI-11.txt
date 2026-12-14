@@ -1,0 +1,24 @@
+Audit RX-UI-11 (Low): the desktop shell was started once per session; a shell that crashed later stayed gone (no rail, island, panels or wallpaper) until the next login, and nothing said so.
+
+Root cause (main 8b10c66, and as at the RX-UI-6 commit): system/usr/share/simurvan/hypr/autostart.lua starts `qs -p /usr/share/simurvan/shell` once at hyprland.start, and system/usr/share/simurvan/bin/shell-watch, its only watcher, exited 0 as soon as the rail and island were on the screen (ADR 0036 decision 5: "It restarts once only", meant for the software restart). No unit, loop or key started the shell again.
+Fix (ADR 0161, amends ADR 0036 decision 5): once the shell is on the screen (with the GPU, or after the software restart), shell-watch stays: it looks every SIMURVAN_SHELL_POLL (5) s with `pgrep -u $UID -x -f "qs -p DIR"`; a shell gone for SIMURVAN_SHELL_GRACE (2) s while this Hyprland answers `hyprctl -j version` is started again (start_shell: setsid, client-env, journal tag simurvan-shell, as the software restart) after 1, 2, 4, 8, 16 s, each start writing $XDG_RUNTIME_DIR/simurvan-handoff-done so no second cover is drawn. A stop when SIMURVAN_SHELL_RESTARTS (5) starts were made in the last SIMURVAN_SHELL_WINDOW (600) s is given up: a critical notification "The desktop shell keeps stopping" (log out and back in to start it), a journal line, exit 1. A shell started from elsewhere within the grace is left alone; a gone Hyprland ends shell-watch. A user unit (simurvan-shell.service) was considered and not taken (the session environment, client-env and the cover's timing would all move; same outcome).
+Docs: docs/ISO.md (the desktop shell), the autostart.lua header.
+Test: tests/client_env_test.sh, new RX-UI-11 cases with stateful stand-ins (pgrep, hyprctl, sleep, qs); the existing shell-watch cases unchanged (they now pass through the supervision, which ends at once because their hyprctl answers no `-j version`).
+Limit: no real Quickshell crash in a session here (needs a machine or the ISO E2E).
+
+=== BEFORE (the RX-UI-6 commit's tree, new tests): bash tests/client_env_test.sh
+FAIL ... once, through client-env, output to the journal
+FAIL ... after 1 s, and says so
+FAIL ... with the login's handoff marked done (no second cover)
+FAIL RX-UI-11: a shell that keeps stopping is given up (exit 1)
+FAIL ... after five starts
+FAIL ... 1, 2, 4, 8 and 16 s apart
+FAIL ... and a notification says so and how to get it back
+FAIL ... and the journal
+FAIL ... every time, after 1 s
+78 passed, 9 failed
+rc=1
+
+=== AFTER: bash tests/client_env_test.sh
+87 passed, 0 failed
+rc=0

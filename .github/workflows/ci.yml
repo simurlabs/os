@@ -318,6 +318,9 @@ jobs:
       # The Hyprland config against the 0.57.2 Lua API stubs, with every
       # theme rendered by the binary just built.
       - run: python3 tests/hypr_lua_check.py target/debug/simurvan
+      # ADR 0160 (audit RX-UI-6): the lid closed with another screen on
+      # turns the laptop's panel off, on the desktop and the login screen.
+      - run: bash tests/lid_test.sh
       # The login screen (ADR 0014) in headless sway: loads without QML
       # errors and draws; the picture is kept as an artifact.
       - name: Login screen in a headless compositor

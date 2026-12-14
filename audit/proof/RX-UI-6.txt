@@ -1,0 +1,66 @@
+Audit RX-UI-6 (Medium): with the lid closed and an external screen on, the laptop's own panel stayed on under the lid (logind leaves a docked lid alone, HandleLidSwitchDocked=ignore), and the login screen often drew the Simurgh, the field and the keyboard's focus on that hidden panel.
+
+Root cause (main 8b10c66, and as at the RX-UI-10 commit): nothing handled the lid: no switch bind in system/usr/share/simurvan/hypr/*.lua or greeter/hyprland.lua, no logind drop-in. Greeter.qml's primaryScreen (and HandoffCover.qml's copy) took the screen with the smallest x, then y; with position = "auto" the first screen Hyprland adds sits at 0,0, usually eDP.
+Fix (ADR 0160; supersedes ADR 0072 decision 6 only for a laptop with another screen):
+- system/usr/share/simurvan/hypr/lid.lua, used by the desktop (hypr/simurvan.lua, after the layers: a section's require finds only its own file) and the login screen (greeter/hyprland.lua): with the lid closed and a non-panel screen on, every panel (eDP/LVDS/DSI, as machine.rs is_internal) is disabled with hl.monitor({ output, disabled = true }); never when no other screen is on. A panel it turned off comes back when the lid opens or the other screens go, by `hyprctl reload` (the layers' rules and the person's own line come back; `simurvan monitors apply` runs on config.reloaded as before and reads only enabled screens, so it neither turns a panel on nor moves it). Only what it turned off since the last config read is brought back (a read gives every rule back), so a panel the config keeps off is never touched and there is no loop.
+- The lid: `switch:on/off:Lid Switch` binds (locked = true), and logind's LidClosed asked by system/usr/share/simurvan/bin/lid-state (busctl --timeout=5) at hyprland.start (the lid closed before Hyprland starts), config.reloaded, monitor.added and monitor.removed, answered with `hyprctl eval 'simurvan_lid(true|false)'`.
+- shell/greeter/Screens.js primary(): a non-panel screen first, then the top left; Greeter.qml and HandoffCover.qml both use it, so the desktop's cover carries the picture on on the same screen. (Not in Handoff.js: that file is part of the cover art's hash, coverArt.)
+- simurvan.monitors.lid = true (system monitors.lua); false in ~/.config/simurvan/monitors.lua keeps the panel on. docs/CONFIG.md, docs/ARCHITECTURE.md, the skel monitors.lua say so.
+Changed expected value: tests/greeter_test.sh "that screen is the one at the top left, not the first listed" (grepped the old loop in Greeter.qml) is now "that screen is Screens.js's choice, on the login screen and the cover alike"; the behaviour is run in tests/shell_logic_test.sh.
+Harness change: tests/hypr_lua_check.py counts a chord bound twice per compositor (the desktop's files, the login screen's file): both now bind the lid's switch; within the desktop (theme files included) a chord bound twice still fails.
+Tests: tests/lid_test.sh (new; in CI's Arch job after hypr_lua_check.py), tests/shell_logic_test.sh (Screens.js), tests/greeter_test.sh, tests/hypr_lua_check.py.
+Limit: Hyprland 0.57.2 itself is not run here (stand-in hl); no real lid; QEMU in the ISO E2E has no lid switch.
+
+=== BEFORE (the RX-UI-10 commit's tree, new tests; got/want detail lines left out): bash tests/lid_test.sh
+FAIL the lid closed with another screen on turns the laptop's panel off
+FAIL ... every laptop panel, never another screen
+FAIL the lid closed with no other screen leaves the panel on (no screen at all is worse)
+FAIL ... nor does another screen that is off count
+FAIL the lid opened gives the panel back by reading the config again
+FAIL ... once: opened again, nothing of ours is off
+FAIL the lid opened with nothing of ours off reads nothing again
+FAIL a panel the config itself keeps off is never brought back
+FAIL the other screen unplugged under a closed lid: the panel comes back
+FAIL the lid already closed when Hyprland starts: logind's word turns the panel off
+FAIL a config read with the lid still closed turns it off again (the read gave its rule back)
+FAIL ... and after a read the lid opened reads nothing again: the read gave the panel back
+FAIL a screen plugged in under a closed lid: logind is asked and the panel goes off
+FAIL a screen that goes asks logind too
+FAIL no laptop panel (a desktop): the lid's word changes nothing
+FAIL simurvan.monitors.lid = false: the panel stays on
+FAIL lid.lua and Screens.js name the laptop panels simurvan names
+FAIL lid-state asks logind's LidClosed
+FAIL ... closed: lid.lua hears true
+FAIL ... open: lid.lua hears false
+FAIL ... no answer from logind: nothing changes
+FAIL ... an answer that is no lid's: nothing changes
+FAIL ... and it says nothing
+FAIL the desktop watches the lid, outside a section, as simurvan.monitors.lid says
+FAIL ... on by default
+FAIL the login screen watches the lid
+lid: 0 passed, 26 failed
+rc=1
+
+=== BEFORE: bash tests/shell_logic_test.sh (ADR 0160 lines)
+shell logic: 176 passed, 1 failed
+rc=1
+
+=== BEFORE: bash tests/greeter_test.sh
+FAIL that screen is Screens.js's choice, on the login screen and the cover alike
+256 passed, 1 failed
+rc=1
+
+=== AFTER: bash tests/lid_test.sh
+lid: 26 passed, 0 failed
+rc=0
+
+=== AFTER: bash tests/shell_logic_test.sh
+shell logic: 185 passed, 0 failed
+rc=0
+
+=== AFTER: bash tests/greeter_test.sh
+257 passed, 0 failed
+rc=0
+
+=== AFTER: python3 tests/hypr_lua_check.py
+rc=0

@@ -20,6 +20,10 @@
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 
 simurvan.monitors.auto = true
+-- With the lid closed and another screen on, the laptop's own panel is
+-- off (hypr/lid.lua, ADR 0160). Set it to false in your monitors.lua to
+-- keep the panel on.
+simurvan.monitors.lid = true
 
 -- The outputs of the user's own rules, as `--skip` gives them to
 -- `monitors apply`. Every hl.monitor is seen here, and the loader says

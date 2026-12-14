@@ -1,0 +1,33 @@
+Audit RX-UI-4 (Medium): one login-screen start that drew nothing within 20 s (a slow first start after the caches were emptied, a QML regression in an update) kept software rendering for the login screen and the desktop until the GPU changed.
+
+Root cause (main 8b10c66): system/usr/share/simurvan/bin/greeter:192-198, 320-337 writes `drew-nothing`, then `software` after the retry (drawn or not), and forgets `software` only when the GPU line changes (:176-179). bin/session:73-74 forces software on the desktop from it. 90-simurvan-greeter-cache.hook emptied only /var/lib/simurvan/greeter/cache. The only way back was by hand (`simurvan doctor`: sudo rm …/software).
+Fix (ADR 0159): the hook's Exec also removes /var/lib/simurvan/greeter/software and /var/lib/simurvan/greeter/drew-nothing after every package transaction, so the start after an update proves the GPU again; fallback unchanged (text login once, then software retry, kept). Doctor's hint and docs/ISO.md say so.
+Not done (judgment call, in ADR 0159): a longer wait on a cold start. tests/e2e/gpu-guest.sh stage 1 (watchdog) is a cold first start and requires the "drew nothing" journal line within 30 s of greetd's start; a longer cold wait would break that E2E contract, which cannot be run here. Trade-off: a GPU that really draws nothing (non-vmwgfx) shows the text login once per package transaction.
+Changed expected values: tests/greeter_trust_test.sh "it empties the greeter's caches" now expects Exec `/usr/bin/rm -rf --one-file-system /var/lib/simurvan/greeter/cache /var/lib/simurvan/greeter/software /var/lib/simurvan/greeter/drew-nothing` (was the cache alone; renamed "... and its software verdict (ADR 0159)"); "... the rest of the greeter's directory is untouched" now checks cache-gpu (was software, which the hook now removes by design).
+Tests: tests/greeter_trust_test.sh (the hook's command on a copy: verdict gone, cache-gpu kept), tests/greeter_test.sh (kept software, the hook's own command on the test's directory, then a start with the GPU; a retry still due is dropped too).
+
+=== BEFORE (hook at 8b10c66, new tests): bash tests/greeter_trust_test.sh
+FAIL it empties the greeter's caches and its software verdict (ADR 0159)
+FAIL ... the software verdict and a retry still due are gone (ADR 0159)
+17 passed, 2 failed
+rc=1
+
+=== BEFORE (hook at 8b10c66, new tests): bash tests/greeter_test.sh ("no retry left" fails only as a knock-on of the state the failed new checks leave)
+FAIL after a package transaction the login screen draws with the GPU again
+FAIL ... and, drawn, nothing is remembered
+FAIL a retry still due is dropped too: the GPU first, not software
+FAIL no retry left
+253 passed, 4 failed
+rc=1
+
+=== AFTER: bash tests/greeter_trust_test.sh
+19 passed, 0 failed
+
+=== AFTER: bash tests/greeter_test.sh
+257 passed, 0 failed
+
+=== cargo (doctor hint text): cargo fmt -- --check ok; cargo clippy -p simurvan-doctor --all-targets --locked -- -D warnings ok; RUSTFLAGS="-D warnings" cargo test -p simurvan-doctor --locked:
+test result: ok. 121 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.86s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s

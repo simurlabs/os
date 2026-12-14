@@ -1,0 +1,26 @@
+Audit RX-UI-3 (Medium): after five hypridle failures in 30 s the idle lock stayed off for the rest of the session, said nowhere, and the lid then slept the machine unlocked.
+
+Root cause (main 8b10c66): system/usr/lib/systemd/user/simurvan-hypridle.service:14-15 `StartLimitIntervalSec=30`, `StartLimitBurst=5`: after the burst the unit is failed and only hypr/autostart.lua's `reset-failed` at the next desktop's hyprland.start clears it. With no hypridle, nothing holds a lid sleep (no logind inhibitor) and no idle lock runs. No notification, no watcher.
+Fix (ADR 0158): `StartLimitIntervalSec=0` (no burst); `RestartSec=1`, `RestartSteps=3`, `RestartMaxDelaySec=10` (systemd >= 254) so restarts back off to at most 10 s; `ExecStopPost=-/usr/share/simurvan/bin/idle-lock-stopped`: says nothing for SERVICE_RESULT=success (the desktop's stop at logout), otherwise one critical notification "The idle lock stopped; it is starting again" replaced on the next failure (notify-send -p / -r, id in $XDG_RUNTIME_DIR, never through a link), never fails the unit.
+Not done: refusing a lid sleep while hypridle is down (needs a logind inhibitor outside hypridle); the gap is at most the 10 s between tries.
+Tests: tests/lock_test.sh (unit: no start limit, no burst, backoff, ExecStopPost; the notice run as systemd runs it: success silent, crash notifies, a second replaces, a link not read nor written through, no daemon still exit 0).
+Limit: no systemd in the sandbox, so the restart policy is checked as text, not run.
+
+=== BEFORE (system/ at the RX-UI-1 commit, new tests): bash tests/lock_test.sh
+FAIL hypridle is never given up for good (no start limit)
+FAIL ... and no burst that would still give up
+FAIL ... started again after 1 s, then after longer waits up to 10 s
+FAIL ... and a stop it did not ask for runs the notice (its failure never fails the unit)
+FAIL ... exits 0
+FAIL a crash says the idle lock stopped
+FAIL ... exits 0
+FAIL the next one replaces it, never a second notification
+FAIL a link in the id's place is not read
+FAIL ... nor written through
+FAIL no notification daemon: still exits 0
+44 passed, 11 failed
+rc=1
+
+=== AFTER: bash tests/lock_test.sh
+55 passed, 0 failed
+rc=0

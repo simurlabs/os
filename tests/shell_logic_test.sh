@@ -92,6 +92,56 @@ check "SH-M1: Greeter.qml answers prompts only through it" bash -c '! grep -q "G
 check "SH-M1: a failed login shows the conversation's words, never a fixed Wrong password" bash -c '! grep -qF "root.fail(\"Wrong password\")" "$1" && grep -qF "root.fail(Conversation.failure(root.conversation))" "$1"' _ "$GREETER"
 check "SH-M1: a cancelled login is cancelled at greetd" grep -qF 'Greetd.cancelSession();' "$GREETER"
 
+# ---- RX-UI-7: a login greetd never answers is given up
+tally < <(js "$C" '
+ok("RX-UI-7: greetd silent for 90 s gives the login up", silenceMs() === 90000);
+ok("RX-UI-7: ... and says so", silent() === "The login service did not answer");
+')
+# qml_block FILE NEEDLE: the brace-balanced block (a QML object or a
+# function) that opens on, or nearest above, the first line holding NEEDLE;
+# one trimmed line per line.
+qml_block() {
+    node -e '
+const src = require("fs").readFileSync(process.argv[1], "utf8").split("\n");
+let i = src.findIndex(l => l.includes(process.argv[2]));
+while (i >= 0 && !src[i].trimEnd().endsWith("{")) i--;
+if (i < 0) process.exit(1);
+let depth = 0;
+const out = [];
+for (const l of src.slice(i)) {
+    out.push(l.trim());
+    for (const ch of l) depth += ch === "{" ? 1 : ch === "}" ? -1 : 0;
+    if (depth === 0) break;
+}
+console.log(out.join("\n"));' "$1" "$2"
+}
+has_lines() { # has_lines TEXT LINE...: every LINE is a line of TEXT
+    local text=$1 line
+    shift
+    for line in "$@"; do grep -qxF -- "$line" <<<"$text" || return 1; done
+}
+watch_block=$(qml_block "$GREETER" "id: authWatch" 2>/dev/null || true)
+check "RX-UI-7: while greetd checks, a timer runs for Conversation.silenceMs()" \
+    has_lines "$watch_block" "id: authWatch" "interval: Conversation.silenceMs()" 'running: root.phase === "auth"'
+check "RX-UI-7: ... and when it runs out the login is given up as silent" \
+    has_lines "$watch_block" "onTriggered: root.cancel(Conversation.silent())"
+auth_block=$(qml_block "$GREETER" "function onAuthMessage(" 2>/dev/null || true)
+check "RX-UI-7: every PAM message starts the wait again" \
+    bash -c 'grep -A3 -F "if (root.phase !== \"auth\" || !root.conversation)" <<<"$1" | grep -qxF "authWatch.restart();"' _ "$auth_block"
+cancel_block=$(qml_block "$GREETER" "function cancel(text)" 2>/dev/null || true)
+check "RX-UI-7: giving up cancels at greetd, only while it checks" \
+    has_lines "$cancel_block" 'if (phase !== "auth")' "return;" "Greetd.cancelSession();" "fail(text);"
+
+# ---- RX-UI-16: greetd's own error text never reaches the screen
+tally < <(js "$C" '
+ok("RX-UI-16: any greetd error says Could not log in", greetdError() === "Could not log in");
+')
+error_block=$(qml_block "$GREETER" "function onError(text)" 2>/dev/null || true)
+check "RX-UI-16: greetd's error goes to the journal and the screen says the conversation's words" \
+    has_lines "$error_block" 'console.warn("greetd error: " + text);' "root.fail(Conversation.greetdError());"
+check "RX-UI-16: ... and nothing in it hands greetd's text to the screen" \
+    bash -c '[[ -n $1 ]] && ! grep -qE "fail\(.*text|message *=.*text" <<<"$1"' _ "$error_block"
+
 # ---- SH-L5: a network name is never read as an option
 # simurvan's argument parser (clap) takes "-Guest" for an unknown option
 # (exit 2) and "--help" for its help (exit 0, so the panel showed success
@@ -259,6 +309,23 @@ ok("0079: the strip is the track, one row, centred under the bird",
    (r => r.width === trackWidth({ lineRest: 120.7 }) && r.height === 1 && r.x === Math.round(1280 / 2 - 120 / 2) && r.y === 610)(stripRect(1280, { lineRest: 120.7, lineY: 610 })));
 ok("0079: a picture pixels: the screen size times its ratio", (p => p.width === 2560 && p.height === 1600)(coverPixels(1280, 800, 2)) && (p => p.width === 1280 && p.height === 800)(coverPixels(1280, 800, 1)));
 ok("0079: their place", coverDir === "/run/simurvan/cover");
+')
+# ---- ADR 0160: the login screen and the cover on another screen than the
+# laptop's own panel when one is on (a docked laptop, its lid closed)
+tally < <(js "$ROOT/shell/greeter/Screens.js" '
+const scr = (name, x, y) => ({ name: name, x: x, y: y });
+ok("0160: a laptop panel by its connector", internal("eDP-1") && internal("LVDS-1") && internal("DSI-1"));
+ok("0160: ... and nothing else", !internal("DP-1") && !internal("HDMI-A-1") && !internal("Virtual-1") && !internal("") && !internal(undefined));
+ok("0160: no screen, none", primary([]) === null);
+ok("0160: one screen is the one", primary([scr("eDP-1", 0, 0)]).name === "eDP-1");
+ok("0160: a docked laptop: the other screen, though the panel is at 0,0",
+   primary([scr("eDP-1", 0, 0), scr("DP-1", 1920, 0)]).name === "DP-1");
+ok("0160: ... in either order", primary([scr("HDMI-A-1", 1536, 0), scr("eDP-1", 0, 0)]).name === "HDMI-A-1");
+ok("0160: two other screens: the top left of them",
+   primary([scr("eDP-1", 0, 0), scr("DP-2", 3840, 0), scr("DP-1", 1920, 0)]).name === "DP-1");
+ok("0160: no laptop panel: the top left, not the first listed",
+   primary([scr("DP-2", 1920, 0), scr("DP-1", 0, 0)]).name === "DP-1" && primary([scr("DP-1", 0, 900), scr("DP-2", 0, 0)]).name === "DP-2");
+ok("0160: only laptop panels: the top left", primary([scr("eDP-2", 1920, 0), scr("eDP-1", 0, 0)]).name === "eDP-1");
 ')
 # ADR 0079: the art's version in a picture's name is the hash of everything
 # the picture is drawn from: change any of it and the name changes, so a

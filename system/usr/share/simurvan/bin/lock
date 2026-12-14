@@ -9,8 +9,15 @@
 # locks on idle and before a sleep the system starts itself (the lid).
 #
 #   lock            lock; nothing more when the lock screen is already up
-#   lock --suspend  lock, and suspend only once the lock screen is up; when
-#                   it cannot be, do not suspend and say so
+#   lock --suspend  lock, and suspend only once Hyprland holds the session
+#                   locked; when it cannot, do not suspend and say so
+#
+# A hyprlock process is not yet a lock (audit RX-UI-10): it may not have
+# connected, or Hyprland may have refused it. Sleep waits until Hyprland
+# itself reports the session locked (a screen's solitaryBlockedBy in
+# `hyprctl -j monitors` names LOCK, Hyprland 0.57), then gives hyprlock
+# SETTLE for its first frame. With hypridle up, its inhibit_sleep holds the
+# suspend until the lock is up as well; this does not rely on it.
 #
 # Exit: 0 locked (and suspended), 1 not locked (nothing suspended).
 set -u
@@ -35,12 +42,23 @@ esac
 # processes, so another person's hyprlock (a second session on this
 # machine) counted as this desktop locked, and nothing was started.
 running() { pgrep -u "$UID" -x hyprlock >/dev/null; }
+sleep_cancelled() {
+    notify-send -a Simurvan -u critical "Sleep cancelled: the screen could not be locked" \
+        "The computer stays awake. Press Super+Ctrl+L to try the lock again." >/dev/null 2>&1
+}
+# This Hyprland holds the session locked (ext-session-lock).
+held() {
+    local monitors
+    monitors=$(hyprctl -j monitors 2>/dev/null) || return 1
+    grep -qE '"solitaryBlockedBy": *\[[^]]*"LOCK"' <<<"$monitors"
+}
 
 if ! running; then
     if command -v -- "$HYPRLOCK" >/dev/null; then
         # Its own session: the lock outlives whatever ran this (the shell
         # may restart; a lock client that dies leaves the screen locked by
-        # Hyprland, never open).
+        # Hyprland, never open, and MOD+CTRL+L on it runs this again to
+        # start a new one, which Hyprland lets take over: ADR 0157).
         setsid -f -- "$HYPRLOCK" >/dev/null 2>&1 </dev/null
     else
         # No hyprlock (a broken install): hypridle's lock_cmd is the only
@@ -61,8 +79,7 @@ done
 if ! $up; then
     printf 'lock: the lock screen (%s) did not start\n' "$HYPRLOCK" >&2
     if $suspend; then
-        notify-send -a Simurvan -u critical "Sleep cancelled: the screen could not be locked" \
-            "The computer stays awake. Press Super+Ctrl+L to try the lock again." >/dev/null 2>&1
+        sleep_cancelled
     else
         notify-send -a Simurvan -u critical "The screen could not be locked" \
             "The lock screen (hyprlock) did not start. Press Super+Ctrl+L to try again." >/dev/null 2>&1
@@ -70,11 +87,24 @@ if ! $up; then
     exit 1
 fi
 $suspend || exit 0
+locked=false
+for ((i = 0; i < WAIT_TENTHS; i++)); do
+    if running && held; then
+        locked=true
+        break
+    fi
+    sleep 0.1
+done
+if ! $locked; then
+    printf 'lock: the lock screen runs, but Hyprland does not hold the session locked\n' >&2
+    sleep_cancelled
+    exit 1
+fi
 # hyprlock covers the screens on its first frame; give it that before the
 # system sleeps, so the lock is what the screen shows on waking.
 sleep "$SETTLE"
-running || {
+if ! { running && held; }; then
     printf 'lock: the lock screen ended before the suspend\n' >&2
     exit 1
-}
+fi
 exec systemctl suspend
