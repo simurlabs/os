@@ -1,0 +1,31 @@
+Audit RX-UI-1 (High): a hypridle crash or restart while the screen was locked killed the lock screen, and Hyprland refused a new one: the person was locked out until a TTY.
+
+Root cause (main 8b10c66):
+- system/usr/share/simurvan/hypr/hypridle.conf:8 `lock_cmd = … || hyprlock`: hypridle spawns lock_cmd as its child (/bin/sh -c, hypridle src/core/Hypridle.cpp spawn()), so the idle lock's and the lid lock's (before_sleep_cmd = loginctl lock-session) hyprlock lived in simurvan-hypridle.service's cgroup. The unit has Restart=on-failure and the default KillMode=control-group (systemd.kill(5)): a crash or restart SIGTERMs hyprlock.
+- system/usr/share/simurvan/hypr/look.lua did not set misc.allow_session_lock_restore (default false, wiki.hypr.land config options; Hyprland PR #7511): with the session still locked, every new hyprlock (the restarted hypridle's, bin/lock's) was refused.
+- keys.lua had no `locked = true` bind that could start a lock screen; only media keys work on a locked session.
+- bin/lock is not affected: it starts hyprlock with setsid -f from the desktop's session cgroup, never from hypridle's unit (verified; only a comment changed).
+Fix (ADR 0157): lock_cmd starts hyprlock with `systemd-run --user --scope --collect --quiet -- hyprlock` (a scope of its own; still names hyprlock, so inhibit_sleep auto keeps holding a sleep until locked); look.lua `misc.allow_session_lock_restore = true`; MOD+CTRL+L bound with `{ locked = true }` (bin/lock starts hyprlock only when this person's own is not running). No lock passes hyprlock a --grace (its default is 0), held by a test. KillMode=process rejected: it leaves the lock in hypridle's cgroup as the unit's left-over process, and systemd.kill(5) advises against it.
+Changed expected value: tests/lock_test.sh "MOD+CTRL+L runs the lock program" now expects the whole line `hl.bind(key("CTRL + L"), run("/usr/share/simurvan/bin/lock"), { locked = true })` (was the substring without the options; renamed "... on the lock screen too (a dead lock screen is started again)").
+Tests: tests/lock_test.sh (new checks: the idle lock's hyprlock runs in a scope of its own; ... and comes up; no lock passes hyprlock a grace period; Hyprland lets a new lock screen take over a session whose lock screen died; the locked Lock key), tests/hypr_lua_check.py (the option and the bind option exist in Hyprland 0.57.2's API).
+Limit: no systemd in the sandbox or CI session, so a real hypridle crash while locked is not exercised; it needs a machine or the ISO E2E.
+Mutations checked: `--grace 5` added to lock_cmd, and `-g 3` added to bin/lock's hyprlock, each fail "no lock passes hyprlock a grace period".
+
+=== BEFORE (system/ at 8b10c66, new tests): bash tests/lock_test.sh
+FAIL the idle lock's hyprlock runs in a scope of its own, not in hypridle's unit
+FAIL Hyprland lets a new lock screen take over a session whose lock screen died
+FAIL MOD+CTRL+L runs the lock program, on the lock screen too (a dead lock screen is started again)
+40 passed, 3 failed
+rc=1
+
+=== AFTER: bash tests/lock_test.sh
+43 passed, 0 failed
+rc=0
+
+=== AFTER: python3 tests/hypr_lua_check.py (lua 5.4), exit 0, unique lines
+ok: 2 file(s), 66 binds
+ok: Alt+Shift only with two layouts or more; an older two-layout keyboard.lua keeps it; no file is us alone
+ok: hypridle's unit, then the shell; the helpers when the cover closes or after its limit, once; at once otherwise
+ok: layers load system, machine, user in order; later wins; missing silent; broken printed
+ok: no cursor behind the cover; back when it closes or after 10 s; once a session
+ok: no window animations with reduced motion

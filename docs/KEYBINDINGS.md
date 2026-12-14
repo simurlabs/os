@@ -71,7 +71,7 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 
 | Chord | Action id | Does |
 |---|---|---|
-| `MOD+CTRL+L` | `session.lock` | lock (hyprlock at once, `bin/lock`; ADR 0132) |
+| `MOD+CTRL+L` | `session.lock` | lock (hyprlock at once, `bin/lock`; ADR 0132); also on the lock screen, where it starts a new lock screen when the old one died (ADR 0157) |
 | `MOD+CTRL+Escape` | `session.power` | power menu |
 | `MOD+CTRL+D` | `display.settings` | displays |
 

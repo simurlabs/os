@@ -9,6 +9,10 @@
 # the Lock key and the Power panel's Lock and Sleep run it, and hypridle is
 # a user service started again when it dies, from the desktop's start;
 # hypridle's own lock_cmd counts only this person's hyprlock.
+# ADR 0157 (audit RX-UI-1): the idle lock's hyprlock runs in a scope of its
+# own, never in hypridle's unit (whose restart stopped it); Hyprland lets a
+# new lock screen take over a session whose lock screen died, and the Lock
+# key works on the lock screen to start one; no lock passes a grace period.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -16,6 +20,7 @@ LOCK=$ROOT/system/usr/share/simurvan/bin/lock
 UNIT=$ROOT/system/usr/lib/systemd/user/simurvan-hypridle.service
 AUTOSTART=$ROOT/system/usr/share/simurvan/hypr/autostart.lua
 KEYS=$ROOT/system/usr/share/simurvan/hypr/keys.lua
+LOOK=$ROOT/system/usr/share/simurvan/hypr/look.lua
 POWER=$ROOT/shell/panels/pages/PowerPage.qml
 PASS=0 FAIL=0
 check() { # check <name> <cmd...>
@@ -59,6 +64,15 @@ while (($#)); do
 done
 [[ $exact == true && $name == hyprlock && -n $uid && -e $WORK/hyprlock-up ]] &&
     [[ $(cat -- "$WORK/hyprlock-up") == "$uid" ]]
+S
+# systemd-run: logs, then runs what follows -- (a scope runs it in the
+# foreground, as the real one does).
+cat >"$bin/systemd-run" <<'S'
+#!/usr/bin/env bash
+echo "systemd-run $*" >>"$WORK/calls"
+while (($#)) && [[ $1 != -- ]]; do shift; done
+shift
+exec "$@"
 S
 cat >"$bin/setsid" <<'S'
 #!/usr/bin/env bash
@@ -167,9 +181,26 @@ check "... and another account's lock screen does not skip it" has "hyprlock "
 # loginctl lock-session).
 check "... lock_cmd still names hyprlock" grep -qF hyprlock <<<"$lock_cmd"
 check "... before_sleep_cmd still locks through logind" grep -qx '[[:space:]]*before_sleep_cmd = loginctl lock-session' "$IDLE_CONF"
+# ADR 0157: hypridle runs lock_cmd as its own child, in its unit's cgroup,
+# and systemd stops that whole cgroup when the unit stops or restarts (a
+# crash with Restart=on-failure): the lock screen died with it and the
+# session stayed locked with nothing on it. The lock gets a scope of its own.
+run_idle_lock
+check "the idle lock's hyprlock runs in a scope of its own, not in hypridle's unit" \
+    has "systemd-run --user --scope --collect --quiet -- hyprlock"
+check "... and comes up" has "hyprlock "
+# A grace period lets any key unlock a lock screen that just started; with
+# restore on, that would be a lock screen started over a locked session.
+check "no lock passes hyprlock a grace period" \
+    bash -c '! grep -qE -- "(--grace|-g)([[:space:]=]|$)" <<<"$1" && ! grep -qE -- "--grace|HYPRLOCK.*-g" "$2"' _ "$lock_cmd" "$LOCK"
+# Hyprland refuses a new lock screen over a locked session whose lock screen
+# died unless misc.allow_session_lock_restore is on (it is off by default).
+check "Hyprland lets a new lock screen take over a session whose lock screen died" \
+    grep -qx '[[:space:]]*allow_session_lock_restore = true,' "$LOOK"
 
 # The wiring.
-check "MOD+CTRL+L runs the lock program" grep -qF 'hl.bind(key("CTRL + L"), run("/usr/share/simurvan/bin/lock"))' "$KEYS"
+check "MOD+CTRL+L runs the lock program, on the lock screen too (a dead lock screen is started again)" \
+    grep -qxF 'hl.bind(key("CTRL + L"), run("/usr/share/simurvan/bin/lock"), { locked = true })' "$KEYS"
 check "no key locks only through logind" test "$(grep -c 'lock-session' "$KEYS")" -eq 0
 check "the panel's Lock runs the lock program" grep -qF 'root.act("lock", ["/usr/share/simurvan/bin/lock"])' "$POWER"
 check "the panel's Sleep locks, then suspends" grep -qF 'root.act("suspend", ["/usr/share/simurvan/bin/lock", "--suspend"])' "$POWER"
