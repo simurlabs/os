@@ -1,0 +1,20 @@
+Audit RX-CL-3: a project's terminals, open_editor and browser_profile were accepted with no warning
+although nothing reads them. `simurvan project list` gives the Project Rail a project's name, path
+and icon only (crates/simurvan-cli/src/shell_cmds.rs), and shell/services/Projects.qml opens one
+terminal in the project's folder the first time. A user who set `terminals = ["cargo watch -x test"]`
+got a clean `simurvan config check` and nothing happened.
+
+Root cause: SystemConfig's not-applied check (audit RC-5) covered phase-2 keys only; [[project]] was
+listed as applied as a whole.
+Fix: a project's terminals (non-empty), open_editor (true) and browser_profile (set) each warn
+"not applied yet: ... (docs/ROADMAP.md, phase 4); the Project Rail reads a project's `name`, `path`
+and `icon` only, and opens one terminal in its folder". docs/CONFIG.md marks the three keys
+not applied yet.
+Test: simurvan-config validate::tests::a_projects_unread_keys_warn_that_they_are_not_applied
+
+BEFORE (old validate.rs, new test):
+  panicked at crates/simurvan-config/src/validate.rs:590:9: assertion `left == right` failed
+    left: []
+    right: ["project[1].terminals", "project[1].open_editor", "project[1].browser_profile"]
+AFTER: ok; simurvan-config and simurvan-cli tests pass with RUSTFLAGS="-D warnings"; clippy -D warnings
+clean.

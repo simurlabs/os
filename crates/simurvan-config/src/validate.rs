@@ -246,8 +246,9 @@ fn validate_update(u: &Update, out: &mut Vec<Diagnostic>) {
 /// Keys `system.toml` validates that nothing applies yet (ROADMAP phase 2,
 /// audit RC-5), each with where that setting lives today. Only
 /// `appearance.theme`, `appearance.reduced_motion`,
-/// `update.snapshot_before_update`, `update.keep_snapshots` and
-/// `[[project]]` are read outside this crate.
+/// `update.snapshot_before_update`, `update.keep_snapshots` and a
+/// project's `name`, `path` and `icon` ([`PROJECT_READ`]) are read outside
+/// this crate.
 const NOT_APPLIED: [(&str, &str); 11] = [
     (
         "system.timezone",
@@ -295,6 +296,12 @@ const NOT_APPLIED: [(&str, &str); 11] = [
     ),
 ];
 
+/// What the Project Rail does with a `[[project]]` today: `simurvan project
+/// list` gives it the `name`, `path` and `icon` only, and opening a project
+/// starts one terminal in its folder (audit RX-CL-3). Its `terminals`,
+/// `open_editor` and `browser_profile` are not read.
+const PROJECT_READ: &str = "the Project Rail reads a project's `name`, `path` and `icon` only, and opens one terminal in its folder";
+
 /// Where `update.channel` lives today: the `[simurvan]` repository in
 /// pacman's configuration, which the installer writes for stable.
 const CHANNEL_LIVES: &str = "the channel is the `[simurvan]` repository in `/etc/pacman.conf` (`packaging/pacman-repo.sh --channel`)";
@@ -326,14 +333,24 @@ impl SystemConfig {
             self.apps.browser != p.browser,
         ];
         let channel_off = self.update.channel != Update::default().channel;
-        let unapplied: Vec<(&str, &str)> = NOT_APPLIED
+        let unapplied: Vec<(String, u8, &str)> = NOT_APPLIED
             .iter()
             .zip(off_default)
             .filter(|(_, off)| *off)
-            .map(|(&(field, today), _)| (field, today))
-            .chain(channel_off.then_some(("update.channel", CHANNEL_LIVES)))
+            .map(|(&(field, today), _)| (field.to_owned(), 2, today))
+            .chain(channel_off.then(|| ("update.channel".to_owned(), 2, CHANNEL_LIVES)))
+            .chain(self.projects.iter().enumerate().flat_map(|(i, p)| {
+                let set = [
+                    ("terminals", !p.terminals.is_empty()),
+                    ("open_editor", p.open_editor),
+                    ("browser_profile", p.browser_profile.is_some()),
+                ];
+                set.into_iter()
+                    .filter(|(_, on)| *on)
+                    .map(move |(key, _)| (format!("project[{i}].{key}"), 4, PROJECT_READ))
+            }))
             .collect();
-        for (field, today) in unapplied {
+        for (field, phase, today) in unapplied {
             // A key that is wrong is said as an error first; that it is
             // not applied yet matters once it is right.
             let in_error = out.iter().any(|d| {
@@ -341,17 +358,18 @@ impl SystemConfig {
                     && (d.field == field || d.field.starts_with(&format!("{field}.")))
             });
             if !in_error {
-                out.push(not_applied(field, today));
+                out.push(not_applied(&field, phase, today));
             }
         }
     }
 }
 
-fn not_applied(field: &str, today: &str) -> Diagnostic {
+/// The warning for a key nothing reads yet, until ROADMAP's `phase`.
+fn not_applied(field: &str, phase: u8, today: &str) -> Diagnostic {
     Diagnostic::warning(
         field,
         format!(
-            "not applied yet: Simurvan does not read this key yet (docs/ROADMAP.md, phase 2); {today}"
+            "not applied yet: Simurvan does not read this key yet (docs/ROADMAP.md, phase {phase}); {today}"
         ),
     )
 }
@@ -559,6 +577,47 @@ path = "~/os"
         )
         .expect("parse");
         assert_eq!(applied.validate(), Vec::new());
+    }
+
+    /// Audit RX-CL-3: a project's `terminals`, `open_editor` and
+    /// `browser_profile` are validated but read by nothing (the Project
+    /// Rail takes `name`, `path` and `icon`); set, each warns; unset, a
+    /// project says nothing.
+    #[test]
+    #[allow(
+        clippy::expect_used,
+        reason = "a fixture that does not parse fails the test loudly"
+    )]
+    fn a_projects_unread_keys_warn_that_they_are_not_applied() {
+        let c = SystemConfig::from_toml_str(
+            r#"
+schema_version = 1
+[[project]]
+name = "os"
+path = "~/os"
+icon = "code"
+[[project]]
+name = "web"
+path = "~/web"
+terminals = ["git status"]
+open_editor = true
+browser_profile = "work"
+"#,
+        )
+        .expect("parse");
+        assert_eq!(
+            not_applied_fields(&c),
+            [
+                "project[1].terminals",
+                "project[1].open_editor",
+                "project[1].browser_profile"
+            ]
+        );
+        for d in c.validate() {
+            assert_eq!(d.severity, Severity::Warning, "{d}");
+            assert!(d.message.contains("phase 4"), "{d}");
+            assert!(d.message.contains("`name`, `path` and `icon` only"), "{d}");
+        }
     }
 
     /// RC-5: nightly was warned as "may break" although no key reads the
