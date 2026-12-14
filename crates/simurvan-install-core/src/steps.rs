@@ -3316,7 +3316,8 @@ fn hardware_clock<E: Exec>(
 /// one after it a finished install that is kept. sgdisk writes both GPT
 /// headers in one go; udev reads the two partitions again (`esp_dev`,
 /// `root_dev`) so `lsblk` and `/dev/disk/by-partlabel` show the finished
-/// names at once.
+/// names at once. Once the names are written the install is finished: what
+/// udev has not read yet is a note, never an error (audit RX-IN-4).
 fn finish_names<E: Exec>(
     m: &Machine<E>,
     disk: &str,
@@ -3341,46 +3342,63 @@ fn finish_names<E: Exec>(
             disk,
         ],
     )?;
-    run(
+    // The names are on the disk: the install is finished, and nothing
+    // after this stops it (audit RX-IN-4). What udev has not read yet is
+    // said; it reads the table again at the next boot.
+    let pair = [esp_dev, root_dev];
+    let unread = |why: String| {
+        Event::Note(format!(
+            "The partitions have their finished names on the disk, but udev has not read them yet ({why}); lsblk may show the old names until the next start"
+        ))
+    };
+    if let Err(e) = run(
         m,
         STEPS[11],
         "udevadm",
         &["trigger", "--action=change", esp_dev, root_dev],
-    )?;
-    let fell_back = settle(
+    ) {
+        progress(unread(format!("udevadm trigger: {}", why(&e))));
+        return Ok(());
+    }
+    match settle(
         m,
         STEPS[11],
-        &|| Ok(vec![esp_dev.to_owned(), root_dev.to_owned()]),
+        &|| Ok(pair.map(str::to_owned).to_vec()),
         progress,
-    )?;
-    if fell_back {
+    ) {
+        Ok(false) => {}
         // `udevadm wait` sees a device initialized long ago: the names
         // themselves say whether udev read the change.
-        let out = run(
-            m,
-            STEPS[11],
-            "lsblk",
-            &["-n", "-P", "-o", "PATH,PARTLABEL", esp_dev, root_dev],
-        )?;
-        let label = |dev: &str| {
-            out.lines()
-                .map(lsblk_pairs)
-                .find(|r| r.iter().any(|(k, v)| k == "PATH" && v == dev))
-                .and_then(|r| r.into_iter().find(|(k, _)| k == "PARTLABEL"))
-                .map(|(_, v)| v)
-                .unwrap_or_default()
-        };
-        for (dev, name) in [(esp_dev, ESP_NAME), (root_dev, ROOT_NAME)] {
-            let got = label(dev);
-            if got != name {
-                return Err(Error::Step {
-                    step: STEPS[11],
-                    message: format!(
-                        "udev has not read {dev}'s finished name: lsblk shows `{got}`, not `{name}`"
-                    ),
-                });
+        Ok(true) => {
+            let shown = run(
+                m,
+                STEPS[11],
+                "lsblk",
+                &["-n", "-P", "-o", "PATH,PARTLABEL", esp_dev, root_dev],
+            )
+            .map_err(|e| why(&e))
+            .and_then(|out| {
+                let label = |dev: &str| {
+                    out.lines()
+                        .map(lsblk_pairs)
+                        .find(|r| r.iter().any(|(k, v)| k == "PATH" && v == dev))
+                        .and_then(|r| r.into_iter().find(|(k, _)| k == "PARTLABEL"))
+                        .map(|(_, v)| v)
+                        .unwrap_or_default()
+                };
+                [(esp_dev, ESP_NAME), (root_dev, ROOT_NAME)]
+                    .into_iter()
+                    .map(|(dev, name)| (dev, name, label(dev)))
+                    .find(|(_, name, got)| got != name)
+                    .map_or(Ok(()), |(dev, name, got)| {
+                        Err(format!("lsblk shows `{got}` for {dev}, not `{name}`"))
+                    })
+            });
+            if let Err(e) = shown {
+                progress(unread(e));
             }
         }
+        Err(e) => progress(unread(why(&e))),
     }
     Ok(())
 }
@@ -6822,8 +6840,10 @@ mod install_tests {
                 .any(|c| c == "udevadm wait --timeout=60 /dev/vda1 /dev/vda2"),
             "{seen:?}"
         );
-        // Still the unfinished names: udev has not read the change.
-        let (_t, _m, r, _) = settle_install(
+        // Still the unfinished names: udev has not read the change. The
+        // names are on the disk and the install is finished: a note, not a
+        // stop that would offer to install again (audit RX-IN-4).
+        let (_t, _m, r, events) = settle_install(
             Script::default()
                 .ok("udevadm settle", "")
                 .fail("udevadm settle", QUEUE_STUCK)
@@ -6833,9 +6853,47 @@ mod install_tests {
                     "PATH=\"/dev/vda1\" PARTLABEL=\"Simurvan EFI (unfinished)\"\nPATH=\"/dev/vda2\" PARTLABEL=\"Simurvan\"\n",
                 ),
         );
+        assert!(r.is_ok(), "{r:?}");
         assert!(
-            matches!(&r, Err(Error::Step { message, .. }) if message.contains("udev has not read /dev/vda1's finished name")),
-            "{r:?}"
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("finished names on the disk")
+                    && n.contains("lsblk shows `Simurvan EFI (unfinished)` for /dev/vda1, not `Simurvan EFI`"))),
+            "{events:?}"
+        );
+        assert_eq!(events.last(), Some(&Event::Done(11)));
+    }
+
+    /// Audit RX-IN-4: udev cannot be asked to read the finished names (or
+    /// its queue never empties) after they are on the disk: the install is
+    /// finished and says so, with a note.
+    #[test]
+    fn udev_failing_after_the_finished_names_still_finishes_the_install() {
+        let (_t, _m, r, events) = settle_install(Script::default().fail(
+            "udevadm trigger --action=change /dev/vda1 /dev/vda2",
+            "Permission denied",
+        ));
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("finished names on the disk") && n.contains("Permission denied"))),
+            "{events:?}"
+        );
+        assert_eq!(events.last(), Some(&Event::Done(11)));
+
+        let (_t, _m, r, events) = settle_install(
+            Script::default()
+                .ok("udevadm settle", "")
+                .fail("udevadm settle", QUEUE_STUCK)
+                .fail(
+                    "udevadm wait",
+                    "Timed out for waiting devices being initialized.",
+                ),
+        );
+        assert!(r.is_ok(), "{r:?}");
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Note(n)
+                if n.contains("finished names on the disk") && n.contains("did not become ready"))),
+            "{events:?}"
         );
     }
 
