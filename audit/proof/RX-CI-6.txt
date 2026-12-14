@@ -1,0 +1,30 @@
+Audit RX-CI-6: hardware kernels (up to 345 minutes each) were rebuilt with no deduplication.
+While a kernel version was unpublished, every main merge and the daily run started another build
+of each, and a database download that failed for any reason counted as empty, so both kernels
+were built.
+Root cause: hardware-kernels-build had no concurrency group; plan.sh did
+`curl -f ... || : >db` (every failure read as "nothing published").
+Fix: hardware-kernels-build has `concurrency: {group: hardware-kernel-${{ matrix.kernel }},
+cancel-in-progress: false}` (one build per kernel runs, the newest pending one waits, a running
+build is never cancelled). plan.sh reads the HTTP status: 200 is planned on, 404 (a channel with
+no database yet) builds everything as before, any other status or a failed connection stops the
+plan with an error. A file passed as DB that is not a database still counts as empty (existing
+test unchanged).
+Not done here: skipping a version after N failed builds (needs a marker store; a decision for
+Saman) and signing a PR-built kernel after merge.
+Test: tests/hardware_kernels_test.sh, a stand-in curl on PATH: 200 planned on, 404 builds both,
+503 and a failed connection fail the plan; and the build job's concurrency block.
+(Before, the 200 and 404 checks also fail: the old plan.sh lets the stand-in's -w status reach
+its output. The checks that prove the fix are 503, no connection, and concurrency.)
+
+BEFORE (plan.sh and packages.yml as on main, new tests):
+  FAIL a downloaded database is planned on
+  FAIL a channel with no database yet: everything built
+  FAIL a database GitHub fails to serve stops the plan
+  FAIL a download that cannot connect stops the plan
+  FAIL one build per kernel at a time, never cancelled (RX-CI-6)
+  hardware kernels: 152 passed, 5 failed
+
+AFTER:
+  hardware kernels: 157 passed, 0 failed
+  tests/ci/actionlint.sh: passes

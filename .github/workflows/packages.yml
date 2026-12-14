@@ -296,6 +296,13 @@ jobs:
       fail-fast: false
       matrix:
         kernel: ${{ fromJSON(needs.hardware-kernels-plan.outputs.matrix) }}
+    # One build of a kernel at a time, and one waiting: every main merge and
+    # the daily run plan an unpublished kernel again, and each would start
+    # another build of hours (audit RX-CI-6). The default queue keeps only
+    # the newest pending run.
+    concurrency:
+      group: hardware-kernel-${{ matrix.kernel }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 345   # under the 6-hour job limit: Arch's config, 4 cores
     container:
