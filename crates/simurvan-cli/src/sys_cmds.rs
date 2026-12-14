@@ -135,7 +135,10 @@ fn settings_for(src: Source) -> Result<(Settings, Vec<String>), ExitCode> {
                 Err(e) => {
                     tell!("error: {e}");
                     tell!("       fix it (`simurvan config check`) before updating");
-                    Err(ExitCode::from(EXIT_USAGE))
+                    // A file that does not validate is a failed check
+                    // (docs/CLI.md exit 1), not how the command was
+                    // called (audit RX-CL-5).
+                    Err(ExitCode::from(EXIT_FAILED))
                 }
             }
         }
@@ -1184,7 +1187,12 @@ mod tests {
         .expect("settings");
         assert_eq!(s.keep, Some(30));
         assert!(std::fs::write(&file, "[update]\nkeep_snapshots = \"x\"\n").is_ok());
-        assert!(settings_for(Source::Named(file)).is_err());
+        // A named file that does not validate is a failed check: exit 1
+        // (audit RX-CL-5).
+        assert!(matches!(
+            settings_for(Source::Named(file)),
+            Err(c) if c == std::process::ExitCode::from(crate::EXIT_FAILED)
+        ));
         // A named file that is not there is an error, not the defaults
         // (audit RX-CL-4).
         assert!(settings_for(Source::Named(PathBuf::from("/nonexistent/sytem.toml"))).is_err());

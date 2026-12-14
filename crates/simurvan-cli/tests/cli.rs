@@ -232,6 +232,19 @@ fn theme_render_rejects_unknown_names() {
         code(&simurvan(&["theme", "render", "foot", "--theme", "nope"])),
         2
     );
+    // `theme apply` with an unknown theme is a wrong argument too: exit 2
+    // and nothing written, as docs/CLI.md now says (audit RX-CL-5).
+    let t = tempfile::tempdir().expect("tmp");
+    let o = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .args(["theme", "apply", "--theme", "nope"])
+        .env("HOME", t.path())
+        .env("XDG_CONFIG_HOME", t.path().join(".config"))
+        .env("XDG_STATE_HOME", t.path().join(".local/state"))
+        .env_remove("SUDO_USER")
+        .output()
+        .expect("run");
+    assert_eq!(code(&o), 2);
+    assert_eq!(std::fs::read_dir(t.path()).expect("dir").count(), 0);
 }
 
 fn simurvan_env(args: &[&str], dir: &std::path::Path) -> Output {
@@ -439,7 +452,9 @@ fn system_changes_refuse_cleanly() {
     let broken = t.path().join(".config/simurvan/system.toml");
     std::fs::write(&broken, "schema_version = 1\nbogus = 1\n").expect("write");
     let o = run(&["update", "--file", broken.to_str().expect("utf-8 path")]);
-    assert_eq!(code(&o), 2);
+    // A file that does not validate is a failed check, exit 1, not a usage
+    // error (audit RX-CL-5).
+    assert_eq!(code(&o), 1);
     assert!(String::from_utf8_lossy(&o.stderr).contains("simurvan config check"));
     // A file the caller names that is not there (a typo) stops the update
     // too, before the machine is touched: exit 3, never the defaults
@@ -465,7 +480,7 @@ fn system_changes_refuse_cleanly() {
     });
     if !root {
         let o = run(&["update"]);
-        assert_eq!(code(&o), 2);
+        assert_eq!(code(&o), 1);
         assert!(String::from_utf8_lossy(&o.stderr).contains("simurvan config check"));
     }
 }

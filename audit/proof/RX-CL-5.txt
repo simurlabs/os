@@ -1,0 +1,28 @@
+Audit RX-CL-5 (the part agreed for this round): exit codes against docs/CLI.md.
+docs/CLI.md: exit 1 = a check or validation failed; exit 2 = how the command was called.
+1) `simurvan update --file <invalid system.toml>` (and the caller's own invalid file) exited 2, a usage
+   error, though a file that does not validate is a failed check. Now exit 1, as `theme apply`'s own
+   invalid-config path already is.
+2) docs/CLI.md's `theme apply` row said an unknown theme is exit 1; the command exits 2 (a wrong
+   argument, ADR 0136), as `theme render --theme nope` does. The doc row drifted, not the code: the row
+   now says "unknown theme: exit 2; invalid system.toml: exit 1", and a test pins it.
+Not in this change (NEEDS SAMAN): `Unsupported` (no backlight) and NetworkManager-state results moving
+to exit 1 would extend ADR 0136 and need a new ADR.
+
+Root cause (1): settings_for() returned EXIT_USAGE for a load error.
+Tests:
+  simurvan-cli src/sys_cmds.rs tests::a_named_file_is_read_as_before (invalid named file -> EXIT_FAILED)
+  simurvan-cli tests/cli.rs system_changes_refuse_cleanly (`update --file <invalid>` exits 1)
+  simurvan-cli tests/cli.rs theme_render_rejects_unknown_names (`theme apply --theme nope` exits 2 and
+    writes nothing; passes before and after: it pins the behaviour the corrected doc row states)
+
+BEFORE (EXIT_USAGE in settings_for, new tests):
+  sys_cmds::tests::a_named_file_is_read_as_before ... FAILED (sys_cmds.rs:1192)
+  system_changes_refuse_cleanly ... FAILED
+    left: 2
+    right: 1
+  theme_render_rejects_unknown_names ... ok
+AFTER:
+  sys_cmds::tests::a_named_file_is_read_as_before ... ok
+  system_changes_refuse_cleanly ... ok
+  theme_render_rejects_unknown_names ... ok
