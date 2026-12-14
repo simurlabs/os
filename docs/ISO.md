@@ -234,7 +234,10 @@ and `shell-watch`):
   after the desktop starts, it is restarted once in software, with a
   notification naming the GPU. The outcome is kept in
   `~/.local/state/simurvan/shell-drew-nothing`; when software drew, later
-  sessions on this GPU start that way.
+  sessions on this GPU start that way. Once on the screen, a shell that
+  stops (a crash) is started again after 1, 2, 4, 8 and 16 s; a sixth stop
+  within 10 minutes is given up with a notification, and logging out and
+  back in starts it (ADR 0161).
 
 Software drawing here means `LIBGL_ALWAYS_SOFTWARE=1`,
 `QT_QUICK_BACKEND=software` and `GSK_RENDERER=cairo` for the clients only.

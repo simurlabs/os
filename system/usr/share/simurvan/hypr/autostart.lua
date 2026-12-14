@@ -12,7 +12,8 @@
 -- The shell and mako draw, so they start with this machine's client
 -- environment (simurvan.client, ADR 0036). shell-watch restarts the shell
 -- once in software rendering when its rail and island are not on the
--- screen after 30 s, and says so. hardware-notice says, when drivers wait
+-- screen after 30 s, and says so; once on the screen, it starts the shell
+-- again when it stops, a bounded number of times (ADR 0161). hardware-notice says, when drivers wait
 -- for a network (ADR 0045), what is missing and how to connect; it ends at
 -- once when nothing waits.
 --
