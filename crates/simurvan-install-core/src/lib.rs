@@ -14,8 +14,9 @@
 //!   Simurvan's release key or another (ADR 0025, ADR 0146).
 //! * [`answers`]: what the user chose, checked; read from the interface or
 //!   from an `--answers` file.
-//! * [`plan`]: everything that will happen, in words, and the only way to a
-//!   [`plan::Confirmed`] plan: typing the disk's path back.
+//! * [`plan`]: everything that will happen, in words, and the only ways to a
+//!   [`plan::Confirmed`] plan: the guided install's summary confirmed twice
+//!   (ADR 0069), or `ERASE` repeating the disk's path in an answers file.
 //! * [`rescue`]: repair an installed Simurvan from the ISO (ADR 0027 D).
 //! * [`instance`]: one installer at a time; a second one is refused before
 //!   it touches the running install (audit RX-IN-1).
