@@ -36,7 +36,19 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 INSTALLER=${INSTALLER:-$ROOT/target/debug/simurvan-installer}
 A=$(find "$ROOT/docs/adr" -maxdepth 1 -name "0090-*.md" 2>/dev/null | sort | head -1)
 PASS=0 FAIL=0 SKIP=0
-ok() { local n=$1; shift; if "$@" >/dev/null 2>&1; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$n"; fi; }
+# A failed ok keeps the command's own output: a loop-mount step that failed
+# once on a CI runner left only its name, which said nothing about why.
+ok() {
+    local n=$1 out
+    shift
+    if out=$("$@" 2>&1); then
+        PASS=$((PASS + 1))
+    else
+        FAIL=$((FAIL + 1))
+        printf 'FAIL %s\n' "$n"
+        [[ -z $out ]] || printf '%s\n' "$out" | sed 's/^/     | /' | head -n 20
+    fi
+}
 no() { local n=$1; shift; if "$@" >/dev/null 2>&1; then FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$n"; else PASS=$((PASS + 1)); fi; }
 rc_is() { local n=$1 want=$2 got; shift 2; "$@" >/dev/null 2>&1; got=$?; if [[ $got == "$want" ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL %s (exit %s, not %s)\n' "$n" "$got" "$want"; fi; }
 skip() { SKIP=$((SKIP + 1)); printf 'SKIP %s\n' "$*"; }
