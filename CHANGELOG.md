@@ -5,6 +5,8 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (recheck: the lock screen, the idle lock and the login screen)
+- A login-screen test could not fail: `tests/greeter_test.sh`'s check that the boot screen's hold never opens a card Plymouth does not hold called the test's own function `hold` inside a new `bash -c`, which had no such command, so it passed whatever `splash-hold` printed. The hold now runs in the test's shell, and the check needs its output, no error, and no foreign card; it fails when `splash-hold` holds every card. (audit RX-UI-13)
 ### Fixed (a flaky test: the installer's first keys in ISO E2E; ADR 0153)
 - ISO E2E typed the first key of each installer run after a fixed 6 or 8 s pause. The installer reads the machine before its first frame and then throws away keys typed ahead, so on a busy runner the Enter was lost and every later key landed one screen off (run 49190381809, attempt 2: "the chosen keyboard is not loaded", "the install did not begin"). The installer now logs `the interface reads keys on /dev/ttyN` once its first frame is drawn, and the E2E waits for that line (bounded, a FAIL with its screen if it never comes) before it types anything.
 - Tests: `tests/e2e_wait_test.sh` (each start in `iso-live.sh`, run as written against an installer that comes up after 9 s; all four fail with the old pauses), `tui::tests::the_interface_says_it_reads_keys_once_its_first_frame_is_drawn` (fails with the line taken out).

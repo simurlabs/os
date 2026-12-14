@@ -694,7 +694,12 @@ check "0076 hold: each card, never a connector, a render node or NVIDIA's" test 
 # would be taken from the compositor that comes for it (a hybrid laptop's
 # second GPU), so only Plymouth's own cards are opened, and that holds
 # whenever the hold starts (it starts as soon as Plymouth is up).
-check "0076 hold: never a card Plymouth does not hold (it would become its master)" bash -c '! "$@" | grep -q card2' _ hold bash "$SH" --cards
+# Run here, not in a child bash that does not know the function hold (it
+# found no command, grep saw nothing, and the check passed whatever the
+# hold printed; audit RX-UI-13). Its error is kept: any line in it fails.
+held=$(hold bash "$SH" --cards 2>"$hw/cards-err")
+check "0076 hold: never a card Plymouth does not hold (it would become its master)" \
+    bash -c '[[ -n $1 && ! -s $2 ]] && ! grep -qF -- "$3/dev/dri/card2" <<<"$1"' _ "$held" "$hw/cards-err" "$hw"
 # Plymouth leaves simpledrm alone below 1024x768 and draws on /dev/fb0
 # instead (QEMU's ramfb: 800x600, #174's GPU job): card0 has no master, and
 # opened here it would have become this hold's, and the login screen's
