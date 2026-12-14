@@ -124,6 +124,14 @@ jobs:
     # The signing subkey is a secret of the testing environment (main
     # only, ADR 0144).
     environment: testing
+    # One writer to the package repository and its mirror: Promote's daily
+    # mirror and Key transition's sign write testing-aarch64 too, and two
+    # writers at once could put an older database over a newer one (audit
+    # RX-CI-9).
+    concurrency:
+      group: packages-publish
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     container:
