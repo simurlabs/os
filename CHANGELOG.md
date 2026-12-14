@@ -5,6 +5,8 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Documentation (why the ISO's own packages carry no signature; audit IC-18; ADR 0152)
+- IC-18 asked for the seven packages the install takes from the ISO to be installed with `LocalFileSigLevel = Required`. Most are built by the ISO job, which holds no signing key (ADR 0144), and all sit in the live image the signed manifest covers, as the installer does, so a signature checked by that installer adds nothing. ADR 0152 records this and when to revisit it; `iso_pkg` names it.
 ### Fixed (a flaky test: the boot from power-on, frame by frame; ADR 0151)
 - ISO E2E's frame-by-frame boot failed about one main run in ten with "not watched closely enough to tell": QEMU's screendump stalled past 0.75 s on a busy runner (runs 48989966954, 49123282666), while the boot itself was correct. That verdict now means "cannot tell" (`check_handoff.py --boot` exit 3) and the size is booted and watched again, at most three watches, each kept in the artifact. A black frame or any other real failure still fails on the first watch; the 0.75 s limit is unchanged.
 - Tests: `tests/qmp_shots_test.sh` (a sparse watch exits 3; a black frame in a sparse watch still exits 1).

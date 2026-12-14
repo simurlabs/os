@@ -366,6 +366,10 @@ fn installed_build(root: &Path, file: &str) -> bool {
 }
 
 /// A package file shipped on the ISO, by name prefix (`simurvan-keyring-`).
+/// Its `.sig`, when there is one, is left out: most of these files are
+/// built by the ISO job, which holds no signing key, and all of them are
+/// trusted through the medium's signed manifest, as this installer is
+/// (ADR 0152, audit IC-18).
 fn iso_pkg<E: Exec>(m: &Machine<E>, env: &Env, prefix: &str) -> Result<PathBuf, Error> {
     let dir = m.path(&env.share.join("pkgs").to_string_lossy());
     let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
