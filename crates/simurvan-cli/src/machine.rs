@@ -778,8 +778,25 @@ pub struct HyprMonitor {
     #[serde(default)]
     pub physical_height: u32,
     pub scale: f64,
+    /// The screen's rotation and flip as Wayland numbers it (0 normal,
+    /// 1 90°, 2 180°, 3 270°, 4–7 the same flipped); the mode's `width`
+    /// and `height` are before it.
+    #[serde(default)]
+    pub transform: u8,
     #[serde(default)]
     pub disabled: bool,
+}
+
+impl HyprMonitor {
+    /// The mode's sides as the screen shows them: a quarter turn (an odd
+    /// `transform`) swaps them (audit RX-CL-9).
+    fn shown(&self) -> (u32, u32) {
+        if self.transform % 2 == 1 {
+            (self.height, self.width)
+        } else {
+            (self.width, self.height)
+        }
+    }
 }
 
 /// Whether one of the user's own `hl.monitor` outputs (as the monitors
@@ -870,15 +887,16 @@ pub fn arrange<'a>(
     // Old and new logical sizes, and the new places, by index into `on`.
     let old: Vec<(i32, i32)> = on
         .iter()
-        .map(|m| (logical(m.width, m.scale), logical(m.height, m.scale)))
+        .map(|m| {
+            let (w, h) = m.shown();
+            (logical(w, m.scale), logical(h, m.scale))
+        })
         .collect();
     let new: Vec<(i32, i32)> = on
         .iter()
         .map(|m| {
-            (
-                logical(m.width, new_scale(m)),
-                logical(m.height, new_scale(m)),
-            )
+            let (w, h) = m.shown();
+            (logical(w, new_scale(m)), logical(h, new_scale(m)))
         })
         .collect();
     let mut place: Vec<(i32, i32)> = on.iter().map(|m| (m.x, m.y)).collect();
@@ -950,7 +968,8 @@ fn overlaps(a: i32, al: i32, b: i32, bl: i32) -> bool {
 /// mode is the one the screen has now (audit RC-21): the scale was
 /// computed for this mode, and a mode chosen after the config was read
 /// (with hyprctl, or a display tool) stays as it is. The place is
-/// [`arrange`]'s.
+/// [`arrange`]'s. A rotated screen keeps its rotation (audit RX-CL-9): a
+/// rule without `transform` would turn it back.
 pub fn eval_rule(c: &Change) -> String {
     let m = c.monitor;
     let step = c.step;
@@ -965,8 +984,13 @@ pub fn eval_rule(c: &Change) -> String {
         }
         let _ = write!(mode, "@{hz}");
     }
+    let transform = if m.transform == 0 {
+        String::new()
+    } else {
+        format!(", transform = {}", m.transform)
+    };
     format!(
-        "hl.monitor({{ output = \"{}\", mode = \"{mode}\", position = \"{}x{}\", scale = {} }})",
+        "hl.monitor({{ output = \"{}\", mode = \"{mode}\", position = \"{}x{}\", scale = {}{transform} }})",
         m.name,
         c.x,
         c.y,
@@ -1671,6 +1695,35 @@ mod tests {
                 "hl.monitor({ output = \"DP-1\", mode = \"3840x2160@59.997\", position = \"1600x0\", scale = 1.5 })",
             ]
         );
+    }
+
+    #[test]
+    fn a_rotated_screen_keeps_its_rotation_and_its_neighbour() {
+        // Audit RX-CL-9: eDP-1 is turned a quarter (transform 1), so at 2.0
+        // it is 800 logical px wide and DP-1 starts there. The rule dropped
+        // the rotation, and the neighbour maths took 1280 as its width, so
+        // DP-1 was not seen beside it and stayed at 800 when eDP-1 grew
+        // to 1200.
+        let m: Vec<HyprMonitor> = serde_json::from_str(
+            r#"[
+          {"name":"eDP-1","width":2560,"height":1600,"x":0,"y":0,"physicalWidth":344,"physicalHeight":215,"scale":2.0,"transform":1},
+          {"name":"DP-1","width":1920,"height":1080,"x":800,"y":0,"physicalWidth":527,"physicalHeight":296,"scale":1.0}
+        ]"#,
+        )
+        .unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let p = plan(&m, &t.path().join("sys"), &[]);
+        let r: Vec<String> = arrange(&m, &p, &[]).iter().map(eval_rule).collect();
+        assert_eq!(r.len(), 2, "{r:?}");
+        assert!(
+            r[0].contains("output = \"eDP-1\"") && r[0].ends_with(", transform = 1 })"),
+            "{r:?}"
+        );
+        assert!(
+            r[1].contains("output = \"DP-1\"") && r[1].contains("position = \"1200x0\""),
+            "{r:?}"
+        );
+        assert!(!r[1].contains("transform"), "{r:?}");
     }
 
     #[test]

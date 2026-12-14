@@ -1,0 +1,20 @@
+Audit RX-CL-9: monitors apply (crates/simurvan-cli/src/machine.rs). HyprMonitor had no transform, so
+eval_rule's hl.monitor{} had none and a rotated screen was turned back; arrange used the mode's
+unrotated width/height for logical sizes, so a neighbour of a quarter-turned screen was not found.
+Fix: read transform from hyprctl -j monitors; HyprMonitor::shown() swaps sides for odd transforms
+(90/270, flipped or not); arrange uses it; eval_rule adds ', transform = N' when N != 0 (the
+Hyprland 0.57.2 stubs list transform in HL.MonitorSpec). Rules for unrotated screens are unchanged.
+Test: machine::tests::a_rotated_screen_keeps_its_rotation_and_its_neighbour.
+BEFORE (shown() never swaps, no transform in the rule):
+test machine::tests::a_rotated_screen_keeps_its_rotation_and_its_neighbour ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 69 filtered out; finished in 0.00s
+thread 'machine::tests::a_rotated_screen_keeps_its_rotation_and_its_neighbour' (9294) panicked at crates/simurvan-cli/src/machine.rs:1717:9:
+assertion `left == right` failed: ["hl.monitor({ output = \"eDP-1\", mode = \"2560x1600\", position = \"0x0\", scale = 1.333333 })"]
+  left: 1
+ right: 2
+
+AFTER:
+test machine::tests::a_rotated_screen_keeps_its_rotation_and_its_neighbour ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 69 filtered out; finished in 0.00s
+
+simurvan-cli suite: 70 + 33 passed; clippy --all-targets -D warnings clean.
