@@ -201,20 +201,21 @@ pub fn check_to_finish<E: Exec>(m: &Machine<E>) -> Result<Layout, Error> {
 const THIS_BOOT: &str = "this boot (/proc/cmdline)";
 
 /// Whether the kernel command line `cmdline` mounts the root subvolume
-/// [`ROOT_SUBVOL`] by name: its last `rootflags=` (the kernel keeps the
-/// last one it is given, `init/do_mounts.c`) holds `subvol=@` or
-/// `subvol=/@`.
+/// [`ROOT_SUBVOL`] by name: the last `subvol=` (btrfs keeps the last one
+/// of its options) of its last `rootflags=` (the kernel keeps the last one
+/// it is given, `init/do_mounts.c`) is `subvol=@` or `subvol=/@`.
 pub fn names_root_subvolume(cmdline: &str) -> bool {
     cmdline
         .split_whitespace()
         .filter_map(|w| w.strip_prefix("rootflags="))
         .next_back()
-        .is_some_and(|flags| {
-            flags.split(',').any(|o| {
-                o.strip_prefix("subvol=")
-                    .is_some_and(|v| v.trim_start_matches('/') == ROOT_SUBVOL)
-            })
+        .and_then(|flags| {
+            flags
+                .split(',')
+                .filter_map(|o| o.strip_prefix("subvol="))
+                .next_back()
         })
+        .is_some_and(|v| v.trim_start_matches('/') == ROOT_SUBVOL)
 }
 
 /// Every way this root boots that does not name [`ROOT_SUBVOL`] (audit
@@ -377,6 +378,20 @@ UUID=boot\t/boot\tvfat\trw,relatime\t0 2
             exec: Script::default(),
             arch: crate::Arch::X86_64,
         }
+    }
+
+    #[test]
+    fn the_last_subvol_in_the_flags_is_the_one_btrfs_mounts() {
+        // btrfs keeps the last `subvol=` of its options (audit RX-SY-15).
+        assert!(!names_root_subvolume(
+            "root=UUID=x rootflags=subvol=@,subvol=@x"
+        ));
+        assert!(names_root_subvolume(
+            "root=UUID=x rootflags=subvol=@x,compress=zstd,subvol=/@"
+        ));
+        assert!(names_root_subvolume(
+            "root=UUID=x rootflags=subvol=@,compress=zstd"
+        ));
     }
 
     #[test]

@@ -1,0 +1,16 @@
+Audit RX-SY-15 (Info): the root-subvolume check accepted a command line that mounts another subvolume. layout::names_root_subvolume (audit SY-17's check that every boot mounts @ by name) took the last rootflags= and passed when any of its options was subvol=@ or subvol=/@. btrfs keeps the last subvol= of its options, so rootflags=subvol=@,subvol=@x passed the check and mounts @x.
+
+Root cause (the RX-IN-12 commit): any() over the options instead of the last subvol=.
+Fix: the last subvol= of the last rootflags= must be @ (or /@).
+Test: layout::tests::the_last_subvol_in_the_flags_is_the_one_btrfs_mounts (subvol=@,subvol=@x is refused; subvol=@x,compress=zstd,subvol=/@ and subvol=@,compress=zstd pass). Existing layout tests pass unchanged.
+Source for btrfs's rule: fs/btrfs/super.c replaces subvol_name for each subvol= option (from kernel source knowledge, not re-fetched here).
+
+=== BEFORE (names_root_subvolume as at the RX-IN-12 commit, the new test): cargo test -p simurvan-system --lib the_last_subvol
+test layout::tests::the_last_subvol_in_the_flags_is_the_one_btrfs_mounts ... FAILED
+assertion failed: !names_root_subvolume("root=UUID=x rootflags=subvol=@,subvol=@x")
+test result: FAILED. 0 passed; 1 failed
+
+=== AFTER
+test layout::tests::the_last_subvol_in_the_flags_is_the_one_btrfs_mounts ... ok
+test result: ok. 1 passed; 0 failed
+(cargo test -p simurvan-system --lib layout::: 10 passed; 0 failed)
