@@ -104,7 +104,22 @@ gh_api() { # gh_api METHOD URL [curl args...]
         -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$@" "$u"
 }
 
-release=$(gh_api GET "$API/releases/tags/$CHANNEL" 2>/dev/null || true)
+# The channel's release: read again on a dropped connection or a 5xx
+# (curl's --retry), created only when GitHub says there is none (404).
+# Any other answer stops the publish: taking it for "no release" made the
+# create fail on the tag that is there (audit RX-CI-19).
+release_out=$(mktemp)
+code=$(curl -sS -o "$release_out" -w '%{http_code}' --retry 5 --retry-delay 2 \
+    -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+    -H "X-GitHub-Api-Version: 2022-11-28" "$API/releases/tags/$CHANNEL") ||
+    { rm -f -- "$release_out"; die "could not reach GitHub for the $CHANNEL release"; }
+release=$(<"$release_out")
+rm -f -- "$release_out"
+case $code in
+200) ;;
+404) release='' ;;
+*) die "reading the $CHANNEL release: HTTP $code" ;;
+esac
 if [[ -z $release ]]; then
     say "creating the $CHANNEL release"
     release=$(gh_api POST "$API/releases" -d "$(jq -n --arg t "$CHANNEL" \
@@ -146,8 +161,30 @@ assets=$(all_assets)
 # and the rename, two API calls, not for a whole upload.
 declare -A staged=()
 post() { # post FILE NAME: uploaded under NAME, its asset id printed
-    gh_api POST "$UPLOADS/releases/$rid/assets?name=$(jq -rn --arg n "$2" '$n | @uri')" \
-        -H "Content-Type: application/octet-stream" --data-binary "@$1" | jq -r .id
+    # Tried 3 times: an upload cut off by a 5xx or a dropped connection
+    # can leave a half asset of that name, which is deleted before the
+    # next try, as a second upload of a name already there is refused
+    # (audit RX-CI-19). Any other answer stops at once.
+    local try code out half
+    out=$(mktemp)
+    for try in 1 2 3; do
+        code=$(curl -sS -o "$out" -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Content-Type: application/octet-stream" --data-binary "@$1" \
+            "$UPLOADS/releases/$rid/assets?name=$(jq -rn --arg n "$2" '$n | @uri')") || code=000
+        if [[ $code == 201 ]]; then
+            jq -r .id <"$out"
+            rm -f -- "$out"
+            return 0
+        fi
+        if [[ $code != 000 && $code != 5[0-9][0-9] ]] || ((try == 3)); then break; fi
+        printf 'publish: uploading %s: HTTP %s, try %d of 3\n' "$2" "$code" "$try" >&2
+        half=$(all_assets | jq -r --arg n "$2" '.[] | select(.name == $n and .state != "uploaded") | .id')
+        [[ -z $half ]] || gh_api DELETE "$API/releases/assets/$half" >/dev/null
+        sleep "$try"
+    done
+    rm -f -- "$out"
+    die "uploading $2: error: $code"
 }
 stage() { # stage FILE NAME: FILE uploaded, under NAME if there is none yet
     local id old
