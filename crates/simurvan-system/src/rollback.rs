@@ -159,6 +159,18 @@ pub fn reboot_pending<E: Exec>(m: &Machine<E>) -> Option<String> {
         .map(|s| s.trim().to_owned())
 }
 
+/// Refuses with [`reboot_pending`]'s words while a finished rollback waits
+/// for the restart (ADR 0100): nothing in Simurvan writes `/boot` or the
+/// boot menu from the root that is going away. Every command that writes
+/// them calls it (audit SY-9, audit RX-SY-11).
+///
+/// # Errors
+///
+/// [`Error::Busy`] while [`REBOOT_PENDING`] is there.
+pub fn refuse_if_reboot_pending<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    reboot_pending(m).map_or(Ok(()), |why| Err(Error::Busy(why)))
+}
+
 /// Leave [`REBOOT_PENDING`] for the rollback to `number` that just swapped
 /// the roots.
 fn mark_reboot_pending<E: Exec>(m: &Machine<E>, number: u32) -> Result<(), Error> {
@@ -227,9 +239,7 @@ pub fn run<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done, 
         return Err(Error::NotRoot);
     }
     let _lock = update::lock(m)?;
-    if let Some(why) = reboot_pending(m) {
-        return Err(Error::Busy(why));
-    }
+    refuse_if_reboot_pending(m)?;
     if m.path(update::PACMAN_LOCK).exists() {
         return Err(Error::Busy(
             "pacman is running; try again when it is done".into(),

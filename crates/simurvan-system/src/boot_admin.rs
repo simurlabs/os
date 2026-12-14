@@ -338,6 +338,7 @@ pub fn reset<E: Exec>(m: &Machine<E>, name: &str) -> Result<Vec<String>, Error> 
     // Nothing else writes the EFI partition meanwhile (an update, a
     // rollback).
     let _lock = crate::update::lock(m)?;
+    crate::rollback::refuse_if_reboot_pending(m)?;
     adopt_edits(m)?;
     let dir = m.path(DROP_IN);
     let mut changed = Vec::new();
@@ -674,6 +675,37 @@ mod tests {
         );
         let unknown = reset(&m, "not an option");
         assert!(matches!(&unknown, Err(Error::Invalid(_))), "{unknown:?}");
+    }
+
+    /// Audit RX-SY-11, ADR 0100: `boot reset` writes no drop-in and no menu
+    /// from the root a finished rollback is replacing.
+    #[test]
+    fn reset_waits_for_the_restart_after_a_rollback() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let m = machine(t.path());
+        drop_in(t.path(), "10-mine.conf", "timeout: 4\n");
+        let wrote = limine::write_config(&m, &ours());
+        assert!(wrote.is_ok(), "{wrote:?}");
+        let before = live(t.path());
+        let marker = t
+            .path()
+            .join(crate::rollback::REBOOT_PENDING.trim_start_matches('/'));
+        assert!(std::fs::create_dir_all(marker.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::write(&marker, "simurvan: restart it now\n").is_ok());
+        let got = reset(&m, "timeout");
+        assert!(
+            matches!(&got, Err(Error::Busy(why)) if why.contains("restart it now")),
+            "{got:?}"
+        );
+        assert_eq!(live(t.path()), before);
+        assert!(
+            std::fs::read_to_string(
+                t.path()
+                    .join(DROP_IN.trim_start_matches('/'))
+                    .join("10-mine.conf")
+            )
+            .is_ok_and(|d| d == "timeout: 4\n")
+        );
     }
 
     #[test]

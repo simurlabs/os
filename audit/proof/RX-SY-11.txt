@@ -1,0 +1,17 @@
+Audit RX-SY-11 (Low): after a rollback, until the restart, some boot commands still wrote the EFI partition from the root that was going away. ADR 0100 says nothing in Simurvan writes /boot then; only update (update::ready) and rollback checked rollback::reboot_pending. simurvan boot limine-update (limine::update_binary) wrote the old root's Limine binary, simurvan boot config (boot_admin::adopt_edits + limine::refresh_config) and simurvan boot reset (boot_admin::reset) rewrote limine.conf from the old root's drop-ins, onto the ESP the restored root boots.
+
+Root cause (the RX-SY-12 commit): the refusal was written out at two call sites instead of being one guard every ESP writer uses.
+Fix: rollback::refuse_if_reboot_pending(m) (Error::Busy with the marker's words). Used by update::ready and rollback (replacing their copies), limine::update_binary, limine::refresh_config, boot_admin::reset (under the update lock), and simurvan boot config before it adopts edits. restore_binary (an undo's own put-back) calls the unguarded write_binary as before. ADR 0100 stands as written: the code now keeps its promise, so no new ADR.
+Tests: limine::tests::nothing_writes_the_efi_partition_while_a_rollback_waits_for_the_restart (update_binary and refresh_config refused; the primary binary and the config unchanged; no command run); boot_admin::tests::reset_waits_for_the_restart_after_a_rollback (refused; config and drop-in unchanged).
+
+=== BEFORE (tree at the RX-SY-12 commit with the new tests): cargo test -p simurvan-system --lib -- nothing_writes_the_efi reset_waits_for
+test limine::tests::nothing_writes_the_efi_partition_while_a_rollback_waits_for_the_restart ... FAILED
+assertion failed: busy(update_binary(&mm).map(drop))
+test boot_admin::tests::reset_waits_for_the_restart_after_a_rollback ... FAILED
+Ok(["/tmp/.tmpAX69JA/etc/simurvan/boot/limine.d/10-mine.conf"])   (the reset went ahead)
+test result: FAILED. 0 passed; 2 failed
+
+=== AFTER
+test boot_admin::tests::reset_waits_for_the_restart_after_a_rollback ... ok
+test limine::tests::nothing_writes_the_efi_partition_while_a_rollback_waits_for_the_restart ... ok
+cargo test -p simurvan-system --lib: test result: ok. 361 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.71s

@@ -530,6 +530,10 @@ pub fn boot_config() -> ExitCode {
     if !m.is_root() {
         return fail(&Error::NotRoot);
     }
+    // Nothing is adopted into the root that is going away (ADR 0100).
+    if let Err(e) = simurvan_system::rollback::refuse_if_reboot_pending(&m) {
+        return fail(&e);
+    }
     let scratch = "/run/simurvan/esp";
     // A hand edit is kept before the menu is written again, and said.
     match simurvan_system::boot_admin::adopt_edits(&m) {

@@ -634,9 +634,7 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry, pre: u32) -> Res
 fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     // The old root still runs after a rollback until the reboot (audit
     // SY-9): said here, not left to the layout check it happens to fail.
-    if let Some(why) = crate::rollback::reboot_pending(m) {
-        return Err(Error::Busy(why));
-    }
+    crate::rollback::refuse_if_reboot_pending(m)?;
     if crate::rollback::pending(m) {
         return Err(Error::Busy(
             "a rollback was cut off before it finished. Run `sudo simurvan update --recover` first"
