@@ -1,0 +1,17 @@
+Audit RX-CL-14: write_atomic (crates/simurvan-cli/src/main.rs) made the backup before the temp file.
+When create_temp failed (no space, every temp name taken), the function returned the error but the
+backup it had just made stayed behind; only later failures removed it.
+Fix: create the temp file first, then the backup; if the backup fails, remove the temp file.
+Test: write_atomic_tests::a_write_that_cannot_start_leaves_no_backup (all 100 temp names pre-taken).
+
+BEFORE (old order restored):
+test write_atomic_tests::a_write_that_cannot_start_leaves_no_backup ... FAILED
+thread 'write_atomic_tests::a_write_that_cannot_start_leaves_no_backup' (3167) panicked at crates/simurvan-cli/src/main.rs:1529:9:
+a backup was left behind
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 67 filtered out; finished in 0.01s
+
+AFTER:
+test write_atomic_tests::a_write_that_cannot_start_leaves_no_backup ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 67 filtered out; finished in 0.00s
+
+Whole simurvan-cli suite after: 68 + 33 passed; clippy -D warnings clean.

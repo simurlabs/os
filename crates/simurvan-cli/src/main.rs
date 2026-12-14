@@ -1323,12 +1323,20 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
+    // The temp file first: a write that cannot start leaves no backup
+    // behind it (audit RX-CL-14).
+    let (tmp, mut f) = create_temp(dir, path, old.is_some())?;
     let backup = match &old {
-        Some(_) if backup => Some(keep_backup(path, dir)?),
+        Some(_) if backup => match keep_backup(path, dir) {
+            Ok(b) => Some(b),
+            Err(e) => {
+                drop(f);
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        },
         _ => None,
     };
-
-    let (tmp, mut f) = create_temp(dir, path, old.is_some())?;
     let result = (|| {
         f.write_all(bytes)?;
         if let Some(m) = &old {
@@ -1508,6 +1516,28 @@ mod write_atomic_tests {
         let mode =
             |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
         assert_eq!(mode(&f), mode(&plain));
+    }
+
+    /// Audit RX-CL-14: when no temp file could be made (a full disk, every
+    /// temp name taken) the write failed but a fresh backup stayed behind,
+    /// and the next run's backup took a new name beside it.
+    #[test]
+    fn a_write_that_cannot_start_leaves_no_backup() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("system.toml");
+        std::fs::write(&f, "old\n").unwrap();
+        let pid = std::process::id();
+        for n in 0..100 {
+            std::fs::write(d.path().join(format!(".system.toml.tmp-{pid}-{n}")), "").unwrap();
+        }
+
+        assert!(write_atomic(&f, b"new\n", true).is_err());
+
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "old\n");
+        assert!(
+            !d.path().join("system.toml.bak").exists(),
+            "a backup was left behind"
+        );
     }
 
     #[test]

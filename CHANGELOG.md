@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (recheck: the command line's files and helpers)
+- When `simurvan` could not even start writing a file it keeps a backup of (`config init --force`, `theme set`), such as with no room left for its temp file, it failed but left a fresh `.bak` beside the untouched file, and the next run's backup took a new name. The temp file is now made first; a write that cannot start leaves no backup. Test: `a_write_that_cannot_start_leaves_no_backup` (audit RX-CL-14).
+
 ### Fixed (recheck: the command line's output, a racing test, a changelog name)
 - `simurvan hardware plan`, `hardware modules`, `machine gpu-modules` and `doctor` said nothing and exited 0 (doctor: the checks' status) when their output could not be written, such as to a full disk behind a redirect; docs/CLI.md says exit 3. They now write as every other report does: a reader that stops early is still success, any other failed write is `error: could not write the output: …` and exit 3. Test: `a_full_disk_behind_the_output_is_exit_3` (audit RX-CL-6).
 - A test of the helper runner, `a_process_left_holding_the_output_does_not_hold_the_call`, failed now and then on a busy machine: it looked for the killed process's end a moment before the kernel records it. It now waits up to 5 s for it, as its sibling test does; what it checks is unchanged (audit RX-CL-19).
