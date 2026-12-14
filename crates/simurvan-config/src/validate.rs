@@ -352,10 +352,14 @@ impl SystemConfig {
             .collect();
         for (field, phase, today) in unapplied {
             // A key that is wrong is said as an error first; that it is
-            // not applied yet matters once it is right.
+            // not applied yet matters once it is right. The error may be
+            // on a sub-key (`appearance.x.y`) or on a list item
+            // (`system.keyboard_layouts[1]`, audit RX-CL-7).
             let in_error = out.iter().any(|d| {
                 d.severity == Severity::Error
-                    && (d.field == field || d.field.starts_with(&format!("{field}.")))
+                    && (d.field == field
+                        || d.field.starts_with(&format!("{field}."))
+                        || d.field.starts_with(&format!("{field}[")))
             });
             if !in_error {
                 out.push(not_applied(&field, phase, today));
@@ -618,6 +622,24 @@ browser_profile = "work"
             assert!(d.message.contains("phase 4"), "{d}");
             assert!(d.message.contains("`name`, `path` and `icon` only"), "{d}");
         }
+    }
+
+    /// Audit RX-CL-7: a wrong item in a list key is its error alone, not
+    /// also the "not applied yet" warning for the whole list.
+    #[test]
+    #[allow(
+        clippy::expect_used,
+        reason = "a fixture that does not parse fails the test loudly"
+    )]
+    fn a_wrong_list_item_is_an_error_alone() {
+        let c = SystemConfig::from_toml_str(
+            "schema_version = 1\n[system]\nkeyboard_layouts = [\"us\", \"DE\"]\n",
+        )
+        .expect("parse");
+        let d = c.validate();
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].severity, Severity::Error, "{}", d[0]);
+        assert_eq!(d[0].field, "system.keyboard_layouts[1]");
     }
 
     /// RC-5: nightly was warned as "may break" although no key reads the

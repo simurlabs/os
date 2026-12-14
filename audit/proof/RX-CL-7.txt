@@ -1,0 +1,19 @@
+Audit RX-CL-7: a wrong item in a list key got its error and also the "not applied yet" warning.
+With `keyboard_layouts = ["us", "DE"]`, `simurvan config check` said
+`error: system.keyboard_layouts[1]: `DE` is not an XKB layout name` and then
+`warning: system.keyboard_layouts: not applied yet ...`, though RC-5 says a wrong key is said as an
+error first and alone.
+
+Root cause: validate.rs matched an error on the key itself or on `"{field}."` only; a list item's
+error field is `"{field}[i]"`.
+Fix: also match `"{field}["`.
+Test: simurvan-config src/validate.rs validate::tests::a_wrong_list_item_is_an_error_alone
+  (one diagnostic, an error, field system.keyboard_layouts[1]).
+
+BEFORE (old match, new test):
+  validate::tests::a_wrong_list_item_is_an_error_alone ... FAILED
+    left: 2   (the error plus the not-applied warning)
+    right: 1
+AFTER:
+  validate::tests::a_wrong_list_item_is_an_error_alone ... ok
+  simurvan-config lib: test result: ok. 26 passed; 0 failed
