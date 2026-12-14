@@ -186,7 +186,11 @@ fn check_for(host: &Host, caller: &Caller) -> CheckResult {
 
     display_fallback(host, &mut found, &mut hints);
 
-    let passwd = host.read("/etc/passwd").unwrap_or_default();
+    let passwd = simurvan_config::with_account(
+        host.read("/etc/passwd").unwrap_or_default(),
+        caller.sudo_user.as_deref(),
+        simurvan_config::name_service_entry,
+    );
     if let Some(path) = shell_state(caller, &passwd)
         && let Ok(text) = std::fs::read_to_string(host.path(&path.to_string_lossy()))
     {

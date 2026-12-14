@@ -106,7 +106,14 @@ fn source(
 /// Update settings from system.toml, or the defaults when there is none.
 fn settings(file: Option<PathBuf>) -> Result<Settings, ExitCode> {
     let sudo_user = std::env::var("SUDO_USER").ok();
-    let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    let passwd = simurvan_config::passwd_for(sudo_user.as_deref());
+    if let Some(u) = sudo_user.as_deref().filter(|u| *u != "root")
+        && simurvan_config::uid_of(&passwd, u).is_none()
+    {
+        tell!(
+            "warning: no account named {u} (SUDO_USER) was found, so their system.toml is not read"
+        );
+    }
     let src = source(
         file,
         sudo_user.as_deref(),

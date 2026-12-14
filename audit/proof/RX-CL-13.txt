@@ -1,0 +1,23 @@
+Audit RX-CL-13: under sudo the person (SUDO_USER) was looked up only in /etc/passwd text
+(simurvan-config caller_path / caller_owner, simurvan-cli update settings, doctor graphics).
+An account only the name service knows (nss-systemd for homed, LDAP, SSSD) gave no person:
+update fell back to /etc/simurvan/system.toml with no warning; doctor/config check to root's file.
+Fix: simurvan_config::with_account adds the person's line from 'getent passwd -- USER' when the
+file does not list them (a line for another name is not taken); passwd_for(user) = /etc/passwd +
+that; used at all four places. update warns when SUDO_USER still names no account.
+No unsafe code (the workspace forbids it), so getpwnam_r is not called directly.
+Test: simurvan-config tests::a_person_only_the_name_service_knows_is_found (the lookup injected).
+BEFORE (the lookup ignored, as the old code read the file only):
+test tests::a_person_only_the_name_service_knows_is_found ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+thread 'tests::a_person_only_the_name_service_knows_is_found' (11073) panicked at crates/simurvan-config/src/lib.rs:459:9:
+assertion `left == right` failed
+  left: None
+ right: Some("/home/saman/.config/simurvan/system.toml")
+
+AFTER:
+test tests::a_person_only_the_name_service_knows_is_found ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+
+simurvan-config, simurvan-cli, simurvan-doctor suites pass; clippy --all-targets -D warnings clean.
+Not tested on a machine with a homed/LDAP account.
