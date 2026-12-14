@@ -16,7 +16,7 @@
 
 pkgname=quickshell
 pkgver=0.3.2
-pkgrel=1.2
+pkgrel=1.3
 # The exact Qt this build links against: "qt6-base=6.12.1" (any pkgrel),
 # read when makepkg reads this file, after the build dependencies are in.
 _qt() {

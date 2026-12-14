@@ -47,7 +47,7 @@
 
 pkgname=hyprland
 pkgver=0.57.2
-pkgrel=2.4
+pkgrel=4.1
 pkgdesc='Dynamic tiling Wayland compositor (Simurvan build: vmwgfx dmabuf handles, background first frame, leave frame, cursor first frame, adopt frame)'
 # x86_64 only: aarch64 keeps Arch Linux ARM's Hyprland for now (ADR 0038).
 arch=(x86_64)
