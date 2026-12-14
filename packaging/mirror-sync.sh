@@ -7,10 +7,11 @@
 # Byte-for-byte: nothing is signed or rebuilt. For each channel the GitHub
 # database is verified against the repository key, package files the mirror
 # lacks are downloaded, checked against the database's SHA-256 and uploaded
-# with their .sig, then the databases, then files the database no longer
-# names are deleted (the order publish-github.sh uses, so the mirror's
-# database never names a missing file), and last the mirror's database must
-# be the same bytes as GitHub's. GitHub is only read.
+# with their .sig, then the databases (each with its signature: both staged,
+# then both swapped), then files the database no longer names are deleted
+# (the order publish-github.sh uses, so the mirror's database never names a
+# missing file), and last the mirror's database must be the same bytes as
+# GitHub's. GitHub is only read.
 #
 # Only free software is copied (ADR 0043: Codeberg's terms, section 2(1)):
 # a -nonfree channel ([simurvan-nonfree], GitHub only) is refused before
@@ -150,23 +151,36 @@ sync_channel() {
     # .../releases/ID/assets/ATTACHMENT_ID) once the old one is deleted:
     # an upload that fails leaves the mirror serving what it had, never
     # nothing (audit SH-8). A staged file an earlier run left is deleted.
-    up() {
-        local i old new
-        old=$(ids "$2")
-        if [[ -z $old ]]; then
+    # stage FILE NAME: a NAME the mirror lacks goes up under its name;
+    # one it has goes up as staged.NAME, and its attachment id is kept in
+    # STAGED for swap. swap NAME: the old NAME is deleted and staged.NAME
+    # renamed to NAME. up FILE NAME: both, for a file that moves alone.
+    declare -A STAGED=()
+    stage() {
+        local i new
+        if [[ -z $(ids "$2") ]]; then
             fj POST "$API/releases/$rid/assets?name=$2" -F "attachment=@$1" >/dev/null || die "$ch: upload of $2 failed"
-        else
-            while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done < <(ids "staged.$2")
-            new=$(fj POST "$API/releases/$rid/assets?name=staged.$2" -F "attachment=@$1" | jq -r .id) ||
-                die "$ch: upload of $2 failed (the mirror keeps the one it had)"
-            [[ $new =~ ^[0-9]+$ ]] || die "$ch: no attachment id for the upload of $2"
-            while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done <<<"$old"
-            fj PATCH "$API/releases/$rid/assets/$new" -H "Content-Type: application/json" \
-                -d "$(jq -n --arg n "$2" '{name: $n}')" >/dev/null ||
-                die "$ch: $2 is uploaded as staged.$2 (attachment $new) but could not be renamed: rename it to $2 on the mirror's $ch release"
+            say "$ch: uploaded $2"
+            return
         fi
-        say "$ch: uploaded $2"
+        while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done < <(ids "staged.$2")
+        new=$(fj POST "$API/releases/$rid/assets?name=staged.$2" -F "attachment=@$1" | jq -r .id) ||
+            die "$ch: upload of $2 failed (the mirror keeps the one it had)"
+        [[ $new =~ ^[0-9]+$ ]] || die "$ch: no attachment id for the upload of $2"
+        STAGED[$2]=$new
     }
+    swap() {
+        local i old new=${STAGED[$1]:-}
+        [[ -n $new ]] || return 0
+        old=$(ids "$1")
+        while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done <<<"$old"
+        fj PATCH "$API/releases/$rid/assets/$new" -H "Content-Type: application/json" \
+            -d "$(jq -n --arg n "$1" '{name: $n}')" >/dev/null ||
+            die "$ch: $1 is uploaded as staged.$1 (attachment $new) but could not be renamed: rename it to $1 on the mirror's $ch release"
+        unset 'STAGED[$1]'
+        say "$ch: uploaded $1"
+    }
+    up() { stage "$1" "$2" && swap "$2"; }
 
     # Packages first. A file of the same name and size is the same file
     # (package names carry their version and are never rebuilt in place).
@@ -182,10 +196,17 @@ sync_channel() {
         up "$d/$b.sig" "$b.sig"
         rm -f -- "$d/$b"
     done <"$d/pkgs.tsv"
-    # Then the databases, unless the mirror already has these bytes.
-    for n in db db.sig files files.sig; do
-        if get "$DL/$ch/$REPO_NAME.$n" "$d/mirror.$n" 2>/dev/null && same "$d/mirror.$n" "$d/$REPO_NAME.$n"; then continue; fi
-        up "$d/$REPO_NAME.$n" "$REPO_NAME.$n"
+    # Then the databases, unless the mirror already has these bytes. Each
+    # database and its signature are both staged before either replaces
+    # the old one (as publish-github.sh does), so a failed upload never
+    # leaves a new database beside an old signature (audit RX-CI-8).
+    for n in db files; do
+        for f in "$n" "$n.sig"; do
+            if get "$DL/$ch/$REPO_NAME.$f" "$d/mirror.$f" 2>/dev/null && same "$d/mirror.$f" "$d/$REPO_NAME.$f"; then continue; fi
+            stage "$d/$REPO_NAME.$f" "$REPO_NAME.$f"
+        done
+        swap "$REPO_NAME.$n"
+        swap "$REPO_NAME.$n.sig"
     done
     # Then whatever the database no longer names.
     want=$(cut -f1 "$d/pkgs.tsv" | awk '{ print; print $0 ".sig" }'; printf '%s\n' "$REPO_NAME".{db,db.sig,files,files.sig})

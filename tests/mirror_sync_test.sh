@@ -180,6 +180,19 @@ check "the next run copies the channel" sync testing
 check "now the new database" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$src/simurvan.db'"
 check "and no staging file is left" fails grep -q staged <<<"$(state testing)"
 
+# A database and its signature move together (audit RX-CI-8): both go up
+# staged before either replaces the old one, so a signature upload that
+# fails leaves the old database beside its old signature, never the new
+# database beside the old signature.
+cp "$src/simurvan.db" "$work/prev.db"
+make_channel tool-1.10-1
+for _ in 1 2 3 4; do echo "fail-upload staged.simurvan.db.sig"; done >"$work/fj/faults"
+check "a signature whose upload fails fails the run" fails sync testing
+: >"$work/fj/faults"
+check "and the database beside the old signature is still the old one" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$work/prev.db'"
+check "the next run copies the pair" sync testing
+check "now the new database and its signature" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$src/simurvan.db' && curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db.sig | cmp -s - '$src/simurvan.db.sig'"
+
 # Run from a directory holding files named like its variables (audit
 # SH-9: "rm -rf -- \"$d\" rel rid n s ..." removed them from $PWD).
 mkdir -p "$work/cwd/n" && for f in rel rid s want name id b sum size f; do echo keep >"$work/cwd/$f"; done
