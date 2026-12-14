@@ -5,6 +5,8 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (the installer writes the /.snapshots fstab line even when a commented one is there)
+- The snapper step skipped its fstab line when any line, a `#` comment included, mentioned `/.snapshots`, so a system whose only such line was commented out booted without the mount. Only a real line (mount point in field 2) counts now. Test: `tests/installer_test.sh` (SH-H3).
 ### Tests (a rollback waits for a running update, pacman, or a cut-off rollback)
 - `simurvan rollback` refuses, before any command runs, while an update holds its lock, while pacman's database lock exists, and while an earlier rollback's journal is unfinished. None of the three refusals had a test: removing any one of them left the suite green. Behaviour is unchanged. An unfinished *update* journal is still no reason to refuse, as docs/ROLLBACK.md promises: a rollback is the way out when an update's undo fails.
 - Tests: `rollback::tests::a_running_update_holds_a_rollback_off`, `a_running_pacman_holds_a_rollback_off`, `a_cut_off_rollback_is_finished_before_another_starts` (each fails with its refusal removed).
