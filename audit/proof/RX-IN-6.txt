@@ -1,0 +1,17 @@
+Audit RX-IN-6 (Info): step 7's block image write opened the root partition without O_EXCL. block_image::write opened the device with write(true) alone, so a partition mounted or claimed by something else (a race with another installer, RX-IN-1's case) was written over. Its comment also said "the bytes on the disk are the ones checked", while the SHA-256 covers the buffers handed to the device, not a read-back.
+
+Root cause (the RX-IN-5 commit): the open did not ask the kernel for an exclusive claim; on Linux, O_EXCL without O_CREAT on a block device fails with EBUSY when the device is mounted or held by another exclusive opener.
+Fix: block_image::write opens the device with O_EXCL (custom_flags, rustix OFlags::EXCL); a busy device is refused before a byte is written. The comment says the bytes handed to the device are checked, never read back. (On a regular file, as in the unit tests, Linux ignores O_EXCL without O_CREAT.)
+Test: tests/adr_0088_test.sh part 6 (as root, a loop device with an ext2 mounted from it): --block-image-write is refused, says "Device or resource busy", and the device's first MiB is unchanged. Skipped, said, without root, a loop device or mkfs.ext2.
+Limit: run here as root on a loop device; btrfs does not mount in this sandbox (part 5 skipped, as before). Not run on hardware.
+
+=== BEFORE (installer built from the RX-IN-5 commit): sudo INSTALLER=... bash tests/adr_0088_test.sh
+SKIP loop part: btrfs does not mount here (no btrfs module)
+FAIL a device with a file system mounted from it is refused
+FAIL as busy (opened with O_EXCL)
+FAIL and nothing of it is written
+49 passed, 3 failed, 1 skipped
+
+=== AFTER: sudo INSTALLER=... bash tests/adr_0088_test.sh
+SKIP loop part: btrfs does not mount here (no btrfs module)
+52 passed, 0 failed, 1 skipped
