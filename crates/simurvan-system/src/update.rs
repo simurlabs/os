@@ -3342,9 +3342,7 @@ mod tests {
         let r = t.path().to_owned();
         let cp = snap_dbs(&r, 20, Some(21));
         let kernel = upgrade_kernel(r.clone());
-        let _one = crate::interrupt::SENDING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _one = crate::interrupt::sending();
         let s = healthy(
             begin(&[], 20)
                 .effect(

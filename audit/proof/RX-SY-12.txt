@@ -12,3 +12,13 @@ test result: FAILED. 0 passed; 1 failed
 === AFTER
 test update::tests::recovery_undoes_with_the_signals_held ... ok
 cargo test -p simurvan-system --lib recover: test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 337 filtered out; finished in 10.07s
+
+=== FOLLOW-UP: a real-signal test read a signal another test left (PR #245, CI job "Update, undo, rollback, power cut (aarch64 VM)", 2026-12-14)
+CI (head 1eda7ec):
+  update::tests::a_real_hangup_while_pacman_runs_does_not_end_the_update panicked at crates/simurvan-system/src/update.rs:3374:9:
+  Err(Failed { program: "simurvan update", code: None, stderr: "stopped by Ctrl+C (SIGINT) before pacman started; nothing was changed; ..." })
+Root cause: the held signal is noted process-wide and reset only when a stretch of holds begins (interrupt::hold). Since recover holds too, the recover tests keep a stretch alive beside the real-signal tests, so the note one sending test left (SIGINT) was read by the next one, which never sent it. Test isolation only; the product code is unchanged.
+Fix: the sending tests take interrupt::sending(), which takes the SENDING lock and forgets the last note; no other test raises a signal, so the note is then the test's own.
+Evidence (40 runs each, cargo test -p simurvan-system --lib -- --test-threads=8 real_ recover a_ctrl_c):
+  BEFORE (1eda7ec): failed 9/40, each with the panic above
+  AFTER: failed 0/40 (27 passed per run); whole simurvan-system lib: 364 passed
