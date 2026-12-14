@@ -1,4 +1,4 @@
-# 0074. From the password to the desktop: one picture, a real progress line, faster than Omarchy
+# 0074. From the password to the desktop: one picture, a real progress line, faster than the third-party distro
 
 - Status: proposed (2026-12-09); decision 3 amended by [0079](0079-the-covers-first-frame-is-the-login-screens-picture-of-it.md) (the cover's first frame is the login screen's picture of it)
 - Date: 2026-12-09
@@ -6,14 +6,14 @@
 
 ## Context
 
-Saman, 2026-12-09, with a phone recording of an Omarchy 4.6 login on
-real hardware: we must be faster than Omarchy, a record. The target is
+Saman, 2026-12-09, with a phone recording of a third-party distro 4.6 login on
+real hardware: we must be faster than it, a record. The target is
 Return to the complete desktop in at most 2 s, as one picture.
 
-What the recording shows (30 fps; Omarchy learned from, nothing of its
+What the recording shows (30 fps; the third-party distro learned from, nothing of its
 code, art or numbers reused):
 
-| From Return | Omarchy 4.6 |
+| From Return | Third-party distro 4.6 |
 |---|---|
 | The field | becomes a short progress track under the logo at once |
 | The line | fills in steps, not on a clock, ~0.3 to ~7.4 s |
@@ -22,11 +22,11 @@ code, art or numbers reused):
 | Cover to desktop | one cross-fade of ~0.25 s, only ever lighter |
 | Dark frame | none at 30 fps |
 
-Omarchy's own documentation says the greeter to desktop hop is the one it
+The third-party distro's own documentation says the greeter to desktop hop is the one it
 does not cover: when the greeter's compositor exits, logind puts the VT
 back in text mode and the console takes the display until the session's
-compositor modesets (omacom/omarchy `docs/boot-splash.md`, "Limits";
-issue #21417).
+compositor modesets (its boot-splash documentation, "Limits", and a
+tracked issue).
 
 Simurvan before this, on the CI VM (ISO E2E install job, boot 1, from
 the password typed to the shell's island and rail in `hyprctl layers`):
@@ -94,7 +94,7 @@ pictures, not one (ADR 0048, Measured).
 6. **Fallbacks.**
    - **NVIDIA** (`nvidia-drm` drives a display): no frame is left
      (`bin/leave-frame`): flips around a handoff time out on some driver
-     versions (Omarchy #21998) and a closed framebuffer on its planes is
+     versions (a reported driver issue) and a closed framebuffer on its planes is
      not proven. The upstream exit; the cover and the line still carry
      the picture once the desktop draws.
    - **VMware SVGA** (vmwgfx refused, simpledrm on `nomodeset`, ADR
@@ -165,7 +165,7 @@ held back unless the three above fail.
   run, to that run's number plus 25 %, rounded up to 250 ms; then again
   with each change that makes it faster, never up without a new ADR.
   Saman's target: Return to the complete desktop in at most 2 s on the CI
-  VM, against Omarchy's ~8.5 s on real hardware.
+  VM, against the third-party distro's ~8.5 s on real hardware.
 
 ## Consequences
 

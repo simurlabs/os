@@ -271,13 +271,14 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         had: &had,
         held_back: &[],
     };
-    // From the journal's first line to the verdict, Ctrl+C and SIGTERM
-    // are held (ADR 0120): before pacman they stop the update cleanly,
+    // From the journal's first line to the verdict, Ctrl+C, SIGTERM and a
+    // hangup are held (ADR 0120, ADR 0154): before pacman they stop the update cleanly,
     // after it the update is carried to its verdict in this run.
     let ctrl_c = crate::interrupt::hold();
     let upgrade = opts.add.is_empty() && !opts.state_only;
     let done = protect(m, &pass).and_then(|first| match &first {
-        // A held-back retry is a second transaction: not after a Ctrl+C.
+        // A held-back retry is a second transaction: not after a Ctrl+C
+        // or a hangup.
         Outcome::Undone { held, .. }
             if upgrade && !held.is_empty() && m.exec.interrupted().is_none() =>
         {
@@ -292,17 +293,17 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     if let Some(sig) = m.exec.interrupted()
         && !stopped
     {
-        eprintln!(
+        crate::warn(&format!(
             "simurvan: {} came while the system was being changed: the update was carried to its end and checked first, never cut off half way (ADR 0120)",
             crate::interrupt::name(sig)
-        );
+        ));
     }
     done
 }
 
-/// The program an update stopped by Ctrl+C or SIGTERM before pacman
-/// started fails as ([`Error::Failed`] with no exit code): nothing was
-/// changed, and nothing more is said about the signal.
+/// The program an update stopped by Ctrl+C, SIGTERM or a hangup before
+/// pacman started fails as ([`Error::Failed`] with no exit code): nothing
+/// was changed, and nothing more is said about the signal.
 const STOPPED: &str = "simurvan update";
 
 /// The upgrade again after `first` was undone because the modules of
@@ -315,14 +316,14 @@ fn held_back<E: Exec>(
     held: Vec<crate::dkms::Gap>,
 ) -> Result<Outcome, Error> {
     let ignore = held_packages(&held);
-    eprintln!(
+    crate::warn(&format!(
         "simurvan: {}; updating everything else, {} held back",
         held.iter()
             .map(crate::dkms::Gap::text)
             .collect::<Vec<_>>()
             .join("; "),
         ignore
-    );
+    ));
     state::forget(m)?;
     let mut args: Vec<&str> = pass.args.to_vec();
     args.extend(["--ignore", ignore.as_str()]);
@@ -342,7 +343,7 @@ fn held_back<E: Exec>(
             warnings: second, ..
         } => {
             if let Err(e) = crate::hardware_rows::record_held(&m.path("/"), &held) {
-                eprintln!("simurvan: {e}");
+                crate::warn(&format!("simurvan: {e}"));
             }
             match first {
                 Outcome::Undone {
@@ -433,7 +434,7 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
         }
     };
     j.phase = Phase::PreTaken { pre };
-    record_before_pacman(m, &mut j)?;
+    record_before_pacman(m, &mut j, pre)?;
     // If pacman dies half way through /boot, the next boot must still start:
     // boot the kernel from before the update until it is over.
     if let Err(e) = fallback::arm(m) {
@@ -443,35 +444,36 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
             &mut j,
             &format!("stopped: could not set up the fallback boot entry ({e})"),
         );
+        warn_lone_pre(m, pre);
         return Err(e);
     }
-    // The last point where nothing has changed: a Ctrl+C or SIGTERM held
-    // since the journal's first line (`run`) stops the update here (ADR
-    // 0120).
+    // The last point where nothing has changed: a Ctrl+C, SIGTERM or
+    // hangup held since the journal's first line (`run`) stops the update
+    // here (ADR 0120, ADR 0154).
     if let Some(sig) = m.exec.interrupted() {
-        let _ = fallback::disarm(m);
-        let mut why = format!(
+        let why = format!(
             "stopped by {} before pacman started; nothing was changed",
             crate::interrupt::name(sig)
         );
-        finish(m, &mut j, &format!("stopped: {why}"));
-        // After the journal is finished, as for an update that changed
-        // nothing: its snapshot holds nothing anyone needs.
-        if let Err(e) = snapper::delete(&m.exec, &[pre]) {
-            use std::fmt::Write as _;
-            let _ = write!(
-                why,
-                "; snapshot {pre} could not be deleted ({e}): `sudo snapper -c root delete {pre}`"
-            );
-        }
         return Err(Error::Failed {
             program: STOPPED.into(),
             code: None,
-            stderr: why,
+            stderr: stop_before_pacman(m, &mut j, pre, why),
         });
     }
+    // A pacman started by someone else since the checks (`ready`): the
+    // update's own would fail on its lock, and its undo would then run
+    // underneath that pacman (audit RX-SY-2). Stopped here instead.
+    if m.path(PACMAN_LOCK).exists() || pacman_running(m) {
+        return Err(Error::Busy(stop_before_pacman(
+            m,
+            &mut j,
+            pre,
+            "another pacman started while the update got ready, so it stopped before its own; nothing was changed. Update again when that pacman is done".into(),
+        )));
+    }
     j.phase = Phase::Pacman { pre };
-    record_before_pacman(m, &mut j)?;
+    record_before_pacman(m, &mut j, pre)?;
 
     // snap-pac would take its own pre/post pair inside ours; this pair
     // already covers the whole transaction, so skip it (snap-pac reads
@@ -482,7 +484,7 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
     let code = if opts.state_only {
         0
     } else {
-        pacman_with_kept(m, &mut j, &skip_snap_pac, installs)?
+        pacman_with_kept(m, &mut j, pre, &skip_snap_pac, installs)?
     };
 
     settle(
@@ -498,6 +500,39 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
             held_back,
         },
     )
+}
+
+/// End the update at its last point before pacman, where nothing has
+/// changed: the fallback off, the journal finished as stopped for `why`,
+/// then the lone pre snapshot deleted. Returns `why`, with the command to
+/// delete the snapshot when that failed.
+fn stop_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry, pre: u32, mut why: String) -> String {
+    let _ = fallback::disarm(m);
+    finish(m, j, &format!("stopped: {why}"));
+    if let Some(how) = delete_lone_pre(m, pre) {
+        why.push_str("; ");
+        why.push_str(&how);
+    }
+    why
+}
+
+/// Delete the pre snapshot of an update that ended before pacman, once its
+/// journal is finished, as for an update that changed nothing: it holds
+/// nothing anyone needs, and left behind it would count as an update when
+/// old ones are pruned (audit RX-SY-8). Returns how to delete it by hand
+/// when that failed.
+fn delete_lone_pre<E: Exec>(m: &Machine<E>, pre: u32) -> Option<String> {
+    snapper::delete(&m.exec, &[pre]).err().map(|e| {
+        format!("snapshot {pre} could not be deleted ({e}): `sudo snapper -c root delete {pre}`")
+    })
+}
+
+/// [`delete_lone_pre`] where the update ends with another error: a failed
+/// delete is a warning.
+fn warn_lone_pre<E: Exec>(m: &Machine<E>, pre: u32) {
+    if let Some(how) = delete_lone_pre(m, pre) {
+        crate::warn(&format!("simurvan: {how}"));
+    }
 }
 
 /// For `--state-only`: whether a state fact differs, so there is something
@@ -526,10 +561,12 @@ fn state_differs<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<bool, Error>
 /// pacman for the protected update, with the kept kernel directories of
 /// releases it installs again out of its way (see
 /// [`crate::modules::stash_for`]). On an error nothing was changed: the
-/// fallback is off and the journal says why.
+/// fallback is off, the journal says why, and the pre snapshot `pre` is
+/// deleted.
 fn pacman_with_kept<E: Exec>(
     m: &Machine<E>,
     j: &mut Entry,
+    pre: u32,
     args: &[&str],
     installs: &[(String, PathBuf)],
 ) -> Result<i32, Error> {
@@ -541,6 +578,7 @@ fn pacman_with_kept<E: Exec>(
             j,
             &format!("stopped: could not move a kept kernel's modules aside ({e})"),
         );
+        warn_lone_pre(m, pre);
         return Err(e);
     }
     let ran = m.exec.live("env", args);
@@ -554,14 +592,15 @@ fn pacman_with_kept<E: Exec>(
             // pacman never started, so nothing changed.
             let _ = fallback::disarm(m);
             finish(m, j, &format!("stopped: pacman did not start ({e})"));
+            warn_lone_pre(m, pre);
             return Err(e);
         }
     };
     if let Err(e) = unstashed {
-        eprintln!(
+        crate::warn(&format!(
             "simurvan: a kept kernel's modules are still in {} ({e}); the next update, or the next blessed boot, puts them back",
             crate::modules::STASH
-        );
+        ));
     }
     Ok(code)
 }
@@ -570,9 +609,10 @@ fn pacman_with_kept<E: Exec>(
 /// fails, nothing has changed but the pre snapshot: the update ends there as
 /// when arming the fallback fails, with the fallback off and the journal
 /// finished, so the next update does not refuse over a run that changed
-/// nothing (audit SYS-19). A fallback that cannot be taken off now is taken
-/// off by the next update or boot (recovery), and the journal says so.
-fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry) -> Result<(), Error> {
+/// nothing (audit SYS-19), and the pre snapshot `pre` deleted. A fallback
+/// that cannot be taken off now is taken off by the next update or boot
+/// (recovery), and the journal says so.
+fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry, pre: u32) -> Result<(), Error> {
     let Err(e) = journal::write(m, j) else {
         return Ok(());
     };
@@ -585,6 +625,7 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry) -> Result<(), Er
         j,
         &format!("stopped: could not record that the update reached {reached} ({e}){left}"),
     );
+    warn_lone_pre(m, pre);
     Err(e)
 }
 
@@ -654,9 +695,9 @@ fn sync_once<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
             return Ok(());
         }
         if attempt < SYNC_ATTEMPTS {
-            eprintln!(
+            crate::warn(&format!(
                 "simurvan: could not sync the package databases; trying again in {SYNC_RETRY_SECS}s ({attempt}/{SYNC_ATTEMPTS})"
-            );
+            ));
             pause(SYNC_RETRY_SECS);
         }
     }
@@ -756,7 +797,7 @@ pub(crate) fn sync_for<E: Exec>(
 /// packaging mistake cannot turn ADR 0019 off without a word (audit SY-21).
 fn download<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
     if !m.path(PACMAN_FETCH).exists() {
-        eprintln!("simurvan: warning: {}", missing_fetch_warning());
+        crate::warn(&format!("simurvan: warning: {}", missing_fetch_warning()));
         return Ok(());
     }
     let code = m.exec.live(PACMAN_FETCH, &targets(add))?;
@@ -868,10 +909,10 @@ pub(crate) fn pacman_in_pair<E: Exec>(
     all.extend(args);
     let ran = m.exec.live("env", &all);
     if let Err(e) = snapper::create_post(&m.exec, pre, description) {
-        eprintln!(
+        crate::warn(&format!(
             "simurvan: no snapshot after `pacman {}` ({e}); snapshot {pre} is the system before it",
             args.join(" ")
-        );
+        ));
     }
     match ran? {
         0 => Ok(()),
@@ -907,7 +948,9 @@ fn sync_databases<E: Exec>(m: &Machine<E>, snapshot: bool) -> Result<(), Error> 
     // A repository that does not offer the package (an older publish) is
     // not a reason to stop: the machine stays on its snapshot.
     if m.exec.output("pacman", &["-Si", SNAPSHOT_PKG]).is_err() {
-        eprintln!("simurvan: the repository offers no {SNAPSHOT_PKG}; staying on {before}");
+        crate::warn(&format!(
+            "simurvan: the repository offers no {SNAPSHOT_PKG}; staying on {before}"
+        ));
         return Ok(());
     }
     let install = ["-S", "--needed", "--noconfirm", SNAPSHOT_PKG];
@@ -1275,6 +1318,14 @@ fn undo_update<E: Exec>(
     let Verdict { reasons, held, .. } = verdict;
     j.phase = Phase::Undoing { pre, post };
     note(m, j, &mut warnings);
+    // The undo puts back pacman's database and files: never underneath a
+    // pacman someone else started (audit RX-SY-2).
+    if other_pacman_stays(m) {
+        return Err(Error::Busy(format!(
+            "the update failed ({}), and another pacman is still running, so it was not undone underneath it. The kernel from before the update stays the boot default and the journal is left for recovery: once that pacman is done, run `sudo simurvan update --recover` (a reboot does the same before login). Your system before the update is snapshot {pre}",
+            reasons.join("; ")
+        )));
+    }
     match undo(m, pre, post, desktop, &j.known) {
         Ok(()) => {
             disarm(m, &mut warnings);
@@ -1296,6 +1347,31 @@ fn undo_update<E: Exec>(
     }
 }
 
+/// How long the undo of a failed update waits for a pacman someone else
+/// started before it leaves the undo to recovery.
+const OTHER_PACMAN_WAIT_SECS: u64 = 300;
+
+/// Whether a pacman is still running after waiting up to
+/// [`OTHER_PACMAN_WAIT_SECS`] for it. The update's own pacman has exited
+/// by now, so a running one is someone else's (its lock file alone proves
+/// nothing: the update's pacman may have been killed holding it).
+fn other_pacman_stays<E: Exec>(m: &Machine<E>) -> bool {
+    if !pacman_running(m) {
+        return false;
+    }
+    crate::warn(&format!(
+        "simurvan: another pacman is running; the failed update is undone once it is done (waiting up to {} minutes)",
+        OTHER_PACMAN_WAIT_SECS / 60
+    ));
+    for _ in 0..OTHER_PACMAN_WAIT_SECS {
+        pause(1);
+        if !pacman_running(m) {
+            return false;
+        }
+    }
+    true
+}
+
 /// Finish an update that was cut off, as the journal describes it. Safe to
 /// run at any time: with no unfinished update it changes nothing.
 ///
@@ -1310,6 +1386,7 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
     }
     let _lock = lock(m)?;
     crate::sweep_stale_temps(m);
+    let armed = fallback::is_armed(m);
     // A rollback cut off first: it decides which root this is, and the
     // update journal below is that root's (ADR 0094).
     let rollback = crate::rollback::recover(m)?;
@@ -1318,11 +1395,57 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Recovery, Error> {
     // again. The undo above already ran on the fallback kernel if the
     // machine booted it.
     fallback::disarm(m)?;
+    let reboot = modules_missing(m) && reboot_once(m, &action, rollback.as_ref(), armed);
     Ok(Recovery {
         action,
         rollback,
-        reboot: modules_missing(m),
+        reboot,
     })
+}
+
+/// Where recovery writes what it last rebooted for (inside the snapper
+/// filter's directory, so an undo leaves it as it is).
+const REBOOTED_FOR: &str = "/var/lib/simurvan/update/rebooted-for";
+
+/// Whether recovery reboots, the running kernel's modules being gone: only
+/// when this run changed what the next boot starts (an update undone, a
+/// rollback finished, or a fallback it took off, `armed`), and at most once
+/// for that recovery (audit RX-SY-3). A machine whose running kernel has no
+/// modules for any other reason (a custom kernel, a VM started with
+/// `-kernel`) is not rebooted at every boot, which looped before login.
+/// The recovery is named by its journals in [`REBOOTED_FOR`]; a name that
+/// cannot be written there is no reboot, so the loop cannot come back.
+fn reboot_once<E: Exec>(
+    m: &Machine<E>,
+    action: &Recovered,
+    rollback: Option<&crate::rollback::Resumed>,
+    armed: bool,
+) -> bool {
+    let mut what = Vec::new();
+    if let Some(crate::rollback::Resumed::Finished { number, .. }) = rollback {
+        what.push(format!("rollback to snapshot {number}"));
+    }
+    if matches!(action, Recovered::Undone { .. }) || armed {
+        let started = read_journal(m).ok().flatten().map_or(0, |j| j.started);
+        what.push(format!("update started at {started}"));
+    }
+    if what.is_empty() {
+        return false;
+    }
+    let name = what.join(", ");
+    let path = m.path(REBOOTED_FOR);
+    if std::fs::read_to_string(&path).is_ok_and(|done| done.trim() == name) {
+        return false;
+    }
+    match crate::write_atomic(&path, format!("{name}\n").as_bytes()) {
+        Ok(()) => true,
+        Err(e) => {
+            crate::warn(&format!(
+                "simurvan: the running kernel has no modules, but recovery cannot record a reboot ({e}); reboot by hand"
+            ));
+            false
+        }
+    }
 }
 
 fn recover_journal<E: Exec>(m: &Machine<E>) -> Result<Recovered, Error> {
@@ -1357,11 +1480,19 @@ fn recover_journal<E: Exec>(m: &Machine<E>) -> Result<Recovered, Error> {
                 &mut j,
                 &format!("stopped at {what}, before pacman ran; nothing changed"),
             );
+            // `started` names no snapshot: one taken before the cut is left
+            // to the prune, which counts only pairs (audit RX-SY-8).
+            if let Phase::PreTaken { pre } = phase {
+                warn_lone_pre(m, pre);
+            }
             Ok(Recovered::Closed { phase: what })
         }
         Phase::Verified { pre, post } => {
             finish(m, &mut j, &format!("updated, snapshots {pre}..{post}"));
             Ok(Recovered::Kept { pre, post })
+        }
+        Phase::Pacman { pre } if no_transaction_since(m, j.started) => {
+            close_before_transaction(m, &mut j, pre)
         }
         Phase::Pacman { pre }
         | Phase::Applied {
@@ -1378,6 +1509,93 @@ fn recover_journal<E: Exec>(m: &Machine<E>) -> Result<Recovered, Error> {
             post: Some(post),
         } => recover_undo(m, &mut j, pre, Some(post)),
     }
+}
+
+/// pacman's log: libalpm writes `[ALPM] transaction started` to it after
+/// its download and its `PreTransaction` hooks, before it changes the first
+/// package (lib/libalpm/trans.c, `alpm_trans_commit`).
+const PACMAN_LOG: &str = "/var/log/pacman.log";
+
+/// Whether pacman's log proves that no pacman transaction began since
+/// `since` (Unix seconds): a pacman run is logged since then
+/// (`[PACMAN] Running`), so the log is the one pacman writes, and no
+/// `[ALPM] transaction started` is. Anything else (no log, a `LogFile`
+/// elsewhere, a log with no line since then) proves nothing, and the
+/// caller undoes as before (ADR 0154).
+fn no_transaction_since<E: Exec>(m: &Machine<E>, since: u64) -> bool {
+    let Ok(log) = std::fs::read(m.path(PACMAN_LOG)) else {
+        return false;
+    };
+    let mut ran = false;
+    for line in String::from_utf8_lossy(&log).lines() {
+        if log_time(line).is_none_or(|at| at < since) {
+            continue;
+        }
+        if line.contains("] [ALPM] transaction started") {
+            return false;
+        }
+        ran |= line.contains("] [PACMAN] Running '");
+    }
+    ran
+}
+
+/// The Unix time a pacman log line starts with
+/// (`[2026-12-14T13:09:00+0330] …`); `None` for another form.
+fn log_time(line: &str) -> Option<u64> {
+    /// The three numbers `text` holds between `sep`; `None` for any other
+    /// count.
+    fn three(text: &str, sep: char) -> Option<[i64; 3]> {
+        let mut parts = text.split(sep).map(|p| p.parse::<i64>().ok());
+        let all = [parts.next()??, parts.next()??, parts.next()??];
+        parts.next().is_none().then_some(all)
+    }
+    let stamp = line.strip_prefix('[')?.split(']').next()?;
+    let (date, rest) = stamp.split_once('T')?;
+    let (clock, zone) = rest.split_at(rest.find(['+', '-'])?);
+    let [year, month, day] = three(date, '-')?;
+    let [hour, minute, second] = three(clock, ':')?;
+    let (sign, offset) = match zone.split_at(1) {
+        ("+", offset) => (1, offset),
+        (_, offset) => (-1, offset),
+    };
+    let (zone_hours, zone_minutes) = offset.split_at_checked(2)?;
+    if zone_minutes.len() != 2 {
+        return None;
+    }
+    let shift =
+        sign * (zone_hours.parse::<i64>().ok()? * 3600 + zone_minutes.parse::<i64>().ok()? * 60);
+    let local =
+        crate::days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
+    u64::try_from(local - shift).ok()
+}
+
+/// An update cut off at `pacman` whose pacman began no transaction (its
+/// log says so, [`no_transaction_since`]): it changed nothing, so nothing
+/// is undone; whatever changed in `@` since its pre snapshot is someone
+/// else's (ADR 0154). Closed as an update stopped before pacman is: the
+/// lock a killed pacman left removed, the lone pre snapshot deleted.
+fn close_before_transaction<E: Exec>(
+    m: &Machine<E>,
+    j: &mut Entry,
+    pre: u32,
+) -> Result<Recovered, Error> {
+    let what = j.phase.to_string();
+    // No pacman is running (checked by the caller).
+    let lck = m.path(PACMAN_LOCK);
+    if lck.exists() {
+        std::fs::remove_file(&lck).map_err(crate::io_err(&lck))?;
+    }
+    finish(
+        m,
+        j,
+        &format!("stopped at {what}: pacman began no transaction (pacman.log); nothing changed"),
+    );
+    if let Err(e) = snapper::delete(&m.exec, &[pre]) {
+        crate::warn(&format!(
+            "simurvan: snapshot {pre} holds nothing an update changed and could not be deleted ({e}); delete it with `sudo snapper -c root delete {pre}`"
+        ));
+    }
+    Ok(Recovered::Closed { phase: what })
 }
 
 fn recover_undo<E: Exec>(
@@ -3036,13 +3254,30 @@ mod tests {
     /// to its undo and finishes the journal.
     #[test]
     fn a_real_ctrl_c_while_pacman_runs_does_not_end_the_update() {
+        // SIGINT, as Ctrl+C sends it; SIGTERM, handled the same, when the
+        // test runner was started with SIGINT ignored (a background job).
+        let sig = crate::interrupt::sendable().expect("SIGINT or SIGTERM not ignored");
+        a_real_signal_while_pacman_runs_does_not_end_the_update(sig);
+    }
+
+    /// Audit RX-SY-1, ADR 0154: a real SIGHUP while pacman runs, as the
+    /// kernel sends it when the terminal window is closed or the SSH link
+    /// drops. It ended the process there (the test binary itself died), so
+    /// the journal stayed at `pacman` and the next boot undid everything
+    /// changed since; the update now goes on to its verdict. (A runner
+    /// started under `nohup` ignores SIGHUP, and so does the update then.)
+    #[test]
+    fn a_real_hangup_while_pacman_runs_does_not_end_the_update() {
+        a_real_signal_while_pacman_runs_does_not_end_the_update(signal_hook::consts::SIGHUP);
+    }
+
+    /// `sig`, sent for real while pacman runs (which then fails): the
+    /// update is undone in the same run and its journal finished.
+    fn a_real_signal_while_pacman_runs_does_not_end_the_update(sig: i32) {
         let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         let cp = snap_dbs(&r, 20, Some(21));
         let kernel = upgrade_kernel(r.clone());
-        // SIGINT, as Ctrl+C sends it; SIGTERM, handled the same, when the
-        // test runner was started with SIGINT ignored (a background job).
-        let sig = crate::interrupt::sendable().expect("SIGINT or SIGTERM not ignored");
         let _one = crate::interrupt::SENDING
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -3117,6 +3352,77 @@ mod tests {
         assert!(!fallback::is_armed(&m), "the fallback is off again");
         assert_eq!(phase(&r), "finished");
         assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+    }
+
+    /// Audit RX-SY-2: someone runs `pacman -S foo` while the update takes
+    /// its pre snapshot. The update's own pacman would fail on the lock
+    /// and its undo would run underneath that pacman; it stops before its
+    /// own instead, with nothing changed.
+    #[test]
+    fn a_pacman_started_after_the_checks_stops_the_update_before_its_own() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let other = r.clone();
+        let s = healthy(
+            Script::default()
+                .out(DF, "Avail\n53687091200\n")
+                .out(SYNC, "")
+                .fail(QSNAP, "error: package 'simurvan-snapshot' was not found"),
+            &[],
+        )
+        .effect(
+            PRE,
+            move || {
+                write(&other, "proc/4243/comm", "pacman\n");
+                write(&other, "var/lib/pacman/db.lck", "");
+            },
+            Reply::Out("20\n".into()),
+        )
+        .out("snapper --no-dbus -c root delete 20", "");
+        let m = machine(&r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::Busy(why))
+                if why.contains("another pacman started") && why.contains("nothing was changed")),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!m.exec.seen().iter().any(|c| c.contains("pacman -Su")));
+        assert!(!fallback::is_armed(&m), "the fallback is off again");
+        assert_eq!(phase(&r), "finished");
+    }
+
+    /// Audit RX-SY-2: the update's pacman failed (here: another pacman
+    /// took the lock between the check and its start). The undo would put
+    /// back pacman's database and files underneath that pacman; it waits,
+    /// and when that pacman stays, the journal is left for recovery with
+    /// the fallback the boot default.
+    #[test]
+    fn a_failed_update_is_not_undone_underneath_another_pacman() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let other = r.clone();
+        let s = begin(&[], 20)
+            .effect(
+                PACMAN,
+                move || write(&other, "proc/4243/comm", "pacman\n"),
+                Reply::Code(1),
+            )
+            .out(&post(20), "21\n")
+            .out("snapper --no-dbus -c root status 20..21", "c..... /usr\n");
+        let m = machine(&r, s);
+        let got = run(&m, &opts());
+        assert!(
+            matches!(&got, Err(Error::Busy(why))
+                if why.contains("another pacman is still running") && why.contains("not undone")),
+            "{got:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!m.exec.seen().iter().any(|c| c.contains("undochange")));
+        assert_eq!(phase(&r), "undoing");
+        // Once that pacman is done, recovery undoes it.
+        assert!(std::fs::remove_dir_all(r.join("proc/4243")).is_ok());
+        assert!(!other_pacman_stays(&m));
     }
 
     #[test]
@@ -3416,6 +3722,33 @@ mod tests {
             }])
         );
         assert_eq!(record_row(&r)["status"], "applied");
+    }
+
+    /// Audit RX-SY-13, ADR 0154: the held-back update above warns before
+    /// its snapshot (no pacman-fetch here) and says what it holds back
+    /// while it is being carried to its verdict. Run again with its
+    /// standard error a pipe nobody reads (`| tee log` after Ctrl+C; a
+    /// terminal that hung up answers EIO the same way), `eprintln!`
+    /// panicked at the first of these; in the held window that leaves the
+    /// journal with no verdict.
+    #[test]
+    fn a_dead_standard_error_does_not_end_an_update_half_way() {
+        let exe = std::env::current_exe().expect("the test binary");
+        let (reader, writer) = std::io::pipe().expect("a pipe");
+        drop(reader);
+        let status = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "update::tests::a_kernel_whose_wl_does_not_build_is_held_back_alone_and_the_rest_is_updated",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(writer)
+            .status()
+            .expect("the test binary runs");
+        assert!(status.success(), "{status}");
     }
 
     #[test]
@@ -4246,13 +4579,89 @@ mod tests {
         );
     }
 
+    /// Audit RX-SY-3: a running kernel with no modules on disk (a custom
+    /// kernel, a VM started with `-kernel`) and nothing recovered: the
+    /// recovery service ran at every boot (the journal stays) and rebooted
+    /// every time, a loop before login. Nothing recovered is no reboot.
     #[test]
-    fn recovery_reboots_when_the_running_kernel_has_no_modules() {
+    fn recovery_with_nothing_recovered_does_not_reboot() {
         let t = setup().expect("test fixture");
         let r = t.path();
         write(r, "proc/sys/kernel/osrelease", "6.16.0-arch1-1\n");
         let m = machine(r, Script::default());
-        assert_eq!(recover(&m).ok().map(|r| r.reboot), Some(true));
+        assert_eq!(recover(&m).ok().map(|r| r.reboot), Some(false));
+        journal_at(
+            r,
+            "version=1\nstarted=1795000000\nphase=finished\nresult=ok\n",
+        );
+        for _ in 0..2 {
+            let rec = recover(&m).ok();
+            assert_eq!(rec.as_ref().map(|r| &r.action), Some(&Recovered::Nothing));
+            assert_eq!(rec.map(|r| r.reboot), Some(false));
+        }
+    }
+
+    /// Audit RX-SY-3, ADR 0010: an undo on the kernel it took away reboots
+    /// into the restored one, once for that recovery.
+    #[test]
+    fn recovery_reboots_once_after_undoing_the_running_kernel() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        upgrade_kernel(r.clone())();
+        // The new kernel runs; the undo takes its modules away.
+        write(&r, "proc/sys/kernel/osrelease", "6.18.0-arch1-1\n");
+        journal_at(
+            &r,
+            "version=1\nstarted=1795000000\nphase=pacman\npre=60\ndesktop=\n",
+        );
+        let cp = snap_dbs(&r, 60, Some(61));
+        let s = Script::default()
+            .out(&post_as(60, "simurvan update (interrupted)"), "61\n")
+            .effect(
+                "snapper --no-dbus -c root undochange 60..61",
+                undo_kernel(r.clone()),
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "");
+        let m = machine(&r, healthy(s, &[]));
+        let rec = recover(&m).ok();
+        assert_eq!(
+            rec.as_ref().map(|r| &r.action),
+            Some(&Recovered::Undone { pre: 60 })
+        );
+        assert_eq!(rec.map(|r| r.reboot), Some(true));
+        // The same recovery again (its finish not on disk) reboots no more.
+        assert!(!reboot_once(
+            &m,
+            &Recovered::Undone { pre: 60 },
+            None,
+            false
+        ));
+        assert!(!r.join("usr/lib/modules/6.18.0-arch1-1").exists());
+    }
+
+    /// ADR 0010: a verified update whose fallback was still the default
+    /// (the machine booted the kernel from before it, without its modules):
+    /// recovery takes the fallback off and reboots into the new kernel.
+    #[test]
+    fn recovery_reboots_after_taking_off_the_fallback_of_a_verified_update() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        with_entry(&r);
+        write(&r, "boot/simurvan-fallback/armed", "");
+        write(&r, "proc/sys/kernel/osrelease", "6.16.0-arch1-1\n");
+        journal_at(
+            &r,
+            "version=1\nstarted=1795000000\nphase=verified\npre=7\npost=8\n",
+        );
+        let m = machine(&r, Script::default().out(DISARM, ""));
+        let rec = recover(&m).ok();
+        assert_eq!(
+            rec.as_ref().map(|r| &r.action),
+            Some(&Recovered::Kept { pre: 7, post: 8 })
+        );
+        assert_eq!(rec.map(|r| r.reboot), Some(true));
+        assert!(!fallback::is_armed(&m));
     }
 
     #[test]
@@ -4264,19 +4673,30 @@ mod tests {
 
     #[test]
     fn recover_closes_an_update_that_stopped_before_pacman() {
-        for text in [
-            "version=1\nphase=started\n",
-            "version=1\nphase=pre-taken\npre=7\n",
+        // Nothing to undo; the lone pre snapshot, when the journal names
+        // it, is deleted (audit RX-SY-8).
+        for (text, deleted) in [
+            ("version=1\nphase=started\n", None),
+            (
+                "version=1\nphase=pre-taken\npre=7\n",
+                Some("snapper --no-dbus -c root delete 7"),
+            ),
         ] {
             let t = setup().expect("test fixture");
             let r = t.path();
             journal_at(r, text);
-            let m = machine(r, Script::default());
+            let s = deleted.map_or_else(Script::default, |d| Script::default().out(d, ""));
+            let m = machine(r, s);
             assert!(
                 matches!(recover(&m).map(|r| r.action), Ok(Recovered::Closed { .. })),
                 "{text}"
             );
-            assert!(m.exec.seen().is_empty(), "nothing to undo: {text}");
+            assert_eq!(
+                m.exec.seen(),
+                Vec::from_iter(deleted.map(str::to_owned)),
+                "nothing to undo: {text}"
+            );
+            assert!(m.exec.done(), "{text}");
             assert_eq!(phase(r), "finished");
         }
     }
@@ -4377,6 +4797,79 @@ mod tests {
                 .map(|r| r.action),
             Some(Recovered::Nothing)
         );
+    }
+
+    /// Audit RX-SY-1, ADR 0154: the update was cut off while its pacman
+    /// was still downloading (a hangup of an older simurvan, a kill, a
+    /// power cut): pacman's log has its run but no transaction since the
+    /// update started. Nothing it did needs undoing, and an undo would take
+    /// back everything changed in `@` since (the person's own work
+    /// included), so the journal is closed: no snapshot taken, nothing
+    /// undone, the lone pre snapshot and the stale lock gone.
+    #[test]
+    fn recover_closes_an_update_whose_pacman_began_no_transaction() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        // started=1795000000 is 2026-11-18T11:06:40Z, 14:36:40 at +0330.
+        journal_at(
+            &r,
+            "version=1\nstarted=1795000000\nphase=pacman\npre=60\ndesktop=\n",
+        );
+        write(&r, "var/lib/pacman/db.lck", "");
+        write(
+            &r,
+            "var/log/pacman.log",
+            "[2026-11-17T10:00:00+0330] [PACMAN] Running 'pacman -S foo'\n\
+             [2026-11-17T10:00:01+0330] [ALPM] transaction started\n\
+             [2026-11-17T10:00:02+0330] [ALPM] installed foo (1-1)\n\
+             [2026-11-17T10:00:02+0330] [ALPM] transaction completed\n\
+             [2026-11-18T14:36:41+0330] [PACMAN] Running 'pacman -Su --noconfirm'\n\
+             [2026-11-18T14:36:41+0330] [PACMAN] starting full system upgrade\n",
+        );
+        let s = Script::default().out("snapper --no-dbus -c root delete 60", "");
+        let m = machine(&r, s);
+        assert_eq!(
+            recover(&m).ok().map(|r| r.action),
+            Some(Recovered::Closed {
+                phase: "pacman (snapshot 60)".into()
+            })
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!r.join("var/lib/pacman/db.lck").exists());
+        assert_eq!(phase(&r), "finished");
+    }
+
+    /// ADR 0154: only a log that proves no transaction began closes an
+    /// update cut off at `pacman`; anything else is undone as before.
+    #[test]
+    fn only_pacmans_log_proves_that_no_transaction_began() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let m = machine(&r, Script::default());
+        let since = 1_795_000_000;
+        let ran = "[2026-11-18T11:06:41+0000] [PACMAN] Running 'pacman -Su'\n";
+        // No log at all: the log may be elsewhere (LogFile) or syslog.
+        assert!(!no_transaction_since(&m, since));
+        write(&r, "var/log/pacman.log", ran);
+        assert!(no_transaction_since(&m, since));
+        // A transaction began after the update started: undo.
+        write(
+            &r,
+            "var/log/pacman.log",
+            &format!("{ran}[2026-11-18T07:37:00-0330] [ALPM] transaction started\n"),
+        );
+        assert!(!no_transaction_since(&m, since));
+        // No pacman run logged since the update started: no proof.
+        write(
+            &r,
+            "var/log/pacman.log",
+            "[2026-11-18T11:06:39+0000] [PACMAN] Running 'pacman -Sy'\n",
+        );
+        assert!(!no_transaction_since(&m, since));
+        assert_eq!(log_time("[2026-11-18T14:36:40+0330] [ALPM] x"), Some(since));
+        assert_eq!(log_time("[2026-11-18T07:36:40-0330] [ALPM] x"), Some(since));
+        assert_eq!(log_time("[2026-11-18 11:06] [PACMAN] old form"), None);
+        assert_eq!(log_time("not a log line"), None);
     }
 
     /// Audit SY-17 review: a boot that does not name `@` stops a new update
@@ -5333,6 +5826,40 @@ mod tests {
             warnings[1].contains("snapper -c root delete 74 75"),
             "{warnings:?}"
         );
+    }
+
+    #[test]
+    fn every_stop_before_pacman_deletes_its_lone_pre_snapshot() {
+        // A pre snapshot without its post counts as an update when old
+        // ones are pruned, so lone ones pushed real rollback points out
+        // (audit RX-SY-8). Each stop after the pre snapshot and before
+        // pacman deletes it once the journal is finished.
+        for (point, pre) in [
+            ("arm", 72),
+            ("journal:pre-taken", 73),
+            ("journal:pacman", 74),
+        ] {
+            let t = setup().expect("test fixture");
+            let r = t.path();
+            with_entry(r);
+            let delete = format!("snapper --no-dbus -c root delete {pre}");
+            let s = match point {
+                "arm" => begin(&[], pre).fail(ARM, "Failed to write EFI variable"),
+                "journal:pacman" => begin(&[], pre).out(ARM, "").out(DISARM, ""),
+                _ => begin(&[], pre),
+            }
+            .out(&delete, "");
+            let m = machine(r, s);
+            if point.starts_with("journal:") {
+                crate::failpoint::arm(point);
+            }
+            let got = run(&m, &opts());
+            crate::failpoint::disarm_all();
+            assert!(got.is_err(), "{point}: {got:?}");
+            assert!(m.exec.done(), "{point}: {:?}", m.exec.seen());
+            assert_eq!(m.exec.seen().last(), Some(&delete), "{point}");
+            assert_eq!(phase(r), "finished", "{point}");
+        }
     }
 
     #[test]

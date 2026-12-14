@@ -1,0 +1,41 @@
+# audit RX-SY-8 (low): pre snapshots left by updates that stopped before pacman pushed real rollback points out
+Finding: only the Ctrl+C / other-pacman stop (`stop_before_pacman`) deleted the lone pre snapshot. A failed fallback
+arm, a failed journal write before pacman (`record_before_pacman`), a failed move of kept modules, "pacman did not
+start", and recovery of a journal at `pre-taken` left it. `snapper::older_than_the_kept_updates` counted every
+`pre` with the update description as an update, so `keep_snapshots` lone pres made the next prune delete every real
+update pair older than the newest one.
+Root cause: the prune's notion of an update was "a pre snapshot", not "a pre with its post"; and the stop paths
+before pacman did not share the lone-pre deletion.
+Fix: (1) prune counts as updates only pre snapshots that have a post; lone pres at or below the boundary go with the
+older pairs (an applied update whose post could not be taken is likewise not counted, so more pairs are kept, never
+fewer); (2) `delete_lone_pre` / `warn_lone_pre` delete the pre after the journal is finished on every stop between
+the pre snapshot and pacman (arm failure, `record_before_pacman` failure, stash failure, pacman did not start;
+`stop_before_pacman` uses it too); (3) recovery of a journal at `pre-taken` deletes the pre it names (`started`
+names none; the prune handles such a snapshot). Consistent with ADR 0120 d2; no new ADR.
+Changed expected value: update::tests::recover_closes_an_update_that_stopped_before_pacman expected no command at
+all for `pre-taken pre=7`; it now expects exactly `snapper --no-dbus -c root delete 7` (and still none for
+`started`).
+Tests: snapper::tests::a_pre_snapshot_without_its_post_is_not_counted_as_an_update,
+update::tests::every_stop_before_pacman_deletes_its_lone_pre_snapshot,
+update::tests::recover_closes_an_update_that_stopped_before_pacman (changed, see above). All three fail before.
+Before = commit 35db05e (RX-SY-5) with only these test changes; after = this commit.
+
+=== BEFORE
+running 3 tests
+test snapper::tests::a_pre_snapshot_without_its_post_is_not_counted_as_an_update ... FAILED
+test update::tests::recover_closes_an_update_that_stopped_before_pacman ... FAILED
+test update::tests::every_stop_before_pacman_deletes_its_lone_pre_snapshot ... FAILED
+thread 'snapper::tests::a_pre_snapshot_without_its_post_is_not_counted_as_an_update' (17756) panicked at crates/simurvan-system/src/snapper.rs:289:9:
+  left: [1, 2, 3, 4, 5]
+ right: []
+thread 'update::tests::recover_closes_an_update_that_stopped_before_pacman' (17758) panicked at crates/simurvan-system/src/update.rs:4668:13:
+  left: []
+ right: ["snapper --no-dbus -c root delete 7"]
+thread 'update::tests::every_stop_before_pacman_deletes_its_lone_pre_snapshot' (17757) panicked at crates/simurvan-system/src/update.rs:5833:13:
+arm: ["df --output=avail -B1 /", "pacman -Sy", "pacman -Q simurvan-snapshot", "pacman -Dk", "/usr/bin/pacman --version", "/usr/bin/snapper --version", "/usr/lib/systemd/systemd --version", "/usr/bin/simurvan --version", "snapper --no-dbus -c root create --type pre --print-number --userdata important=yes --description simurvan update", "bootctl set-default simurvan-fallback-9a35eb8398d6262d.conf"]
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 354 filtered out; finished in 0.02s
+=== AFTER (cargo test -p simurvan-system --locked --lib, whole suite)
+test snapper::tests::a_pre_snapshot_without_its_post_is_not_counted_as_an_update ... ok
+test update::tests::every_stop_before_pacman_deletes_its_lone_pre_snapshot ... ok
+test update::tests::recover_closes_an_update_that_stopped_before_pacman ... ok
+test result: ok. 357 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.27s

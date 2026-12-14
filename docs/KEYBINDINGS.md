@@ -44,7 +44,7 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 | `MOD+grave` | `project.previous` | back to previous project |
 | `MOD+SHIFT+P` | `project.save` | save current session now |
 
-## Windows
+## Window management
 
 | Chord | Action id | Does |
 |---|---|---|

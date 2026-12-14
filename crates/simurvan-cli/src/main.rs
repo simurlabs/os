@@ -25,6 +25,15 @@ macro_rules! say {
     };
 }
 
+/// A line on stderr, as `eprintln!` takes it, through [`tell`]: never a
+/// panic, so a terminal that hung up does not turn an update's verdict
+/// into exit 101 (audit RX-SY-13, ADR 0154).
+macro_rules! tell {
+    ($($arg:tt)*) => {
+        $crate::tell(&format!("{}\n", format_args!($($arg)*)))
+    };
+}
+
 mod machine;
 mod shell_cmds;
 mod sys_cmds;
@@ -290,7 +299,7 @@ enum BootCmd {
     /// after a boot through it (run by a pacman hook; ADR 0021).
     LimineUpdate,
     /// Write Limine's menu again: Simurvan's look, and the other systems on
-    /// this machine (Windows installed later shows up; ADR 0023). An edit
+    /// this machine (a system installed later shows up; ADR 0023). An edit
     /// made to limine.conf by hand is kept in /etc/simurvan/boot/limine.d/
     /// first (ADR 0131).
     Config,
@@ -974,8 +983,17 @@ pub(crate) fn say(text: &str) {
     if let Err(e) = write_stdout(text)
         && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
     {
-        eprintln!("warning: could not write the output: {e}");
+        tell!("warning: could not write the output: {e}");
     }
+}
+
+/// Writes `text` to stderr; [`tell!`] takes it as `eprintln!` does. A
+/// failed write is dropped: after a hangup the terminal answers EIO, a
+/// reader that went away EPIPE, and `eprintln!` panics on both (audit
+/// RX-SY-13, ADR 0154). The exit code still says how the command ended.
+pub(crate) fn tell(text: &str) {
+    let mut err = std::io::stderr().lock();
+    let _ = err.write_all(text.as_bytes()).and_then(|()| err.flush());
 }
 
 /// [`emit`] when `text` is what the command gives, else [`say`].

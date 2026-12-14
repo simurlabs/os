@@ -22,6 +22,16 @@
 //!
 //! Every external program goes through [`Exec`] and every file through the
 //! [`Machine`]'s root, so the whole flow is tested without a real machine.
+//!
+//! Nothing here prints with `print!`/`eprintln!`, which panic when the
+//! terminal is gone (a hangup) or the reader of a pipe went away: a panic
+//! in the middle of an update leaves it without its verdict. Messages go
+//! through [`warn`] (audit RX-SY-13, ADR 0154).
+#![deny(
+    clippy::print_stderr,
+    clippy::print_stdout,
+    reason = "a write to a dead terminal must not end an update half way (ADR 0154)"
+)]
 
 pub mod arch;
 pub mod boot;
@@ -420,6 +430,21 @@ pub(crate) fn settle_rename(path: &std::path::Path) -> std::io::Result<()> {
     std::fs::File::open(dir)?.sync_all()
 }
 
+/// Say `text` on standard error, as a line. A failed write is dropped:
+/// after a hangup the terminal answers every write with EIO, and a reader
+/// that went away (`| tee log`, Ctrl+C) with EPIPE, and `eprintln!` would
+/// then panic in the middle of an update that is being carried to its
+/// verdict (audit RX-SY-13, ADR 0154). What the update did is in its
+/// journal and its result either way.
+pub(crate) fn warn(text: &str) {
+    warn_to(&mut std::io::stderr().lock(), text);
+}
+
+/// [`warn`] to `out`.
+fn warn_to(out: &mut impl std::io::Write, text: &str) {
+    let _ = writeln!(out, "{text}").and_then(|()| out.flush());
+}
+
 /// UTC time as `YYYYMMDDTHHMMSSZ`, for names that sort by time.
 pub fn utc_stamp(unix_secs: u64) -> String {
     let days = unix_secs / 86_400;
@@ -431,6 +456,17 @@ pub fn utc_stamp(unix_secs: u64) -> String {
         (rem % 3600) / 60,
         rem % 60
     )
+}
+
+/// A proleptic Gregorian date to days since 1970-01-01 (Howard Hinnant's
+/// `days_from_civil`, the inverse of [`civil_from_days`]).
+pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
 }
 
 /// Days since 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's
@@ -476,6 +512,14 @@ mod tests {
     }
 
     #[test]
+    fn days_from_civil_is_the_inverse_of_civil_from_days() {
+        for z in [-1, 0, 1, 59, 60, 11_016, 20_775, 2_932_896] {
+            let (y, m, d) = civil_from_days(z);
+            assert_eq!(days_from_civil(y, m.into(), d.into()), z, "{y}-{m}-{d}");
+        }
+    }
+
+    #[test]
     fn temp_files_are_known_by_their_writer() {
         assert_eq!(
             temp_writer(".limine.conf.simurvan-123.tmp"),
@@ -501,6 +545,25 @@ mod tests {
             Some(TempWriter::Process(std::process::id()))
         );
         assert_eq!(tmp.as_deref().and_then(Path::parent), p.parent());
+    }
+
+    /// Audit RX-SY-13: a message to a terminal that hung up (EIO) or a
+    /// pipe whose reader went away (EPIPE) is dropped, never a panic.
+    #[test]
+    fn a_message_to_a_dead_terminal_is_dropped() {
+        struct Dead;
+        impl std::io::Write for Dead {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::from_raw_os_error(5))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Err(std::io::Error::from_raw_os_error(5))
+            }
+        }
+        warn_to(&mut Dead, "simurvan: still here");
+        let mut out = Vec::new();
+        warn_to(&mut out, "simurvan: said");
+        assert_eq!(out, b"simurvan: said\n");
     }
 
     #[test]

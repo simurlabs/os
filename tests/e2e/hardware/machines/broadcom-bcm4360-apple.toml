@@ -20,7 +20,6 @@ machine = "broadcom-bcm4360-apple"
 what = "Broadcom BCM4360 Wi-Fi (14e4:43a0) on Apple's board 106b:0117, the card alone on QEMU q35: wl's, left for the first boot with a network"
 sources = [
     "https://linux-hardware.org/?id=pci:14e4-43a0-106b-0117: PCI 14e4:43a0:106b:0117, class 02-80, BCM4360 802.11ac Dual Band Wireless Network Adapter, subsystem Apple; kernel driver bcma (drivers/bcma/host_pci.c), other driver wl",
-    "https://askubuntu.com/questions/1305699 (MacBook Air 2013): 03:00.0 Network controller [0280]: BCM4360 [14e4:43a0] (rev 03), Subsystem: Apple Inc. [106b:0117]",
     "system/usr/share/simurvan/config/hardware.toml broadcom-wl: 0x43a0 is one of wl's ids (wlc_chipmatch) no driver of the snapshot's kernel drives",
 ]
 

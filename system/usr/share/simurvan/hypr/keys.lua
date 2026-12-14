@@ -29,7 +29,7 @@ hl.bind(key("Q"), hl.dsp.window.close())
 ------------------------------------------------------------ Projects
 hl.bind(key("P"), run(panel .. " projects"))
 
------------------------------------------------------------- Windows
+------------------------------------------------------------ Window management
 local dirs = { H = "left", J = "down", K = "up", L = "right",
                left = "left", down = "down", up = "up", right = "right" }
 for k, dir in pairs(dirs) do

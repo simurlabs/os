@@ -69,7 +69,7 @@ MiB under it, in that same run.
    from the driver cache (0042, 0043, 0045), Limine's entries, encryption.
    One sync at the end, no per-file fsync (0086 S2). A streaming copy in
    the installer, not `systemd-repart` `CopyBlocks=`: the installer
-   already partitions (beside Windows too, 0069), and CopyBlocks is the
+   already partitions (beside another system too, 0069), and CopyBlocks is the
    same sequential copy behind a second partitioner.
 4. **Every machine's own UUIDs.** Every copy gets its own file system
    UUID; the subvolumes' UUIDs are the image's on every machine installed

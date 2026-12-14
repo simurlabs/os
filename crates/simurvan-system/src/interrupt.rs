@@ -1,5 +1,5 @@
-//! Ctrl+C and SIGTERM while an update changes the system (audit SY-11,
-//! ADR 0120).
+//! Ctrl+C, SIGTERM and a hangup while an update changes the system (audit
+//! SY-11, ADR 0120; audit RX-SY-1, ADR 0154).
 //!
 //! Ctrl+C goes to the terminal's whole foreground process group, pacman
 //! and `simurvan update` alike. pacman finishes a transaction it is
@@ -9,14 +9,23 @@
 //! while the person went on working on a system nobody had checked. A
 //! `systemctl stop` (SIGTERM) of a unit running an update did the same.
 //!
-//! While a [`Hold`] lives, SIGINT and SIGTERM are only noted: the update
-//! stops cleanly at its last point before pacman when one came by then,
-//! and once pacman has run it is carried to its verdict (kept, or undone)
-//! in the same run. With no hold they end the process as before (the
-//! default action). SIGKILL cannot be held, and a hangup still ends the
-//! run; both leave the journal for the next boot (ADR 0009). A signal the
-//! process was started with ignored stays ignored: no handler is installed
-//! for it, so pacman and every other child inherit it as before.
+//! A hangup (the terminal window closed, an SSH link dropped) is the same
+//! case: the kernel sends SIGHUP to the terminal's foreground group, and
+//! pacman takes it as it takes Ctrl+C. When it ended simurvan, the machine
+//! kept running for as long as anyone liked with the journal at `pacman`,
+//! and the next boot's recovery undid every change made in `@` since the
+//! pre snapshot, the person's own included (audit RX-SY-1).
+//!
+//! While a [`Hold`] lives, SIGINT, SIGTERM and SIGHUP are only noted: the
+//! update stops cleanly at its last point before pacman when one came by
+//! then, and once pacman has run it is carried to its verdict (kept, or
+//! undone) in the same run. With no hold they end the process as before
+//! (the default action). SIGKILL cannot be held; it leaves the journal for
+//! the next boot (ADR 0009, ADR 0154). A signal the process was started
+//! with ignored (`nohup`) stays ignored: no handler is installed for it,
+//! so pacman and every other child inherit it as before. Messages in the
+//! held window go through [`crate::warn`], which never panics on a
+//! terminal that is gone.
 //!
 //! Programs the update runs with their output captured ([`crate::Exec::output`]:
 //! snapper, btrfs, mkinitcpio) start in a process group of their own while
@@ -30,8 +39,13 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-/// The signals a [`Hold`] holds: Ctrl+C, and a service stop or `kill`.
-const HELD: [i32; 2] = [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM];
+/// The signals a [`Hold`] holds: Ctrl+C, a service stop or `kill`, and a
+/// hangup of the terminal.
+const HELD: [i32; 3] = [
+    signal_hook::consts::SIGINT,
+    signal_hook::consts::SIGTERM,
+    signal_hook::consts::SIGHUP,
+];
 
 /// The handlers' state, shared with the signal handlers.
 #[derive(Debug)]
@@ -70,9 +84,9 @@ fn handlers() -> Option<&'static Handlers> {
                 let default =
                     signal_hook::flag::register_conditional_default(sig, Arc::clone(&h.default_action));
                 if let Err(e) = noted.and(default) {
-                    eprintln!(
-                        "simurvan: warning: Ctrl+C cannot be held during this update ({e}); one pressed while pacman runs leaves the update for the next boot to finish"
-                    );
+                    crate::warn(&format!(
+                        "simurvan: warning: Ctrl+C and a hangup cannot be held during this update ({e}); one while pacman runs leaves the update for the next boot to finish"
+                    ));
                     return None;
                 }
             }
@@ -93,16 +107,16 @@ fn ignored_mask(status: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// While it lives, SIGINT and SIGTERM do not end the process; they are
-/// noted ([`noted`]). Dropping the last hold gives them their default
-/// action back.
+/// While it lives, SIGINT, SIGTERM and SIGHUP do not end the process;
+/// they are noted ([`noted`]). Dropping the last hold gives them their
+/// default action back.
 #[derive(Debug)]
 #[must_use = "the signals are held only while the hold lives"]
 pub struct Hold {
     _private: (),
 }
 
-/// Hold SIGINT and SIGTERM until the returned value is dropped. The first
+/// Hold SIGINT, SIGTERM and SIGHUP until the returned value is dropped. The first
 /// of nested holds starts a new stretch: what was noted before is
 /// forgotten.
 pub fn hold() -> Hold {
@@ -124,7 +138,7 @@ pub fn held() -> bool {
 }
 
 /// The held signal that came since the current stretch of holds began, if
-/// one did (2 for SIGINT, 15 for SIGTERM). [`crate::Exec::interrupted`]
+/// one did (2 for SIGINT, 15 for SIGTERM, 1 for SIGHUP). [`crate::Exec::interrupted`]
 /// reads it for the real machine.
 pub fn noted() -> Option<i32> {
     let n = handlers()?.noted.load(Ordering::SeqCst);
@@ -145,10 +159,10 @@ impl Drop for Hold {
 
 /// A held signal in words, for messages.
 pub fn name(sig: i32) -> &'static str {
-    if sig == signal_hook::consts::SIGINT {
-        "Ctrl+C (SIGINT)"
-    } else {
-        "SIGTERM"
+    match sig {
+        signal_hook::consts::SIGINT => "Ctrl+C (SIGINT)",
+        signal_hook::consts::SIGHUP => "a hangup of the terminal (SIGHUP)",
+        _ => "SIGTERM",
     }
 }
 
@@ -194,13 +208,17 @@ mod tests {
         assert!(held());
         // Each held signal this process was not started ignoring.
         let sent: Vec<i32> = HELD.into_iter().filter(|s| !ignored(*s)).collect();
-        assert!(!sent.is_empty(), "SIGINT and SIGTERM both ignored");
+        assert!(!sent.is_empty(), "SIGINT, SIGTERM and SIGHUP all ignored");
         for sig in sent {
             assert!(signal_hook::low_level::raise(sig).is_ok());
             assert_eq!(noted(), Some(sig));
         }
         assert_eq!(name(signal_hook::consts::SIGINT), "Ctrl+C (SIGINT)");
         assert_eq!(name(signal_hook::consts::SIGTERM), "SIGTERM");
+        assert_eq!(
+            name(signal_hook::consts::SIGHUP),
+            "a hangup of the terminal (SIGHUP)"
+        );
         drop(h);
     }
 }

@@ -20,7 +20,7 @@ with no entry file: Hyprland's own config, not the desktop. No shell, no
 keys, no lock, no cover (the login screen's last frame stays up until
 Hyprland draws), and no watchdog, which that missing config starts.
 
-Omarchy (basecamp/omarchy, read for comparison, nothing taken) seeds new
+The third-party distro (read for comparison, nothing taken) seeds new
 people through `/etc/skel` (static copies made by `useradd -m`) and runs a
 per-person first-run step from its Hyprland autostart, marked done in
 `~/.local/state`. Simurvan cannot use `/etc/skel` for this: the entry file

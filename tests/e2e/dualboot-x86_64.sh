@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # End-to-end test of dual boot and disk encryption (ADR 0023, 0024) on
-# x86_64 UEFI (QEMU + OVMF). A disk is laid out like a Windows laptop after
-# Windows was shrunk: an EFI system partition holding "Windows Boot
-# Manager" (a stand-in: the UEFI shell, whose startup.nsh prints a marker
+# x86_64 UEFI (QEMU + OVMF). A disk is laid out like a dual-boot laptop after
+# the other system was shrunk: an EFI system partition holding Microsoft's
+# boot manager (a stand-in: the UEFI shell, whose startup.nsh prints a marker
 # and powers off), the MSR, an NTFS partition, a recovery partition at the
 # end, and free space between. The ISO installs Simurvan into the free
 # space, encrypted (unattended, INSTALL=free ENCRYPT=yes); dual-guest.sh
 # then checks the installed system over two boots (the passphrase typed at
-# Simurvan's boot screen each time), and a third boot chainloads Windows
-# from Limine's menu. Windows' four partitions and the BitLocker fixture must be byte-identical
+# Simurvan's boot screen each time), and a third boot chainloads the other
+# system from Limine's menu. Its four partitions and the BitLocker fixture must be byte-identical
 # before and after.
 #
-#   tests/e2e/dualboot-x86_64.sh ISO WINDOWS_STANDIN_EFI WORK_DIR [CANARY_POOL]
+#   tests/e2e/dualboot-x86_64.sh ISO OTHER_OS_STANDIN_EFI WORK_DIR [CANARY_POOL]
 #
 # With CANARY_POOL (tests/e2e/make_packages.py --no-qs) boot 1 also runs
 # two updates inside the encrypted root: one the health check must undo,
@@ -29,7 +29,7 @@ source "$HERE/host-lib.sh"
 # shellcheck source=tests/e2e/handoff-lib.sh
 source "$HERE/handoff-lib.sh"
 ISO=$(realpath -- "${1:?ISO}")
-STANDIN=$(realpath -- "${2:?Windows stand-in EFI binary}")
+STANDIN=$(realpath -- "${2:?stand-in EFI binary for the other system}")
 WORK=${3:?work dir}
 POOL=${4:-}
 [[ -z $POOL ]] || POOL=$(realpath -- "$POOL")
@@ -56,13 +56,13 @@ vars=${code/CODE/VARS}
 label=$(blkid -o value -s LABEL -- "$ISO")
 [[ -n $label ]] || die "cannot read the ISO label"
 
-# --- The Windows-like disk -------------------------------------------------
+# --- The dual-boot disk ----------------------------------------------------
 disk=$WORK/disk.raw
 rm -f -- "$disk"
 # 30 GiB: the free space left is just over the installer's 20 GiB minimum
 # (the small-disk case of the installer comparison, gap 13).
 truncate -s 30G "$disk"
-# Partition 7, next to Windows, carries a BitLocker signature (gap 5): the
+# Partition 7, next to the other system, carries a BitLocker signature (gap 5): the
 # plan must name it. Numbered 7 so Simurvan's still take 5 and 6.
 sgdisk -o \
     -n 1:2048:+100M -t 1:ef00 -c 1:"EFI system partition" \
@@ -75,7 +75,7 @@ loop=$(sudo losetup -f --show -P "$disk")
 release() { sudo umount "$WORK/esp" 2>/dev/null || true; sudo losetup -d "$loop" 2>/dev/null || true; }
 trap release EXIT
 sudo mkfs.fat -F 32 -n SYSTEM "${loop}p1" >/dev/null
-sudo mkfs.ntfs -Q -q -L Windows "${loop}p3"
+sudo mkfs.ntfs -Q -q -L OtherOS "${loop}p3"
 sudo mkfs.ntfs -Q -q -L Recovery "${loop}p4"
 # BitLocker's boot sector (-FVE-FS-) and its three metadata blocks, as
 # libblkid checks them: lsblk then calls the partition BitLocker.
@@ -103,14 +103,14 @@ sudo install -D -m644 "$STANDIN" "$WORK/esp/EFI/Microsoft/Boot/bootmgfw.efi"
 # The UEFI shell runs startup.nsh from its own directory first, then from
 # its search path: one copy beside it, one at the partition's root.
 for nsh in "$WORK/esp/EFI/Microsoft/Boot/startup.nsh" "$WORK/esp/startup.nsh"; do
-    printf 'echo WINDOWS-STANDIN-BOOTED\r\nreset -s\r\n' | sudo tee "$nsh" >/dev/null
+    printf 'echo OTHER-OS-STANDIN-BOOTED\r\nreset -s\r\n' | sudo tee "$nsh" >/dev/null
 done
 sudo umount "$WORK/esp"
-windows_sums() { sudo sha256sum "${loop}p1" "${loop}p2" "${loop}p3" "${loop}p4" "${loop}p7" | awk '{print $1}'; }
-windows_sums >"$WORK/windows-before.sha256"
+other_sums() { sudo sha256sum "${loop}p1" "${loop}p2" "${loop}p3" "${loop}p4" "${loop}p7" | awk '{print $1}'; }
+other_sums >"$WORK/other-before.sha256"
 sudo losetup -d "$loop"
 trap - EXIT
-say "Windows-like disk ready: ESP, MSR, NTFS, recovery; free space between"
+say "dual-boot disk ready: ESP, MSR, NTFS, recovery; free space between"
 
 # --- Served to the live ISO ------------------------------------------------
 rm -rf -- "$WORK/www" "$WORK/iso"
@@ -229,27 +229,27 @@ else
     echo "E2E: $verdict (handoff.tsv, shots/boot1-handoff-*.png)" | tee -a "$WORK/host.log"
 fi
 
-# Windows' partitions, untouched by the install, two boots and a rollback.
+# The other system's partitions, untouched by the install, two boots and a rollback.
 loop=$(sudo losetup -f --show -P -r "$disk")
-windows_sums >"$WORK/windows-after.sha256"
+other_sums >"$WORK/other-after.sha256"
 sudo losetup -d "$loop"
-if cmp -s "$WORK/windows-before.sha256" "$WORK/windows-after.sha256"; then
-    echo "E2E: PASS Windows' four partitions and the BitLocker one are byte-identical after the install and two boots" | tee -a "$WORK/host.log"
+if cmp -s "$WORK/other-before.sha256" "$WORK/other-after.sha256"; then
+    echo "E2E: PASS the other system's four partitions and the BitLocker one are byte-identical after the install and two boots" | tee -a "$WORK/host.log"
 else
-    echo "E2E: FAIL Windows' partitions changed" | tee -a "$WORK/host.log"
-    diff "$WORK/windows-before.sha256" "$WORK/windows-after.sha256" || true
+    echo "E2E: FAIL the other system's partitions changed" | tee -a "$WORK/host.log"
+    diff "$WORK/other-before.sha256" "$WORK/other-after.sha256" || true
 fi
 
 if ((stages_ok)); then
-    say "boot 3: Limine boots Windows once (serial log: $WORK/boot3.log)"
+    say "boot 3: Limine boots the other system once (serial log: $WORK/boot3.log)"
     vm boot3
 else
-    say "boot 3 skipped: the one-shot for Windows was not set"
+    say "boot 3 skipped: the one-shot for the other system was not set"
 fi
-if grep -aq 'WINDOWS-STANDIN-BOOTED' "$WORK/boot3.log"; then
-    echo "E2E: PASS Limine chainloaded Windows Boot Manager from Windows' own partition" | tee -a "$WORK/host.log"
+if grep -aq 'OTHER-OS-STANDIN-BOOTED' "$WORK/boot3.log"; then
+    echo "E2E: PASS Limine chainloaded Microsoft's boot manager from the other system's own partition" | tee -a "$WORK/host.log"
 else
-    echo "E2E: FAIL Windows did not boot from Limine's menu" | tee -a "$WORK/host.log"
+    echo "E2E: FAIL the other system did not boot from Limine's menu" | tee -a "$WORK/host.log"
 fi
 
 grep -ah 'E2E: ' "$WORK"/install.log "$WORK"/boot*.log "$WORK/host.log" | sed 's/^.*E2E: /E2E: /' || true

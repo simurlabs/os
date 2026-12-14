@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside the simurvan live ISO (archiso's script= boot parameter) for
 # the dual-boot test: the installer's plan for the free space next to
-# Windows, the unattended free-space encrypted install, then the test's
+# the other system, the unattended free-space encrypted install, then the test's
 # service put into the new (encrypted) system. See dualboot-x86_64.sh.
 set -uo pipefail
 # e2e_serial, e2e_fetch and e2e_finish: live-lib.sh, served in front of
@@ -26,7 +26,7 @@ else
 fi
 
 # BitLocker next to the free space (gap 5): the plan names it and how to
-# keep Windows' key at hand.
+# keep the other system's key at hand.
 if grep -q '/dev/vda7 is encrypted with BitLocker' <<<"$plan" && grep -q 'Suspend protection' <<<"$plan"; then
     say "PASS the plan names the BitLocker partition and what to do first"
 else
@@ -49,7 +49,7 @@ else
 fi
 
 # ADR 0031: an entry already called "Simurvan" proves nothing. This one
-# starts Simurvan's path on Windows' EFI partition (an earlier install's,
+# starts Simurvan's path on the other system's EFI partition (an earlier install's,
 # or another disk's): the install keeps it and puts its own first.
 decoy=$(lsblk -n -d -o PARTUUID /dev/vda1 | tr -d ' ')
 efibootmgr -q --create --disk /dev/vda --part 1 --loader '\EFI\simurvan\BOOTX64.EFI' --label Simurvan ||

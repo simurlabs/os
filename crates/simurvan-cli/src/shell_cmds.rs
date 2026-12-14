@@ -163,7 +163,7 @@ impl PasswordError {
 }
 
 /// The password piped to `wifi connect --password-stdin`. One line ending
-/// from `echo`, a pipe or a Windows paste (`\n` or `\r\n`) is not part of
+/// from `echo`, a pipe or a CRLF paste (`\n` or `\r\n`) is not part of
 /// it. A longer password is refused, never cut: a cut one is a wrong one.
 fn read_password(input: impl Read) -> Result<String, PasswordError> {
     let mut raw = Vec::new();
@@ -341,7 +341,7 @@ mod tests {
     use super::{BrightnessOp, parse_brightness, read_password};
 
     #[test]
-    fn a_password_piped_from_windows_loses_its_carriage_return() {
+    fn a_password_piped_with_crlf_loses_its_carriage_return() {
         assert_eq!(
             read_password(&b"password123\r\n"[..]).ok().as_deref(),
             Some("password123")

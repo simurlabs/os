@@ -16,7 +16,7 @@ archive: 66.0 MB there, 40.2 MiB of it modules (15.0 MiB network drivers,
 main archive (21.7 MB) unpacks to 79.5 MB, with curl, OpenSSL's TLS
 stack, Kerberos, NFS and NBD tools for network boot and every mount
 helper (bcachefs alone 8.9 MiB). Unpacked, 145.5 MB. In a 512 MiB VM the
-kernel took 1.27 s to unpack it. For reference, omarchy-iso 4.5.0's live
+kernel took 1.27 s to unpack it. For reference, the third-party distro's ISO 4.5.0's live
 initramfs is 99,068,397 bytes, zstd, 149 MB unpacked. Simurvan's goal is
 to be clearly smaller and faster than both, and to show it with numbers
 from its own E2E.
@@ -133,9 +133,9 @@ on the EFI partition, so it stays close to what the image takes.
 ## Consequences
 
 - The live image is 50,177,215 bytes instead of releng's 88,058,992 (43%
-  smaller, about half of omarchy-iso 4.5.0's 99,068,397), and 88.1 MB
-  unpacked instead of 145.5 MB (omarchy-iso: 149 MB). Its main archive
-  unpacks in 0.104 s instead of 1.05 s on the same host (omarchy-iso:
+  smaller, about half of the third-party distro's ISO 4.5.0's 99,068,397), and 88.1 MB
+  unpacked instead of 145.5 MB (third-party distro's ISO: 149 MB). Its main archive
+  unpacks in 0.104 s instead of 1.05 s on the same host (third-party distro's ISO:
   0.123 s). In the 512 MiB VM the kernel unpacks it in 0.12 s instead of
   1.27 s, and /init starts 1.15 s after the kernel instead of 2.06 s; the
   installer answers at 512 MiB after 43 s (46 s before) and at 768 MiB

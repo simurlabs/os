@@ -348,7 +348,7 @@ pub(crate) mod tests {
         entry(
             t.path(),
             0,
-            "Windows Boot Manager",
+            "Microsoft Boot Manager",
             OTHER_DISK,
             "\\EFI\\Microsoft\\Boot\\bootmgfw.efi",
         );
@@ -406,7 +406,7 @@ pub(crate) mod tests {
         entry(
             t.path(),
             0,
-            "Windows Boot Manager",
+            "Microsoft Boot Manager",
             OTHER_DISK,
             "\\EFI\\Microsoft\\Boot\\bootmgfw.efi",
         );
@@ -429,7 +429,7 @@ pub(crate) mod tests {
                 .any(|c| c == "efibootmgr --quiet --bootnum 0003 --delete-bootnum"),
             "{seen:?}"
         );
-        // Another disk's Simurvan, Windows and the mislabelled entry stay.
+        // Another disk's Simurvan, the other system and the mislabelled entry stay.
         for keep in ["0000", "0002", "0004"] {
             assert!(
                 !seen

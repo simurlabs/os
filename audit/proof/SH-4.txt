@@ -3,7 +3,7 @@ Root cause (01c42c5): iso/profile/airootfs/etc/initcpio/hooks/simurvan-medium lo
 Fix: removable first, fixed disks only from pass passes-passes/3 (16 of 23 by default); blockdev --setro (checked) before every mount; ext3/ext4 ro,noload, btrfs ro,rescue=nologreplay, xfs/f2fs ro,norecovery, rest ro; made writable again after unless it holds the medium. ADR 0092 (Proposed).
 
 Comparison (read, not copied): archiso mkinitcpio-archiso b206f34 hooks/archiso _search_for_archisodevice: UUID via resolve_device, then removable then fixed partitions, each 'mount -o x-initrd.mount -r' (same journal replay, no setro).
-omarchy-iso 8942f19: uses archiso's hooks for the medium; its own Qualcomm early start mounts only the UUID device, never other partitions.
+The third-party distro's ISO (8942f19): uses archiso's hooks for the medium; its own Qualcomm early start mounts only the UUID device, never other partitions.
 
 === BEFORE: sudo bash tests/adr_0092_test.sh with the hook, install hook, build.sh, ci.yml and docs of main 01c42c5 (aarch64 sandbox, kernel without btrfs/xfs)
 sudo: unable to resolve host (none): Name or service not known
@@ -74,4 +74,4 @@ SKIP btrfs: this kernel has no btrfs
 SKIP xfs: this kernel has no xfs
 85 passed, 0 failed, 2 skipped
 
-Not verified here: btrfs and XFS loop cases (this sandbox kernel has neither; CI's ubuntu runner runs them, xfsprogs installed). No real-hardware testing.
+Not verified here: btrfs and XFS loop cases (this sandbox kernel has neither; CI's hosted runner runs them, xfsprogs installed). No real-hardware testing.

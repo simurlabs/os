@@ -147,16 +147,23 @@ pub fn delete<E: Exec>(exec: &E, numbers: &[u32]) -> Result<(), Error> {
 /// The numbers of simurvan's own snapshots that belong to updates older
 /// than the newest `keep` (at least one), oldest first.
 ///
-/// snapper numbers snapshots in the order it takes them, so the pre
-/// snapshot of the oldest update to delete is the boundary: each of
-/// simurvan's pre snapshots at or below it goes, with every post whose pre
-/// does. The pairs taken just before a kept update (above the boundary)
-/// stay with it. Snapshots others took, and the snapshot of the system as
-/// installed, are never in the list.
+/// An update is a pre snapshot with its post: a pre alone is an update
+/// that stopped before pacman, and counting it would push real rollback
+/// points out (audit RX-SY-8). snapper numbers snapshots in the order it
+/// takes them, so the pre snapshot of the oldest update to delete is the
+/// boundary: each of simurvan's pre snapshots at or below it goes, a lone
+/// one too, with every post whose pre does. The pairs taken just before a
+/// kept update (above the boundary) stay with it. Snapshots others took,
+/// and the snapshot of the system as installed, are never in the list.
 fn older_than_the_kept_updates(snaps: &[Snapshot], keep: u32) -> Vec<u32> {
+    let has_post = |pre: u32| {
+        snaps
+            .iter()
+            .any(|s| s.kind == "post" && s.pre_number == Some(pre))
+    };
     let mut updates: Vec<u32> = snaps
         .iter()
-        .filter(|s| s.kind == "pre" && s.description == UPDATE)
+        .filter(|s| s.kind == "pre" && s.description == UPDATE && has_post(s.number))
         .map(|s| s.number)
         .collect();
     updates.sort_unstable_by(|a, b| b.cmp(a));
@@ -260,6 +267,36 @@ pub fn list<E: Exec>(exec: &E) -> Result<Vec<Snapshot>, Error> {
 mod tests {
     use super::*;
     use crate::fake::Script;
+
+    fn snap(number: u32, kind: &str, pre_number: Option<u32>) -> Snapshot {
+        Snapshot {
+            number,
+            kind: kind.into(),
+            pre_number,
+            date: String::new(),
+            description: UPDATE.into(),
+            important: false,
+        }
+    }
+
+    #[test]
+    fn a_pre_snapshot_without_its_post_is_not_counted_as_an_update() {
+        // Two updates (2/3, 4/5) between pre snapshots of updates that
+        // stopped before pacman (1, 6, 7): keeping two updates keeps both
+        // pairs (audit RX-SY-8).
+        let snaps = [
+            snap(1, "pre", None),
+            snap(2, "pre", None),
+            snap(3, "post", Some(2)),
+            snap(4, "pre", None),
+            snap(5, "post", Some(4)),
+            snap(6, "pre", None),
+            snap(7, "pre", None),
+        ];
+        assert_eq!(older_than_the_kept_updates(&snaps, 2), Vec::<u32>::new());
+        // One kept: the older pair goes, and the lone pre before it.
+        assert_eq!(older_than_the_kept_updates(&snaps, 1), [1, 2, 3]);
+    }
 
     #[test]
     fn create_pair_and_parse_numbers() {

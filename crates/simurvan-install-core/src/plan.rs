@@ -183,11 +183,11 @@ impl Plan {
             let b = name(b);
             out.push(if self.erases() {
                 format!(
-                    "{b} is encrypted with BitLocker (Windows): erasing it loses its files for good, recovery key or not."
+                    "{b} is encrypted with BitLocker: erasing it loses its files for good, recovery key or not."
                 )
             } else {
                 format!(
-                    "{b} is encrypted with BitLocker (Windows). Before installing, in Windows: Manage BitLocker, Suspend protection; or have its recovery key at hand. Windows may ask for it once the boot order changes."
+                    "{b} is encrypted with BitLocker. Before installing, in the system that encrypted it: Manage BitLocker, Suspend protection; or have its recovery key at hand. That system may ask for it once the boot order changes."
                 )
             });
         }
@@ -540,7 +540,7 @@ mod tests {
         else {
             return;
         };
-        // The large gap between Windows and recovery, not the leftover's.
+        // The large gap between the NTFS partition and recovery, not the leftover's.
         assert_eq!((gap.start, gap.end), (914_524_160, 998_166_527));
         assert!(reclaim.is_empty(), "{reclaim:?}");
         assert_eq!((*esp, *root), (6, 7));
@@ -564,12 +564,12 @@ mod tests {
                 path: "/dev/nvme0n1p3".into(),
                 size: 400 << 30,
                 fstype: Some("ntfs".into()),
-                label: Some("Windows".into()),
+                label: Some("OtherOS".into()),
                 mountpoints: vec![],
             },
         ];
         d.table =
-            crate::disks::parse_table(crate::disks::tests::WINDOWS_TABLE, "/dev/nvme0n1").ok();
+            crate::disks::parse_table(crate::disks::tests::DUAL_BOOT_TABLE, "/dev/nvme0n1").ok();
         let a = Answers {
             disk: "/dev/nvme0n1".into(),
             install: Install::Free,
@@ -590,7 +590,7 @@ mod tests {
             }
         ));
         assert!(p.disk_heading().starts_with("Kept"));
-        assert!(p.erased().iter().any(|l| l.contains("Windows")));
+        assert!(p.erased().iter().any(|l| l.contains("OtherOS")));
         let acts = p.actions();
         assert!(
             acts[0].contains("nothing outside it is written"),

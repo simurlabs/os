@@ -12,7 +12,7 @@ The aarch64 copy of the base for 2026/11/28 is published and verified
 leaves open:
 
 - **Where `[simurvan]` is built.** GitHub has arm64 runners
-  (`ubuntu-24.04-arm`) but no Arch Linux arm64 container image. The e2e job
+  but no Arch Linux arm64 container image. The e2e job
   already builds an aarch64 Arch root from the copy with pacstrap
   (`packaging/aarch64-rootfs.sh`).
 - **What is built.** `simurvan` (Rust) and Simurvan's Quickshell (ADR 0015)
@@ -29,8 +29,8 @@ leaves open:
   changes; a change is a new version or a new date.
 
 ## Decision
-1. **Build in an Arch root made from the copy.** On `ubuntu-24.04-arm`
-   (Debian trixie container, as e2e), `aarch64-snapshot.sh all` takes the
+1. **Build in an Arch root made from the copy.** On GitHub's arm64 runner
+   (in the e2e job's container), `aarch64-snapshot.sh all` takes the
    lock's files (our published release; SHA-256 against the lock), signed
    with a throwaway key only for this root; `aarch64-rootfs.sh` pacstraps
    `base-devel`, `git` and every `depends`/`makedepends` of our PKGBUILDs;

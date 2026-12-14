@@ -378,14 +378,14 @@ rm -rf -- "$fetchdb"
 # directory: the first pass is told the image stage is done and builds
 # everything up to it; the manifest of the ISO's tree goes in; the second
 # pass finds every other stage done and only writes the image.
-# A valid GPT (2026-12-01, learned from omarchy-iso's docs/usb-boot.md).
+# A valid GPT (2026-12-01, learned from the third-party distro's ISO docs).
 # mkarchiso gives an ISO that also boots through BIOS an invalid one
 # (-isohybrid-gpt-basdat: the MBR first, a GPT behind it that firmware does
 # not take). UEFI firmware then reaches the boot files only through El
 # Torito, as a CD image, and some firmware offers no CD image on a USB disk
 # that reports itself as fixed (fast sticks, USB SSDs): the stick is missing
 # from the boot menu. -appended_part_as_gpt gives the protective MBR and a
-# valid GPT, as Fedora and Ubuntu ship; a few BIOS-only machines from about
+# valid GPT, as other distributions ship; a few BIOS-only machines from about
 # 2011 refuse such a disk in legacy mode and boot it in UEFI mode.
 MKARCHISO=$WORK/mkarchiso
 cp -- "$(command -v mkarchiso)" "$MKARCHISO"

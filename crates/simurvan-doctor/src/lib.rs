@@ -522,8 +522,8 @@ mod tests {
 
     #[test]
     fn os_release_parsing() {
-        let (id, like) = os_ids("NAME=\"EndeavourOS\"\nID=endeavouros\nID_LIKE=\"arch\"\n");
-        assert_eq!(id.as_deref(), Some("endeavouros"));
+        let (id, like) = os_ids("NAME=\"Arch Derived\"\nID=archderived\nID_LIKE=\"arch\"\n");
+        assert_eq!(id.as_deref(), Some("archderived"));
         assert_eq!(like, vec!["arch"]);
     }
 

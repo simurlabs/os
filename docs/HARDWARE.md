@@ -39,7 +39,7 @@ nvidia-open 620.73.04.
 | NVIDIA Kepler and older | nouveau, a note | matched |
 | Intel NPU (Meteor Lake to Panther Lake) | kernel and firmware; a note naming `intel-npu-driver` | kernel only |
 | AMD NPU (XDNA: Phoenix to Strix) | kernel and firmware; a note naming `xrt-plugin-amdxdna` | kernel only |
-| Intel IPU3/IPU6 cameras (Skylake to Arrow Lake) | `libcamera`, `pipewire-libcamera` (software ISP on IPU6) | matched; picture quality below Windows |
+| Intel IPU3/IPU6 cameras (Skylake to Arrow Lake) | `libcamera`, `pipewire-libcamera` (software ISP on IPU6) | matched; picture quality below the vendor's own driver |
 | Intel IPU7 cameras (Lunar Lake, Panther Lake) | `libcamera`, `pipewire-libcamera`; the kernel driver is in staging | matched; may not work |
 | Intel ISH, AMD SFH sensor hubs | `iio-sensor-proxy`; the desktop does not rotate or dim from it yet | matched |
 | Thunderbolt 3 to 5, USB4 (any maker) | `bolt` (`boltctl`) | matched |

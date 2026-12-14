@@ -80,7 +80,7 @@ measurement.
    across the greeter session's end; greetd's setting does not reach it.
    The same restore is what puts a text login back in text mode.
 
-Omarchy (basecamp/omarchy) was read again for this, only to learn: it
+The third-party distro was read again for this, only to learn: it
 replaces Plymouth, so none of its unit order applies; nothing of it is
 copied.
 

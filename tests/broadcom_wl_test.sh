@@ -8,7 +8,7 @@
 #   any of them fails), Arch's prepare() and package(), Broadcom's tarball;
 # - one patch more, 024-linux704.patch, last in the order, every line it
 #   adds or removes under a LINUX_VERSION_CODE test for 7.4 (so older
-#   kernels compile Arch's source), and it is the one Debian took;
+#   kernels compile Arch's source), and it is the one another distribution took;
 # - the version the hardware table's broadcom-wl row names, x86_64 only,
 #   and nothing publishes or installs it yet (repo.conf, the table).
 #
@@ -98,7 +98,7 @@ check "the blob from /usr/lib/broadcom-wl-dkms" grep -qF 's|\$(src)/lib|/usr/lib
 check "DKMS source in /usr/src/broadcom-wl-<ver>" grep -qF 'local dest="$pkgdir/usr/src/${pkgname/-dkms/}-$pkgver"' <<<"$body"
 check "dkms.conf builds wl" grep -qx 'BUILT_MODULE_NAME\[0\]="wl"' "$P/dkms.conf.in"
 
-# 024: Joan Bruguera's patch for 7.4, as Debian took it (48-linux74.patch in
+# 024: Joan Bruguera's patch for 7.4, as another distribution took it (48-linux74.patch in
 # broadcom-sta 6.30.223.271-33: the same hunks under amd64/).
 p=$P/024-linux704.patch
 check "024 is Joan Bruguera's 7.4 patch" grep -qF 'Subject: [PATCH] Tentative patch for broadcom-wl 6.30.223.271 driver for Linux 7.4-rc1' "$p"

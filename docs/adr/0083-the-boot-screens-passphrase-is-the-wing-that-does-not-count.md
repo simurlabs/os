@@ -23,7 +23,7 @@ longer drew one field.
 
 Saman, 2026-12-10 18:05 to 19:09 +03:30: the boot passphrase screen is a
 flagship piece. Clean and simple, very few effects, "creatively clean";
-nothing regional by default; clearly beyond Omarchy's Plymouth unlock
+nothing regional by default; clearly beyond the third-party distro's Plymouth unlock
 screen (a pixel logo, a lock icon, a boxed field with an eye), never a copy
 of it: no box, no lock. The login screen's fixed wing (13 feathers, 7 lit,
 a pattern turning at each key, one line length), without animation,

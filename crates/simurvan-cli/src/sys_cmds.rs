@@ -1,4 +1,8 @@
 //! `simurvan update`, `simurvan rollback` and `simurvan boot backup`.
+//!
+//! Lines on stderr go through `tell!`, never `eprintln!`: the update's and
+//! the recovery's report must not panic on a terminal that is gone (audit
+//! RX-SY-13, ADR 0154).
 
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
 use simurvan_system::{Error, Machine, boot, rollback as rb, snapper, update as up};
@@ -7,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub(crate) fn fail(e: &Error) -> ExitCode {
-    eprintln!("error: {e}");
+    tell!("error: {e}");
     ExitCode::from(exit_code(e))
 }
 
@@ -113,7 +117,7 @@ fn settings(file: Option<PathBuf>) -> Result<Settings, ExitCode> {
     );
     let (s, warnings) = settings_for(src)?;
     for w in warnings {
-        eprintln!("warning: {w}");
+        tell!("warning: {w}");
     }
     Ok(s)
 }
@@ -129,8 +133,8 @@ fn settings_for(src: Source) -> Result<(Settings, Vec<String>), ExitCode> {
             match simurvan_config::load(&path) {
                 Ok(l) => Ok((Settings::of(&l.config.update), Vec::new())),
                 Err(e) => {
-                    eprintln!("error: {e}");
-                    eprintln!("       fix it (`simurvan config check`) before updating");
+                    tell!("error: {e}");
+                    tell!("       fix it (`simurvan config check`) before updating");
                     Err(ExitCode::from(EXIT_USAGE))
                 }
             }
@@ -189,7 +193,7 @@ fn report_updated(outcome: up::Outcome) -> ExitCode {
         );
     }
     for w in warnings {
-        eprintln!("warning: {w}");
+        tell!("warning: {w}");
     }
     if reboot {
         say!("The kernel or its settings changed: reboot when convenient.");
@@ -225,12 +229,12 @@ fn skipped_exit(skipped: &[String]) -> ExitCode {
     if skipped.is_empty() {
         return ExitCode::SUCCESS;
     }
-    eprintln!(
+    tell!(
         "{} item(s) could not be brought up to date and were left as they were; none of them stops the next boot, and each is tried again at the next update and boot (simurvan state names them):",
         skipped.len()
     );
     for s in skipped {
-        eprintln!("  skipped: {s}");
+        tell!("  skipped: {s}");
     }
     ExitCode::from(crate::EXIT_SKIPPED)
 }
@@ -275,13 +279,13 @@ pub fn update(
             ..
         }) => {
             for w in warnings {
-                eprintln!("warning: {w}");
+                tell!("warning: {w}");
             }
             if pacman_code == 0 {
                 say!("Nothing was changed.");
                 skipped_exit(&skipped)
             } else {
-                eprintln!("pacman stopped (exit {pacman_code}) before changing anything.");
+                tell!("pacman stopped (exit {pacman_code}) before changing anything.");
                 ExitCode::from(EXIT_FAILED)
             }
         }
@@ -289,7 +293,7 @@ pub fn update(
         Ok(up::Outcome::UpdatedUnprotected { reboot, problems }) => {
             say!("Updated without snapshots (update.snapshot_before_update is off).");
             for p in &problems {
-                eprintln!("problem: {p}");
+                tell!("problem: {p}");
             }
             if reboot {
                 say!("The kernel was updated: reboot when convenient.");
@@ -307,12 +311,12 @@ pub fn update(
             warnings,
             ..
         }) => {
-            eprintln!("The update was undone; your system is as it was (snapshot {pre}).");
+            tell!("The update was undone; your system is as it was (snapshot {pre}).");
             for r in reasons {
-                eprintln!("  because: {r}");
+                tell!("  because: {r}");
             }
             for g in &held {
-                eprintln!(
+                tell!(
                     "  held back: {} {}, because {}. {}",
                     g.kernel.pkgbase,
                     g.kernel.release,
@@ -321,7 +325,7 @@ pub fn update(
                 );
             }
             for w in warnings {
-                eprintln!("warning: {w}");
+                tell!("warning: {w}");
             }
             ExitCode::from(EXIT_FAILED)
         }
@@ -393,7 +397,7 @@ pub fn recover(reboot_if_needed: bool) -> ExitCode {
     {
         Ok(s) if s.success() => ExitCode::SUCCESS,
         _ => {
-            eprintln!("error: could not reboot; reboot by hand");
+            tell!("error: could not reboot; reboot by hand");
             ExitCode::from(EXIT_FAILED)
         }
     }
@@ -411,7 +415,7 @@ pub fn rollback(number: Option<u32>, list: bool, factory: bool) -> ExitCode {
         match snapper::list(&m.exec).map(|s| snapper::factory(&s)) {
             Ok(Some(n)) => Some(n),
             Ok(None) => {
-                eprintln!(
+                tell!(
                     "error: there is no snapshot \"{}\" (systems installed before it was taken have none); see `simurvan rollback --list`",
                     snapper::FACTORY
                 );
@@ -423,7 +427,7 @@ pub fn rollback(number: Option<u32>, list: bool, factory: bool) -> ExitCode {
         number
     };
     let Some(n) = number else {
-        eprintln!("error: give a snapshot number, or --list");
+        tell!("error: give a snapshot number, or --list");
         return ExitCode::from(EXIT_USAGE);
     };
     match rb::run(&m, n, simurvan_system::now_unix()) {
@@ -561,11 +565,11 @@ pub fn boot_config() -> ExitCode {
             // was in no menu is not in it now.
             for u in &unread {
                 if u.kept.is_empty() {
-                    eprintln!(
+                    tell!(
                         "warning: EFI partition {u} could not be looked into: a system on it is not in Limine's menu"
                     );
                 } else {
-                    eprintln!(
+                    tell!(
                         "warning: EFI partition {u} could not be looked into: its entries in Limine's menu ({}) are kept as they were, until the partition is gone",
                         u.kept.join(", ")
                     );
@@ -735,7 +739,7 @@ pub fn boot_check() -> ExitCode {
     let verdict = match limine::place_known_good(&m) {
         Ok(_) => verdict,
         Err(e) => {
-            eprintln!(
+            tell!(
                 "simurvan: the kernel's check is done, but the removable path's known-good config could not be updated; the one before stays and the next boot tries again"
             );
             fail(&e)
@@ -745,7 +749,7 @@ pub fn boot_check() -> ExitCode {
     match limine::promote_binary(&m) {
         Ok(_) => verdict,
         Err(e) => {
-            eprintln!(
+            tell!(
                 "simurvan: the kernel's check is done, but the new Limine could not be copied to the removable path; the previous one stays there and the next boot tries again"
             );
             fail(&e)

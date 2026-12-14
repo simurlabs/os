@@ -12,7 +12,7 @@ net_device_ops` ("net: remove ndo_do_ioctl handler", d98a52ae914e, in
 an `enum nl80211_key_type` in place of `bool pairwise` ("wifi: cfg80211:
 add Control Integrity Protocol (CIP) APIs"). Broadcom's `wl` 6.30.223.271,
 which the `broadcom-wl` row installs as Arch's `broadcom-wl-dkms`
-6.30.223.271-50, no longer builds there (Debian bug #1155588: `'const
+6.30.223.271-50, no longer builds there (a distribution's bug #1155588: `'const
 struct net_device_ops' has no member named 'ndo_do_ioctl'`).
 
 Broadcom has not touched this driver since 2015. Every distribution
@@ -20,11 +20,11 @@ carries the same series of kernel patches from Joan Bruguera Micó's
 `broadcom-wl-linux-mainline` (github.com/joanbm/broadcom-wl-linux-mainline):
 Arch's 001 to 023 are its patches (Arch's `023-linux702.patch` is its
 `023-linux702.patch`, the same hunks). Its `024-linux704.patch` (commit
-a8652d62, 2026-09-24) is the fix for 7.4; Debian took it unchanged as
+a8652d62, 2026-09-24) is the fix for 7.4; another distribution took it unchanged as
 `48-linux74.patch` in broadcom-sta 6.30.223.271-33 (2026-11-29, Eduard
 Bloch: "to support Linux 7.4.0-rc4, based on ... 024-linux704.patch",
-closes #1155588). The hunks of Debian's file and Joan's are the same; only
-Debian's `amd64/` path prefix differs. Arch's package (still -50, no open
+closes #1155588). The hunks of that distribution's file and Joan's are the same; only
+its `amd64/` path prefix differs. Arch's package (still -50, no open
 merge request on 2026-12-08) does not have it yet.
 
 Without anything here, ADR 0073 already keeps a `wl` machine's Wi-Fi when
