@@ -42,7 +42,7 @@ x86_64 to the Arch Linux Archive, and that does not carry over:
   networkmanager, pipewire, zram-generator, efibootmgr,
   `installer/packages/base.txt` and the `simurvan` package's depends) is
   402 packages and 1.11 GiB: 159 from core, 243 from extra.
-- e2e.yml already runs on `ubuntu-24.04-arm`, but its root filesystem is
+- e2e.yml already runs on GitHub's arm64 runner, but its root filesystem is
   ALARM's unpinned `ArchLinuxARM-aarch64-latest.tar.gz`: it does not test
   what we would ship.
 
@@ -79,7 +79,7 @@ x86_64 to the Arch Linux Archive, and that does not carry over:
    date: glibc, linux-api-headers, systemd, pacman, mesa, qt6-base,
    hyprland and quickshell must match, and every other difference is listed
    in the pull request.
-8. **Our own packages** (`[simurvan]`) are built on `ubuntu-24.04-arm`
+8. **Our own packages** (`[simurvan]`) are built on GitHub's arm64 runner
    against the pinned copy and published to their own releases,
    `testing-aarch64` and `stable-aarch64`; the x86_64 tags and the layout
    (`Server = $REPO_URL/<channel>`) do not change, before or after the first

@@ -185,7 +185,7 @@ display device (`hardware.rs`). None of them holds the install back:
 |---|---|
 | `virtual GPU (virtio), driver …` (ok) | a virtio GPU (PCI vendor `0x1af4`) with its driver bound |
 | `VMware's virtual GPU, driver vmwgfx` (note) | VMware's GPU, driven by Linux's vmwgfx: the login screen and the shell draw in software here, and virtio-gpu with 3D is faster |
-| `virtual GPU without 3D (…)` (note) | QEMU's standard VGA and bochs (`0x1234`), VMware's device without vmwgfx (`0x15ad`), VirtualBox's device (`0x80ee`), Red Hat's id (`0x1b36`, QXL among them): use virtio-gpu with OpenGL (3D acceleration) |
+| `virtual GPU without 3D (…)` (note) | QEMU's standard VGA and bochs (`0x1234`), VMware's device without vmwgfx (`0x15ad`), VirtualBox's device (`0x80ee`), the `0x1b36` vendor id (QXL among them): use virtio-gpu with OpenGL (3D acceleration) |
 | `…, driver …` (note: not a GPU Simurvan is tested on) | any other device with a driver |
 | `…, no driver` (note) | any other device without one |
 

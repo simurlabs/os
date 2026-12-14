@@ -1,6 +1,6 @@
 # 0024. Disk encryption, and every choice in the installer picked from a list
 
-- Status: accepted (2026-11-30, Saman); decision 2's hardware clock in UTC superseded by [0062](0062-the-hardware-clock-follows-windows.md) (local time when Windows is found)
+- Status: accepted (2026-11-30, Saman); decision 2's hardware clock in UTC superseded by [0062](0062-the-hardware-clock-follows-the-other-system.md) (local time when a system that keeps local time is found)
 - Date: 2026-11-30
 - Amends: [0022](0022-native-installer.md) (decision 3: the screens; the *You* fields), [0023](0023-dual-boot-free-space-and-boot-look.md) (the *Where* choice gains encryption)
 
@@ -34,8 +34,8 @@ command lines (a 0600 file on the live system's RAM, removed after).
    (America/New_York)*, plus *UTC*. Typing filters it as you type, matching
    the country name, its two-letter code, the city or the zone, ignoring
    case and accents; ↑ ↓ and Enter pick. The chosen zone sets
-   `/etc/localtime`, and the hardware clock stays in UTC (Windows' clock in
-   local time is left to Windows, ADR 0023).
+   `/etc/localtime`, and the hardware clock stays in UTC (the other system's clock
+   in local time is left to that system, ADR 0023).
 3. **Keyboard: a searchable list** of the console keymaps on the ISO
    (`/usr/share/kbd/keymaps`), each shown by its name with the common
    layouts first (*us*, *ir* where present, *de*, *fr*, *uk*...). The

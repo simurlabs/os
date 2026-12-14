@@ -33,7 +33,7 @@ materials, each a pipeline that llvmpipe compiles on first use (Hyprland's
 own log on the same VM: about 80 ms a shader variant), with nothing in
 Mesa's or Qt's caches on the first boot.
 
-Measured here before coding (aarch64 sandbox, Debian's Qt 6.8.2 and Mesa
+Measured here before coding (aarch64 sandbox, its packaged Qt 6.8.2 and Mesa
 llvmpipe, sway headless, 1280x800, the window's first frame swapped, from
 the QML window's creation; shader caches off for "cold"):
 

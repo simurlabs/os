@@ -6,8 +6,8 @@
 ## Context
 We need a base with current Hyprland, Quickshell and Qt, a simple packaging
 format we can host ourselves, and an audience that already runs keyboard-first
-Wayland desktops. Fedora was considered: more conservative, atomic variants
-available, but Hyprland is only available through COPR.
+Wayland desktops. An RPM-based distribution was considered: more conservative,
+atomic variants available, but Hyprland is only available through COPR there.
 
 ## Decision
 Build on plain Arch Linux.

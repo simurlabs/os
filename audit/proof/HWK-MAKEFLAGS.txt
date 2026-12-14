@@ -17,7 +17,7 @@ Root cause
   makepkg.conf:54; upstream pacman etc/makepkg.conf.in:48) leaves it commented out:
     #MAKEFLAGS="-j2"
   The workflow sets none either, so packaging/hardware-kernels/kernel.sh:170 `make all`
-  (the kernel) ran one job on a 4-core ubuntu-latest runner. Neither kernel.sh nor
+  (the kernel) ran one job on a 4-core hosted runner. Neither kernel.sh nor
   packaging/linux-t2|linux-surface/PKGBUILD passes -j or sets options=(!makeflags).
   (Hyprland, Quickshell and Plymouth build with Ninja (cmake -G Ninja / meson), which is
   parallel by itself, so they were not affected; greetd's `make -C man` was; nvidia-580xx

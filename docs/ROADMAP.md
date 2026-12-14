@@ -106,12 +106,12 @@ open items below are what is still missing.
 
 - [x] Architecture and ADR (0023; amends 0021 and 0022)
 - [x] Free-space discovery (GPT gaps of 20 GiB or more) and the free-space plan: two partitions inside the gap, nothing else written (dual-boot E2E: partitions 5 and 6; 1 to 4 byte-identical)
-- [x] Other systems found on every ESP and listed in Limine's menu after Simurvan's entries (Windows, other EFI loaders); 5 s menu when present (dual-boot E2E: Windows by partition GUID, chainloaded)
+- [x] Other systems found on every ESP and listed in Limine's menu after Simurvan's entries (Microsoft's boot manager, other EFI loaders); 5 s menu when present (dual-boot E2E: the boot manager by partition GUID, chainloaded)
 - [x] Simurvan's look in Limine (branding, colours, wallpaper), checked by the validator (ISO E2E checks it on the installed system)
 - [x] Plymouth theme `simurvan` from the initramfs to the login screen (ISO E2E: theme in the initramfs, `splash`). Its pixels on a real `plymouthd` and screen are not checked
 - [x] *You*: the person's name, the user name suggested from it; *Where*: whole disk or free space; *Done*: the name's animation (unit tests in `tui.rs`; ISO E2E: the user carries the person's name)
 - [x] Errors: one screen per failure saying what changed and what to do (unit test `a_stopped_install_says_what_changed`)
-- [x] End-to-end in CI: install into the free space next to a Windows-like layout, other partitions byte-identical, *Windows* in the menu and booted once (dual-boot job; the stand-in is the EFI shell as `bootmgfw.efi`, not real Windows)
+- [x] End-to-end in CI: install into the free space next to a dual-boot layout, other partitions byte-identical, the boot manager in the menu and booted once (dual-boot job; the stand-in is the EFI shell as `bootmgfw.efi`, not a real other system)
 - [x] ADR 0024: disk encryption, every choice from a list (amends 0022, 0023)
 - [x] Region and time zone: one list from tzdata with search (country, code, city, zone); keyboard: a searchable list (unit tests in `regions.rs` and `tui.rs`)
 - [x] Disk encryption: LUKS2 root opened as `/dev/mapper/simurvan`, `sd-encrypt`, passphrase through a RAM key file; ISO E2E types the passphrase and runs an update, undo and rollback inside it. Proven: the passphrase opens the root on two boots, every entry opens it, doctor passes, a rollback works inside LUKS (dual-boot job). Also an update the health check undoes (initramfs deleted, /boot restored) and one it keeps, on the encrypted root (dual-boot job)

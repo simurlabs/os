@@ -717,7 +717,7 @@ source = [
     "Arch libcamera 0.7.2-4 and pipewire-libcamera 1:1.6.12-1 on snapshot 2026/11/29",
 ]
 packages = ["libcamera", "pipewire-libcamera"]
-note = "the built-in camera works only when the kernel has a driver for its sensor, and on IPU6 its picture is made in software (lower quality than on Windows); programs that use cameras through PipeWire see it, programs that open /dev/video directly do not"
+note = "the built-in camera works only when the kernel has a driver for its sensor, and on IPU6 its picture is made in software (lower quality than with the vendor's own driver); programs that use cameras through PipeWire see it, programs that open /dev/video directly do not"
 [[row.when]]
 arch = ["x86_64"]
 [row.when.pci]

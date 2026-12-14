@@ -28,13 +28,13 @@ of the pull request):
 | System | Admin's boot configuration | After-update failures |
 |---|---|---|
 | UAPI Boot Loader Specification / systemd `kernel-install` | One drop-in file per entry in `$BOOT/loader/entries/`; a tool knows its own by an entry token and removes only those; the command line template is `/etc/kernel/cmdline`. Nothing free-form is ever rewritten. | A plugin exits 0 or 77; anything else fails the whole run. No warn tier. |
-| Fedora (grubby on BLS) | The same snippets; `grubby --args` edits the `options` key of each and the template for later kernels: structured edits. | rpm: a `%pre` failure blocks that package; a `%post` failure is reported in the result, and the transaction is not undone. |
-| openSUSE (snapper, grub2 snapshot plugin, transactional-update, sdbootutil) | GRUB is generated; hand entries go in `/etc/grub.d/40_custom`; snapshot entries live in a separate generated file, so snapshot sync never touches the admin's. sdbootutil keeps kernel-install from deleting snapshot entries and reference-counts kernels. | transactional-update is all or nothing: any error deletes the new snapshot (exit 1); exit 2 is "updated, but applying live failed", a softer tier. |
-| NixOS | Declarative: `boot.loader.*.extraEntries`, `extraFiles`, tracked so stale ones are removed. | `switch-to-configuration` writes the boot loader first; later unit failures are a warning and exit 4; the generation stays the default. |
-| Ubuntu / Debian (update-grub) | `/etc/default/grub` plus `/etc/default/grub.d/*.cfg`, custom entries in `/etc/grub.d/40_custom`; `grub.cfg` is generated ("DO NOT EDIT"); ucf keeps admin edits of generated files by the hash of the last version it wrote. | A failed `postinst` leaves the package half-configured until `dpkg --configure -a` finishes it; `-noawait` triggers are for what is not crucial. |
+| grubby on BLS (rpm-based) | The same snippets; `grubby --args` edits the `options` key of each and the template for later kernels: structured edits. | rpm: a `%pre` failure blocks that package; a `%post` failure is reported in the result, and the transaction is not undone. |
+| snapper, grub2 snapshot plugin, transactional-update, sdbootutil | GRUB is generated; hand entries go in `/etc/grub.d/40_custom`; snapshot entries live in a separate generated file, so snapshot sync never touches the admin's. sdbootutil keeps kernel-install from deleting snapshot entries and reference-counts kernels. | transactional-update is all or nothing: any error deletes the new snapshot (exit 1); exit 2 is "updated, but applying live failed", a softer tier. |
+| Declarative system configuration (`switch-to-configuration`) | Declarative: `boot.loader.*.extraEntries`, `extraFiles`, tracked so stale ones are removed. | `switch-to-configuration` writes the boot loader first; later unit failures are a warning and exit 4; the generation stays the default. |
+| update-grub with dpkg and ucf | `/etc/default/grub` plus `/etc/default/grub.d/*.cfg`, custom entries in `/etc/grub.d/40_custom`; `grub.cfg` is generated ("DO NOT EDIT"); ucf keeps admin edits of generated files by the hash of the last version it wrote. | A failed `postinst` leaves the package half-configured until `dpkg --configure -a` finishes it; `-noawait` triggers are for what is not crucial. |
 
 Two things come out of it. Failures before the commit point block; after
-it, every one of them reports and none undoes (rpm, pacman, NixOS, dpkg).
+it, every one of them reports and none undoes (rpm, pacman, switch-to-configuration, dpkg).
 And the cleanest systems never parse the admin's free text: they give the
 admin a file the tool never writes and know their own artifacts by a
 token. Limine has no include directive (its `CONFIG.md`), so the only true
@@ -114,7 +114,7 @@ snapshot.
    warning. A fact that holds again leaves the record. This is dpkg's
    half-configured state and `dpkg --configure -a`, with a backoff.
 8. **An update kept with a fact skipped exits 4** ("done and kept, part of
-   it tried again later", docs/CLI.md), never 0, as NixOS exits 4 and
+   it tried again later", docs/CLI.md), never 0, as `switch-to-configuration` exits 4 and
    transactional-update 2; it says "N item(s) … left as they were; none of
    them stops the next boot". The display fallback, whose fact is critical,
    counts exit 4 as applied.

@@ -23,7 +23,7 @@ and that nothing can start by accident.
 
 1. **The disk is chosen from a list.** *Disk* shows one card per disk:
    its model and size, a map of what is on it drawn to scale and the same
-   in words (`Windows 512 GB · free 288 GB`). The device's short name is
+   in words (`NTFS 512 GB · free 288 GB`). The device's short name is
    only a dim tag; no screen asks for a path.
 2. **The summary shows everything, then asks.** *Summary* replaces *Look
    again*: every answer, the disk by model and size, the disk now and

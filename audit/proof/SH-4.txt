@@ -74,4 +74,4 @@ SKIP btrfs: this kernel has no btrfs
 SKIP xfs: this kernel has no xfs
 85 passed, 0 failed, 2 skipped
 
-Not verified here: btrfs and XFS loop cases (this sandbox kernel has neither; CI's ubuntu runner runs them, xfsprogs installed). No real-hardware testing.
+Not verified here: btrfs and XFS loop cases (this sandbox kernel has neither; CI's hosted runner runs them, xfsprogs installed). No real-hardware testing.

@@ -73,7 +73,7 @@ was skipped.
 
 A security fix that cannot wait for the weekly move: the same steps, now.
 
-The workflows' containers (`archlinux`, `debian`) run at an image digest,
+The workflows' containers (`archlinux` and the arm64 jobs' image) run at an image digest,
 written `name:<dated tag>@sha256:<index digest>` (audit SH-16): a rebuilt
 `latest` changes nothing until a pull request moves the pin, and the dated
 tag says how old it is. Dependabot does not read workflow `container:`
