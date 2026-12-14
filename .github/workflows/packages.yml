@@ -135,6 +135,17 @@ jobs:
         with:
           name: packages
           path: out
+      # The build ran upstream code (cargo build scripts) as an account that
+      # could add files to out/: a simurvan-keyring there, which every
+      # machine would trust, must be this checkout's before a key signs it
+      # (audit RX-CI-3).
+      - name: A keyring package is this checkout's
+        run: |
+          set -eu
+          for k in out/simurvan-keyring-*.pkg.tar.zst; do
+            [ -e "$k" ] || continue
+            bash packaging/check-keyring-package.sh "$k"
+          done
       - name: Import the signing key
         env:
           KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}

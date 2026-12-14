@@ -159,6 +159,22 @@ if c.get("group") == "packages-publish" or c.get("queue") != "max" or c.get("can
 assert not bad, "\n".join(bad)
 PY
 
+# Packages' publish checks a simurvan-keyring the build handed on before
+# the key is imported, and a forged one stops it (audit RX-CI-3).
+python3 - "$ROOT/.github/workflows/packages.yml" >"$W/kr-step.sh" <<'PY'
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["publish"]["steps"]
+names = [s.get("name") for s in steps]
+k, i = names.index("A keyring package is this checkout's"), names.index("Import the signing key")
+assert k < i, names
+print(steps[k]["run"])
+PY
+check "Packages' publish checks a keyring package before the key is imported (audit RX-CI-3)" test -s "$W/kr-step.sh"
+mkdir -p "$W/kr/out" "$W/kr-none/out" && ln -s "$ROOT/packaging" "$W/kr/packaging" && ln -s "$ROOT/packaging" "$W/kr-none/packaging"
+printf 'not this checkout'"'"'s keyring' >"$W/kr/out/simurvan-keyring-99-1-any.pkg.tar.zst"
+check "... and a keyring the build forged stops the publish" fails bash -c "cd '$W/kr' && sh -e '$W/kr-step.sh'"
+check "... while a build without one goes on" bash -c "cd '$W/kr-none' && sh -e '$W/kr-step.sh'"
+
 check "Packages (aarch64) builds on pull requests with no key; only main's publish job signs" python3 - "$ROOT/.github/workflows/packages-aarch64.yml" <<'PY'
 import sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]

@@ -1,0 +1,24 @@
+Audit RX-CI-3 (verified as Low, narrowed): Packages' publish signed every file the build
+artifact held. build-packages.sh copies every package in its work dir to out/, and that dir is
+writable by the build account that runs cargo build scripts and makepkg, so a hostile build could
+hand on a newer simurvan-keyring trusting another key; the publish would sign it and every machine
+would trust that key, beyond the bad package itself. check-keyring-package.sh, which holds a
+keyring package to this checkout, ran only in Key transition.
+Root cause: the publish job did not check a keyring package before importing the key.
+Fix: a step "A keyring package is this checkout's" before "Import the signing key" in Packages'
+publish runs check-keyring-package.sh on every out/simurvan-keyring-*.pkg.tar.zst.
+Not done here (left for Saman, as the verification judged them defense in depth): an allow-list
+of every file name from this checkout's PKGBUILDs, and re-running hardware-kernels/verify.sh in
+hardware-kernels-publish (it already runs as root in the build job after the build account's
+processes are killed, and refuses any file that is not the recipe's two packages).
+Test: tests/signing_isolation_test.sh: the step exists and comes before the key import; run as
+the job runs it, a forged keyring file in out/ fails it, and out/ without one passes.
+
+BEFORE (packages.yml without the step, new tests):
+  FAIL Packages' publish checks a keyring package before the key is imported (audit RX-CI-3)
+  FAIL ... and a keyring the build forged stops the publish
+  signing isolation: 48 passed, 2 failed
+
+AFTER:
+  signing isolation: 50 passed, 0 failed
+  tests/ci/actionlint.sh: passes
