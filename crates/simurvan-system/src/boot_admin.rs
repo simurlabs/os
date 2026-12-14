@@ -626,11 +626,15 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         let m = machine(t.path());
         drop_in(t.path(), "10-mine.conf", "timeout: 4\nverbose: yes\n");
-        assert!(limine::write_config(&m, &ours()).is_ok());
+        // Each result is printed on failure: a flake here once showed only
+        // the `matches!` text, with nothing on what the call returned.
+        let wrote = limine::write_config(&m, &ours());
+        assert!(wrote.is_ok(), "{wrote:?}");
         assert!(live(t.path()).contains("\ntimeout: 4\n"));
         // An edit made meanwhile in the config is kept, not lost to the reset.
         let edited = live(t.path()).replace("verbose: yes\n", "verbose: yes\nquiet: yes\n");
-        assert!(std::fs::write(t.path().join("boot/limine/limine.conf"), &edited).is_ok());
+        let edit = std::fs::write(t.path().join("boot/limine/limine.conf"), &edited);
+        assert!(edit.is_ok(), "{edit:?}");
         let got = reset(&m, "TIMEOUT");
         assert!(
             got.as_ref()
@@ -644,10 +648,13 @@ mod tests {
         );
         assert!(text.contains("\nverbose: yes\nquiet: yes\n"), "{text}");
         assert_eq!(adopted(t.path()).as_deref(), Some("quiet: yes\n"));
+        let again = reset(&m, "timeout");
         assert!(
-            matches!(reset(&m, "timeout"), Err(Error::Invalid(e)) if e.contains("already Simurvan's"))
+            matches!(&again, Err(Error::Invalid(e)) if e.contains("already Simurvan's")),
+            "{again:?}"
         );
-        assert!(matches!(reset(&m, "not an option"), Err(Error::Invalid(_))));
+        let unknown = reset(&m, "not an option");
+        assert!(matches!(&unknown, Err(Error::Invalid(_))), "{unknown:?}");
     }
 
     #[test]
