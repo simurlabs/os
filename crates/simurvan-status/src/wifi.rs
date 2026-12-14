@@ -506,14 +506,18 @@ fn add_and_up<R: Runner>(
     if hidden {
         args.extend_from_slice(&["802-11-wireless.hidden", "yes"]);
     }
-    host.run("nmcli", &args)?;
-    // The new profile is the one that was not there before and joins
+    let added = host.run("nmcli", &args)?;
+    // The new profile is the one nmcli names in its answer (audit
+    // RX-CL-10: a lookup can miss it, and then it was left behind). With
+    // no UUID there, it is the one that was not there before and joins
     // `ssid`: its name can be taken by another profile.
-    let mut made = None;
-    for (uuid, _) in saved_uuids(host)? {
-        if !saved.iter().any(|s| s.uuid == uuid) && ssid_of(host, &uuid)? == ssid {
-            made = Some(uuid);
-            break;
+    let mut made = added_uuid(&added);
+    if made.is_none() {
+        for (uuid, _) in saved_uuids(host)? {
+            if !saved.iter().any(|s| s.uuid == uuid) && ssid_of(host, &uuid)? == ssid {
+                made = Some(uuid);
+                break;
+            }
         }
     }
     let uuid = made.ok_or_else(|| {
@@ -551,6 +555,27 @@ fn add_and_up<R: Runner>(
         ],
     )
     .map(drop)
+}
+
+/// The UUID in `nmcli connection add`'s answer, run with `LC_ALL=C`:
+/// `Connection 'NAME' (UUID) successfully added.` The name can hold
+/// brackets, so the UUID is the last bracketed part before the end.
+fn added_uuid(answer: &str) -> Option<String> {
+    let line = answer
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("Connection '") && l.ends_with(") successfully added."))?;
+    let inner = line.strip_suffix(") successfully added.")?;
+    let uuid = &inner[inner.rfind(" (")? + 2..];
+    let is_uuid = uuid.len() == 36
+        && uuid.char_indices().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                c == '-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        });
+    is_uuid.then(|| uuid.to_owned())
 }
 
 /// Brings the profile `uuid` up with `password`, through a private file.
@@ -992,6 +1017,46 @@ mod tests {
         );
         assert!(connect(&h, "Attic", None).is_err());
         assert!(h.runner.done());
+    }
+
+    /// Audit RX-CL-10: when the lookup after `connection add` missed the
+    /// new profile, the call failed and left it saved. nmcli names it in
+    /// its answer, so a failed first connection still removes it.
+    #[test]
+    fn a_profile_the_lookup_misses_is_still_removed() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let id = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+        let h = host(
+            Script::default()
+                .expect(SAVED, "")
+                .expect(LIST, "")
+                .expect(
+                    "nmcli connection add type wifi con-name Attic ssid Attic connection.autoconnect no 802-11-wireless.hidden yes",
+                    &format!("Connection 'Attic (2)' ({id}) successfully added.\n"),
+                )
+                .expect_fail(
+                    &format!("nmcli connection up uuid {id}"),
+                    "No network with SSID 'Attic' found",
+                )
+                .expect(&format!("nmcli connection delete uuid {id}"), ""),
+            t.path(),
+        );
+        assert!(connect(&h, "Attic", None).is_err());
+        assert!(h.runner.done(), "the new profile was left behind");
+    }
+
+    #[test]
+    fn nmclis_answer_names_the_new_profile() {
+        let id = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+        assert_eq!(
+            added_uuid(&format!("Connection 'a (b)' ({id}) successfully added.\n")).as_deref(),
+            Some(id)
+        );
+        assert_eq!(added_uuid(""), None);
+        assert_eq!(
+            added_uuid("Connection 'x' (not-a-uuid) successfully added."),
+            None
+        );
     }
 
     #[test]
