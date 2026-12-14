@@ -67,8 +67,9 @@ pub trait Exec {
         )))
     }
 
-    /// The Ctrl+C or SIGTERM (2 or 15) that came while an update held them
-    /// ([`crate::interrupt::hold`], ADR 0120), if one did. A signal goes to
+    /// The Ctrl+C, SIGTERM or hangup (2, 15 or 1) that came while an
+    /// update held them ([`crate::interrupt::hold`], ADR 0120, ADR 0154),
+    /// if one did. A signal goes to
     /// the whole process and its programs at once, so it is the runner's
     /// to say; a test's script says it at the call it plays.
     fn interrupted(&self) -> Option<i32> {

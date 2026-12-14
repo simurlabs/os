@@ -1,0 +1,60 @@
+# audit RX-SY-3 (medium): the recovery service rebooted at every boot whose running kernel has no modules dir
+Finding: `update::recover` returned `reboot: modules_missing(m)` whatever it recovered. The journal is never
+removed, so simurvan-update-recover.service (ConditionPathExists=|…/journal) runs at every boot after the first
+update, and `--reboot-if-needed` ran `systemctl reboot` each time: a boot loop before login on any machine whose
+running kernel has no /usr/lib/modules/$(uname -r) (custom/monolithic kernel, VM with -kernel, stale entry).
+docs/ROLLBACK.md promised "reboots once".
+Root cause: the reboot decision ignored what the recovery did, and nothing recorded that it had rebooted.
+Fix: `reboot_once`: reboot only when the running kernel's modules are missing AND this recovery changed what the
+next boot starts (Recovered::Undone, rollback Resumed::Finished, or a fallback it took off, which keeps ADR 0010's
+"verified but still armed -> reboot into the new kernel"), and at most once per recovery: the recovery is named by
+its journals ("update started at <started>", "rollback to snapshot N") in /var/lib/simurvan/update/rebooted-for
+(inside the snapper filter, so an undo keeps it); a name already there, or one that cannot be written, is no reboot.
+Changed expected value: update::tests::recovery_reboots_when_the_running_kernel_has_no_modules asserted a reboot
+with no journal at all; it is replaced by recovery_with_nothing_recovered_does_not_reboot (no reboot).
+Tests: update::tests::recovery_with_nothing_recovered_does_not_reboot (fails before),
+recovery_reboots_once_after_undoing_the_running_kernel, recovery_reboots_after_taking_off_the_fallback_of_a_verified_update
+(both pass before and after: the reboots that must stay; the once-check assertion uses the new `reboot_once` and was
+left out of the before run).
+Before = commit 31e2e62 (RX-SY-1) with only these tests in place of the old one; after = this commit.
+
+=== BEFORE
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 27s
+     Running unittests src/lib.rs (/workspace/work/recheck/t-rxa/debug/build/simurvan-system/b0a7814c6e7520b2/out/simurvan_system-b0a7814c6e7520b2)
+
+running 8 tests
+test update::tests::recovery_on_the_installed_kernel_does_not_reboot ... ok
+test update::tests::recovery_on_the_previous_kernels_slot_does_not_reboot ... ok
+test update::tests::a_failed_recovery_keeps_the_journal_and_names_the_snapshot ... ok
+test update::tests::recovery_reboots_after_taking_off_the_fallback_of_a_verified_update ... ok
+test update::tests::recovery_sweeps_the_temp_files_a_crash_left ... ok
+test update::tests::recovery_takes_the_fallback_off ... ok
+test update::tests::recovery_reboots_once_after_undoing_the_running_kernel ... ok
+test update::tests::recovery_with_nothing_recovered_does_not_reboot ... FAILED
+
+failures:
+
+---- update::tests::recovery_with_nothing_recovered_does_not_reboot stdout ----
+
+thread 'update::tests::recovery_with_nothing_recovered_does_not_reboot' (21774) panicked at crates/simurvan-system/src/update.rs:4396:9:
+assertion `left == right` failed
+  left: Some(true)
+ right: Some(false)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    update::tests::recovery_with_nothing_recovered_does_not_reboot
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 340 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p simurvan-system --lib`
+=== AFTER (RUSTFLAGS="-D warnings" cargo test -p simurvan-system --locked, whole suite)
+test rollback::tests::after_a_rollback_pacman_and_updates_wait_for_the_reboot ... ok
+test update::tests::an_update_after_a_rollback_waits_for_the_reboot ... ok
+test update::tests::recovery_on_the_installed_kernel_does_not_reboot ... ok
+test update::tests::recovery_on_the_previous_kernels_slot_does_not_reboot ... ok
+test update::tests::recovery_reboots_after_taking_off_the_fallback_of_a_verified_update ... ok
+test update::tests::recovery_reboots_once_after_undoing_the_running_kernel ... ok
+test update::tests::recovery_with_nothing_recovered_does_not_reboot ... ok
+test result: ok. 348 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.64s

@@ -1157,7 +1157,9 @@ pub fn restore_config<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
 /// record says Simurvan added it and the restored root does not want the
 /// fallback, and the running root's [`hardware_params`] the restored root
 /// does not have. [`CMDLINE_PARAMS`] and the admin's own are left as they
-/// are. Returns whether the config changed.
+/// are. The admin's part is the restored root's drop-ins, written even
+/// when no parameter changes (ADR 0131 d9; audit RX-SY-4). Returns whether
+/// the config changed.
 ///
 /// # Errors
 ///
@@ -1229,10 +1231,14 @@ pub fn after_rollback_from<E: Exec>(
             e.cmdline = words.join(" ");
         }
     }
-    if next == now {
+    // The admin's part rolls back with its root (ADR 0131 d9): the restored
+    // root's drop-ins, even when no argument changes. Drop-ins that cannot
+    // be read are left to the write that needs them, which names the file.
+    let admin_differs = crate::boot_admin::from_drop_ins(&next_root).is_ok_and(|a| a != now.admin);
+    if next == now && !admin_differs {
         return Ok(false);
     }
-    limine::write_config(m, &next)?;
+    limine::write_config_for(m, &next, restored)?;
     Ok(true)
 }
 
@@ -1917,6 +1923,57 @@ mod tests {
             c.entry(crate::limine::ENTRY_TRIAL)
                 .is_some_and(|e| e.cmdline.contains(crate::limine::TRIAL_ARGS))
         }));
+    }
+
+    /// The config on the EFI partition as it is now.
+    fn esp_config<E: Exec>(m: &Machine<E>) -> String {
+        std::fs::read_to_string(m.path(crate::limine::ESP).join(crate::limine::CONFIG))
+            .unwrap_or_default()
+    }
+
+    /// A drop-in of the admin's in the root at `root`.
+    fn drop_in(root: &Path, name: &str, text: &str) {
+        let d = root.join(crate::boot_admin::DROP_IN.trim_start_matches('/'));
+        let _ = std::fs::create_dir_all(&d);
+        let _ = std::fs::write(d.join(name), text);
+    }
+
+    #[test]
+    fn a_rollback_renders_the_restored_roots_drop_ins_not_the_replaced_ones() {
+        // ADR 0131 d9: the admin's part rolls back with its root (audit
+        // RX-SY-4). The running root is the one the rollback replaces.
+        let full = format!("{} nvidia_drm.modeset=0", full_cmdline());
+        let t = setup(&full, &full, true);
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let m = machine(t.path(), Script::default());
+        hardware_record(t.path(), &["nvidia-open", "nvidia-utils"]);
+        drop_in(t.path(), "10-mine.conf", "timeout: 9\n");
+        assert!(converge(&m).is_ok_and(|c| !c.changed.is_empty()));
+        assert!(esp_config(&m).contains("timeout: 9"), "{}", esp_config(&m));
+        let restored = tempfile::tempdir().expect("temp dir");
+        drop_in(restored.path(), "10-mine.conf", "timeout: 3\n");
+        assert_eq!(after_rollback(&m, restored.path()).ok(), Some(true));
+        let after = esp_config(&m);
+        assert!(!after.contains("timeout: 9"), "{after}");
+        assert!(after.contains("timeout: 3"), "{after}");
+        assert!(all_entries_have(&m, "nvidia_drm.modeset=0"));
+    }
+
+    #[test]
+    fn a_rollback_that_changes_no_argument_still_follows_the_restored_roots_drop_ins() {
+        let t = setup(&full_cmdline(), &full_cmdline(), true);
+        assert!(t.is_some(), "test machine");
+        let Some(t) = t else { return };
+        let m = machine(t.path(), Script::default());
+        drop_in(t.path(), "10-mine.conf", "timeout: 9\n");
+        let now = crate::limine::read_config(&m);
+        assert!(now.is_ok_and(|c| crate::limine::write_config(&m, &c).is_ok()));
+        let restored = tempfile::tempdir().expect("temp dir");
+        assert_eq!(after_rollback(&m, restored.path()).ok(), Some(true));
+        assert!(!esp_config(&m).contains("timeout: 9"), "{}", esp_config(&m));
+        // Once: the restored root's part is on the disk.
+        assert_eq!(after_rollback(&m, restored.path()).ok(), Some(false));
     }
 
     #[test]

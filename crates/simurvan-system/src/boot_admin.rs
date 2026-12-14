@@ -19,6 +19,7 @@
 
 use crate::limine::{self, Admin, Config, option_of, split_lines};
 use crate::{Error, Exec, Machine, io_err};
+use std::path::Path;
 
 /// The admin's drop-in directory: every `*.conf` in it, in name order.
 pub const DROP_IN: &str = "/etc/simurvan/boot/limine.d";
@@ -266,6 +267,19 @@ fn adopt<E: Exec>(m: &Machine<E>, live: &Config) -> Result<Vec<String>, Error> {
 /// (it is then left as it is: writing over it would lose the edit), or a
 /// drop-in cannot be read or written.
 pub fn current<E: Exec>(m: &Machine<E>) -> Result<(Admin, Vec<String>), Error> {
+    current_for(m, &m.root)
+}
+
+/// [`current`] with the drop-ins of the root at `admin` instead of `m`'s.
+/// A rollback renders the restored root's part while the replaced one
+/// runs: the admin's part rolls back with the system it belongs to (ADR
+/// 0131 d9; audit RX-SY-4). A hand edit of the config is still kept in
+/// `m`'s drop-ins, the root it was made on.
+///
+/// # Errors
+///
+/// As [`current`], for the drop-ins at `admin`.
+pub fn current_for<E: Exec>(m: &Machine<E>, admin: &Path) -> Result<(Admin, Vec<String>), Error> {
     let p = m.path(limine::ESP).join(limine::CONFIG);
     let said = match std::fs::read_to_string(&p) {
         Ok(live) if edited(m, &live) => {
@@ -279,7 +293,12 @@ pub fn current<E: Exec>(m: &Machine<E>) -> Result<(Admin, Vec<String>), Error> {
         }
         _ => Vec::new(),
     };
-    Ok((from_drop_ins(m)?, said))
+    let owner = Machine {
+        root: admin.to_owned(),
+        exec: &m.exec,
+        arch: m.arch,
+    };
+    Ok((from_drop_ins(&owner)?, said))
 }
 
 /// Keep a hand edit of the config now, and write the config again from

@@ -20,7 +20,10 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
 4. Copies the kernel files of `/boot` into the root (so the snapshot has
    them; skipped when the copy is already identical).
 5. Snapshot *before* (snapper pre), then `pacman -Su` from the databases
-   of step 2 (add `-y` to skip pacman's questions).
+   of step 2 (add `-y` to skip pacman's questions). An update that stops
+   between the two (the boot fallback cannot be set up, the journal cannot
+   be written, pacman does not start) changed nothing and deletes its
+   *before* snapshot.
 6. Snapshot *after* (snapper post).
 7. Health check *after*: `pacman -Dk`; every installed kernel has its
    modules index (`modules.dep`), `vmlinuz` and a non-empty initramfs in
@@ -32,19 +35,46 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
 8. Healthy: the snapshots of updates older than the newest
    `update.keep_snapshots` are deleted, with the other pairs simurvan
    took before them; snapper's own limits are left as they are and
-   apply to the snapshots others take (ADR 0103).
+   apply to the snapshots others take (ADR 0103). An update counts when
+   it has both snapshots: a *before* snapshot alone (an update that
+   stopped before pacman) never pushes a real update out, and goes with
+   the older pairs.
    Not healthy, pacman failed, or the after snapshot could not be taken:
    everything is undone in place (`snapper undochange`, then every file of
    the changed packages copied back from the before snapshot), the
    kernel files of the before snapshot go back into `/boot`, and on a
    Limine machine the Limine binary the update put on the EFI partition
    is replaced by the one of the restored package.
+   The undo puts back pacman's database and files, so it never runs
+   while another pacman does: it waits up to 5 minutes for that pacman,
+   then leaves the update unfinished (exit 1, the kernel from before
+   still the boot default) for `sudo simurvan update --recover` or the
+   next boot, which undo it once no pacman runs.
+
+A pacman someone starts while the update gets ready (between the checks
+of step 1 and step 5) stops the update right before its own pacman, with
+nothing changed: the *before* snapshot is deleted and the command says
+to update again when that pacman is done.
 
 `simurvan update --dry-run` lists what would be upgraded and changes nothing.
 
+### Ctrl+C, a closed terminal, `systemctl stop`
+
+From its journal's first line to its verdict, `simurvan update` holds
+Ctrl+C (SIGINT), a hangup (SIGHUP: the terminal window closed, the SSH
+link dropped) and SIGTERM. Before pacman starts, one stops the update
+with nothing changed: the fallback is taken off, the journal finished,
+the *before* snapshot deleted, exit 1. Once pacman has run, the update
+is carried to its verdict in the same run (kept, or undone) and says the
+signal came. pacman takes Ctrl+C and a hangup itself: it finishes a
+transaction it is committing. A terminal that is gone does not stop the
+update either: what it cannot print is dropped, and its journal and exit
+code say how it ended. Design: [ADR 0120](adr/0120-ctrl-c-during-an-update-is-carried-to-its-verdict.md),
+[ADR 0154](adr/0154-a-hangup-during-an-update-is-held.md).
+
 ### When an update is cut off
 
-Power loss, a crash or a kill can stop an update anywhere. Before each step
+Power loss, a crash or a kill (SIGKILL) can stop an update anywhere. Before each step
 `simurvan update` writes where it is to `/var/lib/simurvan/update/journal`
 (atomically, synced to disk). At the next boot,
 `simurvan-update-recover.service` reads it before anyone can log in:
@@ -52,9 +82,17 @@ Power loss, a crash or a kill can stop an update anywhere. Before each step
 | The journal says | What happens |
 |---|---|
 | finished, or no journal | nothing |
-| started, pre-taken (pacman never ran) | closed; nothing changed |
-| pacman, applied, undoing | an *after* snapshot of the broken state is taken (when there is room), then everything is undone to the *before* snapshot, `/boot` included, and pacman's stale lock removed |
+| started, pre-taken (pacman never ran) | closed; nothing changed. At pre-taken the *before* snapshot is deleted; one taken just before a cut at started is not named by the journal, and goes with the older pairs when updates are pruned |
+| pacman, and `/var/log/pacman.log` shows pacman ran but began no transaction since the update started (it was still downloading) | closed; nothing undone, so what changed in `@` since then stays; pacman's stale lock and the *before* snapshot are removed |
+| pacman (any other case), applied, undoing | an *after* snapshot of the broken state is taken (when there is room), then everything is undone to the *before* snapshot, `/boot` included, and pacman's stale lock removed |
 | verified | the update had passed its health check; kept |
+
+An undo goes back to the *before* snapshot as a whole: everything changed
+in `@` since the update started goes with it, edits made later on the
+running system (in `/etc`, service data under `/var/lib`, another pacman
+run) included; `/home`, `/var/log` and pacman's package cache are
+separate subvolumes and stay. That is why a hangup no longer leaves an
+update for the next boot (above).
 
 The undo saves pacman's database from after the update in
 `/var/lib/simurvan/update/undo-post-db` before it puts the old one back, so
@@ -63,7 +101,12 @@ back the next time (by then the live database is already the old one). The
 file goes when the undo is done.
 
 If the running kernel was the half-installed one, the service reboots once
-into the restored kernel. If the undo itself fails, the journal stays and
+into the restored kernel. It reboots only when this recovery changed what
+the next boot starts (an update undone, a rollback finished, the fallback
+taken off) and the running kernel has no modules on disk, and only once
+for that recovery (`/var/lib/simurvan/update/rebooted-for` names it): a
+machine whose kernel has no modules for another reason (a custom kernel,
+a VM started with `-kernel`) is never rebooted by it. If the undo itself fails, the journal stays and
 the next boot tries again; `sudo simurvan rollback N` (N is the *before*
 snapshot the message names) is always available. A new `simurvan update`
 refuses to run until the journal is finished; `sudo simurvan update
@@ -109,10 +152,15 @@ kernel files in `/var/lib/simurvan/boot`. A new copy is built and checked
 beside the old one and swapped in; the old one goes only once the new one
 is in place, and a crash between the two renames is healed on the next run
 (and a snapshot taken at that moment still restores from the old copy).
-Putting kernel files back stages every file first, so a failure leaves
-`/boot` untouched; then it renames them in and removes kernel files the
-restored system never had (unless a boot loader entry names them).
-Running it again after an interruption finishes the job.
+Putting kernel files back during an undo or a rollback, while the update
+fallback is the boot default, goes file by file: kernel files the restored
+system never had go first (unless a boot loader entry names them), then
+each changed file is replaced, the one that frees the most room first, so
+the EFI partition never needs room for two kernel sets at once
+([ADR 0155](adr/0155-an-undo-restores-the-kernel-in-place-while-the-fallback-boots.md)).
+Without the fallback armed it stages every file first, so a failure leaves
+`/boot` untouched, then renames them in and removes the files the restored
+system never had. Running it again after an interruption finishes the job.
 
 ## `sudo simurvan rollback N`
 
@@ -127,7 +175,10 @@ entry (no update fallback stays the default), and on Limine the entries'
 command lines follow N's own records. A display fallback (`nomodeset`) or
 a driver's kernel arguments that Simurvan added after N are taken out,
 and the ones N's records want are put back. Parameters you set yourself
-stay as they are. On Limine the two "previous" slots and the removable
+stay as they are. Your own options and menu entries in
+`/etc/simurvan/boot/limine.d/` are N's too: the menu is written from N's
+drop-ins, not from those of the system you rolled back from
+([ADR 0131](adr/0131-an-update-never-stops-for-what-cannot-stop-the-boot.md) d9). On Limine the two "previous" slots and the removable
 path's known-good config get N's kernel too: the kernels they held belong
 to the system you rolled back from, whose modules N does not have
 ([ADR 0101](adr/0101-after-a-rollback-every-way-to-boot-starts-the-restored-kernel.md)).

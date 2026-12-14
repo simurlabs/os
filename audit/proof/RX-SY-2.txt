@@ -1,0 +1,52 @@
+# audit RX-SY-2 (medium): a failed update was undone underneath a pacman someone else started
+Finding: the only db.lck / pacman_running check of an update was `ready()`, before sync, download and the pre
+snapshot. A `sudo pacman -S foo` started in that window made the update's own pacman fail on the lock (exit 1,
+nothing changed); `settle` took exit != 0 as a reason to undo, and `undo_update` ran `snapper undochange` and
+`pkgfiles::restore` (pacman's database and files) while the other pacman was committing. Only recovery checked.
+Root cause: no pacman check between `ready()` and the update's pacman, and none before the in-run undo.
+Fix: (1) right before the journal says `pacman` (after the Ctrl+C stop point), a pacman lock or a running pacman
+stops the update there like the Ctrl+C stop (`stop_before_pacman`: fallback off, journal finished, lone pre
+deleted), Error::Busy "another pacman started while the update got ready ... nothing was changed"; (2) the
+in-run undo (`undo_update`) first waits up to OTHER_PACMAN_WAIT_SECS (300 s) for a running pacman
+(`other_pacman_stays`; the update's own pacman has exited, and a lock file alone is not proof, since a killed
+pacman leaves it); if one still runs, it does not undo: the journal stays at `undoing`, the fallback stays the boot
+default, Error::Busy says to run `sudo simurvan update --recover` (or reboot) once that pacman is done; recovery
+already refuses while pacman runs.
+Tests: update::tests::a_pacman_started_after_the_checks_stops_the_update_before_its_own,
+update::tests::a_failed_update_is_not_undone_underneath_another_pacman (the last two lines, which call the new
+`other_pacman_stays`, were left out of the before run).
+Before = commit 1d5c933 (RX-SY-3) with only these tests added; after = this commit.
+
+=== BEFORE
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 20s
+     Running unittests src/lib.rs (/workspace/work/recheck/t-rxa/debug/build/simurvan-system/b0a7814c6e7520b2/out/simurvan_system-b0a7814c6e7520b2)
+
+running 2 tests
+test update::tests::a_pacman_started_after_the_checks_stops_the_update_before_its_own ... FAILED
+test update::tests::a_failed_update_is_not_undone_underneath_another_pacman ... FAILED
+
+failures:
+
+---- update::tests::a_pacman_started_after_the_checks_stops_the_update_before_its_own stdout ----
+
+thread 'update::tests::a_pacman_started_after_the_checks_stops_the_update_before_its_own' (20815) panicked at crates/simurvan-system/src/update.rs:3306:9:
+Err(Invalid("expected `snapper --no-dbus -c root delete 20`, got `env SNAP_PAC_SKIP=y pacman -Su --noconfirm`"))
+
+---- update::tests::a_failed_update_is_not_undone_underneath_another_pacman stdout ----
+
+thread 'update::tests::a_failed_update_is_not_undone_underneath_another_pacman' (20814) panicked at crates/simurvan-system/src/update.rs:3337:9:
+Err(Invalid("the update failed (pacman exited with code 1) and undoing it failed too (/tmp/.tmp9NfY7u/.snapshots/21/snapshot/var/lib/pacman/local: No such file or directory (os error 2)). The next boot will try the undo again. Your system before the update is snapshot 20: to go back to it now, run `sudo simurvan rollback 20`, then reboot"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    update::tests::a_failed_update_is_not_undone_underneath_another_pacman
+    update::tests::a_pacman_started_after_the_checks_stops_the_update_before_its_own
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 348 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p simurvan-system --lib`
+=== AFTER (RUSTFLAGS="-D warnings" cargo test -p simurvan-system --locked, whole suite)
+test update::tests::a_failed_update_is_not_undone_underneath_another_pacman ... ok
+test update::tests::a_pacman_started_after_the_checks_stops_the_update_before_its_own ... ok
+test result: ok. 350 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.25s
