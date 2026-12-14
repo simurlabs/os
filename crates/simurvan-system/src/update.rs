@@ -434,7 +434,7 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
         }
     };
     j.phase = Phase::PreTaken { pre };
-    record_before_pacman(m, &mut j)?;
+    record_before_pacman(m, &mut j, pre)?;
     // If pacman dies half way through /boot, the next boot must still start:
     // boot the kernel from before the update until it is over.
     if let Err(e) = fallback::arm(m) {
@@ -444,6 +444,7 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
             &mut j,
             &format!("stopped: could not set up the fallback boot entry ({e})"),
         );
+        warn_lone_pre(m, pre);
         return Err(e);
     }
     // The last point where nothing has changed: a Ctrl+C, SIGTERM or
@@ -472,7 +473,7 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
         )));
     }
     j.phase = Phase::Pacman { pre };
-    record_before_pacman(m, &mut j)?;
+    record_before_pacman(m, &mut j, pre)?;
 
     // snap-pac would take its own pre/post pair inside ours; this pair
     // already covers the whole transaction, so skip it (snap-pac reads
@@ -483,7 +484,7 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
     let code = if opts.state_only {
         0
     } else {
-        pacman_with_kept(m, &mut j, &skip_snap_pac, installs)?
+        pacman_with_kept(m, &mut j, pre, &skip_snap_pac, installs)?
     };
 
     settle(
@@ -508,16 +509,30 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
 fn stop_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry, pre: u32, mut why: String) -> String {
     let _ = fallback::disarm(m);
     finish(m, j, &format!("stopped: {why}"));
-    // After the journal is finished, as for an update that changed
-    // nothing: its snapshot holds nothing anyone needs.
-    if let Err(e) = snapper::delete(&m.exec, &[pre]) {
-        use std::fmt::Write as _;
-        let _ = write!(
-            why,
-            "; snapshot {pre} could not be deleted ({e}): `sudo snapper -c root delete {pre}`"
-        );
+    if let Some(how) = delete_lone_pre(m, pre) {
+        why.push_str("; ");
+        why.push_str(&how);
     }
     why
+}
+
+/// Delete the pre snapshot of an update that ended before pacman, once its
+/// journal is finished, as for an update that changed nothing: it holds
+/// nothing anyone needs, and left behind it would count as an update when
+/// old ones are pruned (audit RX-SY-8). Returns how to delete it by hand
+/// when that failed.
+fn delete_lone_pre<E: Exec>(m: &Machine<E>, pre: u32) -> Option<String> {
+    snapper::delete(&m.exec, &[pre]).err().map(|e| {
+        format!("snapshot {pre} could not be deleted ({e}): `sudo snapper -c root delete {pre}`")
+    })
+}
+
+/// [`delete_lone_pre`] where the update ends with another error: a failed
+/// delete is a warning.
+fn warn_lone_pre<E: Exec>(m: &Machine<E>, pre: u32) {
+    if let Some(how) = delete_lone_pre(m, pre) {
+        crate::warn(&format!("simurvan: {how}"));
+    }
 }
 
 /// For `--state-only`: whether a state fact differs, so there is something
@@ -546,10 +561,12 @@ fn state_differs<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<bool, Error>
 /// pacman for the protected update, with the kept kernel directories of
 /// releases it installs again out of its way (see
 /// [`crate::modules::stash_for`]). On an error nothing was changed: the
-/// fallback is off and the journal says why.
+/// fallback is off, the journal says why, and the pre snapshot `pre` is
+/// deleted.
 fn pacman_with_kept<E: Exec>(
     m: &Machine<E>,
     j: &mut Entry,
+    pre: u32,
     args: &[&str],
     installs: &[(String, PathBuf)],
 ) -> Result<i32, Error> {
@@ -561,6 +578,7 @@ fn pacman_with_kept<E: Exec>(
             j,
             &format!("stopped: could not move a kept kernel's modules aside ({e})"),
         );
+        warn_lone_pre(m, pre);
         return Err(e);
     }
     let ran = m.exec.live("env", args);
@@ -574,6 +592,7 @@ fn pacman_with_kept<E: Exec>(
             // pacman never started, so nothing changed.
             let _ = fallback::disarm(m);
             finish(m, j, &format!("stopped: pacman did not start ({e})"));
+            warn_lone_pre(m, pre);
             return Err(e);
         }
     };
@@ -590,9 +609,10 @@ fn pacman_with_kept<E: Exec>(
 /// fails, nothing has changed but the pre snapshot: the update ends there as
 /// when arming the fallback fails, with the fallback off and the journal
 /// finished, so the next update does not refuse over a run that changed
-/// nothing (audit SYS-19). A fallback that cannot be taken off now is taken
-/// off by the next update or boot (recovery), and the journal says so.
-fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry) -> Result<(), Error> {
+/// nothing (audit SYS-19), and the pre snapshot `pre` deleted. A fallback
+/// that cannot be taken off now is taken off by the next update or boot
+/// (recovery), and the journal says so.
+fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry, pre: u32) -> Result<(), Error> {
     let Err(e) = journal::write(m, j) else {
         return Ok(());
     };
@@ -605,6 +625,7 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry) -> Result<(), Er
         j,
         &format!("stopped: could not record that the update reached {reached} ({e}){left}"),
     );
+    warn_lone_pre(m, pre);
     Err(e)
 }
 
@@ -1459,6 +1480,11 @@ fn recover_journal<E: Exec>(m: &Machine<E>) -> Result<Recovered, Error> {
                 &mut j,
                 &format!("stopped at {what}, before pacman ran; nothing changed"),
             );
+            // `started` names no snapshot: one taken before the cut is left
+            // to the prune, which counts only pairs (audit RX-SY-8).
+            if let Phase::PreTaken { pre } = phase {
+                warn_lone_pre(m, pre);
+            }
             Ok(Recovered::Closed { phase: what })
         }
         Phase::Verified { pre, post } => {
@@ -4647,19 +4673,30 @@ mod tests {
 
     #[test]
     fn recover_closes_an_update_that_stopped_before_pacman() {
-        for text in [
-            "version=1\nphase=started\n",
-            "version=1\nphase=pre-taken\npre=7\n",
+        // Nothing to undo; the lone pre snapshot, when the journal names
+        // it, is deleted (audit RX-SY-8).
+        for (text, deleted) in [
+            ("version=1\nphase=started\n", None),
+            (
+                "version=1\nphase=pre-taken\npre=7\n",
+                Some("snapper --no-dbus -c root delete 7"),
+            ),
         ] {
             let t = setup().expect("test fixture");
             let r = t.path();
             journal_at(r, text);
-            let m = machine(r, Script::default());
+            let s = deleted.map_or_else(Script::default, |d| Script::default().out(d, ""));
+            let m = machine(r, s);
             assert!(
                 matches!(recover(&m).map(|r| r.action), Ok(Recovered::Closed { .. })),
                 "{text}"
             );
-            assert!(m.exec.seen().is_empty(), "nothing to undo: {text}");
+            assert_eq!(
+                m.exec.seen(),
+                Vec::from_iter(deleted.map(str::to_owned)),
+                "nothing to undo: {text}"
+            );
+            assert!(m.exec.done(), "{text}");
             assert_eq!(phase(r), "finished");
         }
     }
@@ -5789,6 +5826,40 @@ mod tests {
             warnings[1].contains("snapper -c root delete 74 75"),
             "{warnings:?}"
         );
+    }
+
+    #[test]
+    fn every_stop_before_pacman_deletes_its_lone_pre_snapshot() {
+        // A pre snapshot without its post counts as an update when old
+        // ones are pruned, so lone ones pushed real rollback points out
+        // (audit RX-SY-8). Each stop after the pre snapshot and before
+        // pacman deletes it once the journal is finished.
+        for (point, pre) in [
+            ("arm", 72),
+            ("journal:pre-taken", 73),
+            ("journal:pacman", 74),
+        ] {
+            let t = setup().expect("test fixture");
+            let r = t.path();
+            with_entry(r);
+            let delete = format!("snapper --no-dbus -c root delete {pre}");
+            let s = match point {
+                "arm" => begin(&[], pre).fail(ARM, "Failed to write EFI variable"),
+                "journal:pacman" => begin(&[], pre).out(ARM, "").out(DISARM, ""),
+                _ => begin(&[], pre),
+            }
+            .out(&delete, "");
+            let m = machine(r, s);
+            if point.starts_with("journal:") {
+                crate::failpoint::arm(point);
+            }
+            let got = run(&m, &opts());
+            crate::failpoint::disarm_all();
+            assert!(got.is_err(), "{point}: {got:?}");
+            assert!(m.exec.done(), "{point}: {:?}", m.exec.seen());
+            assert_eq!(m.exec.seen().last(), Some(&delete), "{point}");
+            assert_eq!(phase(r), "finished", "{point}");
+        }
     }
 
     #[test]

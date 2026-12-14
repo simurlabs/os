@@ -20,7 +20,10 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
 4. Copies the kernel files of `/boot` into the root (so the snapshot has
    them; skipped when the copy is already identical).
 5. Snapshot *before* (snapper pre), then `pacman -Su` from the databases
-   of step 2 (add `-y` to skip pacman's questions).
+   of step 2 (add `-y` to skip pacman's questions). An update that stops
+   between the two (the boot fallback cannot be set up, the journal cannot
+   be written, pacman does not start) changed nothing and deletes its
+   *before* snapshot.
 6. Snapshot *after* (snapper post).
 7. Health check *after*: `pacman -Dk`; every installed kernel has its
    modules index (`modules.dep`), `vmlinuz` and a non-empty initramfs in
@@ -32,7 +35,10 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
 8. Healthy: the snapshots of updates older than the newest
    `update.keep_snapshots` are deleted, with the other pairs simurvan
    took before them; snapper's own limits are left as they are and
-   apply to the snapshots others take (ADR 0103).
+   apply to the snapshots others take (ADR 0103). An update counts when
+   it has both snapshots: a *before* snapshot alone (an update that
+   stopped before pacman) never pushes a real update out, and goes with
+   the older pairs.
    Not healthy, pacman failed, or the after snapshot could not be taken:
    everything is undone in place (`snapper undochange`, then every file of
    the changed packages copied back from the before snapshot), the
@@ -76,7 +82,7 @@ Power loss, a crash or a kill (SIGKILL) can stop an update anywhere. Before each
 | The journal says | What happens |
 |---|---|
 | finished, or no journal | nothing |
-| started, pre-taken (pacman never ran) | closed; nothing changed. A *before* snapshot already taken stays (`simurvan rollback --list`); `sudo snapper -c root delete N` removes it |
+| started, pre-taken (pacman never ran) | closed; nothing changed. At pre-taken the *before* snapshot is deleted; one taken just before a cut at started is not named by the journal, and goes with the older pairs when updates are pruned |
 | pacman, and `/var/log/pacman.log` shows pacman ran but began no transaction since the update started (it was still downloading) | closed; nothing undone, so what changed in `@` since then stays; pacman's stale lock and the *before* snapshot are removed |
 | pacman (any other case), applied, undoing | an *after* snapshot of the broken state is taken (when there is room), then everything is undone to the *before* snapshot, `/boot` included, and pacman's stale lock removed |
 | verified | the update had passed its health check; kept |
