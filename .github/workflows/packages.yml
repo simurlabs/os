@@ -383,7 +383,9 @@ jobs:
           set -eu
           n=$(find out -maxdepth 1 -name '*.pkg.tar.zst' 2>/dev/null | wc -l)
           echo "count=$n" >>"$GITHUB_OUTPUT"
-          [ "$n" -gt 0 ] || echo "::error::no hardware kernel was built"
+          # Red when no kernel came out: the error alone left the job green
+          # (audit RX-CI-16).
+          [ "$n" -gt 0 ] || { echo "::error::no hardware kernel was built"; exit 1; }
       - name: Import the signing key
         if: steps.built.outputs.count != '0'
         env:

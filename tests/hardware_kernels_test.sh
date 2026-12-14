@@ -414,6 +414,15 @@ has() { job "$1" | grep -qF -- "$2"; }
 check "the plan asks which versions testing lacks" has hardware-kernels-plan 'bash packaging/hardware-kernels/plan.sh testing'
 check "the build runs only when there is one to build" has hardware-kernels-build "if: needs.hardware-kernels-plan.outputs.build != ''"
 check "one runner per kernel, from the plan" has hardware-kernels-build 'kernel: ${{ fromJSON(needs.hardware-kernels-plan.outputs.matrix) }}'
+# hardware-kernels-publish's "What was built", run as the job runs it: no
+# kernel is a failed job, not a green one with an annotation (RX-CI-16).
+python3 -c '
+import sys, yaml
+j = yaml.safe_load(open(sys.argv[1]))["jobs"]["hardware-kernels-publish"]
+print(next(s["run"] for s in j["steps"] if s.get("name") == "What was built"))' "$ROOT/.github/workflows/packages.yml" >"$work/built.sh"
+mkdir -p "$work/built-none/out" "$work/built-one/out" && : >"$work/built-one/out/linux-t2-1-1-x86_64.pkg.tar.zst"
+check "hardware-kernels-publish fails when no kernel was built" fails bash -c "cd '$work/built-none' && GITHUB_OUTPUT='$work/built-none/o' sh -e '$work/built.sh'"
+check "and goes on with the kernels that were" bash -c "cd '$work/built-one' && GITHUB_OUTPUT='$work/built-one/o' sh -e '$work/built.sh' && grep -qx count=1 '$work/built-one/o'"
 check "one build per kernel at a time, never cancelled (RX-CI-6)" python3 -c '
 import sys, yaml
 c = yaml.safe_load(open(sys.argv[1]))["jobs"]["hardware-kernels-build"]["concurrency"]
