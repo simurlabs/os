@@ -349,6 +349,24 @@ check "a new GPU: drawn with it again" no_env SIMURVAN_CLIENT_SOFTWARE
 check "the old GPU's memory is gone" test ! -e "$work/lib/software"
 check "and the journal says why" grep -q 'the GPU changed (was: virtio-pci 0x1af4:0x1050; now: i915 0x8086:0x46a6)' "$work/journal"
 
+# ADR 0159 (audit RX-UI-4): one start that drew nothing (slow after the
+# caches were emptied, or a broken update) kept software for this GPU until
+# the GPU changed. A package transaction now empties the verdict with the
+# caches: the pacman hook's own command, run on this test's directory.
+HOOK=$ROOT/system/usr/share/libalpm/hooks/90-simurvan-greeter-cache.hook
+run HYPR_MODE=nothing
+run
+check "software kept for this GPU after a retry that drew" grep -qx 'i915 0x8086:0x46a6' "$work/lib/software"
+read -ra hook_argv <<<"$(sed -n 's/^Exec = //p' "$HOOK")"
+"${hook_argv[@]//\/var\/lib\/simurvan\/greeter/$work/lib}"
+run
+check "after a package transaction the login screen draws with the GPU again" no_env SIMURVAN_CLIENT_SOFTWARE
+check "... and, drawn, nothing is remembered" test ! -e "$work/lib/software" -a ! -e "$work/lib/drew-nothing"
+printf 'i915 0x8086:0x46a6\n' >"$work/lib/drew-nothing"
+"${hook_argv[@]//\/var\/lib\/simurvan\/greeter/$work/lib}"
+run
+check "a retry still due is dropped too: the GPU first, not software" no_env SIMURVAN_CLIENT_SOFTWARE
+
 # Nothing drawn, then nothing in software either: software is kept and
 # every start still ends at a login.
 run HYPR_MODE=nothing

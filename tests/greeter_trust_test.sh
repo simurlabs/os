@@ -115,18 +115,23 @@ check "without a runtime directory: a private one, never the greeter's ($dir)" \
 # ---- the pacman hook
 exec_line=$(sed -n 's/^Exec = //p' "$HOOK")
 check "the hook runs after every package transaction" bash -c 'grep -qx "Target = \*" "$1" && grep -qx "When = PostTransaction" "$1" && [ "$(grep -c "^Operation = " "$1")" -eq 3 ]' _ "$HOOK"
-check "it empties the greeter's caches" test "$exec_line" = "/usr/bin/rm -rf --one-file-system /var/lib/simurvan/greeter/cache"
+check "it empties the greeter's caches and its software verdict (ADR 0159)" \
+    test "$exec_line" = "/usr/bin/rm -rf --one-file-system /var/lib/simurvan/greeter/cache /var/lib/simurvan/greeter/software /var/lib/simurvan/greeter/drew-nothing"
 r=$work/root
 mkdir -p "$r/var/lib/simurvan/greeter/cache/qmlcache" "$r/etc"
 echo kept >"$r/etc/keep"
 echo old >"$r/var/lib/simurvan/greeter/cache/qmlcache/Greeter.qmlc"
 ln -s "$r/etc" "$r/var/lib/simurvan/greeter/cache/qmlcache/etc"
 echo software >"$r/var/lib/simurvan/greeter/software"
+echo gpu >"$r/var/lib/simurvan/greeter/drew-nothing"
+echo gpu >"$r/var/lib/simurvan/greeter/cache-gpu"
 read -ra argv <<<"${exec_line//\/var\//$r/var/}"
 "${argv[@]#/usr/bin/}"
 check "... the cache is gone" test ! -e "$r/var/lib/simurvan/greeter/cache"
 check "... a link inside it is not followed" test "$(cat "$r/etc/keep")" = kept
-check "... the rest of the greeter's directory is untouched" test -e "$r/var/lib/simurvan/greeter/software"
+check "... the software verdict and a retry still due are gone (ADR 0159)" \
+    test ! -e "$r/var/lib/simurvan/greeter/software" -a ! -e "$r/var/lib/simurvan/greeter/drew-nothing"
+check "... the rest of the greeter's directory is untouched" test "$(cat "$r/var/lib/simurvan/greeter/cache-gpu")" = gpu
 mkdir -p "$r/var/lib/simurvan/greeter"
 rm -rf -- "$r/var/lib/simurvan/greeter/cache"
 ln -s "$r/etc" "$r/var/lib/simurvan/greeter/cache"
