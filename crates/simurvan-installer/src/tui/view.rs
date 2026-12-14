@@ -839,7 +839,7 @@ fn summary(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize) {
             ));
         }
     }
-    for w in p.warnings_naming(|_| "Its Windows partition".to_owned()) {
+    for w in p.warnings_naming(|_| "Its BitLocker partition".to_owned()) {
         lines.push(Line::styled(printable(&w), fg(AMBER)));
     }
     if let Some(note) = good_to_know(app, room) {

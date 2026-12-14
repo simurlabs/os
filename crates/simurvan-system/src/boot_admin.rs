@@ -12,7 +12,7 @@
 //! [`CONFIG`](crate::limine::CONFIG) itself may still be edited by hand.
 //! Simurvan keeps the hash of the text it last wrote ([`RENDERED`]); a config
 //! that no longer matches it was edited, and the next write first moves the
-//! edit into [`ADOPTED`] (a three-way keep, as Debian's ucf does with its
+//! edit into [`ADOPTED`] (a three-way keep, as ucf does with its
 //! hash file), so nothing typed there is lost.
 //! `simurvan boot reset <option>` ([`reset`]) gives an option back to
 //! Simurvan.
@@ -662,7 +662,8 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         let m = machine(t.path());
         assert!(limine::write_config(&m, &ours()).is_ok());
-        let mine = "/ویندوز قدیمی\r\n    protocol: efi\r\n    path: fslabel(OLD):/EFI/Boot/bootx64.efi\r\n";
+        let mine =
+            "/سیستم قدیمی\r\n    protocol: efi\r\n    path: fslabel(OLD):/EFI/Boot/bootx64.efi\r\n";
         let edited = format!(
             "{}{mine}",
             live(t.path()).replace(

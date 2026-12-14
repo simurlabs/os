@@ -140,11 +140,11 @@ pub struct Entry {
 /// (ADR 0023 decision 3). Simurvan never writes that partition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chain {
-    /// A plain identifier, like [`Entry::title`] (`windows`).
+    /// A plain identifier, like [`Entry::title`] (`microsoft`).
     pub title: String,
     /// The loader on its own partition: `guid(<PARTUUID>):/EFI/...`.
     pub path: String,
-    /// What the menu says about it (`Windows`).
+    /// What the menu says about it (`Microsoft Boot Manager`).
     pub comment: String,
     /// Options the admin added to this entry, verbatim, as
     /// [`Entry::extra`].
@@ -160,11 +160,11 @@ impl Chain {
         let (uuid, _) = rest.split_once("):/")?;
         Some(uuid.to_ascii_lowercase())
     }
-    /// Whether this is Windows Boot Manager, by its loader's place on the
+    /// Whether this is Microsoft's boot manager, by its loader's place on the
     /// EFI partition (FAT ignores case), not by the menu's words: a loader
-    /// directory merely named `Windows` is not Windows.
+    /// directory merely named after the vendor is not it.
     #[must_use]
-    pub fn is_windows(&self) -> bool {
+    pub fn is_microsoft_boot_manager(&self) -> bool {
         self.path
             .to_ascii_lowercase()
             .ends_with("/microsoft/boot/bootmgfw.efi")
@@ -1342,8 +1342,8 @@ fn find_ci(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// The other systems on one EFI partition, mounted at `root` (a path on
-/// the machine), as [`Chain`]s on partition `partuuid`: Windows Boot
-/// Manager, then each other loader directory under `/EFI` (shim, GRUB or
+/// the machine), as [`Chain`]s on partition `partuuid`: Microsoft's boot
+/// manager, then each other loader directory under `/EFI` (shim, GRUB or
 /// systemd-boot, by their names for `arch`: `shimx64.efi`, `grubaa64.efi`,
 /// [`Arch::other_loaders`]), never `BOOT` (the removable copy of whichever
 /// system put it there) or Simurvan's own.
@@ -1368,14 +1368,14 @@ fn loaders_on(arch: Arch, dir: &Path, partuuid: &str) -> Vec<Chain> {
         && f.is_file()
     {
         out.push(Chain {
-            title: "windows".into(),
+            title: "microsoft".into(),
             path: at(&format!(
                 "{}/{}/{}",
                 name_of(&ms),
                 name_of(&boot),
                 name_of(&f)
             )),
-            comment: "Windows".into(),
+            comment: "Microsoft Boot Manager".into(),
             extra: Vec::new(),
         });
     }
@@ -1442,7 +1442,7 @@ pub struct Unread {
     /// Why: mount's first line, or what lsblk shows instead of an EFI
     /// partition with a vfat file system.
     pub why: String,
-    /// What the menu says about each entry kept for it (`Windows`), since
+    /// What the menu says about each entry kept for it (`Microsoft Boot Manager`), since
     /// the partition is still on the machine (ADR 0062 decision 6). Empty
     /// when the menu had none: a system on it is in no menu.
     pub kept: Vec<String>,
@@ -3294,7 +3294,7 @@ mod tests {
             "Boot0000",
             GLOBAL_GUID,
             &load_option_bytes(
-                "Windows Boot Manager",
+                "Microsoft Boot Manager",
                 PART,
                 "\\EFI\\Microsoft\\Boot\\bootmgfw.efi",
             ),
@@ -3381,12 +3381,12 @@ mod tests {
         assert_eq!(Config::parse(&text).ok(), Some(c));
     }
 
-    fn windows() -> Chain {
+    fn boot_manager() -> Chain {
         Chain {
-            title: "windows".into(),
+            title: "microsoft".into(),
             path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi"
                 .into(),
-            comment: "Windows".into(),
+            comment: "Microsoft Boot Manager".into(),
             extra: Vec::new(),
         }
     }
@@ -3395,7 +3395,7 @@ mod tests {
     fn the_look_and_other_systems_render_and_read_back() {
         let c = standard(&files(), "quiet")
             .with_look()
-            .with_chains(vec![windows()]);
+            .with_chains(vec![boot_manager()]);
         assert_eq!(c.timeout, TIMEOUT_WITH_OTHERS);
         let text = c.render();
         assert!(text.contains("interface_branding: Simurvan\n"));
@@ -3403,7 +3403,7 @@ mod tests {
         // Other systems close Simurvan's block (ADR 0131: the admin's own
         // entries come after its end mark).
         assert!(text.ends_with(
-            "\n/windows\n    comment: Windows\n    protocol: efi\n    path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\n\n# simurvan:end\n"
+            "\n/microsoft\n    comment: Microsoft Boot Manager\n    protocol: efi\n    path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\n\n# simurvan:end\n"
         ));
         // Global options come before the first entry.
         let first_entry = text.find("\n/").unwrap_or(0);
@@ -3456,11 +3456,12 @@ mod tests {
     fn other_systems_are_chainloaded_by_partition_and_come_last() {
         let lin = "timeout: 5\n/simurvan\n protocol: linux\n path: boot():/k\n";
         let ok = format!(
-            "{lin}/w\n comment: Windows\n protocol: efi\n path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\n"
+            "{lin}/w\n comment: Microsoft Boot Manager\n protocol: efi\n path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\n"
         );
         assert!(
-            Config::parse(&ok)
-                .is_ok_and(|c| c.chains.len() == 1 && c.chains[0].comment == "Windows")
+            Config::parse(&ok).is_ok_and(
+                |c| c.chains.len() == 1 && c.chains[0].comment == "Microsoft Boot Manager"
+            )
         );
         for bad in [
             // A loader on Simurvan's own partition, or by drive number, or hashed.
@@ -3487,7 +3488,7 @@ mod tests {
         }
         // An option the admin added to a system Simurvan found stays on it.
         let res = format!(
-            "{lin}/w\n comment: Windows\n protocol: efi\n path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/x.efi\n cmdline: x\n"
+            "{lin}/w\n comment: Microsoft Boot Manager\n protocol: efi\n path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/x.efi\n cmdline: x\n"
         );
         assert!(
             Config::parse(&res)
@@ -3515,11 +3516,11 @@ mod tests {
         assert!(std::fs::create_dir_all(esp.join("limine")).is_ok());
         assert!(std::fs::write(esp.join(WALLPAPER), "png").is_ok());
         assert_eq!(c.problems(&esp), Vec::<String>::new());
-        let mut w = windows();
+        let mut w = boot_manager();
         w.title = ENTRY_CURRENT.into();
         let c2 = c.clone().with_chains(vec![w]);
         assert!(c2.problems(&esp).iter().any(|p| p.contains("twice")));
-        let mut w = windows();
+        let mut w = boot_manager();
         w.comment = String::new();
         assert!(
             c.with_chains(vec![w])
@@ -3556,10 +3557,10 @@ mod tests {
     fn other_systems_are_found_by_their_own_architectures_loader_names() {
         let t = tempfile::tempdir().expect("temp dir");
         for rel in [
-            "EFI/ubuntu/shimaa64.efi",
-            "EFI/ubuntu/grubaa64.efi",
+            "EFI/otheros/shimaa64.efi",
+            "EFI/otheros/grubaa64.efi",
             "EFI/arch/systemd-bootaa64.efi",
-            "EFI/fedora/grubx64.efi",
+            "EFI/thirdos/grubx64.efi",
         ] {
             let p = t.path().join(rel);
             assert!(std::fs::create_dir_all(p.parent().unwrap_or(&p)).is_ok());
@@ -3587,13 +3588,13 @@ mod tests {
             }
             let _ = std::fs::write(&p, "efi");
         };
-        // Windows' ESP, not mounted: mounted read-only under the scratch dir.
+        // The other system's ESP, not mounted: mounted read-only under the scratch dir.
         mk("tmp/s/0/EFI/Microsoft/Boot/bootmgfw.efi");
         mk("tmp/s/0/EFI/Boot/bootx64.efi");
-        mk("tmp/s/0/EFI/ubuntu/shimx64.efi");
-        mk("tmp/s/0/EFI/ubuntu/grubx64.efi");
+        mk("tmp/s/0/EFI/otheros/shimx64.efi");
+        mk("tmp/s/0/EFI/otheros/grubx64.efi");
         // A second disk's ESP, already mounted somewhere.
-        mk("media/esp2/efi/fedora/grubx64.efi");
+        mk("media/esp2/efi/thirdos/grubx64.efi");
         mk("media/esp2/efi/empty/readme.txt");
         let json = r#"{"blockdevices":[
           {"path":"/dev/nvme0n1p1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"0F6A1D7C-2B3E-4C5D-8E9F-0A1B2C3D4E5F","fstype":"vfat","mountpoints":[null]},
@@ -3643,7 +3644,7 @@ mod tests {
         let titles: Vec<&str> = found.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(
             titles,
-            ["windows", "other-ubuntu", "other-fedora"],
+            ["microsoft", "other-otheros", "other-thirdos"],
             "{found:?}"
         );
         assert_eq!(
@@ -3652,19 +3653,19 @@ mod tests {
         );
         assert_eq!(
             found[1].path,
-            "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/ubuntu/shimx64.efi"
+            "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/otheros/shimx64.efi"
         );
-        assert!(found[2].path.ends_with("):/efi/fedora/grubx64.efi"));
-        // Only Windows Boot Manager is Windows (ADR 0062: the clock).
-        let windows: Vec<bool> = found.iter().map(Chain::is_windows).collect();
-        assert_eq!(windows, [true, false, false]);
-        let named_windows = Chain {
-            title: "other-windows".into(),
-            path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Windows/grubx64.efi".into(),
-            comment: "Windows".into(),
+        assert!(found[2].path.ends_with("):/efi/thirdos/grubx64.efi"));
+        // Only Microsoft's boot manager counts (ADR 0062: the clock).
+        let managers: Vec<bool> = found.iter().map(Chain::is_microsoft_boot_manager).collect();
+        assert_eq!(managers, [true, false, false]);
+        let named_alike = Chain {
+            title: "other-microsoftold".into(),
+            path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/MicrosoftOld/grubx64.efi".into(),
+            comment: "Microsoft Boot Manager".into(),
             extra: Vec::new(),
         };
-        assert!(!named_windows.is_windows());
+        assert!(!named_alike.is_microsoft_boot_manager());
         // Every one of them is a config Simurvan would write.
         let c = standard(&files(), "quiet").with_chains(found);
         assert!(Config::parse(&c.render()).is_ok_and(|r| r == c));
@@ -3703,7 +3704,7 @@ mod tests {
     /// is not ASCII reads, and the admin's lines keep their bytes.
     #[test]
     fn a_crlf_config_with_a_non_ascii_title_reads_and_keeps_its_bytes() {
-        let mine = "/ویندوز قدیمی\r\n    protocol: efi\r\n    path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\r\n";
+        let mine = "/سیستم قدیمی\r\n    protocol: efi\r\n    path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\r\n";
         let text = format!(
             "{}\r\n{mine}",
             standard(&files(), "quiet").render().replace('\n', "\r\n")
@@ -4001,7 +4002,7 @@ mod tests {
         mm
     }
     #[test]
-    fn refresh_adds_the_look_and_a_windows_installed_later_and_keeps_the_entries() {
+    fn refresh_adds_the_look_and_a_system_installed_later_and_keeps_the_entries() {
         let t = tempfile::tempdir().expect("temp dir");
         let lsblk_none = r#"{"blockdevices":[{"path":"/dev/vda1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","fstype":"vfat","mountpoints":["/boot"]}]}"#;
         let lsblk_win = r#"{"blockdevices":[{"path":"/dev/vda1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","fstype":"vfat","mountpoints":["/boot"]},
@@ -4014,7 +4015,7 @@ mod tests {
                 "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
                 lsblk_none,
             )
-            // 2: the package ships the wallpaper, Windows is on a second disk.
+            // 2: the package ships the wallpaper, the other system is on a second disk.
             .out(find, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n")
             .out(
                 "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
@@ -4089,19 +4090,20 @@ mod tests {
     }
 
     /// The menu `simurvan boot config` starts from: Simurvan's entries,
-    /// Windows on 0f6a1d7c-... and a Fedora on a second disk (33333333-...).
+    /// Microsoft's boot manager on 0f6a1d7c-... and another system on a second disk (33333333-...).
     fn limine_machine_with_others(t: &Path, s: Script) -> Machine<Script> {
         let mm = limine_machine(t, s);
-        let fedora = Chain {
-            title: "other-fedora".into(),
-            path: "guid(33333333-2222-3333-4444-555555555555):/EFI/fedora/shimx64.efi".into(),
-            comment: "fedora".into(),
+        let thirdos = Chain {
+            title: "other-thirdos".into(),
+            path: "guid(33333333-2222-3333-4444-555555555555):/EFI/thirdos/shimx64.efi".into(),
+            comment: "thirdos".into(),
             extra: Vec::new(),
         };
         assert!(
             write_config(
                 &mm,
-                &standard(&files(), "root=UUID=x rw quiet").with_chains(vec![windows(), fedora])
+                &standard(&files(), "root=UUID=x rw quiet")
+                    .with_chains(vec![boot_manager(), thirdos])
             )
             .is_ok()
         );
@@ -4109,9 +4111,9 @@ mod tests {
     }
     const OWN_ESP: &str = r#"{"path":"/dev/vda1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","fstype":"vfat","mountpoints":["/boot"]}"#;
 
-    /// Saman's decision (2026-12-07, ADR 0062 decision 6): Windows' EFI
+    /// Saman's decision (2026-12-07, ADR 0062 decision 6): the other system's EFI
     /// partition is still on the machine but cannot be mounted. Its menu
-    /// entry stays, once, and the partition is named; the Fedora whose
+    /// entry stays, once, and the partition is named; the system whose
     /// partition is gone from lsblk goes.
     #[test]
     fn an_efi_partition_that_is_present_but_unreadable_keeps_its_entry() {
@@ -4142,14 +4144,14 @@ mod tests {
                 if unread.len() == 1
                     && unread[0].to_string().starts_with("/dev/vdb1 (")
                     && unread[0].to_string().contains("can't read superblock")
-                    && unread[0].kept == vec!["Windows".to_owned()]),
+                    && unread[0].kept == vec!["Microsoft Boot Manager".to_owned()]),
             "{r:?}"
         );
         let after = read_config(&mm);
         assert!(
             after
                 .as_ref()
-                .is_ok_and(|c| c.chains == vec![windows()] && c.timeout == TIMEOUT_WITH_OTHERS),
+                .is_ok_and(|c| c.chains == vec![boot_manager()] && c.timeout == TIMEOUT_WITH_OTHERS),
             "{after:?}"
         );
     }
@@ -4183,8 +4185,8 @@ mod tests {
                 if unread.len() == 2
                     && unread[0].to_string()
                         == "/dev/vdb1 (lsblk sees no file system on it)"
-                    && unread[0].kept == vec!["Windows".to_owned()]
-                    && unread[1].kept == vec!["fedora".to_owned()]),
+                    && unread[0].kept == vec!["Microsoft Boot Manager".to_owned()]
+                    && unread[1].kept == vec!["thirdos".to_owned()]),
             "{r:?}"
         );
         assert_eq!(read_config(&mm).ok(), before);
@@ -4222,7 +4224,7 @@ mod tests {
     }
 
     /// A partition that can be looked into is read afresh, as before: what
-    /// is on it now replaces its old entries (Windows removed, Ubuntu
+    /// is on it now replaces its old entries (the boot manager removed, another system
     /// added); nothing old is kept beside it.
     #[test]
     fn a_readable_efi_partition_is_read_afresh_and_nothing_old_is_kept() {
@@ -4247,7 +4249,7 @@ mod tests {
             )
             .out("umount /run/s/1", "");
         let mm = limine_machine_with_others(t.path(), s);
-        let shim = t.path().join("run/s/1/EFI/ubuntu/shimx64.efi");
+        let shim = t.path().join("run/s/1/EFI/otheros/shimx64.efi");
         assert!(std::fs::create_dir_all(shim.parent().unwrap_or(t.path())).is_ok());
         assert!(std::fs::write(&shim, "efi").is_ok());
         let r = refresh_config(&mm, "/run/s");
@@ -4260,10 +4262,10 @@ mod tests {
         assert!(
             after.as_ref().is_ok_and(|c| c.chains
                 == vec![Chain {
-                    title: "other-ubuntu".into(),
-                    path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/ubuntu/shimx64.efi"
+                    title: "other-otheros".into(),
+                    path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/otheros/shimx64.efi"
                         .into(),
-                    comment: "ubuntu".into(),
+                    comment: "otheros".into(),
                     extra: Vec::new(),
                 }]),
             "{after:?}"

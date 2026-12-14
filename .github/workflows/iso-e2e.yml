@@ -2,7 +2,7 @@ name: ISO E2E
 
 # Build the ISO, install it unattended into a UEFI VM, boot the installed
 # system from its disk and prove update, undo, rollback and a power cut on
-# it (tests/e2e/iso-x86_64.sh); and, on a disk laid out like a Windows
+# it (tests/e2e/iso-x86_64.sh); and, on a disk laid out like a dual-boot
 # laptop, install encrypted into the free space and boot both systems
 # (tests/e2e/dualboot-x86_64.sh, ADR 0023, 0024); and how the login screen
 # and the desktop draw on six of QEMU's GPUs, on VMware's, and when nothing
@@ -471,7 +471,7 @@ jobs:
           retention-days: 90
 
   dualboot:
-    name: Dual boot next to Windows, encrypted, from the ISO (x86_64 UEFI VM)
+    name: Dual boot next to another system, encrypted, from the ISO (x86_64 UEFI VM)
     needs: [iso, build]
     if: >-
       ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.iso.outputs.reuse_run != ''))

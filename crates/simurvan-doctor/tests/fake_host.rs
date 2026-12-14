@@ -106,11 +106,15 @@ fn ext4_root_fails() {
 }
 
 #[test]
-fn ubuntu_fails_and_derivative_warns() {
+fn another_system_fails_and_derivative_warns() {
     let (t, host) = healthy();
-    write(t.path(), "etc/os-release", "ID=ubuntu\nID_LIKE=debian\n");
+    write(
+        t.path(),
+        "etc/os-release",
+        "ID=otheros\nID_LIKE=otherbase\n",
+    );
     assert_eq!(status_of(&host, "os"), Status::Fail);
-    write(t.path(), "etc/os-release", "ID=cachyos\nID_LIKE=arch\n");
+    write(t.path(), "etc/os-release", "ID=archderived\nID_LIKE=arch\n");
     assert_eq!(status_of(&host, "os"), Status::Warn);
 }
 
@@ -123,7 +127,11 @@ fn simurvan_live_passes_only_on_arch() {
         "NAME=\"Simurvan\"\nID=simurvan\nID_LIKE=arch\nVARIANT_ID=live\n",
     );
     assert_eq!(status_of(&host, "os"), Status::Pass);
-    write(t.path(), "etc/os-release", "ID=simurvan\nID_LIKE=debian\n");
+    write(
+        t.path(),
+        "etc/os-release",
+        "ID=simurvan\nID_LIKE=otherbase\n",
+    );
     assert_eq!(status_of(&host, "os"), Status::Fail);
     write(t.path(), "etc/os-release", "ID=simurvan\n");
     assert_eq!(status_of(&host, "os"), Status::Fail);

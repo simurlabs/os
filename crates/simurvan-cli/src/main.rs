@@ -290,7 +290,7 @@ enum BootCmd {
     /// after a boot through it (run by a pacman hook; ADR 0021).
     LimineUpdate,
     /// Write Limine's menu again: Simurvan's look, and the other systems on
-    /// this machine (Windows installed later shows up; ADR 0023). An edit
+    /// this machine (a system installed later shows up; ADR 0023). An edit
     /// made to limine.conf by hand is kept in /etc/simurvan/boot/limine.d/
     /// first (ADR 0131).
     Config,

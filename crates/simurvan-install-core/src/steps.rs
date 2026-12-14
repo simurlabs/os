@@ -2656,7 +2656,7 @@ fn install_steps<E: Exec>(
         ],
     )?;
     // Other systems on the machine (ADR 0023), looked for once, here: the
-    // hardware clock follows Windows (ADR 0062) and step 10 puts them all
+    // hardware clock follows Microsoft's boot manager (ADR 0062) and step 10 puts them all
     // in Limine's menu. One that cannot be looked into is left out, never
     // a reason to stop, and said (ADR 0062 decision 5).
     // The EFI partition's own GUID, or why it could not be read: step 10's
@@ -2691,7 +2691,7 @@ fn install_steps<E: Exec>(
     hardware_clock(
         m,
         env,
-        others.iter().any(limine::Chain::is_windows),
+        others.iter().any(limine::Chain::is_microsoft_boot_manager),
         progress,
     )?;
     chroot(
@@ -3218,8 +3218,8 @@ fn install_steps<E: Exec>(
 /// [`limine::other_systems`] found. A search that fails, or an EFI partition
 /// it could not look into, leaves those systems out as before (never a
 /// stop), and the install says so in a note (ADR 0062 decision 5): what
-/// failed and why, that the hardware clock stays on UTC unless a Windows
-/// was found elsewhere, and that the boot menu lacks them.
+/// failed and why, that the hardware clock stays on UTC unless Microsoft's
+/// boot manager was found elsewhere, and that the boot menu lacks them.
 fn other_systems<E: Exec>(
     m: &Machine<E>,
     own: Option<&str>,
@@ -3231,10 +3231,14 @@ fn other_systems<E: Exec>(
     match limine::other_systems(m, own, scratch, &[]) {
         Ok(found) => {
             if !found.unread.is_empty() {
-                let clock = if found.chains.iter().any(limine::Chain::is_windows) {
+                let clock = if found
+                    .chains
+                    .iter()
+                    .any(limine::Chain::is_microsoft_boot_manager)
+                {
                     ""
                 } else {
-                    ", and a Windows on them did not set the hardware clock to local time: it stays on UTC"
+                    ", and a Microsoft Boot Manager on them did not set the hardware clock to local time: it stays on UTC"
                 };
                 progress(Event::Note(format!(
                     "EFI partitions that could not be looked into for other systems: {}; a system on them is not in the boot menu{clock}",
@@ -3250,7 +3254,7 @@ fn other_systems<E: Exec>(
         }
         Err(e) => {
             progress(Event::Note(format!(
-                "the search for other systems on this machine failed ({}): none is in the boot menu, and the hardware clock stays on UTC as with no Windows; if Windows is on this machine, run `timedatectl set-local-rtc 1` and `simurvan boot config` in Simurvan",
+                "the search for other systems on this machine failed ({}): none is in the boot menu, and the hardware clock stays on UTC as with no Microsoft Boot Manager; if one is on this machine, run `timedatectl set-local-rtc 1` and `simurvan boot config` in Simurvan",
                 first_line(&e.to_string())
             )));
             Vec::new()
@@ -3259,18 +3263,19 @@ fn other_systems<E: Exec>(
 }
 
 /// The hardware clock's time scale in the new system (ADR 0062): local
-/// time when Windows is on the machine, since Windows keeps the clock in
-/// local time and a UTC clock would put Windows off by the zone's offset;
+/// time when Microsoft's boot manager is on the machine, since the system
+/// it starts keeps the clock in local time and a UTC clock would put that
+/// system off by the zone's offset;
 /// UTC otherwise, which needs no change at daylight saving. `/etc/adjtime`
 /// says which, for `hwclock` and for systemd, which keeps the clock in
 /// that scale from then on.
 fn hardware_clock<E: Exec>(
     m: &Machine<E>,
     env: &Env,
-    windows: bool,
+    local_rtc: bool,
     progress: &mut dyn FnMut(Event),
 ) -> Result<(), Error> {
-    let (scale, flag) = if windows {
+    let (scale, flag) = if local_rtc {
         ("LOCAL", "--localtime")
     } else {
         ("UTC", "--utc")
@@ -3282,9 +3287,9 @@ fn hardware_clock<E: Exec>(
         "/etc/adjtime",
         &format!("0.0 0 0.0\n0\n{scale}\n"),
     )?;
-    if windows {
+    if local_rtc {
         progress(Event::Note(
-            "Windows found: the hardware clock keeps local time, as Windows does, so both show the same time".into(),
+            "Microsoft Boot Manager found: the hardware clock keeps local time, as the system it starts does, so both show the same time".into(),
         ));
     }
     // Not essential (audit IM-04): a machine without a usable RTC (some
@@ -4078,7 +4083,7 @@ mod tests {
 )]
 mod install_tests {
     use super::*;
-    use crate::disks::tests::WINDOWS_TABLE;
+    use crate::disks::tests::DUAL_BOOT_TABLE;
 
     /// Whether both commands ran and `first` came before `then` (audit
     /// IL-01). Comparing the two positions as `Option`s passes when
@@ -4351,7 +4356,7 @@ mod install_tests {
         w("usr/share/systemd/kbd-model-map", kbd);
         w("mnt/usr/share/systemd/kbd-model-map", kbd);
         w("mnt/usr/share/simurvan/boot/limine.png", "png");
-        // Windows on a second disk, as the installer's read-only mount shows it.
+        // Microsoft's boot manager on a second disk, as the installer's read-only mount shows it.
         w(
             "run/simurvan/install/esp/1/EFI/Microsoft/Boot/bootmgfw.efi",
             "efi",
@@ -6939,7 +6944,7 @@ mod install_tests {
             rec.contains("# the install medium is as built: 12 files"),
             "{rec}"
         );
-        // ADR 0023: Simurvan's look, and Windows on the other disk in the menu.
+        // ADR 0023: Simurvan's look, and the other disk's system in the menu.
         assert!(cfg.as_ref().is_ok_and(|c| c.look && c.timeout == 5));
         assert!(cfg.as_ref().is_ok_and(|c| c.chains.len() == 1
             && c.chains[0].path
@@ -6947,7 +6952,7 @@ mod install_tests {
         assert!(seen.iter().any(|c| c
             == "mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /run/simurvan/install/esp/1"));
         assert!(events.contains(&Event::Note(
-            "Windows found: it will be in the boot menu".into()
+            "Microsoft Boot Manager found: it will be in the boot menu".into()
         )));
         let fstab = std::fs::read_to_string(t.path().join("mnt/etc/fstab")).unwrap_or_default();
         assert!(!fstab.contains("subvolid"));
@@ -7072,9 +7077,10 @@ mod install_tests {
     }
 
     #[test]
-    fn beside_windows_the_hardware_clock_keeps_local_time_as_windows_does() {
-        // Audit IM-03, ADR 0062: Windows keeps the RTC in local time; a
-        // UTC RTC made Windows' clock wrong by the zone's offset.
+    fn beside_microsofts_boot_manager_the_hardware_clock_keeps_local_time() {
+        // Audit IM-03, ADR 0062: the system Microsoft's boot manager starts
+        // keeps the RTC in local time; a UTC RTC made its clock wrong by the
+        // zone's offset.
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
         let (r, seen, events) = whole_install(t.path(), script());
@@ -7083,7 +7089,7 @@ mod install_tests {
         let clock = pos("arch-chroot /mnt hwclock --systohc --localtime");
         assert!(clock.is_some(), "{seen:?}");
         assert!(!seen.iter().any(|c| c.contains("hwclock --systohc --utc")));
-        // Windows was looked for before the clock was set.
+        // The boot manager was looked for before the clock was set.
         let looked =
             pos("mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb1 /run/simurvan/install/esp/1");
         assert!(in_order(looked, clock), "{seen:?}");
@@ -7091,18 +7097,18 @@ mod install_tests {
         assert_eq!(adjtime, "0.0 0 0.0\n0\nLOCAL\n");
         assert!(
             events.iter().any(|e| matches!(e, Event::Note(n)
-                if n.contains("Windows") && n.contains("local time"))),
+                if n.contains("Microsoft Boot Manager") && n.contains("local time"))),
             "{events:?}"
         );
     }
 
     #[test]
-    fn without_windows_the_hardware_clock_stays_in_utc() {
+    fn without_microsofts_boot_manager_the_hardware_clock_stays_in_utc() {
         let t = tempfile::tempdir().expect("temp dir");
         setup(t.path());
-        // The other disk's EFI partition holds no Windows Boot Manager.
+        // The other disk's EFI partition holds no Microsoft boot manager.
         std::fs::remove_dir_all(t.path().join("run/simurvan/install/esp/1/EFI"))
-            .expect("remove the fixture's Windows");
+            .expect("remove the fixture's boot manager");
         let (r, seen, events) = whole_install(t.path(), script());
         assert!(r.is_ok(), "{r:?}");
         assert!(
@@ -7132,7 +7138,7 @@ mod install_tests {
     }
 
     /// Audit IM-03, ADR 0062 decision 5: a search for other systems that
-    /// fails is no "no Windows here" kept to itself. The clock stays on
+    /// fails is no "no other system here" kept to itself. The clock stays on
     /// UTC and the menu holds Simurvan alone, as before, and the install
     /// says so, with why and what puts it right.
     #[test]
@@ -7176,7 +7182,7 @@ mod install_tests {
 
     /// Audit IM-03, ADR 0062 decision 5: an EFI partition that cannot be
     /// mounted for the look is still left out, and the install names it:
-    /// a Windows on it is neither in the menu nor sets the clock.
+    /// a system on it is neither in the menu nor sets the clock.
     #[test]
     fn an_efi_partition_that_cannot_be_looked_into_is_named() {
         let t = tempfile::tempdir().expect("temp dir");
@@ -7240,7 +7246,7 @@ mod install_tests {
         );
     }
 
-    /// The encrypted install into the free space beside Windows on
+    /// The encrypted install into the free space beside another system on
     /// `/dev/nvme0n1`: its confirmed plan and the commands' answers, before
     /// the firmware is given a way to keep the boot entry.
     fn free_space_install(t: &Path) -> Option<(Confirmed, Script)> {
@@ -7248,12 +7254,12 @@ mod install_tests {
         let mut disks = crate::disks::parse(
             r#"{"blockdevices":[{"path":"/dev/nvme0n1","type":"disk","size":512110190592,"model":"NVMe","serial":"S","tran":"nvme","rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null],
               "children":[{"path":"/dev/nvme0n1p1","type":"part","size":104857600,"fstype":"vfat","label":null,"mountpoints":[null]},
-                          {"path":"/dev/nvme0n1p3","type":"part","size":468113686528,"fstype":"ntfs","label":"Windows","mountpoints":[null]}]}]}"#,
+                          {"path":"/dev/nvme0n1p3","type":"part","size":468113686528,"fstype":"ntfs","label":"OtherOS","mountpoints":[null]}]}]}"#,
             None,
         )
         .unwrap_or_default();
         disks[0].table =
-            crate::disks::parse_table(crate::disks::tests::WINDOWS_TABLE, "/dev/nvme0n1").ok();
+            crate::disks::parse_table(crate::disks::tests::DUAL_BOOT_TABLE, "/dev/nvme0n1").ok();
         let a = Answers {
             disk: "/dev/nvme0n1".into(),
             install: crate::answers::Install::Free,
@@ -7278,7 +7284,7 @@ mod install_tests {
                     "bsdtar -xOf",
                     "Server = https://archive.archlinux.org/repos/2026/11/29/$repo/os/$arch\n",
                 )
-                .ok("sfdisk --json /dev/nvme0n1", WINDOWS_TABLE)
+                .ok("sfdisk --json /dev/nvme0n1", DUAL_BOOT_TABLE)
                 .ok(
                     "lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL /dev/nvme0n1",
                     concat!(
@@ -7562,7 +7568,7 @@ mod install_tests {
 
     #[test]
     fn an_unfinished_free_space_install_is_removed_before_the_new_one() {
-        let json = crate::disks::tests::WINDOWS_TABLE.replace(
+        let json = crate::disks::tests::DUAL_BOOT_TABLE.replace(
             r#"{"node":"/dev/nvme0n1p4""#,
             r#"{"node":"/dev/nvme0n1p5","start":914524160,"size":2097152,"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"Simurvan EFI (unfinished)"},
         {"node":"/dev/nvme0n1p4""#,
@@ -7627,7 +7633,7 @@ mod install_tests {
         )
         .unwrap_or_default();
         disks[0].table =
-            crate::disks::parse_table(crate::disks::tests::WINDOWS_TABLE, "/dev/nvme0n1").ok();
+            crate::disks::parse_table(crate::disks::tests::DUAL_BOOT_TABLE, "/dev/nvme0n1").ok();
         let a = Answers {
             disk: "/dev/nvme0n1".into(),
             install: crate::answers::Install::Free,
@@ -7665,7 +7671,7 @@ mod install_tests {
             t.path(),
             same_nvme(Script::default())
                 .ok("bsdtar -xOf", "Server = https://x/$repo/os/$arch\n")
-                .ok("sfdisk --json /dev/nvme0n1", WINDOWS_TABLE)
+                .ok("sfdisk --json /dev/nvme0n1", DUAL_BOOT_TABLE)
                 .ok("lsblk -n -P -p -o PATH,TYPE,PARTN,PARTLABEL", lsblk)
                 .fail("mkfs.fat", "mkfs.fat: unable to open /dev/nvme0n1p5")
                 .lenient(),
@@ -7678,7 +7684,7 @@ mod install_tests {
         // Run 2: the disk now has them, in the gap; an unfinished partition
         // outside the gap (another disk's leftovers moved here, say) stays.
         let esp_end = gap.start + crate::plan::ESP_SIZE / gap.sector - 1;
-        let table = crate::disks::tests::WINDOWS_TABLE.replace(
+        let table = crate::disks::tests::DUAL_BOOT_TABLE.replace(
             r#"{"node":"/dev/nvme0n1p4""#,
             &format!(
                 r#"{{"node":"/dev/nvme0n1p5","start":{},"size":{},"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"Simurvan EFI (unfinished)"}},
@@ -7710,7 +7716,7 @@ mod install_tests {
         assert!(pos("sgdisk -d 6 /dev/nvme0n1").is_some(), "{seen:#?}");
         assert!(pos("sgdisk -d 5 /dev/nvme0n1") < pos("sgdisk -n 5:"));
         assert!(pos("sgdisk -d 6 /dev/nvme0n1") < pos("sgdisk -n 5:"));
-        // Nothing of Windows' (1 to 4) is ever deleted.
+        // Nothing of the other system's (1 to 4) is ever deleted.
         assert!(
             !seen.iter().any(|c| ["1", "2", "3", "4"]
                 .iter()
@@ -7724,7 +7730,7 @@ mod install_tests {
         );
     }
 
-    /// A confirmed free-space plan beside Windows, made from `table` as
+    /// A confirmed free-space plan beside another system, made from `table` as
     /// the installer read it at startup.
     fn free_plan_from(table: &str) -> Option<Confirmed> {
         let mut disks = crate::disks::parse(
@@ -7747,9 +7753,9 @@ mod install_tests {
     }
 
     /// The unfinished ESP the plan was made with, as partition 5 in the
-    /// gap beside Windows.
+    /// gap beside the other system.
     fn with_unfinished_esp() -> String {
-        crate::disks::tests::WINDOWS_TABLE.replace(
+        crate::disks::tests::DUAL_BOOT_TABLE.replace(
             r#"{"node":"/dev/nvme0n1p4""#,
             r#"{"node":"/dev/nvme0n1p5","start":914524160,"size":2097152,"type":"C12A7328-F81F-11D2-BA4B-00A0C93EC93B","name":"Simurvan EFI (unfinished)"},
         {"node":"/dev/nvme0n1p4""#,
@@ -7922,7 +7928,7 @@ mod install_tests {
         let out = format!(
             "PATH=\"/dev/sda\" TYPE=\"disk\" PARTN=\"\" PARTLABEL=\"\"\n{}",
             lsblk_rows(&[
-                ("/dev/sda9", "9", "Windows"),
+                ("/dev/sda9", "9", "OtherOS"),
                 ("/dev/sda10", "10", "Simurvan EFI (unfinished)"),
                 ("/dev/sda11", "11", "Simurvan (unfinished)"),
                 ("/dev/sda12", "12", "Simurvan"),

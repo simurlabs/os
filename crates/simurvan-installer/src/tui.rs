@@ -583,7 +583,7 @@ impl App {
             return;
         }
         // The keyboard's country first; else a hardware clock kept in local
-        // time (a machine that runs Windows too) once the clock is synced.
+        // time (a machine that dual boots) once the clock is synced.
         let Some(name) = regions::guess_zone(&self.keymap())
             .or_else(|| (self.rtc_offset)().and_then(regions::guess_zone_from_offset))
         else {
@@ -3234,7 +3234,7 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         let mut a = ready(t.path());
         a.disks[1].table = disks::parse_table(
-            r#"{"partitiontable":{"label":"gpt","firstlba":34,"lastlba":83886046,"sectorsize":512,"partitions":[{"node":"/dev/vda1","start":2048,"size":20971520,"name":"Windows"}]}}"#,
+            r#"{"partitiontable":{"label":"gpt","firstlba":34,"lastlba":83886046,"sectorsize":512,"partitions":[{"node":"/dev/vda1","start":2048,"size":20971520,"name":"OtherOS"}]}}"#,
             "/dev/vda",
         )
         .ok();
