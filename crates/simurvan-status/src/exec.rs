@@ -253,10 +253,15 @@ mod tests {
         );
         assert!(started.elapsed() < Duration::from_secs(15));
         assert_eq!(got.and_then(Result::ok).as_deref(), Some("hi\n"));
-        assert!(
-            !alive(pid_in(&pid_file)),
-            "RC-12: the process left behind was stopped"
-        );
+        // The call returns once the output's last reader is gone, which the
+        // killed process closes before the kernel makes it a zombie; its
+        // end is seen a moment later (audit RX-CL-19).
+        let pid = pid_in(&pid_file);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while alive(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(pid), "RC-12: the process left behind was stopped");
     }
 
     /// A timeout stopped the helper but not what it had started, which

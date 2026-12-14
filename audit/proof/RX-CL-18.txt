@@ -1,0 +1,8 @@
+Audit RX-CL-18: CHANGELOG.md (UI-2, RC-21 bullet) named the test
+`apply_keeps_each_screens_current_mode_and_place`; the test is
+`apply_keeps_each_screens_current_mode` (crates/simurvan-cli/src/machine.rs).
+Fix: the bullet names the real test. Documentation only: there is no behaviour to test, so there is
+no fail-before test.
+BEFORE: grep -rn "fn apply_keeps_each_screens_current_mode_and_place" crates/ -> no match
+AFTER:  grep -rn "fn apply_keeps_each_screens_current_mode\b" crates/ ->
+        crates/simurvan-cli/src/machine.rs: fn apply_keeps_each_screens_current_mode()

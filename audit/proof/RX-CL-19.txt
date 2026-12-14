@@ -1,0 +1,12 @@
+Audit RX-CL-19: a flaky test, exec::tests::a_process_left_holding_the_output_does_not_hold_the_call
+(crates/simurvan-status/src/exec.rs), could turn CI red at random.
+Root cause: the test asserted `!alive(pid)` the moment the call returned. The call returns when the
+output's last reader is gone, which the killed `sleep` closes in its exit (exit_files) before the
+kernel makes it a zombie (exit_notify); in that window /proc/PID/stat is not yet `Z`. The product
+code is right (the process is killed); only the test raced.
+Fix: poll `alive(pid)` up to a 5 s deadline, as the sibling test
+`a_timeout_stops_everything_the_helper_started` already does. The assertion is unchanged.
+Proof (a race, so a stress run): the test binary run alone 60 times with two busy loops loading
+the 2-vCPU sandbox.
+BEFORE (exec.rs as on main): 2/60 failed
+AFTER: 0/60 failed
