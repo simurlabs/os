@@ -1,0 +1,19 @@
+Audit RX-CI-8: mirror-sync replaced each database and then its .sig one after the other, so for
+the length of the second upload the mirror served the new database beside the old signature, and
+a client on Codeberg failed the signature check. If the .sig upload failed, the mirror stayed that
+way until the next run. Its header comment said it used publish-github.sh's order; it did not.
+Root cause: up() uploaded staged.NAME and swapped it in at once, one file at a time.
+Fix: up() split into stage() (upload as staged.NAME, keep its id) and swap() (delete the old one,
+rename). For db and files, the file and its .sig are both staged, then both swapped. A failed
+upload now dies before either moves. Header comment corrected.
+Test: tests/mirror_sync_test.sh "and the database beside the old signature is still the old one"
+(fault: every upload of staged.simurvan.db.sig fails; the mirror's db must still be the old one),
+then the next run copies the pair and both match the source.
+
+BEFORE (mirror-sync.sh as on main, new test):
+  FAIL and the database beside the old signature is still the old one
+  73 passed, 1 failed
+
+AFTER:
+  74 passed, 0 failed
+  shellcheck -x -P packaging packaging/mirror-sync.sh: clean

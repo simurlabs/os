@@ -79,6 +79,11 @@ mkpkg "$o" simurvan-snapshot 2026.11.20-1
 "$LOCK" cut "$o" 7 "$now" >"$work/older.lock"
 expect 0 "newer versions than stable pass" "$LOCK" verify "$work/stable.lock" "$c" "$work/older.lock"
 expect 1 "going back is refused" "$LOCK" verify "$work/older.lock" "$o" "$work/stable.lock"
+# A vercmp that cannot run (not installed, or failing) stops the check; it
+# used to compare as "not older" and let the step back through (audit
+# RX-CI-2, stable side).
+install -d "$work/novercmp" && printf '#!/bin/sh\necho "vercmp: command not found" >&2\nexit 127\n' >"$work/novercmp/vercmp" && chmod +x "$work/novercmp/vercmp"
+expect 1 "going back with no working vercmp is refused" env PATH="$work/novercmp:$PATH" "$LOCK" verify "$work/older.lock" "$o" "$work/stable.lock"
 { cat "$work/older.lock"; echo rollback=yes; } >"$work/revert.lock"
 expect 0 "unless the lock says rollback=yes" "$LOCK" verify "$work/revert.lock" "$o" "$work/stable.lock"
 grep -v simurvan-snapshot "$work/stable.lock" >"$work/fewer.lock"

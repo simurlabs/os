@@ -1,0 +1,16 @@
+Audit RX-CI-2, stable side (found by the local checklist of the recheck, STATUS-2026-12-14):
+channel-lock.sh verify's rollback guard ran `(( $(vercmp NEW OLD) < 0 ))`. When vercmp could not
+run (not installed, or failing), the substitution was empty, the comparison read as "not older",
+and a lock that steps stable back a version passed.
+Root cause: vercmp's exit status and output were not checked.
+Fix: the result is captured, must be an integer from a vercmp that succeeded, or verify stops
+with "cannot compare N NEW with OLD (vercmp, from pacman, is needed)".
+Test: tests/promote_test.sh "going back with no working vercmp is refused": a vercmp shim that
+exits 127 first on PATH; verify of the older lock against stable must exit 1.
+
+BEFORE (channel-lock.sh as on main, new test):
+  FAIL going back with no working vercmp is refused (exit 0, wanted 1)
+  30 passed, 1 failed
+
+AFTER:
+  31 passed, 0 failed

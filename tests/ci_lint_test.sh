@@ -12,7 +12,9 @@
 #   any script, and the Workflows job runs actionlint with it (SH-23);
 # - tests/ci/lint-tools.sh pins each tool to a version and a SHA-256 per
 #   machine, and tests/ci/actionlint.sh refuses an actionlint whose
-#   ShellCheck rule did not run (stand-in actionlint here; SH-23).
+#   ShellCheck rule did not run (stand-in actionlint here; SH-23);
+# - every job that runs steps sets timeout-minutes, so a hung step stops
+#   long before GitHub's 6-hour default (audit RX-CI-12).
 #
 # Needs bash, git, python3 with PyYAML.
 set -uo pipefail
@@ -43,6 +45,18 @@ tests = sorted(glob.glob("tests/*_test.sh") + glob.glob("tests/*_test.py"))
 assert len(tests) > 50, len(tests)
 missing = [t for t in tests if t not in runs]
 assert not missing, "no workflow runs: " + " ".join(missing)
+PY
+
+check "every job that runs steps sets timeout-minutes (RX-CI-12)" python3 - "$ROOT" <<'PY'
+import glob, os, sys, yaml
+os.chdir(sys.argv[1])
+bare = []
+for f in sorted(glob.glob(".github/workflows/*.yml")):
+    for name, j in (yaml.safe_load(open(f)).get("jobs") or {}).items():
+        t = j.get("timeout-minutes")
+        if "steps" in j and not (isinstance(t, int) or (isinstance(t, str) and "${{" in t)):
+            bare.append(f"{os.path.basename(f)}:{name}")
+assert not bare, "no timeout-minutes: " + " ".join(bare)
 PY
 
 check "every shell script in the repository is on a shellcheck line of the Shell job, which follows its sources (-x -P)" python3 - "$ROOT" "$W/files" <<'PY'

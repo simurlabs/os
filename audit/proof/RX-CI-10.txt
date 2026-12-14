@@ -1,0 +1,20 @@
+Audit RX-CI-10: release-iso.sh created the tag's release public before uploading its files, so
+when the .sig upload failed a public release offered an ISO with no signature until someone
+re-ran the job.
+Root cause: the release was POSTed non-draft, then the ISO, .sha256 and .sig were uploaded.
+Fix: a new release is created with draft: true; a draft an earlier run left (found through the
+release list, since releases/tags/TAG does not show drafts) is finished, keeping the files it
+already holds; once all three are uploaded and `same` confirms each one's bytes, the release is
+PATCHed to draft: false. A release that is already public is handled as before.
+Not done here: the per-upload retry the finding also suggests. A retried POST after a half-stored
+upload needs the broken asset removed first; the existing "run again to finish" path covers it.
+Test: tests/release_iso_test.sh: every upload of the .sig fails for v0.6.0; the release must be a
+draft and its ISO not downloadable; the next run makes one public release with all three files.
+
+BEFORE (release-iso.sh as on main, new test):
+  FAIL the half-published v0.6.0 is a draft
+  FAIL a client cannot download its ISO
+  release-iso: 47 passed, 2 failed
+
+AFTER:
+  release-iso: 49 passed, 0 failed

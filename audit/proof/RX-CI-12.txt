@@ -1,0 +1,18 @@
+Audit RX-CI-12: eight jobs had no timeout-minutes, so a hung step held a runner for GitHub's
+6-hour default. ci.yml rust, msrv, shell, workflows, arch, repo, shell-qml and key-expiry.yml
+expiry. CI on main gates Packages through workflow_run, so a hang (a loop-device test, qs) also
+held publishing for 6 hours.
+Root cause: nothing required a timeout on a job; the other workflows set one by hand.
+Fix: rust 45, msrv 30, shell 30, workflows 15, arch 45, repo 45, shell-qml 20, expiry 15 minutes.
+Recent main runs took at most about 17 min (arch), 14 (repo), 7.4 (shell), 2.2 (rust, cached).
+Test: tests/ci_lint_test.sh "every job that runs steps sets timeout-minutes (RX-CI-12)": every
+job with steps in .github/workflows/*.yml has an integer or an expression timeout-minutes.
+
+BEFORE (workflows as on main, new test):
+  FAIL every job that runs steps sets timeout-minutes (RX-CI-12)
+  AssertionError: no timeout-minutes: ci.yml:rust ci.yml:msrv ci.yml:shell ci.yml:workflows ci.yml:arch ci.yml:repo ci.yml:shell-qml key-expiry.yml:expiry
+  ci lint: 7 passed, 1 failed
+
+AFTER:
+  ci lint: 8 passed, 0 failed
+  tests/ci/actionlint.sh: actionlint: every workflow in .github/workflows passes, each step's shell text through ShellCheck 0.11.0

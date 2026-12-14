@@ -27,6 +27,7 @@ jobs:
   rust:
     name: Rust (fmt, clippy, test)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -52,6 +53,7 @@ jobs:
   msrv:
     name: Rust MSRV (1.89)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -64,6 +66,7 @@ jobs:
   shell:
     name: Shell (shellcheck, installer tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -255,6 +258,7 @@ jobs:
   workflows:
     name: Workflows (actionlint)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -268,6 +272,7 @@ jobs:
   arch:
     name: Build and test on Arch Linux
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       # jq: the hardware harness's cargo test runs the desktop's notice
@@ -393,6 +398,7 @@ jobs:
   repo:
     name: Signed package repository (throwaway key)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed base-devel rust git python pacman-contrib jq libisoburn libarchive
@@ -452,6 +458,7 @@ jobs:
   shell-qml:
     name: Quickshell shell (QML parse, offscreen start)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed qt6-declarative quickshell git

@@ -10,7 +10,7 @@
 # read (5xx), one that another publish replaced meanwhile, and a release
 # with packages but no database each stop the publish before anything is
 # uploaded or removed, and the normal path adds and keeps as before. Needs
-# python3, curl, jq, gpg, zstd, bsdtar, repo-add; no root, nothing outside a
+# python3, curl, jq, gpg, zstd, bsdtar, repo-add, vercmp; no root, nothing outside a
 # temporary directory.
 set -uo pipefail
 
@@ -198,6 +198,21 @@ check "the next publish goes through" publish stable "$B"
 check "the database names both" test "$(sdb_names)" = "alpha beta "
 check "no staging file is left" absent staged "$(snames)"
 check "the signature matches the new database" bash -c "curl -fsS -o '$work/s.sig' 'http://127.0.0.1:$port/download/stable/simurvan.db.sig' && gpg --batch --verify '$work/s.sig' '$work/s.db'"
+
+# ------------------------------- no step back a version (audit RX-CI-2)
+# An older run's artifact published after a newer run ("Re-run failed
+# jobs"): repo-add would replace the newer entry and the clean-up delete the
+# newer file. Refused before anything is uploaded; ALLOW_DOWNGRADE=1 means it.
+sversion() { sget simurvan.db "$work/v.db" && tar -xzOf "$work/v.db" --wildcards "$1-*/desc" | awk '/^%VERSION%$/ { getline; print }'; }
+B11=$(mkpkg beta 1.1-1)
+check "stable: beta 1.1-1" publish stable "$B11"
+B10=$(mkpkg beta 1.0-1)
+before=$(snames)
+refused "an older beta is refused" 'beta 1\.0-1 is older than the published beta 1\.1-1' publish stable "$B10"
+check "nothing uploaded or removed for it" test "$(snames)" = "$before"
+check "the database still names beta 1.1-1" test "$(sversion beta)" = 1.1-1
+check "ALLOW_DOWNGRADE=1 steps back on purpose" env ALLOW_DOWNGRADE=1 bash "$ROOT/packaging/publish-github.sh" stable "$B10"
+check "now the database names beta 1.0-1" test "$(sversion beta)" = 1.0-1
 
 # ------------------------- names GitHub would rename (audit SH-19)
 # An epoch (":") or a "+" in a version: GitHub stores the file under
