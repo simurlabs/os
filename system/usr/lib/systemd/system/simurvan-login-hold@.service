@@ -19,9 +19,6 @@
 [Unit]
 Description=Simurvan: the login screen's frame held for the desktop (uid %i)
 PartOf=greetd.service
-DefaultDependencies=no
-Conflicts=shutdown.target
-Before=shutdown.target
 
 [Service]
 Type=notify
