@@ -125,6 +125,9 @@ NOT_HELD = ("black", "night", "text", "blank")
 # The kinds the login screen is: the Simurgh with its field (ADR 0072), or
 # a light screen, as the Chini login screen was before it.
 LOGIN = ("greeter", "light")
+# ADR 0181: the screens that are the login screen's picture: the Simurgh
+# on the night (the login screen, the frame it leaves, the desktop's cover).
+PICTURE = ("greeter", "field", "splash")
 READY = "E2E-GREETER-READY"
 SHOWN = "E2E-DESKTOP-SHOWN"
 TYPED = "typed"
@@ -505,6 +508,15 @@ def _not_held(span):
     return ", ".join(f"{k} x{len(ts)} ({min(ts):.2f}-{max(ts):.2f} s)" for k, ts in sorted(by.items(), key=lambda kv: kv[1][0]))
 
 
+def _kinds(span):
+    """'night x15 (39.64-41.49 s), dark x1 (41.62-41.62 s)' for every
+    frame of span [(seconds, kind)], by kind in the order first seen."""
+    by = {}
+    for t, k in span:
+        by.setdefault(k, []).append(t)
+    return ", ".join(f"{k} x{len(ts)} ({min(ts):.2f}-{max(ts):.2f} s)" for k, ts in by.items())
+
+
 def _path(span):
     kinds = []
     for _, k in span:
@@ -683,6 +695,23 @@ def judge_login(rows, marks):
     floor = lum(NIGHT) - DARK_TOL
     lums = [lum(m) for _, _, m in span]
     problems = []
+    # ADR 0181: the login screen's picture from Return until the cover's
+    # fade begins (the last screen that shows the Simurgh): every screen
+    # shows the bird, never the night or black alone, nor the desktop's
+    # pieces on the night before the cover.
+    birds = [i for i, (_, k, _) in enumerate(span) if k in PICTURE]
+    if not birds:
+        problems.append("the Simurgh is never on the screen after the password (no login screen's picture, no cover)")
+    else:
+        gone = [i for i in range(birds[-1] + 1) if span[i][1] not in PICTURE]
+        if gone:
+            near = [i for i in gone if span[i][1] in NOT_HELD]
+            back = next(j for j in birds if j > gone[0])
+            problems.append(
+                f"the picture is gone before the desktop: {len(gone)} screen(s) without the Simurgh, "
+                f"{len(near)} of them black or near-black ({_kinds([(span[i][0], span[i][1]) for i in gone])}); "
+                f"the bird gone at {span[gone[0]][0]:.2f} s, back {span[back][0] - span[gone[0]][0]:.2f} s later"
+            )
     bad = [(t, k) for t, k, _ in span if k in ("black", "text")]
     if bad:
         problems.append("not the login screen's picture: " + _not_held(bad))

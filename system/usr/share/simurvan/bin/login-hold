@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# The login screen's last frame, held for the desktop (ADR 0181).
+#
+# After the password, the login screen's Hyprland exits and leaves its last
+# frame on the display (SIMURVAN_LEAVE_FRAME, ADR 0074), and the desktop's
+# Hyprland keeps what the display shows until its cover is drawn
+# (SIMURVAN_ADOPT_FRAME=simurvan-cover, bin/session; ADR 0076's patch). In
+# between, two things of the kernel's put its console back over that frame,
+# and the screen went to a flat night with the bird gone for about 2 s
+# (ISO E2E run 49616659684: 15 screens of it from Return to the cover):
+#   - the last close of the DRM device: nobody else holds it once the login
+#     screen's Hyprland is gone, so the kernel restores its console's
+#     framebuffer (drm_lastclose, the fbdev helper's restore);
+#   - logind's restore of the login screen's VT (session_restore_vt:
+#     KD_TEXT): the framebuffer console redraws itself and modesets its
+#     own framebuffer (fbcon_blank -> fb_set_par) while no one is the DRM
+#     master.
+# So, for the few seconds between the two compositors, this
+#   - opens each display device the login screen's processes hold (its
+#     Hyprland is the DRM master then, so this open never becomes one),
+#     and keeps it open: the login screen's exit is not the last close;
+#   - unbinds the framebuffer console from the VTs
+#     (/sys/class/vtconsole/*/bind = 0): logind's KD_TEXT then reaches the
+#     dummy console, which draws nothing.
+# It lets go, and binds the console again, as soon as a process of the
+# person logging in holds one of those devices (their Hyprland, given it
+# by logind as the DRM master: the console can then modeset nothing), or
+# after SIMURVAN_LOGIN_HOLD_LIMIT seconds (10), or when it is stopped.
+# Binding again is also its unit's ExecStopPost and the text login's first
+# step, so the console is never left unbound: a login that never reaches
+# the desktop ends at the console as before.
+#
+#   login-hold arm         greetd's PAM account step, as root (pam_exec,
+#                          /etc/pam.d/simurvan-login): starts
+#                          simurvan-login-hold@UID.service for PAM_USER and
+#                          waits until it holds (3 s at most). Always 0.
+#   login-hold UID         hold (the service), for the person UID
+#   login-hold --cards     print the display devices it would hold
+#   login-hold --rebind    bind the framebuffer console again
+#
+# Not on NVIDIA, not with simurvan.handoff=off (bin/leave-frame says no):
+# no frame is handed on there. SIMURVAN_SYS, SIMURVAN_DEV and SIMURVAN_PROC
+# replace /sys, /dev and /proc, SIMURVAN_SYSTEMCTL systemctl,
+# SIMURVAN_LEAVE_FRAME_CMD bin/leave-frame (tests); SIMURVAN_NOTIFY is the
+# readiness command (default: systemd-notify --ready when systemd asked).
+set -u
+SYS=${SIMURVAN_SYS:-/sys}
+DEV=${SIMURVAN_DEV:-/dev}
+PROC=${SIMURVAN_PROC:-/proc}
+LIMIT=${SIMURVAN_LOGIN_HOLD_LIMIT:-10}
+GREETER=${SIMURVAN_GREETER_USER:-greeter}
+EVERY=${SIMURVAN_LOGIN_HOLD_EVERY:-0.02}
+
+log() { printf 'simurvan: %s\n' "$1" >&2; }
+
+uid_of() { # uid_of PID: its real uid, read without a fork
+    local k v _
+    while read -r k v _; do
+        [[ $k == Uid: ]] && {
+            printf '%s\n' "$v"
+            return 0
+        }
+    done <"$PROC/$1/status" 2>/dev/null
+    return 1
+}
+
+# The DRM nodes (never a render node) that processes of user UID hold open.
+held_by() { # held_by UID
+    local p fd
+    for p in "$PROC"/[0-9]*; do
+        [[ $(uid_of "${p##*/}") == "$1" ]] || continue
+        for fd in "$p"/fd/*; do
+            fd=$(readlink -- "$fd" 2>/dev/null) || continue
+            [[ $fd == "$DEV"/dri/card* ]] && printf '%s\n' "$fd"
+        done
+    done
+}
+
+# Each DRM card (never a connector, never a render node) whose driver is
+# not NVIDIA's and that the login screen's processes hold, under $DEV/dri.
+cards() {
+    local c name drv held guid
+    guid=$(id -u -- "$GREETER" 2>/dev/null) || return 0
+    held=$'\n'$(held_by "$guid")$'\n'
+    for c in "$SYS"/class/drm/card*; do
+        name=${c##*/}
+        [[ $name == *-* || ! -e $c/device ]] && continue
+        drv=$(readlink -- "$c/device/driver" 2>/dev/null)
+        [[ $drv == */nvidia* ]] && continue
+        [[ -e $DEV/dri/$name ]] || continue
+        [[ $held == *$'\n'"$DEV/dri/$name"$'\n'* ]] && printf '%s\n' "$DEV/dri/$name"
+    done
+}
+
+# The framebuffer console's entries under /sys/class/vtconsole.
+fbcons() {
+    local v name
+    for v in "$SYS"/class/vtconsole/vtcon*; do
+        { read -r name <"$v/name"; } 2>/dev/null || continue
+        [[ $name == *"frame buffer"* ]] && printf '%s\n' "$v"
+    done
+}
+
+unbind() { # 0 when no framebuffer console is bound to the VTs now
+    local v b rc=0
+    while IFS= read -r v; do
+        { read -r b <"$v/bind"; } 2>/dev/null || continue
+        [[ $b == 1 ]] || continue
+        echo 0 2>/dev/null >"$v/bind" || {
+            log "cannot unbind ${v##*/}"
+            rc=1
+        }
+    done < <(fbcons)
+    return "$rc"
+}
+
+rebind() {
+    local v b
+    while IFS= read -r v; do
+        { read -r b <"$v/bind"; } 2>/dev/null || continue
+        [[ $b == 0 ]] || continue
+        echo 1 2>/dev/null >"$v/bind" || log "cannot bind ${v##*/} again"
+    done < <(fbcons)
+    return 0
+}
+
+# Whether a process of user UID holds one of the cards in $held (paths):
+# the stat of its descriptors compared with the cards', no fork.
+taken() { # taken UID
+    local p fd c
+    for p in "$PROC"/[0-9]*; do
+        [[ $(uid_of "${p##*/}") == "$1" ]] || continue
+        for fd in "$p"/fd/*; do
+            for c in "${held[@]}"; do
+                [[ $fd -ef $c ]] && return 0
+            done
+        done
+    done
+    return 1
+}
+
+arm() {
+    local uid
+    [[ ${PAM_TYPE:-} == account ]] || return 0
+    [[ -n ${PAM_USER:-} && $PAM_USER != "$GREETER" ]] || return 0
+    "${SIMURVAN_LEAVE_FRAME_CMD:-/usr/share/simurvan/bin/leave-frame}" || return 0
+    uid=$(id -u -- "$PAM_USER" 2>/dev/null) || return 0
+    [[ $uid =~ ^[0-9]+$ ]] || return 0
+    timeout 3 "${SIMURVAN_SYSTEMCTL:-systemctl}" start "simurvan-login-hold@$uid.service" >/dev/null 2>&1 || true
+    return 0
+}
+
+case ${1:-} in
+    arm)
+        arm
+        exit 0
+        ;;
+    --cards)
+        cards
+        exit 0
+        ;;
+    --rebind)
+        rebind
+        exit 0
+        ;;
+    [0-9]*) [[ $1 =~ ^[0-9]+$ && $# -eq 1 ]] || {
+        echo "usage: login-hold arm|UID|--cards|--rebind" >&2
+        exit 2
+    } ;;
+    *)
+        echo "usage: login-hold arm|UID|--cards|--rebind" >&2
+        exit 2
+        ;;
+esac
+person=$1
+
+notify() {
+    if [[ -n ${NOTIFY_SOCKET:-} || -n ${SIMURVAN_NOTIFY:-} ]]; then
+        ${SIMURVAN_NOTIFY:-systemd-notify --ready} || true
+    fi
+}
+
+held=()
+fds=()
+while IFS= read -r card; do
+    # Opened read-write, as Hyprland opens it; a failure is only one card
+    # fewer held.
+    if exec {fd}<>"$card"; then
+        held+=("$card")
+        fds+=("$fd")
+    else
+        log "cannot hold $card"
+    fi
+done < <(cards || true)
+if ((${#held[@]} == 0)); then
+    notify
+    log "no display device of the login screen to hold: its frame is not held"
+    exit 0
+fi
+if ! unbind; then
+    # The console would still redraw over the frame: nothing is gained by
+    # holding the devices, and nothing is left changed.
+    rebind
+    notify
+    log "the framebuffer console cannot be unbound: the login screen's frame is not held"
+    exit 0
+fi
+notify
+log "holding ${#held[@]} display device(s) for the desktop, the console unbound (at most $LIMIT s)"
+
+# Until the person's compositor holds a device (checked every EVERY s, a
+# few reads of /proc without a fork), stopped (a clean end), or the limit.
+trap 'rebind; exit 0' TERM INT
+end=$((SECONDS + LIMIT))
+while ((SECONDS < end)); do
+    if taken "$person"; then
+        rebind
+        log "the desktop holds the display: letting go"
+        exit 0
+    fi
+    sleep "$EVERY" &
+    wait $!
+done
+rebind
+log "held for $LIMIT s and no desktop came: letting go, the console bound again"
+exit 0

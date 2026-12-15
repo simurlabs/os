@@ -69,19 +69,27 @@
 #   adopt        Hyprland adopts a lit display: Simurvan's Hyprland (its
 #                adopt-frame.patch, ADR 0076) or aquamarine knows
 #                SIMURVAN_ADOPT_FRAME and both the greeter and the session
-#                set it (ADR 0076 sets it for the greeter only: the hop
-#                stays "no" until the session's side is built)
+#                set it (ADR 0076 the greeter, ADR 0181 the session)
 #   leave        the greeter's Hyprland leaves its last frame as it exits
 #                (ADR 0074): Simurvan's Hyprland knows SIMURVAN_LEAVE_FRAME
 #                (it closes its scanout framebuffers and keeps its backend;
 #                packaging/hyprland, leave-frame.patch), and both the
 #                greeter and the session set it (through bin/leave-frame)
+#   splash_hold  the boot screen's frame was held for the login screen this
+#                boot (ADR 0076): simurvan-splash-hold said it held a
+#                display device (its journal, HANDOFF_JOURNAL in tests).
+#                A fact of the running boot, not of the files: on the CI
+#                VM Plymouth draws on /dev/fb0, the hold finds none of its
+#                cards and the night shows before the login screen, so the
+#                boot screen's span stays a measurement until it holds
+#                (ADR 0181; the password's span is e2e_login_verdict's,
+#                always a check)
 #
 # Stand-ins for tests (tests/handoff_test.sh): ROOT is a fake root; its
 # proc/cmdline and sys/class/tty/tty0/active are read when they exist.
 # HANDOFF_CHECK names check_handoff.py (default: beside this file).
 
-E2E_HANDOFF_HOPS=(retain closefb vt_graphics same_vt adopt leave)
+E2E_HANDOFF_HOPS=(retain closefb vt_graphics same_vt adopt leave splash_hold)
 
 _handoff_unit_files() { # _handoff_unit_files ROOT UNIT: the unit's file and drop-ins, in systemd's order
     local root=$1 unit=$2 d f name
@@ -202,15 +210,21 @@ _handoff_leave() {
         _handoff_has SIMURVAN_LEAVE_FRAME "$root/usr/share/simurvan/bin/session"
 }
 
-e2e_handoff_hops() { # e2e_handoff_hops ROOT: "retain=yes|no closefb=... vt_graphics=... same_vt=... adopt=... leave=..."
+_handoff_splash_hold() {
+    ${HANDOFF_JOURNAL:-journalctl -b -q --no-pager -o cat} -t splash-hold 2>/dev/null |
+        grep -qE '^simurvan: holding [1-9][0-9]* display device\(s\) for the login screen'
+}
+
+e2e_handoff_hops() { # e2e_handoff_hops ROOT: "retain=yes|no closefb=... vt_graphics=... same_vt=... adopt=... leave=... splash_hold=..."
     local root=${1%/}
-    printf 'retain=%s closefb=%s vt_graphics=%s same_vt=%s adopt=%s leave=%s\n' \
+    printf 'retain=%s closefb=%s vt_graphics=%s same_vt=%s adopt=%s leave=%s splash_hold=%s\n' \
         "$(_handoff_yes _handoff_retain "$root")" \
         "$(_handoff_yes _handoff_has CLOSEFB "$root/usr/lib/plymouth/renderers/drm.so")" \
         "$(_handoff_yes _handoff_vt_graphics "$root")" \
         "$(_handoff_yes _handoff_same_vt "$root")" \
         "$(_handoff_yes _handoff_adopt "$root")" \
-        "$(_handoff_yes _handoff_leave "$root")"
+        "$(_handoff_yes _handoff_leave "$root")" \
+        "$(_handoff_yes _handoff_splash_hold "$root")"
 }
 
 # ADR 0074: the shell's layers in what `hyprctl layers` printed (plain or

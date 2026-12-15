@@ -75,6 +75,15 @@ function simurvan.handoff.pending()
     end
     return true
 end
+-- ADR 0181: bin/session asks this Hyprland to keep the login screen's last
+-- frame until the cover's layer is mapped (SIMURVAN_ADOPT_FRAME, read by
+-- Simurvan's Hyprland at its first modeset and first frame, after this
+-- file). Once the handoff is over no cover comes again: a Hyprland started
+-- again in this session (start-hyprland, after a crash) would wait 5 s for
+-- it, so the request is cleared.
+if not simurvan.handoff.pending() and (os.getenv("SIMURVAN_ADOPT_FRAME") or "") ~= "" then
+    hl.env("SIMURVAN_ADOPT_FRAME", "")
+end
 if simurvan.handoff.pending() then
     hl.config({ cursor = { invisible = true } })
     local shown = false

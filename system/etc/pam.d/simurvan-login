@@ -1,0 +1,19 @@
+#%PAM-1.0
+# Simurvan's login through greetd (ADR 0181): greetd's own PAM stack,
+# /etc/pam.d/greetd (Arch's, kept as it is), with one step after it. Named
+# by Simurvan's greetd configuration ([general] service,
+# /usr/share/simurvan/config/greetd.toml); the login screen's own session
+# keeps /etc/pam.d/greetd.
+#
+# Once the account is accepted (greetd runs this step after the password
+# and before it tells the login screen), root starts holding the display
+# for the desktop (/usr/share/simurvan/bin/login-hold arm, at most 3 s, and
+# never a reason to refuse a login: optional, and it always succeeds), so
+# the screen goes from the login screen to the desktop without the
+# console's night between. greetd's account stack runs as a substack: its
+# own result is the login's, and a refusal ends here, before the hold.
+auth      include     greetd
+account   [success=ok new_authtok_reqd=ok ignore=ignore default=die] substack greetd
+account   optional    pam_exec.so quiet /usr/share/simurvan/bin/login-hold arm
+password  include     greetd
+session   include     greetd

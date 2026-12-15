@@ -705,6 +705,13 @@ done
 # ping, skip the hold and lose the boot screen's frame. AF_UNIX only keeps
 # the hold off every network without that.
 refuse "UI-12 hold: no private network (Plymouth's socket is abstract)" grep -q '^PrivateNetwork=' "$U/simurvan-splash-hold.service"
+# ADR 0181: the login's hold opens DRM cards and writes only the console's
+# bind switches (/sys, which ProtectSystem=strict leaves writable): no
+# network at all, no homes, the rest read-only.
+for line in 'DeviceAllow=char-drm rw' ProtectSystem=strict ProtectHome=yes NoNewPrivileges=yes PrivateNetwork=yes RestrictAddressFamilies=AF_UNIX; do
+    check "UI-12 login hold: $line" key simurvan-login-hold@.service "$line"
+done
+refuse "UI-12 login hold: /sys stays writable for the console's bind switch" grep -qE '^ProtectKernelTunables=yes' "$U/simurvan-login-hold@.service"
 if command -v systemd-analyze >/dev/null 2>&1; then
     for u in simurvan-login-prewarm simurvan-login-watch simurvan-splash-hold; do
         # Every key known and every value read: systemd-analyze names a
