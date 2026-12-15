@@ -1,0 +1,13 @@
+# audit RV-CI-9: regression test, before (the previous commit with only the new test) and after (all 49 checkouts at v5.1.0, fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 = the v5.1.0 tag and the v5 tag of actions/checkout, read with the GitHub tags API on 2026-12-15)
+
+## Before
+```
+FAIL every action runs at a full commit SHA, its release in a comment (audit SH-20), none on Node.js 20 (audit RV-CI-9)
+AssertionError: actions/checkout v4.4.0: a release before v5 runs on Node.js 20
+repo audit: 51 passed, 1 failed
+```
+
+## After
+```
+repo audit: 53 passed, 0 failed
+```

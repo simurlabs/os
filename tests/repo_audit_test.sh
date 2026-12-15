@@ -534,7 +534,7 @@ PY
 # Dependabot reads to propose the next one (.github/dependabot.yml). One
 # SHA is one release everywhere, so a half-done bump cannot leave two
 # (audit SH-20).
-check "every action runs at a full commit SHA, its release in a comment (audit SH-20)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+check "every action runs at a full commit SHA, its release in a comment (audit SH-20), none on Node.js 20 (audit RV-CI-9)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
 import collections, re, sys
 bad, seen = [], collections.defaultdict(set)
 for f in sys.argv[1:]:
@@ -550,6 +550,13 @@ for f in sys.argv[1:]:
         seen[(p.group(1), p.group(3))].add(p.group(4))
         seen[(p.group(1), p.group(4))].add(p.group(3))
 bad += [f"{k[0]} {k[1]} is {sorted(v)}" for k, v in seen.items() if len(v) > 1]
+# Releases that run on Node.js 20, which GitHub's runners no longer run
+# (they force Node.js 24 on them, warning each time): actions/checkout
+# before v5 (audit RV-CI-9).
+MIN_MAJOR = {"actions/checkout": 5}
+for (action, x), _ in seen.items():
+    if action in MIN_MAJOR and x.startswith("v") and int(x[1:].split(".")[0]) < MIN_MAJOR[action]:
+        bad.append(f"{action} {x}: a release before v{MIN_MAJOR[action]} runs on Node.js 20")
 assert not bad, "\n".join(bad)
 assert seen, "no action found"
 PY

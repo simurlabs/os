@@ -41,7 +41,7 @@ jobs:
       # base-devel: cargo needs a C linker (cc), which the rust package
       # alone does not pull in. libarchive gives bsdtar for the font.
       - run: pacman -Syu --noconfirm --needed git
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
@@ -113,7 +113,7 @@ jobs:
       # base-devel: cargo needs a C linker (cc), which the rust package
       # alone does not pull in. libarchive gives bsdtar for the font.
       - run: pacman -Syu --noconfirm --needed git
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
@@ -186,7 +186,7 @@ jobs:
     permissions:
       actions: read   # fetch-artifact.sh reads this run's simurvan-iso artifact
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       # bsdtar: release-iso.sh reads the build profile and the medium
@@ -235,7 +235,7 @@ jobs:
       actions: read     # fetch-artifact.sh reads this run's simurvan-iso and simurvan-iso-signature artifacts
       contents: write   # create the tag's release and attach the three files
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       # bsdtar: release-iso.sh reads the build profile and the medium
