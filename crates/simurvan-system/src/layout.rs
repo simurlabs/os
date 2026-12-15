@@ -272,7 +272,12 @@ fn unnamed_root_boots<E: Exec>(m: &Machine<E>) -> (Vec<String>, bool) {
                 .entries
                 .iter()
                 .filter(|e| !names_root_subvolume(&e.cmdline))
-                .map(|e| format!("the Limine entry {} (limine/limine.conf)", e.title)),
+                .map(|e| {
+                    format!(
+                        "the Limine entry {} (limine/limine.conf)",
+                        config.title_of(e.own)
+                    )
+                }),
         );
     } else if let Some(e) = crate::fallback::normal_entry(m) {
         found = true;

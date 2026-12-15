@@ -487,7 +487,8 @@ pub fn to_limine<E: Exec>(m: &Machine<E>) -> Result<Moved, Error> {
 
     // 4. One boot through Limine, its trial entry (panic=10: a kernel that
     //    does not come up resets, and the firmware starts systemd-boot).
-    EfiVars::of(m).set(&m.exec, "LoaderEntryOneShot", limine::ENTRY_TRIAL)?;
+    let trial = limine::read_config(m)?.id(limine::Own::Trial);
+    EfiVars::of(m).set(&m.exec, "LoaderEntryOneShot", trial)?;
     m.exec.output("efibootmgr", &["--bootnext", &entry])?;
     Ok(Moved { entry, cmdline })
 }
@@ -868,7 +869,7 @@ mod tests {
         let c = limine::read_config(&m);
         assert!(c.is_ok(), "{c:?}");
         let Ok(c) = c else { return };
-        let cur = c.entry(limine::ENTRY_CURRENT);
+        let cur = c.entry(limine::Own::Current);
         assert_eq!(
             cur.map(|e| e.cmdline.as_str()),
             Some("root=UUID=r rw rootflags=subvol=@ quiet splash")
@@ -883,7 +884,7 @@ mod tests {
         assert!(c.look);
         assert_eq!(
             EfiVars::of(&m).get("LoaderEntryOneShot").as_deref(),
-            Some(limine::ENTRY_TRIAL)
+            Some(limine::Own::Trial.menu_id())
         );
         let mk = marker(&m);
         assert_eq!(mk.as_ref().map(|k| k.state), Some(State::Trial));
@@ -1062,7 +1063,11 @@ mod tests {
         moved(t.path());
         boot(t.path(), "boot-2");
         var(t.path(), "LoaderInfo", "Limine 12.11.1");
-        var(t.path(), "LoaderEntrySelected", limine::ENTRY_TRIAL);
+        var(
+            t.path(),
+            "LoaderEntrySelected",
+            limine::Own::Trial.menu_id(),
+        );
         let s = Script::default()
             .out("efibootmgr", ORDER_SD_FIRST)
             .out("efibootmgr --bootorder 0003,0001,0000,0002", "")

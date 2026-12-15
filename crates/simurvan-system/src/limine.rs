@@ -13,10 +13,11 @@
 //!   started from there reads first: one entry, the slot of a kernel that
 //!   booted, never rewritten during an update (ADR 0059).
 //! * [`CONFIG`]: a static config ([`standard`]) listing, in this order,
-//!   [`ENTRY_CURRENT`], [`ENTRY_PREVIOUS_A`], [`ENTRY_PREVIOUS_B`],
-//!   [`ENTRY_TRIAL`] (always, so a boot whose menu lacks it did not read
+//!   [`Own::Current`] (`Simurvan`) and, in the collapsed [`ADVANCED`]
+//!   directory (ADR 0178), [`Own::PreviousA`], [`Own::PreviousB`],
+//!   [`Own::Trial`] (always, so a boot whose menu lacks it did not read
 //!   this config: [`trial_on_offer`]) and, when there is a fallback
-//!   initramfs, [`ENTRY_FALLBACK`]. It never sets `default_entry` or
+//!   initramfs, [`Own::Fallback`]; then the other systems. It never sets `default_entry` or
 //!   `remember_last_entry`, so the `LoaderEntryDefault` EFI variable
 //!   decides what boots ([`EfiVars`]); the probe in tests/limine/probe.sh
 //!   checks that on real firmware.
@@ -47,16 +48,204 @@ pub const KNOWN_GOOD_PENDING: &str = "simurvan/known-good-pending";
 /// Fallback slots, relative to the EFI partition.
 pub const SLOT_A: &str = "simurvan/slot-a";
 pub const SLOT_B: &str = "simurvan/slot-b";
-/// Entry titles. They double as the identifiers written to the Boot Loader
-/// Interface variables (Limine accepts an entry's path), so they stay plain
-/// ASCII without `/`, `\`, `#` or spaces.
-pub const ENTRY_CURRENT: &str = "simurvan";
-pub const ENTRY_PREVIOUS_A: &str = "simurvan-previous-a";
-pub const ENTRY_PREVIOUS_B: &str = "simurvan-previous-b";
-pub const ENTRY_FALLBACK: &str = "simurvan-fallback-initramfs";
-/// The current kernel with [`TRIAL_ARGS`]: what a new kernel's first boot
-/// starts, once (`LoaderEntryOneShot`).
-pub const ENTRY_TRIAL: &str = "simurvan-trial";
+/// The directory Simurvan's menu keeps its other entries in (ADR 0178):
+/// collapsed, so the menu shows Simurvan, this, and the other systems.
+pub const ADVANCED: &str = "Advanced options";
+/// What the menu says about [`ADVANCED`] while it is selected.
+pub const ADVANCED_COMMENT: &str = "Earlier kernels and other ways to start Simurvan";
+
+/// How Simurvan's entries are laid out in a config (ADR 0178). The
+/// identifier the Boot Loader Interface variables carry for an entry is
+/// Limine's, derived from its place and title ([`bli_id`]), so it depends
+/// on the layout: a variable written for one layout names nothing in the
+/// other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Layout {
+    /// One level, each title a plain identifier (`simurvan-previous-a`):
+    /// every config before ADR 0178, and the removable path's
+    /// [`KNOWN_GOOD_CONFIG`], whose one entry boots without a menu.
+    Flat,
+    /// [`Own::Current`] as `Simurvan` on top, the others as readable
+    /// titles inside the collapsed [`ADVANCED`] directory.
+    #[default]
+    Menu,
+}
+
+/// One of Simurvan's own menu entries. What the menu shows ([`Own::title`])
+/// and what the Boot Loader Interface variables name ([`Own::id`]) are kept
+/// apart: Limine derives the identifier from the title and its directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Own {
+    /// The current kernel: what every boot starts unless a fallback or a
+    /// trial is set.
+    Current,
+    /// The kernel in [`SLOT_A`].
+    PreviousA,
+    /// The kernel in [`SLOT_B`].
+    PreviousB,
+    /// The current kernel with [`TRIAL_ARGS`]: what a new kernel's first
+    /// boot starts, once (`LoaderEntryOneShot`).
+    Trial,
+    /// The current kernel with its fallback initramfs.
+    Fallback,
+}
+
+impl Own {
+    /// Every one of them, in the order [`standard`] writes them.
+    pub const ALL: [Self; 5] = [
+        Self::Current,
+        Self::PreviousA,
+        Self::PreviousB,
+        Self::Trial,
+        Self::Fallback,
+    ];
+
+    /// What the menu shows ([`Layout::Menu`]).
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Current => "Simurvan",
+            Self::PreviousA => "Previous kernel (A)",
+            Self::PreviousB => "Previous kernel (B)",
+            Self::Trial => "New kernel (trial)",
+            Self::Fallback => "All drivers (fallback)",
+        }
+    }
+
+    /// Its title, and identifier, in a [`Layout::Flat`] config.
+    #[must_use]
+    pub const fn flat(self) -> &'static str {
+        match self {
+            Self::Current => "simurvan",
+            Self::PreviousA => "simurvan-previous-a",
+            Self::PreviousB => "simurvan-previous-b",
+            Self::Trial => "simurvan-trial",
+            Self::Fallback => "simurvan-fallback-initramfs",
+        }
+    }
+
+    /// Whether [`Layout::Menu`] puts it inside [`ADVANCED`].
+    #[must_use]
+    pub const fn advanced(self) -> bool {
+        !matches!(self, Self::Current)
+    }
+
+    /// Its identifier in a [`Layout::Menu`] config: [`bli_id`] of its path
+    /// (`Advanced options/Previous kernel (A)`), written out so a match
+    /// can use it (a test holds each to [`bli_id`]).
+    #[must_use]
+    pub const fn menu_id(self) -> &'static str {
+        match self {
+            Self::Current => "Simurvan",
+            Self::PreviousA => "Advanced-options.Previous-kernel--A-",
+            Self::PreviousB => "Advanced-options.Previous-kernel--B-",
+            Self::Trial => "Advanced-options.New-kernel--trial-",
+            Self::Fallback => "Advanced-options.All-drivers--fallback-",
+        }
+    }
+
+    /// The identifier the Boot Loader Interface variables carry for it in
+    /// a config of `layout` (`LoaderEntryDefault`, `LoaderEntryOneShot`,
+    /// `LoaderEntrySelected`, `LoaderEntries`).
+    #[must_use]
+    pub const fn id(self, layout: Layout) -> &'static str {
+        match layout {
+            Layout::Flat => self.flat(),
+            Layout::Menu => self.menu_id(),
+        }
+    }
+
+    /// The entry an identifier names, in either layout: a variable or a
+    /// marker written before the config changed layout is still read.
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|o| o.flat() == id || o.menu_id() == id)
+    }
+
+    /// The slot it boots, for [`Own::PreviousA`] and [`Own::PreviousB`].
+    #[must_use]
+    pub const fn slot(self) -> Option<&'static str> {
+        match self {
+            Self::PreviousA => Some(SLOT_A),
+            Self::PreviousB => Some(SLOT_B),
+            _ => None,
+        }
+    }
+
+    /// What the menu says about it while it is selected, in a config of
+    /// `layout`. [`Own::Current`] says nothing in the menu: its title says
+    /// it all, and the line under the entries stays empty until another is
+    /// chosen. A flat config keeps the words it always had.
+    #[must_use]
+    pub const fn comment(self, layout: Layout) -> Option<&'static str> {
+        match (self, layout) {
+            (Self::PreviousA | Self::PreviousB, _) => {
+                Some("Simurvan with a kernel from before an update")
+            }
+            (Self::Trial, _) => Some("Simurvan, first boot of a new kernel"),
+            (Self::Fallback, _) => {
+                Some("Simurvan with every disk and keyboard driver in the initramfs")
+            }
+            (Self::Current, Layout::Flat) => Some("Simurvan"),
+            (Self::Current, Layout::Menu) => None,
+        }
+    }
+
+    /// Whether `comment` is one Simurvan writes for it, in either layout.
+    fn is_own_comment(self, comment: &str) -> bool {
+        [Layout::Flat, Layout::Menu]
+            .into_iter()
+            .any(|l| self.comment(l) == Some(comment))
+    }
+}
+
+impl std::fmt::Display for Own {
+    /// The title the menu shows, for what Simurvan says to people.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.title())
+    }
+}
+
+/// The Boot Loader Interface identifier Limine 12.11.1 gives the entry at
+/// `path` (`Advanced options/Previous kernel (A)`, names separated by `/`),
+/// as its `bli_entry_base_id` derives it (common/menu.c:1093-1128): `\`,
+/// `/` and `#` in a name escaped with `\`, then `/` mapped to `.` and every
+/// byte outside `[A-Za-z0-9+_.@-]` to `-`, at most 232 bytes, and `-` added
+/// to an empty, `.` or `..` one. The `-N` Limine adds to a later entry
+/// with the same identifier is not: Simurvan's entries come first.
+#[must_use]
+pub fn bli_id(path: &str) -> String {
+    let mut escaped = Vec::new();
+    for (i, name) in path.split('/').enumerate() {
+        if i > 0 {
+            escaped.push(b'/');
+        }
+        for b in name.bytes() {
+            if matches!(b, b'\\' | b'/' | b'#') {
+                escaped.push(b'\\');
+            }
+            escaped.push(b);
+        }
+    }
+    let mut out: String = escaped
+        .iter()
+        .take(256 - 24)
+        .map(|&b| match b {
+            b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' | b'+' | b'_' | b'.' | b'@' | b'-' => {
+                char::from(b)
+            }
+            b'/' => '.',
+            _ => '-',
+        })
+        .collect();
+    if out.is_empty() || out == "." || out == ".." {
+        out.push('-');
+    }
+    out
+}
+
 /// Present while a slot is the default for an update; holds its entry.
 pub const ARMED: &str = "simurvan/armed";
 /// Present while a new kernel waits for its trial boot to be confirmed.
@@ -120,10 +309,12 @@ pub const LOADER_GUID: &str = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
 /// Where the kernel exposes EFI variables.
 pub const EFIVARS: &str = "/sys/firmware/efi/efivars";
 
-/// One menu entry (Linux protocol only: all Simurvan boots).
+/// One of Simurvan's menu entries (Linux protocol only: all Simurvan
+/// boots). Its title and identifier come from [`Own`] and the config's
+/// [`Layout`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    pub title: String,
+    pub own: Own,
     /// The kernel, a path on the EFI partition (`vmlinuz-linux`).
     pub kernel: String,
     /// Microcode then initramfs, paths on the EFI partition.
@@ -140,7 +331,8 @@ pub struct Entry {
 /// (ADR 0023 decision 3). Simurvan never writes that partition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chain {
-    /// A plain identifier, like [`Entry::title`] (`microsoft`).
+    /// What the menu shows ([`MICROSOFT_TITLE`], a directory's name): a
+    /// readable name ([`menu_title_ok`]).
     pub title: String,
     /// The loader on its own partition: `guid(<PARTUUID>):/EFI/...`.
     pub path: String,
@@ -179,6 +371,10 @@ pub struct Config {
     pub timeout: u32,
     /// Simurvan's look in the menu ([`LOOK`], ADR 0023 decision 4).
     pub look: bool,
+    /// How Simurvan's entries are laid out, which decides their titles and
+    /// identifiers ([`Own::id`]). [`write_config`] writes [`Layout::Menu`]
+    /// only while no boot variable or marker names an entry.
+    pub layout: Layout,
     pub entries: Vec<Entry>,
     /// Other systems, after Simurvan's entries (ADR 0023 decision 3).
     pub chains: Vec<Chain>,
@@ -273,20 +469,18 @@ fn has_look_before(text: &str) -> bool {
     })
 }
 
-/// What the menu says about each of Simurvan's entries.
-pub fn comment_for(title: &str) -> &'static str {
-    match title {
-        ENTRY_PREVIOUS_A | ENTRY_PREVIOUS_B => "Simurvan with a kernel from before an update",
-        ENTRY_TRIAL => "Simurvan, first boot of a new kernel",
-        ENTRY_FALLBACK => "Simurvan with every disk and keyboard driver in the initramfs",
-        _ => "Simurvan",
-    }
-}
-
-fn plain_identifier(t: &str) -> bool {
-    !t.is_empty()
+/// Whether `t` can be a menu title Limine reads back as written: one line
+/// of printable ASCII, at most 64 characters, starting with a letter or a
+/// digit (a `/` or `+` there would be read as nesting or as expanded), not
+/// ending in a space (Limine keeps it, so an entry's path would too), and
+/// without `/`, `\\` or `#`, which an entry path escapes.
+#[must_use]
+pub fn menu_title_ok(t: &str) -> bool {
+    t.len() <= 64
+        && t.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && !t.ends_with(' ')
         && t.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_')
+            .all(|c| (c.is_ascii_graphic() || c == ' ') && !matches!(c, '/' | '\\' | '#'))
 }
 
 /// `guid(<uuid>):/<path>`: a loader on another partition, by its GPT
@@ -446,17 +640,6 @@ const HEADER: &str = "\
 const LEGACY_HEADER: [&str; 2] = [
     "# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline",
     "# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).",
-];
-
-/// The entries Simurvan writes, by title: its own, whatever else is in
-/// the file (ADR 0131: a tool knows its artifacts by a token, as the Boot
-/// Loader Specification's entry token does).
-pub const SIMURVAN_TITLES: [&str; 5] = [
-    ENTRY_CURRENT,
-    ENTRY_PREVIOUS_A,
-    ENTRY_PREVIOUS_B,
-    ENTRY_TRIAL,
-    ENTRY_FALLBACK,
 ];
 
 /// The admin's part of [`CONFIG`] (ADR 0131): kept verbatim, written by
@@ -654,8 +837,8 @@ impl KernelFiles {
 /// The config of ADR 0021: the current kernel, the two slots, the current
 /// kernel with its fallback initramfs.
 pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
-    let slot = |title: &str, dir: &str| Entry {
-        title: title.into(),
+    let slot = |own: Own, dir: &str| Entry {
+        own,
         kernel: format!("{dir}/{}", files.kernel),
         modules: files.modules(dir, &files.initramfs),
         cmdline: cmdline.into(),
@@ -663,17 +846,17 @@ pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
     };
     let mut entries = vec![
         Entry {
-            title: ENTRY_CURRENT.into(),
+            own: Own::Current,
             kernel: files.kernel.clone(),
             modules: files.modules("", &files.initramfs),
             cmdline: cmdline.into(),
             extra: Vec::new(),
         },
-        slot(ENTRY_PREVIOUS_A, SLOT_A),
-        slot(ENTRY_PREVIOUS_B, SLOT_B),
+        slot(Own::PreviousA, SLOT_A),
+        slot(Own::PreviousB, SLOT_B),
     ];
     entries.push(Entry {
-        title: ENTRY_TRIAL.into(),
+        own: Own::Trial,
         kernel: files.kernel.clone(),
         modules: files.modules("", &files.initramfs),
         cmdline: format!("{cmdline} {TRIAL_ARGS}"),
@@ -681,7 +864,7 @@ pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
     });
     if let Some(fb) = &files.fallback_initramfs {
         entries.push(Entry {
-            title: ENTRY_FALLBACK.into(),
+            own: Own::Fallback,
             kernel: files.kernel.clone(),
             modules: files.modules("", fb),
             cmdline: cmdline.into(),
@@ -691,13 +874,14 @@ pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
     Config {
         timeout: 0,
         look: false,
+        layout: Layout::Menu,
         entries,
         chains: Vec::new(),
         admin: Admin::default(),
     }
 }
 
-/// `config` with [`ENTRY_TRIAL`] put back as [`standard`] writes it: the
+/// `config` with [`Own::Trial`] put back as [`standard`] writes it: the
 /// current entry's kernel and modules, its command line with
 /// [`TRIAL_ARGS`], right after the current and slot entries (fourth in a
 /// standard config, well inside the list Limine publishes, see
@@ -707,14 +891,14 @@ pub fn standard(files: &KernelFiles, cmdline: &str) -> Config {
 ///
 /// Fails when the config has no current entry to make it from.
 pub fn with_trial_entry(config: &Config) -> Result<Option<Config>, Error> {
-    if config.entry(ENTRY_TRIAL).is_some() {
+    if config.entry(Own::Trial).is_some() {
         return Ok(None);
     }
     let current = config
-        .entry(ENTRY_CURRENT)
-        .ok_or_else(|| Error::Invalid(format!("{CONFIG} has no `{ENTRY_CURRENT}` entry")))?;
+        .entry(Own::Current)
+        .ok_or_else(|| Error::Invalid(format!("{CONFIG} has no `{}` entry", Own::Current)))?;
     let trial = Entry {
-        title: ENTRY_TRIAL.into(),
+        own: Own::Trial,
         kernel: current.kernel.clone(),
         modules: current.modules.clone(),
         cmdline: format!("{} {TRIAL_ARGS}", current.cmdline),
@@ -724,15 +908,13 @@ pub fn with_trial_entry(config: &Config) -> Result<Option<Config>, Error> {
     let at = next
         .entries
         .iter()
-        .rposition(|e| {
-            [ENTRY_CURRENT, ENTRY_PREVIOUS_A, ENTRY_PREVIOUS_B].contains(&e.title.as_str())
-        })
+        .rposition(|e| [Own::Current, Own::PreviousA, Own::PreviousB].contains(&e.own))
         .map_or(0, |i| i + 1);
     next.entries.insert(at, trial);
     Ok(Some(next))
 }
 
-/// Before a one-shot names [`ENTRY_TRIAL`]: the config must have it, or
+/// Before a one-shot names [`Own::Trial`]: the config must have it, or
 /// Limine ignores the one-shot, boots the default slot, and the new kernel
 /// never gets its trial (audit SYS-13). A config without it (the first
 /// config layout, 81fc615, or a hand-written one) gets it back
@@ -742,16 +924,21 @@ pub fn with_trial_entry(config: &Config) -> Result<Option<Config>, Error> {
 ///
 /// Fails, with the config as it was, when it cannot be read or written;
 /// the caller then sets no one-shot.
-fn ensure_trial_entry<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+/// Returns its identifier in the config as it is then ([`Own::id`]).
+fn ensure_trial_entry<E: Exec>(m: &Machine<E>) -> Result<&'static str, Error> {
     let config = read_config(m)?;
     let Some(next) = with_trial_entry(&config)? else {
-        return Ok(());
+        return Ok(config.id(Own::Trial));
     };
     write_config(m, &next).map_err(|e| {
         Error::Invalid(format!(
-            "{CONFIG} has no `{ENTRY_TRIAL}` entry, so a one-shot naming it would be ignored, and putting it back failed ({e}); no trial is set, and the kernel from before the update stays the default"
+            "{CONFIG} has no `{}` entry, so a one-shot naming it would be ignored, and putting it back failed ({e}); no trial is set, and the kernel from before the update stays the default",
+            Own::Trial
         ))
-    })
+    })?;
+    // Read again: the write keeps the layout on the disk while a marker
+    // names an entry, but the one-shot must name what is there now.
+    Ok(read_config(m)?.id(Own::Trial))
 }
 
 impl Config {
@@ -821,23 +1008,38 @@ impl Config {
             }
         }
         let _ = writeln!(s, "{BLOCK_BEGIN}");
-        for e in &self.entries {
+        let mut dir_open = false;
+        for e in self.in_menu_order() {
             let comment = e
                 .extra
                 .iter()
                 .find(|l| option_of(l).is_some_and(|(k, _)| k == "comment"))
                 .cloned()
-                .unwrap_or_else(|| format!("    comment: {}", comment_for(&e.title)));
-            let _ = write!(
-                s,
-                "\n/{}\n{comment}\n    protocol: linux\n    path: boot():/{}\n",
-                e.title, e.kernel
-            );
+                .or_else(|| {
+                    e.own
+                        .comment(self.layout)
+                        .map(|c| format!("    comment: {c}"))
+                });
+            let (depth, title) = match self.layout {
+                Layout::Flat => ("/", e.own.flat()),
+                Layout::Menu if e.own.advanced() => ("//", e.own.title()),
+                Layout::Menu => ("/", e.own.title()),
+            };
+            if depth == "//" && !dir_open {
+                // Collapsed: Limine draws it as `[+]`, and Enter opens it.
+                let _ = write!(s, "\n/{ADVANCED}\n    comment: {ADVANCED_COMMENT}\n");
+                dir_open = true;
+            }
+            let _ = write!(s, "\n{depth}{title}\n");
+            if let Some(c) = &comment {
+                let _ = writeln!(s, "{c}");
+            }
+            let _ = write!(s, "    protocol: linux\n    path: boot():/{}\n", e.kernel);
             for m in &e.modules {
                 let _ = writeln!(s, "    module_path: boot():/{m}");
             }
             let _ = writeln!(s, "    cmdline: {}", e.cmdline);
-            for l in e.extra.iter().filter(|l| *l != &comment) {
+            for l in e.extra.iter().filter(|l| Some(*l) != comment.as_ref()) {
                 let _ = writeln!(s, "{l}");
             }
         }
@@ -860,8 +1062,9 @@ impl Config {
 
     /// Read a config: Simurvan's options and entries, and the admin's part
     /// kept verbatim ([`Admin`]). Simurvan's entries are known by their
-    /// titles ([`SIMURVAN_TITLES`]); every other entry is the admin's and
-    /// comes after Simurvan's block. A value of one of Simurvan's options
+    /// titles and places ([`Own`]), in either [`Layout`] (a config with
+    /// both is refused); every other entry is the admin's and comes after
+    /// Simurvan's block. A value of one of Simurvan's options
     /// other than Simurvan's own, or a second line for it, is the admin's
     /// (Limine reads the first line, so a value added below Simurvan's
     /// would otherwise do nothing). An option of Simurvan's entries that
@@ -873,7 +1076,8 @@ impl Config {
     ///
     /// Fails on what would break the boot Simurvan sets up, naming the
     /// line: an option that would take the boot default from Simurvan
-    /// ([`refused_option`]), a sub-entry under one of Simurvan's entries, a
+    /// ([`refused_option`]), a sub-entry under one of Simurvan's entries or
+    /// an entry of someone else's in its [`ADVANCED`] directory, a
     /// Simurvan entry without a kernel or with a path that is not a plain
     /// file on the EFI partition, and a `timeout` of Simurvan's that is not
     /// a whole number of seconds.
@@ -890,6 +1094,10 @@ impl Config {
         }
         struct Raw {
             title: String,
+            /// Its own entry, by title and place, and in which layout.
+            own: Option<(Own, Layout)>,
+            /// Simurvan's [`ADVANCED`] directory itself.
+            dir: bool,
             lines: Vec<(usize, String)>,
         }
         let bad = |n: usize, why: &str| Error::Invalid(format!("{CONFIG} line {}: {why}", n + 1));
@@ -903,6 +1111,7 @@ impl Config {
         let mut owned: Vec<Vec<String>> = vec![Vec::new(); keys.len()];
         let mut rest: Vec<String> = Vec::new();
         let mut raws: Vec<Raw> = Vec::new();
+        let mut in_advanced = false;
         let mut moved: Vec<String> = Vec::new();
         let mut admins: Vec<String> = Vec::new();
         let mut header = HEADER.lines().chain(LEGACY_HEADER).collect::<Vec<_>>();
@@ -1001,19 +1210,72 @@ impl Config {
                 continue;
             }
             if let Some(title) = line.strip_prefix('/') {
-                if title.starts_with('/') {
-                    let under = raws.last().map(|r| r.title.clone()).unwrap_or_default();
-                    if SIMURVAN_TITLES.contains(&under.as_str()) {
+                // Limine's name: after the slashes, an optional `+`
+                // (expanded), then blanks.
+                let depth = 1 + title.len() - title.trim_start_matches('/').len();
+                let name = title.trim_start_matches('/').trim_start_matches('+').trim();
+                if depth == 1 && name == ADVANCED {
+                    in_advanced = true;
+                    // Simurvan's directory: written again from what is in it.
+                    raws.push(Raw {
+                        title: ADVANCED.to_owned(),
+                        own: None,
+                        dir: true,
+                        lines: vec![(n, raw.to_owned())],
+                    });
+                    continue;
+                }
+                if depth == 1 {
+                    in_advanced = false;
+                }
+                let own = if depth == 2 && in_advanced {
+                    let own = Own::ALL
+                        .into_iter()
+                        .find(|o| o.advanced() && o.title() == name)
+                        .ok_or_else(|| bad(n, &format!(
+                            "`{name}` inside `{ADVANCED}`: that directory is Simurvan's and holds only its own entries; put your entries in /etc/simurvan/boot/limine.d/"
+                        )))?;
+                    Some((own, Layout::Menu))
+                } else if depth == 1 {
+                    Own::ALL.into_iter().find_map(|o| {
+                        if o.flat() == name {
+                            Some((o, Layout::Flat))
+                        } else if !o.advanced() && o.title() == name {
+                            Some((o, Layout::Menu))
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    if in_advanced {
                         return Err(bad(
                             n,
                             &format!(
-                                "a sub-entry would make Simurvan's entry `{under}` a directory that boots nothing; put your entries in /etc/simurvan/boot/limine.d/"
+                                "a sub-entry inside `{ADVANCED}` would make Simurvan's entry there a directory that boots nothing; put your entries in /etc/simurvan/boot/limine.d/"
                             ),
                         ));
                     }
-                }
+                    let under = raws.last().and_then(|r| r.own);
+                    if let Some((o, l)) = under {
+                        return Err(bad(
+                            n,
+                            &format!(
+                                "a sub-entry would make Simurvan's entry `{}` a directory that boots nothing; put your entries in /etc/simurvan/boot/limine.d/",
+                                o.id(l)
+                            ),
+                        ));
+                    }
+                    None
+                };
                 raws.push(Raw {
-                    title: title.trim().to_owned(),
+                    // A sub-entry keeps a `/` of its own: never one of Simurvan's.
+                    title: if depth == 1 || own.is_some() {
+                        name.to_owned()
+                    } else {
+                        title.trim().to_owned()
+                    },
+                    own,
+                    dir: false,
                     lines: vec![(n, raw.to_owned())],
                 });
                 continue;
@@ -1024,7 +1286,12 @@ impl Config {
         }
         let mut entries = Vec::new();
         let mut chains = Vec::new();
+        let mut layouts: Vec<Layout> = Vec::new();
         for r in raws {
+            if r.dir {
+                // Simurvan's directory: its comment is Simurvan's too.
+                continue;
+            }
             let opts: Vec<(usize, String, String, String)> = r
                 .lines
                 .iter()
@@ -1035,7 +1302,18 @@ impl Config {
                 .iter()
                 .find(|(_, k, _, _)| k == "protocol")
                 .map(|(_, _, v, _)| v.as_str());
-            let ours = SIMURVAN_TITLES.contains(&r.title.as_str()) && protocol == Some("linux");
+            let ours = r.own.is_some() && protocol == Some("linux");
+            if let Some((o, Layout::Menu)) = r.own
+                && o.advanced()
+                && !ours
+            {
+                return Err(bad(
+                    r.lines[0].0,
+                    &format!(
+                        "Simurvan's entry `{o}` must boot Linux (`protocol: linux`); Simurvan writes it, so put an entry of your own in /etc/simurvan/boot/limine.d/ instead"
+                    ),
+                ));
+            }
             let chain = protocol.is_some_and(|p| matches!(p, "efi" | "efi_chainload" | "uefi"))
                 && opts
                     .iter()
@@ -1085,20 +1363,23 @@ impl Config {
                     ),
                     "cmdline" if first && ours => cmdline = v,
                     "comment" if first && !ours => comment = v,
-                    "comment" if first && v == comment_for(&r.title) => {}
+                    "comment" if first && r.own.is_some_and(|(o, _)| o.is_own_comment(&v)) => {}
                     "comment" if first => extra.insert(0, l),
                     _ => extra.push(l),
                 }
             }
-            if ours {
+            if let Some((own, layout)) = r.own.filter(|_| ours) {
                 if path.is_empty() {
                     return Err(Error::Invalid(format!(
                         "{CONFIG}: Simurvan's entry `{}` has no kernel (`path`); a rollback (`sudo simurvan rollback --list`, then `sudo simurvan rollback N`) or the installer's repair writes it again",
                         r.title
                     )));
                 }
+                if !layouts.contains(&layout) {
+                    layouts.push(layout);
+                }
                 entries.push(Entry {
-                    title: r.title,
+                    own,
                     kernel: path,
                     modules,
                     cmdline,
@@ -1131,12 +1412,24 @@ impl Config {
             }
             (None, None) => wants,
         };
+        let layout = match layouts.as_slice() {
+            [] => Layout::Menu,
+            [one] => *one,
+            _ => {
+                return Err(Error::Invalid(format!(
+                    "{CONFIG} has Simurvan's entries both as plain identifiers (`{}`) and in its menu (`{}`, `{ADVANCED}`); which of them the boot variables name cannot be told: restore {CONFIG_PREV} or run the installer's repair",
+                    Own::Current.flat(),
+                    Own::Current.title()
+                )));
+            }
+        };
         let mut globals: Vec<String> = owned.into_iter().flatten().collect();
         globals.extend(rest);
         moved.extend(admins);
         Ok(Self {
             timeout,
             look,
+            layout,
             entries,
             chains,
             admin: Admin {
@@ -1147,8 +1440,9 @@ impl Config {
     }
 
     /// Problems that would stop a boot, checked against the files on the
-    /// EFI partition `esp`: a title that is not a valid identifier or not
-    /// unique, an entry missing, a file missing or empty, no entries.
+    /// EFI partition `esp`: another system's title that Limine would not
+    /// read back ([`menu_title_ok`]), a title or an entry twice, a file
+    /// missing or empty, no entries.
     pub fn problems(&self, esp: &Path) -> Vec<String> {
         let mut out = Vec::new();
         if self.entries.is_empty() {
@@ -1161,10 +1455,15 @@ impl Config {
                 _ => out.push(format!("the wallpaper {WALLPAPER} is missing or empty")),
             }
         }
+        for e in &self.entries {
+            seen.insert(e.own.title());
+            seen.insert(e.own.flat());
+        }
+        seen.insert(ADVANCED);
         for c in &self.chains {
-            if !plain_identifier(&c.title) {
+            if !menu_title_ok(&c.title) {
                 out.push(format!(
-                    "entry title `{}` is not a plain identifier",
+                    "entry title `{}` is not one line of plain text Limine reads back",
                     c.title
                 ));
             }
@@ -1181,38 +1480,74 @@ impl Config {
                 out.push(format!("entry `{}`: the comment must be one line", c.title));
             }
         }
+        let mut owns = std::collections::BTreeSet::new();
         for e in &self.entries {
-            if !plain_identifier(&e.title) {
-                out.push(format!(
-                    "entry title `{}` is not a plain identifier",
-                    e.title
-                ));
-            }
-            if !seen.insert(e.title.as_str()) {
-                out.push(format!("entry `{}` appears twice", e.title));
+            let title = e.own.id(self.layout);
+            if !owns.insert(e.own) {
+                out.push(format!("entry `{title}` appears twice"));
             }
             if e.cmdline.contains('\n') {
-                out.push(format!(
-                    "entry `{}`: command line has a line break",
-                    e.title
-                ));
+                out.push(format!("entry `{title}`: command line has a line break"));
             }
             for f in std::iter::once(&e.kernel).chain(&e.modules) {
                 match std::fs::metadata(esp.join(f)) {
                     Ok(md) if md.is_file() && md.len() > 0 => {}
-                    Ok(_) => out.push(format!("entry `{}`: {f} is empty or not a file", e.title)),
-                    Err(_) => out.push(format!("entry `{}`: {f} is missing", e.title)),
+                    Ok(_) => out.push(format!("entry `{title}`: {f} is empty or not a file")),
+                    Err(_) => out.push(format!("entry `{title}`: {f} is missing")),
                 }
             }
         }
         out
     }
 
-    pub fn entry(&self, title: &str) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.title == title)
+    /// Simurvan's entry `own`, when the config has it.
+    #[must_use]
+    pub fn entry(&self, own: Own) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.own == own)
     }
 
-    /// Whether Simurvan's [`ENTRY_CURRENT`], the entry every boot starts
+    /// The entry the Boot Loader Interface identifier `id` names in this
+    /// config: only an identifier of its own [`Layout`] does, as for Limine.
+    #[must_use]
+    pub fn entry_by_id(&self, id: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.own.id(self.layout) == id)
+    }
+
+    /// The title `own` has in this config's text: its readable title in
+    /// [`Layout::Menu`], its identifier in [`Layout::Flat`]. What Simurvan
+    /// says about an entry of the file names it so.
+    #[must_use]
+    pub const fn title_of(&self, own: Own) -> &'static str {
+        match self.layout {
+            Layout::Flat => own.flat(),
+            Layout::Menu => own.title(),
+        }
+    }
+
+    /// The identifier the Boot Loader Interface variables carry for `own`
+    /// in this config ([`Own::id`]).
+    #[must_use]
+    pub const fn id(&self, own: Own) -> &'static str {
+        own.id(self.layout)
+    }
+
+    /// Simurvan's entries in the order Limine lists them: in
+    /// [`Layout::Menu`] those on top first, then those in [`ADVANCED`],
+    /// each group as [`Config::entries`] has it.
+    fn in_menu_order(&self) -> impl Iterator<Item = &Entry> {
+        let menu = self.layout == Layout::Menu;
+        let top = self
+            .entries
+            .iter()
+            .filter(move |e| !menu || !e.own.advanced());
+        let inside = self
+            .entries
+            .iter()
+            .filter(move |e| menu && e.own.advanced());
+        top.chain(inside)
+    }
+
+    /// Whether Simurvan's [`Own::Current`], the entry every boot starts
     /// unless a trial or a fallback is on, names the root to mount
     /// (`root=`). Without it the initramfs waits for a root that never
     /// comes: no write of Simurvan's takes it out, and an update does not
@@ -1220,12 +1555,81 @@ impl Config {
     /// critical whoever changed it).
     #[must_use]
     pub fn names_the_root(&self) -> bool {
-        self.entry(ENTRY_CURRENT).is_some_and(|e| {
+        self.entry(Own::Current).is_some_and(|e| {
             e.cmdline
                 .split_whitespace()
                 .any(|w| w.strip_prefix("root=").is_some_and(|v| !v.is_empty()))
         })
     }
+}
+
+/// The [`Layout`] a write of [`CONFIG`] takes (ADR 0178). A boot variable
+/// or a marker that names one of Simurvan's entries names it in the
+/// layout on the disk, and Limine finds an entry only by its own layout's
+/// identifier: one named in the other boots the first entry instead, the
+/// current kernel, even while a fallback must start. So the config changes
+/// layout only while nothing names an entry ([`names_an_entry`]): then
+/// [`Layout::Menu`]. While something does, it keeps the layout on the disk
+/// (or `asked`, when there is none to read). A config written for another
+/// root (`admin` is not the running one: a rollback) is [`Layout::Flat`],
+/// which every Simurvan reads, so a restored system from before ADR 0178
+/// still finds its entries; its boot check gives it the menu once it knows
+/// it ([`settle_menu`]).
+fn layout_to_write<E: Exec>(
+    m: &Machine<E>,
+    admin: &Path,
+    on_disk: Option<Layout>,
+    asked: Layout,
+) -> Layout {
+    if admin != m.root.as_path() {
+        Layout::Flat
+    } else if !names_an_entry(m) {
+        Layout::Menu
+    } else {
+        on_disk.unwrap_or(asked)
+    }
+}
+
+/// Whether a boot variable or a marker on the EFI partition names one of
+/// Simurvan's entries: `LoaderEntryDefault` or `LoaderEntryOneShot` (in
+/// either layout), or an update armed ([`ARMED`]) or a trial waiting
+/// ([`TRIAL`]). A variable that cannot be read is taken to name one.
+fn names_an_entry<E: Exec>(m: &Machine<E>) -> bool {
+    let esp = m.path(ESP);
+    let vars = EfiVars::of(m);
+    let names = |name: &str| {
+        let file = vars.file(name);
+        file.exists() && vars.get(name).is_none_or(|v| Own::from_id(&v).is_some())
+    };
+    esp.join(ARMED).exists()
+        || esp.join(TRIAL).exists()
+        || names("LoaderEntryDefault")
+        || names("LoaderEntryOneShot")
+}
+
+/// Give a config written before ADR 0178 Simurvan's menu: written again in
+/// [`Layout::Menu`] when nothing names an entry ([`layout_to_write`]),
+/// under the update lock. Run by the boot check after the kernel's
+/// verdict, which is what leaves nothing named once a trial is blessed.
+/// Returns whether it wrote; nothing on a machine without Limine's config,
+/// one already in the menu, or while a finished rollback waits for the
+/// restart (the config is then the restored root's).
+///
+/// # Errors
+///
+/// Fails when the config cannot be read or written; it is then as it was,
+/// and still boots.
+pub fn settle_menu<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
+    if !configured(m) || crate::rollback::refuse_if_reboot_pending(m).is_err() {
+        return Ok(false);
+    }
+    let _lock = crate::update::wait_lock(m)?;
+    let config = read_config(m)?;
+    if config.layout == Layout::Menu || names_an_entry(m) {
+        return Ok(false);
+    }
+    write_config(m, &config)?;
+    Ok(true)
 }
 
 /// Read and parse the machine's config.
@@ -1336,11 +1740,23 @@ pub fn write_config_for<E: Exec>(
     // What is on the disk now, to tell at the rename whether someone saved
     // the file meanwhile (ADR 0131): their edit is then not overwritten.
     let seen = std::fs::read(&path).ok();
+    let on_disk = seen
+        .as_deref()
+        .and_then(|b| std::str::from_utf8(b).ok())
+        .and_then(|t| Config::parse(t).ok())
+        .map(|c| c.layout);
+    let layout = layout_to_write(m, admin, on_disk, config.layout);
     let (admin, _) = crate::boot_admin::current_for(m, admin)?;
-    let config = &Config {
+    let mut config = Config {
+        layout,
         admin,
         ..config.clone()
     };
+    // Limine lists the entries on top before its directory's: the order
+    // the config reads back in.
+    let order: Vec<Entry> = config.in_menu_order().cloned().collect();
+    config.entries = order;
+    let config = &config;
     let esp = m.path(ESP);
     let text = config.render();
     if Config::parse(&text)? != *config {
@@ -1356,7 +1772,8 @@ pub fn write_config_for<E: Exec>(
         .is_some_and(|c| c.names_the_root());
     if had_root && !config.names_the_root() {
         problems.push(format!(
-            "entry `{ENTRY_CURRENT}` would no longer name the root (`root=`) it has now"
+            "entry `{}` would no longer name the root (`root=`) it has now",
+            Own::Current
         ));
     }
     if !problems.is_empty() {
@@ -1450,7 +1867,7 @@ fn loaders_on(arch: Arch, dir: &Path, partuuid: &str) -> Vec<Chain> {
         && f.is_file()
     {
         out.push(Chain {
-            title: "microsoft".into(),
+            title: MICROSOFT_TITLE.into(),
             path: at(&format!(
                 "{}/{}/{}",
                 name_of(&ms),
@@ -1492,7 +1909,7 @@ fn loaders_on(arch: Arch, dir: &Path, partuuid: &str) -> Vec<Chain> {
                     .unwrap_or(loader)
                     .to_owned();
                 out.push(Chain {
-                    title: format!("other-{}", ident.trim_matches('-')),
+                    title: system_title(&name),
                     path: at(&format!("{name}/{file}")),
                     comment: name.clone(),
                     extra: Vec::new(),
@@ -1537,8 +1954,40 @@ impl std::fmt::Display for Unread {
     }
 }
 
+/// What the menu calls Microsoft's boot manager (ADR 0178): the name of
+/// its system, as people know it. The one place the tree writes it
+/// (`tests/no_foreign_os_names_test.sh` allows this line by name).
+pub const MICROSOFT_TITLE: &str = "Windows";
+
+/// What the menu calls the system whose loader is in `/EFI/<dir>` (ADR
+/// 0178): the directory's own name, its first letter a capital and `_` a
+/// space (a distribution names its directory after itself), but for the
+/// loaders known by another spelling; `Other system` when that would not
+/// be a title Limine reads back ([`menu_title_ok`]).
+#[must_use]
+pub fn system_title(dir: &str) -> String {
+    const KNOWN: [(&str, &str); 4] = [
+        ("arch", "Arch Linux"),
+        ("grub", "GRUB"),
+        ("refind", "rEFInd"),
+        ("systemd", "systemd-boot"),
+    ];
+    if let Some((_, t)) = KNOWN.iter().find(|(d, _)| d.eq_ignore_ascii_case(dir)) {
+        return (*t).to_owned();
+    }
+    let mut t = dir.replace('_', " ");
+    if let Some(first) = t.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    if menu_title_ok(&t) && t != ADVANCED {
+        t
+    } else {
+        "Other system".to_owned()
+    }
+}
+
 /// Add `c` to `chains` unless an entry already boots the same loader; a
-/// title already taken gets `-2`, `-3`...
+/// title already taken gets ` (2)`, ` (3)`...
 fn push_chain(chains: &mut Vec<Chain>, mut c: Chain) {
     if chains.iter().any(|x| x.path.eq_ignore_ascii_case(&c.path)) {
         return;
@@ -1547,7 +1996,7 @@ fn push_chain(chains: &mut Vec<Chain>, mut c: Chain) {
     let mut n = 1;
     while chains.iter().any(|x| x.title == c.title) {
         n += 1;
-        c.title = format!("{base}-{n}");
+        c.title = format!("{base} ({n})");
     }
     chains.push(c);
 }
@@ -1562,7 +2011,7 @@ fn push_chain(chains: &mut Vec<Chain>, mut c: Chain) {
 /// into (it does not mount, or lsblk no longer reads it as an EFI
 /// partition with a vfat file system) are kept as they were, in its place
 /// (ADR 0062 decision 6); an entry whose partition lsblk no longer lists
-/// goes. Titles stay unique (`-2`, `-3`...) and no loader is listed twice.
+/// goes. Titles stay unique (` (2)`, ` (3)`...) and no loader is listed twice.
 ///
 /// # Errors
 ///
@@ -1740,6 +2189,8 @@ pub fn refresh_config<E: Exec>(m: &Machine<E>, scratch: &str) -> Result<Refresh,
     let mut next = Config {
         timeout: 0,
         look,
+        // The menu when nothing names an entry; else the layout as it is.
+        layout: layout_to_write(m, &m.root, Some(now.layout), now.layout),
         entries: now.entries.clone(),
         chains: Vec::new(),
         admin: now.admin.clone(),
@@ -1976,27 +2427,28 @@ pub fn slot_ok(esp: &Path, slot: &str) -> Result<(), String> {
 pub fn known_good_slot(esp: &Path) -> Option<&'static str> {
     let text = std::fs::read_to_string(esp.join(KNOWN_GOOD_CONFIG)).ok()?;
     let c = Config::parse(&text).ok()?;
-    slot_of(&c.entries.first()?.title)
+    c.entries.first()?.own.slot()
 }
 
 /// The slot to fill before an update: never the one [`KNOWN_GOOD_CONFIG`]
 /// boots, so that config always names a complete kernel (ADR 0059); else
 /// the one that is not the default ([`spare_slot`]).
-pub fn slot_to_fill(esp: &Path, vars: &EfiVars) -> (&'static str, &'static str) {
+pub fn slot_to_fill(esp: &Path, vars: &EfiVars) -> (&'static str, Own) {
     match known_good_slot(esp) {
-        Some(SLOT_A) => (SLOT_B, ENTRY_PREVIOUS_B),
-        Some(_) => (SLOT_A, ENTRY_PREVIOUS_A),
+        Some(SLOT_A) => (SLOT_B, Own::PreviousB),
+        Some(_) => (SLOT_A, Own::PreviousA),
         None => spare_slot(vars),
     }
 }
 
 /// The slot and entry that are not the current default: the one to fill
 /// before an update when there is no [`KNOWN_GOOD_CONFIG`].
-pub fn spare_slot(vars: &EfiVars) -> (&'static str, &'static str) {
-    if vars.get("LoaderEntryDefault").as_deref() == Some(ENTRY_PREVIOUS_A) {
-        (SLOT_B, ENTRY_PREVIOUS_B)
+pub fn spare_slot(vars: &EfiVars) -> (&'static str, Own) {
+    let default = vars.get("LoaderEntryDefault");
+    if default.as_deref().and_then(Own::from_id) == Some(Own::PreviousA) {
+        (SLOT_B, Own::PreviousB)
     } else {
-        (SLOT_A, ENTRY_PREVIOUS_A)
+        (SLOT_A, Own::PreviousA)
     }
 }
 
@@ -2016,21 +2468,19 @@ pub fn spare_slot(vars: &EfiVars) -> (&'static str, &'static str) {
 /// current entry would make the untried or failed kernel the fallback.
 /// The update refuses before anything changes and points to `simurvan
 /// doctor` (audit SYS-12; Saman, 2026-12-07 12:22 +0330).
-pub fn default_slot(esp: &Path, vars: &EfiVars) -> Result<Option<&'static str>, Error> {
-    let Some(entry) = vars.get("LoaderEntryDefault") else {
+pub fn default_slot(esp: &Path, vars: &EfiVars) -> Result<Option<Own>, Error> {
+    let Some(id) = vars.get("LoaderEntryDefault") else {
         return Ok(None);
     };
-    let (entry, slot) = match entry.as_str() {
-        ENTRY_PREVIOUS_A => (ENTRY_PREVIOUS_A, SLOT_A),
-        ENTRY_PREVIOUS_B => (ENTRY_PREVIOUS_B, SLOT_B),
-        _ => return Ok(None),
+    let Some((own, slot)) = Own::from_id(&id).and_then(|o| o.slot().map(|s| (o, s))) else {
+        return Ok(None);
     };
     slot_ok(esp, slot).map_err(|why| {
         Error::Invalid(format!(
-            "LoaderEntryDefault boots `{entry}`, the kernel this machine falls back to, but {why}: an update now would have no kernel known to boot to fall back on, so it does not start and nothing was changed; run `sudo simurvan doctor`"
+            "LoaderEntryDefault boots `{own}` ({id}), the kernel this machine falls back to, but {why}: an update now would have no kernel known to boot to fall back on, so it does not start and nothing was changed; run `sudo simurvan doctor`"
         ))
     })?;
-    Ok(Some(entry))
+    Ok(Some(own))
 }
 
 /// The EFI partition as the system sees it.
@@ -2412,8 +2862,8 @@ pub fn state<E: Exec>(m: &Machine<E>) -> State {
 /// the top of the ESP or more than one microcode image.
 pub fn current_files(c: &Config) -> Result<KernelFiles, Error> {
     let e = c
-        .entry(ENTRY_CURRENT)
-        .ok_or_else(|| Error::Invalid(format!("{CONFIG} has no `{ENTRY_CURRENT}` entry")))?;
+        .entry(Own::Current)
+        .ok_or_else(|| Error::Invalid(format!("{CONFIG} has no `{}` entry", Own::Current)))?;
     let top = |f: &str| {
         if f.contains('/') {
             Err(Error::Invalid(format!(
@@ -2428,12 +2878,13 @@ pub fn current_files(c: &Config) -> Result<KernelFiles, Error> {
         [u, i] => (top(i)?, Some(top(u)?)),
         _ => {
             return Err(Error::Invalid(format!(
-                "{CONFIG}: `{ENTRY_CURRENT}` needs an initramfs and at most one microcode image"
+                "{CONFIG}: `{}` needs an initramfs and at most one microcode image",
+                Own::Current
             )));
         }
     };
     let fallback = c
-        .entry(ENTRY_FALLBACK)
+        .entry(Own::Fallback)
         .and_then(|f| f.modules.last().cloned());
     Ok(KernelFiles {
         kernel: top(&e.kernel)?,
@@ -2465,26 +2916,31 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     let cfg = read_config(m)?;
     let files = current_files(&cfg)?;
     let vars = EfiVars::of(m);
-    let entry = if let Some(entry) = default_slot(&esp, &vars)? {
+    let own = if let Some(own) = default_slot(&esp, &vars)? {
         esp_check(m, ARM_HEADROOM)?;
-        entry
+        own
     } else {
-        let (slot, entry) = slot_to_fill(&esp, &vars);
+        let (slot, own) = slot_to_fill(&esp, &vars);
         let need = slot_need(&esp, slot, &esp, &files)?;
         esp_check(m, need + ARM_HEADROOM)?;
         fill_slot(&esp, slot, &esp, &files)?;
         slot_ok(&esp, slot).map_err(Error::Invalid)?;
-        entry
+        own
     };
-    if cfg.entry(entry).is_none() {
-        return Err(Error::Invalid(format!("{CONFIG} has no `{entry}` entry")));
+    if cfg.entry(own).is_none() {
+        return Err(Error::Invalid(format!("{CONFIG} has no `{own}` entry")));
     }
+    // The identifier of the config as it is: no config is written in
+    // another layout while this marker is there ([`write_config`]).
+    let entry = cfg.id(own);
     // The marker goes first: once the default names the slot, any later
     // step can fail, and [`disarm`] (the update's answer to a failed arm)
     // only finds the default to take back through this marker. A marker
     // whose slot never became the default is harmless: disarm sees the
     // same kernel in the slot and clears the default (audit SYS-07).
-    crate::write_atomic(&esp.join(ARMED), format!("{entry}\n").as_bytes())?;
+    // The marker names the slot as every Simurvan reads it (flat): a
+    // recovery after a rollback to one from before ADR 0178 still finds it.
+    crate::write_atomic(&esp.join(ARMED), format!("{}\n", own.flat()).as_bytes())?;
     vars.set(&m.exec, "LoaderEntryDefault", entry)?;
     // A trial still pending from an earlier update is for the kernel this
     // update is about to replace: booting it as a one-shot while pacman
@@ -2528,11 +2984,11 @@ pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 }
 
 /// The slot entry that boots `slot`.
-fn slot_entry(slot: &str) -> &'static str {
+fn slot_entry(slot: &str) -> Own {
     if slot == SLOT_A {
-        ENTRY_PREVIOUS_A
+        Own::PreviousA
     } else {
-        ENTRY_PREVIOUS_B
+        Own::PreviousB
     }
 }
 
@@ -2567,7 +3023,7 @@ fn slots_follow_the_current_kernel<E: Exec>(m: &Machine<E>) -> Result<(), Error>
         write_known_good(m, first)?;
         crate::write_atomic(
             &esp.join(KNOWN_GOOD_PENDING),
-            format!("{}\n", slot_entry(first)).as_bytes(),
+            format!("{}\n", slot_entry(first).flat()).as_bytes(),
         )?;
     }
     fill_slot(&esp, last, &esp, &files)?;
@@ -2589,19 +3045,17 @@ pub fn is_armed<E: Exec>(m: &Machine<E>) -> bool {
     m.path(ESP).join(ARMED).exists()
 }
 
-fn slot_of(entry: &str) -> Option<&'static str> {
-    match entry {
-        ENTRY_PREVIOUS_A => Some(SLOT_A),
-        ENTRY_PREVIOUS_B => Some(SLOT_B),
-        _ => None,
-    }
+/// The slot an entry's identifier boots, in either [`Layout`]: markers
+/// written before the config changed layout name it the old way.
+fn slot_of(id: &str) -> Option<&'static str> {
+    Own::from_id(id).and_then(Own::slot)
 }
 
 /// After an update, verified or undone. If the kernel the machine will boot
 /// is the one in the armed slot (nothing changed, or the undo put it back),
 /// the default goes back to the current entry. If it is a new kernel, its
 /// first boot is a trial (ADR 0021 decision 6): the slot stays the default,
-/// `LoaderEntryOneShot` names [`ENTRY_TRIAL`] for one boot, and
+/// `LoaderEntryOneShot` names [`Own::Trial`] for one boot, and
 /// [`boot_check`] confirms it once it has booted.
 ///
 /// # Errors
@@ -2654,8 +3108,8 @@ pub fn disarm<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     if changed {
         // The marker stays when this fails: the next update's disarm, or
         // the recovery at boot, tries again (audit SYS-13).
-        ensure_trial_entry(m)?;
-        vars.set(&m.exec, "LoaderEntryOneShot", ENTRY_TRIAL)?;
+        let trial_id = ensure_trial_entry(m)?;
+        vars.set(&m.exec, "LoaderEntryOneShot", trial_id)?;
         // The boot that armed the trial is not the trial: a recovery that
         // re-arms one early in a boot must not see that same boot judged
         // as the trial that failed (see [`boot_check`]).
@@ -2806,7 +3260,7 @@ fn judge_trial<E: Exec>(
     }
     let vars = EfiVars::of(m);
     let booted = vars.get("LoaderEntrySelected").unwrap_or_default();
-    if booted == ENTRY_TRIAL {
+    if Own::from_id(&booted) == Some(Own::Trial) {
         let (problems, not_the_kernel): (Vec<_>, Vec<_>) = new_problems()
             .into_iter()
             .partition(crate::update::blames_the_kernel);
@@ -2818,7 +3272,8 @@ fn judge_trial<E: Exec>(
             // On record like a trial that did not boot, so doctor shows it
             // and the next update does not try this kernel again.
             let why = format!(
-                "booted {ENTRY_TRIAL}, but it {UNHEALTHY}: {}",
+                "booted {booted} ({}), but it {UNHEALTHY}: {}",
+                Own::Trial,
                 problems.join("; ")
             );
             record_failed_trial(m, &esp, &why)?;
@@ -2890,7 +3345,7 @@ fn judge_trial<E: Exec>(
             record_failed_trial(
                 m,
                 &esp,
-                &format!("booted {booted} instead of {ENTRY_TRIAL}"),
+                &format!("booted {booted} instead of {}", Own::Trial),
             )?;
             std::fs::remove_file(&trial).map_err(io_err(&trial))?;
             crate::boot::sync_dir(&esp.join("simurvan"))?;
@@ -2917,7 +3372,7 @@ fn judge_trial<E: Exec>(
     }
 }
 
-/// Set [`ENTRY_TRIAL`] as the one-shot again after a boot that did not
+/// Set [`Own::Trial`] as the one-shot again after a boot that did not
 /// offer it. When that fails, the trial marker says so first
 /// ([`ONESHOT_LOST`]): the next boot then has the trial in its menu but
 /// not as the entry to start, and must not be read as a trial that failed.
@@ -2928,8 +3383,8 @@ fn rearm_trial<E: Exec>(m: &Machine<E>, trial: &Path, marked: bool) -> Result<()
     // A menu without the trial entry would ignore the one-shot again
     // (audit SYS-13). When it cannot be put back, the trial keeps waiting
     // and the caller says why; the one-shot was not lost, so no marker.
-    ensure_trial_entry(m)?;
-    if let Err(e) = EfiVars::of(m).set(&m.exec, "LoaderEntryOneShot", ENTRY_TRIAL) {
+    let trial_id = ensure_trial_entry(m)?;
+    if let Err(e) = EfiVars::of(m).set(&m.exec, "LoaderEntryOneShot", trial_id) {
         if !marked {
             crate::write_atomic(trial, format!("{text}{ONESHOT_LOST}\n").as_bytes())?;
             crate::boot::sync_dir(&esp.join("simurvan"))?;
@@ -2948,7 +3403,7 @@ fn rearm_trial<E: Exec>(m: &Machine<E>, trial: &Path, marked: bool) -> Result<()
     Ok(())
 }
 
-/// What this boot's menu offered of [`ENTRY_TRIAL`], as far as the Boot
+/// What this boot's menu offered of [`Own::Trial`], as far as the Boot
 /// Loader Interface proves it ([`trial_on_offer`]). Only
 /// [`Offer::Offered`] lets a boot that started another entry count as a
 /// failed trial; every other answer is no verdict (ADR 0059 decisions 8
@@ -2956,9 +3411,9 @@ fn rearm_trial<E: Exec>(m: &Machine<E>, trial: &Path, marked: bool) -> Result<()
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Offer {
     /// Limine started this boot, and the entries it published for its menu
-    /// (`LoaderEntries`) have [`ENTRY_TRIAL`].
+    /// (`LoaderEntries`) have [`Own::Trial`].
     Offered,
-    /// Limine started this boot from a menu without [`ENTRY_TRIAL`].
+    /// Limine started this boot from a menu without [`Own::Trial`].
     /// [`CONFIG`] always has it while a trial waits, so this was the
     /// removable path's [`KNOWN_GOOD_CONFIG`]: the firmware lost or ignored
     /// Simurvan's boot entry.
@@ -2997,11 +3452,11 @@ impl Offer {
     }
 }
 
-/// Whether the menu of this boot offered [`ENTRY_TRIAL`]. Only Limine's
+/// Whether the menu of this boot offered [`Own::Trial`]. Only Limine's
 /// own list is evidence: the entries it published for this boot in
 /// `LoaderEntries` (volatile, written on every UEFI boot before the
 /// one-shot is read: Limine 12.11.1 menu.c:1932-1934, bli.c:235;
-/// [`ENTRY_TRIAL`] is fourth in [`CONFIG`], well inside the list's 2048
+/// [`Own::Trial`] is fourth in [`CONFIG`], well inside the list's 2048
 /// characters). Without `LoaderInfo` naming Limine, or without the list,
 /// nothing proves the trial was offered.
 ///
@@ -3013,7 +3468,9 @@ pub fn trial_on_offer<E: Exec>(m: &Machine<E>) -> Result<Offer, Error> {
     match running_loader(m) {
         Loader::Limine(v) => Ok(match EfiVars::of(m).get_list("LoaderEntries")? {
             None => Offer::NoEntryList(v),
-            Some(offered) if offered.iter().any(|e| e == ENTRY_TRIAL) => Offer::Offered,
+            Some(offered) if offered.iter().any(|e| Own::from_id(e) == Some(Own::Trial)) => {
+                Offer::Offered
+            }
             Some(_) => Offer::KnownGoodOnly,
         }),
         Loader::Other(info) => Ok(Offer::OtherLoader(info)),
@@ -3079,15 +3536,18 @@ pub fn place_known_good<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
 fn write_known_good<E: Exec>(m: &Machine<E>, slot: &str) -> Result<(), Error> {
     refuse_enrolled_hash(m)?;
     let esp = m.path(ESP);
-    let entry = slot_entry(slot);
+    let own = slot_entry(slot);
     slot_ok(&esp, slot).map_err(Error::Invalid)?;
     let e = read_config(m)?
-        .entry(entry)
+        .entry(own)
         .cloned()
-        .ok_or_else(|| Error::Invalid(format!("{CONFIG} has no `{entry}` entry")))?;
+        .ok_or_else(|| Error::Invalid(format!("{CONFIG} has no `{own}` entry")))?;
+    // One entry, booted without a menu: flat, as before ADR 0178, so a
+    // boot through it names the slot as every Simurvan reads it.
     let config = Config {
         timeout: 0,
         look: false,
+        layout: Layout::Flat,
         entries: vec![e],
         chains: Vec::new(),
         admin: Admin::default(),
@@ -3303,7 +3763,7 @@ pub fn entry_files(esp: &Path) -> Vec<(String, String)> {
         .flat_map(|e| {
             std::iter::once(&e.kernel)
                 .chain(&e.modules)
-                .map(|f| (e.title.clone(), f.clone()))
+                .map(|f| (c.title_of(e.own).to_owned(), f.clone()))
         })
         .collect()
 }
@@ -3316,6 +3776,14 @@ mod tests {
     )]
     use super::*;
     use crate::fake::Script;
+
+    // The identifiers the boot variables carry for Simurvan's entries in
+    // the menu every config is written in here (ADR 0178).
+    const ENTRY_CURRENT: &str = Own::Current.menu_id();
+    const ENTRY_PREVIOUS_A: &str = Own::PreviousA.menu_id();
+    const ENTRY_PREVIOUS_B: &str = Own::PreviousB.menu_id();
+    const ENTRY_TRIAL: &str = Own::Trial.menu_id();
+    const ENTRY_FALLBACK: &str = Own::Fallback.menu_id();
 
     fn files() -> KernelFiles {
         KernelFiles::arch_linux(Some("intel-ucode.img"))
@@ -3463,9 +3931,9 @@ mod tests {
     fn standard_config_renders_and_reads_back() {
         let c = standard(&files(), "root=UUID=x rw rootflags=subvol=@ quiet");
         assert_eq!(c.entries.len(), 5);
-        assert_eq!(c.entries[3].title, ENTRY_TRIAL);
+        assert_eq!(c.entries[3].own, Own::Trial);
         assert!(c.entries[3].cmdline.ends_with(TRIAL_ARGS));
-        assert_eq!(c.entries[0].title, ENTRY_CURRENT);
+        assert_eq!(c.entries[0].own, Own::Current);
         assert_eq!(c.entries[1].kernel, "simurvan/slot-a/vmlinuz-linux");
         assert_eq!(
             c.entries[1].modules,
@@ -3480,7 +3948,7 @@ mod tests {
         );
         let text = c.render();
         assert!(
-            text.contains("\n/simurvan\n    comment: Simurvan\n    protocol: linux\n    path: boot():/vmlinuz-linux\n")
+            text.contains("\n/Simurvan\n    protocol: linux\n    path: boot():/vmlinuz-linux\n")
         );
         assert!(!text.contains("default_entry"));
         assert_eq!(Config::parse(&text).ok(), Some(c));
@@ -3488,7 +3956,7 @@ mod tests {
 
     fn boot_manager() -> Chain {
         Chain {
-            title: "microsoft".into(),
+            title: MICROSOFT_TITLE.into(),
             path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi"
                 .into(),
             comment: "Microsoft Boot Manager".into(),
@@ -3509,9 +3977,9 @@ mod tests {
         assert!(text.contains("wallpaper: boot():/limine/simurvan.png\n"));
         // Other systems close Simurvan's block (ADR 0131: the admin's own
         // entries come after its end mark).
-        assert!(text.ends_with(
-            "\n/microsoft\n    comment: Microsoft Boot Manager\n    protocol: efi\n    path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\n\n# simurvan:end\n"
-        ));
+        assert!(text.ends_with(&format!(
+            "\n/{MICROSOFT_TITLE}\n    comment: Microsoft Boot Manager\n    protocol: efi\n    path: guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi\n\n# simurvan:end\n"
+        )));
         // Global options come before the first entry.
         let first_entry = text.find("\n/").unwrap_or(0);
         assert!(text.find("terse: yes").is_some_and(|i| i < first_entry));
@@ -3749,11 +4217,7 @@ mod tests {
             "{unread:?}"
         );
         let titles: Vec<&str> = found.iter().map(|c| c.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            ["microsoft", "other-otheros", "other-thirdos"],
-            "{found:?}"
-        );
+        assert_eq!(titles, [MICROSOFT_TITLE, "Otheros", "Thirdos"], "{found:?}");
         assert_eq!(
             found[0].path,
             "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/Microsoft/Boot/bootmgfw.efi"
@@ -3883,16 +4347,22 @@ mod tests {
         assert!(c.problems(&esp).iter().any(|x| x.contains("empty")));
         c.entries.push(c.entries[0].clone());
         assert!(c.problems(&esp).iter().any(|x| x.contains("twice")));
-        c.entries[1].title = "has space".into();
+        c.chains.push(Chain {
+            title: "/nested".into(),
+            path: "guid(01234567-89ab-cdef-0123-456789abcdef):/EFI/x/x.efi".into(),
+            comment: "x".into(),
+            extra: Vec::new(),
+        });
         assert!(
             c.problems(&esp)
                 .iter()
-                .any(|x| x.contains("not a plain identifier"))
+                .any(|x| x.contains("not one line of plain text"))
         );
         assert!(
             Config {
                 timeout: 0,
                 look: false,
+                layout: Layout::Menu,
                 entries: vec![],
                 chains: vec![],
                 admin: Admin::default(),
@@ -3984,7 +4454,7 @@ mod tests {
         );
         let raw = std::fs::read(&f).unwrap_or_default();
         assert_eq!(&raw[..4], &[7, 0, 0, 0]);
-        assert_eq!(&raw[4..8], &[b's', 0, b'i', 0]);
+        assert_eq!(&raw[4..8], &[b'A', 0, b'd', 0]);
         assert_eq!(&raw[raw.len() - 2..], &[0, 0]);
         assert_eq!(
             v.get("LoaderEntryDefault").as_deref(),
@@ -3995,7 +4465,7 @@ mod tests {
             v.set(&mm.exec, "LoaderEntryDefault", ENTRY_PREVIOUS_B)
                 .is_ok()
         );
-        assert_eq!(spare_slot(&v), (SLOT_A, ENTRY_PREVIOUS_A));
+        assert_eq!(spare_slot(&v), (SLOT_A, Own::PreviousA));
         assert!(mm.exec.done());
     }
 
@@ -4014,7 +4484,7 @@ mod tests {
         crate::failpoint::disarm_all();
         assert_eq!(v.get("LoaderEntryOneShot"), None);
         assert!(v.remove(&mm.exec, "LoaderEntryOneShot").is_ok());
-        assert_eq!(spare_slot(&v), (SLOT_A, ENTRY_PREVIOUS_A));
+        assert_eq!(spare_slot(&v), (SLOT_A, Own::PreviousA));
     }
 
     #[test]
@@ -4311,7 +4781,7 @@ mod tests {
     fn limine_machine_with_others(t: &Path, s: Script) -> Machine<Script> {
         let mm = limine_machine(t, s);
         let thirdos = Chain {
-            title: "other-thirdos".into(),
+            title: "Thirdos".into(),
             path: "guid(33333333-2222-3333-4444-555555555555):/EFI/thirdos/shimx64.efi".into(),
             comment: "thirdos".into(),
             extra: Vec::new(),
@@ -4479,7 +4949,7 @@ mod tests {
         assert!(
             after.as_ref().is_ok_and(|c| c.chains
                 == vec![Chain {
-                    title: "other-otheros".into(),
+                    title: "Otheros".into(),
                     path: "guid(0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f):/EFI/otheros/shimx64.efi"
                         .into(),
                     comment: "otheros".into(),
@@ -4636,7 +5106,7 @@ mod tests {
         let kg = known_good(t.path()).expect("a known-good config that parses");
         assert_eq!(kg.entries.len(), 1, "{kg:?}");
         let e = &kg.entries[0];
-        assert_eq!(e.title, ENTRY_PREVIOUS_A);
+        assert_eq!(e.own, Own::PreviousA);
         assert!(e.kernel.starts_with(SLOT_A), "{e:?}");
         for f in std::iter::once(&e.kernel).chain(&e.modules) {
             assert!(esp.join(f).is_file(), "{f}");
@@ -4658,11 +5128,12 @@ mod tests {
         // The known-good config names slot A (K1); the running kernel is K2.
         let a = read_config(&mm)
             .ok()
-            .and_then(|c| c.entry(ENTRY_PREVIOUS_A).cloned())
+            .and_then(|c| c.entry(Own::PreviousA).cloned())
             .expect("slot A entry");
         let kg = Config {
             timeout: 0,
             look: false,
+            layout: Layout::Flat,
             entries: vec![a],
             chains: Vec::new(),
             admin: Admin::default(),
@@ -4696,13 +5167,13 @@ mod tests {
         let s = update_calls(s, 0);
         let s = update_calls(s, 2);
         let mm = limine_machine(t.path(), s);
-        let title = |t: &Path| known_good(t).map(|c| c.entries[0].title.clone());
+        let title = |t: &Path| known_good(t).map(|c| c.entries[0].own.flat().to_owned());
         // 1: K2 is blessed; the kernel from before it (slot A) is known good.
         assert_eq!(
             update_with_trial(&mm, t.path(), "K2", ENTRY_TRIAL),
             Check::Blessed
         );
-        assert_eq!(title(t.path()).as_deref(), Some(ENTRY_PREVIOUS_A));
+        assert_eq!(title(t.path()).as_deref(), Some(Own::PreviousA.flat()));
         let kg = std::fs::read(t.path().join("boot/EFI/BOOT/limine.conf")).ok();
         // 2: K3's trial fails; nothing is blessed, nothing moves.
         assert!(matches!(
@@ -4718,7 +5189,7 @@ mod tests {
             update_with_trial(&mm, t.path(), "K4", ENTRY_TRIAL),
             Check::Blessed
         );
-        assert_eq!(title(t.path()).as_deref(), Some(ENTRY_PREVIOUS_B));
+        assert_eq!(title(t.path()).as_deref(), Some(Own::PreviousB.flat()));
         assert_eq!(
             std::fs::read_to_string(t.path().join("boot").join(SLOT_B).join("vmlinuz-linux")).ok(),
             Some("K2".into())
@@ -5106,7 +5577,7 @@ mod tests {
             })
         );
         assert!(!marker().lines().any(|l| l == ONESHOT_LOST), "{}", marker());
-        assert!(marker().starts_with(ENTRY_PREVIOUS_A), "{}", marker());
+        assert!(marker().starts_with(Own::PreviousA.flat()), "{}", marker());
         assert_eq!(
             EfiVars::of(&mm).get("LoaderEntryOneShot").as_deref(),
             Some(ENTRY_TRIAL)
@@ -5136,10 +5607,8 @@ mod tests {
         // The boot check's own step, on a later boot.
         assert_eq!(place_known_good(&mm).ok(), Some(true));
         assert_eq!(
-            known_good(t.path())
-                .map(|c| c.entries[0].title.clone())
-                .as_deref(),
-            Some(ENTRY_PREVIOUS_A)
+            known_good(t.path()).map(|c| c.entries[0].own),
+            Some(Own::PreviousA)
         );
         assert!(!esp.join(KNOWN_GOOD_PENDING).exists());
         assert_eq!(place_known_good(&mm).ok(), Some(false));
@@ -5535,7 +6004,13 @@ mod tests {
         limine_booted(t.path());
         assert!(matches!(boot_check(&mm), Ok(Check::Failed { .. })));
         let record = std::fs::read_to_string(esp.join(TRIAL_FAILED)).unwrap_or_default();
-        assert!(record.starts_with("booted simurvan-previous-a instead of simurvan-trial\n"));
+        assert!(
+            record.starts_with(&format!(
+                "booted {ENTRY_PREVIOUS_A} instead of {}\n",
+                Own::Trial
+            )),
+            "{record}"
+        );
         assert!(record.contains("\nfile vmlinuz-linux 8 "), "{record}");
         // An update with nothing new (or a state-only run): K2 is still the
         // current entry's kernel. No trial, no one-shot; slot A stays the
@@ -5677,7 +6152,7 @@ mod tests {
         assert_eq!(v.get("LoaderEntryOneShot"), None);
         assert!(!t.path().join("boot").join(TRIAL).exists());
         // Next update uses the other slot? No: the default is unset, so slot A again.
-        assert_eq!(spare_slot(&v), (SLOT_A, ENTRY_PREVIOUS_A));
+        assert_eq!(spare_slot(&v), (SLOT_A, Own::PreviousA));
     }
 
     #[test]
@@ -5707,10 +6182,10 @@ mod tests {
         let _mm = limine_machine(t.path(), Script::default());
         let f = entry_files(&t.path().join("boot"));
         assert!(f.contains(&(
-            ENTRY_PREVIOUS_B.to_owned(),
+            Own::PreviousB.title().to_owned(),
             "simurvan/slot-b/initramfs-linux.img".to_owned()
         )));
-        assert!(f.contains(&(ENTRY_TRIAL.to_owned(), "vmlinuz-linux".to_owned())));
+        assert!(f.contains(&(Own::Trial.title().to_owned(), "vmlinuz-linux".to_owned())));
         assert_eq!(current_files(&standard(&files(), "q")).ok(), Some(files()));
     }
 
@@ -5925,7 +6400,7 @@ mod tests {
         set(ENTRY_CURRENT);
         assert_eq!(default_slot(&esp, &v).ok(), Some(None));
         set(ENTRY_PREVIOUS_B);
-        assert_eq!(default_slot(&esp, &v).ok(), Some(Some(ENTRY_PREVIOUS_B)));
+        assert_eq!(default_slot(&esp, &v).ok(), Some(Some(Own::PreviousB)));
         assert!(std::fs::remove_file(esp.join(SLOT_B).join(MANIFEST)).is_ok());
         assert!(
             matches!(default_slot(&esp, &v), Err(Error::Invalid(e)) if e.contains("no manifest"))
@@ -5937,9 +6412,9 @@ mod tests {
     fn limine_machine_without_trial(t: &Path, s: Script) -> Machine<Script> {
         let mm = limine_machine(t, s);
         let mut c = standard(&files(), "root=UUID=x rw quiet");
-        c.entries.retain(|e| e.title != ENTRY_TRIAL);
+        c.entries.retain(|e| e.own != Own::Trial);
         assert!(write_config(&mm, &c).is_ok());
-        assert!(read_config(&mm).is_ok_and(|c| c.entry(ENTRY_TRIAL).is_none()));
+        assert!(read_config(&mm).is_ok_and(|c| c.entry(Own::Trial).is_none()));
         mm
     }
 
@@ -5983,7 +6458,7 @@ mod tests {
         crate::failpoint::disarm_all();
         assert!(
             matches!(&r, Err(Error::Invalid(e))
-                if e.contains(&format!("no `{ENTRY_TRIAL}` entry"))
+                if e.contains(&format!("no `{}` entry", Own::Trial))
                     && e.contains("the kernel from before the update stays the default")),
             "{r:?}"
         );
@@ -5995,11 +6470,11 @@ mod tests {
         );
         assert!(is_armed(&mm), "the marker stays for the next try");
         assert!(!t.path().join("boot").join(TRIAL).exists());
-        assert!(read_config(&mm).is_ok_and(|c| c.entry(ENTRY_TRIAL).is_none()));
+        assert!(read_config(&mm).is_ok_and(|c| c.entry(Own::Trial).is_none()));
         // The next try puts it back and arms the trial.
         assert!(disarm(&mm).is_ok(), "{:?}", mm.exec.seen());
         assert_eq!(v.get("LoaderEntryOneShot").as_deref(), Some(ENTRY_TRIAL));
-        assert!(read_config(&mm).is_ok_and(|c| c.entry(ENTRY_TRIAL).is_some()));
+        assert!(read_config(&mm).is_ok_and(|c| c.entry(Own::Trial).is_some()));
     }
 
     /// A trial that waits on a config which lost its trial entry (a
@@ -6016,7 +6491,7 @@ mod tests {
             ENTRY_PREVIOUS_A,
         );
         let mut c = read_config(&mm).expect("config");
-        c.entries.retain(|e| e.title != ENTRY_TRIAL);
+        c.entries.retain(|e| e.own != Own::Trial);
         assert!(write_config(&mm, &c).is_ok());
         // The menu of this boot had no trial: no verdict.
         assert!(
@@ -6036,12 +6511,12 @@ mod tests {
             Some(ENTRY_TRIAL)
         );
         let back = read_config(&mm).expect("config");
-        let trial = back.entry(ENTRY_TRIAL).expect("the trial entry is back");
-        let current = back.entry(ENTRY_CURRENT).expect("current entry");
+        let trial = back.entry(Own::Trial).expect("the trial entry is back");
+        let current = back.entry(Own::Current).expect("current entry");
         assert_eq!(trial.kernel, current.kernel);
         assert_eq!(trial.modules, current.modules);
         assert_eq!(trial.cmdline, format!("{} {TRIAL_ARGS}", current.cmdline));
-        assert_eq!(back.entries[3].title, ENTRY_TRIAL);
+        assert_eq!(back.entries[3].own, Own::Trial);
         assert!(!t.path().join("boot").join(TRIAL_FAILED).exists());
     }
 
@@ -6081,6 +6556,331 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(esp.join(limine_removable(Arch::X86_64))).unwrap_or_default(),
             "new"
+        );
+    }
+
+    /// ADR 0178: the menu shows Simurvan, the collapsed `Advanced options`
+    /// and Microsoft's system, each by a name people read; the rest is
+    /// inside the directory. Written against what main also has
+    /// (`standard`, `render`, `loaders_on`), so it ran there first and
+    /// failed.
+    #[test]
+    fn the_menu_is_simurvan_advanced_options_and_the_other_systems() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let boot = t.path().join("EFI/Microsoft/Boot");
+        assert!(std::fs::create_dir_all(&boot).is_ok());
+        assert!(std::fs::write(boot.join("bootmgfw.efi"), "MZ").is_ok());
+        let found = loaders_on(
+            Arch::X86_64,
+            t.path(),
+            "0f6a1d7c-2b3e-4c5d-8e9f-0a1b2c3d4e5f",
+        );
+        let text = standard(&files(), "root=UUID=x rw")
+            .with_chains(found)
+            .render();
+        let titles: Vec<&str> = text.lines().filter(|l| l.starts_with('/')).collect();
+        let microsoft = format!("/{MICROSOFT_TITLE}");
+        assert_eq!(
+            titles,
+            [
+                "/Simurvan",
+                "/Advanced options",
+                "//Previous kernel (A)",
+                "//Previous kernel (B)",
+                "//New kernel (trial)",
+                "//All drivers (fallback)",
+                microsoft.as_str(),
+            ],
+            "{text}"
+        );
+        // Collapsed (no `+`), with no arrow of its own: Limine draws `[+]`.
+        assert!(!text.contains("/+"), "{text}");
+        assert!(!text.contains('▸'), "{text}");
+    }
+
+    /// Each identifier Simurvan writes to a boot variable is the one Limine
+    /// 12.11.1 derives for the entry (common/menu.c, `bli_entry_base_id`),
+    /// and the probe on OVMF uses the same titles and identifiers.
+    #[test]
+    fn the_menus_identifiers_are_limines() {
+        for o in Own::ALL {
+            let path = if o.advanced() {
+                format!("{ADVANCED}/{}", o.title())
+            } else {
+                o.title().to_owned()
+            };
+            assert_eq!(bli_id(&path), o.menu_id(), "{o:?}");
+            assert_eq!(bli_id(o.flat()), o.flat(), "{o:?}");
+            assert_eq!(Own::from_id(o.menu_id()), Some(o));
+            assert_eq!(Own::from_id(o.flat()), Some(o));
+            assert!(menu_title_ok(o.title()), "{o:?}");
+        }
+        assert_eq!(bli_id("OSes/Arch Linux"), "OSes.Arch-Linux");
+        assert_eq!(bli_id("a#b"), "a--b", "`#` is escaped, then mapped");
+        assert_eq!(bli_id(".."), "..-");
+        assert_eq!(bli_id(&"x".repeat(300)).len(), 232);
+        assert_eq!(Own::from_id(MICROSOFT_TITLE), None);
+        let probe = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/limine/probe.sh"),
+        )
+        .expect("tests/limine/probe.sh");
+        for needle in [
+            format!("\n/{}\n", Own::Current.title()),
+            format!("\n/{ADVANCED}\n"),
+            format!("\n//{}\n", Own::PreviousA.title()),
+            format!("\n//{}\n", Own::Trial.title()),
+            Own::PreviousA.menu_id().to_owned(),
+            Own::Trial.menu_id().to_owned(),
+            Own::PreviousA.flat().to_owned(),
+        ] {
+            assert!(probe.contains(&needle), "probe.sh lacks {needle:?}");
+        }
+    }
+
+    #[test]
+    fn the_menu_reads_back_and_a_flat_config_stays_flat_when_read() {
+        let menu = standard(&files(), "root=UUID=x rw").with_chains(vec![boot_manager()]);
+        let back = Config::parse(&menu.render()).expect("parses");
+        assert_eq!(back, menu);
+        assert_eq!(back.layout, Layout::Menu);
+        assert_eq!(
+            back.entry_by_id(Own::PreviousA.menu_id()).map(|e| e.own),
+            Some(Own::PreviousA)
+        );
+        assert!(back.entry_by_id(Own::PreviousA.flat()).is_none());
+        let flat = Config {
+            layout: Layout::Flat,
+            ..menu.clone()
+        };
+        let text = flat.render();
+        assert!(text.contains("\n/simurvan-previous-a\n"), "{text}");
+        assert!(!text.contains(ADVANCED), "{text}");
+        let back = Config::parse(&text).expect("parses");
+        assert_eq!(back, flat);
+        assert_eq!(back.id(Own::Trial), "simurvan-trial");
+        // Both at once: the boot variables could name either; refused.
+        let both = format!(
+            "{}\n/simurvan-trial\n    protocol: linux\n    path: boot():/vmlinuz-linux\n    cmdline: q\n",
+            menu.render().replace(&format!("\n{BLOCK_END}"), "")
+        );
+        assert!(Config::parse(&both).is_err_and(|e| e.to_string().contains("both")));
+        // The directory is Simurvan's: an entry of someone else's in it is
+        // refused, never moved out as a child without its parent.
+        let theirs = menu
+            .render()
+            .replace("//All drivers (fallback)", "//My kernel");
+        assert!(
+            Config::parse(&theirs)
+                .is_err_and(|e| e.to_string().contains("inside `Advanced options`"))
+        );
+        // Expanded by hand (`+`) is still Simurvan's directory.
+        let plus = menu
+            .render()
+            .replace("\n/Advanced options\n", "\n/+Advanced options\n");
+        assert_eq!(Config::parse(&plus).ok(), Some(menu));
+    }
+
+    /// The migration E2E (`tests/e2e/migrate-live.sh`) reads Simurvan's
+    /// entry from the config the installer wrote with a line of awk. Run
+    /// that very line on the config `standard` renders, in the menu
+    /// (ADR 0178) and in the flat form before it: it finds the current
+    /// kernel's entry, its command line and its modules, in both.
+    #[test]
+    fn the_migration_e2e_reads_simurvans_entry_in_either_layout() {
+        let script = include_str!("../../../tests/e2e/migrate-live.sh");
+        let line = script
+            .lines()
+            .find(|l| l.starts_with("entry=$(awk "))
+            .expect("migrate-live.sh reads the entry with awk");
+        let menu = standard(&files(), "root=UUID=x rw").with_chains(vec![boot_manager()]);
+        let flat = Config {
+            layout: Layout::Flat,
+            ..menu.clone()
+        };
+        let current = menu
+            .entries
+            .iter()
+            .find(|e| e.own == Own::Current)
+            .expect("the current entry");
+        for config in [&menu, &flat] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let conf = t.path().join("limine.conf");
+            let text = config.render();
+            assert!(std::fs::write(&conf, &text).is_ok());
+            let out = std::process::Command::new("bash")
+                .arg("-c")
+                .arg(format!("{line}\nprintf '%s' \"$entry\""))
+                .env("conf", &conf)
+                .output()
+                .expect("bash runs");
+            let entry = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                entry
+                    .lines()
+                    .any(|l| l == format!("    cmdline: {}", current.cmdline)),
+                "{:?}: {entry:?}\n{text}",
+                config.layout
+            );
+            assert!(
+                entry.contains("    module_path: boot():/"),
+                "{:?}: {entry:?}\n{text}",
+                config.layout
+            );
+            assert!(
+                !entry.contains(TRIAL_ARGS),
+                "{:?}: {entry:?}",
+                config.layout
+            );
+        }
+    }
+
+    /// ADR 0178's migration on a machine whose config is from before it:
+    /// the flat config and its identifiers stay while an update or a trial
+    /// names an entry, through the blessing; the boot check after it gives
+    /// the menu, and the next update names the menu's identifiers.
+    #[test]
+    fn a_flat_config_gets_the_menu_only_once_nothing_names_an_entry() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n")
+            .any_out("chattr -i", "")
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n");
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        let flat = Config {
+            layout: Layout::Flat,
+            ..read_config(&mm).expect("config")
+        };
+        assert!(std::fs::write(esp.join(CONFIG), flat.render()).is_ok());
+        let layout = || read_config(&mm).map(|c| c.layout).ok();
+        assert_eq!(layout(), Some(Layout::Flat));
+        assert_eq!(arm(&mm).ok(), Some(true));
+        let v = EfiVars::of(&mm);
+        assert_eq!(
+            v.get("LoaderEntryDefault").as_deref(),
+            Some("simurvan-previous-a")
+        );
+        // What the update writes keeps the layout the default names.
+        assert!(write_config(&mm, &read_config(&mm).expect("config")).is_ok());
+        assert_eq!(layout(), Some(Layout::Flat));
+        assert!(std::fs::write(esp.join("vmlinuz-linux"), "K2").is_ok());
+        assert!(disarm(&mm).is_ok());
+        assert_eq!(
+            v.get("LoaderEntryOneShot").as_deref(),
+            Some("simurvan-trial")
+        );
+        assert_eq!(settle_menu(&mm).ok(), Some(false), "a trial waits");
+        assert_eq!(layout(), Some(Layout::Flat));
+        // Limine booted the trial by its flat identifier; it came up.
+        assert!(std::fs::remove_file(var(t.path(), "LoaderEntryOneShot")).is_ok());
+        let selected: Vec<u8> = [6u8, 0, 0, 0]
+            .into_iter()
+            .chain(
+                "simurvan-trial"
+                    .encode_utf16()
+                    .chain([0])
+                    .flat_map(u16::to_le_bytes),
+            )
+            .collect();
+        assert!(std::fs::write(var(t.path(), "LoaderEntrySelected"), selected).is_ok());
+        let judged = judge_trial(&mm, Vec::new);
+        assert!(
+            matches!(judged, Ok(Check::Blessed)),
+            "{judged:?} {:?}",
+            mm.exec.seen()
+        );
+        // The removable path's config stays flat, by design.
+        assert_eq!(known_good(t.path()).map(|c| c.layout), Some(Layout::Flat));
+        assert_eq!(settle_menu(&mm).ok(), Some(true));
+        assert_eq!(layout(), Some(Layout::Menu));
+        assert_eq!(settle_menu(&mm).ok(), Some(false), "once");
+        let text = std::fs::read_to_string(esp.join(CONFIG)).unwrap_or_default();
+        assert!(
+            text.contains("\n/Advanced options\n//Previous kernel (A)\n")
+                || text.contains("\n//Previous kernel (A)\n"),
+            "{text}"
+        );
+        // The next update names the menu's identifier, which the config has.
+        assert_eq!(arm(&mm).ok(), Some(true));
+        let d = v.get("LoaderEntryDefault").unwrap_or_default();
+        assert_eq!(
+            Own::from_id(&d),
+            Some(Own::PreviousB),
+            "slot A is known good"
+        );
+        assert_eq!(d, Own::PreviousB.menu_id());
+        assert!(read_config(&mm).is_ok_and(|c| c.entry_by_id(&d).is_some()));
+    }
+
+    #[test]
+    fn a_config_for_another_root_is_flat_and_a_one_shot_is_not_moved() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = limine_machine(t.path(), Script::default());
+        assert_eq!(read_config(&mm).map(|c| c.layout).ok(), Some(Layout::Menu));
+        // A rollback writes the restored root's: every Simurvan reads it.
+        let restored = t.path().join("restored");
+        assert!(std::fs::create_dir_all(&restored).is_ok());
+        let c = read_config(&mm).expect("config");
+        assert!(write_config_for(&mm, &c, &restored).is_ok());
+        assert_eq!(read_config(&mm).map(|c| c.layout).ok(), Some(Layout::Flat));
+        // A one-shot set for the flat config keeps it flat.
+        let mm = m(t.path(), Script::default().any_out("chattr -i", ""));
+        assert!(
+            EfiVars::of(&mm)
+                .set(&mm.exec, "LoaderEntryOneShot", "simurvan-trial")
+                .is_ok()
+        );
+        assert!(write_config(&mm, &c).is_ok());
+        assert_eq!(read_config(&mm).map(|c| c.layout).ok(), Some(Layout::Flat));
+        // Another loader's value names none of Simurvan's entries.
+        assert!(std::fs::remove_file(var(t.path(), "LoaderEntryOneShot")).is_ok());
+        assert!(
+            EfiVars::of(&mm)
+                .set(&mm.exec, "LoaderEntryDefault", MICROSOFT_TITLE)
+                .is_ok()
+        );
+        assert!(write_config(&mm, &c).is_ok());
+        assert_eq!(read_config(&mm).map(|c| c.layout).ok(), Some(Layout::Menu));
+    }
+
+    #[test]
+    fn a_trial_is_on_offer_by_either_identifier() {
+        for id in [Own::Trial.flat(), Own::Trial.menu_id()] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let mm = limine_machine(t.path(), Script::default());
+            let utf16 = |v: &str, attrs: u8| -> Vec<u8> {
+                [attrs, 0, 0, 0]
+                    .into_iter()
+                    .chain(v.encode_utf16().chain([0]).flat_map(u16::to_le_bytes))
+                    .collect()
+            };
+            assert!(
+                std::fs::write(var(t.path(), "LoaderInfo"), utf16("Limine 12.11.1", 6)).is_ok()
+            );
+            assert!(std::fs::write(var(t.path(), "LoaderEntries"), utf16(id, 6)).is_ok());
+            assert_eq!(trial_on_offer(&mm).ok(), Some(Offer::Offered), "{id}");
+        }
+    }
+
+    #[test]
+    fn other_systems_have_the_names_people_know() {
+        assert_eq!(system_title("thirdos"), "Thirdos");
+        assert_eq!(system_title("GRUB"), "GRUB");
+        assert_eq!(system_title("refind"), "rEFInd");
+        assert_eq!(system_title("my_os"), "My os");
+        assert_eq!(system_title("-x"), "Other system");
+        assert_eq!(system_title("a#b"), "Other system");
+        let mut chains = Vec::new();
+        push_chain(&mut chains, boot_manager());
+        let mut second = boot_manager();
+        second.path = second.path.replace("0f6a", "1f6a");
+        push_chain(&mut chains, second);
+        let titles: Vec<&str> = chains.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [MICROSOFT_TITLE.to_owned(), format!("{MICROSOFT_TITLE} (2)")]
         );
     }
 }

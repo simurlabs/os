@@ -1933,7 +1933,7 @@ fn check_boot<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     if !cfg.names_the_root() {
         return Err(Error::Invalid(format!(
             "the `{}` entry of {} has no root= in its cmdline, so the next boot would not find the system; put it back (sudo simurvan doctor names the entry), then update",
-            crate::limine::ENTRY_CURRENT,
+            crate::limine::Own::Current,
             crate::limine::CONFIG
         )));
     }
@@ -6119,7 +6119,8 @@ mod tests {
         );
         let mut var = vec![7u8, 0, 0, 0];
         var.extend(
-            crate::limine::ENTRY_PREVIOUS_B
+            crate::limine::Own::PreviousB
+                .menu_id()
                 .encode_utf16()
                 .chain([0])
                 .flat_map(u16::to_le_bytes),
@@ -6137,7 +6138,7 @@ mod tests {
         let got = check_boot(&m);
         assert!(
             matches!(&got, Err(Error::Invalid(e))
-                if e.contains("simurvan-previous-b")
+                if e.contains(crate::limine::Own::PreviousB.menu_id())
                     && e.contains("has changed since it was copied")
                     && e.contains("sudo simurvan doctor")),
             "{got:?}"
@@ -6188,7 +6189,7 @@ mod tests {
         write(
             r,
             &format!("boot/{}", crate::limine::TRIAL),
-            &format!("{}\n", crate::limine::ENTRY_PREVIOUS_A),
+            &format!("{}\n", crate::limine::Own::PreviousA.menu_id()),
         );
         journal_at(
             r,
@@ -6197,8 +6198,11 @@ mod tests {
         let vars = r.join("sys/firmware/efi/efivars");
         assert!(std::fs::create_dir_all(&vars).is_ok());
         for (name, value) in [
-            ("LoaderEntrySelected", crate::limine::ENTRY_TRIAL),
-            ("LoaderEntryDefault", crate::limine::ENTRY_PREVIOUS_A),
+            ("LoaderEntrySelected", crate::limine::Own::Trial.menu_id()),
+            (
+                "LoaderEntryDefault",
+                crate::limine::Own::PreviousA.menu_id(),
+            ),
         ] {
             let mut bytes = vec![7u8, 0, 0, 0];
             bytes.extend(value.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
@@ -6303,7 +6307,7 @@ mod tests {
             crate::limine::EfiVars::of(&m)
                 .get("LoaderEntryDefault")
                 .as_deref(),
-            Some(crate::limine::ENTRY_PREVIOUS_A)
+            Some(crate::limine::Own::PreviousA.menu_id())
         );
         assert!(
             r.join(format!("boot/{}", crate::limine::TRIAL_FAILED))
@@ -6422,7 +6426,7 @@ mod tests {
             crate::limine::EfiVars::of(&m)
                 .get("LoaderEntryDefault")
                 .as_deref(),
-            Some(crate::limine::ENTRY_PREVIOUS_A)
+            Some(crate::limine::Own::PreviousA.menu_id())
         );
     }
 
