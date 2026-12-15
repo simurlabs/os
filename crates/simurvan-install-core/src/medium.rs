@@ -32,7 +32,11 @@
 //! `archisosearchuuid`, `archisolabel` or `archisodevice` on the kernel
 //! command line), mounted read-only for the check and unmounted after it;
 //! the root image is checked as the copy in RAM, which is what the live
-//! system and the install read.
+//! system and the install read. An ISO kept as a file on a stick (Ventoy,
+//! every multiboot stick) was a loop device in the initramfs, and
+//! archiso's `umount -d` let that loop go with the medium: the record then
+//! also names the file, which is attached again read-only and proved to
+//! be this boot's ISO before it is read (ADR 0175).
 //!
 //! One file is not on the medium byte for byte as built: xorriso writes
 //! an El Torito boot information table (`-boot-info-table`, bytes 8 to 63)
@@ -100,8 +104,13 @@ pub const RAM_COPY: &str = "/run/archiso/copytoram";
 pub const OWN_MOUNT: &str = "/run/simurvan/medium-mnt";
 /// The medium's device as the initramfs found it (its `simurvan-medium`
 /// hook): Ventoy's mapper and an ISO file's loop device included, which no
-/// kernel parameter can name. Its path, then its `MAJOR:MINOR`.
+/// kernel parameter can name. Its path, then its `MAJOR:MINOR`, then, for
+/// an ISO kept as a file, that file's path under [`HOST_MOUNT`] (ADR 0175;
+/// an empty or missing third line: the medium is a device of its own).
 pub const DEVICE_RECORD: &str = "/run/simurvan/medium-device";
+/// Where the initramfs keeps, read-only for the whole boot, the partition
+/// holding an ISO kept as a file (its `simurvan-medium` hook, step 3).
+pub const HOST_MOUNT: &str = "/run/simurvan/host";
 
 /// Boot images into which xorriso writes an El Torito boot information
 /// table (archiso's `bios.syslinux` boot mode).
@@ -490,22 +499,163 @@ pub fn publish<E: Exec>(m: &Machine<E>, v: &Verdict) -> Result<(), String> {
 /// else from the kernel command line, as archiso's own mount handler finds
 /// it: `archisodevice`, else `archisosearchuuid` (`/dev/disk/by-uuid`), else
 /// `archisolabel` (`/dev/disk/by-label`). The link is resolved, so this is
-/// the block device itself (`/dev/sda`, `/dev/sr0`).
+/// the block device itself (`/dev/sda`, `/dev/sr0`). For an ISO kept as a
+/// file this may attach that file again, read-only ([`locate`]).
 pub fn device<E: Exec>(m: &Machine<E>) -> Option<PathBuf> {
-    if let Ok(found) = std::fs::read_to_string(m.path(DEVICE_RECORD)) {
-        let mut lines = found.lines().map(str::trim);
-        let dev = lines.next().unwrap_or("");
+    locate(m).ok()
+}
+
+/// [`device`], saying why there is none.
+///
+/// # Errors
+///
+/// No medium on the command line, a recorded device that is gone, or an
+/// ISO file that cannot be attached again or is not this boot's ISO.
+pub fn locate<E: Exec>(m: &Machine<E>) -> Result<PathBuf, String> {
+    if let Ok(text) = std::fs::read_to_string(m.path(DEVICE_RECORD)) {
         // The record is the initramfs' word for this boot: a device that
         // is gone is no medium, never a guess from the command line.
-        if dev.starts_with("/dev/") && m.path(dev).exists() {
-            return Some(PathBuf::from(dev));
+        let record = Record::parse(&text)?;
+        if let Some(file) = record.file {
+            return iso_file(m, record.dev, file);
+        }
+        if record.dev.starts_with("/dev/") && m.path(record.dev).exists() {
+            return Ok(PathBuf::from(record.dev));
         }
         // A name the initramfs made that the live system's /dev does not
         // keep (Ventoy's /dev/mapper/ventoy is made by its own dmsetup,
         // not by udev): the same device by its number, which the kernel
         // keeps for the whole boot.
-        return lines.next().and_then(|n| by_number(m, n));
+        return record
+            .number
+            .and_then(|n| by_number(m, n))
+            .ok_or_else(|| format!("the medium the initramfs found, {}, is gone", record.dev));
     }
+    from_cmdline(m)
+        .ok_or_else(|| "the kernel command line names no install medium that is present".into())
+}
+
+/// [`DEVICE_RECORD`], read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Record<'a> {
+    dev: &'a str,
+    number: Option<&'a str>,
+    /// The ISO file under [`HOST_MOUNT`], when the medium is one.
+    file: Option<&'a str>,
+}
+
+impl<'a> Record<'a> {
+    /// Two lines, or three (ADR 0175): a record from an older initramfs
+    /// reads as it always did. A file that is not a plain path inside
+    /// [`HOST_MOUNT`] makes the whole record no record.
+    fn parse(text: &'a str) -> Result<Self, String> {
+        let mut lines = text.lines();
+        let mut field = || lines.next().map(str::trim).filter(|l| !l.is_empty());
+        let (dev, number) = (field().unwrap_or(""), field());
+        // The file's name as the stick has it, never trimmed.
+        let file = lines.next().filter(|l| !l.is_empty());
+        if let Some(bad) = file.filter(|f| !path_ok(f)) {
+            return Err(format!(
+                "{DEVICE_RECORD} names no file inside {HOST_MOUNT}: {bad:?}"
+            ));
+        }
+        Ok(Self { dev, number, file })
+    }
+}
+
+/// The ISO kept as the file `file` under [`HOST_MOUNT`], as a read-only
+/// loop device proved to be this boot's ISO (ADR 0175): the loop the
+/// initramfs attached (`recorded`) while it still holds the file, else one
+/// attached since, else the file attached again. archiso lets the medium
+/// go after `copytoram` with `umount -d`, which detaches that loop; its
+/// node stays, empty, or is reused for another file.
+fn iso_file<E: Exec>(m: &Machine<E>, recorded: &str, file: &str) -> Result<PathBuf, String> {
+    let path = format!("{HOST_MOUNT}/{file}");
+    let held = loop_name(recorded)
+        .filter(|n| holds(m, n, &path))
+        .map(str::to_owned)
+        .or_else(|| holding(m, &path));
+    if let Some(name) = held {
+        let dev = format!("/dev/{name}");
+        this_iso(m, &dev)?;
+        return Ok(PathBuf::from(dev));
+    }
+    let out = m
+        .exec
+        .output("losetup", &["-r", "-f", "--show", &path])
+        .map_err(|e| format!("cannot attach the ISO file {path} again: {e}"))?;
+    let dev = out.lines().next().unwrap_or("").trim();
+    let Some(name) = loop_name(dev).filter(|n| holds(m, n, &path)) else {
+        return Err(format!(
+            "losetup attached {path} as {dev:?}, which is not a read-only loop device holding it"
+        ));
+    };
+    let dev = format!("/dev/{name}");
+    if let Err(e) = this_iso(m, &dev) {
+        // Ours, and not the medium: let it go again.
+        let _ = m.exec.output("losetup", &["-d", &dev]);
+        return Err(e);
+    }
+    Ok(PathBuf::from(dev))
+}
+
+/// `loopN` of `/dev/loopN`.
+fn loop_name(dev: &str) -> Option<&str> {
+    let name = dev.strip_prefix("/dev/")?;
+    let n = name.strip_prefix("loop")?;
+    (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then_some(name)
+}
+
+/// Whether loop device `name` is attached read-only to `path`, as the
+/// kernel says (`/sys/block/<name>/loop/backing_file`, `ro`).
+fn holds<E: Exec>(m: &Machine<E>, name: &str, path: &str) -> bool {
+    let read = |f: &str| std::fs::read_to_string(m.path(&format!("/sys/block/{name}/{f}")));
+    read("loop/backing_file").is_ok_and(|b| b.trim_end_matches('\n') == path)
+        && read("ro").is_ok_and(|r| r.trim() == "1")
+}
+
+/// The first loop device, by number, attached read-only to `path`.
+fn holding<E: Exec>(m: &Machine<E>, path: &str) -> Option<String> {
+    let mut loops: Vec<(u32, String)> = std::fs::read_dir(m.path("/sys/block"))
+        .ok()?
+        .filter_map(|e| {
+            let name = e.ok()?.file_name().into_string().ok()?;
+            let n = name.strip_prefix("loop")?.parse().ok()?;
+            Some((n, name))
+        })
+        .collect();
+    loops.sort_unstable();
+    loops
+        .into_iter()
+        .map(|(_, name)| name)
+        .find(|name| holds(m, name, path))
+}
+
+/// That `dev` is this boot's ISO: its ISO 9660 UUID (what blkid reads, as
+/// the initramfs read it on the file) is `archisosearchuuid`.
+fn this_iso<E: Exec>(m: &Machine<E>, dev: &str) -> Result<(), String> {
+    let cmdline = std::fs::read_to_string(m.path("/proc/cmdline")).unwrap_or_default();
+    let want = cmdline
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("archisosearchuuid="))
+        .filter(|u| !u.is_empty())
+        .ok_or("the kernel command line has no archisosearchuuid to prove the ISO file by")?;
+    let got = m
+        .exec
+        .output("blkid", &["-p", "-o", "value", "-s", "UUID", dev])
+        .map_err(|e| format!("cannot read the ISO 9660 UUID of {dev}: {e}"))?;
+    let got = got.trim();
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!(
+            "{dev} holds the ISO with UUID {got:?}, not this boot's {want}"
+        ))
+    }
+}
+
+/// The medium as the kernel command line names it.
+fn from_cmdline<E: Exec>(m: &Machine<E>) -> Option<PathBuf> {
     let cmdline = std::fs::read_to_string(m.path("/proc/cmdline")).ok()?;
     let arg = |k: &str| {
         cmdline
@@ -596,7 +746,7 @@ pub(crate) fn mount<E: Exec>(m: &Machine<E>) -> Result<Mounted<'_, E>, String> {
             own: false,
         });
     }
-    let dev = device(m).ok_or("the kernel command line names no install medium that is present")?;
+    let dev = locate(m)?;
     let dev = dev.to_string_lossy();
     std::fs::create_dir_all(m.path(OWN_MOUNT)).map_err(|e| format!("{OWN_MOUNT}: {e}"))?;
     m.exec
@@ -1335,6 +1485,303 @@ mod tests {
             write(r, &DEVICE_RECORD[1..], bad.as_bytes());
             assert_eq!(device(&m), None, "{bad}");
         }
+    }
+
+    /// The ISO of these tests kept as a file on a Ventoy stick, and its
+    /// UUID: what `archisosearchuuid` names.
+    const ISO_FILE: &str = "/run/simurvan/host/ISO/simurvan-2026.12.15-x86_64.iso";
+    const ISO_UUID: &str = "2026-12-15-10-02-52-00";
+
+    /// Loop device `name` attached (read-only with `ro`) to `file`, as the
+    /// kernel shows it in sysfs; its node in /dev.
+    fn attached(r: &Path, name: &str, file: &str, ro: bool) {
+        write(r, &format!("dev/{name}"), b"");
+        write(
+            r,
+            &format!("sys/block/{name}/loop/backing_file"),
+            format!("{file}\n").as_bytes(),
+        );
+        write(
+            r,
+            &format!("sys/block/{name}/ro"),
+            if ro { b"1\n" } else { b"0\n" },
+        );
+    }
+
+    /// A live system under `r` after archiso's copytoram on a Ventoy stick
+    /// (seen on hardware, release ISO v0.1.0-alpha.1): the initramfs found
+    /// the ISO as a file and recorded loop0, which archiso's `umount -d`
+    /// then let go. loop0's node stays, attached to nothing; loop1 is the
+    /// live root's copy in RAM; the stick stays mounted at [`HOST_MOUNT`].
+    fn after_copytoram(r: &Path, script: Script) -> Machine<Script> {
+        write(r, "dev/loop0", b"");
+        write(r, "sys/block/loop0/ro", b"0\n");
+        attached(r, "loop1", "/run/archiso/copytoram/airootfs.sfs", true);
+        write(r, "run/archiso/copytoram/airootfs.sfs", b"");
+        write(r, &ISO_FILE[1..], b"");
+        write(
+            r,
+            "proc/cmdline",
+            format!("archisobasedir=arch archisosearchuuid={ISO_UUID} quiet splash\n").as_bytes(),
+        );
+        write(
+            r,
+            &DEVICE_RECORD[1..],
+            format!("/dev/loop0\n7:0\n{}\n", &ISO_FILE[HOST_MOUNT.len() + 1..]).as_bytes(),
+        );
+        Machine {
+            root: r.to_path_buf(),
+            exec: script,
+            arch: simurvan_system::Arch::X86_64,
+        }
+    }
+
+    /// `losetup -r -f --show` of the ISO file, the kernel attaching it as
+    /// `name`.
+    fn reattach(script: Script, r: &Path, name: &'static str) -> Script {
+        let r = r.to_path_buf();
+        let call = format!("losetup -r -f --show {ISO_FILE}");
+        script
+            .effect(&call, move || attached(&r, name, ISO_FILE, true))
+            .ok(&call, &format!("/dev/{name}\n"))
+    }
+
+    fn proved(script: Script, dev: &str, uuid: &str) -> Script {
+        script.ok(
+            &format!("blkid -p -o value -s UUID {dev}"),
+            &format!("{uuid}\n"),
+        )
+    }
+
+    /// ADR 0175: the loop device the initramfs recorded was let go by
+    /// archiso's copytoram (`umount -d`). The ISO file is attached again,
+    /// read-only, proved to be this boot's ISO, and mounted: not loop0,
+    /// which no longer holds it ("can't read superblock" on hardware).
+    #[test]
+    fn an_iso_files_loop_let_go_by_copytoram_is_attached_again_and_proved() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let script = proved(
+            reattach(Script::default(), r, "loop2"),
+            "/dev/loop2",
+            ISO_UUID,
+        )
+        .ok("mount -o ro /dev/loop2 /run/simurvan/medium-mnt", "");
+        let m = after_copytoram(r, script);
+        let md = mount(&m);
+        assert!(md.is_ok(), "{:?} {:?}", md.err(), m.exec.seen());
+        drop(md);
+        assert_eq!(
+            m.exec.seen(),
+            [
+                format!("losetup -r -f --show {ISO_FILE}"),
+                "blkid -p -o value -s UUID /dev/loop2".to_owned(),
+                "mount -o ro /dev/loop2 /run/simurvan/medium-mnt".to_owned(),
+                "umount /run/simurvan/medium-mnt".to_owned(),
+            ]
+        );
+    }
+
+    /// The installer and the medium check each look for the medium, more
+    /// than once: the file is attached once, then found attached.
+    #[test]
+    fn the_iso_file_attached_again_is_never_attached_twice() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let script = reattach(Script::default(), r, "loop0");
+        let script = proved(
+            proved(
+                proved(script, "/dev/loop0", ISO_UUID),
+                "/dev/loop0",
+                ISO_UUID,
+            ),
+            "/dev/loop0",
+            ISO_UUID,
+        );
+        let m = after_copytoram(r, script);
+        for _ in 0..3 {
+            assert_eq!(
+                locate(&m),
+                Ok(PathBuf::from("/dev/loop0")),
+                "{:?}",
+                m.exec.seen()
+            );
+        }
+        let attaches = m
+            .exec
+            .seen()
+            .iter()
+            .filter(|c| c.starts_with("losetup"))
+            .count();
+        assert_eq!(attaches, 1, "{:?}", m.exec.seen());
+    }
+
+    /// Without copytoram the initramfs's own loop still holds the file,
+    /// read-only: it is the medium, proved like any other, nothing attached.
+    #[test]
+    fn the_initramfs_loop_still_holding_the_iso_file_is_the_medium() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let m = after_copytoram(r, proved(Script::default(), "/dev/loop0", ISO_UUID));
+        attached(r, "loop0", ISO_FILE, true);
+        assert_eq!(locate(&m), Ok(PathBuf::from("/dev/loop0")));
+        assert_eq!(m.exec.seen(), ["blkid -p -o value -s UUID /dev/loop0"]);
+    }
+
+    /// loop0, let go, then taken by another file, or attached writable to
+    /// this one: neither is the medium. The file is attached again.
+    #[test]
+    fn a_loop_holding_another_file_or_writable_is_never_the_medium() {
+        for (file, ro) in [("/var/tmp/other.img", true), (ISO_FILE, false)] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let r = t.path();
+            let script = proved(
+                reattach(Script::default(), r, "loop3"),
+                "/dev/loop3",
+                ISO_UUID,
+            );
+            let m = after_copytoram(r, script);
+            attached(r, "loop0", file, ro);
+            assert_eq!(
+                locate(&m),
+                Ok(PathBuf::from("/dev/loop3")),
+                "{file} ro={ro}"
+            );
+        }
+    }
+
+    /// A file that is not this boot's ISO (another ISO put in its place,
+    /// another build's) is let go again, and is no medium: nothing mounted.
+    #[test]
+    fn an_iso_file_with_another_uuid_is_let_go_and_no_medium() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let script = proved(
+            reattach(Script::default(), r, "loop2"),
+            "/dev/loop2",
+            "2026-11-30-00-00-00-00",
+        )
+        .ok("losetup -d /dev/loop2", "");
+        let m = after_copytoram(r, script);
+        let err = mount(&m).err().expect("no medium");
+        assert!(
+            err.contains("not this boot's 2026-12-15-10-02-52-00"),
+            "{err}"
+        );
+        assert_eq!(
+            m.exec.seen().last().map(String::as_str),
+            Some("losetup -d /dev/loop2")
+        );
+        assert!(
+            !m.exec.seen().iter().any(|c| c.starts_with("mount")),
+            "{:?}",
+            m.exec.seen()
+        );
+    }
+
+    /// No way to prove the file (no `archisosearchuuid`), a file that will
+    /// not attach, or what losetup names is not a loop holding it: each is
+    /// no medium, and says why.
+    #[test]
+    fn an_iso_file_that_cannot_be_attached_or_proved_is_no_medium() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let m = after_copytoram(
+            r,
+            reattach(Script::default(), r, "loop2").ok("losetup -d /dev/loop2", ""),
+        );
+        write(r, "proc/cmdline", b"archisobasedir=arch quiet\n");
+        let err = locate(&m).expect_err("no medium");
+        assert!(err.contains("no archisosearchuuid"), "{err}");
+
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let m = after_copytoram(
+            r,
+            Script::default().fail(&format!("losetup -r -f --show {ISO_FILE}"), "No such file"),
+        );
+        let err = locate(&m).expect_err("no medium");
+        assert!(err.contains("cannot attach the ISO file"), "{err}");
+
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let m = after_copytoram(
+            r,
+            Script::default().ok(&format!("losetup -r -f --show {ISO_FILE}"), "/dev/sda\n"),
+        );
+        let err = locate(&m).expect_err("no medium");
+        assert!(
+            err.contains("not a read-only loop device holding it"),
+            "{err}"
+        );
+        assert_eq!(m.exec.seen().len(), 1, "{:?}", m.exec.seen());
+    }
+
+    /// The file is read only inside the stick's partition: a record naming
+    /// anything else is no record, and nothing is run.
+    #[test]
+    fn a_record_naming_a_file_outside_the_stick_is_refused() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let m = after_copytoram(r, Script::default());
+        for file in [
+            "../../etc/shadow",
+            "/etc/shadow",
+            "ISO/../../x.iso",
+            "ISO//x.iso",
+        ] {
+            write(
+                r,
+                &DEVICE_RECORD[1..],
+                format!("/dev/loop0\n7:0\n{file}\n").as_bytes(),
+            );
+            let err = locate(&m).expect_err("no medium");
+            assert!(
+                err.contains("names no file inside /run/simurvan/host"),
+                "{file}: {err}"
+            );
+        }
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+    }
+
+    /// The file's name is kept as the stick has it (spaces too); the device
+    /// and its number are read as before, trimmed.
+    #[test]
+    fn a_records_file_name_is_kept_as_the_stick_has_it() {
+        assert_eq!(
+            Record::parse(" /dev/loop0 \n7:0\nISO/Simurvan 2026 .iso\n"),
+            Ok(Record {
+                dev: "/dev/loop0",
+                number: Some("7:0"),
+                file: Some("ISO/Simurvan 2026 .iso"),
+            })
+        );
+        assert_eq!(
+            Record::parse("/dev/sdb\n8:16\n"),
+            Ok(Record {
+                dev: "/dev/sdb",
+                number: Some("8:16"),
+                file: None,
+            })
+        );
+    }
+
+    /// A record with an empty third line is a device of its own, read as
+    /// the two-line records before ADR 0175.
+    #[test]
+    fn a_record_without_a_file_is_read_as_before() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        let m = after_copytoram(r, Script::default());
+        write(r, "dev/sdb", b"");
+        write(r, &DEVICE_RECORD[1..], b"/dev/sdb\n8:16\n\n");
+        assert_eq!(locate(&m), Ok(PathBuf::from("/dev/sdb")));
+        write(r, &DEVICE_RECORD[1..], b"/dev/gone\n\n\n");
+        assert_eq!(
+            locate(&m),
+            Err("the medium the initramfs found, /dev/gone, is gone".to_owned())
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
     }
 
     /// A medium found again is mounted as whatever it is: an ISO 9660

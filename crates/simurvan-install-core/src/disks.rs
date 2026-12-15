@@ -1074,6 +1074,62 @@ pub(crate) mod tests {
         assert_eq!(boot_disk(&m), None);
     }
 
+    /// ADR 0175: an ISO kept as a file on a Ventoy stick, after archiso's
+    /// copytoram let the initramfs's loop device go (`umount -d`). The
+    /// file is attached again, so the stick holding it is still the boot
+    /// disk, refused as a target; with the loop gone it was no disk at all.
+    #[test]
+    fn the_ventoy_stick_stays_the_boot_disk_after_copytoram() {
+        use crate::fake::Script;
+        const ISO: &str = "/run/simurvan/host/ISO/simurvan.iso";
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path().to_path_buf();
+        let put = |rel: &str, data: &str| {
+            let p = r.join(rel);
+            assert!(std::fs::create_dir_all(p.parent().expect("a parent")).is_ok());
+            assert!(std::fs::write(p, data).is_ok());
+        };
+        put("dev/loop0", "");
+        put(&ISO[1..], "");
+        put("proc/cmdline", "archisosearchuuid=U quiet\n");
+        put(
+            "run/simurvan/medium-device",
+            "/dev/loop0\n7:0\nISO/simurvan.iso\n",
+        );
+        let root = r.clone();
+        let m = Machine {
+            root: r.clone(),
+            exec: Script::default()
+                .fail("findmnt -n -o SOURCE /run/archiso/bootmnt", "")
+                .effect(&format!("losetup -r -f --show {ISO}"), move || {
+                    for (rel, data) in [
+                        ("dev/loop2", ""),
+                        (
+                            "sys/block/loop2/loop/backing_file",
+                            "/run/simurvan/host/ISO/simurvan.iso\n",
+                        ),
+                        ("sys/block/loop2/ro", "1\n"),
+                    ] {
+                        let p = root.join(rel);
+                        assert!(std::fs::create_dir_all(p.parent().expect("a parent")).is_ok());
+                        assert!(std::fs::write(p, data).is_ok());
+                    }
+                })
+                .ok(&format!("losetup -r -f --show {ISO}"), "/dev/loop2\n")
+                .ok("blkid -p -o value -s UUID /dev/loop2", "U\n")
+                .ok("losetup -n -O BACK-FILE /dev/loop2", &format!("{ISO}\n"))
+                .ok(&format!("findmnt -n -o SOURCE -T {ISO}"), "/dev/sdb1\n")
+                .ok("lsblk -n -d -o PKNAME /dev/sdb1", "sdb\n"),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        assert_eq!(
+            boot_disk(&m).as_deref(),
+            Some("/dev/sdb"),
+            "{:?}",
+            m.exec.seen()
+        );
+    }
+
     /// A USB disk as discovery saw it: its by-id link and serial.
     fn stick() -> Disk {
         let json = r#"{"blockdevices":[{"path":"/dev/sdb","type":"disk","size":64023257088,"model":"Ultra","serial":"4C53","wwn":"0x5000000000000001","id-link":"usb-SanDisk_Ultra_4C53-0:0","tran":"usb","rm":true,"ro":false,"fstype":null,"label":null,"mountpoints":[null]}]}"#;

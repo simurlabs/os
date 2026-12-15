@@ -67,6 +67,13 @@ layer and the verdict), and today's image is too large for either (ADR
 0089 decision 6). Without the image the live root is `airootfs.sfs` alone,
 as before.
 
+On a stick that keeps the ISO as a file (Ventoy, any multiboot stick), the
+live initramfs finds the file, attaches it read-only as a loop device and
+records it in `/run/simurvan/medium-device`. When archiso copies the live
+root to RAM it lets that loop device go; the live system then attaches the
+recorded file again, read-only, and uses it only once its ISO 9660 UUID is
+the boot's `archisosearchuuid` (ADR 0175).
+
 `build.sh` copies archiso's `releng` profile, adds the overlay in
 `iso/profile`, builds the `simurvan` package (`packaging/build-packages.sh`;
 what it installs and where: `packaging/stage.sh`, from `system/`) and adds
