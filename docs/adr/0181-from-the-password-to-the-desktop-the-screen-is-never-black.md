@@ -90,11 +90,14 @@ speed.
    screen the password was right (`worker.rs`). Simurvan's greetd
    configuration names its own PAM service, `simurvan-login`
    (`/etc/pam.d/simurvan-login`): greetd's own stack (`include greetd`;
-   the account step as a `substack` whose refusal ends the stack) and
-   then `account optional pam_exec.so quiet
+   the account step as a bare `substack`, so nothing in it can skip what
+   follows; PAM reads `include` and `substack` only as the whole control)
+   and then `account optional pam_exec.so quiet
    /usr/share/simurvan/bin/login-hold arm`, which starts the hold for
    `PAM_USER` and waits for it (3 s at most). A wrong password never gets
-   there; the step never refuses a login. The login screen's own session
+   there (greetd stops at `pam_authenticate`); an account refused after
+   it still runs the step and nothing follows: the login screen stays,
+   and the hold lets go after its 10 s. The step never refuses a login. The login screen's own session
    keeps `/etc/pam.d/greetd` (`default_session.service`). The trigger is
    root's and greetd's: nothing the login screen (user `greeter`, ADR
    0055) writes starts it or steers it.

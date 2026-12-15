@@ -10,10 +10,12 @@
 # for the desktop (/usr/share/simurvan/bin/login-hold arm, at most 3 s, and
 # never a reason to refuse a login: optional, and it always succeeds), so
 # the screen goes from the login screen to the desktop without the
-# console's night between. greetd's account stack runs as a substack: its
-# own result is the login's, and a refusal ends here, before the hold.
+# console's night between. greetd's account stack runs as a substack (its
+# own result is the login's; a `sufficient` in it cannot skip the hold).
+# A refused account still runs the step, and nothing follows: the login
+# screen stays, and the hold lets go after its 10 s.
 auth      include     greetd
-account   [success=ok new_authtok_reqd=ok ignore=ignore default=die] substack greetd
+account   substack    greetd
 account   optional    pam_exec.so quiet /usr/share/simurvan/bin/login-hold arm
 password  include     greetd
 session   include     greetd

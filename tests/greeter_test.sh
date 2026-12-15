@@ -868,8 +868,25 @@ check "0181 hold unit: ready only once it holds, the console bound again however
 check "0181 hold unit: only where frames are handed on, and it goes with greetd" \
     bash -c 'grep -qx "ExecCondition=/usr/share/simurvan/bin/leave-frame" "$1" && grep -qx "PartOf=greetd.service" "$1" && grep -qx "TimeoutStartSec=3" "$1"' _ "$LHU"
 PAMF=$ROOT/system/etc/pam.d/simurvan-login
-check "0181 PAM: greetd's own stack, account as a substack whose refusal ends it" \
-    bash -c 'grep -qE "^auth +include +greetd$" "$1" && grep -qE "^account +\[success=ok new_authtok_reqd=ok ignore=ignore default=die\] +substack +greetd$" "$1" && grep -qE "^password +include +greetd$" "$1" && grep -qE "^session +include +greetd$" "$1"' _ "$PAMF"
+check "0181 PAM: greetd's own stack, its account step as a substack" \
+    bash -c 'grep -qE "^auth +include +greetd$" "$1" && grep -qE "^account +substack +greetd$" "$1" && grep -qE "^password +include +greetd$" "$1" && grep -qE "^session +include +greetd$" "$1"' _ "$PAMF"
+# PAM reads `substack` and `include` only as the whole control: in brackets
+# it took `substack` for a module, failed to load it and refused every
+# login (ISO E2E run 49660697816, dual-boot job: "PAM unable to
+# dlopen(/usr/lib/security/substack)"). Every line: TYPE, then one control
+# word or one bracketed set of actions, then a module path (.so) or, for
+# include and substack, a service.
+check "0181 PAM: every line is TYPE CONTROL MODULE, include and substack bare" bash -c '
+    while read -r type control rest; do
+        [[ -z $type || $type == "#"* ]] && continue
+        [[ $type =~ ^(auth|account|password|session)$ ]] || exit 1
+        case $control in
+            include | substack) [[ $rest =~ ^[a-z][a-z0-9-]*$ ]] || exit 1 ;;
+            required | requisite | sufficient | optional) [[ $rest =~ ^pam_[a-z_]+\.so( |$) ]] || exit 1 ;;
+            \[*\]) [[ $rest =~ ^pam_[a-z_]+\.so( |$) ]] || exit 1 ;;
+            *) exit 1 ;;
+        esac
+    done <"$1"' _ "$PAMF"
 check "0181 PAM: then the hold, optional, after greetd's account step" \
     bash -c 'grep -nE "^account" "$1" | tail -n1 | grep -qE "account +optional +pam_exec.so quiet /usr/share/simurvan/bin/login-hold arm$"' _ "$PAMF"
 GT=$ROOT/system/usr/share/simurvan/config/greetd.toml
