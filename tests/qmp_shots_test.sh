@@ -158,11 +158,12 @@ W, H = 640, 400
 # ADR 0070: the boot screen is the Simurgh in saffron on Zafaran night; the
 # greeter rising out of it is a dark screen that is not flat. ADR 0072: the
 # login screen is the boot screen with the login field's hairline under
-# the bird, where check_splash.field_layout puts it at this size (row 280,
-# 295..345); the bird is its box, 250..390, 120..256. The boot screen
+# the bird, where check_splash.field_layout puts it at this size (ADR 0179:
+# row 316, 274..366, 0.66 of the bird wide, well under it); the bird is its
+# box, 250..390, 120..256. The boot screen
 # asking for the passphrase draws the same field. Each screen is made once.
 NIGHT, SAFFRON, RISEN = (26, 29, 36), (217, 182, 108), (48, 52, 62)
-LINE = (280, 295, 345)
+LINE = (316, 274, 366)
 made = {}
 
 
@@ -344,6 +345,50 @@ watch black,splash,splash,light,light,@E2E-GREETER-READY,light,light E2E-GREETER
 held
 check "the desktop never said shown: not held" test $? -eq 1
 check "and says so" grep -q 'E2E-DESKTOP-SHOWN never came' "$work/held"
+
+# ADR 0180: a boot with no boot screen (check_handoff.py --nosplash): the
+# firmware's screens, then the kernel's night, then the login screen
+# rising out of it; never the boot screen, never a console with text.
+nosplash() { # nosplash KINDS...: a TSV of those kinds 0.1 s apart, the login screen named by its mark; then its verdict
+    local t=0 k
+    { printf 'seconds\tkind\tblack\tmean\tpng\n'
+      for k in "$@"; do
+          if [[ $k == @* ]]; then printf '# %s at %s\n' "${k#@}" "$t"; continue; fi
+          printf '%s\t%s\t0\t0,0,0\t-\n' "$t" "$k"
+          t=$(python3 -c "print(round($t + 0.1, 3))")
+      done; } >"$work/nosplash.tsv"
+    python3 "$ROOT/tests/e2e/check_handoff.py" --nosplash "$work/nosplash.tsv" >"$work/verdict"
+}
+nosplash black dark light black night night night dark field field @E2E-GREETER-READY field
+check "0180: firmware, the night, the login screen rising: straight to the login screen" test $? -eq 0
+check "0180: and says when each came" grep -q '^straight to the login screen: firmware 0-0.40 s: black -> dark -> light -> black; the night from 0.40 s, login screen 0.80 s' "$work/verdict"
+nosplash black night night black night field @E2E-GREETER-READY field
+check "0180: a black frame in the night passes (a mode set)" test $? -eq 0
+nosplash black night splash splash night field @E2E-GREETER-READY field
+check "0180: the boot screen before the login screen fails" test $? -eq 1
+check "0180: and says so" grep -q 'the boot screen was shown before the login screen: x2' "$work/verdict"
+nosplash black night field night field @E2E-GREETER-READY field
+check "0180: a passphrase's field before the login screen fails" test $? -eq 1
+nosplash black night text night field @E2E-GREETER-READY field
+check "0180: a console with text fails" test $? -eq 1
+check "0180: and names it" grep -q 'between the night and the login screen: text x1' "$work/verdict"
+nosplash black night blank night field @E2E-GREETER-READY field
+check "0180: an empty screen of another colour fails" test $? -eq 1
+nosplash black light black field @E2E-GREETER-READY field
+check "0180: the kernel's night never seen fails" test $? -eq 1
+nosplash black night night night
+check "0180: no login screen fails" test $? -eq 1
+check "0180: and says so" grep -q 'the login screen was never seen' "$work/verdict"
+printf '%s\n' 'seconds	kind	black	mean	png' '1.0	night	0	0,0,0	-' '2.0	night	0	0,0,0	-' '2.1	field	0	0,0,0	-' '# E2E-GREETER-READY at 2.2' >"$work/sparse-nosplash.tsv"
+python3 "$ROOT/tests/e2e/check_handoff.py" --nosplash "$work/sparse-nosplash.tsv" >"$work/verdict"
+check "0180: a 1 s gap is too wide to tell" test $? -eq 1
+# The boot with no boot screen's second span alone (--held-from-login).
+watch black,night,night,light,light,@E2E-GREETER-READY,light,light,light,@E2E-DESKTOP-SHOWN,light E2E-GREETER-READY secret
+python3 "$ROOT/tests/e2e/check_handoff.py" --held-from-login "$work/handoff.tsv" >"$work/held"
+check "0180: --held-from-login judges the password to the desktop alone" test $? -eq 0
+check "0180: and says the boot is --nosplash's" grep -q "no boot screen (ADR 0180)" "$work/held"
+python3 "$ROOT/tests/e2e/check_handoff.py" --held "$work/handoff.tsv" >"$work/held"
+check "0180: --held still wants the boot screen" test $? -eq 1
 
 # A watch that never hears its last line ends by itself (QMP_WATCH_LIMIT),
 # counted from the last mark: never before the first one (a passphrase

@@ -373,22 +373,26 @@ else
     say "FAIL a password shown with Tab after a wrong one: $verdict (shots/greeter-keys-*.png in iso-e2e-screens)"
     ok=0
 fi
-# ADR 0040: from the boot screen to the login screen on boot 1, a screen
-# every 0.1 s (handoff.tsv; the screens where it changed are
-# shots/boot1-handoff-*.png): never a black one.
+# ADR 0180: this install has no encrypted root, so boot 1 has no boot
+# screen: from power-on to the login screen, a screen every 0.1 s
+# (handoff.tsv; the screens where it changed are shots/boot1-handoff-*.png):
+# after the firmware's, only the kernel's night (or black) until the login
+# screen rises, never the boot screen, never a console with text. (ADR
+# 0040's judge of the boot screen's handoff, check_handoff.py TSV, is the
+# dual-boot run's, whose encrypted root asks its passphrase there.)
 if [[ ! -s $WORK/handoff.tsv ]]; then
-    say "FAIL boot 1 was not watched from the boot screen to the login screen (no handoff.tsv)"
+    say "FAIL boot 1 was not watched from power-on to the login screen (no handoff.tsv)"
     ok=0
-elif verdict=$(python3 "$HERE/check_handoff.py" "$WORK/handoff.tsv"); then
-    say "PASS boot 1 went from the boot screen to the login screen without a black frame: $verdict"
+elif verdict=$(python3 "$HERE/check_handoff.py" --nosplash "$WORK/handoff.tsv"); then
+    say "PASS boot 1 went straight to the login screen, no boot screen and no text (ADR 0180): $verdict"
 else
-    say "FAIL boot 1, from the boot screen to the login screen: $verdict (handoff.tsv, shots/boot1-handoff-*.png)"
+    say "FAIL boot 1, from power-on to the login screen: $verdict (handoff.tsv, shots/boot1-handoff-*.png)"
     ok=0
 fi
-# ADR 0041: from the boot screen to the desktop, never a console frame.
+# ADR 0041: from the password to the desktop, never a console frame.
 # A measurement until the guest says every hop is built (ADR 0048), a
-# check from then on (handoff-lib.sh).
-if verdict=$(e2e_handoff_verdict "$WORK/handoff.tsv" "$WORK/boot1.log"); then
+# check from then on (handoff-lib.sh); no boot screen to hold before it.
+if verdict=$(e2e_handoff_verdict "$WORK/handoff.tsv" "$WORK/boot1.log" nosplash); then
     say "$verdict"
 else
     say "$verdict (handoff.tsv, shots/boot1-handoff-*.png)"

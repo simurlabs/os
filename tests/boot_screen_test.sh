@@ -52,24 +52,26 @@ check "the login screen draws the bird from the artwork's own paths" bash -c "
     p=\$(grep -o 'd=\"M[^\"]*\"' '$ROOT/docs/assets/simurgh/simurgh.svg' | head -n1)
     grep -qF \"\$p\" '$ROOT/shell/greeter/art/simurgh.svg' && grep -qF \"\$p\" '$ROOT/shell/greeter/art/gilt.svg'"
 check "in saffron and in gilt" bash -c "grep -q 'fill=\"#D9B66C\"' '$ROOT/shell/greeter/art/simurgh.svg' && grep -q 'fill=\"#F0D79C\"' '$ROOT/shell/greeter/art/gilt.svg'"
-# ADR 0083: the boot screen draws the login screen's wing from sheets drawn
-# for each size (wing-*.png), not from feather.png, which the theme no
-# longer carries; its ember hairline is the login screen's.
+# ADR 0179: the boot screen draws the login screen's dots from one sheet of
+# every dot size (dots.png); the wing's feathers and sheets (ADR 0083) are
+# gone with it. Its hairlines are the login screen's.
 for f in mote line line-ember; do
     check "the login screen's $f.png is the boot screen's" cmp -s "$ROOT/shell/greeter/art/$f.png" "$PLY/$f.png"
 done
 refuse "the passphrase is asked with no word (no prompt text, no dots)" \
     grep -nE 'Image\("(prompt|bullet)\.png"\)' "$PLY/simurvan.script"
-check "the passphrase field: the hairline, its ember and the wing" bash -c "
+check "the passphrase field: the hairline, its ember and the dots" bash -c "
     grep -q 'Image(\"line.png\")' '$PLY/simurvan.script' && grep -q 'Image(\"line-ember.png\")' '$PLY/simurvan.script' &&
-    grep -q 'Image(WING_FILE\[local.pick\])' '$PLY/simurvan.script'"
-check "no image the theme does not use (feather.png went with the counting field)" test ! -e "$PLY/feather.png"
+    grep -q 'Image(\"dots.png\")' '$PLY/simurvan.script' && grep -q 'dot_sprite\[i\].SetImage(dot_image);' '$PLY/simurvan.script'"
+check "no image the theme does not use (no feather, no wing sheet, no glint)" bash -c "
+    ! compgen -G '$PLY/feather*.png' && ! compgen -G '$PLY/wing-*.png' &&
+    ! compgen -G '$ROOT/shell/greeter/art/feather*.png' && test ! -e '$ROOT/shell/greeter/art/glint.png'"
 # Audit UI-16: one name, one thing. A name the script makes a Sprite is
 # never also an array: `lit = Sprite(); lit[i] = 0;` worked only because
 # Plymouth's Sprite is an extend chain that holds an empty hash of its own
 # (script-object.c, script_obj_hash_get_element); on a plain native
 # object the same index would replace the sprite with a hash and the
-# bird's body would vanish. The wing's lit feathers are wing_lit[].
+# bird's body would vanish. The dots are dot_sprite[], each a Sprite.
 check "UI-16: no Sprite is also used as an array" python3 - "$PLY/simurvan.script" <<'PY'
 import re, sys
 code = "\n".join(l.split("#", 1)[0] for l in open(sys.argv[1]))
@@ -78,89 +80,86 @@ assert "halo" in sprites, sprites
 both = sorted(n for n in sprites if re.search(r"(?<![\w.])" + n + r"\s*\[", code))
 sys.exit(f"both a Sprite and an array: {both}" if both else 0)
 PY
-check "UI-16: the wing's lit feathers are wing_lit[], and shed[] remembers them" bash -c "
-    grep -q 'wing_lit\[i\] = 0;' '$PLY/simurvan.script' && grep -q 'shed\[i\] = wing_lit\[i\];' '$PLY/simurvan.script'"
+check "UI-16: the dots are made once, DOTS_CAP Sprites in dot_sprite[]" bash -c "
+    grep -q 'dot_sprite\[i\] = Sprite();' '$PLY/simurvan.script' && grep -qx 'DOTS_CAP = 32;' '$PLY/simurvan.script'"
 # ADR 0072, 2026-12-10: the boot screen's passphrase field is the login
 # screen's, the Simurgh and one quiet field: no lock.
 refuse "no lock on the passphrase field (outside comments)" bash -c "grep -vE '^[[:space:]]*#' '$PLY/simurvan.script' | grep -nE '\\block(_source)?\\b|lock\\.png'"
 check "no lock image in the theme" test ! -e "$PLY/lock.png"
-check "each character typed sends a glint across the bird" grep -q 'glint_from = t;' "$PLY/simurvan.script"
+# ADR 0179: no light crosses the bird at a key; once a passphrase is asked
+# the screen is still.
+refuse "no glint at a key (ADR 0179)" grep -nE 'glint' "$PLY/simurvan.script"
+check "the ask stills the bird (still = 1; hold())" python3 - "$PLY/simurvan.script" <<'PY'
+import re, sys
+code = "\n".join(l.split("#", 1)[0] for l in open(sys.argv[1]))
+pw = re.search(r"fun password_callback\(prompt, count\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert re.search(r"if \(!asking\) \{.*?still = 1;\s*hold\(\);", pw, re.S), pw
+PY
 # The field where the login screen has it (shell/greeter/Zafaran.js), laid
-# out from the login screen's bird (its width w), every edge on a whole
-# pixel. ADR 0083 replaced the line that grew with the count
-# ("bird_w * 0.36 + Math.Min(count, 32) * bird_w * 0.03", the length on the
-# screen) by the login screen's two lengths, at rest and open.
+# out from the login screen's bird (its width w and height h), every edge on
+# a whole pixel. ADR 0179: the dots' row 0.36 of the bird's height under it,
+# the line 1.9 dots under the row, 0.66 of the bird wide, one length.
 field_matches() {
     local f=$PLY/simurvan.script z=$ROOT/shell/greeter/Zafaran.js
-        grep -qF 'local.s = Math.Min(screen_h * 0.34 / 719, screen_w * 0.5 / 747);' "$f" &&
+        grep -qF 'local.s = Math.Min(local.uh * 0.34 / 719, local.uw * 0.5 / 747);' "$f" &&
         grep -qF 'const s = Math.min(height * 0.34 / birdH, width * 0.5 / birdW);' "$z" &&
         grep -qF 'var birdW = 747;' "$z" && grep -qF 'var birdH = 719;' "$z" &&
-        grep -qF 'local.gap = Math.Int(local.w * 0.05);' "$f" && grep -qF 'const gap = Math.floor(w * 0.05);' "$z" &&
-        grep -qF 'local.ly = Math.Int(local.y + local.h + screen_h * 0.06);' "$f" && grep -qF 'const lineY = Math.floor(y + h + height * 0.06);' "$z" &&
-        grep -qF 'local.fh = Math.Int(Math.Max(12, local.w * 0.06));' "$f" && grep -qF 'const fh = Math.floor(Math.max(12, w * 0.06));' "$z" &&
-        grep -qF 'local.base = Math.Int(local.ly - local.gap * 0.6 - local.fh) + local.fh;' "$f" && grep -qF 'featherY: Math.floor(lineY - gap * 0.6 - fh),' "$z" &&
-        grep -qF 'line_rest = Math.Int(local.w * 0.36);' "$f" && grep -qF 'lineRest: w * 0.36,' "$z" &&
-        grep -qF 'line_open = Math.Int(Math.Min(local.w * 1.1, local.w * 0.36 + WING * local.w * 0.03));' "$f" &&
-        grep -qF 'lineOpen: Math.floor(Math.min(lineMax, w * 0.36 + wing * w * 0.03)),' "$z" && grep -qF 'const lineMax = w * 1.1;' "$z"
+        grep -qF 'local.y = Math.Int(local.uh / 2 - local.h / 2 - local.uh * 0.03);' "$f" &&
+        grep -qF 'y = Math.floor(height / 2 - h / 2 - height * 0.03);' "$z" &&
+        grep -qF 'local.dot = Math.Max(DOT_MIN, round(local.w * 0.026));' "$f" && grep -qF 'const dot = Math.max(6, Math.round(w * 0.026));' "$z" &&
+        grep -qx 'DOT_MIN = 6;' "$f" &&
+        grep -qF 'local.step = round(local.dot * 2);' "$f" && grep -qF 'const dotStep = Math.round(dot * 2);' "$z" &&
+        grep -qF 'local.dy = local.y + local.h + round(local.h * 0.36);' "$f" && grep -qF 'const dotY = y + h + Math.round(h * 0.36);' "$z" &&
+        grep -qF 'local.lw = round(local.w * 0.66);' "$f" && grep -qF 'const lineW = Math.round(w * 0.66);' "$z" &&
+        grep -qF 'local.ly = local.dy + round(local.dot * 1.9);' "$f" && grep -qF 'lineY: dotY + Math.round(dot * 1.9),' "$z" &&
+        grep -qF 'dots_max = Math.Min(DOTS_CAP, Math.Int((local.lw - local.dot) / local.step) + 1);' "$f" &&
+        grep -qF 'dotsMax: Math.floor((lineW - dot) / dotStep) + 1,' "$z" &&
+        grep -qF 'local.left = round(field_cx - ((local.n - 1) * dot_step + dot_size) / 2);' "$f" &&
+        grep -qF 'const left = Math.round(width / 2 - ((n - 1) * l.dotStep + l.dot) / 2);' "$z" &&
+        grep -qx 'LINE_ALPHA = 0.6;' "$f" && grep -qx 'var lineAlpha = 0.6;' "$z"
 }
 check "the passphrase field is laid out as the login field" field_matches
-# ADR 0083: nothing on the screen follows the passphrase's length. The
-# count may only say whether anything is typed and turn the pattern.
+# ADR 0179: the count reaches the screen only as the number of dots, never
+# more than the line holds, and turns a wrong ask's ember off.
 # shellcheck disable=SC2016 # the script's own text
-check "the count reaches the screen only as typed > 0 and the pattern's turn" python3 - "$PLY/simurvan.script" <<'PY'
+check "the count reaches the screen only as the dots' number" python3 - "$PLY/simurvan.script" <<'PY'
 import re, sys
 text = open(sys.argv[1]).read()
 code = "\n".join(l.split("#", 1)[0] for l in text.splitlines())
 uses = [l.strip() for l in code.splitlines() if re.search(r"\bcount\b", l)]
-allowed = {
-    "fun password_callback(prompt, count) {",
-    "typed = count;",
-    "if (count != typed) {",
-    "step = step + Math.Abs(count - typed);",
-    "if (count > typed) {",
-}
+allowed = {"fun password_callback(prompt, count) {", "typed = count;", "if (count != typed) {"}
 bad = [u for u in uses if u not in allowed]
 assert not bad, bad
 typed = [l.strip() for l in code.splitlines() if re.search(r"\btyped\b", l)]
-ok = {"typed = 0;", "typed = count;", "if (count != typed) {", "step = step + Math.Abs(count - typed);",
-      "if (count > typed) {", "if (typed > 0 && (i * WING_STRIDE + local.turn) % WING < WING_LIT) {",
-      "if (typed > 0) {", "answered = typed > 0;"}
+ok = {"typed = 0;", "typed = count;", "if (count != typed) {", "local.n = Math.Min(typed, dots_max);", "answered = typed > 0;"}
 bad = [u for u in typed if u not in ok]
 assert not bad, bad
 PY
-check "the wing's rules are the login screen's (Zafaran.js, make-boot-art.py)" bash -c "
-    f='$PLY/simurvan.script' z='$ROOT/shell/greeter/Zafaran.js' a='$ROOT/packaging/art/make-boot-art.py'
-    grep -qx 'WING = 13;' \"\$f\" && grep -qx 'var wing = 13;' \"\$z\" && grep -q '^WING = 13 ' \"\$a\" &&
-    grep -qx 'WING_LIT = 7;' \"\$f\" && grep -qx 'var wingLit = 7;' \"\$z\" &&
-    grep -qx 'WING_STRIDE = 5;' \"\$f\" && grep -qx 'var wingStride = 5;' \"\$z\" &&
-    grep -qx 'WING_TURN = 3;' \"\$f\" && grep -qx 'var wingTurn = 3;' \"\$z\" &&
-    grep -qx 'WING_REST = 0.16;' \"\$f\" && grep -qx 'var wingRest = 0.16;' \"\$z\" &&
-    grep -q '^WING_SPREAD = 32 ' \"\$a\" && grep -qx 'var wingSpread = 32;' \"\$z\" &&
-    grep -q '^FEATHER_LEAN = 14 ' \"\$a\" && grep -qx 'var featherLean = 14;' \"\$z\""
-check "the wing's sheets are the ones the script names, at the sizes it reads" python3 - "$ROOT" <<'PY'
-import importlib.util, re, struct, sys
+check "the dots' sheet is make-boot-art.py's, every size from DOT_MIN to DOT_MAX" python3 - "$ROOT" <<'PY'
+import importlib.util, struct, sys
 root = sys.argv[1]
 spec = importlib.util.spec_from_file_location("a", root + "/packaging/art/make-boot-art.py")
 a = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(a)
 ply = root + "/system/usr/share/simurvan/boot/plymouth"
 script = open(ply + "/simurvan.script").read()
-rows = re.findall(r'WING_W\[(\d+)\] = (\d+); WING_BASE\[\d+\] = (\d+); WING_FILE\[\d+\] = "([^"]+)";', script)
-assert len(rows) == len(a.SCREEN_HEIGHTS), len(rows)
-assert f"WING_N = {len(rows)};" in script
-for (i, w, base, name), height in zip(rows, a.SCREEN_HEIGHTS):
-    g = a.wing_geometry(height)
-    assert (int(w), int(base), name) == (g["w"], g["base"], f"wing-{int(height * a.BIRD_SHARE)}.png"), (i, w, base, name, g["w"], g["base"])
-    head = open(f"{ply}/{name}", "rb").read(24)
-    pw, ph = struct.unpack(">II", head[16:24])
-    assert (pw, ph) == (2 * g["half"], 2 * a.WING * g["rows"]), (name, pw, ph)
-# Ascending, so the first sheet at least as wide as the bird is the nearest.
-assert [int(r[1]) for r in rows] == sorted(int(r[1]) for r in rows)
+assert f"DOT_MIN = {a.DOT_MIN};" in script and f"DOT_MAX = {a.DOT_MAX};" in script
+head = open(ply + "/dots.png", "rb").read(24)
+w, h = struct.unpack(">II", head[16:24])
+assert (w, h) == ((a.DOT_MAX - a.DOT_MIN + 1) * a.DOT_MAX, a.DOT_MAX), (w, h)
+# Every screen of the bird's ladder, at its scale, wants a dot the sheet
+# holds and no more dots than DOTS_CAP.
+for height in a.SCREEN_HEIGHTS:
+    k = max(1, int(height / 900))
+    lay = a.greeter_layout(height * 16 / 9 / k, height / k)
+    assert a.DOT_MIN <= k * lay["dot"] <= a.DOT_MAX, (height, lay["dot"])
+    assert lay["dotsMax"] <= 32, (height, lay["dotsMax"])
 PY
-refuse "the wing is never turned or mirrored at boot (Plymouth's rotation is bilinear and clips)" grep -nE '\.Rotate\(' "$PLY/simurvan.script"
+refuse "nothing is turned at boot (Plymouth's rotation is bilinear and clips)" grep -nE '\.Rotate\(' "$PLY/simurvan.script"
 check "the installed system lays the boot screen out in its own pixels too (DeviceScale=1)" \
-    grep -qF '"[Daemon]\nTheme=simurvan\nShowDelay=0\nDeviceScale=1\n"' "$ROOT/crates/simurvan-install-core/src/steps.rs"
-check "the real script in real Plymouth: tests/boot_wing_test.sh (its own job)" test -x "$ROOT/tests/boot_wing_test.sh"
+    grep -qF 'pub const PLYMOUTHD_CONF: &str = "[Daemon]\nTheme=simurvan\nShowDelay=30\nDeviceScale=1\n";' "$ROOT/crates/simurvan-install-core/src/steps.rs"
+check "the real script in real Plymouth: tests/boot_dots_test.sh (its own job)" bash -c "
+    test -x '$ROOT/tests/boot_dots_test.sh' && grep -qF 'bash tests/boot_dots_test.sh' '$ROOT/.github/workflows/ci.yml'"
 refuse "the theme draws no name, bar or text" \
     grep -nE 'wordmark|Image\.Text|SetBootProgress.*bar|Image\("(light|thread)\.png"\)' "$PLY/simurvan.script"
 # ADR 0091: the login screen's Caps Lock hint, drawn for each size by
@@ -170,17 +169,17 @@ refuse "the theme draws no name, bar or text" \
 check "the Caps Lock words are the login screen's (Zafaran.js, Hairline.qml, make-boot-art.py)" bash -c "
     z='$ROOT/shell/greeter/Zafaran.js' q='$ROOT/shell/greeter/Hairline.qml' a='$ROOT/packaging/art/make-boot-art.py' f='$PLY/simurvan.script'
     grep -qF 'return [caps ? \"Caps Lock\" : \"\",' \"\$z\" && grep -q '^HINT_WORDS = \"Caps Lock\" ' \"\$a\" &&
-    grep -qF 'font.pixelSize: Math.max(10, Math.round(field.layout.featherH * 0.6))' \"\$q\" &&
-    grep -q '^HINT_SHARE = 0.6 ' \"\$a\" && grep -q '^HINT_MIN = 10\$' \"\$a\" &&
-    grep -qF 'local.px = local.k * Math.Max(10, round(Math.Int(Math.Max(12, local.lw * 0.06)) * 0.6));' \"\$f\" &&
-    grep -qF 'y: field.layout.lineY + Math.max(3, Math.round(field.layout.gap * 0.3))' \"\$q\" &&
-    grep -q '^HINT_DROP = 0.3 ' \"\$a\" && grep -q '^HINT_DROP_MIN = 3\$' \"\$a\" &&
-    grep -qF 'local.drop = local.k * Math.Max(3, round(Math.Int(local.lw * 0.05) * 0.3));' \"\$f\" &&
+    grep -qF 'font.pixelSize: Math.max(10, Math.round(field.layout.dot * 1.35))' \"\$q\" &&
+    grep -q '^HINT_SHARE = 1.35 ' \"\$a\" && grep -q '^HINT_MIN = 10\$' \"\$a\" &&
+    grep -qF 'local.px = local.k * Math.Max(10, round(local.dot * 1.35));' \"\$f\" &&
+    grep -qF 'y: field.layout.lineY + Math.round(field.layout.dot * 1.2)' \"\$q\" &&
+    grep -q '^HINT_DROP = 1.2 ' \"\$a\" &&
+    grep -qF 'local.drop = local.k * round(local.dot * 1.2);' \"\$f\" &&
     grep -qF 'font.letterSpacing: 1' \"\$q\" && grep -q '^HINT_TRACK = 1 ' \"\$a\" &&
     grep -qF 'font.family: \"Inter\"' \"\$q\" && grep -qF 'color: Z.gilt' \"\$q\" &&
     grep -qF 'opacity: says !== \"\" && !field.going ? 0.85 : 0' \"\$q\" &&
     grep -q '^HINT_OPACITY = 0.85 ' \"\$a\" && grep -qx 'HINT_OPACITY = 0.85;' \"\$f\" &&
-    grep -qF 'local.k = local.thick;' \"\$f\""
+    grep -qF 'local.k = Math.Int(Math.Max(1, screen_h / 900));' \"\$f\" && grep -qF 'return max(1, height // 900)' \"\$a\""
 check "the hint's images are the ones the script names, at the sizes and scales it reads" python3 - "$ROOT" <<'PY'
 import importlib.util, re, struct, sys
 root = sys.argv[1]

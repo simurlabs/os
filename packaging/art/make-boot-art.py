@@ -11,8 +11,8 @@ Simurgh in a soft halo on Zafaran night, centered on the same night
 (`backdrop: 1A1D24`) above the menu's entries (ADR 0176, limine_wallpaper).
 With PLYMOUTH_DIR, also the boot screen's images (ADR 0070): the Simurgh in
 saffron and in gilt, its halo, a mote of light, and the passphrase field
-(ADR 0072, 0083: the saffron hairline and its ember, and the login screen's
-wing of 13 feathers drawn at each size of the bird's ladder; ADR 0091: its
+(ADR 0072, 0179: the saffron hairline and its ember, and the login screen's
+dots drawn at every size a screen asks for; ADR 0091: its
 Caps Lock hint, in Inter from INTER_TTC, Inter 4.1's Inter.ttc as Arch's
 inter-font installs it); with GREETER_DIR (shell/greeter/art), the login
 screen's images, the same bird and field (ADR 0072; no lock and no eye
@@ -34,8 +34,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Drawing needs Pillow; the wing's geometry (wing_geometry and the ladder it
-# reads) does not, and tests/boot_screen_test.sh reads it where Pillow is not
+# Drawing needs Pillow; the field's geometry (greeter_layout and the ladder
+# it reads) does not, and tests/boot_screen_test.sh reads it where Pillow is not
 # installed (CI's Shell job), so Pillow is asked for only when drawing.
 try:
     import PIL
@@ -261,7 +261,7 @@ def plymouth(svg: Path, out: Path, inter: str) -> dict:
     (its fill) and in gilt (the light at the edge of the fill and the sheen),
     one size and one outline so the script's crops of the two line up; its
     halo; a mote of light; the passphrase field's hairline, its ember, and
-    its wing (ADR 0083); the Caps Lock hint at each of its sizes (ADR
+    its dots (ADR 0179); the Caps Lock hint at each of its sizes (ADR
     0091). Returns the bird's images, for the login screen."""
     out.mkdir(parents=True, exist_ok=True)
     saffron = simurgh(svg, SAFFRON, BIRD_H)
@@ -300,9 +300,7 @@ def plymouth(svg: Path, out: Path, inter: str) -> dict:
     for name, img in field_art().items():
         if name in PLYMOUTH_FIELD:
             img.save(out / name, optimize=True)
-    for height in SCREEN_HEIGHTS:
-        sheet, _ = wing_sheet(height)
-        sheet.save(out / f"wing-{int(height * BIRD_SHARE)}.png", optimize=True)
+    one_colour(dots_sheet(), SAFFRON).save(out / "dots.png", optimize=True)
     for px, k in hint_ladder():
         words, _, _, _ = hint_words(inter, px, k * HINT_TRACK)
         one_colour(words, GILT).save(out / f"caps-{px}.png", optimize=True)
@@ -310,12 +308,12 @@ def plymouth(svg: Path, out: Path, inter: str) -> dict:
 
 
 # The field's art (ADR 0072): the passphrase on the boot screen and the
-# password on the login screen are one field. Plymouth shows the hairline,
-# its ember for a wrong passphrase and the wing (wing_sheet, ADR 0083); the
-# login screen the same hairlines, its wing turned at run time from the
-# feather and the ember feather (ADR 0081), and the glint a key sends along
-# the line. No lock and no eye (2026-12-10): the Simurgh and one quiet
-# field.
+# password on the login screen are one field. Since ADR 0179 it is a row of
+# plain dots over a still saffron hairline: the login screen draws its dots
+# itself (round shapes at the screen's own pixels) and its hairlines from
+# line.png and line-ember.png; Plymouth shows the same hairlines and the
+# dots from dots.png (dots_sheet). No lock and no eye (2026-12-10): the
+# Simurgh and one quiet field.
 PLYMOUTH_FIELD = ("line.png", "line-ember.png")
 
 
@@ -335,81 +333,15 @@ def line(colour) -> Image.Image:
     return img
 
 
-def feather(vane_colour=SAFFRON) -> Image.Image:
-    """One feather of the field: a small saffron feather, its quill in gilt,
-    leaning a little, drawn eight times larger and brought down. The login
-    screen's wing (ADR 0081) also sheds it in ember after a wrong password."""
-    import math
-
-    k = 8
-    w, h = 24, 48
-    big = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
-    d = ImageDraw.Draw(big)
-    cx, top, bottom = w * k / 2, 3 * k, (h - 4) * k
-    lean = math.radians(14)
-
-    def at(x, y):  # leaned about the quill's foot
-        dx, dy = x - cx, y - bottom
-        return (cx + dx * math.cos(lean) - dy * math.sin(lean), bottom + dx * math.sin(lean) + dy * math.cos(lean))
-
-    vane = []
-    steps = 48
-    for i in range(steps + 1):  # one side, tip to foot
-        t = i / steps
-        y = top + t * (bottom - top - 6 * k)
-        half = math.sin(math.pi * min(1.0, t * 1.08)) ** 0.8 * 7.2 * k
-        vane.append(at(cx + half, y))
-    for i in range(steps, -1, -1):  # the other side, a touch narrower
-        t = i / steps
-        y = top + t * (bottom - top - 6 * k)
-        half = math.sin(math.pi * min(1.0, t * 1.08)) ** 0.8 * 6.0 * k
-        vane.append(at(cx - half, y))
-    d.polygon(vane, fill=vane_colour + (255,))
-    d.line([at(cx, top + 2 * k), at(cx, bottom)], fill=GILT + (255,), width=round(1.3 * k))
-    return big.resize((w, h), Image.LANCZOS)
-
-
-def glint() -> Image.Image:
-    """The light a key sends along the login screen's hairline (ADR 0081):
-    saffron, two soft points of light near the ends of a faint thread, soft
-    above and below. Drawn from the line's centre outward, stretched as it
-    goes, so the two points run from the centre to the ends."""
-    import math
-
-    w, h = 512, 16
-    img = Image.new("RGBA", (w, h), SAFFRON + (0,))
-    alpha = Image.new("L", (w, h), 0)
-    for x in range(w):
-        u = x / (w - 1)
-        spot = max(math.exp(-(((u - 0.14) / 0.06) ** 2)), math.exp(-(((u - 0.86) / 0.06) ** 2)))
-        edge = min(1.0, min(u, 1 - u) / 0.1)
-        along = max(spot, 0.22 * edge)
-        for y in range(h):
-            across = math.exp(-(((y - (h - 1) / 2) / 2.4) ** 2))
-            alpha.putpixel((x, y), round(255 * along * across))
-    img.putalpha(alpha)
-    return img
-
-
-# The boot screen's wing (ADR 0083): the login screen's wing (ADR 0081,
-# shell/greeter/Zafaran.js `layout` and `wingPlaces`, Hairline.qml) in the
-# same places, sizes and turns, to the pixel, drawn here from the feather's
-# own shape at the size each common screen shows it, never a bitmap turned
-# at boot (Plymouth's rotation and scaling are bilinear and its script has
-# no mirror). One sheet per screen height of the bird's ladder: 26 layers
-# stacked, each the whole wing's width with one feather in its place, the
-# 13 saffron feathers (layer i is feather i, left to right) then the same
-# 13 in ember for a wrong passphrase. The script crops a layer and puts it
-# at the wing's place, so each feather's light is its own opacity. Layer
-# row WING_BASE (wing_sheet's second value) is the feathers' baseline, the
-# login screen's featherY + featherH; the sheet's middle column is the
-# screen's centre.
+# The boot screen's dots (ADR 0179): the login screen's (Hairline.qml, a
+# round saffron shape `dot` pixels across at a whole pixel), drawn here at
+# every size a screen asks for, DOT_MIN to DOT_MAX device pixels across,
+# so Plymouth never scales one: dots.png holds them in a row of cells
+# DOT_MAX wide, the dot of diameter d at the top left of cell d - DOT_MIN.
 GREETER_BIRD = (747, 719)    # Zafaran.js birdW, birdH
-WING = 13                    # Zafaran.js wing
-WING_SPREAD = 32             # Zafaran.js wingSpread
-FEATHER_LEAN = 14            # Zafaran.js featherLean, feather()'s lean
-WING_K = 32                  # the feather's shape is drawn this much larger
-WING_SS = 8                  # and each layer this much larger, then reduced
+DOT_MIN = 6                  # Zafaran.js layout: Math.max(6, ...)
+DOT_MAX = 48
+DOT_SS = 16                  # each dot is drawn this much larger, then reduced
 
 
 def js_round(x: float) -> int:
@@ -417,131 +349,61 @@ def js_round(x: float) -> int:
     return math.floor(x + 0.5)
 
 
-def greeter_layout(width: int, height: int) -> dict:
-    """Zafaran.js layout(), the parts the wing is placed by."""
+def greeter_layout(width: float, height: float) -> dict:
+    """Zafaran.js layout(): the bird and its field on a screen `width` x
+    `height`, in the units the login screen draws in."""
     s = min(height * 0.34 / GREETER_BIRD[1], width * 0.5 / GREETER_BIRD[0])
     w = max(1, math.floor(GREETER_BIRD[0] * s))
     h = max(1, math.floor(GREETER_BIRD[1] * s))
     y = math.floor(height / 2 - h / 2 - height * 0.03)
-    gap = math.floor(w * 0.05)
-    line_y = math.floor(y + h + height * 0.06)
-    fh = math.floor(max(12, w * 0.06))
-    fw = math.floor(max(6, fh / 2))
-    return {"w": w, "fh": fh, "fw": fw, "step": fw + math.floor(max(3, w * 0.012)), "gap": gap,
-            "lineY": line_y, "featherY": math.floor(line_y - gap * 0.6 - fh), "lift": js_round(fh * 0.6)}
+    dot = max(DOT_MIN, js_round(w * 0.026))
+    step = js_round(dot * 2)
+    dot_y = y + h + js_round(h * 0.36)
+    line_w = js_round(w * 0.66)
+    return {"w": w, "h": h, "y": y, "dot": dot, "step": step, "dotY": dot_y,
+            "dotsMax": (line_w - dot) // step + 1, "lineY": dot_y + js_round(dot * 1.9),
+            "lineW": line_w, "gap": math.floor(w * 0.05)}
 
 
-def wing_places(lay: dict) -> list:
-    """Zafaran.js wingPlaces(), with each feather's drawn size (Hairline.qml:
-    Math.round of featherW and featherH times its size)."""
-    half = (WING - 1) / 2
-    out = []
-    for i in range(WING):
-        t = (i - half) / half
-        mirror = t < 0
-        tilt = t * WING_SPREAD
-        size = 0.88 + 0.3 * abs(t)
-        out.append({
-            "x": (1 if t > 0 else -1 if t < 0 else 0) * js_round(abs(t) * half * lay["step"] * 1.05),
-            "lift": js_round(lay["lift"] * t * t),
-            "w": js_round(lay["fw"] * size),
-            "h": js_round(lay["fh"] * size),
-            "turn": tilt + FEATHER_LEAN if mirror else tilt - FEATHER_LEAN,
-            "mirror": mirror,
-        })
-    return out
+def dots_at(lay: dict, width: float, count: int) -> list:
+    """Zafaran.js dots(): each dot's left edge for `count` characters."""
+    n = max(0, min(lay["dotsMax"], count))
+    left = js_round(width / 2 - ((n - 1) * lay["step"] + lay["dot"]) / 2)
+    return [left + i * lay["step"] for i in range(n)]
 
 
-def feather_shape(vane_colour, k: int) -> Image.Image:
-    """feather()'s drawing at k times its 24x48 size, not brought down."""
-    w, h = 24, 48
-    big = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
-    d = ImageDraw.Draw(big)
-    cx, top, bottom = w * k / 2, 3 * k, (h - 4) * k
-    lean = math.radians(FEATHER_LEAN)
-
-    def at(x, y):
-        dx, dy = x - cx, y - bottom
-        return (cx + dx * math.cos(lean) - dy * math.sin(lean), bottom + dx * math.sin(lean) + dy * math.cos(lean))
-
-    vane = []
-    steps = 48
-    for i in range(steps + 1):
-        t = i / steps
-        y = top + t * (bottom - top - 6 * k)
-        vane.append(at(cx + math.sin(math.pi * min(1.0, t * 1.08)) ** 0.8 * 7.2 * k, y))
-    for i in range(steps, -1, -1):
-        t = i / steps
-        y = top + t * (bottom - top - 6 * k)
-        vane.append(at(cx - math.sin(math.pi * min(1.0, t * 1.08)) ** 0.8 * 6.0 * k, y))
-    d.polygon(vane, fill=vane_colour + (255,))
-    d.line([at(cx, top + 2 * k), at(cx, bottom)], fill=GILT + (255,), width=round(1.3 * k))
-    return big
+def boot_field(width: int, height: int) -> dict:
+    """The field as simurvan.script lays it out on a screen `width` x
+    `height` in device pixels: the login screen's layout at scale k (the
+    height over 900, at least 1), every length k pixels a unit. `dots(n)`
+    gives each dot's left edge; `line` its first column and length."""
+    k = max(1, height // 900)
+    lay = greeter_layout(width / k, height / k)
+    lx = k * js_round(width / k / 2 - lay["lineW"] / 2)
+    return {"k": k, "lay": lay, "dot": k * lay["dot"], "step": k * lay["step"],
+            "dotTop": k * js_round(lay["dotY"] - lay["dot"] / 2), "lineY": k * lay["lineY"],
+            "lineX": lx, "lineW": k * lay["lineW"], "thick": k, "dotsMax": lay["dotsMax"],
+            "dots": lambda n: [k * x for x in dots_at(lay, width / k, n)]}
 
 
-def wing_foot(p: dict) -> tuple:
-    """A feather's foot from the screen's centre and the feathers' baseline:
-    Hairline.qml puts the feather's left edge at Math.round(centre + x -
-    width / 2), so a feather of odd width stands half a pixel right."""
-    return js_round(p["x"] - p["w"] / 2) + p["w"] / 2, -p["lift"]
+def dot(d: int, colour=SAFFRON) -> Image.Image:
+    """One dot `d` pixels across, as a round shape `d` wide at a whole
+    pixel: drawn DOT_SS times larger and reduced by area."""
+    big = Image.new("L", (d * DOT_SS, d * DOT_SS), 0)
+    ImageDraw.Draw(big).ellipse((0, 0, d * DOT_SS - 1, d * DOT_SS - 1), fill=255)
+    img = Image.new("RGBA", (d, d), colour + (0,))
+    img.putalpha(big.reduce(DOT_SS))
+    return img
 
 
-def wing_geometry(height: int, width: int = 0) -> dict:
-    """The wing on a screen `height` tall (and `width` wide; by default wide
-    enough not to matter): the login screen's layout and places, and the
-    sheet's size: `half` (its middle column, the screen's centre), `rows`
-    (a layer's height) and `base` (the baseline's row in a layer), with
-    two pixels of night around the feathers' turned outlines."""
-    lay = greeter_layout(width or height * 4, height)
-    places = wing_places(lay)
-    xs, ys = [], []
-    for p in places:
-        ox, oy = wing_foot(p)
-        th = math.radians(p["turn"])
-        for dx, dy in ((-p["w"] / 2, 0), (p["w"] / 2, 0), (-p["w"] / 2, -p["h"]), (p["w"] / 2, -p["h"])):
-            xs.append(ox + dx * math.cos(th) - dy * math.sin(th))
-            ys.append(oy + dx * math.sin(th) + dy * math.cos(th))
-    half = math.ceil(max(-min(xs), max(xs))) + 2
-    top, bottom = math.floor(min(ys)) - 2, math.ceil(max(ys)) + 2
-    return {"lay": lay, "places": places, "w": lay["w"], "half": half, "rows": bottom - top, "base": -top}
-
-
-def wing_sheet(height: int, width: int = 0) -> tuple:
-    """The wing's sheet for a screen `height` tall, and its geometry
-    (wing_geometry). A feather is the login screen's: feather.png's 24x48
-    stretched to its size, mirrored on the left, turned about its foot (the
-    middle of its bottom edge), the foot at its place; drawn from the
-    feather's shape, never from feather.png's pixels."""
-    geo = wing_geometry(height, width)
-    half, lh, base = geo["half"], geo["rows"], geo["base"]
-    sw = 2 * half
-    sheet = Image.new("RGBA", (sw, lh * 2 * WING), (0, 0, 0, 0))
-    n = 0
-    for colour in (SAFFRON, EMBER):
-        shape = feather_shape(colour, WING_K).convert("RGBa")
-        for p in geo["places"]:
-            ox, oy = wing_foot(p)
-            ox, oy = ox + half, oy + base
-            th = math.radians(p["turn"])
-            c, s = math.cos(th), math.sin(th)
-
-            def source(x, y, p=p, ox=ox, oy=oy, c=c, s=s):
-                x, y = x / WING_SS, y / WING_SS
-                dx = (x - ox) * c + (y - oy) * s
-                dy = -(x - ox) * s + (y - oy) * c
-                u, v = dx + p["w"] / 2, dy + p["h"]
-                if p["mirror"]:
-                    u = p["w"] - u
-                return u * 24 / p["w"] * WING_K, v * 48 / p["h"] * WING_K
-
-            x0, y0 = source(0, 0)
-            x1, y1 = source(1, 0)
-            x2, y2 = source(0, 1)
-            layer = shape.transform((sw * WING_SS, lh * WING_SS), Image.AFFINE,
-                                    (x1 - x0, x2 - x0, x0, y1 - y0, y2 - y0, y0), resample=Image.BICUBIC)
-            sheet.paste(layer.reduce(WING_SS).convert("RGBA"), (0, n * lh))
-            n += 1
-    return sheet, geo
+def dots_sheet() -> Image.Image:
+    """dots.png: every dot from DOT_MIN to DOT_MAX pixels across, each at
+    the top left of its own DOT_MAX-wide cell."""
+    n = DOT_MAX - DOT_MIN + 1
+    sheet = Image.new("RGBA", (n * DOT_MAX, DOT_MAX), SAFFRON + (0,))
+    for i in range(n):
+        sheet.paste(dot(DOT_MIN + i), (i * DOT_MAX, 0))
+    return sheet
 
 
 # The boot screen's Caps Lock hint (ADR 0091), the login screen's (ADR 0081
@@ -552,15 +414,17 @@ def wing_sheet(height: int, width: int = 0) -> tuple:
 # hinted to whole pixels, without letter spacing, so they are drawn here:
 # one image for each size the bird's ladder gives them. A screen of a
 # ladder size shows the drawn pixels, any other the next larger brought
-# down a few percent, as the bird and the wing are.
+# down a few percent, as the bird is.
 HINT_WORDS = "Caps Lock"     # Zafaran.js hint(caps, ""): never a layout's name at boot
-HINT_SHARE = 0.6             # Hairline.qml: font.pixelSize Math.max(10, Math.round(featherH * 0.6))
+HINT_SHARE = 1.35            # Hairline.qml: font.pixelSize Math.max(10, Math.round(dot * 1.35))
 HINT_MIN = 10
-HINT_DROP = 0.3              # Hairline.qml: y lineY + Math.max(3, Math.round(gap * 0.3))
-HINT_DROP_MIN = 3
+HINT_DROP = 1.2              # Hairline.qml: y lineY + Math.round(dot * 1.2)
 HINT_TRACK = 1               # Hairline.qml: font.letterSpacing 1
 HINT_OPACITY = 0.85          # Hairline.qml: opacity 0.85 (the script's, not the image's)
 HINT_SS = 8                  # the words are drawn this much larger, then reduced
+# Screens whose words are drawn too, beyond the bird's ladder: a portrait
+# and an ultrawide screen lay the field out by their width.
+HINT_SCREENS = ((800, 600), (1366, 768), (3440, 1440), (1200, 1920))
 # Inter 4.1's Inter.ttc, from github.com/rsms/inter/releases (Inter-4.1.zip,
 # SHA-256 9883fdd4...b11e, the file Arch's inter-font 4.1 installs; OFL-1.1):
 # another file may draw other words.
@@ -582,14 +446,15 @@ def hint_geometry(width: int, height: int) -> dict:
     stands (`drop`)."""
     k = hint_scale(height)
     lay = greeter_layout(width / k, height / k)
-    return {"k": k, "px": k * max(HINT_MIN, js_round(lay["fh"] * HINT_SHARE)), "track": k * HINT_TRACK,
-            "drop": k * max(HINT_DROP_MIN, js_round(lay["gap"] * HINT_DROP))}
+    return {"k": k, "px": k * max(HINT_MIN, js_round(lay["dot"] * HINT_SHARE)), "track": k * HINT_TRACK,
+            "drop": k * js_round(lay["dot"] * HINT_DROP)}
 
 
 def hint_ladder() -> list:
     """One entry for each size the words take on a screen of the bird's
     ladder, in the order of their size: (px, k), each drawn once."""
-    sizes = sorted({(g["px"], g["k"]) for g in (hint_geometry(h * 4, h) for h in SCREEN_HEIGHTS)})
+    screens = [(h * 4, h) for h in SCREEN_HEIGHTS] + list(HINT_SCREENS)
+    sizes = sorted({(g["px"], g["k"]) for g in (hint_geometry(w, h) for w, h in screens)})
     if len({px for px, _ in sizes}) != len(sizes):
         sys.exit("two of the hint's sizes share a font size; caps-<px>.png would not name one image")
     return sizes
@@ -638,9 +503,6 @@ def field_art() -> dict:
     return {
         "line.png": line(SAFFRON),
         "line-ember.png": line(EMBER),
-        "feather.png": feather(),
-        "feather-ember.png": feather(EMBER),
-        "glint.png": glint(),
     }
 
 

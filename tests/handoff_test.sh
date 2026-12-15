@@ -208,6 +208,13 @@ out=$(e2e_handoff_verdict "$W/night.tsv" "$W/all.log")
 check "a failure says every hop was built" grep -q "though every hop of ADR 0041 is built ($all)" <<<"$out"
 printf 'E2E: E2E-HANDOFF-HOPS %s\nE2E: E2E-HANDOFF-HOPS %s\n' "$all" "${all/leave=yes/leave=no}" >"$W/last.log"
 verdict 0 MEASURE "$W/night.tsv" "$W/last.log"
+# ADR 0180: a boot with no boot screen: the password to the desktop alone.
+nosplash_rows=('1.0 night' '1.1 night' '1.3 light' '#E2E-GREETER-READY 1.35' '#typed 3.0' '3.1 light' '3.2 light' '#E2E-DESKTOP-SHOWN 3.25' '3.3 light')
+tsv "$W/nosplash.tsv" "${nosplash_rows[@]}"
+out=$(e2e_handoff_verdict "$W/nosplash.tsv" "$W/all.log" nosplash)
+check "0180: with nosplash only the password to the desktop is judged" bash -c '[[ $1 == PASS* && $1 == *"no boot screen (ADR 0180)"* ]]' _ "$out"
+out=$(e2e_handoff_verdict "$W/nosplash.tsv" "$W/all.log")
+check "0180: without it the boot screen is still wanted" bash -c '[[ $1 == FAIL* && $1 == *"the boot screen was never seen"* ]]' _ "$out"
 
 # --- ADR 0074: the login, one fast picture ----------------------------------
 tsvm() { # tsvm FILE ROWS...: "seconds kind r,g,b" rows and "#mark seconds" marks
@@ -368,9 +375,11 @@ for f in "$X" "$B"; do
     check "$n sources handoff-lib.sh" grep -q '^source "$HERE/handoff-lib.sh"' "$f"
     check "$n watches boot 1 on to the desktop" grep -q 'QMP_WATCH=$watch QMP_WATCH_UNTIL=E2E-DESKTOP-SHOWN QMP_WATCH_MARKS=E2E-GREETER-READY QMP_WATCH_TAIL=2 QMP_WATCH_LIMIT=180' "$f"
     check "$n types the password on the watched boot (the typed mark)" grep -qF '"$log" E2E-GREETER-READY "$' <<<"$(flat "$f")"
-    check "$n judges boot 1's handoff to the desktop" grep -q 'if verdict=$(e2e_handoff_verdict "$WORK/handoff.tsv" "$WORK/boot1.log"); then' "$f"
-    check "$n still judges ADR 0040's part" grep -q 'verdict=$(python3 "$HERE/check_handoff.py" "$WORK/handoff.tsv")' "$f"
 done
+check "dualboot-x86_64.sh judges boot 1's handoff to the desktop" grep -q 'if verdict=$(e2e_handoff_verdict "$WORK/handoff.tsv" "$WORK/boot1.log"); then' "$B"
+check "dualboot-x86_64.sh still judges ADR 0040's part (its passphrase's boot screen)" grep -q 'verdict=$(python3 "$HERE/check_handoff.py" "$WORK/handoff.tsv")' "$B"
+check "0180: iso-x86_64.sh judges boot 1's password to the desktop alone" grep -q 'if verdict=$(e2e_handoff_verdict "$WORK/handoff.tsv" "$WORK/boot1.log" nosplash); then' "$X"
+check "0180: iso-x86_64.sh judges boot 1 straight to the login screen" grep -q 'elif verdict=$(python3 "$HERE/check_handoff.py" --nosplash "$WORK/handoff.tsv"); then' "$X"
 check "iso-x86_64.sh fails the run on a FAIL verdict" grep -q 'e2e_handoff_verdict .* else say "$verdict (handoff.tsv, shots/boot1-handoff-\*.png)" ok=0 fi' <<<"$(flat "$X")"
 check "dualboot-x86_64.sh's FAIL verdict reaches host.log as E2E: FAIL" grep -q 'e2e_handoff_verdict .* echo "E2E: $verdict' <<<"$(flat "$B")"
 for f in "$X" "$B"; do

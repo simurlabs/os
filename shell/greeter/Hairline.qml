@@ -2,42 +2,39 @@ import QtQuick
 import "Zafaran.js" as Z
 import "Handoff.js" as H
 
-// The password field of the login screen (ADR 0072), its feathers a wing
-// since ADR 0081: no box, a saffron hairline under the Simurgh and over it
-// a wing of Z.wing small saffron feathers fanned along a curve that rises
-// to its tips, as the bird's wings do. Typing lights Z.wingLit of them in
-// a pattern that turns at every key and opens the line to one length, so
-// how long the password is cannot be read off the screen; each key sends a
-// soft saffron glint from the line's centre to its ends. The Simurgh and
-// one quiet field, nothing to look at or click beside it (ADR 0072,
-// 2026-12-10: no lock, no eye). Tab turns the feathers into the password
-// in gilt and hides it again, for this attempt only: Return, a wrong
-// password and another person chosen hide it again at once, so the next
-// attempt and the next person never start with it on the screen (audit
-// LOGIN-TAB), and 15 s without a key does too (audit UI-9). Esc empties
-// the field, and while greetd checks a password gives that login up
-// (cancel, ADR 0162). A wrong password sheds the lit feathers: they loosen, drift a
-// few pixels, turn ember and fade, and the line stays a soft ember until
-// the next key; "Wrong password" is said under it (words, audit UI-6).
-// Caps Lock, or another keyboard layout than the machine's
-// first, is said in a tiny gilt word under the line, only then. The real input is a TextInput no one sees;
-// nothing it holds is drawn but by this item.
+// The password field of the login screen (ADR 0072; since ADR 0179 a row
+// of dots): no box, a quiet saffron hairline well under the Simurgh and
+// over it one small saffron dot for each character typed, as every login
+// screen people know draws them, centred, up to as many as the line holds.
+// Nothing shines, breathes or runs along it: a key adds or takes away a
+// dot, and that is all that moves. The Simurgh and one calm field,
+// nothing to look at or click beside it (ADR 0072, 2026-12-10: no lock, no
+// eye). Tab turns the dots into the password in gilt and hides it again,
+// for this attempt only: Return, a wrong password and another person
+// chosen hide it again at once, so the next attempt and the next person
+// never start with it on the screen (audit LOGIN-TAB), and 15 s without a
+// key does too (audit UI-9). Esc empties the field, and while greetd checks
+// a password gives that login up (cancel, ADR 0162). A wrong password: the
+// field is empty, the line a soft ember until the next key, and "Wrong
+// password" is said under it (words, audit UI-6); nothing shakes. Caps
+// Lock, or another keyboard layout than the machine's first, is said in a
+// small gilt word under the line, only then. The real input is a TextInput
+// no one sees; nothing it holds is drawn but by this item.
 //
 // A username (audit UI-5): while Greeter.qml asks for one (askingName: no
 // one is listed, or Ctrl+U), the same input takes it, drawn as typed in
-// gilt where the password shows with Tab, the wing at rest; Return gives
-// it in (submitted) and the field asks for the password. Ctrl+U asks for
-// a username at any time (askName).
+// gilt where the password shows with Tab, no dots; Return gives it in
+// (submitted) and the field asks for the password. Ctrl+U asks for a
+// username at any time (askName).
 //
 // From Return on the field becomes the progress line in place (ADR
-// 0074): the feathers fade, the hairline draws in to
-// the track (its length at rest) and fills from its left end with
+// 0074): the dots fade and the hairline fills from its left end with
 // `progress`, what has really happened of the desktop's start
 // (Handoff.js). The desktop's cover draws the same track at the same place
 // (shell/greeter/HandoffCover.qml) and carries it on.
 //
 // It fills the screen and draws where Zafaran.layout says, so the field
-// is exactly where the boot screen asked for the passphrase. A focus scope:
+// is exactly where the boot screen asks for the passphrase. A focus scope:
 // the window gives it the keyboard, and it gives it to the input.
 FocusScope {
     id: field
@@ -87,22 +84,14 @@ FocusScope {
     readonly property alias text: input.text
     readonly property int count: input.length
 
-    // ADR 0081: the wing. Its places on this screen, made once per size.
-    readonly property var places: Z.wingPlaces(layout)
-    // Each attempt's pattern starts somewhere else (seed) and turns at
-    // every key (step), so neither says how many characters were typed.
-    property int seed: Math.floor(Math.random() * Z.wing)
-    property int step: 0
-    readonly property var lit: count > 0 ? Z.wingLight(seed, step) : Z.wingDark()
-    // The feathers lit when the password was given in: what a wrong one
-    // sheds.
-    property var shed: Z.wingDark()
+    // ADR 0179: where each dot stands for what is typed now.
+    readonly property var dotsAt: Z.dots(layout, width, count)
     // Caps Lock, as the keys typed say it (and Greeter.qml from Hyprland).
     property bool capsLock: false
     // Another keyboard layout than the machine's first, by its name; ""
     // when it is the first (Greeter.qml, from Hyprland).
     property string keymap: ""
-    // Tab: the feathers become the password in gilt in Z.revealMs; it is
+    // Tab: the dots become the password in gilt in Z.revealMs; it is
     // hidden again at once (audit LOGIN-TAB).
     onRevealedChanged: {
         if (revealed)
@@ -159,10 +148,10 @@ FocusScope {
 
     TextInput {
         id: input
-        // Under the feathers, where a reader looks for it; drawn only when
+        // On the dots' row, where a reader looks for it; drawn only when
         // the password is shown.
         x: field.width / 2 - width / 2
-        y: field.layout.featherY + field.layout.featherH - height
+        y: Math.round(field.layout.dotY - height / 2)
         width: field.layout.lineMax
         horizontalAlignment: TextInput.AlignHCenter
         focus: true
@@ -179,7 +168,7 @@ FocusScope {
         // Shown only through onRevealedChanged: in over Z.revealMs, out at once.
         opacity: 0
         font.family: "Inter"
-        font.pixelSize: Math.max(13, Math.round(field.layout.featherH * 0.95))
+        font.pixelSize: Math.max(13, Math.round(field.layout.dot * 2))
         font.letterSpacing: 1.5
         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText | Qt.ImhNoAutoUppercase
         // For a screen reader (audit UI-6): a password edit while hidden
@@ -194,13 +183,6 @@ FocusScope {
         onTextChanged: {
             if (length > was)
                 field.typed();
-            // Every key turns the wing's pattern and sends one glint: the
-            // feathers are all there already, so a key never makes an image
-            // and typing never waits on drawing.
-            if (length !== was) {
-                field.step += 1;
-                glint.send();
-            }
             was = length;
             if (length > 0)
                 field.wrong = false;
@@ -212,11 +194,7 @@ FocusScope {
             if (text === "")
                 return;
             const p = text;
-            field.shed = field.lit;
             text = "";
-            // The next attempt's pattern starts somewhere new.
-            field.seed = Math.floor(Math.random() * Z.wing);
-            field.step = 0;
             field.submitted(p);
         }
         Keys.onPressed: event => {
@@ -249,115 +227,51 @@ FocusScope {
         }
     }
 
-    // The wing, centred over the line: every feather always there, each lit
-    // or at rest. It goes with the field from Return on (ADR 0074), and
-    // gives way to the password in gilt while Tab shows it.
+    // The dots, centred over the line: one for each character, as many as
+    // the line holds. A dot is a small round shape drawn by Qt at the
+    // screen's own pixels (sharp at any scale, software rendering too). It
+    // goes with the field from Return on (ADR 0074), and gives way to the
+    // password in gilt while Tab shows it.
     Item {
-        id: wingItem
-        objectName: "wing"
+        id: row
+        objectName: "dots"
         anchors.fill: parent
-        opacity: field.going ? 0 : 1
-        Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion; easing.type: Easing.OutCubic } }
-        Item {
-            id: plumage
-            objectName: "plumage"
-            anchors.fill: parent
-            opacity: field.revealed || field.askingName ? 0 : 1
-            Behavior on opacity { enabled: !field.still; NumberAnimation { duration: Z.revealMs; easing.type: Easing.OutCubic } }
-            Repeater {
-                model: field.places
-                Image {
-                    required property var modelData
-                    required property int index
-                    source: "art/feather.png"
-                    width: Math.round(field.layout.featherW * modelData.size)
-                    height: Math.round(field.layout.featherH * modelData.size)
-                    x: Math.round(field.width / 2 + modelData.x - width / 2)
-                    y: field.layout.featherY + field.layout.featherH - height - modelData.lift
-                    transformOrigin: Item.Bottom
-                    rotation: modelData.turn
-                    mirror: modelData.mirror
-                    smooth: true
-                    mipmap: true
-                    opacity: field.lit[index] ? 1 : Z.wingRest
-                    Behavior on opacity { enabled: !field.still; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                }
-            }
-        }
-    }
-
-    // A wrong password: the feathers it lit loosen, drift a few pixels out
-    // and down, turn ember and fade (loosen 0 to 1). With motion reduced
-    // they stay, still and ember, until the next key.
-    Item {
-        id: ember
-        objectName: "ember"
-        anchors.fill: parent
-        property real loosen: 1
-        visible: loosen < 1
-        readonly property real drift: Math.max(2, Math.round(field.layout.featherH * 0.22))
-        Connections {
-            target: field
-            function onWrongChanged() {
-                loosenRun.stop();
-                if (field.wrong && !field.still)
-                    loosenRun.start();
-                else
-                    ember.loosen = field.wrong ? 0 : 1;
-            }
-        }
-        NumberAnimation {
-            id: loosenRun
-            target: ember
-            property: "loosen"
-            from: 0
-            to: 1
-            duration: field.motion * 4.5
-            easing.type: Easing.InQuad
-        }
+        opacity: field.going || field.revealed || field.askingName ? 0 : 1
+        Behavior on opacity { enabled: !field.still; NumberAnimation { duration: Z.revealMs; easing.type: Easing.OutCubic } }
         Repeater {
-            model: field.places
-            Image {
-                required property var modelData
+            model: field.layout.dotsMax
+            Rectangle {
                 required property int index
-                readonly property real out: modelData.x === 0 ? 0 : (modelData.x > 0 ? 1 : -1)
-                source: "art/feather-ember.png"
-                visible: field.shed[index] === true
-                width: Math.round(field.layout.featherW * modelData.size)
-                height: Math.round(field.layout.featherH * modelData.size)
-                x: Math.round(field.width / 2 + modelData.x - width / 2 + out * ember.drift * ember.loosen)
-                y: field.layout.featherY + field.layout.featherH - height - modelData.lift + ember.drift * ember.loosen
-                transformOrigin: Item.Bottom
-                rotation: modelData.turn + out * 8 * ember.loosen
-                mirror: modelData.mirror
-                smooth: true
-                mipmap: true
-                opacity: 1 - ember.loosen
+                readonly property bool shown: index < field.dotsAt.length
+                objectName: "dot"
+                width: field.layout.dot
+                height: field.layout.dot
+                radius: field.layout.dot / 2
+                antialiasing: true
+                color: Z.saffron
+                // Hidden, a dot waits where it will appear: the next key
+                // shows it in place while the row slides to stay centred.
+                x: shown ? field.dotsAt[index] : Z.dots(field.layout, field.width, index + 1)[index]
+                y: Math.round(field.layout.dotY - height / 2)
+                visible: opacity > 0
+                opacity: shown ? 1 : 0
+                Behavior on opacity { enabled: !field.still; NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+                Behavior on x { enabled: !field.still; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
             }
         }
     }
 
-    // The hairline: saffron, or ember after a wrong password, crossfaded.
+    // The hairline: saffron, or ember after a wrong password, crossfaded;
+    // one length, still.
     Item {
         id: line
         objectName: "line"
-        readonly property real full: field.going ? H.trackWidth(field.layout) : Z.lineWidth(field.layout, field.count)
-        width: full
+        width: H.trackWidth(field.layout)
         height: 1
         x: Math.round(field.width / 2 - width / 2)
         y: field.layout.lineY
-        Behavior on width { enabled: !field.still; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        // At rest it breathes with the bird, softly.
-        property real breath: 1
-        SequentialAnimation on breath {
-            running: !field.still && field.phase === "idle" && field.count === 0
-            loops: Animation.Infinite
-            onRunningChanged: if (!running) line.breath = 1
-            NumberAnimation { from: 1; to: 0.7; duration: 2000; easing.type: Easing.InOutSine }
-            NumberAnimation { from: 0.7; to: 1; duration: 2000; easing.type: Easing.InOutSine }
-        }
         // The track: the hairline, dimmed, under the fill.
-        opacity: field.going ? 0.3 : breath
+        opacity: field.going ? 0.3 : Z.lineAlpha
         Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion } }
 
         Image {
@@ -373,37 +287,6 @@ FocusScope {
             smooth: true
             opacity: field.wrong ? 1 : 0
             Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion * 2 } }
-        }
-    }
-
-    // The glint a key sends (ADR 0081): one small saffron image over the
-    // line, its two points of light running from the centre to the ends as
-    // it widens, fading as they go. A key during a glint starts it again.
-    Image {
-        id: glint
-        objectName: "glint"
-        source: "art/glint.png"
-        smooth: true
-        property real run: 1
-        visible: run < 1 && !field.going
-        width: Math.max(1, Math.round(line.width * (0.12 + 0.88 * run)))
-        height: Math.max(3, Math.round(field.layout.featherH * 0.45))
-        x: Math.round(field.width / 2 - width / 2)
-        y: Math.round(field.layout.lineY + 0.5 - height / 2)
-        opacity: 1 - run * run
-        function send() {
-            glintRun.stop();
-            if (!field.still)
-                glintRun.start();
-        }
-        NumberAnimation {
-            id: glintRun
-            target: glint
-            property: "run"
-            from: 0
-            to: 1
-            duration: field.motion * 2.6
-            easing.type: Easing.OutCubic
         }
     }
 
@@ -427,20 +310,20 @@ FocusScope {
     }
 
     // Caps Lock, or another layout than the machine's first (ADR 0081): a
-    // tiny gilt word under the line, only while it is so.
+    // small gilt word under the line, only while it is so.
     Text {
         id: hint
         objectName: "hint"
         readonly property string says: Z.hint(field.capsLock, field.keymap)
         x: Math.round(field.width / 2 - width / 2)
-        y: field.layout.lineY + Math.max(3, Math.round(field.layout.gap * 0.3))
+        y: field.layout.lineY + Math.round(field.layout.dot * 1.2)
         text: says
         // A layout's name is the system's words, not this screen's markup
         // (audit UI-8).
         textFormat: Text.PlainText
         color: Z.gilt
         font.family: "Inter"
-        font.pixelSize: Math.max(10, Math.round(field.layout.featherH * 0.6))
+        font.pixelSize: Math.max(10, Math.round(field.layout.dot * 1.35))
         font.letterSpacing: 1
         opacity: says !== "" && !field.going ? 0.85 : 0
         Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion } }
@@ -453,7 +336,7 @@ FocusScope {
     // (audit UI-8).
     Text {
         x: field.width / 2 - width / 2
-        y: field.layout.lineY + field.layout.gap + (hint.says !== "" ? hint.height : 0)
+        y: field.layout.lineY + Math.round(field.layout.dot * 1.2) + (hint.says !== "" ? hint.height + Math.round(field.layout.dot * 0.5) : 0)
         width: Math.min(field.width * 0.8, implicitWidth)
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
@@ -461,8 +344,9 @@ FocusScope {
         textFormat: Text.PlainText
         color: Z.parchment
         font.family: "Inter"
-        font.pixelSize: Math.max(13, Math.round(field.layout.icon * 0.85))
-        opacity: field.words !== "" && !field.going ? 1 : 0
+        font.pixelSize: Math.max(12, Math.round(field.layout.dot * 1.55))
+        font.letterSpacing: 0.5
+        opacity: field.words !== "" && !field.going ? 0.9 : 0
         Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion * 2 } }
     }
 }

@@ -187,8 +187,10 @@ check "the Packages workflow publishes both when not published" grep -q 'for p i
 check "move-snapshot.sh follows both" grep -q 'for name in plymouth greetd; do' "$ROOT/packaging/move-snapshot.sh"
 check "move-snapshot.yml commits both PKGBUILDs" bash -c \
     "grep -q 'packaging/plymouth/PKGBUILD' '$ROOT/.github/workflows/move-snapshot.yml' && grep -q 'packaging/greetd/PKGBUILD' '$ROOT/.github/workflows/move-snapshot.yml'"
-check "iso-guest.sh checks both and the renderer in the initramfs" bash -c \
-    "grep -q 'boot handoff builds' '$ROOT/tests/e2e/iso-guest.sh' && grep -q 'lsinitcpio -x /boot/initramfs-linux.img' '$ROOT/tests/e2e/iso-guest.sh'"
+# ADR 0180: the unencrypted install (iso-guest.sh) has no Plymouth in its
+# initramfs; the encrypted one (dual-guest.sh) carries the renderer there.
+check "iso-guest.sh checks both builds; dual-guest.sh the renderer in the encrypted root's initramfs" bash -c \
+    "grep -q 'boot handoff builds' '$ROOT/tests/e2e/iso-guest.sh' && grep -q 'lsinitcpio -x /boot/initramfs-linux.img' '$ROOT/tests/e2e/dual-guest.sh' && grep -q 'CLOSEFB' '$ROOT/tests/e2e/dual-guest.sh'"
 
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))
