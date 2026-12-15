@@ -17,7 +17,8 @@
 # 1. The keyring that is published: candidates' copy when an earlier run
 #    stored one (so every channel serves the same bytes), else PACKAGE,
 #    signed here by REPO_OLD_KEY_FPR. Either is checked again
-#    (check-keyring-package.sh) and its .sig must be the old key's alone.
+#    (check-keyring-package.sh) and its .sig must be one good signature by
+#    the old key, neither expired nor revoked (packaging/signature.sh).
 # 2. candidates (ADR 0013) stores it for good: what Promote's next cut
 #    takes for stable, and what a machine that missed the transition
 #    installs by hand (pacman -U, docs/KEY-ROTATION.md).
@@ -36,6 +37,8 @@ shopt -s inherit_errexit
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=repo.conf
 source "$HERE/repo.conf"
+# shellcheck source=signature.sh
+source "$HERE/signature.sh"
 die() { printf 'key-transition: %s\n' "$*" >&2; exit 1; }
 say() { printf '==> %s\n' "$*"; }
 (($# == 1)) || die "usage: key-transition.sh PACKAGE"
@@ -53,13 +56,14 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 get() { curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 -o "$1" "$2"; }
 
-# only_old SIG DATA: SIG is a good signature of DATA, exactly one, and its
-# primary key is the old key.
+# only_old SIG DATA: SIG is one good signature of DATA by a key neither
+# expired nor revoked (packaging/signature.sh, audit RV-CI-6), whose
+# primary is the old key.
 only_old() {
-    local status
+    local status fpr
     status=$(gpg --batch --status-fd 1 --verify "$1" "$2" 2>/dev/null) || return 1
-    [[ $(grep -c '^\[GNUPG:\] NEWSIG' <<<"$status") -eq 1 ]] || return 1
-    awk '$2 == "VALIDSIG" { print ($12 != "" ? $12 : $3) }' <<<"$status" | grep -qx "$OLD"
+    fpr=$(sig_signer "$status") || return 1
+    [[ $fpr == "$OLD" ]]
 }
 
 name=$(basename -- "$1")

@@ -1,0 +1,43 @@
+# audit RV-CI-6: regression tests, before (origin/main's release-iso.sh and repo-audit.sh with only the new tests) and after
+
+## Before
+### tests/release_iso_test.sh
+```
+FAIL an ISO signed by a key that has expired (accepted, or refused for another reason)
+==> simurvan-2026.12.01-x86_64.iso: SHA-256 and signature good, medium manifest signed, all by 25261C98421104D699929EA82838FE694042573D; a release build
+FAIL an ISO signed by a key that is revoked (accepted, or refused for another reason)
+==> simurvan-2026.12.01-x86_64.iso: SHA-256 and signature good, medium manifest signed, all by 097EC13445E47C60F736DE418CB7382CDD0B18EE; a release build
+FAIL a .sig with two signatures (accepted, or refused for another reason)
+==> simurvan-2026.12.01-x86_64.iso: SHA-256 and signature good, medium manifest signed, all by 5D8B1D21CC0B7C1E83A0C8CCF1B207F1546931B4; a release build
+release-iso: 51 passed, 3 failed
+```
+### tests/repo_audit_test.sh
+```
+FAIL a package signed by a trusted key that has expired (accepted, or refused for another reason)
+repo-audit: every check passed
+FAIL a package whose .sig holds a second signature beside the good one (accepted, or refused for another reason)
+repo-audit: every check passed
+repo audit: 50 passed, 2 failed
+```
+
+### packaging/key-transition.sh's only_old (review of this fix, PR8-5)
+The same gap in the key transition: `only_old` took one VALIDSIG naming the
+old key, so candidates' keyring signed by an expired key of the old key
+(EXPKEYSIG, gpg exit 0) was published as "one signature by" it. The new
+case, run against key-transition.sh without the change (its output shown):
+```
+FAIL key-transition.sh refuses candidates' keyring signed by a key of the old key that has expired
+==> simurvan-keyring-20261213-1-any.pkg.tar.zst is in candidates already (an earlier run): publishing that copy
+check-keyring-package: simurvan-keyring-20261213-1-any.pkg.tar.zst trusts 6F45AF6FE32DA2140C81E0878D6C597DA74AC7E6 2F5E66314F8EC8A1E95A4D15A0DE7413E1F32B60, revokes nothing
+==> candidates: simurvan-keyring-20261213-1-any.pkg.tar.zst
+.../kt-exp/key-transition.sh: line 79: .../kt-exp/publish-github.sh: No such file or directory
+key rotation: 65 passed, 1 failed
+```
+(The test's copy has no publish-github.sh: reaching it means the signature was taken.)
+
+## After
+```
+release-iso: 54 passed, 0 failed
+repo audit: 53 passed, 0 failed
+key rotation: 66 passed, 0 failed
+```

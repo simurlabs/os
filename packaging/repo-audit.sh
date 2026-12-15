@@ -55,6 +55,8 @@ ROOT=$(cd -- "$HERE/.." && pwd)
 source "$HERE/repo.conf"
 # shellcheck source=snapshot.conf
 source "$HERE/snapshot.conf"
+# shellcheck source=signature.sh
+source "$HERE/signature.sh"
 die() { printf 'repo-audit: %s\n' "$*" >&2; exit 2; }
 FAILS=0
 ok() { printf 'ok    %s\n' "$*"; }
@@ -78,14 +80,20 @@ get() { curl -fsSL --retry 3 -o "$2" -- "$1" 2>/dev/null; }
 export GNUPGHOME=$work/gnupg
 install -d -m700 -- "$GNUPGHOME"
 gpg --batch --quiet --dearmor <"$KEYRING" >"$work/key.gpg" 2>/dev/null || die "cannot read the key $KEYRING"
-# The primary key fingerprint that made a good signature, or nothing.
+# The primary key fingerprint of SIG's one good signature of FILE, or
+# nothing: as pacman takes it, a check that fails, a signature by an
+# expired or revoked key, an expired signature, and several signatures are
+# none (packaging/signature.sh, audit RV-CI-6).
 signer() { # signer SIG FILE
+    local status fpr
     if command -v gpgv >/dev/null; then
-        gpgv --status-fd 1 --keyring "$work/key.gpg" -- "$1" "$2" 2>/dev/null || true
+        status=$(gpgv --status-fd 1 --keyring "$work/key.gpg" -- "$1" "$2" 2>/dev/null) || return 0
     else
-        gpg --batch --no-default-keyring --keyring "$work/key.gpg" --trust-model always \
-            --status-fd 1 --verify -- "$1" "$2" 2>/dev/null || true
-    fi | awk '$2 == "VALIDSIG" { print $NF; exit }'
+        status=$(gpg --batch --no-default-keyring --keyring "$work/key.gpg" --trust-model always \
+            --status-fd 1 --verify -- "$1" "$2" 2>/dev/null) || return 0
+    fi
+    fpr=$(sig_signer "$status") || return 0
+    printf '%s' "$fpr"
 }
 # A good signature by one of KEY_FPRS; SIGNER says whose.
 SIGNER=
