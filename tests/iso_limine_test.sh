@@ -148,13 +148,15 @@ s = open(sys.argv[1]).read()
 block = s[s.index("pub const LOOK"):]
 block = block[:block.index("];")]
 for k, v in re.findall(r'\(\s*"([a-z_]+)",\s*"([^"]*)",?\s*\)', block):
-    print(f"{k}: {v}")
+    print(f"{k}: {v}".rstrip())
 PY
 )
 printf '%s\n' "$look" >"$tmp/look"
 sed -n '/^interface_branding:/,/^terse:/p' "$c" | sed 's/^\(wallpaper: .*\)#[0-9a-f]\{128\}$/\1/' >"$tmp/look-iso"
-check "limine.rs has 12 look options" test "$(wc -l <"$tmp/look")" -eq 12
+check "limine.rs has 14 look options" test "$(wc -l <"$tmp/look")" -eq 14
 check "the ISO's look is limine.rs's" cmp -s "$tmp/look" "$tmp/look-iso"
+check "the menu names no Limine version: the branding is set, empty (ADR 0176)" grep -qx 'interface_branding:' "$c"
+check "the menu is the boot screen's night" grep -qx 'backdrop: 1A1D24' "$c"
 # The ISO E2E adds its options to the Simurvan entry in the ESP
 # (tests/e2e/iso-esp.sh); here on the image itself.
 check "esp_add_options edits the Simurvan entry" esp_add_options "$d/efiboot.img" "script=http://x/live.sh console=ttyS0,115200"

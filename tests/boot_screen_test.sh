@@ -43,7 +43,7 @@ for i, h in enumerate(ladder):
         assert got == h, (name, got)
 PY
 check "every image of the theme and of the login screen has its sum" bash -c "
-    diff <(cd '$ROOT' && ls shell/greeter/art/*.png shell/greeter/art/*.svg system/usr/share/simurvan/boot/plymouth/*.png) \
+    diff <(cd '$ROOT' && ls shell/greeter/art/*.png shell/greeter/art/*.svg system/usr/share/simurvan/boot/limine.png system/usr/share/simurvan/boot/plymouth/*.png) \
          <(grep -v '^#' '$ROOT/packaging/art/boot-art.sha256' | awk '{print \$2}')"
 # ADR 0072: the login screen's bird is the boot screen's artwork, drawn
 # from its SVG at the screen's pixels; the passphrase field is the login
@@ -290,6 +290,22 @@ cn_paint none
 check "UI-15: a framebuffer with no device is left alone" test "$(cat "$cn/fb0")" = bird
 check "the greeter rises out of Zafaran night" \
     grep -q 'background_color = "rgb(1a1d24)"' "$ROOT/system/usr/share/simurvan/greeter/hyprland.lua"
+
+# --- Limine's menu, in the night it hands over to (ADR 0176) -------------------
+# The menu Limine shows (a key held at start, or another system beside
+# Simurvan) is the boot screen's night with the Simurgh above its entries:
+# tests/limine_menu.py, from limine.rs's LOOK (the ISO's is the same,
+# tests/iso_limine_test.sh) and the committed wallpaper.
+MENU=$ROOT/tests/limine_menu.py
+check "the menu's backdrop is the boot screen's night (#1A1D24)" python3 "$MENU" "$ROOT" night
+check "the wallpaper is shown as drawn, on the night's own colour (term_background FF1A1D24)" python3 "$MENU" "$ROOT" veil
+check "every edge pixel of the wallpaper is the backdrop: no edge at any screen size" python3 "$MENU" "$ROOT" border
+check "the Simurgh and its halo stay clear of every line of the menu, 1280x720 to 4K" python3 "$MENU" "$ROOT" clear
+check "every colour of the menu's text is at least 4.5:1 on the night (WCAG AA)" python3 "$MENU" "$ROOT" contrast
+check "the wallpaper is drawn by make-boot-art.py from the Simurgh, and pinned" bash -c "
+    grep -qF '  system/usr/share/simurvan/boot/limine.png' '$ROOT/packaging/art/boot-art.sha256' &&
+    grep -q '^def limine_wallpaper(svg' '$ROOT/packaging/art/make-boot-art.py'"
+refuse "the wallpaper no longer sets the name in Libron" grep -qE 'ImageFont\.truetype\(font_path, size\)|NAME = "SIMURVAN"' "$ROOT/packaging/art/make-boot-art.py"
 
 # --- the ISO's loaders ---------------------------------------------------------
 quiet="quiet splash loglevel=3 udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 $night"
