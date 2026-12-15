@@ -1,0 +1,51 @@
+# audit RV-CI-1: regression tests, before (origin/main d68b39f with only the new tests) and after (fix/review-signing)
+
+## Before
+### the RX-CI-3 step of packages.yml (main) on a renamed keyring
+```
+main's RX-CI-3 step on out/zz-1-1-any.pkg.tar.zst (.PKGINFO pkgname = simurvan-keyring): rc=0
+```
+### tests/publish_github_test.sh
+```
+FAIL a keyring under another file name is refused (it went through)
+FAIL a kernel headers file that is another package is refused (it went through)
+FAIL another version under a package's name is refused (it went through)
+FAIL a package no recipe builds is refused (it went through)
+FAIL ... on candidates too (not said: stranger is not a package this checkout)
+FAIL a keyring that is not this checkout's is refused under its own name (it went through)
+FAIL ... and nothing was uploaded
+publish-github: 63 passed, 7 failed
+```
+### tests/signing_isolation_test.sh
+```
+FAIL packages.yml job publish: checks the packages before the key is imported (audit RV-CI-1)
+FAIL packages.yml job hardware-kernels-publish: checks the packages before the key is imported (audit RV-CI-1)
+FAIL packages-aarch64.yml job publish: checks the packages before the key is imported (audit RV-CI-1)
+signing isolation: 47 passed, 3 failed
+```
+
+### a .PKGINFO line repo-add reads and the first check-packages.sh skipped (review of this fix, PR8-1)
+repo-add reads every `.PKGINFO` line as `IFS=' =' read -r key value`, the
+last value of a key winning, so `pkgname=simurvan-keyring` after
+`pkgname = simurvan-snapshot` lists the file as simurvan-keyring. The new
+cases, run against this commit's check-packages.sh without the line check:
+```
+FAIL a second pkgname written key=value is refused (it went through)
+FAIL ... and one with other spacing (it went through)
+FAIL ... and one indented (it went through)
+FAIL ... and nothing was uploaded
+publish-github: 69 passed, 4 failed
+FAIL packages.yml-publish: a second pkgname written key=value stops the publish
+FAIL packages.yml-publish: ... and one with other spacing
+FAIL packages.yml-hardware-kernels-publish: a second pkgname written key=value stops the publish
+FAIL packages.yml-hardware-kernels-publish: ... and one with other spacing
+FAIL packages-aarch64.yml-publish: a second pkgname written key=value stops the publish
+FAIL packages-aarch64.yml-publish: ... and one with other spacing
+signing isolation: 65 passed, 6 failed
+```
+
+## After
+```
+publish-github: 73 passed, 0 failed
+signing isolation: 71 passed, 0 failed
+```

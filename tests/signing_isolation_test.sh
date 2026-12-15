@@ -21,9 +21,11 @@
 # - packaging/import-signing-key.sh takes a signing-subkey-only export
 #   (primary stubbed), still holds the primary fingerprint to the one
 #   named, signs with the subkey, refuses a wrong, missing or certify-only
-#   key, and exports the least that signs.
+#   key, and exports the least that signs;
+# - each publish job checks the packages a build handed on before its key
+#   is imported (packaging/check-packages.sh, audit RV-CI-1).
 #
-# Needs bash, python3 with PyYAML, gpg.
+# Needs bash, python3 with PyYAML, gpg, zstd, cmp.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -159,21 +161,51 @@ if c.get("group") == "packages-publish" or c.get("queue") != "max" or c.get("can
 assert not bad, "\n".join(bad)
 PY
 
-# Packages' publish checks a simurvan-keyring the build handed on before
-# the key is imported, and a forged one stops it (audit RX-CI-3).
-python3 - "$ROOT/.github/workflows/packages.yml" >"$W/kr-step.sh" <<'PY'
+# Every job that signs what a build handed on checks each package before
+# the key is imported: its file name is what its .PKGINFO says, its name
+# one this checkout builds, and a simurvan-keyring this checkout's,
+# whatever the file is called (audit RX-CI-3, RV-CI-1).
+for jf in packages.yml:publish packages.yml:hardware-kernels-publish packages-aarch64.yml:publish; do
+    python3 - "$ROOT/.github/workflows/${jf%%:*}" "${jf#*:}" >"$W/check-${jf/:/-}.sh" <<'PY'
 import sys, yaml
-steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["publish"]["steps"]
-names = [s.get("name") for s in steps]
-k, i = names.index("A keyring package is this checkout's"), names.index("Import the signing key")
-assert k < i, names
-print(steps[k]["run"])
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"][sys.argv[2]]["steps"]
+at = [i for i, s in enumerate(steps) if "packaging/check-packages.sh " in (s.get("run") or "")]
+imp = [i for i, s in enumerate(steps) if "import-signing-key.sh" in (s.get("run") or "")]
+assert len(at) == 1 and len(imp) == 1 and at[0] < imp[0], (at, imp)
+print(steps[at[0]]["run"])
 PY
-check "Packages' publish checks a keyring package before the key is imported (audit RX-CI-3)" test -s "$W/kr-step.sh"
-mkdir -p "$W/kr/out" "$W/kr-none/out" && ln -s "$ROOT/packaging" "$W/kr/packaging" && ln -s "$ROOT/packaging" "$W/kr-none/packaging"
-printf 'not this checkout'"'"'s keyring' >"$W/kr/out/simurvan-keyring-99-1-any.pkg.tar.zst"
-check "... and a keyring the build forged stops the publish" fails bash -c "cd '$W/kr' && sh -e '$W/kr-step.sh'"
-check "... while a build without one goes on" bash -c "cd '$W/kr-none' && sh -e '$W/kr-step.sh'"
+    check "${jf/:/ job }: checks the packages before the key is imported (audit RV-CI-1)" test -s "$W/check-${jf/:/-}.sh"
+done
+# case NAME FILE PKGNAME VERSION ARCH [LINE]: $W/case-NAME/out/FILE, a package whose .PKGINFO says PKGNAME VERSION ARCH, then LINE
+KRV=$(bash -c '. "$1"; printf "%s-%s" "$pkgver" "$pkgrel"' _ "$ROOT/packaging/simurvan-keyring/PKGBUILD")
+case_() {
+    local d=$W/case-$1 s=$W/case-$1-src
+    mkdir -p "$d/out" "$s"
+    [[ -e $d/packaging ]] || ln -s "$ROOT/packaging" "$d/packaging"
+    printf 'pkgname = %s\npkgver = %s\narch = %s\n' "$3" "$4" "$5" >"$s/.PKGINFO"
+    [[ -z ${6:-} ]] || printf '%s\n' "$6" >>"$s/.PKGINFO"
+    tar -C "$s" -cf - .PKGINFO | zstd -q -f -o "$d/out/$2"
+}
+case_ good simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any
+case_ forged "simurvan-keyring-$KRV-any.pkg.tar.zst" simurvan-keyring "$KRV" any
+case_ renamed zz-1-1-any.pkg.tar.zst simurvan-keyring 999-1 any
+case_ headers linux-t2-headers-7.3.6.arch1-1-x86_64.pkg.tar.zst simurvan-keyring 999-1 any
+case_ stranger stranger-1-1-any.pkg.tar.zst stranger 1-1 any
+# repo-add reads either line as pkgname, the last one winning.
+case_ splitname simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any pkgname=simurvan-keyring
+case_ spaced simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any 'pkgname  =  simurvan-keyring'
+# stops CASE STEP PATTERN: STEP fails in $W/case-CASE, saying PATTERN
+stops() { ! (cd "$W/case-$1" && sh -e "$W/check-$2.sh") >"$W/stop-$1-$2.out" 2>&1 && grep -Eq -- "$3" "$W/stop-$1-$2.out"; }
+for jf in packages.yml-publish packages.yml-hardware-kernels-publish packages-aarch64.yml-publish; do
+    [[ -s $W/check-$jf.sh ]] || continue
+    check "$jf: a build's packages that are what they say go on" bash -c "cd '$W/case-good' && sh -e '$W/check-$jf.sh'"
+    check "$jf: a keyring the build forged stops the publish" stops forged "$jf" "simurvan-keyring-$KRV-any.pkg.tar.zst: a simurvan-keyring that is not this checkout's"
+    check "$jf: a keyring under another file name stops the publish" stops renamed "$jf" 'zz-1-1-any\.pkg\.tar\.zst: its \.PKGINFO says simurvan-keyring 999-1 any'
+    check "$jf: a kernel headers file that is a keyring stops the publish" stops headers "$jf" 'linux-t2-headers-.*: its \.PKGINFO says simurvan-keyring'
+    check "$jf: a package this checkout does not build stops the publish" stops stranger "$jf" 'stranger is not a package this checkout'
+    check "$jf: a second pkgname written key=value stops the publish" stops splitname "$jf" 'simurvan-snapshot-1-1-any\.pkg\.tar\.zst: its \.PKGINFO has a line repo-add would read otherwise: 4:pkgname=simurvan-keyring'
+    check "$jf: ... and one with other spacing" stops spaced "$jf" 'repo-add would read otherwise: 4:pkgname  =  simurvan-keyring'
+done
 
 check "Packages (aarch64) builds on pull requests with no key; only main's publish job signs" python3 - "$ROOT/.github/workflows/packages-aarch64.yml" <<'PY'
 import sys, yaml

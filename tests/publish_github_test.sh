@@ -9,9 +9,11 @@
 # the release's own asset, read through the API; a database that cannot be
 # read (5xx), one that another publish replaced meanwhile, and a release
 # with packages but no database each stop the publish before anything is
-# uploaded or removed, and the normal path adds and keeps as before. Needs
-# python3, curl, jq, gpg, zstd, bsdtar, repo-add, vercmp; no root, nothing outside a
-# temporary directory.
+# uploaded or removed, and the normal path adds and keeps as before. A
+# package must be what its .PKGINFO says and one the recipes build, and a
+# keyring this checkout's (audit RV-CI-1). Needs python3, curl, jq, gpg,
+# zstd, bsdtar, repo-add, vercmp; no root, nothing outside a temporary
+# directory.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -37,8 +39,21 @@ export GNUPGHOME=$work/gnupg
 mkdir -m700 "$GNUPGHOME"
 gpg --batch --quiet --quick-gen-key --passphrase '' 'throwaway <test@simurvan.invalid>' ed25519 sign never 2>/dev/null
 mkdir -p "$work/pkgs"
-p=$work/pkgs/tool-1.0-1-x86_64.pkg.tar.zst
-head -c 2000 /dev/urandom >"$p"
+# The names the stand-in checkout's recipes build (check-packages.sh
+# refuses any other): every package below.
+mkdir -p "$work/recipes/all"
+printf 'pkgname=(tool alpha beta gamma delta epsilon zeta eta theta iota kappa lambda lambda2 quickshell)\n' >"$work/recipes/all/PKGBUILD"
+export PUBLISH_RECIPES=$work/recipes
+mkpkg() { # mkpkg NAME [VERSION]: $work/pkgs/NAME-VERSION-x86_64.pkg.tar.zst (1.0-1), a .PKGINFO and one file
+    local v=${2:-1.0-1}
+    local d=$work/src-$1 f=$work/pkgs/$1-$v-x86_64.pkg.tar.zst
+    rm -rf "$d" && mkdir -p "$d/usr/share/$1"
+    printf 'pkgname = %s\npkgbase = %s\npkgver = %s\npkgdesc = test\narch = x86_64\nlicense = GPL-3.0-only\nsize = 6\n' "$1" "$1" "$v" >"$d/.PKGINFO"
+    printf '%s\n' "$1" >"$d/usr/share/$1/file"
+    tar -C "$d" -cf - .PKGINFO usr | zstd -q -f -o "$f"
+    printf '%s' "$f"
+}
+p=$(mkpkg tool 1.0-1)
 gpg --batch --quiet --detach-sign -o "$p.sig" "$p"
 
 export GH_TOKEN=test-token PUBLISH_API=http://127.0.0.1:$port PUBLISH_UPLOADS=http://127.0.0.1:$port
@@ -61,8 +76,7 @@ s = json.load(open(sys.argv[1]))
 s["releases"][0]["make_latest"] = "true"
 json.dump(s, open(sys.argv[1], "w"))
 EOF
-q=$work/pkgs/tool-1.1-1-x86_64.pkg.tar.zst
-head -c 2000 /dev/urandom >"$q"
+q=$(mkpkg tool 1.1-1)
 gpg --batch --quiet --detach-sign -o "$q.sig" "$q"
 check "publish to the existing release" publish candidates "$q"
 check "still one release" bash -c "[[ \$(jq '.releases | length' '$work/gh/state.json') == 1 ]]"
@@ -72,15 +86,6 @@ check "the new package was added" bash -c "[[ \$(jq '.releases[0].assets | lengt
 # ------------------------------------------------- a pacman channel (SH-2)
 KEY_FPR=$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr:/ { print $10; exit }')
 export KEY_FPR
-mkpkg() { # mkpkg NAME [VERSION]: $work/pkgs/NAME-VERSION-x86_64.pkg.tar.zst (1.0-1), a .PKGINFO and one file
-    local v=${2:-1.0-1}
-    local d=$work/src-$1 f=$work/pkgs/$1-$v-x86_64.pkg.tar.zst
-    rm -rf "$d" && mkdir -p "$d/usr/share/$1"
-    printf 'pkgname = %s\npkgbase = %s\npkgver = %s\npkgdesc = test\narch = x86_64\nlicense = GPL-3.0-only\nsize = 6\n' "$1" "$1" "$v" >"$d/.PKGINFO"
-    printf '%s\n' "$1" >"$d/usr/share/$1/file"
-    tar -C "$d" -cf - .PKGINFO usr | zstd -q -f -o "$f"
-    printf '%s' "$f"
-}
 st=$work/gh/state.json
 names() { jq -r '.releases[] | select(.tag_name == "testing") | .assets[].name' "$st" | sort | tr '\n' ' '; }
 db_digest() { jq -r '.releases[] | select(.tag_name == "testing") | .assets[] | select(.name == "simurvan.db") | .digest' "$st"; }
@@ -273,6 +278,37 @@ check "... and its signature" grep -qw alpha-1.0-1-x86_64.pkg.tar.zst.sig <<<"$(
 check "stable: the next publish" publish stable "$(mkpkg lambda2)"
 check "... removes 1.0-1, which neither of the last two databases names" absent alpha-1.0-1-x86_64.pkg.tar.zst "$(snames)"
 check "... and 2.0-1 stays" grep -qw alpha-2.0-1-x86_64.pkg.tar.zst <<<"$(snames)"
+
+# ------------------------------------ what a package is, from its .PKGINFO (audit RV-CI-1)
+# repo-add names a database entry by the package's .PKGINFO, not its file
+# name: a file whose name says something else, a name this checkout's
+# recipes do not build, and a simurvan-keyring that is not this
+# checkout's, whatever the file is called, are refused before anything is
+# signed or uploaded, on every channel.
+odd() { # odd FILE PKGNAME VERSION ARCH [LINE]: $work/odd/FILE whose .PKGINFO says PKGNAME VERSION ARCH, then LINE
+    local d=$work/odd-src
+    rm -rf "$d" && mkdir -p "$d" "$work/odd"
+    printf 'pkgname = %s\npkgver = %s\narch = %s\nlicense = GPL-3.0-only\n' "$2" "$3" "$4" >"$d/.PKGINFO"
+    [[ -z ${5:-} ]] || printf '%s\n' "$5" >>"$d/.PKGINFO"
+    tar -C "$d" -cf - .PKGINFO | zstd -q -f -o "$work/odd/$1"
+    printf '%s' "$work/odd/$1"
+}
+KRV=$(bash -c '. "$1"; printf "%s-%s" "$pkgver" "$pkgrel"' _ "$ROOT/packaging/simurvan-keyring/PKGBUILD")
+# The stand-in checkout builds a keyring too, so the last case reaches the keyring check.
+mkdir -p "$work/recipes/keyring" && printf 'pkgname=simurvan-keyring\n' >"$work/recipes/keyring/PKGBUILD"
+before=$(snames)
+refused "a keyring under another file name is refused" 'its \.PKGINFO says simurvan-keyring 999-1 any' publish stable "$(odd zz-1-1-any.pkg.tar.zst simurvan-keyring 999-1 any)"
+refused "a kernel headers file that is another package is refused" 'linux-t2-headers-7\.3\.6\.arch1-1-x86_64\.pkg\.tar\.zst: its \.PKGINFO says simurvan-keyring' publish stable "$(odd linux-t2-headers-7.3.6.arch1-1-x86_64.pkg.tar.zst simurvan-keyring 999-1 any)"
+refused "another version under a package's name is refused" 'its \.PKGINFO says alpha 9\.0-1 x86_64' publish stable "$(odd alpha-3.0-1-x86_64.pkg.tar.zst alpha 9.0-1 x86_64)"
+refused "a package no recipe builds is refused" 'stranger is not a package this checkout' publish stable "$(odd stranger-1-1-any.pkg.tar.zst stranger 1-1 any)"
+refused "... on candidates too" 'stranger is not a package this checkout' publish candidates "$work/odd/stranger-1-1-any.pkg.tar.zst"
+# repo-add reads `pkgname=simurvan-keyring` and `pkgname  =  simurvan-keyring`
+# as pkgname, the last one winning: a line in any form but makepkg's is refused.
+refused "a second pkgname written key=value is refused" "alpha-3\.0-1-x86_64\.pkg\.tar\.zst: its \.PKGINFO has a line repo-add would read otherwise: 5:pkgname=simurvan-keyring" publish stable "$(odd alpha-3.0-1-x86_64.pkg.tar.zst alpha 3.0-1 x86_64 pkgname=simurvan-keyring)"
+refused "... and one with other spacing" "repo-add would read otherwise: 5:pkgname  =  simurvan-keyring" publish stable "$(odd alpha-3.1-1-x86_64.pkg.tar.zst alpha 3.1-1 x86_64 'pkgname  =  simurvan-keyring')"
+refused "... and one indented" "repo-add would read otherwise: 5: pkgname = simurvan-keyring" publish stable "$(odd alpha-3.2-1-x86_64.pkg.tar.zst alpha 3.2-1 x86_64 ' pkgname = simurvan-keyring')"
+refused "a keyring that is not this checkout's is refused under its own name" 'not this checkout' publish stable "$(odd "simurvan-keyring-$KRV-any.pkg.tar.zst" simurvan-keyring "$KRV" any)"
+check "... and nothing was uploaded" test "$(snames)" = "$before"
 
 printf 'publish-github: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

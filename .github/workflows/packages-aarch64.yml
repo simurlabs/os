@@ -20,6 +20,8 @@ on:
       - packaging/aarch64/**
       - packaging/make-repo.sh
       - packaging/publish-github.sh
+      - packaging/check-packages.sh
+      - packaging/check-keyring-package.sh
       - packaging/snapshot.conf
       - crates/**
       - Cargo.toml
@@ -151,6 +153,11 @@ jobs:
         with:
           name: packages-aarch64
           path: out
+      # The build ran upstream code: each file must be the package its
+      # name says and one this checkout builds, and a simurvan-keyring
+      # this checkout's, before the key is imported (audit RV-CI-1).
+      - name: The packages are what their names say and this checkout's
+        run: bash packaging/check-packages.sh testing-aarch64 out/*.pkg.tar.zst
       - name: Import the signing key
         env:
           KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}

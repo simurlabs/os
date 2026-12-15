@@ -139,22 +139,19 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: bash packaging/use-snapshot.sh
-      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl
+      # diffutils: cmp and diff, which check-keyring-package.sh runs.
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl diffutils && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl diffutils
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packages
           path: out
       # The build ran upstream code (cargo build scripts) as an account that
-      # could add files to out/: a simurvan-keyring there, which every
-      # machine would trust, must be this checkout's before a key signs it
-      # (audit RX-CI-3).
-      - name: A keyring package is this checkout's
-        run: |
-          set -eu
-          for k in out/simurvan-keyring-*.pkg.tar.zst; do
-            [ -e "$k" ] || continue
-            bash packaging/check-keyring-package.sh "$k"
-          done
+      # could add files to out/: each file must be the package its name
+      # says and one this checkout builds, and a simurvan-keyring, which
+      # every machine would trust, this checkout's, whatever the file is
+      # called, before a key is imported (audit RX-CI-3, RV-CI-1).
+      - name: The packages are what their names say and this checkout's
+        run: bash packaging/check-packages.sh testing out/*.pkg.tar.zst
       - name: Import the signing key
         env:
           KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
@@ -391,7 +388,8 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: bash packaging/use-snapshot.sh
-      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl
+      # diffutils: cmp and diff, which check-keyring-package.sh runs.
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl diffutils && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl diffutils
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: hardware-kernel-*
@@ -406,6 +404,12 @@ jobs:
           # Red when no kernel came out: the error alone left the job green
           # (audit RX-CI-16).
           [ "$n" -gt 0 ] || { echo "::error::no hardware kernel was built"; exit 1; }
+      # verify.sh held the build's files to the recipe by name only: each
+      # must also be the package its name says, before the key is imported
+      # (audit RV-CI-1).
+      - name: The packages are what their names say and this checkout's
+        if: steps.built.outputs.count != '0'
+        run: bash packaging/check-packages.sh testing out/*.pkg.tar.zst
       - name: Import the signing key
         if: steps.built.outputs.count != '0'
         env:
