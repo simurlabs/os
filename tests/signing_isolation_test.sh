@@ -15,6 +15,11 @@
 #   anywhere, in any case, over lines and after a }} inside a '...'
 #   string (where GitHub does not end the expression), checked on copies
 #   of Packages changed each of those ways (audit RV-CI-5);
+# - every job that reads PKGS_TOKEN or CODEBERG_TOKEN runs in an
+#   environment that is to hold it (PKGS_TOKEN: testing, stable,
+#   key-transition; CODEBERG_TOKEN: testing), as PKG_SIGNING_KEY's job
+#   runs in key-transition, so neither needs to stay a repository secret
+#   (audit RV-CI-3);
 # - PKG_SIGNING_KEY is named by Key transition's sign job alone (ADR
 #   0145), a job that builds nothing and signs only a keyring it held to
 #   this checkout first;
@@ -67,6 +72,12 @@ SECRET = re.compile(r"secrets\s*\.\s*([A-Za-z0-9_]*(?:SIGN|GPG|PGP|_KEY\b)[A-Za-
 NAMED = re.compile(r"\bsecrets\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)", re.I)
 WHOLE = re.compile(r"\bsecrets\b(?!\s*\.\s*[A-Za-z_])", re.I)
 KNOWN = {"REPO_SIGNING_SUBKEY", "RELEASE_SIGNING_SUBKEY", "PKG_SIGNING_KEY", "PKGS_TOKEN", "CODEBERG_TOKEN"}
+# The tokens are to be environment secrets (audit RV-CI-3, a settings
+# change docs/ORGANIZATION.md describes): a repository secret can be named
+# by a workflow pushed to any branch, an environment's only by a job its
+# branch rule lets in. Every job that reads one runs in an environment
+# that is to hold it.
+TOKENS = {"PKGS_TOKEN": {"testing", "stable", "key-transition"}, "CODEBERG_TOKEN": {"testing"}}
 def strings(o):  # every key and value, as the workflow holds it
     if isinstance(o, dict):
         for k, v in o.items():
@@ -115,6 +126,11 @@ for f in sys.argv[1:]:
             for n in NAMED.findall(e):
                 if n.upper() not in KNOWN:
                     bad.append(f"{name} job {jn}: unexpected secret {n}")
+        jenv = j.get("environment")
+        jenv = jenv.get("name") if isinstance(jenv, dict) else jenv
+        for n in sorted({n.upper() for e in exprs(j) for n in NAMED.findall(e)} & set(TOKENS)):
+            if jenv not in TOKENS[n]:
+                bad.append(f"{name} job {jn}: reads {n} in environment {jenv!r}, not one of {sorted(TOKENS[n])}")
         secrets = {m.group(1).upper() for m in SECRET.finditer(text)}
         signing = {s for s in secrets if "SIGN" in s or "GPG" in s or "PGP" in s}
         if not signing:
@@ -191,6 +207,14 @@ check "... the check passes Packages unchanged" python3 "$W/secrets.py" "$W"/mut
     check "... and Secrets . X" refuses mixed 'job build: unexpected secret SOME_OTHER_NAME'
     mutate lines 'j["steps"].append({"run": "echo \"${{ toJSON(\nsecrets) }}\"\t\n"})'
     check "... and toJSON( and secrets on two lines of a run" refuses lines 'job build: reads the secrets as a whole, not by name: \$\{\{ toJSON\($'
+    mutate token 'j["steps"][-1].setdefault("env", {})["T"] = "${{ secrets.PKGS_TOKEN }}"'
+    check "... and a token read in a job with no environment (audit RV-CI-3)" refuses token "job build: reads PKGS_TOKEN in environment None"
+    mutate tokencase 'j["steps"][-1].setdefault("env", {})["T"] = "${{ secrets.pkgs_token }}"'
+    check "... in any case" refuses tokencase "job build: reads PKGS_TOKEN in environment None"
+    mutate tokenquoted 'q = chr(39); j["steps"][-1].setdefault("env", {})["T"] = "${{ format(" + q + "}}{0}" + q + ", secrets.PKGS_TOKEN) }}"'
+    check "... or after a }} inside a string" refuses tokenquoted "job build: reads PKGS_TOKEN in environment None"
+    mutate wrongenv 'w["jobs"]["publish"]["environment"] = "stable"'
+    check "... or in an environment that does not hold it" refuses wrongenv "job publish: reads CODEBERG_TOKEN in environment 'stable', not one of \\['testing'\\]"
 }
 
 check "each environment is the one ADR 0144 names for its job" python3 - "$ROOT/.github/workflows" <<'PY'

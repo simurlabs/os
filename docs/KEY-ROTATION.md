@@ -42,7 +42,9 @@ signs with the new key until machines have had it.
 
 1. Settings (docs/ORGANIZATION.md): the `key-transition` environment
    (`main` only, reviewer `itscallssh`), `PKG_SIGNING_KEY` left a
-   repository secret; `REPO_SIGNING_SUBKEY` in `testing` and `stable` =
+   repository secret; `PKGS_TOKEN` is to move into `key-transition` too
+   (audit RV-CI-3; until then it is a repository secret);
+   `REPO_SIGNING_SUBKEY` in `testing` and `stable` =
    `gpg --armor --export-secret-subkeys EC50D592AC5F2C53B0C8F8A121B6CA97518BCA48`;
    `RELEASE_SIGNING_SUBKEY` in `release` =
    `gpg --armor --export-secret-subkeys 8D349A107C5C2F7E9AB34F84F48E38ABAE38252A`.

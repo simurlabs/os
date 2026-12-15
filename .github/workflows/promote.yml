@@ -139,6 +139,12 @@ jobs:
   cut:
     needs: plan
     if: needs.plan.outputs.cut == 'true'
+    # PKGS_TOKEN, which writes the package repository, is to be a secret
+    # of the testing environment (main only, no reviewer), not a
+    # repository secret a workflow on any branch could name (audit
+    # RV-CI-3, ADR 0173); until Saman moves it, this job reads the
+    # repository secret.
+    environment: testing
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
@@ -235,6 +241,10 @@ jobs:
   mirror:
     needs: [plan, reconcile]
     if: always() && !cancelled() && needs.reconcile.result != 'failure'
+    # CODEBERG_TOKEN is to be a secret of the testing environment (main
+    # only, no reviewer), not a repository secret (audit RV-CI-3, ADR
+    # 0173); until Saman moves it, this job reads the repository secret.
+    environment: testing
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
