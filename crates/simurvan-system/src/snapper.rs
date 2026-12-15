@@ -92,6 +92,21 @@ pub fn changed<E: Exec>(exec: &E, a: u32, b: u32) -> Result<bool, Error> {
     Ok(!snapper(exec, &["status", &range])?.trim().is_empty())
 }
 
+/// The paths `snapper status a..b` lists as changed between two snapshots
+/// (`b` = 0: the live system). Each line is the status flags, a space, then
+/// the path.
+///
+/// # Errors
+///
+/// Fails when snapper fails.
+pub fn changed_paths<E: Exec>(exec: &E, a: u32, b: u32) -> Result<Vec<String>, Error> {
+    let range = format!("{a}..{b}");
+    Ok(snapper(exec, &["status", &range])?
+        .lines()
+        .filter_map(|l| l.split_once(' ').map(|(_, path)| path.to_owned()))
+        .collect())
+}
+
 /// Undo, in the live root, every change made between two snapshots.
 ///
 /// # Errors
@@ -407,6 +422,22 @@ mod tests {
             );
         assert_eq!(changed(&s, 1, 2).ok(), Some(false));
         assert_eq!(changed(&s, 1, 2).ok(), Some(true));
+    }
+
+    #[test]
+    fn status_lines_are_read_as_their_paths() {
+        let s = Script::default().out(
+            "snapper --no-dbus -c root status 60..0",
+            "c..... /usr/lib/modules\n+..... /var/lib/pacman/local/linux-6.18-1\n-..... /opt/a b\n",
+        );
+        assert_eq!(
+            changed_paths(&s, 60, 0).ok(),
+            Some(vec![
+                "/usr/lib/modules".to_owned(),
+                "/var/lib/pacman/local/linux-6.18-1".to_owned(),
+                "/opt/a b".to_owned(),
+            ])
+        );
     }
 
     #[test]

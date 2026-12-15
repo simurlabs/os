@@ -1,0 +1,56 @@
+# audit RV-SYS-1 (high): recovery's "no transaction began" proof read an unsynced log, and on a false proof deleted the only way back
+Finding: an update cut off at `pacman` by a power cut or crash was closed without an undo when
+/var/log/pacman.log had a `[PACMAN] Running` line and no `[ALPM] transaction started` since the update
+started (update.rs recover_journal `Phase::Pacman { pre } if no_transaction_since(..)`). libalpm writes
+that line with vfprintf+fflush and no fsync (lib/libalpm/log.c); btrfs without flushoncommit can commit
+the changes after it while the line is lost. close_before_transaction then deleted the pre snapshot
+(`snapper delete <pre>`) and recover() took the fallback off: a half-applied upgrade, no way back.
+Root cause: update.rs:1502 (guard trusted the log alone, in any boot), :1585-1610 (close_before_transaction
+deleted the pre snapshot).
+Fix (ADR 0172, amends ADR 0154 decision 3): the pre snapshot is never deleted on this path; the journal
+records `boot=` (the boot id the update started in); the log alone counts only in that boot; in any other
+boot, or with none recorded, `snapper status <pre>..0` must list no change under /usr or
+/var/lib/pacman/local, else the update is undone (ADR 0009).
+Not reproduced with a real power cut (no VM or hardware here); the test models its result on disk.
+Before = origin/main d68b39f with only the regression test (and its helper `cut_at_pacman`) added;
+after = this commit.
+
+=== BEFORE: update::tests::a_log_line_lost_in_a_power_cut_is_no_proof_that_nothing_changed
+
+running 1 test
+simurvan: snapshot 60 holds nothing an update changed and could not be deleted (expected `snapper --no-dbus -c root status 60..0`, got `snapper --no-dbus -c root delete 60`); delete it with `sudo snapper -c root delete 60`
+test update::tests::a_log_line_lost_in_a_power_cut_is_no_proof_that_nothing_changed ... FAILED
+
+failures:
+
+---- update::tests::a_log_line_lost_in_a_power_cut_is_no_proof_that_nothing_changed stdout ----
+
+thread 'update::tests::a_log_line_lost_in_a_power_cut_is_no_proof_that_nothing_changed' (64223) panicked at crates/simurvan-system/src/update.rs:4976:9:
+assertion `left == right` failed
+  left: Some(Closed { phase: "pacman (snapshot 60)" })
+ right: Some(Undone { pre: 60 })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    update::tests::a_log_line_lost_in_a_power_cut_is_no_proof_that_nothing_changed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 365 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p simurvan-system --lib`
+
+=== AFTER (this commit)
+running 10 tests
+test journal::tests::a_damaged_journal_is_an_error_not_silence ... ok
+test journal::tests::a_journal_written_before_keys_were_encoded_reads_the_same ... ok
+test journal::tests::filter_must_name_the_journal_directory ... ok
+test journal::tests::keys_with_separators_and_line_breaks_come_back_whole ... ok
+test snapper::tests::status_lines_are_read_as_their_paths ... ok
+test journal::tests::every_phase_survives_a_round_trip_on_disk ... ok
+test update::tests::a_later_boot_closes_only_when_snapper_sees_no_package_change ... ok
+test update::tests::recover_closes_an_update_whose_pacman_began_no_transaction ... ok
+test update::tests::the_journal_names_the_boot_the_update_started_in ... ok
+test update::tests::a_log_line_lost_in_a_power_cut_is_no_proof_that_nothing_changed ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 359 filtered out; finished in 0.02s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

@@ -133,6 +133,11 @@ pub struct Entry {
     /// at `/`); [`write`] sets it. `None` in a journal from before this was
     /// recorded, or where it cannot be read.
     pub root: Option<u64>,
+    /// The kernel's id of the boot the update started in
+    /// (`/proc/sys/kernel/random/boot_id`). Recovery trusts pacman's log
+    /// alone only within that boot (ADR 0172). `None` in a journal from
+    /// before this was recorded, or where it could not be read.
+    pub boot: Option<String>,
 }
 
 /// One item of a comma-separated list field. Keys are made from file
@@ -240,6 +245,9 @@ impl Entry {
         if let Some(r) = self.root {
             kv("root", r.to_string());
         }
+        if let Some(b) = &self.boot {
+            kv("boot", b.clone());
+        }
         out
     }
 
@@ -295,6 +303,10 @@ impl Entry {
             desktop: list(get("desktop")),
             known: list(get("known")),
             root: get("root").and_then(|r| r.parse().ok()),
+            boot: get("boot")
+                .map(str::trim)
+                .filter(|b| !b.is_empty())
+                .map(str::to_owned),
         })
     }
 }
@@ -398,6 +410,7 @@ mod tests {
                 desktop: vec!["Hyprland".into(), "qs".into()],
                 known: vec!["program:qs".into(), "entry:a.conf:x".into()],
                 root: None,
+                boot: Some("4f3c0d1e-8a1b-4c2d-9e7f-0a1b2c3d4e5f".into()),
             };
             assert!(write(&m, &e).is_ok());
             let back = read(&m).ok().flatten();
@@ -432,6 +445,7 @@ mod tests {
                 "boot:cr\r".into(),
             ],
             root: Some(256),
+            boot: None,
         };
         assert_eq!(Entry::parse(&e.render()).ok(), Some(e));
     }
