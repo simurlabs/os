@@ -1,0 +1,98 @@
+# audit RV7R-1 (low): the lock-holder scan still stat'ed any open file named db.lck, a container's or a `pacman -r`'s on a hung network or FUSE mount included
+Finding: update.rs pacman_lock_held (is_lock): read_link(/proc/PID/fd/N) -> file_name == "db.lck" ->
+std::fs::metadata(fd). Every libalpm lock is named db.lck, so the stat followed the magic link to a
+container's, a build chroot's or a `pacman -r <mount>`'s lock; on a hard NFS mount whose server is gone
+or a hung FUSE daemon the stat blocks (getattr on the open file's own filesystem), and with Ctrl+C and
+SIGTERM held (interrupt::hold) only SIGKILL ended `simurvan update`'s undo (other_pacman_stays) or
+`--recover` (recover_journal).
+Fix: a db.lck is stat'ed only when it is on the filesystem of this root's lock, told from procfs text,
+which never touches the open file's filesystem: `mnt_id:` of /proc/PID/fdinfo/N (printed from
+file->f_path.mnt), that mount's major:minor (field 3) in /proc/PID/mountinfo (mount ids are unique across
+namespaces), against the major:minor of the mount holding /var/lib/pacman/db.lck in /proc/self/mountinfo
+(longest whole-component mount point prefix, last mounted on a tie; layout::device_holding). Mountinfo
+against mountinfo, because on btrfs st_dev is each subvolume's anonymous device. Same filesystem -> the
+dev+ino stat as before; another filesystem -> not this root's lock, no stat; cannot be told (this root's
+mountinfo, the process's fdinfo or mountinfo unreadable, or its mount not listed) -> counted as held
+WITHOUT a stat (a wrong "held" makes the undo wait or leave the update to recovery; a wrong "not held"
+would undo underneath a live pacman, RX-SY-2). A holder in another mount namespace on this root's
+filesystem (PrivateTmp=/ProtectSystem= units, arch-chroot, a container given this root's /var/lib/pacman)
+keeps counting.
+Changed fixtures (no expected value changed): holds_lock, a_pacman_that_holds_no_lock_does_not_stop_the_update
+and the_lock_holder_scan_does_not_stat_other_open_files give each db.lck fd an fdinfo mnt_id 36 (this root's
+0:30) and the process layout::tests::MOUNTINFO.
+Before = origin/main 7aefc6e (the tree of ff01856, PR #253) plus this commit's tests and layout helpers, with pacman_lock_held as on main
+(fd_on_filesystem unused); after = this commit. The second test's namespace cases pass before too (a stat
+finds the same file); its tmpfs case (mount 701, 0:61) is what fails before.
+Live check of the procfs reads this relies on (sandbox, Linux 6.12): /proc/self/fdinfo/N `mnt_id:` names a
+mount whose line in /proc/self/mountinfo gives its major:minor (an fd on /workspace: mnt_id 39 -> 0:33).
+Not done: a real hung NFS/FUSE mount, a VM, real hardware.
+
+=== BEFORE
+running 1 test
+test update::tests::the_lock_holder_scan_does_not_stat_a_lock_on_another_filesystem ... FAILED
+failures:
+---- update::tests::the_lock_holder_scan_does_not_stat_a_lock_on_another_filesystem stdout ----
+thread 'update::tests::the_lock_holder_scan_does_not_stat_a_lock_on_another_filesystem' (708571) panicked at crates/simurvan-system/src/update.rs:3732:9:
+assertion failed: !pacman_lock_held(&m)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    update::tests::the_lock_holder_scan_does_not_stat_a_lock_on_another_filesystem
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 377 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p simurvan-system --lib`
+running 1 test
+test update::tests::a_lock_holder_in_another_mount_namespace_still_counts ... FAILED
+failures:
+---- update::tests::a_lock_holder_in_another_mount_namespace_still_counts stdout ----
+thread 'update::tests::a_lock_holder_in_another_mount_namespace_still_counts' (708580) panicked at crates/simurvan-system/src/update.rs:3770:9:
+assertion failed: !pacman_lock_held(&m)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    update::tests::a_lock_holder_in_another_mount_namespace_still_counts
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 377 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p simurvan-system --lib`
+running 1 test
+test update::tests::a_lock_whose_filesystem_cannot_be_told_counts_without_a_stat ... FAILED
+failures:
+---- update::tests::a_lock_whose_filesystem_cannot_be_told_counts_without_a_stat stdout ----
+thread 'update::tests::a_lock_whose_filesystem_cannot_be_told_counts_without_a_stat' (708589) panicked at crates/simurvan-system/src/update.rs:3789:9:
+assertion failed: pacman_lock_held(&m)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    update::tests::a_lock_whose_filesystem_cannot_be_told_counts_without_a_stat
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 377 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p simurvan-system --lib`
+
+=== AFTER (this commit)
+running 31 tests
+test layout::tests::finds_the_filesystem_of_a_mount_and_of_a_path ... ok
+test rollback::tests::a_rollback_that_did_not_happen_leaves_pacman_alone ... ok
+test rollback::tests::a_running_pacman_holds_a_rollback_off ... ok
+test limine::tests::a_new_update_cancels_a_pending_trial_before_pacman_runs ... ok
+test rollback::tests::the_pacman_hook_reads_the_marker_a_rollback_leaves ... ok
+test rollback::tests::after_a_rollback_pacman_and_updates_wait_for_the_reboot ... ok
+test update::tests::a_ctrl_c_before_pacman_stops_the_update_with_nothing_changed ... ok
+test update::tests::a_ctrl_c_while_pacman_runs_is_carried_to_the_undo_in_the_same_run ... ok
+test update::tests::a_journal_write_failing_before_pacman_ends_the_update ... ok
+test update::tests::a_lock_holder_in_another_mount_namespace_still_counts ... ok
+test update::tests::a_lock_whose_filesystem_cannot_be_told_counts_without_a_stat ... ok
+test update::tests::a_missing_pacman_fetch_is_said_with_its_way_back ... ok
+test update::tests::a_pacman_started_after_the_checks_stops_the_update_before_its_own ... ok
+test update::tests::a_pacman_that_holds_no_lock_does_not_stop_the_update ... ok
+test update::tests::a_failed_update_is_not_undone_underneath_another_pacman ... ok
+test update::tests::a_real_hangup_while_pacman_runs_does_not_end_the_update ... ok
+test update::tests::a_real_ctrl_c_while_pacman_runs_does_not_end_the_update ... ok
+test update::tests::a_running_pacman_is_checked_before_the_stash_is_touched ... ok
+test update::tests::a_state_only_update_applies_a_later_row_without_pacman_in_the_pair ... ok
+test update::tests::failed_pacman_is_undone_with_the_old_kernel ... ok
+test update::tests::only_pacmans_log_proves_that_no_transaction_began ... ok
+test update::tests::packages_are_downloaded_first_when_pacman_fetch_is_there ... ok
+test update::tests::recover_closes_an_update_that_stopped_before_pacman ... ok
+test update::tests::every_stop_before_pacman_deletes_its_lone_pre_snapshot ... ok
+test update::tests::recover_undoes_an_update_cut_off_during_pacman ... ok
+test update::tests::recover_closes_an_update_whose_pacman_began_no_transaction ... ok
+test update::tests::recover_waits_for_a_running_pacman ... ok
+test update::tests::the_journal_says_pacman_while_pacman_runs ... ok
+test update::tests::the_lock_holder_scan_does_not_stat_other_open_files ... ok
+test update::tests::without_pacman_fetch_pacman_downloads_as_before ... ok
+test update::tests::the_lock_holder_scan_does_not_stat_a_lock_on_another_filesystem ... ok
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 347 filtered out; finished in 0.07s
