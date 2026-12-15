@@ -1821,19 +1821,44 @@ fn finish<E: Exec>(m: &Machine<E>, j: &mut Entry, result: &str) {
 /// program, changing this root. A `pacman -Q` holds no lock, and a pacman
 /// in a container holds its own root's lock file, so neither counts
 /// (audit RV-SYS-4). A lock file no process holds is one a killed pacman
-/// left. Only an fd whose link names a `db.lck` (the lock's file name) is
-/// stat'ed: reading the link does not touch the open file's filesystem,
-/// and a stat of any other open file could hang on a dead network or FUSE
-/// mount.
+/// left.
+///
+/// The open file is stat'ed only when it is a `db.lck` on this lock's own
+/// filesystem, so a lock on a hung network or FUSE mount (a container's,
+/// a `pacman -r` on one) cannot hang the check (audit RV7R-1). Both are
+/// read from procfs text, which never touches the open file's filesystem:
+/// the fd's link for its name, and for its filesystem the `mnt_id` in
+/// `/proc/PID/fdinfo/N`, looked up in that process's own mountinfo
+/// ([`fd_on_filesystem`]). A pacman in another mount namespace (a unit
+/// with `PrivateTmp=` or `ProtectSystem=`, an `arch-chroot`, a container
+/// given this root's `/var/lib/pacman`) holding this root's lock is on
+/// the same filesystem, so it is still found.
+///
+/// When that cannot be told (this root's mountinfo, or the process's
+/// fdinfo or mountinfo, unreadable), the `db.lck` counts as held without
+/// a stat: a wrong "held" only makes the undo of a failed update, or a
+/// recovery, wait for later, while a wrong "not held" would undo
+/// underneath a live pacman.
 fn pacman_lock_held<E: Exec>(m: &Machine<E>) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Ok(lock) = std::fs::metadata(m.path(PACMAN_LOCK)) else {
         return false;
     };
     let name = Path::new(PACMAN_LOCK).file_name();
-    let is_lock = |p: &Path| {
-        std::fs::read_link(p).is_ok_and(|t| t.file_name() == name)
-            && std::fs::metadata(p).is_ok_and(|f| f.dev() == lock.dev() && f.ino() == lock.ino())
+    let ours = std::fs::read_to_string(m.path("/proc/self/mountinfo"))
+        .ok()
+        .and_then(|t| layout::device_holding(&t, PACMAN_LOCK));
+    let is_lock = |pid: &Path, fd: &Path| {
+        if !std::fs::read_link(fd).is_ok_and(|t| t.file_name() == name) {
+            return false;
+        }
+        match ours.as_deref().and_then(|o| fd_on_filesystem(pid, fd, o)) {
+            Some(true) => {
+                std::fs::metadata(fd).is_ok_and(|f| f.dev() == lock.dev() && f.ino() == lock.ino())
+            }
+            Some(false) => false,
+            None => true,
+        }
     };
     std::fs::read_dir(m.path("/proc")).is_ok_and(|d| {
         d.filter_map(Result::ok)
@@ -1844,10 +1869,30 @@ fn pacman_lock_held<E: Exec>(m: &Machine<E>) -> bool {
                     .all(|b| b.is_ascii_digit())
             })
             .any(|e| {
-                std::fs::read_dir(e.path().join("fd"))
-                    .is_ok_and(|fds| fds.filter_map(Result::ok).any(|fd| is_lock(&fd.path())))
+                let pid = e.path();
+                std::fs::read_dir(pid.join("fd")).is_ok_and(|fds| {
+                    fds.filter_map(Result::ok)
+                        .any(|fd| is_lock(&pid, &fd.path()))
+                })
             })
     })
+}
+
+/// Whether the file open as `fd` (`/proc/PID/fd/N`, `pid` being
+/// `/proc/PID`) is on the filesystem whose mountinfo `major:minor` is
+/// `ours`: the `mnt_id` of `/proc/PID/fdinfo/N` (procfs prints it from the
+/// open file's mount, Linux 3.15 on), found in `/proc/PID/mountinfo`.
+/// `None` when either cannot be read (the process exited, or the mount is
+/// not listed).
+fn fd_on_filesystem(pid: &Path, fd: &Path, ours: &str) -> Option<bool> {
+    let info = std::fs::read_to_string(pid.join("fdinfo").join(fd.file_name()?)).ok()?;
+    let id = info
+        .lines()
+        .find_map(|l| l.strip_prefix("mnt_id:"))?
+        .trim()
+        .to_owned();
+    let mounts = std::fs::read_to_string(pid.join("mountinfo")).ok()?;
+    layout::device_of_mount(&mounts, &id).map(|dev| dev == ours)
 }
 
 /// Refuse when `/` has less than [`MIN_FREE_BYTES`] available.
@@ -2461,6 +2506,23 @@ mod tests {
         let fd = r.join(format!("proc/{pid}/fd"));
         assert!(std::fs::create_dir_all(&fd).is_ok());
         assert!(std::os::unix::fs::symlink(r.join("var/lib/pacman/db.lck"), fd.join("3")).is_ok());
+        open_on(r, pid, 3, "36");
+    }
+
+    /// Process `pid`'s fd `n` is open on mount `mnt_id`, as procfs shows it
+    /// in `/proc/PID/fdinfo/N`; the process sees this machine's mounts
+    /// (mount 36 is its root, on this root's filesystem `0:30`).
+    fn open_on(r: &Path, pid: u32, n: u32, mnt_id: &str) {
+        write(
+            r,
+            &format!("proc/{pid}/fdinfo/{n}"),
+            &format!("pos:\t0\nflags:\t02100002\nmnt_id:\t{mnt_id}\nino:\t7\n"),
+        );
+        write(
+            r,
+            &format!("proc/{pid}/mountinfo"),
+            crate::layout::tests::MOUNTINFO,
+        );
     }
 
     fn executable(r: &Path, rel: &str) {
@@ -3623,11 +3685,13 @@ mod tests {
         let fd = r.join("proc/123/fd");
         assert!(std::fs::create_dir_all(&fd).is_ok());
         assert!(std::os::unix::fs::symlink(&other, fd.join("3")).is_ok());
+        open_on(&r, 123, 3, "36");
         assert!(!pacman_lock_held(&m));
         assert!(!other_pacman_stays(&m));
         // The same process holding this root's lock is one.
         assert!(std::fs::remove_file(fd.join("3")).is_ok());
         assert!(std::os::unix::fs::symlink(r.join("var/lib/pacman/db.lck"), fd.join("4")).is_ok());
+        open_on(&r, 123, 4, "36");
         assert!(pacman_lock_held(&m));
     }
 
@@ -3649,10 +3713,107 @@ mod tests {
         let fd = r.join("proc/321/fd");
         assert!(std::fs::create_dir_all(&fd).is_ok());
         assert!(std::os::unix::fs::symlink(&other, fd.join("3")).is_ok());
+        open_on(&r, 321, 3, "36");
         assert!(!pacman_lock_held(&m));
         assert!(!other_pacman_stays(&m));
         // The same process opening the lock by its own name holds it.
         assert!(std::os::unix::fs::symlink(r.join("var/lib/pacman/db.lck"), fd.join("4")).is_ok());
+        open_on(&r, 321, 4, "36");
+        assert!(pacman_lock_held(&m));
+    }
+
+    /// Audit RV7R-1: a `db.lck` open on another filesystem (a container's
+    /// overlay, a `pacman -r` on an sshfs or NFS mount, any of which can
+    /// hang a stat) is passed over without a stat. Here the fd links to
+    /// this root's very lock file, so a stat would match it: it counts
+    /// only if it was stat'ed. Its fdinfo names a mount on `0:99`, not
+    /// this root's `0:30`.
+    #[test]
+    fn the_lock_holder_scan_does_not_stat_a_lock_on_another_filesystem() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let m = machine(&r, Script::default());
+        write(&r, "var/lib/pacman/db.lck", "");
+        write(&r, "proc/77/comm", "pacman\n");
+        let fd = r.join("proc/77/fd");
+        assert!(std::fs::create_dir_all(&fd).is_ok());
+        assert!(std::os::unix::fs::symlink(r.join("var/lib/pacman/db.lck"), fd.join("3")).is_ok());
+        open_on(&r, 77, 3, "91");
+        let sshfs = format!(
+            "{}91 36 0:99 / /home/me/remote rw,nosuid,nodev - fuse.sshfs me@host: rw\n",
+            crate::layout::tests::MOUNTINFO
+        );
+        write(&r, "proc/77/mountinfo", &sshfs);
+        assert!(!pacman_lock_held(&m));
+        assert!(!other_pacman_stays(&m));
+        // The same fd on this root's filesystem is this root's lock, held.
+        open_on(&r, 77, 3, "36");
+        assert!(pacman_lock_held(&m));
+    }
+
+    /// Audit RV7R-1: a pacman in another mount namespace (a unit with
+    /// `ProtectSystem=`, an `arch-chroot`, a container given this root's
+    /// `/var/lib/pacman`) has other mount ids, but its mount of this
+    /// root's filesystem has the same `major:minor`: its hold on this
+    /// root's lock still counts, whichever path it opened it by.
+    #[test]
+    fn a_lock_holder_in_another_mount_namespace_still_counts() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let m = machine(&r, Script::default());
+        write(&r, "var/lib/pacman/db.lck", "");
+        write(&r, "proc/88/comm", "pacman\n");
+        let fd = r.join("proc/88/fd");
+        assert!(std::fs::create_dir_all(&fd).is_ok());
+        assert!(std::os::unix::fs::symlink(r.join("var/lib/pacman/db.lck"), fd.join("3")).is_ok());
+        let ns = "\
+700 650 0:30 /@ / ro,noatime - btrfs /dev/vda2 rw,subvol=/@
+701 700 0:61 / /tmp rw,nosuid - tmpfs tmpfs rw
+702 700 0:30 /@/var/lib/pacman /host/pacman rw,noatime - btrfs /dev/vda2 rw,subvol=/@
+";
+        for mnt_id in ["700", "702"] {
+            write(
+                &r,
+                "proc/88/fdinfo/3",
+                &format!("pos:\t0\nflags:\t02100002\nmnt_id:\t{mnt_id}\n"),
+            );
+            write(&r, "proc/88/mountinfo", ns);
+            assert!(pacman_lock_held(&m), "mount {mnt_id}");
+        }
+        // Its tmpfs is another filesystem: not this root's lock.
+        write(&r, "proc/88/fdinfo/3", "pos:\t0\nmnt_id:\t701\n");
+        assert!(!pacman_lock_held(&m));
+    }
+
+    /// Audit RV7R-1: when a `db.lck`'s filesystem cannot be told (the
+    /// process's fdinfo or mountinfo unreadable, its mount not listed, or
+    /// this root's own mountinfo unreadable), it counts as held and is not
+    /// stat'ed: a wrong "held" makes the undo wait, a wrong "not held"
+    /// would undo underneath a live pacman. The fd here links to a
+    /// `db.lck` that is gone, so a stat would not count it.
+    #[test]
+    fn a_lock_whose_filesystem_cannot_be_told_counts_without_a_stat() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let m = machine(&r, Script::default());
+        write(&r, "var/lib/pacman/db.lck", "");
+        let fd = r.join("proc/99/fd");
+        assert!(std::fs::create_dir_all(&fd).is_ok());
+        assert!(std::os::unix::fs::symlink(r.join("gone/db.lck"), fd.join("3")).is_ok());
+        // No fdinfo, no mountinfo.
+        assert!(pacman_lock_held(&m));
+        // Its mount is not in its mountinfo.
+        open_on(&r, 99, 3, "500");
+        assert!(pacman_lock_held(&m));
+        // On this root's filesystem it is stat'ed, and the stat finds no
+        // lock; with its mountinfo unreadable it counts again, unstat'ed.
+        open_on(&r, 99, 3, "36");
+        assert!(!pacman_lock_held(&m));
+        assert!(std::fs::remove_file(r.join("proc/99/mountinfo")).is_ok());
+        assert!(pacman_lock_held(&m));
+        // This root's own mountinfo is unreadable.
+        open_on(&r, 99, 3, "36");
+        assert!(std::fs::remove_file(r.join("proc/self/mountinfo")).is_ok());
         assert!(pacman_lock_held(&m));
     }
 

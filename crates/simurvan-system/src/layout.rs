@@ -75,6 +75,41 @@ pub fn parse_mountinfo(text: &str) -> Vec<Mount> {
         .collect()
 }
 
+/// The `major:minor` of the filesystem (mountinfo's third field) of the
+/// mount whose id (its first field) is `id`, in a process's
+/// `/proc/PID/mountinfo` text. Mount ids are unique across mount
+/// namespaces, so the mount an fd's `/proc/PID/fdinfo` names by `mnt_id`
+/// is found in that process's own mountinfo, whatever namespace it is in.
+pub(crate) fn device_of_mount(text: &str, id: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let mut f = line.split(' ');
+        (f.next()? == id).then_some(())?;
+        f.nth(1).map(str::to_owned)
+    })
+}
+
+/// The `major:minor` of the filesystem holding `path` (absolute) in this
+/// mountinfo text: that of the mount whose mount point is the longest
+/// whole-component prefix of `path`, the last one mounted there on a tie.
+/// This is mountinfo's own number for the filesystem, not a file's
+/// `st_dev`, which on btrfs is each subvolume's anonymous device.
+pub(crate) fn device_holding(text: &str, path: &str) -> Option<String> {
+    text.lines()
+        .filter_map(|line| {
+            let mut f = line.split(' ');
+            let dev = f.nth(2)?;
+            let point = unescape(f.nth(1)?);
+            let under = point == "/"
+                || path == point
+                || path
+                    .strip_prefix(point.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'));
+            under.then(|| (point.len(), dev.to_owned()))
+        })
+        .max_by_key(|(len, _)| *len)
+        .map(|(_, dev)| dev)
+}
+
 /// The btrfs id of the subvolume mounted at `/`, from the `subvolid=`
 /// btrfs shows among its options in `/proc/self/mountinfo`
 /// (`btrfs_show_options`, fs/btrfs/super.c). Every subvolume has its own,
@@ -406,6 +441,37 @@ UUID=boot\t/boot\tvfat\trw,relatime\t0 2
         assert_eq!(m[0].source, "/dev/sda1");
         let opt = parse_mountinfo("36 1 0:30 /@ / rw master:1 shared:2 - btrfs /dev/vda2 rw");
         assert_eq!(opt[0].source, "/dev/vda2");
+    }
+
+    /// Audit RV7R-1: the filesystem of a mount by its id, and of the mount
+    /// holding a path, are read from mountinfo's own `major:minor`.
+    #[test]
+    fn finds_the_filesystem_of_a_mount_and_of_a_path() {
+        assert_eq!(device_of_mount(MOUNTINFO, "39").as_deref(), Some("259:1"));
+        assert_eq!(device_of_mount(MOUNTINFO, "36").as_deref(), Some("0:30"));
+        assert_eq!(device_of_mount(MOUNTINFO, "3"), None);
+        assert_eq!(device_of_mount("", "36"), None);
+        let text = format!(
+            "{MOUNTINFO}40 36 0:44 / /var/lib/pac rw - tmpfs tmpfs rw\n\
+             41 36 0:45 / /var/lib/my\\040pacman rw - tmpfs tmpfs rw\n\
+             42 36 0:46 / /var/lib/pacman rw - tmpfs tmpfs rw\n\
+             43 36 0:47 / /var/lib/pacman rw - tmpfs tmpfs rw\n"
+        );
+        // Whole components only: `/var/lib/pac` holds no `/var/lib/pacman`.
+        assert_eq!(
+            device_holding(MOUNTINFO, "/var/lib/pacman/db.lck").as_deref(),
+            Some("0:30")
+        );
+        assert_eq!(
+            device_holding(&text, "/var/lib/pacman/db.lck").as_deref(),
+            Some("0:47")
+        );
+        assert_eq!(
+            device_holding(&text, "/var/lib/my pacman/db.lck").as_deref(),
+            Some("0:45")
+        );
+        assert_eq!(device_holding(&text, "/boot").as_deref(), Some("259:1"));
+        assert_eq!(device_holding("", "/var/lib/pacman/db.lck"), None);
     }
 
     #[test]
