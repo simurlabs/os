@@ -22,13 +22,34 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
-/// The disk's name: its model, else what it is.
+/// The disk's name: its model, else what kind of disk it is by how it is
+/// attached (`Virtio disk`, `NVMe drive`, `USB drive`), else `Disk`.
 pub fn name(d: &Disk) -> String {
     d.model
         .as_deref()
         .map(str::trim)
         .filter(|m| !m.is_empty())
-        .map_or_else(|| "Disk".to_owned(), str::to_owned)
+        .map_or_else(|| attached(d).to_owned(), str::to_owned)
+}
+
+/// A disk without a model, named by its transport (lsblk's `TRAN`) or,
+/// where lsblk reports none, by its kernel name (`vda`, `nvme0n1`,
+/// `mmcblk0`).
+fn attached(d: &Disk) -> &'static str {
+    let tag = tag(d);
+    match d.transport.as_deref().map_or("", str::trim) {
+        "virtio" => "Virtio disk",
+        "nvme" => "NVMe drive",
+        "usb" => "USB drive",
+        "sata" | "ata" => "SATA disk",
+        "mmc" => "Memory card",
+        "sas" | "scsi" | "spi" | "fc" | "iscsi" => "SCSI disk",
+        _ if tag.starts_with("vd") => "Virtio disk",
+        _ if tag.starts_with("nvme") => "NVMe drive",
+        _ if tag.starts_with("mmcblk") => "Memory card",
+        _ if d.removable => "Removable disk",
+        _ => "Disk",
+    }
 }
 
 /// `Samsung 980 PRO · 1 TB`.
@@ -149,10 +170,11 @@ fn after(plan: &Plan) -> Vec<Stretch> {
 }
 
 /// The map: each stretch as wide as its share of `width` (at least one
-/// cell), a gap of one cell between stretches.
+/// cell), a gap of one cell between stretches, drawn in lower half blocks
+/// so it reads as a bar resting on its legend.
 fn bar(parts: &[Stretch], width: usize) -> Vec<Span<'static>> {
     if parts.is_empty() {
-        return vec![Span::styled("\u{2591}".repeat(width), fg(HAIRLINE))];
+        return vec![Span::styled(BAR.repeat(width), fg(HAIRLINE))];
     }
     let room = width.saturating_sub(parts.len() - 1).max(parts.len());
     let total: u64 = parts.iter().map(|s| s.bytes).sum::<u64>().max(1);
@@ -174,67 +196,100 @@ fn bar(parts: &[Stretch], width: usize) -> Vec<Span<'static>> {
         if i > 0 {
             out.push(Span::raw(" "));
         }
-        let glyph = if s.colour == HAIRLINE {
-            "\u{2591}"
-        } else {
-            "\u{2588}"
-        };
-        out.push(Span::styled(glyph.repeat(n), fg(s.colour)));
+        out.push(Span::styled(BAR.repeat(n), fg(s.colour)));
     }
     out
 }
 
-/// The map in words: `NTFS 512 GB · Linux “home” 200 GB · free 288 GB`.
-fn words(parts: &[Stretch]) -> Vec<Span<'static>> {
+/// The cell the map is drawn in, and its legend's swatch.
+const BAR: &str = "\u{2584}";
+/// Between two entries of the legend.
+const LEGEND_GAP: usize = 4;
+
+/// One entry of the legend: a swatch in the stretch's colour, what it is,
+/// its size. `▄▄ Linux “home” 200 GB`.
+fn entry(s: &Stretch) -> Vec<Span<'static>> {
+    // Words in a colour too dim to read on the card are said in
+    // parchment; the swatch keeps the stretch's own colour.
+    let c = if [HAIRLINE, LIFT, DUSK].contains(&s.colour) {
+        PARCHMENT
+    } else {
+        s.colour
+    };
+    let swatch = if s.colour == HAIRLINE { DUSK } else { s.colour };
+    vec![
+        Span::styled(BAR.repeat(2), fg(swatch)),
+        Span::styled(format!(" {}", s.word), fg(c)),
+        Span::styled(format!(" {}", size(s.bytes)), fg(IVORY)),
+    ]
+}
+
+/// The legend under a map, `width` columns at most: its entries in the
+/// map's order, a new line only between two entries, never inside one.
+fn legend(parts: &[Stretch], width: usize) -> Vec<Vec<Span<'static>>> {
     if parts.is_empty() {
-        return vec![Span::styled("empty", fg(PARCHMENT))];
+        return vec![vec![Span::styled("empty", fg(PARCHMENT))]];
     }
-    let mut out = Vec::new();
-    for (i, s) in parts.iter().enumerate() {
-        if i > 0 {
-            out.push(Span::styled("  \u{00B7}  ", fg(DUSK)));
+    let mut lines: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut used = 0;
+    for s in parts {
+        let e = entry(s);
+        let w: usize = e.iter().map(Span::width).sum();
+        if used > 0 && used + LEGEND_GAP + w > width {
+            lines.push(Vec::new());
+            used = 0;
         }
-        let c = if s.colour == HAIRLINE || s.colour == LIFT {
-            PARCHMENT
-        } else {
-            s.colour
-        };
-        out.push(Span::styled(s.word.clone(), fg(c)));
-        out.push(Span::styled(format!(" {}", size(s.bytes)), fg(IVORY)));
+        if let Some(line) = lines.last_mut() {
+            if used > 0 {
+                line.push(Span::raw(" ".repeat(LEGEND_GAP)));
+                used += LEGEND_GAP;
+            }
+            used += w;
+            line.extend(e);
+        }
+    }
+    lines
+}
+
+/// What is on `d` now: the map and its legend, `indent` columns in.
+pub fn map_now(d: &Disk, width: usize, indent: usize) -> Vec<Line<'static>> {
+    let p = now(d);
+    let lead = || Span::raw(" ".repeat(indent));
+    let mut b = vec![lead()];
+    b.extend(bar(&p, width));
+    let mut out = vec![Line::from(b)];
+    for l in legend(&p, width) {
+        let mut w = vec![lead()];
+        w.extend(l);
+        out.push(Line::from(w));
     }
     out
 }
 
-/// What is on `d` now: the map and its words, `indent` columns in.
-pub fn map_now(d: &Disk, width: usize, indent: usize) -> [Line<'static>; 2] {
-    let p = now(d);
-    with_indent(indent, bar(&p, width), words(&p))
-}
-
-/// The disk before and after `plan`, each with its label.
-pub fn before_after(plan: &Plan, width: usize) -> Vec<Line<'static>> {
+/// The disk before and after `plan`: `Now` and `After` in a column
+/// `label_w` wide, `indent` columns in, each map with its legend under it.
+pub fn before_after(
+    plan: &Plan,
+    width: usize,
+    indent: usize,
+    label_w: usize,
+) -> Vec<Line<'static>> {
     let (b, a) = (now(&plan.disk), after(plan));
-    let label = |t: &str| Span::styled(format!("  {t:<7}"), fg(DUSK));
-    let row = |t: &str, s: &[Stretch]| {
-        let mut l = vec![label(t)];
-        l.extend(bar(s, width));
-        Line::from(l)
-    };
-    let said = |s: &[Stretch]| {
-        let mut w = vec![Span::raw(" ".repeat(9))];
-        w.extend(words(s));
-        Line::from(w)
-    };
-    vec![row("Now", &b), said(&b), row("After", &a), said(&a)]
-}
-
-fn with_indent(n: usize, bar: Vec<Span<'static>>, words: Vec<Span<'static>>) -> [Line<'static>; 2] {
-    let lead = || Span::raw(" ".repeat(n));
-    let mut b = vec![lead()];
-    b.extend(bar);
-    let mut w = vec![lead()];
-    w.extend(words);
-    [Line::from(b), Line::from(w)]
+    let mut out = Vec::new();
+    for (t, s) in [("Now", &b), ("After", &a)] {
+        let mut row = vec![Span::styled(
+            format!("{}{t:<label_w$}", " ".repeat(indent)),
+            fg(PARCHMENT),
+        )];
+        row.extend(bar(s, width));
+        out.push(Line::from(row));
+        for l in legend(s, width) {
+            let mut w = vec![Span::raw(" ".repeat(indent + label_w))];
+            w.extend(l);
+            out.push(Line::from(w));
+        }
+    }
+    out
 }
 
 #[cfg(test)]

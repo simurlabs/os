@@ -404,8 +404,9 @@ long the install took (ADR 0085); after a stopped one it folds its wings
 and settles (ADR 0084).
 
 Arrows move, Enter takes, Esc goes back, on every screen; nothing asks for
-a device path (ADR 0069). *Summary* shows every answer, the disk by model
-and size, the disk now and after, and what will be erased. Its buttons
+a device path (ADR 0069). *Summary* shows every answer in three groups
+(Storage, You, This computer; ADR 0182), the disk by model (else by how it
+is attached) and size, the disk now and after, and what will be erased. Its buttons
 start on *Change something*: *Install Simurvan* is reached with an arrow
 and Enter, and opens "Are you sure?", whose buttons start on *Go back*;
 *Erase and install* is reached with an arrow and Enter again. Only the plan

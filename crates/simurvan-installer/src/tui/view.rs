@@ -6,8 +6,8 @@
 //! the journey: at the top of every screen the Simurgh gathers from its
 //! thirty birds as the journey goes on; under it a thin gold thread runs
 //! through the steps; then one rounded slate card with what the screen
-//! asks, the key caps at the bottom. Words only: what the install does in
-//! detail is in its log.
+//! asks, the key caps at the bottom (Disk, How and Summary: ADR 0182).
+//! Words only: what the install does in detail is in its log.
 
 use super::canvas::{self, Canvas, LIGHT};
 use super::disk_map;
@@ -25,6 +25,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap};
 use simurvan_install_core::answers::Install;
+use simurvan_install_core::disks::{Disk, MIN_SIZE};
 use simurvan_install_core::hardware::Level;
 use simurvan_install_core::medium::{Signer, Verdict};
 use simurvan_install_core::plan::Plan;
@@ -373,12 +374,12 @@ fn card(title: &str) -> Block<'static> {
 }
 
 /// A button: saffron when focused (clay when it erases), a lifted cap
-/// otherwise.
+/// in parchment otherwise, so the one Enter presses is plain at a glance.
 fn button(label: &str, focused: bool, erases: bool) -> Span<'static> {
     let st = match (focused, erases) {
         (true, true) => Style::default().fg(NIGHT).bg(CLAY),
         (true, false) => Style::default().fg(NIGHT).bg(SAFFRON),
-        (false, _) => Style::default().fg(IVORY).bg(LIFT),
+        (false, _) => Style::default().fg(PARCHMENT).bg(LIFT),
     };
     Span::styled(format!("  {label}  "), st)
 }
@@ -387,7 +388,7 @@ fn buttons(left: &str, right: &str, focus: usize, erases: bool) -> Line<'static>
     Line::from(vec![
         Span::raw("  "),
         button(left, focus == 0, false),
-        Span::raw("   "),
+        Span::raw("    "),
         button(right, focus == 1, erases),
     ])
 }
@@ -765,29 +766,34 @@ fn welcome_screen(f: &mut ratatui::Frame, app: &App) {
     }
 }
 
+/// A disk's row in a list: its name and size, then its kernel name
+/// (`vda`) dim beside it, never far off at the card's edge.
+fn disk_row(d: &Disk, sel: bool, usable: bool) -> Line<'static> {
+    let mut head = choice(&disk_map::title(d), sel, usable);
+    head.spans.push(Span::styled(
+        format!(" {} ", disk_map::tag(d)),
+        if sel { fg(DUSK).bg(VEIL) } else { fg(DUSK) },
+    ));
+    head
+}
+
 fn choose_disk(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
     lines.push(heading("Where should Simurvan go?"));
     lines.push(hint(
         "Choose a disk. Nothing is written until the last screen.",
     ));
     lines.push(blank());
-    let map_w = room.saturating_sub(6).min(72);
+    let map_w = room.saturating_sub(3).min(72);
     for (i, d) in app.disks.iter().enumerate() {
+        if i > 0 {
+            lines.push(blank());
+        }
         let sel = i == app.disk;
         let refused = app.hardware.refuses(&d.path);
         let usable = d.installable() && refused.is_none();
-        let title = disk_map::title(d);
-        let tag = disk_map::tag(d).to_owned();
-        let gap = room.saturating_sub(title.chars().count() + tag.chars().count() + 4);
-        let mut head = choice(&title, sel, usable);
-        head.spans.push(Span::styled(
-            format!("{}{tag}", " ".repeat(gap)),
-            if sel { fg(DUSK).bg(VEIL) } else { fg(DUSK) },
-        ));
-        lines.push(head);
+        lines.push(disk_row(d, sel, usable));
         if let Some(r) = &d.refused {
             lines.push(Line::styled(format!("   {}", printable(r)), fg(DUSK)));
-            lines.push(blank());
             continue;
         }
         // The hardware report refuses this disk (its own health): said
@@ -808,7 +814,6 @@ fn choose_disk(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
                 fg(AMBER),
             ));
         }
-        lines.push(blank());
     }
     if app.disks.is_empty() {
         lines.push(Line::styled(
@@ -818,36 +823,93 @@ fn choose_disk(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
     }
 }
 
-fn how(app: &App, lines: &mut Vec<Line<'static>>) {
+/// Why Simurvan cannot go next to what is on `d`, in a few words and in
+/// the disk screen's units; `None` when it can, or when there is nothing
+/// on the disk to keep (an empty disk is simply used whole).
+fn not_beside(d: &Disk) -> Option<String> {
+    if d.free_space().is_ok() || d.refused.is_some() {
+        return None;
+    }
+    if let Some(h) = d.held.first() {
+        return Some(format!("{} is active on it", h.what()));
+    }
+    let Some(t) = &d.table else {
+        return (!d.parts.is_empty()).then(|| "its partition table could not be read".to_owned());
+    };
+    let need = disk_map::size(MIN_SIZE);
+    Some(if t.label == "gpt" {
+        match t.gaps.first() {
+            Some(g) => format!(
+                "needs {need} free, the most here is {}",
+                disk_map::size(g.bytes())
+            ),
+            None => format!("needs {need} of free space"),
+        }
+    } else {
+        "needs a GPT partition table (this disk is MBR)".to_owned()
+    })
+}
+
+/// `text` cut to `width` columns with an ellipsis, so it stays one line.
+fn one_line(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_owned();
+    }
+    let mut t: String = text.chars().take(width.saturating_sub(1)).collect();
+    t.push('\u{2026}');
+    t
+}
+
+fn how(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
     let Some(d) = app.disks.get(app.disk) else {
         return;
     };
-    let name = disk_map::name(d);
+    let asking = app.how == HowStep::Way;
     lines.push(Line::styled(
-        format!("How should Simurvan go onto {name}?"),
-        fg(if app.how == HowStep::Way {
-            LINEN
-        } else {
-            PARCHMENT
-        }),
+        "How should Simurvan use this disk?",
+        fg(if asking { LINEN } else { PARCHMENT }),
     ));
+    lines.push(Line::from(vec![
+        Span::styled(disk_map::title(d), fg(PARCHMENT)),
+        Span::styled(format!("  {}", disk_map::tag(d)), fg(DUSK)),
+    ]));
     lines.push(blank());
     for (i, w) in app.ways.iter().enumerate() {
         let t = match w {
             Install::Free => format!(
-                "Next to what is there, in the free space ({}); every other partition is kept",
+                "Install next to what is there, in its free space ({})",
                 d.free_space()
                     .map(|g| disk_map::size(g.bytes()))
                     .unwrap_or_default()
             ),
             Install::Disk => "Erase the whole disk and use all of it".to_owned(),
         };
-        lines.push(choice(&t, i == app.way && app.how == HowStep::Way, true));
+        lines.push(choice(
+            &one_line(&t, room.saturating_sub(4)),
+            i == app.way && asking,
+            true,
+        ));
     }
-    if app.ways.len() == 1
-        && let Err(why) = d.free_space()
-    {
-        lines.push(hint(&format!("   Not next to what is there: {why}")));
+    // A way this disk does not offer: a row that cannot be chosen, with
+    // its reason on the same line.
+    if let Some(why) = not_beside(d) {
+        let what = "Install next to what is there";
+        let why = one_line(&why, room.saturating_sub(what.chars().count() + 8));
+        lines.push(Line::from(vec![
+            Span::styled(format!("   {what}"), fg(DUSK)),
+            Span::styled("  \u{2014}  ", fg(DUSK)),
+            Span::styled(why, fg(DUSK)),
+        ]));
+    }
+    if asking {
+        lines.push(blank());
+        lines.push(hint(&match app.ways.get(app.way) {
+            Some(Install::Free) => "Every partition already on the disk is kept.".to_owned(),
+            _ => one_line(
+                &format!("Everything on {} is erased.", disk_map::name(d)),
+                room,
+            ),
+        }));
     }
     if app.how != HowStep::Way {
         lines.push(blank());
@@ -927,12 +989,76 @@ fn you(app: &App, lines: &mut Vec<Line<'static>>) {
     lines.push(hint(YOU_HINT.get(app.you_field).copied().unwrap_or("")));
 }
 
-/// One row of the summary: what, then what was chosen.
-fn fact(what: &str, value: String) -> Line<'static> {
-    Line::from(vec![
-        Span::styled(format!("  {what:>12}   "), fg(DUSK)),
+/// The rows *Summary* leaves for the Simurgh on a screen of 30 rows or
+/// more, so a short screen trims the summary before it loses the bird.
+const SUMMARY_BIRD: u16 = 8;
+
+/// Where the summary's rows begin, and how wide their labels are.
+const FACT_IN: usize = 2;
+const FACT_W: usize = 15;
+
+/// One row of the summary: what, then what was chosen, then (dim) what
+/// more there is to say about it when that fits in `room` too.
+fn fact(what: &str, value: String, more: &str, room: usize) -> Line<'static> {
+    let used = FACT_IN + FACT_W + value.chars().count();
+    let mut l = vec![
+        Span::raw(" ".repeat(FACT_IN)),
+        Span::styled(format!("{what:<FACT_W$}"), fg(PARCHMENT)),
         Span::styled(value, fg(LINEN)),
+    ];
+    if !more.is_empty() && used + 2 + more.chars().count() <= room {
+        l.push(Span::styled(format!("  {more}"), fg(DUSK)));
+    }
+    Line::from(l)
+}
+
+/// A group of the summary: its name in saffron and a hairline to the end
+/// of the card.
+fn section(name: &str, room: usize) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(name.to_owned(), fg(SAFFRON)),
+        Span::styled(
+            format!(
+                " {}",
+                "\u{2500}".repeat(room.saturating_sub(name.chars().count() + 1))
+            ),
+            fg(HAIRLINE),
+        ),
     ])
+}
+
+/// A console keymap as a person names the keyboard (`us` is English
+/// (US)); a keymap not listed here keeps its own name.
+pub fn keyboard_name(keymap: &str) -> Option<&'static str> {
+    Some(match keymap {
+        "us" => "English (US)",
+        "uk" => "English (UK)",
+        "dvorak" => "English (Dvorak)",
+        "de" | "de-latin1" | "de-latin1-nodeadkeys" => "German",
+        "fr" | "fr-latin1" | "fr-latin9" => "French",
+        "es" => "Spanish",
+        "it" => "Italian",
+        "ru" => "Russian",
+        "tr" | "trq" => "Turkish (Q)",
+        "trf" => "Turkish (F)",
+        "br-abnt2" => "Portuguese (Brazil)",
+        "pt-latin1" | "pt-latin9" => "Portuguese",
+        "ir" => "Persian",
+        "pl" | "pl2" => "Polish",
+        "nl" => "Dutch",
+        "sv-latin1" | "se-latin1" => "Swedish",
+        "no" | "no-latin1" => "Norwegian",
+        "dk" | "dk-latin1" => "Danish",
+        "fi" => "Finnish",
+        "cz" | "cz-qwertz" => "Czech",
+        "hu" => "Hungarian",
+        "gr" => "Greek",
+        "ua" | "ua-utf" => "Ukrainian",
+        "jp106" => "Japanese",
+        "de_CH-latin1" => "German (Switzerland)",
+        "fr_CH" | "fr_CH-latin1" => "French (Switzerland)",
+        _ => return None,
+    })
 }
 
 /// `text` with its first letter a capital.
@@ -974,61 +1100,138 @@ fn good_to_know(app: &App, room: usize) -> Option<String> {
     }
 }
 
-fn summary(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize) {
+/// What the summary leaves out on a short screen, most dispensable first,
+/// so that the erase warning and the buttons are always on it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Trim {
+    Nothing,
+    Intro,
+    Maps,
+    Air,
+    Tight,
+}
+
+fn summary(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize, rows: usize) {
+    for t in [
+        Trim::Nothing,
+        Trim::Intro,
+        Trim::Maps,
+        Trim::Air,
+        Trim::Tight,
+    ] {
+        let mut l = Vec::new();
+        summary_at(app, p, &mut l, room, t);
+        let need = usize::from(rows_of(&l, u16::try_from(room).unwrap_or(u16::MAX)));
+        if need <= rows || t == Trim::Tight {
+            lines.extend(l);
+            return;
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines, reason = "the summary, group by group")]
+fn summary_at(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize, trim: Trim) {
     let a = &p.answers;
-    // Another disk of the same model and size: which one, by its device
-    // and serial (audit RC-3).
-    let disk = match disk_map::which(&p.disk, &app.disks) {
-        Some(w) => format!("{} ({})", disk_map::title(&p.disk), printable(&w)),
-        None => disk_map::title(&p.disk),
+    let air = |lines: &mut Vec<Line<'static>>| {
+        if trim < Trim::Air {
+            lines.push(blank());
+        }
     };
-    lines.push(heading(
-        "Here is everything you chose. Look it over once more.",
-    ));
-    lines.push(blank());
-    lines.push(fact("Disk", disk.clone()));
+    let value_w = room.saturating_sub(FACT_IN + FACT_W);
+    // Another disk of the same model and size: which one, by its device
+    // and serial (audit RC-3); else its kernel name, dim.
+    let which = disk_map::which(&p.disk, &app.disks)
+        .map_or_else(|| disk_map::tag(&p.disk).to_owned(), |w| printable(&w));
+    if trim < Trim::Intro {
+        lines.push(heading(
+            "Look it over once more: nothing is written until you install.",
+        ));
+        lines.push(blank());
+    }
+    lines.push(section("Storage", room));
+    let title = disk_map::title(&p.disk);
+    lines.push(fact("Disk", one_line(&title, value_w), &which, room));
     lines.push(fact(
         "Install",
         if p.erases() {
-            "on the whole disk, erased first".to_owned()
+            "Erase the whole disk and use all of it".to_owned()
         } else {
-            "next to what is there, in the free space".to_owned()
+            "Next to what is there, in its free space".to_owned()
         },
+        "",
+        room,
     ));
-    lines.push(fact(
-        "Encryption",
-        if a.encrypt {
-            "on, with a recovery key shown at the end".to_owned()
-        } else {
-            "off".to_owned()
-        },
-    ));
+    lines.push(if a.encrypt {
+        fact(
+            "Encryption",
+            "On".to_owned(),
+            "passphrase at start-up, recovery key at the end",
+            room,
+        )
+    } else {
+        fact("Encryption", "Off".to_owned(), "", room)
+    });
+    if trim < Trim::Maps {
+        lines.push(blank());
+        let map_w = room.saturating_sub(FACT_IN + FACT_W + 2).min(64);
+        lines.extend(disk_map::before_after(p, map_w, FACT_IN, FACT_W));
+    }
+    air(lines);
+    lines.push(section("You", room));
     if !a.fullname.is_empty() {
-        lines.push(fact("Your name", a.fullname.clone()));
+        lines.push(fact("Full name", one_line(&a.fullname, value_w), "", room));
     }
     lines.push(fact(
-        "User",
-        format!("{} (looks after this computer)", a.username),
+        "Username",
+        format!(
+            "{} (administrator)",
+            one_line(&a.username, value_w.saturating_sub(16))
+        ),
+        "",
+        room,
     ));
-    lines.push(fact("Computer", a.hostname.clone()));
+    air(lines);
+    lines.push(section("This computer", room));
+    lines.push(fact(
+        "Computer name",
+        one_line(&a.hostname, value_w),
+        "",
+        room,
+    ));
     let zone = app
         .zones
         .iter()
         .find(|z| z.zone == a.timezone)
         .map_or_else(|| a.timezone.clone(), Zone::label);
-    lines.push(fact("Time zone", zone));
-    lines.push(fact("Keyboard", a.keymap.clone()));
-    lines.push(blank());
-    lines.extend(disk_map::before_after(p, room.saturating_sub(12).min(70)));
+    lines.push(fact("Time zone", one_line(&zone, value_w), "", room));
+    lines.push(fact(
+        "Keyboard",
+        keyboard_name(&a.keymap).map_or_else(|| a.keymap.clone(), str::to_owned),
+        "",
+        room,
+    ));
     lines.push(blank());
     if p.erases() {
-        lines.push(Line::styled(
-            format!("Everything on {disk} will be erased."),
-            fg(CLAY),
-        ));
+        // One line, the disk by its name: shorter words when a long model
+        // name would not fit.
+        let full = format!("Everything on {title} ({which}) will be erased.");
+        let short = format!(
+            "Everything on this disk ({}, {}) will be erased.",
+            disk_map::tag(&p.disk),
+            disk_map::size(p.disk.size)
+        );
+        let said = if full.chars().count() <= room {
+            full
+        } else {
+            one_line(&short, room)
+        };
+        lines.push(Line::styled(said, fg(CLAY)));
     } else {
         lines.push(Line::styled(
-            format!("Nothing else on {} is changed.", disk_map::name(&p.disk)),
+            one_line(
+                &format!("Nothing else on {} is changed.", disk_map::name(&p.disk)),
+                room,
+            ),
             fg(SAGE),
         ));
     }
@@ -1052,7 +1255,9 @@ fn summary(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize) {
             Span::styled(note, fg(PARCHMENT)),
         ]));
     }
-    lines.push(blank());
+    if trim < Trim::Tight {
+        lines.push(blank());
+    }
     if app.pending.is_some() {
         lines.push(Line::styled(
             "Confirmed. The install begins as soon as the USB stick's check is done.",
@@ -1066,7 +1271,7 @@ fn summary(app: &App, p: &Plan, lines: &mut Vec<Line<'static>>, room: usize) {
     // Enter begins the install.
     if medium_needs_saying(&app.medium) {
         lines.push(medium_line(&app.medium, app.tick));
-        lines.push(blank());
+        air(lines);
     }
     lines.push(buttons(
         "\u{2039} Change something",
@@ -1699,7 +1904,7 @@ pub(super) fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
         ],
         Screen::Summary if app.pending.is_some() => vec![("any key", "take it back")],
         Screen::Summary => vec![
-            ("\u{2190}\u{2192}", "move"),
+            ("\u{2190} \u{2192}", "move"),
             ("Enter", "choose"),
             ("Esc", "back"),
         ],
@@ -1743,7 +1948,7 @@ fn footer(app: &App, width: u16) -> Line<'static> {
             format!(" {k} "),
             Style::default().fg(LINEN).bg(LIFT),
         ));
-        spans.push(Span::styled(format!(" {what}"), fg(DUSK)));
+        spans.push(Span::styled(format!(" {what}"), fg(PARCHMENT)));
     }
     let w: usize = spans.iter().map(Span::width).sum();
     let pad = usize::from(width).saturating_sub(w) / 2;
@@ -1799,6 +2004,7 @@ fn screen_lines(
     list_h: usize,
     height: u16,
     failed: bool,
+    screen_h: u16,
 ) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
     match app.screen {
@@ -1818,7 +2024,7 @@ fn screen_lines(
             ));
         }
         Screen::Disk => choose_disk(app, &mut lines, room),
-        Screen::How => how(app, &mut lines),
+        Screen::How => how(app, &mut lines, room),
         Screen::You => you(app, &mut lines),
         Screen::Region => {
             lines.push(heading("Where are you?"));
@@ -1833,7 +2039,11 @@ fn screen_lines(
         }
         Screen::Summary => {
             if let Some(p) = &app.plan {
-                summary(app, p, &mut lines, room);
+                // The rows under the thread, less a small Simurgh's above it
+                // where the screen is tall enough for one.
+                let bird = if screen_h >= 30 { SUMMARY_BIRD } else { 0 };
+                let rows = screen_h.saturating_sub(9 + bird);
+                summary(app, p, &mut lines, room, usize::from(rows));
             }
         }
         Screen::Installing => installing(app, &mut lines, room),
@@ -1990,7 +2200,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
     let usual = Simurgh::fitting(BIRD_CAP.min(area.width), area.height.saturating_sub(2) / 3)
         .map_or(0, Simurgh::height);
     let card_room = area.height.saturating_sub(2 + 3 + 2 + usual);
-    let lines = screen_lines(app, room, list_h, card_room, failed);
+    let lines = screen_lines(app, room, list_h, card_room, failed, area.height);
     let need = rows_of(&lines, inner_w).saturating_add(4);
     let show_log = (app.screen == Screen::Installing && app.details)
         || (failed && !app.log.is_empty() && !app.hide_log);
