@@ -1,0 +1,38 @@
+# audit RV-CI-5: main's secrets check against copies of the workflows with packages.yml's build job changed (before), and the new check (after)
+
+## Before
+```
+main's secrets check on packages.yml with tojson: rc=0 (0 = passed it)
+main's secrets check on packages.yml with index: rc=0 (0 = passed it)
+main's secrets check on packages.yml with wenv: rc=0 (0 = passed it)
+main's secrets check on packages.yml with inherit: rc=0 (0 = passed it)
+main's secrets check on packages.yml with other: rc=0 (0 = passed it)
+```
+
+### the first version of this check (review of this fix, PR8-3)
+GitHub reads an expression's names in any case and with spaces around the
+dot, and that check matched `secrets` lower-case only, on a YAML dump in
+which a quoted run string's newline is the two characters `\n`. The new
+copies, run against this commit's check without the change:
+```
+FAIL ... and toJSON(SECRETS)
+FAIL ... and Secrets . X
+FAIL ... and toJSON( and secrets on two lines of a run
+signing isolation: 77 passed, 3 failed
+```
+
+### an expression with }} inside a string literal (review of this fix, PR8-7)
+GitHub ends a `${{ }}` at the first `}}` outside a '...' literal, and that
+check's non-greedy match stopped at the `}}` inside the quotes, so of
+`${{ format('}}{0}', toJSON(secrets)) }}` it saw only `${{ format('}}`.
+The new copy, run against this commit's check without the quote-aware scan:
+```
+FAIL ... and toJSON(secrets) after a }} inside a string
+signing isolation: 80 passed, 1 failed
+```
+
+## After
+```
+signing isolation: 81 passed, 0 failed
+```
+Each of the nine copies is refused, each saying why: the checks "... and refuses toJSON(secrets) in a build job", "... and toJSON(secrets) after a }} inside a string", "... and secrets[...] with any key", "... and secrets read outside a job", "... and secrets: inherit", "... and a secret of any other name", "... and toJSON(SECRETS)", "... and Secrets . X", "... and toJSON( and secrets on two lines of a run".

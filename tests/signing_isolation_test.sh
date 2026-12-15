@@ -10,6 +10,11 @@
 #   the one its secret belongs to (REPO_SIGNING_SUBKEY: testing or stable;
 #   RELEASE_SIGNING_SUBKEY: release; PKG_SIGNING_KEY, the old repository
 #   key: key-transition), and no workflow names any other signing secret;
+# - every secret is read by name and is one of the five known ones:
+#   toJSON(secrets), secrets[...] and `secrets: inherit` are refused
+#   anywhere, in any case, over lines and after a }} inside a '...'
+#   string (where GitHub does not end the expression), checked on copies
+#   of Packages changed each of those ways (audit RV-CI-5);
 # - PKG_SIGNING_KEY is named by Key transition's sign job alone (ADR
 #   0145), a job that builds nothing and signs only a keyring it held to
 #   this checkout first;
@@ -46,10 +51,46 @@ W=$(mktemp -d)
 trap 'gpgconf --homedir "$W/g" --kill all 2>/dev/null; rm -rf -- "$W"' EXIT
 
 # ------------------------------------------------------------ workflows
-check "no build job holds a signing secret; every job that holds one is in its environment (audit SH-3)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+# The secrets check, kept in a file: it runs on the workflows, then on
+# copies of them each changed in one way it must refuse.
+cat >"$W/secrets.py" <<'PY'
 import re, sys, yaml
 BUILD = re.compile(r"build-packages\.sh|build-aarch64\.sh|\bmakepkg\b|\bcargo\b|iso/build\.sh|\bmkarchiso\b")
-SECRET = re.compile(r"secrets\.([A-Za-z0-9_]*(?:SIGN|GPG|PGP|_KEY\b)[A-Za-z0-9_]*)")
+# GitHub reads an expression's names in any case and with spaces around
+# the dot (`Secrets . X` is secrets.X), so the patterns do too, and a name
+# is compared upper-cased.
+SECRET = re.compile(r"secrets\s*\.\s*([A-Za-z0-9_]*(?:SIGN|GPG|PGP|_KEY\b)[A-Za-z0-9_]*)", re.I)
+# Every secret is named (audit RV-CI-5): `secrets` as a whole
+# (toJSON(secrets), secrets[...] with any key, a reusable workflow's
+# `secrets: inherit`) hands a job every secret it can see, whatever its
+# name, and is refused in any job; so is a name not listed here.
+NAMED = re.compile(r"\bsecrets\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)", re.I)
+WHOLE = re.compile(r"\bsecrets\b(?!\s*\.\s*[A-Za-z_])", re.I)
+KNOWN = {"REPO_SIGNING_SUBKEY", "RELEASE_SIGNING_SUBKEY", "PKG_SIGNING_KEY", "PKGS_TOKEN", "CODEBERG_TOKEN"}
+def strings(o):  # every key and value, as the workflow holds it
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield str(k)
+            yield from strings(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from strings(v)
+    elif o is not None:
+        yield str(o)
+def text_of(o):
+    return "\n".join(strings(o))
+def exprs(o):  # what GitHub evaluates: every ${{ }} expression, read from the values themselves,
+    out = []     # ending at the first }} outside a '...' string literal, as GitHub reads it
+    for t in strings(o):
+        i = t.find("${{")
+        while i >= 0:
+            k, q = i + 3, False
+            while k < len(t) and (q or t[k:k + 2] != "}}"):
+                q ^= t[k] == "'"
+                k += 1
+            out.append(t[i:k + 2])
+            i = t.find("${{", k + 2)
+    return out
 ENVS = {"REPO_SIGNING_SUBKEY": {"testing", "stable"}, "RELEASE_SIGNING_SUBKEY": {"release"},
         "PKG_SIGNING_KEY": {"key-transition"}}
 # The one job that builds and holds a key (ADR 0144 decision 4).
@@ -58,16 +99,24 @@ bad, holders = [], set()
 for f in sys.argv[1:]:
     name = f.rsplit("/", 1)[1]
     w = yaml.safe_load(open(f))
-    wtext = yaml.safe_dump({k: v for k, v in w.items() if k != "jobs"})
-    for m in SECRET.finditer(wtext):
+    top = {k: v for k, v in w.items() if k != "jobs"}
+    for m in SECRET.finditer(text_of(top)):
         bad.append(f"{name}: {m.group(1)} outside a job")
+    for e in exprs(top):
+        if WHOLE.search(e) or NAMED.search(e):
+            bad.append(f"{name}: a secret outside a job: {e}")
     for jn, j in (w.get("jobs") or {}).items():
-        text = yaml.safe_dump(j)
-        secrets = {m.group(1) for m in SECRET.finditer(text)}
+        text = text_of(j)
+        if "secrets" in j:
+            bad.append(f"{name} job {jn}: passes secrets to a reusable workflow ({j['secrets']!r}); name each in a step's env instead")
+        for e in exprs(j):
+            if WHOLE.search(e):
+                bad.append(f"{name} job {jn}: reads the secrets as a whole, not by name: {e}")
+            for n in NAMED.findall(e):
+                if n.upper() not in KNOWN:
+                    bad.append(f"{name} job {jn}: unexpected secret {n}")
+        secrets = {m.group(1).upper() for m in SECRET.finditer(text)}
         signing = {s for s in secrets if "SIGN" in s or "GPG" in s or "PGP" in s}
-        for s in secrets - signing:
-            if s not in ("PKGS_TOKEN", "CODEBERG_TOKEN"):
-                bad.append(f"{name} job {jn}: unexpected secret {s}")
         if not signing:
             continue
         holders.add((name, jn))
@@ -101,6 +150,48 @@ if holders != want:
     bad.append(f"the jobs holding a signing key are {sorted(holders)}, not {sorted(want)}")
 assert not bad, "\n".join(bad)
 PY
+check "no build job holds a signing secret; every job that holds one is in its environment (audit SH-3)" python3 "$W/secrets.py" "$ROOT"/.github/workflows/*.yml
+# mutate NAME PYTHON: $W/mut-NAME, the workflows with packages.yml changed by PYTHON (j: its build job)
+mutate() {
+    rm -rf -- "$W/mut-$1" && cp -r -- "$ROOT/.github/workflows" "$W/mut-$1"
+    python3 - "$W/mut-$1/packages.yml" "$2" <<'PY'
+import sys, yaml
+w = yaml.safe_load(open(sys.argv[1]))
+j = w["jobs"]["build"]
+exec(sys.argv[2])
+open(sys.argv[1], "w").write(yaml.safe_dump(w, width=float("inf")))
+PY
+}
+# refuses NAME PATTERN: the check fails on $W/mut-NAME, saying PATTERN
+refuses() { ! python3 "$W/secrets.py" "$W/mut-$1"/*.yml >"$W/mut-$1.out" 2>&1 && grep -Eq -- "$2" "$W/mut-$1.out"; }
+mutate none 'pass'
+check "... the check passes Packages unchanged" python3 "$W/secrets.py" "$W"/mut-none/*.yml
+# Python text that holds workflow expressions, not shell ones.
+# shellcheck disable=SC2016
+{
+    mutate tojson 'j["steps"][-1].setdefault("env", {})["ALL"] = "${{ toJSON(secrets) }}"'
+    check "... and refuses toJSON(secrets) in a build job (audit RV-CI-5)" refuses tojson 'job build: reads the secrets as a whole, not by name: \$\{\{ toJSON\(secrets\) \}\}'
+    # GitHub ends an expression at the first }} outside a '...' string.
+    mutate quoted 'q = chr(39); j["steps"][-1].setdefault("env", {})["ALL"] = "${{ format(" + q + "}}{0}" + q + ", toJSON(secrets)) }}"'
+    check "... and toJSON(secrets) after a }} inside a string" refuses quoted "job build: reads the secrets as a whole, not by name: .*toJSON\\(secrets\\)"
+    mutate index 'j["steps"][-1].setdefault("env", {})["T"] = "${{ secrets[format(\"{0}_TOKEN\", \"PKGS\")] }}"'
+    check "... and secrets[...] with any key" refuses index 'job build: reads the secrets as a whole, not by name: \$\{\{ secrets\['
+    mutate wenv 'w["env"] = {"ALL": "${{ toJSON(secrets) }}"}'
+    check "... and secrets read outside a job" refuses wenv 'packages.yml: a secret outside a job'
+    mutate inherit 'j["secrets"] = "inherit"'
+    check "... and secrets: inherit" refuses inherit "job build: passes secrets to a reusable workflow \('inherit'\)"
+    mutate other 'j["steps"][-1].setdefault("env", {})["X"] = "${{ secrets.SOME_OTHER_NAME }}"'
+    check "... and a secret of any other name" refuses other 'job build: unexpected secret SOME_OTHER_NAME'
+    # An expression's names are read in any case and over lines; the run
+    # string's trailing tab makes a YAML dump quote it and write its
+    # newline as \n, so the expression is read from the value itself.
+    mutate upper 'j["steps"][-1].setdefault("env", {})["ALL"] = "${{ toJSON(SECRETS) }}"'
+    check "... and toJSON(SECRETS)" refuses upper 'job build: reads the secrets as a whole, not by name: \$\{\{ toJSON\(SECRETS\) \}\}'
+    mutate mixed 'j["steps"][-1].setdefault("env", {})["X"] = "${{ Secrets . SOME_OTHER_NAME }}"'
+    check "... and Secrets . X" refuses mixed 'job build: unexpected secret SOME_OTHER_NAME'
+    mutate lines 'j["steps"].append({"run": "echo \"${{ toJSON(\nsecrets) }}\"\t\n"})'
+    check "... and toJSON( and secrets on two lines of a run" refuses lines 'job build: reads the secrets as a whole, not by name: \$\{\{ toJSON\($'
+}
 
 check "each environment is the one ADR 0144 names for its job" python3 - "$ROOT/.github/workflows" <<'PY'
 import sys, yaml
