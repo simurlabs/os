@@ -1,13 +1,21 @@
 # Getting and checking the ISO
 
 Every Simurvan release on https://github.com/simurlabs/os/releases has
-three files (ADR 0025):
+these files (ADR 0025, ADR 0174):
 
 | File | What it is |
 | --- | --- |
-| `simurvan-YYYY.MM.DD-x86_64.iso` | the installer ISO |
+| `simurvan-YYYY.MM.DD-x86_64.iso.download.md` | where the ISO is: its archive.org link, size and SHA-256 |
 | `simurvan-YYYY.MM.DD-x86_64.iso.sha256` | its SHA-256 |
 | `simurvan-YYYY.MM.DD-x86_64.iso.sig` | its signature by Simurvan's release key |
+
+The ISO itself, `simurvan-YYYY.MM.DD-x86_64.iso`, is on archive.org, as
+GitHub refuses a release file of 2 GiB or more: release `vX.Y.Z` is
+`https://archive.org/download/simurvan-X.Y.Z/simurvan-YYYY.MM.DD-x86_64.iso`
+(the release notes and the `.download.md` give the link). Releases made
+before ADR 0174 have the ISO on GitHub beside the other two. Where the ISO
+comes from does not matter to the check below: the signature, from GitHub,
+is what proves it is Simurvan's, not the host.
 
 Check both before you write the ISO to a stick. The SHA-256 proves the
 download is complete; only the signature, checked here against the
@@ -39,7 +47,7 @@ read to you. A copy of it published away from GitHub is not available yet.
 
 ## With sha256sum and gpg
 
-In the folder with the three files:
+In the folder with the ISO, its `.sha256` and its `.sig`:
 
 ```sh
 sha256sum -c simurvan-*.iso.sha256         # without sha256sum: shasum -a 256 -c simurvan-*.iso.sha256
