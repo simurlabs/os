@@ -252,6 +252,10 @@ jobs:
       # busybox ash against stand-ins, and as root on loop devices (an ext4,
       # btrfs and XFS copied while mounted, byte for byte the same after).
       - run: sudo bash tests/adr_0092_test.sh
+      # ADR 0175: an ISO kept as a file is recorded with its file, so the
+      # live system attaches it again after copytoram (dash and busybox
+      # ash against stand-ins; root for mknod).
+      - run: sudo bash tests/adr_0175_test.sh
       # The key a run by hand reuses an earlier ISO by (ISO E2E, job "ISO inputs").
       - run: bash tests/iso_inputs_test.sh
 

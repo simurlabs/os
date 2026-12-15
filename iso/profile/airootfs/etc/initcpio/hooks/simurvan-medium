@@ -27,7 +27,11 @@
 # A partition that cannot be made read-only, or whose file system has no
 # such options here, is not mounted. The one found stays read-only.
 # Then archiso mounts what was found as if it had found it itself, and the
-# device is kept in /run/simurvan/medium-device for the live system.
+# device is kept in /run/simurvan/medium-device for the live system: its
+# path, its MAJ:MIN and, for step 3, the ISO file's path under
+# /run/simurvan/host (else an empty line). archiso's copytoram lets the
+# medium go with `umount -d`, which detaches step 3's loop device; the live
+# system then attaches the file again, read-only (ADR 0175).
 #
 # The live root (ADR 0089): when the medium carries the system's block
 # image, its arch/<arch>/airootfs.layer names it and its root subvolume
@@ -124,6 +128,7 @@ _sm_by_uuid() {
 _sm_scan() { # _sm_scan FIXED: one pass, steps 2 and 3 (fixed disks with 1)
     local dev depth f loop rm type
     _sm_host="${SM_ROOT:-}/run/simurvan/host"
+    _sm_file=''
     mkdir -p "$_sm_host"
     for dev in $(_sm_parts "$1"); do
         [ -b "$dev" ] || continue
@@ -152,6 +157,7 @@ _sm_scan() { # _sm_scan FIXED: one pass, steps 2 and 3 (fixed disks with 1)
             loop=$(losetup -r -f --show "$f") || { _sm_release "$dev"; continue; }
             msg ":: Simurvan: found the ISO as a file, ${f#"$_sm_host"} on $dev"
             archisodevice=$loop
+            _sm_file=${f#"$_sm_host/"}
             return 0
         fi
         _sm_release "$dev"
@@ -168,12 +174,13 @@ _sm_log() {
 simurvan_medium_mount_handler() {
     # Passes are counted, not timed: mkinitcpio's busybox has no date, and
     # an unset end time once ended the wait before the stick had shown up.
-    local wait passes pass=0 number late fixed=0
+    local wait passes pass=0 number late fixed=0 record
     wait=$(getarg simurvan.medium_wait 45)
     case "$wait" in '' | *[!0-9]*) wait=45 ;; esac
     passes=$((wait / 2 + 1))
     # The machine's own disks from the last third of the wait (ADR 0092).
     late=$((passes - passes / 3))
+    _sm_file=''
     msg ":: Simurvan: looking for the live medium"
     _sm_log "looking for the medium with UUID $archisosearchuuid (file $archisosearchfilename), up to ${wait}s; fixed disks from pass $late"
     while :; do
@@ -186,10 +193,14 @@ simurvan_medium_mount_handler() {
             # (simurvan-installer: the image, the medium check). The
             # command line cannot name a Ventoy mapper or an ISO file's
             # loop device, so the device found here is what it reads: its
-            # path, and its number for when the live system's /dev does not
-            # make that name again (Ventoy's dmsetup mapper).
+            # path, its number for when the live system's /dev does not
+            # make that name again (Ventoy's dmsetup mapper), and the ISO
+            # file a loop device was attached to, for when that loop is
+            # let go (ADR 0175).
             number=$(lsblk -ndo MAJ:MIN "$archisodevice" 2>/dev/null) || number=''
-            printf '%s\n%s\n' "$archisodevice" "${number##* }" >/run/simurvan/medium-device
+            record="${SM_ROOT:-}/run/simurvan/medium-device"
+            mkdir -p "${record%/*}"
+            printf '%s\n%s\n%s\n' "$archisodevice" "${number##* }" "$_sm_file" >"$record"
             archisosearchfilename=''
             simurvan_live_mount_handler "$@"
             return

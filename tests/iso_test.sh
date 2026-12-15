@@ -44,8 +44,8 @@ expect 0 "... as the installer's summary does: Enter on its second question" gre
 expect 0 "the motd sends Wi-Fi to the installer's W" grep -q 'for Wi-Fi, press W' "$MOTD"
 expect 0 "... which Welcome answers" grep -q "KeyCode::Char('w' | 'W') => {" "$ROOT/crates/simurvan-installer/src/tui.rs"
 expect 1 "neither the motd nor the first-install guide sends Wi-Fi to iwctl" grep -q 'iwctl' "$MOTD" "$ROOT/docs/FIRST-INSTALL.md"
-expect 0 "the initramfs keeps the medium it found, by path and number, for the live system" \
-    grep -qF "printf '%s\\n%s\\n' \"\$archisodevice\" \"\${number##* }\" >/run/simurvan/medium-device" "$ROOT/iso/profile/airootfs/etc/initcpio/hooks/simurvan-medium"
+expect 0 "the initramfs keeps the medium it found, by path, number and ISO file, for the live system" \
+    grep -qF "printf '%s\\n%s\\n%s\\n' \"\$archisodevice\" \"\${number##* }\" \"\$_sm_file\" >\"\$record\"" "$ROOT/iso/profile/airootfs/etc/initcpio/hooks/simurvan-medium"
 
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
