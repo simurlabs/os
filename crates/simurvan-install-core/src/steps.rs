@@ -207,7 +207,7 @@ pub const NO_BOOT_SCREEN: &str = "plymouth.enable=0";
 /// Plymouth's settings on the installed system. `DeviceScale=1` (ADR
 /// 0083): laid out in the screen's own pixels, as on the live ISO (ADR
 /// 0070); Plymouth's own scale would draw the bird and the passphrase's
-/// field at half the pixels and stretch them on a HiDPI screen; the script
+/// field at half the pixels and stretch them on a high-DPI screen; the script
 /// sizes everything from the screen's height. `ShowDelay=30` (ADR 0180):
 /// Plymouth runs only to ask an encrypted root's passphrase, and an ask
 /// shows it at once (plymouthd cancels a pending delay for it), so nothing
