@@ -1,0 +1,42 @@
+# audit RV-SYS-3 (low): a backward clock step between pacman's start and its transaction hid `transaction started`
+Finding: no_transaction_since filtered every pacman.log line by its own wall-clock time
+(update.rs `if log_time(line).is_none_or(|at| at < since) { continue; }`). The log is in append order, but a
+clock step back (NTP correcting a fast clock early in boot, a manual `date`) after `[PACMAN] Running` gives
+`transaction started` a time before the update's start: it was skipped and the log "proved" no transaction.
+Fix: the time only finds the first line at or after the update's start; every later line counts whatever
+its time.
+Before = origin/main d68b39f with only the regression test added; after = this commit.
+
+=== BEFORE
+
+running 1 test
+test update::tests::a_clock_step_back_does_not_hide_the_transaction ... FAILED
+
+failures:
+
+---- update::tests::a_clock_step_back_does_not_hide_the_transaction stdout ----
+
+thread 'update::tests::a_clock_step_back_does_not_hide_the_transaction' (187964) panicked at crates/simurvan-system/src/update.rs:4985:9:
+assertion failed: !no_transaction_since(&m, since)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    update::tests::a_clock_step_back_does_not_hide_the_transaction
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 365 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p simurvan-system --lib`
+
+=== AFTER (this commit)
+running 7 tests
+test update::tests::a_clock_step_back_does_not_hide_the_transaction ... ok
+test update::tests::a_closed_recovery_puts_boot_back_before_the_fallback_goes_off ... ok
+test update::tests::a_cut_during_the_pre_transaction_hooks_is_undone_with_boot ... ok
+test update::tests::only_pacmans_log_proves_that_no_transaction_began ... ok
+test update::tests::recover_closes_an_update_that_stopped_before_pacman ... ok
+test update::tests::recover_closes_an_update_whose_pacman_began_no_transaction ... ok
+test update::tests::a_later_boot_closes_only_when_snapper_sees_no_package_change ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 365 filtered out; finished in 0.02s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

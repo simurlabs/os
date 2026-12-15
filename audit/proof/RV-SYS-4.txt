@@ -1,0 +1,94 @@
+# audit RV-SYS-4 (low): "another pacman" meant any process named pacman, read-only queries and containers included
+Finding: update.rs pacman_running (`/proc/*/comm == "pacman"`) stopped an update before its pacman
+(protect, `m.path(PACMAN_LOCK).exists() || pacman_running(m)` -> Error::Busy "another pacman started"; ready,
+"pacman is running"), made a failed update's undo wait up to 300 s and then leave it to recovery
+(other_pacman_stays), and made recovery refuse, for a `pacman -Q` (run by Simurvan's own boot and online
+helpers: hardware-later, apps-online, hardware-notice) or a pacman in a container visible in /proc.
+Fix: only a process holding this root's pacman database lock counts (pacman_lock_held): libalpm opens
+db.lck O_CREAT|O_EXCL and keeps it open until it unlocks (lib/libalpm/handle.c _alpm_handle_lock /
+alpm_unlock), so the holder is found by an open fd whose target has the lock file's device and inode
+(a container's own lock file is another inode; a namespace-independent comparison). Before pacman the
+update refuses on the lock file alone, which is what its own pacman would fail on.
+Changed expectations (fixtures now model a pacman holding the lock, as libalpm does):
+- a_running_pacman_is_checked_before_the_stash_is_touched: case "process" (comm only, no lock) -> case
+  "held" (lock + a pacman holding it); a comm-only pacman no longer stops the update (new test below).
+- a_failed_update_is_not_undone_underneath_another_pacman, recover_waits_for_a_running_pacman: the other
+  pacman holds the lock (was: a comm file only).
+Before = origin/main d68b39f with only the first half of the regression test added (the second half
+calls the new pacman_lock_held); after = this commit.
+
+=== BEFORE
+
+running 1 test
+test update::tests::a_pacman_that_holds_no_lock_does_not_stop_the_update ... FAILED
+
+failures:
+
+---- update::tests::a_pacman_that_holds_no_lock_does_not_stop_the_update stdout ----
+
+thread 'update::tests::a_pacman_that_holds_no_lock_does_not_stop_the_update' (248932) panicked at crates/simurvan-system/src/update.rs:3507:9:
+Err(Busy("pacman is running; update when it is done"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    update::tests::a_pacman_that_holds_no_lock_does_not_stop_the_update
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 365 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p simurvan-system --lib`
+
+=== AFTER (this commit)
+running 5 tests
+simurvan: another pacman is running; the failed update is undone once it is done (waiting up to 5 minutes)
+test update::tests::a_pacman_started_after_the_checks_stops_the_update_before_its_own ... ok
+test update::tests::a_failed_update_is_not_undone_underneath_another_pacman ... ok
+test update::tests::a_pacman_that_holds_no_lock_does_not_stop_the_update ... ok
+test update::tests::a_running_pacman_is_checked_before_the_stash_is_touched ... ok
+test update::tests::recover_waits_for_a_running_pacman ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 368 filtered out; finished in 0.01s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== Review of this fix before it was pushed: the lock-holder scan stat'ed every open fd of every process
+Finding: pacman_lock_held called std::fs::metadata on each /proc/PID/fd/N; that follows the link and asks
+the open file's own filesystem (getattr), which can block on a hard NFS mount whose server is gone or a
+hung FUSE daemon, so `simurvan update` / `--recover` could hang while db.lck exists.
+Fix: read_link the fd first (d_path, never touches the target's filesystem) and stat only a link whose
+file name is `db.lck`; dev+inode are compared as before. A deleted lock reads `db.lck (deleted)` and is
+not this root's lock.
+Regression test: the_lock_holder_scan_does_not_stat_other_open_files. A pacman's fd links to a hard link
+(another name, same device and inode) of this root's db.lck: only a stat can match it, so it is counted
+only if it was stat'ed. Before = the scan without the read_link guard, with the new test; after = with it.
+
+=== BEFORE (scan without the read_link guard + new test)
+running 1 test
+test update::tests::the_lock_holder_scan_does_not_stat_other_open_files ... FAILED
+
+failures:
+
+---- update::tests::the_lock_holder_scan_does_not_stat_other_open_files stdout ----
+
+thread 'update::tests::the_lock_holder_scan_does_not_stat_other_open_files' (612009) panicked at crates/simurvan-system/src/update.rs:3650:9:
+assertion failed: !pacman_lock_held(&m)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    update::tests::the_lock_holder_scan_does_not_stat_other_open_files
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 373 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p simurvan-system --lib`
+
+=== AFTER (with the fix; the other lock-holder tests alongside)
+running 6 tests
+simurvan: another pacman is running; the failed update is undone once it is done (waiting up to 5 minutes)
+test update::tests::a_pacman_started_after_the_checks_stops_the_update_before_its_own ... ok
+test update::tests::a_pacman_that_holds_no_lock_does_not_stop_the_update ... ok
+test update::tests::a_failed_update_is_not_undone_underneath_another_pacman ... ok
+test update::tests::recover_waits_for_a_running_pacman ... ok
+test update::tests::a_running_pacman_is_checked_before_the_stash_is_touched ... ok
+test update::tests::the_lock_holder_scan_does_not_stat_other_open_files ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 368 filtered out; finished in 0.01s

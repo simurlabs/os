@@ -1,0 +1,58 @@
+# audit RV-SYS-2 (medium): a cut during the PreTransaction hooks of a kernel upgrade was closed without restoring /boot
+Finding: libalpm runs the PreTransaction hooks before it logs `transaction started` (lib/libalpm/trans.c,
+alpm_trans_commit) and logs each as `[ALPM] running '<hook>'...` (lib/libalpm/hook.c). mkinitcpio's
+60-mkinitcpio-remove.hook deletes /boot/vmlinuz-<pkgbase> and its initramfs images when the kernel version
+changes. A cut after it but before `transaction started` was judged "no transaction": recovery restored
+nothing in /boot, deleted the pre snapshot and took the fallback off; the default entry had no kernel
+(review probe: `PROBE /boot/vmlinuz-linux exists = false`).
+Root cause: update.rs no_transaction_since looked only for `transaction started`; close_before_transaction
+put nothing in /boot back before recover() disarmed the fallback (update.rs recover, `fallback::disarm(m)?`).
+Fix (ADR 0172 decisions 5-6): a hook line (`[ALPM] running '`) or scriptlet output (`[ALPM-SCRIPTLET]`)
+since the update started means something may have changed, so the update is undone (/boot from the pre
+snapshot's copy). A closed recovery first restores /boot from @'s boot backup (the pre-update set: the
+PostTransaction backup hook never ran), while the fallback is still the default; if that fails nothing is
+closed and the fallback stays.
+Before = origin/main d68b39f with only the two regression tests (and helpers) added; after = this commit.
+
+=== BEFORE
+
+running 2 tests
+simurvan: snapshot 60 holds nothing an update changed and could not be deleted (expected `snapper --no-dbus -c root create --type post --pre-number 60 --print-number --userdata important=yes --description simurvan update (interrupted)`, got `snapper --no-dbus -c root delete 60`); delete it with `sudo snapper -c root delete 60`
+simurvan: snapshot 60 holds nothing an update changed and could not be deleted (expected `snapper --no-dbus -c root status 60..0`, got `snapper --no-dbus -c root delete 60`); delete it with `sudo snapper -c root delete 60`
+test update::tests::a_closed_recovery_puts_boot_back_before_the_fallback_goes_off ... FAILED
+test update::tests::a_cut_during_the_pre_transaction_hooks_is_undone_with_boot ... FAILED
+
+failures:
+
+---- update::tests::a_closed_recovery_puts_boot_back_before_the_fallback_goes_off stdout ----
+
+thread 'update::tests::a_closed_recovery_puts_boot_back_before_the_fallback_goes_off' (139616) panicked at crates/simurvan-system/src/update.rs:5034:9:
+assertion `left == right` failed
+  left: ""
+ right: "k6.17"
+
+---- update::tests::a_cut_during_the_pre_transaction_hooks_is_undone_with_boot stdout ----
+
+thread 'update::tests::a_cut_during_the_pre_transaction_hooks_is_undone_with_boot' (139617) panicked at crates/simurvan-system/src/update.rs:4991:9:
+Err(Invalid("expected `snapper --no-dbus -c root undochange 60..61`, got `bootctl set-default `")): ["snapper --no-dbus -c root delete 60", "bootctl set-default "]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    update::tests::a_closed_recovery_puts_boot_back_before_the_fallback_goes_off
+    update::tests::a_cut_during_the_pre_transaction_hooks_is_undone_with_boot
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 365 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p simurvan-system --lib`
+
+=== AFTER (this commit)
+running 5 tests
+test update::tests::a_cut_during_the_pre_transaction_hooks_is_undone_with_boot ... ok
+test update::tests::a_closed_recovery_puts_boot_back_before_the_fallback_goes_off ... ok
+test update::tests::only_pacmans_log_proves_that_no_transaction_began ... ok
+test update::tests::recover_closes_an_update_whose_pacman_began_no_transaction ... ok
+test update::tests::a_later_boot_closes_only_when_snapper_sees_no_package_change ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 366 filtered out; finished in 0.01s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
