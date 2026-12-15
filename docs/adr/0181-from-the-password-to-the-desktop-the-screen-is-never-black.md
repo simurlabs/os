@@ -103,7 +103,13 @@ speed.
    or when stopped; its `ExecStopPost` binds it again too, and the text
    login does it first (`simurvan-text-login.service`). The watch reads
    `/proc` every 20 ms without a fork (`[[ fd -ef card ]]`), only while
-   a login is under way.
+   a login is under way. Finding the login screen's cards is the same
+   stat comparison, never a command per descriptor: it is on the
+   password's path (greetd waits for the account step), and with a
+   `readlink` for each of the login screen's few hundred descriptors the
+   hold took 1.12 s to be ready on the CI VM (57ff4407, install job:
+   enter-to-desktop 4343 ms against main's 2964). It logs how long it
+   took ("ready N ms after it started").
 2. **It is started by greetd's PAM account step, before the login screen
    is told.** greetd runs `pam_authenticate`, `pam_acct_mgmt` and
    `pam_setcred` as root in its session worker, then tells the login

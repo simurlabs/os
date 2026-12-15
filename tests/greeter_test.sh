@@ -797,6 +797,18 @@ check "0181 hold: the login screen's cards, never a connector, a render node or 
 # would make this its master, and the desktop could not take it.
 check "0181 hold: never a card the login screen does not hold" bash -c '! grep -qF -- "$1/dev/dri/card2" <<<"$2"' _ "$lw" "$(lhold bash "$LH" --cards)"
 check "0181 hold: no login screen user, no card" test -z "$(lhold SIMURVAN_GREETER_USER=no-such-user-0181 bash "$LH" --cards)"
+# On the password's path (greetd's account step waits for it): the login
+# screen's processes hold a few hundred descriptors, and a fork for each
+# made the hold about 1.1 s on the CI VM (ISO E2E run 49665373701). Its
+# cards are found with no command run per descriptor: here 400 more of
+# them, and readlink (a stand-in that counts) runs once per card at most.
+for n in $(seq 10 409); do : >"$lw/dev/other-$n"; ln -sf "$lw/dev/other-$n" "$lw/proc/4242/fd/$n"; done
+mkdir -p "$lw/bin" && : >"$lw/readlinks"
+printf '#!/bin/sh\necho x >>"%s"\nexec /usr/bin/readlink "$@"\n' "$lw/readlinks" >"$lw/bin/readlink" && chmod +x "$lw/bin/readlink"
+check "0181 hold: still the login screen's card among 400 other descriptors" \
+    test "$(env -i PATH="$lw/bin:/usr/bin:/bin" SIMURVAN_SYS="$lw/sys" SIMURVAN_DEV="$lw/dev" SIMURVAN_PROC="$lw/proc" SIMURVAN_GREETER_USER="$me" bash "$LH" --cards)" = "$lw/dev/dri/card0"
+check "0181 hold: no command run for each descriptor ($(wc -l <"$lw/readlinks") readlink for 3 cards and 403 descriptors)" test "$(wc -l <"$lw/readlinks")" -le 3
+for n in $(seq 10 409); do rm -f -- "$lw/dev/other-$n" "$lw/proc/4242/fd/$n"; done
 env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$lw/sys" SIMURVAN_DEV="$lw/dev" SIMURVAN_PROC="$lw/proc" SIMURVAN_GREETER_USER="$me" \
     SIMURVAN_NOTIFY="touch $lw/ready" SIMURVAN_LOGIN_HOLD_LIMIT=20 bash "$LH" 4321 2>"$lw/log" &
 lpid=$!

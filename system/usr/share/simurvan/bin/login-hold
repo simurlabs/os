@@ -65,33 +65,43 @@ uid_of() { # uid_of PID: its real uid in $owner, read without a fork
     return 1
 }
 
-# The DRM nodes (never a render node) that processes of user UID hold open.
-held_by() { # held_by UID
-    local p fd owner
-    for p in "$PROC"/[0-9]*; do
-        uid_of "${p##*/}" || continue
-        [[ $owner == "$1" ]] || continue
-        for fd in "$p"/fd/*; do
-            fd=$(readlink -- "$fd" 2>/dev/null) || continue
-            [[ $fd == "$DEV"/dri/card* ]] && printf '%s\n' "$fd"
-        done
-    done
-}
-
 # Each DRM card (never a connector, never a render node) whose driver is
 # not NVIDIA's and that the login screen's processes hold, under $DEV/dri.
+# Which cards they hold is a stat of each descriptor compared with the
+# cards' (`-ef`), never a fork per descriptor: the login screen's
+# processes hold a few hundred, and this runs on the password's path
+# (greetd's account step waits for it). A readlink for each descriptor
+# made it about 1.1 s on the CI VM (ISO E2E run 49665373701).
 cards() {
-    local c name drv held guid
+    local c name drv guid p fd owner left
+    local -a cand=()
+    local -A seen=()
     guid=$(id -u -- "$GREETER" 2>/dev/null) || return 0
-    held=$'\n'$(held_by "$guid")$'\n'
     for c in "$SYS"/class/drm/card*; do
         name=${c##*/}
         [[ $name == *-* || ! -e $c/device ]] && continue
         drv=$(readlink -- "$c/device/driver" 2>/dev/null)
         [[ $drv == */nvidia* ]] && continue
-        [[ -e $DEV/dri/$name ]] || continue
-        [[ $held == *$'\n'"$DEV/dri/$name"$'\n'* ]] && printf '%s\n' "$DEV/dri/$name"
+        [[ -e $DEV/dri/$name ]] && cand+=("$DEV/dri/$name")
     done
+    left=${#cand[@]}
+    ((left > 0)) || return 0
+    for p in "$PROC"/[0-9]*; do
+        uid_of "${p##*/}" || continue
+        [[ $owner == "$guid" ]] || continue
+        for fd in "$p"/fd/*; do
+            for c in "${cand[@]}"; do
+                [[ -z ${seen[$c]:-} && $fd -ef $c ]] || continue
+                seen[$c]=1
+                left=$((left - 1))
+            done
+            ((left > 0)) || break 2
+        done
+    done
+    for c in "${cand[@]}"; do
+        [[ -n ${seen[$c]:-} ]] && printf '%s\n' "$c"
+    done
+    return 0
 }
 
 # The framebuffer console's entries under /sys/class/vtconsole.
@@ -176,6 +186,7 @@ case ${1:-} in
         ;;
 esac
 person=$1
+started=${EPOCHREALTIME/[.,]/}
 
 notify() {
     if [[ -n ${NOTIFY_SOCKET:-} || -n ${SIMURVAN_NOTIFY:-} ]]; then
@@ -209,7 +220,8 @@ if ! unbind; then
     exit 0
 fi
 notify
-log "holding ${#held[@]} display device(s) for the desktop, the console unbound (at most $LIMIT s)"
+now=${EPOCHREALTIME/[.,]/}
+log "holding ${#held[@]} display device(s) for the desktop, the console unbound (at most $LIMIT s); ready $(((now - started) / 1000)) ms after it started"
 
 # Until the person's compositor holds a device (checked every EVERY s, a
 # few reads of /proc without a fork), stopped (a clean end), or the limit.
