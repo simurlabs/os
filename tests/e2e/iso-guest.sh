@@ -369,8 +369,12 @@ theme_login_check() {
 # it (qmp_shots.py) once this says E2E-GREETER-READY.
 login_screen() {
     local i
-    grep -qx 'timeout: 0' /boot/limine/limine.conf && grep -q '^    cmdline: .* quiet splash loglevel=3' /boot/limine/limine.conf &&
-        pass "boot menu hidden (timeout 0), quiet boot" || fail "quiet boot" "$(cat /boot/limine/limine.conf)"
+    # ADR 0180: nothing of udev's or systemd's on the screen, and with no
+    # root to open no boot screen at all (plymouth.enable=0, no splash).
+    grep -qx 'timeout: 0' /boot/limine/limine.conf &&
+        grep -q '^    cmdline: .* quiet loglevel=3 udev.log_level=3 systemd.show_status=false .*plymouth.enable=0\b' /boot/limine/limine.conf &&
+        ! grep -q '^    cmdline: .*[[:space:]]splash\b' /boot/limine/limine.conf &&
+        pass "boot menu hidden (timeout 0), quiet boot, no boot screen (plymouth.enable=0)" || fail "quiet boot" "$(cat /boot/limine/limine.conf)"
     grep -qw 'fbcon=nodefer' /proc/cmdline && grep -qw 'initramfs_async=0' /proc/cmdline &&
         pass "the installed kernel binds its console early (fbcon=nodefer) and unpacks the initramfs before init (initramfs_async=0)" ||
         fail "the installed kernel's command line lacks fbcon=nodefer or initramfs_async=0" "$(cat /proc/cmdline)"
@@ -387,12 +391,16 @@ login_screen() {
         grep -qx 'interface_branding:' /boot/limine/limine.conf &&
         cmp -s /boot/limine/simurvan.png /usr/share/simurvan/boot/limine.png &&
         pass "Limine carries Simurvan's look and wallpaper" || fail "Limine look" "$(head -n 20 /boot/limine/limine.conf; ls -la /boot/limine)"
-    # ADR 0023 decision 5: Simurvan's boot screen is in the initramfs and
-    # asked for on the command line; decision 6: the person's name.
-    lsinitcpio /boot/initramfs-linux.img | grep -q 'usr/share/plymouth/themes/simurvan/simurvan.script' &&
-        grep -qw splash /proc/cmdline && grep -qx 'Theme=simurvan' /etc/plymouth/plymouthd.conf &&
-        pass "the boot screen is Simurvan's (Plymouth theme in the initramfs, splash)" ||
-        fail "boot screen" "$(lsinitcpio /boot/initramfs-linux.img | grep -c plymouth) $(cat /proc/cmdline)"
+    # ADR 0180 (amends ADR 0023 decision 5): no root to open, so no boot
+    # screen: no Plymouth in the initramfs, plymouth.enable=0 and no splash
+    # on this boot's command line, no plymouthd running; the theme stays
+    # set for a root encrypted later, shown only when it asks.
+    # Decision 6: the person's name.
+    ! lsinitcpio /boot/initramfs-linux.img | grep -q 'plymouth' &&
+        grep -qw 'plymouth.enable=0' /proc/cmdline && ! grep -qw splash /proc/cmdline && ! pgrep -x plymouthd >/dev/null &&
+        grep -qx 'Theme=simurvan' /etc/plymouth/plymouthd.conf && grep -qx 'ShowDelay=30' /etc/plymouth/plymouthd.conf &&
+        pass "no boot screen: no Plymouth in the initramfs or running, plymouth.enable=0 (ADR 0180)" ||
+        fail "no boot screen" "$(lsinitcpio /boot/initramfs-linux.img | grep -c plymouth) $(cat /proc/cmdline); plymouthd: $(pgrep -a plymouthd); $(cat /etc/plymouth/plymouthd.conf)"
     [[ $(getent passwd saman | cut -d: -f5) == "Saman Shirdel" ]] &&
         pass "the user carries the person's name" || fail "full name" "$(getent passwd saman)"
     out=$(simurvan boot config 2>&1) && grep -q 'Unchanged: Limine.s menu: Simurvan only' <<<"$out" &&
@@ -597,20 +605,16 @@ login_screen() {
         fail "hyprland build" "$(pacman -Qi hyprland 2>&1 | grep -E '^(Version|Description)'); exe: ${hyexe:-none} (pid ${hypid:-none}); $(pacman -Qkk hyprland 2>&1 | tail -n 3)"
     fi
     # ADR 0049: Simurvan's Plymouth (CLOSEFB on quit --retain-splash) and
-    # greetd (keep_graphics_mode) are the ones installed, and this boot's
-    # screen came from Simurvan's renderer: plymouthd loads it from the
-    # initramfs.
-    local initrd
-    initrd=$(mktemp -d)
+    # greetd (keep_graphics_mode) are the ones installed, for the boot
+    # screen of an encrypted root (the dual-boot run's, ADR 0180); this
+    # boot had none, and Plymouth's quit units skipped themselves.
     if pacman -Qi plymouth 2>/dev/null | grep -q 'Simurvan build' && grep -aq '\[simurvan\] CLOSEFB' /usr/lib/plymouth/renderers/drm.so &&
         pacman -Qi greetd 2>/dev/null | grep -q 'Simurvan build' && grep -aq keep_graphics_mode /usr/bin/greetd &&
-        (cd "$initrd" && lsinitcpio -x /boot/initramfs-linux.img >/dev/null 2>&1) &&
-        grep -aq '\[simurvan\] CLOSEFB' "$initrd/usr/lib/plymouth/renderers/drm.so"; then
-        pass "Simurvan's Plymouth and greetd hand the boot screen on ($(pacman -Q plymouth | cut -d' ' -f2), $(pacman -Q greetd | cut -d' ' -f2); CLOSEFB in the initramfs)"
+        [[ $(systemctl show -p ConditionResult --value plymouth-quit.service) == no && $(systemctl show -p ConditionResult --value plymouth-quit-wait.service) == no ]]; then
+        pass "Simurvan's Plymouth and greetd are installed ($(pacman -Q plymouth | cut -d' ' -f2), $(pacman -Q greetd | cut -d' ' -f2)); with no boot screen plymouth-quit(-wait) skipped (ADR 0180)"
     else
-        fail "boot handoff builds" "$(pacman -Qi plymouth greetd 2>&1 | grep -E '^(Name|Version|Description)'); initramfs renderers: $(find "$initrd/usr/lib/plymouth/renderers/" -maxdepth 1 -type f -printf '%f %s B; ' 2>&1)"
+        fail "boot handoff builds" "$(pacman -Qi plymouth greetd 2>&1 | grep -E '^(Name|Version|Description)'); quit units: $(systemctl show -p ConditionResult plymouth-quit.service plymouth-quit-wait.service 2>&1 | tr '\n' ' ')"
     fi
-    rm -rf -- "$initrd"
     {
         echo "--- hyprctl layers"; printf '%s\n' "$layers"
         echo "--- saman's shell log"; runuser -u saman -- env XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY="$(find "$run" -maxdepth 1 -name "wayland-*" ! -name "*.lock" -printf "%f\n" | head -n1)" qs log --no-color --log-times -vv -p /usr/share/simurvan/shell 2>&1 | tail -n 120

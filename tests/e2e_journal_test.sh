@@ -127,6 +127,13 @@ rm -f "$W/chroot-fails" "$W/host-jctl-fails"
 # --- the boot screen let go in time (systemd's unit times, not the serial log)
 cat >"$W/bin/systemctl" <<'EOF2'
 #!/usr/bin/env bash
+if [[ $* == "show -p ConditionResult,ConditionTimestampMonotonic,InactiveExitTimestampMonotonic plymouth-quit.service" ]]; then
+    # "COND STAMP START": the condition's result, when it was checked, and
+    # when the unit started (0: never).
+    read -r cr ct cs <"$FAKE/quit-cond"
+    printf 'ConditionResult=%s\nConditionTimestampMonotonic=%s\nInactiveExitTimestampMonotonic=%s\n' "$cr" "$ct" "$cs"
+    exit 0
+fi
 [[ $* == "show -p ActiveState,Result,InactiveExitTimestampMonotonic,ActiveEnterTimestampMonotonic plymouth-quit.service" ]] || { echo "systemctl: unexpected $*" >&2; exit 2; }
 n=$(cat "$FAKE/quit-reads" 2>/dev/null || echo 0)
 echo $((n + 1)) >"$FAKE/quit-reads"
@@ -162,6 +169,22 @@ quit_case "never started fails" 1 'never started in 1 s' 'inactive success 0 0'
 quit_case "stopped again after it ran is read as it is" 1 'did not succeed' 'inactive success 7157139 7280450'
 quit_case "still running after the wait fails" 1 'still running after 1 s' 'activating 999' 'active success 1 2'
 quit_case "an end before the start fails" 1 'did not succeed' 'active success 7280450 7157139'
+# ADR 0180: no boot screen (plymouth.enable=0): skipped by its condition.
+printf 'root=UUID=r rw quiet plymouth.enable=0 loglevel=3\n' >"$W/cmdline-nosplash"
+nosplash_case() { # nosplash_case NAME EXPECT PATTERN "COND STAMP START"
+    local v rc
+    printf '%s\n' "$4" >"$W/quit-cond"
+    v=$(E2E_PROC_CMDLINE=$W/cmdline-nosplash e2e_boot_screen_quit 5000 1)
+    rc=$?
+    if [[ $rc == "$2" ]] && grep -q -- "$3" <<<"$v"; then ok; else bad "boot screen quit: $1 (rc $rc)" "$v"; fi
+}
+nosplash_case "0180: plymouth.enable=0, skipped by its condition, passes" 0 'no boot screen on this boot (plymouth.enable=0, ADR 0180): plymouth-quit.service skipped by its condition 1234 ms' 'no 1234567 0'
+nosplash_case "0180: plymouth.enable=0 but it ran fails" 1 'was not skipped' 'yes 1234567 1300000'
+nosplash_case "0180: plymouth.enable=0, never checked in the wait, fails" 1 'was not skipped' ' 0 0'
+printf 'root=UUID=r rw quiet splash loglevel=3\n' >"$W/cmdline-splash"
+printf 'active success 7157139 7280450\n' >"$W/quit"
+rm -f "$W/quit-reads"
+if v=$(E2E_PROC_CMDLINE=$W/cmdline-splash e2e_boot_screen_quit 5000 1) && grep -q 'succeeded in 123 ms' <<<"$v"; then ok; else bad "0180: with splash the quit is still timed" "$v"; fi
 
 # --- where the real scripts use it
 G=$ROOT/tests/e2e/iso-guest.sh

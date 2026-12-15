@@ -45,11 +45,12 @@ for s in black text-login desktop-no-shell desktop-bare desktop-nautilus desktop
     greeter-gpu greeter-software greeter-qxl-1024; do
     expect 1 "greeter refuses $s" greeter "$SHOTS/$s.png"
 done
-# The wing's login screen (ADR 0081, real screens of an ISO E2E run): its
-# hairline sat close under the bird, where the dots' field has only the
-# night, so it is no longer the login screen.
+# The wing's login screen (ADR 0072/0081, real screens of an ISO E2E run):
+# its hairline sat close under the bird. Still read as the login screen,
+# so the login bench can time a build from before ADR 0179 against one
+# after it.
 for s in greeter-zafaran greeter-zafaran-1024; do
-    expect 1 "0179: the wing's field is not the login screen any more ($s)" greeter "$SHOTS/$s.png"
+    expect 0 "0179: the wing's login screen is still read as one, for the bench ($s)" greeter "$SHOTS/$s.png"
 done
 field() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_shot_edge import read_png; from check_splash import login_field; w, h, b, r = read_png(sys.argv[2]); print(login_field(w, h, lambda x, y: r[y][x * b : x * b + 3]))' "$E2E" "$1"; }
 expect 0 "the boot screen alone has no field" test "$(field "$SHOTS/boot-screen-simurgh.png")" = None
@@ -111,6 +112,7 @@ expect 0 "the boot screen with the name (before ADR 0070) is not the splash" kin
 expect 0 "a black screen is black" kind black black
 expect 0 "the login screen is a field (named greeter by when it shows)" kind greeter-dots-idle field
 expect 0 "the login screen at 1024x768 is a field" kind greeter-dots-1024 field
+expect 0 "the wing's login screen (before ADR 0179) is a field too" kind greeter-zafaran field
 expect 0 "the Chini login screen (before ADR 0072) is light" kind greeter-gpu light
 # ADR 0041: the console's frames are told from the rest. The text login
 # on the night console is text (its glyphs are a few pixels of 16,000);

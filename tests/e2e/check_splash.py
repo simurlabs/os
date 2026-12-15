@@ -101,6 +101,18 @@ def field_layout(width, height):
     }
 
 
+def wing_field_layout(width, height):
+    """The hairline of the field before ADR 0179 (ADR 0072, 0081): 0.06 of
+    the screen's height under the bird, lineRest 0.36 of the bird wide.
+    Still read as a field, so the login bench (bench-x86_64.sh) can time a
+    build from before ADR 0179 against one after it."""
+    s = min(height * 0.34 / BIRD_H, width * 0.5 / BIRD_W)
+    w = max(1, int(BIRD_W * s))
+    h = max(1, int(BIRD_H * s))
+    y = int(height / 2 - h / 2 - height * 0.03)
+    return {"line_y": int(y + h + height * 0.06), "line_rest": w * 0.36}
+
+
 def _lit(p):
     return p[0] >= FIELD_RED and p[0] - p[2] >= FIELD_GAP
 
@@ -118,14 +130,14 @@ def login_field(width, height, px):
     the same field in the same place), None when it is not (the boot screen
     alone). Which of the two a field is, the pixels do not say: see
     check_handoff.py's name_fields."""
-    f = field_layout(width, height)
-    half = int(f["line_rest"] / 4)
-    x0, x1 = width // 2 - half, width // 2 + half
-    y = f["line_y"]
-    on = max(_row_share(px, width, height, r, x0, x1) for r in range(y - 1, y + 3))
-    off = max(_row_share(px, width, height, y + d, x0, x1) for d in (-QUIET_ROWS, QUIET_ROWS + 2))
-    if on >= LINE_SHARE and off <= QUIET_SHARE:
-        return "field"
+    for f in (field_layout(width, height), wing_field_layout(width, height)):
+        half = int(f["line_rest"] / 4)
+        x0, x1 = width // 2 - half, width // 2 + half
+        y = f["line_y"]
+        on = max(_row_share(px, width, height, r, x0, x1) for r in range(y - 1, y + 3))
+        off = max(_row_share(px, width, height, y + d, x0, x1) for d in (-QUIET_ROWS, QUIET_ROWS + 2))
+        if on >= LINE_SHARE and off <= QUIET_SHARE:
+            return "field"
     return None
 
 

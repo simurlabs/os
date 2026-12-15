@@ -107,8 +107,31 @@ e2e_journal_export() { # e2e_journal_export OUT ROOT JDIR: every boot in the per
 # line "Finished Terminate Plymouth Boot Screen" is never on the serial
 # log though the unit finished in a tenth of a second (run 47446034111,
 # kernel chain stage 12: started 7.157 s, finished 7.280 s).
+#
+# ADR 0180: an installed system with no encrypted root boots with
+# plymouth.enable=0 (no boot screen at all), and Simurvan's drop-ins skip
+# plymouth-quit.service then (ConditionKernelCommandLine): on such a boot
+# the verdict is that it was skipped by that condition, never run. The
+# command line is read from E2E_PROC_CMDLINE (the test's) or /proc/cmdline.
 e2e_boot_screen_quit() { # e2e_boot_screen_quit LIMIT_MS [WAIT_S]: prints the verdict; 0 when it let go in time
-    local limit=$1 wait=${2:-30} i out state result start end
+    local limit=$1 wait=${2:-30} i out state result start end cond
+    if [[ " $(cat -- "${E2E_PROC_CMDLINE:-/proc/cmdline}" 2>/dev/null) " == *" plymouth.enable=0 "* ]]; then
+        # Its condition is checked when its start job runs, early in the
+        # boot; a unit not checked yet is waited for.
+        for ((i = 0; i <= wait * 10; i++)); do
+            out=$(systemctl show -p ConditionResult,ConditionTimestampMonotonic,InactiveExitTimestampMonotonic plymouth-quit.service 2>&1)
+            cond=$(sed -n 's/^ConditionTimestampMonotonic=//p' <<<"$out")
+            [[ $cond =~ ^[1-9][0-9]*$ ]] && break
+            sleep 0.1
+        done
+        start=$(sed -n 's/^InactiveExitTimestampMonotonic=//p' <<<"$out")
+        if [[ $(sed -n 's/^ConditionResult=//p' <<<"$out") == no && $cond =~ ^[1-9][0-9]*$ && ! $start =~ ^[1-9][0-9]*$ ]]; then
+            echo "no boot screen on this boot (plymouth.enable=0, ADR 0180): plymouth-quit.service skipped by its condition $((cond / 1000)) ms after the kernel started"
+            return 0
+        fi
+        echo "plymouth.enable=0, but plymouth-quit.service was not skipped by its condition: $(tr '\n' ' ' <<<"$out")"
+        return 1
+    fi
     # This test's unit is not ordered after plymouth-quit.service, and can
     # start before it (run 47446034111, canary stage 3: the test at 6.839 s,
     # the quit at 6.916 s): a unit not started yet (inactive, no start time)
