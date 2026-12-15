@@ -157,7 +157,7 @@ for height in a.SCREEN_HEIGHTS:
 PY
 refuse "nothing is turned at boot (Plymouth's rotation is bilinear and clips)" grep -nE '\.Rotate\(' "$PLY/simurvan.script"
 check "the installed system lays the boot screen out in its own pixels too (DeviceScale=1)" \
-    grep -qF '"[Daemon]\nTheme=simurvan\nShowDelay=0\nDeviceScale=1\n"' "$ROOT/crates/simurvan-install-core/src/steps.rs"
+    grep -qF 'pub const PLYMOUTHD_CONF: &str = "[Daemon]\nTheme=simurvan\nShowDelay=30\nDeviceScale=1\n";' "$ROOT/crates/simurvan-install-core/src/steps.rs"
 check "the real script in real Plymouth: tests/boot_dots_test.sh (its own job)" bash -c "
     test -x '$ROOT/tests/boot_dots_test.sh' && grep -qF 'bash tests/boot_dots_test.sh' '$ROOT/.github/workflows/ci.yml'"
 refuse "the theme draws no name, bar or text" \

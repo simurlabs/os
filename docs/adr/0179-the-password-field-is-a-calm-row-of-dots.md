@@ -24,7 +24,7 @@ bird, and for no light across the bird while typing.
 
 1. **A row of dots.** The field is one small round saffron dot for each
    character typed, centred on the screen, all one size on one row, as
-   every login screen people know draws them (macOS, GNOME, Windows), up
+   every login screen people know draws them, up
    to as many as the line holds (`Zafaran.js` `dotsMax`, 12 to 13 on
    common screens; more characters add no dot). Under the row a still
    saffron hairline at 0.6 (`lineAlpha`), one length typed or not

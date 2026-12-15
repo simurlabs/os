@@ -20,7 +20,7 @@ var birdH = 719;
 
 // The password field (ADR 0179): a calm row of dots over a quiet saffron
 // hairline, well clear of the bird. One dot for each character, as every
-// login screen people know draws them (macOS, GNOME), up to as many as the
+// login screen people know draws them, up to as many as the
 // line holds; nothing else moves or glints. The line is lineAlpha of
 // saffron, still: never a breath, never a light running along it.
 var lineAlpha = 0.6;
