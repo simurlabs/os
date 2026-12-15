@@ -20,11 +20,14 @@ The Hark GitHub App is installed on the organization. Old URLs
 - **Personal access tokens:** fine-grained tokens allowed. `PKGS_TOKEN` (a
   secret of `simurlabs/os`) is a fine-grained token with resource owner
   `simurlabs`, only `simurlabs/pkgs`, *Contents: read and write*.
+  `CODEBERG_TOKEN` (a secret of `simurlabs/os`) writes the Codeberg mirror
+  (ADR 0020).
 - **Environments** (Settings → Environments, ADR 0144), each holding its
   signing secret, a signing-subkey-only export
   (`gpg --armor --export-secret-subkeys FPR`):
   - `testing`: deployment branches `main` only, no reviewer; secret
-    `REPO_SIGNING_SUBKEY`.
+    `REPO_SIGNING_SUBKEY`. It also runs Promote's `cut` and `mirror`,
+    which name no signing secret (ADR 0173).
   - `stable`: `main` only, required reviewer `itscallssh`; secret
     `REPO_SIGNING_SUBKEY`.
   - `release`: tags `v*` only, required reviewer `itscallssh`; secret
@@ -39,7 +42,20 @@ The Hark GitHub App is installed on the organization. Old URLs
   `REPO_SIGNING_SUBKEY` is the export of the repository key
   `EC50D592AC5F2C53B0C8F8A121B6CA97518BCA48`, `RELEASE_SIGNING_SUBKEY` of the
   release key `8D349A107C5C2F7E9AB34F84F48E38ABAE38252A`
-  (`packaging/repo.conf`). No repository secret holds a signing key.
+  (`packaging/repo.conf`). No repository secret holds a signing key but
+  `PKG_SIGNING_KEY`.
+
+  Pending, a settings change for Saman (audit RV-CI-3, ADR 0173):
+  `PKGS_TOKEN` created again in `testing`, `stable` and `key-transition`, and
+  `CODEBERG_TOKEN` in `testing` (a secret cannot be read back to be moved),
+  then both deleted as repository secrets, which a workflow pushed to any
+  branch can name. Until then they are repository secrets, which jobs in an
+  environment read too. Every job that reads one already runs in an
+  environment that is to hold it, and `tests/signing_isolation_test.sh`
+  requires that. Whether `PKG_SIGNING_KEY` moves into `key-transition`
+  (from the offline copy) or the transition is finished and the secret
+  deleted is Saman's decision (audit RV-CI-2), recorded in an ADR when made;
+  until then it stays a repository secret, as above.
 - Protect `main`: require the `CI` workflow before merging.
 - Local clones: `git remote set-url origin https://github.com/simurlabs/os.git`.
 

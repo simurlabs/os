@@ -58,7 +58,7 @@ jobs:
       reconcile: ${{ steps.p.outputs.reconcile }}
       cut: ${{ steps.p.outputs.cut }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       # Inputs reach the shell as env: variables, never as its text (audit SH-14).
@@ -105,7 +105,7 @@ jobs:
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Import the signing key
@@ -139,6 +139,12 @@ jobs:
   cut:
     needs: plan
     if: needs.plan.outputs.cut == 'true'
+    # PKGS_TOKEN, which writes the package repository, is to be a secret
+    # of the testing environment (main only, no reviewer), not a
+    # repository secret a workflow on any branch could name (audit
+    # RV-CI-3, ADR 0173); until Saman moves it, this job reads the
+    # repository secret.
+    environment: testing
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
@@ -148,7 +154,7 @@ jobs:
       actions: write         # start its checks (workflow_dispatch, audit SH-13)
     steps:
       - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive python python-yaml
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Trust the repository key
         run: gpg --batch --import packaging/simurvan-keyring/simurvan.asc
       # soak_days reaches the shell as SOAK_DAYS (audit SH-14); channel-lock.sh
@@ -235,12 +241,16 @@ jobs:
   mirror:
     needs: [plan, reconcile]
     if: always() && !cancelled() && needs.reconcile.result != 'failure'
+    # CODEBERG_TOKEN is to be a secret of the testing environment (main
+    # only, no reviewer), not a repository secret (audit RV-CI-3, ADR
+    # 0173); until Saman moves it, this job reads the repository secret.
+    environment: testing
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       - run: pacman -Syu --noconfirm --needed jq gnupg curl
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Copy every channel to the Codeberg mirror

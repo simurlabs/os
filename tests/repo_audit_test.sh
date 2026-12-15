@@ -51,7 +51,7 @@ refuse() { # refuse <name> <pattern> <cmd...>: must fail, saying pattern
 fails() { ! "$@"; }
 
 W=$(mktemp -d /tmp/repo-audit-test.XXXXXX)
-trap 'gpgconf --homedir "$W/signer" --kill all >/dev/null 2>&1; gpgconf --homedir "$W/other" --kill all >/dev/null 2>&1; rm -rf -- "$W"' EXIT
+trap 'gpgconf --homedir "$W/signer" --kill all >/dev/null 2>&1; gpgconf --homedir "$W/other" --kill all >/dev/null 2>&1; gpgconf --homedir "$W/expired" --kill all >/dev/null 2>&1; rm -rf -- "$W"' EXIT
 mkdir -p "$W/srv" "$W/bin"
 
 # ------------------------------------------------------------ two keys
@@ -195,6 +195,33 @@ nonfree_set
 SIGNER=other mkpkg "$NF" nvidia-580xx-utils "$NVU" x86_64 LicenseRef-NVIDIA libglvnd usr/lib/x.so
 mkdb "$NF" simurvan-nonfree
 refuse "a package signed by another key" "nvidia-580xx-utils-$NVU-x86_64.pkg.tar.zst has no good signature by $FPR" A channel testing-nonfree
+
+# What pacman refuses though gpgv exits 0 or prints a VALIDSIG (audit
+# RV-CI-6): a package signed by a key that has since expired (made and used
+# on 2020-01-01 for one day, faked-system-time, then trusted beside the
+# signer), and a .sig holding a good signature and a second one.
+install -d -m700 "$W/expired"
+echo 'faked-system-time 20200101T120000!' >"$W/expired/gpg.conf"
+GNUPGHOME=$W/expired gpg --batch --quiet --pinentry-mode loopback --passphrase '' \
+    --quick-gen-key "repo audit test, expired <t@invalid>" ed25519 sign 1d >/dev/null 2>&1
+EXP=$(GNUPGHOME=$W/expired gpg --batch --with-colons --list-keys 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')
+rm "$W/expired/gpg.conf"
+{ cat "$W/key.asc"; GNUPGHOME=$W/expired gpg --batch --armor --export "$EXP" 2>/dev/null; } >"$W/keys.asc"
+A2() { env AUDIT_REPO_URL="file://$W/srv" AUDIT_KEYRING="$W/keys.asc" AUDIT_KEY_FPR="$FPR $EXP" AUDIT_LINUX="$LINUX" PATH="$W/bin:$PATH" bash "$AUDIT" "$@"; }
+nonfree_set
+mkdb "$NF" simurvan-nonfree
+check "both keys trusted, every file signed by the one that has not expired: passes" A2 channel testing-nonfree
+echo 'faked-system-time 20200101T120000!' >"$W/expired/gpg.conf"
+sign "$NF/nvidia-580xx-utils-$NVU-x86_64.pkg.tar.zst" "$W/expired"
+rm "$W/expired/gpg.conf"
+check "gpgv itself takes that signature (exit 0, EXPKEYSIG and VALIDSIG)" bash -c "gpg --dearmor <'$W/keys.asc' >'$W/keys.gpg' && gpgv --status-fd 1 --keyring '$W/keys.gpg' '$NF/nvidia-580xx-utils-$NVU-x86_64.pkg.tar.zst.sig' '$NF/nvidia-580xx-utils-$NVU-x86_64.pkg.tar.zst' 2>/dev/null | grep -q '^\[GNUPG:\] EXPKEYSIG'"
+refuse "a package signed by a trusted key that has expired" "nvidia-580xx-utils-$NVU-x86_64.pkg.tar.zst has no good signature by $FPR or $EXP" A2 channel testing-nonfree
+nonfree_set
+mkdb "$NF" simurvan-nonfree
+f=$NF/nvidia-580xx-utils-$NVU-x86_64.pkg.tar.zst
+GNUPGHOME=$W/other gpg --batch --yes --quiet --detach-sign -o "$W/second.sig" -- "$f"
+cat "$W/second.sig" >>"$f.sig"
+refuse "a package whose .sig holds a second signature beside the good one" "nvidia-580xx-utils-$NVU-x86_64.pkg.tar.zst has no good signature by $FPR" A channel testing-nonfree
 
 nonfree_set
 mkdb "$NF" simurvan-nonfree
@@ -507,7 +534,7 @@ PY
 # Dependabot reads to propose the next one (.github/dependabot.yml). One
 # SHA is one release everywhere, so a half-done bump cannot leave two
 # (audit SH-20).
-check "every action runs at a full commit SHA, its release in a comment (audit SH-20)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+check "every action runs at a full commit SHA, its release in a comment (audit SH-20), none on Node.js 20 (audit RV-CI-9)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
 import collections, re, sys
 bad, seen = [], collections.defaultdict(set)
 for f in sys.argv[1:]:
@@ -523,6 +550,13 @@ for f in sys.argv[1:]:
         seen[(p.group(1), p.group(3))].add(p.group(4))
         seen[(p.group(1), p.group(4))].add(p.group(3))
 bad += [f"{k[0]} {k[1]} is {sorted(v)}" for k, v in seen.items() if len(v) > 1]
+# Releases that run on Node.js 20, which GitHub's runners no longer run
+# (they force Node.js 24 on them, warning each time): actions/checkout
+# before v5 (audit RV-CI-9).
+MIN_MAJOR = {"actions/checkout": 5}
+for (action, x), _ in seen.items():
+    if action in MIN_MAJOR and x.startswith("v") and int(x[1:].split(".")[0]) < MIN_MAJOR[action]:
+        bad.append(f"{action} {x}: a release before v{MIN_MAJOR[action]} runs on Node.js 20")
 assert not bad, "\n".join(bad)
 assert seen, "no action found"
 PY

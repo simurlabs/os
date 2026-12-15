@@ -37,6 +37,8 @@ shopt -s inherit_errexit
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=repo.conf
 source "$HERE/repo.conf"
+# shellcheck source=signature.sh
+source "$HERE/signature.sh"
 KEYFILE=$HERE/simurvan-keyring/release.asc
 FPR=$RELEASE_PRIMARY_FPR
 # Tests only: another key file and the fingerprint it must hold, together.
@@ -81,8 +83,9 @@ trust() {
     KR=$TMP/trusted.gpg
 }
 
-# signed_by WHAT SIG DATA: SIG is a valid signature of DATA whose primary
-# key is the release key; WHAT names it in the error.
+# signed_by WHAT SIG DATA: SIG is one good signature of DATA, by a key
+# neither expired nor revoked (packaging/signature.sh, audit RV-CI-6),
+# whose primary key is the release key; WHAT names it in the error.
 signed_by() {
     local what=$1 sig=$2 data=$3 status fpr
     trust
@@ -90,10 +93,8 @@ signed_by() {
     if ! status=$(gpgv --status-fd 1 --keyring "$KR" "$sig" "$data" 2>/dev/null); then
         die "$what: not a valid signature by $FPR"
     fi
-    # VALIDSIG <signing key> <date> <ts> <expire> <ver> <res> <pk algo>
-    # <hash algo> <class> <primary key>
-    fpr=$(awk '$1 == "[GNUPG:]" && $2 == "VALIDSIG" { print ($12 != "" ? $12 : $3); exit }' <<<"$status")
-    [[ $fpr == "$FPR" ]] || die "$what: signed by ${fpr:-no key}, not $FPR"
+    fpr=$(sig_signer "$status") || die "$what: $fpr, not one good signature by $FPR"
+    [[ $fpr == "$FPR" ]] || die "$what: signed by $fpr, not $FPR"
 }
 
 verify() {

@@ -3,7 +3,9 @@
 # test key standing in for the repository key and a local stand-in for
 # GitHub's release API (tests/fixtures/github_releases_mock.py). A signed
 # ISO verifies; a changed byte, a wrong .sha256, another key, a missing
-# signature, and a medium manifest signed by a throwaway key are refused.
+# signature, a medium manifest signed by a throwaway key, an ISO signed by
+# a key that has since expired or been revoked, and a .sig with two
+# signatures are refused.
 # Publishing attaches the ISO, then .sha256, then .sig; a second run changes
 # nothing; a release that already holds other bytes under a name is never
 # replaced; a failed or changed upload is caught. Needs xorriso, bsdtar,
@@ -30,7 +32,7 @@ refuse() { # refuse <name> <pattern> <cmd...>: must fail, with pattern in its ou
 
 work=$(mktemp -d)
 srv=''
-trap '[[ -n $srv ]] && kill "$srv" 2>/dev/null; gpgconf --homedir "$work/release-gnupg" --kill all 2>/dev/null; gpgconf --homedir "$work/other-gnupg" --kill all 2>/dev/null; rm -rf -- "$work"' EXIT
+trap '[[ -n $srv ]] && kill "$srv" 2>/dev/null; for k in release other expired revoked; do gpgconf --homedir "$work/$k-gnupg" --kill all 2>/dev/null; done; rm -rf -- "$work"' EXIT
 
 # Two keys: "release" stands in for the repository key, "other" is anyone.
 for k in release other; do
@@ -106,6 +108,44 @@ refuse "trusting another key file than the one named" 'holds .* but repo.conf na
     env RELEASE_KEYFILE="$work/other.asc" bash "$REL" verify "$ISO"
 refuse "a key file with a second key" 'exactly one key' env RELEASE_KEYFILE="$work/both.asc" bash "$REL" verify "$ISO"
 refuse "a key file without the fingerprint" 'go together' env -u RELEASE_KEY_FPR bash "$REL" verify "$ISO"
+
+# An ISO and its medium manifest signed by a key while it could sign,
+# verified once that key has expired or is revoked (audit RV-CI-6): gpgv
+# still exits 0 and says VALIDSIG for both, and verify refuses them, as
+# the installer's medium check (ADR 0146) and pacman do. Each key's file
+# stands in for the release key's. The expired key is made and used on
+# 2020-01-01 (faked-system-time) for one day; the revoked one gets its own
+# revocation certificate after it signed.
+install -d -m700 "$work/expired-gnupg" "$work/revoked-gnupg"
+echo 'faked-system-time 20200101T120000!' >"$work/expired-gnupg/gpg.conf"
+for k in expired revoked; do
+    GNUPGHOME=$work/$k-gnupg gpg --batch --quiet --passphrase '' \
+        --quick-generate-key "Simurvan test ($k)" ed25519 sign "$([[ $k == expired ]] && echo 1d || echo never)" 2>/dev/null
+    fpr=$(GNUPGHOME=$work/$k-gnupg gpg --batch --with-colons --list-secret-keys 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')
+    printf -v "FPR_$k" '%s' "$fpr"
+    mkdir -p "$work/$k"
+    mkiso "$work/$k/simurvan-2026.12.01-x86_64.iso" "$k" 2>/dev/null
+    GNUPGHOME=$work/$k-gnupg gpg --batch --quiet --detach-sign --output "$work/$k/simurvan-2026.12.01-x86_64.iso.sig" "$work/$k/simurvan-2026.12.01-x86_64.iso" 2>/dev/null
+    (cd "$work/$k" && sha256sum simurvan-2026.12.01-x86_64.iso >simurvan-2026.12.01-x86_64.iso.sha256)
+done
+rm "$work/expired-gnupg/gpg.conf"
+# shellcheck disable=SC2154 # set by printf -v above
+{
+    sed 's/^:-----/-----/' "$work/revoked-gnupg/openpgp-revocs.d/$FPR_revoked.rev" | GNUPGHOME=$work/revoked-gnupg gpg --batch --quiet --import 2>/dev/null
+    for k in expired revoked; do GNUPGHOME=$work/$k-gnupg gpg --batch --armor --export >"$work/$k.asc" 2>/dev/null; done
+    check "gpgv itself takes the expired key's signature (exit 0, VALIDSIG)" bash -c "gpg --dearmor <'$work/expired.asc' >'$work/expired.gpg' && gpgv --status-fd 1 --keyring '$work/expired.gpg' '$work/expired/simurvan-2026.12.01-x86_64.iso.sig' '$work/expired/simurvan-2026.12.01-x86_64.iso' 2>/dev/null | grep -q '^\[GNUPG:\] EXPKEYSIG'"
+    check "... and the revoked key's (exit 0, VALIDSIG)" bash -c "gpg --dearmor <'$work/revoked.asc' >'$work/revoked.gpg' && gpgv --status-fd 1 --keyring '$work/revoked.gpg' '$work/revoked/simurvan-2026.12.01-x86_64.iso.sig' '$work/revoked/simurvan-2026.12.01-x86_64.iso' 2>/dev/null | grep -q '^\[GNUPG:\] REVKEYSIG'"
+    refuse "an ISO signed by a key that has expired" 'iso\.sig: a signature by a key that has expired \(EXPKEYSIG\)' \
+        env RELEASE_KEYFILE="$work/expired.asc" RELEASE_KEY_FPR="$FPR_expired" bash "$REL" verify "$work/expired/simurvan-2026.12.01-x86_64.iso"
+    refuse "an ISO signed by a key that is revoked" 'iso\.sig: a signature by a key that is revoked \(REVKEYSIG\)' \
+        env RELEASE_KEYFILE="$work/revoked.asc" RELEASE_KEY_FPR="$FPR_revoked" bash "$REL" verify "$work/revoked/simurvan-2026.12.01-x86_64.iso"
+}
+# A .sig holding the release key's good signature twice: gpgv exits 0,
+# and the release is signed once (ADR 0025), as the medium check wants.
+c=$(copy)
+GNUPGHOME=$work/release-gnupg gpg --batch --quiet --detach-sign --output "$work/second.sig" "$c"
+cat "$work/second.sig" >>"$c.sig"
+refuse "a .sig with two signatures" 'iso\.sig: more than one signature' bash "$REL" verify "$c"
 
 # The ISO's own medium manifest must be signed by the release key too.
 T2=$work/throwaway

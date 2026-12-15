@@ -10,6 +10,16 @@
 #   the one its secret belongs to (REPO_SIGNING_SUBKEY: testing or stable;
 #   RELEASE_SIGNING_SUBKEY: release; PKG_SIGNING_KEY, the old repository
 #   key: key-transition), and no workflow names any other signing secret;
+# - every secret is read by name and is one of the five known ones:
+#   toJSON(secrets), secrets[...] and `secrets: inherit` are refused
+#   anywhere, in any case, over lines and after a }} inside a '...'
+#   string (where GitHub does not end the expression), checked on copies
+#   of Packages changed each of those ways (audit RV-CI-5);
+# - every job that reads PKGS_TOKEN or CODEBERG_TOKEN runs in an
+#   environment that is to hold it (PKGS_TOKEN: testing, stable,
+#   key-transition; CODEBERG_TOKEN: testing), as PKG_SIGNING_KEY's job
+#   runs in key-transition, so neither needs to stay a repository secret
+#   (audit RV-CI-3);
 # - PKG_SIGNING_KEY is named by Key transition's sign job alone (ADR
 #   0145), a job that builds nothing and signs only a keyring it held to
 #   this checkout first;
@@ -21,9 +31,15 @@
 # - packaging/import-signing-key.sh takes a signing-subkey-only export
 #   (primary stubbed), still holds the primary fingerprint to the one
 #   named, signs with the subkey, refuses a wrong, missing or certify-only
-#   key, and exports the least that signs.
+#   key, and exports the least that signs;
+# - ISO's release-build builds simurvan and the installer before its key
+#   is imported, and no step after the import runs cargo (audit RV-CI-4):
+#   cargo no longer runs while the key is in the keyring; crates' code
+#   still runs as root in that job (ADR 0144 decision 4);
+# - each publish job checks the packages a build handed on before its key
+#   is imported (packaging/check-packages.sh, audit RV-CI-1).
 #
-# Needs bash, python3 with PyYAML, gpg.
+# Needs bash, python3 with PyYAML, gpg, zstd, cmp.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -40,10 +56,52 @@ W=$(mktemp -d)
 trap 'gpgconf --homedir "$W/g" --kill all 2>/dev/null; rm -rf -- "$W"' EXIT
 
 # ------------------------------------------------------------ workflows
-check "no build job holds a signing secret; every job that holds one is in its environment (audit SH-3)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
+# The secrets check, kept in a file: it runs on the workflows, then on
+# copies of them each changed in one way it must refuse.
+cat >"$W/secrets.py" <<'PY'
 import re, sys, yaml
 BUILD = re.compile(r"build-packages\.sh|build-aarch64\.sh|\bmakepkg\b|\bcargo\b|iso/build\.sh|\bmkarchiso\b")
-SECRET = re.compile(r"secrets\.([A-Za-z0-9_]*(?:SIGN|GPG|PGP|_KEY\b)[A-Za-z0-9_]*)")
+# GitHub reads an expression's names in any case and with spaces around
+# the dot (`Secrets . X` is secrets.X), so the patterns do too, and a name
+# is compared upper-cased.
+SECRET = re.compile(r"secrets\s*\.\s*([A-Za-z0-9_]*(?:SIGN|GPG|PGP|_KEY\b)[A-Za-z0-9_]*)", re.I)
+# Every secret is named (audit RV-CI-5): `secrets` as a whole
+# (toJSON(secrets), secrets[...] with any key, a reusable workflow's
+# `secrets: inherit`) hands a job every secret it can see, whatever its
+# name, and is refused in any job; so is a name not listed here.
+NAMED = re.compile(r"\bsecrets\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)", re.I)
+WHOLE = re.compile(r"\bsecrets\b(?!\s*\.\s*[A-Za-z_])", re.I)
+KNOWN = {"REPO_SIGNING_SUBKEY", "RELEASE_SIGNING_SUBKEY", "PKG_SIGNING_KEY", "PKGS_TOKEN", "CODEBERG_TOKEN"}
+# The tokens are to be environment secrets (audit RV-CI-3, a settings
+# change docs/ORGANIZATION.md describes): a repository secret can be named
+# by a workflow pushed to any branch, an environment's only by a job its
+# branch rule lets in. Every job that reads one runs in an environment
+# that is to hold it.
+TOKENS = {"PKGS_TOKEN": {"testing", "stable", "key-transition"}, "CODEBERG_TOKEN": {"testing"}}
+def strings(o):  # every key and value, as the workflow holds it
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield str(k)
+            yield from strings(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from strings(v)
+    elif o is not None:
+        yield str(o)
+def text_of(o):
+    return "\n".join(strings(o))
+def exprs(o):  # what GitHub evaluates: every ${{ }} expression, read from the values themselves,
+    out = []     # ending at the first }} outside a '...' string literal, as GitHub reads it
+    for t in strings(o):
+        i = t.find("${{")
+        while i >= 0:
+            k, q = i + 3, False
+            while k < len(t) and (q or t[k:k + 2] != "}}"):
+                q ^= t[k] == "'"
+                k += 1
+            out.append(t[i:k + 2])
+            i = t.find("${{", k + 2)
+    return out
 ENVS = {"REPO_SIGNING_SUBKEY": {"testing", "stable"}, "RELEASE_SIGNING_SUBKEY": {"release"},
         "PKG_SIGNING_KEY": {"key-transition"}}
 # The one job that builds and holds a key (ADR 0144 decision 4).
@@ -52,16 +110,29 @@ bad, holders = [], set()
 for f in sys.argv[1:]:
     name = f.rsplit("/", 1)[1]
     w = yaml.safe_load(open(f))
-    wtext = yaml.safe_dump({k: v for k, v in w.items() if k != "jobs"})
-    for m in SECRET.finditer(wtext):
+    top = {k: v for k, v in w.items() if k != "jobs"}
+    for m in SECRET.finditer(text_of(top)):
         bad.append(f"{name}: {m.group(1)} outside a job")
+    for e in exprs(top):
+        if WHOLE.search(e) or NAMED.search(e):
+            bad.append(f"{name}: a secret outside a job: {e}")
     for jn, j in (w.get("jobs") or {}).items():
-        text = yaml.safe_dump(j)
-        secrets = {m.group(1) for m in SECRET.finditer(text)}
+        text = text_of(j)
+        if "secrets" in j:
+            bad.append(f"{name} job {jn}: passes secrets to a reusable workflow ({j['secrets']!r}); name each in a step's env instead")
+        for e in exprs(j):
+            if WHOLE.search(e):
+                bad.append(f"{name} job {jn}: reads the secrets as a whole, not by name: {e}")
+            for n in NAMED.findall(e):
+                if n.upper() not in KNOWN:
+                    bad.append(f"{name} job {jn}: unexpected secret {n}")
+        jenv = j.get("environment")
+        jenv = jenv.get("name") if isinstance(jenv, dict) else jenv
+        for n in sorted({n.upper() for e in exprs(j) for n in NAMED.findall(e)} & set(TOKENS)):
+            if jenv not in TOKENS[n]:
+                bad.append(f"{name} job {jn}: reads {n} in environment {jenv!r}, not one of {sorted(TOKENS[n])}")
+        secrets = {m.group(1).upper() for m in SECRET.finditer(text)}
         signing = {s for s in secrets if "SIGN" in s or "GPG" in s or "PGP" in s}
-        for s in secrets - signing:
-            if s not in ("PKGS_TOKEN", "CODEBERG_TOKEN"):
-                bad.append(f"{name} job {jn}: unexpected secret {s}")
         if not signing:
             continue
         holders.add((name, jn))
@@ -95,6 +166,56 @@ if holders != want:
     bad.append(f"the jobs holding a signing key are {sorted(holders)}, not {sorted(want)}")
 assert not bad, "\n".join(bad)
 PY
+check "no build job holds a signing secret; every job that holds one is in its environment (audit SH-3)" python3 "$W/secrets.py" "$ROOT"/.github/workflows/*.yml
+# mutate NAME PYTHON: $W/mut-NAME, the workflows with packages.yml changed by PYTHON (j: its build job)
+mutate() {
+    rm -rf -- "$W/mut-$1" && cp -r -- "$ROOT/.github/workflows" "$W/mut-$1"
+    python3 - "$W/mut-$1/packages.yml" "$2" <<'PY'
+import sys, yaml
+w = yaml.safe_load(open(sys.argv[1]))
+j = w["jobs"]["build"]
+exec(sys.argv[2])
+open(sys.argv[1], "w").write(yaml.safe_dump(w, width=float("inf")))
+PY
+}
+# refuses NAME PATTERN: the check fails on $W/mut-NAME, saying PATTERN
+refuses() { ! python3 "$W/secrets.py" "$W/mut-$1"/*.yml >"$W/mut-$1.out" 2>&1 && grep -Eq -- "$2" "$W/mut-$1.out"; }
+mutate none 'pass'
+check "... the check passes Packages unchanged" python3 "$W/secrets.py" "$W"/mut-none/*.yml
+# Python text that holds workflow expressions, not shell ones.
+# shellcheck disable=SC2016
+{
+    mutate tojson 'j["steps"][-1].setdefault("env", {})["ALL"] = "${{ toJSON(secrets) }}"'
+    check "... and refuses toJSON(secrets) in a build job (audit RV-CI-5)" refuses tojson 'job build: reads the secrets as a whole, not by name: \$\{\{ toJSON\(secrets\) \}\}'
+    # GitHub ends an expression at the first }} outside a '...' string.
+    mutate quoted 'q = chr(39); j["steps"][-1].setdefault("env", {})["ALL"] = "${{ format(" + q + "}}{0}" + q + ", toJSON(secrets)) }}"'
+    check "... and toJSON(secrets) after a }} inside a string" refuses quoted "job build: reads the secrets as a whole, not by name: .*toJSON\\(secrets\\)"
+    mutate index 'j["steps"][-1].setdefault("env", {})["T"] = "${{ secrets[format(\"{0}_TOKEN\", \"PKGS\")] }}"'
+    check "... and secrets[...] with any key" refuses index 'job build: reads the secrets as a whole, not by name: \$\{\{ secrets\['
+    mutate wenv 'w["env"] = {"ALL": "${{ toJSON(secrets) }}"}'
+    check "... and secrets read outside a job" refuses wenv 'packages.yml: a secret outside a job'
+    mutate inherit 'j["secrets"] = "inherit"'
+    check "... and secrets: inherit" refuses inherit "job build: passes secrets to a reusable workflow \('inherit'\)"
+    mutate other 'j["steps"][-1].setdefault("env", {})["X"] = "${{ secrets.SOME_OTHER_NAME }}"'
+    check "... and a secret of any other name" refuses other 'job build: unexpected secret SOME_OTHER_NAME'
+    # An expression's names are read in any case and over lines; the run
+    # string's trailing tab makes a YAML dump quote it and write its
+    # newline as \n, so the expression is read from the value itself.
+    mutate upper 'j["steps"][-1].setdefault("env", {})["ALL"] = "${{ toJSON(SECRETS) }}"'
+    check "... and toJSON(SECRETS)" refuses upper 'job build: reads the secrets as a whole, not by name: \$\{\{ toJSON\(SECRETS\) \}\}'
+    mutate mixed 'j["steps"][-1].setdefault("env", {})["X"] = "${{ Secrets . SOME_OTHER_NAME }}"'
+    check "... and Secrets . X" refuses mixed 'job build: unexpected secret SOME_OTHER_NAME'
+    mutate lines 'j["steps"].append({"run": "echo \"${{ toJSON(\nsecrets) }}\"\t\n"})'
+    check "... and toJSON( and secrets on two lines of a run" refuses lines 'job build: reads the secrets as a whole, not by name: \$\{\{ toJSON\($'
+    mutate token 'j["steps"][-1].setdefault("env", {})["T"] = "${{ secrets.PKGS_TOKEN }}"'
+    check "... and a token read in a job with no environment (audit RV-CI-3)" refuses token "job build: reads PKGS_TOKEN in environment None"
+    mutate tokencase 'j["steps"][-1].setdefault("env", {})["T"] = "${{ secrets.pkgs_token }}"'
+    check "... in any case" refuses tokencase "job build: reads PKGS_TOKEN in environment None"
+    mutate tokenquoted 'q = chr(39); j["steps"][-1].setdefault("env", {})["T"] = "${{ format(" + q + "}}{0}" + q + ", secrets.PKGS_TOKEN) }}"'
+    check "... or after a }} inside a string" refuses tokenquoted "job build: reads PKGS_TOKEN in environment None"
+    mutate wrongenv 'w["jobs"]["publish"]["environment"] = "stable"'
+    check "... or in an environment that does not hold it" refuses wrongenv "job publish: reads CODEBERG_TOKEN in environment 'stable', not one of \\['testing'\\]"
+}
 
 check "each environment is the one ADR 0144 names for its job" python3 - "$ROOT/.github/workflows" <<'PY'
 import sys, yaml
@@ -159,21 +280,51 @@ if c.get("group") == "packages-publish" or c.get("queue") != "max" or c.get("can
 assert not bad, "\n".join(bad)
 PY
 
-# Packages' publish checks a simurvan-keyring the build handed on before
-# the key is imported, and a forged one stops it (audit RX-CI-3).
-python3 - "$ROOT/.github/workflows/packages.yml" >"$W/kr-step.sh" <<'PY'
+# Every job that signs what a build handed on checks each package before
+# the key is imported: its file name is what its .PKGINFO says, its name
+# one this checkout builds, and a simurvan-keyring this checkout's,
+# whatever the file is called (audit RX-CI-3, RV-CI-1).
+for jf in packages.yml:publish packages.yml:hardware-kernels-publish packages-aarch64.yml:publish; do
+    python3 - "$ROOT/.github/workflows/${jf%%:*}" "${jf#*:}" >"$W/check-${jf/:/-}.sh" <<'PY'
 import sys, yaml
-steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["publish"]["steps"]
-names = [s.get("name") for s in steps]
-k, i = names.index("A keyring package is this checkout's"), names.index("Import the signing key")
-assert k < i, names
-print(steps[k]["run"])
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"][sys.argv[2]]["steps"]
+at = [i for i, s in enumerate(steps) if "packaging/check-packages.sh " in (s.get("run") or "")]
+imp = [i for i, s in enumerate(steps) if "import-signing-key.sh" in (s.get("run") or "")]
+assert len(at) == 1 and len(imp) == 1 and at[0] < imp[0], (at, imp)
+print(steps[at[0]]["run"])
 PY
-check "Packages' publish checks a keyring package before the key is imported (audit RX-CI-3)" test -s "$W/kr-step.sh"
-mkdir -p "$W/kr/out" "$W/kr-none/out" && ln -s "$ROOT/packaging" "$W/kr/packaging" && ln -s "$ROOT/packaging" "$W/kr-none/packaging"
-printf 'not this checkout'"'"'s keyring' >"$W/kr/out/simurvan-keyring-99-1-any.pkg.tar.zst"
-check "... and a keyring the build forged stops the publish" fails bash -c "cd '$W/kr' && sh -e '$W/kr-step.sh'"
-check "... while a build without one goes on" bash -c "cd '$W/kr-none' && sh -e '$W/kr-step.sh'"
+    check "${jf/:/ job }: checks the packages before the key is imported (audit RV-CI-1)" test -s "$W/check-${jf/:/-}.sh"
+done
+# case NAME FILE PKGNAME VERSION ARCH [LINE]: $W/case-NAME/out/FILE, a package whose .PKGINFO says PKGNAME VERSION ARCH, then LINE
+KRV=$(bash -c '. "$1"; printf "%s-%s" "$pkgver" "$pkgrel"' _ "$ROOT/packaging/simurvan-keyring/PKGBUILD")
+case_() {
+    local d=$W/case-$1 s=$W/case-$1-src
+    mkdir -p "$d/out" "$s"
+    [[ -e $d/packaging ]] || ln -s "$ROOT/packaging" "$d/packaging"
+    printf 'pkgname = %s\npkgver = %s\narch = %s\n' "$3" "$4" "$5" >"$s/.PKGINFO"
+    [[ -z ${6:-} ]] || printf '%s\n' "$6" >>"$s/.PKGINFO"
+    tar -C "$s" -cf - .PKGINFO | zstd -q -f -o "$d/out/$2"
+}
+case_ good simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any
+case_ forged "simurvan-keyring-$KRV-any.pkg.tar.zst" simurvan-keyring "$KRV" any
+case_ renamed zz-1-1-any.pkg.tar.zst simurvan-keyring 999-1 any
+case_ headers linux-t2-headers-7.3.6.arch1-1-x86_64.pkg.tar.zst simurvan-keyring 999-1 any
+case_ stranger stranger-1-1-any.pkg.tar.zst stranger 1-1 any
+# repo-add reads either line as pkgname, the last one winning.
+case_ splitname simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any pkgname=simurvan-keyring
+case_ spaced simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any 'pkgname  =  simurvan-keyring'
+# stops CASE STEP PATTERN: STEP fails in $W/case-CASE, saying PATTERN
+stops() { ! (cd "$W/case-$1" && sh -e "$W/check-$2.sh") >"$W/stop-$1-$2.out" 2>&1 && grep -Eq -- "$3" "$W/stop-$1-$2.out"; }
+for jf in packages.yml-publish packages.yml-hardware-kernels-publish packages-aarch64.yml-publish; do
+    [[ -s $W/check-$jf.sh ]] || continue
+    check "$jf: a build's packages that are what they say go on" bash -c "cd '$W/case-good' && sh -e '$W/check-$jf.sh'"
+    check "$jf: a keyring the build forged stops the publish" stops forged "$jf" "simurvan-keyring-$KRV-any.pkg.tar.zst: a simurvan-keyring that is not this checkout's"
+    check "$jf: a keyring under another file name stops the publish" stops renamed "$jf" 'zz-1-1-any\.pkg\.tar\.zst: its \.PKGINFO says simurvan-keyring 999-1 any'
+    check "$jf: a kernel headers file that is a keyring stops the publish" stops headers "$jf" 'linux-t2-headers-.*: its \.PKGINFO says simurvan-keyring'
+    check "$jf: a package this checkout does not build stops the publish" stops stranger "$jf" 'stranger is not a package this checkout'
+    check "$jf: a second pkgname written key=value stops the publish" stops splitname "$jf" 'simurvan-snapshot-1-1-any\.pkg\.tar\.zst: its \.PKGINFO has a line repo-add would read otherwise: 4:pkgname=simurvan-keyring'
+    check "$jf: ... and one with other spacing" stops spaced "$jf" 'repo-add would read otherwise: 4:pkgname  =  simurvan-keyring'
+done
 
 check "Packages (aarch64) builds on pull requests with no key; only main's publish job signs" python3 - "$ROOT/.github/workflows/packages-aarch64.yml" <<'PY'
 import sys, yaml
@@ -191,8 +342,8 @@ assert any(str(s.get("uses", "")).startswith("actions/download-artifact@") for s
 assert "publish-github.sh testing-aarch64" in prun and "mirror-sync.sh testing-aarch64" in prun
 PY
 
-check "ISO: a build by hand holds no key; a tag's ISO is signed by a job that builds nothing" python3 - "$ROOT/.github/workflows/iso.yml" <<'PY'
-import sys, yaml
+check "ISO: a build by hand holds no key; a tag's ISO is signed by a job that builds nothing; simurvan and the installer are built before the key's import and no step after it runs cargo" python3 - "$ROOT/.github/workflows/iso.yml" <<'PY'
+import re, sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
 TAG = "startsWith(github.ref, 'refs/tags/v')"
 b, r, s, p = jobs["build"], jobs["release-build"], jobs["sign"], jobs["publish"]
@@ -206,6 +357,25 @@ imp = [st for st in r["steps"] if "RELEASE_SIGNING_SUBKEY" in yaml.safe_dump(st)
 assert len(imp) == 1 and "EXPORT_TO=" in imp[0]["run"], "the medium gets the exported subkeys"
 names = [st.get("name", "") for st in r["steps"]]
 assert names.index("Import the release signing key") < names.index("Build the ISO (release compression)") < names.index("Forget the exported key")
+# cargo does not run while the key is in the keyring (audit RV-CI-4):
+# simurvan and the installer are built before the import, and iso/build.sh
+# is handed them (--bin), so it runs no cargo. Both packages: iso/build.sh
+# builds the installer itself when it is not beside the --bin binary. This
+# does not keep crates' code from the key: their build scripts still run as
+# root in this container before the import, and their code runs inside
+# simurvan-installer after it; only splitting iso/build.sh (ADR 0144
+# decision 4) does.
+imp_at = names.index("Import the release signing key")
+iso_at = [st.get("name", "") for st in b["steps"]].index("Build the ISO (release compression)")
+for jn, before in (("build", b["steps"][:iso_at]), ("release-build", r["steps"][:imp_at])):
+    pre = "\n".join(st.get("run") or "" for st in before)
+    for pkg in ("simurvan-cli", "simurvan-installer"):
+        assert re.search(r"\bcargo build\b[^\n]* -p " + pkg + r"(\s|$)", pre), f"{jn}: {pkg} is not built before the ISO build and the key's import (iso/build.sh would run cargo for it)"
+for st in r["steps"][imp_at + 1:]:
+    run = st.get("run") or ""
+    assert not re.search(r"\bcargo\b", run), f"cargo runs after the key is imported: {run}"
+    if "iso/build.sh" in run:
+        assert re.search(r"iso/build\.sh --bin \S+", run), f"iso/build.sh builds simurvan itself with the key in the job: {run}"
 assert r["steps"][names.index("Forget the exported key")].get("if") == "always()"
 assert "release-iso.sh sign" not in yaml.safe_dump(r), "the privileged build signs the ISO"
 assert s["needs"] == "release-build" and s["if"] == TAG and s["environment"] == "release"

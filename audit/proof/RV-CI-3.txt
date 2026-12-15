@@ -1,0 +1,49 @@
+# audit RV-CI-3: regression test, before (the previous commit with only the new test) and after
+
+## Before
+```
+FAIL no build job holds a signing secret; every job that holds one is in its environment (audit SH-3)
+AssertionError: promote.yml job cut: reads PKGS_TOKEN in environment None, not one of ['key-transition', 'stable', 'testing']
+promote.yml job mirror: reads CODEBERG_TOKEN in environment None, not one of ['testing']
+FAIL ... the check passes Packages unchanged
+AssertionError: promote.yml job cut: reads PKGS_TOKEN in environment None, not one of ['key-transition', 'stable', 'testing']
+promote.yml job mirror: reads CODEBERG_TOKEN in environment None, not one of ['testing']
+signing isolation: 83 passed, 2 failed
+```
+(The second failure is the unchanged-copy control of the RV-CI-5 mutation checks, refused for the same two jobs.)
+
+### a token named in lower case (review of this fix, PR8-3)
+GitHub reads secret names in any case; the token check compared them as
+written. The new copy, run against this commit's check without
+upper-casing the name:
+```
+FAIL ... in any case
+signing isolation: 84 passed, 1 failed
+```
+
+### a token read after a }} inside a string literal (review PR8-7)
+The token check reads the same expressions as the RV-CI-5 check. The new
+copy, `${{ format('}}{0}', secrets.PKGS_TOKEN) }}` in Packages' build job,
+run against this commit's check with the RV-CI-5 commit's earlier
+non-greedy expression match (it stopped at the `}}` inside the quotes):
+```
+FAIL ... and toJSON(secrets) after a }} inside a string
+FAIL ... or after a }} inside a string
+signing isolation: 83 passed, 2 failed
+```
+(The first is RV-CI-5's own case, refused by that commit's quote-aware
+scan.)
+
+Promote's cut and mirror run in testing, which also holds
+REPO_SIGNING_SUBKEY; ADR 0173 records that, amending ADR 0144 decision 2's
+list of testing's jobs (review PR8-8).
+
+Moving the two tokens into the environments is a settings change still to
+be made (Saman); until then the jobs read the repository secrets, which jobs
+in an environment see too. docs/ORGANIZATION.md and docs/KEY-ROTATION.md
+say so (review of this fix, PR8-2).
+
+## After
+```
+signing isolation: 85 passed, 0 failed
+```

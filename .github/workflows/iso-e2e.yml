@@ -109,7 +109,7 @@ jobs:
       key: ${{ steps.key.outputs.key }}
       reuse_run: ${{ steps.find.outputs.run }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: The history of this commit, and main (no other branch, the e2e/* ones hold gigabytes)
@@ -159,7 +159,7 @@ jobs:
       compression: ${{ steps.iso.outputs.compression }}
     steps:
       - run: pacman -Syu --noconfirm --needed git
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: The history of this commit, and main (no other branch, the e2e/* ones hold gigabytes)
@@ -350,7 +350,7 @@ jobs:
       login_shell_ms: ${{ steps.speed.outputs.login_shell_ms }}
       steps: ${{ steps.speed.outputs.steps }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Host tools
@@ -482,7 +482,7 @@ jobs:
       actions: read     # the ISO of an earlier run, when one is reused
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Host tools
@@ -538,7 +538,7 @@ jobs:
       actions: read     # the ISO of an earlier run, when one is reused
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Host tools
@@ -655,7 +655,7 @@ jobs:
       actions: read     # the ISO of an earlier run, when one is reused
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Host tools
@@ -697,7 +697,7 @@ jobs:
     outputs:
       machines: ${{ steps.list.outputs.machines }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
           sparse-checkout: tests/e2e/hardware
@@ -726,7 +726,7 @@ jobs:
       actions: read     # the ISO of an earlier run, when one is reused
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Host tools
@@ -808,7 +808,7 @@ jobs:
       actions: read     # the ISO of an earlier run, when one is reused
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Host tools
@@ -871,7 +871,7 @@ jobs:
       actions: read     # the ISOs of earlier runs
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Host tools
@@ -955,7 +955,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
           sparse-checkout: tests/ci

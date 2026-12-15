@@ -24,7 +24,8 @@
 #   signed by the new key nor one signed by both; with the transition
 #   keyring it takes both keys' files; the revoking keyring (signed by the
 #   new key) then makes it refuse the old key's;
-# - key-transition.sh refuses once REPO_KEY_STAGE=new.
+# - key-transition.sh refuses once REPO_KEY_STAGE=new, and a keyring in
+#   candidates whose .sig is by an expired key of the old key.
 # Needs bash, gpg (gpgv when there), tar with zstd. pacman-key's own --populate is
 # not run here (it needs a pacman install); tests/package_test.sh checks
 # the installed keyring on a built system.
@@ -262,13 +263,45 @@ check "... but takes the transition keyring by hand (pacman -U from candidates)"
 
 # ------------------------------------------------------ key-transition.sh
 mkdir -p "$W/kt/channels"
-cp -- "$ROOT/packaging/key-transition.sh" "$W/kt/"
+cp -- "$ROOT/packaging/key-transition.sh" "$ROOT/packaging/signature.sh" "$W/kt/"
 sed 's/^REPO_KEY_STAGE=.*/REPO_KEY_STAGE=new/' "$ROOT/packaging/repo.conf" >"$W/kt/repo.conf"
 check "key-transition.sh refuses once REPO_KEY_STAGE=new" bash -c "! GH_TOKEN=x bash '$W/kt/key-transition.sh' '$PKG' 2>'$W/kt.err' && grep -q 'the transition is over' '$W/kt.err'"
 sed 's/^REPO_TRUSTED_FPRS=.*/REPO_TRUSTED_FPRS="'"$REPO_KEY_FPR"'"/; s/^REPO_KEY_STAGE=.*/REPO_KEY_STAGE=transition/' "$ROOT/packaging/repo.conf" >"$W/kt/repo.conf"
 check "... and when the keyring does not trust the old key" bash -c "! GH_TOKEN=x bash '$W/kt/key-transition.sh' '$PKG' 2>'$W/kt.err' && grep -q 'must trust both' '$W/kt.err'"
 sed 's/^REPO_KEY_STAGE=.*/REPO_KEY_STAGE=transition/' "$ROOT/packaging/repo.conf" >"$W/kt/repo.conf"
 check "... and without the old key's secret" bash -c "! GNUPGHOME='$W/gx' GH_TOKEN=x bash '$W/kt/key-transition.sh' '$PKG' 2>'$W/kt.err' && grep -q 'secret half of $REPO_OLD_KEY_FPR is not in the gpg keyring' '$W/kt.err'"
+# A keyring in candidates (an earlier run's) whose .sig is by a key of
+# the old key that has expired: gpg exits 0 and prints VALIDSIG naming the
+# old key for it, pacman refuses it, and so does key-transition.sh
+# (packaging/signature.sh, audit RV-CI-6). Test keys: an old one made in
+# 2020 with a signing subkey valid for a day then (the old key itself
+# still signs, so its keyring builds), and a new one.
+GX=$W/g-exp
+mkdir -m700 "$GX"
+gx() { GNUPGHOME=$GX gpg --batch --quiet "$@" 2>/dev/null; }
+gx --faked-system-time 20200101T000000 --passphrase '' --quick-gen-key 'Old <oe@test.invalid>' ed25519 sign 20y
+XOLD=$(gx --with-colons --list-keys oe@test.invalid | awk -F: '$1 == "fpr" { print $10; exit }')
+gx --faked-system-time 20200101T000100 --passphrase '' --quick-add-key "$XOLD" ed25519 sign 1d
+XSUB=$(gx --with-colons --list-keys "$XOLD" | awk -F: '$1 == "sub" { s = 1; next } s && $1 == "fpr" { print $10; exit }')
+gx --passphrase '' --quick-gen-key 'New <ne@test.invalid>' ed25519 sign 1y
+XNEW=$(gx --with-colons --list-keys ne@test.invalid | awk -F: '$1 == "fpr" { print $10; exit }')
+X=$W/kt-exp
+rm -rf -- "$X" && mkdir -p -- "$X/simurvan-keyring" "$X/repo/candidates"
+cp -- "$K/PKGBUILD" "$K/simurvan-keyring.install" "$X/simurvan-keyring/"
+cp -- "$ROOT/packaging/key-transition.sh" "$ROOT/packaging/signature.sh" "$ROOT/packaging/check-keyring-package.sh" "$X/"
+gx --armor --export "$XOLD" "$XNEW" >"$X/simurvan-keyring/simurvan.asc"
+sed "s/^REPO_TRUSTED_FPRS=.*/REPO_TRUSTED_FPRS=\"$XOLD $XNEW\"/; s/^REPO_REVOKED_FPRS=.*/REPO_REVOKED_FPRS=\"\"/;
+     s/^REPO_KEY_FPR=.*/REPO_KEY_FPR=$XNEW/; s/^REPO_OLD_KEY_FPR=.*/REPO_OLD_KEY_FPR=$XOLD/;
+     s/^REPO_KEY_STAGE=.*/REPO_KEY_STAGE=transition/" "$ROOT/packaging/repo.conf" >"$X/repo.conf"
+package "$X" >/dev/null 2>&1
+XPKG=$(pack "$X" "$X/repo/candidates")
+gx --faked-system-time 20200101T120000 --yes --local-user "$XSUB!" --detach-sign --output "$XPKG.sig" "$XPKG"
+check "the old test key, its expired subkey's signature and its keyring were made" bash -c "
+    test -n '$XOLD' -a -n '$XSUB' -a -n '$XNEW' -a -s '$XPKG.sig' && bash '$X/check-keyring-package.sh' '$XPKG' >/dev/null &&
+    GNUPGHOME='$GX' gpg --batch --status-fd 1 --verify '$XPKG.sig' '$XPKG' 2>/dev/null | grep -q '^\[GNUPG:\] EXPKEYSIG'"
+check "key-transition.sh refuses candidates' keyring signed by a key of the old key that has expired" bash -c "
+    ! GNUPGHOME='$GX' GH_TOKEN=x PUBLISH_REPO_URL='file://$X/repo' bash '$X/key-transition.sh' '$XPKG' >'$W/kt-exp.out' 2>&1 &&
+    grep -q 'is not one signature by $XOLD' '$W/kt-exp.out' && ! grep -q '==> candidates:' '$W/kt-exp.out'"
 
 # SECURITY.md gives every fingerprint repo.conf names, so a reader can
 # check an ISO or a package against a published key (audit RX-CI-17).

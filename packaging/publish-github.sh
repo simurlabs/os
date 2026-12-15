@@ -36,6 +36,11 @@
 # LicenseRef-* license, before anything is uploaded. GitHub is the only
 # host of a -nonfree channel: no script copies it anywhere
 # (packaging/mirror-sync.sh refuses it).
+#
+# Nothing is signed or uploaded unless packaging/check-packages.sh takes
+# every package: its file name is what its .PKGINFO says, its name one this
+# checkout's recipes build, and a simurvan-keyring this publish signs is
+# this checkout's (audit RV-CI-1). PUBLISH_RECIPES is passed on to it.
 
 set -Eeuo pipefail
 shopt -s inherit_errexit
@@ -88,6 +93,10 @@ for p in "$@"; do
         die "$(basename -- "$p") is not free software: it goes into [$NONFREE_NAME] (CHANNEL$NONFREE_SUFFIX), never into $CHANNEL, which is mirrored (ADR 0043)"
     fi
 done
+# Each file is the package its name says and one this checkout builds, and
+# a simurvan-keyring this publish signs is this checkout's (audit RV-CI-1),
+# for every caller and channel.
+"$HERE/check-packages.sh" "$CHANNEL" "$@"
 if ((NONFREE_CHANNEL)); then
     REPO_NAME=$NONFREE_NAME
     export DB_NAME=$NONFREE_NAME   # packaging/make-repo.sh names the database by it

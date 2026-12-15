@@ -20,6 +20,8 @@ on:
       - packaging/aarch64/**
       - packaging/make-repo.sh
       - packaging/publish-github.sh
+      - packaging/check-packages.sh
+      - packaging/check-keyring-package.sh
       - packaging/snapshot.conf
       - crates/**
       - Cargo.toml
@@ -68,7 +70,7 @@ jobs:
           # The runner's disk is what the Rust tests run out of: give back what apt cached.
           apt-get clean
           rm -rf /var/lib/apt/lists/*
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -143,7 +145,7 @@ jobs:
           apt-get -o Acquire::Retries=5 update
           DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
             pacman-package-manager makepkg gnupg curl jq git ca-certificates libarchive-tools zstd
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -151,6 +153,11 @@ jobs:
         with:
           name: packages-aarch64
           path: out
+      # The build ran upstream code: each file must be the package its
+      # name says and one this checkout builds, and a simurvan-keyring
+      # this checkout's, before the key is imported (audit RV-CI-1).
+      - name: The packages are what their names say and this checkout's
+        run: bash packaging/check-packages.sh testing-aarch64 out/*.pkg.tar.zst
       - name: Import the signing key
         env:
           KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}

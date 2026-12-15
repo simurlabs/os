@@ -1,0 +1,23 @@
+# audit RV-CI-8: the case list of tests/no_foreign_os_names_test.sh (17 cases, numbered in its order; the names are written only in that file) through main's matcher (before) and the test (after)
+
+## Before
+```
+case 1: gives 0 name(s), wants 1
+case 2: gives 0 name(s), wants 1
+case 4: gives 0 name(s), wants 1
+case 5: gives 0 name(s), wants 1
+case 6: gives 0 name(s), wants 1
+case 7: gives 0 name(s), wants 1
+case 8: gives 0 name(s), wants 1
+case 9: gives 0 name(s), wants 1
+case 10: gives 0 name(s), wants 1
+case 11: gives 0 name(s), wants 1
+case 12: gives 1 name(s), wants 0
+case 13: gives 1 name(s), wants 0
+5 of 17 as wanted; a UTF-16 file with a BOM: skipped as binary (b'\0' in its first 8 KiB); no minimum file count
+```
+
+## After
+```
+PASS: no other operating system named in 1092 tracked files (14 allowed identifiers)
+```

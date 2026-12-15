@@ -40,7 +40,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - run: pacman -Syu --noconfirm --needed git
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 2   # a pull request's merge commit and the base it merges into
           persist-credentials: false
@@ -93,7 +93,7 @@ jobs:
           find /runner-free -mindepth 2 -maxdepth 2 -exec rm -rf -- {} +
           df -h /
       - run: pacman -Syu --noconfirm --needed git
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - run: bash packaging/use-snapshot.sh
