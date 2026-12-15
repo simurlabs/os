@@ -839,6 +839,8 @@ struct Stood {
 
 impl Stood {
     fn new(m: &Mask, stand: &[f32; STATIONS]) -> Self {
+        #[cfg(test)]
+        STOOD_UP.with(|n| n.set(n.get() + 1));
         let spines: Vec<Vec<(f32, f32)>> = m.plumes.iter().map(|p| p.stood(stand)).collect();
         // Each stretch of each spine: where it begins, where it runs, and
         // its side.
@@ -900,16 +902,32 @@ impl Stood {
     }
 }
 
+thread_local! {
+    /// The plumes last stood up on this thread, and the stand they were
+    /// stood up for.
+    static LAST_STOOD: std::cell::RefCell<Option<([f32; STATIONS], std::rc::Rc<Stood>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread has stood the plumes up ([`Stood::new`]):
+    /// what a frame pays for its tail, counted.
+    static STOOD_UP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Forgets the plumes stood up on this thread, so the next frame stands
+/// its tail up itself, as every new frame of the flap does.
+#[cfg(test)]
+fn forget_stood() {
+    LAST_STOOD.with(|last| *last.borrow_mut() = None);
+}
+
 /// The plumes stood up as `stand` holds them, worked out once per stand
 /// (each frame samples its points many times).
 fn stood_spines(m: &Mask, stand: &[f32; STATIONS]) -> std::rc::Rc<Stood> {
-    use std::cell::RefCell;
     use std::rc::Rc;
-    type Last = Option<([f32; STATIONS], Rc<Stood>)>;
-    thread_local! {
-        static LAST: RefCell<Last> = const { RefCell::new(None) };
-    }
-    LAST.with(|last| {
+    LAST_STOOD.with(|last| {
         let mut last = last.borrow_mut();
         if let Some((s, stood)) = last.as_ref()
             && s.map(f32::to_bits) == stand.map(f32::to_bits)
@@ -1962,18 +1980,21 @@ mod tests {
     }
 
     /// What `draw` takes at its fastest, and what it drew. A frame is pure
-    /// (ADR 0084 decision 7): every run does the same work, so what one
-    /// run takes beyond another is the machine's, never the frame's. Each
-    /// run is its wall time less the time its thread waited for a CPU
-    /// (tests run side by side), and the fastest of a few is taken (what
-    /// else preempts a run, the host of a shared runner too, only ever
-    /// adds to it). A frame slow in itself, its work or anything it waits
-    /// on, is slow in every run. It stops at the first run within
-    /// [`FRAME_BUDGET`].
+    /// (ADR 0084 decision 7): it draws the same every time. Each run
+    /// starts cold, with no plumes stood up on its thread ([`forget_stood`]),
+    /// as each new frame of the flap does in the installer, so every run
+    /// does the frame's whole work and what one run takes beyond another
+    /// is the machine's, never the frame's. Each run is its wall time less
+    /// the time its thread waited for a CPU (tests run side by side), and
+    /// the fastest of a few is taken (what else preempts a run, the host
+    /// of a shared runner too, only ever adds to it). A frame slow in
+    /// itself, its work or anything it waits on, is slow in every run. It
+    /// stops at the first run within [`FRAME_BUDGET`].
     fn frame_time<T>(mut draw: impl FnMut() -> T) -> (std::time::Duration, T) {
         let mut fastest = std::time::Duration::MAX;
         let mut drawn = None;
         for _ in 0..TIMED_RUNS {
+            forget_stood();
             let waited = waited_for_a_cpu();
             let began = std::time::Instant::now();
             let frame = std::hint::black_box(draw());
@@ -2393,6 +2414,28 @@ mod tests {
             let back = wing_back(m, &w, wing_out(m, &w, d));
             assert!(dist(back, d) < 1e-2, "{q:?}");
         }
+    }
+
+    #[test]
+    fn every_timed_run_of_a_flap_frame_stands_its_tail_up_itself() {
+        // In the installer every flap frame has a stand of its own, so
+        // each pays for standing the tail up. A timed run that found it
+        // stood up by the run before took less than the frame takes, and
+        // the fastest of them hid a slow `Stood::new` from the budget
+        // (audit RV-INST-1).
+        let n = BEATS[0].2 as usize;
+        assert!(beat(n, raise_for(top(80, 25))).pose.stand[0] != 0.0);
+        let stood_up = || STOOD_UP.with(std::cell::Cell::get);
+        let mut per_run = Vec::new();
+        let _ = frame_time(|| {
+            let before = stood_up();
+            let c = flap_canvas(80, 25, n, n);
+            per_run.push(stood_up() - before);
+            // Over the budget, so every timed run is made.
+            std::thread::sleep(FRAME_BUDGET);
+            c
+        });
+        assert_eq!(per_run, [1; TIMED_RUNS]);
     }
 
     #[test]
