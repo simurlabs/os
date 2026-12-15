@@ -1,0 +1,36 @@
+# audit RV-CI-4: regression test, before (the RV-CI-1 commit with only the new test) and after
+
+Scope (review of this fix, PR8-6): cargo no longer runs while the release
+key is in the keyring, so a build script or proc-macro cannot read it during
+the build. Crate build scripts can still run as root earlier in the same
+container and leave something a later step runs, and crate code runs inside
+simurvan-installer, which iso/build.sh runs as root after the import
+(iso/build.sh's make-image.sh call, --medium-manifest, --medium-verify). The
+key is not out of reach of code built from crates; full isolation is ADR
+0144's planned iso/build.sh split (decision 4). The test is named for what
+it asserts.
+
+## Before
+```
+FAIL ISO: a build by hand holds no key; a tag's ISO is signed by a job that builds nothing; simurvan and the installer are built before the key's import and no step after it runs cargo
+AssertionError: build: simurvan-cli is not built before the ISO build and the key's import (iso/build.sh would run cargo for it)
+signing isolation: 70 passed, 1 failed
+```
+
+### the installer built after the import (review of this fix, PR8-4)
+iso/build.sh builds simurvan-installer with cargo whenever it is not beside
+the --bin binary, so the check must hold both packages to the step before
+the import. The ISO check, the first version and this one, on iso.yml and
+on a copy whose two cargo steps lost `-p simurvan-installer`:
+```
+first check on iso.yml: rc=0
+first check on the copy: rc=0
+this check on iso.yml: rc=0
+this check on the copy: rc=1
+AssertionError: build: simurvan-installer is not built before the ISO build and the key's import (iso/build.sh would run cargo for it)
+```
+
+## After
+```
+signing isolation: 71 passed, 0 failed
+```

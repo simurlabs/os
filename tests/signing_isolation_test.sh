@@ -22,6 +22,10 @@
 #   (primary stubbed), still holds the primary fingerprint to the one
 #   named, signs with the subkey, refuses a wrong, missing or certify-only
 #   key, and exports the least that signs;
+# - ISO's release-build builds simurvan and the installer before its key
+#   is imported, and no step after the import runs cargo (audit RV-CI-4):
+#   cargo no longer runs while the key is in the keyring; crates' code
+#   still runs as root in that job (ADR 0144 decision 4);
 # - each publish job checks the packages a build handed on before its key
 #   is imported (packaging/check-packages.sh, audit RV-CI-1).
 #
@@ -223,8 +227,8 @@ assert any(str(s.get("uses", "")).startswith("actions/download-artifact@") for s
 assert "publish-github.sh testing-aarch64" in prun and "mirror-sync.sh testing-aarch64" in prun
 PY
 
-check "ISO: a build by hand holds no key; a tag's ISO is signed by a job that builds nothing" python3 - "$ROOT/.github/workflows/iso.yml" <<'PY'
-import sys, yaml
+check "ISO: a build by hand holds no key; a tag's ISO is signed by a job that builds nothing; simurvan and the installer are built before the key's import and no step after it runs cargo" python3 - "$ROOT/.github/workflows/iso.yml" <<'PY'
+import re, sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
 TAG = "startsWith(github.ref, 'refs/tags/v')"
 b, r, s, p = jobs["build"], jobs["release-build"], jobs["sign"], jobs["publish"]
@@ -238,6 +242,25 @@ imp = [st for st in r["steps"] if "RELEASE_SIGNING_SUBKEY" in yaml.safe_dump(st)
 assert len(imp) == 1 and "EXPORT_TO=" in imp[0]["run"], "the medium gets the exported subkeys"
 names = [st.get("name", "") for st in r["steps"]]
 assert names.index("Import the release signing key") < names.index("Build the ISO (release compression)") < names.index("Forget the exported key")
+# cargo does not run while the key is in the keyring (audit RV-CI-4):
+# simurvan and the installer are built before the import, and iso/build.sh
+# is handed them (--bin), so it runs no cargo. Both packages: iso/build.sh
+# builds the installer itself when it is not beside the --bin binary. This
+# does not keep crates' code from the key: their build scripts still run as
+# root in this container before the import, and their code runs inside
+# simurvan-installer after it; only splitting iso/build.sh (ADR 0144
+# decision 4) does.
+imp_at = names.index("Import the release signing key")
+iso_at = [st.get("name", "") for st in b["steps"]].index("Build the ISO (release compression)")
+for jn, before in (("build", b["steps"][:iso_at]), ("release-build", r["steps"][:imp_at])):
+    pre = "\n".join(st.get("run") or "" for st in before)
+    for pkg in ("simurvan-cli", "simurvan-installer"):
+        assert re.search(r"\bcargo build\b[^\n]* -p " + pkg + r"(\s|$)", pre), f"{jn}: {pkg} is not built before the ISO build and the key's import (iso/build.sh would run cargo for it)"
+for st in r["steps"][imp_at + 1:]:
+    run = st.get("run") or ""
+    assert not re.search(r"\bcargo\b", run), f"cargo runs after the key is imported: {run}"
+    if "iso/build.sh" in run:
+        assert re.search(r"iso/build\.sh --bin \S+", run), f"iso/build.sh builds simurvan itself with the key in the job: {run}"
 assert r["steps"][names.index("Forget the exported key")].get("if") == "always()"
 assert "release-iso.sh sign" not in yaml.safe_dump(r), "the privileged build signs the ISO"
 assert s["needs"] == "release-build" and s["if"] == TAG and s["environment"] == "release"

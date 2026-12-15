@@ -53,12 +53,19 @@ jobs:
       # Through pacman-fetch (ADR 0019): a live mirror missing a signature
       # (openssl-3 on 2026-12-02) falls back to the archive.
       - run: bash packaging/pacman-fetch.sh --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl && pacman -S --noconfirm --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl
+      # simurvan and its installer, built in a step of their own as in
+      # release-build (the two builds are the same build), where that keeps
+      # cargo from running while the release key is in the job (audit
+      # RV-CI-4). iso/build.sh takes them (--bin) and runs no cargo of its
+      # own.
+      - name: Build simurvan and the installer (no key in the job yet)
+        run: cargo build --release --locked -p simurvan-cli -p simurvan-installer
       # A release ISO: the smallest compression, never the fast one of pull
       # request checks (ADR 0037). Named here so it cannot change by default.
       - name: Build the ISO (release compression)
         env:
           SIMURVAN_ISO_COMPRESSION: release
-        run: bash iso/build.sh --out out
+        run: bash iso/build.sh --bin target/release/simurvan --out out
       - name: The ISO says it is a release build
         shell: bash
         run: |
@@ -82,9 +89,14 @@ jobs:
   # decision 4). It is the release environment's: v* tags only, and a
   # reviewer approves each run before it starts. Only the subkeys reach
   # the build (EXPORT_TO, the primary's secret stubbed), and the file is
-  # removed when the build ends. Splitting iso/build.sh in two (build
-  # without a key, then sign the manifest and make the ISO in a job that
-  # builds nothing) is the follow-up that takes the key out of here.
+  # removed when the build ends. cargo runs before the key is imported
+  # (audit RV-CI-4), so it no longer runs while the key is in the keyring;
+  # crates' build scripts can still run as root earlier in this container,
+  # and crate code runs inside simurvan-installer after the import, so the
+  # key is not out of their reach. makepkg runs as an unprivileged account.
+  # Splitting iso/build.sh in two (build without a key, then sign the
+  # manifest and make the ISO in a job that builds nothing) is the
+  # follow-up that takes the key out of here (ADR 0144 decision 4).
   release-build:
     name: Build the release ISO (signs the medium)
     if: startsWith(github.ref, 'refs/tags/v')
@@ -113,6 +125,17 @@ jobs:
       # Through pacman-fetch (ADR 0019): a live mirror missing a signature
       # (openssl-3 on 2026-12-02) falls back to the archive.
       - run: bash packaging/pacman-fetch.sh --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl && pacman -S --noconfirm --needed archiso base-devel btrfs-progs rust git file libarchive gnupg jq curl
+      # simurvan and its installer, built before the key is imported, so
+      # cargo no longer runs while the release key is in the keyring and no
+      # build script or proc-macro can read it during the build (audit
+      # RV-CI-4). That is all it does: those still run as root earlier in
+      # this container and can leave something a later step runs, and crate
+      # code runs inside simurvan-installer, which iso/build.sh runs as root
+      # after the import. Full isolation is ADR 0144's planned iso/build.sh
+      # split (decision 4). iso/build.sh takes them (--bin) and runs no
+      # cargo of its own.
+      - name: Build simurvan and the installer (no key in the job yet)
+        run: cargo build --release --locked -p simurvan-cli -p simurvan-installer
       # The release subkey signs the medium manifest (ADR 0025): the
       # release key, RELEASE_PRIMARY_FPR (ADR 0145), which release-iso.sh
       # verifies against.
@@ -130,7 +153,7 @@ jobs:
       - name: Build the ISO (release compression)
         env:
           SIMURVAN_ISO_COMPRESSION: release
-        run: bash iso/build.sh --out out
+        run: bash iso/build.sh --bin target/release/simurvan --out out
       - name: The ISO says it is a release build
         shell: bash
         run: |
