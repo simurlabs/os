@@ -30,7 +30,9 @@ if ! mount -o subvol=@ "$root" /mnt || ! mount /dev/vda1 /mnt/boot || ! mount -o
     e2e_finish
 fi
 conf=/mnt/boot/limine/limine.conf
-entry=$(awk '/^\/simurvan$/ { f = 1; next } /^\// { f = 0 } f' "$conf")
+# Simurvan's entry: `/Simurvan` in the menu an install writes (ADR 0178),
+# `/simurvan` in the flat form before it.
+entry=$(awk '/^\/(Simurvan|simurvan)$/ { f = 1; next } /^\// { f = 0 } f' "$conf")
 cmdline=$(sed -n 's/^    cmdline: //p' <<<"$entry")
 mapfile -t mods < <(sed -n 's|^    module_path: boot():/||p' <<<"$entry")
 [[ -n $cmdline && ${#mods[@]} -ge 1 ]] || { say "FAIL read the installed Limine entry: $entry"; e2e_finish; }
