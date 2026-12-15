@@ -69,7 +69,11 @@
 #   adopt        Hyprland adopts a lit display: Simurvan's Hyprland (its
 #                adopt-frame.patch, ADR 0076) or aquamarine knows
 #                SIMURVAN_ADOPT_FRAME and both the greeter and the session
-#                set it (ADR 0076 the greeter, ADR 0181 the session)
+#                set it (ADR 0076 the greeter, ADR 0181 the session); and
+#                Simurvan's Hyprland finishes its start-up zoom when the
+#                hold ends (ADR 0181: upstream draws a new display's first
+#                frames at 2x, which showed the cover twice its size over
+#                the frame held)
 #   leave        the greeter's Hyprland leaves its last frame as it exits
 #                (ADR 0074): Simurvan's Hyprland knows SIMURVAN_LEAVE_FRAME
 #                (it closes its scanout framebuffers and keeps its backend;
@@ -199,6 +203,7 @@ _handoff_adopt() {
     local root=$1
     { _handoff_has SIMURVAN_ADOPT_FRAME "$root/usr/bin/Hyprland" ||
         _handoff_has SIMURVAN_ADOPT_FRAME "$root"/usr/lib/libaquamarine.so*; } &&
+        _handoff_has 'no start-up zoom' "$root/usr/bin/Hyprland" &&
         _handoff_has SIMURVAN_ADOPT_FRAME "$root/usr/share/simurvan/bin/greeter" &&
         _handoff_has SIMURVAN_ADOPT_FRAME "$root/usr/share/simurvan/bin/session"
 }

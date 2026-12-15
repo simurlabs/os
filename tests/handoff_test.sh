@@ -88,6 +88,8 @@ same "Simurvan's Hyprland without adopt-frame.patch: adopt is missing" "$(e2e_ha
 # screen's last frame. Every hop the files carry is built; the boot's own
 # hold (splash_hold) is a fact of the running boot.
 grep '^+' "$ROOT/packaging/hyprland/adopt-frame.patch" | grep -o 'SIMURVAN_ADOPT_FRAME' | head -n1 >>"$own/usr/bin/Hyprland"
+same "0181: a Hyprland that adopts but still zooms its first frames: adopt is missing" "$(hop "$own" adopt)" no
+grep '^+' "$ROOT/packaging/hyprland/adopt-frame.patch" | grep -o 'no start-up zoom' | head -n1 >>"$own/usr/bin/Hyprland"
 check "the greeter asks its Hyprland to adopt the frame" grep -q 'export SIMURVAN_ADOPT_FRAME=simurvan-greeter' "$own/usr/share/simurvan/bin/greeter"
 check "0181: the session asks its Hyprland to adopt the frame until the cover" grep -q 'export SIMURVAN_ADOPT_FRAME=simurvan-cover' "$own/usr/share/simurvan/bin/session"
 same "Simurvan with ADR 0181: every hop of the files built, the boot's hold not seen" "$(e2e_handoff_hops "$own")" \
@@ -167,7 +169,10 @@ same "greetd on the next free VT: no" "$(hop "$R" same_vt)" no
 fresh "$R"
 same "neither Hyprland nor aquamarine adopts: no adoption" "$(hop "$R" adopt)" no
 printf 'aquamarine SIMURVAN_ADOPT_FRAME\n' >"$R/usr/lib/libaquamarine.so.9"
-same "aquamarine, the greeter and the session: adopt" "$(hop "$R" adopt)" yes
+same "aquamarine, but a Hyprland that zooms its first frames: no" "$(hop "$R" adopt)" no
+mkdir -p -- "$R/usr/bin"
+printf 'Hyprland no start-up zoom\n' >"$R/usr/bin/Hyprland"
+same "aquamarine, a Hyprland without the zoom, the greeter and the session: adopt" "$(hop "$R" adopt)" yes
 sed -i 's/SIMURVAN_ADOPT_FRAME/SIMURVAN_NOTHING/g' "$R/usr/share/simurvan/bin/session"
 same "the greeter alone, not the session: no" "$(hop "$R" adopt)" no
 same "adopting is not leaving" "$(hop "$R" leave)" no

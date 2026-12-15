@@ -203,6 +203,16 @@ check "renderMonitor holds after the start event (the login screen starts) and b
 check "the hold ends when a layer of that namespace is mapped" grep -qF 'LS->mapped() && LS->m_namespace == simurvanHold.ns' "$render"
 check "or after 5 s, by a timer of the event loop" bash -c "grep -qF 'makeShared<CEventLoopTimer>(std::chrono::seconds(5)' '$render' && grep -qF 'g_pEventLoopManager->addTimer(simurvanHold.limit);' '$render'"
 check "and every display is damaged and drawn then" bash -c "sed -n '/void          simurvanReleaseHold/,/^    }/p' '$render' | grep -q 'damageMonitor(m);' && sed -n '/void          simurvanReleaseHold/,/^    }/p' '$render' | grep -q 'm->scheduleFrame();'"
+# ADR 0181: the held frame is what the display shows, so upstream's start-up
+# zoom (the first five presented frames at 2x, then eased to 1x) is finished
+# when the hold ends: without it the desktop's cover was drawn at twice its
+# size over the login screen's frame, the bird jumping (Dual boot E2E on
+# 57ff4407, 56.58-56.73 s).
+release=$(sed -n '/void          simurvanReleaseHold/,/^    }/p' "$render")
+check "the hold's end finishes the start-up zoom on every display, at once" bash -c "grep -qF 'm->m_zoomAnimProgress->setValueAndWarp(1.F);' <<<\"\$1\" && grep -qF 'm->m_zoomAnimFrameCounter = 5;' <<<\"\$1\"" _ "$release"
+check "the zoom is still upstream's: 2x while starting, its five frames counted on present" bash -c "grep -qF 'return 2.F - startupProgress;' '$work/hyprland-source/src/output/MonitorZoomController.cpp' && grep -qF 'if (m_zoomAnimFrameCounter < 5) {' '$monitor' && grep -q 'PHLANIMVAR<float> m_zoomAnimProgress;' '$work/hyprland-source/src/output/Monitor.hpp' && grep -q 'int  *m_zoomAnimFrameCounter = 0;' '$work/hyprland-source/src/output/Monitor.hpp'"
+check "the no-zoom line is there" grep -q '\[simurvan\] adopt frame: {} drawn at its own size, no start-up zoom' "$render"
+check "the PKGBUILD's check() looks for that same line" grep -qF "grep -aq 'drawn at its own size, no start-up zoom'" "$PKG/PKGBUILD"
 check "the members it reads are still where it reads them" bash -c "grep -q 'std::array<std::vector<PHLLSREF>, 4> m_layerSurfaceLayers;' '$work/hyprland-source/src/output/Monitor.hpp' && grep -q 'std::string  *m_namespace' '$work/hyprland-source/src/desktop/view/LayerSurface.hpp'"
 check "the adopt line the ISO E2E looks for is there" grep -q '\[simurvan\] adopt frame' "$render"
 check "the PKGBUILD's check() looks for that same line and the variable" bash -c "grep -qF \"grep -aq '\\[simurvan\\] adopt frame'\" '$PKG/PKGBUILD' && grep -qF \"grep -aq 'SIMURVAN_ADOPT_FRAME'\" '$PKG/PKGBUILD'"
