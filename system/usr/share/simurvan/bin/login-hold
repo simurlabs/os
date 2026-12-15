@@ -53,22 +53,24 @@ EVERY=${SIMURVAN_LOGIN_HOLD_EVERY:-0.02}
 
 log() { printf 'simurvan: %s\n' "$1" >&2; }
 
-uid_of() { # uid_of PID: its real uid, read without a fork
+uid_of() { # uid_of PID: its real uid in $owner, read without a fork
     local k v _
+    owner=
     while read -r k v _; do
-        [[ $k == Uid: ]] && {
-            printf '%s\n' "$v"
+        if [[ $k == Uid: ]]; then
+            owner=$v
             return 0
-        }
+        fi
     done <"$PROC/$1/status" 2>/dev/null
     return 1
 }
 
 # The DRM nodes (never a render node) that processes of user UID hold open.
 held_by() { # held_by UID
-    local p fd
+    local p fd owner
     for p in "$PROC"/[0-9]*; do
-        [[ $(uid_of "${p##*/}") == "$1" ]] || continue
+        uid_of "${p##*/}" || continue
+        [[ $owner == "$1" ]] || continue
         for fd in "$p"/fd/*; do
             fd=$(readlink -- "$fd" 2>/dev/null) || continue
             [[ $fd == "$DEV"/dri/card* ]] && printf '%s\n' "$fd"
@@ -110,7 +112,7 @@ unbind() { # 0 when no framebuffer console is bound to the VTs now
             log "cannot unbind ${v##*/}"
             rc=1
         }
-    done < <(fbcons)
+    done < <(fbcons || true)
     return "$rc"
 }
 
@@ -120,16 +122,17 @@ rebind() {
         { read -r b <"$v/bind"; } 2>/dev/null || continue
         [[ $b == 0 ]] || continue
         echo 1 2>/dev/null >"$v/bind" || log "cannot bind ${v##*/} again"
-    done < <(fbcons)
+    done < <(fbcons || true)
     return 0
 }
 
 # Whether a process of user UID holds one of the cards in $held (paths):
 # the stat of its descriptors compared with the cards', no fork.
 taken() { # taken UID
-    local p fd c
+    local p fd c owner
     for p in "$PROC"/[0-9]*; do
-        [[ $(uid_of "${p##*/}") == "$1" ]] || continue
+        uid_of "${p##*/}" || continue
+        [[ $owner == "$1" ]] || continue
         for fd in "$p"/fd/*; do
             for c in "${held[@]}"; do
                 [[ $fd -ef $c ]] && return 0

@@ -861,7 +861,7 @@ check "0181 arm: not for a user that does not exist" test ! -e "$lw/armed"
 check "0181 arm: never refuses a login" bash -c 'env -i PATH=/usr/bin:/bin SIMURVAN_SYSTEMCTL=false PAM_TYPE=account PAM_USER="$2" SIMURVAN_LEAVE_FRAME_CMD=true bash "$1" arm' _ "$LH" "$me"
 check "0181 arm: bounded" grep -qF 'timeout 3 "${SIMURVAN_SYSTEMCTL:-systemctl}" start "simurvan-login-hold@$uid.service"' "$LH"
 check "0181 hold: no fork in its watch but its sleep (the stat of a descriptor, not readlink)" \
-    bash -c 'sed -n "/^taken() {/,/^}/p" "$1" | grep -qF "[[ \$fd -ef \$c ]]" && ! sed -n "/^taken() {/,/^}/p" "$1" | grep -q "readlink"' _ "$LH"
+    bash -c 'sed -n "/^taken() {/,/^}/p" "$1" | grep -qF "[[ \$fd -ef \$c ]]" && ! sed -n "/^taken() {/,/^}/p;/^uid_of() {/,/^}/p" "$1" | grep -qE "readlink|\\\$\("' _ "$LH"
 rm -rf -- "$lw"
 check "0181 hold unit: ready only once it holds, the console bound again however it ends" \
     bash -c 'grep -qx "Type=notify" "$1" && grep -qx "NotifyAccess=all" "$1" && grep -qx "ExecStart=/usr/share/simurvan/bin/login-hold %i" "$1" && grep -qx "ExecStopPost=/usr/share/simurvan/bin/login-hold --rebind" "$1"' _ "$LHU"
