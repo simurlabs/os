@@ -60,7 +60,7 @@ def is_boot_screen(path):
 
 # The bird's image (make-boot-art.py, BIRD_H) and the field's place under
 # it: Zafaran.js layout(), which simurvan.script follows too. Every size
-# follows the bird's, so this holds at any screen size and scale.
+# follows the bird's but the dot's floor (FIELD_SCALES).
 BIRD_W, BIRD_H = 747, 719
 # The hairline is one saffron line (Plymouth draws it a little thicker on
 # a large screen), still at 0.6 of saffron since ADR 0179 (Zafaran.js
@@ -82,10 +82,21 @@ def js_round(v):
     return int(math.floor(v + 0.5))
 
 
-def field_layout(width, height):
-    """Zafaran.js layout() at scale 1 (ADR 0179): the dots' row 0.36 of the
-    bird's height under it, the hairline 1.9 dots under the row, 0.66 of
-    the bird wide."""
+# The scales a login screen is drawn at (Hyprland's monitor scale: 1 on
+# most screens, 2 where QEMU's qxl reports its screen, GPU E2E run
+# 49664596940). The dot is at least 6 logical pixels (Zafaran.js), so the
+# field's place in device pixels depends on the scale, unlike the bird's.
+FIELD_SCALES = (1, 1.25, 1.5, 1.75, 2)
+
+
+def field_layout(width, height, scale=1):
+    """Zafaran.js layout() (ADR 0179), in device pixels for a screen of
+    width x height device pixels drawn at `scale`: the dots' row 0.36 of
+    the bird's height under it, the hairline 1.9 dots under the row, 0.66
+    of the bird wide."""
+    if scale != 1:
+        f = field_layout(width / scale, height / scale)
+        return {k: int(round(v * scale)) for k, v in f.items()}
     s = min(height * 0.34 / BIRD_H, width * 0.5 / BIRD_W)
     w = max(1, int(BIRD_W * s))
     h = max(1, int(BIRD_H * s))
@@ -130,7 +141,8 @@ def login_field(width, height, px):
     the same field in the same place), None when it is not (the boot screen
     alone). Which of the two a field is, the pixels do not say: see
     check_handoff.py's name_fields."""
-    for f in (field_layout(width, height), wing_field_layout(width, height)):
+    layouts = [field_layout(width, height, k) for k in FIELD_SCALES]
+    for f in layouts + [wing_field_layout(width, height)]:
         half = int(f["line_rest"] / 4)
         x0, x1 = width // 2 - half, width // 2 + half
         y = f["line_y"]

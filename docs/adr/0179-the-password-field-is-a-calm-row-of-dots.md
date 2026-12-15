@@ -71,7 +71,11 @@ bird, and for no light across the bird while typing.
 - The ISO E2E's judges read the new place: `check_splash.field_layout`
   (still reading the wing's hairline too, so the login bench can time a
   build from before this ADR) and `check_reveal.field_band`; the pixel
-  fixtures `greeter-dots-*.png` are the field as Qt draws it.
+  fixtures `greeter-dots-*.png` are the field as Qt draws it. The dot's
+  floor of 6 logical pixels puts the field a few device pixels lower on a
+  screen drawn at scale 2 (QEMU's qxl at 1024x768: 8 px, GPU E2E run
+  49664596940), so `field_layout` is read at the scales
+  `FIELD_SCALES` names (`greeter-dots-scale2.png` is that run's frame).
 
 ## Tests
 

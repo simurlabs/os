@@ -74,6 +74,11 @@ for s in idle hidden shown after; do
     expect 0 "the dots ($s) are the boot screen's picture with a field (check_splash.py)" python3 "$E2E/check_splash.py" "$SHOTS/greeter-dots-$s.png"
     expect 0 "the dots ($s) are a field to check_handoff.py" dots_kind "$s"
 done
+# At scale 2 (QEMU's qxl, 1024x768: GPU E2E run 49664596940) the dot's
+# floor of 6 logical pixels puts the hairline 8 device pixels lower than at
+# scale 1; it is still the field.
+expect 0 "the dots at scale 2 (qxl) are the login screen" greeter "$SHOTS/greeter-dots-scale2.png"
+expect 0 "the dots at scale 2: the field is its hairline" test "$(field "$SHOTS/greeter-dots-scale2.png")" = field
 expect 0 "the text login is the text login" greeter --text-login "$SHOTS/text-login.png"
 expect 1 "a black screen is not the text login" greeter --text-login "$SHOTS/black.png"
 
