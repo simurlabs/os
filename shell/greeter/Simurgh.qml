@@ -19,7 +19,8 @@ import "Zafaran.js" as Z
 // each pixel lit in the order a pen inside the bird would reach it), the
 // wings open a breath's width and settle, and then it breathes. It is
 // light only: nothing waits for it, the field takes keys from the first
-// frame, and the first key (ADR 0179) or Return ends it at once.
+// frame, and Return (any phase but idle) ends it at once; typing does not
+// (ADR 0179: the opening trace is kept, no light is added at a key).
 //
 // The light of the hour (ADR 0082, `light`, the login screen only): while
 // it waits, the bird and its halo take the hour's colour and strength

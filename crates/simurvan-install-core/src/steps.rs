@@ -3985,6 +3985,17 @@ mod tests {
             "{}",
             hooks(true)
         );
+        // The passphrase is asked even when Plymouth is not drawing (ADR
+        // 0180 decision 4): the `systemd` hook brings
+        // systemd-ask-password-console, and a USB keyboard and the keymap
+        // are in place before sd-encrypt asks.
+        assert!(
+            hooks(true).contains("(base systemd ")
+                && hooks(true).contains("keyboard sd-vconsole block sd-encrypt"),
+            "{}",
+            hooks(true)
+        );
+        assert!(enc.contains("rd.luks.options=tries=0"), "{enc}");
         // Neither ever writes systemd's or udev's lines on the screen.
         for c in [&plain, &enc] {
             for p in [

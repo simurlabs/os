@@ -38,8 +38,10 @@ bird, and for no light across the bird while typing.
    Caps Lock and layout hint is 1.35 dots tall, 1.2 dots under the line;
    PAM's words follow under it. Every size still follows the bird's, so
    every screen and scale is the same picture.
-3. **No light across the bird.** A key sends nothing across the Simurgh
-   and ends its entrance trace (`stopEntrance`); a wrong password shakes
+3. **No light across the bird.** A key sends nothing across the Simurgh;
+   its opening light trace on appearance (ADR 0077) is kept and runs on
+   while the password is typed, ended only by Return as before (Saman,
+   2026-12-16); a wrong password shakes
    nothing (the shiver is gone). It is said by the field emptied, the
    hairline in ember until the next key and "Wrong password" in words, as
    before (audit UI-6). The bird turns gilt and holds still at a good

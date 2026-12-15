@@ -55,20 +55,29 @@ the login screen's own (ADR 0072, 0179).
    (the plain names apply in the initramfs too): no status line of a slow
    start on the night. Emergency mode, a failed root and a passphrase asked
    without Plymouth still speak.
-4. **The fallbacks are unchanged.** A login screen that cannot start
-   (`OnFailure=simurvan-text-login.service`), a machine without a GPU
-   (software rendering) and the display fallback come after greetd as
-   before; nothing of theirs waited on Plymouth except through ordering,
-   which a skipped unit satisfies at once.
-5. **Machines already installed are not moved by an update yet.** Moving
-   one means rebuilding its initramfs without the hook and rewriting every
-   Limine entry's command line (`splash` out, `plymouth.enable=0` in) on
-   machines whose root is not encrypted, and telling them from the ones
-   whose is. Limine's entries are being reorganised by another change in
-   flight (ADR 0178, the Advanced menu); doing both at once in
-   `simurvan-system::state` would write the same entries two ways. Until
-   that has landed they keep their boot screen, which still works; a fresh
-   install gets the new path. The fact for `state.rs` is the next step.
+4. **The fallbacks are unchanged, and the passphrase is always asked.**
+   Stability comes first (Saman, 2026-12-16). A login screen that cannot
+   start (`OnFailure=simurvan-text-login.service`, and the login watch's
+   90 s), a machine without a GPU (software rendering) and the display
+   fallback come after greetd as before; nothing of theirs waited on
+   Plymouth except through ordering, which a skipped unit satisfies at
+   once, and a system without Plymouth installed at all leaves the drop-ins
+   on units that do not exist, which systemd ignores. An encrypted root's
+   passphrase never depends on the boot screen being drawn: the initramfs
+   keeps `keyboard` and `sd-vconsole` before `sd-encrypt` (a USB keyboard
+   and the keymap at the ask), and mkinitcpio's `systemd` hook carries
+   `systemd-ask-password-console`, which asks on the console whenever
+   Plymouth is not running (`ConditionPathExists=!/run/plymouth/pid`):
+   with Plymouth broken, without a display it can draw on (plymouthd hands
+   the ask back to its client), or on a root encrypted after the install
+   whose command line still says `plymouth.enable=0`. `tries=0` asks
+   again for as long as it takes.
+5. **Machines already installed are not moved.** An update never rebuilds
+   an installed system's initramfs without the hook or rewrites its Limine
+   entries' command lines for this; `simurvan-system::state` is not
+   touched. Machines installed before this change keep the boot screen
+   they have, which still works; a machine gets the fast path by being
+   installed again. A fresh install gets it from the start.
 
 ## Consequences
 
