@@ -49,7 +49,30 @@ sh17_fails() { # sh17_fails CHECKOUT WORDS: pkgver() fails there, prints no vers
 check "SH-17: pkgver counts the whole history" test "$(sh17_pkgver "$sh17/whole")" = "0.0.1.r3.g$h"
 check "SH-17: a shallow checkout fails, no version guessed" sh17_fails "$sh17/shallow" shallow
 check "SH-17: a tree without git fails, no version guessed" sh17_fails "$sh17/nogit" 'not a git checkout'
+# A pre-release (v0.1.0-alpha.1): makepkg refuses a '-' in pkgver, so
+# pkgver() writes the Cargo version X.Y.Z-<word>.<n> as X.Y.Z<word><n>,
+# and any other shape fails the build instead of being guessed.
+printf '[package]\nversion = "0.1.0-alpha.1"\n' >"$sh17/whole/Cargo.toml"
+check "a pre-release's pkgver has no '-'" bash -c '[[ $1 == "0.1.0alpha1.r3.g$2" && $1 != *-* ]]' _ "$(sh17_pkgver "$sh17/whole")" "$h"
+printf '[package]\nversion = "0.1.0-alpha"\n' >"$sh17/whole/Cargo.toml"
+check "a pre-release with no number (0.1.0-alpha) is refused" sh17_fails "$sh17/whole" 'not a version this package maps'
 rm -rf -- "$sh17"
+# The PKGBUILD's static pkgver is the root Cargo.toml's version, mapped.
+check "the static pkgver is the Cargo version's" bash -c 'source "$1/packaging/simurvan/PKGBUILD"; v=$(sed -nE "s/^version = \"([^\"]+)\"/\1/p" "$1/Cargo.toml" | head -n1); m=$(_pkgver_of "$v") && [[ -n $pkgver && $pkgver == "$m" ]]' _ "$ROOT"
+# pacman sorts the mapped versions as their releases go: the 0.0.1 builds
+# published before, then each pre-release, then the release itself.
+vercmp_order() { # vercmp_order V1 V2...: each version sorts below the next
+    while (($# > 1)); do
+        [[ $(vercmp "$1" "$2") == -1 ]] || { echo "vercmp: $1 does not sort below $2"; return 1; }
+        shift
+    done
+}
+if command -v vercmp >/dev/null; then
+    check "pacman sorts 0.0.1.r79.g89650ddc < 0.1.0alpha1 < 0.1.0alpha2 < 0.1.0" vercmp_order 0.0.1.r79.g89650ddc 0.1.0alpha1 0.1.0alpha2 0.1.0
+    check "and so with the revision pkgver() adds" vercmp_order 0.0.1.r79.g89650ddc 0.1.0alpha1.r80.g00000000 0.1.0alpha2.r81.g00000000 0.1.0.r82.g00000000
+else
+    echo "    (no vercmp: the version order is not checked)"
+fi
 
 # SH-M5: installer/install.sh runs build-packages.sh on the person's own
 # machine. It must leave git's ownership check (CVE-2022-24765) as it was

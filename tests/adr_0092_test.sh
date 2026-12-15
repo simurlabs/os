@@ -59,7 +59,7 @@ if [[ -n $A ]]; then
     ok "and the third-party distro's ISO" grep -qi "the third-party distro's ISO" "$A"
     ok "it says what was not measured on hardware" grep -qi 'not on real hardware\|no real hardware' "$A"
     ok "the index lists it" grep -q "$(basename "$A")" "$ROOT/docs/adr/README.md"
-    ok "the changelog has it under Unreleased" bash -c "sed -n '/^## \[Unreleased\]/,/^## \[/p' '$ROOT/CHANGELOG.md' | grep -q 'ADR 0092'"
+    ok "the changelog has it after 0.0.1" bash -c "sed -n '/^## \[Unreleased\]/,/^## \[0\.0\.1\]/p' '$ROOT/CHANGELOG.md' | grep -q 'ADR 0092'"
 fi
 
 # 2. The search, against stand-ins. Each device is a node under $D (made

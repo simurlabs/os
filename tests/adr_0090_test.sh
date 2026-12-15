@@ -77,7 +77,7 @@ ok "it says neither ISO carries the image yet" grep -q 'still neither ISO carrie
 ok "it reports with and without root.tar.zst" grep -q 'without `root.tar.zst`' "$A"
 no "it claims no measured install time of its own" grep -qE 'installs? in [0-9.]+ ?s\b' "$A"
 ok "the index lists it" grep -q "$(basename "$A")" "$ROOT/docs/adr/README.md"
-ok "the changelog has it under Unreleased" bash -c "sed -n '/^## \[Unreleased\]/,/^## \[/p' '$ROOT/CHANGELOG.md' | grep -q 'ADR 0090'"
+ok "the changelog has it after 0.0.1" bash -c "sed -n '/^## \[Unreleased\]/,/^## \[0\.0\.1\]/p' '$ROOT/CHANGELOG.md' | grep -q 'ADR 0090'"
 ok "docs/ISO.md says how the image is written" grep -q 'ADR 0090' "$ROOT/docs/ISO.md"
 ok "ADR 0087 is not edited in place" bash -c "grep -q 'the same twice; not on the medium' '$ROOT/docs/adr/0087-the-new-system-is-one-block-image.md' && ! grep -q 'ADR 0090\|0090' '$ROOT/docs/adr/0087-the-new-system-is-one-block-image.md'"
 ok "ADR 0088 is not edited in place" bash -c "grep -q 'A release ISO does not carry it' '$ROOT/docs/adr/0088-step-7-writes-the-block-image.md' && ! grep -q '0090' '$ROOT/docs/adr/0088-step-7-writes-the-block-image.md'"
