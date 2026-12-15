@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+## [0.1.0-alpha.1] - 2026-12-15
+
+### Changed (release: a pre-release's package version)
+- The simurvan package took its version from the root `Cargo.toml` as it is, and makepkg refuses a `-` in a version, so `0.1.0-alpha.1` could not be packaged. `packaging/simurvan/PKGBUILD` now writes a pre-release `X.Y.Z-<word>.<n>` as `X.Y.Z<word><n>` (`0.1.0alpha1`), keeps `X.Y.Z` as it is, and fails the build on any other shape (`0.1.0-alpha` too). pacman sorts `0.0.1.r79.g89650ddc` < `0.1.0alpha1` < `0.1.0alpha2` < `0.1.0`, so published builds upgrade. Tests: `tests/package_test.sh`, "a pre-release's pkgver has no '-'", "a pre-release with no number (0.1.0-alpha) is refused", "the static pkgver is the Cargo version's" and the `vercmp` order.
+
 ### Fixed (review: the frame-time and boot-frame gates miss nothing they see)
 - The boot-frame check of ISO E2E (ADR 0070, 0151) called a watch "not watched closely enough to tell" (exit 3, so the size was booted and watched again) when it had a gap wider than 0.75 s, even when the same watch had seen the Simurgh leave the screen too early: one screendump stall hid an early handover, and an early handover that comes and goes could pass on a later watch. `judge_boot` now fails an early handover before it looks at the gaps; only a watch with nothing seen wrong is "cannot tell". The gap allowed (0.75 s), the handover limit and the three watches are unchanged. Test: `tests/qmp_shots_test.sh`, "an early handover in a sparse watch still fails (1, not 3)" (audit RV-UI-2).
 - The installer's flap frame-time test (ADR 0084 decision 7: every frame under 60 ms in a test build) kept the fastest of up to five runs of a frame, but every run after the first found the frame's tail already stood up (`stood_spines` keeps the last one on its thread), so the time the tail takes to stand up (`Stood::new`) was left out: a 70 ms sleep put in it passed. In the installer each new flap frame stands its tail up itself. Each timed run now starts with nothing stood up, so it does the frame's whole work, and that sleep fails the test. The 60 ms budget, the limit of five runs and the subtraction of the time waited for a CPU are unchanged. Test: `every_timed_run_of_a_flap_frame_stands_its_tail_up_itself` (audit RV-INST-1).

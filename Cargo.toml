@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/simurvan-config", "crates/simurvan-doctor", "crates/simurvan-theme", "crates/simurvan-status", "crates/simurvan-system", "crates/simurvan-cli", "crates/simurvan-install-core", "crates/simurvan-installer"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 edition = "2024"
 rust-version = "1.89"
 license = "GPL-3.0-only"

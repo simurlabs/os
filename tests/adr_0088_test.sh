@@ -49,7 +49,7 @@ ok "it names the fallback" grep -qi 'fallback' "$A"
 ok "it names the fast ISO's 2900 MiB" grep -q '2900 MiB' "$A"
 no "it claims no measured install time of its own" grep -qE 'installs? in [0-9.]+ ?s\b' "$A"
 ok "the index lists it" grep -q "$(basename "$A")" "$ROOT/docs/adr/README.md"
-ok "the changelog has it under Unreleased" bash -c "sed -n '/^## \[Unreleased\]/,/^## \[/p' '$ROOT/CHANGELOG.md' | grep -q 'ADR 0088'"
+ok "the changelog has it after 0.0.1" bash -c "sed -n '/^## \[Unreleased\]/,/^## \[0\.0\.1\]/p' '$ROOT/CHANGELOG.md' | grep -q 'ADR 0088'"
 ok "ADR 0087 is not edited in place: still proposed, S1a still 'not on the medium'" \
     bash -c "grep -q '^- Status: proposed (2026-12-11)' '$ROOT/docs/adr/0087-the-new-system-is-one-block-image.md' && grep -q 'the same twice; not on the medium' '$ROOT/docs/adr/0087-the-new-system-is-one-block-image.md'"
 

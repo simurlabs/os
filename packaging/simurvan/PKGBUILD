@@ -7,7 +7,7 @@
 # tested already); it must be built from this same checkout.
 
 pkgname=simurvan
-pkgver=0.0.1
+pkgver=0.1.0alpha1
 pkgrel=1
 pkgdesc="Simurvan: system tool (update with undo, rollback, doctor, themes) and desktop files"
 arch=(x86_64 aarch64)
@@ -39,12 +39,26 @@ _revision() { # _revision DIR
     printf 'r%s.g%s' "$n" "$h"
 }
 
+# The package version of a Cargo version: X.Y.Z as it is, and a
+# pre-release X.Y.Z-<word>.<n> as X.Y.Z<word><n> (0.1.0-alpha.1 is
+# 0.1.0alpha1). makepkg refuses a '-' in pkgver, and pacman sorts
+# 0.1.0alpha1 < 0.1.0alpha2 < 0.1.0. Anything else fails the build.
+_pkgver_of() { # _pkgver_of CARGO_VERSION
+    if [[ $1 =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-([a-z]+)\.(0|[1-9][0-9]*))?$ ]]; then
+        printf '%s%s%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
+    else
+        echo "pkgver: not a version this package maps: '$1' (X.Y.Z or X.Y.Z-<word>.<n>)" >&2
+        return 1
+    fi
+}
+
 # SIMURVAN_REVISION: the revision read already (build-packages.sh, whose
 # copy of the checkout has no .git).
 pkgver() {
     local src v rev=${SIMURVAN_REVISION:-}
     src=$(_src)
     v=$(sed -nE 's/^version = "([^"]+)"/\1/p' "$src/Cargo.toml" | head -n1)
+    v=$(_pkgver_of "$v") || return 1
     if [[ -z $rev ]]; then
         rev=$(_revision "$src") || return 1
     fi

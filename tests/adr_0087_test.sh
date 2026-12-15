@@ -16,6 +16,6 @@ ok "it calls the saving an estimate" grep -q "is an estimate until" "$A"
 ok "it calls the size an estimate" grep -q "Estimated, not" "$A"
 ok "it does not claim two independent builds match" grep -q "Not yet claimed: two independent builds" "$A"
 ok "the index lists it" grep -q "$(basename "$A")" "$ROOT/docs/adr/README.md"
-ok "the changelog has it under Unreleased" bash -c "sed -n '/^## \[Unreleased\]/,/^## \[/p' '$ROOT/CHANGELOG.md' | grep -q 'ADR 0087'"
+ok "the changelog has it after 0.0.1" bash -c "sed -n '/^## \[Unreleased\]/,/^## \[0\.0\.1\]/p' '$ROOT/CHANGELOG.md' | grep -q 'ADR 0087'"
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

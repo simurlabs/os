@@ -16,7 +16,7 @@ shopt -s inherit_errexit
 
 INSTALLER_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 readonly INSTALLER_DIR
-VERSION="0.0.1-alpha"
+VERSION="0.1.0-alpha.1"
 
 # shellcheck source=lib/log.sh
 source "$INSTALLER_DIR/lib/log.sh"
