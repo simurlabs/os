@@ -189,6 +189,22 @@ stage1() {
     else
         fail "keyboard modules in the initramfs" "$(cat /etc/mkinitcpio.conf.d/simurvan-input.conf 2>&1) | $kbd | $(lsinitcpio -l /boot/initramfs-linux.img 2>&1 | grep -c virtio) | modules-load: $modload"
     fi
+    # ADR 0180, 0049: an encrypted root keeps the boot screen for its
+    # passphrase: Plymouth, Simurvan's theme and its renderer (CLOSEFB on
+    # quit --retain-splash) are in the initramfs, splash is on the command
+    # line and never plymouth.enable=0, and plymouthd shows only at the ask.
+    local initrd
+    initrd=$(mktemp -d)
+    if (cd "$initrd" && lsinitcpio -x /boot/initramfs-linux.img >/dev/null 2>&1) &&
+        [[ -f $initrd/usr/share/plymouth/themes/simurvan/simurvan.script ]] &&
+        grep -aq '\[simurvan\] CLOSEFB' "$initrd/usr/lib/plymouth/renderers/drm.so" &&
+        grep -qw splash /proc/cmdline && ! grep -qw 'plymouth.enable=0' /proc/cmdline &&
+        grep -qx 'ShowDelay=30' /etc/plymouth/plymouthd.conf; then
+        pass "an encrypted root keeps the boot screen for its passphrase: Simurvan's Plymouth (CLOSEFB) in the initramfs, splash (ADR 0180)"
+    else
+        fail "boot screen for the passphrase" "$(cat /proc/cmdline); $(cat /etc/plymouth/plymouthd.conf 2>&1); initramfs renderers: $(find "$initrd/usr/lib/plymouth/renderers/" -maxdepth 1 -type f -printf '%f %s B; ' 2>&1)"
+    fi
+    rm -rf -- "$initrd"
     # ADR 0034: the boot screen held the passphrase prompt. Plymouth's
     # agent forwards a password request only while plymouthd runs
     # (/run/plymouth/pid), and the console agent starts only when it does

@@ -105,6 +105,8 @@ running, the quit units skipped; `journal-lib.sh`'s
 firmware's screens only the night or black until the login screen rises,
 never the boot screen or a console with text) and its password-to-desktop
 span with `--held-from-login`. The dual-boot run (encrypted) keeps ADR
-0040's and 0041's judges of the passphrase's boot screen. Unit tests in
+0040's and 0041's judges of the passphrase's boot screen, and `dual-guest.sh`
+requires Simurvan's Plymouth, theme and renderer (CLOSEFB) in its
+initramfs, `splash` and never `plymouth.enable=0`. Unit tests in
 `tests/qmp_shots_test.sh`, `tests/handoff_test.sh`,
 `tests/e2e_journal_test.sh`; main's own boot 1 watch fails `--nosplash`.
