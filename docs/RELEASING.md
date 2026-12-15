@@ -13,11 +13,17 @@
 
 ## The release ISO (ADR 0025, 0037)
 
-Pushing the tag builds, signs and attaches the ISO (Actions → ISO); the
-release build and the signing job each wait for the `release`
-environment's reviewer (ADR 0144). It is
+Pushing the tag builds and signs the ISO, puts it on archive.org and
+attaches its `.sha256`, `.sig` and `.download.md` to the release (Actions →
+ISO, ADR 0174); the release build, the signing job and the archive job
+each wait for the `release` environment's reviewer (ADR 0144). The archive
+job's item is `simurvan-X.Y.Z` (tag `vX.Y.Z`); it needs `IA_ACCESS_KEY` and
+`IA_SECRET_KEY` in `release`, and the release is not published unless the
+ISO is on archive.org with its bytes. A failed run is run again: what is
+already there with the same bytes is kept. It is
 always built with the release compression: the live root in xz, the system
-image in `zstd -19`, under GitHub's 2 GiB limit for a release file.
+image in `zstd -19`, under the 2 GiB size guard `iso/build.sh` keeps (ADR
+0045; GitHub's limit for a release file no longer applies to the ISO).
 
 - Pull request checks build a *fast* ISO (zstd throughout): larger, built
   in seconds, never released. `iso/build.sh` refuses fast with a signing

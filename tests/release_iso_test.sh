@@ -6,9 +6,14 @@
 # signature, a medium manifest signed by a throwaway key, an ISO signed by
 # a key that has since expired or been revoked, and a .sig with two
 # signatures are refused.
-# Publishing attaches the ISO, then .sha256, then .sig; a second run changes
-# nothing; a release that already holds other bytes under a name is never
-# replaced; a failed or changed upload is caught. Needs xorriso, bsdtar,
+# Archiving (ADR 0174) puts the ISO on archive.org (a local stand-in,
+# tests/fixtures/archive_org_mock.py): its keys are required and never
+# printed, a failed try is tried again, the copy is checked against
+# archive.org's listing and download, and a second run changes nothing.
+# Publishing needs the ISO on archive.org, then attaches its .download.md,
+# .sha256 and .sig (never the ISO); a second run changes nothing; a release
+# that already holds other bytes under a name is never replaced; a failed
+# or changed upload is caught. Needs xorriso, bsdtar,
 # gpg, gpgv, python3, curl, jq; writes only to a temporary directory.
 set -uo pipefail
 
@@ -180,6 +185,81 @@ refuse "a file not named as iso/build.sh names ISOs" 'not an ISO name' sign rele
 refuse "signing without the release key's secret half" 'secret half' sign other "$ISO"
 check "the refused signing left the good files alone" bash "$REL" verify "$ISO"
 
+# --- archive.org (ADR 0174) -----------------------------------------------
+# The ISO goes to archive.org (a local stand-in, tests/fixtures/
+# archive_org_mock.py), not GitHub: GitHub refuses a release file of 2 GiB
+# or more. Missing keys stop it before anything is sent; the upload is
+# tried again after a 5xx, checked against archive.org's listing and its
+# download, never replaces other bytes, and a run again changes nothing.
+B=$(basename "$ISO")
+iaport=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+mkdir -p "$work/ia"
+python3 "$ROOT/tests/fixtures/archive_org_mock.py" "$iaport" "$work/ia" &
+iasrv=$!
+trap '[[ -n $srv ]] && kill "$srv" 2>/dev/null; kill "$iasrv" 2>/dev/null; for k in release other expired revoked; do gpgconf --homedir "$work/$k-gnupg" --kill all 2>/dev/null; done; rm -rf -- "$work"' EXIT
+for _ in $(seq 50); do curl -fs -o /dev/null "http://127.0.0.1:$iaport/metadata/x" && break; sleep 0.1; done
+export IA_S3=http://127.0.0.1:$iaport IA_WEB=http://127.0.0.1:$iaport IA_TRIES=3 IA_BACKOFF=0 IA_POLL=0 IA_WAIT=10
+archive() { IA_ACCESS_KEY=testaccess IA_SECRET_KEY=testsecret bash "$REL" archive "$@"; }
+ia() { jq -r "$1" "$work/ia/state.json"; }
+puts() { if [[ -e $work/ia/state.json ]]; then ia '.puts | length'; else echo 0; fi; }
+iafile() { ia ".items[\"$1\"].files[\"$B\"].md5 // \"none\""; }
+md5=$(md5sum "$ISO" | cut -d' ' -f1)
+
+refuse "archiving without IA_ACCESS_KEY" 'the IA_ACCESS_KEY secret is missing' env IA_SECRET_KEY=testsecret bash "$REL" archive v0.1.0 "$ISO"
+refuse "archiving without IA_SECRET_KEY" 'the IA_SECRET_KEY secret is missing' env IA_ACCESS_KEY=testaccess IA_SECRET_KEY= bash "$REL" archive v0.1.0 "$ISO"
+refuse "a key that would add a header" 'IA_SECRET_KEY is not an archive.org key' env IA_ACCESS_KEY=testaccess IA_SECRET_KEY=$'a\nx-archive-meta-title: x' bash "$REL" archive v0.1.0 "$ISO"
+refuse "archiving a tag that is not vX.Y.Z" 'not a release tag' archive latest "$ISO"
+u=$(copy)
+rm "$u.sig"
+refuse "an unsigned ISO is never archived" 'signature is missing' archive v0.1.0 "$u"
+check "nothing reached archive.org for a refused archive" test "$(puts)" = 0
+refuse "wrong keys stop at once" 'refused the upload to simurvan-0\.1\.0 \(HTTP 403\)' env IA_ACCESS_KEY=testaccess IA_SECRET_KEY=wrong bash "$REL" archive v0.1.0 "$ISO"
+check "... after one try" test "$(puts)" = 1
+
+out=$(archive v0.1.0 "$ISO" 2>&1)
+check "archive v0.1.0" grep -q "archived: http://127.0.0.1:$iaport/download/simurvan-0.1.0/$B" <<<"$out"
+check "the item is simurvan-0.1.0, holding the ISO under its name" test "$(iafile simurvan-0.1.0)" = "$md5"
+# shellcheck disable=SC2016 # expanded by the inner bash
+check "the keys are never printed" bash -c '! grep -q testsecret <<<"$1"' _ "$out"
+check "the upload names the item: software, GPL-3.0, a title, a collection, a new item, no derive" bash -c "jq -e '.puts[-1] | .\"x-archive-meta-mediatype\" == \"software\" and .\"x-archive-meta-licenseurl\" == \"https://www.gnu.org/licenses/gpl-3.0.html\" and (.\"x-archive-meta-title\" | test(\"Simurvan v0.1.0\")) and .\"x-archive-meta-collection\" == \"open_source_software\" and .\"x-archive-auto-make-bucket\" == \"1\" and .\"x-archive-queue-derive\" == \"0\" and .\"content-md5\" == \"$md5\"' '$work/ia/state.json'"
+n=$(puts)
+check "a second run" archive v0.1.0 "$ISO"
+check "a second run uploads nothing" test "$(puts)" = "$n"
+check "... and says why" bash -c "IA_ACCESS_KEY=testaccess IA_SECRET_KEY=testsecret bash '$REL' archive v0.1.0 '$ISO' | grep -q 'already on archive.org, the same bytes'"
+
+# Each failure path: a passing 5xx, a try that landed though its answer
+# failed, a listing that lags, a stored or served copy with other bytes.
+printf 'put 503\nput 500\n' >"$work/ia/faults"
+n=$(puts)
+check "two failed tries, then the upload" archive v0.2.0 "$ISO"
+check "... in three tries" test "$(puts)" = $((n + 3))
+printf 'put 503\nput 503\nput 503\n' >"$work/ia/faults"
+refuse "an upload that fails every try stops" 'failed 3 times; nothing is published' archive v0.7.0 "$ISO"
+check "... leaving nothing on archive.org" test "$(iafile simurvan-0.7.0)" = none
+check "the next run finishes it" archive v0.7.0 "$ISO"
+printf 'put-lands 500\n' >"$work/ia/faults"
+n=$(puts)
+check "a try that landed though its answer failed" archive v0.3.0 "$ISO"
+check "... is not uploaded again" test "$(puts)" = $((n + 1))
+printf 'lag 4\nmetadata 500\n' >"$work/ia/faults"
+check "a listing that lags, and a metadata read that fails" archive v0.4.0 "$ISO"
+printf 'lag 30\n' >"$work/ia/faults"
+refuse "a listing that never comes stops within IA_WAIT" 'has not listed .* after 0 s' env IA_WAIT=0 bash -c "IA_ACCESS_KEY=testaccess IA_SECRET_KEY=testsecret bash '$REL' archive v1.0.0 '$ISO'"
+: >"$work/ia/faults"
+n=$(puts)
+# A file archive.org has not listed yet looks absent to the next run, which
+# sends the same bytes again (archive.org takes them in place).
+check "the next run finishes it" archive v1.0.0 "$ISO"
+check "... with one more upload of the same bytes" test "$(puts)" = $((n + 1))
+printf 'corrupt\n' >"$work/ia/faults"
+refuse "archive.org storing other bytes" 'lists .* with other bytes than the ISO' archive v0.8.0 "$ISO"
+refuse "... is never replaced by a run again" 'already has a different .*never replaced' archive v0.8.0 "$ISO"
+printf 'download-corrupt\ndownload-corrupt\ndownload-corrupt\n' >"$work/ia/faults"
+refuse "a download with other bytes" 'does not serve the ISO \(size and SHA-256\)' archive v0.6.0 "$ISO"
+: >"$work/ia/faults"
+check "the next run checks the download again and finishes" archive v0.6.0 "$ISO"
+refuse "another ISO under an archived name" 'already has a different .*never replaced' archive v0.1.0 "$(O=$work/other-ia; mkdir -p "$O"; mkiso "$O/$B" release; sign release "$O/$B" >/dev/null 2>&1; echo "$O/$B")"
+
 # --- publishing ------------------------------------------------------------
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 mkdir -p "$work/gh"
@@ -189,18 +269,23 @@ for _ in $(seq 50); do curl -fs -o /dev/null -H 'Authorization: Bearer test-toke
 export GH_TOKEN=test-token PUBLISH_API=http://127.0.0.1:$port PUBLISH_UPLOADS=http://127.0.0.1:$port
 publish() { bash "$REL" publish simurlabs/os "$@"; }
 state() { jq -r "$1" "$work/gh/state.json"; }
-B=$(basename "$ISO")
+names() { state "[.releases[] | select(.tag_name == \"$1\") | .assets[].name] | join(\" \")"; }
+URL=http://127.0.0.1:$iaport/download/simurvan-0.1.0/$B
 
 refuse "a tag that is not vX.Y.Z" 'not a release tag' publish latest "$ISO"
 u=$(copy)
 rm "$u.sig"
 refuse "an unsigned ISO is never published" 'signature is missing' publish v0.1.0 "$u"
+refuse "no release for an ISO archive.org does not hold" 'not on archive.org as simurvan-0\.9\.0 .*nothing is published' publish v0.9.0 "$ISO"
+refuse "... nor for one it holds other bytes of" 'not on archive.org as simurvan-0\.8\.0 with the ISO.s bytes \(other\)' publish v0.8.0 "$ISO"
 check "nothing reached GitHub for a refused ISO" test ! -e "$work/gh/state.json"
 
 check "publish v0.1.0" publish v0.1.0 "$ISO"
-check "the ISO first, the signature last" test "$(state '[.releases[0].assets[].name] | join(" ")')" = "$B $B.sha256 $B.sig"
+check "where the ISO is, then its SHA-256, its signature last; the ISO itself not on GitHub" test "$(names v0.1.0)" = "$B.download.md $B.sha256 $B.sig"
 check "a 0.x release is a pre-release" test "$(state '.releases[0].prerelease')" = true
-check "GitHub holds the ISO's bytes" test "$(state '.releases[0].assets[0].digest')" = "sha256:$(sha256sum "$ISO" | cut -d' ' -f1)"
+check "the release notes link the archive.org ISO and say to check it with .sha256 and .sig" bash -c "jq -r '.releases[0].body' '$work/gh/state.json' | grep -qF '$URL' && jq -r '.releases[0].body' '$work/gh/state.json' | grep -q 'check it with $B.sha256 and $B.sig'"
+check "GitHub holds the .sig's bytes" test "$(state '.releases[0].assets[2].digest')" = "sha256:$(sha256sum "$ISO.sig" | cut -d' ' -f1)"
+check "the .download.md names the archive.org ISO and its SHA-256" bash -c "curl -fsS http://127.0.0.1:$port/download/v0.1.0/$B.download.md | grep -qF '$URL' && curl -fsS http://127.0.0.1:$port/download/v0.1.0/$B.download.md | grep -q '$(sha256sum "$ISO" | cut -d' ' -f1)'"
 before=$(cat "$work/gh/state.json")
 check "a second run" publish v0.1.0 "$ISO"
 check "a second run changes nothing" test "$(cat "$work/gh/state.json")" = "$before"
@@ -210,15 +295,15 @@ O=$work/other-iso
 mkdir -p "$O"
 mkiso "$O/$B" release
 sign release "$O/$B" >/dev/null 2>&1
-refuse "another ISO under a published name" 'never replaced' publish v0.1.0 "$O/$B"
+refuse "another ISO under a published name" 'not on archive.org as simurvan-0\.1\.0 with the ISO.s bytes' publish v0.1.0 "$O/$B"
 check "the published release is unchanged" test "$(cat "$work/gh/state.json")" = "$before"
 
 # A failed upload: nothing broken stays, and the next run finishes.
 printf 'fail-upload %s.sha256\n' "$B" >"$work/gh/faults"
 refuse "a failed upload stops publishing" 'uploading .*\.sha256 failed' publish v0.2.0 "$ISO"
-check "only the ISO is on v0.2.0 after the failure" test "$(state '[.releases[] | select(.tag_name == "v0.2.0") | .assets[].name] | join(" ")')" = "$B"
+check "only the .download.md is on v0.2.0 after the failure" test "$(names v0.2.0)" = "$B.download.md"
 check "the next run finishes v0.2.0" publish v0.2.0 "$ISO"
-check "v0.2.0 is complete" test "$(state '[.releases[] | select(.tag_name == "v0.2.0") | .assets[].name] | join(" ")')" = "$B $B.sha256 $B.sig"
+check "v0.2.0 is complete" test "$(names v0.2.0)" = "$B.download.md $B.sha256 $B.sig"
 # A signature that fails to upload leaves a draft, never a public release
 # offering an ISO without its signature; the next run finishes the draft
 # and only then makes it public (audit RX-CI-10).
@@ -226,15 +311,15 @@ for _ in 1 2 3 4; do printf 'fail-upload %s.sig\n' "$B"; done >"$work/gh/faults"
 refuse "a failed signature upload stops publishing" 'uploading .*\.sig failed' publish v0.6.0 "$ISO"
 : >"$work/gh/faults"
 check "the half-published v0.6.0 is a draft" test "$(state '[.releases[] | select(.tag_name == "v0.6.0") | .draft] | join(" ")')" = true
-check "a client cannot download its ISO" bash -c "! curl -fsS -o /dev/null http://127.0.0.1:$port/download/v0.6.0/$B"
+check "a client cannot download its .sha256" bash -c "! curl -fsS -o /dev/null http://127.0.0.1:$port/download/v0.6.0/$B.sha256"
 check "the next run finishes v0.6.0" publish v0.6.0 "$ISO"
-check "v0.6.0 is one public release with all three files" test "$(state '[.releases[] | select(.tag_name == "v0.6.0") | "\(.draft) \([.assets[].name] | join(" "))"] | join(";")')" = "false $B $B.sha256 $B.sig"
+check "v0.6.0 is one public release with all three files" test "$(state '[.releases[] | select(.tag_name == "v0.6.0") | "\(.draft) \([.assets[].name] | join(" "))"] | join(";")')" = "false $B.download.md $B.sha256 $B.sig"
 check "a 1.x release is not a pre-release" publish v1.0.0 "$ISO"
 check "v1.0.0 is not a pre-release" test "$(state '.releases[] | select(.tag_name == "v1.0.0") | .prerelease')" = false
 
 printf 'corrupt-upload %s.sig\n' "$B" >"$work/gh/faults"
 refuse "an upload GitHub changed" 'GitHub holds other bytes' publish v0.3.0 "$ISO"
-printf 'rename-upload %s\n' "$B" >"$work/gh/faults"
+printf 'rename-upload %s.sha256\n' "$B" >"$work/gh/faults"
 refuse "an upload GitHub renamed" 'GitHub holds other bytes, or another name' publish v0.4.0 "$ISO"
 refuse "no token" 'GH_TOKEN is not set' env -u GH_TOKEN bash "$REL" publish simurlabs/os v0.5.0 "$ISO"
 

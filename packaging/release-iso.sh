@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Signed ISO releases (ADR 0025, decision 2).
+# Signed ISO releases (ADR 0025, decision 2; ADR 0174).
 #
 #   release-iso.sh sign ISO              write ISO.sha256 and ISO.sig (the
 #                                        release key, RELEASE_PRIMARY_FPR,
@@ -7,9 +7,16 @@
 #   release-iso.sh verify ISO            check ISO.sha256, ISO.sig and the
 #                                        medium manifest inside the ISO
 #                                        against the release key
+#   IA_ACCESS_KEY=... IA_SECRET_KEY=... release-iso.sh archive TAG ISO
+#                                        verify, then put the ISO on
+#                                        archive.org as the item
+#                                        simurvan-<TAG without v> and check
+#                                        what archive.org then serves
 #   GH_TOKEN=... release-iso.sh publish OWNER/REPO TAG ISO
-#                                        verify, then attach the three files
-#                                        to the release TAG of OWNER/REPO
+#                                        verify, check archive.org holds
+#                                        the ISO, then attach ISO.sha256,
+#                                        ISO.sig and ISO.download.md (where
+#                                        the ISO is) to the release TAG
 #
 # Only a release build is signed or published (ADR 0037): the ISO's
 # simurvan/build-profile must say compression=release, and the signed
@@ -22,14 +29,27 @@
 # ISO, simurvan/medium.sha256 (ADR 0025, decision 1) must be signed by the
 # same key, so a released ISO never trusts a throwaway key.
 #
+# The ISO itself is on archive.org, not GitHub (ADR 0174): GitHub refuses
+# a release file of 2 GiB or more. Its item is simurvan-<version> (tag
+# v0.1.0-alpha.1: simurvan-0.1.0-alpha.1), its file the ISO's own name, so
+# the download is https://archive.org/download/<item>/<ISO name>. The
+# upload is tried IA_TRIES times, waiting longer each time; archive.org
+# must then list the file with the ISO's size, MD5 and SHA-1, and its
+# download must be the ISO's size and SHA-256, or the job fails and the
+# GitHub release is not made. A file already there with the same bytes is
+# left as it is (a run again); with other bytes, it stops (never replaced).
+# The keys go to curl in a header file only this run can read and are
+# never printed. Integrity comes from the .sig on GitHub, not from the host.
+#
 # Release files are never replaced: an asset of the same name that is
 # already there must be byte for byte the same (its size and GitHub's
-# SHA-256 digest), else publishing stops. The ISO goes up first and its
-# signature last, so a signature is never published without what it signs;
-# every upload is checked against the local file afterwards.
-# PUBLISH_API and PUBLISH_UPLOADS point it at a stand-in for GitHub, and
-# RELEASE_KEYFILE with RELEASE_KEY_FPR at a test key
-# (tests/release_iso_test.sh); workflows set none of them.
+# SHA-256 digest), else publishing stops. The release is a draft until
+# every file is there, the signature uploaded last; every upload is checked
+# against the local file afterwards.
+# PUBLISH_API and PUBLISH_UPLOADS point it at a stand-in for GitHub, IA_S3
+# and IA_WEB at one for archive.org, and RELEASE_KEYFILE with
+# RELEASE_KEY_FPR at a test key (tests/release_iso_test.sh); workflows set
+# none of them.
 
 set -Eeuo pipefail
 shopt -s inherit_errexit
@@ -51,8 +71,11 @@ fi
 MANIFEST=simurvan/medium.sha256
 # How the ISO was built (iso/build.sh, ADR 0037): only release is signed.
 PROFILE=simurvan/build-profile
-# GitHub refuses release assets of 2 GiB and more.
-ASSET_MAX=$(( (2 << 30) - 1 ))
+# archive.org (ADR 0174): its S3-like upload endpoint, and the site that
+# serves an item's metadata and downloads.
+IA_S3=${IA_S3:-https://s3.us.archive.org}
+IA_WEB=${IA_WEB:-https://archive.org}
+IA_COLLECTION=${IA_COLLECTION:-open_source_software}
 
 die() { printf 'release-iso: %s\n' "$*" >&2; exit 1; }
 say() { printf '==> %s\n' "$*"; }
@@ -101,7 +124,6 @@ verify() {
     local iso=$1 dir name want got line
     iso_ok "$iso"
     dir=$(dirname -- "$iso") name=$(basename -- "$iso")
-    [[ $(stat -c %s -- "$iso") -le $ASSET_MAX ]] || die "$name: 2 GiB or more, GitHub refuses it as a release file"
 
     # ISO.sha256: one line, sha256sum's format, naming the ISO by its name.
     [[ -s $iso.sha256 ]] || die "$name.sha256: missing"
@@ -160,6 +182,210 @@ sign() {
     verify "$iso"
 }
 
+# --- archive.org (ADR 0174) ---------------------------------------------
+
+# n_of NAME DEFAULT MIN MAX: the whole number the variable NAME holds, or
+# DEFAULT when it is unset; anything else stops.
+n_of() {
+    local v=${!1:-$2}
+    if ! [[ $v =~ ^[0-9]{1,6}$ ]] || ((10#$v < $3 || 10#$v > $4)); then
+        die "$1 must be a whole number from $3 to $4"
+    fi
+    printf '%s\n' "$((10#$v))"
+}
+
+ia_settings() {
+    IA_TRIES=$(n_of IA_TRIES 5 1 10)      # tries of each request
+    IA_BACKOFF=$(n_of IA_BACKOFF 30 0 600) # s before try 2; doubles each try, at most 600 s
+    IA_WAIT=$(n_of IA_WAIT 3600 0 21600)  # s archive.org may take to list an upload
+    IA_POLL=$(n_of IA_POLL 30 0 600)      # s between two looks at it
+}
+
+# nap TRY: the wait after try TRY failed.
+nap() {
+    local s=$((IA_BACKOFF << ($1 - 1)))
+    ((s > 600)) && s=600
+    say "trying again in $s s" >&2
+    sleep "$s"
+}
+
+# ia_item TAG: the archive.org item of release TAG.
+ia_item() {
+    local id=simurvan-${1#v}
+    [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || die "$id: not an archive.org identifier"
+    printf '%s\n' "$id"
+}
+
+# ia_url TAG ISO: where archive.org serves the ISO of release TAG.
+ia_url() { printf '%s/download/%s/%s\n' "$IA_WEB" "$(ia_item "$1")" "$(basename -- "$2")"; }
+
+# ia_sums ISO: SIZE, MD5, SHA1 and SHA256 of ISO, what archive.org reports
+# of a file (size, md5, sha1) and what its .sha256 says.
+ia_sums() {
+    SIZE=$(stat -c %s -- "$1")
+    MD5=$(md5sum -- "$1" | cut -d' ' -f1)
+    SHA1=$(sha1sum -- "$1" | cut -d' ' -f1)
+    SHA256=$(sha256sum -- "$1" | cut -d' ' -f1)
+}
+
+# ia_state ID NAME: what item ID holds under NAME, against ia_sums: absent
+# (no such item or file), pending (listed, not yet hashed), same, or other.
+# A read that fails is tried IA_TRIES times, then stops.
+ia_state() {
+    local id=$1 name=$2 try code
+    for ((try = 1; ; try++)); do
+        code=$(curl -sS -o "$TMP/meta.json" -w '%{http_code}' --max-time 120 "$IA_WEB/metadata/$id" 2>"$TMP/meta.err") || code=000
+        [[ $code == 200 ]] && jq -e 'type == "object"' "$TMP/meta.json" >/dev/null 2>&1 && break
+        ((try < IA_TRIES)) || die "archive.org: cannot read the metadata of $id (HTTP $code $(head -c 200 "$TMP/meta.err"))"
+        nap "$try"
+    done
+    jq -r --arg n "$name" --arg s "$SIZE" --arg m "$MD5" --arg h "$SHA1" '
+        [(.files // [])[] | select(.name == $n)] | first as $f
+        | if $f == null then "absent"
+          elif ($f.size // "" | tostring) != $s then "other"
+          elif ($f.md5 // "") == "" then "pending"
+          elif $f.md5 == $m and (($f.sha1 // $h) == $h) then "same"
+          else "other" end' "$TMP/meta.json"
+}
+
+# ia_served URL: archive.org's download of URL is SIZE bytes (HEAD) and,
+# with "all", SHA256 (the whole download). Tried IA_TRIES times.
+ia_served() {
+    local url=$1 all=${2:-} try len got
+    for ((try = 1; ; try++)); do
+        len=$(curl -fsSIL --max-time 120 "$url" 2>/dev/null | tr -d '\r' |
+            awk 'tolower($1) == "content-length:" { v = $2 } END { print v }') || len=
+        if [[ $len == "$SIZE" ]]; then
+            [[ -z $all ]] && return 0
+            if got=$(curl -fsSL --speed-limit 102400 --speed-time 120 "$url" | sha256sum | cut -d' ' -f1) &&
+                [[ $got == "$SHA256" ]]; then
+                return 0
+            fi
+            say "the download of $url has SHA-256 ${got:-none}, not $SHA256"
+        else
+            say "$url: ${len:-no} Content-Length, not the $SIZE bytes of the ISO"
+        fi
+        ((try < IA_TRIES)) || return 1
+        nap "$try"
+    done
+}
+
+archive() {
+    local tag=$1 iso=$2 id name url try code st deadline
+    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "$tag: not a release tag (vX.Y.Z)"
+    # Explicit before anything else: the keys are the release environment's
+    # secrets (ADR 0174), never printed, only checked for their shape.
+    [[ -n ${IA_ACCESS_KEY:-} ]] || die "the IA_ACCESS_KEY secret is missing (an archive.org S3 key, in the release environment)"
+    [[ -n ${IA_SECRET_KEY:-} ]] || die "the IA_SECRET_KEY secret is missing (an archive.org S3 key, in the release environment)"
+    [[ $IA_ACCESS_KEY =~ ^[A-Za-z0-9]+$ ]] || die "IA_ACCESS_KEY is not an archive.org key (letters and digits)"
+    [[ $IA_SECRET_KEY =~ ^[A-Za-z0-9]+$ ]] || die "IA_SECRET_KEY is not an archive.org key (letters and digits)"
+    ia_settings
+    verify "$iso"
+    id=$(ia_item "$tag") name=$(basename -- "$iso") url=$(ia_url "$tag" "$iso")
+    ia_sums "$iso"
+
+    st=$(ia_state "$id" "$name")
+    case $st in
+        same) say "$id/$name: already on archive.org, the same bytes" ;;
+        other) die "archive.org's $id already has a different $name; it is never replaced" ;;
+        pending) say "$id/$name: on archive.org, still being processed" ;;
+        absent)
+            # One header per line, read by curl from a file only this run
+            # can read: the keys are in no command line and no log.
+            (
+                umask 077
+                printf 'authorization: LOW %s:%s\n' "$IA_ACCESS_KEY" "$IA_SECRET_KEY"
+                printf '%s\n' 'x-archive-auto-make-bucket: 1' 'x-archive-queue-derive: 0' \
+                    "x-archive-size-hint: $SIZE" "Content-MD5: $MD5" \
+                    'x-archive-meta-mediatype: software' "x-archive-meta-collection: $IA_COLLECTION" \
+                    "x-archive-meta-title: Simurvan $tag installer ISO" 'x-archive-meta-creator: Simurlabs' \
+                    'x-archive-meta-licenseurl: https://www.gnu.org/licenses/gpl-3.0.html' \
+                    "x-archive-meta-source: https://github.com/simurlabs/os/releases/tag/$tag" \
+                    "x-archive-meta-description: The installer ISO of Simurvan $tag. Check it with $name.sha256 and $name.sig from https://github.com/simurlabs/os/releases/tag/$tag (docs/INSTALL.md): the signature by Simurvan's release key, not this host, is what makes it Simurvan's."
+            ) >"$TMP/ia-headers"
+            for ((try = 1; ; try++)); do
+                say "uploading $name to archive.org as $id (try $try of $IA_TRIES)"
+                # A 307 to another archive.org S3 host is followed with
+                # the header (https only), as archive.org's docs ask.
+                code=$(curl -sS -o "$TMP/put.out" -w '%{http_code}' -X PUT --upload-file "$iso" \
+                    -H @"$TMP/ia-headers" -L --location-trusted --proto-redir =https,http \
+                    --speed-limit 102400 --speed-time 120 "$IA_S3/$id/$name" 2>"$TMP/put.err") || code=000
+                case $code in
+                    2??) break ;;
+                    401 | 403) die "archive.org refused the upload to $id (HTTP $code): the IA keys are wrong, or the item $id belongs to another account" ;;
+                    000 | 408 | 429 | 5??) say "the upload failed (HTTP $code $(sed -n 's:.*<Code>\(.*\)</Code>.*:\1:p' "$TMP/put.out" | head -n1)$(head -c 200 "$TMP/put.err"))" ;;
+                    *) die "archive.org refused the upload to $id (HTTP $code $(sed -n 's:.*<Message>\(.*\)</Message>.*:\1:p' "$TMP/put.out" | head -n1))" ;;
+                esac
+                ((try < IA_TRIES)) || die "the upload of $name to archive.org failed $IA_TRIES times; nothing is published, run again"
+                nap "$try"
+                # A try that failed may still have landed.
+                st=$(ia_state "$id" "$name")
+                [[ $st == other ]] && die "archive.org's $id now holds a different $name; it is never replaced"
+                [[ $st == same ]] && { say "$id/$name: on archive.org after all"; break; }
+            done
+            rm -f -- "$TMP/ia-headers"
+            ;;
+        *) die "archive.org: cannot tell what $id holds ($st)" ;;
+    esac
+
+    # archive.org lists an upload once its catalog has taken it in.
+    deadline=$((SECONDS + IA_WAIT))
+    while :; do
+        st=$(ia_state "$id" "$name")
+        [[ $st == same ]] && break
+        [[ $st == other ]] && die "archive.org's $id lists $name with other bytes than the ISO (size, MD5 or SHA-1)"
+        ((SECONDS < deadline)) ||
+            die "archive.org has not listed $name in $id with its hashes after $IA_WAIT s ($st); nothing is published, run again to finish (a file already there is kept)"
+        sleep "$IA_POLL"
+    done
+    say "$id/$name: archive.org lists it with the ISO's size, MD5 and SHA-1"
+    ia_served "$url" all || die "$url does not serve the ISO (size and SHA-256); nothing is published"
+    say "archived: $url ($SIZE bytes, SHA-256 $SHA256)"
+}
+
+# ia_public TAG ISO: archive.org holds the ISO of TAG with its bytes, read
+# without a key (the publish job holds none).
+ia_public() {
+    local id name st
+    id=$(ia_item "$1") name=$(basename -- "$2")
+    ia_sums "$2"
+    st=$(ia_state "$id" "$name")
+    [[ $st == same ]] ||
+        die "$name is not on archive.org as $id with the ISO's bytes ($st); the archive job puts it there first, nothing is published"
+    ia_served "$(ia_url "$1" "$2")" || die "$(ia_url "$1" "$2") does not serve the ISO's size; nothing is published"
+}
+
+# download_note TAG ISO OUT: OUT, the release file that says where the ISO
+# is and how to check it.
+download_note() {
+    local tag=$1 name url
+    name=$(basename -- "$2") url=$(ia_url "$tag" "$2")
+    cat >"$3" <<EOF
+# $name
+
+The installer ISO of Simurvan $tag is on archive.org, as GitHub refuses a
+release file of 2 GiB or more (ADR 0174):
+
+$url
+
+- Size: $SIZE bytes
+- SHA-256: $SHA256
+
+Check it with $name.sha256 and $name.sig from this GitHub release before
+you write it to a stick, as docs/INSTALL.md says. The signature by
+Simurvan's release key, not the host, is what makes it Simurvan's.
+EOF
+}
+
+# release_body TAG ISO: the release notes.
+release_body() {
+    local name url
+    name=$(basename -- "$2") url=$(ia_url "$1" "$2")
+    printf '%s\n' "Download the installer ISO from archive.org (GitHub refuses release files of 2 GiB or more, ADR 0174):" "" \
+        "$url" "" \
+        "Then check it with $name.sha256 and $name.sig from this release, as docs/INSTALL.md says: the signature by Simurvan's release key, not the host, is what makes it Simurvan's. $name.download.md holds the same link."
+}
+
 # --- GitHub ---------------------------------------------------------------
 
 gh_api() { # gh_api METHOD URL [curl args...]
@@ -203,18 +429,24 @@ all_releases() { # every release of $API, all pages (a draft is listed only here
 }
 
 publish() {
-    local repo=$1 tag=$2 iso=$3 release f name id
+    local repo=$1 tag=$2 iso=$3 release f name id note body
     [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "$repo: not OWNER/REPO"
     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "$tag: not a release tag (vX.Y.Z)"
     [[ -n ${GH_TOKEN:-} ]] || die "GH_TOKEN is not set"
+    ia_settings
     verify "$iso"
+    # No release without the ISO it points to (ADR 0174).
+    ia_public "$tag" "$iso"
     API=${PUBLISH_API:-https://api.github.com}/repos/$repo
     UPLOADS=${PUBLISH_UPLOADS:-https://uploads.github.com}/repos/$repo
+    note=$TMP/$(basename -- "$iso").download.md
+    download_note "$tag" "$iso" "$note"
+    body=$(release_body "$tag" "$iso")
 
-    # A new release is made as a draft and made public only once the ISO,
-    # its .sha256 and its .sig are all there with the right bytes, so no
-    # one is offered an ISO without its signature (audit RX-CI-10). A draft
-    # an earlier run left is finished, keeping what it already holds.
+    # A new release is made as a draft and made public only once the
+    # ISO's .download.md, .sha256 and .sig are all there with the right
+    # bytes (audit RX-CI-10). A draft an earlier run left is finished,
+    # keeping what it already holds.
     release=$(gh_api GET "$API/releases/tags/$tag" 2>/dev/null || true)
     if [[ -z $release ]]; then
         release=$(all_releases | jq -c --arg t "$tag" '[.[] | select(.draft and .tag_name == $t)] | first // empty')
@@ -222,24 +454,26 @@ publish() {
             say "finishing the $tag draft an earlier run left"
         else
             say "creating the $tag release as a draft"
-            release=$(gh_api POST "$API/releases" -d "$(jq -n --arg t "$tag" \
-                '{tag_name: $t, name: ("Simurvan " + $t), prerelease: ($t | startswith("v0.")), draft: true,
-                  body: "The installer ISO, its SHA-256 and its signature: docs/INSTALL.md says how to check both."}')")
+            release=$(gh_api POST "$API/releases" -d "$(jq -n --arg t "$tag" --arg b "$body" \
+                '{tag_name: $t, name: ("Simurvan " + $t), prerelease: ($t | startswith("v0.")), draft: true, body: $b}')")
         fi
     fi
     rid=$(jq -r .id <<<"$release")
     [[ $rid =~ ^[0-9]+$ ]] || die "no release id for $tag"
     current=$(assets)
 
-    # Nothing is replaced: a name already there must be these very bytes.
-    for f in "$iso" "$iso.sha256" "$iso.sig"; do
+    # The ISO is not a GitHub release file (ADR 0174); the signature goes
+    # up last. Nothing is replaced: a name already there must be these
+    # very bytes.
+    files=("$note" "$iso.sha256" "$iso.sig")
+    for f in "${files[@]}"; do
         name=$(basename -- "$f")
         if jq -e --arg n "$name" 'any(.[]; .name == $n)' <<<"$current" >/dev/null && ! same "$name" "$f"; then
             die "$tag already has a different $name; release files are never replaced"
         fi
     done
 
-    for f in "$iso" "$iso.sha256" "$iso.sig"; do
+    for f in "${files[@]}"; do
         name=$(basename -- "$f")
         if same "$name" "$f"; then
             say "$name: already published, the same bytes"
@@ -258,15 +492,16 @@ publish() {
         same "$name" "$f" || die "$name: GitHub holds other bytes, or another name, than the file uploaded"
     done
     if [[ $(jq -r '.draft // false' <<<"$release") == true ]]; then
-        gh_api PATCH "$API/releases/$rid" -d '{"draft": false}' >/dev/null ||
+        gh_api PATCH "$API/releases/$rid" -d "$(jq -n --arg b "$body" '{draft: false, body: $b}')" >/dev/null ||
             die "$tag holds all three files but could not be made public; run again to finish"
     fi
-    say "published $tag: $(basename -- "$iso"), .sha256, .sig"
+    say "published $tag: $(basename -- "$note"), .sha256, .sig; the ISO is $(ia_url "$tag" "$iso")"
 }
 
 case ${1:-} in
     sign) [[ $# -eq 2 ]] || die "usage: release-iso.sh sign ISO"; sign "$2" ;;
     verify) [[ $# -eq 2 ]] || die "usage: release-iso.sh verify ISO"; verify "$2" ;;
+    archive) [[ $# -eq 3 ]] || die "usage: release-iso.sh archive TAG ISO"; archive "$2" "$3" ;;
     publish) [[ $# -eq 4 ]] || die "usage: release-iso.sh publish OWNER/REPO TAG ISO"; publish "$2" "$3" "$4" ;;
-    *) die "usage: release-iso.sh sign ISO | verify ISO | publish OWNER/REPO TAG ISO" ;;
+    *) die "usage: release-iso.sh sign ISO | verify ISO | archive TAG ISO | publish OWNER/REPO TAG ISO" ;;
 esac

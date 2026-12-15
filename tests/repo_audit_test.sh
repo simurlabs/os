@@ -661,13 +661,14 @@ for b in ("build", "release-build"):
     if any("release-iso.sh publish" in (s.get("run") or "") for s in jobs[b]["steps"]):
         bad.append(f"iso.yml {b}: still publishes")
 # The ISO's signature is made by a job that only reads (ADR 0144).
-if jobs["sign"].get("permissions") != {"actions": "read"}:
-    bad.append(f"iso.yml sign: permissions {jobs['sign'].get('permissions')!r}")
+for j in ("sign", "archive"):  # archive.org's upload too (ADR 0174)
+    if jobs[j].get("permissions") != {"actions": "read"}:
+        bad.append(f"iso.yml {j}: permissions {jobs[j].get('permissions')!r}")
 pub = jobs.get("publish")
 if pub is None:
     bad.append("iso.yml: no publish job")
 else:
-    if pub.get("needs") != "sign" or pub.get("if") != "startsWith(github.ref, 'refs/tags/v')":
+    if pub.get("needs") != "archive" or pub.get("if") != "startsWith(github.ref, 'refs/tags/v')":
         bad.append(f"iso.yml publish: needs {pub.get('needs')!r}, if {pub.get('if')!r}")
     runs = "\n".join(s.get("run") or "" for s in pub["steps"])
     for word in ("build.sh", "pacman", "makepkg", "cargo", "SIGNING", "secrets."):

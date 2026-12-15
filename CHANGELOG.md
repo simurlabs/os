@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (the release ISO is hosted on archive.org; ADR 0174)
+- A release's ISO is no longer a GitHub release file, as GitHub refuses one of 2 GiB or more: ISO's new `archive` job puts it on archive.org as the item `simurvan-<version>` (`https://archive.org/download/simurvan-<version>/<ISO name>`), and `publish` attaches only its `.sha256`, `.sig` and a `.download.md` with the link, the release notes saying to check the archive.org ISO with those two. `packaging/release-iso.sh archive` reads `IA_ACCESS_KEY` and `IA_SECRET_KEY` (the `release` environment's, never printed, required), verifies the ISO against the release key, tries the upload up to 5 times with a growing wait, then requires archive.org's listing to have the ISO's size, MD5 and SHA-1 and its download the ISO's size and SHA-256; `publish` makes no release unless archive.org holds those bytes. A run again keeps a file with the same bytes and stops on other ones. v0.1.0-alpha.1 shipped its ISO on GitHub as before. Tests: `tests/release_iso_test.sh` (against a stand-in for archive.org, `tests/fixtures/archive_org_mock.py`: missing or malformed keys, wrong keys, passing 5xx, a try that landed, a listing that lags or never comes, stored or served bytes that differ, a run again, and publishing refused without the archive.org copy), `tests/signing_isolation_test.sh` (the keys read in the `release` environment, by the `archive` job alone, which builds nothing and holds no signing key) and `tests/repo_audit_test.sh` (`archive` only reads; `publish` needs it). Changed expectations: `release_iso_test.sh`'s published files are `.download.md`, `.sha256`, `.sig` instead of the ISO, `.sha256`, `.sig`, and `github_releases_mock.py` keeps a release's `body`.
+
 ## [0.1.0-alpha.1] - 2026-12-15
 
 ### Changed (release: a pre-release's package version)

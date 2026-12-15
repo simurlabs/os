@@ -1,11 +1,15 @@
 name: ISO
 
 # Build the installer ISO. Run it by hand from the Actions tab
-# ("Run workflow"), or push a v* tag to also sign it and attach it, with
-# its .sha256 and .sig, to that tag's release (ADR 0025, docs/INSTALL.md).
+# ("Run workflow"), or push a v* tag to also sign it, put it on
+# archive.org and attach its .sha256, .sig and .download.md (where it is)
+# to that tag's release (ADR 0025, ADR 0174, docs/INSTALL.md): GitHub
+# refuses a release file of 2 GiB or more, so the ISO itself is not one.
 # The release signing subkey is a secret of the release environment
 # (v* tags, a reviewer): the release build (the medium) and the job that
-# signs the ISO hold it, nothing else (audit SH-3, ADR 0144).
+# signs the ISO hold it, nothing else (audit SH-3, ADR 0144). The
+# archive.org keys (IA_ACCESS_KEY, IA_SECRET_KEY) are secrets of the same
+# environment, held by the archive job alone (ADR 0174).
 on:
   workflow_dispatch:
   push:
@@ -222,18 +226,70 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # The ISO, its .sha256 and its .sig on the tag's release; nothing already
-  # there is ever replaced, and release-iso.sh verifies all three against
-  # the release key before it uploads (ADR 0025, ADR 0145).
+  # The signed ISO on archive.org (ADR 0174): the item simurvan-<version>
+  # (tag v0.1.0-alpha.1: simurvan-0.1.0-alpha.1), the file the ISO's own
+  # name. A job that builds nothing, holds no signing key and no write
+  # token, in the release environment, whose secrets IA_ACCESS_KEY and
+  # IA_SECRET_KEY it alone reads. release-iso.sh verifies the ISO against
+  # the release key first, tries the upload again after a passing failure,
+  # then checks archive.org's listing (size, MD5, SHA-1) and its download
+  # (size, SHA-256); a run again leaves a file with the same bytes as it
+  # is. If any of it fails, nothing is published.
+  archive:
+    name: Put the release ISO on archive.org
+    needs: sign
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: release
+    runs-on: ubuntu-latest
+    # The upload (about 2 GiB, up to 5 tries), archive.org taking it in
+    # (up to an hour) and the download that checks it.
+    timeout-minutes: 180
+    permissions:
+      actions: read   # fetch-artifact.sh reads this run's simurvan-iso and simurvan-iso-signature artifacts
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # bsdtar: release-iso.sh reads the build profile and the medium
+      # manifest inside the ISO; installed only if the runner image lacks it.
+      - run: |
+          if ! command -v bsdtar >/dev/null; then
+            bash tests/ci/apt-install.sh libarchive-tools
+          fi
+      - name: The ISO this run built, and its signature
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          bash tests/ci/fetch-artifact.sh simurvan-iso "$GITHUB_RUN_ID" out
+          bash tests/ci/fetch-artifact.sh simurvan-iso-signature "$GITHUB_RUN_ID" out
+      - name: Put the ISO on archive.org
+        shell: bash
+        env:
+          IA_ACCESS_KEY: ${{ secrets.IA_ACCESS_KEY }}
+          IA_SECRET_KEY: ${{ secrets.IA_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          isos=(out/simurvan-*.iso)
+          [[ ${#isos[@]} -eq 1 ]] || { echo "::error::expected one ISO in out/, found ${#isos[@]}"; exit 1; }
+          bash packaging/release-iso.sh archive "$GITHUB_REF_NAME" "${isos[0]}"
+
+  # The ISO's .download.md (its archive.org link), .sha256 and .sig on the
+  # tag's release, never the ISO itself (ADR 0174); nothing already there
+  # is ever replaced, and release-iso.sh verifies the ISO against the
+  # release key and checks archive.org holds its bytes before it uploads
+  # (ADR 0025, ADR 0145).
   publish:
     name: Publish the release files
-    needs: sign
+    needs: archive
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       actions: read     # fetch-artifact.sh reads this run's simurvan-iso and simurvan-iso-signature artifacts
-      contents: write   # create the tag's release and attach the three files
+      contents: write   # create the tag's release and attach the three small files
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -246,7 +302,8 @@ jobs:
           fi
       # The 2 GB ISO through tests/ci/fetch-artifact.sh, as the ISO E2E
       # takes it: a stall ends a try, not the job, and the zip is unpacked
-      # only when its sha256 is the artifact's digest.
+      # only when its sha256 is the artifact's digest. It is verified and
+      # held to archive.org's copy, not uploaded.
       - name: The ISO this run built, and its signature
         timeout-minutes: 15
         env:

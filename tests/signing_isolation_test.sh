@@ -10,7 +10,7 @@
 #   the one its secret belongs to (REPO_SIGNING_SUBKEY: testing or stable;
 #   RELEASE_SIGNING_SUBKEY: release; PKG_SIGNING_KEY, the old repository
 #   key: key-transition), and no workflow names any other signing secret;
-# - every secret is read by name and is one of the five known ones:
+# - every secret is read by name and is one of the seven known ones:
 #   toJSON(secrets), secrets[...] and `secrets: inherit` are refused
 #   anywhere, in any case, over lines and after a }} inside a '...'
 #   string (where GitHub does not end the expression), checked on copies
@@ -20,6 +20,11 @@
 #   key-transition; CODEBERG_TOKEN: testing), as PKG_SIGNING_KEY's job
 #   runs in key-transition, so neither needs to stay a repository secret
 #   (audit RV-CI-3);
+# - the archive.org keys IA_ACCESS_KEY and IA_SECRET_KEY are read only in
+#   the release environment, by ISO's archive job alone: a job that builds
+#   nothing, holds no signing key and no write token, between sign and
+#   publish, so no GitHub release is made unless the ISO is on archive.org
+#   (ADR 0174);
 # - PKG_SIGNING_KEY is named by Key transition's sign job alone (ADR
 #   0145), a job that builds nothing and signs only a keyring it held to
 #   this checkout first;
@@ -71,13 +76,16 @@ SECRET = re.compile(r"secrets\s*\.\s*([A-Za-z0-9_]*(?:SIGN|GPG|PGP|_KEY\b)[A-Za-
 # name, and is refused in any job; so is a name not listed here.
 NAMED = re.compile(r"\bsecrets\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)", re.I)
 WHOLE = re.compile(r"\bsecrets\b(?!\s*\.\s*[A-Za-z_])", re.I)
-KNOWN = {"REPO_SIGNING_SUBKEY", "RELEASE_SIGNING_SUBKEY", "PKG_SIGNING_KEY", "PKGS_TOKEN", "CODEBERG_TOKEN"}
+KNOWN = {"REPO_SIGNING_SUBKEY", "RELEASE_SIGNING_SUBKEY", "PKG_SIGNING_KEY", "PKGS_TOKEN", "CODEBERG_TOKEN",
+         "IA_ACCESS_KEY", "IA_SECRET_KEY"}
 # The tokens are to be environment secrets (audit RV-CI-3, a settings
 # change docs/ORGANIZATION.md describes): a repository secret can be named
 # by a workflow pushed to any branch, an environment's only by a job its
 # branch rule lets in. Every job that reads one runs in an environment
 # that is to hold it.
-TOKENS = {"PKGS_TOKEN": {"testing", "stable", "key-transition"}, "CODEBERG_TOKEN": {"testing"}}
+# The archive.org keys are the release environment's alone (ADR 0174).
+TOKENS = {"PKGS_TOKEN": {"testing", "stable", "key-transition"}, "CODEBERG_TOKEN": {"testing"},
+          "IA_ACCESS_KEY": {"release"}, "IA_SECRET_KEY": {"release"}}
 def strings(o):  # every key and value, as the workflow holds it
     if isinstance(o, dict):
         for k, v in o.items():
@@ -213,6 +221,10 @@ check "... the check passes Packages unchanged" python3 "$W/secrets.py" "$W"/mut
     check "... in any case" refuses tokencase "job build: reads PKGS_TOKEN in environment None"
     mutate tokenquoted 'q = chr(39); j["steps"][-1].setdefault("env", {})["T"] = "${{ format(" + q + "}}{0}" + q + ", secrets.PKGS_TOKEN) }}"'
     check "... or after a }} inside a string" refuses tokenquoted "job build: reads PKGS_TOKEN in environment None"
+    mutate iakey 'j["steps"][-1].setdefault("env", {})["K"] = "${{ secrets.IA_SECRET_KEY }}"'
+    check "... and an archive.org key read outside the release environment (ADR 0174)" refuses iakey "job build: reads IA_SECRET_KEY in environment None, not one of \\['release'\\]"
+    mutate iacase 'j["steps"][-1].setdefault("env", {})["K"] = "${{ Secrets . ia_access_key }}"'
+    check "... in any case" refuses iacase "job build: reads IA_ACCESS_KEY in environment None"
     mutate wrongenv 'w["jobs"]["publish"]["environment"] = "stable"'
     check "... or in an environment that does not hold it" refuses wrongenv "job publish: reads CODEBERG_TOKEN in environment 'stable', not one of \\['testing'\\]"
 }
@@ -226,7 +238,7 @@ want = {
     ("packages.yml", "publish"): "testing", ("packages.yml", "nonfree"): "testing",
     ("packages.yml", "hardware-kernels-publish"): "testing", ("packages-aarch64.yml", "publish"): "testing",
     ("aarch64-publish.yml", "publish"): "testing", ("promote.yml", "reconcile"): "stable",
-    ("iso.yml", "release-build"): "release", ("iso.yml", "sign"): "release",
+    ("iso.yml", "release-build"): "release", ("iso.yml", "sign"): "release", ("iso.yml", "archive"): "release",
     ("key-transition.yml", "sign"): "key-transition",
 }
 bad = [f"{f} {j}: environment {job(f, j).get('environment')!r}, not {e}" for (f, j), e in want.items() if job(f, j).get("environment") != e]
@@ -385,8 +397,26 @@ for word in ("iso/build.sh", "pacman ", "makepkg", "cargo", "mkarchiso"):
     assert word not in srun, f"the signing job runs {word}"
 assert "release-iso.sh sign" in srun and "import-signing-key.sh" in srun
 assert s["permissions"] == {"actions": "read"}, s["permissions"]
-assert p["needs"] == "sign" and p["if"] == TAG and "environment" not in p
 assert "secrets." not in yaml.safe_dump(p), "publish holds a secret"
+# The ISO on archive.org (ADR 0174): only the archive job, after sign and
+# before publish, reads the archive.org keys, in the release environment;
+# it builds nothing, holds no signing key, and only reads.
+a = jobs["archive"]
+assert a["needs"] == "sign" and a["if"] == TAG and a["environment"] == "release", (a.get("needs"), a.get("if"), a.get("environment"))
+assert p["needs"] == "archive" and p["if"] == TAG and "environment" not in p, (p.get("needs"), p.get("environment"))
+IA = re.compile(r"secrets\s*\.\s*IA_", re.I)
+for jn, j in jobs.items():
+    assert bool(IA.search(yaml.safe_dump(j, width=float("inf")))) == (jn == "archive"), f"{jn} reads an archive.org key" if jn != "archive" else "archive reads no archive.org key"
+adump = yaml.safe_dump(a, width=float("inf"))
+assert "secrets.IA_ACCESS_KEY" in adump and "secrets.IA_SECRET_KEY" in adump, "archive does not read both keys"
+assert "SIGNING" not in adump and "import-signing-key.sh" not in adump, "the archive job holds a signing key"
+assert "container" not in a and a["permissions"] == {"actions": "read"}, a.get("permissions")
+arun = "\n".join(st.get("run") or "" for st in a["steps"])
+for word in ("iso/build.sh", "pacman ", "makepkg", "cargo", "mkarchiso", "release-iso.sh sign", "release-iso.sh publish"):
+    assert word not in arun, f"the archive job runs {word}"
+assert "release-iso.sh archive \"$GITHUB_REF_NAME\"" in arun, "the archive job does not archive the tag's ISO"
+key_step = [st for st in a["steps"] if IA.search(yaml.safe_dump(st))]
+assert len(key_step) == 1 and "release-iso.sh archive" in key_step[0]["run"], "the keys reach a step other than the upload"
 PY
 
 check "Promote: only reconcile signs, in stable" python3 - "$ROOT/.github/workflows/promote.yml" <<'PY'

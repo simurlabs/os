@@ -31,7 +31,10 @@ The Hark GitHub App is installed on the organization. Old URLs
   - `stable`: `main` only, required reviewer `itscallssh`; secret
     `REPO_SIGNING_SUBKEY`.
   - `release`: tags `v*` only, required reviewer `itscallssh`; secret
-    `RELEASE_SIGNING_SUBKEY`.
+    `RELEASE_SIGNING_SUBKEY`; also `IA_ACCESS_KEY` and `IA_SECRET_KEY`, an
+    archive.org S3 key pair (https://archive.org/account/s3.php), read by
+    ISO's `archive` job alone, which puts the release ISO on archive.org
+    (ADR 0174).
   - `key-transition` (ADR 0145): `main` only, required reviewer
     `itscallssh`; no secret of its own; `PKG_SIGNING_KEY`, the old repository key
     `FEC6…DEFF6` whole (it has no subkeys), used by Key transition's `sign`
@@ -65,7 +68,8 @@ The Hark GitHub App is installed on the organization. Old URLs
   20–40 min), download the `simurvan-iso` artifact: the `.iso` and its `.sha256`.
   Artifacts are kept for 14 days.
 - **For a release:** tag and push (`git tag -s v0.1.0 -m v0.1.0 && git push --tags`).
-  The ISO is attached to the GitHub release for that tag.
+  The ISO goes to archive.org (item `simurvan-X.Y.Z`) and its `.sha256`,
+  `.sig` and `.download.md` to the GitHub release for that tag (ADR 0174).
 
 The job runs in an Arch Linux container (pinned by digest, like every
 workflow's container; see RELEASING.md) with `--privileged`, which

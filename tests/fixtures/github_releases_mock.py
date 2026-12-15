@@ -145,7 +145,7 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(422, {"message": "tag exists"})
             r = {"id": s["next"], "tag_name": d["tag_name"], "name": d["name"],
                  "draft": d.get("draft", False), "make_latest": d.get("make_latest", "true"),
-                 "prerelease": d.get("prerelease", False),
+                 "prerelease": d.get("prerelease", False), "body": d.get("body", ""),
                  "assets": []}
             s["next"] += 1
             rels.append(r)
@@ -171,7 +171,7 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(204)
             if method == "PATCH":
                 d = json.loads(self.body())
-                r.update({k: d[k] for k in ("draft", "make_latest") if k in d})
+                r.update({k: d[k] for k in ("draft", "make_latest", "body") if k in d})
                 save(s)
                 return self.reply(200, r)
         m = re.fullmatch(r"/repos/[^/]+/[^/]+/releases/(\d+)/assets", u.path)
