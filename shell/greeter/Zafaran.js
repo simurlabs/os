@@ -9,8 +9,8 @@
 // check_handoff.py), and tests/shell_logic_test.sh runs these functions.
 
 var night = "#1A1D24";      // the boot screen, the console's colour 0
-var saffron = "#D9B66C";    // the Simurgh, the hairline, the feathers
-var gilt = "#F0D79C";       // saffron's light: the glint, a password shown
+var saffron = "#D9B66C";    // the Simurgh, the hairline, the dots
+var gilt = "#F0D79C";       // saffron's light: a password shown, the held bird
 var parchment = "#B4AFA5";  // the few words PAM says
 var ember = "#D98364";      // a wrong password: the hairline, never a shake
 
@@ -18,27 +18,14 @@ var ember = "#D98364";      // a wrong password: the hairline, never a shake
 var birdW = 747;
 var birdH = 719;
 
-// The wing over the hairline (ADR 0081): always `wing` feathers fanned
-// along a curve that rises to its tips, as the Simurgh's wings do. A
-// password lights `wingLit` of them, whatever its length, in a pattern that
-// turns at every key, so how long it is cannot be read off the screen. The
-// pattern: feather i is lit when (i * wingStride + turn) mod wing is under
-// wingLit, and each key moves the turn on by wingTurn (wingStride and
-// wingTurn share no factor with wing, so every turn is another pattern and
-// each key relights a few feathers, never all of them).
-var wing = 13;
-var wingLit = 7;
-var wingStride = 5;
-var wingTurn = 3;
-// A feather not lit: the wing is there, quietly, even with nothing typed.
-var wingRest = 0.16;
-// How far the outermost feathers lean out from upright, in degrees.
-var wingSpread = 32;
-// The lean drawn into the feather's own image (make-boot-art.py, feather):
-// taken off, so the middle feather stands upright.
-var featherLean = 14;
-// Tab: the feathers become the password in gilt in this long (ms); hiding
-// it again is at once (audit LOGIN-TAB: never on the screen a moment more).
+// The password field (ADR 0179): a calm row of dots over a quiet saffron
+// hairline, well clear of the bird. One dot for each character, as every
+// login screen people know draws them (macOS, GNOME), up to as many as the
+// line holds; nothing else moves or glints. The line is lineAlpha of
+// saffron, still: never a breath, never a light running along it.
+var lineAlpha = 0.6;
+// Tab: the dots become the password in gilt in this long (ms); hiding it
+// again is at once (audit LOGIN-TAB: never on the screen a moment more).
 var revealMs = 120;
 
 // The light of the hour (ADR 0082): while the login screen waits, the
@@ -139,89 +126,50 @@ function haloGain(l) {
 // Where everything is on a screen of width x height (in the units the
 // caller draws in), exactly as simurvan.script places the bird and its
 // passphrase field: the bird a third of the height, never wider than half
-// the width, a little above the middle; the hairline under it, the
-// feathers above it, nothing else (2026-12-10: no lock, no eye). `icon` is
-// the size the few words under the field are set from. Every size
-// follows the bird's, so a screen of any size or scale is the same picture.
+// the width, a little above the middle; under it, past a clear gap of more
+// than a third of the bird's height (ADR 0179), the row of dots and the
+// hairline under them, nothing else. `icon` is the size the few words under
+// the field are set from. Every size follows the bird's, so a screen of any
+// size or scale is the same picture.
 function layout(width, height) {
     const s = Math.min(height * 0.34 / birdH, width * 0.5 / birdW);
     const w = Math.max(1, Math.floor(birdW * s)), h = Math.max(1, Math.floor(birdH * s));
     const x = Math.floor(width / 2 - w / 2), y = Math.floor(height / 2 - h / 2 - height * 0.03);
     const icon = Math.floor(Math.max(14, w * 0.055));
     const gap = Math.floor(w * 0.05);
-    const lineMax = w * 1.1;
-    const lineY = Math.floor(y + h + height * 0.06);
-    const fh = Math.floor(Math.max(12, w * 0.06));
-    const fw = Math.floor(Math.max(6, fh / 2));
+    // The dots: their size, the step from one centre to the next, the row's
+    // centre line, and how many the line holds.
+    const dot = Math.max(6, Math.round(w * 0.026));
+    const dotStep = Math.round(dot * 2);
+    const dotY = y + h + Math.round(h * 0.36);
+    const lineW = Math.round(w * 0.66);
     return {
         scale: s,
         x: x,
         y: y,
         width: w,
         height: h,
-        lineY: lineY,
-        lineMax: lineMax,
-        lineRest: w * 0.36,
-        lineStep: w * 0.03,
-        // The hairline under a password, whatever its length (ADR 0081):
-        // the rest and a step for each feather of the wing.
-        lineOpen: Math.floor(Math.min(lineMax, w * 0.36 + wing * w * 0.03)),
+        dot: dot,
+        dotStep: dotStep,
+        dotY: dotY,
+        dotsMax: Math.floor((lineW - dot) / dotStep) + 1,
+        lineY: dotY + Math.round(dot * 1.9),
+        // One length, typed or not: the field never grows with the password.
+        lineRest: lineW,
+        lineMax: lineW,
         icon: icon,
-        gap: gap,
-        featherW: fw,
-        featherH: fh,
-        featherStep: fw + Math.floor(Math.max(3, w * 0.012)),
-        featherY: Math.floor(lineY - gap * 0.6 - fh),
-        // How high the wing's tips rise above its middle.
-        wingLift: Math.round(fh * 0.6)
+        gap: gap
     };
 }
 
-// How long the hairline is with `count` characters typed (ADR 0081): at
-// rest with nothing, open with anything, never longer or shorter for one
-// character more or fewer.
-function lineWidth(l, count) {
-    return count > 0 ? l.lineOpen : Math.floor(l.lineRest);
-}
-
-// Where each feather of the wing stands, from left to right: its foot `x`
-// from the screen's centre and `lift` above the feathers' line, its size
-// (the outer feathers a little longer, as a wing's are), how far it is
-// turned about its foot (`turn`, degrees, the image's own lean taken off)
-// and whether its image is mirrored (the left half leans left).
-function wingPlaces(l) {
-    const half = (wing - 1) / 2;
+// The x of each dot's left edge for `count` characters on a screen
+// `width` wide: a row centred on the screen, never more than the line holds.
+function dots(l, width, count) {
+    const n = Math.max(0, Math.min(l.dotsMax, Math.floor(count)));
+    const left = Math.round(width / 2 - ((n - 1) * l.dotStep + l.dot) / 2);
     const out = [];
-    for (let i = 0; i < wing; i++) {
-        const t = (i - half) / half;
-        const tilt = t * wingSpread;
-        const mirror = t < 0;
-        out.push({
-            x: Math.sign(t) * Math.round(Math.abs(t) * half * l.featherStep * 1.05),
-            lift: Math.round(l.wingLift * t * t),
-            size: 0.88 + 0.3 * Math.abs(t),
-            turn: mirror ? tilt + featherLean : tilt - featherLean,
-            mirror: mirror
-        });
-    }
-    return out;
-}
-
-// Which feathers are lit (true) after `step` keys of an attempt that began
-// at `seed`: always wingLit of the wing, never a count of the characters.
-function wingLight(seed, step) {
-    const turn = (((seed + step * wingTurn) % wing) + wing) % wing;
-    const out = [];
-    for (let i = 0; i < wing; i++)
-        out.push((i * wingStride + turn) % wing < wingLit);
-    return out;
-}
-
-// No feather lit: nothing typed.
-function wingDark() {
-    const out = [];
-    for (let i = 0; i < wing; i++)
-        out.push(false);
+    for (let i = 0; i < n; i++)
+        out.push(left + i * l.dotStep);
     return out;
 }
 
@@ -262,9 +210,9 @@ function hint(caps, other) {
 
 // The words a failed login shows under the field, in parchment: what PAM
 // said (a locked account, the text login a second prompt needs), or
-// "Wrong password". The ember line and the bird's shiver say it too, but
-// never alone: colour and motion are not seen by everyone, and with motion
-// reduced nothing shivers (audit UI-6, ADR 0135).
+// "Wrong password". The ember line says it too, but never alone: colour is
+// not seen by everyone (audit UI-6, ADR 0135); since ADR 0179 nothing
+// shakes.
 function failureWords(text) {
     return String(text || "").trim();
 }

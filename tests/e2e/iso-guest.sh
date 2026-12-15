@@ -1192,7 +1192,7 @@ stage1() {
 # Audit LOGIN-TAB: a password shown with Tab on the login screen is shown
 # for that attempt only. Boot 2's login screen, where nobody logs in: the
 # runner types the same characters three times (E2E-KEYS) and takes the
-# screen each time: typed (feathers), shown with Tab (gilt), and typed
+# screen each time: typed (dots), shown with Tab (gilt), and typed
 # again after Return gave the shown password in and PAM refused it (it is
 # not saman's password). check_reveal.py on the runner judges the three
 # (iso-x86_64.sh). One refusal, well under pam_faillock's lockout; nothing

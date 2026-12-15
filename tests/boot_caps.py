@@ -5,7 +5,7 @@
 
 For each size: Xvfb, plymouthd with its X11 renderer and the theme in
 system/usr/share/simurvan/boot/plymouth (the real simurvan.script, the real
-images), as tests/boot_wing.py runs them, with CAPS_X11_SO
+images), as tests/boot_dots.py runs them, with CAPS_X11_SO
 (tests/plymouth/caps_x11.c) preloaded into plymouthd: Plymouth's X11
 renderer does not answer the script's Plymouth.GetCapslockState(), the
 library answers it from the X server's Caps Lock and counts the asks. Caps
@@ -17,12 +17,13 @@ What it holds, at every size:
   - a passphrase asked with Caps Lock off: nothing under the line;
   - Caps Lock turned on: the words, pixel for pixel as make-boot-art.py
     places them (hint_geometry, hint_words: the login screen's place),
-    centred, whole on the screen, under the line and clear of the wing; the
-    wing and the line the same pixels as without them, nothing else on the
+    centred, whole on the screen, under the line and clear of the dots; the
+    dots and the line the same pixels as without them, nothing else on the
     screen changed; nothing moves between keys;
-  - typing with Caps Lock on: the wing lights as always, the words stay;
-    turned off: gone, the screen as before they came;
-  - a wrong passphrase with Caps Lock on: the ember feathers and the words;
+  - typing with Caps Lock on: a dot for each character as always, the
+    words stay; turned off: gone, the screen as before they came;
+  - a wrong passphrase with Caps Lock on: no dot, the ember line and the
+    words;
   - the passphrase given in: the words gone, Caps Lock no longer asked.
 
 The words are drawn from Inter 4.1's Inter.ttc (make-boot-art.py
@@ -36,7 +37,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import boot_wing as bw  # noqa: E402 (the same Plymouth, theme and helpers)
+import boot_dots as bw  # noqa: E402 (the same Plymouth, theme and helpers)
 
 art = bw.art
 ROOT = bw.ROOT
@@ -66,7 +67,9 @@ def expected(width, height):
     the boot screen draws them: the image the script picks, at the place
     it puts it, mixed over the night at HINT_OPACITY."""
     g = art.hint_geometry(width, height)
-    lay = art.greeter_layout(width, height)
+    # The field as the script lays it out: the login screen's at scale k,
+    # every length k pixels a unit (boot_field).
+    field = art.boot_field(width, height)
     ladder = art.hint_ladder()
     pick = next((i for i, s in enumerate(ladder) if s == (g["px"], g["k"])), None)
     exact = pick is not None
@@ -79,9 +82,9 @@ def expected(width, height):
         f = g["px"] / px
         words = words.resize((art.js_round(words.width * f), art.js_round(words.height * f)), Image.BILINEAR)
         box_w, dx, dy = box_w * f, art.js_round(dx * f), art.js_round(dy * f)
-    thick = max(1, height // 900)
+    thick = field["thick"]
     x = art.js_round(width / 2 - box_w / 2) + dx
-    y = lay["lineY"] + g["drop"] + dy
+    y = field["lineY"] + g["drop"] + dy
     alpha = words.getchannel("A").load()
     mix = Image.new("RGB", words.size, NIGHT)
     px_ = mix.load()
@@ -90,7 +93,7 @@ def expected(width, height):
             a = alpha[i, j] / 255 * art.HINT_OPACITY
             px_[i, j] = tuple(round(NIGHT[c] + (art.GILT[c] - NIGHT[c]) * a) for c in range(3))
     return {"x": x, "y": y, "w": words.width, "h": words.height, "mix": mix, "exact": exact,
-            "line_y": lay["lineY"], "thick": thick, "g": g}
+            "line_y": field["lineY"], "thick": thick, "g": g}
 
 
 def under_line(img, e):
@@ -129,11 +132,14 @@ def asks(log):
 def run(width, height, out, preload):
     tag = f"{width}x{height}"
     e = expected(width, height)
-    wing = bw.expected(width, height)
-    band_box = (0, wing["box"][1], width, e["line_y"] + e["thick"])
+    f = bw.expected(width, height)
+    band_box = (0, f["dotTop"] - 4, width, e["line_y"] + e["thick"])
     check(f"{tag}: the words are drawn for this size ({e['g']['px']} px)", e["exact"])
     check(f"{tag}: the words are whole on the screen",
           e["x"] >= 0 and e["x"] + e["w"] <= width and e["y"] + e["h"] <= height)
+    check(f"{tag}: the words are as tall and as far under the line as the login screen's (1.35 and 1.2 dots)",
+          e["g"]["px"] == f["k"] * max(art.HINT_MIN, art.js_round(f["lay"]["dot"] * 1.35))
+          and e["g"]["drop"] == f["k"] * art.js_round(f["lay"]["dot"] * 1.2), str(e["g"]))
     check(f"{tag}: the words are under the line, clear of it",
           e["y"] > e["line_y"] + e["thick"], f"{e['y']} line {e['line_y']}+{e['thick']}")
     log = out / f"asks-{tag}.log"
@@ -166,8 +172,8 @@ def run(width, height, out, preload):
         changed = ImageChops.difference(on, off).getbbox()
         inside = changed is not None and changed[0] >= e["x"] and changed[2] <= e["x"] + e["w"] \
             and changed[1] >= e["y"] and changed[3] <= e["y"] + e["h"]
-        check(f"{tag}: nothing but the words changed (the wing, the line, the bird)", inside, str(changed))
-        check(f"{tag}: the wing and the line are the same pixels",
+        check(f"{tag}: nothing but the words changed (the dots, the line, the bird)", inside, str(changed))
+        check(f"{tag}: the dots and the line are the same pixels",
               ImageChops.difference(on.crop(band_box), off.crop(band_box)).getbbox() is None)
         time.sleep(1.2)
         still = ply.shot("c2-on-still")
@@ -177,25 +183,26 @@ def run(width, height, out, preload):
         # Typing with Caps Lock on.
         ply.type(5)
         typed = ply.shot("c3-typed-on")
-        lit = bw.lit_set(typed, wing)
-        check(f"{tag}: typed with Caps Lock on: 7 of 13 lit", sum(lit) == 7, str(lit))
+        runs = bw.dot_boxes(typed, f)
+        check(f"{tag}: typed with Caps Lock on: 5 dots", len(runs) == 5, str(runs))
         check(f"{tag}: typed with Caps Lock on: the words stay, the same pixels", words_match(typed, e)[0])
         time.sleep(1.2)
         ply.key("Caps_Lock")
         typed_off = ply.shot("c4-typed-off")
         check(f"{tag}: Caps Lock off: the words gone", is_night(under_line(typed_off, e)))
         changed = ImageChops.difference(typed_off, ply.shot("c4-typed-off-again")).getbbox()
-        check(f"{tag}: Caps Lock's key changes nothing else (no character, no glint)", changed is None, str(changed))
-        check(f"{tag}: the wing as it was with them shown",
+        check(f"{tag}: Caps Lock's key changes nothing else (no character, no dot)", changed is None, str(changed))
+        check(f"{tag}: the dots as they were with them shown",
               ImageChops.difference(typed.crop(band_box), typed_off.crop(band_box)).getbbox() is None)
         # A wrong passphrase with Caps Lock on: the ember and the words.
         ply.key("Caps_Lock")
-        lit_at_return = bw.lit_set(ply.shot("c5-before-return"), wing)
+        check(f"{tag}: Caps Lock on again, still 5 dots", len(bw.dot_boxes(ply.shot("c5-before-return"), f)) == 5)
         ply.key("Return")
         time.sleep(0.3)
         ply.ask()
         wrong = ply.shot("c5-wrong-on")
-        check(f"{tag}: wrong, Caps Lock on: the feathers it lit in ember", bw.ember_set(wrong, wing) == lit_at_return)
+        check(f"{tag}: wrong, Caps Lock on: no dot, the line ember",
+              bw.dot_boxes(wrong, f) == [] and bw.line_extent(wrong, f, ember=True) is not None)
         check(f"{tag}: wrong, Caps Lock on: the words", words_match(wrong, e)[0])
         # Given in: gone, and no longer asked.
         ply.type(1)

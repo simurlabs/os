@@ -20,6 +20,7 @@ at least one PNG shows it (its name is printed), 1 when none does, 2 when a
 file cannot be read. Standard library only.
 """
 
+import math
 import os
 import sys
 import zlib
@@ -62,28 +63,41 @@ def is_boot_screen(path):
 # follows the bird's, so this holds at any screen size and scale.
 BIRD_W, BIRD_H = 747, 719
 # The hairline is one saffron line (Plymouth draws it a little thicker on
-# a large screen) at least lineRest long, breathing to 0.7 of its light:
-# rgb(166, 141, 90) at its dimmest on a 1280x800 screen (Quickshell, sway,
-# 2026-12-09). The halo never reaches it: a few rows above and below are
-# the night, red 26.
-FIELD_RED = 120
-FIELD_GAP = 45
-# Of the samples along the middle half of the line at rest, at least this
-# share is lit on the line's row, and at most QUIET_SHARE a few rows away.
+# a large screen), still at 0.6 of saffron since ADR 0179 (Zafaran.js
+# lineAlpha): rgb(133..139, 115..120, 76..79) along its middle on a
+# 1280x800 screen (Qt's software renderer, 2026-12-16). The halo never
+# reaches it: a few rows above and below are the night, red 26. The dots'
+# row stands 1.9 dots over it, so the rows QUIET_ROWS under it are quiet.
+FIELD_RED = 110
+FIELD_GAP = 40
+# Of the samples along the middle half of the line, at least this share is
+# lit on the line's row, and at most QUIET_SHARE a few rows away.
 LINE_SHARE = 0.5
 QUIET_SHARE = 0.1
 QUIET_ROWS = 5
 
 
+def js_round(v):
+    """JavaScript's Math.round (and the boot script's round): half up."""
+    return int(math.floor(v + 0.5))
+
+
 def field_layout(width, height):
+    """Zafaran.js layout() at scale 1 (ADR 0179): the dots' row 0.36 of the
+    bird's height under it, the hairline 1.9 dots under the row, 0.66 of
+    the bird wide."""
     s = min(height * 0.34 / BIRD_H, width * 0.5 / BIRD_W)
     w = max(1, int(BIRD_W * s))
     h = max(1, int(BIRD_H * s))
     y = int(height / 2 - h / 2 - height * 0.03)
-    line_y = int(y + h + height * 0.06)
+    dot = max(6, js_round(w * 0.026))
+    dot_y = y + h + js_round(h * 0.36)
     return {
-        "line_y": line_y,
-        "line_rest": w * 0.36,
+        "bird_bottom": y + h,
+        "dot": dot,
+        "dot_y": dot_y,
+        "line_y": dot_y + js_round(dot * 1.9),
+        "line_rest": js_round(w * 0.66),
     }
 
 
