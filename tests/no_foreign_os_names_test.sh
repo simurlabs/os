@@ -11,12 +11,18 @@
 # so this file does not name it either. This file is the one place the
 # other names are written, and the only file the search skips.
 #
+# Each line is read as a reader sees it (NFKC, format characters such as
+# zero-width spaces taken out), a UTF-16 file with its byte order mark is
+# read as text, and the names are matched as words, so an identifier that
+# only contains one (a constant ending in the capital word) is not a hit
+# (audit RV-CI-8).
+#
 # Needs bash, git and python3.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 python3 - <<'PY'
-import fnmatch, re, subprocess, sys
+import fnmatch, re, subprocess, sys, unicodedata
 
 SELF = "tests/no_foreign_os_names_test.sh"
 
@@ -25,8 +31,9 @@ def ci(p):
 
 DENY = [
     ("the third-party distro", ci(re.escape(bytes.fromhex("6f6d6172636879").decode()))),
-    ("Windows", re.compile(r"\bWindows|WINDOWS|ویندوز")),
-    ("macOS", ci(r"\bmac ?os\b|\bos x\b")),
+    ("Windows", re.compile(r"\bWindows|\bWINDOWS\b|ویندوز")),
+    ("Windows", ci(r"\bwin(?:dows)? ?1[01]\b")),
+    ("macOS", ci(r"\bmac ?os\b|\bos ?x\b|\bdarwin\b")),
     ("iOS", re.compile(r"\b(iOS|iPadOS)\b")),
     ("Android", ci(r"\bandroid\b")),
     ("ChromeOS", ci(r"\bchrome ?os\b")),
@@ -43,7 +50,7 @@ DENY = [
     ("Zorin", ci(r"\bzorin")),
     ("Gentoo", ci(r"\bgentoo\b")),
     ("Slackware", ci(r"slackware")),
-    ("Alpine", ci(r"alpine linux")),
+    ("Alpine", ci(r"\balpine\b")),
     ("Void", ci(r"void linux")),
     ("Solus", ci(r"\bsolus\b")),
     ("Kali", ci(r"\bkali linux\b")),
@@ -84,8 +91,25 @@ def allowed_rest(path, line):
             line = re.sub(pat, " ", line)
     return line
 
+def norm(text):
+    # What a reader sees (audit RV-CI-8): compatibility forms folded
+    # (fullwidth letters, ligatures) and format characters (category Cf:
+    # zero-width spaces and joiners, soft hyphens) taken out, so a name
+    # split by one or written in other forms is still the name.
+    return "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+
 def hits(text):
-    return [label for label, rx in DENY if rx.search(text)]
+    text = norm(text)
+    return list(dict.fromkeys(label for label, rx in DENY if rx.search(text)))
+
+def decode(raw):
+    # UTF-16 with its byte order mark is text too (its NULs are not a
+    # binary file's); anything else with a NUL early is binary.
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", "replace")
+    if b"\0" in raw[:8192]:
+        return None
+    return raw.decode("utf-8", "replace")
 
 files = subprocess.run(["git", "ls-files", "-z"], check=True, capture_output=True).stdout.decode().split("\0")
 bad = []
@@ -99,12 +123,13 @@ for path in filter(None, files):
         raw = open(path, "rb").read()
     except (IsADirectoryError, FileNotFoundError):
         continue
-    if b"\0" in raw[:8192]:
+    text = decode(raw)
+    if text is None:
         continue
-    for n, line in enumerate(raw.decode("utf-8", "replace").splitlines(), 1):
+    for n, line in enumerate(text.splitlines(), 1):
         if not hits(line):
             continue
-        for label in hits(allowed_rest(path, line)):
+        for label in hits(allowed_rest(path, norm(line))):
             bad.append(f"{path}:{n}: names {label}")
 
 # The guard itself: a planted name fails, an allowed identifier passes,
@@ -117,6 +142,23 @@ assert not hits(allowed_rest(".github/workflows/ci.yml", "    runs-on: ubuntu-la
 assert hits(allowed_rest(".github/workflows/ci.yml", "    runs-on: ubuntu-latest # an Ubuntu runner")) == ["Ubuntu"]
 assert hits(allowed_rest("docs/ISO.md", "    runs-on: ubuntu-latest")) == ["Ubuntu"]
 assert not hits("Masahiro Yamada; dos partition table; BIOS boot")
+# Forms the first version let through or flagged (audit RV-CI-8): each
+# (text, the names it must give) is checked, and every miss is listed.
+missed = [(t, want, hits(t)) for t, want in [
+    ("OSX", ["macOS"]), ("built on the Darwin kernel", ["macOS"]), ("an os x machine", ["macOS"]),
+    ("Win11 dual boot", ["Windows"]), ("windows 11 dual boot", ["Windows"]), ("win 10", ["Windows"]),
+    ("Ubun\u200btu", ["Ubuntu"]), ("Fe\u00addora", ["Fedora"]), ("Win\u200ddows", ["Windows"]),
+    ("\uff35\uff42\uff55\uff4e\uff54\uff55", ["Ubuntu"]),
+    ("an Alpine image, alpine:3.20", ["Alpine"]),
+    ("MAX_WINDOWS=4", []), ("let n_windows = WINDOWS_MAX;", []), ("WINDOWS", ["Windows"]),
+    ("two windows, 10 workspaces", []), ("window 1 and window 10", []), ("darwinian", []),
+] if hits(t) != want]
+assert not missed, "\n".join(f"{t!r}: {got}, want {want}" for t, want, got in missed)
+assert decode("Ubuntu".encode("utf-16")) == "Ubuntu" and hits(decode("Ubuntu".encode("utf-16"))) == ["Ubuntu"]
+assert decode(b"\x89PNG\r\n\x00\x00") is None
+# A tree this size is read whole: a listing that came back short (no git,
+# the wrong directory) would pass for a clean one.
+assert len([f for f in files if f]) > 500, f"only {len([f for f in files if f])} tracked files read"
 
 for b in bad:
     print("FAIL:", b)
