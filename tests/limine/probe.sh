@@ -5,18 +5,31 @@
 # snapshot day (packaging/snapshot.conf). A tiny initramfs prints which
 # entry booted and what the Boot Loader Interface variables hold, writes
 # the next variables through efivarfs (as simurvan-system will) and powers
-# off. Boots, one VM and one OVMF variable store throughout:
+# off. The menu is laid out as Simurvan's (ADR 0178): `Simurvan` on top,
+# the rest in the collapsed `Advanced options` directory, every variable
+# naming an entry by the identifier Limine derives from its path
+# (`Advanced options/Previous kernel (A)` is
+# `Advanced-options.Previous-kernel--A-`; crates/simurvan-system's
+# limine::bli_id, held to this file by a test). Boots, one VM and one
+# OVMF variable store throughout (probe-x: the entry, by its cmdline):
 #
-#   0  no variables                      -> entry 1 (probe-a)
-#      sets LoaderEntryDefault=probe-b
-#   1  default set, no default_entry     -> probe-b
-#      sets LoaderEntryOneShot=probe-c
+#   0  no variables                      -> entry 1 (probe-a, Simurvan)
+#      sets LoaderEntryDefault=<Previous kernel (A)>
+#   1  default set, no default_entry     -> probe-b, inside the directory
+#      sets LoaderEntryOneShot=<New kernel (trial)>
 #   2  one-shot                          -> probe-c, and the one-shot is gone
-#      sets LoaderEntryOneShot=probe-broken (bad initramfs, panic=5)
+#      sets LoaderEntryOneShot=<Broken initramfs> (bad initramfs, panic=5)
 #   -  trial of a broken entry           -> kernel panic, the VM resets
 #   3  after the failed trial            -> probe-b (the default), one-shot gone
 #      deletes LoaderEntryDefault
 #   4  no variables again                -> probe-a
+#      sets LoaderEntryDefault=<Previous kernel (A)>, LoaderEntryOneShot=<Not a kernel>
+#   -  a one-shot whose kernel is not one -> recorded
+#   5  after it                          -> probe-b
+#      sets LoaderEntryDefault=simurvan-previous-a (the flat identifier)
+#   6  a flat identifier in the menu      -> probe-a: it names nothing, so
+#      Limine starts entry 1 (why a config changes layout only while no
+#      variable names an entry); deletes LoaderEntryDefault
 #
 #   tests/limine/probe.sh WORKDIR
 # Needs: curl bsdtar zstd cpio mkfs.fat mtools sgdisk qemu-system-x86_64 OVMF.
@@ -91,6 +104,12 @@ BLI=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
 ST=$V/SimurvanProbeStep-6d1b9b9e-5f3a-4c55-9a3e-2b7c1d0e4f11
 # value of a UTF-16 variable, as ASCII
 get() { [ -e "$V/$1-$BLI" ] && tail -c +5 "$V/$1-$BLI" | tr -d '\000' || echo none; }
+# a list variable (LoaderEntries): each identifier followed by a comma
+list() {
+    [ -e "$V/$1-$BLI" ] || { echo none; return; }
+    tail -c +5 "$V/$1-$BLI" | od -An -v -tu2 |
+        awk '{ for (i = 1; i <= NF; i++) if ($i == 0) printf ","; else printf "%c", $i }'
+}
 # efivarfs takes a variable in one write: build it, then cat it in.
 setvar() { # setvar FILE ASCII-VALUE UTF16(yes/no)
     [ -e "$1" ] && chattr -i "$1"
@@ -106,14 +125,16 @@ setvar() { # setvar FILE ASCII-VALUE UTF16(yes/no)
 delvar() { [ -e "$1" ] && { chattr -i "$1"; rm -f "$1"; }; }
 step=0; [ -e "$ST" ] && step=$(tail -c +5 "$ST")
 entry=$(sed -n 's/.*probe\.entry=\([^ ]*\).*/\1/p' /proc/cmdline)
-echo "PROBE step=$step entry=$entry oneshot=$(get LoaderEntryOneShot) default=$(get LoaderEntryDefault) selected=$(get LoaderEntrySelected)"
+echo "PROBE step=$step entry=$entry oneshot=$(get LoaderEntryOneShot) default=$(get LoaderEntryDefault) selected=$(get LoaderEntrySelected) entries=$(list LoaderEntries)"
 case $step in
-    0) setvar "$V/LoaderEntryDefault-$BLI" probe-b yes ;;
-    1) setvar "$V/LoaderEntryOneShot-$BLI" probe-c yes ;;
-    2) setvar "$V/LoaderEntryOneShot-$BLI" probe-broken yes ;;
+    0) setvar "$V/LoaderEntryDefault-$BLI" "Advanced-options.Previous-kernel--A-" yes ;;
+    1) setvar "$V/LoaderEntryOneShot-$BLI" "Advanced-options.New-kernel--trial-" yes ;;
+    2) setvar "$V/LoaderEntryOneShot-$BLI" "Advanced-options.Broken-initramfs" yes ;;
     3) delvar "$V/LoaderEntryDefault-$BLI" ;;
-    4) setvar "$V/LoaderEntryDefault-$BLI" probe-b yes
-       setvar "$V/LoaderEntryOneShot-$BLI" probe-badkernel yes ;;
+    4) setvar "$V/LoaderEntryDefault-$BLI" "Advanced-options.Previous-kernel--A-" yes
+       setvar "$V/LoaderEntryOneShot-$BLI" "Advanced-options.Not-a-kernel" yes ;;
+    5) setvar "$V/LoaderEntryDefault-$BLI" simurvan-previous-a yes ;;
+    6) delvar "$V/LoaderEntryDefault-$BLI" ;;
 esac
 setvar "$ST" $((step + 1)) no
 sync
@@ -131,31 +152,34 @@ head -c $((2 * 1024 * 1024)) /dev/urandom >"$W/badkernel"
 cat >"$W/limine.conf" <<'CONF'
 timeout: 0
 
-/probe-a
+/Simurvan
     protocol: linux
     path: boot():/vmlinuz-linux
     module_path: boot():/initramfs.img
     cmdline: console=ttyS0 earlyprintk=serial,ttyS0,115200 panic=10 probe.entry=probe-a
 
-/probe-b
+/Advanced options
+    comment: Earlier kernels and other ways to start Simurvan
+
+//Previous kernel (A)
     protocol: linux
     path: boot():/vmlinuz-linux
     module_path: boot():/initramfs.img
     cmdline: console=ttyS0 earlyprintk=serial,ttyS0,115200 panic=10 probe.entry=probe-b
 
-/probe-c
+//New kernel (trial)
     protocol: linux
     path: boot():/vmlinuz-linux
     module_path: boot():/initramfs.img
     cmdline: console=ttyS0 earlyprintk=serial,ttyS0,115200 panic=10 probe.entry=probe-c
 
-/probe-badkernel
+//Not a kernel
     protocol: linux
     path: boot():/badkernel
     module_path: boot():/initramfs.img
     cmdline: console=ttyS0 probe.entry=probe-badkernel
 
-/probe-broken
+//Broken initramfs
     protocol: linux
     path: boot():/vmlinuz-linux
     module_path: boot():/broken.img
@@ -250,13 +274,17 @@ field() { sed -n "s/.* $2=\([^ ]*\).*/\1/p" <<<"$(line "$1")"; }
 
 say "Limine $LIMINE_VER, linux $kver, $accel"
 boot 0
-check "0: no variables boots entry 1" [ "$(field 0 entry)" = probe-a ]
+check "0: no variables boots entry 1 (Simurvan, not the collapsed directory)" [ "$(field 0 entry)" = probe-a ]
+check "0: LoaderEntries lists every entry by Limine's identifier, the directory's children by their path" \
+    [ "$(field 0 entries)" = "Simurvan,Advanced-options.Previous-kernel--A-,Advanced-options.New-kernel--trial-,Advanced-options.Not-a-kernel,Advanced-options.Broken-initramfs," ]
+check "0: LoaderEntrySelected names Simurvan" [ "$(field 0 selected)" = Simurvan ]
 boot 1
-check "1: LoaderEntryDefault=probe-b is honoured (no default_entry)" [ "$(field 1 entry)" = probe-b ]
+check "1: LoaderEntryDefault naming an entry in the directory is honoured (no default_entry)" [ "$(field 1 entry)" = probe-b ]
+check "1: LoaderEntrySelected names it as LoaderEntryDefault did" [ "$(field 1 selected)" = "Advanced-options.Previous-kernel--A-" ]
 boot 2
-check "2: LoaderEntryOneShot=probe-c boots probe-c" [ "$(field 2 entry)" = probe-c ]
+check "2: LoaderEntryOneShot naming the trial in the directory boots it" [ "$(field 2 entry)" = probe-c ]
 check "2: Limine consumed the one-shot before the kernel started" [ "$(field 2 oneshot)" = none ]
-check "2: LoaderEntrySelected names the entry booted" [ "$(field 2 selected)" = probe-c ]
+check "2: LoaderEntrySelected names the entry booted" [ "$(field 2 selected)" = "Advanced-options.New-kernel--trial-" ]
 boot trial
 check "trial: the broken entry panics" grep -q 'Kernel panic' "$W/boot-trial.txt"
 check "trial: nothing of the probe ran" bash -c "! grep -q '^PROBE step=' '$W/boot-trial.txt'"
@@ -270,7 +298,7 @@ check "4: default deleted, entry 1 again" [ "$(field 4 entry)" = probe-a ]
 # decides whether a trial of a corrupted vmlinuz comes back by itself.
 # Its outcome is recorded, never retried; the next boot must be the
 # default either way (the one-shot was consumed).
-say "badkernel: one-shot probe-badkernel, default probe-b"
+say "badkernel: one-shot Not a kernel, default Previous kernel (A)"
 rm -f "$W/qmp.sock"
 t0=$SECONDS rc=0
 timeout 90 qemu-system-x86_64 -machine q35,accel=$accel -m 768 -smp 2 -no-reboot \
@@ -296,9 +324,11 @@ check "badkernel: no kernel ran" bash -c "! grep -q '^PROBE step=' '$W/boot-badk
 boot 5
 check "5: after the bad kernel's one-shot the default boots" [ "$(field 5 entry)" = probe-b ]
 check "5: the one-shot was consumed" [ "$(field 5 oneshot)" = none ]
+boot 6
+check "6: a flat identifier (simurvan-previous-a) names nothing in the menu: entry 1 boots" [ "$(field 6 entry)" = probe-a ]
 
 echo "hung boots retried: $HANGS"
-steps_in_order() { local n; for n in 0 1 2 3 4 5; do [ "$(field "$n" step)" = "$n" ] || return 1; done; }
+steps_in_order() { local n; for n in 0 1 2 3 4 5 6; do [ "$(field "$n" step)" = "$n" ] || return 1; done; }
 check "each boot ran its own step (no boot lost or repeated)" steps_in_order
 for f in "$W"/boot-[0-9t]*.txt; do [[ $f == *-qmp-* || $f == *-hang-* ]] && continue; echo "--- $(basename "$f")"; grep -E '^PROBE|Kernel panic|limine|Limine' "$f" | head -5 || true; done
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

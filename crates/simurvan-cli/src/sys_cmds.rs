@@ -786,6 +786,17 @@ pub fn boot_check() -> ExitCode {
             fail(&e)
         }
     };
+    // A config from before ADR 0178 gets Simurvan's menu once nothing
+    // names an entry (a trial blessed, no update armed): its own step too.
+    let verdict = match limine::settle_menu(&m) {
+        Ok(_) => verdict,
+        Err(e) => {
+            tell!(
+                "simurvan: the kernel's check is done, but the boot menu could not be written in its new layout; the one before stays, still boots, and the next boot tries again"
+            );
+            fail(&e)
+        }
+    };
     // This boot got this far: a new Limine it came through is good.
     match limine::promote_binary(&m) {
         Ok(_) => verdict,

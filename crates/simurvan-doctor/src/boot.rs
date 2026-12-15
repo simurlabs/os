@@ -461,14 +461,14 @@ pub fn check(host: &Host) -> CheckResult {
     let config = match limine::read_config(&m) {
         Ok(c) => {
             problems.extend(c.problems(&esp));
-            for t in [
-                limine::ENTRY_CURRENT,
-                limine::ENTRY_PREVIOUS_A,
-                limine::ENTRY_PREVIOUS_B,
-                limine::ENTRY_TRIAL,
+            for o in [
+                limine::Own::Current,
+                limine::Own::PreviousA,
+                limine::Own::PreviousB,
+                limine::Own::Trial,
             ] {
-                if c.entry(t).is_none() {
-                    problems.push(format!("the config has no `{t}` entry"));
+                if c.entry(o).is_none() {
+                    problems.push(format!("the config has no `{o}` entry"));
                 }
             }
             Some(c)
@@ -511,10 +511,15 @@ pub fn check(host: &Host) -> CheckResult {
         dir: host.path(limine::EFIVARS),
     };
     if let (Some(d), Some(c)) = (vars.get("LoaderEntryDefault"), &config)
-        && c.entry(&d).is_none()
+        && c.entry_by_id(&d).is_none()
     {
+        // Limine finds an entry only by its identifier in the config's own
+        // layout (ADR 0178): one written for the other boots the first entry.
+        let other = limine::Own::from_id(&d).map_or_else(String::new, |o| {
+            format!(" (it is the `{o}` entry's identifier in the config's other layout, so Limine starts the first entry instead)")
+        });
         problems.push(format!(
-            "LoaderEntryDefault names `{d}`, which the config does not have"
+            "LoaderEntryDefault names `{d}`, which the config does not have{other}"
         ));
     }
     // The default slot is the kernel this machine falls back to; when it is
@@ -656,10 +661,10 @@ mod tests {
         loader_entries(
             t,
             &[
-                limine::ENTRY_CURRENT,
-                limine::ENTRY_PREVIOUS_A,
-                limine::ENTRY_PREVIOUS_B,
-                limine::ENTRY_TRIAL,
+                limine::Own::Current.menu_id(),
+                limine::Own::PreviousA.menu_id(),
+                limine::Own::PreviousB.menu_id(),
+                limine::Own::Trial.menu_id(),
             ],
         );
         w(
@@ -831,7 +836,7 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         limine_host(t.path());
         w(t.path(), "boot/simurvan/trial", b"simurvan-previous-a\n");
-        loader_entries(t.path(), &[limine::ENTRY_PREVIOUS_A]);
+        loader_entries(t.path(), &[limine::Own::PreviousA.menu_id()]);
         let r = check(&host(t.path()));
         assert_eq!(r.status, Status::Warn, "{}", r.summary);
         // What to do, explicitly (ADR 0059 decision 10): a restart alone
@@ -891,7 +896,7 @@ mod tests {
         // The firmware entry is gone and the boot came through the
         // removable path: the command makes an entry for this machine's file.
         w(t.path(), "boot/simurvan/trial", b"simurvan-previous-a\n");
-        loader_entries(t.path(), &[limine::ENTRY_PREVIOUS_A]);
+        loader_entries(t.path(), &[limine::Own::PreviousA.menu_id()]);
         assert!(std::fs::remove_file(efivar(t.path(), "Boot0001", limine::GLOBAL_GUID)).is_ok());
         let r = check(&arch_host(t.path(), arm));
         assert!(
@@ -923,7 +928,8 @@ mod tests {
         w(t.path(), "boot/simurvan/trial", b"simurvan-previous-a\n");
         let mut b = vec![6u8, 0, 0, 0];
         b.extend(
-            limine::ENTRY_PREVIOUS_A
+            limine::Own::PreviousA
+                .menu_id()
                 .encode_utf16()
                 .chain([0])
                 .flat_map(u16::to_le_bytes),
@@ -948,7 +954,7 @@ mod tests {
         // A boot through the firmware entry's menu (the trial on offer) is
         // the plain pass of a trial that waits.
         let mut b = vec![6u8, 0, 0, 0];
-        for id in [limine::ENTRY_CURRENT, limine::ENTRY_TRIAL] {
+        for id in [limine::Own::Current.menu_id(), limine::Own::Trial.menu_id()] {
             b.extend(id.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
         }
         w(
@@ -1198,7 +1204,8 @@ mod tests {
         limine_host(t.path());
         let mut var = vec![7u8, 0, 0, 0];
         var.extend(
-            limine::ENTRY_PREVIOUS_A
+            limine::Own::PreviousA
+                .menu_id()
                 .encode_utf16()
                 .chain([0])
                 .flat_map(u16::to_le_bytes),

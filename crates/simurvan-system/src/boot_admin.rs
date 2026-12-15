@@ -513,7 +513,7 @@ mod tests {
     )]
     use super::*;
     use crate::fake::Script;
-    use crate::limine::{ENTRY_CURRENT, Entry};
+    use crate::limine::{Entry, Layout, Own};
     use std::path::Path;
 
     fn machine(t: &Path) -> Machine<Script> {
@@ -533,8 +533,9 @@ mod tests {
         Config {
             timeout: 0,
             look: false,
+            layout: Layout::Menu,
             entries: vec![Entry {
-                title: ENTRY_CURRENT.into(),
+                own: Own::Current,
                 kernel: "vmlinuz-linux".into(),
                 modules: vec!["initramfs-linux.img".into()],
                 cmdline: "root=UUID=x rw".into(),
@@ -786,7 +787,13 @@ mod tests {
         let legacy = "# Written by simurvan (ADR 0021). A kernel parameter added to a cmdline\n# line is kept; `simurvan update` adds only those Simurvan requires (ADR 0029).\ntimeout: 0\n\n/simurvan\n    comment: Simurvan\n    protocol: linux\n    path: boot():/vmlinuz-linux\n    module_path: boot():/initramfs-linux.img\n    cmdline: root=UUID=x rw\n";
         assert!(std::fs::write(t.path().join("boot/limine/limine.conf"), legacy).is_ok());
         let c = limine::read_config(&m).expect("reads");
-        assert_eq!(c, ours());
+        assert_eq!(
+            c,
+            Config {
+                layout: Layout::Flat,
+                ..ours()
+            }
+        );
         assert!(limine::write_config(&m, &c).is_ok());
         assert_eq!(adopted(t.path()), None);
         assert!(!t.path().join("etc/simurvan/boot/limine.d").exists());

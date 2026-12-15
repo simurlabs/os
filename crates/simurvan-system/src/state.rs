@@ -436,7 +436,7 @@ fn cmdline_status<E: Exec>(m: &Machine<E>) -> Status {
         .map(|e| {
             format!(
                 "{} lacks {}",
-                e.title,
+                config.title_of(e.own),
                 missing_of(&e.cmdline, &want).join(" ")
             )
         })
@@ -677,7 +677,7 @@ fn fallback_image_status<E: Exec>(m: &Machine<E>, image: &std::path::Path) -> Re
 fn fallback_entry_status<E: Exec>(m: &Machine<E>) -> Status {
     match limine::read_config(m) {
         Ok(c)
-            if c.entry(limine::ENTRY_FALLBACK)
+            if c.entry(limine::Own::Fallback)
                 .is_some_and(|e| e.modules.last().map(String::as_str) == Some(FALLBACK_IMAGE)) =>
         {
             Status::Holds
@@ -1008,10 +1008,10 @@ fn converge_fallback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     std::fs::rename(&staged, &image).map_err(io_err(&image))?;
     crate::settle_rename(&image).map_err(io_err(&image))?;
     let now = limine::read_config(m)?;
-    if now.entry(limine::ENTRY_FALLBACK).is_some() {
+    if now.entry(limine::Own::Fallback).is_some() {
         let mut next = now.clone();
         for e in &mut next.entries {
-            if e.title == limine::ENTRY_FALLBACK
+            if e.own == limine::Own::Fallback
                 && let Some(last) = e.modules.last_mut()
             {
                 FALLBACK_IMAGE.clone_into(last);
@@ -1023,11 +1023,11 @@ fn converge_fallback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         keep_config_before(m)?;
         return limine::write_config(m, &next);
     }
-    let current = now.entry(limine::ENTRY_CURRENT).ok_or_else(|| {
+    let current = now.entry(limine::Own::Current).ok_or_else(|| {
         Error::Invalid(format!(
             "{} has no `{}` entry",
             limine::CONFIG,
-            limine::ENTRY_CURRENT
+            limine::Own::Current
         ))
     })?;
     let mut modules = current.modules.clone();
@@ -1036,7 +1036,7 @@ fn converge_fallback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         None => modules.push(FALLBACK_IMAGE.to_owned()),
     }
     let entry = limine::Entry {
-        title: limine::ENTRY_FALLBACK.to_owned(),
+        own: limine::Own::Fallback,
         kernel: current.kernel.clone(),
         modules,
         cmdline: current.cmdline.clone(),
@@ -1059,7 +1059,7 @@ fn drop_unfit_fallback_entry<E: Exec>(m: &Machine<E>) -> Result<Option<String>, 
         return Ok(None);
     }
     let now = limine::read_config(m)?;
-    if now.entry(limine::ENTRY_FALLBACK).is_none() {
+    if now.entry(limine::Own::Fallback).is_none() {
         return Ok(None);
     }
     let image = m.path(limine::ESP).join(FALLBACK_IMAGE);
@@ -1078,7 +1078,7 @@ fn drop_unfit_fallback_entry<E: Exec>(m: &Machine<E>) -> Result<Option<String>, 
         return Ok(None);
     };
     let mut next = now.clone();
-    next.entries.retain(|e| e.title != limine::ENTRY_FALLBACK);
+    next.entries.retain(|e| e.own != limine::Own::Fallback);
     keep_config_before(m)?;
     limine::write_config(m, &next)?;
     Ok(Some(why))
@@ -1440,7 +1440,7 @@ mod tests {
         }
         // The trial entry keeps its own arguments, before ours.
         assert!(crate::limine::read_config(&m).is_ok_and(|c| {
-            c.entry(crate::limine::ENTRY_TRIAL)
+            c.entry(crate::limine::Own::Trial)
                 .is_some_and(|e| e.cmdline.contains(crate::limine::TRIAL_ARGS))
         }));
         assert_eq!(std::fs::read_to_string(m.path(CONFIG_BEFORE)).ok(), before);
@@ -1920,7 +1920,7 @@ mod tests {
         assert!(all_entries_have(&m, "nvidia_drm.fbdev=1"));
         // The trial entry keeps its own arguments.
         assert!(crate::limine::read_config(&m).is_ok_and(|c| {
-            c.entry(crate::limine::ENTRY_TRIAL)
+            c.entry(crate::limine::Own::Trial)
                 .is_some_and(|e| e.cmdline.contains(crate::limine::TRIAL_ARGS))
         }));
     }
@@ -2052,10 +2052,10 @@ mod tests {
         let config = crate::limine::read_config(&m).ok();
         let current = config
             .as_ref()
-            .and_then(|c| c.entry(crate::limine::ENTRY_CURRENT).cloned());
+            .and_then(|c| c.entry(crate::limine::Own::Current).cloned());
         let fallback = config
             .as_ref()
-            .and_then(|c| c.entry(crate::limine::ENTRY_FALLBACK).cloned());
+            .and_then(|c| c.entry(crate::limine::Own::Fallback).cloned());
         assert_eq!(
             fallback.as_ref().map(|e| e.modules.clone()),
             Some(vec!["amd-ucode.img".to_owned(), FALLBACK_IMAGE.to_owned()])
@@ -2282,12 +2282,12 @@ mod tests {
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         let config = crate::limine::read_config(&m).expect("reads");
-        assert!(config.entry(crate::limine::ENTRY_FALLBACK).is_none());
-        assert!(config.entry(crate::limine::ENTRY_CURRENT).is_some());
+        assert!(config.entry(crate::limine::Own::Fallback).is_none());
+        assert!(config.entry(crate::limine::Own::Current).is_some());
         // The undo still has the config from before, entry and all.
         assert!(
             std::fs::read_to_string(m.path(CONFIG_BEFORE))
-                .is_ok_and(|c| c.contains(crate::limine::ENTRY_FALLBACK))
+                .is_ok_and(|c| c.contains(crate::limine::Own::Fallback.title()))
         );
     }
 
@@ -2338,11 +2338,11 @@ mod tests {
             m.exec.seen()
         );
         let config = crate::limine::read_config(&m).expect("reads");
-        assert!(config.entry(crate::limine::ENTRY_FALLBACK).is_none());
-        assert!(config.entry(crate::limine::ENTRY_CURRENT).is_some());
+        assert!(config.entry(crate::limine::Own::Fallback).is_none());
+        assert!(config.entry(crate::limine::Own::Current).is_some());
         assert!(
             std::fs::read_to_string(m.path(CONFIG_BEFORE))
-                .is_ok_and(|c| c.contains(crate::limine::ENTRY_FALLBACK))
+                .is_ok_and(|c| c.contains(crate::limine::Own::Fallback.title()))
         );
     }
 
