@@ -6680,6 +6680,60 @@ mod tests {
         assert_eq!(Config::parse(&plus).ok(), Some(menu));
     }
 
+    /// The migration E2E (`tests/e2e/migrate-live.sh`) reads Simurvan's
+    /// entry from the config the installer wrote with a line of awk. Run
+    /// that very line on the config `standard` renders, in the menu
+    /// (ADR 0178) and in the flat form before it: it finds the current
+    /// kernel's entry, its command line and its modules, in both.
+    #[test]
+    fn the_migration_e2e_reads_simurvans_entry_in_either_layout() {
+        let script = include_str!("../../../tests/e2e/migrate-live.sh");
+        let line = script
+            .lines()
+            .find(|l| l.starts_with("entry=$(awk "))
+            .expect("migrate-live.sh reads the entry with awk");
+        let menu = standard(&files(), "root=UUID=x rw").with_chains(vec![boot_manager()]);
+        let flat = Config {
+            layout: Layout::Flat,
+            ..menu.clone()
+        };
+        let current = menu
+            .entries
+            .iter()
+            .find(|e| e.own == Own::Current)
+            .expect("the current entry");
+        for config in [&menu, &flat] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let conf = t.path().join("limine.conf");
+            let text = config.render();
+            assert!(std::fs::write(&conf, &text).is_ok());
+            let out = std::process::Command::new("bash")
+                .arg("-c")
+                .arg(format!("{line}\nprintf '%s' \"$entry\""))
+                .env("conf", &conf)
+                .output()
+                .expect("bash runs");
+            let entry = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                entry
+                    .lines()
+                    .any(|l| l == format!("    cmdline: {}", current.cmdline)),
+                "{:?}: {entry:?}\n{text}",
+                config.layout
+            );
+            assert!(
+                entry.contains("    module_path: boot():/"),
+                "{:?}: {entry:?}\n{text}",
+                config.layout
+            );
+            assert!(
+                !entry.contains(TRIAL_ARGS),
+                "{:?}: {entry:?}",
+                config.layout
+            );
+        }
+    }
+
     /// ADR 0178's migration on a machine whose config is from before it:
     /// the flat config and its identifiers stay while an update or a trial
     /// names an entry, through the blessing; the boot check after it gives
