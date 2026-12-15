@@ -1693,7 +1693,7 @@ stage12() {
     cp "$STATE/limine.conf" /boot/limine/limine.conf && sync -f /boot/limine/limine.conf ||
         fail "X restore Limine's config" "$(ls -la "$STATE/limine.conf" 2>&1)"
     local d
-    [[ $(efivar LoaderEntrySelected) == simurvan && $(uname -r) == "$NEW_REL" ]] &&
+    is_normal "$(efivar LoaderEntrySelected)" && [[ $(uname -r) == "$NEW_REL" ]] &&
         pass "X the normal entry starts the new kernel ($NEW_REL)" || fail "X normal entry" "$(efivar LoaderEntrySelected) $(uname -r)"
     d=$(simurvan doctor 2>&1)
     printf '%s\n' "$d" >>"$STATE/log"
