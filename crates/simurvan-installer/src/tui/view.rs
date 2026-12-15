@@ -1,8 +1,13 @@
-//! What each screen draws (ADR 0069, ADR 0084). At the top of every screen
-//! the Simurgh gathers from its thirty birds as the journey goes on; under
-//! it a thin gold thread runs through the steps; then one rounded slate
-//! card with what the screen asks, the key caps at the bottom. Words only:
-//! what the install does in detail is in its log.
+//! What each screen draws (ADR 0069, ADR 0084, ADR 0177). *Welcome* is a
+//! title screen: the Simurgh whole and at rest, one wave of light over it
+//! as the installer starts, *Welcome to Simurvan* and *Press Enter to
+//! continue* under it, and a quiet line for each check that failed (its
+//! details behind D); no card, no thread, no key caps. From *Keyboard* on,
+//! the journey: at the top of every screen the Simurgh gathers from its
+//! thirty birds as the journey goes on; under it a thin gold thread runs
+//! through the steps; then one rounded slate card with what the screen
+//! asks, the key caps at the bottom. Words only: what the install does in
+//! detail is in its log.
 
 use super::canvas::{self, Canvas, LIGHT};
 use super::disk_map;
@@ -437,7 +442,7 @@ fn medium_line(v: &Verdict, tick: usize) -> Line<'static> {
             signer: Signer::Release,
             ..
         } => (
-            "\u{2713}",
+            "\u{2022}",
             SAGE,
             "The USB stick is intact and signed by Simurvan's release key".to_owned(),
         ),
@@ -524,41 +529,240 @@ fn finding(
     }
 }
 
-fn welcome(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
-    lines.push(heading("Welcome to Simurvan"));
-    lines.push(text(
-        "Let's put Simurvan on this computer. Nothing changes on any disk until you say so on the last screen.",
-    ));
-    lines.push(blank());
-    let missing: Vec<_> = app.checks.iter().filter(|c| !c.ok).collect();
-    let blockers = app.hardware.blockers();
-    if missing.is_empty() && blockers.is_empty() {
-        lines.push(Line::from(vec![
-            Span::styled("  \u{2713}  ", fg(SAGE)),
-            Span::styled("This computer is ready", fg(IVORY)),
-        ]));
+/// Frames from Welcome's arrival at which its title, then the line under
+/// it, begin to fade in (ADR 0177): as the wave of light leaves the bird.
+const TITLE_AT: usize = 14;
+const PROMPT_AT: usize = 20;
+/// Welcome is as it stays from this frame on.
+pub const WELCOME_FRAMES: usize = if simurgh::WAVE_FRAMES > PROMPT_AT + 4 {
+    simurgh::WAVE_FRAMES
+} else {
+    PROMPT_AT + 4
+};
+/// Welcome's title.
+pub const WELCOME: &str = "Welcome to Simurvan";
+/// The one line under it.
+pub const CONTINUE: &str = "Press Enter to continue";
+
+/// What Welcome must say before anyone goes on (ADR 0177), one line each:
+/// a computer that cannot take Simurvan (clay, Enter is held back), and a
+/// USB stick whose check found something (clay when it is damaged or could
+/// not be read; amber when it is intact but signed by another key, or was
+/// not checked). A check that passed, or is still running, says nothing:
+/// the summary says the stick's verdict again where Enter begins the
+/// install, and an install confirmed during the check waits for it.
+pub fn concerns(app: &App) -> Vec<(&'static str, Color)> {
+    let mut v = Vec::new();
+    if app.checks.iter().any(|c| !c.ok) || !app.hardware.blockers().is_empty() {
+        v.push(("This computer is not ready for Simurvan", CLAY));
     }
-    for c in missing {
-        lines.push(Line::from(vec![
-            Span::styled("  \u{2715}  ", fg(AMBER)),
-            Span::styled(format!("{}: ", c.name), fg(IVORY)),
-            Span::styled(printable(&c.detail), fg(PARCHMENT)),
-        ]));
+    match &app.medium {
+        Verdict::Bad { .. } | Verdict::Unavailable { .. } => {
+            v.push(("The USB stick could not be verified", CLAY));
+        }
+        Verdict::Good {
+            signer: Signer::Other,
+            ..
+        } => v.push((
+            "The USB stick is not signed by Simurvan's release key",
+            AMBER,
+        )),
+        Verdict::Off => v.push(("The USB stick was not checked", AMBER)),
+        Verdict::Good { .. } | Verdict::Checking { .. } => {}
+    }
+    v
+}
+
+/// A key as a cap: linen on a lifted slate.
+fn cap(k: &str) -> Span<'static> {
+    Span::styled(format!(" {k} "), Style::default().fg(LINEN).bg(LIFT))
+}
+
+/// One of [`concerns`] as Welcome says it, and where its details are.
+fn concern_line((what, col): (&str, Color)) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(what.to_owned(), fg(col)),
+        Span::styled(" \u{2014} press ", fg(DUSK)),
+        cap("D"),
+        Span::styled(" for details", fg(DUSK)),
+    ])
+}
+
+/// What D opens on Welcome: every check that failed, every stop in the
+/// hardware report with what to do about it, and what the USB stick's
+/// check found.
+fn welcome_details(app: &App, room: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for c in app.checks.iter().filter(|c| !c.ok) {
+        finding(
+            &mut lines,
+            ("\u{2022}", CLAY),
+            c.name,
+            &printable(&c.detail),
+            "",
+            room,
+        );
     }
     // What the hardware report says stops any install (ADR 0025 decision
     // 3): here, where Enter would begin it.
-    for i in blockers {
+    for i in app.hardware.blockers() {
         let (name, found) = part(app, &i.what, &i.found);
         finding(
-            lines,
-            ("\u{2715}", CLAY),
+            &mut lines,
+            ("\u{2022}", CLAY),
             &name,
             &found,
             &printable(&i.todo),
             room,
         );
     }
-    lines.push(medium_line(&app.medium, app.tick));
+    // The stick in words, its key and file count left to the log (ADR
+    // 0069, 0146).
+    let medium = match &app.medium {
+        Verdict::Good {
+            signer: Signer::Release,
+            ..
+        }
+        | Verdict::Checking { .. } => None,
+        Verdict::Good { .. } => Some((
+            AMBER,
+            "intact, but not signed by Simurvan's release key: a development build, or one someone else made".to_owned(),
+        )),
+        Verdict::Off => Some((AMBER, "not checked (turned off at start)".to_owned())),
+        Verdict::Bad { .. } | Verdict::Unavailable { .. } => {
+            Some((CLAY, printable(&app.medium.summary())))
+        }
+    };
+    if let Some((col, found)) = medium {
+        finding(&mut lines, ("\u{2022}", col), "USB stick", &found, "", room);
+    }
+    lines
+}
+
+/// A colour that fades in from night, one step a frame from `at`; none
+/// before it.
+fn rising(since: usize, at: usize, steps: &[Color]) -> Option<Color> {
+    let k = since.checked_sub(at)?;
+    steps.get(k.min(steps.len().saturating_sub(1))).copied()
+}
+
+/// Welcome (ADR 0177): a title screen, nothing but the Simurgh whole and
+/// at rest, its name and how to go on, in the middle of the night. No
+/// card, no thread, no key caps: those are the journey's, from Keyboard
+/// on. What must be said before going on (a computer that is not ready, a
+/// USB stick that did not pass its check) is one quiet line each under
+/// that, its details behind D.
+#[allow(
+    clippy::many_single_char_names,
+    reason = "x and y, w and h, and the frame are the usual names here"
+)]
+fn welcome_screen(f: &mut ratatui::Frame, app: &App) {
+    let area = f.area();
+    // The arrival plays once, when the installer starts; coming back to
+    // Welcome, it is there as it stays.
+    let n = if app.came_from == Screen::Welcome && !app.speech {
+        app.since
+    } else {
+        usize::MAX
+    };
+    // The details in a reading column; the centred lines may use nearly
+    // the whole width, so a concern stays one line at 80 columns.
+    let col_w = area.width.saturating_sub(4).min(76);
+    let under_w = area.width.saturating_sub(2).min(100);
+    let mut under: Vec<Line<'static>> = Vec::new();
+    if let Some(c) = rising(n, TITLE_AT, &[HAIRLINE, DUSK, PARCHMENT, IVORY, LINEN]) {
+        under.push(Line::styled(WELCOME, fg(c)));
+    } else {
+        under.push(blank());
+    }
+    under.push(blank());
+    let prompt = rising(n, PROMPT_AT, &[HAIRLINE, DUSK]);
+    under.push(prompt.map_or_else(blank, |c| Line::styled(CONTINUE, fg(c))));
+    // A screen reader reads the screen: the keys the screen does not show
+    // are said with it.
+    if app.speech {
+        under.push(blank());
+        under.push(Line::from(vec![
+            Span::styled("W", fg(PARCHMENT)),
+            Span::styled("  Wi-Fi     ", fg(DUSK)),
+            Span::styled("R", fg(PARCHMENT)),
+            Span::styled("  repair an installed Simurvan     ", fg(DUSK)),
+            Span::styled("Esc", fg(PARCHMENT)),
+            Span::styled("  leave", fg(DUSK)),
+        ]));
+    }
+    let said = concerns(app);
+    if prompt.is_some() || !said.is_empty() {
+        if !said.is_empty() {
+            under.push(blank());
+        }
+        for c in &said {
+            under.push(concern_line(*c));
+        }
+    }
+    if let Some(e) = &app.error {
+        under.push(blank());
+        under.push(Line::styled(printable(e), fg(AMBER)));
+    }
+    let details = if app.why {
+        welcome_details(app, usize::from(col_w))
+    } else {
+        Vec::new()
+    };
+    let under_h = rows_of(&under, under_w);
+    let details_h = if details.is_empty() {
+        0
+    } else {
+        rows_of(&details, col_w) + 1
+    };
+    let text_h = under_h + details_h;
+    // The bird as large as the screen allows with room to breathe: at most
+    // seven tenths of its height, a gap under it, a margin all round.
+    let gap: u16 = if area.height >= 30 { 2 } else { 1 };
+    let cap_h =
+        (area.height.saturating_mul(7) / 10).min(area.height.saturating_sub(text_h + gap + 4));
+    // Smaller than its smallest calm size the bird would be crumbs: then
+    // the words alone.
+    let bird = Simurgh::fitting(area.width.saturating_sub(4), cap_h).filter(|b| b.width() >= 20);
+    let bird_h = bird.map_or(0, |b| b.height() + gap);
+    let block = bird_h + text_h;
+    // A little above the middle, where a title sits.
+    let top = area.y + area.height.saturating_sub(block) * 2 / 5;
+    let col = centre(area, col_w);
+    let mut y = top + bird_h;
+    let room = (area.y + area.height).saturating_sub(y);
+    let r = Rect {
+        y,
+        height: under_h.min(room),
+        ..centre(area, under_w)
+    };
+    f.render_widget(
+        Paragraph::new(under)
+            .alignment(ratatui::layout::Alignment::Center)
+            .wrap(Wrap { trim: true }),
+        r,
+    );
+    y += r.height;
+    if !details.is_empty() {
+        let room = (area.y + area.height).saturating_sub(y + 1);
+        f.render_widget(
+            Paragraph::new(details).wrap(Wrap { trim: false }),
+            Rect {
+                y: y + 1,
+                height: (details_h - 1).min(room),
+                ..col
+            },
+        );
+    }
+    let mut c = Canvas::new(area);
+    if let Some(b) = bird {
+        let x = area.x + (area.width - b.width()) / 2;
+        simurgh::arrive(&mut c, b.at(x - area.x, top - area.y), n);
+    }
+    c.paint(f.buffer_mut(), app.rgb);
+    if app.rgb {
+        canvas::to_rgb(f.buffer_mut());
+    }
 }
 
 fn choose_disk(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
@@ -1435,16 +1639,13 @@ fn repair(app: &App, lines: &mut Vec<Line<'static>>, list_h: usize) {
 }
 
 /// The keys this screen takes, as `(key, what it does)`.
-fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
+pub(super) fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
     let ok = app.outcome == Some(Ok(()));
     let failed = matches!(app.outcome, Some(Err(_)));
     match app.screen {
-        Screen::Welcome => vec![
-            ("Enter", "begin"),
-            ("W", "Wi-Fi"),
-            ("R", "repair an installed Simurvan"),
-            ("Esc", "leave"),
-        ],
+        // Welcome shows no key caps (ADR 0177): Enter is in its words, W,
+        // R and Esc work unshown (and a screen reader hears them).
+        Screen::Welcome => Vec::new(),
         Screen::Wifi if app.wifi.as_ref().is_some_and(|w| w.typing.is_some()) => {
             vec![("Enter", "join"), ("Esc", "back")]
         }
@@ -1601,7 +1802,8 @@ fn screen_lines(
 ) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
     match app.screen {
-        Screen::Welcome => welcome(app, &mut lines, room),
+        // Welcome draws itself ([`welcome_screen`]).
+        Screen::Welcome => {}
         Screen::Keyboard => {
             lines.push(heading("Which keyboard do you type on?"));
             lines.push(hint(
@@ -1769,6 +1971,10 @@ fn opening(app: &App, area: Rect, to: Rect) -> Rect {
 pub fn draw(f: &mut ratatui::Frame, app: &App) {
     let area = f.area();
     f.render_widget(Block::default().style(Style::default().bg(NIGHT)), area);
+    if app.screen == Screen::Welcome {
+        welcome_screen(f, app);
+        return;
+    }
     let ok = app.outcome == Some(Ok(()));
     let failed = app.screen == Screen::Done && matches!(app.outcome, Some(Err(_)));
     let finished = app.screen == Screen::Done && ok;

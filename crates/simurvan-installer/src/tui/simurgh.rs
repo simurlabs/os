@@ -67,7 +67,7 @@ const SWEEP: usize = 84;
 const SX: [f32; 2] = [0.25, 0.75];
 const SY: [f32; 3] = [1.0 / 6.0, 0.5, 5.0 / 6.0];
 /// The widths the bird is drawn at, in cells, largest first.
-const WIDTHS: [u16; 9] = [60, 48, 40, 34, 28, 24, 20, 16, 12];
+const WIDTHS: [u16; 11] = [84, 72, 60, 48, 40, 34, 28, 24, 20, 16, 12];
 /// Mask pixels per side of a cluster cell (the thirty birds are found on
 /// this coarser grid).
 const COARSE: usize = 4;
@@ -1404,7 +1404,7 @@ fn paint(
             if src.2 == Part::Wing && pose.wing < 0.1 && tone > GHOST {
                 tone = tone.min(EMBERED);
             }
-            if hits < 5 && tone > DIM {
+            if hits < 5 && tone > DIM && !c.crisp {
                 if soft > 0.0 {
                     c.touch(sx, sy, tone, soft * hits as f32 / 6.0);
                 }
@@ -1873,6 +1873,78 @@ pub fn glow(c: &mut Canvas, home: Place, k: usize, tick: usize) {
             d if d < 0.3 => base.max(GOLD),
             _ => base,
         }
+    });
+}
+
+/// Frames of Welcome's arrival (ADR 0177): one wave of light over the
+/// whole bird, 1.8 s at the journey's 60 ms a frame. From here on the bird
+/// is still.
+pub const WAVE_FRAMES: usize = 30;
+
+/// The bird's eye, in mask pixels: the one gap in the gold that is kept
+/// open when Welcome's pinholes are filled.
+fn eye() -> (f32, f32) {
+    let w = mask().wf();
+    (0.837 * w, 0.263 * w)
+}
+
+/// Where a point of the mask lies from the head (0) to the tips of the
+/// tail (1): the axis the light runs along.
+fn head_to_tail(x: f32, y: f32) -> f32 {
+    let w = mask().wf();
+    let head = (0.93 * w, 0.27 * w);
+    let tip = (0.02 * w, 0.86 * w);
+    let axis = (tip.0 - head.0, tip.1 - head.1);
+    ((x - head.0) * axis.0 + (y - head.1) * axis.1) / (axis.0 * axis.0 + axis.1 * axis.1)
+}
+
+/// The bird's tone at rest on Welcome: gold, lit a little at the head and
+/// the crest of the wing, deepening to ember at the tips of the plumes.
+/// It never moves, so the title screen is calm once the wave has passed.
+fn still_tone(x: f32, y: f32) -> u8 {
+    let w = mask().wf();
+    let u = head_to_tail(x, y);
+    // The wing's upper edge and the head catch the light.
+    let crest = y < 0.16 * w || (x > 0.82 * w && y < 0.36 * w);
+    if u < 0.1 || crest {
+        BRIGHT
+    } else if u > 0.86 {
+        EMBERED
+    } else {
+        GOLD
+    }
+}
+
+/// Frame `n` of Welcome's bird (ADR 0177): the Simurgh whole and at rest,
+/// never the thirty birds. It is there from the first frame in ember, and
+/// one wave of light runs over it from its head to its tail, leaving it in
+/// its gold; from [`WAVE_FRAMES`] on, every frame is the same.
+pub fn arrive(c: &mut Canvas, home: Place, n: usize) {
+    let t = n.min(WAVE_FRAMES) as f32 / WAVE_FRAMES as f32;
+    let wave = -0.2 + 1.45 * smooth(t);
+    c.crisp = true;
+    c.bloom = if n < WAVE_FRAMES {
+        (PI * t).sin() * 0.5
+    } else {
+        0.0
+    };
+    draw(c, home, &Pose::REST, &|x, y, _| {
+        let rest = still_tone(x, y);
+        if n >= WAVE_FRAMES {
+            return rest;
+        }
+        let d = head_to_tail(x, y) - wave;
+        match d {
+            d if d.abs() < 0.05 => LIGHT,
+            d if d.abs() < 0.13 => BRIGHT.max(rest),
+            d if d > 0.0 => EMBERED,
+            _ => rest,
+        }
+    });
+    // The eye stays open.
+    let eye = home.screen_at(eye());
+    c.close_pinholes(&|x, y| {
+        (x as f32 + 0.5 - eye.0).abs() < 1.6 && (y as f32 + 0.5 - eye.1).abs() < 1.6
     });
 }
 

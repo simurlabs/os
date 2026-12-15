@@ -214,6 +214,7 @@ const SETTLE_FRAMES: usize = view::WORDS_FRAMES;
 /// Frames since a screen came are counted up to here (enough for every
 /// arrival on it).
 const SINCE_MAX: usize = 600;
+const _: () = assert!(SINCE_MAX >= view::WELCOME_FRAMES, "Welcome arrives in full");
 /// One frame of anything that moves: the animations, the Simurgh's light,
 /// a screen fading in. Keys are read between frames, never after them.
 const FRAME: Duration = Duration::from_millis(60);
@@ -346,6 +347,14 @@ pub struct App {
     pub since: usize,
     /// The screen before this one, for what this one adds (ADR 0084).
     pub came_from: Screen,
+    /// Welcome's details, opened with D (or by Enter held back): why the
+    /// computer is not ready, or what the USB stick's check found
+    /// (ADR 0177).
+    pub why: bool,
+    /// Started with a screen reader (`accessibility=` on the kernel's
+    /// command line): nothing moves, and Welcome says its quiet keys
+    /// aloud too (ADR 0177).
+    pub speech: bool,
     /// A stopped install's details put away with D.
     pub hide_log: bool,
     /// The terminal shows true colour: the palette is drawn as RGB.
@@ -458,6 +467,8 @@ impl App {
             fade: FADE_FRAMES,
             since: SINCE_MAX,
             came_from: Screen::Welcome,
+            why: false,
+            speech: false,
             hide_log: false,
             rgb: false,
             step: None,
@@ -686,6 +697,47 @@ impl App {
         }
     }
 
+    /// Welcome's keys (ADR 0177): Enter goes on, unless the computer is
+    /// not ready, which opens the details instead; D opens and closes
+    /// them; W, R and Esc are not shown but work as they always have.
+    fn welcome_key(&mut self, code: KeyCode) {
+        match code {
+            // A stop in the hardware report (ADR 0025 decision 3), or a
+            // check that failed, holds the install back here (ADR 0084).
+            KeyCode::Enter if !self.checks.iter().all(|c| c.ok) => {
+                self.why = true;
+                self.error = Some("Simurvan cannot be installed on this computer yet".into());
+            }
+            KeyCode::Enter => match self.hardware.blockers().first() {
+                None => {
+                    self.screen = Screen::Keyboard;
+                    self.why = false;
+                    self.error = None;
+                }
+                Some(i) => {
+                    self.why = true;
+                    self.error = Some(format!("{} stops the install: {}", i.what, i.todo));
+                }
+            },
+            KeyCode::Char('d' | 'D') => self.why = !self.why,
+            KeyCode::Esc => self.quit = true,
+            KeyCode::Char('w' | 'W') => {
+                self.screen = Screen::Wifi;
+                self.wifi = Some(WifiState {
+                    pending: Some(WAction::Scan),
+                    ..WifiState::default()
+                });
+                self.error = None;
+            }
+            KeyCode::Char('r' | 'R') => {
+                self.screen = Screen::Rescue;
+                self.rescue = Some(Rescue::new());
+                self.error = None;
+            }
+            _ => {}
+        }
+    }
+
     /// Frames of *Done*'s animation: the three wing beats after a finished
     /// install (ADR 0085), the landing after a stopped one (ADR 0084).
     pub fn anim_len(&self) -> usize {
@@ -784,37 +836,12 @@ impl App {
             }
         }
         match self.screen {
-            Screen::Welcome => match k.code {
-                // A stop in the hardware report (ADR 0025 decision 3) is
-                // marked here and holds the install back (ADR 0084).
-                KeyCode::Enter if !self.checks.iter().all(|c| c.ok) => {
-                    self.error = Some("fix what is marked above first".into());
-                }
-                KeyCode::Enter => match self.hardware.blockers().first() {
-                    None => {
-                        self.screen = Screen::Keyboard;
-                        self.error = None;
-                    }
-                    Some(i) => {
-                        self.error = Some(format!("{} stops the install: {}", i.what, i.todo));
-                    }
-                },
-                KeyCode::Esc => self.quit = true,
-                KeyCode::Char('w' | 'W') => {
-                    self.screen = Screen::Wifi;
-                    self.wifi = Some(WifiState {
-                        pending: Some(WAction::Scan),
-                        ..WifiState::default()
-                    });
-                    self.error = None;
-                }
-                KeyCode::Char('r' | 'R') => {
-                    self.screen = Screen::Rescue;
-                    self.rescue = Some(Rescue::new());
-                    self.error = None;
-                }
-                _ => {}
-            },
+            Screen::Welcome => {
+                // Any key ends Welcome's arrival (ADR 0177), and still
+                // does what it does.
+                self.since = SINCE_MAX;
+                self.welcome_key(k.code);
+            }
             Screen::Rescue => self.rescue_key(k.code),
             Screen::Wifi => self.wifi_key(k.code),
             Screen::Keyboard => self.picker_key(k.code, false),
@@ -1693,6 +1720,18 @@ fn disks_now() -> Result<Vec<Disk>, String> {
     disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())
 }
 
+/// Whether the kernel's command line asks for a screen reader: the ISO's
+/// *with a screen reader* entry adds `accessibility=on` (ADR 0026), and
+/// archiso's own scripts take any `accessibility=` but `off` as asking.
+pub fn speaks(cmdline: Option<&str>) -> bool {
+    cmdline.is_some_and(|c| {
+        c.split_whitespace().any(|w| {
+            w.strip_prefix("accessibility=")
+                .is_some_and(|v| !matches!(v, "off" | "0" | "no"))
+        })
+    })
+}
+
 /// Every repair job's output, on the live system.
 pub const REPAIR_LOG: &str = "/run/simurvan/repair.log";
 
@@ -1725,6 +1764,12 @@ pub fn run(reboot: bool) -> Result<(), String> {
         std::env::var("COLORTERM").ok().as_deref(),
     );
     app.loadkeys = loadkeys_now;
+    app.speech = speaks(std::fs::read_to_string("/proc/cmdline").ok().as_deref());
+    // Welcome arrives: one wave of light over the bird (ADR 0177). With a
+    // screen reader nothing moves, so it is there as it stays.
+    if !app.speech {
+        app.since = 0;
+    }
     app.source = if simurvan_install_core::image::present(&m) {
         Source::Image
     } else {
@@ -2352,7 +2397,44 @@ pub fn render_all(dir: &std::path::Path) -> Result<(), String> {
         done: 512 << 20,
         total: 1_300 << 20,
     };
+    // Welcome (ADR 0177) as it arrives, the light half way over the bird,
+    // and as it stays; then with a USB stick that failed its check, and
+    // that one's details. Cell by cell too, at the console of a
+    // 1920x1080 screen in simurvan-32 (120x33) and at 80x25, for
+    // packaging/console-font/screen.py.
+    let cells = |name: &str, a: &App| {
+        for (w, h) in [(120, 33), (80, 25)] {
+            std::fs::write(
+                dir.join(format!("{name}-{w}x{h}.cells")),
+                render_cells(a, w, h),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok::<(), String>(())
+    };
+    for (name, n) in [
+        ("0-welcome-start", 0),
+        ("0-welcome-wave", simurgh::WAVE_FRAMES / 2),
+    ] {
+        a.since = n;
+        cells(name, &a)?;
+    }
+    a.since = SINCE_MAX;
     shot("1-simurvan", &a)?;
+    cells("1-simurvan", &a)?;
+    let checking = a.medium.clone();
+    a.medium = Verdict::Bad {
+        file: "arch/x86_64/airootfs.sfs".into(),
+        detail: "does not match the signed manifest".into(),
+    };
+    cells("1-simurvan-failed", &a)?;
+    a.why = true;
+    cells("1-simurvan-failed-details", &a)?;
+    a.why = false;
+    a.speech = true;
+    cells("1-simurvan-speech", &a)?;
+    a.speech = false;
+    a.medium = checking;
     a.medium = Verdict::Good {
         key: medium::RELEASE_PRIMARY_FPR.into(),
         signer: Signer::Release,
@@ -2414,6 +2496,42 @@ pub fn render_all(dir: &std::path::Path) -> Result<(), String> {
     a.recovery = Some("123456-234567-345678-456789-567890-678901-789012-890123".into());
     shot("9-done-recovery-key", &a)?;
     Ok(())
+}
+
+/// A screen at a size cell by cell, one line each: its glyph, then its
+/// colour and its ground as RGB (`--render`'s `.cells` files, which
+/// `packaging/console-font/screen.py` draws in the console's own font).
+#[allow(
+    clippy::many_single_char_names,
+    reason = "x and y, w and h, and the frame are the usual names here"
+)]
+pub fn render_cells(app: &App, w: u16, h: u16) -> String {
+    use std::fmt::Write as _;
+    let mut t = match Terminal::new(ratatui::backend::TestBackend::new(w, h)) {
+        Ok(t) => t,
+        Err(e) => return e.to_string(),
+    };
+    if t.draw(|f| draw(f, app)).is_err() {
+        return String::new();
+    }
+    let mut buf = t.backend().buffer().clone();
+    canvas::to_rgb(&mut buf);
+    let hex = |c: ratatui::style::Color, or: &str| match c {
+        ratatui::style::Color::Rgb(r, g, b) => format!("{r:02X}{g:02X}{b:02X}"),
+        _ => or.to_owned(),
+    };
+    let mut s = format!("{w} {h}\n");
+    for cell in buf.content() {
+        let sym = cell.symbol();
+        let sym = if sym.is_empty() { " " } else { sym };
+        let _ = writeln!(
+            s,
+            "{sym}\t{}\t{}",
+            hex(cell.fg, theme::PALETTE[7].1),
+            hex(cell.bg, theme::PALETTE[0].1)
+        );
+    }
+    s
 }
 
 /// The text of a screen at a size, for tests and [`render_all`].
@@ -3181,17 +3299,27 @@ mod tests {
     fn the_first_screen_shows_the_medium_check() {
         let t = tempfile::tempdir().expect("temp dir");
         let mut a = app(t.path());
+        // ADR 0177: a check still running says nothing on Welcome.
         let _ = a.set_medium(Verdict::Checking { done: 1, total: 4 });
-        assert!(render_text(&a, 100, 34).contains("Checking the USB stick \u{00B7} 25 %"));
+        let text = render_text(&a, 100, 34);
+        assert!(text.contains(view::CONTINUE), "{text}");
+        assert!(!text.contains("USB stick"), "{text}");
         let _ = a.set_medium(Verdict::Good {
             key: "AB".repeat(20),
             signer: Signer::Other,
             files: 9,
         });
+        // ADR 0146: another key than the release key is said on the screen,
+        // in one line (ADR 0177), and in full behind D.
         let text = render_text(&a, 100, 34);
-        // ADR 0146: another key than the release key is said on the screen.
         assert!(
-            text.contains("The USB stick is intact, but not signed by Simurvan's release key"),
+            text.contains("The USB stick is not signed by Simurvan's release key \u{2014} press  D  for details"),
+            "{text}"
+        );
+        let _ = a.key(key(KeyCode::Char('d')));
+        let text = render_text(&a, 100, 34);
+        assert!(
+            text.contains("intact, but not signed by Simurvan's release key"),
             "{text}"
         );
         // ADR 0069: the file count and the signing key are in the log.
@@ -3225,14 +3353,17 @@ mod tests {
             signer: Signer::Other,
             files: 9,
         };
+        // Welcome (ADR 0177): the release key says nothing, not even with
+        // D pressed; another key is one amber line, with its details.
         let mut a = app(t.path());
         let _ = a.set_medium(release.clone());
-        let text = render_text(&a, 100, 34);
-        assert!(
-            text.contains("The USB stick is intact and signed by Simurvan's release key"),
-            "{text}"
-        );
-        assert!(!text.contains("8D349A10"), "{text}");
+        for why in [false, true] {
+            a.why = why;
+            let text = render_text(&a, 100, 34);
+            assert!(!text.contains("USB stick"), "{text}");
+            assert!(!text.contains("8D349A10"), "{text}");
+        }
+        a.why = false;
         let _ = a.set_medium(other.clone());
         let text = render_text(&a, 100, 34);
         assert!(
@@ -3240,6 +3371,20 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("and signed by"), "{text}");
+        assert_eq!(
+            view::concerns(&a),
+            [(
+                "The USB stick is not signed by Simurvan's release key",
+                view_theme::AMBER
+            )]
+        );
+        a.why = true;
+        let text = render_text(&a, 100, 34);
+        assert!(text.contains("development build"), "{text}");
+        assert!(
+            !text.contains("ABABABAB") && !text.contains("and signed by"),
+            "{text}"
+        );
         // On the summary, where Enter begins the install: another key is
         // said there too; the release key leaves the screen as it was.
         let mut a = at_sure(t.path());
@@ -3468,15 +3613,23 @@ mod tests {
             "stop\tsecure boot\ton\tturn Secure Boot off in the firmware settings\n",
             "stop\tdisk /dev/vda\tthe disk reports that it is failing\tinstall to another disk\n",
         ));
-        // ADR 0084: what stops any install is marked on Welcome, where
-        // Enter would begin it, and Enter does not.
+        // ADR 0084, 0177: what stops any install is one clay line on
+        // Welcome, where Enter would begin it; Enter does not, and opens
+        // what stops it.
         let text = render_text(&a, 100, 34);
-        assert!(text.contains("\u{2715}  Secure Boot"), "{text}");
-        assert!(text.contains("turn Secure Boot off"), "{text}");
-        assert!(!text.contains("This computer is ready"), "{text}");
+        assert!(
+            text.contains("This computer is not ready for Simurvan \u{2014} press  D  for details"),
+            "{text}"
+        );
+        assert!(!text.contains("turn Secure Boot off"), "{text}");
         assert!(!text.contains("/dev/"), "{text}");
         let _ = a.key(key(KeyCode::Enter));
         assert_eq!(a.screen, Screen::Welcome, "Secure Boot on stops here");
+        assert!(a.why, "Enter opens the details");
+        let text = render_text(&a, 100, 34);
+        assert!(text.contains("\u{2022}  Secure Boot"), "{text}");
+        assert!(text.contains("turn Secure Boot off"), "{text}");
+        assert!(!text.contains("/dev/"), "{text}");
         assert!(
             a.error
                 .as_deref()
@@ -3558,6 +3711,7 @@ mod tests {
             "stop\tsecure boot\ton, and the firmware enforces it for every loader it boots\tturn Secure Boot off in the firmware settings, then start the installer again from the USB stick\n",
             "stop\tfirmware\tlegacy BIOS\tstart the computer in UEFI mode\n",
         ));
+        a.why = true;
         let text = render_text(&a, 100, 40);
         for label in ["Secure Boot", "Firmware"] {
             assert!(text.contains(label), "{label}\n{text}");
@@ -3575,12 +3729,14 @@ mod tests {
                 .find("on, and the firmware")
                 .expect("its finding"),
         );
+        // Welcome has no card (ADR 0177): a wrapped line starts under its
+        // text, not under the mark.
         let next = rows[first + 1];
-        let edge = at(next, next.find('\u{2502}').expect("the card's edge"));
+        let mark = at(rows[first], rows[first].find('\u{2022}').expect("its mark"));
         let starts = next
             .chars()
             .enumerate()
-            .skip(edge + 1)
+            .skip(mark + 1)
             .find(|&(_, c)| !c.is_whitespace())
             .map(|(i, _)| i)
             .expect("a continued line");
@@ -3688,6 +3844,13 @@ mod tests {
         assert!(text.contains("Graphics: virtual GPU without 3D"), "{text}");
         a.screen = Screen::Welcome;
         a.hardware = Report::parse("stop\tgpu\tsomething ([1234:1111]) atkbd\tremove it\n");
+        // Welcome says the stop in one line; its details are behind D.
+        let text = render_text(&a, 160, 50);
+        assert!(
+            text.contains("not ready for Simurvan") && !text.contains("Graphics"),
+            "{text}"
+        );
+        let _ = a.key(key(KeyCode::Char('d')));
         let text = render_text(&a, 160, 50);
         assert!(
             text.contains("Graphics") && !text.contains("[1234:1111]"),
@@ -4079,10 +4242,18 @@ mod tests {
                 let text = render_text(&a, w, h);
                 // The stepper names where the install is; the small name in
                 // the corner is gone (the large one is the only one).
-                assert!(
-                    text.contains(STEPPER[stepper_at(s)]),
-                    "{s:?} {w}x{h}\n{text}"
-                );
+                // Welcome has no thread at all (ADR 0177).
+                if s == Screen::Welcome {
+                    assert!(
+                        !text.contains(STEPPER[1]) && !text.contains(['\u{2500}', '\u{2501}']),
+                        "{s:?} {w}x{h}\n{text}"
+                    );
+                } else {
+                    assert!(
+                        text.contains(STEPPER[stepper_at(s)]),
+                        "{s:?} {w}x{h}\n{text}"
+                    );
+                }
                 assert!(!text.contains("S I M U R V A N"), "{s:?} {w}x{h}");
             }
         }
@@ -4091,6 +4262,248 @@ mod tests {
         a.outcome = Some(Err("Install the base system: no space".into()));
         a.screen = Screen::Done;
         assert!(render_text(&a, 100, 37).contains("The install stopped."));
+    }
+
+    /// Welcome as it stays, its text by row, and the rows the bird is on
+    /// (ADR 0177).
+    fn welcome_rows(a: &App, w: u16, h: u16) -> Vec<String> {
+        render_text(a, w, h).lines().map(str::to_owned).collect()
+    }
+
+    /// The words on Welcome: every row with a letter in it, trimmed.
+    fn welcome_words(a: &App, w: u16, h: u16) -> Vec<String> {
+        welcome_rows(a, w, h)
+            .into_iter()
+            .filter(|r| r.chars().any(char::is_alphabetic))
+            .map(|r| r.trim().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn welcome_says_only_its_name_and_how_to_go_on_when_every_check_passes() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = app(t.path());
+        let _ = a.set_medium(Verdict::Good {
+            key: medium::RELEASE_PRIMARY_FPR.into(),
+            signer: Signer::Release,
+            files: 9,
+        });
+        for (w, h) in [(80, 25), (100, 37), (120, 33), (160, 50)] {
+            assert_eq!(
+                welcome_words(&a, w, h),
+                [view::WELCOME, view::CONTINUE],
+                "{w}x{h}"
+            );
+        }
+        // A check still running says nothing either.
+        let _ = a.set_medium(Verdict::Checking { done: 1, total: 4 });
+        assert_eq!(welcome_words(&a, 100, 37), [view::WELCOME, view::CONTINUE]);
+    }
+
+    #[test]
+    fn welcome_has_no_card_thread_key_caps_or_ticks() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = app(t.path());
+        let _ = a.set_medium(Verdict::Good {
+            key: medium::RELEASE_PRIMARY_FPR.into(),
+            signer: Signer::Release,
+            files: 9,
+        });
+        for (w, h) in [(80, 25), (120, 33), (160, 50)] {
+            let text = render_text(&a, w, h);
+            for c in [
+                '\u{256D}', '\u{256E}', '\u{2570}', '\u{256F}', '\u{2502}', // card
+                '\u{2500}', '\u{2501}', '\u{25CF}', '\u{25CB}', // thread
+                '\u{2713}', '\u{2715}', // ticks and crosses
+            ] {
+                assert!(!text.contains(c), "U+{:04X} at {w}x{h}\n{text}", c as u32);
+            }
+            for word in ["Keyboard", "Esc", "begin", "Wi-Fi", "repair", "leave"] {
+                assert!(!text.contains(word), "{word} at {w}x{h}\n{text}");
+            }
+            assert_eq!(view::keys(&a), []);
+        }
+    }
+
+    #[test]
+    fn each_failing_check_is_one_line_on_welcome_with_d_for_details() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let cases: Vec<(Verdict, &str)> = vec![
+            (
+                Verdict::Bad {
+                    file: "arch/x86_64/airootfs.sfs".into(),
+                    detail: "does not match the signed manifest".into(),
+                },
+                "The USB stick could not be verified",
+            ),
+            (
+                Verdict::Unavailable {
+                    detail: "the stick is gone".into(),
+                },
+                "The USB stick could not be verified",
+            ),
+            (
+                Verdict::Good {
+                    key: "AB".repeat(20),
+                    signer: Signer::Other,
+                    files: 9,
+                },
+                "The USB stick is not signed by Simurvan's release key",
+            ),
+            (Verdict::Off, "The USB stick was not checked"),
+        ];
+        for (v, line) in cases {
+            let mut a = app(t.path());
+            let _ = a.set_medium(v);
+            for (w, h) in [(80, 25), (120, 33)] {
+                let words = welcome_words(&a, w, h);
+                assert_eq!(words.len(), 3, "{w}x{h} {words:?}");
+                assert_eq!(words[..2], [view::WELCOME, view::CONTINUE]);
+                assert_eq!(words[2], format!("{line} \u{2014} press  D  for details"));
+            }
+            // D opens the details and closes them again.
+            let _ = a.key(key(KeyCode::Char('d')));
+            assert!(a.why && welcome_words(&a, 120, 33).len() > 3);
+            let _ = a.key(key(KeyCode::Char('D')));
+            assert!(!a.why && welcome_words(&a, 120, 33).len() == 3);
+        }
+        // A computer that is not ready, in clay, Enter held back.
+        let mut a = app(t.path());
+        a.hardware =
+            Report::parse("stop\tfirmware\tlegacy BIOS\tstart the computer in UEFI mode\n");
+        assert_eq!(
+            view::concerns(&a),
+            [("This computer is not ready for Simurvan", view_theme::CLAY)]
+        );
+        let _ = a.key(key(KeyCode::Enter));
+        assert_eq!(a.screen, Screen::Welcome);
+        assert!(render_text(&a, 80, 25).contains("start the computer in UEFI mode"));
+    }
+
+    #[test]
+    fn welcome_fits_80x25_with_everything_it_can_say() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = app(t.path());
+        a.hardware =
+            Report::parse("stop\tsecure boot\ton\tturn Secure Boot off in the firmware settings\n");
+        let _ = a.set_medium(Verdict::Bad {
+            file: "arch/x86_64/airootfs.sfs".into(),
+            detail: "does not match the signed manifest".into(),
+        });
+        a.speech = true;
+        a.why = true;
+        let text = render_text(&a, 80, 25);
+        for want in [
+            view::WELCOME,
+            view::CONTINUE,
+            "Esc  leave",
+            "This computer is not ready for Simurvan",
+            "The USB stick could not be verified",
+            "turn Secure Boot off",
+            "the install medium is damaged",
+        ] {
+            assert!(text.contains(want), "{want}\n{text}");
+        }
+        // Nothing is cut off at the foot: the last line written has a blank
+        // row under it.
+        let rows = welcome_rows(&a, 80, 25);
+        assert!(rows.last().is_some_and(|r| r.trim().is_empty()), "{text}");
+        // With less to say, the bird is there above the words.
+        a.why = false;
+        a.speech = false;
+        let rows = welcome_rows(&a, 80, 25);
+        let title = rows
+            .iter()
+            .position(|r| r.contains(view::WELCOME))
+            .expect("title");
+        assert!(
+            rows[..title].iter().any(|r| r.contains('\u{2588}')),
+            "{}",
+            rows.join("\n")
+        );
+    }
+
+    #[test]
+    fn welcomes_bird_is_whole_without_an_outline() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let a = app(t.path());
+        for (w, h) in [(80, 25), (120, 33), (160, 50)] {
+            let mut term =
+                Terminal::new(ratatui::backend::TestBackend::new(w, h)).expect("terminal");
+            term.draw(|f| view::draw(f, &a)).expect("draw");
+            let buf = term.backend().buffer().clone();
+            let mut gold = 0;
+            for c in buf.content() {
+                if c.symbol().trim().is_empty() {
+                    continue;
+                }
+                // The thirty birds' rim is hairline: none here, every cell
+                // of the bird in its gold.
+                assert_ne!(c.fg, view_theme::HAIRLINE, "an outline cell at {w}x{h}");
+                if c.symbol()
+                    .chars()
+                    .all(|ch| ('\u{2580}'..='\u{259F}').contains(&ch))
+                {
+                    gold += 1;
+                }
+            }
+            assert!(gold > 100, "{gold} cells of bird at {w}x{h}");
+        }
+    }
+
+    #[test]
+    fn welcomes_arrival_is_the_same_every_time_and_any_key_ends_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mut a = app(t.path());
+        a.since = 0;
+        let frames: Vec<String> = (0..=view::WELCOME_FRAMES)
+            .map(|n| {
+                a.since = n;
+                render_text(&a, 120, 33)
+            })
+            .collect();
+        for (n, f) in frames.iter().enumerate() {
+            a.since = n;
+            assert_eq!(&render_text(&a, 120, 33), f, "frame {n} differs");
+        }
+        // It moves, then stays: the first frame has no words yet, the last
+        // is Welcome as it stays.
+        assert!(!frames[0].contains(view::WELCOME));
+        a.since = SINCE_MAX;
+        let settled = render_text(&a, 120, 33);
+        assert_eq!(frames[view::WELCOME_FRAMES], settled);
+        assert_ne!(frames[view::WELCOME_FRAMES / 2], settled);
+        // Any key ends it, and does what it does (D opens nothing to show).
+        for k in [KeyCode::Char('x'), KeyCode::Char('d'), KeyCode::Left] {
+            a.since = 3;
+            a.why = false;
+            let _ = a.key(key(k));
+            assert_eq!(a.screen, Screen::Welcome);
+            assert_eq!(a.since, SINCE_MAX, "{k:?}");
+        }
+        a.since = 3;
+        let _ = a.key(key(KeyCode::Enter));
+        assert_eq!(a.screen, Screen::Keyboard);
+    }
+
+    #[test]
+    fn a_screen_reader_is_asked_for_on_the_kernel_command_line() {
+        assert!(speaks(Some(
+            "archisobasedir=arch archisosearchuuid=2026 fbcon=nodefer accessibility=on quiet\n"
+        )));
+        assert!(speaks(Some("accessibility=1")));
+        assert!(speaks(Some("accessibility=")));
+        for no in [
+            None,
+            Some(""),
+            Some("archisobasedir=arch quiet splash"),
+            Some("accessibility=off"),
+            Some("accessibility=0"),
+            Some("accessibility=no"),
+            Some("noaccessibility=on"),
+        ] {
+            assert!(!speaks(no), "{no:?}");
+        }
     }
 
     #[test]
@@ -4703,7 +5116,12 @@ mod tests {
             exec: Rx(std::cell::RefCell::new(Vec::new())),
             arch: simurvan_system::Arch::X86_64,
         };
+        // R is not shown on Welcome (ADR 0177), but said to a screen
+        // reader, and works either way.
+        assert!(!render_text(&a, 120, 40).contains("repair"));
+        a.speech = true;
         assert!(render_text(&a, 120, 40).contains("R  repair an installed Simurvan"));
+        a.speech = false;
         let _ = a.key(key(KeyCode::Char('r')));
         assert_eq!(a.screen, Screen::Rescue);
         assert!(render_text(&a, 120, 40).contains("Looking for an installed Simurvan"));
@@ -5040,7 +5458,12 @@ mod tests {
             exec: Iwd(std::cell::RefCell::new(Vec::new())),
             arch: simurvan_system::Arch::X86_64,
         };
+        // W is not shown on Welcome (ADR 0177), but said to a screen
+        // reader, and works either way.
+        assert!(!render_text(&a, 120, 40).contains("Wi-Fi"));
+        a.speech = true;
         assert!(render_text(&a, 120, 40).contains("W  Wi-Fi"));
+        a.speech = false;
         let _ = a.key(key(KeyCode::Char('w')));
         assert_eq!(a.screen, Screen::Wifi);
         assert!(render_text(&a, 120, 40).contains("Looking for Wi-Fi networks"));

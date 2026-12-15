@@ -61,6 +61,9 @@ pub struct Canvas {
     soft: Vec<(u8, f32)>,
     /// Light around the bird, RGB only (0 none).
     pub bloom: f32,
+    /// Edges drawn in the bird's own tone, not a step darker: Welcome's
+    /// still bird, whose silhouette reads cleaner flat (ADR 0177).
+    pub crisp: bool,
 }
 
 impl Canvas {
@@ -74,6 +77,7 @@ impl Canvas {
             tone: vec![NONE; w * h],
             soft: Vec::new(),
             bloom: 0.0,
+            crisp: false,
         }
     }
 
@@ -138,6 +142,114 @@ impl Canvas {
             .collect();
         for i in inner {
             self.tone[i] = NONE;
+        }
+    }
+
+    /// The bird's silhouette made clean for a still picture (ADR 0177):
+    /// at a small size the logo's finest inner lines become single
+    /// sub-cells of night, which read as specks, not lines, and its finest
+    /// tips as crumbs of gold apart from it. Every empty sub-cell with gold
+    /// on three or four sides, and every small pocket of night that gold
+    /// closes in, is filled in the dimmest gold around it, but those
+    /// `keep` keeps (the eye); then every crumb of one or two lit
+    /// sub-cells is put out.
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "x and y, w and h, and the frame are the usual names here"
+    )]
+    pub fn close_pinholes(&mut self, keep: &dyn Fn(usize, usize) -> bool) {
+        // Pockets of night the gold closes in are a few sub-cells at most.
+        const POCKET: usize = 6;
+        let (w, h) = (self.w, self.h);
+        let lit = |t: u8| t > GHOST;
+        let around = |x: usize, y: usize| {
+            [
+                (x.wrapping_sub(1), y),
+                (x + 1, y),
+                (x, y.wrapping_sub(1)),
+                (x, y + 1),
+            ]
+            .into_iter()
+            .filter(move |&(x, y)| x < w && y < h)
+        };
+        // Night with gold on three sides or four.
+        let mut fill = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                if self.tone[y * w + x] != NONE || keep(x, y) {
+                    continue;
+                }
+                let t: Vec<u8> = around(x, y)
+                    .map(|(x, y)| self.tone[y * w + x])
+                    .filter(|t| lit(*t))
+                    .collect();
+                if t.len() >= 3 {
+                    fill.push((x, y, t.iter().copied().min().unwrap_or(GOLD)));
+                }
+            }
+        }
+        for (x, y, t) in fill {
+            self.tone[y * w + x] = t;
+        }
+        // Pockets of night the gold closes in: what night cannot reach
+        // from the canvas's edge.
+        let mut seen = vec![false; w * h];
+        for start in 0..w * h {
+            if seen[start] || lit(self.tone[start]) {
+                continue;
+            }
+            let mut part = vec![start];
+            seen[start] = true;
+            let (mut i, mut edge, mut kept, mut ground) = (0, false, false, LIGHT);
+            while i < part.len() {
+                let (x, y) = (part[i] % w, part[i] / w);
+                i += 1;
+                edge |= x == 0 || y == 0 || x + 1 == w || y + 1 == h;
+                kept |= keep(x, y);
+                for (nx, ny) in around(x, y) {
+                    let j = ny * w + nx;
+                    let t = self.tone[j];
+                    if lit(t) {
+                        ground = ground.min(t);
+                    } else if !seen[j] {
+                        seen[j] = true;
+                        part.push(j);
+                    }
+                }
+            }
+            if !edge && !kept && part.len() <= POCKET {
+                for j in part {
+                    self.tone[j] = ground;
+                }
+            }
+        }
+        // Crumbs: lit sub-cells touching (corners too) one other at most.
+        let mut seen = vec![false; w * h];
+        for start in 0..w * h {
+            if seen[start] || !lit(self.tone[start]) {
+                continue;
+            }
+            let mut part = vec![start];
+            seen[start] = true;
+            let mut i = 0;
+            while i < part.len() {
+                let (x, y) = (part[i] % w, part[i] / w);
+                i += 1;
+                for dy in 0..3 {
+                    for dx in 0..3 {
+                        let (nx, ny) = ((x + dx).wrapping_sub(1), (y + dy).wrapping_sub(1));
+                        if nx < w && ny < h && !seen[ny * w + nx] && lit(self.tone[ny * w + nx]) {
+                            seen[ny * w + nx] = true;
+                            part.push(ny * w + nx);
+                        }
+                    }
+                }
+            }
+            if part.len() <= 2 {
+                for j in part {
+                    self.tone[j] = NONE;
+                }
+            }
         }
     }
 
