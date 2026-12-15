@@ -350,13 +350,13 @@ jobs:
       # (audit LOGIN-TAB).
       - name: The password field's keys (qmltestrunner)
         run: pacman -S --noconfirm --needed qt6-declarative && bash tests/greeter_keys_test.sh
-      # ADR 0081: the field's feather wing as Qt draws it (qmltestrunner,
+      # ADR 0179: the field's row of dots as Qt draws it (qmltestrunner,
       # offscreen, software renderer) at 1024x768, 1920x1080 and 2560x1600:
-      # the length is not on the screen, a key makes no image, the glint,
-      # the ember of a wrong password, Tab's gilt, the Caps Lock and layout
-      # hint.
-      - name: The password field's feather wing (qmltestrunner, three sizes)
-        run: bash tests/feather_wing_test.sh
+      # a dot a character, centred, well clear of the bird, a key makes
+      # nothing new, no light across the bird, a wrong password quiet,
+      # Tab's gilt, the Caps Lock and layout hint.
+      - name: The password field's dots (qmltestrunner, three sizes)
+        run: bash tests/login_dots_test.sh
       # ADR 0082: the login screen's light of the hour as Qt draws it
       # (qmltestrunner, offscreen, software renderer) at 1024x768, 1920x1080
       # and 2560x1600: no light is the boot screen's bird, each hour's
@@ -369,14 +369,15 @@ jobs:
       # (shell/components/FirstFrame.qml under qmltestrunner, offscreen).
       - name: The island and the rail are counted once drawn (qmltestrunner)
         run: bash tests/first_frame_test.sh
-      # ADR 0083: the boot screen's passphrase field as Plymouth itself draws
-      # it (the real script in plymouthd, its X11 renderer in Xvfb) at nine
-      # sizes: the login screen's wing to the pixel, 7 of 13 lit for any
-      # length 1..100, the line one length, a wrong passphrase in ember.
-      - name: The boot screen's passphrase wing (plymouthd in Xvfb, nine sizes)
+      # ADR 0083, 0179: the boot screen's passphrase field as Plymouth
+      # itself draws it (the real script in plymouthd, its X11 renderer in
+      # Xvfb) at nine sizes: the login screen's dots to the pixel, a dot a
+      # character up to the line's room, the line one length, a wrong
+      # passphrase in ember.
+      - name: The boot screen's passphrase dots (plymouthd in Xvfb, nine sizes)
         run: |
           pacman -S --noconfirm --needed plymouth gtk3 xorg-server-xvfb xdotool imagemagick python-pillow
-          BOOT_WING_OUT=$PWD/boot-wing bash tests/boot_wing_test.sh
+          BOOT_DOTS_OUT=$PWD/boot-dots bash tests/boot_dots_test.sh
       # ADR 0091: the boot screen's Caps Lock hint as Plymouth draws it (the
       # real script in plymouthd in Xvfb, Caps Lock answered from the X
       # server's by tests/plymouth/caps_x11.c) at nine sizes: the login
@@ -389,7 +390,7 @@ jobs:
           name: login-screen
           path: |
             greeter.png
-            boot-wing/*.png
+            boot-dots/*.png
             boot-caps/*.png
           if-no-files-found: ignore
       # setup-user (theme files, includes, migration) needs the binary too.

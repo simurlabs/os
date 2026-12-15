@@ -243,7 +243,7 @@ Scope {
     }
 
     // Esc while greetd checks the password (ADR 0162): the person gives
-    // the login up. Nothing was refused, so no ember, no shiver and no
+    // the login up. Nothing was refused, so no ember and no
     // words: the field is open and empty again. Never once greetd accepted
     // it (launching).
     function giveUp() {
@@ -483,10 +483,10 @@ Scope {
                     words: root.chosen !== "" ? root.chosen
                         : root.message !== "" ? Z.failureWords(root.message)
                         : root.askingName ? People.nameWords(root.users.length) : ""
-                    onTyped: {
-                        bird.glint();
-                        root.message = "";
-                    }
+                    // ADR 0179: a key sends no light across the bird; its
+                    // opening trace (ADR 0077) runs on while the password is
+                    // typed, and only Return ends it.
+                    onTyped: root.message = ""
                     onSubmitted: password => root.login(password)
                     onChooseUser: step => root.choose(step)
                     onAskName: root.askName()
@@ -495,7 +495,6 @@ Scope {
                         target: root
                         function onRejected() {
                             field.wrong = true;
-                            bird.shiver();
                             field.takeFocus();
                         }
                         function onCapsSeen(on) {

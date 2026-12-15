@@ -437,7 +437,7 @@ Item {
 
         function test_b_an_image_in_pam_words_is_never_loaded() {
             const w = wordsItem();
-            const img = "<img src=\"file:///usr/share/simurvan/greeter/art/feather.png\" width=\"600\" height=\"600\">";
+            const img = "<img src=\"file:///usr/share/simurvan/greeter/art/simurgh.svg\" width=\"600\" height=\"600\">";
             field.words = img;
             verify(w.implicitHeight < 100, "UI-8: no 600 px picture under the line (" + w.implicitHeight + " px high)");
             asPlain(w, "an <img> in PAM's words");

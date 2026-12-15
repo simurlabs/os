@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The boot screen's Caps Lock hint (ADR 0091) drawn by Plymouth itself: the
 # real simurvan.script and its images in plymouthd, on its X11 renderer in
-# an X server of each size (Xvfb), as tests/boot_wing_test.sh runs them, the
+# an X server of each size (Xvfb), as tests/boot_dots_test.sh runs them, the
 # passphrase asked as systemd asks it, Caps Lock turned with its key
 # (xdotool), the screen read back (tests/boot_caps.py says what each
 # picture must be).
@@ -9,7 +9,7 @@
 #   - before an ask, or with Caps Lock off: nothing under the line, and
 #     Caps Lock asked only while a passphrase is asked;
 #   - Caps Lock on: the login screen's words, pixel for pixel in its place,
-#     centred, whole, clear of the line and the wing; the wing and the line
+#     centred, whole, clear of the line and the dots; the dots and the line
 #     unchanged; nothing moves; with typing, a wrong passphrase, and gone
 #     once it is off or the passphrase given in;
 #   - at 800x600, 1024x768, 1366x768, 1920x1080, 2560x1440, 2560x1600,
@@ -23,7 +23,7 @@
 #   sudo tests/boot_caps_test.sh            (every size)
 #   sudo BOOT_CAPS_SIZES="1920x1080" tests/boot_caps_test.sh
 #
-# Needs what tests/boot_wing_test.sh needs, a C compiler with Xlib's
+# Needs what tests/boot_dots_test.sh needs, a C compiler with Xlib's
 # headers (Arch: base-devel, libx11; apt: gcc, libx11-dev) and Inter
 # 4.1's Inter.ttc (Arch: inter-font; elsewhere BOOT_CAPS_INTER=FILE). CI:
 # the Arch job.

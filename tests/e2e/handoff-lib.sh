@@ -31,13 +31,18 @@
 #                            as "E2E-TIME enter-to-desktop MS".
 #
 # Runner (iso-x86_64.sh, dualboot-x86_64.sh), after the VM stopped:
-#   e2e_handoff_verdict TSV LOG
+#   e2e_handoff_verdict TSV LOG [nosplash]
 #                            the verdict on boot 1's handoff, one line that
 #                            starts PASS, MEASURE or FAIL. FAIL (exit 1)
 #                            only when the guest said every hop is built
 #                            and the screen still showed a console frame:
 #                            until then a frame not held is a measurement
 #                            (exit 0), never a red check (ADR 0048).
+#                            With "nosplash" (ADR 0180: a boot with no boot
+#                            screen, judged to the login screen by
+#                            check_handoff.py --nosplash) only the span from
+#                            the password to the desktop is judged
+#                            (--held-from-login).
 #
 #   e2e_login_verdict TSV LOG [TIMINGS]
 #                            ADR 0074: the verdict on boot 1's login, one
@@ -259,8 +264,9 @@ e2e_handoff_speed() { # e2e_handoff_speed: the cover's speed line, or nothing
     printf '%s\n' "$line"
 }
 
-e2e_handoff_verdict() { # e2e_handoff_verdict TSV LOG: PASS|MEASURE|FAIL line; 1 only for FAIL
-    local tsv=$1 log=$2 check hops='' line h missing='' verdict rc
+e2e_handoff_verdict() { # e2e_handoff_verdict TSV LOG [nosplash]: PASS|MEASURE|FAIL line; 1 only for FAIL
+    local tsv=$1 log=$2 mode=--held check hops='' line h missing='' verdict rc
+    [[ ${3:-} == nosplash ]] && mode=--held-from-login
     check=${HANDOFF_CHECK:-$(dirname -- "${BASH_SOURCE[0]}")/check_handoff.py}
     # The guest's last word on its hops (a boot says it once).
     line=$(grep -a 'E2E-HANDOFF-HOPS ' "$log" 2>/dev/null | tail -n 1 | tr -d '\r')
@@ -272,7 +278,7 @@ e2e_handoff_verdict() { # e2e_handoff_verdict TSV LOG: PASS|MEASURE|FAIL line; 1
         verdict="not watched (no $(basename -- "$tsv"))"
         rc=1
     else
-        verdict=$(python3 "$check" --held "$tsv" 2>&1)
+        verdict=$(python3 "$check" "$mode" "$tsv" 2>&1)
         rc=$?
     fi
     if ((rc == 0)); then

@@ -180,9 +180,40 @@ pub const DEVELOPER: [&str; 15] = [
 ///
 /// `vt.default_red=26 vt.default_grn=29 vt.default_blu=36` (ADR 0040, ADR
 /// 0070): the console's black is the boot screen's night, Zafaran night, so
-/// the console the kernel shows between the boot screen and the login
-/// screen is not black.
-pub const QUIET: &str = "quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36";
+/// the console the kernel shows before the login screen is not black.
+///
+/// `udev.log_level=3 systemd.show_status=false` (ADR 0180): nothing of
+/// udev's or systemd's is ever written on the screen, in the initramfs or
+/// after it (the plain names apply in both): with no boot screen in front
+/// of it, the console between the firmware's logo and the login screen is
+/// the night alone. Emergency mode and a passphrase asked without Plymouth
+/// still speak; a status line of a slow start does not.
+pub const QUIET: &str = "quiet loglevel=3 udev.log_level=3 systemd.show_status=false vt.global_cursor_default=0 fbcon=nodefer initramfs_async=0 vt.default_red=26 vt.default_grn=29 vt.default_blu=36";
+
+/// The boot screen (ADR 0180), only where something is asked before the
+/// login screen: an encrypted root's passphrase (ADR 0024) is asked in
+/// Plymouth's field (ADR 0072, 0179). Plymouth shows nothing until it asks
+/// ([`PLYMOUTHD_CONF`]'s `ShowDelay`).
+pub const BOOT_SCREEN: &str = "splash";
+
+/// No boot screen at all (ADR 0180): with nothing to ask before the login
+/// screen, the firmware's logo gives way to the night and the login screen,
+/// Simurvan's own first picture. Plymouth's units in the initramfs and in
+/// the system skip themselves on it (`ConditionKernelCommandLine`), and
+/// Simurvan's drop-ins skip `plymouth-quit` and `plymouth-quit-wait` too,
+/// so greetd waits on none of them.
+pub const NO_BOOT_SCREEN: &str = "plymouth.enable=0";
+
+/// Plymouth's settings on the installed system. `DeviceScale=1` (ADR
+/// 0083): laid out in the screen's own pixels, as on the live ISO (ADR
+/// 0070); Plymouth's own scale would draw the bird and the passphrase's
+/// field at half the pixels and stretch them on a high-DPI screen; the script
+/// sizes everything from the screen's height. `ShowDelay=30` (ADR 0180):
+/// Plymouth runs only to ask an encrypted root's passphrase, and an ask
+/// shows it at once (plymouthd cancels a pending delay for it), so nothing
+/// is drawn before the ask; a boot that asks nothing and is still going
+/// after 30 s shows the bird, not a silent night.
+pub const PLYMOUTHD_CONF: &str = "[Daemon]\nTheme=simurvan\nShowDelay=30\nDeviceScale=1\n";
 
 /// The name the encrypted root is opened as (ADR 0024).
 pub const MAPPER: &str = "simurvan";
@@ -231,25 +262,29 @@ pub const INSTALL_COMPRESS: &str = "compress=zstd:1";
 pub const SYSTEM_COMPRESS: &str = "compress=zstd";
 
 /// The initramfs (ADR 0023 decision 5, ADR 0024 decision 4): mkinitcpio's
-/// systemd-based default with Plymouth, and `sd-encrypt` for an encrypted
-/// root. Written as a drop-in, so the package's own mkinitcpio.conf stays.
+/// systemd-based default, and for an encrypted root `sd-encrypt` with
+/// Plymouth to ask its passphrase. With nothing to ask, no Plymouth (ADR
+/// 0180): no boot screen to start, and a smaller image to unpack. Written
+/// as a drop-in, so the package's own mkinitcpio.conf stays.
 pub fn hooks(encrypt: bool) -> String {
-    format!(
-        "# Written by simurvan-installer (ADR 0023, 0024).\nHOOKS=(base systemd plymouth autodetect microcode modconf kms keyboard sd-vconsole block{} filesystems fsck)\n",
-        if encrypt { " sd-encrypt" } else { "" }
-    )
+    if encrypt {
+        "# Written by simurvan-installer (ADR 0023, 0024, 0180).\nHOOKS=(base systemd plymouth autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)\n".to_owned()
+    } else {
+        "# Written by simurvan-installer (ADR 0023, 0180).\nHOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)\n".to_owned()
+    }
 }
 
 /// The kernel command line: the root by file system UUID, or the LUKS
 /// container opened by `sd-encrypt` (ADR 0024), asking again after a
 /// mistyped passphrase for as long as it takes (`tries=0`) instead of
-/// dropping to an emergency shell after three.
+/// dropping to an emergency shell after three. The boot screen only for
+/// the passphrase ([`BOOT_SCREEN`], [`NO_BOOT_SCREEN`]; ADR 0180).
 pub fn cmdline(root_uuid: &str, luks_uuid: Option<&str>) -> String {
     match luks_uuid {
         Some(l) => format!(
-            "rd.luks.name={l}={MAPPER} rd.luks.options=tries=0 root=/dev/mapper/{MAPPER} rw rootflags=subvol=@ {QUIET}"
+            "rd.luks.name={l}={MAPPER} rd.luks.options=tries=0 root=/dev/mapper/{MAPPER} rw rootflags=subvol=@ {QUIET} {BOOT_SCREEN}"
         ),
-        None => format!("root=UUID={root_uuid} rw rootflags=subvol=@ {QUIET}"),
+        None => format!("root=UUID={root_uuid} rw rootflags=subvol=@ {QUIET} {NO_BOOT_SCREEN}"),
     }
 }
 
@@ -2783,16 +2818,15 @@ fn install_steps<E: Exec>(
     }
     // Simurvan's boot screen (ADR 0023 decision 5): its theme comes with
     // the simurvan package (step 9), so the initramfs is built after it.
-    // Laid out in the screen's own pixels (ADR 0083), as on the live ISO
-    // (ADR 0070): Plymouth's own scale would draw the bird and the
-    // passphrase's wing at half the pixels and stretch them on a HiDPI
-    // screen; the script sizes everything from the screen's height.
+    // Written on every install, so a root encrypted later finds it set
+    // (PLYMOUTHD_CONF); Plymouth runs only where the command line asks
+    // for it (ADR 0180).
     write(
         m,
         env,
         STEPS[7],
         "/etc/plymouth/plymouthd.conf",
-        "[Daemon]\nTheme=simurvan\nShowDelay=0\nDeviceScale=1\n",
+        PLYMOUTHD_CONF,
     )?;
 
     // 8. The password is hashed from a file in RAM, never on the target.
@@ -3923,6 +3957,63 @@ mod tests {
                 assert!(c.split_whitespace().any(|w| w == p), "{p} not in {c}");
             }
         }
+    }
+
+    #[test]
+    fn the_boot_screen_is_only_for_a_passphrase() {
+        // ADR 0180: nothing to ask, nothing drawn before the login screen.
+        let plain = cmdline("r", None);
+        let words: Vec<&str> = plain.split_whitespace().collect();
+        assert!(words.contains(&"plymouth.enable=0"), "{plain}");
+        assert!(!words.contains(&"splash"), "{plain}");
+        assert!(!hooks(false).contains("plymouth"), "{}", hooks(false));
+        // An encrypted root: Plymouth asks its passphrase.
+        let enc = cmdline("r", Some("l"));
+        let words: Vec<&str> = enc.split_whitespace().collect();
+        assert!(words.contains(&"splash"), "{enc}");
+        assert!(
+            !words.iter().any(|w| w.starts_with("plymouth.enable")),
+            "{enc}"
+        );
+        assert!(
+            hooks(true).contains("systemd plymouth autodetect"),
+            "{}",
+            hooks(true)
+        );
+        assert!(
+            hooks(true).contains("block sd-encrypt filesystems"),
+            "{}",
+            hooks(true)
+        );
+        // The passphrase is asked even when Plymouth is not drawing (ADR
+        // 0180 decision 4): the `systemd` hook brings
+        // systemd-ask-password-console, and a USB keyboard and the keymap
+        // are in place before sd-encrypt asks.
+        assert!(
+            hooks(true).contains("(base systemd ")
+                && hooks(true).contains("keyboard sd-vconsole block sd-encrypt"),
+            "{}",
+            hooks(true)
+        );
+        assert!(enc.contains("rd.luks.options=tries=0"), "{enc}");
+        // Neither ever writes systemd's or udev's lines on the screen.
+        for c in [&plain, &enc] {
+            for p in [
+                "quiet",
+                "loglevel=3",
+                "udev.log_level=3",
+                "systemd.show_status=false",
+                "vt.global_cursor_default=0",
+            ] {
+                assert!(c.split_whitespace().any(|w| w == p), "{p} not in {c}");
+            }
+            assert!(!c.contains("show_status=auto"), "{c}");
+        }
+        // Plymouth shows nothing before it asks.
+        assert!(
+            PLYMOUTHD_CONF.contains("\nShowDelay=30\n")
+                && PLYMOUTHD_CONF.contains("\nDeviceScale=1\n")
+        );
     }
 
     #[test]
@@ -6314,7 +6405,7 @@ mod install_tests {
                 .is_ok_and(
                     |c| c.entries.iter().filter(|e| !e.cmdline.is_empty()).all(|e| e
                         .cmdline
-                        .contains(" vt.default_blu=36 nvidia_drm.fbdev=1 nvidia_drm.modeset=1"))
+                        .contains(" vt.default_blu=36 plymouth.enable=0 nvidia_drm.fbdev=1 nvidia_drm.modeset=1"))
                 ),
             "{cfg:?}"
         );
@@ -7030,11 +7121,18 @@ mod install_tests {
         // the desktop.
         let read = |p: &str| std::fs::read_to_string(t.path().join(p)).unwrap_or_default();
         assert_eq!(read("mnt/etc/vconsole.conf"), "KEYMAP=us\n");
-        // The boot screen in the screen's own pixels (ADR 0083): the bird and
-        // the passphrase's wing as drawn, never stretched by Plymouth's scale.
+        // The boot screen in the screen's own pixels (ADR 0083), shown only
+        // for a passphrase (ADR 0180).
         assert_eq!(
             read("mnt/etc/plymouth/plymouthd.conf"),
-            "[Daemon]\nTheme=simurvan\nShowDelay=0\nDeviceScale=1\n"
+            "[Daemon]\nTheme=simurvan\nShowDelay=30\nDeviceScale=1\n"
+        );
+        // ADR 0180: no root to open, no boot screen: no Plymouth in the
+        // initramfs, plymouth.enable=0 and no splash on the command line.
+        let hooks = read("mnt/etc/mkinitcpio.conf.d/simurvan.conf");
+        assert!(
+            hooks.contains("HOOKS=(base systemd autodetect ") && !hooks.contains("plymouth"),
+            "{hooks}"
         );
         // Installed in UTC (the answers' default): US English alone (ADR 0078).
         assert!(read("mnt/etc/simurvan/keyboard.lua").contains("kb_layout = \"us\","));
@@ -7073,7 +7171,15 @@ mod install_tests {
         assert!(
             cfg.as_ref().is_ok_and(|c| c.entries[0]
                 .cmdline
-                .starts_with("root=UUID=1234-uuid rw rootflags=subvol=@ quiet")),
+                .starts_with("root=UUID=1234-uuid rw rootflags=subvol=@ quiet")
+                && c.entries[0]
+                    .cmdline
+                    .split_whitespace()
+                    .any(|w| w == "plymouth.enable=0")
+                && !c.entries[0]
+                    .cmdline
+                    .split_whitespace()
+                    .any(|w| w == "splash")),
             "{cfg:?}"
         );
         assert!(verify(&tm, "/mnt").is_empty(), "{:?}", verify(&tm, "/mnt"));
@@ -7638,8 +7744,8 @@ mod install_tests {
         };
         let cfg = simurvan_system::limine::read_config(&tm);
         assert!(cfg.as_ref().is_ok_and(|c| c.entries.iter().all(|e| e.cmdline.starts_with(
-            "rd.luks.name=luks-uuid=simurvan rd.luks.options=tries=0 root=/dev/mapper/simurvan rw rootflags=subvol=@ quiet splash"
-        ))), "{cfg:?}");
+            "rd.luks.name=luks-uuid=simurvan rd.luks.options=tries=0 root=/dev/mapper/simurvan rw rootflags=subvol=@ quiet "
+        ) && e.cmdline.split_whitespace().any(|w| w == "splash") && !e.cmdline.contains("plymouth.enable=0"))), "{cfg:?}");
         assert!(seen.iter().any(|c| c.starts_with(
             "efibootmgr --create --disk /dev/nvme0n1 --part 5 --loader \\EFI\\simurvan\\BOOTX64.EFI"
         )));

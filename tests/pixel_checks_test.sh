@@ -4,11 +4,12 @@
 # branches of runs 47088517012, 47102265032 and 47231049804): the login
 # screen and the desktop as they drew, at 1280x800 and at 1024x768, and
 # the screens a broken one leaves (black, the text login, the background
-# without the shell, the boot screen). The login screen of ADR 0072
-# (greeter-zafaran*.png) as Quickshell drew it in headless sway with
-# software rendering, at 1280x800 and 1024x768 (2026-12-09); the Chini
-# login screen before it (greeter-gpu, greeter-software, greeter-qxl-1024)
-# is no longer the login screen. Each checker passes only its own screen.
+# without the shell, the boot screen). The login screen of ADR 0179
+# (greeter-dots-*.png) as Qt draws it with software rendering, at 1280x800
+# and 1024x768 (2026-12-16); the wing's login screen before it
+# (greeter-zafaran*.png, ADR 0072/0081) and the Chini one before that
+# (greeter-gpu, greeter-software, greeter-qxl-1024) are no longer the
+# login screen. Each checker passes only its own screen.
 # check_handoff.py's kinds of a screen on the same pictures.
 set -uo pipefail
 
@@ -31,87 +32,53 @@ expect() { # expect CODE NAME CMD...: CMD exits with CODE
 greeter() { python3 "$E2E/check_greeter.py" "$@"; }
 desktop() { python3 "$E2E/check_desktop.py" "$@"; }
 
-# The login screen (ADR 0072): the Simurgh on Zafaran night with the
-# login field under it, at QEMU's size and at 1024x768.
-expect 0 "greeter drawn, 1280x800" greeter "$SHOTS/greeter-zafaran.png"
-expect 0 "greeter drawn, 1024x768" greeter "$SHOTS/greeter-zafaran-1024.png"
+# The login screen (ADR 0072, its field a row of dots since ADR 0179): the
+# Simurgh on Zafaran night with the login field under it, as Qt draws it
+# (Simurgh.qml and Hairline.qml, qmltestrunner offscreen, software
+# renderer, 2026-12-16; the same renderer as headless sway's), at QEMU's
+# 1280x800 and at 1024x768: greeter-dots-idle (nothing typed),
+# greeter-dots-hidden (abcd typed: four dots), greeter-dots-shown (Tab:
+# abcd in gilt), greeter-dots-after (Return, refused, abcd typed again).
+expect 0 "greeter drawn, 1280x800" greeter "$SHOTS/greeter-dots-idle.png"
+expect 0 "greeter drawn, 1024x768" greeter "$SHOTS/greeter-dots-1024.png"
 for s in black text-login desktop-no-shell desktop-bare desktop-nautilus desktop-nautilus-opening desktop-qxl-1024 boot-screen boot-screen-simurgh \
     greeter-gpu greeter-software greeter-qxl-1024; do
     expect 1 "greeter refuses $s" greeter "$SHOTS/$s.png"
 done
-# ADR 0072, 2026-12-10: the login field is the Simurgh's hairline alone,
-# no lock and no eye. The same picture with the lock and the eye painted
-# over as the night (where Zafaran.js put them before) is still the login
-# screen, and it is also what the boot screen asking for the passphrase
-# looks like: the pixels do not tell the two apart (check_handoff.py's
-# name_fields does, by E2E-GREETER-READY).
-quiet=${TMPDIR:-/tmp}/pixel-checks-quiet.png
-python3 - "$E2E" "$SHOTS/greeter-zafaran.png" "$quiet" <<'PY'
-import sys
-sys.path.insert(0, sys.argv[1])
-import check_handoff as c
-from check_shot_edge import read_png
-w, h, bpp, rows = read_png(sys.argv[2])
-# Zafaran.js layout() before 2026-12-10: the icons at the longest line's ends.
-s = min(h * 0.34 / 719, w * 0.5 / 747)
-bw, bh = int(747 * s), int(719 * s)
-y = int(h / 2 - bh / 2 - h * 0.03)
-icon, gap, line_max = int(max(14, bw * 0.055)), int(bw * 0.05), bw * 1.1
-line_y = int(y + bh + h * 0.06)
-icon_y = int(line_y - icon / 2)
-rgb = bytearray(b"".join(bytes(r[x * bpp : x * bpp + 3]) for r in rows for x in range(w)))
-for x0 in (int(w / 2 - line_max / 2 - gap - icon), int(w / 2 + line_max / 2 + gap)):
-    for yy in range(icon_y - 12, icon_y + icon + 12):
-        for x in range(x0 - 12, x0 + icon + 12):
-            rgb[(yy * w + x) * 3 : (yy * w + x) * 3 + 3] = bytes((26, 29, 36))
-c.write_png(sys.argv[3], w, h, bytes(rgb))
-PY
-expect 0 "greeter drawn: the Simurgh and its hairline, no lock, no eye" greeter "$quiet"
-field() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_shot_edge import read_png; from check_splash import login_field; w, h, b, r = read_png(sys.argv[2]); print(login_field(w, h, lambda x, y: r[y][x * b : x * b + 3]))' "$E2E" "$1"; }
-expect 0 "the field is its hairline (no lock, no eye)" test "$(field "$quiet")" = field
-expect 0 "the field with the lock and the eye is a field too" test "$(field "$SHOTS/greeter-zafaran.png")" = field
-expect 0 "the boot screen alone has no field" test "$(field "$SHOTS/boot-screen-simurgh.png")" = None
-expect 0 "check_splash.py: the boot screen's picture, with or without a field (the passphrase's or the login's)" python3 "$E2E/check_splash.py" "$quiet"
-# Audit LOGIN-TAB: check_reveal.py, the ISO E2E's judge of the login
-# screen after a password shown with Tab was refused. The field as Qt drew
-# it (shell/greeter/Hairline.qml, qmltestrunner offscreen, 2026-12-10)
-# over greeter-zafaran.png with its lock and eye painted out:
-# greeter-reveal-hidden (abcd typed: four feathers) and
-# greeter-reveal-shown (Tab: abcd in gilt).
-reveal() { python3 "$E2E/check_reveal.py" "$@"; }
-expect 0 "the field shown with Tab, then hidden again after a wrong password" \
-    reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-shown.png" "$SHOTS/greeter-reveal-hidden.png"
-expect 1 "LOGIN-TAB: still shown after a wrong password is refused" \
-    reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-shown.png" "$SHOTS/greeter-reveal-shown.png"
-expect 1 "Tab that showed nothing proves nothing" \
-    reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-hidden.png"
-expect 1 "the empty field is not the password typed again" \
-    reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-shown.png" "$SHOTS/greeter-zafaran.png"
-expect 2 "screens of different sizes are not compared" \
-    reveal "$SHOTS/greeter-reveal-hidden.png" "$SHOTS/greeter-reveal-shown.png" "$SHOTS/greeter-zafaran-1024.png"
-expect 0 "both are the login screen" greeter "$SHOTS/greeter-reveal-shown.png"
-# ADR 0081: the field's feathers are a wing whose lit pattern turns at
-# every key and starts somewhere new at every attempt. The login screen as
-# Qt drew it (Simurgh.qml and Hairline.qml, qmltestrunner offscreen,
-# software renderer, 1280x800): greeter-wing-idle (nothing typed: the wing
-# at rest), greeter-wing-hidden (abcd typed), greeter-wing-shown (Tab: abcd
-# in gilt), greeter-wing-after (Return, refused, abcd typed again: other
-# feathers lit than before, never the characters).
-expect 0 "the wing: shown with Tab, then hidden again after a wrong password, other feathers lit" \
-    reveal "$SHOTS/greeter-wing-hidden.png" "$SHOTS/greeter-wing-shown.png" "$SHOTS/greeter-wing-after.png"
-expect 1 "the wing: LOGIN-TAB still shown after a wrong password" \
-    reveal "$SHOTS/greeter-wing-hidden.png" "$SHOTS/greeter-wing-shown.png" "$SHOTS/greeter-wing-shown.png"
-expect 1 "the wing: nothing typed again is not the password typed again" \
-    reveal "$SHOTS/greeter-wing-hidden.png" "$SHOTS/greeter-wing-shown.png" "$SHOTS/greeter-wing-idle.png"
-expect 1 "the wing: Tab that showed nothing proves nothing" \
-    reveal "$SHOTS/greeter-wing-hidden.png" "$SHOTS/greeter-wing-hidden.png" "$SHOTS/greeter-wing-after.png"
-wing_kind() { [[ $(python3 "$E2E/check_handoff.py" --kind "$SHOTS/greeter-wing-$1.png" | cut -f2) == field ]]; }
-for s in idle hidden shown after; do
-    expect 0 "the wing ($s) is the login screen" greeter "$SHOTS/greeter-wing-$s.png"
-    expect 0 "the wing ($s): the field is its hairline" test "$(field "$SHOTS/greeter-wing-$s.png")" = field
-    expect 0 "the wing ($s) is the boot screen's picture with a field (check_splash.py)" python3 "$E2E/check_splash.py" "$SHOTS/greeter-wing-$s.png"
-    expect 0 "the wing ($s) is a field to check_handoff.py" wing_kind "$s"
+# The wing's login screen (ADR 0072/0081, real screens of an ISO E2E run):
+# its hairline sat close under the bird. Still read as the login screen,
+# so the login bench can time a build from before ADR 0179 against one
+# after it.
+for s in greeter-zafaran greeter-zafaran-1024; do
+    expect 0 "0179: the wing's login screen is still read as one, for the bench ($s)" greeter "$SHOTS/$s.png"
 done
+field() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_shot_edge import read_png; from check_splash import login_field; w, h, b, r = read_png(sys.argv[2]); print(login_field(w, h, lambda x, y: r[y][x * b : x * b + 3]))' "$E2E" "$1"; }
+expect 0 "the boot screen alone has no field" test "$(field "$SHOTS/boot-screen-simurgh.png")" = None
+# Audit LOGIN-TAB: check_reveal.py, the ISO E2E's judge of the login
+# screen after a password shown with Tab was refused.
+reveal() { python3 "$E2E/check_reveal.py" "$@"; }
+expect 0 "the dots: shown with Tab, then hidden again after a wrong password" \
+    reveal "$SHOTS/greeter-dots-hidden.png" "$SHOTS/greeter-dots-shown.png" "$SHOTS/greeter-dots-after.png"
+expect 1 "the dots: LOGIN-TAB still shown after a wrong password" \
+    reveal "$SHOTS/greeter-dots-hidden.png" "$SHOTS/greeter-dots-shown.png" "$SHOTS/greeter-dots-shown.png"
+expect 1 "the dots: nothing typed again is not the password typed again" \
+    reveal "$SHOTS/greeter-dots-hidden.png" "$SHOTS/greeter-dots-shown.png" "$SHOTS/greeter-dots-idle.png"
+expect 1 "the dots: Tab that showed nothing proves nothing" \
+    reveal "$SHOTS/greeter-dots-hidden.png" "$SHOTS/greeter-dots-hidden.png" "$SHOTS/greeter-dots-after.png"
+expect 2 "screens of different sizes are not compared" \
+    reveal "$SHOTS/greeter-dots-hidden.png" "$SHOTS/greeter-dots-shown.png" "$SHOTS/greeter-dots-1024.png"
+dots_kind() { [[ $(python3 "$E2E/check_handoff.py" --kind "$SHOTS/greeter-dots-$1.png" | cut -f2) == field ]]; }
+for s in idle hidden shown after; do
+    expect 0 "the dots ($s) are the login screen" greeter "$SHOTS/greeter-dots-$s.png"
+    expect 0 "the dots ($s): the field is its hairline" test "$(field "$SHOTS/greeter-dots-$s.png")" = field
+    expect 0 "the dots ($s) are the boot screen's picture with a field (check_splash.py)" python3 "$E2E/check_splash.py" "$SHOTS/greeter-dots-$s.png"
+    expect 0 "the dots ($s) are a field to check_handoff.py" dots_kind "$s"
+done
+# At scale 2 (QEMU's qxl, 1024x768: GPU E2E run 49664596940) the dot's
+# floor of 6 logical pixels puts the hairline 8 device pixels lower than at
+# scale 1; it is still the field.
+expect 0 "the dots at scale 2 (qxl) are the login screen" greeter "$SHOTS/greeter-dots-scale2.png"
+expect 0 "the dots at scale 2: the field is its hairline" test "$(field "$SHOTS/greeter-dots-scale2.png")" = field
 expect 0 "the text login is the text login" greeter --text-login "$SHOTS/text-login.png"
 expect 1 "a black screen is not the text login" greeter --text-login "$SHOTS/black.png"
 
@@ -127,7 +94,7 @@ expect 0 "desktop drawn on qxl-vga, 1024x768, larger" desktop "$SHOTS/desktop-qx
 # the middle column. The same screen with the island painted over as the
 # background (desktop-nautilus-no-island) is refused.
 expect 0 "desktop drawn, Nautilus opening over the bottom fifth" desktop "$SHOTS/desktop-nautilus-opening.png"
-for s in black text-login desktop-no-shell desktop-nautilus-no-island greeter-gpu greeter-software greeter-qxl-1024 greeter-zafaran greeter-zafaran-1024 boot-screen boot-screen-simurgh; do
+for s in black text-login desktop-no-shell desktop-nautilus-no-island greeter-gpu greeter-software greeter-qxl-1024 greeter-zafaran greeter-zafaran-1024 greeter-dots-idle boot-screen boot-screen-simurgh; do
     expect 1 "desktop refuses $s" desktop "$SHOTS/$s.png"
 done
 
@@ -148,8 +115,9 @@ kind() { local o; o=$(python3 "$E2E/check_handoff.py" --kind "$SHOTS/$1.png") &&
 expect 0 "the boot screen, the Simurgh on Zafaran night, is the splash" kind boot-screen-simurgh splash
 expect 0 "the boot screen with the name (before ADR 0070) is not the splash" kind boot-screen-name dark
 expect 0 "a black screen is black" kind black black
-expect 0 "the login screen is a field (named greeter by when it shows)" kind greeter-zafaran field
-expect 0 "the login screen at 1024x768 is a field" kind greeter-zafaran-1024 field
+expect 0 "the login screen is a field (named greeter by when it shows)" kind greeter-dots-idle field
+expect 0 "the login screen at 1024x768 is a field" kind greeter-dots-1024 field
+expect 0 "the wing's login screen (before ADR 0179) is a field too" kind greeter-zafaran field
 expect 0 "the Chini login screen (before ADR 0072) is light" kind greeter-gpu light
 # ADR 0041: the console's frames are told from the rest. The text login
 # on the night console is text (its glyphs are a few pixels of 16,000);
@@ -178,7 +146,6 @@ made() { # made NAME R G B: a flat 1280x800 PNG in the night's place
     python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; r, g, b = map(int, sys.argv[3:6]); c.write_png(sys.argv[2], 1280, 800, bytes((r, g, b)) * (1280 * 800))' "$E2E" "$1" "$2" "$3" "$4"
 }
 made_kind() { local o; o=$(python3 "$E2E/check_handoff.py" --kind "$1") && [[ $(cut -f2 <<<"$o") == "$2" ]]; }
-expect 0 "the login screen without its lock and eye is a field" made_kind "$quiet" field
 made "${TMPDIR:-/tmp}/pixel-checks-night.png" 26 29 36
 made "${TMPDIR:-/tmp}/pixel-checks-blank.png" 17 17 17
 made "${TMPDIR:-/tmp}/pixel-checks-light.png" 246 243 236
