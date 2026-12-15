@@ -464,8 +464,11 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
     }
     // A pacman started by someone else since the checks (`ready`): the
     // update's own would fail on its lock, and its undo would then run
-    // underneath that pacman (audit RX-SY-2). Stopped here instead.
-    if m.path(PACMAN_LOCK).exists() || pacman_running(m) {
+    // underneath that pacman (audit RX-SY-2). Stopped here instead. Its
+    // lock is what the update's pacman would fail on; a pacman that holds
+    // none (`pacman -Q`, or one in a container) is no reason to stop
+    // (audit RV-SYS-4).
+    if m.path(PACMAN_LOCK).exists() {
         return Err(Error::Busy(stop_before_pacman(
             m,
             &mut j,
@@ -651,16 +654,13 @@ fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         )));
     }
     // pacman first: a running one works on /usr/lib/modules, where the
-    // kept modules below go back (audit SYS-20).
+    // kept modules below go back (audit SYS-20). A pacman that changes
+    // anything holds its lock the whole time ([`pacman_lock_held`]); one
+    // that holds none (`pacman -Q`) changes nothing (audit RV-SYS-4).
     if m.path(PACMAN_LOCK).exists() {
         return Err(Error::Busy(format!(
             "pacman is running, or crashed and left {PACMAN_LOCK} behind; remove it only if no pacman is running"
         )));
-    }
-    if pacman_running(m) {
-        return Err(Error::Busy(
-            "pacman is running; update when it is done".into(),
-        ));
     }
     // Kept modules an update stopped short of putting back (a crash
     // between pacman and the step after it).
@@ -1355,12 +1355,12 @@ fn undo_update<E: Exec>(
 /// started before it leaves the undo to recovery.
 const OTHER_PACMAN_WAIT_SECS: u64 = 300;
 
-/// Whether a pacman is still running after waiting up to
+/// Whether a pacman still holds the lock after waiting up to
 /// [`OTHER_PACMAN_WAIT_SECS`] for it. The update's own pacman has exited
-/// by now, so a running one is someone else's (its lock file alone proves
+/// by now, so a holder is someone else's (the lock file alone proves
 /// nothing: the update's pacman may have been killed holding it).
 fn other_pacman_stays<E: Exec>(m: &Machine<E>) -> bool {
-    if !pacman_running(m) {
+    if !pacman_lock_held(m) {
         return false;
     }
     crate::warn(&format!(
@@ -1369,7 +1369,7 @@ fn other_pacman_stays<E: Exec>(m: &Machine<E>) -> bool {
     ));
     for _ in 0..OTHER_PACMAN_WAIT_SECS {
         pause(1);
-        if !pacman_running(m) {
+        if !pacman_lock_held(m) {
             return false;
         }
     }
@@ -1475,7 +1475,7 @@ fn recover_journal<E: Exec>(m: &Machine<E>) -> Result<Recovered, Error> {
         );
         return Ok(Recovered::AnotherRoot { phase: what, root });
     }
-    if pacman_running(m) {
+    if pacman_lock_held(m) {
         return Err(Error::Busy(
             "pacman is running; recover when it is done".into(),
         ));
@@ -1813,8 +1813,28 @@ fn finish<E: Exec>(m: &Machine<E>, j: &mut Entry, result: &str) {
     let _ = journal::write(m, j);
 }
 
-/// Whether a `pacman` process is alive (from `/proc/*/comm`).
-fn pacman_running<E: Exec>(m: &Machine<E>) -> bool {
+/// Whether a process holds pacman's database lock in this root: libalpm
+/// opens [`PACMAN_LOCK`] (`O_CREAT|O_EXCL`) and keeps it open until it
+/// unlocks (lib/libalpm/handle.c, `_alpm_handle_lock`), for its whole
+/// transaction. So a process with that very file open (the same device and
+/// inode, read through `/proc/PID/fd`) is a pacman, or another libalpm
+/// program, changing this root. A `pacman -Q` holds no lock, and a pacman
+/// in a container holds its own root's lock file, so neither counts
+/// (audit RV-SYS-4). A lock file no process holds is one a killed pacman
+/// left. Only an fd whose link names a `db.lck` (the lock's file name) is
+/// stat'ed: reading the link does not touch the open file's filesystem,
+/// and a stat of any other open file could hang on a dead network or FUSE
+/// mount.
+fn pacman_lock_held<E: Exec>(m: &Machine<E>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(lock) = std::fs::metadata(m.path(PACMAN_LOCK)) else {
+        return false;
+    };
+    let name = Path::new(PACMAN_LOCK).file_name();
+    let is_lock = |p: &Path| {
+        std::fs::read_link(p).is_ok_and(|t| t.file_name() == name)
+            && std::fs::metadata(p).is_ok_and(|f| f.dev() == lock.dev() && f.ino() == lock.ino())
+    };
     std::fs::read_dir(m.path("/proc")).is_ok_and(|d| {
         d.filter_map(Result::ok)
             .filter(|e| {
@@ -1824,7 +1844,8 @@ fn pacman_running<E: Exec>(m: &Machine<E>) -> bool {
                     .all(|b| b.is_ascii_digit())
             })
             .any(|e| {
-                std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == "pacman")
+                std::fs::read_dir(e.path().join("fd"))
+                    .is_ok_and(|fds| fds.filter_map(Result::ok).any(|fd| is_lock(&fd.path())))
             })
     })
 }
@@ -2430,6 +2451,16 @@ mod tests {
         let p = r.join(rel);
         assert!(std::fs::create_dir_all(p.parent().unwrap_or(r)).is_ok());
         assert!(std::fs::write(&p, s).is_ok());
+    }
+
+    /// A `pacman` process `pid` holding this root's database lock, as
+    /// libalpm does from its lock to its unlock.
+    fn holds_lock(r: &Path, pid: u32) {
+        write(r, &format!("proc/{pid}/comm"), "pacman\n");
+        write(r, "var/lib/pacman/db.lck", "");
+        let fd = r.join(format!("proc/{pid}/fd"));
+        assert!(std::fs::create_dir_all(&fd).is_ok());
+        assert!(std::os::unix::fs::symlink(r.join("var/lib/pacman/db.lck"), fd.join("3")).is_ok());
     }
 
     fn executable(r: &Path, rel: &str) {
@@ -3547,11 +3578,7 @@ mod tests {
         let r = t.path().to_owned();
         let other = r.clone();
         let s = begin(&[], 20)
-            .effect(
-                PACMAN,
-                move || write(&other, "proc/4243/comm", "pacman\n"),
-                Reply::Code(1),
-            )
+            .effect(PACMAN, move || holds_lock(&other, 4243), Reply::Code(1))
             .out(&post(20), "21\n")
             .out("snapper --no-dbus -c root status 20..21", "c..... /usr\n");
         let m = machine(&r, s);
@@ -3567,6 +3594,66 @@ mod tests {
         // Once that pacman is done, recovery undoes it.
         assert!(std::fs::remove_dir_all(r.join("proc/4243")).is_ok());
         assert!(!other_pacman_stays(&m));
+    }
+
+    /// Audit RV-SYS-4: a pacman that holds no lock (`pacman -Qq`, which
+    /// Simurvan's own boot helpers run) is no other pacman: the update
+    /// reaches its own. Nor is a pacman in a container, which holds its own
+    /// root's lock file; this root's lock, left by a killed pacman, is held
+    /// by no one, so the undo of a failed update does not wait.
+    #[test]
+    fn a_pacman_that_holds_no_lock_does_not_stop_the_update() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        write(&r, "proc/123/comm", "pacman\n");
+        write(&r, "proc/123/cmdline", "pacman\0-Qq\0foo\0");
+        let s = begin(&[], 20)
+            .out(PACMAN, "")
+            .out(&post(20), "21\n")
+            .out("snapper --no-dbus -c root status 20..21", "");
+        let m = machine(&r, s);
+        let got = run(&m, &opts());
+        assert!(matches!(got, Ok(Outcome::Unchanged { .. })), "{got:?}");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+
+        // A container's pacman holds its own lock file; ours is stale.
+        let other = r.join("var/lib/containers/arch/var/lib/pacman/db.lck");
+        write(&r, "var/lib/containers/arch/var/lib/pacman/db.lck", "");
+        write(&r, "var/lib/pacman/db.lck", "");
+        let fd = r.join("proc/123/fd");
+        assert!(std::fs::create_dir_all(&fd).is_ok());
+        assert!(std::os::unix::fs::symlink(&other, fd.join("3")).is_ok());
+        assert!(!pacman_lock_held(&m));
+        assert!(!other_pacman_stays(&m));
+        // The same process holding this root's lock is one.
+        assert!(std::fs::remove_file(fd.join("3")).is_ok());
+        assert!(std::os::unix::fs::symlink(r.join("var/lib/pacman/db.lck"), fd.join("4")).is_ok());
+        assert!(pacman_lock_held(&m));
+    }
+
+    /// Audit RV-SYS-4: the lock-holder scan stats only an fd whose link names
+    /// a `db.lck`; any other open file (one on a dead network mount would
+    /// hang the stat) is passed over unread. Here a pacman's fd links to
+    /// another name for this root's very lock file (a hard link, the same
+    /// device and inode): only a stat could match it, so it counts only if
+    /// it was stat'ed.
+    #[test]
+    fn the_lock_holder_scan_does_not_stat_other_open_files() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let m = machine(&r, Script::default());
+        write(&r, "var/lib/pacman/db.lck", "");
+        let other = r.join("var/lib/pacman/lock-link");
+        assert!(std::fs::hard_link(r.join("var/lib/pacman/db.lck"), &other).is_ok());
+        write(&r, "proc/321/comm", "pacman\n");
+        let fd = r.join("proc/321/fd");
+        assert!(std::fs::create_dir_all(&fd).is_ok());
+        assert!(std::os::unix::fs::symlink(&other, fd.join("3")).is_ok());
+        assert!(!pacman_lock_held(&m));
+        assert!(!other_pacman_stays(&m));
+        // The same process opening the lock by its own name holds it.
+        assert!(std::os::unix::fs::symlink(r.join("var/lib/pacman/db.lck"), fd.join("4")).is_ok());
+        assert!(pacman_lock_held(&m));
     }
 
     #[test]
@@ -4268,9 +4355,10 @@ mod tests {
     fn a_running_pacman_is_checked_before_the_stash_is_touched() {
         // Kept modules left in the stash by an earlier update are put back
         // under /usr/lib/modules, the tree a running pacman works on: a
-        // held lock or a pacman process stops the update before that
-        // (audit SYS-20).
-        for (what, lock, comm) in [("lock", true, false), ("process", false, true)] {
+        // lock file, or a pacman holding it, stops the update before that
+        // (audit SYS-20). A pacman that holds no lock changes nothing there
+        // (audit RV-SYS-4: `a_pacman_that_holds_no_lock_does_not_stop_the_update`).
+        for (what, lock, holder) in [("lock", true, false), ("held", true, true)] {
             let t = setup().expect("test fixture");
             let r = t.path();
             let kept = "usr/lib/modules/.simurvan-stash/6.16.0-arch1-1/pkgbase";
@@ -4278,8 +4366,8 @@ mod tests {
             if lock {
                 write(r, "var/lib/pacman/db.lck", "");
             }
-            if comm {
-                write(r, "proc/4242/comm", "pacman\n");
+            if holder {
+                holds_lock(r, 4242);
             }
             let m = machine(r, Script::default());
             let got = run(&m, &opts());
@@ -5395,7 +5483,7 @@ mod tests {
         let t = setup().expect("test fixture");
         let r = t.path();
         journal_at(r, "version=1\nphase=pacman\npre=1\n");
-        write(r, "proc/4242/comm", "pacman\n");
+        holds_lock(r, 4242);
         let m = machine(r, Script::default());
         assert!(matches!(recover(&m), Err(Error::Busy(_))));
         assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());

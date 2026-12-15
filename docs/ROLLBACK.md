@@ -49,7 +49,10 @@ your mind. Design: [ADR 0008](adr/0008-rollback-by-subvolume-swap.md).
    while another pacman does: it waits up to 5 minutes for that pacman,
    then leaves the update unfinished (exit 1, the kernel from before
    still the boot default) for `sudo simurvan update --recover` or the
-   next boot, which undo it once no pacman runs.
+   next boot, which undo it once no pacman runs. A pacman counts here
+   only while it holds the package database's lock
+   (`/var/lib/pacman/db.lck`) in this system: a query such as
+   `pacman -Q`, or a pacman in a container, does not.
 
 A pacman someone starts while the update gets ready (between the checks
 of step 1 and step 5) stops the update right before its own pacman, with
