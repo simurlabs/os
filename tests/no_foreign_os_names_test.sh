@@ -80,6 +80,7 @@ ALLOW = [
     ("tests/broadcom_wl_test.sh", r"005-debian-fix-kernel-warnings\.patch"),
     ("packaging/hyprland/leave-frame.patch", r"__OpenBSD__"),  # Hyprland's own source lines the patch applies against
     ("packaging/linux-t2/PKGBUILD", r"4001-asahi-trackpad\.patch"),  # the t2linux patch's upstream file name
+    ("crates/simurvan-system/src/limine.rs", r'pub const MICROSOFT_TITLE: &str = "Windows";'),  # the title Limine's menu shows for Microsoft's boot manager, asked by Saman (ADR 0178)
 ]
 ALLOW_PATHS = {
     "packaging/broadcom-wl-dkms/005-debian-fix-kernel-warnings.patch",  # Arch's file name, as above
