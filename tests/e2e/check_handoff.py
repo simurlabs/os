@@ -84,6 +84,21 @@ tell (QEMU's screendump stalled on a busy host), and the boot is watched
 again (bootframes-x86_64.sh, ADR 0151).
 Standard library only.
 
+check_handoff.py --nosplash TSV judges ADR 0180's boot with no boot screen
+(an installed system with nothing to ask before its login screen), from
+power-on to the login screen: exit 0 when the login screen (greeter) was
+seen, no boot screen (splash, or a field before it: a passphrase) was shown
+before it, the kernel's night was seen before it, and from the first night
+to the login screen every screen is the night or black but for the login
+screen's own rising (a run of dark screens just before it), with no two
+screens more than MAX_GAP apart; never a console with text. What the
+firmware showed before the first night (its logo, its words on black) is
+not the system's and is only reported. 1 with what was found.
+
+check_handoff.py --held-from-login TSV is --held's second span alone (the
+password to the desktop), for a boot with no boot screen (ADR 0180), whose
+first span --nosplash judges.
+
 check_handoff.py --login TSV judges ADR 0074's login, the span from the
 password typed to the desktop complete (E2E-DESKTOP-SHOWN, and its tail):
 exit 0 when no screen in it is black or the console with text, none is
@@ -128,6 +143,9 @@ LOGIN = ("greeter", "light")
 # ADR 0181: the screens that are the login screen's picture: the Simurgh
 # on the night (the login screen, the frame it leaves, the desktop's cover).
 PICTURE = ("greeter", "field", "splash")
+# ADR 0180: what may stand on the screen from the kernel's first night to
+# the login screen on a boot with no boot screen.
+QUIET_KINDS = ("night", "black")
 READY = "E2E-GREETER-READY"
 SHOWN = "E2E-DESKTOP-SHOWN"
 TYPED = "typed"
@@ -530,20 +548,72 @@ def _widest(times):
     return max(gaps) if gaps else 0.0
 
 
-def judge_held(rows, marks):
-    """ADR 0041: (held, what was found), both spans."""
-    problems, found = [], []
-    # From the boot screen to the login screen.
-    splash = [i for i, (_, k) in enumerate(rows) if k == "splash"]
+def judge_nosplash(rows, marks):
+    """ADR 0180: (ok, what was found) for a boot with no boot screen."""
     if not rows:
         return False, "no screen was taken"
-    if not splash:
-        return False, f"the boot screen was never seen ({len(rows)} screens)"
-    first = splash[0]
-    light = [i for i in range(first, len(rows)) if rows[i][1] in LOGIN]
-    if not light:
-        problems.append("boot screen -> login screen: the login screen was never seen after the boot screen")
+    # The login screen: the first greeter (a light screen before the
+    # kernel's night is the firmware's).
+    greeter = [i for i, (_, k) in enumerate(rows) if k == "greeter"]
+    night0 = next((i for i, (_, k) in enumerate(rows) if k == "night"), None)
+    login = [i for i, (_, k) in enumerate(rows) if k in LOGIN and (night0 is not None and i > night0 or k == "greeter")]
+    if not login:
+        return False, f"the login screen was never seen ({len(rows)} screens, {_path(rows)})"
+    risen = min(login + greeter)
+    problems, found = [], []
+    shown = [t for t, k in rows[:risen] if k in ("splash", "field")]
+    if shown:
+        problems.append(f"the boot screen was shown before the login screen: x{len(shown)} ({min(shown):.2f}-{max(shown):.2f} s)")
+    nights = [i for i in range(risen) if rows[i][1] == "night"]
+    if not nights:
+        problems.append(f"the kernel's night was never seen before the login screen ({_path(rows[: risen + 1])})")
+        first = 0
     else:
+        first = nights[0]
+        rise = risen
+        while rise > first and rows[rise - 1][1] == "dark":
+            rise -= 1
+        bad = {}
+        for t, k in rows[first:rise]:
+            if k not in QUIET_KINDS:
+                bad.setdefault(k, []).append(t)
+        if bad:
+            problems.append(
+                "between the night and the login screen: "
+                + ", ".join(f"{k} x{len(ts)} ({min(ts):.2f}-{max(ts):.2f} s)" for k, ts in sorted(bad.items(), key=lambda kv: kv[1][0]))
+            )
+        widest = _widest([t for t, _ in rows[first : risen + 1]])
+        if widest > MAX_GAP:
+            problems.append(f"not watched closely enough (a gap of {widest:.2f} s, at most {MAX_GAP} s)")
+        found.append(
+            f"the night from {rows[first][0]:.2f} s, login screen {rows[risen][0]:.2f} s: "
+            f"{_path(rows[first : risen + 1])}, widest gap {widest:.2f} s"
+        )
+    if first > 0:
+        found.insert(0, f"firmware 0-{rows[first][0]:.2f} s: {_path(rows[:first])}")
+    what = "; ".join(found)
+    if problems:
+        return False, "; ".join(problems) + (f" | {what}" if what else "")
+    return True, what
+
+
+def judge_held(rows, marks, boot_screen=True):
+    """ADR 0041: (held, what was found), both spans; with boot_screen
+    False (ADR 0180, a boot with none) the second span alone."""
+    problems, found = [], []
+    if not rows:
+        return False, "no screen was taken"
+    # From the boot screen to the login screen.
+    splash = [i for i, (_, k) in enumerate(rows) if k == "splash"]
+    if not boot_screen:
+        found.append("no boot screen (ADR 0180): boot -> login screen is --nosplash's")
+    elif not splash:
+        return False, f"the boot screen was never seen ({len(rows)} screens)"
+    first = splash[0] if splash else 0
+    light = [i for i in range(first, len(rows)) if rows[i][1] in LOGIN]
+    if boot_screen and not light:
+        problems.append("boot screen -> login screen: the login screen was never seen after the boot screen")
+    elif boot_screen:
         risen = light[0]
         last_splash = max(i for i in splash if i < risen)
         span = rows[first : risen + 1]
@@ -779,13 +849,22 @@ def main():
         if ok is None:
             return 3
         return 0 if ok else 1
-    if len(sys.argv) == 3 and sys.argv[1] == "--held":
+    if len(sys.argv) == 3 and sys.argv[1] == "--nosplash":
         try:
             rows, marks = read_tsv(sys.argv[2])
         except (OSError, ValueError, IndexError) as e:
             print(f"{sys.argv[2]}: {e}", file=sys.stderr)
             return 2
-        held, what = judge_held(rows, marks)
+        ok, what = judge_nosplash(rows, marks)
+        print(f"{'straight to the login screen' if ok else 'NOT straight to the login screen'}: {what}")
+        return 0 if ok else 1
+    if len(sys.argv) == 3 and sys.argv[1] in ("--held", "--held-from-login"):
+        try:
+            rows, marks = read_tsv(sys.argv[2])
+        except (OSError, ValueError, IndexError) as e:
+            print(f"{sys.argv[2]}: {e}", file=sys.stderr)
+            return 2
+        held, what = judge_held(rows, marks, boot_screen=sys.argv[1] == "--held")
         print(f"{'held' if held else 'NOT held'}: {what}")
         return 0 if held else 1
     if len(sys.argv) == 3 and sys.argv[1] == "--login":

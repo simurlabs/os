@@ -195,42 +195,28 @@ ok("0072: the bird is centred, a little above the middle",
    sizes.every(([w, h]) => { const l = layout(w, h); return Math.abs(l.x + l.width / 2 - w / 2) <= 1 && l.y + l.height / 2 < h / 2; }));
 ok("0072: the field is under the bird, on the screen, the longest line on it",
    sizes.every(([w, h]) => { const l = layout(w, h);
-       return l.featherY > l.y + l.height && l.lineY > l.featherY && l.lineY + l.gap + 20 < h &&
+       return l.dotY > l.y + l.height && l.lineY > l.dotY + l.dot / 2 && l.lineY + l.gap + 20 < h &&
               w / 2 - l.lineMax / 2 >= 0 && w / 2 + l.lineMax / 2 <= w; }));
 ok("0072 (2026-12-10): no place for a lock or an eye",
    sizes.every(([w, h]) => { const l = layout(w, h); return !("lockX" in l) && !("eyeX" in l) && !("iconY" in l); }));
 ok("0072: one picture at any scale: twice the screen is twice the field",
-   (() => { const a = layout(1920, 1080), b = layout(3840, 2160); return Math.abs(b.lineY - 2 * a.lineY) <= 2 && Math.abs(b.icon - 2 * a.icon) <= 1; })());
+   (() => { const a = layout(1920, 1080), b = layout(3840, 2160); return Math.abs(b.lineY - 2 * a.lineY) <= 2 && Math.abs(b.icon - 2 * a.icon) <= 1 && Math.abs(b.dot - 2 * a.dot) <= 1; })());
 const l = layout(1280, 800);
-// ADR 0081 amends 0072 decision 2: the hairline no longer grows a step a
-// character, nor is there a feather a character (both said the length).
-ok("0081: the hairline is at rest with nothing typed, open with anything, one length for every length",
-   lineWidth(l, 0) === Math.floor(l.lineRest) && lineWidth(l, 1) > lineWidth(l, 0) &&
-   Array.from({ length: 300 }, (_, k) => lineWidth(l, k + 1)).every(w => w === l.lineOpen));
-ok("0072: ... never past its longest", lineWidth(l, 64) <= l.lineMax && lineWidth(l, 1000) === lineWidth(l, 64));
-ok("0081: the open line is the rest and a step a feather of the wing",
-   sizes.every(([w, h]) => { const m = layout(w, h); return m.lineOpen === Math.floor(Math.min(m.lineMax, m.lineRest + wing * m.lineStep)) && m.lineOpen <= m.lineMax; }));
-const turns = [];
-for (let seed = 0; seed < wing; seed++) for (let step = 0; step < 200; step++) turns.push(wingLight(seed, step));
-ok("0081: always wingLit of the feathers of the wing lit, whatever the attempt and the key",
-   wing === 13 && wingLit > 0 && wingLit < wing && turns.every(t => t.length === wing && t.filter(x => x).length === wingLit));
-ok("0081: every key relights some feathers, never none and never all",
-   Array.from({ length: wing }, (_, seed) => seed).every(seed => Array.from({ length: 50 }, (_, s) => {
-       const a = wingLight(seed, s), b = wingLight(seed, s + 1), d = a.filter((x, i) => x !== b[i]).length; return d > 0 && d < wing; }).every(x => x)));
-ok("0081: every pattern the wing can show comes in every attempt (no pattern says how many keys)",
-   (() => { const key = t => t.map(x => (x ? 1 : 0)).join(""); const all = new Set(turns.map(key));
-            return Array.from({ length: wing }, (_, seed) => new Set(Array.from({ length: wing }, (_, s) => key(wingLight(seed, s))))).every(s => s.size === all.size); })());
-ok("0081: nothing typed, nothing lit", wingDark().length === wing && wingDark().every(x => !x));
-ok("0081: the wing: its middle upright, its halves leaning out, rising to its tips",
-   sizes.every(([w, h]) => { const m = layout(w, h), p = wingPlaces(m), mid = p[(wing - 1) / 2];
-       return p.length === wing && mid.x === 0 && mid.lift === 0 && mid.turn === -featherLean && !mid.mirror &&
-              p.every((q, i) => q.mirror === i < (wing - 1) / 2 && q.lift === p[wing - 1 - i].lift && q.x === -p[wing - 1 - i].x) &&
-              p[0].lift === m.wingLift && m.wingLift > 0 && p.every((q, i) => i === 0 || q.x > p[i - 1].x) &&
-              p.every((q, i) => i < (wing - 1) / 2 ? q.lift >= p[i + 1].lift : true); }));
-ok("0081: the wing fits over the open line, between the bird and the line, on every screen",
-   sizes.every(([w, h]) => { const m = layout(w, h);
-       return wingPlaces(m).every(q => Math.abs(q.x) + m.featherW * q.size <= m.lineOpen / 2 &&
-                                       m.featherY + m.featherH - q.lift - m.featherH * q.size > m.y + m.height); }));
+// ADR 0179 amends 0081: plain dots, one a character, well clear of the bird.
+ok("0179: the field stands clear of the bird: the gap to the top of the dots is more than a third of the height of the bird",
+   sizes.every(([w, h]) => { const m = layout(w, h); return m.dotY - m.dot / 2 - (m.y + m.height) >= m.height / 3; }));
+ok("0179: the dots are small, round and evenly spaced, the line one length",
+   sizes.every(([w, h]) => { const m = layout(w, h); return m.dot >= 6 && m.dot <= m.width * 0.03 + 1 && m.dotStep >= 1.8 * m.dot && m.lineRest === m.lineMax && m.dotsMax >= 8; }));
+ok("0179: nothing typed, no dot", dots(l, 1280, 0).length === 0);
+ok("0179: one dot a character, centred on the screen",
+   [1, 2, 5, 6, 9].every(n => { const d = dots(l, 1280, n); const mid = (d[0] + d[n - 1] + l.dot) / 2;
+       return d.length === n && Math.abs(mid - 640) <= 1 && d.every((x, i) => i === 0 || x - d[i - 1] === l.dotStep); }));
+ok("0179: never more dots than the line holds, and every dot over the line",
+   sizes.every(([w, h]) => { const m = layout(w, h), d = dots(m, w, 1000);
+       return d.length === m.dotsMax && d[0] >= w / 2 - m.lineMax / 2 && d[d.length - 1] + m.dot <= w / 2 + m.lineMax / 2 + 1; }));
+ok("0179: the wing is gone (no feather, no pattern)",
+   typeof wingLight === "undefined" && typeof wingPlaces === "undefined" && typeof lineWidth === "undefined" && !("featherY" in l));
+ok("0179: the hairline is still, at a quiet strength", lineAlpha > 0.4 && lineAlpha < 0.8);
 ok("0081: Tab shows the password in about 120 ms", revealMs >= 80 && revealMs <= 160);
 ok("0081: a letter says how Caps Lock is, by its case against Shift",
    capsFrom("A", false) === true && capsFrom("a", false) === false && capsFrom("A", true) === false && capsFrom("a", true) === true &&

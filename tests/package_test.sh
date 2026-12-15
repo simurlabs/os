@@ -346,6 +346,8 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/lib/systemd/system/greetd.service.d/simurvan.conf \
     /usr/lib/systemd/system/plymouth-quit.service.d/simurvan-night.conf /usr/share/simurvan/bin/console-night \
     /usr/lib/systemd/system/plymouth-quit.service.d/simurvan-retain.conf \
+    /usr/lib/systemd/system/plymouth-quit.service.d/simurvan-no-boot-screen.conf \
+    /usr/lib/systemd/system/plymouth-quit-wait.service.d/simurvan-no-boot-screen.conf \
     /usr/lib/systemd/system/simurvan-machine.service \
     /usr/lib/systemd/system/simurvan-text-login.service /usr/lib/systemd/system/simurvan-login-watch.service \
     /usr/lib/systemd/system/simurvan-display-fallback.service \

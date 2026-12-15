@@ -120,7 +120,7 @@ Rectangle {
                 }
             return out;
         }
-        // The bird's body (its saffron, gilt and glints), hidden to see the
+        // The bird's body (its saffron and gilt), hidden to see the
         // halo alone.
         function bodyItem() {
             return all(bird, []).find(c => c.source !== undefined && String(c.source).endsWith("art/simurgh.svg")).parent;
@@ -140,7 +140,7 @@ Rectangle {
             for (let y = Math.max(0, l.y - pad); y < Math.min(screen.height, l.y + l.height + pad); y += 3)
                 for (let x = Math.max(0, l.x - pad); x < Math.min(screen.width, l.x + l.width + pad); x += 3) {
                     // Not the field (under the bird).
-                    if (y > screen.lay.featherY - 2 * screen.lay.featherH)
+                    if (y > screen.lay.dotY - 2 * screen.lay.dot)
                         continue;
                     if (img.red(x, y) - n[0] >= 12)
                         out.push([x, y]);
