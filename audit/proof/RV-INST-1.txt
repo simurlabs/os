@@ -1,0 +1,58 @@
+# audit RV-INST-1 (medium): the flap's frame-time gate timed cache-warm frames, so a slow Stood::new passed the 60 ms budget
+Finding: crates/simurvan-installer/src/tui/simurgh.rs `frame_time` (tests) keeps the fastest of up to
+TIMED_RUNS = 5 runs of a frame (ADR 0084 decision 7: every frame under 60 ms in a test build). The flap
+test (`every_frame_of_the_flap_keeps_to_its_room_and_its_time`) times `flap_canvas` for a frame whose
+tail is stood up; `stood_spines` keeps the last `Stood` per thread (thread_local LAST, keyed on the
+stand), so runs 2-5 of the same frame reuse run 1's and skip `Stood::new`. In the installer each new flap
+frame has its own stand and pays for `Stood::new`, so the gate left that cost out.
+Root cause (origin/main 7aefc6e): simurgh.rs:905-923 (`stood_spines`' thread_local cache) together with
+:1973-1990 (`frame_time` repeating a run on the same thread, cache untouched), used at :2405.
+Fix: the cache moves to a module thread_local (LAST_STOOD) so a #[cfg(test)] `forget_stood()` can clear
+it; `frame_time` calls it before every timed run, so each run stands the tail up itself. FRAME_BUDGET
+(60 ms), TIMED_RUNS (5), the stop at the first run within budget, and the schedstat subtraction of time
+waited for a CPU are unchanged. A #[cfg(test)] counter (STOOD_UP) counts `Stood::new` builds per thread.
+Before = origin/main 7aefc6e + the new test and its counter only; after = this commit.
+Not run on a VM or hardware; aarch64 sandbox, debug test build.
+
+=== BEFORE: cargo test -p simurvan-installer --bins -- tui::simurgh::tests::every_
+running 2 tests
+test tui::simurgh::tests::every_timed_run_of_a_flap_frame_stands_its_tail_up_itself ... FAILED
+test tui::simurgh::tests::every_frame_of_the_flap_keeps_to_its_room_and_its_time ... ok
+failures:
+---- tui::simurgh::tests::every_timed_run_of_a_flap_frame_stands_its_tail_up_itself stdout ----
+thread 'tui::simurgh::tests::every_timed_run_of_a_flap_frame_stands_its_tail_up_itself' (742042) panicked at crates/simurvan-installer/src/tui/simurgh.rs:2426:9:
+assertion `left == right` failed
+  left: [1, 0, 0, 0, 0]
+ right: [1, 1, 1, 1, 1]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    tui::simurgh::tests::every_timed_run_of_a_flap_frame_stands_its_tail_up_itself
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 96 filtered out; finished in 14.03s
+error: test failed, to rerun pass `-p simurvan-installer --bin simurvan-installer`
+
+=== AFTER: cargo test -p simurvan-installer --bins -- tui::simurgh::tests::every_
+running 2 tests
+test tui::simurgh::tests::every_timed_run_of_a_flap_frame_stands_its_tail_up_itself ... ok
+test tui::simurgh::tests::every_frame_of_the_flap_keeps_to_its_room_and_its_time ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 96 filtered out; finished in 13.64s
+
+=== The reviewer's experiment, repeated (temporary, not committed): `std::thread::sleep(70 ms)` put at
+=== the top of `Stood::new`, then cargo test ... -- tui::simurgh::tests::every_frame_of_the_flap
+
+--- before (main's frame_time): the slow Stood::new is hidden, the test passes
+running 1 test
+test tui::simurgh::tests::every_frame_of_the_flap_keeps_to_its_room_and_its_time ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 97 filtered out; finished in 55.42s
+
+--- after (this commit): the slow Stood::new is timed in every run, the test fails
+running 1 test
+test tui::simurgh::tests::every_frame_of_the_flap_keeps_to_its_room_and_its_time ... FAILED
+failures:
+---- tui::simurgh::tests::every_frame_of_the_flap_keeps_to_its_room_and_its_time stdout ----
+thread 'tui::simurgh::tests::every_frame_of_the_flap_keeps_to_its_room_and_its_time' (744938) panicked at crates/simurvan-installer/src/tui/simurgh.rs:2454:17:
+80x25 frame 3: 76.519734ms at its fastest
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    tui::simurgh::tests::every_frame_of_the_flap_keeps_to_its_room_and_its_time
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 97 filtered out; finished in 0.46s
+error: test failed, to rerun pass `-p simurvan-installer --bin simurvan-installer`

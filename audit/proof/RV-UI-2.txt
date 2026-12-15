@@ -1,0 +1,35 @@
+# audit RV-UI-2 (medium): the boot-frame gate called a watch "cannot tell" (and booted it again) when it had seen the Simurgh leave too early
+Finding: tests/e2e/check_handoff.py judge_boot returned None ("not watched closely enough to tell",
+--boot exit 3) for any watch with a gap wider than MAX_GAP before it looked for an early handover
+(night or other non-Simurgh frames more than HANDOVER s before the installer) or at the last screen.
+tests/e2e/bootframes-x86_64.sh boots a size again on exit 3 (up to BOOTFRAMES_TRIES), so one
+screendump stall anywhere in a watch hid an early handover it had seen, and an intermittent one could
+pass on a later watch. ADR 0151 decision 1 says everything seen that fails is checked first.
+Root cause: check_handoff.py:612-616 on 7aefc6e (the `widest > MAX_GAP` return) ran before
+:617-626 (the `early` check and the `kinds[-1] in ("splash", "black")` check).
+Fix: both checks now run before the gap check; only a watch with nothing seen wrong can return None.
+MAX_GAP (0.75 s), HANDOVER and the retry count are unchanged.
+Before = origin/main 7aefc6e with only the new tests/qmp_shots_test.sh case added; after = this commit.
+The fixture is /var/tmp/early-gap.tsv from the review (splash 4.0 s, night from 4.1 s, a 3 s gap,
+installer 9.1 s), written inline by the test.
+
+=== BEFORE: bash tests/qmp_shots_test.sh
+FAIL an early handover in a sparse watch still fails (1, not 3)
+FAIL and says where the Simurgh left the screen
+87 passed, 2 failed
+(exit 1)
+
+$ python3 tests/e2e/check_handoff.py --boot early-gap.tsv   # main
+not watched closely enough to tell (a gap of 3.00 s, at most 0.75 s); black (0.00 s) -> splash (4.00 s) -> night (4.10 s) -> dark (9.10 s)
+rc=3
+
+=== AFTER: bash tests/qmp_shots_test.sh
+89 passed, 0 failed
+(exit 0)
+
+$ python3 tests/e2e/check_handoff.py --boot early-gap.tsv   # this commit
+the Simurgh left the screen at 4.10 s (night), 5.00 s before the installer (9.10 s); black (0.00 s) -> splash (4.00 s) -> night (4.10 s) -> dark (9.10 s)
+rc=1
+$ python3 tests/e2e/check_handoff.py --boot early-nogap.tsv # same frames every 0.1 s, unchanged
+the Simurgh left the screen at 4.10 s (night), 5.00 s before the installer (9.10 s); black (0.00 s) -> splash (4.00 s) -> night (4.10 s) -> dark (9.10 s)
+rc=1
