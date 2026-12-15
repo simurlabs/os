@@ -424,6 +424,7 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
         desktop: desktop.to_vec(),
         known: before.iter().map(|p| p.key.clone()).collect(),
         root: None,
+        boot: this_boot(m),
     };
     journal::write(m, &j)?;
     let pre = match snapper::create_pre(&m.exec, DESCRIPTION) {
@@ -1499,7 +1500,9 @@ fn recover_journal<E: Exec>(m: &Machine<E>) -> Result<Recovered, Error> {
             finish(m, &mut j, &format!("updated, snapshots {pre}..{post}"));
             Ok(Recovered::Kept { pre, post })
         }
-        Phase::Pacman { pre } if no_transaction_since(m, j.started) => {
+        Phase::Pacman { pre }
+            if no_transaction_since(m, j.started) && unchanged_since(m, &j, pre) =>
+        {
             close_before_transaction(m, &mut j, pre)
         }
         Phase::Pacman { pre }
@@ -1577,11 +1580,53 @@ fn log_time(line: &str) -> Option<u64> {
     u64::try_from(local - shift).ok()
 }
 
+/// Where the kernel names the running boot.
+const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
+
+/// The kernel's id of the running boot, when it can be read.
+fn this_boot<E: Exec>(m: &Machine<E>) -> Option<String> {
+    std::fs::read_to_string(m.path(BOOT_ID))
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+}
+
+/// Where a package transaction leaves its mark in `@`: libalpm removes an
+/// old version's files and then its entry under `/var/lib/pacman/local`,
+/// and creates the new version's entry there before it extracts the new
+/// files; nearly every package has files under `/usr` (ADR 0172).
+const PACKAGE_TREES: [&str; 2] = ["/usr", "/var/lib/pacman/local"];
+
+/// Whether the pacman log's proof ([`no_transaction_since`]) can stand for
+/// the update in `j`, cut off at `pacman` with pre snapshot `pre` (ADR
+/// 0172). libalpm writes its log with `fflush` and no `fsync`, so after a
+/// power cut or a crash the line `transaction started` can be lost while
+/// the changes made after it were committed. Within the boot the update
+/// started in, the log is read from the same page cache pacman wrote it to,
+/// so it is the whole log. In any other boot (or with no boot recorded) the
+/// proof stands only when `snapper status pre..0` also lists no change
+/// under [`PACKAGE_TREES`]; a status that cannot be read is a change.
+fn unchanged_since<E: Exec>(m: &Machine<E>, j: &Entry, pre: u32) -> bool {
+    if j.boot.is_some() && j.boot == this_boot(m) {
+        return true;
+    }
+    snapper::changed_paths(&m.exec, pre, 0).is_ok_and(|paths| {
+        !paths.iter().any(|p| {
+            PACKAGE_TREES.iter().any(|tree| {
+                p.strip_prefix(tree)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+        })
+    })
+}
+
 /// An update cut off at `pacman` whose pacman began no transaction (its
-/// log says so, [`no_transaction_since`]): it changed nothing, so nothing
-/// is undone; whatever changed in `@` since its pre snapshot is someone
-/// else's (ADR 0154). Closed as an update stopped before pacman is: the
-/// lock a killed pacman left removed, the lone pre snapshot deleted.
+/// log says so, [`no_transaction_since`], and [`unchanged_since`] lets that
+/// stand): it changed nothing, so nothing is undone; whatever changed in
+/// `@` since its pre snapshot is someone else's (ADR 0154). The lock a
+/// killed pacman left is removed. The pre snapshot `pre` is kept: if the
+/// judgement was wrong, it is still the way back, and the prune removes it
+/// with the older updates (ADR 0172).
 fn close_before_transaction<E: Exec>(
     m: &Machine<E>,
     j: &mut Entry,
@@ -1596,13 +1641,13 @@ fn close_before_transaction<E: Exec>(
     finish(
         m,
         j,
-        &format!("stopped at {what}: pacman began no transaction (pacman.log); nothing changed"),
+        &format!(
+            "stopped at {what}: pacman began no transaction (pacman.log); nothing undone, snapshot {pre} kept"
+        ),
     );
-    if let Err(e) = snapper::delete(&m.exec, &[pre]) {
-        crate::warn(&format!(
-            "simurvan: snapshot {pre} holds nothing an update changed and could not be deleted ({e}); delete it with `sudo snapper -c root delete {pre}`"
-        ));
-    }
+    crate::warn(&format!(
+        "simurvan: an update cut off before pacman changed anything was closed without an undo; snapshot {pre}, from before it, is kept. If something is wrong, `sudo simurvan rollback {pre}` goes back to it"
+    ));
     Ok(Recovered::Closed { phase: what })
 }
 
@@ -4891,20 +4936,22 @@ mod tests {
     }
 
     /// Audit RX-SY-1, ADR 0154: the update was cut off while its pacman
-    /// was still downloading (a hangup of an older simurvan, a kill, a
-    /// power cut): pacman's log has its run but no transaction since the
-    /// update started. Nothing it did needs undoing, and an undo would take
-    /// back everything changed in `@` since (the person's own work
-    /// included), so the journal is closed: no snapshot taken, nothing
-    /// undone, the lone pre snapshot and the stale lock gone.
+    /// was still downloading (a hangup of an older simurvan, a kill): pacman's
+    /// log has its run but no transaction since the update started, and
+    /// recovery runs in the boot the update started in, so the log is
+    /// whole. Nothing it did needs undoing, and an undo would take back
+    /// everything changed in `@` since (the person's own work included), so
+    /// the journal is closed: no snapshot taken, nothing undone, the stale
+    /// lock gone. The pre snapshot is kept (audit RV-SYS-1, ADR 0172).
     #[test]
     fn recover_closes_an_update_whose_pacman_began_no_transaction() {
         let t = setup().expect("test fixture");
         let r = t.path().to_owned();
+        write(&r, "proc/sys/kernel/random/boot_id", "boot-a\n");
         // started=1795000000 is 2026-11-18T11:06:40Z, 14:36:40 at +0330.
         journal_at(
             &r,
-            "version=1\nstarted=1795000000\nphase=pacman\npre=60\ndesktop=\n",
+            "version=1\nstarted=1795000000\nphase=pacman\npre=60\ndesktop=\nboot=boot-a\n",
         );
         write(&r, "var/lib/pacman/db.lck", "");
         write(
@@ -4917,8 +4964,7 @@ mod tests {
              [2026-11-18T14:36:41+0330] [PACMAN] Running 'pacman -Su --noconfirm'\n\
              [2026-11-18T14:36:41+0330] [PACMAN] starting full system upgrade\n",
         );
-        let s = Script::default().out("snapper --no-dbus -c root delete 60", "");
-        let m = machine(&r, s);
+        let m = machine(&r, Script::default());
         assert_eq!(
             recover(&m).ok().map(|r| r.action),
             Some(Recovered::Closed {
@@ -4928,6 +4974,127 @@ mod tests {
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         assert!(!r.join("var/lib/pacman/db.lck").exists());
         assert_eq!(phase(&r), "finished");
+    }
+
+    /// A journal at `pacman` whose log has the update's pacman run and no
+    /// `transaction started`, read in boot `now`.
+    fn cut_at_pacman(r: &Path, recorded: Option<&str>, now: &str) {
+        write(r, "proc/sys/kernel/random/boot_id", &format!("{now}\n"));
+        let boot = recorded.map_or_else(String::new, |b| format!("boot={b}\n"));
+        journal_at(
+            r,
+            &format!("version=1\nstarted=1795000000\nphase=pacman\npre=60\ndesktop=\n{boot}"),
+        );
+        write(r, "var/lib/pacman/db.lck", "");
+        write(
+            r,
+            "var/log/pacman.log",
+            "[2026-11-18T11:06:41+0000] [PACMAN] Running 'pacman -Su --noconfirm'\n",
+        );
+    }
+
+    /// Audit RV-SYS-1, ADR 0172: libalpm writes `transaction started`
+    /// without an fsync, so after a power cut the log can lack it while the
+    /// upgrade's changes reached the disk. In a later boot the log alone is
+    /// no proof: `snapper status` lists a change under `/usr`, so the update
+    /// is undone, and its pre snapshot is never deleted.
+    #[test]
+    fn a_log_line_lost_in_a_power_cut_is_no_proof_that_nothing_changed() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        upgrade_kernel(r.clone())();
+        cut_at_pacman(&r, Some("boot-a"), "boot-b");
+        let cp = snap_dbs(&r, 60, Some(61));
+        let s = Script::default()
+            .out(
+                "snapper --no-dbus -c root status 60..0",
+                "c..... /usr/lib/modules\n",
+            )
+            .out(&post_as(60, "simurvan update (interrupted)"), "61\n")
+            .effect(
+                "snapper --no-dbus -c root undochange 60..61",
+                undo_kernel(r.clone()),
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "");
+        let m = machine(&r, healthy(s, &[]));
+        let got = recover(&m).map(|r| r.action);
+        assert_eq!(got.ok(), Some(Recovered::Undone { pre: 60 }));
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(
+            !m.exec.seen().iter().any(|c| c.contains(" delete ")),
+            "the pre snapshot is the way back: {:?}",
+            m.exec.seen()
+        );
+        assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+        assert_eq!(phase(&r), "finished");
+    }
+
+    /// ADR 0172: in a later boot, or with no boot recorded (a journal from
+    /// before this), the log's proof stands when snapper sees no change
+    /// where a transaction leaves one first (`/usr`,
+    /// `/var/lib/pacman/local`); changes elsewhere are someone else's. The
+    /// journal is closed and the pre snapshot kept.
+    #[test]
+    fn a_later_boot_closes_only_when_snapper_sees_no_package_change() {
+        for recorded in [Some("boot-a"), None] {
+            let t = setup().expect("test fixture");
+            let r = t.path().to_owned();
+            cut_at_pacman(&r, recorded, "boot-b");
+            let s = Script::default().out(
+                "snapper --no-dbus -c root status 60..0",
+                "c..... /etc/hostname\n+..... /var/lib/pacman/sync/core.db\n+..... /usr2/x\n",
+            );
+            let m = machine(&r, s);
+            assert_eq!(
+                recover(&m).ok().map(|r| r.action),
+                Some(Recovered::Closed {
+                    phase: "pacman (snapshot 60)".into()
+                }),
+                "{recorded:?}"
+            );
+            assert!(m.exec.done(), "{recorded:?}: {:?}", m.exec.seen());
+            assert!(!r.join("var/lib/pacman/db.lck").exists());
+            assert_eq!(phase(&r), "finished");
+        }
+        // A change in the package database, or a status that cannot be
+        // read, is no proof.
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        cut_at_pacman(&r, Some("boot-a"), "boot-b");
+        let j = read_journal(&machine(&r, Script::default()))
+            .ok()
+            .flatten()
+            .expect("journal");
+        let local = Script::default().out(
+            "snapper --no-dbus -c root status 60..0",
+            "-..... /var/lib/pacman/local/linux-6.17-1\n",
+        );
+        assert!(!unchanged_since(&machine(&r, local), &j, 60));
+        let fails = Script::default().fail("snapper --no-dbus -c root status 60..0", "no");
+        assert!(!unchanged_since(&machine(&r, fails), &j, 60));
+    }
+
+    /// ADR 0172: the journal names the boot the update started in.
+    #[test]
+    fn the_journal_names_the_boot_the_update_started_in() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        write(&r, "proc/sys/kernel/random/boot_id", "boot-a\n");
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+        let (r2, seen2) = (r.clone(), seen.clone());
+        let s = begin(&[], 12)
+            .effect(
+                PACMAN,
+                move || *seen2.borrow_mut() = read(&r2.join(journal::PATH.trim_start_matches('/'))),
+                Reply::Code(1),
+            )
+            .out(&post(12), "13\n")
+            .out("snapper --no-dbus -c root status 12..13", "");
+        let m = machine(&r, s);
+        assert!(matches!(run(&m, &opts()), Ok(Outcome::Unchanged { .. })));
+        let at_pacman = Entry::parse(&seen.borrow()).ok().and_then(|e| e.boot);
+        assert_eq!(at_pacman.as_deref(), Some("boot-a"));
     }
 
     /// ADR 0154: only a log that proves no transaction began closes an
