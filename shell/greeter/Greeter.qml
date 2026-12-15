@@ -242,6 +242,21 @@ Scope {
         onTriggered: root.cancel(Conversation.silent())
     }
 
+    // Esc while greetd checks the password (ADR 0162): the person gives
+    // the login up. Nothing was refused, so no ember, no shiver and no
+    // words: the field is open and empty again. Never once greetd accepted
+    // it (launching).
+    function giveUp() {
+        if (phase !== "auth")
+            return;
+        Greetd.cancelSession();
+        message = "";
+        phase = "idle";
+        conversation = null;
+        seen = {};
+        progress = 0;
+    }
+
     function fail(text) {
         failures += 1;
         message = text;
@@ -475,6 +490,7 @@ Scope {
                     onSubmitted: password => root.login(password)
                     onChooseUser: step => root.choose(step)
                     onAskName: root.askName()
+                    onCancel: root.giveUp()
                     Connections {
                         target: root
                         function onRejected() {

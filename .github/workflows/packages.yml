@@ -84,7 +84,16 @@ jobs:
         run: |
           set -eu
           . packaging/repo.conf
-          curl -fsSL -o testing.db "$REPO_URL/testing/$REPO_NAME.db" || : >testing.db
+          # Read again on a dropped connection or a 5xx; only a 404 (no
+          # testing database yet) builds all four. Any other answer
+          # stops: an unread database rebuilt all four, and the publish
+          # then stopped on each already published (audit RX-CI-1).
+          code=$(curl -sSL --retry 5 --retry-delay 2 -o testing.db -w '%{http_code}' "$REPO_URL/testing/$REPO_NAME.db") || code=000
+          case $code in
+          200) ;;
+          404) : >testing.db ;;
+          *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
+          esac
           extra=
           for p in quickshell hyprland plymouth greetd; do
             v=$(bash -c '. "$1"; echo "$pkgver-$pkgrel"' _ "packaging/$p/PKGBUILD")

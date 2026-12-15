@@ -1,0 +1,15 @@
+Audit RX-CI-7: a publish deleted superseded package files at once, while the public link can serve the previous database for minutes.
+
+Root cause (main e4e3dd0): packaging/publish-github.sh clean-up deleted every asset the new database does not name, right after the database swap; the header itself says the download link serves the previous database for minutes. testing-nonfree is GitHub only, so a client there had no fallback.
+Fix: the clean-up also keeps every file (and .sig) the database this publish built on names; such a file goes at the next publish, when neither of the last two databases names it.
+Test: tests/publish_github_test.sh section "superseded files".
+
+=== Before (fix reverted, new tests kept)
+FAIL ... 1.0-1, which the previous database names, is still there
+FAIL ... and its signature
+publish-github: 61 passed, 2 failed
+
+=== After
+publish-github: 63 passed, 0 failed
+
+=== After, other tests of the script: nonfree 56/0, aarch64_publish 24/0, hardware_kernels 152/0

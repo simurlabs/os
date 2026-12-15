@@ -88,7 +88,7 @@ first asks for a username.
 |---|---|
 | `Return` | log in |
 | `Tab` | show the password, and hide it again |
-| `Esc` | empty the field |
+| `Esc` | empty the field; while a password is being checked, give that login up (the field comes back empty, ADR 0162) |
 | `Up` / `Down` | another person, on a machine with more than one (their name shows for a moment) |
 | `Ctrl+U` | type a username (someone not listed); again, back to the list |
 | `Ctrl+Alt+F2` | a text login |

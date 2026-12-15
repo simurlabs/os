@@ -1,0 +1,17 @@
+Audit RX-CI-1: a Packages run rebuilt a published Quickshell/Hyprland/Plymouth/greetd and its whole publish stopped.
+
+Root cause (main e4e3dd0):
+- .github/workflows/packages.yml Build: `curl -fsSL ... || : >testing.db` read the public database once, no retry; a failure or a stale copy (a queued build starting while the previous publish runs) made the four look unpublished, so they were rebuilt.
+- packaging/publish-github.sh: a published file name with other contents is `die` ("already published with other contents"); the four never rebuild the same bytes, so every package of that publish was lost.
+Fix: packages.yml reads the database with curl --retry 5 (dropped connections, 5xx); HTTP 404 = no database yet (build all four); any other code fails the build. publish-github.sh keeps the published file of quickshell, hyprland, plymouth, greetd (NEVER_SAME_BYTES) with a ::notice::; every other package keeps the contents check.
+Test: tests/publish_github_test.sh section "a rebuild of a published version". The packages.yml step has no harness: checked by actionlint (ShellCheck 0.11.0 on the step text) and repo_hygiene_test only.
+
+=== Before (fix reverted, new tests kept)
+FAIL a rebuilt quickshell already published is kept, not refused
+FAIL ... and the other package of the publish goes through
+publish-github: 55 passed, 2 failed
+
+=== After
+publish-github: 57 passed, 0 failed
+
+=== actionlint: every workflow passes

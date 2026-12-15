@@ -1,0 +1,21 @@
+Audit RX-CI-19: a publish stopped red on one passing GitHub fault (release read or asset upload).
+
+Root cause (main e4e3dd0):
+- packaging/publish-github.sh:107 read the release with `gh_api GET ... || true`, no retry: a 5xx or a dropped connection read as "no release", the POST to create it got 422 (the tag is there) and set -e stopped the run.
+- post() (:148) uploaded once; a 5xx after a partial upload leaves a half asset of that name, and GitHub refuses a second upload of a name already there.
+Fix: the release is read with curl --retry 5 (dropped connections and 5xx), created only on HTTP 404, any other code stops ("reading the CHANNEL release: HTTP n"). post() tries 3 times on 5xx or no answer, deleting a not-uploaded asset of that name before each new try; other codes stop at once. This also covers the per-upload retry left open in RX-CI-10.
+Test: tests/publish_github_test.sh; mock fault "fail-release TAG CODE" added to tests/fixtures/github_releases_mock.py. The SH-8 check now fails all 3 tries so it still proves that a failing upload leaves the old database.
+
+=== Before (fix reverted, new tests kept)
+FAIL one failed upload of the database is tried again
+FAIL ... and leaves no half asset or staging file
+FAIL ... and the new database names all three
+FAIL a 502 on the release is read again
+FAIL a 403 on the release stops the publish (not said: reading the stable release: HTTP 403)
+publish-github: 47 passed, 5 failed
+
+=== After
+publish-github: 52 passed, 0 failed
+
+=== Other tests using the publish script or the mock, after: all exit 0
+aarch64_publish hardware_kernels key_rotation mirror_sync nonfree publish_github release_iso signing_isolation

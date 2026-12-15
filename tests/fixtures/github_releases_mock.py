@@ -19,6 +19,7 @@ line, consumed when used: "fail-upload NAME" (a 500 after a partial asset),
 for one download of it, by either way), "swap-after-download NAME FILE"
 (once a download of NAME is served, NAME becomes FILE's bytes under a new
 asset id and updated_at: another publish replacing it meanwhile),
+"fail-release TAG CODE" (one read of the release TAG answers HTTP CODE),
 "swap-after-upload NAME FILE" (the same, right after NAME is uploaded, or
 right after another asset is renamed to NAME).
 An asset is renamed with PATCH .../releases/assets/ID {"name": ...}, as on
@@ -152,6 +153,9 @@ class H(BaseHTTPRequestHandler):
             return self.reply(201, r)
         m = re.fullmatch(r"/repos/[^/]+/[^/]+/releases/tags/([^/]+)", u.path)
         if m and method == "GET":
+            code = fault("fail-release", m[1], arg=True)
+            if code:
+                return self.reply(int(code), {"message": "release read failed"})
             r = next((r for r in rels if r["tag_name"] == m[1] and not r["draft"]), None)
             if r is None:
                 return self.reply(404, {"message": "Not Found"})

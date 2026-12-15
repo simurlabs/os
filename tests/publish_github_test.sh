@@ -187,7 +187,8 @@ sget() { curl -fsS -o "$2" "http://127.0.0.1:$port/download/stable/$1"; }
 sdb_names() { sget simurvan.db "$work/s.db" && tar -xzOf "$work/s.db" --wildcards '*/desc' | awk '/^%NAME%$/ { getline; print }' | sort | tr '\n' ' '; }
 check "stable: the first publish" publish stable "$A"
 sget simurvan.db "$work/s-before.db"
-faults "fail-upload simurvan.db" "fail-upload staged.simurvan.db"
+# Each upload is tried 3 times (audit RX-CI-19): failing every try.
+faults "fail-upload staged.simurvan.db" "fail-upload staged.simurvan.db" "fail-upload staged.simurvan.db"
 refused "an upload of the database that fails stops the publish" 'error: 500' publish stable "$B"
 : >"$work/gh/faults"
 check "the channel still serves a database" sget simurvan.db "$work/s-after.db"
@@ -197,6 +198,25 @@ check "which matches it" gpg --batch --verify "$work/s-after.db.sig" "$work/s-af
 check "the next publish goes through" publish stable "$B"
 check "the database names both" test "$(sdb_names)" = "alpha beta "
 check "no staging file is left" absent staged "$(snames)"
+
+# ------------------------------------ a fault GitHub gets over (audit RX-CI-19)
+# One upload cut off by a 500 leaves a half asset: it is deleted and the
+# upload tried again, and the publish goes through.
+faults "fail-upload staged.simurvan.db"
+check "one failed upload of the database is tried again" publish stable "$C"
+no_half() { ! jq -e '.releases[] | select(.tag_name == "stable") | .assets[] | select(.state != "uploaded" or (.name | startswith("staged.")))' "$st" >/dev/null; }
+check "... and leaves no half asset or staging file" no_half
+check "... and the new database names all three" test "$(sdb_names)" = "alpha beta gamma "
+# A 502 on reading the release is read again; a 403 is no "no release":
+# the publish stops and creates nothing.
+nrel() { jq '[.releases[] | select(.tag_name == "stable")] | length' "$st"; }
+faults "fail-release stable 502"
+check "a 502 on the release is read again" publish stable "$C"
+check "... and no second release is made" test "$(nrel)" = 1
+faults "fail-release stable 403"
+refused "a 403 on the release stops the publish" 'reading the stable release: HTTP 403' publish stable "$C"
+check "... and creates no release" test "$(nrel)" = 1
+: >"$work/gh/faults"
 check "the signature matches the new database" bash -c "curl -fsS -o '$work/s.sig' 'http://127.0.0.1:$port/download/stable/simurvan.db.sig' && gpg --batch --verify '$work/s.sig' '$work/s.db'"
 
 # ------------------------------- no step back a version (audit RX-CI-2)
@@ -223,6 +243,36 @@ K=$(mkpkg kappa 1:1.0-1) L=$(mkpkg lambda 1.0+git1-1)
 refused "a package name with an epoch is refused" "kappa-1:1.0-1-x86_64.pkg.tar.zst: .*renames" publish stable "$K"
 refused "a package name with a + is refused" "lambda-1.0\+git1-1-x86_64.pkg.tar.zst: .*renames" publish stable "$L"
 check "nothing uploaded" test "$(snames)" = "$before"
+
+# ------------------------------------ a rebuild of a published version (audit RX-CI-1)
+# Quickshell, Hyprland, Plymouth and greetd are never rebuilt the same
+# bytes: a build that read a stale database and rebuilt one that is
+# published keeps the published file. Any other package with other
+# contents under a published name still stops the publish.
+rebuilt() { # rebuilt NAME: NAME 1.0-1 again, with other contents
+    mkpkg "$1" >/dev/null
+    printf 'other bytes\n' >>"$work/src-$1/usr/share/$1/file"
+    tar -C "$work/src-$1" -cf - .PKGINFO usr | zstd -q -f -o "$work/pkgs/$1-1.0-1-x86_64.pkg.tar.zst"
+    printf '%s' "$work/pkgs/$1-1.0-1-x86_64.pkg.tar.zst"
+}
+qs=$(mkpkg quickshell)
+check "stable: quickshell published" publish stable "$qs"
+curl -fsS -o "$work/qs-before" "http://127.0.0.1:$port/download/stable/quickshell-1.0-1-x86_64.pkg.tar.zst"
+check "a rebuilt quickshell already published is kept, not refused" publish stable "$(rebuilt quickshell)" "$(mkpkg kappa)"
+curl -fsS -o "$work/qs-after" "http://127.0.0.1:$port/download/stable/quickshell-1.0-1-x86_64.pkg.tar.zst"
+check "... the published file stays as it was" cmp -s "$work/qs-before" "$work/qs-after"
+check "... and the other package of the publish goes through" grep -qw kappa <<<"$(sdb_names)"
+refused "another package rebuilt with other contents still stops the publish" 'already published with other contents' publish stable "$(rebuilt alpha)"
+
+# ------------------------------------ superseded files (audit RX-CI-7)
+# A file the database stops naming stays until the next publish: the
+# public link can serve the previous database, which names it, for minutes.
+check "stable: alpha 2.0-1 replaces 1.0-1" publish stable "$(mkpkg alpha 2.0-1)"
+check "... 1.0-1, which the previous database names, is still there" grep -qw alpha-1.0-1-x86_64.pkg.tar.zst <<<"$(snames)"
+check "... and its signature" grep -qw alpha-1.0-1-x86_64.pkg.tar.zst.sig <<<"$(snames)"
+check "stable: the next publish" publish stable "$(mkpkg lambda2)"
+check "... removes 1.0-1, which neither of the last two databases names" absent alpha-1.0-1-x86_64.pkg.tar.zst "$(snames)"
+check "... and 2.0-1 stays" grep -qw alpha-2.0-1-x86_64.pkg.tar.zst <<<"$(snames)"
 
 printf 'publish-github: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

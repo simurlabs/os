@@ -8,8 +8,8 @@
 # The current database is downloaded and checked against its signature,
 # the packages are signed and added (packaging/make-repo.sh), then uploaded:
 # packages first, the database last, so the published database never names
-# a package that is not there yet. Package files the database no longer
-# names are deleted afterwards. GH_TOKEN needs Contents: write on
+# a package that is not there yet. Package files neither this database
+# nor the previous one names are deleted afterwards. GH_TOKEN needs Contents: write on
 # $REPO_GITHUB and nothing else.
 #
 # What is built on is the release's own database asset, read through the
@@ -104,7 +104,22 @@ gh_api() { # gh_api METHOD URL [curl args...]
         -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$@" "$u"
 }
 
-release=$(gh_api GET "$API/releases/tags/$CHANNEL" 2>/dev/null || true)
+# The channel's release: read again on a dropped connection or a 5xx
+# (curl's --retry), created only when GitHub says there is none (404).
+# Any other answer stops the publish: taking it for "no release" made the
+# create fail on the tag that is there (audit RX-CI-19).
+release_out=$(mktemp)
+code=$(curl -sS -o "$release_out" -w '%{http_code}' --retry 5 --retry-delay 2 \
+    -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+    -H "X-GitHub-Api-Version: 2022-11-28" "$API/releases/tags/$CHANNEL") ||
+    { rm -f -- "$release_out"; die "could not reach GitHub for the $CHANNEL release"; }
+release=$(<"$release_out")
+rm -f -- "$release_out"
+case $code in
+200) ;;
+404) release='' ;;
+*) die "reading the $CHANNEL release: HTTP $code" ;;
+esac
 if [[ -z $release ]]; then
     say "creating the $CHANNEL release"
     release=$(gh_api POST "$API/releases" -d "$(jq -n --arg t "$CHANNEL" \
@@ -146,8 +161,30 @@ assets=$(all_assets)
 # and the rename, two API calls, not for a whole upload.
 declare -A staged=()
 post() { # post FILE NAME: uploaded under NAME, its asset id printed
-    gh_api POST "$UPLOADS/releases/$rid/assets?name=$(jq -rn --arg n "$2" '$n | @uri')" \
-        -H "Content-Type: application/octet-stream" --data-binary "@$1" | jq -r .id
+    # Tried 3 times: an upload cut off by a 5xx or a dropped connection
+    # can leave a half asset of that name, which is deleted before the
+    # next try, as a second upload of a name already there is refused
+    # (audit RX-CI-19). Any other answer stops at once.
+    local try code out half
+    out=$(mktemp)
+    for try in 1 2 3; do
+        code=$(curl -sS -o "$out" -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Content-Type: application/octet-stream" --data-binary "@$1" \
+            "$UPLOADS/releases/$rid/assets?name=$(jq -rn --arg n "$2" '$n | @uri')") || code=000
+        if [[ $code == 201 ]]; then
+            jq -r .id <"$out"
+            rm -f -- "$out"
+            return 0
+        fi
+        if [[ $code != 000 && $code != 5[0-9][0-9] ]] || ((try == 3)); then break; fi
+        printf 'publish: uploading %s: HTTP %s, try %d of 3\n' "$2" "$code" "$try" >&2
+        half=$(all_assets | jq -r --arg n "$2" '.[] | select(.name == $n and .state != "uploaded") | .id')
+        [[ -z $half ]] || gh_api DELETE "$API/releases/assets/$half" >/dev/null
+        sleep "$try"
+    done
+    rm -f -- "$out"
+    die "uploading $2: error: $code"
 }
 stage() { # stage FILE NAME: FILE uploaded, under NAME if there is none yet
     local id old
@@ -238,12 +275,22 @@ fi
 # package) would be other bytes under the same name, which a client that
 # cached the first one rejects. Such packages are left as published.
 contents() { "$HERE/channel-lock.sh" contents "$1"; }
+NEVER_SAME_BYTES="quickshell hyprland plymouth greetd"
 if [[ -f $repo/$REPO_NAME.db.tar.gz ]]; then
     published=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print }')
     new=()
     for p in "$@"; do
         if grep -qxF -- "$(basename -- "$p")" <<<"$published"; then
             b=$(basename -- "$p")
+            # Quickshell, Hyprland, Plymouth and greetd are built only when
+            # their version is not published (packages.yml) and a rebuild
+            # is never the same bytes: one rebuilt from a stale database
+            # keeps the published file instead of stopping every package
+            # of this publish (audit RX-CI-1).
+            if [[ " $NEVER_SAME_BYTES " == *" $(pkg_name "$p") "* ]]; then
+                printf '::notice::%s is already published; kept the published file (a rebuild is never the same bytes)\n' "$b"
+                continue
+            fi
             curl -fsSL --retry 3 -o "$work/published.pkg" "$REPO_URL/$CHANNEL/$b" ||
                 die "$b is in the $CHANNEL database but cannot be downloaded"
             [[ $(contents "$work/published.pkg") == "$(contents "$p")" ]] ||
@@ -290,6 +337,11 @@ if (($# == 0 && retired == 0)); then
     say "$CHANNEL: nothing new to publish"
     exit 0
 fi
+# The files the database built on names: kept by this publish's clean-up
+# too, as the public link can serve that database for minutes yet.
+prev_keep=
+[[ ! -f $repo/$REPO_NAME.db.tar.gz ]] ||
+    prev_keep=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print; print $0 ".sig" }')
 (($# == 0)) || "$HERE/make-repo.sh" "$repo" "$@" >/dev/null
 
 # The database built on must still be the published one.
@@ -316,7 +368,9 @@ done
 
 # Remove package files the database no longer names, while the database is
 # still the one just uploaded: a later publish's names files this one never
-# saw.
+# saw. Files the previous database names are left for the next publish to
+# remove: a client given that database by the public link, minutes stale,
+# still finds them (audit RX-CI-7).
 keep=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print; print $0 ".sig" }')
 assets=$(all_assets)
 [[ $(asset_id "$REPO_NAME.db") == "$our_db" ]] ||
@@ -324,6 +378,10 @@ assets=$(all_assets)
 while IFS=$'\t' read -r id name; do
     [[ $name == "$REPO_NAME".db* || $name == "$REPO_NAME".files* ]] && continue
     grep -qxF -- "$name" <<<"$keep" && continue
+    if grep -qxF -- "$name" <<<"$prev_keep"; then
+        say "kept $name for now (the previous database names it)"
+        continue
+    fi
     gh_api DELETE "$API/releases/assets/$id" >/dev/null
     say "removed $name (no longer in the database)"
 done < <(jq -r '.[] | [.id, .name] | @tsv' <<<"$assets")

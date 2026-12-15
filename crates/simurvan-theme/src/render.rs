@@ -154,6 +154,26 @@ $simurvan_radius = {radius}
     s
 }
 
+/// `theme` for `target` as one person's file: [`render`], and for
+/// [`Target::Hyprlock`] the lock screen's animations after it, off when
+/// the person asked for reduced motion (`appearance.reduced_motion`,
+/// ADR 0135; audit RX-UI-12). hyprlock's animations are on unless told
+/// otherwise, and the person's `hyprlock.conf` sources this file first,
+/// so this reaches a file placed before the setting existed; a block of
+/// their own later in it still wins.
+pub fn for_person(theme: &Theme, target: Target, reduced_motion: bool) -> String {
+    let mut s = render(theme, target);
+    if target == Target::Hyprlock {
+        let _ = write!(
+            s,
+            "\n# Reduced motion (appearance.reduced_motion): {}.\nanimations {{\n    enabled = {}\n}}\n",
+            if reduced_motion { "on" } else { "off" },
+            u8::from(!reduced_motion)
+        );
+    }
+    s
+}
+
 /// `a` laid over `b` with opacity `alpha` (0..=1), as an opaque color.
 fn mix(a: crate::Rgb, b: crate::Rgb, alpha: f64) -> crate::Rgb {
     let ch = |x: u8, y: u8| {
@@ -405,6 +425,36 @@ mod tests {
 
     /// Audit RC-20, ADR 0137: the lock screen's render is variables only,
     /// never a layout of its own, and it defines every `$simurvan_*` name
+    /// Audit RX-UI-12: reduced motion reaches the lock screen, and only
+    /// the lock screen's file carries animations.
+    #[test]
+    fn the_lock_screen_file_turns_animations_off_for_reduced_motion() {
+        for th in all() {
+            let off = for_person(&th, Target::Hyprlock, true);
+            let on = for_person(&th, Target::Hyprlock, false);
+            assert!(off.starts_with(&render(&th, Target::Hyprlock)));
+            assert!(off.ends_with("animations {\n    enabled = 0\n}\n"), "{off}");
+            assert!(on.ends_with("animations {\n    enabled = 1\n}\n"), "{on}");
+            for t in Target::ALL.into_iter().filter(|t| *t != Target::Hyprlock) {
+                assert_eq!(for_person(&th, t, true), render(&th, t), "{}", t.name());
+            }
+        }
+    }
+
+    /// Audit RX-UI-12 (DESIGN.md: a state is never colour alone): Caps
+    /// Lock on the lock screen is said in words, not only by the field's
+    /// colour.
+    #[test]
+    fn the_lock_screen_says_caps_lock_in_words() {
+        let skel = include_str!("../../../system/usr/share/simurvan/skel/hypr/hyprlock.conf");
+        assert!(skel.contains("capslock_color = $simurvan_warning"));
+        let label = skel
+            .split("label {")
+            .find(|b| b.contains("Caps Lock is on"))
+            .expect("a label that says Caps Lock is on");
+        assert!(label.contains("capslock/brightness"), "{label}");
+    }
+
     /// the skel `hyprlock.conf` uses (an undefined one would be a literal
     /// to hyprlock), from the theme.
     #[test]
