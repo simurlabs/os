@@ -192,10 +192,40 @@ pub const TIMEOUT_WITH_OTHERS: u32 = 5;
 /// Simurvan's wallpaper on the EFI partition, and where the package ships it.
 pub const WALLPAPER: &str = "limine/simurvan.png";
 pub const WALLPAPER_SHIPPED: &str = "/usr/share/simurvan/boot/limine.png";
-/// Simurvan's look (Chini: cobalt ink on milk glaze, ADR 0023 decision 4),
-/// every option from Limine 12.11.1's CONFIG.md. Written in this order;
-/// [`Config::parse`] accepts exactly these values.
-pub const LOOK: [(&str, &str); 12] = [
+/// Simurvan's look (Zafaran night, ADR 0176; it replaced the Chini look of
+/// ADR 0023 decision 4): the boot screen's night as the backdrop, the gilt
+/// Simurgh of the wallpaper above the entries, saffron text, no name and no
+/// Limine version (the branding set, empty). Every option from Limine
+/// 12.11.1's CONFIG.md. Written in this order; [`Config::parse`] accepts
+/// exactly these values, and those of [`LOOK_BEFORE`].
+pub const LOOK: [(&str, &str); 14] = [
+    ("interface_branding", ""),
+    ("interface_branding_colour", "B4AFA5"),
+    ("interface_help_hidden", "yes"),
+    ("interface_help_colour", "B4AFA5"),
+    ("interface_help_colour_bright", "D9B66C"),
+    ("wallpaper", "boot():/limine/simurvan.png"),
+    ("wallpaper_style", "centered"),
+    ("backdrop", "1A1D24"),
+    ("term_foreground", "D9B66C"),
+    ("term_foreground_bright", "F0D79C"),
+    ("term_background", "FF1A1D24"),
+    (
+        "term_palette",
+        "1A1D24;E07A6A;8FBF9A;E3A15A;D9B66C;A8894A;B4AFA5;E9E4DA",
+    ),
+    (
+        "term_palette_bright",
+        "B4AFA5;E07A6A;8FBF9A;F0D79C;F0D79C;D9B66C;7FB8B0;F7F3EA",
+    ),
+    ("terse", "yes"),
+];
+
+/// The Chini look Simurvan wrote before ADR 0176 (cobalt ink on milk
+/// glaze). A config carrying these values is in Simurvan's look, not the
+/// admin's: it is read as [`LOOK`] and written again in the night
+/// ([`refresh_config`]).
+pub const LOOK_BEFORE: [(&str, &str); 12] = [
     ("interface_branding", "Simurvan"),
     ("interface_branding_colour", "1D44C2"),
     ("interface_help_hidden", "yes"),
@@ -215,6 +245,33 @@ pub const LOOK: [(&str, &str); 12] = [
     ),
     ("terse", "yes"),
 ];
+
+/// Whether `value` is Simurvan's for look option `key`, now or before.
+fn is_simurvans_look(key: &str, value: &str) -> bool {
+    LOOK.iter()
+        .chain(LOOK_BEFORE.iter())
+        .any(|(k, v)| *k == key && *v == value)
+}
+
+/// Whether `text` holds a line of the look before ADR 0176 that Simurvan
+/// wrote (a value only [`LOOK_BEFORE`] has, as Simurvan's or in an
+/// admin-owned mark): such a config is written again in the night.
+fn has_look_before(text: &str) -> bool {
+    split_lines(text).any(|raw| {
+        let line = raw.trim();
+        if let Some(m) = line.strip_prefix(OWNED.trim_end()) {
+            return m.split_once(OWNED_VALUE.trim_end()).is_some_and(|(k, v)| {
+                let (k, v) = (k.trim(), v.trim());
+                LOOK_BEFORE.iter().any(|(lk, lv)| *lk == k && *lv == v)
+                    && !LOOK.iter().any(|(lk, lv)| *lk == k && *lv == v)
+            });
+        }
+        option_of(raw).is_some_and(|(k, v)| {
+            LOOK_BEFORE.iter().any(|(lk, lv)| *lk == k && *lv == v)
+                && !LOOK.iter().any(|(lk, lv)| *lk == k && *lv == v)
+        })
+    })
+}
 
 /// What the menu says about each of Simurvan's entries.
 pub fn comment_for(title: &str) -> &'static str {
@@ -737,13 +794,18 @@ impl Config {
             let theirs = self.admin.lines_for(key);
             if theirs.is_empty() {
                 if let Some(v) = ours {
-                    let _ = writeln!(s, "{key}: {v}");
+                    // An empty value (the branding) without a space after
+                    // the colon.
+                    let sep = if v.is_empty() { ":" } else { ": " };
+                    let _ = writeln!(s, "{key}{sep}{v}");
                 }
                 continue;
             }
             match ours {
                 Some(v) => {
-                    let _ = writeln!(s, "{OWNED}{key}{OWNED_VALUE}{v}");
+                    let value = OWNED_VALUE.trim_end();
+                    let sep = if v.is_empty() { "" } else { " " };
+                    let _ = writeln!(s, "{OWNED}{key}{value}{sep}{v}");
                 }
                 None => {
                     let _ = writeln!(s, "{OWNED}{key}{OWNED_NONE}");
@@ -895,7 +957,6 @@ impl Config {
                     match option_of(raw) {
                         Some((k, v)) if keys.contains(&k.as_str()) => {
                             let i = keys.iter().position(|o| *o == k).unwrap_or_default();
-                            let ours = LOOK.iter().find(|(l, _)| *l == k).map(|(_, v)| *v);
                             if marked.as_deref() == Some(k.as_str()) {
                                 owned[i].push(raw.to_owned());
                             } else if k == "timeout"
@@ -908,7 +969,7 @@ impl Config {
                                 // Simurvan writes: decided below, once
                                 // the other systems are known.
                                 timeout_line = Some(raw.to_owned());
-                            } else if ours == Some(v)
+                            } else if is_simurvans_look(&k, v)
                                 && !look_seen.contains(&k)
                                 && owned[i].is_empty()
                             {
@@ -1326,6 +1387,12 @@ pub fn write_config_for<E: Exec>(
     // config as edited and keep the admin's part it holds, which is the
     // drop-ins' again: nothing is lost or brought back.
     crate::boot_admin::record_written(m, &text)?;
+    // The look's colours and its picture go together (ADR 0176): the
+    // wallpaper the package ships, on the EFI partition with the config.
+    // Best effort: the copy there is still a picture Limine shows.
+    if config.look {
+        let _ = place_wallpaper(m);
+    }
     // Read it back from the disk: what Limine will see. The rename is done,
     // so whatever went wrong, the new file is what Limine reads now.
     let differs = match std::fs::read_to_string(&path) {
@@ -1653,7 +1720,9 @@ pub fn place_wallpaper<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
 /// restart: the menu would be the old root's (ADR 0100, audit RX-SY-11).
 pub fn refresh_config<E: Exec>(m: &Machine<E>, scratch: &str) -> Result<Refresh, Error> {
     crate::rollback::refuse_if_reboot_pending(m)?;
-    let now = read_config(m)?;
+    let p = m.path(ESP).join(CONFIG);
+    let text = std::fs::read_to_string(&p).map_err(io_err(&p))?;
+    let now = Config::parse(&text)?;
     let look = place_wallpaper(m)?;
     let own = m
         .exec
@@ -1679,7 +1748,11 @@ pub fn refresh_config<E: Exec>(m: &Machine<E>, scratch: &str) -> Result<Refresh,
     if !look {
         next.look = false;
     }
-    let changed = next != now;
+    // A config in the look before ADR 0176 reads as Simurvan's look, the
+    // same Config: written again, in the night. (A value of that look the
+    // admin set again is theirs and stays, written as it is: no rewrite.)
+    let old_look = next.look && has_look_before(&text) && now.render() != text;
+    let changed = next != now || old_look;
     if changed {
         write_config(m, &next)?;
     }
@@ -3430,7 +3503,9 @@ mod tests {
             .with_chains(vec![boot_manager()]);
         assert_eq!(c.timeout, TIMEOUT_WITH_OTHERS);
         let text = c.render();
-        assert!(text.contains("interface_branding: Simurvan\n"));
+        // No name and no Limine version over the menu (ADR 0176): the
+        // branding set, empty, without a space after the colon.
+        assert!(text.contains("\ninterface_branding:\n"));
         assert!(text.contains("wallpaper: boot():/limine/simurvan.png\n"));
         // Other systems close Simurvan's block (ADR 0131: the admin's own
         // entries come after its end mark).
@@ -3466,7 +3541,7 @@ mod tests {
         assert!(c.as_ref().is_ok_and(|c| c.look), "{c:?}");
         assert!(c.is_ok_and(|c| c.render().contains("\nwallpaper_style: centered\n")));
         // Another value: the admin's, written in place of Simurvan's.
-        let changed = full.replace("backdrop: F6F3EC", "backdrop: 000000");
+        let changed = full.replace("backdrop: 1A1D24", "backdrop: 000000");
         let c = Config::parse(&changed);
         assert!(
             c.as_ref()
@@ -3475,9 +3550,9 @@ mod tests {
         );
         let text = c.map(|c| c.render()).unwrap_or_default();
         assert!(text.contains(
-            "\n# simurvan:admin-owned backdrop; Simurvan's value: F6F3EC\nbackdrop: 000000\n"
+            "\n# simurvan:admin-owned backdrop; Simurvan's value: 1A1D24\nbackdrop: 000000\n"
         ));
-        assert!(!text.contains("backdrop: F6F3EC\n"), "{text}");
+        assert!(!text.contains("backdrop: 1A1D24\n"), "{text}");
         assert!(Config::parse(&text).is_ok_and(|b| b.render() == text));
         // The same value twice: the second line is the admin's.
         let twice = full.replace("terse: yes\n", "terse: yes\nterse: yes\n");
@@ -4084,6 +4159,116 @@ mod tests {
             std::fs::read(t.path().join("boot").join(WALLPAPER)).ok(),
             Some(b"png".to_vec())
         );
+    }
+
+    /// The Chini look every config carried before ADR 0176, as written then.
+    const CHINI_LOOK: &str = "interface_branding: Simurvan\ninterface_branding_colour: 1D44C2\ninterface_help_hidden: yes\nwallpaper: boot():/limine/simurvan.png\nwallpaper_style: centered\nbackdrop: F6F3EC\nterm_foreground: 13203F\nterm_foreground_bright: 1D44C2\nterm_background: 80F6F3EC\nterm_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8\nterm_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8\nterse: yes\n";
+
+    /// ADR 0176: the menu is the boot screen's night. A config written in
+    /// the Chini look before it is read as Simurvan's look, not as eleven
+    /// values of the admin's, and is written again in the night.
+    #[test]
+    fn a_config_in_the_chini_look_is_simurvans_and_is_written_in_the_night() {
+        let text =
+            format!("timeout: 0\n{CHINI_LOOK}/simurvan\n protocol: linux\n path: boot():/k\n");
+        let c = Config::parse(&text);
+        assert!(
+            c.as_ref()
+                .is_ok_and(|c| c.look && c.admin == Admin::default()),
+            "{c:?}"
+        );
+        let next = c.map(|c| c.render()).unwrap_or_default();
+        assert!(next.contains("\nbackdrop: 1A1D24\n"), "{next}");
+        assert!(next.contains("\nterm_background: FF1A1D24\n"), "{next}");
+        assert!(next.contains("\ninterface_branding:\n"), "{next}");
+        assert!(next.contains("\ninterface_help_colour: B4AFA5\n"), "{next}");
+        for old in ["F6F3EC", "13203F", "1D44C2", "admin-owned"] {
+            assert!(!next.contains(old), "{old} in {next}");
+        }
+        assert!(Config::parse(&next).is_ok_and(|c| c.look && c.render() == next));
+        // A value of the Chini look the admin set again after the night
+        // came (two lines of one option) stays the admin's.
+        let twice = format!(
+            "timeout: 0\n{}backdrop: F6F3EC\n/simurvan\n protocol: linux\n path: boot():/k\n",
+            LOOK.iter().fold(String::new(), |mut acc, (k, v)| {
+                let _ = writeln!(acc, "{k}: {v}");
+                acc
+            })
+        );
+        assert!(Config::parse(&twice).is_ok_and(|c| c.admin.globals == ["backdrop: F6F3EC"]));
+    }
+
+    /// ADR 0176: `simurvan boot config` writes a Chini config again, with
+    /// the night's wallpaper, though its entries are the same.
+    #[test]
+    fn refresh_writes_a_config_in_the_chini_look_again_in_the_night() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let lsblk = r#"{"blockdevices":[{"path":"/dev/vda1","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","partuuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","fstype":"vfat","mountpoints":["/boot"]}]}"#;
+        let s = Script::default()
+            .out(
+                "findmnt -n -o PARTUUID /boot",
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n",
+            )
+            .out(
+                "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
+                lsblk,
+            );
+        let mm = limine_machine(t.path(), s);
+        let cfg = t.path().join("boot").join(CONFIG);
+        let now = std::fs::read_to_string(&cfg).unwrap_or_default();
+        let chini = now.replacen("timeout: 0\n", &format!("timeout: 0\n{CHINI_LOOK}"), 1);
+        assert!(std::fs::write(&cfg, &chini).is_ok());
+        assert!(crate::boot_admin::record_written(&mm, &chini).is_ok());
+        let esp_wall = t.path().join("boot").join(WALLPAPER);
+        assert!(std::fs::create_dir_all(esp_wall.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::write(&esp_wall, "chini png").is_ok());
+        let w = t.path().join("usr/share/simurvan/boot/limine.png");
+        assert!(std::fs::create_dir_all(w.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::write(&w, "night png").is_ok());
+        let r = refresh_config(&mm, "/run/s");
+        assert!(matches!(r, Ok(Refresh { changed: true, .. })), "{r:?}");
+        let text = std::fs::read_to_string(&cfg).unwrap_or_default();
+        assert!(
+            text.contains("\nbackdrop: 1A1D24\n") && !text.contains("F6F3EC"),
+            "{text}"
+        );
+        assert_eq!(std::fs::read(&esp_wall).ok(), Some(b"night png".to_vec()));
+        // Written once, it is the night: nothing to do the next time.
+        let s = Script::default()
+            .out(
+                "findmnt -n -o PARTUUID /boot",
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n",
+            )
+            .out(
+                "lsblk -J -l -o PATH,PARTTYPE,PARTUUID,FSTYPE,MOUNTPOINTS",
+                lsblk,
+            );
+        let again = m(t.path(), s);
+        assert!(matches!(
+            refresh_config(&again, "/run/s"),
+            Ok(Refresh { changed: false, .. })
+        ));
+    }
+
+    /// ADR 0176: any write of the config with Simurvan's look (an update's
+    /// new kernel, a rollback) puts the wallpaper the package ships on the
+    /// EFI partition too, so the colours and the picture change together.
+    #[test]
+    fn a_config_written_with_the_look_brings_the_shipped_wallpaper() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = limine_machine(t.path(), Script::default());
+        let esp_wall = t.path().join("boot").join(WALLPAPER);
+        assert!(std::fs::create_dir_all(esp_wall.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::write(&esp_wall, "chini png").is_ok());
+        let w = t.path().join("usr/share/simurvan/boot/limine.png");
+        assert!(std::fs::create_dir_all(w.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::write(&w, "night png").is_ok());
+        // Without the look the picture is left alone.
+        assert!(write_config(&mm, &standard(&files(), "root=UUID=x rw quiet")).is_ok());
+        assert_eq!(std::fs::read(&esp_wall).ok(), Some(b"chini png".to_vec()));
+        let r = write_config(&mm, &standard(&files(), "root=UUID=x rw quiet").with_look());
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(std::fs::read(&esp_wall).ok(), Some(b"night png".to_vec()));
     }
 
     /// ADR 0062 decision 5: an EFI partition `simurvan boot config` could

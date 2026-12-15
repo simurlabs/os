@@ -380,9 +380,11 @@ login_screen() {
     [[ $(cut -d, -f1 /sys/module/vt/parameters/default_red),$(cut -d, -f1 /sys/module/vt/parameters/default_grn),$(cut -d, -f1 /sys/module/vt/parameters/default_blu) == 26,29,36 ]] &&
         pass "the console's black is the boot screen's night (vt.default_red/grn/blu: 26,29,36)" ||
         fail "console colour 0" "$(cat /proc/cmdline); $(cat /sys/module/vt/parameters/default_red /sys/module/vt/parameters/default_grn /sys/module/vt/parameters/default_blu 2>&1)"
-    # ADR 0023: Simurvan's look in Limine, its wallpaper on the EFI
-    # partition, and the config written again unchanged (no other system).
-    grep -qx 'interface_branding: Simurvan' /boot/limine/limine.conf &&
+    # ADR 0023, 0176: Simurvan's look in Limine (Zafaran night, no name),
+    # its wallpaper on the EFI partition, and the config written again
+    # unchanged (no other system).
+    grep -qx 'backdrop: 1A1D24' /boot/limine/limine.conf &&
+        grep -qx 'interface_branding:' /boot/limine/limine.conf &&
         cmp -s /boot/limine/simurvan.png /usr/share/simurvan/boot/limine.png &&
         pass "Limine carries Simurvan's look and wallpaper" || fail "Limine look" "$(head -n 20 /boot/limine/limine.conf; ls -la /boot/limine)"
     # ADR 0023 decision 5: Simurvan's boot screen is in the initramfs and

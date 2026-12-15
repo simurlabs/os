@@ -1,29 +1,28 @@
 #!/usr/bin/env python3
-"""Draw Simurvan's boot art from Libron, the Chini palette and the Simurgh.
+"""Draw Simurvan's boot art from the Simurgh and the Zafaran night palette.
 
-    python3 packaging/art/make-boot-art.py LIBRON_TTF OUT_DIR
+    python3 packaging/art/make-boot-art.py SIMURGH_SVG OUT_DIR
 
-    python3 packaging/art/make-boot-art.py LIBRON_TTF OUT_DIR PLYMOUTH_DIR SIMURGH_SVG GREETER_DIR INTER_TTC
+    python3 packaging/art/make-boot-art.py SIMURGH_SVG OUT_DIR PLYMOUTH_DIR GREETER_DIR INTER_TTC
 
-Writes OUT_DIR/limine.png: Limine's wallpaper, shown centered on the milk
-glaze backdrop (`backdrop: F6F3EC`). The menu's text sits in the upper part
-of the screen, so the name sits below the middle (ADR 0023). With
-PLYMOUTH_DIR and SIMURGH_SVG (docs/assets/simurgh/simurgh.svg, Saman's artwork),
-also the boot screen's images (ADR 0070): the Simurgh in saffron and in
-gilt, its halo, a mote of light, and the passphrase field (ADR 0072, 0083:
-the saffron hairline and its ember, and the login screen's wing of 13
-feathers drawn at each size of the bird's ladder; ADR 0091: its Caps Lock
-hint, in Inter from INTER_TTC, Inter 4.1's Inter.ttc as Arch's inter-font
-installs it); with
-GREETER_DIR (shell/greeter/art), the login screen's images, the same bird
-and field (ADR 0072; no lock and no eye since 2026-12-10) and the bird and
-its halo in the light of each hour (ADR 0082); and
-packaging/art/boot-art.sha256, which tests/boot_screen_test.sh holds the
-committed images to. The boot screen sets no text, so it needs no font in
-the initramfs: its one word is an image. The PNGs are committed under
-system/; run this again (with the Libron release iso/fetch-fonts.sh pins)
-only to change the art. Needs Pillow (with libraqm for the hint) and
-rsvg-convert (librsvg).
+SIMURGH_SVG is docs/assets/simurgh/simurgh.svg, Saman's artwork. Writes
+OUT_DIR/limine.png (system/usr/share/simurvan/boot): Limine's wallpaper, the
+Simurgh in a soft halo on Zafaran night, centered on the same night
+(`backdrop: 1A1D24`) above the menu's entries (ADR 0176, limine_wallpaper).
+With PLYMOUTH_DIR, also the boot screen's images (ADR 0070): the Simurgh in
+saffron and in gilt, its halo, a mote of light, and the passphrase field
+(ADR 0072, 0083: the saffron hairline and its ember, and the login screen's
+wing of 13 feathers drawn at each size of the bird's ladder; ADR 0091: its
+Caps Lock hint, in Inter from INTER_TTC, Inter 4.1's Inter.ttc as Arch's
+inter-font installs it); with GREETER_DIR (shell/greeter/art), the login
+screen's images, the same bird and field (ADR 0072; no lock and no eye
+since 2026-12-10) and the bird and its halo in the light of each hour (ADR
+0082); and packaging/art/boot-art.sha256, which tests/boot_screen_test.sh
+holds the committed images to. Neither Limine's menu nor the boot screen
+sets a word of Simurvan's name: the bird is the name, so neither needs a
+font in the initramfs. The PNGs are committed under system/ and
+shell/greeter/art; run this again only to change the art. Needs Pillow
+(with libraqm for the hint) and rsvg-convert (librsvg).
 """
 from __future__ import annotations
 
@@ -43,70 +42,6 @@ try:
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
 except ImportError:
     PIL = None
-
-BASE = (0xF6, 0xF3, 0xEC)       # milk glaze
-INK = (0x13, 0x20, 0x3F)        # cobalt ink
-COBALT = (0x1D, 0x44, 0xC2)
-TURQUOISE = (0x0A, 0x6E, 0x6D)  # firuze
-MUTED = (0x5D, 0x67, 0x85)
-
-W, H = 1600, 900
-
-# The name is set in capitals with open tracking, like letters cut into a
-# tile frieze: SIMURVAN, never Simurvan, on every boot screen.
-NAME = "SIMURVAN"
-TRACKING = 0.14  # extra space between letters, as a fraction of the size
-
-
-def tracked_box(draw, text: str, font, size: int):
-    """(left, top, width, height) of text drawn with TRACKING."""
-    gap = round(size * TRACKING)
-    first = draw.textbbox((0, 0), text[0], font=font)
-    last_x = sum(draw.textlength(c, font=font) + gap for c in text[:-1])
-    last = draw.textbbox((last_x, 0), text[-1], font=font)
-    whole = draw.textbbox((0, 0), text, font=font)
-    return round(first[0]), round(whole[1]), round(last[2] - first[0]), round(whole[3] - whole[1])
-
-
-def draw_tracked(draw, xy, text: str, font, size: int, fill) -> None:
-    gap = round(size * TRACKING)
-    x, y = xy
-    for c in text:
-        draw.text((x, y), c, font=font, fill=fill)
-        x += draw.textlength(c, font=font) + gap
-
-
-def wallpaper(font_path: str) -> Image.Image:
-    img = Image.new("RGB", (W, H), BASE)
-    # A faint cobalt glow behind the name, like glaze pooling in a bowl.
-    glow = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(glow).ellipse((W // 2 - 520, 470, W // 2 + 520, 790), fill=46)
-    glow = glow.filter(ImageFilter.GaussianBlur(90))
-    img.paste(Image.new("RGB", (W, H), (0xDC, 0xE6, 0xFB)), (0, 0), glow)
-
-    d = ImageDraw.Draw(img)
-    size = 150
-    name = ImageFont.truetype(font_path, size)
-    left, top, tw, th = tracked_box(d, NAME, name, size)
-    x = (W - tw) // 2 - left
-    y = 560
-    draw_tracked(d, (x, y), NAME, name, size, INK)
-    box = (left, top, left + tw, top + th)
-    # The thread of turquoise under the name, fading out at both ends.
-    line = Image.new("L", (tw, 4), 0)
-    for i in range(tw):
-        t = i / max(tw - 1, 1)
-        a = int(255 * min(1.0, 4 * t, 4 * (1 - t)))
-        for j in range(4):
-            line.putpixel((i, j), a)
-    ty = y + (box[3] - box[1]) + 46
-    img.paste(Image.new("RGB", (tw, 4), TURQUOISE), (x + box[0], ty), line)
-    # Four cobalt dots, like the rim of a chini plate.
-    for k in range(4):
-        cx = W // 2 - 33 + k * 22
-        d.ellipse((cx - 3, ty + 26, cx + 3, ty + 32), fill=COBALT if k % 3 == 0 else MUTED)
-    return img
-
 
 # The boot screen's palette, Zafaran night (the installer's console slots,
 # crates/simurvan-installer): the Simurgh in exactly its artwork's saffron.
@@ -269,6 +204,56 @@ def ordered_dither(alpha: Image.Image, gain: float) -> Image.Image:
             v = src[row + x] * gain + (bayer[(y % 4) * 4 + x % 4] + 0.5) / 16 - 0.5
             out[row + x] = max(0, min(255, int(v + 0.5)))
     return Image.frombytes("L", (w, h), bytes(out))
+
+
+# Limine's menu (ADR 0176): its wallpaper, centered on the backdrop
+# Zafaran night (`backdrop: 1A1D24`, the boot screen's night). Limine
+# shows a centered picture at its own pixels on every screen and sets the
+# menu's entries in the middle of the screen, so the Simurgh sits a fixed
+# MENU_RISE above the middle, small enough to clear the entries of a 4K
+# screen (Limine doubles its font from 2560x1440) and the top of a
+# 1366x768 one (tests/limine_menu.py holds it to that on the common
+# screens). Everything around the bird and its halo is the night exactly,
+# so the picture has no edge on any screen.
+NIGHT = (0x1A, 0x1D, 0x24)
+# Saffron's shadow (the installer's ember, crates/simurvan-installer
+# theme.rs slot 0xC), toward which the bird's tail cools.
+SHADOW = (0xA8, 0x89, 0x4A)
+MENU_W, MENU_H = 320, 720
+MENU_BIRD_H = 144
+MENU_RISE = 244
+MENU_HALO_BLUR = 14
+MENU_HALO = 0.55
+
+
+def mix(a, b, t: float) -> tuple:
+    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def limine_wallpaper(svg: Path) -> Image.Image:
+    """The menu's wallpaper: the Simurgh MENU_BIRD_H pixels tall, lit as
+    the boot screen lights it (gilt where the light comes from, at the head
+    and the wings, saffron through the body, cooling toward SHADOW at the
+    tail), in a soft saffron halo blurred in floats and dithered (no rings
+    on the night), on Zafaran night. No word: the bird is the name."""
+    shape = exact_height(svg, SAFFRON, MENU_BIRD_H)
+    w, h = shape.size
+    bird = Image.new("RGBA", shape.size)
+    px = bird.load()
+    for y in range(h):
+        for x in range(w):
+            t = 0.75 * y / (h - 1) + 0.25 * (1 - x / (w - 1))
+            px[x, y] = (mix(GILT, SAFFRON, t / 0.5) if t < 0.5 else mix(SAFFRON, SHADOW, 0.4 * (t - 0.5) / 0.5)) + (255,)
+    bird.putalpha(shape.getchannel("A"))
+    img = Image.new("RGB", (MENU_W, MENU_H), NIGHT)
+    x0, y0 = (MENU_W - w) // 2, MENU_H // 2 - MENU_RISE - h // 2
+    pad = 4 * MENU_HALO_BLUR  # three box blurs reach 2.6 radii; the rest stays night
+    alpha = Image.new("L", (w + 2 * pad, h + 2 * pad), 0)
+    alpha.paste(shape.getchannel("A"), (pad, pad))
+    glow = dithered(blurred(alpha, MENU_HALO_BLUR), alpha.size, MENU_HALO)
+    img.paste(Image.new("RGB", alpha.size, SAFFRON), (x0 - pad, y0 - pad), glow)
+    img.paste(bird, (x0, y0), bird)
+    return img
 
 
 def plymouth(svg: Path, out: Path, inter: str) -> dict:
@@ -766,14 +751,18 @@ def greeter(svg: Path, bird: dict, out: Path) -> None:
         img.save(out / name, optimize=True)
 
 
-def sums(dirs, record: Path) -> None:
-    """The images' SHA-256 as `sha256sum -c` reads them from the repository's
+def sums(places, record: Path) -> None:
+    """The images' SHA-256 (each image file named, or every one in each
+    directory named) as `sha256sum -c` reads them from the repository's
     root, with the tools that drew them: another librsvg or Pillow may draw
     other bytes, so a changed sum after a run here says which one did."""
     root = Path(__file__).resolve().parents[2]
     rsvg = subprocess.run(["rsvg-convert", "--version"], capture_output=True, text=True, check=True).stdout.strip()
     lines = [f"# Written by packaging/art/make-boot-art.py with {rsvg} and Pillow {PIL.__version__}."]
-    for f in sorted(p for d in dirs for g in ("*.png", "*.svg") for p in d.resolve().glob(g)):
+    files = []
+    for d in places:
+        files += [d.resolve()] if d.is_file() else [p for g in ("*.png", "*.svg") for p in d.resolve().glob(g)]
+    for f in sorted(files):
         lines.append(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(root)}")
     record.write_text("\n".join(lines) + "\n")
 
@@ -781,15 +770,15 @@ def sums(dirs, record: Path) -> None:
 def main() -> None:
     if PIL is None:
         sys.exit("make-boot-art.py: drawing needs Pillow (python3-pil / python-pillow)")
-    font, out = sys.argv[1], Path(sys.argv[2])
-    out.mkdir(parents=True, exist_ok=True)
-    wallpaper(font).save(out / "limine.png", optimize=True)
-    if len(sys.argv) not in (3, 7):
+    if len(sys.argv) not in (3, 6):
         sys.exit(__doc__)
-    if len(sys.argv) == 7:
-        bird = plymouth(Path(sys.argv[4]), Path(sys.argv[3]), sys.argv[6])
-        greeter(Path(sys.argv[4]), bird, Path(sys.argv[5]))
-        sums([Path(sys.argv[3]), Path(sys.argv[5])], Path(__file__).with_name("boot-art.sha256"))
+    svg, out = Path(sys.argv[1]), Path(sys.argv[2])
+    out.mkdir(parents=True, exist_ok=True)
+    limine_wallpaper(svg).save(out / "limine.png", optimize=True)
+    if len(sys.argv) == 6:
+        bird = plymouth(svg, Path(sys.argv[3]), sys.argv[5])
+        greeter(svg, bird, Path(sys.argv[4]))
+        sums([out / "limine.png", Path(sys.argv[3]), Path(sys.argv[4])], Path(__file__).with_name("boot-art.sha256"))
 
 
 if __name__ == "__main__":

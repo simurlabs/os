@@ -43,22 +43,24 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/limine-hash.sh"
 [[ -f $IMG ]] || die "no ESP image at $IMG"
 [[ -s $WALL ]] || die "no wallpaper at $WALL"
 
-# Simurvan's look in Limine's menu: the same values as LOOK in
+# Simurvan's look in Limine's menu (Zafaran night, ADR 0176): the same values as LOOK in
 # crates/simurvan-system/src/limine.rs (tests/iso_limine_test.sh compares),
 # the wallpaper with its hash (ADR 0147; a wallpaper that does not match is
 # skipped, never a panic).
 wall_b2=$(limine_b2 "$WALL") || die "cannot hash $WALL"
-LOOK='interface_branding: Simurvan
-interface_branding_colour: 1D44C2
+LOOK='interface_branding:
+interface_branding_colour: B4AFA5
 interface_help_hidden: yes
+interface_help_colour: B4AFA5
+interface_help_colour_bright: D9B66C
 wallpaper: boot():/limine/simurvan.png#'"$wall_b2"'
 wallpaper_style: centered
-backdrop: F6F3EC
-term_foreground: 13203F
-term_foreground_bright: 1D44C2
-term_background: 80F6F3EC
-term_palette: 13203F;B3261E;23774A;9A5B00;1D44C2;7B2E8F;0A6E6D;D6DCE8
-term_palette_bright: 5D6785;8E1D17;1A6440;7A4800;15339A;5E2070;08585A;FFFDF8
+backdrop: 1A1D24
+term_foreground: D9B66C
+term_foreground_bright: F0D79C
+term_background: FF1A1D24
+term_palette: 1A1D24;E07A6A;8FBF9A;E3A15A;D9B66C;A8894A;B4AFA5;E9E4DA
+term_palette_bright: B4AFA5;E07A6A;8FBF9A;F0D79C;F0D79C;D9B66C;7FB8B0;F7F3EA
 terse: yes'
 
 conf=$(mktemp)
