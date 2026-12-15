@@ -135,11 +135,20 @@ fills a slot with the kernel from before it, records it in
 `/simurvan/armed` and makes it the default (`LoaderEntryDefault`). Power
 lost while pacman rewrites `/boot`, the next boot starts that slot,
 recovery undoes the update and clears the default. A new kernel's first
-boot is a trial (`simurvan-trial`, started once through
+boot is a trial (*New kernel (trial)*, started once through
 `LoaderEntryOneShot`, with `panic=10`): a kernel that does not come up
 resets, and the firmware starts the slot again by itself; one that comes
 up is blessed by `simurvan-boot-check`. Design:
 [ADR 0021](adr/0021-limine-bootloader.md).
+
+When Limine's menu shows (a key held at start, or another system on the
+machine), it lists *Simurvan*, *Advanced options* and the other systems, each by
+its name (Microsoft's system by `limine::MICROSOFT_TITLE`). Enter on *Advanced options* opens it: *Previous kernel (A)*
+and *(B)* start the system with the kernel from a slot, *New kernel
+(trial)* the current kernel as its trial does, and *All drivers
+(fallback)* the current kernel with every disk and keyboard driver. During
+an update or a trial Limine opens it by itself to show what it is about to
+start. Design: [ADR 0178](adr/0178-limines-menu-shows-simurvan-advanced-options-and-the-other-systems.md).
 
 A machine installed before Limine and not moved still boots through
 systemd-boot. There the default entry during an update is

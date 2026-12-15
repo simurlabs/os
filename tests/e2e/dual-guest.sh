@@ -47,6 +47,12 @@ setvar() { # setvar NAME VALUE: a Boot Loader Interface string variable
     rm -f -- "$tmp"
     return "$rc"
 }
+# microsoft_title CONF: the title Limine's menu shows for Microsoft's boot
+# manager, as Simurvan wrote it (`limine::MICROSOFT_TITLE`, ADR 0178): the
+# entry line just before `comment: Microsoft Boot Manager`, its `/` taken off.
+microsoft_title() {
+    awk '/^\/[^\/]/ { t = substr($0, 2) } /^ *comment: Microsoft Boot Manager$/ { print t; exit }' <<<"$1"
+}
 finish() {
     if [[ -s $STATE/failed ]] || ((FAILS)); then say "E2E-RESULT FAIL"; else say "E2E-RESULT PASS"; fi
     touch "$STATE/finished"
@@ -253,9 +259,15 @@ stage1() {
     local wuuid conf
     wuuid=$(lsblk -n -o PARTUUID /dev/vda1 | tr '[:upper:]' '[:lower:]')
     conf=$(cat /boot/limine/limine.conf)
+    local ms
+    ms=$(microsoft_title "$conf")
     grep -qx 'timeout: 5' <<<"$conf" && grep -q "path: guid($wuuid):/EFI/Microsoft/Boot/bootmgfw.efi" <<<"$conf" &&
-        [[ $(grep -n '^/microsoft$' <<<"$conf" | cut -d: -f1) -gt $(grep -n '^/simurvan$' <<<"$conf" | cut -d: -f1) ]] &&
-        pass "Limine lists the boot manager by its partition GUID after Simurvan, with a 5 s menu" || fail "the boot manager in the menu" "$conf"
+        [[ -n $ms ]] && [[ $(grep -nxF "/$ms" <<<"$conf" | cut -d: -f1) -gt $(grep -n '^/Advanced options$' <<<"$conf" | cut -d: -f1) ]] &&
+        [[ $(grep -n '^/Advanced options$' <<<"$conf" | cut -d: -f1) -gt $(grep -n '^/Simurvan$' <<<"$conf" | cut -d: -f1) ]] &&
+        pass "Limine lists Simurvan, Advanced options, then Microsoft's system ($ms) by its partition GUID, with a 5 s menu (ADR 0178)" || fail "the boot manager in the menu" "$conf"
+    # The menu on top: Simurvan, the collapsed directory, Microsoft's system (ADR 0178).
+    [[ $(grep -c '^/[^/]' <<<"$conf") == 3 ]] && grep -qx '//Previous kernel (A)' <<<"$conf" &&
+        pass "the menu's top level is Simurvan, Advanced options and $ms; the rest is inside" || fail "menu top level" "$(grep '^/' <<<"$conf")"
     grep -q '^    cmdline: rd.luks.name=.*=simurvan rd.luks.options=tries=0 root=/dev/mapper/simurvan ' <<<"$conf" &&
         pass "every Simurvan entry opens the encrypted root" || fail "cmdline" "$conf"
     [[ $(efibootmgr | grep -c Simurvan) -ge 1 ]] && efibootmgr -v | grep Simurvan | grep -qi "$(lsblk -n -o PARTUUID /dev/vda5)" &&
@@ -285,8 +297,11 @@ stage2() {
     root_on_luks && pass "boot 2: the passphrase opened the root again" || fail "encrypted root, boot 2" "$(findmnt -n -o SOURCE /)"
     [[ ! -e /etc/simurvan-e2e-change ]] && pass "the change after the snapshot is gone: the rollback worked inside LUKS" ||
         fail "rollback result" "$(ls -la /etc/simurvan-e2e-change)"
-    setvar LoaderEntryOneShot microsoft
-    [[ $(efivar LoaderEntryOneShot) == microsoft ]] && pass "the other system asked for the next boot (one-shot)" || fail "one-shot" "$(efivar LoaderEntryOneShot)"
+    local ms
+    ms=$(microsoft_title "$(cat /boot/limine/limine.conf)")
+    [[ -n $ms ]] || fail "Microsoft's system in the menu" "$(cat /boot/limine/limine.conf)"
+    setvar LoaderEntryOneShot "$ms"
+    [[ -n $ms && $(efivar LoaderEntryOneShot) == "$ms" ]] && pass "the other system asked for the next boot (one-shot)" || fail "one-shot" "$(efivar LoaderEntryOneShot)"
     echo 3 >"$STATE/stage"
     finish
     say "E2E-STAGE-DONE 2"

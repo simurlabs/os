@@ -89,6 +89,8 @@ jobs:
       # No script is left off the lines above, the linters are the pinned
       # ones, and actionlint refuses to pass with its ShellCheck rule off.
       - run: bash tests/ci_lint_test.sh
+      # ADR 0178: the E2E reads boot variables in either layout.
+      - run: bash tests/e2e_boot_entry_ids_test.sh
       - run: bash tests/iso_test.sh
       - run: bash tests/installer_test.sh
       - run: bash tests/greeter_test.sh

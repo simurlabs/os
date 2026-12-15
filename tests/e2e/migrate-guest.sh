@@ -65,7 +65,7 @@ migrate() { # the move, checked up to the restart
         [[ $(pacman -Q limine | cut -d' ' -f2) == "$(awk '$1 == "limine" {print $2}' /usr/lib/simurvan-snapshot/pins)" ]] &&
         pass "$1: simurvan boot migrate set Limine up (the pinned $(pacman -Q limine))" || fail "$1: migrate" "$o"
     [[ -n $sd && $(first_in_order) == "$sd" && -n $(num_of Simurvan) ]] &&
-        efibootmgr | grep -q "^BootNext: $(num_of Simurvan)" && [[ $(efivar LoaderEntryOneShot) == simurvan-trial ]] &&
+        efibootmgr | grep -q "^BootNext: $(num_of Simurvan)" && [[ $(efivar LoaderEntryOneShot) == Advanced-options.New-kernel--trial- ]] &&
         pass "$1: systemd-boot stays first; BootNext is Limine's entry, its trial entry once" ||
         fail "$1: firmware after migrate" "$(efibootmgr) oneshot=$(efivar LoaderEntryOneShot)"
     cmp -s /boot/EFI/BOOT/BOOTX64.EFI /boot/EFI/systemd/systemd-bootx64.efi && [[ -f /boot/loader/entries/simurvan.conf ]] &&
@@ -112,7 +112,9 @@ case $stage in
     # The trial must fail: its entry gets an initramfs that cannot boot (a
     # non-empty file of garbage), so the kernel panics and panic=10 resets.
     head -c 4194304 /dev/urandom >/boot/simurvan/e2e-broken.img
-    awk '/^\/simurvan-trial$/ { f = 1 } /^\// && !/^\/simurvan-trial$/ { f = 0 }
+    # Simurvan's menu (ADR 0178): the trial is `New kernel (trial)` in its
+    # Advanced options directory; any entry line after it ends it.
+    awk '/^\/\/New kernel \(trial\)$/ { f = 1; print; next } /^\// { f = 0 }
          f && /^    module_path: boot\(\):\/initramfs-linux.img$/ { $0 = "    module_path: boot():/simurvan/e2e-broken.img" } { print }' \
         /boot/limine/limine.conf >/boot/limine/limine.conf.e2e && mv /boot/limine/limine.conf.e2e /boot/limine/limine.conf
     grep -q 'e2e-broken.img' /boot/limine/limine.conf && pass "the trial entry now loads a broken initramfs" || fail "break the trial"
@@ -135,7 +137,7 @@ case $stage in
     next 4
     ;;
 4)
-    on_limine && [[ $(efivar LoaderEntrySelected) == simurvan-trial ]] &&
+    on_limine && [[ $(efivar LoaderEntrySelected) == Advanced-options.New-kernel--trial- ]] &&
         pass "boot 4: through Limine, its trial entry ($(efivar LoaderInfo))" ||
         fail "boot 4 loader" "$(efivar LoaderInfo) / $(efivar LoaderEntrySelected)"
     [[ $(marker_state) == "done" && $(first_in_order) == "$(num_of Simurvan)" ]] &&
@@ -151,7 +153,7 @@ case $stage in
     next 5
     ;;
 5)
-    on_limine && [[ $(efivar LoaderEntrySelected) == simurvan ]] && ! efibootmgr | grep -q '^BootNext' &&
+    on_limine && [[ $(efivar LoaderEntrySelected) == Simurvan ]] && ! efibootmgr | grep -q '^BootNext' &&
         pass "boot 5: Limine from BootOrder, the normal entry" || fail "boot 5 loader" "$(efivar LoaderInfo) / $(efivar LoaderEntrySelected)"
     o=$(out_of simurvan boot migrate --back)
     printf '%s\n' "$o" >>"$STATE/log"

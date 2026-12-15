@@ -1166,7 +1166,7 @@ mod tests {
         assert!(
             std::fs::write(
                 esp.join(crate::limine::KNOWN_GOOD_PENDING),
-                format!("{}\n", crate::limine::ENTRY_PREVIOUS_A)
+                format!("{}\n", crate::limine::Own::PreviousA.menu_id())
             )
             .is_ok()
         );
@@ -1304,7 +1304,8 @@ mod tests {
         assert!(std::fs::create_dir_all(&vars).is_ok());
         let mut default = vec![7u8, 0, 0, 0];
         default.extend(
-            crate::limine::ENTRY_PREVIOUS_A
+            crate::limine::Own::PreviousA
+                .menu_id()
                 .encode_utf16()
                 .chain([0])
                 .flat_map(u16::to_le_bytes),
@@ -1351,7 +1352,7 @@ mod tests {
             crate::limine::EfiVars::of(&mach)
                 .get("LoaderEntryDefault")
                 .as_deref(),
-            Some(crate::limine::ENTRY_PREVIOUS_A)
+            Some(crate::limine::Own::PreviousA.menu_id())
         );
         assert_eq!(std::fs::read(esp.join(crate::limine::CONFIG)).ok(), config);
     }
@@ -1385,7 +1386,8 @@ mod tests {
         assert!(std::fs::create_dir_all(&vars).is_ok());
         let mut default = vec![7u8, 0, 0, 0];
         default.extend(
-            crate::limine::ENTRY_PREVIOUS_A
+            crate::limine::Own::PreviousA
+                .menu_id()
                 .encode_utf16()
                 .chain([0])
                 .flat_map(u16::to_le_bytes),
@@ -1426,7 +1428,10 @@ mod tests {
         let e = got.err().map(|e| e.to_string()).unwrap_or_default();
         assert!(e.contains("could not put everything back"), "{e}");
         assert!(
-            e.contains("LoaderEntryDefault should be `simurvan-previous-a`"),
+            e.contains(&format!(
+                "LoaderEntryDefault should be `{}`",
+                crate::limine::Own::PreviousA.menu_id()
+            )),
             "{e}"
         );
         assert!(!e.contains("subvolume delete"), "{e}");
@@ -1710,7 +1715,7 @@ mod tests {
                             &esp.join(crate::limine::TRIAL_FAILED),
                             format!("booted simurvan-previous-a instead of simurvan-trial\n{print}").as_bytes(),
                         );
-                        set_var(&w, "LoaderEntryDefault", crate::limine::ENTRY_PREVIOUS_A);
+                        set_var(&w, "LoaderEntryDefault", crate::limine::Own::PreviousA.menu_id());
                     }
                 }
             }
@@ -1771,7 +1776,7 @@ mod tests {
                     let e = [oneshot, default]
                         .into_iter()
                         .flatten()
-                        .find_map(|t| c.entry(&t).cloned())
+                        .find_map(|t| c.entry_by_id(&t).cloned())
                         .or_else(|| c.entries.first().cloned())
                         .expect("an entry");
                     (e.kernel, e.modules.last().cloned().unwrap_or_default())

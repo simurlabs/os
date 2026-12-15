@@ -415,7 +415,7 @@ mod tests {
             let _ = std::fs::write(p, b);
         };
         efivar("LoaderInfo", &["Limine 12.11.1"]);
-        efivar("LoaderEntries", &[limine::ENTRY_PREVIOUS_A]);
+        efivar("LoaderEntries", &[limine::Own::PreviousA.menu_id()]);
         assert!(
             check(&h)
                 .hint
@@ -441,7 +441,7 @@ mod tests {
         efivar("LoaderInfo", &["Limine 12.11.1"]);
         efivar(
             "LoaderEntries",
-            &[limine::ENTRY_CURRENT, limine::ENTRY_TRIAL],
+            &[limine::Own::Current.menu_id(), limine::Own::Trial.menu_id()],
         );
         assert!(
             check(&h)

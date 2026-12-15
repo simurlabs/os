@@ -513,7 +513,7 @@ pub(crate) mod tests {
         let files = crate::limine::KernelFiles::arch_linux(None);
         let mut c = crate::limine::standard(&files, "root=UUID=x rw");
         c.entries.retain(|e| {
-            e.title == crate::limine::ENTRY_CURRENT || e.title == crate::limine::ENTRY_PREVIOUS_A
+            e.own == crate::limine::Own::Current || e.own == crate::limine::Own::PreviousA
         });
         put(&b.join(crate::limine::CONFIG), c.render().as_bytes());
     }
