@@ -2,10 +2,11 @@
 
 - Status: proposed (2026-12-15)
 - Date: 2026-12-15
-- Audit fix RV-SYS-1 (high).
+- Audit fix RV-SYS-1 (high) with RV-SYS-2 (medium).
 - Amends [0154](0154-a-hangup-during-an-update-is-held.md) decision 3
   (recovery closes, without an undo, an update whose pacman began no
-  transaction). Its body is not edited.
+  transaction) and replaces its consequence on `PreTransaction` hooks
+  (decision 5 here). Its body is not edited.
 
 ## Context
 
@@ -54,6 +55,25 @@ reasoning is from libalpm's source and btrfs's documented mount options.
    package change that reached the disk shows in these trees, but for the
    narrow cases named under Consequences. A change in either tree, or a
    status that cannot be read, is undone as ADR 0009 says.
+5. **A hook or a scriptlet in the log is a change.** libalpm runs the
+   `PreTransaction` hooks before it logs `transaction started`
+   (`lib/libalpm/trans.c`) and logs each as `[ALPM] running '<hook>'...`
+   (`lib/libalpm/hook.c`); what hooks and scriptlets print is logged as
+   `[ALPM-SCRIPTLET]`. mkinitcpio's `60-mkinitcpio-remove.hook` deletes
+   the kernel and its initramfs images from `/boot` when the kernel's
+   version changes, before the transaction. Either line since the update
+   started is no proof that nothing changed: the update is undone, `/boot`
+   from the pre snapshot's copy with it. This replaces ADR 0154's
+   consequence that such a hook's change is not undone.
+6. **A closed recovery puts `/boot` back before the fallback goes off.**
+   The hook's line can be lost with the rest in a power cut, and
+   `snapper status` does not see the EFI partition. `@`'s boot backup
+   (`/var/lib/simurvan/boot`) holds the kernel set from before the update:
+   the update copies it before its journal's first line, and the
+   `PostTransaction` hook that refreshes it never ran. Recovery restores
+   `/boot` from it while the fallback is still the default; when that
+   fails, the journal stays at `pacman`, the fallback stays, and the next
+   recovery tries again.
 
 Rejected: requiring the snapper check in the same boot as well. Within
 that boot the log is whole, and the check would undo a person's own
@@ -81,10 +101,18 @@ changed in `@` since the update started.
   log line and had changed only such paths (a package's `pre_upgrade`
   scriptlet, the old files of a package with none under `/usr`) is not
   undone; its pre snapshot, kept, is the way back.
+- A `/boot` changed by hand after a cut and before the recovery that
+  closes it goes back to the kernel set from before the update; any
+  pacman transaction since (another line in the log) leads to the undo
+  instead.
 - Tests: `update::tests::a_log_line_lost_in_a_power_cut_is_no_proof_that_nothing_changed`
   (before: closed without an undo, `snapper delete 60`),
   `a_later_boot_closes_only_when_snapper_sees_no_package_change`,
   `the_journal_names_the_boot_the_update_started_in`,
   `recover_closes_an_update_whose_pacman_began_no_transaction` (now in the
   same boot, and no `snapper delete`), `journal::tests`,
-  `snapper::tests::status_lines_are_read_as_their_paths`.
+  `snapper::tests::status_lines_are_read_as_their_paths`,
+  `a_cut_during_the_pre_transaction_hooks_is_undone_with_boot` (before:
+  closed, `/boot/vmlinuz-linux` missing),
+  `a_closed_recovery_puts_boot_back_before_the_fallback_goes_off` (before:
+  closed with `/boot` empty of its kernel).

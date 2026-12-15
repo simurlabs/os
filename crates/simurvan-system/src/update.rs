@@ -1524,15 +1524,27 @@ fn recover_journal<E: Exec>(m: &Machine<E>) -> Result<Recovered, Error> {
 
 /// pacman's log: libalpm writes `[ALPM] transaction started` to it after
 /// its download and its `PreTransaction` hooks, before it changes the first
-/// package (lib/libalpm/trans.c, `alpm_trans_commit`).
+/// package (lib/libalpm/trans.c, `alpm_trans_commit`). Each hook it runs is
+/// logged before it as `[ALPM] running '<hook>'...` (lib/libalpm/hook.c),
+/// and what hooks and install scriptlets print as `[ALPM-SCRIPTLET]`.
 const PACMAN_LOG: &str = "/var/log/pacman.log";
+
+/// What pacman logs when something may have changed the system: the
+/// transaction itself, a hook (a `PreTransaction` hook runs before the
+/// transaction and may change files, such as mkinitcpio's removal hook
+/// deleting a kernel from `/boot`), or a scriptlet's output (ADR 0172).
+const MAY_HAVE_CHANGED: [&str; 3] = [
+    "] [ALPM] transaction started",
+    "] [ALPM] running '",
+    "] [ALPM-SCRIPTLET] ",
+];
 
 /// Whether pacman's log proves that no pacman transaction began since
 /// `since` (Unix seconds): a pacman run is logged since then
-/// (`[PACMAN] Running`), so the log is the one pacman writes, and no
-/// `[ALPM] transaction started` is. Anything else (no log, a `LogFile`
-/// elsewhere, a log with no line since then) proves nothing, and the
-/// caller undoes as before (ADR 0154).
+/// (`[PACMAN] Running`), so the log is the one pacman writes, and none of
+/// [`MAY_HAVE_CHANGED`] is: no transaction, and no hook ran. Anything else
+/// (no log, a `LogFile` elsewhere, a log with no line since then) proves
+/// nothing, and the caller undoes as before (ADR 0154).
 fn no_transaction_since<E: Exec>(m: &Machine<E>, since: u64) -> bool {
     let Ok(log) = std::fs::read(m.path(PACMAN_LOG)) else {
         return false;
@@ -1542,7 +1554,7 @@ fn no_transaction_since<E: Exec>(m: &Machine<E>, since: u64) -> bool {
         if log_time(line).is_none_or(|at| at < since) {
             continue;
         }
-        if line.contains("] [ALPM] transaction started") {
+        if MAY_HAVE_CHANGED.iter().any(|mark| line.contains(mark)) {
             return false;
         }
         ran |= line.contains("] [PACMAN] Running '");
@@ -1627,12 +1639,29 @@ fn unchanged_since<E: Exec>(m: &Machine<E>, j: &Entry, pre: u32) -> bool {
 /// killed pacman left is removed. The pre snapshot `pre` is kept: if the
 /// judgement was wrong, it is still the way back, and the prune removes it
 /// with the older updates (ADR 0172).
+///
+/// `/boot` is put back from `@`'s boot backup first, while the fallback is
+/// still the boot default (the caller takes it off after): a hook logged in
+/// a line a power cut lost may have changed it, and the EFI partition is in
+/// no snapshot `snapper status` compares. The backup holds the kernel set
+/// from before the update, as the update's own `PostTransaction` hook that
+/// refreshes it never ran (ADR 0172).
+///
+/// # Errors
+///
+/// Fails when `/boot` cannot be put back; the journal then stays at
+/// `pacman` and the fallback the default, and the next recovery tries again.
 fn close_before_transaction<E: Exec>(
     m: &Machine<E>,
     j: &mut Entry,
     pre: u32,
 ) -> Result<Recovered, Error> {
     let what = j.phase.to_string();
+    boot::restore_from(m, &boot::source_in(&m.root)).map_err(|e| {
+        Error::Invalid(format!(
+            "an update cut off before pacman changed its packages could not put /boot back ({e}). The next boot tries again. Your system before that update is snapshot {pre}: to go back to it now, run `sudo simurvan rollback {pre}`, then reboot"
+        ))
+    })?;
     // No pacman is running (checked by the caller).
     let lck = m.path(PACMAN_LOCK);
     if lck.exists() {
@@ -4948,6 +4977,7 @@ mod tests {
         let t = setup().expect("test fixture");
         let r = t.path().to_owned();
         write(&r, "proc/sys/kernel/random/boot_id", "boot-a\n");
+        assert!(boot::backup(&machine(&r, Script::default())).is_ok());
         // started=1795000000 is 2026-11-18T11:06:40Z, 14:36:40 at +0330.
         journal_at(
             &r,
@@ -4991,6 +5021,8 @@ mod tests {
             "var/log/pacman.log",
             "[2026-11-18T11:06:41+0000] [PACMAN] Running 'pacman -Su --noconfirm'\n",
         );
+        // The update copied `/boot` into `@` before its journal's first line.
+        assert!(boot::backup(&machine(r, Script::default())).is_ok());
     }
 
     /// Audit RV-SYS-1, ADR 0172: libalpm writes `transaction started`
@@ -5073,6 +5105,112 @@ mod tests {
         assert!(!unchanged_since(&machine(&r, local), &j, 60));
         let fails = Script::default().fail("snapper --no-dbus -c root status 60..0", "no");
         assert!(!unchanged_since(&machine(&r, fails), &j, 60));
+    }
+
+    /// What mkinitcpio's `60-mkinitcpio-remove.hook` does to `/boot` when
+    /// the kernel's version changes, before the transaction starts.
+    fn remove_hook_ran(r: &Path) {
+        for f in [
+            "vmlinuz-linux",
+            "initramfs-linux.img",
+            "initramfs-linux-fallback.img",
+        ] {
+            assert!(std::fs::remove_file(r.join("boot").join(f)).is_ok());
+        }
+    }
+
+    /// Audit RV-SYS-2: a kernel upgrade cut off during its
+    /// `PreTransaction` hooks, after mkinitcpio's removal hook deleted the
+    /// kernel from `/boot`, before `transaction started`. A hook ran, so
+    /// something may have changed: the update is undone and `/boot` holds
+    /// its kernel again, where the closed recovery left the default entry
+    /// with no kernel (`/boot/vmlinuz-linux exists = false`).
+    #[test]
+    fn a_cut_during_the_pre_transaction_hooks_is_undone_with_boot() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        with_entry(&r);
+        write(&r, "boot/simurvan-fallback/armed", "");
+        cut_at_pacman(&r, Some("boot-a"), "boot-a");
+        write(
+            &r,
+            "var/log/pacman.log",
+            "[2026-11-18T11:06:41+0000] [PACMAN] Running 'pacman -Su --noconfirm'\n\
+             [2026-11-18T11:07:30+0000] [ALPM] running '60-mkinitcpio-remove.hook'...\n",
+        );
+        remove_hook_ran(&r);
+        let cp = snap_dbs(&r, 60, Some(61));
+        let s = Script::default()
+            .out(&post_as(60, "simurvan update (interrupted)"), "61\n")
+            .out("snapper --no-dbus -c root undochange 60..61", "")
+            .out(&cp, "");
+        let m = machine(&r, healthy(s, &[]).out(DISARM, ""));
+        let got = recover(&m).map(|r| r.action);
+        assert!(
+            matches!(got, Ok(Recovered::Undone { pre: 60 })),
+            "{got:?}: {:?}",
+            m.exec.seen()
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+        assert!(!fallback::is_armed(&m));
+        // A scriptlet's output is a change as well.
+        let since = 1_795_000_000;
+        write(
+            &r,
+            "var/log/pacman.log",
+            "[2026-11-18T11:06:41+0000] [PACMAN] Running 'pacman -Su'\n\
+             [2026-11-18T11:06:42+0000] [ALPM-SCRIPTLET] ==> dkms remove\n",
+        );
+        assert!(!no_transaction_since(&m, since));
+    }
+
+    /// Audit RV-SYS-2, ADR 0172: in a later boot the hook's log line can be
+    /// lost with the rest, and snapper does not see the EFI partition. A
+    /// closed recovery puts `/boot` back from `@`'s boot backup before the
+    /// fallback goes off; when it cannot, nothing is closed and the
+    /// fallback stays the default.
+    #[test]
+    fn a_closed_recovery_puts_boot_back_before_the_fallback_goes_off() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        with_entry(&r);
+        write(&r, "boot/simurvan-fallback/armed", "");
+        cut_at_pacman(&r, Some("boot-a"), "boot-b");
+        remove_hook_ran(&r);
+        let s = Script::default()
+            .out("snapper --no-dbus -c root status 60..0", "")
+            .out(DISARM, "");
+        let m = machine(&r, s);
+        assert_eq!(
+            recover(&m).ok().map(|r| r.action),
+            Some(Recovered::Closed {
+                phase: "pacman (snapshot 60)".into()
+            })
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(read(&r.join("boot/vmlinuz-linux")), "k6.17");
+        assert_eq!(read(&r.join("boot/initramfs-linux-fallback.img")), "k6.17");
+        assert!(!fallback::is_armed(&m));
+
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        with_entry(&r);
+        write(&r, "boot/simurvan-fallback/armed", "");
+        cut_at_pacman(&r, Some("boot-a"), "boot-b");
+        remove_hook_ran(&r);
+        assert!(std::fs::remove_dir_all(r.join("var/lib/simurvan/boot")).is_ok());
+        let m = machine(
+            &r,
+            Script::default().out("snapper --no-dbus -c root status 60..0", ""),
+        );
+        let got = recover(&m);
+        assert!(
+            matches!(&got, Err(Error::Invalid(why)) if why.contains("could not put /boot back")),
+            "{got:?}"
+        );
+        assert!(fallback::is_armed(&m), "the fallback stays the default");
+        assert_eq!(phase(&r), "pacman");
     }
 
     /// ADR 0172: the journal names the boot the update started in.
