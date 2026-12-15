@@ -577,9 +577,12 @@ def judge_held(rows, marks):
 
 def judge_boot(rows, first_light_max=10.0, handover_max=1.5, pngs=None):
     """ADR 0070: (ok, what was found) for rows [(seconds, kind)] of a boot
-    watched from power-on. ok is None when nothing seen failed but two
-    screens were more than MAX_GAP apart: it cannot tell (ADR 0151). pngs, when given, names the PNG kept of each
-    row ("-" for none), for the message."""
+    watched from power-on. Everything seen wrong fails first, gap or no
+    gap: no Simurgh, first light late, a black frame, the installer not
+    reached, the Simurgh gone more than handover_max before the installer.
+    Only then is ok None, when two screens were more than MAX_GAP apart:
+    it cannot tell (ADR 0151). pngs, when given, names the PNG kept of
+    each row ("-" for none), for the message."""
     if not rows:
         return False, "no screen was taken"
 
@@ -609,11 +612,6 @@ def judge_boot(rows, first_light_max=10.0, handover_max=1.5, pngs=None):
     installer = next((i for i in range(last, len(rows)) if kinds[i] not in ("splash", "night", "black")), None)
     if installer is None:
         return False, f"the installer was not reached (the last screen is {kinds[-1]}): {shown}"
-    widest = _widest([t for t, _ in rows[first : installer + 1]])
-    if widest > MAX_GAP:
-        # Not a failure and not a pass (ADR 0151): None, falsy for callers
-        # that only ask whether it passed.
-        return None, f"not watched closely enough to tell (a gap of {widest:.2f} s, at most {MAX_GAP} s); {shown}"
     gaps = [i for i in range(first, installer) if kinds[i] != "splash"]
     early = [i for i in gaps if rows[installer][0] - rows[i][0] > handover_max]
     if early:
@@ -624,6 +622,11 @@ def judge_boot(rows, first_light_max=10.0, handover_max=1.5, pngs=None):
         )
     if kinds[-1] in ("splash", "black"):
         return False, f"the installer was not reached (the last screen is {kinds[-1]}): {shown}"
+    widest = _widest([t for t, _ in rows[first : installer + 1]])
+    if widest > MAX_GAP:
+        # Not a failure and not a pass (ADR 0151): None, falsy for callers
+        # that only ask whether it passed.
+        return None, f"not watched closely enough to tell (a gap of {widest:.2f} s, at most {MAX_GAP} s); {shown}"
     night = rows[installer][0] - rows[gaps[0]][0] if gaps else 0.0
     return True, (
         f"{len(rows)} screens, widest gap {widest:.2f} s: the Simurgh from {rows[first][0]:.2f} s to "

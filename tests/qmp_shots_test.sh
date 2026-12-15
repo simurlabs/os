@@ -452,6 +452,13 @@ check "and says so" grep -q '^not watched closely enough to tell (a gap of 1.00 
 printf 'seconds\tkind\tblack\tmean\tpng\n0.0\tblack\t1\t0,0,0\t-\n4.0\tsplash\t0\t0,0,0\t-\n4.1\tblack\t1\t0,0,0\t-\n5.1\tsplash\t0\t0,0,0\t-\n5.2\tdark\t0\t0,0,0\t-\n' >"$work/black-sparse-boot.tsv"
 python3 "$ROOT/tests/e2e/check_handoff.py" --boot "$work/black-sparse-boot.tsv" >"$work/verdict"
 check "a black frame in a sparse watch still fails (1, not 3)" test $? -eq 1
+# The Simurgh gone to night 5 s before the installer, in a watch with a
+# 3 s gap: the early handover seen fails, the gap does not make it a
+# "cannot tell" that is watched again until a watch passes (audit RV-UI-2).
+printf 'seconds\tkind\tblack\tmean\tpng\n0.0\tblack\t1\t0,0,0\t-\n4.0\tsplash\t0\t0,0,0\t-\n4.1\tnight\t0\t0,0,0\t-\n4.2\tnight\t0\t0,0,0\t-\n6.0\tnight\t0\t0,0,0\t-\n9.0\tnight\t0\t0,0,0\t-\n9.1\tdark\t0\t0,0,0\t-\n' >"$work/early-sparse-boot.tsv"
+python3 "$ROOT/tests/e2e/check_handoff.py" --boot "$work/early-sparse-boot.tsv" >"$work/verdict"
+check "an early handover in a sparse watch still fails (1, not 3)" test $? -eq 1
+check "and says where the Simurgh left the screen" grep -q '^the Simurgh left the screen at 4.10 s (night), 5.00 s before the installer' "$work/verdict"
 python3 "$ROOT/tests/e2e/check_handoff.py" --boot "$work/nonexistent.tsv" 2>/dev/null
 check "a boot TSV that cannot be read is 2, never a pass" test $? -eq 2
 
