@@ -1545,13 +1545,21 @@ const MAY_HAVE_CHANGED: [&str; 3] = [
 /// [`MAY_HAVE_CHANGED`] is: no transaction, and no hook ran. Anything else
 /// (no log, a `LogFile` elsewhere, a log with no line since then) proves
 /// nothing, and the caller undoes as before (ADR 0154).
+///
+/// The log is in the order pacman wrote it, but its times are the wall
+/// clock's, which can step back (NTP correcting a fast clock early in
+/// boot, a manual `date`). So the time only finds the first line at or
+/// after `since`; every line after that one counts, whatever its time
+/// (audit RV-SYS-3).
 fn no_transaction_since<E: Exec>(m: &Machine<E>, since: u64) -> bool {
     let Ok(log) = std::fs::read(m.path(PACMAN_LOG)) else {
         return false;
     };
     let mut ran = false;
+    let mut reached = false;
     for line in String::from_utf8_lossy(&log).lines() {
-        if log_time(line).is_none_or(|at| at < since) {
+        reached = reached || log_time(line).is_some_and(|at| at >= since);
+        if !reached {
             continue;
         }
         if MAY_HAVE_CHANGED.iter().any(|mark| line.contains(mark)) {
@@ -5266,6 +5274,38 @@ mod tests {
         assert_eq!(log_time("[2026-11-18T07:36:40-0330] [ALPM] x"), Some(since));
         assert_eq!(log_time("[2026-11-18 11:06] [PACMAN] old form"), None);
         assert_eq!(log_time("not a log line"), None);
+    }
+
+    /// Audit RV-SYS-3: the clock stepped back between pacman's start and
+    /// its transaction, so `transaction started` carries a time before the
+    /// update's. It is after the update's pacman run in the log, so it
+    /// counts: no proof that nothing changed.
+    #[test]
+    fn a_clock_step_back_does_not_hide_the_transaction() {
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        let m = machine(&r, Script::default());
+        // 2026-11-18T11:06:40Z.
+        let since = 1_795_000_000;
+        write(
+            &r,
+            "var/log/pacman.log",
+            "[2026-11-18T11:00:00+0000] [PACMAN] Running 'pacman -Q'\n\
+             [2026-11-18T11:06:41+0000] [PACMAN] Running 'pacman -Su --noconfirm'\n\
+             [2026-11-18T11:06:30+0000] [ALPM] transaction started\n\
+             [2026-11-18T11:06:31+0000] [ALPM] upgraded linux (6.17-1 -> 6.18-1)\n",
+        );
+        assert!(!no_transaction_since(&m, since));
+        // Lines before the first one at or after the update's start are
+        // still another run's.
+        write(
+            &r,
+            "var/log/pacman.log",
+            "[2026-11-18T11:00:00+0000] [PACMAN] Running 'pacman -S foo'\n\
+             [2026-11-18T11:00:01+0000] [ALPM] transaction started\n\
+             [2026-11-18T11:06:41+0000] [PACMAN] Running 'pacman -Su --noconfirm'\n",
+        );
+        assert!(no_transaction_since(&m, since));
     }
 
     /// Audit SY-17 review: a boot that does not name `@` stops a new update
