@@ -157,6 +157,26 @@ for s in greeter-gpu greeter-software greeter-qxl-1024 desktop-bare desktop-naut
 done
 rm -f -- "${TMPDIR:-/tmp}"/pixel-checks-{night,blank,light,quiet}.png
 expect 0 "the boot screen before the name is drawn is dark, not black" kind boot-screen dark
+# ADR 0183: the night as the emulated card shows it for the moment its
+# driver sets the mode (bochs-drm writes VBE's enable 0 first): QEMU draws
+# the video memory, the console's night (bytes 24 1d 1a 00), through its
+# legacy VGA path, 256 colours, each pixel doubled, OVMF's RGB332
+# palette: green stripes. Main's real frame (ISO E2E run 49676334585,
+# 0f03f344, boot 1 at 3.239 s; the same frame on PR #266 at 3.944 s) is
+# the mode set; the same stripes from any colour but the night are not.
+expect 0 "the night through the legacy VGA path (a mode set, run 49676334585) is modeset" kind night-vbe-off modeset
+stripes() { # stripes PNG B G R: a 1280x800 screen of those bytes through QEMU's legacy 256-colour path
+    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c
+pal = lambda v: ((v >> 5) * 32, ((v >> 2) & 7) * 32, (v & 3) * 64)
+b = [int(v) for v in sys.argv[3:6]] + [0]
+row = b"".join(bytes(pal(b[(x // 2) % 4])) for x in range(1280))
+c.write_png(sys.argv[2], 1280, 800, row * 800)' "$E2E" "$@"
+}
+stripes "${TMPDIR:-/tmp}/pixel-checks-vbe-night.png" 36 29 26
+stripes "${TMPDIR:-/tmp}/pixel-checks-vbe-blank.png" 17 17 17
+expect 0 "the night's bytes through the legacy path, made here, are modeset" made_kind "${TMPDIR:-/tmp}/pixel-checks-vbe-night.png" modeset
+expect 1 "another colour's bytes through the legacy path are not" made_kind "${TMPDIR:-/tmp}/pixel-checks-vbe-blank.png" modeset
+rm -f -- "${TMPDIR:-/tmp}"/pixel-checks-vbe-{night,blank}.png
 
 # Not a PNG the reader takes: 2, never a pass.
 printf 'not a png' >"${TMPDIR:-/tmp}/pixel-checks-not.png"
