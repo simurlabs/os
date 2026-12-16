@@ -13,6 +13,10 @@ After=greetd.service getty@tty1.service systemd-user-sessions.service plymouth-q
 
 [Service]
 Type=idle
+# ADR 0181: the framebuffer console bound to the VTs again first, in case
+# a login's hold of the display (simurvan-login-hold@.service) left it
+# unbound: this login is text.
+ExecStartPre=-/usr/share/simurvan/bin/login-hold --rebind
 ExecStartPre=-/usr/share/simurvan/bin/login-fallback issue
 ExecStart=-/sbin/agetty --issue-file /run/simurvan/login-root/text-login.issue -o '-- \\u' - ${TERM}
 Restart=always

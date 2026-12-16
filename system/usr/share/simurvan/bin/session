@@ -158,11 +158,20 @@ fi
 # picture carried on (shell/greeter/HandoffCover.qml); SIMURVAN_HANDOFF tells the
 # shell to draw it. At logout this Hyprland leaves the cover's last frame
 # on the screen for the login screen (bin/leave-frame says where not).
+# ADR 0181: where frames are handed on, this Hyprland also keeps what the
+# display shows (the login screen's last frame, held across the switch by
+# simurvan-login-hold@.service) through its first modeset, and draws
+# nothing until the cover's layer is mapped (Simurvan's Hyprland,
+# adopt-frame.patch; 5 s at most): from the password to the cover, the
+# login screen's picture, never the night alone. hypr/look.lua clears it
+# once the cover has gone, so a Hyprland started again in this session
+# (start-hyprland, after a crash) draws at once.
 export SIMURVAN_HANDOFF=1
 if "${SIMURVAN_LEAVE_FRAME_CMD:-/usr/share/simurvan/bin/leave-frame}"; then
     export SIMURVAN_LEAVE_FRAME=1
+    export SIMURVAN_ADOPT_FRAME=simurvan-cover
 else
-    unset SIMURVAN_LEAVE_FRAME
+    unset SIMURVAN_LEAVE_FRAME SIMURVAN_ADOPT_FRAME
 fi
 
 # Hyprland and the shell read the theme files when they start.

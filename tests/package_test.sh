@@ -355,6 +355,7 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/simurvan/bin/leave-frame /usr/share/simurvan/bin/login-prewarm \
     /usr/lib/systemd/system/simurvan-login-prewarm.service \
     /usr/share/simurvan/bin/splash-hold /usr/lib/systemd/system/simurvan-splash-hold.service \
+    /usr/share/simurvan/bin/login-hold /usr/lib/systemd/system/simurvan-login-hold@.service /etc/pam.d/simurvan-login \
     /usr/share/simurvan/shell/greeter/Handoff.js /usr/share/simurvan/shell/greeter/HandoffCover.qml \
     /usr/share/simurvan/shell/greeter/CoverScene.qml /usr/share/simurvan/shell/greeter/CoverFace.qml \
     /usr/share/simurvan/shell/greeter/CoverGrab.qml \

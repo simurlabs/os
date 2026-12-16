@@ -760,6 +760,152 @@ check "0076 hold: it goes with greetd, and greetd wants it" bash -c 'grep -qx "P
 check "0076 hold: the login watch lets it go once a login is recorded" bash -c 'sed -n "/^recorded() {/,/^}/p" "$1" | grep -qx "    release_splash_hold" && grep -qF "stop --no-block simurvan-splash-hold.service" "$1"' _ "$ROOT/system/usr/share/simurvan/bin/login-fallback"
 check "0076 hold: no fixed wait but its limit, ended by a signal" bash -c 'grep -qx "trap '"'"'exit 0'"'"' TERM INT" "$1" && grep -qx "wait \$!" "$1" && test "$(grep -c "sleep" "$1")" -eq 1' _ "$SH"
 
+# ADR 0181: the login screen's last frame held for the desktop.
+LH=$ROOT/system/usr/share/simurvan/bin/login-hold
+LHU=$ROOT/system/usr/lib/systemd/system/simurvan-login-hold@.service
+lw=$(mktemp -d)
+me=$(id -un)
+myuid=$(id -u)
+mkdir -p "$lw/sys/class/drm/card0/device" "$lw/sys/class/drm/card0-Virtual-1/device" "$lw/sys/class/drm/card1/device" \
+    "$lw/sys/class/drm/card2/device" "$lw/sys/class/drm/renderD128/device" "$lw/sys/bus/pci/drivers/bochs-drm" \
+    "$lw/sys/bus/pci/drivers/nvidia" "$lw/sys/bus/pci/drivers/amdgpu" "$lw/dev/dri" \
+    "$lw/sys/class/vtconsole/vtcon0" "$lw/sys/class/vtconsole/vtcon1"
+ln -s "$lw/sys/bus/pci/drivers/bochs-drm" "$lw/sys/class/drm/card0/device/driver"
+ln -s "$lw/sys/bus/pci/drivers/nvidia" "$lw/sys/class/drm/card1/device/driver"
+ln -s "$lw/sys/bus/pci/drivers/amdgpu" "$lw/sys/class/drm/card2/device/driver"
+: >"$lw/dev/dri/card0" && : >"$lw/dev/dri/card1" && : >"$lw/dev/dri/card2" && : >"$lw/dev/dri/renderD128"
+echo '(S) dummy device' >"$lw/sys/class/vtconsole/vtcon0/name" && echo 1 >"$lw/sys/class/vtconsole/vtcon0/bind"
+echo '(M) frame buffer device' >"$lw/sys/class/vtconsole/vtcon1/name" && echo 1 >"$lw/sys/class/vtconsole/vtcon1/bind"
+# The login screen's processes (here: this user, as the user "greeter")
+# hold card0, card1 (NVIDIA's) and the render node; a root process
+# (logind) and another user's process hold card2.
+proc() { # proc PID UID CARD...: a process of user UID holding CARD...
+    local p=$lw/proc/$1 n=3 c
+    mkdir -p "$p/fd"
+    printf 'Name:\tx\nUid:\t%s\t%s\t%s\t%s\n' "$2" "$2" "$2" "$2" >"$p/status"
+    shift 2
+    for c in "$@"; do ln -sf "$lw/dev/dri/$c" "$p/fd/$n"; n=$((n + 1)); done
+}
+proc 4242 "$myuid" card0 card1 renderD128
+proc 1 0 card0 card2
+proc 77 999999 card2
+lhold() { env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$lw/sys" SIMURVAN_DEV="$lw/dev" SIMURVAN_PROC="$lw/proc" SIMURVAN_GREETER_USER="$me" "$@"; }
+check "0181 hold: the login screen's cards, never a connector, a render node or NVIDIA's" test "$(lhold bash "$LH" --cards)" = "$lw/dev/dri/card0"
+# Opened while the login screen's Hyprland is the DRM master, an open
+# never becomes one; a card nobody of the login screen holds (a second GPU)
+# would make this its master, and the desktop could not take it.
+check "0181 hold: never a card the login screen does not hold" bash -c '! grep -qF -- "$1/dev/dri/card2" <<<"$2"' _ "$lw" "$(lhold bash "$LH" --cards)"
+check "0181 hold: no login screen user, no card" test -z "$(lhold SIMURVAN_GREETER_USER=no-such-user-0181 bash "$LH" --cards)"
+# On the password's path (greetd's account step waits for it): the login
+# screen's processes hold a few hundred descriptors, and a fork for each
+# made the hold about 1.1 s on the CI VM (ISO E2E run 49665373701). Its
+# cards are found with no command run per descriptor: here 400 more of
+# them, and readlink (a stand-in that counts) runs once per card at most.
+for n in $(seq 10 409); do : >"$lw/dev/other-$n"; ln -sf "$lw/dev/other-$n" "$lw/proc/4242/fd/$n"; done
+mkdir -p "$lw/bin" && : >"$lw/readlinks"
+printf '#!/bin/sh\necho x >>"%s"\nexec /usr/bin/readlink "$@"\n' "$lw/readlinks" >"$lw/bin/readlink" && chmod +x "$lw/bin/readlink"
+check "0181 hold: still the login screen's card among 400 other descriptors" \
+    test "$(env -i PATH="$lw/bin:/usr/bin:/bin" SIMURVAN_SYS="$lw/sys" SIMURVAN_DEV="$lw/dev" SIMURVAN_PROC="$lw/proc" SIMURVAN_GREETER_USER="$me" bash "$LH" --cards)" = "$lw/dev/dri/card0"
+check "0181 hold: no command run for each descriptor ($(wc -l <"$lw/readlinks") readlink for 3 cards and 403 descriptors)" test "$(wc -l <"$lw/readlinks")" -le 3
+for n in $(seq 10 409); do rm -f -- "$lw/dev/other-$n" "$lw/proc/4242/fd/$n"; done
+env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$lw/sys" SIMURVAN_DEV="$lw/dev" SIMURVAN_PROC="$lw/proc" SIMURVAN_GREETER_USER="$me" \
+    SIMURVAN_NOTIFY="touch $lw/ready" SIMURVAN_LOGIN_HOLD_LIMIT=20 bash "$LH" 4321 2>"$lw/log" &
+lpid=$!
+for _ in $(seq 1 100); do [[ -e $lw/ready ]] && break; sleep 0.05; done
+check "0181 hold: ready once it holds" test -e "$lw/ready"
+check "0181 hold: it holds card0 open" bash -c 'ls -l /proc/$1/fd | grep -q "$2/dev/dri/card0$"' _ "$lpid" "$lw"
+check "0181 hold: and nothing else of the display" bash -c '! ls -l /proc/$1/fd | grep -q "$2/dev/dri/\(card1\|card2\|renderD128\)$"' _ "$lpid" "$lw"
+check "0181 hold: the framebuffer console unbound, the dummy one untouched" \
+    bash -c '[[ $(cat "$1/vtcon1/bind") == 0 && $(cat "$1/vtcon0/bind") == 1 ]]' _ "$lw/sys/class/vtconsole"
+check "0181 hold: and it says so" grep -q 'holding 1 display device(s) for the desktop, the console unbound (at most 20 s)' "$lw/log"
+sleep 0.2
+check "0181 hold: the login screen's own processes are not the desktop" kill -0 "$lpid"
+check "0181 hold: nor are root's or another person's" kill -0 "$lpid"
+t0=$(date +%s%N)
+proc 5555 4321 card0
+wait "$lpid"
+lrc=$?
+check "0181 hold: the person's compositor holds the card: it lets go at once, cleanly ($(( ($(date +%s%N) - t0) / 1000000 )) ms)" \
+    test "$lrc" -eq 0 -a $(( ($(date +%s%N) - t0) / 1000000 )) -lt 1000
+check "0181 hold: the console bound again" test "$(cat "$lw/sys/class/vtconsole/vtcon1/bind")" = 1
+check "0181 hold: and says why" grep -q 'the desktop holds the display: letting go' "$lw/log"
+rm -rf -- "$lw/proc/5555" "$lw/ready"
+t0=$SECONDS
+lhold SIMURVAN_NOTIFY=true SIMURVAN_LOGIN_HOLD_LIMIT=1 bash "$LH" 4321 2>"$lw/log"
+check "0181 hold: no desktop comes: it lets go at its limit, cleanly" test $? -eq 0 -a $((SECONDS - t0)) -le 3
+check "0181 hold: ... the console bound again, and says so" \
+    bash -c '[[ $(cat "$1") == 1 ]] && grep -q "held for 1 s and no desktop came: letting go, the console bound again" "$2"' _ "$lw/sys/class/vtconsole/vtcon1/bind" "$lw/log"
+env -i PATH=/usr/bin:/bin SIMURVAN_SYS="$lw/sys" SIMURVAN_DEV="$lw/dev" SIMURVAN_PROC="$lw/proc" SIMURVAN_GREETER_USER="$me" \
+    SIMURVAN_NOTIFY="touch $lw/ready" SIMURVAN_LOGIN_HOLD_LIMIT=20 bash "$LH" 4321 2>"$lw/log" &
+lpid=$!
+for _ in $(seq 1 100); do [[ -e $lw/ready ]] && break; sleep 0.05; done
+kill -TERM "$lpid"
+wait "$lpid"
+check "0181 hold: stopped, it lets go and binds the console again" \
+    bash -c '[[ $2 == 0 && $(cat "$1") == 1 ]]' _ "$lw/sys/class/vtconsole/vtcon1/bind" "$?"
+# Nothing of the login screen to hold (a text login through greetd, NVIDIA
+# only): ready at once, the console left bound.
+rm -f -- "$lw/ready"
+lhold SIMURVAN_NOTIFY="touch $lw/ready" SIMURVAN_GREETER_USER=no-such-user-0181 bash "$LH" 4321 2>"$lw/log"
+check "0181 hold: nothing to hold: ready, the console left bound, ends at once" \
+    bash -c '[[ $2 == 0 && -e $3 && $(cat "$1") == 1 ]]' _ "$lw/sys/class/vtconsole/vtcon1/bind" "$?" "$lw/ready"
+echo 0 >"$lw/sys/class/vtconsole/vtcon1/bind"
+lhold bash "$LH" --rebind
+check "0181 hold: --rebind binds the framebuffer console, only it" \
+    bash -c '[[ $(cat "$1/vtcon1/bind") == 1 && $(cat "$1/vtcon0/bind") == 1 ]]' _ "$lw/sys/class/vtconsole"
+check "0181 hold: a word it does not know is a usage error" bash -c '"$@"; [ $? -eq 2 ]' _ bash "$LH" --nope
+check "0181 hold: a uid that is not a number is a usage error" bash -c '"$@"; [ $? -eq 2 ]' _ bash "$LH" 12x
+# greetd's PAM account step: only for a person (never the login screen's
+# own session), only where frames are handed on, always 0.
+printf '#!/bin/sh\necho "$*" >>"%s"\n' "$lw/armed" >"$lw/systemctl" && chmod +x "$lw/systemctl"
+arm() { rm -f -- "$lw/armed"; env -i PATH=/usr/bin:/bin SIMURVAN_SYSTEMCTL="$lw/systemctl" SIMURVAN_GREETER_USER=greeter "$@" bash "$LH" arm; }
+arm PAM_TYPE=account PAM_USER="$me" SIMURVAN_LEAVE_FRAME_CMD=true
+check "0181 arm: the person's login starts the hold for their uid" test "$(cat "$lw/armed" 2>/dev/null)" = "start simurvan-login-hold@$myuid.service"
+arm PAM_TYPE=account PAM_USER=greeter SIMURVAN_LEAVE_FRAME_CMD=true
+check "0181 arm: never for the login screen's own session" test ! -e "$lw/armed"
+arm PAM_TYPE=auth PAM_USER="$me" SIMURVAN_LEAVE_FRAME_CMD=true
+check "0181 arm: only in the account step" test ! -e "$lw/armed"
+arm PAM_TYPE=account PAM_USER="$me" SIMURVAN_LEAVE_FRAME_CMD=false
+check "0181 arm: not where no frame is handed on (NVIDIA, simurvan.handoff=off)" test ! -e "$lw/armed"
+arm PAM_TYPE=account PAM_USER=no-such-user-0181 SIMURVAN_LEAVE_FRAME_CMD=true
+check "0181 arm: not for a user that does not exist" test ! -e "$lw/armed"
+check "0181 arm: never refuses a login" bash -c 'env -i PATH=/usr/bin:/bin SIMURVAN_SYSTEMCTL=false PAM_TYPE=account PAM_USER="$2" SIMURVAN_LEAVE_FRAME_CMD=true bash "$1" arm' _ "$LH" "$me"
+check "0181 arm: bounded" grep -qF 'timeout 3 "${SIMURVAN_SYSTEMCTL:-systemctl}" start "simurvan-login-hold@$uid.service"' "$LH"
+check "0181 hold: no fork in its watch but its sleep (the stat of a descriptor, not readlink)" \
+    bash -c 'sed -n "/^taken() {/,/^}/p" "$1" | grep -qF "[[ \$fd -ef \$c ]]" && ! sed -n "/^taken() {/,/^}/p;/^uid_of() {/,/^}/p" "$1" | grep -qE "readlink|\\\$\("' _ "$LH"
+rm -rf -- "$lw"
+check "0181 hold unit: ready only once it holds, the console bound again however it ends" \
+    bash -c 'grep -qx "Type=notify" "$1" && grep -qx "NotifyAccess=all" "$1" && grep -qx "ExecStart=/usr/share/simurvan/bin/login-hold %i" "$1" && grep -qx "ExecStopPost=/usr/share/simurvan/bin/login-hold --rebind" "$1"' _ "$LHU"
+check "0181 hold unit: only where frames are handed on, and it goes with greetd" \
+    bash -c 'grep -qx "ExecCondition=/usr/share/simurvan/bin/leave-frame" "$1" && grep -qx "PartOf=greetd.service" "$1" && grep -qx "TimeoutStartSec=3" "$1"' _ "$LHU"
+PAMF=$ROOT/system/etc/pam.d/simurvan-login
+check "0181 PAM: greetd's own stack, its account step as a substack" \
+    bash -c 'grep -qE "^auth +include +greetd$" "$1" && grep -qE "^account +substack +greetd$" "$1" && grep -qE "^password +include +greetd$" "$1" && grep -qE "^session +include +greetd$" "$1"' _ "$PAMF"
+# PAM reads `substack` and `include` only as the whole control: in brackets
+# it took `substack` for a module, failed to load it and refused every
+# login (ISO E2E run 49660697816, dual-boot job: "PAM unable to
+# dlopen(/usr/lib/security/substack)"). Every line: TYPE, then one control
+# word or one bracketed set of actions, then a module path (.so) or, for
+# include and substack, a service.
+check "0181 PAM: every line is TYPE CONTROL MODULE, include and substack bare" bash -c '
+    while read -r type control rest; do
+        [[ -z $type || $type == "#"* ]] && continue
+        [[ $type =~ ^(auth|account|password|session)$ ]] || exit 1
+        case $control in
+            include | substack) [[ $rest =~ ^[a-z][a-z0-9-]*$ ]] || exit 1 ;;
+            required | requisite | sufficient | optional) [[ $rest =~ ^pam_[a-z_]+\.so( |$) ]] || exit 1 ;;
+            \[*\]) [[ $rest =~ ^pam_[a-z_]+\.so( |$) ]] || exit 1 ;;
+            *) exit 1 ;;
+        esac
+    done <"$1"' _ "$PAMF"
+check "0181 PAM: then the hold, optional, after greetd's account step" \
+    bash -c 'grep -nE "^account" "$1" | tail -n1 | grep -qE "account +optional +pam_exec.so quiet /usr/share/simurvan/bin/login-hold arm$"' _ "$PAMF"
+GT=$ROOT/system/usr/share/simurvan/config/greetd.toml
+check "0181 greetd: the person's login through simurvan-login, the login screen's through greetd" \
+    bash -c 'sed -n "/^\[general\]/,/^\[/p" "$1" | grep -qx "service = \"simurvan-login\"" && sed -n "/^\[default_session\]/,/^\[/p" "$1" | grep -qx "service = \"greetd\""' _ "$GT"
+check "0181 text login: the console bound again first" \
+    bash -c 'grep -m1 "^ExecStartPre=" "$1" | grep -qx "ExecStartPre=-/usr/share/simurvan/bin/login-hold --rebind"' _ "$ROOT/system/usr/lib/systemd/system/simurvan-text-login.service"
+
 # The login path waits for no network (a change learned from the third-party distro, measured on
 # Simurvan's E2E journals): systemd-user-sessions, which plymouth-quit and
 # greetd follow, keeps systemd's gates except network.target.

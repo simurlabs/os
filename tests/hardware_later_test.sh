@@ -468,6 +468,10 @@ unit_ok() { # unit_ok FILE
             # The boot screen's frame held (ADR 0076): ready once its devices
             # are open, only while Plymouth runs, gone with greetd.
             Unit:PartOf | Service:NotifyAccess | Service:ExecCondition) ;;
+            # The login screen's frame held for the desktop (ADR 0181): the
+            # framebuffer console bound again however it ends, and its stop
+            # bounded as its start is.
+            Service:ExecStopPost | Service:TimeoutStopSec) ;;
             # The login's root units sandboxed to what their programs do
             # (audit UI-12, systemd.exec(5), systemd.resource-control(5)).
             Service:DynamicUser | Service:ProtectSystem | Service:ProtectHome | Service:PrivateNetwork | \

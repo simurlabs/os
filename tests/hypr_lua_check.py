@@ -152,6 +152,8 @@ hl = setmetatable({
   monitor = function(t) check_fields("hl.monitor", t, monitorspec) end,
   env = function(k, v)
     if type(k) ~= "string" or type(v) ~= "string" then err("hl.env: needs two strings") end
+    -- ADR 0181: what a file asked of SIMURVAN_ADOPT_FRAME, said below.
+    if k == "SIMURVAN_ADOPT_FRAME" then io.write("ADOPT set '" .. v .. "'\n") end
   end,
   on = function(event, fn)
     if not events[event] then err("hl.on: unknown event " .. tostring(event)) end
@@ -469,6 +471,35 @@ def main():
             print(f"error: without XDG_RUNTIME_DIR the handoff must count as done (no /tmp mark): {[l for l in out if l.startswith(('CURSOR', 'TIMER'))]}", file=sys.stderr)
             return 1
         print("ok: no cursor behind the cover; back when it closes or after 10 s; once a session")
+
+        # ADR 0181: bin/session asks Hyprland to keep the login screen's
+        # frame until the cover (SIMURVAN_ADOPT_FRAME=simurvan-cover). While
+        # the handoff is pending the request stands; once the cover has gone
+        # (its mark), a Hyprland started again in that session has it
+        # cleared, or it would wait 5 s for a cover that never comes.
+        adopt = dict(handoff, SIMURVAN_ADOPT_FRAME="simurvan-cover")
+        os.remove(os.path.join(runtime, "simurvan-handoff-done"))
+        rc, out = run(home, adopt)
+        if rc != 0:
+            return rc
+        if [l for l in out if l.startswith("ADOPT")]:
+            print(f"error: the request to keep the frame must stand while the handoff is pending: {out}", file=sys.stderr)
+            return 1
+        with open(os.path.join(runtime, "simurvan-handoff-done"), "w", encoding="utf-8"):
+            pass
+        rc, out = run(home, adopt)
+        if rc != 0:
+            return rc
+        if [l for l in out if l.startswith("ADOPT")] != ["ADOPT set ''"]:
+            print(f"error: once the cover has gone the request to keep the frame must be cleared: {out}", file=sys.stderr)
+            return 1
+        rc, out = run(home, {"SIMURVAN_HANDOFF": "1", "XDG_RUNTIME_DIR": runtime})
+        if rc != 0:
+            return rc
+        if [l for l in out if l.startswith("ADOPT")]:
+            print(f"error: nothing to clear when nothing was asked: {out}", file=sys.stderr)
+            return 1
+        print("ok: the frame kept until the cover while the handoff is pending; never asked again once it has gone")
 
         # 4. ADR 0076: the shell first; the helpers once the cover has gone
         # (or after its limit), once; at once outside such a session.
