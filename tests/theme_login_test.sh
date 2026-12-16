@@ -201,9 +201,9 @@ check "new person: Hyprland started" test -s "$work/hyprland"
 check "new person: their entry file is Simurvan's (it loads the desktop)" cmp -s "$ROOT/system/usr/share/simurvan/skel/hypr/hyprland.lua" "$c/hypr/hyprland.lua"
 layer_placed() { local f; for f in monitors env input look apps autostart rules keys; do test -s "$c/simurvan/$f.lua" || return 1; done; }
 check "new person: ... with their user layer" layer_placed
-check "new person: ... and system.toml" grep -qx 'theme = "chini"' "$c/simurvan/system.toml"
-check "new person: the theme's six files" is_theme chini
-check "new person: ... before Hyprland starts" started_with chini
+check "new person: ... and system.toml" grep -qx 'theme = "shab"' "$c/simurvan/system.toml"
+check "new person: the theme's six files" is_theme shab
+check "new person: ... before Hyprland starts" started_with shab
 check "new person: nothing on the console" test ! -s "$work/console"
 before=$(times)
 sleep 1.1

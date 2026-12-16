@@ -93,6 +93,16 @@ expect 0 "desktop drawn on qxl-vga, 1024x768, larger" desktop "$SHOTS/desktop-qx
 # night with no bar on it.
 expect 0 "desktop drawn, the Shab bar" desktop "$SHOTS/desktop-shab-bar.png"
 expect 0 "desktop drawn, the Shab bar at 1024x768" desktop "$SHOTS/desktop-shab-bar-1024.png"
+# qxl-vga draws the shell at scale 2 (GPU E2E on 506fa94: 1024x768, the
+# bar's surface 78 rows, twice its 39): the 1024x768 frame with every row
+# of its bottom 60 drawn twice, as the bar at scale 2.
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; from check_shot_edge import read_png
+w, h, bpp, t = read_png(sys.argv[2])
+rgb = lambda r: bytes(b for x in range(w) for b in r[x * bpp:x * bpp + 3])
+low = [t[y] for y in range(h - 60, h) for _ in (0, 1)]
+rows = [rgb(r) for r in t[60:h - 60] + low]
+c.write_png(sys.argv[3], w, h, b"".join(rows))' "$E2E" "$SHOTS/desktop-shab-bar-1024.png" "${TMPDIR:-/tmp}/pixel-checks-shab-scale2.png"
+expect 0 "desktop drawn, the Shab bar at scale 2 (qxl-vga)" desktop "${TMPDIR:-/tmp}/pixel-checks-shab-scale2.png"
 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; from check_shot_edge import read_png
 w, h, bpp, t = read_png(sys.argv[2])
 rgb = lambda r: bytes(b for x in range(w) for b in r[x * bpp:x * bpp + 3])

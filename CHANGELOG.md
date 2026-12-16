@@ -17,6 +17,10 @@ versioning: [SemVer](https://semver.org).
 
 - README and the Persian README list what Shab adds, one line a feature, each with its author.
 
+### Fixed (checks follow the dark default desktop; ADR 0186)
+
+- Three checks still expected the light Chini desktop after ADR 0186 made the dark theme the default. `tests/theme_login_test.sh`: a new person now gets the default theme (`theme = "shab"`) and its six files before Hyprland starts. `tests/e2e/check_handoff.py --login` (ADR 0074): the desktop is the default theme's base (or `HANDOFF_DESKTOP_BASE`), so a dark desktop darker than the login screen's night is reached, not refused; the floor is the darker of the two, less 3; black, text and a gap are still refused. `tests/e2e/check_desktop.py`: the bar drawn at scale 2 on qxl-vga (78 rows) is the bar, up to 84 rows. Tests: `tests/handoff_test.sh` (the login handed on to the dark desktop, a black frame before it, the login screen left standing; the first fails on the code before) and `tests/pixel_checks_test.sh` ("the Shab bar at scale 2 (qxl-vga)", failing before). Changed expectations: `theme_login_test.sh` lines for a new person; `handoff_test.sh`'s light fixtures set `HANDOFF_DESKTOP_BASE`.
+
 ### Fixed (aarch64 builds and qrencode; ADR 0197)
 
 - Every aarch64 check failed since ADR 0197: `qrencode` was in `installer/packages/base.txt`, which is also the aarch64 copy's roots, and the aarch64 lock does not carry it. It is now installed with the base tools instead, as other packages awaiting the next lock are, and the Wi-Fi panel hides Share (and Q) where `qrencode` is missing.

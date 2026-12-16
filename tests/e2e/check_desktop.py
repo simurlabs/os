@@ -62,6 +62,10 @@ TOL = 12  # per channel: the GPU and software renderers round differently
 # by both: held closer, as a window's shadow beside the rail (224, 224,
 # 228) and the desktop's background (246, 243, 236) are 10 and 12 away.
 FLAT_TOL = 5
+# The Shab bar's surface is 39 rows at scale 1 and twice that where the
+# shell is drawn at scale 2 (qxl-vga, 1024x768: 78 rows, GPU E2E on
+# 506fa94); a window reaching into the bottom fifth is taller still.
+SHAB_BAR_MAX = 84
 MAX_ONE = 0.99
 STEP = 2
 
@@ -122,7 +126,7 @@ def judge_with(w, h, bpp, rows, border, surface_c, accent_c, soft_c):
 
     rail_ok = rail >= 16
     if soft_c is None:
-        island_ok = 30 <= surface <= h // 12 and accent >= 20
+        island_ok = 30 <= surface <= max(h // 12, SHAB_BAR_MAX) and accent >= 20
     else:
         island_ok = surface >= 30 and accent >= 4 and soft >= 20
     ok = one < MAX_ONE and rail_ok and island_ok
