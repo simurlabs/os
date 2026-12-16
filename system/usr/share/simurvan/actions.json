@@ -394,6 +394,21 @@
    "keys": "system"
   },
   {
+   "id": "panel:updates",
+   "title": "Updates",
+   "words": "updates update upgrade packages snapshots rollback roll back earlier system",
+   "icon": "download",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "G"
+   ],
+   "bind": "CTRL + G",
+   "do": "shell:toggle updates",
+   "keys": "system"
+  },
+  {
    "id": "power:lock",
    "title": "Lock",
    "words": "lock screen",

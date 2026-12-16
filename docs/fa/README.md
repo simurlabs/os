@@ -25,6 +25,7 @@
 - پنل‌های Wi-Fi، صدا، بلوتوث، باتری، نمایشگر، کیبورد و تاچ‌پد، و تقویم، توسط [@itscallssh](https://github.com/itscallssh)
 - همه‌ی پنل‌ها یک‌جور جواب می‌دن و خلوت‌ترن، توسط [@itscallssh](https://github.com/itscallssh)
 - پنل Media ساده و کامل: اول در حال پخش یا مکث، کاور مربعی بزرگ، جابه‌جایی با Shift و فلش‌ها، توسط [@itscallssh](https://github.com/itscallssh)
+- پنل Updates: به‌روزرسانی با یک کلید، دیدن تغییرات، برگشت به سیستم قبلی، توسط [@itscallssh](https://github.com/itscallssh)
 
 ## وضعیت
 پیش‌آلفا. فقط در ماشین مجازی تست کنید.

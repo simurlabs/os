@@ -83,6 +83,7 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 | `SUPER+CTRL+U` | `panel.media` | media panel: what is playing, cover, position; Space plays or pauses, ←→ back and on |
 | `SUPER+CTRL+I` | `panel.notifications` | notification centre: every notification by app, do not disturb, quiet hours; Enter opens, Delete closes |
 | `SUPER+CTRL+K` | `panel.keyboard` | keyboard panel: add any layout (search in English or Persian), order, switch key, repeat |
+| `SUPER+CTRL+G` | `panel.updates` | updates panel: up to date or how many wait, Update now (U), Check again (R), the packages, earlier systems to roll back to (Enter twice) |
 
 Each panel opens over the bar's cell for it, and its key shows in its
 header. The same key closes it; Esc closes it too (ADR 0187).

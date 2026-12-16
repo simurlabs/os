@@ -158,6 +158,10 @@ enum Command {
         /// without its modules (used by the boot service).
         #[arg(long, requires = "recover")]
         reboot_if_needed: bool,
+        /// With --dry-run: the upgrades as JSON, for the Updates panel
+        /// (ADR 0210).
+        #[arg(long, requires = "dry_run")]
+        json: bool,
     },
     /// Make an earlier snapshot the whole system again, from the next boot.
     /// The current system is kept and can be restored. Needs root.
@@ -172,6 +176,10 @@ enum Command {
         /// as installed"); /home and the current system are kept.
         #[arg(long, conflicts_with = "number")]
         factory: bool,
+        /// With --list: the snapshots as JSON, for the Updates panel
+        /// (ADR 0210).
+        #[arg(long, requires = "list")]
+        json: bool,
     },
     /// Kernel files in /boot (run by a pacman hook; rarely by hand).
     #[command(subcommand, hide = true)]
@@ -618,6 +626,9 @@ fn main() -> ExitCode {
             ..
         } => sys_cmds::retry_pending(file),
         Command::Update {
+            json: true, file, ..
+        } => sys_cmds::update_json(file),
+        Command::Update {
             dry_run,
             yes,
             file,
@@ -629,7 +640,8 @@ fn main() -> ExitCode {
             number,
             list,
             factory,
-        } => sys_cmds::rollback(number, list, factory),
+            json,
+        } => sys_cmds::rollback(number, list, factory, json),
         Command::Boot(BootCmd::Backup) => sys_cmds::boot_backup(),
         Command::Boot(BootCmd::Check) => sys_cmds::boot_check(),
         Command::Boot(BootCmd::LimineUpdate) => sys_cmds::limine_update(),

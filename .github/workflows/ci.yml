@@ -116,6 +116,7 @@ jobs:
       - run: bash tests/shell_keyboard_test.sh
       - run: bash tests/shell_calendar_test.sh
       - run: bash tests/shell_media_test.sh
+      - run: bash tests/shell_updates_test.sh
       # ADR 0194: notifications in the shell (what a card draws, codes,
       # quiet hours, the centre, the key, mako only as the fallback).
       - run: bash tests/shell_notifications_test.sh

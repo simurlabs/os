@@ -109,6 +109,12 @@ ok("Media opens with one large summary line", "id: summary" in mdp and "24 * App
 ok("Media says what each key did", "summary.say(" in mdp and "interval: 1800" in mdp)
 ok("Media keys follow what the player can do", "hints: root.hints" in mdp)
 ok("Media keeps the keyboard when the player changes", "onActiveFocusItemChanged" in mdp and "KeyNavigation" not in mdp)
+# ADR 0210: Updates takes the same rules.
+upp = rd("shell/panels/pages/UpdatesPage.qml")
+ok("Updates opens with one large summary line", "id: summary" in upp and "24 * Appearance.textScale" in upp)
+ok("Updates shows its work with Feel's busy line on the row", "busy: Updates.updating" in upp and "busy: Updates.checking" in upp)
+ok("Updates rolls back only on a second Enter", "Enter again to roll back" in upp)
+ok("Updates keys follow the chosen row", "hints: root.hints" in upp)
 
 print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

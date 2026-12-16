@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The Updates panel; ADR 0210)
+
+- An Updates panel (SUPER+CTRL+G): up to date or how many updates wait, Update now and Check again, the packages, and the earlier systems to roll back to (Enter twice). The password is asked by the system's polkit agent; `simurvan update` does the work as before. New: `simurvan update --dry-run --json` and `simurvan rollback --list --json`. Tests: `tests/shell_updates_test.sh`.
+
 ### Changed (Media, quiet and whole; ADR 0209)
 
 - The Media panel opens on Playing, Paused or Nothing playing and the app playing; a large square cover with only the title and artist; the position eases; Shift+← and Shift+→ seek ten seconds; each key is answered on the summary; the keys at the foot follow what the player can do. Tests: `tests/shell_media_test.sh`.
