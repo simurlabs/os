@@ -46,6 +46,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 - Make Sound say first where it plays, show the sound live, and say which app listens to the microphone, by [@itscallssh](https://github.com/itscallssh)
 - Make Display name the screen first and show every resolution, rate, text size and rotation as a choice you can see, by [@itscallssh](https://github.com/itscallssh)
 - Make Battery say how long it lasts and until when, with a graph of the last six hours, by [@itscallssh](https://github.com/itscallssh)
+- Make Calendar a large square with day tiles, and check its Solar Hijri days, by [@itscallssh](https://github.com/itscallssh)
 
 ## Screenshots
 

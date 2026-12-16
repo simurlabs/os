@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Calendar is a large square, and its Solar Hijri days are checked; ADR 0216)
+
+- The Calendar panel is a square of up to 820 px that fits the screen above the bar; every day is a square tile, and the header, arrows and weekday letters grow with the panel. The calendar test now checks the Solar Hijri days against fixed dates and the month lengths (31, 30, Esfand 29 or 30) from 1990 to 2090. Tests: `tests/shell_calendar_test.sh`. Changed expectation: the panel's size.
+
 ### Changed (Battery says how long first and shows the last six hours; ADR 0215)
 
 - The Battery panel says first, in large type, how long it lasts or until it is full (or where the charge limit stops it), with the percent, the clock time and the watts under it; low battery says to plug in; a graph shows the last six hours from UPower's history with the time on power shaded; the power mode says what it does; stopping the charge at 80% is a switch; health is a word (Good, Worn, Replace soon) with its percent. Tests: `tests/shell_battery_test.sh`, `tests/shell_logic_test.sh` (`shell/services/Battery.js`). Changed expectations: the percent as the large line, the words and watts in the page itself.
