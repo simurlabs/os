@@ -41,6 +41,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 - Give panels the same frame as open apps and make them quieter: title only in the header, key hints only once the keyboard is in use, by [@itscallssh](https://github.com/itscallssh)
 - Make the Media panel quiet and whole: playing or paused first, a large square cover, Shift+←/→ to seek, by [@itscallssh](https://github.com/itscallssh)
 - Add an Updates panel: update with one key, see what changes, roll back to an earlier system, by [@itscallssh](https://github.com/itscallssh)
+- Make Wi-Fi say how good the connection is in words, with one live graph, four tool tiles and Saved networks first, by [@itscallssh](https://github.com/itscallssh)
 
 ## Screenshots
 

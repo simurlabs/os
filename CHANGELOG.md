@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Wi-Fi says how good the connection is; ADR 0211)
+
+- The Wi-Fi panel says under the network's name, in a word and what it means, how good the connection is (Excellent, Good, Unsteady, No internet), from the ping and the signal; down and up are one live graph; Speed (S), Share (Q), DNS (D) and Details (I, new) are four tiles in one row, each opening its drawer under the row, one at a time, with DNS as chips; the networks are grouped Saved first, then In range, and an open network says Open. Tests: `tests/shell_wifi_test.sh`, `tests/shell_logic_test.sh` (the verdict).
+
 ### Added (The Updates panel; ADR 0210)
 
 - An Updates panel (SUPER+CTRL+G): up to date or how many updates wait, Update now and Check again, the packages, and the earlier systems to roll back to (Enter twice). The password is asked by the system's polkit agent; `simurvan update` does the work as before. New: `simurvan update --dry-run --json` and `simurvan rollback --list --json`. Tests: `tests/shell_updates_test.sh`.

@@ -26,6 +26,7 @@
 - همه‌ی پنل‌ها یک‌جور جواب می‌دن و خلوت‌ترن، توسط [@itscallssh](https://github.com/itscallssh)
 - پنل Media ساده و کامل: اول در حال پخش یا مکث، کاور مربعی بزرگ، جابه‌جایی با Shift و فلش‌ها، توسط [@itscallssh](https://github.com/itscallssh)
 - پنل Updates: به‌روزرسانی با یک کلید، دیدن تغییرات، برگشت به سیستم قبلی، توسط [@itscallssh](https://github.com/itscallssh)
+- Wi-Fi با کلمه می‌گه اتصال چقدر خوبه، با یک نمودار زنده، چهار کاشی ابزار و شبکه‌های ذخیره‌شده اول، توسط [@itscallssh](https://github.com/itscallssh)
 
 ## وضعیت
 پیش‌آلفا. فقط در ماشین مجازی تست کنید.

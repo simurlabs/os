@@ -77,6 +77,24 @@ ok("the shell knows whether qrencode is there", "property bool qrAvailable" in n
 ok("Share shows only where qrencode is", re.search(r'id: shareRow[^}]*visible: Net\.link !== null && Net\.qrAvailable', page, re.S) is not None)
 ok("Q makes no code without qrencode", "event.key === Qt.Key_Q && !root.typing && Net.link && Net.qrAvailable" in page)
 
+# ADR 0211: the answer in words, one graph, tools as tiles, Saved first.
+tile = rd("shell/components/ToolTile.qml")
+graph = rd("shell/components/FlowGraph.qml")
+row = rd("shell/components/WifiRow.qml")
+ok("0211: the summary says in words how good the connection is", "root.quality.word" in page and "root.quality.note" in page)
+ok("0211: down and up are one graph", "FlowGraph {" in page and "down: Net.downHistory" in page and "up: Net.upHistory" in page and "Spark {" not in page)
+ok("0211: the graph is drawn once per reading, not per column", "requestPaint()" in graph and "Repeater" not in graph.split("Canvas")[1].split("Row {")[0])
+for t in ["speedRow", "shareRow", "dns", "detailsRow"]:
+    ok(f"0211: {t} is a tile", re.search(r"ToolTile \{\s*id: " + t + r"\b", page) is not None)
+ok("0211: a tile shows its key only once the keyboard is in use", "visible: Ui.keysShown && root.key" in tile)
+ok("0211: one drawer at a time", 'property string drawer: ""' in page and "showQr: drawer === \"share\"" in page and "showDetails: drawer === \"details\"" in page)
+ok("0211: I opens Details, not while typing", re.search(r"Qt\.Key_I && !root\.typing", page) is not None)
+ok("0211: Left and Right walk the tiles, not while typing", "root.tiles.indexOf(root.Window.activeFocusItem) >= 0" in page and "Qt.Key_Left || event.key === Qt.Key_Right) && !root.typing" in page)
+ok("0211: DNS choices are chips, from the backend", "id: dnsChips" in page and "model: root.dnsOptions" in page)
+ok("0211: saved networks come first", "o.filter(n => n.known).concat(o.filter(n => !n.known))" in page)
+ok("0211: the groups are headed Saved and In range", '"Saved"' in page and '"In range"' in page and "property string heading" in row)
+ok("0211: an open network says so", '"Open"' in row)
+
 n = len(fails)
 print(f"shell wifi: {passed[0]} passed, {n} failed")
 sys.exit(1 if fails else 0)

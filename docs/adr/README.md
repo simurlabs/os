@@ -187,3 +187,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0208](0208-quieter-panels.md) | Quieter panels: headers carry only the title, key hints show only once the keyboard is in use, no app marks or counts in notifications | proposed (2026-12-16) |
 | [0209](0209-media-quiet-and-whole.md) | Media, quiet and whole: playing or paused first, a large square cover, Shift+arrows seek, keys answered on the summary | proposed (2026-12-16) |
 | [0210](0210-updates-panel.md) | The Updates panel: up to date or how many wait, Update now through the polkit agent, earlier systems to roll back to with Enter twice | proposed (2026-12-16) |
+| [0211](0211-wifi-panel-answer-in-words.md) | Wi-Fi says how good the connection is in words, one live graph, four tool tiles with one drawer at a time, Saved networks first | proposed (2026-12-17) |

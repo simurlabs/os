@@ -486,5 +486,22 @@ PY
 check "ADR 0036: the shell's draw-nothing switch is a binding read before the island and the rail are made" draws_nothing_binding "$ROOT/shell/shell.qml" drawNothingFile
 check "ADR 0036: the greeter's draw-nothing switch is a binding read before its window is made" draws_nothing_binding "$ROOT/shell/greeter/Greeter.qml" drawNothingFile
 
+# ---- ADR 0211: the Wi-Fi page says how good the connection is in words
+Q=$ROOT/shell/services/Quality.js
+tally < <(js "$Q" '
+const p = (avg_ms, loss, jitter_ms) => ({ avg_ms, loss, jitter_ms });
+ok("0211: no ping yet: Checking", verdict(null, 80).word === "Checking");
+ok("0211: no reply from the internet: No internet", verdict(p(null, 100, null), 80).level === "bad");
+ok("0211: all lost: No internet", verdict(p(20, 100, 1), 80).level === "bad");
+ok("0211: quick, steady, strong: Excellent", verdict(p(18, 0, 2), 82).word === "Excellent");
+ok("0211: slower: Good", verdict(p(70, 0, 5), 82).word === "Good");
+ok("0211: jittery counts", verdict(p(18, 0, 25), 82).word === "Good");
+ok("0211: lossy or slow: Unsteady", verdict(p(20, 5, 2), 82).word === "Unsteady" && verdict(p(180, 0, 2), 82).word === "Unsteady");
+ok("0211: a weak signal costs one step", verdict(p(18, 0, 2), 20).word === "Good" && verdict(p(70, 0, 5), 20).word === "Unsteady");
+ok("0211: never below Unsteady while it answers", verdict(p(180, 4, 50), 10).word === "Unsteady");
+ok("0211: every verdict but Checking says what it means", [p(18, 0, 2), p(70, 0, 5), p(180, 0, 2), p(null, 100, null)].every(x => verdict(x, 82).note !== ""));
+')
+check "ADR 0211: the Wi-Fi page reads the verdict from Quality.js" grep -qF 'Quality.verdict(Net.internetPing' "$ROOT/shell/panels/pages/WifiPage.qml"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))
