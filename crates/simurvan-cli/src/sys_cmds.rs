@@ -1184,7 +1184,7 @@ mod tests {
     fn a_malformed_file_warns_and_never_stops_the_run() {
         let (s, w) = person_with(|file, _| {
             let text = std::fs::read_to_string(file).expect("read");
-            let typo = text.replacen("theme = \"chini\"", "theme = \"chinni\"", 1);
+            let typo = text.replacen("theme = \"shab\"", "theme = \"shabb\"", 1);
             assert_ne!(text, typo, "the example sets the theme");
             assert!(std::fs::write(file, typo).is_ok());
         });

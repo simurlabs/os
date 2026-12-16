@@ -23,7 +23,7 @@ const MARKER_JSON: &str = "{\"//\": \"Written by `simurvan machine detect`";
 /// Scales Hyprland can show without blur, as steps of 1/120 (the
 /// fractional-scale protocol's unit): 1, 1.25, 4/3, 1.5, 1.6, 5/3, 1.75, 2,
 /// 2.25, 2.4, 2.5, 8/3, 3.
-const STEPS: [u32; 13] = [
+pub(crate) const STEPS: [u32; 13] = [
     120, 150, 160, 180, 192, 200, 210, 240, 270, 288, 300, 320, 360,
 ];
 
@@ -55,7 +55,7 @@ pub fn dpi(px: (u32, u32), mm: (u32, u32)) -> Option<f64> {
 }
 
 /// A scale is valid for a mode when the picture stays whole pixels.
-fn valid(px: (u32, u32), step: u32) -> bool {
+pub(crate) fn valid(px: (u32, u32), step: u32) -> bool {
     (u64::from(px.0) * 120).is_multiple_of(u64::from(step))
         && (u64::from(px.1) * 120).is_multiple_of(u64::from(step))
 }
@@ -785,6 +785,14 @@ pub struct HyprMonitor {
     pub transform: u8,
     #[serde(default)]
     pub disabled: bool,
+    /// Every mode the screen offers, as hyprctl writes them
+    /// (`1920x1080@60.00Hz`); the Monitors panel lists them (ADR 0189).
+    #[serde(default)]
+    pub available_modes: Vec<String>,
+    #[serde(default)]
+    pub make: String,
+    #[serde(default)]
+    pub model: String,
 }
 
 impl HyprMonitor {
@@ -999,7 +1007,7 @@ pub fn eval_rule(c: &Change) -> String {
 }
 
 /// How long one `hyprctl` call may take before it is stopped.
-const HYPRCTL_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+pub(crate) const HYPRCTL_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// `simurvan monitors apply`: scale the running desktop's screens, except
 /// those named in `user` (the user's own rules; see [`ruled_by_user`]).
