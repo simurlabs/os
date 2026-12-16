@@ -39,6 +39,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 - Add a calendar: today first, a large square month, and an optional Solar Hijri date, by [@itscallssh](https://github.com/itscallssh)
 - Make every panel answer the same way: status always shown, results said on the row, delete asks twice, keyboard reach everywhere, by [@itscallssh](https://github.com/itscallssh)
 - Give panels the same frame as open apps and make them quieter: title only in the header, key hints only once the keyboard is in use, by [@itscallssh](https://github.com/itscallssh)
+- Make the Media panel quiet and whole: playing or paused first, a large square cover, Shift+←/→ to seek, by [@itscallssh](https://github.com/itscallssh)
 
 ## Screenshots
 

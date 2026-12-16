@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Media, quiet and whole; ADR 0209)
+
+- The Media panel opens on Playing, Paused or Nothing playing and the app playing; a large square cover with only the title and artist; the position eases; Shift+← and Shift+→ seek ten seconds; each key is answered on the summary; the keys at the foot follow what the player can do. Tests: `tests/shell_media_test.sh`.
+
 ### Documentation (Simurvan desktop shell)
 
 - README and the Persian README list what Shab adds, one line a feature, each with its author.

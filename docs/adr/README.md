@@ -185,3 +185,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0206](0206-calendar-quiet-and-minimal.md) | Calendar, quiet and minimal: today large, the month as bare numbers, arrows choose a day, the chosen day said with how far it is | proposed (2026-12-16) |
 | [0207](0207-notifications-calm-and-whole.md) | Notifications, calm and whole: how many are new first, quiet rows with no box, actions as words, C twice clears all, the keyboard stays | proposed (2026-12-16) |
 | [0208](0208-quieter-panels.md) | Quieter panels: headers carry only the title, key hints show only once the keyboard is in use, no app marks or counts in notifications | proposed (2026-12-16) |
+| [0209](0209-media-quiet-and-whole.md) | Media, quiet and whole: playing or paused first, a large square cover, Shift+arrows seek, keys answered on the summary | proposed (2026-12-16) |

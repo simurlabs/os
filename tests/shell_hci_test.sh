@@ -103,6 +103,12 @@ ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui
 ok("Wi-Fi numbers show only once the keyboard is in use", "visible: Ui.keysShown" in wr)
 np = rd("shell/panels/pages/NotificationsPage.qml")
 ok("Notifications name the app in quiet words, with no mark, count or x", "AppMark" not in np and "Close every" not in np)
+# ADR 0209: Media takes the same rules.
+mdp = rd("shell/panels/pages/MediaPage.qml")
+ok("Media opens with one large summary line", "id: summary" in mdp and "24 * Appearance.textScale" in mdp)
+ok("Media says what each key did", "summary.say(" in mdp and "interval: 1800" in mdp)
+ok("Media keys follow what the player can do", "hints: root.hints" in mdp)
+ok("Media keeps the keyboard when the player changes", "onActiveFocusItemChanged" in mdp and "KeyNavigation" not in mdp)
 
 print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
