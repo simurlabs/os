@@ -48,8 +48,8 @@ the keyboard and hides its state the rest of the time.
 6. **Keyboard**: with two layouts or more, the bar shows the one typing
    (FA, EN, AR, DE); a click types with the next, a right click opens the
    Keyboard panel (SUPER+CTRL+K, and in the menu). The panel adds any of
-   the system's layouts and variants (`base.lst`, about 590), searched in
-   English, by code or by its Persian name ("فارسی", "عربی"); orders them
+   the system's layouts and variants (`base.lst`, about 590), searched by
+   name or code ("Persian", "ir"), all in English; orders them
    (Alt+arrows), removes one (Del), chooses the switch key and the
    repeat. `simurvan keyboard set` checks each against the system's list
    (at most four, no duplicates, a switch when there are two), applies it

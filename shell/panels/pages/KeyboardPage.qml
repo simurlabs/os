@@ -5,8 +5,8 @@ import qs.components
 
 // Keyboard (ADR 0190): the layouts you type with, in order, the key that
 // switches between them, and how a held key repeats. Any layout the system
-// knows can be added: search it in English or Persian ("Persian",
-// "فارسی", "ir"). Every change applies at once and is kept; nothing opens
+// knows can be added: search it by name or code ("Persian",
+// "ir"). Every change applies at once and is kept; nothing opens
 // a file. SUPER+CTRL+K, a right click on the bar's layout, or the menu.
 FocusScope {
     id: root
@@ -103,9 +103,9 @@ FocusScope {
                     Label {
                         width: parent.width
                         visible: text !== ""
-                        text: Keyboard.namesFa[row.modelData.layout] || ""
-                        horizontalAlignment: Text.AlignLeft
-                        font.family: Theme.fontFa
+                        // Its xkb name: us, ir · pes_keypad.
+                        text: row.modelData.layout + (row.modelData.variant ? " · " + row.modelData.variant : "")
+                        font.family: Theme.fontMono
                         small: true
                         color: Theme.muted
                     }
@@ -129,7 +129,7 @@ FocusScope {
             id: addField
             Layout.fillWidth: true
             Layout.topMargin: 4
-            placeholder: Keyboard.layouts.length >= 4 ? "Four layouts at most: remove one to add another" : "Add a layout: Persian, فارسی, German, ar…"
+            placeholder: Keyboard.layouts.length >= 4 ? "Four layouts at most: remove one to add another" : "Add a layout: Persian, German, ar…"
             onTextChanged: root.picked = 0
             onAccepted: root.addPicked()
             forwardKeys: [Qt.Key_Up, Qt.Key_Down]

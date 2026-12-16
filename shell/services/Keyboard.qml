@@ -34,14 +34,6 @@ Singleton {
         cn: "ZH", jp: "JA", kr: "KO", il: "HE", gr: "EL", "in": "HI", pk: "UR", am: "HY", ge: "KA" })
     function shortOf(code) { return shorts[code] || code.slice(0, 2).toUpperCase(); }
 
-    // Persian names, so "فارسی" or "عربی" finds its layout in the panel.
-    readonly property var namesFa: ({ us: "انگلیسی آمریکا", gb: "انگلیسی بریتانیا", ir: "فارسی", af: "دری پشتو افغانستان",
-        ara: "عربی", iq: "عربی عراق", tr: "ترکی", az: "ترکی آذربایجانی", ku: "کردی", de: "آلمانی", fr: "فرانسوی",
-        es: "اسپانیایی", it: "ایتالیایی", ru: "روسی", ua: "اوکراینی", cn: "چینی", jp: "ژاپنی", kr: "کره‌ای",
-        il: "عبری", gr: "یونانی", "in": "هندی", pk: "اردو", am: "ارمنی", ge: "گرجی", pt: "پرتغالی", br: "پرتغالی برزیل",
-        nl: "هلندی", se: "سوئدی", no: "نروژی", dk: "دانمارکی", fi: "فنلاندی", pl: "لهستانی", cz: "چکی", hu: "مجاری",
-        ro: "رومانیایی", bg: "بلغاری", rs: "صربی", hr: "کرواتی", th: "تایلندی", vn: "ویتنامی", id: "اندونزیایی",
-        my: "مالایی", tj: "تاجیکی", uz: "ازبکی", kz: "قزاقی", tm: "ترکمنی", bd: "بنگالی" })
     function titleOf(l) {
         const hit = catalogue.layouts.find(c => c.layout === l.layout && c.variant === (l.variant || ""));
         return hit ? hit.title : l.layout + (l.variant ? " (" + l.variant + ")" : "");
@@ -54,11 +46,10 @@ Singleton {
         const scored = [];
         for (const l of catalogue.layouts) {
             if (chosen(l)) continue;
-            const t = l.title.toLowerCase(), fa = namesFa[l.layout] || "";
+            const t = l.title.toLowerCase();
             let score = 0;
             if (l.layout === s && l.variant === "") score = 100;
             else if (t.startsWith(s)) score = 60 - (l.variant === "" ? 0 : 5);
-            else if (fa !== "" && fa.indexOf(q.trim()) >= 0) score = 55 - (l.variant === "" ? 0 : 5);
             else if (t.indexOf(s) >= 0) score = 30;
             else if (l.variant.indexOf(s) >= 0) score = 20;
             if (score > 0) scored.push([score, l]);

@@ -121,7 +121,20 @@ ok("0190: SUPER+X is bar mode", 'hl.bind(key("X"), run(panel .. " barmode"))' in
 kp = open(os.path.join(shell, "panels/pages/KeyboardPage.qml")).read()
 kb = open(os.path.join(shell, "services/Keyboard.qml")).read()
 ok("0190: layouts are added in the panel through simurvan keyboard set",
-   '["simurvan", "keyboard", "set"]' in kb and "Keyboard.add(" in kp and "namesFa" in kb)
+   '["simurvan", "keyboard", "set"]' in kb and "Keyboard.add(" in kp and "namesFa" not in kb)
+
+# English everywhere (ADR 0190, Saman 2026-12-16): no Persian words in
+# the shell's text; only the optional Solar Hijri date (Clock.qml, off by
+# default, ADR 0138) writes Persian.
+fa = []
+for base, _, files in os.walk(shell):
+    if os.path.basename(base) == "greeter":
+        continue
+    for n in files:
+        if (n.endswith(".qml") or n.endswith(".js")) and n != "Clock.qml":
+            if re.search(r'[\u0600-\u06FF]', open(os.path.join(base, n), encoding="utf-8").read()):
+                fa.append(n)
+ok("0190: the shell's text is English (" + ", ".join(fa) + ")", not fa)
 
 # Square (ADR 0185).
 literal = []
