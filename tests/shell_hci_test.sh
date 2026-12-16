@@ -60,6 +60,14 @@ for f in ["shell/panels/Panel.qml", "shell/launcher/Launcher.qml", "shell/bar/Tr
     ok(f + " is framed like a window", "frame: true" in rd(f))
 ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.accentSoft" in seg)
 
+# ADR 0203: Display follows ADR 0200.
+dsp = rd("shell/panels/pages/DisplayPage.qml")
+ok("Display opens with one large summary line", "id: summary" in dsp and "26 * Appearance.textScale" in dsp)
+ok("Display says what happened on the summary", 'summary.say("Kept")' in dsp and 'summary.say("Put back")' in dsp)
+ok("Display keys follow the chosen row", "hints: root.hints" in dsp and '["A", "Try it"]' in dsp)
+ok("Display keeps the keyboard", "onActiveFocusItemChanged" in dsp and "KeyNavigation" not in dsp)
+ok("Display rows step with arrows, dimmed at the ends", "steps: true" in dsp and "atEnd:" in dsp and "property bool steps" in rd("shell/components/PanelRow.qml"))
+
 print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY

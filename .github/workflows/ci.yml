@@ -111,6 +111,8 @@ jobs:
       - run: bash tests/shell_hci_test.sh
       # ADR 0201: the Battery panel.
       - run: bash tests/shell_battery_test.sh
+      # ADR 0203: the Display panel.
+      - run: bash tests/shell_display_test.sh
       # ADR 0194: notifications in the shell (what a card draws, codes,
       # quiet hours, the centre, the key, mako only as the fallback).
       - run: bash tests/shell_notifications_test.sh

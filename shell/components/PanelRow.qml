@@ -16,7 +16,13 @@ FocusScope {
     property bool busy: false
     property bool armed: false
     readonly property bool selected: activeFocus
+    // A row that steps through choices with Left and Right (ADR 0203):
+    // small arrows round the value while chosen, dimmed at either end.
+    property bool steps: false
+    property bool atStart: false
+    property bool atEnd: false
     signal activated
+    signal stepped(int by)
 
     implicitHeight: 40
     activeFocusOnTab: true
@@ -36,8 +42,10 @@ FocusScope {
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
             root.activated(); event.accepted = true;
-        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
-            // Nothing to move sideways here; the keyboard stays (ADR 0200).
+        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || (root.steps && (event.key === Qt.Key_H || event.key === Qt.Key_L))) {
+            // Steps, or nothing to move sideways; the keyboard stays (ADR 0200).
+            const by = (event.key === Qt.Key_Left || event.key === Qt.Key_H) ? -1 : 1;
+            if (root.steps && !(by < 0 ? root.atStart : root.atEnd)) root.stepped(by);
             event.accepted = true;
         }
     }
@@ -65,7 +73,7 @@ FocusScope {
     Label {
         anchors.left: name.right
         anchors.leftMargin: 8
-        anchors.right: val.left
+        anchors.right: prev.visible ? prev.left : val.left
         anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         text: root.detail
@@ -73,8 +81,26 @@ FocusScope {
         color: Theme.muted
     }
     Label {
-        id: val
+        id: next
+        visible: root.steps && root.selected
         anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        text: "›"
+        color: root.atEnd ? Theme.border : Theme.accent
+    }
+    Label {
+        id: prev
+        visible: next.visible
+        anchors.right: val.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: parent.verticalCenter
+        text: "‹"
+        color: root.atStart ? Theme.border : Theme.accent
+    }
+    Label {
+        id: val
+        anchors.right: next.visible ? next.left : parent.right
+        anchors.rightMargin: next.visible ? 8 : 0
         anchors.verticalCenter: parent.verticalCenter
         text: root.said !== "" ? "✓ " + root.said : root.value
         small: true

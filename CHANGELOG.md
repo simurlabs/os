@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Display, calm and whole; ADR 0203)
+
+- The Display panel is one calm page: the screen's size first, the screens side by side when there are two, brightness, night light, then resolution, refresh rate, scale and the new rotation, each stepped with Left and Right and tried for 15 seconds before it is kept. `simurvan monitors try` takes `--transform`, and the panel no longer turns a rotated screen back. Tests: `tests/shell_display_test.sh` (fails before).
+
 ### Changed (Panels framed like windows; ADR 0202)
 
 - The bar's panels, the Simurvan menu and the tray menu wear the same frame as a focused window: the accent, at the windows' border width, which Appearance's Border setting changes for both. Keyboard focus on a choice inside them is a quiet fill, not a second ring. Tests: `tests/shell_hci_test.sh` (6 new checks).

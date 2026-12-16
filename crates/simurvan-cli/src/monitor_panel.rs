@@ -50,6 +50,9 @@ pub struct Screen {
     pub y: i32,
     pub internal: bool,
     pub disabled: bool,
+    /// The rotation now, as Wayland numbers it (0 normal, 1 90°, 2 180°,
+    /// 3 270°; 4–7 flipped), kept by every rule the panel writes.
+    pub transform: u8,
     pub modes: Vec<Mode>,
 }
 
@@ -128,6 +131,7 @@ pub fn screens(monitors: &[HyprMonitor]) -> Vec<Screen> {
                 y: m.y,
                 internal: crate::machine::is_internal(&m.name),
                 disabled: m.disabled,
+                transform: m.transform,
                 modes,
             }
         })
@@ -157,6 +161,19 @@ pub fn rule(output: &str, w: u32, h: u32, refresh: f64, step: u32, x: i32, y: i3
         "hl.monitor({{ output = \"{output}\", mode = \"{mode}\", position = \"{x}x{y}\", scale = {} }})",
         show(step)
     )
+}
+
+/// A rule turned as `transform` says (ADR 0203). Normal adds nothing, as
+/// `machine::eval_rule` does; any other keeps the turn, which a rule
+/// without it would undo.
+pub fn turned(rule: &str, transform: u8) -> String {
+    if transform == 0 {
+        return rule.to_string();
+    }
+    match rule.strip_suffix(" })") {
+        Some(head) => format!("{head}, transform = {transform} }})"),
+        None => rule.to_string(),
+    }
 }
 
 /// A connector name we put in a Lua string: letters, digits, `-` and `_`.
@@ -339,8 +356,18 @@ pub fn check_choice(s: &Screen, w: u32, h: u32, refresh: f64, step: u32) -> Resu
     Ok(())
 }
 
-/// `simurvan monitors try OUTPUT --mode WxH@HZ --scale S`.
-pub fn try_change(output: &str, mode: &str, scale: f64, seconds: u64) -> ExitCode {
+/// `simurvan monitors try OUTPUT --mode WxH@HZ --scale S [--transform T]`.
+pub fn try_change(
+    output: &str,
+    mode: &str,
+    scale: f64,
+    transform: Option<u8>,
+    seconds: u64,
+) -> ExitCode {
+    if transform.is_some_and(|t| t > 7) {
+        eprintln!("error: transform is 0 to 7");
+        return ExitCode::from(EXIT_USAGE);
+    }
     if !safe_output(output) {
         eprintln!("error: not a screen name: {output}");
         return ExitCode::from(EXIT_USAGE);
@@ -372,23 +399,29 @@ pub fn try_change(output: &str, mode: &str, scale: f64, seconds: u64) -> ExitCod
         eprintln!("error: {e}");
         return ExitCode::from(EXIT_USAGE);
     }
-    let before = rule(
-        &screen.name,
-        screen.width,
-        screen.height,
-        screen.refresh,
-        screen.scale,
-        screen.x,
-        screen.y,
+    let before = turned(
+        &rule(
+            &screen.name,
+            screen.width,
+            screen.height,
+            screen.refresh,
+            screen.scale,
+            screen.x,
+            screen.y,
+        ),
+        screen.transform,
     );
-    let after = rule(
-        &screen.name,
-        width,
-        height,
-        refresh,
-        step,
-        screen.x,
-        screen.y,
+    let after = turned(
+        &rule(
+            &screen.name,
+            width,
+            height,
+            refresh,
+            step,
+            screen.x,
+            screen.y,
+        ),
+        transform.unwrap_or(screen.transform),
     );
     // A trial already running is put back first: one at a time.
     let _ = put_back(None);
@@ -553,6 +586,22 @@ mod tests {
             "hl.monitor({ output = \"DP-2\", mode = \"2560x1440@143.97\", position = \"2880x0\", scale = 1.25 })"
         );
         assert!(rule("eDP-1", 1920, 1080, 60.0, 160, 0, 0).contains("@60\", position"));
+    }
+
+    #[test]
+    fn a_turned_screen_stays_turned_and_normal_adds_nothing() {
+        // ADR 0203: the rule keeps the screen's rotation.
+        let r = rule("eDP-1", 2560, 1600, 60.0, 240, 0, 0);
+        assert_eq!(turned(&r, 0), r);
+        assert!(
+            turned(&r, 1).ends_with(", scale = 2, transform = 1 })"),
+            "{}",
+            turned(&r, 1)
+        );
+        let s = screens(&mon(
+            r#"[{"name":"eDP-1","width":2560,"height":1600,"refreshRate":60.0,"scale":2.0,"transform":3}]"#,
+        ));
+        assert_eq!(s[0].transform, 3);
     }
 
     #[test]

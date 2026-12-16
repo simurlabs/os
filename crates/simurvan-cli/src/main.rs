@@ -376,6 +376,10 @@ enum MonitorsCmd {
         /// One of the scales `list` gives for that mode (1, 1.25, 1.5, 2).
         #[arg(long)]
         scale: f64,
+        /// The rotation (0 normal, 1 90°, 2 180°, 3 270°); the screen's own
+        /// when left out.
+        #[arg(long)]
+        transform: Option<u8>,
         #[arg(long, default_value_t = monitor_panel::TRIAL_SECONDS)]
         seconds: u64,
     },
@@ -612,8 +616,9 @@ fn main() -> ExitCode {
             output,
             mode,
             scale,
+            transform,
             seconds,
-        }) => monitor_panel::try_change(&output, &mode, scale, seconds),
+        }) => monitor_panel::try_change(&output, &mode, scale, transform, seconds),
         Command::Monitors(MonitorsCmd::Keep) => monitor_panel::keep(),
         Command::Monitors(MonitorsCmd::Revert { trial, after }) => {
             monitor_panel::revert(trial.as_deref(), after)
