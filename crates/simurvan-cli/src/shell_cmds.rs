@@ -49,6 +49,24 @@ pub enum WifiCmd {
     Off,
 }
 
+#[derive(Debug, Subcommand)]
+pub enum NetCmd {
+    /// The Wi-Fi network in use (address, gateway, DNS, band, counters), as
+    /// JSON; null when not connected.
+    Link,
+    /// Set the DNS of the network in use: auto, cloudflare, google, quad9,
+    /// adguard, or addresses separated by commas.
+    Dns { servers: String },
+    /// The DNS presets, as JSON.
+    Presets,
+    /// Ping an address five times, as JSON.
+    Ping { address: String },
+    /// Download and upload speed through Cloudflare's speed service, as JSON.
+    Speed,
+    /// The network in use as a QR code a phone joins, as JSON rows.
+    Qr,
+}
+
 /// `--eap`: PEAP (`MSCHAPv2` inside) or TTLS (PAP inside).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum EapArg {
@@ -252,6 +270,46 @@ pub fn wifi(cmd: WifiCmd) -> ExitCode {
         WifiCmd::Forget { ssid } => done(wifi::forget(&h, &ssid)),
         WifiCmd::On => done(wifi::set_radio(&h, true)),
         WifiCmd::Off => done(wifi::set_radio(&h, false)),
+    }
+}
+
+pub fn net(cmd: NetCmd) -> ExitCode {
+    use simurvan_status::net;
+    let h = match host() {
+        Ok(h) => h,
+        Err(c) => return c,
+    };
+    match cmd {
+        NetCmd::Link => match net::link(&h) {
+            Ok(l) => print_json(&l),
+            Err(e) => fail(&e),
+        },
+        NetCmd::Dns { servers } => match net::Dns::parse(&servers) {
+            Ok(d) => done(net::set_dns(&h, &d)),
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
+        NetCmd::Presets => {
+            let list: Vec<serde_json::Value> = net::PRESETS
+                .iter()
+                .map(|(id, name, servers)| serde_json::json!({ "id": id, "name": name, "servers": servers }))
+                .collect();
+            print_json(&list)
+        }
+        NetCmd::Ping { address } => match net::ping(&h, &address) {
+            Ok(p) => print_json(&p),
+            Err(e) => fail(&e),
+        },
+        NetCmd::Speed => match net::speed_test(&h) {
+            Ok(s) => print_json(&s),
+            Err(e) => fail(&e),
+        },
+        NetCmd::Qr => match net::qr(&h) {
+            Ok(q) => print_json(&q),
+            Err(e) => fail(&e),
+        },
     }
 }
 

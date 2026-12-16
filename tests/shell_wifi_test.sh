@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# The Wi-Fi panel (ADR 0197), read from the files themselves:
+#  - the network in use shows its ping and loss, live speed down and up,
+#    address, gateway, DNS, band and data used, all from `simurvan net`;
+#  - DNS presets come from the backend's own list, and every preset the
+#    panel offers exists there;
+#  - S runs a speed test, Q shows the join code, D goes to DNS, 1-9 connect,
+#    and never while a field takes the text;
+#  - nothing runs while the panel is closed; the counters are read from
+#    /sys, not by starting a process every second;
+#  - the Wi-Fi password reaches qrencode on stdin, never a command line;
+#  - every `simurvan net` call the shell makes exists in the CLI;
+#  - qrencode is installed.
+set -uo pipefail
+ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+python3 - "$ROOT" <<'PY'
+import os, re, sys
+root = sys.argv[1]
+def rd(p):
+    try:
+        return open(os.path.join(root, p)).read()
+    except OSError:
+        return ""
+fails = []
+passed = [0]
+def ok(name, cond):
+    print(("ok   " if cond else "FAIL ") + name)
+    if cond:
+        passed[0] += 1
+    else:
+        fails.append(name)
+
+page = rd("shell/panels/pages/WifiPage.qml")
+net = rd("shell/services/Net.qml")
+rs = rd("crates/simurvan-status/src/net.rs")
+cli = rd("crates/simurvan-cli/src/shell_cmds.rs")
+base = rd("installer/packages/base.txt").split()
+
+for what, needle in [("ping", "Net.internetPing"), ("loss", "p.loss"), ("speed down", "Net.downHistory"),
+                     ("speed up", "Net.upHistory"), ("address", "Net.link.ip"), ("gateway", "Net.link.gateway"),
+                     ("DNS", "Net.link.dns"), ("band", "Net.link.band"), ("channel", "Net.link.channel"),
+                     ("data used", "Net.link.rx_bytes")]:
+    ok(f"the network in use shows its {what}", needle in page)
+
+presets = re.findall(r'\(\s*"([a-z0-9]+)",\s*"[^"]+",\s*&\[', rs)
+ok("the backend has the Cloudflare, Google, Quad9 and AdGuard presets",
+   all(p in presets for p in ["cloudflare", "google", "quad9", "adguard"]))
+ok("the panel takes its presets from the backend, not a list of its own",
+   "Net.presets.map" in page and not re.search(r'"(1\.0\.0\.1|8\.8\.8\.8|9\.9\.9\.9)"', page + net))
+ok("Auto and your own servers are offered too", 'id: "auto"' in page and 'id: "custom"' in page)
+
+guard = "!root.typing"
+for key, call in [("S", "Net.runSpeed()"), ("Q", "Net.showQr()"), ("D", "dns.forceActiveFocus()")]:
+    m = re.search(r'Qt\.Key_' + key + r'\b[^\n]*', page)
+    ok(f"{key} works from anywhere on the page, but not while typing", bool(m) and guard in m.group(0) and call in page)
+ok("1-9 connect, not while typing", "Qt.Key_1" in page and "!root.typing" in page)
+ok("typing in the DNS field counts as typing", "dnsField.input.activeFocus" in page)
+
+ok("nothing runs while the panel is closed", all(f"running: root.watching" in t for t in re.findall(r'Timer \{[^}]*\}', net) if "interval: 600" not in t))
+ok("the panel starts and stops watching", "Net.watching = true" in page and "Net.watching = false" in page)
+ok("the byte counters come from /sys, not a process", "/statistics/rx_bytes" in net and "FileView" in net)
+ok("arrows through the presets set only where they stop", "dnsLater.restart()" in net and "interval: 600" in net)
+
+ok("the password goes to qrencode on stdin", re.search(r'run\(\s*"qrencode",\s*&\[[^\]]*\],\s*Some\(text\.as_bytes\(\)\)', rs) is not None)
+ok("no password on a command line", not re.search(r'"qrencode",\s*&\[[^\]]*(psk|text)', rs))
+ok("a ping takes an address only", re.search(r'target\s*\.parse\(\)', rs) is not None)
+
+calls = set(re.findall(r'\["simurvan", "net", "([a-z]+)"', net))
+subs = {m.lower() for m in re.findall(r'^\s+([A-Z][a-z]+)(?: \{[^}]*\})?,\s*$', cli.split("pub enum NetCmd")[1].split("}\n")[0] if "pub enum NetCmd" in cli else "", re.M)}
+ok("every `simurvan net` call the shell makes exists", bool(calls) and calls <= subs)
+ok("qrencode is installed", "qrencode" in base)
+
+n = len(fails)
+print(f"shell wifi: {passed[0]} passed, {n} failed")
+sys.exit(1 if fails else 0)
+PY
+rc=$?
+exit $rc

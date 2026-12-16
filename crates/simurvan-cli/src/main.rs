@@ -41,7 +41,7 @@ mod monitor_panel;
 mod shell_cmds;
 mod sys_cmds;
 mod theme_apply;
-use shell_cmds::{OnOff, WifiCmd};
+use shell_cmds::{NetCmd, OnOff, WifiCmd};
 
 const EXIT_FAILED: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -90,6 +90,9 @@ enum Command {
     /// Wi-Fi networks and the radio.
     #[command(subcommand)]
     Wifi(WifiCmd),
+    /// The network in use: address, DNS, ping, speed test, QR code.
+    #[command(subcommand)]
+    Net(NetCmd),
     /// Screen brightness in percent (never below 5): `40` sets it, `+5` and
     /// `-5` step it, `--dim 30` saves the level and dims (idle), `--restore`
     /// brings the saved level back.
@@ -509,6 +512,19 @@ enum ConfigCmd {
     },
 }
 
+fn theme(t: ThemeCmd) -> ExitCode {
+    match t {
+        ThemeCmd::List => theme_list(),
+        ThemeCmd::Check => theme_check(),
+        ThemeCmd::Render {
+            target,
+            theme,
+            output,
+        } => theme_render(&target, theme.as_deref(), output.as_deref()),
+        ThemeCmd::Apply { theme, force } => theme_apply_cmd(theme.as_deref(), force),
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
@@ -533,22 +549,14 @@ fn main() -> ExitCode {
                 })
             }
         },
-        Command::Theme(t) => match t {
-            ThemeCmd::List => theme_list(),
-            ThemeCmd::Check => theme_check(),
-            ThemeCmd::Render {
-                target,
-                theme,
-                output,
-            } => theme_render(&target, theme.as_deref(), output.as_deref()),
-            ThemeCmd::Apply { theme, force } => theme_apply_cmd(theme.as_deref(), force),
-        },
+        Command::Theme(t) => theme(t),
         Command::Status {
             watch,
             interval,
             helper_interval,
         } => shell_cmds::status(watch, interval, helper_interval),
         Command::Wifi(c) => shell_cmds::wifi(c),
+        Command::Net(c) => shell_cmds::net(c),
         Command::Brightness {
             value,
             dim,

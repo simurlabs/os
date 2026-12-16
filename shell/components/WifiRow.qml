@@ -8,16 +8,19 @@ ListRow {
     id: row
     required property var modelData
     readonly property var net: modelData
+    // Its place in the list: 1 to 9 connect from anywhere on the page.
+    property int number: 0
+    mark: number > 0 && number < 10 ? String(number) : ""
 
     title: net.ssid
     current: net.active
     busy: Status.wifiBusy === net.ssid
-    detail: net.active ? "Connected" : Format.security(net)
+    detail: net.active ? "Connected" : (net.known ? "Saved" : Format.security(net))
     trailingIcon: net.active ? "check" : (net.security === "open" ? "" : "lock")
     leading: Component {
-        WifiIcon {
-            level: row.net.signal >= 67 ? 3 : row.net.signal >= 34 ? 2 : 1
-            color: row.net.active ? Theme.accent : Theme.subtext
+        SignalBars {
+            signal: row.net.signal
+            color: row.net.active ? Theme.accent : Theme.text
         }
     }
     onActivated: {

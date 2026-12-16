@@ -1,0 +1,682 @@
+//! The network in use, for the Wi-Fi panel (ADR 0197): its address,
+//! gateway, DNS, band and counters; DNS presets; a ping; a speed test; and
+//! the network as a QR code to join from a phone.
+//!
+//! Everything goes through `nmcli`, `ping`, `curl` and `qrencode` with
+//! `LC_ALL=C`. The Wi-Fi password for the QR code is read from
+//! `NetworkManager` on stdout and handed to `qrencode` on stdin: it never
+//! appears on a command line.
+
+use crate::wifi::split_terse;
+use crate::{Error, Host, Runner, SLOW_TIMEOUT, TIMEOUT};
+use serde::Serialize;
+use std::net::IpAddr;
+use std::time::Duration;
+
+/// A DNS preset: its id, its name, and its servers (IPv4 then IPv6).
+pub const PRESETS: &[(&str, &str, &[&str])] = &[
+    (
+        "cloudflare",
+        "Cloudflare",
+        &[
+            "1.1.1.1",
+            "1.0.0.1",
+            "2606:4700:4700::1111",
+            "2606:4700:4700::1001",
+        ],
+    ),
+    (
+        "google",
+        "Google",
+        &[
+            "8.8.8.8",
+            "8.8.4.4",
+            "2001:4860:4860::8888",
+            "2001:4860:4860::8844",
+        ],
+    ),
+    (
+        "quad9",
+        "Quad9",
+        &["9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"],
+    ),
+    (
+        "adguard",
+        "AdGuard",
+        &[
+            "94.140.14.14",
+            "94.140.15.15",
+            "2a10:50c0::ad1:ff",
+            "2a10:50c0::ad2:ff",
+        ],
+    ),
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Link {
+    /// The network interface (wlan0).
+    pub device: String,
+    /// The `NetworkManager` profile in use.
+    pub uuid: String,
+    pub ip: Option<String>,
+    pub gateway: Option<String>,
+    /// The servers in use now.
+    pub dns: Vec<String>,
+    /// "auto" (from the network), a preset id, or "custom".
+    pub dns_mode: String,
+    /// "2.4 GHz", "5 GHz" or "6 GHz".
+    pub band: Option<String>,
+    pub channel: Option<u16>,
+    /// The link rate the card reports, in Mbit/s.
+    pub rate_mbps: Option<u32>,
+    /// Bytes received and sent since the interface came up; the panel
+    /// turns two readings into a speed.
+    pub rx_bytes: Option<u64>,
+    pub tx_bytes: Option<u64>,
+}
+
+/// The connected Wi-Fi interface, if any.
+fn wifi_device<R: Runner>(host: &Host<R>) -> Result<Option<String>, Error> {
+    let out = host.run(
+        "nmcli",
+        &["-t", "-f", "DEVICE,TYPE,STATE", "device", "status"],
+    )?;
+    Ok(out.lines().map(split_terse).find_map(|f| {
+        (f.len() >= 3 && f[1] == "wifi" && f[2] == "connected").then(|| f[0].clone())
+    }))
+}
+
+/// `KEY[n]:value` lines of `nmcli -t device show`, the values for `key`.
+fn values<'a>(lines: &'a [Vec<String>], key: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+    lines.iter().filter_map(move |f| {
+        let k = f.first()?;
+        let base = k.split('[').next().unwrap_or(k);
+        (base == key && f.len() >= 2)
+            .then(|| f[1].as_str())
+            .filter(|v| !v.is_empty() && *v != "--")
+    })
+}
+
+/// What the profile's own DNS setting is: auto, a preset, or custom.
+pub fn dns_mode(ignore_auto: bool, servers: &[String]) -> String {
+    if !ignore_auto || servers.is_empty() {
+        return "auto".into();
+    }
+    for (id, _, list) in PRESETS {
+        let v4: Vec<&str> = list.iter().copied().filter(|s| !s.contains(':')).collect();
+        let mine: Vec<&str> = servers
+            .iter()
+            .map(String::as_str)
+            .filter(|s| !s.contains(':'))
+            .collect();
+        if mine == v4 {
+            return (*id).into();
+        }
+    }
+    "custom".into()
+}
+
+/// The band of a frequency in MHz.
+pub fn band_of(mhz: u32) -> Option<&'static str> {
+    match mhz {
+        2400..=2500 => Some("2.4 GHz"),
+        4900..=5900 => Some("5 GHz"),
+        5925..=7125 => Some("6 GHz"),
+        _ => None,
+    }
+}
+
+fn first_number(s: &str) -> Option<u32> {
+    s.split_whitespace().next()?.parse().ok()
+}
+
+fn counter<R: Runner>(host: &Host<R>, device: &str, which: &str) -> Option<u64> {
+    let path = host.sys(&format!("/sys/class/net/{device}/statistics/{which}"));
+    std::fs::read_to_string(path).ok()?.trim().parse().ok()
+}
+
+/// The Wi-Fi network in use, or `None` when not connected.
+///
+/// # Errors
+///
+/// Fails when `nmcli` fails.
+pub fn link<R: Runner>(host: &Host<R>) -> Result<Option<Link>, Error> {
+    let Some(device) = wifi_device(host)? else {
+        return Ok(None);
+    };
+    let show = host.run(
+        "nmcli",
+        &[
+            "-t",
+            "-f",
+            "GENERAL.CON-UUID,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS",
+            "device",
+            "show",
+            &device,
+        ],
+    )?;
+    let lines: Vec<Vec<String>> = show.lines().map(split_terse).collect();
+    let uuid = values(&lines, "GENERAL.CON-UUID")
+        .next()
+        .unwrap_or("")
+        .to_owned();
+    let ip = values(&lines, "IP4.ADDRESS")
+        .next()
+        .map(|a| a.split('/').next().unwrap_or(a).to_owned());
+    let gateway = values(&lines, "IP4.GATEWAY").next().map(str::to_owned);
+    let dns: Vec<String> = values(&lines, "IP4.DNS").map(str::to_owned).collect();
+
+    let mut ignore_auto = false;
+    let mut own = Vec::new();
+    if !uuid.is_empty() {
+        let prof = host.run(
+            "nmcli",
+            &[
+                "-g",
+                "ipv4.ignore-auto-dns,ipv4.dns",
+                "connection",
+                "show",
+                "uuid",
+                &uuid,
+            ],
+        )?;
+        let mut it = prof.lines();
+        ignore_auto = it.next().is_some_and(|l| l.trim() == "yes");
+        own = it
+            .next()
+            .unwrap_or("")
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+    }
+
+    let mut band = None;
+    let mut channel = None;
+    let mut rate_mbps = None;
+    let list = host.run(
+        "nmcli",
+        &[
+            "-t",
+            "-f",
+            "IN-USE,FREQ,CHAN,RATE",
+            "device",
+            "wifi",
+            "list",
+            "ifname",
+            &device,
+            "--rescan",
+            "no",
+        ],
+    )?;
+    if let Some(f) = list
+        .lines()
+        .map(split_terse)
+        .find(|f| f.first().is_some_and(|c| c == "*"))
+    {
+        band = f
+            .get(1)
+            .and_then(|s| first_number(s))
+            .and_then(band_of)
+            .map(str::to_owned);
+        channel = f.get(2).and_then(|s| s.trim().parse().ok());
+        rate_mbps = f.get(3).and_then(|s| first_number(s));
+    }
+
+    Ok(Some(Link {
+        rx_bytes: counter(host, &device, "rx_bytes"),
+        tx_bytes: counter(host, &device, "tx_bytes"),
+        dns_mode: dns_mode(ignore_auto, &own),
+        device,
+        uuid,
+        ip,
+        gateway,
+        dns,
+        band,
+        channel,
+        rate_mbps,
+    }))
+}
+
+/// What to set the DNS of the network in use to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Dns {
+    /// The servers the network gives.
+    Auto,
+    /// These servers, and none from the network.
+    Servers(Vec<IpAddr>),
+}
+
+impl Dns {
+    /// `auto`, a preset id, or a comma separated list of addresses.
+    ///
+    /// # Errors
+    ///
+    /// Names what is not an address, or says the list is empty.
+    pub fn parse(s: &str) -> Result<Self, Error> {
+        let s = s.trim();
+        if s == "auto" {
+            return Ok(Self::Auto);
+        }
+        if let Some((_, _, list)) = PRESETS.iter().find(|(id, _, _)| *id == s) {
+            return Ok(Self::Servers(
+                list.iter().filter_map(|a| a.parse().ok()).collect(),
+            ));
+        }
+        let mut out = Vec::new();
+        for part in s.split([',', ' ']).map(str::trim).filter(|p| !p.is_empty()) {
+            out.push(
+                part.parse()
+                    .map_err(|_| Error::Invalid(format!("not an IP address: {part}")))?,
+            );
+        }
+        if out.is_empty() {
+            return Err(Error::Invalid("no DNS server given".into()));
+        }
+        Ok(Self::Servers(out))
+    }
+}
+
+/// Set the DNS of the network in use, and apply it at once.
+///
+/// # Errors
+///
+/// Fails when not connected or `nmcli` fails.
+pub fn set_dns<R: Runner>(host: &Host<R>, dns: &Dns) -> Result<(), Error> {
+    let Some(device) = wifi_device(host)? else {
+        return Err(Error::Invalid("not connected to a Wi-Fi network".into()));
+    };
+    let show = host.run(
+        "nmcli",
+        &["-t", "-f", "GENERAL.CON-UUID", "device", "show", &device],
+    )?;
+    let lines: Vec<Vec<String>> = show.lines().map(split_terse).collect();
+    let uuid = values(&lines, "GENERAL.CON-UUID")
+        .next()
+        .ok_or_else(|| Error::Invalid("the network in use has no profile".into()))?
+        .to_owned();
+    let (v4, v6, ignore) = match dns {
+        Dns::Auto => (String::new(), String::new(), "no"),
+        Dns::Servers(list) => {
+            let pick = |six: bool| {
+                list.iter()
+                    .filter(|a| a.is_ipv6() == six)
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            (pick(false), pick(true), "yes")
+        }
+    };
+    host.run(
+        "nmcli",
+        &[
+            "connection",
+            "modify",
+            "uuid",
+            &uuid,
+            "ipv4.dns",
+            &v4,
+            "ipv4.ignore-auto-dns",
+            ignore,
+            "ipv6.dns",
+            &v6,
+            "ipv6.ignore-auto-dns",
+            ignore,
+        ],
+    )?;
+    host.run("nmcli", &["device", "reapply", &device])?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Ping {
+    pub target: String,
+    pub sent: u32,
+    pub received: u32,
+    /// Lost packets, in percent.
+    pub loss: f64,
+    /// Round trip, in milliseconds; `None` when nothing came back.
+    pub avg_ms: Option<f64>,
+    /// How much the round trip varies (mdev), in milliseconds.
+    pub jitter_ms: Option<f64>,
+}
+
+/// Read `ping -q` output.
+pub fn parse_ping(target: &str, out: &str) -> Ping {
+    let mut p = Ping {
+        target: target.to_owned(),
+        sent: 0,
+        received: 0,
+        loss: 100.0,
+        avg_ms: None,
+        jitter_ms: None,
+    };
+    for line in out.lines() {
+        if line.contains("packets transmitted") {
+            let nums: Vec<&str> = line.split(',').map(str::trim).collect();
+            p.sent = nums.first().and_then(|s| first_number(s)).unwrap_or(0);
+            p.received = nums.get(1).and_then(|s| first_number(s)).unwrap_or(0);
+            if let Some(l) = nums.iter().find(|s| s.ends_with("packet loss")) {
+                p.loss = l
+                    .split('%')
+                    .next()
+                    .and_then(|n| n.trim().parse().ok())
+                    .unwrap_or(100.0);
+            }
+        } else if let Some(rest) = line
+            .split(" = ")
+            .nth(1)
+            .filter(|_| line.starts_with("rtt") || line.starts_with("round-trip"))
+        {
+            let n: Vec<f64> = rest
+                .trim_end_matches(" ms")
+                .split('/')
+                .filter_map(|v| v.trim().parse().ok())
+                .collect();
+            if n.len() == 4 {
+                p.avg_ms = Some(n[1]);
+                p.jitter_ms = Some(n[3]);
+            }
+        }
+    }
+    p
+}
+
+/// Ping `target` five times, 0.2 s apart. All lost is a result, not an error.
+///
+/// # Errors
+///
+/// Fails when `target` is not an address or `ping` cannot run.
+pub fn ping<R: Runner>(host: &Host<R>, target: &str) -> Result<Ping, Error> {
+    let addr: IpAddr = target
+        .parse()
+        .map_err(|_| Error::Invalid(format!("not an IP address: {target}")))?;
+    let t = addr.to_string();
+    match host.runner.run(
+        "ping",
+        &["-n", "-q", "-c", "5", "-i", "0.2", "-W", "1", &t],
+        None,
+        TIMEOUT,
+    ) {
+        Ok(out) => Ok(parse_ping(&t, &out)),
+        Err(Error::Failed { .. }) => Ok(parse_ping(
+            &t,
+            "5 packets transmitted, 0 received, 100% packet loss",
+        )),
+        Err(e) => Err(e),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Speed {
+    pub down_mbps: f64,
+    pub up_mbps: f64,
+}
+
+const DOWN_URL: &str = "https://speed.cloudflare.com/__down?bytes=25000000";
+const UP_URL: &str = "https://speed.cloudflare.com/__up";
+const SPEED_TIMEOUT: Duration = Duration::from_secs(20);
+
+fn mbps(curl_out: &str) -> Result<f64, Error> {
+    let bytes: f64 = curl_out
+        .trim()
+        .parse()
+        .map_err(|_| Error::Invalid(format!("curl said {curl_out:?}, not a speed")))?;
+    Ok((bytes * 8.0 / 1_000_000.0 * 10.0).round() / 10.0)
+}
+
+/// Download 25 MB and upload 10 MB through Cloudflare's speed service.
+///
+/// # Errors
+///
+/// Fails when `curl` fails or there is no internet.
+pub fn speed_test<R: Runner>(host: &Host<R>) -> Result<Speed, Error> {
+    let common = ["-s", "-o", "/dev/null", "--max-time", "15"];
+    let mut down_args = common.to_vec();
+    down_args.extend(["-w", "%{speed_download}", DOWN_URL]);
+    let down = mbps(&host.runner.run("curl", &down_args, None, SPEED_TIMEOUT)?)?;
+    let payload = vec![0u8; 10_000_000];
+    let mut up_args = common.to_vec();
+    up_args.extend(["-w", "%{speed_upload}", "--data-binary", "@-", UP_URL]);
+    let up = mbps(
+        &host
+            .runner
+            .run("curl", &up_args, Some(&payload), SPEED_TIMEOUT)?,
+    )?;
+    Ok(Speed {
+        down_mbps: down,
+        up_mbps: up,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Qr {
+    pub ssid: String,
+    /// One string per row, `1` for a dark module.
+    pub rows: Vec<String>,
+}
+
+/// Escape `\ ; , : "` for a `WIFI:` code.
+fn qr_escape(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if matches!(c, '\\' | ';' | ',' | ':' | '"') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The text a phone's camera joins a network from.
+pub fn qr_text(ssid: &str, security: &str, password: Option<&str>) -> String {
+    match password {
+        Some(p) if !p.is_empty() => format!(
+            "WIFI:T:{security};S:{};P:{};;",
+            qr_escape(ssid),
+            qr_escape(p)
+        ),
+        _ => format!("WIFI:T:nopass;S:{};;", qr_escape(ssid)),
+    }
+}
+
+/// `qrencode -t ASCII` output as rows of 0 and 1 (two characters a module).
+pub fn parse_qr_ascii(out: &str) -> Vec<String> {
+    out.lines()
+        .map(|l| {
+            l.as_bytes()
+                .chunks(2)
+                .map(|c| if c[0] == b'#' { '1' } else { '0' })
+                .collect::<String>()
+        })
+        .filter(|r: &String| !r.is_empty())
+        .collect()
+}
+
+/// The network in use as a QR code a phone's camera joins.
+///
+/// # Errors
+///
+/// Fails when not connected, or `nmcli` or `qrencode` fails.
+pub fn qr<R: Runner>(host: &Host<R>) -> Result<Qr, Error> {
+    let l = link(host)?.ok_or_else(|| Error::Invalid("not connected to a Wi-Fi network".into()))?;
+    let prof = host.run(
+        "nmcli",
+        &[
+            "-s",
+            "-g",
+            "802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-11-wireless-security.psk",
+            "connection",
+            "show",
+            "uuid",
+            &l.uuid,
+        ],
+    )?;
+    let mut it = prof.lines();
+    let ssid = it.next().unwrap_or("").to_owned();
+    let mgmt = it.next().unwrap_or("").trim().to_owned();
+    let psk = it.next().map(str::to_owned);
+    if mgmt.starts_with("wpa-eap") {
+        return Err(Error::Unsupported(
+            "a work or school network cannot be shared as a code".into(),
+        ));
+    }
+    let security = if mgmt == "sae" { "SAE" } else { "WPA" };
+    let text = qr_text(&ssid, security, psk.as_deref());
+    let out = host.runner.run(
+        "qrencode",
+        &["-t", "ASCII", "-m", "1"],
+        Some(text.as_bytes()),
+        SLOW_TIMEOUT,
+    )?;
+    Ok(Qr {
+        ssid,
+        rows: parse_qr_ascii(&out),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
+    use super::*;
+    use crate::exec::fake::Script;
+
+    fn host(script: Script, root: &std::path::Path) -> Host<Script> {
+        Host {
+            root: root.to_owned(),
+            runner: script,
+            state_dir: root.join("state"),
+            runtime_dir: None,
+        }
+    }
+
+    const STATUS: &str = "nmcli -t -f DEVICE,TYPE,STATE device status";
+
+    #[test]
+    fn the_link_reads_address_gateway_dns_band_and_counters() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let stats = t.path().join("sys/class/net/wlan0/statistics");
+        std::fs::create_dir_all(&stats).expect("stats");
+        std::fs::write(stats.join("rx_bytes"), "1200\n").expect("rx");
+        std::fs::write(stats.join("tx_bytes"), "340\n").expect("tx");
+        let s = Script::default()
+            .expect(STATUS, "lo:loopback:connected (externally)\nwlan0:wifi:connected\n")
+            .expect(
+                "nmcli -t -f GENERAL.CON-UUID,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show wlan0",
+                "GENERAL.CON-UUID:u1\nIP4.ADDRESS[1]:192.168.1.20/24\nIP4.GATEWAY:192.168.1.1\nIP4.DNS[1]:1.1.1.1\nIP4.DNS[2]:1.0.0.1\n",
+            )
+            .expect("nmcli -g ipv4.ignore-auto-dns,ipv4.dns connection show uuid u1", "yes\n1.1.1.1,1.0.0.1\n")
+            .expect(
+                "nmcli -t -f IN-USE,FREQ,CHAN,RATE device wifi list ifname wlan0 --rescan no",
+                " :2412 MHz:1:130 Mbit/s\n*:5180 MHz:36:540 Mbit/s\n",
+            );
+        let h = host(s, t.path());
+        let l = link(&h).expect("link").expect("connected");
+        assert!(h.runner.done());
+        assert_eq!(l.ip.as_deref(), Some("192.168.1.20"));
+        assert_eq!(l.gateway.as_deref(), Some("192.168.1.1"));
+        assert_eq!(l.dns, vec!["1.1.1.1", "1.0.0.1"]);
+        assert_eq!(l.dns_mode, "cloudflare");
+        assert_eq!(l.band.as_deref(), Some("5 GHz"));
+        assert_eq!(l.channel, Some(36));
+        assert_eq!(l.rate_mbps, Some(540));
+        assert_eq!((l.rx_bytes, l.tx_bytes), (Some(1200), Some(340)));
+    }
+
+    #[test]
+    fn no_wifi_connected_is_no_link() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let h = host(
+            Script::default().expect(STATUS, "eth0:ethernet:connected\nwlan0:wifi:disconnected\n"),
+            t.path(),
+        );
+        assert_eq!(link(&h).expect("link"), None);
+    }
+
+    #[test]
+    fn dns_modes_are_auto_a_preset_or_custom() {
+        assert_eq!(dns_mode(false, &["1.1.1.1".into()]), "auto");
+        assert_eq!(dns_mode(true, &[]), "auto");
+        assert_eq!(
+            dns_mode(true, &["9.9.9.9".into(), "149.112.112.112".into()]),
+            "quad9"
+        );
+        assert_eq!(dns_mode(true, &["10.0.0.53".into()]), "custom");
+    }
+
+    #[test]
+    fn a_preset_sets_both_families_and_applies_at_once() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .expect(STATUS, "wlan0:wifi:connected\n")
+            .expect("nmcli -t -f GENERAL.CON-UUID device show wlan0", "GENERAL.CON-UUID:u1\n")
+            .expect(
+                "nmcli connection modify uuid u1 ipv4.dns 1.1.1.1,1.0.0.1 ipv4.ignore-auto-dns yes ipv6.dns 2606:4700:4700::1111,2606:4700:4700::1001 ipv6.ignore-auto-dns yes",
+                "",
+            )
+            .expect("nmcli device reapply wlan0", "");
+        let h = host(s, t.path());
+        set_dns(&h, &Dns::parse("cloudflare").expect("preset")).expect("set");
+        assert!(h.runner.done());
+    }
+
+    #[test]
+    fn auto_gives_dns_back_to_the_network() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .expect(STATUS, "wlan0:wifi:connected\n")
+            .expect("nmcli -t -f GENERAL.CON-UUID device show wlan0", "GENERAL.CON-UUID:u1\n")
+            .expect("nmcli connection modify uuid u1 ipv4.dns  ipv4.ignore-auto-dns no ipv6.dns  ipv6.ignore-auto-dns no", "")
+            .expect("nmcli device reapply wlan0", "");
+        let h = host(s, t.path());
+        set_dns(&h, &Dns::Auto).expect("set");
+        assert!(h.runner.done());
+    }
+
+    #[test]
+    fn custom_dns_must_be_addresses() {
+        assert!(Dns::parse("10.0.0.53, 2001:db8::1").is_ok());
+        assert!(Dns::parse("dns.example.org").is_err());
+        assert!(Dns::parse("  ").is_err());
+    }
+
+    #[test]
+    fn ping_output_is_read_and_all_lost_is_a_result() {
+        let out = "PING 1.1.1.1 (1.1.1.1) 56(84) bytes of data.\n\n--- 1.1.1.1 ping statistics ---\n5 packets transmitted, 4 received, 20% packet loss, time 812ms\nrtt min/avg/max/mdev = 11.204/13.880/18.442/2.611 ms\n";
+        let p = parse_ping("1.1.1.1", out);
+        assert_eq!((p.sent, p.received), (5, 4));
+        assert!((p.loss - 20.0).abs() < f64::EPSILON);
+        assert_eq!(p.avg_ms, Some(13.88));
+        assert_eq!(p.jitter_ms, Some(2.611));
+        let t = tempfile::tempdir().expect("temp dir");
+        let h = host(
+            Script::default().expect_fail("ping -n -q -c 5 -i 0.2 -W 1 10.9.9.9", ""),
+            t.path(),
+        );
+        let lost = ping(&h, "10.9.9.9").expect("ping");
+        assert!((lost.loss - 100.0).abs() < f64::EPSILON);
+        assert_eq!(lost.avg_ms, None);
+        assert!(ping(&h, "1.1.1.1; reboot").is_err());
+    }
+
+    #[test]
+    fn the_qr_text_escapes_and_open_networks_take_no_password() {
+        assert_eq!(
+            qr_text("Cafe;1", "WPA", Some("p:w")),
+            "WIFI:T:WPA;S:Cafe\\;1;P:p\\:w;;"
+        );
+        assert_eq!(qr_text("Guest", "WPA", None), "WIFI:T:nopass;S:Guest;;");
+        assert_eq!(parse_qr_ascii("##  ##\n  ##  \n"), vec!["101", "010"]);
+    }
+
+    #[test]
+    fn speed_is_in_megabits() {
+        assert!((mbps("12500000.000").expect("speed") - 100.0).abs() < f64::EPSILON);
+        assert!(mbps("oops").is_err());
+    }
+}

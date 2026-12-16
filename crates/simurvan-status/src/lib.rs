@@ -16,6 +16,7 @@
 pub mod backlight;
 pub mod battery;
 pub mod exec;
+pub mod net;
 pub mod prefs;
 pub mod wifi;
 

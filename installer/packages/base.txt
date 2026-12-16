@@ -31,6 +31,7 @@ hyprlock
 # A cursor theme; without one Hyprland falls back to a bare built-in cursor
 adwaita-cursors
 libnotify
+qrencode
 
 # Hardware the shell controls (Wi-Fi is NetworkManager, in the installer's own
 # base set)

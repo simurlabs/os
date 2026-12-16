@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (the Wi-Fi panel holds the whole network; ADR 0197)
+
+- The Wi-Fi panel shows the network in use on its own: ping and loss, live speed down and up, IP, gateway, band, channel and data used. DNS can be set to Cloudflare, Google, Quad9, AdGuard or your own servers in one press, a speed test runs with S, Q shows a code a phone joins from, and 1 to 9 connect to the other networks. New `simurvan net` (link, dns, presets, ping, speed, qr); `qrencode` is installed. Tests: `tests/shell_wifi_test.sh` (fails before).
+
 ### Changed (one list of every action; ADR 0196)
 
 - Every action of the desktop is written once, in `/usr/share/simurvan/actions.json`: Hyprland binds the keys from it, and the Simurvan menu, its groups, the key chips and the Keys panel read it. The Keys panel now shows every key bound (last window, dragging, hardware keys too), and the menu's selected row shows its own key. If the list cannot be read, the terminal, menu and close keys still work. Tests: `tests/actions_test.sh` (fails on main).

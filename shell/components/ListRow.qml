@@ -10,6 +10,9 @@ Rectangle {
     property bool busy: false
     property Component leading: null
     property string trailingIcon: ""
+    // A key that reaches this row from anywhere on its page (ADR 0197):
+    // 1 to 9, shown before the row as a quiet mono mark.
+    property string mark: ""
     signal activated
     signal removed
 
@@ -33,10 +36,22 @@ Rectangle {
         }
     }
 
-    Loader {
-        id: lead
+    Text {
+        id: markText
         anchors.left: parent.left
         anchors.leftMargin: 10
+        anchors.verticalCenter: parent.verticalCenter
+        width: root.mark !== "" ? 14 : 0
+        visible: root.mark !== ""
+        text: root.mark
+        font.family: Theme.fontMono
+        font.pixelSize: 11
+        color: root.activeFocus ? Theme.accent : Theme.muted
+    }
+    Loader {
+        id: lead
+        anchors.left: markText.right
+        anchors.leftMargin: root.mark !== "" ? 8 : 0
         anchors.verticalCenter: parent.verticalCenter
         sourceComponent: root.leading
     }
