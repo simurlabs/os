@@ -280,6 +280,8 @@ fn quickshell(t: &Theme) -> String {
     let _ = writeln!(s, "    \"radius_window\": {},", t.shape.radius_window);
     let _ = writeln!(s, "    \"radius_control\": {},", t.shape.radius_control);
     let _ = writeln!(s, "    \"border_width\": {},", t.shape.border_width);
+    // The windows' frame, so the shell's panels wear the same (ADR 0202).
+    let _ = writeln!(s, "    \"window_border\": {},", t.shape.window_border);
     let _ = writeln!(s, "    \"shadow\": \"{shadow}\"");
     let _ = writeln!(s, "  }}");
     let _ = writeln!(s, "}}");
@@ -546,6 +548,21 @@ mod tests {
                 assert!(j.contains(&format!("\"{k}\": \"#")), "{k} missing");
             }
             assert!(j.contains(&format!("\"accent\": \"#{}\"", th.colors.accent.hex())));
+        }
+    }
+
+    #[test]
+    fn quickshell_carries_the_window_border_for_the_panels() {
+        // ADR 0202: panels are framed as the windows are.
+        for th in all() {
+            let q = render(&th, Target::Quickshell);
+            let v: serde_json::Value = serde_json::from_str(&q).expect("valid JSON");
+            assert_eq!(
+                v["shape"]["window_border"].as_u64(),
+                Some(u64::from(th.shape.window_border)),
+                "{}",
+                th.name
+            );
         }
     }
 

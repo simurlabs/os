@@ -9,6 +9,9 @@ Item {
     property real radius: Theme.radiusWindow
     property color fill: Theme.surface
     property bool shadow: true
+    // Framed as a focused window is: the accent, the windows' width
+    // (ADR 0202). Panels, the menu and the tray menu wear it.
+    property bool frame: false
     default property alias content: inner.data
 
     // Square (ADR 0185): one dark slab straight below, a hard drop shadow;
@@ -38,8 +41,8 @@ Item {
         anchors.fill: parent
         radius: root.radius
         color: root.fill
-        border.color: Theme.border
-        border.width: Theme.borderWidth
+        border.color: root.frame ? Theme.accent : Theme.border
+        border.width: root.frame ? Theme.windowBorder : Theme.borderWidth
     }
     Item {
         id: inner

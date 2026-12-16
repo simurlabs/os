@@ -50,6 +50,16 @@ ok("Volume bars and knob move, never jump", vol.count("Behavior on") >= 2)
 ok("Sound keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in snd and "f === null || f === root" in snd)
 ok("Bluetooth keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in bt and "f === null || f === root" in bt)
 
+# ADR 0202: panels are framed as windows are; no ring inside the frame.
+card = rd("shell/components/Card.qml")
+theme = rd("shell/services/Theme.qml")
+seg = rd("shell/components/Segmented.qml")
+ok("the theme carries the windows' frame width", "windowBorder" in theme and "window_border" in theme)
+ok("a framed card wears the accent at the windows' width", "root.frame ? Theme.accent" in card and "root.frame ? Theme.windowBorder" in card)
+for f in ["shell/panels/Panel.qml", "shell/launcher/Launcher.qml", "shell/bar/TrayMenu.qml"]:
+    ok(f + " is framed like a window", "frame: true" in rd(f))
+ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.accentSoft" in seg)
+
 print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY

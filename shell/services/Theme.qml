@@ -45,6 +45,9 @@ Singleton {
     readonly property int radiusWindow: (data.shape && data.shape.radius_window) ?? 0
     readonly property int radiusControl: (data.shape && data.shape.radius_control) ?? 0
     readonly property int borderWidth: (data.shape && data.shape.border_width) ?? 1
+    // The windows' frame (Hyprland's border_size), worn by the panels too
+    // (ADR 0202); Appearance's Border knob sets it for both.
+    readonly property int windowBorder: (data.shape && data.shape.window_border) ?? 2
 
     // Type
     readonly property string font: "Inter"

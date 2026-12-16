@@ -27,6 +27,7 @@ PopupWindow {
 
     Card {
         anchors.fill: parent
+        frame: true
         Column {
             id: list
             x: 6; y: 6

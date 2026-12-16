@@ -38,6 +38,7 @@ PanelWindow {
 
     Card {
         id: card
+        frame: true
         // The panels section (ADR 0028 layers).
         // ADR 0187: over the bar's cell that opens it, square to the bar,
         // never off the screen; the keys panel (no cell) in the middle.

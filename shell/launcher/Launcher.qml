@@ -123,6 +123,7 @@ PanelWindow {
 
     Card {
         id: card
+        frame: true
         width: Ui.menuPage === "appearance" ? Math.min(640, win.width - 48) : Math.min(380, win.width - 48)
         height: col.implicitHeight + 24
         anchors.horizontalCenter: parent.horizontalCenter

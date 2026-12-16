@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Panels framed like windows; ADR 0202)
+
+- The bar's panels, the Simurvan menu and the tray menu wear the same frame as a focused window: the accent, at the windows' border width, which Appearance's Border setting changes for both. Keyboard focus on a choice inside them is a quiet fill, not a second ring. Tests: `tests/shell_hci_test.sh` (6 new checks).
+
 ### Changed (Battery, calm and whole; ADR 0201)
 
 - The Battery panel opens with the percent, the time left or to full and the power drawn in watts, over one clear bar. Below: power mode, stop charging at 80 percent where the battery supports it (through UPower), and health with its cycle count, whose details open with Enter. Tests: `tests/shell_battery_test.sh` (fails before).

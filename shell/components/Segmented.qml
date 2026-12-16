@@ -17,7 +17,10 @@ Rectangle {
 
     implicitHeight: 38
     radius: Theme.radiusControl
-    color: Theme.raised
+    // Chosen by the keyboard: a quiet warm fill, no ring (ADR 0200 rule 3;
+    // a ring inside the panel's frame read as a second frame, ADR 0202).
+    color: activeFocus ? Theme.accentSoft : Theme.raised
+    Behavior on color { ColorAnimation { duration: Theme.motion / 2 } }
     activeFocusOnTab: true
 
     function index() {
@@ -69,5 +72,4 @@ Rectangle {
             }
         }
     }
-    FocusRing {}
 }
