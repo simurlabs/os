@@ -340,7 +340,7 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/simurvan/config/greetd.toml /usr/share/simurvan/config/repo.conf /usr/share/simurvan/config/hardware.toml \
     /usr/share/simurvan/greeter/hyprland.lua /usr/share/simurvan/hypr/layers.lua \
     /usr/share/simurvan/shell/greeter.qml /usr/share/simurvan/shell/components/Light.qml \
-    /usr/share/simurvan/shell/bar/Island.qml /usr/share/simurvan/shell/panels/Panel.qml \
+    /usr/share/simurvan/shell/bar/Bar.qml /usr/share/simurvan/shell/panels/Panel.qml \
     /usr/share/simurvan/shell/settings/bar.json /usr/share/simurvan/shell/services/Layers.qml \
     /usr/share/simurvan/shell/greeter/Conversation.js /usr/share/simurvan/shell/services/WifiArgs.js \
     /usr/lib/systemd/system/greetd.service.d/simurvan.conf \
@@ -362,7 +362,7 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/simurvan/shell/bar/Wallpaper.qml \
     /usr/share/simurvan/bin/setup-user /usr/share/simurvan/bin/firstboot \
     /usr/share/simurvan/hypr/simurvan.lua /usr/share/simurvan/shell/shell.qml \
-    /usr/share/simurvan/themes/chini.json /usr/share/simurvan/themes/lajvard.json \
+    /usr/share/simurvan/themes/shab.json /usr/share/simurvan/themes/chini.json /usr/share/simurvan/themes/lajvard.json \
     /usr/share/simurvan/skel/hypr/hyprland.lua /usr/share/simurvan/skel/simurvan/keys.lua \
     /usr/share/simurvan/boot/limine.png /usr/share/simurvan/boot/plymouth/simurvan.script \
     /usr/share/plymouth/themes/simurvan/simurvan.script \

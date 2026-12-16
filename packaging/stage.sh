@@ -53,7 +53,7 @@ install -Dm644 -- "$ROOT/packaging/repo.conf" "$share/config/repo.conf"
 
 cp -r -- "$ROOT/shell" "$share/shell"
 install -d -- "$share/themes"
-for t in chini lajvard; do
+for t in shab chini lajvard; do
     "$BIN" theme render quickshell --theme "$t" --output "$share/themes/$t.json"
 done
 install -Dm644 -- "$ROOT/docs/KEYBINDINGS.md" "$DEST/usr/share/doc/simurvan/KEYBINDINGS.md"

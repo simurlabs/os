@@ -11,7 +11,8 @@ Singleton {
     id: root
 
     readonly property string userFile: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/simurvan/theme.json"
-    readonly property string systemFile: "/usr/share/simurvan/themes/chini.json"
+    // The default theme (ADR 0186); the user's file is the one that counts.
+    readonly property string systemFile: "/usr/share/simurvan/themes/shab.json"
 
     property var data: ({})
     readonly property var c: data.colors || ({})
@@ -39,9 +40,11 @@ Singleton {
     readonly property color shadow: Qt.rgba(text.r, text.g, text.b, dark ? 0.45 : 0.12)
 
     // Shape
-    readonly property int radiusWindow: (data.shape && data.shape.radius_window) || 14
-    readonly property int radiusControl: (data.shape && data.shape.radius_control) || 10
-    readonly property int borderWidth: (data.shape && data.shape.border_width) || 1
+    // ADR 0185: a theme's 0 is square, never "unset": `??`, not `||`,
+    // which took 0 for missing and drew 14 and 10. Missing means square.
+    readonly property int radiusWindow: (data.shape && data.shape.radius_window) ?? 0
+    readonly property int radiusControl: (data.shape && data.shape.radius_control) ?? 0
+    readonly property int borderWidth: (data.shape && data.shape.border_width) ?? 1
 
     // Type
     readonly property string font: "Inter"

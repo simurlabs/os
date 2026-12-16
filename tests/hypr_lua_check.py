@@ -325,7 +325,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         files = [SYSTEM, GREETER]
         if simurvan:
-            for name in ("chini", "lajvard"):
+            for name in ("shab", "chini", "lajvard"):
                 theme = os.path.join(tmp, f"theme-{name}.lua")
                 subprocess.run(
                     [simurvan, "theme", "render", "hyprland", "--theme", name, "--output", theme],

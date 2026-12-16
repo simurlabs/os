@@ -99,8 +99,8 @@ set_theme() { sed -i "s/^theme = .*/theme = \"$1\"/" "$c/simurvan/system.toml"; 
 fresh() { rm -rf -- "$work/at-hyprland" "$work/hyprland" "$work/hyprland-env" "$work/journal"; }
 
 check "setup-user runs" E bash "$B/setup-user" >"$work/setup-user.log"
-check "setup-user wrote system.toml's theme (chini)" is_theme chini
-check "system.toml names the theme" grep -qx 'theme = "chini"' "$c/simurvan/system.toml"
+check "setup-user wrote system.toml's theme (shab, the default: ADR 0186)" is_theme shab
+check "system.toml names the theme" grep -qx 'theme = "shab"' "$c/simurvan/system.toml"
 # ADR 0137 (audit RC-20): the lock screen's own config is the person's,
 # from skel; only the variables it sources are the theme's.
 check "lock: setup-user placed hyprlock.conf from skel" cmp -s "$ROOT/system/usr/share/simurvan/skel/hypr/hyprlock.conf" "$c/hypr/hyprlock.conf"
