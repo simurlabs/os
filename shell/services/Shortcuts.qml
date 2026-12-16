@@ -10,7 +10,6 @@ import Quickshell
 Singleton {
     // Each panel and the key that opens and closes it.
     readonly property var panels: ({
-        "quick": ["SUPER", ","],
         "wifi": ["SUPER", "CTRL", "W"],
         "bluetooth": ["SUPER", "CTRL", "B"],
         "sound": ["SUPER", "CTRL", "A"],
@@ -20,7 +19,9 @@ Singleton {
         "calendar": ["SUPER", "CTRL", "C"],
         "power": ["SUPER", "CTRL", "Esc"],
         "keys": ["SUPER", "/"],
-        "project": ["SUPER", "CTRL", "N"]
+        "project": ["SUPER", "CTRL", "N"],
+        "keyboard": ["SUPER", "CTRL", "K"],
+        "media": ["SUPER", "CTRL", "U"]
     })
 
     // The keys panel, in the order a person learns them.
@@ -44,7 +45,7 @@ Singleton {
             [["SUPER", "SHIFT", "1–9"], "Send to workspace"]
         ] },
         { title: "System", keys: [
-            [["SUPER", ","], "Quick settings"],
+            [["SUPER", "X"], "Bar mode: every part by its letter"],
             [["SUPER", "CTRL", "W"], "Wi-Fi"],
             [["SUPER", "CTRL", "B"], "Bluetooth"],
             [["SUPER", "CTRL", "A"], "Sound"],
@@ -53,6 +54,8 @@ Singleton {
             [["SUPER", "CTRL", "P"], "Battery"],
             [["SUPER", "CTRL", "C"], "Calendar"],
             [["SUPER", "CTRL", "L"], "Lock"],
+            [["SUPER", "CTRL", "K"], "Keyboard"],
+            [["SUPER", "CTRL", "U"], "Media"],
             [["SUPER", "CTRL", "Esc"], "Power"]
         ] },
         { title: "Tools", keys: [

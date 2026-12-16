@@ -64,7 +64,7 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 | `SUPER+V` | `clipboard.history` | clipboard history (planned) |
 | — | `notifications.center` | notification center (planned; its chord is chosen when it exists, `SUPER+N` is the editor) |
 | `SUPER+M` | `focus.mode` | focus mode picker |
-| `SUPER+comma` | `settings.open` | quick settings |
+| `SUPER+X` | `bar.mode` | bar mode: every bar cell shows its letter; press it to run it, 1-9 a workspace, Space the menu, Esc leaves |
 | `SUPER+SHIFT+S` | `screenshot.region` | screenshot a region |
 | `SUPER+SHIFT+R` | `screen.record` | toggle screen recording (planned) |
 
@@ -81,6 +81,8 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 | `SUPER+CTRL+M` | `panel.monitors` | monitors panel: resolution, refresh rate, scale, tried for 15 s before it is kept (ADR 0189) |
 | `SUPER+CTRL+P` | `panel.battery` | battery panel: level, time left, power profile |
 | `SUPER+CTRL+C` | `panel.calendar` | calendar panel: the month in both calendars |
+| `SUPER+CTRL+U` | `panel.media` | media panel: what is playing, cover, position; Space plays or pauses, ←→ back and on |
+| `SUPER+CTRL+K` | `panel.keyboard` | keyboard panel: add any layout (search in English or Persian), order, switch key, repeat |
 
 Each panel opens over the bar's cell for it, and its key shows in its
 header. The same key closes it; Esc closes it too (ADR 0187).

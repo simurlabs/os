@@ -19,7 +19,7 @@ Singleton {
     // page asks for a user name too (ADR 0187).
     property bool wifiEnterprise: false
 
-    readonly property var pages: ["quick", "wifi", "bluetooth", "sound", "display", "monitor", "battery", "calendar", "power", "keys", "project"]
+    readonly property var pages: ["wifi", "bluetooth", "sound", "display", "monitor", "battery", "calendar", "power", "keys", "project", "keyboard", "media"]
 
     // ADR 0187: where each panel opens. The bar's cell for a page says
     // where its middle is on its screen ({ screen: x }); the panel opens
@@ -40,8 +40,19 @@ Singleton {
         return a && a[screenName] !== undefined ? a[screenName] : -1;
     }
 
+    // Bar mode (ADR 0190): the bar holds the keyboard and every cell shows
+    // its letter. SUPER+X; Esc, SUPER+X again or a click elsewhere ends it.
+    property bool barMode: false
+    function toggleBarMode() {
+        root.page = "";
+        root.switcher = false;
+        root.launcherOpen = false;
+        root.barMode = !root.barMode;
+    }
+
     function open(name, from) {
         if (pages.indexOf(name) < 0) return;
+        root.barMode = false;
         root.switcher = false;
         root.parentPage = from || "";
         root.page = name;

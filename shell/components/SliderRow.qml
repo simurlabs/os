@@ -11,6 +11,8 @@ FocusScope {
     property real value: 0          // 0..100
     property real minimum: 0
     property bool dim: false        // muted: track drawn faint
+    // What the number at the end says; a percentage unless set.
+    property string valueText: Math.round(value) + "%"
     signal moved(real value)
     signal iconClicked
 
@@ -18,7 +20,7 @@ FocusScope {
     activeFocusOnTab: true
     Accessible.role: Accessible.Slider
     Accessible.name: label
-    Accessible.description: Math.round(value) + "%" + (dim ? ", muted" : "")
+    Accessible.description: valueText + (dim ? ", muted" : "")
     Accessible.focusable: true
     Accessible.onIncreaseAction: set(value + 5)
     Accessible.onDecreaseAction: set(value - 5)
@@ -99,9 +101,9 @@ FocusScope {
         id: val
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: 40
+        width: Math.max(40, implicitWidth)
         horizontalAlignment: Text.AlignRight
-        text: Math.round(root.value) + "%"
+        text: root.valueText
         font.features: { "tnum": 1 }
     }
 }

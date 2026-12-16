@@ -16,10 +16,24 @@ Item {
     property real spacing: 8
     readonly property color ink: alert ? Theme.danger : (lit ? Theme.accent : (mouse.containsMouse ? Theme.text : Theme.subtext))
     property string screenName: ""
+    // false: a left click only runs `clicked` (the layout cell switches
+    // layout) and a right click opens the panel.
+    property bool clickOpens: true
+    // Bar mode (SUPER+X, ADR 0190): the key that runs this cell, shown on
+    // it while the mode is on; `stays` keeps the mode on after it (a
+    // switch: flip several in a row).
+    property string letter: ""
+    property bool stays: false
+    property bool selected: false
+    // Said on hover, after a moment; the label when not set.
+    property string tip: label
     default property alias content: row.data
     signal clicked
+    signal middleClicked
 
-    implicitWidth: row.implicitWidth + horizontalPadding * 2
+    readonly property bool badged: Ui.barMode && letter !== ""
+    implicitWidth: row.implicitWidth + horizontalPadding * 2 + (badged ? 20 : 0)
+    Behavior on implicitWidth { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
     implicitHeight: parent ? parent.height : 40
     width: implicitWidth
     height: implicitHeight
@@ -29,8 +43,11 @@ Item {
     Accessible.onPressAction: root.activate()
 
     function activate() {
-        if (root.page !== "") Ui.toggle(root.page);
+        if (root.page !== "" && root.clickOpens) Ui.toggle(root.page);
         root.clicked();
+    }
+    function secondary() {
+        if (root.page !== "") Ui.toggle(root.page);
     }
     function report() {
         if (root.page === "" || root.screenName === "" || !root.visible) return;
@@ -60,13 +77,42 @@ Item {
     Row {
         id: row
         anchors.centerIn: parent
+        anchors.horizontalCenterOffset: root.badged ? 10 : 0
         spacing: root.spacing
+    }
+    // Its letter, in the top-left corner, while bar mode is on.
+    Rectangle {
+        visible: root.badged
+        x: 8
+        anchors.verticalCenter: parent.verticalCenter
+        width: 16; height: 16
+        color: root.selected ? Theme.accent : Theme.base
+        border.color: Theme.accent
+        border.width: Theme.borderWidth
+        Text {
+            anchors.centerIn: parent
+            text: root.letter
+            font.family: Theme.fontMono
+            font.pixelSize: 10
+            font.weight: Font.Bold
+            color: root.selected ? Theme.accentInk : Theme.accent
+        }
+    }
+    // The cell the arrows are on.
+    Rectangle {
+        anchors.fill: parent
+        visible: Ui.barMode && root.selected
+        color: "transparent"
+        border.color: Theme.accent
+        border.width: Theme.borderWidth
     }
     MouseArea {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.activate()
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        onClicked: m => m.button === Qt.RightButton ? root.secondary() : (m.button === Qt.MiddleButton ? root.middleClicked() : root.activate())
     }
+    BarTip { target: root; hovered: mouse.containsMouse && Ui.page === ""; text: root.tip; keys: root.page !== "" ? Shortcuts.of(root.page) : [] }
 }

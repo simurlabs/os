@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Services.Pipewire
+import Quickshell.Widgets
 import qs.services
 import qs.components
 
@@ -31,6 +32,10 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.namespace: "simurvan-island"
     WlrLayershell.layer: WlrLayer.Top
+    // Bar mode (ADR 0190): the bar on the screen in use holds the keyboard.
+    readonly property bool here: !Hyprland.focusedMonitor || Hyprland.focusedMonitor.name === screenName
+    readonly property bool keyed: Ui.barMode && here
+    WlrLayershell.keyboardFocus: keyed ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     // ADR 0074: the bar is on this screen (the desktop's cover waits for
     // it on every screen): once its window has swapped its first frame,
     // never when it is only made (audit UI-14).
@@ -39,6 +44,93 @@ PanelWindow {
     readonly property var sink: Pipewire.defaultAudioSink
     PwObjectTracker { objects: [win.sink] }
     readonly property string screenName: modelData ? modelData.name : ""
+
+    // ---------------------------------------------------- bar mode
+    // Every cell that answers to a letter, left to right as drawn.
+    function cells() {
+        const out = [];
+        const take = c => { if (c && c.letter !== undefined && c.letter !== "" && c.visible) out.push(c); };
+        for (const c of left.children) take(c);
+        take(clock);
+        for (const c of right.children) take(c.item !== undefined ? c.item : c);
+        return out;
+    }
+    property int selected: -1
+    onSelectedChanged: { const all = cells(); for (let i = 0; i < all.length; i++) all[i].selected = i === selected; }
+    onKeyedChanged: { selected = -1; if (keyed) keys.forceActiveFocus(); }
+    function run(c) {
+        if (!c) return;
+        c.activate();
+        if (!c.stays || c.page !== "") Ui.barMode = false;
+    }
+    Item {
+        id: keys
+        focus: win.keyed
+        Keys.onPressed: event => {
+            const all = win.cells();
+            const k = event.key;
+            if (k === Qt.Key_Escape || (k === Qt.Key_X && (event.modifiers & Qt.MetaModifier))) {
+                Ui.barMode = false;
+            } else if (k === Qt.Key_Left || k === Qt.Key_Right || k === Qt.Key_Tab || k === Qt.Key_Backtab) {
+                const step = (k === Qt.Key_Left || k === Qt.Key_Backtab) ? -1 : 1;
+                win.selected = (win.selected < 0 ? (step > 0 ? -1 : all.length) : win.selected) + step;
+                win.selected = (win.selected + all.length) % all.length;
+            } else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+                win.run(all[win.selected]);
+            } else if (k === Qt.Key_Space) {
+                Ui.barMode = false;
+                Ui.launcher();
+            } else if (k >= Qt.Key_1 && k <= Qt.Key_9) {
+                Ui.barMode = false;
+                Hypr.focusWorkspace(k - Qt.Key_0);
+            } else if (event.text !== "") {
+                const L = event.text.toUpperCase();
+                // Shift+K: the Keyboard panel rather than the next layout.
+                if (L === "K" && (event.modifiers & Qt.ShiftModifier)) { Ui.open("keyboard"); }
+                else win.run(all.find(c => c.letter === L));
+            }
+            event.accepted = true;
+        }
+    }
+
+    // What the keys do, above the clock while bar mode is on.
+    PopupWindow {
+        anchor.item: clock
+        anchor.edges: Edges.Top
+        anchor.gravity: Edges.Top
+        anchor.margins.top: -8
+        visible: win.keyed
+        color: "transparent"
+        implicitWidth: modeHints.implicitWidth + 24
+        implicitHeight: 38
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.surface
+            border.color: Theme.accent
+            border.width: Theme.borderWidth
+            Row {
+                id: modeHints
+                anchors.centerIn: parent
+                spacing: 14
+                Repeater {
+                    model: [["A–Z", "The cell's letter"], ["←→", "Move"], ["Enter", "Run"], ["1–9", "Workspace"], ["Space", "Menu"], ["Esc", "Leave"]]
+                    Row {
+                        required property var modelData
+                        spacing: 5
+                        Rectangle {
+                            width: hk.implicitWidth + 12
+                            height: 20
+                            color: Theme.raised
+                            border.color: Theme.border
+                            border.width: Theme.borderWidth
+                            Label { id: hk; anchors.centerIn: parent; text: modelData[0]; font.pixelSize: 11; color: Theme.accent }
+                        }
+                        Label { anchors.verticalCenter: parent.verticalCenter; text: modelData[1]; small: true; color: Theme.subtext }
+                    }
+                }
+            }
+        }
+    }
 
     Rectangle {
         id: bar
@@ -95,7 +187,17 @@ PanelWindow {
                             readonly property var ws: Hyprland.workspaces.values.find(w => w.id === modelData)
                             readonly property bool active: !!(Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.id === modelData)
                             readonly property bool used: !!(ws && ws.toplevels.values.length > 0)
-                            width: 22
+                            // The apps on it, up to three icons, beside its number.
+                            readonly property var apps: {
+                                if (!ws) return [];
+                                const ids = [];
+                                for (const t of ws.toplevels.values) {
+                                    const id = t.wayland ? t.wayland.appId : ((t.lastIpcObject || {}).class || "");
+                                    if (id !== "" && ids.indexOf(id) < 0) ids.push(id);
+                                }
+                                return ids.slice(0, 3);
+                            }
+                            width: apps.length > 0 ? wsRow.implicitWidth + 12 : 22
                             height: 22
                             radius: Theme.radiusControl
                             color: active ? Theme.accent : (wsMouse.containsMouse ? Theme.raised : "transparent")
@@ -106,13 +208,28 @@ PanelWindow {
                             Accessible.name: "Workspace " + modelData + (active ? ", current" : "")
                             Accessible.onPressAction: Hypr.focusWorkspace(modelData)
                             Behavior on color { ColorAnimation { duration: Theme.motion } }
-                            Text {
+                            Row {
+                                id: wsRow
                                 anchors.centerIn: parent
-                                text: parent.modelData
-                                font.family: Theme.fontMono
-                                font.pixelSize: 11
-                                font.weight: parent.active ? Font.Bold : Font.Medium
-                                color: parent.active ? Theme.accentInk : (parent.used ? Theme.text : Theme.muted)
+                                spacing: 5
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: parent.parent.modelData
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 11
+                                    font.weight: parent.parent.active ? Font.Bold : Font.Medium
+                                    color: parent.parent.active ? Theme.accentInk : (parent.parent.used ? Theme.text : Theme.muted)
+                                }
+                                Repeater {
+                                    model: parent.parent.apps
+                                    IconImage {
+                                        required property string modelData
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        implicitSize: 14
+                                        readonly property var entry: DesktopEntries.heuristicLookup(modelData)
+                                        source: Quickshell.iconPath(entry && entry.icon ? entry.icon : modelData, "application-x-executable")
+                                    }
+                                }
                             }
                             MouseArea { id: wsMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Hypr.focusWorkspace(parent.modelData) }
                         }
@@ -124,6 +241,7 @@ PanelWindow {
             // Project, branch and changed files: one cell, the switcher.
             BarCell {
                 id: cell2
+                letter: "O"
                 label: "Project: " + (Projects.current ? Projects.current.name : "none")
                     + (Projects.branch !== "" ? ", branch " + Projects.branch : "")
                     + (Projects.changes > 0 ? ", " + Projects.changes + " changed files" : "") + ". Switch project"
@@ -167,11 +285,38 @@ PanelWindow {
                     color: Theme.turquoise
                 }
             }
+            Sep { visible: active.visible }
+
+            // The window in use (ADR 0190): its app's icon and its title.
+            // A click opens the overview of windows when it exists; for now
+            // it says the whole title.
+            BarCell {
+                id: active
+                readonly property var toplevel: ToplevelManager.activeToplevel
+                readonly property var entry: toplevel ? DesktopEntries.heuristicLookup(toplevel.appId) : null
+                visible: toplevel !== null && toplevel.title !== ""
+                label: toplevel ? (entry ? entry.name + ": " : "") + toplevel.title : ""
+                tip: label
+                spacing: 8
+                IconImage {
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitSize: 16
+                    source: Quickshell.iconPath(active.entry && active.entry.icon ? active.entry.icon : (active.toplevel ? active.toplevel.appId : ""), "application-x-executable")
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: active.toplevel ? active.toplevel.title : ""
+                    font.pixelSize: 12
+                    color: active.ink
+                    width: Math.min(implicitWidth, 300)
+                }
+            }
             Sep { visible: Focus.running }
 
             // Focus timer: a bar that empties, and the time left.
             BarCell {
                 id: cell3
+                letter: "T"
                 visible: Focus.running
                 label: "Focus timer, " + Focus.label
                 onClicked: Focus.toggle()
@@ -189,6 +334,7 @@ PanelWindow {
         // The time, and under it the date: the calendar.
         BarCell {
             id: clock
+            letter: "C"
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
             anchors.bottom: parent.bottom
@@ -225,15 +371,115 @@ PanelWindow {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
 
-            // Do not disturb, while it is on.
+            // What is playing (ADR 0190): play or pause, and the title.
             BarCell {
-                id: cell4
-                visible: Status.dnd === true
-                page: "quick"
+                id: mediaCell
+                letter: "M"
+                page: "media"
+                visible: Media.player !== null
                 screenName: win.screenName
-                label: "Do not disturb is on"
-                Icon { anchors.verticalCenter: parent.verticalCenter; name: "bell-off"; size: 16; color: cell4.ink }
+                label: "Media: " + Media.title + (Media.artist !== "" ? ", " + Media.artist : "") + (Media.playing ? ", playing" : ", paused")
+                tip: Media.title + (Media.artist !== "" ? " · " + Media.artist : "") + " · middle click: play or pause"
+                // A middle click plays or pauses without the panel.
+                onMiddleClicked: Media.toggle()
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: Media.playing ? "pause" : "play"; size: 14; color: mediaCell.ink }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Media.title
+                    font.pixelSize: 12
+                    color: mediaCell.ink
+                    width: Math.min(implicitWidth, 200)
+                }
             }
+            Sep { visible: mediaCell.visible }
+
+            // The switches (ADR 0190), always shown: dim when off, saffron
+            // when on. Their letters work in bar mode (SUPER+X).
+            BarCell {
+                id: dndCell
+                letter: "Z"
+                stays: true
+                lit: Status.dnd === true
+                visible: Status.dnd !== null
+                label: "Do not disturb" + (Status.dnd ? ", on" : ", off")
+                tip: Status.dnd ? "Do not disturb is on: notifications wait" : "Do not disturb"
+                onClicked: Status.setDnd(!Status.dnd)
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: Status.dnd ? "bell-off" : "bell"; size: 16; color: dndCell.ink }
+            }
+            BarCell {
+                id: nightCell
+                letter: "L"
+                stays: true
+                lit: Status.nightLight
+                label: "Night light" + (Status.nightLight ? ", on" : ", off")
+                tip: Status.nightLight ? "Night light is on: warm, 4500 K" : "Night light"
+                onClicked: Status.setNightLight(!Status.nightLight)
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "moon"; size: 16; color: nightCell.ink }
+            }
+            BarCell {
+                id: awakeCell
+                letter: "E"
+                stays: true
+                lit: Toggles.keepAwake
+                label: "Keep awake" + (Toggles.keepAwake ? ", on" : ", off")
+                tip: Toggles.keepAwake ? "Kept awake: no dim, no lock, no sleep" : "Keep the screen awake"
+                onClicked: Toggles.toggleKeepAwake()
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "coffee"; size: 16; color: awakeCell.ink }
+            }
+            BarCell {
+                id: micCell
+                letter: "V"
+                stays: true
+                visible: Toggles.hasMic
+                alert: Toggles.micMuted
+                lit: Toggles.micInUse && !Toggles.micMuted
+                label: "Microphone" + (Toggles.micMuted ? ", muted" : (Toggles.micInUse ? ", an app is listening" : ""))
+                tip: Toggles.micMuted ? "Microphone muted" : (Toggles.micInUse ? "An app is listening to the microphone" : "Microphone")
+                onClicked: Toggles.toggleMic()
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: Toggles.micMuted ? "mic-off" : "mic"; size: 16; color: micCell.ink }
+            }
+            Sep {}
+
+            // Tools: a screenshot of an area, a recording of one.
+            BarCell {
+                id: shotCell
+                letter: "S"
+                label: "Screenshot of an area"
+                tip: "Screenshot: pick an area; saved and copied"
+                onClicked: Toggles.screenshot(false)
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "camera"; size: 16; color: shotCell.ink }
+            }
+            BarCell {
+                id: recCell
+                letter: "R"
+                visible: Toggles.canRecord || Toggles.recording
+                alert: Toggles.recording
+                label: Toggles.recording ? "Recording, " + Toggles.recordTime + ". Stop" : "Record an area of the screen"
+                tip: Toggles.recording ? "Recording: click to stop and keep it in Videos" : "Record an area of the screen"
+                onClicked: Toggles.toggleRecord()
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: Toggles.recording
+                    width: 8; height: 8
+                    color: Theme.danger
+                    SequentialAnimation on opacity {
+                        running: Toggles.recording && !Theme.reducedMotion
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 0.3; duration: 600 }
+                        NumberAnimation { to: 1; duration: 600 }
+                    }
+                }
+                Icon { anchors.verticalCenter: parent.verticalCenter; visible: !Toggles.recording; name: "video"; size: 16; color: recCell.ink }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: Toggles.recording
+                    text: Toggles.recordTime
+                    font.family: Theme.fontMono
+                    font.pixelSize: 12
+                    color: Theme.danger
+                }
+            }
+            Sep {}
 
             // The system tray: apps that live in the background. Loaded a
             // moment after the bar, like Bluetooth (it asks D-Bus).
@@ -247,10 +493,33 @@ PanelWindow {
                 onLoaded: item.barWindow = win
             }
 
+            // The layout typing now (ADR 0190), when there are two or more:
+            // a click types with the next, a right click opens Keyboard.
+            BarCell {
+                id: kb
+                letter: "K"
+                visible: Keyboard.layouts.length > 1
+                page: "keyboard"
+                clickOpens: false
+                screenName: win.screenName
+                label: "Keyboard: " + (Keyboard.current ? Keyboard.titleOf(Keyboard.current) : "") + ". Click for the next layout, right click for Keyboard"
+                tip: (Keyboard.current ? Keyboard.titleOf(Keyboard.current) : "Keyboard") + " · click: next · right click: panel"
+                onClicked: Keyboard.next()
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Keyboard.currentShort
+                    font.family: Theme.fontMono
+                    font.pixelSize: 12
+                    font.weight: Font.Bold
+                    color: kb.ink
+                }
+            }
+
             // Brightness, on a screen whose backlight we can set: scroll
             // over it to change it, click for the display panel.
             BarCell {
                 id: light
+                letter: "D"
                 visible: Status.brightness !== null
                 page: "display"
                 screenName: win.screenName
@@ -271,6 +540,7 @@ PanelWindow {
             // Sound: the icon and the level.
             BarCell {
                 id: cell5
+                letter: "A"
                 visible: win.sink !== null && win.sink.audio !== null
                 readonly property bool muted: win.sink && win.sink.audio && (win.sink.audio.muted || win.sink.audio.volume === 0)
                 page: "sound"
@@ -304,6 +574,7 @@ PanelWindow {
             // Wi-Fi: the icon and the network's name.
             BarCell {
                 id: cell6
+                letter: "W"
                 visible: Status.wifi !== null
                 readonly property bool off: Status.wifi !== null && (!Status.wifi.enabled || !Status.wifi.ssid)
                 page: "wifi"
@@ -328,6 +599,7 @@ PanelWindow {
             // Battery: the level, red when low.
             BarCell {
                 id: cell7
+                letter: "P"
                 visible: Status.battery !== null
                 readonly property bool charging: Status.battery !== null && Status.battery.state === "charging"
                 page: "battery"
@@ -350,21 +622,12 @@ PanelWindow {
                 }
             }
 
-            // Quick settings: always there, so a machine with nothing to
-            // report (a desktop on a cable, a virtual machine) still has
-            // its door.
-            BarCell {
-                id: cell8
-                page: "quick"
-                screenName: win.screenName
-                label: "Quick settings"
-                Icon { anchors.verticalCenter: parent.verticalCenter; name: "settings"; size: 16; color: cell8.ink }
-            }
             Sep {}
 
             // Power: lock, sleep, log out, restart, shut down.
             BarCell {
                 id: cell9
+                letter: "Q"
                 page: "power"
                 screenName: win.screenName
                 label: "Power"

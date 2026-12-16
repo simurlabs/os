@@ -23,9 +23,18 @@ Singleton {
         ["panel:display", "Display", "display brightness night light", "sun", "Panel"],
         ["panel:monitor", "Monitors", "monitor screen resolution scale refresh hz", "monitor", "Panel"],
         ["panel:battery", "Battery", "battery power profile performance saver", "zap", "Panel"],
+        ["panel:media", "Media", "media music player playing song video pause play next موسیقی پخش", "music", "Panel"],
         ["panel:calendar", "Calendar", "calendar date month jalali persian", "calendar", "Panel"],
-        ["panel:quick", "Quick settings", "settings quick dnd do not disturb", "settings", "Panel"],
-        ["panel:keys", "Keys", "keys keyboard shortcuts bindings", "keyboard", "Panel"],
+        ["toggle:dnd", "Do not disturb", "dnd do not disturb notifications quiet silent مزاحم نشو", "bell-off", "Switch"],
+        ["toggle:night", "Night light", "night light warm blue light نور شب", "moon", "Switch"],
+        ["toggle:awake", "Keep awake", "keep awake caffeine inhibit idle sleep بیدار", "coffee", "Switch"],
+        ["toggle:mic", "Microphone mute", "microphone mic mute میکروفون", "mic-off", "Switch"],
+        ["tool:screenshot", "Screenshot of an area", "screenshot capture grab اسکرین شات", "camera", "Tool"],
+        ["tool:screen", "Screenshot of the screen", "screenshot whole screen full", "camera", "Tool"],
+        ["tool:record", "Record the screen", "record screen video recording ضبط", "video", "Tool"],
+        ["shell:barmode", "Bar mode", "bar mode keyboard letters", "keyboard", "Shell"],
+        ["panel:keys", "Keys", "keys shortcuts bindings", "keyboard", "Panel"],
+        ["panel:keyboard", "Keyboard", "keyboard layout language persian farsi input repeat صفحه کلید زبان فارسی چیدمان", "languages", "Panel"],
         ["shell:projects", "Projects", "projects switch workspace", "folder", "Shell"],
         ["panel:project", "New project", "new project add folder repository git", "plus", "Panel"],
         ["power:lock", "Lock", "lock screen", "lock", "Session"],
@@ -120,10 +129,32 @@ Singleton {
         if (kind === "app") it.entry.execute();
         else if (kind === "panel") Ui.open(name);
         else if (kind === "shell" && name === "projects") Ui.toggleSwitcher();
+        else if (kind === "shell" && name === "barmode") Ui.toggleBarMode();
+        else if (kind === "toggle") {
+            if (name === "dnd") Status.setDnd(!Status.dnd);
+            else if (name === "night") Status.setNightLight(!Status.nightLight);
+            else if (name === "awake") Toggles.toggleKeepAwake();
+            else if (name === "mic") Toggles.toggleMic();
+        } else if (kind === "tool") {
+            // After the menu has left the screen, or it is in the picture.
+            later.tool = name;
+            later.restart();
+        }
         else if (kind === "power") {
             if (name === "lock") Quickshell.execDetached(["/usr/share/simurvan/bin/lock"]);
             else if (name === "suspend") Quickshell.execDetached(["/usr/share/simurvan/bin/lock", "--suspend"]);
             else Ui.open("power");   // log out, restart, shut down: the panel asks once more
+        }
+    }
+
+    Timer {
+        id: later
+        property string tool: ""
+        interval: 220
+        onTriggered: {
+            if (tool === "screenshot") Toggles.screenshot(false);
+            else if (tool === "screen") Toggles.screenshot(true);
+            else if (tool === "record") Toggles.toggleRecord();
         }
     }
 

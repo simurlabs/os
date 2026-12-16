@@ -5,7 +5,7 @@ import Quickshell.Hyprland
 import qs.services
 import qs.components
 
-// The panel above the island: quick settings and one page per section.
+// The panel above the bar: one page per part (ADR 0187).
 // It takes the keyboard while open. Up/Down (or J/K, Tab) move, Space
 // toggles, Enter opens or connects, Esc goes back, then closes.
 PanelWindow {

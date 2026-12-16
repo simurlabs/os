@@ -71,11 +71,13 @@ ShellRoot {
     IpcHandler {
         target: "shell"
 
-        // A page of Ui.pages: quick, wifi, bluetooth, sound, display,
-        // monitor, battery, calendar, power, keys.
+        // A page of Ui.pages: wifi, bluetooth, sound, display, monitor,
+        // battery, calendar, power, keys, project, keyboard.
         function toggle(page: string): void { Ui.toggle(page); }
         // The Simurvan menu (ADR 0188).
         function launcher(): void { Ui.launcher(); }
+        // Bar mode (ADR 0190): every bar cell answers to its letter.
+        function barmode(): void { Ui.toggleBarMode(); }
         function open(page: string): void { Ui.open(page); }
         function close(): void { Ui.close(); Ui.switcher = false; }
         function projects(): void { Ui.toggleSwitcher(); }

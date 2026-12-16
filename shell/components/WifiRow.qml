@@ -31,7 +31,7 @@ ListRow {
         else {
             Ui.wifiEnterprise = net.security === "enterprise";
             Ui.wifiTarget = net.ssid;
-            Ui.open("wifi", Ui.page === "quick" ? "quick" : "");
+            Ui.open("wifi");
         }
     }
     onRemoved: if (net.known) Status.forget(net.ssid)

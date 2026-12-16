@@ -57,7 +57,7 @@ for i = 1, 9 do
 end
 
 ------------------------------------------------------------ Tools
-hl.bind(key("comma"), run(panel .. " toggle quick"))
+hl.bind(key("X"), run(panel .. " barmode"))
 hl.bind(key("M"), run(panel .. " focus"))
 hl.bind(key("SHIFT + S"), run('grim -g "$(slurp)" - | wl-copy'))
 
@@ -71,6 +71,8 @@ hl.bind(key("CTRL + P"), run(panel .. " toggle battery"))
 hl.bind(key("CTRL + C"), run(panel .. " toggle calendar"))
 hl.bind(key("CTRL + Escape"), run(panel .. " toggle power"))
 hl.bind(key("CTRL + N"), run(panel .. " toggle project"))
+hl.bind(key("CTRL + K"), run(panel .. " toggle keyboard"))
+hl.bind(key("CTRL + U"), run(panel .. " toggle media"))
 -- hyprlock itself, never only a lock request through logind (audit UI-3:
 -- with no hypridle listening, that request locks nothing). It works on the
 -- lock screen too (ADR 0157): when the lock screen died and left the

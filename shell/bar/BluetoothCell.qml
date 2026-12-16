@@ -13,6 +13,7 @@ BarCell {
     readonly property bool on: adapter !== null && adapter.enabled
     visible: adapter !== null
     page: "bluetooth"
+    letter: "B"
     label: "Bluetooth, " + (!on ? "off" : connected > 0 ? connected + " connected" : "on")
     Icon {
         anchors.verticalCenter: parent.verticalCenter

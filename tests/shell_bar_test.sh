@@ -50,7 +50,7 @@ for d in ("bar",):
 ok("0187: the bar has cells that open panels", len(cells) >= 6)
 for c in cells:
     ok(f"0187: the bar's {c} cell opens a panel that exists", c in pages)
-for need in ("wifi", "sound", "battery", "calendar", "power", "display", "quick"):
+for need in ("wifi", "sound", "battery", "calendar", "power", "display", "keyboard"):
     ok(f"0187: the bar has a cell for {need}", need in cells)
 bt = open(os.path.join(shell, "bar/BluetoothCell.qml")).read()
 ok("0187: the bar has a cell for bluetooth", 'page: "bluetooth"' in bt)
@@ -104,6 +104,24 @@ ok("0187: the shell names no terminal tool (" + ", ".join(tools) + ")", not tool
 page = open(os.path.join(shell, "panels/pages/WifiPage.qml")).read()
 ok("0187: Wi-Fi asks an enterprise network's user name itself",
    'id: userField' in page and 'identity: userField.text.trim()' in page)
+
+# Bar mode and the switches (ADR 0190): nothing hides behind a panel.
+bar = open(os.path.join(shell, "bar/Bar.qml")).read()
+bt = open(os.path.join(shell, "bar/BluetoothCell.qml")).read()
+letters = re.findall(r'^\s+letter: "([A-Z])"$', bar + bt, re.M)
+dup = sorted({l for l in letters if letters.count(l) > 1})
+ok("0190: every bar letter is its own (" + ", ".join(dup) + ")", letters and not dup)
+for name, need in (("do not disturb", "Status.setDnd(!Status.dnd)"), ("night light", "Status.setNightLight(!Status.nightLight)"),
+                   ("keep awake", "Toggles.toggleKeepAwake()"), ("microphone", "Toggles.toggleMic()"),
+                   ("screenshot", "Toggles.screenshot(false)"), ("recording", "Toggles.toggleRecord()")):
+    ok("0190: the bar has its " + name + " switch", need in bar)
+ui = open(os.path.join(shell, "services/Ui.qml")).read()
+ok("0190: no quick settings panel (the bar shows it all)", '"quick"' not in ui and not os.path.exists(os.path.join(shell, "panels/pages/QuickPage.qml")))
+ok("0190: SUPER+X is bar mode", 'hl.bind(key("X"), run(panel .. " barmode"))' in lua and "function barmode()" in open(os.path.join(shell, "shell.qml")).read())
+kp = open(os.path.join(shell, "panels/pages/KeyboardPage.qml")).read()
+kb = open(os.path.join(shell, "services/Keyboard.qml")).read()
+ok("0190: layouts are added in the panel through simurvan keyboard set",
+   '["simurvan", "keyboard", "set"]' in kb and "Keyboard.add(" in kp and "namesFa" in kb)
 
 # Square (ADR 0185).
 literal = []

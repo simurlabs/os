@@ -428,7 +428,7 @@ const fs = require("fs"), path = require("path");
 const dir = process.env.SHELL_DIR;
 const ok = (name, cond) => console.log((cond ? "PASS " : "FAIL ") + name);
 const comp = n => fs.readFileSync(path.join(dir, "components", n + ".qml"), "utf8");
-const names = { Button: 'label !== "" ? label : text', Toggle: "label", Tile: "title", Segmented: "label", SliderRow: "label", ListRow: "title", Field: "root.placeholder", Pill: "label", BarCell: "label" };
+const names = { Button: 'label !== "" ? label : text', Toggle: "label", Segmented: "label", SliderRow: "label", ListRow: "title", Field: "root.placeholder", Pill: "label", BarCell: "label", IconButton: "label" };
 for (const [n, name] of Object.entries(names)) {
     const t = comp(n);
     ok("UI-6: " + n + " has an accessible role", /^\s+Accessible\.role: Accessible\.\w+$/m.test(t));

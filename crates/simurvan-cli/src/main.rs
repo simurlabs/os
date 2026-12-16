@@ -34,6 +34,7 @@ macro_rules! tell {
     };
 }
 
+mod keyboard_panel;
 mod machine;
 mod monitor_panel;
 mod shell_cmds;
@@ -183,6 +184,9 @@ enum Command {
     /// The running desktop's screens.
     #[command(subcommand)]
     Monitors(MonitorsCmd),
+    /// Keyboard layouts and repeat, for the Keyboard panel (ADR 0190).
+    #[command(subcommand)]
+    Keyboard(KeyboardCmd),
     /// What this machine's hardware needs (ADR 0042).
     #[command(subcommand)]
     Hardware(HardwareCmd),
@@ -266,6 +270,33 @@ enum MachineCmd {
     /// Try the GPU's driver again from the next boot (undoes
     /// display-fallback); needs root.
     DisplayRetry,
+}
+
+#[derive(Debug, Subcommand)]
+enum KeyboardCmd {
+    /// Every layout, variant and layout switch this system knows, as JSON.
+    List,
+    /// The layouts, switch and repeat now, and the layout typing, as JSON.
+    Get,
+    /// Type with the next layout.
+    Next,
+    /// Choose the layouts (in order), the switch and the repeat: applied at
+    /// once and kept in ~/.config/simurvan/input.lua. What is not given
+    /// stays as it is.
+    Set {
+        /// `LAYOUT` or `LAYOUT:VARIANT` (`ir`, `ir:pes_keypad`), once per layout.
+        #[arg(long = "layout", value_name = "LAYOUT")]
+        layouts: Vec<String>,
+        /// The key that switches: an xkb `grp:` option (`grp:alt_shift_toggle`).
+        #[arg(long)]
+        switch: Option<String>,
+        /// Keys a second while held.
+        #[arg(long)]
+        repeat_rate: Option<u32>,
+        /// Milliseconds before a held key repeats.
+        #[arg(long)]
+        repeat_delay: Option<u32>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -524,6 +555,7 @@ fn main() -> ExitCode {
         Command::State { check } => sys_cmds::state(check),
         Command::Monitors(MonitorsCmd::Apply { dry_run, skip }) => machine::apply(dry_run, &skip),
         Command::Monitors(MonitorsCmd::List) => monitor_panel::list(),
+        Command::Keyboard(c) => keyboard(c),
         Command::Monitors(MonitorsCmd::Try {
             output,
             mode,
@@ -1263,6 +1295,20 @@ fn refused(e: &simurvan_config::Refused) -> ExitCode {
     eprintln!("error: {e}");
     eprintln!("       run `simurvan config check` without sudo to see what is wrong");
     ExitCode::from(EXIT_FAILED)
+}
+
+fn keyboard(c: KeyboardCmd) -> ExitCode {
+    match c {
+        KeyboardCmd::List => keyboard_panel::list(),
+        KeyboardCmd::Get => keyboard_panel::get(),
+        KeyboardCmd::Next => keyboard_panel::next(),
+        KeyboardCmd::Set {
+            layouts,
+            switch,
+            repeat_rate,
+            repeat_delay,
+        } => keyboard_panel::set(&layouts, switch.as_deref(), repeat_rate, repeat_delay),
+    }
 }
 
 fn project(c: ProjectCmd) -> ExitCode {
