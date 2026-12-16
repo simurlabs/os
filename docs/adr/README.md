@@ -182,3 +182,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0203](0203-display-calm-and-whole.md) | Display, calm and whole: size first, stepping rows for resolution, rate, scale and rotation, try then keep; rules keep a turned screen turned | proposed (2026-12-16) |
 | [0204](0204-wifi-calm-and-whole.md) | Wi-Fi, calm and whole: network in use first, plain rows for DNS, speed test, share and details, networks answer as ADR 0200 says | proposed (2026-12-16) |
 | [0205](0205-keyboard-and-touchpad.md) | Keyboard and touchpad, one calm panel: layout typing now first, plain rows, touchpad and mouse through `simurvan pointer` | proposed (2026-12-16) |
+| [0206](0206-calendar-quiet-and-minimal.md) | Calendar, quiet and minimal: today large, the month as bare numbers, arrows choose a day, the chosen day said with how far it is | proposed (2026-12-16) |

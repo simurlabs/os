@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Calendar, quiet and minimal; ADR 0206)
+
+- The Calendar opens on today's number, large, and shows the month as bare numbers with no borders; arrows choose a day and turn the month at its edge, Page Up and Page Down turn a month, and one line says the chosen day and how far it is. Tests: `tests/shell_calendar_test.sh`.
+
 ### Added (Keyboard and touchpad; ADR 0205)
 
 - The Keyboard panel now opens on the layout typing now, removes a layout only on a second Delete, and holds the touchpad and mouse: tap to click, natural scrolling, ignore while typing and pointer speed, kept by the new `simurvan pointer`.
