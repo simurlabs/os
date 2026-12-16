@@ -159,13 +159,8 @@ vm() { # vm <name> <disk> <vars> <seconds> <extra qemu args...>: serial log $WOR
     # screen (ADR 0040, check_handoff.py): a screen every 0.1 s; and on,
     # through the password, to the desktop (ADR 0041): 2 s past the
     # guest's E2E-DESKTOP-SHOWN, 180 s past its last line at most.
-    local watch='' vga=()
+    local watch=''
     [[ $name == boot1 ]] && watch=$WORK/handoff.tsv
-    # Boot 1 also logs every write to the emulated display's mode
-    # registers (VBE) and VGA ports, on the host's clock, beside the
-    # watch's own start on that clock (handoff-clock.log): a screen of
-    # the watch can be laid next to the mode set it caught.
-    [[ $name == boot1 ]] && vga=(-msg timestamp=on -d "trace:vga_vbe_write,trace:vga_std_write_io" -D "$WORK/qemu-vga-boot1.log")
     QMP_WATCH=$watch QMP_WATCH_UNTIL=E2E-DESKTOP-SHOWN QMP_WATCH_MARKS=E2E-GREETER-READY QMP_WATCH_TAIL=2 QMP_WATCH_LIMIT=180 \
         QMP_LAYOUT=$layout QMP_SHOT_ACKS=$WORK/www/shots python3 "$HERE/qmp_shots.py" "$sock" "$WORK/shots" "$name" "${ISO_E2E_SHOT_INTERVAL:-1}" \
         "$log" E2E-GREETER-READY "$E2E_PASSWORD" &
@@ -177,7 +172,7 @@ vm() { # vm <name> <disk> <vars> <seconds> <extra qemu args...>: serial log $WOR
         -drive "if=pflash,format=raw,file=$nvram" \
         -drive "file=$disk,if=virtio,format=qcow2" \
         -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= \
-        -display none -serial "file:$log" -no-reboot "${vga[@]}" "$@" || rc=$?
+        -display none -serial "file:$log" -no-reboot "$@" || rc=$?
     wait "$shooter" 2>/dev/null || true
     e2e_time_limit "$name" "$rc" "$limit" "$(limit_var_of "$limit")"
     printf '%s\t%s\t%s\n' "$name" "$((SECONDS - t0))" "$([[ $rc == 124 ]] && echo timeout || echo ended)" >>"$WORK/timings.tsv"
