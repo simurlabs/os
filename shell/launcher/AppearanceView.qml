@@ -183,7 +183,7 @@ FocusScope {
             }
         }
 
-        // Windows: border and gaps. Corners stay square.
+        // Open apps: their border and the gaps between them. Corners stay square.
         RowLayout {
             Layout.fillWidth: true
             spacing: 16
