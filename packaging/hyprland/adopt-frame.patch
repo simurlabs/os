@@ -21,13 +21,18 @@ greeter sets simurvan-greeter, bin/greeter):
 - IHyprRenderer::renderMonitor draws nothing, after the start event (which
   starts the login screen), until a layer of that namespace is mapped, or
   5 s have passed; then every display is damaged whole and drawn as
-  upstream draws it.
+  upstream draws it, except for upstream's start-up zoom (the
+  monitorAdded animation: a new display's first five presented frames
+  drawn at 2x, then eased to 1x), which is finished at once: it would
+  show the layer waited for at twice its size, shrinking, over the held
+  frame (Simurvan ADR 0181: two such frames of the desktop's cover were
+  the bird-less screens after the password).
 Without the variable nothing changes. It logs "[simurvan] adopt frame".
 
 Not yet offered upstream.
 
 diff --git a/src/output/Monitor.cpp b/src/output/Monitor.cpp
-index 7cea222..6c4aff6 100644
+index 7cea222..3fc29cb 100644
 --- a/src/output/Monitor.cpp
 +++ b/src/output/Monitor.cpp
 @@ -57,6 +57,8 @@
@@ -94,10 +99,10 @@ index 7cea222..6c4aff6 100644
  }
  
 diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
-index a748a54..d837bec 100644
+index a748a54..0bf2383 100644
 --- a/src/render/Renderer.cpp
 +++ b/src/render/Renderer.cpp
-@@ -2250,6 +2250,65 @@ void IHyprRenderer::renderMirrored(CRenderContext& ctx) {
+@@ -2250,6 +2250,75 @@ void IHyprRenderer::renderMirrored(CRenderContext& ctx) {
      addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
  }
  
@@ -106,8 +111,8 @@ index a748a54..d837bec 100644
 +// drawn until a layer of that namespace is mapped, 5 s at most: the frame the
 +// first modeset kept (Monitor.cpp, the same patch) stays on the screen while
 +// Hyprland and the login screen start, instead of the background. Every
-+// display is then damaged whole and drawn as upstream draws it. Unset: no
-+// hold, upstream's renderer exactly.
++// display is then damaged whole and drawn as upstream draws it, without the
++// start-up zoom. Unset: no hold, upstream's renderer exactly.
 +namespace {
 +    struct SSimurvanHold {
 +        bool                read = false;
@@ -125,6 +130,16 @@ index a748a54..d837bec 100644
 +            simurvanHold.limit->cancel();
 +        LOG(Log::DEBUG, "[simurvan] adopt frame: drawing from now ({})", why);
 +        for (auto const& m : State::monitorState()->monitors()) {
++            // The frame held is already what this display shows: upstream's
++            // start-up zoom (a new display drawn at 2x for its first five
++            // presented frames, then eased to 1x, the monitorAdded
++            // animation) would show the first picture drawn, the layer
++            // waited for, at twice its size and then shrinking. It is
++            // finished at once, and the five frames counted as done, so
++            // the first frame drawn is the layer at its own size.
++            m->m_zoomAnimProgress->setValueAndWarp(1.F);
++            m->m_zoomAnimFrameCounter = 5;
++            LOG(Log::DEBUG, "[simurvan] adopt frame: {} drawn at its own size, no start-up zoom", m->m_name);
 +            g_pHyprRenderer->damageMonitor(m);
 +            m->scheduleFrame();
 +        }
@@ -163,7 +178,7 @@ index a748a54..d837bec 100644
  void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
      if (m_renderingMonitor || m_context.active() || !pMonitor)
          return;
-@@ -2305,6 +2364,11 @@ void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
+@@ -2305,6 +2374,11 @@ void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
              pMonitor->m_activeWorkspace->space()->recalculate(Layout::RECALCULATE_REASON_RENDER_MONITOR);
      }
  

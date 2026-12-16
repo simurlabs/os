@@ -33,10 +33,14 @@
 # screen's, bin/greeter), the first modeset keeps what the display shows
 # (the boot screen's last frame) instead of painting the background, and
 # nothing is drawn until a layer of that namespace is mapped (5 s at most):
-# the bird stays on the screen while the login screen starts.
+# the bird stays on the screen while the login screen starts. When the
+# hold ends, upstream's start-up zoom (a new display's first five frames at
+# 2x, eased to 1x) is finished at once (ADR 0181): the first frame drawn is
+# the layer at its own size, never the cover twice as big over the frame
+# held. The desktop's Hyprland asks the same, for simurvan-cover (bin/session).
 #
 # The version is the snapshot's Hyprland with Arch's pkgrel and one more
-# number: 0.57.2-2.4 is Arch's 0.57.2-2 with these patches. When the snapshot
+# number: 0.57.2-2.5 is Arch's 0.57.2-2 with these patches. When the snapshot
 # moves to another Hyprland (or Arch rebuilds it), packaging/move-snapshot.sh
 # follows Arch's pkgrel or stops for a new pkgver here (the patch is then
 # checked against the new source by tests/hyprland_patch_test.sh).
@@ -47,7 +51,7 @@
 
 pkgname=hyprland
 pkgver=0.57.2
-pkgrel=2.4
+pkgrel=2.5
 pkgdesc='Dynamic tiling Wayland compositor (Simurvan build: vmwgfx dmabuf handles, background first frame, leave frame, cursor first frame, adopt frame)'
 # x86_64 only: aarch64 keeps Arch Linux ARM's Hyprland for now (ADR 0038).
 arch=(x86_64)
@@ -125,7 +129,7 @@ sha256sums=('34dbec0738ab88c8228caf89385662688ab1601ea58fbe5c60a6b6ab383db46d'
             '9ff97869d7a1a58821dfb06e8a0b78242a8998a69b7f54f20921b8e5711e519f'
             '55e116c6dd6b6d0593f245ee5249b4091c4f2d14a44f74aa359856a635a8e956'
             '5c0c392d173d2c70f6a606ecc0a29ce226babe812ce83cb93dcba6fe7f1e5ac9'
-            '2c28c7b2523a2c418186204c2117f0d58d6fd8176183f7c5da140205de4c8595'
+            '8a4c42eeae57ebec074986c46cfc8fc92c6787c7d79912535a78304c29313e84'
             'e0af43c62b554e3b6d3e5a04df687201637f722c4b9d1fd0f94995ac60017fd5')
 
 prepare() {
@@ -170,6 +174,7 @@ check() {
 	grep -aq '\[simurvan\] cursor hidden from the first frame' hyprland-source/build/Hyprland
 	grep -aq '\[simurvan\] adopt frame' hyprland-source/build/Hyprland
 	grep -aq 'SIMURVAN_ADOPT_FRAME' hyprland-source/build/Hyprland
+	grep -aq 'drawn at its own size, no start-up zoom' hyprland-source/build/Hyprland
 }
 
 package() {
