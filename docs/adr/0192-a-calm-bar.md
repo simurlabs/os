@@ -25,6 +25,10 @@
    slight overshoot, and a soft glow fading into the cell. Reduced
    motion: it appears at once.
 
+5. The Display panel (SUPER+CTRL+D) holds brightness, night light and
+   each screen's resolution, refresh rate and scale (tried for 15 s, as
+   in ADR 0189). The separate Monitors panel and SUPER+CTRL+M are gone.
+
 ## Consequences
 
 - Fewer cells at rest; the same reach by keys and the menu.

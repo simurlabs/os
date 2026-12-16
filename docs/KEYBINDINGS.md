@@ -78,7 +78,6 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 | `SUPER+CTRL+B` | `panel.bluetooth` | Bluetooth panel |
 | `SUPER+CTRL+A` | `panel.sound` | sound panel |
 | `SUPER+CTRL+D` | `display.settings` | display panel: brightness, night light |
-| `SUPER+CTRL+M` | `panel.monitors` | monitors panel: resolution, refresh rate, scale, tried for 15 s before it is kept (ADR 0189) |
 | `SUPER+CTRL+P` | `panel.battery` | battery panel: level, time left, power profile |
 | `SUPER+CTRL+C` | `panel.calendar` | calendar panel: the month in both calendars |
 | `SUPER+CTRL+U` | `panel.media` | media panel: what is playing, cover, position; Space plays or pauses, ←→ back and on |

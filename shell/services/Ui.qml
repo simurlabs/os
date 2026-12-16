@@ -20,7 +20,7 @@ Singleton {
     // page asks for a user name too (ADR 0187).
     property bool wifiEnterprise: false
 
-    readonly property var pages: ["wifi", "bluetooth", "sound", "display", "monitor", "battery", "calendar", "power", "keys", "project", "keyboard", "media"]
+    readonly property var pages: ["wifi", "bluetooth", "sound", "display", "battery", "calendar", "power", "keys", "project", "keyboard", "media"]
 
     // ADR 0187: where each panel opens. The bar's cell for a page says
     // where its middle is on its screen ({ screen: x }); the panel opens
