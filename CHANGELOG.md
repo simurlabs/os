@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (the Simurvan menu, rebuilt; ADR 0217)
+
+- The Simurvan menu is one 620 px card: the six apps you use most as large icons (Alt+1 to Alt+6), the groups with large names, Apps as a grid of icons, search results in sections with the matched letters lit and scattered-letter hits left out, and a sum answered on the first row (Enter copies it). Line icons stand alone, larger and bolder. Tests: `tests/shell_logic_test.sh` (`shell/services/MenuText.js`), `tests/shell_appearance_test.sh`. Changed expectation: the reduced-motion check reads the qmlformat layout.
+
 ### Changed (Calendar is a large square, and its Solar Hijri days are checked; ADR 0216)
 
 - The Calendar panel is a square of up to 820 px that fits the screen above the bar; every day is a square tile, and the header, arrows and weekday letters grow with the panel. The calendar test now checks the Solar Hijri days against fixed dates and the month lengths (31, 30, Esfand 29 or 30) from 1990 to 2090. Tests: `tests/shell_calendar_test.sh`. Changed expectation: the panel's size.

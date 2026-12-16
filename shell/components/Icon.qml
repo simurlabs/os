@@ -10,6 +10,9 @@ Item {
     property string name: ""
     property color color: "transparent"
     property real size: 20
+    // The stroke on the 24-unit grid; the menu draws a little bolder
+    // (ADR 0217).
+    property real weight: 1.75
 
     implicitWidth: size
     implicitHeight: size
@@ -24,11 +27,13 @@ Item {
         // (the bar's quick settings and power were blank at rest, ADR 0187).
         ShapePath {
             strokeColor: root.color
-            strokeWidth: 1.75
+            strokeWidth: root.weight
             fillColor: "transparent"
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin
-            PathSvg { path: Icons.path(root.name) }
+            PathSvg {
+                path: Icons.path(root.name)
+            }
         }
     }
 }

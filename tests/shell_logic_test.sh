@@ -576,5 +576,48 @@ ok("0215: time on power", sp.length === 1 && sp[0][0] === 0 && Math.abs(sp[0][1]
 ')
 check "ADR 0215: the Battery page reads its words from Battery.js" grep -qF 'import "../../services/Battery.js" as Battery' "$ROOT/shell/panels/pages/BatteryPage.qml"
 
+# ---- ADR 0217: the Simurvan menu's words, sums and sections
+M=$ROOT/shell/services/MenuText.js
+LA=$ROOT/shell/launcher/Launcher.qml
+tally < <(js "$M" '
+ok("0217: a sum is answered", calc("2+3*4") === 14 && calc("(1.5+2)^2") === 12.25 && calc("7 × 6") === 42 && calc("10/4") === 2.5);
+ok("0217: powers, minus and remainders", calc("2^-1") === 0.5 && calc("-3+1") === -2 && calc("10 % 3") === 1);
+ok("0217: a share of a number", calc("15% of 80") === 12);
+ok("0217: Persian digits are digits", calc("۲+۲") === 4);
+ok("0217: thousands commas are read", calc("1,000*3") === 3000);
+ok("0217: a word, a lone number or half a sum is not a sum", calc("firefox") === null && calc("5") === null && calc("2+") === null && calc("-5") === null && calc("") === null);
+ok("0217: no answer when there is none", calc("1/0") === null);
+ok("0217: never run as code", calc("alert(1)") === null && calc("2+constructor") === null && calc("1;2") === null);
+ok("0217: the answer written plainly", calcText(calc("0.1+0.2")) === "0.3" && calcText(123456789000) === "123,456,789,000" && calcText(-1234.5) === "-1,234.5");
+ok("0217: Enter copies the plain number", calcCopy(123456789000) === "123456789000");
+const m = marks("fi", "Files");
+ok("0217: a match at the start is lit", m.length === 2 && m[0][0] === "Fi" && m[0][1] && m[1][0] === "les" && !m[1][1]);
+ok("0217: a match at a word start is lit", JSON.stringify(marks("off", "LibreOffice Calc")) === JSON.stringify([["Libre", false], ["Off", true], ["ice Calc", false]]) && marks("ca", "LibreOffice Calc")[1][0] === "Ca");
+ok("0217: letters in order are lit one by one", JSON.stringify(marks("ff", "Firefox")) === JSON.stringify([["F", true], ["ire", false], ["f", true], ["ox", false]]));
+ok("0217: nothing typed, nothing lit", marks("", "Files").length === 1 && !marks("", "Files")[0][1]);
+ok("0217: the lit title is escaped", marked("<a", "<a>b", "#fff") === "<font color=\"#fff\"><b>&lt;a</b></font>&gt;b");
+const r = sectioned([{ kind: "Panel", title: "Wi-Fi" }, { kind: "App", title: "Firefox" }, { kind: "Switch", title: "Quiet" }, { kind: "Panel", title: "Display" }, { kind: "Session", title: "Lock" }]);
+ok("0217: results in sections, the best hit first", r.map(x => x.title).join("|") === "Settings|Wi-Fi|Display|Apps|Firefox|Switches|Quiet|Session|Lock");
+ok("0217: a section says how many", r[0].kind === "Header" && r[0].count === 2 && r[3].count === 1);
+ok("0217: moving skips the section names", firstRow(r) === 1 && nextRow(r, 2, 1) === 4 && nextRow(r, 4, -1) === 2 && nextRow(r, 8, 1) === 8 && nextRow(r, 1, -1) === 1);
+ok("0217: no results, no sections", sectioned([]).length === 0);
+const apps = [{ id: "app:a", title: "A" }, { id: "app:b", title: "B" }, { id: "app:c", title: "C" }, { id: "app:d", title: "D" }];
+const now = 1000000000;
+const used = { "app:a": [10, now - 40 * 86400], "app:b": [3, now - 100], "app:c": [5, now - 3 * 86400] };
+ok("0217: the apps used most, by how often and how lately", frequent(apps, used, now, 6).map(x => x.id).join() === "app:b,app:c,app:a");
+ok("0217: at most n, never one never used", frequent(apps, used, now, 2).length === 2 && frequent(apps, {}, now, 6).length === 0);
+ok("0217: the apps grid moves in two directions", gridMove(7, 13, 6, "up") === 1 && gridMove(1, 13, 6, "down") === 7 && gridMove(8, 13, 6, "down") === 12 && gridMove(12, 13, 6, "down") === 12 && gridMove(2, 13, 6, "right") === 3 && gridMove(12, 13, 6, "right") === 12);
+ok("0217: Left from the first column goes back", gridMove(6, 13, 6, "left") === -1 && gridMove(7, 13, 6, "left") === 6);
+')
+check "ADR 0217: the menu reads its words from MenuText.js" grep -qF 'import "../services/MenuText.js" as MenuText' "$LA"
+check "ADR 0217: search results fall into sections, the sum on the first row" bash -c 'grep -qF "MenuText.sectioned(Menu.search(text))" "$1" && grep -qF "kind: \"Calc\"" "$1" && grep -qF "\"wl-copy\", \"--\", MenuText.calcCopy" "$1"' _ "$LA"
+check "ADR 0217: the letters that matched are lit" bash -c 'grep -qF "MenuText.marked(win.query, row.modelData.title, Theme.accent)" "$1" && grep -qF "Text.StyledText" "$1"' _ "$LA"
+check "ADR 0217: the apps used most, at rest, Alt+1 to Alt+6" bash -c 'grep -qF "MenuText.frequent(" "$1" && grep -qF "k >= Qt.Key_1 && k <= Qt.Key_6" "$1"' _ "$LA"
+check "ADR 0217: Apps is a grid of icons; Left from its first column goes back" bash -c 'grep -qF "GridView {" "$1" && grep -qF "MenuText.gridMove(win.current, n, cols, key)" "$1" && grep -qF "if (to < 0)" "$1"' _ "$LA"
+check "ADR 0217: no description lines under the names; the names are larger" bash -c '! grep -qE "row\.sub|MenuText\.summary|genericName" "$1" && grep -qF "font.pixelSize: row.isSum ? 24 : row.isGroup ? 17 : 16" "$1"' _ "$LA"
+check "ADR 0217: one width for every view" bash -c 'grep -qF "Math.min(620, win.width - 48)" "$1"' _ "$LA"
+check "ADR 0217: the line icons stand alone, bolder, no square behind them" bash -c 'grep -qF "weight: 2" "$1" && ! grep -qF "Theme.accentSoft : Qt.rgba(Theme.raised.r" "$1" && grep -qF "strokeWidth: root.weight" "$2" && grep -qF "property real weight: 1.75" "$2"' _ "$LA" "$ROOT/shell/components/Icon.qml"
+check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "scored[k][2] < best * 0.45" "$ROOT/shell/services/Menu.qml"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

@@ -47,6 +47,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 - Make Display name the screen first and show every resolution, rate, text size and rotation as a choice you can see, by [@itscallssh](https://github.com/itscallssh)
 - Make Battery say how long it lasts and until when, with a graph of the last six hours, by [@itscallssh](https://github.com/itscallssh)
 - Make Calendar a large square with day tiles, and check its Solar Hijri days, by [@itscallssh](https://github.com/itscallssh)
+- Rebuild the Simurvan menu: your most used apps, an app grid, sections, lit matches and sums, by [@itscallssh](https://github.com/itscallssh)
 
 ## Screenshots
 

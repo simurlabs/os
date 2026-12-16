@@ -94,7 +94,15 @@ Singleton {
             const w = q === "" ? 0 : score(q, it.words) * 0.6;
             const s = Math.max(t, w);
             if (s <= 0) continue;
-            scored.push([s + Math.min(20, frecency(it.id) * 2), it]);
+            scored.push([s + Math.min(20, frecency(it.id) * 2), it, s]);
+        }
+        // Letters scattered far apart do not crowd out real matches (ADR
+        // 0217): once something matches well, a hit scoring under 45% of
+        // the best is left out.
+        if (q !== "") {
+            const best = scored.reduce((m, x) => Math.max(m, x[2]), 0);
+            for (let k = scored.length - 1; k >= 0; k--)
+                if (scored[k][2] < best * 0.45) scored.splice(k, 1);
         }
         scored.sort((a, b) => b[0] - a[0] || a[1].title.localeCompare(b[1].title));
         if (q === "") {
