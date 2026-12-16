@@ -25,6 +25,7 @@ Singleton {
         ["panel:media", "Media", "media music player playing song video pause play next", "music", "Panel"],
         ["panel:calendar", "Calendar", "calendar date month jalali persian", "calendar", "Panel"],
         ["panel:notifications", "Notifications", "notifications notification centre center history bell messages", "bell", "Panel"],
+        ["menu:appearance", "Appearance", "appearance theme dark light night accent colour color border gaps text size font wallpaper background look", "brush", "Menu"],
         ["toggle:dnd", "Do not disturb", "dnd do not disturb notifications quiet silent", "bell-off", "Switch"],
         ["toggle:night", "Night light", "night light warm blue light", "moon", "Switch"],
         ["toggle:awake", "Keep awake", "keep awake caffeine inhibit idle sleep", "coffee", "Switch"],
@@ -45,6 +46,39 @@ Singleton {
         ["power:reboot", "Restart", "restart reboot", "rotate", "Session"],
         ["power:poweroff", "Shut down", "shut down shutdown power off", "power", "Session"]
     ]
+
+    // The menu at rest (ADR 0195): a short list of groups, each opened
+    // with Enter or Right; typing searches everything at once.
+    // [id, title, icon, words]
+    readonly property var groups: [
+        ["apps", "Apps", "layout-grid", "apps applications programs"],
+        ["projects", "Projects", "folder", "projects workspace repository"],
+        ["style", "Style", "brush", "style appearance look theme"],
+        ["setup", "Setup", "sliders", "setup settings preferences"],
+        ["switches", "Switches", "toggle", "switches toggles quick"],
+        ["tools", "Tools", "wrench", "tools capture screenshot record"],
+        ["session", "Session", "power", "session power lock sleep restart shut down"]
+    ]
+    // The group an item lives in.
+    function groupOf(it) {
+        const id = it.id;
+        if (id.startsWith("app:")) return "apps";
+        if (id === "shell:projects" || id === "panel:project") return "projects";
+        if (id === "menu:appearance" || id.startsWith("shell:bar")) return "style";
+        if (id.startsWith("toggle:")) return "switches";
+        if (id.startsWith("tool:")) return "tools";
+        if (id.startsWith("power:")) return "session";
+        return "setup";
+    }
+    function groupItems() {
+        return root.groups.map(g => ({ id: "group:" + g[0], title: g[1], words: g[3], icon: g[2], kind: "Group", entry: null }));
+    }
+    // A group's items: apps A to Z, the rest in the order above.
+    function inGroup(group) {
+        const out = root.items.filter(it => root.groupOf(it) === group);
+        if (group === "apps") out.sort((a, b) => a.title.localeCompare(b.title));
+        return out;
+    }
 
     // Every item: { id, title, words, icon, kind, entry }.
     readonly property var items: {
@@ -128,6 +162,7 @@ Singleton {
         remember(it.id);
         Ui.launcherOpen = false;
         const [kind, name] = [it.id.slice(0, it.id.indexOf(":")), it.id.slice(it.id.indexOf(":") + 1)];
+        if (kind === "menu") { Ui.launcherOpen = true; Ui.menuPage = name; return; }
         if (kind === "app") it.entry.execute();
         else if (kind === "panel") Ui.open(name);
         else if (kind === "shell" && name === "projects") Ui.toggleSwitcher();

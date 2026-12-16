@@ -235,12 +235,19 @@ pub fn rule(s: &Setting) -> String {
 /// The user's input.lua with the panel's block holding `line` alone: the
 /// block replaced, or added at the end; every other line as it was.
 pub fn merge(file: &str, line: &str) -> String {
+    merge_block(file, BEGIN, END, line)
+}
+
+/// `file` with the block between `begin` and `end` holding `line` alone:
+/// replaced, or added at the end; every other line as it was. Shared by
+/// the panels that keep a block of their own (Keyboard, Appearance).
+pub fn merge_block(file: &str, begin_mark: &str, end_mark: &str, line: &str) -> String {
     let lines: Vec<&str> = file.lines().collect();
-    let begin = lines.iter().position(|l| l.trim() == BEGIN);
+    let begin = lines.iter().position(|l| l.trim() == begin_mark);
     let end = begin.and_then(|b| {
         lines[b..]
             .iter()
-            .position(|l| l.trim() == END)
+            .position(|l| l.trim() == end_mark)
             .map(|e| b + e)
     });
     let mut out = String::new();
@@ -263,7 +270,7 @@ pub fn merge(file: &str, line: &str) -> String {
         if !file.trim().is_empty() {
             out.push('\n');
         }
-        let _ = writeln!(out, "{BEGIN}\n{line}\n{END}");
+        let _ = writeln!(out, "{begin_mark}\n{line}\n{end_mark}");
     }
     out
 }
@@ -316,7 +323,7 @@ struct OptionValue {
     int: Option<i64>,
 }
 
-fn hyprctl(args: &[&str]) -> Result<String, ExitCode> {
+pub(crate) fn hyprctl(args: &[&str]) -> Result<String, ExitCode> {
     use simurvan_system::Exec as _;
     simurvan_system::Bounded(crate::machine::HYPRCTL_LIMIT)
         .output("hyprctl", args)
@@ -412,7 +419,7 @@ fn user_file() -> Option<PathBuf> {
     Some(base.join("simurvan").join("input.lua"))
 }
 
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }

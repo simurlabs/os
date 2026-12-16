@@ -135,19 +135,13 @@ PanelWindow {
             }
         }
 
-        // The urgency edge: saffron, red for critical, quiet for low.
-        Rectangle {
-            width: 2
-            height: parent.height
-            color: card.critical ? Theme.danger : (card.row && card.row.urgency === 0 ? Theme.border : Theme.accent)
-        }
         // The time left, along the edge on the bar's side.
         Rectangle {
             visible: card.life > 0
-            x: 2
+            x: 0
             y: Ui.barOnTop ? 0 : parent.height - height
             height: 2
-            width: (parent.width - 2) * card.remaining
+            width: parent.width * card.remaining
             color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
         }
 

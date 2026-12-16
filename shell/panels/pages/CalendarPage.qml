@@ -76,7 +76,6 @@ FocusScope {
             color: Theme.raised
             border.color: Theme.border
             border.width: Theme.borderWidth
-            Rectangle { width: 3; height: parent.height; color: Theme.accent }
             Column {
                 anchors.left: parent.left
                 anchors.leftMargin: 16

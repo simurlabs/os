@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (the menu in groups, and Appearance; ADR 0195)
+
+- The Simurvan menu is narrow and opens on seven groups (Apps, Projects, Style, Setup, Switches, Tools, Session) with a live word on each; arrows go in and out, typing searches everything; it rises in with a dimmed, vignetted desktop and a gliding highlight (all off with reduced motion). Appearance lives inside it: theme (or by hour), accent, window border, gaps, text size and wallpaper, with a live small desktop, kept by the new `simurvan appearance` get, set and tick. No row starts with an accent edge any more. Tests: `tests/shell_appearance_test.sh` (fails on main), `simurvan-cli` `appearance_panel` tests.
+
 ### Added (notifications in the shell; ADR 0194)
 
 - Notifications are the shell's own: square cards in the corner on the bar's side with the app's icon, its buttons, a reply field and a "Copy" button for a verification code; a notification centre (SUPER+CTRL+I, the bar's bell, the menu) groups them by app with do not disturb and daily quiet hours; cards wait while an app fills the screen, critical ones always show. Only bold, italic, underline, line breaks and safe http(s) links are drawn. Do not disturb is remembered by `simurvan dnd` and works without mako, which stays only as the fallback when the shell is not running. Tests: `tests/shell_notifications_test.sh` (fails on main), `simurvan-status` `dnd_is_remembered_and_holds_without_mako`.

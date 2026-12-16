@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The Simurvan menu's groups and the Appearance page (ADR 0195), read from
+# the files themselves:
+#  - the menu at rest is its groups, and every entry belongs to one;
+#  - the page holds no choice of its own: it reads and keeps them through
+#    `simurvan appearance` (services/Appearance.qml), never a file it opens;
+#  - its accents are the backend's (appearance_panel.rs ACCENTS), dark and light;
+#  - every backend flag the shell sends exists in the CLI;
+#  - the page is built only while open, and every animation in the menu
+#    stops with reduced motion;
+#  - no row starts with an accent edge.
+set -uo pipefail
+ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+python3 - "$ROOT" <<'PY'
+import os, re, sys
+root = sys.argv[1]
+S = os.path.join(root, "shell")
+def rd(p):
+    try:
+        return open(os.path.join(root, p)).read()
+    except OSError:
+        return ""
+fails = []
+passed = [0]
+def ok(name, cond):
+    print(("ok   " if cond else "FAIL ") + name)
+    if cond:
+        passed[0] += 1
+    else:
+        fails.append(name)
+
+menu = rd("shell/services/Menu.qml")
+groups = re.findall(r'\["([a-z]+)", "([A-Z][a-z]+)", "[a-z-]+"', menu[menu.find("property var groups"):menu.find("function groupOf")])
+ok("the menu has its seven groups", [g[0] for g in groups] == ["apps", "projects", "style", "setup", "switches", "tools", "session"])
+ok("every entry has a group", "function groupOf" in menu and "function inGroup" in menu)
+ok("Appearance is a menu entry", '"menu:appearance"' in menu)
+
+ap = rd("shell/services/Appearance.qml")
+view = rd("shell/launcher/AppearanceView.qml")
+ok("the shell reads the choice from the backend", '["simurvan", "appearance", "get"]' in ap)
+ok("the shell keeps a choice through the backend", '["simurvan", "appearance", "set"]' in ap)
+ok("By hour ticks the backend each minute", '["simurvan", "appearance", "tick"]' in ap and "interval: 60000" in ap)
+ok("a change made elsewhere is watched, not polled", "appearance.json" in ap and "watchChanges: true" in ap)
+ok("the page holds no choice of its own", not re.search(r'^\s*property (string|int|bool) (theme|accent|border|gaps|text|wallpaper|byHour)\b', view, re.M))
+ok("every choice on the page goes through Appearance.set", view.count("Appearance.set(") >= 7)
+ok("nothing on the page opens a file or a terminal", not re.search(r'xdg-open|foot|\.lua"|nvim|"code"', view + ap))
+
+rs = rd("crates/simurvan-cli/src/appearance_panel.rs")
+acc = dict((a, (d.upper(), l.upper())) for a, d, l in re.findall(r'\("([a-z]+)", "(#[0-9A-Fa-f]{6})", "(#[0-9A-Fa-f]{6})"\)', rs))
+ok("the backend has six accents", len(acc) == 6)
+qml = dict((a, (d.upper(), l.upper())) for a, d, l in re.findall(r'id: "([a-z]+)", title: "[^"]+", color: "(#[0-9A-Fa-f]{6})", light: "(#[0-9A-Fa-f]{6})"', view))
+ok("the page shows the backend's accents, dark and light", acc and qml == acc)
+
+main = rd("crates/simurvan-cli/src/main.rs")
+sent = set(re.findall(r'(--[a-z-]+)"', ap))
+blk = main[main.find("enum AppearanceCmd"):]
+blk = blk[:blk.find("\n}\n")]
+known = set("--" + f.replace("_", "-") for f in re.findall(r'^\s+([a-z_]+): Option<', blk, re.M))
+ok("the shell sends flags the CLI knows", sent and sent <= known)
+
+la = rd("shell/launcher/Launcher.qml")
+ok("the page is built only while open", re.search(r'Loader \{[^}]*active: Ui\.menuPage === "appearance"', la, re.S) is not None)
+durs = re.findall(r'duration: ([^;}\n]+)', la)
+guarded = "reveal.restart()" in la and "Theme.reducedMotion) shown = 1" in la and "Theme.reducedMotion || list.dir === 0" in la
+ok("every animation in the menu stops with reduced motion", guarded and all("reducedMotion" in d or d.strip().startswith(("180", "160", "row.index")) for d in durs))
+ok("rows glide one light, no accent edge", "highlight: Rectangle" in la and not re.search(r'width: [23]\s*;?\s*color: Theme\.accent', la))
+ok("the wallpaper picture is decoded at the screen's size", "sourceSize.width: width" in rd("shell/bar/Wallpaper.qml"))
+
+n = sum(1 for _ in fails)
+print(f"shell appearance: {passed[0]} passed, {n} failed")
+sys.exit(1 if fails else 0)
+PY
+rc=$?
+exit $rc

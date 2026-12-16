@@ -86,6 +86,14 @@ ShellRoot {
         function toggle(page: string): void { Ui.toggle(page); }
         // The Simurvan menu (ADR 0188).
         function launcher(): void { Ui.launcher(); }
+        // A page inside the menu: appearance (ADR 0195).
+        function menu(page: string): void {
+            Ui.page = "";
+            const group = Menu.groups.some(g => g[0] === page);
+            Ui.menuGroup = group ? page : "";
+            Ui.menuPage = group ? "" : page;
+            Ui.launcherOpen = true;
+        }
         // Bar mode (ADR 0190): every bar cell answers to its letter.
         function barmode(): void { Ui.toggleBarMode(); }
         // Where the bar sits (ADR 0191): top or bottom.

@@ -101,6 +101,11 @@ Singleton {
     }
     // The launcher (ADR 0188). Panels close first: one surface at a time.
     property bool launcherOpen: false
+    // A page inside the menu ("" is the search; "appearance").
+    property string menuPage: ""
+    // The group the menu opens on ("" for the top; the IPC's `menu setup`).
+    property string menuGroup: ""
+    onLauncherOpenChanged: if (!launcherOpen) { menuPage = ""; menuGroup = ""; }
     function launcher() {
         root.page = "";
         root.switcher = false;

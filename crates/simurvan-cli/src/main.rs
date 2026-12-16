@@ -34,6 +34,7 @@ macro_rules! tell {
     };
 }
 
+mod appearance_panel;
 mod keyboard_panel;
 mod machine;
 mod monitor_panel;
@@ -187,6 +188,9 @@ enum Command {
     /// Keyboard layouts and repeat, for the Keyboard panel (ADR 0190).
     #[command(subcommand)]
     Keyboard(KeyboardCmd),
+    /// The Appearance page in the Simurvan menu (ADR 0195).
+    #[command(subcommand)]
+    Appearance(AppearanceCmd),
     /// What this machine's hardware needs (ADR 0042).
     #[command(subcommand)]
     Hardware(HardwareCmd),
@@ -270,6 +274,45 @@ enum MachineCmd {
     /// Try the GPU's driver again from the next boot (undoes
     /// display-fallback); needs root.
     DisplayRetry,
+}
+
+#[derive(Debug, Subcommand)]
+enum AppearanceCmd {
+    /// The choice, the theme showing now and the pictures to offer, as JSON.
+    Get,
+    /// Change the appearance: kept in ~/.config/simurvan/appearance.json and
+    /// applied at once. What is not given stays as it is.
+    Set {
+        /// shab, chini or lajvard (turns By hour off).
+        #[arg(long)]
+        theme: Option<String>,
+        /// Chini by day, Shab by night: on or off.
+        #[arg(long, value_parser = ["on", "off"])]
+        by_hour: Option<String>,
+        /// By hour: day from HH:MM.
+        #[arg(long)]
+        day_from: Option<String>,
+        /// By hour: night from HH:MM.
+        #[arg(long)]
+        night_from: Option<String>,
+        /// theme, saffron, firuze, anar, pesteh, golsorkh or lajvard.
+        #[arg(long)]
+        accent: Option<String>,
+        /// Application windows' border: 1 to 3 px.
+        #[arg(long)]
+        border: Option<u8>,
+        /// Between windows: 0, 4, 6 or 12 px.
+        #[arg(long)]
+        gaps: Option<u8>,
+        /// small, normal or large.
+        #[arg(long)]
+        text: Option<String>,
+        /// A picture's full path, or `colour` for the theme's colour.
+        #[arg(long)]
+        wallpaper: Option<String>,
+    },
+    /// With By hour on, put on the theme for this minute.
+    Tick,
 }
 
 #[derive(Debug, Subcommand)]
@@ -556,6 +599,7 @@ fn main() -> ExitCode {
         Command::Monitors(MonitorsCmd::Apply { dry_run, skip }) => machine::apply(dry_run, &skip),
         Command::Monitors(MonitorsCmd::List) => monitor_panel::list(),
         Command::Keyboard(c) => keyboard(c),
+        Command::Appearance(c) => appearance(c),
         Command::Monitors(MonitorsCmd::Try {
             output,
             mode,
@@ -986,16 +1030,65 @@ fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> Exi
 /// `simurvan theme apply` (ADR 0080): the theme and every target's text are
 /// made before any file is written, so an unknown theme or an invalid
 /// system.toml writes nothing.
+fn appearance(c: AppearanceCmd) -> ExitCode {
+    match c {
+        AppearanceCmd::Get => appearance_panel::get(),
+        AppearanceCmd::Tick => {
+            appearance_panel::tick(&|name, c| theme_apply_named(name, Some(c), false))
+        }
+        AppearanceCmd::Set {
+            theme,
+            by_hour,
+            day_from,
+            night_from,
+            accent,
+            border,
+            gaps,
+            text,
+            wallpaper,
+        } => appearance_panel::set(
+            appearance_panel::Change {
+                theme,
+                by_hour: by_hour.map(|v| v == "on"),
+                day_from,
+                night_from,
+                accent,
+                border,
+                gaps,
+                text,
+                wallpaper,
+            },
+            &|name, c| theme_apply_named(name, Some(c), false),
+        ),
+    }
+}
+
 fn theme_apply_cmd(theme: Option<&str>, force: bool) -> ExitCode {
-    let name = match theme {
-        Some(name) => name.to_owned(),
-        None => match configured_theme() {
+    // The Appearance page's choice (ADR 0195) dresses any theme; with no
+    // theme given, the page's theme wins over system.toml's once it is used.
+    let page = appearance_panel::configured();
+    let name = match (theme, &page) {
+        (Some(name), _) => name.to_owned(),
+        (None, Some((name, _))) => name.clone(),
+        (None, None) => match configured_theme() {
             Ok(name) => name,
             Err(code) => return code,
         },
     };
+    theme_apply_named(&name, page.as_ref().map(|(_, c)| c), force)
+}
+
+fn theme_apply_named(
+    name: &str,
+    choice: Option<&appearance_panel::Choice>,
+    force: bool,
+) -> ExitCode {
+    let name = name.to_owned();
     let t = match load_theme(&name) {
-        Ok(t) => t,
+        Ok(t) => match choice {
+            Some(c) => appearance_panel::dress(t, c),
+            None => t,
+        },
         Err(code) => return code,
     };
     let reduced = reduced_motion();

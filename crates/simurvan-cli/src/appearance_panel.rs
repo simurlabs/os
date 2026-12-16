@@ -1,0 +1,557 @@
+//! The Appearance page's side in Rust (ADR 0195): `simurvan appearance
+//! get`, `set` and `tick`.
+//!
+//! The page's choices live in `~/.config/simurvan/appearance.json`, the
+//! page's own file. The theme, the accent and the window border reach every
+//! app through `simurvan theme apply` (the theme as rendered, with the
+//! choices put on it); the gaps are applied at once with `hyprctl eval` and
+//! kept in a block of `~/.config/simurvan/look.lua` that is the page's
+//! alone; the shell reads the text size and the wallpaper from the file
+//! itself. With "By hour" on, `tick` (the shell calls it each minute) puts
+//! Chini on by day and Shab by night.
+
+use crate::keyboard_panel::{hyprctl, merge_block, write_atomic};
+use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
+use serde::{Deserialize, Serialize};
+use simurvan_theme::{Rgb, Theme, Variant};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+/// The page's block in the user's look.lua.
+pub const BEGIN: &str =
+    "-- simurvan: Appearance (written by the Appearance page; change it there) begin";
+pub const END: &str = "-- simurvan: Appearance end";
+
+/// The built-in themes the page offers.
+pub const THEMES: [&str; 3] = ["shab", "chini", "lajvard"];
+/// By hour: this theme by day, that one by night.
+pub const DAY_THEME: &str = "chini";
+pub const NIGHT_THEME: &str = "shab";
+
+/// The accents: (id, on a dark theme, on a light theme). Each passes the
+/// themes' contrast check on every built-in theme of its kind (tested).
+pub const ACCENTS: [(&str, &str, &str); 6] = [
+    ("saffron", "#D9B66C", "#8A6414"),
+    ("firuze", "#5FC4B8", "#0A6E6D"),
+    ("anar", "#EE7B6E", "#B23A2E"),
+    ("pesteh", "#A3C76F", "#4E6E1C"),
+    ("golsorkh", "#E595B3", "#A33A64"),
+    ("lajvard", "#86A8FF", "#1D44C2"),
+];
+pub const GAPS: [u8; 4] = [0, 4, 6, 12];
+pub const TEXT: [&str; 3] = ["small", "normal", "large"];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub theme: String,
+    pub by_hour: bool,
+    /// "HH:MM": by hour, the day theme from here...
+    pub day_from: String,
+    /// ...until here.
+    pub night_from: String,
+    /// "theme" (the theme's own) or one of [`ACCENTS`].
+    pub accent: String,
+    /// Application windows' border, 1 to 3 px.
+    pub border: u8,
+    /// Between windows; the screen's edge gets twice and two more.
+    pub gaps: u8,
+    pub text: String,
+    /// Empty: the theme's colour. Else a picture's full path.
+    pub wallpaper: String,
+}
+
+impl Default for Choice {
+    fn default() -> Self {
+        Self {
+            theme: "shab".into(),
+            by_hour: false,
+            day_from: "07:00".into(),
+            night_from: "19:00".into(),
+            accent: "theme".into(),
+            border: simurvan_theme::DEFAULT_WINDOW_BORDER,
+            gaps: 6,
+            text: "normal".into(),
+            wallpaper: String::new(),
+        }
+    }
+}
+
+/// Minutes after midnight of "HH:MM".
+pub fn minutes(hhmm: &str) -> Option<u32> {
+    let (h, m) = hhmm.split_once(':')?;
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60 && hhmm.len() == 5).then_some(h * 60 + m)
+}
+
+/// What is wrong with a choice, if anything.
+pub fn check(c: &Choice) -> Result<(), String> {
+    if !THEMES.contains(&c.theme.as_str()) {
+        return Err(format!("theme is one of {}", THEMES.join(", ")));
+    }
+    if c.accent != "theme" && !ACCENTS.iter().any(|a| a.0 == c.accent) {
+        return Err(
+            "accent is theme or one of saffron, firuze, anar, pesteh, golsorkh, lajvard".into(),
+        );
+    }
+    if !(1..=3).contains(&c.border) {
+        return Err("border is 1 to 3 px".into());
+    }
+    if !GAPS.contains(&c.gaps) {
+        return Err("gaps is 0, 4, 6 or 12".into());
+    }
+    if !TEXT.contains(&c.text.as_str()) {
+        return Err("text is small, normal or large".into());
+    }
+    match (minutes(&c.day_from), minutes(&c.night_from)) {
+        (Some(d), Some(n)) if d != n => {}
+        _ => return Err("by hour needs two different times, HH:MM".into()),
+    }
+    if !c.wallpaper.is_empty() && !Path::new(&c.wallpaper).is_absolute() {
+        return Err("a wallpaper is a full path".into());
+    }
+    Ok(())
+}
+
+/// The theme to show at `now` (minutes after midnight).
+pub fn theme_at(c: &Choice, now: u32) -> &str {
+    if !c.by_hour {
+        return &c.theme;
+    }
+    let (d, n) = (
+        minutes(&c.day_from).unwrap_or(7 * 60),
+        minutes(&c.night_from).unwrap_or(19 * 60),
+    );
+    let day = if d < n {
+        now >= d && now < n
+    } else {
+        now >= d || now < n
+    };
+    if day { DAY_THEME } else { NIGHT_THEME }
+}
+
+/// `a` mixed toward `b` by `t` (0 is `a`).
+fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb {
+    let m = |x: u8, y: u8| {
+        let v = f64::from(x) + (f64::from(y) - f64::from(x)) * t;
+        // Within 0..=255 by construction.
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "rounded within 0..=255"
+        )]
+        let out = v.round().clamp(0.0, 255.0) as u8;
+        out
+    };
+    Rgb(m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
+}
+
+fn rgb(hex: &str) -> Option<Rgb> {
+    let digits = hex.strip_prefix('#')?;
+    let value = u32::from_str_radix(digits, 16).ok()?;
+    let [_, red, green, blue] = value.to_be_bytes();
+    (digits.len() == 6).then_some(Rgb(red, green, blue))
+}
+
+/// The theme with the choice put on it: the accent (and its soft fill,
+/// the accent over the theme's base) and the windows' border.
+pub fn dress(mut t: Theme, c: &Choice) -> Theme {
+    if let Some(a) = ACCENTS.iter().find(|a| a.0 == c.accent) {
+        let hex = if t.variant == Variant::Light {
+            a.2
+        } else {
+            a.1
+        };
+        if let Some(accent) = rgb(hex) {
+            let soft = if t.variant == Variant::Light {
+                0.14
+            } else {
+                0.22
+            };
+            t.colors.accent = accent;
+            t.colors.accent_soft = mix(t.colors.base, accent, soft);
+        }
+    }
+    t.shape.window_border = c.border;
+    t
+}
+
+/// The gaps as one line of Lua, read by `hyprctl eval` and look.lua.
+pub fn rule(c: &Choice) -> String {
+    format!(
+        "hl.config({{ general = {{ gaps_in = {}, gaps_out = {} }} }})",
+        c.gaps,
+        if c.gaps == 0 { 0 } else { c.gaps * 2 + 2 }
+    )
+}
+
+fn config_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .map(|d| d.join("simurvan"))
+}
+
+/// The page's file.
+pub fn choice_file() -> Option<PathBuf> {
+    config_dir().map(|d| d.join("appearance.json"))
+}
+
+/// The page's choice, or `None` when the page has never been used (the
+/// theme then comes from system.toml, as before).
+pub fn read_choice(path: &Path) -> Option<Choice> {
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<Choice>(&text)
+        .ok()
+        .filter(|c| check(c).is_ok())
+}
+
+fn now_minutes() -> u32 {
+    let Ok(out) = std::process::Command::new("date").arg("+%H:%M").output() else {
+        return 12 * 60;
+    };
+    minutes(String::from_utf8_lossy(&out.stdout).trim()).unwrap_or(12 * 60)
+}
+
+/// The theme `simurvan theme apply` renders when given none: the page's,
+/// when it was used; else `None` (system.toml's).
+pub fn configured() -> Option<(String, Choice)> {
+    let c = read_choice(&choice_file()?)?;
+    Some((theme_at(&c, now_minutes()).to_owned(), c))
+}
+
+/// Pictures to offer as wallpaper: ~/Pictures/Wallpapers, then ~/Pictures,
+/// then the system's; at most 24.
+pub fn pictures() -> Vec<String> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(h) = &home {
+        dirs.push(h.join("Pictures/Wallpapers"));
+        dirs.push(h.join("Pictures"));
+    }
+    dirs.push(PathBuf::from("/usr/share/simurvan/wallpapers"));
+    let mut out = Vec::new();
+    for d in dirs {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        let mut found: Vec<String> = rd
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                    matches!(
+                        e.to_ascii_lowercase().as_str(),
+                        "png" | "jpg" | "jpeg" | "webp"
+                    )
+                })
+            })
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        found.sort();
+        for f in found {
+            if out.len() < 24 && !out.contains(&f) {
+                out.push(f);
+            }
+        }
+    }
+    out
+}
+
+#[derive(Serialize)]
+struct Got {
+    #[serde(flatten)]
+    choice: Choice,
+    /// The theme showing now.
+    showing: String,
+    pictures: Vec<String>,
+}
+
+/// `simurvan appearance get`: the choice, the theme showing now and the
+/// pictures to offer, as JSON.
+pub fn get() -> ExitCode {
+    let choice = choice_file()
+        .and_then(|p| read_choice(&p))
+        .unwrap_or_default();
+    let showing = theme_at(&choice, now_minutes()).to_owned();
+    let got = Got {
+        choice,
+        showing,
+        pictures: pictures(),
+    };
+    match serde_json::to_string(&got) {
+        Ok(s) => match crate::emit(&format!("{s}\n")) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(c) => c,
+        },
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(EXIT_FAILED)
+        }
+    }
+}
+
+/// What `set` changes; `None` keeps it.
+#[derive(Debug, Default)]
+pub struct Change {
+    pub theme: Option<String>,
+    pub by_hour: Option<bool>,
+    pub day_from: Option<String>,
+    pub night_from: Option<String>,
+    pub accent: Option<String>,
+    pub border: Option<u8>,
+    pub gaps: Option<u8>,
+    pub text: Option<String>,
+    pub wallpaper: Option<String>,
+}
+
+/// The choice with the change on it.
+pub fn changed(mut c: Choice, ch: Change) -> Choice {
+    if let Some(v) = ch.theme {
+        c.theme = v;
+        // Choosing a theme is choosing it at every hour.
+        c.by_hour = false;
+    }
+    if let Some(v) = ch.by_hour {
+        c.by_hour = v;
+    }
+    if let Some(v) = ch.day_from {
+        c.day_from = v;
+    }
+    if let Some(v) = ch.night_from {
+        c.night_from = v;
+    }
+    if let Some(v) = ch.accent {
+        c.accent = v;
+    }
+    if let Some(v) = ch.border {
+        c.border = v;
+    }
+    if let Some(v) = ch.gaps {
+        c.gaps = v;
+    }
+    if let Some(v) = ch.text {
+        c.text = v;
+    }
+    if let Some(v) = ch.wallpaper {
+        c.wallpaper = if v == "colour" { String::new() } else { v };
+    }
+    c
+}
+
+/// `simurvan appearance set`: check, keep, and apply.
+pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitCode {
+    let Some(path) = choice_file() else {
+        eprintln!("error: no home to keep the appearance in");
+        return ExitCode::from(EXIT_IO);
+    };
+    let old = read_choice(&path).unwrap_or_default();
+    let gaps_changed = ch.gaps.is_some();
+    let new = changed(old, ch);
+    if let Err(e) = check(&new) {
+        eprintln!("error: {e}");
+        return ExitCode::from(EXIT_USAGE);
+    }
+    let text = match serde_json::to_string_pretty(&new) {
+        Ok(t) => t + "\n",
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(EXIT_FAILED);
+        }
+    };
+    if let Err(e) = write_atomic(&path, &text) {
+        eprintln!("error: could not write {}: {e}", path.display());
+        return ExitCode::from(EXIT_IO);
+    }
+    if gaps_changed {
+        if let Some(look) = config_dir().map(|d| d.join("look.lua")) {
+            let file = std::fs::read_to_string(&look).unwrap_or_default();
+            if let Err(e) = write_atomic(&look, &merge_block(&file, BEGIN, END, &rule(&new))) {
+                eprintln!("error: could not write {}: {e}", look.display());
+                return ExitCode::from(EXIT_IO);
+            }
+        }
+        // Now, too; without a desktop (a test, a TTY) the file is enough.
+        let _ = hyprctl(&["eval", &rule(&new)]);
+    }
+    apply_theme(theme_at(&new, now_minutes()), &new)
+}
+
+/// `simurvan appearance tick`: with By hour on, the theme for this minute.
+/// `theme apply` writes nothing that is already as it should be.
+pub fn tick(apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitCode {
+    match choice_file().and_then(|p| read_choice(&p)) {
+        Some(c) if c.by_hour => apply_theme(theme_at(&c, now_minutes()), &c),
+        _ => ExitCode::SUCCESS,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        reason = "a test fails loudly on a broken fixture"
+    )]
+    use super::*;
+
+    #[test]
+    fn every_accent_reads_on_every_builtin_theme() {
+        for name in THEMES {
+            let t = simurvan_theme::builtin(name).unwrap().unwrap();
+            for (id, _, _) in ACCENTS {
+                let c = Choice {
+                    accent: id.into(),
+                    ..Choice::default()
+                };
+                let issues = dress(t.clone(), &c).check();
+                assert!(issues.is_empty(), "{name} + {id}: {issues:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn dress_sets_the_accent_and_the_window_border_only() {
+        let t = simurvan_theme::builtin("chini").unwrap().unwrap();
+        let c = Choice {
+            accent: "anar".into(),
+            border: 3,
+            ..Choice::default()
+        };
+        let d = dress(t.clone(), &c);
+        assert_eq!(d.colors.accent, rgb("#B23A2E").unwrap());
+        assert_eq!(d.shape.window_border, 3);
+        assert_eq!(d.colors.base, t.colors.base);
+        assert_eq!(d.shape.window_rounding, 0, "square stays square");
+        // The theme's own accent: untouched.
+        let own = dress(t.clone(), &Choice::default());
+        assert_eq!(own.colors.accent, t.colors.accent);
+    }
+
+    #[test]
+    fn by_hour_is_chini_by_day_and_shab_by_night() {
+        let c = Choice {
+            by_hour: true,
+            ..Choice::default()
+        };
+        assert_eq!(theme_at(&c, 6 * 60 + 59), "shab");
+        assert_eq!(theme_at(&c, 7 * 60), "chini");
+        assert_eq!(theme_at(&c, 18 * 60 + 59), "chini");
+        assert_eq!(theme_at(&c, 19 * 60), "shab");
+        // Day across midnight (a night worker).
+        let late = Choice {
+            by_hour: true,
+            day_from: "22:00".into(),
+            night_from: "06:00".into(),
+            ..Choice::default()
+        };
+        assert_eq!(theme_at(&late, 23 * 60), "chini");
+        assert_eq!(theme_at(&late, 12 * 60), "shab");
+        // Off: the chosen theme at every hour.
+        let off = Choice {
+            theme: "lajvard".into(),
+            ..Choice::default()
+        };
+        assert_eq!(theme_at(&off, 3 * 60), "lajvard");
+    }
+
+    #[test]
+    fn choosing_a_theme_turns_by_hour_off() {
+        let c = Choice {
+            by_hour: true,
+            ..Choice::default()
+        };
+        let n = changed(
+            c,
+            Change {
+                theme: Some("lajvard".into()),
+                ..Change::default()
+            },
+        );
+        assert!(!n.by_hour);
+        assert_eq!(n.theme, "lajvard");
+    }
+
+    #[test]
+    fn check_refuses_what_the_page_never_offers() {
+        let ok = Choice::default();
+        assert!(check(&ok).is_ok());
+        let bad = [
+            Choice {
+                theme: "neon".into(),
+                ..ok.clone()
+            },
+            Choice {
+                accent: "#ff00ff".into(),
+                ..ok.clone()
+            },
+            Choice {
+                border: 0,
+                ..ok.clone()
+            },
+            Choice {
+                border: 4,
+                ..ok.clone()
+            },
+            Choice {
+                gaps: 5,
+                ..ok.clone()
+            },
+            Choice {
+                text: "huge".into(),
+                ..ok.clone()
+            },
+            Choice {
+                day_from: "7:00".into(),
+                ..ok.clone()
+            },
+            Choice {
+                night_from: "07:00".into(),
+                ..ok.clone()
+            },
+            Choice {
+                wallpaper: "Pictures/a.png".into(),
+                ..ok.clone()
+            },
+        ];
+        for b in bad {
+            assert!(check(&b).is_err(), "{b:?}");
+        }
+    }
+
+    #[test]
+    fn gaps_rule_matches_the_system_default_and_zero_is_zero() {
+        let six = Choice::default();
+        assert_eq!(
+            rule(&six),
+            "hl.config({ general = { gaps_in = 6, gaps_out = 14 } })"
+        );
+        let none = Choice { gaps: 0, ..six };
+        assert_eq!(
+            rule(&none),
+            "hl.config({ general = { gaps_in = 0, gaps_out = 0 } })"
+        );
+    }
+
+    #[test]
+    fn the_block_is_the_pages_alone_in_look_lua() {
+        let mine = "-- my own line\nhl.config({ decoration = { dim_inactive = true } })";
+        let once = merge_block(mine, BEGIN, END, "A");
+        let twice = merge_block(&once, BEGIN, END, "B");
+        assert_eq!(twice, format!("{mine}\n\n{BEGIN}\nB\n{END}\n"));
+    }
+
+    #[test]
+    fn a_broken_file_is_the_default_never_an_error() {
+        let dir = std::env::temp_dir().join(format!("simurvan-app-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("appearance.json");
+        std::fs::write(&p, "{ not json").unwrap();
+        assert_eq!(read_choice(&p), None);
+        std::fs::write(&p, "{\"gaps\": 5}").unwrap();
+        assert_eq!(read_choice(&p), None, "a value the page never offers");
+        std::fs::write(&p, "{\"accent\": \"firuze\"}").unwrap();
+        assert_eq!(read_choice(&p).unwrap().accent, "firuze");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

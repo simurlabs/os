@@ -172,13 +172,6 @@ FocusScope {
                                 border.color: item.activeFocus ? Theme.accent : Theme.border
                                 border.width: Theme.borderWidth
                             }
-                            // Unread: a saffron edge; critical: a red one.
-                            Rectangle {
-                                width: 2
-                                height: parent.height
-                                visible: !item.modelData.read || item.modelData.urgency === 2
-                                color: item.modelData.urgency === 2 ? Theme.danger : Theme.accent
-                            }
                             MouseArea {
                                 id: itemMouse
                                 anchors.fill: parent
@@ -199,6 +192,13 @@ FocusScope {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 6
+                                    // Unread: a small square before the title (red when critical).
+                                    Rectangle {
+                                        visible: !item.modelData.read || item.modelData.urgency === 2
+                                        implicitWidth: 6
+                                        implicitHeight: 6
+                                        color: item.modelData.urgency === 2 ? Theme.danger : Theme.accent
+                                    }
                                     Label {
                                         Layout.fillWidth: true
                                         text: item.modelData.summary

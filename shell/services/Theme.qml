@@ -68,6 +68,10 @@ Singleton {
         return false;
     }
 
+    // A theme file that did not exist when the shell started is not
+    // watched yet; whoever writes it first (the Appearance page) asks here.
+    function reread() { userView.reload(); }
+
     FileView {
         id: userView
         path: root.userFile
