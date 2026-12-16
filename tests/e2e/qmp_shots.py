@@ -218,6 +218,12 @@ def main() -> int:
                 tail=float(os.environ.get("QMP_WATCH_TAIL", "0")),
                 limit=float(limit) if limit else None,
             )
+            # The watch's zero on the host's clock, beside its TSV, for
+            # laying its screens next to QEMU's own timed logs (boot 1's
+            # VGA register writes, iso-x86_64.sh).
+            clock = os.path.join(os.path.dirname(os.path.abspath(os.environ["QMP_WATCH"])), "handoff-clock.log")
+            with open(clock, "w", encoding="ascii") as cf:
+                cf.write(f"watch t0 {t0:.6f}\n")
         next_frame = t0
         while True:
             if log_path:
