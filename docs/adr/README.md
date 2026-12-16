@@ -180,3 +180,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0201](0201-battery-calm-and-whole.md) | Battery, calm and whole: percent and time first with watts, one bar; power mode, stop charging at 80% (UPower, polkit), health with cycles and details on Enter | proposed (2026-12-16); follows ADR 0200 |
 | [0202](0202-panels-framed-like-windows.md) | Panels framed like windows: accent at the windows' border width (theme `window_border`, Appearance knob); no focus ring inside the frame | proposed (2026-12-16) |
 | [0203](0203-display-calm-and-whole.md) | Display, calm and whole: size first, stepping rows for resolution, rate, scale and rotation, try then keep; rules keep a turned screen turned | proposed (2026-12-16) |
+| [0204](0204-wifi-calm-and-whole.md) | Wi-Fi, calm and whole: network in use first, plain rows for DNS, speed test, share and details, networks answer as ADR 0200 says | proposed (2026-12-16) |

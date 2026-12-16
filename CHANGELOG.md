@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Wi-Fi, calm and whole; ADR 0204)
+
+- The Wi-Fi panel opens with the network in use, large, and how quickly it answers; then live speed and plain rows for DNS, speed test, share and details. Networks are plain rows that say when they join, need a second Delete to forget, and keep the keyboard when a scan refreshes the list. Tests: `tests/shell_hci_test.sh` (8 new checks, fail before).
+
 ### Changed (Display, calm and whole; ADR 0203)
 
 - The Display panel is one calm page: the screen's size first, the screens side by side when there are two, brightness, night light, then resolution, refresh rate, scale and the new rotation, each stepped with Left and Right and tried for 15 seconds before it is kept. `simurvan monitors try` takes `--transform`, and the panel no longer turns a rotated screen back. Tests: `tests/shell_display_test.sh` (fails before).

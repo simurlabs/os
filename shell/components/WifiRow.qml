@@ -1,41 +1,129 @@
 import QtQuick
 import qs.services
 
-// One Wi-Fi network. Enter connects: saved and open networks at once,
-// others ask for the password on the Wi-Fi page. On the network in use,
-// Enter does nothing; Delete forgets a saved one.
-ListRow {
+// One Wi-Fi network (ADR 0204): its number (1 to 9 join from anywhere on
+// the page), its signal, its name and one quiet word. It answers like every
+// row (Feel, ADR 0200): a fill when chosen, a running line while it joins,
+// red while a second Delete would forget it. Enter joins: saved and open
+// networks at once, others ask for the password on the Wi-Fi page.
+FocusScope {
     id: row
-    required property var modelData
-    readonly property var net: modelData
-    // Its place in the list: 1 to 9 connect from anywhere on the page.
+    property var net
     property int number: 0
-    mark: number > 0 && number < 10 ? String(number) : ""
-
-    title: net.ssid
-    current: net.active
-    busy: Status.wifiBusy === net.ssid
-    detail: net.active ? "Connected" : (net.known ? "Saved" : Format.security(net))
-    trailingIcon: net.active ? "check" : (net.security === "open" ? "" : "lock")
-    leading: Component {
-        SignalBars {
-            signal: row.net.signal
-            color: row.net.active ? Theme.accent : Theme.text
-        }
+    readonly property bool selected: activeFocus
+    readonly property bool busy: net && Status.wifiBusy === net.ssid
+    // Forget waits for a second Delete within three seconds.
+    property bool armed: false
+    Timer {
+        id: disarm
+        interval: 3000
+        onTriggered: row.armed = false
     }
-    onActivated: {
-        if (net.active) return;
+    Feel {
+        selected: row.selected
+        busy: row.busy
+        armed: row.armed
+    }
+    implicitHeight: 40
+    activeFocusOnTab: true
+    onActiveFocusChanged: if (!activeFocus)
+        armed = false
+    Accessible.role: Accessible.Button
+    Accessible.name: net ? net.ssid : ""
+    Accessible.description: net ? (net.signal + " percent, " + (net.known ? "saved" : Format.security(net))) : ""
+
+    function connect() {
+        if (!net || net.active)
+            return;
         // Saved and open networks connect at once. WEP needs no prompt:
-        // simurvan refuses it with a clear reason, which the page shows. An
-        // enterprise network asks for its user name and password right on
-        // the Wi-Fi page (ADR 0187), as a password network asks for its
-        // password.
-        if (net.known || ["open", "wep"].includes(net.security)) Status.connect(net.ssid);
-        else {
+        // simurvan refuses it with a clear reason, said on the summary.
+        // A password or enterprise network asks right on this page.
+        if (net.known || ["open", "wep"].includes(net.security)) {
+            row.asked(net.ssid);
+            Status.connect(net.ssid);
+        } else {
             Ui.wifiEnterprise = net.security === "enterprise";
             Ui.wifiTarget = net.ssid;
-            Ui.open("wifi");
         }
     }
-    onRemoved: if (net.known) Status.forget(net.ssid)
+    // The page's 1 to 9 call this.
+    signal activated
+    // The network this row asked to join, for the page to say when it did.
+    signal asked(string ssid)
+    onActivated: connect()
+
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+            row.connect();
+            event.accepted = true;
+        } else if ((event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) && net.known) {
+            if (row.armed) {
+                row.armed = false;
+                Status.forget(net.ssid);
+            } else {
+                row.armed = true;
+                disarm.restart();
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Escape && row.armed) {
+            row.armed = false;
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right)
+            event.accepted = true;
+    }
+
+    Label {
+        id: num
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        width: 14
+        text: row.number > 0 && row.number < 10 ? String(row.number) : ""
+        small: true
+        font.family: Theme.fontMono
+        color: row.selected ? Theme.accent : Theme.muted
+    }
+    SignalBars {
+        id: bars
+        anchors.left: num.right
+        anchors.leftMargin: 6
+        anchors.verticalCenter: parent.verticalCenter
+        signal: row.net ? row.net.signal : 0
+        color: row.selected ? Theme.accent : Theme.text
+    }
+    Label {
+        anchors.left: bars.right
+        anchors.leftMargin: 12
+        anchors.right: tail.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: parent.verticalCenter
+        elide: Text.ElideRight
+        text: row.net ? row.net.ssid : ""
+        color: row.selected || (row.net && row.net.known) ? Theme.text : Theme.subtext
+    }
+    Label {
+        id: tail
+        anchors.right: lock.visible ? lock.left : parent.right
+        anchors.rightMargin: lock.visible ? 8 : 0
+        anchors.verticalCenter: parent.verticalCenter
+        text: row.armed ? "Delete again to forget" : row.busy ? "Connecting…" : row.net && row.net.known ? "Saved" : ""
+        small: true
+        color: row.armed ? Theme.danger : row.busy ? Theme.accent : (row.selected ? Theme.subtext : Theme.muted)
+    }
+    Icon {
+        id: lock
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        visible: row.net && row.net.security !== "open" && !row.armed
+        name: "lock"
+        size: 13
+        color: Theme.muted
+    }
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: {
+            row.forceActiveFocus();
+            row.connect();
+        }
+    }
 }

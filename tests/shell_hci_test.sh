@@ -68,6 +68,18 @@ ok("Display keys follow the chosen row", "hints: root.hints" in dsp and '["A", "
 ok("Display keeps the keyboard", "onActiveFocusItemChanged" in dsp and "KeyNavigation" not in dsp)
 ok("Display rows step with arrows, dimmed at the ends", "steps: true" in dsp and "atEnd:" in dsp and "property bool steps" in rd("shell/components/PanelRow.qml"))
 
+# ADR 0204: Wi-Fi follows ADR 0200.
+wp = rd("shell/panels/pages/WifiPage.qml")
+wr = rd("shell/components/WifiRow.qml")
+ok("Wi-Fi opens with one large summary line", "id: summary" in wp and "24 * Appearance.textScale" in wp)
+ok("Wi-Fi says it joined on the summary", 'summary.say("Connected")' in wp and "signal asked(string ssid)" in wr)
+ok("Wi-Fi rows answer with Feel: chosen, busy, armed", re.search(r"Feel \{\s*selected: row\.selected\s*busy: row\.busy\s*armed: row\.armed", wr) is not None)
+ok("Wi-Fi forgets only on a second Delete", re.search(r"row\.armed = true;\s*disarm\.restart\(\);", wr) is not None and "Delete again to forget" in wr)
+ok("Wi-Fi keys follow the chosen row", "hints: root.hints" in wp and '["Del", "Forget"]' in wp)
+ok("Wi-Fi keeps the keyboard when the list is made again", "function refind()" in wp and "root.chosen" in wp and "KeyNavigation" not in wp + wr)
+ok("Wi-Fi says what to do when nothing is in range", "R looks again." in wp)
+ok("Wi-Fi has no accent box round the network in use", "border.color: root.activeNet ? Theme.accent" not in wp and "color: Theme.accentSoft" not in wp)
+
 print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY
