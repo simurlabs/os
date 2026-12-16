@@ -29,7 +29,7 @@ Singleton {
     property var battery: null       // { percent, state, minutes, low }
     property var brightness: null    // percent or null
     property var powerProfile: null  // "power-saver" | "balanced" | "performance" | null
-    property var dnd: null           // bool or null (mako not running)
+    property var dnd: null           // bool (simurvan dnd; ADR 0194), null before the first read
     property bool nightLight: false
     property bool online: false      // the status process is delivering
 

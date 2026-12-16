@@ -72,6 +72,7 @@ hl.bind(key("CTRL + Escape"), run(panel .. " toggle power"))
 hl.bind(key("CTRL + N"), run(panel .. " toggle project"))
 hl.bind(key("CTRL + K"), run(panel .. " toggle keyboard"))
 hl.bind(key("CTRL + U"), run(panel .. " toggle media"))
+hl.bind(key("CTRL + I"), run(panel .. " toggle notifications"))
 -- hyprlock itself, never only a lock request through logind (audit UI-3:
 -- with no hypridle listening, that request locks nothing). It works on the
 -- lock screen too (ADR 0157): when the lock screen died and left the

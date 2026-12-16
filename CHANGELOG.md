@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (notifications in the shell; ADR 0194)
+
+- Notifications are the shell's own: square cards in the corner on the bar's side with the app's icon, its buttons, a reply field and a "Copy" button for a verification code; a notification centre (SUPER+CTRL+I, the bar's bell, the menu) groups them by app with do not disturb and daily quiet hours; cards wait while an app fills the screen, critical ones always show. Only bold, italic, underline, line breaks and safe http(s) links are drawn. Do not disturb is remembered by `simurvan dnd` and works without mako, which stays only as the fallback when the shell is not running. Tests: `tests/shell_notifications_test.sh` (fails on main), `simurvan-status` `dnd_is_remembered_and_holds_without_mako`.
+
 ### Added (the OSD; ADR 0193)
 
 - When volume, the microphone, brightness or the keyboard layout changes, a small square card shows it for 1.4 s on the screen in use, on the bar's side: the icon, the name, the value, and a saffron line sliding to the new level. It takes no input and stays quiet while the desktop starts. `qs ipc call shell brightness <percent>` sets brightness. Tests: `tests/shell_bar_test.sh` (fails on main).

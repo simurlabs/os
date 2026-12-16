@@ -99,6 +99,9 @@ jobs:
       - run: bash tests/shell_logic_test.sh
       # ADR 0185-0188: the bar, its panels, their keys and the menu agree.
       - run: bash tests/shell_bar_test.sh
+      # ADR 0194: notifications in the shell (what a card draws, codes,
+      # quiet hours, the centre, the key, mako only as the fallback).
+      - run: bash tests/shell_notifications_test.sh
       - run: bash tests/client_env_test.sh
       - run: bash tests/rollback_pending_hook_test.sh
       # ADR 0050: the login's safety net (the text login, the login watch).

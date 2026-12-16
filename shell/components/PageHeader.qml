@@ -12,7 +12,7 @@ Item {
     // The panel's mark: its icon on a raised square (ADR 0187).
     property string icon: ({ wifi: "wifi", bluetooth: "bluetooth", sound: "volume",
         display: "sun", monitor: "monitor", battery: "zap", calendar: "calendar", power: "power",
-        keys: "keyboard", project: "folder", keyboard: "keyboard", media: "music" })[Ui.page] || ""
+        keys: "keyboard", project: "folder", keyboard: "keyboard", media: "music", notifications: "bell" })[Ui.page] || ""
     // The key that opens this panel; by default the open page's.
     property var keys: Shortcuts.of(Ui.page)
     default property alias trailing: slot.data

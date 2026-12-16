@@ -1,6 +1,9 @@
 -- Simurvan: what starts with the desktop (system layer).
--- The shell (rail, island, panels) is Quickshell; mako shows
--- notifications; hyprsunset is night light; hypridle dims and locks.
+-- The shell (rail, bar, panels) is Quickshell and shows notifications
+-- itself (ADR 0194); mako is not started here: D-Bus starts it only when a
+-- notification comes while the shell is not running, and the shell takes
+-- the service back once mako shows nothing. hyprsunset is night light;
+-- hypridle dims and locks.
 --
 -- hypridle is a user service (simurvan-hypridle.service, Restart=on-failure)
 -- started the moment Hyprland is up, before the shell (audit UI-3): until
@@ -9,8 +12,8 @@
 -- first; a failed unit from an earlier session is cleared; at the end of
 -- the session it is stopped. Lock and Sleep in the desktop start hyprlock
 -- themselves (bin/lock).
--- The shell and mako draw, so they start with this machine's client
--- environment (simurvan.client, ADR 0036). shell-watch restarts the shell
+-- The shell draws, so it starts with this machine's client environment
+-- (simurvan.client, ADR 0036; client-env hands it to D-Bus too, for mako). shell-watch restarts the shell
 -- once in software rendering when its rail and island are not on the
 -- screen after 30 s, and says so; once on the screen, it starts the shell
 -- again when it stops, a bounded number of times (ADR 0161). hardware-notice says, when drivers wait
@@ -31,7 +34,6 @@
 local function helpers()
     if rawget(_G, "simurvan_helpers_started") then return end
     _G.simurvan_helpers_started = true
-    hl.exec_cmd(simurvan.client .. "mako")
     hl.exec_cmd("hyprsunset")
     hl.exec_cmd("systemctl --user start hyprpolkitagent")
     hl.exec_cmd("/usr/share/simurvan/bin/hardware-notice")

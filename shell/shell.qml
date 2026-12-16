@@ -71,13 +71,18 @@ ShellRoot {
         model: shellRoot.drawNothing ? [] : Quickshell.screens
         Osd {}
     }
+    // ADR 0194: notification cards, in the corner on the bar's side.
+    Variants {
+        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        Toasts {}
+    }
     HandoffCover {}
 
     IpcHandler {
         target: "shell"
 
-        // A page of Ui.pages: wifi, bluetooth, sound, display, monitor,
-        // battery, calendar, power, keys, project, keyboard.
+        // A page of Ui.pages: wifi, bluetooth, sound, display, battery,
+        // calendar, power, keys, project, keyboard, media, notifications.
         function toggle(page: string): void { Ui.toggle(page); }
         // The Simurvan menu (ADR 0188).
         function launcher(): void { Ui.launcher(); }
@@ -88,6 +93,8 @@ ShellRoot {
         function open(page: string): void { Ui.open(page); }
         function close(): void { Ui.close(); Ui.switcher = false; }
         function projects(): void { Ui.toggleSwitcher(); }
+        // The notification centre (ADR 0194).
+        function notifications(): void { Ui.toggle("notifications"); }
         function focus(): void { Focus.toggle(); }
         // Brightness in percent, the OSD showing it (keys, scripts).
         function brightness(percent: int): void { Status.setBrightness(Math.max(1, Math.min(100, percent))); }
@@ -99,5 +106,6 @@ ShellRoot {
         Status.online;
         Layers.bar;
         Menu.items;
+        Notifications.unread;
     }
 }

@@ -24,6 +24,7 @@ Singleton {
         ["panel:battery", "Battery", "battery power profile performance saver", "zap", "Panel"],
         ["panel:media", "Media", "media music player playing song video pause play next", "music", "Panel"],
         ["panel:calendar", "Calendar", "calendar date month jalali persian", "calendar", "Panel"],
+        ["panel:notifications", "Notifications", "notifications notification centre center history bell messages", "bell", "Panel"],
         ["toggle:dnd", "Do not disturb", "dnd do not disturb notifications quiet silent", "bell-off", "Switch"],
         ["toggle:night", "Night light", "night light warm blue light", "moon", "Switch"],
         ["toggle:awake", "Keep awake", "keep awake caffeine inhibit idle sleep", "coffee", "Switch"],

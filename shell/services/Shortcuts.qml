@@ -20,7 +20,8 @@ Singleton {
         "keys": ["SUPER", "/"],
         "project": ["SUPER", "CTRL", "N"],
         "keyboard": ["SUPER", "CTRL", "K"],
-        "media": ["SUPER", "CTRL", "U"]
+        "media": ["SUPER", "CTRL", "U"],
+        "notifications": ["SUPER", "CTRL", "I"]
     })
 
     // The keys panel, in the order a person learns them.
@@ -54,6 +55,7 @@ Singleton {
             [["SUPER", "CTRL", "L"], "Lock"],
             [["SUPER", "CTRL", "K"], "Keyboard"],
             [["SUPER", "CTRL", "U"], "Media"],
+            [["SUPER", "CTRL", "I"], "Notifications"],
             [["SUPER", "CTRL", "Esc"], "Power"]
         ] },
         { title: "Tools", keys: [

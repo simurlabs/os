@@ -6,6 +6,7 @@ import Quickshell.Services.Pipewire
 import Quickshell.Widgets
 import qs.services
 import qs.components
+import "../services/Notify.js" as Notify
 
 // The bar (ADR 0187): one square strip along the bottom edge. Left, what
 // you work in (the launcher, workspaces, project and branch); middle, the
@@ -460,6 +461,27 @@ PanelWindow {
                 }
             }
             Sep { visible: mediaCell.visible }
+
+            // Notifications (ADR 0194): the bell and how many are unread,
+            // only while some are (or unfolded); it opens the centre.
+            BarCell {
+                id: notifCell
+                letter: "I"
+                page: "notifications"
+                visible: Notifications.unread > 0 || win.full
+                screenName: win.screenName
+                label: "Notifications" + (Notifications.unread > 0 ? ", " + Notifications.unread + " unread" : "")
+                tip: Notifications.unread > 0 ? Notifications.unread + " unread · SUPER+CTRL+I" : "Notifications · SUPER+CTRL+I"
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: Notifications.unread > 0 ? "bell-ring" : "bell"; size: 16; color: Notifications.unread > 0 && !notifCell.lit ? Theme.accent : notifCell.ink }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: Notifications.unread > 0
+                    text: Notify.countLabel(Notifications.unread)
+                    font.family: Theme.fontMono
+                    font.pixelSize: 12
+                    color: notifCell.lit ? notifCell.ink : Theme.accent
+                }
+            }
 
             // The switches (ADR 0190), always shown: dim when off, saffron
             // when on. Their letters work in bar mode (SUPER+X).
