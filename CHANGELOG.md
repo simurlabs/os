@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (ISO test follows the Shab default; ADR 0186)
+
+- `tests/iso_test.sh` CR-14 still expected `chini` as the theme a new `system.toml` names; since ADR 0186 it is `shab`, so CI failed on every push. The check now expects `shab`.
+
 ### Changed (Quieter panels; ADR 0208)
 
 - Panel headers show only the title (and back on a sub-page); the keys at a panel's foot and Wi-Fi's network numbers show only once the keyboard is in use, as quiet words; notifications name each app without a mark, count or x. Tests: `tests/shell_hci_test.sh`.

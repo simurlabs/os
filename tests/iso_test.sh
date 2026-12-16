@@ -232,16 +232,16 @@ if [[ -n $BIN && -x $BIN ]]; then
     cfg_run() { env -i HOME="$h" PATH="$h/bin:/usr/bin:/bin" XDG_CONFIG_HOME="$h/.config" \
         SIMURVAN_SKEL="$ROOT/system/usr/share/simurvan/skel" bash "$SETUP"; }
     set_theme() { sed -i "s/^theme = .*/theme = \"$1\"/" "$c/simurvan/system.toml"; }
-    expect 0 "CR-14: system.toml names a theme" grep -qx 'theme = "chini"' "$c/simurvan/system.toml"
+    expect 0 "CR-14: system.toml names a theme" grep -qx 'theme = "shab"' "$c/simurvan/system.toml"
     expect 0 "CR-14: setup-user renders system.toml's theme" cfg_run
-    expect 0 "CR-14: ... which is chini" grep -q 'theme chini' "$c/mako/simurvan-theme"
+    expect 0 "CR-14: ... which is shab (ADR 0186)" grep -q 'theme shab' "$c/mako/simurvan-theme"
     set_theme lajvard
     expect 0 "CR-14: setup-user runs after appearance.theme changed" cfg_run
     expect 0 "CR-14: appearance.theme reaches mako" grep -q 'theme lajvard' "$c/mako/simurvan-theme"
     set_theme lajvrad
     expect 1 "CR-14: a theme that is not built in stops setup-user" cfg_run
     expect 0 "CR-14: ... and the theme files stay" grep -q 'theme lajvard' "$c/mako/simurvan-theme"
-    set_theme chini
+    set_theme shab
     no_desktop_start() { ! grep -qs 'simurvan: start desktop' "$h/.bash_profile"; }
     expect 0 "SH-H1: setup-user starts no desktop from ~/.bash_profile" no_desktop_start
     # The user layer (ADR 0028): one stub per section, never overwritten.
