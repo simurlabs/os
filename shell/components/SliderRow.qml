@@ -57,14 +57,14 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width
             height: 6
-            radius: 3
+            radius: Theme.radiusControl
             color: Theme.raised
         }
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width * root.value / 100
             height: 6
-            radius: 3
+            radius: Theme.radiusControl
             color: root.dim ? Theme.muted : Theme.accent
         }
         Rectangle {
@@ -73,7 +73,7 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             width: 16
             height: 16
-            radius: 8
+            radius: Theme.radiusControl
             color: Theme.surface
             border.color: root.dim ? Theme.muted : Theme.accent
             border.width: 2
@@ -82,7 +82,7 @@ FocusScope {
             anchors.centerIn: knob
             width: 24
             height: 24
-            radius: 12
+            radius: Theme.radiusControl
             color: "transparent"
             border.color: Theme.accent
             border.width: 2

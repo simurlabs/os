@@ -329,10 +329,10 @@ hl.config({{
     }},
 }})
 ",
-        border = t.shape.border_width.max(1),
+        border = t.shape.window_border,
         accent = c.accent.hex(),
         inactive = c.border.hex(),
-        radius = t.shape.radius_window,
+        radius = t.shape.window_rounding,
         ink = c.text.hex(),
         night = COMPOSITOR_NIGHT,
     );
@@ -557,6 +557,36 @@ mod tests {
         let v: serde_json::Value =
             serde_json::from_str(&j).unwrap_or_else(|e| panic!("invalid JSON: {e}\n{j}"));
         assert_eq!(v["name"], "my \"dusk\" \\ theme");
+    }
+
+    #[test]
+    fn windows_are_square_with_a_two_pixel_border_by_default() {
+        // ADR 0185: every built-in theme, and a theme that names neither
+        // knob, gives Hyprland rounding 0 and border_size 2.
+        for th in all() {
+            let r = render(&th, Target::Hyprland);
+            assert!(r.contains("rounding = 0,"), "{}: {r}", th.name);
+            assert!(r.contains("border_size = 2,"), "{}: {r}", th.name);
+            assert_eq!(th.shape.radius_window, 0, "{}: shell corners", th.name);
+        }
+        let src = crate::BUILTIN[0]
+            .1
+            .replace("radius_window = 0", "radius_window = 12");
+        let th = Theme::from_toml_str(&src).expect("parses");
+        assert!(render(&th, Target::Hyprland).contains("rounding = 0,"));
+    }
+
+    #[test]
+    fn window_knobs_are_their_own() {
+        let src = crate::BUILTIN[0]
+            .1
+            .replace("[shape]", "[shape]\nwindow_rounding = 6\nwindow_border = 3");
+        let th = Theme::from_toml_str(&src).expect("parses");
+        let r = render(&th, Target::Hyprland);
+        assert!(
+            r.contains("rounding = 6,") && r.contains("border_size = 3,"),
+            "{r}"
+        );
     }
 
     #[test]

@@ -7,7 +7,10 @@ Rectangle {
     property Item target: parent
     anchors.fill: parent
     anchors.margins: -4
-    radius: (target && target.radius !== undefined ? target.radius : Theme.radiusControl) + 4
+    radius: {
+        const r = target && target.radius !== undefined ? target.radius : Theme.radiusControl;
+        return r > 0 ? r + 4 : 0;   // square stays square (ADR 0185)
+    }
     color: "transparent"
     border.color: Theme.accent
     border.width: 2

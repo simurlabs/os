@@ -20,7 +20,7 @@ Item {
                 Rectangle {
                     width: keyText.implicitWidth + 12
                     height: 20
-                    radius: 5
+                    radius: Theme.radiusControl
                     color: Theme.raised
                     border.color: Theme.border
                     border.width: 1

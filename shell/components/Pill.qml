@@ -22,7 +22,7 @@ Rectangle {
     implicitHeight: 44
     width: implicitWidth
     height: implicitHeight
-    radius: 22
+    radius: Theme.radiusControl
     color: fill
     Behavior on color { ColorAnimation { duration: Theme.motion } }
 

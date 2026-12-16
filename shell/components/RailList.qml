@@ -46,7 +46,7 @@ Card {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 3
                     height: 20
-                    radius: 2
+                    radius: Theme.radiusControl
                     color: Theme.accent
                 }
                 Item {

@@ -40,7 +40,7 @@ Rectangle {
                 required property var modelData
                 width: (root.width - 6) / root.options.length
                 height: parent.height
-                radius: Theme.radiusControl - 2
+                radius: Math.max(0, Theme.radiusControl - 2)
                 color: modelData.id === root.current ? Theme.surface : "transparent"
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: modelData.label

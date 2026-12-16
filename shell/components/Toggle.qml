@@ -19,7 +19,7 @@ Rectangle {
 
     implicitWidth: 40
     implicitHeight: 24
-    radius: 12
+    radius: Theme.radiusControl
     color: on ? Theme.accent : Theme.raised
     border.color: on ? Theme.accent : Theme.border
     border.width: 1
@@ -33,7 +33,7 @@ Rectangle {
     Rectangle {
         width: 18
         height: 18
-        radius: 9
+        radius: Theme.radiusControl
         y: 3
         x: root.on ? root.width - width - 3 : 3
         color: root.on ? Theme.accentInk : Theme.surface
