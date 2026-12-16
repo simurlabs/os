@@ -5,12 +5,16 @@ import qs.services
 Item {
     id: root
     property var hints: []   // [[key, label], ...]
-    implicitHeight: 34
+    // As tall as its lines: a narrow panel wraps them downward, never over
+    // the rows above (ADR 0198).
+    implicitHeight: flow.implicitHeight + 14
     Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.border }
     Flow {
+        id: flow
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        anchors.top: parent.top
+        anchors.topMargin: 14
         spacing: 14
         Repeater {
             model: root.hints
