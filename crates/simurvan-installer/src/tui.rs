@@ -2446,6 +2446,7 @@ pub fn render_all(dir: &std::path::Path) -> Result<(), String> {
     shot("1-keyboard", &a)?;
     a.screen = Screen::Disk;
     shot("2-disk", &a)?;
+    choice_cells(dir, "c-disk-laptop", &a)?;
     a.enter_how();
     a.how = HowStep::Encrypt;
     a.encrypt = 1;
@@ -2495,6 +2496,104 @@ pub fn render_all(dir: &std::path::Path) -> Result<(), String> {
     shot("9-done", &a)?;
     a.recovery = Some("123456-234567-345678-456789-567890-678901-789012-890123".into());
     shot("9-done-recovery-key", &a)?;
+    render_choices(dir)
+}
+
+/// Disk, How and Summary cell by cell (ADR 0182) for
+/// `packaging/console-font/screen.py`, at the console each common screen
+/// gets from `console-font` (1366x768 in simurvan-16: 170x48; 1920x1080 in
+/// simurvan-24: 160x45; 3840x2160 in simurvan-32: 240x67) and at 80x25:
+/// a VM's virtio disk that an earlier install filled (no model, no free
+/// space), erased without and with encryption, and the laptop's two disks.
+fn choice_cells(dir: &std::path::Path, name: &str, a: &App) -> Result<(), String> {
+    for (w, h) in [(170, 48), (160, 45), (240, 67), (80, 25)] {
+        std::fs::write(
+            dir.join(format!("{name}-{w}x{h}.cells")),
+            render_cells(a, w, h),
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(
+            dir.join(format!("{name}-{w}x{h}.txt")),
+            render_text(a, w, h),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// A VM's virtio disk that an earlier install filled (no model, a GPT
+/// table without free space), its keyboard and time zone, at *Disk*:
+/// what Disk, How and Summary are drawn with in [`render_choices`] and
+/// their tests.
+///
+/// # Errors
+///
+/// Fails when the example lsblk answer does not parse.
+fn sample_vm() -> Result<App, String> {
+    let vm = disks::parse(
+        r#"{"blockdevices":[
+          {"path":"/dev/vda","type":"disk","size":32212254720,"model":null,"serial":null,"tran":"virtio","rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null],
+           "children":[{"path":"/dev/vda1","type":"part","size":1073741824,"fstype":"vfat","label":null,"mountpoints":[null]},
+                       {"path":"/dev/vda2","type":"part","size":31137447936,"fstype":"ext4","label":"simurvan","mountpoints":[null]}]}]}"#,
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut a = App::new(Vec::new(), vm);
+    if let Some(d) = a.disks.first_mut() {
+        d.table = Some(disks::Table {
+            label: "gpt".into(),
+            sector: 512,
+            gaps: Vec::new(),
+            numbers: vec![1, 2],
+            reclaim: Vec::new(),
+            reclaim_at: Vec::new(),
+        });
+    }
+    a.medium = Verdict::Good {
+        key: medium::RELEASE_PRIMARY_FPR.into(),
+        signer: Signer::Release,
+        files: 31,
+    };
+    a.set_regions(
+        vec![Zone {
+            country: "Iran".into(),
+            code: "IR".into(),
+            city: "Tehran".into(),
+            zone: "Asia/Tehran".into(),
+            aliases: &[],
+        }],
+        vec!["us".into()],
+    );
+    a.since = SINCE_MAX;
+    a.screen = Screen::Disk;
+    a.you = [
+        "Saman Shirdel".into(),
+        "saman".into(),
+        "secret".into(),
+        "secret".into(),
+        "saman-simurvan".into(),
+    ];
+    Ok(a)
+}
+
+/// The screens [`choice_cells`] draws, with [`sample_vm`].
+fn render_choices(dir: &std::path::Path) -> Result<(), String> {
+    let cells = |name: &str, a: &App| choice_cells(dir, name, a);
+    let mut a = sample_vm()?;
+    cells("c-disk-vm", &a)?;
+    a.enter_how();
+    cells("c-how-vm", &a)?;
+    a.how = HowStep::Encrypt;
+    a.encrypt = 0;
+    a.plan = Plan::new(&a.disks, a.answers()).ok();
+    a.screen = Screen::Summary;
+    a.focus = 1;
+    cells("c-summary-erase", &a)?;
+    a.encrypt = 1;
+    a.pass = ["simurgh-of-qaf".into(), "simurgh-of-qaf".into()];
+    a.plan = Plan::new(&a.disks, a.answers()).ok();
+    a.focus = 0;
+    cells("c-summary-encrypted", &a)?;
     Ok(())
 }
 
@@ -2809,7 +2908,7 @@ mod tests {
         // No free space on this disk: erasing it is the one way, said why.
         assert_eq!(a.screen, Screen::How);
         assert_eq!(a.ways, [Install::Disk]);
-        assert!(render_text(&a, 100, 34).contains("Not next to what is there"));
+        assert!(render_text(&a, 100, 34).contains("Install next to what is there  \u{2014}  "));
         let _ = a.key(key(KeyCode::Enter));
         // Encryption: yes, then the passphrase twice.
         let _ = a.key(key(KeyCode::Down));
@@ -2864,9 +2963,9 @@ mod tests {
             "Saman Shirdel",
             "saman",
             "Iran \u{2014} Tehran (Asia/Tehran)",
-            "on, with a recovery key",
+            "passphrase at start-up, recovery key at the end",
             "Linux \u{201c}old\u{201d} 40 GB",
-            "Everything on QEMU HARDDISK \u{00B7} 40 GB will be erased.",
+            "Everything on QEMU HARDDISK \u{00B7} 40 GB (vda) will be erased.",
         ] {
             assert!(text.contains(said), "{said} missing:\n{text}");
         }
@@ -3412,7 +3511,7 @@ mod tests {
         a.screen = Screen::Disk;
         let _ = a.key(key(KeyCode::Enter));
         assert_eq!(a.ways, [Install::Free, Install::Disk]);
-        assert!(render_text(&a, 100, 34).contains("every other partition is kept"));
+        assert!(render_text(&a, 100, 34).contains("Every partition already on the disk is kept."));
         // Esc walks back one step at a time.
         let _ = a.key(key(KeyCode::Enter));
         assert_eq!(a.how, HowStep::Encrypt);
@@ -5502,5 +5601,125 @@ mod tests {
         );
         let _ = a.key(key(KeyCode::Esc));
         assert_eq!(a.screen, Screen::Welcome);
+    }
+
+    /// The console sizes the screens are checked at (ADR 0182): 1366x768,
+    /// 1920x1080 and 3840x2160 in the font `console-font` picks for each,
+    /// and 80x25.
+    const CONSOLES: [(u16, u16); 4] = [(170, 48), (160, 45), (240, 67), (80, 25)];
+
+    /// The VM's disk at *Summary*: erased, encrypted or not.
+    fn summary_of(encrypt: bool) -> App {
+        let mut a = sample_vm().expect("sample");
+        a.enter_how();
+        a.encrypt = usize::from(encrypt);
+        if encrypt {
+            a.pass = ["simurgh-of-qaf".into(), "simurgh-of-qaf".into()];
+        }
+        a.plan = Plan::new(&a.disks, a.answers()).ok();
+        assert!(a.plan.is_some());
+        a.screen = Screen::Summary;
+        a
+    }
+
+    /// ADR 0182: a disk without a model is named by how it is attached,
+    /// its kernel name dim right beside it, and its map's legend names
+    /// every stretch with a swatch in the stretch's colour.
+    #[test]
+    fn a_disk_without_a_model_is_named_by_how_it_is_attached() {
+        let a = sample_vm().expect("sample");
+        assert_eq!(disk_map::name(&a.disks[0]), "Virtio disk");
+        for (w, h) in CONSOLES {
+            let text = render_text(&a, w, h);
+            assert!(
+                text.contains("\u{203a} Virtio disk \u{00B7} 30 GB  vda "),
+                "{w}x{h}:\n{text}"
+            );
+            assert!(
+                text.contains("\u{2584}\u{2584} start-up 1 GB    \u{2584}\u{2584} Linux \u{201c}simurvan\u{201d} 29 GB"),
+                "{w}x{h}:\n{text}"
+            );
+        }
+    }
+
+    /// ADR 0182: a way the disk does not offer is a row that cannot be
+    /// chosen, its reason on the same line, in the disk screen's units.
+    #[test]
+    fn how_says_why_a_way_is_not_offered_on_one_line() {
+        let mut a = sample_vm().expect("sample");
+        a.enter_how();
+        assert_eq!(a.ways, [Install::Disk]);
+        for (w, h) in CONSOLES {
+            let text = render_text(&a, w, h);
+            assert!(
+                text.contains("How should Simurvan use this disk?"),
+                "{w}x{h}:\n{text}"
+            );
+            assert!(
+                text.contains("Install next to what is there  \u{2014}  needs 20 GB of free space"),
+                "{w}x{h}:\n{text}"
+            );
+            assert!(
+                !text.contains("GiB") && !text.contains("onto Disk"),
+                "{w}x{h}:\n{text}"
+            );
+        }
+    }
+
+    /// ADR 0182: the summary in three groups, the user once and as the
+    /// administrator, the keyboard by its name, the erase in one line
+    /// naming the disk, and the buttons on every console size.
+    #[test]
+    fn the_summary_is_grouped_and_whole_on_every_console() {
+        for encrypt in [false, true] {
+            let a = summary_of(encrypt);
+            for (w, h) in CONSOLES {
+                let text = render_text(&a, w, h);
+                for said in [
+                    "Storage \u{2500}",
+                    "You \u{2500}",
+                    "This computer \u{2500}",
+                    "Disk           Virtio disk \u{00B7} 30 GB  vda",
+                    "Username       saman (administrator)",
+                    "Computer name  saman-simurvan",
+                    "Keyboard       English (US)",
+                    if encrypt {
+                        "Encryption     On"
+                    } else {
+                        "Encryption     Off"
+                    },
+                    "Everything on Virtio disk \u{00B7} 30 GB (vda) will be erased.",
+                    "\u{2039} Change something        Install Simurvan",
+                ] {
+                    assert!(text.contains(said), "{w}x{h}: {said} missing:\n{text}");
+                }
+                for gone in ["looks after", "Your name", "User  ", "Keyboard       us"] {
+                    assert!(!text.contains(gone), "{w}x{h}: {gone} still there:\n{text}");
+                }
+            }
+        }
+    }
+
+    /// ADR 0182: the key captions are parchment on every screen, as
+    /// legible on *Summary* as anywhere.
+    #[test]
+    fn the_key_captions_are_legible() {
+        let a = summary_of(false);
+        let mut t = Terminal::new(ratatui::backend::TestBackend::new(160, 45)).expect("terminal");
+        t.draw(|f| draw(f, &a)).expect("draw");
+        let buf = t.backend().buffer().clone();
+        let y = (0..45)
+            .rev()
+            .find(|&y| {
+                (0..160)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+                    .contains("choose")
+            })
+            .expect("the footer");
+        let x = (0..155)
+            .find(|&x| (x..x + 6).map(|x| buf[(x, y)].symbol()).collect::<String>() == "choose")
+            .expect("choose");
+        assert_eq!(buf[(x, y)].fg, view_theme::PARCHMENT);
     }
 }
