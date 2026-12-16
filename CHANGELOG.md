@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Battery, calm and whole; ADR 0201)
+
+- The Battery panel opens with the percent, the time left or to full and the power drawn in watts, over one clear bar. Below: power mode, stop charging at 80 percent where the battery supports it (through UPower), and health with its cycle count, whose details open with Enter. Tests: `tests/shell_battery_test.sh` (fails before).
+
 ### Changed (How panels answer a person; ADR 0200)
 
 - Panel rows share one answer (`components/Feel.qml`): a quiet fill when chosen, a running line while the system works, the result said on the row for a moment, a second Delete before forgetting, keys at the foot that match the chosen row, a summary line first, bars that ease to new values, and the keyboard kept on the panel when rows are made again (this fixes Sound dropping it after a level step). Tests: `tests/shell_hci_test.sh` (fails before).

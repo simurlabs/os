@@ -275,6 +275,7 @@ FocusScope {
                 event.accepted = true;
             }
             else if (event.key === Qt.Key_Escape && row.armed) { row.armed = false; event.accepted = true; }
+            else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) event.accepted = true;
         }
         Icon {
             id: ic
