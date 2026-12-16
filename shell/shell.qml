@@ -66,6 +66,11 @@ ShellRoot {
         model: Quickshell.screens
         Launcher {}
     }
+    // ADR 0193: what a key just changed, for a moment.
+    Variants {
+        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        Osd {}
+    }
     HandoffCover {}
 
     IpcHandler {
@@ -84,6 +89,8 @@ ShellRoot {
         function close(): void { Ui.close(); Ui.switcher = false; }
         function projects(): void { Ui.toggleSwitcher(); }
         function focus(): void { Focus.toggle(); }
+        // Brightness in percent, the OSD showing it (keys, scripts).
+        function brightness(percent: int): void { Status.setBrightness(Math.max(1, Math.min(100, percent))); }
     }
 
     // Keep the theme and status singletons alive from the start.

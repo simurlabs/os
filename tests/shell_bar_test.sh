@@ -149,6 +149,16 @@ ok("0192: no separate Monitors panel or key",
 cell = open(os.path.join(shell, "components/BarCell.qml")).read()
 ok("0192: the lit cell's thread grows from its middle", "width: root.lit ? parent.width - 8 : 0" in cell and "Easing.OutBack" in cell)
 
+# The OSD (ADR 0193): sound, microphone, brightness, layout; on the
+# screen in use, on the bar's side, taking no input, quiet at start.
+osd_p = os.path.join(shell, "bar/Osd.qml")
+osd = open(osd_p).read() if os.path.exists(osd_p) else ""
+ok("0193: the OSD is made on every screen", "Osd {}" in open(os.path.join(shell, "shell.qml")).read())
+ok("0193: the OSD takes no input and stays quiet at start", "mask: Region {}" in osd and "win.ready = true" in osd)
+ok("0193: the OSD follows sound, mic, brightness and layout",
+   all(k in osd for k in ("onVolChanged", "onMicMutedChanged", "onBrightnessChanged", "onCurrentShortChanged")))
+ok("0193: the OSD shows on the bar's side", "anchors.top: Ui.barOnTop" in osd)
+
 # English everywhere (ADR 0190, Saman 2026-12-16): no Persian words in
 # the shell's text; only the optional Solar Hijri date (Clock.qml, off by
 # default, ADR 0138) writes Persian.

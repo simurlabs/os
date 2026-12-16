@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (the OSD; ADR 0193)
+
+- When volume, the microphone, brightness or the keyboard layout changes, a small square card shows it for 1.4 s on the screen in use, on the bar's side: the icon, the name, the value, and a saffron line sliding to the new level. It takes no input and stays quiet while the desktop starts. `qs ipc call shell brightness <percent>` sets brightness. Tests: `tests/shell_bar_test.sh` (fails on main).
+
 ### Changed (a calm bar; ADR 0192)
 
 - The bar is calm at rest: workspace numbers, the clock, the layout, display (its panel holds brightness, night light and each screen's resolution, rate and scale; scroll over it for brightness; the separate Monitors panel and SUPER+CTRL+M are gone, SUPER+CTRL+D opens it all), Bluetooth, network, sound, battery and power; a switch (do not disturb, night light, keep awake, microphone) shows only while it is on, a recording while it runs. SUPER+X unfolds every cell with its letter. The cell whose panel is open gets a saffron thread that grows from its middle, with a soft glow. Tests: `tests/shell_bar_test.sh` (fails on main).
