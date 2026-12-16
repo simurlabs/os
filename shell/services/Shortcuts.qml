@@ -34,7 +34,7 @@ Singleton {
             [["SUPER", "P"], "Projects"],
             [["SUPER", "CTRL", "N"], "New project"]
         ] },
-        { title: "Windows", keys: [
+        { title: "Window", keys: [
             [["SUPER", "Q"], "Close"],
             [["SUPER", "F"], "Full screen"],
             [["SUPER", "T"], "Float"],
