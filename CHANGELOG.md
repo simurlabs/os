@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Documentation (What's new in Shab)
+
+- README and the Persian README list what Shab adds, one line a feature, each with its author.
+
 ### Fixed (aarch64 builds and qrencode; ADR 0197)
 
 - Every aarch64 check failed since ADR 0197: `qrencode` was in `installer/packages/base.txt`, which is also the aarch64 copy's roots, and the aarch64 lock does not carry it. It is now installed with the base tools instead, as other packages awaiting the next lock are, and the Wi-Fi panel hides Share (and Q) where `qrencode` is missing.
