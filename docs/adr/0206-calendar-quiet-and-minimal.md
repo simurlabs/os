@@ -29,6 +29,13 @@ month, so no day could be chosen.
 5. The month slides 14 px from the way it turned and fades in; nothing moves
    with reduced motion. Keys at the foot name T only away from today.
 
+6. Square (Saman, 2026-12-16): the panel is as tall as it is wide (600 by
+   600; the page is the width less the card's 32 px of margin). To fit, the
+   first line is the chosen day rather than today: its number large, its
+   weekday and month, how far it is from today and the time on the right,
+   with the month's chevrons above them. The month takes the height left;
+   each day is a square tile inside its cell.
+
 ## Consequences
 
 - The panel has no events yet; a day can be chosen, so events can be added
@@ -37,4 +44,4 @@ month, so no day could be chosen.
 
 ## Tests
 
-`tests/shell_calendar_test.sh` (18 checks, in CI; 17 fail before; square cells added after Saman asked for a large, square calendar).
+`tests/shell_calendar_test.sh` (19 checks, in CI; square tiles and the square panel added after Saman asked for a large, square calendar).

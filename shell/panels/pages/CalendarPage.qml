@@ -4,22 +4,25 @@ import QtQuick.Window
 import qs.services
 import qs.components
 
-// Calendar (ADR 0187, 0206), quiet and minimal. Today first: the day's
-// number large, its weekday and month beside it, the time on the right,
-// and the Solar Hijri date under it when the bar shows it. Then the month
-// as bare numbers: no cell borders, the days of other months left out,
-// today a square of accent, the chosen day a quiet fill (ADR 0200). Arrows
+// Calendar (ADR 0187, 0206), quiet, minimal and square: the panel is as
+// tall as it is wide. One line first: the chosen day's number large, its
+// weekday and month beside it (the Solar Hijri date under them when the
+// bar shows it), how far it is from today and the time on the right. Then
+// the month as bare numbers in square tiles: no borders, other months'
+// days faint, always six weeks, today a square of accent, the chosen day a
+// quiet fill (ADR 0200). Arrows
 // move the chosen day (Left and Right a day, Up and Down a week), and
 // crossing a month's edge turns the month; Page Up and Page Down turn a
-// month, T comes back to today. One line under the month says the chosen
-// day in words and how far it is from today. The month slides the way it
+// month, T comes back to today. The month slides the way it
 // turns; nothing moves with reduced motion. Opened by the bar's clock or
 // SUPER+CTRL+C.
 FocusScope {
     id: root
     property Item first: grid
-    implicitHeight: col.implicitHeight
-    readonly property int preferredWidth: 540
+    // The panel is a square: the card adds 16 px of margin on each side,
+    // so the page is as tall as it is wide.
+    readonly property int preferredWidth: 600
+    implicitHeight: preferredWidth - 32
 
     readonly property date today: new Date(Clock.now.getFullYear(), Clock.now.getMonth(), Clock.now.getDate())
     // The chosen day; the month shown is the one it falls in.
@@ -72,12 +75,6 @@ FocusScope {
         const j = Clock.toJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
         return Clock.weekdaysFa[d.getDay()] + " " + Clock.digitsFa(j[2]) + " " + Clock.monthsFa[j[1] - 1] + " " + Clock.digitsFa(j[0]);
     }
-    readonly property var jalaliRange: {
-        const a = Clock.toJalali(month.getFullYear(), month.getMonth() + 1, 1);
-        const last = new Date(month.getFullYear(), month.getMonth() + 1, 0);
-        const b = Clock.toJalali(last.getFullYear(), last.getMonth() + 1, last.getDate());
-        return a[1] === b[1] ? Clock.monthsFa[a[1] - 1] + " " + Clock.digitsFa(a[0]) : Clock.monthsFa[a[1] - 1] + " – " + Clock.monthsFa[b[1] - 1] + " " + Clock.digitsFa(b[0]);
-    }
     // How far the chosen day is from today, in words.
     readonly property string distance: {
         const n = Math.round((chosen - today) / 86400000);
@@ -116,17 +113,17 @@ FocusScope {
 
     ColumnLayout {
         id: col
-        width: parent.width
+        anchors.fill: parent
         spacing: 0
 
         PageHeader {
             Layout.fillWidth: true
-            Layout.bottomMargin: 14
+            Layout.bottomMargin: 12
             title: "Calendar"
             onBack: Ui.back()
         }
 
-        // Today first: the number large, the words beside it.
+        // One line first: the chosen day, large, and how far it is.
         Item {
             Layout.fillWidth: true
             implicitHeight: Math.max(big.implicitHeight, words.implicitHeight)
@@ -134,7 +131,8 @@ FocusScope {
                 id: big
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.today.getDate()
+                width: Math.round(72 * Appearance.textScale)
+                text: root.chosen.getDate()
                 font.family: Theme.fontMono
                 font.pixelSize: Math.round(56 * Appearance.textScale)
                 font.weight: Font.Light
@@ -143,243 +141,197 @@ FocusScope {
             Column {
                 id: words
                 anchors.left: big.right
-                anchors.leftMargin: 14
-                anchors.right: clock.left
+                anchors.leftMargin: 8
+                anchors.right: side.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
                 Label {
                     width: parent.width
-                    text: root.today.toLocaleDateString(Qt.locale("en_US"), "dddd")
+                    text: root.chosen.toLocaleDateString(Qt.locale("en_US"), "dddd")
                     font.pixelSize: Math.round(16 * Appearance.textScale)
                     font.weight: Font.DemiBold
                 }
                 Label {
                     width: parent.width
-                    text: root.today.toLocaleDateString(Qt.locale("en_US"), "MMMM yyyy")
+                    text: root.chosen.toLocaleDateString(Qt.locale("en_US"), "MMMM yyyy")
                     color: Theme.subtext
                 }
                 Label {
                     width: parent.width
                     visible: root.persian
-                    text: root.fa(root.today)
+                    text: root.fa(root.chosen)
                     horizontalAlignment: Text.AlignLeft
                     font.family: Theme.fontFa
                     small: true
                     color: Theme.muted
                 }
             }
-            Label {
-                id: clock
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.topMargin: 6
-                text: Clock.time
-                font.family: Theme.fontMono
-                color: Theme.muted
-            }
-        }
-
-        // The month shown, quietly, with the way to turn it.
-        Item {
-            Layout.fillWidth: true
-            Layout.topMargin: 22
-            Layout.bottomMargin: 10
-            implicitHeight: monthName.implicitHeight
-            Label {
-                id: monthName
-                anchors.left: parent.left
-                text: root.month.toLocaleDateString(Qt.locale("en_US"), "MMMM yyyy").toUpperCase()
-                small: true
-                font.letterSpacing: 1.2
-                font.weight: Font.DemiBold
-                color: Theme.subtext
-            }
-            Label {
-                anchors.left: monthName.right
-                anchors.leftMargin: 10
-                anchors.baseline: monthName.baseline
-                visible: root.persian
-                text: root.jalaliRange
-                font.family: Theme.fontFa
-                small: true
-                color: Theme.muted
-            }
-            Row {
+            Column {
+                id: side
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
-                IconButton {
-                    name: "chevron-left"
-                    label: "Previous month"
-                    onClicked: root.byMonths(-1)
+                spacing: 6
+                Row {
+                    anchors.right: parent.right
+                    spacing: 4
+                    IconButton {
+                        name: "chevron-left"
+                        label: "Previous month"
+                        onClicked: root.byMonths(-1)
+                    }
+                    IconButton {
+                        name: "chevron-right"
+                        label: "Next month"
+                        onClicked: root.byMonths(1)
+                    }
                 }
-                IconButton {
-                    name: "chevron-right"
-                    label: "Next month"
-                    onClicked: root.byMonths(1)
+                Label {
+                    anchors.right: parent.right
+                    text: root.distance
+                    color: root.away ? Theme.accent : Theme.subtext
+                }
+                Label {
+                    anchors.right: parent.right
+                    text: Clock.time
+                    small: true
+                    font.family: Theme.fontMono
+                    color: Theme.muted
                 }
             }
         }
 
-        // The weekdays, then the month: bare numbers.
-        Grid {
-            id: grid
+        // The weekdays, then the month: bare numbers in square tiles. The
+        // grid takes the height the square leaves.
+        Item {
             Layout.fillWidth: true
-            columns: 7
-            focus: true
-            activeFocusOnTab: true
-            readonly property real cell: Math.floor(col.width / 7)
-            Accessible.role: Accessible.Table
-            Accessible.name: root.chosen.toLocaleDateString(Qt.locale("en_US"), "dddd d MMMM yyyy")
+            Layout.fillHeight: true
+            Layout.topMargin: 12
+            Grid {
+                id: grid
+                anchors.fill: parent
+                columns: 7
+                focus: true
+                activeFocusOnTab: true
+                readonly property real cellW: Math.floor(width / 7)
+                readonly property real cellH: Math.floor((height - 28) / 6)
+                readonly property real tile: Math.max(24, Math.min(cellW, cellH) - 6)
+                Accessible.role: Accessible.Table
+                Accessible.name: root.chosen.toLocaleDateString(Qt.locale("en_US"), "dddd d MMMM yyyy")
 
-            // The month slides in from the way it turned.
-            transform: Translate {
-                id: shiftX
-            }
-            SequentialAnimation {
-                id: slide
-                PropertyAction {
-                    target: grid
-                    property: "opacity"
-                    value: Theme.reducedMotion ? 1 : 0.2
+                // The month slides in from the way it turned.
+                transform: Translate {
+                    id: shiftX
                 }
-                PropertyAction {
-                    target: shiftX
-                    property: "x"
-                    value: Theme.reducedMotion ? 0 : 14 * root.turn
-                }
-                ParallelAnimation {
-                    NumberAnimation {
+                SequentialAnimation {
+                    id: slide
+                    PropertyAction {
                         target: grid
                         property: "opacity"
-                        to: 1
-                        duration: Theme.motion * 1.4
-                        easing.type: Easing.OutCubic
+                        value: Theme.reducedMotion ? 1 : 0.2
                     }
-                    NumberAnimation {
+                    PropertyAction {
                         target: shiftX
                         property: "x"
-                        to: 0
-                        duration: Theme.motion * 1.4
-                        easing.type: Easing.OutCubic
+                        value: Theme.reducedMotion ? 0 : 14 * root.turn
+                    }
+                    ParallelAnimation {
+                        NumberAnimation {
+                            target: grid
+                            property: "opacity"
+                            to: 1
+                            duration: Theme.motion * 1.4
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: shiftX
+                            property: "x"
+                            to: 0
+                            duration: Theme.motion * 1.4
+                            easing.type: Easing.OutCubic
+                        }
                     }
                 }
-            }
 
-            Repeater {
-                model: root.dayNames
-                Item {
-                    required property string modelData
-                    required property int index
-                    width: grid.cell
-                    height: 32
-                    Label {
-                        anchors.centerIn: parent
-                        text: parent.modelData
-                        small: true
-                        // Friday, the day off, in red where the Persian date is on.
-                        color: root.persian && parent.index === 6 ? Theme.danger : Theme.muted
+                Repeater {
+                    model: root.dayNames
+                    Item {
+                        required property string modelData
+                        required property int index
+                        width: grid.cellW
+                        height: 28
+                        Label {
+                            anchors.centerIn: parent
+                            text: parent.modelData
+                            small: true
+                            // Friday, the day off, in red where the Persian date is on.
+                            color: root.persian && parent.index === 6 ? Theme.danger : Theme.muted
+                        }
                     }
                 }
-            }
-            Repeater {
-                model: root.days
-                Item {
-                    id: day
-                    required property var modelData
-                    readonly property bool inMonth: modelData.getMonth() === root.month.getMonth()
-                    readonly property bool isToday: root.same(modelData, root.today)
-                    readonly property bool isChosen: root.same(modelData, root.chosen)
-                    readonly property var j: Clock.toJalali(modelData.getFullYear(), modelData.getMonth() + 1, modelData.getDate())
-                    width: grid.cell
-                    height: grid.cell
-                    // Today: a square of accent. Chosen: a quiet fill.
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: grid.cell - 6
-                        height: grid.cell - 6
-                        visible: day.inMonth
-                        color: day.isToday ? Theme.accent : day.isChosen ? Theme.raised : dayMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
-                        Behavior on color {
-                            ColorAnimation {
-                                duration: Theme.motion
+                Repeater {
+                    model: root.days
+                    Item {
+                        id: day
+                        required property var modelData
+                        readonly property bool inMonth: modelData.getMonth() === root.month.getMonth()
+                        readonly property bool isToday: root.same(modelData, root.today)
+                        readonly property bool isChosen: root.same(modelData, root.chosen)
+                        readonly property var j: Clock.toJalali(modelData.getFullYear(), modelData.getMonth() + 1, modelData.getDate())
+                        width: grid.cellW
+                        height: grid.cellH
+                        // Today: a square of accent. Chosen: a quiet fill.
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: grid.tile
+                            height: grid.tile
+                            visible: day.inMonth
+                            color: day.isToday ? Theme.accent : day.isChosen ? Theme.raised : dayMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Theme.motion
+                                }
+                            }
+                        }
+                        // Other months' days stay, faint, so the month is a whole square.
+                        Text {
+                            anchors.centerIn: parent
+                            anchors.verticalCenterOffset: root.persian ? -6 : 0
+                            text: day.modelData.getDate()
+                            font.family: Theme.fontMono
+                            font.pixelSize: Math.round(19 * Appearance.textScale)
+                            font.weight: day.isToday || day.isChosen ? Font.DemiBold : Font.Normal
+                            color: day.isToday ? Theme.accentInk : !day.inMonth ? Theme.border : root.persian && day.modelData.getDay() === 5 ? Theme.danger : day.isChosen ? Theme.text : Theme.subtext
+                        }
+                        // The Solar Hijri day, small, under it, when the bar shows it.
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenterOffset: 14
+                            visible: root.persian
+                            text: Clock.digitsFa(day.j[2])
+                            font.family: Theme.fontFa
+                            font.pixelSize: 11
+                            color: day.isToday ? Theme.accentInk : day.inMonth ? Theme.muted : Theme.border
+                        }
+                        MouseArea {
+                            id: dayMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.choose(day.modelData);
+                                grid.forceActiveFocus();
                             }
                         }
                     }
-                    Text {
-                        anchors.centerIn: parent
-                        anchors.verticalCenterOffset: root.persian ? -6 : 0
-                        // Other months' days stay, faint, so the month is a whole square.
-                        text: day.modelData.getDate()
-                        font.family: Theme.fontMono
-                        font.pixelSize: Math.round(19 * Appearance.textScale)
-                        font.weight: day.isToday || day.isChosen ? Font.DemiBold : Font.Normal
-                        color: day.isToday ? Theme.accentInk : !day.inMonth ? Theme.border : root.persian && day.modelData.getDay() === 5 ? Theme.danger : day.isChosen ? Theme.text : Theme.subtext
-                    }
-                    // The Solar Hijri day, small, under it, when the bar shows it.
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.verticalCenterOffset: 14
-                        visible: root.persian
-                        text: Clock.digitsFa(day.j[2])
-                        font.family: Theme.fontFa
-                        font.pixelSize: 11
-                        color: day.isToday ? Theme.accentInk : day.inMonth ? Theme.muted : Theme.border
-                    }
-                    MouseArea {
-                        id: dayMouse
-                        anchors.fill: parent
-                        enabled: true
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.choose(day.modelData);
-                            grid.forceActiveFocus();
-                        }
-                    }
                 }
-            }
-        }
-
-        // The chosen day in words, and how far it is.
-        Item {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            implicitHeight: chosenLine.implicitHeight + (chosenFa.visible ? chosenFa.implicitHeight + 2 : 0)
-            Label {
-                id: chosenLine
-                anchors.left: parent.left
-                anchors.right: far.left
-                anchors.rightMargin: 8
-                text: root.chosen.toLocaleDateString(Qt.locale("en_US"), "dddd d MMMM")
-                color: root.away ? Theme.text : Theme.subtext
-            }
-            Label {
-                id: far
-                anchors.right: parent.right
-                anchors.baseline: chosenLine.baseline
-                text: root.distance
-                small: true
-                color: root.away ? Theme.accent : Theme.muted
-            }
-            Label {
-                id: chosenFa
-                anchors.top: chosenLine.bottom
-                anchors.topMargin: 2
-                anchors.left: parent.left
-                visible: root.persian
-                text: root.fa(root.chosen)
-                font.family: Theme.fontFa
-                small: true
-                color: Theme.muted
             }
         }
 
         KeyHints {
             Layout.fillWidth: true
-            Layout.topMargin: 14
+            Layout.topMargin: 8
             hints: root.away ? [["←→↑↓", "Day"], ["PgUp PgDn", "Month"], ["T", "Today"], ["Esc", "Close"]] : [["←→↑↓", "Day"], ["PgUp PgDn", "Month"], ["Esc", "Close"]]
         }
     }
