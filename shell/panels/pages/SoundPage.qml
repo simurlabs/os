@@ -51,6 +51,18 @@ FocusScope {
         for (let p = root.Window.activeFocusItem; p; p = p.parent) if (p === col) return true;
         return false;
     }
+    // ADR 0200: the keyboard never falls off the panel. When the focused
+    // row is made again (a level change can do it) the same row takes it.
+    Connections {
+        target: root.Window
+        function onActiveFocusItemChanged() {
+            const f = root.Window.activeFocusItem;
+            if (f === null || f === root) Qt.callLater(() => {
+                const it = rows.itemAt(Math.min(root.at, rows.count - 1));
+                if (it && !root.focusInside()) it.forceActiveFocus();
+            });
+        }
+    }
 
     ColumnLayout {
         id: col

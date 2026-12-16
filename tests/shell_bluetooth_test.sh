@@ -40,11 +40,11 @@ ok("T trusts a paired device", "Qt.Key_T && device.paired" in page and "device.t
 ok("Delete forgets a paired device", "Qt.Key_Delete" in page and "device.forget()" in page)
 ok("S looks for devices", "Qt.Key_S" in page and "adapter.discovering = !adapter.discovering" in page)
 ok("V makes this computer visible", "Qt.Key_V" in page and "adapter.discoverable = !adapter.discoverable" in page)
-ok("this computer's name shows when visible", "Visible as" in page and "Not visible to others" in page)
+ok("this computer's name shows when visible", "Others can find" in page and "Hidden from other devices" in page)
 ok("not trusted is said", "Not trusted" in page)
 ok("the keyboard follows a device between groups", "root.chosen = device.address" in page and "function refind()" in page and "onActiveFocusItemChanged" in page)
 ok("looking stops when the panel closes", "Component.onDestruction: if (adapter && adapter.discovering) adapter.discovering = false" in page)
-ok("key hints name every key", all(k in page for k in ['["T", "Trust"]', '["Del", "Forget"]', '["S", "Look"]', '["V", "Visible"]']))
+ok("key hints name every key", all(k in page for k in ['"Trust"', '["Del", "Forget"]', '"Look"', '"Show"']))
 
 print(f"shell bluetooth: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

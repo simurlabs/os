@@ -43,6 +43,9 @@ FocusScope {
         else if (k === Qt.Key_M) { root.muteToggled(); event.accepted = true; }
     }
 
+    // ADR 0200: the same answer as every panel row when chosen.
+    Feel { selected: root.selected; anchors.topMargin: -2; anchors.bottomMargin: -2 }
+
     readonly property color ink: root.muted ? Theme.muted : (root.selected ? Theme.accent : Theme.text)
 
     Icon {
@@ -98,6 +101,7 @@ FocusScope {
         Rectangle {
             width: track.full * Math.min(root.muted ? 0 : root.value, 100)
             height: parent.height
+            Behavior on width { NumberAnimation { duration: Theme.motion / 2; easing.type: Easing.OutCubic } }
             color: root.ink
         }
         Rectangle {
@@ -121,6 +125,7 @@ FocusScope {
             id: knob
             readonly property real at: track.full * (root.muted ? 0 : Math.min(root.value, root.max))
             x: Math.max(0, Math.min(track.width - width, at - width / 2))
+            Behavior on x { NumberAnimation { duration: Theme.motion / 2; easing.type: Easing.OutCubic } }
             anchors.verticalCenter: parent.verticalCenter
             width: root.selected ? 16 : 14
             height: width

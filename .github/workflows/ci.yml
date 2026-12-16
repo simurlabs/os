@@ -107,6 +107,8 @@ jobs:
       - run: bash tests/shell_sound_test.sh
       # ADR 0199: the Bluetooth panel.
       - run: bash tests/shell_bluetooth_test.sh
+      # ADR 0200: how panels answer a person.
+      - run: bash tests/shell_hci_test.sh
       # ADR 0194: notifications in the shell (what a card draws, codes,
       # quiet hours, the centre, the key, mako only as the fallback).
       - run: bash tests/shell_notifications_test.sh

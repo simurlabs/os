@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# How panels answer a person (ADR 0200), read from the files:
+#  - one Feel behind rows: chosen fill, pointer fill, busy line, armed fill;
+#    never an edge at a row's start;
+#  - the keys at a panel's foot are the ones the chosen row takes;
+#  - what just happened is said on the row for a moment;
+#  - a destructive key asks for a second press;
+#  - an empty list says what to do;
+#  - the panel opens with its answer (a large summary line);
+#  - bars move to a new value, never jump;
+#  - the keyboard never falls off a panel when rows are made again.
+set -uo pipefail
+ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+python3 - "$ROOT" <<'PY'
+import os, re, sys
+root = sys.argv[1]
+def rd(p):
+    try:
+        return open(os.path.join(root, p)).read()
+    except OSError:
+        return ""
+fails = []
+passed = [0]
+def ok(name, cond):
+    print(("ok   " if cond else "FAIL ") + name)
+    if cond:
+        passed[0] += 1
+    else:
+        fails.append(name)
+
+feel = rd("shell/components/Feel.qml")
+bt = rd("shell/panels/pages/BluetoothPage.qml")
+snd = rd("shell/panels/pages/SoundPage.qml")
+vol = rd("shell/components/VolumeRow.qml")
+
+ok("Feel exists", feel != "")
+ok("Feel has chosen, pointer, busy and armed states", all(w in feel for w in ["property bool selected", "HoverHandler", "property bool busy", "property bool armed"]))
+ok("Feel's busy line runs along the foot", "anchors.bottom: parent.bottom" in feel and "loops: Animation.Infinite" in feel)
+ok("Feel draws no edge at a row's start", not re.search(r"anchors\.left:\s*parent\.left[^}]*width:\s*[1-4]\b", feel, re.S))
+ok("Feel eases with Theme.motion", "Theme.motion" in feel and "reducedMotion" in feel)
+ok("Bluetooth rows use Feel", "Feel {" in bt and "busy: row.busy" in bt and "armed: row.armed" in bt)
+ok("Sound rows use Feel", "Feel {" in vol)
+ok("Bluetooth hints follow the chosen row", "hints: root.hints" in bt and '"Disconnect"' in bt and '"Pair"' in bt and '"Distrust"' in bt)
+ok("Bluetooth says what just happened", "function flashFor" in bt and '"✓ " + root.flashText' in bt and "Instantiator" in bt)
+ok("Forget asks for a second Delete", "row.armed = true" in bt and "Delete again to forget" in bt)
+ok("An empty Nearby says what to do", "Press S to look for devices." in bt)
+ok("Bluetooth opens with its answer", '" connected"' in bt and "Nothing connected" in bt and "22 * Appearance.textScale" in bt)
+ok("Battery bars move, never jump", "Behavior on width" in bt)
+ok("Volume bars and knob move, never jump", vol.count("Behavior on") >= 2)
+ok("Sound keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in snd and "f === null || f === root" in snd)
+ok("Bluetooth keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in bt and "f === null || f === root" in bt)
+
+print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
+sys.exit(1 if fails else 0)
+PY

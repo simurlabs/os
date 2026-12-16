@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (How panels answer a person; ADR 0200)
+
+- Panel rows share one answer (`components/Feel.qml`): a quiet fill when chosen, a running line while the system works, the result said on the row for a moment, a second Delete before forgetting, keys at the foot that match the chosen row, a summary line first, bars that ease to new values, and the keyboard kept on the panel when rows are made again (this fixes Sound dropping it after a level step). Tests: `tests/shell_hci_test.sh` (fails before).
+
 ### Changed (Bluetooth, plain and whole; ADR 0199)
 
 - The Bluetooth panel shows connected devices first with their battery as a clear bar, then paired, then nearby, each with an icon for its kind. T trusts, Delete forgets, S looks for devices, V makes this computer visible, and the keyboard follows a device as it connects or disconnects. Tests: `tests/shell_bluetooth_test.sh` (fails before).
