@@ -17,6 +17,10 @@ versioning: [SemVer](https://semver.org).
 
 - README and the Persian README list what Shab adds, one line a feature, each with its author.
 
+### Fixed (file choosers stay on the screen)
+
+- A file chooser could open taller than the screen with its title above the top edge (at y=-212, 1203x972 on the E2E VM): `rules.lua` floated it but left its size and place to the app. It is now centred and never larger than 90% of its screen. Tests: `tests/hypr_lua_check.py` ("a file chooser floats centred and never larger than its screen", failing before) and the ISO E2E file chooser check, which now also requires the dialog wholly on its screen.
+
 ### Fixed (the desktop check opens the shell's menu; ADR 0188)
 
 - The ISO E2E desktop check still waited for fuzzel after Super+Space, but the launcher is now the shell's own menu (layer `simurvan-menu`, ADR 0188); fuzzel only stands in without the shell. The check failed, never pressed Escape, and the menu kept the keyboard, so the file chooser check after it got no Escape either (run 153731463710, both failures). `tests/e2e/iso-guest.sh` now accepts the shell's menu or fuzzel's layer, closes it with Escape and says which one it saw. Changed expectation: "Super+Space opens the launcher" no longer requires a fuzzel process.

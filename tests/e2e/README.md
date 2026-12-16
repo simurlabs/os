@@ -106,7 +106,7 @@ and workspace 2 is gone; Super+Space opens the launcher (the shell's
 menu, layer `simurvan-menu`; fuzzel's layer only without the shell) and
 Escape closes it; an app (`portal_chooser.py`, which stays on the bus)
 asks the portal for a file chooser, its dialog (`xdg-desktop-portal-gtk`)
-maps floating, Escape closes it and the app gets the portal's answer that
+maps floating and wholly on its screen, Escape closes it and the app gets the portal's answer that
 nothing was chosen (Response 2 from the GTK back end, 1 from one that
 cancels); Super+Q closes the focused window, then the other. A screen that
 fails is in the artifact `iso-e2e-screens`; a desktop step that fails

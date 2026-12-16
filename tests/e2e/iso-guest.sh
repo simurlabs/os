@@ -878,6 +878,13 @@ desktop_actions() {
     if wait_until 30 asked && wait_until 30 has_chooser; then
         local afloat
         afloat=$(window xdg-desktop-portal-gtk | jq -r '.floating')
+        # Wholly on its screen (rules.lua centres it and caps its size): a
+        # chooser taller than the screen opened with its title above the top
+        # edge (at y=-212, 1203x972, run 153731463710).
+        local onscreen
+        onscreen=$(jq -n --argjson w "$(window xdg-desktop-portal-gtk)" --argjson m "$(as_saman hyprctl -j monitors 2>/dev/null)" \
+            '($m[] | select(.id == $w.monitor)) as $s | ($s.width / $s.scale) as $sw | ($s.height / $s.scale) as $sh
+             | $w.at[0] >= $s.x and $w.at[1] >= $s.y and $w.at[0] + $w.size[0] <= $s.x + $sw and $w.at[1] + $w.size[1] <= $s.y + $sh' 2>/dev/null)
         sleep 1   # the dialog takes the keyboard
         say "E2E-KEYS {esc}"
         answered() { grep -q '^response \|^no response' /tmp/e2e-portal.out 2>/dev/null; }
@@ -887,9 +894,9 @@ desktop_actions() {
         # xdg-desktop-portal-gtk (its dialog's delete event; run
         # 47098594508), 1 from a back end that cancels; 0 would mean a
         # file was chosen.
-        [[ $code == 1 || $code == 2 ]] && [[ $afloat == true ]] && ! has_chooser &&
-            pass "a portal file chooser answered: its dialog was mapped floating (xdg-desktop-portal-gtk), Escape closed it, the app got Response $code (no file chosen)" ||
-            desk_fail "portal file chooser answers" "$(cat /tmp/e2e-portal.out); floating: $afloat; dialog still mapped: $(window xdg-desktop-portal-gtk)"
+        [[ $code == 1 || $code == 2 ]] && [[ $afloat == true ]] && [[ $onscreen == true ]] && ! has_chooser &&
+            pass "a portal file chooser answered: its dialog was mapped floating and wholly on the screen (xdg-desktop-portal-gtk), Escape closed it, the app got Response $code (no file chosen)" ||
+            desk_fail "portal file chooser answers" "$(cat /tmp/e2e-portal.out); floating: $afloat; on the screen: $onscreen; monitors: $(as_saman hyprctl -j monitors 2>&1 | jq -c '[.[] | {id, x, y, width, height, scale}]' 2>&1); dialog still mapped: $(window xdg-desktop-portal-gtk)"
     else
         desk_fail "portal file chooser" "$(cat /tmp/e2e-portal.out 2>&1); $(as_saman hyprctl -j clients 2>&1 | jq -c '[.[] | {class, mapped}]' 2>&1); $(journalctl -b --no-pager -q _UID="$(id -u saman)" 2>&1 | grep -i portal | tail -n 15)"
     fi
