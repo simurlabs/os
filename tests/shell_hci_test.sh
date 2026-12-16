@@ -80,6 +80,15 @@ ok("Wi-Fi keeps the keyboard when the list is made again", "function refind()" i
 ok("Wi-Fi says what to do when nothing is in range", "R looks again." in wp)
 ok("Wi-Fi has no accent box round the network in use", "border.color: root.activeNet ? Theme.accent" not in wp and "color: Theme.accentSoft" not in wp)
 
+# ADR 0205: Keyboard follows ADR 0200.
+kp = rd("shell/panels/pages/KeyboardPage.qml")
+ok("Keyboard opens with one large summary line", "id: summary" in kp and "24 * Appearance.textScale" in kp)
+ok("Keyboard layouts answer with Feel and are chosen by a fill", "Feel { selected: row.selected; armed: row.armed }" in kp.replace("\n", " ") or "armed: row.armed" in kp)
+ok("Keyboard removes only on a second Delete", "Delete again to remove" in kp)
+ok("Keyboard keys follow the chosen row", "hints: root.hints" in kp and '["Alt+↑↓", "Move"]' in kp)
+ok("Keyboard keeps the keyboard when the list is made again", "function refind()" in kp and "KeyNavigation" not in kp)
+ok("Keyboard has no ring round rows", "FocusRing" not in kp)
+
 print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY

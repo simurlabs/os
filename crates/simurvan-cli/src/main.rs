@@ -38,6 +38,7 @@ mod appearance_panel;
 mod keyboard_panel;
 mod machine;
 mod monitor_panel;
+mod pointer_panel;
 mod shell_cmds;
 mod sys_cmds;
 mod theme_apply;
@@ -191,6 +192,9 @@ enum Command {
     /// Keyboard layouts and repeat, for the Keyboard panel (ADR 0190).
     #[command(subcommand)]
     Keyboard(KeyboardCmd),
+    /// Touchpad and mouse, for the Keyboard panel (ADR 0205).
+    #[command(subcommand)]
+    Pointer(PointerCmd),
     /// The Appearance page in the Simurvan menu (ADR 0195).
     #[command(subcommand)]
     Appearance(AppearanceCmd),
@@ -316,6 +320,39 @@ enum AppearanceCmd {
     },
     /// With By hour on, put on the theme for this minute.
     Tick,
+}
+
+#[derive(Debug, Clone, Copy, Subcommand)]
+enum PointerCmd {
+    /// The touchpad and mouse now, and whether a touchpad is there, as JSON.
+    Get,
+    /// Change the touchpad and mouse: applied at once and kept in
+    /// ~/.config/simurvan/input.lua. What is not given stays as it is.
+    Set {
+        /// Touchpad: content follows the fingers.
+        #[arg(long, value_name = "on|off", value_parser = on_off)]
+        natural_scroll: Option<bool>,
+        /// Touchpad: a tap is a click.
+        #[arg(long, value_name = "on|off", value_parser = on_off)]
+        tap_to_click: Option<bool>,
+        /// Touchpad: ignored while typing.
+        #[arg(long, value_name = "on|off", value_parser = on_off)]
+        disable_while_typing: Option<bool>,
+        /// A mouse wheel scrolls like a touchpad.
+        #[arg(long, value_name = "on|off", value_parser = on_off)]
+        mouse_natural_scroll: Option<bool>,
+        /// Pointer speed, -10 (slowest) to 10; 0 is the default.
+        #[arg(long, allow_hyphen_values = true)]
+        speed: Option<i32>,
+    },
+}
+
+fn on_off(s: &str) -> Result<bool, String> {
+    match s {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err("on or off".into()),
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -611,6 +648,7 @@ fn main() -> ExitCode {
         Command::Monitors(MonitorsCmd::Apply { dry_run, skip }) => machine::apply(dry_run, &skip),
         Command::Monitors(MonitorsCmd::List) => monitor_panel::list(),
         Command::Keyboard(c) => keyboard(c),
+        Command::Pointer(c) => pointer(c),
         Command::Appearance(c) => appearance(c),
         Command::Monitors(MonitorsCmd::Try {
             output,
@@ -1401,6 +1439,25 @@ fn refused(e: &simurvan_config::Refused) -> ExitCode {
     eprintln!("error: {e}");
     eprintln!("       run `simurvan config check` without sudo to see what is wrong");
     ExitCode::from(EXIT_FAILED)
+}
+
+fn pointer(c: PointerCmd) -> ExitCode {
+    match c {
+        PointerCmd::Get => pointer_panel::get(),
+        PointerCmd::Set {
+            natural_scroll,
+            tap_to_click,
+            disable_while_typing,
+            mouse_natural_scroll,
+            speed,
+        } => pointer_panel::set(pointer_panel::Change {
+            natural_scroll,
+            tap_to_click,
+            disable_while_typing,
+            mouse_natural_scroll,
+            speed,
+        }),
+    }
 }
 
 fn keyboard(c: KeyboardCmd) -> ExitCode {

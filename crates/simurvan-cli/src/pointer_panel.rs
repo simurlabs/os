@@ -1,0 +1,298 @@
+//! The touchpad and mouse side of the Keyboard panel (ADR 0205):
+//! `simurvan pointer get` and `simurvan pointer set`.
+//!
+//! `get` reads Hyprland's options and whether a touchpad is there (a
+//! pointer device named touchpad or trackpad). `set` checks the choice,
+//! applies it at once with `hyprctl eval`, and keeps it in a block of
+//! `~/.config/simurvan/input.lua` that is this panel's alone, next to the
+//! keyboard's; every other line of that file is kept.
+
+use crate::keyboard_panel::{hyprctl, merge_block, write_atomic};
+use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+/// The panel's block in the user's input.lua.
+pub const BEGIN: &str = "-- simurvan: Pointer panel (written by the panel; change it there) begin";
+pub const END: &str = "-- simurvan: Pointer panel end";
+
+/// The pointer as Hyprland has it now.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is one independent on/off switch Hyprland keeps, read back as JSON"
+)]
+pub struct Pointer {
+    /// Whether this machine has a touchpad: its rows show only then.
+    pub touchpad: bool,
+    /// Touchpad: content follows the fingers.
+    pub natural_scroll: bool,
+    pub tap_to_click: bool,
+    pub disable_while_typing: bool,
+    /// A mouse wheel: content follows the wheel like a touchpad.
+    pub mouse_natural_scroll: bool,
+    /// Pointer speed in tenths, -10 (slowest) to 10; 0 is the default.
+    pub speed: i32,
+}
+
+/// What `set` may change; what is not given stays.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Change {
+    pub natural_scroll: Option<bool>,
+    pub tap_to_click: Option<bool>,
+    pub disable_while_typing: Option<bool>,
+    pub mouse_natural_scroll: Option<bool>,
+    pub speed: Option<i32>,
+}
+
+impl Pointer {
+    #[must_use]
+    pub fn with(mut self, c: Change) -> Self {
+        if let Some(v) = c.natural_scroll {
+            self.natural_scroll = v;
+        }
+        if let Some(v) = c.tap_to_click {
+            self.tap_to_click = v;
+        }
+        if let Some(v) = c.disable_while_typing {
+            self.disable_while_typing = v;
+        }
+        if let Some(v) = c.mouse_natural_scroll {
+            self.mouse_natural_scroll = v;
+        }
+        if let Some(v) = c.speed {
+            self.speed = v;
+        }
+        self
+    }
+}
+
+/// Why a speed cannot be used.
+pub fn check(p: &Pointer) -> Result<(), String> {
+    if !(-10..=10).contains(&p.speed) {
+        return Err("speed is -10 to 10".into());
+    }
+    Ok(())
+}
+
+/// Hyprland's sensitivity (-1.0 to 1.0) in tenths, rounded.
+#[must_use]
+pub fn tenths(sensitivity: f64) -> i32 {
+    // Clamped first, so the cast cannot overflow.
+    #[allow(clippy::cast_possible_truncation, reason = "clamped to -10..=10")]
+    let t = (sensitivity.clamp(-1.0, 1.0) * 10.0).round() as i32;
+    t
+}
+
+/// The setting as one line of Lua, read by `hyprctl eval` and input.lua.
+#[must_use]
+pub fn rule(p: &Pointer) -> String {
+    let speed = if p.speed == 0 {
+        "0.0".to_owned()
+    } else {
+        format!(
+            "{}{}.{}",
+            if p.speed < 0 { "-" } else { "" },
+            p.speed.abs() / 10,
+            p.speed.abs() % 10
+        )
+    };
+    format!(
+        "hl.config({{ input = {{ sensitivity = {speed}, natural_scroll = {}, touchpad = {{ natural_scroll = {}, tap_to_click = {}, disable_while_typing = {} }} }} }})",
+        p.mouse_natural_scroll, p.natural_scroll, p.tap_to_click, p.disable_while_typing
+    )
+}
+
+#[derive(Debug, Deserialize)]
+struct Devices {
+    #[serde(default)]
+    mice: Vec<Mouse>,
+}
+#[derive(Debug, Deserialize)]
+struct Mouse {
+    #[serde(default)]
+    name: String,
+}
+
+/// Whether `hyprctl -j devices` lists a touchpad.
+#[must_use]
+pub fn has_touchpad(devices_json: &str) -> bool {
+    serde_json::from_str::<Devices>(devices_json).is_ok_and(|d| {
+        d.mice.iter().any(|m| {
+            let n = m.name.to_ascii_lowercase();
+            n.contains("touchpad") || n.contains("trackpad")
+        })
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct OptionValue {
+    #[serde(default)]
+    int: Option<i64>,
+    #[serde(default)]
+    float: Option<f64>,
+}
+
+fn option(name: &str) -> Result<OptionValue, ExitCode> {
+    let out = hyprctl(&["-j", "getoption", name])?;
+    serde_json::from_str(&out).map_err(|e| {
+        eprintln!("error: hyprctl getoption {name}: {e}");
+        ExitCode::from(EXIT_FAILED)
+    })
+}
+
+fn current() -> Result<Pointer, ExitCode> {
+    let on = |n, d: bool| option(n).map(|o| o.int.map_or(d, |v| v != 0));
+    Ok(Pointer {
+        touchpad: hyprctl(&["-j", "devices"]).is_ok_and(|d| has_touchpad(&d)),
+        natural_scroll: on("input:touchpad:natural_scroll", true)?,
+        tap_to_click: on("input:touchpad:tap-to-click", true)?,
+        disable_while_typing: on("input:touchpad:disable_while_typing", true)?,
+        mouse_natural_scroll: on("input:natural_scroll", false)?,
+        speed: tenths(option("input:sensitivity")?.float.unwrap_or(0.0)),
+    })
+}
+
+fn user_file() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("simurvan").join("input.lua"))
+}
+
+/// `simurvan pointer get`: the touchpad and mouse now, as JSON.
+pub fn get() -> ExitCode {
+    let p = match current() {
+        Ok(p) => p,
+        Err(c) => return c,
+    };
+    match serde_json::to_string(&p) {
+        Ok(j) => crate::emit(&(j + "\n")).err().unwrap_or(ExitCode::SUCCESS),
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(EXIT_FAILED)
+        }
+    }
+}
+
+/// `simurvan pointer set`: check, apply now, and keep in input.lua.
+pub fn set(change: Change) -> ExitCode {
+    let p = match current() {
+        Ok(p) => p.with(change),
+        Err(c) => return c,
+    };
+    if let Err(e) = check(&p) {
+        eprintln!("error: {e}");
+        return ExitCode::from(EXIT_USAGE);
+    }
+    let line = rule(&p);
+    match hyprctl(&["eval", &line]) {
+        Ok(o) if o.trim() == "ok" => {}
+        Ok(o) => {
+            eprintln!("error: hyprctl eval: {}", o.trim());
+            return ExitCode::from(EXIT_FAILED);
+        }
+        Err(c) => return c,
+    }
+    let Some(path) = user_file() else {
+        eprintln!("error: no home to keep the pointer in");
+        return ExitCode::from(EXIT_IO);
+    };
+    let file = std::fs::read_to_string(&path).unwrap_or_default();
+    if let Err(e) = write_atomic(&path, &merge_block(&file, BEGIN, END, &line)) {
+        eprintln!("error: could not write {}: {e}", path.display());
+        return ExitCode::from(EXIT_IO);
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        reason = "a test fails loudly on a broken fixture"
+    )]
+    use super::*;
+
+    fn base() -> Pointer {
+        Pointer {
+            touchpad: true,
+            natural_scroll: true,
+            tap_to_click: true,
+            disable_while_typing: true,
+            mouse_natural_scroll: false,
+            speed: 0,
+        }
+    }
+
+    #[test]
+    fn the_rule_says_every_choice() {
+        assert_eq!(
+            rule(&base()),
+            "hl.config({ input = { sensitivity = 0.0, natural_scroll = false, touchpad = { natural_scroll = true, tap_to_click = true, disable_while_typing = true } } })"
+        );
+        let slow = base().with(Change {
+            speed: Some(-3),
+            tap_to_click: Some(false),
+            ..Change::default()
+        });
+        assert!(rule(&slow).contains("sensitivity = -0.3,"));
+        assert!(rule(&slow).contains("tap_to_click = false"));
+        let fast = base().with(Change {
+            speed: Some(10),
+            ..Change::default()
+        });
+        assert!(rule(&fast).contains("sensitivity = 1.0,"));
+    }
+
+    #[test]
+    fn a_speed_out_of_range_is_refused() {
+        assert!(check(&base()).is_ok());
+        let p = base().with(Change {
+            speed: Some(11),
+            ..Change::default()
+        });
+        assert!(check(&p).is_err());
+        assert_eq!(tenths(-0.25), -3);
+        assert_eq!(tenths(4.0), 10);
+    }
+
+    #[test]
+    fn what_is_not_given_stays() {
+        let p = base().with(Change {
+            mouse_natural_scroll: Some(true),
+            ..Change::default()
+        });
+        assert!(p.mouse_natural_scroll && p.natural_scroll && p.tap_to_click && p.speed == 0);
+    }
+
+    #[test]
+    fn a_touchpad_is_found_by_its_name() {
+        assert!(has_touchpad(
+            r#"{"mice":[{"name":"logitech-usb-receiver"},{"name":"elan0712:00-04f3:30fd-touchpad"}]}"#
+        ));
+        assert!(has_touchpad(
+            r#"{"mice":[{"name":"Apple Magic Trackpad"}]}"#
+        ));
+        assert!(!has_touchpad(
+            r#"{"mice":[{"name":"logitech-usb-receiver"}]}"#
+        ));
+        assert!(!has_touchpad("not json"));
+    }
+
+    #[test]
+    fn its_block_is_its_own_beside_the_keyboards() {
+        let kb = format!(
+            "{}\nK\n{}\n",
+            crate::keyboard_panel::BEGIN,
+            crate::keyboard_panel::END
+        );
+        let once = merge_block(&kb, BEGIN, END, "P");
+        assert!(once.starts_with(&kb));
+        assert!(once.ends_with(&format!("{BEGIN}\nP\n{END}\n")));
+        let twice = merge_block(&once, BEGIN, END, "Q");
+        assert_eq!(twice.matches(BEGIN).count(), 1);
+        assert!(twice.contains("\nQ\n") && !twice.contains("\nP\n"));
+    }
+}

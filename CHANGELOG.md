@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Keyboard and touchpad; ADR 0205)
+
+- The Keyboard panel now opens on the layout typing now, removes a layout only on a second Delete, and holds the touchpad and mouse: tap to click, natural scrolling, ignore while typing and pointer speed, kept by the new `simurvan pointer`.
+
 ### Changed (Wi-Fi, calm and whole; ADR 0204)
 
 - The Wi-Fi panel opens with the network in use, large, and how quickly it answers; then live speed and plain rows for DNS, speed test, share and details. Networks are plain rows that say when they join, need a second Delete to forget, and keep the keyboard when a scan refreshes the list. Tests: `tests/shell_hci_test.sh` (8 new checks, fail before).
