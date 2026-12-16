@@ -17,6 +17,8 @@ FocusScope {
     property Item first: screens.length > 1 ? screenPick : resList.first
     implicitHeight: col.implicitHeight
     readonly property int preferredWidth: 460
+    // Inside the Display panel (ADR 0192): no header of its own.
+    property bool embedded: false
 
     QtObject { id: resList; property Item first: null }
     property var screens: []
@@ -143,7 +145,7 @@ FocusScope {
         width: parent.width
         spacing: 10
 
-        PageHeader { Layout.fillWidth: true; title: "Monitors"; onBack: Ui.back() }
+        PageHeader { Layout.fillWidth: true; visible: !root.embedded; title: "Monitors"; onBack: Ui.back() }
 
         Label {
             Layout.fillWidth: true

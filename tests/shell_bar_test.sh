@@ -142,6 +142,8 @@ ok("0192: bar mode unfolds the bar", "readonly property bool full: Ui.barMode" i
 ok("0192: switches show at rest only when on", "visible: win.full || Status.nightLight" in bar and "visible: win.full || Toggles.keepAwake" in bar)
 ok("0192: the display cell is always there and opens the display panel",
    'name: "monitor"' in bar and 'letter: "D"\n                page: "display"' in bar)
+dp = open(os.path.join(shell, "panels/pages/DisplayPage.qml")).read()
+ok("0192: the Display panel holds the screens' resolution, rate and scale", '"MonitorPage.qml"' in dp and "item.embedded = true" in dp)
 cell = open(os.path.join(shell, "components/BarCell.qml")).read()
 ok("0192: the lit cell's thread grows from its middle", "width: root.lit ? parent.width - 8 : 0" in cell and "Easing.OutBack" in cell)
 

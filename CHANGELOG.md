@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (a calm bar; ADR 0192)
 
-- The bar is calm at rest: workspace numbers, the clock, the layout, display (brightness lives in its panel; scroll over it), Bluetooth, network, sound, battery and power; a switch (do not disturb, night light, keep awake, microphone) shows only while it is on, a recording while it runs. SUPER+X unfolds every cell with its letter. The cell whose panel is open gets a saffron thread that grows from its middle, with a soft glow. Tests: `tests/shell_bar_test.sh` (fails on main).
+- The bar is calm at rest: workspace numbers, the clock, the layout, display (its panel holds brightness, night light and each screen's resolution, rate and scale; scroll over it for brightness), Bluetooth, network, sound, battery and power; a switch (do not disturb, night light, keep awake, microphone) shows only while it is on, a recording while it runs. SUPER+X unfolds every cell with its letter. The cell whose panel is open gets a saffron thread that grows from its middle, with a soft glow. Tests: `tests/shell_bar_test.sh` (fails on main).
 
 ### Added (the bar goes where it is dragged; ADR 0191)
 

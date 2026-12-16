@@ -3,9 +3,11 @@ import QtQuick.Layouts
 import qs.services
 import qs.components
 
-// Display: brightness and night light.
+// Display: brightness, night light, and the screens' resolution, rate
+// and scale (ADR 0192: one panel for the display, as Saman asked).
 FocusScope {
     id: root
+    readonly property int preferredWidth: 460
     property Item first: Status.brightness !== null ? bright : night
     implicitHeight: col.implicitHeight
 
@@ -49,10 +51,12 @@ FocusScope {
             Toggle { id: night; label: "Night light"; on: Status.nightLight; onToggled: Status.setNightLight(!on) }
         }
 
-        KeyHints {
+        SectionTitle { Layout.fillWidth: true; text: "Screen" }
+        Loader {
             Layout.fillWidth: true
-            Layout.topMargin: 4
-            hints: [["←→", "Brightness"], ["Space", "Night light"], ["Esc", Ui.parentPage !== "" ? "Back" : "Close"]]
+            Layout.preferredHeight: item ? item.implicitHeight : 0
+            source: Qt.resolvedUrl("MonitorPage.qml")
+            onLoaded: item.embedded = true
         }
     }
 }
