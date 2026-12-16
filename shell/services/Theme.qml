@@ -11,7 +11,8 @@ Singleton {
     id: root
 
     readonly property string userFile: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/simurvan/theme.json"
-    readonly property string systemFile: "/usr/share/simurvan/themes/chini.json"
+    // The default theme (ADR 0186); the user's file is the one that counts.
+    readonly property string systemFile: "/usr/share/simurvan/themes/shab.json"
 
     property var data: ({})
     readonly property var c: data.colors || ({})
@@ -39,9 +40,14 @@ Singleton {
     readonly property color shadow: Qt.rgba(text.r, text.g, text.b, dark ? 0.45 : 0.12)
 
     // Shape
-    readonly property int radiusWindow: (data.shape && data.shape.radius_window) || 14
-    readonly property int radiusControl: (data.shape && data.shape.radius_control) || 10
-    readonly property int borderWidth: (data.shape && data.shape.border_width) || 1
+    // ADR 0185: a theme's 0 is square, never "unset": `??`, not `||`,
+    // which took 0 for missing and drew 14 and 10. Missing means square.
+    readonly property int radiusWindow: (data.shape && data.shape.radius_window) ?? 0
+    readonly property int radiusControl: (data.shape && data.shape.radius_control) ?? 0
+    readonly property int borderWidth: (data.shape && data.shape.border_width) ?? 1
+    // The windows' frame (Hyprland's border_size), worn by the panels too
+    // (ADR 0202); Appearance's Border knob sets it for both.
+    readonly property int windowBorder: (data.shape && data.shape.window_border) ?? 2
 
     // Type
     readonly property string font: "Inter"
@@ -64,6 +70,10 @@ Singleton {
         }
         return false;
     }
+
+    // A theme file that did not exist when the shell started is not
+    // watched yet; whoever writes it first (the Appearance page) asks here.
+    function reread() { userView.reload(); }
 
     FileView {
         id: userView

@@ -89,7 +89,7 @@ grep -E '^(PASS|FAIL!|Totals)|Loc:|Actual|Expected' "$work/out"
 check "FirstFrame under Qt (qmltestrunner exit $rc)" test "$rc" -eq 0
 
 B=$ROOT/shell/bar
-for w in island:Island rail:Rail; do
+for w in island:Bar rail:Rail; do
     step=${w%%:*} f=$B/${w#*:}.qml
     check "UI-14: the $step is counted when its window has drawn" \
         grep -qF "FirstFrame { onDrawn: Ui.handoffScreen(\"$step\") }" "$f"

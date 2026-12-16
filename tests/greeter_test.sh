@@ -672,10 +672,10 @@ PW=$ROOT/system/usr/share/simurvan/bin/login-prewarm
 pw=$(mktemp -d)
 mkdir -p "$pw/usr/bin" "$pw/usr/share/simurvan/shell/bar" "$pw/usr/share/simurvan/hypr"
 printf 'mako' >"$pw/usr/bin/mako"
-head -c 3145728 /dev/zero >"$pw/usr/share/simurvan/shell/bar/Island.qml"
+head -c 3145728 /dev/zero >"$pw/usr/share/simurvan/shell/bar/Bar.qml"
 printf 'x' >"$pw/usr/share/simurvan/hypr/look.lua"
 list=$(SIMURVAN_ROOT=$pw bash "$PW" --list)
-check "0074 prewarm: the desktop's programs and the shell" bash -c 'grep -qx "$2/usr/bin/mako" <<<"$1" && grep -qx "$2/usr/share/simurvan/shell/bar/Island.qml" <<<"$1" && grep -qx "$2/usr/share/simurvan/hypr/look.lua" <<<"$1"' _ "$list" "$pw"
+check "0074 prewarm: the desktop's programs and the shell" bash -c 'grep -qx "$2/usr/bin/mako" <<<"$1" && grep -qx "$2/usr/share/simurvan/shell/bar/Bar.qml" <<<"$1" && grep -qx "$2/usr/share/simurvan/hypr/look.lua" <<<"$1"' _ "$list" "$pw"
 check "0074 prewarm: each file once" test "$(sort <<<"$list" | uniq -d | wc -l)" -eq 0
 check "0074 prewarm: reads them and says how much" test "$(SIMURVAN_ROOT=$pw bash "$PW")" = "login prewarm: 3 MiB read into the page cache"
 check "0074 prewarm: never past its bound" test "$(SIMURVAN_ROOT=$pw SIMURVAN_PREWARM_MAX_MIB=1 bash "$PW")" = "login prewarm: 0 MiB read into the page cache"

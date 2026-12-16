@@ -26,7 +26,7 @@ hl.config({
         focus_on_activate = true,
         -- ADR 0157 (audit RX-UI-1): a lock screen that died (a crash, the
         -- OOM killer) leaves the session locked; a new hyprlock may take
-        -- it over (MOD+CTRL+L works while locked, the idle lock again).
+        -- it over (SUPER+CTRL+L works while locked, the idle lock again).
         -- Off, Hyprland refused every new one and only a TTY got back in.
         allow_session_lock_restore = true,
     },

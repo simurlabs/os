@@ -22,6 +22,20 @@ reached the screen (ADR 0036). With Simurvan's default theme (Chini):
            to would refuse a desktop that drew right; 99 % still refuses a
            black, grey or background-only screen.
 
+Since ADR 0186 and 0187 the default theme is Shab and the island is the
+bar: one square strip along the whole bottom edge (40 px at scale 1, its
+surface #1A1D24 under a hairline), with the saffron launcher square
+(#D9B66C, 40 px wide) at its left end, and the rail's track #323745. A
+screen is the desktop when either the Shab bar (with the rail) or the
+Chini island above is on it: the real frames of before are kept as
+fixtures and still read as drawn.
+
+  bar      a band of 30 rows or more of the bar's surface at the middle
+           column, the lowest in the bottom fifth, and no more than a
+           twelfth of the height (the bar is a strip, not the night of a
+           desktop with nothing drawn on it); along the row through its
+           middle, 20 px or more of the saffron launcher.
+
 Exit 0 when it is so, 1 with what was found, 2 when the file is not a PNG
 this reads. Standard library only (check_shot_edge.read_png).
 """
@@ -34,15 +48,24 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_shot_edge import read_png  # noqa: E402
 
+# Chini's island (before ADR 0187).
 BORDER = (0xD6, 0xDC, 0xE8)
 SURFACE = (0xFF, 0xFD, 0xF8)
 ACCENT = (0x1D, 0x44, 0xC2)
 ACCENT_SOFT = (0xDC, 0xE6, 0xFB)
+# Shab's bar (ADR 0186, 0187).
+SHAB_BORDER = (0x32, 0x37, 0x45)
+SHAB_SURFACE = (0x1A, 0x1D, 0x24)
+SHAB_ACCENT = (0xD9, 0xB6, 0x6C)
 TOL = 12  # per channel: the GPU and software renderers round differently
 # The rail's track and the island's surface are flat fills, drawn exactly
 # by both: held closer, as a window's shadow beside the rail (224, 224,
 # 228) and the desktop's background (246, 243, 236) are 10 and 12 away.
 FLAT_TOL = 5
+# The Shab bar's surface is 39 rows at scale 1 and twice that where the
+# shell is drawn at scale 2 (qxl-vga, 1024x768: 78 rows, GPU E2E on
+# 506fa94); a window reaching into the bottom fifth is taller still.
+SHAB_BAR_MAX = 84
 MAX_ONE = 0.99
 STEP = 2
 
@@ -53,6 +76,13 @@ def near(p, c, tol=TOL):
 
 def judge(path):
     w, h, bpp, rows = read_png(path)
+    chini = judge_with(w, h, bpp, rows, BORDER, SURFACE, ACCENT, ACCENT_SOFT)
+    shab = judge_with(w, h, bpp, rows, SHAB_BORDER, SHAB_SURFACE, SHAB_ACCENT, None)
+    ok, what = shab if shab[0] or not chini[0] else chini
+    return ok, ("shab bar: " if what is shab[1] else "chini island: ") + what
+
+
+def judge_with(w, h, bpp, rows, border, surface_c, accent_c, soft_c):
     px = lambda x, y: tuple(rows[y][x * bpp : x * bpp + 3])  # noqa: E731
     counts = collections.Counter(px(x, y) for y in range(0, h, STEP) for x in range(0, w, STEP))
     total = sum(counts.values())
@@ -64,7 +94,7 @@ def judge(path):
     # bare desktop at scale 1 (48 tall, 18 of them the accent of the
     # project in use); more where the shell is drawn larger.
     strip = range(2, max(16, min(w // 16, 64)))
-    rail = max(sum(1 for y in range(h // 4, h - h // 4) if near(px(x, y), BORDER, FLAT_TOL)) for x in strip)
+    rail = max(sum(1 for y in range(h // 4, h - h // 4) if near(px(x, y), border, FLAT_TOL)) for x in strip)
     # The island: its surface down the middle column, in the bottom fifth
     # (56 px tall, 14 px above the bottom at scale 1); then the accents
     # along the row through its middle.
@@ -80,18 +110,25 @@ def judge(path):
     near_cx = range(max(0, cx - w // 64), min(w, cx + w // 64 + 1))
     band = []
     for y in range(h - 1, h - h // 5 - 1, -1):
-        if any(near(px(x, y), SURFACE, FLAT_TOL) for x in near_cx):
+        if any(near(px(x, y), surface_c, FLAT_TOL) for x in near_cx):
             band.append(y)
         elif band:
             break
     surface = len(band)
     mid = band[len(band) // 2] if band else h - 42
-    row = [px(x, mid) for x in range(max(0, cx - w * 35 // 100), min(w, cx + w * 35 // 100))]
-    accent = sum(1 for p in row if near(p, ACCENT))
-    soft = sum(1 for p in row if near(p, ACCENT_SOFT))
+    if soft_c is None:
+        # The bar: the whole row (its launcher is at the left end).
+        row = [px(x, mid) for x in range(w)]
+    else:
+        row = [px(x, mid) for x in range(max(0, cx - w * 35 // 100), min(w, cx + w * 35 // 100))]
+    accent = sum(1 for p in row if near(p, accent_c))
+    soft = sum(1 for p in row if soft_c is not None and near(p, soft_c))
 
     rail_ok = rail >= 16
-    island_ok = surface >= 30 and accent >= 4 and soft >= 20
+    if soft_c is None:
+        island_ok = 30 <= surface <= max(h // 12, SHAB_BAR_MAX) and accent >= 20
+    else:
+        island_ok = surface >= 30 and accent >= 4 and soft >= 20
     ok = one < MAX_ONE and rail_ok and island_ok
     return ok, (
         f"desktop: {w}x{h}; most common rgb{top} {100 * one:.1f} %; "

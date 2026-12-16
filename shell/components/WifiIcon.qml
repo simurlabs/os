@@ -27,7 +27,6 @@ Item {
         height: 24
         scale: root.size / 24
         transformOrigin: Item.TopLeft
-        preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
             strokeColor: root.color

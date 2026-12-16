@@ -269,6 +269,29 @@ fn skipped_exit(skipped: &[String]) -> ExitCode {
     ExitCode::from(crate::EXIT_SKIPPED)
 }
 
+/// `simurvan update --dry-run --json` (ADR 0210): the upgrades for the
+/// Updates panel; errors as a plain dry run gives them.
+pub fn update_json(file: Option<PathBuf>) -> ExitCode {
+    let cfg = match settings(file) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let opts = up::Options {
+        dry_run: true,
+        yes: false,
+        snapshot: cfg.snapshot,
+        keep_snapshots: cfg.keep,
+        add: Vec::new(),
+        state_only: false,
+    };
+    let list = match up::run(&Machine::system(), &opts) {
+        Ok(up::Outcome::Pending(list)) => list,
+        Ok(_) => Vec::new(),
+        Err(e) => return fail(&e),
+    };
+    crate::emit(&pending_json(&list)).map_or_else(|c| c, |()| ExitCode::SUCCESS)
+}
+
 pub fn update(
     dry_run: bool,
     yes: bool,
@@ -449,11 +472,16 @@ pub fn recover(reboot_if_needed: bool) -> ExitCode {
     }
 }
 
-pub fn rollback(number: Option<u32>, list: bool, factory: bool) -> ExitCode {
+pub fn rollback(number: Option<u32>, list: bool, factory: bool, json: bool) -> ExitCode {
     let m = Machine::system();
     if list {
         return match snapper::list(&m.exec) {
-            Ok(snaps) => crate::emit(&list_text(&snaps)).map_or_else(|c| c, |()| ExitCode::SUCCESS),
+            Ok(snaps) => crate::emit(&if json {
+                snapshots_json(&snaps)
+            } else {
+                list_text(&snaps)
+            })
+            .map_or_else(|c| c, |()| ExitCode::SUCCESS),
             Err(e) => fail(&e),
         };
     }
@@ -491,6 +519,54 @@ pub fn rollback(number: Option<u32>, list: bool, factory: bool) -> ExitCode {
         }
         Err(e) => fail(&e),
     }
+}
+
+/// `simurvan update --dry-run --json` (ADR 0210): the upgrades for the
+/// Updates panel, each `name old -> new` split into its parts.
+pub(crate) fn pending_json(list: &[String]) -> String {
+    let packages: Vec<serde_json::Value> = list
+        .iter()
+        .map(|l| {
+            let mut parts = l.split_whitespace();
+            match (
+                parts.next(),
+                parts.next(),
+                parts.next(),
+                parts.next(),
+                parts.next(),
+            ) {
+                (Some(name), Some(from), Some("->"), Some(to), None) => {
+                    serde_json::json!({ "name": name, "from": from, "to": to })
+                }
+                _ => serde_json::json!({ "name": l.trim(), "from": "", "to": "" }),
+            }
+        })
+        .collect();
+    format!("{}\n", serde_json::json!({ "packages": packages }))
+}
+
+/// `simurvan rollback --list --json` (ADR 0210): the snapshots for the
+/// Updates panel, newest last, with "before" and "after" for an update's
+/// pair as `--list` words them.
+pub(crate) fn snapshots_json(snaps: &[snapper::Snapshot]) -> String {
+    let rows: Vec<serde_json::Value> = snaps
+        .iter()
+        .map(|s| {
+            let kind = match s.kind.as_str() {
+                "pre" => "before",
+                "post" => "after",
+                k => k,
+            };
+            serde_json::json!({
+                "number": s.number,
+                "date": s.date,
+                "kind": kind,
+                "pre": s.pre_number,
+                "description": s.description,
+            })
+        })
+        .collect();
+    format!("{}\n", serde_json::Value::Array(rows))
 }
 
 /// `simurvan rollback --list`: the snapshots, one per line.
@@ -860,7 +936,7 @@ pub fn state(check: bool) -> ExitCode {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
-    use super::{Settings, Source, exit_code, settings_for, source};
+    use super::{Settings, Source, exit_code, pending_json, settings_for, snapshots_json, source};
     use simurvan_config::home_of;
     use std::path::{Path, PathBuf};
 
@@ -1184,7 +1260,7 @@ mod tests {
     fn a_malformed_file_warns_and_never_stops_the_run() {
         let (s, w) = person_with(|file, _| {
             let text = std::fs::read_to_string(file).expect("read");
-            let typo = text.replacen("theme = \"chini\"", "theme = \"chinni\"", 1);
+            let typo = text.replacen("theme = \"shab\"", "theme = \"shabb\"", 1);
             assert_ne!(text, typo, "the example sets the theme");
             assert!(std::fs::write(file, typo).is_ok());
         });
@@ -1244,5 +1320,50 @@ mod tests {
         let (s, _) =
             settings_for(source(None, None, "", false, None, Path::new("/x"))).expect("settings");
         assert_eq!(s, Settings::of(&simurvan_config::Update::default()));
+    }
+
+    // ADR 0210: the Updates panel reads these.
+    #[test]
+    fn pending_json_splits_name_and_versions() {
+        let list = vec![
+            "linux 6.12.1.arch1-1 -> 6.12.2.arch1-1".to_owned(),
+            "odd line".to_owned(),
+        ];
+        let v: serde_json::Value = serde_json::from_str(&pending_json(&list)).expect("json");
+        assert_eq!(v["packages"][0]["name"], "linux");
+        assert_eq!(v["packages"][0]["from"], "6.12.1.arch1-1");
+        assert_eq!(v["packages"][0]["to"], "6.12.2.arch1-1");
+        assert_eq!(v["packages"][1]["name"], "odd line");
+        assert_eq!(v["packages"][1]["to"], "");
+        let none: serde_json::Value = serde_json::from_str(&pending_json(&[])).expect("json");
+        assert_eq!(none["packages"].as_array().map(Vec::len), Some(0));
+    }
+
+    #[test]
+    fn snapshots_json_names_before_and_after() {
+        let snaps = vec![
+            simurvan_system::snapper::Snapshot {
+                number: 4,
+                kind: "pre".into(),
+                pre_number: None,
+                date: "2026-12-16 10:00:00".into(),
+                description: "simurvan update".into(),
+                important: false,
+            },
+            simurvan_system::snapper::Snapshot {
+                number: 5,
+                kind: "post".into(),
+                pre_number: Some(4),
+                date: "2026-12-16 10:05:00".into(),
+                description: "simurvan update".into(),
+                important: false,
+            },
+        ];
+        let v: serde_json::Value = serde_json::from_str(&snapshots_json(&snaps)).expect("json");
+        assert_eq!(v[0]["number"], 4);
+        assert_eq!(v[0]["kind"], "before");
+        assert_eq!(v[1]["kind"], "after");
+        assert_eq!(v[1]["pre"], 4);
+        assert_eq!(v[1]["date"], "2026-12-16 10:05:00");
     }
 }

@@ -132,7 +132,7 @@ x86_64 end-to-end test installs this way (tests/e2e/iso-x86_64.sh).
 | `snapper list` | snapshot "simurvan: fresh install" |
 | `MOD+Return` / `MOD+Space` / `MOD+/` | terminal / launcher / key sheet |
 | `Alt+Shift` | switch keyboard layouts, when there are two or more: the chosen one and Persian when installed in the `Asia/Tehran` time zone, US English and the chosen one for a keyboard that is not Latin (ADR 0030, 0078) |
-| `simurvan theme check` | chini: ok, lajvard: ok |
+| `simurvan theme check` | chini: ok, lajvard: ok, shab: ok |
 
 Report anything else as an issue with the `simurvan doctor` output and what
 the installer printed (its last screen names the step that stopped).

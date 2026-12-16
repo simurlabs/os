@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# The bar, its panels, their keys and the Simurvan menu (ADR 0185 to 0188),
+# read from the files themselves:
+#  - every panel has its page, and every bar cell opens a panel that exists;
+#  - every key the shell shows (services/Shortcuts.qml) is a key Hyprland
+#    binds (hypr/keys.lua) to that same panel, and every panel key bound is
+#    shown;
+#  - SUPER+Space opens the menu, with the launcher as the fallback when the
+#    shell is not running; SUPER+/ opens the keys panel, never a file in a
+#    terminal;
+#  - nothing the person sees says MOD;
+#  - square: no corner radius is a number in the shell's own QML, and a
+#    theme's 0 is square (not taken for "unset").
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+PASS=0 FAIL=0
+check() {
+    local name=$1; shift
+    if "$@" >/dev/null 2>&1; then PASS=$((PASS + 1)); echo "ok   $name"
+    else FAIL=$((FAIL + 1)); echo "FAIL $name"; fi
+}
+
+S=$ROOT/shell
+KEYS=$ROOT/system/usr/share/simurvan/hypr/keys.lua
+
+python3 - "$S" "$KEYS" <<'PY'
+import os, re, sys
+shell, keys_lua = sys.argv[1], sys.argv[2]
+fails = []
+def ok(name, cond):
+    print(("ok   " if cond else "FAIL ") + name)
+    if not cond:
+        fails.append(name)
+
+ui = open(os.path.join(shell, "services/Ui.qml")).read()
+pages = re.search(r'readonly property var pages: \[([^\]]*)\]', ui).group(1)
+pages = re.findall(r'"([a-z]+)"', pages)
+ok("there are panels", len(pages) >= 10)
+for p in pages:
+    f = os.path.join(shell, "panels/pages", p[0].upper() + p[1:] + "Page.qml")
+    ok(f"0187: the {p} panel has its page", os.path.isfile(f))
+
+# Each bar cell's page is a panel.
+cells = []
+for d in ("bar",):
+    for name in os.listdir(os.path.join(shell, d)):
+        if name.endswith(".qml"):
+            cells += re.findall(r'^\s*page: "([a-z]+)"$', open(os.path.join(shell, d, name)).read(), re.M)
+ok("0187: the bar has cells that open panels", len(cells) >= 6)
+for c in cells:
+    ok(f"0187: the bar's {c} cell opens a panel that exists", c in pages)
+for need in ("wifi", "sound", "battery", "calendar", "power", "display", "keyboard"):
+    ok(f"0187: the bar has a cell for {need}", need in cells)
+bt = open(os.path.join(shell, "bar/BluetoothCell.qml")).read()
+ok("0187: the bar has a cell for bluetooth", 'page: "bluetooth"' in bt)
+
+# Shown keys and bound keys are the same: both come from actions.json
+# (ADR 0196); keys.lua binds every action's key from it.
+import json
+acts = json.load(open(os.path.join(shell, "..", "system/usr/share/simurvan/actions.json")))["actions"]
+lua = open(keys_lua).read()
+byid = {a["id"]: a for a in acts}
+def chord_of(a):
+    return " + ".join({"Esc": "Escape", ",": "comma", "/": "slash"}.get(k, k) for k in a["key"][1:])
+ok("0196: keys.lua binds every action's key from actions.json",
+   'json_chunk().read(root .. "/usr/share/simurvan/actions.json")' in lua and "hl.bind(key(a.bind), d" in lua)
+ok("0196: Shortcuts reads its keys from actions.json", "Actions.panelKeys" in open(os.path.join(shell, "services/Shortcuts.qml")).read())
+for page in pages:
+    a = byid.get("panel:" + page)
+    ok(f"0187: the {page} panel has a key", a is not None and "key" in a and a.get("do") == "shell:toggle " + page)
+    if a and "key" in a:
+        ok(f"0187: the key shown for {page} is bound to it ({chord_of(a)})", a.get("bind") == chord_of(a))
+sp = byid.get("shell:launcher", {})
+ok("0188: SUPER+Space opens the menu, the launcher when the shell is not there",
+   sp.get("bind") == "Space" and sp.get("do") == "shell:launcher" and sp.get("fallback") == "launcher"
+   and 'return run(panel .. " " .. call .. " || " .. fallback)' in lua
+   and "shell(arg, simurvan.client .. apps[a.fallback])" in lua)
+ok("0187: SUPER+/ opens the keys panel", byid.get("panel:keys", {}).get("bind") == "slash")
+ok("0187: no key opens a file in a terminal", re.search(r'-e (less|nvim|vi|nano) /', lua) is None)
+shellqml = open(os.path.join(shell, "shell.qml")).read()
+ok("0188: the shell answers `launcher`", "function launcher(): void { Ui.launcher(); }" in shellqml)
+ok("0188: the menu is made on every screen", re.search(r'Variants \{\s*model: Quickshell\.screens\s*Launcher \{\}', shellqml) is not None)
+
+# SUPER, never MOD, where a person reads a key.
+seen = []
+for base, _, files in os.walk(shell):
+    for n in files:
+        if n.endswith(".qml") or n.endswith(".js"):
+            t = open(os.path.join(base, n)).read()
+            if re.search(r'\bMOD\b', t):
+                seen.append(n)
+ok("0187: no shell file says MOD (" + ", ".join(seen) + ")", not seen)
+doc = open(os.path.join(shell, "..", "docs", "KEYBINDINGS.md")).read()
+ok("0187: the keys document says SUPER, never MOD", re.search(r'\bMOD\b', doc) is None and "SUPER+Space" in doc)
+
+# No setting sends anyone to another tool: no terminal program named in
+# the shell's text (Wi-Fi enterprise is a form on the Wi-Fi page).
+tools = []
+for base, _, files in os.walk(shell):
+    for n in files:
+        if n.endswith(".qml") or n.endswith(".js"):
+            if re.search(r'\b(nmtui|nmcli|bluetoothctl|wpa_cli)\b|"(less|nano|vim?)"|EDITOR', open(os.path.join(base, n)).read()):
+                tools.append(n)
+ok("0187: the shell names no terminal tool (" + ", ".join(tools) + ")", not tools)
+page = open(os.path.join(shell, "panels/pages/WifiPage.qml")).read()
+ok("0187: Wi-Fi asks an enterprise network's user name itself",
+   'id: userField' in page and 'identity: userField.text.trim()' in page)
+
+# Bar mode and the switches (ADR 0190): nothing hides behind a panel.
+bar = open(os.path.join(shell, "bar/Bar.qml")).read()
+bt = open(os.path.join(shell, "bar/BluetoothCell.qml")).read()
+letters = re.findall(r'^\s+letter: "([A-Z])"$', bar + bt, re.M)
+dup = sorted({l for l in letters if letters.count(l) > 1})
+ok("0190: every bar letter is its own (" + ", ".join(dup) + ")", letters and not dup)
+for name, need in (("do not disturb", "Status.setDnd(!Status.dnd)"), ("night light", "Status.setNightLight(!Status.nightLight)"),
+                   ("keep awake", "Toggles.toggleKeepAwake()"), ("microphone", "Toggles.toggleMic()"),
+                   ("screenshot", "Toggles.screenshot(false)"), ("recording", "Toggles.toggleRecord()")):
+    ok("0190: the bar has its " + name + " switch", need in bar)
+ui = open(os.path.join(shell, "services/Ui.qml")).read()
+ok("0190: no quick settings panel (the bar shows it all)", '"quick"' not in ui and not os.path.exists(os.path.join(shell, "panels/pages/QuickPage.qml")))
+ok("0190: SUPER+X is bar mode", byid.get("shell:barmode", {}).get("bind") == "X" and byid["shell:barmode"].get("do") == "shell:barmode" and "function barmode()" in open(os.path.join(shell, "shell.qml")).read())
+kp = open(os.path.join(shell, "panels/pages/KeyboardPage.qml")).read()
+kb = open(os.path.join(shell, "services/Keyboard.qml")).read()
+ok("0190: layouts are added in the panel through simurvan keyboard set",
+   '["simurvan", "keyboard", "set"]' in kb and "Keyboard.add(" in kp and "namesFa" not in kb)
+
+# The switch key never takes a key the desktop uses (SUPER+Space is the menu).
+ok("0190: no layout switch on SUPER+Space", "win_space_toggle" not in kp)
+
+# The bar on the top or the bottom (ADR 0191): dragged, by key or the
+# menu, kept across restarts; what opens from it opens on its side.
+ok("0191: the bar follows its edge", "anchors.bottom: !Ui.barOnTop" in bar and "anchors.top: Ui.barOnTop" in bar)
+ok("0191: a drag of the bar moves it, with a ghost where it lands",
+   "Ui.setBarEdge(target)" in bar and 'namespace: "simurvan-bar-ghost"' in bar and "mask: Region {}" in bar)
+ok("0191: the edge is kept in the state folder", "/simurvan/bar.json" in ui and "barStore.setText(" in ui)
+for n in ("components/BarTip.qml", "bar/TrayMenu.qml"):
+    ok("0191: " + n + " opens on the bar's side", "Ui.barOnTop ? Edges.Bottom : Edges.Top" in open(os.path.join(shell, n)).read())
+ok("0191: panels open on the bar's side", "y: Ui.barOnTop ? barHeight + 8" in open(os.path.join(shell, "panels/Panel.qml")).read())
+
+# A calm bar (ADR 0192): at rest only what matters now, bar mode
+# unfolds the rest; the open panel's cell gets a growing saffron thread.
+ok("0192: bar mode unfolds the bar", "readonly property bool full: Ui.barMode" in bar)
+ok("0192: switches show at rest only when on", "visible: win.full || Status.nightLight" in bar and "visible: win.full || Toggles.keepAwake" in bar)
+ok("0192: the display cell is always there and opens the display panel",
+   'name: "monitor"' in bar and 'letter: "D"\n                page: "display"' in bar)
+dp = open(os.path.join(shell, "panels/pages/DisplayPage.qml")).read()
+ok("0192: the Display panel holds the screens' resolution, rate and scale", '"monitors", "try"' in dp and "stepRate" in dp and "stepScale" in dp)
+ok("0192: no separate Monitors panel or key",
+   '"monitor"' not in ui.split("pages:")[1].split("\n")[0] and "toggle monitor" not in open(keys_lua).read() and "panel:monitor" not in open(os.path.join(shell, "services/Menu.qml")).read())
+cell = open(os.path.join(shell, "components/BarCell.qml")).read()
+ok("0192: the lit cell's thread grows from its middle", "width: root.lit ? parent.width - 8 : 0" in cell and "Easing.OutBack" in cell)
+
+# The OSD (ADR 0193): sound, microphone, brightness, layout; on the
+# screen in use, on the bar's side, taking no input, quiet at start.
+osd_p = os.path.join(shell, "bar/Osd.qml")
+osd = open(osd_p).read() if os.path.exists(osd_p) else ""
+ok("0193: the OSD is made on every screen", "Osd {}" in open(os.path.join(shell, "shell.qml")).read())
+ok("0193: the OSD takes no input and stays quiet at start", "mask: Region {}" in osd and "win.ready = true" in osd)
+ok("0193: the OSD follows sound, mic, brightness and layout",
+   all(k in osd for k in ("onVolChanged", "onMicMutedChanged", "onBrightnessChanged", "onCurrentShortChanged")))
+ok("0193: the OSD shows on the bar's side", "anchors.top: Ui.barOnTop" in osd)
+
+# English everywhere (ADR 0190, Saman 2026-12-16): no Persian words in
+# the shell's text; only the optional Solar Hijri date (Clock.qml, off by
+# default, ADR 0138) writes Persian.
+fa = []
+for base, _, files in os.walk(shell):
+    if os.path.basename(base) == "greeter":
+        continue
+    for n in files:
+        if (n.endswith(".qml") or n.endswith(".js")) and n != "Clock.qml":
+            if re.search(r'[\u0600-\u06FF]', open(os.path.join(base, n), encoding="utf-8").read()):
+                fa.append(n)
+ok("0190: the shell's text is English (" + ", ".join(fa) + ")", not fa)
+
+# Square (ADR 0185).
+literal = []
+allowed = {"BatteryIcon.qml", "Light.qml"}
+for base, _, files in os.walk(shell):
+    if os.path.basename(base) == "greeter":
+        continue
+    for n in files:
+        if n.endswith(".qml") and n not in allowed:
+            for i, line in enumerate(open(os.path.join(base, n)), 1):
+                if re.match(r'\s*radius: [0-9]', line):
+                    literal.append(f"{n}:{i}")
+ok("0185: no radius in the shell is a number (" + ", ".join(literal) + ")", not literal)
+theme = open(os.path.join(shell, "services/Theme.qml")).read()
+ok("0185: a theme's radius 0 is square, never the old 14",
+   "radius_window) ?? 0" in theme and "radius_control) ?? 0" in theme and "|| 14" not in theme and "|| 10" not in theme)
+ok("0186: the shell's fallback theme is the default, Shab", 'themes/shab.json"' in theme)
+
+sys.exit(1 if fails else 0)
+PY
+rc=$?
+check "the bar, panels, keys and menu agree (python, exit $rc)" test "$rc" -eq 0
+
+# The theme's 0 under Qt: `||` takes it for unset, `??` keeps it.
+if command -v node >/dev/null; then
+    check "0185: 0 ?? 14 is 0 (and 0 || 14 was 14)" node -e 'const d={radius_window:0}; process.exit((d.radius_window ?? 14) === 0 && (d.radius_window || 14) === 14 ? 0 : 1)'
+fi
+
+echo "shell bar: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

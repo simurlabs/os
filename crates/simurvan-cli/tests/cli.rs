@@ -141,7 +141,7 @@ fn config_get_prints_one_value_or_its_default() {
         get(&none, "appearance.reduced_motion"),
         (0, "false\n".into())
     );
-    assert_eq!(get(&none, "appearance.theme"), (0, "chini\n".into()));
+    assert_eq!(get(&none, "appearance.theme"), (0, "shab\n".into()));
     let f = t.path().join("system.toml");
     std::fs::write(
         &f,
@@ -1080,5 +1080,5 @@ fn render_without_a_theme_uses_appearance_theme_from_system_toml() {
     std::fs::remove_file(cfg.join("system.toml")).expect("rm");
     let o = run(&["theme", "render", "foot"]);
     assert_eq!(code(&o), 0);
-    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme chini"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme shab"));
 }

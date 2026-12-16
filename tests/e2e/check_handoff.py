@@ -117,6 +117,7 @@ and no two screens are more than MAX_GAP apart; 1 with what was found.
 """
 
 import os
+import re
 import statistics
 import sys
 import zlib
@@ -165,6 +166,38 @@ MONO_TOL = 2
 DARK = 60  # a mean luminance under this is the night with the bird on it
 LIGHT = 170  # the desktop (the theme's base)
 HEADER = "seconds\tkind\tblack\tmean\tpng"
+# ADR 0211 fix: the desktop is the default theme's base, which may be dark
+# (Shab, #14171D, luminance 22, darker than the login screen's night). A
+# dark desktop is reached when the screen's mean is within DESK_TOL of it.
+DESK_TOL = 6
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _hex(text):
+    text = text.strip().strip('"').lstrip("#")
+    return tuple(int(text[i : i + 2], 16) for i in (0, 2, 4))
+
+
+def desktop_base():
+    """The desktop's colour: HANDOFF_DESKTOP_BASE (#rrggbb), else the default theme's base."""
+    env = os.environ.get("HANDOFF_DESKTOP_BASE")
+    if env:
+        return _hex(env)
+    theme = None
+    try:
+        with open(os.path.join(ROOT, "config", "system.example.toml"), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("theme") and "=" in line:
+                    theme = line.split("=", 1)[1].split("#")[0].strip().strip('"')
+                    break
+        with open(os.path.join(ROOT, "themes", f"{theme}.toml"), encoding="utf-8") as f:
+            for line in f:
+                found = re.match(r'\s*base\s*=\s*"(#[0-9A-Fa-f]{6})"', line)
+                if found:
+                    return _hex(found.group(1))
+    except (OSError, TypeError, ValueError):
+        pass
+    return (245, 242, 235)
 
 
 def lum(p):
@@ -798,8 +831,14 @@ def judge_login(rows, marks):
     span = [r for r in rows if r[0] >= typed[0]]
     if not span:
         return False, "no screen was taken after the password"
-    floor = lum(NIGHT) - DARK_TOL
+    desk = lum(desktop_base())
+    light_desk = desk >= LIGHT
+    floor = min(lum(NIGHT), desk) - DARK_TOL
     lums = [lum(m) for _, _, m in span]
+
+    def at_desk(v):
+        return v >= LIGHT if light_desk else abs(v - desk) <= DESK_TOL
+
     problems = []
     # ADR 0181: the login screen's picture from Return until the cover's
     # fade begins (the last screen that shows the Simurgh): every screen
@@ -835,13 +874,14 @@ def judge_login(rows, marks):
     back = [span[i + 1][0] for i in range(max(last_dark, 0), len(span) - 1) if lums[i + 1] < lums[i] - MONO_TOL]
     if back:
         problems.append("the cross-fade to the desktop is not monotonic (darker again at " + ", ".join(f"{t:.2f}" for t in back[:8]) + " s)")
-    if lums[-1] < LIGHT:
-        problems.append(f"the last screen is not the desktop (luminance {lums[-1]})")
+    if not at_desk(lums[-1]):
+        problems.append(f"the last screen is not the desktop (luminance {lums[-1]}, the desktop's {desk})")
     widest = _widest([typed[0]] + [t for t, _, _ in span])
     if widest > MAX_GAP:
         problems.append(f"not watched closely enough (a gap of {widest:.2f} s, at most {MAX_GAP} s)")
-    first_light = next((span[i][0] for i, v in enumerate(lums) if v >= LIGHT), None)
-    fade = [lums[i] for i in range(max(last_dark, 0), len(span)) if lums[i] < LIGHT]
+    after = birds[-1] + 1 if birds else 0
+    first_light = next((span[i][0] for i, v in enumerate(lums) if i >= after and at_desk(v)), None)
+    fade = [lums[i] for i in range(max(last_dark, 0), len(span)) if not at_desk(lums[i])]
     what = (
         f"password {typed[0]:.2f} s, desktop first seen "
         + (f"{first_light - typed[0]:.2f} s later" if first_light is not None else "never")

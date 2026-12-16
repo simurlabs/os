@@ -36,20 +36,34 @@ pub fn set_power_profile<R: Runner>(host: &Host<R>, profile: &str) -> Result<(),
 /// notifications in it.
 pub const DND_MODE: &str = "do-not-disturb";
 
-/// # Errors
-///
-/// Fails when `makoctl` fails (mako is not running).
-pub fn dnd<R: Runner>(host: &Host<R>) -> Result<bool, Error> {
-    let out = host.run("makoctl", &["mode"])?;
-    Ok(out.lines().any(|l| l.trim() == DND_MODE))
+fn dnd_file<R: Runner>(host: &Host<R>) -> std::path::PathBuf {
+    host.state_dir.join("dnd")
 }
 
+/// Whether do not disturb is on, as last set through simurvan (ADR 0194).
+/// The shell serves notifications itself and mako runs only when the
+/// shell does not, so the switch lives in the state directory, never only
+/// in a daemon that may not be running.
+///
 /// # Errors
 ///
-/// Fails when `makoctl` fails (mako is not running).
+/// Never fails today; kept a `Result` for the callers that ask.
+pub fn dnd<R: Runner>(host: &Host<R>) -> Result<bool, Error> {
+    Ok(std::fs::read_to_string(dnd_file(host)).is_ok_and(|s| s.trim() == "on"))
+}
+
+/// Turn do not disturb on or off: remembered first (the shell reads it),
+/// then told to mako when it runs (the fallback when the shell is not
+/// running); mako not running is not an error.
+///
+/// # Errors
+///
+/// Fails when the state file cannot be written.
 pub fn set_dnd<R: Runner>(host: &Host<R>, on: bool) -> Result<(), Error> {
-    host.run("makoctl", &["mode", if on { "-a" } else { "-r" }, DND_MODE])
-        .map(drop)
+    crate::write_atomic(&dnd_file(host), if on { b"on\n" } else { b"off\n" })?;
+    // mako is the fallback only: the switch holds without it.
+    drop(host.run("makoctl", &["mode", if on { "-a" } else { "-r" }, DND_MODE]));
+    Ok(())
 }
 
 /// Warm color temperature used by night light.
@@ -118,18 +132,22 @@ mod tests {
     }
 
     #[test]
-    fn dnd_reads_mako_modes() {
+    fn dnd_is_remembered_and_holds_without_mako() {
         let t = tempfile::tempdir().expect("temp dir");
         let h = host(
             Script::default()
-                .expect("makoctl mode", "default\ndo-not-disturb\n")
-                .expect("makoctl mode", "default\n")
-                .expect("makoctl mode -a do-not-disturb", ""),
+                .expect_fail("makoctl mode -a do-not-disturb", "mako not running")
+                .expect("makoctl mode -r do-not-disturb", ""),
             t.path(),
         );
-        assert_eq!(dnd(&h).ok(), Some(true));
         assert_eq!(dnd(&h).ok(), Some(false));
+        // The shell serves notifications and mako is not running: the
+        // switch still turns on and is read back on.
         assert!(set_dnd(&h, true).is_ok());
+        assert_eq!(dnd(&h).ok(), Some(true));
+        assert!(set_dnd(&h, false).is_ok());
+        assert_eq!(dnd(&h).ok(), Some(false));
+        assert!(h.runner.done());
     }
 
     #[test]

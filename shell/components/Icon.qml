@@ -19,7 +19,9 @@ Item {
         height: 24
         scale: root.size / 24
         transformOrigin: Item.TopLeft
-        preferredRendererType: Shape.CurveRenderer
+        // The default renderer, not CurveRenderer: under a software scene
+        // graph CurveRenderer drew nothing until the icon's colour changed
+        // (the bar's quick settings and power were blank at rest, ADR 0187).
         ShapePath {
             strokeColor: root.color
             strokeWidth: 1.75

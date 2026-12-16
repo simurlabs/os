@@ -123,6 +123,7 @@ local function dispatcher(ns)
   })
 end
 
+local wrules = {}
 local chords = {}
 -- A chord bound twice in one compositor's config. The login screen's
 -- (GREETER) is another compositor: it may bind what the desktop binds
@@ -146,6 +147,19 @@ hl = setmetatable({
     check_fields("hl.layer_rule", t, layerspec)
     for k in pairs(t.match or {}) do
       if k ~= "namespace" then err("hl.layer_rule: unknown match '" .. k .. "'") end
+    end
+    return {}
+  end,
+  -- A dialog's place (RX shell E2E, run 153731463710): what each window
+  -- rule asks of a floating window, said below.
+  window_rule = function(t)
+    if type(t) ~= "table" or type(t.match) ~= "table" then err("hl.window_rule: needs a match") return {} end
+    local m = t.match.class
+    if type(m) == "string" then
+      local ms = t.max_size
+      local msz = (type(ms) == "table" and #ms == 2) and (tostring(ms[1]) .. "," .. tostring(ms[2])) or tostring(ms)
+      wrules[#wrules + 1] = "WRULE " .. m .. " float=" .. tostring(t.float) .. " center=" .. tostring(t.center)
+        .. " max_size=" .. msz
     end
     return {}
   end,
@@ -268,6 +282,7 @@ if layers then
   end
 end
 for _, p in ipairs(prints) do io.write("PRINT " .. p .. "\n") end
+for _, w in ipairs(wrules) do io.write(w .. "\n") end
 local b = chords[("SUPER + B"):upper():gsub("%s+", "")]
 io.write("BIND SUPER+B " .. tostring(b) .. "\n")
 local e = chords[("SUPER + E"):upper():gsub("%s+", "")]
@@ -325,7 +340,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         files = [SYSTEM, GREETER]
         if simurvan:
-            for name in ("chini", "lajvard"):
+            for name in ("shab", "chini", "lajvard"):
                 theme = os.path.join(tmp, f"theme-{name}.lua")
                 subprocess.run(
                     [simurvan, "theme", "render", "hyprland", "--theme", name, "--output", theme],
@@ -374,6 +389,15 @@ def main():
         if "BIND SUPER+E /usr/share/simurvan/bin/client-env nautilus --new-window" not in out:
             print("error: SUPER+E does not open Nautilus through client-env", file=sys.stderr)
             return 1
+
+        # A file chooser bigger than the screen stays on it: centred, never
+        # taller or wider than the monitor (the dialog sat at y=-212, 1203x972,
+        # run 153731463710).
+        dialog = "WRULE ^xdg-desktop-portal-gtk$ float=true center=true max_size=monitor_w*0.9,monitor_h*0.9"
+        if dialog not in out:
+            print(f"error: the portal's file chooser is not kept on the screen: {[l for l in out if l.startswith('WRULE ^xdg')]}", file=sys.stderr)
+            return 1
+        print("ok: a file chooser floats centred and never larger than its screen")
 
         # 2. The user's own files: a later layer wins (apps before keys), a
         # missing file is silent, a broken one is printed and the rest loads.
@@ -510,7 +534,9 @@ def main():
         idle = ("systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE; "
                 "systemctl --user reset-failed simurvan-hypridle.service; "
                 "systemctl --user restart simurvan-hypridle.service")
-        helpers = ["/usr/share/simurvan/bin/client-env mako", "hyprsunset",
+        # ADR 0194: the shell shows notifications; D-Bus starts mako only
+        # when nothing else answers, so the desktop never starts it.
+        helpers = ["hyprsunset",
                    "systemctl --user start hyprpolkitagent", "/usr/share/simurvan/bin/hardware-notice"]
 
         def execs(out):  # the desktop's own starts (other files exec other things)

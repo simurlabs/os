@@ -5,6 +5,129 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The Updates panel; ADR 0210)
+
+- An Updates panel (SUPER+CTRL+G): up to date or how many updates wait, Update now and Check again, the packages, and the earlier systems to roll back to (Enter twice). The password is asked by the system's polkit agent; `simurvan update` does the work as before. New: `simurvan update --dry-run --json` and `simurvan rollback --list --json`. Tests: `tests/shell_updates_test.sh`.
+
+### Changed (Media, quiet and whole; ADR 0209)
+
+- The Media panel opens on Playing, Paused or Nothing playing and the app playing; a large square cover with only the title and artist; the position eases; Shift+← and Shift+→ seek ten seconds; each key is answered on the summary; the keys at the foot follow what the player can do. Tests: `tests/shell_media_test.sh`.
+
+### Documentation (Simurvan desktop shell)
+
+- README and the Persian README list what Shab adds, one line a feature, each with its author.
+
+### Fixed (file choosers stay on the screen)
+
+- A file chooser could open taller than the screen with its title above the top edge (at y=-212, 1203x972 on the E2E VM): `rules.lua` floated it but left its size and place to the app. It is now centred and never larger than 90% of its screen. Tests: `tests/hypr_lua_check.py` ("a file chooser floats centred and never larger than its screen", failing before) and the ISO E2E file chooser check, which now also requires the dialog wholly on its screen.
+
+### Fixed (the desktop check opens the shell's menu; ADR 0188)
+
+- The ISO E2E desktop check still waited for fuzzel after Super+Space, but the launcher is now the shell's own menu (layer `simurvan-menu`, ADR 0188); fuzzel only stands in without the shell. The check failed, never pressed Escape, and the menu kept the keyboard, so the file chooser check after it got no Escape either (run 153731463710, both failures). `tests/e2e/iso-guest.sh` now accepts the shell's menu or fuzzel's layer, closes it with Escape and says which one it saw. Changed expectation: "Super+Space opens the launcher" no longer requires a fuzzel process.
+
+### Fixed (checks follow the dark default desktop; ADR 0186)
+
+- Three checks still expected the light Chini desktop after ADR 0186 made the dark theme the default. `tests/theme_login_test.sh`: a new person now gets the default theme (`theme = "shab"`) and its six files before Hyprland starts. `tests/e2e/check_handoff.py --login` (ADR 0074): the desktop is the default theme's base (or `HANDOFF_DESKTOP_BASE`), so a dark desktop darker than the login screen's night is reached, not refused; the floor is the darker of the two, less 3; black, text and a gap are still refused. `tests/e2e/check_desktop.py`: the bar drawn at scale 2 on qxl-vga (78 rows) is the bar, up to 84 rows. Tests: `tests/handoff_test.sh` (the login handed on to the dark desktop, a black frame before it, the login screen left standing; the first fails on the code before) and `tests/pixel_checks_test.sh` ("the Shab bar at scale 2 (qxl-vga)", failing before). Changed expectations: `theme_login_test.sh` lines for a new person; `handoff_test.sh`'s light fixtures set `HANDOFF_DESKTOP_BASE`.
+
+### Fixed (aarch64 builds and qrencode; ADR 0197)
+
+- Every aarch64 check failed since ADR 0197: `qrencode` was in `installer/packages/base.txt`, which is also the aarch64 copy's roots, and the aarch64 lock does not carry it. It is now installed with the base tools instead, as other packages awaiting the next lock are, and the Wi-Fi panel hides Share (and Q) where `qrencode` is missing.
+
+### Fixed (ISO test follows the Shab default; ADR 0186)
+
+- `tests/iso_test.sh` CR-14 still expected `chini` as the theme a new `system.toml` names; since ADR 0186 it is `shab`, so CI failed on every push. The check now expects `shab`.
+
+### Changed (Quieter panels; ADR 0208)
+
+- Panel headers show only the title (and back on a sub-page); the keys at a panel's foot and Wi-Fi's network numbers show only once the keyboard is in use, as quiet words; notifications name each app without a mark, count or x. Tests: `tests/shell_hci_test.sh`.
+
+### Changed (Notifications, calm and whole; ADR 0207)
+
+- The notification centre opens on how many are new and from how many apps (or why cards wait); do not disturb and quiet hours are plain rows; notifications are quiet rows with no box and their actions as words; 1 to 3 run them, Delete closes one, Shift+Delete an app's, and C twice clears all. What just happened is said for a moment, and the keyboard stays on the panel. Tests: `tests/shell_notifications_test.sh`.
+
+### Changed (Calendar, quiet and minimal; ADR 0206)
+
+- The Calendar is a square panel: the chosen day's number large first, then the month as bare numbers in square tiles with no borders, always six weeks; arrows choose a day and turn the month at its edge, Page Up and Page Down turn a month, and one line says the chosen day and how far it is. Tests: `tests/shell_calendar_test.sh`.
+
+### Added (Keyboard and touchpad; ADR 0205)
+
+- The Keyboard panel now opens on the layout typing now, removes a layout only on a second Delete, and holds the touchpad and mouse: tap to click, natural scrolling, ignore while typing and pointer speed, kept by the new `simurvan pointer`.
+
+### Changed (Wi-Fi, calm and whole; ADR 0204)
+
+- The Wi-Fi panel opens with the network in use, large, and how quickly it answers; then live speed and plain rows for DNS, speed test, share and details. Networks are plain rows that say when they join, need a second Delete to forget, and keep the keyboard when a scan refreshes the list. Tests: `tests/shell_hci_test.sh` (8 new checks, fail before).
+
+### Changed (Display, calm and whole; ADR 0203)
+
+- The Display panel is one calm page: the screen's size first, the screens side by side when there are two, brightness, night light, then resolution, refresh rate, scale and the new rotation, each stepped with Left and Right and tried for 15 seconds before it is kept. `simurvan monitors try` takes `--transform`, and the panel no longer turns a rotated screen back. Tests: `tests/shell_display_test.sh` (fails before).
+
+### Changed (Panels framed like windows; ADR 0202)
+
+- The bar's panels, the Simurvan menu and the tray menu wear the same frame as a focused window: the accent, at the windows' border width, which Appearance's Border setting changes for both. Keyboard focus on a choice inside them is a quiet fill, not a second ring. Tests: `tests/shell_hci_test.sh` (6 new checks).
+
+### Changed (Battery, calm and whole; ADR 0201)
+
+- The Battery panel opens with the percent, the time left or to full and the power drawn in watts, over one clear bar. Below: power mode, stop charging at 80 percent where the battery supports it (through UPower), and health with its cycle count, whose details open with Enter. Tests: `tests/shell_battery_test.sh` (fails before).
+
+### Changed (How panels answer a person; ADR 0200)
+
+- Panel rows share one answer (`components/Feel.qml`): a quiet fill when chosen, a running line while the system works, the result said on the row for a moment, a second Delete before forgetting, keys at the foot that match the chosen row, a summary line first, bars that ease to new values, and the keyboard kept on the panel when rows are made again (this fixes Sound dropping it after a level step). Tests: `tests/shell_hci_test.sh` (fails before).
+
+### Changed (Bluetooth, plain and whole; ADR 0199)
+
+- The Bluetooth panel shows connected devices first with their battery as a clear bar, then paired, then nearby, each with an icon for its kind. T trusts, Delete forgets, S looks for devices, V makes this computer visible, and the keyboard follows a device as it connects or disconnects. Tests: `tests/shell_bluetooth_test.sh` (fails before).
+
+### Changed (sound as a mixer; ADR 0198)
+
+- The Sound panel is a plain mixer: the speakers, the microphone and every app playing each have one row with a clear bar and a knob. The speakers and apps go up to 150%. Up and Down pick a row, Left and Right set it (Shift for 1%), 0 to 9 jump, M mutes. The device list shows only when there is more than one device, and key hints on every panel wrap downward instead of covering the last row. Tests: `tests/shell_sound_test.sh` (fails before).
+
+### Added (the Wi-Fi panel holds the whole network; ADR 0197)
+
+- The Wi-Fi panel shows the network in use on its own: ping and loss, live speed down and up, IP, gateway, band, channel and data used. DNS can be set to Cloudflare, Google, Quad9, AdGuard or your own servers in one press, a speed test runs with S, Q shows a code a phone joins from, and 1 to 9 connect to the other networks. New `simurvan net` (link, dns, presets, ping, speed, qr); `qrencode` is installed. Tests: `tests/shell_wifi_test.sh` (fails before).
+
+### Changed (one list of every action; ADR 0196)
+
+- Every action of the desktop is written once, in `/usr/share/simurvan/actions.json`: Hyprland binds the keys from it, and the Simurvan menu, its groups, the key chips and the Keys panel read it. The Keys panel now shows every key bound (last window, dragging, hardware keys too), and the menu's selected row shows its own key. If the list cannot be read, the terminal, menu and close keys still work. Tests: `tests/actions_test.sh` (fails on main).
+
+### Added (the menu in groups, and Appearance; ADR 0195)
+
+- The Simurvan menu is narrow and opens on seven groups (Apps, Projects, Style, Setup, Switches, Tools, Session) with a live word on each; arrows go in and out, typing searches everything; it rises in with a dimmed, vignetted desktop and a gliding highlight (all off with reduced motion). Appearance lives inside it: theme (or by hour), accent, window border, gaps, text size and wallpaper, with a live small desktop, kept by the new `simurvan appearance` get, set and tick. No row starts with an accent edge any more. Tests: `tests/shell_appearance_test.sh` (fails on main), `simurvan-cli` `appearance_panel` tests.
+
+### Added (notifications in the shell; ADR 0194)
+
+- Notifications are the shell's own: square cards in the corner on the bar's side with the app's icon, its buttons, a reply field and a "Copy" button for a verification code; a notification centre (SUPER+CTRL+I, the bar's bell, the menu) groups them by app with do not disturb and daily quiet hours; cards wait while an app fills the screen, critical ones always show. Only bold, italic, underline, line breaks and safe http(s) links are drawn. Do not disturb is remembered by `simurvan dnd` and works without mako, which stays only as the fallback when the shell is not running. Tests: `tests/shell_notifications_test.sh` (fails on main), `simurvan-status` `dnd_is_remembered_and_holds_without_mako`.
+
+### Added (the OSD; ADR 0193)
+
+- When volume, the microphone, brightness or the keyboard layout changes, a small square card shows it for 1.4 s on the screen in use, on the bar's side: the icon, the name, the value, and a saffron line sliding to the new level. It takes no input and stays quiet while the desktop starts. `qs ipc call shell brightness <percent>` sets brightness. Tests: `tests/shell_bar_test.sh` (fails on main).
+
+### Changed (a calm bar; ADR 0192)
+
+- The bar is calm at rest: workspace numbers, the clock, the layout, display (its panel holds brightness, night light and each screen's resolution, rate and scale; scroll over it for brightness; the separate Monitors panel and SUPER+CTRL+M are gone, SUPER+CTRL+D opens it all), Bluetooth, network, sound, battery and power; a switch (do not disturb, night light, keep awake, microphone) shows only while it is on, a recording while it runs. SUPER+X unfolds every cell with its letter. The cell whose panel is open gets a saffron thread that grows from its middle, with a soft glow. Tests: `tests/shell_bar_test.sh` (fails on main).
+
+### Added (the bar goes where it is dragged; ADR 0191)
+
+- Drag the bar by any empty part of it to the top or the bottom of the screen: a ghost shows where it lands, letting go moves it, and it stays there after a restart. Also Shift+↑/↓ in bar mode and "Move the bar to the top/bottom" in the menu. Panels, tips, tray menus and the bar mode strip open on the bar's side. The layout switch offers Right Alt instead of SUPER+Space, which is the menu. Tests: `tests/shell_bar_test.sh` (fails on main).
+
+### Added (the bar shows everything and answers to letters; ADR 0190)
+
+- Every switch is always on the bar, dim when off and saffron when on: do not disturb, night light, keep awake, the microphone (red when muted, lit while an app listens), a screenshot of an area and a recording of one (with wf-recorder, red with its time). SUPER+X is bar mode: each cell shows its letter (Z, L, E, V, S, R, K, D, A, B, W, P, Q and more), 1-9 a workspace, Space the menu, Esc leaves. Quick settings is gone, as nothing it held is missing from the bar; SUPER+, no longer opens it. The bar shows the window in use, the apps on each workspace, what is playing (Media panel, SUPER+CTRL+U) and, with two layouts or more, the one typing: a click types with the next. Keyboard panel (SUPER+CTRL+K): add any of the system's layouts, searched by name or code, order them, the switch key and the repeat; `simurvan keyboard list|get|next|set` keeps the choice in the panel's own block of ~/.config/simurvan/input.lua. Each cell says its name and key on hover. Tests: `keyboard_panel` (simurvan-cli), `tests/shell_bar_test.sh` (fails on main), `tests/shell_logic_test.sh`. Changed expectation: the screenshot VM takes 3-bar-mode and 7-lajvard-bar-mode in place of the quick settings frames.
+
+### Added (Monitors: resolution, refresh rate and scale, tried for 15 s before they are kept; ADR 0189)
+- A Monitors panel (SUPER+CTRL+M, the menu): the screens drawn to scale as they are laid out, then each screen's own resolutions, refresh rates and only the scales that keep it whole pixels, with the workspace each leaves. Apply tries it: `simurvan monitors try` writes what the screen had, starts its own revert in a new session, then applies; unless Keep (Enter) comes within 15 s the screen goes back by itself, even when the panel closed or the shell died. Keep writes one line per screen into the panel's own block of `~/.config/simurvan/monitors.lua`; nothing else in that file is touched, and `monitors apply` leaves that screen alone. New: `simurvan monitors list | try | keep | revert`. Tests: `monitor_panel::tests` (7, each fails without the module).
+
+### Added (the Simurvan menu: SUPER+Space reaches every app, panel and session action; ADR 0188)
+- SUPER+Space opens the menu inside the running shell: one field, one list of every app (Quickshell's desktop entries, no process started), every panel, Projects and the session; ranked by where the words match and by what you open most and last (`~/.local/state/simurvan/menu.json`). Up/Down, Ctrl+J/K, Tab move, Enter opens, Esc closes. Log out, restart and shut down open the power panel, which asks twice. When the shell is not running, the key runs fuzzel, as before. The bar's saffron square opens it too. Tests: `tests/shell_bar_test.sh`.
+
+### Changed (the bar: every part opens its own panel, every panel has a key, a tray, brightness; ADR 0187)
+- The Context Island is now the bar: a square strip along the bottom edge with the menu, workspaces as numbered squares, the project and branch, the focus timer, the time and date, the tray, brightness, do not disturb, sound, Bluetooth, Wi-Fi, battery, quick settings and power. Each cell opens its own panel right above it: Wi-Fi opens Wi-Fi, never a list of everything. New panels: Battery (the level, time left, power profile), Calendar (the month in both calendars at once), Monitors (ADR 0189) and Keys (searchable; SUPER+/ no longer opens a text file in a terminal). Power is the session only, with L S O R P. Wi-Fi at work or school (802.1X) signs in on the Wi-Fi page itself: user name, password, PEAP or TTLS, and the server's domain to check its certificate (`simurvan wifi connect --identity --eap --domain`); nothing says "nmtui" any more. New project (SUPER+CTRL+N, the rail's +) is a panel that offers the git folders in your home and writes the project with `simurvan project add`, which checks the whole file and keeps every other line; the rail no longer opens system.toml in an editor. Every panel has its key, shown in its header: SUPER+CTRL+W Wi-Fi, B Bluetooth, A sound, D display, M monitors, P battery, C calendar, N new project, Escape power; SUPER+, quick settings. The tray shows background apps; their menus are drawn by the shell. Keys say SUPER, never MOD, everywhere. Tests: `tests/shell_bar_test.sh` (new, in CI; fails on main), `tests/shell_logic_test.sh`, `tests/first_frame_test.sh`. Changed expectations: tests that named `bar/Island.qml` name `bar/Bar.qml`; the layer is still `simurvan-island`.
+
+### Changed (Shab, the login's night, is the default theme; ADR 0186)
+- A new built-in theme, Shab: night #1A1D24, saffron, parchment text, firuze, clay; square; WCAG AA with its terminal colours. It is `appearance.theme`'s default for a new `system.toml` and the shell's fallback, so from the firmware's logo to the desktop the screen stays in one night. Chini and Lajvard stay; a `system.toml` that names a theme keeps it. `check_desktop.py` knows the Shab bar as well as Chini's island. Tests: the built-in theme checks, `tests/cli.rs`, `tests/theme_login_test.sh` (fail on main: the default was chini), `tests/pixel_checks_test.sh` (new real frames of the Shab bar at 1280x800 and 1024x768, and the night with no bar refused).
+
+### Changed (every corner is square; windows have a 2 px border; ADR 0185)
+- Every built-in theme is square (`radius_window` and `radius_control` 0) and the shell has no corner of its own: the bar, panels, menu, cards, buttons, toggles, sliders and key caps. Application windows have their own knobs, `window_rounding` (0) and `window_border` (2), apart from the shell's 1 px hairlines; a theme without them still parses. `Theme.qml` took a theme's 0 for "unset" (`|| 14`) and drew 14: it now reads `?? 0`. Tests: `windows_are_square_with_a_two_pixel_border_by_default` (fails on main: rounding 14, border 1), `window_knobs_are_their_own`, `tests/shell_bar_test.sh`.
+
 ### Changed (the ISO E2E's USB stick test asks a live system that never came up why; ADR 0184)
 - Main eec79cbd's ISO E2E (run 49693248051) failed *files: the live system never came up*: the stick of the ISO's files copied onto FAT32 booted to the installer's Welcome with *The USB stick could not be verified* and sent no DHCP request in 420 s, after 28 passing runs, with nothing that boots the live ISO changed, and nothing in its output said why (a firmware boot has no serial console). `tests/e2e/medium-x86_64.sh` now gives each VM a second QMP monitor and, before stopping one whose live system never came up, `tests/e2e/qmp_diag.py` presses D (the medium check's details, `NAME-details.png`), logs root in on tty2 and writes the boot's journal, `networkctl list` and the medium check's word to the serial log between `E2E-DIAG-BEGIN` and `E2E-DIAG-END` (`NAME-tty2.png`); the runner prints the lines about the network, USB and the medium. A stick that comes up is never asked; nothing is retried and no limit raised. This fixes no fault: the cause of that run is open until the answer shows it. Tests: `tests/qmp_diag_test.sh` (fails on main: no `qmp_diag.py`).
 

@@ -99,8 +99,8 @@ set_theme() { sed -i "s/^theme = .*/theme = \"$1\"/" "$c/simurvan/system.toml"; 
 fresh() { rm -rf -- "$work/at-hyprland" "$work/hyprland" "$work/hyprland-env" "$work/journal"; }
 
 check "setup-user runs" E bash "$B/setup-user" >"$work/setup-user.log"
-check "setup-user wrote system.toml's theme (chini)" is_theme chini
-check "system.toml names the theme" grep -qx 'theme = "chini"' "$c/simurvan/system.toml"
+check "setup-user wrote system.toml's theme (shab, the default: ADR 0186)" is_theme shab
+check "system.toml names the theme" grep -qx 'theme = "shab"' "$c/simurvan/system.toml"
 # ADR 0137 (audit RC-20): the lock screen's own config is the person's,
 # from skel; only the variables it sources are the theme's.
 check "lock: setup-user placed hyprlock.conf from skel" cmp -s "$ROOT/system/usr/share/simurvan/skel/hypr/hyprlock.conf" "$c/hypr/hyprlock.conf"
@@ -201,9 +201,9 @@ check "new person: Hyprland started" test -s "$work/hyprland"
 check "new person: their entry file is Simurvan's (it loads the desktop)" cmp -s "$ROOT/system/usr/share/simurvan/skel/hypr/hyprland.lua" "$c/hypr/hyprland.lua"
 layer_placed() { local f; for f in monitors env input look apps autostart rules keys; do test -s "$c/simurvan/$f.lua" || return 1; done; }
 check "new person: ... with their user layer" layer_placed
-check "new person: ... and system.toml" grep -qx 'theme = "chini"' "$c/simurvan/system.toml"
-check "new person: the theme's six files" is_theme chini
-check "new person: ... before Hyprland starts" started_with chini
+check "new person: ... and system.toml" grep -qx 'theme = "shab"' "$c/simurvan/system.toml"
+check "new person: the theme's six files" is_theme shab
+check "new person: ... before Hyprland starts" started_with shab
 check "new person: nothing on the console" test ! -s "$work/console"
 before=$(times)
 sleep 1.1

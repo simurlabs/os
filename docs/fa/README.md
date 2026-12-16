@@ -12,6 +12,21 @@
 ۳. **یک فایل، کل سیستم**: `system.toml` کل سیستمت رو روی هر لپ‌تاپی بازسازی می‌کنه.
 ۴. **آپدیت بی‌ترس**: قبل از هر آپدیت snapshot، بعدش بررسی سلامت، و در صورت خطا برگشت خودکار.
 
+## Simurvan desktop shell
+
+پوسته‌ی تازه‌ی دسکتاپ سیمروان، ساخته‌شده با Quickshell. با alpha 2 می‌آد.
+
+- افزودن تم شب به‌عنوان پیش‌فرض، توسط [@itscallssh](https://github.com/itscallssh)
+- گوشه‌های چهارگوش در کل پوسته و یک تنظیم برای قاب پنجره و پنل، توسط [@itscallssh](https://github.com/itscallssh)
+- نوار تازه که هر بخشش پنل و کلید خودش رو داره، و با کشیدن به هر لبه‌ای می‌ره، توسط [@itscallssh](https://github.com/itscallssh)
+- منوی سیمروان: اپ‌ها، پنل‌ها، پروژه‌ها و نشست در یک جست‌وجو، توسط [@itscallssh](https://github.com/itscallssh)
+- نمایش روی صفحه برای صدا، میکروفون، روشنایی و زبان کیبورد، توسط [@itscallssh](https://github.com/itscallssh)
+- اعلان‌ها داخل پوسته با مرکز اعلان، مزاحم‌نشو و ساعت‌های آرام، توسط [@itscallssh](https://github.com/itscallssh)
+- پنل‌های Wi-Fi، صدا، بلوتوث، باتری، نمایشگر، کیبورد و تاچ‌پد، و تقویم، توسط [@itscallssh](https://github.com/itscallssh)
+- همه‌ی پنل‌ها یک‌جور جواب می‌دن و خلوت‌ترن، توسط [@itscallssh](https://github.com/itscallssh)
+- پنل Media ساده و کامل: اول در حال پخش یا مکث، کاور مربعی بزرگ، جابه‌جایی با Shift و فلش‌ها، توسط [@itscallssh](https://github.com/itscallssh)
+- پنل Updates: به‌روزرسانی با یک کلید، دیدن تغییرات، برگشت به سیستم قبلی، توسط [@itscallssh](https://github.com/itscallssh)
+
 ## وضعیت
 پیش‌آلفا. فقط در ماشین مجازی تست کنید.
 

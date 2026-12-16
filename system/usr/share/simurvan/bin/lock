@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lock the screen now (audit UI-3). MOD+CTRL+L and the Power panel's Lock
+# Lock the screen now (audit UI-3). SUPER+CTRL+L and the Power panel's Lock
 # run `lock`; its Sleep runs `lock --suspend`.
 #
 # hyprlock is started here, directly. `loginctl lock-session` only asks
@@ -57,7 +57,7 @@ if ! running; then
     if command -v -- "$HYPRLOCK" >/dev/null; then
         # Its own session: the lock outlives whatever ran this (the shell
         # may restart; a lock client that dies leaves the screen locked by
-        # Hyprland, never open, and MOD+CTRL+L on it runs this again to
+        # Hyprland, never open, and SUPER+CTRL+L on it runs this again to
         # start a new one, which Hyprland lets take over: ADR 0157).
         setsid -f -- "$HYPRLOCK" >/dev/null 2>&1 </dev/null
     else

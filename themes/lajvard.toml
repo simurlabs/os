@@ -21,8 +21,8 @@ warning     = "#F2B54A"
 danger      = "#FF8577"
 
 [shape]
-radius_window = 14
-radius_control = 10
+radius_window = 0
+radius_control = 0
 border_width = 1
 shadow = "deep"
 

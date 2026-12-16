@@ -62,7 +62,7 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
-            theme: "chini".into(),
+            theme: "shab".into(),
             font: "JetBrains Mono".into(),
             font_size: 11,
             gaps: 6,

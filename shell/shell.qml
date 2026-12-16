@@ -8,10 +8,11 @@ import qs.services
 import qs.bar
 import qs.panels
 import qs.greeter
+import qs.launcher
 
-// Simurvan shell: the Project Rail, the Context Island and the panels.
+// Simurvan shell: the Project Rail, the bar, the panels and the menu.
 // Installed read-only at /usr/share/simurvan/shell, one directory per
-// part: bar/ (island, rail), panels/ (the panels and their pages),
+// part: bar/ (the bar, its tray, the rail), launcher/ (the menu), panels/ (the panels and their pages),
 // greeter/ (the login screen), services/, components/, settings/ (the
 // system layer of bar.json and panels.json; services/Layers.qml reads them
 // with /etc/simurvan and ~/.config/simurvan on top, ADR 0028).
@@ -51,7 +52,7 @@ ShellRoot {
     }
     Variants {
         model: shellRoot.drawNothing ? [] : Quickshell.screens
-        Island {}
+        Bar {}
     }
     Variants {
         model: shellRoot.drawNothing ? [] : Quickshell.screens
@@ -61,17 +62,50 @@ ShellRoot {
         model: Quickshell.screens
         Panel {}
     }
+    Variants {
+        model: Quickshell.screens
+        Launcher {}
+    }
+    // ADR 0193: what a key just changed, for a moment.
+    Variants {
+        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        Osd {}
+    }
+    // ADR 0194: notification cards, in the corner on the bar's side.
+    Variants {
+        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        Toasts {}
+    }
     HandoffCover {}
 
     IpcHandler {
         target: "shell"
 
-        // quick | wifi | bluetooth | sound | display | power
-        function toggle(page: string): void { Ui.toggle(page); }
-        function open(page: string): void { Ui.open(page); }
+        // A page of Ui.pages: wifi, bluetooth, sound, display, battery,
+        // calendar, power, keys, project, keyboard, media, notifications.
+        function toggle(page: string): void { Ui.toggle(page); Ui.keysShown = true; }
+        // The Simurvan menu (ADR 0188).
+        function launcher(): void { Ui.launcher(); }
+        // A page inside the menu: appearance (ADR 0195).
+        function menu(page: string): void {
+            Ui.page = "";
+            const group = Menu.groups.some(g => g[0] === page);
+            Ui.menuGroup = group ? page : "";
+            Ui.menuPage = group ? "" : page;
+            Ui.launcherOpen = true;
+        }
+        // Bar mode (ADR 0190): every bar cell answers to its letter.
+        function barmode(): void { Ui.toggleBarMode(); }
+        // Where the bar sits (ADR 0191): top or bottom.
+        function bar(edge: string): void { Ui.setBarEdge(edge); }
+        function open(page: string): void { Ui.open(page); Ui.keysShown = true; }
         function close(): void { Ui.close(); Ui.switcher = false; }
         function projects(): void { Ui.toggleSwitcher(); }
+        // The notification centre (ADR 0194).
+        function notifications(): void { Ui.toggle("notifications"); Ui.keysShown = true; }
         function focus(): void { Focus.toggle(); }
+        // Brightness in percent, the OSD showing it (keys, scripts).
+        function brightness(percent: int): void { Status.setBrightness(Math.max(1, Math.min(100, percent))); }
     }
 
     // Keep the theme and status singletons alive from the start.
@@ -79,5 +113,7 @@ ShellRoot {
         Theme.ready;
         Status.online;
         Layers.bar;
+        Menu.items;
+        Notifications.unread;
     }
 }

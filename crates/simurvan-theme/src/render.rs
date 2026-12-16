@@ -280,6 +280,8 @@ fn quickshell(t: &Theme) -> String {
     let _ = writeln!(s, "    \"radius_window\": {},", t.shape.radius_window);
     let _ = writeln!(s, "    \"radius_control\": {},", t.shape.radius_control);
     let _ = writeln!(s, "    \"border_width\": {},", t.shape.border_width);
+    // The windows' frame, so the shell's panels wear the same (ADR 0202).
+    let _ = writeln!(s, "    \"window_border\": {},", t.shape.window_border);
     let _ = writeln!(s, "    \"shadow\": \"{shadow}\"");
     let _ = writeln!(s, "  }}");
     let _ = writeln!(s, "}}");
@@ -329,10 +331,10 @@ hl.config({{
     }},
 }})
 ",
-        border = t.shape.border_width.max(1),
+        border = t.shape.window_border,
         accent = c.accent.hex(),
         inactive = c.border.hex(),
-        radius = t.shape.radius_window,
+        radius = t.shape.window_rounding,
         ink = c.text.hex(),
         night = COMPOSITOR_NIGHT,
     );
@@ -550,6 +552,21 @@ mod tests {
     }
 
     #[test]
+    fn quickshell_carries_the_window_border_for_the_panels() {
+        // ADR 0202: panels are framed as the windows are.
+        for th in all() {
+            let q = render(&th, Target::Quickshell);
+            let v: serde_json::Value = serde_json::from_str(&q).expect("valid JSON");
+            assert_eq!(
+                v["shape"]["window_border"].as_u64(),
+                Some(u64::from(th.shape.window_border)),
+                "{}",
+                th.name
+            );
+        }
+    }
+
+    #[test]
     fn quickshell_json_stays_valid_with_quotes_in_the_theme_name() {
         let mut th = all().into_iter().next().expect("a built-in theme");
         th.name = "my \"dusk\" \\ theme".into();
@@ -557,6 +574,36 @@ mod tests {
         let v: serde_json::Value =
             serde_json::from_str(&j).unwrap_or_else(|e| panic!("invalid JSON: {e}\n{j}"));
         assert_eq!(v["name"], "my \"dusk\" \\ theme");
+    }
+
+    #[test]
+    fn windows_are_square_with_a_two_pixel_border_by_default() {
+        // ADR 0185: every built-in theme, and a theme that names neither
+        // knob, gives Hyprland rounding 0 and border_size 2.
+        for th in all() {
+            let r = render(&th, Target::Hyprland);
+            assert!(r.contains("rounding = 0,"), "{}: {r}", th.name);
+            assert!(r.contains("border_size = 2,"), "{}: {r}", th.name);
+            assert_eq!(th.shape.radius_window, 0, "{}: shell corners", th.name);
+        }
+        let src = crate::BUILTIN[0]
+            .1
+            .replace("radius_window = 0", "radius_window = 12");
+        let th = Theme::from_toml_str(&src).expect("parses");
+        assert!(render(&th, Target::Hyprland).contains("rounding = 0,"));
+    }
+
+    #[test]
+    fn window_knobs_are_their_own() {
+        let src = crate::BUILTIN[0]
+            .1
+            .replace("[shape]", "[shape]\nwindow_rounding = 6\nwindow_border = 3");
+        let th = Theme::from_toml_str(&src).expect("parses");
+        let r = render(&th, Target::Hyprland);
+        assert!(
+            r.contains("rounding = 6,") && r.contains("border_size = 3,"),
+            "{r}"
+        );
     }
 
     #[test]

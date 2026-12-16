@@ -12,9 +12,10 @@ use std::str::FromStr;
 pub mod render;
 
 /// Themes shipped with Simurvan, embedded at build time.
-pub const BUILTIN: [(&str, &str); 2] = [
+pub const BUILTIN: [(&str, &str); 3] = [
     ("chini", include_str!("../../../themes/chini.toml")),
     ("lajvard", include_str!("../../../themes/lajvard.toml")),
+    ("shab", include_str!("../../../themes/shab.toml")),
 ];
 
 /// WCAG 2.x AA minimum for normal text.
@@ -119,10 +120,34 @@ pub struct Colors {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shape {
+    /// Corners of the shell's surfaces (panels, the bar, the launcher).
     pub radius_window: u8,
+    /// Corners of controls inside them; never larger than `radius_window`.
     pub radius_control: u8,
+    /// Hairlines of the shell's surfaces.
     pub border_width: u8,
     pub shadow: Shadow,
+    /// Corners of application windows (Hyprland `rounding`), apart from
+    /// the shell's own (ADR 0185). Square unless a theme says otherwise.
+    #[serde(default = "default_window_rounding")]
+    pub window_rounding: u8,
+    /// Width of the border around application windows (Hyprland
+    /// `border_size`), apart from the shell's hairlines (ADR 0185).
+    #[serde(default = "default_window_border")]
+    pub window_border: u8,
+}
+
+/// Application windows are square by default (ADR 0185).
+pub const DEFAULT_WINDOW_ROUNDING: u8 = 0;
+/// Application windows carry a 2 px border by default (ADR 0185).
+pub const DEFAULT_WINDOW_BORDER: u8 = 2;
+
+fn default_window_rounding() -> u8 {
+    DEFAULT_WINDOW_ROUNDING
+}
+
+fn default_window_border() -> u8 {
+    DEFAULT_WINDOW_BORDER
 }
 
 /// The 16 ANSI colors terminals use.

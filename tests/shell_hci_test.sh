@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# How panels answer a person (ADR 0200), read from the files:
+#  - one Feel behind rows: chosen fill, pointer fill, busy line, armed fill;
+#    never an edge at a row's start;
+#  - the keys at a panel's foot are the ones the chosen row takes;
+#  - what just happened is said on the row for a moment;
+#  - a destructive key asks for a second press;
+#  - an empty list says what to do;
+#  - the panel opens with its answer (a large summary line);
+#  - bars move to a new value, never jump;
+#  - the keyboard never falls off a panel when rows are made again.
+set -uo pipefail
+ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+python3 - "$ROOT" <<'PY'
+import os, re, sys
+root = sys.argv[1]
+def rd(p):
+    try:
+        return open(os.path.join(root, p)).read()
+    except OSError:
+        return ""
+fails = []
+passed = [0]
+def ok(name, cond):
+    print(("ok   " if cond else "FAIL ") + name)
+    if cond:
+        passed[0] += 1
+    else:
+        fails.append(name)
+
+feel = rd("shell/components/Feel.qml")
+bt = rd("shell/panels/pages/BluetoothPage.qml")
+snd = rd("shell/panels/pages/SoundPage.qml")
+vol = rd("shell/components/VolumeRow.qml")
+
+ok("Feel exists", feel != "")
+ok("Feel has chosen, pointer, busy and armed states", all(w in feel for w in ["property bool selected", "HoverHandler", "property bool busy", "property bool armed"]))
+ok("Feel's busy line runs along the foot", "anchors.bottom: parent.bottom" in feel and "loops: Animation.Infinite" in feel)
+ok("Feel draws no edge at a row's start", not re.search(r"anchors\.left:\s*parent\.left[^}]*width:\s*[1-4]\b", feel, re.S))
+ok("Feel eases with Theme.motion", "Theme.motion" in feel and "reducedMotion" in feel)
+ok("Bluetooth rows use Feel", "Feel {" in bt and "busy: row.busy" in bt and "armed: row.armed" in bt)
+ok("Sound rows use Feel", "Feel {" in vol)
+ok("Bluetooth hints follow the chosen row", "hints: root.hints" in bt and '"Disconnect"' in bt and '"Pair"' in bt and '"Distrust"' in bt)
+ok("Bluetooth says what just happened", "function flashFor" in bt and '"✓ " + root.flashText' in bt and "Instantiator" in bt)
+ok("Forget asks for a second Delete", "row.armed = true" in bt and "Delete again to forget" in bt)
+ok("An empty Nearby says what to do", "Press S to look for devices." in bt)
+ok("Bluetooth opens with its answer", '" connected"' in bt and "Nothing connected" in bt and "22 * Appearance.textScale" in bt)
+ok("Battery bars move, never jump", "Behavior on width" in bt)
+ok("Volume bars and knob move, never jump", vol.count("Behavior on") >= 2)
+ok("Sound keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in snd and "f === null || f === root" in snd)
+ok("Bluetooth keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in bt and "f === null || f === root" in bt)
+
+# ADR 0202: panels are framed as windows are; no ring inside the frame.
+card = rd("shell/components/Card.qml")
+theme = rd("shell/services/Theme.qml")
+seg = rd("shell/components/Segmented.qml")
+ok("the theme carries the windows' frame width", "windowBorder" in theme and "window_border" in theme)
+ok("a framed card wears the accent at the windows' width", "root.frame ? Theme.accent" in card and "root.frame ? Theme.windowBorder" in card)
+for f in ["shell/panels/Panel.qml", "shell/launcher/Launcher.qml", "shell/bar/TrayMenu.qml"]:
+    ok(f + " is framed like a window", "frame: true" in rd(f))
+ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.accentSoft" in seg)
+
+# ADR 0203: Display follows ADR 0200.
+dsp = rd("shell/panels/pages/DisplayPage.qml")
+ok("Display opens with one large summary line", "id: summary" in dsp and "26 * Appearance.textScale" in dsp)
+ok("Display says what happened on the summary", 'summary.say("Kept")' in dsp and 'summary.say("Put back")' in dsp)
+ok("Display keys follow the chosen row", "hints: root.hints" in dsp and '["A", "Try it"]' in dsp)
+ok("Display keeps the keyboard", "onActiveFocusItemChanged" in dsp and "KeyNavigation" not in dsp)
+ok("Display rows step with arrows, dimmed at the ends", "steps: true" in dsp and "atEnd:" in dsp and "property bool steps" in rd("shell/components/PanelRow.qml"))
+
+# ADR 0204: Wi-Fi follows ADR 0200.
+wp = rd("shell/panels/pages/WifiPage.qml")
+wr = rd("shell/components/WifiRow.qml")
+ok("Wi-Fi opens with one large summary line", "id: summary" in wp and "24 * Appearance.textScale" in wp)
+ok("Wi-Fi says it joined on the summary", 'summary.say("Connected")' in wp and "signal asked(string ssid)" in wr)
+ok("Wi-Fi rows answer with Feel: chosen, busy, armed", re.search(r"Feel \{\s*selected: row\.selected\s*busy: row\.busy\s*armed: row\.armed", wr) is not None)
+ok("Wi-Fi forgets only on a second Delete", re.search(r"row\.armed = true;\s*disarm\.restart\(\);", wr) is not None and "Delete again to forget" in wr)
+ok("Wi-Fi keys follow the chosen row", "hints: root.hints" in wp and '["Del", "Forget"]' in wp)
+ok("Wi-Fi keeps the keyboard when the list is made again", "function refind()" in wp and "root.chosen" in wp and "KeyNavigation" not in wp + wr)
+ok("Wi-Fi says what to do when nothing is in range", "R looks again." in wp)
+ok("Wi-Fi has no accent box round the network in use", "border.color: root.activeNet ? Theme.accent" not in wp and "color: Theme.accentSoft" not in wp)
+
+# ADR 0205: Keyboard follows ADR 0200.
+kp = rd("shell/panels/pages/KeyboardPage.qml")
+ok("Keyboard opens with one large summary line", "id: summary" in kp and "24 * Appearance.textScale" in kp)
+ok("Keyboard layouts answer with Feel and are chosen by a fill", "Feel { selected: row.selected; armed: row.armed }" in kp.replace("\n", " ") or "armed: row.armed" in kp)
+ok("Keyboard removes only on a second Delete", "Delete again to remove" in kp)
+ok("Keyboard keys follow the chosen row", "hints: root.hints" in kp and '["Alt+↑↓", "Move"]' in kp)
+ok("Keyboard keeps the keyboard when the list is made again", "function refind()" in kp and "KeyNavigation" not in kp)
+ok("Keyboard has no ring round rows", "FocusRing" not in kp)
+
+# ADR 0208: quieter panels.
+ph = rd("shell/components/PageHeader.qml")
+kh = rd("shell/components/KeyHints.qml")
+ui = rd("shell/services/Ui.qml")
+pn = rd("shell/panels/Panel.qml")
+sh = rd("shell/shell.qml")
+ok("Headers carry only the back arrow, the title and an optional control", "KeyChord" not in ph and "accentSoft" not in ph and "property string icon" not in ph)
+ok("The keys at the foot show only once the keyboard is in use", "visible: Ui.keysShown" in kh and "property bool keysShown: false" in ui)
+ok("The keys at the foot are quiet words: no boxes, no line above", "Rectangle" not in kh and "border" not in kh)
+ok("A click opens a panel without the keys; bar mode with them", "root.keysShown = root.barMode;" in ui)
+ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and "Ui.keysShown = true;\n                if (k === Qt.Key_Escape)" in pn)
+ok("Wi-Fi numbers show only once the keyboard is in use", "visible: Ui.keysShown" in wr)
+np = rd("shell/panels/pages/NotificationsPage.qml")
+ok("Notifications name the app in quiet words, with no mark, count or x", "AppMark" not in np and "Close every" not in np)
+# ADR 0209: Media takes the same rules.
+mdp = rd("shell/panels/pages/MediaPage.qml")
+ok("Media opens with one large summary line", "id: summary" in mdp and "24 * Appearance.textScale" in mdp)
+ok("Media says what each key did", "summary.say(" in mdp and "interval: 1800" in mdp)
+ok("Media keys follow what the player can do", "hints: root.hints" in mdp)
+ok("Media keeps the keyboard when the player changes", "onActiveFocusItemChanged" in mdp and "KeyNavigation" not in mdp)
+# ADR 0210: Updates takes the same rules.
+upp = rd("shell/panels/pages/UpdatesPage.qml")
+ok("Updates opens with one large summary line", "id: summary" in upp and "24 * Appearance.textScale" in upp)
+ok("Updates shows its work with Feel's busy line on the row", "busy: Updates.updating" in upp and "busy: Updates.checking" in upp)
+ok("Updates rolls back only on a second Enter", "Enter again to roll back" in upp)
+ok("Updates keys follow the chosen row", "hints: root.hints" in upp)
+
+print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
+sys.exit(1 if fails else 0)
+PY

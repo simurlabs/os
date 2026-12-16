@@ -12,8 +12,15 @@
 // (audit SH-L5).
 
 // Join `ssid`; with `withPassword`, simurvan reads the password from stdin.
-function connect(ssid, withPassword) {
-    return ["wifi", "connect"].concat(withPassword ? ["--password-stdin"] : [], ["--", ssid]);
+// `enterprise` ({ identity, eap: "peap" | "ttls", domain }) joins an
+// enterprise (802.1X) network (ADR 0187). Its values go as one argument
+// each, `--identity=VALUE`, so a user name that starts with "-" is a value,
+// never an option.
+function connect(ssid, withPassword, enterprise) {
+    const e = enterprise || null;
+    const sign = e === null ? [] : ["--identity=" + e.identity, "--eap=" + (e.eap === "ttls" ? "ttls" : "peap")]
+        .concat(e.domain ? ["--domain=" + e.domain] : []);
+    return ["wifi", "connect"].concat(withPassword ? ["--password-stdin"] : [], sign, ["--", ssid]);
 }
 
 // Remove the saved network `ssid`.

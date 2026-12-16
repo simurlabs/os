@@ -1,6 +1,6 @@
 # Keybindings specification (v1)
 
-`MOD` is the OS modifier, `Super` by default (`keybindings.modifier`).
+`SUPER` is the OS key (the one with the logo, beside Alt). Simurvan writes it SUPER everywhere you see a key (ADR 0187).
 
 ## The grammar
 
@@ -8,29 +8,29 @@ The layout is a grammar, not a list, so it can be learned once:
 
 | Prefix | Meaning |
 |---|---|
-| `MOD + key` | go to / open / toggle |
-| `MOD + SHIFT + key` | move / send / the stronger variant |
-| `MOD + CTRL + key` | system: session, power, displays |
-| `MOD + ALT + key` | **reserved for the user**; Simurvan never binds it |
+| `SUPER + key` | go to / open / toggle |
+| `SUPER + SHIFT + key` | move / send / the stronger variant |
+| `SUPER + CTRL + key` | system: session, power, displays |
+| `SUPER + ALT + key` | **reserved for the user**; Simurvan never binds it |
 
 Rules:
-1. No Simurvan binding uses `CTRL` or `ALT` without `MOD`, so app shortcuts
+1. No Simurvan binding uses `CTRL` or `ALT` without `SUPER`, so app shortcuts
    are never stolen.
 2. Directions are always `H J K L` (with arrow keys as aliases).
 3. Every binding is an *action id*; users remap actions, not keys.
-4. `MOD + /` always shows this sheet, filtered to the current context.
+4. `SUPER + /` always shows this sheet, filtered to the current context.
 
 ## Core
 
 | Chord | Action id | Does |
 |---|---|---|
-| `MOD+Space` | `palette.open` | command palette |
-| `MOD+/` | `help.keys` | keybinding sheet |
-| `MOD+Return` | `terminal.open` | terminal (foot) |
-| `MOD+E` | `files.open` | file manager (Nautilus) |
-| `MOD+B` | `browser.open` | browser (Chromium) |
-| `MOD+N` | `editor.open` | editor (Neovim in foot) |
-| `MOD+Q` | `window.close` | close focused window |
+| `SUPER+Space` | `palette.open` | the Simurvan menu: apps, every panel, the session (ADR 0188; fuzzel when the shell is not running) |
+| `SUPER+/` | `help.keys` | the keys panel, searchable (ADR 0187) |
+| `SUPER+Return` | `terminal.open` | terminal (foot) |
+| `SUPER+E` | `files.open` | file manager (Nautilus) |
+| `SUPER+B` | `browser.open` | browser (Chromium) |
+| `SUPER+N` | `editor.open` | editor (Neovim in foot) |
+| `SUPER+Q` | `window.close` | close focused window |
 
 The apps are one table, the `apps` section (ADR 0028): change one in
 `~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser = "firefox"`,
@@ -40,40 +40,53 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 
 | Chord | Action id | Does |
 |---|---|---|
-| `MOD+P` | `project.switch` | project switcher |
-| `MOD+grave` | `project.previous` | back to previous project |
-| `MOD+SHIFT+P` | `project.save` | save current session now |
+| `SUPER+P` | `project.switch` | project switcher |
+| `SUPER+CTRL+N` | `project.new` | New project panel: pick a git folder in your home or type one, name it, Enter |
+| `SUPER+grave` | `project.previous` | back to previous project |
+| `SUPER+SHIFT+P` | `project.save` | save current session now |
 
 ## Window management
 
 | Chord | Action id | Does |
 |---|---|---|
-| `MOD+H/J/K/L` | `window.focus.{left,down,up,right}` | move focus |
-| `MOD+SHIFT+H/J/K/L` | `window.move.{left,down,up,right}` | move window |
-| `MOD+F` | `window.fullscreen` | toggle fullscreen |
-| `MOD+T` | `window.float` | toggle floating |
-| `MOD+Tab` | `window.last` | last focused window |
-| `MOD+1..9` | `workspace.go.N` | go to workspace |
-| `MOD+SHIFT+1..9` | `workspace.send.N` | send window to workspace |
+| `SUPER+H/J/K/L` | `window.focus.{left,down,up,right}` | move focus |
+| `SUPER+SHIFT+H/J/K/L` | `window.move.{left,down,up,right}` | move window |
+| `SUPER+F` | `window.fullscreen` | toggle fullscreen |
+| `SUPER+T` | `window.float` | toggle floating |
+| `SUPER+Tab` | `window.last` | last focused window |
+| `SUPER+1..9` | `workspace.go.N` | go to workspace |
+| `SUPER+SHIFT+1..9` | `workspace.send.N` | send window to workspace |
 
 ## Tools
 
 | Chord | Action id | Does |
 |---|---|---|
-| `MOD+V` | `clipboard.history` | clipboard history (planned) |
-| — | `notifications.center` | notification center (planned; its chord is chosen when it exists, `MOD+N` is the editor) |
-| `MOD+M` | `focus.mode` | focus mode picker |
-| `MOD+comma` | `settings.open` | settings |
-| `MOD+SHIFT+S` | `screenshot.region` | screenshot a region |
-| `MOD+SHIFT+R` | `screen.record` | toggle screen recording (planned) |
+| `SUPER+V` | `clipboard.history` | clipboard history (planned) |
+| — | `notifications.center` | notification center (planned; its chord is chosen when it exists, `SUPER+N` is the editor) |
+| `SUPER+M` | `focus.mode` | focus mode picker |
+| `SUPER+X` | `bar.mode` | bar mode: every bar cell shows its letter; press it to run it, 1-9 a workspace, Space the menu, Esc leaves |
+| `SUPER+SHIFT+S` | `screenshot.region` | screenshot a region |
+| `SUPER+SHIFT+R` | `screen.record` | toggle screen recording (planned) |
 
 ## System
 
 | Chord | Action id | Does |
 |---|---|---|
-| `MOD+CTRL+L` | `session.lock` | lock (hyprlock at once, `bin/lock`; ADR 0132); also on the lock screen, where it starts a new lock screen when the old one died (ADR 0157) |
-| `MOD+CTRL+Escape` | `session.power` | power menu |
-| `MOD+CTRL+D` | `display.settings` | displays |
+| `SUPER+CTRL+L` | `session.lock` | lock (hyprlock at once, `bin/lock`; ADR 0132); also on the lock screen, where it starts a new lock screen when the old one died (ADR 0157) |
+| `SUPER+CTRL+Escape` | `session.power` | power panel; then L lock, S sleep, O log out, R restart, P shut down (the last three asked twice) |
+| `SUPER+CTRL+W` | `panel.wifi` | Wi-Fi panel |
+| `SUPER+CTRL+B` | `panel.bluetooth` | Bluetooth panel |
+| `SUPER+CTRL+A` | `panel.sound` | sound panel |
+| `SUPER+CTRL+D` | `display.settings` | display panel: brightness, night light |
+| `SUPER+CTRL+P` | `panel.battery` | battery panel: level, time left, power profile |
+| `SUPER+CTRL+C` | `panel.calendar` | calendar panel: the month in both calendars |
+| `SUPER+CTRL+U` | `panel.media` | media panel: what is playing, cover, position; Space plays or pauses, ←→ back and on |
+| `SUPER+CTRL+I` | `panel.notifications` | notification centre: every notification by app, do not disturb, quiet hours; Enter opens, Delete closes |
+| `SUPER+CTRL+K` | `panel.keyboard` | keyboard panel: add any layout (search in English or Persian), order, switch key, repeat |
+| `SUPER+CTRL+G` | `panel.updates` | updates panel: up to date or how many wait, Update now (U), Check again (R), the packages, earlier systems to roll back to (Enter twice) |
+
+Each panel opens over the bar's cell for it, and its key shows in its
+header. The same key closes it; Esc closes it too (ADR 0187).
 
 ## Login screen
 

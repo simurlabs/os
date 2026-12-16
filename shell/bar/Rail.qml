@@ -5,7 +5,7 @@ import qs.services
 import qs.components
 
 // The Project Rail on the left edge: a 6px strip that opens to 64px on
-// hover. MOD+P opens the switcher, a separate surface that holds the
+// hover. SUPER+P opens the switcher, a separate surface that holds the
 // keyboard: J/K or arrows move, 1-9 jump, Enter opens the project on its
 // own workspace, Esc closes.
 Scope {
@@ -17,8 +17,8 @@ Scope {
         if (i >= 0 && i < Projects.list.length) {
             Projects.openProject(Projects.list[i]);
         } else if (i === Projects.list.length) {
-            // New project: open system.toml in the editor.
-            Quickshell.execDetached(["foot", "-e", "sh", "-c", "simurvan config init >/dev/null 2>&1; exec ${EDITOR:-nano} \"$(simurvan config path)\""]);
+            // New project: its own panel (ADR 0187), never the file.
+            Ui.open("project");
         }
     }
 
@@ -55,13 +55,13 @@ Scope {
             anchors.verticalCenter: parent.verticalCenter
             width: 6
             height: Math.max(48, Projects.list.length * 14 + 20)
-            radius: 3
+            radius: Theme.radiusControl
             color: Theme.border
             Rectangle {
                 readonly property int i: Projects.list.findIndex(p => p.name === Projects.currentName)
                 width: 6
                 height: 18
-                radius: 3
+                radius: Theme.radiusControl
                 color: Theme.accent
                 visible: i >= 0
                 y: 10 + i * 14 - 4

@@ -447,8 +447,8 @@ pub fn connect<R: Runner>(host: &Host<R>, ssid: &str, password: Option<&str>) ->
                 SLOW_TIMEOUT,
             )
             .map(drop),
-        Security::Enterprise => Err(Error::Unsupported(format!(
-            "{ssid} uses enterprise (802.1X) sign-in; set it up with `nmtui`"
+        Security::Enterprise => Err(Error::Invalid(format!(
+            "{ssid} uses enterprise (802.1X) sign-in: it needs a user name and a password"
         ))),
         Security::Wep => Err(Error::Unsupported(format!(
             "{ssid} uses WEP, which is broken and not supported"
@@ -491,6 +491,27 @@ fn add_and_up<R: Runner>(
     hidden: bool,
     password: Option<&str>,
 ) -> Result<(), Error> {
+    add_and_up_with(
+        host,
+        saved,
+        ssid,
+        settings,
+        hidden,
+        password,
+        "802-11-wireless-security.psk",
+    )
+}
+
+/// [`add_and_up`] with the password given as the secret `key`.
+fn add_and_up_with<R: Runner>(
+    host: &Host<R>,
+    saved: &[Saved],
+    ssid: &str,
+    settings: &[&str],
+    hidden: bool,
+    password: Option<&str>,
+    key: &str,
+) -> Result<(), Error> {
     let mut args = vec![
         "connection",
         "add",
@@ -526,7 +547,7 @@ fn add_and_up<R: Runner>(
         ))
     })?;
     let up = match password {
-        Some(pw) => up_with_secret(host, &uuid, pw),
+        Some(pw) => up_with_key(host, &uuid, key, pw),
         None => host
             .runner
             .run(
@@ -580,15 +601,23 @@ fn added_uuid(answer: &str) -> Option<String> {
 
 /// Brings the profile `uuid` up with `password`, through a private file.
 fn up_with_secret<R: Runner>(host: &Host<R>, uuid: &str, password: &str) -> Result<(), Error> {
+    up_with_key(host, uuid, "802-11-wireless-security.psk", password)
+}
+
+/// Brings up `uuid` with `password` as the secret `key` (the PSK, or
+/// `802-1x.password` for an enterprise network), through a private file.
+fn up_with_key<R: Runner>(
+    host: &Host<R>,
+    uuid: &str,
+    key: &str,
+    password: &str,
+) -> Result<(), Error> {
     if password.contains('\n') {
         return Err(Error::Invalid(
             "a Wi-Fi password cannot contain a newline".into(),
         ));
     }
-    let file = SecretFile::create(
-        host.runtime_dir()?,
-        &format!("802-11-wireless-security.psk:{password}\n"),
-    )?;
+    let file = SecretFile::create(host.runtime_dir()?, &format!("{key}:{password}\n"))?;
     let path = file.0.to_string_lossy().into_owned();
     host.runner
         .run(
@@ -598,6 +627,110 @@ fn up_with_secret<R: Runner>(host: &Host<R>, uuid: &str, password: &str) -> Resu
             SLOW_TIMEOUT,
         )
         .map(drop)
+}
+
+/// How an enterprise (802.1X) network checks the user name and password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Eap {
+    /// PEAP with `MSCHAPv2` inside: what most offices and universities use.
+    Peap,
+    /// TTLS with PAP inside.
+    Ttls,
+}
+
+/// A sign-in for an enterprise (802.1X) network.
+#[derive(Debug, Clone, Copy)]
+pub struct Enterprise<'a> {
+    /// The user name.
+    pub identity: &'a str,
+    /// The password; it goes to `NetworkManager` through a private file only.
+    pub password: &'a str,
+    /// PEAP or TTLS.
+    pub eap: Eap,
+    /// The server's domain. When given, its certificate must be signed by a
+    /// certificate authority the system trusts and name that domain; when
+    /// not, the server's certificate is not checked (said in the panel).
+    pub domain: Option<&'a str>,
+}
+
+/// Joins the enterprise (802.1X) network `ssid` with `sign_in`: a new
+/// profile (WPA-EAP, the method chosen, the user name), brought up with the
+/// password through a private file, removed again when the first
+/// connection fails, as [`connect`] does for a password. A network saved
+/// before is brought up by its profile with the new password.
+///
+/// # Errors
+///
+/// Fails when the name, user name, password or domain is not valid, the
+/// network is in range and not an enterprise one, or `nmcli` fails.
+pub fn connect_enterprise<R: Runner>(
+    host: &Host<R>,
+    ssid: &str,
+    sign_in: Enterprise<'_>,
+) -> Result<(), Error> {
+    check_ssid(ssid)?;
+    let identity = sign_in.identity.trim();
+    if identity.is_empty() || identity.contains('\n') || identity.len() > 256 {
+        return Err(Error::Invalid("give the user name for this network".into()));
+    }
+    if sign_in.password.is_empty() {
+        return Err(Error::Invalid(format!("{ssid} needs a password")));
+    }
+    let domain = sign_in.domain.map(str::trim).filter(|d| !d.is_empty());
+    if let Some(d) = domain
+        && !(d.len() <= 253
+            && d.split('.')
+                .all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')))
+    {
+        return Err(Error::Invalid(format!("{d} is not a domain name")));
+    }
+    host.runtime_dir()?;
+    let saved = saved(host)?;
+    if let Some(profile) = saved_for(&saved, ssid) {
+        return up_with_key(host, &profile.uuid, "802-1x.password", sign_in.password);
+    }
+    let nets = scan(host, &saved, false)?;
+    let hidden = match nets.iter().find(|n| n.ssid == ssid) {
+        Some(n) if n.security != Security::Enterprise => {
+            return Err(Error::Invalid(format!(
+                "{ssid} does not use enterprise sign-in"
+            )));
+        }
+        Some(_) => false,
+        None => true,
+    };
+    let (eap, phase2) = match sign_in.eap {
+        Eap::Peap => ("peap", "mschapv2"),
+        Eap::Ttls => ("ttls", "pap"),
+    };
+    let mut settings = vec![
+        "wifi-sec.key-mgmt",
+        "wpa-eap",
+        "802-1x.eap",
+        eap,
+        "802-1x.phase2-auth",
+        phase2,
+        "802-1x.identity",
+        identity,
+    ];
+    match domain {
+        Some(d) => settings.extend_from_slice(&[
+            "802-1x.system-ca-certs",
+            "yes",
+            "802-1x.domain-suffix-match",
+            d,
+        ]),
+        None => settings.extend_from_slice(&["802-1x.system-ca-certs", "no"]),
+    }
+    add_and_up_with(
+        host,
+        &saved,
+        ssid,
+        &settings,
+        hidden,
+        Some(sign_in.password),
+        "802-1x.password",
+    )
 }
 
 /// Takes down the Wi-Fi connection in use, by its profile's UUID (its name
@@ -1106,9 +1239,118 @@ mod tests {
                 .expect(LIST, " :Corp:50:WPA2 802.1X\n"),
             t.path(),
         );
+        // Without a user name: said, and nothing is tried (ADR 0187: the
+        // panel asks for one; it no longer sends anyone to another tool).
+        let e = connect(&h, "Corp", Some("whatever1"));
+        assert!(
+            matches!(&e, Err(Error::Invalid(m)) if m.contains("user name") && !m.contains("nmtui")),
+            "{e:?}"
+        );
+        assert!(h.runner.done());
+    }
+
+    const ENTERPRISE_ADD: &str = "nmcli connection add type wifi con-name Corp ssid Corp wifi-sec.key-mgmt wpa-eap 802-1x.eap peap 802-1x.phase2-auth mschapv2 802-1x.identity saman";
+
+    /// An enterprise network is joined from the panel: a WPA-EAP profile
+    /// with the method and the user name, the password through a private
+    /// file as `802-1x.password`, never on a command line.
+    #[test]
+    fn enterprise_is_joined_with_a_user_name_and_a_private_password() {
+        for (domain, tail) in [
+            (None, " 802-1x.system-ca-certs no connection.autoconnect no"),
+            (
+                Some("corp.example"),
+                " 802-1x.system-ca-certs yes 802-1x.domain-suffix-match corp.example connection.autoconnect no",
+            ),
+        ] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let file = t
+                .path()
+                .join(format!("simurvan-wifi-{}-0", std::process::id()));
+            let up = format!(
+                "nmcli connection up uuid u-new passwd-file {}",
+                file.display()
+            );
+            let h = host(
+                Script::default()
+                    .expect(SAVED, "")
+                    .expect(LIST, " :Corp:50:WPA2 802.1X\n")
+                    .expect(&format!("{ENTERPRISE_ADD}{tail}"), "")
+                    .expect(SAVED, "u-new:802-11-wireless:0\n")
+                    .expect(&ssid_of("u-new"), "Corp\n")
+                    .expect(&up, "")
+                    .expect(AUTOCONNECT_NEW, ""),
+                t.path(),
+            );
+            let sign_in = Enterprise {
+                identity: "saman",
+                password: "s3cret pass",
+                eap: Eap::Peap,
+                domain,
+            };
+            assert!(connect_enterprise(&h, "Corp", sign_in).is_ok());
+            assert!(h.runner.done());
+            for (cmd, _) in h.runner.seen.borrow().iter() {
+                assert!(!cmd.contains("s3cret"), "{cmd}");
+            }
+            assert!(!file.exists());
+        }
+    }
+
+    #[test]
+    fn enterprise_sign_in_is_checked_before_anything_runs() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let h = host(Script::default(), t.path());
+        let base = Enterprise {
+            identity: "saman",
+            password: "pw",
+            eap: Eap::Ttls,
+            domain: None,
+        };
+        for bad in [
+            Enterprise {
+                identity: " ",
+                ..base
+            },
+            Enterprise {
+                password: "",
+                ..base
+            },
+            Enterprise {
+                domain: Some("corp example"),
+                ..base
+            },
+            Enterprise {
+                domain: Some("a..b"),
+                ..base
+            },
+        ] {
+            assert!(matches!(
+                connect_enterprise(&h, "Corp", bad),
+                Err(Error::Invalid(_))
+            ));
+        }
+        assert!(h.runner.done());
+    }
+
+    #[test]
+    fn a_password_network_is_not_joined_as_enterprise() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let h = host(
+            Script::default()
+                .expect(SAVED, "")
+                .expect(LIST, " :Home:50:WPA2\n"),
+            t.path(),
+        );
+        let sign_in = Enterprise {
+            identity: "saman",
+            password: "pw",
+            eap: Eap::Peap,
+            domain: None,
+        };
         assert!(matches!(
-            connect(&h, "Corp", Some("whatever1")),
-            Err(Error::Unsupported(_))
+            connect_enterprise(&h, "Home", sign_in),
+            Err(Error::Invalid(_))
         ));
         assert!(h.runner.done());
     }

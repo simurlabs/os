@@ -825,29 +825,44 @@ desktop_actions() {
         fi
     fi
 
-    # Super+Space opens the launcher (fuzzel, a layer on the screen);
-    # Escape closes it.
+    # Super+Space opens the launcher: the shell's own menu (its layer
+    # simurvan-menu, ADR 0188) while the shell runs, fuzzel's layer only as
+    # the fallback without it (keys.lua); Escape closes it. Left open, the
+    # menu keeps the keyboard and the next checks type into it.
+    menu_up() { # menu_up LAYERS-JSON: the shell's menu is on the screen
+        jq -e '[.. | objects | select(.namespace? == "simurvan-menu")] | length > 0' <<<"$1" >/dev/null 2>&1
+    }
     launcher() { # launcher up|gone
-        local p
+        local layers p
+        layers=$(as_saman hyprctl -j layers 2>/dev/null)
+        [[ -n $layers ]] || return 1
         p=$(pgrep -u saman -x fuzzel | head -n1)
         if [[ $1 == gone ]]; then
-            [[ -z $p ]]
+            [[ -z $p ]] && ! menu_up "$layers"
             return
         fi
+        if menu_up "$layers"; then
+            ns=simurvan-menu who="the shell's menu"
+            return 0
+        fi
         [[ -n $p ]] || return 1
-        ns=$(as_saman hyprctl -j layers 2>/dev/null | jq -r --argjson p "$p" 'first(.. | objects | select(.pid? == $p) | .namespace) // empty' 2>/dev/null)
+        ns=$(jq -r --argjson p "$p" 'first(.. | objects | select(.pid? == $p) | .namespace) // empty' <<<"$layers" 2>/dev/null)
+        who=fuzzel
         [[ -n $ns ]]
     }
-    ns=''
+    launcher_state() { # what is up now, for a failure
+        echo "fuzzel: $(pgrep -a -u saman -x fuzzel); layers: $(as_saman hyprctl -j layers 2>&1 | jq -c '[.. | objects | select(.namespace?) | .namespace]' 2>&1)"
+    }
+    ns='' who=''
     say "E2E-KEYS {super-space}"
     if wait_until 20 launcher up; then
         sleep 1   # it takes the keyboard
         say "E2E-KEYS {esc}"
         wait_until 10 launcher gone &&
-            pass "Super+Space opened the launcher (fuzzel, layer '$ns' on the screen), Escape closed it" ||
-            desk_fail "Escape closes the launcher" "fuzzel: $(pgrep -a -u saman -x fuzzel)"
+            pass "Super+Space opened the launcher ($who, layer '$ns' on the screen), Escape closed it" ||
+            desk_fail "Escape closes the launcher" "$(launcher_state)"
     else
-        desk_fail "Super+Space opens the launcher" "fuzzel: $(pgrep -a -u saman -x fuzzel); $(journalctl -b --no-pager -q _UID="$(id -u saman)" 2>&1 | grep -i fuzzel | tail -n 5)"
+        desk_fail "Super+Space opens the launcher" "$(launcher_state); $(journalctl -b --no-pager -q _UID="$(id -u saman)" 2>&1 | grep -i -E 'fuzzel|launcher|simurvan-menu' | tail -n 5)"
     fi
 
     # An app's file chooser through the portal (xdg-desktop-portal and its
@@ -863,6 +878,13 @@ desktop_actions() {
     if wait_until 30 asked && wait_until 30 has_chooser; then
         local afloat
         afloat=$(window xdg-desktop-portal-gtk | jq -r '.floating')
+        # Wholly on its screen (rules.lua centres it and caps its size): a
+        # chooser taller than the screen opened with its title above the top
+        # edge (at y=-212, 1203x972, run 153731463710).
+        local onscreen
+        onscreen=$(jq -n --argjson w "$(window xdg-desktop-portal-gtk)" --argjson m "$(as_saman hyprctl -j monitors 2>/dev/null)" \
+            '($m[] | select(.id == $w.monitor)) as $s | ($s.width / $s.scale) as $sw | ($s.height / $s.scale) as $sh
+             | $w.at[0] >= $s.x and $w.at[1] >= $s.y and $w.at[0] + $w.size[0] <= $s.x + $sw and $w.at[1] + $w.size[1] <= $s.y + $sh' 2>/dev/null)
         sleep 1   # the dialog takes the keyboard
         say "E2E-KEYS {esc}"
         answered() { grep -q '^response \|^no response' /tmp/e2e-portal.out 2>/dev/null; }
@@ -872,9 +894,9 @@ desktop_actions() {
         # xdg-desktop-portal-gtk (its dialog's delete event; run
         # 47098594508), 1 from a back end that cancels; 0 would mean a
         # file was chosen.
-        [[ $code == 1 || $code == 2 ]] && [[ $afloat == true ]] && ! has_chooser &&
-            pass "a portal file chooser answered: its dialog was mapped floating (xdg-desktop-portal-gtk), Escape closed it, the app got Response $code (no file chosen)" ||
-            desk_fail "portal file chooser answers" "$(cat /tmp/e2e-portal.out); floating: $afloat; dialog still mapped: $(window xdg-desktop-portal-gtk)"
+        [[ $code == 1 || $code == 2 ]] && [[ $afloat == true ]] && [[ $onscreen == true ]] && ! has_chooser &&
+            pass "a portal file chooser answered: its dialog was mapped floating and wholly on the screen (xdg-desktop-portal-gtk), Escape closed it, the app got Response $code (no file chosen)" ||
+            desk_fail "portal file chooser answers" "$(cat /tmp/e2e-portal.out); floating: $afloat; on the screen: $onscreen; monitors: $(as_saman hyprctl -j monitors 2>&1 | jq -c '[.[] | {id, x, y, width, height, scale}]' 2>&1); dialog still mapped: $(window xdg-desktop-portal-gtk)"
     else
         desk_fail "portal file chooser" "$(cat /tmp/e2e-portal.out 2>&1); $(as_saman hyprctl -j clients 2>&1 | jq -c '[.[] | {class, mapped}]' 2>&1); $(journalctl -b --no-pager -q _UID="$(id -u saman)" 2>&1 | grep -i portal | tail -n 15)"
     fi

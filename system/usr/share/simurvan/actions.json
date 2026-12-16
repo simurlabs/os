@@ -1,0 +1,587 @@
+{
+ "comment": "Every action of the desktop, once (ADR 0196). The Simurvan menu, the keys Hyprland binds (hypr/keys.lua), the Keys panel and the key chips are all read from here; tests/actions_test.sh holds them to it. key: the chord as shown; bind: the chord after SUPER as Hyprland names it; do: shell:<ipc call> | app:<apps name> | open:<apps name> | hl:<close|fullscreen|float|last> | exec:<command>; group: the menu group; keys: the Keys panel group; family: keys bound in a loop in keys.lua, shown once.",
+ "groups": [
+  {
+   "id": "apps",
+   "title": "Apps",
+   "icon": "layout-grid",
+   "words": "apps applications programs"
+  },
+  {
+   "id": "projects",
+   "title": "Projects",
+   "icon": "folder",
+   "words": "projects workspace repository"
+  },
+  {
+   "id": "style",
+   "title": "Style",
+   "icon": "brush",
+   "words": "style appearance look theme"
+  },
+  {
+   "id": "setup",
+   "title": "Setup",
+   "icon": "sliders",
+   "words": "setup settings preferences"
+  },
+  {
+   "id": "switches",
+   "title": "Switches",
+   "icon": "toggle",
+   "words": "switches toggles quick"
+  },
+  {
+   "id": "tools",
+   "title": "Tools",
+   "icon": "wrench",
+   "words": "tools capture screenshot record"
+  },
+  {
+   "id": "session",
+   "title": "Session",
+   "icon": "power",
+   "words": "session power lock sleep restart shut down"
+  }
+ ],
+ "key_groups": [
+  {
+   "id": "open",
+   "title": "Open"
+  },
+  {
+   "id": "window",
+   "title": "Window"
+  },
+  {
+   "id": "system",
+   "title": "System"
+  },
+  {
+   "id": "tools",
+   "title": "Tools"
+  }
+ ],
+ "actions": [
+  {
+   "id": "shell:launcher",
+   "title": "Simurvan menu",
+   "key": [
+    "SUPER",
+    "Space"
+   ],
+   "bind": "Space",
+   "do": "shell:launcher",
+   "keys": "open",
+   "fallback": "launcher"
+  },
+  {
+   "id": "app:terminal",
+   "title": "Terminal",
+   "key": [
+    "SUPER",
+    "Return"
+   ],
+   "bind": "Return",
+   "do": "app:terminal",
+   "keys": "open"
+  },
+  {
+   "id": "app:files",
+   "title": "Files",
+   "key": [
+    "SUPER",
+    "E"
+   ],
+   "bind": "E",
+   "do": "app:files",
+   "keys": "open"
+  },
+  {
+   "id": "app:browser",
+   "title": "Browser",
+   "key": [
+    "SUPER",
+    "B"
+   ],
+   "bind": "B",
+   "do": "open:browser",
+   "keys": "open"
+  },
+  {
+   "id": "app:editor",
+   "title": "Editor",
+   "key": [
+    "SUPER",
+    "N"
+   ],
+   "bind": "N",
+   "do": "app:editor",
+   "keys": "open"
+  },
+  {
+   "id": "shell:projects",
+   "title": "Projects",
+   "words": "projects switch workspace",
+   "icon": "folder",
+   "group": "projects",
+   "key": [
+    "SUPER",
+    "P"
+   ],
+   "bind": "P",
+   "do": "shell:projects",
+   "keys": "open"
+  },
+  {
+   "id": "panel:project",
+   "title": "New project",
+   "words": "new project add folder repository git",
+   "icon": "plus",
+   "group": "projects",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "N"
+   ],
+   "bind": "CTRL + N",
+   "do": "shell:toggle project",
+   "keys": "open"
+  },
+  {
+   "id": "window:close",
+   "title": "Close",
+   "key": [
+    "SUPER",
+    "Q"
+   ],
+   "bind": "Q",
+   "do": "hl:close",
+   "keys": "window"
+  },
+  {
+   "id": "window:fullscreen",
+   "title": "Full screen",
+   "key": [
+    "SUPER",
+    "F"
+   ],
+   "bind": "F",
+   "do": "hl:fullscreen",
+   "keys": "window"
+  },
+  {
+   "id": "window:float",
+   "title": "Float",
+   "key": [
+    "SUPER",
+    "T"
+   ],
+   "bind": "T",
+   "do": "hl:float",
+   "keys": "window"
+  },
+  {
+   "id": "window:last",
+   "title": "Last window",
+   "key": [
+    "SUPER",
+    "Tab"
+   ],
+   "bind": "Tab",
+   "do": "hl:last",
+   "keys": "window"
+  },
+  {
+   "id": "family:focus",
+   "title": "Focus",
+   "key": [
+    "SUPER",
+    "←↑↓→"
+   ],
+   "keys": "window",
+   "family": "focus"
+  },
+  {
+   "id": "family:move",
+   "title": "Move",
+   "key": [
+    "SUPER",
+    "SHIFT",
+    "←↑↓→"
+   ],
+   "keys": "window",
+   "family": "move"
+  },
+  {
+   "id": "family:workspace",
+   "title": "Workspace",
+   "key": [
+    "SUPER",
+    "1–9"
+   ],
+   "keys": "window",
+   "family": "workspace"
+  },
+  {
+   "id": "family:send",
+   "title": "Send to workspace",
+   "key": [
+    "SUPER",
+    "SHIFT",
+    "1–9"
+   ],
+   "keys": "window",
+   "family": "send"
+  },
+  {
+   "id": "family:drag",
+   "title": "Drag or resize a window",
+   "key": [
+    "SUPER",
+    "Mouse"
+   ],
+   "keys": "window",
+   "family": "mouse"
+  },
+  {
+   "id": "shell:barmode",
+   "title": "Bar mode",
+   "words": "bar mode keyboard letters every part by its letter",
+   "icon": "keyboard",
+   "group": "style",
+   "key": [
+    "SUPER",
+    "X"
+   ],
+   "bind": "X",
+   "do": "shell:barmode",
+   "keys": "system"
+  },
+  {
+   "id": "panel:wifi",
+   "title": "Wi-Fi",
+   "words": "wifi wireless network internet",
+   "icon": "wifi",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "W"
+   ],
+   "bind": "CTRL + W",
+   "do": "shell:toggle wifi",
+   "keys": "system"
+  },
+  {
+   "id": "panel:bluetooth",
+   "title": "Bluetooth",
+   "words": "bluetooth headphones pair",
+   "icon": "bluetooth",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "B"
+   ],
+   "bind": "CTRL + B",
+   "do": "shell:toggle bluetooth",
+   "keys": "system"
+  },
+  {
+   "id": "panel:sound",
+   "title": "Sound",
+   "words": "sound audio volume speaker microphone",
+   "icon": "volume",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "A"
+   ],
+   "bind": "CTRL + A",
+   "do": "shell:toggle sound",
+   "keys": "system"
+  },
+  {
+   "id": "panel:display",
+   "title": "Display",
+   "words": "display brightness night light monitor screen resolution scale refresh hz",
+   "icon": "sun",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "D"
+   ],
+   "bind": "CTRL + D",
+   "do": "shell:toggle display",
+   "keys": "system"
+  },
+  {
+   "id": "panel:battery",
+   "title": "Battery",
+   "words": "battery power profile performance saver",
+   "icon": "zap",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "P"
+   ],
+   "bind": "CTRL + P",
+   "do": "shell:toggle battery",
+   "keys": "system"
+  },
+  {
+   "id": "panel:media",
+   "title": "Media",
+   "words": "media music player playing song video pause play next",
+   "icon": "music",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "U"
+   ],
+   "bind": "CTRL + U",
+   "do": "shell:toggle media",
+   "keys": "system"
+  },
+  {
+   "id": "panel:calendar",
+   "title": "Calendar",
+   "words": "calendar date month jalali persian",
+   "icon": "calendar",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "C"
+   ],
+   "bind": "CTRL + C",
+   "do": "shell:toggle calendar",
+   "keys": "system"
+  },
+  {
+   "id": "panel:notifications",
+   "title": "Notifications",
+   "words": "notifications notification centre center history bell messages",
+   "icon": "bell",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "I"
+   ],
+   "bind": "CTRL + I",
+   "do": "shell:toggle notifications",
+   "keys": "system"
+  },
+  {
+   "id": "panel:keyboard",
+   "title": "Keyboard",
+   "words": "keyboard layout language persian farsi input repeat",
+   "icon": "languages",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "K"
+   ],
+   "bind": "CTRL + K",
+   "do": "shell:toggle keyboard",
+   "keys": "system"
+  },
+  {
+   "id": "panel:updates",
+   "title": "Updates",
+   "words": "updates update upgrade packages snapshots rollback roll back earlier system",
+   "icon": "download",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "G"
+   ],
+   "bind": "CTRL + G",
+   "do": "shell:toggle updates",
+   "keys": "system"
+  },
+  {
+   "id": "power:lock",
+   "title": "Lock",
+   "words": "lock screen",
+   "icon": "lock",
+   "group": "session",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "L"
+   ],
+   "bind": "CTRL + L",
+   "do": "exec:/usr/share/simurvan/bin/lock",
+   "keys": "system",
+   "locked": true
+  },
+  {
+   "id": "panel:power",
+   "title": "Power",
+   "words": "power off restart log out shut down",
+   "icon": "power",
+   "group": "session",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "Esc"
+   ],
+   "bind": "CTRL + Escape",
+   "do": "shell:toggle power",
+   "keys": "system"
+  },
+  {
+   "id": "family:hardware",
+   "title": "Volume, brightness and media keys",
+   "key": [
+    "Fn keys"
+   ],
+   "keys": "system",
+   "family": "hardware"
+  },
+  {
+   "id": "shell:focus",
+   "title": "Focus timer",
+   "words": "focus timer pomodoro",
+   "icon": "clock",
+   "group": "tools",
+   "key": [
+    "SUPER",
+    "M"
+   ],
+   "bind": "M",
+   "do": "shell:focus",
+   "keys": "tools"
+  },
+  {
+   "id": "tool:screenshot",
+   "title": "Screenshot of an area",
+   "words": "screenshot capture grab",
+   "icon": "camera",
+   "group": "tools",
+   "key": [
+    "SUPER",
+    "SHIFT",
+    "S"
+   ],
+   "bind": "SHIFT + S",
+   "do": "exec:grim -g \"$(slurp)\" - | wl-copy",
+   "keys": "tools",
+   "menu_do": "tool:screenshot"
+  },
+  {
+   "id": "panel:keys",
+   "title": "Keys",
+   "words": "keys shortcuts bindings",
+   "icon": "keyboard",
+   "group": "setup",
+   "key": [
+    "SUPER",
+    "/"
+   ],
+   "bind": "slash",
+   "do": "shell:toggle keys",
+   "keys": "tools"
+  },
+  {
+   "id": "menu:appearance",
+   "title": "Appearance",
+   "words": "appearance theme dark light night accent colour color border gaps text size font wallpaper background look",
+   "icon": "brush",
+   "group": "style"
+  },
+  {
+   "id": "shell:bartop",
+   "title": "Move the bar to the top",
+   "words": "bar top move position edge",
+   "icon": "arrow-up",
+   "group": "style"
+  },
+  {
+   "id": "shell:barbottom",
+   "title": "Move the bar to the bottom",
+   "words": "bar bottom move position edge",
+   "icon": "arrow-down",
+   "group": "style"
+  },
+  {
+   "id": "toggle:dnd",
+   "title": "Do not disturb",
+   "words": "dnd do not disturb notifications quiet silent",
+   "icon": "bell-off",
+   "group": "switches"
+  },
+  {
+   "id": "toggle:night",
+   "title": "Night light",
+   "words": "night light warm blue light",
+   "icon": "moon",
+   "group": "switches"
+  },
+  {
+   "id": "toggle:awake",
+   "title": "Keep awake",
+   "words": "keep awake caffeine inhibit idle sleep",
+   "icon": "coffee",
+   "group": "switches"
+  },
+  {
+   "id": "toggle:mic",
+   "title": "Microphone mute",
+   "words": "microphone mic mute",
+   "icon": "mic-off",
+   "group": "switches"
+  },
+  {
+   "id": "tool:screen",
+   "title": "Screenshot of the screen",
+   "words": "screenshot whole screen full",
+   "icon": "camera",
+   "group": "tools"
+  },
+  {
+   "id": "tool:record",
+   "title": "Record the screen",
+   "words": "record screen video recording",
+   "icon": "video",
+   "group": "tools"
+  },
+  {
+   "id": "power:suspend",
+   "title": "Sleep",
+   "words": "sleep suspend",
+   "icon": "moon",
+   "group": "session"
+  },
+  {
+   "id": "power:logout",
+   "title": "Log out",
+   "words": "log out logout exit",
+   "icon": "log-out",
+   "group": "session"
+  },
+  {
+   "id": "power:reboot",
+   "title": "Restart",
+   "words": "restart reboot",
+   "icon": "rotate",
+   "group": "session"
+  },
+  {
+   "id": "power:poweroff",
+   "title": "Shut down",
+   "words": "shut down shutdown power off",
+   "icon": "power",
+   "group": "session"
+  }
+ ]
+}

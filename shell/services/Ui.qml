@@ -2,24 +2,88 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 // Which panel is open. One panel at a time; the rail's switcher is separate
-// so MOD+P works while a panel is closed.
+// so SUPER+P works while a panel is closed.
 Singleton {
     id: root
 
-    // "" (closed) | "quick" | "wifi" | "bluetooth" | "sound" | "display" | "power"
+    // "" (closed) or one of `pages`.
     property string page: ""
+    // The keys at a panel's foot show only once the keyboard is in use
+    // (ADR 0208): a panel opened by its key or from bar mode, or any key
+    // pressed in it. A click opens it without them.
+    property bool keysShown: false
     // The page a sub-page returns to with Esc, or "" to close.
     property string parentPage: ""
     property bool switcher: false
     // A network to connect to when the Wi-Fi page opens (password prompt).
     property string wifiTarget: ""
+    // The network asked about is an enterprise (802.1X) one: the Wi-Fi
+    // page asks for a user name too (ADR 0187).
+    property bool wifiEnterprise: false
 
-    readonly property var pages: ["quick", "wifi", "bluetooth", "sound", "display", "power"]
+    readonly property var pages: ["wifi", "bluetooth", "sound", "display", "battery", "calendar", "power", "keys", "project", "keyboard", "media", "notifications", "updates"]
+
+    // ADR 0187: where each panel opens. The bar's cell for a page says
+    // where its middle is on its screen ({ screen: x }); the panel opens
+    // above it, so a panel always sits over what opened it, by click or by
+    // key. A page with no cell (keys) opens in the middle.
+    property var anchors: ({})
+    function setAnchor(page, screenName, x) {
+        const a = Object.assign({}, root.anchors);
+        a[page] = Object.assign({}, a[page] || {});
+        a[page][screenName] = x;
+        root.anchors = a;
+    }
+    // A panel with no cell of its own opens over its kin's: Monitors over
+    // the display cell (brightness). The rest centre on the screen.
+    readonly property var anchorKin: ({ "monitor": "display" })
+    function anchorFor(page, screenName) {
+        const a = root.anchors[page] || root.anchors[root.anchorKin[page] || ""];
+        return a && a[screenName] !== undefined ? a[screenName] : -1;
+    }
+
+    // Bar mode (ADR 0190): the bar holds the keyboard and every cell shows
+    // its letter. SUPER+X; Esc, SUPER+X again or a click elsewhere ends it.
+    property bool barMode: false
+
+    // Where the bar sits (ADR 0191): "bottom" or "top". Dragged there with
+    // the mouse, Shift+↑/↓ in bar mode, or the menu; kept across restarts.
+    property string barEdge: "bottom"
+    readonly property bool barOnTop: barEdge === "top"
+    readonly property string barStateFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/simurvan/bar.json"
+    function setBarEdge(edge) {
+        if (edge !== "top" && edge !== "bottom") return;
+        if (root.barEdge === edge) return;
+        root.barEdge = edge;
+        Quickshell.execDetached(["mkdir", "-p", root.barStateFile.replace(/\/[^\/]*$/, "")]);
+        barStore.setText(JSON.stringify({ edge: edge }) + "\n");
+    }
+    FileView {
+        id: barStore
+        path: root.barStateFile
+        printErrors: false
+        atomicWrites: true
+        onLoaded: {
+            try {
+                const o = JSON.parse(text());
+                if (o && (o.edge === "top" || o.edge === "bottom")) root.barEdge = o.edge;
+            } catch (e) {}
+        }
+    }
+    function toggleBarMode() {
+        root.page = "";
+        root.switcher = false;
+        root.launcherOpen = false;
+        root.barMode = !root.barMode;
+    }
 
     function open(name, from) {
         if (pages.indexOf(name) < 0) return;
+        root.keysShown = root.barMode;
+        root.barMode = false;
         root.switcher = false;
         root.parentPage = from || "";
         root.page = name;
@@ -39,6 +103,18 @@ Singleton {
     function close() {
         root.page = "";
         root.parentPage = "";
+    }
+    // The launcher (ADR 0188). Panels close first: one surface at a time.
+    property bool launcherOpen: false
+    // A page inside the menu ("" is the search; "appearance").
+    property string menuPage: ""
+    // The group the menu opens on ("" for the top; the IPC's `menu setup`).
+    property string menuGroup: ""
+    onLauncherOpenChanged: if (!launcherOpen) { menuPage = ""; menuGroup = ""; }
+    function launcher() {
+        root.page = "";
+        root.switcher = false;
+        root.launcherOpen = !root.launcherOpen;
     }
     function toggleSwitcher() {
         root.page = "";

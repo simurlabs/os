@@ -745,9 +745,17 @@ wait_for 20 restarted && pass "the shell was started again, in software (pid $fi
     fail "shell restarted in software" "first $first now $(user_qs): $(environ "$(user_qs)" | grep -E 'LIBGL|QT_|GSK')"
 hp=$(user_hypr)
 [[ -n $hp ]] && not_in_software "$hp" && pass "the desktop's Hyprland still does not draw in software" || fail "desktop Hyprland" "$(environ "$hp" | grep -E 'LIBGL|QT_QUICK|GSK')"
-notified() { U makoctl list 2>/dev/null | grep -qF "The desktop shell drew nothing (GPU: $gpu)"; }
-wait_for 10 notified && pass "a notification names the GPU: $(U makoctl list 2>/dev/null | grep -F 'drew nothing' | head -n1)" ||
-    fail "notification" "$(U makoctl list 2>&1 | head -c 1500)"
+# The notice reaches whoever serves notifications then (ADR 0194): mako,
+# which D-Bus starts while the shell restarts and which the shell leaves
+# alone while it shows something, or the shell itself, whose centre keeps
+# it in its history.
+shown_by() {
+    U makoctl list 2>/dev/null | grep -F "The desktop shell drew nothing (GPU: $gpu)" | head -n1 | sed 's/^/mako: /'
+    grep -oF "The desktop shell drew nothing (GPU: $gpu)" /home/saman/.local/state/simurvan/notifications.json 2>/dev/null | head -n1 | sed 's/^/the shell: /'
+}
+notified() { [[ -n $(shown_by) ]]; }
+wait_for 10 notified && pass "a notification names the GPU: $(shown_by | head -n1)" ||
+    fail "notification" "$(U makoctl list 2>&1 | head -c 1000); $(head -c 500 /home/saman/.local/state/simurvan/notifications.json 2>&1)"
 either() { [[ -n $(jline simurvan-shell-watch 'drew nothing in software rendering either') ]]; }
 wait_for 60 either && pass "then: software drew nothing either, and it says so" ||
     fail "second watch" "$(journalctl -b --no-pager -t simurvan-shell-watch 2>&1)"

@@ -8,14 +8,18 @@ Rectangle {
     property string placeholder: ""
     property bool secret: false
     property bool reveal: false
+    // No box of its own, larger type: the menu's field (ADR 0188).
+    property bool plain: false
+    // Items that see each key first (the menu's Up/Down/Esc).
+    property var forwardKeys: []
     signal accepted
     readonly property alias input: input
 
     implicitHeight: 40
     radius: Theme.radiusControl
-    color: Theme.raised
+    color: plain ? "transparent" : Theme.raised
     border.color: input.activeFocus ? Theme.accent : Theme.border
-    border.width: input.activeFocus ? 2 : 1
+    border.width: plain ? 0 : (input.activeFocus ? 2 : 1)
 
     TextInput {
         id: input
@@ -28,7 +32,8 @@ Rectangle {
         selectionColor: Theme.accentSoft
         selectedTextColor: Theme.text
         font.family: Theme.font
-        font.pixelSize: 14
+        font.pixelSize: root.plain ? 17 : 14
+        Keys.forwardTo: root.forwardKeys
         echoMode: root.secret && !root.reveal ? TextInput.Password : TextInput.Normal
         passwordCharacter: "•"
         activeFocusOnTab: true
@@ -49,6 +54,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             visible: input.text === ""
             text: root.placeholder
+            font.pixelSize: root.plain ? 17 : 14
             color: Theme.muted
         }
     }

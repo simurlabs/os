@@ -591,9 +591,9 @@ mod tests {
         let e = load_owned(&bad, me).expect_err("refused").to_string();
         assert!(!e.contains("SECRET"), "{e}");
         let typo = t.path().join("typo.toml");
-        std::fs::write(&typo, EXAMPLE.replace("\"chini\"", "\"chinni\"")).expect("w");
+        std::fs::write(&typo, EXAMPLE.replace("\"shab\"", "\"shabb\"")).expect("w");
         let w = why(&typo, me);
-        assert!(w.ends_with("not valid") && !w.contains("chinni"), "{w}");
+        assert!(w.ends_with("not valid") && !w.contains("shabb"), "{w}");
     }
 
     #[test]
