@@ -13,9 +13,9 @@ PopupWindow {
     property var keys: []
 
     anchor.item: target
-    anchor.edges: Edges.Top
-    anchor.gravity: Edges.Top
-    anchor.margins.top: -6
+    anchor.edges: Ui.barOnTop ? Edges.Bottom : Edges.Top
+    anchor.gravity: Ui.barOnTop ? Edges.Bottom : Edges.Top
+    anchor.margins.top: Ui.barOnTop ? 6 : -6
     implicitWidth: row.implicitWidth + 20
     implicitHeight: 30
     color: "transparent"

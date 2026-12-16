@@ -78,6 +78,8 @@ ShellRoot {
         function launcher(): void { Ui.launcher(); }
         // Bar mode (ADR 0190): every bar cell answers to its letter.
         function barmode(): void { Ui.toggleBarMode(); }
+        // Where the bar sits (ADR 0191): top or bottom.
+        function bar(edge: string): void { Ui.setBarEdge(edge); }
         function open(page: string): void { Ui.open(page); }
         function close(): void { Ui.close(); Ui.switcher = false; }
         function projects(): void { Ui.toggleSwitcher(); }

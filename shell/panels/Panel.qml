@@ -50,8 +50,8 @@ PanelWindow {
             const want = anchorX < 0 ? (w - width) / 2 : anchorX - width / 2;
             return Math.round(Math.max(8, Math.min(want, w - width - 8)));
         }
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: barHeight + 8
+        // Square to the bar, on whichever edge it sits (ADR 0191).
+        y: Ui.barOnTop ? barHeight + 8 : parent.height - height - barHeight - 8
         clip: true
 
         // Swallow clicks so they do not close the panel.

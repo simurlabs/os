@@ -24,7 +24,8 @@ PanelWindow {
 
     readonly property int barHeight: Layers.bar.height || 40
 
-    anchors.bottom: true
+    anchors.bottom: !Ui.barOnTop
+    anchors.top: Ui.barOnTop
     anchors.left: true
     anchors.right: true
     implicitHeight: barHeight
@@ -75,6 +76,8 @@ PanelWindow {
                 const step = (k === Qt.Key_Left || k === Qt.Key_Backtab) ? -1 : 1;
                 win.selected = (win.selected < 0 ? (step > 0 ? -1 : all.length) : win.selected) + step;
                 win.selected = (win.selected + all.length) % all.length;
+            } else if ((k === Qt.Key_Up || k === Qt.Key_Down) && (event.modifiers & Qt.ShiftModifier)) {
+                Ui.setBarEdge(k === Qt.Key_Up ? "top" : "bottom");
             } else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
                 win.run(all[win.selected]);
             } else if (k === Qt.Key_Space) {
@@ -93,12 +96,49 @@ PanelWindow {
         }
     }
 
+    // The ghost of the bar where a drag would put it (ADR 0191): over
+    // everything, taking no input.
+    PanelWindow {
+        screen: win.modelData
+        visible: drag.dragging
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        anchors { top: true; bottom: true; left: true; right: true }
+        WlrLayershell.namespace: "simurvan-bar-ghost"
+        WlrLayershell.layer: WlrLayer.Overlay
+        mask: Region {}
+        Rectangle {
+            width: parent.width
+            height: win.barHeight
+            y: drag.target === "top" ? 0 : parent.height - height
+            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+            border.color: Theme.accent
+            border.width: 2
+            Behavior on y { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
+        }
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: drag.target === "top" ? win.barHeight + 16 : parent.height - win.barHeight - 16 - height
+            width: ghostText.implicitWidth + 28
+            height: 34
+            color: Theme.surface
+            border.color: Theme.accent
+            border.width: Theme.borderWidth
+            Label {
+                id: ghostText
+                anchors.centerIn: parent
+                text: drag.target === Ui.barEdge ? "Drag up or down to move the bar" : "Let go: the bar moves to the " + drag.target
+                color: Theme.text
+            }
+        }
+    }
+
     // What the keys do, above the clock while bar mode is on.
     PopupWindow {
         anchor.item: clock
-        anchor.edges: Edges.Top
-        anchor.gravity: Edges.Top
-        anchor.margins.top: -8
+        anchor.edges: Ui.barOnTop ? Edges.Bottom : Edges.Top
+        anchor.gravity: Ui.barOnTop ? Edges.Bottom : Edges.Top
+        anchor.margins.top: Ui.barOnTop ? 8 : -8
         visible: win.keyed
         color: "transparent"
         implicitWidth: modeHints.implicitWidth + 24
@@ -113,7 +153,7 @@ PanelWindow {
                 anchors.centerIn: parent
                 spacing: 14
                 Repeater {
-                    model: [["A–Z", "The cell's letter"], ["←→", "Move"], ["Enter", "Run"], ["1–9", "Workspace"], ["Space", "Menu"], ["Esc", "Leave"]]
+                    model: [["A–Z", "The cell's letter"], ["←→", "Move"], ["Enter", "Run"], ["1–9", "Workspace"], ["Space", "Menu"], ["Shift+↑↓", "Move the bar"], ["Esc", "Leave"]]
                     Row {
                         required property var modelData
                         spacing: 5
@@ -136,11 +176,35 @@ PanelWindow {
         id: bar
         anchors.fill: parent
         color: Theme.surface
-        // The hairline on top: the bar's one edge against the desktop.
+        // Drag the bar by any empty part of it to the top or the bottom of
+        // the screen (ADR 0191). A ghost shows where it lands; letting go
+        // moves it there and it stays there.
+        MouseArea {
+            id: drag
+            anchors.fill: parent
+            preventStealing: true
+            cursorShape: dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
+            property bool dragging: false
+            property real startY: 0
+            property string target: Ui.barEdge
+            onPressed: m => { startY = m.y; dragging = false; target = Ui.barEdge; }
+            onPositionChanged: m => {
+                if (!pressed) return;
+                if (!dragging && Math.abs(m.y - startY) > 10) dragging = true;
+                if (!dragging) return;
+                const h = win.screen ? win.screen.height : 1080;
+                const base = Ui.barOnTop ? 0 : h - win.barHeight;
+                target = (base + m.y) < h / 2 ? "top" : "bottom";
+            }
+            onReleased: { if (dragging) Ui.setBarEdge(target); dragging = false; }
+            onCanceled: dragging = false
+        }
+
+        // The hairline on the desktop's side: the bar's one edge.
         Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: parent.top
+            y: Ui.barOnTop ? parent.height - height : 0
             height: Theme.borderWidth
             color: Theme.border
         }

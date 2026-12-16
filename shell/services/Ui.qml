@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 // Which panel is open. One panel at a time; the rail's switcher is separate
 // so SUPER+P works while a panel is closed.
@@ -43,6 +44,31 @@ Singleton {
     // Bar mode (ADR 0190): the bar holds the keyboard and every cell shows
     // its letter. SUPER+X; Esc, SUPER+X again or a click elsewhere ends it.
     property bool barMode: false
+
+    // Where the bar sits (ADR 0191): "bottom" or "top". Dragged there with
+    // the mouse, Shift+↑/↓ in bar mode, or the menu; kept across restarts.
+    property string barEdge: "bottom"
+    readonly property bool barOnTop: barEdge === "top"
+    readonly property string barStateFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/simurvan/bar.json"
+    function setBarEdge(edge) {
+        if (edge !== "top" && edge !== "bottom") return;
+        if (root.barEdge === edge) return;
+        root.barEdge = edge;
+        Quickshell.execDetached(["mkdir", "-p", root.barStateFile.replace(/\/[^\/]*$/, "")]);
+        barStore.setText(JSON.stringify({ edge: edge }) + "\n");
+    }
+    FileView {
+        id: barStore
+        path: root.barStateFile
+        printErrors: false
+        atomicWrites: true
+        onLoaded: {
+            try {
+                const o = JSON.parse(text());
+                if (o && (o.edge === "top" || o.edge === "bottom")) root.barEdge = o.edge;
+            } catch (e) {}
+        }
+    }
     function toggleBarMode() {
         root.page = "";
         root.switcher = false;

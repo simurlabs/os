@@ -19,7 +19,7 @@ FocusScope {
     // when it is the one set.
     readonly property var common: [
         { id: "grp:alt_shift_toggle", label: "Alt+Shift" },
-        { id: "grp:win_space_toggle", label: "SUPER+Space" },
+        { id: "grp:toggle", label: "Right Alt" },
         { id: "grp:ctrl_shift_toggle", label: "Ctrl+Shift" },
         { id: "grp:caps_toggle", label: "Caps Lock" }
     ]
@@ -99,15 +99,6 @@ FocusScope {
                         text: Keyboard.titleOf(row.modelData)
                         strong: row.typing
                         color: row.typing ? Theme.accent : Theme.text
-                    }
-                    Label {
-                        width: parent.width
-                        visible: text !== ""
-                        // Its xkb name: us, ir · pes_keypad.
-                        text: row.modelData.layout + (row.modelData.variant ? " · " + row.modelData.variant : "")
-                        font.family: Theme.fontMono
-                        small: true
-                        color: Theme.muted
                     }
                 }
                 Row {

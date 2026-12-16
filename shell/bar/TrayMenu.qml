@@ -15,9 +15,9 @@ PopupWindow {
 
     anchor.window: barWindow
     anchor.item: anchorItem
-    anchor.edges: Edges.Top
-    anchor.gravity: Edges.Top
-    anchor.margins.top: -8
+    anchor.edges: Ui.barOnTop ? Edges.Bottom : Edges.Top
+    anchor.gravity: Ui.barOnTop ? Edges.Bottom : Edges.Top
+    anchor.margins.top: Ui.barOnTop ? 8 : -8
     implicitWidth: 240
     implicitHeight: list.implicitHeight + 12
     color: "transparent"

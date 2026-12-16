@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (the bar goes where it is dragged; ADR 0191)
+
+- Drag the bar by any empty part of it to the top or the bottom of the screen: a ghost shows where it lands, letting go moves it, and it stays there after a restart. Also Shift+↑/↓ in bar mode and "Move the bar to the top/bottom" in the menu. Panels, tips, tray menus and the bar mode strip open on the bar's side. The layout switch offers Right Alt instead of SUPER+Space, which is the menu. Tests: `tests/shell_bar_test.sh` (fails on main).
+
 ### Added (the bar shows everything and answers to letters; ADR 0190)
 
 - Every switch is always on the bar, dim when off and saffron when on: do not disturb, night light, keep awake, the microphone (red when muted, lit while an app listens), a screenshot of an area and a recording of one (with wf-recorder, red with its time). SUPER+X is bar mode: each cell shows its letter (Z, L, E, V, S, R, K, D, A, B, W, P, Q and more), 1-9 a workspace, Space the menu, Esc leaves. Quick settings is gone, as nothing it held is missing from the bar; SUPER+, no longer opens it. The bar shows the window in use, the apps on each workspace, what is playing (Media panel, SUPER+CTRL+U) and, with two layouts or more, the one typing: a click types with the next. Keyboard panel (SUPER+CTRL+K): add any of the system's layouts, searched by name or code, order them, the switch key and the repeat; `simurvan keyboard list|get|next|set` keeps the choice in the panel's own block of ~/.config/simurvan/input.lua. Each cell says its name and key on hover. Tests: `keyboard_panel` (simurvan-cli), `tests/shell_bar_test.sh` (fails on main), `tests/shell_logic_test.sh`. Changed expectation: the screenshot VM takes 3-bar-mode and 7-lajvard-bar-mode in place of the quick settings frames.

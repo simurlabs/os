@@ -33,6 +33,8 @@ Singleton {
         ["tool:screen", "Screenshot of the screen", "screenshot whole screen full", "camera", "Tool"],
         ["tool:record", "Record the screen", "record screen video recording", "video", "Tool"],
         ["shell:barmode", "Bar mode", "bar mode keyboard letters", "keyboard", "Shell"],
+        ["shell:bartop", "Move the bar to the top", "bar top move position edge", "arrow-up", "Shell"],
+        ["shell:barbottom", "Move the bar to the bottom", "bar bottom move position edge", "arrow-down", "Shell"],
         ["panel:keys", "Keys", "keys shortcuts bindings", "keyboard", "Panel"],
         ["panel:keyboard", "Keyboard", "keyboard layout language persian farsi input repeat", "languages", "Panel"],
         ["shell:projects", "Projects", "projects switch workspace", "folder", "Shell"],
@@ -130,6 +132,8 @@ Singleton {
         else if (kind === "panel") Ui.open(name);
         else if (kind === "shell" && name === "projects") Ui.toggleSwitcher();
         else if (kind === "shell" && name === "barmode") Ui.toggleBarMode();
+        else if (kind === "shell" && name === "bartop") Ui.setBarEdge("top");
+        else if (kind === "shell" && name === "barbottom") Ui.setBarEdge("bottom");
         else if (kind === "toggle") {
             if (name === "dnd") Status.setDnd(!Status.dnd);
             else if (name === "night") Status.setNightLight(!Status.nightLight);

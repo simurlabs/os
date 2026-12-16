@@ -123,6 +123,19 @@ kb = open(os.path.join(shell, "services/Keyboard.qml")).read()
 ok("0190: layouts are added in the panel through simurvan keyboard set",
    '["simurvan", "keyboard", "set"]' in kb and "Keyboard.add(" in kp and "namesFa" not in kb)
 
+# The switch key never takes a key the desktop uses (SUPER+Space is the menu).
+ok("0190: no layout switch on SUPER+Space", "win_space_toggle" not in kp)
+
+# The bar on the top or the bottom (ADR 0191): dragged, by key or the
+# menu, kept across restarts; what opens from it opens on its side.
+ok("0191: the bar follows its edge", "anchors.bottom: !Ui.barOnTop" in bar and "anchors.top: Ui.barOnTop" in bar)
+ok("0191: a drag of the bar moves it, with a ghost where it lands",
+   "Ui.setBarEdge(target)" in bar and 'namespace: "simurvan-bar-ghost"' in bar and "mask: Region {}" in bar)
+ok("0191: the edge is kept in the state folder", "/simurvan/bar.json" in ui and "barStore.setText(" in ui)
+for n in ("components/BarTip.qml", "bar/TrayMenu.qml"):
+    ok("0191: " + n + " opens on the bar's side", "Ui.barOnTop ? Edges.Bottom : Edges.Top" in open(os.path.join(shell, n)).read())
+ok("0191: panels open on the bar's side", "y: Ui.barOnTop ? barHeight + 8" in open(os.path.join(shell, "panels/Panel.qml")).read())
+
 # English everywhere (ADR 0190, Saman 2026-12-16): no Persian words in
 # the shell's text; only the optional Solar Hijri date (Clock.qml, off by
 # default, ADR 0138) writes Persian.
