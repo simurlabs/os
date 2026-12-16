@@ -63,11 +63,14 @@ ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in s
 
 # ADR 0203: Display follows ADR 0200.
 dsp = rd("shell/panels/pages/DisplayPage.qml")
-ok("Display opens with one large summary line", "id: summary" in dsp and "26 * Appearance.textScale" in dsp)
+# changed (ADR 0214): the large line is the screen's name, 22 px like Sound
+ok("Display opens with one large summary line", "id: summary" in dsp and "22 * Appearance.textScale" in dsp)
 ok("Display says what happened on the summary", 'summary.say("Kept")' in dsp and 'summary.say("Put back")' in dsp)
-ok("Display keys follow the chosen row", "hints: root.hints" in dsp and '["A", "Try it"]' in dsp)
+# changed (ADR 0214): Enter tries a change (A still does)
+ok("Display keys follow the chosen row", "hints: root.hints" in dsp and '["Enter", "Try it"]' in dsp)
 ok("Display keeps the keyboard", "onActiveFocusItemChanged" in dsp and "KeyNavigation" not in dsp)
-ok("Display rows step with arrows, dimmed at the ends", "steps: true" in dsp and "atEnd:" in dsp and "property bool steps" in rd("shell/components/PanelRow.qml"))
+# changed (ADR 0214): the rows show every choice as a chip instead of arrows
+ok("Display rows show their choices, Left and Right move them", "component ChoiceRow" in dsp and "Qt.Key_Left || k === Qt.Key_H" in dsp)
 
 # ADR 0204: Wi-Fi follows ADR 0200.
 wp = rd("shell/panels/pages/WifiPage.qml")

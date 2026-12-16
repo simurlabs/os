@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Display names the screen first and shows every choice; ADR 0214)
+
+- The Display panel says first, in large type, which screen it is, with its size, rate, text size and space under it; a change waiting says what will change and that Enter tries it; resolution, refresh rate, text size (was Scale) and rotation show all their choices as chips, the one in use with the accent edge and the one to try filled; the refresh rate says how it feels; night light is a switch; the map of screens gives each one's size and rate. Tests: `tests/shell_display_test.sh`, `tests/shell_hci_test.sh`, `tests/shell_logic_test.sh` (`shell/services/Display.js`). Changed expectations: the size as the large line, rotation names, Scale, rows that step with arrows, A as the key shown to try.
+
 ### Changed (Sound says where it plays, live, and who listens; ADR 0213)
 
 - The Sound panel has a switch by its title that mutes all sound; it says first, in large type, the device the sound plays on, with the level and how many apps play under it (or Muted and how to undo it); one line says which app listens to the microphone; devices to play on and listen with are chips shown only when there is a choice; the output row is named Headphones, Speakers or Display and shows its live level as twelve cells; T on the microphone row tests it for ten seconds (the microphone is never measured unasked); each app shows its own icon and what it plays. Tests: `tests/shell_sound_test.sh`, `tests/shell_logic_test.sh` (`shell/services/Sound.js`). Changed expectations: Speakers as the fixed title, the device list with a check, devices shown when more than two.

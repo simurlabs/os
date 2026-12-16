@@ -540,5 +540,19 @@ ok("0213: peak cells on a decibel scale", peakCells(0, 12) === 0 && peakCells(-1
 ')
 check "ADR 0213: the Sound page reads its words from Sound.js" grep -qF 'import "../../services/Sound.js" as Sound' "$ROOT/shell/panels/pages/SoundPage.qml"
 
+# ---- ADR 0214: what the Display panel says
+D=$ROOT/shell/services/Display.js
+tally < <(js "$D" '
+ok("0214: screen names", screenTitle({ internal: true, title: "BOE" }) === "Built-in screen" && screenTitle({ internal: false, title: "Dell U2723QE" }) === "Dell U2723QE" && screenTitle({ name: "DP-2", title: "" }) === "DP-2" && screenTitle(null) === "");
+ok("0214: short words", screenWord({ internal: true }) === "Built-in" && screenWord({ title: " LG " }) === "LG");
+ok("0214: scale as written", scaleText(120) === "1×" && scaleText(150) === "1.25×" && scaleText(160) === "1.33×" && scaleText(240) === "2×");
+ok("0214: space at a scale, turned", space(2880, 1920, 240, 0) === "1440 × 960" && space(2880, 1920, 240, 1) === "960 × 1440");
+ok("0214: rate in a word", rateWord(120) === "smooth" && rateWord(75) === "smoother" && rateWord(60) === "standard");
+ok("0214: summary", summary(2880, 1920, 120, 240, 0) === "2880 × 1920 at 120 Hz · text 2×, space of 1440 × 960");
+ok("0214: rotation names", turnShort(0) === "Normal" && turnShort(1) === "Right" && turnShort(2) === "Upside down" && turnShort(3) === "Left" && turnShort(5) === "Right");
+ok("0214: a change said as from and to", changeLine(120, 60, "2880x1920", "2880x1920", 240, 240, 0, 0) === "120 Hz to 60 Hz" && changeLine(60, 60, "2880x1920", "1920x1280", 240, 160, 0, 1) === "2880 × 1920 to 1920 × 1280, text 2× to 1.33×, Normal to Right" && changeLine(60, 60, "a", "a", 120, 120, 0, 0) === "");
+')
+check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

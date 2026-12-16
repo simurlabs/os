@@ -5,11 +5,15 @@ import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.components
+import "../../services/Display.js" as Display
 
-// Display (ADR 0203), plain and calm (ADR 0200). The answer first: which
-// screen, how sharp, how fast, how large. Then the screens side by side
-// when there is more than one, brightness, night light, and four rows that
-// step with Left and Right: resolution, refresh rate, scale, rotation.
+// Display (ADR 0203, ADR 0214), plain and calm (ADR 0200). The answer
+// first: the screen's name, and under it its size, rate, text size and the
+// space it leaves; a change waiting says what will change. Then the
+// screens to scale when there is more than one, each with its size and
+// rate, brightness, night light as a switch, and four rows whose choices
+// all show as chips: resolution, refresh rate, text size, rotation. Left
+// and Right move the choice; Enter (or A) tries it.
 // A change is tried for 15 seconds (`simurvan monitors try`, ADR 0189)
 // and goes back by itself unless kept with Enter.
 FocusScope {
@@ -46,7 +50,6 @@ FocusScope {
     readonly property var rates: cur ? cur.modes.filter(m => m.width + "x" + m.height === size) : []
     readonly property var mode: rates.find(m => Math.abs(m.refresh - refresh) < 0.01) || rates[0] || null
     readonly property var scales: mode ? mode.scales : []
-    readonly property var turns: [[0, "Normal"], [1, "Turned right"], [2, "Upside down"], [3, "Turned left"]]
     readonly property bool changed: cur !== null && mode !== null
         && (mode.width !== cur.width || mode.height !== cur.height
             || Math.abs(mode.refresh - cur.refresh) >= 0.01 || step !== cur.scale || turn !== (cur.transform || 0))
@@ -57,8 +60,6 @@ FocusScope {
         const w = Math.round(m.width * 120 / s), h = Math.round(m.height * 120 / s);
         return root.turn % 2 === 1 ? h + " × " + w : w + " × " + h;
     }
-    function turnText(t) { return (root.turns.find(x => x[0] === t) || [0, "Flipped"])[1]; }
-    function screenWord(s) { return s.internal ? "Built-in" : s.title; }
 
     function pick(s) {
         root.chosenScreen = s.name;
@@ -204,9 +205,9 @@ FocusScope {
         else if (nightRow.activeFocus) h.push(["Enter", Status.nightLight ? "Turn off" : "Turn on"]);
         else if (sizeRow.activeFocus) h.push(["←→", "Resolution"]);
         else if (rateRow.activeFocus) h.push(["←→", "Rate"]);
-        else if (scaleRow.activeFocus) h.push(["←→", "Scale"]);
+        else if (scaleRow.activeFocus) h.push(["←→", "Text size"]);
         else if (turnRow.activeFocus) h.push(["←→", "Rotation"]);
-        if (root.changed) h.push(["A", "Try it"], ["⌫", "Undo"]);
+        if (root.changed) h.push(["Enter", "Try it"], ["⌫", "Undo"]);
         else h.push(["↑↓", "Choose"]);
         h.push(["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
         return h;
@@ -233,21 +234,24 @@ FocusScope {
                 width: parent.width
                 spacing: 2
                 Label {
-                    text: root.cur ? root.sizeText(root.size || (root.cur.width + "x" + root.cur.height)) : ""
-                    font.pixelSize: Math.round(26 * Appearance.textScale)
+                    width: parent.width
+                    text: Display.screenTitle(root.cur)
+                    elide: Text.ElideRight
+                    font.pixelSize: Math.round(22 * Appearance.textScale)
                     font.weight: Font.DemiBold
-                    font.features: { "tnum": 1 }
-                    color: root.changed ? Theme.accent : Theme.text
+                    color: Theme.text
                 }
                 Label {
                     width: parent.width
                     text: summary.said !== "" ? "✓ " + summary.said
-                        : !root.cur ? "" : [root.screenWord(root.cur),
-                            root.mode ? Math.round(root.mode.refresh) + " Hz" : "",
-                            root.scaleText(root.step),
-                            root.turn !== 0 ? root.turnText(root.turn) : ""].filter(s => s !== "").join(" · ")
+                        : !root.cur ? ""
+                        : root.changed && root.mode ? Display.changeLine(root.cur.refresh, root.mode.refresh, root.cur.width + "x" + root.cur.height, root.size, root.cur.scale, root.step, root.cur.transform || 0, root.turn) + ". Enter tries it."
+                        : Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0)
                     small: true
-                    color: summary.said !== "" ? Theme.success : Theme.muted
+                    wrapMode: Text.WordWrap
+                    elide: Text.ElideNone
+                    font.features: { "tnum": 1 }
+                    color: summary.said !== "" ? Theme.success : root.changed ? Theme.accent : Theme.muted
                 }
             }
         }
@@ -327,12 +331,27 @@ FocusScope {
                     color: chosen ? Theme.accentSoft : Theme.surface
                     border.color: chosen ? Theme.accent : Theme.border
                     border.width: chosen ? Theme.windowBorder : Theme.borderWidth
-                    Label {
+                    Column {
                         anchors.centerIn: parent
-                        width: Math.min(implicitWidth, parent.width - 10)
-                        text: root.screenWord(parent.modelData)
-                        small: true
-                        color: parent.chosen ? Theme.accent : Theme.subtext
+                        width: parent.width - 10
+                        spacing: 1
+                        Label {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            text: Display.screenWord(parent.parent.modelData)
+                            small: true
+                            color: parent.parent.chosen ? Theme.accent : Theme.subtext
+                        }
+                        Label {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            visible: parent.parent.height > 44
+                            text: parent.parent.modelData.width + " × " + parent.parent.modelData.height + " · " + Math.round(parent.parent.modelData.refresh) + " Hz"
+                            small: true
+                            font.pixelSize: Math.round(10 * Appearance.textScale)
+                            font.features: { "tnum": 1 }
+                            color: Theme.muted
+                        }
                     }
                     MouseArea { anchors.fill: parent; onClicked: { root.pick(parent.modelData); map.forceActiveFocus(); } }
                 }
@@ -358,8 +377,16 @@ FocusScope {
             icon: "moon"
             title: "Night light"
             detail: "Warm colours"
-            value: Status.nightLight ? "On" : "Off"
-            valueColor: Status.nightLight ? Theme.accent : (selected ? Theme.subtext : Theme.muted)
+            value: ""
+            // A switch, like every on and off in the panels.
+            Toggle {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                label: "Night light"
+                activeFocusOnTab: false
+                on: Status.nightLight
+                onToggled: nightRow.activated()
+            }
             onActivated: {
                 if (root.trying) { root.keep(); return; }
                 const on = !Status.nightLight;
@@ -368,63 +395,52 @@ FocusScope {
             }
         }
 
-        // The screen's own settings: each steps with Left and Right; a
-        // change shows in the accent until it is tried.
-        PanelRow {
+        // The screen's own settings: every choice shows as a chip; the one
+        // in use has the accent edge, the one chosen to try is filled.
+        // Left and Right move it, Enter tries it.
+        ChoiceRow {
             id: sizeRow
             Layout.fillWidth: true
+            Layout.topMargin: 6
             visible: root.cur !== null
-            icon: "monitor"
             title: "Resolution"
-            detail: root.sizes.indexOf(root.size) === 0 ? "Native" : ""
-            value: root.sizeText(root.size)
-            valueColor: root.cur && root.size !== root.cur.width + "x" + root.cur.height ? Theme.accent : (selected ? Theme.text : Theme.subtext)
-            steps: true
-            atStart: root.sizes.indexOf(root.size) <= 0
-            atEnd: root.sizes.indexOf(root.size) >= root.sizes.length - 1
-            onStepped: by => root.stepSize(by)
-            onActivated: root.apply()
+            note: root.sizes.indexOf(root.size) === 0 ? "Native" : ""
+            options: root.sizes.map(k => [k, root.sizeText(k)])
+            chosen: root.size
+            inUse: root.cur ? root.cur.width + "x" + root.cur.height : ""
+            onPicked: v => { root.stepSize(root.sizes.indexOf(v) - root.sizes.indexOf(root.size)); }
         }
-        PanelRow {
+        ChoiceRow {
             id: rateRow
             Layout.fillWidth: true
             visible: root.cur !== null
-            icon: "gauge"
             title: "Refresh rate"
-            value: root.mode ? Math.round(root.mode.refresh) + " Hz" : ""
-            valueColor: root.cur && root.mode && Math.abs(root.mode.refresh - root.cur.refresh) >= 0.01 ? Theme.accent : (selected ? Theme.text : Theme.subtext)
-            steps: root.rates.length > 1
-            atStart: root.rates.indexOf(root.mode) <= 0
-            atEnd: root.rates.indexOf(root.mode) >= root.rates.length - 1
-            onStepped: by => root.stepRate(by)
-            onActivated: root.apply()
+            note: root.mode ? Display.rateWord(root.mode.refresh) : ""
+            options: root.rates.map(m => [String(m.refresh), Math.round(m.refresh) + " Hz"])
+            chosen: root.mode ? String(root.mode.refresh) : ""
+            inUse: root.cur && root.size === root.cur.width + "x" + root.cur.height ? String(root.cur.refresh) : ""
+            onPicked: v => { root.refresh = Number(v); }
         }
-        PanelRow {
+        ChoiceRow {
             id: scaleRow
             Layout.fillWidth: true
             visible: root.cur !== null
-            icon: "scaling"
-            title: "Scale"
-            detail: root.mode ? root.workspace(root.mode, root.step) + " space" : ""
-            value: root.scaleText(root.step)
-            valueColor: root.cur && root.step !== root.cur.scale ? Theme.accent : (selected ? Theme.text : Theme.subtext)
-            steps: true
-            atStart: root.scales.indexOf(root.step) <= 0
-            atEnd: root.scales.indexOf(root.step) >= root.scales.length - 1
-            onStepped: by => root.stepScale(by)
-            onActivated: root.apply()
+            title: "Text size"
+            note: root.mode ? "space of " + root.workspace(root.mode, root.step) : ""
+            options: root.scales.map(x => [String(x), root.scaleText(x)])
+            chosen: String(root.step)
+            inUse: root.cur ? String(root.cur.scale) : ""
+            onPicked: v => { root.step = Number(v); }
         }
-        PanelRow {
+        ChoiceRow {
             id: turnRow
             Layout.fillWidth: true
             visible: root.cur !== null
-            icon: "rotate"
             title: "Rotation"
-            value: root.turnText(root.turn)
-            valueColor: root.cur && root.turn !== (root.cur.transform || 0) ? Theme.accent : (selected ? Theme.text : Theme.subtext)
-            steps: true
-            onStepped: by => root.stepTurn(by)
-            onActivated: root.apply()
+            options: [0, 1, 2, 3].map(t => [String(t), Display.turnShort(t)])
+            chosen: String(root.turn)
+            inUse: root.cur ? String(root.cur.transform || 0) : ""
+            onPicked: v => { root.turn = Number(v); }
         }
 
         // No screens read: say what is wrong, not an empty panel.
@@ -441,6 +457,95 @@ FocusScope {
             Layout.fillWidth: true
             Layout.topMargin: 10
             hints: root.hints
+        }
+    }
+
+    // One setting with all its choices as chips (ADR 0214). The chip in
+    // use has the accent edge; the one chosen to try is filled. Left and
+    // Right move the choice (the panel's own stepping rules apply), Enter
+    // or a click on the chosen chip tries it.
+    component ChoiceRow: FocusScope {
+        id: cr
+        property string title: ""
+        property string note: ""
+        property var options: []      // [[value, label]]
+        property string chosen: ""
+        property string inUse: ""
+        readonly property bool selected: activeFocus
+        readonly property int at: options.findIndex(o => o[0] === chosen)
+        signal picked(string value)
+        activeFocusOnTab: true
+        implicitHeight: head.implicitHeight + 6 + chips.implicitHeight + 12
+        Accessible.role: Accessible.ComboBox
+        Accessible.name: title
+        Accessible.description: cr.at >= 0 ? cr.options[cr.at][1] : ""
+        Accessible.focusable: true
+        Keys.onPressed: event => {
+            const k = event.key;
+            if (k === Qt.Key_Left || k === Qt.Key_H || k === Qt.Key_Right || k === Qt.Key_L) {
+                const i = cr.at + ((k === Qt.Key_Left || k === Qt.Key_H) ? -1 : 1);
+                if (i >= 0 && i < cr.options.length) cr.picked(cr.options[i][0]);
+                event.accepted = true;
+            } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+                root.apply(); event.accepted = true;
+            }
+        }
+        Feel { selected: cr.selected; anchors.topMargin: -2; anchors.bottomMargin: 2 }
+        Label {
+            id: head
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.topMargin: 4
+            text: cr.title
+            color: cr.selected ? Theme.text : Theme.subtext
+        }
+        Label {
+            anchors.left: head.right
+            anchors.leftMargin: 8
+            anchors.right: parent.right
+            anchors.baseline: head.baseline
+            text: cr.note
+            small: true
+            font.features: { "tnum": 1 }
+            color: Theme.muted
+        }
+        Flow {
+            id: chips
+            anchors.top: head.bottom
+            anchors.topMargin: 6
+            width: parent.width
+            spacing: 6
+            Repeater {
+                model: cr.options
+                Rectangle {
+                    required property var modelData
+                    readonly property bool isChosen: modelData[0] === cr.chosen
+                    readonly property bool isInUse: modelData[0] === cr.inUse
+                    width: cl.implicitWidth + 20
+                    height: 26
+                    radius: Theme.radiusControl
+                    color: isChosen && cr.chosen !== cr.inUse ? Theme.accentSoft : isChosen && cr.selected ? Theme.raised : "transparent"
+                    border.color: isInUse ? Theme.accent : isChosen ? Theme.subtext : Theme.border
+                    border.width: Theme.borderWidth
+                    Behavior on color { ColorAnimation { duration: Theme.motion } }
+                    Label {
+                        id: cl
+                        anchors.centerIn: parent
+                        text: parent.modelData[1]
+                        small: true
+                        font.features: { "tnum": 1 }
+                        color: parent.isChosen ? (cr.chosen !== cr.inUse ? Theme.accent : Theme.text) : Theme.subtext
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            cr.forceActiveFocus();
+                            if (parent.isChosen) root.apply(); else cr.picked(parent.modelData[0]);
+                        }
+                    }
+                }
+            }
         }
     }
 }
