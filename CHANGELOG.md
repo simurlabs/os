@@ -17,6 +17,10 @@ versioning: [SemVer](https://semver.org).
 
 - README and the Persian README list what Shab adds, one line a feature, each with its author.
 
+### Fixed (the desktop check opens the shell's menu; ADR 0188)
+
+- The ISO E2E desktop check still waited for fuzzel after Super+Space, but the launcher is now the shell's own menu (layer `simurvan-menu`, ADR 0188); fuzzel only stands in without the shell. The check failed, never pressed Escape, and the menu kept the keyboard, so the file chooser check after it got no Escape either (run 153731463710, both failures). `tests/e2e/iso-guest.sh` now accepts the shell's menu or fuzzel's layer, closes it with Escape and says which one it saw. Changed expectation: "Super+Space opens the launcher" no longer requires a fuzzel process.
+
 ### Fixed (checks follow the dark default desktop; ADR 0186)
 
 - Three checks still expected the light Chini desktop after ADR 0186 made the dark theme the default. `tests/theme_login_test.sh`: a new person now gets the default theme (`theme = "shab"`) and its six files before Hyprland starts. `tests/e2e/check_handoff.py --login` (ADR 0074): the desktop is the default theme's base (or `HANDOFF_DESKTOP_BASE`), so a dark desktop darker than the login screen's night is reached, not refused; the floor is the darker of the two, less 3; black, text and a gap are still refused. `tests/e2e/check_desktop.py`: the bar drawn at scale 2 on qxl-vga (78 rows) is the bar, up to 84 rows. Tests: `tests/handoff_test.sh` (the login handed on to the dark desktop, a black frame before it, the login screen left standing; the first fails on the code before) and `tests/pixel_checks_test.sh` ("the Shab bar at scale 2 (qxl-vga)", failing before). Changed expectations: `theme_login_test.sh` lines for a new person; `handoff_test.sh`'s light fixtures set `HANDOFF_DESKTOP_BASE`.

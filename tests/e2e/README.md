@@ -102,8 +102,9 @@ Hyprland (`hyprctl -j clients`, `activewindow`, `activeworkspace`,
 mapped on workspace 1; Super+T floats the focused window and tiles it
 again; Super+Shift+2 moves it to workspace 2, Super+1 and Super+2 show
 each workspace with its own window focused, Super+Shift+1 brings it back
-and workspace 2 is gone; Super+Space opens the launcher (fuzzel's layer)
-and Escape closes it; an app (`portal_chooser.py`, which stays on the bus)
+and workspace 2 is gone; Super+Space opens the launcher (the shell's
+menu, layer `simurvan-menu`; fuzzel's layer only without the shell) and
+Escape closes it; an app (`portal_chooser.py`, which stays on the bus)
 asks the portal for a file chooser, its dialog (`xdg-desktop-portal-gtk`)
 maps floating, Escape closes it and the app gets the portal's answer that
 nothing was chosen (Response 2 from the GTK back end, 1 from one that

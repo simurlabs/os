@@ -825,29 +825,44 @@ desktop_actions() {
         fi
     fi
 
-    # Super+Space opens the launcher (fuzzel, a layer on the screen);
-    # Escape closes it.
+    # Super+Space opens the launcher: the shell's own menu (its layer
+    # simurvan-menu, ADR 0188) while the shell runs, fuzzel's layer only as
+    # the fallback without it (keys.lua); Escape closes it. Left open, the
+    # menu keeps the keyboard and the next checks type into it.
+    menu_up() { # menu_up LAYERS-JSON: the shell's menu is on the screen
+        jq -e '[.. | objects | select(.namespace? == "simurvan-menu")] | length > 0' <<<"$1" >/dev/null 2>&1
+    }
     launcher() { # launcher up|gone
-        local p
+        local layers p
+        layers=$(as_saman hyprctl -j layers 2>/dev/null)
+        [[ -n $layers ]] || return 1
         p=$(pgrep -u saman -x fuzzel | head -n1)
         if [[ $1 == gone ]]; then
-            [[ -z $p ]]
+            [[ -z $p ]] && ! menu_up "$layers"
             return
         fi
+        if menu_up "$layers"; then
+            ns=simurvan-menu who="the shell's menu"
+            return 0
+        fi
         [[ -n $p ]] || return 1
-        ns=$(as_saman hyprctl -j layers 2>/dev/null | jq -r --argjson p "$p" 'first(.. | objects | select(.pid? == $p) | .namespace) // empty' 2>/dev/null)
+        ns=$(jq -r --argjson p "$p" 'first(.. | objects | select(.pid? == $p) | .namespace) // empty' <<<"$layers" 2>/dev/null)
+        who=fuzzel
         [[ -n $ns ]]
     }
-    ns=''
+    launcher_state() { # what is up now, for a failure
+        echo "fuzzel: $(pgrep -a -u saman -x fuzzel); layers: $(as_saman hyprctl -j layers 2>&1 | jq -c '[.. | objects | select(.namespace?) | .namespace]' 2>&1)"
+    }
+    ns='' who=''
     say "E2E-KEYS {super-space}"
     if wait_until 20 launcher up; then
         sleep 1   # it takes the keyboard
         say "E2E-KEYS {esc}"
         wait_until 10 launcher gone &&
-            pass "Super+Space opened the launcher (fuzzel, layer '$ns' on the screen), Escape closed it" ||
-            desk_fail "Escape closes the launcher" "fuzzel: $(pgrep -a -u saman -x fuzzel)"
+            pass "Super+Space opened the launcher ($who, layer '$ns' on the screen), Escape closed it" ||
+            desk_fail "Escape closes the launcher" "$(launcher_state)"
     else
-        desk_fail "Super+Space opens the launcher" "fuzzel: $(pgrep -a -u saman -x fuzzel); $(journalctl -b --no-pager -q _UID="$(id -u saman)" 2>&1 | grep -i fuzzel | tail -n 5)"
+        desk_fail "Super+Space opens the launcher" "$(launcher_state); $(journalctl -b --no-pager -q _UID="$(id -u saman)" 2>&1 | grep -i -E 'fuzzel|launcher|simurvan-menu' | tail -n 5)"
     fi
 
     # An app's file chooser through the portal (xdg-desktop-portal and its
