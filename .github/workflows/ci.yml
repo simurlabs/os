@@ -204,6 +204,8 @@ jobs:
       - run: bash tests/hardware_coverage_test.sh
       - run: bash tests/console_font_test.sh
       - run: bash tests/qmp_shots_test.sh
+      # ADR 0184: a live ISO that never came up from a stick is asked why.
+      - run: bash tests/qmp_diag_test.sh
       # The E2E's pixel judges (ADR 0036) against real screens of earlier
       # runs: the login screen and the desktop drawn, and broken ones.
       - run: bash tests/pixel_checks_test.sh

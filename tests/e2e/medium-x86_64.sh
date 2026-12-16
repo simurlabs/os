@@ -146,10 +146,10 @@ make_files() { # make_files IMAGE: FAT32, the ISO's files copied (Rufus ISO mode
 # boot NAME STICK MODE: MODE is firmware (OVMF boots the stick) or direct
 # (the ISO's kernel and initramfs with its Limine options).
 boot() {
-    local name=$1 stick=$2 mode=$3 sock=$WORK/qmp-$1.sock pcap=$WORK/$1.pcap shooter
+    local name=$1 stick=$2 mode=$3 sock=$WORK/qmp-$1.sock diag=$WORK/qmp-$1-diag.sock pcap=$WORK/$1.pcap shooter
     local extra=()
     cp -- "${code/CODE/VARS}" "$WORK/vars-$name.fd"
-    rm -f -- "$sock" "$pcap"
+    rm -f -- "$sock" "$diag" "$pcap"
     if [[ $mode == direct ]]; then
         extra=(-kernel "$WORK/iso/arch/boot/x86_64/vmlinuz-linux"
             -initrd "$WORK/iso/arch/boot/x86_64/initramfs-linux.img"
@@ -167,7 +167,7 @@ boot() {
     fi
     shooter=$!
     timeout "$TIMEOUT" qemu-system-x86_64 "${accel[@]}" -smp 2 -m 4096 \
-        -qmp "unix:$sock,server,nowait" \
+        -qmp "unix:$sock,server,nowait" -qmp "unix:$diag,server,nowait" \
         -drive "if=pflash,format=raw,readonly=on,file=$code" \
         -drive "if=pflash,format=raw,file=$WORK/vars-$name.fd" \
         -device qemu-xhci,id=xhci \
@@ -188,6 +188,14 @@ sys.exit(0 if b"\x63\x82\x53\x63" in d else 1)' "$pcap"; then
         sleep 3
     done
     sleep 5 # a last screen
+    # A live system that never came up is asked why before it is stopped
+    # (ADR 0184): the installer's details (D) and, from tty2, the boot's
+    # journal, the links and the medium check's word on the serial log. A
+    # firmware boot has the stick's own command line, no serial console.
+    if ((!up)) && kill -0 "$qemu" 2>/dev/null; then
+        python3 "$HERE/qmp_diag.py" "$diag" "$WORK/shots" "$name" || true
+        sleep 2
+    fi
     kill "$qemu" 2>/dev/null || true
     wait "$qemu" 2>/dev/null || true
     wait "$shooter" 2>/dev/null || true
@@ -205,6 +213,15 @@ sys.exit(0 if b"\x63\x82\x53\x63" in d else 1)' "$pcap"; then
         # The serial console's last lines, so the runner's own output says
         # where the boot stopped.
         tail -n 40 -- "$WORK/$name.log" | tr -d '\r' | sed "s/^/    $name serial: /"
+        # What the guest said when asked (qmp_diag.py): the network, the
+        # USB stick and the medium check, in the whole journal in the log.
+        if grep -qaF E2E-DIAG-BEGIN "$WORK/$name.log"; then
+            sed -n '/E2E-DIAG-BEGIN/,/E2E-DIAG-END/p' -- "$WORK/$name.log" | tr -d '\r' |
+                grep -aiE 'networkd|network|medium|usb|sd[a-z]|scsi|I/O error|timed out|fail|state=|^[0-9]+ ' |
+                tail -n 80 | sed "s/^/    $name guest: /"
+        else
+            say "$name: the guest did not answer on tty2 (screens $WORK/shots/$name-details.png, $name-tty2.png)"
+        fi
         return 1
     fi
 }
