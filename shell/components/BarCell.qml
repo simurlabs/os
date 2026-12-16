@@ -64,15 +64,30 @@ Item {
         color: root.alert ? Theme.dangerSoft : (root.lit ? Theme.raised : (mouse.containsMouse ? Theme.raised : "transparent"))
         Behavior on color { ColorAnimation { duration: Theme.motion } }
     }
-    // Lit: a 2 px saffron line along the top edge, the side the panel opens.
+    // Lit (ADR 0192): a saffron thread on the side the panel opens. It
+    // grows from the middle of the cell outwards, a soft glow under it
+    // fading into the cell, as if pulled out of the panel.
     Rectangle {
+        id: glow
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: parent.top
+        y: Ui.barOnTop ? parent.height - height : 0
+        height: parent.height * 0.6
+        opacity: root.lit ? 0.22 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.motion * 2 } }
+        gradient: Gradient {
+            GradientStop { position: 0; color: Ui.barOnTop ? "transparent" : Theme.accent }
+            GradientStop { position: 1; color: Ui.barOnTop ? Theme.accent : "transparent" }
+        }
+    }
+    Rectangle {
+        id: thread
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Ui.barOnTop ? parent.height - height : 0
         height: 2
+        width: root.lit ? parent.width - 8 : 0
         color: Theme.accent
-        opacity: root.lit ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.motion } }
+        Behavior on width { NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.motion * 2; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
     }
     Row {
         id: row

@@ -19,6 +19,9 @@ import qs.components
 // ADR 0074).
 PanelWindow {
     id: win
+    // A calm bar (ADR 0192): at rest only what matters now; bar mode
+    // (SUPER+X) unfolds every cell with its letter.
+    readonly property bool full: Ui.barMode
     required property var modelData
     screen: modelData
 
@@ -253,7 +256,7 @@ PanelWindow {
                             readonly property bool used: !!(ws && ws.toplevels.values.length > 0)
                             // The apps on it, up to three icons, beside its number.
                             readonly property var apps: {
-                                if (!ws) return [];
+                                if (!ws || !win.full) return [];
                                 const ids = [];
                                 for (const t of ws.toplevels.values) {
                                     const id = t.wayland ? t.wayland.appId : ((t.lastIpcObject || {}).class || "");
@@ -300,12 +303,13 @@ PanelWindow {
                     }
                 }
             }
-            Sep {}
+            Sep { visible: win.full }
 
             // Project, branch and changed files: one cell, the switcher.
             BarCell {
                 id: cell2
                 letter: "O"
+                visible: win.full
                 label: "Project: " + (Projects.current ? Projects.current.name : "none")
                     + (Projects.branch !== "" ? ", branch " + Projects.branch : "")
                     + (Projects.changes > 0 ? ", " + Projects.changes + " changed files" : "") + ". Switch project"
@@ -358,7 +362,7 @@ PanelWindow {
                 id: active
                 readonly property var toplevel: ToplevelManager.activeToplevel
                 readonly property var entry: toplevel ? DesktopEntries.heuristicLookup(toplevel.appId) : null
-                visible: toplevel !== null && toplevel.title !== ""
+                visible: win.full && toplevel !== null && toplevel.title !== ""
                 label: toplevel ? (entry ? entry.name + ": " : "") + toplevel.title : ""
                 tip: label
                 spacing: 8
@@ -440,7 +444,7 @@ PanelWindow {
                 id: mediaCell
                 letter: "M"
                 page: "media"
-                visible: Media.player !== null
+                visible: Media.player !== null && (win.full || Media.playing === true)
                 screenName: win.screenName
                 label: "Media: " + Media.title + (Media.artist !== "" ? ", " + Media.artist : "") + (Media.playing ? ", playing" : ", paused")
                 tip: Media.title + (Media.artist !== "" ? " · " + Media.artist : "") + " · middle click: play or pause"
@@ -464,7 +468,7 @@ PanelWindow {
                 letter: "Z"
                 stays: true
                 lit: Status.dnd === true
-                visible: Status.dnd !== null
+                visible: Status.dnd === true || (win.full && Status.dnd !== null)
                 label: "Do not disturb" + (Status.dnd ? ", on" : ", off")
                 tip: Status.dnd ? "Do not disturb is on: notifications wait" : "Do not disturb"
                 onClicked: Status.setDnd(!Status.dnd)
@@ -475,6 +479,7 @@ PanelWindow {
                 letter: "L"
                 stays: true
                 lit: Status.nightLight
+                visible: win.full || Status.nightLight
                 label: "Night light" + (Status.nightLight ? ", on" : ", off")
                 tip: Status.nightLight ? "Night light is on: warm, 4500 K" : "Night light"
                 onClicked: Status.setNightLight(!Status.nightLight)
@@ -485,6 +490,7 @@ PanelWindow {
                 letter: "E"
                 stays: true
                 lit: Toggles.keepAwake
+                visible: win.full || Toggles.keepAwake
                 label: "Keep awake" + (Toggles.keepAwake ? ", on" : ", off")
                 tip: Toggles.keepAwake ? "Kept awake: no dim, no lock, no sleep" : "Keep the screen awake"
                 onClicked: Toggles.toggleKeepAwake()
@@ -494,7 +500,7 @@ PanelWindow {
                 id: micCell
                 letter: "V"
                 stays: true
-                visible: Toggles.hasMic
+                visible: Toggles.hasMic && (win.full || Toggles.micMuted || Toggles.micInUse)
                 alert: Toggles.micMuted
                 lit: Toggles.micInUse && !Toggles.micMuted
                 label: "Microphone" + (Toggles.micMuted ? ", muted" : (Toggles.micInUse ? ", an app is listening" : ""))
@@ -502,12 +508,13 @@ PanelWindow {
                 onClicked: Toggles.toggleMic()
                 Icon { anchors.verticalCenter: parent.verticalCenter; name: Toggles.micMuted ? "mic-off" : "mic"; size: 16; color: micCell.ink }
             }
-            Sep {}
+            Sep { visible: win.full }
 
             // Tools: a screenshot of an area, a recording of one.
             BarCell {
                 id: shotCell
                 letter: "S"
+                visible: win.full
                 label: "Screenshot of an area"
                 tip: "Screenshot: pick an area; saved and copied"
                 onClicked: Toggles.screenshot(false)
@@ -516,7 +523,7 @@ PanelWindow {
             BarCell {
                 id: recCell
                 letter: "R"
-                visible: Toggles.canRecord || Toggles.recording
+                visible: (win.full && Toggles.canRecord) || Toggles.recording
                 alert: Toggles.recording
                 label: Toggles.recording ? "Recording, " + Toggles.recordTime + ". Stop" : "Record an area of the screen"
                 tip: Toggles.recording ? "Recording: click to stop and keep it in Videos" : "Record an area of the screen"
@@ -543,7 +550,7 @@ PanelWindow {
                     color: Theme.danger
                 }
             }
-            Sep {}
+            Sep { visible: win.full }
 
             // The system tray: apps that live in the background. Loaded a
             // moment after the bar, like Bluetooth (it asks D-Bus).
@@ -584,7 +591,7 @@ PanelWindow {
             BarCell {
                 id: light
                 letter: "D"
-                visible: Status.brightness !== null
+                visible: win.full && Status.brightness !== null
                 page: "display"
                 screenName: win.screenName
                 label: "Brightness, " + (Status.brightness || 0) + " percent"
@@ -613,7 +620,7 @@ PanelWindow {
                 Icon { anchors.verticalCenter: parent.verticalCenter; name: cell5.muted ? "volume-x" : "volume"; size: 16; color: cell5.ink }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: !cell5.muted
+                    visible: win.full && !cell5.muted
                     text: Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100)
                     font.family: Theme.fontMono
                     font.pixelSize: 12
@@ -652,7 +659,7 @@ PanelWindow {
                 }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: !cell6.off
+                    visible: win.full && !cell6.off
                     text: Status.wifi && Status.wifi.ssid ? Status.wifi.ssid : ""
                     font.pixelSize: 12
                     color: cell6.ink
@@ -679,6 +686,8 @@ PanelWindow {
                 }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
+                    // At rest only when low or charging; always when unfolded.
+                    visible: win.full || cell7.alert || cell7.charging
                     text: Status.battery ? Status.battery.percent : ""
                     font.family: Theme.fontMono
                     font.pixelSize: 12

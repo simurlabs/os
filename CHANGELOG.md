@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (a calm bar; ADR 0192)
+
+- The bar is calm at rest: workspace numbers, the clock, the layout, network, battery and power; a switch (do not disturb, night light, keep awake, microphone) shows only while it is on, a recording while it runs. SUPER+X unfolds every cell with its letter. The cell whose panel is open gets a saffron thread that grows from its middle, with a soft glow. Tests: `tests/shell_bar_test.sh` (fails on main).
+
 ### Added (the bar goes where it is dragged; ADR 0191)
 
 - Drag the bar by any empty part of it to the top or the bottom of the screen: a ghost shows where it lands, letting go moves it, and it stays there after a restart. Also Shift+↑/↓ in bar mode and "Move the bar to the top/bottom" in the menu. Panels, tips, tray menus and the bar mode strip open on the bar's side. The layout switch offers Right Alt instead of SUPER+Space, which is the menu. Tests: `tests/shell_bar_test.sh` (fails on main).

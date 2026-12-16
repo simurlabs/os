@@ -33,7 +33,7 @@ mode strip) assumed it was at the bottom.
 
 ## Consequences
 
-- Windows make room on either edge (the bar's exclusive zone follows).
+- Open apps make room on either edge (the bar's exclusive zone follows).
 - The drag could not be driven in the headless test compositor (it has
   no pointer device); the ghost and both edges were rendered, and the
   drag waits on a real machine to be tried.

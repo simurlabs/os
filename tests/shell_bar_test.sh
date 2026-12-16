@@ -136,6 +136,13 @@ for n in ("components/BarTip.qml", "bar/TrayMenu.qml"):
     ok("0191: " + n + " opens on the bar's side", "Ui.barOnTop ? Edges.Bottom : Edges.Top" in open(os.path.join(shell, n)).read())
 ok("0191: panels open on the bar's side", "y: Ui.barOnTop ? barHeight + 8" in open(os.path.join(shell, "panels/Panel.qml")).read())
 
+# A calm bar (ADR 0192): at rest only what matters now, bar mode
+# unfolds the rest; the open panel's cell gets a growing saffron thread.
+ok("0192: bar mode unfolds the bar", "readonly property bool full: Ui.barMode" in bar)
+ok("0192: switches show at rest only when on", "visible: win.full || Status.nightLight" in bar and "visible: win.full || Toggles.keepAwake" in bar)
+cell = open(os.path.join(shell, "components/BarCell.qml")).read()
+ok("0192: the lit cell's thread grows from its middle", "width: root.lit ? parent.width - 8 : 0" in cell and "Easing.OutBack" in cell)
+
 # English everywhere (ADR 0190, Saman 2026-12-16): no Persian words in
 # the shell's text; only the optional Solar Hijri date (Clock.qml, off by
 # default, ADR 0138) writes Persian.
