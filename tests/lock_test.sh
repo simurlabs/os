@@ -227,8 +227,10 @@ check "Hyprland lets a new lock screen take over a session whose lock screen die
     grep -qx '[[:space:]]*allow_session_lock_restore = true,' "$LOOK"
 
 # The wiring.
-check "MOD+CTRL+L runs the lock program, on the lock screen too (a dead lock screen is started again)" \
-    grep -qxF 'hl.bind(key("CTRL + L"), run("/usr/share/simurvan/bin/lock"), { locked = true })' "$KEYS"
+# The key lives in the list of every action (ADR 0196); keys.lua binds it.
+check "SUPER+CTRL+L runs the lock program, on the lock screen too (a dead lock screen is started again)" \
+    python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["actions"]; sys.exit(0 if any(x.get("bind")=="CTRL + L" and x.get("do")=="exec:/usr/share/simurvan/bin/lock" and x.get("locked") is True for x in a) else 1)' "$ROOT/system/usr/share/simurvan/actions.json"
+check "keys.lua binds locked actions on the lock screen too" grep -qF 'locked = true' "$KEYS"
 check "no key locks only through logind" test "$(grep -c 'lock-session' "$KEYS")" -eq 0
 check "the panel's Lock runs the lock program" grep -qF 'root.act("lock", ["/usr/share/simurvan/bin/lock"])' "$POWER"
 check "the panel's Sleep locks, then suspends" grep -qF 'root.act("suspend", ["/usr/share/simurvan/bin/lock", "--suspend"])' "$POWER"

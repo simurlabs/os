@@ -510,7 +510,9 @@ def main():
         idle = ("systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE; "
                 "systemctl --user reset-failed simurvan-hypridle.service; "
                 "systemctl --user restart simurvan-hypridle.service")
-        helpers = ["/usr/share/simurvan/bin/client-env mako", "hyprsunset",
+        # ADR 0194: the shell shows notifications; D-Bus starts mako only
+        # when nothing else answers, so the desktop never starts it.
+        helpers = ["hyprsunset",
                    "systemctl --user start hyprpolkitagent", "/usr/share/simurvan/bin/hardware-notice"]
 
         def execs(out):  # the desktop's own starts (other files exec other things)
