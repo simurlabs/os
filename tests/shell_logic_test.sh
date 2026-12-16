@@ -617,6 +617,7 @@ check "ADR 0217: Apps is a grid of icons; Left from its first column goes back" 
 check "ADR 0217: no description lines under the names; the names are larger" bash -c '! grep -qE "row\.sub|MenuText\.summary|genericName" "$1" && grep -qF "font.pixelSize: row.isSum ? 24 : row.isGroup ? 17 : 16" "$1"' _ "$LA"
 check "ADR 0217: one width for every view" bash -c 'grep -qF "Math.min(620, win.width - 48)" "$1"' _ "$LA"
 check "ADR 0217: the line icons stand alone, bolder, no square behind them" bash -c 'grep -qF "weight: 2" "$1" && ! grep -qF "Theme.accentSoft : Qt.rgba(Theme.raised.r" "$1" && grep -qF "strokeWidth: root.weight" "$2" && grep -qF "property real weight: 1.75" "$2"' _ "$LA" "$ROOT/shell/components/Icon.qml"
+check "ADR 0217: no word beside a group and no name at the top, only names and chevrons" bash -c '! grep -qF "\"Simurvan\" :" "$1" && ! grep -qF "case \"group:" "$1" && grep -qF "row.isSum || row.isGroup ? \"\" : win.hint" "$1"' _ "$LA"
 check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "scored[k][2] < best * 0.45" "$ROOT/shell/services/Menu.qml"
 
 echo "shell logic: $PASS passed, $FAIL failed"

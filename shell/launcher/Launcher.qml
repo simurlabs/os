@@ -12,7 +12,7 @@ import "../services/MenuText.js" as MenuText
 // SUPER+Space, or the bar's saffron square. One wide card that rises into
 // the light. At rest: the apps you use most as a row of large icons
 // (Alt+1 to Alt+6 opens one), then the seven groups, each a large name
-// and a live word on the right, no line of description under it. Enter or Right opens a group,
+// and a chevron, no word beside it and no line under it. Enter or Right opens a group,
 // Left, Backspace or the back chip goes back. Apps opens as a grid of
 // icons. Typing searches everything at once: the results fall into
 // sections (Apps, Settings, Switches, Tools, Session), the letters that
@@ -116,19 +116,9 @@ PanelWindow {
         win.current = Math.max(0, win.results.findIndex(x => x.id === was));
         return true;
     }
-    // The live word beside a group or an entry.
+    // The live word beside an entry inside a group.
     function hint(id) {
         switch (id) {
-        case "group:apps":
-            return String(Menu.inGroup("apps").length);
-        case "group:projects":
-            return Projects.currentName;
-        case "group:style":
-            return Theme.data.name ? Theme.data.name.charAt(0).toUpperCase() + Theme.data.name.slice(1) : "";
-        case "group:setup":
-            return Status.wifi && Status.wifi.ssid ? Status.wifi.ssid : "";
-        case "group:switches":
-            return Status.dnd ? "Quiet" : "";
         case "panel:wifi":
             return Status.wifi && Status.wifi.ssid ? Status.wifi.ssid : "Off";
         case "panel:battery":
@@ -355,13 +345,13 @@ PanelWindow {
                     anchors.right: parent.right
                     anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
-                    // How many matched, not counting the section headers; at
-                    // the top, quietly, whose menu this is.
+                    // How many matched, not counting the section headers; nothing
+                    // at rest (ADR 0217).
                     readonly property int found: win.results.filter(r => r.kind !== "Header" && r.kind !== "Calc").length
-                    text: win.searching ? (found === 0 && win.results.length > 0 ? "" : String(found)) : win.group === "" ? "Simurvan" : ""
+                    text: win.searching && !(found === 0 && win.results.length > 0) ? String(found) : ""
                     font.family: Theme.fontMono
                     small: true
-                    color: win.searching ? Theme.muted : Theme.accent
+                    color: Theme.muted
                 }
                 Rectangle {
                     anchors.bottom: parent.bottom
@@ -716,7 +706,7 @@ PanelWindow {
                             color: row.sel ? Theme.text : row.isSum ? Theme.text : Theme.text
                         }
                     }
-                    // Right: the live word and a chevron for a group; the
+                    // Right: a chevron for a group, the live word for an entry; the
                     // selected row's own key (ADR 0196) teaches the key that
                     // skips the menu next time.
                     Row {
@@ -729,7 +719,7 @@ PanelWindow {
                         Label {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: !chord.visible && text !== ""
-                            text: row.isSum ? "" : win.hint(row.modelData.id)
+                            text: row.isSum || row.isGroup ? "" : win.hint(row.modelData.id)
                             font.family: Theme.fontMono
                             font.pixelSize: 12
                             elide: Text.ElideLeft
