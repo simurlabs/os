@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # The Calendar panel (ADR 0206), read from the file:
 #  - today first: the day's number large, weekday and month beside it;
-#  - the month as bare numbers: no cell borders, other months' days left
-#    out, today a square of accent, the chosen day a quiet fill;
+#  - the month as bare numbers: no cell borders, other months' days
+#    faint, today a square of accent, the chosen day a quiet fill;
 #  - arrows move the chosen day and turn the month at its edge, Page Up
 #    and Page Down turn a month, T comes back to today;
 #  - the chosen day in words and how far it is;
+#  - large, square day cells, always six weeks (the month a square);
 #  - the Solar Hijri date only when the bar shows it; the month slides,
 #    and nothing moves with reduced motion.
 set -uo pipefail
@@ -28,9 +29,9 @@ def ok(name, cond):
         fails.append(name)
 
 page = rd("shell/panels/pages/CalendarPage.qml")
-ok("today's number comes first, large", "text: root.today.getDate()" in page and "48 * Appearance.textScale" in page)
+ok("today's number comes first, large", "text: root.today.getDate()" in page and "56 * Appearance.textScale" in page)
 ok("the days have no borders", "border.color" not in page and "border.width" not in page)
-ok("other months' days are left out", "visible: day.inMonth" in page)
+ok("other months' days stay, faint", "!day.inMonth ? Theme.border" in page)
 ok("today is a square of accent, the chosen day a quiet fill", "day.isToday ? Theme.accent" in page and "day.isChosen ? Theme.raised" in page)
 ok("no rounded corners", "radius" not in page)
 ok("arrows move the chosen day by a day and a week", "byDays(-1)" in page and "byDays(7)" in page)
@@ -42,7 +43,9 @@ ok("the chosen day is said with how far it is", "readonly property string distan
 ok("T is named at the foot only away from today", re.search(r'hints: root\.away \?', page) is not None)
 ok("the Solar Hijri date only when the bar shows it", page.count("root.persian") >= 6 and 'Layers.bar.date === "jalali"' in page)
 ok("the slide is still with reduced motion", "Theme.reducedMotion ? 1 : 0.2" in page and "Theme.reducedMotion ? 0 : 14 * root.turn" in page)
-ok("five or six weeks, as the month needs", "Math.ceil((back + len) / 7)" in page)
+ok("always six weeks, so the month is the same square", "const weeks = 6;" in page)
+ok("each day is a square cell", "height: grid.cell\n" in page and "width: grid.cell - 6" in page and "height: grid.cell - 6" in page)
+ok("the panel is large", re.search(r"preferredWidth: (\d+)", page) is not None and int(re.search(r"preferredWidth: (\d+)", page).group(1)) >= 520)
 ok("no hard-coded colours", not re.search(r'"#[0-9a-fA-F]{3,8}"', page))
 
 print(f"shell calendar: {passed[0]} passed, {len(fails)} failed")

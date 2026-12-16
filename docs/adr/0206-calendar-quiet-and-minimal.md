@@ -17,7 +17,7 @@ month, so no day could be chosen.
    beside it, the time quietly on the right. With the Solar Hijri date on
    (bar `date: jalali`) it is one quiet line under them.
 2. The month as bare numbers: no borders, no rounded corners, other months'
-   days left out, five or six weeks as the month needs. Today is a square of
+   days faint, always six weeks, every day a square cell, the panel large. Today is a square of
    accent; the chosen day is a quiet fill (ADR 0200). Fridays are red only
    where the Persian date is on; its day number sits small under each day.
 3. Arrows move the chosen day (Left and Right a day, Up and Down a week);
@@ -37,4 +37,4 @@ month, so no day could be chosen.
 
 ## Tests
 
-`tests/shell_calendar_test.sh` (16 checks, in CI; 15 fail before).
+`tests/shell_calendar_test.sh` (18 checks, in CI; 17 fail before; square cells added after Saman asked for a large, square calendar).

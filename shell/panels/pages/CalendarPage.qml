@@ -19,7 +19,7 @@ FocusScope {
     id: root
     property Item first: grid
     implicitHeight: col.implicitHeight
-    readonly property int preferredWidth: 392
+    readonly property int preferredWidth: 540
 
     readonly property date today: new Date(Clock.now.getFullYear(), Clock.now.getMonth(), Clock.now.getDate())
     // The chosen day; the month shown is the one it falls in.
@@ -57,12 +57,12 @@ FocusScope {
             length: 7
         }, (_, i) => en[(weekStart + i) % 7]);
     }
-    // The weeks the month spans (five or six), from the start of its first.
+    // Always six weeks from the start of the month's first, so the month
+    // is the same square every time and the panel never jumps.
     readonly property var days: {
         const first = root.month;
         const back = (first.getDay() - weekStart + 7) % 7;
-        const len = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-        const weeks = Math.ceil((back + len) / 7);
+        const weeks = 6;
         const start = new Date(first.getFullYear(), first.getMonth(), 1 - back);
         return Array.from({
             length: weeks * 7
@@ -136,7 +136,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.today.getDate()
                 font.family: Theme.fontMono
-                font.pixelSize: Math.round(48 * Appearance.textScale)
+                font.pixelSize: Math.round(56 * Appearance.textScale)
                 font.weight: Font.Light
                 color: Theme.text
             }
@@ -273,7 +273,7 @@ FocusScope {
                     required property string modelData
                     required property int index
                     width: grid.cell
-                    height: 26
+                    height: 32
                     Label {
                         anchors.centerIn: parent
                         text: parent.modelData
@@ -293,12 +293,12 @@ FocusScope {
                     readonly property bool isChosen: root.same(modelData, root.chosen)
                     readonly property var j: Clock.toJalali(modelData.getFullYear(), modelData.getMonth() + 1, modelData.getDate())
                     width: grid.cell
-                    height: 40
+                    height: grid.cell
                     // Today: a square of accent. Chosen: a quiet fill.
                     Rectangle {
                         anchors.centerIn: parent
-                        width: 34
-                        height: 34
+                        width: grid.cell - 6
+                        height: grid.cell - 6
                         visible: day.inMonth
                         color: day.isToday ? Theme.accent : day.isChosen ? Theme.raised : dayMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
                         Behavior on color {
@@ -309,29 +309,29 @@ FocusScope {
                     }
                     Text {
                         anchors.centerIn: parent
-                        anchors.verticalCenterOffset: root.persian ? -4 : 0
-                        visible: day.inMonth
+                        anchors.verticalCenterOffset: root.persian ? -6 : 0
+                        // Other months' days stay, faint, so the month is a whole square.
                         text: day.modelData.getDate()
                         font.family: Theme.fontMono
-                        font.pixelSize: Math.round(14 * Appearance.textScale)
+                        font.pixelSize: Math.round(19 * Appearance.textScale)
                         font.weight: day.isToday || day.isChosen ? Font.DemiBold : Font.Normal
-                        color: day.isToday ? Theme.accentInk : root.persian && day.modelData.getDay() === 5 ? Theme.danger : day.isChosen ? Theme.text : Theme.subtext
+                        color: day.isToday ? Theme.accentInk : !day.inMonth ? Theme.border : root.persian && day.modelData.getDay() === 5 ? Theme.danger : day.isChosen ? Theme.text : Theme.subtext
                     }
                     // The Solar Hijri day, small, under it, when the bar shows it.
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.verticalCenter: parent.verticalCenter
-                        anchors.verticalCenterOffset: 9
-                        visible: day.inMonth && root.persian
+                        anchors.verticalCenterOffset: 14
+                        visible: root.persian
                         text: Clock.digitsFa(day.j[2])
                         font.family: Theme.fontFa
-                        font.pixelSize: 9
-                        color: day.isToday ? Theme.accentInk : Theme.muted
+                        font.pixelSize: 11
+                        color: day.isToday ? Theme.accentInk : day.inMonth ? Theme.muted : Theme.border
                     }
                     MouseArea {
                         id: dayMouse
                         anchors.fill: parent
-                        enabled: day.inMonth
+                        enabled: true
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
