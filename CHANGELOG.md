@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Bluetooth cards and one line that matters; ADR 0212)
+
+- The Bluetooth panel shows connected devices as cards, two to a row, with the battery as ten cells and the percent; one line under the answer says a battery running out (the lowest) or where the sound plays; paired devices are headed Saved; opening the panel looks for devices for 30 seconds with a countdown; devices showing only an address are counted, not listed; a device paired here connects right after. Tests: `tests/shell_bluetooth_test.sh`, `tests/shell_logic_test.sh` (`shell/services/Bt.js`), `tests/shell_hci_test.sh`. Changed expectations: the 6 px battery bar, S toggling discovery directly, the "Hidden from other devices" line.
+
 ### Changed (Wi-Fi says how good the connection is; ADR 0211)
 
 - The Wi-Fi panel says under the network's name, in a word and what it means, how good the connection is (Excellent, Good, Unsteady, No internet), from the ping and the signal; down and up are one live graph; Speed (S), Share (Q), DNS (D) and Details (I, new) are four tiles in one row, each opening its drawer under the row, one at a time, with DNS as chips; the networks are grouped Saved first, then In range, and an open network says Open. Tests: `tests/shell_wifi_test.sh`, `tests/shell_logic_test.sh` (the verdict).

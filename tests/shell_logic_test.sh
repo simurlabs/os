@@ -503,5 +503,26 @@ ok("0211: every verdict but Checking says what it means", [p(18, 0, 2), p(70, 0,
 ')
 check "ADR 0211: the Wi-Fi page reads the verdict from Quality.js" grep -qF 'Quality.verdict(Net.internetPing' "$ROOT/shell/panels/pages/WifiPage.qml"
 
+# ---- ADR 0212: what the Bluetooth panel says
+B=$ROOT/shell/services/Bt.js
+tally < <(js "$B" '
+ok("0212: kinds from the icon BlueZ gives", kindOf("audio-headset") === "headphones" && kindOf("audio-card") === "speaker" && kindOf("input-mouse") === "mouse" && kindOf("input-keyboard") === "keyboard" && kindOf("phone") === "phone" && kindOf("") === "bluetooth" && kindOf(undefined) === "bluetooth");
+ok("0212: a kind has a word", kindWord("phone") === "Phone" && kindWord("bluetooth") === "Device");
+ok("0212: an address is not a name", addressLike("5C:1F:8A:22:90:1B") && addressLike("5c-1f-8a-22-90-1b") && !addressLike("MX Keys") && !addressLike(""));
+ok("0212: named needs its own name, not an address", named("MX Keys", "MX Keys") && !named("5C:1F:8A:22:90:1B", "") && !named("x", "5C-1F-8A-22-90-1B") && !named("Alias", "  "));
+ok("0212: percent is whole and bounded", percent(0.184) === 18 && percent(1.2) === 100 && percent(-1) === 0);
+ok("0212: ten cells, any charge lights one", cells(0, 10) === 0 && cells(0.01, 10) === 1 && cells(0.18, 10) === 2 && cells(0.86, 10) === 9 && cells(1, 10) === 10 && cells(0.3, 10) === 3);
+ok("0212: low is 20% or under", low(0.2) && low(0.05) && !low(0.21));
+ok("0212: the answer", headline(false, 2) === "Bluetooth is off" && headline(true, 0) === "Nothing connected" && headline(true, 3) === "3 connected");
+ok("0212: the lowest battery running out comes first", note([{ name: "A", battery: 0.15 }, { name: "B", battery: 0.08 }, { name: "C", battery: 0.9 }], "A").text === "B is at 8%. Charge it soon." && note([{ name: "B", battery: 0.08 }], "").warn);
+ok("0212: else where the sound plays", note([{ name: "A", battery: 0.6 }], "A").text === "Sound plays on A" && !note([], "A").warn);
+ok("0212: else nothing", note([], "").text === "");
+ok("0212: the sink is the device by its address", isSound({ "api.bluez5.address": "aa:00:00:00:00:01" }, "x", "AA:00:00:00:00:01", "x") && !isSound({ "api.bluez5.address": "AA:00:00:00:00:02" }, "Sony", "AA:00:00:00:00:01", "Sony"));
+ok("0212: or by its name when the sink has no address", isSound({}, "Sony", "AA", "Sony") && !isSound(null, "Speakers", "AA", "Sony") && !isSound({}, "", "AA", ""));
+ok("0212: seconds left count down to 0", secondsLeft(0, 0, 30000) === 30 && secondsLeft(0, 2500, 30000) === 28 && secondsLeft(0, 31000, 30000) === 0);
+ok("0212: devices without a name are counted in words", unnamedNote(0) === "" && unnamedNote(1) === "and 1 device without a name" && unnamedNote(3) === "and 3 devices without a name");
+')
+check "ADR 0212: the Bluetooth page reads its words from Bt.js" grep -qF 'import "../../services/Bt.js" as Bt' "$ROOT/shell/panels/pages/BluetoothPage.qml"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

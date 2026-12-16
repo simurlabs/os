@@ -3,14 +3,20 @@ import QtQuick.Layouts
 import QtQuick.Window
 import Quickshell
 import Quickshell.Bluetooth
+import Quickshell.Services.Pipewire
 import qs.services
 import qs.components
+import "../../services/Bt.js" as Bt
 
-// Bluetooth (ADR 0199), plain: what is connected with its battery, what is
-// paired, what is nearby. One row per device, its name and one quiet word;
-// a connected device with a battery shows it as a clear bar.
+// Bluetooth (ADR 0199, ADR 0212). The answer first: how many are
+// connected, and under it the one thing that matters now (a battery
+// running out, else where the sound plays). Connected devices are cards,
+// two to a row, each with its kind and its battery as ten cells; saved
+// devices and devices nearby are quiet rows. Opening the panel looks for
+// devices for 30 seconds; devices that only show an address are counted,
+// not listed. A device paired here connects right after.
 // Enter connects or disconnects (pairs a new device first), T trusts,
-// Delete forgets, S scans, V makes this computer visible to others.
+// Delete forgets, S looks again, V makes this computer visible to others.
 // ADR 0200: every row answers the same way (Feel): busy while BlueZ works,
 // the result said on the row for a moment, Delete pressed twice to forget,
 // and the keys at the foot are the ones the chosen row takes.
@@ -24,7 +30,18 @@ FocusScope {
     readonly property var devices: Bluetooth.devices.values.slice().sort((a, b) => a.name.localeCompare(b.name))
     readonly property var connected: devices.filter(d => d.connected)
     readonly property var paired: devices.filter(d => d.paired && !d.connected)
-    readonly property var found: devices.filter(d => !d.paired && !d.connected && d.deviceName !== "")
+    readonly property var nearby: devices.filter(d => !d.paired && !d.connected)
+    readonly property var found: nearby.filter(d => Bt.named(d.name, d.deviceName))
+    readonly property int unnamed: nearby.length - found.length
+
+    // Where the sound plays: the default sink, when it is one of these.
+    readonly property var sink: Pipewire.defaultAudioSink
+    PwObjectTracker { objects: [root.sink] }
+    function plays(d) {
+        return root.sink !== null && d !== null && Bt.isSound(root.sink.properties, root.sink.description, d.address, d.name);
+    }
+    readonly property var soundDevice: connected.find(d => root.plays(d)) ?? null
+    readonly property var summaryNote: Bt.note(connected.filter(d => d.batteryAvailable).map(d => ({ name: d.name, battery: d.battery })), soundDevice ? soundDevice.name : "")
 
     // A device moves between groups when it connects or disconnects: the
     // keyboard follows it.
@@ -41,6 +58,9 @@ FocusScope {
         flashTimer.restart();
     }
     Timer { id: flashTimer; interval: 1800; onTriggered: root.flashAddr = "" }
+    // A device paired from here connects right after: pairing alone leaves
+    // it silent, and nobody pairs a device not to use it.
+    property string pairing: ""
     // One listener per device, apart from the rows, which come and go.
     Instantiator {
         model: Bluetooth.devices
@@ -48,10 +68,43 @@ FocusScope {
             required property var modelData
             target: modelData
             function onConnectedChanged() { root.flashFor(modelData.address, modelData.connected ? "Connected" : "Disconnected"); }
-            function onPairedChanged() { if (modelData.paired) root.flashFor(modelData.address, "Paired"); }
+            function onPairedChanged() {
+                if (!modelData.paired) return;
+                root.flashFor(modelData.address, "Paired");
+                if (root.pairing === modelData.address) { root.pairing = ""; modelData.connect(); }
+            }
             function onTrustedChanged() { if (modelData.paired) root.flashFor(modelData.address, modelData.trusted ? "Trusted" : "Not trusted"); }
         }
     }
+
+    // Looking for devices: on opening, for 30 seconds, and again with S.
+    readonly property int lookSpan: 30000
+    property double lookStarted: 0
+    property int lookLeft: 0
+    function look() {
+        if (!root.on) return;
+        root.adapter.discovering = true;
+        root.lookStarted = Date.now();
+        root.lookLeft = Bt.secondsLeft(root.lookStarted, root.lookStarted, root.lookSpan);
+        lookTimer.restart();
+    }
+    function stopLooking() {
+        lookTimer.stop();
+        root.lookLeft = 0;
+        if (root.adapter && root.adapter.discovering) root.adapter.discovering = false;
+    }
+    Timer {
+        id: lookTimer
+        interval: 1000
+        repeat: true
+        onTriggered: {
+            root.lookLeft = Bt.secondsLeft(root.lookStarted, Date.now(), root.lookSpan);
+            if (root.lookLeft === 0) root.stopLooking();
+        }
+    }
+    Component.onCompleted: root.look()
+    onOnChanged: if (root.on) root.look(); else lookTimer.stop()
+    Component.onDestruction: if (adapter && adapter.discovering) adapter.discovering = false
 
     // The keys the chosen row takes, named for what they do to it.
     readonly property var hints: {
@@ -93,24 +146,12 @@ FocusScope {
         });
     }
 
-    Component.onDestruction: if (adapter && adapter.discovering) adapter.discovering = false
-
     Keys.onPressed: event => {
         if (!root.on) return;
-        if (event.key === Qt.Key_S) { adapter.discovering = !adapter.discovering; event.accepted = true; }
+        if (event.key === Qt.Key_S) { if (adapter.discovering) root.stopLooking(); else root.look(); event.accepted = true; }
         else if (event.key === Qt.Key_V) { adapter.discoverable = !adapter.discoverable; event.accepted = true; }
     }
 
-    // A device's kind, from the icon name BlueZ gives it.
-    function kindOf(d) {
-        const i = d.icon || "";
-        if (i.indexOf("headphone") >= 0 || i.indexOf("headset") >= 0) return "headphones";
-        if (i.indexOf("audio") >= 0) return "speaker";
-        if (i.indexOf("mouse") >= 0) return "mouse";
-        if (i.indexOf("keyboard") >= 0) return "keyboard";
-        if (i.indexOf("phone") >= 0) return "phone";
-        return "bluetooth";
-    }
     function word(d) {
         if (d.pairing) return "Pairing…";
         if (d.state === BluetoothDeviceState.Connecting) return "Connecting…";
@@ -120,7 +161,7 @@ FocusScope {
     }
     function activate(d) {
         if (d.connected) d.disconnect();
-        else if (!d.paired) { d.trusted = true; d.pair(); }
+        else if (!d.paired) { d.trusted = true; root.pairing = d.address; d.pair(); }
         else d.connect();
     }
 
@@ -149,53 +190,64 @@ FocusScope {
             text: "No Bluetooth adapter found."
             color: Theme.muted
         }
-        Label {
-            Layout.fillWidth: true
-            visible: root.adapter !== null && !root.adapter.enabled
-            text: "Bluetooth is off. Space turns it on."
-            color: Theme.muted
-        }
 
-        // The answer first: how many are connected, and how others see
-        // this computer.
-        Item {
+        // The answer first.
+        ColumnLayout {
             Layout.fillWidth: true
-            Layout.bottomMargin: 8
-            visible: root.on
-            implicitHeight: count.implicitHeight + seen.implicitHeight + 2
+            Layout.bottomMargin: 10
+            visible: root.adapter !== null
+            spacing: 2
             Label {
-                id: count
-                text: root.connected.length === 0 ? "Nothing connected" : root.connected.length + " connected"
+                text: Bt.headline(root.on, root.connected.length)
                 font.pixelSize: Math.round(22 * Appearance.textScale)
                 font.weight: Font.DemiBold
                 font.features: { "tnum": 1 }
-                color: root.connected.length === 0 ? Theme.subtext : Theme.text
+                color: root.on && root.connected.length > 0 ? Theme.text : Theme.subtext
             }
             Label {
-                id: seen
-                anchors.top: count.bottom
-                anchors.topMargin: 2
-                text: root.adapter && root.adapter.discoverable ? "Others can find “" + root.adapter.name + "”" : "Hidden from other devices"
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: !root.on ? "Space turns it on." : root.summaryNote.text
                 small: true
-                color: root.adapter && root.adapter.discoverable ? Theme.accent : Theme.muted
+                elide: Text.ElideRight
+                color: root.summaryNote.warn && root.on ? Theme.warning : Theme.muted
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: root.on && root.adapter.discoverable
+                text: "Others can find “" + (root.adapter ? root.adapter.name : "") + "”"
+                small: true
+                color: Theme.accent
             }
         }
 
-        Repeater {
-            id: inConnected
-            model: root.on ? root.connected : []
-            DeviceRow {
-                required property var modelData
-                Layout.fillWidth: true
-                device: modelData
+        // Connected: cards, two to a row.
+        GridLayout {
+            Layout.fillWidth: true
+            visible: root.on && root.connected.length > 0
+            columns: 2
+            columnSpacing: 8
+            rowSpacing: 8
+            Repeater {
+                id: inConnected
+                model: root.on ? root.connected : []
+                DeviceCard {
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    // An odd last card takes the whole row.
+                    Layout.columnSpan: index === root.connected.length - 1 && root.connected.length % 2 === 1 ? 2 : 1
+                    device: modelData
+                }
             }
         }
 
         SectionTitle {
             Layout.fillWidth: true
-            Layout.topMargin: 8
+            Layout.topMargin: 10
             visible: root.on && root.paired.length > 0
-            text: "Paired"
+            text: "Saved"
         }
         Repeater {
             id: inPaired
@@ -209,10 +261,10 @@ FocusScope {
 
         SectionTitle {
             Layout.fillWidth: true
-            Layout.topMargin: 8
+            Layout.topMargin: 10
             visible: root.on
             text: "Nearby"
-            note: root.adapter && root.adapter.discovering ? "Looking…" : ""
+            note: root.adapter && root.adapter.discovering ? (root.lookLeft > 0 ? "Looking · " + root.lookLeft + " s" : "Looking…") : ""
         }
         // Nothing nearby yet: say what to do, not just that it is empty.
         Label {
@@ -236,6 +288,14 @@ FocusScope {
                 }
             }
         }
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 26
+            visible: root.on && root.unnamed > 0
+            text: Bt.unnamedNote(root.unnamed)
+            small: true
+            color: Theme.muted
+        }
 
         KeyHints {
             Layout.fillWidth: true
@@ -244,47 +304,149 @@ FocusScope {
         }
     }
 
-    // One device: its kind, its name, one quiet word or its battery.
-    component DeviceRow: FocusScope {
-        id: row
+    // What every device takes from the keyboard, card or row.
+    component DeviceKeys: FocusScope {
+        id: k
         property var device
+        property bool armed: false
         readonly property bool selected: activeFocus
-        readonly property bool battery: device && device.connected && device.batteryAvailable
         readonly property bool busy: device && (device.pairing || device.state === BluetoothDeviceState.Connecting || device.state === BluetoothDeviceState.Disconnecting)
         readonly property bool flashing: device && root.flashAddr === device.address
         // Forget waits for a second Delete within three seconds.
-        property bool armed: false
-        Timer { id: disarm; interval: 3000; onTriggered: row.armed = false }
-        Feel { selected: row.selected; busy: row.busy; armed: row.armed }
-        implicitHeight: battery ? 52 : 40
+        Timer { id: disarm; interval: 3000; onTriggered: k.armed = false }
         activeFocusOnTab: true
         onActiveFocusChanged: {
             if (activeFocus && device) root.chosen = device.address;
             else armed = false;
         }
-
         Accessible.role: Accessible.Button
         Accessible.name: device ? device.name : ""
-        Accessible.description: device ? (root.word(device) + (battery ? " battery " + Math.round(device.battery * 100) + "%" : "")) : ""
+        Accessible.description: device ? (root.word(device) + (device.connected && device.batteryAvailable ? " battery " + Bt.percent(device.battery) + "%" : "")) : ""
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.activate(device); event.accepted = true; }
             else if (event.key === Qt.Key_T && device.paired) { device.trusted = !device.trusted; event.accepted = true; }
             else if ((event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) && device.paired) {
-                if (row.armed) { row.armed = false; device.forget(); }
-                else { row.armed = true; disarm.restart(); }
+                if (k.armed) { k.armed = false; device.forget(); }
+                else { k.armed = true; disarm.restart(); }
                 event.accepted = true;
             }
-            else if (event.key === Qt.Key_Escape && row.armed) { row.armed = false; event.accepted = true; }
-            else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) event.accepted = true;
+            else if (event.key === Qt.Key_Escape && k.armed) { k.armed = false; event.accepted = true; }
+            else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                // Between cards, Left and Right walk; on a row they do nothing.
+                if (device.connected) {
+                    const next = k.nextItemInFocusChain(event.key === Qt.Key_Right);
+                    if (next && next.device && next.device.connected) next.forceActiveFocus();
+                }
+                event.accepted = true;
+            }
         }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: { k.forceActiveFocus(); root.activate(k.device); }
+        }
+    }
+
+    // A connected device: its kind, its name, what it is or that the sound
+    // plays on it, and its battery as ten cells with the percent.
+    component DeviceCard: DeviceKeys {
+        id: card
+        readonly property bool battery: device && device.batteryAvailable
+        readonly property bool lowBattery: battery && Bt.low(device.battery)
+        readonly property bool sound: root.plays(device)
+        // The same answers as every row, inside the card's own edge.
+        Feel { selected: card.selected; busy: card.busy; armed: card.armed; anchors.leftMargin: 0; anchors.rightMargin: 0 }
+        implicitHeight: 82
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radiusControl
+            color: "transparent"
+            border.color: card.armed ? Theme.danger : card.selected ? Theme.accent : card.lowBattery ? Theme.warning : Theme.border
+            border.width: Theme.borderWidth
+        }
+        Icon {
+            id: cic
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.margins: 11
+            name: card.device ? Bt.kindOf(card.device.icon) : "bluetooth"
+            size: 20
+            color: card.selected ? Theme.accent : Theme.text
+        }
+        Label {
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 10
+            text: card.armed ? "Delete again" : card.flashing ? "✓ " + root.flashText : card.sound ? "♪ Sound" : ""
+            small: true
+            color: card.armed ? Theme.danger : card.flashing ? Theme.success : Theme.accent
+        }
+        Label {
+            id: cname
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: cic.bottom
+            anchors.leftMargin: 11
+            anchors.rightMargin: 10
+            anchors.topMargin: 8
+            elide: Text.ElideRight
+            text: card.device ? card.device.name : ""
+            strong: true
+        }
+        Label {
+            anchors.left: cname.left
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 10
+            visible: !card.battery
+            text: card.device ? (root.word(card.device) === "Connected" ? Bt.kindWord(Bt.kindOf(card.device.icon)) : root.word(card.device)) : ""
+            small: true
+            color: Theme.muted
+        }
+        // Ten square cells and the percent: read at a glance, like a phone's.
+        Row {
+            id: meter
+            visible: card.battery
+            anchors.left: cname.left
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 12
+            spacing: 2
+            Repeater {
+                model: 10
+                Rectangle {
+                    required property int index
+                    width: 7
+                    height: 7
+                    color: card.device && index < Bt.cells(card.device.battery, 10)
+                        ? (card.lowBattery ? Theme.warning : card.selected ? Theme.accent : Theme.text)
+                        : Theme.border
+                    Behavior on color { ColorAnimation { duration: Theme.motion } }
+                }
+            }
+        }
+        Label {
+            visible: card.battery
+            anchors.left: meter.right
+            anchors.leftMargin: 8
+            anchors.verticalCenter: meter.verticalCenter
+            text: card.device ? Bt.percent(card.device.battery) + "%" : ""
+            small: true
+            font.features: { "tnum": 1 }
+            color: card.lowBattery ? Theme.warning : Theme.muted
+        }
+    }
+
+    // A saved or nearby device: its kind, its name, one quiet word.
+    component DeviceRow: DeviceKeys {
+        id: row
+        Feel { selected: row.selected; busy: row.busy; armed: row.armed }
+        implicitHeight: 40
         Icon {
             id: ic
             anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.topMargin: 10
-            name: root.kindOf(row.device)
+            anchors.verticalCenter: parent.verticalCenter
+            name: row.device ? Bt.kindOf(row.device.icon) : "bluetooth"
             size: 16
-            color: row.selected ? Theme.accent : (row.device && row.device.connected ? Theme.text : Theme.subtext)
+            color: row.selected ? Theme.accent : Theme.subtext
         }
         Label {
             id: nm
@@ -292,43 +454,20 @@ FocusScope {
             anchors.leftMargin: 10
             anchors.right: tail.left
             anchors.rightMargin: 8
-            anchors.verticalCenter: ic.verticalCenter
+            anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             text: row.device ? row.device.name : ""
-            color: row.selected ? Theme.text : (row.device && row.device.connected ? Theme.text : Theme.subtext)
+            color: row.selected ? Theme.text : Theme.subtext
         }
         Label {
             id: tail
             anchors.right: parent.right
-            anchors.verticalCenter: ic.verticalCenter
+            anchors.verticalCenter: parent.verticalCenter
             text: row.armed ? "Delete again to forget"
                 : row.flashing ? "✓ " + root.flashText
-                : row.battery ? Math.round(row.device.battery * 100) + "%"
-                : (row.device ? root.word(row.device) + (row.device.paired && !row.device.trusted ? (root.word(row.device) ? " · " : "") + "Not trusted" : "") : "")
+                : row.device ? (root.word(row.device) || (row.device.paired && !row.device.trusted ? "Not trusted" : row.selected ? (row.device.paired ? "Enter connects" : "Enter pairs") : "")) : ""
             small: true
-            font.features: { "tnum": 1 }
-            color: row.armed ? Theme.danger : row.flashing ? Theme.success
-                : row.battery && row.device.battery <= 0.2 ? Theme.warning : (row.selected ? Theme.accent : Theme.muted)
-        }
-        // Battery, as clear as the sound bars.
-        Item {
-            visible: row.battery
-            anchors.left: nm.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 8
-            height: 6
-            Rectangle { anchors.fill: parent; color: Theme.border }
-            Rectangle {
-                width: parent.width * (row.device ? row.device.battery : 0)
-                height: parent.height
-                Behavior on width { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
-                color: row.device && row.device.battery <= 0.2 ? Theme.warning : (row.selected ? Theme.accent : Theme.text)
-            }
-        }
-        MouseArea {
-            anchors.fill: parent
-            onClicked: { row.forceActiveFocus(); root.activate(row.device); }
+            color: row.armed ? Theme.danger : row.flashing ? Theme.success : row.selected ? Theme.accent : Theme.muted
         }
     }
 }
