@@ -13,12 +13,12 @@ local panel = "qs -p /usr/share/simurvan/shell ipc call shell"
 local apps = simurvan.apps
 
 local function key(chord) return SUPER .. " + " .. chord end
+local function run(cmd) return hl.dsp.exec_cmd(cmd) end
 -- The shell when it runs, else this fallback (ADR 0188): a key never does
 -- nothing because the shell is restarting.
 local function shell(call, fallback)
     return run(panel .. " " .. call .. " || " .. fallback)
 end
-local function run(cmd) return hl.dsp.exec_cmd(cmd) end
 -- Apps start with this machine's client environment (simurvan.client,
 -- ADR 0036). open-app tells you when the app is not installed yet
 -- (Chromium arrives on the first boot with internet).
