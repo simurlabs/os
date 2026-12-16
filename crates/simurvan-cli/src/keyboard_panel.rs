@@ -485,7 +485,7 @@ mod tests {
     )]
     use super::*;
 
-    const LST: &str = "! model\n  pc105           Generic 105-key PC\n\n! layout\n  us              English (US)\n  ir              Persian\n  de              German\n\n! variant\n  pes_keypad      ir: Persian (with Persian keypad)\n  winkeys         ir: Persian (Windows)\n  dvorak          us: English (Dvorak)\n  nodeadkeys      de: German (no dead keys)\n  azerty          de: AZERTY\n  azb             ir: Azerbaijani (Iran)\n\n! option\n  grp                  Switching to another layout\n  grp:switch           Right Alt (while pressed)\n  grp:alt_shift_toggle Alt+Shift\n  grp:win_space_toggle Win+Space\n  grp:ctrl_shift_toggle_bidir Left Ctrl+Left Shift chooses previous layout\n  caps:escape          Make Caps Lock an additional Esc\n";
+    const LST: &str = "! model\n  pc105           Generic 105-key PC\n\n! layout\n  us              English (US)\n  ir              Persian\n  de              German\n\n! variant\n  pes_keypad      ir: Persian (with Persian keypad)\n  ku_ara          ir: Kurdish (Iran, Arabic-Latin)\n  dvorak          us: English (Dvorak)\n  nodeadkeys      de: German (no dead keys)\n  azerty          de: AZERTY\n  azb             ir: Azerbaijani (Iran)\n\n! option\n  grp                  Switching to another layout\n  grp:switch           Right Alt (while pressed)\n  grp:alt_shift_toggle Alt+Shift\n  grp:win_space_toggle Win+Space\n  grp:ctrl_shift_toggle_bidir Left Ctrl+Left Shift chooses previous layout\n  caps:escape          Make Caps Lock an additional Esc\n";
 
     fn ir_us() -> Setting {
         setting_of(
@@ -581,7 +581,7 @@ mod tests {
         assert!(check(&s, &c).is_ok());
         let s = setting_of(
             "us,ir,de,us,ir",
-            ",,,dvorak,winkeys",
+            ",,,dvorak,ku_ara",
             "grp:alt_shift_toggle",
             35,
             250,
