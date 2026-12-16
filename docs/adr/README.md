@@ -183,3 +183,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0204](0204-wifi-calm-and-whole.md) | Wi-Fi, calm and whole: network in use first, plain rows for DNS, speed test, share and details, networks answer as ADR 0200 says | proposed (2026-12-16) |
 | [0205](0205-keyboard-and-touchpad.md) | Keyboard and touchpad, one calm panel: layout typing now first, plain rows, touchpad and mouse through `simurvan pointer` | proposed (2026-12-16) |
 | [0206](0206-calendar-quiet-and-minimal.md) | Calendar, quiet and minimal: today large, the month as bare numbers, arrows choose a day, the chosen day said with how far it is | proposed (2026-12-16) |
+| [0207](0207-notifications-calm-and-whole.md) | Notifications, calm and whole: how many are new first, quiet rows with no box, actions as words, C twice clears all, the keyboard stays | proposed (2026-12-16) |

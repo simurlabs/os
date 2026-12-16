@@ -8,7 +8,8 @@
 #    stays, the same message twice, groups, what is kept on disk;
 #  - the shell owns the notification service and mako is only the fallback
 #    D-Bus starts when the shell is not running;
-#  - the centre is a panel with its key, its bar cell and its menu entry.
+#  - the centre is a panel with its key, its bar cell and its menu entry;
+#  - the centre answers like every panel (ADR 0200, 0207).
 # Needs node and python3; no display, no Quickshell.
 set -uo pipefail
 
@@ -151,6 +152,21 @@ toasts = read("shell/bar/Toasts.qml")
 ok("0194: cards draw the body as StyledText (no images, no HTML beyond Notify.js)", "Text.StyledText" in toasts and "Notify.bodyHtml" in svc)
 ok("0194: a card's link goes through the safe check", "Notify.safeUrl(" in toasts)
 ok("0194: no corner is rounded in the cards or the centre", not re.search(r'radius:\s*[1-9]', toasts + read("shell/panels/pages/NotificationsPage.qml")))
+page = read("shell/panels/pages/NotificationsPage.qml")
+ok("0207: the answer first: how many are new, large, and from how many apps", '" new"' in page and "22 * Appearance.textScale" in page and '" from " + root.appCount' in page)
+ok("0207: the summary says why cards wait (do not disturb, quiet hours, full screen)", '"dnd": "Do not disturb is on' in page and '"quiet hours":' in page and '"full screen":' in page)
+ok("0207: an empty centre says what lands here", '"Cards from apps land here when they leave the corner"' in page)
+ok("0207: do not disturb and quiet hours are plain rows that Enter and Left/Right turn", page.count("ToggleRow {") >= 2 and "component ToggleRow: PanelRow" in page)
+ok("0207: the hours show only while quiet hours are on", page.count("visible: Notifications.scheduleOn") >= 2)
+ok("0207: notifications are quiet rows with no box (a Feel fill, no border)", "component NoteRow: FocusScope" in page and "Feel {" in page and "border." not in page)
+ok("0207: no accent edge or ring on a chosen notification", "border.color: item.activeFocus ? Theme.accent" not in page)
+ok("0207: Delete closes one, Shift+Delete the app's, 1 to 3 its actions", "root.close(note, note.modelData.key)" in page and "root.closeApp(note, note.modelData.app)" in page and "note.offer(k - Qt.Key_1)" in page)
+ok("0207: actions and codes to copy are words, not buttons", "readonly property var offers:" in page and '"Copy " + c' in page and re.search(r'(?<![A-Za-z])Button \{', page) is None)
+ok("0207: C twice within 3 s clears all, the rows go red, Esc keeps them", "root.clearArmed = true" in page and "interval: 3000" in page and "armed: root.clearArmed" in page and '"Press C again to clear all"' in page)
+ok("0207: what just happened is said on the summary", 'summary.say("Closed")' in page and 'summary.say("Cleared " + n)' in page)
+ok("0207: the keyboard never falls off the panel when a row goes", "function refind()" in page and "Qt.callLater(" in page and "root.refind();" in page)
+ok("0207: the keys at the foot name the chosen row's effect", "readonly property var hints:" in page and "hints: root.hints" in page and '["Del", "Close"]' in page)
+ok("0207: nothing moves sideways from a notification", "Keys.onLeftPressed: event => event.accepted = true" in page)
 PY
 )
 

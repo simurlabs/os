@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Notifications, calm and whole; ADR 0207)
+
+- The notification centre opens on how many are new and from how many apps (or why cards wait); do not disturb and quiet hours are plain rows; notifications are quiet rows with no box and their actions as words; 1 to 3 run them, Delete closes one, Shift+Delete an app's, and C twice clears all. What just happened is said for a moment, and the keyboard stays on the panel. Tests: `tests/shell_notifications_test.sh`.
+
 ### Changed (Calendar, quiet and minimal; ADR 0206)
 
 - The Calendar is a square panel: the chosen day's number large first, then the month as bare numbers in square tiles with no borders, always six weeks; arrows choose a day and turn the month at its edge, Page Up and Page Down turn a month, and one line says the chosen day and how far it is. Tests: `tests/shell_calendar_test.sh`.
