@@ -36,6 +36,12 @@ pixels, the mean colour and the PNG kept of it, if any. The kinds:
           (before ADR 0072) the Chini login screen has risen
   dark    the rest of the dark screens: the boot screen before its light,
           the greeter rising out of a picture that is not flat
+  modeset the night as QEMU's standard VGA shows it for the moment its
+          driver sets the mode (ADR 0183): bochs-drm writes VBE's enable
+          0 first, and until it enables the new mode QEMU draws the video
+          memory, the console's night, through its legacy VGA path (256
+          colours, each pixel doubled, OVMF's RGB332 palette): green
+          stripes no real display shows
   other   anything else
 
 Only screens that differ from the one before are kept as PNG (the first of
@@ -145,7 +151,7 @@ LOGIN = ("greeter", "light")
 PICTURE = ("greeter", "field", "splash")
 # ADR 0180: what may stand on the screen from the kernel's first night to
 # the login screen on a boot with no boot screen.
-QUIET_KINDS = ("night", "black")
+QUIET_KINDS = ("night", "black", "modeset")
 READY = "E2E-GREETER-READY"
 SHOWN = "E2E-DESKTOP-SHOWN"
 TYPED = "typed"
@@ -226,6 +232,34 @@ def flat_of(colours, n):
     return top, glyphs
 
 
+def rgb332(v):
+    """The colour of byte v through OVMF's palette for QEMU's standard VGA
+    (QemuVideoDxe: red and green in 8 steps, blue in 4)."""
+    return ((v >> 5) * 32, ((v >> 2) & 7) * 32, (v & 3) * 64)
+
+
+# ADR 0183: the night's pixel in video memory (XRGB8888, little-endian),
+# byte by byte, as the legacy 256-colour path shows each byte.
+NIGHT_BYTES = (NIGHT[2], NIGHT[1], NIGHT[0], 0)
+NIGHT_VBE_OFF = tuple(rgb332(v) for v in NIGHT_BYTES)
+
+
+def night_vbe_off(width, height, rgb):
+    """True when the screen is the night's bytes drawn through QEMU's
+    legacy VGA path, 256 colours with each pixel doubled: every pixel of
+    nine rows across the screen is NIGHT_VBE_OFF[(x + shift) // 2 % 4]
+    for one shift per row. What QEMU shows while bochs-drm has VBE off to
+    set a mode over the console's night (ADR 0183)."""
+    if width < 16 or height < 9:
+        return False
+    for y in [height * k // 9 for k in range(9)]:
+        row = rgb[y * width * 3 : (y + 1) * width * 3]
+        px = [tuple(row[x * 3 : x * 3 + 3]) for x in range(width)]
+        if not any(all(c == NIGHT_VBE_OFF[(x + shift) // 2 % 4] for x, c in enumerate(px)) for shift in range(8)):
+            return False
+    return True
+
+
 def kind_of(width, height, rgb):
     """(kind, black share, mean rgb) of a screen given as rgb bytes."""
 
@@ -259,6 +293,8 @@ def kind_of(width, height, rgb):
     flat = flat_of(colours, n)
     if share >= BLACK_SHARE:
         kind = "black"
+    elif set(colours) <= set(NIGHT_VBE_OFF) and night_vbe_off(width, height, rgb):
+        kind = "modeset"
     elif shows_boot_screen(width, height, px):
         kind = "field" if login_field(width, height, px) == "field" else "splash"
     elif flat is not None and lum(flat[0]) < 60:

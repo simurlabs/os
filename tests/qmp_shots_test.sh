@@ -364,6 +364,10 @@ check "0180: firmware, the night, the login screen rising: straight to the login
 check "0180: and says when each came" grep -q '^straight to the login screen: firmware 0-0.40 s: black -> dark -> light -> black; the night from 0.40 s, login screen 0.80 s' "$work/verdict"
 nosplash black night night black night field @E2E-GREETER-READY field
 check "0180: a black frame in the night passes (a mode set)" test $? -eq 0
+nosplash black night night modeset night field @E2E-GREETER-READY field
+check "0183: the night through the card's mode set passes (main's 0f03f344 frame at 3.24 s)" test $? -eq 0
+nosplash black modeset field @E2E-GREETER-READY field
+check "0183: the mode set's frame is not the kernel's night" test $? -eq 1
 nosplash black night splash splash night field @E2E-GREETER-READY field
 check "0180: the boot screen before the login screen fails" test $? -eq 1
 check "0180: and says so" grep -q 'the boot screen was shown before the login screen: x2' "$work/verdict"
