@@ -189,3 +189,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0210](0210-updates-panel.md) | The Updates panel: up to date or how many wait, Update now through the polkit agent, earlier systems to roll back to with Enter twice | proposed (2026-12-16) |
 | [0211](0211-wifi-panel-answer-in-words.md) | Wi-Fi says how good the connection is in words, one live graph, four tool tiles with one drawer at a time, Saved networks first | proposed (2026-12-17) |
 | [0212](0212-bluetooth-cards-and-one-line.md) | Bluetooth: connected devices as cards with a ten-cell battery, one line for a battery running out or where the sound plays, looks on opening, unnamed devices counted, paired devices connect | proposed (2026-12-17) |
+| [0213](0213-sound-panel-where-it-plays.md) | Sound: where it plays first in large type, who listens to the microphone, device chips, the output named for what it is with a live level, T tests the microphone, apps with their own icon | proposed (2026-12-17) |

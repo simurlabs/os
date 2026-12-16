@@ -43,6 +43,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 - Add an Updates panel: update with one key, see what changes, roll back to an earlier system, by [@itscallssh](https://github.com/itscallssh)
 - Make Wi-Fi say how good the connection is in words, with one live graph, four tool tiles and Saved networks first, by [@itscallssh](https://github.com/itscallssh)
 - Show connected Bluetooth devices as cards with their battery, and say first which battery is running out or where the sound plays, by [@itscallssh](https://github.com/itscallssh)
+- Make Sound say first where it plays, show the sound live, and say which app listens to the microphone, by [@itscallssh](https://github.com/itscallssh)
 
 ## Screenshots
 

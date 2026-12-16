@@ -524,5 +524,21 @@ ok("0212: devices without a name are counted in words", unnamedNote(0) === "" &&
 ')
 check "ADR 0212: the Bluetooth page reads its words from Bt.js" grep -qF 'import "../../services/Bt.js" as Bt' "$ROOT/shell/panels/pages/BluetoothPage.qml"
 
+# ---- ADR 0213: what the Sound panel says
+S=$ROOT/shell/services/Sound.js
+tally < <(js "$S" '
+ok("0213: headphones by form factor or name", kindOf({ "device.form_factor": "headphone" }, "X", true) === "headphones" && kindOf({}, "Galaxy Buds", true) === "headphones" && kindOf({ "device.form_factor": "headset" }, "", true) === "headphones");
+ok("0213: a display by its bus", kindOf({}, "LG UltraFine HDMI", true) === "display" && kindOf({}, "Dell DisplayPort", true) === "display");
+ok("0213: else a speaker; an input is a mic", kindOf({}, "Built-in Audio", true) === "speaker" && kindOf(null, undefined, true) === "speaker" && kindOf({}, "Headset", false) === "mic");
+ok("0213: the output is named for what it is", outputTitle("headphones") === "Headphones" && outputTitle("display") === "Display" && outputTitle("speaker") === "Speakers");
+ok("0213: icons per kind", iconOf("headphones") === "headphones" && iconOf("speaker") === "volume" && iconOf("mic") === "mic");
+ok("0213: PipeWire words taken off a name", shortName("Built-in Audio Analog Stereo") === "Built-in Audio" && shortName("HDA Intel PCH Digital Surround 5.1") === "HDA Intel PCH" && shortName("Sony WH-1000XM5") === "Sony WH-1000XM5" && shortName("") === "Unknown device");
+ok("0213: summary says the level and the apps", summary(0.62, false, 2) === "62% · 2 apps playing" && summary(0.5, false, 1) === "50% · 1 app playing" && summary(1, false, 0) === "100% · nothing playing");
+ok("0213: muted says how to undo it", summary(0.62, true, 2) === "Muted. M turns it back on.");
+ok("0213: who listens, once each", micUsers([]) === "" && micUsers(["", null]) === "" && micUsers(["Zoom", "Zoom"]) === "Microphone in use by Zoom" && micUsers(["Zoom", "Discord"]) === "Microphone in use by Zoom and Discord" && micUsers(["a", "b", "c"]) === "Microphone in use by 3 apps");
+ok("0213: peak cells on a decibel scale", peakCells(0, 12) === 0 && peakCells(-1, 12) === 0 && peakCells(1, 12) === 12 && peakCells(2, 12) === 12 && peakCells(0.1, 12) === 7 && peakCells(0.01, 12) === 2 && peakCells(0.001, 12) === 0);
+')
+check "ADR 0213: the Sound page reads its words from Sound.js" grep -qF 'import "../../services/Sound.js" as Sound' "$ROOT/shell/panels/pages/SoundPage.qml"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

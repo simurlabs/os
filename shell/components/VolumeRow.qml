@@ -1,5 +1,6 @@
 import QtQuick
 import qs.services
+import "../services/Sound.js" as Sound
 
 // One sound in the Sound panel (ADR 0198): its icon, its name and level on
 // one line, a clear 6 px bar under them with a square knob where the level
@@ -7,6 +8,9 @@ import qs.services
 // Left and Right (H and L) move by 5, Shift by 1, 1 to 9 jump to 10 to 90
 // percent and 0 to 100, M mutes. With `max` 150 a small mark shows where
 // 100 is, and the part past it is drawn in the warning colour.
+// ADR 0213: an app's row shows the app's own icon (`app`), and a row with a
+// `peak` (0..1, PipeWire's live level) shows it as twelve small cells, so
+// a person sees the sound, or their voice, before they hear it.
 FocusScope {
     id: root
     property string icon: "volume"
@@ -15,6 +19,8 @@ FocusScope {
     property real value: 0          // 0..max
     property int max: 100
     property bool muted: false
+    property var app: null          // { app, icon } for AppMark, or null
+    property real peak: -1          // live level 0..1; below 0 hides it
     readonly property bool selected: activeFocus
     signal moved(real value)
     signal muteToggled
@@ -48,11 +54,18 @@ FocusScope {
 
     readonly property color ink: root.muted ? Theme.muted : (root.selected ? Theme.accent : Theme.text)
 
+    AppMark {
+        visible: root.app !== null && !root.muted
+        anchors.fill: ic
+        row: root.app ? { app: root.app.app, icon: root.app.icon, image: "" } : null
+        size: 16
+    }
     Icon {
         id: ic
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.topMargin: 6
+        opacity: root.app !== null && !root.muted ? 0 : 1
         name: root.muted ? "volume-x" : root.icon
         size: 16
         color: root.muted ? Theme.muted : (root.selected ? Theme.accent : Theme.subtext)
@@ -71,13 +84,32 @@ FocusScope {
     Label {
         anchors.left: name.right
         anchors.leftMargin: 8
-        anchors.right: pct.left
+        anchors.right: meter.visible ? meter.left : pct.left
         anchors.rightMargin: 8
         anchors.verticalCenter: ic.verticalCenter
         elide: Text.ElideRight
         text: root.detail
         small: true
         color: Theme.muted
+    }
+    // The live level: twelve cells, lit from the left.
+    Row {
+        id: meter
+        visible: root.peak >= 0 && !root.muted
+        anchors.right: pct.left
+        anchors.rightMargin: 10
+        anchors.verticalCenter: ic.verticalCenter
+        spacing: 2
+        readonly property int lit: Sound.peakCells(root.peak, 12)
+        Repeater {
+            model: 12
+            Rectangle {
+                required property int index
+                width: 4
+                height: 8
+                color: index < meter.lit ? (index >= 11 ? Theme.warning : root.selected ? Theme.accent : Theme.text) : Theme.border
+            }
+        }
     }
     Label {
         id: pct

@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Sound says where it plays, live, and who listens; ADR 0213)
+
+- The Sound panel has a switch by its title that mutes all sound; it says first, in large type, the device the sound plays on, with the level and how many apps play under it (or Muted and how to undo it); one line says which app listens to the microphone; devices to play on and listen with are chips shown only when there is a choice; the output row is named Headphones, Speakers or Display and shows its live level as twelve cells; T on the microphone row tests it for ten seconds (the microphone is never measured unasked); each app shows its own icon and what it plays. Tests: `tests/shell_sound_test.sh`, `tests/shell_logic_test.sh` (`shell/services/Sound.js`). Changed expectations: Speakers as the fixed title, the device list with a check, devices shown when more than two.
+
 ### Changed (Bluetooth cards and one line that matters; ADR 0212)
 
 - The Bluetooth panel shows connected devices as cards, two to a row, with the battery as ten cells and the percent; one line under the answer says a battery running out (the lowest) or where the sound plays; paired devices are headed Saved; opening the panel looks for devices for 30 seconds with a countdown; devices showing only an address are counted, not listed; a device paired here connects right after. Tests: `tests/shell_bluetooth_test.sh`, `tests/shell_logic_test.sh` (`shell/services/Bt.js`), `tests/shell_hci_test.sh`. Changed expectations: the 6 px battery bar, S toggling discovery directly, the "Hidden from other devices" line.
