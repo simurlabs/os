@@ -216,9 +216,8 @@ fn entry(s: &Stretch) -> Vec<Span<'static>> {
     } else {
         s.colour
     };
-    let swatch = if s.colour == HAIRLINE { DUSK } else { s.colour };
     vec![
-        Span::styled(BAR.repeat(2), fg(swatch)),
+        Span::styled(BAR.repeat(2), fg(s.colour)),
         Span::styled(format!(" {}", s.word), fg(c)),
         Span::styled(format!(" {}", size(s.bytes)), fg(IVORY)),
     ]
@@ -324,6 +323,36 @@ mod tests {
             kind(&part(50 << 30, "btrfs", Some("Simurvan"))).0,
             "Simurvan"
         );
+    }
+
+    /// ADR 0182: every entry of the legend has a swatch in its stretch's
+    /// colour on the bar, free space included, in the bar's order, and the
+    /// legend breaks between entries only.
+    #[test]
+    fn the_legend_pairs_each_stretch_with_its_colour() {
+        let s = |bytes, colour, word: &str| Stretch {
+            colour,
+            bytes,
+            word: word.into(),
+        };
+        let parts = [
+            s(1 << 30, DUSK, "start-up"),
+            s(100 << 30, FIRUZE, "NTFS"),
+            s(50 << 30, HAIRLINE, "free"),
+        ];
+        let lines = legend(&parts, 80);
+        assert_eq!(lines.len(), 1);
+        let swatches: Vec<_> = lines[0]
+            .iter()
+            .filter(|p| p.content == BAR.repeat(2))
+            .map(|p| p.style.fg)
+            .collect();
+        assert_eq!(swatches, [Some(DUSK), Some(FIRUZE), Some(HAIRLINE)]);
+        let narrow = legend(&parts, 24);
+        assert_eq!(narrow.len(), 3, "one entry a line, never cut");
+        for l in &narrow {
+            assert_eq!(l.iter().filter(|p| p.content == BAR.repeat(2)).count(), 1);
+        }
     }
 
     #[test]

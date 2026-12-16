@@ -86,7 +86,8 @@ VM's virtio disk, for `packaging/console-font/screen.py`.
 - Tests: `a_disk_without_a_model_is_named_by_how_it_is_attached`,
   `how_says_why_a_way_is_not_offered_on_one_line`,
   `the_summary_is_grouped_and_whole_on_every_console`,
-  `the_key_captions_are_legible` (each fails on the code before). Changed
+  `the_key_captions_are_legible` (each fails on the code before),
+  `the_legend_pairs_each_stretch_with_its_colour`. Changed
   expectations: the whole-flow test reads the new erase line and
   encryption row, the free-space test the new line under the ways.
 - The e2e flow is unchanged: the same keys reach the same screens.
