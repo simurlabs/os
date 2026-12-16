@@ -586,24 +586,18 @@ PanelWindow {
                 }
             }
 
-            // Brightness, on a screen whose backlight we can set: scroll
-            // over it to change it, click for the display panel.
+            // Display (ADR 0192): always there; its panel holds brightness,
+            // night light and the monitors. Scroll over it for brightness.
             BarCell {
                 id: light
                 letter: "D"
-                visible: win.full && Status.brightness !== null
                 page: "display"
                 screenName: win.screenName
-                label: "Brightness, " + (Status.brightness || 0) + " percent"
-                Icon { anchors.verticalCenter: parent.verticalCenter; name: "sun"; size: 16; color: light.ink }
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: Math.round(Status.brightness || 0)
-                    font.family: Theme.fontMono
-                    font.pixelSize: 12
-                    color: light.ink
-                }
+                label: "Display" + (Status.brightness !== null ? ", brightness " + (Status.brightness || 0) + " percent" : "")
+                tip: Status.brightness !== null ? "Display: brightness " + Math.round(Status.brightness || 0) + "%, scroll to change" : "Display"
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "monitor"; size: 16; color: light.ink }
                 WheelHandler {
+                    enabled: Status.brightness !== null
                     onWheel: event => Status.setBrightness(Math.max(1, Math.min(100, (Status.brightness || 0) + (event.angleDelta.y > 0 ? 5 : -5))))
                 }
             }

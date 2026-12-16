@@ -140,6 +140,8 @@ ok("0191: panels open on the bar's side", "y: Ui.barOnTop ? barHeight + 8" in op
 # unfolds the rest; the open panel's cell gets a growing saffron thread.
 ok("0192: bar mode unfolds the bar", "readonly property bool full: Ui.barMode" in bar)
 ok("0192: switches show at rest only when on", "visible: win.full || Status.nightLight" in bar and "visible: win.full || Toggles.keepAwake" in bar)
+ok("0192: the display cell is always there and opens the display panel",
+   'name: "monitor"' in bar and 'letter: "D"\n                page: "display"' in bar)
 cell = open(os.path.join(shell, "components/BarCell.qml")).read()
 ok("0192: the lit cell's thread grows from its middle", "width: root.lit ? parent.width - 8 : 0" in cell and "Easing.OutBack" in cell)
 
