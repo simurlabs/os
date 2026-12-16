@@ -1,0 +1,50 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+// Every action of the desktop, once (ADR 0196): /usr/share/simurvan/
+// actions.json. The Simurvan menu (its groups and entries), the Keys panel,
+// the key chips on the bar and in each panel's header read it here, and
+// Hyprland binds its keys from the same file (hypr/keys.lua), so a key
+// shown is the key bound and every action is reached from the keyboard.
+// Read once, at start, before anything is drawn.
+Singleton {
+    id: root
+
+    // The installed shell (/usr/share/simurvan/shell) reads the installed
+    // list; a checkout (previews, tests) reads the one beside its tree.
+    readonly property string file: Quickshell.shellDir.startsWith("/usr/share/simurvan/")
+        ? "/usr/share/simurvan/actions.json"
+        : Quickshell.shellDir + "/../system/usr/share/simurvan/actions.json"
+
+    property var data: ({ groups: [], key_groups: [], actions: [] })
+    readonly property var all: data.actions || []
+    readonly property var groups: data.groups || []
+    readonly property var keyGroups: data.key_groups || []
+
+    // The menu's entries: actions with a menu group.
+    readonly property var menuActions: all.filter(a => a.group)
+    // The keys a panel shows in its header: "wifi" -> ["SUPER", "CTRL", "W"].
+    readonly property var panelKeys: {
+        const out = {};
+        for (const a of all) if (a.key && a.id.startsWith("panel:")) out[a.id.slice(6)] = a.key;
+        return out;
+    }
+    // The Keys panel: [{ title, keys: [[chord, title], ...] }], in file order.
+    readonly property var keySheet: keyGroups.map(g => ({
+        title: g.title,
+        keys: all.filter(a => a.keys === g.id && a.key).map(a => [a.key, a.title])
+    }))
+
+    function byId(id) { return all.find(a => a.id === id) || null; }
+
+    FileView {
+        path: root.file
+        blockLoading: true
+        onLoaded: {
+            try { root.data = JSON.parse(text()); } catch (e) { console.warn("actions.json: " + e); }
+        }
+    }
+}

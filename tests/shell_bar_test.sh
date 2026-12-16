@@ -55,26 +55,28 @@ for need in ("wifi", "sound", "battery", "calendar", "power", "display", "keyboa
 bt = open(os.path.join(shell, "bar/BluetoothCell.qml")).read()
 ok("0187: the bar has a cell for bluetooth", 'page: "bluetooth"' in bt)
 
-# Shown keys and bound keys are the same.
-sc = open(os.path.join(shell, "services/Shortcuts.qml")).read()
-shown = dict(re.findall(r'"([a-z]+)": \[("SUPER"[^\]]*)\]', sc))
+# Shown keys and bound keys are the same: both come from actions.json
+# (ADR 0196); keys.lua binds every action's key from it.
+import json
+acts = json.load(open(os.path.join(shell, "..", "system/usr/share/simurvan/actions.json")))["actions"]
 lua = open(keys_lua).read()
-bound = {}
-for chord, page in re.findall(r'hl\.bind\(key\("([^"]+)"\), run\(panel \.\. " toggle ([a-z]+)"\)\)', lua):
-    bound[page] = chord
-for page, keys in shown.items():
-    want = re.findall(r'"([^"]*)"', keys)[1:]
-    want = " + ".join({"Esc": "Escape", ",": "comma", "/": "slash"}.get(k, k) for k in want)
-    ok(f"0187: the key shown for {page} is bound to it ({want})", bound.get(page) == want)
-for page in bound:
-    ok(f"0187: the panel key bound for {page} is shown", page in shown)
+byid = {a["id"]: a for a in acts}
+def chord_of(a):
+    return " + ".join({"Esc": "Escape", ",": "comma", "/": "slash"}.get(k, k) for k in a["key"][1:])
+ok("0196: keys.lua binds every action's key from actions.json",
+   'json_chunk().read(root .. "/usr/share/simurvan/actions.json")' in lua and "hl.bind(key(a.bind), d" in lua)
+ok("0196: Shortcuts reads its keys from actions.json", "Actions.panelKeys" in open(os.path.join(shell, "services/Shortcuts.qml")).read())
 for page in pages:
-    ok(f"0187: the {page} panel has a key", page in shown)
-
+    a = byid.get("panel:" + page)
+    ok(f"0187: the {page} panel has a key", a is not None and "key" in a and a.get("do") == "shell:toggle " + page)
+    if a and "key" in a:
+        ok(f"0187: the key shown for {page} is bound to it ({chord_of(a)})", a.get("bind") == chord_of(a))
+sp = byid.get("shell:launcher", {})
 ok("0188: SUPER+Space opens the menu, the launcher when the shell is not there",
-   re.search(r'hl\.bind\(key\("Space"\), shell\("launcher", simurvan\.client \.\. apps\.launcher\)\)', lua) is not None
-   and 'return run(panel .. " " .. call .. " || " .. fallback)' in lua)
-ok("0187: SUPER+/ opens the keys panel", 'hl.bind(key("slash"), run(panel .. " toggle keys"))' in lua)
+   sp.get("bind") == "Space" and sp.get("do") == "shell:launcher" and sp.get("fallback") == "launcher"
+   and 'return run(panel .. " " .. call .. " || " .. fallback)' in lua
+   and "shell(arg, simurvan.client .. apps[a.fallback])" in lua)
+ok("0187: SUPER+/ opens the keys panel", byid.get("panel:keys", {}).get("bind") == "slash")
 ok("0187: no key opens a file in a terminal", re.search(r'-e (less|nvim|vi|nano) /', lua) is None)
 shellqml = open(os.path.join(shell, "shell.qml")).read()
 ok("0188: the shell answers `launcher`", "function launcher(): void { Ui.launcher(); }" in shellqml)
@@ -117,7 +119,7 @@ for name, need in (("do not disturb", "Status.setDnd(!Status.dnd)"), ("night lig
     ok("0190: the bar has its " + name + " switch", need in bar)
 ui = open(os.path.join(shell, "services/Ui.qml")).read()
 ok("0190: no quick settings panel (the bar shows it all)", '"quick"' not in ui and not os.path.exists(os.path.join(shell, "panels/pages/QuickPage.qml")))
-ok("0190: SUPER+X is bar mode", 'hl.bind(key("X"), run(panel .. " barmode"))' in lua and "function barmode()" in open(os.path.join(shell, "shell.qml")).read())
+ok("0190: SUPER+X is bar mode", byid.get("shell:barmode", {}).get("bind") == "X" and byid["shell:barmode"].get("do") == "shell:barmode" and "function barmode()" in open(os.path.join(shell, "shell.qml")).read())
 kp = open(os.path.join(shell, "panels/pages/KeyboardPage.qml")).read()
 kb = open(os.path.join(shell, "services/Keyboard.qml")).read()
 ok("0190: layouts are added in the panel through simurvan keyboard set",

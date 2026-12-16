@@ -300,11 +300,24 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         // A group: its live word and a chevron; a search hit: its kind.
                         text: field.text !== "" ? row.modelData.kind : win.hint(row.modelData.id)
+                        visible: !chord.visible
                         font.family: Theme.fontMono
                         font.pixelSize: 11
                         elide: Text.ElideLeft
                         width: Math.min(implicitWidth, 130)
                         color: Theme.muted
+                    }
+                    // The selected row shows its own key (ADR 0196): the
+                    // menu teaches the key that skips it next time.
+                    KeyChord {
+                        id: chord
+                        readonly property var action: row.modelData.kind === "App" || row.modelData.kind === "Group" ? null : Actions.byId(row.modelData.id)
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: row.sel && action !== null && action.key !== undefined
+                        keys: visible ? action.key : []
+                        quiet: true
                     }
                     Icon {
                         id: chev

@@ -30,10 +30,14 @@ def ok(name, cond):
         fails.append(name)
 
 menu = rd("shell/services/Menu.qml")
-groups = re.findall(r'\["([a-z]+)", "([A-Z][a-z]+)", "[a-z-]+"', menu[menu.find("property var groups"):menu.find("function groupOf")])
-ok("the menu has its seven groups", [g[0] for g in groups] == ["apps", "projects", "style", "setup", "switches", "tools", "session"])
+import json
+try:
+    actions = json.loads(rd("system/usr/share/simurvan/actions.json"))
+except ValueError:
+    actions = {"groups": [], "actions": []}
+ok("the menu has its seven groups", [g["id"] for g in actions["groups"]] == ["apps", "projects", "style", "setup", "switches", "tools", "session"] and "Actions.groups" in menu)
 ok("every entry has a group", "function groupOf" in menu and "function inGroup" in menu)
-ok("Appearance is a menu entry", '"menu:appearance"' in menu)
+ok("Appearance is a menu entry", any(a["id"] == "menu:appearance" and a.get("group") == "style" for a in actions["actions"]))
 
 ap = rd("shell/services/Appearance.qml")
 view = rd("shell/launcher/AppearanceView.qml")

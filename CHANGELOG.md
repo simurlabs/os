@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (one list of every action; ADR 0196)
+
+- Every action of the desktop is written once, in `/usr/share/simurvan/actions.json`: Hyprland binds the keys from it, and the Simurvan menu, its groups, the key chips and the Keys panel read it. The Keys panel now shows every key bound (last window, dragging, hardware keys too), and the menu's selected row shows its own key. If the list cannot be read, the terminal, menu and close keys still work. Tests: `tests/actions_test.sh` (fails on main).
+
 ### Added (the menu in groups, and Appearance; ADR 0195)
 
 - The Simurvan menu is narrow and opens on seven groups (Apps, Projects, Style, Setup, Switches, Tools, Session) with a live word on each; arrows go in and out, typing searches everything; it rises in with a dimmed, vignetted desktop and a gliding highlight (all off with reduced motion). Appearance lives inside it: theme (or by hour), accent, window border, gaps, text size and wallpaper, with a live small desktop, kept by the new `simurvan appearance` get, set and tick. No row starts with an accent edge any more. Tests: `tests/shell_appearance_test.sh` (fails on main), `simurvan-cli` `appearance_panel` tests.

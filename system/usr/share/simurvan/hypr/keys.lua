@@ -3,8 +3,11 @@
 -- shell's keys panel):
 --   SUPER = go/open, SUPER+SHIFT = move/stronger, SUPER+CTRL = system.
 --   SUPER+ALT is yours: Simurvan never binds it.
--- The keys the shell shows are in shell/services/Shortcuts.qml; a test
--- holds the two to each other (ADR 0187).
+-- Every key that does one thing is in /usr/share/simurvan/actions.json
+-- (ADR 0196), the same list the Simurvan menu, the Keys panel and the key
+-- chips read, so a key shown is always the key bound. Only the keys bound
+-- in loops (focus, move, workspaces, the mouse, hardware keys) are here,
+-- and actions.json names each of them once as a family.
 -- Your keys go in ~/.config/simurvan/keys.lua (hl.unbind first to take
 -- over one of these).
 
@@ -25,17 +28,54 @@ end
 local function app(cmd) return run(simurvan.client .. cmd) end
 local function open(cmd) return app("/usr/share/simurvan/bin/open-app " .. cmd) end
 
------------------------------------------------------------- Core
-hl.bind(key("Return"), app(apps.terminal))
-hl.bind(key("Space"), shell("launcher", simurvan.client .. apps.launcher))
-hl.bind(key("E"), app(apps.files))
-hl.bind(key("B"), open(apps.browser))
-hl.bind(key("N"), app(apps.editor))
-hl.bind(key("slash"), run(panel .. " toggle keys"))
-hl.bind(key("Q"), hl.dsp.window.close())
-
------------------------------------------------------------- Projects
-hl.bind(key("P"), run(panel .. " projects"))
+------------------------------------------------------------ Actions
+local hlact = {
+    close = function() return hl.dsp.window.close() end,
+    fullscreen = function() return hl.dsp.window.fullscreen({ action = "toggle" }) end,
+    float = function() return hl.dsp.window.float({ action = "toggle" }) end,
+    last = function() return hl.dsp.focus({ last = true }) end,
+}
+-- What one action's `do` does, as a dispatcher.
+local function dispatch(a)
+    local kind, arg = a["do"]:match("^(%a+):(.*)$")
+    if kind == "shell" then
+        if a.fallback then return shell(arg, simurvan.client .. apps[a.fallback]) end
+        return run(panel .. " " .. arg)
+    elseif kind == "app" then return app(apps[arg])
+    elseif kind == "open" then return open(apps[arg])
+    elseif kind == "hl" and hlact[arg] then return hlact[arg]()
+    elseif kind == "exec" then return run(arg)
+    end
+    return nil
+end
+-- SUPER+CTRL+L runs hyprlock itself (bin/lock), never only a lock request
+-- through logind (audit UI-3), and works on the lock screen too (ADR
+-- 0157): actions marked locked are bound with { locked = true }.
+local root = os.getenv("SIMURVAN_ROOT") or ""
+-- Read with loadfile: while a section loads, require searches only that
+-- section's own file (layers.lua).
+local json_chunk, why = loadfile(root .. "/usr/share/simurvan/hypr/json.lua")
+local actions
+if json_chunk then actions, why = json_chunk().read(root .. "/usr/share/simurvan/actions.json") end
+if not actions then
+    -- Never a desktop without keys: the terminal, the menu and close.
+    print("simurvan: keys: " .. tostring(why) .. "; binding the core keys only")
+    actions = { actions = {
+        { bind = "Return", ["do"] = "app:terminal" },
+        { bind = "Space", ["do"] = "shell:launcher", fallback = "launcher" },
+        { bind = "Q", ["do"] = "hl:close" },
+    } }
+end
+for _, a in ipairs(actions.actions) do
+    if a.bind and a["do"] then
+        local d = dispatch(a)
+        if d then
+            hl.bind(key(a.bind), d, a.locked and { locked = true } or nil)
+        else
+            print("simurvan: keys: " .. a.id .. " does not say what it does")
+        end
+    end
+end
 
 ------------------------------------------------------------ Window management
 local dirs = { H = "left", J = "down", K = "up", L = "right",
@@ -44,9 +84,6 @@ for k, dir in pairs(dirs) do
     hl.bind(key(k), hl.dsp.focus({ direction = dir }))
     hl.bind(key("SHIFT + " .. k), hl.dsp.window.move({ direction = dir }))
 end
-hl.bind(key("F"), hl.dsp.window.fullscreen({ action = "toggle" }))
-hl.bind(key("T"), hl.dsp.window.float({ action = "toggle" }))
-hl.bind(key("Tab"), hl.dsp.focus({ last = true }))
 hl.bind(key("mouse:272"), hl.dsp.window.drag(), { mouse = true })
 hl.bind(key("mouse:273"), hl.dsp.window.resize(), { mouse = true })
 
@@ -56,29 +93,7 @@ for i = 1, 9 do
     hl.bind(key("SHIFT + " .. i), hl.dsp.window.move({ workspace = i }))
 end
 
------------------------------------------------------------- Tools
-hl.bind(key("X"), run(panel .. " barmode"))
-hl.bind(key("M"), run(panel .. " focus"))
-hl.bind(key("SHIFT + S"), run('grim -g "$(slurp)" - | wl-copy'))
-
------------------------------------------------------------- System
-hl.bind(key("CTRL + W"), run(panel .. " toggle wifi"))
-hl.bind(key("CTRL + B"), run(panel .. " toggle bluetooth"))
-hl.bind(key("CTRL + A"), run(panel .. " toggle sound"))
-hl.bind(key("CTRL + D"), run(panel .. " toggle display"))
-hl.bind(key("CTRL + P"), run(panel .. " toggle battery"))
-hl.bind(key("CTRL + C"), run(panel .. " toggle calendar"))
-hl.bind(key("CTRL + Escape"), run(panel .. " toggle power"))
-hl.bind(key("CTRL + N"), run(panel .. " toggle project"))
-hl.bind(key("CTRL + K"), run(panel .. " toggle keyboard"))
-hl.bind(key("CTRL + U"), run(panel .. " toggle media"))
-hl.bind(key("CTRL + I"), run(panel .. " toggle notifications"))
--- hyprlock itself, never only a lock request through logind (audit UI-3:
--- with no hypridle listening, that request locks nothing). It works on the
--- lock screen too (ADR 0157): when the lock screen died and left the
--- session locked, it starts a new one; while one runs it does nothing.
-hl.bind(key("CTRL + L"), run("/usr/share/simurvan/bin/lock"), { locked = true })
-
+------------------------------------------------------------ Hardware keys
 -- Hardware keys work on the lock screen too.
 local hw = { locked = true, repeating = true }
 hl.bind("XF86AudioRaiseVolume", run("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), hw)

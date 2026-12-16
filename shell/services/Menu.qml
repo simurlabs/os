@@ -15,60 +15,20 @@ Singleton {
 
     readonly property string stateFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/simurvan/menu.json"
 
-    // The shell's own entries: [id, title, words to match, icon, kind].
-    readonly property var places: [
-        ["panel:wifi", "Wi-Fi", "wifi wireless network internet", "wifi", "Panel"],
-        ["panel:bluetooth", "Bluetooth", "bluetooth headphones pair", "bluetooth", "Panel"],
-        ["panel:sound", "Sound", "sound audio volume speaker microphone", "volume", "Panel"],
-        ["panel:display", "Display", "display brightness night light monitor screen resolution scale refresh hz", "sun", "Panel"],
-        ["panel:battery", "Battery", "battery power profile performance saver", "zap", "Panel"],
-        ["panel:media", "Media", "media music player playing song video pause play next", "music", "Panel"],
-        ["panel:calendar", "Calendar", "calendar date month jalali persian", "calendar", "Panel"],
-        ["panel:notifications", "Notifications", "notifications notification centre center history bell messages", "bell", "Panel"],
-        ["menu:appearance", "Appearance", "appearance theme dark light night accent colour color border gaps text size font wallpaper background look", "brush", "Menu"],
-        ["toggle:dnd", "Do not disturb", "dnd do not disturb notifications quiet silent", "bell-off", "Switch"],
-        ["toggle:night", "Night light", "night light warm blue light", "moon", "Switch"],
-        ["toggle:awake", "Keep awake", "keep awake caffeine inhibit idle sleep", "coffee", "Switch"],
-        ["toggle:mic", "Microphone mute", "microphone mic mute", "mic-off", "Switch"],
-        ["tool:screenshot", "Screenshot of an area", "screenshot capture grab", "camera", "Tool"],
-        ["tool:screen", "Screenshot of the screen", "screenshot whole screen full", "camera", "Tool"],
-        ["tool:record", "Record the screen", "record screen video recording", "video", "Tool"],
-        ["shell:barmode", "Bar mode", "bar mode keyboard letters", "keyboard", "Shell"],
-        ["shell:bartop", "Move the bar to the top", "bar top move position edge", "arrow-up", "Shell"],
-        ["shell:barbottom", "Move the bar to the bottom", "bar bottom move position edge", "arrow-down", "Shell"],
-        ["panel:keys", "Keys", "keys shortcuts bindings", "keyboard", "Panel"],
-        ["panel:keyboard", "Keyboard", "keyboard layout language persian farsi input repeat", "languages", "Panel"],
-        ["shell:projects", "Projects", "projects switch workspace", "folder", "Shell"],
-        ["panel:project", "New project", "new project add folder repository git", "plus", "Panel"],
-        ["power:lock", "Lock", "lock screen", "lock", "Session"],
-        ["power:suspend", "Sleep", "sleep suspend", "moon", "Session"],
-        ["power:logout", "Log out", "log out logout exit", "log-out", "Session"],
-        ["power:reboot", "Restart", "restart reboot", "rotate", "Session"],
-        ["power:poweroff", "Shut down", "shut down shutdown power off", "power", "Session"]
-    ]
+    // The shell's own entries come from actions.json (ADR 0196): every
+    // action with a menu group. [id, title, words to match, icon, kind].
+    readonly property var kindOf: ({ panel: "Panel", toggle: "Switch", tool: "Tool", shell: "Shell", power: "Session", menu: "Menu" })
+    readonly property var places: Actions.menuActions.map(a => [a.id, a.title, a.words || "", a.icon || "", root.kindOf[a.id.slice(0, a.id.indexOf(":"))] || "Shell"])
 
-    // The menu at rest (ADR 0195): a short list of groups, each opened
-    // with Enter or Right; typing searches everything at once.
+    // The menu at rest (ADR 0195): its groups, from actions.json, each
+    // opened with Enter or Right; typing searches everything at once.
     // [id, title, icon, words]
-    readonly property var groups: [
-        ["apps", "Apps", "layout-grid", "apps applications programs"],
-        ["projects", "Projects", "folder", "projects workspace repository"],
-        ["style", "Style", "brush", "style appearance look theme"],
-        ["setup", "Setup", "sliders", "setup settings preferences"],
-        ["switches", "Switches", "toggle", "switches toggles quick"],
-        ["tools", "Tools", "wrench", "tools capture screenshot record"],
-        ["session", "Session", "power", "session power lock sleep restart shut down"]
-    ]
+    readonly property var groups: Actions.groups.map(g => [g.id, g.title, g.icon, g.words])
     // The group an item lives in.
     function groupOf(it) {
-        const id = it.id;
-        if (id.startsWith("app:")) return "apps";
-        if (id === "shell:projects" || id === "panel:project") return "projects";
-        if (id === "menu:appearance" || id.startsWith("shell:bar")) return "style";
-        if (id.startsWith("toggle:")) return "switches";
-        if (id.startsWith("tool:")) return "tools";
-        if (id.startsWith("power:")) return "session";
-        return "setup";
+        if (it.id.startsWith("app:")) return "apps";
+        const a = Actions.byId(it.id);
+        return a && a.group ? a.group : "setup";
     }
     function groupItems() {
         return root.groups.map(g => ({ id: "group:" + g[0], title: g[1], words: g[3], icon: g[2], kind: "Group", entry: null }));
@@ -166,6 +126,7 @@ Singleton {
         if (kind === "app") it.entry.execute();
         else if (kind === "panel") Ui.open(name);
         else if (kind === "shell" && name === "projects") Ui.toggleSwitcher();
+        else if (kind === "shell" && name === "focus") Focus.toggle();
         else if (kind === "shell" && name === "barmode") Ui.toggleBarMode();
         else if (kind === "shell" && name === "bartop") Ui.setBarEdge("top");
         else if (kind === "shell" && name === "barbottom") Ui.setBarEdge("bottom");

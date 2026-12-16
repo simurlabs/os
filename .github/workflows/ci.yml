@@ -100,6 +100,7 @@ jobs:
       # ADR 0185-0188: the bar, its panels, their keys and the menu agree.
       - run: bash tests/shell_bar_test.sh
       - run: bash tests/shell_appearance_test.sh
+      - run: bash tests/actions_test.sh
       # ADR 0194: notifications in the shell (what a card draws, codes,
       # quiet hours, the centre, the key, mako only as the fallback).
       - run: bash tests/shell_notifications_test.sh
