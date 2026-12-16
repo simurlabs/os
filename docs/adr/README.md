@@ -184,3 +184,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0205](0205-keyboard-and-touchpad.md) | Keyboard and touchpad, one calm panel: layout typing now first, plain rows, touchpad and mouse through `simurvan pointer` | proposed (2026-12-16) |
 | [0206](0206-calendar-quiet-and-minimal.md) | Calendar, quiet and minimal: today large, the month as bare numbers, arrows choose a day, the chosen day said with how far it is | proposed (2026-12-16) |
 | [0207](0207-notifications-calm-and-whole.md) | Notifications, calm and whole: how many are new first, quiet rows with no box, actions as words, C twice clears all, the keyboard stays | proposed (2026-12-16) |
+| [0208](0208-quieter-panels.md) | Quieter panels: headers carry only the title, key hints show only once the keyboard is in use, no app marks or counts in notifications | proposed (2026-12-16) |

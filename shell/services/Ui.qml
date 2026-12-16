@@ -11,6 +11,10 @@ Singleton {
 
     // "" (closed) or one of `pages`.
     property string page: ""
+    // The keys at a panel's foot show only once the keyboard is in use
+    // (ADR 0208): a panel opened by its key or from bar mode, or any key
+    // pressed in it. A click opens it without them.
+    property bool keysShown: false
     // The page a sub-page returns to with Esc, or "" to close.
     property string parentPage: ""
     property bool switcher: false
@@ -78,6 +82,7 @@ Singleton {
 
     function open(name, from) {
         if (pages.indexOf(name) < 0) return;
+        root.keysShown = root.barMode;
         root.barMode = false;
         root.switcher = false;
         root.parentPage = from || "";

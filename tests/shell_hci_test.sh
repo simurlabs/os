@@ -89,6 +89,21 @@ ok("Keyboard keys follow the chosen row", "hints: root.hints" in kp and '["Alt+â
 ok("Keyboard keeps the keyboard when the list is made again", "function refind()" in kp and "KeyNavigation" not in kp)
 ok("Keyboard has no ring round rows", "FocusRing" not in kp)
 
+# ADR 0208: quieter panels.
+ph = rd("shell/components/PageHeader.qml")
+kh = rd("shell/components/KeyHints.qml")
+ui = rd("shell/services/Ui.qml")
+pn = rd("shell/panels/Panel.qml")
+sh = rd("shell/shell.qml")
+ok("Headers carry only the back arrow, the title and an optional control", "KeyChord" not in ph and "accentSoft" not in ph and "property string icon" not in ph)
+ok("The keys at the foot show only once the keyboard is in use", "visible: Ui.keysShown" in kh and "property bool keysShown: false" in ui)
+ok("The keys at the foot are quiet words: no boxes, no line above", "Rectangle" not in kh and "border" not in kh)
+ok("A click opens a panel without the keys; bar mode with them", "root.keysShown = root.barMode;" in ui)
+ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and "Ui.keysShown = true;\n                if (k === Qt.Key_Escape)" in pn)
+ok("Wi-Fi numbers show only once the keyboard is in use", "visible: Ui.keysShown" in wr)
+np = rd("shell/panels/pages/NotificationsPage.qml")
+ok("Notifications name the app in quiet words, with no mark, count or x", "AppMark" not in np and "Close every" not in np)
+
 print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY

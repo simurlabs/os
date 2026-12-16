@@ -1,14 +1,15 @@
 import QtQuick
 import qs.services
 
-// The keys that work on this panel, shown at its foot.
+// The keys that work on this panel, shown at its foot once the keyboard is
+// in use (ADR 0208): quiet words, no boxes, no line above.
 Item {
     id: root
     property var hints: []   // [[key, label], ...]
+    visible: Ui.keysShown
     // As tall as its lines: a narrow panel wraps them downward, never over
     // the rows above (ADR 0198).
-    implicitHeight: flow.implicitHeight + 14
-    Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.border }
+    implicitHeight: visible ? flow.implicitHeight + 14 : 0
     Flow {
         id: flow
         anchors.left: parent.left
@@ -21,16 +22,19 @@ Item {
             Row {
                 required property var modelData
                 spacing: 5
-                Rectangle {
-                    width: keyText.implicitWidth + 12
-                    height: 20
-                    radius: Theme.radiusControl
-                    color: Theme.raised
-                    border.color: Theme.border
-                    border.width: 1
-                    Label { id: keyText; anchors.centerIn: parent; text: modelData[0]; font.pixelSize: 11; color: Theme.subtext }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData[0]
+                    small: true
+                    font.weight: Font.DemiBold
+                    color: Theme.subtext
                 }
-                Label { anchors.verticalCenter: parent.verticalCenter; text: modelData[1]; small: true; color: Theme.muted }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData[1]
+                    small: true
+                    color: Theme.muted
+                }
             }
         }
     }

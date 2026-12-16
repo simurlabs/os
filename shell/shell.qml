@@ -83,7 +83,7 @@ ShellRoot {
 
         // A page of Ui.pages: wifi, bluetooth, sound, display, battery,
         // calendar, power, keys, project, keyboard, media, notifications.
-        function toggle(page: string): void { Ui.toggle(page); }
+        function toggle(page: string): void { Ui.toggle(page); Ui.keysShown = true; }
         // The Simurvan menu (ADR 0188).
         function launcher(): void { Ui.launcher(); }
         // A page inside the menu: appearance (ADR 0195).
@@ -98,11 +98,11 @@ ShellRoot {
         function barmode(): void { Ui.toggleBarMode(); }
         // Where the bar sits (ADR 0191): top or bottom.
         function bar(edge: string): void { Ui.setBarEdge(edge); }
-        function open(page: string): void { Ui.open(page); }
+        function open(page: string): void { Ui.open(page); Ui.keysShown = true; }
         function close(): void { Ui.close(); Ui.switcher = false; }
         function projects(): void { Ui.toggleSwitcher(); }
         // The notification centre (ADR 0194).
-        function notifications(): void { Ui.toggle("notifications"); }
+        function notifications(): void { Ui.toggle("notifications"); Ui.keysShown = true; }
         function focus(): void { Focus.toggle(); }
         // Brightness in percent, the OSD showing it (keys, scripts).
         function brightness(percent: int): void { Status.setBrightness(Math.max(1, Math.min(100, percent))); }

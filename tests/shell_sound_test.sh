@@ -50,7 +50,7 @@ ok("the device in use has a check, no filled band", "inUse" in page and "current
 ok("moving a muted column unmutes it", "node.audio.muted = false; node.audio.volume = v / 100" in page)
 ok("the column last chosen keeps the keyboard", "onItemAdded" in page and "root.at = index" in page and "!root.focusInside()" in page)
 ok("devices only when there is a choice", "root.sinks.length + root.sources.length > 2 ? root.sinks.concat(root.sources) : []" in page)
-ok("key hints are as tall as their lines", "implicitHeight: flow.implicitHeight" in hints and "anchors.bottom: parent.bottom" not in hints)
+ok("key hints are as tall as their lines", "flow.implicitHeight + 14" in hints and "anchors.bottom: parent.bottom" not in hints)
 
 n = len(fails)
 print(f"shell sound: {passed[0]} passed, {n} failed")

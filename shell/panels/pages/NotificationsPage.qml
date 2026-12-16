@@ -310,39 +310,14 @@ FocusScope {
                     width: parent ? parent.width : 0
                     spacing: 2
 
-                    // The app: its mark, its name, how many there are.
-                    RowLayout {
+                    // The app, by name; nothing else.
+                    Label {
                         Layout.fillWidth: true
                         Layout.bottomMargin: 2
-                        spacing: 8
-                        AppMark {
-                            row: group.modelData.rows[0]
-                            size: 16
-                        }
-                        Label {
-                            text: group.modelData.app.toUpperCase()
-                            small: true
-                            font.letterSpacing: 1
-                            font.weight: Font.DemiBold
-                            color: Theme.muted
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                        }
-                        Label {
-                            visible: group.modelData.rows.length > 1
-                            text: group.modelData.rows.length
-                            small: true
-                            font.features: {
-                                "tnum": 1
-                            }
-                            color: Theme.muted
-                        }
-                        IconButton {
-                            name: "x"
-                            size: 12
-                            label: "Close every " + group.modelData.app + " notification"
-                            onClicked: Notifications.dismissApp(group.modelData.app)
-                        }
+                        text: group.modelData.app
+                        small: true
+                        color: Theme.muted
+                        elide: Text.ElideRight
                     }
 
                     Repeater {
@@ -508,7 +483,7 @@ FocusScope {
                             id: actRow
                             spacing: 6
                             Label {
-                                visible: note.selected
+                                visible: note.selected && Ui.keysShown
                                 text: act.index + 1
                                 small: true
                                 font.family: Theme.fontMono

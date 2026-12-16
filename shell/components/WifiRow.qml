@@ -76,7 +76,9 @@ FocusScope {
         id: num
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: 14
+        // Its number only once the keyboard is in use (ADR 0208).
+        visible: Ui.keysShown
+        width: visible ? 14 : 0
         text: row.number > 0 && row.number < 10 ? String(row.number) : ""
         small: true
         font.family: Theme.fontMono
@@ -85,7 +87,7 @@ FocusScope {
     SignalBars {
         id: bars
         anchors.left: num.right
-        anchors.leftMargin: 6
+        anchors.leftMargin: num.visible ? 6 : 0
         anchors.verticalCenter: parent.verticalCenter
         signal: row.net ? row.net.signal : 0
         color: row.selected ? Theme.accent : Theme.text

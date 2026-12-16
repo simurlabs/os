@@ -76,6 +76,7 @@ PanelWindow {
 
             Keys.onPressed: event => {
                 const k = event.key;
+                Ui.keysShown = true;
                 if (k === Qt.Key_Escape) Ui.back();
                 else if (k === Qt.Key_Down || k === Qt.Key_J) move(true);
                 else if (k === Qt.Key_Up || k === Qt.Key_K) move(false);

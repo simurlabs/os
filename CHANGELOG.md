@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Quieter panels; ADR 0208)
+
+- Panel headers show only the title (and back on a sub-page); the keys at a panel's foot and Wi-Fi's network numbers show only once the keyboard is in use, as quiet words; notifications name each app without a mark, count or x. Tests: `tests/shell_hci_test.sh`.
+
 ### Changed (Notifications, calm and whole; ADR 0207)
 
 - The notification centre opens on how many are new and from how many apps (or why cards wait); do not disturb and quiet hours are plain rows; notifications are quiet rows with no box and their actions as words; 1 to 3 run them, Delete closes one, Shift+Delete an app's, and C twice clears all. What just happened is said for a moment, and the keyboard stays on the panel. Tests: `tests/shell_notifications_test.sh`.
