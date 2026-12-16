@@ -72,7 +72,7 @@ FocusScope {
         KeyHints {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            hints: [["←→", "Volume"], ["M", "Mute"], ["Enter", "Use device"], ["Esc", "Back"]]
+            hints: [["←→", "Volume"], ["M", "Mute"], ["Enter", "Use device"], ["Esc", Ui.parentPage !== "" ? "Back" : "Close"]]
         }
     }
 }

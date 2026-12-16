@@ -3,11 +3,14 @@ import QtQuick.Layouts
 import qs.services
 import qs.components
 
-// Wi-Fi: the radio, every network in range, and the password prompt.
+// Wi-Fi: the radio, every network in range, and the sign-in: a password,
+// or for a work or school (802.1X) network a user name, a password, the
+// method and the server's domain, all here (ADR 0187: never another tool).
 // R rescans. Delete forgets a saved network. Ctrl+H shows the password.
 FocusScope {
     id: root
-    property Item first: Ui.wifiTarget !== "" ? (hidden ? ssidField.input : passField.input) : radio
+    property Item first: Ui.wifiTarget !== "" ? (hidden ? ssidField.input : (Ui.wifiEnterprise ? userField.input : passField.input)) : radio
+    property string eap: "peap"
     property bool hidden: false
     implicitHeight: col.implicitHeight
 
@@ -16,13 +19,13 @@ FocusScope {
     Connections {
         target: Ui
         function onWifiTargetChanged() {
-            if (Ui.wifiTarget !== "") Qt.callLater(() => passField.input.forceActiveFocus());
+            if (Ui.wifiTarget !== "") Qt.callLater(() => (Ui.wifiEnterprise ? userField : passField).input.forceActiveFocus());
         }
     }
-    Component.onDestruction: Ui.wifiTarget = ""
+    Component.onDestruction: { Ui.wifiTarget = ""; Ui.wifiEnterprise = false; }
 
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_R && !(passField.input.activeFocus || ssidField.input.activeFocus)) {
+        if (event.key === Qt.Key_R && !(passField.input.activeFocus || ssidField.input.activeFocus || userField.input.activeFocus || domainField.input.activeFocus)) {
             Status.scan(true); event.accepted = true;
         } else if (event.key === Qt.Key_Escape && Ui.wifiTarget !== "") {
             cancel(); event.accepted = true;
@@ -31,9 +34,12 @@ FocusScope {
 
     function cancel() {
         Ui.wifiTarget = "";
+        Ui.wifiEnterprise = false;
         root.hidden = false;
         passField.text = "";
         ssidField.text = "";
+        userField.text = "";
+        domainField.text = "";
         radio.forceActiveFocus();
     }
     function submit() {
@@ -41,9 +47,17 @@ FocusScope {
         if (ssid === "") return;
         // An empty field is no password: an open hidden network takes none,
         // and Status.connect pipes any string, even "" (audit UI-11).
-        Status.connect(ssid, passField.text !== "" ? passField.text : undefined);
+        if (Ui.wifiEnterprise) {
+            if (userField.text.trim() === "") { userField.input.forceActiveFocus(); return; }
+            Status.connect(ssid, passField.text, {
+                identity: userField.text.trim(), eap: root.eap, domain: domainField.text.trim()
+            });
+        } else {
+            Status.connect(ssid, passField.text !== "" ? passField.text : undefined);
+        }
         passField.text = "";      // never kept in the UI
         Ui.wifiTarget = "";
+        Ui.wifiEnterprise = false;
         root.hidden = false;
         radio.forceActiveFocus();
     }
@@ -89,7 +103,8 @@ FocusScope {
                 spacing: 8
                 Label {
                     Layout.fillWidth: true
-                    text: root.hidden ? "Connect to a hidden network" : ("Password for " + Ui.wifiTarget)
+                    text: root.hidden ? "Connect to a hidden network"
+                        : (Ui.wifiEnterprise ? ("Sign in to " + Ui.wifiTarget) : ("Password for " + Ui.wifiTarget))
                     strong: true
                 }
                 Field {
@@ -100,11 +115,44 @@ FocusScope {
                     onAccepted: passField.input.forceActiveFocus()
                 }
                 Field {
+                    id: userField
+                    Layout.fillWidth: true
+                    visible: Ui.wifiEnterprise && !root.hidden
+                    placeholder: "User name"
+                    onAccepted: passField.input.forceActiveFocus()
+                }
+                Field {
                     id: passField
                     Layout.fillWidth: true
                     secret: true
                     placeholder: "Password"
+                    onAccepted: Ui.wifiEnterprise ? domainField.input.forceActiveFocus() : root.submit()
+                }
+                Segmented {
+                    Layout.fillWidth: true
+                    visible: Ui.wifiEnterprise && !root.hidden
+                    label: "Sign-in method"
+                    options: [{ id: "peap", label: "PEAP" }, { id: "ttls", label: "TTLS" }]
+                    current: root.eap
+                    onChosen: id => root.eap = id
+                }
+                Field {
+                    id: domainField
+                    Layout.fillWidth: true
+                    visible: Ui.wifiEnterprise && !root.hidden
+                    placeholder: "Server domain (optional), e.g. radius.example.org"
                     onAccepted: root.submit()
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: Ui.wifiEnterprise && !root.hidden
+                    text: domainField.text.trim() === ""
+                        ? "Without the server's domain its certificate is not checked."
+                        : "The server must prove it is " + domainField.text.trim() + "."
+                    color: domainField.text.trim() === "" ? Theme.subtext : Theme.success
+                    small: true
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideNone
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -166,7 +214,7 @@ FocusScope {
         KeyHints {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            hints: [["Enter", "Connect"], ["R", "Rescan"], ["Del", "Forget"], ["Esc", "Back"]]
+            hints: [["Enter", "Connect"], ["R", "Rescan"], ["Del", "Forget"], ["Esc", Ui.parentPage !== "" ? "Back" : "Close"]]
         }
     }
 }

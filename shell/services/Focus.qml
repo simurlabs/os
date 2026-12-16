@@ -3,7 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 
-// A focus session timer (MOD+M). The island shows it while it runs.
+// A focus session timer (SUPER+M). The bar shows it while it runs.
 Singleton {
     id: root
 

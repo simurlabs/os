@@ -1,15 +1,23 @@
 -- Simurvan: every key (system layer). Grouped as in
--- /usr/share/doc/simurvan/KEYBINDINGS.md (MOD+/ shows it):
---   MOD = go/open, MOD+SHIFT = move/stronger, MOD+CTRL = system.
---   MOD+ALT is yours: Simurvan never binds it.
+-- /usr/share/doc/simurvan/KEYBINDINGS.md (SUPER+/ shows them, in the
+-- shell's keys panel):
+--   SUPER = go/open, SUPER+SHIFT = move/stronger, SUPER+CTRL = system.
+--   SUPER+ALT is yours: Simurvan never binds it.
+-- The keys the shell shows are in shell/services/Shortcuts.qml; a test
+-- holds the two to each other (ADR 0187).
 -- Your keys go in ~/.config/simurvan/keys.lua (hl.unbind first to take
 -- over one of these).
 
-local MOD = "SUPER"
+local SUPER = "SUPER"
 local panel = "qs -p /usr/share/simurvan/shell ipc call shell"
 local apps = simurvan.apps
 
-local function key(chord) return MOD .. " + " .. chord end
+local function key(chord) return SUPER .. " + " .. chord end
+-- The shell when it runs, else this fallback (ADR 0188): a key never does
+-- nothing because the shell is restarting.
+local function shell(call, fallback)
+    return run(panel .. " " .. call .. " || " .. fallback)
+end
 local function run(cmd) return hl.dsp.exec_cmd(cmd) end
 -- Apps start with this machine's client environment (simurvan.client,
 -- ADR 0036). open-app tells you when the app is not installed yet
@@ -19,11 +27,11 @@ local function open(cmd) return app("/usr/share/simurvan/bin/open-app " .. cmd) 
 
 ------------------------------------------------------------ Core
 hl.bind(key("Return"), app(apps.terminal))
-hl.bind(key("Space"), app(apps.launcher))
+hl.bind(key("Space"), shell("launcher", simurvan.client .. apps.launcher))
 hl.bind(key("E"), app(apps.files))
 hl.bind(key("B"), open(apps.browser))
 hl.bind(key("N"), app(apps.editor))
-hl.bind(key("slash"), app(apps.terminal .. " -e less /usr/share/doc/simurvan/KEYBINDINGS.md"))
+hl.bind(key("slash"), run(panel .. " toggle keys"))
 hl.bind(key("Q"), hl.dsp.window.close())
 
 ------------------------------------------------------------ Projects
@@ -58,7 +66,11 @@ hl.bind(key("CTRL + W"), run(panel .. " toggle wifi"))
 hl.bind(key("CTRL + B"), run(panel .. " toggle bluetooth"))
 hl.bind(key("CTRL + A"), run(panel .. " toggle sound"))
 hl.bind(key("CTRL + D"), run(panel .. " toggle display"))
+hl.bind(key("CTRL + M"), run(panel .. " toggle monitor"))
+hl.bind(key("CTRL + P"), run(panel .. " toggle battery"))
+hl.bind(key("CTRL + C"), run(panel .. " toggle calendar"))
 hl.bind(key("CTRL + Escape"), run(panel .. " toggle power"))
+hl.bind(key("CTRL + N"), run(panel .. " toggle project"))
 -- hyprlock itself, never only a lock request through logind (audit UI-3:
 -- with no hypridle listening, that request locks nothing). It works on the
 -- lock screen too (ADR 0157): when the lock screen died and left the

@@ -22,11 +22,17 @@ ListRow {
     }
     onActivated: {
         if (net.active) return;
-        // Saved and open networks connect at once. Enterprise and WEP need no
-        // password prompt: simurvan refuses them with a clear reason, which
-        // the page shows.
-        if (net.known || ["open", "enterprise", "wep"].includes(net.security)) Status.connect(net.ssid);
-        else { Ui.wifiTarget = net.ssid; Ui.open("wifi", Ui.page === "quick" ? "quick" : ""); }
+        // Saved and open networks connect at once. WEP needs no prompt:
+        // simurvan refuses it with a clear reason, which the page shows. An
+        // enterprise network asks for its user name and password right on
+        // the Wi-Fi page (ADR 0187), as a password network asks for its
+        // password.
+        if (net.known || ["open", "wep"].includes(net.security)) Status.connect(net.ssid);
+        else {
+            Ui.wifiEnterprise = net.security === "enterprise";
+            Ui.wifiTarget = net.ssid;
+            Ui.open("wifi", Ui.page === "quick" ? "quick" : "");
+        }
     }
     onRemoved: if (net.known) Status.forget(net.ssid)
 }

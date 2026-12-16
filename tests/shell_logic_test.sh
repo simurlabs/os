@@ -171,19 +171,26 @@ ok("SH-L5: an ordinary name is passed as it is",
 // Whatever the name, it is the last argument and the one before it is "--":
 // nothing after "--" is an option, and nothing before it came from the name.
 const names = ["-", "--", "-G", "--password-stdin", "-- x", "Cafe -h", "--=x"];
+ok("0187: an enterprise network: the user name, the method and the domain, each one argument",
+   same(connect("Corp", true, { identity: "-saman", eap: "ttls", domain: "corp.example" }),
+        ["wifi", "connect", "--password-stdin", "--identity=-saman", "--eap=ttls", "--domain=corp.example", "--", "Corp"]));
+ok("0187: an enterprise network with no domain is PEAP unless told",
+   same(connect("Corp", true, { identity: "saman" }), ["wifi", "connect", "--password-stdin", "--identity=saman", "--eap=peap", "--", "Corp"]));
 ok("SH-L5: every name is the last argument, straight after --",
-   names.every(n => [connect(n, false), connect(n, true), forget(n)].every(a =>
+   names.every(n => [connect(n, false), connect(n, true), connect(n, true, { identity: n }), forget(n)].every(a =>
        a.length >= 2 && a[a.length - 1] === n && a[a.length - 2] === "--" && a.indexOf("--") === a.length - 2)));
 ')
 check "SH-L5: Status.qml imports the argument lists" grep -qF 'import "WifiArgs.js" as WifiArgs' "$STATUS"
-check "SH-L5: Status.qml connects and forgets only through them" bash -c 'grep -qF "WifiArgs.connect(ssid, password !== undefined)" "$1" && grep -qF "WifiArgs.forget(ssid)" "$1"' _ "$STATUS"
+check "SH-L5: Status.qml connects and forgets only through them" bash -c 'grep -qF "WifiArgs.connect(ssid, password !== undefined, enterprise)" "$1" && grep -qF "WifiArgs.forget(ssid)" "$1"' _ "$STATUS"
 check "SH-L5: no Wi-Fi argument list of Status.qml puts a name before --" bash -c '! grep -qE "\[\"wifi\", \"(connect|forget)\"" "$1"' _ "$STATUS"
 # Audit UI-11: the Wi-Fi page passed its password field as it was, so an
 # empty field was still a password (Status.qml adds --password-stdin for
 # anything but undefined) and an open hidden network got "needs a
 # password". An empty field is no password.
 WP=$ROOT/shell/panels/pages/WifiPage.qml
-check "UI-11: the Wi-Fi page sends a password only when one was typed" bash -c 'grep -qxF "        Status.connect(ssid, passField.text !== \"\" ? passField.text : undefined);" "$1" && [ "$(grep -c "Status.connect(" "$1")" = 1 ]' _ "$WP"
+# An enterprise network (ADR 0187) always has its password: the only other
+# call, inside `if (Ui.wifiEnterprise)`.
+check "UI-11: the Wi-Fi page sends a password only when one was typed" bash -c 'grep -qxF "            Status.connect(ssid, passField.text !== \"\" ? passField.text : undefined);" "$1" && [ "$(grep -c "Status.connect(" "$1")" = 2 ] && grep -qxF "        if (Ui.wifiEnterprise) {" "$1"' _ "$WP"
 
 # ---- ADR 0072: the login screen's layout, the boot screen's (Zafaran.js)
 Z=$ROOT/shell/greeter/Zafaran.js
@@ -356,7 +363,7 @@ check "the speed line says when the desktop's first frame was on every screen (f
 check "0074: logout fades the cover in, then Hyprland exits" bash -c 'grep -A9 "id: fadeIn" "$1" | grep -qF "onFinished: leave.running = true" && grep -qF "command: [\"hyprctl\", \"dispatch\", \"hl.dsp.exit()\"]" "$1"' _ "$C2"
 check "0074: the power page logs out through the cover" grep -qF 'Ui.logout();' "$ROOT/shell/panels/pages/PowerPage.qml"
 check "0074: the shell starts the wallpaper and the cover" bash -c 'grep -qF "Wallpaper {}" "$1" && grep -qF "HandoffCover {}" "$1"' _ "$ROOT/shell/shell.qml"
-check "0074: the wallpaper, the island and the rail each say they are up" bash -c 'grep -qF "Ui.handoffScreen(\"wallpaper\")" "$1" && grep -qF "Ui.handoffScreen(\"island\")" "$2" && grep -qF "Ui.handoffScreen(\"rail\")" "$3"' _ "$ROOT/shell/bar/Wallpaper.qml" "$ROOT/shell/bar/Island.qml" "$ROOT/shell/bar/Rail.qml"
+check "0074: the wallpaper, the island and the rail each say they are up" bash -c 'grep -qF "Ui.handoffScreen(\"wallpaper\")" "$1" && grep -qF "Ui.handoffScreen(\"island\")" "$2" && grep -qF "Ui.handoffScreen(\"rail\")" "$3"' _ "$ROOT/shell/bar/Wallpaper.qml" "$ROOT/shell/bar/Bar.qml" "$ROOT/shell/bar/Rail.qml"
 check "0074: the wallpaper is the theme's base, under everything" bash -c 'grep -qF "color: shown ? Theme.base : \"transparent\"" "$1" && grep -qF "WlrLayer.Background" "$1" && grep -qF "\"simurvan-wallpaper\"" "$1"' _ "$ROOT/shell/bar/Wallpaper.qml"
 # ADR 0074, amended 2026-12-09 (ISO E2E dual-boot run 48300568058: the
 # wallpaper's light, then the cover): nothing lighter than the cover before it.
@@ -421,7 +428,7 @@ const fs = require("fs"), path = require("path");
 const dir = process.env.SHELL_DIR;
 const ok = (name, cond) => console.log((cond ? "PASS " : "FAIL ") + name);
 const comp = n => fs.readFileSync(path.join(dir, "components", n + ".qml"), "utf8");
-const names = { Button: 'label !== "" ? label : text', Toggle: "label", Tile: "title", Segmented: "label", SliderRow: "label", ListRow: "title", Field: "root.placeholder", Pill: "label" };
+const names = { Button: 'label !== "" ? label : text', Toggle: "label", Tile: "title", Segmented: "label", SliderRow: "label", ListRow: "title", Field: "root.placeholder", Pill: "label", BarCell: "label" };
 for (const [n, name] of Object.entries(names)) {
     const t = comp(n);
     ok("UI-6: " + n + " has an accessible role", /^\s+Accessible\.role: Accessible\.\w+$/m.test(t));
@@ -437,7 +444,7 @@ walk(dir);
 let uses = 0;
 for (const f of files.filter(f => path.dirname(f) !== path.join(dir, "components"))) {
     const t = fs.readFileSync(f, "utf8");
-    const re = /\b(Toggle|SliderRow|Segmented|Pill) \{/g;
+    const re = /\b(Toggle|SliderRow|Segmented|Pill|BarCell) \{/g;
     let m;
     while ((m = re.exec(t))) {
         let depth = 0, j = m.index + m[0].length - 1;
@@ -455,7 +462,7 @@ ok("UI-6: the controls that need a label were found (" + uses + ")", uses >= 14)
 JS
 )
 check "UI-6: the rail's projects and its Add are named buttons" bash -c 'grep -qxF "                Accessible.name: \"Project \" + modelData.name + (current ? \", current\" : \"\")" "$1" && grep -qxF "            Accessible.name: \"Add a project\"" "$1"' _ "$ROOT/shell/components/RailList.qml"
-check "UI-6: the island's workspace dots are named buttons" grep -qxF '                            Accessible.name: "Workspace " + modelData + (active ? ", current" : "")' "$ROOT/shell/bar/Island.qml"
+check "UI-6: the bar's workspace squares are named buttons" grep -qxF '                            Accessible.name: "Workspace " + modelData + (active ? ", current" : "")' "$ROOT/shell/bar/Bar.qml"
 check "UI-6: the motion follows SIMURVAN_REDUCED_MOTION (set by the session and the login screen)" grep -qxF '    readonly property bool reducedMotion: Quickshell.env("SIMURVAN_REDUCED_MOTION") === "1"' "$ROOT/shell/services/Theme.qml"
 
 # ADR 0036's test-only switches are decided before any window exists: a

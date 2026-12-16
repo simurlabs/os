@@ -127,7 +127,7 @@ FocusScope {
         KeyHints {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            hints: [["Enter", "Connect"], ["S", "Scan"], ["Del", "Forget"], ["Esc", "Back"]]
+            hints: [["Enter", "Connect"], ["S", "Scan"], ["Del", "Forget"], ["Esc", Ui.parentPage !== "" ? "Back" : "Close"]]
         }
     }
 }

@@ -131,10 +131,11 @@ Singleton {
         scanList.running = true;
     }
 
-    function connect(ssid, password) {
+    // `enterprise`: { identity, eap, domain } for an 802.1X network.
+    function connect(ssid, password, enterprise) {
         root.wifiBusy = ssid;
         root.wifiError = "";
-        run(WifiArgs.connect(ssid, password !== undefined), (ok, err) => {
+        run(WifiArgs.connect(ssid, password !== undefined, enterprise), (ok, err) => {
             root.wifiBusy = "";
             root.wifiError = ok ? "" : (err || "Could not connect");
             scan(false);

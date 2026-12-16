@@ -3,6 +3,6 @@
 -- ~/.config/simurvan/ (monitors, env, input, look, apps, autostart, rules,
 -- keys), each loaded right after Simurvan's part of that section.
 -- Reference: https://wiki.hypr.land/  (Lua config, Hyprland 0.57+)
--- MOD+ALT is yours: Simurvan never binds it. Example:
+-- SUPER+ALT is yours: Simurvan never binds it. Example:
 --
 -- hl.config({ general = { gaps_out = 20 } })

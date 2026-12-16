@@ -35,6 +35,7 @@ macro_rules! tell {
 }
 
 mod machine;
+mod monitor_panel;
 mod shell_cmds;
 mod sys_cmds;
 mod theme_apply;
@@ -284,6 +285,34 @@ enum MonitorsCmd {
         #[arg(long = "skip", value_name = "OUTPUT")]
         skip: Vec<String>,
     },
+    /// The screens, their modes and the scales each mode takes, as JSON
+    /// (the Monitors panel, ADR 0189).
+    List,
+    /// Try a mode and scale on one screen: applied at once and put back by
+    /// itself after --seconds unless `keep` comes first.
+    Try {
+        /// The screen's connector (eDP-1, DP-2).
+        output: String,
+        /// WIDTHxHEIGHT@HZ, one the screen lists.
+        #[arg(long)]
+        mode: String,
+        /// One of the scales `list` gives for that mode (1, 1.25, 1.5, 2).
+        #[arg(long)]
+        scale: f64,
+        #[arg(long, default_value_t = monitor_panel::TRIAL_SECONDS)]
+        seconds: u64,
+    },
+    /// Keep the change being tried: written to the panel's block of
+    /// ~/.config/simurvan/monitors.lua.
+    Keep,
+    /// Put the change being tried back now (or after --after seconds, and
+    /// only the trial --trial names).
+    Revert {
+        #[arg(long)]
+        trial: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        after: u64,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -329,6 +358,18 @@ enum BootCmd {
 enum ProjectCmd {
     /// List projects as JSON.
     List {
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+    /// Add a project (the Projects panel's New project): a `[[project]]`
+    /// block appended to system.toml, checked before it is written; the
+    /// rest of the file is kept as it was.
+    Add {
+        /// 1-32 chars of a-z, 0-9 and `-`.
+        #[arg(long)]
+        name: String,
+        /// The project's folder; it must exist.
+        path: PathBuf,
         #[arg(long)]
         file: Option<PathBuf>,
     },
@@ -442,7 +483,7 @@ fn main() -> ExitCode {
         Command::PowerProfile { profile } => shell_cmds::power_profile(&profile),
         Command::Dnd { state } => shell_cmds::dnd(state),
         Command::NightLight { state } => shell_cmds::night_light(state),
-        Command::Project(ProjectCmd::List { file }) => shell_cmds::project_list(file),
+        Command::Project(c) => project(c),
         Command::Update {
             recover: true,
             reboot_if_needed,
@@ -482,6 +523,17 @@ fn main() -> ExitCode {
         Command::Machine(MachineCmd::DisplayRetry) => machine::display_retry(),
         Command::State { check } => sys_cmds::state(check),
         Command::Monitors(MonitorsCmd::Apply { dry_run, skip }) => machine::apply(dry_run, &skip),
+        Command::Monitors(MonitorsCmd::List) => monitor_panel::list(),
+        Command::Monitors(MonitorsCmd::Try {
+            output,
+            mode,
+            scale,
+            seconds,
+        }) => monitor_panel::try_change(&output, &mode, scale, seconds),
+        Command::Monitors(MonitorsCmd::Keep) => monitor_panel::keep(),
+        Command::Monitors(MonitorsCmd::Revert { trial, after }) => {
+            monitor_panel::revert(trial.as_deref(), after)
+        }
         Command::Hardware(HardwareCmd::Plan { json, root }) => hardware_plan(&root, json),
         Command::Hardware(HardwareCmd::Check { apply, root }) => hardware_check(&root, apply),
         Command::Hardware(HardwareCmd::Modules { root }) => hardware_modules(&root),
@@ -1213,6 +1265,96 @@ fn refused(e: &simurvan_config::Refused) -> ExitCode {
     ExitCode::from(EXIT_FAILED)
 }
 
+fn project(c: ProjectCmd) -> ExitCode {
+    match c {
+        ProjectCmd::List { file } => shell_cmds::project_list(file),
+        ProjectCmd::Add { name, path, file } => {
+            with_path(file, simurvan_config::default_path, |p| {
+                project_add(&p, &name, &path)
+            })
+        }
+    }
+}
+
+/// TOML's basic string for `s`: quotes, backslashes and control characters
+/// escaped.
+fn toml_string(s: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_control() => {
+                let _ = write!(out, "\\u{:04X}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The text of `config` with a project `name` at `folder` added at its end,
+/// checked as the whole file: a name taken or not valid, or a file that is
+/// not valid already, is refused with the reason.
+fn with_project(config: &str, name: &str, folder: &Path, at: &Path) -> Result<String, String> {
+    use std::fmt::Write as _;
+    let folder = folder.to_str().ok_or("the folder's name is not UTF-8")?;
+    let mut text = if config.trim().is_empty() {
+        "schema_version = 1\n".to_owned()
+    } else {
+        config.to_owned()
+    };
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    let _ = write!(
+        text,
+        "\n[[project]]\nname = {}\npath = {}\n",
+        toml_string(name),
+        toml_string(folder)
+    );
+    match simurvan_config::load_str(&text, at) {
+        Ok(l) if l.config.projects.iter().any(|p| p.name == name) => Ok(text),
+        Ok(_) => Err("the project could not be added".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn project_add(path: &Path, name: &str, folder: &Path) -> ExitCode {
+    if !folder.is_absolute() || !folder.is_dir() {
+        eprintln!("error: {} is not a folder", folder.display());
+        return ExitCode::from(EXIT_FAILED);
+    }
+    let config = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            eprintln!("error: could not read {}: {e}", path.display());
+            return ExitCode::from(EXIT_IO);
+        }
+    };
+    let text = match with_project(&config, name, folder, path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(EXIT_FAILED);
+        }
+    };
+    match write_atomic(path, text.as_bytes(), false) {
+        Ok(_) => {
+            say!("added project {name}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: could not write {}: {e}", path.display());
+            ExitCode::from(EXIT_IO)
+        }
+    }
+}
+
 fn config_init(path: &Path, force: bool) -> ExitCode {
     if path.exists() && !force {
         eprintln!(
@@ -1866,5 +2008,57 @@ mod read_for_owner_tests {
             config_get(&none, "schema_version", Some(me)),
             ExitCode::SUCCESS
         );
+    }
+}
+
+/// ADR 0187: a project is added from the shell, never in an editor.
+#[cfg(test)]
+mod project_add_tests {
+    #![allow(
+        clippy::unwrap_used,
+        reason = "a test fails loudly on a broken fixture"
+    )]
+    use super::{toml_string, with_project};
+    use std::path::Path;
+
+    const AT: &str = "/home/a/.config/simurvan/system.toml";
+
+    #[test]
+    fn a_project_is_appended_and_the_rest_is_kept() {
+        let config = "# mine\nschema_version = 1\n\n[appearance]\ntheme = \"shab\" # night\n";
+        let text = with_project(config, "web", Path::new("/home/a/web"), Path::new(AT)).unwrap();
+        assert!(text.starts_with(config));
+        assert!(text.ends_with("\n[[project]]\nname = \"web\"\npath = \"/home/a/web\"\n"));
+        let l = simurvan_config::load_str(&text, Path::new(AT)).unwrap();
+        assert_eq!(l.config.appearance.theme, "shab");
+    }
+
+    #[test]
+    fn no_file_is_a_new_one() {
+        let text = with_project("", "web", Path::new("/w"), Path::new(AT)).unwrap();
+        assert_eq!(
+            text,
+            "schema_version = 1\n\n[[project]]\nname = \"web\"\npath = \"/w\"\n"
+        );
+    }
+
+    #[test]
+    fn a_name_taken_or_not_valid_is_refused() {
+        let one = with_project("", "web", Path::new("/w"), Path::new(AT)).unwrap();
+        assert!(with_project(&one, "web", Path::new("/x"), Path::new(AT)).is_err());
+        assert!(with_project("", "Web Site", Path::new("/w"), Path::new(AT)).is_err());
+        assert!(with_project("not = [toml", "web", Path::new("/w"), Path::new(AT)).is_err());
+    }
+
+    #[test]
+    fn a_folder_with_quotes_stays_one_string() {
+        let odd = "/home/a/my \"best\" \\ app\u{7}";
+        assert_eq!(
+            toml_string(odd),
+            "\"/home/a/my \\\"best\\\" \\\\ app\\u0007\""
+        );
+        let text = with_project("", "app", Path::new(odd), Path::new(AT)).unwrap();
+        let l = simurvan_config::load_str(&text, Path::new(AT)).unwrap();
+        assert_eq!(l.config.projects[0].path, Path::new(odd));
     }
 }

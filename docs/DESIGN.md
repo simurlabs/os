@@ -1,4 +1,25 @@
-# Visual language: Chini
+# Visual language
+
+## Shab (the default, ADR 0186)
+
+The login's night carried onto the desktop: one night from the firmware's
+logo to your work. Night #1A1D24, saffron #D9B66C for what is lit and
+chosen, parchment text, firuze for the second voice, clay for what cannot
+be undone. **Every corner is square** (ADR 0185): the bar, the panels, the
+menu, every control; application windows square under a 2 px border.
+
+- **The bar** (ADR 0187): one square strip along the bottom edge. Every
+  part opens its own panel right above it, lit by a 2 px saffron line on
+  the side the panel opens; every panel has a key, shown in its header.
+- **The Simurvan menu** (ADR 0188): SUPER+Space, or the bar's saffron
+  square. Every app, every panel and the session in one list.
+- **Nothing sends you to a file.** Every setting the bar or the menu
+  reaches is a panel; Monitors tries a change for 15 s before it is kept
+  (ADR 0189).
+
+Chini, below, stays as the light theme.
+
+# Chini
 
 ![Chini concept (AI-generated mood image, not a screenshot)](assets/chini-concept.png)
 
@@ -9,19 +30,20 @@ a thread of turquoise, and geometric patterns.
 
 ## Five signature elements
 
-1. **No bar, no dock.** The screen belongs to your work.
+1. **No dock.** The screen belongs to your work. (Since ADR 0187 the
+   island is a slim square bar along the bottom edge.)
 2. **Project Rail** (left edge). A slim porcelain strip of project icons.
-   It is 6 px wide at rest and opens to 64 px while `MOD` is held or on hover.
+   It is 6 px wide at rest and opens to 64 px while `SUPER` is held or on hover.
    The active project sits on an `accent_soft` chip with a cobalt icon.
-   `MOD+P` opens the full switcher.
-3. **Context Island** (bottom center). One floating pill holds everything a
-   bar would: project name, git branch, focus mode, network, battery, clock.
-   It shrinks to a dot in focus mode.
+   `SUPER+P` opens the full switcher.
+3. **Context Island** (bottom center), replaced by the bar (ADR 0187):
+   one floating pill held everything a bar would: project name, git branch,
+   focus mode, network, battery, clock.
 4. **Every project has its own wallpaper tint.** The wallpaper is a girih
    pattern at 4% opacity, seeded from the project name, so each project
    feels different. The pattern lives only in the wallpaper; it is never used
    for icons.
-5. **Hold `MOD` to see the keys.** After 400 ms, every visible element shows
+5. **Hold `SUPER` to see the keys.** After 400 ms, every visible element shows
    its shortcut as a small porcelain chip. This is how the system teaches.
 
 ## Icons

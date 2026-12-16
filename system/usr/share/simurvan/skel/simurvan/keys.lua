@@ -1,4 +1,4 @@
--- Your keys. Loaded after Simurvan's (MOD+/ lists them). MOD+ALT is yours:
+-- Your keys. Loaded after Simurvan's (SUPER+/ lists them). SUPER+ALT is yours:
 -- Simurvan never binds it. To give one of Simurvan's chords a new job,
 -- unbind it first. Examples:
 --

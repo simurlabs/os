@@ -39,12 +39,19 @@ PanelWindow {
     Card {
         id: card
         // The panels section (ADR 0028 layers).
-        width: Layers.panels.width || 420
-        height: Math.min(page.item ? page.item.implicitHeight + 32 : 200, win.height - 140)
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.horizontalCenterOffset: 40
+        // ADR 0187: over the bar's cell that opens it, square to the bar,
+        // never off the screen; the keys panel (no cell) in the middle.
+        readonly property int barHeight: Layers.bar.height || 40
+        readonly property real anchorX: Ui.anchorFor(Ui.page, win.modelData ? win.modelData.name : "")
+        width: page.item && page.item.preferredWidth ? page.item.preferredWidth : (Layers.panels.width || 400)
+        height: Math.min(page.item ? page.item.implicitHeight + 32 : 200, win.height - barHeight - 48)
+        x: {
+            const w = win.width;
+            const want = anchorX < 0 ? (w - width) / 2 : anchorX - width / 2;
+            return Math.round(Math.max(8, Math.min(want, w - width - 8)));
+        }
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 14 + 56 + 16
+        anchors.bottomMargin: barHeight + 8
         clip: true
 
         // Swallow clicks so they do not close the panel.

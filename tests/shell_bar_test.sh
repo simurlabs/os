@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# The bar, its panels, their keys and the Simurvan menu (ADR 0185 to 0188),
+# read from the files themselves:
+#  - every panel has its page, and every bar cell opens a panel that exists;
+#  - every key the shell shows (services/Shortcuts.qml) is a key Hyprland
+#    binds (hypr/keys.lua) to that same panel, and every panel key bound is
+#    shown;
+#  - SUPER+Space opens the menu, with the launcher as the fallback when the
+#    shell is not running; SUPER+/ opens the keys panel, never a file in a
+#    terminal;
+#  - nothing the person sees says MOD;
+#  - square: no corner radius is a number in the shell's own QML, and a
+#    theme's 0 is square (not taken for "unset").
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+PASS=0 FAIL=0
+check() {
+    local name=$1; shift
+    if "$@" >/dev/null 2>&1; then PASS=$((PASS + 1)); echo "ok   $name"
+    else FAIL=$((FAIL + 1)); echo "FAIL $name"; fi
+}
+
+S=$ROOT/shell
+KEYS=$ROOT/system/usr/share/simurvan/hypr/keys.lua
+
+python3 - "$S" "$KEYS" <<'PY'
+import os, re, sys
+shell, keys_lua = sys.argv[1], sys.argv[2]
+fails = []
+def ok(name, cond):
+    print(("ok   " if cond else "FAIL ") + name)
+    if not cond:
+        fails.append(name)
+
+ui = open(os.path.join(shell, "services/Ui.qml")).read()
+pages = re.search(r'readonly property var pages: \[([^\]]*)\]', ui).group(1)
+pages = re.findall(r'"([a-z]+)"', pages)
+ok("there are panels", len(pages) >= 10)
+for p in pages:
+    f = os.path.join(shell, "panels/pages", p[0].upper() + p[1:] + "Page.qml")
+    ok(f"0187: the {p} panel has its page", os.path.isfile(f))
+
+# Each bar cell's page is a panel.
+cells = []
+for d in ("bar",):
+    for name in os.listdir(os.path.join(shell, d)):
+        if name.endswith(".qml"):
+            cells += re.findall(r'^\s*page: "([a-z]+)"$', open(os.path.join(shell, d, name)).read(), re.M)
+ok("0187: the bar has cells that open panels", len(cells) >= 6)
+for c in cells:
+    ok(f"0187: the bar's {c} cell opens a panel that exists", c in pages)
+for need in ("wifi", "sound", "battery", "calendar", "power", "display", "quick"):
+    ok(f"0187: the bar has a cell for {need}", need in cells)
+bt = open(os.path.join(shell, "bar/BluetoothCell.qml")).read()
+ok("0187: the bar has a cell for bluetooth", 'page: "bluetooth"' in bt)
+
+# Shown keys and bound keys are the same.
+sc = open(os.path.join(shell, "services/Shortcuts.qml")).read()
+shown = dict(re.findall(r'"([a-z]+)": \[("SUPER"[^\]]*)\]', sc))
+lua = open(keys_lua).read()
+bound = {}
+for chord, page in re.findall(r'hl\.bind\(key\("([^"]+)"\), run\(panel \.\. " toggle ([a-z]+)"\)\)', lua):
+    bound[page] = chord
+for page, keys in shown.items():
+    want = re.findall(r'"([^"]*)"', keys)[1:]
+    want = " + ".join({"Esc": "Escape", ",": "comma", "/": "slash"}.get(k, k) for k in want)
+    ok(f"0187: the key shown for {page} is bound to it ({want})", bound.get(page) == want)
+for page in bound:
+    ok(f"0187: the panel key bound for {page} is shown", page in shown)
+for page in pages:
+    ok(f"0187: the {page} panel has a key", page in shown)
+
+ok("0188: SUPER+Space opens the menu, the launcher when the shell is not there",
+   re.search(r'hl\.bind\(key\("Space"\), shell\("launcher", simurvan\.client \.\. apps\.launcher\)\)', lua) is not None
+   and 'return run(panel .. " " .. call .. " || " .. fallback)' in lua)
+ok("0187: SUPER+/ opens the keys panel", 'hl.bind(key("slash"), run(panel .. " toggle keys"))' in lua)
+ok("0187: no key opens a file in a terminal", re.search(r'-e (less|nvim|vi|nano) /', lua) is None)
+shellqml = open(os.path.join(shell, "shell.qml")).read()
+ok("0188: the shell answers `launcher`", "function launcher(): void { Ui.launcher(); }" in shellqml)
+ok("0188: the menu is made on every screen", re.search(r'Variants \{\s*model: Quickshell\.screens\s*Launcher \{\}', shellqml) is not None)
+
+# SUPER, never MOD, where a person reads a key.
+seen = []
+for base, _, files in os.walk(shell):
+    for n in files:
+        if n.endswith(".qml") or n.endswith(".js"):
+            t = open(os.path.join(base, n)).read()
+            if re.search(r'\bMOD\b', t):
+                seen.append(n)
+ok("0187: no shell file says MOD (" + ", ".join(seen) + ")", not seen)
+doc = open(os.path.join(shell, "..", "docs", "KEYBINDINGS.md")).read()
+ok("0187: the keys document says SUPER, never MOD", re.search(r'\bMOD\b', doc) is None and "SUPER+Space" in doc)
+
+# No setting sends anyone to another tool: no terminal program named in
+# the shell's text (Wi-Fi enterprise is a form on the Wi-Fi page).
+tools = []
+for base, _, files in os.walk(shell):
+    for n in files:
+        if n.endswith(".qml") or n.endswith(".js"):
+            if re.search(r'\b(nmtui|nmcli|bluetoothctl|wpa_cli)\b|"(less|nano|vim?)"|EDITOR', open(os.path.join(base, n)).read()):
+                tools.append(n)
+ok("0187: the shell names no terminal tool (" + ", ".join(tools) + ")", not tools)
+page = open(os.path.join(shell, "panels/pages/WifiPage.qml")).read()
+ok("0187: Wi-Fi asks an enterprise network's user name itself",
+   'id: userField' in page and 'identity: userField.text.trim()' in page)
+
+# Square (ADR 0185).
+literal = []
+allowed = {"BatteryIcon.qml", "Light.qml"}
+for base, _, files in os.walk(shell):
+    if os.path.basename(base) == "greeter":
+        continue
+    for n in files:
+        if n.endswith(".qml") and n not in allowed:
+            for i, line in enumerate(open(os.path.join(base, n)), 1):
+                if re.match(r'\s*radius: [0-9]', line):
+                    literal.append(f"{n}:{i}")
+ok("0185: no radius in the shell is a number (" + ", ".join(literal) + ")", not literal)
+theme = open(os.path.join(shell, "services/Theme.qml")).read()
+ok("0185: a theme's radius 0 is square, never the old 14",
+   "radius_window) ?? 0" in theme and "radius_control) ?? 0" in theme and "|| 14" not in theme and "|| 10" not in theme)
+ok("0186: the shell's fallback theme is the default, Shab", 'themes/shab.json"' in theme)
+
+sys.exit(1 if fails else 0)
+PY
+rc=$?
+check "the bar, panels, keys and menu agree (python, exit $rc)" test "$rc" -eq 0
+
+# The theme's 0 under Qt: `||` takes it for unset, `??` keeps it.
+if command -v node >/dev/null; then
+    check "0185: 0 ?? 14 is 0 (and 0 || 14 was 14)" node -e 'const d={radius_window:0}; process.exit((d.radius_window ?? 14) === 0 && (d.radius_window || 14) === 14 ? 0 : 1)'
+fi
+
+echo "shell bar: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

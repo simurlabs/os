@@ -8,10 +8,11 @@ import qs.services
 import qs.bar
 import qs.panels
 import qs.greeter
+import qs.launcher
 
-// Simurvan shell: the Project Rail, the Context Island and the panels.
+// Simurvan shell: the Project Rail, the bar, the panels and the menu.
 // Installed read-only at /usr/share/simurvan/shell, one directory per
-// part: bar/ (island, rail), panels/ (the panels and their pages),
+// part: bar/ (the bar, its tray, the rail), launcher/ (the menu), panels/ (the panels and their pages),
 // greeter/ (the login screen), services/, components/, settings/ (the
 // system layer of bar.json and panels.json; services/Layers.qml reads them
 // with /etc/simurvan and ~/.config/simurvan on top, ADR 0028).
@@ -51,7 +52,7 @@ ShellRoot {
     }
     Variants {
         model: shellRoot.drawNothing ? [] : Quickshell.screens
-        Island {}
+        Bar {}
     }
     Variants {
         model: shellRoot.drawNothing ? [] : Quickshell.screens
@@ -61,13 +62,20 @@ ShellRoot {
         model: Quickshell.screens
         Panel {}
     }
+    Variants {
+        model: Quickshell.screens
+        Launcher {}
+    }
     HandoffCover {}
 
     IpcHandler {
         target: "shell"
 
-        // quick | wifi | bluetooth | sound | display | power
+        // A page of Ui.pages: quick, wifi, bluetooth, sound, display,
+        // monitor, battery, calendar, power, keys.
         function toggle(page: string): void { Ui.toggle(page); }
+        // The Simurvan menu (ADR 0188).
+        function launcher(): void { Ui.launcher(); }
         function open(page: string): void { Ui.open(page); }
         function close(): void { Ui.close(); Ui.switcher = false; }
         function projects(): void { Ui.toggleSwitcher(); }
@@ -79,5 +87,6 @@ ShellRoot {
         Theme.ready;
         Status.online;
         Layers.bar;
+        Menu.items;
     }
 }

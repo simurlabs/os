@@ -52,7 +52,7 @@ FocusScope {
         KeyHints {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            hints: [["←→", "Brightness"], ["Space", "Night light"], ["Esc", "Back"]]
+            hints: [["←→", "Brightness"], ["Space", "Night light"], ["Esc", Ui.parentPage !== "" ? "Back" : "Close"]]
         }
     }
 }

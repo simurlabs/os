@@ -88,6 +88,17 @@ expect 0 "desktop drawn, Nautilus open" desktop "$SHOTS/desktop-nautilus.png"
 # At 1024x768 (qxl-vga, run 47102265032) the shell is drawn larger: the
 # rail and the island are not where they are at 1280x800 and scale 1.
 expect 0 "desktop drawn on qxl-vga, 1024x768, larger" desktop "$SHOTS/desktop-qxl-1024.png"
+# ADR 0186, 0187: the Shab bar (a real Quickshell frame of the shell, drawn
+# by sway's headless backend at 1280x800 and 1024x768), and the same
+# night with no bar on it.
+expect 0 "desktop drawn, the Shab bar" desktop "$SHOTS/desktop-shab-bar.png"
+expect 0 "desktop drawn, the Shab bar at 1024x768" desktop "$SHOTS/desktop-shab-bar-1024.png"
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; from check_shot_edge import read_png
+w, h, bpp, t = read_png(sys.argv[2])
+rgb = lambda r: bytes(b for x in range(w) for b in r[x * bpp:x * bpp + 3])
+rows = [rgb(t[y] if y < h - 60 else t[0]) for y in range(h)]
+c.write_png(sys.argv[3], w, h, b"".join(rows))' "$E2E" "$SHOTS/desktop-shab-bar.png" "${TMPDIR:-/tmp}/pixel-checks-shab-nobar.png"
+expect 1 "desktop refuses the Shab night with no bar" desktop "${TMPDIR:-/tmp}/pixel-checks-shab-nobar.png"
 # Nautilus caught as it opened (run 47231049804): its view, (252, 252,
 # 252), is within the surface's tolerance and reaches into the bottom
 # fifth; the island is the lowest band there, and a workspace dot sits on

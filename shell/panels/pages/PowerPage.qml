@@ -4,11 +4,12 @@ import Quickshell
 import qs.services
 import qs.components
 
-// Battery, power profile and the session: lock, sleep, log out, restart,
-// shut down. Log out, restart and shut down ask once more: press again.
+// The session: lock, sleep, log out, restart, shut down, each with its
+// letter (L S O R P). Log out, restart and shut down ask once more: press
+// again. Battery and the power profile have their own panel (ADR 0187).
 FocusScope {
     id: root
-    property Item first: Status.powerProfile !== null ? profile : lockBtn
+    property Item first: lockBtn
     property string armed: ""
     implicitHeight: col.implicitHeight
 
@@ -26,45 +27,23 @@ FocusScope {
     }
     Timer { id: disarm; interval: 4000; onTriggered: root.armed = "" }
 
+    Keys.onPressed: event => {
+        const k = event.key;
+        if (k === Qt.Key_L) root.act("lock", ["/usr/share/simurvan/bin/lock"]);
+        else if (k === Qt.Key_S) root.act("suspend", ["/usr/share/simurvan/bin/lock", "--suspend"]);
+        else if (k === Qt.Key_O) root.act("logout", ["hyprctl", "dispatch", "hl.dsp.exit()"]);
+        else if (k === Qt.Key_R) root.act("reboot", ["systemctl", "reboot"]);
+        else if (k === Qt.Key_P) root.act("poweroff", ["systemctl", "poweroff"]);
+        else return;
+        event.accepted = true;
+    }
+
     ColumnLayout {
         id: col
         width: parent.width
         spacing: 8
 
         PageHeader { Layout.fillWidth: true; title: "Power"; onBack: Ui.back() }
-
-        RowLayout {
-            Layout.fillWidth: true
-            visible: Status.battery !== null
-            spacing: 12
-            BatteryIcon {
-                size: 28
-                percent: Status.battery ? Status.battery.percent : 0
-                charging: Status.battery !== null && Status.battery.state === "charging"
-                color: Status.battery && Status.battery.low ? Theme.danger : Theme.text
-                boltColor: Theme.success
-            }
-            Column {
-                Layout.fillWidth: true
-                Label { text: (Status.battery ? Status.battery.percent : 0) + "%"; strong: true; font.pixelSize: 20 }
-                Label {
-                    text: Status.battery ? [Format.batteryState(Status.battery), Format.batteryNote(Status.battery)].filter(s => s !== "").join(" · ") : ""
-                    small: true
-                    color: Theme.muted
-                }
-            }
-        }
-
-        SectionTitle { Layout.fillWidth: true; text: "Power profile"; visible: Status.powerProfile !== null }
-        Segmented {
-            id: profile
-            Layout.fillWidth: true
-            visible: Status.powerProfile !== null
-            label: "Power profile"
-            options: Format.profiles
-            current: Status.powerProfile || ""
-            onChosen: id => Status.setProfile(id)
-        }
 
         SectionTitle { Layout.fillWidth: true; text: "Session" }
         GridLayout {
@@ -101,7 +80,7 @@ FocusScope {
         KeyHints {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            hints: [["←→", "Profile"], ["Enter", "Choose"], ["Esc", "Back"]]
+            hints: [["L S O R P", "Choose"], ["Enter", "Choose"], ["Esc", "Close"]]
         }
     }
 }

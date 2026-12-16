@@ -4,19 +4,41 @@ import QtQuick
 import Quickshell
 
 // Which panel is open. One panel at a time; the rail's switcher is separate
-// so MOD+P works while a panel is closed.
+// so SUPER+P works while a panel is closed.
 Singleton {
     id: root
 
-    // "" (closed) | "quick" | "wifi" | "bluetooth" | "sound" | "display" | "power"
+    // "" (closed) or one of `pages`.
     property string page: ""
     // The page a sub-page returns to with Esc, or "" to close.
     property string parentPage: ""
     property bool switcher: false
     // A network to connect to when the Wi-Fi page opens (password prompt).
     property string wifiTarget: ""
+    // The network asked about is an enterprise (802.1X) one: the Wi-Fi
+    // page asks for a user name too (ADR 0187).
+    property bool wifiEnterprise: false
 
-    readonly property var pages: ["quick", "wifi", "bluetooth", "sound", "display", "power"]
+    readonly property var pages: ["quick", "wifi", "bluetooth", "sound", "display", "monitor", "battery", "calendar", "power", "keys", "project"]
+
+    // ADR 0187: where each panel opens. The bar's cell for a page says
+    // where its middle is on its screen ({ screen: x }); the panel opens
+    // above it, so a panel always sits over what opened it, by click or by
+    // key. A page with no cell (keys) opens in the middle.
+    property var anchors: ({})
+    function setAnchor(page, screenName, x) {
+        const a = Object.assign({}, root.anchors);
+        a[page] = Object.assign({}, a[page] || {});
+        a[page][screenName] = x;
+        root.anchors = a;
+    }
+    // A panel with no cell of its own opens over its kin's: Monitors over
+    // the display cell (brightness). The rest centre on the screen.
+    readonly property var anchorKin: ({ "monitor": "display" })
+    function anchorFor(page, screenName) {
+        const a = root.anchors[page] || root.anchors[root.anchorKin[page] || ""];
+        return a && a[screenName] !== undefined ? a[screenName] : -1;
+    }
 
     function open(name, from) {
         if (pages.indexOf(name) < 0) return;
@@ -39,6 +61,13 @@ Singleton {
     function close() {
         root.page = "";
         root.parentPage = "";
+    }
+    // The launcher (ADR 0188). Panels close first: one surface at a time.
+    property bool launcherOpen: false
+    function launcher() {
+        root.page = "";
+        root.switcher = false;
+        root.launcherOpen = !root.launcherOpen;
     }
     function toggleSwitcher() {
         root.page = "";

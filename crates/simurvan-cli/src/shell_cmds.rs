@@ -21,11 +21,23 @@ pub enum WifiCmd {
         rescan: bool,
     },
     /// Connect to a network. A password, when needed, is read from stdin
-    /// with --password-stdin; it never goes on a command line.
+    /// with --password-stdin; it never goes on a command line. An
+    /// enterprise (802.1X) network takes --identity (the user name), the
+    /// method (--eap peap|ttls) and, to check the server, its --domain.
     Connect {
         ssid: String,
         #[arg(long)]
         password_stdin: bool,
+        /// The user name of an enterprise (802.1X) network.
+        #[arg(long)]
+        identity: Option<String>,
+        /// How an enterprise network checks the sign-in.
+        #[arg(long, value_enum, default_value_t = EapArg::Peap, requires = "identity")]
+        eap: EapArg,
+        /// The enterprise network server's domain; its certificate must
+        /// name it and be signed by an authority the system trusts.
+        #[arg(long, requires = "identity")]
+        domain: Option<String>,
     },
     /// Disconnect from the current network.
     Disconnect,
@@ -35,6 +47,13 @@ pub enum WifiCmd {
     On,
     /// Turn the Wi-Fi radio off.
     Off,
+}
+
+/// `--eap`: PEAP (`MSCHAPv2` inside) or TTLS (PAP inside).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum EapArg {
+    Peap,
+    Ttls,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -197,6 +216,9 @@ pub fn wifi(cmd: WifiCmd) -> ExitCode {
         WifiCmd::Connect {
             ssid,
             password_stdin,
+            identity,
+            eap,
+            domain,
         } => {
             let password = if password_stdin {
                 match read_password(std::io::stdin()) {
@@ -209,7 +231,22 @@ pub fn wifi(cmd: WifiCmd) -> ExitCode {
             } else {
                 None
             };
-            done(wifi::connect(&h, &ssid, password.as_deref()))
+            match identity {
+                Some(identity) => done(wifi::connect_enterprise(
+                    &h,
+                    &ssid,
+                    wifi::Enterprise {
+                        identity: &identity,
+                        password: password.as_deref().unwrap_or(""),
+                        eap: match eap {
+                            EapArg::Peap => wifi::Eap::Peap,
+                            EapArg::Ttls => wifi::Eap::Ttls,
+                        },
+                        domain: domain.as_deref(),
+                    },
+                )),
+                None => done(wifi::connect(&h, &ssid, password.as_deref())),
+            }
         }
         WifiCmd::Disconnect => done(wifi::disconnect(&h)),
         WifiCmd::Forget { ssid } => done(wifi::forget(&h, &ssid)),

@@ -14,6 +14,9 @@ Singleton {
     property string currentName: ""
     property string branch: ""
     property int changes: 0
+    // A project just added (the New project panel): opened once the list
+    // read again from system.toml has it.
+    property string pending: ""
 
     readonly property var current: {
         for (const p of list) if (p.name === currentName) return p;
@@ -51,6 +54,10 @@ Singleton {
             onStreamFinished: {
                 try { root.list = JSON.parse(text); } catch (e) { root.list = []; }
                 if (root.currentName === "" && root.list.length > 0) root.currentName = root.list[0].name;
+                if (root.pending !== "") {
+                    const p = root.list.find(x => x.name === root.pending);
+                    if (p) { root.pending = ""; root.openProject(p); }
+                }
             }
         }
     }
