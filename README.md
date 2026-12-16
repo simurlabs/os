@@ -14,14 +14,13 @@ designed around one rule: *it never breaks.*
 > **Status: pre-alpha (phase 0 → 1).** Not ready for daily use. Test only in a
 > virtual machine or on a spare disk.
 
-## What's new in Shab
+## Simurvan desktop shell
 
-Shab ("night") is the new desktop shell, built in [Quickshell](https://quickshell.org/).
-Everything below is on the `feat/shab` branch and lands in alpha 2.
+The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands in alpha 2.
 
 ### Headline features
 
-- Add Shab, the night theme, as the default: deep blue-black, parchment text, a saffron accent, by [@itscallssh](https://github.com/itscallssh)
+- Add the night theme as the default: deep blue-black, parchment text, a saffron accent, by [@itscallssh](https://github.com/itscallssh)
 - Make every corner square across the shell, with one knob for the window and panel border, by [@itscallssh](https://github.com/itscallssh)
 - Add a new bar where every part opens its own panel, each with its own key, by [@itscallssh](https://github.com/itscallssh)
 - Make the bar calm: switches show only while they are on, numbers live in the panels, by [@itscallssh](https://github.com/itscallssh)

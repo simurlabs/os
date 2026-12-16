@@ -5,7 +5,7 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
-### Documentation (What's new in Shab)
+### Documentation (Simurvan desktop shell)
 
 - README and the Persian README list what Shab adds, one line a feature, each with its author.
 
