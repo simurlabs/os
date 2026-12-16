@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Bluetooth, plain and whole; ADR 0199)
+
+- The Bluetooth panel shows connected devices first with their battery as a clear bar, then paired, then nearby, each with an icon for its kind. T trusts, Delete forgets, S looks for devices, V makes this computer visible, and the keyboard follows a device as it connects or disconnects. Tests: `tests/shell_bluetooth_test.sh` (fails before).
+
 ### Changed (sound as a mixer; ADR 0198)
 
 - The Sound panel is a plain mixer: the speakers, the microphone and every app playing each have one row with a clear bar and a knob. The speakers and apps go up to 150%. Up and Down pick a row, Left and Right set it (Shift for 1%), 0 to 9 jump, M mutes. The device list shows only when there is more than one device, and key hints on every panel wrap downward instead of covering the last row. Tests: `tests/shell_sound_test.sh` (fails before).
