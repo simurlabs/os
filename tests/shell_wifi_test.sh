@@ -35,6 +35,7 @@ net = rd("shell/services/Net.qml")
 rs = rd("crates/simurvan-status/src/net.rs")
 cli = rd("crates/simurvan-cli/src/shell_cmds.rs")
 base = rd("installer/packages/base.txt").split()
+steps = rd("crates/simurvan-install-core/src/steps.rs")
 
 for what, needle in [("ping", "Net.internetPing"), ("loss", "p.loss"), ("speed down", "Net.downHistory"),
                      ("speed up", "Net.upHistory"), ("address", "Net.link.ip"), ("gateway", "Net.link.gateway"),
@@ -68,7 +69,13 @@ ok("a ping takes an address only", re.search(r'target\s*\.parse\(\)', rs) is not
 calls = set(re.findall(r'\["simurvan", "net", "([a-z]+)"', net))
 subs = {m.lower() for m in re.findall(r'^\s+([A-Z][a-z]+)(?: \{[^}]*\})?,\s*$', cli.split("pub enum NetCmd")[1].split("}\n")[0] if "pub enum NetCmd" in cli else "", re.M)}
 ok("every `simurvan net` call the shell makes exists", bool(calls) and calls <= subs)
-ok("qrencode is installed", "qrencode" in base)
+# qrencode is installed with the base tools, not from base.txt: base.txt is
+# also the aarch64 copy's roots, and the aarch64 lock does not carry it yet.
+ok("qrencode is installed", '"qrencode"' in steps.split("pub const BASE_TOOLS")[1].split("];")[0])
+ok("qrencode is not an aarch64 root until the lock carries it", "qrencode" not in base)
+ok("the shell knows whether qrencode is there", "property bool qrAvailable" in net and "command -v qrencode" in net)
+ok("Share shows only where qrencode is", re.search(r'id: shareRow[^}]*visible: Net\.link !== null && Net\.qrAvailable', page, re.S) is not None)
+ok("Q makes no code without qrencode", "event.key === Qt.Key_Q && !root.typing && Net.link && Net.qrAvailable" in page)
 
 n = len(fails)
 print(f"shell wifi: {passed[0]} passed, {n} failed")

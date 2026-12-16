@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (aarch64 builds and qrencode; ADR 0197)
+
+- Every aarch64 check failed since ADR 0197: `qrencode` was in `installer/packages/base.txt`, which is also the aarch64 copy's roots, and the aarch64 lock does not carry it. It is now installed with the base tools instead, as other packages awaiting the next lock are, and the Wi-Fi panel hides Share (and Q) where `qrencode` is missing.
+
 ### Fixed (ISO test follows the Shab default; ADR 0186)
 
 - `tests/iso_test.sh` CR-14 still expected `chini` as the theme a new `system.toml` names; since ADR 0186 it is `shab`, so CI failed on every push. The check now expects `shab`.

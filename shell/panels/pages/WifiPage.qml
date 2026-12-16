@@ -58,7 +58,7 @@ FocusScope {
         } else if (event.key === Qt.Key_S && !root.typing && Net.link) {
             Net.runSpeed();
             event.accepted = true;
-        } else if (event.key === Qt.Key_Q && !root.typing && Net.link) {
+        } else if (event.key === Qt.Key_Q && !root.typing && Net.link && Net.qrAvailable) {
             root.showQr = !root.showQr;
             if (root.showQr)
                 Net.showQr();
@@ -355,7 +355,7 @@ FocusScope {
         PanelRow {
             id: shareRow
             Layout.fillWidth: true
-            visible: Net.link !== null
+            visible: Net.link !== null && Net.qrAvailable
             icon: "qr"
             title: "Share"
             detail: "a code a phone joins from"
