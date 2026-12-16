@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (sound as a mixer; ADR 0198)
 
-- The Sound panel is a mixer: the speakers, the microphone and every app playing each have their own column. The speakers and apps go up to 150%. Left and Right pick a column, Up and Down set it (Shift for 1%), 0 to 9 jump, M mutes. The device list shows only when there is more than one device, and key hints on every panel wrap downward instead of covering the last row. Tests: `tests/shell_sound_test.sh` (fails before).
+- The Sound panel is a plain mixer: the speakers, the microphone and every app playing each have one row with a clear bar and a knob. The speakers and apps go up to 150%. Up and Down pick a row, Left and Right set it (Shift for 1%), 0 to 9 jump, M mutes. The device list shows only when there is more than one device, and key hints on every panel wrap downward instead of covering the last row. Tests: `tests/shell_sound_test.sh` (fails before).
 
 ### Added (the Wi-Fi panel holds the whole network; ADR 0197)
 

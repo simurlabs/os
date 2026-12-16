@@ -1,0 +1,139 @@
+import QtQuick
+import qs.services
+
+// One sound in the Sound panel (ADR 0198): its icon, its name and level on
+// one line, a clear 6 px bar under them with a square knob where the level
+// stands that fills with the level. Nothing else.
+// Left and Right (H and L) move by 5, Shift by 1, 1 to 9 jump to 10 to 90
+// percent and 0 to 100, M mutes. With `max` 150 a small mark shows where
+// 100 is, and the part past it is drawn in the warning colour.
+FocusScope {
+    id: root
+    property string icon: "volume"
+    property string title: ""
+    property string detail: ""      // a quiet word after the name: the device
+    property real value: 0          // 0..max
+    property int max: 100
+    property bool muted: false
+    readonly property bool selected: activeFocus
+    signal moved(real value)
+    signal muteToggled
+
+    implicitHeight: 52
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Slider
+    Accessible.name: title
+    Accessible.description: Math.round(value) + "%" + (muted ? ", muted" : "")
+    Accessible.focusable: true
+    Accessible.onIncreaseAction: set(value + 5)
+    Accessible.onDecreaseAction: set(value - 5)
+
+    function set(v) {
+        const c = Math.max(0, Math.min(root.max, Math.round(v)));
+        if (c !== Math.round(root.value)) root.moved(c);
+    }
+
+    Keys.onPressed: event => {
+        const k = event.key;
+        const step = (event.modifiers & Qt.ShiftModifier) ? 1 : 5;
+        if (k === Qt.Key_Right || k === Qt.Key_L) { set(value + step); event.accepted = true; }
+        else if (k === Qt.Key_Left || k === Qt.Key_H) { set(value - step); event.accepted = true; }
+        else if (k >= Qt.Key_1 && k <= Qt.Key_9) { set((k - Qt.Key_0) * 10); event.accepted = true; }
+        else if (k === Qt.Key_0) { set(100); event.accepted = true; }
+        else if (k === Qt.Key_M) { root.muteToggled(); event.accepted = true; }
+    }
+
+    readonly property color ink: root.muted ? Theme.muted : (root.selected ? Theme.accent : Theme.text)
+
+    Icon {
+        id: ic
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.topMargin: 6
+        name: root.muted ? "volume-x" : root.icon
+        size: 16
+        color: root.muted ? Theme.muted : (root.selected ? Theme.accent : Theme.subtext)
+        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: { root.forceActiveFocus(); root.muteToggled(); } }
+    }
+    Label {
+        id: name
+        anchors.left: ic.right
+        anchors.leftMargin: 10
+        anchors.verticalCenter: ic.verticalCenter
+        width: Math.min(implicitWidth, root.width - ic.width - pct.width - 40)
+        elide: Text.ElideRight
+        text: root.title
+        color: root.selected ? Theme.text : Theme.subtext
+    }
+    Label {
+        anchors.left: name.right
+        anchors.leftMargin: 8
+        anchors.right: pct.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: ic.verticalCenter
+        elide: Text.ElideRight
+        text: root.detail
+        small: true
+        color: Theme.muted
+    }
+    Label {
+        id: pct
+        anchors.right: parent.right
+        anchors.verticalCenter: ic.verticalCenter
+        text: root.muted ? "Muted" : Math.round(root.value) + "%"
+        small: true
+        font.features: { "tnum": 1 }
+        color: root.muted ? Theme.muted : (root.value > 100 ? Theme.warning : root.selected ? Theme.accent : Theme.subtext)
+    }
+
+    Item {
+        id: track
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 6
+        height: 6
+        readonly property real full: width / root.max
+        Rectangle { anchors.fill: parent; color: Theme.border }
+        Rectangle {
+            width: track.full * Math.min(root.muted ? 0 : root.value, 100)
+            height: parent.height
+            color: root.ink
+        }
+        Rectangle {
+            visible: !root.muted && root.value > 100
+            x: track.full * 100
+            width: track.full * (root.value - 100)
+            height: parent.height
+            color: Theme.warning
+        }
+        // Where 100 percent is, on a line that goes past it.
+        Rectangle {
+            visible: root.max > 100
+            x: track.full * 100 - 1
+            y: -3
+            width: 2
+            height: 12
+            color: Theme.muted
+        }
+        // The knob: where the level stands. Square like every corner here.
+        Rectangle {
+            id: knob
+            readonly property real at: track.full * (root.muted ? 0 : Math.min(root.value, root.max))
+            x: Math.max(0, Math.min(track.width - width, at - width / 2))
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.selected ? 16 : 14
+            height: width
+            color: root.muted ? Theme.muted : (root.value > 100 ? Theme.warning : root.ink)
+            border.color: Theme.surface
+            border.width: 2
+        }
+        MouseArea {
+            anchors.fill: parent
+            anchors.topMargin: -10
+            anchors.bottomMargin: -8
+            onPressed: mouse => { root.forceActiveFocus(); root.set(mouse.x / track.full); }
+            onPositionChanged: mouse => { if (pressed) root.set(mouse.x / track.full); }
+        }
+    }
+}

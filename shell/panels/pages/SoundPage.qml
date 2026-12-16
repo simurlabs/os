@@ -5,21 +5,14 @@ import Quickshell.Services.Pipewire
 import qs.services
 import qs.components
 
-// Sound as a mixer (ADR 0198): the speakers, the microphone and every app
-// playing, each a column of square steps. Left and Right pick a column,
-// Up and Down set it (Shift by 1), 1 to 9 and 0 jump to 10 to 100 percent,
-// M mutes. The speakers and each app go up to 150 percent, past a line at
-// 100. Below, which device plays and which listens: Tab, then Enter.
+// Sound (ADR 0198), plain: one row per sound, its name and level over a
+// clear bar. The speakers and the microphone first, then each app playing.
+// Up and Down pick a row, Left and Right set it (Shift by 1), 1 to 9 and 0
+// jump, M mutes. The speakers and apps go to 150 percent past a mark at
+// 100. Which device plays shows only when there is a choice.
 FocusScope {
     id: root
-    property Item first: mixer.count > 0 ? mixer.itemAt(0) : null
-    // The columns arrive a moment after the page opens and are made again
-    // when an app starts or stops: the column last chosen keeps the keyboard.
-    property int at: 0
-    function focusInside() {
-        for (let p = root.Window.activeFocusItem; p; p = p.parent) if (p === row) return true;
-        return false;
-    }
+    property Item first: rows.count > 0 ? rows.itemAt(0) : null
     implicitHeight: col.implicitHeight
 
     readonly property var sink: Pipewire.defaultAudioSink
@@ -36,13 +29,27 @@ FocusScope {
         const p = n.properties || {};
         return p["application.name"] || n.description || n.name;
     }
-    // The columns, in order: [node, title, icon].
+    // The device's own name after the row's, unless it says the same.
+    function quiet(title, n) {
+        const d = root.nameOf(n);
+        return d.toLowerCase() === title.toLowerCase() ? "" : d;
+    }
+    // The rows, in order: [node, title, icon, max, detail].
     readonly property var channels: {
         const out = [];
-        if (root.sink && root.sink.audio) out.push([root.sink, "Speakers", "volume", 150]);
-        if (root.source && root.source.audio) out.push([root.source, "Microphone", "mic", 100]);
-        for (const a of root.apps) out.push([a, root.appName(a), "music", 150]);
+        if (root.sink && root.sink.audio) out.push([root.sink, "Speakers", "volume", 150, root.quiet("Speakers", root.sink)]);
+        if (root.source && root.source.audio) out.push([root.source, "Microphone", "mic", 100, root.quiet("Microphone", root.source)]);
+        for (const a of root.apps) out.push([a, root.appName(a), "music", 150, ""]);
         return out;
+    }
+    readonly property int devicesShown: root.channels.length - root.apps.length
+
+    // The rows are made again when an app starts or stops: the row last
+    // chosen keeps the keyboard.
+    property int at: 0
+    function focusInside() {
+        for (let p = root.Window.activeFocusItem; p; p = p.parent) if (p === col) return true;
+        return false;
     }
 
     ColumnLayout {
@@ -50,7 +57,7 @@ FocusScope {
         width: parent.width
         spacing: 8
 
-        PageHeader { Layout.fillWidth: true; title: "Sound"; onBack: Ui.back() }
+        PageHeader { Layout.fillWidth: true; Layout.bottomMargin: 6; title: "Sound"; onBack: Ui.back() }
 
         Label {
             Layout.fillWidth: true
@@ -59,53 +66,36 @@ FocusScope {
             color: Theme.muted
         }
 
-        SectionTitle {
-            Layout.fillWidth: true
-            visible: root.channels.length > 0
-            text: "Mixer"
-            note: root.apps.length === 0 ? "No app is playing" : (root.apps.length + (root.apps.length === 1 ? " app playing" : " apps playing"))
-        }
-        Flickable {
-            Layout.fillWidth: true
-            visible: root.channels.length > 0
-            implicitHeight: row.implicitHeight
-            contentWidth: row.implicitWidth
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            Row {
-                id: row
-                spacing: 8
-                Repeater {
-                    id: mixer
-                    model: root.channels
-                    onItemAdded: (index, item) => {
-                        if (index === Math.min(root.at, root.channels.length - 1)) Qt.callLater(() => { if (item && !root.focusInside()) item.forceActiveFocus(); });
-                    }
-                    MixerColumn {
-                        required property var modelData
-                        required property int index
-                        readonly property var node: modelData[0]
-                        title: modelData[1]
-                        icon: modelData[2]
-                        max: modelData[3]
-                        value: node.audio ? node.audio.volume * 100 : 0
-                        muted: node.audio ? node.audio.muted : false
-                        onMoved: v => { node.audio.muted = false; node.audio.volume = v / 100; }
-                        onMuteToggled: node.audio.muted = !node.audio.muted
-                        onActiveFocusChanged: if (activeFocus) root.at = index
-                        KeyNavigation.right: index + 1 < mixer.count ? mixer.itemAt(index + 1) : null
-                        KeyNavigation.left: index > 0 ? mixer.itemAt(index - 1) : null
-                        KeyNavigation.tab: devices.count > 0 ? devices.itemAt(0) : null
-                    }
-                }
+        Repeater {
+            id: rows
+            model: root.channels
+            onItemAdded: (index, item) => {
+                if (index === Math.min(root.at, root.channels.length - 1)) Qt.callLater(() => { if (item && !root.focusInside()) item.forceActiveFocus(); });
+            }
+            VolumeRow {
+                required property var modelData
+                required property int index
+                readonly property var node: modelData[0]
+                Layout.fillWidth: true
+                // A small gap before the apps.
+                Layout.topMargin: index === root.devicesShown && index > 0 ? 10 : 0
+                title: modelData[1]
+                icon: modelData[2]
+                max: modelData[3]
+                detail: modelData[4]
+                value: node.audio ? node.audio.volume * 100 : 0
+                muted: node.audio ? node.audio.muted : false
+                onMoved: v => { node.audio.muted = false; node.audio.volume = v / 100; }
+                onMuteToggled: node.audio.muted = !node.audio.muted
+                onActiveFocusChanged: if (activeFocus) root.at = index
             }
         }
 
         SectionTitle {
             Layout.fillWidth: true
+            Layout.topMargin: 10
             visible: root.sinks.length + root.sources.length > 2
-            text: "Devices"
-            note: root.sink ? "Playing on " + root.nameOf(root.sink) : ""
+            text: "Play and listen on"
         }
         Repeater {
             id: devices
@@ -117,8 +107,9 @@ FocusScope {
                 readonly property bool out: modelData.isSink
                 title: root.nameOf(modelData)
                 detail: out ? "Output" : "Input"
-                current: out ? (root.sink !== null && modelData.id === root.sink.id) : (root.source !== null && modelData.id === root.source.id)
-                trailingIcon: current ? "check" : ""
+                // In use: a check, no filled band (kept plain on purpose).
+                readonly property bool inUse: out ? (root.sink !== null && modelData.id === root.sink.id) : (root.source !== null && modelData.id === root.source.id)
+                trailingIcon: inUse ? "check" : ""
                 leading: Component { Icon { name: out ? ((modelData.description || "").toLowerCase().indexOf("head") >= 0 ? "headphones" : "speaker") : "mic"; color: Theme.subtext } }
                 onActivated: {
                     if (out) Pipewire.preferredDefaultAudioSink = modelData;
@@ -129,8 +120,8 @@ FocusScope {
 
         KeyHints {
             Layout.fillWidth: true
-            Layout.topMargin: 4
-            hints: [["←→", "Channel"], ["↑↓", "Level"], ["0–9", "Jump"], ["M", "Mute"], ["Esc", Ui.parentPage !== "" ? "Back" : "Close"]]
+            Layout.topMargin: 10
+            hints: [["↑↓", "Choose"], ["←→", "Level"], ["M", "Mute"], ["Esc", Ui.parentPage !== "" ? "Back" : "Close"]]
         }
     }
 }
