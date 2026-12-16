@@ -554,5 +554,27 @@ ok("0214: a change said as from and to", changeLine(120, 60, "2880x1920", "2880x
 ')
 check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
 
+# ---- ADR 0215: what the Battery panel says
+B=$ROOT/shell/services/Battery.js
+tally < <(TZ=UTC js "$B" '
+const base = { percent: 76, charging: false, full: false, plugged: false, minutes: 214, watts: 8.4, limit: 0 };
+const at = Date.UTC(2026, 11, 17, 22, 0);
+ok("0215: duration", duration(214) === "3h 34m" && duration(45) === "45m" && duration(0) === "" && duration(null) === "");
+ok("0215: clock after", clockAfter(at, 214) === "01:34" && clockAfter(at, 5) === "22:05");
+ok("0215: time left", headline(base) === "3h 34m left" && headline(Object.assign({}, base, { minutes: 0 })) === "On battery");
+ok("0215: charging", headline(Object.assign({}, base, { charging: true, plugged: true, minutes: 52 })) === "Full in 52m" && headline(Object.assign({}, base, { charging: true, plugged: true, minutes: 0 })) === "Charging");
+ok("0215: with the limit", headline(Object.assign({}, base, { charging: true, plugged: true, minutes: 20, limit: 80 })) === "Stops at 80%" && headline(Object.assign({}, base, { percent: 80, plugged: true, minutes: 0, limit: 80 })) === "Held at 80%");
+ok("0215: full", headline(Object.assign({}, base, { full: true, plugged: true, percent: 100 })) === "Fully charged" && headline(Object.assign({}, base, { plugged: true, minutes: 0 })) === "Plugged in");
+ok("0215: subline", subline(base, at) === "76% · until about 01:34 · 8.4 W out" && subline(Object.assign({}, base, { charging: true, plugged: true, minutes: 52, watts: 31.2 }), at) === "76% · full at about 22:52 · 31.2 W in" && subline(Object.assign({}, base, { minutes: 0, watts: 0 }), at) === "76%");
+ok("0215: low", warning(12, false, false) === "Plug in soon." && warning(4, false, false).indexOf("Plug in now") === 0 && warning(12, true, true) === "" && warning(40, false, false) === "");
+ok("0215: health word", healthWord(91) === "Good" && healthWord(65) === "Worn" && healthWord(50) === "Replace soon" && healthWord(0) === "");
+ok("0215: mode lines", modeLine("power-saver") !== "" && modeLine("balanced") !== "" && modeLine("performance") !== "" && modeLine("x") === "");
+const pts = historyPoints([[1000, 76, 2], [700, 90, 2], [400, 100, 4], [100, 50, 1], [50, 40, 1], [500, 0, 2]], 100, 1000);
+ok("0215: history points", pts.length === 4 && pts[0].x === 0 && pts[3].x === 1 && pts[3].y === 0.76 && pts[0].charging && !pts[3].charging);
+const sp = chargingSpans(pts);
+ok("0215: time on power", sp.length === 1 && sp[0][0] === 0 && Math.abs(sp[0][1] - 0.6666) < 0.001 && chargingSpans([]).length === 0);
+')
+check "ADR 0215: the Battery page reads its words from Battery.js" grep -qF 'import "../../services/Battery.js" as Battery' "$ROOT/shell/panels/pages/BatteryPage.qml"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

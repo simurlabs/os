@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Battery says how long first and shows the last six hours; ADR 0215)
+
+- The Battery panel says first, in large type, how long it lasts or until it is full (or where the charge limit stops it), with the percent, the clock time and the watts under it; low battery says to plug in; a graph shows the last six hours from UPower's history with the time on power shaded; the power mode says what it does; stopping the charge at 80% is a switch; health is a word (Good, Worn, Replace soon) with its percent. Tests: `tests/shell_battery_test.sh`, `tests/shell_logic_test.sh` (`shell/services/Battery.js`). Changed expectations: the percent as the large line, the words and watts in the page itself.
+
 ### Changed (Display names the screen first and shows every choice; ADR 0214)
 
 - The Display panel says first, in large type, which screen it is, with its size, rate, text size and space under it; a change waiting says what will change and that Enter tries it; resolution, refresh rate, text size (was Scale) and rotation show all their choices as chips, the one in use with the accent edge and the one to try filled; the refresh rate says how it feels; night light is a switch; the map of screens gives each one's size and rate. Tests: `tests/shell_display_test.sh`, `tests/shell_hci_test.sh`, `tests/shell_logic_test.sh` (`shell/services/Display.js`). Changed expectations: the size as the large line, rotation names, Scale, rows that step with arrows, A as the key shown to try.
