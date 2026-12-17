@@ -44,7 +44,9 @@ def section(text, name):
     return out
 
 base = lines(rd("installer/packages/base.txt"))
-ok("fwupd is in the base set", "fwupd" in base)
+tools = rd("crates/simurvan-system/src/baseline.rs").split("pub const BASE_TOOLS")[1].split("];")[0]
+ok("fwupd is in the base set (BASE_TOOLS)", '"fwupd"' in tools)
+ok("fwupd is not an aarch64 root until the lock carries it (ADR 0224)", "fwupd" not in base)
 ok("passim is not added on its own: it comes with fwupd, and is masked", "passim" not in base)
 
 conf = rd("system/usr/share/simurvan/fwupd/fwupd.conf")

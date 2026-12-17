@@ -54,6 +54,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 - Show every device's firmware version and update it from its maker once you say yes, with no network until then and the reason in plain words when it cannot be done, by [@itscallssh](https://github.com/itscallssh)
 - Make every installed machine the same as a fresh install: `simurvan update` brings the base packages, units and settings added since, keeps what you removed or edited on purpose and says so, by [@itscallssh](https://github.com/itscallssh)
 - Take away from every machine what leaves the base set: only what Simurvan installed, only when nothing needs it, in one transaction for a replacement, and nothing asked of pacman when nothing changed, by [@itscallssh](https://github.com/itscallssh)
+- Install on aarch64 only what its pinned copy has: bash-completion, fzf, pkgfile and fwupd come to aarch64 with the next snapshot move, x86_64 keeps them, by [@itscallssh](https://github.com/itscallssh)
 
 ## Screenshots
 

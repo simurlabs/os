@@ -41,7 +41,7 @@ pub const BASE_KERNEL: [&str; 5] = [
 
 /// The rest of what is installed besides `installer/packages/base.txt`,
 /// after [`BASE_KERNEL`] and the CPU's microcode ([`base_packages`]).
-pub const BASE_TOOLS: [&str; 17] = [
+pub const BASE_TOOLS: [&str; 20] = [
     "btrfs-progs",
     "dosfstools",
     "cryptsetup",
@@ -65,6 +65,20 @@ pub const BASE_TOOLS: [&str; 17] = [
     // The Wi-Fi panel's Share code (ADR 0197). Here, not in base.txt, until
     // the aarch64 lock carries it; the shell hides Share where it is missing.
     "qrencode",
+    // Firmware versions and updates from the device makers (ADR 0221, ADR
+    // 0068 decision 5). It pulls in passim (its peer cache), which the
+    // install masks; nothing asks the LVFS until the person says yes
+    // (fwupd-refresh.timer masked, the LVFS remote off). Here, not in
+    // base.txt, until the aarch64 lock carries it (ADR 0224); the Firmware
+    // panel says so where it is missing.
+    "fwupd",
+    // The terminal (ADR 0220): Tab completion for commands' options, and
+    // which package has a program not installed (pkgfile; its list is
+    // refreshed daily by pkgfile-update.timer). Here, not in base.txt,
+    // until the aarch64 lock carries them (ADR 0224); the bashrc reads
+    // each only where it is installed.
+    "bash-completion",
+    "pkgfile",
 ];
 
 /// Packages installed besides `installer/packages/base.txt` on a machine

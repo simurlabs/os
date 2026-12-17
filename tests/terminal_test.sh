@@ -8,7 +8,7 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 export ROOT
 command -v python3 >/dev/null || { echo "missing: python3"; exit 1; }
 exec python3 - <<'PY'
-import os, pty, re, select, shutil, subprocess, sys, tempfile, time
+import hashlib, os, pty, re, select, shutil, subprocess, sys, tempfile, time
 
 root = os.environ["ROOT"]
 rc = os.path.join(root, "system/usr/share/simurvan/bash/bashrc")
@@ -33,8 +33,11 @@ os.makedirs(bad)
 for d in ("Downloads", "Music", "Documents", "src/app"):
     os.makedirs(os.path.join(home, d), exist_ok=True)
 os.makedirs(os.path.join(home, "bin"))
-# pkgfile as Arch has it: which package holds a program.
-open(os.path.join(home, "bin/pkgfile"), "w").write('#!/bin/sh\n[ "$2" = -- ] && [ "$3" = htop ] && echo extra/htop\nexit 0\n')
+# pkgfile as Arch has it: which package holds a program. The program is
+# one no machine has, so the test never runs a real one (a CI runner has htop).
+MISSING = "simurvan-not-here"
+assert shutil.which(MISSING, path="/usr/bin:/bin") is None, MISSING
+open(os.path.join(home, "bin/pkgfile"), "w").write(f'#!/bin/sh\n[ "$2" = -- ] && [ "$3" = {MISSING} ] && echo extra/{MISSING}\nexit 0\n')
 os.chmod(os.path.join(home, "bin/pkgfile"), 0o755)
 init = os.path.join(home, "init")
 open(init, "w").write(f". {rc}\nHISTFILE={hist}\nhistory -c; history -r\n")
@@ -153,8 +156,8 @@ ok("a command keeps its name, and a line inside a loop is never rewritten", pwds
 out = session(["'music'\r", "echo PWD=$PWD\r"])
 ok("a quoted word is left as typed", pwds(out) == [home], pwds(out))
 # A program that is not installed.
-out = session(["htop\r", "echo CODE=$?\r"])
-ok("a program not installed names its package", "htop: not installed." in plain(out) and "sudo pacman -S htop" in plain(out), plain(out)[-300:])
+out = session([MISSING + "\r", "echo CODE=$?\r"])
+ok("a program not installed names its package", f"{MISSING}: not installed." in plain(out) and f"sudo pacman -S {MISSING}" in plain(out), plain(out)[-300:])
 ok("and the exit code stays 127", "CODE=127" in plain(out))
 out = session(["grpe x /dev/null\r"])
 ok("a typo of an installed command offers it", "Did you mean grep?" in plain(out), plain(out)[-300:])
@@ -196,8 +199,9 @@ setup_user(h2)
 ok("a ~/.bashrc that is a link is left alone", open(target).read() == "# mine\n")
 # foot.ini: one exactly as earlier versions wrote it becomes the one that
 # includes Simurvan's look; one the person changed is kept.
-old_ini = subprocess.run(["git", "-C", root, "show", "6a5fec8:system/usr/share/simurvan/skel/foot/foot.ini"],
-                         capture_output=True, text=True).stdout
+# A copy of it (6a5fec8), so a shallow checkout tests the same file.
+old_ini = rd("tests/fixtures/foot/foot-before.ini")
+ok("the copy is the file setup-user knows", hashlib.sha256(old_ini.encode()).hexdigest() in rd("system/usr/share/simurvan/bin/setup-user"))
 h3 = tempfile.mkdtemp(); os.makedirs(os.path.join(h3, ".config/foot"))
 open(os.path.join(h3, ".config/foot/foot.ini"), "w").write(old_ini)
 setup_user(h3)

@@ -146,5 +146,22 @@ for key in ("placed", "demoted", "placing", "shipped"):
 assert 'placed: set("placed")' in src
 PY
 
+# base.txt is resolved against the aarch64 copy (packaging/aarch64-snapshot.sh
+# roots), and a published copy is never changed (ADR 0224): each of its
+# names is in packaging/aarch64.lock or is one of our own packages
+# (packaging/<name>/PKGBUILD). A package the copy lacks goes in BASE_TOOLS
+# (crates/simurvan-system/src/baseline.rs) until a snapshot move locks it.
+missing_aarch64() {
+    local p
+    while read -r p; do
+        [[ -f $ROOT_DIR/packaging/$p/PKGBUILD ]] && continue
+        awk -F'\t' -v p="$p" '$2 == p { f = 1 } END { exit !f }' "$ROOT_DIR/packaging/aarch64.lock" || printf '%s\n' "$p"
+    done < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ROOT_DIR/installer/packages/base.txt" | grep -v '^$')
+}
+check "every base.txt package is in the aarch64 copy or is ours" "" "$(missing_aarch64)"
+check "  … bash-completion, fwupd and pkgfile wait in BASE_TOOLS" "3" \
+    "$(sed -n '/^pub const BASE_TOOLS/,/^];/p' "$lib" | grep -cE '^    "(bash-completion|fwupd|pkgfile)",')"
+check "  … fzf in DEVELOPER" "1" "$(sed -n '/^pub const DEVELOPER/,/^];/p' "$lib" | grep -cxF '    "fzf",')"
+
 printf 'baseline: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

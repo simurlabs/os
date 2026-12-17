@@ -134,7 +134,6 @@ core	lz4	1:1.11.1-1	lz4-1:1.11.1-1-aarch64.pkg.tar.zst	4e770af44050762e0f8fcd929
 core	lzo	2.10-5	lzo-2.10-5-aarch64.pkg.tar.zst	c793f6bb9877c8e0f5ffb4decb110882fb23043ce335adea34a38251603ce294
 core	m4	1.4.21-2	m4-1.4.21-2-aarch64.pkg.tar.zst	9aba8c597773269b5fee42692d0b292a50373fe5a28b15dcf595332af9693218
 core	make	4.4.1-3	make-4.4.1-3-aarch64.pkg.tar.zst	129d2d9f249e553964f43932196d0d656a6d5c8ec1d51053c2994472fce20c8d
-core	mdadm	4.6-2	mdadm-4.6-2-aarch64.pkg.tar.zst	a6dfc861b6bba77f81629c73f971b50187b2b33b4247201f99109f12f54705ca
 core	mkinitcpio	42.2-1	mkinitcpio-42.2-1-any.pkg.tar.zst	7c412bc5f45a145e11794d85d0c7945f038452a29655af4d4d433db1ae9db972
 core	mkinitcpio-busybox	1.36.1-1	mkinitcpio-busybox-1.36.1-1-aarch64.pkg.tar.zst	12750acf54c1878e3155d7fc87aaca8f4b5dcef175c94c8325ce043ce96e8063
 core	mpdecimal	4.0.1-3	mpdecimal-4.0.1-3-aarch64.pkg.tar.zst	c9943426233c371ac6e2fd6d55ae6cd4fedaa0e04a4f264a6dd43ecb90368cd3
@@ -190,7 +189,6 @@ extra	alsa-topology-conf	1.2.5.1-4	alsa-topology-conf-1.2.5.1-4-any.pkg.tar.zst	
 extra	alsa-ucm-conf	1.2.16.1-1	alsa-ucm-conf-1.2.16.1-1-any.pkg.tar.zst	73e3a6cf819dfcedf884616c18d2206dea77e98311717dca8135256fabe55fbc
 extra	aquamarine	0.16.0-1	aquamarine-0.16.0-1-aarch64.pkg.tar.zst	97ecc6e642bcd270bb50a82fc8c75633c7e5d855f57b146e2b2ee02abbb89359
 extra	avahi	1:0.9rc5-2	avahi-1:0.9rc5-2-aarch64.pkg.tar.zst	ca4cc9147685de94b464cbf2eda0d9993ec70c2d8b2636052605bfc5adfe6377
-extra	bash-completion	2.19.0-1	bash-completion-2.19.0-1-any.pkg.tar.zst	047e2087c67822cab53a23924931b906f50465160298daeb85f3a0edce172440
 extra	bluez	5.88-1	bluez-5.88-1-aarch64.pkg.tar.zst	3e4a7d22010e049a2a468e71533781330f105bc5fb86ebac1b66a45f8f8fda52
 extra	bluez-libs	5.88-1	bluez-libs-5.88-1-aarch64.pkg.tar.zst	c0a2ede80a762e95d6623a840116dd8d81250b5169ae7353c7c9385d588dbba0
 extra	bluez-utils	5.88-1	bluez-utils-5.88-1-aarch64.pkg.tar.zst	c7c803e79a17942d491c95ac9ff67d053863dadd4909dff1b52203f18686339c
@@ -219,15 +217,11 @@ extra	fribidi	1.0.18-1	fribidi-1.0.18-1-aarch64.pkg.tar.zst	8f4c9ec7df29de029e0c
 extra	fuse-common	3.18.3-1	fuse-common-3.18.3-1-aarch64.pkg.tar.zst	41ae70c4f8f56123885b83114bc7b4efba3368011a54084386c453f94866733d
 extra	fuse3	3.18.3-1	fuse3-3.18.3-1-aarch64.pkg.tar.zst	e033499798fc66a5ac46303d52c33f06e13e7e52fe23096f701ed2c7406d88f4
 extra	fuzzel	1.15.0-3	fuzzel-1.15.0-3-aarch64.pkg.tar.zst	eb3fc74900aa09f0fc1527c6c1aef01ecd6d718aaaf1c896c5fdbe6505cf37f8
-extra	fwupd	2.1.10-2	fwupd-2.1.10-2-aarch64.pkg.tar.zst	5469f00d24bcf6f720fc6f0755f266e1944583e2762d70cb2d43b083e17f42c7
-extra	fwupd-efi	1.9-1	fwupd-efi-1.9-1-any.pkg.tar.zst	a1fe301a0edd8344a33d1ab737ce8de00bb2ba51c21cae9fca6b1cf6876b741a
-extra	fzf	0.75.0-1	fzf-0.75.0-1-aarch64.pkg.tar.zst	9e2ef9f1d58671481e9e34bbc18be9694294448b7e122de381196abe1c58a867
 extra	gdb	18.1-2	gdb-18.1-2-aarch64.pkg.tar.zst	9eb773ccf40186f92ab0c5c9b143e04d193ea95c0f2cf02c73ccc6266d7975c1
 extra	gdb-common	18.1-2	gdb-common-18.1-2-aarch64.pkg.tar.zst	5756fb27bb747095064ca038a32019dd3106a96f25d004ff30a4ab899b3fabaf
 extra	gdk-pixbuf2	2.44.8-1	gdk-pixbuf2-2.44.8-1-aarch64.pkg.tar.zst	cae1185864c8951d54dc5c2a469c391aa84cc59e3dbbe72c8fe76247545b8444
 extra	giflib	6.1.3-2	giflib-6.1.3-2-aarch64.pkg.tar.zst	07322fc0ac62ae54205be918fa77826291dbfa1052ca1c111d1ff50ab929b4ee
 extra	git	2.56.1-1	git-2.56.1-1-aarch64.pkg.tar.zst	773d4ec942aa2079e3b44de601f7e951b3578067bd2f8ea02f5ecbe72fb4f084
-extra	glib-networking	1:2.90.1-1	glib-networking-1:2.90.1-1-aarch64.pkg.tar.zst	1d833db4510db65d5f7cf45b86d8c46b5bf13752d5b92d5ce7b0f7f406f4ea34
 extra	glslang	1:1.4.363.0-1	glslang-1:1.4.363.0-1-aarch64.pkg.tar.zst	420b7f7694a51c4654f57b745eba7711219fe01f57a6d5094c0f272351268847
 extra	glycin	2.2.6-2	glycin-2.2.6-2-aarch64.pkg.tar.zst	d8a380da89a432941bbb13f7f5635b40083489dabeb6d114078db5fc7b46b5f5
 extra	gperftools	2.19.3-1	gperftools-2.19.3-1-aarch64.pkg.tar.zst	0dba2739a5e14bf4f841528ba2aac837c3abdca57c84efac885f4b6908445074
@@ -236,7 +230,6 @@ extra	graphite	1:1.3.15-1	graphite-1:1.3.15-1-aarch64.pkg.tar.zst	0e5b4794401dd0
 extra	greetd	0.10.3-2	greetd-0.10.3-2-aarch64.pkg.tar.zst	97f3a1ba239347caab897ef7130cd24cc6ca0523ef46f0d8e1855ec2360920bd
 extra	greetd-agreety	0.10.3-2	greetd-agreety-0.10.3-2-aarch64.pkg.tar.zst	c17a51f3fbf6fe91f19694b7df9eff09ffa19074263853ceaf926621e2b2b52d
 extra	grim	1.5.0-2	grim-1.5.0-2-aarch64.pkg.tar.zst	af727cbf29a57d92eae331fadae3f3cb73dc137e25fa7d0593a4fb92275f388c
-extra	gsettings-system-schemas	51.0-1	gsettings-system-schemas-51.0-1-any.pkg.tar.zst	a8aec16f9124e6b3fd38b5f50305ab8a7ac793f29eadbddf666e92cf01f833fa
 extra	gst-plugin-pipewire	1:1.6.12-1	gst-plugin-pipewire-1:1.6.12-1-aarch64.pkg.tar.zst	4cefa518c9e99fc3897533e6347926db47bf96d400b28462ed76740e1a63acd2
 extra	gst-plugins-base-libs	1.28.9-3	gst-plugins-base-libs-1.28.9-3-aarch64.pkg.tar.zst	514b5ba7fb4120a810d15e09ebe12f08eefad94c9f5d739b5183d295c0963974
 extra	gstreamer	1.28.9-3	gstreamer-1.28.9-3-aarch64.pkg.tar.zst	0b587452f6cdded0691c792076995103eace621f18ab519dec7b39fbba5c588e
@@ -267,18 +260,7 @@ extra	jsoncpp	1.9.8-1	jsoncpp-1.9.8-1-aarch64.pkg.tar.zst	2cfee0fd885ca0635acfd2
 extra	lame	4.0-1	lame-4.0-1-aarch64.pkg.tar.zst	1eba2ebb1cdb6992e0ddaedcf01f4b54250cbe3dfe08c0ee75ffd75d6574cea0
 extra	lcms2	2.20-1	lcms2-2.20-1-aarch64.pkg.tar.zst	967d29c78e40066318c63b425cd0d20e7eceb052415dd56610d0acfa2d8eb4f6
 extra	libasyncns	1:0.8+r3+g68cd5af-3	libasyncns-1:0.8+r3+g68cd5af-3-aarch64.pkg.tar.zst	a3442d1ff8278d041b798c8c997dfdce5b69946c18f9df427135571978e91123
-extra	libatasmart	0.19-8	libatasmart-0.19-8-aarch64.pkg.tar.zst	0bff7d524c114132d49637778b710f6257060fa5a7d0db970af3514ac6dc0838
 extra	libb2	0.98.1-3	libb2-0.98.1-3-aarch64.pkg.tar.zst	c6c31874d57687188add6a32cab0636cfcb1d10d9bad2673cd1324c987c51ffc
-extra	libblockdev	3.6.0-1	libblockdev-3.6.0-1-aarch64.pkg.tar.zst	34a95d6a8d1c9d30464a62220c18bbd00c98db13de3690f996308803a772d690
-extra	libblockdev-crypto	3.6.0-1	libblockdev-crypto-3.6.0-1-aarch64.pkg.tar.zst	0a8cca01316e36e6f0f0359ca79ac6a8df94b62a5ad1be703e5e41f8be2fa1c3
-extra	libblockdev-fs	3.6.0-1	libblockdev-fs-3.6.0-1-aarch64.pkg.tar.zst	b1223b72ec1a133e249a3a90297b601d636d3975033815eebebe87413787c911
-extra	libblockdev-loop	3.6.0-1	libblockdev-loop-3.6.0-1-aarch64.pkg.tar.zst	28eff452a48ff59b764ac8845a7940c3321f39ef62175ae24e01a135c883d556
-extra	libblockdev-mdraid	3.6.0-1	libblockdev-mdraid-3.6.0-1-aarch64.pkg.tar.zst	593f117babf76d7740c2dcc0602c4d2032c7cfac2fcd19b0dcc4c42c36f72de3
-extra	libblockdev-nvme	3.6.0-1	libblockdev-nvme-3.6.0-1-aarch64.pkg.tar.zst	ee48d3b61ab76dad8452d3b9c81dfe3e5c0b694e205c93ff616517edd3029fd2
-extra	libblockdev-part	3.6.0-1	libblockdev-part-3.6.0-1-aarch64.pkg.tar.zst	1568e7db16cacd01989062908aab669bb9adc82810324de2b5bdb8b13a729375
-extra	libblockdev-smart	3.6.0-1	libblockdev-smart-3.6.0-1-aarch64.pkg.tar.zst	de79a3cd5a331cec5d278d174a7b1ce328b633deddff2c32ef343dca8b841432
-extra	libblockdev-swap	3.6.0-1	libblockdev-swap-3.6.0-1-aarch64.pkg.tar.zst	d785c6e87d2772d5138f00e9897156c7c8d6329169e858d12f789dc7b7b39ed7
-extra	libbytesize	2.12-3	libbytesize-2.12-3-aarch64.pkg.tar.zst	a1a99ed3c0d5ee7aaa474c90840491870cc02361dfc00a0fff3d51958513b64a
 extra	libcanberra	1:0.30+r2+gc0620e4-6	libcanberra-1:0.30+r2+gc0620e4-6-aarch64.pkg.tar.zst	d0f60323c1a4bcfecd0ba05575116cbbbcd1adcca10b06dc8cb10dd9ea776657
 extra	libcups	2:2.4.20-2	libcups-2:2.4.20-2-aarch64.pkg.tar.zst	225b95e8b65375bf3c6208e4e6f02e54664df1c5bab7818dbf9145aa0b471714
 extra	libdaemon	0.14-6	libdaemon-0.14-6-aarch64.pkg.tar.zst	ede3fba09c5af678e832482915317cf84479b166f71b9fc1cf37aacc79fd4826
@@ -312,7 +294,6 @@ extra	libndp	1.9-1	libndp-1.9-1-aarch64.pkg.tar.zst	109ddfcbe98bd11f8adef7b391d6
 extra	libnewt	0.52.25-2	libnewt-0.52.25-2-aarch64.pkg.tar.zst	d35adb67762c1f15d41c36dfec965cd13378e82287d77fb391ea7d899a01ff63
 extra	libnm	1.58.1-3	libnm-1.58.1-3-aarch64.pkg.tar.zst	d45c51ae2a63f29eafd8d5f27eb928c90216b9be692bc0447a34ea85653411d7
 extra	libnotify	0.8.9-1	libnotify-0.8.9-1-aarch64.pkg.tar.zst	7e6cfe60d154c5ec56e6d1ffe9a1c8f8786afd776fd0e939bc6e8bf9fb8a6d43
-extra	libnvme	1.16.2-3	libnvme-1.16.2-3-aarch64.pkg.tar.zst	9e00a670bc513087f1238166eaad154b653fb3108fbc60a7847f5b5afe3a46a2
 extra	libogg	1.3.6-1	libogg-1.3.6-1-aarch64.pkg.tar.zst	cd7068893c3d0a8c44c530ca5a26771ba656d752d12067f687d142f863d311ea
 extra	libpciaccess	0.19-1	libpciaccess-0.19-1-aarch64.pkg.tar.zst	076c6fada0befec20110ab228fa41f6a6e09fe5e67cac5ac44eaa2a3cf593b29
 extra	libpgm	5.3.128-4	libpgm-5.3.128-4-aarch64.pkg.tar.zst	41d37a394e63545068efe7881e0eaabbf9d3c4328cf384aef43bebccffc5dd0f
@@ -325,8 +306,6 @@ extra	librsvg	2:2.63.4-1	librsvg-2:2.63.4-1-aarch64.pkg.tar.zst	a8cee757fdcceb63
 extra	libsm	1.2.6-1	libsm-1.2.6-1-aarch64.pkg.tar.zst	b242713c855dfd57762cd56af056fcdb055aed205cf6854accf0bd8e96b3ca2c
 extra	libsndfile	1.2.2-4	libsndfile-1.2.2-4-aarch64.pkg.tar.zst	1433746ea81cc9f41e5742cfdb5080e5197c48c1b3e81323ab459a45fffa30d0
 extra	libsodium	1.0.22-1	libsodium-1.0.22-1-aarch64.pkg.tar.zst	132dd6f7885d9e6c51f59706b8145d92501dc042e0d07911397a0cb5e4efc721
-extra	libsoup3	3.8.2-1	libsoup3-3.8.2-1-aarch64.pkg.tar.zst	3d5285e9ed2eb8bb8fa5edfff9c42282f1d726d88a791ed573290d03131e7cf5
-extra	libstemmer	3.2.1-1	libstemmer-3.2.1-1-aarch64.pkg.tar.zst	14ec8af90f42628636fb92fa1fd6d40482c640a932765cfc4d779e8d3372de2a
 extra	libsysprof-capture	51.0-1	libsysprof-capture-51.0-1-aarch64.pkg.tar.zst	4db0e7d293d3541152f99e1ac3131f3ea9757376a1950b640b70ab3f0c6b16dd
 extra	libtatsu	1.0.5-1	libtatsu-1.0.5-1-aarch64.pkg.tar.zst	46290dcdec69c0d89e26ae21a7b64b8fac8af21ef1519add0779421c74574c34
 extra	libteam	1.32-3	libteam-1.32-3-aarch64.pkg.tar.zst	9c2cce965829a1e7fe37bc45c57a47748617ed357e8865f484692a1a2222da50
@@ -356,7 +335,6 @@ extra	libxi	1.8.4-1	libxi-1.8.4-1-aarch64.pkg.tar.zst	64e23214536f402f927b517d7a
 extra	libxkbcommon	1.13.2-1	libxkbcommon-1.13.2-1-aarch64.pkg.tar.zst	5f6a44968b1a401f290b0dbbc9db4e5ec9068c3bfe1c317865f03ae5200f49ec
 extra	libxkbcommon-x11	1.13.2-1	libxkbcommon-x11-1.13.2-1-aarch64.pkg.tar.zst	17c2eb4612a55d9805de57363b3c5180af4d28ecfad244191c378f17b7213e28
 extra	libxkbfile	1.2.0-1	libxkbfile-1.2.0-1-aarch64.pkg.tar.zst	1f3a06d8ed4cdfa64f7fe66f949166683c513bb532a0061957cf72f919b06bf3
-extra	libxmlb	0.3.30-1	libxmlb-0.3.30-1-aarch64.pkg.tar.zst	2b349af3c37c61980e84f9b0532d8f481b637e9c8f14a7373c36cc7330397d94
 extra	libxrandr	1.5.5-1	libxrandr-1.5.5-1-aarch64.pkg.tar.zst	9efa5063ad03fa270833a4cd2592722284586b507f94b7108b608437df49feb2
 extra	libxrender	0.9.13-1	libxrender-0.9.13-1-aarch64.pkg.tar.zst	f294f8923f195a2cb44e864eaa72eb19e2f29f1c4886789fccf79a0f165b6090
 extra	libxshmfence	1.3.3-1	libxshmfence-1.3.3-1-aarch64.pkg.tar.zst	02d709a787e1a170cfc4216158e11fe94a0380e38a3da7a55ab7122cf23c0aac
@@ -390,8 +368,6 @@ extra	opus	1.6.1-1	opus-1.6.1-1-aarch64.pkg.tar.zst	5df9bfe409f29edcf4c5f7293772
 extra	orc	0.4.44-1	orc-0.4.44-1-aarch64.pkg.tar.zst	5bf05bfe4bdec2e370839ce230e84d859c9559d99aa86bef88b83ccd1a4f7235
 extra	pacman-contrib	1.13.1-1	pacman-contrib-1.13.1-1-aarch64.pkg.tar.zst	1e05d6ae14330de030f5ada8bdb9d4acc4e974a1542696a4665ab9d6960a1e94
 extra	pango	1:1.58.2-1	pango-1:1.58.2-1-aarch64.pkg.tar.zst	33c075a18a418983ae560c40d0ff68bb286c6c743aab9e92cafdbcaddedca051
-extra	parted	3.8-1	parted-3.8-1-aarch64.pkg.tar.zst	cddc3089cf7b451ea7af3ee0844ca0aee791bf7fd4f65f8cbecca8ca92caab0e
-extra	passim	0.1.13-1	passim-0.1.13-1-aarch64.pkg.tar.zst	babd4cb2ae942ee872625e241e93f33238fc9602f66ef9f6605da426b7cf750c
 extra	pcsclite	2.5.4-1	pcsclite-2.5.4-1-aarch64.pkg.tar.zst	40d0aed7d24dcec2ff8345eb052e2785e3967dd9a262f42c2da6444dd261cc16
 extra	perl-error	0.17031-1	perl-error-0.17031-1-any.pkg.tar.zst	8788bfae7b3ae6d6834dad55fec690f30a317dfc3d2b8d25039b7ede7ad04811
 extra	perl-mailtools	2.22-3	perl-mailtools-2.22-3-any.pkg.tar.zst	d93f6c122fa2301c2bd02095b8aaf9c225b5f26f64bb25d2199bfa9a1d3f47ba
@@ -402,7 +378,6 @@ extra	pipewire-audio	1:1.6.12-1	pipewire-audio-1:1.6.12-1-aarch64.pkg.tar.zst	2f
 extra	pipewire-jack	1:1.6.12-1	pipewire-jack-1:1.6.12-1-aarch64.pkg.tar.zst	996209f57eb3998a26cec768e4dc4d30510feee56c45f605b86c7af9aefc43c4
 extra	pipewire-pulse	1:1.6.12-1	pipewire-pulse-1:1.6.12-1-aarch64.pkg.tar.zst	1858e36178dfc04473684e4682eaefda7e2a2368eb0491b6058eee13adc52802
 extra	pixman	0.46.4-1	pixman-0.46.4-1-aarch64.pkg.tar.zst	f3aaee98ace1ff4c8bdd743e768b44cd5cac687f6c6f547bae1dfe7a53e11b76
-extra	pkgfile	27-1	pkgfile-27-1-aarch64.pkg.tar.zst	cef2cc6457c91b8acfb99ea8a9798d489dcb07108a5c35823eb93dfdf7a071ee
 extra	playerctl	2.4.1-5	playerctl-2.4.1-5-aarch64.pkg.tar.zst	dedbad1ff64a0fbd6c3bca4061ebab1b02b7e2258a58a432a5a7042f6b6fbe80
 extra	polkit	128-1	polkit-128-1-aarch64.pkg.tar.zst	34c74b9bd98eb2dcb8d94e470bb7a3f75ad0ed10752aabdedaec0f9e096e172b
 extra	polkit-qt6	0.201.1-1	polkit-qt6-0.201.1-1-aarch64.pkg.tar.zst	099a2e97dedd9d1e3ee7d6149a897ce2a852266815163a7b6a0bd6c9c922c402
@@ -437,9 +412,7 @@ extra	tdb	1.4.15-2	tdb-1.4.15-2-aarch64.pkg.tar.zst	504350e67ed4166cc35b0c22f71a
 extra	tomlplusplus	3.5.1-1	tomlplusplus-3.5.1-1-aarch64.pkg.tar.zst	4652ed5231a3d58997634e3ec43a2266d4deb5de45c8151c0e1fd1447ab95960
 extra	tslib	1.24-1	tslib-1.24-1-aarch64.pkg.tar.zst	1461bfabfc987f400cdd029d2dc30eea8365e92ddc7dbe433b36baafc37db172
 extra	ttf-jetbrains-mono	2.304-2	ttf-jetbrains-mono-2.304-2-any.pkg.tar.zst	eb298342cb380332342357fbebba3f3ff0702ef2f86fc6ee4903a7094acd6e87
-extra	udisks2	2.12.1-1	udisks2-2.12.1-1-aarch64.pkg.tar.zst	00b484200d80edf6d8e58f87b3898ce2e3848397ee5f2e33b84a60148fe3336c
 extra	upower	1.91.5-1	upower-1.91.5-1-aarch64.pkg.tar.zst	62666302b8e245593c9d478939c8127862e86fe2772236d079182397f66f44fd
-extra	volume_key	0.3.12-12	volume_key-0.3.12-12-aarch64.pkg.tar.zst	90d9cd229a44faa032ab85c3aea72b2565ff09c4aa19fd39a40acb0dd9203470
 extra	vulkan-headers	1:1.4.363.0-1	vulkan-headers-1:1.4.363.0-1-any.pkg.tar.zst	574e320444b0eac2479f2c3441c6d030176db572bca8a783bf2a67b808a11ebd
 extra	wayland	1.26.0-1	wayland-1.26.0-1-aarch64.pkg.tar.zst	7d760748a90bc8cdd2f354ee2f16b384adeb65eb2ffc7ff4ac205db1532d567a
 extra	wayland-protocols	1.50-1	wayland-protocols-1.50-1-any.pkg.tar.zst	9fc5d6f59513343bf20a994037591373e3d473f005c58c33ed089b01f52a9c84

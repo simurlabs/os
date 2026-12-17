@@ -5,9 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
-### Fixed (CI for ADR 0219-0223)
+### Fixed (CI for ADR 0219-0223; ADR 0224)
 
-- CI is green again for the terminal, firmware and base-set work: `tests/baseline_test.sh` runs in the Shell job; the key check expects SUPER+E as ADR 0219 binds it (client-env, then `simurvan here --show`, which execs Files with that environment) and checks that `simurvan here` never clears it; `fwupd` and `passim` are names the installer refuses for the person's user (the image has both); the aarch64 copy for 2026-11-29 gains bash-completion, fwupd, fzf and pkgfile with what they need (27 packages, each checked against upstream's SHA-256 and key).
+- CI is green again for the terminal, firmware and base-set work: `tests/baseline_test.sh` runs in the Shell job; the key check expects SUPER+E as ADR 0219 binds it (client-env, then `simurvan here --show`, which execs Files with that environment) and checks that `simurvan here` never clears it; `fwupd` and `passim` are names the installer refuses for the person's user (the image has both); the terminal test no longer runs a real program a CI machine may have, and reads the older foot.ini from a copy, so a shallow checkout tests the same file.
+- The aarch64 copy for 2026-11-29 is published and never changes, and it lacks bash-completion, fwupd, fzf and pkgfile: they leave `installer/packages/base.txt` (bash-completion, pkgfile and fwupd go in `BASE_TOOLS`, fzf stays in `DEVELOPER`), so x86_64 machines still get them and aarch64 gets them with the next snapshot move (ADR 0224). `tests/baseline_test.sh` now checks every `base.txt` name against the aarch64 lock.
 
 ### Fixed (What leaves the base leaves every machine; ADR 0223)
 
