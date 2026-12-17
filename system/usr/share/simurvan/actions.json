@@ -385,11 +385,17 @@
    "keys": "system"
   },
   {
+   "id": "menu:keyboard",
+   "title": "Keyboard",
+   "words": "keyboard layout layouts language languages typing persian farsi input switch repeat wait held key touchpad mouse pointer scrolling tap speed",
+   "icon": "languages",
+   "group": "setup"
+  },
+  {
    "id": "panel:keyboard",
    "title": "Keyboard",
-   "words": "keyboard layout language persian farsi input repeat",
+   "words": "keyboard layout language typing now switch",
    "icon": "languages",
-   "group": "setup",
    "key": [
     "SUPER",
     "CTRL",

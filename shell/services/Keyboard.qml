@@ -4,11 +4,14 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import "KeyboardLogic.js" as KeyboardLogic
 
 // The keyboard (ADR 0190): the layouts chosen, the one typing now, the key
 // that switches, and every layout the system knows (read only when the
-// Keyboard panel asks). `simurvan keyboard` does the work: it checks a
-// choice against the system's list, applies it and keeps it.
+// Keyboard settings ask). `simurvan keyboard` does the work: it checks a
+// choice against the system's list, applies it and keeps it. ADR 0227: the
+// bar's panel picks the layout typing (use), the menu's Keyboard lists the
+// languages with their layouts (languages).
 Singleton {
     id: root
 
@@ -58,6 +61,11 @@ Singleton {
         return scored.slice(0, 30).map(x => x[1]);
     }
 
+    // The key that switches, in words ("Alt+Shift").
+    readonly property string switchLabel: KeyboardLogic.switchLabel(switchKey, catalogue.switches)
+    // The languages, each with its layouts, for the Typing list (ADR 0227).
+    function languages(q) { return KeyboardLogic.languages(catalogue, q, layouts, shorts); }
+
     function arg(l) { return "--layout=" + l.layout + (l.variant ? ":" + l.variant : ""); }
     function apply(list, extra) {
         root.error = "";
@@ -85,6 +93,13 @@ Singleton {
     function setSwitch(option) { apply(layouts, ["--switch=" + option]); }
     function setRepeat(rate, delay) { apply(layouts, ["--repeat-rate=" + rate, "--repeat-delay=" + delay]); }
     function next() { if (layouts.length > 1) nexter.running = true; }
+    // Type with the layout at `i` now (ADR 0227: a chip on the bar's panel).
+    function use(i) {
+        if (i < 0 || i >= layouts.length || i === active || user.running) return;
+        root.active = i;
+        user.command = ["hyprctl", "switchxkblayout", "all", String(i)];
+        user.running = true;
+    }
     function refresh() { if (!getter.running) getter.running = true; }
     function loadCatalogue() { if (!hasCatalogue && !lister.running) lister.running = true; }
 
@@ -124,6 +139,10 @@ Singleton {
     Process {
         id: nexter
         command: ["simurvan", "keyboard", "next"]
+        onExited: root.refresh()
+    }
+    Process {
+        id: user
         onExited: root.refresh()
     }
     // Hyprland says when the layout typing changes (Alt+Shift, a click).

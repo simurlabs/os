@@ -131,6 +131,8 @@ PanelWindow {
             return Status.nightLight ? "On" : "Off";
         case "menu:appearance":
             return win.hint("group:style");
+        case "menu:keyboard":
+            return Keyboard.currentShort;
         default:
             return "";
         }
@@ -153,7 +155,11 @@ PanelWindow {
         win.group = Ui.menuGroup;
         field.text = "";
         refresh();
-        Qt.callLater(() => field.input.forceActiveFocus());
+        // A page the menu opens on (Appearance, Keyboard) keeps the keys.
+        Qt.callLater(() => {
+            if (Ui.menuPage === "")
+                field.input.forceActiveFocus();
+        });
     }
 
     // The scene (ADR 0195): the desktop dims, darker toward the edges, as
@@ -260,6 +266,22 @@ PanelWindow {
                     }
                     Keys.onEscapePressed: back()
                     Component.onCompleted: forceActiveFocus()
+                }
+            }
+
+            // Keyboard, in the menu's own card as Appearance is (ADR 0227).
+            // Built only while it is open, on the screen the menu is on.
+            Loader {
+                id: keyboardView
+                Layout.fillWidth: true
+                active: Ui.menuPage === "keyboard" && win.onThisScreen
+                visible: active
+                sourceComponent: KeyboardView {
+                    focus: true
+                    onBack: {
+                        Ui.menuPage = "";
+                        field.input.forceActiveFocus();
+                    }
                 }
             }
 
