@@ -75,8 +75,11 @@ UEFI VM, logs in through the login screen and drives the desktop by its keys
      logind says the session may power off and reboot, and the session is up
      after the panel closed. Calendar: opened, shown, closed.
    - Bluetooth: the installed packages carry no controller emulator for
-     `hci_vhci`, so there is no adapter: BlueZ answers on the bus as the
-     panel reads it, and the restart says "There is no Bluetooth adapter".
+     `hci_vhci`, so there is no adapter: the kernel makes no
+     `/sys/class/bluetooth`, bluetooth.service does not start (its
+     `ConditionPathIsDirectory`), so BlueZ is not on the bus and the panel
+     says "No Bluetooth adapter found."; the restart says the same at once,
+     without asking `bluetoothctl`, which would wait for BlueZ for ever.
      Power, scan, pairing and connecting are **not** proven by this job.
 4. **As the shell runs them.** Commands that ask polkit (NetworkManager,
    logind) run inside the session: written to a script and started by

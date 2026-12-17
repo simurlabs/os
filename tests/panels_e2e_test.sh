@@ -106,7 +106,7 @@ check "notifications: what the shell reads of it comes every 30 s (the guest wai
 check "battery: low is 15% or less, the status' fields" bash -c 'grep -qF "pub const LOW_PERCENT: u8 = 15;" "$1" && grep -qF "pub percent: u8," "$1" && grep -qF "pub low: bool," "$1" && grep -qF "battery 12 discharging off" "$2" && grep -qF ".percent == \$p and .state == \$st and .low == \$low" "$2"' _ "$ROOT/crates/simurvan-status/src/battery.rs" "$G"
 
 check "time, about: the panels' commands" bash -c 'grep -qF "[\"simurvan\", \"system\", \"time\"]" "$1" && grep -qF "[\"simurvan\", \"system\", \"about\"]" "$1" && grep -qF "\"timezone\"" "$1" && grep -qF "simurvan system time" "$2" && grep -qF "simurvan system about" "$2" && grep -qF "simurvan system timezone" "$2"' _ "$S/services/System.qml" "$G"
-check "bluetooth: its restart's words with no adapter" bash -c 'grep -qF "There is no Bluetooth adapter, or it is blocked." "$1" && grep -qF "\"bluetooth-restart\"" "$3" && grep -qF "simurvan system bluetooth-restart" "$2" && grep -qF "no Bluetooth adapter" "$2"' _ "$ROOT/crates/simurvan-cli/src/system_panel.rs" "$G" "$S/services/System.qml"
+check "bluetooth: its restart's words with no adapter, said before any bluetoothctl" bash -c 'grep -qF "if !root.lists(BT_CLASS, \"hci\")" "$1" && grep -qF "\"No Bluetooth adapter found.\"," "$1" && grep -qF "\"bluetooth-restart\"" "$3" && grep -qF "simurvan system bluetooth-restart" "$2" && grep -qF "No Bluetooth adapter found" "$2"' _ "$ROOT/crates/simurvan-cli/src/system_panel.rs" "$G" "$S/services/System.qml"
 check "updates: the check" both "$S/services/Updates.qml" '["simurvan", "update", "--dry-run", "--json"]' 'simurvan update --dry-run --json'
 check "firmware: the status" both "$S/services/Firmware.qml" '["simurvan", "firmware", "status"]' 'simurvan firmware status'
 check "project: the list" both "$S/services/Projects.qml" '["simurvan", "project", "list"]' 'simurvan project list'
@@ -181,13 +181,13 @@ busctl() { echo "busctl asked with BlueZ not running" >&2; return 1; }
 panel_sweep() { :; }
 BT_SYS=$PANELS_DIR/no-such-class BT_LIMIT=2
 SD
-printf '#!/bin/bash\n[[ $E2E_BT == hang ]] && exec sleep 37.5\necho "error: Bluetooth was not restarted: There is no Bluetooth adapter, or it is blocked." >&2\nexit 1\n' >"$W2/bin/simurvan"
+printf '#!/bin/bash\n[[ $E2E_BT == hang ]] && exec sleep 37.5\necho "error: Bluetooth was not restarted: No Bluetooth adapter found." >&2\nexit 1\n' >"$W2/bin/simurvan"
 chmod +x "$W2/bin/simurvan"
 check "bluetooth: no adapter is BlueZ not running and the restart's words; units reloaded first (job 39)" bash -c '
 w=$1; shift
 r=$(E2E_BT=words "$@" "source \"$w/sd\"; panel_bluetooth; head -n1 \"\$PANELS_DIR/systemctl\"" 2>&1)
 grep -qx "E2E: PASS panel bluetooth: no adapter: BlueZ is not running (bluetooth.service inactive, its condition on /sys/class/bluetooth not met), so the shell has no adapter" <<<"$r" &&
-grep -qx "E2E: PASS panel bluetooth: with no adapter, its restart says so: \"Bluetooth was not restarted: There is no Bluetooth adapter, or it is blocked.\"" <<<"$r" &&
+grep -qx "E2E: PASS panel bluetooth: with no adapter, its restart says so: \"Bluetooth was not restarted: No Bluetooth adapter found.\"" <<<"$r" &&
 grep -qx "systemctl daemon-reload" <<<"$r" && ! grep -q FAIL <<<"$r" || { echo "got: $r"; exit 1; }' _ "$W2" guest
 check "bluetooth: a restart that does not end is said as a product bug, in its time, and stopped" bash -c '
 w=$1; shift

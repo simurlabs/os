@@ -18,6 +18,14 @@ use std::time::Duration;
 /// How long a read-only helper (`df`, `lspci`, `busctl`, `timedatectl`)
 /// gets before it is stopped.
 const READ_LIMIT: Duration = Duration::from_secs(5);
+/// How long each `bluetoothctl` gets. With the Bluetooth daemon not on the
+/// bus it waits for it for ever, even with its own `--timeout`, so it is
+/// stopped from outside (coreutils `timeout`).
+const BT_LIMIT: Duration = Duration::from_secs(10);
+/// coreutils `timeout`, by its full path as `simurvan_system::Bounded` runs it.
+const TIMEOUT: &str = "/usr/bin/timeout";
+/// Where the kernel lists Bluetooth adapters (`hci0`, ...).
+const BT_CLASS: &str = "/sys/class/bluetooth";
 /// The shell, as the session starts it (`/usr/share/simurvan/bin/session`).
 pub const SHELL_DIR: &str = "/usr/share/simurvan/shell";
 const CLIENT_ENV: &str = "/usr/share/simurvan/bin/client-env";
@@ -120,6 +128,27 @@ impl Root {
     fn exists(&self, path: &str) -> bool {
         self.0.join(path.trim_start_matches('/')).exists()
     }
+    /// A name in the folder `dir` starts with `prefix`.
+    fn lists(&self, dir: &str, prefix: &str) -> bool {
+        std::fs::read_dir(self.0.join(dir.trim_start_matches('/'))).is_ok_and(|d| {
+            d.flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with(prefix))
+        })
+    }
+}
+
+/// `program` run by `exec` under coreutils `timeout`: stopped, with what it
+/// started, once it has run for `limit`, then killed two seconds later.
+fn limited(
+    exec: &dyn Exec,
+    limit: Duration,
+    program: &str,
+    args: &[&str],
+) -> Result<String, simurvan_system::Error> {
+    let secs = limit.as_secs().max(1).to_string();
+    let mut with = vec!["--kill-after=2", "--", secs.as_str(), program];
+    with.extend_from_slice(args);
+    exec.output(TIMEOUT, &with)
 }
 
 // ---- Reading the machine
@@ -529,10 +558,20 @@ pub fn run(
             ))
         }
         Action::BluetoothRestart => {
+            // No adapter: the kernel lists none and bluetooth.service does
+            // not start (its ConditionPathIsDirectory), so there is no BlueZ
+            // for bluetoothctl to wait for. Said at once, as the panel says it.
+            if !root.lists(BT_CLASS, "hci") {
+                return Err(failed(
+                    "Bluetooth was not restarted",
+                    "No Bluetooth adapter found.",
+                ));
+            }
+            // Bounded: with BlueZ stopped it would wait for it for ever.
+            let bt = |args: &[&str]| limited(exec, BT_LIMIT, "bluetoothctl", args);
             // bluetoothctl exits 0 even when the adapter refused; its words say.
             let said = |o: &str| o.contains("succeeded");
-            let off = exec
-                .output("bluetoothctl", &["power", "off"])
+            let off = bt(&["power", "off"])
                 .map_err(|_| failed("Bluetooth was not restarted", "BlueZ is not running."))?;
             if !said(&off) {
                 return Err(failed(
@@ -541,9 +580,7 @@ pub fn run(
                 ));
             }
             std::thread::sleep(pause);
-            let on = exec
-                .output("bluetoothctl", &["power", "on"])
-                .unwrap_or_default();
+            let on = bt(&["power", "on"]).unwrap_or_default();
             if !said(&on) {
                 return Err(failed(
                     "Bluetooth is off",
@@ -1076,34 +1113,102 @@ mod tests {
         );
     }
 
+    /// A root whose kernel lists one Bluetooth adapter, hci0.
+    fn with_adapter() -> (tempfile::TempDir, Root) {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| unreachable!("{e}"));
+        std::fs::create_dir_all(dir.path().join("sys/class/bluetooth/hci0"))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let root = Root(dir.path().into());
+        (dir, root)
+    }
+    const BT_OFF: &str = "/usr/bin/timeout --kill-after=2 -- 10 bluetoothctl power off";
+    const BT_ON: &str = "/usr/bin/timeout --kill-after=2 -- 10 bluetoothctl power on";
+    fn bt(root: &Root, c: &Calls) -> Result<Done, Failed> {
+        run(
+            &Action::BluetoothRestart,
+            root,
+            c,
+            &Spawned::default(),
+            Duration::ZERO,
+        )
+    }
+
     #[test]
     fn bluetooth_restart_reads_what_bluetoothctl_says() {
+        let (_dir, root) = with_adapter();
         let ok = "Changing power off succeeded\n";
         let c = Calls::new(&[
-            ("bluetoothctl power off", Ok(ok)),
-            ("bluetoothctl power on", Ok("Changing power on succeeded\n")),
+            (BT_OFF, Ok(ok)),
+            (BT_ON, Ok("Changing power on succeeded\n")),
         ]);
-        assert!(go(&Action::BluetoothRestart, &c).is_ok());
+        assert!(bt(&root, &c).is_ok());
+        assert!(c.all_made());
         // Exit 0 and "No default controller available": not restarted.
-        let c = Calls::new(&[(
-            "bluetoothctl power off",
-            Ok("No default controller available\n"),
-        )]);
+        let c = Calls::new(&[(BT_OFF, Ok("No default controller available\n"))]);
         assert_eq!(
-            go(&Action::BluetoothRestart, &c).map_err(|f| f.title),
-            Err("Bluetooth was not restarted".into())
+            bt(&root, &c).map_err(|f| f.body),
+            Err("There is no Bluetooth adapter, or it is blocked.".into())
         );
         let c = Calls::new(&[
-            ("bluetoothctl power off", Ok(ok)),
+            (BT_OFF, Ok(ok)),
             (
-                "bluetoothctl power on",
+                BT_ON,
                 Ok("Failed to set power on: org.bluez.Error.Blocked\n"),
             ),
         ]);
         assert_eq!(
-            go(&Action::BluetoothRestart, &c).map_err(|f| f.title),
+            bt(&root, &c).map_err(|f| f.title),
             Err("Bluetooth is off".into())
         );
+    }
+
+    #[test]
+    fn bluetooth_restart_with_no_adapter_says_so_at_once_and_runs_nothing() {
+        // No /sys/class/bluetooth: bluetooth.service never started, and a
+        // bluetoothctl would wait for BlueZ for ever.
+        let empty = tempfile::tempdir().unwrap_or_else(|e| unreachable!("{e}"));
+        std::fs::create_dir_all(empty.path().join("sys/class/bluetooth"))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        // The folder there but empty: no adapter either.
+        for root in [no_root(), Root(empty.path().into())] {
+            let c = Calls::default();
+            let t = std::time::Instant::now();
+            let r = bt(&root, &c);
+            assert!(t.elapsed() < Duration::from_secs(1));
+            let f = r
+                .err()
+                .unwrap_or_else(|| unreachable!("restarted with no adapter"));
+            assert_eq!(f.title, "Bluetooth was not restarted");
+            assert_eq!(f.body, "No Bluetooth adapter found.");
+            assert!(!f.usage);
+            assert!(c.seen.borrow().is_empty(), "ran {:?}", c.seen.borrow());
+        }
+    }
+
+    #[test]
+    fn bluetooth_restart_never_runs_a_command_without_a_limit() {
+        let (_dir, root) = with_adapter();
+        let ok = "Changing power off succeeded\n";
+        let c = Calls::new(&[
+            (BT_OFF, Ok(ok)),
+            (BT_ON, Ok("Changing power on succeeded\n")),
+        ]);
+        assert!(bt(&root, &c).is_ok());
+        assert!(!c.seen.borrow().is_empty());
+        for cmd in c.seen.borrow().iter() {
+            assert!(
+                cmd.starts_with("/usr/bin/timeout --kill-after=2 -- "),
+                "unbounded: {cmd}"
+            );
+        }
+        // A bluetoothctl stopped at its limit (an adapter, BlueZ not
+        // answering) ends in words, and nothing more is run.
+        let c = Calls::new(&[(BT_OFF, Err(()))]);
+        assert_eq!(
+            bt(&root, &c).map_err(|f| f.body),
+            Err("BlueZ is not running.".into())
+        );
+        assert!(c.all_made());
     }
 
     #[test]

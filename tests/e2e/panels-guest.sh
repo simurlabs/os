@@ -665,8 +665,9 @@ panel_display() {
 # and bluetooth.service does not start (its ConditionPathIsDirectory): no
 # BlueZ on the bus, no adapter for the shell, and the page says "No
 # Bluetooth adapter found." (screen shots/panel-bluetooth.png). Its
-# restart must end and say so in words; one that does not end in its time
-# is a product bug, said as one, and stopped.
+# restart must end at once and say so in the same words, asking no
+# bluetoothctl (which would wait for BlueZ); one that does not end in its
+# time is a product bug, said as one, and stopped.
 BT_LIMIT=15 BT_SYS=/sys/class/bluetooth
 panel_bluetooth() {
     panel_begin bluetooth
@@ -693,7 +694,7 @@ panel_bluetooth() {
             pbad "with no adapter, its restart says so" "it said it restarted: $(out)"
         elif ((PANELS_TIMEDOUT)); then
             pbad "with no adapter, its restart ends and says so" "product bug: simurvan system bluetooth-restart did not end in $BT_LIMIT s with no adapter (bluetooth.service $active; bluetoothctl waits for bluetoothd with no time limit), stopped"
-        elif grep -q 'no Bluetooth adapter' "$PANELS_DIR/err"; then
+        elif grep -q 'No Bluetooth adapter found' "$PANELS_DIR/err"; then
             pok "with no adapter, its restart says so: \"$(err)\""
         else
             pbad "no adapter, in words" "$(out) $(err)"
