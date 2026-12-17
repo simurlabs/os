@@ -48,7 +48,7 @@ PANELS_PASS=panelspass42
 PANELS_WRONG=wrongpass42
 declare -A PANEL_OK=() PANEL_ALL=() PANEL_WHY=()
 PANEL_NAME=''
-PANELS_JOB=0
+PANELS_TIMEDOUT=0
 
 pok() { # pok CHECK: one check of PANEL_NAME passed
     PANEL_OK[$PANEL_NAME]=$((${PANEL_OK[$PANEL_NAME]:-0} + 1))
@@ -70,6 +70,18 @@ panel_end() { # panel_end NAME: its one line
     fi
 }
 
+# saman's session (iso-guest.sh: saman_env), found once before the panels:
+# every as_saman below (qs ipc, hyprctl, playerctl, wpctl, simurvan status)
+# reaches the shell, Hyprland and the session bus through it.
+panels_session() {
+    if saman_env; then
+        say "PANELS: saman's session: ${SAMAN_ENV[*]}"
+    else
+        say "PANELS: saman's session is missing ${SAMAN_ENV_MISSING}: commands run as saman cannot reach the shell, Hyprland or the session bus"
+        return 1
+    fi
+}
+
 # The shell's IPC, as the keys run it (keys.lua: qs -p ... ipc call shell).
 qs_ipc() { as_saman qs -p "$PANELS_SHELL" ipc call shell "$@" 2>/dev/null; }
 page_is() { # page_is PAGE: the shell answers and PAGE is open ("" none)
@@ -88,28 +100,44 @@ keys() { # keys SPEC [PAUSE]: the runner types SPEC (qmp_shots.py), then a pause
 
 # in_session SECONDS [--stdin FILE] CMD...: CMD run by Hyprland (inside
 # saman's logind session, as the shell and the keys run commands), its
-# exit code returned, its output in $PANELS_DIR/out and /err.
+# exit code returned, its output in $PANELS_DIR/out and /err. Each job has
+# a file name of its own (mktemp): a counter would not be shared by the
+# subshells that run one ($(kb_get), kb_get | jq), and a later job of the
+# same number took the earlier one's .rc and output, its script rewritten
+# while Hyprland's bash still read it. A job not done in SECONDS is
+# stopped with what it started, PANELS_TIMEDOUT=1 and exit 124.
+tree_kill() { # tree_kill PID: PID and everything it started
+    local c
+    for c in $(pgrep -P "$1" 2>/dev/null); do tree_kill "$c"; done
+    kill "$1" 2>/dev/null
+}
 in_session() {
-    local limit=$1 input=/dev/null n rc
+    local limit=$1 input=/dev/null n rc sh
     shift
     if [[ $1 == --stdin ]]; then input=$2; shift 2; fi
-    PANELS_JOB=$((PANELS_JOB + 1))
-    n=$PANELS_DIR/job-$PANELS_JOB
+    PANELS_TIMEDOUT=0
+    sh=$(mktemp --suffix=.sh "$PANELS_DIR/job-XXXXXXXX") || return 125
+    n=${sh%.sh}
+    rm -f -- "$n.rc" "$n.out" "$n.err" "$n.pid"
     {
         printf '#!/bin/bash\n'
+        printf 'echo "$$" >%q\n' "$n.pid"
         printf '%q ' "$@"
         printf '<%q >%q 2>%q\n' "$input" "$n.out" "$n.err"
-        printf 'echo $? >%q.tmp && mv %q.tmp %q.rc\n' "$n" "$n" "$n"
+        printf 'echo $? >%q && mv %q %q\n' "$n.tmp" "$n.tmp" "$n.rc"
     } >"$n.sh"
     chown saman "$n.sh"
     chmod 700 "$n.sh"
     as_saman hyprctl dispatch "hl.dsp.exec_cmd(\"$n.sh\")" >"$n.dispatch" 2>&1
     if ! wait_until "$limit" test -e "$n.rc"; then
-        printf 'not done in %s s (hyprctl dispatch said: %s): %s\n' "$limit" "$(tr '\n' ' ' <"$n.dispatch")" "$*" >>"$n.err"
+        PANELS_TIMEDOUT=1
+        [[ -s $n.pid ]] && tree_kill "$(cat "$n.pid")"
+        printf 'not done in %s s, stopped (hyprctl dispatch said: %s): %s\n' "$limit" "$(tr '\n' ' ' <"$n.dispatch")" "$*" >>"$n.err"
     fi
     cp -f -- "$n.out" "$PANELS_DIR/out" 2>/dev/null || : >"$PANELS_DIR/out"
     cp -f -- "$n.err" "$PANELS_DIR/err" 2>/dev/null || : >"$PANELS_DIR/err"
     rc=$(cat "$n.rc" 2>/dev/null || echo 124)
+    ((PANELS_TIMEDOUT)) && rc=124
     {
         echo "--- panels: in session: $* (exit $rc)"
         head -c 2000 "$PANELS_DIR/out"
@@ -178,6 +206,8 @@ panel_sweep() {
 # Printed once the login is through and the shell answers (stage 1).
 panels_up() {
     local hv
+    wait_until 20 saman_env >/dev/null
+    panels_session || :
     hv=$(as_saman hyprctl version -j 2>/dev/null | jq -r '.tag // .version // empty' 2>/dev/null)
     if wait_until 30 page_is ""; then
         say "PANELS: system up: the installed desktop answers (Hyprland ${hv:-?}, the shell's IPC at $PANELS_SHELL)"
@@ -384,13 +414,24 @@ panel_sound() {
 }
 
 # ------------------------------------------------------------ Battery
+# UPower says discharging, whatever the kernel's status, while current_now
+# is below 0 and the battery is not full (up-device-supply-battery.c);
+# test_power's current is -1600 by default. So the current goes with the
+# status: into the battery while charging or full, out of it on battery.
 TP=/sys/module/test_power/parameters
 battery() { # battery PERCENT STATUS AC
+    local current=-1600
+    [[ $2 == charging || $2 == full ]] && current=1600
+    echo "$current" >"$TP/battery_current"
     echo "$1" >"$TP/battery_capacity"
-    echo "$2" >"$TP/battery_status"
     echo "$3" >"$TP/ac_online"
+    echo "$2" >"$TP/battery_status"
 }
+tp_now() { local p; for p in battery_capacity battery_status battery_current ac_online; do printf '%s=%s ' "$p" "$(cat "$TP/$p" 2>&1)"; done; }
 upower_dev() { upower -i /org/freedesktop/UPower/devices/battery_test_battery 2>/dev/null; }
+ac_is() { # ac_is yes|no: UPower's test AC (test_power's test_ac) online or not
+    upower -i /org/freedesktop/UPower/devices/line_power_test_ac 2>/dev/null | grep -qE "online: +$1"
+}
 status_battery() { as_saman simurvan status 2>/dev/null | jq -c '.battery'; }
 no_battery() { [[ $(status_battery) == null ]]; }
 upower_low() { upower -i /org/freedesktop/UPower/devices/DisplayDevice 2>/dev/null | grep -qE 'warning-level: +low'; }
@@ -413,11 +454,13 @@ panel_battery() {
         pok "a battery at 60%, discharging: simurvan status (the shell's status) and UPower say so" ||
         pbad "60% discharging" "$(status_battery); $(upower_dev | tr -s ' ' | tr '\n' ';' | head -c 600)"
     battery 70 charging on
-    wait_until 15 bat_is 70 charging false && pok "plugged in at 70%: charging" ||
-        pbad "70% charging" "$(status_battery); $(upower_dev | tr -s ' ' | tr '\n' ';' | head -c 600)"
+    wait_until 15 bat_is 70 charging false && wait_until 5 ac_is yes &&
+        pok "plugged in at 70%: charging, the AC online (simurvan status and UPower)" ||
+        pbad "70% charging" "$(status_battery); test_power: $(tp_now); $(upower_dev | tr -s ' ' | tr '\n' ';' | head -c 600)"
     battery 12 discharging off
-    wait_until 15 bat_is 12 discharging true && pok "at 12% on battery: low (the island warns at 15% or less)" ||
-        pbad "12% low" "$(status_battery)"
+    wait_until 15 bat_is 12 discharging true && wait_until 5 ac_is no &&
+        pok "at 12% on battery, the AC offline: low (the island warns at 15% or less)" ||
+        pbad "12% low" "$(status_battery); test_power: $(tp_now)"
     wait_until 10 upower_low &&
         pok "UPower's warning level is low too" ||
         pbad "UPower warning level" "$(upower -i /org/freedesktop/UPower/devices/DisplayDevice 2>&1 | tr -s ' ' | tr '\n' ';' | head -c 600)"
@@ -618,17 +661,43 @@ panel_display() {
 }
 
 # ------------------------------------------------------------ Bluetooth
+# This VM has no controller, so the kernel makes no /sys/class/bluetooth
+# and bluetooth.service does not start (its ConditionPathIsDirectory): no
+# BlueZ on the bus, no adapter for the shell, and the page says "No
+# Bluetooth adapter found." (screen shots/panel-bluetooth.png). Its
+# restart must end and say so in words; one that does not end in its time
+# is a product bug, said as one, and stopped.
+BT_LIMIT=15 BT_SYS=/sys/class/bluetooth
 panel_bluetooth() {
     panel_begin bluetooth
-    systemctl is-active --quiet bluetooth.service &&
+    local active cond
+    # Units on disk may have changed since the boot (the first boot's
+    # update); systemctl then reads stale ones and warns.
+    systemctl daemon-reload >>"$STATE/log" 2>&1
+    active=$(systemctl show -p ActiveState --value bluetooth.service 2>/dev/null)
+    cond=$(systemctl show -p ConditionResult --value bluetooth.service 2>/dev/null)
+    if compgen -G "$BT_SYS/hci*" >/dev/null; then
+        pbad "this VM has no Bluetooth adapter" "an adapter appeared ($(ls "$BT_SYS")): the panel's adapter checks belong here now"
+    elif [[ $active == active ]]; then
         busctl --system call org.bluez / org.freedesktop.DBus.ObjectManager GetManagedObjects >"$PANELS_DIR/bluez" 2>&1 &&
-        pok "BlueZ answers on the system bus, as the panel reads it (GetManagedObjects)" ||
-        pbad "BlueZ runs and answers" "$(systemctl status bluetooth.service 2>&1 | head -n 5)"
-    if grep -q 'org.bluez.Adapter1' "$PANELS_DIR/bluez" 2>/dev/null; then
-        pbad "this VM has no Bluetooth adapter" "an adapter appeared: the panel's adapter checks belong here now"
+            ! grep -q 'org.bluez.Adapter1' "$PANELS_DIR/bluez" &&
+            pok "BlueZ runs with no adapter (GetManagedObjects names no org.bluez.Adapter1)" ||
+            pbad "BlueZ runs with no adapter" "$(head -c 400 "$PANELS_DIR/bluez")"
     else
-        ! in_session 30 simurvan system bluetooth-restart && grep -q 'no Bluetooth adapter' "$PANELS_DIR/err" &&
-            pok "with no adapter, its restart says so: \"$(err)\"" || pbad "no adapter, in words" "$(out) $(err)"
+        [[ ! -d $BT_SYS && $cond == no ]] &&
+            pok "no adapter: BlueZ is not running (bluetooth.service $active, its condition on /sys/class/bluetooth not met), so the shell has no adapter" ||
+            pbad "no adapter, so BlueZ is not running" "bluetooth.service ActiveState=$active ConditionResult=$cond; $BT_SYS: $(ls "$BT_SYS" 2>&1)"
+    fi
+    if ! compgen -G "$BT_SYS/hci*" >/dev/null; then
+        if in_session "$BT_LIMIT" simurvan system bluetooth-restart; then
+            pbad "with no adapter, its restart says so" "it said it restarted: $(out)"
+        elif ((PANELS_TIMEDOUT)); then
+            pbad "with no adapter, its restart ends and says so" "product bug: simurvan system bluetooth-restart did not end in $BT_LIMIT s with no adapter (bluetooth.service $active; bluetoothctl waits for bluetoothd with no time limit), stopped"
+        elif grep -q 'no Bluetooth adapter' "$PANELS_DIR/err"; then
+            pok "with no adapter, its restart says so: \"$(err)\""
+        else
+            pbad "no adapter, in words" "$(out) $(err)"
+        fi
     fi
     panel_sweep bluetooth
     panel_end bluetooth
@@ -797,6 +866,7 @@ panels_e2e() {
     rm -rf -- "$PANELS_DIR"
     install -d -m700 -o saman "$PANELS_DIR"
     say "PANELS: testing every panel of the desktop shell (ADR 0228)"
+    panels_session || fail "panels: saman's session" "missing: $SAMAN_ENV_MISSING"
     # Every page the installed shell has (Ui.pages): each has its run here.
     mapfile -t pages < <(sed -n 's/^ *readonly property var pages: \[\(.*\)\].*$/\1/p' "$PANELS_SHELL/services/Ui.qml" | tr -d '" ' | tr ',' '\n')
     for p in "${pages[@]}"; do

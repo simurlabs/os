@@ -125,6 +125,80 @@ assert qmp_shots.keys_of("{del}", "de") == [["delete"]]
 assert qmp_shots.keys_of("{super-ctrl-esc}", "de") == [["meta_l", "ctrl", "esc"]]
 assert qmp_shots.keys_of("{super-ctrl-}", "us") == []' "$ROOT/tests/e2e"
 
+# ---------------------------------------------------------------- the harness reaches the real shell
+# (each of these failed on the first CI run of ADR 0228, job 39)
+IG=$ROOT/tests/e2e/iso-guest.sh
+check "as saman: the session env has the runtime dir, Hyprland's instance, the Wayland socket and the bus" bash -c '
+f=$(sed -n "/^saman_env() {/,/^}/p" "$1")
+for k in "XDG_RUNTIME_DIR=\"\$run\"" "HYPRLAND_INSTANCE_SIGNATURE=\"\$sig\"" "WAYLAND_DISPLAY=\"\$wl\"" "DBUS_SESSION_BUS_ADDRESS=\"unix:path=\$run/bus\"" "-type s -name '"'"'wayland-*'"'"'" "SAMAN_ENV_MISSING="; do
+    grep -qF -- "$k" <<<"$f" || { echo "saman_env lacks $k"; exit 1; }
+done
+sed -n "/^as_saman() {/,/^}/p" "$1" | grep -qF "runuser -u saman -- env \"\${SAMAN_ENV[@]}\" \"\$@\""' _ "$IG"
+check "the panels find saman's session once, say it, and fail when a part is missing" bash -c '
+grep -qF "say \"PANELS: saman'"'"'s session: \${SAMAN_ENV[*]}\"" "$1" && grep -qF "say \"PANELS: saman'"'"'s session is missing \${SAMAN_ENV_MISSING}" "$1" &&
+sed -n "/^panels_e2e() {/,/^}/p" "$1" | grep -qF "panels_session || fail \"panels: saman'"'"'s session\"" && grep -qF "qs_ipc() { as_saman qs -p" "$1"' _ "$G"
+
+# The guest's own functions, with Hyprland's exec a bash started 0.3 s
+# later (as it is: the dispatch answers before the job runs).
+W2=$(mktemp -d)
+mkdir -p "$W2/bin"
+guest() { # guest CODE: CODE run with the guest sourced
+    env PATH="$W2/bin:$PATH" bash -c '
+set -u
+STATE=$1/state; mkdir -p "$STATE"
+say() { printf "E2E: %s\n" "$*"; }; pass() { say "PASS $1"; }; fail() { say "FAIL $1: ${2:-}"; }
+wait_until() { local end=$((SECONDS + $1)); shift; while ((SECONDS < end)); do "$@" && return 0; sleep 0.1; done; "$@"; }
+chown() { :; }; shot() { :; }
+as_saman() { [[ $1 == hyprctl && $2 == dispatch ]] || return 1; local f=${3#hl.dsp.exec_cmd(\"}; f=${f%\")}; (sleep 0.3; exec bash "$f") </dev/null >/dev/null 2>&1 & echo ok; }
+source "$2"
+PANELS_DIR=$1/p; rm -rf "$PANELS_DIR"; mkdir -p "$PANELS_DIR"
+eval "$3"' _ "$W2" "$G" "$1"
+}
+export -f guest
+export W2 G
+check "in_session: a job run in a subshell (\$(kb_get)) is not taken for the next one (job 39: keyboard)" bash -c '
+r=$("$@" "a=\$(in_session 5 echo one); in_session 5 echo two; printf \"%s|%s\" \"\$a\" \"\$(out)\"" 2>&1); [[ $r == "|two" ]] || { echo "got: $r"; exit 1; }' _ guest
+check "in_session: no job script is written twice (job 39: \"line 3: b-45.out: command not found\")" bash -c '
+r=$("$@" "x=\$(in_session 5 echo a); y=\$(in_session 5 echo b); in_session 5 echo c; ls \"\$PANELS_DIR\" | grep -c \"^job-.*\.sh\$\"" 2>&1); [[ $r == 3 ]] || { echo "got: $r"; exit 1; }' _ guest
+export E2E_SLEEP=37.25
+check "in_session: a job not done in its time is stopped with what it started, 124, PANELS_TIMEDOUT" bash -c '
+t=$SECONDS
+r=$("$@" "in_session 1 sleep \"\$E2E_SLEEP\"; echo \"rc=\$? timedout=\$PANELS_TIMEDOUT\"; sleep 0.5" 2>&1)
+left=$(pgrep -fx "sleep $E2E_SLEEP"); pkill -fx "sleep $E2E_SLEEP"
+[[ $r == *"rc=124 timedout=1"* && -z $left && $((SECONDS - t)) -lt 10 ]] || { echo "got: $r; still running: ${left:-none}"; exit 1; }' _ guest
+
+check "battery: charging draws current in, so UPower says charging; on battery it flows out (job 39: 70% charging)" bash -c '
+r=$("$@" "TP=\$PANELS_DIR/tp; mkdir -p \"\$TP\"; for a in \"70 charging on\" \"12 discharging off\" \"100 full on\"; do battery \$a; tp_now; echo; done" 2>&1)
+want="battery_capacity=70 battery_status=charging battery_current=1600 ac_online=on 
+battery_capacity=12 battery_status=discharging battery_current=-1600 ac_online=off 
+battery_capacity=100 battery_status=full battery_current=1600 ac_online=on "
+[[ $r == "$want" ]] || { echo "got: $r"; exit 1; }' _ guest
+check "battery: the charging and low checks read UPower's AC too" bash -c 'grep -qF "wait_until 15 bat_is 70 charging false && wait_until 5 ac_is yes" "$1" && grep -qF "wait_until 15 bat_is 12 discharging true && wait_until 5 ac_is no" "$1" && grep -qF "line_power_test_ac" "$1"' _ "$G"
+
+cat >"$W2/sd" <<'SD'
+systemctl() { echo "systemctl $*" >>"$PANELS_DIR/systemctl"; case $* in *ActiveState*) echo inactive ;; *ConditionResult*) echo no ;; esac; }
+busctl() { echo "busctl asked with BlueZ not running" >&2; return 1; }
+panel_sweep() { :; }
+BT_SYS=$PANELS_DIR/no-such-class BT_LIMIT=2
+SD
+printf '#!/bin/bash\n[[ $E2E_BT == hang ]] && exec sleep 37.5\necho "error: Bluetooth was not restarted: There is no Bluetooth adapter, or it is blocked." >&2\nexit 1\n' >"$W2/bin/simurvan"
+chmod +x "$W2/bin/simurvan"
+check "bluetooth: no adapter is BlueZ not running and the restart's words; units reloaded first (job 39)" bash -c '
+w=$1; shift
+r=$(E2E_BT=words "$@" "source \"$w/sd\"; panel_bluetooth; head -n1 \"\$PANELS_DIR/systemctl\"" 2>&1)
+grep -qx "E2E: PASS panel bluetooth: no adapter: BlueZ is not running (bluetooth.service inactive, its condition on /sys/class/bluetooth not met), so the shell has no adapter" <<<"$r" &&
+grep -qx "E2E: PASS panel bluetooth: with no adapter, its restart says so: \"Bluetooth was not restarted: There is no Bluetooth adapter, or it is blocked.\"" <<<"$r" &&
+grep -qx "systemctl daemon-reload" <<<"$r" && ! grep -q FAIL <<<"$r" || { echo "got: $r"; exit 1; }' _ "$W2" guest
+check "bluetooth: a restart that does not end is said as a product bug, in its time, and stopped" bash -c '
+w=$1; shift
+t=$SECONDS
+r=$(E2E_BT=hang "$@" "source \"$w/sd\"; panel_bluetooth; sleep 0.5" 2>&1)
+left=$(pgrep -fx "sleep 37.5"); pkill -fx "sleep 37.5"
+grep -q "^E2E: FAIL panel bluetooth: with no adapter, its restart ends and says so: product bug: simurvan system bluetooth-restart did not end in 2 s" <<<"$r" &&
+[[ -z $left && $((SECONDS - t)) -lt 12 ]] || { echo "got: $r; still running: ${left:-none}"; exit 1; }' _ "$W2" guest
+check "the panel says no adapter in words when the shell has none (BluetoothPage)" bash -c 'grep -qF "visible: root.adapter === null" "$1" && grep -qF "text: \"No Bluetooth adapter found.\"" "$1" && grep -qF "the page says \"No" "$2"' _ "$S/panels/pages/BluetoothPage.qml" "$G"
+rm -rf -- "$W2"
+
 # ---------------------------------------------------------------- its lines
 lines=$(bash -c 'say() { printf "E2E: %s\n" "$*"; }; pass() { say "PASS $1"; }; fail() { say "FAIL $1: $2"; }
 source "$1"; PANEL_NAME=wifi; pok "a"; pok "b"; panel_end wifi
