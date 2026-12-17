@@ -303,8 +303,10 @@ panel_media() {
     if panel_open media; then
         sleep 1.5
         keys "{space}"
-        wait_until 5 status_is Paused && grep -qx PlayPause "$PANELS_DIR/media.log" &&
-            pok "Space in the panel pauses it (MPRIS PlayPause; the player says Paused)" ||
+        # Media.toggle is Quickshell's togglePlaying: on a playing player
+        # that is MPRIS Pause (PlayPause where a player has only that).
+        wait_until 5 status_is Paused && grep -qxE 'Pause|PlayPause' "$PANELS_DIR/media.log" &&
+            pok "Space in the panel pauses it (MPRIS $(grep -xE 'Pause|PlayPause' "$PANELS_DIR/media.log" | tail -n1); the player says Paused)" ||
             pbad "Space pauses" "$(mpris status); $(tail -n 3 "$PANELS_DIR/media.log")"
         keys "{right}"
         wait_until 5 title_is "Panels Track Two" && grep -qx Next "$PANELS_DIR/media.log" &&
@@ -534,10 +536,10 @@ wifi_teardown() {
     modprobe -r mac80211_hwsim 2>/dev/null
     nmcli radio wifi on >/dev/null 2>&1
 }
-panel_wifi() {
-    panel_begin wifi
 # No `simurvan wifi list` of the shell's (Status.scan) is running.
 wifi_scan_done() { ! pgrep -u saman -f 'simurvan wifi list' >/dev/null; }
+panel_wifi() {
+    panel_begin wifi
     WSTA='' WAP=''
     if ! wifi_setup; then
         pbad "two simulated radios, the second an access point" "$(find /sys/class/net -mindepth 1 -maxdepth 1 -printf '%f ' 2>&1); $(nmcli device 2>&1 | tr -s ' ' | tr '\n' ';'); $(journalctl -b --no-pager -q -u systemd-networkd 2>&1 | tail -n 5)"
@@ -804,7 +806,7 @@ kb_layout() { as_saman hyprctl -j devices 2>/dev/null | jq -r 'first(.keyboards[
 kb_args() { jq -r '.layouts[] | "--layout=" + .[0] + (if .[1] != "" then ":" + .[1] else "" end)' <<<"$1"; }
 panel_keyboard() {
     panel_begin keyboard
-    local before file=/home/saman/.config/simurvan/input.lua had=0 sw rate delay
+    local before file=/home/saman/.config/simurvan/input.lua had=0 sw rate delay list now
     local -a args
     before=$(kb_get)
     if ! jq -e '.layouts | length >= 1' <<<"$before" >/dev/null 2>&1; then
@@ -845,8 +847,9 @@ panel_keyboard() {
     in_session 20 simurvan keyboard set --layout=ir "${args[@]}" && [[ $(kb_layout) == ir,* ]] &&
         pok "the order changed: Persian first ($(kb_layout))" || pbad "order" "$(err); $(kb_layout)"
     as_saman hyprctl switchxkblayout all 0 >/dev/null 2>&1
-    in_session 20 simurvan keyboard list &&
-        sw=$(jq -r --arg now "$(kb_get | jq -r .switch)" 'first(.switches[].option | select(. != $now and (test("win_space") | not))) // empty' "$PANELS_DIR/out") &&
+    # The list read before kb_get: kb_get's own job writes $PANELS_DIR/out.
+    in_session 20 simurvan keyboard list && list=$(cat "$PANELS_DIR/out") && now=$(kb_get | jq -r .switch) &&
+        sw=$(jq -r --arg now "$now" 'first(.switches[].option | select(. != $now and (test("win_space") | not))) // empty' <<<"$list") &&
         [[ -n $sw ]] && in_session 20 simurvan keyboard set --layout=ir "${args[@]}" "--switch=$sw" && [[ $(kb_get | jq -r .switch) == "$sw" ]] &&
         pok "the switch key changed to $sw" || pbad "switch key" "${sw:-none offered}; $(err)"
     in_session 20 simurvan keyboard set --layout=ir "${args[@]}" --repeat-rate=40 --repeat-delay=300 &&

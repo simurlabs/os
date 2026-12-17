@@ -9,6 +9,7 @@ versioning: [SemVer](https://semver.org).
 
 - Keyboard: a layout with no variant could not be changed from the panel or `simurvan keyboard set` ("`de` has no variant `[[EMPTY]]` here"): Hyprland prints `[[EMPTY]]` for an empty string option, and `simurvan keyboard get` read it as a variant and an xkb option. It is read as empty now, in the text and in `-j`'s `str`.
 - Wi-Fi: the network in use could not be forgotten from the panel, as it had no row; it is now the first row under Saved, says "In use", and 1 then Delete twice forgets it; the panel test's forget keys now wait for the page's own scan, which makes the rows again.
+- The panel test: its switch-key check read `simurvan keyboard list` after a `simurvan keyboard get` had overwritten its output ("none offered"); its Media check took only MPRIS `PlayPause` for Space, while the panel pauses a playing player with `Pause`.
 
 ### Fixed (Bluetooth restart answers at once with no adapter)
 
