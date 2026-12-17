@@ -49,6 +49,8 @@ ok("an empty list of earlier systems says what comes there", "The system before 
 ok("keeps the keyboard when rows go", "onActiveFocusItemChanged" in up and "Qt.callLater" in up and "KeyNavigation" not in up)
 ok("0222: a base package the update adds is said as new, from the JSON's added",
    'modelData.added ? "new: every Simurvan system has it"' in up and '"added": true' in cli and 'Some(up::NEW)' in cli)
+ok("0223: a package that leaves the base set is said as leaving, from the JSON's dropped",
+   'modelData.dropped ? "leaves: no longer part of every Simurvan system"' in up and '"dropped": true' in cli and 'Some(up::DROPPED)' in cli)
 ok("colours are Theme tokens only", not re.search(r'"#[0-9a-fA-F]{3,8}"', up + sv))
 print(f"shell updates: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

@@ -798,7 +798,7 @@ pub fn converge_in<E: Exec>(m: &Machine<E>, scope: Scope) -> Result<Converged, E
                     .is_some_and(|h| *h != baseline::installed(&m.root)) =>
             {
                 return Err(Error::Invalid(format!(
-                    "the base packages could not all be installed ({e}), and pacman had already changed the system"
+                    "the base packages could not all be installed or removed ({e}), and pacman had already changed the system"
                 )));
             }
             Err(e) => {
@@ -904,7 +904,13 @@ impl Converged {
         if !scope.allows(PACKAGES) {
             open.push(PACKAGES);
         }
-        if let Err(e) = baseline::remember(m) {
+        // The base set the packages were judged against is the machine's
+        // own now, unless the packages fact still differs or was not run.
+        let settled = scope.allows(PACKAGES)
+            && !after
+                .iter()
+                .any(|r| r.name == PACKAGES && matches!(r.status, Status::Differs(_)));
+        if let Err(e) = baseline::remember(m, settled) {
             self.skipped.push(format!(
                 "the record of the base set this machine has could not be written: {e}"
             ));

@@ -233,7 +233,7 @@ FocusScope {
                     horizontalAlignment: Text.AlignRight
                     // A base package every Simurvan system has, added by
                     // this update (ADR 0222).
-                    text: modelData.to !== "" ? modelData.from + " → " + modelData.to : modelData.added ? "new: every Simurvan system has it" : ""
+                    text: modelData.to !== "" ? modelData.from + " → " + modelData.to : modelData.added ? "new: every Simurvan system has it" : modelData.dropped ? "leaves: no longer part of every Simurvan system" : ""
                     small: true
                     elide: Text.ElideLeft
                     font.family: Theme.fontMono

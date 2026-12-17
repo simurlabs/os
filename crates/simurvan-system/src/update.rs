@@ -732,7 +732,13 @@ pub const PACMAN_FETCH: &str = "/usr/share/simurvan/bin/pacman-fetch";
 /// its transaction) and `--state-only`.
 fn base_additions<E: Exec>(m: &Machine<E>, opts: &Options) -> Vec<String> {
     if opts.add.is_empty() && !opts.state_only {
-        crate::baseline::packages_to_add(m)
+        let base = crate::baseline::packages_to_add(m);
+        // Written down before the transaction, so what it brings counts as
+        // Simurvan's and may leave again with the base set (ADR 0223).
+        if let Err(e) = crate::baseline::intend(m, &base) {
+            crate::warn(&format!("simurvan: {e}"));
+        }
+        base
     } else {
         Vec::new()
     }
@@ -2128,7 +2134,8 @@ fn private_dir(dir: &Path) -> Result<(), Error> {
 /// Packages with an upgrade, from `checkupdates` (pacman-contrib), which
 /// syncs into a temporary database and never touches the system's.
 /// The base packages the update adds (ADR 0222) follow, each as
-/// `NAME (new)` ([`NEW`]).
+/// `NAME (new)` ([`NEW`]), then those it removes (ADR 0223), each as
+/// `NAME (dropped)` ([`DROPPED`]).
 fn pending<E: Exec>(m: &Machine<E>) -> Result<Outcome, Error> {
     let mut list: Vec<String> = match m.exec.output("checkupdates", &["--nocolor"]) {
         Ok(out) => out
@@ -2141,11 +2148,7 @@ fn pending<E: Exec>(m: &Machine<E>) -> Result<Outcome, Error> {
         Err(Error::Failed { code: Some(2), .. }) => Vec::new(),
         Err(e) => return Err(e),
     };
-    list.extend(
-        crate::baseline::packages_to_add(m)
-            .into_iter()
-            .map(|p| format!("{p} {NEW}")),
-    );
+    list.extend(crate::baseline::dry_run_lines(m, NEW, DROPPED));
     Ok(if list.is_empty() {
         Outcome::UpToDate
     } else {
@@ -2156,6 +2159,11 @@ fn pending<E: Exec>(m: &Machine<E>) -> Result<Outcome, Error> {
 /// How a dry run marks a base package the update adds (ADR 0222): a fresh
 /// install has it, this machine does not yet.
 pub const NEW: &str = "(new)";
+
+/// How a dry run marks a package the update removes because it left the
+/// base set (ADR 0223): Simurvan installed it, and nothing that stays
+/// needs it.
+pub const DROPPED: &str = "(dropped)";
 
 /// Programs every simurvan system needs: without them it cannot update,
 /// roll back, or boot. Always checked.

@@ -8,6 +8,11 @@
 #  - the ISO's installer and the update read the same file (compiled in,
 #    and shipped), and nothing hardcodes a unit or file it lists;
 #  - the simurvan package ships base.txt and baseline.conf.
+# What leaves the base leaves every machine (ADR 0223):
+#  - only what Simurvan installed leaves, marked as a dependency first and
+#    removed with pacman -Rsu (never a cascade, never the person's);
+#  - a replacement is one transaction; the dry run and the Updates panel
+#    say what leaves; the same base set asks pacman nothing.
 set -Euo pipefail
 
 ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -114,6 +119,32 @@ ok "the update holds every machine to them" \
     grep -qF '"packages" => baseline::packages_status(m)' "$ROOT_DIR/crates/simurvan-system/src/state.rs"
 ok "a whole upgrade brings missing base packages in its own transaction" \
     grep -qF 'crate::baseline::packages_to_add(m)' "$ROOT_DIR/crates/simurvan-system/src/update.rs"
+
+sys=$ROOT_DIR/crates/simurvan-system/src
+# shellcheck disable=SC2016 # Rust source, not expanded here
+ok "0223: a leaving package is marked as a dependency first" grep -qF '"-D", "--asdeps", "--"' "$lib"
+ok "  … then removed with -Rsu (only targets nothing needs, never explicit dependencies)" grep -qF '"-Rsu", "--noconfirm", "--"' "$lib"
+ok "  … and never with a cascade anywhere in the update" \
+    bash -c "! grep -rnE -- '\"-R[a-z]*c|--cascade' '$sys'"
+ok "  … only what Simurvan installed (the record's placed set)" grep -qF 'rec.placed.iter().chain(&rec.demoted)' "$lib"
+ok "  … the installer counts what it installed as Simurvan's" grep -qF 'rec.placed = rec.packages.clone();' "$lib"
+ok "  … and so does an update's own transaction" grep -qF 'crate::baseline::intend(m, &base)' "$ROOT_DIR/crates/simurvan-system/src/update.rs"
+ok "a replacement is one transaction that says yes to its conflict alone" grep -qF '"--ask=4"' "$lib"
+ok "the same base set asks pacman nothing (the record's hash first)" grep -qF 'rec.shipped == shipped_hash(&s.packages, &s.lines)' "$lib"
+ok "the dry run lists what leaves as NAME (dropped)" grep -qF 'pub const DROPPED: &str = "(dropped)";' "$ROOT_DIR/crates/simurvan-system/src/update.rs"
+ok "  … and its JSON says dropped" grep -qF '"dropped": true' "$ROOT_DIR/crates/simurvan-cli/src/sys_cmds.rs"
+ok "the Updates panel says it leaves" grep -qF 'leaves: no longer part of every Simurvan system' "$ROOT_DIR/shell/panels/pages/UpdatesPage.qml"
+
+# The record's new keys read back in python as the update writes them: a
+# record from before ADR 0223 (no placed, no shipped) places nothing, so
+# nothing leaves a machine on a guess.
+ok "a record without placed removes nothing" python3 - "$lib" <<'PY'
+import re, sys
+src = open(sys.argv[1]).read()
+for key in ("placed", "demoted", "placing", "shipped"):
+    assert f'"{key}": self.{key}' in src, key
+assert 'placed: set("placed")' in src
+PY
 
 printf 'baseline: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

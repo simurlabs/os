@@ -362,6 +362,24 @@ pub struct Record {
     /// Each file Simurvan placed, with the md5 of what it wrote: a copy
     /// still holding it is Simurvan's (an older one), not the person's.
     pub configs: BTreeMap<String, String>,
+    /// The base packages Simurvan installed itself (the installer, the
+    /// `packages` fact, an update's transaction): only these leave a
+    /// machine when they leave the base set (ADR 0223). A package found
+    /// installed is in [`Record::packages`], never here.
+    pub placed: BTreeSet<String>,
+    /// Packages Simurvan marked as a dependency after they left the base
+    /// set (`pacman -D --asdeps`) and kept because another package needs
+    /// them: they leave with the last one. Marked explicit again by the
+    /// person, they are theirs.
+    pub demoted: BTreeSet<String>,
+    /// The base packages an update's own transaction is about to install
+    /// ([`intend`]): moved to [`Record::placed`] by [`remember`] when
+    /// they are there.
+    pub placing: BTreeSet<String>,
+    /// The hash of the base set this machine last settled on
+    /// ([`shipped_hash`]): the same again, nothing new has left it and
+    /// nothing is asked of pacman about leaving packages.
+    pub shipped: String,
 }
 
 impl Record {
@@ -376,6 +394,10 @@ impl Record {
                 "enabled": self.enabled,
                 "masked": self.masked,
                 "configs": self.configs,
+                "placed": self.placed,
+                "demoted": self.demoted,
+                "placing": self.placing,
+                "shipped": self.shipped,
             })
         )
     }
@@ -411,6 +433,14 @@ impl Record {
             enabled: set("enabled"),
             masked: set("masked"),
             configs,
+            placed: set("placed"),
+            demoted: set("demoted"),
+            placing: set("placing"),
+            shipped: v
+                .get("shipped")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
         })
     }
 }
@@ -524,33 +554,381 @@ pub fn offered<E: Exec>(m: &Machine<E>, names: Vec<String>) -> (Vec<String>, Vec
     }
 }
 
-/// The base packages an update installs: missing, not removed on purpose,
-/// and offered by the repositories.
+/// One package of pacman's local database, as [`local_db`] reads it.
+#[derive(Debug, Clone, Default)]
+pub struct Local {
+    /// Installed explicitly (no `%REASON%` 1).
+    pub explicit: bool,
+    /// What it depends on, without versions.
+    pub depends: Vec<String>,
+    /// What it provides, without versions.
+    pub provides: Vec<String>,
+}
+
+fn bare(dep: &str) -> &str {
+    dep.split(['=', '<', '>', ':']).next().unwrap_or(dep).trim()
+}
+
+/// Every package in pacman's local database under `root`, by name: read
+/// from the files, never by asking pacman (ADR 0223 decision 4).
+#[must_use]
+pub fn local_db(root: &Path) -> BTreeMap<String, Local> {
+    let Ok(dirs) = std::fs::read_dir(root.join("var/lib/pacman/local")) else {
+        return BTreeMap::new();
+    };
+    let mut out = BTreeMap::new();
+    for d in dirs.flatten() {
+        let Ok(desc) = std::fs::read_to_string(d.path().join("desc")) else {
+            continue;
+        };
+        let mut section = "";
+        let mut name = None;
+        let mut pkg = Local {
+            explicit: true,
+            ..Local::default()
+        };
+        for l in desc.lines().map(str::trim) {
+            if l.starts_with('%') && l.ends_with('%') {
+                section = l;
+                continue;
+            }
+            if l.is_empty() {
+                continue;
+            }
+            match section {
+                "%NAME%" => name = Some(l.to_owned()),
+                "%REASON%" => pkg.explicit = l != "1",
+                "%DEPENDS%" => pkg.depends.push(bare(l).to_owned()),
+                "%PROVIDES%" => pkg.provides.push(bare(l).to_owned()),
+                _ => {}
+            }
+        }
+        if let Some(n) = name {
+            out.insert(n, pkg);
+        }
+    }
+    out
+}
+
+/// One `baseline.conf` line, written as the file has it.
+fn line_text(l: &Line) -> String {
+    match l {
+        Line::Enable(u) => format!("enable {u}"),
+        Line::Mask(u) => format!("mask {u}"),
+        Line::MaskUntilConsent(u) => format!("mask-until-consent {u}"),
+        Line::Config {
+            mode,
+            source,
+            target,
+        } => format!("config {mode:04o} {source} {target}"),
+    }
+}
+
+/// The hash of a base set: its packages (in any order) and its lines.
+/// [`Record::shipped`] holds the last one a machine settled on.
+#[must_use]
+pub fn shipped_hash(packages: &[String], lines: &[Line]) -> String {
+    let mut p: Vec<&str> = packages.iter().map(String::as_str).collect();
+    p.sort_unstable();
+    p.dedup();
+    let mut text = p.join("\n");
+    text.push_str("\n--\n");
+    for l in lines {
+        text.push_str(&line_text(l));
+        text.push('\n');
+    }
+    md5_hex(text.as_bytes())
+}
+
+/// What leaves this machine because it left the base set (ADR 0223).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Leaving {
+    /// Removed (`pacman -Rsu`): Simurvan installed it, it left the base
+    /// set, and nothing that stays needs it.
+    pub remove: Vec<String>,
+    /// Marked as a dependency first (`pacman -D --asdeps`): Simurvan's,
+    /// explicit only because Simurvan installed it.
+    pub demote: Vec<String>,
+    /// Kept, each with why: needed by a package that stays, installed
+    /// again by the person, or never installed by Simurvan.
+    pub kept: Vec<String>,
+}
+
+/// The packages that leave this machine, given the shipped set `s` and the
+/// record. The same base set the machine last settled on, with nothing
+/// waiting as a dependency, reads nothing at all.
+fn leaving(root: &Path, s: &Shipped, rec: &Record, have: &BTreeSet<String>) -> Leaving {
+    let mut out = Leaving::default();
+    let base: BTreeSet<&str> = s.packages.iter().map(String::as_str).collect();
+    // Found installed, never installed by Simurvan: the person's, kept.
+    for p in &rec.packages {
+        if !base.contains(p.as_str())
+            && !rec.placed.contains(p)
+            && !rec.demoted.contains(p)
+            && have.contains(p)
+        {
+            out.kept.push(format!("{p} not installed by Simurvan"));
+        }
+    }
+    let settled = rec.shipped == shipped_hash(&s.packages, &s.lines);
+    let candidates: BTreeSet<&String> = if settled {
+        rec.demoted.iter().collect()
+    } else {
+        rec.placed.iter().chain(&rec.demoted).collect()
+    };
+    let candidates: BTreeSet<&String> = candidates
+        .into_iter()
+        .filter(|p| !base.contains(p.as_str()) && have.contains(p.as_str()))
+        .collect();
+    if candidates.is_empty() {
+        return out;
+    }
+    let db = local_db(root);
+    let mut going: BTreeSet<&str> = BTreeSet::new();
+    for p in &candidates {
+        let Some(pkg) = db.get(p.as_str()) else {
+            continue;
+        };
+        if rec.demoted.contains(*p) && pkg.explicit {
+            out.kept
+                .push(format!("{p} installed again on this machine, stays"));
+            continue;
+        }
+        going.insert(p.as_str());
+    }
+    // What stays and needs one of them keeps it, until nothing changes.
+    let needs = |p: &str, going: &BTreeSet<&str>| -> Option<String> {
+        let pkg = db.get(p)?;
+        let names: Vec<&str> = std::iter::once(p)
+            .chain(pkg.provides.iter().map(String::as_str))
+            .collect();
+        db.iter()
+            .filter(|(q, _)| !going.contains(q.as_str()))
+            .find(|(_, other)| {
+                other.depends.iter().any(|d| {
+                    names.contains(&d.as_str())
+                        // Another package that stays provides it too.
+                        && !db.iter().any(|(r, x)| {
+                            r.as_str() != p
+                                && !going.contains(r.as_str())
+                                && (r == d || x.provides.iter().any(|v| v == d))
+                        })
+                })
+            })
+            .map(|(q, _)| q.clone())
+    };
+    let mut needed: BTreeMap<String, String> = BTreeMap::new();
+    loop {
+        let stay: Vec<(&str, String)> = going
+            .iter()
+            .filter_map(|p| needs(p, &going).map(|q| (*p, q)))
+            .collect();
+        if stay.is_empty() {
+            break;
+        }
+        for (p, q) in stay {
+            going.remove(p);
+            needed.insert(p.to_owned(), q);
+        }
+    }
+    for p in &candidates {
+        let Some(pkg) = db.get(p.as_str()) else {
+            continue;
+        };
+        let adopted = rec.demoted.contains(*p) && pkg.explicit;
+        if adopted {
+            continue;
+        }
+        if pkg.explicit {
+            out.demote.push((*p).clone());
+        }
+        if going.contains(p.as_str()) {
+            out.remove.push((*p).clone());
+        } else if let Some(q) = needed.get(p.as_str()) {
+            out.kept.push(format!(
+                "{p} still needed by {q}: a dependency now, it leaves with it"
+            ));
+        }
+    }
+    out
+}
+
+/// What `pacman -Si` says each named package conflicts with and replaces,
+/// without versions.
+fn conflicts(info: &str) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut name = String::new();
+    let mut key = String::new();
+    for l in info.lines() {
+        let (k, v) = if l.starts_with(char::is_whitespace) {
+            (key.clone(), l.trim())
+        } else if let Some((k, v)) = l.split_once(':') {
+            k.trim().clone_into(&mut key);
+            (key.clone(), v.trim())
+        } else {
+            continue;
+        };
+        match k.as_str() {
+            "Name" => v.clone_into(&mut name),
+            "Conflicts With" | "Replaces" if v != "None" && !name.is_empty() => {
+                out.entry(name.clone())
+                    .or_default()
+                    .extend(v.split_whitespace().map(|w| bare(w).to_owned()));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The base packages: what an update adds, what leaves, and why others
+/// are as they are.
+#[derive(Debug, Clone, Default)]
+pub struct Plan {
+    /// Missing, not removed on purpose, offered: installed with the
+    /// update's transaction or by the `packages` fact.
+    pub add: Vec<String>,
+    /// Of the missing, those that take the place of a leaving package
+    /// (they conflict with it or replace it): installed by the `packages`
+    /// fact in one transaction that removes the old one, so neither is
+    /// ever missing (`--ask=4` says yes to that conflict alone).
+    pub replace: Vec<String>,
+    /// Removed on this machine on purpose, not put back.
+    pub removed: Vec<String>,
+    /// Not in this machine's repositories.
+    pub absent: Vec<String>,
+    pub leaving: Leaving,
+}
+
+/// The [`Plan`] for this machine: one `pacman -Slq` when a base package is
+/// missing, one `pacman -Si` when one is missing and another leaves under
+/// a new base set, nothing otherwise.
+pub fn plan<E: Exec>(m: &Machine<E>) -> Plan {
+    let Some(s) = shipped(m) else {
+        return Plan::default();
+    };
+    let have = installed(&m.root);
+    let rec = read_record(&m.root);
+    let (add, removed): (Vec<String>, Vec<String>) = s
+        .packages
+        .iter()
+        .filter(|p| !have.contains(*p))
+        .cloned()
+        .partition(|p| !rec.packages.contains(p));
+    let (mut add, absent) = offered(m, add);
+    let leaving = leaving(&m.root, &s, &rec, &have);
+    let mut replace = Vec::new();
+    if !add.is_empty()
+        && !leaving.remove.is_empty()
+        && rec.shipped != shipped_hash(&s.packages, &s.lines)
+    {
+        let mut args = vec!["-Si", "--"];
+        args.extend(add.iter().map(String::as_str));
+        if let Ok(info) = m.exec.output("pacman", &args) {
+            let db = local_db(&m.root);
+            let old_names = |p: &str| -> Vec<String> {
+                let mut v = vec![p.to_owned()];
+                v.extend(db.get(p).map(|x| x.provides.clone()).unwrap_or_default());
+                v
+            };
+            let leave: BTreeSet<String> =
+                leaving.remove.iter().flat_map(|p| old_names(p)).collect();
+            for (new, against) in conflicts(&info) {
+                let hits_old = against.iter().any(|c| leave.contains(c));
+                // Every installed package it conflicts with leaves: never
+                // one of the person's.
+                let only_old = against.iter().all(|c| {
+                    leave.contains(c)
+                        || db
+                            .iter()
+                            .all(|(n, x)| n != c && !x.provides.iter().any(|v| v == c))
+                });
+                if hits_old && only_old && add.contains(&new) {
+                    replace.push(new);
+                }
+            }
+            add.retain(|p| !replace.contains(p));
+        }
+    }
+    Plan {
+        add,
+        replace,
+        removed,
+        absent,
+        leaving,
+    }
+}
+
+/// The base packages an update installs in its own transaction: missing,
+/// not removed on purpose, offered by the repositories, and not taking the
+/// place of a leaving one ([`Plan::replace`], the `packages` fact's).
 pub fn packages_to_add<E: Exec>(m: &Machine<E>) -> Vec<String> {
-    let (add, _) = missing_packages(m);
-    offered(m, add).0
+    plan(m).add
+}
+
+/// What a dry run lists of the base packages: `NAME (new)` for each one
+/// added, `NAME (dropped)` for each one that leaves (ADR 0223).
+pub fn dry_run_lines<E: Exec>(m: &Machine<E>, new: &str, dropped: &str) -> Vec<String> {
+    let p = plan(m);
+    let mut out: Vec<String> = p
+        .replace
+        .iter()
+        .chain(&p.add)
+        .map(|n| format!("{n} {new}"))
+        .collect();
+    out.extend(p.leaving.remove.iter().map(|n| format!("{n} {dropped}")));
+    out
 }
 
 /// Where the base packages stand, for the `packages` fact.
 pub(crate) fn packages_status<E: Exec>(m: &Machine<E>) -> crate::state::Status {
     use crate::state::Status;
-    let (add, removed) = missing_packages(m);
-    let (add, absent) = offered(m, add);
+    let p = plan(m);
     let mut kept = Vec::new();
-    if !removed.is_empty() {
+    if !p.removed.is_empty() {
         kept.push(format!(
             "removed on this machine, not put back: {}",
-            removed.join(" ")
+            p.removed.join(" ")
         ));
     }
-    if !absent.is_empty() {
+    if !p.absent.is_empty() {
         kept.push(format!(
             "not in this machine's repositories: {}",
-            absent.join(" ")
+            p.absent.join(" ")
         ));
     }
+    if !p.leaving.kept.is_empty() {
+        kept.push(format!(
+            "left the base set, kept: {}",
+            p.leaving.kept.join("; ")
+        ));
+    }
+    let mut why = Vec::new();
+    let add: Vec<&str> = p.replace.iter().chain(&p.add).map(String::as_str).collect();
     if !add.is_empty() {
-        let mut why = format!("a fresh install has {}", add.join(" "));
+        why.push(format!("a fresh install has {}", add.join(" ")));
+    }
+    if !p.leaving.remove.is_empty() {
+        why.push(format!(
+            "leaves, no longer part of every Simurvan system: {}",
+            p.leaving.remove.join(" ")
+        ));
+    }
+    let demote_only: Vec<&str> = p
+        .leaving
+        .demote
+        .iter()
+        .filter(|d| !p.leaving.remove.contains(d))
+        .map(String::as_str)
+        .collect();
+    if !demote_only.is_empty() {
+        why.push(format!(
+            "left the base set, becomes a dependency: {}",
+            demote_only.join(" ")
+        ));
+    }
+    if !why.is_empty() {
+        let mut why = why.join("; ");
         if !kept.is_empty() {
             why = format!("{why}; {}", kept.join("; "));
         }
@@ -563,41 +941,111 @@ pub(crate) fn packages_status<E: Exec>(m: &Machine<E>) -> crate::state::Status {
     }
 }
 
-/// Install the base packages [`packages_to_add`] names, in the update's
-/// snapshot pair (snap-pac skipped, as for the update's own transaction).
-///
-/// # Errors
-///
-/// pacman failed; [`crate::state::converge`] tells whether it changed
-/// anything first.
-pub(crate) fn add_packages<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
-    let add = packages_to_add(m);
-    if add.is_empty() {
-        return Ok(());
-    }
-    let mut args = vec![
-        "SNAP_PAC_SKIP=y",
-        "pacman",
-        "-S",
-        "--needed",
-        "--noconfirm",
-        "--",
-    ];
-    args.extend(add.iter().map(String::as_str));
-    match m.exec.live("env", &args)? {
+fn pacman_live<E: Exec>(m: &Machine<E>, args: &[&str], what: String) -> Result<(), Error> {
+    let mut all = vec!["SNAP_PAC_SKIP=y", "pacman"];
+    all.extend_from_slice(args);
+    match m.exec.live("env", &all)? {
         0 => Ok(()),
         code => Err(Error::Failed {
             program: "pacman".into(),
             code: Some(code),
-            stderr: format!("could not install {}", add.join(" ")),
+            stderr: what,
         }),
     }
+}
+
+/// Bring the base packages to the shipped set, in the update's snapshot
+/// pair (snap-pac skipped, as for the update's own transaction): the
+/// leaving ones Simurvan installed marked as dependencies, each new one
+/// that takes a leaving one's place installed in one transaction with it
+/// leaving, the other missing ones installed, then the leaving ones that
+/// nothing which stays needs removed (`pacman -Rsu`: never a package
+/// installed explicitly, never a cascade). Each step is written down in
+/// the record as it is done.
+///
+/// # Errors
+///
+/// pacman failed; [`crate::state::converge`] tells whether it changed
+/// anything first (then the whole update is undone).
+pub(crate) fn add_packages<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    let p = plan(m);
+    if !p.leaving.demote.is_empty() {
+        let mut args = vec!["-D", "--asdeps", "--"];
+        args.extend(p.leaving.demote.iter().map(String::as_str));
+        m.exec.output("pacman", &args)?;
+        note(m, |r| r.demoted.extend(p.leaving.demote.iter().cloned()))?;
+    }
+    for (list, extra, what) in [
+        (&p.replace, &["--ask=4"][..], "could not put in place"),
+        (&p.add, &[][..], "could not install"),
+    ] {
+        if list.is_empty() {
+            continue;
+        }
+        let mut args = vec!["-S", "--needed", "--noconfirm"];
+        args.extend_from_slice(extra);
+        args.push("--");
+        args.extend(list.iter().map(String::as_str));
+        pacman_live(m, &args, format!("{what} {}", list.join(" ")))?;
+        note(m, |r| r.placed.extend(list.iter().cloned()))?;
+    }
+    let have = local_db(&m.root);
+    let remove: Vec<&str> = p
+        .leaving
+        .remove
+        .iter()
+        .filter(|n| have.contains_key(n.as_str()))
+        .map(String::as_str)
+        .collect();
+    if !remove.is_empty() {
+        let mut args = vec!["-Rsu", "--noconfirm", "--"];
+        args.extend(remove.iter().copied());
+        pacman_live(m, &args, format!("could not remove {}", remove.join(" ")))?;
+    }
+    Ok(())
+}
+
+/// Change the record now (a step of [`add_packages`] that pacman did).
+fn note<E: Exec>(m: &Machine<E>, f: impl FnOnce(&mut Record)) -> Result<(), Error> {
+    let mut rec = read_record(&m.root);
+    f(&mut rec);
+    write_record(m, &rec)
+}
+
+fn write_record<E: Exec>(m: &Machine<E>, rec: &Record) -> Result<(), Error> {
+    let path = m.path(RECORD);
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(io_err(d))?;
+    }
+    crate::write_atomic(&path, rec.to_json().as_bytes())
+}
+
+/// The base packages an update's own transaction is about to install
+/// (ADR 0223): written down, so [`remember`] counts those that arrived as
+/// Simurvan's. Each whole upgrade writes it again, emptied when it adds
+/// nothing.
+///
+/// # Errors
+///
+/// The record cannot be written.
+pub fn intend<E: Exec>(m: &Machine<E>, base: &[String]) -> Result<(), Error> {
+    let rec = read_record(&m.root);
+    let want: BTreeSet<String> = base.iter().cloned().collect();
+    if rec.placing == want {
+        return Ok(());
+    }
+    note(m, |r| r.placing = want)
 }
 
 /// The units to enable and to mask that are not, and why others are kept.
 struct Units {
     enable: Vec<String>,
     mask: Vec<String>,
+    /// Enabled by Simurvan, no longer in `baseline.conf`, still as it
+    /// left them (ADR 0223).
+    disable: Vec<String>,
+    /// Masked by Simurvan, no longer in `baseline.conf`, still masked.
+    unmask: Vec<String>,
     kept: Vec<String>,
 }
 
@@ -609,8 +1057,39 @@ fn units<E: Exec>(m: &Machine<E>) -> Option<Units> {
     let mut u = Units {
         enable: Vec::new(),
         mask: Vec::new(),
+        disable: Vec::new(),
+        unmask: Vec::new(),
         kept: Vec::new(),
     };
+    // What Simurvan enabled or masked and the lines no longer name
+    // (ADR 0223): undone where it still is as Simurvan left it.
+    let want_enabled = enabled(&s.lines);
+    let want_masked = masked(&s.lines, false);
+    for name in rec
+        .enabled
+        .iter()
+        .filter(|n| !want_enabled.contains(&n.as_str()))
+    {
+        if unit_masked(root, name) {
+            u.kept.push(format!(
+                "{name} left the base set; masked on this machine, kept"
+            ));
+        } else if crate::hardware_rows::unit_exists(root, name)
+            && !links(root, name).is_empty()
+            && unit_enabled(root, name)
+        {
+            u.disable.push(name.clone());
+        }
+    }
+    for name in rec
+        .masked
+        .iter()
+        .filter(|n| !want_masked.contains(&n.as_str()))
+    {
+        if unit_masked(root, name) {
+            u.unmask.push(name.clone());
+        }
+    }
     for name in enabled(&s.lines) {
         if unit_masked(root, name) {
             u.kept.push(format!("{name} masked on this machine"));
@@ -667,6 +1146,18 @@ pub(crate) fn units_status<E: Exec>(m: &Machine<E>) -> crate::state::Status {
     if !u.mask.is_empty() {
         why.push(format!("not masked: {}", u.mask.join(" ")));
     }
+    if !u.disable.is_empty() {
+        why.push(format!(
+            "left the base set, still enabled: {}",
+            u.disable.join(" ")
+        ));
+    }
+    if !u.unmask.is_empty() {
+        why.push(format!(
+            "left the base set, still masked: {}",
+            u.unmask.join(" ")
+        ));
+    }
     if !why.is_empty() {
         if !u.kept.is_empty() {
             why.push(format!("kept: {}", u.kept.join("; ")));
@@ -697,6 +1188,16 @@ pub(crate) fn apply_units<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         args.extend(u.mask.iter().map(String::as_str));
         m.exec.output("systemctl", &args)?;
     }
+    if !u.disable.is_empty() {
+        let mut args = vec!["disable", "--quiet"];
+        args.extend(u.disable.iter().map(String::as_str));
+        m.exec.output("systemctl", &args)?;
+    }
+    if !u.unmask.is_empty() {
+        let mut args = vec!["unmask", "--quiet"];
+        args.extend(u.unmask.iter().map(String::as_str));
+        m.exec.output("systemctl", &args)?;
+    }
     Ok(())
 }
 
@@ -711,7 +1212,18 @@ pub(crate) fn unit_paths<E: Exec>(m: &Machine<E>) -> Vec<String> {
         .flat_map(|n| links(&m.root, n))
         .map(|l| format!("/{l}"))
         .collect();
-    out.extend(u.mask.iter().map(|n| format!("/etc/systemd/system/{n}")));
+    out.extend(
+        u.mask
+            .iter()
+            .chain(&u.unmask)
+            .map(|n| format!("/etc/systemd/system/{n}")),
+    );
+    out.extend(
+        u.disable
+            .iter()
+            .flat_map(|n| links(&m.root, n))
+            .map(|l| format!("/{l}")),
+    );
     out
 }
 
@@ -723,7 +1235,32 @@ struct Write {
     why: String,
 }
 
-fn configs_plan<E: Exec>(m: &Machine<E>) -> Option<(Vec<Write>, Vec<String>)> {
+/// The files Simurvan placed that the lines no longer name and that
+/// still hold what it wrote: removed (ADR 0223). Those edited since are
+/// kept and named.
+fn dropped_configs(root: &Path, lines: &[Line], rec: &Record) -> (Vec<String>, Vec<String>) {
+    let want: Vec<&str> = configs(lines).into_iter().map(|(_, _, t)| t).collect();
+    let mut delete = Vec::new();
+    let mut kept = Vec::new();
+    for (target, sum) in &rec.configs {
+        if want.contains(&target.as_str()) {
+            continue;
+        }
+        let Ok(cur) = std::fs::read(root.join(target.trim_start_matches('/'))) else {
+            continue;
+        };
+        if &md5_hex(&cur) == sum {
+            delete.push(target.clone());
+        } else {
+            kept.push(format!(
+                "{target} left the base set; edited on this machine, kept"
+            ));
+        }
+    }
+    (delete, kept)
+}
+
+fn configs_plan<E: Exec>(m: &Machine<E>) -> Option<(Vec<Write>, Vec<String>, Vec<String>)> {
     let s = shipped(m)?;
     let root = &m.root;
     let rec = read_record(root);
@@ -777,16 +1314,24 @@ fn configs_plan<E: Exec>(m: &Machine<E>) -> Option<(Vec<Write>, Vec<String>)> {
             kept.push(format!("{target} edited on this machine"));
         }
     }
-    Some((writes, kept))
+    let (delete, gone_kept) = dropped_configs(root, &s.lines, &rec);
+    kept.extend(gone_kept);
+    Some((writes, delete, kept))
 }
 
 pub(crate) fn configs_status<E: Exec>(m: &Machine<E>) -> crate::state::Status {
     use crate::state::Status;
-    let Some((writes, kept)) = configs_plan(m) else {
+    let Some((writes, delete, kept)) = configs_plan(m) else {
         return Status::Holds;
     };
-    if !writes.is_empty() {
+    if !writes.is_empty() || !delete.is_empty() {
         let mut why: Vec<String> = writes.into_iter().map(|w| w.why).collect();
+        if !delete.is_empty() {
+            why.push(format!(
+                "left the base set, still as Simurvan placed it: {}",
+                delete.join(" ")
+            ));
+        }
         if !kept.is_empty() {
             why.push(format!("kept: {}", kept.join("; ")));
         }
@@ -801,9 +1346,13 @@ pub(crate) fn configs_status<E: Exec>(m: &Machine<E>) -> crate::state::Status {
 
 pub(crate) fn apply_configs<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     use std::os::unix::fs::PermissionsExt as _;
-    let Some((writes, _)) = configs_plan(m) else {
+    let Some((writes, delete, _)) = configs_plan(m) else {
         return Ok(());
     };
+    for target in delete {
+        let p = m.path(&target);
+        std::fs::remove_file(&p).map_err(io_err(&p))?;
+    }
     for w in writes {
         let p = m.path(&w.target);
         if let Some(d) = p.parent() {
@@ -819,10 +1368,12 @@ pub(crate) fn apply_configs<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 /// The files a failed `configs` fact puts back.
 pub(crate) fn config_paths<E: Exec>(m: &Machine<E>) -> Vec<String> {
     shipped(m).map_or_else(Vec::new, |s| {
-        configs(&s.lines)
+        let mut out: Vec<String> = configs(&s.lines)
             .into_iter()
             .map(|(_, _, t)| t.to_owned())
-            .collect()
+            .collect();
+        out.extend(dropped_configs(&m.root, &s.lines, &read_record(&m.root)).0);
+        out
     })
 }
 
@@ -866,33 +1417,100 @@ pub fn observe(root: &Path, packages: &[String], lines: &[Line], mut rec: Record
     rec
 }
 
-/// Write down what the machine has now ([`observe`] with the shipped
-/// set), when that adds anything to the record.
+/// What left the machine, taken out of the record (ADR 0223): a package
+/// Simurvan installed that is gone (removed by the person while in the
+/// base set, which stays theirs, or left with it), one marked explicit
+/// again by the person after Simurvan made it a dependency, the base
+/// packages an update's transaction brought ([`intend`]), and units and
+/// files the lines no longer name that are no longer as Simurvan left them.
+#[must_use]
+pub fn prune(root: &Path, packages: &[String], lines: &[Line], mut rec: Record) -> Record {
+    let names = || local_db(root);
+    let base: BTreeSet<&str> = packages.iter().map(String::as_str).collect();
+    if !rec.placed.is_empty() || !rec.demoted.is_empty() || !rec.placing.is_empty() {
+        let db = names();
+        let placing = std::mem::take(&mut rec.placing);
+        rec.placed
+            .extend(placing.into_iter().filter(|p| db.contains_key(p)));
+        let gone: Vec<String> = rec
+            .placed
+            .iter()
+            .chain(&rec.demoted)
+            .filter(|p| !db.contains_key(p.as_str()))
+            .cloned()
+            .collect();
+        for p in gone {
+            rec.placed.remove(&p);
+            rec.demoted.remove(&p);
+            if !base.contains(p.as_str()) {
+                // Left with the base set: should it come back, it is
+                // brought again.
+                rec.packages.remove(&p);
+            }
+        }
+        let adopted: Vec<String> = rec
+            .demoted
+            .iter()
+            .filter(|p| db.get(p.as_str()).is_some_and(|x| x.explicit))
+            .cloned()
+            .collect();
+        for p in adopted {
+            rec.placed.remove(&p);
+            rec.demoted.remove(&p);
+        }
+    }
+    let want_enabled = enabled(lines);
+    rec.enabled.retain(|u| {
+        want_enabled.contains(&u.as_str()) || unit_masked(root, u) || {
+            crate::hardware_rows::unit_exists(root, u)
+                && !links(root, u).is_empty()
+                && unit_enabled(root, u)
+        }
+    });
+    let want_masked = masked(lines, false);
+    rec.masked
+        .retain(|u| want_masked.contains(&u.as_str()) || unit_masked(root, u));
+    let want: Vec<&str> = configs(lines).into_iter().map(|(_, _, t)| t).collect();
+    rec.configs
+        .retain(|t, _| want.contains(&t.as_str()) || root.join(t.trim_start_matches('/')).exists());
+    rec
+}
+
+/// Write down what the machine has now ([`observe`] and [`prune`] with
+/// the shipped set), when that changes the record. `settled`: the
+/// `packages` fact holds or is kept, so the base set it was judged
+/// against is the one the machine is on ([`Record::shipped`]).
 ///
 /// # Errors
 ///
 /// The record cannot be written.
-pub fn remember<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+pub fn remember<E: Exec>(m: &Machine<E>, settled: bool) -> Result<(), Error> {
     let Some(s) = shipped(m) else {
         return Ok(());
     };
     let before = read_record(&m.root);
-    let after = observe(&m.root, &s.packages, &s.lines, before.clone());
-    let path = m.path(RECORD);
-    if after == before && path.exists() {
+    let mut after = observe(&m.root, &s.packages, &s.lines, before.clone());
+    after = prune(&m.root, &s.packages, &s.lines, after);
+    if settled {
+        after.shipped = shipped_hash(&s.packages, &s.lines);
+    }
+    if after == before && m.path(RECORD).exists() {
         return Ok(());
     }
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d).map_err(io_err(d))?;
-    }
-    crate::write_atomic(&path, after.to_json().as_bytes())
+    write_record(m, &after)
 }
 
 /// The record a fresh install leaves on the system under `root`: what it
-/// has of `packages` and of the compiled-in lines.
+/// has of `packages` and of the compiled-in lines, every base package
+/// installed counted as Simurvan's ([`Record::placed`]), settled on this
+/// base set.
 #[must_use]
 pub fn install_record(root: &Path, packages: &[String]) -> String {
-    observe(root, packages, &compiled(), Record::default()).to_json()
+    let lines = compiled();
+    let mut rec = observe(root, packages, &lines, Record::default());
+    rec.placed = rec.packages.clone();
+    rec.shipped = shipped_hash(packages, &lines);
+    rec.to_json()
 }
 
 /// MD5 (RFC 1321) of `data`, in hex: what pacman records for a package's
@@ -1540,6 +2158,448 @@ config 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf
                 b"12345678901234567890123456789012345678901234567890123456789012345678901234567890"
             ),
             "57edf4a22be3c955ac49da2e2107b67a"
+        );
+    }
+
+    // ---- ADR 0223: what leaves the base leaves every machine
+
+    /// A package in pacman's local database, with its install reason,
+    /// what it depends on and what it provides.
+    fn install_pkg(root: &Path, name: &str, explicit: bool, depends: &[&str], provides: &[&str]) {
+        let mut desc = format!("%NAME%\n{name}\n\n%VERSION%\n1-1\n\n");
+        if !explicit {
+            desc.push_str("%REASON%\n1\n\n");
+        }
+        if !depends.is_empty() {
+            desc.push_str("%DEPENDS%\n");
+            desc.push_str(&depends.join("\n"));
+            desc.push_str("\n\n");
+        }
+        if !provides.is_empty() {
+            desc.push_str("%PROVIDES%\n");
+            desc.push_str(&provides.join("\n"));
+            desc.push_str("\n\n");
+        }
+        put(
+            root,
+            &format!("/var/lib/pacman/local/{name}-1-1/desc"),
+            &desc,
+        );
+    }
+
+    fn set_reason(root: &Path, name: &str, explicit: bool) {
+        let p = root.join(format!("var/lib/pacman/local/{name}-1-1/desc"));
+        let desc = std::fs::read_to_string(&p).expect("desc");
+        let mut out = desc.replace("%REASON%\n1\n\n", "");
+        if !explicit {
+            out.push_str("%REASON%\n1\n\n");
+        }
+        std::fs::write(p, out).expect("write");
+    }
+
+    fn reason_effect(r: &Path, names: &'static [&'static str]) -> impl Fn() + 'static {
+        let r: PathBuf = r.to_owned();
+        move || {
+            for n in names {
+                set_reason(&r, n, false);
+            }
+        }
+    }
+
+    fn uninstall_effect(r: &Path, names: &'static [&'static str]) -> impl Fn() + 'static {
+        let r: PathBuf = r.to_owned();
+        move || {
+            for n in names {
+                uninstall(&r, n);
+            }
+        }
+    }
+
+    fn edit_record(r: &Path, f: impl FnOnce(&mut Record)) {
+        let mut rec = read_record(r);
+        f(&mut rec);
+        put(r, RECORD, &rec.to_json());
+    }
+
+    /// A converged machine whose base set also had `placed` (installed by
+    /// Simurvan, explicit) and `found` (in the base set, found installed),
+    /// settled on that set; then the base set drops them all.
+    fn dropped_machine(r: &Path, placed: &[&str], found: &[&str]) {
+        converge_old(r);
+        let mut with = base();
+        for p in placed.iter().chain(found) {
+            install_pkg(r, p, true, &[], &[]);
+            with.push_str(p);
+            with.push('\n');
+        }
+        put(r, SHIPPED_BASE_TXT, &with);
+        let m = machine(r, Script::default());
+        let s = shipped(&m).expect("shipped");
+        edit_record(r, |rec| {
+            rec.packages
+                .extend(placed.iter().chain(found).map(|p| (*p).to_owned()));
+            rec.placed.extend(placed.iter().map(|p| (*p).to_owned()));
+            rec.shipped = shipped_hash(&s.packages, &s.lines);
+        });
+        put(r, SHIPPED_BASE_TXT, &base());
+    }
+
+    const DEMOTE: &str = "pacman -D --asdeps -- libthing old-tool";
+    const REMOVE: &str = "env SNAP_PAC_SKIP=y pacman -Rsu --noconfirm -- old-tool";
+
+    #[test]
+    fn a_dropped_package_leaves_and_the_persons_and_the_needed_stay() {
+        let t = old_machine();
+        let r = t.path();
+        dropped_machine(r, &["old-tool", "libthing"], &["mine"]);
+        // The person's own program needs libthing.
+        install_pkg(r, "app", true, &["libthing>=1"], &[]);
+        let m = machine(r, Script::default());
+        assert!(
+            matches!(status(&m, "packages"), Some(Status::Differs(w)) if w.contains("leaves, no longer part of every Simurvan system: old-tool") && !w.contains("leaves, no longer part of every Simurvan system: libthing")),
+            "{:?}",
+            status(&m, "packages")
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        let script = Script::default()
+            .effect(
+                DEMOTE,
+                reason_effect(r, &["libthing", "old-tool"]),
+                Reply::Out(String::new()),
+            )
+            .effect(REMOVE, uninstall_effect(r, &["old-tool"]), Reply::Code(0));
+        let m = machine(r, script);
+        let done = state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(done.skipped.is_empty(), "{done:?}");
+        let have = installed(r);
+        assert!(!have.contains("old-tool"));
+        assert!(have.contains("libthing") && have.contains("mine") && have.contains("app"));
+        let db = local_db(r);
+        assert!(!db["libthing"].explicit, "marked as a dependency");
+        assert!(db["mine"].explicit && db["app"].explicit);
+        let rec = read_record(r);
+        assert!(!rec.placed.contains("old-tool") && !rec.packages.contains("old-tool"));
+        assert!(rec.demoted.contains("libthing"));
+        let st = status(&m, "packages");
+        assert!(
+            matches!(&st, Some(Status::Kept(w)) if w.contains("libthing still needed by app") && w.contains("mine not installed by Simurvan")),
+            "{st:?}"
+        );
+
+        // A second run: nothing to do, not one command.
+        let m = machine(r, Script::default());
+        assert_eq!(
+            state::converge_in(&m, Scope::Synced).ok(),
+            Some(state::Converged::default())
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+
+        // The person removes their program: libthing leaves with it.
+        uninstall(r, "app");
+        let script = Script::default().effect(
+            "env SNAP_PAC_SKIP=y pacman -Rsu --noconfirm -- libthing",
+            uninstall_effect(r, &["libthing"]),
+            Reply::Code(0),
+        );
+        let m = machine(r, script);
+        state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!installed(r).contains("libthing"));
+        assert!(read_record(r).demoted.is_empty());
+    }
+
+    #[test]
+    fn a_dependency_marked_explicit_again_is_the_persons() {
+        let t = old_machine();
+        let r = t.path();
+        dropped_machine(r, &["libthing"], &[]);
+        install_pkg(r, "app", true, &["libthing"], &[]);
+        let script = Script::default().effect(
+            "pacman -D --asdeps -- libthing",
+            reason_effect(r, &["libthing"]),
+            Reply::Out(String::new()),
+        );
+        let m = machine(r, script);
+        state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        // `pacman -D --asexplicit libthing`, then the program goes.
+        set_reason(r, "libthing", true);
+        uninstall(r, "app");
+        let m = machine(r, Script::default());
+        assert!(
+            matches!(status(&m, "packages"), Some(Status::Kept(w)) if w.contains("libthing installed again on this machine")),
+            "{:?}",
+            status(&m, "packages")
+        );
+        state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        assert!(installed(r).contains("libthing"));
+        let rec = read_record(r);
+        assert!(!rec.placed.contains("libthing") && !rec.demoted.contains("libthing"));
+    }
+
+    #[test]
+    fn a_replacement_is_one_transaction() {
+        let t = old_machine();
+        let r = t.path();
+        dropped_machine(r, &["old-net"], &[]);
+        install_pkg(r, "old-net", true, &[], &["netthing"]);
+        put(r, SHIPPED_BASE_TXT, &format!("{}new-net\n", base()));
+        let info = "Repository      : extra\nName            : new-net\nVersion         : 2-1\nProvides        : netthing\nConflicts With  : old-net  netthing\nReplaces        : None\n";
+        let swap = {
+            let r = r.to_owned();
+            move || {
+                install_pkg(&r, "new-net", true, &[], &["netthing"]);
+                uninstall(&r, "old-net");
+            }
+        };
+        let script = Script::default()
+            // check
+            .out("pacman -Slq", "new-net\nfzf\n")
+            .out("pacman -Si -- new-net", info)
+            // the packages fact
+            .out("pacman -Slq", "new-net\nfzf\n")
+            .out("pacman -Si -- new-net", info)
+            .effect(
+                "pacman -D --asdeps -- old-net",
+                reason_effect(r, &["old-net"]),
+                Reply::Out(String::new()),
+            )
+            .effect(
+                "env SNAP_PAC_SKIP=y pacman -S --needed --noconfirm --ask=4 -- new-net",
+                swap,
+                Reply::Code(0),
+            );
+        let m = machine(r, script);
+        let done = state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(done.skipped.is_empty(), "{done:?}");
+        let have = installed(r);
+        assert!(have.contains("new-net") && !have.contains("old-net"));
+        let rec = read_record(r);
+        assert!(rec.placed.contains("new-net") && !rec.placed.contains("old-net"));
+        assert_eq!(status(&m, "packages"), Some(Status::Holds));
+    }
+
+    #[test]
+    fn a_dry_run_lists_what_leaves() {
+        let t = old_machine();
+        let r = t.path();
+        dropped_machine(r, &["old-tool"], &[]);
+        let script = Script::default().code("checkupdates --nocolor", 2);
+        let m = machine(r, script);
+        let opts = crate::update::Options {
+            dry_run: true,
+            yes: false,
+            snapshot: false,
+            keep_snapshots: None,
+            add: Vec::new(),
+            state_only: false,
+        };
+        assert_eq!(
+            crate::update::run(&m, &opts).ok(),
+            Some(crate::update::Outcome::Pending(vec![
+                "old-tool (dropped)".into()
+            ]))
+        );
+    }
+
+    #[test]
+    fn nothing_changed_asks_pacman_nothing() {
+        let t = old_machine();
+        let r = t.path();
+        converge_old(r);
+        install_pkg(r, "old-tool", true, &[], &[]);
+        put(r, SHIPPED_BASE_TXT, &format!("{}old-tool\n", base()));
+        let m = machine(r, Script::default());
+        let s = shipped(&m).expect("shipped");
+        edit_record(r, |rec| {
+            rec.packages.insert("old-tool".into());
+            rec.placed.insert("old-tool".into());
+            rec.shipped = shipped_hash(&s.packages, &s.lines);
+        });
+        // The same base set: no pacman, no change, the record untouched.
+        let before = std::fs::read(r.join(RECORD.trim_start_matches('/'))).expect("record");
+        let m = machine(r, Script::default());
+        assert_eq!(status(&m, "packages"), Some(Status::Holds));
+        assert_eq!(
+            state::converge_in(&m, Scope::Synced).ok(),
+            Some(state::Converged::default())
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        assert_eq!(
+            std::fs::read(r.join(RECORD.trim_start_matches('/'))).ok(),
+            Some(before)
+        );
+        // A new base set that drops nothing: still no pacman, and the
+        // record settles on it.
+        edit_record(r, |rec| rec.shipped = "an older set".into());
+        let m = machine(r, Script::default());
+        state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        assert_eq!(read_record(r).shipped, shipped_hash(&s.packages, &s.lines));
+    }
+
+    #[test]
+    fn a_failed_removal_that_changed_the_system_fails_the_update() {
+        let t = old_machine();
+        let r = t.path();
+        dropped_machine(r, &["old-tool"], &[]);
+        install_pkg(r, "old-tool-data", false, &[], &[]);
+        install_pkg(r, "old-tool", true, &["old-tool-data"], &[]);
+        let script = Script::default()
+            .effect(
+                "pacman -D --asdeps -- old-tool",
+                reason_effect(r, &["old-tool"]),
+                Reply::Out(String::new()),
+            )
+            .effect(
+                REMOVE,
+                uninstall_effect(r, &["old-tool-data"]),
+                Reply::Code(1),
+            );
+        let m = machine(r, script);
+        let done = state::converge_in(&m, Scope::Synced);
+        assert!(
+            matches!(&done, Err(Error::Invalid(w)) if w.contains("pacman had already changed the system")),
+            "{done:?}"
+        );
+    }
+
+    #[test]
+    fn a_failed_removal_that_changed_nothing_is_skipped_and_tried_again() {
+        let t = old_machine();
+        let r = t.path();
+        dropped_machine(r, &["old-tool"], &[]);
+        let script = Script::default()
+            .effect(
+                "pacman -D --asdeps -- old-tool",
+                reason_effect(r, &["old-tool"]),
+                Reply::Out(String::new()),
+            )
+            .code(REMOVE, 1);
+        let m = machine(r, script);
+        let done = state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(
+            done.skipped.iter().any(|x| x.starts_with("packages:")),
+            "{done:?}"
+        );
+        // Not settled: the next update removes it, without marking again.
+        let rec = read_record(r);
+        assert!(rec.demoted.contains("old-tool"));
+        let m = machine(r, Script::default().code(REMOVE, 0));
+        state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+    }
+
+    #[test]
+    fn a_unit_and_a_file_that_leave_the_base_set_leave_the_machine() {
+        let t = old_machine();
+        let r = t.path();
+        converge_old(r);
+        put(
+            r,
+            SHIPPED_BASELINE,
+            "mask-until-consent fwupd-refresh.timer\nconfig 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf\n",
+        );
+        let m = machine(r, Script::default());
+        assert!(
+            matches!(status(&m, "units"), Some(Status::Differs(w)) if w.contains("left the base set, still enabled: pkgfile-update.timer") && w.contains("left the base set, still masked: passim.service")),
+            "{:?}",
+            status(&m, "units")
+        );
+        let unlink = {
+            let r = r.to_owned();
+            move || std::fs::remove_file(r.join(WANTS.trim_start_matches('/'))).expect("rm")
+        };
+        let unmask = {
+            let r = r.to_owned();
+            move || std::fs::remove_file(r.join("etc/systemd/system/passim.service")).expect("rm")
+        };
+        let script = Script::default()
+            .effect(
+                "systemctl disable --quiet pkgfile-update.timer",
+                unlink,
+                Reply::Code(0),
+            )
+            .effect(
+                "systemctl unmask --quiet passim.service",
+                unmask,
+                Reply::Code(0),
+            );
+        let m = machine(r, script);
+        state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!r.join("etc/fwupd/fwupd.conf").exists());
+        assert!(r.join("etc/fwupd/remotes.d/lvfs.conf").exists());
+        let rec = read_record(r);
+        assert!(!rec.enabled.contains("pkgfile-update.timer"));
+        assert!(!rec.masked.contains("passim.service"));
+        assert!(!rec.configs.contains_key(firmware::FWUPD_CONF));
+        for f in ["units", "configs"] {
+            assert_eq!(status(&m, f), Some(Status::Holds), "{f}");
+        }
+    }
+
+    #[test]
+    fn a_unit_and_a_file_the_person_changed_are_kept_when_they_leave() {
+        let t = old_machine();
+        let r = t.path();
+        converge_old(r);
+        put(
+            r,
+            SHIPPED_BASELINE,
+            "mask-until-consent fwupd-refresh.timer\n",
+        );
+        put(r, firmware::FWUPD_CONF, "[fwupd]\nP2pPolicy=metadata\n");
+        // Masked by the person after Simurvan enabled it.
+        link(r, "/etc/systemd/system/pkgfile-update.timer", "/dev/null");
+        let unmask = {
+            let r = r.to_owned();
+            move || std::fs::remove_file(r.join("etc/systemd/system/passim.service")).expect("rm")
+        };
+        let m = machine(
+            r,
+            Script::default().effect(
+                "systemctl unmask --quiet passim.service",
+                unmask,
+                Reply::Code(0),
+            ),
+        );
+        state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(r.join("etc/fwupd/fwupd.conf").exists());
+        assert!(
+            matches!(status(&m, "configs"), Some(Status::Kept(w)) if w.contains("/etc/fwupd/fwupd.conf left the base set; edited on this machine, kept")),
+            "{:?}",
+            status(&m, "configs")
+        );
+        assert!(
+            matches!(status(&m, "units"), Some(Status::Kept(w)) if w.contains("pkgfile-update.timer left the base set; masked on this machine, kept")),
+            "{:?}",
+            status(&m, "units")
+        );
+        let m = machine(r, Script::default());
+        state::converge_in(&m, Scope::Synced).expect("converge");
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+    }
+
+    #[test]
+    fn a_record_from_before_adr_0223_reads_and_the_installer_places_its_packages() {
+        let old =
+            "{\"version\":1,\"packages\":[\"fzf\"],\"enabled\":[],\"masked\":[],\"configs\":{}}";
+        let rec = Record::from_json(old).expect("record");
+        assert!(rec.placed.is_empty() && rec.shipped.is_empty());
+        let t = tempfile::tempdir().expect("tmp");
+        install(t.path(), "fzf");
+        let rec = Record::from_json(&install_record(t.path(), &["fzf".into(), "jq".into()]))
+            .expect("record");
+        assert_eq!(rec.placed, BTreeSet::from(["fzf".to_owned()]));
+        assert_eq!(
+            rec.shipped,
+            shipped_hash(&["jq".into(), "fzf".into()], &compiled())
         );
     }
 
