@@ -83,13 +83,21 @@ for a in acts:
             bad.append(a["id"])
         continue
     kind, _, arg = d.partition(":")
-    good = (kind == "shell" and arg.split(" ")[0] in ipc) or (kind in ("app", "open") and arg in apps) \
+    good = (kind == "shell" and arg.split(" ")[0] in ipc) or (kind in ("app", "open", "here", "show") and arg in apps) \
         or (kind == "hl" and arg in hlact) or (kind == "exec" and arg != "")
     if a.get("fallback") and a["fallback"] not in apps:
         good = False
     if not good:
         bad.append(a["id"])
 ok("every action does something that exists (" + ", ".join(bad) + ")", acts and not bad)
+# ADR 0219: the terminal starts in the folder of the window in front, and
+# Files opens on it; keys.lua runs both through `simurvan here`.
+ok("the terminal key starts in the folder in front", any(a.get("do") == "here:terminal" and a.get("bind") == "Return" for a in acts))
+ok("the Files key opens on the folder in front", any(a.get("do") == "show:files" and a.get("bind") == "E" for a in acts))
+ok("keys.lua starts here: and show: through simurvan here",
+   'return app("simurvan here -- " .. cmd)' in lua and 'return app("simurvan here --show -- " .. cmd)' in lua
+   and 'kind == "here" then return here(apps[arg])' in lua and 'kind == "show" then return show(apps[arg])' in lua
+   and '["do"] = "here:terminal"' in lua)
 
 menu = rd("shell/services/Menu.qml")
 known_shell = set(re.findall(r'kind === "shell" && name === "([a-z]+)"', menu))

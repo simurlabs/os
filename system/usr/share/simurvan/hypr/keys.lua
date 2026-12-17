@@ -27,6 +27,11 @@ end
 -- (Chromium arrives on the first boot with internet).
 local function app(cmd) return run(simurvan.client .. cmd) end
 local function open(cmd) return app("/usr/share/simurvan/bin/open-app " .. cmd) end
+-- The terminal starts in the folder of the window in front, and Files
+-- opens on it (simurvan here, ADR 0219): the folder Files shows, or the
+-- one the terminal's shell is in; anything else is the home folder.
+local function here(cmd) return app("simurvan here -- " .. cmd) end
+local function show(cmd) return app("simurvan here --show -- " .. cmd) end
 
 ------------------------------------------------------------ Actions
 local hlact = {
@@ -43,6 +48,8 @@ local function dispatch(a)
         return run(panel .. " " .. arg)
     elseif kind == "app" then return app(apps[arg])
     elseif kind == "open" then return open(apps[arg])
+    elseif kind == "here" then return here(apps[arg])
+    elseif kind == "show" then return show(apps[arg])
     elseif kind == "hl" and hlact[arg] then return hlact[arg]()
     elseif kind == "exec" then return run(arg)
     end
@@ -61,7 +68,7 @@ if not actions then
     -- Never a desktop without keys: the terminal, the menu and close.
     print("simurvan: keys: " .. tostring(why) .. "; binding the core keys only")
     actions = { actions = {
-        { bind = "Return", ["do"] = "app:terminal" },
+        { bind = "Return", ["do"] = "here:terminal" },
         { bind = "Space", ["do"] = "shell:launcher", fallback = "launcher" },
         { bind = "Q", ["do"] = "hl:close" },
     } }

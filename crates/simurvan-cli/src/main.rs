@@ -35,6 +35,7 @@ macro_rules! tell {
 }
 
 mod appearance_panel;
+mod here;
 mod keyboard_panel;
 mod machine;
 mod monitor_panel;
@@ -214,6 +215,17 @@ enum Command {
     /// and time (ADR 0218).
     #[command(subcommand)]
     System(SystemCmd),
+    /// Start a program in the folder of the window in front: the folder
+    /// Files shows, or the one the terminal's shell is in; else home
+    /// (ADR 0219). `--show` also gives the folder as the last argument.
+    Here {
+        /// Also give the folder as the program's last argument (Files).
+        #[arg(long)]
+        show: bool,
+        /// The program and its arguments, after `--`.
+        #[arg(last = true, required = true)]
+        program: Vec<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -694,6 +706,7 @@ fn main() -> ExitCode {
         Command::Monitors(MonitorsCmd::List) => monitor_panel::list(),
         Command::Keyboard(c) => keyboard(c),
         Command::System(c) => system(c),
+        Command::Here { show, program } => here::run(show, &program),
         Command::Pointer(c) => pointer(c),
         Command::Appearance(c) => appearance(c),
         Command::Monitors(MonitorsCmd::Try {

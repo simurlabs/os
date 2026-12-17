@@ -89,7 +89,7 @@
     "Return"
    ],
    "bind": "Return",
-   "do": "app:terminal",
+   "do": "here:terminal",
    "keys": "open"
   },
   {
@@ -100,7 +100,7 @@
     "E"
    ],
    "bind": "E",
-   "do": "app:files",
+   "do": "show:files",
    "keys": "open"
   },
   {

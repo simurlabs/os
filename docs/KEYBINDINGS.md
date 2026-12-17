@@ -26,8 +26,8 @@ Rules:
 |---|---|---|
 | `SUPER+Space` | `palette.open` | the Simurvan menu: apps, every panel, the session (ADR 0188; fuzzel when the shell is not running) |
 | `SUPER+/` | `help.keys` | the keys panel, searchable (ADR 0187) |
-| `SUPER+Return` | `terminal.open` | terminal (foot) |
-| `SUPER+E` | `files.open` | file manager (Nautilus) |
+| `SUPER+Return` | `terminal.open` | terminal (foot), in the folder of the window in front: the folder Files shows, or the one the terminal is in; else home |
+| `SUPER+E` | `files.open` | file manager (Nautilus), on the folder of the window in front (the terminal's folder); else home |
 | `SUPER+B` | `browser.open` | browser (Chromium) |
 | `SUPER+N` | `editor.open` | editor (Neovim in foot) |
 | `SUPER+Q` | `window.close` | close focused window |

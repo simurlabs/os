@@ -80,7 +80,23 @@ simurvan theme apply --force ${THEME:+--theme "$THEME"}
 # Entry files the user owns.
 place hypr/hyprland.lua "$C/hypr/hyprland.lua"
 place hypr/user.lua "$C/hypr/user.lua"
+# The terminal (ADR 0219). foot.ini is the person's and includes
+# Simurvan's look and the theme; one left exactly as earlier versions wrote
+# it (Simurvan's look pasted in) is replaced by the one that includes it,
+# so the look follows updates. One the person changed is kept.
+readonly FOOT_BEFORE=05d6035ab60495685890fa05bf29f999505e840c3796e6b50559eff079e34f5d
+if [[ -f $C/foot/foot.ini ]] &&
+    [[ $(sha256sum -- "$C/foot/foot.ini" 2>/dev/null) == "$FOOT_BEFORE "* ]]; then
+    install -Dm644 -- "$SKEL/foot/foot.ini" "$C/foot/foot.ini"
+fi
 place foot/foot.ini "$C/foot/foot.ini"
+# The shell: ~/.bashrc reads Simurvan's (history search on Up and Down, the
+# prompt) with one line, added once; what the person sets after it wins.
+readonly BASHRC_LINE='[[ -r /usr/share/simurvan/bash/bashrc ]] && . /usr/share/simurvan/bash/bashrc  # Simurvan (ADR 0219)'
+# A ~/.bashrc that is a link (kept in someone's own dotfiles) is left alone.
+if [[ ! -L $HOME/.bashrc ]] && ! grep -qF -- '/usr/share/simurvan/bash/bashrc' "$HOME/.bashrc" 2>/dev/null; then
+    printf '\n%s\n' "$BASHRC_LINE" >>"$HOME/.bashrc"
+fi
 
 # The user layer: one file per section, a stub with an example. Never
 # overwritten; a missing one is simply not loaded.
