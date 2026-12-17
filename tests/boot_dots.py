@@ -81,6 +81,22 @@ def gone():
         Path(f).unlink(missing_ok=True)
 
 
+def xvfb_args(width, height):
+    """Xvfb's arguments for one screen of exactly width x height.
+
+    From 26.1, Xvfb gives its RandR output a CRTC of its own size, 1280x1024
+    whatever -screen says (its -help says the screen's size): xdotool, GTK
+    and so plymouthd's X11 renderer see a 1280x1024 monitor on a smaller or
+    larger screen. `-crtcs 1@WxH` makes the one monitor the screen. An
+    older Xvfb has no -crtcs (it refuses an unknown option) and its one
+    output is the screen already."""
+    args = ["Xvfb", DISPLAY, "-screen", "0", f"{width}x{height}x24", "-nolisten", "tcp"]
+    help_text = subprocess.run(["Xvfb", "-help"], capture_output=True, text=True)
+    if "-crtcs" in help_text.stdout + help_text.stderr:
+        args += ["-crtcs", f"1@{width}x{height}"]
+    return args
+
+
 class Plymouth:
     """Xvfb and plymouthd at one size, the theme from the repository;
     `preload`, a library preloaded into plymouthd alone (tests/boot_caps.py)."""
@@ -101,15 +117,16 @@ class Plymouth:
         # Nothing left from an earlier run on this display or in Plymouth.
         gone()
         self.procs.append(subprocess.Popen(
-            ["Xvfb", DISPLAY, "-screen", "0", f"{self.w}x{self.h}x24", "-nolisten", "tcp"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            xvfb_args(self.w, self.h), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        seen = ""
         for _ in range(200):
             geo = subprocess.run(["xdotool", "getdisplaygeometry"], env=self.env, capture_output=True, text=True)
+            seen = (geo.stdout or geo.stderr).strip()
             if geo.stdout.split() == [str(self.w), str(self.h)]:
                 break
             time.sleep(0.05)
         else:
-            sys.exit(f"boot_dots: no X server of {self.w}x{self.h} on {DISPLAY}")
+            sys.exit(f"boot_dots: no X server of {self.w}x{self.h} on {DISPLAY} (xdotool saw: {seen or 'nothing'})")
         cmdline = f"quiet splash plymouth.ignore-serial-consoles plymouth.splash={THEME}"
         log = open(self.out / f"plymouthd-{self.w}x{self.h}.log", "w")
         preload = f"LD_PRELOAD='{self.preload}' " if self.preload else ""
