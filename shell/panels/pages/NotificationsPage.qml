@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
+import Quickshell.Widgets
 import qs.services
 import qs.components
 import "../../services/Notify.js" as Notify
@@ -16,6 +17,13 @@ import "../../services/Notify.js" as Notify
 // Shift+Delete closes the app's, C twice clears all. The keyboard stays on
 // the panel when a row goes. SUPER+CTRL+I, the bar's bell, or the menu.
 // What it shows is read when the centre closes.
+//
+// ADR 0225: under the count, the most important notification in words
+// (critical first, else the newest unread), and critical ones come first in
+// the list. Do not disturb is one row of chips: Off, 1 hour, Until morning,
+// On; the row says when it ends. Each app's header has its icon and count;
+// M mutes the chosen notification's app (its cards go straight here), and
+// a notification that carries a picture shows it small at its right.
 FocusScope {
     id: root
     property Item first: dndRow
@@ -35,6 +43,8 @@ FocusScope {
     // Cards on the screen are in here too: they leave the corner.
     Component.onCompleted: {
         Notifications.cards = [];
+        // A do not disturb that ended while the machine slept ends now.
+        Notifications.checkDndEnd();
         // The newest notification is chosen first, once the rows are made.
         Qt.callLater(() => Qt.callLater(() => {
                 const n = root.notes();
@@ -46,6 +56,9 @@ FocusScope {
 
     readonly property int newCount: Notifications.rows.filter(r => !r.read).length
     readonly property int appCount: groups.length
+    // What matters most, in words (ADR 0225).
+    readonly property var headRow: Notify.headlineRow(Notifications.rows, Notifications.muted)
+    readonly property string headline: Notify.sayRow(headRow)
 
     // ADR 0200: C twice within 3 s clears all; Esc lets it go.
     property bool clearArmed: false
@@ -120,6 +133,11 @@ FocusScope {
         summary.say("Closed");
         root.refind();
     }
+    // M: the app's new cards go straight here, still counted (ADR 0225).
+    function toggleMute(app) {
+        const on = Notifications.toggleMute(app);
+        summary.say((on ? "Muted " : "Unmuted ") + app);
+    }
     function closeApp(row, app) {
         root.chosenAt = Math.max(0, root.notes().indexOf(row));
         Notifications.dismissApp(app);
@@ -150,7 +168,10 @@ FocusScope {
             if (acts.length > 0)
                 h.push(["1", acts[0].text]);
             h.push(["Del", "Close"]);
-        } else if (f && f.toggles)
+            h.push(["M", Notifications.isMuted(f.modelData.app) ? "Unmute" : "Mute"]);
+        } else if (f && f.isDnd)
+            h.push(["←→", "Choose"], ["Enter", f.pickLabel]);
+        else if (f && f.toggles)
             h.push(["Enter", "Turn " + (f.on ? "off" : "on")]);
         else if (f && f.isMore)
             h.push(["Enter", f.title]);
@@ -204,27 +225,23 @@ FocusScope {
                 anchors.topMargin: 2
                 anchors.left: parent.left
                 anchors.right: parent.right
+                // Why cards wait, when they do; else what matters most
+                // (ADR 0225); else how many from how many apps.
                 text: Notifications.quiet !== "" ? ({
                         "dnd": "Do not disturb is on: cards wait here; critical ones still show",
                         "quiet hours": "Quiet hours until " + Notifications.scheduleTo + ": cards wait here",
                         "full screen": "An app fills the screen: cards wait here"
-                    })[Notifications.quiet] || "" : Notifications.rows.length === 0 ? "Cards from apps land here when they leave the corner" : Notifications.rows.length + (Notifications.rows.length === 1 ? " notification" : " notifications") + " from " + root.appCount + (root.appCount === 1 ? " app" : " apps")
+                    })[Notifications.quiet] || "" : root.headline !== "" ? root.headline : Notifications.rows.length === 0 ? "Cards from apps land here when they leave the corner" : Notifications.rows.length + (Notifications.rows.length === 1 ? " notification" : " notifications") + " from " + root.appCount + (root.appCount === 1 ? " app" : " apps")
                 small: true
-                color: Theme.subtext
+                color: Notifications.quiet === "" && root.headRow && root.headRow.urgency === 2 ? Theme.danger : Theme.subtext
                 elide: Text.ElideRight
             }
         }
 
-        // Do not disturb: one switch with the bar's and the menu's.
-        ToggleRow {
+        // Do not disturb: one switch with the bar's and the menu's, and
+        // when it ends (ADR 0225).
+        DndRow {
             id: dndRow
-            icon: Status.dnd ? "bell-off" : "bell"
-            title: "Do not disturb"
-            on: Status.dnd === true
-            onFlip: {
-                Status.setDnd(!(Status.dnd === true));
-                say(Status.dnd ? "On" : "Off");
-            }
         }
 
         // Quiet hours: every day, from and to (24 h).
@@ -310,14 +327,47 @@ FocusScope {
                     width: parent ? parent.width : 0
                     spacing: 2
 
-                    // The app, by name; nothing else.
-                    Label {
+                    readonly property bool muted: Notifications.isMuted(modelData.app)
+
+                    // The app: its icon, its name and how many; "Muted"
+                    // and the control that turns it (ADR 0225).
+                    RowLayout {
                         Layout.fillWidth: true
                         Layout.bottomMargin: 2
-                        text: group.modelData.app
-                        small: true
-                        color: Theme.muted
-                        elide: Text.ElideRight
+                        spacing: 8
+                        AppMark {
+                            row: group.modelData.rows[0]
+                            size: 22
+                            usePicture: false
+                            lineIcon: "app-window"
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: group.modelData.app
+                            small: true
+                            color: Theme.subtext
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            visible: group.muted
+                            text: "Muted"
+                            small: true
+                            color: Theme.warning
+                        }
+                        Label {
+                            text: group.modelData.rows.length
+                            small: true
+                            font.features: {
+                                "tnum": 1
+                            }
+                            color: Theme.muted
+                        }
+                        IconButton {
+                            name: group.muted ? "bell" : "bell-off"
+                            size: 14
+                            label: group.muted ? "Unmute " + group.modelData.app : "Mute " + group.modelData.app
+                            onClicked: root.toggleMute(group.modelData.app)
+                        }
                     }
 
                     Repeater {
@@ -376,7 +426,7 @@ FocusScope {
                 Notifications.invoke(note.modelData.key, o.id);
         }
         Layout.fillWidth: true
-        implicitHeight: noteCol.implicitHeight + 16
+        implicitHeight: Math.max(noteCol.implicitHeight, thumbBox.visible ? thumbBox.height : 0) + 16
         activeFocusOnTab: true
         Accessible.role: Accessible.ListItem
         Accessible.name: modelData.summary + ". " + modelData.text
@@ -397,6 +447,8 @@ FocusScope {
                 root.close(note, note.modelData.key);
             else if (k >= Qt.Key_1 && k <= Qt.Key_3)
                 note.offer(k - Qt.Key_1);
+            else if (k === Qt.Key_M && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)))
+                root.toggleMute(note.modelData.app);
             else
                 return;
             event.accepted = true;
@@ -420,11 +472,35 @@ FocusScope {
             }
         }
 
+        // The picture it carries (ADR 0225): small, at the row's right; a
+        // local file or the image Quickshell holds, never fetched.
+        readonly property string thumb: Notify.safeImage(modelData.image || "")
+        ClippingRectangle {
+            id: thumbBox
+            visible: note.thumb !== "" && thumbImg.status !== Image.Error
+            anchors.right: parent.right
+            y: 8
+            width: 48
+            height: 48
+            radius: Theme.radiusControl
+            color: Theme.raised
+            Image {
+                id: thumbImg
+                anchors.fill: parent
+                source: note.thumb
+                sourceSize.width: 96
+                sourceSize.height: 96
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: false
+            }
+        }
+
         ColumnLayout {
             id: noteCol
             x: 0
             y: 8
-            width: parent.width
+            width: parent.width - (thumbBox.visible ? thumbBox.width + 12 : 0)
             spacing: 3
             RowLayout {
                 Layout.fillWidth: true
@@ -503,6 +579,154 @@ FocusScope {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: note.offer(act.index)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Do not disturb (ADR 0225): one row, chips for how long. Left and
+    // Right move between the chips, Enter or a click picks one. The value
+    // says when it ends: "Until 18:05", "Until 07:00", "On" or "Off".
+    component DndRow: FocusScope {
+        id: dnd
+        readonly property bool isDnd: true
+        readonly property bool selected: activeFocus
+        readonly property var choices: [
+            {
+                id: "off",
+                text: "Off"
+            },
+            {
+                id: "hour",
+                text: "1 hour"
+            },
+            {
+                id: "morning",
+                text: "Until morning"
+            },
+            {
+                id: "on",
+                text: "On"
+            }
+        ]
+        readonly property string current: Notify.dndChoice(Status.dnd === true, Notifications.dndUntil, Notifications.dndChoice)
+        readonly property int currentAt: Math.max(0, choices.findIndex(c => c.id === current))
+        // The chip the keyboard is on; it starts on the one in use.
+        property int at: 0
+        readonly property string pickLabel: choices[at].text
+        function pick(i) {
+            const c = dnd.choices[i];
+            Notifications.setDndFor(c.id);
+            dnd.at = i;
+            dnd.say(Notify.dndLabel(c.id !== "off", Notifications.dndUntil));
+        }
+        property string said: ""
+        function say(t) {
+            dnd.said = t;
+            dndSay.restart();
+        }
+        Timer {
+            id: dndSay
+            interval: 1800
+            onTriggered: dnd.said = ""
+        }
+        Layout.fillWidth: true
+        implicitHeight: dndTop.height + chipRow.implicitHeight + 14
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Grouping
+        Accessible.name: "Do not disturb, " + Notify.dndLabel(Status.dnd === true, Notifications.dndUntil)
+        Accessible.focusable: true
+        onActiveFocusChanged: if (activeFocus)
+            dnd.at = dnd.currentAt
+        Keys.onPressed: event => {
+            const k = event.key;
+            if (k === Qt.Key_Left || k === Qt.Key_H)
+                dnd.at = Math.max(0, dnd.at - 1);
+            else if (k === Qt.Key_Right || k === Qt.Key_L)
+                dnd.at = Math.min(dnd.choices.length - 1, dnd.at + 1);
+            else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space)
+                dnd.pick(dnd.at);
+            else
+                return;
+            event.accepted = true;
+        }
+
+        Feel {
+            selected: dnd.selected
+        }
+
+        Item {
+            id: dndTop
+            width: parent.width
+            height: 36
+            Icon {
+                id: dndIcon
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                name: Status.dnd ? "bell-off" : "bell"
+                size: 16
+                color: dnd.selected ? Theme.accent : Theme.subtext
+            }
+            Label {
+                anchors.left: dndIcon.right
+                anchors.leftMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Do not disturb"
+                color: dnd.selected ? Theme.text : Theme.subtext
+            }
+            Label {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: dnd.said !== "" ? "✓ " + dnd.said : Notify.dndLabel(Status.dnd === true, Notifications.dndUntil)
+                small: true
+                font.features: {
+                    "tnum": 1
+                }
+                color: dnd.said !== "" ? Theme.success : Status.dnd ? Theme.accent : dnd.selected ? Theme.text : Theme.subtext
+            }
+        }
+        Row {
+            id: chipRow
+            anchors.top: dndTop.bottom
+            anchors.left: parent.left
+            anchors.leftMargin: 26
+            spacing: 6
+            Repeater {
+                model: dnd.choices
+                Rectangle {
+                    id: chip
+                    required property var modelData
+                    required property int index
+                    readonly property bool on: modelData.id === dnd.current
+                    readonly property bool cursor: dnd.selected && index === dnd.at
+                    width: chipText.implicitWidth + 18
+                    height: 28
+                    radius: Theme.radiusControl
+                    // Fills only: the one in use takes the accent, the
+                    // keyboard's a soft accent, the rest a quiet fill.
+                    color: on ? Theme.accent : cursor ? Theme.accentSoft : dnd.selected || chipHover.hovered ? Theme.surface : Theme.raised
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: modelData.text
+                    Accessible.checked: on
+                    HoverHandler {
+                        id: chipHover
+                    }
+                    Label {
+                        id: chipText
+                        anchors.centerIn: parent
+                        text: chip.modelData.text
+                        small: true
+                        strong: chip.on
+                        color: chip.on ? Theme.accentInk : chip.cursor ? Theme.accent : Theme.text
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            dnd.forceActiveFocus();
+                            dnd.pick(chip.index);
                         }
                     }
                 }

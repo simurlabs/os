@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Notifications say what matters, mute an app; ADR 0225)
+
+- The notification centre names the most important notification under its count, in words ("Battery low, 12% left"): a critical one first, else the newest unread; why cards wait still takes that line while it holds. Critical notifications come first in the list, their app first. Do not disturb is one row of chips, Off, 1 hour, Until morning (07:00, or the end of quiet hours when they are on) and On, and says when it ends ("Until 18:05"); the end is kept with the history and turns do not disturb off by itself, and turning it off from the bar or the menu forgets it. Each app's header shows its icon and how many; a notification that carries a picture shows it small at its right (local or from the sender, never fetched). M on a notification, or the bell on its app's header, mutes that app: its cards go straight to the centre, still counted, and a critical one still shows; muted apps are kept. Tests: `tests/shell_notifications_test.sh`. Changed expectations: `tests/shell_hci_test.sh` lets the app's header show its icon and count (ADR 0208 had none).
+
 ### Fixed (CI for ADR 0219-0223; ADR 0224)
 
 - CI is green again for the terminal, firmware and base-set work: `tests/baseline_test.sh` runs in the Shell job; the key check expects SUPER+E as ADR 0219 binds it (client-env, then `simurvan here --show`, which execs Files with that environment) and checks that `simurvan here` never clears it; `fwupd` and `passim` are names the installer refuses for the person's user (the image has both); the terminal test no longer runs a real program a CI machine may have, and reads the older foot.ini from a copy, so a shallow checkout tests the same file.

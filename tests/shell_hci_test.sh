@@ -106,7 +106,8 @@ ok("A click opens a panel without the keys; bar mode with them", "root.keysShown
 ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and "Ui.keysShown = true;\n                if (k === Qt.Key_Escape)" in pn)
 ok("Wi-Fi numbers show only once the keyboard is in use", "visible: Ui.keysShown" in wr)
 np = rd("shell/panels/pages/NotificationsPage.qml")
-ok("Notifications name the app in quiet words, with no mark, count or x", "AppMark" not in np and "Close every" not in np)
+# ADR 0225 gives each app's header its icon (22 px) and count, as Saman chose.
+ok("Notifications name the app in quiet words, with its icon and count, no x", "size: 22" in np and "text: group.modelData.rows.length" in np and "Close every" not in np)
 # ADR 0209: Media takes the same rules.
 mdp = rd("shell/panels/pages/MediaPage.qml")
 ok("Media opens with one large summary line", "id: summary" in mdp and "24 * Appearance.textScale" in mdp)

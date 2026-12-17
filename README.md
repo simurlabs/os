@@ -30,6 +30,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 - Add an on-screen display for volume, microphone, brightness and keyboard layout, whatever changed them, by [@itscallssh](https://github.com/itscallssh)
 - Serve notifications from the shell, with actions, inline replies, do not disturb and quiet hours (mako stays as the fallback), by [@itscallssh](https://github.com/itscallssh)
 - Add a notification centre: how many are new first, quiet rows, keys for every action, by [@itscallssh](https://github.com/itscallssh)
+- Make Notifications say what matters first, end do not disturb in an hour or in the morning, show each app's icon and a notification's picture, and mute an app with M, by [@itscallssh](https://github.com/itscallssh)
 - Add a Wi-Fi panel that holds the whole network: ping, live speed, IP, gateway, DNS presets, a speed test and a QR code to share, by [@itscallssh](https://github.com/itscallssh)
 - Add a sound mixer: speakers, microphone and every app playing, each with its own level, by [@itscallssh](https://github.com/itscallssh)
 - Add a Bluetooth panel: connected, paired and nearby devices, with their battery, by [@itscallssh](https://github.com/itscallssh)

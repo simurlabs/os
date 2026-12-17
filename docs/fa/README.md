@@ -22,6 +22,7 @@
 - منوی سیمروان: اپ‌ها، پنل‌ها، پروژه‌ها و نشست در یک جست‌وجو، توسط [@itscallssh](https://github.com/itscallssh)
 - نمایش روی صفحه برای صدا، میکروفون، روشنایی و زبان کیبورد، توسط [@itscallssh](https://github.com/itscallssh)
 - اعلان‌ها داخل پوسته با مرکز اعلان، مزاحم‌نشو و ساعت‌های آرام، توسط [@itscallssh](https://github.com/itscallssh)
+- مرکز اعلان اول مهم‌ترین اعلان رو با کلمه می‌گه، مزاحم‌نشو یک ساعته یا تا صبح خودش خاموش می‌شه، آیکون هر اپ و عکس اعلان دیده می‌شه، و با M یه اپ بی‌صدا می‌شه، توسط [@itscallssh](https://github.com/itscallssh)
 - پنل‌های Wi-Fi، صدا، بلوتوث، باتری، نمایشگر، کیبورد و تاچ‌پد، و تقویم، توسط [@itscallssh](https://github.com/itscallssh)
 - همه‌ی پنل‌ها یک‌جور جواب می‌دن و خلوت‌ترن، توسط [@itscallssh](https://github.com/itscallssh)
 - پنل Media ساده و کامل: اول در حال پخش یا مکث، کاور مربعی بزرگ، جابه‌جایی با Shift و فلش‌ها، توسط [@itscallssh](https://github.com/itscallssh)

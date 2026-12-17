@@ -9,7 +9,9 @@
 #  - the shell owns the notification service and mako is only the fallback
 #    D-Bus starts when the shell is not running;
 #  - the centre is a panel with its key, its bar cell and its menu entry;
-#  - the centre answers like every panel (ADR 0200, 0207).
+#  - the centre answers like every panel (ADR 0200, 0207);
+#  - it says what matters, do not disturb ends by itself, an app can be
+#    muted, and a notification's picture shows small (ADR 0225).
 # Needs node and python3; no display, no Quickshell.
 set -uo pipefail
 
@@ -107,6 +109,44 @@ ok("0194: hours ago today", N.ago(now - 2 * 3600000, now) === "2h");
 ok("0194: yesterday", N.ago(new Date(2026, 11, 15, 20, 0).getTime(), now) === "Yesterday");
 ok("0194: older says the day", N.ago(new Date(2026, 11, 14, 9, 0).getTime(), now) === "Dec 14");
 ok("0194: the bar's count stops at 9+", N.countLabel(3) === "3" && N.countLabel(12) === "9+");
+
+// ADR 0225: what matters, critical first, do not disturb until, muted apps, pictures.
+const fn = (name) => typeof N[name] === "function";
+const has = (name, f) => { try { return fn(name) && f(); } catch (e) { return false; } };
+ok("0225: the line under the count is the newest unread one in words", has("headline", () =>
+    N.headline([r(1, "Mail", 9, { summary: "New mail", body: "From Sara" }), r(2, "Chat", 8, { summary: "Old" })]) === "New mail, From Sara"));
+ok("0225: a critical one is named before a newer one", has("headline", () =>
+    N.headline([r(1, "Mail", 9, { summary: "New mail" }), r(2, "Power", 8, { summary: "Battery low", body: "12% left", urgency: 2 })]) === "Battery low, 12% left"));
+ok("0225: a read critical one is not named again", has("headline", () =>
+    N.headline([r(1, "Mail", 9, { summary: "New mail", body: "" }), r(2, "Power", 8, { summary: "Battery low", urgency: 2, read: true })]) === "New mail"));
+ok("0225: a long body is left to the row", has("sayRow", () => N.sayRow({ summary: "Build done", body: "x".repeat(80) }) === "Build done"));
+ok("0225: a summary ending in a colon takes the body after a space", has("sayRow", () => N.sayRow({ summary: "Sara:", body: "<b>see you</b>" }) === "Sara: see you"));
+ok("0225: nothing unread names nothing", has("headline", () => N.headline([r(1, "Mail", 9, { read: true })]) === ""));
+ok("0225: a muted app is named only when nothing else is unread", has("headline", () =>
+    N.headline([r(1, "Chat", 9, { summary: "Ping", body: "" }), r(2, "Mail", 8, { summary: "Mail", body: "" })], ["Chat"]) === "Mail" &&
+    N.headline([r(1, "Chat", 9, { summary: "Ping", body: "" })], ["Chat"]) === "Ping"));
+const gc = N.groups([r(1, "Chat", 9), r(2, "Mail", 8), r(3, "Power", 7, { urgency: 2 }), r(4, "Mail", 6, { urgency: 2 })]);
+ok("0225: groups with a critical one come first, in their order", gc.length === 3 && gc[0].app === "Mail" && gc[1].app === "Power" && gc[2].app === "Chat");
+ok("0225: a critical one comes first in its group", gc[0].rows[0].key === 4 && gc[0].rows[1].key === 2);
+const at17 = new Date(2026, 11, 17, 17, 4, 0).getTime();
+ok("0225: 1 hour ends an hour on", has("dndEnd", () => N.dndEnd("hour", at17, { on: false, to: "07:00" }) === at17 + 3600000 && N.dndLabel(true, at17 + 3600000) === "Until 18:04"));
+ok("0225: until morning ends at the next 07:00", has("dndEnd", () => N.dndEnd("morning", at17, { on: false, to: "06:00" }) === new Date(2026, 11, 18, 7, 0).getTime()));
+ok("0225: until morning before 07:00 ends the same morning", has("dndEnd", () => N.dndEnd("morning", new Date(2026, 11, 17, 5, 30).getTime(), { on: false }) === new Date(2026, 11, 17, 7, 0).getTime()));
+ok("0225: until morning follows the quiet hours' end when they are on", has("dndEnd", () => N.dndEnd("morning", at17, { on: true, to: "08:30" }) === new Date(2026, 11, 18, 8, 30).getTime()));
+ok("0225: On has no end, Off is off", has("dndEnd", () => N.dndEnd("on", at17, {}) === 0 && N.dndEnd("off", at17, {}) === -1));
+ok("0225: the row says Off, On or Until", has("dndLabel", () => N.dndLabel(false, 0) === "Off" && N.dndLabel(true, 0) === "On" && N.dndLabel(true, new Date(2026, 11, 18, 7, 0).getTime()) === "Until 07:00"));
+ok("0225: the lit chip follows do not disturb and its end", has("dndChoice", () =>
+    N.dndChoice(false, 123, "hour") === "off" && N.dndChoice(true, 0, "") === "on" && N.dndChoice(true, 123, "morning") === "morning" && N.dndChoice(true, 0, "hour") === "on"));
+ok("0225: a muted app's card waits in the centre", N.quietReason({ urgency: 1, app: "Chat" }, st({ muted: ["Chat"] })) === "muted");
+const mutes = N.quietReason({ urgency: 1, app: "Chat" }, st({ muted: ["Chat"] })) === "muted";
+ok("0225: a muted app's critical card still shows", mutes && N.quietReason({ urgency: 2, app: "Chat" }, st({ muted: ["Chat"] })) === "");
+ok("0225: another app's card still shows", mutes && N.quietReason({ urgency: 1, app: "Mail" }, st({ muted: ["Chat"] })) === "");
+ok("0225: M mutes, and M again unmutes", has("toggleMuted", () =>
+    JSON.stringify(N.toggleMuted(["Mail"], "Chat")) === '["Chat","Mail"]' && JSON.stringify(N.toggleMuted(["Chat", "Mail"], "Chat")) === '["Mail"]'));
+ok("0225: a picture from Quickshell or a local file is drawn", has("safeImage", () =>
+    N.safeImage("image://qsimage/12/3") === "image://qsimage/12/3" && N.safeImage("/tmp/a.png") === "file:///tmp/a.png" && N.safeImage("file:///home/x/a.png") === "file:///home/x/a.png"));
+ok("0225: a picture from the network or with a quote is never drawn", has("safeImage", () =>
+    N.safeImage("https://evil.example/a.png") === "" && N.safeImage("http://x/a") === "" && N.safeImage('/tmp/a".png') === "" && N.safeImage("file://host/a.png") === "" && N.safeImage("") === ""));
 JS
 )
 
@@ -156,7 +196,8 @@ page = read("shell/panels/pages/NotificationsPage.qml")
 ok("0207: the answer first: how many are new, large, and from how many apps", '" new"' in page and "22 * Appearance.textScale" in page and '" from " + root.appCount' in page)
 ok("0207: the summary says why cards wait (do not disturb, quiet hours, full screen)", '"dnd": "Do not disturb is on' in page and '"quiet hours":' in page and '"full screen":' in page)
 ok("0207: an empty centre says what lands here", '"Cards from apps land here when they leave the corner"' in page)
-ok("0207: do not disturb and quiet hours are plain rows that Enter and Left/Right turn", page.count("ToggleRow {") >= 2 and "component ToggleRow: PanelRow" in page)
+# ADR 0225: do not disturb became a row of chips; quiet hours stays a ToggleRow.
+ok("0207: do not disturb and quiet hours are plain rows that Enter and Left/Right turn", page.count("ToggleRow {") >= 1 and "component ToggleRow: PanelRow" in page and ("DndRow {" in page or page.count("ToggleRow {") >= 2))
 ok("0207: the hours show only while quiet hours are on", page.count("visible: Notifications.scheduleOn") >= 2)
 ok("0207: notifications are quiet rows with no box (a Feel fill, no border)", "component NoteRow: FocusScope" in page and "Feel {" in page and "border." not in page)
 ok("0207: no accent edge or ring on a chosen notification", "border.color: item.activeFocus ? Theme.accent" not in page)
@@ -167,6 +208,23 @@ ok("0207: what just happened is said on the summary", 'summary.say("Closed")' in
 ok("0207: the keyboard never falls off the panel when a row goes", "function refind()" in page and "Qt.callLater(" in page and "root.refind();" in page)
 ok("0207: the keys at the foot name the chosen row's effect", "readonly property var hints:" in page and "hints: root.hints" in page and '["Del", "Close"]' in page)
 ok("0207: nothing moves sideways from a notification", "Keys.onLeftPressed: event => event.accepted = true" in page)
+ok("0225: the line under the count names what matters, after why cards wait", "Notify.headlineRow(Notifications.rows, Notifications.muted)" in page and 'root.headline !== "" ? root.headline' in page and page.find('"full screen": "An app fills') < page.find('root.headline !== "" ? root.headline'))
+ok("0225: a critical headline is said in red", "root.headRow.urgency === 2 ? Theme.danger" in page)
+ok("0225: do not disturb is one row of chips: Off, 1 hour, Until morning, On", "component DndRow: FocusScope" in page and all('text: "%s"' % t in page for t in ("Off", "1 hour", "Until morning", "On")) and "Notifications.setDndFor(c.id)" in page)
+ok("0225: the row says when it ends", "Notify.dndLabel(Status.dnd === true, Notifications.dndUntil)" in page)
+ok("0225: Left and Right move between the chips, Enter picks", re.search(r"component DndRow.*?Qt\.Key_Left.*?dnd\.at - 1.*?Qt\.Key_Right.*?dnd\.at \+ 1.*?Qt\.Key_Return.*?dnd\.pick\(dnd\.at\)", page, re.S) is not None)
+ok("0225: the chips are fills, no edge", re.search(r"component DndRow.*?component ToggleRow", page, re.S) is not None and "border." not in page)
+ok("0225: the end lives in the service, kept with the history, one Timer, no polling", "property double dndUntil" in svc and "dnd: { until: root.dndUntil, choice: root.dndChoice }" in svc and "Timer { id: dndTimer; repeat: false;" in svc and "Status.setDnd(false)" in svc)
+ok("0225: do not disturb turned off elsewhere forgets a pending end", "function onDndChanged()" in svc and "Status.dnd === false" in svc and "root.clearDndEnd()" in svc)
+ok("0225: an end that passed while asleep ends when the centre opens or a card comes", "Notifications.checkDndEnd()" in page and "root.checkDndEnd();" in svc)
+ok("0225: each app's header has its icon at 22 px and its count", re.search(r"AppMark \{\s*row: group\.modelData\.rows\[0\]\s*size: 22\s*usePicture: false\s*lineIcon: \"app-window\"", page) is not None and "text: group.modelData.rows.length" in page)
+mark = read("shell/components/AppMark.qml")
+ok("0225: an app with no icon gets a line icon, stroke 2", "property string lineIcon" in mark and "weight: 2" in mark and "root.usePicture" in mark)
+ok("0225: a notification's picture shows small at its right, rounded, never fetched", "ClippingRectangle {" in page and "width: 48" in page and "Notify.safeImage(modelData.image" in page and "Notify.safeImage(n.image" in svc)
+ok("0225: M mutes the chosen notification's app; the header has a control and says Muted", "k === Qt.Key_M" in page and "root.toggleMute(note.modelData.app)" in page and "root.toggleMute(group.modelData.app)" in page and 'text: "Muted"' in page)
+ok("0225: muting is said on the summary", '(on ? "Muted " : "Unmuted ")' in page)
+ok("0225: the keys at the foot name M", '["M", Notifications.isMuted(f.modelData.app) ? "Unmute" : "Mute"]' in page)
+ok("0225: muted apps are kept with the history and hold their cards", "muted: root.muted," in svc and "o.muted" in svc and "muted: root.muted" in svc)
 PY
 )
 

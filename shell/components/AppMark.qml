@@ -6,15 +6,20 @@ import qs.services
 // A notification's mark (ADR 0194): the picture it sent (a person, an
 // album), else its app's icon from the icon theme or its desktop entry,
 // else the app's first letter on a raised square.
+// ADR 0225: the centre's group header asks for the app's icon only
+// (`usePicture: false`) and, when the app has none, a line icon in its
+// place (`lineIcon`).
 Item {
     id: root
     property var row: null
     property real size: 32
+    property bool usePicture: true
+    property string lineIcon: ""
     width: size
     height: size
 
     readonly property string picture: {
-        const i = root.row ? root.row.image : "";
+        const i = root.row && root.usePicture ? root.row.image : "";
         if (i === "") return "";
         if (i.startsWith("/")) return "file://" + i;
         return i.startsWith("image://") || i.startsWith("file://") ? i : "";
@@ -31,7 +36,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        visible: root.picture === "" && root.iconSource === ""
+        visible: root.picture === "" && root.iconSource === "" && root.lineIcon === ""
         color: Theme.raised
         border.color: Theme.border
         border.width: Theme.borderWidth
@@ -43,6 +48,14 @@ Item {
             font.weight: Font.Bold
             color: Theme.accent
         }
+    }
+    Icon {
+        anchors.centerIn: parent
+        visible: root.picture === "" && root.iconSource === "" && root.lineIcon !== ""
+        name: root.lineIcon
+        size: root.size
+        weight: 2
+        color: Theme.subtext
     }
     IconImage {
         anchors.fill: parent
