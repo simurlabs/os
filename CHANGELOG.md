@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Update and System in the menu; ADR 0218)
+
+- The menu's last groups are Update (Simurvan update, Earlier systems, Set the time from the network, Time zone, Change password, Restart Wi-Fi, Bluetooth, sound or the desktop shell) and System (About, Health check, Lock, Sleep, Hibernate where the machine can, Log out, Restart, Restart into firmware setup on UEFI, Shut down); Session is folded into System. Each runs `simurvan system <name>` (new), which says what it did or what to do instead; root goes through timedated and logind (polkit). New panels: About (SUPER+CTRL+O) and Date and time (SUPER+CTRL+T). The bar has no Power cell; the Power panel opens with SUPER+CTRL+Escape. The Updates cell shows only when updates wait, checked quietly 2 minutes after start and every 6 hours when online. The menu has no key-hint footer. Tests: `tests/shell_system_test.sh` (new), `system_panel` unit tests, `tests/actions_test.sh`, `tests/lock_test.sh`, `tests/shell_bar_test.sh`, `tests/shell_logic_test.sh`, `tests/shell_appearance_test.sh`. Changed expectations: the Session group, the bar's Power cell, the footer.
+
 ### Changed (the Simurvan menu, rebuilt; ADR 0217)
 
 - The Simurvan menu is one 620 px card: the six apps you use most as large icons (Alt+1 to Alt+6), the groups with large names, Apps as a grid of icons, search results in sections with the matched letters lit and scattered-letter hits left out, and a sum answered on the first row (Enter copies it). Line icons stand alone, larger and bolder. Tests: `tests/shell_logic_test.sh` (`shell/services/MenuText.js`), `tests/shell_appearance_test.sh`. Changed expectation: the reduced-motion check reads the qmlformat layout.

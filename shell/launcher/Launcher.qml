@@ -11,11 +11,11 @@ import "../services/MenuText.js" as MenuText
 // The Simurvan menu (ADR 0188, grouped since ADR 0195, rebuilt in ADR 0217):
 // SUPER+Space, or the bar's saffron square. One wide card that rises into
 // the light. At rest: the apps you use most as a row of large icons
-// (Alt+1 to Alt+6 opens one), then the seven groups, each a large name
+// (Alt+1 to Alt+6 opens one), then the eight groups, each a large name
 // and a chevron, no word beside it and no line under it. Enter or Right opens a group,
 // Left, Backspace or the back chip goes back. Apps opens as a grid of
 // icons. Typing searches everything at once: the results fall into
-// sections (Apps, Settings, Switches, Tools, Session), the letters that
+// sections (Apps, Settings, Switches, Tools, System), the letters that
 // matched are lit, and a sum (2+3*4, 15% of 80) is answered on the first
 // row, Enter copies it. Up/Down (or Ctrl+J/K, Tab) move, Esc clears the
 // words, then goes back, then closes. It is a layer of the shell, so it
@@ -772,23 +772,6 @@ PanelWindow {
                     small: true
                     color: Theme.muted
                     horizontalAlignment: Text.AlignHCenter
-                }
-            }
-
-            KeyHints {
-                visible: Ui.menuPage === ""
-                Layout.fillWidth: true
-                hints: {
-                    const it = win.results[win.current];
-                    if (it && it.kind === "Calc")
-                        return [["Enter", "Copy"], ["↑↓", "Move"], ["Esc", "Clear"]];
-                    if (win.searching)
-                        return [["↑↓", "Move"], ["Enter", "Open"], ["Esc", "Clear"]];
-                    if (win.appGrid)
-                        return [["←→↑↓", "Move"], ["Enter", "Open"], ["Esc", "Back"]];
-                    if (win.group !== "")
-                        return [["↑↓", "Move"], ["Enter", "Open"], ["←", "Back"], ["Esc", "Back"]];
-                    return win.frequent.length > 0 ? [["↑↓", "Move"], ["Enter", "Open"], ["Alt 1–6", "Frequent"], ["Esc", "Close"]] : [["↑↓", "Move"], ["Enter", "Open"], ["Esc", "Close"]];
                 }
             }
         }

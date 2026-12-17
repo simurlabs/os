@@ -144,15 +144,16 @@ function marked(query, title, colour) {
 
 // ---- Search results in sections, in this order. Each kind belongs to
 // one; a header row { kind: "Header", title } goes before each section
-// that has rows, so the list reads Apps, Settings, Switches, Tools, Session.
-const sectionNames = ["Apps", "Settings", "Switches", "Tools", "Session"];
+// that has rows, so the list reads Apps, Settings, Switches, Tools, System
+// (ADR 0218: the session actions are part of System).
+const sectionNames = ["Apps", "Settings", "Switches", "Tools", "System"];
 function sectionOf(kind) {
     switch (kind) {
     case "App": return "Apps";
     case "Panel": case "Menu": case "Shell": return "Settings";
     case "Switch": return "Switches";
     case "Tool": return "Tools";
-    case "Session": return "Session";
+    case "Session": case "System": return "System";
     default: return "Settings";
     }
 }

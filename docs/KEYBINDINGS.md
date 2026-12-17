@@ -73,7 +73,7 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 | Chord | Action id | Does |
 |---|---|---|
 | `SUPER+CTRL+L` | `session.lock` | lock (hyprlock at once, `bin/lock`; ADR 0132); also on the lock screen, where it starts a new lock screen when the old one died (ADR 0157) |
-| `SUPER+CTRL+Escape` | `session.power` | power panel; then L lock, S sleep, O log out, R restart, P shut down (the last three asked twice) |
+| `SUPER+CTRL+Escape` | `session.power` | power panel; then L lock, S sleep, H hibernate (only where the machine can), O log out, R restart, F restart into the firmware setup (UEFI only), P shut down (log out, restart, firmware setup and shut down asked twice) |
 | `SUPER+CTRL+W` | `panel.wifi` | Wi-Fi panel |
 | `SUPER+CTRL+B` | `panel.bluetooth` | Bluetooth panel |
 | `SUPER+CTRL+A` | `panel.sound` | sound panel |
@@ -83,6 +83,8 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 | `SUPER+CTRL+U` | `panel.media` | media panel: what is playing, cover, position; Space plays or pauses, ←→ back and on |
 | `SUPER+CTRL+I` | `panel.notifications` | notification centre: every notification by app, do not disturb, quiet hours; Enter opens, Delete closes |
 | `SUPER+CTRL+K` | `panel.keyboard` | keyboard panel: add any layout (search in English or Persian), order, switch key, repeat |
+| `SUPER+CTRL+O` | `panel.about` | About: the system, its version and this computer; C copies it all, D runs the health check |
+| `SUPER+CTRL+T` | `panel.time` | Time zone: type a city, Enter sets it; Ctrl+N sets the time from the network |
 | `SUPER+CTRL+G` | `panel.updates` | updates panel: up to date or how many wait, Update now (U), Check again (R), the packages, earlier systems to roll back to (Enter twice) |
 
 Each panel opens over the bar's cell for it, and its key shows in its

@@ -93,9 +93,21 @@ ok("every action does something that exists (" + ", ".join(bad) + ")", acts and 
 
 menu = rd("shell/services/Menu.qml")
 known_shell = set(re.findall(r'kind === "shell" && name === "([a-z]+)"', menu))
-known = {"panel", "menu", "toggle", "tool", "power"}
+known = {"panel", "menu", "toggle", "tool", "power", "sys"}
 cant = [a["id"] for a in acts if a.get("group") and not (a["id"].split(":")[0] in known or (a["id"].startswith("shell:") and a["id"][6:] in known_shell))]
 ok("the menu opens every entry it shows (" + ", ".join(cant) + ")", acts and not cant)
+# ADR 0218: a sys: entry is a `simurvan system` subcommand, run by the
+# System service; a `when` names a test the menu knows.
+main_rs = rd("crates/simurvan-cli/src/main.rs")
+enum = main_rs[main_rs.find("enum SystemCmd"):]
+enum = enum[:enum.find("\n}")]
+subs = {re.sub(r"(?<!^)([A-Z])", r"-\1", v).lower() for v in re.findall(r"^\s+([A-Z][A-Za-z]+)\b", enum, re.M)}
+sysrun = rd("shell/services/System.qml")
+nosub = [a["id"] for a in acts if a["id"].startswith("sys:") and not (a["id"][4:] in subs and '"' + a["id"][4:] + '"' in sysrun)]
+ok("every sys: entry is a simurvan system subcommand the shell runs (" + ", ".join(nosub) + ")", acts and subs and not nosub)
+badwhen = [a["id"] for a in acts if "when" in a and not (a["when"] in ("hibernate", "firmware") and 'when === "' + a["when"] + '"' in sysrun)]
+ok("every when is one the menu tests (" + ", ".join(badwhen) + ")", acts and not badwhen)
+ok("the menu leaves out what the machine cannot do", "System.can(a.when)" in menu)
 icons = set(re.findall(r'^\s+"([a-z0-9-]+)": "', rd("shell/components/Icons.js"), re.M))
 noicon = [a["id"] for a in acts if a.get("group") and a.get("icon") not in icons]
 noicon += [g["id"] for g in doc.get("groups", []) if g.get("icon") not in icons]

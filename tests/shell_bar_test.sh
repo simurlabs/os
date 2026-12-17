@@ -50,7 +50,7 @@ for d in ("bar",):
 ok("0187: the bar has cells that open panels", len(cells) >= 6)
 for c in cells:
     ok(f"0187: the bar's {c} cell opens a panel that exists", c in pages)
-for need in ("wifi", "sound", "battery", "calendar", "power", "display", "keyboard"):
+for need in ("wifi", "sound", "battery", "calendar", "display", "keyboard"):
     ok(f"0187: the bar has a cell for {need}", need in cells)
 bt = open(os.path.join(shell, "bar/BluetoothCell.qml")).read()
 ok("0187: the bar has a cell for bluetooth", 'page: "bluetooth"' in bt)

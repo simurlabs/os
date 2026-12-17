@@ -597,7 +597,7 @@ ok("0217: letters in order are lit one by one", JSON.stringify(marks("ff", "Fire
 ok("0217: nothing typed, nothing lit", marks("", "Files").length === 1 && !marks("", "Files")[0][1]);
 ok("0217: the lit title is escaped", marked("<a", "<a>b", "#fff") === "<font color=\"#fff\"><b>&lt;a</b></font>&gt;b");
 const r = sectioned([{ kind: "Panel", title: "Wi-Fi" }, { kind: "App", title: "Firefox" }, { kind: "Switch", title: "Quiet" }, { kind: "Panel", title: "Display" }, { kind: "Session", title: "Lock" }]);
-ok("0217: results in sections, the best hit first", r.map(x => x.title).join("|") === "Settings|Wi-Fi|Display|Apps|Firefox|Switches|Quiet|Session|Lock");
+ok("0217: results in sections, the best hit first", r.map(x => x.title).join("|") === "Settings|Wi-Fi|Display|Apps|Firefox|Switches|Quiet|System|Lock");
 ok("0217: a section says how many", r[0].kind === "Header" && r[0].count === 2 && r[3].count === 1);
 ok("0217: moving skips the section names", firstRow(r) === 1 && nextRow(r, 2, 1) === 4 && nextRow(r, 4, -1) === 2 && nextRow(r, 8, 1) === 8 && nextRow(r, 1, -1) === 1);
 ok("0217: no results, no sections", sectioned([]).length === 0);
@@ -619,6 +619,30 @@ check "ADR 0217: one width for every view" bash -c 'grep -qF "Math.min(620, win.
 check "ADR 0217: the line icons stand alone, bolder, no square behind them" bash -c 'grep -qF "weight: 2" "$1" && ! grep -qF "Theme.accentSoft : Qt.rgba(Theme.raised.r" "$1" && grep -qF "strokeWidth: root.weight" "$2" && grep -qF "property real weight: 1.75" "$2"' _ "$LA" "$ROOT/shell/components/Icon.qml"
 check "ADR 0217: no word beside a group and no name at the top, only names and chevrons" bash -c '! grep -qF "\"Simurvan\" :" "$1" && ! grep -qF "case \"group:" "$1" && grep -qF "row.isSum || row.isGroup ? \"\" : win.hint" "$1"' _ "$LA"
 check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "scored[k][2] < best * 0.45" "$ROOT/shell/services/Menu.qml"
+
+# ---- ADR 0218: what the About and Time zone panels say
+A=$ROOT/shell/services/About.js
+tally < <(js "$A" '
+ok("0218: sizes in binary units", bytes(16514838528) === "15.4 GB" && bytes(512110190592) === "477 GB" && bytes(1023) === "1023 B" && bytes(0) === "" && bytes(undefined) === "");
+ok("0218: how long it has run", uptime(3 * 86400 + 4 * 3600 + 60) === "3 days, 4 hours" && uptime(86400) === "1 day" && uptime(2 * 3600 + 5 * 60) === "2 hours, 5 minutes" && uptime(60) === "1 minute" && uptime(30) === "0 minutes" && uptime(-1) === "");
+ok("0218: the disk line", disk(120 * 1073741824, 476 * 1073741824) === "120 GB free of 476 GB" && disk(1, 0) === "");
+const m = { system: "Simurvan", version: "0.1.0-alpha.2", build: "2026-12-16", model: "Dell Latitude 5420", cpu: "Intel Core i5-1145G7", cores: 8, memory_bytes: 17179869184, gpus: ["Intel Iris Xe Graphics"], disk_bytes: 512110190592, disk_free_bytes: 300000000000, kernel: "6.12.4-arch1-1", boot: "UEFI", firmware_version: "1.23.0", hostname: "simurgh", uptime_seconds: 3700, architecture: "x86_64" };
+const r = rows(m);
+ok("0218: the rows, in order", r.map(x => x[0]).join("|") === "Computer|Processor|Memory|Graphics|Disk|Kernel|Firmware|Name|Running for" && r[1][1] === "Intel Core i5-1145G7 · 8 threads" && r[6][1] === "UEFI 1.23.0");
+ok("0218: what the machine did not say is left out, never made up", rows({ kernel: "6.12" }).map(x => x[0]).join() === "Kernel" && rows(null).length === 0);
+ok("0218: copied as plain text with the version first", text(m).split("\n")[0] === "Simurvan 0.1.0-alpha.2 (2026-12-16)" && text(m).indexOf("Architecture: x86_64\n") > 0);
+')
+check "ADR 0218: the About page reads its words from About.js" grep -qF 'import "../../services/About.js" as AboutText' "$ROOT/shell/panels/pages/AboutPage.qml"
+Z=$ROOT/shell/services/TimeZones.js
+tally < <(js "$Z" '
+const zs = ["Africa/Cairo", "America/Argentina/Buenos_Aires", "America/New_York", "Asia/Tehran", "Europe/Berlin", "Europe/Bern", "UTC"];
+ok("0218: a zone by its city", city("Asia/Tehran") === "Tehran" && city("America/Argentina/Buenos_Aires") === "Buenos Aires" && city("UTC") === "UTC" && region("America/Argentina/Buenos_Aires") === "America / Argentina" && region("UTC") === "");
+ok("0218: cities that start with it first", search(zs, "ber", 8).join() === "Europe/Berlin,Europe/Bern" && search(zs, "asia", 8).join() === "Asia/Tehran");
+ok("0218: spaces find underscores", search(zs, "new york", 8).join() === "America/New_York" && search(zs, "buenos ai", 8).join() === "America/Argentina/Buenos_Aires");
+ok("0218: nothing typed, the zone in use and its region", search(zs, "", 3, "Europe/Bern").join() === "Europe/Bern,Europe/Berlin" && search(zs, "", 3, "UTC").join() === "UTC" && search(zs, "", 3, "").length === 0);
+ok("0218: never more than asked", search(zs, "e", 2).length === 2 && search(zs, "zzz", 8).length === 0 && search(null, "x", 8).length === 0);
+')
+check "ADR 0218: the Time zone page reads its search from TimeZones.js" grep -qF 'import "../../services/TimeZones.js" as Zones' "$ROOT/shell/panels/pages/TimePage.qml"
 
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

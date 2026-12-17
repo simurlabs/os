@@ -23,8 +23,11 @@ Singleton {
     // The network asked about is an enterprise (802.1X) one: the Wi-Fi
     // page asks for a user name too (ADR 0187).
     property bool wifiEnterprise: false
+    // The power panel's button the menu chose (ADR 0218): "logout",
+    // "reboot", "firmware" or "poweroff"; it opens ready, Enter does it.
+    property string powerAsk: ""
 
-    readonly property var pages: ["wifi", "bluetooth", "sound", "display", "battery", "calendar", "power", "keys", "project", "keyboard", "media", "notifications", "updates"]
+    readonly property var pages: ["wifi", "bluetooth", "sound", "display", "battery", "calendar", "power", "keys", "project", "keyboard", "media", "notifications", "updates", "about", "time"]
 
     // ADR 0187: where each panel opens. The bar's cell for a page says
     // where its middle is on its screen ({ screen: x }); the panel opens

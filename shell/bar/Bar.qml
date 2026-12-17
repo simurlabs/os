@@ -711,17 +711,19 @@ PanelWindow {
                 }
             }
 
-            Sep {}
-
-            // Power: lock, sleep, log out, restart, shut down.
+            // Updates (ADR 0218): only while updates wait, found by the
+            // check the shell runs on its own. Power is in the menu
+            // (SUPER+Space, System) and on SUPER+CTRL+Esc, not on the bar.
+            Sep { visible: cellU.visible }
             BarCell {
-                id: cell9
-                letter: "Q"
-                page: "power"
+                id: cellU
+                visible: Updates.packages.length > 0
+                letter: "U"
+                page: "updates"
                 screenName: win.screenName
-                label: "Power"
+                label: Updates.packages.length === 1 ? "1 update" : Updates.packages.length + " updates"
                 horizontalPadding: 13
-                Icon { anchors.verticalCenter: parent.verticalCenter; name: "power"; size: 16; color: cell9.lit ? Theme.danger : cell9.ink }
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "download"; size: 16; color: cellU.lit ? cellU.ink : Theme.accent }
             }
         }
     }

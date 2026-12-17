@@ -1,5 +1,5 @@
 {
- "comment": "Every action of the desktop, once (ADR 0196). The Simurvan menu, the keys Hyprland binds (hypr/keys.lua), the Keys panel and the key chips are all read from here; tests/actions_test.sh holds them to it. key: the chord as shown; bind: the chord after SUPER as Hyprland names it; do: shell:<ipc call> | app:<apps name> | open:<apps name> | hl:<close|fullscreen|float|last> | exec:<command>; group: the menu group; keys: the Keys panel group; family: keys bound in a loop in keys.lua, shown once.",
+ "comment": "Every action of the desktop, once (ADR 0196). The Simurvan menu, the keys Hyprland binds (hypr/keys.lua), the Keys panel and the key chips are all read from here; tests/actions_test.sh holds them to it. key: the chord as shown; bind: the chord after SUPER as Hyprland names it; do: shell:<ipc call> | app:<apps name> | open:<apps name> | hl:<close|fullscreen|float|last> | exec:<command>; group: the menu group; when: shown only when the machine can (hibernate | firmware); keys: the Keys panel group; family: keys bound in a loop in keys.lua, shown once.",
  "groups": [
   {
    "id": "apps",
@@ -38,10 +38,16 @@
    "words": "tools capture screenshot record"
   },
   {
-   "id": "session",
-   "title": "Session",
-   "icon": "power",
-   "words": "session power lock sleep restart shut down"
+   "id": "update",
+   "title": "Update",
+   "icon": "download",
+   "words": "update upgrade firmware earlier systems rollback time zone password restart wifi bluetooth sound shell"
+  },
+  {
+   "id": "system",
+   "title": "System",
+   "icon": "info",
+   "words": "system about health lock sleep hibernate log out restart shut down power"
   }
  ],
  "key_groups": [
@@ -395,10 +401,10 @@
   },
   {
    "id": "panel:updates",
-   "title": "Updates",
-   "words": "updates update upgrade packages snapshots rollback roll back earlier system",
+   "title": "Simurvan update",
+   "words": "updates update upgrade packages snapshots",
    "icon": "download",
-   "group": "setup",
+   "group": "update",
    "key": [
     "SUPER",
     "CTRL",
@@ -409,35 +415,68 @@
    "keys": "system"
   },
   {
-   "id": "power:lock",
-   "title": "Lock",
-   "words": "lock screen",
-   "icon": "lock",
-   "group": "session",
-   "key": [
-    "SUPER",
-    "CTRL",
-    "L"
-   ],
-   "bind": "CTRL + L",
-   "do": "exec:/usr/share/simurvan/bin/lock",
-   "keys": "system",
-   "locked": true
+   "id": "shell:earlier",
+   "title": "Earlier systems",
+   "words": "earlier systems rollback roll back snapshot undo update",
+   "icon": "history",
+   "group": "update"
   },
   {
-   "id": "panel:power",
-   "title": "Power",
-   "words": "power off restart log out shut down",
-   "icon": "power",
-   "group": "session",
+   "id": "sys:time-sync",
+   "title": "Set time from network",
+   "words": "time clock ntp sync network date",
+   "icon": "clock",
+   "group": "update"
+  },
+  {
+   "id": "panel:time",
+   "title": "Time zone",
+   "words": "time zone timezone clock date region city",
+   "icon": "globe",
+   "group": "update",
    "key": [
     "SUPER",
     "CTRL",
-    "Esc"
+    "T"
    ],
-   "bind": "CTRL + Escape",
-   "do": "shell:toggle power",
+   "bind": "CTRL + T",
+   "do": "shell:toggle time",
    "keys": "system"
+  },
+  {
+   "id": "sys:password",
+   "title": "Change password",
+   "words": "password passwd account login",
+   "icon": "lock",
+   "group": "update"
+  },
+  {
+   "id": "sys:wifi-restart",
+   "title": "Restart Wi-Fi",
+   "words": "restart wifi wireless network reset",
+   "icon": "wifi",
+   "group": "update"
+  },
+  {
+   "id": "sys:bluetooth-restart",
+   "title": "Restart Bluetooth",
+   "words": "restart bluetooth reset",
+   "icon": "bluetooth",
+   "group": "update"
+  },
+  {
+   "id": "sys:sound-restart",
+   "title": "Restart sound",
+   "words": "restart sound audio pipewire wireplumber reset",
+   "icon": "volume",
+   "group": "update"
+  },
+  {
+   "id": "sys:shell-restart",
+   "title": "Restart desktop shell",
+   "words": "restart desktop shell bar panels reload",
+   "icon": "refresh",
+   "group": "update"
   },
   {
    "id": "family:hardware",
@@ -556,32 +595,100 @@
    "group": "tools"
   },
   {
+   "id": "panel:about",
+   "title": "About",
+   "words": "about system version kernel computer hardware memory disk",
+   "icon": "info",
+   "group": "system",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "O"
+   ],
+   "bind": "CTRL + O",
+   "do": "shell:toggle about",
+   "keys": "system"
+  },
+  {
+   "id": "sys:doctor",
+   "title": "Health check",
+   "words": "health check doctor diagnose problems",
+   "icon": "heart",
+   "group": "system"
+  },
+  {
+   "id": "power:lock",
+   "title": "Lock",
+   "words": "lock screen",
+   "icon": "lock",
+   "group": "system",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "L"
+   ],
+   "bind": "CTRL + L",
+   "do": "exec:/usr/share/simurvan/bin/lock",
+   "keys": "system",
+   "locked": true
+  },
+  {
    "id": "power:suspend",
    "title": "Sleep",
    "words": "sleep suspend",
    "icon": "moon",
-   "group": "session"
+   "group": "system"
+  },
+  {
+   "id": "power:hibernate",
+   "title": "Hibernate",
+   "words": "hibernate suspend to disk",
+   "icon": "moon",
+   "group": "system",
+   "when": "hibernate"
   },
   {
    "id": "power:logout",
    "title": "Log out",
    "words": "log out logout exit",
    "icon": "log-out",
-   "group": "session"
+   "group": "system"
   },
   {
    "id": "power:reboot",
    "title": "Restart",
    "words": "restart reboot",
    "icon": "rotate",
-   "group": "session"
+   "group": "system"
+  },
+  {
+   "id": "power:firmware",
+   "title": "Restart into firmware setup",
+   "words": "firmware setup uefi bios restart",
+   "icon": "settings",
+   "group": "system",
+   "when": "firmware"
   },
   {
    "id": "power:poweroff",
    "title": "Shut down",
    "words": "shut down shutdown power off",
    "icon": "power",
-   "group": "session"
+   "group": "system"
+  },
+  {
+   "id": "panel:power",
+   "title": "Power",
+   "words": "power off restart log out shut down",
+   "icon": "power",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "Esc"
+   ],
+   "bind": "CTRL + Escape",
+   "do": "shell:toggle power",
+   "keys": "system"
   }
  ]
 }

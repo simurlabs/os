@@ -35,7 +35,7 @@ try:
     actions = json.loads(rd("system/usr/share/simurvan/actions.json"))
 except ValueError:
     actions = {"groups": [], "actions": []}
-ok("the menu has its seven groups", [g["id"] for g in actions["groups"]] == ["apps", "projects", "style", "setup", "switches", "tools", "session"] and "Actions.groups" in menu)
+ok("the menu has its eight groups (ADR 0218: Update and System, Session part of System)", [g["id"] for g in actions["groups"]] == ["apps", "projects", "style", "setup", "switches", "tools", "update", "system"] and "Actions.groups" in menu)
 ok("every entry has a group", "function groupOf" in menu and "function inGroup" in menu)
 ok("Appearance is a menu entry", any(a["id"] == "menu:appearance" and a.get("group") == "style" for a in actions["actions"]))
 

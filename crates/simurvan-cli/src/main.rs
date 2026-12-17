@@ -41,6 +41,7 @@ mod monitor_panel;
 mod pointer_panel;
 mod shell_cmds;
 mod sys_cmds;
+mod system_panel;
 mod theme_apply;
 use shell_cmds::{NetCmd, OnOff, WifiCmd};
 
@@ -209,6 +210,38 @@ enum Command {
     /// What this machine's hardware needs (ADR 0042).
     #[command(subcommand)]
     Hardware(HardwareCmd),
+    /// The Update and System groups of the Simurvan menu, About, and Date
+    /// and time (ADR 0218).
+    #[command(subcommand)]
+    System(SystemCmd),
+}
+
+#[derive(Debug, Subcommand)]
+enum SystemCmd {
+    /// This computer and system, as JSON (the About panel).
+    About,
+    /// The time zone, network time and the zones there are, as JSON.
+    Time,
+    /// Exit 0 when `NetworkManager` reaches the internet, 1 when not.
+    Online,
+    /// Set the clock from the network now.
+    TimeSync,
+    /// Change the time zone to one `timedatectl list-timezones` lists.
+    Timezone { zone: String },
+    /// Turn Wi-Fi off and on again.
+    WifiRestart,
+    /// Turn Bluetooth off and on again.
+    BluetoothRestart,
+    /// Start `PipeWire` and `WirePlumber` again.
+    SoundRestart,
+    /// Start the desktop shell again.
+    ShellRestart,
+    /// Change this account's password, in a terminal.
+    Password,
+    /// The health check (`simurvan doctor`), in a terminal.
+    Doctor,
+    /// Restart into the computer's firmware setup (UEFI only).
+    FirmwareSetup,
 }
 
 #[derive(Debug, Subcommand)]
@@ -660,6 +693,7 @@ fn main() -> ExitCode {
         Command::Monitors(MonitorsCmd::Apply { dry_run, skip }) => machine::apply(dry_run, &skip),
         Command::Monitors(MonitorsCmd::List) => monitor_panel::list(),
         Command::Keyboard(c) => keyboard(c),
+        Command::System(c) => system(c),
         Command::Pointer(c) => pointer(c),
         Command::Appearance(c) => appearance(c),
         Command::Monitors(MonitorsCmd::Try {
@@ -1451,6 +1485,25 @@ fn refused(e: &simurvan_config::Refused) -> ExitCode {
     eprintln!("error: {e}");
     eprintln!("       run `simurvan config check` without sudo to see what is wrong");
     ExitCode::from(EXIT_FAILED)
+}
+
+fn system(c: SystemCmd) -> ExitCode {
+    use system_panel::Action;
+    let action = match c {
+        SystemCmd::About => return system_panel::about(),
+        SystemCmd::Time => return system_panel::time(),
+        SystemCmd::Online => return system_panel::online_cmd(),
+        SystemCmd::TimeSync => Action::TimeSync,
+        SystemCmd::Timezone { zone } => Action::Timezone(zone),
+        SystemCmd::WifiRestart => Action::WifiRestart,
+        SystemCmd::BluetoothRestart => Action::BluetoothRestart,
+        SystemCmd::SoundRestart => Action::SoundRestart,
+        SystemCmd::ShellRestart => Action::ShellRestart,
+        SystemCmd::Password => Action::Password,
+        SystemCmd::Doctor => Action::Doctor,
+        SystemCmd::FirmwareSetup => Action::FirmwareSetup,
+    };
+    system_panel::act(&action)
 }
 
 fn pointer(c: PointerCmd) -> ExitCode {
