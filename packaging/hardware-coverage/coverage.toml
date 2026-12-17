@@ -19,6 +19,19 @@
 #   unsupported  Simurvan does nothing for this hardware, for the reason
 #                given; no firmware check
 #
+# and may also say:
+#
+#   missing_firmware  the files the chip behind these ids loads that no
+#                package carries (fw-missing in linux.tsv): only on an
+#                unsupported decision with one driver, a vendor and the
+#                chip's devices. For a driver that names its firmware by
+#                chip (brcmfmac's PCIe files), every such file is owned by
+#                exactly one decision, and a file a package carries again
+#                makes its decision stale.
+#   said_by      { row, words }: the hardware.toml row whose note tells a
+#                person on the machines these ids come in, and the words
+#                it must say (with a warn: what works instead)
+#
 # A decision nothing in linux.tsv uses is refused, so this file cannot keep
 # a decision for a driver the kernel dropped. A new driver in the kernel, a
 # new id a row does not take, or firmware moved to a part of
@@ -165,6 +178,85 @@ base = "brcmsmac takes the 802.11 core of the chips bcma binds that its own list
 drivers = ["b43", "b43legacy"]
 unsupported = "their firmware is in no package (b43-fwcutter cuts it out of Broadcom's driver): the chips whose 802.11 core they would take get Broadcom's wl where wl lists them (the bcma and ssb decisions above), and nothing otherwise"
 
+# brcmfmac's chips whose firmware no package carries: the card is found
+# and cannot connect. brcmfmac picks the file by the chip it reads
+# (pcie.c brcmf_pcie_fwnames, linux 7.3.6); the ids are the chips' own
+# (brcm_hw_ids.h). 14e4:4365 on Broadcom's board is a BCM4366, whose
+# firmware is in the base set, so it is not BCM4365's; the chip behind
+# 14e4:4355 on Broadcom's board is not documented, so it stays base.
+
+[[decision]]
+# BCM4355 (14e4:43dc): Apple's T2 MacBook Pros among them (t2linux
+# firmware.sh: C-4355__s-C1). brcmfmac loads brcmfmac54591-pcie, in the
+# base set, only for the chip's CYW54591 revision.
+drivers = ["brcmfmac"]
+vendor = 0x14e4
+devices = [0x43dc]
+missing_firmware = [
+    "brcm/brcmfmac4355-pcie.bin", "brcm/brcmfmac4355-pcie.clm_blob",
+    "brcm/brcmfmac4355c1-pcie.bin", "brcm/brcmfmac4355c1-pcie.clm_blob",
+]
+said_by = { row = "apple-t2", words = "Wi-Fi" }
+unsupported = "Broadcom BCM4355 Wi-Fi (Apple's T2 Macs): its firmware comes from Apple's own system, in no package; the apple-t2 row says so on those Macs"
+
+[[decision]]
+# BCM4364 (14e4:4464): most T2 Macs (firmware.sh: C-4364__s-B2, B3).
+drivers = ["brcmfmac"]
+vendor = 0x14e4
+devices = [0x4464]
+missing_firmware = [
+    "brcm/brcmfmac4364b2-pcie.bin", "brcm/brcmfmac4364b2-pcie.clm_blob",
+    "brcm/brcmfmac4364b3-pcie.bin", "brcm/brcmfmac4364b3-pcie.clm_blob",
+]
+said_by = { row = "apple-t2", words = "Wi-Fi" }
+unsupported = "Broadcom BCM4364 Wi-Fi (Apple's T2 Macs): its firmware comes from Apple's own system, in no package; the apple-t2 row says so on those Macs"
+
+[[decision]]
+# BCM4377 (14e4:4488): the later T2 Macs (firmware.sh: C-4377__s-B3).
+drivers = ["brcmfmac"]
+vendor = 0x14e4
+devices = [0x4488]
+missing_firmware = ["brcm/brcmfmac4377b3-pcie.bin", "brcm/brcmfmac4377b3-pcie.clm_blob"]
+said_by = { row = "apple-t2", words = "Wi-Fi" }
+unsupported = "Broadcom BCM4377 Wi-Fi (Apple's T2 Macs): its firmware comes from Apple's own system, in no package; the apple-t2 row says so on those Macs"
+
+[[decision]]
+# BCM4378 (14e4:4425) and BCM4387 (14e4:4433): Apple's own Wi-Fi chips
+# after the T2.
+drivers = ["brcmfmac"]
+vendor = 0x14e4
+devices = [0x4425, 0x4433]
+missing_firmware = [
+    "brcm/brcmfmac4378b1-pcie.bin", "brcm/brcmfmac4378b1-pcie.clm_blob",
+    "brcm/brcmfmac4378b3-pcie.bin", "brcm/brcmfmac4378b3-pcie.clm_blob",
+    "brcm/brcmfmac4387c2-pcie.bin", "brcm/brcmfmac4387c2-pcie.clm_blob",
+]
+unsupported = "Broadcom BCM4378 and BCM4387 Wi-Fi (Apple's Macs after the T2): their firmware comes from Apple's own system, in no package"
+
+[[decision]]
+# BCM4359 (14e4:43ef): both revisions' firmware is missing.
+drivers = ["brcmfmac"]
+vendor = 0x14e4
+devices = [0x43ef]
+missing_firmware = ["brcm/brcmfmac4359-pcie.bin", "brcm/brcmfmac4359c-pcie.bin"]
+unsupported = "Broadcom BCM4359 Wi-Fi: brcmfmac's firmware for it is in no package"
+
+[[decision]]
+# BCM4365 (14e4:43ca, its 2 GHz 43cb and 5 GHz 43cc), a router chip.
+drivers = ["brcmfmac"]
+vendor = 0x14e4
+devices = [0x43ca, 0x43cb, 0x43cc]
+missing_firmware = ["brcm/brcmfmac4365b-pcie.bin", "brcm/brcmfmac4365c-pcie.bin"]
+unsupported = "Broadcom BCM4365 Wi-Fi: brcmfmac's firmware for it is in no package"
+
+[[decision]]
+# BCM43752 (14e4:449d).
+drivers = ["brcmfmac"]
+vendor = 0x14e4
+devices = [0x449d]
+missing_firmware = ["brcm/brcmfmac43752-pcie.bin", "brcm/brcmfmac43752-pcie.clm_blob"]
+unsupported = "Broadcom BCM43752 Wi-Fi: brcmfmac's firmware for it is in no package"
+
 [[decision]]
 drivers = [
     "iwlwifi", "iwl3945", "iwl4965", "ipw2100", "ipw2200",
@@ -189,6 +281,7 @@ base = "Bluetooth: the kernel's driver and its firmware (Intel, MediaTek, Realte
 
 [[decision]]
 drivers = ["hci_bcm4377"]
+said_by = { row = "apple-t2", words = "Bluetooth" }
 unsupported = "the Bluetooth of Apple's T2 and later Macs: its board files come from Apple's own system (t2linux), see the apple-t2 row"
 
 # -------------------------------------------------------------- Cameras

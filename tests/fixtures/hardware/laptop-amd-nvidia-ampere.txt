@@ -1,0 +1,12 @@
+# AMD Rembrandt laptop (Ryzen 7 6800H, Radeon 680M) with an NVIDIA RTX 3060 Laptop GPU (Ampere GA106M): hybrid graphics
+efi secureboot=0
+mem 16255432
+cpu AuthenticAMD 25 68 fpu vme de pse tsc msr pae mce sse sse2 ht svm sse4a avx avx2
+pci 0000:01:00.0 0300 10de:2520 nouveau
+pci 0000:01:00.1 0403 10de:228e snd_hda_intel
+pci 0000:06:00.0 0300 1002:1681 amdgpu
+bootvga 0000:06:00.0
+pci 0000:06:00.1 0403 1002:1640 snd_hda_intel
+pci 0000:04:00.0 0280 14c3:0616 mt7921e
+battery BAT0 71 Discharging
+disk /dev/nvme0n1 passed

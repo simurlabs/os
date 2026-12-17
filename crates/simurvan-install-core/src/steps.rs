@@ -5972,7 +5972,6 @@ mod install_tests {
         };
         for (top, deps) in [
             ("intel-media-driver", &["intel-gmmlib"][..]),
-            ("nvidia-prime", &[][..]),
             ("thermald", &[][..]),
             ("vulkan-intel", &[][..]),
         ] {
@@ -6025,10 +6024,9 @@ mod install_tests {
         "[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n";
     const FROM_CACHE: &str =
         "arch-chroot /mnt pacman --config /var/tmp/simurvan-drivers.conf -U --noconfirm --needed ";
-    const CACHED: [&str; 5] = [
+    const CACHED: [&str; 4] = [
         "intel-gmmlib",
         "intel-media-driver",
-        "nvidia-prime",
         "thermald",
         "vulkan-intel",
     ];
@@ -6051,7 +6049,7 @@ mod install_tests {
         assert_eq!(
             u.map(|c| c.trim_start_matches(FROM_CACHE)),
             Some(
-                "/var/cache/pacman/pkg/intel-gmmlib-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/intel-media-driver-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/nvidia-prime-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/thermald-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/vulkan-intel-1-1-x86_64.pkg.tar.zst"
+                "/var/cache/pacman/pkg/intel-gmmlib-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/intel-media-driver-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/thermald-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/vulkan-intel-1-1-x86_64.pkg.tar.zst"
             ),
             "{seen:?}"
         );
@@ -6076,18 +6074,22 @@ mod install_tests {
         assert_eq!(v["rows"][3]["status"], "pending");
         assert_eq!(v["rows"][3]["later"], true);
         assert_eq!(v["rows"][2]["status"], "applied", "{v}");
+        // prime-run waits with the driver of its GPU, for the same boot.
+        assert_eq!(v["rows"][4]["row"], "nvidia-hybrid");
+        assert_eq!(v["rows"][4]["status"], "pending");
+        assert_eq!(v["rows"][4]["later"], true);
         assert_eq!(
             v["later"],
-            serde_json::json!(["libva-nvidia-driver", "nvidia-open", "nvidia-utils"])
+            serde_json::json!([
+                "libva-nvidia-driver",
+                "nvidia-open",
+                "nvidia-prime",
+                "nvidia-utils"
+            ])
         );
         assert_eq!(
             v["added"],
-            serde_json::json!([
-                "intel-media-driver",
-                "nvidia-prime",
-                "thermald",
-                "vulkan-intel"
-            ]),
+            serde_json::json!(["intel-media-driver", "thermald", "vulkan-intel"]),
             "{v}"
         );
         assert_eq!(v["cached"], serde_json::json!(CACHED));
@@ -6104,7 +6106,7 @@ mod install_tests {
         );
         assert!(
             notes(&events).iter().any(|n| n.starts_with(
-                "5 packages (0 MiB) from the medium's driver cache, checked: intel-gmmlib, intel-media-driver"
+                "4 packages (0 MiB) from the medium's driver cache, checked: intel-gmmlib, intel-media-driver"
             )),
             "{events:?}"
         );
@@ -6112,10 +6114,10 @@ mod install_tests {
 
     #[test]
     fn a_row_demoted_after_an_image_install_never_counts_the_images_packages_as_added() {
-        // Audit IL-04: the image holds thermald; vulkan-intel, from the
-        // cache, is not in the new system's database afterwards, so its
-        // row waits. What the record says the install added is still only
-        // what came on top of the image.
+        // Audit IL-04: the image holds the microcode; vulkan-intel, from
+        // the cache, is not in the new system's database afterwards, so
+        // its row waits. What the record says the install added is still
+        // only what came on top of the image (thermald, from the cache).
         let (_t, _seen, _events, v) = cache_install(
             |root| {
                 let root = root.to_owned();
@@ -6123,13 +6125,10 @@ mod install_tests {
                     .ok("gpgv", VALIDSIG)
                     .ok("gpgv", VALIDSIG)
                     .effect(FROM_CACHE, move || {
-                        installed(
-                            &root,
-                            &["intel-gmmlib", "intel-media-driver", "nvidia-prime"],
-                        );
+                        installed(&root, &["intel-gmmlib", "intel-media-driver", "thermald"]);
                     })
             },
-            &["intel-ucode", "amd-ucode", "thermald"],
+            &["intel-ucode", "amd-ucode"],
             false,
         )
         .expect("test fixture");
@@ -6153,8 +6152,8 @@ mod install_tests {
             .flatten()
             .filter_map(serde_json::Value::as_str)
             .collect();
-        assert!(!added.is_empty(), "{v}");
-        for own in ["thermald", "intel-ucode", "amd-ucode"] {
+        assert_eq!(added, ["thermald"], "{v}");
+        for own in ["intel-ucode", "amd-ucode"] {
             assert!(!added.contains(&own), "{own} came with the image: {v}");
         }
         // Nor is a package the database does not list said to have come
@@ -6468,6 +6467,8 @@ mod install_tests {
     #[test]
     fn a_row_pacman_refuses_waits_and_the_rest_is_installed() {
         // Together refused; then row by row: only the NVIDIA driver's row.
+        // prime-run waits with it: nvidia-prime alone would bring NVIDIA's
+        // user space with no NVIDIA module.
         let exec = script()
             .fail("pacman -Sp", "error: target not found: nvidia-open")
             .ok("pacman -Sp", "")
@@ -6498,7 +6499,7 @@ mod install_tests {
             "{strap}"
         );
         assert!(
-            strap.ends_with(" intel-media-driver nvidia-prime thermald vulkan-intel"),
+            strap.ends_with(" intel-media-driver thermald vulkan-intel"),
             "{strap}"
         );
         assert_eq!(v["rows"][3]["status"], "pending");
@@ -6507,6 +6508,12 @@ mod install_tests {
                 .as_str()
                 .is_some_and(|w| w.starts_with("refused by pacman: ")),
             "{v}"
+        );
+        assert_eq!(v["rows"][4]["row"], "nvidia-hybrid");
+        assert_eq!(v["rows"][4]["status"], "pending");
+        assert_eq!(
+            v["rows"][4]["why"],
+            "it waits for nvidia-turing-and-newer, the driver of the same GPU"
         );
         assert!(
             v["kernel_cmdline"]

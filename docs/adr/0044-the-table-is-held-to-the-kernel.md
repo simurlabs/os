@@ -96,6 +96,17 @@ a firmware part is missing.
    - a driver's firmware is in a part of linux-firmware neither the base
      set nor the row that takes the id installs.
 
+   *Amended 2026-12-18:* firmware is checked per package, and linux.tsv
+   records missing firmware per driver, so a chip whose own files are in
+   no package still counted as covered: the Wi-Fi of Apple's T2 Macs
+   (BCM4364, brcmfmac) was "kernel only". A decision now also says
+   `missing_firmware` (the files the chip behind its ids loads that no
+   package carries; only on an `unsupported` decision naming the chip's
+   ids) and `said_by` (the row whose note tells a person on those machines,
+   and the words it must say). For a driver that names its firmware by
+   chip (brcmfmac's PCIe files), every missing file is owned by exactly one
+   decision, and a file a package carries again makes its decision stale.
+
    So a new kernel's new hardware, a new driver, or firmware moving to an
    optional part stops the snapshot's pull request until a row or a
    reasoned decision is written. Rows written from the kernel's own lists

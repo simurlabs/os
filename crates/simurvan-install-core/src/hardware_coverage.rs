@@ -178,7 +178,28 @@ struct Decision {
     rows: Vec<String>,
     base: Option<String>,
     unsupported: Option<String>,
+    /// Firmware the chips behind these ids load that no package of the
+    /// snapshot carries (`fw-missing` in linux.tsv): what leaves them
+    /// unsupported, file by file.
+    #[serde(default)]
+    missing_firmware: Vec<String>,
+    /// The row of hardware.toml whose note tells a person on the machines
+    /// these ids come in, in these words.
+    said_by: Option<SaidBy>,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaidBy {
+    row: String,
+    words: String,
+}
+
+/// Drivers whose firmware files are named by chip (`brcmfmac4364b2-pcie`):
+/// a file no package carries names hardware it leaves without a network,
+/// so each is owned by a decision ([`Decision::missing_firmware`]). The
+/// driver, then the file name's start and the part that marks its bus.
+const PER_CHIP_FIRMWARE: [(&str, &str, &str); 1] = [("brcmfmac", "brcm/brcmfmac", "-pcie.")];
 
 impl Decision {
     fn narrow(&self) -> bool {
@@ -411,6 +432,91 @@ fn every_driver_of_the_kernel_has_one_decision_and_every_decision_is_used() {
             assert!(known, "{what}: no row of hardware.toml is {p}");
         }
     }
+}
+
+#[test]
+fn firmware_no_package_carries_is_owned_by_a_decision_that_says_so() {
+    // A chip whose firmware no package carries is found by its driver and
+    // can do nothing: it is not "kernel only". Every such file of a driver
+    // that names its firmware by chip is owned by a narrow `unsupported`
+    // decision naming the chip's ids, so the coverage cannot call it
+    // covered, and a file that a package carries again (or the kernel
+    // stops naming) makes its decision stale here.
+    let d = data();
+    let c = coverage();
+    let t = table();
+    let mut problems = Vec::new();
+    for (n, x) in c.decision.iter().enumerate() {
+        let what = format!("coverage.toml decision #{} ({:?})", n + 1, x.drivers);
+        if !x.missing_firmware.is_empty() {
+            if x.drivers.len() != 1 || x.vendor.is_none() || x.devices.is_empty() {
+                problems.push(format!(
+                    "{what}: missing_firmware needs one driver, a vendor and the chip's devices"
+                ));
+            }
+            if x.unsupported.is_none() {
+                problems.push(format!(
+                    "{what}: a chip whose firmware no package carries is unsupported"
+                ));
+            }
+            let missing = x
+                .drivers
+                .first()
+                .and_then(|m| d.drivers.get(m))
+                .map(|dr| &dr.missing);
+            for f in &x.missing_firmware {
+                if !missing.is_some_and(|m| m.contains(f)) {
+                    problems.push(format!(
+                        "{what}: {f} is not fw-missing in linux.tsv (a package carries it, or the kernel no longer names it): stale"
+                    ));
+                }
+            }
+        }
+        if let Some(by) = &x.said_by {
+            match t.rows.iter().find(|r| r.id == by.row) {
+                None => problems.push(format!("{what}: said_by: no row {}", by.row)),
+                Some(r) => {
+                    if !r.note.as_ref().is_some_and(|note| note.contains(&by.words)) {
+                        problems.push(format!(
+                            "{what}: row {}'s note does not say {:?}",
+                            by.row, by.words
+                        ));
+                    }
+                    if r.warn.is_none() {
+                        problems.push(format!(
+                            "{what}: row {} says what does not work but not what works instead (warn)",
+                            by.row
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    for (driver, start, bus) in PER_CHIP_FIRMWARE {
+        let missing = d.drivers.get(driver).map(|dr| &dr.missing);
+        assert!(missing.is_some(), "{driver} is not in linux.tsv");
+        for f in missing.into_iter().flatten() {
+            if !(f.starts_with(start) && f.contains(bus)) {
+                continue;
+            }
+            let owners = c
+                .decision
+                .iter()
+                .filter(|x| x.drivers.iter().any(|m| m == driver) && x.missing_firmware.contains(f))
+                .count();
+            if owners != 1 {
+                problems.push(format!(
+                    "{driver}: {f} is in no package and {owners} decisions own it (one, naming the chip's ids)"
+                ));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
 
 #[test]
