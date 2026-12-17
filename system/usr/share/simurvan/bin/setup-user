@@ -85,9 +85,11 @@ place hypr/user.lua "$C/hypr/user.lua"
 # it (Simurvan's look pasted in) is replaced by the one that includes it,
 # so the look follows updates. One the person changed is kept.
 readonly FOOT_BEFORE=05d6035ab60495685890fa05bf29f999505e840c3796e6b50559eff079e34f5d
-if [[ -f $C/foot/foot.ini ]] &&
-    [[ $(sha256sum -- "$C/foot/foot.ini" 2>/dev/null) == "$FOOT_BEFORE "* ]]; then
-    install -Dm644 -- "$SKEL/foot/foot.ini" "$C/foot/foot.ini"
+if [[ -f $C/foot/foot.ini ]]; then
+    foot_sum=$(sha256sum -- "$C/foot/foot.ini" 2>/dev/null) || foot_sum=
+    if [[ $foot_sum == "$FOOT_BEFORE "* ]]; then
+        install -Dm644 -- "$SKEL/foot/foot.ini" "$C/foot/foot.ini"
+    fi
 fi
 place foot/foot.ini "$C/foot/foot.ini"
 # The shell: ~/.bashrc reads Simurvan's (history search on Up and Down, the
