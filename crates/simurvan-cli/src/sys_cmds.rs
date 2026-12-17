@@ -538,6 +538,11 @@ pub(crate) fn pending_json(list: &[String]) -> String {
                 (Some(name), Some(from), Some("->"), Some(to), None) => {
                     serde_json::json!({ "name": name, "from": from, "to": to })
                 }
+                // A base package a fresh install has, added by the update
+                // (ADR 0222).
+                (Some(name), Some(up::NEW), None, None, None) => {
+                    serde_json::json!({ "name": name, "from": "", "to": "", "added": true })
+                }
                 _ => serde_json::json!({ "name": l.trim(), "from": "", "to": "" }),
             }
         })
@@ -1323,6 +1328,21 @@ mod tests {
     }
 
     // ADR 0210: the Updates panel reads these.
+    /// ADR 0222: a base package the update adds is listed as added, so the
+    /// Updates panel says it is new rather than showing no versions.
+    #[test]
+    fn pending_json_marks_a_base_package_added() {
+        let list = vec![
+            "linux 6.12.1.arch1-1 -> 6.12.2.arch1-1".to_owned(),
+            format!("fzf {}", simurvan_system::update::NEW),
+        ];
+        let v: serde_json::Value = serde_json::from_str(&pending_json(&list)).expect("json");
+        assert_eq!(v["packages"][0].get("added"), None);
+        assert_eq!(v["packages"][1]["name"], "fzf");
+        assert_eq!(v["packages"][1]["added"], true);
+        assert_eq!(v["packages"][1]["to"], "");
+    }
+
     #[test]
     fn pending_json_splits_name_and_versions() {
         let list = vec![

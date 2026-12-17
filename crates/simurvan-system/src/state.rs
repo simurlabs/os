@@ -14,7 +14,7 @@
 //! (in the update's own directory, which snapper leaves alone) and written
 //! back by the update's undo ([`restore_config`]).
 
-use crate::{Error, Exec, Machine, display, gpu, hardware_rows, io_err, limine};
+use crate::{Error, Exec, Machine, baseline, display, gpu, hardware_rows, io_err, limine};
 
 /// Kernel parameters every Simurvan boot entry carries, added to the
 /// entries of machines installed before them. The installer writes them
@@ -214,10 +214,36 @@ pub struct Converged {
     pub blocked: Vec<String>,
 }
 
-/// Every fact, in the order [`check`] gives them.
-const FACTS: [&str; 6] = [
-    "cmdline", "fstrim", "modprobe", "services", "fallback", "display",
+/// Every fact, in the order [`check`] gives them. `packages`, `units` and
+/// `configs` hold every machine to a fresh install (ADR 0222,
+/// [`baseline`]); `packages` comes before the other two, whose units and
+/// files its packages may bring.
+const FACTS: [&str; 9] = [
+    "cmdline", "fstrim", "modprobe", "services", "fallback", "display", "packages", "units",
+    "configs",
 ];
+
+/// The fact that installs packages: only in an update that synced the
+/// databases and upgraded (or added) from them ([`Scope::Synced`]), never
+/// in `--state-only`, which runs no pacman (ADR 0222).
+pub const PACKAGES: &str = "packages";
+
+/// What a [`converge`] may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// After a transaction from freshly synced databases: every fact,
+    /// base packages included.
+    Synced,
+    /// No pacman (`--state-only`): every fact but [`PACKAGES`], which is
+    /// left as it is, neither applied nor written down as skipped.
+    NoPacman,
+}
+
+impl Scope {
+    fn allows(self, name: &str) -> bool {
+        self == Self::Synced || name != PACKAGES
+    }
+}
 
 /// For a fact kept in Limine's config: `None` when the config is there to
 /// compare against, otherwise where the fact stands without it. A machine
@@ -249,6 +275,20 @@ pub fn check<E: Exec>(m: &Machine<E>) -> Vec<Report> {
         .collect()
 }
 
+/// [`check`] of the facts `scope` allows; the others are not read at all
+/// (`--state-only` asks pacman nothing).
+pub fn check_in<E: Exec>(m: &Machine<E>, scope: Scope) -> Vec<Report> {
+    FACTS
+        .iter()
+        .filter(|name| scope.allows(name))
+        .map(|name| Report {
+            name,
+            status: status_of(m, name),
+            critical: is_critical(m, name),
+        })
+        .collect()
+}
+
 fn status_of<E: Exec>(m: &Machine<E>, name: &str) -> Status {
     match name {
         "cmdline" => cmdline_status(m),
@@ -256,6 +296,9 @@ fn status_of<E: Exec>(m: &Machine<E>, name: &str) -> Status {
         "modprobe" => modprobe_status(m),
         "services" => services_status(m),
         "fallback" => fallback_status(m),
+        "packages" => baseline::packages_status(m),
+        "units" => baseline::units_status(m),
+        "configs" => baseline::configs_status(m),
         _ => display_status(m),
     }
 }
@@ -274,7 +317,10 @@ fn status_of<E: Exec>(m: &Machine<E>, name: &str) -> Status {
 /// ([`limine::write_config`]).
 fn is_critical<E: Exec>(m: &Machine<E>, name: &str) -> bool {
     match name {
-        "fstrim" | "fallback" => false,
+        // A base package, unit or file of a fresh install that a machine
+        // lacks does not stop its boot (ADR 0222): never a reason to undo
+        // an update.
+        "fstrim" | "fallback" | "packages" | "units" | "configs" => false,
         "cmdline" => {
             let hardware = hardware_params(m);
             !hardware.is_empty()
@@ -703,10 +749,29 @@ fn fallback_entry_status<E: Exec>(m: &Machine<E>) -> Status {
 /// it was applied; the caller undoes the whole update. Fails too when what
 /// a skipped fact changed cannot be put back: it would be half applied.
 pub fn converge<E: Exec>(m: &Machine<E>) -> Result<Converged, Error> {
+    converge_in(m, Scope::Synced)
+}
+
+/// [`converge`] within `scope`: a fact it does not allow is left as it is.
+///
+/// A base package install that fails having changed nothing is skipped as
+/// any fact that is not critical; one that fails after it changed pacman's
+/// database cannot be put back here, so it fails the whole update, which
+/// is then undone (ADR 0222).
+///
+/// # Errors
+///
+/// As [`converge`].
+pub fn converge_in<E: Exec>(m: &Machine<E>, scope: Scope) -> Result<Converged, Error> {
     let mut out = Converged::default();
-    let mut facts = check(m);
+    let mut facts = check_in(m, scope);
     facts.sort_by_key(|r| !r.critical);
-    for r in facts {
+    for mut r in facts {
+        // The units and files the base packages just installed bring
+        // (ADR 0222): read again after the `packages` fact.
+        if matches!(r.name, "units" | "configs") {
+            r.status = status_of(m, r.name);
+        }
         let why = match r.status {
             Status::Differs(why) => why,
             Status::Blocked(why) if !r.critical => {
@@ -721,11 +786,21 @@ pub fn converge<E: Exec>(m: &Machine<E>) -> Result<Converged, Error> {
             out.changed.push(format!("{}: {why}, now set", r.name));
             continue;
         }
-        let stash = Stash::take(m, &touches(r.name))?;
+        let stash = Stash::take(m, &touches(m, r.name))?;
+        let had = (r.name == PACKAGES).then(|| baseline::installed(&m.root));
         let applied =
             crate::fail_point(&format!("state:{}", r.name)).and_then(|()| apply(m, r.name));
         match applied {
             Ok(()) => out.changed.push(format!("{}: {why}, now set", r.name)),
+            Err(e)
+                if had
+                    .as_ref()
+                    .is_some_and(|h| *h != baseline::installed(&m.root)) =>
+            {
+                return Err(Error::Invalid(format!(
+                    "the base packages could not all be installed ({e}), and pacman had already changed the system"
+                )));
+            }
             Err(e) => {
                 stash.put_back().map_err(|back| {
                     Error::Invalid(format!(
@@ -753,7 +828,7 @@ pub fn converge<E: Exec>(m: &Machine<E>) -> Result<Converged, Error> {
             }
         }
     }
-    let after = check(m);
+    let after = check_in(m, scope);
     let left: Vec<String> = after
         .iter()
         .filter_map(|r| match &r.status {
@@ -783,16 +858,7 @@ pub fn converge<E: Exec>(m: &Machine<E>) -> Result<Converged, Error> {
             );
         }
     }
-    let open: Vec<&str> = after
-        .iter()
-        .filter(|r| matches!(r.status, Status::Differs(_)))
-        .map(|r| r.name)
-        .collect();
-    if let Err(e) = crate::pending::keep_only(m, &open) {
-        out.skipped.push(format!(
-            "the record of skipped facts could not be written: {e}"
-        ));
-    }
+    out.records(m, &after, scope);
     Ok(out)
 }
 
@@ -826,6 +892,30 @@ fn blocked<E: Exec>(m: &Machine<E>, name: &str, why: &str) -> Result<String, Err
 }
 
 impl Converged {
+    /// After the facts: what the machine has of the base set (ADR 0222
+    /// decision 3), and which facts stay written down as skipped: those
+    /// that still differ, and one this `scope` left alone.
+    fn records<E: Exec>(&mut self, m: &Machine<E>, after: &[Report], scope: Scope) {
+        let mut open: Vec<&str> = after
+            .iter()
+            .filter(|r| matches!(r.status, Status::Differs(_)))
+            .map(|r| r.name)
+            .collect();
+        if !scope.allows(PACKAGES) {
+            open.push(PACKAGES);
+        }
+        if let Err(e) = baseline::remember(m) {
+            self.skipped.push(format!(
+                "the record of the base set this machine has could not be written: {e}"
+            ));
+        }
+        if let Err(e) = crate::pending::keep_only(m, &open) {
+            self.skipped.push(format!(
+                "the record of skipped facts could not be written: {e}"
+            ));
+        }
+    }
+
     /// Fact `name` is left as it was, for `why`: said, and written down
     /// for the next try.
     fn skip<E: Exec>(&mut self, m: &Machine<E>, name: &str, why: &str) {
@@ -849,6 +939,9 @@ fn apply<E: Exec>(m: &Machine<E>, name: &str) -> Result<(), Error> {
         "modprobe" => converge_modprobe(m),
         "services" => converge_services(m),
         "fallback" => converge_fallback(m),
+        "packages" => baseline::add_packages(m),
+        "units" => baseline::apply_units(m),
+        "configs" => baseline::apply_configs(m),
         _ => converge_display(m),
     }
 }
@@ -857,7 +950,7 @@ fn apply<E: Exec>(m: &Machine<E>, name: &str) -> Result<(), Error> {
 /// them back ([`Stash`]): the Limine config with Simurvan's record of it
 /// and the admin's adopted edit (a write keeps a hand edit first, ADR
 /// 0131), the timer's link, the preset and the staged image.
-fn touches(name: &str) -> Vec<String> {
+fn touches<E: Exec>(m: &Machine<E>, name: &str) -> Vec<String> {
     let config = [
         format!("{}/{}", limine::ESP, limine::CONFIG),
         format!("{}/{}", limine::ESP, crate::boot_admin::RENDERED),
@@ -870,6 +963,8 @@ fn touches(name: &str) -> Vec<String> {
     match name {
         "cmdline" => config.to_vec(),
         "fstrim" => vec![FSTRIM_WANTS.to_owned()],
+        "units" => baseline::unit_paths(m),
+        "configs" => baseline::config_paths(m),
         "fallback" => {
             let mut v = config.to_vec();
             v.push(PRESET.to_owned());

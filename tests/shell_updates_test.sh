@@ -47,6 +47,8 @@ ok("what just happened is said on the summary", "summary.say(" in up and "interv
 ok("the keys at the foot follow the chosen row", "hints: root.hints" in up and '"Roll back"' in up and '["U", "Update"]' in up)
 ok("an empty list of earlier systems says what comes there", "The system before each update shows here." in up)
 ok("keeps the keyboard when rows go", "onActiveFocusItemChanged" in up and "Qt.callLater" in up and "KeyNavigation" not in up)
+ok("0222: a base package the update adds is said as new, from the JSON's added",
+   'modelData.added ? "new: every Simurvan system has it"' in up and '"added": true' in cli and 'Some(up::NEW)' in cli)
 ok("colours are Theme tokens only", not re.search(r'"#[0-9a-fA-F]{3,8}"', up + sv))
 print(f"shell updates: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

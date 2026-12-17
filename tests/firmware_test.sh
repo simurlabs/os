@@ -63,20 +63,21 @@ ok("the remote still reads the LVFS's signed list once on",
    "MetadataURI=https://cdn.fwupd.org/downloads/firmware.xml.zst" in remote and "FirmwareBaseURI=https://fwupd.org/downloads" in remote)
 
 inst = rd("installer/install.sh")
-ok("install.sh copies fwupd.conf into place, readable by root only",
-   "run sudo install -m 0640 /usr/share/simurvan/fwupd/fwupd.conf /etc/fwupd/fwupd.conf" in inst)
-ok("install.sh copies the LVFS remote into place",
-   "run sudo install -m 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf" in inst)
-ok("install.sh masks fwupd-refresh.timer and passim.service",
-   "run sudo systemctl mask fwupd-refresh.timer passim.service" in inst)
 steps = rd("crates/simurvan-install-core/src/steps.rs")
-flat = re.sub(r"\s+", "", steps).replace(",]", "]")
-ok("the installer copies fwupd.conf into place",
-   '&["install","-m","0640",fw::SHIPPED_FWUPD_CONF,fw::FWUPD_CONF]' in flat)
-ok("the installer copies the LVFS remote into place",
-   '&["install","-m","0644",fw::SHIPPED_LVFS_CONF,fw::LVFS_CONF]' in flat)
-ok("the installer masks the timer and passim",
-   '&["systemctl","mask",fw::REFRESH_TIMER,fw::PASSIM]' in flat)
+# ADR 0222: both installs (and `simurvan update`) apply baseline.conf;
+# tests/baseline_test.sh holds install.sh and steps.rs to it.
+bl = [l.split("#")[0].split() for l in rd("system/usr/share/simurvan/baseline.conf").splitlines()]
+bl = [l for l in bl if l]
+ok("fwupd.conf is copied into place, readable by root only",
+   ["config", "0640", "/usr/share/simurvan/fwupd/fwupd.conf", "/etc/fwupd/fwupd.conf"] in bl)
+ok("the LVFS remote is copied into place",
+   ["config", "0644", "/usr/share/simurvan/fwupd/lvfs.conf", "/etc/fwupd/remotes.d/lvfs.conf"] in bl)
+ok("fwupd-refresh.timer is masked until consent, passim.service always",
+   ["mask-until-consent", "fwupd-refresh.timer"] in bl and ["mask", "passim.service"] in bl)
+ok("install.sh applies them", "apply_baseline" in inst and "baseline_lines config" in inst and "baseline_lines mask" in inst)
+ok("the ISO's installer applies them",
+   "baseline::configs(&baseline)" in steps and "baseline::masked(&baseline, false)" in steps)
+ok("nothing enables fwupd-refresh.timer or passim", not any(l[0] == "enable" and l[1] in ("fwupd-refresh.timer", "passim.service") for l in bl))
 lib = rd("crates/simurvan-system/src/firmware.rs")
 ok("the names the installer uses are fwupd's own",
    'pub const REFRESH_TIMER: &str = "fwupd-refresh.timer";' in lib and 'pub const PASSIM: &str = "passim.service";' in lib

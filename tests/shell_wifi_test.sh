@@ -71,7 +71,7 @@ subs = {m.lower() for m in re.findall(r'^\s+([A-Z][a-z]+)(?: \{[^}]*\})?,\s*$', 
 ok("every `simurvan net` call the shell makes exists", bool(calls) and calls <= subs)
 # qrencode is installed with the base tools, not from base.txt: base.txt is
 # also the aarch64 copy's roots, and the aarch64 lock does not carry it yet.
-ok("qrencode is installed", '"qrencode"' in steps.split("pub const BASE_TOOLS")[1].split("];")[0])
+ok("qrencode is installed", '"qrencode"' in rd("crates/simurvan-system/src/baseline.rs").split("pub const BASE_TOOLS")[1].split("];")[0])
 ok("qrencode is not an aarch64 root until the lock carries it", "qrencode" not in base)
 ok("the shell knows whether qrencode is there", "property bool qrAvailable" in net and "command -v qrencode" in net)
 ok("Share shows only where qrencode is", re.search(r'id: shareRow[^}]*visible: Net\.link !== null && Net\.qrAvailable', page, re.S) is not None)

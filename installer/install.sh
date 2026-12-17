@@ -186,16 +186,58 @@ step_simurvan() {
         run sudo rm -rf -- "$out"
     fi
     run sudo systemctl enable simurvan-update-recover.service
-    # The terminal's "which package has it" list, daily (ADR 0220).
-    run sudo systemctl enable pkgfile-update.timer
-    # Firmware (ADR 0221): fwupd's settings (share nothing on the local
-    # network), the LVFS remote off until the person says yes, and nothing
-    # that asks the network on its own: fwupd's refresh timer and passim,
-    # its peer cache, masked.
-    run sudo install -m 0640 /usr/share/simurvan/fwupd/fwupd.conf /etc/fwupd/fwupd.conf
-    run sudo install -m 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf
-    run sudo systemctl mask fwupd-refresh.timer passim.service
+    apply_baseline
     run sudo simurvan boot backup
+}
+
+# What every Simurvan machine has besides its packages (ADR 0222), read
+# from the same baseline.conf the ISO's installer compiles in and
+# `simurvan update` holds installed machines to: the terminal's
+# pkgfile-update.timer (ADR 0220), the snapshot timers, the login daemon;
+# firmware (ADR 0221): fwupd's settings (share nothing on the local
+# network), the LVFS remote off until the person says yes, and nothing that
+# asks the network on its own (fwupd-refresh.timer until that yes, and
+# passim, its peer cache) masked. A unit that cannot be enabled (another
+# login manager holds its alias) is said and left; `simurvan state` names
+# it too. A file Simurvan already placed once and the person since edited
+# is kept.
+# (A step runs in a bash of its own, which gets functions, not these
+# paths as variables: each is spelled where it is read.)
+
+# baseline_lines KIND: the rest of each line of KIND, comments dropped.
+baseline_lines() {
+    awk -v k="$1" '{ sub(/#.*/, "") } $1 == k { $1 = ""; sub(/^ +/, ""); print }' \
+        "$INSTALLER_DIR/../system/usr/share/simurvan/baseline.conf"
+}
+
+firmware_consent_yes() {
+    local f=$SIMURVAN_ROOT/etc/simurvan/firmware-consent
+    [[ -r $f ]] && [[ $(grep -v '^[[:space:]]*#' "$f" | grep -v '^[[:space:]]*$' | head -n1 | tr -d '[:space:]') == yes ]]
+}
+
+apply_baseline() {
+    local unit mode src dst
+    while read -r unit; do
+        run sudo systemctl enable "$unit" || log_warn "$unit not enabled; simurvan state names it"
+    done < <(baseline_lines enable)
+    while read -r mode src dst; do
+        if [[ -e $SIMURVAN_ROOT$dst ]] && ! cmp -s -- "$SIMURVAN_ROOT$src" "$SIMURVAN_ROOT$dst" &&
+            grep -qF -- "\"$dst\"" "$SIMURVAN_ROOT/var/lib/simurvan/baseline.json" 2>/dev/null; then
+            log_dim "$dst was edited on this machine; kept"
+            continue
+        fi
+        run sudo install -m "$mode" "$src" "$dst"
+    done < <(baseline_lines config)
+    local -a masks
+    mapfile -t masks < <(
+        baseline_lines mask-until-consent | while read -r unit; do
+            firmware_consent_yes || printf '%s\n' "$unit"
+        done
+        baseline_lines mask
+    )
+    if ((${#masks[@]})); then
+        run sudo systemctl mask "${masks[@]}"
+    fi
 }
 
 # The signed simurvan repository (packaging/repo.conf) in pacman.conf, in

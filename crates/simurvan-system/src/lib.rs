@@ -34,6 +34,7 @@
 )]
 
 pub mod arch;
+pub mod baseline;
 pub mod boot;
 pub mod boot_admin;
 pub mod display;

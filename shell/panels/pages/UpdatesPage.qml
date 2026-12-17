@@ -231,7 +231,9 @@ FocusScope {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     horizontalAlignment: Text.AlignRight
-                    text: modelData.to !== "" ? modelData.from + " → " + modelData.to : ""
+                    // A base package every Simurvan system has, added by
+                    // this update (ADR 0222).
+                    text: modelData.to !== "" ? modelData.from + " → " + modelData.to : modelData.added ? "new: every Simurvan system has it" : ""
                     small: true
                     elide: Text.ElideLeft
                     font.family: Theme.fontMono
