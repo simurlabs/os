@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (A folder becomes a project in one key; ADR 0230)
+
+- New project (SUPER+Ctrl+N, the rail's +, the menu) now says first, in large type, the folder that will become the project, with what the machine says of it: its branch, when git last saw a change, or that it is a plain folder, missing, or already a project. The git folders in your home are rows, newest change first, with their branch; 1 to 9 pick one, ↑↓ move, typing words finds one, a path (~ is home) is that folder and Tab completes it. The name is made from the folder and a name already taken is said at once. Enter adds the project and opens it on its own workspace straight away (a terminal in its folder the first time); on a folder that already is a project, Enter opens it. What could not be added is said in plain words.
+- New `simurvan project suggest` (the git folders in home as JSON, newest first, three folders deep and 400 ms at most, no git process) and `simurvan project folder PATH` (what one folder is, and where Tab goes); the panel no longer runs `find`.
+
 ### Added (The Keys panel is learnt at a glance; ADR 0229)
 
 - The Keys panel (SUPER+/) opens on the keys used most, in large caps: the Simurvan menu, Terminal, Files, Close window, Keys and Lock (actions.json `top_keys`). The groups are chips, 1 Open, 2 Window, 3 System, 4 Tools and 0 All, one shown at a time in two calm columns. Type a word to find a key by its name or its keys ("ctrl w", "enter"); hold Ctrl or Alt and press a key to look it up with SUPER (Ctrl+W finds SUPER+Ctrl+W), or press Tab and then any key (E finds SUPER+E); the row is selected and the answer shows large above, a key nothing uses says so and SUPER+Alt is yours. Up and Down move, Enter runs the key as its key does and the panel closes. Keycaps are larger and always read SUPER, Ctrl, Alt, Shift, then the key, with SUPER drawn as a line symbol, in the panel, the bar's tips and the menu. Bound SUPER chords stay Hyprland's while the panel is open. Tests: `tests/shell_keys_test.sh` (pure part in `shell/services/KeysLogic.js`, run with node), `tests/actions_test.sh`, `tests/qmp_shots_test.sh` (`{ctrl-d}`), `tests/panels_e2e_test.sh` (the installed system's Keys panel runs Battery by a word, Display by Ctrl+D and Terminal through keys.lua's `simurvan.action`).

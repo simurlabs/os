@@ -143,6 +143,10 @@ ok("keys.lua binds no single action outside the list (" + ", ".join(literal) + "
 ok("keys.lua hands the Keys panel each bound key's own dispatcher, by id (ADR 0229)",
    "simurvan.action = function(id) return bound[id] end" in lua and "if a.id then bound[a.id] = d end" in lua
    and lua.index("bound[a.id] = d") < lua.index("hl.bind(key(a.bind), d"))
+np = byid.get("panel:project", {})
+ok("New project (ADR 0230) stays SUPER+Ctrl+N in Projects, opens its panel, and is found by folder, git or repo",
+   np.get("key") == ["SUPER", "CTRL", "N"] and np.get("group") == "projects" and np.get("do") == "shell:toggle project"
+   and all(w in np.get("words", "").split() for w in ("folder", "git", "repo")))
 ok("keys.lua keeps the core keys when the list cannot be read", 'bind = "Return"' in lua and 'bind = "Space"' in lua and 'bind = "Q"' in lua)
 
 # Hyprland's own reader agrees with Python, byte for byte on every field.

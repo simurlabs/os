@@ -118,6 +118,8 @@ jobs:
       - run: bash tests/shell_media_test.sh
       # ADR 0229: the Keys panel, learnt at a glance.
       - run: bash tests/shell_keys_test.sh
+      # ADR 0230: New project, a folder becomes a project in one key.
+      - run: bash tests/shell_project_test.sh
       - run: bash tests/shell_updates_test.sh
       # ADR 0218: the Update and System groups, About, Time zone, power, the bar.
       - run: bash tests/shell_system_test.sh

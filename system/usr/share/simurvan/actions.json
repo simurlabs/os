@@ -150,7 +150,7 @@
   {
    "id": "panel:project",
    "title": "New project",
-   "words": "new project add folder repository git",
+   "words": "new project add folder repository repo git open workspace",
    "icon": "plus",
    "group": "projects",
    "key": [

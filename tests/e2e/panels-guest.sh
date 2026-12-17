@@ -13,7 +13,8 @@
 #     closed with Escape;
 #   - where the panel acts by keys, those keys typed into it (Wi-Fi:
 #     1, the password, Enter; Delete twice forgets; Sound: 4, M, Right;
-#     Media: Space, Right, Up, 5; Notifications: M; Keyboard: Right, Enter)
+#     Media: Space, Right, Up, 5; Notifications: M; Keyboard: Right, Enter;
+#     New project: a git folder's name, Enter)
 #     and the system's state read back;
 #   - the commands its service runs (simurvan wifi ..., simurvan keyboard
 #     set, hyprctl switchxkblayout, simurvan monitors try|revert, simurvan
@@ -754,12 +755,47 @@ panel_firmware() {
     panel_sweep firmware
     panel_end firmware
 }
+# New project (ADR 0230): a git folder made in saman's home is suggested
+# (simurvan project suggest), its name typed in the panel and Enter add it
+# (simurvan project add) and open it on its workspace p:<name> with a
+# terminal in its folder. system.toml is put back, the folder removed.
+PROJ_NAME=panelsdemo
+PROJ_DIR=/home/saman/code/$PROJ_NAME
+PROJ_CONF=/home/saman/.config/simurvan/system.toml
+project_listed() { as_saman simurvan project list 2>/dev/null | jq -e --arg n "$1" 'any(.[]; .name == $n)' >/dev/null 2>&1; }
+workspace_is() { as_saman hyprctl -j activeworkspace 2>/dev/null | jq -e --arg n "$1" '.name == $n' >/dev/null 2>&1; }
+terminal_on() { as_saman hyprctl -j clients 2>/dev/null | jq -e --arg n "$1" 'any(.[]; .class == "foot" and .workspace.name == $n)' >/dev/null 2>&1; }
 panel_project() {
     panel_begin project
+    local had=0
     in_session 20 simurvan project list && jq -e 'type == "array"' "$PANELS_DIR/out" >/dev/null &&
         pok "the panel's projects (simurvan project list): $(jq length "$PANELS_DIR/out")" ||
         pbad "simurvan project list" "$(out) $(err)"
     panel_sweep project
+    [[ -e $PROJ_CONF ]] && { had=1; cp -a -- "$PROJ_CONF" "$PANELS_DIR/system.toml"; }
+    as_saman mkdir -p "$PROJ_DIR" && as_saman git -C "$PROJ_DIR" init -q -b main >/dev/null 2>&1
+    in_session 20 simurvan project suggest &&
+        jq -e --arg p "$PROJ_DIR" 'any(.[]; .path == $p and .git and .branch == "main" and .project == null)' "$PANELS_DIR/out" >/dev/null &&
+        pok "a git folder in the home is suggested (simurvan project suggest): $PROJ_DIR on main, of $(jq length "$PANELS_DIR/out")" ||
+        pbad "simurvan project suggest has $PROJ_DIR" "$(head -c 400 "$PANELS_DIR/out") $(err)"
+    if panel_open project; then
+        sleep 1.5
+        keys "$PROJ_NAME" 1
+        keys "{ret}" 2
+        wait_until 10 project_listed "$PROJ_NAME" &&
+            pok "its name and Enter add it (simurvan project add): $PROJ_NAME is in simurvan project list" ||
+            pbad "the name and Enter add the project" "$(as_saman simurvan project list 2>&1 | head -c 300); page: '$(qs_ipc page)'"
+        wait_until 10 workspace_is "p:$PROJ_NAME" && wait_until 15 terminal_on "p:$PROJ_NAME" &&
+            pok "and open it at once on its workspace p:$PROJ_NAME, a terminal in its folder" ||
+            pbad "the project opens on p:$PROJ_NAME with a terminal" "workspace: $(as_saman hyprctl -j activeworkspace 2>&1 | jq -c '{name}' 2>&1)"
+        qs_ipc close >/dev/null
+    else
+        pbad "opens $PANEL_HOW (to add a folder)" "page: '$(qs_ipc page)'"
+    fi
+    pkill -u saman -f -- "--working-directory=$PROJ_DIR" 2>/dev/null || :
+    as_saman hyprctl dispatch 'hl.dsp.focus({ workspace = 1 })' >/dev/null 2>&1 || :
+    if ((had)); then cp -a -- "$PANELS_DIR/system.toml" "$PROJ_CONF"; else rm -f -- "$PROJ_CONF"; fi
+    rm -rf -- "$PROJ_DIR"
     panel_end project
 }
 panel_calendar() {

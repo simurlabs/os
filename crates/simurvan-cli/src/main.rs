@@ -41,6 +41,7 @@ mod keyboard_panel;
 mod machine;
 mod monitor_panel;
 mod pointer_panel;
+mod project_panel;
 mod shell_cmds;
 mod sys_cmds;
 mod system_panel;
@@ -570,6 +571,24 @@ enum ProjectCmd {
         #[arg(long)]
         name: String,
         /// The project's folder; it must exist.
+        path: PathBuf,
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+    /// The git folders in home for the New project panel, as JSON: newest
+    /// change first, each with its branch, when git last saw a change and
+    /// the project it already is. Three folders deep at most, 400 ms at
+    /// most; no git process is run (ADR 0230).
+    Suggest {
+        /// Where to look; HOME without it.
+        #[arg(long)]
+        home: Option<PathBuf>,
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+    /// What one folder is, as JSON (as `suggest` gives each), with the
+    /// folders a typed path goes on to (`next`, for Tab).
+    Folder {
         path: PathBuf,
         #[arg(long)]
         file: Option<PathBuf>,
@@ -1611,6 +1630,8 @@ fn project(c: ProjectCmd) -> ExitCode {
                 project_add(&p, &name, &path)
             })
         }
+        ProjectCmd::Suggest { home, file } => project_panel::suggest_cmd(home, file),
+        ProjectCmd::Folder { path, file } => project_panel::folder_cmd(&path, file),
     }
 }
 
