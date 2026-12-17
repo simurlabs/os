@@ -1,5 +1,5 @@
 {
- "comment": "Every action of the desktop, once (ADR 0196). The Simurvan menu, the keys Hyprland binds (hypr/keys.lua), the Keys panel and the key chips are all read from here; tests/actions_test.sh holds them to it. key: the chord as shown; bind: the chord after SUPER as Hyprland names it; do: shell:<ipc call> | app:<apps name> | open:<apps name> | hl:<close|fullscreen|float|last> | exec:<command>; group: the menu group; when: shown only when the machine can (hibernate | firmware); keys: the Keys panel group; family: keys bound in a loop in keys.lua, shown once.",
+ "comment": "Every action of the desktop, once (ADR 0196). The Simurvan menu, the keys Hyprland binds (hypr/keys.lua), the Keys panel and the key chips are all read from here; tests/actions_test.sh holds them to it. key: the chord as shown; bind: the chord after SUPER as Hyprland names it; do: shell:<ipc call> | app:<apps name> | open:<apps name> | hl:<close|fullscreen|float|last> | exec:<command>; group: the menu group; when: shown only when the machine can (hibernate | firmware); keys: the Keys panel group; family: keys bound in a loop in keys.lua, shown once. top_keys: the keys the Keys panel opens on, most used first (ADR 0229).",
  "groups": [
   {
    "id": "apps",
@@ -67,6 +67,14 @@
    "id": "tools",
    "title": "Tools"
   }
+ ],
+ "top_keys": [
+  "shell:launcher",
+  "app:terminal",
+  "app:files",
+  "window:close",
+  "panel:keys",
+  "power:lock"
  ],
  "actions": [
   {

@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# The Keys panel, made to be learnt (ADR 0229), read from the files; the
+# pure part, shell/services/KeysLogic.js, run with node against the real
+# actions.json: the keys it opens on, the groups as chips, a word search,
+# a chord looked up, the order a chord is said in, and what Enter runs.
+set -uo pipefail
+ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+python3 - "$ROOT" <<'PY'
+import json, os, re, subprocess, sys
+root = sys.argv[1]
+def rd(p):
+    try:
+        return open(os.path.join(root, p), encoding="utf-8").read()
+    except OSError:
+        return ""
+fails = []
+passed = [0]
+def ok(name, cond):
+    print(("ok   " if cond else "FAIL ") + name)
+    if cond:
+        passed[0] += 1
+    else:
+        fails.append(name)
+
+kp = rd("shell/panels/pages/KeysPage.qml")
+kl = rd("shell/services/KeysLogic.js")
+kc = rd("shell/components/KeyChord.qml")
+aq = rd("shell/services/Actions.qml")
+lua = rd("system/usr/share/simurvan/hypr/keys.lua")
+try:
+    doc = json.loads(rd("system/usr/share/simurvan/actions.json"))
+except ValueError:
+    doc = {}
+acts = doc.get("actions", [])
+byid = {a["id"]: a for a in acts}
+
+JS = r"""
+const fs = require("fs"), vm = require("vm");
+const out = {};
+let src = "";
+try { src = fs.readFileSync(process.argv[1], "utf8"); } catch (e) { console.log("{}"); process.exit(0); }
+const doc = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const A = doc.actions, G = doc.key_groups;
+const c = {};
+vm.createContext(c);
+vm.runInContext(src.replace(/^\.pragma library\s*$/m, ""), c);
+const t = (k, f) => { try { out[k] = f(); } catch (e) { out[k] = "error: " + e.message; } };
+const ids = l => l.map(a => a.id);
+const by = id => A.find(a => a.id === id);
+t("ordered", () => c.ordered(["W", "shift", "ALT", "ctrl", "SUPER"]));
+t("caps", () => c.caps(["SUPER", "CTRL", "Esc"]).map(x => [x.label, x.super]));
+t("capsNames", () => [c.caps(["SUPER", "Return"])[1].label, c.caps(["SUPER", "Space"])[1].label, c.caps(["SUPER", "SHIFT", "S"]).map(x => x.label)]);
+t("said", () => c.said(["CTRL", "SUPER", "W"]));
+t("top", () => ids(c.top(A, doc.top_keys)));
+t("topBad", () => ids(c.top(A, ["nope", "menu:keyboard", "app:terminal"])));
+t("chips", () => c.chips(G).map(x => [x.digit, x.title, x.id]));
+t("digit", () => [c.groupOfDigit(G, 0), c.groupOfDigit(G, 1), c.groupOfDigit(G, 4), c.groupOfDigit(G, 5), c.groupOfDigit(G, 9)]);
+t("match", () => [c.matches(by("panel:wifi"), "WI"), c.matches(by("panel:wifi"), "ctrl w"), c.matches(by("app:terminal"), "enter"),
+                  c.matches(by("panel:wifi"), "sound"), c.matches(by("panel:keys"), "slash"), c.matches(by("app:files"), "")]);
+t("all", () => { const l = c.layout(A, G, "", ""); return [l.flat.length, l.left.filter(x => x.title).map(x => x.title), l.right.filter(x => x.title).map(x => x.title)]; });
+t("allOrder", () => { const l = c.layout(A, G, "", ""); return ids(l.flat).slice(0, 2).concat(ids(l.flat).slice(-1)); });
+t("window", () => { const l = c.layout(A, G, "window", ""); return [l.flat.length, l.left.length, l.right.length, l.left[0].title, l.right.some(x => x.title)]; });
+t("small", () => { const l = c.layout(A, G, "tools", ""); return [l.left.length, l.right.length]; });
+t("tallest", () => c.tallest(A, G));
+t("search", () => ids(c.layout(A, G, "open", "wi-fi").flat).concat(ids(c.layout(A, G, "", "wifi").flat)));
+t("searchKey", () => ids(c.layout(A, G, "", "ctrl w").flat));
+t("searchNone", () => c.layout(A, G, "", "zzzz").flat.length);
+t("chordCtrlW", () => c.chordOf(0x57, "\u0017", { ctrl: true }, true));
+t("chordSuperZ", () => c.chordOf(0x5a, "z", { super: true }, false));
+t("chordWait", () => [c.chordOf(0x45, "e", {}, true), c.chordOf(0x01000004, "\r", {}, true), c.chordOf(0x2f, "/", { shift: true }, true), c.chordOf(0x53, "S", { shift: true }, true)]);
+t("chordMod", () => c.chordOf(0x01000021, "", { ctrl: true }, true));
+t("isChord", () => [c.isChord({}, false), c.isChord({ shift: true }, false), c.isChord({ ctrl: true }, false), c.isChord({ alt: true }, false), c.isChord({ super: true }, false), c.isChord({}, true)]);
+t("find", () => [c.find(A, ["SUPER", "CTRL", "W"]), c.find(A, ["CTRL", "SUPER", "w"]), c.find(A, ["SUPER", "Return"]), c.find(A, ["SUPER", "Left"]),
+                 c.find(A, ["SUPER", "SHIFT", "3"]), c.find(A, ["SUPER", "3"]), c.find(A, ["SUPER", "/"]), c.find(A, ["SUPER", "CTRL", "Esc"]),
+                 c.find(A, ["SUPER", "Z"]), c.find(A, ["SUPER", "SHIFT", "W"]), c.find(A, [])].map(a => a ? a.id : null));
+t("free", () => [c.freeWord(["SUPER", "ALT", "X"]), c.freeWord(["SUPER", "Z"])]);
+t("plan", () => [c.plan(by("panel:wifi")), c.plan(by("app:terminal")), c.plan(by("window:close")), c.plan(by("family:focus")), c.plan(by("panel:keys")), c.plan(null)]);
+t("plans", () => A.filter(a => a.bind && a.do).map(a => [a.id, c.plan(a) ? c.plan(a).kind : null]));
+t("delay", () => [c.delay(by("tool:screenshot")), c.delay(by("panel:wifi"))]);
+t("hints", () => [c.hints(false, false).map(h => h[0]), c.hints(true, false).map(h => h[0]), c.hints(false, true).pop()]);
+console.log(JSON.stringify(out));
+"""
+try:
+    r = subprocess.run(["node", "-e", JS, os.path.join(root, "shell/services/KeysLogic.js"),
+                        os.path.join(root, "system/usr/share/simurvan/actions.json")], capture_output=True, text=True, timeout=30)
+    J = json.loads(r.stdout.strip() or "{}")
+except (OSError, ValueError, subprocess.TimeoutExpired):
+    J = {}
+g = J.get
+
+ok("KeysLogic.js holds the pure part", kl != "" and ".pragma library" in kl)
+
+# 1. Answer first: the keys used most, marked in actions.json.
+want_top = ["shell:launcher", "app:terminal", "app:files", "window:close", "panel:keys", "power:lock"]
+ok("actions.json marks the keys the panel opens on (top_keys)", doc.get("top_keys") == want_top)
+ok("the top keys are the actions, in that order", g("top") == want_top and g("topBad") == ["app:terminal"])
+ok("the page opens on them in large caps", "model: Actions.topKeys" in kp and "large: true" in kp and "KeysLogic.top(all, data.top_keys" in aq)
+ok("a key asked about takes their place, large", 'root.mode === "top"' in kp and "font.pixelSize: Math.round(26 * Appearance.textScale)" in kp)
+
+# 2. The groups as chips, digits switch.
+ok("the groups are chips 1 to 4 and 0 for All", g("chips") == [["1", "Open", "open"], ["2", "Window", "window"], ["3", "System", "system"], ["4", "Tools", "tools"], ["0", "All", ""]])
+ok("a digit picks its group, others nothing", g("digit") == ["", "open", "tools", None, None])
+ok("the page's digits go through groupOfDigit", "k >= Qt.Key_0 && k <= Qt.Key_9" in kp and "KeysLogic.groupOfDigit(Actions.keyGroups, k - Qt.Key_0)" in kp and "model: KeysLogic.chips(Actions.keyGroups)" in kp)
+nkeyed = len([a for a in acts if a.get("key")])
+ok("All shows every key, Open and Window on the left", g("all") == [nkeyed, ["Open", "Window"], ["System", "Tools"]])
+ok("All reads down the left column, then the right", g("allOrder") == ["shell:launcher", "app:terminal", "panel:keys"])
+ok("one group is split in two halves under one title", g("window") == [9, 6, 4, "Window", False])
+ok("a short group stays in one column", g("small") == [4, 0])
+ok("the list is as tall as the tallest group for every chip, All scrolls", g("tallest") == 10 and "KeysLogic.tallest(Actions.all, Actions.keyGroups)" in kp and "Flickable {" in kp)
+ok("the page draws the two columns of KeysLogic.layout", "KeysLogic.layout(Actions.all, Actions.keyGroups, root.group, root.q)" in kp and "model: [root.lay.left, root.lay.right]" in kp)
+
+# 3. Search by a word, by a chord; move, run.
+ok("a word finds a key by title or key names, any case", g("match") == [True, True, True, False, True, True])
+ok("a search looks in every group, wifi finds Wi-Fi", g("search") == ["panel:wifi", "panel:wifi"] and g("searchKey") == ["panel:wifi"] and g("searchNone") == 0)
+ok("Ctrl+W asks about SUPER Ctrl W", g("chordCtrlW") == ["SUPER", "CTRL", "W"])
+ok("a SUPER chord the panel sees is asked as it is", g("chordSuperZ") == ["SUPER", "Z"])
+ok("waiting for a key: E, Enter, / (Shift left out of a symbol), Shift+S", g("chordWait") == [["SUPER", "E"], ["SUPER", "Return"], ["SUPER", "/"], ["SUPER", "SHIFT", "S"]])
+ok("a modifier alone is no chord", g("chordMod") == [])
+ok("a chord is Ctrl, Alt or Super held, or any key while waiting; Shift is typing", g("isChord") == [False, False, True, True, True, True])
+ok("a chord finds its action, families by pattern", g("find") == ["panel:wifi", "panel:wifi", "app:terminal", "family:focus", "family:send", "family:workspace", "panel:keys", "panel:power", None, None, None])
+ok("a chord that is none is free, SUPER Alt the person's own", g("free") == ["Yours: Simurvan never binds Super Alt", "Not used"])
+ok("the page looks chords up and waits on Tab", "KeysLogic.isChord(mods, false)" in kp and "KeysLogic.chordOf(k, event.text, mods, true)" in kp and "k === Qt.Key_Tab" in kp and "root.waiting = true" in kp)
+ok("the page sees each key before the field types it", "forwardKeys: [catcher]" in kp and "Qt.MetaModifier" in kp)
+ok("Up and Down move, Enter runs the selected key", "k === Qt.Key_Down" in kp and "root.move(1)" in kp and "k === Qt.Key_Return || k === Qt.Key_Enter" in kp and "root.run(root.selAction)" in kp)
+ok("Enter runs a shell call as its key does, else asks Hyprland for the key's dispatcher",
+   g("plan") == [{"kind": "ipc", "args": ["toggle", "wifi"]}, {"kind": "hypr", "expr": 'simurvan.action("app:terminal")'},
+                 {"kind": "hypr", "expr": 'simurvan.action("window:close")'}, None, {"kind": "close"}, None])
+plans = g("plans") or []
+ok("every bound action can be run from the panel", plans and all(k in ("ipc", "hypr", "close") for _, k in plans))
+ok("a picture of the screen waits for the panel to leave", g("delay") == [220, 0])
+ok("Actions.run closes the panel, then runs it", "function run(a)" in aq and "Ui.close();" in aq
+   and '["qs", "-p", Quickshell.shellDir, "ipc", "call", "shell"].concat(plan.args)' in aq and "Hyprland.dispatch(plan.expr)" in aq)
+ok("keys.lua hands the Keys panel each key's own dispatcher", "simurvan.action = function(id) return bound[id] end" in lua and "bound[a.id] = d" in lua)
+ok("keys.lua's call is the IPC the shell answers (toggle)", "function toggle(page: string)" in rd("shell/shell.qml"))
+ok("the keys at the foot", g("hints") == [["Type", "Tab", "0–4", "↑↓", "Enter", "Esc"], ["Any key", "Esc"], ["Esc", "Clear"]] and "KeysLogic.hints(" in kp)
+
+# 4. The keycaps.
+ok("a chord is said SUPER, Ctrl, Alt, Shift, then the key", g("ordered") == ["SUPER", "CTRL", "ALT", "SHIFT", "W"] and g("said") == "Super Ctrl W")
+ok("SUPER is a symbol, the rest short names", g("caps") == [["Super", True], ["Ctrl", False], ["Esc", False]] and g("capsNames") == ["Enter", "Space", ["Super", "Shift", "S"]])
+ok("KeyChord draws KeysLogic.caps, the SUPER line icon, larger", "KeysLogic.caps(root.keys)" in kc and 'name: "super"' in kc and "large ? 36 : 24" in kc and "weight: 2" in kc)
+ok("the SUPER symbol is a line icon of the theme", '"super": "' in rd("shell/components/Icons.js"))
+ok("one KeyChord: the panel, the bar's tips and the menu's rows", "KeyChord {" in rd("shell/components/BarTip.qml") and "KeyChord {" in rd("shell/launcher/Launcher.qml") and kp.count("KeyChord {") >= 3)
+ok("the header says what the symbol is", 'keys: ["SUPER"]' in kp and 'text: "Super"' in kp)
+
+# The rules of the shell.
+ok("colours are Theme tokens only", not re.search(r'"#[0-9a-fA-F]{3,8}"', kp + kc))
+ok("nothing polls: no timer on the page", "Timer" not in kp and "interval:" not in kp)
+ok("not in scope: no key is rebound from the panel", "hl.bind" not in kp and "writeFile" not in kp and "setText" not in kp)
+ok("the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0229-keys-are-learnt-at-a-glance.md")) and "0229-keys-are-learnt-at-a-glance.md" in rd("docs/adr/README.md"))
+print(f"shell keys: {passed[0]} passed, {len(fails)} failed")
+sys.exit(1 if fails else 0)
+PY

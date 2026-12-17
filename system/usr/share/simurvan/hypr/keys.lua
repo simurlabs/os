@@ -73,10 +73,15 @@ if not actions then
         { bind = "Q", ["do"] = "hl:close" },
     } }
 end
+-- The Keys panel runs an action with Enter (ADR 0229) through the very
+-- dispatcher its key is bound to: hyprctl dispatch 'simurvan.action("id")'.
+local bound = {}
+simurvan.action = function(id) return bound[id] end
 for _, a in ipairs(actions.actions) do
     if a.bind and a["do"] then
         local d = dispatch(a)
         if d then
+            if a.id then bound[a.id] = d end
             hl.bind(key(a.bind), d, a.locked and { locked = true } or nil)
         else
             print("simurvan: keys: " .. a.id .. " does not say what it does")

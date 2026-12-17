@@ -782,8 +782,49 @@ panel_keys() {
         pok "every key the panel lists ($(jq '[.actions[] | select(.bind)] | length' /usr/share/simurvan/actions.json)) is bound in Hyprland (hyprctl -j binds)" ||
         pbad "every listed key is bound" "not bound: ${missing:-no binds read}"
     panel_sweep keys
+    # ADR 0229: a word finds a key and Enter runs it, as its key does (a
+    # shell call: qs ipc call shell toggle battery).
+    if panel_open keys; then
+        keys "battery" 1
+        keys "{ret}" 1.5
+        wait_until 10 page_is battery &&
+            pok "a word finds its key, Enter runs it: battery, Enter opened the Battery panel" ||
+            pbad "a word finds its key, Enter runs it" "page: '$(qs_ipc page)'"
+        qs_ipc close >/dev/null
+    else
+        pbad "opens $PANEL_HOW (to type a word)" "page: '$(qs_ipc page)'"
+    fi
+    # A chord the panel sees is looked up with SUPER: Ctrl+D is SUPER+Ctrl+D,
+    # and Enter opens the Display panel.
+    if panel_open keys; then
+        keys "{ctrl-d}" 1
+        keys "{ret}" 1.5
+        wait_until 10 page_is display &&
+            pok "a chord is looked up: Ctrl+D found SUPER+Ctrl+D, Enter opened the Display panel" ||
+            pbad "a chord is looked up (Ctrl+D, Enter)" "page: '$(qs_ipc page)'"
+        qs_ipc close >/dev/null
+    else
+        pbad "opens $PANEL_HOW (to press a chord)" "page: '$(qs_ipc page)'"
+    fi
+    # Enter on a key Hyprland runs (not a shell call) asks Hyprland for that
+    # key's own dispatcher (keys.lua: simurvan.action): the terminal opens.
+    local before
+    before=$(keys_terminals)
+    if panel_open keys; then
+        keys "terminal" 1
+        keys "{ret}" 1.5
+        wait_until 15 terminals_above "$before" &&
+            pok "Enter runs a key's own dispatcher: Terminal, Enter opened a terminal (simurvan.action)" ||
+            pbad "Enter runs a key's own dispatcher (Terminal)" "terminals: $before then $(keys_terminals); page: '$(qs_ipc page)'"
+        qs_ipc close >/dev/null
+        pkill -n -u saman -x foot 2>/dev/null || :
+    else
+        pbad "opens $PANEL_HOW (to run Terminal)" "page: '$(qs_ipc page)'"
+    fi
     panel_end keys
 }
+keys_terminals() { as_saman hyprctl -j clients 2>/dev/null | jq '[.[] | select(.class == "foot")] | length' 2>/dev/null || echo 0; }
+terminals_above() { (($(keys_terminals) > $1)); }
 # Power: never pressed here (the job reboots on its own); its keys open
 # and close it, and logind lets this session do what its rows ask.
 panel_power() {

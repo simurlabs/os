@@ -116,6 +116,8 @@ jobs:
       - run: bash tests/shell_keyboard_test.sh
       - run: bash tests/shell_calendar_test.sh
       - run: bash tests/shell_media_test.sh
+      # ADR 0229: the Keys panel, learnt at a glance.
+      - run: bash tests/shell_keys_test.sh
       - run: bash tests/shell_updates_test.sh
       # ADR 0218: the Update and System groups, About, Time zone, power, the bar.
       - run: bash tests/shell_system_test.sh

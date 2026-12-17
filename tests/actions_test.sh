@@ -67,6 +67,12 @@ unreach = [a["id"] for a in acts if not (a.get("bind") or a.get("group") or a.ge
 ok("every action is reached from the keyboard (" + ", ".join(unreach) + ")", acts and not unreach)
 nokey = [a["id"] for a in acts if "key" in a and a.get("keys") not in kgroups]
 ok("every key is on the Keys panel, in a group it has (" + ", ".join(nokey) + ")", acts and not nokey)
+# ADR 0229: the keys the Keys panel opens on are actions with keys, each once.
+top = doc.get("top_keys", [])
+byid = {a["id"]: a for a in acts}
+badtop = [i for i in top if i not in byid or "key" not in byid[i] or top.count(i) > 1]
+ok("the Keys panel opens on 4 to 8 keys that exist (" + ", ".join(badtop) + ")", 4 <= len(top) <= 8 and not badtop)
+ok("the menu, the terminal and the Keys panel are among them", {"shell:launcher", "app:terminal", "panel:keys"} <= set(top))
 nogroup = [a["id"] for a in acts if a.get("group") and a["group"] not in groups]
 ok("every menu entry is in a group that exists (" + ", ".join(nogroup) + ")", acts and not nogroup)
 
@@ -134,6 +140,9 @@ ok("the menu shows the selected row's own key", "Actions.byId(row.modelData.id)"
 ok("keys.lua binds every action from actions.json", 'read(root .. "/usr/share/simurvan/actions.json")' in lua and "hl.bind(key(a.bind), d" in lua)
 literal = re.findall(r'hl\.bind\(key\("([^"]+)"\)', lua)
 ok("keys.lua binds no single action outside the list (" + ", ".join(literal) + ")", set(literal) <= {"mouse:272", "mouse:273"})
+ok("keys.lua hands the Keys panel each bound key's own dispatcher, by id (ADR 0229)",
+   "simurvan.action = function(id) return bound[id] end" in lua and "if a.id then bound[a.id] = d end" in lua
+   and lua.index("bound[a.id] = d") < lua.index("hl.bind(key(a.bind), d"))
 ok("keys.lua keeps the core keys when the list cannot be read", 'bind = "Return"' in lua and 'bind = "Space"' in lua and 'bind = "Q"' in lua)
 
 # Hyprland's own reader agrees with Python, byte for byte on every field.

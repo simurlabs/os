@@ -3,6 +3,8 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
+import "KeysLogic.js" as KeysLogic
 
 // Every action of the desktop, once (ADR 0196): /usr/share/simurvan/
 // actions.json. The Simurvan menu (its groups and entries), the Keys panel,
@@ -38,7 +40,36 @@ Singleton {
         keys: all.filter(a => a.keys === g.id && a.key).map(a => [a.key, a.title])
     }))
 
+    // The keys the Keys panel opens on (top_keys, ADR 0229), most used first.
+    readonly property var topKeys: KeysLogic.top(all, data.top_keys || [])
+
     function byId(id) { return all.find(a => a.id === id) || null; }
+
+    // Run an action as its key does (ADR 0229, the Keys panel's Enter),
+    // once the panel has gone: a shell call through the shell's IPC, as
+    // keys.lua runs it; anything else is the very dispatcher keys.lua bound
+    // the key to, asked of Hyprland by id (simurvan.action). False for
+    // what is not one key (SUPER and an arrow): nothing is run.
+    function run(a) {
+        const p = KeysLogic.plan(a);
+        if (!p) return false;
+        Ui.close();
+        if (p.kind === "close") return true;
+        later.plan = p;
+        later.interval = Math.max(1, KeysLogic.delay(a));
+        later.restart();
+        return true;
+    }
+    Timer {
+        id: later
+        property var plan: null
+        onTriggered: {
+            if (!plan) return;
+            if (plan.kind === "ipc") Quickshell.execDetached(["qs", "-p", Quickshell.shellDir, "ipc", "call", "shell"].concat(plan.args));
+            else Hyprland.dispatch(plan.expr);
+            plan = null;
+        }
+    }
 
     FileView {
         path: root.file

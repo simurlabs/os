@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The Keys panel is learnt at a glance; ADR 0229)
+
+- The Keys panel (SUPER+/) opens on the keys used most, in large caps: the Simurvan menu, Terminal, Files, Close window, Keys and Lock (actions.json `top_keys`). The groups are chips, 1 Open, 2 Window, 3 System, 4 Tools and 0 All, one shown at a time in two calm columns. Type a word to find a key by its name or its keys ("ctrl w", "enter"); hold Ctrl or Alt and press a key to look it up with SUPER (Ctrl+W finds SUPER+Ctrl+W), or press Tab and then any key (E finds SUPER+E); the row is selected and the answer shows large above, a key nothing uses says so and SUPER+Alt is yours. Up and Down move, Enter runs the key as its key does and the panel closes. Keycaps are larger and always read SUPER, Ctrl, Alt, Shift, then the key, with SUPER drawn as a line symbol, in the panel, the bar's tips and the menu. Bound SUPER chords stay Hyprland's while the panel is open. Tests: `tests/shell_keys_test.sh` (pure part in `shell/services/KeysLogic.js`, run with node), `tests/actions_test.sh`, `tests/qmp_shots_test.sh` (`{ctrl-d}`), `tests/panels_e2e_test.sh` (the installed system's Keys panel runs Battery by a word, Display by Ctrl+D and Terminal through keys.lua's `simurvan.action`).
+
 ### Fixed (Keyboard, Media and Wi-Fi pass the installed-system panel test; ADR 0228)
 
 - Keyboard: a layout with no variant could not be changed from the panel or `simurvan keyboard set` ("`de` has no variant `[[EMPTY]]` here"): Hyprland prints `[[EMPTY]]` for an empty string option, and `simurvan keyboard get` read it as a variant and an xkb option. It is read as empty now, in the text and in `-j`'s `str`.

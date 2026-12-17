@@ -138,6 +138,10 @@ check "{super-shift-2} is Super and Shift with 2" test "$(keys '{super-shift-2}{
 # ADR 0228: a panel's key is Super and Ctrl with a letter or Escape; Delete
 # forgets a saved Wi-Fi network in its panel.
 check "{super-ctrl-w} is Super and Ctrl with W (the Wi-Fi panel)" test "$(keys '{super-ctrl-w}' de)" = "[['meta_l', 'ctrl', 'w']]"
+# ADR 0229: the Keys panel looks a key up by Ctrl alone with it (SUPER is
+# Hyprland's before the panel sees it).
+check "{ctrl-d} is Ctrl with D, no Super" test "$(keys '{ctrl-d}' de)" = "[['ctrl', 'd']]"
+check "{ctrl-shift-d} and {ctrl-} type nothing" test "$(keys '{ctrl-shift-d}{ctrl-}' us)" = "[]"
 check "{super-ctrl-esc} is Super and Ctrl with Escape (the power panel)" test "$(keys '{super-ctrl-esc}' us)" = "[['meta_l', 'ctrl', 'esc']]"
 check "{super-ctrl-} and {super-ctrl} type nothing" test "$(keys '{super-ctrl-}{super-ctrl}' us)" = "[]"
 check "{del} is Delete" test "$(keys '{del}{del}' de)" = "[['delete'], ['delete']]"

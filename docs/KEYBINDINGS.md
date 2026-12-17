@@ -1,6 +1,6 @@
 # Keybindings specification (v1)
 
-`SUPER` is the OS key (the one with the logo, beside Alt). Simurvan writes it SUPER everywhere you see a key (ADR 0187).
+`SUPER` is the OS key (the one with the logo, beside Alt). Simurvan writes it SUPER everywhere you see a key (ADR 0187); on the shell's keycaps it is a diamond, always first, then Ctrl, Alt, Shift and the key (ADR 0229).
 
 ## The grammar
 
@@ -25,7 +25,7 @@ Rules:
 | Chord | Action id | Does |
 |---|---|---|
 | `SUPER+Space` | `palette.open` | the Simurvan menu: apps, every panel, the session (ADR 0188; fuzzel when the shell is not running) |
-| `SUPER+/` | `help.keys` | the keys panel, searchable (ADR 0187) |
+| `SUPER+/` | `help.keys` | the keys panel: the keys used most first, groups 1–4 (0 all), find a key by a word or by pressing it (Ctrl+W asks about SUPER+Ctrl+W; Tab, then a key), Enter runs it (ADR 0187, 0229) |
 | `SUPER+Return` | `terminal.open` | terminal (foot), in the folder of the window in front: the folder Files shows, or the one the terminal is in; else home |
 | `SUPER+E` | `files.open` | file manager (Nautilus), on the folder of the window in front (the terminal's folder); else home |
 | `SUPER+B` | `browser.open` | browser (Chromium) |

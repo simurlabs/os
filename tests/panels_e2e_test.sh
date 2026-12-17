@@ -116,6 +116,13 @@ check "firmware: the status" both "$S/services/Firmware.qml" '["simurvan", "firm
 check "project: the list" both "$S/services/Projects.qml" '["simurvan", "project", "list"]' 'simurvan project list'
 check "power: what its rows run is what logind is asked about" bash -c 'grep -qF "reboot: [\"systemctl\", \"reboot\"]" "$1" && grep -qF "poweroff: [\"systemctl\", \"poweroff\"]" "$1" && grep -qF "for m in CanPowerOff CanReboot" "$2" && ! grep -qE "systemctl (--dry-run )?(reboot|poweroff)\b" <(grep -v "^ *#" "$2" | grep -v "rows run")' _ "$S/panels/pages/PowerPage.qml" "$G"
 check "keys: the list the panel shows is actions.json, compared with hyprctl -j binds" bash -c 'grep -qF "actions.json" "$1" && grep -qF "hyprctl -j binds" "$2" && grep -qF "/usr/share/simurvan/actions.json" "$2"' _ "$ROOT/system/usr/share/simurvan/hypr/keys.lua" "$G"
+# ADR 0229: the Keys panel runs a key with Enter, found by a word or a chord.
+check "keys: a word, then Enter, runs its key's shell call (KeysPage, Actions.run)" bash -c 'grep -qF "root.run(root.selAction)" "$1" && grep -qF "[\"qs\", \"-p\", Quickshell.shellDir, \"ipc\", \"call\", \"shell\"].concat(plan.args)" "$2" && grep -qF "keys \"battery\" 1" "$3" && grep -qF "wait_until 10 page_is battery" "$3"' _ "$S/panels/pages/KeysPage.qml" "$S/services/Actions.qml" "$G"
+check "keys: Ctrl+D is looked up as SUPER+Ctrl+D, the runner types Ctrl alone" bash -c 'grep -qF "KeysLogic.chordOf(k, event.text, mods, true)" "$1" && grep -qF "keys \"{ctrl-d}\" 1" "$2" && grep -qF "wait_until 10 page_is display" "$2"' _ "$S/panels/pages/KeysPage.qml" "$G"
+check "the runner types Ctrl with a key, no Super" python3 -c '
+import sys; sys.path.insert(0, sys.argv[1]); import qmp_shots
+assert qmp_shots.keys_of("{ctrl-d}", "de") == [["ctrl", "d"]]' "$ROOT/tests/e2e"
+check "keys: Enter on Terminal asks Hyprland for keys.lua's own dispatcher" bash -c 'grep -qF "simurvan.action = function(id) return bound[id] end" "$1" && grep -qF "\"simurvan.action(\" + luaString(a.id) + \")\"" "$2" && grep -qF "keys \"terminal\" 1" "$3" && grep -qF "terminals_above \"\$before\"" "$3"' _ "$ROOT/system/usr/share/simurvan/hypr/keys.lua" "$S/services/KeysLogic.js" "$G"
 check "commands that ask polkit run inside the session (Hyprland's exec), as the shell's do" grep -qF 'hyprctl dispatch "hl.dsp.exec_cmd(\"$n.sh\")"' "$G"
 
 # ---------------------------------------------------------------- wiring

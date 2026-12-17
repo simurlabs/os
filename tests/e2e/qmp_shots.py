@@ -13,7 +13,8 @@ With LOG it also follows two kinds of lines in it, each once, in order:
 {space} for those keys, {super-e} for Super held with a letter, a digit
 or one of those keys ({super-ret}, {super-space}), {super-shift-2} with Shift too,
 {super-ctrl-w} and {super-ctrl-esc} with Ctrl (the shell's panels, ADR 0228): the desktop's
-keys; any other character as itself, capitals with Shift), and
+keys; {ctrl-d} for Ctrl alone with a letter, a digit or a named key (the Keys panel looks
+SUPER+Ctrl+D up by it, ADR 0229); any other character as itself, capitals with Shift), and
 "E2E-SHOT <name>" saves the
 screen as <name>.png (the installer's screens, iso-live.sh); "E2E-LAYOUT
 <us|de>" says which keyboard the guest reads keys with from then on (the
@@ -119,6 +120,10 @@ def keys_of(spec: str, layout: str = "us") -> list:
                 chord = desktop_chord(name[len("super-") :])
                 if chord:
                     out.append(chord)
+            elif name.startswith("ctrl-"):
+                chord = desktop_chord(name[len("ctrl-") :])
+                if chord and len(chord) == 2:
+                    out.append(["ctrl", chord[1]])
             i = spec.index("}", i) + 1
             continue
         c = spec[i]
