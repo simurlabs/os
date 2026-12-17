@@ -50,6 +50,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 - Rebuild the Simurvan menu: your most used apps, an app grid, sections, lit matches and sums, by [@itscallssh](https://github.com/itscallssh)
 - Add Update and System to the menu, with About and Date and time panels; the bar shows updates only when they wait, by [@itscallssh](https://github.com/itscallssh)
 - Start the terminal in the folder you are looking at, search history by what you typed, and give it a quiet prompt and look, by [@itscallssh](https://github.com/itscallssh)
+- Let the terminal understand you: a folder's name goes there, a missing program names its package, long commands say when they are done, by [@itscallssh](https://github.com/itscallssh)
 
 ## Screenshots
 

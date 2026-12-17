@@ -53,3 +53,9 @@ sudo
 git
 less
 nano
+# The terminal (ADR 0220): Tab completion for commands' options, Ctrl+R
+# as a searchable list, and which package has a program not installed
+# (pkgfile; its list is refreshed daily by pkgfile-update.timer).
+bash-completion
+fzf
+pkgfile

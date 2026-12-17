@@ -186,6 +186,8 @@ step_simurvan() {
         run sudo rm -rf -- "$out"
     fi
     run sudo systemctl enable simurvan-update-recover.service
+    # The terminal's "which package has it" list, daily (ADR 0220).
+    run sudo systemctl enable pkgfile-update.timer
     run sudo simurvan boot backup
 }
 

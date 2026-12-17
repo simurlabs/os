@@ -3049,6 +3049,8 @@ fn install_steps<E: Exec>(
             "bluetooth.service",
             "power-profiles-daemon.service",
             "greetd.service",
+            // The terminal's "which package has it" list, daily (ADR 0220).
+            "pkgfile-update.timer",
             // Weekly TRIM; the update keeps it so (ADR 0029, fact fstrim).
             simurvan_system::state::FSTRIM_TIMER,
         ],

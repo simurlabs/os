@@ -30,6 +30,12 @@ os.makedirs(os.path.join(home, "src/app/.git"))
 open(os.path.join(home, "src/app/.git/HEAD"), "w").write("ref: refs/heads/main\n")
 bad = os.path.join(home, "$(touch PWNED)")
 os.makedirs(bad)
+for d in ("Downloads", "Music", "Documents", "src/app"):
+    os.makedirs(os.path.join(home, d), exist_ok=True)
+os.makedirs(os.path.join(home, "bin"))
+# pkgfile as Arch has it: which package holds a program.
+open(os.path.join(home, "bin/pkgfile"), "w").write('#!/bin/sh\n[ "$2" = -- ] && [ "$3" = htop ] && echo extra/htop\nexit 0\n')
+os.chmod(os.path.join(home, "bin/pkgfile"), 0o755)
 init = os.path.join(home, "init")
 open(init, "w").write(f". {rc}\nHISTFILE={hist}\nhistory -c; history -r\n")
 
@@ -39,7 +45,7 @@ def session(keys, wait=1.2):
     open(hist, "w").write(HISTORY)
     pid, fd = pty.fork()
     if pid == 0:
-        env = {"HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color", "COLUMNS": "120",
+        env = {"HOME": home, "PATH": os.path.join(home, "bin") + ":/usr/bin:/bin", "LANG": "C.UTF-8", "TERM": "xterm-256color", "COLUMNS": "120",
                "LINES": "40", "INPUTRC": "/dev/null", "HOSTNAME": "pc"}
         os.chdir(home)
         os.execve("/bin/bash", ["bash", "--noprofile", "--rcfile", init, "-i"], env)
@@ -122,8 +128,42 @@ out = session([("sleep 5\r", 5.6)])
 ok("how long a command took shows past five seconds", re.search(r"~  5s ›", plain(out)) is not None, plain(out)[-120:])
 out = session(["echo a\r", "echo b\r"])
 ok("no time shown for quick commands", not re.search(r"\d+s ›", plain(out)))
+ok("each prompt reads the other terminals' new commands", "history -n" in rd("system/usr/share/simurvan/bash/bashrc"))
 ok("history is written as commands run (every terminal sees them)",
    "echo b" in open(hist).read())
+
+# A folder by its name: Enter on a name that is no command goes there.
+def pwds(out):
+    return re.findall(r"^PWD=(\S+)$", plain(out), re.M)
+out = session(["downloads\r", "echo PWD=$PWD\r"])
+ok("a folder's name in any case goes there (downloads -> ~/Downloads)", pwds(out) == [home + "/Downloads"], pwds(out))
+ok("the line shows the cd it ran", "cd ~/Downloads" in plain(out), plain(out)[-300:])
+out = session(["cd downlods\r", "echo PWD=$PWD\r"])
+ok("cd with a typo in the name goes to the folder", pwds(out) == [home + "/Downloads"], pwds(out))
+out = session(["mus\r", "echo PWD=$PWD\r"])
+ok("the start of a name (three letters or more) is enough when only one folder starts so", pwds(out) == [home + "/Music"], pwds(out))
+out = session(["do\r", "echo PWD=$PWD\r"])
+ok("too short, or two folders start so (Downloads, Documents): nothing is guessed", pwds(out) == [home], pwds(out))
+out = session(["cd src\r", "music\r", "echo PWD=$PWD\r"])
+ok("a folder in home is found from anywhere", pwds(out) == [home + "/Music"], pwds(out))
+out = session(["cd src/app\r", "cd\r", "app\r", "echo PWD=$PWD\r"])
+ok("the folders you go to are found by name from anywhere (app -> ~/src/app)", pwds(out) == [home + "/src/app"], pwds(out))
+out = session(["echo\r", "true\r", "for x in 1; do\r", "music\r", "done\r", "echo PWD=$PWD\r"])
+ok("a command keeps its name, and a line inside a loop is never rewritten", pwds(out) == [home] and "cd ~/Music" not in plain(out), plain(out)[-300:])
+out = session(["'music'\r", "echo PWD=$PWD\r"])
+ok("a quoted word is left as typed", pwds(out) == [home], pwds(out))
+# A program that is not installed.
+out = session(["htop\r", "echo CODE=$?\r"])
+ok("a program not installed names its package", "htop: not installed." in plain(out) and "sudo pacman -S htop" in plain(out), plain(out)[-300:])
+ok("and the exit code stays 127", "CODE=127" in plain(out))
+out = session(["grpe x /dev/null\r"])
+ok("a typo of an installed command offers it", "Did you mean grep?" in plain(out), plain(out)[-300:])
+# A command of ten seconds or more says it is done (foot shows it when its
+# window is not in front).
+out = session(["sleep 0; __sp_t0=$((SECONDS - 12))\r"])
+ok("a long command sends a notification when it ends (OSC 777)", re.search(r"\x1b\]777;notify;Done in 12s;sleep 0\x07", out) is not None, repr(out[-300:]))
+out = session(["echo quick\r"])
+ok("a quick one sends none", "777;notify" not in out)
 
 # The bashrc stays quiet and safe.
 b = rd("system/usr/share/simurvan/bash/bashrc")
@@ -177,6 +217,7 @@ ok("the user's foot.ini includes Simurvan's and then the theme",
    skel.index("include=/usr/share/simurvan/foot/foot.ini") < skel.index("include=~/.config/foot/simurvan-theme.ini"))
 ok("the cursor does not blink and nothing animates", "blink=no" in sys_ini and "blink=yes" not in sys_ini)
 ok("no bell, the pointer hides while typing", "hide-when-typing=yes" in sys_ini and re.search(r"\[bell\][^\[]*urgent=no", sys_ini))
+ok("the done notification shows only when the window is not in front", re.search(r"\[desktop-notifications\][^\[]*inhibit-when-focused=yes", sys_ini) is not None)
 ok("long scrollback", re.search(r"lines=\d{5,}", sys_ini) is not None)
 foot = shutil.which("foot")
 if foot:

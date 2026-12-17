@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (A terminal that understands you; ADR 0220)
+
+- Type a folder's name and press Enter to go there: `downloads` goes to ~/Downloads in any case, from anywhere; the start of a name, a small typo, or the name of a folder you often use works too, and the line shows the `cd` it ran. A command keeps its name, and lines inside a loop or a quote are never changed. A program that is not installed says which package has it (pkgfile, refreshed daily) or offers the command one typo away; `cd` and Tab fix small typos; every terminal shares its history at each prompt; Ctrl+R is a searchable list (fzf); a command of ten seconds or more sends a notification when it ends, shown only when the terminal is not in front. New packages: bash-completion, fzf, pkgfile; the installer enables `pkgfile-update.timer`. Tests: `tests/terminal_test.sh` (fails on the earlier bashrc).
+
 ### Changed (The terminal starts in the folder in front, Up searches what you typed; ADR 0219)
 
 - SUPER+Return starts the terminal in the folder Files shows, or the folder of the terminal in front; SUPER+E opens Files on the terminal's folder (`simurvan here`, new). In the shell, Up and Down bring back only the earlier commands that begin with what is typed; history is kept across terminals; the terminal's colours are the theme's and an open terminal changes with the theme at its next prompt; the prompt is one quiet line in the theme's colours (folder, git branch, a mark that shows the exit code when a command fails, time taken past five seconds). foot's look (JetBrains Mono with Vazirmatn, padding, a cursor that does not blink, no bell) lives in `/usr/share/simurvan/foot/foot.ini`, which the person's file includes, so it follows updates. Tests: `tests/terminal_test.sh` (new), `here` unit tests, `tests/actions_test.sh`. Changed expectations: the terminal and Files keys run through `simurvan here`; the person's `foot.ini` includes Simurvan's.
