@@ -123,8 +123,9 @@ FocusScope {
             anchors.right: lock.visible ? lock.left : parent.right
             anchors.rightMargin: lock.visible ? 8 : 0
             anchors.verticalCenter: parent.verticalCenter
-            // The heading says Saved; an open network says it is open.
-            text: row.armed ? "Delete again to forget" : row.busy ? "Connecting…" : row.net && !row.net.known && row.net.security === "open" ? "Open" : ""
+            // The heading says Saved; the one in use says so, an open
+            // network says it is open.
+            text: row.armed ? "Delete again to forget" : row.busy ? "Connecting…" : row.net && row.net.active ? "In use" : row.net && !row.net.known && row.net.security === "open" ? "Open" : ""
             small: true
             color: row.armed ? Theme.danger : row.busy ? Theme.accent : (row.selected ? Theme.subtext : Theme.muted)
         }

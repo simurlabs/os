@@ -91,7 +91,10 @@ ok("0211: one drawer at a time", 'property string drawer: ""' in page and "showQ
 ok("0211: I opens Details, not while typing", re.search(r"Qt\.Key_I && !root\.typing", page) is not None)
 ok("0211: Left and Right walk the tiles, not while typing", "root.tiles.indexOf(root.Window.activeFocusItem) >= 0" in page and "Qt.Key_Left || event.key === Qt.Key_Right) && !root.typing" in page)
 ok("0211: DNS choices are chips, from the backend", "id: dnsChips" in page and "model: root.dnsOptions" in page)
-ok("0211: saved networks come first", "o.filter(n => n.known).concat(o.filter(n => !n.known))" in page)
+rows = rd("shell/services/WifiRows.js")
+ok("0211: saved networks come first, the one in use at the top (WifiRows.rows, run in shell_logic_test.sh)",
+   "WifiRows.rows(Status.networks)" in page and "all.filter(n => n.active)" in rows
+   and ".concat(all.filter(n => !n.active && saved(n)), all.filter(n => !saved(n)))" in rows)
 ok("0211: the groups are headed Saved and In range", '"Saved"' in page and '"In range"' in page and "property string heading" in row)
 ok("0211: an open network says so", '"Open"' in row)
 

@@ -503,6 +503,19 @@ ok("0211: every verdict but Checking says what it means", [p(18, 0, 2), p(70, 0,
 ')
 check "ADR 0211: the Wi-Fi page reads the verdict from Quality.js" grep -qF 'Quality.verdict(Net.internetPing' "$ROOT/shell/panels/pages/WifiPage.qml"
 
+# ---- the Wi-Fi rows: the network in use is one, first under Saved (job b6)
+WR=$ROOT/shell/services/WifiRows.js
+tally < <(js "$WR" '
+const n = (ssid, known, active) => ({ ssid, known, active });
+const r = rows([n("Far", false, false), n("Office", true, false), n("Home", true, true), n("Cafe", false, false), n("Lab", true, false)]);
+ok("wifi rows: the one in use is a row, the first (1 focuses it, Delete twice forgets it)", r.length === 5 && r[0].ssid === "Home");
+ok("wifi rows: then the other saved ones, then the rest, each in its order", r.map(x => x.ssid).join(",") === "Home,Office,Lab,Far,Cafe");
+ok("wifi rows: the one in use is in the Saved group even when not marked saved", saved(n("X", false, true)) && !saved(n("Y", false, false)) && rows([n("Y", false, false), n("X", false, true)])[0].ssid === "X");
+ok("wifi rows: no list is no rows", rows(undefined).length === 0 && rows([]).length === 0);
+')
+check "wifi rows: the Wi-Fi page lists its rows from WifiRows.js, the Saved heading by saved()" bash -c 'grep -qF "import \"../../services/WifiRows.js\" as WifiRows" "$1" && grep -qF "WifiRows.rows(Status.networks)" "$1" && grep -qF "model: root.listed" "$1" && grep -qF "WifiRows.saved(modelData) ? \"Saved\"" "$1" && ! grep -qF "filter(n => !n.active)" "$1"' _ "$ROOT/shell/panels/pages/WifiPage.qml"
+check "wifi rows: the row in use says In use and still forgets on Delete twice" bash -c 'grep -qF "row.net && row.net.active ? \"In use\"" "$1" && grep -qF "Status.forget(net.ssid)" "$1"' _ "$ROOT/shell/components/WifiRow.qml"
+
 # ---- ADR 0212: what the Bluetooth panel says
 B=$ROOT/shell/services/Bt.js
 tally < <(js "$B" '

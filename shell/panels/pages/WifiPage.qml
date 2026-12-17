@@ -4,16 +4,18 @@ import QtQuick.Window
 import qs.services
 import qs.components
 import "../../services/Quality.js" as Quality
+import "../../services/WifiRows.js" as WifiRows
 
 // Wi-Fi (ADR 0197, 0204, 0211), calm and whole (ADR 0200). The answer
 // first: the network in use, large, and in words how good it is ("Excellent:
 // ready for calls and games") before the numbers. Under it one live graph,
 // down and up. Then four tiles, one per tool: Speed (S), Share (Q, a code a
 // phone joins from), DNS (D) and Details (I); a tile opens its drawer right
-// under the row, one at a time. Then the networks, Saved first, then In
-// range: 1 to 9 connect from anywhere, Enter connects, Delete twice forgets
-// a saved one. A password or a work or school sign-in (ADR 0187) is asked
-// right here. R looks again. Ctrl+H shows a password.
+// under the row, one at a time. Then the networks, Saved first (the one in
+// use at the top), then In range: 1 to 9 connect from anywhere, Enter
+// connects, Delete twice forgets a saved one, the one in use too. A
+// password or a work or school sign-in (ADR 0187) is asked right here. R
+// looks again. Ctrl+H shows a password.
 FocusScope {
     id: root
     property Item first: Ui.wifiTarget !== "" ? (hidden ? ssidField.input : (Ui.wifiEnterprise ? userField.input : passField.input)) : radio
@@ -35,12 +37,10 @@ FocusScope {
         Ui.wifiEnterprise = false;
     }
     readonly property var activeNet: Status.networks.find(n => n.active) || null
-    // Saved networks first, then the rest, each by strength (ADR 0211).
-    readonly property var others: {
-        const o = Status.networks.filter(n => !n.active);
-        return o.filter(n => n.known).concat(o.filter(n => !n.known));
-    }
-    readonly property int savedCount: root.others.filter(n => n.known).length
+    // The network in use, then the other saved ones, then the rest, each
+    // by strength (ADR 0211). The one in use is a row so it can be forgotten.
+    readonly property var listed: WifiRows.rows(Status.networks)
+    readonly property int savedCount: root.listed.filter(n => WifiRows.saved(n)).length
     readonly property var quality: Quality.verdict(Net.internetPing, root.activeNet ? root.activeNet.signal : undefined)
     readonly property color qualityColor: ({
             great: Theme.success,
@@ -638,15 +638,15 @@ FocusScope {
             Layout.fillWidth: true
             Layout.topMargin: 10
             // The rows head their own groups; this says only that none is near.
-            visible: Status.wifi !== null && Status.wifi.enabled && root.others.length === 0
+            visible: Status.wifi !== null && Status.wifi.enabled && root.listed.length === 0
             text: "Networks"
-            note: Status.scanning ? "Looking…" : (root.others.length + " in range")
+            note: Status.scanning ? "Looking…" : (root.listed.length + " in range")
         }
         // Nothing in range: say what to do.
         Label {
             Layout.fillWidth: true
-            visible: Status.wifi !== null && Status.wifi.enabled && root.others.length === 0 && !Status.scanning
-            text: "No other network in range. R looks again."
+            visible: Status.wifi !== null && Status.wifi.enabled && root.listed.length === 0 && !Status.scanning
+            text: "No network in range. R looks again."
             small: true
             color: Theme.muted
         }
@@ -657,15 +657,15 @@ FocusScope {
             spacing: 0
             Repeater {
                 id: rows
-                model: root.others
+                model: root.listed
                 WifiRow {
                     required property var modelData
                     required property int index
                     width: parent ? parent.width : 0
                     net: modelData
                     number: index + 1
-                    heading: index === 0 ? (modelData.known ? "Saved" : "In range") : index === root.savedCount ? "In range" : ""
-                    headingNote: index === 0 ? (Status.scanning ? "Looking…" : root.others.length + " near") : ""
+                    heading: index === 0 ? (WifiRows.saved(modelData) ? "Saved" : "In range") : index === root.savedCount ? "In range" : ""
+                    headingNote: index === 0 ? (Status.scanning ? "Looking…" : root.listed.length + " near") : ""
                     onAsked: ssid => root.asked = ssid
                     onActiveFocusChanged: if (activeFocus)
                         root.chosen = modelData.ssid

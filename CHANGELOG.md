@@ -8,6 +8,7 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (Keyboard, Media and Wi-Fi pass the installed-system panel test; ADR 0228)
 
 - Keyboard: a layout with no variant could not be changed from the panel or `simurvan keyboard set` ("`de` has no variant `[[EMPTY]]` here"): Hyprland prints `[[EMPTY]]` for an empty string option, and `simurvan keyboard get` read it as a variant and an xkb option. It is read as empty now, in the text and in `-j`'s `str`.
+- Wi-Fi: the network in use could not be forgotten from the panel, as it had no row; it is now the first row under Saved, says "In use", and 1 then Delete twice forgets it; the panel test's forget keys now wait for the page's own scan, which makes the rows again.
 
 ### Fixed (Bluetooth restart answers at once with no adapter)
 

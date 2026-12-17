@@ -536,6 +536,8 @@ wifi_teardown() {
 }
 panel_wifi() {
     panel_begin wifi
+# No `simurvan wifi list` of the shell's (Status.scan) is running.
+wifi_scan_done() { ! pgrep -u saman -f 'simurvan wifi list' >/dev/null; }
     WSTA='' WAP=''
     if ! wifi_setup; then
         pbad "two simulated radios, the second an access point" "$(find /sys/class/net -mindepth 1 -maxdepth 1 -printf '%f ' 2>&1); $(nmcli device 2>&1 | tr -s ' ' | tr '\n' ';'); $(journalctl -b --no-pager -q -u systemd-networkd 2>&1 | tail -n 5)"
@@ -572,10 +574,14 @@ panel_wifi() {
         in_session 30 simurvan net link && jq -e 'type == "object" and length > 0' "$PANELS_DIR/out" >/dev/null &&
             pok "the link the panel's readout and verdict are made from (simurvan net link): $(jq -c . "$PANELS_DIR/out" | head -c 300)" ||
             pbad "simurvan net link" "$(out) $(err)"
-        # Forget by the panel's keys: 1 focuses the row in use, Delete
-        # twice forgets it (WifiRow: armed, then Status.forget).
+        # Forget by the panel's keys: 1 focuses the row in use (the first
+        # under Saved, WifiRows.rows), Delete twice forgets it (WifiRow:
+        # armed, then Status.forget). Keys only once the page's own scan
+        # (Status.scan on open) has ended: a scan makes the rows again, and
+        # a row made again is not armed.
         if panel_open wifi; then
-            sleep 2
+            sleep 1
+            wait_until 30 wifi_scan_done
             keys "1" 1
             keys "{del}" 0.5
             keys "{del}" 1
