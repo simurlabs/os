@@ -385,9 +385,17 @@ def main():
         if "BIND SUPER+B /usr/share/simurvan/bin/client-env /usr/share/simurvan/bin/open-app chromium" not in out:
             print("error: SUPER+B does not open the apps section's browser through client-env", file=sys.stderr)
             return 1
-        # ADR 0036: apps start with the machine's client environment.
-        if "BIND SUPER+E /usr/share/simurvan/bin/client-env nautilus --new-window" not in out:
+        # ADR 0036: apps start with the machine's client environment. ADR
+        # 0219: Files opens on the folder in front; `simurvan here` runs
+        # under client-env and execs Nautilus, so Nautilus has its
+        # environment (here.rs replaces itself, never clears it).
+        if "BIND SUPER+E /usr/share/simurvan/bin/client-env simurvan here --show -- nautilus --new-window" not in out:
             print("error: SUPER+E does not open Nautilus through client-env", file=sys.stderr)
+            return 1
+        with open(os.path.join(ROOT, "crates/simurvan-cli/src/here.rs"), encoding="utf-8") as f:
+            here_rs = f.read()
+        if "env_clear" in here_rs or "env_remove" in here_rs or "cmd.exec()" not in here_rs:
+            print("error: simurvan here must exec its program with client-env's environment", file=sys.stderr)
             return 1
 
         # A file chooser bigger than the screen stays on it: centred, never

@@ -118,6 +118,7 @@ pub const RESERVED: &[&str] = &[
     "empower",
     "floppy",
     "ftp",
+    "fwupd",
     "games",
     "geoclue",
     "git",
@@ -139,6 +140,7 @@ pub const RESERVED: &[&str] = &[
     "nogroup",
     "nvidia-persistenced",
     "optical",
+    "passim",
     "pcscd",
     "polkitd",
     "power",
@@ -689,6 +691,9 @@ mod tests {
             "greeter",
             "systemd-network",
             "polkitd",
+            // ADR 0221: the image's fwupd and passim users.
+            "fwupd",
+            "passim",
         ] {
             assert!(check_username(u).is_err(), "{u}");
         }

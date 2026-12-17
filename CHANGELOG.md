@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (CI for ADR 0219-0223)
+
+- CI is green again for the terminal, firmware and base-set work: `tests/baseline_test.sh` runs in the Shell job; the key check expects SUPER+E as ADR 0219 binds it (client-env, then `simurvan here --show`, which execs Files with that environment) and checks that `simurvan here` never clears it; `fwupd` and `passim` are names the installer refuses for the person's user (the image has both); the aarch64 copy for 2026-11-29 gains bash-completion, fwupd, fzf and pkgfile with what they need (27 packages, each checked against upstream's SHA-256 and key).
+
 ### Fixed (What leaves the base leaves every machine; ADR 0223)
 
 - A package, unit or setting taken out of the base set stayed on every machine installed before: `simurvan update` now takes it away too, inside the update's snapshot pair with its health check and undo. Only what Simurvan installed leaves (the record `/var/lib/simurvan/baseline.json` now says which packages Simurvan placed): it is first marked as a dependency (`pacman -D --asdeps`), then removed with `pacman -Rsu` only when nothing that stays needs it, never with a cascade and never a package you installed yourself or marked explicit again. A new base package that replaces a leaving one is installed in one transaction with it leaving. A unit Simurvan enabled or masked is disabled or unmasked, and a file it placed removed, only if still as Simurvan left them; an edited file is kept. `simurvan update --dry-run` lists each as `NAME (dropped)` (JSON `"dropped": true`), the Updates panel says "leaves: no longer part of every Simurvan system", and `simurvan state` and doctor name what left the base set and stays. An unchanged base set costs nothing: its hash is compared with the record first, and no pacman command runs. Tests: `baseline` unit tests on the fake machine, `tests/baseline_test.sh`, `tests/shell_updates_test.sh`, a CLI JSON test.
