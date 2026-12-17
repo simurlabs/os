@@ -1,0 +1,36 @@
+{
+  "Devices" : [
+    {
+      "Name" : "WDC WDS500G2B0C-00PXH0",
+      "DeviceId" : "9b2c1d0e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c",
+      "Guid" : [
+        "6c3a2e1f-0b9d-5c8e-a7f6-e5d4c3b2a190"
+      ],
+      "Plugin" : "nvme",
+      "Flags" : [
+        "internal",
+        "updatable",
+        "require-ac",
+        "registered",
+        "needs-reboot"
+      ],
+      "Vendor" : "Sandisk Corp",
+      "Version" : "211070WD",
+      "VersionFormat" : "plain",
+      "Created" : 1765958400
+    },
+    {
+      "Name" : "Core i5-3470",
+      "DeviceId" : "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+      "Plugin" : "cpu",
+      "Flags" : [
+        "internal",
+        "registered"
+      ],
+      "Vendor" : "Intel",
+      "Version" : "0x00000021",
+      "VersionFormat" : "hex",
+      "Created" : 1765958400
+    }
+  ]
+}

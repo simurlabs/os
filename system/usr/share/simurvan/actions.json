@@ -422,6 +422,21 @@
    "group": "update"
   },
   {
+   "id": "panel:firmware",
+   "title": "Firmware",
+   "words": "firmware fwupd bios uefi device version lvfs update",
+   "icon": "chip",
+   "group": "update",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "F"
+   ],
+   "bind": "CTRL + F",
+   "do": "shell:toggle firmware",
+   "keys": "system"
+  },
+  {
    "id": "sys:time-sync",
    "title": "Set time from network",
    "words": "time clock ntp sync network date",

@@ -51,6 +51,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 - Add Update and System to the menu, with About and Date and time panels; the bar shows updates only when they wait, by [@itscallssh](https://github.com/itscallssh)
 - Start the terminal in the folder you are looking at, search history by what you typed, and give it a quiet prompt and look, by [@itscallssh](https://github.com/itscallssh)
 - Let the terminal understand you: a folder's name goes there, a missing program names its package, long commands say when they are done, by [@itscallssh](https://github.com/itscallssh)
+- Show every device's firmware version and update it from its maker once you say yes, with no network until then and the reason in plain words when it cannot be done, by [@itscallssh](https://github.com/itscallssh)
 
 ## Screenshots
 

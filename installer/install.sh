@@ -188,6 +188,13 @@ step_simurvan() {
     run sudo systemctl enable simurvan-update-recover.service
     # The terminal's "which package has it" list, daily (ADR 0220).
     run sudo systemctl enable pkgfile-update.timer
+    # Firmware (ADR 0221): fwupd's settings (share nothing on the local
+    # network), the LVFS remote off until the person says yes, and nothing
+    # that asks the network on its own: fwupd's refresh timer and passim,
+    # its peer cache, masked.
+    run sudo install -m 0640 /usr/share/simurvan/fwupd/fwupd.conf /etc/fwupd/fwupd.conf
+    run sudo install -m 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf
+    run sudo systemctl mask fwupd-refresh.timer passim.service
     run sudo simurvan boot backup
 }
 

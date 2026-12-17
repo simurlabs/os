@@ -40,6 +40,7 @@ pub mod display;
 pub mod dkms;
 pub mod exec;
 pub mod fallback;
+pub mod firmware;
 pub mod gpu;
 pub mod hardware_rows;
 pub mod input;

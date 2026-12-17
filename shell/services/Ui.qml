@@ -27,7 +27,7 @@ Singleton {
     // "reboot", "firmware" or "poweroff"; it opens ready, Enter does it.
     property string powerAsk: ""
 
-    readonly property var pages: ["wifi", "bluetooth", "sound", "display", "battery", "calendar", "power", "keys", "project", "keyboard", "media", "notifications", "updates", "about", "time"]
+    readonly property var pages: ["wifi", "bluetooth", "sound", "display", "battery", "calendar", "power", "keys", "project", "keyboard", "media", "notifications", "updates", "about", "time", "firmware"]
 
     // ADR 0187: where each panel opens. The bar's cell for a page says
     // where its middle is on its screen ({ screen: x }); the panel opens

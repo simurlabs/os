@@ -35,6 +35,7 @@ macro_rules! tell {
 }
 
 mod appearance_panel;
+mod firmware_panel;
 mod here;
 mod keyboard_panel;
 mod machine;
@@ -215,6 +216,10 @@ enum Command {
     /// and time (ADR 0218).
     #[command(subcommand)]
     System(SystemCmd),
+    /// Firmware versions and updates from the device makers, through
+    /// fwupd: nothing is asked of the LVFS until you say yes (ADR 0221).
+    #[command(subcommand)]
+    Firmware(FirmwareCmd),
     /// Start a program in the folder of the window in front: the folder
     /// Files shows, or the one the terminal's shell is in; else home
     /// (ADR 0219). `--show` also gives the folder as the last argument.
@@ -254,6 +259,31 @@ enum SystemCmd {
     Doctor,
     /// Restart into the computer's firmware setup (UEFI only).
     FirmwareSetup,
+}
+
+#[derive(Debug, Subcommand)]
+enum FirmwareCmd {
+    /// Everything the Firmware panel shows, as JSON: devices, versions,
+    /// updates, the answer kept, and why an update cannot be done.
+    Status,
+    /// Each device's firmware version and whether it can be updated.
+    Devices,
+    /// Say what turning updates on sends; `on` or `off` keeps the answer
+    /// (needs root).
+    Consent {
+        #[arg(value_parser = ["on", "off"])]
+        answer: Option<String>,
+    },
+    /// Ask the LVFS for its list of firmware now (only once turned on).
+    Refresh,
+    /// Apply a device's update: a snapshot first; without `--yes` it only
+    /// says what it would do and what cannot be undone (needs root).
+    Update {
+        /// The device id `simurvan firmware devices` gives.
+        device: String,
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -706,6 +736,7 @@ fn main() -> ExitCode {
         Command::Monitors(MonitorsCmd::List) => monitor_panel::list(),
         Command::Keyboard(c) => keyboard(c),
         Command::System(c) => system(c),
+        Command::Firmware(c) => firmware(c),
         Command::Here { show, program } => here::run(show, &program),
         Command::Pointer(c) => pointer(c),
         Command::Appearance(c) => appearance(c),
@@ -720,9 +751,7 @@ fn main() -> ExitCode {
         Command::Monitors(MonitorsCmd::Revert { trial, after }) => {
             monitor_panel::revert(trial.as_deref(), after)
         }
-        Command::Hardware(HardwareCmd::Plan { json, root }) => hardware_plan(&root, json),
-        Command::Hardware(HardwareCmd::Check { apply, root }) => hardware_check(&root, apply),
-        Command::Hardware(HardwareCmd::Modules { root }) => hardware_modules(&root),
+        Command::Hardware(c) => hardware(c),
     }
 }
 
@@ -1498,6 +1527,28 @@ fn refused(e: &simurvan_config::Refused) -> ExitCode {
     eprintln!("error: {e}");
     eprintln!("       run `simurvan config check` without sudo to see what is wrong");
     ExitCode::from(EXIT_FAILED)
+}
+
+/// `simurvan hardware ...` (ADR 0042).
+fn hardware(c: HardwareCmd) -> ExitCode {
+    match c {
+        HardwareCmd::Plan { json, root } => hardware_plan(&root, json),
+        HardwareCmd::Check { apply, root } => hardware_check(&root, apply),
+        HardwareCmd::Modules { root } => hardware_modules(&root),
+    }
+}
+
+/// `simurvan firmware ...` (ADR 0221).
+fn firmware(c: FirmwareCmd) -> ExitCode {
+    match c {
+        FirmwareCmd::Status => firmware_panel::status(),
+        FirmwareCmd::Devices => firmware_panel::devices(),
+        FirmwareCmd::Consent { answer } => {
+            firmware_panel::consent(answer.as_deref().map(|a| a == "on"))
+        }
+        FirmwareCmd::Refresh => firmware_panel::refresh(),
+        FirmwareCmd::Update { device, yes } => firmware_panel::update(&device, yes),
+    }
 }
 
 fn system(c: SystemCmd) -> ExitCode {

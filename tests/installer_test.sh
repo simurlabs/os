@@ -344,6 +344,12 @@ scratch_left() { [[ -n $(ls -A "$pk/tmp") ]]; }
 expect 0 "SH-24: the simurvan step installs what it built" pk_step simurvan step_simurvan
 expect 0 "SH-24: ... from its scratch directory" grep -qE "^pacman -U --noconfirm $pk/tmp/[^ ]+/simurvan-" "$pk/sudo.log"
 expect 1 "SH-24: ... and leaves no scratch directory behind" scratch_left
+# ADR 0221: fwupd's settings and the LVFS remote (off) into place, its
+# refresh timer and passim masked, neither enabled.
+expect 0 "ADR 0221: the simurvan step puts fwupd's settings in place" grep -qxF "install -m 0640 /usr/share/simurvan/fwupd/fwupd.conf /etc/fwupd/fwupd.conf" "$pk/sudo.log"
+expect 0 "ADR 0221: ... and the LVFS remote, off" grep -qxF "install -m 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf" "$pk/sudo.log"
+expect 0 "ADR 0221: ... masks fwupd-refresh.timer and passim" grep -qxF "systemctl mask fwupd-refresh.timer passim.service" "$pk/sudo.log"
+expect 1 "ADR 0221: ... and enables neither" grep -qE "enable.*(fwupd-refresh|passim)" "$pk/sudo.log"
 expect 0 "SH-24: the keyring step installs what it built" pk_step repo step_repo
 expect 0 "SH-24: ... from its scratch directory" grep -qE "^pacman -U --noconfirm $pk/tmp/[^ ]+/simurvan-keyring-" "$pk/sudo.log"
 expect 1 "SH-24: ... and leaves no scratch directory behind" scratch_left

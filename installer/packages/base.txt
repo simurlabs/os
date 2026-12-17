@@ -39,6 +39,11 @@ playerctl
 power-profiles-daemon
 # Battery for the shell's status (Quickshell.Services.UPower).
 upower
+# Firmware versions and updates from the device makers (ADR 0221, ADR 0068
+# decision 5). It pulls in passim (its peer cache), which the install masks;
+# nothing asks the LVFS until the person says yes (fwupd-refresh.timer is
+# masked and the LVFS remote off).
+fwupd
 bluez
 bluez-utils
 

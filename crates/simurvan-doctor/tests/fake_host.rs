@@ -58,6 +58,8 @@ fn healthy() -> (tempfile::TempDir, Host) {
         "nautilus",
         "chromium",
         "nvim",
+        // Firmware versions and updates (ADR 0221).
+        "fwupdmgr",
     ] {
         exe(&bin, b);
     }

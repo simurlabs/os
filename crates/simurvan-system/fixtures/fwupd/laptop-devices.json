@@ -1,0 +1,147 @@
+{
+  "Devices" : [
+    {
+      "Name" : "System Firmware",
+      "DeviceId" : "a45df35ac0e948ee180fe216a5f703f32dda163f",
+      "ParentDeviceId" : "5c3b4f6f6b6a7e1ad9e0f9a5c1b2d3e4f5a6b7c8",
+      "CompositeId" : "5c3b4f6f6b6a7e1ad9e0f9a5c1b2d3e4f5a6b7c8",
+      "InstanceIds" : [
+        "UEFI\\RES_{2E91C4AD-9F3E-4B1F-8C4D-1A2B3C4D5E6F}"
+      ],
+      "Guid" : [
+        "2e91c4ad-9f3e-4b1f-8c4d-1a2b3c4d5e6f"
+      ],
+      "Plugin" : "uefi_capsule",
+      "Protocols" : [
+        "org.uefi.capsule"
+      ],
+      "Flags" : [
+        "internal",
+        "updatable",
+        "require-ac",
+        "supported",
+        "registered",
+        "needs-reboot",
+        "can-verify",
+        "usable-during-update"
+      ],
+      "Vendor" : "LENOVO",
+      "VendorIds" : [
+        "DMI:LENOVO"
+      ],
+      "Version" : "0.1.58",
+      "VersionLowest" : "0.1.40",
+      "VersionFormat" : "triplet",
+      "VersionRaw" : "0x0001003a",
+      "VersionLowestRaw" : "0x00010028",
+      "Icons" : [
+        "computer"
+      ],
+      "InstallDuration" : 120,
+      "Created" : 1765958400,
+      "Problems" : [ ]
+    },
+    {
+      "Name" : "UEFI dbx",
+      "DeviceId" : "362301da643102b9f38477387e2193e57abaa590",
+      "ParentDeviceId" : "a45df35ac0e948ee180fe216a5f703f32dda163f",
+      "InstanceIds" : [
+        "UEFI\\CRT_A1117F516A32CEFCBA3F2D1ACE10A87972FD6BBE8FE0D0B996E09E65D802A503&ARCH_X64"
+      ],
+      "Guid" : [
+        "c6682ade-b5ec-57c4-b687-676351208742"
+      ],
+      "Summary" : "UEFI revocation database",
+      "Plugin" : "uefi_dbx",
+      "Protocols" : [
+        "org.uefi.dbx2"
+      ],
+      "Flags" : [
+        "internal",
+        "updatable",
+        "supported",
+        "registered",
+        "needs-reboot",
+        "only-version-upgrade",
+        "signed-payload"
+      ],
+      "Vendor" : "UEFI:Linux Foundation",
+      "Version" : "371",
+      "VersionLowest" : "371",
+      "VersionFormat" : "number",
+      "Icons" : [
+        "computer"
+      ],
+      "Created" : 1765958400
+    },
+    {
+      "Name" : "Samsung SSD 980 PRO 1TB",
+      "DeviceId" : "71b677ca0f1bc2c5b804fa1d59e52064ce589293",
+      "InstanceIds" : [
+        "NVME\\VEN_144D&DEV_A80A",
+        "NVME\\VEN_144D&DEV_A80A&SUBSYS_144DA801"
+      ],
+      "Guid" : [
+        "a1a6b9a2-6c2b-5d3a-8d3e-7a6e2b1c0f9d"
+      ],
+      "Serial" : "S5GXNX0R000000",
+      "Summary" : "NVM Express solid state drive",
+      "Plugin" : "nvme",
+      "Protocols" : [
+        "org.nvmexpress"
+      ],
+      "Flags" : [
+        "internal",
+        "updatable",
+        "require-ac",
+        "registered",
+        "needs-reboot",
+        "usable-during-update"
+      ],
+      "Vendor" : "Samsung Electronics Co Ltd",
+      "VendorIds" : [
+        "NVME:0x144D"
+      ],
+      "Version" : "5B2QGXA7",
+      "VersionFormat" : "plain",
+      "Icons" : [
+        "drive-harddisk"
+      ],
+      "Created" : 1765958400
+    },
+    {
+      "Name" : "TPM",
+      "DeviceId" : "c6a80ac3a22083423992a3cb15018989f37834d6",
+      "InstanceIds" : [
+        "TPM\\VEN_STM&DEV_0001",
+        "TPM\\VEN_STM&MOD_ST33TPHF2XSPI",
+        "TPM\\VEN_STM&DEV_0001&VER_2.0"
+      ],
+      "Guid" : [
+        "ff71992e-52f7-5eea-94ef-883e56e034c6"
+      ],
+      "Serial" : "STM-0001",
+      "Plugin" : "tpm",
+      "Protocols" : [
+        "org.trustedcomputinggroup.tpm2"
+      ],
+      "Flags" : [
+        "internal",
+        "registered",
+        "can-verify",
+        "has-multiple-branches"
+      ],
+      "Vendor" : "ST Microelectronics",
+      "VendorIds" : [
+        "TPM:STM"
+      ],
+      "Version" : "7.2.2.0",
+      "VersionFormat" : "quad",
+      "Icons" : [
+        "computer"
+      ],
+      "Created" : 1765958400,
+      "UpdateError" : "Updating disabled due to TPM ownership"
+    }
+  ]
+}

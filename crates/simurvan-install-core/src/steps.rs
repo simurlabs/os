@@ -3055,6 +3055,43 @@ fn install_steps<E: Exec>(
             simurvan_system::state::FSTRIM_TIMER,
         ],
     )?;
+    // Firmware (ADR 0221, ADR 0068 decision 5): fwupd's settings (share
+    // nothing with the local network), the LVFS remote off until the
+    // person says yes, and nothing that asks the network on its own:
+    // fwupd's refresh timer and passim, its peer cache, masked.
+    {
+        use simurvan_system::firmware as fw;
+        chroot(
+            m,
+            env,
+            STEPS[9],
+            &[
+                "install",
+                "-m",
+                "0640",
+                fw::SHIPPED_FWUPD_CONF,
+                fw::FWUPD_CONF,
+            ],
+        )?;
+        chroot(
+            m,
+            env,
+            STEPS[9],
+            &[
+                "install",
+                "-m",
+                "0644",
+                fw::SHIPPED_LVFS_CONF,
+                fw::LVFS_CONF,
+            ],
+        )?;
+        chroot(
+            m,
+            env,
+            STEPS[9],
+            &["systemctl", "mask", fw::REFRESH_TIMER, fw::PASSIM],
+        )?;
+    }
     // The rows left for the first boot with a network (ADR 0045): their
     // timer, which installs them once a network is there. A refusal is a
     // note: the rows stay pending and doctor names them.
@@ -6365,6 +6402,27 @@ mod install_tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn firmware_is_installed_silent_on_the_network() {
+        // ADR 0221: fwupd's settings and the LVFS remote (off) copied into
+        // place, fwupd's refresh timer and passim masked, nothing enabled
+        // that would ask the network before the person says yes.
+        let (_t, seen, _events, _v) =
+            hardware_install("laptop-intel-nvidia-turing.txt", script(), &TURING);
+        for want in [
+            "arch-chroot /mnt install -m 0640 /usr/share/simurvan/fwupd/fwupd.conf /etc/fwupd/fwupd.conf",
+            "arch-chroot /mnt install -m 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf",
+            "arch-chroot /mnt systemctl mask fwupd-refresh.timer passim.service",
+        ] {
+            assert!(seen.iter().any(|c| c == want), "{want}: {seen:?}");
+        }
+        assert!(
+            !seen.iter().any(|c| c.contains("systemctl enable")
+                && (c.contains("fwupd-refresh") || c.contains("passim"))),
+            "{seen:?}"
+        );
     }
 
     #[test]

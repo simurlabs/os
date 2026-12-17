@@ -38,8 +38,8 @@ def group(g):
     return [a["id"] for a in acts if a.get("group") == g]
 
 ok("Update and System are groups; Session is not", [g["id"] for g in doc.get("groups", [])][-2:] == ["update", "system"] and "session" not in [g["id"] for g in doc.get("groups", [])])
-ok("Update holds the update, earlier systems, time, password and the restarts, in that order",
-   group("update") == ["panel:updates", "shell:earlier", "sys:time-sync", "panel:time", "sys:password",
+ok("Update holds the update, earlier systems, firmware, time, password and the restarts, in that order",
+   group("update") == ["panel:updates", "shell:earlier", "panel:firmware", "sys:time-sync", "panel:time", "sys:password",
                        "sys:wifi-restart", "sys:bluetooth-restart", "sys:sound-restart", "sys:shell-restart"])
 ok("System holds About, the health check and the session, Shut down last",
    group("system") == ["panel:about", "sys:doctor", "power:lock", "power:suspend", "power:hibernate",
@@ -72,7 +72,7 @@ ok("the power panel shows the firmware setup only where it can, and asks once mo
 ok("the power panel opens with the menu's choice ready", "Ui.powerAsk" in power and "disarm.restart()" in power)
 
 ui = rd("shell/services/Ui.qml")
-ok("About and Time zone are panels", '"about", "time"]' in ui
+ok("About and Time zone are panels", '"about", "time"' in ui
    and os.path.isfile(os.path.join(root, "shell/panels/pages/AboutPage.qml"))
    and os.path.isfile(os.path.join(root, "shell/panels/pages/TimePage.qml")))
 about = rd("shell/panels/pages/AboutPage.qml")
