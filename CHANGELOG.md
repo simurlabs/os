@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Keyboard, Media and Wi-Fi pass the installed-system panel test; ADR 0228)
+
+- Keyboard: a layout with no variant could not be changed from the panel or `simurvan keyboard set` ("`de` has no variant `[[EMPTY]]` here"): Hyprland prints `[[EMPTY]]` for an empty string option, and `simurvan keyboard get` read it as a variant and an xkb option. It is read as empty now, in the text and in `-j`'s `str`.
+
 ### Fixed (Bluetooth restart answers at once with no adapter)
 
 - `simurvan system bluetooth-restart` (Update › Restart Bluetooth) no longer hangs on a computer with no Bluetooth adapter: with none listed in `/sys/class/bluetooth` it says at once "Bluetooth was not restarted: No Bluetooth adapter found.", as the Bluetooth panel says it, and asks no `bluetoothctl`, which waited for BlueZ for ever (bluetooth.service does not start without an adapter). With an adapter every `bluetoothctl` is stopped after 10 s, so one that gets no answer from BlueZ ends with "BlueZ is not running."; a working adapter restarts as before. Tests: `system_panel` unit tests (fail before), `tests/panels_e2e_test.sh`; `tests/e2e/panels-guest.sh` expects the panel's words.
