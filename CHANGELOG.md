@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Media names the track and its app; ADR 0226)
+
+- The Media panel's large line is the track's title (two lines at most), with "artist · app" under it; playing or paused is said by the play button and the bar. The cover is larger (164 px) at the left with the playing app's icon on its corner, and the title, its line and the three buttons stand beside it. More than one player: a chip each with its app's icon and a dot while it plays. Where the player has them, its own volume (a row with a percentage; ↑ and ↓ by 5%), shuffle (S) and repeat (R: off, playlist, track). The time left is shown as "−3:56"; a press or drag on the line seeks, 0 to 9 jump to 0% to 90%. The keys at the foot name only what the player can do. Tests: `tests/shell_media_test.sh` (pure part in `shell/services/MediaLogic.js`, run with node). Changed expectations: the ADR 0209 cover check wants 164 px.
+
 ### Changed (Notifications say what matters, mute an app; ADR 0225)
 
 - The notification centre names the most important notification under its count, in words ("Battery low, 12% left"): a critical one first, else the newest unread; why cards wait still takes that line while it holds. Critical notifications come first in the list, their app first. Do not disturb is one row of chips, Off, 1 hour, Until morning (07:00, or the end of quiet hours when they are on) and On, and says when it ends ("Until 18:05"); the end is kept with the history and turns do not disturb off by itself, and turning it off from the bar or the menu forgets it. Each app's header shows its icon and how many; a notification that carries a picture shows it small at its right (local or from the sender, never fetched). M on a notification, or the bell on its app's header, mutes that app: its cards go straight to the centre, still counted, and a critical one still shows; muted apps are kept. Tests: `tests/shell_notifications_test.sh`. Changed expectations: `tests/shell_hci_test.sh` lets the app's header show its icon and count (ADR 0208 had none).

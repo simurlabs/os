@@ -26,6 +26,7 @@
 - پنل‌های Wi-Fi، صدا، بلوتوث، باتری، نمایشگر، کیبورد و تاچ‌پد، و تقویم، توسط [@itscallssh](https://github.com/itscallssh)
 - همه‌ی پنل‌ها یک‌جور جواب می‌دن و خلوت‌ترن، توسط [@itscallssh](https://github.com/itscallssh)
 - پنل Media ساده و کامل: اول در حال پخش یا مکث، کاور مربعی بزرگ، جابه‌جایی با Shift و فلش‌ها، توسط [@itscallssh](https://github.com/itscallssh)
+- Media اول اسم آهنگ رو می‌گه و آیکون اپ روی کاوره، برای هر پخش‌کننده یه چیپ، صدا و شافل و تکرار خود پخش‌کننده، زمان باقی‌مونده و کشیدن برای جابه‌جایی، توسط [@itscallssh](https://github.com/itscallssh)
 - پنل Updates: به‌روزرسانی با یک کلید، دیدن تغییرات، برگشت به سیستم قبلی، توسط [@itscallssh](https://github.com/itscallssh)
 - Wi-Fi با کلمه می‌گه اتصال چقدر خوبه، با یک نمودار زنده، چهار کاشی ابزار و شبکه‌های ذخیره‌شده اول، توسط [@itscallssh](https://github.com/itscallssh)
 - بلوتوث دستگاه‌های وصل رو کارت‌وار با باتری‌شون نشون می‌ده و اول می‌گه باتری کدوم داره تموم می‌شه یا صدا از کجا پخش می‌شه، توسط [@itscallssh](https://github.com/itscallssh)
