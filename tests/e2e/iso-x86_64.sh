@@ -10,7 +10,9 @@
 # reinstalls and neither sees the other's changes: canary (boots 1 to 8,
 # the updates, undo, rollback, power cut and failed trial; boot 1 also
 # the desktop at work by its keys, the time from the login to the shell,
-# and its login screen and desktop screens judged by their pixels here)
+# and its login screen and desktop screens judged by their pixels here;
+# then every panel of the shell at work, ADR 0228, its PANEL lines shown
+# in this job's log as they come)
 # and kernel (a
 # real kernel update from the fresh install, boots 8 to 12; then a hardware
 # row's settings through the later path, undone and applied, and a rollback
@@ -93,6 +95,10 @@ install -m644 "$HERE/repo-frozen-lib.sh" "$WORK/www/guest/repo-frozen-lib.sh"
 install -m644 "$HERE/iso-e2e.service" "$WORK/www/guest/iso-e2e.service"
 # The app that asks the portal for a file chooser (iso-guest.sh, boot 1).
 install -m755 "$HERE/portal_chooser.py" "$WORK/www/guest/portal_chooser.py"
+# Every panel of the desktop shell at work, and the media player it drives
+# (iso-guest.sh, boot 1, ADR 0228).
+install -m644 "$HERE/panels-guest.sh" "$WORK/www/guest/panels-guest.sh"
+install -m755 "$HERE/mpris_player.py" "$WORK/www/guest/mpris_player.py"
 # The installer, for its dry run on the installed system (iso-guest.sh).
 cp -r -- "$HERE/../../installer" "$WORK/www/guest/installer"
 # install.sh reads system/usr/share/simurvan/baseline.conf (ADR 0222).
@@ -168,14 +174,21 @@ vm() { # vm <name> <disk> <vars> <seconds> <extra qemu args...>: serial log $WOR
         QMP_LAYOUT=$layout QMP_SHOT_ACKS=$WORK/www/shots python3 "$HERE/qmp_shots.py" "$sock" "$WORK/shots" "$name" "${ISO_E2E_SHOT_INTERVAL:-1}" \
         "$log" E2E-GREETER-READY "$E2E_PASSWORD" &
     shooter=$!
-    local rc=0
+    local rc=0 qpid
+    : >"$log"
     timeout "$limit" qemu-system-x86_64 -machine q35 "${accel[@]}" -smp 2 -m 4096 \
         -qmp "unix:$sock,server,nowait" \
         -drive "if=pflash,format=raw,readonly=on,file=$code" \
         -drive "if=pflash,format=raw,file=$nvram" \
         -drive "file=$disk,if=virtio,format=qcow2" \
         -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= \
-        -display none -serial "file:$log" -no-reboot "$@" || rc=$?
+        -display none -serial "file:$log" -no-reboot "$@" &
+    qpid=$!
+    # ADR 0228: the panels' lines in this job's log while the VM runs
+    # (the desktop is up, each panel's result as it ends, the total).
+    tail -n +1 -F --pid="$qpid" -- "$log" 2>/dev/null | grep -a --line-buffered -E 'E2E: (PANELS:|PANEL )' |
+        sed -u "s/^.*E2E: /[$name] /" &
+    wait "$qpid" || rc=$?
     wait "$shooter" 2>/dev/null || true
     e2e_time_limit "$name" "$rc" "$limit" "$(limit_var_of "$limit")"
     printf '%s\t%s\t%s\n' "$name" "$((SECONDS - t0))" "$([[ $rc == 124 ]] && echo timeout || echo ended)" >>"$WORK/timings.tsv"
@@ -436,6 +449,20 @@ elif [[ -n $missing ]]; then
     ok=0
 else
     say "PASS the installed system read the simurvan channels from the copy frozen when the job started, and found all it asked for"
+fi
+# ADR 0228: every panel of the shell at work on boot 1, one line each
+# (iso-guest.sh, panels-guest.sh); a boot 1 that never got there failed.
+if grep -aq 'E2E: PANELS: [0-9]* of [0-9]* panels passed' "$WORK/boot1.log" 2>/dev/null; then
+    grep -ah 'E2E: PANEL' "$WORK/boot1.log" | sed 's/^.*E2E: /    /'
+    if grep -aq 'E2E: PANEL [a-z]*: FAIL' "$WORK/boot1.log"; then
+        say "FAIL a panel of the desktop shell does not work on the installed system (PANEL lines above)"
+        ok=0
+    else
+        say "PASS every panel of the desktop shell works on the installed system ($(grep -aoE 'PANELS: [0-9]+ of [0-9]+ panels passed' "$WORK/boot1.log" | head -n1))"
+    fi
+else
+    say "FAIL the panels of the desktop shell were not tested on boot 1 (no 'PANELS: ... panels passed' line in boot1.log)"
+    ok=0
 fi
 for c in canary:boot kernel:kernel-boot; do
     if grep -aq 'E2E-RESULT PASS' "$WORK/${c#*:}"[0-9]*.log 2>/dev/null; then

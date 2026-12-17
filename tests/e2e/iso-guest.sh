@@ -8,7 +8,8 @@
 #
 #   boot 1  the fresh install: the login screen and the desktop, the time
 #           from the login to the shell, the desktop used by its keys
-#           (windows, floating, workspaces, launcher, file chooser); no failed
+#           (windows, floating, workspaces, launcher, file chooser), every
+#           panel of the shell at work (panels-guest.sh, ADR 0228); no failed
 #           unit, no error in the kernel's or any service's log, the
 #           network up by itself; layout, boot, doctor, services, desktop
 #           programs; install.sh --dry-run as the user; the signed simurvan
@@ -79,6 +80,9 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/hw-settings-guest.sh"
 # units in $STATE/journal/<chain>-stage<n>.log before the boot ends.
 # shellcheck source=e2e/journal-lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/journal-lib.sh"
+# Every panel of the desktop shell at work (boot 1, ADR 0228).
+# shellcheck source=e2e/panels-guest.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/panels-guest.sh"
 e2e_journal_keep 5
 # ADR 0041: what the installed system carries of each hop of the boot
 # screen's frame handed on, and when the desktop is on the screen.
@@ -1049,8 +1053,11 @@ fallback_image_ok() {
 stage1() {
     say "boot 1: the fresh install"
     login_screen
+    panels_up
     clean_boot
     desktop_actions
+    # Every panel by its keys, its devices made here (ADR 0228).
+    panels_e2e
     local secs o doc
     secs=$(cat "$STATE/install-seconds" 2>/dev/null || echo 99999)
     ((secs < 900)) && pass "installed from the ISO in ${secs}s (< 15 min)" || fail "install time" "${secs}s"

@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # the checks are code in single quotes, expanded by the inner shell
+# The installed system's test of every panel of the desktop shell (ADR
+# 0228: tests/e2e/panels-guest.sh, run by iso-guest.sh on boot 1 in the
+# ISO E2E's x86_64 VM), checked here without a VM:
+#   - every page the shell has (Ui.pages) has its run there, ends with its
+#     own PANEL line and is opened by its key (actions.json) through keys
+#     the runner can type (qmp_shots.py), or by the very command its key
+#     runs (keys.lua) where the VM's keyboard cannot type it;
+#   - each check calls what the shell's service calls: the same simurvan
+#     subcommands and options, the same keys the page answers to, the same
+#     hardware keys' commands (keys.lua), the same files and layers. A
+#     service or page that changes its command or key fails here until
+#     the guest follows it (drift);
+#   - the shell answers `qs ipc call shell page`, the guest is wired into
+#     boot 1 and the runner (files served, PANEL lines shown live, a boot 1
+#     without the panels' total fails the job);
+#   - the summary lines' form, from the guest's own functions;
+#   - the stand-in media player answers MPRIS on a private session bus
+#     (when dbus-run-session and gdbus are here; said when not).
+# Needs bash, jq, python3, grep, sed.
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+G=$ROOT/tests/e2e/panels-guest.sh
+S=$ROOT/shell
+PASS=0 FAIL=0
+check() { # check NAME CMD...
+    local name=$1 out
+    shift
+    if out=$("$@" 2>&1); then PASS=$((PASS + 1)); else
+        FAIL=$((FAIL + 1))
+        printf 'FAIL %s\n' "$name"
+        [[ -n $out ]] && printf '%s\n' "$out" | tail -n 15
+    fi
+}
+has() { grep -qF -- "$2" "$1"; }      # has FILE TEXT
+both() { has "$1" "$2" && has "$G" "$3"; } # both SERVICE-FILE ITS-TEXT GUEST-TEXT
+
+check "the guest script is there" test -f "$G"
+[[ -f $G ]] || { printf 'panels_e2e_test: %d passed, %d failed\n' "$PASS" "$FAIL"; exit 1; }
+check "it parses" bash -n "$G"
+
+# ---------------------------------------------------------------- every panel
+mapfile -t PAGES < <(sed -n 's/^ *readonly property var pages: \[\(.*\)\].*$/\1/p' "$S/services/Ui.qml" | tr -d '" ' | tr ',' '\n')
+check "the shell lists its pages (Ui.pages)" test "${#PAGES[@]}" -ge 16
+for p in "${PAGES[@]}"; do
+    check "$p: the page has its file" test -f "$S/panels/pages/${p^}Page.qml"
+    check "$p: the guest has its run" grep -qE "^panel_${p}(_a)?\(\) \{" "$G"
+    check "$p: panels_e2e runs it" grep -qE "^    panel_${p}(_a)?( |$)" "$G"
+    check "$p: opened by its key and closed by Escape (panel_sweep)" grep -qE "panel_sweep $p( |$)" "$G"
+    check "$p: its own PANEL line (panel_end)" grep -qE "panel_end $p$" "$G"
+    bind=$(jq -r --arg id "panel:$p" 'first(.actions[] | select(.id == $id) | .bind) // empty' "$ROOT/system/usr/share/simurvan/actions.json")
+    check "$p: actions.json binds it to a key" test -n "$bind"
+    check "$p: its key runs the shell's toggle of it" test "$(jq -r --arg id "panel:$p" 'first(.actions[] | select(.id == $id) | .do)' "$ROOT/system/usr/share/simurvan/actions.json")" = "shell:toggle $p"
+    chord=$(bash -c 'say() { :; }; source "$1"; chord_of "$2"' _ "$G" "$bind")
+    if [[ -n $chord ]]; then
+        check "$p: the runner types its key $bind as $chord" python3 -c '
+import sys; sys.path.insert(0, sys.argv[1]); import qmp_shots
+k = qmp_shots.keys_of(sys.argv[2], "de")
+want = ["meta_l"] + [m.lower() for m in sys.argv[3].replace(" ", "").split("+")[:-1]]
+assert len(k) == 1 and k[0][:-1] == want, k' "$ROOT/tests/e2e" "$chord" "$bind"
+    else
+        check "$p: a key the VM's keyboard cannot type ($bind) is opened by its key's own command" \
+            bash -c 'grep -qF "local panel = \"qs -p /usr/share/simurvan/shell ipc call shell\"" "$1" && grep -qF "as_saman qs -p \"\$PANELS_SHELL\" ipc call shell" "$2" && grep -qF "qs_ipc toggle \"\$1\"" "$2" && grep -qxF "PANELS_SHELL=/usr/share/simurvan/shell" "$2"' _ "$ROOT/system/usr/share/simurvan/hypr/keys.lua" "$G"
+    fi
+done
+check "the guest checks at run time that it has a run for every page of the installed shell" \
+    grep -qF 'the shell has page $p and panels-guest.sh has no run for it' "$G"
+check "the shell says which page is open (qs ipc call shell page)" has "$S/shell.qml" 'function page(): string { return Ui.page; }'
+check "a panel is the layer simurvan-panel, Escape goes back" bash -c 'grep -qF "WlrLayershell.namespace: \"simurvan-panel\"" "$1" && grep -qF "if (k === Qt.Key_Escape) Ui.back();" "$1" && grep -qF "layer_up simurvan-panel" "$2" && grep -qF "keys \"{esc}\"" "$2"' _ "$S/panels/Panel.qml" "$G"
+
+# ---------------------------------------------------------------- the services' commands
+check "wifi: joins as the panel does (WifiArgs.connect)" bash -c 'grep -qF "[\"wifi\", \"connect\"].concat(withPassword ? [\"--password-stdin\"] : [], sign, [\"--\", ssid])" "$1" && grep -qF "simurvan wifi connect --password-stdin -- \"\$PANELS_SSID\"" "$2"' _ "$S/services/WifiArgs.js" "$G"
+check "wifi: a saved network joins with no password (Status.connect with none)" both "$S/services/WifiArgs.js" '["wifi", "connect"]' 'simurvan wifi connect -- "$PANELS_SSID"'
+check "wifi: forgets as the panel does (WifiArgs.forget)" both "$S/services/WifiArgs.js" '["wifi", "forget", "--", ssid]' 'simurvan wifi forget -- "$PANELS_SSID"'
+check "wifi: lists as the panel does" both "$S/services/Status.qml" '["simurvan", "wifi", "list"].concat(rescan ? ["--rescan"] : [])' 'simurvan wifi list --rescan'
+check "wifi: the switch (Status.setWifi)" bash -c 'grep -qF "run([\"wifi\", on ? \"on\" : \"off\"]" "$1" && grep -qF "simurvan wifi off" "$2" && grep -qF "simurvan wifi on" "$2"' _ "$S/services/Status.qml" "$G"
+check "wifi: disconnect (Status.disconnect)" both "$S/services/Status.qml" 'run(["wifi", "disconnect"]' 'simurvan wifi disconnect'
+check "wifi: 1 to 9 pick a row, its password field submits on Enter" bash -c 'grep -qF "event.key >= Qt.Key_1 && event.key <= Qt.Key_9 && !root.typing" "$1" && grep -qF "onAccepted: root.submit()" "$1" && grep -qF "keys \"1\"" "$2" && grep -qF "keys \"\$PANELS_PASS{ret}\"" "$2"' _ "$S/panels/pages/WifiPage.qml" "$G"
+check "wifi: Delete twice on a saved row forgets it (WifiRow)" bash -c 'grep -qF "(event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) && net.known" "$1" && grep -qF "Status.forget(net.ssid)" "$1" && [[ $(grep -cF "keys \"{del}\"" "$2") -ge 2 ]]' _ "$S/components/WifiRow.qml" "$G"
+check "wifi: the link the readout is made from" both "$S/services/Net.qml" '["simurvan", "net", "link"]' 'simurvan net link'
+
+check "keyboard: set, layouts as --layout=L[:V] (Keyboard.arg)" bash -c 'grep -qF "[\"simurvan\", \"keyboard\", \"set\"]" "$1" && grep -qF "\"--layout=\" + l.layout + (l.variant ? \":\" + l.variant : \"\")" "$1" && grep -qF "\"--layout=\" + .[0] + (if .[1] != \"\" then \":\" + .[1] else \"\" end)" "$2" && grep -qF "simurvan keyboard set" "$2"' _ "$S/services/Keyboard.qml" "$G"
+check "keyboard: the switch key and repeat (setSwitch, setRepeat)" bash -c 'grep -qF "\"--switch=\" + option" "$1" && grep -qF "\"--repeat-rate=\" + rate, \"--repeat-delay=\" + delay" "$1" && grep -qF "\"--switch=\$sw\"" "$2" && grep -qF -- "--repeat-rate=40 --repeat-delay=300" "$2"' _ "$S/services/Keyboard.qml" "$G"
+check "keyboard: use a layout (Keyboard.use)" both "$S/services/Keyboard.qml" '["hyprctl", "switchxkblayout", "all", String(i)]' 'in_session 20 hyprctl switchxkblayout all 1'
+check "keyboard: next and get" bash -c 'grep -qF "[\"simurvan\", \"keyboard\", \"next\"]" "$1" && grep -qF "[\"simurvan\", \"keyboard\", \"get\"]" "$1" && grep -qF "simurvan keyboard next" "$2" && grep -qF "simurvan keyboard get" "$2"' _ "$S/services/Keyboard.qml" "$G"
+check "keyboard: the bar's panel picks a chip with Right/Left and Enter" bash -c 'grep -qF "k === Qt.Key_Right || k === Qt.Key_L" "$1" && grep -qF "root.pick(chips.at)" "$1" && grep -qF "keys \"{right}\" 0.5" "$2" && grep -qF "keys \"{ret}\" 1.5" "$2"' _ "$S/panels/pages/KeyboardPage.qml" "$G"
+check "keyboard: it runs last (the runner types with the keyboard it changes)" bash -c 'sed -n "/^panels_e2e() {/,/^}/p" "$1" | grep -E "^    panel_[a-z_]+( |$)" | tail -n1 | grep -q "panel_keyboard"' _ "$G"
+
+check "display: list, try with mode/scale/transform, revert (DisplayPage)" bash -c 'grep -qF "[\"simurvan\", \"monitors\", \"list\"]" "$1" && grep -qF "tryer.command = [\"simurvan\", \"monitors\", \"try\", root.cur.name," "$1" && grep -qF "\"--mode\", root.mode.width + \"x\" + root.mode.height + \"@\" + root.mode.refresh," "$1" && grep -qF "\"--scale\", String(root.step / 120), \"--transform\"" "$1" && grep -qF "[\"simurvan\", \"monitors\", \"revert\"]" "$1" && grep -qF "simurvan monitors try \"\$name\" --mode \"\$mode\" --scale \"\$scale\" --transform" "$2" && grep -qF "simurvan monitors revert" "$2" && grep -qF "simurvan monitors list" "$2" && grep -qF "{mode: \"\\(\$s.width)x\\(\$s.height)@\\(\$s.refresh)\"" "$2"' _ "$S/panels/pages/DisplayPage.qml" "$G"
+
+check "sound: a volume row takes 4 (40%), M (mute), Right (+5%)" bash -c 'grep -qF "set((k - Qt.Key_0) * 10)" "$1" && grep -qF "k === Qt.Key_M) { root.muteToggled()" "$1" && grep -qF "? 1 : 5;" "$1" && grep -qF "keys \"4\"" "$2" && grep -qF "vol_near \"\$a\" 0.40" "$2" && grep -qF "vol_near \"\$a\" 0.45" "$2"' _ "$S/components/VolumeRow.qml" "$G"
+for c in 'wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+' 'wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-' 'wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle' 'wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle' 'playerctl play-pause'; do
+    check "the hardware key's command, as keys.lua runs it: $c" both "$ROOT/system/usr/share/simurvan/hypr/keys.lua" "run(\"$c\")" "in_session 20 $c"
+done
+
+check "media: Space toggles, Right next, Up volume, digits jump (MediaPage, Media)" bash -c 'grep -qF "if (key === Qt.Key_Space) {" "$1" && grep -qF "Media.next();" "$1" && grep -qF "Media.stepVolume(key === Qt.Key_Up ? 1 : -1)" "$1" && grep -qF "Media.jump(key - Qt.Key_0)" "$1" && grep -qF "return length * d / 10;" "$3" && grep -qF "keys \"{space}\"" "$2" && grep -qF "keys \"{right}\"" "$2" && grep -qF "keys \"{up}\"" "$2" && grep -qF "keys \"5\"" "$2"' _ "$S/panels/pages/MediaPage.qml" "$G" "$S/services/MediaLogic.js"
+
+check "notifications: the centre is kept in notifications.json with the muted apps" bash -c 'grep -qF "\"/.local/state\")) + \"/simurvan/notifications.json\"" "$1" && grep -qF "muted: root.muted," "$1" && grep -qF "NOTES=/home/saman/.local/state/simurvan/notifications.json" "$2" && grep -qF "(.muted // [])" "$2"' _ "$S/services/Notifications.qml" "$G"
+check "notifications: M on a card's row mutes its app" bash -c 'grep -qF "k === Qt.Key_M && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))" "$1" && grep -qF "keys \"m\" 1" "$2"' _ "$S/panels/pages/NotificationsPage.qml" "$G"
+check "notifications: cards are the layer simurvan-notifications" both "$S/bar/Toasts.qml" 'WlrLayershell.namespace: "simurvan-notifications"' 'layer_up simurvan-notifications'
+check "notifications: do not disturb as the switch sets it (Status.setDnd)" bash -c 'grep -qF "run([\"dnd\", on ? \"on\" : \"off\"])" "$1" && grep -qF "simurvan dnd on" "$2" && grep -qF "simurvan dnd off" "$2"' _ "$S/services/Status.qml" "$G"
+check "notifications: what the shell reads of it comes every 30 s (the guest waits 36)" bash -c 'grep -A1 "long, default_value_t = 30" "$1" | grep -q helper_interval && grep -qF "DND_AT + 36" "$2"' _ "$ROOT/crates/simurvan-cli/src/main.rs" "$G"
+
+check "battery: low is 15% or less, the status' fields" bash -c 'grep -qF "pub const LOW_PERCENT: u8 = 15;" "$1" && grep -qF "pub percent: u8," "$1" && grep -qF "pub low: bool," "$1" && grep -qF "battery 12 discharging off" "$2" && grep -qF ".percent == \$p and .state == \$st and .low == \$low" "$2"' _ "$ROOT/crates/simurvan-status/src/battery.rs" "$G"
+
+check "time, about: the panels' commands" bash -c 'grep -qF "[\"simurvan\", \"system\", \"time\"]" "$1" && grep -qF "[\"simurvan\", \"system\", \"about\"]" "$1" && grep -qF "\"timezone\"" "$1" && grep -qF "simurvan system time" "$2" && grep -qF "simurvan system about" "$2" && grep -qF "simurvan system timezone" "$2"' _ "$S/services/System.qml" "$G"
+check "bluetooth: its restart's words with no adapter" bash -c 'grep -qF "There is no Bluetooth adapter, or it is blocked." "$1" && grep -qF "\"bluetooth-restart\"" "$3" && grep -qF "simurvan system bluetooth-restart" "$2" && grep -qF "no Bluetooth adapter" "$2"' _ "$ROOT/crates/simurvan-cli/src/system_panel.rs" "$G" "$S/services/System.qml"
+check "updates: the check" both "$S/services/Updates.qml" '["simurvan", "update", "--dry-run", "--json"]' 'simurvan update --dry-run --json'
+check "firmware: the status" both "$S/services/Firmware.qml" '["simurvan", "firmware", "status"]' 'simurvan firmware status'
+check "project: the list" both "$S/services/Projects.qml" '["simurvan", "project", "list"]' 'simurvan project list'
+check "power: what its rows run is what logind is asked about" bash -c 'grep -qF "reboot: [\"systemctl\", \"reboot\"]" "$1" && grep -qF "poweroff: [\"systemctl\", \"poweroff\"]" "$1" && grep -qF "for m in CanPowerOff CanReboot" "$2" && ! grep -qE "systemctl (--dry-run )?(reboot|poweroff)\b" <(grep -v "^ *#" "$2" | grep -v "rows run")' _ "$S/panels/pages/PowerPage.qml" "$G"
+check "keys: the list the panel shows is actions.json, compared with hyprctl -j binds" bash -c 'grep -qF "actions.json" "$1" && grep -qF "hyprctl -j binds" "$2" && grep -qF "/usr/share/simurvan/actions.json" "$2"' _ "$ROOT/system/usr/share/simurvan/hypr/keys.lua" "$G"
+check "commands that ask polkit run inside the session (Hyprland's exec), as the shell's do" grep -qF 'hyprctl dispatch "hl.dsp.exec_cmd(\"$n.sh\")"' "$G"
+
+# ---------------------------------------------------------------- wiring
+check "iso-guest.sh sources it, says the desktop is up and runs it on boot 1" bash -c 'grep -qF "source \"\$(dirname -- \"\${BASH_SOURCE[0]}\")/panels-guest.sh\"" "$1" && sed -n "/^stage1() {/,/^}/p" "$1" | grep -qx "    panels_up" && sed -n "/^stage1() {/,/^}/p" "$1" | grep -qx "    panels_e2e"' _ "$ROOT/tests/e2e/iso-guest.sh"
+check "the runner serves it and the media player" bash -c 'grep -qF "install -m644 \"\$HERE/panels-guest.sh\" \"\$WORK/www/guest/panels-guest.sh\"" "$1" && grep -qF "install -m755 \"\$HERE/mpris_player.py\" \"\$WORK/www/guest/mpris_player.py\"" "$1"' _ "$ROOT/tests/e2e/iso-x86_64.sh"
+check "the runner shows the PANEL lines while the VM runs" bash -c 'grep -qF "tail -n +1 -F --pid=\"\$qpid\" -- \"\$log\"" "$1" && grep -qF "E2E: (PANELS:|PANEL )" "$1"' _ "$ROOT/tests/e2e/iso-x86_64.sh"
+check "a boot 1 without the panels' total, or with a failed panel, fails the job" bash -c 'grep -qF "the panels of the desktop shell were not tested on boot 1" "$1" && grep -qF "E2E: PANEL [a-z]*: FAIL" "$1"' _ "$ROOT/tests/e2e/iso-x86_64.sh"
+check "the runner types Delete and Super+Ctrl chords" python3 -c '
+import sys; sys.path.insert(0, sys.argv[1]); import qmp_shots
+assert qmp_shots.keys_of("{del}", "de") == [["delete"]]
+assert qmp_shots.keys_of("{super-ctrl-esc}", "de") == [["meta_l", "ctrl", "esc"]]
+assert qmp_shots.keys_of("{super-ctrl-}", "us") == []' "$ROOT/tests/e2e"
+
+# ---------------------------------------------------------------- its lines
+lines=$(bash -c 'say() { printf "E2E: %s\n" "$*"; }; pass() { say "PASS $1"; }; fail() { say "FAIL $1: $2"; }
+source "$1"; PANEL_NAME=wifi; pok "a"; pok "b"; panel_end wifi
+PANEL_NAME=sound; pok "a"; pbad "it went wrong" "detail"; pbad "second"; panel_end sound; panel_end calendar' _ "$G" 2>&1)
+check "a panel that passed: PANEL wifi: PASS 2/2" grep -qx 'E2E: PANEL wifi: PASS 2/2' <<<"$lines"
+check "a panel that failed: PANEL sound: FAIL 1/3 and its first reason" grep -qx 'E2E: PANEL sound: FAIL 1/3 it went wrong' <<<"$lines"
+check "a panel with no check is a failure" grep -qx 'E2E: PANEL calendar: FAIL 0/0 no check ran' <<<"$lines"
+check "each check is a PASS/FAIL line of iso-guest.sh, named by its panel" grep -qx 'E2E: FAIL panel sound: it went wrong: detail' <<<"$lines"
+check "the desktop up and the total are said" bash -c 'grep -qF "say \"PANELS: system up" "$1" && grep -qF "say \"PANELS: \$passed of \$all panels passed" "$1"' _ "$G"
+
+# ---------------------------------------------------------------- the media player
+if command -v dbus-run-session >/dev/null && command -v gdbus >/dev/null && python3 -c 'import ctypes; ctypes.CDLL("libgio-2.0.so.0")' 2>/dev/null; then
+    W=$(mktemp -d)
+    trap 'rm -rf -- "$W"' EXIT
+    cat >"$W/run.sh" <<'EOF'
+python3 "$1" "$2/log" &
+pid=$!
+D=(gdbus call --session -d org.mpris.MediaPlayer2.simurvan_e2e -o /org/mpris/MediaPlayer2)
+for _ in $(seq 1 50); do "${D[@]}" -m org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2.Player PlaybackStatus >/dev/null 2>&1 && break; sleep 0.1; done
+{
+    "${D[@]}" -m org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2.Player PlaybackStatus
+    "${D[@]}" -m org.mpris.MediaPlayer2.Player.PlayPause
+    "${D[@]}" -m org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2.Player PlaybackStatus
+    "${D[@]}" -m org.mpris.MediaPlayer2.Player.Next
+    "${D[@]}" -m org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2.Player Metadata
+    "${D[@]}" -m org.mpris.MediaPlayer2.Player.SetPosition /org/simurvan/e2e/track/2 120000000
+    "${D[@]}" -m org.freedesktop.DBus.Properties.Set org.mpris.MediaPlayer2.Player Volume '<0.55>'
+    "${D[@]}" -m org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2.Player Volume
+} >"$2/out" 2>&1
+kill "$pid"
+EOF
+    timeout 60 dbus-run-session -- bash "$W/run.sh" "$ROOT/tests/e2e/mpris_player.py" "$W" >/dev/null 2>&1
+    check "the media player plays, then PlayPause pauses it" bash -c 'grep -qF "(<'"'"'Playing'"'"'>,)" "$1" && grep -qF "(<'"'"'Paused'"'"'>,)" "$1"' _ "$W/out"
+    check "Next is the second track, with its length and trackid" grep -qF "'xesam:title': <'Panels Track Two'>" "$W/out"
+    check "every call is in its log, as the guest reads it" bash -c 'printf "started\nPlayPause\nNext\nSetPosition 120000000\nVolume 0.55\n" | cmp -s - "$1"' _ "$W/log"
+else
+    printf 'note: no dbus-run-session, gdbus or GIO here: the media player is not run (its MPRIS is checked in the VM only)\n'
+fi
+
+printf 'panels_e2e_test: %d passed, %d failed\n' "$PASS" "$FAIL"
+((FAIL == 0))

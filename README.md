@@ -43,6 +43,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 - Make the Media panel quiet and whole: playing or paused first, a large square cover, Shift+←/→ to seek, by [@itscallssh](https://github.com/itscallssh)
 - Make Media name the track and its app: the title first, the app's icon on the cover, chips for each player, its own volume, shuffle and repeat, the time left and drag to seek, by [@itscallssh](https://github.com/itscallssh)
 - Make the Keyboard panel only the answer: the layout typing now, the key that switches and your layouts as chips; every keyboard, touchpad and mouse setting moves to Setup › Keyboard in the menu, where Typing lists the languages with their layouts, by [@itscallssh](https://github.com/itscallssh)
+- Test every panel at work on the installed system in the end-to-end VM: each opens by its key, its own keys and commands drive virtual Wi-Fi, sound, battery, media, notifications, screen and keyboard, one result line per panel, by [@itscallssh](https://github.com/itscallssh)
 - Add an Updates panel: update with one key, see what changes, roll back to an earlier system, by [@itscallssh](https://github.com/itscallssh)
 - Make Wi-Fi say how good the connection is in words, with one live graph, four tool tiles and Saved networks first, by [@itscallssh](https://github.com/itscallssh)
 - Show connected Bluetooth devices as cards with their battery, and say first which battery is running out or where the sound plays, by [@itscallssh](https://github.com/itscallssh)

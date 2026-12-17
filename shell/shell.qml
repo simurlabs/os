@@ -100,6 +100,9 @@ ShellRoot {
         function bar(edge: string): void { Ui.setBarEdge(edge); }
         function open(page: string): void { Ui.open(page); Ui.keysShown = true; }
         function close(): void { Ui.close(); Ui.switcher = false; }
+        // The page open now, "" when none: what a key just opened, read
+        // back by scripts and the installed system's test (ADR 0228).
+        function page(): string { return Ui.page; }
         function projects(): void { Ui.toggleSwitcher(); }
         // The notification centre (ADR 0194).
         function notifications(): void { Ui.toggle("notifications"); Ui.keysShown = true; }
