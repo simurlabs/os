@@ -95,6 +95,9 @@ install -m644 "$HERE/iso-e2e.service" "$WORK/www/guest/iso-e2e.service"
 install -m755 "$HERE/portal_chooser.py" "$WORK/www/guest/portal_chooser.py"
 # The installer, for its dry run on the installed system (iso-guest.sh).
 cp -r -- "$HERE/../../installer" "$WORK/www/guest/installer"
+# install.sh reads system/usr/share/simurvan/baseline.conf (ADR 0222).
+install -Dm644 "$HERE/../../system/usr/share/simurvan/baseline.conf" \
+    "$WORK/www/guest/system/usr/share/simurvan/baseline.conf"
 # Which repository and key the installed system must use (iso-guest.sh).
 cp -- "$HERE/../../packaging/repo.conf" "$WORK/www/guest/repo.conf"
 cp -- "$POOL"/e2e-canary-*.pkg.tar.gz "$WORK/www/guest/pool/"

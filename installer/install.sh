@@ -51,7 +51,9 @@ read_packages() {
     while IFS= read -r line || [[ -n $line ]]; do
         line=${line%%#*}
         line=${line//[[:space:]]/}
-        [[ -n $line ]] && printf '%s\n' "$line"
+        # An if, not `[[ ]] &&`: a list ending in a comment must not make
+        # the function fail (the dry run said FAIL; ADR 0224 left one).
+        if [[ -n $line ]]; then printf '%s\n' "$line"; fi
     done <"$INSTALLER_DIR/packages/base.txt"
 }
 

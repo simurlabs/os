@@ -226,7 +226,7 @@ install_state() {
 installer_dry_run() {
     local d o before after steps
     d=$(mktemp -d /tmp/simurvan-installer.XXXXXX)
-    cp -r /root/e2e/installer "$d/" && chown -R saman: "$d" || { fail "installer dry run" "cannot copy the installer"; return; }
+    cp -r /root/e2e/installer /root/e2e/system "$d/" && chown -R saman: "$d" || { fail "installer dry run" "cannot copy the installer"; return; }
     before=$(install_state)
     o=$(out_of runuser -u saman -- env HOME=/home/saman NO_COLOR=1 bash "$d/installer/install.sh" --dry-run)
     after=$(install_state)
