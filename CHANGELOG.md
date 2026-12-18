@@ -5,6 +5,15 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Every app follows the theme; ADR 0237)
+
+- Every app draws the desktop theme's colours: Nautilus, the calculator, Disks, Papers and the other GTK 4 apps (libadwaita), the GTK 3 apps, btop, bat (with Neovim's syntax colours), fzf, LazyGit and mpv. Changing the theme in Appearance switches running libadwaita apps between dark and light at once, recolours btop, fzf, LazyGit and bat in the terminal, and gives every app the new colours when it starts again. Every new pair of text and background is checked at WCAG AA for all ten themes.
+- Chromium's new profiles start on the GTK theme, so they take the theme's colours too; a profile made before keeps its own choice (Settings, Appearance).
+- Configs of your own are kept: `~/.config/gtk-4.0/gtk.css`, `btop/btop.conf` and `mpv/mpv.conf` are placed only when missing (and said once when yours does not take the theme in), your `lazygit/config.yml` wins over the theme's, and a `FZF_DEFAULT_OPTS_FILE`, `LG_CONFIG_FILE` or `BAT_THEME` of yours is left alone. A GTK theme you chose in GSettings is kept.
+- `adw-gtk-theme` is one of the essential apps (about 2 MiB): the GTK 3 apps' theme is drawn over it.
+- `simurvan theme render gtk4|gtk3|btop|bat|fzf|lazygit|mpv`; `simurvan theme apply` writes fourteen theme files (GTK 3's under `~/.local/share/themes/Simurvan`), sets GSettings' `color-scheme` and `gtk-theme` for your own account, and tells a running btop to read its theme again.
+- Tests: `tests/theme_apps_test.sh` (in CI: GTK's own CSS parsers, libadwaita under a display through the settings portal, btop, fzf and LazyGit in a terminal, bat and mpv, the bashrc, the package's files), `tests/theme_login_test.sh` (fourteen files), `apps` and `theme_apply` unit tests, and the ISO E2E's installed-system check.
+
 ### Added (The Yaru icon theme; ADR 0236)
 
 - The desktop's icons are the Yaru icon theme: in Nautilus and other GTK apps, and in the Simurvan menu's apps and the bar. Adwaita fills in any icon Yaru does not have. It is our own package, `yaru-icon-theme`, built from the theme's pinned release (the icons alone, CC BY-SA 4.0, about 42 MiB installed), on the ISO and installed with the system. Your own icon theme setting still wins. A machine installed earlier gets it with `sudo pacman -S yaru-icon-theme`.
