@@ -97,8 +97,8 @@ pub fn base_packages(arch: Arch) -> Vec<&'static str> {
 
 /// The default apps and the programmer's and machine-learning tools every
 /// install gets (ADR 0028 decisions 6, 9): the apps the keys open (Nautilus,
-/// Neovim; foot and fuzzel are in base.txt; Chromium is not on the ISO:
-/// simurvan-apps-online installs it on the first boot with internet), the build and
+/// Neovim; foot and fuzzel are in base.txt; Chromium is on the medium for
+/// `x86_64` since ADR 0233, [`APPS_X86_64`]), the build and
 /// Python tool chain, everyday command-line tools and rootless containers
 /// (Podman, with its Docker-compatible command). GPU compute (CUDA, `ROCm`)
 /// is not here: the hardware report names it. Here, not in base.txt,
@@ -122,15 +122,69 @@ pub const DEVELOPER: [&str; 15] = [
     "podman-docker",
 ];
 
-/// [`base_packages`] for `arch`, [`DEVELOPER`] and the package names of a
-/// `base.txt` (comments and blank lines dropped, each name once): what
+/// The essential apps an `x86_64` install has with no network (ADR 0233):
+/// on the medium and installed with the system, never fetched at the first
+/// boot. Everything else (languages, other browsers, Docker, office,
+/// media) is a choice in the Simurvan menu's Install section. Not on
+/// aarch64 until its copy carries them (ADR 0017).
+pub const APPS_X86_64: [&str; 30] = [
+    // The browser (simurvan-apps-online, ADR 0028 decision 6, finds it
+    // installed and stands down).
+    "chromium",
+    // The editor's companions: Git in a window, the parser tool, and the
+    // language servers, formatters and linters for what every machine
+    // has (Lua, shell, JSON, YAML, TOML, Markdown, and Python, which the
+    // programmer's defaults install), so Neovim needs no network.
+    "lazygit",
+    "tree-sitter-cli",
+    "lua-language-server",
+    "bash-language-server",
+    "vscode-json-languageserver",
+    "yaml-language-server",
+    "marksman",
+    "taplo-cli",
+    "stylua",
+    "prettier",
+    "shfmt",
+    "shellcheck",
+    "pyright",
+    "ruff",
+    // The terminal's everyday tools.
+    "bat",
+    "eza",
+    "zoxide",
+    "fastfetch",
+    "tldr",
+    "man-db",
+    "unzip",
+    // Everyday apps: video, pictures, PDF, a calculator, screenshots with
+    // notes, screen recording, disks.
+    "mpv",
+    "imv",
+    "papers",
+    "gnome-calculator",
+    "satty",
+    "wf-recorder",
+    "gnome-disk-utility",
+    // The terminal's font with its icons.
+    "ttf-jetbrains-mono-nerd",
+];
+
+/// [`base_packages`] for `arch`, [`DEVELOPER`], [`APPS_X86_64`] on `x86_64`
+/// and the package names of a `base.txt` (comments and blank lines
+/// dropped, each name once): what
 /// pacstrap installs, what the ISO's system image is built from
 /// (`simurvan-installer --packages`), and what `simurvan update` holds
 /// every machine of `arch` to (ADR 0222).
 #[must_use]
 pub fn package_list(arch: Arch, base_txt: &str) -> Vec<String> {
     let mut out: Vec<String> = base_packages(arch).into_iter().map(str::to_owned).collect();
-    for p in DEVELOPER {
+    let apps: &[&str] = if arch == Arch::X86_64 {
+        &APPS_X86_64
+    } else {
+        &[]
+    };
+    for &p in DEVELOPER.iter().chain(apps) {
         if !out.iter().any(|x| x == p) {
             out.push(p.to_owned());
         }
