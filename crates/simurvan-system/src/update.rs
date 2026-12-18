@@ -211,13 +211,13 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         return Ok(Outcome::UpToDate);
     }
 
-    let transaction = transaction(opts);
-    let pacman_args: Vec<&str> = transaction.iter().map(String::as_str).collect();
-
     if !opts.snapshot {
         sync_for(m, &opts.add, false)?;
-        download(m, &opts.add)?;
-        let installs = incoming(m, &opts.add)?;
+        let base = base_additions(m, opts);
+        download(m, &opts.add, &base)?;
+        let installs = incoming(m, &opts.add, &base)?;
+        let transaction = transaction(opts, &base);
+        let pacman_args: Vec<&str> = transaction.iter().map(String::as_str).collect();
         return unprotected(m, &pacman_args, &installs);
     }
 
@@ -236,19 +236,25 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     // from different moments), stops the update here, with nothing to undo.
     // Then -Su upgrades from exactly these databases.
     // A state-only update has no transaction: none of this.
-    let installs = if opts.state_only {
-        Vec::new()
+    let (installs, base) = if opts.state_only {
+        (Vec::new(), Vec::new())
     } else {
         sync_for(m, &opts.add, true)?;
+        // The base packages a fresh install has and this machine lacks
+        // (ADR 0222), from the databases just synced: in the upgrade's own
+        // transaction, never beside it.
+        let base = base_additions(m, opts);
         // Every package before the snapshot: a download that fails (a cache
         // without a signature and the archive down too) stops here, with no
         // snapshot to clean up and nothing changed (ADR 0019).
-        download(m, &opts.add)?;
+        download(m, &opts.add, &base)?;
         // What the transaction installs, while nothing has changed yet: a
         // kept kernel directory of a release that comes back is moved out
         // of pacman's way just before it runs (modules::stash_for).
-        incoming(m, &opts.add)?
+        (incoming(m, &opts.add, &base)?, base)
     };
+    let transaction = transaction(opts, &base);
+    let pacman_args: Vec<&str> = transaction.iter().map(String::as_str).collect();
     // A fallback left armed by an update that did finish: take it off.
     fallback::disarm(m)?;
     // A copy of the Limine config left by an update that already ended is
@@ -500,6 +506,11 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
             keep: opts.keep_snapshots,
             before,
             upgrade: opts.add.is_empty() && !opts.state_only,
+            scope: if opts.state_only {
+                state::Scope::NoPacman
+            } else {
+                state::Scope::Synced
+            },
             had,
             held_back,
         },
@@ -557,7 +568,8 @@ fn state_differs<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<bool, Error>
             "the machine's state changes only between two snapshots, and update.snapshot_before_update is off in system.toml".into(),
         ));
     }
-    Ok(state::check(m)
+    // The base packages are not this update's to bring: it runs no pacman.
+    Ok(state::check_in(m, state::Scope::NoPacman)
         .iter()
         .any(|r| matches!(r.status, state::Status::Differs(_))))
 }
@@ -713,11 +725,37 @@ fn sync_once<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 /// archive alone (ADR 0019). Shipped by the simurvan package.
 pub const PACMAN_FETCH: &str = "/usr/share/simurvan/bin/pacman-fetch";
 
+/// The base packages a whole upgrade installs with it (ADR 0222): those a
+/// fresh install has, this machine lacks and never removed on purpose,
+/// and the synced repositories offer. None for `--add` (its rule against a
+/// partial upgrade stands; the `packages` fact brings them right after
+/// its transaction) and `--state-only`.
+fn base_additions<E: Exec>(m: &Machine<E>, opts: &Options) -> Vec<String> {
+    if opts.add.is_empty() && !opts.state_only {
+        let base = crate::baseline::packages_to_add(m);
+        // Written down before the transaction, so what it brings counts as
+        // Simurvan's and may leave again with the base set (ADR 0223).
+        if let Err(e) = crate::baseline::intend(m, &base) {
+            crate::warn(&format!("simurvan: {e}"));
+        }
+        base
+    } else {
+        Vec::new()
+    }
+}
+
 /// pacman's sync arguments for the transaction: `-Su` for an upgrade,
-/// `-S --needed PKG...` for packages added on the current snapshot.
-fn transaction(opts: &Options) -> Vec<String> {
+/// with `--needed BASE...` when the machine lacks base packages a fresh
+/// install has (ADR 0222); `-S --needed PKG...` for packages added on the
+/// current snapshot.
+fn transaction(opts: &Options, base: &[String]) -> Vec<String> {
     let mut args: Vec<String> = if opts.add.is_empty() {
-        vec!["-Su".into()]
+        let mut a = vec!["-Su".to_owned()];
+        if !base.is_empty() {
+            a.push("--needed".into());
+            a.extend(base.iter().cloned());
+        }
+        a
     } else {
         ["-S", "--needed"]
             .into_iter()
@@ -732,10 +770,15 @@ fn transaction(opts: &Options) -> Vec<String> {
 }
 
 /// The transaction's arguments without `-S`, for `pacman-fetch` and
-/// `pacman -Sp`: `-u`, or `--needed PKG...`.
-fn targets(add: &[String]) -> Vec<&str> {
+/// `pacman -Sp`: `-u` (with `--needed BASE...`), or `--needed PKG...`.
+fn targets<'a>(add: &'a [String], base: &'a [String]) -> Vec<&'a str> {
     if add.is_empty() {
-        vec!["-u"]
+        let mut t = vec!["-u"];
+        if !base.is_empty() {
+            t.push("--needed");
+            t.extend(base.iter().map(String::as_str));
+        }
+        t
     } else {
         std::iter::once("--needed")
             .chain(add.iter().map(String::as_str))
@@ -794,12 +837,12 @@ pub(crate) fn sync_for<E: Exec>(
 /// and a package cache missing a signature stops the transaction half way
 /// instead of here; that is said ([`missing_fetch_warning`]), so a
 /// packaging mistake cannot turn ADR 0019 off without a word (audit SY-21).
-fn download<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<(), Error> {
+fn download<E: Exec>(m: &Machine<E>, add: &[String], base: &[String]) -> Result<(), Error> {
     if !m.path(PACMAN_FETCH).exists() {
         crate::warn(&format!("simurvan: warning: {}", missing_fetch_warning()));
         return Ok(());
     }
-    let code = m.exec.live(PACMAN_FETCH, &targets(add))?;
+    let code = m.exec.live(PACMAN_FETCH, &targets(add, base))?;
     if code != 0 {
         return Err(Error::Failed {
             program: PACMAN_FETCH.into(),
@@ -829,15 +872,21 @@ fn missing_fetch_warning() -> String {
 ///
 /// Fails when pacman cannot say what it will install; nothing has been
 /// changed then.
-fn incoming<E: Exec>(m: &Machine<E>, add: &[String]) -> Result<Vec<(String, PathBuf)>, Error> {
+fn incoming<E: Exec>(
+    m: &Machine<E>,
+    add: &[String],
+    base: &[String],
+) -> Result<Vec<(String, PathBuf)>, Error> {
     if !crate::modules::any_kept(m) {
         return Ok(Vec::new());
     }
     let mut args = if add.is_empty() {
-        vec!["-Sup"]
+        let mut print = vec!["-Sup"];
+        print.extend(targets(add, base).into_iter().skip(1));
+        print
     } else {
         let mut print = vec!["-Sp"];
-        print.extend(targets(add));
+        print.extend(targets(add, base));
         print
     };
     args.extend(["--print-format", "%n %l"]);
@@ -1029,6 +1078,9 @@ struct Settle<'a> {
     /// A whole upgrade (not `--add`, not `--state-only`): kept, the record
     /// holds exactly `held_back` ([`settle`]).
     upgrade: bool,
+    /// Which state facts this pass converges (`--state-only` installs no
+    /// base package, ADR 0222).
+    scope: state::Scope,
     /// The DKMS modules whose packages were in before the update.
     had: &'a [String],
     /// The kernels this pass leaves out (`--ignore`): held back.
@@ -1038,14 +1090,21 @@ struct Settle<'a> {
 /// pacman has run: verify the result and keep it, or undo it. Never returns
 /// with the update in place unverified.
 fn settle<E: Exec>(m: &Machine<E>, j: &mut Entry, t: Settle<'_>) -> Result<Outcome, Error> {
-    let Settle { pre, code, .. } = t;
+    let Settle {
+        pre, code, scope, ..
+    } = t;
     let desktop = j.desktop.clone();
     // From here on pacman may have changed the system: no early return
     // without the verdict, and every failure is a reason to undo.
     let mut warnings = Vec::new();
     let mut verdict = Verdict::default();
-    let (changed_state, post) =
-        converge_and_snapshot(m, j, pre, code, &mut verdict.reasons, &mut warnings);
+    let (changed_state, post) = converge_and_snapshot(
+        m,
+        j,
+        (pre, code, scope),
+        &mut verdict.reasons,
+        &mut warnings,
+    );
     if let Some(post) = post
         && nothing_changed(
             m,
@@ -1102,8 +1161,7 @@ struct Verdict {
 fn converge_and_snapshot<E: Exec>(
     m: &Machine<E>,
     j: &mut Entry,
-    pre: u32,
-    code: i32,
+    (pre, code, scope): (u32, i32, state::Scope),
     reasons: &mut Vec<String>,
     warnings: &mut Vec<String>,
 ) -> (Option<state::Converged>, Option<u32>) {
@@ -1121,7 +1179,7 @@ fn converge_and_snapshot<E: Exec>(
     // check and the undo cover them like the packages.
     // None: a fact failed half way, so something may have changed.
     let changed_state = if code == 0 {
-        converge_state(m, reasons)
+        converge_state(m, scope, reasons)
     } else {
         Some(state::Converged::default())
     };
@@ -2075,26 +2133,37 @@ fn private_dir(dir: &Path) -> Result<(), Error> {
 
 /// Packages with an upgrade, from `checkupdates` (pacman-contrib), which
 /// syncs into a temporary database and never touches the system's.
+/// The base packages the update adds (ADR 0222) follow, each as
+/// `NAME (new)` ([`NEW`]), then those it removes (ADR 0223), each as
+/// `NAME (dropped)` ([`DROPPED`]).
 fn pending<E: Exec>(m: &Machine<E>) -> Result<Outcome, Error> {
-    match m.exec.output("checkupdates", &["--nocolor"]) {
-        Ok(out) => {
-            let list: Vec<String> = out
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .map(str::to_owned)
-                .collect();
-            Ok(if list.is_empty() {
-                Outcome::UpToDate
-            } else {
-                Outcome::Pending(list)
-            })
-        }
+    let mut list: Vec<String> = match m.exec.output("checkupdates", &["--nocolor"]) {
+        Ok(out) => out
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect(),
         // checkupdates(8): exit 2 means no updates are available.
-        Err(Error::Failed { code: Some(2), .. }) => Ok(Outcome::UpToDate),
-        Err(e) => Err(e),
-    }
+        Err(Error::Failed { code: Some(2), .. }) => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    list.extend(crate::baseline::dry_run_lines(m, NEW, DROPPED));
+    Ok(if list.is_empty() {
+        Outcome::UpToDate
+    } else {
+        Outcome::Pending(list)
+    })
 }
+
+/// How a dry run marks a base package the update adds (ADR 0222): a fresh
+/// install has it, this machine does not yet.
+pub const NEW: &str = "(new)";
+
+/// How a dry run marks a package the update removes because it left the
+/// base set (ADR 0223): Simurvan installed it, and nothing that stays
+/// needs it.
+pub const DROPPED: &str = "(dropped)";
 
 /// Programs every simurvan system needs: without them it cannot update,
 /// roll back, or boot. Always checked.
@@ -2413,8 +2482,12 @@ fn config_problems<E: Exec>(m: &Machine<E>) -> Vec<Problem> {
 
 /// [`state::converge`] after pacman: what it changed, or `None` when it
 /// failed (a reason to undo, and something may have changed already).
-fn converge_state<E: Exec>(m: &Machine<E>, reasons: &mut Vec<String>) -> Option<state::Converged> {
-    match state::converge(m) {
+fn converge_state<E: Exec>(
+    m: &Machine<E>,
+    scope: state::Scope,
+    reasons: &mut Vec<String>,
+) -> Option<state::Converged> {
+    match state::converge_in(m, scope) {
         Ok(done) => Some(done),
         Err(e) => {
             reasons.push(format!(
@@ -3361,13 +3434,24 @@ mod tests {
 
     #[test]
     fn the_transaction_is_an_upgrade_or_the_named_packages() {
-        assert_eq!(transaction(&opts()), ["-Su", "--noconfirm"]);
+        assert_eq!(transaction(&opts(), &[]), ["-Su", "--noconfirm"]);
         assert_eq!(
-            transaction(&chromium()),
+            transaction(&chromium(), &[]),
             ["-S", "--needed", "chromium", "--noconfirm"]
         );
-        assert_eq!(targets(&[]), ["-u"]);
-        assert_eq!(targets(&["chromium".to_owned()]), ["--needed", "chromium"]);
+        assert_eq!(targets(&[], &[]), ["-u"]);
+        assert_eq!(
+            targets(&["chromium".to_owned()], &[]),
+            ["--needed", "chromium"]
+        );
+        // ADR 0222: base packages a fresh install has ride in the upgrade's
+        // own transaction and download, never beside it.
+        let fzf = ["fzf".to_owned()];
+        assert_eq!(
+            transaction(&opts(), &fzf),
+            ["-Su", "--needed", "fzf", "--noconfirm"]
+        );
+        assert_eq!(targets(&[], &fzf), ["-u", "--needed", "fzf"]);
     }
 
     #[test]
@@ -4622,7 +4706,7 @@ mod tests {
             "#!/bin/sh\n",
         );
         let m = machine(tmp.path(), Script::default().code(FETCH, 0));
-        assert!(download(&m, &[]).is_ok());
+        assert!(download(&m, &[], &[]).is_ok());
         assert!(m.exec.done(), "{:?}", m.exec.seen());
     }
 
@@ -4630,7 +4714,7 @@ mod tests {
     fn without_pacman_fetch_pacman_downloads_as_before() {
         let tmp = setup().expect("test fixture");
         let m = machine(tmp.path(), Script::default());
-        assert!(download(&m, &[]).is_ok());
+        assert!(download(&m, &[], &[]).is_ok());
         assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
     }
 

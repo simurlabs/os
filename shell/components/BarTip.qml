@@ -17,7 +17,8 @@ PopupWindow {
     anchor.gravity: Ui.barOnTop ? Edges.Bottom : Edges.Top
     anchor.margins.top: Ui.barOnTop ? 6 : -6
     implicitWidth: row.implicitWidth + 20
-    implicitHeight: 30
+    // Tall enough for the keycaps (ADR 0229).
+    implicitHeight: 34
     color: "transparent"
     visible: shown && text !== ""
     property bool shown: false

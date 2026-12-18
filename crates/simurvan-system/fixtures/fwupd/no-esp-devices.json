@@ -1,0 +1,23 @@
+{
+  "Devices" : [
+    {
+      "Name" : "System Firmware",
+      "DeviceId" : "d1c2b3a4f5e6d7c8b9a0f1e2d3c4b5a6f7e8d9c0",
+      "Guid" : [
+        "5b4c3d2e-1f0a-4b9c-8d7e-6f5a4b3c2d1e"
+      ],
+      "Plugin" : "uefi_capsule",
+      "Flags" : [
+        "internal",
+        "require-ac",
+        "registered",
+        "needs-reboot"
+      ],
+      "Vendor" : "Dell Inc.",
+      "Version" : "1.24.0",
+      "VersionFormat" : "triplet",
+      "Created" : 1765958400,
+      "UpdateError" : "UEFI ESP partition not detected or configured"
+    }
+  ]
+}

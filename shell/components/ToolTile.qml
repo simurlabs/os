@@ -1,0 +1,117 @@
+import QtQuick
+import qs.services
+
+// One tool of a panel as a square tile (ADR 0211): its icon, its name and
+// what it holds now, and its key in the corner once the keyboard is in
+// use. It answers like every row (Feel, ADR 0200), and its edge takes the
+// accent while what it opened is open. Enter or a click uses it.
+FocusScope {
+    id: root
+    property string icon: ""
+    property string title: ""
+    property string value: ""
+    property color valueColor: Theme.text
+    property string key: ""
+    property bool busy: false
+    property bool open: false
+    readonly property bool selected: activeFocus
+    signal activated
+    implicitHeight: 66
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: title + ", " + value
+    Accessible.onPressAction: root.activated()
+
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+            root.activated();
+            event.accepted = true;
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.radiusControl
+        color: root.selected ? Theme.raised : hover.hovered ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
+        border.color: root.open ? Theme.accent : Theme.border
+        border.width: Theme.borderWidth
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.motion
+            }
+        }
+    }
+    HoverHandler {
+        id: hover
+    }
+    Icon {
+        id: ico
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.margins: 10
+        name: root.icon
+        size: 16
+        color: root.selected || root.open ? Theme.accent : Theme.subtext
+    }
+    Text {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 9
+        visible: Ui.keysShown && root.key !== ""
+        text: root.key
+        font.family: Theme.fontMono
+        font.pixelSize: 10
+        color: root.selected ? Theme.accent : Theme.muted
+    }
+    Label {
+        id: name
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: val.top
+        anchors.leftMargin: 10
+        anchors.rightMargin: 8
+        text: root.title
+        small: true
+        color: Theme.muted
+    }
+    Label {
+        id: val
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 10
+        anchors.rightMargin: 8
+        anchors.bottomMargin: 9
+        text: root.value
+        small: true
+        strong: true
+        font.features: {
+            "tnum": 1
+        }
+        color: root.valueColor
+    }
+    // Working: the same running line every row uses.
+    Rectangle {
+        id: run
+        visible: root.busy
+        anchors.bottom: parent.bottom
+        width: parent.width / 3
+        height: 2
+        color: Theme.accent
+        NumberAnimation on x {
+            running: root.busy && !Theme.reducedMotion
+            loops: Animation.Infinite
+            from: -run.width
+            to: root.width
+            duration: 900
+        }
+    }
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: {
+            root.forceActiveFocus();
+            root.activated();
+        }
+    }
+}

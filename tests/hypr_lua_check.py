@@ -125,6 +125,7 @@ end
 
 local wrules = {}
 local chords = {}
+local dispatchers = {}
 -- A chord bound twice in one compositor's config. The login screen's
 -- (GREETER) is another compositor: it may bind what the desktop binds
 -- (the lid's switch, ADR 0160).
@@ -139,6 +140,7 @@ hl = setmetatable({
     if bound[norm] then err("hl.bind: '" .. chord .. "' is bound twice") end
     bound[norm] = true
     chords[norm] = (type(d) == "table" and type(d.arg) == "string") and d.arg or true
+    dispatchers[norm] = d
     if type(d) ~= "table" and type(d) ~= "function" then err("hl.bind '" .. chord .. "': not a dispatcher") end
     if opts then check_fields("hl.bind '" .. chord .. "' options", opts, bindopts) end
     return {}
@@ -287,6 +289,12 @@ local b = chords[("SUPER + B"):upper():gsub("%s+", "")]
 io.write("BIND SUPER+B " .. tostring(b) .. "\n")
 local e = chords[("SUPER + E"):upper():gsub("%s+", "")]
 io.write("BIND SUPER+E " .. tostring(e) .. "\n")
+-- ADR 0229: the Keys panel's Enter asks for a key's own dispatcher by id.
+if type(simurvan) == "table" and type(simurvan.action) == "function" then
+  local same = simurvan.action("app:files") == dispatchers["SUPER+E"] and simurvan.action("window:close") == dispatchers["SUPER+Q"]
+    and simurvan.action("family:focus") == nil
+  io.write("ACTION by id " .. tostring(same) .. "\n")
+end
 
 local n = 0 for _ in pairs(chords) do n = n + 1 end
 if #errors > 0 then
@@ -385,9 +393,21 @@ def main():
         if "BIND SUPER+B /usr/share/simurvan/bin/client-env /usr/share/simurvan/bin/open-app chromium" not in out:
             print("error: SUPER+B does not open the apps section's browser through client-env", file=sys.stderr)
             return 1
-        # ADR 0036: apps start with the machine's client environment.
-        if "BIND SUPER+E /usr/share/simurvan/bin/client-env nautilus --new-window" not in out:
+        # ADR 0036: apps start with the machine's client environment. ADR
+        # 0219: Files opens on the folder in front; `simurvan here` runs
+        # under client-env and execs Nautilus, so Nautilus has its
+        # environment (here.rs replaces itself, never clears it).
+        # 0229: simurvan.action(id) is the dispatcher the key is bound to.
+        if "ACTION by id true" not in out:
+            print("error: simurvan.action(id) is not the dispatcher keys.lua bound (SUPER+E, SUPER+Q)", file=sys.stderr)
+            return 1
+        if "BIND SUPER+E /usr/share/simurvan/bin/client-env simurvan here --show -- nautilus --new-window" not in out:
             print("error: SUPER+E does not open Nautilus through client-env", file=sys.stderr)
+            return 1
+        with open(os.path.join(ROOT, "crates/simurvan-cli/src/here.rs"), encoding="utf-8") as f:
+            here_rs = f.read()
+        if "env_clear" in here_rs or "env_remove" in here_rs or "cmd.exec()" not in here_rs:
+            print("error: simurvan here must exec its program with client-env's environment", file=sys.stderr)
             return 1
 
         # A file chooser bigger than the screen stays on it: centred, never

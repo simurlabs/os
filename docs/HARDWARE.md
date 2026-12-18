@@ -35,7 +35,7 @@ nvidia-open 620.73.04.
 | AMD graphics on amdgpu, RDNA 4 (RX 9070), Strix Point (890M) and Strix Halo (8060S) included | `vulkan-radeon`; VA-API is Mesa's | matched |
 | AMD graphics left to radeon | a note: no Vulkan | matched |
 | NVIDIA Turing and newer, Blackwell (RTX 50 desktop and laptop) included | `nvidia-open`, `nvidia-utils`, modesetting, VA-API through `libva-nvidia-driver` (ADR 0047); `nvidia-prime` on hybrid laptops; no suspend services (the open modules keep video memory across suspend themselves) | matched |
-| NVIDIA Maxwell, Pascal, Volta | NVIDIA's 580 driver from `[simurvan-nonfree]` (ADR 0043), its suspend, hibernate and resume services, VA-API through `libva-nvidia-driver` (ADR 0047) | matched |
+| NVIDIA Maxwell, Pascal, Volta | NVIDIA's 580 driver from `[simurvan-nonfree]` (ADR 0043), its suspend, hibernate and resume services, VA-API through `libva-nvidia-driver` (ADR 0047); `nvidia-prime` on hybrid laptops, with the driver | matched |
 | NVIDIA Kepler and older | nouveau, a note | matched |
 | Intel NPU (Meteor Lake to Panther Lake) | kernel and firmware; a note naming `intel-npu-driver` | kernel only |
 | AMD NPU (XDNA: Phoenix to Strix) | kernel and firmware; a note naming `xrt-plugin-amdxdna` | kernel only |
@@ -43,10 +43,11 @@ nvidia-open 620.73.04.
 | Intel IPU7 cameras (Lunar Lake, Panther Lake) | `libcamera`, `pipewire-libcamera`; the kernel driver is in staging | matched; may not work |
 | Intel ISH, AMD SFH sensor hubs | `iio-sensor-proxy`; the desktop does not rotate or dim from it yet | matched |
 | Thunderbolt 3 to 5, USB4 (any maker) | `bolt` (`boltctl`) | matched |
-| Wi-Fi 7: Intel BE200/BE201, MediaTek MT7925, Qualcomm WCN7850, Realtek RTL8922AE; every other Wi-Fi driver of the kernel | firmware in the base set | kernel only |
+| Wi-Fi 7: Intel BE200/BE201, MediaTek MT7925, Qualcomm WCN7850, Realtek RTL8922AE; every other Wi-Fi driver of the kernel, except the Broadcom chips below whose firmware no package carries | firmware in the base set | kernel only |
 | Marvell Wi-Fi (88W8897 in the Surface Pro 4 to 7, 88W8997, mwl8k cards) | `linux-firmware-marvell` | matched |
 | Broadcom Wi-Fi that only Broadcom's `wl` drives: BCM4360, BCM4352, BCM4331, BCM4311, BCM43142 (`14e4:4365` on any board but Broadcom's own) and the rest of `wl`'s table less what the kernel drives (75 ids, ADR 0068) | `broadcom-wl-dkms` (Arch's, unmodified, with its license) with `dkms` and `linux-headers`: `wl` is built on the machine for every installed kernel. Not on the ISO: at the first boot with a network (a cable, or a phone's internet over USB), retried until it is in. A build that fails is said by doctor and the notice; a kernel whose `wl` does not build is held back alone, the rest of the update goes in (ADR 0073). Arch's package turns off the kernel's own Broadcom Wi-Fi drivers while it is installed. Secure Boot must be off (unsigned module) | matched |
 | Broadcom Wi-Fi the kernel drives: `brcmfmac` (BCM4350, BCM4356, BCM4366 and the rest of its ids), `brcmsmac` behind `bcma` (BCM4313, BCM43224, BCM43225) | firmware in the base set; no `wl` | kernel only |
+| Broadcom Wi-Fi `brcmfmac` drives but whose firmware no package carries (ADR 0044): BCM4355, BCM4364 and BCM4377 (Apple's T2 Macs), BCM4378 and BCM4387 (Apple's later Macs), BCM4359, BCM4365, BCM43752 | nothing: the card is found but cannot connect; on a T2 Mac doctor says so and offers a USB Ethernet adapter or a phone's internet over USB | not supported |
 | Broadcom Wi-Fi only `b43`/`b43legacy` would drive and `wl` does not list (BCM4301, BCM4306, BCM4322, BCM43222, BCM43227, BCM43228) | nothing: `b43`'s firmware is in no package | not supported |
 | Bluetooth (Intel on PCIe and USB, MediaTek, Realtek) | firmware in the base set, `bluez` | kernel only |
 | AMD Zen 5 CPUs | `amd-ucode`; `amd-pstate` (EPP) is the kernel's default, `power-profiles-daemon` is in the base set | matched |
@@ -95,7 +96,7 @@ report from the real machine makes it **verified**.
 | Machine (file) | What it holds |
 |---|---|
 | QEMU q35, nothing claimed (`qemu-q35`) | the control: no row fires, doctor says the base set is all it needs |
-| Apple MacBook Pro 16-inch 2019 (`apple-macbookpro16-1`) | `intel-microcode`, `intel-thermald`, `apple-t2` by its T2's two PCI functions; doctor warns that the internal keyboard, trackpad and sound do not work, and what works instead |
+| Apple MacBook Pro 16-inch 2019 (`apple-macbookpro16-1`) | `intel-microcode`, `intel-thermald`, `apple-t2` by its T2's two PCI functions; doctor warns that the internal keyboard, trackpad and sound do not work and that its Wi-Fi and Bluetooth have no firmware, and what works instead (a USB Ethernet adapter, or a phone's internet over USB) |
 | Microsoft Surface Pro 6 (`microsoft-surface-pro-6`) | `intel-microcode`, `intel-thermald`, `marvell-wifi` left for the first boot with a network (the VM's installed system has none), `microsoft-surface` by DMI; its ACPI `MSHW0084` claimed; doctor warns that the firmware waits for a network, and the notice asks for a cable or a phone over USB |
 | Broadcom BCM4360 on Apple's board (`broadcom-bcm4360-apple`), the card alone | `broadcom-wl` by `14e4:43a0`: `broadcom-wl-dkms`, `dkms`, `linux-headers` queued for the first boot with a network, not installed; doctor and the notice say the Broadcom card's Wi-Fi driver waits and ask for a cable or a phone over USB |
 | Broadcom BCM43142, Dell Wireless 1704 (`broadcom-bcm43142-dell-1704`), the card alone | the same, by `14e4:4365` on subsystem `1028:0016` |
@@ -126,7 +127,7 @@ says when an installed driver cannot drive that generation.
 | Generation (device ids) | Driver | How it reaches the machine | Secure Boot | Status |
 |---|---|---|---|---|
 | Turing and newer: RTX 20 to 50, GTX 16, Ampere, Ada, Blackwell, GB10 on x86_64 (`0x1e00` and up) | `nvidia-open`, `nvidia-utils` (Arch), `nvidia_drm.modeset=1 fbdev=1`, VA-API through `libva-nvidia-driver`; `nvidia-prime` on hybrid laptops | not on the ISO: at the first boot with a network, retried until it is in, one notification says what waits | must be off (unsigned modules); a machine-local key that signs them is decided, not built | matched |
-| Maxwell, Pascal, Volta (the 160 ids of NVIDIA's 580.196.07 list, `0x1340`–`0x1df6`) | NVIDIA's 580 legacy driver (`nvidia-580xx`, `nvidia-580xx-utils`, unmodified, with NVIDIA's license) from `[simurvan-nonfree]`; suspend, hibernate and resume services; VA-API | as above; nouveau until it is in | must be off, as above | matched |
+| Maxwell, Pascal, Volta (the 160 ids of NVIDIA's 580.196.07 list, `0x1340`–`0x1df6`) | NVIDIA's 580 legacy driver (`nvidia-580xx`, `nvidia-580xx-utils`, unmodified, with NVIDIA's license) from `[simurvan-nonfree]`; suspend, hibernate and resume services; VA-API; `nvidia-prime` on hybrid laptops | as above, `nvidia-prime` with the driver; nouveau until it is in | must be off, as above | matched |
 | Kepler and older, and any id on neither of NVIDIA's lists | nouveau (the kernel's), Mesa; nothing installed | in the kernel | no extra module | matched |
 | N1X (RTX Spark) and GB10 on aarch64 (`0x2e03`, `0x2e06`, `0x2e12`, `0x2e13`) | none yet: a placeholder row, the desktop draws in software | later | — | matched (recognised only) |
 

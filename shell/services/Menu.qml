@@ -17,8 +17,10 @@ Singleton {
 
     // The shell's own entries come from actions.json (ADR 0196): every
     // action with a menu group. [id, title, words to match, icon, kind].
-    readonly property var kindOf: ({ panel: "Panel", toggle: "Switch", tool: "Tool", shell: "Shell", power: "Session", menu: "Menu" })
-    readonly property var places: Actions.menuActions.map(a => [a.id, a.title, a.words || "", a.icon || "", root.kindOf[a.id.slice(0, a.id.indexOf(":"))] || "Shell"])
+    readonly property var kindOf: ({ panel: "Panel", toggle: "Switch", tool: "Tool", shell: "Shell", power: "Session", menu: "Menu", sys: "System" })
+    // An entry with `when` shows only where the machine can (ADR 0218):
+    // Hibernate where logind says so, the firmware setup on UEFI.
+    readonly property var places: Actions.menuActions.filter(a => System.can(a.when)).map(a => [a.id, a.title, a.words || "", a.icon || "", root.kindOf[a.id.slice(0, a.id.indexOf(":"))] || "Shell"])
 
     // The menu at rest (ADR 0195): its groups, from actions.json, each
     // opened with Enter or Right; typing searches everything at once.
@@ -94,7 +96,15 @@ Singleton {
             const w = q === "" ? 0 : score(q, it.words) * 0.6;
             const s = Math.max(t, w);
             if (s <= 0) continue;
-            scored.push([s + Math.min(20, frecency(it.id) * 2), it]);
+            scored.push([s + Math.min(20, frecency(it.id) * 2), it, s]);
+        }
+        // Letters scattered far apart do not crowd out real matches (ADR
+        // 0217): once something matches well, a hit scoring under 45% of
+        // the best is left out.
+        if (q !== "") {
+            const best = scored.reduce((m, x) => Math.max(m, x[2]), 0);
+            for (let k = scored.length - 1; k >= 0; k--)
+                if (scored[k][2] < best * 0.45) scored.splice(k, 1);
         }
         scored.sort((a, b) => b[0] - a[0] || a[1].title.localeCompare(b[1].title));
         if (q === "") {
@@ -130,6 +140,8 @@ Singleton {
         else if (kind === "shell" && name === "barmode") Ui.toggleBarMode();
         else if (kind === "shell" && name === "bartop") Ui.setBarEdge("top");
         else if (kind === "shell" && name === "barbottom") Ui.setBarEdge("bottom");
+        else if (kind === "shell" && name === "earlier") { Ui.open("updates"); Updates.loadSnapshots(); }
+        else if (kind === "sys") System.run(name);
         else if (kind === "toggle") {
             if (name === "dnd") Status.setDnd(!Status.dnd);
             else if (name === "night") Status.setNightLight(!Status.nightLight);
@@ -143,7 +155,10 @@ Singleton {
         else if (kind === "power") {
             if (name === "lock") Quickshell.execDetached(["/usr/share/simurvan/bin/lock"]);
             else if (name === "suspend") Quickshell.execDetached(["/usr/share/simurvan/bin/lock", "--suspend"]);
-            else Ui.open("power");   // log out, restart, shut down: the panel asks once more
+            else if (name === "hibernate") Quickshell.execDetached(["/usr/share/simurvan/bin/lock", "--hibernate"]);
+            // Log out, restart, the firmware setup, shut down: the power
+            // panel opens with that button ready; Enter once more does it.
+            else { Ui.powerAsk = name; Ui.open("power"); }
         }
     }
 

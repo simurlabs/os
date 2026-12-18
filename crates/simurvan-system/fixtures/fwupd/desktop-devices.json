@@ -1,0 +1,65 @@
+{
+  "Devices" : [
+    {
+      "Name" : "System Firmware",
+      "DeviceId" : "3f6a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a",
+      "Guid" : [
+        "9d1b6e3a-5f2c-4d7e-8a9b-0c1d2e3f4a5b"
+      ],
+      "Plugin" : "uefi_capsule",
+      "Flags" : [
+        "internal",
+        "updatable",
+        "registered",
+        "needs-reboot"
+      ],
+      "Vendor" : "Micro-Star International Co., Ltd.",
+      "Version" : "1.90",
+      "VersionFormat" : "plain",
+      "Created" : 1765958400
+    },
+    {
+      "Name" : "Unifying Receiver",
+      "DeviceId" : "6e4b3a2918f7e6d5c4b3a2918f7e6d5c4b3a2918",
+      "Guid" : [
+        "9d131a0c-a606-580f-8eda-80587250b8d6"
+      ],
+      "Summary" : "Miniaturised USB wireless receiver",
+      "Plugin" : "logitech_hidpp",
+      "Protocols" : [
+        "com.logitech.unifying"
+      ],
+      "Flags" : [
+        "updatable",
+        "registered",
+        "can-verify-image"
+      ],
+      "Vendor" : "Logitech",
+      "VendorIds" : [
+        "USB:0x046D"
+      ],
+      "Version" : "RQR12.11_B0032",
+      "VersionFormat" : "plain",
+      "Icons" : [
+        "preferences-desktop-keyboard"
+      ],
+      "Created" : 1765958400
+    },
+    {
+      "Name" : "Core i7-12700K",
+      "DeviceId" : "4bde70ba4e39b28f9eab1628f9dd6e6244c03027",
+      "Guid" : [
+        "b9a2dd81-159e-5537-a7db-e7101d164d3f"
+      ],
+      "Plugin" : "cpu",
+      "Flags" : [
+        "internal",
+        "registered"
+      ],
+      "Vendor" : "Intel",
+      "Version" : "0x0000002e",
+      "VersionFormat" : "hex",
+      "Created" : 1765958400
+    }
+  ]
+}

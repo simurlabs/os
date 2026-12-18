@@ -67,6 +67,12 @@ unreach = [a["id"] for a in acts if not (a.get("bind") or a.get("group") or a.ge
 ok("every action is reached from the keyboard (" + ", ".join(unreach) + ")", acts and not unreach)
 nokey = [a["id"] for a in acts if "key" in a and a.get("keys") not in kgroups]
 ok("every key is on the Keys panel, in a group it has (" + ", ".join(nokey) + ")", acts and not nokey)
+# ADR 0229: the keys the Keys panel opens on are actions with keys, each once.
+top = doc.get("top_keys", [])
+byid = {a["id"]: a for a in acts}
+badtop = [i for i in top if i not in byid or "key" not in byid[i] or top.count(i) > 1]
+ok("the Keys panel opens on 4 to 8 keys that exist (" + ", ".join(badtop) + ")", 4 <= len(top) <= 8 and not badtop)
+ok("the menu, the terminal and the Keys panel are among them", {"shell:launcher", "app:terminal", "panel:keys"} <= set(top))
 nogroup = [a["id"] for a in acts if a.get("group") and a["group"] not in groups]
 ok("every menu entry is in a group that exists (" + ", ".join(nogroup) + ")", acts and not nogroup)
 
@@ -83,19 +89,39 @@ for a in acts:
             bad.append(a["id"])
         continue
     kind, _, arg = d.partition(":")
-    good = (kind == "shell" and arg.split(" ")[0] in ipc) or (kind in ("app", "open") and arg in apps) \
+    good = (kind == "shell" and arg.split(" ")[0] in ipc) or (kind in ("app", "open", "here", "show") and arg in apps) \
         or (kind == "hl" and arg in hlact) or (kind == "exec" and arg != "")
     if a.get("fallback") and a["fallback"] not in apps:
         good = False
     if not good:
         bad.append(a["id"])
 ok("every action does something that exists (" + ", ".join(bad) + ")", acts and not bad)
+# ADR 0219: the terminal starts in the folder of the window in front, and
+# Files opens on it; keys.lua runs both through `simurvan here`.
+ok("the terminal key starts in the folder in front", any(a.get("do") == "here:terminal" and a.get("bind") == "Return" for a in acts))
+ok("the Files key opens on the folder in front", any(a.get("do") == "show:files" and a.get("bind") == "E" for a in acts))
+ok("keys.lua starts here: and show: through simurvan here",
+   'return app("simurvan here -- " .. cmd)' in lua and 'return app("simurvan here --show -- " .. cmd)' in lua
+   and 'kind == "here" then return here(apps[arg])' in lua and 'kind == "show" then return show(apps[arg])' in lua
+   and '["do"] = "here:terminal"' in lua)
 
 menu = rd("shell/services/Menu.qml")
 known_shell = set(re.findall(r'kind === "shell" && name === "([a-z]+)"', menu))
-known = {"panel", "menu", "toggle", "tool", "power"}
+known = {"panel", "menu", "toggle", "tool", "power", "sys"}
 cant = [a["id"] for a in acts if a.get("group") and not (a["id"].split(":")[0] in known or (a["id"].startswith("shell:") and a["id"][6:] in known_shell))]
 ok("the menu opens every entry it shows (" + ", ".join(cant) + ")", acts and not cant)
+# ADR 0218: a sys: entry is a `simurvan system` subcommand, run by the
+# System service; a `when` names a test the menu knows.
+main_rs = rd("crates/simurvan-cli/src/main.rs")
+enum = main_rs[main_rs.find("enum SystemCmd"):]
+enum = enum[:enum.find("\n}")]
+subs = {re.sub(r"(?<!^)([A-Z])", r"-\1", v).lower() for v in re.findall(r"^\s+([A-Z][A-Za-z]+)\b", enum, re.M)}
+sysrun = rd("shell/services/System.qml")
+nosub = [a["id"] for a in acts if a["id"].startswith("sys:") and not (a["id"][4:] in subs and '"' + a["id"][4:] + '"' in sysrun)]
+ok("every sys: entry is a simurvan system subcommand the shell runs (" + ", ".join(nosub) + ")", acts and subs and not nosub)
+badwhen = [a["id"] for a in acts if "when" in a and not (a["when"] in ("hibernate", "firmware") and 'when === "' + a["when"] + '"' in sysrun)]
+ok("every when is one the menu tests (" + ", ".join(badwhen) + ")", acts and not badwhen)
+ok("the menu leaves out what the machine cannot do", "System.can(a.when)" in menu)
 icons = set(re.findall(r'^\s+"([a-z0-9-]+)": "', rd("shell/components/Icons.js"), re.M))
 noicon = [a["id"] for a in acts if a.get("group") and a.get("icon") not in icons]
 noicon += [g["id"] for g in doc.get("groups", []) if g.get("icon") not in icons]
@@ -114,6 +140,13 @@ ok("the menu shows the selected row's own key", "Actions.byId(row.modelData.id)"
 ok("keys.lua binds every action from actions.json", 'read(root .. "/usr/share/simurvan/actions.json")' in lua and "hl.bind(key(a.bind), d" in lua)
 literal = re.findall(r'hl\.bind\(key\("([^"]+)"\)', lua)
 ok("keys.lua binds no single action outside the list (" + ", ".join(literal) + ")", set(literal) <= {"mouse:272", "mouse:273"})
+ok("keys.lua hands the Keys panel each bound key's own dispatcher, by id (ADR 0229)",
+   "simurvan.action = function(id) return bound[id] end" in lua and "if a.id then bound[a.id] = d end" in lua
+   and lua.index("bound[a.id] = d") < lua.index("hl.bind(key(a.bind), d"))
+np = byid.get("panel:project", {})
+ok("New project (ADR 0230) stays SUPER+Ctrl+N in Projects, opens its panel, and is found by folder, git or repo",
+   np.get("key") == ["SUPER", "CTRL", "N"] and np.get("group") == "projects" and np.get("do") == "shell:toggle project"
+   and all(w in np.get("words", "").split() for w in ("folder", "git", "repo")))
 ok("keys.lua keeps the core keys when the list cannot be read", 'bind = "Return"' in lua and 'bind = "Space"' in lua and 'bind = "Q"' in lua)
 
 # Hyprland's own reader agrees with Python, byte for byte on every field.

@@ -35,7 +35,7 @@ try:
     actions = json.loads(rd("system/usr/share/simurvan/actions.json"))
 except ValueError:
     actions = {"groups": [], "actions": []}
-ok("the menu has its seven groups", [g["id"] for g in actions["groups"]] == ["apps", "projects", "style", "setup", "switches", "tools", "session"] and "Actions.groups" in menu)
+ok("the menu has its eight groups (ADR 0218: Update and System, Session part of System)", [g["id"] for g in actions["groups"]] == ["apps", "projects", "style", "setup", "switches", "tools", "update", "system"] and "Actions.groups" in menu)
 ok("every entry has a group", "function groupOf" in menu and "function inGroup" in menu)
 ok("Appearance is a menu entry", any(a["id"] == "menu:appearance" and a.get("group") == "style" for a in actions["actions"]))
 
@@ -65,7 +65,8 @@ ok("the shell sends flags the CLI knows", sent and sent <= known)
 la = rd("shell/launcher/Launcher.qml")
 ok("the page is built only while open", re.search(r'Loader \{[^}]*active: Ui\.menuPage === "appearance"', la, re.S) is not None)
 durs = re.findall(r'duration: ([^;}\n]+)', la)
-guarded = "reveal.restart()" in la and "Theme.reducedMotion) shown = 1" in la and "Theme.reducedMotion || list.dir === 0" in la
+# (ADR 0217: the menu is laid out by qmlformat, so the guard may break its line)
+guarded = "reveal.restart()" in la and re.search(r"Theme\.reducedMotion\)\s*shown = 1", la) is not None and "Theme.reducedMotion || list.dir === 0" in la
 ok("every animation in the menu stops with reduced motion", guarded and all("reducedMotion" in d or d.strip().startswith(("180", "160", "row.index")) for d in durs))
 ok("rows glide one light, no accent edge", "highlight: Rectangle" in la and not re.search(r'width: [23]\s*;?\s*color: Theme\.accent', la))
 ok("the wallpaper picture is decoded at the screen's size", "sourceSize.width: width" in rd("shell/bar/Wallpaper.qml"))

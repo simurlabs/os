@@ -24,6 +24,13 @@ battery where the plan reads them:
 - `laptop-amd-apu.txt`: AMD Phoenix laptop (Radeon 780M).
 - `laptop-intel-nvidia-turing.txt`: Coffee Lake laptop with a GTX 1650
   Mobile (Turing): hybrid graphics.
+- `laptop-intel-nvidia-pascal.txt`: Kaby Lake laptop with a GTX 1050
+  Mobile (Pascal, a 3D controller): hybrid graphics on NVIDIA's 580 driver.
+- `laptop-amd-nvidia-ampere.txt`: Rembrandt laptop (Radeon 680M) with an
+  RTX 3060 Laptop GPU (Ampere): hybrid graphics, the AMD GPU primary.
+- `laptop-amd-nvidia-pascal.txt`: Raven Ridge laptop (Vega 8) with a
+  GeForce MX150 (Pascal, a 3D controller): hybrid graphics on NVIDIA's 580
+  driver, the AMD GPU primary.
 - `desktop-nvidia-pascal.txt`: Ryzen desktop with a GTX 1080 (Pascal).
 - `desktop-nvidia-kepler.txt`: Haswell desktop with a GTX 770 (Kepler).
 - `desktop-nvidia-blackwell.txt`: Ryzen 7000 desktop with an RTX 5090

@@ -18,6 +18,13 @@ import "Notify.js" as Notify
 // the menu, the shell and mako agree. Quiet hours (a daily window) and an
 // app filling the screen hold cards too; held cards go to the centre,
 // unread, and a critical one always shows.
+//
+// ADR 0225: do not disturb may end by itself (an hour on, or the morning):
+// the end is kept here with the history, one Timer waits for it and turns
+// Status.dnd off, and nothing polls. Turning do not disturb off anywhere
+// else (the bar, the menu, `simurvan dnd`) forgets a pending end. Apps the
+// person muted send their cards straight to the centre, still counted; a
+// critical one still shows.
 Singleton {
     id: root
 
@@ -34,6 +41,71 @@ Singleton {
     property bool scheduleOn: false
     property string scheduleFrom: "22:00"
     property string scheduleTo: "07:00"
+
+    // Apps muted by the person (ADR 0225), by name, kept with the history.
+    property var muted: []
+    function isMuted(app) {
+        return Notify.isMuted(root.muted, app);
+    }
+    function toggleMute(app) {
+        root.muted = Notify.toggleMuted(root.muted, app);
+        save.restart();
+        return root.isMuted(app);
+    }
+
+    // Do not disturb until (ADR 0225): when it ends (ms since the epoch, 0
+    // for no end) and which timed choice set it ("hour" or "morning").
+    property double dndUntil: 0
+    property string dndChoice: ""
+    // When the shell itself last turned it: the status stream may still
+    // say the old value for a moment, and that is not the person.
+    property double dndSetAt: 0
+    // "off", "hour", "morning" or "on".
+    function setDndFor(choice) {
+        const end = Notify.dndEnd(choice, Date.now(), { on: root.scheduleOn, to: root.scheduleTo });
+        root.dndSetAt = Date.now();
+        root.dndUntil = end > 0 ? end : 0;
+        root.dndChoice = end > 0 ? choice : "";
+        if ((end >= 0) !== (Status.dnd === true))
+            Status.setDnd(end >= 0);
+        root.armDndEnd();
+        save.restart();
+    }
+    function clearDndEnd() {
+        if (root.dndUntil === 0 && root.dndChoice === "") return;
+        root.dndUntil = 0;
+        root.dndChoice = "";
+        dndTimer.stop();
+        save.restart();
+    }
+    // Wait for the end with one Timer. A machine that slept past it ends
+    // it the next time the centre opens or a notification comes.
+    function armDndEnd() {
+        dndTimer.stop();
+        if (root.dndUntil <= 0) return;
+        const left = root.dndUntil - Date.now();
+        if (left <= 0) { root.endDnd(); return; }
+        dndTimer.interval = Math.min(left, 86400000);
+        dndTimer.start();
+    }
+    function checkDndEnd() {
+        if (root.dndUntil > 0 && Date.now() >= root.dndUntil) root.endDnd();
+    }
+    function endDnd() {
+        root.dndUntil = 0;
+        root.dndChoice = "";
+        root.dndSetAt = Date.now();
+        if (Status.dnd !== false) Status.setDnd(false);
+        save.restart();
+    }
+    Timer { id: dndTimer; repeat: false; onTriggered: root.armDndEnd() }
+    Connections {
+        target: Status
+        function onDndChanged() {
+            if (Status.dnd === false && Date.now() - root.dndSetAt > 5000)
+                root.clearDndEnd();
+        }
+    }
 
     // The Notification objects still open, by key: what actions and
     // replies are sent to. Not a property: nothing binds to it.
@@ -54,7 +126,8 @@ Singleton {
             from: root.scheduleFrom,
             to: root.scheduleTo,
             now: root.minutesNow(),
-            fullscreen: root.fullscreen
+            fullscreen: root.fullscreen,
+            muted: root.muted
         });
     }
     // Quiet now, for the centre's header and the bar's bell.
@@ -113,7 +186,7 @@ Singleton {
             key: key,
             app: n.appName || "Notification",
             icon: n.appIcon || n.desktopEntry || "",
-            image: n.image || "",
+            image: Notify.safeImage(n.image || ""),
             summary: n.summary || "",
             body: n.body || "",
             html: Notify.bodyHtml(n.body || ""),
@@ -133,6 +206,7 @@ Singleton {
 
     function take(n) {
         n.tracked = true;
+        root.checkDndEnd();
         const key = root.next++;
         const row = root.snapshot(n, key);
         // The same message twice in a moment: keep the newer object, one card.
@@ -286,6 +360,13 @@ Singleton {
                 if (Notify.minutesOf(o.schedule.from) >= 0) root.scheduleFrom = o.schedule.from;
                 if (Notify.minutesOf(o.schedule.to) >= 0) root.scheduleTo = o.schedule.to;
             }
+            if (o && Array.isArray(o.muted))
+                root.muted = o.muted.filter(a => typeof a === "string" && a !== "").slice(0, 200);
+            if (o && o.dnd && Number(o.dnd.until) > 0) {
+                root.dndUntil = Number(o.dnd.until);
+                root.dndChoice = o.dnd.choice === "morning" ? "morning" : "hour";
+                root.armDndEnd();
+            }
             if (o && Array.isArray(o.history)) {
                 const old = o.history.slice(0, root.max).map(r => ({
                     key: root.next++,
@@ -320,6 +401,8 @@ Singleton {
             Quickshell.execDetached(["mkdir", "-p", root.stateFile.replace(/\/[^\/]*$/, "")]);
             store.setText(JSON.stringify({
                 schedule: { on: root.scheduleOn, from: root.scheduleFrom, to: root.scheduleTo },
+                dnd: { until: root.dndUntil, choice: root.dndChoice },
+                muted: root.muted,
                 history: Notify.keep(root.rows, root.max)
             }) + "\n");
         }

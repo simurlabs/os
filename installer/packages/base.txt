@@ -39,6 +39,9 @@ playerctl
 power-profiles-daemon
 # Battery for the shell's status (Quickshell.Services.UPower).
 upower
+# fwupd (firmware updates, ADR 0221) is in BASE_TOOLS
+# (crates/simurvan-system/src/baseline.rs), not here, until the aarch64
+# lock carries it (ADR 0224).
 bluez
 bluez-utils
 
@@ -53,3 +56,6 @@ sudo
 git
 less
 nano
+# The terminal's bash-completion and pkgfile (ADR 0220) are in BASE_TOOLS
+# and fzf in DEVELOPER (crates/simurvan-system/src/baseline.rs), not here,
+# until the aarch64 lock carries them (ADR 0224).

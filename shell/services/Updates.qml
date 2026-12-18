@@ -36,9 +36,45 @@ Singleton {
     function check() {
         if (checking || updating)
             return;
+        root.quiet = false;
         root.error = "";
         root.checking = true;
         checker.running = true;
+    }
+
+    // Checked on its own (ADR 0218): two minutes after the desktop starts,
+    // then every six hours, only while the network reaches the internet
+    // (`simurvan system online`: NetworkManager says it does). Nothing is downloaded or installed: the
+    // check reads a copy of the package lists, without root. A check on its
+    // own that fails says nothing; the bar's cell shows only when updates
+    // wait.
+    property bool quiet: false
+    function checkQuietly() {
+        if (checking || updating || online.running)
+            return;
+        online.running = true;
+    }
+    Timer {
+        interval: 2 * 60 * 1000
+        running: true
+        onTriggered: root.checkQuietly()
+    }
+    Timer {
+        interval: 6 * 60 * 60 * 1000
+        running: true
+        repeat: true
+        onTriggered: root.checkQuietly()
+    }
+    Process {
+        id: online
+        command: ["simurvan", "system", "online"]
+        onExited: code => {
+            if (code !== 0 || root.checking || root.updating)
+                return;
+            root.quiet = true;
+            root.checking = true;
+            checker.running = true;
+        }
     }
     function update() {
         if (updating || checking)
@@ -81,11 +117,14 @@ Singleton {
         }
         onExited: code => {
             root.checking = false;
-            root.checkedAt = new Date();
             if (code !== 0) {
-                root.error = root.lastLine(checkErr.text, "Could not check for updates");
+                if (!root.quiet) {
+                    root.checkedAt = new Date();
+                    root.error = root.lastLine(checkErr.text, "Could not check for updates");
+                }
                 return;
             }
+            root.checkedAt = new Date();
             try {
                 root.packages = JSON.parse(checkOut.text).packages || [];
                 root.checked = true;

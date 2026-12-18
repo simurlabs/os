@@ -4,7 +4,7 @@ import QtQuick.Window
 import qs.services
 import qs.components
 
-// Calendar (ADR 0187, 0206), quiet, minimal and square: the panel is as
+// Calendar (ADR 0187, 0206, 0216), quiet, minimal and a large square: the panel is as
 // tall as it is wide. One line first: the chosen day's number large, its
 // weekday and month beside it (the Solar Hijri date under them when the
 // bar shows it), how far it is from today and the time on the right. Then
@@ -19,9 +19,14 @@ import qs.components
 FocusScope {
     id: root
     property Item first: grid
-    // The panel is a square: the card adds 16 px of margin on each side,
-    // so the page is as tall as it is wide.
-    readonly property int preferredWidth: 600
+    // The panel is a large square (ADR 0216): 820 px, or as much as the
+    // screen's height leaves above the bar. The card adds 16 px of margin
+    // on each side, so the page is as tall as it is wide.
+    readonly property int largest: 820
+    readonly property int preferredWidth: Math.max(560, Math.min(largest, Screen.height > 0 ? Screen.height - 120 : largest))
+    // The words around the month grow with the square, so the header and
+    // the weekdays keep the same weight beside the days (ADR 0216).
+    readonly property real k: preferredWidth / 600
     implicitHeight: preferredWidth - 32
 
     readonly property date today: new Date(Clock.now.getFullYear(), Clock.now.getMonth(), Clock.now.getDate())
@@ -131,10 +136,10 @@ FocusScope {
                 id: big
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.round(72 * Appearance.textScale)
+                width: Math.round(96 * root.k * Appearance.textScale)
                 text: root.chosen.getDate()
                 font.family: Theme.fontMono
-                font.pixelSize: Math.round(56 * Appearance.textScale)
+                font.pixelSize: Math.round(72 * root.k * Appearance.textScale)
                 font.weight: Font.Light
                 color: Theme.text
             }
@@ -149,12 +154,13 @@ FocusScope {
                 Label {
                     width: parent.width
                     text: root.chosen.toLocaleDateString(Qt.locale("en_US"), "dddd")
-                    font.pixelSize: Math.round(16 * Appearance.textScale)
+                    font.pixelSize: Math.round(20 * root.k * Appearance.textScale)
                     font.weight: Font.DemiBold
                 }
                 Label {
                     width: parent.width
                     text: root.chosen.toLocaleDateString(Qt.locale("en_US"), "MMMM yyyy")
+                    font.pixelSize: Math.round(15 * root.k * Appearance.textScale)
                     color: Theme.subtext
                 }
                 Label {
@@ -163,7 +169,7 @@ FocusScope {
                     text: root.fa(root.chosen)
                     horizontalAlignment: Text.AlignLeft
                     font.family: Theme.fontFa
-                    small: true
+                    font.pixelSize: Math.round(13 * root.k * Appearance.textScale)
                     color: Theme.muted
                 }
             }
@@ -178,23 +184,26 @@ FocusScope {
                     IconButton {
                         name: "chevron-left"
                         label: "Previous month"
+                        size: Math.round(16 * root.k)
                         onClicked: root.byMonths(-1)
                     }
                     IconButton {
                         name: "chevron-right"
                         label: "Next month"
+                        size: Math.round(16 * root.k)
                         onClicked: root.byMonths(1)
                     }
                 }
                 Label {
                     anchors.right: parent.right
                     text: root.distance
+                    font.pixelSize: Math.round(14 * root.k * Appearance.textScale)
                     color: root.away ? Theme.accent : Theme.subtext
                 }
                 Label {
                     anchors.right: parent.right
                     text: Clock.time
-                    small: true
+                    font.pixelSize: Math.round(12 * root.k * Appearance.textScale)
                     font.family: Theme.fontMono
                     color: Theme.muted
                 }
@@ -214,8 +223,9 @@ FocusScope {
                 focus: true
                 activeFocusOnTab: true
                 readonly property real cellW: Math.floor(width / 7)
-                readonly property real cellH: Math.floor((height - 28) / 6)
-                readonly property real tile: Math.max(24, Math.min(cellW, cellH) - 6)
+                readonly property real cellH: Math.floor((height - head) / 6)
+                readonly property real head: Math.round(28 * root.k)
+                readonly property real tile: Math.max(24, Math.min(cellW, cellH) - 8)
                 Accessible.role: Accessible.Table
                 Accessible.name: root.chosen.toLocaleDateString(Qt.locale("en_US"), "dddd d MMMM yyyy")
 
@@ -259,11 +269,12 @@ FocusScope {
                         required property string modelData
                         required property int index
                         width: grid.cellW
-                        height: 28
+                        height: grid.head
                         Label {
                             anchors.centerIn: parent
                             text: parent.modelData
-                            small: true
+                            font.pixelSize: Math.round(12 * root.k * Appearance.textScale)
+                            font.weight: Font.DemiBold
                             // Friday, the day off, in red where the Persian date is on.
                             color: root.persian && parent.index === 6 ? Theme.danger : Theme.muted
                         }
@@ -280,13 +291,14 @@ FocusScope {
                         readonly property var j: Clock.toJalali(modelData.getFullYear(), modelData.getMonth() + 1, modelData.getDate())
                         width: grid.cellW
                         height: grid.cellH
-                        // Today: a square of accent. Chosen: a quiet fill.
+                        // Every day of the month is a square tile (ADR 0216).
+                        // Today: a square of accent. Chosen: a stronger fill.
                         Rectangle {
                             anchors.centerIn: parent
                             width: grid.tile
                             height: grid.tile
                             visible: day.inMonth
-                            color: day.isToday ? Theme.accent : day.isChosen ? Theme.raised : dayMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
+                            color: day.isToday ? Theme.accent : day.isChosen ? Theme.raised : dayMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.75) : Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.32)
                             Behavior on color {
                                 ColorAnimation {
                                     duration: Theme.motion
@@ -296,10 +308,10 @@ FocusScope {
                         // Other months' days stay, faint, so the month is a whole square.
                         Text {
                             anchors.centerIn: parent
-                            anchors.verticalCenterOffset: root.persian ? -6 : 0
+                            anchors.verticalCenterOffset: root.persian ? -8 : 0
                             text: day.modelData.getDate()
                             font.family: Theme.fontMono
-                            font.pixelSize: Math.round(19 * Appearance.textScale)
+                            font.pixelSize: Math.round(24 * Appearance.textScale)
                             font.weight: day.isToday || day.isChosen ? Font.DemiBold : Font.Normal
                             color: day.isToday ? Theme.accentInk : !day.inMonth ? Theme.border : root.persian && day.modelData.getDay() === 5 ? Theme.danger : day.isChosen ? Theme.text : Theme.subtext
                         }
@@ -307,11 +319,11 @@ FocusScope {
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.verticalCenter: parent.verticalCenter
-                            anchors.verticalCenterOffset: 14
+                            anchors.verticalCenterOffset: 18
                             visible: root.persian
                             text: Clock.digitsFa(day.j[2])
                             font.family: Theme.fontFa
-                            font.pixelSize: 11
+                            font.pixelSize: 13
                             color: day.isToday ? Theme.accentInk : day.inMonth ? Theme.muted : Theme.border
                         }
                         MouseArea {

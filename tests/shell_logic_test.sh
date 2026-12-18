@@ -486,5 +486,176 @@ PY
 check "ADR 0036: the shell's draw-nothing switch is a binding read before the island and the rail are made" draws_nothing_binding "$ROOT/shell/shell.qml" drawNothingFile
 check "ADR 0036: the greeter's draw-nothing switch is a binding read before its window is made" draws_nothing_binding "$ROOT/shell/greeter/Greeter.qml" drawNothingFile
 
+# ---- ADR 0211: the Wi-Fi page says how good the connection is in words
+Q=$ROOT/shell/services/Quality.js
+tally < <(js "$Q" '
+const p = (avg_ms, loss, jitter_ms) => ({ avg_ms, loss, jitter_ms });
+ok("0211: no ping yet: Checking", verdict(null, 80).word === "Checking");
+ok("0211: no reply from the internet: No internet", verdict(p(null, 100, null), 80).level === "bad");
+ok("0211: all lost: No internet", verdict(p(20, 100, 1), 80).level === "bad");
+ok("0211: quick, steady, strong: Excellent", verdict(p(18, 0, 2), 82).word === "Excellent");
+ok("0211: slower: Good", verdict(p(70, 0, 5), 82).word === "Good");
+ok("0211: jittery counts", verdict(p(18, 0, 25), 82).word === "Good");
+ok("0211: lossy or slow: Unsteady", verdict(p(20, 5, 2), 82).word === "Unsteady" && verdict(p(180, 0, 2), 82).word === "Unsteady");
+ok("0211: a weak signal costs one step", verdict(p(18, 0, 2), 20).word === "Good" && verdict(p(70, 0, 5), 20).word === "Unsteady");
+ok("0211: never below Unsteady while it answers", verdict(p(180, 4, 50), 10).word === "Unsteady");
+ok("0211: every verdict but Checking says what it means", [p(18, 0, 2), p(70, 0, 5), p(180, 0, 2), p(null, 100, null)].every(x => verdict(x, 82).note !== ""));
+')
+check "ADR 0211: the Wi-Fi page reads the verdict from Quality.js" grep -qF 'Quality.verdict(Net.internetPing' "$ROOT/shell/panels/pages/WifiPage.qml"
+
+# ---- the Wi-Fi rows: the network in use is one, first under Saved (job b6)
+WR=$ROOT/shell/services/WifiRows.js
+tally < <(js "$WR" '
+const n = (ssid, known, active) => ({ ssid, known, active });
+const r = rows([n("Far", false, false), n("Office", true, false), n("Home", true, true), n("Cafe", false, false), n("Lab", true, false)]);
+ok("wifi rows: the one in use is a row, the first (1 focuses it, Delete twice forgets it)", r.length === 5 && r[0].ssid === "Home");
+ok("wifi rows: then the other saved ones, then the rest, each in its order", r.map(x => x.ssid).join(",") === "Home,Office,Lab,Far,Cafe");
+ok("wifi rows: the one in use is in the Saved group even when not marked saved", saved(n("X", false, true)) && !saved(n("Y", false, false)) && rows([n("Y", false, false), n("X", false, true)])[0].ssid === "X");
+ok("wifi rows: no list is no rows", rows(undefined).length === 0 && rows([]).length === 0);
+')
+check "wifi rows: the Wi-Fi page lists its rows from WifiRows.js, the Saved heading by saved()" bash -c 'grep -qF "import \"../../services/WifiRows.js\" as WifiRows" "$1" && grep -qF "WifiRows.rows(Status.networks)" "$1" && grep -qF "model: root.listed" "$1" && grep -qF "WifiRows.saved(modelData) ? \"Saved\"" "$1" && ! grep -qF "filter(n => !n.active)" "$1"' _ "$ROOT/shell/panels/pages/WifiPage.qml"
+check "wifi rows: the row in use says In use and still forgets on Delete twice" bash -c 'grep -qF "row.net && row.net.active ? \"In use\"" "$1" && grep -qF "Status.forget(net.ssid)" "$1"' _ "$ROOT/shell/components/WifiRow.qml"
+
+# ---- ADR 0212: what the Bluetooth panel says
+B=$ROOT/shell/services/Bt.js
+tally < <(js "$B" '
+ok("0212: kinds from the icon BlueZ gives", kindOf("audio-headset") === "headphones" && kindOf("audio-card") === "speaker" && kindOf("input-mouse") === "mouse" && kindOf("input-keyboard") === "keyboard" && kindOf("phone") === "phone" && kindOf("") === "bluetooth" && kindOf(undefined) === "bluetooth");
+ok("0212: a kind has a word", kindWord("phone") === "Phone" && kindWord("bluetooth") === "Device");
+ok("0212: an address is not a name", addressLike("5C:1F:8A:22:90:1B") && addressLike("5c-1f-8a-22-90-1b") && !addressLike("MX Keys") && !addressLike(""));
+ok("0212: named needs its own name, not an address", named("MX Keys", "MX Keys") && !named("5C:1F:8A:22:90:1B", "") && !named("x", "5C-1F-8A-22-90-1B") && !named("Alias", "  "));
+ok("0212: percent is whole and bounded", percent(0.184) === 18 && percent(1.2) === 100 && percent(-1) === 0);
+ok("0212: ten cells, any charge lights one", cells(0, 10) === 0 && cells(0.01, 10) === 1 && cells(0.18, 10) === 2 && cells(0.86, 10) === 9 && cells(1, 10) === 10 && cells(0.3, 10) === 3);
+ok("0212: low is 20% or under", low(0.2) && low(0.05) && !low(0.21));
+ok("0212: the answer", headline(false, 2) === "Bluetooth is off" && headline(true, 0) === "Nothing connected" && headline(true, 3) === "3 connected");
+ok("0212: the lowest battery running out comes first", note([{ name: "A", battery: 0.15 }, { name: "B", battery: 0.08 }, { name: "C", battery: 0.9 }], "A").text === "B is at 8%. Charge it soon." && note([{ name: "B", battery: 0.08 }], "").warn);
+ok("0212: else where the sound plays", note([{ name: "A", battery: 0.6 }], "A").text === "Sound plays on A" && !note([], "A").warn);
+ok("0212: else nothing", note([], "").text === "");
+ok("0212: the sink is the device by its address", isSound({ "api.bluez5.address": "aa:00:00:00:00:01" }, "x", "AA:00:00:00:00:01", "x") && !isSound({ "api.bluez5.address": "AA:00:00:00:00:02" }, "Sony", "AA:00:00:00:00:01", "Sony"));
+ok("0212: or by its name when the sink has no address", isSound({}, "Sony", "AA", "Sony") && !isSound(null, "Speakers", "AA", "Sony") && !isSound({}, "", "AA", ""));
+ok("0212: seconds left count down to 0", secondsLeft(0, 0, 30000) === 30 && secondsLeft(0, 2500, 30000) === 28 && secondsLeft(0, 31000, 30000) === 0);
+ok("0212: devices without a name are counted in words", unnamedNote(0) === "" && unnamedNote(1) === "and 1 device without a name" && unnamedNote(3) === "and 3 devices without a name");
+')
+check "ADR 0212: the Bluetooth page reads its words from Bt.js" grep -qF 'import "../../services/Bt.js" as Bt' "$ROOT/shell/panels/pages/BluetoothPage.qml"
+
+# ---- ADR 0213: what the Sound panel says
+S=$ROOT/shell/services/Sound.js
+tally < <(js "$S" '
+ok("0213: headphones by form factor or name", kindOf({ "device.form_factor": "headphone" }, "X", true) === "headphones" && kindOf({}, "Galaxy Buds", true) === "headphones" && kindOf({ "device.form_factor": "headset" }, "", true) === "headphones");
+ok("0213: a display by its bus", kindOf({}, "LG UltraFine HDMI", true) === "display" && kindOf({}, "Dell DisplayPort", true) === "display");
+ok("0213: else a speaker; an input is a mic", kindOf({}, "Built-in Audio", true) === "speaker" && kindOf(null, undefined, true) === "speaker" && kindOf({}, "Headset", false) === "mic");
+ok("0213: the output is named for what it is", outputTitle("headphones") === "Headphones" && outputTitle("display") === "Display" && outputTitle("speaker") === "Speakers");
+ok("0213: icons per kind", iconOf("headphones") === "headphones" && iconOf("speaker") === "volume" && iconOf("mic") === "mic");
+ok("0213: PipeWire words taken off a name", shortName("Built-in Audio Analog Stereo") === "Built-in Audio" && shortName("HDA Intel PCH Digital Surround 5.1") === "HDA Intel PCH" && shortName("Sony WH-1000XM5") === "Sony WH-1000XM5" && shortName("") === "Unknown device");
+ok("0213: summary says the level and the apps", summary(0.62, false, 2) === "62% · 2 apps playing" && summary(0.5, false, 1) === "50% · 1 app playing" && summary(1, false, 0) === "100% · nothing playing");
+ok("0213: muted says how to undo it", summary(0.62, true, 2) === "Muted. M turns it back on.");
+ok("0213: who listens, once each", micUsers([]) === "" && micUsers(["", null]) === "" && micUsers(["Zoom", "Zoom"]) === "Microphone in use by Zoom" && micUsers(["Zoom", "Discord"]) === "Microphone in use by Zoom and Discord" && micUsers(["a", "b", "c"]) === "Microphone in use by 3 apps");
+ok("0213: peak cells on a decibel scale", peakCells(0, 12) === 0 && peakCells(-1, 12) === 0 && peakCells(1, 12) === 12 && peakCells(2, 12) === 12 && peakCells(0.1, 12) === 7 && peakCells(0.01, 12) === 2 && peakCells(0.001, 12) === 0);
+')
+check "ADR 0213: the Sound page reads its words from Sound.js" grep -qF 'import "../../services/Sound.js" as Sound' "$ROOT/shell/panels/pages/SoundPage.qml"
+
+# ---- ADR 0214: what the Display panel says
+D=$ROOT/shell/services/Display.js
+tally < <(js "$D" '
+ok("0214: screen names", screenTitle({ internal: true, title: "BOE" }) === "Built-in screen" && screenTitle({ internal: false, title: "Dell U2723QE" }) === "Dell U2723QE" && screenTitle({ name: "DP-2", title: "" }) === "DP-2" && screenTitle(null) === "");
+ok("0214: short words", screenWord({ internal: true }) === "Built-in" && screenWord({ title: " LG " }) === "LG");
+ok("0214: scale as written", scaleText(120) === "1×" && scaleText(150) === "1.25×" && scaleText(160) === "1.33×" && scaleText(240) === "2×");
+ok("0214: space at a scale, turned", space(2880, 1920, 240, 0) === "1440 × 960" && space(2880, 1920, 240, 1) === "960 × 1440");
+ok("0214: rate in a word", rateWord(120) === "smooth" && rateWord(75) === "smoother" && rateWord(60) === "standard");
+ok("0214: summary", summary(2880, 1920, 120, 240, 0) === "2880 × 1920 at 120 Hz · text 2×, space of 1440 × 960");
+ok("0214: rotation names", turnShort(0) === "Normal" && turnShort(1) === "Right" && turnShort(2) === "Upside down" && turnShort(3) === "Left" && turnShort(5) === "Right");
+ok("0214: a change said as from and to", changeLine(120, 60, "2880x1920", "2880x1920", 240, 240, 0, 0) === "120 Hz to 60 Hz" && changeLine(60, 60, "2880x1920", "1920x1280", 240, 160, 0, 1) === "2880 × 1920 to 1920 × 1280, text 2× to 1.33×, Normal to Right" && changeLine(60, 60, "a", "a", 120, 120, 0, 0) === "");
+')
+check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
+
+# ---- ADR 0215: what the Battery panel says
+B=$ROOT/shell/services/Battery.js
+tally < <(TZ=UTC js "$B" '
+const base = { percent: 76, charging: false, full: false, plugged: false, minutes: 214, watts: 8.4, limit: 0 };
+const at = Date.UTC(2026, 11, 17, 22, 0);
+ok("0215: duration", duration(214) === "3h 34m" && duration(45) === "45m" && duration(0) === "" && duration(null) === "");
+ok("0215: clock after", clockAfter(at, 214) === "01:34" && clockAfter(at, 5) === "22:05");
+ok("0215: time left", headline(base) === "3h 34m left" && headline(Object.assign({}, base, { minutes: 0 })) === "On battery");
+ok("0215: charging", headline(Object.assign({}, base, { charging: true, plugged: true, minutes: 52 })) === "Full in 52m" && headline(Object.assign({}, base, { charging: true, plugged: true, minutes: 0 })) === "Charging");
+ok("0215: with the limit", headline(Object.assign({}, base, { charging: true, plugged: true, minutes: 20, limit: 80 })) === "Stops at 80%" && headline(Object.assign({}, base, { percent: 80, plugged: true, minutes: 0, limit: 80 })) === "Held at 80%");
+ok("0215: full", headline(Object.assign({}, base, { full: true, plugged: true, percent: 100 })) === "Fully charged" && headline(Object.assign({}, base, { plugged: true, minutes: 0 })) === "Plugged in");
+ok("0215: subline", subline(base, at) === "76% · until about 01:34 · 8.4 W out" && subline(Object.assign({}, base, { charging: true, plugged: true, minutes: 52, watts: 31.2 }), at) === "76% · full at about 22:52 · 31.2 W in" && subline(Object.assign({}, base, { minutes: 0, watts: 0 }), at) === "76%");
+ok("0215: low", warning(12, false, false) === "Plug in soon." && warning(4, false, false).indexOf("Plug in now") === 0 && warning(12, true, true) === "" && warning(40, false, false) === "");
+ok("0215: health word", healthWord(91) === "Good" && healthWord(65) === "Worn" && healthWord(50) === "Replace soon" && healthWord(0) === "");
+ok("0215: mode lines", modeLine("power-saver") !== "" && modeLine("balanced") !== "" && modeLine("performance") !== "" && modeLine("x") === "");
+const pts = historyPoints([[1000, 76, 2], [700, 90, 2], [400, 100, 4], [100, 50, 1], [50, 40, 1], [500, 0, 2]], 100, 1000);
+ok("0215: history points", pts.length === 4 && pts[0].x === 0 && pts[3].x === 1 && pts[3].y === 0.76 && pts[0].charging && !pts[3].charging);
+const sp = chargingSpans(pts);
+ok("0215: time on power", sp.length === 1 && sp[0][0] === 0 && Math.abs(sp[0][1] - 0.6666) < 0.001 && chargingSpans([]).length === 0);
+')
+check "ADR 0215: the Battery page reads its words from Battery.js" grep -qF 'import "../../services/Battery.js" as Battery' "$ROOT/shell/panels/pages/BatteryPage.qml"
+
+# ---- ADR 0217: the Simurvan menu's words, sums and sections
+M=$ROOT/shell/services/MenuText.js
+LA=$ROOT/shell/launcher/Launcher.qml
+tally < <(js "$M" '
+ok("0217: a sum is answered", calc("2+3*4") === 14 && calc("(1.5+2)^2") === 12.25 && calc("7 × 6") === 42 && calc("10/4") === 2.5);
+ok("0217: powers, minus and remainders", calc("2^-1") === 0.5 && calc("-3+1") === -2 && calc("10 % 3") === 1);
+ok("0217: a share of a number", calc("15% of 80") === 12);
+ok("0217: Persian digits are digits", calc("۲+۲") === 4);
+ok("0217: thousands commas are read", calc("1,000*3") === 3000);
+ok("0217: a word, a lone number or half a sum is not a sum", calc("firefox") === null && calc("5") === null && calc("2+") === null && calc("-5") === null && calc("") === null);
+ok("0217: no answer when there is none", calc("1/0") === null);
+ok("0217: never run as code", calc("alert(1)") === null && calc("2+constructor") === null && calc("1;2") === null);
+ok("0217: the answer written plainly", calcText(calc("0.1+0.2")) === "0.3" && calcText(123456789000) === "123,456,789,000" && calcText(-1234.5) === "-1,234.5");
+ok("0217: Enter copies the plain number", calcCopy(123456789000) === "123456789000");
+const m = marks("fi", "Files");
+ok("0217: a match at the start is lit", m.length === 2 && m[0][0] === "Fi" && m[0][1] && m[1][0] === "les" && !m[1][1]);
+ok("0217: a match at a word start is lit", JSON.stringify(marks("off", "LibreOffice Calc")) === JSON.stringify([["Libre", false], ["Off", true], ["ice Calc", false]]) && marks("ca", "LibreOffice Calc")[1][0] === "Ca");
+ok("0217: letters in order are lit one by one", JSON.stringify(marks("ff", "Firefox")) === JSON.stringify([["F", true], ["ire", false], ["f", true], ["ox", false]]));
+ok("0217: nothing typed, nothing lit", marks("", "Files").length === 1 && !marks("", "Files")[0][1]);
+ok("0217: the lit title is escaped", marked("<a", "<a>b", "#fff") === "<font color=\"#fff\"><b>&lt;a</b></font>&gt;b");
+const r = sectioned([{ kind: "Panel", title: "Wi-Fi" }, { kind: "App", title: "Firefox" }, { kind: "Switch", title: "Quiet" }, { kind: "Panel", title: "Display" }, { kind: "Session", title: "Lock" }]);
+ok("0217: results in sections, the best hit first", r.map(x => x.title).join("|") === "Settings|Wi-Fi|Display|Apps|Firefox|Switches|Quiet|System|Lock");
+ok("0217: a section says how many", r[0].kind === "Header" && r[0].count === 2 && r[3].count === 1);
+ok("0217: moving skips the section names", firstRow(r) === 1 && nextRow(r, 2, 1) === 4 && nextRow(r, 4, -1) === 2 && nextRow(r, 8, 1) === 8 && nextRow(r, 1, -1) === 1);
+ok("0217: no results, no sections", sectioned([]).length === 0);
+const apps = [{ id: "app:a", title: "A" }, { id: "app:b", title: "B" }, { id: "app:c", title: "C" }, { id: "app:d", title: "D" }];
+const now = 1000000000;
+const used = { "app:a": [10, now - 40 * 86400], "app:b": [3, now - 100], "app:c": [5, now - 3 * 86400] };
+ok("0217: the apps used most, by how often and how lately", frequent(apps, used, now, 6).map(x => x.id).join() === "app:b,app:c,app:a");
+ok("0217: at most n, never one never used", frequent(apps, used, now, 2).length === 2 && frequent(apps, {}, now, 6).length === 0);
+ok("0217: the apps grid moves in two directions", gridMove(7, 13, 6, "up") === 1 && gridMove(1, 13, 6, "down") === 7 && gridMove(8, 13, 6, "down") === 12 && gridMove(12, 13, 6, "down") === 12 && gridMove(2, 13, 6, "right") === 3 && gridMove(12, 13, 6, "right") === 12);
+ok("0217: Left from the first column goes back", gridMove(6, 13, 6, "left") === -1 && gridMove(7, 13, 6, "left") === 6);
+')
+check "ADR 0217: the menu reads its words from MenuText.js" grep -qF 'import "../services/MenuText.js" as MenuText' "$LA"
+check "ADR 0217: search results fall into sections, the sum on the first row" bash -c 'grep -qF "MenuText.sectioned(Menu.search(text))" "$1" && grep -qF "kind: \"Calc\"" "$1" && grep -qF "\"wl-copy\", \"--\", MenuText.calcCopy" "$1"' _ "$LA"
+check "ADR 0217: the letters that matched are lit" bash -c 'grep -qF "MenuText.marked(win.query, row.modelData.title, Theme.accent)" "$1" && grep -qF "Text.StyledText" "$1"' _ "$LA"
+check "ADR 0217: the apps used most, at rest, Alt+1 to Alt+6" bash -c 'grep -qF "MenuText.frequent(" "$1" && grep -qF "k >= Qt.Key_1 && k <= Qt.Key_6" "$1"' _ "$LA"
+check "ADR 0217: Apps is a grid of icons; Left from its first column goes back" bash -c 'grep -qF "GridView {" "$1" && grep -qF "MenuText.gridMove(win.current, n, cols, key)" "$1" && grep -qF "if (to < 0)" "$1"' _ "$LA"
+check "ADR 0217: no description lines under the names; the names are larger" bash -c '! grep -qE "row\.sub|MenuText\.summary|genericName" "$1" && grep -qF "font.pixelSize: row.isSum ? 24 : row.isGroup ? 17 : 16" "$1"' _ "$LA"
+check "ADR 0217: one width for every view" bash -c 'grep -qF "Math.min(620, win.width - 48)" "$1"' _ "$LA"
+check "ADR 0217: the line icons stand alone, bolder, no square behind them" bash -c 'grep -qF "weight: 2" "$1" && ! grep -qF "Theme.accentSoft : Qt.rgba(Theme.raised.r" "$1" && grep -qF "strokeWidth: root.weight" "$2" && grep -qF "property real weight: 1.75" "$2"' _ "$LA" "$ROOT/shell/components/Icon.qml"
+check "ADR 0217: no word beside a group and no name at the top, only names and chevrons" bash -c '! grep -qF "\"Simurvan\" :" "$1" && ! grep -qF "case \"group:" "$1" && grep -qF "row.isSum || row.isGroup ? \"\" : win.hint" "$1"' _ "$LA"
+check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "scored[k][2] < best * 0.45" "$ROOT/shell/services/Menu.qml"
+
+# ---- ADR 0218: what the About and Time zone panels say
+A=$ROOT/shell/services/About.js
+tally < <(js "$A" '
+ok("0218: sizes in binary units", bytes(16514838528) === "15.4 GB" && bytes(512110190592) === "477 GB" && bytes(1023) === "1023 B" && bytes(0) === "" && bytes(undefined) === "");
+ok("0218: how long it has run", uptime(3 * 86400 + 4 * 3600 + 60) === "3 days, 4 hours" && uptime(86400) === "1 day" && uptime(2 * 3600 + 5 * 60) === "2 hours, 5 minutes" && uptime(60) === "1 minute" && uptime(30) === "0 minutes" && uptime(-1) === "");
+ok("0218: the disk line", disk(120 * 1073741824, 476 * 1073741824) === "120 GB free of 476 GB" && disk(1, 0) === "");
+const m = { system: "Simurvan", version: "0.1.0-alpha.2", build: "2026-12-16", model: "Dell Latitude 5420", cpu: "Intel Core i5-1145G7", cores: 8, memory_bytes: 17179869184, gpus: ["Intel Iris Xe Graphics"], disk_bytes: 512110190592, disk_free_bytes: 300000000000, kernel: "6.12.4-arch1-1", boot: "UEFI", firmware_version: "1.23.0", hostname: "simurgh", uptime_seconds: 3700, architecture: "x86_64" };
+const r = rows(m);
+ok("0218: the rows, in order", r.map(x => x[0]).join("|") === "Computer|Processor|Memory|Graphics|Disk|Kernel|Firmware|Name|Running for" && r[1][1] === "Intel Core i5-1145G7 · 8 threads" && r[6][1] === "UEFI 1.23.0");
+ok("0218: what the machine did not say is left out, never made up", rows({ kernel: "6.12" }).map(x => x[0]).join() === "Kernel" && rows(null).length === 0);
+ok("0218: copied as plain text with the version first", text(m).split("\n")[0] === "Simurvan 0.1.0-alpha.2 (2026-12-16)" && text(m).indexOf("Architecture: x86_64\n") > 0);
+')
+check "ADR 0218: the About page reads its words from About.js" grep -qF 'import "../../services/About.js" as AboutText' "$ROOT/shell/panels/pages/AboutPage.qml"
+Z=$ROOT/shell/services/TimeZones.js
+tally < <(js "$Z" '
+const zs = ["Africa/Cairo", "America/Argentina/Buenos_Aires", "America/New_York", "Asia/Tehran", "Europe/Berlin", "Europe/Bern", "UTC"];
+ok("0218: a zone by its city", city("Asia/Tehran") === "Tehran" && city("America/Argentina/Buenos_Aires") === "Buenos Aires" && city("UTC") === "UTC" && region("America/Argentina/Buenos_Aires") === "America / Argentina" && region("UTC") === "");
+ok("0218: cities that start with it first", search(zs, "ber", 8).join() === "Europe/Berlin,Europe/Bern" && search(zs, "asia", 8).join() === "Asia/Tehran");
+ok("0218: spaces find underscores", search(zs, "new york", 8).join() === "America/New_York" && search(zs, "buenos ai", 8).join() === "America/Argentina/Buenos_Aires");
+ok("0218: nothing typed, the zone in use and its region", search(zs, "", 3, "Europe/Bern").join() === "Europe/Bern,Europe/Berlin" && search(zs, "", 3, "UTC").join() === "UTC" && search(zs, "", 3, "").length === 0);
+ok("0218: never more than asked", search(zs, "e", 2).length === 2 && search(zs, "zzz", 8).length === 0 && search(null, "x", 8).length === 0);
+')
+check "ADR 0218: the Time zone page reads its search from TimeZones.js" grep -qF 'import "../../services/TimeZones.js" as Zones' "$ROOT/shell/panels/pages/TimePage.qml"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

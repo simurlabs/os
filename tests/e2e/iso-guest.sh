@@ -8,7 +8,8 @@
 #
 #   boot 1  the fresh install: the login screen and the desktop, the time
 #           from the login to the shell, the desktop used by its keys
-#           (windows, floating, workspaces, launcher, file chooser); no failed
+#           (windows, floating, workspaces, launcher, file chooser), every
+#           panel of the shell at work (panels-guest.sh, ADR 0228); no failed
 #           unit, no error in the kernel's or any service's log, the
 #           network up by itself; layout, boot, doctor, services, desktop
 #           programs; install.sh --dry-run as the user; the signed simurvan
@@ -79,6 +80,9 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/hw-settings-guest.sh"
 # units in $STATE/journal/<chain>-stage<n>.log before the boot ends.
 # shellcheck source=e2e/journal-lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/journal-lib.sh"
+# Every panel of the desktop shell at work (boot 1, ADR 0228).
+# shellcheck source=e2e/panels-guest.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/panels-guest.sh"
 e2e_journal_keep 5
 # ADR 0041: what the installed system carries of each hop of the boot
 # screen's frame handed on, and when the desktop is on the screen.
@@ -226,7 +230,7 @@ install_state() {
 installer_dry_run() {
     local d o before after steps
     d=$(mktemp -d /tmp/simurvan-installer.XXXXXX)
-    cp -r /root/e2e/installer "$d/" && chown -R saman: "$d" || { fail "installer dry run" "cannot copy the installer"; return; }
+    cp -r /root/e2e/installer /root/e2e/system "$d/" && chown -R saman: "$d" || { fail "installer dry run" "cannot copy the installer"; return; }
     before=$(install_state)
     o=$(out_of runuser -u saman -- env HOME=/home/saman NO_COLOR=1 bash "$d/installer/install.sh" --dry-run)
     after=$(install_state)
@@ -344,13 +348,41 @@ shot() { # shot NAME
     done
     fail "screen $1" "the runner did not take it within 30 s"
 }
-# As saman, in his desktop session (the newest Hyprland instance).
-as_saman() {
-    local run sig
-    run=/run/user/$(id -u saman)
+# saman's desktop session as the shell and the keys see it: his runtime
+# directory, the newest Hyprland instance, its Wayland socket (quickshell
+# finds its instance by WAYLAND_DISPLAY: without it `qs ipc` says "no
+# running instances ... on the current display") and the session bus.
+# saman_env finds them into SAMAN_ENV and is false, naming in
+# SAMAN_ENV_MISSING what is not there, when one is missing.
+SAMAN_ENV=() SAMAN_ENV_MISSING='' SAMAN_ENV_SOCKS=()
+saman_env() {
+    local run sig wl
+    local -a miss=()
+    run=/run/user/$(id -u saman 2>/dev/null)
     sig=$(find "$run/hypr" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2)
-    runuser -u saman -- env XDG_RUNTIME_DIR="$run" HYPRLAND_INSTANCE_SIGNATURE="$sig" \
-        DBUS_SESSION_BUS_ADDRESS="unix:path=$run/bus" HOME=/home/saman "$@"
+    wl=$(find "$run" -mindepth 1 -maxdepth 1 -type s -name 'wayland-*' -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2)
+    [[ -d $run ]] || miss+=("XDG_RUNTIME_DIR ($run)")
+    [[ -n $sig && -S $run/hypr/$sig/.socket.sock ]] || miss+=("HYPRLAND_INSTANCE_SIGNATURE (no Hyprland in $run/hypr)")
+    [[ -n $wl ]] || miss+=("WAYLAND_DISPLAY (no wayland-* socket in $run)")
+    [[ -S $run/bus ]] || miss+=("DBUS_SESSION_BUS_ADDRESS (no $run/bus)")
+    SAMAN_ENV=(XDG_RUNTIME_DIR="$run" HYPRLAND_INSTANCE_SIGNATURE="$sig" WAYLAND_DISPLAY="$wl"
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$run/bus" HOME=/home/saman)
+    SAMAN_ENV_MISSING=$(IFS=';'; printf '%s' "${miss[*]}")
+    if ((${#miss[@]} == 0)); then
+        SAMAN_ENV_SOCKS=("$run/$wl" "$run/hypr/$sig/.socket.sock")
+        return 0
+    fi
+    SAMAN_ENV_SOCKS=()
+    return 1
+}
+# As saman, in his desktop session: the env found once holds while its
+# sockets are there; before the login, or once Hyprland is gone, it is
+# found again on each call.
+as_saman() {
+    if ! { ((${#SAMAN_ENV_SOCKS[@]} == 2)) && [[ -S ${SAMAN_ENV_SOCKS[0]} && -S ${SAMAN_ENV_SOCKS[1]} ]]; }; then
+        saman_env || :
+    fi
+    runuser -u saman -- env "${SAMAN_ENV[@]}" "$@"
 }
 window() { # window CLASS: its first mapped, shown window in hyprctl -j clients (JSON)
     as_saman hyprctl -j clients 2>/dev/null |
@@ -1049,8 +1081,11 @@ fallback_image_ok() {
 stage1() {
     say "boot 1: the fresh install"
     login_screen
+    panels_up
     clean_boot
     desktop_actions
+    # Every panel by its keys, its devices made here (ADR 0228).
+    panels_e2e
     local secs o doc
     secs=$(cat "$STATE/install-seconds" 2>/dev/null || echo 99999)
     ((secs < 900)) && pass "installed from the ISO in ${secs}s (< 15 min)" || fail "install time" "${secs}s"

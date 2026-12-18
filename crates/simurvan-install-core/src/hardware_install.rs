@@ -354,8 +354,58 @@ impl Decision {
             }
             d.rows.push(o);
         }
+        d.wait_with_the_driver(table);
         d.recompute(base);
         d
+    }
+
+    /// A row that fired on a device a row of an exclusive group (the
+    /// machine's one NVIDIA driver) also fired on builds on that driver:
+    /// `nvidia-hybrid`'s `nvidia-prime` needs the driver's user space
+    /// (`nvidia-utils`, which the 580 row's `nvidia-580xx-utils`
+    /// provides). Installed while the driver waits, it would bring Arch's
+    /// `nvidia-utils`, which the 580 driver's user space conflicts with:
+    /// so it waits with the driver, for the same time.
+    fn wait_with_the_driver(&mut self, table: &Table) {
+        let exclusive = |row: &str| {
+            table.rows.iter().any(|r| {
+                r.id == row
+                    && r.group
+                        .as_ref()
+                        .is_some_and(|g| table.exclusive.contains(g))
+            })
+        };
+        let devices = |o: &RowOutcome| -> Vec<String> {
+            o.because
+                .iter()
+                .filter(|b| b.starts_with("pci "))
+                .cloned()
+                .collect()
+        };
+        let waiting: Vec<(String, Vec<String>, bool)> = self
+            .rows
+            .iter()
+            .filter(|o| !o.applied() && exclusive(&o.row))
+            .map(|o| (o.row.clone(), devices(o), o.later))
+            .collect();
+        for o in &mut self.rows {
+            if !o.applied() || exclusive(&o.row) {
+                continue;
+            }
+            let mine = devices(o);
+            let Some((driver, _, later)) = waiting
+                .iter()
+                .find(|(_, theirs, _)| theirs.iter().any(|d| mine.contains(d)))
+            else {
+                continue;
+            };
+            let why = format!("it waits for {driver}, the driver of the same GPU");
+            if *later {
+                o.pend_later(why);
+            } else {
+                o.pend(why);
+            }
+        }
     }
 
     /// The decision when the plan could not be made at all: nothing of the
@@ -1033,6 +1083,83 @@ mod tests {
         assert!(d.summary()[1].ends_with(
             "(libva-nvidia-driver; nvidia-580xx, nvidia-580xx-utils from [simurvan-nonfree]; kernel nvidia_drm.fbdev=1 nvidia_drm.modeset=1; service nvidia-hibernate.service nvidia-resume.service nvidia-suspend.service installs then, on its own)"
         ), "{:?}", d.summary());
+    }
+
+    #[test]
+    fn a_hybrid_laptop_s_prime_run_waits_with_its_nvidia_driver() {
+        // nvidia-prime needs NVIDIA's user space (nvidia-utils), which the
+        // 580 row's nvidia-580xx-utils provides. Installed while the 580
+        // row waits, it would pull Arch's nvidia-utils, which conflicts
+        // with nvidia-580xx-utils, and the driver could never come later.
+        let laptop = |refused: Option<&str>| {
+            Decision::decide(
+                &table(),
+                plan_of("laptop-intel-nvidia-pascal.txt"),
+                "x86_64",
+                Source::Pacstrap,
+                &base(),
+                &mut Checks {
+                    arch: &mut |_| Ok(()),
+                    nonfree: &mut |_, _| refused.map_or(Ok(()), |e| Err(e.to_owned())),
+                },
+            )
+        };
+        let d = laptop(None);
+        assert_eq!(
+            status(&d),
+            [
+                ("intel-microcode", "applied"),
+                ("intel-thermald", "applied"),
+                ("intel-gpu-gen8-to-gen11", "applied"),
+                ("nvidia-maxwell-pascal-volta", "applied"),
+                ("nvidia-hybrid", "applied"),
+            ]
+        );
+        // One transaction: nvidia-prime's nvidia-utils is the 580 one.
+        assert!(d.added.iter().any(|p| p == "nvidia-prime"), "{:?}", d.added);
+        assert!(
+            d.added.iter().any(|p| p == "nvidia-580xx-utils"),
+            "{:?}",
+            d.added
+        );
+        assert!(
+            !d.added.iter().any(|p| p == "nvidia-utils"),
+            "{:?}",
+            d.added
+        );
+        let d = laptop(Some(
+            "no build for this install's linux in [simurvan-nonfree] yet",
+        ));
+        assert_eq!(
+            status(&d),
+            [
+                ("intel-microcode", "applied"),
+                ("intel-thermald", "applied"),
+                ("intel-gpu-gen8-to-gen11", "applied"),
+                ("nvidia-maxwell-pascal-volta", "pending"),
+                ("nvidia-hybrid", "pending"),
+            ]
+        );
+        assert!(d.rows[4].later, "{:?}", d.rows[4]);
+        assert_eq!(
+            d.rows[4].why.as_deref(),
+            Some("it waits for nvidia-maxwell-pascal-volta, the driver of the same GPU")
+        );
+        assert!(
+            !d.packages.iter().any(|p| p == "nvidia-prime"),
+            "{:?}",
+            d.packages
+        );
+        // Both come at the first boot with a network, in one transaction.
+        assert_eq!(
+            strs(&d.later),
+            [
+                "libva-nvidia-driver",
+                "nvidia-580xx",
+                "nvidia-580xx-utils",
+                "nvidia-prime"
+            ]
+        );
     }
 
     #[test]

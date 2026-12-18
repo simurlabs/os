@@ -832,8 +832,8 @@ mod tests {
             [
                 "[warn] hardware       the hardware plan is on this machine: 2 rows in effect; part of this machine does not work: apple-t2",
                 "                      intel-microcode (cpu GenuineIntel): applied: intel-ucode",
-                "                      apple-t2 (pci 0000:00:05.0 [106b:1801], pci 0000:00:05.1 [106b:1802]): nothing to install; this Mac's T2 chip needs a kernel Simurvan does not ship: the internal keyboard, trackpad and sound will not work (ADR 0042 H4); what works instead: a USB keyboard and mouse, and a USB headset or speaker",
-                "                      -> what works instead: a USB keyboard and mouse, and a USB headset or speaker",
+                "                      apple-t2 (pci 0000:00:05.0 [106b:1801], pci 0000:00:05.1 [106b:1802]): nothing to install; this Mac's T2 chip needs a kernel Simurvan does not ship: the internal keyboard, trackpad and sound will not work, and its Wi-Fi and Bluetooth have no firmware Simurvan can install (ADR 0042 H4); what works instead: a USB keyboard and mouse, a USB headset or speaker, and a USB Ethernet adapter or a phone's internet over USB",
+                "                      -> what works instead: a USB keyboard and mouse, a USB headset or speaker, and a USB Ethernet adapter or a phone's internet over USB",
             ]
         );
         // Two such rows: each line says its own; the hint points there.

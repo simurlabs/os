@@ -1,6 +1,6 @@
 # Keybindings specification (v1)
 
-`SUPER` is the OS key (the one with the logo, beside Alt). Simurvan writes it SUPER everywhere you see a key (ADR 0187).
+`SUPER` is the OS key (the one with the logo, beside Alt). Simurvan writes it SUPER everywhere you see a key (ADR 0187); on the shell's keycaps it is a diamond, always first, then Ctrl, Alt, Shift and the key (ADR 0229).
 
 ## The grammar
 
@@ -25,9 +25,9 @@ Rules:
 | Chord | Action id | Does |
 |---|---|---|
 | `SUPER+Space` | `palette.open` | the Simurvan menu: apps, every panel, the session (ADR 0188; fuzzel when the shell is not running) |
-| `SUPER+/` | `help.keys` | the keys panel, searchable (ADR 0187) |
-| `SUPER+Return` | `terminal.open` | terminal (foot) |
-| `SUPER+E` | `files.open` | file manager (Nautilus) |
+| `SUPER+/` | `help.keys` | the keys panel: the keys used most first, groups 1–4 (0 all), find a key by a word or by pressing it (Ctrl+W asks about SUPER+Ctrl+W; Tab, then a key), Enter runs it (ADR 0187, 0229) |
+| `SUPER+Return` | `terminal.open` | terminal (foot), in the folder of the window in front: the folder Files shows, or the one the terminal is in; else home |
+| `SUPER+E` | `files.open` | file manager (Nautilus), on the folder of the window in front (the terminal's folder); else home |
 | `SUPER+B` | `browser.open` | browser (Chromium) |
 | `SUPER+N` | `editor.open` | editor (Neovim in foot) |
 | `SUPER+Q` | `window.close` | close focused window |
@@ -73,7 +73,7 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 | Chord | Action id | Does |
 |---|---|---|
 | `SUPER+CTRL+L` | `session.lock` | lock (hyprlock at once, `bin/lock`; ADR 0132); also on the lock screen, where it starts a new lock screen when the old one died (ADR 0157) |
-| `SUPER+CTRL+Escape` | `session.power` | power panel; then L lock, S sleep, O log out, R restart, P shut down (the last three asked twice) |
+| `SUPER+CTRL+Escape` | `session.power` | power panel; then L lock, S sleep, H hibernate (only where the machine can), O log out, R restart, F restart into the firmware setup (UEFI only), P shut down (log out, restart, firmware setup and shut down asked twice) |
 | `SUPER+CTRL+W` | `panel.wifi` | Wi-Fi panel |
 | `SUPER+CTRL+B` | `panel.bluetooth` | Bluetooth panel |
 | `SUPER+CTRL+A` | `panel.sound` | sound panel |
@@ -83,6 +83,9 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 | `SUPER+CTRL+U` | `panel.media` | media panel: what is playing, cover, position; Space plays or pauses, ←→ back and on |
 | `SUPER+CTRL+I` | `panel.notifications` | notification centre: every notification by app, do not disturb, quiet hours; Enter opens, Delete closes |
 | `SUPER+CTRL+K` | `panel.keyboard` | keyboard panel: add any layout (search in English or Persian), order, switch key, repeat |
+| `SUPER+CTRL+O` | `panel.about` | About: the system, its version and this computer; C copies it all, D runs the health check |
+| `SUPER+CTRL+T` | `panel.time` | Time zone: type a city, Enter sets it; Ctrl+N sets the time from the network |
+| `SUPER+CTRL+F` | `panel.firmware` | Firmware: each device's firmware version, updates from its maker once turned on, and why one cannot be applied (ADR 0221) |
 | `SUPER+CTRL+G` | `panel.updates` | updates panel: up to date or how many wait, Update now (U), Check again (R), the packages, earlier systems to roll back to (Enter twice) |
 
 Each panel opens over the bar's cell for it, and its key shows in its

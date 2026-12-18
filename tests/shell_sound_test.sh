@@ -10,6 +10,11 @@
 #  - the row last chosen keeps the keyboard when apps come and go;
 #  - the device list shows only when there is a choice;
 #  - key hints grow with their lines instead of covering the rows above.
+# ADR 0213 (changed expectations marked): where the sound plays first, in
+# large type, with the level and apps playing under it; who listens to the
+# microphone; devices to play on and listen with as chips; the output named
+# for what it is, with its live level; T tests the microphone; each app
+# with its own icon and what it plays.
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 python3 - "$ROOT" <<'PY'
@@ -36,9 +41,10 @@ hints = rd("shell/components/KeyHints.qml")
 ok("a plain row per sound", "VolumeRow {" in page and "model: root.channels" in page and "MixerColumn" not in page)
 ok("the bar is clearly visible (6 px)", "height: 6" in col)
 ok("a knob shows where the level stands", "id: knob" in col)
-ok("the speakers are a column, up to 150%", '"Speakers", "volume", 150' in page)
+# changed (ADR 0213): the output is named for what it is
+ok("the output is a row, up to 150%, named for what it is", "Sound.outputTitle(root.outKind), Sound.iconOf(root.outKind), 150" in page)
 ok("the microphone is a column, up to 100%", '"Microphone", "mic", 100' in page)
-ok("every app playing is a row, up to 150%", re.search(r'for \(const a of root\.apps\) out\.push\(\[a, root\.appName\(a\), "music", 150', page) is not None)
+ok("every app playing is a row, up to 150%", re.search(r'out\.push\(\[a, root\.appName\(a\), "music", 150', page) is not None and "for (const a of root.apps)" in page)
 ok("apps are playback streams only", "n.isStream && n.isSink && n.audio" in page)
 ok("an app is named by its application name", '"application.name"' in page)
 ok("the column's top is its own maximum", "property int max: 100" in col and "Math.min(root.max" in col and "max: modelData[3]" in page)
@@ -46,10 +52,23 @@ ok("louder than the source is drawn as a warning, past a mark at 100", "root.val
 ok("Left and Right by 5, Shift by 1", "Qt.ShiftModifier) ? 1 : 5" in col and "Qt.Key_Right" in col and "Qt.Key_Left" in col)
 ok("1 to 9 and 0 jump", "Qt.Key_1 && k <= Qt.Key_9" in col and "Qt.Key_0) { set(100)" in col)
 ok("M mutes", "Qt.Key_M) { root.muteToggled()" in col)
-ok("the device in use has a check, no filled band", "inUse" in page and "current:" not in page)
+# changed (ADR 0213): the device in use is a chip with the accent edge
+ok("the device in use takes the accent edge, no filled band", "border.color: chip.inUse ? Theme.accent" in page)
 ok("moving a muted column unmutes it", "node.audio.muted = false; node.audio.volume = v / 100" in page)
 ok("the column last chosen keeps the keyboard", "onItemAdded" in page and "root.at = index" in page and "!root.focusInside()" in page)
-ok("devices only when there is a choice", "root.sinks.length + root.sources.length > 2 ? root.sinks.concat(root.sources) : []" in page)
+# changed (ADR 0213): outputs and inputs each show when they offer a choice
+ok("devices only when there is a choice", "visible: root.sinks.length > 1" in page and "visible: root.sources.length > 1" in page)
+snd = rd("shell/services/Sound.js")
+ok("ADR 0213: where the sound plays is the answer, in large type", "text: root.sink ? root.nameOf(root.sink)" in page and "22 * Appearance.textScale" in page)
+ok("ADR 0213: under it the level and the apps, or Muted", "Sound.summary(root.sink.audio.volume, root.sink.audio.muted, root.apps.length)" in page and "Muted. M turns it back on." in snd)
+ok("ADR 0213: who listens to the microphone is said", "PwNodeLinkTracker" in page and "Sound.micUsers(" in page and "Microphone in use by" in snd)
+ok("ADR 0213: devices are chips: Plays on, Listens with", "component DeviceChips" in page and '"Plays on"' in page and '"Listens with"' in page and "Pipewire.preferredDefaultAudioSink = n" in page and "Pipewire.preferredDefaultAudioSource = n" in page)
+ok("ADR 0213: Left and Right walk the chips", "next.parent === chip.parent" in page)
+ok("ADR 0213: the output shows its live level", "PwNodePeakMonitor { id: outPeak" in page and "kind === \"out\" ? outPeak.peak" in page and "property real peak: -1" in col and "Sound.peakCells(root.peak, 12)" in col)
+ok("ADR 0213: the microphone is measured only while testing", "enabled: root.micTest && root.source !== null" in page and "interval: 10000" in page and "Qt.Key_T && vrow.kind === \"mic\"" in page and '"Say something"' in page)
+ok("ADR 0213: an app shows its own icon and what it plays", "AppMark {" in col and '"application.icon-name"' in page and '"media.name"' in page)
+ok("ADR 0213: a switch by the title mutes all sound", "Toggle {" in page and 'label: "Sound"' in page and "on: root.sink !== null && root.sink.audio !== null && !root.sink.audio.muted" in page and "root.sink.audio.muted = !root.sink.audio.muted" in page)
+ok("ADR 0213: monitors are not microphones", '.endsWith(".monitor")' in page)
 ok("key hints are as tall as their lines", "flow.implicitHeight + 14" in hints and "anchors.bottom: parent.bottom" not in hints)
 
 n = len(fails)

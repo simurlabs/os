@@ -34,12 +34,14 @@
 )]
 
 pub mod arch;
+pub mod baseline;
 pub mod boot;
 pub mod boot_admin;
 pub mod display;
 pub mod dkms;
 pub mod exec;
 pub mod fallback;
+pub mod firmware;
 pub mod gpu;
 pub mod hardware_rows;
 pub mod input;

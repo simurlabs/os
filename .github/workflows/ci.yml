@@ -116,7 +116,21 @@ jobs:
       - run: bash tests/shell_keyboard_test.sh
       - run: bash tests/shell_calendar_test.sh
       - run: bash tests/shell_media_test.sh
+      # ADR 0229: the Keys panel, learnt at a glance.
+      - run: bash tests/shell_keys_test.sh
+      # ADR 0230: New project, a folder becomes a project in one key.
+      - run: bash tests/shell_project_test.sh
       - run: bash tests/shell_updates_test.sh
+      # ADR 0218: the Update and System groups, About, Time zone, power, the bar.
+      - run: bash tests/shell_system_test.sh
+      # ADR 0219: the terminal: history search on Up and Down, the prompt,
+      # its look, and starting in the folder in front.
+      - run: bash tests/terminal_test.sh
+      # ADR 0221: firmware updates, silent on the network until asked.
+      - run: bash tests/firmware_test.sh
+      # ADR 0222-0223: every machine gets the same base set, and what leaves
+      # the base leaves every machine.
+      - run: bash tests/baseline_test.sh
       # ADR 0194: notifications in the shell (what a card draws, codes,
       # quiet hours, the centre, the key, mako only as the fallback).
       - run: bash tests/shell_notifications_test.sh
@@ -249,6 +263,9 @@ jobs:
       # tests/e2e/live-lib.sh's e2e_wait: no wait in a live E2E script
       # outlives its VM, so a step that never came is a FAIL with its screen.
       - run: bash tests/e2e_wait_test.sh
+      # ADR 0228: the installed system's test of every panel (ISO E2E, boot
+      # 1) covers every page of the shell and calls what each service calls.
+      - run: bash tests/panels_e2e_test.sh
       # The ISO E2E's download of its ISO (tests/ci/fetch-artifact.sh):
       # stalls resumed, the digest checked, against a stand-in curl.
       - run: bash tests/fetch_artifact_test.sh

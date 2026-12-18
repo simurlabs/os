@@ -1082,3 +1082,64 @@ fn render_without_a_theme_uses_appearance_theme_from_system_toml() {
     assert_eq!(code(&o), 0);
     assert!(String::from_utf8_lossy(&o.stdout).contains("--theme shab"));
 }
+
+/// ADR 0230: the New project panel's git folders, newest first, a known
+/// one named by its project; and what one typed folder is, with Tab's next.
+#[test]
+fn project_suggest_and_folder_answer_the_new_project_panel() {
+    let t = tempfile::tempdir().expect("tmp");
+    let home = t.path().join("home");
+    for (repo, head) in [
+        ("code/web", "ref: refs/heads/main\n"),
+        ("notes", "ref: refs/heads/dev\n"),
+    ] {
+        std::fs::create_dir_all(home.join(repo).join(".git")).expect("mkdir");
+        std::fs::write(home.join(repo).join(".git/HEAD"), head).expect("head");
+    }
+    std::fs::create_dir_all(home.join("photos")).expect("mkdir");
+    let f = t.path().join("system.toml");
+    std::fs::write(
+        &f,
+        "schema_version = 1\n[[project]]\nname = \"site\"\npath = \"~/code/web\"\n",
+    )
+    .expect("write");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(args)
+            .env("HOME", &home)
+            .output()
+            .expect("run")
+    };
+    let fs = f.to_str().expect("utf8");
+    let o = run(&["project", "suggest", "--file", fs]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    let list = v.as_array().expect("array");
+    assert_eq!(list.len(), 2, "{v}");
+    let web = list
+        .iter()
+        .find(|x| x["path"].as_str().is_some_and(|p| p.ends_with("/code/web")))
+        .expect("web");
+    assert_eq!(web["branch"], "main");
+    assert_eq!(web["project"], "site");
+    assert_eq!(web["git"], true);
+
+    let typed = format!("{}/ph", home.display());
+    let o = run(&["project", "folder", "--file", fs, "--", &typed]);
+    assert_eq!(code(&o), 0);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    assert_eq!(v["folder"], false);
+    assert_eq!(v["next"][0], format!("{}/photos/", home.display()));
+    let notes = home.join("notes");
+    let o = run(&[
+        "project",
+        "folder",
+        "--file",
+        fs,
+        "--",
+        notes.to_str().expect("utf8"),
+    ]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    assert_eq!(v["branch"], "dev");
+    assert_eq!(v["project"], serde_json::Value::Null);
+}

@@ -110,6 +110,9 @@ SIMURVAN_OFFLINE=1 expect 0 "SIMURVAN_OFFLINE skips the check" net
 pkg_line=$(read_packages | tr '\n' ' ')
 expect 0 "package list has snapper" grep -q 'snapper ' <<<"$pkg_line"
 expect 1 "package list has no comments" grep -q '#' <<<"$pkg_line"
+# A list that ends in a comment (ADR 0224) still reads cleanly: the dry
+# run on the installed system said FAIL for the packages step.
+expect 0 "the package list reads with status 0 when it ends in a comment" read_packages
 # SH-24: the ISO reads the list with Simurvan's own installer
 # (simurvan-installer, install-core steps::package_list); archinstall is not
 # on it, and the list's header must not send a reader looking for it.
@@ -344,6 +347,12 @@ scratch_left() { [[ -n $(ls -A "$pk/tmp") ]]; }
 expect 0 "SH-24: the simurvan step installs what it built" pk_step simurvan step_simurvan
 expect 0 "SH-24: ... from its scratch directory" grep -qE "^pacman -U --noconfirm $pk/tmp/[^ ]+/simurvan-" "$pk/sudo.log"
 expect 1 "SH-24: ... and leaves no scratch directory behind" scratch_left
+# ADR 0221: fwupd's settings and the LVFS remote (off) into place, its
+# refresh timer and passim masked, neither enabled.
+expect 0 "ADR 0221: the simurvan step puts fwupd's settings in place" grep -qxF "install -m 0640 /usr/share/simurvan/fwupd/fwupd.conf /etc/fwupd/fwupd.conf" "$pk/sudo.log"
+expect 0 "ADR 0221: ... and the LVFS remote, off" grep -qxF "install -m 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf" "$pk/sudo.log"
+expect 0 "ADR 0221: ... masks fwupd-refresh.timer and passim" grep -qxF "systemctl mask fwupd-refresh.timer passim.service" "$pk/sudo.log"
+expect 1 "ADR 0221: ... and enables neither" grep -qE "enable.*(fwupd-refresh|passim)" "$pk/sudo.log"
 expect 0 "SH-24: the keyring step installs what it built" pk_step repo step_repo
 expect 0 "SH-24: ... from its scratch directory" grep -qE "^pacman -U --noconfirm $pk/tmp/[^ ]+/simurvan-keyring-" "$pk/sudo.log"
 expect 1 "SH-24: ... and leaves no scratch directory behind" scratch_left
@@ -399,6 +408,15 @@ expect 0 "SH-L3: @snapshots, and the fstab line" shows '$ append to /etc/fstab: 
 expect 0 "SH-L3: the simurvan package it would build" shows 'packaging/build-packages.sh'
 expect 0 "SH-L3: and the repository it would add" shows 'packaging/pacman-repo.sh /etc/pacman.conf'
 expect 1 "SH-L3: nothing recorded as done" test -e "$dry/state/install.done"
+expect 1 "SH-L3: the dry run says FAIL nowhere" grep -q 'FAIL' "$dry/out"
+# The ISO end-to-end dry run copies the installer onto the installed
+# system; install.sh also reads system/usr/share/simurvan/baseline.conf
+# (ADR 0222), so that file goes with it.
+expect 0 "e2e: the ISO job serves baseline.conf beside the installer" \
+    grep -qF 'system/usr/share/simurvan/baseline.conf' "$ROOT_DIR/tests/e2e/iso-x86_64.sh"
+# shellcheck disable=SC2016 # the guest's own line, $d unexpanded
+expect 0 "e2e: the guest copies it next to the installer for the dry run" \
+    grep -qF 'cp -r /root/e2e/installer /root/e2e/system "$d/"' "$ROOT_DIR/tests/e2e/iso-guest.sh"
 
 # SH-10: the repository and Simurvan's dated snapshot come before every
 # package (installing from today's mirrors first left the machine newer

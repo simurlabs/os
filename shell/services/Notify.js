@@ -130,8 +130,11 @@ function inWindow(now, from, to) {
 // disturb), "quiet hours" (the schedule) or "full screen" (an app fills the
 // screen in use). A critical row always shows: it is the one that cannot
 // wait. Held rows still go to the centre, unread.
+// An app the person muted (ADR 0225) holds its cards too ("muted"): they go
+// straight to the centre, still counted; a critical one still shows.
 function quietReason(row, state) {
     if (row.urgency === 2) return "";
+    if (state.muted && row.app !== undefined && isMuted(state.muted, row.app)) return "muted";
     if (state.dnd) return "dnd";
     if (state.scheduleOn && inWindow(state.now, minutesOf(state.from), minutesOf(state.to))) return "quiet hours";
     if (state.fullscreen) return "full screen";
@@ -157,17 +160,128 @@ function sameAs(a, b) {
 }
 
 // Rows (newest first) as groups by app, newest group first:
-// [{ app, rows, unread }].
+// [{ app, rows, unread, critical }]. A critical notification always comes
+// first (ADR 0225): first in its group, and its group before the others;
+// otherwise the order is kept.
 function groups(rows) {
     var order = [], by = {};
     for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
         var k = r.app || "Notification";
-        if (!by[k]) { by[k] = { app: k, rows: [], unread: 0 }; order.push(k); }
+        if (!by[k]) { by[k] = { app: k, rows: [], unread: 0, critical: false }; order.push(k); }
         by[k].rows.push(r);
         if (!r.read) by[k].unread++;
+        if (r.urgency === 2) by[k].critical = true;
     }
-    return order.map(function (k) { return by[k]; });
+    var out = order.map(function (k) {
+        var g = by[k];
+        g.rows = criticalFirst(g.rows);
+        return g;
+    });
+    return out.filter(function (g) { return g.critical; }).concat(out.filter(function (g) { return !g.critical; }));
+}
+
+// Critical rows first, each part in the order it came (ADR 0225).
+function criticalFirst(rows) {
+    var hot = [], rest = [];
+    for (var i = 0; i < rows.length; i++) (rows[i].urgency === 2 ? hot : rest).push(rows[i]);
+    return hot.concat(rest);
+}
+
+// ------------------------------------------------------------ what matters (ADR 0225)
+
+// The one notification the centre names under its count: the newest
+// unread critical one, else the newest unread one from an app that is not
+// muted, else the newest unread one; null when nothing is unread.
+function headlineRow(rows, muted) {
+    var unread = [];
+    for (var i = 0; i < rows.length; i++) if (!rows[i].read) unread.push(rows[i]);
+    if (unread.length === 0) return null;
+    for (var j = 0; j < unread.length; j++) if (unread[j].urgency === 2) return unread[j];
+    for (var k = 0; k < unread.length; k++) if (!isMuted(muted || [], unread[k].app)) return unread[k];
+    return unread[0];
+}
+
+// A notification said in words, on one line: its summary, and the start of
+// its body when that is short ("Battery low, 12% left"). The body alone
+// when there is no summary; a long body is left to the row.
+function sayRow(row) {
+    if (!row) return "";
+    var summary = plain(row.summary).replace(/\s+/g, " ").trim();
+    var first = plain(row.body).split("\n")[0].replace(/\s+/g, " ").trim();
+    if (summary === "") return first.length <= 60 ? first : first.slice(0, 59).trim() + "…";
+    if (first === "" || first.length > 40 || first === summary) return summary;
+    return summary + (/[.,:;!?]$/.test(summary) ? " " : ", ") + first;
+}
+
+// The line under the count: the headline notification in words, "" when
+// nothing is unread.
+function headline(rows, muted) {
+    return sayRow(headlineRow(rows, muted));
+}
+
+// ------------------------------------------------------------ muted apps (ADR 0225)
+
+function isMuted(muted, app) {
+    return !!muted && muted.indexOf(app || "Notification") >= 0;
+}
+
+// The muted list with `app` turned: added when it was not there, taken out
+// when it was. A new list, sorted, never a duplicate or an empty name.
+function toggleMuted(muted, app) {
+    var name = String(app || "Notification");
+    var out = (muted || []).filter(function (a) { return typeof a === "string" && a !== "" && a !== name; });
+    if (!isMuted(muted, name)) out.push(name);
+    out.sort();
+    return out.filter(function (a, i) { return out.indexOf(a) === i; });
+}
+
+// ------------------------------------------------------------ do not disturb until (ADR 0225)
+
+// When do not disturb ends, in ms since the epoch, for a choice made at
+// `now` (ms): "hour" one hour on; "morning" at the next 07:00, or at the
+// next end of the quiet hours when they are on; "on" 0 (until turned off);
+// "off" -1.
+function dndEnd(choice, now, quiet) {
+    if (choice === "hour") return now + 3600000;
+    if (choice === "morning") {
+        var at = quiet && quiet.on && minutesOf(quiet.to) >= 0 ? minutesOf(quiet.to) : 7 * 60;
+        var d = new Date(now);
+        var end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(at / 60), at % 60, 0, 0);
+        if (end.getTime() <= now) end = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, Math.floor(at / 60), at % 60, 0, 0);
+        return end.getTime();
+    }
+    if (choice === "on") return 0;
+    return -1;
+}
+
+// What the do not disturb row says: "Off", "On" (until turned off) or
+// "Until 18:05" (24 h, local).
+function dndLabel(on, until) {
+    if (!on) return "Off";
+    if (!(until > 0)) return "On";
+    var d = new Date(until);
+    return "Until " + (d.getHours() < 10 ? "0" : "") + d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes();
+}
+
+// Which chip is lit: "off", "on", or the timed choice that is running.
+function dndChoice(on, until, choice) {
+    if (!on) return "off";
+    return until > 0 && (choice === "hour" || choice === "morning") ? choice : "on";
+}
+
+// ------------------------------------------------------------ pictures (ADR 0225)
+
+// A picture a row may draw: a file:// or image:// source as Quickshell
+// gives it, or an absolute path made a file:// one. Never a network
+// address, never one with control characters or quotes; "" otherwise.
+function safeImage(raw) {
+    var s = String(raw || "");
+    if (s.length === 0 || s.length > 4096) return "";
+    if (/[\x00-\x1f\x7f"'<>\\`]/.test(s)) return "";
+    if (s.charAt(0) === "/") return "file://" + s;
+    if (/^file:\/\/\//.test(s) || /^image:\/\/[A-Za-z0-9._-]+\//.test(s)) return s;
+    return "";
 }
 
 // What the centre keeps across a restart: at most `max` rows, newest

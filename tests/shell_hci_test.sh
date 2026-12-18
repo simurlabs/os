@@ -42,10 +42,11 @@ ok("Bluetooth rows use Feel", "Feel {" in bt and "busy: row.busy" in bt and "arm
 ok("Sound rows use Feel", "Feel {" in vol)
 ok("Bluetooth hints follow the chosen row", "hints: root.hints" in bt and '"Disconnect"' in bt and '"Pair"' in bt and '"Distrust"' in bt)
 ok("Bluetooth says what just happened", "function flashFor" in bt and '"✓ " + root.flashText' in bt and "Instantiator" in bt)
-ok("Forget asks for a second Delete", "row.armed = true" in bt and "Delete again to forget" in bt)
+ok("Forget asks for a second Delete", "k.armed = true" in bt and "Delete again to forget" in bt)
 ok("An empty Nearby says what to do", "Press S to look for devices." in bt)
-ok("Bluetooth opens with its answer", '" connected"' in bt and "Nothing connected" in bt and "22 * Appearance.textScale" in bt)
-ok("Battery bars move, never jump", "Behavior on width" in bt)
+btjs = rd("shell/services/Bt.js")  # ADR 0212: the words live in Bt.js
+ok("Bluetooth opens with its answer", "Bt.headline(root.on, root.connected.length)" in bt and '" connected"' in btjs and "Nothing connected" in btjs and "22 * Appearance.textScale" in bt)
+ok("Battery cells ease, never jump", "Bt.cells(card.device.battery, 10)" in bt and "Behavior on color" in bt)
 ok("Volume bars and knob move, never jump", vol.count("Behavior on") >= 2)
 ok("Sound keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in snd and "f === null || f === root" in snd)
 ok("Bluetooth keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in bt and "f === null || f === root" in bt)
@@ -62,11 +63,14 @@ ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in s
 
 # ADR 0203: Display follows ADR 0200.
 dsp = rd("shell/panels/pages/DisplayPage.qml")
-ok("Display opens with one large summary line", "id: summary" in dsp and "26 * Appearance.textScale" in dsp)
+# changed (ADR 0214): the large line is the screen's name, 22 px like Sound
+ok("Display opens with one large summary line", "id: summary" in dsp and "22 * Appearance.textScale" in dsp)
 ok("Display says what happened on the summary", 'summary.say("Kept")' in dsp and 'summary.say("Put back")' in dsp)
-ok("Display keys follow the chosen row", "hints: root.hints" in dsp and '["A", "Try it"]' in dsp)
+# changed (ADR 0214): Enter tries a change (A still does)
+ok("Display keys follow the chosen row", "hints: root.hints" in dsp and '["Enter", "Try it"]' in dsp)
 ok("Display keeps the keyboard", "onActiveFocusItemChanged" in dsp and "KeyNavigation" not in dsp)
-ok("Display rows step with arrows, dimmed at the ends", "steps: true" in dsp and "atEnd:" in dsp and "property bool steps" in rd("shell/components/PanelRow.qml"))
+# changed (ADR 0214): the rows show every choice as a chip instead of arrows
+ok("Display rows show their choices, Left and Right move them", "component ChoiceRow" in dsp and "Qt.Key_Left || k === Qt.Key_H" in dsp)
 
 # ADR 0204: Wi-Fi follows ADR 0200.
 wp = rd("shell/panels/pages/WifiPage.qml")
@@ -81,13 +85,16 @@ ok("Wi-Fi says what to do when nothing is in range", "R looks again." in wp)
 ok("Wi-Fi has no accent box round the network in use", "border.color: root.activeNet ? Theme.accent" not in wp and "color: Theme.accentSoft" not in wp)
 
 # ADR 0205: Keyboard follows ADR 0200.
-kp = rd("shell/panels/pages/KeyboardPage.qml")
-ok("Keyboard opens with one large summary line", "id: summary" in kp and "24 * Appearance.textScale" in kp)
+# changed (ADR 0227): the bar's panel is the answer (26 px); the layout rows
+# and their keys live in the menu's Keyboard.
+kbar = rd("shell/panels/pages/KeyboardPage.qml")
+kp = rd("shell/launcher/KeyboardView.qml")
+ok("Keyboard opens with one large summary line", "id: summary" in kbar and "26 * Appearance.textScale" in kbar)
 ok("Keyboard layouts answer with Feel and are chosen by a fill", "Feel { selected: row.selected; armed: row.armed }" in kp.replace("\n", " ") or "armed: row.armed" in kp)
 ok("Keyboard removes only on a second Delete", "Delete again to remove" in kp)
 ok("Keyboard keys follow the chosen row", "hints: root.hints" in kp and '["Alt+↑↓", "Move"]' in kp)
 ok("Keyboard keeps the keyboard when the list is made again", "function refind()" in kp and "KeyNavigation" not in kp)
-ok("Keyboard has no ring round rows", "FocusRing" not in kp)
+ok("Keyboard has no ring round rows", "FocusRing" not in kp + kbar)
 
 # ADR 0208: quieter panels.
 ph = rd("shell/components/PageHeader.qml")
@@ -102,7 +109,8 @@ ok("A click opens a panel without the keys; bar mode with them", "root.keysShown
 ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and "Ui.keysShown = true;\n                if (k === Qt.Key_Escape)" in pn)
 ok("Wi-Fi numbers show only once the keyboard is in use", "visible: Ui.keysShown" in wr)
 np = rd("shell/panels/pages/NotificationsPage.qml")
-ok("Notifications name the app in quiet words, with no mark, count or x", "AppMark" not in np and "Close every" not in np)
+# ADR 0225 gives each app's header its icon (22 px) and count, as Saman chose.
+ok("Notifications name the app in quiet words, with its icon and count, no x", "size: 22" in np and "text: group.modelData.rows.length" in np and "Close every" not in np)
 # ADR 0209: Media takes the same rules.
 mdp = rd("shell/panels/pages/MediaPage.qml")
 ok("Media opens with one large summary line", "id: summary" in mdp and "24 * Appearance.textScale" in mdp)

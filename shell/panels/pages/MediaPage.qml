@@ -1,36 +1,41 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
+import Quickshell.Services.Mpris
 import qs.services
 import qs.components
+import "../../services/MediaLogic.js" as MediaLogic
 
-// Media (ADR 0190), quiet and whole (ADR 0209). The answer first: playing,
-// paused or nothing playing, and the app. Then a large square cover with
-// the title and artist, where it is, and the three buttons. Space plays or
-// pauses, ← and → go back and on, Shift+← and Shift+→ seek ten seconds.
-// More than one player: each is a choice under the summary. The bar's
-// media cell, SUPER+CTRL+U or the menu.
+// Media (ADR 0190), quiet and whole (ADR 0209), and since ADR 0226 it
+// names the track and its app: the cover at the left with the app's icon
+// on its corner; the title itself is the large line, "artist · app" under
+// it, the three buttons beneath. Then where it is (elapsed, and the time
+// left), and this player's own volume, shuffle and repeat where it has
+// them. Space plays or pauses, ← and → go back and on, Shift+← and Shift+→
+// seek ten seconds, 0 to 9 jump to 0% to 90%, ↑ and ↓ change the volume,
+// S shuffles and R repeats. More than one player: each is a chip above.
+// The bar's media cell, SUPER+CTRL+U or the menu.
 FocusScope {
     id: root
     property Item first: playButton
     implicitHeight: col.implicitHeight
     readonly property var p: Media.player
+    readonly property bool hasLength: root.p !== null && root.p.lengthSupported && root.p.length > 0
 
     // The keys at the foot: only what this player can do now.
-    readonly property var hints: {
-        const h = [];
-        if (root.p === null)
-            return [["Esc", Ui.parentPage !== "" ? "Back" : "Close"]];
-        h.push(["Space", Media.playing ? "Pause" : "Play"]);
-        if (root.p.canGoPrevious || root.p.canGoNext)
-            h.push(["←→", "Back, on"]);
-        if (Media.canSeek)
-            h.push(["Shift+←→", "Seek"]);
-        h.push(["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
-        return h;
-    }
+    readonly property var hints: MediaLogic.hints({
+        player: root.p !== null,
+        playing: Media.playing,
+        prevNext: root.p !== null && (root.p.canGoPrevious || root.p.canGoNext),
+        seek: Media.canSeek,
+        volume: Media.canVolume,
+        shuffle: Media.canShuffle,
+        loop: Media.canLoop,
+        back: Ui.parentPage !== ""
+    })
 
-    // MPRIS sends the position only when asked: once a second while open.
+    // MPRIS sends the position only when asked: once a second, only while
+    // this page is open (it is loaded only then) and the player plays.
     Timer {
         interval: 1000
         repeat: true
@@ -40,6 +45,12 @@ FocusScope {
             root.p.positionChanged()
     }
 
+    function loopWord() {
+        if (root.p === null || root.p.loopState === MprisLoopState.None)
+            return "Repeat off";
+        return root.p.loopState === MprisLoopState.Track ? "Repeat track" : "Repeat playlist";
+    }
+
     function act(key, shift) {
         if (key === Qt.Key_Space) {
             if (root.p === null || !root.p.canTogglePlaying)
@@ -47,6 +58,30 @@ FocusScope {
             const was = Media.playing;
             Media.toggle();
             summary.say(was ? "Paused" : "Playing");
+            return true;
+        }
+        if (key >= Qt.Key_0 && key <= Qt.Key_9 && !shift) {
+            if (!Media.jump(key - Qt.Key_0))
+                return false;
+            summary.say(Media.time(root.p.position));
+            return true;
+        }
+        if (key === Qt.Key_Up || key === Qt.Key_Down) {
+            if (!Media.stepVolume(key === Qt.Key_Up ? 1 : -1))
+                return false;
+            summary.say("Volume " + MediaLogic.percent(root.p.volume));
+            return true;
+        }
+        if (key === Qt.Key_S) {
+            if (!Media.toggleShuffle())
+                return false;
+            summary.say(root.p.shuffle ? "Shuffle on" : "Shuffle off");
+            return true;
+        }
+        if (key === Qt.Key_R) {
+            if (!Media.cycleLoop())
+                return false;
+            summary.say(root.loopWord());
             return true;
         }
         if (key !== Qt.Key_Left && key !== Qt.Key_Right)
@@ -99,218 +134,490 @@ FocusScope {
             onBack: Ui.back()
         }
 
-        // The answer first.
-        Item {
-            id: summary
+        // More than one player: a chip each, its app's icon, its name and a
+        // small dot while it plays. Left and Right (or a click) choose.
+        FocusScope {
+            id: players
             Layout.fillWidth: true
-            implicitHeight: sumName.implicitHeight + sumLine.implicitHeight + 2
-            property string said: ""
-            function say(t) {
-                said = t;
-                sayTimer.restart();
+            visible: MediaLogic.showChips(Media.players.length)
+            implicitHeight: chipFlow.implicitHeight
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Grouping
+            Accessible.name: "Player, " + Media.appName
+            Accessible.focusable: true
+            readonly property int at: Media.players.indexOf(root.p)
+            function choose(i) {
+                const list = Media.players;
+                if (i < 0 || i >= list.length)
+                    return;
+                Media.chosen = list[i].identity;
+                summary.say(list[i].identity);
             }
-            Timer {
-                id: sayTimer
-                interval: 1800
-                onTriggered: summary.said = ""
+            Keys.onPressed: event => {
+                const k = event.key;
+                if (k === Qt.Key_Left || k === Qt.Key_H)
+                    players.choose(players.at - 1);
+                else if (k === Qt.Key_Right || k === Qt.Key_L)
+                    players.choose(players.at + 1);
+                else
+                    return;
+                event.accepted = true;
             }
-            Label {
-                id: sumName
-                anchors.left: parent.left
-                anchors.right: parent.right
-                text: root.p === null ? "Nothing playing" : Media.playing ? "Playing" : "Paused"
-                font.pixelSize: Math.round(24 * Appearance.textScale)
-                font.weight: Font.DemiBold
-                elide: Text.ElideRight
+            Feel {
+                selected: players.activeFocus
+                anchors.topMargin: -4
+                anchors.bottomMargin: -4
             }
-            Label {
-                id: sumLine
-                anchors.top: sumName.bottom
-                anchors.topMargin: 2
-                anchors.left: parent.left
-                anchors.right: parent.right
-                text: summary.said !== "" ? "✓ " + summary.said : root.p === null ? "Play music or a video in any app and it shows here." : Media.appName
-                small: true
-                wrapMode: Text.Wrap
-                elide: Text.ElideNone
-                color: summary.said !== "" ? Theme.success : Theme.muted
+            Flow {
+                id: chipFlow
+                width: parent.width
+                spacing: 6
+                Repeater {
+                    model: Media.players
+                    Rectangle {
+                        id: chip
+                        required property var modelData
+                        required property int index
+                        readonly property bool on: chip.modelData === root.p
+                        width: chipRow.implicitWidth + 20
+                        height: 28
+                        radius: Theme.radiusControl
+                        // Fills only, as the do not disturb chips (ADR 0225).
+                        color: on ? Theme.accent : chipHover.hovered ? Theme.surface : Theme.raised
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: chip.modelData.identity + (chip.modelData.isPlaying ? ", playing" : "")
+                        Accessible.checked: on
+                        HoverHandler {
+                            id: chipHover
+                        }
+                        Row {
+                            id: chipRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            AppMark {
+                                anchors.verticalCenter: parent.verticalCenter
+                                row: ({
+                                        app: chip.modelData.identity,
+                                        icon: chip.modelData.desktopEntry || "",
+                                        image: ""
+                                    })
+                                usePicture: false
+                                lineIcon: "music"
+                                size: 16
+                            }
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, 140)
+                                text: chip.modelData.identity
+                                small: true
+                                strong: chip.on
+                                color: chip.on ? Theme.accentInk : Theme.text
+                            }
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: chip.modelData.isPlaying
+                                width: 6
+                                height: 6
+                                radius: Theme.radiusControl
+                                color: chip.on ? Theme.accentInk : Theme.accent
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: players.choose(chip.index)
+                        }
+                    }
+                }
             }
         }
 
-        Segmented {
-            Layout.fillWidth: true
-            visible: Media.players.length > 1
-            label: "Player"
-            options: Media.players.map(pl => ({
-                        id: pl.identity,
-                        label: pl.identity
-                    }))
-            current: root.p ? root.p.identity : ""
-            onChosen: id => Media.chosen = id
-        }
-
+        // The cover at the left; the track, its artist and app, and the
+        // three buttons at its right.
         RowLayout {
             Layout.fillWidth: true
-            visible: root.p !== null
             spacing: 16
-            // The cover, square; the music icon when there is none.
-            Rectangle {
-                Layout.preferredWidth: 120
-                Layout.preferredHeight: 120
-                color: Theme.raised
-                clip: true
-                Image {
-                    id: art
+
+            Item {
+                id: cover
+                visible: root.p !== null
+                Layout.preferredWidth: 164
+                Layout.preferredHeight: 164
+                Layout.alignment: Qt.AlignTop
+                Rectangle {
                     anchors.fill: parent
-                    source: root.p ? (root.p.trackArtUrl || "") : ""
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    sourceSize.width: 240
-                    sourceSize.height: 240
+                    color: Theme.raised
+                    clip: true
+                    Image {
+                        id: art
+                        anchors.fill: parent
+                        source: root.p ? (root.p.trackArtUrl || "") : ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        sourceSize.width: 328
+                        sourceSize.height: 328
+                    }
+                    Icon {
+                        anchors.centerIn: parent
+                        visible: art.status !== Image.Ready
+                        name: "music"
+                        size: 40
+                        weight: 2
+                        color: Theme.muted
+                    }
                 }
-                Icon {
-                    anchors.centerIn: parent
-                    visible: art.status !== Image.Ready
-                    name: "music"
-                    size: 36
-                    color: Theme.muted
+                // The app playing, as a small badge on the cover's corner.
+                Rectangle {
+                    id: badge
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 6
+                    width: 30
+                    height: 30
+                    radius: Theme.radiusControl
+                    color: Theme.raised
+                    border.color: Theme.border
+                    border.width: Theme.borderWidth
+                    AppMark {
+                        anchors.centerIn: parent
+                        row: root.p ? {
+                            app: root.p.identity,
+                            icon: root.p.desktopEntry || "",
+                            image: ""
+                        } : null
+                        usePicture: false
+                        lineIcon: "music"
+                        size: 20
+                    }
                 }
             }
+
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-                spacing: 4
-                Label {
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: root.p !== null ? cover.Layout.preferredHeight : -1
+                Layout.alignment: Qt.AlignTop
+                spacing: 0
+
+                // The answer first: the track itself.
+                Item {
+                    id: summary
                     Layout.fillWidth: true
-                    text: Media.title
-                    strong: true
-                    font.pixelSize: Math.round(16 * Appearance.textScale)
-                    color: Theme.text
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
+                    implicitHeight: sumName.implicitHeight + sumLine.implicitHeight + 4
+                    property string said: ""
+                    function say(t) {
+                        said = t;
+                        sayTimer.restart();
+                    }
+                    Timer {
+                        id: sayTimer
+                        interval: 1800
+                        onTriggered: summary.said = ""
+                    }
+                    Label {
+                        id: sumName
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        text: MediaLogic.headline(root.p !== null, Media.title, Media.appName)
+                        font.pixelSize: Math.round(24 * Appearance.textScale)
+                        font.weight: Font.DemiBold
+                        lineHeight: 0.95
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        id: sumLine
+                        anchors.top: sumName.bottom
+                        anchors.topMargin: 4
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        text: summary.said !== "" ? "✓ " + summary.said : root.p === null ? "Play music or a video in any app and it shows here." : MediaLogic.subline(Media.artist, Media.appName)
+                        wrapMode: root.p === null ? Text.Wrap : Text.NoWrap
+                        elide: root.p === null ? Text.ElideNone : Text.ElideRight
+                        color: summary.said !== "" ? Theme.success : Theme.muted
+                    }
                 }
-                Label {
-                    Layout.fillWidth: true
-                    visible: Media.artist !== ""
-                    text: Media.artist
-                    color: Theme.subtext
+
+                Item {
+                    Layout.fillHeight: true
+                }
+
+                Row {
+                    visible: root.p !== null
+                    Layout.leftMargin: -8
+                    spacing: 4
+                    IconButton {
+                        name: "skip-back"
+                        label: "Previous"
+                        size: 22
+                        implicitWidth: 44
+                        implicitHeight: 44
+                        enabled: root.p !== null && root.p.canGoPrevious
+                        onClicked: {
+                            Media.previous();
+                            summary.say("Previous");
+                        }
+                    }
+                    Item {
+                        id: playButton
+                        width: 52
+                        height: 44
+                        activeFocusOnTab: true
+                        visible: root.p !== null
+                        Accessible.role: Accessible.Button
+                        Accessible.name: Media.playing ? "Pause" : "Play"
+                        Feel {
+                            selected: playButton.activeFocus
+                            anchors.leftMargin: 0
+                            anchors.rightMargin: 0
+                        }
+                        Icon {
+                            anchors.centerIn: parent
+                            name: Media.playing ? "pause" : "play"
+                            size: 24
+                            weight: 2
+                            color: Theme.accent
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.act(Qt.Key_Space, false)
+                        }
+                        Keys.onReturnPressed: root.act(Qt.Key_Space, false)
+                    }
+                    IconButton {
+                        name: "skip-forward"
+                        label: "Next"
+                        size: 22
+                        implicitWidth: 44
+                        implicitHeight: 44
+                        enabled: root.p !== null && root.p.canGoNext
+                        onClicked: {
+                            Media.next();
+                            summary.say("Next");
+                        }
+                    }
                 }
             }
         }
 
-        // Where it is: a thin line that fills; click to seek where it can.
+        // Where it is: the line fills; press or drag on it to seek where the
+        // player can. Elapsed at the left, the time left at the right.
         ColumnLayout {
             Layout.fillWidth: true
-            visible: root.p !== null && root.p.lengthSupported && root.p.length > 0
-            spacing: 4
+            visible: root.hasLength
+            spacing: 2
             Item {
+                id: line
                 Layout.fillWidth: true
-                implicitHeight: 14
+                implicitHeight: 16
+                property bool dragging: false
+                property real dragAt: 0
+                readonly property real shown: dragging ? dragAt : root.hasLength ? Math.min(1, root.p.position / root.p.length) : 0
+                readonly property real shownSeconds: root.hasLength ? (dragging ? dragAt * root.p.length : root.p.position) : 0
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width
-                    height: 2
+                    height: 4
+                    radius: Theme.radiusControl
                     color: Theme.raised
                 }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: root.p && root.p.length > 0 ? parent.width * Math.min(1, root.p.position / root.p.length) : 0
-                    height: 2
+                    width: parent.width * line.shown
+                    height: 4
+                    radius: Theme.radiusControl
                     color: Theme.accent
                     Behavior on width {
-                        enabled: !Theme.reducedMotion
+                        enabled: !Theme.reducedMotion && !line.dragging
                         NumberAnimation {
                             duration: Theme.motion / 2
                         }
                     }
                 }
+                Rectangle {
+                    visible: Media.canSeek && (seekArea.containsMouse || line.dragging)
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: parent.width * line.shown - width / 2
+                    width: 12
+                    height: 12
+                    radius: Theme.radiusControl
+                    color: Theme.surface
+                    border.color: Theme.accent
+                    border.width: 2
+                }
                 MouseArea {
+                    id: seekArea
                     anchors.fill: parent
+                    anchors.topMargin: -4
+                    anchors.bottomMargin: -4
                     enabled: Media.canSeek
+                    hoverEnabled: true
+                    preventStealing: true
                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: m => root.p.position = root.p.length * m.x / width
+                    onPressed: m => {
+                        line.dragAt = MediaLogic.fraction(m.x, width);
+                        line.dragging = true;
+                    }
+                    onPositionChanged: m => {
+                        if (line.dragging)
+                            line.dragAt = MediaLogic.fraction(m.x, width);
+                    }
+                    onReleased: {
+                        if (line.dragging && root.hasLength)
+                            Media.seekTo(line.dragAt * root.p.length);
+                        line.dragging = false;
+                    }
+                    onCanceled: line.dragging = false
                 }
             }
             RowLayout {
                 Layout.fillWidth: true
                 Label {
-                    text: root.p ? Media.time(root.p.position) : ""
+                    text: Media.time(line.shownSeconds)
                     small: true
                     color: Theme.muted
-                    font.family: Theme.fontMono
+                    font.features: {
+                        "tnum": 1
+                    }
                 }
                 Item {
                     Layout.fillWidth: true
                 }
                 Label {
-                    text: root.p ? Media.time(root.p.length) : ""
+                    text: root.hasLength ? MediaLogic.timeLeft(line.shownSeconds, root.p.length) : ""
                     small: true
                     color: Theme.muted
-                    font.family: Theme.fontMono
+                    font.features: {
+                        "tnum": 1
+                    }
                 }
             }
         }
 
-        Row {
-            Layout.alignment: Qt.AlignHCenter
-            visible: root.p !== null
-            spacing: 12
-            IconButton {
-                name: "skip-back"
-                label: "Previous"
+        // This player's own volume, shuffle and repeat, where it has them.
+        RowLayout {
+            Layout.fillWidth: true
+            visible: Media.canVolume || Media.canShuffle || Media.canLoop
+            spacing: 10
+
+            Icon {
+                visible: Media.canVolume
+                name: Media.volume > 0 ? "volume" : "volume-x"
                 size: 18
-                implicitWidth: 44
-                implicitHeight: 44
-                enabled: root.p !== null && root.p.canGoPrevious
-                onClicked: {
-                    Media.previous();
-                    summary.say("Previous");
-                }
+                weight: 2
+                color: Theme.subtext
             }
             Item {
-                id: playButton
-                width: 56
-                height: 44
-                activeFocusOnTab: true
-                visible: root.p !== null
-                Accessible.role: Accessible.Button
-                Accessible.name: Media.playing ? "Pause" : "Play"
-                Feel {
-                    selected: playButton.activeFocus
-                    anchors.leftMargin: 0
-                    anchors.rightMargin: 0
+                id: vol
+                visible: Media.canVolume
+                Layout.fillWidth: true
+                implicitHeight: 28
+                Accessible.role: Accessible.Slider
+                Accessible.name: "Volume of " + Media.appName
+                Accessible.description: MediaLogic.percent(Media.volume)
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width
+                    height: 4
+                    radius: Theme.radiusControl
+                    color: Theme.raised
                 }
-                Icon {
-                    anchors.centerIn: parent
-                    name: Media.playing ? "pause" : "play"
-                    size: 22
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width * Math.max(0, Math.min(1, Media.volume))
+                    height: 4
+                    radius: Theme.radiusControl
                     color: Theme.accent
+                }
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: parent.width * Math.max(0, Math.min(1, Media.volume)) - width / 2
+                    width: 12
+                    height: 12
+                    radius: Theme.radiusControl
+                    color: Theme.surface
+                    border.color: Theme.accent
+                    border.width: 2
                 }
                 MouseArea {
                     anchors.fill: parent
+                    preventStealing: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.act(Qt.Key_Space, false)
+                    onPressed: m => Media.setVolume(MediaLogic.fraction(m.x, width))
+                    onPositionChanged: m => {
+                        if (pressed)
+                            Media.setVolume(MediaLogic.fraction(m.x, width));
+                    }
                 }
-                Keys.onReturnPressed: root.act(Qt.Key_Space, false)
             }
-            IconButton {
-                name: "skip-forward"
-                label: "Next"
-                size: 18
-                implicitWidth: 44
-                implicitHeight: 44
-                enabled: root.p !== null && root.p.canGoNext
-                onClicked: {
-                    Media.next();
-                    summary.say("Next");
+            Label {
+                visible: Media.canVolume
+                Layout.preferredWidth: 38
+                horizontalAlignment: Text.AlignRight
+                text: MediaLogic.percent(Media.volume)
+                small: true
+                color: Theme.subtext
+                font.features: {
+                    "tnum": 1
                 }
+            }
+            Item {
+                visible: !Media.canVolume
+                Layout.fillWidth: true
+            }
+            OptionChip {
+                visible: Media.canShuffle
+                icon: "shuffle"
+                label: "Shuffle"
+                on: root.p !== null && root.p.shuffle === true
+                onClicked: root.act(Qt.Key_S, false)
+            }
+            OptionChip {
+                visible: Media.canLoop
+                icon: root.p !== null && root.p.loopState === MprisLoopState.Track ? "repeat-1" : "repeat"
+                label: root.loopWord()
+                on: root.p !== null && root.p.loopState !== MprisLoopState.None
+                onClicked: root.act(Qt.Key_R, false)
             }
         }
 
         KeyHints {
             Layout.fillWidth: true
             hints: root.hints
+        }
+    }
+
+    // Shuffle and repeat: an icon chip, filled with the accent while on.
+    component OptionChip: Rectangle {
+        id: oc
+        property string icon: ""
+        property string label: ""
+        property bool on: false
+        signal clicked
+        implicitWidth: 36
+        implicitHeight: 28
+        radius: Theme.radiusControl
+        color: on ? Theme.accent : ocHover.hovered ? Theme.surface : Theme.raised
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: label
+        Accessible.checked: on
+        Accessible.onPressAction: oc.clicked()
+        HoverHandler {
+            id: ocHover
+        }
+        Icon {
+            anchors.centerIn: parent
+            name: oc.icon
+            size: 18
+            weight: 2
+            color: oc.on ? Theme.accentInk : Theme.subtext
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: oc.clicked()
         }
     }
 }

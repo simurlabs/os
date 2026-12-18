@@ -149,6 +149,15 @@ check "sleep locks first" order "hyprlock " "systemctl suspend"
 check "... then suspends" has "systemctl suspend"
 check "... exits 0" test "$rc" -eq 0
 
+# ADR 0218: Hibernate is Sleep's lock first, then the memory to disk.
+run_lock --hibernate
+check "ADR 0218: hibernate locks first" order "hyprlock " "systemctl hibernate"
+check "... then hibernates, never suspends" bash -c 'grep -qxF "systemctl hibernate" <<<"$1" && ! grep -qF "systemctl suspend" <<<"$1"' _ "$calls"
+HYPRLOCK_STARTS=no run_lock --hibernate
+check "... and with no lock screen does not hibernate" test "$(grep -c '^systemctl' <<<"$calls")" -eq 0
+run_lock --bogus
+check "a word lock does not know is refused" test "$rc" -eq 2
+
 # The lock screen never comes up: no suspend into an open desktop; said.
 HYPRLOCK_STARTS=no run_lock --suspend
 check "sleep with no lock screen does not suspend" test "$(grep -c '^systemctl' <<<"$calls")" -eq 0
@@ -232,8 +241,10 @@ check "SUPER+CTRL+L runs the lock program, on the lock screen too (a dead lock s
     python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["actions"]; sys.exit(0 if any(x.get("bind")=="CTRL + L" and x.get("do")=="exec:/usr/share/simurvan/bin/lock" and x.get("locked") is True for x in a) else 1)' "$ROOT/system/usr/share/simurvan/actions.json"
 check "keys.lua binds locked actions on the lock screen too" grep -qF 'locked = true' "$KEYS"
 check "no key locks only through logind" test "$(grep -c 'lock-session' "$KEYS")" -eq 0
-check "the panel's Lock runs the lock program" grep -qF 'root.act("lock", ["/usr/share/simurvan/bin/lock"])' "$POWER"
-check "the panel's Sleep locks, then suspends" grep -qF 'root.act("suspend", ["/usr/share/simurvan/bin/lock", "--suspend"])' "$POWER"
+check "the panel's Lock runs the lock program" grep -qF 'lock: ["/usr/share/simurvan/bin/lock"],' "$POWER"
+check "the panel's Sleep locks, then suspends" grep -qF 'suspend: ["/usr/share/simurvan/bin/lock", "--suspend"],' "$POWER"
+check "the panel's Hibernate locks, then hibernates (ADR 0218)" grep -qF 'hibernate: ["/usr/share/simurvan/bin/lock", "--hibernate"],' "$POWER"
+check "the panel never hibernates without the lock" test "$(grep -cF '"systemctl", "hibernate"' "$POWER")" -eq 0
 check "the panel never suspends without the lock" test "$(grep -cF '"systemctl", "suspend"' "$POWER")" -eq 0
 check "hypridle is a user unit" test -f "$UNIT"
 check "... started again when it dies" grep -qx 'Restart=on-failure' "$UNIT"

@@ -4,9 +4,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// The touchpad and mouse (ADR 0205): read when the Keyboard panel opens,
-// changed through `simurvan pointer set`, which checks, applies at once and
-// keeps the choice. Speed waits until the steps stop, like DNS (ADR 0197).
+// The touchpad and mouse (ADR 0205): read when the menu's Keyboard opens
+// (ADR 0227), changed through `simurvan pointer set`, which checks, applies
+// at once and keeps the choice. Speed waits until the steps stop, like DNS
+// (ADR 0197).
 Singleton {
     id: root
     property bool loaded: false

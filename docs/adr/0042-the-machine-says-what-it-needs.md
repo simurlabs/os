@@ -137,6 +137,14 @@ a later run can compare against.
      `nvidia-prime` (`prime-run` starts a program on it). Elsewhere the
      primary GPU is the firmware's boot display (`boot_vga`), else the
      first GPU: a desktop's screen is where the firmware showed its own.
+     *Amended 2026-12-18:* the 580 row ([0043](0043-simurvan-nonfree.md))
+     came after this decision and the hybrid row was not widened with it,
+     so a Maxwell, Pascal or Volta laptop GPU got the 580 driver and no
+     `prime-run`. The hybrid row now also takes the 580 row's exact ids (a
+     test holds the two lists equal), and its `nvidia-prime` waits with
+     the NVIDIA driver of the same GPU: installed alone, it would bring
+     Arch's `nvidia-utils`, which `nvidia-580xx-utils` conflicts with. A
+     GPU left on nouveau still gets no `nvidia-prime`.
    - **One NVIDIA driver per machine.** Two NVIDIA GPUs of different
      generations get the first row's driver; the plan names the GPU left
      without one, instead of installing two drivers that conflict.

@@ -93,17 +93,31 @@ fn report(facts: &[state::Report], skipped: &[Pending]) -> CheckResult {
         .filter(|f| matches!(f.status, Status::Kept(_)))
         .count();
     if kept == 0 {
-        pass("state", format!("all {all} facts hold"))
-    } else {
-        pass(
-            "state",
-            format!(
-                "{} of {all} facts hold, {kept} kept as the admin set them",
-                all - kept
-            ),
-        )
+        return pass("state", format!("all {all} facts hold"));
     }
+    // What this machine has otherwise than a fresh install, by its name
+    // (ADR 0222): a base package removed, a unit disabled, a file edited
+    // on purpose is kept, never silent.
+    let differs: Vec<String> = facts
+        .iter()
+        .filter_map(|f| match &f.status {
+            Status::Kept(why) if BASELINE.contains(&f.name) => Some(format!("{} ({why})", f.name)),
+            _ => None,
+        })
+        .collect();
+    let mut said = format!(
+        "{} of {all} facts hold, {kept} kept as the admin set them",
+        all - kept
+    );
+    if !differs.is_empty() {
+        said = format!("{said}; {}", differs.join("; "));
+    }
+    pass("state", said)
 }
+
+/// The facts that hold a machine to a fresh install (ADR 0222): kept ones
+/// are named with what differs.
+const BASELINE: [&str; 3] = ["packages", "units", "configs"];
 
 #[cfg(test)]
 mod tests {
@@ -154,6 +168,28 @@ mod tests {
             &[skipped("fallback", 9)],
         );
         assert_eq!(r.status, Check::Pass);
+    }
+
+    /// ADR 0222: what differs from a fresh install on purpose (a base
+    /// package removed) passes, and is named.
+    #[test]
+    fn a_difference_from_a_fresh_install_is_named() {
+        let r = report_now(&[
+            fact("fstrim", Status::Holds),
+            fact(
+                "packages",
+                Status::Kept(
+                    "differs from a fresh install: removed on this machine, not put back: fzf"
+                        .into(),
+                ),
+            ),
+        ]);
+        assert_eq!(r.status, Check::Pass);
+        assert!(
+            r.summary.contains("packages (differs from a fresh install: removed on this machine, not put back: fzf)"),
+            "{}",
+            r.summary
+        );
     }
 
     #[test]

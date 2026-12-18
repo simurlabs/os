@@ -1,0 +1,55 @@
+{
+  "Devices" : [
+    {
+      "Name" : "System Firmware",
+      "DeviceId" : "a45df35ac0e948ee180fe216a5f703f32dda163f",
+      "Guid" : [
+        "2e91c4ad-9f3e-4b1f-8c4d-1a2b3c4d5e6f"
+      ],
+      "Plugin" : "uefi_capsule",
+      "Flags" : [
+        "internal",
+        "updatable",
+        "require-ac",
+        "supported",
+        "registered",
+        "needs-reboot"
+      ],
+      "Vendor" : "LENOVO",
+      "Version" : "0.1.58",
+      "VersionFormat" : "triplet",
+      "Problems" : [ ],
+      "Releases" : [
+        {
+          "AppstreamId" : "com.lenovo.ThinkPadN3BHT.firmware",
+          "RemoteId" : "lvfs",
+          "Name" : "ThinkPad X1 Carbon Gen 10 System Update",
+          "Summary" : "Lenovo ThinkPad X1 Carbon Gen 10 System Firmware",
+          "Description" : "<p>Lenovo ThinkPad X1 Carbon Gen 10 System Firmware</p><ul><li>Fixed an issue where the system might hang on resume.</li></ul>",
+          "Version" : "0.1.60",
+          "Filename" : "8b33e2b5f2b9d3b5c3a1f2b9e4c6a0b1d2e3f4a5",
+          "Protocol" : "org.uefi.capsule",
+          "Checksum" : [
+            "1e2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c",
+            "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+          ],
+          "License" : "LicenseRef-proprietary",
+          "Size" : 31653540,
+          "Created" : 1764547200,
+          "Locations" : [
+            "https://fwupd.org/downloads/0f1e2d3c4b5a69788796a5b4c3d2e1f0-Lenovo-ThinkPad-X1-Carbon-Gen10-SystemFirmware-0.1.60.cab"
+          ],
+          "Homepage" : "http://www.lenovo.com",
+          "Vendor" : "Lenovo Ltd.",
+          "Urgency" : "high",
+          "InstallDuration" : 120,
+          "Flags" : [
+            "trusted-payload",
+            "trusted-metadata",
+            "is-upgrade"
+          ]
+        }
+      ]
+    }
+  ]
+}

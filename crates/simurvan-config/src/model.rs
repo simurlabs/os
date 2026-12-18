@@ -214,7 +214,8 @@ mod tests {
         // (audit UI-18), in the default and in the example.
         let mono = shipped_mono();
         assert_eq!(mono.as_deref(), Some("JetBrains Mono"));
-        let foot = include_str!("../../../system/usr/share/simurvan/skel/foot/foot.ini");
+        // Simurvan's foot look, which the person's foot.ini includes (ADR 0219).
+        let foot = include_str!("../../../system/usr/share/simurvan/foot/foot.ini");
         assert!(
             foot.lines()
                 .any(|l| l.starts_with(&format!("font={}:", mono.as_deref().unwrap_or("?")))),

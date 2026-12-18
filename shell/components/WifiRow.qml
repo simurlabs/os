@@ -10,6 +10,9 @@ FocusScope {
     id: row
     property var net
     property int number: 0
+    // The group this row opens, said above it: Saved, In range (ADR 0211).
+    property string heading: ""
+    property string headingNote: ""
     readonly property bool selected: activeFocus
     readonly property bool busy: net && Status.wifiBusy === net.ssid
     // Forget waits for a second Delete within three seconds.
@@ -19,12 +22,7 @@ FocusScope {
         interval: 3000
         onTriggered: row.armed = false
     }
-    Feel {
-        selected: row.selected
-        busy: row.busy
-        armed: row.armed
-    }
-    implicitHeight: 40
+    implicitHeight: body.height + (row.heading !== "" ? head.height : 0)
     activeFocusOnTab: true
     onActiveFocusChanged: if (!activeFocus)
         armed = false
@@ -72,60 +70,81 @@ FocusScope {
             event.accepted = true;
     }
 
-    Label {
-        id: num
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        // Its number only once the keyboard is in use (ADR 0208).
-        visible: Ui.keysShown
-        width: visible ? 14 : 0
-        text: row.number > 0 && row.number < 10 ? String(row.number) : ""
-        small: true
-        font.family: Theme.fontMono
-        color: row.selected ? Theme.accent : Theme.muted
+    SectionTitle {
+        id: head
+        width: parent.width
+        visible: row.heading !== ""
+        text: row.heading
+        note: row.headingNote
     }
-    SignalBars {
-        id: bars
-        anchors.left: num.right
-        anchors.leftMargin: num.visible ? 6 : 0
-        anchors.verticalCenter: parent.verticalCenter
-        signal: row.net ? row.net.signal : 0
-        color: row.selected ? Theme.accent : Theme.text
-    }
-    Label {
-        anchors.left: bars.right
-        anchors.leftMargin: 12
-        anchors.right: tail.left
-        anchors.rightMargin: 8
-        anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideRight
-        text: row.net ? row.net.ssid : ""
-        color: row.selected || (row.net && row.net.known) ? Theme.text : Theme.subtext
-    }
-    Label {
-        id: tail
-        anchors.right: lock.visible ? lock.left : parent.right
-        anchors.rightMargin: lock.visible ? 8 : 0
-        anchors.verticalCenter: parent.verticalCenter
-        text: row.armed ? "Delete again to forget" : row.busy ? "Connecting…" : row.net && row.net.known ? "Saved" : ""
-        small: true
-        color: row.armed ? Theme.danger : row.busy ? Theme.accent : (row.selected ? Theme.subtext : Theme.muted)
-    }
-    Icon {
-        id: lock
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        visible: row.net && row.net.security !== "open" && !row.armed
-        name: "lock"
-        size: 13
-        color: Theme.muted
-    }
-    MouseArea {
-        anchors.fill: parent
-        cursorShape: Qt.PointingHandCursor
-        onClicked: {
-            row.forceActiveFocus();
-            row.connect();
+    // The row itself, under its heading.
+    Item {
+        id: body
+        width: parent.width
+        height: 40
+        anchors.bottom: parent.bottom
+        Feel {
+            selected: row.selected
+            busy: row.busy
+            armed: row.armed
+        }
+        Label {
+            id: num
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            // Its number only once the keyboard is in use (ADR 0208).
+            visible: Ui.keysShown
+            width: visible ? 14 : 0
+            text: row.number > 0 && row.number < 10 ? String(row.number) : ""
+            small: true
+            font.family: Theme.fontMono
+            color: row.selected ? Theme.accent : Theme.muted
+        }
+        SignalBars {
+            id: bars
+            anchors.left: num.right
+            anchors.leftMargin: num.visible ? 6 : 0
+            anchors.verticalCenter: parent.verticalCenter
+            signal: row.net ? row.net.signal : 0
+            color: row.selected ? Theme.accent : Theme.text
+        }
+        Label {
+            anchors.left: bars.right
+            anchors.leftMargin: 12
+            anchors.right: tail.left
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideRight
+            text: row.net ? row.net.ssid : ""
+            color: row.selected || (row.net && row.net.known) ? Theme.text : Theme.subtext
+        }
+        Label {
+            id: tail
+            anchors.right: lock.visible ? lock.left : parent.right
+            anchors.rightMargin: lock.visible ? 8 : 0
+            anchors.verticalCenter: parent.verticalCenter
+            // The heading says Saved; the one in use says so, an open
+            // network says it is open.
+            text: row.armed ? "Delete again to forget" : row.busy ? "Connecting…" : row.net && row.net.active ? "In use" : row.net && !row.net.known && row.net.security === "open" ? "Open" : ""
+            small: true
+            color: row.armed ? Theme.danger : row.busy ? Theme.accent : (row.selected ? Theme.subtext : Theme.muted)
+        }
+        Icon {
+            id: lock
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.net && row.net.security !== "open" && !row.armed
+            name: "lock"
+            size: 13
+            color: Theme.muted
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                row.forceActiveFocus();
+                row.connect();
+            }
         }
     }
 }

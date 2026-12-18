@@ -35,12 +35,16 @@ macro_rules! tell {
 }
 
 mod appearance_panel;
+mod firmware_panel;
+mod here;
 mod keyboard_panel;
 mod machine;
 mod monitor_panel;
 mod pointer_panel;
+mod project_panel;
 mod shell_cmds;
 mod sys_cmds;
+mod system_panel;
 mod theme_apply;
 use shell_cmds::{NetCmd, OnOff, WifiCmd};
 
@@ -209,6 +213,78 @@ enum Command {
     /// What this machine's hardware needs (ADR 0042).
     #[command(subcommand)]
     Hardware(HardwareCmd),
+    /// The Update and System groups of the Simurvan menu, About, and Date
+    /// and time (ADR 0218).
+    #[command(subcommand)]
+    System(SystemCmd),
+    /// Firmware versions and updates from the device makers, through
+    /// fwupd: nothing is asked of the LVFS until you say yes (ADR 0221).
+    #[command(subcommand)]
+    Firmware(FirmwareCmd),
+    /// Start a program in the folder of the window in front: the folder
+    /// Files shows, or the one the terminal's shell is in; else home
+    /// (ADR 0219). `--show` also gives the folder as the last argument.
+    Here {
+        /// Also give the folder as the program's last argument (Files).
+        #[arg(long)]
+        show: bool,
+        /// The program and its arguments, after `--`.
+        #[arg(last = true, required = true)]
+        program: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SystemCmd {
+    /// This computer and system, as JSON (the About panel).
+    About,
+    /// The time zone, network time and the zones there are, as JSON.
+    Time,
+    /// Exit 0 when `NetworkManager` reaches the internet, 1 when not.
+    Online,
+    /// Set the clock from the network now.
+    TimeSync,
+    /// Change the time zone to one `timedatectl list-timezones` lists.
+    Timezone { zone: String },
+    /// Turn Wi-Fi off and on again.
+    WifiRestart,
+    /// Turn Bluetooth off and on again.
+    BluetoothRestart,
+    /// Start `PipeWire` and `WirePlumber` again.
+    SoundRestart,
+    /// Start the desktop shell again.
+    ShellRestart,
+    /// Change this account's password, in a terminal.
+    Password,
+    /// The health check (`simurvan doctor`), in a terminal.
+    Doctor,
+    /// Restart into the computer's firmware setup (UEFI only).
+    FirmwareSetup,
+}
+
+#[derive(Debug, Subcommand)]
+enum FirmwareCmd {
+    /// Everything the Firmware panel shows, as JSON: devices, versions,
+    /// updates, the answer kept, and why an update cannot be done.
+    Status,
+    /// Each device's firmware version and whether it can be updated.
+    Devices,
+    /// Say what turning updates on sends; `on` or `off` keeps the answer
+    /// (needs root).
+    Consent {
+        #[arg(value_parser = ["on", "off"])]
+        answer: Option<String>,
+    },
+    /// Ask the LVFS for its list of firmware now (only once turned on).
+    Refresh,
+    /// Apply a device's update: a snapshot first; without `--yes` it only
+    /// says what it would do and what cannot be undone (needs root).
+    Update {
+        /// The device id `simurvan firmware devices` gives.
+        device: String,
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -499,6 +575,24 @@ enum ProjectCmd {
         #[arg(long)]
         file: Option<PathBuf>,
     },
+    /// The git folders in home for the New project panel, as JSON: newest
+    /// change first, each with its branch, when git last saw a change and
+    /// the project it already is. Three folders deep at most, 400 ms at
+    /// most; no git process is run (ADR 0230).
+    Suggest {
+        /// Where to look; HOME without it.
+        #[arg(long)]
+        home: Option<PathBuf>,
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+    /// What one folder is, as JSON (as `suggest` gives each), with the
+    /// folders a typed path goes on to (`next`, for Tab).
+    Folder {
+        path: PathBuf,
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -660,6 +754,9 @@ fn main() -> ExitCode {
         Command::Monitors(MonitorsCmd::Apply { dry_run, skip }) => machine::apply(dry_run, &skip),
         Command::Monitors(MonitorsCmd::List) => monitor_panel::list(),
         Command::Keyboard(c) => keyboard(c),
+        Command::System(c) => system(c),
+        Command::Firmware(c) => firmware(c),
+        Command::Here { show, program } => here::run(show, &program),
         Command::Pointer(c) => pointer(c),
         Command::Appearance(c) => appearance(c),
         Command::Monitors(MonitorsCmd::Try {
@@ -673,9 +770,7 @@ fn main() -> ExitCode {
         Command::Monitors(MonitorsCmd::Revert { trial, after }) => {
             monitor_panel::revert(trial.as_deref(), after)
         }
-        Command::Hardware(HardwareCmd::Plan { json, root }) => hardware_plan(&root, json),
-        Command::Hardware(HardwareCmd::Check { apply, root }) => hardware_check(&root, apply),
-        Command::Hardware(HardwareCmd::Modules { root }) => hardware_modules(&root),
+        Command::Hardware(c) => hardware(c),
     }
 }
 
@@ -1453,6 +1548,47 @@ fn refused(e: &simurvan_config::Refused) -> ExitCode {
     ExitCode::from(EXIT_FAILED)
 }
 
+/// `simurvan hardware ...` (ADR 0042).
+fn hardware(c: HardwareCmd) -> ExitCode {
+    match c {
+        HardwareCmd::Plan { json, root } => hardware_plan(&root, json),
+        HardwareCmd::Check { apply, root } => hardware_check(&root, apply),
+        HardwareCmd::Modules { root } => hardware_modules(&root),
+    }
+}
+
+/// `simurvan firmware ...` (ADR 0221).
+fn firmware(c: FirmwareCmd) -> ExitCode {
+    match c {
+        FirmwareCmd::Status => firmware_panel::status(),
+        FirmwareCmd::Devices => firmware_panel::devices(),
+        FirmwareCmd::Consent { answer } => {
+            firmware_panel::consent(answer.as_deref().map(|a| a == "on"))
+        }
+        FirmwareCmd::Refresh => firmware_panel::refresh(),
+        FirmwareCmd::Update { device, yes } => firmware_panel::update(&device, yes),
+    }
+}
+
+fn system(c: SystemCmd) -> ExitCode {
+    use system_panel::Action;
+    let action = match c {
+        SystemCmd::About => return system_panel::about(),
+        SystemCmd::Time => return system_panel::time(),
+        SystemCmd::Online => return system_panel::online_cmd(),
+        SystemCmd::TimeSync => Action::TimeSync,
+        SystemCmd::Timezone { zone } => Action::Timezone(zone),
+        SystemCmd::WifiRestart => Action::WifiRestart,
+        SystemCmd::BluetoothRestart => Action::BluetoothRestart,
+        SystemCmd::SoundRestart => Action::SoundRestart,
+        SystemCmd::ShellRestart => Action::ShellRestart,
+        SystemCmd::Password => Action::Password,
+        SystemCmd::Doctor => Action::Doctor,
+        SystemCmd::FirmwareSetup => Action::FirmwareSetup,
+    };
+    system_panel::act(&action)
+}
+
 fn pointer(c: PointerCmd) -> ExitCode {
     match c {
         PointerCmd::Get => pointer_panel::get(),
@@ -1494,6 +1630,8 @@ fn project(c: ProjectCmd) -> ExitCode {
                 project_add(&p, &name, &path)
             })
         }
+        ProjectCmd::Suggest { home, file } => project_panel::suggest_cmd(home, file),
+        ProjectCmd::Folder { path, file } => project_panel::folder_cmd(&path, file),
     }
 }
 

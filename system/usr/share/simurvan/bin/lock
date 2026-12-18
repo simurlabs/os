@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lock the screen now (audit UI-3). SUPER+CTRL+L and the Power panel's Lock
-# run `lock`; its Sleep runs `lock --suspend`.
+# run `lock`; its Sleep runs `lock --suspend`, its Hibernate `lock --hibernate`.
 #
 # hyprlock is started here, directly. `loginctl lock-session` only asks
 # hypridle to lock, and with no hypridle listening (before it starts, or
@@ -11,6 +11,7 @@
 #   lock            lock; nothing more when the lock screen is already up
 #   lock --suspend  lock, and suspend only once Hyprland holds the session
 #                   locked; when it cannot, do not suspend and say so
+#   lock --hibernate the same, then hibernate (ADR 0218)
 #
 # A hyprlock process is not yet a lock (audit RX-UI-10): it may not have
 # connected, or Hyprland may have refused it. Sleep waits until Hyprland
@@ -29,11 +30,15 @@ WAIT_TENTHS=${SIMURVAN_LOCK_WAIT_TENTHS:-30}
 SETTLE=${SIMURVAN_LOCK_SETTLE:-0.5}
 
 suspend=false
+sleep_how=suspend
 case ${1:-} in
     '') ;;
     --suspend) suspend=true ;;
+    # Hibernate (ADR 0218): the same lock first, then the memory is written
+    # to disk and the computer turns off; it wakes locked.
+    --hibernate) suspend=true sleep_how=hibernate ;;
     *)
-        printf 'usage: lock [--suspend]\n' >&2
+        printf 'usage: lock [--suspend|--hibernate]\n' >&2
         exit 2
         ;;
 esac
@@ -107,4 +112,4 @@ if ! { running && held; }; then
     printf 'lock: the lock screen ended before the suspend\n' >&2
     exit 1
 fi
-exec systemctl suspend
+exec systemctl "$sleep_how"

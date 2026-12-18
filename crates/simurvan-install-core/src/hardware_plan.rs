@@ -1127,6 +1127,177 @@ mod tests {
     }
 
     #[test]
+    fn amd_laptop_with_nvidia_ampere_keeps_the_amd_gpu_primary() {
+        // The AMD half of the hybrid row: a Ryzen laptop's Radeon draws the
+        // desktop, the RTX GPU gets the open driver and prime-run.
+        let p = file("laptop-amd-nvidia-ampere.txt");
+        assert_eq!(
+            rows(&p),
+            [
+                "amd-microcode",
+                "amd-gpu",
+                "nvidia-turing-and-newer",
+                "nvidia-hybrid"
+            ]
+        );
+        assert_eq!(
+            strs(&p.packages),
+            [
+                "amd-ucode",
+                "libva-nvidia-driver",
+                "nvidia-open",
+                "nvidia-prime",
+                "nvidia-utils",
+                "vulkan-radeon"
+            ]
+        );
+        assert_eq!(strs(&p.cmdline), NVIDIA_ARGS);
+        assert!(p.services.is_empty(), "open modules: no suspend services");
+        assert_eq!(p.primary_gpu.as_deref(), Some("0000:06:00.0"));
+        assert_eq!(
+            p.fired[3].because,
+            [
+                "battery",
+                "pci 0000:01:00.0 [10de:2520]",
+                "with pci 0000:06:00.0 [1002:1681]"
+            ]
+        );
+    }
+
+    #[test]
+    fn hybrid_laptops_on_nvidia_s_580_driver_get_prime_run_too() {
+        // prime-run only sets the render offload variables; NVIDIA's 580
+        // driver honours them as its open one does.
+        let p = file("laptop-intel-nvidia-pascal.txt");
+        assert_eq!(
+            rows(&p),
+            [
+                "intel-microcode",
+                "intel-thermald",
+                "intel-gpu-gen8-to-gen11",
+                "nvidia-maxwell-pascal-volta",
+                "nvidia-hybrid"
+            ]
+        );
+        assert_eq!(strs(&p.nonfree), ["nvidia-580xx", "nvidia-580xx-utils"]);
+        assert!(p.packages.iter().any(|x| x == "nvidia-prime"), "{p:?}");
+        assert_eq!(p.primary_gpu.as_deref(), Some("0000:00:02.0"));
+        assert_eq!(
+            p.fired[4].because,
+            [
+                "battery",
+                "pci 0000:01:00.0 [10de:1c8d]",
+                "with pci 0000:00:02.0 [8086:591b]"
+            ]
+        );
+        let q = file("laptop-amd-nvidia-pascal.txt");
+        assert_eq!(
+            rows(&q),
+            [
+                "amd-microcode",
+                "amd-gpu",
+                "nvidia-maxwell-pascal-volta",
+                "nvidia-hybrid"
+            ]
+        );
+        assert_eq!(q.primary_gpu.as_deref(), Some("0000:04:00.0"));
+        assert_eq!(
+            q.fired[3].because,
+            [
+                "battery",
+                "pci 0000:01:00.0 [10de:1d10]",
+                "with pci 0000:04:00.0 [1002:15dd]"
+            ]
+        );
+        // Beside either maker's GPU, any id of the 580 list; never on a
+        // desktop, and never for a GPU left on nouveau (Kepler, or an id
+        // on no NVIDIA list), which has no render offload to start.
+        let laptop = |igpu: &str, nvidia: u16, battery: bool| {
+            let mut m = format!(
+                "pci 0000:00:02.0 0300 {igpu} -\nbootvga 0000:00:02.0\n\
+                 pci 0000:01:00.0 0302 10de:{nvidia:04x} nouveau\n"
+            );
+            if battery {
+                m.push_str("battery BAT0 50 Discharging\n");
+            }
+            rows(&plan_of(&m, "x86_64")).contains(&"nvidia-hybrid")
+        };
+        for igpu in ["8086:5916", "1002:15d8"] {
+            for (id, what) in [
+                (0x134d, "940MX, Maxwell"),
+                (0x139b, "GTX 960M, Maxwell"),
+                (0x1c8d, "GTX 1050 Mobile, Pascal"),
+                (0x1d10, "MX150, Pascal"),
+                (0x1f91, "GTX 1650 Mobile, Turing"),
+            ] {
+                assert!(laptop(igpu, id, true), "{igpu} + {id:#06x} {what}");
+                assert!(!laptop(igpu, id, false), "a desktop: {igpu} + {id:#06x}");
+            }
+            for (id, what) in [
+                (0x1292, "GT 740M, Kepler"),
+                (0x1d60, "an id on no list below Turing"),
+            ] {
+                assert!(
+                    !laptop(igpu, id, true),
+                    "nouveau: {igpu} + {id:#06x} {what}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_hybrid_row_takes_exactly_the_gpus_an_nvidia_driver_row_takes() {
+        // The hybrid row repeats the 580 row's ids (the table has no way to
+        // name another row's list): they are held equal here, for both
+        // makers' integrated GPUs, so a new id on one is never missed on
+        // the other.
+        let t = table();
+        let row = |id: &str| t.rows.iter().find(|r| r.id == id).cloned();
+        let pci = |id: &str| -> Vec<PciMatch> {
+            row(id)
+                .iter()
+                .flat_map(|r| r.when.clone())
+                .filter_map(|w| w.pci)
+                .collect()
+        };
+        let legacy: BTreeSet<u16> = pci("nvidia-maxwell-pascal-volta")
+            .into_iter()
+            .flat_map(|p| p.devices)
+            .collect();
+        let open: Vec<[u16; 2]> = pci("nvidia-turing-and-newer")
+            .into_iter()
+            .flat_map(|p| p.ranges)
+            .collect();
+        assert_eq!(legacy.len(), 160);
+        let hybrid = row("nvidia-hybrid");
+        assert!(hybrid.is_some(), "the hybrid row is in the table");
+        for vendor in [0x8086, 0x1002] {
+            let whens: Vec<When> = hybrid
+                .iter()
+                .flat_map(|r| r.when.clone())
+                .filter(|w| w.with_pci.as_ref().and_then(|p| p.vendor) == Some(vendor))
+                .collect();
+            let devices: Vec<u16> = whens
+                .iter()
+                .filter_map(|w| w.pci.as_ref())
+                .flat_map(|p| p.devices.clone())
+                .collect();
+            let ranges: Vec<[u16; 2]> = whens
+                .iter()
+                .filter_map(|w| w.pci.as_ref())
+                .flat_map(|p| p.ranges.clone())
+                .collect();
+            assert_eq!(devices.len(), legacy.len(), "{vendor:#06x}: each id once");
+            assert_eq!(
+                devices.into_iter().collect::<BTreeSet<_>>(),
+                legacy,
+                "{vendor:#06x}: the 580 row's ids"
+            );
+            assert_eq!(ranges, open, "{vendor:#06x}: the open row's range");
+        }
+    }
+
+    #[test]
     fn desktop_nvidia_pascal_needs_the_legacy_driver_from_simurvan_nonfree() {
         let p = file("desktop-nvidia-pascal.txt");
         // Simurvan's prebuilt modules: no DKMS, so no linux-headers.

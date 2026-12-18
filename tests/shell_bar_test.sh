@@ -50,7 +50,7 @@ for d in ("bar",):
 ok("0187: the bar has cells that open panels", len(cells) >= 6)
 for c in cells:
     ok(f"0187: the bar's {c} cell opens a panel that exists", c in pages)
-for need in ("wifi", "sound", "battery", "calendar", "power", "display", "keyboard"):
+for need in ("wifi", "sound", "battery", "calendar", "display", "keyboard"):
     ok(f"0187: the bar has a cell for {need}", need in cells)
 bt = open(os.path.join(shell, "bar/BluetoothCell.qml")).read()
 ok("0187: the bar has a cell for bluetooth", 'page: "bluetooth"' in bt)
@@ -120,9 +120,11 @@ for name, need in (("do not disturb", "Status.setDnd(!Status.dnd)"), ("night lig
 ui = open(os.path.join(shell, "services/Ui.qml")).read()
 ok("0190: no quick settings panel (the bar shows it all)", '"quick"' not in ui and not os.path.exists(os.path.join(shell, "panels/pages/QuickPage.qml")))
 ok("0190: SUPER+X is bar mode", byid.get("shell:barmode", {}).get("bind") == "X" and byid["shell:barmode"].get("do") == "shell:barmode" and "function barmode()" in open(os.path.join(shell, "shell.qml")).read())
-kp = open(os.path.join(shell, "panels/pages/KeyboardPage.qml")).read()
+# changed (ADR 0227): layouts are added in the menu's Keyboard, not on the
+# bar's panel.
+kp = open(os.path.join(shell, "launcher/KeyboardView.qml")).read()
 kb = open(os.path.join(shell, "services/Keyboard.qml")).read()
-ok("0190: layouts are added in the panel through simurvan keyboard set",
+ok("0190: layouts are added in the menu's Keyboard through simurvan keyboard set",
    '["simurvan", "keyboard", "set"]' in kb and "Keyboard.add(" in kp and "namesFa" not in kb)
 
 # The switch key never takes a key the desktop uses (SUPER+Space is the menu).

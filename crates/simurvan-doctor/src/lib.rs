@@ -237,7 +237,49 @@ pub fn run_all(host: &Host) -> Vec<CheckResult> {
         kernel::check(host),
         repo_key::check(host, now_unix()),
         arch_snapshot::check(host, i64::try_from(now_unix() / 86_400).unwrap_or(0)),
+        check_firmware(host),
     ]
+}
+
+/// Firmware updates (ADR 0221, ADR 0068 decision 5): fwupd is there, and
+/// until the person says yes nothing asks the LVFS. Off is not a fault:
+/// it is said, with how to turn them on.
+fn check_firmware(host: &Host) -> CheckResult {
+    use simurvan_system::firmware::{self as fw, Consent};
+    if !host.has_binary("fwupdmgr") {
+        return warn(
+            "firmware",
+            "fwupd is not installed: firmware versions cannot be read or updated",
+            "install it: sudo pacman -S fwupd",
+        );
+    }
+    let timer_on = host
+        .path(&format!(
+            "/etc/systemd/system/timers.target.wants/{}",
+            fw::REFRESH_TIMER
+        ))
+        .exists();
+    match fw::read_consent(&host.root) {
+        Consent::Yes => pass(
+            "firmware",
+            "firmware updates are on: the LVFS is asked for new firmware about once a day",
+        ),
+        _ if timer_on => warn(
+            "firmware",
+            format!(
+                "firmware updates were not turned on, yet {} is enabled and asks the LVFS",
+                fw::REFRESH_TIMER
+            ),
+            "stop it: pkexec simurvan firmware consent off",
+        ),
+        _ => CheckResult {
+            hint: "to turn them on: Firmware in the Simurvan menu, or pkexec simurvan firmware consent on".into(),
+            ..pass(
+                "firmware",
+                "firmware updates are off: nothing is asked of the LVFS until you say yes",
+            )
+        },
+    }
 }
 
 /// The worst status in a report; drives the process exit code.
@@ -543,6 +585,10 @@ fn check_config(host: &Host) -> CheckResult {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir cannot be made"
+    )]
     use super::*;
 
     /// Audit RX-CL-11: a helper a check runs that hangs (a failing ESP's
@@ -566,6 +612,61 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    fn firmware_host(dir: &Path, with_fwupd: bool) -> Host {
+        let bin = dir.join("bin");
+        let _ = std::fs::create_dir_all(&bin);
+        if with_fwupd {
+            let f = bin.join("fwupdmgr");
+            let _ = std::fs::write(&f, "#!/bin/sh\n");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755));
+            }
+        }
+        Host {
+            root: dir.to_owned(),
+            path_dirs: vec![bin],
+            config_path: None,
+            config_owner: None,
+            arch: simurvan_system::Arch::HOST,
+        }
+    }
+
+    /// ADR 0221: until the person says yes, doctor says firmware updates
+    /// are off and how to turn them on; that is not a warning.
+    #[test]
+    fn firmware_updates_off_are_said_with_how_to_turn_them_on() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = check_firmware(&firmware_host(t.path(), true));
+        assert_eq!(r.status, Status::Pass);
+        assert!(r.summary.contains("firmware updates are off"), "{r}");
+        assert!(
+            r.hint.contains("pkexec simurvan firmware consent on"),
+            "{r}"
+        );
+        let c = t.path().join("etc/simurvan");
+        std::fs::create_dir_all(&c).expect("dir");
+        std::fs::write(c.join("firmware-consent"), "yes\n").expect("write");
+        let r = check_firmware(&firmware_host(t.path(), true));
+        assert_eq!(r.status, Status::Pass);
+        assert!(r.summary.contains("on") && r.hint.is_empty(), "{r}");
+    }
+
+    #[test]
+    fn firmware_without_fwupd_or_with_a_timer_not_agreed_to_warns() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = check_firmware(&firmware_host(t.path(), false));
+        assert_eq!(r.status, Status::Warn);
+        assert!(r.hint.contains("pacman -S fwupd"), "{r}");
+        let w = t.path().join("etc/systemd/system/timers.target.wants");
+        std::fs::create_dir_all(&w).expect("dir");
+        std::fs::write(w.join("fwupd-refresh.timer"), "").expect("write");
+        let r = check_firmware(&firmware_host(t.path(), true));
+        assert_eq!(r.status, Status::Warn);
+        assert!(r.hint.contains("consent off"), "{r}");
     }
 
     #[test]

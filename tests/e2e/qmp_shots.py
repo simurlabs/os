@@ -9,10 +9,12 @@ With LOG MARKER TEXT it also types: once MARKER appears in the serial log
 LOG, TEXT and Enter are sent as key presses (the login screen test).
 
 With LOG it also follows two kinds of lines in it, each once, in order:
-"E2E-KEYS <keys>" types <keys> ({ret} {esc} {up} {down} {left} {right} {tab} {bksp}
+"E2E-KEYS <keys>" types <keys> ({ret} {esc} {up} {down} {left} {right} {tab} {bksp} {del}
 {space} for those keys, {super-e} for Super held with a letter, a digit
-or one of those keys ({super-ret}, {super-space}), {super-shift-2} with Shift too: the desktop's
-keys; any other character as itself, capitals with Shift), and
+or one of those keys ({super-ret}, {super-space}), {super-shift-2} with Shift too,
+{super-ctrl-w} and {super-ctrl-esc} with Ctrl (the shell's panels, ADR 0228): the desktop's
+keys; {ctrl-d} for Ctrl alone with a letter, a digit or a named key (the Keys panel looks
+SUPER+Ctrl+D up by it, ADR 0229); any other character as itself, capitals with Shift), and
 "E2E-SHOT <name>" saves the
 screen as <name>.png (the installer's screens, iso-live.sh); "E2E-LAYOUT
 <us|de>" says which keyboard the guest reads keys with from then on (the
@@ -75,7 +77,7 @@ QCODES = {c: c for c in "abcdefghijklmnopqrstuvwxyz0123456789"}
 QCODES.update({"-": "minus", ".": "dot", " ": "spc", "_": None, "/": "slash", "=": "equal", ",": "comma"})
 # Characters typed with Shift on a US keyboard.
 SHIFTED = {":": "semicolon", ">": "dot"}
-NAMED = {"ret": "ret", "esc": "esc", "up": "up", "down": "down", "left": "left", "right": "right", "tab": "tab", "bksp": "backspace", "end": "end", "space": "spc"}
+NAMED = {"ret": "ret", "esc": "esc", "up": "up", "down": "down", "left": "left", "right": "right", "tab": "tab", "bksp": "backspace", "end": "end", "space": "spc", "del": "delete"}
 # German (de, de-latin1): the keys that type these characters there. Y and
 # Z trade places; the rest of the letters and the digits are where US has
 # them.
@@ -89,12 +91,14 @@ LAYOUTS = ("us", "de")
 
 def desktop_chord(rest: str) -> list:
     """The desktop's keys: "e" -> Super+E, "ret" -> Super+Enter,
-    "shift-2" -> Super+Shift+2. A letter, a digit or a named key, the
+    "shift-2" -> Super+Shift+2, "ctrl-w" -> Super+Ctrl+W (a panel's key),
+    "ctrl-esc" -> Super+Ctrl+Escape. A letter, a digit or a named key, the
     way the guest's keys.lua binds them; [] for anything else."""
     mods = ["meta_l"]
-    if rest.startswith("shift-"):
-        mods.append("shift")
-        rest = rest[len("shift-") :]
+    for mod in ("shift", "ctrl"):
+        if rest.startswith(mod + "-") and len(rest) > len(mod) + 1:
+            mods.append(mod)
+            rest = rest[len(mod) + 1 :]
     if len(rest) == 1 and QCODES.get(rest) and rest.isalnum():
         return mods + [QCODES[rest]]
     if rest in NAMED:
@@ -116,6 +120,10 @@ def keys_of(spec: str, layout: str = "us") -> list:
                 chord = desktop_chord(name[len("super-") :])
                 if chord:
                     out.append(chord)
+            elif name.startswith("ctrl-"):
+                chord = desktop_chord(name[len("ctrl-") :])
+                if chord and len(chord) == 2:
+                    out.append(["ctrl", chord[1]])
             i = spec.index("}", i) + 1
             continue
         c = spec[i]

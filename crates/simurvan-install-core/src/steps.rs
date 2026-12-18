@@ -10,7 +10,7 @@ use crate::regions;
 use crate::secret::write_secret;
 use crate::{Error, step_err};
 use simurvan_system::limine::{self, KernelFiles};
-use simurvan_system::{Arch, Exec, Machine};
+use simurvan_system::{Exec, Machine};
 use std::path::{Path, PathBuf};
 
 /// Where things are on the live ISO.
@@ -84,90 +84,11 @@ pub enum Event {
     Progress(u64, u64),
 }
 
-/// The base system, its kernel and the firmware that kernel loads: the
-/// first packages installed besides `installer/packages/base.txt`
-/// ([`base_packages`]).
-pub const BASE_KERNEL: [&str; 5] = [
-    "base",
-    "linux",
-    "linux-firmware",
-    // Sound on most Intel laptops since 2019 (the SOF DSP): without it the
-    // kernel logs a missing firmware and there is no audio device.
-    "sof-firmware",
-    // The kernel's Wi-Fi regulatory database: without it every boot logs
-    // "failed to load regulatory.db" and Wi-Fi keeps the world's narrowest
-    // channel rules.
-    "wireless-regdb",
-];
-
-/// The rest of what is installed besides `installer/packages/base.txt`,
-/// after [`BASE_KERNEL`] and the CPU's microcode ([`base_packages`]).
-pub const BASE_TOOLS: [&str; 17] = [
-    "btrfs-progs",
-    "dosfstools",
-    "cryptsetup",
-    "plymouth",
-    "limine",
-    "efibootmgr",
-    "networkmanager",
-    "sudo",
-    "zram-generator",
-    "pipewire",
-    // Real-time scheduling for PipeWire (no crackling under load).
-    "rtkit",
-    // The portals Hyprland's does not offer (file chooser, access). Here,
-    // not in base.txt, until the aarch64 lock carries it (the next snapshot
-    // move).
-    "xdg-desktop-portal-gtk",
-    "pipewire-alsa",
-    "pipewire-pulse",
-    "wireplumber",
-    "openssh",
-    // The Wi-Fi panel's Share code (ADR 0197). Here, not in base.txt, until
-    // the aarch64 lock carries it; the shell hides Share where it is missing.
-    "qrencode",
-];
-
-/// Packages installed besides `installer/packages/base.txt` on a machine
-/// of `arch`, in order: [`BASE_KERNEL`], the CPU's microcode for that
-/// architecture ([`Arch::microcode`]: Intel's and AMD's on `x86_64`, none on
-/// aarch64, whose CPUs take theirs from the firmware), then [`BASE_TOOLS`].
-#[must_use]
-pub fn base_packages(arch: Arch) -> Vec<&'static str> {
-    BASE_KERNEL
-        .iter()
-        .chain(arch.microcode())
-        .chain(BASE_TOOLS.iter())
-        .copied()
-        .collect()
-}
-
-/// The default apps and the programmer's and machine-learning tools every
-/// install gets (ADR 0028 decisions 6, 9): the apps the keys open (Nautilus,
-/// Neovim; foot and fuzzel are in base.txt; Chromium is not on the ISO:
-/// simurvan-apps-online installs it on the first boot with internet), the build and
-/// Python tool chain, everyday command-line tools and rootless containers
-/// (Podman, with its Docker-compatible command). GPU compute (CUDA, `ROCm`)
-/// is not here: the hardware report names it. Here, not in base.txt,
-/// until the aarch64 lock carries them (the next snapshot move), as with
-/// xdg-desktop-portal-gtk above.
-pub const DEVELOPER: [&str; 15] = [
-    "nautilus",
-    "neovim",
-    "xdg-utils",
-    "git",
-    "base-devel",
-    "python",
-    "python-pip",
-    "uv",
-    "ripgrep",
-    "fd",
-    "fzf",
-    "jq",
-    "btop",
-    "podman",
-    "podman-docker",
-];
+// The base set (ADR 0222): defined once in simurvan-system, where
+// `simurvan update` holds every installed machine to it too.
+pub use simurvan_system::baseline::{
+    BASE_KERNEL, BASE_TOOLS, DEVELOPER, base_packages, package_list,
+};
 
 /// Kernel options beyond the root: a quiet boot to the login screen (ADR 0014).
 ///
@@ -361,27 +282,6 @@ pub fn packages<E: Exec>(m: &Machine<E>, env: &Env) -> Result<Vec<String>, Error
         message: format!("{}: {e}", p.display()),
     })?;
     Ok(package_list(m.arch, &text))
-}
-
-/// [`base_packages`] for `arch`, [`DEVELOPER`] and the package names of a
-/// `base.txt` (comments and blank lines dropped, each name once): what
-/// pacstrap installs, and what the ISO's system image is built from
-/// (`simurvan-installer --packages`).
-#[must_use]
-pub fn package_list(arch: Arch, base_txt: &str) -> Vec<String> {
-    let mut out: Vec<String> = base_packages(arch).into_iter().map(str::to_owned).collect();
-    for p in DEVELOPER {
-        if !out.iter().any(|x| x == p) {
-            out.push(p.to_owned());
-        }
-    }
-    for l in base_txt.lines() {
-        let l = l.split('#').next().unwrap_or("").trim();
-        if !l.is_empty() && !out.iter().any(|x| x == l) {
-            out.push(l.to_owned());
-        }
-    }
-    out
 }
 
 /// Whether the new system at `root` has the package file `file`
@@ -3035,24 +2935,41 @@ fn install_steps<E: Exec>(
             "/home",
         ],
     )?;
-    chroot(
-        m,
-        env,
-        STEPS[9],
-        &[
-            "systemctl",
-            "enable",
-            "snapper-timeline.timer",
-            "snapper-cleanup.timer",
-            "simurvan-firstboot.service",
-            "simurvan-apps-online.service",
-            "bluetooth.service",
-            "power-profiles-daemon.service",
-            "greetd.service",
-            // Weekly TRIM; the update keeps it so (ADR 0029, fact fstrim).
-            simurvan_system::state::FSTRIM_TIMER,
-        ],
-    )?;
+    // What every Simurvan machine has (ADR 0222, baseline.conf, which
+    // `simurvan update` holds installed machines to as well): its units
+    // enabled, then the first-boot units, which only a new install runs,
+    // and the weekly TRIM (ADR 0029, fact fstrim).
+    let baseline = simurvan_system::baseline::compiled();
+    let mut enable = vec!["systemctl", "enable"];
+    enable.extend(simurvan_system::baseline::enabled(&baseline));
+    enable.extend([
+        "simurvan-firstboot.service",
+        "simurvan-apps-online.service",
+        simurvan_system::state::FSTRIM_TIMER,
+    ]);
+    chroot(m, env, STEPS[9], &enable)?;
+    // Firmware (ADR 0221, ADR 0068 decision 5), from the same lines:
+    // fwupd's settings (share nothing with the local network), the LVFS
+    // remote off until the person says yes, and nothing that asks the
+    // network on its own: fwupd's refresh timer and passim, its peer
+    // cache, masked (no consent is asked before the first boot).
+    for (mode, source, target) in simurvan_system::baseline::configs(&baseline) {
+        let mode = format!("{mode:04o}");
+        chroot(m, env, STEPS[9], &["install", "-m", &mode, source, target])?;
+    }
+    let mut mask = vec!["systemctl", "mask"];
+    mask.extend(simurvan_system::baseline::masked(&baseline, false));
+    if mask.len() > 2 {
+        chroot(m, env, STEPS[9], &mask)?;
+    }
+    // What this machine has of the base set, so a package, unit or file
+    // the person later removes on purpose is theirs (ADR 0222 decision 3).
+    {
+        let target_root = m.path(mnt);
+        let all = packages(m, env).unwrap_or_default();
+        let record = simurvan_system::baseline::install_record(&target_root, &all);
+        write(m, env, STEPS[9], simurvan_system::baseline::RECORD, &record)?;
+    }
     // The rows left for the first boot with a network (ADR 0045): their
     // timer, which installs them once a network is there. A refusal is a
     // note: the rows stay pending and doctor names them.
@@ -4222,6 +4139,7 @@ mod tests {
 mod install_tests {
     use super::*;
     use crate::disks::tests::DUAL_BOOT_TABLE;
+    use simurvan_system::Arch;
 
     /// Whether both commands ran and `first` came before `then` (audit
     /// IL-01). Comparing the two positions as `Option`s passes when
@@ -6054,7 +5972,6 @@ mod install_tests {
         };
         for (top, deps) in [
             ("intel-media-driver", &["intel-gmmlib"][..]),
-            ("nvidia-prime", &[][..]),
             ("thermald", &[][..]),
             ("vulkan-intel", &[][..]),
         ] {
@@ -6107,10 +6024,9 @@ mod install_tests {
         "[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG 0123456789ABCDEF0123456789ABCDEF01234567 x\n";
     const FROM_CACHE: &str =
         "arch-chroot /mnt pacman --config /var/tmp/simurvan-drivers.conf -U --noconfirm --needed ";
-    const CACHED: [&str; 5] = [
+    const CACHED: [&str; 4] = [
         "intel-gmmlib",
         "intel-media-driver",
-        "nvidia-prime",
         "thermald",
         "vulkan-intel",
     ];
@@ -6133,7 +6049,7 @@ mod install_tests {
         assert_eq!(
             u.map(|c| c.trim_start_matches(FROM_CACHE)),
             Some(
-                "/var/cache/pacman/pkg/intel-gmmlib-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/intel-media-driver-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/nvidia-prime-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/thermald-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/vulkan-intel-1-1-x86_64.pkg.tar.zst"
+                "/var/cache/pacman/pkg/intel-gmmlib-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/intel-media-driver-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/thermald-1-1-x86_64.pkg.tar.zst /var/cache/pacman/pkg/vulkan-intel-1-1-x86_64.pkg.tar.zst"
             ),
             "{seen:?}"
         );
@@ -6158,18 +6074,22 @@ mod install_tests {
         assert_eq!(v["rows"][3]["status"], "pending");
         assert_eq!(v["rows"][3]["later"], true);
         assert_eq!(v["rows"][2]["status"], "applied", "{v}");
+        // prime-run waits with the driver of its GPU, for the same boot.
+        assert_eq!(v["rows"][4]["row"], "nvidia-hybrid");
+        assert_eq!(v["rows"][4]["status"], "pending");
+        assert_eq!(v["rows"][4]["later"], true);
         assert_eq!(
             v["later"],
-            serde_json::json!(["libva-nvidia-driver", "nvidia-open", "nvidia-utils"])
+            serde_json::json!([
+                "libva-nvidia-driver",
+                "nvidia-open",
+                "nvidia-prime",
+                "nvidia-utils"
+            ])
         );
         assert_eq!(
             v["added"],
-            serde_json::json!([
-                "intel-media-driver",
-                "nvidia-prime",
-                "thermald",
-                "vulkan-intel"
-            ]),
+            serde_json::json!(["intel-media-driver", "thermald", "vulkan-intel"]),
             "{v}"
         );
         assert_eq!(v["cached"], serde_json::json!(CACHED));
@@ -6186,7 +6106,7 @@ mod install_tests {
         );
         assert!(
             notes(&events).iter().any(|n| n.starts_with(
-                "5 packages (0 MiB) from the medium's driver cache, checked: intel-gmmlib, intel-media-driver"
+                "4 packages (0 MiB) from the medium's driver cache, checked: intel-gmmlib, intel-media-driver"
             )),
             "{events:?}"
         );
@@ -6194,10 +6114,10 @@ mod install_tests {
 
     #[test]
     fn a_row_demoted_after_an_image_install_never_counts_the_images_packages_as_added() {
-        // Audit IL-04: the image holds thermald; vulkan-intel, from the
-        // cache, is not in the new system's database afterwards, so its
-        // row waits. What the record says the install added is still only
-        // what came on top of the image.
+        // Audit IL-04: the image holds the microcode; vulkan-intel, from
+        // the cache, is not in the new system's database afterwards, so
+        // its row waits. What the record says the install added is still
+        // only what came on top of the image (thermald, from the cache).
         let (_t, _seen, _events, v) = cache_install(
             |root| {
                 let root = root.to_owned();
@@ -6205,13 +6125,10 @@ mod install_tests {
                     .ok("gpgv", VALIDSIG)
                     .ok("gpgv", VALIDSIG)
                     .effect(FROM_CACHE, move || {
-                        installed(
-                            &root,
-                            &["intel-gmmlib", "intel-media-driver", "nvidia-prime"],
-                        );
+                        installed(&root, &["intel-gmmlib", "intel-media-driver", "thermald"]);
                     })
             },
-            &["intel-ucode", "amd-ucode", "thermald"],
+            &["intel-ucode", "amd-ucode"],
             false,
         )
         .expect("test fixture");
@@ -6235,8 +6152,8 @@ mod install_tests {
             .flatten()
             .filter_map(serde_json::Value::as_str)
             .collect();
-        assert!(!added.is_empty(), "{v}");
-        for own in ["thermald", "intel-ucode", "amd-ucode"] {
+        assert_eq!(added, ["thermald"], "{v}");
+        for own in ["intel-ucode", "amd-ucode"] {
             assert!(!added.contains(&own), "{own} came with the image: {v}");
         }
         // Nor is a package the database does not list said to have come
@@ -6363,6 +6280,62 @@ mod install_tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn firmware_is_installed_silent_on_the_network() {
+        // ADR 0221: fwupd's settings and the LVFS remote (off) copied into
+        // place, fwupd's refresh timer and passim masked, nothing enabled
+        // that would ask the network before the person says yes.
+        let (_t, seen, _events, _v) =
+            hardware_install("laptop-intel-nvidia-turing.txt", script(), &TURING);
+        for want in [
+            "arch-chroot /mnt install -m 0640 /usr/share/simurvan/fwupd/fwupd.conf /etc/fwupd/fwupd.conf",
+            "arch-chroot /mnt install -m 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf",
+            "arch-chroot /mnt systemctl mask fwupd-refresh.timer passim.service",
+        ] {
+            assert!(seen.iter().any(|c| c == want), "{want}: {seen:?}");
+        }
+        assert!(
+            !seen.iter().any(|c| c.contains("systemctl enable")
+                && (c.contains("fwupd-refresh") || c.contains("passim"))),
+            "{seen:?}"
+        );
+    }
+
+    /// ADR 0222: the install enables what baseline.conf lists, with its
+    /// own first-boot units, and leaves the record of what the new machine
+    /// has, so a later deliberate removal is the person's.
+    #[test]
+    fn the_install_applies_the_baseline_and_records_it() {
+        let (t, seen, _events, _v) =
+            hardware_install("laptop-intel-nvidia-turing.txt", script(), &TURING);
+        let enable = seen
+            .iter()
+            .find(|c| c.starts_with("arch-chroot /mnt systemctl enable snapper-timeline.timer"))
+            .cloned()
+            .unwrap_or_default();
+        let baseline = simurvan_system::baseline::compiled();
+        for u in simurvan_system::baseline::enabled(&baseline)
+            .into_iter()
+            .chain([
+                "simurvan-firstboot.service",
+                "simurvan-apps-online.service",
+                "fstrim.timer",
+            ])
+        {
+            assert!(enable.split_whitespace().any(|w| w == u), "{u}: {enable}");
+        }
+        let record = std::fs::read_to_string(
+            t.path()
+                .join("mnt")
+                .join(simurvan_system::baseline::RECORD.trim_start_matches('/')),
+        )
+        .unwrap_or_default();
+        assert!(
+            simurvan_system::baseline::Record::from_json(&record).is_some(),
+            "{record}"
+        );
     }
 
     #[test]
@@ -6494,6 +6467,8 @@ mod install_tests {
     #[test]
     fn a_row_pacman_refuses_waits_and_the_rest_is_installed() {
         // Together refused; then row by row: only the NVIDIA driver's row.
+        // prime-run waits with it: nvidia-prime alone would bring NVIDIA's
+        // user space with no NVIDIA module.
         let exec = script()
             .fail("pacman -Sp", "error: target not found: nvidia-open")
             .ok("pacman -Sp", "")
@@ -6524,7 +6499,7 @@ mod install_tests {
             "{strap}"
         );
         assert!(
-            strap.ends_with(" intel-media-driver nvidia-prime thermald vulkan-intel"),
+            strap.ends_with(" intel-media-driver thermald vulkan-intel"),
             "{strap}"
         );
         assert_eq!(v["rows"][3]["status"], "pending");
@@ -6533,6 +6508,12 @@ mod install_tests {
                 .as_str()
                 .is_some_and(|w| w.starts_with("refused by pacman: ")),
             "{v}"
+        );
+        assert_eq!(v["rows"][4]["row"], "nvidia-hybrid");
+        assert_eq!(v["rows"][4]["status"], "pending");
+        assert_eq!(
+            v["rows"][4]["why"],
+            "it waits for nvidia-turing-and-newer, the driver of the same GPU"
         );
         assert!(
             v["kernel_cmdline"]

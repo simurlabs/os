@@ -131,8 +131,19 @@ pub struct Setting {
     pub repeat_delay: u32,
 }
 
+/// What `hyprctl getoption` prints for a string option that is empty,
+/// in its text and in its `-j` `str` alike.
+const HYPR_EMPTY: &str = "[[EMPTY]]";
+
+/// A string option as Hyprland gives it, with its word for empty read as
+/// empty: `[[EMPTY]]` is no layout, variant or option name.
+pub fn hypr_str(s: &str) -> &str {
+    if s.trim() == HYPR_EMPTY { "" } else { s }
+}
+
 /// `kb_layout`, `kb_variant` and `kb_options` as Hyprland gives them.
 pub fn setting_of(layout: &str, variant: &str, options: &str, rate: u32, delay: u32) -> Setting {
+    let (layout, variant, options) = (hypr_str(layout), hypr_str(variant), hypr_str(options));
     let variants: Vec<&str> = variant.split(',').collect();
     let layouts = layout
         .split(',')
@@ -546,6 +557,25 @@ mod tests {
         );
         assert_eq!(s.switch, "grp:alt_shift_toggle");
         assert_eq!(s.other_options, ["caps:escape"]);
+    }
+
+    #[test]
+    fn hyprlands_word_for_empty_is_no_variant_and_no_option() {
+        // `hyprctl -j getoption input:kb_variant` on one layout with none:
+        // {"option":"input:kb_variant","str":"[[EMPTY]]","set":false}.
+        let s = setting_of("de", "[[EMPTY]]", "[[EMPTY]]", 35, 250);
+        assert_eq!(s.layouts, [("de".into(), String::new())]);
+        assert_eq!(s.switch, "");
+        assert!(s.other_options.is_empty(), "{:?}", s.other_options);
+        assert!(rule(&s).contains("kb_variant = \"\", kb_options = \"\""));
+        assert!(check(&s, &catalogue(LST)).is_ok());
+        // And as Hyprland's JSON gives it.
+        let o: OptionValue =
+            serde_json::from_str(r#"{"option":"input:kb_variant","str":"[[EMPTY]]","set":false}"#)
+                .unwrap();
+        assert_eq!(hypr_str(o.str.as_deref().unwrap()), "");
+        assert_eq!(hypr_str("nodeadkeys"), "nodeadkeys");
+        assert_eq!(hypr_str(""), "");
     }
 
     #[test]

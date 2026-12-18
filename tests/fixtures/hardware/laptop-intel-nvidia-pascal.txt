@@ -1,0 +1,11 @@
+# Intel Kaby Lake laptop (Core i7-7700HQ, HD 630) with an NVIDIA GTX 1050 Mobile (Pascal GP107M): hybrid graphics on NVIDIA's 580 driver
+efi secureboot=0
+mem 16255432
+cpu GenuineIntel 6 158 fpu vme de pse tsc msr pae mce sse sse2 ht est tm2 ssse3 fma cx16 sse4_1 sse4_2 avx avx2
+pci 0000:00:00.0 0600 8086:5910 skl_uncore
+pci 0000:00:02.0 0300 8086:591b i915
+bootvga 0000:00:02.0
+pci 0000:01:00.0 0302 10de:1c8d nouveau
+pci 0000:02:00.0 0280 8086:24fd iwlwifi
+battery BAT0 62 Discharging
+disk /dev/nvme0n1 passed

@@ -1,0 +1,400 @@
+# Simurvan: the terminal's shell (ADR 0219, 0220). ~/.bashrc reads this file
+# (setup-user adds the one line once); anything you set after that line
+# wins. Nothing here prints, and the prompt starts no program: the git
+# branch is read from the repository's own HEAD file.
+
+# shellcheck shell=bash disable=SC1091,SC2016  # PS1 reads its values itself
+[[ $- == *i* ]] || return 0
+
+# ---- History: every terminal's commands, kept, searched by what you typed
+HISTSIZE=50000
+HISTFILESIZE=100000
+HISTCONTROL=ignoreboth:erasedups
+HISTTIMEFORMAT='%F %T  '
+shopt -s histappend cmdhist checkwinsize
+# cd fixes a small typo in a folder's name; Tab fixes one in a path.
+shopt -s cdspell dirspell
+# Up and Down go through the commands that begin with what is typed so
+# far: type `nano`, press Up, and only the earlier nano commands come back.
+# With nothing typed they walk the whole history as before.
+bind '"\e[A": history-search-backward'
+bind '"\e[B": history-search-forward'
+bind '"\eOA": history-search-backward'
+bind '"\eOB": history-search-forward'
+# Tab completes the shared start, then lists; case does not matter.
+bind 'set completion-ignore-case on'
+bind 'set show-all-if-ambiguous on'
+bind 'set mark-symlinked-directories on'
+bind 'set colored-stats on'
+bind 'set colored-completion-prefix on'
+# Ctrl+R searches the whole history as a list (fzf, installed with
+# Simurvan); without it bash's own search stands in.
+[[ -r /usr/share/fzf/key-bindings.bash ]] && . /usr/share/fzf/key-bindings.bash
+[[ -r /usr/share/bash-completion/bash_completion ]] && . /usr/share/bash-completion/bash_completion
+
+alias ls='ls --color=auto --group-directories-first'
+alias ll='ls -lh'
+alias la='ls -lhA'
+alias grep='grep --color=auto'
+alias diff='diff --color=auto'
+alias ip='ip -color=auto'
+
+# ---- Going to a folder by its name
+# Enter on a line that is only a name goes to that folder when no command
+# has the name: `downloads` goes to ~/Downloads, `simurvan` to the
+# simurvan folder you go to most. `cd downlods` goes there too. The line
+# is rewritten to the cd it runs before it runs, so you see where you
+# went and history keeps a plain cd. A command, a file or a line inside a
+# loop, a quote or a here-document (PS2) is never touched.
+__simurvan_state=${XDG_STATE_HOME:-$HOME/.local/state}/simurvan
+__simurvan_folders_file=$__simurvan_state/folders
+
+# One edit apart: a letter more, less, changed, or two swapped.
+__simurvan_near() {
+    local a=${1,,} b=${2,,} i
+    (( ${#a} < 4 || ${#b} < 4 )) && return 1
+    if (( ${#a} == ${#b} )); then
+        local diff=0 first=-1
+        for ((i = 0; i < ${#a}; i++)); do
+            if [[ ${a:i:1} != "${b:i:1}" ]]; then
+                ((diff++, first < 0 && (first = i)))
+            fi
+        done
+        ((diff == 1)) && return 0
+        ((diff == 2)) && [[ ${a:first:1} == "${b:first+1:1}" && ${a:first+1:1} == "${b:first:1}" ]] && return 0
+        return 1
+    fi
+    (( ${#a} < ${#b} )) && { local t=$a; a=$b; b=$t; }
+    (( ${#a} - ${#b} == 1 )) || return 1
+    for ((i = 0; i <= ${#b}; i++)); do
+        [[ ${a:0:i}${a:i+1} == "$b" ]] && return 0
+    done
+    return 1
+}
+
+# The folder a name means, in this order: the folder itself; a folder here
+# with that name in any case; one here that starts with it (three letters
+# or more); the same in your home; one a typo away, here, then in home;
+# the folder of that name you go to most. Only an answer that is the one
+# match is used.
+__simurvan_find_folder() {
+    local w=$1 d m=() pass base
+    __sp_found=''
+    [[ $w == '~'* ]] && w=$HOME${w:1}
+    if [[ -d $w ]]; then __sp_found=$w; return 0; fi
+    [[ $w == */* ]] && return 1
+    for base in "$PWD" "$HOME"; do
+        for pass in exact prefix; do
+            m=()
+            for d in "$base"/*/ "$base"/.*/; do
+                d=${d%/}; d=${d##*/}
+                [[ $d == . || $d == .. || $d == '*' || $d == '.*' ]] && continue
+                case $pass in
+                    exact) [[ ${d,,} == "${w,,}" ]] && m+=("$d") ;;
+                    prefix) ((${#w} >= 3)) && [[ ${d,,} == "${w,,}"* ]] && m+=("$d") ;;
+                esac
+            done
+            if ((${#m[@]} == 1)); then __sp_found=$base/${m[0]}; return 0; fi
+            ((${#m[@]} > 1)) && return 1
+        done
+    done
+    for base in "$PWD" "$HOME"; do
+        m=()
+        for d in "$base"/*/; do
+            d=${d%/}; d=${d##*/}
+            [[ $d == '*' ]] && continue
+            __simurvan_near "$d" "$w" && m+=("$d")
+        done
+        if ((${#m[@]} == 1)); then __sp_found=$base/${m[0]}; return 0; fi
+        ((${#m[@]} > 1)) && return 1
+    done
+    # The folders you go to, most visits first.
+    [[ -r $__simurvan_folders_file ]] || return 1
+    local -A n=()
+    local line best='' top=0
+    while IFS= read -r line; do
+        [[ ${line##*/} == "$w" || ${line,,} == *"/${w,,}" ]] && ((n[$line]++))
+    done <"$__simurvan_folders_file"
+    for line in "${!n[@]}"; do
+        [[ -d $line ]] && ((n[$line] > top)) && top=${n[$line]} best=$line
+    done
+    [[ -n $best ]] && __sp_found=$best
+    [[ -n $best ]]
+}
+
+__simurvan_show_path() { # ~/a b → ~/a\ b, a path as you would type it
+    local p=$1 q
+    if [[ $p == "$HOME" ]]; then __sp_path='~'; return; fi
+    if [[ $p == "$HOME"/* ]]; then
+        printf -v q '%q' "${p#"$HOME"/}"
+        __sp_path=\~/$q
+    else
+        printf -v q '%q' "$p"
+        __sp_path=$q
+    fi
+}
+
+__simurvan_enter() {
+    local line=$READLINE_LINE w
+    [[ -n ${__sp_cont:-} ]] && return 0  # a continuation line (PS2)
+    # Leading and trailing spaces aside.
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    # A name is letters, digits and . _ ~ + @ % : , / - (any script);
+    # anything else (quotes, $, globs, ;, a space) leaves the line as it is.
+    local word='^[[:alnum:]._~+@%:,/-]+$' cdw='^cd[[:space:]]+([^[:space:]]+)$'
+    if [[ $line =~ $cdw ]]; then
+        w=${BASH_REMATCH[1]}
+        [[ $w =~ $word && $w != -* ]] || return 0
+        [[ -d ${w/#\~/$HOME} ]] && return 0
+    elif [[ $line =~ $word && $line != -* && $line != *=* ]]; then
+        w=$line
+        # A command, alias, function or keyword keeps its name; so does a
+        # file you can run.
+        type -t -- "$w" >/dev/null 2>&1 && return 0
+        [[ $w == */* && -f $w ]] && return 0
+    else
+        return 0
+    fi
+    __simurvan_find_folder "$w" || return 0
+    __simurvan_show_path "$__sp_found"
+    READLINE_LINE="cd $__sp_path"
+    READLINE_POINT=${#READLINE_LINE}
+}
+# Enter (and Ctrl+J) look at the line first, then run it.
+bind -x '"\e[9001~": __simurvan_enter'
+bind '"\e[9002~": accept-line'
+bind '"\C-m": "\e[9001~\e[9002~"'
+bind '"\C-j": "\e[9001~\e[9002~"'
+
+# Every folder you work in, one line per visit, for the jump above. The
+# file keeps its newest 2000 lines.
+__simurvan_visit() {
+    [[ $PWD == "${__sp_last_pwd:-}" ]] && return 0
+    __sp_last_pwd=$PWD
+    [[ $PWD == "$HOME" || $PWD == / ]] && return 0
+    mkdir -p -- "$__simurvan_state" 2>/dev/null || return 0
+    printf '%s\n' "$PWD" >>"$__simurvan_folders_file" 2>/dev/null
+}
+if [[ -r $__simurvan_folders_file ]]; then
+    mapfile -t __sp_lines <"$__simurvan_folders_file"
+    if ((${#__sp_lines[@]} > 4000)); then
+        printf '%s\n' "${__sp_lines[@]: -2000}" >"$__simurvan_folders_file.new" &&
+            mv -f -- "$__simurvan_folders_file.new" "$__simurvan_folders_file"
+    fi
+    unset __sp_lines
+fi
+
+# ---- A program that is not installed
+# Says which package has it (pkgfile, whose list Simurvan keeps fresh each
+# day), or the installed command one typo away. Exit code 127, as before.
+command_not_found_handle() {
+    local cmd=$1 pkg='' c near=() mute=$'\e[2m' off=$'\e[0m'
+    if [[ -t 2 ]]; then
+        __simurvan_colours
+        mute=$__sp_cm
+    else
+        mute='' off=''
+    fi
+    if [[ $cmd != */* ]] && command -v pkgfile >/dev/null 2>&1; then
+        pkg=$(pkgfile --binaries -- "$cmd" 2>/dev/null | head -n 1)
+        pkg=${pkg##*/}
+    fi
+    if [[ -n $pkg ]]; then
+        if [[ $pkg == "$cmd" ]]; then
+            printf '%s: not installed. %sInstall it: sudo pacman -S %s%s\n' "$cmd" "$mute" "$pkg" "$off" >&2
+        else
+            printf '%s: not installed. %sIt comes with %s: sudo pacman -S %s%s\n' "$cmd" "$mute" "$pkg" "$pkg" "$off" >&2
+        fi
+        return 127
+    fi
+    if [[ $cmd != */* ]] && ((${#cmd} >= 3)); then
+        while IFS= read -r c; do
+            [[ ${c:0:1} == "${cmd:0:1}" || ${c:1:1} == "${cmd:0:1}" ]] || continue
+            __simurvan_near "$c" "$cmd" && near+=("$c")
+        done < <(compgen -c -- | sort -u)
+    fi
+    if ((${#near[@]} == 1)); then
+        printf '%s: command not found. %sDid you mean %s?%s\n' "$cmd" "$mute" "${near[0]}" "$off" >&2
+    else
+        printf '%s: command not found\n' "$cmd" >&2
+    fi
+    return 127
+}
+
+# ---- The prompt
+# One line, with room above it:
+#
+#   ~/src/simurvan  main ›
+#
+# The parent folders are quiet and the folder you are in is clear; the git
+# branch shows inside a repository; the mark is blue, or red with the exit
+# code when the last command failed; how long a command took shows only
+# past five seconds; the user and machine only over SSH; # for root. A
+# long line puts the mark on a line of its own. The colours are the
+# theme's own (accent, muted, turquoise, danger from theme.json), read at
+# every prompt, so a new theme shows at the next one, and the terminal's
+# own colours change with it; without the file the terminal's colours
+# stand in. The values are read
+# by the prompt as variables, never written into it, so a folder's name is
+# shown as it is and never run.
+
+__simurvan_branch() { # the branch of the repository above $PWD, or nothing
+    local d=$PWD head='' g
+    while :; do
+        if [[ -f $d/.git/HEAD ]]; then
+            head=$(<"$d/.git/HEAD")
+            break
+        elif [[ -f $d/.git ]]; then # a worktree or submodule: gitdir: <path>
+            g=$(<"$d/.git")
+            g=${g#gitdir: }
+            [[ $g == /* ]] || g=$d/$g
+            [[ -f $g/HEAD ]] && head=$(<"$g/HEAD")
+            break
+        fi
+        [[ -z $d || $d == / ]] && break
+        d=${d%/*}
+    done
+    case $head in
+        'ref: refs/heads/'*) __sp_branch=${head#ref: refs/heads/} ;;
+        ?*) __sp_branch=${head:0:7} ;; # detached: the commit
+        *) __sp_branch='' ;;
+    esac
+}
+
+__simurvan_folder() { # ~/a/b/c: the parents quiet, the folder clear
+    local p=${PWD/#"$HOME"/\~} parts
+    if [[ $p == '~' || $p == / ]]; then
+        __sp_parent='' __sp_name=$p
+        return
+    fi
+    __sp_parent=${p%/*}/ __sp_name=${p##*/}
+    # A long path keeps its first and last two parents.
+    IFS=/ read -ra parts <<<"${__sp_parent%/}"
+    if ((${#parts[@]} > 4)); then
+        __sp_parent="${parts[0]}/…/${parts[-2]}/${parts[-1]}/"
+    fi
+}
+
+# The theme's colours as escapes: accent, muted, turquoise, danger.
+__simurvan_colours() {
+    local f=${XDG_CONFIG_HOME:-$HOME/.config}/simurvan/theme.json j='' name hex
+    __sp_ca=$'\e[34m' __sp_cm=$'\e[2m' __sp_ct=$'\e[36m' __sp_cd=$'\e[31m'
+    [[ -r $f ]] && j=$(<"$f")
+    for name in accent muted turquoise danger; do
+        [[ $j =~ \"$name\":\ *\"#([0-9A-Fa-f]{6})\" ]] || continue
+        hex=${BASH_REMATCH[1]}
+        printf -v hex '\e[38;2;%d;%d;%dm' "0x${hex:0:2}" "0x${hex:2:2}" "0x${hex:4:2}"
+        case $name in
+            accent) __sp_ca=$hex ;;
+            muted) __sp_cm=$hex ;;
+            turquoise) __sp_ct=$hex ;;
+            danger) __sp_cd=$hex ;;
+        esac
+    done
+}
+
+# A theme changed while this terminal is open: its colours change at the
+# next prompt. foot read the theme's file when it opened; when that file
+# (written by simurvan theme apply) is no longer what this shell saw
+# first, its background, text, cursor and sixteen colours are sent to the
+# terminal (OSC 4, 10, 11, 12), the same values a new window reads.
+__simurvan_follow_theme() {
+    local f=${XDG_CONFIG_HOME:-$HOME/.config}/foot/simurvan-theme.ini t='' line k v osc=''
+    [[ -r $f ]] && t=$(<"$f")
+    if [[ -z ${__sp_theme+set} ]]; then
+        __sp_theme=$t
+        return 0
+    fi
+    [[ $t == "$__sp_theme" ]] && return 0
+    __sp_theme=$t
+    while IFS= read -r line; do
+        [[ $line =~ ^([a-z-]+[0-7]?)=([0-9A-Fa-f]{6})(\ ([0-9A-Fa-f]{6}))?$ ]] || continue
+        k=${BASH_REMATCH[1]} v=${BASH_REMATCH[2]}
+        case $k in
+            background) osc+=$'\e]11;#'"$v"$'\a' ;;
+            foreground) osc+=$'\e]10;#'"$v"$'\a' ;;
+            cursor) [[ -n ${BASH_REMATCH[4]} ]] && osc+=$'\e]12;#'"${BASH_REMATCH[4]}"$'\a' ;;
+            regular[0-7]) osc+=$'\e]4;'"${k#regular};#$v"$'\a' ;;
+            bright[0-7]) osc+=$'\e]4;'"$((${k#bright} + 8));#$v"$'\a' ;;
+        esac
+    done <<<"$t"
+    printf '%s' "$osc"
+}
+
+# When the command started, for how long it took.
+__simurvan_started() {
+    # The prompt itself and Enter's look at the line are not commands.
+    [[ $BASH_COMMAND == __simurvan_prompt || $BASH_COMMAND == __simurvan_enter ]] && return 0
+    if [[ -z ${__sp_t0:-} ]]; then
+        __sp_t0=$SECONDS
+        __sp_cmd=$BASH_COMMAND
+    fi
+    return 0
+}
+trap '__simurvan_started' DEBUG
+
+__simurvan_prompt() {
+    local code=$? s plain
+    # Shared history: this terminal's commands are written now, and the
+    # other terminals' read, so Up finds a command typed in another window.
+    history -a
+    history -n
+    __sp_cont=''
+    __simurvan_visit
+    __sp_took=''
+    if [[ -n ${__sp_t0:-} ]]; then
+        s=$((SECONDS - __sp_t0))
+        if ((s >= 3600)); then __sp_took="$((s / 3600))h $((s % 3600 / 60))m"
+        elif ((s >= 60)); then __sp_took="$((s / 60))m $((s % 60))s"
+        elif ((s >= 5)); then __sp_took="${s}s"
+        fi
+        # A command that ran ten seconds or more says it is done as a
+        # notification (OSC 777); foot shows it only when its window is not
+        # the one in front.
+        if ((s >= 10)) && [[ -n ${__sp_cmd:-} ]]; then
+            local what=${__sp_cmd//[$'\001'-$'\037';]/ }
+            ((${#what} > 80)) && what="${what:0:79}…"
+            if ((code == 0)); then
+                printf '\e]777;notify;Done in %s;%s\a' "$__sp_took" "$what"
+            else
+                printf '\e]777;notify;Failed (%s) after %s;%s\a' "$code" "$__sp_took" "$what"
+            fi
+        fi
+    fi
+    __sp_t0='' __sp_cmd=''
+    __sp_code=''
+    ((code != 0)) && __sp_code="$code "
+    __simurvan_folder
+    __simurvan_branch
+
+    # The folder for the terminal: its title, and OSC 7, so a new foot
+    # window (Ctrl+Shift+N) starts here.
+    local url=${PWD//%/%25}
+    printf '\e]0;%s\a\e]7;file://%s%s\a' "$__sp_name" "$HOSTNAME" "${url// /%20}"
+
+    # Room above every prompt but the first (printed, not part of the
+    # prompt, so Ctrl+L leaves none at the top).
+    [[ -n ${__sp_seen:-} ]] && printf '\n'
+    __sp_seen=1
+
+    __simurvan_follow_theme
+    __simurvan_colours
+    local who='' mark='›'
+    ((EUID == 0)) && mark='#'
+    [[ -n ${SSH_CONNECTION:-} ]] && who='\[${__sp_cm}\]\u@\h\[\e[0m\] '
+    __sp_cmark=$__sp_ca
+    ((code != 0)) && __sp_cmark=$__sp_cd
+    # OSC 133;A marks the prompt: foot jumps between prompts (Ctrl+Shift+Z, X).
+    PS1='\[\e]133;A\a\]'"$who"'\[${__sp_cm}\]${__sp_parent}\[\e[0;1m\]${__sp_name}\[\e[0m\]'
+    [[ -n $__sp_branch ]] && PS1+='  \[${__sp_ct}\]${__sp_branch}\[\e[0m\]'
+    [[ -n $__sp_took ]] && PS1+='  \[${__sp_cm}\]${__sp_took}\[\e[0m\]'
+    plain="${SSH_CONNECTION:+$USER@$HOSTNAME }$__sp_parent$__sp_name  $__sp_branch  $__sp_took"
+    if ((${#plain} > COLUMNS * 2 / 3)); then PS1+='\n'; else PS1+=' '; fi
+    PS1+='\[${__sp_cmark}\]${__sp_code}'"$mark"'\[\e[0m\] '
+}
+PROMPT_COMMAND=__simurvan_prompt
+# PS2 also marks a continuation line (the subscript sets __sp_cont and
+# shows nothing), so Enter there never rewrites the line.
+__sp_nil=()
+PS2='${__sp_nil[${__sp_cont:=1}]}\[${__sp_cm}\]…\[\e[0m\] '

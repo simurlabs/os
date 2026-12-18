@@ -50,6 +50,10 @@ install -Dm755 -- "$ROOT/packaging/pacman-repo.sh" "$share/bin/pacman-repo"
 # update` calls it before its snapshot.
 install -Dm755 -- "$ROOT/packaging/pacman-fetch.sh" "$share/bin/pacman-fetch"
 install -Dm644 -- "$ROOT/packaging/repo.conf" "$share/config/repo.conf"
+# The base set every machine is held to (ADR 0222): `simurvan update`
+# reads it, as this package left it, right after its own transaction.
+# baseline.conf, its units and /etc files, is under system/ already.
+install -Dm644 -- "$ROOT/installer/packages/base.txt" "$share/packages/base.txt"
 
 cp -r -- "$ROOT/shell" "$share/shell"
 install -d -- "$share/themes"

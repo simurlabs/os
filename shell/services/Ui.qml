@@ -23,8 +23,24 @@ Singleton {
     // The network asked about is an enterprise (802.1X) one: the Wi-Fi
     // page asks for a user name too (ADR 0187).
     property bool wifiEnterprise: false
+    // The power panel's button the menu chose (ADR 0218): "logout",
+    // "reboot", "firmware" or "poweroff"; it opens ready, Enter does it.
+    property string powerAsk: ""
+    // ADR 0227: the keyboard's settings live in the menu (Setup, Keyboard);
+    // `typing` opens them on the list of languages (the bar's panel with
+    // one layout, "Add a layout").
+    property bool keyboardTyping: false
+    function keyboardSettings(typing) {
+        root.page = "";
+        root.parentPage = "";
+        root.switcher = false;
+        root.keyboardTyping = typing === true;
+        root.menuGroup = "setup";
+        root.menuPage = "keyboard";
+        root.launcherOpen = true;
+    }
 
-    readonly property var pages: ["wifi", "bluetooth", "sound", "display", "battery", "calendar", "power", "keys", "project", "keyboard", "media", "notifications", "updates"]
+    readonly property var pages: ["wifi", "bluetooth", "sound", "display", "battery", "calendar", "power", "keys", "project", "keyboard", "media", "notifications", "updates", "about", "time", "firmware"]
 
     // ADR 0187: where each panel opens. The bar's cell for a page says
     // where its middle is on its screen ({ screen: x }); the panel opens
