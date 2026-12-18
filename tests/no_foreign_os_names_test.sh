@@ -81,6 +81,7 @@ ALLOW = [
     ("packaging/hyprland/leave-frame.patch", r"__OpenBSD__"),  # Hyprland's own source lines the patch applies against
     ("packaging/linux-t2/PKGBUILD", r"4001-asahi-trackpad\.patch"),  # the t2linux patch's upstream file name
     ("crates/simurvan-system/src/limine.rs", r'pub const MICROSOFT_TITLE: &str = "Windows";'),  # the title Limine's menu shows for Microsoft's boot manager, asked by Saman (ADR 0178)
+    ("packaging/yaru-icon-theme/PKGBUILD", r"^url='https://github\.com/ubuntu/yaru'$"),  # the Yaru icon theme's upstream project, where its release tarball is fetched from (ADR 0236)
 ]
 ALLOW_PATHS = {
     "packaging/broadcom-wl-dkms/005-debian-fix-kernel-warnings.patch",  # Arch's file name, as above

@@ -233,6 +233,13 @@ jobs:
         with:
           path: /var/cache/simurvan-nvim
           key: iso-nvim-v1-${{ hashFiles('packaging/simurvan-nvim/**', 'packaging/snapshot.conf') }}
+      # And for the Yaru icon theme (ADR 0236).
+      - name: Restore the yaru-icon-theme cache
+        id: yarucache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/simurvan-yaru
+          key: iso-yaru-v1-${{ hashFiles('packaging/yaru-icon-theme/**', 'packaging/snapshot.conf') }}
       # The ISO is built from Simurvan's Arch snapshot (ADR 0012), so the
       # Quickshell built here links the Qt installed systems have (ADR 0015).
       - run: bash packaging/use-snapshot.sh
@@ -250,6 +257,7 @@ jobs:
           SIMURVAN_PLYMOUTH_CACHE: /var/cache/simurvan-handoff
           SIMURVAN_GREETD_CACHE: /var/cache/simurvan-handoff
           SIMURVAN_NVIM_CACHE: /var/cache/simurvan-nvim
+          SIMURVAN_YARU_CACHE: /var/cache/simurvan-yaru
         run: bash iso/build.sh --out out
       - name: What was built
         id: iso
@@ -330,6 +338,17 @@ jobs:
         with:
           path: /var/cache/simurvan-nvim
           key: ${{ steps.nvimcache.outputs.cache-primary-key }}
+      - name: Is there a yaru-icon-theme built here
+        id: yarubuilt
+        if: steps.yarucache.outputs.cache-hit != 'true'
+        shell: bash
+        run: echo "any=$(compgen -G '/var/cache/simurvan-yaru/yaru-icon-theme-*.pkg.tar.zst' >/dev/null && echo yes || echo no)" >>"$GITHUB_OUTPUT"
+      - name: Save the yaru-icon-theme cache
+        if: steps.yarucache.outputs.cache-hit != 'true' && steps.yarubuilt.outputs.any == 'yes'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/simurvan-yaru
+          key: ${{ steps.yarucache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: iso-under-test
