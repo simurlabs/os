@@ -68,9 +68,10 @@ place() { # place <skel file> <dest>: copy unless the user has one
 
 simurvan config init >/dev/null 2>&1 || true   # exits 1 if one exists; fine
 
-# Generated from the theme, all six (hypr/simurvan-theme.lua,
+# Generated from the theme, all seven (hypr/simurvan-theme.lua,
 # hypr/simurvan-hyprlock-theme.conf, simurvan/theme.json, foot/, fuzzel/
-# and mako/simurvan-theme*): each written unless it already holds the
+# and mako/simurvan-theme*, and simurvan/nvim-theme.lua for Simurvan's
+# Neovim, ADR 0235): each written unless it already holds the
 # theme's text, a changed one kept as .bak (.bak.1, ... when taken), and
 # recorded so that each login writes only what changed (ADR 0080). The
 # same run places hypr/hyprlock.conf from skel when there is none: the

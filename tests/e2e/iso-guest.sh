@@ -403,7 +403,7 @@ wait_until() { # wait_until SECONDS CMD...: true once CMD is
 # saman's home is made as an install from before ADR 0080 with one stale
 # file would be: no record, and foot's theme file another theme's (the
 # terminal is not on the screen at the login). At the login: that file is
-# the configured theme's again, its old copy kept as .bak, the six files on
+# the configured theme's again, its old copy kept as .bak, the seven files on
 # record (a key is a lowercase name, `hyprlock-theme` with a hyphen since
 # ADR 0137), and the shell's theme.json, already right, not written (its
 # time kept).
@@ -419,10 +419,10 @@ theme_login_check() {
     want=$(runuser -u saman -- env HOME=/home/saman simurvan theme render foot 2>&1)
     got=$(cat -- "$THEME_C/foot/simurvan-theme.ini" 2>&1)
     [[ $got == "$want" ]] && grep -qF -- '--theme lapis' "$THEME_C/foot/simurvan-theme.ini.bak" 2>/dev/null &&
-        [[ $(grep -c $'^[a-z][a-z-]*\t[0-9a-f]\{64\}$' "$THEME_RECORD" 2>/dev/null) == 6 ]] &&
+        [[ $(grep -c $'^[a-z][a-z-]*\t[0-9a-f]\{64\}$' "$THEME_RECORD" 2>/dev/null) == 7 ]] &&
         [[ $(stat -c %y -- "$THEME_C/simurvan/theme.json" 2>&1) == "$(cat "$STATE/theme-json-time")" ]] &&
         journalctl -b -q --no-pager -o cat -t simurvan-theme 2>/dev/null | grep -qF 'foot/simurvan-theme.ini.bak' &&
-        pass "ADR 0080: the login applied the theme again: a stale foot theme file is the configured theme's, its copy kept as .bak, theme.json untouched, six files on record" ||
+        pass "ADR 0080: the login applied the theme again: a stale foot theme file is the configured theme's, its copy kept as .bak, theme.json untouched, seven files on record (Neovim's since ADR 0235)" ||
         fail "ADR 0080 theme at login" "$(head -n 2 "$THEME_C/foot/simurvan-theme.ini" 2>&1); bak: $(head -n 1 "$THEME_C/foot/simurvan-theme.ini.bak" 2>&1); record: $(cat "$THEME_RECORD" 2>&1); theme.json $(stat -c %y -- "$THEME_C/simurvan/theme.json" 2>&1) was $(cat "$STATE/theme-json-time" 2>&1); journal: $(journalctl -b -q --no-pager -o cat -t simurvan-theme 2>&1 | tail -n 8)"
 }
 
@@ -625,7 +625,7 @@ login_screen() {
     # and simurvan-apps-online, finding it, installs nothing (no update, no
     # snapshot pair of its own) and disables itself.
     local essentials missing_essentials=
-    for essentials in chromium lazygit lua-language-server mpv papers ttf-jetbrains-mono-nerd; do
+    for essentials in chromium lazygit lua-language-server mpv papers ttf-jetbrains-mono-nerd python-debugpy simurvan-nvim; do
         pacman -Q "$essentials" >/dev/null 2>&1 || missing_essentials+=" $essentials"
     done
     [[ -z $missing_essentials ]] && command -v chromium >/dev/null &&

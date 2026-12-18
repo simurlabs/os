@@ -409,6 +409,7 @@ mkdir -p "$own_pkgs"
 : >"$own_pkgs/simurvan-0.10.0-1-x86_64.pkg.tar.zst"
 : >"$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst"
 : >"$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst.sig"
+: >"$own_pkgs/simurvan-nvim-2026.12.18-1-x86_64.pkg.tar.zst"
 pick() { bash -c 'source iso/image-lib.sh && image_own_package "$1" "$2"' _ "$own_pkgs" "$1"; }
 expect 1 "SH-L4: two builds of simurvan: refused, never one picked by name" pick simurvan
 # shellcheck disable=SC2016  # bash -c reads $1 itself
@@ -416,7 +417,11 @@ expect 0 "SH-L4: ... and it says which" bash -c 'source iso/image-lib.sh; image_
 rm -f "$own_pkgs/simurvan-0.9.0-1-x86_64.pkg.tar.zst"
 expect 0 "SH-L4: one build: that one" test "$(pick simurvan 2>/dev/null)" = "$own_pkgs/simurvan-0.10.0-1-x86_64.pkg.tar.zst"
 expect 0 "SH-L4: simurvan-keyring is not simurvan, and its signature is not a package" test "$(pick simurvan-keyring 2>/dev/null)" = "$own_pkgs/simurvan-keyring-20261201-1-any.pkg.tar.zst"
+expect 0 "ADR 0235: simurvan-nvim is not simurvan, and is taken by its own name" test "$(pick simurvan-nvim 2>/dev/null)" = "$own_pkgs/simurvan-nvim-2026.12.18-1-x86_64.pkg.tar.zst"
 expect 1 "SH-L4: none: refused" pick greetd
+expect 0 "ADR 0235: the image installs and checks simurvan-nvim (both lists)" test "$(grep -c 'greetd simurvan-nvim' iso/make-image.sh)" -eq 2
+expect 0 "ADR 0235: the ISO build takes or builds simurvan-nvim" grep -q '^own_pkg simurvan-nvim ' iso/build.sh
+expect 0 "ADR 0235: ... and stops when it has none" grep -qF 'pkgs/simurvan-nvim-[0-9]*.pkg.tar.*' iso/build.sh
 # shellcheck disable=SC2016  # grep -F reads its text as written
 expect 0 "SH-L4: make-image takes its packages through it" grep -qF 'f=$(image_own_package "$own" "$p")' iso/make-image.sh
 

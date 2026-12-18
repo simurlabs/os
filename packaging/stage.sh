@@ -56,15 +56,19 @@ install -Dm644 -- "$ROOT/packaging/repo.conf" "$share/config/repo.conf"
 install -Dm644 -- "$ROOT/installer/packages/base.txt" "$share/packages/base.txt"
 
 cp -r -- "$ROOT/shell" "$share/shell"
-install -d -- "$share/themes"
+install -d -- "$share/themes" "$share/nvim/themes"
 for t in night porcelain lapis soar calm sunrise lagoon valley dawn sunset; do
     "$BIN" theme render quickshell --theme "$t" --output "$share/themes/$t.json"
+    # Simurvan's Neovim (ADR 0235) before the person's first theme apply
+    # writes ~/.config/simurvan/nvim-theme.lua.
+    "$BIN" theme render nvim --theme "$t" --output "$share/nvim/themes/$t.lua"
 done
 # The themes' pictures (ADR 0231), named by their themes' files.
 for f in "$ROOT"/wallpapers/*.jpg; do
     install -Dm644 -- "$f" "$share/wallpapers/${f##*/}"
 done
 install -Dm644 -- "$ROOT/docs/KEYBINDINGS.md" "$DEST/usr/share/doc/simurvan/KEYBINDINGS.md"
+install -Dm644 -- "$ROOT/docs/EDITOR.md" "$DEST/usr/share/doc/simurvan/EDITOR.md"
 install -Dm644 -- "$ROOT/LICENSE" "$DEST/usr/share/licenses/simurvan/LICENSE"
 
 # Real copies where mkinitcpio and Plymouth look (a link there could

@@ -2794,8 +2794,9 @@ fn install_steps<E: Exec>(
     chroot(m, env, STEPS[8], &["visudo", "-c"])?;
 
     // 9. Simurvan's packages from the ISO, its repository, snapper, login.
-    // Its own builds of Arch's quickshell, hyprland, plymouth and greetd
-    // (ADR 0015, 0038, 0049) replace the snapshot's.
+    // Its own builds of the snapshot's quickshell, hyprland, plymouth and
+    // greetd (ADR 0015, 0038, 0049) replace the snapshot's; simurvan-nvim
+    // is Simurvan's Neovim, its plugins and parsers (ADR 0235).
     begin(9, progress);
     target_mounted(m, STEPS[9], mnt, &root, &esp)?;
     let mut files = Vec::new();
@@ -2806,6 +2807,7 @@ fn install_steps<E: Exec>(
         "hyprland-",
         "plymouth-",
         "greetd-",
+        "simurvan-nvim-",
         "simurvan-",
     ] {
         let f = iso_pkg(m, env, STEPS[9], p)?;
@@ -2850,6 +2852,7 @@ fn install_steps<E: Exec>(
         "hyprland",
         "plymouth",
         "greetd",
+        "simurvan-nvim",
     ] {
         chroot(m, env, STEPS[9], &["pacman", "-Qkk", p])?;
     }
@@ -4389,6 +4392,7 @@ mod install_tests {
             "hyprland-0.57.2-2.1-x86_64",
             "plymouth-26.134.222-3.1-x86_64",
             "greetd-0.10.3-2.1-x86_64",
+            "simurvan-nvim-2026.12.18-1-x86_64",
             "simurvan-0.0.1.r1.gabc-1-x86_64",
         ] {
             w(&format!("usr/local/share/simurvan/pkgs/{p}.pkg.tar.zst"), p);
@@ -6884,6 +6888,47 @@ mod install_tests {
             ],
             "{seen:?}"
         );
+    }
+
+    #[test]
+    fn step_9_installs_and_checks_simurvans_neovim_beside_simurvan() {
+        // ADR 0235: simurvan-nvim comes from the medium with the other own
+        // packages, is checked file by file like them, and the prefix
+        // `simurvan-` still takes simurvan itself, never simurvan-nvim.
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::firmware::keeps(t.path(), script(), OWN_ESP),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        let seen = m.exec.seen();
+        let add = seen
+            .iter()
+            .find(|l| l.starts_with("arch-chroot /mnt pacman -U --noconfirm --needed "))
+            .cloned()
+            .unwrap_or_default();
+        let files: Vec<&str> = add
+            .split(' ')
+            .filter(|w| w.starts_with("/var/tmp/"))
+            .collect();
+        assert!(
+            files.contains(&"/var/tmp/simurvan-nvim-2026.12.18-1-x86_64.pkg.tar.zst"),
+            "{seen:?}"
+        );
+        assert!(
+            files.contains(&"/var/tmp/simurvan-0.0.1.r1.gabc-1-x86_64.pkg.tar.zst"),
+            "{seen:?}"
+        );
+        assert_eq!(files.len(), 8, "{add}");
+        let checked = seen
+            .iter()
+            .position(|l| l == "arch-chroot /mnt pacman -Qkk simurvan-nvim");
+        let added = seen.iter().position(|l| *l == add);
+        assert!(checked.is_some() && added < checked, "{seen:?}");
     }
 
     /// udev's whole queue held up by another device: the T2 Mac's applesmc

@@ -53,11 +53,13 @@
    "id": "go",
    "title": "Go",
    "section": "languages",
-   "about": "The Go toolchain, with gopls and Delve",
+   "about": "Go with gopls, Delve, gofumpt and golangci-lint",
    "packages": [
     "go",
     "gopls",
-    "delve"
+    "delve",
+    "gofumpt",
+    "golangci-lint"
    ]
   },
   {
@@ -65,12 +67,15 @@
    "title": "Node.js",
    "mark": "JS",
    "section": "languages",
-   "about": "Node and npm, with TypeScript and its language server",
+   "about": "Node, npm and TypeScript, with ESLint and web language servers",
    "packages": [
     "nodejs",
     "npm",
     "typescript",
-    "typescript-language-server"
+    "typescript-language-server",
+    "vscode-html-languageserver",
+    "vscode-css-languageserver",
+    "eslint"
    ]
   },
   {
@@ -102,10 +107,11 @@
    "id": "kotlin",
    "title": "Kotlin",
    "section": "languages",
-   "about": "The Kotlin compiler, on OpenJDK",
+   "about": "The Kotlin compiler on OpenJDK, with ktlint",
    "packages": [
     "kotlin",
-    "jdk-openjdk"
+    "jdk-openjdk",
+    "ktlint"
    ]
   },
   {
@@ -223,7 +229,8 @@
     "docker",
     "docker-compose",
     "docker-buildx",
-    "lazydocker"
+    "lazydocker",
+    "dockerfile-language-server"
    ]
   },
   {

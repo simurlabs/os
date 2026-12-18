@@ -41,6 +41,7 @@ mod here;
 mod keyboard_panel;
 mod machine;
 mod monitor_panel;
+mod nvim_live;
 mod pointer_panel;
 mod project_panel;
 mod shell_cmds;
@@ -638,8 +639,8 @@ enum ThemeCmd {
     List,
     /// Check every built-in theme for contrast (WCAG AA).
     Check,
-    /// Render a theme for an app (hyprland, foot, fuzzel, quickshell, mako, hyprlock) to stdout or
-    /// --output.
+    /// Render a theme for an app (hyprland, foot, fuzzel, quickshell, mako, hyprlock, nvim) to
+    /// stdout or --output.
     Render {
         target: String,
         /// A built-in theme; without it, `appearance.theme` from system.toml.
@@ -649,9 +650,10 @@ enum ThemeCmd {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Write the six theme files in ~/.config where the theme's text for
+    /// Write the seven theme files in ~/.config where the theme's text for
     /// them changed since simurvan last wrote them (ADR 0080; run at each
     /// login). A file changed since is kept as <file>.bak when written.
+    /// A running Simurvan Neovim is told to draw the new colours (ADR 0235).
     Apply {
         /// A built-in theme; without it, `appearance.theme` from system.toml.
         #[arg(long)]
@@ -1337,6 +1339,30 @@ fn theme_apply_named(
             "/usr/share/simurvan/skel/hypr/hyprlock.conf"
         ),
         None => {}
+    }
+    // ADR 0235: the Neovim already running draws the new colours.
+    let nvim_file = theme_apply::user_file(simurvan_theme::render::Target::Nvim);
+    let nvim_written = report.files.iter().any(|(p, o)| {
+        p.ends_with(nvim_file)
+            && matches!(
+                o,
+                theme_apply::Outcome::Written | theme_apply::Outcome::WrittenKept(_)
+            )
+    });
+    if nvim_written
+        && let Some(run) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
+        && run.is_absolute()
+    {
+        let (done, failed) = nvim_live::recolour(&run, nvim_live::ANSWER_WITHIN);
+        if done > 0 {
+            say!("recoloured {done} running Neovim ({name})");
+        }
+        for (sock, why) in failed {
+            tell!(
+                "warning: the Neovim at {} was not recoloured: {why}",
+                sock.display()
+            );
+        }
     }
     for (path, e) in &report.errors {
         eprintln!("error: could not write {}: {e}", path.display());

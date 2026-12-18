@@ -26,16 +26,23 @@ pub enum Target {
     /// sourced by the person's own `hyprlock.conf` (skel), which holds the
     /// layout and is never written again (ADR 0137).
     Hyprlock,
+    /// `~/.config/simurvan/nvim-theme.lua`: Neovim's colour scheme (ADR
+    /// 0235), every highlight group the editor and its vendored plugins
+    /// draw with, made from the theme's tokens. Simurvan's
+    /// `colors/simurvan.lua` runs it; a running Neovim is told to load it
+    /// again when the theme changes.
+    Nvim,
 }
 
 impl Target {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Hyprland,
         Self::Foot,
         Self::Fuzzel,
         Self::Quickshell,
         Self::Mako,
         Self::Hyprlock,
+        Self::Nvim,
     ];
 
     pub fn name(self) -> &'static str {
@@ -46,6 +53,7 @@ impl Target {
             Self::Quickshell => "quickshell",
             Self::Mako => "mako",
             Self::Hyprlock => "hyprlock",
+            Self::Nvim => "nvim",
         }
     }
 
@@ -55,8 +63,9 @@ impl Target {
 }
 
 fn header(theme: &Theme, target: Target) -> String {
-    // Hyprland reads Lua since 0.55 (and only Lua since 0.57).
-    let c = if target == Target::Hyprland {
+    // Hyprland reads Lua since 0.55 (and only Lua since 0.57); Neovim's
+    // colour scheme is Lua too.
+    let c = if matches!(target, Target::Hyprland | Target::Nvim) {
         "--"
     } else {
         "#"
@@ -77,6 +86,7 @@ pub fn render(theme: &Theme, target: Target) -> String {
         Target::Quickshell => quickshell(theme),
         Target::Mako => mako(theme),
         Target::Hyprlock => hyprlock(theme),
+        Target::Nvim => crate::nvim::render(theme),
     }
 }
 
@@ -175,7 +185,7 @@ pub fn for_person(theme: &Theme, target: Target, reduced_motion: bool) -> String
 }
 
 /// `a` laid over `b` with opacity `alpha` (0..=1), as an opaque color.
-fn mix(a: crate::Rgb, b: crate::Rgb, alpha: f64) -> crate::Rgb {
+pub(crate) fn mix(a: crate::Rgb, b: crate::Rgb, alpha: f64) -> crate::Rgb {
     let ch = |x: u8, y: u8| {
         let v = f64::from(x) * alpha + f64::from(y) * (1.0 - alpha);
         // Clamped to 0..=255 first, so the cast cannot truncate.

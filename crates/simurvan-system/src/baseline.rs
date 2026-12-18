@@ -127,7 +127,7 @@ pub const DEVELOPER: [&str; 15] = [
 /// boot. Everything else (languages, other browsers, Docker, office,
 /// media) is a choice in the Simurvan menu's Install section. Not on
 /// aarch64 until its copy carries them (ADR 0017).
-pub const APPS_X86_64: [&str; 30] = [
+pub const APPS_X86_64: [&str; 31] = [
     // The browser (simurvan-apps-online, ADR 0028 decision 6, finds it
     // installed and stands down).
     "chromium",
@@ -149,6 +149,9 @@ pub const APPS_X86_64: [&str; 30] = [
     "shellcheck",
     "pyright",
     "ruff",
+    // Python's debugger for Neovim's debugger UI (ADR 0235); the other
+    // languages' debuggers come with them from the Install section.
+    "python-debugpy",
     // The terminal's everyday tools.
     "bat",
     "eza",

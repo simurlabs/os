@@ -1,4 +1,4 @@
-//! `simurvan theme apply` (ADR 0080): the six generated theme files in the
+//! `simurvan theme apply` (ADR 0080): the seven generated theme files in the
 //! person's home, written only where the theme's text for them changed.
 //!
 //! simurvan keeps what it last wrote to each file as a SHA-256 in
@@ -49,7 +49,8 @@ const RECORD_HEADER: &str = "# Written by `simurvan theme apply` (ADR 0080): the
 /// Where `setup-user` and the login keep each target's generated file,
 /// under the config home (`$XDG_CONFIG_HOME`, else `~/.config`). The
 /// user's own files include these (skel's `hyprland.lua`, `foot.ini`,
-/// `mako/config`, `fuzzel.ini`; the shell reads `theme.json`).
+/// `mako/config`, `fuzzel.ini`; the shell reads `theme.json`, Simurvan's
+/// Neovim `nvim-theme.lua`).
 pub(crate) fn user_file(t: Target) -> &'static str {
     match t {
         Target::Hyprland => "hypr/simurvan-theme.lua",
@@ -58,6 +59,10 @@ pub(crate) fn user_file(t: Target) -> &'static str {
         Target::Foot => "foot/simurvan-theme.ini",
         Target::Fuzzel => "fuzzel/simurvan-theme.ini",
         Target::Mako => "mako/simurvan-theme",
+        // Not under nvim/: a directory there is the person's own Neovim
+        // config, and the system's is used only while there is none
+        // (ADR 0235).
+        Target::Nvim => "simurvan/nvim-theme.lua",
     }
 }
 
@@ -351,7 +356,7 @@ mod tests {
         let fs = Fs::new();
         let r = fs.run("porcelain", false);
         assert!(r.errors.is_empty(), "{:?}", r.errors);
-        assert_eq!(outcomes(&r), vec![&Outcome::Written; 6]);
+        assert_eq!(outcomes(&r), vec![&Outcome::Written; Target::ALL.len()]);
         for t in Target::ALL {
             assert_eq!(
                 std::fs::read_to_string(fs.file(t)).unwrap(),
@@ -359,7 +364,7 @@ mod tests {
             );
         }
         let rec = read_record(&fs.record());
-        assert_eq!(rec.len(), 6);
+        assert_eq!(rec.len(), Target::ALL.len());
         assert_eq!(rec["foot"], sha256(b"foot for porcelain\n"));
     }
 
@@ -368,7 +373,7 @@ mod tests {
         let fs = Fs::new();
         fs.run("porcelain", false);
         let r = fs.run("porcelain", false);
-        assert_eq!(outcomes(&r), vec![&Outcome::Unchanged; 6]);
+        assert_eq!(outcomes(&r), vec![&Outcome::Unchanged; Target::ALL.len()]);
         assert!(fs.writes().is_empty(), "{:?}", fs.writes());
     }
 
@@ -377,7 +382,7 @@ mod tests {
         let fs = Fs::new();
         fs.run("porcelain", false);
         let r = fs.run("lapis", false);
-        assert_eq!(outcomes(&r), vec![&Outcome::Written; 6]);
+        assert_eq!(outcomes(&r), vec![&Outcome::Written; Target::ALL.len()]);
         assert_eq!(
             std::fs::read_to_string(fs.file(Target::Mako)).unwrap(),
             "mako for lapis\n"
@@ -412,7 +417,23 @@ mod tests {
             .filter(|(p, _)| !p.ends_with("foot/simurvan-theme.ini"))
             .map(|(_, o)| o)
             .collect();
-        assert_eq!(others, vec![&Outcome::Written; 5]);
+        assert_eq!(others, vec![&Outcome::Written; Target::ALL.len() - 1]);
+    }
+
+    #[test]
+    fn the_editors_theme_file_is_never_inside_the_persons_neovim_config() {
+        // ADR 0235: a ~/.config/nvim of any kind turns Simurvan's Neovim
+        // off, so its colour scheme lives beside the shell's theme.json.
+        let f = user_file(Target::Nvim);
+        assert_eq!(f, "simurvan/nvim-theme.lua");
+        assert!(!f.starts_with("nvim/"));
+        let fs = Fs::new();
+        fs.run("porcelain", false);
+        assert!(!fs.config().join("nvim").exists());
+        assert_eq!(
+            std::fs::read_to_string(fs.file(Target::Nvim)).unwrap(),
+            "nvim for porcelain\n"
+        );
     }
 
     #[test]
@@ -451,7 +472,7 @@ mod tests {
             .modified()
             .unwrap();
         assert_eq!(before, after);
-        assert_eq!(read_record(&fs.record()).len(), 6);
+        assert_eq!(read_record(&fs.record()).len(), Target::ALL.len());
     }
 
     #[test]
@@ -468,7 +489,7 @@ mod tests {
                 .iter()
                 .filter(|o| ***o == Outcome::Unchanged)
                 .count(),
-            5
+            Target::ALL.len() - 1
         );
     }
 

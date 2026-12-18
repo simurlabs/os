@@ -179,11 +179,11 @@ for pkg in plymouth greetd; do
     check "iso/build.sh stops without a $pkg package" grep -q "compgen -G \"\$S/pkgs/$pkg-\\[0-9\\]\\*.pkg.tar.\\*\"" "$ROOT/iso/build.sh"
     check "iso-e2e.yml caches the $pkg built there" grep -q "SIMURVAN_${pkg^^}_CACHE: /var/cache/simurvan-handoff" "$ROOT/.github/workflows/iso-e2e.yml"
     check "the installer installs and checks the ISO's $pkg" bash -c \
-        "grep -q '\"$pkg-\",' '$ROOT/crates/simurvan-install-core/src/steps.rs' && grep -Pzq '\"hyprland\",\n\s*\"plymouth\",\n\s*\"greetd\",\n\s*\] \{\n\s*chroot\(m, env, STEPS\[9\], &\[\"pacman\", \"-Qkk\", p\]\)' '$ROOT/crates/simurvan-install-core/src/steps.rs'"
+        "grep -q '\"$pkg-\",' '$ROOT/crates/simurvan-install-core/src/steps.rs' && grep -Pzq '\"hyprland\",\n\s*\"plymouth\",\n\s*\"greetd\",\n(\s*\"[a-z-]+\",\n)*\s*\] \{\n\s*chroot\(m, env, STEPS\[9\], &\[\"pacman\", \"-Qkk\", p\]\)' '$ROOT/crates/simurvan-install-core/src/steps.rs'"
 done
 check "the image installs both and checks them" bash -c \
     "test \$(grep -c 'quickshell hyprland plymouth greetd' '$ROOT/iso/make-image.sh') -eq 2"
-check "the Packages workflow publishes both when not published" grep -q 'for p in quickshell hyprland plymouth greetd; do' "$ROOT/.github/workflows/packages.yml"
+check "the Packages workflow publishes both when not published" grep -Eq 'for p in quickshell hyprland plymouth greetd( [a-z-]+)*; do' "$ROOT/.github/workflows/packages.yml"
 check "move-snapshot.sh follows both" grep -q 'for name in plymouth greetd; do' "$ROOT/packaging/move-snapshot.sh"
 check "move-snapshot.yml commits both PKGBUILDs" bash -c \
     "grep -q 'packaging/plymouth/PKGBUILD' '$ROOT/.github/workflows/move-snapshot.yml' && grep -q 'packaging/greetd/PKGBUILD' '$ROOT/.github/workflows/move-snapshot.yml'"
