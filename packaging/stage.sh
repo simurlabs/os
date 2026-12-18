@@ -62,6 +62,14 @@ for t in night porcelain lapis soar calm sunrise lagoon valley dawn sunset; do
     # Simurvan's Neovim (ADR 0235) before the person's first theme apply
     # writes ~/.config/simurvan/nvim-theme.lua.
     "$BIN" theme render nvim --theme "$t" --output "$share/nvim/themes/$t.lua"
+    # Every app's file (ADR 0237), named as `simurvan theme apply` names
+    # it in the home: the bashrc's fallback for fzf and LazyGit on an
+    # account that has never logged in to the desktop (one used over SSH
+    # only), and each app's look before the first theme apply.
+    install -d -- "$share/themes/apps/$t"
+    for a in gtk4:gtk-4.css gtk3:gtk-3.css btop:simurvan.theme bat:simurvan.tmTheme fzf:fzf-theme lazygit:lazygit-theme.yml mpv:simurvan-theme.conf; do
+        "$BIN" theme render "${a%%:*}" --theme "$t" --output "$share/themes/apps/$t/${a#*:}"
+    done
 done
 # The themes' pictures (ADR 0231), named by their themes' files.
 for f in "$ROOT"/wallpapers/*.jpg; do

@@ -1,7 +1,8 @@
 # Simurvan: the terminal's shell (ADR 0219, 0220). ~/.bashrc reads this file
 # (setup-user adds the one line once); anything you set after that line
-# wins. Nothing here prints, and the prompt starts no program: the git
-# branch is read from the repository's own HEAD file.
+# wins. Nothing here prints, and the prompt starts no program (the git
+# branch is read from the repository's own HEAD file), except bat's cache
+# build in the background, once after a theme change (ADR 0237).
 
 # shellcheck shell=bash disable=SC1091,SC2016  # PS1 reads its values itself
 [[ $- == *i* ]] || return 0
@@ -184,6 +185,78 @@ if [[ -r $__simurvan_folders_file ]]; then
     fi
     unset __sp_lines
 fi
+
+# ---- The terminal's apps in the theme's colours (ADR 0237)
+# `simurvan theme apply` writes fzf's, LazyGit's and bat's colours with the
+# rest of the theme. An account that has never logged in to the desktop
+# (one used over SSH only) takes Sunset's, which Simurvan ships. A
+# variable of yours, set before this file or after it, wins.
+__sp_apps=${XDG_CONFIG_HOME:-$HOME/.config}
+__sp_apps_fallback=/usr/share/simurvan/themes/apps/sunset
+__simurvan_app_file() { # the theme's file for an app, else Sunset's, else nothing
+    __sp_file=''
+    if [[ -r $__sp_apps/simurvan/$1 ]]; then
+        __sp_file=$__sp_apps/simurvan/$1
+    elif [[ -r $__sp_apps_fallback/$1 ]]; then
+        __sp_file=$__sp_apps_fallback/$1
+    fi
+    [[ -n $__sp_file ]]
+}
+# fzf reads its file at every start, so a new theme shows at once.
+if [[ -z ${FZF_DEFAULT_OPTS_FILE:-} ]] && __simurvan_app_file fzf-theme; then
+    export FZF_DEFAULT_OPTS_FILE=$__sp_file
+fi
+# LazyGit reads the files in order and the later wins: the theme's, then
+# your own config.yml when you have one, so your settings and colours
+# are kept.
+if [[ -z ${LG_CONFIG_FILE:-} ]] && __simurvan_app_file lazygit-theme.yml; then
+    LG_CONFIG_FILE=$__sp_file
+    [[ -r $__sp_apps/lazygit/config.yml ]] && LG_CONFIG_FILE+=,$__sp_apps/lazygit/config.yml
+    export LG_CONFIG_FILE
+fi
+unset __sp_file
+# bat finds a theme only in its cache, built by `bat cache --build`. The
+# cache is built in the background when the theme's file is newer than the
+# last build, or bat is not the version that built it, and BAT_THEME is
+# set only while the cache holds the theme (otherwise bat would warn on
+# every file); simurvan/bat-cache in the state folder records the build.
+# Checked at every prompt with the shell's own tests, so a theme changed
+# while the terminal is open reaches bat at the next prompt.
+__sp_bat_ver=''
+command -v bat >/dev/null 2>&1 && __sp_bat_ver=$(bat --version 2>/dev/null)
+__simurvan_bat_build() { # <theme file> <record>: one build at a time
+    exec 9>"$2.lock" && flock -n 9 || return 0
+    {
+        printf '%s\n' "$__sp_bat_ver" >"$2.new" &&
+            touch -r "$1" -- "$2.new" &&
+            bat cache --build &&
+            mv -f -- "$2.new" "$2"
+    } </dev/null >/dev/null 2>&1
+}
+__simurvan_bat() {
+    [[ -n $__sp_bat_ver ]] || return 0
+    # A BAT_THEME of yours is left alone.
+    [[ -z ${BAT_THEME:-} || (-n ${__sp_bat_own:-} && $BAT_THEME == simurvan) ]] || return 0
+    local t=$__sp_apps/bat/themes/simurvan.tmTheme r=$__simurvan_state/bat-cache v=''
+    [[ -r $t ]] || return 0
+    [[ -r $r ]] && read -r v <"$r"
+    if [[ $v == "$__sp_bat_ver" ]]; then
+        export BAT_THEME=simurvan
+        __sp_bat_own=1
+        if [[ ! $t -nt $r ]]; then
+            __sp_bat_started=''
+            return 0
+        fi
+    elif [[ -n ${__sp_bat_own:-} ]]; then
+        unset BAT_THEME
+        __sp_bat_own=''
+    fi
+    [[ -n ${__sp_bat_started:-} ]] && return 0
+    __sp_bat_started=1
+    mkdir -p -- "$__simurvan_state" 2>/dev/null || return 0
+    (__simurvan_bat_build "$t" "$r" &)
+}
+__simurvan_bat
 
 # ---- A program that is not installed
 # Says which package has it (pkgfile, whose list Simurvan keeps fresh each
@@ -379,6 +452,7 @@ __simurvan_prompt() {
     __sp_seen=1
 
     __simurvan_follow_theme
+    __simurvan_bat
     __simurvan_colours
     local who='' mark='›'
     ((EUID == 0)) && mark='#'

@@ -466,6 +466,13 @@ jobs:
       # ADR 0080: a changed theme reaches the files at the next login, through
       # the session, before Hyprland; edits kept until then, then set aside.
       - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_login_test.sh
+      # ADR 0237: every app follows the theme, checked with the apps
+      # themselves: GTK's CSS parsers, libadwaita under a display through
+      # the settings portal, btop, fzf and LazyGit in a terminal, bat, mpv,
+      # the bashrc and the package's files.
+      - run: |
+          pacman -S --noconfirm --needed gtk3 gtk4 python-gobject adw-gtk-theme libadwaita xdg-desktop-portal xdg-desktop-portal-gtk gsettings-desktop-schemas dbus xorg-server-xvfb xorg-xauth bat btop fzf lazygit mpv git util-linux
+          SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_apps_test.sh
       # The package: build it with makepkg, install it, and check that
       # pacman owns every file and the recovery service is enabled.
       - run: bash tests/package_test.sh
