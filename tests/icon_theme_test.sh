@@ -211,7 +211,10 @@ only = sorted(names("Adwaita") - names("Yaru"))
 print("adwaita-only", len(only), only[0] if only else "-", find(only[0], "Yaru") if only else "-")
 PY
 )
-    check "the lookup chain is Yaru, Adwaita, hicolor ($(grep '^chain' <<<"$lookup" | cut -d' ' -f2))" bash -c 'grep -qx "chain Yaru,Adwaita,hicolor" <<<"$1"' _ "$lookup"
+    # Yaru first, Adwaita right behind it, hicolor last. Between them comes
+    # whatever Adwaita itself inherits (the snapshot's Adwaita inherits
+    # AdwaitaLegacy), which is Adwaita's business, not ours.
+    check "the lookup chain is Yaru, Adwaita (and what it inherits), hicolor ($(grep '^chain' <<<"$lookup" | cut -d' ' -f2))" bash -c 'grep -qxE "chain Yaru,Adwaita(,[A-Za-z0-9_-]+)*,hicolor" <<<"$1"' _ "$lookup"
     while read -r _ icon theme; do
         check "the shell's and Nautilus's icon $icon is Yaru's (found in $theme)" test "$theme" = Yaru
     done < <(grep '^yaru ' <<<"$lookup")
