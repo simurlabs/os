@@ -22,6 +22,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 
 - Add the night theme as the default: deep blue-black, parchment text, a saffron accent, by [@itscallssh](https://github.com/itscallssh)
 - Make every corner square across the shell, with one knob for the window and panel border, by [@itscallssh](https://github.com/itscallssh)
+- Install in the Simurvan menu: languages, browsers and apps in seven sections, one tap to add or remove, with a snapshot before each, by [@itscallssh](https://github.com/itscallssh)
 - The essential apps come on the ISO and install with the system, ready with no network: Chromium, the editor's language servers, LazyGit and the everyday apps, by [@itscallssh](https://github.com/itscallssh)
 - Add seven themes, each with its own 4K wallpaper of the Simurgh in flight and colours drawn from it for the bar, the panels and the terminal; Sunset, the Simurgh at sunset, is the default, by [@itscallssh](https://github.com/itscallssh)
 - Add a new bar where every part opens its own panel, each with its own key, by [@itscallssh](https://github.com/itscallssh)

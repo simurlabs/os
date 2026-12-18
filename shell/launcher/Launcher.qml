@@ -11,7 +11,7 @@ import "../services/MenuText.js" as MenuText
 // The Simurvan menu (ADR 0188, grouped since ADR 0195, rebuilt in ADR 0217):
 // SUPER+Space, or the bar's saffron square. One wide card that rises into
 // the light. At rest: the apps you use most as a row of large icons
-// (Alt+1 to Alt+6 opens one), then the eight groups, each a large name
+// (Alt+1 to Alt+6 opens one), then the nine groups (Install since ADR 0234), each a large name
 // and a chevron, no word beside it and no line under it. Enter or Right opens a group,
 // Left, Backspace or the back chip goes back. Apps opens as a grid of
 // icons. Typing searches everything at once: the results fall into
@@ -221,8 +221,9 @@ PanelWindow {
         id: card
         frame: true
         // One width for every view, so the card never jumps sideways while
-        // you move through it (ADR 0217); Appearance keeps its own.
-        width: Ui.menuPage === "appearance" ? Math.min(640, win.width - 48) : Math.min(620, win.width - 48)
+        // you move through it (ADR 0217); Appearance and Install keep their
+        // own (ADR 0234: room for each app's line).
+        width: Ui.menuPage === "appearance" ? Math.min(640, win.width - 48) : Ui.menuPage.startsWith("install") ? Math.min(760, win.width - 48) : Math.min(620, win.width - 48)
         height: col.implicitHeight + 28
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.round(win.height * 0.14 + (1 - win.shown) * 18)
@@ -282,6 +283,24 @@ PanelWindow {
                         Ui.menuPage = "";
                         field.input.forceActiveFocus();
                     }
+                }
+            }
+
+            // Install, in the menu's own card (ADR 0234): "install:SECTION"
+            // opens it on that section. Built only while it is open.
+            Loader {
+                id: installView
+                Layout.fillWidth: true
+                active: Ui.menuPage.startsWith("install") && win.onThisScreen
+                visible: active
+                sourceComponent: InstallView {
+                    focus: true
+                    section: Ui.menuPage.indexOf(":") > 0 ? Ui.menuPage.slice(Ui.menuPage.indexOf(":") + 1) : ""
+                    onBack: {
+                        Ui.menuPage = "";
+                        field.input.forceActiveFocus();
+                    }
+                    Component.onCompleted: forceActiveFocus()
                 }
             }
 
