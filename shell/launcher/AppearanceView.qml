@@ -45,11 +45,11 @@ FocusScope {
     readonly property var accents: [
         { id: "theme", title: "The theme's", color: "" },
         { id: "saffron", title: "Saffron", color: "#D9B66C", light: "#8A6414" },
-        { id: "sunrise", title: "Sunrise", color: "#5FC4B8", light: "#0A6E6D" },
-        { id: "anar", title: "Anar", color: "#EE7B6E", light: "#B23A2E" },
-        { id: "pesteh", title: "Pesteh", color: "#A3C76F", light: "#4E6E1C" },
-        { id: "golsorkh", title: "Golsorkh", color: "#E595B3", light: "#A33A64" },
-        { id: "lajvard", title: "Lajvard", color: "#86A8FF", light: "#1D44C2" }
+        { id: "teal", title: "Teal", color: "#5FC4B8", light: "#0A6E6D" },
+        { id: "pomegranate", title: "Pomegranate", color: "#EE7B6E", light: "#B23A2E" },
+        { id: "pistachio", title: "Pistachio", color: "#A3C76F", light: "#4E6E1C" },
+        { id: "rose", title: "Rose", color: "#E595B3", light: "#A33A64" },
+        { id: "lapis", title: "Lapis", color: "#86A8FF", light: "#1D44C2" }
     ]
     readonly property var t: themes.find(x => x.id === theme) || themes[0]
     readonly property color ink: {

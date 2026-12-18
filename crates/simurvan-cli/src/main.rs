@@ -387,7 +387,7 @@ enum AppearanceCmd {
         /// By hour: night from HH:MM.
         #[arg(long)]
         night_from: Option<String>,
-        /// theme, saffron, sunrise, anar, pesteh, golsorkh or lajvard.
+        /// theme, saffron, teal, pomegranate, pistachio, rose or lapis.
         #[arg(long)]
         accent: Option<String>,
         /// Application windows' border: 1 to 3 px.

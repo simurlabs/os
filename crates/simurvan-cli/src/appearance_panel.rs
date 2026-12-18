@@ -43,12 +43,29 @@ pub const NIGHT_THEME: &str = "night";
 /// themes' contrast check on every built-in theme of its kind (tested).
 pub const ACCENTS: [(&str, &str, &str); 6] = [
     ("saffron", "#D9B66C", "#8A6414"),
-    ("sunrise", "#5FC4B8", "#0A6E6D"),
-    ("anar", "#EE7B6E", "#B23A2E"),
-    ("pesteh", "#A3C76F", "#4E6E1C"),
-    ("golsorkh", "#E595B3", "#A33A64"),
-    ("lajvard", "#86A8FF", "#1D44C2"),
+    ("teal", "#5FC4B8", "#0A6E6D"),
+    ("pomegranate", "#EE7B6E", "#B23A2E"),
+    ("pistachio", "#A3C76F", "#4E6E1C"),
+    ("rose", "#E595B3", "#A33A64"),
+    ("lapis", "#86A8FF", "#1D44C2"),
 ];
+/// The accents' earlier names (ADR 0232: English names anyone can say),
+/// still read from an Appearance choice written before.
+pub const ACCENT_RENAMED: [(&str, &str); 5] = [
+    ("sunrise", "teal"),
+    ("anar", "pomegranate"),
+    ("pesteh", "pistachio"),
+    ("golsorkh", "rose"),
+    ("lajvard", "lapis"),
+];
+
+/// An accent's name now.
+pub fn accent_name(id: &str) -> &str {
+    ACCENT_RENAMED
+        .iter()
+        .find(|(old, _)| *old == id)
+        .map_or(id, |(_, new)| new)
+}
 pub const GAPS: [u8; 4] = [0, 4, 6, 12];
 pub const TEXT: [&str; 3] = ["small", "normal", "large"];
 
@@ -102,7 +119,7 @@ pub fn check(c: &Choice) -> Result<(), String> {
     }
     if c.accent != "theme" && !ACCENTS.iter().any(|a| a.0 == c.accent) {
         return Err(
-            "accent is theme or one of saffron, sunrise, anar, pesteh, golsorkh, lajvard".into(),
+            "accent is theme or one of saffron, teal, pomegranate, pistachio, rose, lapis".into(),
         );
     }
     if !(1..=3).contains(&c.border) {
@@ -218,6 +235,7 @@ pub fn read_choice(path: &Path) -> Option<Choice> {
         .map(|mut c| {
             // An earlier theme name (ADR 0231) reads as the theme's name now.
             c.theme = simurvan_theme::canonical(&c.theme).to_string();
+            c.accent = accent_name(&c.accent).to_string();
             c
         })
         .filter(|c| check(c).is_ok())
@@ -339,7 +357,7 @@ pub fn changed(mut c: Choice, ch: Change) -> Choice {
         c.night_from = v;
     }
     if let Some(v) = ch.accent {
-        c.accent = v;
+        c.accent = accent_name(&v).to_string();
     }
     if let Some(v) = ch.border {
         c.border = v;
@@ -430,7 +448,7 @@ mod tests {
     fn dress_sets_the_accent_and_the_window_border_only() {
         let t = simurvan_theme::builtin("porcelain").unwrap().unwrap();
         let c = Choice {
-            accent: "anar".into(),
+            accent: "pomegranate".into(),
             border: 3,
             ..Choice::default()
         };
@@ -588,8 +606,21 @@ mod tests {
         assert_eq!(read_choice(&p), None);
         std::fs::write(&p, "{\"gaps\": 5}").unwrap();
         assert_eq!(read_choice(&p), None, "a value the page never offers");
-        std::fs::write(&p, "{\"accent\": \"sunrise\"}").unwrap();
-        assert_eq!(read_choice(&p).unwrap().accent, "sunrise");
+        std::fs::write(&p, "{\"accent\": \"teal\"}").unwrap();
+        assert_eq!(read_choice(&p).unwrap().accent, "teal");
+        // ADR 0232: an accent's earlier name reads as its name now.
+        for (old, new) in ACCENT_RENAMED {
+            std::fs::write(&p, format!("{{\"accent\": \"{old}\"}}")).unwrap();
+            assert_eq!(read_choice(&p).unwrap().accent, new);
+            let n = changed(
+                Choice::default(),
+                Change {
+                    accent: Some(old.into()),
+                    ..Change::default()
+                },
+            );
+            assert_eq!(n.accent, new);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
