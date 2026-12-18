@@ -24,8 +24,10 @@ locale = "en_US.UTF-8"
 keyboard_layouts = ["us"]
 
 [appearance]
-# shab (night, saffron; the default) | chini (light, porcelain) | lajvard (dark, lapis)
-theme = "shab"
+# sunset (dusk, coral and gold, its Simurgh at sunset; the default) | soar | calm
+# | sunrise | lagoon | valley | dawn (light) | night (night, saffron)
+# | porcelain (light, porcelain) | lapis (dark, lapis): `simurvan theme list`
+theme = "sunset"
 font = "JetBrains Mono"  # not applied yet
 font_size = 11          # not applied yet
 gaps = 6                # not applied yet

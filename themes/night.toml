@@ -1,10 +1,10 @@
-# Shab — Simurvan night theme.
+# Night — Simurvan night theme.
 # The login's night carried onto the desktop: ink-blue night, saffron
 # light, parchment text, clay for what cannot be undone, firuze for the
 # second voice. Square: no corner is rounded.
 
-name = "shab"
-display_name = "Shab"
+name = "night"
+display_name = "Night"
 variant = "dark"
 
 [colors]

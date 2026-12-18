@@ -1,0 +1,35 @@
+# Sunset — a pearl-and-gold Simurgh over the marsh at a blazing sunset. Ember-dark plum, flame coral, gold.
+
+name = "sunset"
+display_name = "Sunset"
+variant = "dark"
+wallpaper = "sunset.jpg"
+
+[colors]
+base        = "#1A1216"
+surface     = "#21171C"
+raised      = "#2A1E24"
+border      = "#3F2D35"
+text        = "#F7EBE4"
+subtext     = "#D6C2BE"
+muted       = "#AE9893"
+accent      = "#F5BC7A"
+accent_soft = "#503B31"
+turquoise   = "#6CCFC0"
+success     = "#92D19C"
+warning     = "#F2C66C"
+danger      = "#F18C76"
+
+[shape]
+radius_window = 0
+radius_control = 0
+border_width = 1
+shadow = "deep"
+
+[terminal]
+# ANSI 0-15 (black, red, green, yellow, blue, magenta, cyan, white, then
+# bright). Colors 1-6 and 8-14 are tested for 4.5:1 on every background.
+ansi = [
+    "#2A1E24", "#F18C76", "#92D19C", "#F2C66C", "#94AEEA", "#E39BC0", "#6CCFC0", "#D6C2BE",
+    "#AE9893", "#F5A290", "#AADDB2", "#F7D896", "#B0C4F0", "#EDB6D3", "#90DCD0", "#F7EBE4",
+]

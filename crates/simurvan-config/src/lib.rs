@@ -269,7 +269,10 @@ impl SystemConfig {
     /// Returns the TOML error when the document is malformed, has the wrong
     /// shape, or contains unknown keys.
     pub fn from_toml_str(input: &str) -> Result<Self, toml::de::Error> {
-        toml::from_str(input)
+        let mut config: Self = toml::from_str(input)?;
+        // A theme's earlier name (ADR 0231) is read as its name now.
+        config.appearance.theme = simurvan_theme::canonical(&config.appearance.theme).to_string();
+        Ok(config)
     }
 }
 
@@ -442,6 +445,18 @@ fn default_path_from(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<Path
 
 #[cfg(test)]
 mod tests {
+    /// ADR 0231: a system.toml written with a theme's earlier name loads,
+    /// as the theme's name now, and validates.
+    #[test]
+    fn a_themes_earlier_name_loads_as_its_name_now() {
+        for (old, new) in simurvan_theme::RENAMED {
+            let text = format!("schema_version = 1\n[appearance]\ntheme = \"{old}\"\n");
+            let theme = load_str(&text, std::path::Path::new("system.toml"))
+                .map(|l| l.config.appearance.theme);
+            assert_eq!(theme.ok().as_deref(), Some(new));
+        }
+    }
+
     use super::*;
 
     /// Audit RX-CL-1: root reads for the person `SUDO_USER` names, and
@@ -591,9 +606,9 @@ mod tests {
         let e = load_owned(&bad, me).expect_err("refused").to_string();
         assert!(!e.contains("SECRET"), "{e}");
         let typo = t.path().join("typo.toml");
-        std::fs::write(&typo, EXAMPLE.replace("\"shab\"", "\"shabb\"")).expect("w");
+        std::fs::write(&typo, EXAMPLE.replace("\"sunset\"", "\"shafaghh\"")).expect("w");
         let w = why(&typo, me);
-        assert!(w.ends_with("not valid") && !w.contains("shabb"), "{w}");
+        assert!(w.ends_with("not valid") && !w.contains("shafaghh"), "{w}");
     }
 
     #[test]

@@ -349,25 +349,25 @@ mod tests {
     #[test]
     fn a_first_apply_writes_every_file_and_the_record() {
         let fs = Fs::new();
-        let r = fs.run("chini", false);
+        let r = fs.run("porcelain", false);
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert_eq!(outcomes(&r), vec![&Outcome::Written; 6]);
         for t in Target::ALL {
             assert_eq!(
                 std::fs::read_to_string(fs.file(t)).unwrap(),
-                format!("{} for chini\n", t.name())
+                format!("{} for porcelain\n", t.name())
             );
         }
         let rec = read_record(&fs.record());
         assert_eq!(rec.len(), 6);
-        assert_eq!(rec["foot"], sha256(b"foot for chini\n"));
+        assert_eq!(rec["foot"], sha256(b"foot for porcelain\n"));
     }
 
     #[test]
     fn nothing_changed_nothing_is_read_or_written() {
         let fs = Fs::new();
-        fs.run("chini", false);
-        let r = fs.run("chini", false);
+        fs.run("porcelain", false);
+        let r = fs.run("porcelain", false);
         assert_eq!(outcomes(&r), vec![&Outcome::Unchanged; 6]);
         assert!(fs.writes().is_empty(), "{:?}", fs.writes());
     }
@@ -375,12 +375,12 @@ mod tests {
     #[test]
     fn a_changed_theme_writes_every_file_without_a_backup() {
         let fs = Fs::new();
-        fs.run("chini", false);
-        let r = fs.run("lajvard", false);
+        fs.run("porcelain", false);
+        let r = fs.run("lapis", false);
         assert_eq!(outcomes(&r), vec![&Outcome::Written; 6]);
         assert_eq!(
             std::fs::read_to_string(fs.file(Target::Mako)).unwrap(),
-            "mako for lajvard\n"
+            "mako for lapis\n"
         );
         assert!(!fs.config().join("mako/simurvan-theme.bak").exists());
     }
@@ -388,9 +388,9 @@ mod tests {
     #[test]
     fn an_edit_is_kept_until_the_theme_changes_then_set_aside() {
         let fs = Fs::new();
-        fs.run("chini", false);
+        fs.run("porcelain", false);
         std::fs::write(fs.file(Target::Foot), "my foot colours\n").unwrap();
-        let r = fs.run("chini", false);
+        let r = fs.run("porcelain", false);
         assert!(fs.writes().is_empty(), "{:?}", fs.writes());
         assert_eq!(*of(&r, Target::Foot), Outcome::Unchanged);
         assert_eq!(
@@ -398,13 +398,13 @@ mod tests {
             "my foot colours\n"
         );
 
-        let r = fs.run("lajvard", false);
+        let r = fs.run("lapis", false);
         let bak = fs.config().join("foot/simurvan-theme.ini.bak");
         assert_eq!(*of(&r, Target::Foot), Outcome::WrittenKept(bak.clone()));
         assert_eq!(std::fs::read_to_string(&bak).unwrap(), "my foot colours\n");
         assert_eq!(
             std::fs::read_to_string(fs.file(Target::Foot)).unwrap(),
-            "foot for lajvard\n"
+            "foot for lapis\n"
         );
         let others: Vec<_> = r
             .files
@@ -418,9 +418,9 @@ mod tests {
     #[test]
     fn a_missing_file_is_written_again() {
         let fs = Fs::new();
-        fs.run("chini", false);
+        fs.run("porcelain", false);
         std::fs::remove_file(fs.file(Target::Quickshell)).unwrap();
-        let r = fs.run("chini", false);
+        let r = fs.run("porcelain", false);
         assert_eq!(*of(&r, Target::Quickshell), Outcome::Written);
         assert_eq!(fs.writes(), vec![fs.file(Target::Quickshell)]);
     }
@@ -432,12 +432,12 @@ mod tests {
         std::fs::create_dir_all(fs.file(Target::Foot).parent().unwrap()).unwrap();
         std::fs::create_dir_all(fs.file(Target::Mako).parent().unwrap()).unwrap();
         std::fs::write(fs.file(Target::Foot), "foot from an older simurvan\n").unwrap();
-        std::fs::write(fs.file(Target::Mako), "mako for chini\n").unwrap();
+        std::fs::write(fs.file(Target::Mako), "mako for porcelain\n").unwrap();
         let before = std::fs::metadata(fs.file(Target::Mako))
             .unwrap()
             .modified()
             .unwrap();
-        let r = fs.run("chini", false);
+        let r = fs.run("porcelain", false);
         let bak = fs.config().join("foot/simurvan-theme.ini.bak");
         assert_eq!(*of(&r, Target::Foot), Outcome::WrittenKept(bak.clone()));
         assert_eq!(
@@ -457,9 +457,9 @@ mod tests {
     #[test]
     fn force_rewrites_an_edit_and_keeps_it_but_leaves_a_current_file() {
         let fs = Fs::new();
-        fs.run("chini", false);
+        fs.run("porcelain", false);
         std::fs::write(fs.file(Target::Hyprlock), "mine\n").unwrap();
-        let r = fs.run("chini", true);
+        let r = fs.run("porcelain", true);
         let bak = fs.config().join("hypr/simurvan-hyprlock-theme.conf.bak");
         assert_eq!(*of(&r, Target::Hyprlock), Outcome::WrittenKept(bak));
         assert_eq!(fs.writes(), vec![fs.file(Target::Hyprlock)]);
@@ -482,12 +482,12 @@ mod tests {
     #[test]
     fn the_lock_screen_config_is_placed_once_and_never_written_again() {
         let fs = Fs::new();
-        let r = fs.run("chini", false);
+        let r = fs.run("porcelain", false);
         assert_eq!(r.lock, Some((lock(&fs), LockConf::Placed)));
         assert_eq!(std::fs::read_to_string(lock(&fs)).unwrap(), HYPRLOCK_SKEL);
         let mine = format!("{HYPRLOCK_SKEL}\nlabel {{\n    text = mine\n}}\n");
         std::fs::write(lock(&fs), &mine).unwrap();
-        for (theme, force) in [("lajvard", false), ("chini", true)] {
+        for (theme, force) in [("lapis", false), ("porcelain", true)] {
             let r = fs.run(theme, force);
             assert!(r.errors.is_empty(), "{:?}", r.errors);
             assert_eq!(r.lock, None);
@@ -503,7 +503,7 @@ mod tests {
     #[test]
     fn an_earlier_whole_lock_screen_file_simurvan_wrote_is_replaced_once() {
         let fs = Fs::new();
-        let earlier = "# Generated by `simurvan theme render hyprlock --theme chini`. Do not edit;\n# changes are overwritten when the theme changes.\n\nbackground {\n}\n";
+        let earlier = "# Generated by `simurvan theme render hyprlock --theme porcelain`. Do not edit;\n# changes are overwritten when the theme changes.\n\nbackground {\n}\n";
         std::fs::create_dir_all(lock(&fs).parent().unwrap()).unwrap();
         std::fs::write(lock(&fs), earlier).unwrap();
         std::fs::create_dir_all(fs.record().parent().unwrap()).unwrap();
@@ -512,7 +512,7 @@ mod tests {
             format!("hyprlock\t{}\n", sha256(earlier.as_bytes())),
         )
         .unwrap();
-        let r = fs.run("chini", false);
+        let r = fs.run("porcelain", false);
         assert_eq!(r.lock, Some((lock(&fs), LockConf::Replaced)));
         assert_eq!(std::fs::read_to_string(lock(&fs)).unwrap(), HYPRLOCK_SKEL);
         let rec = std::fs::read_to_string(fs.record()).unwrap();
@@ -521,7 +521,7 @@ mod tests {
             rec.lines().any(|l| l.starts_with("hyprlock-theme\t")),
             "{rec}"
         );
-        assert_eq!(fs.run("lajvard", false).lock, None);
+        assert_eq!(fs.run("lapis", false).lock, None);
     }
 
     /// Audit RC-20, ADR 0137: an earlier whole file the person changed is
@@ -530,7 +530,7 @@ mod tests {
     fn a_changed_earlier_lock_screen_file_is_left_and_said_once() {
         let fs = Fs::new();
         let earlier =
-            "# Generated by `simurvan theme render hyprlock --theme chini`. Do not edit;\n";
+            "# Generated by `simurvan theme render hyprlock --theme porcelain`. Do not edit;\n";
         let changed = format!("{earlier}\nbackground {{\n    color = rgb(000000)\n}}\n");
         std::fs::create_dir_all(lock(&fs).parent().unwrap()).unwrap();
         std::fs::write(lock(&fs), &changed).unwrap();
@@ -540,10 +540,10 @@ mod tests {
             format!("hyprlock\t{}\n", sha256(earlier.as_bytes())),
         )
         .unwrap();
-        let r = fs.run("chini", false);
+        let r = fs.run("porcelain", false);
         assert_eq!(r.lock, Some((lock(&fs), LockConf::LeftChanged)));
         assert!(!fs.writes().contains(&lock(&fs)));
-        assert_eq!(fs.run("lajvard", true).lock, None);
+        assert_eq!(fs.run("lapis", true).lock, None);
         assert_eq!(std::fs::read_to_string(lock(&fs)).unwrap(), changed);
     }
 
@@ -554,23 +554,23 @@ mod tests {
         let fs = Fs::new();
         std::fs::create_dir_all(lock(&fs).parent().unwrap()).unwrap();
         std::fs::write(lock(&fs), "general {\n}\n").unwrap();
-        assert_eq!(fs.run("chini", false).lock, None);
+        assert_eq!(fs.run("porcelain", false).lock, None);
         assert_eq!(
             std::fs::read_to_string(lock(&fs)).unwrap(),
             "general {\n}\n"
         );
         std::fs::remove_file(lock(&fs)).unwrap();
         std::os::unix::fs::symlink("/nonexistent/hyprlock.conf", lock(&fs)).unwrap();
-        assert_eq!(fs.run("lajvard", false).lock, None);
+        assert_eq!(fs.run("lapis", false).lock, None);
         assert!(std::fs::symlink_metadata(lock(&fs)).unwrap().is_symlink());
     }
 
     #[test]
     fn a_file_that_cannot_be_written_keeps_its_old_line_on_record() {
         let fs = Fs::new();
-        fs.run("chini", false);
+        fs.run("porcelain", false);
         let r = apply(
-            &texts("lajvard"),
+            &texts("lapis"),
             &fs.config(),
             &fs.record(),
             false,
@@ -585,10 +585,10 @@ mod tests {
         assert_eq!(r.errors.len(), 1);
         assert!(r.errors[0].0.ends_with("simurvan/theme.json"));
         let rec = read_record(&fs.record());
-        assert_eq!(rec["quickshell"], sha256(b"quickshell for chini\n"));
-        assert_eq!(rec["foot"], sha256(b"foot for lajvard\n"));
+        assert_eq!(rec["quickshell"], sha256(b"quickshell for porcelain\n"));
+        assert_eq!(rec["foot"], sha256(b"foot for lapis\n"));
         // The next try writes it, with no backup: it is simurvan's old text.
-        let r = fs.run("lajvard", false);
+        let r = fs.run("lapis", false);
         assert_eq!(*of(&r, Target::Quickshell), Outcome::Written);
     }
 

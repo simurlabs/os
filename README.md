@@ -22,6 +22,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 
 - Add the night theme as the default: deep blue-black, parchment text, a saffron accent, by [@itscallssh](https://github.com/itscallssh)
 - Make every corner square across the shell, with one knob for the window and panel border, by [@itscallssh](https://github.com/itscallssh)
+- Add seven themes, each with its own 4K wallpaper of the Simurgh in flight and colours drawn from it for the bar, the panels and the terminal; Sunset, the Simurgh at sunset, is the default, by [@itscallssh](https://github.com/itscallssh)
 - Add a new bar where every part opens its own panel, each with its own key, by [@itscallssh](https://github.com/itscallssh)
 - Make the bar calm: switches show only while they are on, numbers live in the panels, by [@itscallssh](https://github.com/itscallssh)
 - Move the bar to any edge by dragging it, or with Shift+↑ / Shift+↓ in bar mode (`SUPER+X`), by [@itscallssh](https://github.com/itscallssh)
@@ -97,7 +98,7 @@ is a system with a core:
 | `simurvan apply` | ⏳ phase 2 |
 | Shell, palette, project workspaces | ⏳ phases 3–4 |
 | Desktop config in sections (`monitors`, `apps`, `keys`, `bar`, ...), each read from three layers: `/usr/share/simurvan`, `/etc/simurvan`, `~/.config/simurvan`; screens scaled from their real size ([CONFIG.md](docs/CONFIG.md), ADR 0028) | 🧪 alpha, VM only |
-| Chini / Lajvard themes with contrast tests, `simurvan theme` | ✅ tokens and app configs, see [DESIGN.md](docs/DESIGN.md) |
+| Porcelain / Lapis themes with contrast tests, `simurvan theme` | ✅ tokens and app configs, see [DESIGN.md](docs/DESIGN.md) |
 | Installer ISO (guided whole-disk install) | 🧪 alpha, VM only, see [ISO.md](docs/ISO.md) |
 | Hardware table: drivers, firmware and tools chosen by device id, held to the snapshot's kernel (`simurvan hardware plan`, ADR 0042, 0044) | 🧪 alpha: matched on recorded ids, not verified on real hardware, see [HARDWARE.md](docs/HARDWARE.md) |
 

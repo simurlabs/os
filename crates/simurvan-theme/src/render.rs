@@ -270,6 +270,13 @@ fn quickshell(t: &Theme) -> String {
     );
     let _ = writeln!(s, "  \"name\": {},", json_string(&t.name));
     let _ = writeln!(s, "  \"variant\": \"{variant}\",");
+    // The theme's picture, a full path, or "" (the base colour; ADR 0231).
+    let wallpaper = t
+        .wallpaper
+        .as_deref()
+        .map(|w| format!("{}/{w}", crate::WALLPAPER_DIR))
+        .unwrap_or_default();
+    let _ = writeln!(s, "  \"wallpaper\": {},", json_string(&wallpaper));
     let _ = writeln!(s, "  \"colors\": {{");
     for (i, (k, v)) in pairs.iter().enumerate() {
         let comma = if i + 1 < pairs.len() { "," } else { "" };
@@ -552,6 +559,18 @@ mod tests {
     }
 
     #[test]
+    fn quickshell_names_the_themes_picture_or_none() {
+        let soar = crate::builtin("soar").expect("exists").expect("parses");
+        let j = render(&soar, Target::Quickshell);
+        assert!(
+            j.contains("\"wallpaper\": \"/usr/share/simurvan/wallpapers/soar.jpg\","),
+            "{j}"
+        );
+        let night = crate::builtin("night").expect("exists").expect("parses");
+        assert!(render(&night, Target::Quickshell).contains("\"wallpaper\": \"\","));
+    }
+
+    #[test]
     fn quickshell_carries_the_window_border_for_the_panels() {
         // ADR 0202: panels are framed as the windows are.
         for th in all() {
@@ -627,11 +646,11 @@ mod tests {
 
     #[test]
     fn foot_uses_the_section_for_its_variant() {
-        let chini = builtin("chini").expect("exists").expect("parses");
-        let f = render(&chini, Target::Foot);
+        let porcelain = builtin("porcelain").expect("exists").expect("parses");
+        let f = render(&porcelain, Target::Foot);
         assert!(f.contains("[colors-light]"));
         assert!(f.contains("initial-color-theme=light"));
-        let laj = builtin("lajvard").expect("exists").expect("parses");
+        let laj = builtin("lapis").expect("exists").expect("parses");
         assert!(render(&laj, Target::Foot).contains("[colors-dark]"));
     }
 

@@ -3,7 +3,7 @@
 
 A screen QEMU took (screendump) after the login is judged by its pixels:
 Hyprland running and the shell's layers listed say nothing about what
-reached the screen (ADR 0036). With Simurvan's default theme (Chini):
+reached the screen (ADR 0036). With Simurvan's default theme (Porcelain):
 
   rail     the Project Rail's track (border #D6DCE8) near the left edge,
            centred on the height: 16 rows or more of it in one column
@@ -22,13 +22,15 @@ reached the screen (ADR 0036). With Simurvan's default theme (Chini):
            to would refuse a desktop that drew right; 99 % still refuses a
            black, grey or background-only screen.
 
-Since ADR 0186 and 0187 the default theme is Shab and the island is the
+Since ADR 0186 and 0187 the default theme is Night and the island is the
 bar: one square strip along the whole bottom edge (40 px at scale 1, its
 surface #1A1D24 under a hairline), with the saffron launcher square
 (#D9B66C, 40 px wide) at its left end, and the rail's track #323745. A
-screen is the desktop when either the Shab bar (with the rail) or the
-Chini island above is on it: the real frames of before are kept as
-fixtures and still read as drawn.
+screen is the desktop when either the Night bar (with the rail) or the
+Porcelain island above is on it: the real frames of before are kept as
+fixtures and still read as drawn. Since ADR 0231 the default is Sunset:
+the same bar in its colours (surface #21171C, border #3F2D35, gold
+launcher #F5BC7A) over its picture, which is far from one colour.
 
   bar      a band of 30 rows or more of the bar's surface at the middle
            column, the lowest in the bottom fifth, and no more than a
@@ -48,21 +50,26 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_shot_edge import read_png  # noqa: E402
 
-# Chini's island (before ADR 0187).
+# Porcelain's island (before ADR 0187).
 BORDER = (0xD6, 0xDC, 0xE8)
 SURFACE = (0xFF, 0xFD, 0xF8)
 ACCENT = (0x1D, 0x44, 0xC2)
 ACCENT_SOFT = (0xDC, 0xE6, 0xFB)
-# Shab's bar (ADR 0186, 0187).
+# Night's bar (ADR 0186, 0187).
 SHAB_BORDER = (0x32, 0x37, 0x45)
 SHAB_SURFACE = (0x1A, 0x1D, 0x24)
 SHAB_ACCENT = (0xD9, 0xB6, 0x6C)
+# Sunset's bar (ADR 0231, the default since): the same strip in its own
+# colours, over its picture.
+SHAFAGH_BORDER = (0x3F, 0x2D, 0x35)
+SHAFAGH_SURFACE = (0x21, 0x17, 0x1C)
+SHAFAGH_ACCENT = (0xF5, 0xBC, 0x7A)
 TOL = 12  # per channel: the GPU and software renderers round differently
 # The rail's track and the island's surface are flat fills, drawn exactly
 # by both: held closer, as a window's shadow beside the rail (224, 224,
 # 228) and the desktop's background (246, 243, 236) are 10 and 12 away.
 FLAT_TOL = 5
-# The Shab bar's surface is 39 rows at scale 1 and twice that where the
+# The Night bar's surface is 39 rows at scale 1 and twice that where the
 # shell is drawn at scale 2 (qxl-vga, 1024x768: 78 rows, GPU E2E on
 # 506fa94); a window reaching into the bottom fifth is taller still.
 SHAB_BAR_MAX = 84
@@ -76,10 +83,13 @@ def near(p, c, tol=TOL):
 
 def judge(path):
     w, h, bpp, rows = read_png(path)
-    chini = judge_with(w, h, bpp, rows, BORDER, SURFACE, ACCENT, ACCENT_SOFT)
-    shab = judge_with(w, h, bpp, rows, SHAB_BORDER, SHAB_SURFACE, SHAB_ACCENT, None)
-    ok, what = shab if shab[0] or not chini[0] else chini
-    return ok, ("shab bar: " if what is shab[1] else "chini island: ") + what
+    porcelain = judge_with(w, h, bpp, rows, BORDER, SURFACE, ACCENT, ACCENT_SOFT)
+    night = judge_with(w, h, bpp, rows, SHAB_BORDER, SHAB_SURFACE, SHAB_ACCENT, None)
+    sunset = judge_with(w, h, bpp, rows, SHAFAGH_BORDER, SHAFAGH_SURFACE, SHAFAGH_ACCENT, None)
+    for name, found in (("sunset bar: ", sunset), ("night bar: ", night), ("porcelain island: ", porcelain)):
+        if found[0]:
+            return True, name + found[1]
+    return False, "sunset bar: " + sunset[1] + "; night bar: " + night[1] + "; porcelain island: " + porcelain[1]
 
 
 def judge_with(w, h, bpp, rows, border, surface_c, accent_c, soft_c):

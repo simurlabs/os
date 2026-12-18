@@ -8,13 +8,13 @@ import Quickshell.Io
 // appearance`. The theme, the accent and the border arrive through the
 // theme file like any theme change; the shell itself reads the text size
 // and the wallpaper from here. With By hour on, a tick each minute lets
-// the backend swap Chini and Shab at the hours chosen.
+// the backend swap Porcelain and Night at the hours chosen.
 Singleton {
     id: root
 
-    property var choice: ({ theme: "shab", by_hour: false, day_from: "07:00", night_from: "19:00",
+    property var choice: ({ theme: "sunset", by_hour: false, day_from: "07:00", night_from: "19:00",
         accent: "theme", border: 2, gaps: 6, text: "normal", wallpaper: "" })
-    property string showing: "shab"
+    property string showing: "sunset"
     property var pictures: []
     property string error: ""
     property bool busy: false

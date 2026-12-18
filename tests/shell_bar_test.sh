@@ -191,7 +191,16 @@ ok("0185: no radius in the shell is a number (" + ", ".join(literal) + ")", not 
 theme = open(os.path.join(shell, "services/Theme.qml")).read()
 ok("0185: a theme's radius 0 is square, never the old 14",
    "radius_window) ?? 0" in theme and "radius_control) ?? 0" in theme and "|| 14" not in theme and "|| 10" not in theme)
-ok("0186: the shell's fallback theme is the default, Shab", 'themes/shab.json"' in theme)
+ok("0231: the shell's fallback theme is the default, Sunset", 'themes/sunset.json"' in theme)
+
+# ADR 0231: the theme names its picture, and the desktop shows it when no
+# picture was chosen; the chosen one still wins, and the colour stays under.
+wp = open(os.path.join(shell, "bar/Wallpaper.qml")).read()
+ok("0231: Theme.qml reads the theme's picture", 'property string wallpaper: data.wallpaper || ""' in theme)
+ok("0231: the desktop's picture is the chosen one, else the theme's",
+   'Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper' in wp)
+ok("0231: the theme's colour is still the first frame", "color: shown ? Theme.base" in wp)
+ok("0231: the picture's fade follows reduced motion", "Theme.reducedMotion ? 0" in wp)
 
 sys.exit(1 if fails else 0)
 PY

@@ -34,7 +34,7 @@ name where that setting lives today (audit RC-5, audit RX-CL-3).
 | `system.timezone` | string | unset | IANA zone (`Asia/Tehran`, `UTC`, `CET`); **not applied yet**: `sudo timedatectl set-timezone <zone>` |
 | `system.locale` | string | `en_US.UTF-8` | non-empty; **not applied yet**: `sudo localectl set-locale LANG=<locale>` |
 | `system.keyboard_layouts` | [string] | `["us"]` | ≥1, XKB names; duplicates warn; **not applied yet**: the `input` section below |
-| `appearance.theme` | string | `shab` | a built-in theme (`simurvan theme list`); applied at the next login (ADR 0080), or at once by `setup-user` (ADR 0064) |
+| `appearance.theme` | string | `sunset` | a built-in theme (`simurvan theme list`); applied at the next login (ADR 0080), or at once by `setup-user` (ADR 0064) |
 | `appearance.font` | string | `JetBrains Mono` | non-empty; **not applied yet**: the terminal's font is in `~/.config/foot/foot.ini` |
 | `appearance.font_size` | int | `11` | 6–32; **not applied yet**: `~/.config/foot/foot.ini` |
 | `appearance.gaps` | int | `6` | 0–64; **not applied yet**: the `look` section below |

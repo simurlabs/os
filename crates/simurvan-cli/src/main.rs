@@ -374,10 +374,11 @@ enum AppearanceCmd {
     /// Change the appearance: kept in ~/.config/simurvan/appearance.json and
     /// applied at once. What is not given stays as it is.
     Set {
-        /// shab, chini or lajvard (turns By hour off).
+        /// A built-in theme, such as sunset (the default), soar or night
+        /// (`simurvan theme list`); turns By hour off.
         #[arg(long)]
         theme: Option<String>,
-        /// Chini by day, Shab by night: on or off.
+        /// Porcelain by day, Night by night: on or off.
         #[arg(long, value_parser = ["on", "off"])]
         by_hour: Option<String>,
         /// By hour: day from HH:MM.
@@ -386,7 +387,7 @@ enum AppearanceCmd {
         /// By hour: night from HH:MM.
         #[arg(long)]
         night_from: Option<String>,
-        /// theme, saffron, firuze, anar, pesteh, golsorkh or lajvard.
+        /// theme, saffron, sunrise, anar, pesteh, golsorkh or lajvard.
         #[arg(long)]
         accent: Option<String>,
         /// Application windows' border: 1 to 3 px.
@@ -2384,12 +2385,12 @@ mod project_add_tests {
 
     #[test]
     fn a_project_is_appended_and_the_rest_is_kept() {
-        let config = "# mine\nschema_version = 1\n\n[appearance]\ntheme = \"shab\" # night\n";
+        let config = "# mine\nschema_version = 1\n\n[appearance]\ntheme = \"night\" # night\n";
         let text = with_project(config, "web", Path::new("/home/a/web"), Path::new(AT)).unwrap();
         assert!(text.starts_with(config));
         assert!(text.ends_with("\n[[project]]\nname = \"web\"\npath = \"/home/a/web\"\n"));
         let l = simurvan_config::load_str(&text, Path::new(AT)).unwrap();
-        assert_eq!(l.config.appearance.theme, "shab");
+        assert_eq!(l.config.appearance.theme, "night");
     }
 
     #[test]

@@ -177,11 +177,13 @@ fn a_theme_that_is_not_built_in_is_an_error() {
                 .find(|d| d.field == "appearance.theme")
                 .expect("an appearance.theme diagnostic");
             assert_eq!(d.severity, Severity::Error);
-            assert!(d.message.contains("chini, lajvard"), "{}", d.message);
+            for (name, _) in simurvan_theme::BUILTIN {
+                assert!(d.message.contains(name), "{name}: {}", d.message);
+            }
         }
         other => panic!("expected Invalid, got {other:?}"),
     }
-    for name in ["shab", "chini", "lajvard"] {
+    for (name, _) in simurvan_theme::BUILTIN {
         let ok = load_str(
             &format!("schema_version = 1\n[appearance]\ntheme = \"{name}\"\n"),
             p(),

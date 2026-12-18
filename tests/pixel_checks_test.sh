@@ -7,7 +7,7 @@
 # without the shell, the boot screen). The login screen of ADR 0179
 # (greeter-dots-*.png) as Qt draws it with software rendering, at 1280x800
 # and 1024x768 (2026-12-16); the wing's login screen before it
-# (greeter-zafaran*.png, ADR 0072/0081) and the Chini one before that
+# (greeter-zafaran*.png, ADR 0072/0081) and the Porcelain one before that
 # (greeter-gpu, greeter-software, greeter-qxl-1024) are no longer the
 # login screen. Each checker passes only its own screen.
 # check_handoff.py's kinds of a screen on the same pictures.
@@ -88,11 +88,11 @@ expect 0 "desktop drawn, Nautilus open" desktop "$SHOTS/desktop-nautilus.png"
 # At 1024x768 (qxl-vga, run 47102265032) the shell is drawn larger: the
 # rail and the island are not where they are at 1280x800 and scale 1.
 expect 0 "desktop drawn on qxl-vga, 1024x768, larger" desktop "$SHOTS/desktop-qxl-1024.png"
-# ADR 0186, 0187: the Shab bar (a real Quickshell frame of the shell, drawn
+# ADR 0186, 0187: the Night bar (a real Quickshell frame of the shell, drawn
 # by sway's headless backend at 1280x800 and 1024x768), and the same
 # night with no bar on it.
-expect 0 "desktop drawn, the Shab bar" desktop "$SHOTS/desktop-shab-bar.png"
-expect 0 "desktop drawn, the Shab bar at 1024x768" desktop "$SHOTS/desktop-shab-bar-1024.png"
+expect 0 "desktop drawn, the Night bar" desktop "$SHOTS/desktop-shab-bar.png"
+expect 0 "desktop drawn, the Night bar at 1024x768" desktop "$SHOTS/desktop-shab-bar-1024.png"
 # qxl-vga draws the shell at scale 2 (GPU E2E on 506fa94: 1024x768, the
 # bar's surface 78 rows, twice its 39): the 1024x768 frame with every row
 # of its bottom 60 drawn twice, as the bar at scale 2.
@@ -101,14 +101,38 @@ w, h, bpp, t = read_png(sys.argv[2])
 rgb = lambda r: bytes(b for x in range(w) for b in r[x * bpp:x * bpp + 3])
 low = [t[y] for y in range(h - 60, h) for _ in (0, 1)]
 rows = [rgb(r) for r in t[60:h - 60] + low]
-c.write_png(sys.argv[3], w, h, b"".join(rows))' "$E2E" "$SHOTS/desktop-shab-bar-1024.png" "${TMPDIR:-/tmp}/pixel-checks-shab-scale2.png"
-expect 0 "desktop drawn, the Shab bar at scale 2 (qxl-vga)" desktop "${TMPDIR:-/tmp}/pixel-checks-shab-scale2.png"
+c.write_png(sys.argv[3], w, h, b"".join(rows))' "$E2E" "$SHOTS/desktop-shab-bar-1024.png" "${TMPDIR:-/tmp}/pixel-checks-night-scale2.png"
+expect 0 "desktop drawn, the Night bar at scale 2 (qxl-vga)" desktop "${TMPDIR:-/tmp}/pixel-checks-night-scale2.png"
 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; from check_shot_edge import read_png
 w, h, bpp, t = read_png(sys.argv[2])
 rgb = lambda r: bytes(b for x in range(w) for b in r[x * bpp:x * bpp + 3])
 rows = [rgb(t[y] if y < h - 60 else t[0]) for y in range(h)]
-c.write_png(sys.argv[3], w, h, b"".join(rows))' "$E2E" "$SHOTS/desktop-shab-bar.png" "${TMPDIR:-/tmp}/pixel-checks-shab-nobar.png"
-expect 1 "desktop refuses the Shab night with no bar" desktop "${TMPDIR:-/tmp}/pixel-checks-shab-nobar.png"
+c.write_png(sys.argv[3], w, h, b"".join(rows))' "$E2E" "$SHOTS/desktop-shab-bar.png" "${TMPDIR:-/tmp}/pixel-checks-night-nobar.png"
+expect 1 "desktop refuses the Night night with no bar" desktop "${TMPDIR:-/tmp}/pixel-checks-night-nobar.png"
+# ADR 0231: Sunset, the default, is the same bar in its own colours over
+# its picture: the Night frame recoloured, its night a sunset gradient (no
+# two neighbours alike, as a photograph), and then with no bar on it.
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; from check_shot_edge import read_png
+w, h, bpp, t = read_png(sys.argv[2])
+swap = {(0x1A, 0x1D, 0x24): (0x21, 0x17, 0x1C), (0x32, 0x37, 0x45): (0x3F, 0x2D, 0x35), (0xD9, 0xB6, 0x6C): (0xF5, 0xBC, 0x7A)}
+near = lambda p, q: max(abs(p[k] - q[k]) for k in range(3)) <= 12
+def px(x, y, bar):
+    p = tuple(t[y][x * bpp:x * bpp + 3])
+    if bar or y < h - 60:
+        if near(p, (0x14, 0x17, 0x1D)) and (y < h - 60 or not bar):
+            return (60 + (x * 7 + y) % 120, 30 + (y * 3 + x) % 70, 50 + (x + y * 5) % 90)
+        for a, b in swap.items():
+            if near(p, a):
+                return b
+        return p
+    return (60 + (x * 7 + y) % 120, 30 + (y * 3 + x) % 70, 50 + (x + y * 5) % 90)
+bar = sys.argv[4] == "bar"
+c.write_png(sys.argv[3], w, h, b"".join(bytes(v for x in range(w) for v in px(x, y, bar)) for y in range(h)))' "$E2E" "$SHOTS/desktop-shab-bar.png" "${TMPDIR:-/tmp}/pixel-checks-sunset.png" bar
+expect 0 "desktop drawn, the Sunset bar over its picture" desktop "${TMPDIR:-/tmp}/pixel-checks-sunset.png"
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; from check_shot_edge import read_png
+w, h, bpp, t = read_png(sys.argv[2])
+c.write_png(sys.argv[3], w, h, b"".join(bytes(v for x in range(w) for v in (60 + (x * 7 + y) % 120, 30 + (y * 3 + x) % 70, 50 + (x + y * 5) % 90)) for y in range(h)))' "$E2E" "$SHOTS/desktop-shab-bar.png" "${TMPDIR:-/tmp}/pixel-checks-sunset-nobar.png"
+expect 1 "desktop refuses the Sunset picture with no bar" desktop "${TMPDIR:-/tmp}/pixel-checks-sunset-nobar.png"
 # Nautilus caught as it opened (run 47231049804): its view, (252, 252,
 # 252), is within the surface's tolerance and reaches into the bottom
 # fifth; the island is the lowest band there, and a workspace dot sits on
@@ -139,7 +163,7 @@ expect 0 "a black screen is black" kind black black
 expect 0 "the login screen is a field (named greeter by when it shows)" kind greeter-dots-idle field
 expect 0 "the login screen at 1024x768 is a field" kind greeter-dots-1024 field
 expect 0 "the wing's login screen (before ADR 0179) is a field too" kind greeter-zafaran field
-expect 0 "the Chini login screen (before ADR 0072) is light" kind greeter-gpu light
+expect 0 "the Porcelain login screen (before ADR 0072) is light" kind greeter-gpu light
 # ADR 0041: the console's frames are told from the rest. The text login
 # on the night console is text (its glyphs are a few pixels of 16,000);
 # the night alone and an empty dark screen, made here at QEMU's size.

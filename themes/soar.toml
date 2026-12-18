@@ -1,0 +1,35 @@
+# Soar — the Simurgh's flight over a sea of cloud at sunset. Twilight indigo, sunlit gold, the bird's turquoise, rose for what cannot be undone.
+
+name = "soar"
+display_name = "Soar"
+variant = "dark"
+wallpaper = "soar.jpg"
+
+[colors]
+base        = "#17152A"
+surface     = "#1D1B33"
+raised      = "#26233F"
+border      = "#39355A"
+text        = "#F1E8E4"
+subtext     = "#CBC0CF"
+muted       = "#A497AE"
+accent      = "#F4B987"
+accent_soft = "#4C3E45"
+turquoise   = "#5FD4C6"
+success     = "#8FD6A0"
+warning     = "#F2C46B"
+danger      = "#F2908A"
+
+[shape]
+radius_window = 0
+radius_control = 0
+border_width = 1
+shadow = "deep"
+
+[terminal]
+# ANSI 0-15 (black, red, green, yellow, blue, magenta, cyan, white, then
+# bright). Colors 1-6 and 8-14 are tested for 4.5:1 on every background.
+ansi = [
+    "#26233F", "#F2908A", "#8FD6A0", "#F4C98A", "#9DB2F2", "#D9A4E0", "#5FD4C6", "#CBC0CF",
+    "#A497AE", "#F7A8A2", "#A9E3B6", "#F8DCA8", "#B9C8F6", "#E6C0EC", "#88E2D7", "#F1E8E4",
+]

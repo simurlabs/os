@@ -1,0 +1,35 @@
+# Lagoon — a golden Simurgh rising from a turquoise lagoon. Lagoon-dark teal, sun gold, coral and mint.
+
+name = "lagoon"
+display_name = "Lagoon"
+variant = "dark"
+wallpaper = "lagoon.jpg"
+
+[colors]
+base        = "#0C1A1D"
+surface     = "#112226"
+raised      = "#182C31"
+border      = "#264248"
+text        = "#F6EFE2"
+subtext     = "#D2C8B6"
+muted       = "#A99E8C"
+accent      = "#F0B25E"
+accent_soft = "#424232"
+turquoise   = "#4FC7C9"
+success     = "#86D39A"
+warning     = "#F4CF77"
+danger      = "#F49480"
+
+[shape]
+radius_window = 0
+radius_control = 0
+border_width = 1
+shadow = "deep"
+
+[terminal]
+# ANSI 0-15 (black, red, green, yellow, blue, magenta, cyan, white, then
+# bright). Colors 1-6 and 8-14 are tested for 4.5:1 on every background.
+ansi = [
+    "#182C31", "#F49480", "#86D39A", "#F4CF77", "#7FB6E6", "#E2A3C2", "#4FC7C9", "#D2C8B6",
+    "#A99E8C", "#F8AA98", "#A0DFB0", "#F8DE9E", "#A0C8EE", "#ECBED4", "#79D8DA", "#F6EFE2",
+]

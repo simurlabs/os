@@ -57,8 +57,12 @@ install -Dm644 -- "$ROOT/installer/packages/base.txt" "$share/packages/base.txt"
 
 cp -r -- "$ROOT/shell" "$share/shell"
 install -d -- "$share/themes"
-for t in shab chini lajvard; do
+for t in night porcelain lapis soar calm sunrise lagoon valley dawn sunset; do
     "$BIN" theme render quickshell --theme "$t" --output "$share/themes/$t.json"
+done
+# The themes' pictures (ADR 0231), named by their themes' files.
+for f in "$ROOT"/wallpapers/*.jpg; do
+    install -Dm644 -- "$f" "$share/wallpapers/${f##*/}"
 done
 install -Dm644 -- "$ROOT/docs/KEYBINDINGS.md" "$DEST/usr/share/doc/simurvan/KEYBINDINGS.md"
 install -Dm644 -- "$ROOT/LICENSE" "$DEST/usr/share/licenses/simurvan/LICENSE"
