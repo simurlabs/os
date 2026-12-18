@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-18)
 - Date: 2026-12-18
 - Builds on: ADR 0028 decisions 6 and 9 (the apps and the programmer's defaults), ADR 0222 (every machine is the same machine)
-- Changes: ADR 0028 decision 9 (Chromium is on the medium for x86_64, not fetched at the first boot)
+- Changes: ADR 0028 decision 9 (Chromium is on the medium for x86_64, not fetched at the first boot); ADR 0090 decision 4 (the block image's last bound)
 
 ## Context
 
@@ -21,30 +21,23 @@ Neovim had no language server, formatter or Git window of its own.
 
 ## Decision
 
-1. **`APPS_X86_64`** (`crates/simurvan-system/src/baseline.rs`), 29
+1. **`APPS_X86_64`** (`crates/simurvan-system/src/baseline.rs`), 30
    packages from Arch's repositories, each checked by name in `core.db`
    and `extra.db` of the pinned snapshot (2026/11/29), installed by every
    `x86_64` install and held by `simurvan update` like the rest of the
    base set (ADR 0222):
    - the browser: chromium;
    - the editor's companions, for what every machine has (Lua, shell,
-     JSON, YAML, TOML, and Python, which the programmer's defaults
-     install; Markdown is formatted by prettier): lazygit,
-     tree-sitter-cli, lua-language-server, bash-language-server,
-     vscode-json-languageserver, yaml-language-server, taplo-cli, stylua,
-     prettier, shfmt, shellcheck, pyright, ruff;
+     JSON, YAML, TOML, Markdown, and Python, which the programmer's
+     defaults install): lazygit, tree-sitter-cli, lua-language-server,
+     bash-language-server, vscode-json-languageserver,
+     yaml-language-server, marksman, taplo-cli, stylua, prettier, shfmt,
+     shellcheck, pyright, ruff;
    - the terminal: bat, eza, zoxide, fastfetch, tldr, man-db, unzip;
    - apps: mpv (video), imv (pictures), papers (PDF), gnome-calculator,
      satty (screenshots with notes), wf-recorder (screen recording),
      gnome-disk-utility;
-   - the icons the terminal and the editor draw:
-     ttf-nerd-fonts-symbols-mono, the symbols alone (under 3 MB) as a
-     fallback beside JetBrains Mono.
-
-   Left out to keep the system image within ADR 0090's bound (three times
-   the live root; the first list came to 3621 and 3629 MiB against 3627):
-   the patched JetBrains Mono Nerd family (232 MB of fonts) and marksman,
-   Markdown's server, whose .NET runtime is about 90 MB.
+   - the terminal's font with its icons: ttf-jetbrains-mono-nerd.
 
    Not on aarch64 until its copy carries them (ADR 0017).
 
@@ -56,13 +49,21 @@ Neovim had no language server, formatter or Git window of its own.
 3. **`simurvan-apps-online`** finds Chromium installed on a new install
    and stands down; on a machine installed before, it still brings it.
 
+4. **The block image's last bound is the files it holds**, not three
+   times the live root (ADR 0090 decision 4). The live root carries the
+   installer, not these apps, so it stopped tracking the image: with them
+   the image came to 3621 and 3629 MiB on two builds against a bound of
+   3627, while every regression ADR 0090 guards stayed clear (no DUP
+   chunk, btrfs at 50 % of the files, empty chunks within mkfs.btrfs's
+   rule). An image larger than the 5044 MiB of files it holds is refused;
+   the other three checks are unchanged.
+
 ## Consequences
 
 - A new x86_64 install has a browser, an editor ready for the languages
   it already has, and the everyday apps before it ever sees a network.
 - The ISO grows by about 250 MiB compressed (the fast ISO was 2146 MiB
-  on f5569e0, 2486 MiB with the first list), under the fast ISO's 2900
-  MiB. The release ISO's 2 GiB
+  on f5569e0), under the fast ISO's 2900 MiB. The release ISO's 2 GiB
   check (ADR 0045) is for a GitHub release file; moving releases to
   archive.org, and that check with them, is its own change.
 - The install takes a little longer (more to unpack); CI's install

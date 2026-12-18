@@ -127,21 +127,21 @@ pub const DEVELOPER: [&str; 15] = [
 /// boot. Everything else (languages, other browsers, Docker, office,
 /// media) is a choice in the Simurvan menu's Install section. Not on
 /// aarch64 until its copy carries them (ADR 0017).
-pub const APPS_X86_64: [&str; 29] = [
+pub const APPS_X86_64: [&str; 30] = [
     // The browser (simurvan-apps-online, ADR 0028 decision 6, finds it
     // installed and stands down).
     "chromium",
     // The editor's companions: Git in a window, the parser tool, and the
     // language servers, formatters and linters for what every machine
-    // has (Lua, shell, JSON, YAML, TOML, and Python, which the
-    // programmer's defaults install; Markdown by prettier, its server
-    // needing a .NET runtime of 90 MB), so Neovim needs no network.
+    // has (Lua, shell, JSON, YAML, TOML, Markdown, and Python, which the
+    // programmer's defaults install), so Neovim needs no network.
     "lazygit",
     "tree-sitter-cli",
     "lua-language-server",
     "bash-language-server",
     "vscode-json-languageserver",
     "yaml-language-server",
+    "marksman",
     "taplo-cli",
     "stylua",
     "prettier",
@@ -166,11 +166,8 @@ pub const APPS_X86_64: [&str; 29] = [
     "satty",
     "wf-recorder",
     "gnome-disk-utility",
-    // The icons the terminal and the editor draw (file types, Git marks),
-    // as a fallback beside JetBrains Mono (base.txt): the symbols alone,
-    // under 3 MB, where the patched font family is 232 MB and would push
-    // the system image past ADR 0090's bound.
-    "ttf-nerd-fonts-symbols-mono",
+    // The terminal's font with its icons.
+    "ttf-jetbrains-mono-nerd",
 ];
 
 /// [`base_packages`] for `arch`, [`DEVELOPER`], [`APPS_X86_64`] on `x86_64`
