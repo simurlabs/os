@@ -1,5 +1,7 @@
-//! `simurvan theme apply` (ADR 0080): the seven generated theme files in the
-//! person's home, written only where the theme's text for them changed.
+//! `simurvan theme apply` (ADR 0080): the fourteen generated theme files in
+//! the person's home, written only where the theme's text for them changed:
+//! the desktop's seven, Neovim's, and since ADR 0237 the apps' (GTK 4,
+//! GTK 3, btop, bat, fzf, lazygit, mpv).
 //!
 //! simurvan keeps what it last wrote to each file as a SHA-256 in
 //! `$XDG_STATE_HOME/simurvan/theme-applied`. A file whose text is the one on
@@ -15,6 +17,13 @@
 //! `hypr/simurvan-hyprlock-theme.conf` it sources. One written whole by an
 //! earlier simurvan is replaced by the skel file once, when it is exactly
 //! what simurvan wrote; one the person changed is left as it is, and said.
+//!
+//! Three more configs of the person's own are placed the same way (ADR
+//! 0237, [`PLACED`]): `gtk-4.0/gtk.css`, `btop/btop.conf` and
+//! `mpv/mpv.conf`, each from skel when it is missing, each taking in the
+//! generated file. One the person already has is never written; when it
+//! does not take the generated file in, that is said once, on the run that
+//! first records the app's file.
 
 use sha2::{Digest, Sha256};
 use simurvan_theme::render::Target;
@@ -46,24 +55,134 @@ const LEGACY_HYPRLOCK_KEY: &str = "hyprlock";
 
 const RECORD_HEADER: &str = "# Written by `simurvan theme apply` (ADR 0080): the SHA-256 of what\n# simurvan last wrote to each theme file. Removing it is safe.\n";
 
-/// Where `setup-user` and the login keep each target's generated file,
-/// under the config home (`$XDG_CONFIG_HOME`, else `~/.config`). The
-/// user's own files include these (skel's `hyprland.lua`, `foot.ini`,
-/// `mako/config`, `fuzzel.ini`; the shell reads `theme.json`, Simurvan's
-/// Neovim `nvim-theme.lua`).
-pub(crate) fn user_file(t: Target) -> &'static str {
+/// The directory a generated file is kept under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Home {
+    /// `$XDG_CONFIG_HOME`, else `~/.config`.
+    Config,
+    /// `$XDG_DATA_HOME`, else `~/.local/share`: where GTK 3 finds a theme.
+    Data,
+}
+
+/// Where `setup-user` and the login keep each target's generated file, and
+/// under which home. The user's own files include these (skel's
+/// `hyprland.lua`, `foot.ini`, `mako/config`, `fuzzel.ini`, and since ADR
+/// 0237 `gtk-4.0/gtk.css`, `btop/btop.conf`, `mpv/mpv.conf`); the shell
+/// reads `theme.json`, Simurvan's Neovim `nvim-theme.lua`, GTK 3 the theme
+/// `GSettings` names, Simurvan's bashrc hands fzf, lazygit and bat theirs.
+pub(crate) fn user_file(t: Target) -> (Home, &'static str) {
+    let config = |f| (Home::Config, f);
     match t {
-        Target::Hyprland => "hypr/simurvan-theme.lua",
-        Target::Hyprlock => "hypr/simurvan-hyprlock-theme.conf",
-        Target::Quickshell => "simurvan/theme.json",
-        Target::Foot => "foot/simurvan-theme.ini",
-        Target::Fuzzel => "fuzzel/simurvan-theme.ini",
-        Target::Mako => "mako/simurvan-theme",
+        Target::Hyprland => config("hypr/simurvan-theme.lua"),
+        Target::Hyprlock => config("hypr/simurvan-hyprlock-theme.conf"),
+        Target::Quickshell => config("simurvan/theme.json"),
+        Target::Foot => config("foot/simurvan-theme.ini"),
+        Target::Fuzzel => config("fuzzel/simurvan-theme.ini"),
+        Target::Mako => config("mako/simurvan-theme"),
         // Not under nvim/: a directory there is the person's own Neovim
         // config, and the system's is used only while there is none
         // (ADR 0235).
-        Target::Nvim => "simurvan/nvim-theme.lua",
+        Target::Nvim => config("simurvan/nvim-theme.lua"),
+        Target::Gtk4 => config("gtk-4.0/simurvan-theme.css"),
+        // The GTK 3 theme `Simurvan` (ADR 0237).
+        Target::Gtk3 => (Home::Data, "themes/Simurvan/gtk-3.0/gtk.css"),
+        Target::Btop => config("btop/themes/simurvan.theme"),
+        Target::Bat => config("bat/themes/simurvan.tmTheme"),
+        // Read through the bashrc's variables, not by the app's own
+        // lookup: beside the shell's theme.json.
+        Target::Fzf => config("simurvan/fzf-theme"),
+        Target::Lazygit => config("simurvan/lazygit-theme.yml"),
+        Target::Mpv => config("mpv/simurvan-theme.conf"),
     }
+}
+
+/// [`user_file`] for `t` as a path, under `config` or `data`.
+pub(crate) fn user_path(t: Target, config: &Path, data: &Path) -> PathBuf {
+    match user_file(t) {
+        (Home::Config, f) => config.join(f),
+        (Home::Data, f) => data.join(f),
+    }
+}
+
+/// A config of the person's own that takes in a generated file (ADR
+/// 0237): placed from skel when it is missing, never written after.
+#[derive(Debug)]
+pub(crate) struct Placed {
+    /// Under the config home.
+    pub file: &'static str,
+    /// What is placed.
+    pub skel: &'static str,
+    /// The generated file it takes in.
+    pub target: Target,
+    /// Whether a text takes the generated file in.
+    pub follows: fn(&str) -> bool,
+    /// The line that makes it follow, as the person would write it.
+    pub line: &'static str,
+}
+
+/// `key = value` (spaces optional) on a config line, the value without
+/// quotes; a line starting with `#` is a comment.
+fn setting<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let line = line.trim();
+    if line.starts_with('#') {
+        return None;
+    }
+    let (k, v) = line.split_once('=')?;
+    (k.trim() == key).then(|| v.trim().trim_matches('"'))
+}
+
+fn gtk_follows(text: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l.trim();
+        l.starts_with("@import") && l.contains("simurvan-theme.css")
+    })
+}
+
+fn btop_follows(text: &str) -> bool {
+    text.lines()
+        .filter_map(|l| setting(l, "color_theme"))
+        .any(|v| v == "simurvan" || v == "simurvan.theme" || v.ends_with("/simurvan.theme"))
+}
+
+fn mpv_follows(text: &str) -> bool {
+    text.lines()
+        .filter_map(|l| setting(l, "include"))
+        .any(|v| v == "~~/simurvan-theme.conf" || v.ends_with("/mpv/simurvan-theme.conf"))
+}
+
+/// The configs placed from skel (ADR 0237).
+pub(crate) const PLACED: [Placed; 3] = [
+    Placed {
+        file: "gtk-4.0/gtk.css",
+        skel: include_str!("../../../system/usr/share/simurvan/skel/gtk-4.0/gtk.css"),
+        target: Target::Gtk4,
+        follows: gtk_follows,
+        line: "@import url(\"simurvan-theme.css\");",
+    },
+    Placed {
+        file: "btop/btop.conf",
+        skel: include_str!("../../../system/usr/share/simurvan/skel/btop/btop.conf"),
+        target: Target::Btop,
+        follows: btop_follows,
+        line: "color_theme = \"simurvan\"",
+    },
+    Placed {
+        file: "mpv/mpv.conf",
+        skel: include_str!("../../../system/usr/share/simurvan/skel/mpv/mpv.conf"),
+        target: Target::Mpv,
+        follows: mpv_follows,
+        line: "include=\"~~/simurvan-theme.conf\"",
+    },
+];
+
+/// What [`apply`] did with one of the [`PLACED`] configs.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PlacedConf {
+    /// It was missing: the skel file was placed.
+    Placed,
+    /// The person's own, which does not take the generated file in: left
+    /// as it is. Said once.
+    LeftOwn,
 }
 
 /// The record's key for `t`: its name, except the lock screen's, whose
@@ -113,6 +232,8 @@ pub(crate) struct Report {
     pub files: Vec<(PathBuf, Outcome)>,
     /// What became of the person's lock screen config, when anything did.
     pub lock: Option<(PathBuf, LockConf)>,
+    /// What became of the [`PLACED`] configs, where anything did.
+    pub placed: Vec<(PathBuf, PlacedConf, &'static Placed)>,
     pub errors: Vec<(PathBuf, io::Error)>,
 }
 
@@ -157,8 +278,9 @@ fn record_text(record: &BTreeMap<String, String>) -> String {
     s
 }
 
-/// Writes `texts` (each target's text for one theme) under `config`, as the
-/// module says; `force` writes every file whose bytes differ from its text,
+/// Writes `texts` (each target's text for one theme) under `config` (or
+/// `data`, [`Home`]), as the module says; `force` writes every file whose
+/// bytes differ from its text,
 /// on record or not (`setup-user`). `write(path, bytes, keep)` writes
 /// atomically and, with `keep`, copies the old file to `<file>.bak` first,
 /// returning that path ([`Write`]). The record at `record` is written only
@@ -166,6 +288,7 @@ fn record_text(record: &BTreeMap<String, String>) -> String {
 pub(crate) fn apply(
     texts: &[(Target, String)],
     config: &Path,
+    data: &Path,
     record: &Path,
     force: bool,
     write: &Write<'_>,
@@ -178,9 +301,17 @@ pub(crate) fn apply(
         Ok(None) => {}
         Err(e) => report.errors.push((config.join(HYPRLOCK_CONF), e)),
     }
+    for p in &PLACED {
+        let path = config.join(p.file);
+        match placed_conf(&path, p, &old, write) {
+            Ok(Some(done)) => report.placed.push((path, done, p)),
+            Ok(None) => {}
+            Err(e) => report.errors.push((path, e)),
+        }
+    }
     new.remove(LEGACY_HYPRLOCK_KEY);
     for (t, text) in texts {
-        let path = config.join(user_file(*t));
+        let path = user_path(*t, config, data);
         let want = sha256(text.as_bytes());
         let on_record = old.get(record_key(*t));
         if !force && on_record == Some(&want) && path.exists() {
@@ -270,21 +401,62 @@ fn lock_conf(
     Ok(Some(LockConf::LeftChanged))
 }
 
-/// `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME/simurvan`, each from `HOME` when
-/// unset or relative (the XDG spec ignores a relative one).
+/// One of the [`PLACED`] configs at `path`, given the record `old` as it
+/// was before this run: the skel file where there is none; nothing
+/// written otherwise. One that does not take the generated file in is
+/// said on the run that first records that file (once). A link or a
+/// directory of the person's own is never touched.
+fn placed_conf(
+    path: &Path,
+    p: &Placed,
+    old: &BTreeMap<String, String>,
+    write: &Write<'_>,
+) -> io::Result<Option<PlacedConf>> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            write(path, p.skel.as_bytes(), false)?;
+            return Ok(Some(PlacedConf::Placed));
+        }
+        Err(e) => return Err(e),
+    };
+    if !meta.is_file() || old.contains_key(record_key(p.target)) {
+        return Ok(None);
+    }
+    let text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
+    Ok((!(p.follows)(&text)).then_some(PlacedConf::LeftOwn))
+}
+
+/// The homes [`apply`] writes under and the record's directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Dirs {
+    /// `$XDG_CONFIG_HOME`.
+    pub config: PathBuf,
+    /// `$XDG_DATA_HOME`.
+    pub data: PathBuf,
+    /// `$XDG_STATE_HOME/simurvan`.
+    pub state: PathBuf,
+}
+
+/// `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME` and `$XDG_STATE_HOME/simurvan`,
+/// each from `HOME` when unset or relative (the XDG spec ignores a
+/// relative one).
 pub(crate) fn dirs(
     xdg_config: Option<PathBuf>,
+    xdg_data: Option<PathBuf>,
     xdg_state: Option<PathBuf>,
     home: Option<PathBuf>,
-) -> Option<(PathBuf, PathBuf)> {
+) -> Option<Dirs> {
     let home = home.filter(|h| h.is_absolute());
-    let config = xdg_config
-        .filter(|p| p.is_absolute())
-        .or_else(|| home.as_ref().map(|h| h.join(".config")))?;
-    let state = xdg_state
-        .filter(|p| p.is_absolute())
-        .or_else(|| home.as_ref().map(|h| h.join(".local/state")))?;
-    Some((config, state.join("simurvan")))
+    let pick = |xdg: Option<PathBuf>, under: &str| {
+        xdg.filter(|p| p.is_absolute())
+            .or_else(|| home.as_ref().map(|h| h.join(under)))
+    };
+    Some(Dirs {
+        config: pick(xdg_config, ".config")?,
+        data: pick(xdg_data, ".local/share")?,
+        state: pick(xdg_state, ".local/state")?.join("simurvan"),
+    })
 }
 
 #[cfg(test)]
@@ -315,17 +487,21 @@ mod tests {
         fn config(&self) -> PathBuf {
             self.dir.path().join("config")
         }
+        fn data(&self) -> PathBuf {
+            self.dir.path().join("data")
+        }
         fn record(&self) -> PathBuf {
             self.dir.path().join("state/simurvan").join(RECORD)
         }
         fn file(&self, t: Target) -> PathBuf {
-            self.config().join(user_file(t))
+            user_path(t, &self.config(), &self.data())
         }
         fn run(&self, theme: &str, force: bool) -> Report {
             self.writes.borrow_mut().clear();
             apply(
                 &texts(theme),
                 &self.config(),
+                &self.data(),
                 &self.record(),
                 force,
                 &|p, b, keep| {
@@ -346,7 +522,7 @@ mod tests {
     fn of(r: &Report, t: Target) -> &Outcome {
         &r.files
             .iter()
-            .find(|(p, _)| p.ends_with(user_file(t)))
+            .find(|(p, _)| p.ends_with(user_file(t).1))
             .unwrap()
             .1
     }
@@ -424,7 +600,7 @@ mod tests {
     fn the_editors_theme_file_is_never_inside_the_persons_neovim_config() {
         // ADR 0235: a ~/.config/nvim of any kind turns Simurvan's Neovim
         // off, so its colour scheme lives beside the shell's theme.json.
-        let f = user_file(Target::Nvim);
+        let f = user_file(Target::Nvim).1;
         assert_eq!(f, "simurvan/nvim-theme.lua");
         assert!(!f.starts_with("nvim/"));
         let fs = Fs::new();
@@ -593,6 +769,7 @@ mod tests {
         let r = apply(
             &texts("lapis"),
             &fs.config(),
+            &fs.data(),
             &fs.record(),
             false,
             &|p, b, keep| {
@@ -634,20 +811,23 @@ mod tests {
     fn the_dirs_follow_xdg_and_ignore_relative_ones() {
         let h = Some(PathBuf::from("/home/s"));
         assert_eq!(
-            dirs(None, None, h.clone()),
-            Some((
-                PathBuf::from("/home/s/.config"),
-                PathBuf::from("/home/s/.local/state/simurvan")
-            ))
+            dirs(None, None, None, h.clone()),
+            Some(Dirs {
+                config: PathBuf::from("/home/s/.config"),
+                data: PathBuf::from("/home/s/.local/share"),
+                state: PathBuf::from("/home/s/.local/state/simurvan")
+            })
         );
         assert_eq!(
-            dirs(Some("/c".into()), Some("rel".into()), h),
-            Some((
-                PathBuf::from("/c"),
-                PathBuf::from("/home/s/.local/state/simurvan")
-            ))
+            dirs(Some("/c".into()), Some("/d".into()), Some("rel".into()), h),
+            Some(Dirs {
+                config: PathBuf::from("/c"),
+                data: PathBuf::from("/d"),
+                state: PathBuf::from("/home/s/.local/state/simurvan")
+            })
         );
-        assert_eq!(dirs(None, Some("/s".into()), None), None);
+        assert_eq!(dirs(None, None, Some("/s".into()), None), None);
+        assert_eq!(dirs(Some("/c".into()), None, Some("/s".into()), None), None);
     }
 
     #[test]
@@ -656,8 +836,118 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../system/usr/share/simurvan/skel");
         let read = |p: &str| std::fs::read_to_string(skel.join(p)).unwrap();
         assert!(read("hypr/hyprland.lua").contains("simurvan-theme"));
-        assert!(read("foot/foot.ini").contains(user_file(Target::Foot)));
-        assert!(read("mako/config").contains(user_file(Target::Mako)));
-        assert!(read("fuzzel/fuzzel.ini").contains(user_file(Target::Fuzzel)));
+        assert!(read("foot/foot.ini").contains(user_file(Target::Foot).1));
+        assert!(read("mako/config").contains(user_file(Target::Mako).1));
+        assert!(read("fuzzel/fuzzel.ini").contains(user_file(Target::Fuzzel).1));
+        // ADR 0237: each placed config is the skel file, and follows.
+        for p in &PLACED {
+            assert_eq!(read(p.file), p.skel, "{}", p.file);
+            assert!((p.follows)(p.skel), "{}", p.file);
+            assert!((p.follows)(p.line), "{}", p.file);
+            let generated = user_file(p.target).1;
+            assert!(generated.starts_with(p.file.split('/').next().unwrap()));
+        }
+    }
+
+    /// ADR 0237: the GTK 3 theme is under the data home, where GTK finds a
+    /// theme by its name; every other file under the config home.
+    #[test]
+    fn the_gtk3_theme_is_in_the_data_home() {
+        let fs = Fs::new();
+        fs.run("porcelain", false);
+        assert_eq!(
+            fs.file(Target::Gtk3),
+            fs.data().join("themes/Simurvan/gtk-3.0/gtk.css")
+        );
+        assert_eq!(
+            std::fs::read_to_string(fs.file(Target::Gtk3)).unwrap(),
+            "gtk3 for porcelain\n"
+        );
+        for t in Target::ALL {
+            assert_eq!(
+                user_file(t).0 == Home::Data,
+                t == Target::Gtk3,
+                "{}",
+                t.name()
+            );
+        }
+    }
+
+    /// ADR 0237: gtk.css, btop.conf and mpv.conf are placed from skel when
+    /// missing, and never written again.
+    #[test]
+    fn the_apps_own_configs_are_placed_once_and_never_written_again() {
+        let fs = Fs::new();
+        let r = fs.run("porcelain", false);
+        let placed: Vec<_> = r.placed.iter().map(|(p, o, _)| (p.clone(), o)).collect();
+        assert_eq!(placed.len(), PLACED.len(), "{placed:?}");
+        for p in &PLACED {
+            let path = fs.config().join(p.file);
+            assert!(
+                placed.contains(&(path.clone(), &PlacedConf::Placed)),
+                "{}",
+                p.file
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), p.skel);
+            std::fs::write(&path, format!("{}\n# mine\n", p.skel)).unwrap();
+        }
+        for (theme, force) in [("lapis", false), ("porcelain", true)] {
+            let r = fs.run(theme, force);
+            assert!(r.placed.is_empty(), "{:?}", r.placed);
+            for p in &PLACED {
+                let path = fs.config().join(p.file);
+                assert!(!fs.writes().contains(&path));
+                assert!(
+                    std::fs::read_to_string(&path)
+                        .unwrap()
+                        .ends_with("# mine\n")
+                );
+            }
+        }
+    }
+
+    /// ADR 0237: a config of the person's own that does not take the
+    /// theme in is left as it is, said on the first run only; one that
+    /// does, or a link, is not said.
+    #[test]
+    fn a_persons_own_app_config_is_left_and_said_once() {
+        let fs = Fs::new();
+        let gtk = fs.config().join("gtk-4.0/gtk.css");
+        let btop = fs.config().join("btop/btop.conf");
+        let mpv = fs.config().join("mpv/mpv.conf");
+        for f in [&gtk, &btop, &mpv] {
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        }
+        std::fs::write(&gtk, "window { color: red; }\n").unwrap();
+        // btop as btop writes it, the person's theme kept.
+        std::fs::write(&btop, "#? Config file for btop\ncolor_theme = \"/usr/share/btop/themes/simurvan.theme\"\ntruecolor = True\n").unwrap();
+        std::os::unix::fs::symlink("/nonexistent/mpv.conf", &mpv).unwrap();
+        let r = fs.run("porcelain", false);
+        let said: Vec<_> = r.placed.iter().map(|(p, o, _)| (p.clone(), o)).collect();
+        assert_eq!(said, vec![(gtk.clone(), &PlacedConf::LeftOwn)]);
+        assert!(fs.run("lapis", true).placed.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(&gtk).unwrap(),
+            "window { color: red; }\n"
+        );
+        assert!(std::fs::symlink_metadata(&mpv).unwrap().is_symlink());
+    }
+
+    #[test]
+    fn what_makes_an_app_config_follow_the_theme() {
+        assert!(gtk_follows(
+            "/* x */\n  @import url('simurvan-theme.css');\n"
+        ));
+        assert!(!gtk_follows("/* @import url(\"simurvan-theme.css\"); */\n"));
+        assert!(btop_follows("color_theme=\"simurvan\""));
+        assert!(btop_follows("color_theme = \"simurvan.theme\""));
+        assert!(!btop_follows(
+            "#color_theme = \"simurvan\"\ncolor_theme = \"Default\""
+        ));
+        assert!(mpv_follows("include=~~/simurvan-theme.conf"));
+        assert!(mpv_follows(
+            "include = \"/home/s/.config/mpv/simurvan-theme.conf\""
+        ));
+        assert!(!mpv_follows("# include=\"~~/simurvan-theme.conf\""));
     }
 }
