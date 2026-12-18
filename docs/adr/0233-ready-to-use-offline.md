@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-18)
 - Date: 2026-12-18
 - Builds on: ADR 0028 decisions 6 and 9 (the apps and the programmer's defaults), ADR 0222 (every machine is the same machine)
-- Changes: ADR 0028 decision 9 (Chromium is on the medium for x86_64, not fetched at the first boot)
+- Changes: ADR 0028 decision 9 (Chromium is on the medium for x86_64, not fetched at the first boot); ADR 0090 decision 4 (the block image's last bound)
 
 ## Context
 
@@ -48,6 +48,15 @@ Neovim had no language server, formatter or Git window of its own.
 
 3. **`simurvan-apps-online`** finds Chromium installed on a new install
    and stands down; on a machine installed before, it still brings it.
+
+4. **The block image's last bound is the files it holds**, not three
+   times the live root (ADR 0090 decision 4). The live root carries the
+   installer, not these apps, so it stopped tracking the image: with them
+   the image came to 3621 and 3629 MiB on two builds against a bound of
+   3627, while every regression ADR 0090 guards stayed clear (no DUP
+   chunk, btrfs at 50 % of the files, empty chunks within mkfs.btrfs's
+   rule). An image larger than the 5044 MiB of files it holds is refused;
+   the other three checks are unchanged.
 
 ## Consequences
 

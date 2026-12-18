@@ -248,9 +248,12 @@ root_image_guard() {
             "$((size >> 20))" "$((used >> 20))" >&2
         bad=1
     fi
-    if [[ -n $sfs ]] && ((size > sfs * 3)); then
-        printf 'root-image: the block image is %s MiB, over 3 times the live root (%s MiB) (ADR 0090)\n' \
-            "$((size >> 20))" "$((sfs >> 20))" >&2
+    # Never larger than the files it holds (ADR 0233). It was bounded by
+    # 3 times the live root, which stopped tracking it once the system
+    # carried apps the live root does not; SFS is still checked a number.
+    if ((size > raw)); then
+        printf 'root-image: the block image is %s MiB, larger than the %s MiB of files it holds (ADR 0233)\n' \
+            "$((size >> 20))" "$((raw >> 20))" >&2
         bad=1
     fi
     return "$bad"
