@@ -73,6 +73,12 @@ has() { # has OUTPUT LINE...: OUTPUT holds every LINE (case aside)
 
 work=$(mktemp -d)
 trap '[[ -n ${KEEP:-} ]] || rm -rf -- "$work"' EXIT
+# btop as a copy: the package gives it a file capability (cap_perfmon, its
+# `make setcap`), and a container without that capability in its bounding
+# set refuses to start it (execve: EPERM). The copy carries none and draws
+# the same; the theme it reads is the home's own.
+BTOP=$work/bin/btop
+install -D -m 0755 -- "$(command -v btop)" "$BTOP"
 THEMES=(night porcelain lapis soar calm sunrise lagoon valley dawn sunset)
 
 # A home with `simurvan theme apply` run in it, as a login does: H is the
@@ -188,7 +194,7 @@ for t in "${THEMES[@]}"; do
     # btop through the btop.conf placed from skel.
     bg=$(val "$c/btop/themes/simurvan.theme" '^theme\[main_bg\]="(#[0-9A-Fa-f]{6})"')
     fg=$(val "$c/btop/themes/simurvan.theme" '^theme\[main_fg\]="(#[0-9A-Fa-f]{6})"')
-    out=$(cd "$work" && term "$H" 2 q btop)
+    out=$(cd "$work" && term "$H" 2 q "$BTOP")
     check "$t: btop draws the theme's background $bg and text $fg" has "$out" "exit 0" "bg $bg" "fg $fg"
     has "$out" "exit 0" "bg $bg" "fg $fg" || printf '  btop: %s; %s\n' "$(grep -m1 '^exit ' <<<"$out")" "$(grep -m1 '^text ' <<<"$out")"
     # fzf through the file the bashrc hands it.
@@ -213,7 +219,7 @@ for t in "${THEMES[@]}"; do
 done
 # Planted: another theme's file is told apart (the colour checks look).
 H=$work/apps-sunset
-out=$(cd "$work" && term "$H" 2 q btop)
+out=$(cd "$work" && term "$H" 2 q "$BTOP")
 other=$(val "$work/apps-porcelain/.config/btop/themes/simurvan.theme" '^theme\[main_bg\]="(#[0-9A-Fa-f]{6})"')
 check "planted: btop's colour check does not pass another theme's background" fails has "$out" "bg $other"
 
