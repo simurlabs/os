@@ -466,12 +466,17 @@ jobs:
       # ADR 0080: a changed theme reaches the files at the next login, through
       # the session, before Hyprland; edits kept until then, then set aside.
       - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_login_test.sh
-      # ADR 0237: every app follows the theme, checked with the apps
+      # ADR 0237: all supported apps follow the theme, checked with the apps
       # themselves: GTK's CSS parsers, libadwaita under a display through
-      # the settings portal, btop, fzf and LazyGit in a terminal, bat, mpv,
-      # the bashrc and the package's files.
+      # the settings portal, btop, fzf, LazyGit and LazyDocker in a
+      # terminal, bat, mpv, imv under a display, a Qt app through qt6ct,
+      # Zed's theme schema, qutebrowser's own option list, the bashrc and
+      # the package's files. qutebrowser without its dependencies: only its
+      # Python package is read (its option list and types), with PyQt6.
       - run: |
-          pacman -S --noconfirm --needed gtk3 gtk4 python-gobject adw-gtk-theme libadwaita xdg-desktop-portal xdg-desktop-portal-gtk gsettings-desktop-schemas dbus xorg-server-xvfb xorg-xauth bat btop fzf lazygit mpv git util-linux
+          pacman -S --noconfirm --needed gtk3 gtk4 python-gobject adw-gtk-theme libadwaita xdg-desktop-portal xdg-desktop-portal-gtk gsettings-desktop-schemas dbus xorg-server-xvfb xorg-xauth bat btop fzf lazygit mpv git util-linux \
+            imv lazydocker qt6ct python-pyqt6 qt6-declarative python-jsonschema python-jinja python-yaml imagemagick curl
+          pacman -Sdd --noconfirm --needed qutebrowser
           SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_apps_test.sh
       # The package: build it with makepkg, install it, and check that
       # pacman owns every file and the recovery service is enabled.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR 0237: every app follows the theme. With the real simurvan binary
+# ADR 0237: all supported apps follow the theme. With the real simurvan binary
 # (SIMURVAN_BIN) and the real apps, for all ten themes:
 #   - GTK 4's and GTK 3's files load in GTK's own CSS parsers without an
 #     error (GTK 3's imports adw-gtk3, from adw-gtk-theme)
@@ -13,6 +13,18 @@
 #     placed from skel without one option it does not know
 #   - checks that would pass anything are caught: a planted broken file, a
 #     gtk.css without the import, another theme's colours
+#   - imv, under a display, draws the theme's background and overlay
+#     through its one config; one of the person's own is kept and read
+#   - LazyDocker, in a terminal, draws its borders in the theme's terminal
+#     colours by name; its YAML is LazyDocker's own parser's to refuse
+#   - Zed's theme family passes Zed's theme schema, with no key the
+#     schema does not know
+#   - a Qt app (PyQt6) gets the theme's palette through qt6ct and the
+#     qt6ct.conf placed from skel; the session sets QT_QPA_PLATFORMTHEME
+#     only where qt6ct is installed
+#   - qutebrowser's config.py placed from skel, with the theme's file,
+#     sets only options qutebrowser has, each a value its own type takes
+#   - Code's and Zed's settings placed from skel are valid
 #   - Simurvan's bashrc hands fzf, LazyGit and bat their files (the
 #     person's own variables and config win; Sunset's shipped files on an
 #     account with none), and builds bat's cache in the background once
@@ -31,9 +43,16 @@ if [[ ! -x $BIN ]]; then
     exit 1
 fi
 missing=
-for c in "$PY" xvfb-run dbus-run-session btop bat fzf lazygit mpv git flock; do
+for c in "$PY" xvfb-run dbus-run-session btop bat fzf lazygit mpv git flock imv-x11 lazydocker import curl lua; do
     command -v "$c" >/dev/null 2>&1 || missing+=" $c"
 done
+"$PY" -c 'import jsonschema, PyQt6.QtWidgets' 2>/dev/null || missing+=" python-jsonschema/python-pyqt6"
+# qt6ct's plugin (QT6CT_PLUGIN where Qt keeps its plugins elsewhere).
+[[ -e ${QT6CT_PLUGIN:-/usr/lib/qt6/plugins/platformthemes/libqt6ct.so} ]] || missing+=" qt6ct"
+# qutebrowser's own Python package (its option list and types); QUTE_DIR is
+# the directory it is in, found when it is installed.
+QUTE_DIR=${QUTE_DIR:-$("$PY" -c 'import os, qutebrowser; print(os.path.dirname(os.path.dirname(qutebrowser.__file__)))' 2>/dev/null)}
+[[ -n $QUTE_DIR && -d $QUTE_DIR/qutebrowser ]] || missing+=" qutebrowser"
 [[ -d /usr/share/themes/adw-gtk3/gtk-3.0 && -d /usr/share/themes/adw-gtk3-dark/gtk-3.0 ]] || missing+=" adw-gtk-theme"
 if [[ -n $missing ]]; then
     echo "FAIL: missing:$missing" >&2
@@ -198,6 +217,165 @@ out=$(cd "$work" && term "$H" 2 q btop)
 other=$(val "$work/apps-porcelain/.config/btop/themes/simurvan.theme" '^theme\[main_bg\]="(#[0-9A-Fa-f]{6})"')
 check "planted: btop's colour check does not pass another theme's background" fails has "$out" "bg $other"
 
+# ---- imv, a dark and a light theme, under a display of 24-bit colour
+"$PY" - "$work/square.ppm" <<'P'
+import sys
+# A small square picture (P6), so the background shows either side of it.
+open(sys.argv[1], "wb").write(b"P6 16 16 255\n" + bytes([200, 40, 40]) * 256)
+P
+imv_expect() { # imv_expect CONFIG: what imv should draw, from its config
+    printf '{"background": "#%s", "overlay": "#%s", "overlay_text": "#%s"}\n' \
+        "$(val "$1" '^background = ([0-9A-F]{6})$')" "$(val "$1" '^overlay_background_color = ([0-9A-F]{6})$')" \
+        "$(val "$1" '^overlay_text_color = ([0-9A-F]{6})$')"
+}
+imv_run() { # imv_run EXPECT: imv, its overlay shown, in H
+    as "$H" xvfb-run -a -s "-screen 0 1280x800x24" "$PY" "$CHECK" imv "$1" -- imv-x11 -c overlay "$work/square.ppm" >>"$H/imv.log" 2>&1
+}
+for t in night porcelain; do
+    home "imv-$t" "$t"
+    imv_expect "$H/.config/imv/config" >"$H/imv.json"
+    check "$t: imv draws the theme's background, overlay and its text" imv_run "$H/imv.json"
+done
+# Planted: another theme's colours are told apart.
+H=$work/imv-night
+check "planted: imv's check does not pass another theme's colours" fails imv_run "$work/imv-porcelain/imv.json"
+# A config of the person's own (there before the theme's first apply) is
+# theirs: said once, kept through theme changes, and what imv reads.
+H=$work/imv-mine
+mkdir -p -- "$H/.config/imv" "$H/run" && chmod 700 -- "$H/run"
+printf '[options]\nbackground = 102030\n' >"$H/.config/imv/config"
+as "$H" "$BIN" theme apply --force --theme sunset >"$H/apply1.log" 2>&1
+check "imv: the person's own config is said once" grep -q 'imv reads only that file' "$H/apply1.log"
+as "$H" "$BIN" theme apply --theme dawn >"$H/apply2.log" 2>&1
+check "imv: ... kept through a theme change" cmp -s "$H/.config/imv/config" <(printf '[options]\nbackground = 102030\n')
+check "imv: ... and not said again" fails grep -q 'imv reads only that file' "$H/apply2.log"
+printf '{"background": "#102030"}\n' >"$H/imv-mine.json"
+imv_bg() { as "$H" xvfb-run -a -s "-screen 0 1280x800x24" "$PY" "$CHECK" imv "$H/imv-mine.json" -- imv-x11 "$work/square.ppm" >>"$H/imv.log" 2>&1; }
+check "imv: ... and imv draws the person's background" imv_bg
+
+# ---- LazyDocker, every theme, in a terminal with no Docker to reach
+# (it still draws its panels): the active panel's border in the theme's
+# colour, by its number in the terminal's sixteen.
+docker_term() { # docker_term HOME: lazydocker's colours by number
+    as "$1" env DOCKER_HOST="unix://$work/no-docker.sock" "$PY" "$CHECK" term 3 q -- lazydocker
+}
+ansi_no() { # ansi_no NAME: the terminal colour's number
+    local i=0 n
+    for n in black red green yellow blue magenta cyan white; do
+        [[ $n == "$1" ]] && { echo "$i"; return; }
+        i=$((i + 1))
+    done
+    echo default
+}
+for t in "${THEMES[@]}"; do
+    home "docker-$t" "$t"
+    name=$(val "$H/.config/lazydocker/config.yml" '^ *activeBorderColor: \[([a-z]+), bold\]$')
+    out=$(docker_term "$H")
+    check "$t: LazyDocker draws its active border in the theme's $name ($(ansi_no "$name")) and the others in the text's" \
+        has "$out" "exit 0" "border fg $(ansi_no "$name")" "border fg default"
+done
+# Planted: LazyDocker's own colours (an empty config, as it makes one) are
+# told apart: its own active border is green (2), Sunset's is not.
+H=$work/docker-sunset
+want=$(ansi_no "$(val "$H/.config/lazydocker/config.yml" '^ *activeBorderColor: \[([a-z]+), bold\]$')")
+check "Sunset's LazyDocker border is not LazyDocker's own green" test "$want" != 2
+mv -- "$H/.config/lazydocker/config.yml" "$H/ours.yml"
+: >"$H/.config/lazydocker/config.yml"
+out=$(docker_term "$H")
+check "planted: LazyDocker's own colours are not the theme's ($want)" fails has "$out" "border fg $want"
+# The empty file it makes is the theme's to write, at the next apply.
+as "$H" "$BIN" theme apply --theme sunset >/dev/null 2>&1
+check "LazyDocker: an empty config.yml (as it makes one) is written with the theme's" cmp -s "$H/.config/lazydocker/config.yml" "$H/ours.yml"
+# Planted: a broken YAML is LazyDocker's own parser's to refuse.
+printf 'gui:\n  theme: [\n' >"$H/.config/lazydocker/config.yml"
+out=$(docker_term "$H")
+check "planted: LazyDocker refuses a broken config" fails has "$out" "exit 0"
+
+# ---- Zed's theme family against Zed's own schema
+schema=$work/zed.schema
+check "Zed's theme schema is fetched" curl -sfL --retry 3 -o "$schema" https://zed.dev/schema/themes/v0.2.0.json
+for t in "${THEMES[@]}"; do
+    "$BIN" theme render zed --theme "$t" --output "$work/zed-$t.json"
+done
+check "Zed: all ten themes' families pass the schema, every style key the schema's" "$PY" "$CHECK" zed "$schema" "$work"/zed-*.json
+"$PY" - "$work/zed-night.json" "$work/zed-bad.json" <<'P'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["themes"][0]["style"]["editor.made_up"] = "#000000"
+json.dump(d, open(sys.argv[2], "w"))
+P
+check "planted: Zed's check catches a key the schema does not know" fails "$PY" "$CHECK" zed "$schema" "$work/zed-bad.json"
+"$PY" - "$work/zed-night.json" "$work/zed-bad2.json" <<'P'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["themes"][0]["appearance"] = "dim"
+json.dump(d, open(sys.argv[2], "w"))
+P
+check "planted: Zed's check catches a value the schema refuses" fails "$PY" "$CHECK" zed "$schema" "$work/zed-bad2.json"
+jsonc() { # jsonc FILE KEY VALUE: FILE is JSON with // comments, KEY's value VALUE
+    "$PY" - "$@" <<'P'
+import json, re, sys
+text = re.sub(r"(?m)^\s*//.*$", "", open(sys.argv[1]).read())
+sys.exit(json.loads(text).get(sys.argv[2]) != json.loads(sys.argv[3]))
+P
+}
+check "Zed's settings placed from skel choose the theme Simurvan" jsonc "$ROOT/system/usr/share/simurvan/skel/zed/settings.json" theme '"Simurvan"'
+check "Code's settings placed from skel follow the desktop's dark or light" \
+    jsonc "$ROOT/system/usr/share/simurvan/skel/code-oss/settings.json" window.autoDetectColorScheme true
+
+# ---- Qt, through qt6ct: the palette a Qt app gets
+qt_expect() { # qt_expect CONF: the active colours by role, from qt6ct's file
+    "$PY" - "$1" <<'P'
+import json, sys
+roles = ["WindowText", "Button", "Light", "Midlight", "Dark", "Mid", "Text", "BrightText", "ButtonText", "Base",
+         "Window", "Shadow", "Highlight", "HighlightedText", "Link", "LinkVisited", "AlternateBase", "NoRole",
+         "ToolTipBase", "ToolTipText", "PlaceholderText", "Accent"]
+line = next(l for l in open(sys.argv[1]) if l.startswith("active_colors="))
+cols = ["#" + c.strip()[3:].upper() for c in line.split("=", 1)[1].split(",")]
+want = dict(zip(roles, cols))
+want.pop("NoRole")
+print(json.dumps(want))
+P
+}
+qt_run() { # qt_run EXPECT [ENV...]: a Qt app in H, offscreen
+    local e=$1
+    shift
+    as "$H" env QT_QPA_PLATFORM=offscreen "$@" "$PY" "$CHECK" qt "$e" >>"$H/qt.log" 2>&1
+}
+for t in "${THEMES[@]}"; do
+    home "qt-$t" "$t"
+    qt_expect "$H/.config/qt6ct/colors/simurvan.conf" >"$H/qt.json"
+    check "$t: a Qt app gets the theme's palette through qt6ct" qt_run "$H/qt.json" QT_QPA_PLATFORMTHEME=qt6ct
+done
+H=$work/qt-sunset
+check "planted: without qt6ct, Qt's own palette is not passed" fails qt_run "$H/qt.json"
+check "planted: another theme's palette is not passed" fails qt_run "$work/qt-porcelain/qt.json" QT_QPA_PLATFORMTHEME=qt6ct
+printf '[Appearance]\nstyle=Fusion\n' >"$H/.config/qt6ct/qt6ct.conf"
+check "planted: a qt6ct.conf without the theme's palette is not passed" fails qt_run "$H/qt.json" QT_QPA_PLATFORMTHEME=qt6ct
+# The session's environment: QT_QPA_PLATFORMTHEME where qt6ct is installed.
+env_qt() { SIMURVAN_ROOT=$1 lua -e 'hl = { env = function(k, v) if k == "QT_QPA_PLATFORMTHEME" then io.write(v) end end }' "$ROOT/system/usr/share/simurvan/hypr/env.lua"; }
+mkdir -p "$work/root-qt/usr/lib/qt6/plugins/platformthemes" "$work/root-none"
+: >"$work/root-qt/usr/lib/qt6/plugins/platformthemes/libqt6ct.so"
+check "the session sets QT_QPA_PLATFORMTHEME=qt6ct where qt6ct is installed" test "$(env_qt "$work/root-qt")" = qt6ct
+check "... and nothing where it is not" test -z "$(env_qt "$work/root-none")"
+
+# ---- qutebrowser: config.py placed from skel, with the theme's file
+for t in "${THEMES[@]}"; do
+    home "qute-$t" "$t"
+    out=$(as "$H" env QT_QPA_PLATFORM=offscreen "$PY" "$CHECK" qute "$QUTE_DIR" "$H/.config/qutebrowser/config.py" 2>&1)
+    rc=$?
+    qute_ok() { ((rc == 0)) && grep -q '"autoconfig": 1' <<<"$out" && grep -qF "\"sourced\": [\"$H/.config/qutebrowser/simurvan-theme.py\"]" <<<"$out"; }
+    check "$t: qutebrowser's config.py sources the theme's file; every option and colour qutebrowser's own" qute_ok
+done
+H=$work/qute-sunset
+cp -- "$H/.config/qutebrowser/simurvan-theme.py" "$H/theme.py"
+printf 'c.colors.statusbar.made_up.fg = "#FFFFFF"\n' >>"$H/.config/qutebrowser/simurvan-theme.py"
+qute_run() { as "$H" env QT_QPA_PLATFORM=offscreen "$PY" "$CHECK" qute "$QUTE_DIR" "$H/.config/qutebrowser/config.py" >>"$H/qute.log" 2>&1; }
+check "planted: qutebrowser's check catches an option it does not have" fails qute_run
+cp -- "$H/theme.py" "$H/.config/qutebrowser/simurvan-theme.py"
+printf 'c.colors.hints.bg = "#12345"\n' >>"$H/.config/qutebrowser/simurvan-theme.py"
+check "planted: qutebrowser's check catches a colour its type refuses" fails qute_run
+
 # ---- Simurvan's bashrc
 rc=$work/bashrc
 sed "s#/usr/share/simurvan/themes/apps/sunset#$work/shipped#" "$ROOT/system/usr/share/simurvan/bash/bashrc" >"$rc"
@@ -263,7 +441,8 @@ check "stage.sh lays the package out" bash "$ROOT/packaging/stage.sh" "$dest" "$
 shipped_ok() {
     local t a
     for t in "${THEMES[@]}"; do
-        for a in gtk4:gtk-4.css gtk3:gtk-3.css btop:simurvan.theme bat:simurvan.tmTheme fzf:fzf-theme lazygit:lazygit-theme.yml mpv:simurvan-theme.conf; do
+        for a in gtk4:gtk-4.css gtk3:gtk-3.css btop:simurvan.theme bat:simurvan.tmTheme fzf:fzf-theme lazygit:lazygit-theme.yml mpv:simurvan-theme.conf \
+            imv:imv-config lazydocker:lazydocker.yml zed:zed.json qt:qt6ct.conf qutebrowser:qutebrowser.py; do
             cmp -s <("$BIN" theme render "${a%%:*}" --theme "$t") "$dest/usr/share/simurvan/themes/apps/$t/${a#*:}" || return 1
         done
     done

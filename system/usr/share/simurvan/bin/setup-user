@@ -68,18 +68,22 @@ place() { # place <skel file> <dest>: copy unless the user has one
 
 simurvan config init >/dev/null 2>&1 || true   # exits 1 if one exists; fine
 
-# Generated from the theme, all fourteen (hypr/simurvan-theme.lua,
+# Generated from the theme, all nineteen (hypr/simurvan-theme.lua,
 # hypr/simurvan-hyprlock-theme.conf, simurvan/theme.json, foot/, fuzzel/
 # and mako/simurvan-theme*, simurvan/nvim-theme.lua for Simurvan's
 # Neovim, ADR 0235, and since ADR 0237 the apps': gtk-4.0/, btop/, bat/,
-# mpv/, simurvan/fzf-theme, simurvan/lazygit-theme.yml, and GTK 3's
-# theme Simurvan under ~/.local/share/themes): each written unless it
-# already holds the theme's text, a changed one kept as .bak (.bak.1, ...
-# when taken), and recorded so that each login writes only what changed
-# (ADR 0080). The same run places hypr/hyprlock.conf from skel when there
-# is none: the lock screen is the person's and sources the generated file
-# (ADR 0137); and gtk-4.0/gtk.css, btop/btop.conf and mpv/mpv.conf, each
-# taking in the theme's file, the same way (ADR 0237). It sets GSettings'
+# mpv/, simurvan/fzf-theme, simurvan/lazygit-theme.yml, zed/themes/,
+# qt6ct/colors/, qutebrowser/simurvan-theme.py, GTK 3's theme Simurvan
+# under ~/.local/share/themes, and imv/config and lazydocker/config.yml,
+# each the app's one config, written only while it is not one of the
+# person's own): each written unless it already holds the theme's text, a
+# changed one kept as .bak (.bak.1, ... when taken), and recorded so that
+# each login writes only what changed (ADR 0080). The same run places
+# hypr/hyprlock.conf from skel when there is none: the lock screen is the
+# person's and sources the generated file (ADR 0137); and gtk-4.0/gtk.css,
+# btop/btop.conf, mpv/mpv.conf, qt6ct/qt6ct.conf, zed/settings.json,
+# qutebrowser/config.py, each taking in the theme's file, and Code's
+# settings.json (dark or light) the same way (ADR 0237). It sets GSettings'
 # color-scheme and gtk-theme for this account.
 simurvan theme apply --force ${THEME:+--theme "$THEME"}
 

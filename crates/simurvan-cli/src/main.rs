@@ -641,7 +641,8 @@ enum ThemeCmd {
     /// Check every built-in theme for contrast (WCAG AA).
     Check,
     /// Render a theme for an app (hyprland, foot, fuzzel, quickshell, mako, hyprlock, nvim, gtk4,
-    /// gtk3, btop, bat, fzf, lazygit, mpv) to stdout or --output.
+    /// gtk3, btop, bat, fzf, lazygit, mpv, imv, lazydocker, zed, qt, qutebrowser) to stdout or
+    /// --output.
     Render {
         target: String,
         /// A built-in theme; without it, `appearance.theme` from system.toml.
@@ -651,7 +652,7 @@ enum ThemeCmd {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Write the fourteen theme files in ~/.config (GTK 3's in
+    /// Write the nineteen theme files in ~/.config (GTK 3's in
     /// ~/.local/share) where the theme's text for them changed since
     /// simurvan last wrote them (ADR 0080; run at each login). A file
     /// changed since is kept as <file>.bak when written. A running
@@ -1329,7 +1330,9 @@ fn theme_apply_named(
                 path.display(),
                 kept.display()
             ),
-            theme_apply::Outcome::Unchanged | theme_apply::Outcome::Recorded => {}
+            theme_apply::Outcome::Unchanged
+            | theme_apply::Outcome::Recorded
+            | theme_apply::Outcome::Theirs => {}
         }
     }
     match &report.lock {
@@ -1379,17 +1382,31 @@ fn theme_apply_named(
 
 /// What became of the apps' own configs (ADR 0237), said.
 fn say_placed(report: &theme_apply::Report) {
+    for (path, t) in &report.theirs {
+        say!(
+            "kept {} as you have it: {} reads only that file, so it does not follow the theme. To follow it, move yours aside; the theme's is written there at the next login",
+            path.display(),
+            t.name()
+        );
+    }
     for (path, done, p) in &report.placed {
         match done {
-            theme_apply::PlacedConf::Placed => say!(
-                "wrote {}: yours to change; it takes in the theme's {}",
-                path.display(),
-                theme_apply::user_file(p.target).1
-            ),
+            theme_apply::PlacedConf::Placed => match p.target {
+                Some(t) => say!(
+                    "wrote {}: yours to change; it takes in the theme's {}",
+                    path.display(),
+                    theme_apply::user_file(t).1
+                ),
+                None => say!(
+                    "wrote {}: yours to change; {} follows the theme's dark or light",
+                    path.display(),
+                    p.app
+                ),
+            },
             theme_apply::PlacedConf::LeftOwn => say!(
-                "kept {} as you have it; it does not follow the theme. To follow it, add the line {}",
+                "kept {} as you have it; it does not follow the theme. To follow it, add {}",
                 path.display(),
-                p.line
+                p.line.replace('\n', " and ")
             ),
         }
     }

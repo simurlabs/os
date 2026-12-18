@@ -67,7 +67,8 @@ for t in night porcelain lapis soar calm sunrise lagoon valley dawn sunset; do
     # account that has never logged in to the desktop (one used over SSH
     # only), and each app's look before the first theme apply.
     install -d -- "$share/themes/apps/$t"
-    for a in gtk4:gtk-4.css gtk3:gtk-3.css btop:simurvan.theme bat:simurvan.tmTheme fzf:fzf-theme lazygit:lazygit-theme.yml mpv:simurvan-theme.conf; do
+    for a in gtk4:gtk-4.css gtk3:gtk-3.css btop:simurvan.theme bat:simurvan.tmTheme fzf:fzf-theme lazygit:lazygit-theme.yml mpv:simurvan-theme.conf \
+        imv:imv-config lazydocker:lazydocker.yml zed:zed.json qt:qt6ct.conf qutebrowser:qutebrowser.py; do
         "$BIN" theme render "${a%%:*}" --theme "$t" --output "$share/themes/apps/$t/${a#*:}"
     done
 done

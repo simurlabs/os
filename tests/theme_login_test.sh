@@ -3,12 +3,14 @@
 # the desktop starts, only to the generated files whose theme output
 # changed. With the real simurvan binary (SIMURVAN_BIN) and stand-ins for
 # Hyprland, client-env, leave-frame and systemd-cat:
-#   - setup-user writes the fourteen theme files (ADR 0064; ADR 0235 added
+#   - setup-user writes the nineteen theme files (ADR 0064; ADR 0235 added
 #     Neovim's, ADR 0237 the apps', GTK 3's under the data home) and places
 #     the person's own hyprlock.conf, which no theme change writes (ADR
-#     0137), and gtk-4.0/gtk.css, btop/btop.conf and mpv/mpv.conf from skel
-#     (ADR 0237), which no theme change writes either
-#   - a changed appearance.theme reaches all fourteen at the next login, and
+#     0137), and the apps' own configs from skel (gtk-4.0/gtk.css,
+#     btop/btop.conf, mpv/mpv.conf, qt6ct/qt6ct.conf, zed/settings.json,
+#     qutebrowser/config.py, Code's settings.json; ADR 0237), which no
+#     theme change writes either
+#   - a changed appearance.theme reaches all nineteen at the next login, and
 #     Hyprland starts with them already written
 #   - a login where nothing changed writes nothing (each file keeps its time)
 #   - an edited file is left alone until the theme changes, then written,
@@ -47,10 +49,11 @@ mkdir -p "$bin" "$h"
 # The real binary, a little slow: a session that did not wait for it would
 # start Hyprland before the files are written.
 printf '#!/bin/sh\nsleep 0.3\nexec %q "$@"\n' "$BIN" >"$bin/simurvan"
-# The fourteen generated files, under the home, and their targets.
+# The nineteen generated files, under the home, and their targets.
 files=(.config/hypr/simurvan-theme.lua .config/hypr/simurvan-hyprlock-theme.conf .config/simurvan/theme.json .config/foot/simurvan-theme.ini .config/fuzzel/simurvan-theme.ini .config/mako/simurvan-theme .config/simurvan/nvim-theme.lua
-    .config/gtk-4.0/simurvan-theme.css .local/share/themes/Simurvan/gtk-3.0/gtk.css .config/btop/themes/simurvan.theme .config/bat/themes/simurvan.tmTheme .config/simurvan/fzf-theme .config/simurvan/lazygit-theme.yml .config/mpv/simurvan-theme.conf)
-targets=(hyprland hyprlock quickshell foot fuzzel mako nvim gtk4 gtk3 btop bat fzf lazygit mpv)
+    .config/gtk-4.0/simurvan-theme.css .local/share/themes/Simurvan/gtk-3.0/gtk.css .config/btop/themes/simurvan.theme .config/bat/themes/simurvan.tmTheme .config/simurvan/fzf-theme .config/simurvan/lazygit-theme.yml .config/mpv/simurvan-theme.conf
+    .config/imv/config .config/lazydocker/config.yml .config/zed/themes/simurvan.json .config/qt6ct/colors/simurvan.conf .config/qutebrowser/simurvan-theme.py)
+targets=(hyprland hyprlock quickshell foot fuzzel mako nvim gtk4 gtk3 btop bat fzf lazygit mpv imv lazydocker zed qt qutebrowser)
 # Hyprland: what the theme files held the moment it started.
 cat >"$bin/Hyprland" <<'S'
 #!/usr/bin/env bash
@@ -87,13 +90,13 @@ E() { # E CMD...: as the person, with the stand-ins
         SIMURVAN_LEAVE_FRAME_CMD="$bin/leave-frame" SIMURVAN_SETUP_USER_CMD="$bin/setup-user" SIMURVAN_SKEL="$ROOT/system/usr/share/simurvan/skel" "$@"
 }
 login() { E bash "$B/session" >"$work/console" 2>&1; }
-is_theme() { # is_theme THEME: all fourteen files are THEME's render
+is_theme() { # is_theme THEME: all nineteen files are THEME's render
     local i
     for i in "${!files[@]}"; do
         cmp -s <("$BIN" theme render "${targets[$i]}" --theme "$1") "${c%/.config}/${files[$i]}" || return 1
     done
 }
-started_with() { # started_with THEME: Hyprland started with THEME's fourteen files
+started_with() { # started_with THEME: Hyprland started with THEME's nineteen files
     local i
     for i in "${!files[@]}"; do
         cmp -s <("$BIN" theme render "${targets[$i]}" --theme "$1") "$work/at-hyprland/${files[$i]//\//_}" || return 1
@@ -112,11 +115,13 @@ check "lock: setup-user placed hyprlock.conf from skel" cmp -s "$ROOT/system/usr
 # ADR 0237: the apps' own configs take the theme's files in; placed once.
 placed_from_skel() {
     local f
-    for f in gtk-4.0/gtk.css btop/btop.conf mpv/mpv.conf; do
+    for f in gtk-4.0/gtk.css btop/btop.conf mpv/mpv.conf qt6ct/qt6ct.conf zed/settings.json qutebrowser/config.py; do
         cmp -s "$ROOT/system/usr/share/simurvan/skel/$f" "$c/$f" || return 1
     done
+    # Code's, under its own name (with spaces).
+    cmp -s "$ROOT/system/usr/share/simurvan/skel/code-oss/settings.json" "$c/Code - OSS/User/settings.json"
 }
-check "apps: setup-user placed gtk.css, btop.conf and mpv.conf from skel" placed_from_skel
+check "apps: setup-user placed the apps' own configs from skel" placed_from_skel
 check "apps: GTK 3's theme is under the data home, not the config home" test -s "$h/.local/share/themes/Simurvan/gtk-3.0/gtk.css"
 echo '# my own btop line' >>"$c/btop/btop.conf"
 cp -- "$c/btop/btop.conf" "$work/btop-mine"
@@ -128,7 +133,7 @@ set_theme lapis
 fresh
 login
 check "login: Hyprland started" test -s "$work/hyprland"
-check "login: a changed appearance.theme reaches all fourteen files" is_theme lapis
+check "login: a changed appearance.theme reaches all nineteen files" is_theme lapis
 check "login: ... before Hyprland starts (it read lapis's files)" started_with lapis
 check "login: nothing on the console" test ! -s "$work/console"
 check "login: the files written are named in the journal (simurvan-theme)" grep -qs '^simurvan-theme: .*theme.json' "$work/journal"
@@ -153,7 +158,7 @@ check "edit: kept at a login where the theme did not change" cmp -s "$work/edite
 set_theme porcelain
 fresh
 login
-check "edit: the theme changed, all fourteen files are the new theme" is_theme porcelain
+check "edit: the theme changed, all nineteen files are the new theme" is_theme porcelain
 check "edit: the edited copy is kept as .bak" cmp -s "$work/edited" "$c/foot/simurvan-theme.ini.bak"
 check "edit: only the edited file got a .bak" test "$(find "$c" -name '*.bak' | wc -l)" -eq 1
 check "edit: the journal names the kept copy" grep -qs '^simurvan-theme: .*foot/simurvan-theme.ini.bak' "$work/journal"
@@ -219,9 +224,9 @@ check "new person: their entry file is Simurvan's (it loads the desktop)" cmp -s
 layer_placed() { local f; for f in monitors env input look apps autostart rules keys; do test -s "$c/simurvan/$f.lua" || return 1; done; }
 check "new person: ... with their user layer" layer_placed
 check "new person: ... and system.toml" grep -qx 'theme = "sunset"' "$c/simurvan/system.toml"
-check "new person: the theme's fourteen files" is_theme sunset
+check "new person: the theme's nineteen files" is_theme sunset
 check "new person: GTK 3's theme is under their data home" test -s "$h2/.local/share/themes/Simurvan/gtk-3.0/gtk.css"
-check "new person: gtk.css, btop.conf and mpv.conf placed from skel" placed_from_skel
+check "new person: the apps' own configs placed from skel" placed_from_skel
 check "new person: ... before Hyprland starts" started_with sunset
 check "new person: nothing on the console" test ! -s "$work/console"
 before=$(times)

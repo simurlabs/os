@@ -1,0 +1,5 @@
+// Code's settings, placed by Simurvan (ADR 0237): yours to change.
+{
+    // Dark or light as the desktop's theme is.
+    "window.autoDetectColorScheme": true
+}

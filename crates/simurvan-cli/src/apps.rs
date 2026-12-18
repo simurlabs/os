@@ -537,6 +537,30 @@ mod tests {
         assert_eq!(gone, ids(&["rust-analyzer"]));
     }
 
+    /// ADR 0237: every Qt app brings qt6ct, through which it takes the
+    /// theme's palette; removing one keeps it while another has it.
+    #[test]
+    fn every_qt_app_brings_qt6ct_and_keeps_it_for_the_others() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        for id in ["krita", "obs", "kdenlive", "qutebrowser", "telegram"] {
+            let a = c.find(id).expect(id);
+            assert!(a.packages.contains(&"qt6ct".to_owned()), "{id}");
+        }
+        let qt: Vec<&str> = c
+            .apps
+            .iter()
+            .filter(|a| a.packages.iter().any(|p| p == "qt6ct"))
+            .map(|a| a.id.as_str())
+            .collect();
+        assert_eq!(qt, ["qutebrowser", "krita", "obs", "kdenlive", "telegram"]);
+        let have = set(&["krita", "obs-studio", "qt6ct"]);
+        let gone = plan_remove(&c, &ids(&["krita"]), &have, &BTreeSet::new()).expect("plan");
+        assert_eq!(gone, ids(&["krita"]));
+        let have = set(&["krita", "qt6ct"]);
+        let gone = plan_remove(&c, &ids(&["krita"]), &have, &BTreeSet::new()).expect("plan");
+        assert_eq!(gone, ids(&["krita", "qt6ct"]));
+    }
+
     #[test]
     fn sizes_are_read_from_pacman_and_said_plainly() {
         let si = "Name            : rust\nInstalled Size  : 435.20 MiB\n\nName            : zls\nInstalled Size  : 900.00 KiB\n\nName            : jdk\nInstalled Size  : 1.50 GiB\n";

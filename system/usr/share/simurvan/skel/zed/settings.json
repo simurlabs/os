@@ -1,0 +1,6 @@
+// Zed's settings, placed by Simurvan (ADR 0237): yours to change.
+{
+  // The desktop theme's colours (themes/simurvan.json, written again when
+  // the theme changes).
+  "theme": "Simurvan"
+}

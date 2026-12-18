@@ -403,7 +403,7 @@ wait_until() { # wait_until SECONDS CMD...: true once CMD is
 # saman's home is made as an install from before ADR 0080 with one stale
 # file would be: no record, and foot's theme file another theme's (the
 # terminal is not on the screen at the login). At the login: that file is
-# the configured theme's again, its old copy kept as .bak, the fourteen
+# the configured theme's again, its old copy kept as .bak, the nineteen
 # files on record (a key is a lowercase name, `hyprlock-theme` with a hyphen
 # since ADR 0137, `gtk4` and `gtk3` with a digit since ADR 0237), and the
 # shell's theme.json, already right, not written (its time kept).
@@ -419,10 +419,10 @@ theme_login_check() {
     want=$(runuser -u saman -- env HOME=/home/saman simurvan theme render foot 2>&1)
     got=$(cat -- "$THEME_C/foot/simurvan-theme.ini" 2>&1)
     [[ $got == "$want" ]] && grep -qF -- '--theme lapis' "$THEME_C/foot/simurvan-theme.ini.bak" 2>/dev/null &&
-        [[ $(grep -c $'^[a-z][a-z0-9-]*\t[0-9a-f]\{64\}$' "$THEME_RECORD" 2>/dev/null) == 14 ]] &&
+        [[ $(grep -c $'^[a-z][a-z0-9-]*\t[0-9a-f]\{64\}$' "$THEME_RECORD" 2>/dev/null) == 19 ]] &&
         [[ $(stat -c %y -- "$THEME_C/simurvan/theme.json" 2>&1) == "$(cat "$STATE/theme-json-time")" ]] &&
         journalctl -b -q --no-pager -o cat -t simurvan-theme 2>/dev/null | grep -qF 'foot/simurvan-theme.ini.bak' &&
-        pass "ADR 0080: the login applied the theme again: a stale foot theme file is the configured theme's, its copy kept as .bak, theme.json untouched, fourteen files on record (Neovim's since ADR 0235, the apps' since ADR 0237)" ||
+        pass "ADR 0080: the login applied the theme again: a stale foot theme file is the configured theme's, its copy kept as .bak, theme.json untouched, nineteen files on record (Neovim's since ADR 0235, the apps' since ADR 0237)" ||
         fail "ADR 0080 theme at login" "$(head -n 2 "$THEME_C/foot/simurvan-theme.ini" 2>&1); bak: $(head -n 1 "$THEME_C/foot/simurvan-theme.ini.bak" 2>&1); record: $(cat "$THEME_RECORD" 2>&1); theme.json $(stat -c %y -- "$THEME_C/simurvan/theme.json" 2>&1) was $(cat "$STATE/theme-json-time" 2>&1); journal: $(journalctl -b -q --no-pager -o cat -t simurvan-theme 2>&1 | tail -n 8)"
 }
 
@@ -645,10 +645,12 @@ login_screen() {
         grep -qx 'gtk-icon-theme-name=Yaru' /etc/xdg/gtk-3.0/settings.ini && grep -qx 'gtk-icon-theme-name=Yaru' /etc/xdg/gtk-4.0/settings.ini &&
         pass "ADR 0236: the icon theme is Yaru for saman (GSettings $icon_theme), Adwaita behind it" ||
         fail "ADR 0236 icon theme" "gsettings: $icon_theme; $(grep -h Inherits /usr/share/icons/Yaru/index.theme 2>&1); $(cat /etc/xdg/gtk-3.0/settings.ini 2>&1)"
-    # ADR 0237: every app follows the theme. GSettings has the theme's
+    # ADR 0237: all supported apps follow the theme. GSettings has the theme's
     # dark or light and the GTK 3 theme Simurvan, drawn over adw-gtk3; GTK
     # 4's file is the theme's render, taken in by the gtk.css placed from
-    # skel; Chromium's new profiles start on the GTK theme.
+    # skel; imv's config is the theme's; the Qt apps' qt6ct.conf, Zed's
+    # settings and qutebrowser's config.py are placed from skel; Chromium's
+    # new profiles start on the GTK theme.
     local scheme gtk3 want_scheme
     scheme=$(runuser -u saman -- env HOME=/home/saman gsettings get org.gnome.desktop.interface color-scheme 2>&1)
     gtk3=$(runuser -u saman -- env HOME=/home/saman gsettings get org.gnome.desktop.interface gtk-theme 2>&1)
@@ -658,9 +660,13 @@ login_screen() {
         cmp -s <(runuser -u saman -- env HOME=/home/saman simurvan theme render gtk4 2>&1) /home/saman/.config/gtk-4.0/simurvan-theme.css &&
         cmp -s <(runuser -u saman -- env HOME=/home/saman simurvan theme render gtk3 2>&1) /home/saman/.local/share/themes/Simurvan/gtk-3.0/gtk.css &&
         grep -q 'simurvan-theme.css' /home/saman/.config/gtk-4.0/gtk.css &&
+        cmp -s <(runuser -u saman -- env HOME=/home/saman simurvan theme render imv 2>&1) /home/saman/.config/imv/config &&
+        cmp -s /usr/share/simurvan/skel/qt6ct/qt6ct.conf /home/saman/.config/qt6ct/qt6ct.conf &&
+        cmp -s /usr/share/simurvan/skel/zed/settings.json /home/saman/.config/zed/settings.json &&
+        cmp -s /usr/share/simurvan/skel/qutebrowser/config.py /home/saman/.config/qutebrowser/config.py &&
         [[ -d /usr/share/themes/adw-gtk3-dark/gtk-3.0 ]] &&
         grep -q '"system_theme": 1' /usr/lib/chromium/initial_preferences &&
-        pass "ADR 0237: the apps follow the theme (GSettings $scheme, gtk-theme $gtk3, GTK 4 and GTK 3 files the theme's)" ||
+        pass "ADR 0237: the apps follow the theme (GSettings $scheme, gtk-theme $gtk3, GTK 4, GTK 3 and imv files the theme's, the Qt, Zed and qutebrowser configs placed)" ||
         fail "ADR 0237 apps" "color-scheme $scheme (want $want_scheme), gtk-theme $gtk3; $(head -n 3 /home/saman/.local/share/themes/Simurvan/gtk-3.0/gtk.css 2>&1); $(cat /home/saman/.config/gtk-4.0/gtk.css 2>&1)"
     # The shell must be on it too: its island and rail are layer surfaces.
     local layers
