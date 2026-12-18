@@ -621,15 +621,20 @@ login_screen() {
         command -v "$a" >/dev/null || missing_apps+=" $a"
     done
     [[ -z $missing_apps ]] && pass "the default apps and developer tools are installed" || fail "default apps" "missing:$missing_apps"
-    # Chromium is not on the ISO: on this first boot with internet,
-    # simurvan-apps-online installs it through simurvan update (its own
-    # snapshot pair) and disables itself.
-    local chromium_pre
-    chromium_pre=$(snapper --no-dbus -c root list --columns number,type,description 2>/dev/null | grep -c 'pre .*simurvan update')
-    command -v chromium >/dev/null && ! systemctl is-enabled --quiet simurvan-apps-online.service &&
-        ((chromium_pre >= 1)) && simurvan doctor 2>&1 | grep -E '^\[ ok \] apps ' | grep -vq pending &&
-        pass "Chromium installed on the first boot with internet, through simurvan update ($(pacman -Q chromium))" ||
-        fail "apps-online" "$(journalctl -b -u simurvan-apps-online.service --no-pager 2>&1 | tail -n 30)"
+    # Chromium is on the medium since ADR 0233: the install put it there,
+    # and simurvan-apps-online, finding it, installs nothing (no update, no
+    # snapshot pair of its own) and disables itself.
+    local essentials missing_essentials=
+    for essentials in chromium lazygit lua-language-server mpv papers ttf-jetbrains-mono-nerd; do
+        pacman -Q "$essentials" >/dev/null 2>&1 || missing_essentials+=" $essentials"
+    done
+    [[ -z $missing_essentials ]] && command -v chromium >/dev/null &&
+        ! systemctl is-enabled --quiet simurvan-apps-online.service &&
+        journalctl -b -u simurvan-apps-online.service --no-pager 2>&1 | grep -q 'installed: chromium' &&
+        ! journalctl -b -u simurvan-apps-online.service --no-pager 2>&1 | grep -q 'installing:' &&
+        simurvan doctor 2>&1 | grep -E '^\[ ok \] apps ' | grep -vq pending &&
+        pass "the essential apps came with the install ($(pacman -Q chromium)); simurvan-apps-online found Chromium and stood down" ||
+        fail "essential apps" "missing:$missing_essentials $(journalctl -b -u simurvan-apps-online.service --no-pager 2>&1 | tail -n 30)"
     [[ $(runuser -l saman -c 'xdg-mime query default inode/directory' 2>/dev/null) == org.gnome.Nautilus.desktop ]] &&
         pass "folders open in Nautilus for saman" || fail "xdg default" "$(cat /home/saman/.config/mimeapps.list 2>&1)"
     # The shell must be on it too: its island and rail are layer surfaces.
@@ -1419,6 +1424,13 @@ stage4() {
     [[ ! -e /boot/simurvan/trial && ! -e /boot/simurvan/trial-failed && -z $(efivar LoaderEntryDefault) ]] &&
         pass "L the trial confirmed them: the normal entry is the default" || fail "L boot check" "$(journalctl -b -u simurvan-boot-check.service --no-pager | tail -n3)"
     [[ $(sha /boot/initramfs-linux.img) == $(cat "$STATE/initramfs.i") ]] && pass "L with the restored initramfs" || fail "L initramfs"
+    # The boot check takes the trial file away while it still holds the
+    # update lock; it is waited for, as at boot 3, so the recovery below
+    # is not refused as "another update is running".
+    for i in $(seq 1 60); do
+        systemctl list-jobs --no-legend --plain 2>/dev/null | grep -q simurvan-boot-check || break
+        sleep 1
+    done
     local o
     o=$(out_of simurvan update --recover)
     grep -q 'exit=0' <<<"$o" && grep -q 'No unfinished update' <<<"$o" && pass "L nothing left to recover" || fail "L recover" "$o"
