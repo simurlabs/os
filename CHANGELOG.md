@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The Yaru icon theme; ADR 0236)
+
+- The desktop's icons are the Yaru icon theme: in Nautilus and other GTK apps, and in the Simurvan menu's apps and the bar. Adwaita fills in any icon Yaru does not have. It is our own package, `yaru-icon-theme`, built from the theme's pinned release (the icons alone, CC BY-SA 4.0, about 42 MiB installed), on the ISO and installed with the system. Your own icon theme setting still wins. A machine installed earlier gets it with `sudo pacman -S yaru-icon-theme`.
+- Tests: `tests/icon_theme_test.sh` (in CI: the pinned tarball built by its own recipe, the icons alone with Adwaita behind them, the defaults read back from GSettings, the session's shell setting), `step_9_installs_and_checks_the_yaru_icon_theme_from_the_medium`, `tests/iso_test.sh`, and the ISO E2E guest's check of saman's icon theme.
+
 ### Added (Simurvan's Neovim; ADR 0235)
 
 - Neovim opens as Simurvan's own editor until you make a `~/.config/nvim` of your own (which always wins; nothing is written to your home). It is whole from its first start with no network: its plugins and tree-sitter parsers are a pinned package, `simurvan-nvim`, installed with the system from the ISO, and its language servers, formatters, linters and debuggers come from packages, each used only when it is installed. Nothing is ever downloaded.

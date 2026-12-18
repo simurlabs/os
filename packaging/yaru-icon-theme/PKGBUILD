@@ -1,0 +1,99 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# The Yaru icon theme, Simurvan's default icon theme (ADR 0236): built from
+# its upstream release tarball, pinned by tag and SHA-256, into one package
+# of the [simurvan] repository, since the pinned snapshot's repositories do
+# not carry it.
+#
+# The defaults that name it come with it, so they name it only where it is:
+# GTK's settings (settings.ini, as /etc/xdg/gtk-3.0 and /etc/xdg/gtk-4.0)
+# and the GSettings default (90_simurvan.gschema.override). Shipped by the
+# simurvan package instead, they would name a theme a machine installed
+# before this does not have, and GTK 4 (Nautilus), which looks in no theme
+# but the one named, what it inherits and hicolor, would lose Adwaita's
+# icons there. The Simurvan desktop shell's QS_ICON_THEME is set by the
+# session where this theme is installed (system/usr/share/simurvan/hypr/
+# env.lua).
+#
+# Only the icon theme is packaged. Every other component is off except
+# `gtk`: the icons component reads the GTK component's colour definitions
+# while it is configured (icons/meson.build, gtk_yaru_colors_defs), and
+# fails without them. The GTK theme it builds is not packaged: package()
+# installs into a staging root and takes usr/share/icons alone of it. No accent
+# colours (`accent-colors=` empty): the two flavours Yaru and Yaru-dark.
+# The options not named below are off by default in meson_options.txt.
+#
+# Adwaita is the fallback: the theme's own index.theme inherits hicolor
+# alone, and this one inherits Adwaita first (`Inherits=Adwaita,hicolor`),
+# so an icon Yaru lacks is Adwaita's. GTK 3 looks in Adwaita by itself;
+# GTK 4 (Nautilus) and Qt (the shell) only through this line.
+#
+# Licence: the icons are CC-BY-SA-4.0 (the project's README, "Copying or
+# Reusing", and icons/LICENSE_CCBYSA, installed with icons/AUTHORS). Its
+# scripts are GPL-3.0, and none of them is packaged.
+#
+# x86_64 only, though its files are the same on every architecture: an
+# `any` recipe is one the aarch64 copy (ADR 0017) builds too, which would
+# add meson, sassc, glib2-devel and adwaita-icon-theme to that copy's roots
+# (none is in packaging/aarch64.lock) and fail its closure check until a
+# new lock, and that copy carries no GTK, Nautilus or Quickshell to use
+# the icons yet. `any` is one line once it does.
+#
+# Moving the pin: pkgver to the new release tag and its SHA-256 together
+# (download it and take `sha256sum`), then check the options below against
+# that tag's meson_options.txt; tests/icon_theme_test.sh builds the result
+# from the pinned tarball and checks it.
+
+pkgname=yaru-icon-theme
+pkgver=27.04.0
+pkgrel=1
+pkgdesc='The Yaru icon theme (Simurvan build: the icons alone, Adwaita as the fallback)'
+arch=(x86_64)
+url='https://github.com/ubuntu/yaru'
+license=(CC-BY-SA-4.0)
+depends=(adwaita-icon-theme hicolor-icon-theme)
+makedepends=(meson sassc glib2-devel)
+options=(!debug !strip)
+backup=(etc/xdg/gtk-3.0/settings.ini etc/xdg/gtk-4.0/settings.ini)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
+        settings.ini
+        90_simurvan.gschema.override)
+sha256sums=('81001ff7dd1e6cd992f3b5db393e56993377d852e95d3538660ddeedd430a58a'
+            'a53166ce7ebcfbb131f9be5fb6f9de7f01f3cda3961d742072a684534342b81d'
+            '1d92de6336db891829611bcc1849fc1af22b409f2cad71c4ad19e69e1f7de2c0')
+
+_meson_options=(
+    -Dicons=true
+    -Dgtk=true
+    -Dgnome-shell=false
+    -Dgtksourceview=false
+    -Dmetacity=false
+    -Dsounds=false
+    -Dsessions=false
+    -Ddefault=true
+    -Ddark=true
+    -Daccent-colors=
+)
+
+build() {
+    meson setup --prefix=/usr --buildtype=plain --wrap-mode=nodownload \
+        "${_meson_options[@]}" "yaru-$pkgver" build
+    meson compile -C build
+}
+
+package() {
+    local stage=$srcdir/stage
+    rm -rf -- "$stage"
+    meson install -C build --no-rebuild --destdir "$stage"
+    install -d -- "$pkgdir/usr/share/icons"
+    cp -a -- "$stage/usr/share/icons/Yaru" "$stage/usr/share/icons/Yaru-dark" "$pkgdir/usr/share/icons/"
+    sed -i 's/^Inherits=hicolor$/Inherits=Adwaita,hicolor/' "$pkgdir/usr/share/icons/Yaru/index.theme"
+    grep -qx 'Inherits=Adwaita,hicolor' "$pkgdir/usr/share/icons/Yaru/index.theme" || {
+        echo "Yaru's index.theme does not inherit hicolor alone any more: check its Inherits line" >&2
+        return 1
+    }
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" \
+        "yaru-$pkgver/icons/LICENSE_CCBYSA" "yaru-$pkgver/icons/AUTHORS"
+    install -Dm644 settings.ini "$pkgdir/etc/xdg/gtk-3.0/settings.ini"
+    install -Dm644 settings.ini "$pkgdir/etc/xdg/gtk-4.0/settings.ini"
+    install -Dm644 -t "$pkgdir/usr/share/glib-2.0/schemas" 90_simurvan.gschema.override
+}

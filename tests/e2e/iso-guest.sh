@@ -625,7 +625,7 @@ login_screen() {
     # and simurvan-apps-online, finding it, installs nothing (no update, no
     # snapshot pair of its own) and disables itself.
     local essentials missing_essentials=
-    for essentials in chromium lazygit lua-language-server mpv papers ttf-jetbrains-mono-nerd python-debugpy simurvan-nvim; do
+    for essentials in chromium lazygit lua-language-server mpv papers ttf-jetbrains-mono-nerd python-debugpy simurvan-nvim yaru-icon-theme; do
         pacman -Q "$essentials" >/dev/null 2>&1 || missing_essentials+=" $essentials"
     done
     [[ -z $missing_essentials ]] && command -v chromium >/dev/null &&
@@ -637,6 +637,14 @@ login_screen() {
         fail "essential apps" "missing:$missing_essentials $(journalctl -b -u simurvan-apps-online.service --no-pager 2>&1 | tail -n 30)"
     [[ $(runuser -l saman -c 'xdg-mime query default inode/directory' 2>/dev/null) == org.gnome.Nautilus.desktop ]] &&
         pass "folders open in Nautilus for saman" || fail "xdg default" "$(cat /home/saman/.config/mimeapps.list 2>&1)"
+    # ADR 0236: the Yaru icon theme is the default for GTK (its settings
+    # and GSettings, which Nautilus reads) and the shell, Adwaita behind it.
+    local icon_theme
+    icon_theme=$(runuser -u saman -- env HOME=/home/saman gsettings get org.gnome.desktop.interface icon-theme 2>&1)
+    [[ $icon_theme == "'Yaru'" ]] && grep -qx 'Inherits=Adwaita,hicolor' /usr/share/icons/Yaru/index.theme &&
+        grep -qx 'gtk-icon-theme-name=Yaru' /etc/xdg/gtk-3.0/settings.ini && grep -qx 'gtk-icon-theme-name=Yaru' /etc/xdg/gtk-4.0/settings.ini &&
+        pass "ADR 0236: the icon theme is Yaru for saman (GSettings $icon_theme), Adwaita behind it" ||
+        fail "ADR 0236 icon theme" "gsettings: $icon_theme; $(grep -h Inherits /usr/share/icons/Yaru/index.theme 2>&1); $(cat /etc/xdg/gtk-3.0/settings.ini 2>&1)"
     # The shell must be on it too: its island and rail are layer surfaces.
     local layers
     for _ in $(seq 1 30); do

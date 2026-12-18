@@ -6,13 +6,14 @@
 #
 #   packaging/build-packages.sh OUT_DIR [--bin PREBUILT_SIMURVAN] [--quickshell]
 #                                       [--hyprland] [--plymouth] [--greetd]
-#                                       [--simurvan-nvim] [--nvidia-580xx]
-#                                       [--broadcom-wl-dkms] [--only PACKAGE]...
+#                                       [--simurvan-nvim] [--yaru-icon-theme]
+#                                       [--nvidia-580xx] [--broadcom-wl-dkms]
+#                                       [--only PACKAGE]...
 #
 # --only builds just the named packages (simurvan, simurvan-keyring,
 # simurvan-snapshot, quickshell, hyprland, plymouth, greetd, simurvan-nvim,
-# nvidia-580xx for both packages of --nvidia-580xx, broadcom-wl-dkms, linux-t2,
-# linux-surface): installer/install.sh needs only the keyring to trust the
+# yaru-icon-theme, nvidia-580xx for both packages of --nvidia-580xx,
+# broadcom-wl-dkms, linux-t2, linux-surface): installer/install.sh needs only the keyring to trust the
 # repository, with no Rust build.
 #
 # linux-t2 and linux-surface, Simurvan's hardware kernels (ADR 0068
@@ -34,6 +35,11 @@
 # and the tree-sitter parsers it compiles. Its compiled parsers are not
 # known to come out the same bytes twice, so the Packages workflow builds
 # it only when its version is not published, like the four above.
+#
+# --yaru-icon-theme builds the Yaru icon theme, the desktop's default icon
+# theme (ADR 0236), from its pinned release tarball. makepkg stamps its
+# files with the build's time, so a rebuild is not the same bytes either:
+# built only when its version is not published, like the five above.
 #
 # --nvidia-580xx builds NVIDIA's 580 legacy driver (ADR 0042 H2b):
 # nvidia-580xx-utils, and nvidia-580xx, the kernel modules for the
@@ -61,6 +67,7 @@ HYPRLAND=0
 PLYMOUTH=0
 GREETD=0
 NVIM=0
+YARU=0
 NVIDIA580=0
 BROADCOMWL=0
 ONLY=()
@@ -73,10 +80,11 @@ while (($#)); do
         --plymouth) PLYMOUTH=1 ;;
         --greetd) GREETD=1 ;;
         --simurvan-nvim) NVIM=1 ;;
+        --yaru-icon-theme) YARU=1 ;;
         --nvidia-580xx) NVIDIA580=1 ;;
         --broadcom-wl-dkms) BROADCOMWL=1 ;;
         --only)
-            [[ ${2:-} =~ ^(simurvan|simurvan-keyring|simurvan-snapshot|quickshell|hyprland|plymouth|greetd|simurvan-nvim|nvidia-580xx|broadcom-wl-dkms|linux-t2|linux-surface)$ ]] ||
+            [[ ${2:-} =~ ^(simurvan|simurvan-keyring|simurvan-snapshot|quickshell|hyprland|plymouth|greetd|simurvan-nvim|yaru-icon-theme|nvidia-580xx|broadcom-wl-dkms|linux-t2|linux-surface)$ ]] ||
                 { echo "--only: not a package here: ${2:-}" >&2; exit 2; }
             ONLY+=("$2")
             shift ;;
@@ -169,6 +177,7 @@ if ((${#ONLY[@]})); then
             plymouth) PLYMOUTH=1 ;;
             greetd) GREETD=1 ;;
             simurvan-nvim) NVIM=1 ;;
+            yaru-icon-theme) YARU=1 ;;
             nvidia-580xx) NVIDIA580=1 ;;
             broadcom-wl-dkms) BROADCOMWL=1 ;;
             linux-t2 | linux-surface) KERNELS+=("$p") ;;
@@ -217,6 +226,7 @@ if ((HYPRLAND)); then own_build hyprland; fi
 if ((PLYMOUTH)); then own_build plymouth; fi
 if ((GREETD)); then own_build greetd; fi
 if ((NVIM)); then own_build simurvan-nvim; fi
+if ((YARU)); then own_build yaru-icon-theme; fi
 # The user space first: the modules' package depends on it.
 if ((NVIDIA580)); then own_build nvidia-580xx-utils && own_build nvidia-580xx; fi
 if ((BROADCOMWL)); then own_build broadcom-wl-dkms; fi

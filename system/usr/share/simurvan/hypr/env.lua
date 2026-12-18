@@ -10,6 +10,16 @@ hl.env("XCURSOR_THEME", "Adwaita")
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")
+-- The Simurvan desktop shell's icons (the menu's apps, the bar's windows)
+-- from the Yaru icon theme, as GTK's (ADR 0236); its index.theme inherits
+-- Adwaita, then hicolor, for what it lacks. Only where it is installed (the
+-- yaru-icon-theme package, which also names it for GTK): a theme Qt cannot
+-- find leaves the shell hicolor alone.
+local yaru = io.open((os.getenv("SIMURVAN_ROOT") or "") .. "/usr/share/icons/Yaru/index.theme", "r")
+if yaru then
+    yaru:close()
+    hl.env("QS_ICON_THEME", "Yaru")
+end
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
 hl.env("GDK_BACKEND", "wayland,x11")
 hl.env("MOZ_ENABLE_WAYLAND", "1")

@@ -79,14 +79,15 @@ jobs:
       - run: bash packaging/pacman-fetch.sh --needed base-devel rust git jq pacman-contrib gnupg curl && pacman -S --noconfirm --needed base-devel rust git jq pacman-contrib gnupg curl
       # Quickshell (ADR 0015), Hyprland (ADR 0038), Plymouth and greetd (ADR
       # 0049) take minutes to build and a rebuild is never the same bytes;
-      # simurvan-nvim's compiled parsers (ADR 0235) are not known to be:
-      # build each only when its version is not published yet.
+      # simurvan-nvim's compiled parsers (ADR 0235) are not known to be, and
+      # the Yaru icon theme (ADR 0236) carries its build's time: build each
+      # only when its version is not published yet.
       - name: Build
         run: |
           set -eu
           . packaging/repo.conf
           # Read again on a dropped connection or a 5xx; only a 404 (no
-          # testing database yet) builds all five. Any other answer
+          # testing database yet) builds all six. Any other answer
           # stops: an unread database rebuilt all of them, and the publish
           # then stopped on each already published (audit RX-CI-1).
           code=$(curl -sSL --retry 5 --retry-delay 2 -o testing.db -w '%{http_code}' "$REPO_URL/testing/$REPO_NAME.db") || code=000
@@ -96,7 +97,7 @@ jobs:
           *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
           esac
           extra=
-          for p in quickshell hyprland plymouth greetd simurvan-nvim; do
+          for p in quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme; do
             v=$(bash -c '. "$1"; echo "$pkgver-$pkgrel"' _ "packaging/$p/PKGBUILD")
             if [ -s testing.db ] &&
                tar -xzOf testing.db --wildcards '*/desc' | grep -qx "$p-$v-x86_64.pkg.tar.zst"; then
@@ -105,7 +106,7 @@ jobs:
               extra="$extra --$p"
             fi
           done
-          # shellcheck disable=SC2086  # zero to five words
+          # shellcheck disable=SC2086  # zero to six words
           bash packaging/build-packages.sh out $extra
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

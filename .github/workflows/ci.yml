@@ -386,6 +386,17 @@ jobs:
       - run: pacman -S --noconfirm --needed neovim neovim-lspconfig tree-sitter-bash tree-sitter-javascript tree-sitter-python tree-sitter-rust lua-language-server fzf ripgrep fd git gcc curl util-linux && bash tests/nvim_test.sh target/debug/simurvan
         env:
           NVIM_SOURCE_CACHE: /var/cache/simurvan-nvim-sources
+      # The Yaru icon theme (ADR 0236): its pinned tarball, kept between runs
+      # by the PKGBUILD (every run still checks its SHA-256), built by the
+      # PKGBUILD's own functions; the icons alone, Adwaita behind them, and
+      # the defaults that name it (GTK, GSettings read back, the shell).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/simurvan-yaru-sources
+          key: yaru-sources-${{ hashFiles('packaging/yaru-icon-theme/PKGBUILD') }}
+      - run: pacman -S --noconfirm --needed meson sassc glib2-devel adwaita-icon-theme gsettings-desktop-schemas curl python && bash tests/icon_theme_test.sh
+        env:
+          YARU_SOURCE_CACHE: /var/cache/simurvan-yaru-sources
       # ADR 0160 (audit RX-UI-6): the lid closed with another screen on
       # turns the laptop's panel off, on the desktop and the login screen.
       - run: bash tests/lid_test.sh

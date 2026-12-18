@@ -1,0 +1,8 @@
+# The Yaru icon theme is the desktop's default (ADR 0236), with Adwaita
+# behind it (its index.theme inherits Adwaita, then hicolor). GTK reads this
+# key on Wayland, itself or through the settings portal, and Nautilus with
+# it; the person's own setting (gsettings set) wins. Installed by
+# yaru-icon-theme, so only where the theme is; glib2's pacman hook compiles
+# it.
+[org.gnome.desktop.interface]
+icon-theme='Yaru'

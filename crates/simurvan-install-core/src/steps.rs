@@ -2796,7 +2796,8 @@ fn install_steps<E: Exec>(
     // 9. Simurvan's packages from the ISO, its repository, snapper, login.
     // Its own builds of the snapshot's quickshell, hyprland, plymouth and
     // greetd (ADR 0015, 0038, 0049) replace the snapshot's; simurvan-nvim
-    // is Simurvan's Neovim, its plugins and parsers (ADR 0235).
+    // is Simurvan's Neovim, its plugins and parsers (ADR 0235), and
+    // yaru-icon-theme the desktop's icon theme (ADR 0236).
     begin(9, progress);
     target_mounted(m, STEPS[9], mnt, &root, &esp)?;
     let mut files = Vec::new();
@@ -2808,6 +2809,7 @@ fn install_steps<E: Exec>(
         "plymouth-",
         "greetd-",
         "simurvan-nvim-",
+        "yaru-icon-theme-",
         "simurvan-",
     ] {
         let f = iso_pkg(m, env, STEPS[9], p)?;
@@ -2853,6 +2855,7 @@ fn install_steps<E: Exec>(
         "plymouth",
         "greetd",
         "simurvan-nvim",
+        "yaru-icon-theme",
     ] {
         chroot(m, env, STEPS[9], &["pacman", "-Qkk", p])?;
     }
@@ -4393,6 +4396,7 @@ mod install_tests {
             "plymouth-26.134.222-3.1-x86_64",
             "greetd-0.10.3-2.1-x86_64",
             "simurvan-nvim-2026.12.18-1-x86_64",
+            "yaru-icon-theme-27.04.0-1-x86_64",
             "simurvan-0.0.1.r1.gabc-1-x86_64",
         ] {
             w(&format!("usr/local/share/simurvan/pkgs/{p}.pkg.tar.zst"), p);
@@ -6923,10 +6927,51 @@ mod install_tests {
             files.contains(&"/var/tmp/simurvan-0.0.1.r1.gabc-1-x86_64.pkg.tar.zst"),
             "{seen:?}"
         );
-        assert_eq!(files.len(), 8, "{add}");
+        assert_eq!(files.len(), 9, "{add}");
         let checked = seen
             .iter()
             .position(|l| l == "arch-chroot /mnt pacman -Qkk simurvan-nvim");
+        let added = seen.iter().position(|l| *l == add);
+        assert!(checked.is_some() && added < checked, "{seen:?}");
+    }
+
+    #[test]
+    fn step_9_installs_and_checks_the_yaru_icon_theme_from_the_medium() {
+        // ADR 0236: the desktop's icon theme is an own package of the
+        // medium, installed in the same transaction as simurvan (whose
+        // GTK, GSettings and shell defaults name it) and checked file by
+        // file like the others.
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::firmware::keeps(t.path(), script(), OWN_ESP),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        let seen = m.exec.seen();
+        let add = seen
+            .iter()
+            .find(|l| l.starts_with("arch-chroot /mnt pacman -U --noconfirm --needed "))
+            .cloned()
+            .unwrap_or_default();
+        let files: Vec<&str> = add
+            .split(' ')
+            .filter(|w| w.starts_with("/var/tmp/"))
+            .collect();
+        assert!(
+            files.contains(&"/var/tmp/yaru-icon-theme-27.04.0-1-x86_64.pkg.tar.zst"),
+            "{add}"
+        );
+        assert!(
+            files.contains(&"/var/tmp/simurvan-0.0.1.r1.gabc-1-x86_64.pkg.tar.zst"),
+            "{add}"
+        );
+        let checked = seen
+            .iter()
+            .position(|l| l == "arch-chroot /mnt pacman -Qkk yaru-icon-theme");
         let added = seen.iter().position(|l| *l == add);
         assert!(checked.is_some() && added < checked, "{seen:?}");
     }
