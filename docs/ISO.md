@@ -61,7 +61,8 @@ live initramfs mounts `root.btrfs`'s `@` read-only from the medium, the layer
 over it and a tmpfs over both; the live root is the same files as before.
 Copying the root to RAM is then off unless `copytoram=y` is on the kernel
 command line. A release build may carry it too, when the ISO stays under
-GitHub's 2 GiB by the release margin; both decide on the sizes the build
+2048 MiB by the release margin (ADR 0089's bound, kept for the block image
+when the ISO's own check became an 8 GiB cap); both decide on the sizes the build
 measures (the log prints the image's size, how much of it btrfs uses, the
 layer and the verdict), and today's image is too large for either (ADR
 0089 decision 6). Without the image the live root is `airootfs.sfs` alone,

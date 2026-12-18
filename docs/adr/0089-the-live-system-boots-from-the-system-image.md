@@ -154,3 +154,15 @@ register a second device with the UUID of a mounted single-device btrfs
 target only after the change; this is not yet seen in a VM. archiso's
 `checksum=y` and `verify=y` cover `airootfs.sfs`, the layer, not the image;
 the medium check (0025) covers both.
+
+## Amendment (2026-12-18): the release bound for the block image is kept
+
+The release ISO's own check is now an 8 GiB safety cap (ADR 0045,
+amendment of 2026-12-18): it is on archive.org, not a GitHub release file.
+Decision 5's release bound for carrying the block image (2048 MiB less
+`ISO_MARGIN_MIB`, 1984 MiB; `root_image_carry`) came from the old limit
+but is kept as it is, now as this ADR's own bound: raising it would put
+the block image (about 3.5 GiB, ADR 0233) on every release medium, which
+changes what the release live system boots from and outgrows the 4 GiB
+sticks of the medium test, a decision of its own. Its messages no longer
+name GitHub. `iso_size_check` stays the last word on the ISO's size.

@@ -91,3 +91,12 @@ so a copy from any host is as good as GitHub's once its signature checks.
   growth rather than a host's limit; raising it is a decision of its own.
 - Releases before this ADR keep their ISO on GitHub; docs/INSTALL.md says
   both.
+
+## Amendment (2026-12-18): the size guard
+
+The consequence above ("`iso/build.sh`'s size guard is unchanged ...
+raising it is a decision of its own") was decided: a release ISO is now
+held to an 8 GiB safety cap, with no margin, and the 2 GiB rule is gone
+from the build (ADR 0045, amendment of 2026-12-18). The publish path was
+checked again: `publish` (`packaging/release-iso.sh`) uploads only the
+`.download.md`, `.sha256` and `.sig`, never the ISO.

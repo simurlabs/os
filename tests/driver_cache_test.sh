@@ -7,7 +7,8 @@
 # lib32- package, a file without its signature, a signature that does not
 # verify, a package that does not install onto the image from the cache
 # alone, a package left out that does not resolve onto the image from the
-# snapshot, a cache over CACHE_MAX_MIB, an ISO inside the margin). The real
+# snapshot, a cache over CACHE_MAX_MIB, a release ISO at or over its 8 GiB
+# safety cap). The real
 # cache is built by the ISO build and checked there. Needs bash,
 # coreutils; no root, no network.
 set -uo pipefail
@@ -113,16 +114,24 @@ mv -f "$W/deps.good" "$W/deps"
 check "and the cache builds again without it" D
 check "the conf's LEAVE_OUT is what the build reads" bash -c "source '$ROOT/iso/driver-cache.conf' && [[ \$LEAVE_OUT == 'nvidia-open nvidia-utils nvidia-prime libva-nvidia-driver linux-firmware-marvell broadcom-wl-dkms dkms linux-headers' && \$ISO_MARGIN_MIB == 64 ]]"
 
-# ---- the release ISO's size guard (ADR 0045)
-S() { bash -c 'source "$1/iso/compression.sh" && iso_size_check "$2" "$3" "$4"' _ "$ROOT" "$@"; }
-check "1907 MiB release: kept, 141 MiB of room" bash -c "$(declare -f S); ROOT='$ROOT'; S release $((1907 << 20)) 64 | grep -q '141 MiB under'"
-check "1984 MiB release (exactly the margin): kept" S release $((1984 << 20)) 64
-refuse "inside the margin: refused, saying the room left" '2 GiB limit, less than the 64 MiB margin' S release $((1984 * 1048576 + 1)) 64
-refuse "2 GiB or more: refused" "over GitHub's 2 GiB limit" S release 2147483648 64
-refuse "a release check without a margin" 'no margin' S release 1000 ''
-check "fast: under 2900 MiB kept" S fast $((2899 << 20)) ''
-refuse "fast: 2900 MiB refused" '2900 MiB' S fast $((2900 << 20)) ''
-check "iso/build.sh keeps an ISO only through iso_size_check with the conf's margin" bash -c "grep -q 'iso_size_check \"\$ISO_COMPRESSION\" \"\$size\" \"\$ISO_MARGIN_MIB\"' '$ROOT/iso/build.sh' && grep -q 'source \"\$ROOT/iso/driver-cache.conf\"' '$ROOT/iso/build.sh'"
+# ---- the release ISO's size guard (ADR 0045, amended 2026-12-18): an
+# 8 GiB (8192 MiB) safety cap that catches a build that ran away. The ISO
+# is on archive.org; the GitHub release holds only its .sha256, .sig and
+# .download.md (ADR 0174), so GitHub's 2 GiB per file no longer bounds it,
+# and no margin under the cap is asked (CACHE_MAX_MIB holds the cache).
+S() { bash -c 'source "$1/iso/compression.sh" && iso_size_check "$2" "$3"' _ "$ROOT" "$@"; }
+check "1907 MiB release: kept, with the room under the cap" bash -c "$(declare -f S); ROOT='$ROOT'; S release $((1907 << 20)) | grep -q '^the ISO is 1907 MiB (release compression), 6285 MiB under the 8 GiB safety cap'"
+check "2249 MiB release (main's ISO, 2026-12-18): kept" bash -c "$(declare -f S); ROOT='$ROOT'; S release $((2249 << 20)) | grep -q '^the ISO is 2249 MiB (release compression), 5943 MiB under the 8 GiB safety cap'"
+check "2 GiB exactly (GitHub's old per-file limit): kept" S release 2147483648
+check "the verdict says where the ISO lives" bash -c "$(declare -f S); ROOT='$ROOT'; S release $((2249 << 20)) | grep -q 'archive.org'"
+check "one byte under 8 GiB: kept" S release $(((8192 << 20) - 1))
+refuse "8 GiB or more: refused as a runaway build" '^the ISO is 8589934592 bytes \(8192 MiB\): at or over the 8 GiB \(8192 MiB\) safety cap' S release 8589934592
+refuse "far over: refused" '8 GiB \(8192 MiB\) safety cap' S release $((9000 << 20))
+refuse "a size that is no number: refused" 'size in bytes' S release 12x
+check "fast: under 2900 MiB kept" S fast $((2899 << 20))
+refuse "fast: 2900 MiB refused" '2900 MiB' S fast $((2900 << 20))
+check "iso/compression.sh holds a release ISO to no 2048 MiB limit any more" fails grep -qE "limit=2048|over GitHub's 2 GiB limit" "$ROOT/iso/compression.sh"
+check "iso/build.sh keeps an ISO only through iso_size_check, with no margin" bash -c "grep -q 'iso_size_check \"\$ISO_COMPRESSION\" \"\$size\")' '$ROOT/iso/build.sh' && ! grep -q 'iso_size_check.*ISO_MARGIN_MIB' '$ROOT/iso/build.sh'"
 # Release step R1: the ISO E2E reads the real medium's cache as the
 # install does (Index::audit, unit-tested in driver_cache.rs).
 check "the live E2E checks the medium's cache through the installer" bash -c "grep -q 'if dc=\$(/usr/local/bin/simurvan-installer --driver-cache 2>&1); then' '$ROOT/tests/e2e/iso-live.sh' && grep -q 'say \"FAIL the medium.s driver cache: \$dc\"' '$ROOT/tests/e2e/iso-live.sh'"

@@ -136,7 +136,7 @@ if its probe passes. The 30-day count is not reset by this work.
 
 - [ ] A. Repository hygiene: no wheels, bytecode or stray binaries in git; CI guard; `virt-firmware` pinned; `docs/ISO.md` current
 - [ ] B. Installer phase machine, install journal, JSON events (`--events`, virtio-serial); ISO E2E decides on events
-- [ ] C. Image install: the base system and the ISO's own packages as a tar on the ISO, minus the files the live root has (copied and checked at install), in the signed manifest and checked again before use; ISO E2E installs with no default route and nothing in the package cache; a changed image refuses the install (unit test); the build fails an ISO of 2 GiB or more (ADR 0027 decision 3, amended)
+- [ ] C. Image install: the base system and the ISO's own packages as a tar on the ISO, minus the files the live root has (copied and checked at install), in the signed manifest and checked again before use; ISO E2E installs with no default route and nothing in the package cache; a changed image refuses the install (unit test); the build fails a release ISO of 8 GiB or more (ADR 0027 decision 3, amended; 2 GiB until 2026-12-18, ADR 0045)
 - [ ] D. Rescue on the ISO: find, unlock, list snapshots, offline rollback, boot repair, doctor; ISO E2E recovers an unbootable install
 - [ ] E. Encryption on by default, calibrated Argon2id, recovery key as text and QR typed back; battery and BitLocker preflight
 - [ ] F. Verified boot: OVMF probe first; then own Secure Boot keys in Setup Mode (Microsoft CAs kept), signed slots, TPM2 unlock only behind it

@@ -12,8 +12,9 @@
 # INSTALLER   simurvan-installer (--table-packages)
 # PACMAN_CONF the snapshot's pacman.conf the image was installed with
 #
-# iso/driver-cache.conf names what is left out (LEAVE_OUT: too large for
-# GitHub's 2 GiB limit; the first boot with a network installs it) and the
+# iso/driver-cache.conf names what is left out (LEAVE_OUT: chosen when the
+# ISO had to fit a 2 GiB GitHub release file, ADR 0045; the first boot with
+# a network installs it) and the
 # most the cache may weigh (CACHE_MAX_MIB). Every file is Arch's own, from
 # the snapshot, beside its packager's signature, each signature checked
 # here; nothing lib32-. The cache is proved here: for each package of the

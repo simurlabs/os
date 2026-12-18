@@ -24,8 +24,10 @@
 #    two, copies nothing to RAM unless copytoram=y, and writes what the
 #    root stands on; without it archiso's handler runs as before; a wrong
 #    marker or a missing image is a rescue shell, never a half root.
-# 5. iso/root-image.sh: root_image_carry's release limit (2 GiB less the
-#    margin) and, unchanged, its fast one; root_image_used.
+# 5. iso/root-image.sh: root_image_carry's release bound (2048 MiB less
+#    the margin, kept for the block image when the ISO's own check became
+#    an 8 GiB cap, ADR 0089 amended 2026-12-18) and, unchanged, its fast
+#    one; root_image_used.
 # 6. The wiring: make-image.sh carries the image and the layer together or
 #    neither, builds the layer only when it could fit, measures outside
 #    $(( )); build.sh checks one copy of the root on the medium; the

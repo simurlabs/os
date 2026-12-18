@@ -745,17 +745,14 @@ if [[ ${SIMURVAN_ISO_IMAGE:-1} != 0 ]]; then
     done <"$R/simurvan/drivers/index.txt"
 fi
 rm -rf -- "$WORK/readback"
-# GitHub refuses a release file of 2 GiB or more (ADR 0027): a release
-# build must stay under it. A fast build is larger and never released
-# (ADR 0037); it must still fit the 3 GiB stick of the file-copy medium
-# test (tests/e2e/medium-x86_64.sh).
-# A release ISO also keeps a margin under it (ADR 0045, iso/driver-cache.conf).
+# A release ISO must stay under an 8 GiB safety cap that catches a build
+# that ran away (ADR 0045, amended 2026-12-18): it is published on
+# archive.org, and the GitHub release holds only its .sha256, .sig and
+# .download.md (ADR 0174). A fast build is larger and never released (ADR
+# 0037); it must still fit the 3 GiB stick of the file-copy medium test
+# (tests/e2e/medium-x86_64.sh).
 size=$(stat -c %s -- "$iso")
-verdict=$(
-    # shellcheck source=driver-cache.conf disable=SC1091
-    source "$ROOT/iso/driver-cache.conf"
-    iso_size_check "$ISO_COMPRESSION" "$size" "$ISO_MARGIN_MIB"
-) || die "$verdict"
+verdict=$(iso_size_check "$ISO_COMPRESSION" "$size") || die "$verdict"
 say "$verdict"
 (cd "$OUT" && sha256sum "$(basename "$iso")" >"$(basename "$iso").sha256")
 say "done: $iso"

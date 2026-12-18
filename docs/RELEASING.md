@@ -22,8 +22,10 @@ job's item is `simurvan-X.Y.Z` (tag `vX.Y.Z`); it needs `IA_ACCESS_KEY` and
 ISO is on archive.org with its bytes. A failed run is run again: what is
 already there with the same bytes is kept. It is
 always built with the release compression: the live root in xz, the system
-image in `zstd -19`, under the 2 GiB size guard `iso/build.sh` keeps (ADR
-0045; GitHub's limit for a release file no longer applies to the ISO).
+image in `zstd -19`, under the 8 GiB safety cap `iso/build.sh` keeps
+against a build that ran away (ADR 0045, amended 2026-12-18; GitHub's
+2 GiB limit for a release file no longer applies to the ISO, which is on
+archive.org).
 
 - Pull request checks build a *fast* ISO (zstd throughout): larger, built
   in seconds, never released. `iso/build.sh` refuses fast with a signing
@@ -33,8 +35,8 @@ image in `zstd -19`, under the 2 GiB size guard `iso/build.sh` keeps (ADR
   `bsdtar -xOf simurvan-*.iso simurvan/build-profile`.
 - Before tagging, the ISO E2E run on the commit to release must be green:
   it runs on every merge to main with the release compression (or run it by
-  hand: Actions → ISO E2E → Run workflow). Its summary gives the ISO's size
-  against the 2 GiB limit.
+  hand: Actions → ISO E2E → Run workflow). Its summary gives the ISO's size;
+  the build log gives its room under the 8 GiB cap.
 - A local build is release unless you ask: `SIMURVAN_ISO_COMPRESSION=fast
   sudo iso/build.sh` for a quick one you will not publish.
 

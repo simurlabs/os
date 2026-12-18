@@ -72,3 +72,9 @@ Neovim had no language server, formatter or Git window of its own.
   budget (ADR 0051) measures it.
 - Tested: x86_64's list has the apps and aarch64's does not; no language,
   Docker or office suite is installed by default.
+
+## Amendment (2026-12-18)
+
+The change named above is made: the release ISO's check is an 8 GiB safety
+cap, not GitHub's 2 GiB (ADR 0045, amendment of 2026-12-18), so the
+release ISO with these apps (2249 MiB on main) is kept.

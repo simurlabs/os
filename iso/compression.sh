@@ -3,9 +3,9 @@
 # iso/build.sh and iso/make-image.sh:
 #
 #   release  the live root (squashfs) in xz with the x86 filter, the
-#            system image in zstd -19: the smallest ISO, the one under
-#            GitHub's 2 GiB limit for a release file. The default, and the
-#            only profile a signed or released ISO may carry.
+#            system image in zstd -19: the smallest ISO, the one a
+#            release publishes (on archive.org, ADR 0174). The default, and
+#            the only profile a signed or released ISO may carry.
 #   fast     both in zstd at level 6: the same files, stored larger and
 #            built in seconds instead of about ten minutes. Pull request
 #            checks only (.github/workflows/iso-e2e.yml).
@@ -48,31 +48,30 @@ iso_profile_sfs() {
     [[ $(bash -c 'declare -A file_permissions; source "$1"; echo "${airootfs_image_tool_options[*]}"' _ "$f") == "${SFS_OPTS[*]}" ]]
 }
 
-# iso_size_check PROFILE BYTES MARGIN_MIB: whether an ISO of BYTES may be
-# kept (ADR 0045). A release ISO must be under GitHub's 2 GiB (2048 MiB)
-# limit for one release file by at least MARGIN_MIB (iso/driver-cache.conf),
-# so a snapshot move that grows it fails the build while there is still
-# room to decide what to drop; a fast one must fit the 3 GiB stick of its
-# medium test (2900 MiB, ADR 0037). Prints the verdict with the room left;
-# returns 1 when it may not be kept.
+# iso_size_check PROFILE BYTES: whether an ISO of BYTES may be kept (ADR
+# 0045, amended 2026-12-18). A release ISO must stay under an 8 GiB
+# (8192 MiB) safety cap that catches a build that ran away. It is not a
+# host's limit: the ISO is on archive.org and the GitHub release holds only
+# its .sha256, .sig and .download.md (ADR 0174), so GitHub's 2 GiB per
+# release file no longer bounds it, and no margin under the cap is asked
+# (the driver cache's own growth is held by CACHE_MAX_MIB,
+# iso/driver-cache.conf). A fast one must fit the 3 GiB stick of its
+# medium test (2900 MiB, ADR 0037). Prints the verdict with the size and
+# the room left; returns 1 when it may not be kept.
 iso_size_check() {
-    local profile=$1 bytes=$2 margin=${3:-}
-    local mib=$((bytes >> 20)) limit
+    local profile=$1 bytes=$2
+    local mib cap=8192
+    [[ $bytes =~ ^[0-9]+$ ]] || { printf 'iso: the ISO size in bytes, not "%s"\n' "$bytes" >&2; return 1; }
+    mib=$((bytes >> 20))
     case $profile in
         release)
-            [[ $margin =~ ^[0-9]+$ ]] || { printf 'iso: no margin given for a release ISO\n' >&2; return 1; }
-            limit=2048
-            if ((bytes >= limit << 20)); then
-                printf "the ISO is %s bytes (%s MiB): over GitHub's 2 GiB limit for a release file\n" "$bytes" "$mib"
+            if ((bytes >= cap << 20)); then
+                printf 'the ISO is %s bytes (%s MiB): at or over the 8 GiB (%s MiB) safety cap for a release ISO, a build that ran away (ADR 0045)\n' \
+                    "$bytes" "$mib" "$cap"
                 return 1
             fi
-            if ((bytes > (limit - margin) << 20)); then
-                printf "the ISO is %s MiB: %s MiB under GitHub's 2 GiB limit, less than the %s MiB margin (iso/driver-cache.conf, ADR 0045); make room before it grows past the limit\n" \
-                    "$mib" "$(((limit << 20) - bytes >> 20))" "$margin"
-                return 1
-            fi
-            printf "the ISO is %s MiB (release compression), %s MiB under GitHub's 2 GiB limit (margin %s MiB)\n" \
-                "$mib" "$(((limit << 20) - bytes >> 20))" "$margin"
+            printf 'the ISO is %s MiB (release compression), %s MiB under the 8 GiB safety cap (it is published on archive.org, ADR 0174)\n' \
+                "$mib" "$(((cap << 20) - bytes >> 20))"
             ;;
         fast)
             if ((bytes >= 2900 << 20)); then

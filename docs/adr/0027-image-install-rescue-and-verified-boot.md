@@ -199,3 +199,11 @@ fallback until two releases pass with the image; installed systems do not
 depend on how they were installed. Rescue is read-only until confirmed.
 Verified boot is per machine and documented to undo (`sbctl` reset with
 Setup Mode, encryption keyslots kept).
+
+## Amendment (2026-12-18): the ISO's size bound
+
+Decision 3's "the build fails an ISO of 2 GiB or more" was GitHub's limit
+for one release file. The release ISO is on archive.org since ADR 0174, and
+the build now fails a release ISO of 8 GiB or more, a safety cap against a
+build that ran away (ADR 0045, amendment of 2026-12-18). The text of
+decision 3 is left as it was.
