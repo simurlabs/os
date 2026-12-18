@@ -625,7 +625,7 @@ login_screen() {
     # and simurvan-apps-online, finding it, installs nothing (no update, no
     # snapshot pair of its own) and disables itself.
     local essentials missing_essentials=
-    for essentials in chromium lazygit lua-language-server mpv papers ttf-nerd-fonts-symbols-mono; do
+    for essentials in chromium lazygit lua-language-server mpv papers ttf-jetbrains-mono-nerd; do
         pacman -Q "$essentials" >/dev/null 2>&1 || missing_essentials+=" $essentials"
     done
     [[ -z $missing_essentials ]] && command -v chromium >/dev/null &&

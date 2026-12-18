@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Added (The essential apps on the medium; ADR 0233)
 
-- A new x86_64 install has its essential apps before it ever sees a network: Chromium, Neovim's language servers and formatters for Lua, shell, JSON, YAML, TOML and Python, LazyGit, mpv, an image viewer, a PDF reader, a calculator, screenshots with notes, screen recording, Disks, everyday terminal tools and the icons the terminal and the editor draw. Languages, other browsers, Docker and the rest are choices, not installed by default.
+- A new x86_64 install has its essential apps before it ever sees a network: Chromium, Neovim's language servers and formatters for Lua, shell, JSON, YAML, TOML, Markdown and Python, LazyGit, mpv, an image viewer, a PDF reader, a calculator, screenshots with notes, screen recording, Disks, everyday terminal tools and the terminal's Nerd Font. Languages, other browsers, Docker and the rest are choices, not installed by default.
 
 ### Added (Seven themes, each with its Simurgh; ADR 0231)
 
