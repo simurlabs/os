@@ -1014,16 +1014,22 @@ jobs:
           printf '%s\n' "$STEPS" >"$RUNNER_TEMP/steps.tsv"
           # A summary that cannot be written is a warning, never a red check;
           # a measure over its budget (exit 3) is a red check (ADR 0037,
-          # amendment of 2026-12-04).
+          # amendment of 2026-12-04). GitHub runs this with bash -e: the
+          # script's exit is taken in an if so that an exit 3 still writes
+          # the summary and its reasons below (ADR 0051, amendment of
+          # 2026-12-18).
           rc=1
           if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >"$RUNNER_TEMP/jobs.json" &&
               gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD_SHA&per_page=100" >"$RUNNER_TEMP/runs.json"; then
-            python3 tests/ci/speed-summary.py --jobs "$RUNNER_TEMP/jobs.json" --runs "$RUNNER_TEMP/runs.json" \
+            if python3 tests/ci/speed-summary.py --jobs "$RUNNER_TEMP/jobs.json" --runs "$RUNNER_TEMP/runs.json" \
               --run-id "$GITHUB_RUN_ID" --timings "$RUNNER_TEMP/timings.tsv" --iso-bytes "${ISO_BYTES:-0}" \
               --compression "$COMPRESSION" --installed-seconds "$INSTALLED" --login-shell-ms "$LOGIN_SHELL_MS" \
               --steps "$RUNNER_TEMP/steps.tsv" \
-              >"$RUNNER_TEMP/speed.md" 2>"$RUNNER_TEMP/over.txt"
-            rc=$?
+              >"$RUNNER_TEMP/speed.md" 2>"$RUNNER_TEMP/over.txt"; then
+              rc=0
+            else
+              rc=$?
+            fi
           fi
           if ((rc == 0 || rc == 3)); then
             cat "$RUNNER_TEMP/speed.md" >>"$GITHUB_STEP_SUMMARY"
