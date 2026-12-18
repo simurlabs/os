@@ -54,6 +54,13 @@ acc = dict((a, (d.upper(), l.upper())) for a, d, l in re.findall(r'\("([a-z]+)",
 ok("the backend has six accents", len(acc) == 6)
 qml = dict((a, (d.upper(), l.upper())) for a, d, l in re.findall(r'id: "([a-z]+)", title: "[^"]+", color: "(#[0-9A-Fa-f]{6})", light: "(#[0-9A-Fa-f]{6})"', view))
 ok("the page shows the backend's accents, dark and light", acc and qml == acc)
+# ADR 0231: the page's theme squares are the backend's themes, by their
+# names now (a square named by an earlier name showed it and previewed the
+# first theme in its place).
+blk = rs[rs.find("pub const THEMES"):]
+themes_rs = re.findall(r'"([a-z]+)"', blk[:blk.find("];")])
+themes_qml = re.findall(r'\{ id: "([a-z]+)", title: "[^"]+", note:', view)
+ok("the page's themes are the backend's, by name", themes_rs and themes_qml == themes_rs)
 
 main = rd("crates/simurvan-cli/src/main.rs")
 sent = set(re.findall(r'(--[a-z-]+)"', ap))
