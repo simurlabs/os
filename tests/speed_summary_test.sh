@@ -95,9 +95,14 @@ classrun "Intel Xeon 6975P-C" 71 "$F/steps.tsv"
 exits "a fast class over its own budget" 3
 has "a fast class over" "| Install (the installer's own count) | 71 s | 70 s (Intel Xeon 6975P-C) | **over** |"
 ok "a fast class over: the error line names the slowest step" grep -qxF "over budget: Install (the installer's own count): 71 s, over its budget of 70 s for Intel Xeon 6975P-C; slowest step: 7 Install the base system 59.6 s (tests/ci/speed-summary.py)" <<<"$err"
-classrun "INTEL XEON PLATINUM 8573C" 75
+classrun "INTEL XEON PLATINUM 8573C" 85
 exits "a class written in capitals is the same class" 0
-has "capitals" "| Install (the installer's own count) | 75 s | 75 s (INTEL XEON PLATINUM 8573C) | within |"
+has "capitals" "| Install (the installer's own count) | 85 s | 85 s (INTEL XEON PLATINUM 8573C) | within |"
+# ADR 0051, amendment of 2026-12-18: run 50346973775 (main a24fd56, release
+# ISO with the essential apps, Neovim's and Yaru's packages) installed in
+# 77 s on this class; that is within its budget now.
+classrun "INTEL XEON PLATINUM 8573C" 77 "$F/steps.tsv"
+exits "the 8573C run of a24fd56 (77 s) is within its class's budget" 0
 classrun "AMD EPYC 9999" 91 "$F/steps.tsv"
 exits "an unknown class over the target" 3
 has "an unknown class gets the target" "| Install (the installer's own count) | 91 s | $IB s (AMD EPYC 9999, a class with no budget of its own) | **over** |"
@@ -123,5 +128,42 @@ out=$(python3 "$ROOT/tests/ci/speed-summary.py" --jobs "$F/jobs.json" --runs "$F
 rm -f -- "$CPUROWS" "$CPUROWS.info"
 has "host-cpu.sh's row read" "Runner CPU class: **Intel Xeon 6975P-C** (2 cores, Intel(R) Xeon(R) 6975P-C)."
 has "the VM after it" "| install | 400 | ended |"
+# The workflow's own step (iso-e2e.yml, Speed summary), run as GitHub runs
+# a `shell: bash` step (bash -e -o pipefail): a measure over its budget
+# still writes the summary, says each line over budget as an error, and
+# fails the step with exit 1. Under -e an exit 3 of the script used to end
+# the step at once, with no summary and no reason.
+STEP=$(mktemp -d)
+python3 - "$ROOT/.github/workflows/iso-e2e.yml" >"$STEP/step.sh" <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+runs = [st["run"] for j in jobs.values() for st in j.get("steps", []) if st.get("name") == "Write the speed summary"]
+assert len(runs) == 1, runs
+print(runs[0])
+PY
+mkdir -p "$STEP/bin"
+cat >"$STEP/bin/gh" <<GH
+#!/usr/bin/env bash
+case \$2 in
+    *"/jobs?"*) cat "$F/jobs.json" ;;
+    *) cat "$F/runs.json" ;;
+esac
+GH
+chmod +x "$STEP/bin/gh"
+step() { # step INSTALLED: the step's output in $out, its exit in $rc
+    out=$(cd "$ROOT" && env PATH="$STEP/bin:$PATH" RUNNER_TEMP="$STEP" GITHUB_STEP_SUMMARY="$STEP/summary.md" \
+        GITHUB_REPOSITORY=simurlabs/os GITHUB_RUN_ID=2 HEAD_SHA=0 ISO_BYTES=0 COMPRESSION=release LOGIN_SHELL_MS=2000 \
+        TIMINGS="$(printf 'cpu\tINTEL XEON PLATINUM 8573C\t4\tmodel\ninstall\t430\tended')" \
+        STEPS="$(cat "$F/steps.tsv")" INSTALLED="$1" bash --noprofile --norc -e -o pipefail "$STEP/step.sh" 2>&1)
+    rc=$?
+}
+step 99
+exits "the workflow step: an install over its budget fails the step" 1
+has "the workflow step: the summary is still written" "| Install (the installer's own count) | 99 s | 85 s (INTEL XEON PLATINUM 8573C) | **over** |"
+has "the workflow step: the reason is an error line" "::error::over budget: Install (the installer's own count): 99 s, over its budget of 85 s for INTEL XEON PLATINUM 8573C; slowest step: 7 Install the base system 59.6 s (tests/ci/speed-summary.py)"
+ok "the workflow step: the summary is in the job's summary" grep -qF "| 99 s | 85 s (INTEL XEON PLATINUM 8573C) | **over** |" "$STEP/summary.md"
+step 70
+exits "the workflow step: within its budget" 0
+rm -rf -- "$STEP"
 echo "speed-summary: $PASS passed, $FAIL failed"
 ((FAIL == 0))

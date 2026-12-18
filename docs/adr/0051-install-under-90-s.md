@@ -146,3 +146,48 @@ release ISO; the second reused the first's ISO). Install job, 2 vCPUs,
   budget at 90 s or less and the line a run over it fails with.
 - A new runner CPU class is held to 90 s until three of its runs give it a
   budget of its own.
+
+## Amendment of 2026-12-18: Intel Xeon Platinum 8573C to 85 s; the summary's reason shown
+
+The Speed summary on main failed on run 50346973775 (a24fd56, a release
+ISO): 77 s on Intel Xeon Platinum 8573C, over its 75 s. Nothing in the
+installer changed; the system it writes did. Since this class's budget was
+set, the medium carries the essential apps (ADR 0233), Neovim's packages
+(ADR 0235) and the Yaru icons (ADR 0236). Every ISO E2E install on this
+class since 2026-12-17 (the installer's count, s; its step 7 and step 10):
+
+| run | commit | ISO | count | step 7 | step 10 |
+|---|---|---|---|---|---|
+| 50169647493 | f445719 | fast | 51 | 24.4 | 14.2 |
+| 50106331563 | b682f2c | fast | 54 | 27.9 | 14.7 |
+| 50267275449 | 3ff179b (main) | release | 60 | 33.9 | 14.3 |
+| 50312923842 | 5a56375 (Neovim) | fast | 64 | 36.0 | 14.6 |
+| 50275117630 | 3474343 (main) | release | 67 | 41.3 | 14.6 |
+| 50346380337 | 98740ea (Yaru) | fast | 58 | 31.4 | 15.2 |
+| 50346973775 | a24fd56 (main) | release | 77 | 49.2 | 16.3 |
+
+Step 7 (the archive into btrfs) is where the time went: 24 to 28 s before,
+31 to 49 s now; its archive part alone took 39 s on run 50346973775 and
+26 s on run 50346380337 (the same tree, fast ISO). The other classes ran
+within their budgets in the same days (AMD EPYC 7763 up to 83 s of 90,
+on run 50331894446; AMD EPYC 9V45 up to 58 of 75; AMD EPYC 9V74 up to 67 of
+80; Intel Xeon 6975P-C up to 51 of 70; no run on 8370C).
+
+1. **The 8573C's budget is 85 s.** Its slowest run (77 s) plus the 6 to 7 s
+   of decision 4, rounded up to 5 s; still under the 90 s target, which
+   stays. No package is taken off the medium to pass it (Saman's standing
+   decision). The other classes keep theirs: none has a run over it, and
+   a budget is raised only with the run that made it necessary.
+2. **An install over its budget says why.** GitHub runs the step with
+   `bash -e`, so the script's exit 3 ended the step at once: no summary
+   in the job and no `::error::` line naming the measure, the class and
+   the slowest step, only "exit code 3". The exit is now taken in an `if`;
+   the step writes the summary and its reasons, then fails with exit 1,
+   as decision 4 says. `tests/speed_summary_test.sh` runs the workflow's
+   own step under `bash -e -o pipefail` (over budget and within it).
+
+Not done here: making the archive part faster. The release ISO's step 7
+was slower than the fast ISO's for the same tree on this class (49.2 s
+against 31.4 s), but on AMD EPYC 7763 a release and a fast install took
+the same time (83 and 82 s; 69 and 68 s), so one run per kind does not
+show a cause; it is written here for the next measurement.

@@ -45,7 +45,10 @@ INSTALL_BUDGETS_S = {
     "amd epyc 7763": 90,
     "amd epyc 9v74": 80,
     "amd epyc 9v45": 75,
-    "intel xeon platinum 8573c": 75,
+    # 75 until ADR 0051's amendment of 2026-12-18: the medium's essential
+    # apps, Neovim's and Yaru's packages (ADR 0233, 0235, 0236) took a
+    # release install on this class to 77 s (run 50346973775).
+    "intel xeon platinum 8573c": 85,
     "intel xeon platinum 8370c": 70,
     "intel xeon 6975p-c": 70,
 }
