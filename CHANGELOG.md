@@ -10,6 +10,7 @@ versioning: [SemVer](https://semver.org).
 - Seven new themes on the Appearance page, ten in all, four to a row: Soar (twilight indigo, sunlit gold, the Simurgh's turquoise), Calm (a quiet dusk, low glare for long days), Sunrise (sea-teal and honey), Lagoon (lagoon teal and sun gold), Valley (night-blue and meadow), Dawn (light: pearl dawn and sea-blue ink) and Sunset (ember dusk and coral). Each has its own 4K wallpaper with the Simurgh in flight, shown on the desktop when you have not chosen a picture (Appearance → Wallpaper → The theme's), and its colours are drawn from it: every text colour reads at 4.5:1 or more on every background, and the six accents still pass on each.
 - Sunset is the default theme: a new install opens on its Simurgh at sunset, its bar and panels in ember dusk, coral and gold. Night, Porcelain and Lapis stay a choice away.
 - Every theme has an English name: Shab, Chini and Lajvard are now Night, Porcelain and Lapis. A `system.toml` or an Appearance choice that names a theme by its earlier name still works.
+- The accents have English names too: Saffron, Teal, Pomegranate, Pistachio, Rose and Lapis (were Sunrise, Anar, Pesteh, Golsorkh and Lajvard), the same colours; a choice made before keeps its colour (ADR 0232).
 
 ### Fixed (Hybrid laptops of every NVIDIA generation get prime-run, T2 Macs say Wi-Fi and Bluetooth need a USB network)
 
