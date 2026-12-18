@@ -35,6 +35,7 @@ macro_rules! tell {
 }
 
 mod appearance_panel;
+mod apps;
 mod firmware_panel;
 mod here;
 mod keyboard_panel;
@@ -124,6 +125,10 @@ enum Command {
     /// Projects from system.toml.
     #[command(subcommand)]
     Project(ProjectCmd),
+    /// The Simurvan menu's Install section: languages, browsers and apps
+    /// to add or remove with one tap (ADR 0234).
+    #[command(subcommand)]
+    Apps(AppsCmd),
     /// Upgrade the system between two snapshots; a failed or broken upgrade
     /// is undone automatically. Needs root.
     Update {
@@ -558,6 +563,37 @@ enum BootCmd {
 }
 
 #[derive(Debug, Subcommand)]
+enum AppsCmd {
+    /// Every app by section, with what is installed and the size of the
+    /// rest.
+    List {
+        /// As JSON, for the menu.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install apps with the update's snapshots, health check and undo.
+    /// Needs root.
+    Add {
+        #[arg(required = true, value_name = "APP")]
+        ids: Vec<String>,
+    },
+    /// Take apps out again; a package another installed app or every
+    /// machine has stays. Needs root.
+    Remove {
+        #[arg(required = true, value_name = "APP")]
+        ids: Vec<String>,
+    },
+}
+
+fn apps_cmd(c: AppsCmd) -> ExitCode {
+    match c {
+        AppsCmd::List { json } => apps::list(json),
+        AppsCmd::Add { ids } => apps::add(&ids),
+        AppsCmd::Remove { ids } => apps::remove(&ids),
+    }
+}
+
+#[derive(Debug, Subcommand)]
 enum ProjectCmd {
     /// List projects as JSON.
     List {
@@ -710,6 +746,7 @@ fn main() -> ExitCode {
         Command::Dnd { state } => shell_cmds::dnd(state),
         Command::NightLight { state } => shell_cmds::night_light(state),
         Command::Project(c) => project(c),
+        Command::Apps(c) => apps_cmd(c),
         Command::Update {
             recover: true,
             reboot_if_needed,
