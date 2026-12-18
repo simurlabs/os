@@ -55,8 +55,10 @@ Neovim had no language server, formatter or Git window of its own.
    the image came to 3621 and 3629 MiB on two builds against a bound of
    3627, while every regression ADR 0090 guards stayed clear (no DUP
    chunk, btrfs at 50 % of the files, empty chunks within mkfs.btrfs's
-   rule). An image larger than the 5044 MiB of files it holds is refused;
-   the other three checks are unchanged.
+   rule). An image larger than the files it holds (5044 MiB) and the
+   64 MiB of btrfs's own fixed part (the slack the empty-chunk rule
+   allows; a small test image is mostly that part) is refused; the other
+   three checks are unchanged.
 
 ## Consequences
 
