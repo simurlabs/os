@@ -5,6 +5,15 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Simurvan's Neovim; ADR 0235)
+
+- Neovim opens as Simurvan's own editor until you make a `~/.config/nvim` of your own (which always wins; nothing is written to your home). It is whole from its first start with no network: its plugins and tree-sitter parsers are a pinned package, `simurvan-nvim`, installed with the system from the ISO, and its language servers, formatters, linters and debuggers come from packages, each used only when it is installed. Nothing is ever downloaded.
+- Its colours are the desktop theme's, all ten themes, every pair of text and background read at WCAG AA (`simurvan theme check` checks the editor's too). Changing the theme in Appearance recolours every Neovim already open.
+- Completion, format on save, lint, a debugger with its panels (LLDB, Delve, debugpy), tests, diffs and file history, LazyGit in a float, a fuzzy finder, a folder you edit like text, which-key, Git signs and a start screen with the Simurgh, your projects and recent files. Normal mode's keys work with the Persian layout. The keys are in `docs/EDITOR.md`; `:checkhealth simurvan` says what each language has.
+- `python-debugpy` is one of the essential apps, so Python debugs out of the box. The Install section's Node brings the HTML and CSS servers and ESLint, Go gofumpt and golangci-lint, Kotlin ktlint, and Docker the Dockerfile server.
+- `simurvan theme render nvim`; `simurvan theme apply` writes seven theme files (`~/.config/simurvan/nvim-theme.lua` is the new one).
+- Tests: `tests/nvim_test.sh` (in CI: the package's pinned sources, the config in a headless Neovim with no network, every plugin and parser, each theme at AA, the live recolour, a language server attaching, the Persian keys, the start screen), `theme_apply` and `nvim_live` unit tests, `step_9_installs_and_checks_simurvans_neovim_beside_simurvan`, `tests/theme_login_test.sh` (seven files), `tests/iso_test.sh`.
+
 ### Added (Install, in the Simurvan menu; ADR 0234)
 
 - The Simurvan menu has an Install group: Languages, Browsers, Development, Office, Media, Messaging and Fonts, 41 apps in all. Each is one tap to install or remove, with its size, what it is and whether it is installed; each install has the update's snapshot before it and undo after. A language brings its language server and debugger, so the editor is ready for it. Docker works without sudo once added.

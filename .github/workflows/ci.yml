@@ -85,7 +85,7 @@ jobs:
       - run: shellcheck -x -P SCRIPTDIR installer/install.sh installer/lib/*.sh
       - run: shellcheck -x -P tests tests/*.sh tests/e2e/*.sh tests/e2e/hardware/*.sh tests/limine/*.sh tests/ci/*.sh
       - run: shellcheck -x -P SCRIPTDIR iso/*.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/usr/local/lib/simurvan/boot-screen iso/profile/airootfs/root/.automated_script.sh iso/profile/airootfs/etc/initcpio/hooks/* iso/profile/airootfs/etc/initcpio/install/* system/usr/share/simurvan/bin/* system/etc/initcpio/install/*
-      - run: shellcheck -x -P SCRIPTDIR packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
+      - run: shellcheck -x -P SCRIPTDIR packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh packaging/simurvan-nvim/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
       # No script is left off the lines above, the linters are the pinned
       # ones, and actionlint refuses to pass with its ShellCheck rule off.
       - run: bash tests/ci_lint_test.sh
@@ -373,6 +373,19 @@ jobs:
       # The Hyprland config against the 0.57.2 Lua API stubs, with every
       # theme rendered by the binary just built.
       - run: python3 tests/hypr_lua_check.py target/debug/simurvan
+      # Simurvan's Neovim (ADR 0235): the package's pinned sources, kept
+      # between runs by the exact pins (its PKGBUILD's SHA-256 sums: a run
+      # downloads only when a pin moved, and every file is still checked),
+      # laid out by its own script, then the config in a headless Neovim
+      # with no network: every plugin and parser, each theme at AA, the
+      # live recolour, a language server attaching, the Persian keys.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/simurvan-nvim-sources
+          key: nvim-sources-${{ hashFiles('packaging/simurvan-nvim/PKGBUILD') }}
+      - run: pacman -S --noconfirm --needed neovim neovim-lspconfig tree-sitter-bash tree-sitter-javascript tree-sitter-python tree-sitter-rust lua-language-server fzf ripgrep fd git gcc curl util-linux && bash tests/nvim_test.sh target/debug/simurvan
+        env:
+          NVIM_SOURCE_CACHE: /var/cache/simurvan-nvim-sources
       # ADR 0160 (audit RX-UI-6): the lid closed with another screen on
       # turns the laptop's panel off, on the desktop and the login screen.
       - run: bash tests/lid_test.sh

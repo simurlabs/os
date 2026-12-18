@@ -1,0 +1,186 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Simurvan's Neovim, vendored (ADR 0235): the plugins its config uses and
+# the tree-sitter parsers no package of the pinned snapshot's repositories
+# has, pinned here and built into one package of the [simurvan]
+# repository, so the editor is whole from its first start, with no network. The config is the
+# simurvan package's (/etc/xdg/nvim/init.lua, /usr/share/simurvan/nvim).
+#
+# Every source is a release tag where the project tags its releases, else
+# an exact commit, each checked by its SHA-256. The parsers are the
+# revisions the pinned nvim-treesitter's queries are written for
+# (lua/nvim-treesitter/parsers.lua). The repositories' own parsers (Bash,
+# Python, JavaScript, Rust, and C, Lua, Markdown, Vim, Vimdoc and Query
+# with neovim) are dependencies, not built here. nvim-lspconfig is the
+# repositories' neovim-lspconfig.
+#
+# Moving a pin: change its source and SHA-256 together (download it and
+# take `sha256sum`), and pkgver to the day; tests/nvim_test.sh fetches
+# every source, checks it and runs the editor on the result.
+
+pkgname=simurvan-nvim
+pkgver=2026.12.18
+pkgrel=1
+pkgdesc="Simurvan's Neovim: the plugins and tree-sitter parsers of its config, vendored and pinned"
+arch=(x86_64)
+url="https://github.com/simurlabs/os"
+license=(MIT Apache-2.0 GPL-3.0-or-later)
+depends=(neovim neovim-lspconfig fzf ripgrep fd git
+         tree-sitter-bash tree-sitter-javascript tree-sitter-python tree-sitter-rust)
+makedepends=(gcc neovim)
+options=(!debug !lto)
+source=(
+    "blink.cmp-v1.10.2.tar.gz::https://github.com/Saghen/blink.cmp/archive/refs/tags/v1.10.2.tar.gz"
+    "conform.nvim-v9.1.0.tar.gz::https://github.com/stevearc/conform.nvim/archive/refs/tags/v9.1.0.tar.gz"
+    "nvim-lint-232133d6aac0.tar.gz::https://github.com/mfussenegger/nvim-lint/archive/232133d6aac0863e839abd81260c37da4c03f051.tar.gz"
+    "nvim-dap-0.10.0.tar.gz::https://github.com/mfussenegger/nvim-dap/archive/refs/tags/0.10.0.tar.gz"
+    "nvim-dap-ui-v4.0.0.tar.gz::https://github.com/rcarriga/nvim-dap-ui/archive/refs/tags/v4.0.0.tar.gz"
+    "nvim-nio-v1.10.1.tar.gz::https://github.com/nvim-neotest/nvim-nio/archive/refs/tags/v1.10.1.tar.gz"
+    "neotest-v5.20.0.tar.gz::https://github.com/nvim-neotest/neotest/archive/refs/tags/v5.20.0.tar.gz"
+    "plenary.nvim-v0.1.4.tar.gz::https://github.com/nvim-lua/plenary.nvim/archive/refs/tags/v0.1.4.tar.gz"
+    "neotest-python-1b56ca4ba51c.tar.gz::https://github.com/nvim-neotest/neotest-python/archive/1b56ca4ba51c6014f986d6548ee629bdc95589d1.tar.gz"
+    "diffview.nvim-4516612fe98f.tar.gz::https://github.com/sindrets/diffview.nvim/archive/4516612fe98ff56ae0415a259ff6361a89419b0a.tar.gz"
+    "fzf-lua-eabc3960f3b6.tar.gz::https://github.com/ibhagwan/fzf-lua/archive/eabc3960f3b6748f4d799ab7d5774538b5150f4c.tar.gz"
+    "oil.nvim-v2.16.0.tar.gz::https://github.com/stevearc/oil.nvim/archive/refs/tags/v2.16.0.tar.gz"
+    "which-key.nvim-v3.17.0.tar.gz::https://github.com/folke/which-key.nvim/archive/refs/tags/v3.17.0.tar.gz"
+    "gitsigns.nvim-v2.1.0.tar.gz::https://github.com/lewis6991/gitsigns.nvim/archive/refs/tags/v2.1.0.tar.gz"
+    "nvim-treesitter-56b638318d46.tar.gz::https://github.com/nvim-treesitter/nvim-treesitter/archive/56b638318d46d81cc71976dc88fee8ebeb4a80f0.tar.gz"
+    "mini.icons-v0.19.0.tar.gz::https://github.com/echasnovski/mini.icons/archive/refs/tags/v0.19.0.tar.gz"
+    "friendly-snippets-7a1c9f7897a4.tar.gz::https://github.com/rafamadriz/friendly-snippets/archive/7a1c9f7897a4eb078b157a04c7af81e5869215b1.tar.gz"
+    "tree-sitter-go-v0.25.2.tar.gz::https://github.com/stefanvanburen/tree-sitter-go/archive/refs/tags/v0.25.2.tar.gz"
+    "tree-sitter-go-mod-2e886870578e.tar.gz::https://github.com/camdencheek/tree-sitter-go-mod/archive/2e886870578eeba1927a2dc4bd2e2b3f598c5f9a.tar.gz"
+    "tree-sitter-go-sum-27816eb6b731.tar.gz::https://github.com/tree-sitter-grammars/tree-sitter-go-sum/archive/27816eb6b7315746ae9fcf711e4e1396dc1cf237.tar.gz"
+    "tree-sitter-typescript-75b3874edb2d.tar.gz::https://github.com/tree-sitter/tree-sitter-typescript/archive/75b3874edb2dc714fb1fd77a32013d0f8699989f.tar.gz"
+    "tree-sitter-json-254c42a64764.tar.gz::https://github.com/tree-sitter/tree-sitter-json/archive/254c42a6476413b776221e03982ac8ae159eeb72.tar.gz"
+    "tree-sitter-yaml-a1c4812a73ec.tar.gz::https://github.com/tree-sitter-grammars/tree-sitter-yaml/archive/a1c4812a73ec5e089de8e441fdea3a921e8d5079.tar.gz"
+    "tree-sitter-toml-64b56832c2cf.tar.gz::https://github.com/tree-sitter-grammars/tree-sitter-toml/archive/64b56832c2cffe41758f28e05c756a3a98d16f41.tar.gz"
+    "tree-sitter-html-73a3947324f6.tar.gz::https://github.com/tree-sitter/tree-sitter-html/archive/73a3947324f6efddf9e17c0ea58d454843590cc0.tar.gz"
+    "tree-sitter-css-dda5cfc5722c.tar.gz::https://github.com/tree-sitter/tree-sitter-css/archive/dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f.tar.gz"
+    "tree-sitter-cpp-c00922280863.tar.gz::https://github.com/tree-sitter/tree-sitter-cpp/archive/c009222808634c1014f82438d4883753516a2c24.tar.gz"
+    "tree-sitter-zig-6479aa13f32f.tar.gz::https://github.com/tree-sitter-grammars/tree-sitter-zig/archive/6479aa13f32f701c383083d8b28360ebd682fb7d.tar.gz"
+    "tree-sitter-ruby-ad907a69da0c.tar.gz::https://github.com/tree-sitter/tree-sitter-ruby/archive/ad907a69da0c8a4f7a943a7fe012712208da6dee.tar.gz"
+    "tree-sitter-java-e10607b45ff7.tar.gz::https://github.com/tree-sitter/tree-sitter-java/archive/e10607b45ff745f5f876bfa3e94fbcc6b44bdc11.tar.gz"
+    "tree-sitter-kotlin-d6af96d2e23e.tar.gz::https://github.com/fwcd/tree-sitter-kotlin/archive/d6af96d2e23ef0a8ff5ab512864378cf08fba311.tar.gz"
+    "tree-sitter-php-v0.25.2.tar.gz::https://github.com/tree-sitter/tree-sitter-php/archive/refs/tags/v0.25.2.tar.gz"
+    "tree-sitter-c-sharp-v0.24.0.tar.gz::https://github.com/tree-sitter/tree-sitter-c-sharp/archive/refs/tags/v0.24.0.tar.gz"
+    "tree-sitter-elixir-549a016863d3.tar.gz::https://github.com/elixir-lang/tree-sitter-elixir/archive/549a016863d32733e3ec0e6d47a05d8f8076d2d6.tar.gz"
+    "tree-sitter-heex-5842537f734d.tar.gz::https://github.com/phoenixframework/tree-sitter-heex/archive/5842537f734d7c12685bf27d6005313e3e5a47a0.tar.gz"
+    "tree-sitter-dockerfile-971acdd90856.tar.gz::https://github.com/camdencheek/tree-sitter-dockerfile/archive/971acdd908568b4531b0ba28a445bf0bb720aba5.tar.gz"
+    "tree-sitter-make-70613f3d812c.tar.gz::https://github.com/tree-sitter-grammars/tree-sitter-make/archive/70613f3d812cbabbd7f38d104d60a409c4008b43.tar.gz"
+    "tree-sitter-cmake-v0.7.6.tar.gz::https://github.com/uyha/tree-sitter-cmake/archive/refs/tags/v0.7.6.tar.gz"
+    "tree-sitter-diff-ada384ac7bfc.tar.gz::https://github.com/tree-sitter-grammars/tree-sitter-diff/archive/ada384ac7bfc1307f32de474620120add29998fb.tar.gz"
+    "tree-sitter-regex-b2ac15e27fce.tar.gz::https://github.com/tree-sitter/tree-sitter-regex/archive/b2ac15e27fce703d2f37a79ccd94a5c0cbe9720b.tar.gz"
+    "tree-sitter-printf-ec4e5674573d.tar.gz::https://github.com/tree-sitter-grammars/tree-sitter-printf/archive/ec4e5674573d5554fccb87a887c97d4aec489da7.tar.gz"
+    "tree-sitter-gitcommit-55a265cf763e.tar.gz::https://github.com/gbprod/tree-sitter-gitcommit/archive/55a265cf763ec15d6e2d96bb206e3f5e30d82bae.tar.gz"
+    "tree-sitter-git-config-3a61756a81a8.tar.gz::https://github.com/the-mikedavis/tree-sitter-git-config/archive/3a61756a81a86291a0f48e3eeeaa0692b9981aa9.tar.gz"
+    "tree-sitter-git-rebase-32686d6b7298.tar.gz::https://github.com/the-mikedavis/tree-sitter-git-rebase/archive/32686d6b72980b36f876ae2d07719c9c3ed154e2.tar.gz"
+    "tree-sitter-luadoc-4d04632a3a39.tar.gz::https://github.com/tree-sitter-grammars/tree-sitter-luadoc/archive/4d04632a3a398b78af52e83be074883e722f40be.tar.gz"
+    "tree-sitter-jsdoc-658d18dcdddb.tar.gz::https://github.com/tree-sitter/tree-sitter-jsdoc/archive/658d18dcdddb75c760363faa4963427a7c6b52db.tar.gz"
+)
+sha256sums=(
+    'bf76b6f82e91c2fd7920dc71e09d000a3ff79e1bd1262340f9e5287419aa4524'
+    '77c4fa1f44d6ab9767842d0d42e877939e20b2295280677ba5a65410fa865890'
+    'c08c5019a0bc5ab109b9656521f80a0df387269fc2ef7fd41c417cd6de35b57c'
+    '775e386166b7a06969b2d5ce0d369e1dde73999c9b820e8c87f2f247f7c7c481'
+    '343de5ba179ad240d1f39940e9ea56b6a09343b88181e617671332e24c640565'
+    'b3ffc3201ab516553518107b6ecf3cc23153e5c6a45cb81ac296e6d69354bd8c'
+    'feba6398215fb97719364d4343b26a5a9b5754def6c3f0e84351e63cd9fed3ee'
+    '62f51167db195356a9135bb5bde438750d8acc9aa0bb6540ede40357750f7bd9'
+    '45b10b95a1108018a16990050ad6e2e72af8c0030990be0409630a6665e25957'
+    'b8270b24ac931a582105ad15d0f0151d27f235896ad18b9e9a7ec165d4ba0a12'
+    '39351121639539ba9445562a72119b7dfe2936144c31a1b9b861662fe9ca8ec7'
+    '459762f40b4bb208d5eeb8cd511153a2b9cf2c097d7d3954bcf808411d611ee8'
+    '13b27a25c8a61437955dc28dfca6ce70b5b5392db3650e99d9462d670539b31a'
+    '5f6cb1462cc56aab65f54cbfdcadfe6293ef12762bef38f5896f32038f6ae018'
+    '5fc1d4d8432e10623810abdf50318083bd59731b02837278f65837a6c057ea1a'
+    'e602f18042a47d29919ebecc88df56ffea2c50e99474f54c22b766979c82e103'
+    '0d735979e6d200cf8bd3cd0e5a083a4bf5d5bb872acdadfb3f7b3d67dbbeac10'
+    '39aedb78dc1011b866bc683a0cc29b6dde55958c5325216c56757caa67c07751'
+    'de080028f29c80b5ca16b8b5199a1ae5e19b04070160a74b7a9bfccf71a3c224'
+    'e01dcdfed35dfcf3cbf60990369fe77a1ee5dff2f60587eb10f5bf7ac8a0b98b'
+    '96ce4d1b513767d414bcca408efd9b49879162cceecdbed79a88e8ad2184f385'
+    '5735ec109268bdc25eb67875b96bc891de1f405253a1d3f9528a504249b0f832'
+    '6548cd059983e8073dfa39f102641f71d045b37f3a05b7ebd799ad17df8471d1'
+    'feeb2e1cf531588cdcfb9c57292620151a08597f18a98dad26cc17fd4b544dcb'
+    '892f6b732e08bcb90918a985fdee58d6a0fd7a90326af601a2536a5d477583fa'
+    'c47392e483feb9137d8f0acf9ca6e916b820122c260324454a9980c75c98c3c5'
+    '6c6efaf024f5c02fee0403e4e2373346eeadc40828587bcfad9351df2f0a7986'
+    '34b338658c7548ea7e723b9a74a18bba76d16bf453bc4a9deb13f2f507f4e725'
+    'f7aa2408f1b39922f85add38cacd60b59828a8222c609a240f08779d46d079d9'
+    '95a46b6b7b545b48cd6c3a0d5b1014fed271a63a71164cdc4382d9d441e3609f'
+    '8be2036317c39784f3a93a62c79be76f21b9f5222deeb1a498896d2a75702939'
+    '3278e2454581261adea5c27bdbc41f7051deaf748a44d6436545b50ce5c70794'
+    '207d4fa4132dcb4503ba9efce808d3c42d60126910ef092a68eb41291fc1c9b2'
+    'cd8a376b79178f70b653e28b72d32a5edf3e74eddcd2e873075164ed6aadc6f9'
+    'ea6d91cfc8db1e6cee48c4a9ed65af1a2b0b5c2dcc339142c982c7cd51e7de70'
+    '0263fd719ce93ea663847a49b501052c2b93853e33ffc5e8ddca3a739d7db246'
+    'bd60f6d2950086ba5d1d81e0890fc3e4e71e4d276b58b8cc1e1e95c9609ce331'
+    '388129103b886be0f2191c9ddda6ddcee1e21c284838a0e86cc538431c6759c3'
+    'e11ccb2f6a5bd966170ccba7d160d832e002e64006a101d7339137795158e73b'
+    'a31267c9190042e4a851f826721f2a5cd2f0df5890a0fc5ff8c4471d853612f4'
+    '6ce2466de5eb157e05c198c00f1814bb37cd75f9a74df8bb29dd7cbe1d0b6563'
+    'ccf8c3aaf5d6d9885433e4f3bc34c80d39cc40894c24b44b5a712ee50cf92e0b'
+    '0cd5e0379abb8085e7457352ae0f8be19e34b71d81b20928b6350045620d8fba'
+    '951d33ba305003ad3444ea89cb878d63fdee03c376f2f43efb389a0cccd4efea'
+    '9575fff75422634e789a69aed54ed1b086feda9114f0555a8a5add829af8acfd'
+    '070614b15e8333744c886db18ef63a3cfce7bfd0c4c4678c43d8be3457cbc070'
+)
+_plugins=(
+    "blink.cmp-1.10.2:blink.cmp"
+    "conform.nvim-9.1.0:conform.nvim"
+    "nvim-lint-232133d6aac0863e839abd81260c37da4c03f051:nvim-lint"
+    "nvim-dap-0.10.0:nvim-dap"
+    "nvim-dap-ui-4.0.0:nvim-dap-ui"
+    "nvim-nio-1.10.1:nvim-nio"
+    "neotest-5.20.0:neotest"
+    "plenary.nvim-0.1.4:plenary.nvim"
+    "neotest-python-1b56ca4ba51c6014f986d6548ee629bdc95589d1:neotest-python"
+    "diffview.nvim-4516612fe98ff56ae0415a259ff6361a89419b0a:diffview.nvim"
+    "fzf-lua-eabc3960f3b6748f4d799ab7d5774538b5150f4c:fzf-lua"
+    "oil.nvim-2.16.0:oil.nvim"
+    "which-key.nvim-3.17.0:which-key.nvim"
+    "gitsigns.nvim-2.1.0:gitsigns.nvim"
+    "nvim-treesitter-56b638318d46d81cc71976dc88fee8ebeb4a80f0:nvim-treesitter"
+    "mini.icons-0.19.0:mini.icons"
+    "friendly-snippets-7a1c9f7897a4eb078b157a04c7af81e5869215b1:friendly-snippets"
+)
+_grammars=(
+    "go:tree-sitter-go-0.25.2:."
+    "gomod:tree-sitter-go-mod-2e886870578eeba1927a2dc4bd2e2b3f598c5f9a:."
+    "gosum:tree-sitter-go-sum-27816eb6b7315746ae9fcf711e4e1396dc1cf237:."
+    "typescript:tree-sitter-typescript-75b3874edb2dc714fb1fd77a32013d0f8699989f:typescript"
+    "tsx:tree-sitter-typescript-75b3874edb2dc714fb1fd77a32013d0f8699989f:tsx"
+    "json:tree-sitter-json-254c42a6476413b776221e03982ac8ae159eeb72:."
+    "yaml:tree-sitter-yaml-a1c4812a73ec5e089de8e441fdea3a921e8d5079:."
+    "toml:tree-sitter-toml-64b56832c2cffe41758f28e05c756a3a98d16f41:."
+    "html:tree-sitter-html-73a3947324f6efddf9e17c0ea58d454843590cc0:."
+    "css:tree-sitter-css-dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f:."
+    "cpp:tree-sitter-cpp-c009222808634c1014f82438d4883753516a2c24:."
+    "zig:tree-sitter-zig-6479aa13f32f701c383083d8b28360ebd682fb7d:."
+    "ruby:tree-sitter-ruby-ad907a69da0c8a4f7a943a7fe012712208da6dee:."
+    "java:tree-sitter-java-e10607b45ff745f5f876bfa3e94fbcc6b44bdc11:."
+    "kotlin:tree-sitter-kotlin-d6af96d2e23ef0a8ff5ab512864378cf08fba311:."
+    "php:tree-sitter-php-0.25.2:php"
+    "php_only:tree-sitter-php-0.25.2:php_only"
+    "c_sharp:tree-sitter-c-sharp-0.24.0:."
+    "elixir:tree-sitter-elixir-549a016863d32733e3ec0e6d47a05d8f8076d2d6:."
+    "heex:tree-sitter-heex-5842537f734d7c12685bf27d6005313e3e5a47a0:."
+    "dockerfile:tree-sitter-dockerfile-971acdd908568b4531b0ba28a445bf0bb720aba5:."
+    "make:tree-sitter-make-70613f3d812cbabbd7f38d104d60a409c4008b43:."
+    "cmake:tree-sitter-cmake-0.7.6:."
+    "diff:tree-sitter-diff-ada384ac7bfc1307f32de474620120add29998fb:."
+    "regex:tree-sitter-regex-b2ac15e27fce703d2f37a79ccd94a5c0cbe9720b:."
+    "printf:tree-sitter-printf-ec4e5674573d5554fccb87a887c97d4aec489da7:."
+    "gitcommit:tree-sitter-gitcommit-55a265cf763ec15d6e2d96bb206e3f5e30d82bae:."
+    "git_config:tree-sitter-git-config-3a61756a81a86291a0f48e3eeeaa0692b9981aa9:."
+    "git_rebase:tree-sitter-git-rebase-32686d6b72980b36f876ae2d07719c9c3ed154e2:."
+    "luadoc:tree-sitter-luadoc-4d04632a3a398b78af52e83be074883e722f40be:."
+    "jsdoc:tree-sitter-jsdoc-658d18dcdddb75c760363faa4963427a7c6b52db:."
+)
+
+build() {
+    bash "$startdir/nvim-pack.sh" parsers "$srcdir" "$srcdir/parsers"
+}
+
+package() {
+    bash "$startdir/nvim-pack.sh" install "$srcdir" "$srcdir/parsers" "$pkgdir"
+}

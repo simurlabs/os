@@ -26,8 +26,9 @@
 # packaging/release-iso.sh refuses anything but release.
 #
 # SIMURVAN_QUICKSHELL_CACHE=DIR, SIMURVAN_HYPRLAND_CACHE=DIR,
-# SIMURVAN_PLYMOUTH_CACHE=DIR and SIMURVAN_GREETD_CACHE=DIR (CI only): a
-# Quickshell (Hyprland, Plymouth, greetd) built here is kept in DIR and
+# SIMURVAN_PLYMOUTH_CACHE=DIR, SIMURVAN_GREETD_CACHE=DIR and
+# SIMURVAN_NVIM_CACHE=DIR (CI only): a Quickshell (Hyprland, Plymouth,
+# greetd, simurvan-nvim) built here is kept in DIR and
 # taken from there next time, for the same PKGBUILD and snapshot only (the
 # caller keys DIR on both). Unset, nothing is kept.
 #
@@ -280,7 +281,7 @@ install -Dm644 "$ROOT/packaging/repo.conf" "$S/packaging/repo.conf"
 # simurvan itself goes into the new system as its package, built here from
 # the same binary (packaging/build-packages.sh; files: packaging/stage.sh).
 # Simurvan's Quickshell (ADR 0015), Hyprland (ADR 0038), Plymouth and greetd
-# (ADR 0049): the published
+# (ADR 0049), and Simurvan's Neovim (ADR 0235): the published
 # file when its version is in the repository (one set of bytes everywhere,
 # signature checked against the repository key), otherwise built here
 # against the snapshot's libraries.
@@ -319,6 +320,7 @@ own_pkg quickshell "${SIMURVAN_QUICKSHELL_CACHE:-}"
 own_pkg hyprland "${SIMURVAN_HYPRLAND_CACHE:-}"
 own_pkg plymouth "${SIMURVAN_PLYMOUTH_CACHE:-}"
 own_pkg greetd "${SIMURVAN_GREETD_CACHE:-}"
+own_pkg simurvan-nvim "${SIMURVAN_NVIM_CACHE:-}"
 
 say "building the simurvan packages${own_extra[*]:+ (and ${own_extra[*]#--})}"
 "$ROOT/packaging/build-packages.sh" "$S/pkgs" --bin "$BIN" "${own_extra[@]}"
@@ -332,6 +334,7 @@ compgen -G "$S/pkgs/quickshell-*.pkg.tar.*" >/dev/null || die "no quickshell pac
 compgen -G "$S/pkgs/hyprland-*.pkg.tar.*" >/dev/null || die "no hyprland package was built"
 compgen -G "$S/pkgs/plymouth-[0-9]*.pkg.tar.*" >/dev/null || die "no plymouth package was built"
 compgen -G "$S/pkgs/greetd-[0-9]*.pkg.tar.*" >/dev/null || die "no greetd package was built"
+compgen -G "$S/pkgs/simurvan-nvim-[0-9]*.pkg.tar.*" >/dev/null || die "no simurvan-nvim package was built"
 
 say "fetching Vazirmatn and Libron (OFL-1.1)"
 "$ROOT/iso/fetch-fonts.sh" "$S/rootfs/usr/local/share/fonts"

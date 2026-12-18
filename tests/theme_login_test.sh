@@ -3,9 +3,10 @@
 # the desktop starts, only to the generated files whose theme output
 # changed. With the real simurvan binary (SIMURVAN_BIN) and stand-ins for
 # Hyprland, client-env, leave-frame and systemd-cat:
-#   - setup-user writes the six theme files (ADR 0064) and places the
+#   - setup-user writes the seven theme files (ADR 0064; ADR 0235 added
+#     Neovim's) and places the
 #     person's own hyprlock.conf, which no theme change writes (ADR 0137)
-#   - a changed appearance.theme reaches all six at the next login, and
+#   - a changed appearance.theme reaches all seven at the next login, and
 #     Hyprland starts with them already written
 #   - a login where nothing changed writes nothing (each file keeps its time)
 #   - an edited file is left alone until the theme changes, then written,
@@ -48,7 +49,7 @@ printf '#!/bin/sh\nsleep 0.3\nexec %q "$@"\n' "$BIN" >"$bin/simurvan"
 cat >"$bin/Hyprland" <<'S'
 #!/usr/bin/env bash
 mkdir -p "$WORK/at-hyprland"
-for f in hypr/simurvan-theme.lua hypr/simurvan-hyprlock-theme.conf simurvan/theme.json foot/simurvan-theme.ini fuzzel/simurvan-theme.ini mako/simurvan-theme; do
+for f in hypr/simurvan-theme.lua hypr/simurvan-hyprlock-theme.conf simurvan/theme.json foot/simurvan-theme.ini fuzzel/simurvan-theme.ini mako/simurvan-theme simurvan/nvim-theme.lua; do
     cp -- "$HOME/.config/$f" "$WORK/at-hyprland/${f//\//_}" 2>/dev/null
 done
 echo started >>"$WORK/hyprland"
@@ -80,15 +81,15 @@ E() { # E CMD...: as the person, with the stand-ins
         SIMURVAN_LEAVE_FRAME_CMD="$bin/leave-frame" SIMURVAN_SETUP_USER_CMD="$bin/setup-user" SIMURVAN_SKEL="$ROOT/system/usr/share/simurvan/skel" "$@"
 }
 login() { E bash "$B/session" >"$work/console" 2>&1; }
-files=(hypr/simurvan-theme.lua hypr/simurvan-hyprlock-theme.conf simurvan/theme.json foot/simurvan-theme.ini fuzzel/simurvan-theme.ini mako/simurvan-theme)
-targets=(hyprland hyprlock quickshell foot fuzzel mako)
-is_theme() { # is_theme THEME: all six files are THEME's render
+files=(hypr/simurvan-theme.lua hypr/simurvan-hyprlock-theme.conf simurvan/theme.json foot/simurvan-theme.ini fuzzel/simurvan-theme.ini mako/simurvan-theme simurvan/nvim-theme.lua)
+targets=(hyprland hyprlock quickshell foot fuzzel mako nvim)
+is_theme() { # is_theme THEME: all seven files are THEME's render
     local i
     for i in "${!files[@]}"; do
         cmp -s <("$BIN" theme render "${targets[$i]}" --theme "$1") "$c/${files[$i]}" || return 1
     done
 }
-started_with() { # started_with THEME: Hyprland started with THEME's six files
+started_with() { # started_with THEME: Hyprland started with THEME's seven files
     local i
     for i in "${!files[@]}"; do
         cmp -s <("$BIN" theme render "${targets[$i]}" --theme "$1") "$work/at-hyprland/${files[$i]//\//_}" || return 1
@@ -112,7 +113,7 @@ set_theme lapis
 fresh
 login
 check "login: Hyprland started" test -s "$work/hyprland"
-check "login: a changed appearance.theme reaches all six files" is_theme lapis
+check "login: a changed appearance.theme reaches all seven files" is_theme lapis
 check "login: ... before Hyprland starts (it read lapis's files)" started_with lapis
 check "login: nothing on the console" test ! -s "$work/console"
 check "login: the files written are named in the journal (simurvan-theme)" grep -qs '^simurvan-theme: .*theme.json' "$work/journal"
@@ -137,7 +138,7 @@ check "edit: kept at a login where the theme did not change" cmp -s "$work/edite
 set_theme porcelain
 fresh
 login
-check "edit: the theme changed, all six files are the new theme" is_theme porcelain
+check "edit: the theme changed, all seven files are the new theme" is_theme porcelain
 check "edit: the edited copy is kept as .bak" cmp -s "$work/edited" "$c/foot/simurvan-theme.ini.bak"
 check "edit: only the edited file got a .bak" test "$(find "$c" -name '*.bak' | wc -l)" -eq 1
 check "edit: the journal names the kept copy" grep -qs '^simurvan-theme: .*foot/simurvan-theme.ini.bak' "$work/journal"
@@ -202,7 +203,7 @@ check "new person: their entry file is Simurvan's (it loads the desktop)" cmp -s
 layer_placed() { local f; for f in monitors env input look apps autostart rules keys; do test -s "$c/simurvan/$f.lua" || return 1; done; }
 check "new person: ... with their user layer" layer_placed
 check "new person: ... and system.toml" grep -qx 'theme = "sunset"' "$c/simurvan/system.toml"
-check "new person: the theme's six files" is_theme sunset
+check "new person: the theme's seven files" is_theme sunset
 check "new person: ... before Hyprland starts" started_with sunset
 check "new person: nothing on the console" test ! -s "$work/console"
 before=$(times)
