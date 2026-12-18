@@ -33,7 +33,10 @@ plain English names anyone can say (Saman, 2026-12-18).
    the theme's file: a plain `.jpg` name (checked) in
    `/usr/share/simurvan/wallpapers`, where the package installs
    `wallpapers/`. Each is 3840x2160 (tested), made from generated art
-   upscaled four times and given a fine grain: 4K, not native 8K. The
+   upscaled four times and given a fine grain: 4K, not native 8K. Each
+   is under 1 MiB, as the repository keeps every file outside docs/assets
+   (`tests/repo_hygiene_test.sh`): the highest JPEG quality that fits,
+   80 to 92. The
    theme's file for the shell (`theme.json`) carries the full path, or ""
    for a theme without one (Night, Porcelain, Lapis keep their colour).
    The desktop shows the picture chosen on the Appearance page, else the
@@ -64,4 +67,4 @@ plain English names anyone can say (Saman, 2026-12-18).
 
 - Ten built-in themes; every one passes the contrast check and renders all
   six app files (`hypr_lua_check.py`, `package_test.sh` list them).
-- The package grows by about 16 MB (seven pictures).
+- The package grows by about 6 MB (seven pictures).
