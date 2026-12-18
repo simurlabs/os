@@ -135,3 +135,34 @@ should have to know about, look for, or type for.
 - **NVIDIA's first boot is not its best.** Until the first network the
   machine draws without NVIDIA's driver. The notice says why and what to
   do.
+
+## Amendment (2026-12-18): a release ISO is capped at 8 GiB, not GitHub's 2 GiB
+
+Saman approved (2026-12-18). Decision 3's limit was GitHub's 2 GiB for one
+release file. Since ADR 0174 the release ISO is published on archive.org
+and the GitHub release holds only its `.sha256`, `.sig` and `.download.md`,
+so that limit no longer applies to the ISO. Saman's standing decision is
+that an ISO over 2 GiB is fine and that packages are never removed to pass
+a size check. The release ISO E2E on main failed at 2249 MiB (ADR 0233's
+apps on the medium) against a limit that no longer exists.
+
+- `iso_size_check` (`iso/compression.sh`) now fails a release ISO of
+  8 GiB (8192 MiB) or more: a safety cap that catches a build that ran
+  away (a duplicated root, an uncompressed image), not a host's limit. It
+  still prints the ISO's size and its room under the cap on every build.
+- The 64 MiB margin under the limit is dropped from the ISO's check. It
+  existed so that a release would turn red before GitHub refused the
+  upload; under a runaway cap that is far from any real size it has
+  nothing left to warn about. The driver cache's own growth stays held by
+  `CACHE_MAX_MIB` (48 MiB), unchanged.
+- `ISO_MARGIN_MIB` (64) stays in `iso/driver-cache.conf` for one use only:
+  the release medium's bound for the block image (ADR 0089, 2048 MiB less
+  it). That bound is kept as it was; see ADR 0089's amendment of the same
+  date.
+- A fast ISO keeps its 2900 MiB bound (ADR 0037), which comes from its
+  medium test's stick, not from GitHub.
+- Tested: `tests/driver_cache_test.sh` (2249 MiB and exactly 2 GiB are kept,
+  one byte under 8 GiB is kept, 8 GiB and more are refused, the verdict
+  names archive.org, `iso/build.sh` calls the check with no margin).
+
+Decision 3 and the Risks above are left as they were written.

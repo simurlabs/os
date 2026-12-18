@@ -16,6 +16,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Fixed
 
+- The release ISO build no longer fails an ISO over 2 GiB: main's release ISO E2E stopped at 2249 MiB against GitHub's limit for one release file, which stopped applying to the ISO when it moved to archive.org (the GitHub release holds only its `.sha256`, `.sig` and `.download.md`, ADR 0174). `iso_size_check` (`iso/compression.sh`) now holds a release ISO to an 8 GiB (8192 MiB) safety cap that catches a build that ran away, still printing its size and room on every build; the 64 MiB margin under the old limit is gone from the ISO's check (the driver cache stays held by `CACHE_MAX_MIB`). Nothing is removed from the ISO. The release medium's bound for the block image (2048 MiB less `ISO_MARGIN_MIB`, ADR 0089) is kept as it was, no longer called GitHub's. Amendments of 2026-12-18 to ADRs 0045, 0027, 0089, 0174 and 0233. Tests: `tests/driver_cache_test.sh` (2249 MiB and 2 GiB kept, 8 GiB and more refused).
 - Appearance shows Lapis by its name, and previews it when it is the theme in use (its square still said Lajvard and previewed Night).
 
 ### Added (Seven themes, each with its Simurgh; ADR 0231)

@@ -22,7 +22,7 @@
 # SHA-256; it measures its chunks and stops on a regression (ADR 0090:
 # single, compressed, no more empty chunks than mkfs.btrfs leaves). The medium carries it as TREE/simurvan/image/root.btrfs when the
 # ISO stays under its limit with it (root_image_carry: 2900 MiB fast, ADR
-# 0088; under GitHub's 2 GiB by the release margin, ADR 0089): step 7 of the
+# 0088; under 2048 MiB by the release margin, ADR 0089): step 7 of the
 # install then writes it to the disk as it is, and the live system boots
 # from it too (ADR 0089, iso/live-root.sh): LIVE's airootfs.sfs is replaced
 # by the live system's own layer over the image, so the medium carries the
@@ -227,7 +227,8 @@ if [[ ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
         tarb=$(stat -c %s -- "$out/root.tar.zst") || die "no $out/root.tar.zst"
         [[ $held =~ ^[0-9]+$ && $sfs =~ ^[0-9]+$ && $extra =~ ^[0-9]+$ && $tarb =~ ^[0-9]+$ ]] ||
             die "the ISO's size so far is not a number: \"$held\" \"$sfs\" \"$extra\" \"$tarb\""
-        # The release margin under GitHub's 2 GiB (ADR 0045), for a release.
+        # The release margin under the block image's 2048 MiB release bound
+        # (ADR 0089, iso/driver-cache.conf), for a release.
         relmargin=$(
             # shellcheck source=driver-cache.conf disable=SC1091
             source "$HERE/driver-cache.conf"

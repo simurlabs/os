@@ -39,9 +39,11 @@
 #   holds without it) and IMAGE_BYTES stay under the fast ISO's 2900 MiB
 #   (ADR 0037, its medium test's 3 GiB stick) by ROOT_IMAGE_MARGIN_MIB
 #   (default 64: what xorriso adds). A release ISO (S1c, ADR 0089) does
-#   when they also stay under GitHub's 2 GiB (2048 MiB) for one release
-#   file by RELEASE_MARGIN_MIB (iso/driver-cache.conf's ISO_MARGIN_MIB, ADR
-#   0045); without RELEASE_MARGIN_MIB never, as before S1c (ADR 0087
+#   when they also stay under 2048 MiB by RELEASE_MARGIN_MIB
+#   (iso/driver-cache.conf's ISO_MARGIN_MIB): the bound ADR 0089 took from
+#   GitHub's old 2 GiB per release file, kept for the block image alone
+#   (ADR 0089 amended 2026-12-18; the ISO itself is held to an 8 GiB cap,
+#   iso_size_check); without RELEASE_MARGIN_MIB never, as before S1c (ADR 0087
 #   decision 5). With the image carried the live root stands on it (ADR
 #   0089), so ISO_BYTES counts the live system's layer, not its whole root.
 #   Prints the verdict with the sizes; returns 0 to carry it, 1 not to, 2
@@ -184,11 +186,11 @@ root_image_carry() {
             fi
             limit=$(((2048 - relmargin) << 20))
             if ((relmargin < 2048 && total < limit)); then
-                printf "the block image (%s MiB) goes on the release medium: the ISO comes to about %s MiB with it, under GitHub's 2 GiB by more than the %s MiB margin\n" \
+                printf "the block image (%s MiB) goes on the release medium: the ISO comes to about %s MiB with it, under its release bound (2048 MiB less the %s MiB margin, ADR 0089)\n" \
                     "$((img >> 20))" "$((total >> 20))" "$relmargin"
                 return 0
             fi
-            printf "the block image (%s MiB) stays off the release medium: the ISO would come to about %s MiB with it, over %s MiB (GitHub's 2 GiB less the %s MiB margin, ADR 0045); installs from it copy files (ADR 0088)\n" \
+            printf "the block image (%s MiB) stays off the release medium: the ISO would come to about %s MiB with it, over %s MiB (its release bound, 2048 MiB less the %s MiB margin, ADR 0089); installs from it copy files (ADR 0088)\n" \
                 "$((img >> 20))" "$((total >> 20))" "$((2048 - relmargin))" "$relmargin"
             return 1
             ;;
