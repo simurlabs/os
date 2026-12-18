@@ -99,8 +99,8 @@ set_theme() { sed -i "s/^theme = .*/theme = \"$1\"/" "$c/simurvan/system.toml"; 
 fresh() { rm -rf -- "$work/at-hyprland" "$work/hyprland" "$work/hyprland-env" "$work/journal"; }
 
 check "setup-user runs" E bash "$B/setup-user" >"$work/setup-user.log"
-check "setup-user wrote system.toml's theme (shab, the default: ADR 0186)" is_theme shab
-check "system.toml names the theme" grep -qx 'theme = "shab"' "$c/simurvan/system.toml"
+check "setup-user wrote system.toml's theme (sunset, the default: ADR 0231)" is_theme sunset
+check "system.toml names the theme" grep -qx 'theme = "sunset"' "$c/simurvan/system.toml"
 # ADR 0137 (audit RC-20): the lock screen's own config is the person's,
 # from skel; only the variables it sources are the theme's.
 check "lock: setup-user placed hyprlock.conf from skel" cmp -s "$ROOT/system/usr/share/simurvan/skel/hypr/hyprlock.conf" "$c/hypr/hyprlock.conf"
@@ -108,12 +108,12 @@ echo '# my own lock screen line' >>"$c/hypr/hyprlock.conf"
 cp -- "$c/hypr/hyprlock.conf" "$work/lock-mine"
 
 # A changed appearance.theme, no setup-user: the next login applies it.
-set_theme lajvard
+set_theme lapis
 fresh
 login
 check "login: Hyprland started" test -s "$work/hyprland"
-check "login: a changed appearance.theme reaches all six files" is_theme lajvard
-check "login: ... before Hyprland starts (it read lajvard's files)" started_with lajvard
+check "login: a changed appearance.theme reaches all six files" is_theme lapis
+check "login: ... before Hyprland starts (it read lapis's files)" started_with lapis
 check "login: nothing on the console" test ! -s "$work/console"
 check "login: the files written are named in the journal (simurvan-theme)" grep -qs '^simurvan-theme: .*theme.json' "$work/journal"
 
@@ -134,10 +134,10 @@ fresh
 login
 check "edit: kept at a login where the theme did not change" cmp -s "$work/edited" "$c/foot/simurvan-theme.ini"
 # ... and set aside when it changes.
-set_theme chini
+set_theme porcelain
 fresh
 login
-check "edit: the theme changed, all six files are the new theme" is_theme chini
+check "edit: the theme changed, all six files are the new theme" is_theme porcelain
 check "edit: the edited copy is kept as .bak" cmp -s "$work/edited" "$c/foot/simurvan-theme.ini.bak"
 check "edit: only the edited file got a .bak" test "$(find "$c" -name '*.bak' | wc -l)" -eq 1
 check "edit: the journal names the kept copy" grep -qs '^simurvan-theme: .*foot/simurvan-theme.ini.bak' "$work/journal"
@@ -155,12 +155,12 @@ check "bad config: nothing on the console" test ! -s "$work/console"
 
 # setup-user's SIMURVAN_THEME (screenshots, tests) lasts until the next
 # login, which follows appearance.theme again.
-set_theme chini
-check "override: setup-user with SIMURVAN_THEME=lajvard" E SIMURVAN_THEME=lajvard bash "$B/setup-user" >>"$work/setup-user.log"
-check "override: written" is_theme lajvard
+set_theme porcelain
+check "override: setup-user with SIMURVAN_THEME=lapis" E SIMURVAN_THEME=lapis bash "$B/setup-user" >>"$work/setup-user.log"
+check "override: written" is_theme lapis
 fresh
 login
-check "override: the next login follows appearance.theme (chini)" is_theme chini
+check "override: the next login follows appearance.theme (porcelain)" is_theme porcelain
 
 # ADR 0135 (audit UI-6): reduced motion, from this person's system.toml.
 reduced() { grep -qx SIMURVAN_REDUCED_MOTION=1 "$work/hyprland-env"; }
@@ -182,7 +182,7 @@ fresh
 login
 check "motion: a system.toml that is not valid: the login goes on" test -s "$work/hyprland"
 check "motion: ... and the motion is left as it was (on)" moving
-set_theme chini
+set_theme porcelain
 set_motion false
 fresh
 login
@@ -201,9 +201,9 @@ check "new person: Hyprland started" test -s "$work/hyprland"
 check "new person: their entry file is Simurvan's (it loads the desktop)" cmp -s "$ROOT/system/usr/share/simurvan/skel/hypr/hyprland.lua" "$c/hypr/hyprland.lua"
 layer_placed() { local f; for f in monitors env input look apps autostart rules keys; do test -s "$c/simurvan/$f.lua" || return 1; done; }
 check "new person: ... with their user layer" layer_placed
-check "new person: ... and system.toml" grep -qx 'theme = "shab"' "$c/simurvan/system.toml"
-check "new person: the theme's six files" is_theme shab
-check "new person: ... before Hyprland starts" started_with shab
+check "new person: ... and system.toml" grep -qx 'theme = "sunset"' "$c/simurvan/system.toml"
+check "new person: the theme's six files" is_theme sunset
+check "new person: ... before Hyprland starts" started_with sunset
 check "new person: nothing on the console" test ! -s "$work/console"
 before=$(times)
 sleep 1.1

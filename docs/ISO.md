@@ -116,7 +116,7 @@ display **Spice** with **OpenGL**, disk 40 GB, RAM 6 GB.
    *Summary*, and the whole report is in the install log. Pick the virtual disk, set user and password, type the disk path to confirm.
 3. When it says Done: power off, remove the ISO (drop `-cdrom ... -boot d`),
    boot again: Simurvan opens at its login screen; log in with the password
-   you chose, and the desktop starts with the Chini theme. (Boot menu:
+   you chose, and the desktop starts with the Porcelain theme. (Boot menu:
    hold Space while the machine starts.)
 
 Unattended: `simurvan-install --answers FILE`, where FILE has `DISK=`,
@@ -132,7 +132,7 @@ x86_64 end-to-end test installs this way (tests/e2e/iso-x86_64.sh).
 | `snapper list` | snapshot "simurvan: fresh install" |
 | `MOD+Return` / `MOD+Space` / `MOD+/` | terminal / launcher / key sheet |
 | `Alt+Shift` | switch keyboard layouts, when there are two or more: the chosen one and Persian when installed in the `Asia/Tehran` time zone, US English and the chosen one for a keyboard that is not Latin (ADR 0030, 0078) |
-| `simurvan theme check` | chini: ok, lajvard: ok, shab: ok |
+| `simurvan theme check` | porcelain: ok, lapis: ok, night: ok |
 
 Report anything else as an issue with the `simurvan doctor` output and what
 the installer printed (its last screen names the step that stopped).
@@ -145,7 +145,7 @@ the installer printed (its last screen names the step that stopped).
 - Installing needs no network: the base system is unpacked from the image
   on the ISO (ADR 0027). An ISO built with `SIMURVAN_ISO_IMAGE=0` downloads
   from the snapshot's servers instead (ADR 0012, 0019).
-- The desktop is Hyprland with the Chini theme; the Chini shell (rail,
+- The desktop is Hyprland with the Porcelain theme; the Porcelain shell (rail,
   island, palette) arrives in phase 3.
 - Virtual machines: see *Virtual machines* below for what each needs and
   what is not verified (VirtualBox, VMware, Hyper-V).

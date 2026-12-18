@@ -1,0 +1,35 @@
+# Calm — a quiet dusk with one Simurgh far off. Muted violet ink, apricot light, low glare for long days.
+
+name = "calm"
+display_name = "Calm"
+variant = "dark"
+wallpaper = "calm.jpg"
+
+[colors]
+base        = "#181A26"
+surface     = "#1E202E"
+raised      = "#262938"
+border      = "#363A4E"
+text        = "#E7E2E0"
+subtext     = "#C1BCC4"
+muted       = "#9C98A6"
+accent      = "#E8B79A"
+accent_soft = "#4A4146"
+turquoise   = "#7FC9C0"
+success     = "#93CDA2"
+warning     = "#E5C07E"
+danger      = "#E99A8E"
+
+[shape]
+radius_window = 0
+radius_control = 0
+border_width = 1
+shadow = "deep"
+
+[terminal]
+# ANSI 0-15 (black, red, green, yellow, blue, magenta, cyan, white, then
+# bright). Colors 1-6 and 8-14 are tested for 4.5:1 on every background.
+ansi = [
+    "#262938", "#E99A8E", "#93CDA2", "#E5C07E", "#9EB0DE", "#C9A8D6", "#7FC9C0", "#C1BCC4",
+    "#9C98A6", "#F0AEA4", "#A9DAB5", "#EFD3A0", "#B6C4E8", "#D9C0E3", "#9DD8D0", "#E7E2E0",
+]

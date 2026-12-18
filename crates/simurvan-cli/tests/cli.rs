@@ -141,15 +141,15 @@ fn config_get_prints_one_value_or_its_default() {
         get(&none, "appearance.reduced_motion"),
         (0, "false\n".into())
     );
-    assert_eq!(get(&none, "appearance.theme"), (0, "shab\n".into()));
+    assert_eq!(get(&none, "appearance.theme"), (0, "sunset\n".into()));
     let f = t.path().join("system.toml");
     std::fs::write(
         &f,
-        "schema_version = 1\n[appearance]\ntheme = \"lajvard\"\nreduced_motion = true\n",
+        "schema_version = 1\n[appearance]\ntheme = \"lapis\"\nreduced_motion = true\n",
     )
     .expect("write");
     assert_eq!(get(&f, "appearance.reduced_motion"), (0, "true\n".into()));
-    assert_eq!(get(&f, "appearance.theme"), (0, "lajvard\n".into()));
+    assert_eq!(get(&f, "appearance.theme"), (0, "lapis\n".into()));
     assert_eq!(get(&f, "update.keep_snapshots"), (0, "10\n".into()));
     assert_eq!(get(&f, "system.keyboard_layouts"), (0, "[\"us\"]\n".into()));
     assert_eq!(get(&f, "system.timezone"), (0, "\n".into()));
@@ -212,7 +212,13 @@ fn theme_render_writes_atomically_without_backup() {
     let f = t.path().join("hypr/simurvan-theme.lua");
     let fs = f.to_str().expect("utf8");
     let o = simurvan(&[
-        "theme", "render", "hyprland", "--theme", "chini", "--output", fs,
+        "theme",
+        "render",
+        "hyprland",
+        "--theme",
+        "porcelain",
+        "--output",
+        fs,
     ]);
     assert_eq!(code(&o), 0);
     let text = std::fs::read_to_string(&f).expect("read");
@@ -470,7 +476,7 @@ fn project_list_reads_system_toml_and_tolerates_absence() {
 
 #[test]
 fn theme_renders_json_for_the_shell() {
-    let o = simurvan(&["theme", "render", "quickshell", "--theme", "lajvard"]);
+    let o = simurvan(&["theme", "render", "quickshell", "--theme", "lapis"]);
     assert_eq!(code(&o), 0);
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
     assert_eq!(v["variant"], "dark");
@@ -1058,14 +1064,14 @@ fn render_without_a_theme_uses_appearance_theme_from_system_toml() {
     };
     std::fs::write(
         cfg.join("system.toml"),
-        "schema_version = 1\n[appearance]\ntheme = \"lajvard\"\n",
+        "schema_version = 1\n[appearance]\ntheme = \"lapis\"\n",
     )
     .expect("write");
     let o = run(&["theme", "render", "foot"]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme lajvard"));
-    let o = run(&["theme", "render", "foot", "--theme", "chini"]);
-    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme chini"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme lapis"));
+    let o = run(&["theme", "render", "foot", "--theme", "porcelain"]);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme porcelain"));
     // A config that is not valid is said, never rendered as the default.
     std::fs::write(
         cfg.join("system.toml"),
@@ -1080,7 +1086,7 @@ fn render_without_a_theme_uses_appearance_theme_from_system_toml() {
     std::fs::remove_file(cfg.join("system.toml")).expect("rm");
     let o = run(&["theme", "render", "foot"]);
     assert_eq!(code(&o), 0);
-    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme shab"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("--theme sunset"));
 }
 
 /// ADR 0230: the New project panel's git folders, newest first, a known

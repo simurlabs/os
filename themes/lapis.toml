@@ -1,8 +1,8 @@
-# Lajvard — Simurvan dark theme.
+# Lapis — Simurvan dark theme.
 # Lapis lazuli night: deep blue stone, gold-free, cool light.
 
-name = "lajvard"
-display_name = "Lajvard"
+name = "lapis"
+display_name = "Lapis"
 variant = "dark"
 
 [colors]

@@ -27,7 +27,7 @@ Installs Hyprland 0.57.2 and Quickshell 0.3.2 (virtio-gpu, Mesa llvmpipe),
 sets the user up with `setup-user` as the installer does, logs in on tty1 so
 `.bash_profile` starts Hyprland, and takes grim screenshots (`shots.sh`):
 the island, a terminal, quick settings, power, the project switcher and the
-Lajvard theme. Use `SHOT_STEP=build|start|collect` on runners that cannot
+Lapis theme. Use `SHOT_STEP=build|start|collect` on runners that cannot
 wait for the whole run in one command.
 
 The root filesystem is the pinned aarch64 copy (ADR 0016), built the way

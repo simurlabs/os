@@ -8,7 +8,7 @@
 //! kept in a block of `~/.config/simurvan/look.lua` that is the page's
 //! alone; the shell reads the text size and the wallpaper from the file
 //! itself. With "By hour" on, `tick` (the shell calls it each minute) puts
-//! Chini on by day and Shab by night.
+//! Porcelain on by day and Night by night.
 
 use crate::keyboard_panel::{hyprctl, merge_block, write_atomic};
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
@@ -23,16 +23,27 @@ pub const BEGIN: &str =
 pub const END: &str = "-- simurvan: Appearance end";
 
 /// The built-in themes the page offers.
-pub const THEMES: [&str; 3] = ["shab", "chini", "lajvard"];
+pub const THEMES: [&str; 10] = [
+    "night",
+    "porcelain",
+    "lapis",
+    "soar",
+    "calm",
+    "sunrise",
+    "lagoon",
+    "valley",
+    "dawn",
+    "sunset",
+];
 /// By hour: this theme by day, that one by night.
-pub const DAY_THEME: &str = "chini";
-pub const NIGHT_THEME: &str = "shab";
+pub const DAY_THEME: &str = "porcelain";
+pub const NIGHT_THEME: &str = "night";
 
 /// The accents: (id, on a dark theme, on a light theme). Each passes the
 /// themes' contrast check on every built-in theme of its kind (tested).
 pub const ACCENTS: [(&str, &str, &str); 6] = [
     ("saffron", "#D9B66C", "#8A6414"),
-    ("firuze", "#5FC4B8", "#0A6E6D"),
+    ("sunrise", "#5FC4B8", "#0A6E6D"),
     ("anar", "#EE7B6E", "#B23A2E"),
     ("pesteh", "#A3C76F", "#4E6E1C"),
     ("golsorkh", "#E595B3", "#A33A64"),
@@ -64,7 +75,7 @@ pub struct Choice {
 impl Default for Choice {
     fn default() -> Self {
         Self {
-            theme: "shab".into(),
+            theme: "sunset".into(),
             by_hour: false,
             day_from: "07:00".into(),
             night_from: "19:00".into(),
@@ -91,7 +102,7 @@ pub fn check(c: &Choice) -> Result<(), String> {
     }
     if c.accent != "theme" && !ACCENTS.iter().any(|a| a.0 == c.accent) {
         return Err(
-            "accent is theme or one of saffron, firuze, anar, pesteh, golsorkh, lajvard".into(),
+            "accent is theme or one of saffron, sunrise, anar, pesteh, golsorkh, lajvard".into(),
         );
     }
     if !(1..=3).contains(&c.border) {
@@ -204,6 +215,11 @@ pub fn read_choice(path: &Path) -> Option<Choice> {
     let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str::<Choice>(&text)
         .ok()
+        .map(|mut c| {
+            // An earlier theme name (ADR 0231) reads as the theme's name now.
+            c.theme = simurvan_theme::canonical(&c.theme).to_string();
+            c
+        })
         .filter(|c| check(c).is_ok())
 }
 
@@ -309,7 +325,7 @@ pub struct Change {
 /// The choice with the change on it.
 pub fn changed(mut c: Choice, ch: Change) -> Choice {
     if let Some(v) = ch.theme {
-        c.theme = v;
+        c.theme = simurvan_theme::canonical(&v).to_string();
         // Choosing a theme is choosing it at every hour.
         c.by_hour = false;
     }
@@ -412,7 +428,7 @@ mod tests {
 
     #[test]
     fn dress_sets_the_accent_and_the_window_border_only() {
-        let t = simurvan_theme::builtin("chini").unwrap().unwrap();
+        let t = simurvan_theme::builtin("porcelain").unwrap().unwrap();
         let c = Choice {
             accent: "anar".into(),
             border: 3,
@@ -429,15 +445,15 @@ mod tests {
     }
 
     #[test]
-    fn by_hour_is_chini_by_day_and_shab_by_night() {
+    fn by_hour_is_porcelain_by_day_and_night_by_night() {
         let c = Choice {
             by_hour: true,
             ..Choice::default()
         };
-        assert_eq!(theme_at(&c, 6 * 60 + 59), "shab");
-        assert_eq!(theme_at(&c, 7 * 60), "chini");
-        assert_eq!(theme_at(&c, 18 * 60 + 59), "chini");
-        assert_eq!(theme_at(&c, 19 * 60), "shab");
+        assert_eq!(theme_at(&c, 6 * 60 + 59), "night");
+        assert_eq!(theme_at(&c, 7 * 60), "porcelain");
+        assert_eq!(theme_at(&c, 18 * 60 + 59), "porcelain");
+        assert_eq!(theme_at(&c, 19 * 60), "night");
         // Day across midnight (a night worker).
         let late = Choice {
             by_hour: true,
@@ -445,14 +461,36 @@ mod tests {
             night_from: "06:00".into(),
             ..Choice::default()
         };
-        assert_eq!(theme_at(&late, 23 * 60), "chini");
-        assert_eq!(theme_at(&late, 12 * 60), "shab");
+        assert_eq!(theme_at(&late, 23 * 60), "porcelain");
+        assert_eq!(theme_at(&late, 12 * 60), "night");
         // Off: the chosen theme at every hour.
         let off = Choice {
-            theme: "lajvard".into(),
+            theme: "lapis".into(),
             ..Choice::default()
         };
-        assert_eq!(theme_at(&off, 3 * 60), "lajvard");
+        assert_eq!(theme_at(&off, 3 * 60), "lapis");
+    }
+
+    #[test]
+    fn a_themes_earlier_name_reads_and_sets_as_its_name_now() {
+        // ADR 0231: an appearance.json written before the rename.
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("appearance.json");
+        let c = Choice {
+            theme: "shab".into(),
+            ..Choice::default()
+        };
+        std::fs::write(&f, serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(read_choice(&f).map(|c| c.theme), Some("night".to_string()));
+        let n = changed(
+            Choice::default(),
+            Change {
+                theme: Some("lajvard".into()),
+                ..Change::default()
+            },
+        );
+        assert_eq!(n.theme, "lapis");
+        assert!(check(&n).is_ok());
     }
 
     #[test]
@@ -464,12 +502,12 @@ mod tests {
         let n = changed(
             c,
             Change {
-                theme: Some("lajvard".into()),
+                theme: Some("lapis".into()),
                 ..Change::default()
             },
         );
         assert!(!n.by_hour);
-        assert_eq!(n.theme, "lajvard");
+        assert_eq!(n.theme, "lapis");
     }
 
     #[test]
@@ -550,8 +588,8 @@ mod tests {
         assert_eq!(read_choice(&p), None);
         std::fs::write(&p, "{\"gaps\": 5}").unwrap();
         assert_eq!(read_choice(&p), None, "a value the page never offers");
-        std::fs::write(&p, "{\"accent\": \"firuze\"}").unwrap();
-        assert_eq!(read_choice(&p).unwrap().accent, "firuze");
+        std::fs::write(&p, "{\"accent\": \"sunrise\"}").unwrap();
+        assert_eq!(read_choice(&p).unwrap().accent, "sunrise");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

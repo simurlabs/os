@@ -12,10 +12,17 @@ use std::str::FromStr;
 pub mod render;
 
 /// Themes shipped with Simurvan, embedded at build time.
-pub const BUILTIN: [(&str, &str); 3] = [
-    ("chini", include_str!("../../../themes/chini.toml")),
-    ("lajvard", include_str!("../../../themes/lajvard.toml")),
-    ("shab", include_str!("../../../themes/shab.toml")),
+pub const BUILTIN: [(&str, &str); 10] = [
+    ("calm", include_str!("../../../themes/calm.toml")),
+    ("valley", include_str!("../../../themes/valley.toml")),
+    ("porcelain", include_str!("../../../themes/porcelain.toml")),
+    ("sunrise", include_str!("../../../themes/sunrise.toml")),
+    ("lapis", include_str!("../../../themes/lapis.toml")),
+    ("soar", include_str!("../../../themes/soar.toml")),
+    ("dawn", include_str!("../../../themes/dawn.toml")),
+    ("night", include_str!("../../../themes/night.toml")),
+    ("sunset", include_str!("../../../themes/sunset.toml")),
+    ("lagoon", include_str!("../../../themes/lagoon.toml")),
 ];
 
 /// WCAG 2.x AA minimum for normal text.
@@ -166,10 +173,18 @@ pub struct Theme {
     pub name: String,
     pub display_name: String,
     pub variant: Variant,
+    /// The theme's own picture (ADR 0231): a file name in
+    /// `/usr/share/simurvan/wallpapers`, shown on the desktop when the
+    /// person chose none. A theme without one shows its base colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wallpaper: Option<String>,
     pub colors: Colors,
     pub shape: Shape,
     pub terminal: Terminal,
 }
+
+/// Where the themes' pictures are installed.
+pub const WALLPAPER_DIR: &str = "/usr/share/simurvan/wallpapers";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ThemeError {
@@ -255,6 +270,23 @@ impl Theme {
                 message: format!("{}: variant does not match its colors", self.name),
             });
         }
+        if let Some(w) = &self.wallpaper {
+            let plain = !w.is_empty()
+                && std::path::Path::new(w)
+                    .extension()
+                    .is_some_and(|e| e == "jpg")
+                && w.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+                && !w.starts_with('.');
+            if !plain {
+                out.push(Issue {
+                    message: format!(
+                        "{}: wallpaper `{w}` must be a plain .jpg file name in {WALLPAPER_DIR}",
+                        self.name
+                    ),
+                });
+            }
+        }
         if self.shape.radius_control > self.shape.radius_window {
             out.push(Issue {
                 message: format!("{}: radius_control is larger than radius_window", self.name),
@@ -264,8 +296,27 @@ impl Theme {
     }
 }
 
-/// Load a built-in theme by name.
+/// The themes' earlier names (ADR 0231: every theme has an English name
+/// anyone can say), still read from a `system.toml` or an Appearance
+/// choice written before, so an upgrade never stops on its theme.
+pub const RENAMED: [(&str, &str); 3] = [
+    ("shab", "night"),
+    ("chini", "porcelain"),
+    ("lajvard", "lapis"),
+];
+
+/// A theme's name now: an earlier name becomes the theme's name, any other
+/// name stays as it is.
+pub fn canonical(name: &str) -> &str {
+    RENAMED
+        .iter()
+        .find(|(old, _)| *old == name)
+        .map_or(name, |(_, new)| new)
+}
+
+/// Load a built-in theme by name (an earlier name too).
 pub fn builtin(name: &str) -> Option<Result<Theme, ThemeError>> {
+    let name = canonical(name);
     BUILTIN
         .iter()
         .find(|(n, _)| *n == name)

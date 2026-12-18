@@ -246,8 +246,8 @@ tsvm() { # tsvm FILE ROWS...: "seconds kind r,g,b" rows and "#mark seconds" mark
         fi
     done
 }
-# These fixtures end on a light desktop (Chini's base); the default theme's
-# dark desktop (Shab) is judged after them.
+# These fixtures end on a light desktop (Porcelain's base); the default theme's
+# dark desktop (Night) is judged after them.
 export HANDOFF_DESKTOP_BASE='#F5F2EB'
 # The greeter with the bird (night, a little lighter), the frame it left
 # held between the compositors (ADR 0181), the cover, a cross-fade, the
@@ -272,18 +272,31 @@ tsvm "$W/login-text.tsv" "${good[@]/2.2 greeter 30,32,38/2.2 text 26,29,36}"
 check "0074: the console with text is refused" bash -c '! python3 "$1" --login "$2" >/dev/null' _ "$E2E/check_handoff.py" "$W/login-text.tsv"
 tsvm "$W/login-gap.tsv" '1.0 greeter 30,32,38' '#typed 2.0' '2.1 splash 30,32,38' '3.0 light 245,242,235' '#E2E-DESKTOP-SHOWN 3.05' '3.1 light 245,242,235'
 check "0074: a watch too sparse to tell is refused" bash -c '! python3 "$1" --login "$2" >/dev/null' _ "$E2E/check_handoff.py" "$W/login-gap.tsv"
-# The default theme's desktop is dark (Shab, #14171D, luminance 22): the
+# The default theme's desktop is dark (Night, #14171D, luminance 22): the
 # login handed on to it, as ISO E2E run on 506fa94 saw it (the darkest
 # screen 22, the last screen the desktop), is one picture.
 dark=('1.0 greeter 30,32,38' '#E2E-GREETER-READY 1.05' '#typed 2.0' '2.1 splash 30,32,38' '2.2 greeter 30,32,38' '2.3 splash 30,32,38'
     '2.4 other 25,28,33' '2.5 night 21,24,30' '#E2E-DESKTOP-SHOWN 2.55' '2.6 night 20,23,29')
-tsvm "$W/login-shab.tsv" "${dark[@]}"
-check "0074: the login handed on to the default dark desktop is one picture" env -u HANDOFF_DESKTOP_BASE python3 "$E2E/check_handoff.py" --login "$W/login-shab.tsv"
-tsvm "$W/login-shab-black.tsv" "${dark[@]/2.5 night 21,24,30/2.5 black 0,0,0}"
-check "0074: a black frame before the dark desktop is still refused" bash -c '! env -u HANDOFF_DESKTOP_BASE python3 "$1" --login "$2" >/dev/null' _ "$E2E/check_handoff.py" "$W/login-shab-black.tsv"
-tsvm "$W/login-shab-short.tsv" '1.0 greeter 30,32,38' '#typed 2.0' '2.1 splash 30,32,38' '2.2 greeter 30,32,38' '#E2E-DESKTOP-SHOWN 2.25' '2.3 greeter 30,32,38'
-out=$(env -u HANDOFF_DESKTOP_BASE python3 "$E2E/check_handoff.py" --login "$W/login-shab-short.tsv")
+tsvm "$W/login-night.tsv" "${dark[@]}"
+check "0074: the login handed on to the default dark desktop is one picture" env -u HANDOFF_DESKTOP_BASE python3 "$E2E/check_handoff.py" --login "$W/login-night.tsv"
+tsvm "$W/login-night-black.tsv" "${dark[@]/2.5 night 21,24,30/2.5 black 0,0,0}"
+check "0074: a black frame before the dark desktop is still refused" bash -c '! env -u HANDOFF_DESKTOP_BASE python3 "$1" --login "$2" >/dev/null' _ "$E2E/check_handoff.py" "$W/login-night-black.tsv"
+tsvm "$W/login-night-short.tsv" '1.0 greeter 30,32,38' '#typed 2.0' '2.1 splash 30,32,38' '2.2 greeter 30,32,38' '#E2E-DESKTOP-SHOWN 2.25' '2.3 greeter 30,32,38'
+out=$(env -u HANDOFF_DESKTOP_BASE python3 "$E2E/check_handoff.py" --login "$W/login-night-short.tsv")
 check "0074: the login screen left standing is not the dark desktop" grep -q 'the last screen is not the desktop' <<<"$out"
+# ADR 0231: the default theme (Sunset) names its picture: the desktop's
+# colour first, then its picture over it, lighter than the login screen
+# with its bird. The login handed on to it is one picture; the same end
+# where the desktop has no picture is not the desktop.
+pic=('1.0 greeter 30,32,38' '#E2E-GREETER-READY 1.05' '#typed 2.0' '2.1 splash 30,32,38' '2.2 greeter 30,32,38' '2.3 splash 30,32,38'
+    '2.4 other 27,20,24' '2.5 blank 26,18,22' '#E2E-DESKTOP-SHOWN 2.55' '2.6 other 70,58,66' '2.7 other 98,80,86' '2.8 other 98,80,86')
+tsvm "$W/login-picture.tsv" "${pic[@]}"
+check "0231: the login handed on to the default desktop's picture is one picture" env -u HANDOFF_DESKTOP_BASE python3 "$E2E/check_handoff.py" --login "$W/login-picture.tsv"
+out=$(env -u HANDOFF_DESKTOP_BASE HANDOFF_DESKTOP_PICTURE=0 python3 "$E2E/check_handoff.py" --login "$W/login-picture.tsv")
+check "0231: ... and where the desktop has no picture, that end is not the desktop" grep -q 'the last screen is not the desktop' <<<"$out"
+tsvm "$W/login-picture-back.tsv" "${pic[@]/2.7 other 98,80,86/2.7 blank 26,18,22}"
+out=$(env -u HANDOFF_DESKTOP_BASE python3 "$E2E/check_handoff.py" --login "$W/login-picture-back.tsv")
+check "0231: the picture gone again (the colour back) is still refused" grep -q 'a light screen before the last dark one' <<<"$out"
 # Main before ADR 0074 (ISO E2E run 47513772777, its handoff.tsv's span
 # after the password): the old login screen's light, the console's night
 # and its text, then the desktop.

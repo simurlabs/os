@@ -128,9 +128,10 @@ impl SystemConfig {
         }
         // The theme setup-user renders (ADR 0064): a typo must not quietly
         // become the default theme.
+        let theme = simurvan_theme::canonical(&a.theme);
         if !simurvan_theme::BUILTIN
             .iter()
-            .any(|(name, _)| *name == a.theme)
+            .any(|(name, _)| *name == theme)
         {
             let names: Vec<&str> = simurvan_theme::BUILTIN.iter().map(|(n, _)| *n).collect();
             out.push(Diagnostic::error(
@@ -536,7 +537,7 @@ timezone = "UTC"
 locale = "de_DE.UTF-8"
 keyboard_layouts = ["us", "de"]
 [appearance]
-theme = "lajvard"
+theme = "lapis"
 font = "Inter"
 font_size = 12
 gaps = 4
@@ -577,7 +578,7 @@ path = "~/os"
         let defaults = SystemConfig::from_toml_str("schema_version = 1\n").expect("parse");
         assert_eq!(not_applied_fields(&defaults), Vec::<String>::new());
         let applied = SystemConfig::from_toml_str(
-            "schema_version = 1\n[appearance]\ntheme = \"lajvard\"\n[update]\nkeep_snapshots = 3\n",
+            "schema_version = 1\n[appearance]\ntheme = \"lapis\"\n[update]\nkeep_snapshots = 3\n",
         )
         .expect("parse");
         assert_eq!(applied.validate(), Vec::new());

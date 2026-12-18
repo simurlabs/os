@@ -97,7 +97,7 @@ open items below are what is still missing.
 - [x] Limine installed by `simurvan-system::limine` (ADR 0021)
 - [x] System and user: hostname, locale, time zone, keyboard, user with sudo, greetd, simurvan repository, keyring and package, snapper, first snapshot
 - [x] Post-install verification before the reboot is offered
-- [x] Terminal interface of Simurvan's own (Libron, Chini, own wording and flow), started on tty1 of the ISO; `--answers` for unattended installs (ISO E2E: installed through the interface; dual-boot job: `--answers`)
+- [x] Terminal interface of Simurvan's own (Libron, Porcelain, own wording and flow), started on tty1 of the ISO; `--answers` for unattended installs (ISO E2E: installed through the interface; dual-boot job: `--answers`)
 - [x] Interrupted and failed installs: I/O error, full disk, lost mount, power cut mid-install; a re-run on the same disk succeeds. ISO E2E: a cut during the base system, then a re-run on the same disk. Unit tests (fakes): a failing command stops at its step and names it (full disk shown as pacstrap's ENOSPC; an I/O error takes the same path), and a lost mount of the new root or its EFI partition stops before the next step writes into the live system. Real device faults are not injected
 - [x] ISO integration: the installer replaces `simurvan-install` and archinstall (PR #44; ISO E2E run 46327749170: install, 5 boots, PASS)
 - [x] End-to-end in CI on disposable virtual disks: ISO booted through its EFI loader in OVMF, installer starts, disk found, plan shown, nothing written without the typed confirmation, install, verification, reboot from the virtual disk through Limine into Simurvan; interrupted install then re-run. All of it is in ISO E2E; the live ISO boots through its own EFI loader (OVMF → the ISO's Limine since run 46586640876, systemd-boot before; the runner only adds the test's parameters to the menu entry)
@@ -153,6 +153,6 @@ if its probe passes. The 30-day count is not reset by this work.
 - [x] Create the GitHub org (`simurlabs`, 2026-11-29) and move the repositories (`simurlabs/os`, `simurlabs/pkgs`); the OS is named Simurvan
 - [x] Package repository at `simurlabs/pkgs` (`REPO_URL` in `packaging/repo.conf`, the `PKGS_TOKEN` secret; ADR 0011)
 - [x] First real run of `install.sh --dry-run` on an Arch VM (iso-e2e.yml, on the installed x86_64 system)
-- [x] Visual language (Chini) and two themes with contrast tests
+- [x] Visual language (Porcelain) and two themes with contrast tests
 - [x] Installer ISO (alpha, pulled forward from phase 6 for VM testing)
 - [x] First full install from the ISO in a VM (in CI; a manual install by Saman still to do)

@@ -1,0 +1,35 @@
+# Dawn — a pearl Simurgh at dawn over the sea. Pearl and blush paper, deep sea-blue ink, rose and gold.
+
+name = "dawn"
+display_name = "Dawn"
+variant = "light"
+wallpaper = "dawn.jpg"
+
+[colors]
+base        = "#FBF7F3"
+surface     = "#F7F1ED"
+raised      = "#F2EBE6"
+border      = "#D9CCC6"
+text        = "#2A2F45"
+subtext     = "#454A61"
+muted       = "#5E6278"
+accent      = "#365E92"
+accent_soft = "#D4D7DD"
+turquoise   = "#15625D"
+success     = "#2C7642"
+warning     = "#8A5A0C"
+danger      = "#923830"
+
+[shape]
+radius_window = 0
+radius_control = 0
+border_width = 1
+shadow = "deep"
+
+[terminal]
+# ANSI 0-15 (black, red, green, yellow, blue, magenta, cyan, white, then
+# bright). Colors 1-6 and 8-14 are tested for 4.5:1 on every background.
+ansi = [
+    "#2A2F45", "#A8433A", "#2C7642", "#8A5A0C", "#365E92", "#8A4A8C", "#1D736E", "#F2EBE6",
+    "#5E6278", "#A84D45", "#327648", "#8E5F0E", "#436A9E", "#905292", "#21746E", "#FBF6F2",
+]

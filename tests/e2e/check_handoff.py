@@ -33,7 +33,7 @@ pixels, the mean colour and the PNG kept of it, if any. The kinds:
           compositor, a greeter that has not risen yet)
   light   the mean is light (luminance 170 or more): the desktop is
           drawn, the login screen's light spread into its background, or
-          (before ADR 0072) the Chini login screen has risen
+          (before ADR 0072) the Porcelain login screen has risen
   dark    the rest of the dark screens: the boot screen before its light,
           the greeter rising out of a picture that is not flat
   modeset the night as QEMU's standard VGA shows it for the moment its
@@ -145,7 +145,7 @@ TEXT_MIN = 3
 # when nobody hands the picture on.
 NOT_HELD = ("black", "night", "text", "blank")
 # The kinds the login screen is: the Simurgh with its field (ADR 0072), or
-# a light screen, as the Chini login screen was before it.
+# a light screen, as the Porcelain login screen was before it.
 LOGIN = ("greeter", "light")
 # ADR 0181: the screens that are the login screen's picture: the Simurgh
 # on the night (the login screen, the frame it leaves, the desktop's cover).
@@ -167,7 +167,7 @@ DARK = 60  # a mean luminance under this is the night with the bird on it
 LIGHT = 170  # the desktop (the theme's base)
 HEADER = "seconds\tkind\tblack\tmean\tpng"
 # ADR 0211 fix: the desktop is the default theme's base, which may be dark
-# (Shab, #14171D, luminance 22, darker than the login screen's night). A
+# (Night, #14171D, luminance 22, darker than the login screen's night). A
 # dark desktop is reached when the screen's mean is within DESK_TOL of it.
 DESK_TOL = 6
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -176,6 +176,34 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 def _hex(text):
     text = text.strip().strip('"').lstrip("#")
     return tuple(int(text[i : i + 2], 16) for i in (0, 2, 4))
+
+
+def _default_theme_file():
+    with open(os.path.join(ROOT, "config", "system.example.toml"), encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("theme") and "=" in line:
+                theme = line.split("=", 1)[1].split("#")[0].strip().strip('"')
+                return os.path.join(ROOT, "themes", f"{theme}.toml")
+    return None
+
+
+def desktop_picture():
+    """ADR 0231: does the desktop end on a picture over its colour?
+
+    HANDOFF_DESKTOP_PICTURE (1 or 0), else whether the default theme names
+    its wallpaper. The colour is still the desktop's first frame; the
+    picture comes over it once decoded, lighter than the login screen
+    with its bird (a photograph of the day's sky, not the night)."""
+    env = os.environ.get("HANDOFF_DESKTOP_PICTURE")
+    if env is not None:
+        return env == "1"
+    if os.environ.get("HANDOFF_DESKTOP_BASE"):
+        return False
+    try:
+        with open(_default_theme_file(), encoding="utf-8") as f:
+            return any(re.match(r'\s*wallpaper\s*=\s*"[^"]+"', line) for line in f)
+    except (OSError, TypeError):
+        return False
 
 
 def desktop_base():
@@ -836,7 +864,11 @@ def judge_login(rows, marks):
     floor = min(lum(NIGHT), desk) - DARK_TOL
     lums = [lum(m) for _, _, m in span]
 
+    picture = desktop_picture()
+
     def at_desk(v):
+        if picture and v >= DARK:
+            return True
         return v >= LIGHT if light_desk else abs(v - desk) <= DESK_TOL
 
     problems = []

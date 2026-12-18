@@ -363,7 +363,13 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/simurvan/shell/bar/Wallpaper.qml \
     /usr/share/simurvan/bin/setup-user /usr/share/simurvan/bin/firstboot \
     /usr/share/simurvan/hypr/simurvan.lua /usr/share/simurvan/shell/shell.qml \
-    /usr/share/simurvan/themes/shab.json /usr/share/simurvan/themes/chini.json /usr/share/simurvan/themes/lajvard.json \
+    /usr/share/simurvan/themes/night.json /usr/share/simurvan/themes/porcelain.json /usr/share/simurvan/themes/lapis.json \
+    /usr/share/simurvan/themes/soar.json /usr/share/simurvan/themes/calm.json /usr/share/simurvan/themes/sunrise.json \
+    /usr/share/simurvan/themes/lagoon.json /usr/share/simurvan/themes/valley.json /usr/share/simurvan/themes/dawn.json \
+    /usr/share/simurvan/themes/sunset.json \
+    /usr/share/simurvan/wallpapers/soar.jpg /usr/share/simurvan/wallpapers/calm.jpg /usr/share/simurvan/wallpapers/sunrise.jpg \
+    /usr/share/simurvan/wallpapers/lagoon.jpg /usr/share/simurvan/wallpapers/valley.jpg /usr/share/simurvan/wallpapers/dawn.jpg \
+    /usr/share/simurvan/wallpapers/sunset.jpg \
     /usr/share/simurvan/skel/hypr/hyprland.lua /usr/share/simurvan/skel/simurvan/keys.lua \
     /usr/share/simurvan/boot/limine.png /usr/share/simurvan/boot/plymouth/simurvan.script \
     /usr/share/plymouth/themes/simurvan/simurvan.script \

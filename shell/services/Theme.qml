@@ -12,12 +12,15 @@ Singleton {
 
     readonly property string userFile: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/simurvan/theme.json"
     // The default theme (ADR 0186); the user's file is the one that counts.
-    readonly property string systemFile: "/usr/share/simurvan/themes/shab.json"
+    readonly property string systemFile: "/usr/share/simurvan/themes/sunset.json"
 
     property var data: ({})
     readonly property var c: data.colors || ({})
     readonly property bool ready: c.accent !== undefined
     readonly property bool dark: data.variant === "dark"
+    // The theme's own picture, a full path, or "" for its base colour
+    // (ADR 0231); the desktop shows it when no picture was chosen.
+    readonly property string wallpaper: data.wallpaper || ""
 
     // Colors
     readonly property color base: c.base || "transparent"

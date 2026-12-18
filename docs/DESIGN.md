@@ -1,6 +1,6 @@
 # Visual language
 
-## Shab (the default, ADR 0186)
+## Night (the default, ADR 0186)
 
 The login's night carried onto the desktop: one night from the firmware's
 logo to your work. Night #1A1D24, saffron #D9B66C for what is lit and
@@ -17,15 +17,15 @@ menu, every control; application windows square under a 2 px border.
   reaches is a panel; Monitors tries a change for 15 s before it is kept
   (ADR 0189).
 
-Chini, below, stays as the light theme.
+Porcelain, below, stays as the light theme.
 
-# Chini
+# Porcelain
 
-![Chini concept (AI-generated mood image, not a screenshot)](assets/chini-concept.png)
+![Porcelain concept (AI-generated mood image, not a screenshot)](assets/chini-concept.png)
 
 Simurvan does not look like a tiling setup with a status bar, and it does
 not imitate another desktop system. Its language comes from Persian blue-and-white
-porcelain (*chini*) and cobalt tilework (*kashi*): milky glaze, cobalt ink,
+porcelain (*porcelain*) and cobalt tilework (*kashi*): milky glaze, cobalt ink,
 a thread of turquoise, and geometric patterns.
 
 ## Five signature elements
@@ -78,7 +78,7 @@ and windows.
 
 ## Themes
 
-| Token | Chini (light) | Lajvard (dark) | Use |
+| Token | Porcelain (light) | Lapis (dark) | Use |
 |---|---|---|---|
 | base | `#F6F3EC` | `#0C1430` | desktop |
 | surface | `#FFFDF8` | `#131D3F` | windows, palette |

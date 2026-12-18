@@ -28,7 +28,7 @@ export XDG_RUNTIME_DIR=$work/run HOME=$work/home
 install -d -m700 "$XDG_RUNTIME_DIR"
 mkdir -p "$HOME/.config/simurvan"
 # The theme as the system ships it (the greeter has no user theme).
-"$BIN" theme render quickshell --theme chini --output "$HOME/.config/simurvan/theme.json" || die "theme render failed"
+"$BIN" theme render quickshell --theme porcelain --output "$HOME/.config/simurvan/theme.json" || die "theme render failed"
 
 printf 'output HEADLESS-1 resolution 1920x1080\n' >"$work/sway.conf"
 # Arch's sway carries file capabilities (cap_sys_nice), which a container

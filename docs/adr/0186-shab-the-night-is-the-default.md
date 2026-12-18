@@ -6,6 +6,7 @@
   other, starting from the proposal "Shab" (night) he went ahead with.
 - Amends `appearance.theme`'s default (ADR 0064): `chini` becomes `shab`.
   Chini and Lajvard stay, chosen in `system.toml` as before.
+- Amended by ADR 0231: the default is now `sunset`; Shab stays a theme.
 
 ## Context
 
@@ -19,7 +20,7 @@ whole screen changed colour at once, from night to white.
 1. A built-in theme `shab` (`themes/shab.toml`), dark: base #14171D,
    surface #1A1D24 (the compositor's night, so a frame before the shell
    is the same colour as its bar), raised #222630, hairlines #323745,
-   parchment text #ECE6D8, saffron accent #D9B66C, firuze #5FC4B8, clay
+   parchment text #ECE6D8, saffron accent #D9B66C, sunrise #5FC4B8, clay
    #EC9A79 for what cannot be undone; square (ADR 0185). It passes the
    same WCAG AA checks as every built-in theme, the terminal colours
    included (`simurvan theme check`).

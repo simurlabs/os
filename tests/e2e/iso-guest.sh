@@ -411,14 +411,14 @@ THEME_C=/home/saman/.config
 THEME_RECORD=/home/saman/.local/state/simurvan/theme-applied
 theme_login_prepare() {
     rm -f -- "$THEME_RECORD"
-    runuser -u saman -- simurvan theme render foot --theme lajvard --output "$THEME_C/foot/simurvan-theme.ini" >>"$STATE/log" 2>&1
+    runuser -u saman -- simurvan theme render foot --theme lapis --output "$THEME_C/foot/simurvan-theme.ini" >>"$STATE/log" 2>&1
     stat -c %y -- "$THEME_C/simurvan/theme.json" >"$STATE/theme-json-time" 2>&1
 }
 theme_login_check() {
     local want got
     want=$(runuser -u saman -- env HOME=/home/saman simurvan theme render foot 2>&1)
     got=$(cat -- "$THEME_C/foot/simurvan-theme.ini" 2>&1)
-    [[ $got == "$want" ]] && grep -qF -- '--theme lajvard' "$THEME_C/foot/simurvan-theme.ini.bak" 2>/dev/null &&
+    [[ $got == "$want" ]] && grep -qF -- '--theme lapis' "$THEME_C/foot/simurvan-theme.ini.bak" 2>/dev/null &&
         [[ $(grep -c $'^[a-z][a-z-]*\t[0-9a-f]\{64\}$' "$THEME_RECORD" 2>/dev/null) == 6 ]] &&
         [[ $(stat -c %y -- "$THEME_C/simurvan/theme.json" 2>&1) == "$(cat "$STATE/theme-json-time")" ]] &&
         journalctl -b -q --no-pager -o cat -t simurvan-theme 2>/dev/null | grep -qF 'foot/simurvan-theme.ini.bak' &&

@@ -31,14 +31,21 @@ FocusScope {
     }
 
     readonly property var themes: [
-        { id: "shab", title: "Shab", note: "Night, saffron", base: "#14171D", surface: "#1A1D24", raised: "#222630", border: "#323745", text: "#ECE6D8", accent: "#D9B66C" },
-        { id: "chini", title: "Chini", note: "Light, cobalt", base: "#F6F3EC", surface: "#FFFDF8", raised: "#ECEFF5", border: "#D6DCE8", text: "#13203F", accent: "#1D44C2" },
-        { id: "lajvard", title: "Lajvard", note: "Dark, lapis", base: "#0C1430", surface: "#131D3F", raised: "#1B2752", border: "#2B3B6E", text: "#EEF1F8", accent: "#86A8FF" }
+        { id: "night", title: "Night", note: "Night, saffron", base: "#14171D", surface: "#1A1D24", raised: "#222630", border: "#323745", text: "#ECE6D8", accent: "#D9B66C" },
+        { id: "porcelain", title: "Porcelain", note: "Light, cobalt", base: "#F6F3EC", surface: "#FFFDF8", raised: "#ECEFF5", border: "#D6DCE8", text: "#13203F", accent: "#1D44C2" },
+        { id: "lajvard", title: "Lajvard", note: "Dark, lapis", base: "#0C1430", surface: "#131D3F", raised: "#1B2752", border: "#2B3B6E", text: "#EEF1F8", accent: "#86A8FF" },
+        { id: "soar", title: "Soar", note: "Dusk, Simurgh's gold", wallpaper: true, base: "#17152A", surface: "#1D1B33", raised: "#26233F", border: "#39355A", text: "#F1E8E4", accent: "#F4B987" },
+        { id: "calm", title: "Calm", note: "Quiet dusk, apricot", wallpaper: true, base: "#181A26", surface: "#1E202E", raised: "#262938", border: "#363A4E", text: "#E7E2E0", accent: "#E8B79A" },
+        { id: "sunrise", title: "Sunrise", note: "Sea-teal, honey", wallpaper: true, base: "#0F1C20", surface: "#142429", raised: "#1B2E34", border: "#2A444C", text: "#EEF2EC", accent: "#EED79A" },
+        { id: "lagoon", title: "Lagoon", note: "Lagoon, sun gold", wallpaper: true, base: "#0C1A1D", surface: "#112226", raised: "#182C31", border: "#264248", text: "#F6EFE2", accent: "#F0B25E" },
+        { id: "valley", title: "Valley", note: "Night-blue, meadow", wallpaper: true, base: "#101726", surface: "#151E30", raised: "#1D273C", border: "#2C3A56", text: "#EEF1F6", accent: "#7FB3F0" },
+        { id: "dawn", title: "Dawn", note: "Light, pearl dawn", wallpaper: true, base: "#FBF7F3", surface: "#F7F1ED", raised: "#F2EBE6", border: "#D9CCC6", text: "#2A2F45", accent: "#365E92" },
+        { id: "sunset", title: "Sunset", note: "Ember dusk, coral", wallpaper: true, base: "#1A1216", surface: "#21171C", raised: "#2A1E24", border: "#3F2D35", text: "#F7EBE4", accent: "#F5BC7A" }
     ]
     readonly property var accents: [
         { id: "theme", title: "The theme's", color: "" },
         { id: "saffron", title: "Saffron", color: "#D9B66C", light: "#8A6414" },
-        { id: "firuze", title: "Firuze", color: "#5FC4B8", light: "#0A6E6D" },
+        { id: "sunrise", title: "Sunrise", color: "#5FC4B8", light: "#0A6E6D" },
         { id: "anar", title: "Anar", color: "#EE7B6E", light: "#B23A2E" },
         { id: "pesteh", title: "Pesteh", color: "#A3C76F", light: "#4E6E1C" },
         { id: "golsorkh", title: "Golsorkh", color: "#E595B3", light: "#A33A64" },
@@ -48,7 +55,7 @@ FocusScope {
     readonly property color ink: {
         const a = accents.find(x => x.id === accent);
         // The same pair the backend puts on (appearance_panel.rs ACCENTS).
-        return a && a.color !== "" ? (root.theme === "chini" ? a.light : a.color) : t.accent;
+        return a && a.color !== "" ? (root.theme === "porcelain" ? a.light : a.color) : t.accent;
     }
 
     ColumnLayout {
@@ -77,6 +84,18 @@ FocusScope {
             border.width: Theme.borderWidth
             clip: true
             readonly property real k: 0.5
+            // The picture the desktop will show: the chosen one, else the
+            // theme's own (ADR 0231); the colour when there is none.
+            Image {
+                anchors.fill: parent
+                anchors.margins: shot.border.width
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                sourceSize.height: 150
+                visible: status === Image.Ready
+                source: root.wallpaper === "picture" ? "file://" + root.ch.wallpaper
+                      : root.t.wallpaper ? "file:///usr/share/simurvan/wallpapers/" + root.t.id + ".jpg" : ""
+            }
             // Two apps, side by side, with the gaps and the border chosen.
             Repeater {
                 model: 2
@@ -122,11 +141,13 @@ FocusScope {
             }
         }
 
-        // Theme: three squares and By hour.
+        // Theme: the ten squares and By hour, four to a row.
         SectionTitle { Layout.fillWidth: true; text: "Theme" }
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 8
+            columns: 4
+            columnSpacing: 8
+            rowSpacing: 8
             Repeater {
                 model: root.themes
                 Swatch {
@@ -145,7 +166,7 @@ FocusScope {
                 Layout.fillWidth: true
                 chosen: root.byHour
                 title: "By hour"
-                note: "Chini " + root.ch.day_from + ", Shab " + root.ch.night_from
+                note: "Porcelain " + root.ch.day_from + ", Night " + root.ch.night_from
                 fill: "#F6F3EC"
                 card: "#14171D"
                 mark: "#D9B66C"
@@ -236,7 +257,7 @@ FocusScope {
                 Segmented {
                     Layout.fillWidth: true
                     label: "Wallpaper"
-                    options: [{ id: "colour", label: "Theme colour" }, { id: "picture", label: "Picture…" }]
+                    options: [{ id: "colour", label: root.t.wallpaper ? "The theme\u2019s" : "Theme colour" }, { id: "picture", label: "Picture…" }]
                     current: root.wallpaper
                     onChosen: id => id === "colour" ? Appearance.set({ wallpaper: "" }) : root.nextPicture()
                 }
