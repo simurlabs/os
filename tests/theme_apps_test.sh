@@ -19,6 +19,7 @@
 #     after a theme change
 #   - stage.sh ships every theme's app files, and Chromium's initial
 #     preferences (new profiles on the GTK theme)
+# shellcheck disable=SC2016  # $ in the inner sh -c, python -c and bash scripts is theirs, not this shell's
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -92,10 +93,13 @@ check "GTK 3 parses all ten themes' files (adw-gtk3 imported) without an error" 
     xvfb-run -a "$PY" "$CHECK" css 3 "$work"/gtk3-*.css
 # Planted: a parser check that passes anything would pass these.
 cp -- "$work/gtk4-sunset.css" "$work/bad4.css"
-printf '\n:root { --window-bg-color: #12345; }\n' >>"$work/bad4.css"
+# GTK 4 reads a custom property's value only where it is used, so a broken
+# colour in one is no parsing error (the libadwaita checks below catch
+# that); in a property of its own it is.
+printf '\nwindow { background-color: #12345; }\n' >>"$work/bad4.css"
 cp -- "$work/gtk3-porcelain.css" "$work/bad3.css"
 printf '\n@define-color window_bg_color rgb(1, 2;\n' >>"$work/bad3.css"
-check "planted: GTK 4's parser catches a broken colour" fails xvfb-run -a "$PY" "$CHECK" css 4 "$work/bad4.css"
+check "planted: GTK 4's parser catches a broken colour in a rule" fails xvfb-run -a "$PY" "$CHECK" css 4 "$work/bad4.css"
 check "planted: GTK 3's parser catches a broken colour" fails xvfb-run -a "$PY" "$CHECK" css 3 "$work/bad3.css"
 
 # ---- libadwaita, a dark and a light theme
@@ -144,6 +148,11 @@ for pair in sunset:true:prefer-dark:prefer-light:false porcelain:false:prefer-li
     scheme "$other"
     adw_expect "$t" "$then_dark" >"$H/expect-other.json"
     check "$t: in the other scheme ($other) the theme's colours are not used" fails adw "$H/expect-other.json"
+    # Planted: a broken colour in the theme's file is not passed.
+    cp -- "$H/.config/gtk-4.0/simurvan-theme.css" "$H/theme.css"
+    sed -i -E 's/^( *--window-bg-color: )#[0-9A-Fa-f]{6};/\1#12345;/' "$H/.config/gtk-4.0/simurvan-theme.css"
+    check "planted: $t: a broken window colour in the theme's file is not passed" fails adw "$H/expect-gs.json" ADW_DISABLE_PORTAL=1
+    cp -- "$H/theme.css" "$H/.config/gtk-4.0/simurvan-theme.css"
     # Planted: without the import, the probe must not see the theme.
     scheme "$want"
     printf '/* mine */\n' >"$H/.config/gtk-4.0/gtk.css"
@@ -162,6 +171,7 @@ for t in "${THEMES[@]}"; do
     fg=$(val "$c/btop/themes/simurvan.theme" '^theme\[main_fg\]="(#[0-9A-Fa-f]{6})"')
     out=$(cd "$work" && term "$H" 2 q btop)
     check "$t: btop draws the theme's background $bg and text $fg" has "$out" "exit 0" "bg $bg" "fg $fg"
+    has "$out" "exit 0" "bg $bg" "fg $fg" || printf '  btop: %s; %s\n' "$(grep -m1 '^exit ' <<<"$out")" "$(grep -m1 '^text ' <<<"$out")"
     # fzf through the file the bashrc hands it.
     bg=$(val "$c/simurvan/fzf-theme" '.*[=,]bg:(#[0-9A-Fa-f]{6}).*')
     sel=$(val "$c/simurvan/fzf-theme" '.*,bg\+:(#[0-9A-Fa-f]{6}).*')

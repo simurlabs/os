@@ -18,7 +18,8 @@
       Run COMMAND in a pseudo-terminal of 120x40 as a person would, type
       KEYS after SECONDS (\\r and \\x1b understood), wait for it to end
       (SECONDS more at most), then print its exit code and every 24-bit
-      colour it drew, as `exit N` then `fg #RRGGBB` / `bg #RRGGBB` lines.
+      colour it drew, as `exit N` then `fg #RRGGBB` / `bg #RRGGBB` lines,
+      then `text ...`: the start of what it wrote, without its escapes.
 """
 
 import json
@@ -171,16 +172,30 @@ def colours(data):
 def term(seconds, keys, cmd):
     seconds = float(seconds)
     keys = keys.encode().decode("unicode_escape").encode("latin-1")
-    pid, fd = pty.fork()
-    if pid == 0:
-        os.environ.setdefault("TERM", "xterm-256color")
-        os.environ["COLORTERM"] = "truecolor"
-        os.execvp(cmd[0], cmd)
     import fcntl
     import termios
 
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
-    os.kill(pid, signal.SIGWINCH)
+    # The terminal's size is set before the command starts: a size set
+    # after it (and a SIGWINCH it has no handler for yet) can be missed, and
+    # btop then waits on a terminal too small to draw in.
+    fd, slave = os.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.close(fd)
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+            for n in (0, 1, 2):
+                os.dup2(slave, n)
+            if slave > 2:
+                os.close(slave)
+            os.environ.setdefault("TERM", "xterm-256color")
+            os.environ["COLORTERM"] = "truecolor"
+            os.execvp(cmd[0], cmd)
+        finally:
+            os._exit(127)
+    os.close(slave)
     data = b""
     sent = False
     start = time.monotonic()
@@ -225,6 +240,10 @@ def term(seconds, keys, cmd):
     print(f"exit {code}")
     for c in colours(data):
         print(c)
+    # What it wrote, without its escapes, for a failing check to show.
+    text = re.sub(rb"\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]", b" ", data)
+    text = re.sub(rb"\s+", b" ", text).decode("utf-8", "replace").strip()
+    print(f"text {text[:300]}")
     return 0
 
 
