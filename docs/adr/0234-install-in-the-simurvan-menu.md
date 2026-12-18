@@ -17,7 +17,7 @@ pleasant to use than any other desktop's.
 
 1. **The list** is `/usr/share/simurvan/apps.json`: seven sections
    (Languages, Browsers, Development, Office, Media,
-   Messaging, Fonts) and 42 apps. Each app has a title, one line on what
+   Messaging, Fonts) and 41 apps. Each app has a title, one line on what
    it is, and its packages, all from Arch's repositories. A language
    comes with its language server and debugger where Arch has them
    (Rust with rust-analyzer and LLDB, Go with gopls and Delve, Node with

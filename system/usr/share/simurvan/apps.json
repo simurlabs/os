@@ -433,16 +433,6 @@
    "packages": [
     "ttf-cascadia-code"
    ]
-  },
-  {
-   "id": "jetbrainsnerd",
-   "title": "JetBrains Mono Nerd",
-   "mark": "JB",
-   "section": "fonts",
-   "about": "The terminal's font with every Nerd icon built in",
-   "packages": [
-    "ttf-jetbrains-mono-nerd"
-   ]
   }
  ]
 }
