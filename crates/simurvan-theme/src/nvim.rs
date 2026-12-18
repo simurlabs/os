@@ -56,7 +56,7 @@ pub struct Palette {
 }
 
 /// The text colour that reads best on `bg`: the theme's base or surface.
-fn on(t: &Theme, bg: Rgb) -> Rgb {
+pub(crate) fn on(t: &Theme, bg: Rgb) -> Rgb {
     let c = &t.colors;
     if c.surface.contrast(bg) >= c.base.contrast(bg) {
         c.surface

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
 
+pub mod apps;
 pub mod nvim;
 pub mod render;
 
@@ -291,6 +292,8 @@ impl Theme {
         // The editor's own pairs (ADR 0235): every highlight group that
         // draws text, on the background it is drawn on.
         out.extend(crate::nvim::issues(self));
+        // Every other app's (ADR 0237): GTK, btop, bat, fzf, LazyGit, mpv.
+        out.extend(crate::apps::issues(self));
         if self.shape.radius_control > self.shape.radius_window {
             out.push(Issue {
                 message: format!("{}: radius_control is larger than radius_window", self.name),
