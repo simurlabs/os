@@ -1,0 +1,2059 @@
+//! All supported apps follow the theme (ADR 0237): the GTK 4 and
+//! libadwaita apps, the GTK 3 apps, btop, bat, fzf, lazygit, mpv, imv,
+//! lazydocker, Zed, the Qt apps (through qt6ct) and qutebrowser, each in
+//! its own config format, made from the theme's tokens.
+//!
+//! One list of colour pairs ([`pairs`]) is what [`issues`] holds to WCAG AA
+//! (4.5:1): every text colour each app draws, on the background it draws
+//! it on. Where the theme's accent does not read on its selection
+//! (`accent_soft`), text on the selection is the theme's text instead
+//! ([`on_selection`]). Decorations that are not text (a box's line, a
+//! hairline) are left out.
+
+use crate::nvim::{on, palette};
+use crate::render::{Target, on_accent};
+use crate::{Issue, MIN_TEXT_CONTRAST, Rgb, Theme, Variant};
+use std::fmt::Write as _;
+
+/// The GTK theme's name: `~/.local/share/themes/Simurvan`, the GTK 3
+/// apps' `gtk-theme`.
+pub const GTK3_THEME: &str = "Simurvan";
+
+/// Where the GTK 3 theme Simurvan's is drawn over lives (adw-gtk-theme).
+pub const ADW_GTK3_DIR: &str = "/usr/share/themes";
+
+/// The GTK 3 theme under Simurvan's for `t`'s variant: adw-gtk3, the
+/// libadwaita look for GTK 3, whose colours are named as libadwaita's.
+pub fn adw_gtk3(t: &Theme) -> &'static str {
+    match t.variant {
+        Variant::Light => "adw-gtk3",
+        Variant::Dark => "adw-gtk3-dark",
+    }
+}
+
+/// `prefer-light` or `prefer-dark`: `GSettings`' `color-scheme` for `t`,
+/// which libadwaita reads through the settings portal.
+pub fn color_scheme(t: &Theme) -> &'static str {
+    match t.variant {
+        Variant::Light => "prefer-light",
+        Variant::Dark => "prefer-dark",
+    }
+}
+
+fn variant_word(t: &Theme) -> &'static str {
+    match t.variant {
+        Variant::Light => "light",
+        Variant::Dark => "dark",
+    }
+}
+
+/// `c` as text on the selection (`accent_soft`): itself where it reads
+/// there, else the theme's text (which always does, [`Theme::check`]).
+pub fn on_selection(t: &Theme, c: Rgb) -> Rgb {
+    if c.contrast(t.colors.accent_soft) >= MIN_TEXT_CONTRAST {
+        c
+    } else {
+        t.colors.text
+    }
+}
+
+/// The GTK apps' roles, the same for GTK 4 (libadwaita's variables) and
+/// GTK 3 (adw-gtk3's named colours). Depth as libadwaita draws it: the
+/// content (`view`) is the theme's colour farthest from its text (darker
+/// than the window in a dark theme, lighter in a light one), the window
+/// the other of `base` and `surface`; bars and sidebars are `raised`;
+/// cards, dialogs and popovers stand out from the window: `raised` in a
+/// dark theme, the content's colour in a light one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gtk {
+    pub window: Rgb,
+    pub view: Rgb,
+    pub headerbar: Rgb,
+    pub sidebar: Rgb,
+    pub card: Rgb,
+    pub dialog: Rgb,
+    pub popover: Rgb,
+    pub fg: Rgb,
+    pub accent: Rgb,
+    pub on_accent: Rgb,
+    pub destructive: Rgb,
+    pub on_destructive: Rgb,
+    pub success: Rgb,
+    pub on_success: Rgb,
+    pub warning: Rgb,
+    pub on_warning: Rgb,
+    pub error: Rgb,
+    pub on_error: Rgb,
+}
+
+/// [`Gtk`] for `t`.
+pub fn gtk(t: &Theme) -> Gtk {
+    let c = &t.colors;
+    let (view, window) = if c.base.contrast(c.text) >= c.surface.contrast(c.text) {
+        (c.base, c.surface)
+    } else {
+        (c.surface, c.base)
+    };
+    let lifted = match t.variant {
+        Variant::Dark => c.raised,
+        Variant::Light => view,
+    };
+    Gtk {
+        window,
+        view,
+        headerbar: c.raised,
+        sidebar: c.raised,
+        card: lifted,
+        dialog: lifted,
+        popover: lifted,
+        fg: c.text,
+        accent: c.accent,
+        on_accent: on_accent(t),
+        destructive: c.danger,
+        on_destructive: on(t, c.danger),
+        success: c.success,
+        on_success: on(t, c.success),
+        warning: c.warning,
+        on_warning: on(t, c.warning),
+        error: c.danger,
+        on_error: on(t, c.danger),
+    }
+}
+
+/// `s` on one line inside a CSS comment: no control characters, and no
+/// `*/`, which would end it.
+fn css_comment(s: &str) -> String {
+    let mut out: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    while out.contains("*/") {
+        out = out.replace("*/", "* /");
+    }
+    out
+}
+
+/// `s` on one line inside an XML comment: no control characters, and no
+/// `--`, which XML does not allow there.
+fn xml_comment(s: &str) -> String {
+    let mut out: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    while out.contains("--") {
+        out = out.replace("--", "- -");
+    }
+    // Nor a `-` right before the comment's end.
+    out.trim_end_matches('-').to_owned()
+}
+
+/// A `#` comment's header: the name on one line (the comment ends there).
+fn hash_header(t: &Theme, target: Target) -> String {
+    format!(
+        "# Generated by `simurvan theme render {} --theme {}`. Do not edit;\n# changes are overwritten when the theme changes.\n",
+        target.name(),
+        t.name.replace(|c: char| c.is_control(), " ")
+    )
+}
+
+fn css_header(t: &Theme, target: Target) -> String {
+    format!(
+        "/* Generated by `simurvan theme render {} --theme {}`. Do not edit;\n   changes are overwritten when the theme changes. */\n",
+        target.name(),
+        css_comment(&t.name)
+    )
+}
+
+/// `~/.config/gtk-4.0/simurvan-theme.css`, imported by the person's
+/// `gtk.css`: libadwaita's colour variables for the theme's own variant
+/// (an app that asks for the other keeps libadwaita's own colours), and
+/// the windows' corners as the compositor draws them.
+pub fn gtk4(t: &Theme) -> String {
+    let g = gtk(t);
+    let mut s = css_header(t, Target::Gtk4);
+    let _ = writeln!(
+        s,
+        "/* {} ({}), for libadwaita (ADR 0237). */\n\n@media (prefers-color-scheme: {}) {{\n  :root {{",
+        css_comment(&t.display_name),
+        variant_word(t),
+        variant_word(t)
+    );
+    for (k, v) in gtk_vars(&g) {
+        let _ = writeln!(s, "    --{k}: {v};");
+    }
+    let _ = writeln!(s, "  }}\n}}\n");
+    let _ = writeln!(
+        s,
+        ":root {{\n  --window-radius: {}px;\n}}",
+        t.shape.window_rounding
+    );
+    s
+}
+
+/// The colour variables, as libadwaita (`--name`) and adw-gtk3
+/// (`@name`, with `-` as `_`) both call them.
+fn gtk_vars(g: &Gtk) -> Vec<(&'static str, Rgb)> {
+    vec![
+        ("window-bg-color", g.window),
+        ("window-fg-color", g.fg),
+        ("view-bg-color", g.view),
+        ("view-fg-color", g.fg),
+        ("headerbar-bg-color", g.headerbar),
+        ("headerbar-fg-color", g.fg),
+        ("headerbar-border-color", g.fg),
+        ("headerbar-backdrop-color", g.headerbar),
+        ("sidebar-bg-color", g.sidebar),
+        ("sidebar-fg-color", g.fg),
+        ("sidebar-backdrop-color", g.sidebar),
+        ("card-bg-color", g.card),
+        ("card-fg-color", g.fg),
+        ("dialog-bg-color", g.dialog),
+        ("dialog-fg-color", g.fg),
+        ("popover-bg-color", g.popover),
+        ("popover-fg-color", g.fg),
+        ("accent-bg-color", g.accent),
+        ("accent-fg-color", g.on_accent),
+        ("accent-color", g.accent),
+        ("destructive-bg-color", g.destructive),
+        ("destructive-fg-color", g.on_destructive),
+        ("destructive-color", g.destructive),
+        ("success-bg-color", g.success),
+        ("success-fg-color", g.on_success),
+        ("success-color", g.success),
+        ("warning-bg-color", g.warning),
+        ("warning-fg-color", g.on_warning),
+        ("warning-color", g.warning),
+        ("error-bg-color", g.error),
+        ("error-fg-color", g.on_error),
+        ("error-color", g.error),
+    ]
+}
+
+/// `~/.local/share/themes/Simurvan/gtk-3.0/gtk.css`: adw-gtk3 for the
+/// theme's variant, its named colours set to the theme's (the same roles
+/// as [`gtk4`]).
+pub fn gtk3(t: &Theme) -> String {
+    let g = gtk(t);
+    let mut s = css_header(t, Target::Gtk3);
+    let _ = writeln!(
+        s,
+        "/* {} ({}): adw-gtk3 in the theme's colours (ADR 0237). */\n\n@import url(\"file://{ADW_GTK3_DIR}/{}/gtk-3.0/gtk.css\");\n",
+        css_comment(&t.display_name),
+        variant_word(t),
+        adw_gtk3(t)
+    );
+    for (k, v) in gtk_vars(&g) {
+        let _ = writeln!(s, "@define-color {} {v};", k.replace('-', "_"));
+    }
+    s
+}
+
+/// btop's colours, by its theme keys.
+fn btop_colors(t: &Theme) -> Vec<(&'static str, Rgb)> {
+    let c = &t.colors;
+    let a = &t.terminal.ansi;
+    vec![
+        ("main_bg", c.surface),
+        ("main_fg", c.text),
+        ("title", c.text),
+        ("hi_fg", c.accent),
+        ("selected_bg", c.accent_soft),
+        ("selected_fg", c.text),
+        ("inactive_fg", c.muted),
+        ("graph_text", c.subtext),
+        ("meter_bg", c.border),
+        ("proc_misc", c.turquoise),
+        ("cpu_box", c.accent),
+        ("mem_box", c.turquoise),
+        ("net_box", a[13]),
+        ("proc_box", a[4]),
+        ("div_line", c.border),
+        ("temp_start", a[4]),
+        ("temp_mid", a[5]),
+        ("temp_end", c.danger),
+        ("cpu_start", c.success),
+        ("cpu_mid", c.warning),
+        ("cpu_end", c.danger),
+        ("free_start", c.success),
+        ("free_mid", c.success),
+        ("free_end", a[10]),
+        ("cached_start", c.turquoise),
+        ("cached_mid", c.turquoise),
+        ("cached_end", a[14]),
+        ("available_start", c.warning),
+        ("available_mid", c.warning),
+        ("available_end", a[11]),
+        ("used_start", c.danger),
+        ("used_mid", c.danger),
+        ("used_end", a[9]),
+        ("download_start", a[4]),
+        ("download_mid", a[4]),
+        ("download_end", a[12]),
+        ("upload_start", a[5]),
+        ("upload_mid", a[5]),
+        ("upload_end", a[13]),
+        ("process_start", c.success),
+        ("process_mid", c.warning),
+        ("process_end", c.danger),
+        ("proc_pause_bg", c.accent_soft),
+        ("proc_follow_bg", c.accent_soft),
+        ("proc_banner_bg", c.accent_soft),
+        ("proc_banner_fg", c.text),
+        ("followed_bg", c.accent_soft),
+        ("followed_fg", c.text),
+    ]
+}
+
+/// btop's keys that are lines and fills, not text.
+const BTOP_DECO: [&str; 7] = [
+    "meter_bg", "div_line", "cpu_box", "mem_box", "net_box", "proc_box", "main_bg",
+];
+
+/// btop's keys that are backgrounds, with the text drawn on them.
+const BTOP_GROUNDS: [(&str, &str); 5] = [
+    ("selected_bg", "selected_fg"),
+    ("proc_banner_bg", "proc_banner_fg"),
+    ("followed_bg", "followed_fg"),
+    ("proc_pause_bg", "proc_banner_fg"),
+    ("proc_follow_bg", "proc_banner_fg"),
+];
+
+/// `~/.config/btop/themes/simurvan.theme`, chosen by the person's
+/// `btop.conf` (`color_theme = "simurvan"`).
+pub fn btop(t: &Theme) -> String {
+    let mut s = hash_header(t, Target::Btop);
+    let _ = writeln!(
+        s,
+        "# {} ({}) for btop (ADR 0237).\n",
+        t.display_name.replace(|c: char| c.is_control(), " "),
+        variant_word(t)
+    );
+    for (k, v) in btop_colors(t) {
+        let _ = writeln!(s, "theme[{k}]=\"{v}\"");
+    }
+    s
+}
+
+/// One scope of bat's theme: a `TextMate` selector, its colour and style.
+struct Scope {
+    name: &'static str,
+    selector: &'static str,
+    fg: Rgb,
+    style: &'static str,
+}
+
+#[allow(clippy::too_many_lines)]
+fn bat_scopes(t: &Theme) -> Vec<Scope> {
+    let p = palette(t);
+    let sc = |name, selector, fg, style| Scope {
+        name,
+        selector,
+        fg,
+        style,
+    };
+    vec![
+        sc(
+            "Comment",
+            "comment, punctuation.definition.comment",
+            p.muted,
+            "italic",
+        ),
+        sc("String", "string, string.quoted", p.string, ""),
+        sc(
+            "Regular expression",
+            "string.regexp",
+            t.terminal.ansi[13],
+            "",
+        ),
+        sc(
+            "Escape",
+            "constant.character.escape, string.interpolated, constant.other.placeholder",
+            p.accent,
+            "",
+        ),
+        sc(
+            "Number",
+            "constant.numeric, constant.character, constant.other",
+            p.number,
+            "",
+        ),
+        sc(
+            "Built-in constant",
+            "constant.language, support.constant",
+            p.number,
+            "bold",
+        ),
+        sc(
+            "Keyword",
+            "keyword, keyword.control, storage, storage.type, storage.modifier",
+            p.keyword,
+            "",
+        ),
+        sc(
+            "Operator",
+            "keyword.operator, punctuation, meta.brace",
+            p.fg2,
+            "",
+        ),
+        sc(
+            "Function",
+            "entity.name.function, support.function, variable.function, meta.function-call",
+            p.func,
+            "",
+        ),
+        sc(
+            "Type",
+            "entity.name.type, entity.name.class, entity.name.struct, entity.name.enum, entity.name.trait, support.type, support.class, entity.other.inherited-class",
+            p.types,
+            "",
+        ),
+        sc(
+            "Module",
+            "entity.name.namespace, entity.name.module, meta.path, meta.preprocessor, keyword.other.preprocessor, entity.name.macro",
+            p.module,
+            "",
+        ),
+        sc("Tag", "entity.name.tag", p.func, ""),
+        sc(
+            "Attribute",
+            "entity.other.attribute-name, meta.attribute",
+            p.number,
+            "italic",
+        ),
+        sc("Variable", "variable, variable.other", p.fg, ""),
+        sc("Parameter", "variable.parameter", p.fg, "italic"),
+        sc("Built-in variable", "variable.language", p.accent, "italic"),
+        sc(
+            "Property",
+            "variable.other.member, variable.other.property, meta.mapping.key, entity.name.label",
+            p.fg2,
+            "",
+        ),
+        sc(
+            "Heading",
+            "markup.heading, entity.name.section",
+            p.accent,
+            "bold",
+        ),
+        sc("Bold", "markup.bold", p.fg, "bold"),
+        sc("Italic", "markup.italic", p.fg, "italic"),
+        sc(
+            "Link",
+            "markup.underline.link, string.other.link, meta.link",
+            p.func,
+            "underline",
+        ),
+        sc("Quote", "markup.quote", p.fg2, "italic"),
+        sc("Raw", "markup.raw, markup.inline.raw", p.string, ""),
+        sc(
+            "List",
+            "markup.list punctuation.definition.list_item, punctuation.definition.list.begin",
+            p.accent,
+            "",
+        ),
+        sc("Inserted", "markup.inserted", p.ok, ""),
+        sc("Deleted", "markup.deleted", p.error, ""),
+        sc("Changed", "markup.changed", p.warn, ""),
+        sc(
+            "Diff header",
+            "meta.diff.header, meta.diff.range, meta.diff.index",
+            p.keyword,
+            "bold",
+        ),
+        sc("Invalid", "invalid, invalid.illegal", p.error, "bold"),
+        sc("Deprecated", "invalid.deprecated", p.warn, ""),
+    ]
+}
+
+fn xml_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// `~/.config/bat/themes/simurvan.tmTheme` (a `TextMate` theme, which bat
+/// reads once `bat cache --build` has taken it in): Simurvan's Neovim's
+/// syntax colours (ADR 0235), so code reads the same in both.
+pub fn bat(t: &Theme) -> String {
+    let p = palette(t);
+    let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    // An XML comment may not hold `--`: the command is named without it.
+    let _ = writeln!(
+        s,
+        "<!-- Generated by `simurvan theme render bat` for the theme {}. Do not edit;\n     changes are overwritten when the theme changes. -->",
+        xml_comment(&t.name)
+    );
+    s.push_str("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n");
+    let _ = writeln!(
+        s,
+        "  <key>name</key>\n  <string>Simurvan {}</string>\n  <key>semanticClass</key>\n  <string>theme.{}.simurvan</string>\n  <key>settings</key>\n  <array>\n    <dict>\n      <key>settings</key>\n      <dict>",
+        xml_escape(&t.display_name),
+        variant_word(t)
+    );
+    for (k, v) in [
+        ("background", p.bg),
+        ("foreground", p.fg),
+        ("caret", p.accent),
+        ("selection", p.accent_soft),
+        ("selectionForeground", p.fg),
+        ("lineHighlight", p.cursorline),
+        ("gutter", p.bg),
+        ("gutterForeground", p.muted),
+        ("invisibles", p.border),
+        ("guide", p.border),
+        ("findHighlight", p.search),
+        ("findHighlightForeground", p.fg),
+    ] {
+        let _ = writeln!(s, "        <key>{k}</key>\n        <string>{v}</string>");
+    }
+    s.push_str("      </dict>\n    </dict>\n");
+    for sc in bat_scopes(t) {
+        let _ = writeln!(
+            s,
+            "    <dict>\n      <key>name</key>\n      <string>{}</string>\n      <key>scope</key>\n      <string>{}</string>\n      <key>settings</key>\n      <dict>",
+            sc.name, sc.selector
+        );
+        let _ = writeln!(
+            s,
+            "        <key>foreground</key>\n        <string>{}</string>",
+            sc.fg
+        );
+        if !sc.style.is_empty() {
+            let _ = writeln!(
+                s,
+                "        <key>fontStyle</key>\n        <string>{}</string>",
+                sc.style
+            );
+        }
+        s.push_str("      </dict>\n    </dict>\n");
+    }
+    s.push_str("  </array>\n</dict>\n</plist>\n");
+    s
+}
+
+/// fzf's colours, by its names, with the background each text colour is
+/// drawn on (`None`: a line or a fill, not text).
+fn fzf_colors(t: &Theme) -> Vec<(&'static str, Rgb, Option<Rgb>)> {
+    let c = &t.colors;
+    let sel = c.accent_soft;
+    vec![
+        ("fg", c.text, Some(c.surface)),
+        ("bg", c.surface, None),
+        ("hl", c.accent, Some(c.surface)),
+        ("fg+", c.text, Some(sel)),
+        ("bg+", sel, None),
+        ("hl+", on_selection(t, c.accent), Some(sel)),
+        ("gutter", c.surface, None),
+        ("query", c.text, Some(c.surface)),
+        ("disabled", c.muted, Some(c.surface)),
+        ("info", c.muted, Some(c.surface)),
+        ("prompt", c.accent, Some(c.surface)),
+        ("pointer", on_selection(t, c.accent), Some(sel)),
+        ("marker", on_selection(t, c.success), Some(sel)),
+        ("spinner", c.accent, Some(c.surface)),
+        ("header", c.subtext, Some(c.surface)),
+        ("label", c.subtext, Some(c.surface)),
+        ("border", c.border, None),
+        ("separator", c.border, None),
+        ("scrollbar", c.border, None),
+        ("preview-fg", c.text, Some(c.surface)),
+        ("preview-bg", c.surface, None),
+    ]
+}
+
+/// `~/.config/simurvan/fzf-theme`, fzf's `FZF_DEFAULT_OPTS_FILE` (set by
+/// Simurvan's bashrc unless the person set their own).
+pub fn fzf(t: &Theme) -> String {
+    let mut s = hash_header(t, Target::Fzf);
+    let _ = writeln!(s, "# fzf in the theme's colours (ADR 0237).");
+    let colors: Vec<String> = fzf_colors(t)
+        .into_iter()
+        .map(|(k, v, _)| match k {
+            "hl" | "hl+" | "fg+" | "prompt" | "pointer" => format!("{k}:{v}:bold"),
+            _ => format!("{k}:{v}"),
+        })
+        .collect();
+    let _ = writeln!(s, "--color={}", colors.join(","));
+    s
+}
+
+/// lazygit's theme colours, with the background each is drawn on.
+fn lazygit_colors(t: &Theme) -> Vec<(&'static str, Rgb, Option<Rgb>, bool)> {
+    let c = &t.colors;
+    let a = &t.terminal.ansi;
+    let sel = c.accent_soft;
+    vec![
+        // A panel's border carries its title: text.
+        ("activeBorderColor", c.accent, Some(c.surface), true),
+        ("inactiveBorderColor", c.muted, Some(c.surface), false),
+        (
+            "searchingActiveBorderColor",
+            c.warning,
+            Some(c.surface),
+            true,
+        ),
+        ("optionsTextColor", a[4], Some(c.surface), false),
+        ("selectedLineBgColor", sel, None, false),
+        ("inactiveViewSelectedLineBgColor", c.raised, None, false),
+        (
+            "cherryPickedCommitFgColor",
+            on_selection(t, c.accent),
+            Some(sel),
+            false,
+        ),
+        ("cherryPickedCommitBgColor", sel, None, false),
+        (
+            "markedBaseCommitFgColor",
+            on_selection(t, a[4]),
+            Some(sel),
+            false,
+        ),
+        ("markedBaseCommitBgColor", sel, None, false),
+        ("unstagedChangesColor", c.danger, Some(c.surface), false),
+        ("defaultFgColor", c.text, Some(c.surface), false),
+    ]
+}
+
+/// `~/.config/simurvan/lazygit-theme.yml`, read before the person's own
+/// lazygit config, which wins (`LG_CONFIG_FILE`, set by Simurvan's
+/// bashrc). lazygit reads it again when its window is focused.
+pub fn lazygit(t: &Theme) -> String {
+    let mut s = hash_header(t, Target::Lazygit);
+    let border = if t.shape.radius_window == 0 {
+        "single"
+    } else {
+        "rounded"
+    };
+    let _ = writeln!(
+        s,
+        "# LazyGit in the theme's colours (ADR 0237).\ngui:\n  border: {border}\n  theme:"
+    );
+    for (k, v, _, bold) in lazygit_colors(t) {
+        if bold {
+            let _ = writeln!(s, "    {k}: [\"{v}\", bold]");
+        } else {
+            let _ = writeln!(s, "    {k}: [\"{v}\"]");
+        }
+    }
+    // The selected line's text keeps its colours, in bold.
+    let _ = writeln!(s, "    selectedLineFgColor: [bold]");
+    s
+}
+
+/// mpv's on-screen controls and messages: their colours (all text over
+/// the controls' background, `base`).
+fn mpv_colors(t: &Theme) -> Vec<(&'static str, Rgb)> {
+    let c = &t.colors;
+    vec![
+        ("osc-background_color", c.base),
+        ("osc-timecode_color", c.text),
+        ("osc-title_color", c.text),
+        ("osc-time_pos_color", c.text),
+        ("osc-buttons_color", c.text),
+        ("osc-small_buttonsL_color", c.text),
+        ("osc-small_buttonsR_color", c.text),
+        ("osc-top_buttons_color", c.text),
+        ("osc-held_element_color", c.muted),
+        ("osc-time_pos_outline_color", c.base),
+    ]
+}
+
+/// `~/.config/mpv/simurvan-theme.conf`, included by the person's
+/// `mpv.conf`. A colour is quoted: in mpv's config a `#` starts a comment.
+pub fn mpv(t: &Theme) -> String {
+    let c = &t.colors;
+    let mut s = hash_header(t, Target::Mpv);
+    let _ = writeln!(
+        s,
+        "# mpv's controls and messages in the theme's colours (ADR 0237).\nosd-color=\"{}\"\nosd-border-color=\"{}\"",
+        c.text, c.base
+    );
+    for (k, v) in mpv_colors(t) {
+        let _ = writeln!(s, "script-opts-append=\"{k}={v}\"");
+    }
+    s
+}
+
+/// The lines under the header of a file at a path the app reads as the
+/// person's own config (imv's and lazydocker's: each reads one file only,
+/// with no include): what makes it theirs.
+fn owned_note(app: &str) -> String {
+    format!(
+        "# {app} reads this one file. It is Simurvan's while its first line is the\n# one above: to keep a config of your own here, write it without that\n# line, and Simurvan never writes this file again (ADR 0237).\n"
+    )
+}
+
+/// imv's colours: the background around a picture, and the overlay's
+/// text and background.
+fn imv_colors(t: &Theme) -> [(&'static str, Rgb); 3] {
+    let c = &t.colors;
+    [
+        ("background", c.base),
+        ("overlay_text_color", c.text),
+        ("overlay_background_color", c.surface),
+    ]
+}
+
+/// `~/.config/imv/config`, the whole of imv's config (it reads one file,
+/// the first it finds): the theme's colours, every other setting imv's
+/// own. The overlay is opaque, so its text is checked on its colour.
+pub fn imv(t: &Theme) -> String {
+    let mut s = hash_header(t, Target::Imv);
+    s.push_str(&owned_note("imv"));
+    s.push_str("\n[options]\n");
+    for (k, v) in imv_colors(t) {
+        let _ = writeln!(s, "{k} = {}", v.hex());
+    }
+    s.push_str("overlay_background_alpha = ff\n");
+    s
+}
+
+/// The terminal's eight colours by the names lazydocker takes.
+const ANSI_NAMES: [&str; 8] = [
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+];
+
+/// The terminal colour (1 to 7, by name) nearest to `want` whose text
+/// reads on `bg`, with its colour; `None` when none does.
+fn ansi_text_near(t: &Theme, want: Rgb, bg: Rgb) -> Option<(&'static str, Rgb)> {
+    ansi_near(t, want, |c| c.contrast(bg) >= MIN_TEXT_CONTRAST)
+}
+
+fn ansi_near(t: &Theme, want: Rgb, ok: impl Fn(Rgb) -> bool) -> Option<(&'static str, Rgb)> {
+    let d = |a: Rgb, b: Rgb| {
+        let ch = |x: u8, y: u8| (i32::from(x) - i32::from(y)).pow(2);
+        ch(a.0, b.0) + ch(a.1, b.1) + ch(a.2, b.2)
+    };
+    (1..8)
+        .map(|i| (ANSI_NAMES[i], t.terminal.ansi[i]))
+        .filter(|(_, c)| ok(*c))
+        .min_by_key(|(_, c)| d(*c, want))
+}
+
+/// One of lazydocker's theme keys: its attributes, and the text and
+/// background it is checked as (`None`: not text).
+struct Docker {
+    key: &'static str,
+    attrs: Vec<&'static str>,
+    pair: Option<(Rgb, Rgb)>,
+}
+
+/// lazydocker's theme, in the terminal's colours by name (it takes no
+/// other: no `#RRGGBB`), which the terminal draws in the theme's
+/// (foot's palette): the accent's nearest that reads on the background
+/// for the active border and the options, the selection's nearest under
+/// the text for the selected line, else the text and background swapped.
+fn docker_theme(t: &Theme) -> Vec<Docker> {
+    let c = &t.colors;
+    let near =
+        |want| ansi_text_near(t, want, c.surface).map_or(("default", c.text), |(n, col)| (n, col));
+    let (active, active_c) = near(c.accent);
+    let (options, options_c) = near(c.accent);
+    let selected = ansi_near(t, c.accent_soft, |col| {
+        c.text.contrast(col) >= MIN_TEXT_CONTRAST
+    });
+    let (sel_attr, sel_pair) = match selected {
+        Some((n, col)) => (n, (c.text, col)),
+        None => ("reverse", (c.surface, c.text)),
+    };
+    vec![
+        Docker {
+            key: "activeBorderColor",
+            attrs: vec![active, "bold"],
+            pair: Some((active_c, c.surface)),
+        },
+        Docker {
+            key: "inactiveBorderColor",
+            attrs: vec!["default"],
+            pair: Some((c.text, c.surface)),
+        },
+        Docker {
+            key: "selectedLineBgColor",
+            attrs: vec![sel_attr],
+            pair: Some(sel_pair),
+        },
+        Docker {
+            key: "optionsTextColor",
+            attrs: vec![options],
+            pair: Some((options_c, c.surface)),
+        },
+    ]
+}
+
+/// `~/.config/lazydocker/config.yml`, the whole of lazydocker's config
+/// (it reads one file): its theme, every other setting lazydocker's own.
+pub fn lazydocker(t: &Theme) -> String {
+    let mut s = hash_header(t, Target::Lazydocker);
+    s.push_str(&owned_note("LazyDocker"));
+    s.push_str("# Colours by name: the terminal draws them in the theme's.\ngui:\n");
+    let border = if t.shape.radius_window == 0 {
+        "single"
+    } else {
+        "rounded"
+    };
+    let _ = writeln!(s, "  border: {border}\n  theme:");
+    for d in docker_theme(t) {
+        let _ = writeln!(s, "    {}: [{}]", d.key, d.attrs.join(", "));
+    }
+    s
+}
+
+/// Zed's theme colours by key: its window, panels and editor, the
+/// editor's syntax as Neovim's (ADR 0235), the terminal's sixteen. Only
+/// keys of Zed's published theme schema (v0.2.0), which the tests check.
+fn zed_style(t: &Theme) -> Vec<(String, Rgb)> {
+    let c = &t.colors;
+    let g = gtk(t);
+    let pal = palette(t);
+    let ansi = &t.terminal.ansi;
+    // A selected item's background, under accent text (the file finder's
+    // matches): the selection where the accent reads on it, else `raised`.
+    let selected = if c.accent.contrast(c.accent_soft) >= MIN_TEXT_CONTRAST {
+        c.accent_soft
+    } else {
+        c.raised
+    };
+    let mut v: Vec<(String, Rgb)> = [
+        ("background", g.window),
+        ("surface.background", g.sidebar),
+        ("elevated_surface.background", g.popover),
+        ("border", c.border),
+        ("border.variant", c.border),
+        ("border.focused", c.accent),
+        ("border.selected", c.accent),
+        ("border.disabled", c.border),
+        ("element.background", c.raised),
+        ("element.hover", c.accent_soft),
+        ("element.active", c.accent_soft),
+        ("element.selected", selected),
+        ("element.disabled", c.raised),
+        ("drop_target.background", c.accent_soft),
+        ("ghost_element.hover", c.accent_soft),
+        ("ghost_element.active", c.accent_soft),
+        ("ghost_element.selected", selected),
+        ("text", c.text),
+        ("text.muted", c.subtext),
+        ("text.placeholder", c.muted),
+        ("text.disabled", c.muted),
+        ("text.accent", c.accent),
+        ("icon", c.text),
+        ("icon.muted", c.subtext),
+        ("icon.disabled", c.muted),
+        ("icon.placeholder", c.muted),
+        ("icon.accent", c.accent),
+        ("status_bar.background", g.headerbar),
+        ("title_bar.background", g.headerbar),
+        ("title_bar.inactive_background", g.headerbar),
+        ("toolbar.background", pal.bg),
+        ("tab_bar.background", g.headerbar),
+        ("tab.inactive_background", g.headerbar),
+        ("tab.active_background", pal.bg),
+        ("search.match_background", pal.search),
+        ("panel.background", g.sidebar),
+        ("panel.focused_border", c.accent),
+        ("pane.focused_border", c.accent),
+        ("scrollbar.thumb.background", c.border),
+        ("scrollbar.thumb.hover_background", c.muted),
+        ("scrollbar.thumb.border", c.border),
+        ("scrollbar.track.background", pal.bg),
+        ("scrollbar.track.border", c.border),
+        ("editor.foreground", pal.fg),
+        ("editor.background", pal.bg),
+        ("editor.gutter.background", pal.bg),
+        ("editor.subheader.background", c.raised),
+        ("editor.active_line.background", pal.cursorline),
+        ("editor.highlighted_line.background", pal.cursorline),
+        ("editor.line_number", pal.muted),
+        ("editor.active_line_number", pal.fg),
+        ("editor.invisible", c.border),
+        ("editor.wrap_guide", c.border),
+        ("editor.active_wrap_guide", c.border),
+        ("editor.document_highlight.read_background", c.accent_soft),
+        ("editor.document_highlight.write_background", c.accent_soft),
+        ("terminal.background", c.surface),
+        ("terminal.foreground", c.text),
+        ("terminal.bright_foreground", c.text),
+        ("terminal.dim_foreground", c.subtext),
+        ("link_text.hover", c.accent),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
+    for (i, n) in ANSI_NAMES.iter().enumerate() {
+        v.push((format!("terminal.ansi.{n}"), ansi[i]));
+        v.push((format!("terminal.ansi.bright_{n}"), ansi[i + 8]));
+        v.push((format!("terminal.ansi.dim_{n}"), ansi[i]));
+    }
+    for (k, col) in zed_status(t) {
+        v.push((k.to_owned(), col));
+        v.push((format!("{k}.background"), crate::render::soft(t, col)));
+        v.push((format!("{k}.border"), col));
+    }
+    v
+}
+
+/// Zed's status colours (diagnostics, the project panel's Git marks).
+fn zed_status(t: &Theme) -> [(&'static str, Rgb); 14] {
+    let c = &t.colors;
+    let p = palette(t);
+    [
+        ("conflict", c.warning),
+        ("created", c.success),
+        ("deleted", c.danger),
+        ("error", c.danger),
+        ("hidden", c.muted),
+        ("hint", p.hint),
+        ("ignored", c.muted),
+        ("info", p.info),
+        ("modified", c.warning),
+        ("predictive", c.muted),
+        ("renamed", c.accent),
+        ("success", c.success),
+        ("unreachable", c.muted),
+        ("warning", c.warning),
+    ]
+}
+
+/// Zed's keys that are see-through (`#00000000`): a ghost element has no
+/// fill of its own until it is hovered.
+const ZED_CLEAR: [&str; 3] = [
+    "border.transparent",
+    "ghost_element.background",
+    "ghost_element.disabled",
+];
+
+/// Zed's syntax: Neovim's colours (ADR 0235) by Zed's capture names, with
+/// a style where Neovim has one.
+fn zed_syntax(t: &Theme) -> Vec<(&'static str, Rgb, Option<&'static str>, Option<u16>)> {
+    let p = palette(t);
+    let regex = t.terminal.ansi[13];
+    vec![
+        ("attribute", p.number, Some("italic"), None),
+        ("boolean", p.number, None, Some(700)),
+        ("comment", p.muted, Some("italic"), None),
+        ("comment.doc", p.muted, Some("italic"), None),
+        ("constant", p.number, None, None),
+        ("constructor", p.types, None, None),
+        ("embedded", p.fg, None, None),
+        ("emphasis", p.fg, Some("italic"), None),
+        ("emphasis.strong", p.fg, None, Some(700)),
+        ("enum", p.types, None, None),
+        ("function", p.func, None, None),
+        ("hint", p.hint, None, None),
+        ("keyword", p.keyword, None, None),
+        ("label", p.fg2, None, None),
+        ("link_text", p.func, None, None),
+        ("link_uri", p.func, Some("italic"), None),
+        ("namespace", p.module, None, None),
+        ("number", p.number, None, None),
+        ("operator", p.fg2, None, None),
+        ("predictive", p.muted, Some("italic"), None),
+        ("preproc", p.module, None, None),
+        ("primary", p.fg, None, None),
+        ("property", p.fg2, None, None),
+        ("punctuation", p.fg2, None, None),
+        ("punctuation.bracket", p.fg2, None, None),
+        ("punctuation.delimiter", p.fg2, None, None),
+        ("punctuation.list_marker", p.accent, None, None),
+        ("punctuation.special", p.accent, None, None),
+        ("string", p.string, None, None),
+        ("string.escape", p.accent, None, None),
+        ("string.regex", regex, None, None),
+        ("string.special", p.accent, None, None),
+        ("string.special.symbol", p.number, None, None),
+        ("tag", p.func, None, None),
+        ("text.literal", p.string, None, None),
+        ("title", p.accent, None, Some(700)),
+        ("type", p.types, None, None),
+        ("variable", p.fg, None, None),
+        ("variable.special", p.accent, Some("italic"), None),
+        ("variant", p.types, None, None),
+    ]
+}
+
+/// `~/.config/zed/themes/simurvan.json`: the theme family `Simurvan`
+/// (Zed's theme schema v0.2.0) with one theme, `Simurvan`, in the
+/// theme's own dark or light. Chosen by the person's `settings.json`
+/// (`"theme": "Simurvan"`, placed from skel when there is none). JSON has
+/// no comments: the family's author says it is generated.
+pub fn zed(t: &Theme) -> String {
+    use crate::render::json_string;
+    let c = &t.colors;
+    let mut s = String::from("{\n  \"$schema\": \"https://zed.dev/schema/themes/v0.2.0.json\",\n");
+    let _ = writeln!(
+        s,
+        "  \"name\": \"Simurvan\",\n  \"author\": {},",
+        json_string(&format!(
+            "Generated by `simurvan theme render zed --theme {}`. Do not edit; changes are overwritten when the theme changes.",
+            t.name
+        ))
+    );
+    let _ = writeln!(
+        s,
+        "  \"themes\": [\n    {{\n      \"name\": \"Simurvan\",\n      \"appearance\": \"{}\",\n      \"style\": {{",
+        variant_word(t)
+    );
+    let q = |x: Rgb| format!("\"{x}\"");
+    for k in ZED_CLEAR {
+        let _ = writeln!(s, "        \"{k}\": \"#00000000\",");
+    }
+    for (k, v) in zed_style(t) {
+        let _ = writeln!(s, "        {}: {},", json_string(&k), q(v));
+    }
+    // One collaborator colour: the person's own cursor and selection.
+    let _ = writeln!(
+        s,
+        "        \"players\": [\n          {{ \"cursor\": {a}, \"background\": {a}, \"selection\": {sel} }}\n        ],",
+        a = q(c.accent),
+        sel = q(c.accent_soft)
+    );
+    s.push_str("        \"syntax\": {\n");
+    let syn = zed_syntax(t);
+    for (i, (k, v, style, weight)) in syn.iter().enumerate() {
+        let style = style.map_or_else(|| "null".to_owned(), |x| format!("\"{x}\""));
+        let weight = weight.map_or_else(|| "null".to_owned(), |w| w.to_string());
+        let comma = if i + 1 < syn.len() { "," } else { "" };
+        let _ = writeln!(
+            s,
+            "          \"{k}\": {{ \"color\": {}, \"font_style\": {style}, \"font_weight\": {weight} }}{comma}",
+            q(*v)
+        );
+    }
+    s.push_str("        }\n      }\n    }\n  ]\n}\n");
+    s
+}
+
+/// The Qt palette's roles, in `QPalette::ColorRole`'s order (Qt 6.6 and
+/// later: 22, `Accent` last), with the colour each has when active and
+/// when disabled.
+fn qt_roles(t: &Theme) -> [(&'static str, Rgb, Rgb); 22] {
+    let c = &t.colors;
+    let g = gtk(t);
+    let mix = crate::render::mix;
+    // The bevels Fusion draws around a button (not text): lighter and
+    // darker than the button, as the variant has them.
+    let (light, midlight, mid, dark, shadow) = match t.variant {
+        Variant::Dark => (
+            mix(g.fg, c.raised, 0.25),
+            mix(g.fg, c.raised, 0.12),
+            mix(c.base, c.raised, 0.5),
+            c.base,
+            c.base,
+        ),
+        Variant::Light => (
+            g.view,
+            mix(g.view, c.raised, 0.5),
+            mix(c.border, c.raised, 0.5),
+            c.border,
+            c.muted,
+        ),
+    };
+    let same = |c: Rgb| (c, c);
+    let role = |n, (a, d): (Rgb, Rgb)| (n, a, d);
+    [
+        role("WindowText", (g.fg, c.muted)),
+        role("Button", same(c.raised)),
+        role("Light", same(light)),
+        role("Midlight", same(midlight)),
+        role("Dark", same(dark)),
+        role("Mid", same(mid)),
+        role("Text", (g.fg, c.muted)),
+        role("BrightText", same(c.danger)),
+        role("ButtonText", (g.fg, c.muted)),
+        role("Base", (g.view, g.window)),
+        role("Window", same(g.window)),
+        role("Shadow", same(shadow)),
+        role("Highlight", (c.accent, c.border)),
+        role("HighlightedText", (g.on_accent, c.muted)),
+        role("Link", (c.accent, c.muted)),
+        role("LinkVisited", (c.accent, c.muted)),
+        role("AlternateBase", same(c.raised)),
+        role("NoRole", same(g.window)),
+        role("ToolTipBase", same(g.popover)),
+        role("ToolTipText", (g.fg, c.muted)),
+        role("PlaceholderText", (c.subtext, c.muted)),
+        role("Accent", (c.accent, c.border)),
+    ]
+}
+
+/// The Qt palette's text roles on the backgrounds Fusion draws them on.
+const QT_PAIRS: [(&str, &str); 9] = [
+    ("WindowText", "Window"),
+    ("Text", "Base"),
+    ("Text", "AlternateBase"),
+    ("ButtonText", "Button"),
+    ("HighlightedText", "Highlight"),
+    ("Link", "Base"),
+    ("ToolTipText", "ToolTipBase"),
+    ("PlaceholderText", "Base"),
+    ("BrightText", "Window"),
+];
+
+/// `~/.config/qt6ct/colors/simurvan.conf`: the Qt apps' palette in qt6ct's
+/// colour scheme format, chosen by the person's `qt6ct.conf`
+/// (`custom_palette=true`, `color_scheme_path`), placed from skel when
+/// there is none. Active and inactive are the same; disabled text is the
+/// theme's muted.
+pub fn qt(t: &Theme) -> String {
+    let mut s = hash_header(t, Target::Qt);
+    let _ = writeln!(
+        s,
+        "# {} ({}) for the Qt apps, through qt6ct (ADR 0237). One colour per\n# palette role, in Qt's order.\n\n[ColorScheme]",
+        t.display_name.replace(|c: char| c.is_control(), " "),
+        variant_word(t)
+    );
+    let roles = qt_roles(t);
+    let list = |f: &dyn Fn(&(&str, Rgb, Rgb)) -> Rgb| {
+        roles
+            .iter()
+            .map(|r| format!("#ff{}", f(r).hex().to_lowercase()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let active = list(&|r| r.1);
+    let _ = writeln!(s, "active_colors={active}");
+    let _ = writeln!(s, "disabled_colors={}", list(&|r| r.2));
+    let _ = writeln!(s, "inactive_colors={active}");
+    s
+}
+
+/// qutebrowser's colours by its option names, with the background each
+/// text colour is drawn on (`None`: a fill or a line).
+#[allow(clippy::too_many_lines)]
+fn qute_colors(t: &Theme) -> Vec<(&'static str, Rgb, Option<Rgb>)> {
+    let c = &t.colors;
+    let g = gtk(t);
+    let sel = c.accent_soft;
+    let bar = g.headerbar;
+    let pop = g.popover;
+    let dl_done = crate::render::soft(t, c.success);
+    vec![
+        ("statusbar.normal.bg", bar, None),
+        ("statusbar.normal.fg", c.text, Some(bar)),
+        ("statusbar.command.bg", bar, None),
+        ("statusbar.command.fg", c.text, Some(bar)),
+        ("statusbar.insert.bg", c.success, None),
+        ("statusbar.insert.fg", g.on_success, Some(c.success)),
+        ("statusbar.passthrough.bg", c.accent, None),
+        ("statusbar.passthrough.fg", g.on_accent, Some(c.accent)),
+        ("statusbar.caret.bg", sel, None),
+        ("statusbar.caret.fg", c.text, Some(sel)),
+        ("statusbar.caret.selection.bg", sel, None),
+        ("statusbar.caret.selection.fg", c.text, Some(sel)),
+        ("statusbar.private.bg", c.raised, None),
+        ("statusbar.private.fg", c.text, Some(c.raised)),
+        ("statusbar.command.private.bg", c.raised, None),
+        ("statusbar.command.private.fg", c.text, Some(c.raised)),
+        ("statusbar.progress.bg", c.accent, None),
+        ("statusbar.url.fg", c.text, Some(bar)),
+        ("statusbar.url.success.http.fg", c.text, Some(bar)),
+        ("statusbar.url.success.https.fg", c.success, Some(bar)),
+        ("statusbar.url.error.fg", c.danger, Some(bar)),
+        ("statusbar.url.warn.fg", c.warning, Some(bar)),
+        ("statusbar.url.hover.fg", c.accent, Some(bar)),
+        ("tabs.bar.bg", bar, None),
+        ("tabs.odd.bg", bar, None),
+        ("tabs.odd.fg", c.text, Some(bar)),
+        ("tabs.even.bg", bar, None),
+        ("tabs.even.fg", c.text, Some(bar)),
+        ("tabs.selected.odd.bg", sel, None),
+        ("tabs.selected.odd.fg", c.text, Some(sel)),
+        ("tabs.selected.even.bg", sel, None),
+        ("tabs.selected.even.fg", c.text, Some(sel)),
+        ("tabs.pinned.odd.bg", bar, None),
+        ("tabs.pinned.odd.fg", c.text, Some(bar)),
+        ("tabs.pinned.even.bg", bar, None),
+        ("tabs.pinned.even.fg", c.text, Some(bar)),
+        ("tabs.pinned.selected.odd.bg", sel, None),
+        ("tabs.pinned.selected.odd.fg", c.text, Some(sel)),
+        ("tabs.pinned.selected.even.bg", sel, None),
+        ("tabs.pinned.selected.even.fg", c.text, Some(sel)),
+        ("tabs.indicator.start", c.accent, None),
+        ("tabs.indicator.stop", c.success, None),
+        ("tabs.indicator.error", c.danger, None),
+        ("completion.fg", c.text, Some(pop)),
+        ("completion.odd.bg", pop, None),
+        ("completion.even.bg", pop, None),
+        ("completion.category.bg", bar, None),
+        ("completion.category.fg", c.accent, Some(bar)),
+        ("completion.category.border.top", bar, None),
+        ("completion.category.border.bottom", bar, None),
+        ("completion.item.selected.bg", sel, None),
+        ("completion.item.selected.fg", c.text, Some(sel)),
+        ("completion.item.selected.border.top", sel, None),
+        ("completion.item.selected.border.bottom", sel, None),
+        ("completion.match.fg", c.accent, Some(pop)),
+        (
+            "completion.item.selected.match.fg",
+            on_selection(t, c.accent),
+            Some(sel),
+        ),
+        ("completion.scrollbar.bg", pop, None),
+        ("completion.scrollbar.fg", c.border, None),
+        ("hints.bg", c.accent, None),
+        ("hints.fg", g.on_accent, Some(c.accent)),
+        ("hints.match.fg", g.on_accent, Some(c.accent)),
+        ("keyhint.bg", pop, None),
+        ("keyhint.fg", c.text, Some(pop)),
+        ("keyhint.suffix.fg", c.accent, Some(pop)),
+        ("messages.error.bg", c.danger, None),
+        ("messages.error.fg", g.on_destructive, Some(c.danger)),
+        ("messages.error.border", c.danger, None),
+        ("messages.warning.bg", c.warning, None),
+        ("messages.warning.fg", g.on_warning, Some(c.warning)),
+        ("messages.warning.border", c.warning, None),
+        ("messages.info.bg", pop, None),
+        ("messages.info.fg", c.text, Some(pop)),
+        ("messages.info.border", c.border, None),
+        ("prompts.bg", pop, None),
+        ("prompts.fg", c.text, Some(pop)),
+        ("prompts.border", c.border, None),
+        ("prompts.selected.bg", sel, None),
+        ("prompts.selected.fg", c.text, Some(sel)),
+        ("downloads.bar.bg", bar, None),
+        ("downloads.start.bg", sel, None),
+        ("downloads.start.fg", c.text, Some(sel)),
+        ("downloads.stop.bg", dl_done, None),
+        ("downloads.stop.fg", c.text, Some(dl_done)),
+        ("downloads.error.bg", c.danger, None),
+        ("downloads.error.fg", g.on_destructive, Some(c.danger)),
+        ("contextmenu.menu.bg", pop, None),
+        ("contextmenu.menu.fg", c.text, Some(pop)),
+        ("contextmenu.selected.bg", sel, None),
+        ("contextmenu.selected.fg", c.text, Some(sel)),
+        ("contextmenu.disabled.bg", pop, None),
+        ("contextmenu.disabled.fg", c.muted, None),
+        ("webpage.bg", g.view, None),
+    ]
+}
+
+/// `~/.config/qutebrowser/simurvan-theme.py`, sourced by the person's
+/// `config.py` (placed from skel when there is none): qutebrowser's own
+/// colours, and pages asked for the theme's dark or light.
+pub fn qutebrowser(t: &Theme) -> String {
+    let mut s = hash_header(t, Target::Qutebrowser);
+    let _ = writeln!(
+        s,
+        "# qutebrowser in the theme's colours (ADR 0237), sourced by config.py.\n# pylint: skip-file\n"
+    );
+    for (k, v, _) in qute_colors(t) {
+        let _ = writeln!(s, "c.colors.{k} = \"{v}\"");
+    }
+    let _ = writeln!(
+        s,
+        "c.colors.webpage.preferred_color_scheme = \"{}\"",
+        variant_word(t)
+    );
+    s
+}
+
+/// Every text colour the apps draw, on the background they draw it on, as
+/// `(what, text, background)`.
+pub fn pairs(t: &Theme) -> Vec<(String, Rgb, Rgb)> {
+    let mut out = Vec::new();
+    let mut add = |what: String, f: Rgb, b: Rgb| out.push((what, f, b));
+
+    // GTK 4 and GTK 3: the window's text, the accent and the status
+    // colours as text on every surface, and the text on each fill.
+    let g = gtk(t);
+    for (bn, b) in [
+        ("window", g.window),
+        ("view", g.view),
+        ("header bar", g.headerbar),
+        ("sidebar", g.sidebar),
+        ("card", g.card),
+        ("dialog", g.dialog),
+        ("popover", g.popover),
+    ] {
+        for (tn, f) in [
+            ("text", g.fg),
+            ("accent", g.accent),
+            ("destructive", g.destructive),
+            ("success", g.success),
+            ("warning", g.warning),
+            ("error", g.error),
+        ] {
+            add(format!("GTK {tn} on the {bn}"), f, b);
+        }
+    }
+    for (n, f, b) in [
+        ("accent", g.on_accent, g.accent),
+        ("destructive", g.on_destructive, g.destructive),
+        ("success", g.on_success, g.success),
+        ("warning", g.on_warning, g.warning),
+        ("error", g.on_error, g.error),
+    ] {
+        add(format!("GTK text on the {n} fill"), f, b);
+    }
+
+    // btop.
+    let bt = btop_colors(t);
+    let get = |k: &str| bt.iter().find(|(n, _)| *n == k).map(|(_, c)| *c);
+    let main_bg = get("main_bg").unwrap_or(t.colors.surface);
+    let grounds: Vec<&str> = BTOP_GROUNDS.iter().map(|(b, _)| *b).collect();
+    for (k, c) in &bt {
+        if BTOP_DECO.contains(k) || grounds.contains(k) {
+            continue;
+        }
+        add(format!("btop {k}"), *c, main_bg);
+    }
+    for (b, f) in BTOP_GROUNDS {
+        if let (Some(bg), Some(fg)) = (get(b), get(f)) {
+            add(format!("btop {f} on {b}"), fg, bg);
+        }
+    }
+
+    // bat: every scope on the file and on a highlighted line.
+    let p = palette(t);
+    for sc in bat_scopes(t) {
+        add(format!("bat {}", sc.name), sc.fg, p.bg);
+        add(
+            format!("bat {} on a highlighted line", sc.name),
+            sc.fg,
+            p.cursorline,
+        );
+    }
+    add("bat line numbers".to_owned(), p.muted, p.bg);
+    add("bat text in a selection".to_owned(), p.fg, p.accent_soft);
+    add("bat text in a search match".to_owned(), p.fg, p.search);
+
+    // fzf.
+    for (k, f, b) in fzf_colors(t) {
+        if let Some(b) = b {
+            add(format!("fzf {k}"), f, b);
+        }
+    }
+
+    // LazyGit: the text of a selected line keeps its own colour, and the
+    // default colour must read there too.
+    for (k, f, b, _) in lazygit_colors(t) {
+        if let Some(b) = b {
+            add(format!("LazyGit {k}"), f, b);
+        }
+    }
+    add(
+        "LazyGit text on the selected line".to_owned(),
+        t.colors.text,
+        t.colors.accent_soft,
+    );
+    add(
+        "LazyGit text on a selected line of another panel".to_owned(),
+        t.colors.text,
+        t.colors.raised,
+    );
+
+    // mpv.
+    let mp = mpv_colors(t);
+    let bg = mp
+        .iter()
+        .find(|(k, _)| *k == "osc-background_color")
+        .map_or(t.colors.base, |(_, c)| *c);
+    for (k, c) in &mp {
+        if k.ends_with("background_color") || k.ends_with("outline_color") {
+            continue;
+        }
+        add(format!("mpv {k}"), *c, bg);
+    }
+    add("mpv messages".to_owned(), t.colors.text, t.colors.base);
+    out.extend(more_pairs(t));
+    out
+}
+
+/// [`pairs`] for imv, lazydocker, Zed, the Qt palette and qutebrowser.
+fn more_pairs(t: &Theme) -> Vec<(String, Rgb, Rgb)> {
+    let mut out = Vec::new();
+    let mut add = |what: String, f: Rgb, b: Rgb| out.push((what, f, b));
+
+    // imv: the overlay's text on its (opaque) background.
+    let iv = imv_colors(t);
+    add("imv overlay text".to_owned(), iv[1].1, iv[2].1);
+
+    // LazyDocker, through the terminal's colours.
+    for d in docker_theme(t) {
+        if let Some((f, b)) = d.pair {
+            add(format!("LazyDocker {}", d.key), f, b);
+        }
+    }
+
+    // Zed: its text colours on every surface it draws them on; the
+    // editor's syntax on the editor and its current line; the status
+    // colours as text there.
+    let style = zed_style(t);
+    let zget = |k: &str| style.iter().find(|(n, _)| n == k).map(|(_, c)| *c);
+    let zgrounds = [
+        "background",
+        "surface.background",
+        "elevated_surface.background",
+        "panel.background",
+        "status_bar.background",
+        "title_bar.background",
+        "tab_bar.background",
+        "tab.active_background",
+        "editor.background",
+        "element.selected",
+    ];
+    for g in zgrounds {
+        for f in ["text", "text.muted", "text.accent", "icon", "icon.muted"] {
+            if let (Some(fc), Some(bc)) = (zget(f), zget(g)) {
+                add(format!("Zed {f} on {g}"), fc, bc);
+            }
+        }
+    }
+    for g in [
+        "background",
+        "editor.background",
+        "elevated_surface.background",
+    ] {
+        if let (Some(fc), Some(bc)) = (zget("text.placeholder"), zget(g)) {
+            add(format!("Zed text.placeholder on {g}"), fc, bc);
+        }
+    }
+    for g in ["editor.background", "editor.active_line.background"] {
+        let Some(bc) = zget(g) else { continue };
+        for (k, fc, _, _) in zed_syntax(t) {
+            add(format!("Zed syntax {k} on {g}"), fc, bc);
+        }
+        for f in [
+            "editor.foreground",
+            "editor.line_number",
+            "editor.active_line_number",
+        ] {
+            if let Some(fc) = zget(f) {
+                add(format!("Zed {f} on {g}"), fc, bc);
+            }
+        }
+        for (k, fc) in zed_status(t) {
+            add(format!("Zed {k} on {g}"), fc, bc);
+        }
+    }
+    if let (Some(fc), Some(bc)) = (zget("editor.foreground"), zget("search.match_background")) {
+        add("Zed text in a search match".to_owned(), fc, bc);
+    }
+    if let (Some(fc), Some(bc)) = (zget("terminal.foreground"), zget("terminal.background")) {
+        add("Zed terminal text".to_owned(), fc, bc);
+    }
+
+    // Qt, through qt6ct: each text role on the role it is drawn on.
+    let roles = qt_roles(t);
+    let role = |n: &str| roles.iter().find(|r| r.0 == n).map(|r| r.1);
+    for (f, b) in QT_PAIRS {
+        if let (Some(fc), Some(bc)) = (role(f), role(b)) {
+            add(format!("Qt {f} on {b}"), fc, bc);
+        }
+    }
+
+    // qutebrowser.
+    for (k, f, b) in qute_colors(t) {
+        if let Some(b) = b {
+            add(format!("qutebrowser {k}"), f, b);
+        }
+    }
+    out
+}
+
+/// The apps' pairs under WCAG AA.
+pub fn issues(t: &Theme) -> Vec<Issue> {
+    pairs(t)
+        .into_iter()
+        .filter_map(|(what, f, b)| {
+            let r = f.contrast(b);
+            (r < MIN_TEXT_CONTRAST).then(|| Issue {
+                message: format!(
+                    "{}: {what}: {f} on {b} is {r:.2}:1, needs {MIN_TEXT_CONTRAST}:1",
+                    t.name
+                ),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::panic)]
+    use super::*;
+    use crate::render::render;
+    use crate::{BUILTIN, builtin};
+
+    fn all() -> Vec<Theme> {
+        BUILTIN
+            .iter()
+            .map(|(n, _)| builtin(n).expect("exists").expect("parses"))
+            .collect()
+    }
+
+    const APPS: [Target; 12] = [
+        Target::Gtk4,
+        Target::Gtk3,
+        Target::Btop,
+        Target::Bat,
+        Target::Fzf,
+        Target::Lazygit,
+        Target::Mpv,
+        Target::Imv,
+        Target::Lazydocker,
+        Target::Zed,
+        Target::Qt,
+        Target::Qutebrowser,
+    ];
+
+    #[test]
+    fn every_theme_draws_every_app_at_aa() {
+        for th in all() {
+            let bad = issues(&th);
+            assert!(bad.is_empty(), "{bad:#?}");
+            assert!(pairs(&th).len() >= 100, "{}: {}", th.name, pairs(&th).len());
+        }
+    }
+
+    #[test]
+    fn a_pair_under_aa_is_said_by_the_themes_check() {
+        let mut th = builtin("sunset").expect("exists").expect("parses");
+        th.colors.raised = th.colors.text;
+        assert!(
+            issues(&th)
+                .iter()
+                .any(|i| i.message.contains("GTK text on the header bar")),
+            "{:#?}",
+            issues(&th)
+        );
+        assert!(th.check().iter().any(|i| {
+            i.message
+                .contains("LazyGit text on a selected line of another panel")
+        }));
+    }
+
+    #[test]
+    fn the_accent_on_the_selection_falls_back_to_the_text() {
+        let mut th = builtin("porcelain").expect("exists").expect("parses");
+        th.colors.accent_soft = th.colors.accent;
+        assert_eq!(on_selection(&th, th.colors.accent), th.colors.text);
+        let f = render(&th, Target::Fzf);
+        assert!(f.contains(&format!("hl+:{}:bold", th.colors.text)), "{f}");
+        let th = builtin("porcelain").expect("exists").expect("parses");
+        assert_eq!(on_selection(&th, th.colors.accent), th.colors.accent);
+    }
+
+    #[test]
+    fn the_gtk_depth_follows_libadwaita() {
+        let night = builtin("night").expect("exists").expect("parses");
+        let g = gtk(&night);
+        let c = &night.colors;
+        assert_eq!((g.view, g.window), (c.base, c.surface));
+        assert_eq!(
+            (g.headerbar, g.sidebar, g.card),
+            (c.raised, c.raised, c.raised)
+        );
+        let porcelain = builtin("porcelain").expect("exists").expect("parses");
+        let g = gtk(&porcelain);
+        let c = &porcelain.colors;
+        assert_eq!((g.view, g.window), (c.surface, c.base));
+        assert_eq!((g.card, g.popover), (c.surface, c.surface));
+        for th in all() {
+            let g = gtk(&th);
+            assert!(
+                g.view.contrast(g.fg) >= g.window.contrast(g.fg),
+                "{}",
+                th.name
+            );
+        }
+    }
+
+    #[test]
+    fn gtk4_sets_libadwaitas_variables_for_its_own_variant_only() {
+        for th in all() {
+            let r = render(&th, Target::Gtk4);
+            assert!(r.starts_with("/* Generated by `simurvan theme render gtk4"));
+            assert!(r.contains(&format!(
+                "@media (prefers-color-scheme: {}) {{",
+                variant_word(&th)
+            )));
+            let g = gtk(&th);
+            for want in [
+                format!("--window-bg-color: {};", g.window),
+                format!("--view-bg-color: {};", g.view),
+                format!("--headerbar-bg-color: {};", g.headerbar),
+                format!("--headerbar-backdrop-color: {};", g.headerbar),
+                format!("--sidebar-bg-color: {};", g.sidebar),
+                format!("--accent-bg-color: {};", th.colors.accent),
+                format!("--accent-fg-color: {};", on_accent(&th)),
+                format!("--destructive-bg-color: {};", th.colors.danger),
+                format!("--window-radius: {}px;", th.shape.window_rounding),
+            ] {
+                assert!(r.contains(&want), "{}: {want}", th.name);
+            }
+            // Braces balance; one rule per line inside.
+            assert_eq!(r.matches('{').count(), r.matches('}').count(), "{r}");
+            for l in r.lines().filter(|l| l.trim_start().starts_with("--")) {
+                assert!(l.ends_with(';'), "{l}");
+            }
+        }
+    }
+
+    #[test]
+    fn gtk3_draws_over_adw_gtk3_with_the_same_colours() {
+        for th in all() {
+            let r = render(&th, Target::Gtk3);
+            let import = r
+                .lines()
+                .find(|l| l.starts_with("@import"))
+                .expect("an import");
+            assert_eq!(
+                import,
+                format!(
+                    "@import url(\"file:///usr/share/themes/{}/gtk-3.0/gtk.css\");",
+                    adw_gtk3(&th)
+                )
+            );
+            // The import comes before every rule (GTK 3 ignores a late one).
+            let first_rule = r.lines().position(|l| l.starts_with('@')).expect("rules");
+            assert!(
+                r.lines()
+                    .nth(first_rule)
+                    .is_some_and(|l| l.starts_with("@import"))
+            );
+            let g = gtk(&th);
+            assert!(r.contains(&format!("@define-color window_bg_color {};", g.window)));
+            assert!(r.contains(&format!("@define-color accent_fg_color {};", g.on_accent)));
+            assert!(!r.contains("@media"));
+            assert_eq!(gtk_vars(&g).len(), r.matches("@define-color").count());
+        }
+    }
+
+    #[test]
+    fn btop_is_every_key_quoted_from_the_theme() {
+        for th in all() {
+            let r = render(&th, Target::Btop);
+            assert!(r.starts_with("# Generated by `simurvan theme render btop"));
+            for (k, c) in btop_colors(&th) {
+                assert!(r.contains(&format!("theme[{k}]=\"{c}\"\n")), "{k}");
+            }
+            for l in r.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+                assert!(l.starts_with("theme[") && l.ends_with('"'), "{l}");
+            }
+        }
+    }
+
+    #[test]
+    fn bat_is_a_plist_with_the_editors_syntax_colours() {
+        for th in all() {
+            let r = render(&th, Target::Bat);
+            assert!(r.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generated by `simurvan theme render bat`"));
+            // No `--` inside the comment: an XML parser stops there.
+            let comment = &r[r.find("<!--").expect("comment") + 4..r.find("-->").expect("end")];
+            assert!(!comment.contains("--"), "{comment}");
+            assert!(r.ends_with("</plist>\n"));
+            assert_eq!(r.matches("<dict>").count(), r.matches("</dict>").count());
+            let p = palette(&th);
+            assert!(r.contains(&format!(
+                "<key>background</key>\n        <string>{}</string>",
+                p.bg
+            )));
+            assert!(r.contains(&format!("<string>comment, punctuation.definition.comment</string>\n      <key>settings</key>\n      <dict>\n        <key>foreground</key>\n        <string>{}</string>", p.muted)));
+            assert!(r.contains(&format!("<string>{}</string>", p.func)));
+        }
+        let mut th = builtin("calm").expect("exists").expect("parses");
+        th.display_name = "a <b> & \"c\"".into();
+        th.name = "x-->y--z*/".into();
+        let r = render(&th, Target::Bat);
+        assert!(
+            r.contains("<string>Simurvan a &lt;b&gt; &amp; &quot;c&quot;</string>"),
+            "{r}"
+        );
+        let comment = &r[r.find("<!--").expect("comment") + 4..r.find("-->").expect("end")];
+        assert!(!comment.contains("--"), "{comment}");
+    }
+
+    #[test]
+    fn fzf_is_one_colour_option() {
+        for th in all() {
+            let r = render(&th, Target::Fzf);
+            let opts: Vec<&str> = r.lines().filter(|l| !l.starts_with('#')).collect();
+            assert_eq!(opts.len(), 1, "{r}");
+            assert!(opts[0].starts_with("--color=fg:"));
+            assert!(opts[0].contains(&format!("bg+:{}", th.colors.accent_soft)));
+            assert!(!opts[0].contains(' '));
+        }
+    }
+
+    #[test]
+    fn lazygit_is_yaml_under_gui_theme() {
+        for th in all() {
+            let r = render(&th, Target::Lazygit);
+            assert!(r.contains("gui:\n  border: single\n  theme:\n"), "{r}");
+            assert!(r.contains(&format!(
+                "    activeBorderColor: [\"{}\", bold]",
+                th.colors.accent
+            )));
+            for l in r.lines().skip_while(|l| *l != "  theme:").skip(1) {
+                assert!(l.starts_with("    ") && l.contains(": ["), "{l}");
+            }
+        }
+    }
+
+    #[test]
+    fn mpv_quotes_every_colour() {
+        for th in all() {
+            let r = render(&th, Target::Mpv);
+            for l in r.lines().filter(|l| !l.starts_with('#')) {
+                let (_, v) = l.split_once('=').expect("key=value");
+                assert!(v.starts_with('"') && v.ends_with('"'), "{l}");
+                assert_eq!(v.matches('#').count(), 1, "{l}");
+            }
+            assert!(r.contains(&format!("osd-color=\"{}\"", th.colors.text)));
+            assert!(r.contains(&format!(
+                "script-opts-append=\"osc-background_color={}\"",
+                th.colors.base
+            )));
+        }
+    }
+
+    #[test]
+    fn a_theme_name_cannot_break_a_comment() {
+        let mut th = builtin("calm").expect("exists").expect("parses");
+        th.name = "a */ b\nc".into();
+        th.display_name = "d */ e\nf".into();
+        for t in APPS {
+            let r = render(&th, t);
+            match t {
+                Target::Gtk4 | Target::Gtk3 => {
+                    // Only the header's comment closes: one `*/` per comment.
+                    assert_eq!(r.matches("/*").count(), r.matches("*/").count(), "{r}");
+                    assert!(!r.contains("a */ b"), "{r}");
+                }
+                _ => {
+                    for l in r.lines().take(3) {
+                        assert!(!l.contains("\nc"), "{l}");
+                    }
+                    assert!(!r.contains("a */ b\nc"), "{r}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_app_render_uses_only_the_themes_colours() {
+        for th in all() {
+            let c = &th.colors;
+            let p = palette(&th);
+            let mut known: Vec<Rgb> = th.terminal.ansi.to_vec();
+            known.extend([
+                c.base,
+                c.surface,
+                c.raised,
+                c.border,
+                c.text,
+                c.subtext,
+                c.muted,
+                c.accent,
+                c.accent_soft,
+                c.turquoise,
+                c.success,
+                c.warning,
+                c.danger,
+                p.cursorline,
+                p.search,
+            ]);
+            let g = gtk(&th);
+            known.extend([
+                g.on_accent,
+                g.on_destructive,
+                g.on_success,
+                g.on_warning,
+                g.on_error,
+            ]);
+            // Zed's status backgrounds and qutebrowser's finished
+            // download: the soft tints the shell uses too.
+            for x in [
+                c.success, c.warning, c.danger, c.muted, c.accent, p.hint, p.info,
+            ] {
+                known.push(crate::render::soft(&th, x));
+            }
+            // Qt's bevels (not text).
+            known.extend(qt_roles(&th).iter().flat_map(|r| [r.1, r.2]));
+            for t in APPS {
+                let r = render(&th, t);
+                for (i, _) in r.match_indices('#') {
+                    // Zed's see-through keys, and qt6ct's `#ffRRGGBB`
+                    // (opaque) with its colour after the alpha.
+                    if r.get(i..i + 10) == Some("#00000000\"") {
+                        continue;
+                    }
+                    let at = if t == Target::Qt && r.get(i..i + 3) == Some("#ff") {
+                        i + 2
+                    } else {
+                        i
+                    };
+                    let hex = if at == i {
+                        r.get(i..i + 7).map(str::to_owned)
+                    } else {
+                        r.get(at + 1..at + 7).map(|h| format!("#{h}"))
+                    };
+                    let Some(hex) = hex else { continue };
+                    let Ok(rgb) = hex.parse::<Rgb>() else {
+                        continue;
+                    };
+                    assert!(known.contains(&rgb), "{} {}: {hex}", th.name, t.name());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_new_apps_pairs_are_held_to_aa() {
+        let th = builtin("sunset").expect("exists").expect("parses");
+        let names: Vec<String> = pairs(&th).into_iter().map(|(n, _, _)| n).collect();
+        for want in [
+            "imv overlay text",
+            "LazyDocker activeBorderColor",
+            "LazyDocker selectedLineBgColor",
+            "Zed text on background",
+            "Zed syntax keyword on editor.background",
+            "Qt Text on Base",
+            "Qt HighlightedText on Highlight",
+            "qutebrowser statusbar.normal.fg",
+            "qutebrowser completion.item.selected.fg",
+        ] {
+            assert!(names.iter().any(|n| n == want), "{want}");
+        }
+        // A broken colour is said, app by app.
+        let mut bad = th.clone();
+        bad.colors.raised = bad.colors.text;
+        let said: Vec<String> = issues(&bad).into_iter().map(|i| i.message).collect();
+        for want in [
+            "Zed text on status_bar.background",
+            "Qt ButtonText on Button",
+            "qutebrowser statusbar.normal.fg",
+        ] {
+            assert!(said.iter().any(|m| m.contains(want)), "{want}: {said:#?}");
+        }
+        let mut bad = th.clone();
+        bad.colors.surface = bad.colors.text;
+        assert!(
+            issues(&bad)
+                .iter()
+                .any(|i| i.message.contains("imv overlay text"))
+        );
+    }
+
+    #[test]
+    fn imv_is_its_options_in_six_hex_digits() {
+        for th in all() {
+            let r = render(&th, Target::Imv);
+            assert!(
+                r.starts_with("# Generated by `simurvan theme render imv"),
+                "{r}"
+            );
+            assert!(r.contains(
+                "write it without that\n# line, and Simurvan never writes this file again"
+            ));
+            let body: Vec<&str> = r
+                .lines()
+                .filter(|l| !l.starts_with('#') && !l.is_empty())
+                .collect();
+            assert_eq!(body[0], "[options]", "{r}");
+            for l in &body[1..] {
+                let (k, v) = l.split_once(" = ").expect("key = value");
+                assert!(
+                    [
+                        "background",
+                        "overlay_text_color",
+                        "overlay_background_color",
+                        "overlay_background_alpha"
+                    ]
+                    .contains(&k),
+                    "{l}"
+                );
+                let n = if k == "overlay_background_alpha" {
+                    2
+                } else {
+                    6
+                };
+                assert!(
+                    v.len() == n && v.bytes().all(|b| b.is_ascii_hexdigit()),
+                    "{l}"
+                );
+            }
+            assert!(r.contains(&format!("background = {}\n", th.colors.base.hex())));
+            assert!(r.contains(&format!("overlay_text_color = {}\n", th.colors.text.hex())));
+        }
+    }
+
+    #[test]
+    fn lazydocker_names_the_terminals_colours_only() {
+        let allowed = [
+            "default",
+            "black",
+            "red",
+            "green",
+            "yellow",
+            "blue",
+            "magenta",
+            "cyan",
+            "white",
+            "bold",
+            "reverse",
+            "underline",
+        ];
+        for th in all() {
+            let r = render(&th, Target::Lazydocker);
+            assert!(r.starts_with("# Generated by `simurvan theme render lazydocker"));
+            assert!(r.contains("gui:\n  border: single\n  theme:\n"), "{r}");
+            let keys: Vec<&str> = r
+                .lines()
+                .skip_while(|l| *l != "  theme:")
+                .skip(1)
+                .map(|l| {
+                    let (k, v) = l.trim().split_once(": ").expect("key: [..]");
+                    let v = v
+                        .strip_prefix('[')
+                        .and_then(|v| v.strip_suffix(']'))
+                        .expect("a list");
+                    for a in v.split(", ") {
+                        assert!(allowed.contains(&a), "{l}");
+                    }
+                    k
+                })
+                .collect();
+            assert_eq!(
+                keys,
+                [
+                    "activeBorderColor",
+                    "inactiveBorderColor",
+                    "selectedLineBgColor",
+                    "optionsTextColor"
+                ]
+            );
+            assert!(!r.contains("#\""), "no hex colour: LazyDocker takes none");
+        }
+        // No terminal colour under the text: the selection swaps the text
+        // and the background.
+        let mut th = builtin("sunset").expect("exists").expect("parses");
+        th.terminal.ansi = [th.colors.text; 16];
+        let r = render(&th, Target::Lazydocker);
+        assert!(r.contains("selectedLineBgColor: [reverse]"), "{r}");
+        assert_eq!(
+            docker_theme(&th)[2].pair,
+            Some((th.colors.surface, th.colors.text))
+        );
+        // No terminal colour reads on the background: the text's own.
+        th.terminal.ansi = [th.colors.surface; 16];
+        let r = render(&th, Target::Lazydocker);
+        assert!(r.contains("activeBorderColor: [default, bold]"), "{r}");
+        assert!(r.contains("optionsTextColor: [default]"), "{r}");
+    }
+
+    #[test]
+    fn zed_is_one_theme_of_the_themes_own_appearance() {
+        for th in all() {
+            let r = render(&th, Target::Zed);
+            let v: serde_json::Value =
+                serde_json::from_str(&r).unwrap_or_else(|e| panic!("{}: {e}\n{r}", th.name));
+            assert_eq!(v["name"], "Simurvan");
+            assert!(
+                v["author"]
+                    .as_str()
+                    .expect("author")
+                    .starts_with("Generated by `simurvan theme render zed")
+            );
+            let themes = v["themes"].as_array().expect("themes");
+            assert_eq!(themes.len(), 1);
+            assert_eq!(themes[0]["name"], "Simurvan");
+            assert_eq!(themes[0]["appearance"], variant_word(&th));
+            let style = &themes[0]["style"];
+            assert_eq!(
+                style["editor.background"],
+                palette(&th).bg.to_string().as_str()
+            );
+            assert_eq!(style["text"], th.colors.text.to_string().as_str());
+            assert_eq!(style["ghost_element.background"], "#00000000");
+            assert_eq!(
+                style["players"][0]["cursor"],
+                th.colors.accent.to_string().as_str()
+            );
+            let syntax = style["syntax"].as_object().expect("syntax");
+            assert_eq!(
+                syntax["keyword"]["color"],
+                palette(&th).keyword.to_string().as_str()
+            );
+            for (k, s) in syntax {
+                assert!(s["color"].as_str().is_some_and(|c| c.len() == 7), "{k}");
+            }
+        }
+    }
+
+    #[test]
+    fn qt_is_twenty_two_roles_in_three_groups() {
+        for th in all() {
+            let r = render(&th, Target::Qt);
+            assert!(r.starts_with("# Generated by `simurvan theme render qt"));
+            assert!(r.contains("\n[ColorScheme]\n"), "{r}");
+            let roles = qt_roles(&th);
+            for (key, pick) in [
+                ("active_colors=", 1),
+                ("inactive_colors=", 1),
+                ("disabled_colors=", 2),
+            ] {
+                let line = r.lines().find(|l| l.starts_with(key)).expect(key);
+                let got: Vec<&str> = line[key.len()..].split(", ").collect();
+                assert_eq!(got.len(), 22, "{line}");
+                for (g, role) in got.iter().zip(roles.iter()) {
+                    let want = if pick == 1 { role.1 } else { role.2 };
+                    assert_eq!(
+                        *g,
+                        format!("#ff{}", want.hex().to_lowercase()),
+                        "{}",
+                        role.0
+                    );
+                }
+            }
+            let window = roles.iter().find(|r| r.0 == "Window").expect("Window");
+            assert_eq!(window.1, gtk(&th).window);
+        }
+    }
+
+    #[test]
+    fn qutebrowser_sets_its_colours_and_the_pages_scheme() {
+        for th in all() {
+            let r = render(&th, Target::Qutebrowser);
+            assert!(r.starts_with("# Generated by `simurvan theme render qutebrowser"));
+            for l in r.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+                let (k, v) = l.split_once(" = ").expect("an assignment");
+                assert!(k.starts_with("c.colors."), "{l}");
+                assert!(v.starts_with('"') && v.ends_with('"'), "{l}");
+            }
+            assert!(r.contains(&format!(
+                "c.colors.webpage.preferred_color_scheme = \"{}\"",
+                variant_word(&th)
+            )));
+            assert!(r.contains(&format!(
+                "c.colors.statusbar.normal.fg = \"{}\"",
+                th.colors.text
+            )));
+        }
+    }
+
+    /// Zed's accent text on a selected item: the selection where the accent
+    /// reads on it, else `raised` (Appearance's accents included).
+    #[test]
+    fn zeds_selected_item_keeps_the_accent_readable() {
+        let mut th = builtin("porcelain").expect("exists").expect("parses");
+        let style = |th: &Theme| {
+            zed_style(th)
+                .into_iter()
+                .find(|(k, _)| k == "element.selected")
+                .map(|(_, c)| c)
+        };
+        assert_eq!(style(&th), Some(th.colors.accent_soft));
+        th.colors.accent_soft = th.colors.accent;
+        assert_eq!(style(&th), Some(th.colors.raised));
+    }
+}

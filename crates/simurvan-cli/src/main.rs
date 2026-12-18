@@ -36,6 +36,7 @@ macro_rules! tell {
 
 mod appearance_panel;
 mod apps;
+mod apps_live;
 mod firmware_panel;
 mod here;
 mod keyboard_panel;
@@ -639,8 +640,9 @@ enum ThemeCmd {
     List,
     /// Check every built-in theme for contrast (WCAG AA).
     Check,
-    /// Render a theme for an app (hyprland, foot, fuzzel, quickshell, mako, hyprlock, nvim) to
-    /// stdout or --output.
+    /// Render a theme for an app (hyprland, foot, fuzzel, quickshell, mako, hyprlock, nvim, gtk4,
+    /// gtk3, btop, bat, fzf, lazygit, mpv, imv, lazydocker, zed, qt, qutebrowser) to stdout or
+    /// --output.
     Render {
         target: String,
         /// A built-in theme; without it, `appearance.theme` from system.toml.
@@ -650,10 +652,13 @@ enum ThemeCmd {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Write the seven theme files in ~/.config where the theme's text for
-    /// them changed since simurvan last wrote them (ADR 0080; run at each
-    /// login). A file changed since is kept as <file>.bak when written.
-    /// A running Simurvan Neovim is told to draw the new colours (ADR 0235).
+    /// Write the nineteen theme files in ~/.config (GTK 3's in
+    /// ~/.local/share) where the theme's text for them changed since
+    /// simurvan last wrote them (ADR 0080; run at each login). A file
+    /// changed since is kept as <file>.bak when written. A running
+    /// Simurvan Neovim is told to draw the new colours (ADR 0235); GTK's
+    /// colour scheme and theme are set in `GSettings`, a running btop told
+    /// to read its theme again (ADR 0237).
     Apply {
         /// A built-in theme; without it, `appearance.theme` from system.toml.
         #[arg(long)]
@@ -1300,16 +1305,20 @@ fn theme_apply_named(
         })
         .collect();
     let env = |k| std::env::var_os(k).map(PathBuf::from);
-    let Some((config, state)) =
-        theme_apply::dirs(env("XDG_CONFIG_HOME"), env("XDG_STATE_HOME"), env("HOME"))
-    else {
+    let Some(dirs) = theme_apply::dirs(
+        env("XDG_CONFIG_HOME"),
+        env("XDG_DATA_HOME"),
+        env("XDG_STATE_HOME"),
+        env("HOME"),
+    ) else {
         eprintln!("error: cannot find the config and state locations; set $HOME");
         return ExitCode::from(EXIT_IO);
     };
     let report = theme_apply::apply(
         &texts,
-        &config,
-        &state.join(theme_apply::RECORD),
+        &dirs.config,
+        &dirs.data,
+        &dirs.state.join(theme_apply::RECORD),
         force,
         &write_atomic,
     );
@@ -1321,7 +1330,9 @@ fn theme_apply_named(
                 path.display(),
                 kept.display()
             ),
-            theme_apply::Outcome::Unchanged | theme_apply::Outcome::Recorded => {}
+            theme_apply::Outcome::Unchanged
+            | theme_apply::Outcome::Recorded
+            | theme_apply::Outcome::Theirs => {}
         }
     }
     match &report.lock {
@@ -1340,15 +1351,10 @@ fn theme_apply_named(
         ),
         None => {}
     }
+    say_placed(&report);
+    apps_follow(&t, &dirs, &report, &name);
     // ADR 0235: the Neovim already running draws the new colours.
-    let nvim_file = theme_apply::user_file(simurvan_theme::render::Target::Nvim);
-    let nvim_written = report.files.iter().any(|(p, o)| {
-        p.ends_with(nvim_file)
-            && matches!(
-                o,
-                theme_apply::Outcome::Written | theme_apply::Outcome::WrittenKept(_)
-            )
-    });
+    let nvim_written = written(&dirs, &report, simurvan_theme::render::Target::Nvim);
     if nvim_written
         && let Some(run) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
         && run.is_absolute()
@@ -1371,6 +1377,122 @@ fn theme_apply_named(
         ExitCode::SUCCESS
     } else {
         ExitCode::from(EXIT_IO)
+    }
+}
+
+/// What became of the apps' own configs (ADR 0237), said.
+fn say_placed(report: &theme_apply::Report) {
+    for (path, t) in &report.theirs {
+        say!(
+            "kept {} as you have it: {} reads only that file, so it does not follow the theme. To follow it, move yours aside; the theme's is written there at the next login",
+            path.display(),
+            t.name()
+        );
+    }
+    for (path, done, p) in &report.placed {
+        match done {
+            theme_apply::PlacedConf::Placed => match p.target {
+                Some(t) => say!(
+                    "wrote {}: yours to change; it takes in the theme's {}",
+                    path.display(),
+                    theme_apply::user_file(t).1
+                ),
+                None => say!(
+                    "wrote {}: yours to change; {} follows the theme's dark or light",
+                    path.display(),
+                    p.app
+                ),
+            },
+            theme_apply::PlacedConf::LeftOwn => say!(
+                "kept {} as you have it; it does not follow the theme. To follow it, add {}",
+                path.display(),
+                p.line.replace('\n', " and ")
+            ),
+        }
+    }
+}
+
+/// What [`theme_apply::apply`] did with `t`'s file.
+fn outcome<'a>(
+    dirs: &theme_apply::Dirs,
+    report: &'a theme_apply::Report,
+    t: simurvan_theme::render::Target,
+) -> Option<&'a theme_apply::Outcome> {
+    let file = theme_apply::user_path(t, &dirs.config, &dirs.data);
+    report
+        .files
+        .iter()
+        .find(|(p, _)| *p == file)
+        .map(|(_, o)| o)
+}
+
+/// Whether [`theme_apply::apply`] wrote `t`'s file.
+fn written(
+    dirs: &theme_apply::Dirs,
+    report: &theme_apply::Report,
+    t: simurvan_theme::render::Target,
+) -> bool {
+    matches!(
+        outcome(dirs, report, t),
+        Some(theme_apply::Outcome::Written | theme_apply::Outcome::WrittenKept(_))
+    )
+}
+
+/// ADR 0237: the running apps that can be told follow the theme
+/// ([`apps_live`]). `GSettings` only for the account's own home and when a
+/// GTK file was written or newly recorded; btop when its theme was
+/// written. What could not be done is a warning: the files are written.
+fn apps_follow(
+    t: &simurvan_theme::Theme,
+    dirs: &theme_apply::Dirs,
+    report: &theme_apply::Report,
+    name: &str,
+) {
+    use simurvan_theme::render::Target;
+    let written = |t| written(dirs, report, t);
+    let gtk_changed = [Target::Gtk4, Target::Gtk3].into_iter().any(|g| {
+        written(g)
+            || matches!(
+                outcome(dirs, report, g),
+                Some(theme_apply::Outcome::Recorded)
+            )
+    });
+    let euid = effective_uid();
+    if gtk_changed
+        && let Some(euid) = euid
+        && apps_live::own_home(
+            &[&dirs.config, &dirs.data],
+            &std::fs::read_to_string("/etc/passwd").unwrap_or_default(),
+            euid,
+        )
+    {
+        let told = apps_live::gsettings(
+            simurvan_theme::apps::color_scheme(t),
+            simurvan_theme::apps::adw_gtk3(t),
+            written(Target::Gtk3),
+            &apps_live::run_gsettings,
+        );
+        if !told.said.is_empty() {
+            say!("GSettings: {} ({name})", told.said.join(", "));
+        }
+        for w in told.warnings {
+            tell!("warning: GSettings: {w}");
+        }
+    }
+    if written(Target::Btop)
+        && let Some(euid) = euid
+    {
+        let pids = apps_live::btops(Path::new("/proc"), euid);
+        match apps_live::tell_btops(&pids) {
+            Ok(()) if !pids.is_empty() => {
+                say!(
+                    "told {} running btop to read the theme again ({name})",
+                    pids.len()
+                );
+            }
+            Ok(()) => {}
+            Err(why) => tell!("warning: btop was not told to read the theme again: {why}"),
+        }
     }
 }
 

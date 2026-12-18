@@ -21,6 +21,15 @@ if yaru then
     hl.env("QS_ICON_THEME", "Yaru")
 end
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
+-- The Qt apps in the theme's colours (ADR 0237): qt6ct hands them the
+-- palette `simurvan theme apply` writes (~/.config/qt6ct). Only where qt6ct
+-- is installed (the Install section's Qt apps bring it): a platform theme
+-- Qt cannot find is a warning in every Qt app.
+local qt6ct = io.open((os.getenv("SIMURVAN_ROOT") or "") .. "/usr/lib/qt6/plugins/platformthemes/libqt6ct.so", "r")
+if qt6ct then
+    qt6ct:close()
+    hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+end
 hl.env("GDK_BACKEND", "wayland,x11")
 hl.env("MOZ_ENABLE_WAYLAND", "1")
 hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")

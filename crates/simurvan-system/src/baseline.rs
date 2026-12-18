@@ -127,7 +127,7 @@ pub const DEVELOPER: [&str; 15] = [
 /// boot. Everything else (languages, other browsers, Docker, office,
 /// media) is a choice in the Simurvan menu's Install section. Not on
 /// aarch64 until its copy carries them (ADR 0017).
-pub const APPS_X86_64: [&str; 31] = [
+pub const APPS_X86_64: [&str; 32] = [
     // The browser (simurvan-apps-online, ADR 0028 decision 6, finds it
     // installed and stands down).
     "chromium",
@@ -171,6 +171,10 @@ pub const APPS_X86_64: [&str; 31] = [
     "gnome-disk-utility",
     // The terminal's font with its icons.
     "ttf-jetbrains-mono-nerd",
+    // The GTK 3 apps in the theme's colours (ADR 0237): the GTK 3 theme
+    // `simurvan theme apply` writes is drawn over its adw-gtk3 (about
+    // 2 MiB).
+    "adw-gtk-theme",
 ];
 
 /// [`base_packages`] for `arch`, [`DEVELOPER`], [`APPS_X86_64`] on `x86_64`
@@ -2684,5 +2688,31 @@ config 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf
         );
         let have = installed(t.path());
         assert!(have.contains("nm-iwd") && have.contains("networkmanager"));
+    }
+
+    /// ADR 0237: the GTK apps follow the theme only with adw-gtk3 under
+    /// the GTK 3 theme and the settings portal that hands libadwaita the
+    /// theme's dark or light; both are on an `x86_64` install, and neither
+    /// is promised where the aarch64 copy lacks them.
+    #[test]
+    fn the_apps_that_follow_the_theme_have_what_they_need_on_x86_64() {
+        let x86 = package_list(Arch::X86_64, BASE_TXT);
+        for p in [
+            "adw-gtk-theme",
+            "xdg-desktop-portal-gtk",
+            "btop",
+            "fzf",
+            "bat",
+            "lazygit",
+            "mpv",
+            "chromium",
+        ] {
+            assert!(
+                x86.iter().any(|x| x == p),
+                "{p} missing from the x86_64 install"
+            );
+        }
+        let arm = package_list(Arch::Aarch64, BASE_TXT);
+        assert!(!arm.iter().any(|x| x == "adw-gtk-theme"));
     }
 }

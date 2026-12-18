@@ -208,7 +208,8 @@
    "section": "browsers",
    "about": "A browser driven by the keyboard, vim-style",
    "packages": [
-    "qutebrowser"
+    "qutebrowser",
+    "qt6ct"
    ]
   },
   {
@@ -338,7 +339,8 @@
    "section": "media",
    "about": "Digital painting",
    "packages": [
-    "krita"
+    "krita",
+    "qt6ct"
    ]
   },
   {
@@ -356,7 +358,8 @@
    "section": "media",
    "about": "Recording and live streaming",
    "packages": [
-    "obs-studio"
+    "obs-studio",
+    "qt6ct"
    ]
   },
   {
@@ -365,7 +368,8 @@
    "section": "media",
    "about": "Video editing",
    "packages": [
-    "kdenlive"
+    "kdenlive",
+    "qt6ct"
    ]
   },
   {
@@ -383,7 +387,8 @@
    "section": "messaging",
    "about": "Telegram's desktop app",
    "packages": [
-    "telegram-desktop"
+    "telegram-desktop",
+    "qt6ct"
    ]
   },
   {
