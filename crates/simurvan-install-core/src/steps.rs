@@ -7290,7 +7290,18 @@ mod install_tests {
         );
         let arm = package_list(Arch::Aarch64, "");
         assert!(!arm.iter().any(|p| p.ends_with("-ucode")), "{arm:?}");
-        assert_eq!(arm.len() + 2, x86.len());
+        // Two microcode packages and the essential apps aarch64 does not
+        // have yet (ADR 0233) are the whole difference.
+        assert_eq!(
+            arm.len() + 2 + simurvan_system::baseline::APPS_X86_64.len(),
+            x86.len()
+        );
+        for app in simurvan_system::baseline::APPS_X86_64 {
+            assert!(
+                x86.iter().any(|p| p == app) && !arm.iter().any(|p| p == app),
+                "{app}"
+            );
+        }
     }
 
     /// A whole install with the fixture's machine, `exec` wrapped so the
@@ -8956,8 +8967,16 @@ mod install_tests {
     #[test]
     fn every_install_gets_the_default_apps_and_developer_tools_once() {
         let l = package_list(Arch::X86_64, "foot\ngit # twice\nfuzzel\n");
-        assert!(!l.iter().any(|x| x == "chromium"), "{l:?}");
+        // ADR 0233: the browser and the editor's companions are on the
+        // medium for x86_64; languages, Docker and the rest are the
+        // Install section's choices, never installed by default.
+        for p in ["rust", "go", "docker", "jdk-openjdk", "libreoffice-fresh"] {
+            assert!(!l.iter().any(|x| x == p), "{p} in {l:?}");
+        }
         for p in [
+            "chromium",
+            "lazygit",
+            "lua-language-server",
             "nautilus",
             "neovim",
             "base-devel",

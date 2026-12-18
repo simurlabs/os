@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The essential apps on the medium; ADR 0233)
+
+- A new x86_64 install has its essential apps before it ever sees a network: Chromium, Neovim's language servers and formatters for Lua, shell, JSON, YAML, TOML, Markdown and Python, LazyGit, mpv, an image viewer, a PDF reader, a calculator, screenshots with notes, screen recording, Disks, everyday terminal tools and the terminal's Nerd Font. Languages, other browsers, Docker and the rest are choices, not installed by default.
+
 ### Added (Seven themes, each with its Simurgh; ADR 0231)
 
 - Seven new themes on the Appearance page, ten in all, four to a row: Soar (twilight indigo, sunlit gold, the Simurgh's turquoise), Calm (a quiet dusk, low glare for long days), Sunrise (sea-teal and honey), Lagoon (lagoon teal and sun gold), Valley (night-blue and meadow), Dawn (light: pearl dawn and sea-blue ink) and Sunset (ember dusk and coral). Each has its own 4K wallpaper with the Simurgh in flight, shown on the desktop when you have not chosen a picture (Appearance → Wallpaper → The theme's), and its colours are drawn from it: every text colour reads at 4.5:1 or more on every background, and the six accents still pass on each.
