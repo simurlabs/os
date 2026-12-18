@@ -33,7 +33,7 @@ FocusScope {
     readonly property var themes: [
         { id: "night", title: "Night", note: "Night, saffron", base: "#14171D", surface: "#1A1D24", raised: "#222630", border: "#323745", text: "#ECE6D8", accent: "#D9B66C" },
         { id: "porcelain", title: "Porcelain", note: "Light, cobalt", base: "#F6F3EC", surface: "#FFFDF8", raised: "#ECEFF5", border: "#D6DCE8", text: "#13203F", accent: "#1D44C2" },
-        { id: "lajvard", title: "Lajvard", note: "Dark, lapis", base: "#0C1430", surface: "#131D3F", raised: "#1B2752", border: "#2B3B6E", text: "#EEF1F8", accent: "#86A8FF" },
+        { id: "lapis", title: "Lapis", note: "Dark, lapis", base: "#0C1430", surface: "#131D3F", raised: "#1B2752", border: "#2B3B6E", text: "#EEF1F8", accent: "#86A8FF" },
         { id: "soar", title: "Soar", note: "Dusk, Simurgh's gold", wallpaper: true, base: "#17152A", surface: "#1D1B33", raised: "#26233F", border: "#39355A", text: "#F1E8E4", accent: "#F4B987" },
         { id: "calm", title: "Calm", note: "Quiet dusk, apricot", wallpaper: true, base: "#181A26", surface: "#1E202E", raised: "#262938", border: "#363A4E", text: "#E7E2E0", accent: "#E8B79A" },
         { id: "sunrise", title: "Sunrise", note: "Sea-teal, honey", wallpaper: true, base: "#0F1C20", surface: "#142429", raised: "#1B2E34", border: "#2A444C", text: "#EEF2EC", accent: "#EED79A" },

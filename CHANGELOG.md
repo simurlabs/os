@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- Appearance shows Lapis by its name, and previews it when it is the theme in use (its square still said Lajvard and previewed Night).
+
 ### Added (Seven themes, each with its Simurgh; ADR 0231)
 
 - Seven new themes on the Appearance page, ten in all, four to a row: Soar (twilight indigo, sunlit gold, the Simurgh's turquoise), Calm (a quiet dusk, low glare for long days), Sunrise (sea-teal and honey), Lagoon (lagoon teal and sun gold), Valley (night-blue and meadow), Dawn (light: pearl dawn and sea-blue ink) and Sunset (ember dusk and coral). Each has its own 4K wallpaper with the Simurgh in flight, shown on the desktop when you have not chosen a picture (Appearance → Wallpaper → The theme's), and its colours are drawn from it: every text colour reads at 4.5:1 or more on every background, and the six accents still pass on each.
