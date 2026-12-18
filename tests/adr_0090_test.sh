@@ -123,8 +123,11 @@ rc_is "3/2 of the use plus 64 MiB exactly passes" 0 root_image_guard $((1500 * M
 rc_is "a byte more is refused" 1 root_image_guard $((1500 * MiB + 64 * MiB + 1)) $((1000 * MiB)) $((3000 * MiB)) 0
 rc_is "10/7 of the use (mkfs.btrfs's 70 % rule) passes" 0 root_image_guard $((10000 * MiB / 7)) $((1000 * MiB)) $((3000 * MiB)) 0
 rc_is "a small image is not judged by its empty chunks" 0 root_image_guard $((285 * MiB)) $((129 * MiB)) $((333 * MiB)) 0
-rc_is "over 3 times the live root is refused" 1 root_image_guard $((2790 * MiB)) $((1908 * MiB)) $((3732 * MiB)) 0 $((900 * MiB))
-rc_is "no live root size: that limit is not applied" 0 root_image_guard $((2790 * MiB)) $((1908 * MiB)) $((3732 * MiB)) 0
+# ADR 0233: the bound is the files the image holds, not the live root.
+rc_is "the essential apps' image passes (CI d61fea2: 3629 MiB, 2525 used, 5044 of files, live root 1209)" 0 root_image_guard $((3629 * MiB)) $((2525 * MiB)) $((5044 * MiB)) 0 $((1209 * MiB))
+rc_is "an image larger than its files and 64 MiB is refused" 1 root_image_guard $((1564 * MiB + 1)) $((1100 * MiB)) $((1500 * MiB)) 0 $((1209 * MiB))
+rc_is "its files and 64 MiB exactly passes" 0 root_image_guard $((1564 * MiB)) $((1100 * MiB)) $((1500 * MiB)) 0
+rc_is "a small image, mostly btrfs's own part, passes (23 MiB for 19 of files)" 0 root_image_guard $((23 * MiB)) $((12 * MiB)) $((19 * MiB)) 0
 rc_is "a size that is no number is a wrong call" 2 root_image_guard "" $((1908 * MiB)) $((3732 * MiB)) 0
 rc_is "a du that failed (text) is a wrong call" 2 root_image_guard $((2790 * MiB)) "du: cannot access" $((3732 * MiB)) 0
 rc_is "a live root size that is no number is a wrong call" 2 root_image_guard 1 1 1 0 x

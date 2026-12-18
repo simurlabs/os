@@ -1,0 +1,438 @@
+{
+ "_comment": "The Simurvan menu's Install section (ADR 0234): each app's packages from Arch's repositories, installed and removed by `simurvan apps`. Every name is checked against the pinned snapshot by tests/apps_catalog_test.sh.",
+ "sections": [
+  {
+   "id": "languages",
+   "title": "Languages",
+   "icon": "code"
+  },
+  {
+   "id": "browsers",
+   "title": "Browsers",
+   "icon": "globe"
+  },
+  {
+   "id": "development",
+   "title": "Development",
+   "icon": "terminal"
+  },
+  {
+   "id": "office",
+   "title": "Office",
+   "icon": "book-open"
+  },
+  {
+   "id": "media",
+   "title": "Media",
+   "icon": "image"
+  },
+  {
+   "id": "messaging",
+   "title": "Messaging",
+   "icon": "message-square"
+  },
+  {
+   "id": "fonts",
+   "title": "Fonts",
+   "icon": "type"
+  }
+ ],
+ "apps": [
+  {
+   "id": "rust",
+   "title": "Rust",
+   "section": "languages",
+   "about": "Cargo and the compiler, with rust-analyzer and LLDB",
+   "packages": [
+    "rust",
+    "rust-analyzer",
+    "lldb"
+   ]
+  },
+  {
+   "id": "go",
+   "title": "Go",
+   "section": "languages",
+   "about": "The Go toolchain, with gopls and Delve",
+   "packages": [
+    "go",
+    "gopls",
+    "delve"
+   ]
+  },
+  {
+   "id": "node",
+   "title": "Node.js",
+   "mark": "JS",
+   "section": "languages",
+   "about": "Node and npm, with TypeScript and its language server",
+   "packages": [
+    "nodejs",
+    "npm",
+    "typescript",
+    "typescript-language-server"
+   ]
+  },
+  {
+   "id": "cpp",
+   "title": "C and C++",
+   "mark": "C++",
+   "section": "languages",
+   "about": "Clang, CMake and Ninja, with GDB and LLDB",
+   "packages": [
+    "clang",
+    "cmake",
+    "ninja",
+    "gdb",
+    "lldb"
+   ]
+  },
+  {
+   "id": "java",
+   "title": "Java",
+   "section": "languages",
+   "about": "OpenJDK with Maven and Gradle",
+   "packages": [
+    "jdk-openjdk",
+    "maven",
+    "gradle"
+   ]
+  },
+  {
+   "id": "kotlin",
+   "title": "Kotlin",
+   "section": "languages",
+   "about": "The Kotlin compiler, on OpenJDK",
+   "packages": [
+    "kotlin",
+    "jdk-openjdk"
+   ]
+  },
+  {
+   "id": "zig",
+   "title": "Zig",
+   "section": "languages",
+   "about": "The Zig compiler, with zls",
+   "packages": [
+    "zig",
+    "zls"
+   ]
+  },
+  {
+   "id": "ruby",
+   "title": "Ruby",
+   "section": "languages",
+   "about": "Ruby, with Ruby LSP and RuboCop",
+   "packages": [
+    "ruby",
+    "ruby-lsp",
+    "rubocop"
+   ]
+  },
+  {
+   "id": "php",
+   "title": "PHP",
+   "mark": "php",
+   "section": "languages",
+   "about": "PHP and Composer",
+   "packages": [
+    "php",
+    "composer"
+   ]
+  },
+  {
+   "id": "dotnet",
+   "title": ".NET",
+   "mark": ".N",
+   "section": "languages",
+   "about": "The .NET SDK for C# and F#",
+   "packages": [
+    "dotnet-sdk"
+   ]
+  },
+  {
+   "id": "lua",
+   "title": "Lua",
+   "section": "languages",
+   "about": "Lua and LuaRocks (its language server is already here)",
+   "packages": [
+    "lua",
+    "luarocks"
+   ]
+  },
+  {
+   "id": "elixir",
+   "title": "Elixir",
+   "section": "languages",
+   "about": "Elixir on Erlang",
+   "packages": [
+    "elixir"
+   ]
+  },
+  {
+   "id": "firefox",
+   "title": "Firefox",
+   "section": "browsers",
+   "about": "Mozilla's browser",
+   "packages": [
+    "firefox"
+   ]
+  },
+  {
+   "id": "vivaldi",
+   "title": "Vivaldi",
+   "section": "browsers",
+   "about": "A browser built around tabs and panels",
+   "packages": [
+    "vivaldi"
+   ]
+  },
+  {
+   "id": "epiphany",
+   "title": "GNOME Web",
+   "section": "browsers",
+   "about": "A simple, private browser",
+   "packages": [
+    "epiphany"
+   ]
+  },
+  {
+   "id": "qutebrowser",
+   "title": "qutebrowser",
+   "section": "browsers",
+   "about": "A browser driven by the keyboard, vim-style",
+   "packages": [
+    "qutebrowser"
+   ]
+  },
+  {
+   "id": "tor",
+   "title": "Tor Browser",
+   "section": "browsers",
+   "about": "Browse through the Tor network",
+   "packages": [
+    "torbrowser-launcher"
+   ]
+  },
+  {
+   "id": "docker",
+   "title": "Docker",
+   "section": "development",
+   "about": "The engine, compose, buildx and LazyDocker; works without sudo",
+   "packages": [
+    "docker",
+    "docker-compose",
+    "docker-buildx",
+    "lazydocker"
+   ]
+  },
+  {
+   "id": "code",
+   "title": "Code",
+   "section": "development",
+   "about": "The open-source build of VS Code",
+   "packages": [
+    "code"
+   ]
+  },
+  {
+   "id": "zed",
+   "title": "Zed",
+   "section": "development",
+   "about": "A fast editor with collaboration built in",
+   "packages": [
+    "zed"
+   ]
+  },
+  {
+   "id": "postgresql",
+   "title": "PostgreSQL",
+   "section": "development",
+   "about": "The database server and its tools",
+   "packages": [
+    "postgresql"
+   ]
+  },
+  {
+   "id": "mariadb",
+   "title": "MariaDB",
+   "section": "development",
+   "about": "The MySQL-compatible database server",
+   "packages": [
+    "mariadb"
+   ]
+  },
+  {
+   "id": "valkey",
+   "title": "Valkey",
+   "section": "development",
+   "about": "An in-memory key-value store, Redis-compatible",
+   "packages": [
+    "valkey"
+   ]
+  },
+  {
+   "id": "dbeaver",
+   "title": "DBeaver",
+   "section": "development",
+   "about": "A database client for every server above",
+   "packages": [
+    "dbeaver"
+   ]
+  },
+  {
+   "id": "libreoffice",
+   "title": "LibreOffice",
+   "section": "office",
+   "about": "Documents, spreadsheets and slides",
+   "packages": [
+    "libreoffice-fresh"
+   ]
+  },
+  {
+   "id": "obsidian",
+   "title": "Obsidian",
+   "section": "office",
+   "about": "Notes in Markdown, linked together",
+   "packages": [
+    "obsidian"
+   ]
+  },
+  {
+   "id": "xournalpp",
+   "title": "Xournal++",
+   "section": "office",
+   "about": "Handwritten notes and PDF markup",
+   "packages": [
+    "xournalpp"
+   ]
+  },
+  {
+   "id": "gimp",
+   "title": "GIMP",
+   "section": "media",
+   "about": "Photo editing",
+   "packages": [
+    "gimp"
+   ]
+  },
+  {
+   "id": "inkscape",
+   "title": "Inkscape",
+   "section": "media",
+   "about": "Vector drawing",
+   "packages": [
+    "inkscape"
+   ]
+  },
+  {
+   "id": "krita",
+   "title": "Krita",
+   "section": "media",
+   "about": "Digital painting",
+   "packages": [
+    "krita"
+   ]
+  },
+  {
+   "id": "blender",
+   "title": "Blender",
+   "section": "media",
+   "about": "3D modelling, animation and rendering",
+   "packages": [
+    "blender"
+   ]
+  },
+  {
+   "id": "obs",
+   "title": "OBS Studio",
+   "section": "media",
+   "about": "Recording and live streaming",
+   "packages": [
+    "obs-studio"
+   ]
+  },
+  {
+   "id": "kdenlive",
+   "title": "Kdenlive",
+   "section": "media",
+   "about": "Video editing",
+   "packages": [
+    "kdenlive"
+   ]
+  },
+  {
+   "id": "audacity",
+   "title": "Audacity",
+   "section": "media",
+   "about": "Audio recording and editing",
+   "packages": [
+    "audacity"
+   ]
+  },
+  {
+   "id": "telegram",
+   "title": "Telegram",
+   "section": "messaging",
+   "about": "Telegram's desktop app",
+   "packages": [
+    "telegram-desktop"
+   ]
+  },
+  {
+   "id": "signal",
+   "title": "Signal",
+   "section": "messaging",
+   "about": "Private messages and calls",
+   "packages": [
+    "signal-desktop"
+   ]
+  },
+  {
+   "id": "discord",
+   "title": "Discord",
+   "section": "messaging",
+   "about": "Voice, video and chat communities",
+   "packages": [
+    "discord"
+   ]
+  },
+  {
+   "id": "cjk",
+   "title": "Chinese, Japanese, Korean",
+   "mark": "字",
+   "section": "fonts",
+   "about": "Noto CJK, for every page in those scripts",
+   "packages": [
+    "noto-fonts-cjk"
+   ]
+  },
+  {
+   "id": "liberation",
+   "title": "Liberation",
+   "section": "fonts",
+   "about": "Metric-compatible with common office fonts, so documents keep their layout",
+   "packages": [
+    "ttf-liberation"
+   ]
+  },
+  {
+   "id": "firacode",
+   "title": "Fira Code",
+   "section": "fonts",
+   "about": "A programming font with ligatures",
+   "packages": [
+    "ttf-fira-code"
+   ]
+  },
+  {
+   "id": "cascadia",
+   "title": "Cascadia Code",
+   "section": "fonts",
+   "about": "A programming font with ligatures",
+   "packages": [
+    "ttf-cascadia-code"
+   ]
+  }
+ ]
+}

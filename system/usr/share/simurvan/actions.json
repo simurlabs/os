@@ -38,6 +38,12 @@
    "words": "tools capture screenshot record"
   },
   {
+   "id": "install",
+   "title": "Install",
+   "icon": "plus",
+   "words": "install add apps programs languages browsers software store"
+  },
+  {
    "id": "update",
    "title": "Update",
    "icon": "download",
@@ -566,6 +572,55 @@
    "words": "appearance theme dark light night accent colour color border gaps text size font wallpaper background look",
    "icon": "brush",
    "group": "style"
+  },
+  {
+   "id": "menu:install:languages",
+   "title": "Languages",
+   "words": "install languages programming rust go node javascript typescript python c cpp java kotlin zig ruby php dotnet csharp lua elixir compiler",
+   "icon": "code",
+   "group": "install"
+  },
+  {
+   "id": "menu:install:browsers",
+   "title": "Browsers",
+   "words": "install browsers browser web firefox vivaldi tor qutebrowser internet",
+   "icon": "globe",
+   "group": "install"
+  },
+  {
+   "id": "menu:install:development",
+   "title": "Development",
+   "words": "install development docker containers code editor zed database postgresql mariadb valkey redis dbeaver",
+   "icon": "terminal",
+   "group": "install"
+  },
+  {
+   "id": "menu:install:office",
+   "title": "Office",
+   "words": "install office documents spreadsheets slides libreoffice notes obsidian xournal pdf",
+   "icon": "book-open",
+   "group": "install"
+  },
+  {
+   "id": "menu:install:media",
+   "title": "Media",
+   "words": "install media design photo gimp inkscape krita blender obs video kdenlive audio audacity",
+   "icon": "image",
+   "group": "install"
+  },
+  {
+   "id": "menu:install:messaging",
+   "title": "Messaging",
+   "words": "install messaging chat telegram signal discord",
+   "icon": "message-square",
+   "group": "install"
+  },
+  {
+   "id": "menu:install:fonts",
+   "title": "Fonts",
+   "words": "install fonts typefaces cjk chinese japanese korean liberation fira cascadia",
+   "icon": "type",
+   "group": "install"
   },
   {
    "id": "shell:bartop",

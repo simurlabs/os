@@ -5,6 +5,15 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Install, in the Simurvan menu; ADR 0234)
+
+- The Simurvan menu has an Install group: Languages, Browsers, Development, Office, Media, Messaging and Fonts, 41 apps in all. Each is one tap to install or remove, with its size, what it is and whether it is installed; each install has the update's snapshot before it and undo after. A language brings its language server and debugger, so the editor is ready for it. Docker works without sudo once added.
+- `simurvan apps list`, `add` and `remove`, the same from a terminal.
+
+### Added (The essential apps on the medium; ADR 0233)
+
+- A new x86_64 install has its essential apps before it ever sees a network: Chromium, Neovim's language servers and formatters for Lua, shell, JSON, YAML, TOML, Markdown and Python, LazyGit, mpv, an image viewer, a PDF reader, a calculator, screenshots with notes, screen recording, Disks, everyday terminal tools and the terminal's Nerd Font. Languages, other browsers, Docker and the rest are choices, not installed by default.
+
 ### Fixed
 
 - Appearance shows Lapis by its name, and previews it when it is the theme in use (its square still said Lajvard and previewed Night).
