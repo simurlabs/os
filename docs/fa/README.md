@@ -18,6 +18,7 @@
 
 - افزودن تم شب به‌عنوان پیش‌فرض، توسط [@itscallssh](https://github.com/itscallssh)
 - گوشه‌های چهارگوش در کل پوسته و یک تنظیم برای قاب پنجره و پنل، توسط [@itscallssh](https://github.com/itscallssh)
+- خاموش‌کردن محوی، سایه و انیمیشن وقتی پردازنده صفحه را می‌کشد، و کشیدن نشانگر روی کارت‌های گرافیک مجازی که لازم دارند، توسط [@itscallssh](https://github.com/itscallssh)
 - حرکت‌های خود سیمروان: پنجره‌ها نرم می‌آن و جمع می‌شن، workspaceها آروم جابه‌جا می‌شن، سریع و آرام، با منحنی‌های خودمون به‌جای انیمیشن‌های پیش‌فرض، توسط [@itscallssh](https://github.com/itscallssh)
 - مخزن [multilib] آرچ روی x86_64 فعال شد (کتابخانه‌های ۳۲ بیتی برای Steam و Wine)، از همون snapshot تاریخ‌دار بقیهٔ مخزن‌ها، توسط [@itscallssh](https://github.com/itscallssh)
 - سیمرغ به‌جای مربع روی دکمهٔ منوی نوار، با رنگ اصلی تم، و نواری کمی کوتاه‌تر (۳۴ پیکسل)، توسط [@itscallssh](https://github.com/itscallssh)

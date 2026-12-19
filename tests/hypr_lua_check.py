@@ -892,6 +892,9 @@ def make_machine_layer(tmp, root, simurvan):
         os.symlink(drv, os.path.join(dev, "driver"))
         with open(os.path.join(dev, "vendor"), "w") as f:
             f.write("0x15ad\n")
+        # ADR 0242: what hypr/gpu.lua reads.
+        with open(os.path.join(dev, "uevent"), "w") as f:
+            f.write("DRIVER=vmwgfx\nPCI_CLASS=30000\nPCI_ID=15AD:0405\n")
         conn = os.path.join(sysd, "card0-eDP-1")
         os.makedirs(conn)
         with open(os.path.join(conn, "status"), "w") as f:

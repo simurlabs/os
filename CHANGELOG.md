@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (What the GPU asks of the desktop; ADR 0242)
+
+- On a machine whose screen is drawn by the CPU (QEMU's simple displays, the firmware's framebuffer, a virtual GPU without 3D), the desktop goes without blur, shadows and animations, which cost every frame there. Set `simurvan.gpu.light = false` in your own config to keep them.
+- On VMware's and VirtualBox's virtual GPUs the compositor draws the pointer itself, on the login screen too, even when the machine's own settings file is gone.
+- Tests: `tests/gpu_lua_test.sh`.
+
 ### Changed (Simurvan's own motion; ADR 0241)
 
 - The desktop moves its own way instead of the compositor's stock animations: windows glide in and fold away a little quicker than they came, workspaces drift in from a short way off, menus fade, and the border's colour follows focus evenly. Everything is quick (at most 260 ms) and calm, with no bounce; popups and the screen waking no longer take the stock 800 ms. Reduce motion in Appearance still turns all of it off.
