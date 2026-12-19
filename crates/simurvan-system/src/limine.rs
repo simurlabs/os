@@ -5702,6 +5702,34 @@ mod tests {
     }
 
     #[test]
+    fn the_boot_check_unit_starts_for_every_marker_it_acts_on() {
+        // A marker the unit does not list never gets its boot: a known-good
+        // config left waiting alone (its trial blessed, or after a
+        // rollback) would never be written.
+        let unit =
+            include_str!("../../../system/usr/lib/systemd/system/simurvan-boot-check.service");
+        let starts: Vec<&str> = unit
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("ConditionPathExists=|"))
+            .collect();
+        for marker in [
+            TRIAL,
+            LIMINE_PENDING,
+            KNOWN_GOOD_PENDING,
+            crate::migrate::MARKER,
+        ] {
+            let path = format!("{ESP}/{marker}");
+            assert!(starts.contains(&path.as_str()), "{path} not in {starts:?}");
+        }
+        assert!(
+            !unit
+                .lines()
+                .any(|l| l.trim().starts_with("ConditionPathExists=/")),
+            "a condition without `|` would have to hold on its own"
+        );
+    }
+
+    #[test]
     fn an_arm_that_fails_after_setting_the_default_can_be_taken_back() {
         // The update's answer to a failed arm is `fallback::disarm`; it must
         // find what to undo however far the arm got (audit SYS-07).

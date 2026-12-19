@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The removable path's known-good config is written on a later boot)
+
+- When the boot check could not write the removable path's known-good config after a new kernel's trial boot (or after a rollback left it to write), it is now tried again on every later boot, as the message said: the boot check's unit also starts for `known-good-pending` alone, which it did not, so the config stayed missing or old (ADR 0059, ADR 0101).
+- Tests: `crates/simurvan-system` (limine: the unit starts for every marker the boot check acts on).
+
 ### Fixed (Skipped base packages stay on record at the boot retry)
 
 - When the only state item an update skipped is the base packages, the retry at boot (`simurvan update --retry-pending`, which runs no pacman) no longer deletes it from the record of skipped items as if it had been brought: its count of tries and its last error stay, `simurvan state` and `simurvan doctor` keep naming it, and the next full update tries it again. Items the retry does look at and finds in place still leave the record (ADR 0131).
