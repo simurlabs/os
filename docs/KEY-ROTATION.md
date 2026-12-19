@@ -80,11 +80,35 @@ recipe's.
 - every machine you look after shows `simurvan-keyring 20261213-1`
   (`pacman -Q simurvan-keyring`) and `pacman-key --list-keys
   EC50D592AC5F2C53B0C8F8A121B6CA97518BCA48`;
-- at least 7 days (a stable soak) since the transition was published.
+- at least 7 days (a stable soak) since the transition was published
+  (Key transition's `sign` finished 2026-12-13 15:42 Tehran, so not
+  before 2026-12-20 15:42 Tehran);
+- `packaging/channels/stable.lock` on `main` names `simurvan-keyring`
+  20261213-1 or newer. Key transition gave stable the transition keyring
+  but left the lock as it was; a lock cut before (2026-11-29's names
+  20261128-1, which trusts only the old key) would make Promote's
+  reconcile publish that old keyring beside a database signed by the new
+  key, and every machine installed from stable would refuse its first
+  update. Promote's reconcile refuses such a lock before it imports the
+  key (`packaging/keyring-accepts.sh --holds`), and `publish-github.sh`
+  refuses to publish any database the keyring it names, or the keyring
+  the channel serves now, does not take (`KEEP_SIGS=1` included), so the
+  mistake stops with an error; it does not fix the lock.
 
-Then a pull request sets `REPO_KEY_STAGE=new`. From its merge on, CI signs
-with the new key: the next Packages run publishes `[simurvan]` and its
-database signed by `EC50…BCA48`, and Key transition refuses to run.
+In this order:
+
+1. Merge the promote pull request whose lock names the 20261213 keyring
+   (branch `promote/2026-12-14`: Promote's cut pushed it, but Actions may
+   not open pull requests, so open it by hand). Its soak runs until
+   2026-12-21 23:00 Tehran: Promote reconciles stable only after that,
+   with the new key.
+2. Then, not before the soak above ends, a pull request sets
+   `REPO_KEY_STAGE=new`.
+
+From its merge on, CI signs with the new key: the next Packages run
+publishes `[simurvan]` and its database signed by `EC50…BCA48`, and Key
+transition refuses to run. Do not approve a `stable` reconcile whose
+plan ran against a lock older than the 20261213 keyring (it fails anyway).
 
 A machine that missed the transition stops at the database. It takes the
 transition keyring by hand (signed by the old key, which it trusts), then

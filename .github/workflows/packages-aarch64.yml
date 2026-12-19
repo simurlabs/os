@@ -22,6 +22,8 @@ on:
       - packaging/publish-github.sh
       - packaging/check-packages.sh
       - packaging/check-keyring-package.sh
+      - packaging/keyring-accepts.sh
+      - packaging/signature.sh
       - packaging/snapshot.conf
       - crates/**
       - Cargo.toml

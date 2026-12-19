@@ -108,6 +108,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Before the key is imported: the keyring the lock names must trust
+      # the key that signs stable's database now, with its signing subkey
+      # (ADR 0145, docs/KEY-ROTATION.md stage 2). A lock cut before the key
+      # change names a keyring that trusts only the old key; stable would
+      # then serve a database every machine installed from it refuses.
+      # publish-github.sh refuses it too (packaging/keyring-accepts.sh),
+      # this says so before anything is signed.
+      - name: The lock's keyring trusts the key that signs
+        run: |
+          set -eu
+          . packaging/repo.conf
+          k=$(bash packaging/channel-lock.sh files packaging/channels/stable.lock | grep '^simurvan-keyring-' || true)
+          if [ -z "$k" ]; then
+            echo "::error::packaging/channels/stable.lock names no simurvan-keyring: stable would serve no keys"
+            exit 1
+          fi
+          curl -fsSL --retry 3 -o "/tmp/$k" "$REPO_URL/candidates/$k"
+          if ! bash packaging/keyring-accepts.sh --holds "/tmp/$k" "$REPO_KEY_FPR" "$REPO_SUBKEY_FPR"; then
+            echo "::error::stable's lock names $k, which does not trust $REPO_KEY_FPR with its signing subkey $REPO_SUBKEY_FPR: merge a promote pull request whose lock names a newer simurvan-keyring first (docs/KEY-ROTATION.md, stage 2)"
+            exit 1
+          fi
       - name: Import the signing key
         env:
           KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
