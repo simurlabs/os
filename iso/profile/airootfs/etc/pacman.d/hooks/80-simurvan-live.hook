@@ -1,0 +1,16 @@
+# remove from airootfs!
+# Build time only (ADR 0026): the live system calls itself Simurvan and
+# shows its boot screen. Runs before 90-mkinitcpio-install.hook, so the
+# initramfs is made with the theme; releng's zzzz99 hook removes this file.
+
+[Trigger]
+Operation = Install
+Type = Package
+Target = filesystem
+Target = plymouth
+
+[Action]
+Description = Making the live system Simurvan's (os-release, issue, boot screen)...
+When = PostTransaction
+Depends = sh
+Exec = /bin/sh /usr/local/lib/simurvan/live-identity

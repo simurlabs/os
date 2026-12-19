@@ -1,0 +1,31 @@
+# The boot medium is checked before any disk is touched (ADR 0025, ADR
+# 0146): every file of the medium against its signed manifest, in the
+# background, from boot, and whether Simurvan's release key signed it; the
+# installer waits for the verdict in /run/simurvan/medium. An integrity
+# check: it cannot prove a medium someone rebuilt is not Simurvan's.
+# Enabled by iso/build.sh.
+[Unit]
+Description=Simurvan: check the install medium
+Documentation=https://github.com/simurlabs/os/blob/main/docs/adr/0025-trusted-medium-and-hardware-report.md
+ConditionKernelCommandLine=archisobasedir
+After=local-fs.target
+
+[Service]
+# Not oneshot: boot does not wait for the check (a stick takes minutes).
+Type=exec
+ExecStart=/usr/local/bin/simurvan-installer --medium-check
+# However the check ends: one killed before its verdict (out of memory, a
+# signal) leaves "unavailable", never "checking" for good (audit RX-IN-2,
+# ADR 0156).
+ExecStopPost=/usr/local/bin/simurvan-installer --medium-stopped
+# Its own read-only mount of the medium (after copytoram) stays in its own
+# namespace and goes with it.
+PrivateMounts=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+
+[Install]
+WantedBy=multi-user.target
