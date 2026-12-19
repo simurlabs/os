@@ -392,11 +392,14 @@ fi
 # keyring_in DB: the file name of the simurvan-keyring DB names, and its
 # SHA-256 (empty when it names none).
 keyring_in() {
-    tar -xzOf "$1" --wildcards '*/desc' | awk '
+    # Every member (a database holds desc files only; an empty one none),
+    # read to the end: awk leaving early would fail tar under pipefail.
+    tar -xzOf "$1" | awk '
         /^%FILENAME%$/ { getline; f = $0; n = ""; h = "" }
         /^%NAME%$/ { getline; n = $0 }
         /^%SHA256SUM%$/ { getline; h = $0 }
-        n == "simurvan-keyring" && f != "" && h != "" { print f, h; exit }'
+        n == "simurvan-keyring" && f != "" && h != "" && out == "" { out = f " " h }
+        END { if (out != "") print out }'
 }
 # release_json CHANNEL: the channel's release, empty when there is none (404).
 release_json() {
@@ -426,9 +429,11 @@ fetch_asset() {
 # the release whose assets are ASSETS, held to DB's SHA-256; prints its
 # file name, nothing when DB names none.
 ring_of() {
-    local f h
-    read -r f h < <(keyring_in "$1") || return 0
-    [[ -n ${f:-} ]] || return 0
+    local k f h
+    # A database that cannot be read stops the publish, never "no keyring".
+    k=$(keyring_in "$1") || die "cannot read the keyring entry of $(basename -- "$1")"
+    [[ -n $k ]] || return 0
+    read -r f h <<<"$k"
     if [[ -f $repo/$f ]]; then
         cp -- "$repo/$f" "$3"
     else
