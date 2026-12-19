@@ -14,9 +14,10 @@
 # another server for it, so one mirror that has a package but no longer its
 # signature fails the whole download. Pass 2 then downloads again with the
 # same configuration minus every CacheServer line, in the file itself and in
-# every file it includes: the archive alone, same date, same SigLevel. Files
-# already downloaded are not fetched again. If pass 2 fails too, this exits
-# with pacman's status and nothing has been installed.
+# every file it includes (each file an Include glob names, and the files
+# those include in turn): the archive alone, same date, same SigLevel.
+# Files already downloaded are not fetched again. If pass 2 fails too, this
+# exits with pacman's status and nothing has been installed.
 #
 # A transaction pacman refuses on its own (a dependency it cannot satisfy,
 # one an upgrade would break) is not a download problem: pass 2 would fail
@@ -63,41 +64,104 @@ root_args=()
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
-# The archive-only copy of CONF: CacheServer lines dropped; every Include
-# whose file has one points at a copy without them. A configuration that
-# names a path relative to a root (an installed system under /mnt) is read
-# there, as pacman --root would not do for Include, so callers pass the
-# real files.
-archive_only() {
-    local line f n=0 out=$tmp/pacman.conf
-    : >"$out"
+# The archive-only copy of CONF: CacheServer lines dropped, in CONF and in
+# every file it includes, as pacman reads them: an Include value is a glob
+# (pacman's glob(3): the matches in sorted order, and a pattern that matches
+# nothing as written, which pacman then refuses as it would without us),
+# and an included file's own Include lines are followed, at most 10 deep,
+# pacman's own limit. An Include whose files hold a CacheServer, at any
+# depth, becomes one Include per matched file, in the same order, each
+# pointing at a copy without them; every other line is kept as it is. A
+# configuration that names a path relative to a root (an installed system
+# under /mnt) is read there, as pacman --root would not do for Include, so
+# callers pass the real files.
+#
+# strip SRC DST DEPTH: writes DST; sets DROPPED=1 when SRC, or a file it
+# includes, had a CacheServer line. SECTION follows the repository section
+# as pacman does (a section begun in an included file goes on after its
+# Include), and each section is marked in CACHED when it had a CacheServer
+# line and in ARCHIVE when it kept a Server line, wherever in the section
+# (any file, before or after the cache) that line is.
+# matches PATTERN: the files PATTERN names, one per line, in the order
+# pacman's glob(3) gives them: sorted in the locale's collation, as the
+# shell's own pathname expansion sorts them (compgen -G does not sort).
+matches() {
+    local IFS=''
+    local -a m
+    shopt -s nullglob
+    # shellcheck disable=SC2206  # the pattern is meant to be expanded, unsplit (IFS='')
+    m=($1)
+    shopt -u nullglob
+    ((${#m[@]} == 0)) || printf '%s\n' "${m[@]}"
+}
+DROPPED=0 COPIES=0 SECTION=''
+declare -A CACHED=() ARCHIVE=()
+strip() {
+    local src=$1 dst=$2 depth=$3 line key pattern f copy
+    local outer_dropped
+    local -a files lines
+    ((depth <= 10)) || die "$src: Include nested more than 10 deep, as pacman refuses it"
+    : >"$dst"
     while IFS= read -r line || [[ -n $line ]]; do
-        if [[ $line =~ ^[[:space:]]*CacheServer[[:space:]]*= ]]; then
+        # pacman reads a line only up to its first '#'.
+        key=${line%%#*}
+        if [[ $key =~ ^[[:space:]]*\[([^]]*)\][[:space:]]*$ ]]; then
+            SECTION=${BASH_REMATCH[1]}
+        fi
+        if [[ $key =~ ^[[:space:]]*CacheServer[[:space:]]*= ]]; then
+            DROPPED=1
+            CACHED[$SECTION]=1
             continue
         fi
-        if [[ $line =~ ^[[:space:]]*Include[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]]; then
-            f=${BASH_REMATCH[1]}
-            if [[ -f $f ]] && grep -qE '^[[:space:]]*CacheServer[[:space:]]*=' -- "$f"; then
-                n=$((n + 1))
-                # grep -v exits 1 when nothing is left; that case is the die below.
-                grep -vE '^[[:space:]]*CacheServer[[:space:]]*=' -- "$f" >"$tmp/include.$n" || true
-                grep -qE '^[[:space:]]*Server[[:space:]]*=' -- "$tmp/include.$n" ||
-                    die "$f has only CacheServer lines: no archive to fall back to"
-                line="Include = $tmp/include.$n"
+        [[ $key =~ ^[[:space:]]*Server[[:space:]]*= ]] && ARCHIVE[$SECTION]=1
+        if [[ $key =~ ^[[:space:]]*Include[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]]; then
+            pattern=${BASH_REMATCH[1]}
+            files=()
+            mapfile -t files < <(matches "$pattern")
+            ((${#files[@]})) || files=("$pattern")
+            outer_dropped=$DROPPED
+            DROPPED=0
+            lines=()
+            for f in "${files[@]}"; do
+                if [[ -f $f ]]; then
+                    COPIES=$((COPIES + 1))
+                    copy=$tmp/include.$COPIES
+                    strip "$f" "$copy" $((depth + 1))
+                    lines+=("Include = $copy")
+                else
+                    lines+=("Include = $f")
+                fi
+            done
+            if ((DROPPED)); then
+                printf '%s\n' "${lines[@]}" >>"$dst"
+            else
+                printf '%s\n' "$line" >>"$dst"
             fi
+            DROPPED=$((outer_dropped | DROPPED))
+            continue
         fi
-        printf '%s\n' "$line" >>"$out"
-    done <"$CONF"
-    printf '%s' "$out"
+        printf '%s\n' "$line" >>"$dst"
+    done <"$src"
 }
 
-alt=$(archive_only)
+# archive_only: writes $tmp/pacman.conf; DROPPED says whether anything was
+# left out.
+archive_only() {
+    local s
+    strip "$CONF" "$tmp/pacman.conf" 0
+    for s in "${!CACHED[@]}"; do
+        [[ -n ${ARCHIVE[$s]:-} ]] || die "[$s] has only CacheServer lines: no archive to fall back to"
+    done
+}
+
+archive_only
+alt=$tmp/pacman.conf
 if ((DRY)); then
     cat -- "$alt"
-    for f in "$tmp"/include.*; do
-        [[ -f $f ]] || continue
-        printf '\n# %s\n' "$f"
-        cat -- "$f"
+    for ((i = 1; i <= COPIES; i++)); do
+        grep -qxF "Include = $tmp/include.$i" -- "$alt" "$tmp"/include.* || continue
+        printf '\n# %s\n' "$tmp/include.$i"
+        cat -- "$tmp/include.$i"
     done
     exit 0
 fi
@@ -121,7 +185,7 @@ if refused=$(grep -E 'unable to satisfy dependency|breaks dependency|could not s
     fi
     exit "$status"
 fi
-if cmp -s -- "$alt" "$CONF" && ! compgen -G "$tmp/include.*" >/dev/null; then
+if ((!DROPPED)); then
     die "the download failed and $CONF names no package cache to leave out"
 fi
 say "the download failed; again from the archive only, without package caches"

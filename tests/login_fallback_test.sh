@@ -405,5 +405,39 @@ DF=$U/simurvan-display-fallback.service
 check "the fallback unit runs login-fallback display" key "$DF" 'ExecStart=/usr/share/simurvan/bin/login-fallback display'
 check "once, as a oneshot started on its own (no [Install])" bash -c 'grep -qx Type=oneshot "$1" && ! grep -q "^\[Install\]" "$1"' _ "$DF"
 
+# ---- a recovery that failed (ADR 0009): the login screen held for this
+# boot, the text login says what happened and how to repair it
+fresh
+L recovery >/dev/null 2>&1
+check "by hand, without systemd's SERVICE_RESULT: usage, exit 2" test $? -eq 2
+L SERVICE_RESULT=success recovery
+check "a recovery that succeeded holds nothing" test ! -e "$work/own/recovery-failed"
+check "and starts nothing" bash -c '! grep -q "^start" "$1/systemctl" 2>/dev/null' _ "$work"
+L SERVICE_RESULT=timeout recovery
+check "one that timed out is marked" grep -qF '(timeout)' "$work/own/recovery-failed"
+L SERVICE_RESULT=exit-code EXIT_STATUS=1 recovery
+check "one that failed is marked, with its exit" grep -qF 'did not finish (exit-code, exit 1)' "$work/own/recovery-failed"
+check "the text login takes tty1" grep -qx 'start --no-block simurvan-text-login.service' "$work/systemctl"
+check "the boot screen's frame is let go" grep -qx 'stop --no-block simurvan-splash-hold.service' "$work/systemctl"
+L issue
+n=$(cat "$work/own/text-login.issue")
+check "the text login says an update or rollback was cut off" grep -q '^An update or a rollback was cut off' <<<"$n"
+check "and how to repair it" grep -qxF '  sudo simurvan update --recover' <<<"$n"
+check "why: the recovery's own result" grep -qxF 'Why: the recovery of an update or rollback that was cut off did not finish (exit-code, exit 1) (GPU: virtio-pci 0x1af4:0x1050)' <<<"$n"
+check "the way to the desktop anyway names the mark" grep -qxF "  sudo rm $work/own/recovery-failed" <<<"$n"
+check "not the graphical login's words" bash -c '! grep -q "could not start its graphical login" <<<"$1"' _ "$n"
+check "every line but the reason fits 80 columns" fits
+check "no backslash" bash -c '! grep -qF "\\" <<<"$1"' _ "$n"
+check "recorded as a text login for the recovery" grep -qxP 'cause\trecovery' "$work/own/state"
+check "no display fallback is asked for" test ! -e "$work/own/display-asked"
+L SERVICE_RESULT=success recovery
+check "a later recovery that succeeds lets the login screen start" test ! -e "$work/own/recovery-failed"
+REC=$U/simurvan-update-recover.service
+check "the recovery's unit runs it however the recovery ends" key "$REC" 'ExecStopPost=-/usr/share/simurvan/bin/login-fallback recovery'
+check "greetd comes after the recovery" grep -q '^After=.*simurvan-update-recover.service' "$DROPIN"
+check "and does not start while the mark is there" key "$DROPIN" 'ConditionPathExists=!/run/simurvan/login-root/recovery-failed'
+check "the mark is where login-fallback writes it" bash -c 'grep -qF "OWN=\${SIMURVAN_LOGIN_OWN:-/run/simurvan/login-root}" "$1" && grep -qx "RECOVERY_MARK=recovery-failed" "$1"' _ "$LF"
+check "the text login waits for the recovery too (systemd-user-sessions)" bash -c 'grep -q "^After=.*systemd-user-sessions.service" "$1" && grep -q "^Before=.*systemd-user-sessions.service" "$2"' _ "$TEXT" "$REC"
+
 echo "login fallback: $PASS passed, $FAIL failed"
 ((FAIL == 0))

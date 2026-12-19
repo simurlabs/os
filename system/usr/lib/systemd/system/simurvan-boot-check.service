@@ -4,8 +4,11 @@
 # that boot gets this far, the new kernel becomes the default; when the
 # machine came back on the previous kernel instead, that is recorded for
 # `simurvan doctor`. It also answers a move from systemd-boot to Limine
-# that waits for its trial boot (`simurvan boot migrate`). With nothing
-# pending this does not run.
+# that waits for its trial boot (`simurvan boot migrate`), and writes the
+# removable path's known-good config that a blessed trial or a rollback
+# left waiting (`known-good-pending`, ADR 0059, ADR 0101), on every boot
+# until it is written. With nothing pending this does not run; each marker
+# the check acts on starts it (`|`: any one is enough, systemd.unit(5)).
 
 # Ordered after basic.target: by then the kernel, its initramfs, the root
 # file system and udev have done their part, which is what a new kernel's
@@ -18,6 +21,7 @@ Description=Simurvan: confirm a new kernel after its first boot
 After=basic.target simurvan-update-recover.service
 ConditionPathExists=|/boot/simurvan/trial
 ConditionPathExists=|/boot/simurvan/limine-pending
+ConditionPathExists=|/boot/simurvan/known-good-pending
 ConditionPathExists=|/boot/simurvan/migration
 
 [Service]

@@ -17,7 +17,7 @@ Template: copy [0000-template.md](0000-template.md).
 | [0006](0006-snapshot-before-change.md) | Snapshot before every system change | accepted |
 | [0007](0007-iso-installer-uses-archinstall.md) | The ISO installer drives archinstall | accepted; to be superseded by [0022](0022-native-installer.md) (own installer) when ROADMAP phase 1B is done |
 | [0008](0008-rollback-by-subvolume-swap.md) | Undo updates in place; roll back by swapping the root subvolume | accepted |
-| [0009](0009-update-journal.md) | An update journal, recovered at boot | accepted |
+| [0009](0009-update-journal.md) | An update journal, recovered at boot; a recovery that fails holds the login screen for that boot and gives the text login with the way to repair (amended 2026-12-19) | accepted |
 | [0010](0010-fallback-boot-entry.md) | Boot the kernel from before the update while an update runs | accepted; to be superseded by [0021](0021-limine-bootloader.md) (Limine) when ROADMAP phase 1A is done; the entry is `simurvan-fallback-<hash>.conf` (audit SY-21) |
 | [0011](0011-three-repositories.md) | Three repositories: source, packages, the user's config | proposed |
 | [0012](0012-dated-arch-snapshots.md) | Arch from a dated snapshot, per channel | accepted; one date for all channels since [0013](0013-stable-channel-by-promotion.md) |

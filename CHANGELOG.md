@@ -5,6 +5,41 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The login screen waits for a failed recovery to be repaired)
+
+- When the recovery at boot of an update or rollback that was cut off fails or runs out of time, the login screen no longer starts as if nothing happened: tty1 shows the text login, which says that the update or rollback could not be finished and how to repair it (`sudo simurvan update --recover`, then restart; `simurvan doctor` and `simurvan rollback --list` if that fails too), and how to start the login screen anyway at your own risk. You log in there with your own password as usual. Before, a desktop session went on writing under `@` with the update half undone, and the next recovery could take those changes back. Each boot tries the recovery and the login screen again (ADR 0009, amended).
+- Tests: `tests/login_fallback_test.sh`.
+
+### Fixed (pacman waits for a rollback that is running)
+
+- A pacman started while `simurvan rollback` runs is now refused ("unable to lock database") until the rollback ends, as one already running holds the rollback off: the rollback holds pacman's own database lock for its whole run, and its recovery after a cut-off does too. Before, only the end of the rollback kept pacman off, so a pacman started half way could put a kernel into the `/boot` the rollback was giving the snapshot's kernel. A lock a cut-off rollback left is removed when the rollback is recovered (ADR 0094).
+- Tests: `crates/simurvan-system` (rollback).
+
+### Fixed (A rollback that fails late leaves no slot on the snapshot's kernel)
+
+- When a rollback on Limine failed after its boot steps (writing the entries' command lines, for one) and put the old system back, the boot menu's previous slots and the update fallback still held the snapshot's kernel, and the removable path's known-good config named one of them: the fallback made the default again, a "previous" entry or a boot through the removable path started a kernel the old system has no modules for. Each slot that holds the snapshot's kernel, or was cut short, now gets the old system's own kernel back before the fallback is made the default again, and the known-good config is put back as it was; a recovery that finds such a way back cut off finishes it the same way (ADR 0094, ADR 0101). A slot the boot default still names (a rollback that failed before its boot steps, the update's fallback still the default) is never written on the way back: it is what starts, and it holds the kernel known to boot.
+- Tests: `crates/simurvan-system` (rollback).
+
+### Fixed (The update's fallback entry on an EFI partition shared with another system)
+
+- On a machine booted by systemd-boot whose EFI partition also holds another installation's entries, the fallback entry an update makes the default while it runs now copies this system's own entry: the entry this boot came through, then the default you chose, then `loader.conf`'s, then the first by name, each only when it starts the running root (`root=`). It could copy the other installation's entry, so a restart during the update started the other system and this one's update was not recovered. When no entry starts this root, the update says so and runs without the fallback entry rather than make another system's the default.
+- Tests: `crates/simurvan-system` (fallback).
+
+### Fixed (The archive retry leaves out caches reached through any Include)
+
+- When a package cache fails a download, the retry from the archive alone (`pacman-fetch`, ADR 0019) now leaves out every `CacheServer` pacman would read: also those in a file an `Include` glob names, and in a file an included file includes in turn. Such a cache was kept, so the retry failed the same way, or said there was no cache to leave out. Every other line is kept as pacman reads it, in its order. The files a glob names are visited in pacman's sorted order (the shell's `compgen -G` lists them unsorted, which reordered the servers), and a repository's cache-only list is refused only when its whole section, in any file, before or after the `Include`, has no `Server` line.
+- Tests: `tests/pacman_fetch_conf_test.sh` (new), `tests/pacman_fetch_test.sh`.
+
+### Fixed (The removable path's known-good config is written on a later boot)
+
+- When the boot check could not write the removable path's known-good config after a new kernel's trial boot (or after a rollback left it to write), it is now tried again on every later boot, as the message said: the boot check's unit also starts for `known-good-pending` alone, which it did not, so the config stayed missing or old (ADR 0059, ADR 0101).
+- Tests: `crates/simurvan-system` (limine: the unit starts for every marker the boot check acts on).
+
+### Fixed (Skipped base packages stay on record at the boot retry)
+
+- When the only state item an update skipped is the base packages, the retry at boot (`simurvan update --retry-pending`, which runs no pacman) no longer deletes it from the record of skipped items as if it had been brought: its count of tries and its last error stay, `simurvan state` and `simurvan doctor` keep naming it, and the next full update tries it again. Items the retry does look at and finds in place still leave the record (ADR 0131).
+- Tests: `crates/simurvan-system` (update).
+
 ### Fixed (The installer's "After" map for an install beside what is there)
 
 - The disk map the installer shows before an install into free space now matches what will be written: free space outside the chosen stretch stays on the map as free (it was left out, so the partitions were drawn against a smaller disk), and Simurvan partitions an unfinished earlier run left in that stretch, which the install removes, are no longer drawn beside the new Simurvan.

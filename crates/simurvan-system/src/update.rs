@@ -206,8 +206,11 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     ready(m)?;
     if opts.state_only && !state_differs(m, opts)? {
         // A fact written down as skipped that holds now (the admin made it
-        // true, or took it over) waits for nothing any more.
-        let _ = crate::pending::keep_only(m, &[]);
+        // true, or took it over) waits for nothing any more. The base
+        // packages are not looked at without pacman: their record, its
+        // attempts and its last error stay for the next full update (ADR
+        // 0131, ADR 0222).
+        let _ = state::forget_settled(m, state::Scope::NoPacman);
         return Ok(Outcome::UpToDate);
     }
 
@@ -1897,7 +1900,7 @@ fn finish<E: Exec>(m: &Machine<E>, j: &mut Entry, result: &str) {
 /// a stat: a wrong "held" only makes the undo of a failed update, or a
 /// recovery, wait for later, while a wrong "not held" would undo
 /// underneath a live pacman.
-fn pacman_lock_held<E: Exec>(m: &Machine<E>) -> bool {
+pub(crate) fn pacman_lock_held<E: Exec>(m: &Machine<E>) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Ok(lock) = std::fs::metadata(m.path(PACMAN_LOCK)) else {
         return false;
@@ -3380,6 +3383,30 @@ mod tests {
         assert!(matches!(run(&m, &with_add), Err(Error::Invalid(_))));
         assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
         assert!(!r.join("etc/modprobe.d/simurvan-hardware.conf").exists());
+    }
+
+    #[test]
+    fn a_state_only_update_with_nothing_to_do_keeps_the_skipped_base_packages_on_record() {
+        // The boot retry (`--retry-pending`) runs a state-only update; it
+        // never runs pacman, so it cannot answer for the base packages: their
+        // record (attempts, last error) stays for the next full update. A
+        // fact it does look at and finds holding leaves the record.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let m = machine(r, Script::default());
+        assert!(crate::pending::failed(&m, state::PACKAGES, "mirror down", 100).is_ok());
+        assert!(crate::pending::failed(&m, state::PACKAGES, "mirror down again", 200).is_ok());
+        assert!(crate::pending::failed(&m, "fstrim", "systemctl failed", 150).is_ok());
+        assert_eq!(run(&m, &state_only()).ok(), Some(Outcome::UpToDate));
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        let left = crate::pending::read(&m);
+        assert_eq!(
+            left.iter()
+                .map(|p| (p.fact.as_str(), p.attempts, p.first, p.last, p.why.as_str()))
+                .collect::<Vec<_>>(),
+            [(state::PACKAGES, 2, 100, 200, "mirror down again")],
+            "{left:?}"
+        );
     }
 
     #[test]

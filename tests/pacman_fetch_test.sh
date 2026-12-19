@@ -198,5 +198,15 @@ sed "s|Include = $w/list|Include = $w/list-only-cache|" "$w/pacman.conf" >"$w/pa
 refuse "a list with only caches has no fallback" "no archive to fall back to" \
     bash "$FETCH" --config "$w/pacman-onlycache.conf" alpha
 
+# 8. The snapshot list reached through a glob Include, from a file that
+# includes it in turn: pass 2 still leaves out every cache.
+mkdir -p "$w/lists.d"
+printf '# the snapshot list\nInclude = %s/list\n' "$w" >"$w/lists.d/10-snapshot.list"
+sed "s|Include = $w/list|Include = $w/lists.d/*.list|" "$w/pacman.conf" >"$w/pacman-glob.conf"
+fresh_cache
+expect_out "a glob Include of a file including the list: falls back to the archive" "archive only, after a package cache failed" \
+    bash "$FETCH" --config "$w/pacman-glob.conf" alpha beta
+check "and beta is the archive's file" cmp -- "$w/cache/$B" "$w/www/archive/t/$B"
+
 printf 'pacman-fetch: %d pass, %d fail\n' "$PASS" "$FAIL"
 ((FAIL == 0))

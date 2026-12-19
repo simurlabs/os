@@ -9,6 +9,17 @@
 # rollback cut off before the swap is taken back, one cut off after it is
 # finished (ADR 0094). Either journal starts this unit (`|`: either one is
 # enough, systemd.unit(5)).
+#
+# A recovery that fails or times out (a full disk can stop both the post
+# snapshot and the undo) leaves the journal unfinished, and a desktop
+# session would go on writing under `@`, which the next recovery compares
+# with the pre snapshot and may take back. So the login screen is held for
+# this boot (ADR 0009): ExecStopPost runs once the recovery has ended,
+# however it ended, before the units ordered after this one start; on
+# failure it marks /run/simurvan/login-root/recovery-failed, which keeps
+# greetd from starting (its drop-in's condition), and starts the text login
+# on tty1, which says what happened and how to repair it. Nobody is locked
+# out: a person logs in there with their own password, and sudo works.
 
 [Unit]
 Description=Simurvan: recover an interrupted update or rollback
@@ -23,6 +34,7 @@ ExecStart=/usr/bin/simurvan update --recover --reboot-if-needed
 StandardOutput=journal+console
 StandardError=journal+console
 TimeoutStartSec=30min
+ExecStopPost=-/usr/share/simurvan/bin/login-fallback recovery
 
 [Install]
 WantedBy=multi-user.target

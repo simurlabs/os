@@ -183,6 +183,94 @@ fn mark_reboot_pending<E: Exec>(m: &Machine<E>, number: u32) -> Result<(), Error
     )
 }
 
+/// What a rollback writes into pacman's lock while it holds it.
+const PACMAN_LOCK_OWNER: &str = "simurvan rollback\n";
+
+/// pacman's own database lock ([`update::PACMAN_LOCK`]), held by a
+/// rollback, and its recovery, from before its first check to its end.
+/// libalpm takes it with `O_CREAT|O_EXCL` for every transaction
+/// (lib/libalpm/handle.c, `_alpm_handle_lock`), so a pacman started
+/// meanwhile refuses ("unable to lock database") instead of writing a
+/// kernel into the `/boot` the rollback is replacing; one already running
+/// holds it, and the rollback refuses. The file stays open while held, as
+/// libalpm keeps it, so the update's check for a live pacman
+/// ([`update::pacman_lock_held`]) sees a holder. It names its holder
+/// ([`PACMAN_LOCK_OWNER`]); a rollback cut off leaves it, and the recovery
+/// that finishes the rollback removes it first ([`PacmanLock::forget_stale`]).
+/// Taking it again after the restart is not needed: from then on
+/// [`REBOOT_PENDING`] and its pacman hook keep pacman off.
+struct PacmanLock {
+    path: std::path::PathBuf,
+    _open: std::fs::File,
+}
+
+impl PacmanLock {
+    /// Take it; nothing to take on a root without pacman's database.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Busy`] when pacman holds it (or crashed and left it);
+    /// an I/O error when it cannot be written.
+    fn take<E: Exec>(m: &Machine<E>) -> Result<Option<Self>, Error> {
+        use std::io::Write as _;
+        let path = m.path(update::PACMAN_LOCK);
+        let Some(dir) = path.parent().filter(|d| d.is_dir()) else {
+            return Ok(None);
+        };
+        let mut f = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(Error::Busy(format!(
+                    "pacman is running, or crashed and left {} behind; try again when it is done (remove the file only if no pacman is running)",
+                    update::PACMAN_LOCK
+                )));
+            }
+            Err(e) => return Err(crate::io_err(&path)(e)),
+        };
+        let written = f
+            .write_all(PACMAN_LOCK_OWNER.as_bytes())
+            .and_then(|()| f.sync_all())
+            .map_err(crate::io_err(&path))
+            .and_then(|()| boot::sync_dir(dir));
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&path);
+            return Err(e);
+        }
+        Ok(Some(Self { path, _open: f }))
+    }
+
+    /// Remove the lock a rollback cut off left: only one that names a
+    /// rollback, never pacman's. Run under the update lock, which every
+    /// rollback holds for its whole run, so none holds this one.
+    ///
+    /// # Errors
+    ///
+    /// Fails when it cannot be removed.
+    fn forget_stale<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+        let path = m.path(update::PACMAN_LOCK);
+        if std::fs::read_to_string(&path).is_ok_and(|t| t == PACMAN_LOCK_OWNER) {
+            std::fs::remove_file(&path).map_err(crate::io_err(&path))?;
+            path.parent().map_or(Ok(()), boot::sync_dir)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for PacmanLock {
+    fn drop(&mut self) {
+        if std::fs::read_to_string(&self.path).is_ok_and(|t| t == PACMAN_LOCK_OWNER) {
+            let _ = std::fs::remove_file(&self.path);
+            if let Some(d) = self.path.parent() {
+                let _ = boot::sync_dir(d);
+            }
+        }
+    }
+}
+
 /// Whether the subvolume at `dir` is the copy rollback `id` made.
 fn marked(dir: &Path, id: &str) -> bool {
     std::fs::read_to_string(dir.join(MARK.trim_start_matches('/'))).is_ok_and(|s| s.trim() == id)
@@ -240,11 +328,10 @@ pub fn run<E: Exec>(m: &Machine<E>, number: u32, unix_now: u64) -> Result<Done, 
     }
     let _lock = update::lock(m)?;
     refuse_if_reboot_pending(m)?;
-    if m.path(update::PACMAN_LOCK).exists() {
-        return Err(Error::Busy(
-            "pacman is running; try again when it is done".into(),
-        ));
-    }
+    // pacman's own lock, for the whole rollback: a pacman started now
+    // could put a kernel into /boot after the rollback put snapshot N's
+    // there (audit SY-9 covers only the time after it).
+    let _pacman = PacmanLock::take(m)?;
     if let Some(j) = read_journal(m)? {
         return Err(Error::Busy(format!(
             "a rollback to snapshot {} was cut off before it finished; `sudo simurvan update --recover` finishes it (the next boot does too)",
@@ -294,6 +381,16 @@ pub fn recover<E: Exec>(m: &Machine<E>) -> Result<Option<Resumed>, Error> {
     let Some(j) = read_journal(m)? else {
         return Ok(None);
     };
+    // The lock the cut-off rollback held is left behind; this run holds it
+    // again while it finishes the rollback, or takes it back.
+    // A lock file no process holds (a pacman killed in a snapshot's time,
+    // carried by the copy this root came from) keeps pacman off as well;
+    // it is no reason to leave the rollback unfinished.
+    PacmanLock::forget_stale(m)?;
+    let _pacman = match PacmanLock::take(m) {
+        Err(Error::Busy(_)) if !update::pacman_lock_held(m) => None,
+        taken => taken?,
+    };
     let lay = layout::check_to_finish(m)?;
     let top_dir = m.path(TOP);
     std::fs::create_dir_all(&top_dir).map_err(crate::io_err(&top_dir))?;
@@ -329,9 +426,19 @@ fn resume<E: Exec>(m: &Machine<E>, j: &Journal) -> Result<Resumed, Error> {
         }
     }
     boot::restore_from(m, &boot::source_in(&m.root))?;
+    // A way back cut off after the boot steps filled the slots with the
+    // copy's kernel: the root's own again, before the fallback goes.
+    crate::limine::slots_back(m, &boot::source_in(&m.root), &snapshot_kernel(m, j.number))?;
     crate::fallback::disarm(m)?;
     remove_journal(m)?;
     Ok(Resumed::Cancelled { number: j.number })
+}
+
+/// Snapshot `number`'s copy of its kernel files, as every root sees it
+/// (`/.snapshots`): the kernel a rollback to it puts into `/boot` and the
+/// slots.
+fn snapshot_kernel<E: Exec>(m: &Machine<E>, number: u32) -> std::path::PathBuf {
+    boot::source_in(&m.path(&format!("/.snapshots/{number}/snapshot")))
 }
 
 /// After the swap: the old root gets its kept name, N's kernel goes into
@@ -612,7 +719,22 @@ fn roots_back<E: Exec>(
         j.copy()
     };
     // Until the old root's kernel is back in /boot, the machine must start
-    // the fallback, whose modules both roots have.
+    // the fallback, whose modules both roots have. After the boot steps the
+    // slots hold the restored root's kernel, the armed one too: each gets
+    // the old root's own kernel back first, or making the fallback the
+    // default would start a kernel the old root has no modules for. When
+    // that fails, the roots stay as they are: `@` is the copy, and /boot
+    // and the slots boot its kernel.
+    if let Err(e) =
+        crate::limine::slots_back(m, &boot::source_in(&m.root), &snapshot_kernel(m, j.number))
+    {
+        return Err((
+            name,
+            format!(
+                "the boot fallback could not be given the old root's kernel again, so the roots were not swapped back: {e}"
+            ),
+        ));
+    }
     let rearmed = armed.put_back(m);
     let swapped = exchange(
         m,
@@ -719,6 +841,11 @@ impl BootState {
             esp.join(crate::limine::TRIAL),
             esp.join(crate::limine::TRIAL_FAILED),
             esp.join(crate::limine::ARMED),
+            // The removable path's known-good config and its marker:
+            // [`crate::limine::after_rollback`] points them at the restored
+            // root's kernel.
+            esp.join(crate::limine::KNOWN_GOOD_CONFIG),
+            esp.join(crate::limine::KNOWN_GOOD_PENDING),
             m.path(crate::fallback::ARMED),
         ]
         .into_iter()
@@ -836,6 +963,10 @@ mod tests {
     }
 
     /// What `mv --exchange` does: swap the two names.
+    fn read(p: &Path) -> String {
+        std::fs::read_to_string(p).unwrap_or_default()
+    }
+
     fn swap(r: &Path, a: &str, b: &str) -> impl Fn() + use<> {
         let top = r.join("run/simurvan/btrfs-top");
         let (a, b, tmp) = (top.join(a), top.join(b), top.join(".swap"));
@@ -990,6 +1121,96 @@ mod tests {
             "{got:?}"
         );
         assert!(mach.exec.seen().is_empty(), "{:?}", mach.exec.seen());
+    }
+
+    /// A pacman that tries to start: libalpm's lock, `O_CREAT|O_EXCL` on
+    /// [`update::PACMAN_LOCK`]. `started` says whether it got it.
+    fn pacman_tries(
+        r: &Path,
+        started: &std::rc::Rc<std::cell::Cell<Option<bool>>>,
+    ) -> impl Fn() + use<> {
+        let lock = r.join(update::PACMAN_LOCK.trim_start_matches('/'));
+        let started = std::rc::Rc::clone(started);
+        move || {
+            let got = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock)
+                .is_ok();
+            if got {
+                let _ = std::fs::remove_file(&lock);
+            }
+            started.set(Some(got));
+        }
+    }
+
+    #[test]
+    fn a_pacman_started_while_a_rollback_runs_is_refused() {
+        // audit SY-9's marker comes only at the end: a pacman started after
+        // the rollback's first check, while it prepares the copy, would put
+        // a kernel into the /boot it is about to replace. pacman's own lock
+        // keeps it off for the whole rollback, and is free again after.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let lock = r.join(update::PACMAN_LOCK.trim_start_matches('/'));
+        assert!(std::fs::create_dir_all(lock.parent().expect("a parent")).is_ok());
+        let started = std::rc::Rc::new(std::cell::Cell::new(None));
+        let s = Script::default()
+            .out(MOUNT, "")
+            .effect(SNAP, copy_snapshot(r), Reply::Out(String::new()))
+            .effect("sync", pacman_tries(r, &started), Reply::Out(String::new()))
+            .effect(SWAP, swap(r, COPY, "@"), Reply::Out(String::new()))
+            .out("sync", "")
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        let got = run(&mach, 7, NOW);
+        assert!(got.is_ok(), "{got:?}");
+        assert!(mach.exec.done(), "{:?}", mach.exec.seen());
+        assert_eq!(
+            started.get(),
+            Some(false),
+            "pacman started during the rollback"
+        );
+        assert!(!lock.exists(), "pacman's lock is free again");
+    }
+
+    #[test]
+    fn a_rollback_cut_off_frees_pacmans_lock_when_it_is_recovered() {
+        // The lock a cut-off rollback held stays in the root it ran on;
+        // the recovery that takes the rollback back removes it. A lock
+        // that names no rollback is pacman's and stays.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let lock = r.join(update::PACMAN_LOCK.trim_start_matches('/'));
+        assert!(std::fs::create_dir_all(lock.parent().expect("a parent")).is_ok());
+        assert!(std::fs::write(&lock, PACMAN_LOCK_OWNER).is_ok());
+        let backup = r.join("var/lib/simurvan/boot");
+        assert!(std::fs::create_dir_all(&backup).is_ok());
+        for n in ["vmlinuz-linux", "initramfs-linux.img"] {
+            assert!(std::fs::copy(r.join("boot").join(n), backup.join(n)).is_ok());
+        }
+        let mach = m(r, Script::default());
+        let cut = Journal {
+            id: crate::utc_stamp(NOW),
+            number: 7,
+        };
+        write_journal(&mach, &cut).expect("a rollback journal");
+        let s = Script::default()
+            .out(MOUNT, "")
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        let got = recover(&mach);
+        assert_eq!(
+            got.as_ref().ok(),
+            Some(&Some(Resumed::Cancelled { number: 7 })),
+            "{got:?}"
+        );
+        assert!(!lock.exists(), "the rollback's lock is left behind");
+        assert!(std::fs::write(&lock, "").is_ok());
+        assert!(PacmanLock::forget_stale(&mach).is_ok());
+        assert!(lock.exists(), "pacman's own lock is removed");
     }
 
     #[test]
@@ -1291,6 +1512,14 @@ mod tests {
         for n in ["vmlinuz-linux", "initramfs-linux.img"] {
             assert!(std::fs::write(backup.join(n), "k6.18").is_ok());
         }
+        // and the rest of /boot's kernel files, as the pacman hook copies
+        // them: the slots get them back too.
+        for (n, s) in [
+            ("initramfs-linux-fallback.img", "k6.18"),
+            ("amd-ucode.img", "ucode"),
+        ] {
+            assert!(std::fs::write(backup.join(n), s).is_ok());
+        }
         let esp = r.join("boot");
         let failed = esp.join(crate::limine::TRIAL_FAILED);
         assert!(
@@ -1358,6 +1587,135 @@ mod tests {
     }
 
     #[test]
+    fn a_rollback_taken_back_after_the_slots_followed_gives_them_the_old_roots_kernel() {
+        // The boot steps filled both slots with snapshot 7's kernel and
+        // pointed the removable path's known-good config at one; then
+        // writing the entries fails and the old root comes back. Its slots
+        // (the fallback made the default again, "previous", the known-good
+        // config) must start its own kernel, never 7's, whose modules it
+        // does not have.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        on_limine(r, "root=UUID=x rw rootflags=subvol=@ quiet");
+        // The running root's own copy of its kernel, as the pacman hook
+        // keeps it: every kernel file of /boot.
+        let backup = r.join("var/lib/simurvan/boot");
+        assert!(std::fs::create_dir_all(&backup).is_ok());
+        for n in [
+            "vmlinuz-linux",
+            "initramfs-linux.img",
+            "initramfs-linux-fallback.img",
+            "amd-ucode.img",
+        ] {
+            assert!(std::fs::copy(r.join("boot").join(n), backup.join(n)).is_ok());
+        }
+        let esp = r.join("boot");
+        let mach = m(r, Script::default());
+        assert!(
+            std::fs::write(
+                esp.join(crate::limine::KNOWN_GOOD_PENDING),
+                format!("{}\n", crate::limine::Own::PreviousB.menu_id())
+            )
+            .is_ok()
+        );
+        assert_eq!(crate::limine::place_known_good(&mach).ok(), Some(true));
+        let known_good = std::fs::read(esp.join(crate::limine::KNOWN_GOOD_CONFIG)).ok();
+        assert!(known_good.is_some());
+        let s = Script::default()
+            .out(MOUNT, "")
+            .any_out("findmnt ", "/dev/vda1 vfat rw,relatime\n")
+            .any_out("df ", "Avail\n9999999999\n");
+        let s = after_arming(s, r)
+            .any_out("chattr -i", "")
+            .effect(SWAP_BACK, swap(r, KEPT, "@"), Reply::Out(String::new()))
+            .out("sync", "")
+            .any_out("chattr -i", "")
+            .effect(DELETE_KEPT, delete(r, KEPT), Reply::Out(String::new()))
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        crate::failpoint::arm("rollback:entries");
+        let got = run(&mach, 7, NOW);
+        crate::failpoint::disarm_all();
+        assert!(mach.exec.done(), "{got:?} {:?}", mach.exec.seen());
+        assert!(
+            matches!(got, Err(ref e) if !matches!(e, Error::NotPutBack(_))),
+            "{got:?}"
+        );
+        assert!(r.join("run/simurvan/btrfs-top/@").is_dir());
+        assert_eq!(read(&esp.join("vmlinuz-linux")), "k6.18");
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert_eq!(
+                read(&esp.join(slot).join("vmlinuz-linux")),
+                "k6.18",
+                "{slot} still holds snapshot 7's kernel"
+            );
+            assert_eq!(crate::limine::slot_ok(&esp, slot), Ok(()), "{slot}");
+        }
+        assert_eq!(
+            std::fs::read(esp.join(crate::limine::KNOWN_GOOD_CONFIG)).ok(),
+            known_good,
+            "the removable path's config is as it was"
+        );
+        assert!(!esp.join(crate::limine::KNOWN_GOOD_PENDING).exists());
+        assert!(!crate::limine::is_armed(&mach));
+    }
+
+    #[test]
+    fn a_way_back_cut_off_after_the_slots_followed_is_finished_with_the_old_roots_kernel() {
+        // A recovery that finds the roots swapped back (the copy not yet
+        // deleted) and the slots on snapshot 7's kernel: they get the
+        // root's own again before the fallback goes.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        on_limine(r, "root=UUID=x rw rootflags=subvol=@ quiet");
+        let backup = r.join("var/lib/simurvan/boot");
+        assert!(std::fs::create_dir_all(&backup).is_ok());
+        for n in [
+            "vmlinuz-linux",
+            "initramfs-linux.img",
+            "initramfs-linux-fallback.img",
+            "amd-ucode.img",
+        ] {
+            assert!(std::fs::copy(r.join("boot").join(n), backup.join(n)).is_ok());
+        }
+        let esp = r.join("boot");
+        let files = crate::limine::KernelFiles::arch_linux(Some("amd-ucode.img"));
+        let theirs = r.join(".snapshots/7/snapshot/var/lib/simurvan/boot");
+        assert!(std::fs::write(theirs.join("amd-ucode.img"), "ucode").is_ok());
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert!(crate::limine::fill_slot(&esp, slot, &theirs, &files).is_ok());
+        }
+        assert!(
+            std::fs::write(
+                r.join(JOURNAL.trim_start_matches('/')),
+                "version=1\nid=20261118T110640Z\nnumber=7\n"
+            )
+            .is_ok()
+        );
+        let s = Script::default()
+            .out(MOUNT, "")
+            .any_out("chattr -i", "")
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        let got = recover(&mach);
+        assert_eq!(
+            got.as_ref().ok(),
+            Some(&Some(Resumed::Cancelled { number: 7 })),
+            "{got:?}"
+        );
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert_eq!(
+                read(&esp.join(slot).join("vmlinuz-linux")),
+                "k6.18",
+                "{slot}"
+            );
+            assert_eq!(crate::limine::slot_ok(&esp, slot), Ok(()), "{slot}");
+        }
+    }
+
+    #[test]
     fn a_boot_state_that_cannot_be_put_back_is_named_with_what_it_should_be() {
         // As above, and the default cannot be set again either: the error
         // says what it should be, and asks for no subvolume steps (the old
@@ -1372,6 +1730,14 @@ mod tests {
         assert!(std::fs::create_dir_all(&backup).is_ok());
         for n in ["vmlinuz-linux", "initramfs-linux.img"] {
             assert!(std::fs::write(backup.join(n), "k6.18").is_ok());
+        }
+        // and the rest of /boot's kernel files, as the pacman hook copies
+        // them: the slots get them back too.
+        for (n, s) in [
+            ("initramfs-linux-fallback.img", "k6.18"),
+            ("amd-ucode.img", "ucode"),
+        ] {
+            assert!(std::fs::write(backup.join(n), s).is_ok());
         }
         let esp = r.join("boot");
         let failed = esp.join(crate::limine::TRIAL_FAILED);

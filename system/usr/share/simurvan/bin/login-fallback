@@ -29,6 +29,16 @@
 #       simurvan-text-login.service's ExecStartPre (root): records the text
 #       login with its reason (the watch's, else greetd's own result) and
 #       writes the issue file agetty shows
+#   login-fallback recovery
+#       simurvan-update-recover.service's ExecStopPost (root): when the
+#       recovery of a cut-off update or rollback failed or timed out
+#       (systemd's SERVICE_RESULT is not success), the desktop's login is
+#       held for this boot (recovery-failed in root's directory; greetd's
+#       drop-in does not start greetd while it is there) and the text login
+#       takes tty1, saying what happened and how to repair it. A person
+#       still logs in there with their own password: nobody is locked out,
+#       but nothing starts the desktop on a system that may be half undone
+#       (ADR 0009). A recovery that succeeds removes the mark.
 #   login-fallback display
 #       simurvan-display-fallback.service (root), started by the watch or
 #       the text login when the login failed for a display cause (ADR
@@ -113,13 +123,31 @@ cause() { # cause [LOG...]: no-display | gles-below-3 | nothing
     return 0
 }
 
+# What holds the desktop's login after a failed recovery, in root's own
+# directory (greetd's drop-in names this path).
+RECOVERY_MARK=recovery-failed
+
 # Plain text, no escapes: agetty would read a backslash as one. Each line
 # fits 80 columns (the console of an old machine) but the GPU's.
 note() {
-    printf '%s\n' \
-        "Simurvan could not start its graphical login on this screen, so this is" \
-        "the text login. Log in as usual: your files and settings are all here." \
-        ""
+    if [[ ${2:-} == recovery ]]; then
+        printf '%s\n' \
+            "An update or a rollback was cut off, and finishing it at this start failed." \
+            "The desktop is held back so that nothing changes the system before it is" \
+            "repaired. Log in here as usual (your files are all here), then run:" \
+            "  sudo simurvan update --recover" \
+            "and when it says it is done, restart: sudo reboot" \
+            "If it fails again, simurvan doctor says why, and sudo simurvan rollback" \
+            "--list shows the snapshots to go back to. The desktop anyway, at your risk:" \
+            "  sudo rm $OWN/$RECOVERY_MARK" \
+            "  sudo systemctl start greetd" \
+            ""
+    else
+        printf '%s\n' \
+            "Simurvan could not start its graphical login on this screen, so this is" \
+            "the text login. Log in as usual: your files and settings are all here." \
+            ""
+    fi
     case ${2:-} in
         gles-below-3)
             printf '%s\n' \
@@ -133,7 +161,7 @@ note() {
                 "screen's basic mode is used, drawn by the CPU." \
                 ""
             ;;
-        *) ;; # no known cause (known_cause): only the lines above and below
+        *) ;; # no display cause (known_cause): only the lines above and below
     esac
     printf '%s\n' \
         "Why: $1 (GPU: $(gpu || true))" \
@@ -285,12 +313,39 @@ issue() {
         result=$(systemctl show greetd.service -p Result --value 2>/dev/null)
         reason="the login service (greetd) stopped${result:+: $result}"
     fi
-    c=$(cause)
+    if [[ -s $OWN/$RECOVERY_MARK ]]; then
+        reason=$(head -n 1 -- "$OWN/$RECOVERY_MARK")
+        c=recovery
+    else
+        c=$(cause)
+    fi
     { state_lines text "$reason" "$c" || true; } | put state || log "the text login could not be recorded in $OWN"
     { note "$reason" "$c" || true; } | put text-login.issue || log "the text login's screen could not be written in $OWN"
     log "text login on tty1: $reason (GPU: $(gpu || true))"
     [[ -n $c ]] && display_later "$c"
     return 0
+}
+
+recovery() {
+    local result=${SERVICE_RESULT:-} reason
+    if [[ -z $result ]]; then
+        printf 'login-fallback recovery: run by simurvan-update-recover.service (ExecStopPost=), which sets SERVICE_RESULT\n' >&2
+        return 2
+    fi
+    if [[ $result == success ]]; then
+        rm -f -- "$OWN/$RECOVERY_MARK"
+        return 0
+    fi
+    reason="the recovery of an update or rollback that was cut off did not finish ($result${EXIT_STATUS:+, exit $EXIT_STATUS})"
+    if ! printf '%s\n' "$reason" | put "$RECOVERY_MARK"; then
+        log "$reason, and its mark could not be kept in $OWN: the login screen is not held back" err
+        return 1
+    fi
+    printf '%s\n' "$reason" | put reason || true
+    log "$reason; the desktop's login is held for this boot and the text login takes tty1 (sudo simurvan update --recover)" err
+    # No login screen comes to take the boot screen's frame (ADR 0076).
+    release_splash_hold
+    systemctl start --no-block simurvan-text-login.service
 }
 
 display() {
@@ -366,9 +421,10 @@ case ${1:-} in
     record) record "${2:?record graphical|text [REASON [CAUSE]]}" "${3:-}" "${4:-}" ;;
     watch) watch ;;
     issue) issue ;;
+    recovery) recovery ;;
     display) display ;;
     *)
-        printf 'usage: login-fallback note REASON [CAUSE] | cause [LOG...] | record graphical|text [REASON [CAUSE]] | watch | issue | display\n' >&2
+        printf 'usage: login-fallback note REASON [CAUSE] | cause [LOG...] | record graphical|text [REASON [CAUSE]] | watch | issue | recovery | display\n' >&2
         exit 2
         ;;
 esac

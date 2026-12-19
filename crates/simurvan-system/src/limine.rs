@@ -2983,6 +2983,70 @@ pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     slots_follow_the_current_kernel(m)
 }
 
+/// The way back from a rollback that got as far as [`after_rollback`]:
+/// that filled both slots with the restored root's kernel, and the root put
+/// back has no modules for it, so the fallback made the default again, a
+/// "previous" entry or the removable path's known-good config would start
+/// a kernel it cannot load a module for. Each slot that holds the restored
+/// root's kernel (`theirs`, that root's copy of its kernel files,
+/// [`crate::boot::source_in`]), or that a fill cut short left without a
+/// whole copy, is filled again from `ours`, the root put back's own copy:
+/// the files the current entry names. A slot that holds anything else (the
+/// fallback, the previous kernel) is left as it is, and a slot never
+/// filled stays empty. Filling a slot that already holds `ours` writes
+/// nothing, so it can run again. Returns the slots it filled. Nothing on a
+/// machine that does not boot through Limine.
+///
+/// Run before the fallback is made the default again: [`after_rollback`]
+/// took the default off before it touched a slot, and a slot the default
+/// still names (a way back before that step) is never written.
+///
+/// # Errors
+///
+/// Fails when the config cannot be read, `ours` lacks a file the entry
+/// names, or a slot cannot be written or does not verify.
+pub fn slots_back<E: Exec>(
+    m: &Machine<E>,
+    ours: &Path,
+    theirs: &Path,
+) -> Result<Vec<&'static str>, Error> {
+    if !configured(m) {
+        return Ok(Vec::new());
+    }
+    let esp = m.path(ESP);
+    let files = current_files(&read_config(m)?)?;
+    // The slot the boot default names is what starts now: never written
+    // while it is (fill_slot), whatever it holds.
+    let default = EfiVars::of(m)
+        .get("LoaderEntryDefault")
+        .and_then(|id| Own::from_id(&id))
+        .and_then(Own::slot);
+    let mut filled = Vec::new();
+    for slot in [SLOT_A, SLOT_B] {
+        if default == Some(slot) {
+            continue;
+        }
+        let dir = esp.join(slot);
+        let holds = |src: &Path| {
+            files
+                .all()
+                .iter()
+                .all(|n| crate::boot::same_file(&dir.join(n), &src.join(n)))
+        };
+        let theirs_kernel =
+            crate::boot::same_file(&dir.join(&files.kernel), &theirs.join(&files.kernel));
+        let whole = slot_ok(&esp, slot).is_ok();
+        let cut_short = dir.exists() && !whole;
+        if (whole && holds(ours)) || !(theirs_kernel || cut_short) {
+            continue;
+        }
+        fill_slot(&esp, slot, ours, &files)?;
+        slot_ok(&esp, slot).map_err(Error::Invalid)?;
+        filled.push(slot);
+    }
+    Ok(filled)
+}
+
 /// The slot entry that boots `slot`.
 fn slot_entry(slot: &str) -> Own {
     if slot == SLOT_A {
@@ -5702,6 +5766,34 @@ mod tests {
     }
 
     #[test]
+    fn the_boot_check_unit_starts_for_every_marker_it_acts_on() {
+        // A marker the unit does not list never gets its boot: a known-good
+        // config left waiting alone (its trial blessed, or after a
+        // rollback) would never be written.
+        let unit =
+            include_str!("../../../system/usr/lib/systemd/system/simurvan-boot-check.service");
+        let starts: Vec<&str> = unit
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("ConditionPathExists=|"))
+            .collect();
+        for marker in [
+            TRIAL,
+            LIMINE_PENDING,
+            KNOWN_GOOD_PENDING,
+            crate::migrate::MARKER,
+        ] {
+            let path = format!("{ESP}/{marker}");
+            assert!(starts.contains(&path.as_str()), "{path} not in {starts:?}");
+        }
+        assert!(
+            !unit
+                .lines()
+                .any(|l| l.trim().starts_with("ConditionPathExists=/")),
+            "a condition without `|` would have to hold on its own"
+        );
+    }
+
+    #[test]
     fn an_arm_that_fails_after_setting_the_default_can_be_taken_back() {
         // The update's answer to a failed arm is `fallback::disarm`; it must
         // find what to undo however far the arm got (audit SYS-07).
@@ -6221,6 +6313,56 @@ mod tests {
         for f in [TRIAL, TRIAL_FAILED, ARMED] {
             assert!(!esp.join(f).exists(), "{f}");
         }
+    }
+
+    #[test]
+    fn the_way_back_never_writes_the_slot_the_default_still_names() {
+        // A rollback cut off before its boot steps: the update's fallback
+        // slot is still the default, and the root put back has the same
+        // kernel as the snapshot with another initramfs. That slot is what
+        // starts now, so the way back leaves it whole and as it is; only
+        // the other slot gets the root's own files.
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default().any_out("chattr -i", "");
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        let dir = |name: &str, initramfs: &str| {
+            let d = t.path().join(name);
+            assert!(std::fs::create_dir_all(&d).is_ok());
+            for (n, body) in [
+                ("vmlinuz-linux", "K1"),
+                ("intel-ucode.img", "U1"),
+                ("initramfs-linux.img", initramfs),
+                ("initramfs-linux-fallback.img", "F1"),
+            ] {
+                assert!(std::fs::write(d.join(n), body).is_ok());
+            }
+            d
+        };
+        let ours = dir("ours", "I-ours");
+        let theirs = dir("theirs", "I-theirs");
+        let v = EfiVars::of(&mm);
+        assert!(
+            v.set(&mm.exec, "LoaderEntryDefault", ENTRY_PREVIOUS_A)
+                .is_ok()
+        );
+        let got = slots_back(&mm, &ours, &theirs);
+        assert_eq!(got.ok(), Some(vec![SLOT_B]));
+        assert_eq!(
+            std::fs::read_to_string(esp.join(SLOT_A).join("initramfs-linux.img")).ok(),
+            Some("I1".to_owned()),
+            "the default slot was written"
+        );
+        assert_eq!(slot_ok(&esp, SLOT_A), Ok(()));
+        assert_eq!(
+            std::fs::read_to_string(esp.join(SLOT_B).join("initramfs-linux.img")).ok(),
+            Some("I-ours".to_owned())
+        );
+        assert_eq!(slot_ok(&esp, SLOT_B), Ok(()));
+        assert_eq!(
+            v.get("LoaderEntryDefault").as_deref(),
+            Some(ENTRY_PREVIOUS_A)
+        );
     }
 
     #[test]
