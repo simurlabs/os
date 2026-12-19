@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The lock screen on VMware draws with the GPU first; ADR 0243)
+
+- On VMware's GPU the lock screen now starts drawing with the GPU, as the desktop does, instead of in software first: apps there draw in software by default, and that default was taken for a watchdog's finding that the GPU draws nothing. Only such a finding (the login screen's or the shell's) starts the lock screen in software first now, also for the idle lock.
+- Tests: `tests/lock_test.sh`, `tests/client_env_test.sh`.
+
 ### Fixed ([multilib] reads only the dated snapshot; ADR 0240)
 
 - A `pacman.conf` whose commented `[multilib]` has a commented `Server` line under it no longer gets that server switched on with the section: it would have been an undated repository beside the dated `[core]` and `[extra]`. The line stays commented, and the section always reads the managed `Include` (the snapshot, or the mirrorlist without it).

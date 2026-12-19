@@ -29,7 +29,8 @@
 # nothing to type a password into. hypridle's lock_cmd comes here too.
 #   - The first try draws the way the compositor draws: with the GPU when
 #     machine.txt names a card that draws with it (and no watchdog forced
-#     this session's clients into software), else in software. In
+#     this session's clients into software: SIMURVAN_CLIENT_FORCED, not
+#     VMware's SIMURVAN_CLIENT_SOFTWARE), else in software. In
 #     software, a lock screen of the person's with blur gets a copy
 #     without it (blur_passes = 0).
 #   - It ends with 0: unlocked. The way it drew is kept for this Hyprland
@@ -94,9 +95,12 @@ held() {
 
 # How the compositor draws: in software only when machine.txt says every
 # card does (no card that draws with the GPU), or a watchdog forced this
-# session's clients into software (SIMURVAN_CLIENT_SOFTWARE, ADR 0036).
+# session's clients into software (SIMURVAN_CLIENT_FORCED, set by
+# bin/session and bin/shell-watch for those verdicts only). Never
+# SIMURVAN_CLIENT_SOFTWARE: VMware's GPU sets it for every session (ADR
+# 0038) while the compositor draws with the GPU.
 compositor_mode() {
-    if [[ ${SIMURVAN_CLIENT_SOFTWARE:-} == 1 ]]; then
+    if [[ ${SIMURVAN_CLIENT_FORCED:-} == 1 ]]; then
         echo software
     elif [[ -r $MACHINE_TXT ]] && grep -q $'^render\t' "$MACHINE_TXT" &&
         ! grep -q $'^render\t[^\t]*\tgpu' "$MACHINE_TXT"; then

@@ -349,8 +349,13 @@ check "stopped at the end of the session (SIGTERM): not started again, nothing s
 
 MACHINE=$work/machine-soft.txt flaky
 check "the compositor in software (every card): the lock screen starts in software" test "$(starts)" = "software;"
+MACHINE=$work/machine-gpu.txt SIMURVAN_CLIENT_SOFTWARE=1 SIMURVAN_CLIENT_FORCED=1 flaky
+check "this session's clients forced into software by a watchdog (SIMURVAN_CLIENT_FORCED): software first" test "$(starts)" = "software;"
+# VMware's GPU: bin/session sets SIMURVAN_CLIENT_SOFTWARE for its apps
+# (ADR 0038) with no watchdog's verdict; the compositor draws with the GPU,
+# and so does the lock screen, first.
 MACHINE=$work/machine-gpu.txt SIMURVAN_CLIENT_SOFTWARE=1 flaky
-check "this session's clients forced into software by a watchdog: software first" test "$(starts)" = "software;"
+check "vmwgfx's default for apps (SIMURVAN_CLIENT_SOFTWARE alone): the GPU first" test "$(starts)" = "gpu;"
 MACHINE=$work/no-machine.txt flaky
 check "no machine.txt: the GPU first" test "$(starts)" = "gpu;"
 

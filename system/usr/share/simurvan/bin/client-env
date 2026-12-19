@@ -14,8 +14,11 @@
 #
 # It is /etc/simurvan/client.env (the machine layer, written by `simurvan
 # machine detect`), plus the software set below when
-# SIMURVAN_CLIENT_SOFTWARE=1: the login screen's or the shell's watchdog
-# found that nothing was drawn with the GPU.
+# SIMURVAN_CLIENT_SOFTWARE=1: VMware's GPU (vmwgfx, ADR 0038), or the
+# login screen's or the shell's watchdog found that nothing was drawn with
+# the GPU. Only a watchdog's verdict also sets SIMURVAN_CLIENT_FORCED=1,
+# which --push hands to systemd's user manager too (for hypridle's lock,
+# bin/lock, ADR 0243); it adds nothing to the environment printed here.
 set -u
 
 FILE=${SIMURVAN_CLIENT_ENV:-/etc/simurvan/client.env}
@@ -80,10 +83,12 @@ case ${1:-} in
         exit 0
         ;;
     --push)
-        ((${#vars[@]} == 0)) && exit 0
+        forced=()
+        [[ ${SIMURVAN_CLIENT_FORCED:-} == 1 ]] && forced=(SIMURVAN_CLIENT_FORCED)
+        ((${#vars[@]} == 0 && ${#forced[@]} == 0)) && exit 0
         rc=0
-        env "${vars[@]}" systemctl --user import-environment "${order[@]}" || rc=1
-        dbus-update-activation-environment "${vars[@]}" || rc=1
+        env "${vars[@]}" systemctl --user import-environment "${order[@]}" "${forced[@]}" || rc=1
+        ((${#vars[@]} == 0)) || dbus-update-activation-environment "${vars[@]}" || rc=1
         exit "$rc"
         ;;
     *) ;; # a command: run below, with the variables in front
