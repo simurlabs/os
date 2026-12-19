@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added ([multilib] on x86_64; ADR 0240)
+
+- Arch's `[multilib]` repository (32-bit libraries, for Steam, Wine and 32-bit games) is on in the installed system's `pacman.conf` on x86_64, read from the same dated snapshot as `[core]` and `[extra]`, so it never mixes a newer day in. A machine installed earlier gets it with its next `simurvan update`. `MULTILIB=off` in `/etc/simurvan/repo.conf` keeps it off. aarch64 has no `[multilib]`.
+- Tests: `tests/iso_test.sh`.
+
 ### Changed (The Simurgh launcher and a lower bar; ADR 0239)
 
 - The bar's menu button is the Simurgh, Simurvan's logo, drawn in the theme's accent colour instead of a solid square; it lights softly when pointed at or while the menu is open, and a screen reader still calls it Launcher.

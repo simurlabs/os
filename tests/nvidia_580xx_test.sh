@@ -63,7 +63,7 @@ for p in "$MOD" "$UTL"; do
     check "$n: x86_64 only" test "$(var "$p" arch)" = x86_64
     # shellcheck disable=SC2016  # the recipe's own text
     check "$n: installs NVIDIA's LICENSE" grep -qF '/usr/share/licenses/$pkgname/LICENSE"' "$p/PKGBUILD"
-    check "$n: no lib32 (no multilib)" fails grep -q 'lib32' <(var "$p" depends)
+    check "$n: no lib32 dependency (none built here)" fails grep -q 'lib32' <(var "$p" depends)
 done
 check "the same .run in both" test "$(var "$MOD" sha256sums)" = "$(var "$UTL" sha256sums)"
 

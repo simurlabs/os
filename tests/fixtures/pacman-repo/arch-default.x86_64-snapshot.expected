@@ -18,5 +18,5 @@ Include = /etc/pacman.d/simurvan-archive
 [extra]
 Include = /etc/pacman.d/simurvan-archive
 
-#[multilib]
-#Include = /etc/pacman.d/mirrorlist
+[multilib]
+Include = /etc/pacman.d/simurvan-archive
