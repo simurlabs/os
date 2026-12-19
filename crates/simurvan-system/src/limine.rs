@@ -2997,9 +2997,9 @@ pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 /// nothing, so it can run again. Returns the slots it filled. Nothing on a
 /// machine that does not boot through Limine.
 ///
-/// Run before the fallback is made the default again: no slot it fills is
-/// the default then ([`after_rollback`] took the default off before it
-/// touched a slot).
+/// Run before the fallback is made the default again: [`after_rollback`]
+/// took the default off before it touched a slot, and a slot the default
+/// still names (a way back before that step) is never written.
 ///
 /// # Errors
 ///
@@ -3015,8 +3015,17 @@ pub fn slots_back<E: Exec>(
     }
     let esp = m.path(ESP);
     let files = current_files(&read_config(m)?)?;
+    // The slot the boot default names is what starts now: never written
+    // while it is (fill_slot), whatever it holds.
+    let default = EfiVars::of(m)
+        .get("LoaderEntryDefault")
+        .and_then(|id| Own::from_id(&id))
+        .and_then(Own::slot);
     let mut filled = Vec::new();
     for slot in [SLOT_A, SLOT_B] {
+        if default == Some(slot) {
+            continue;
+        }
         let dir = esp.join(slot);
         let holds = |src: &Path| {
             files
@@ -6304,6 +6313,56 @@ mod tests {
         for f in [TRIAL, TRIAL_FAILED, ARMED] {
             assert!(!esp.join(f).exists(), "{f}");
         }
+    }
+
+    #[test]
+    fn the_way_back_never_writes_the_slot_the_default_still_names() {
+        // A rollback cut off before its boot steps: the update's fallback
+        // slot is still the default, and the root put back has the same
+        // kernel as the snapshot with another initramfs. That slot is what
+        // starts now, so the way back leaves it whole and as it is; only
+        // the other slot gets the root's own files.
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default().any_out("chattr -i", "");
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        let dir = |name: &str, initramfs: &str| {
+            let d = t.path().join(name);
+            assert!(std::fs::create_dir_all(&d).is_ok());
+            for (n, body) in [
+                ("vmlinuz-linux", "K1"),
+                ("intel-ucode.img", "U1"),
+                ("initramfs-linux.img", initramfs),
+                ("initramfs-linux-fallback.img", "F1"),
+            ] {
+                assert!(std::fs::write(d.join(n), body).is_ok());
+            }
+            d
+        };
+        let ours = dir("ours", "I-ours");
+        let theirs = dir("theirs", "I-theirs");
+        let v = EfiVars::of(&mm);
+        assert!(
+            v.set(&mm.exec, "LoaderEntryDefault", ENTRY_PREVIOUS_A)
+                .is_ok()
+        );
+        let got = slots_back(&mm, &ours, &theirs);
+        assert_eq!(got.ok(), Some(vec![SLOT_B]));
+        assert_eq!(
+            std::fs::read_to_string(esp.join(SLOT_A).join("initramfs-linux.img")).ok(),
+            Some("I1".to_owned()),
+            "the default slot was written"
+        );
+        assert_eq!(slot_ok(&esp, SLOT_A), Ok(()));
+        assert_eq!(
+            std::fs::read_to_string(esp.join(SLOT_B).join("initramfs-linux.img")).ok(),
+            Some("I-ours".to_owned())
+        );
+        assert_eq!(slot_ok(&esp, SLOT_B), Ok(()));
+        assert_eq!(
+            v.get("LoaderEntryDefault").as_deref(),
+            Some(ENTRY_PREVIOUS_A)
+        );
     }
 
     #[test]
