@@ -1335,13 +1335,20 @@ fn dropped_configs(root: &Path, lines: &[Line], rec: &Record) -> (Vec<String>, V
     (delete, kept)
 }
 
-fn configs_plan<E: Exec>(m: &Machine<E>) -> Option<(Vec<Write>, Vec<String>, Vec<String>)> {
+/// What the configs fact would do: the files to write, the files to
+/// remove, those kept (each with why), and those it could not read, which
+/// are left alone and make the fact unchecked: fwupd's settings are 0640,
+/// root's alone, and a person's `simurvan doctor` cannot see them.
+type ConfigsPlan = (Vec<Write>, Vec<String>, Vec<String>, Vec<String>);
+
+fn configs_plan<E: Exec>(m: &Machine<E>) -> Option<ConfigsPlan> {
     let s = shipped(m)?;
     let root = &m.root;
     let rec = read_record(root);
     let consent = consent_yes(root);
     let mut writes = Vec::new();
     let mut kept = Vec::new();
+    let mut unread = Vec::new();
     for (mode, source, target) in configs(&s.lines) {
         let Ok(src) = std::fs::read_to_string(m.path(source)) else {
             kept.push(format!("{source} is not installed"));
@@ -1354,9 +1361,21 @@ fn configs_plan<E: Exec>(m: &Machine<E>) -> Option<(Vec<Write>, Vec<String>, Vec
             text,
             why,
         };
-        let Ok(cur) = std::fs::read_to_string(m.path(target)) else {
-            writes.push(w(want, format!("{target} is missing")));
-            continue;
+        let cur = match std::fs::read_to_string(m.path(target)) {
+            Ok(cur) => cur,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                writes.push(w(want, format!("{target} is missing")));
+                continue;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                unread.push(format!("only root can read {target}"));
+                continue;
+            }
+            // Not text, or unreadable otherwise: never written over.
+            Err(e) => {
+                kept.push(format!("{target} cannot be read ({e})"));
+                continue;
+            }
         };
         let lvfs = target == firmware::LVFS_CONF;
         if cur == want
@@ -1391,12 +1410,12 @@ fn configs_plan<E: Exec>(m: &Machine<E>) -> Option<(Vec<Write>, Vec<String>, Vec
     }
     let (delete, gone_kept) = dropped_configs(root, &s.lines, &rec);
     kept.extend(gone_kept);
-    Some((writes, delete, kept))
+    Some((writes, delete, kept, unread))
 }
 
 pub(crate) fn configs_status<E: Exec>(m: &Machine<E>) -> crate::state::Status {
     use crate::state::Status;
-    let Some((writes, delete, kept)) = configs_plan(m) else {
+    let Some((writes, delete, kept, unread)) = configs_plan(m) else {
         return Status::Holds;
     };
     if !writes.is_empty() || !delete.is_empty() {
@@ -1410,7 +1429,13 @@ pub(crate) fn configs_status<E: Exec>(m: &Machine<E>) -> crate::state::Status {
         if !kept.is_empty() {
             why.push(format!("kept: {}", kept.join("; ")));
         }
+        if !unread.is_empty() {
+            why.push(format!("not checked: {}", unread.join("; ")));
+        }
         return Status::Differs(why.join("; "));
+    }
+    if !unread.is_empty() {
+        return Status::Unchecked(unread.join("; "));
     }
     if kept.is_empty() {
         Status::Holds
@@ -1421,7 +1446,7 @@ pub(crate) fn configs_status<E: Exec>(m: &Machine<E>) -> crate::state::Status {
 
 pub(crate) fn apply_configs<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     use std::os::unix::fs::PermissionsExt as _;
-    let Some((writes, delete, _)) = configs_plan(m) else {
+    let Some((writes, delete, _, _)) = configs_plan(m) else {
         return Ok(());
     };
     for target in delete {
@@ -1845,6 +1870,33 @@ config 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf
         for f in ["packages", "units", "configs"] {
             assert_eq!(status(&m, f), Some(Status::Holds), "{f}");
         }
+    }
+
+    /// fwupd's settings are root's alone (0640, as fwupd installs them and
+    /// the installer places them): a person's `simurvan doctor` cannot
+    /// read them. That is unchecked, never "missing" (which said a fresh
+    /// install was not up to date), and nothing is planned over a file
+    /// that could not be read.
+    #[test]
+    fn a_config_only_root_can_read_is_unchecked_not_missing() {
+        let t = old_machine();
+        let r = t.path();
+        let _ = converge_old(r);
+        let conf = r.join("etc/fwupd/fwupd.conf");
+        assert!(std::fs::set_permissions(&conf, std::fs::Permissions::from_mode(0o000)).is_ok());
+        let readable = std::fs::read(&conf).is_ok();
+        let m = machine(r, Script::default());
+        let got = status(&m, "configs");
+        let planned = configs_plan(&m).map(|(w, _, _, _)| w.len());
+        assert!(std::fs::set_permissions(&conf, std::fs::Permissions::from_mode(0o640)).is_ok());
+        if readable {
+            return; // run as root: the mode stops nothing
+        }
+        assert!(
+            matches!(got, Some(Status::Unchecked(ref w)) if w.contains("only root can read /etc/fwupd/fwupd.conf")),
+            "{got:?}"
+        );
+        assert_eq!(planned, Some(0));
     }
 
     /// A unit whose package the `packages` fact installs in this same

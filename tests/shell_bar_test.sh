@@ -153,6 +153,29 @@ ok("0192: no separate Monitors panel or key",
 cell = open(os.path.join(shell, "components/BarCell.qml")).read()
 ok("0192: the lit cell's thread grows from its middle", "width: root.lit ? parent.width - 8 : 0" in cell and "Easing.OutBack" in cell)
 
+# The Simurgh launcher and a 34 px bar (ADR 0239).
+ok("0239: the launcher is the Simurgh in the theme's accent, still named Launcher for a screen reader",
+   re.search(r"SimurghMark \{[^}]*color: Theme\.accent", bar) is not None and 'Accessible.name: "Launcher"' in bar and '"layout-grid"' not in bar)
+mark = open(os.path.join(shell, "components/SimurghMark.qml")).read()
+ok("0239: the mark is a Shape filled in its colour from the generated path, never an image or a shader effect",
+   "fillColor: root.color" in mark and "PathSvg { path: Mark.path }" in mark and "Image" not in mark and "MultiEffect" not in mark)
+import json, subprocess
+fresh = subprocess.run([sys.executable, os.path.join(os.path.dirname(shell), "packaging/simurgh/mark.py"), "check"], capture_output=True)
+ok("0239: SimurghMark.js is the logo's bird (packaging/simurgh/mark.py check)", fresh.returncode == 0)
+settings = json.load(open(os.path.join(shell, "settings/bar.json")))
+ok("0239: the bar section's height is 34", settings.get("height") == 34)
+falls = []
+for base, _, files in os.walk(shell):
+    for n in files:
+        if n.endswith(".qml"):
+            t = open(os.path.join(base, n)).read()
+            falls += [(n, v) for v in re.findall(r"Layers\.bar\.height \|\| (\d+)", t)]
+            if n in ("BarCell.qml", "Tray.qml"):
+                falls += [(n, v) for v in re.findall(r"parent \? parent\.height : (\d+)", t)]
+ok("0239: every fallback for the bar's height is 34 (" + ", ".join(f"{n} {v}" for n, v in falls if v != "34") + ")",
+   len(falls) >= 6 and all(v == "34" for _, v in falls))
+ok("0239: the OSD keeps 16 px clear of the bar, whatever its height", "(Layers.bar.height || 34) + 16" in open(os.path.join(shell, "bar/Osd.qml")).read())
+
 # The OSD (ADR 0193): sound, microphone, brightness, layout; on the
 # screen in use, on the bar's side, taking no input, quiet at start.
 osd_p = os.path.join(shell, "bar/Osd.qml")

@@ -1,5 +1,6 @@
 {
   "//": "Simurvan's bar (system layer, ADR 0028). /etc/simurvan/bar.json and then ~/.config/simurvan/bar.json are read on top; a key there wins.",
+  "height": 34,
   "clock": "HH:mm",
   "date": "gregorian",
   "workspaces_min": 5,

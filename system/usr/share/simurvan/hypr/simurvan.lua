@@ -25,6 +25,12 @@
 -- not have.
 simurvan = { apps = {}, monitors = {}, client = "/usr/share/simurvan/bin/client-env " }
 
+-- The GPU (ADR 0242): the cursor drawn by Hyprland on a virtual GPU whose
+-- hardware cursor lags; no blur, shadows or animations where Hyprland draws
+-- in software. Before the sections, so a file of yours can say otherwise
+-- (simurvan.gpu.light = false; your own cursor line).
+require("/usr/share/simurvan/hypr/gpu").apply_desktop(simurvan)
+
 require("/usr/share/simurvan/hypr/layers").load_all()
 
 -- The lid (ADR 0160): closed with another screen on, the laptop's own

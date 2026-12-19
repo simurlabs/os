@@ -25,7 +25,9 @@
 #   Arch's repositories, so a provider here could be picked for a
 #   dependency on those names on a machine without this GPU. Mesa, in every
 #   install, provides them.
-# No lib32-: Simurvan has no multilib.
+# No lib32- package or dependency: [multilib] is on since ADR 0240, but
+# the 580 driver's 32-bit libraries are not built here (a lib32-
+# companion is later work), and a 64-bit package never depends on them.
 #
 # License: NVIDIA's own (LicenseRef-NVIDIA, its text in
 # /usr/share/licenses/nvidia-580xx-utils/LICENSE). Section 1.1(d) allows

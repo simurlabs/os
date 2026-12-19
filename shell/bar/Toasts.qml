@@ -24,7 +24,7 @@ PanelWindow {
     readonly property bool onThisScreen: !Hyprland.focusedMonitor || Hyprland.focusedMonitor.name === modelData.name
     readonly property var shown: onThisScreen ? Notifications.cards.slice(0, 3) : []
     readonly property int waiting: onThisScreen ? Math.max(0, Notifications.cards.length - 3) : 0
-    readonly property int barHeight: Layers.bar.height || 40
+    readonly property int barHeight: Layers.bar.height || 34
 
     WlrLayershell.namespace: "simurvan-notifications"
     WlrLayershell.layer: WlrLayer.Overlay

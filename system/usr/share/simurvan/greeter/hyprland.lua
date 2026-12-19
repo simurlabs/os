@@ -54,6 +54,9 @@ hl.config({
     debug = { disable_logs = false, enable_stdout_logs = true },
 })
 
+-- The cursor on a virtual GPU whose hardware cursor lags (ADR 0242).
+require("/usr/share/simurvan/hypr/gpu").apply_greeter()
+
 local layers = require("/usr/share/simurvan/hypr/layers")
 layers.load("monitors", { "machine" })
 layers.load("env", { "machine" })

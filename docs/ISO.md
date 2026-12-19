@@ -329,6 +329,10 @@ it is recorded. What the code does:
   or more CPUs. An app you start from your own key needs `simurvan.client`
   in front of it (see `keys.lua`) to draw the same way; apps started
   through D-Bus get the variables anyway.
+- **The lock screen** is the one exception (ADR 0243): it starts on the
+  GPU when the desktop draws with it, and when it dies, its guard starts
+  it again in software (`journalctl --user -t simurvan-lock` says so), at
+  most four times; the way that worked is kept until you log out.
 - **Simurvan's own Hyprland** (ADR 0038) carries a patch for the cause: it
   releases the TTM surface handles vmwgfx hands out
   (`DRM_VMW_UNREF_SURFACE` when `GEM_CLOSE` fails with `EINVAL` on vmwgfx),
