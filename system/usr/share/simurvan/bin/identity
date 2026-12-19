@@ -1,0 +1,34 @@
+#!/bin/bash
+# Names the installed system Simurvan where the boot shows a name (ADR
+# 0070): systemd's "Welcome to …!" and the initramfs' initrd-release read
+# /etc/os-release, the consoles' login banner is /etc/issue. Arch's
+# filesystem package ships both as Arch Linux's, with the kernel's -arch
+# release in the banner; this replaces them after every transaction that
+# installs or upgrades filesystem (40-simurvan-identity.hook), before
+# mkinitcpio's hook copies os-release into a new initramfs.
+#
+# ID_LIKE=arch keeps the attribution and what tools test for an Arch base;
+# `simurvan doctor` accepts ID=simurvan with it.
+#
+#   identity [ROOT]    ROOT is / unless given (tests)
+set -euo pipefail
+
+root=${1:-}
+
+# filesystem ships /etc/os-release as a link to /usr/lib/os-release, which
+# it owns: the link is replaced, the file it points at is left to pacman.
+rm -f -- "$root/etc/os-release"
+cat >"$root/etc/os-release" <<'END'
+NAME="Simurvan"
+PRETTY_NAME="Simurvan"
+ID=simurvan
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;217;182;108"
+HOME_URL="https://github.com/simurlabs/os"
+BUG_REPORT_URL="https://github.com/simurlabs/os/issues"
+END
+
+# /etc/issue is a backup file of filesystem: pacman keeps this one and
+# leaves its own as issue.pacnew.
+printf 'Simurvan (\\l)\n\n' >"$root/etc/issue"

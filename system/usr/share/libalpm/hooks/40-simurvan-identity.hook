@@ -1,0 +1,16 @@
+# Simurvan: name the system Simurvan in /etc/os-release and /etc/issue,
+# which Arch's filesystem package writes as Arch Linux's (ADR 0070). Runs
+# before 90-mkinitcpio-install.hook (hooks run in file name order), so a
+# new initramfs carries Simurvan's initrd-release.
+
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = usr/lib/os-release
+Target = usr/share/simurvan/bin/identity
+
+[Action]
+Description = Naming the system Simurvan...
+When = PostTransaction
+Exec = /usr/share/simurvan/bin/identity

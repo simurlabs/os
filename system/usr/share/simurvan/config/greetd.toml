@@ -1,0 +1,29 @@
+# greetd for Simurvan (ADR 0014): greetd only authenticates and starts the
+# session; the login screen is Simurvan's own (/usr/share/simurvan/bin/greeter).
+# Used through /usr/lib/systemd/system/greetd.service.d/simurvan.conf;
+# /etc/greetd/config.toml is not read.
+
+[general]
+# ADR 0181: the person's login goes through /etc/pam.d/simurvan-login,
+# greetd's own PAM stack and one step after it: root holds the display for
+# the desktop once the password is accepted (bin/login-hold). greetd
+# refuses to start without that file (the text login then takes tty1, ADR
+# 0050); the simurvan package ships both.
+service = "simurvan-login"
+
+[terminal]
+vt = 1
+# ADR 0041, ADR 0049: tty1 stays in the graphics mode the boot screen left
+# it in (plymouth quit --retain-splash), so the kernel's console is not put
+# in front of the boot screen's frame. Simurvan's greetd knows this key
+# (packaging/greetd); greetd without it ignores it and sets text mode as
+# before. The text login sets text mode itself (bin/greeter, console_text).
+keep_graphics_mode = true
+
+[default_session]
+command = "/usr/share/simurvan/bin/greeter"
+user = "greeter"
+# The login screen's own session goes through greetd's PAM stack, as it did
+# before ADR 0181 (Arch ships no greetd-greeter, so greetd fell back to its
+# general service, which is now simurvan-login).
+service = "greetd"

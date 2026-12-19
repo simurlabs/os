@@ -1,0 +1,15 @@
+# Simurvan: try the hardware plan's waiting rows a minute after boot and
+# every minute after the last try ended, until they are installed (ADR 0045).
+# The installer enables it only when a row waits; the service disables it
+# once nothing does. A run with no network, or inside its back-off, ends at
+# once.
+[Unit]
+Description=Simurvan drivers that wait for a network, every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

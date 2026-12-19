@@ -1,0 +1,85 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Simurvan's build of greetd (ADR 0041, ADR 0049): greetd's own release,
+# built on Simurvan's Arch snapshot as Arch builds it
+# (gitlab.archlinux.org/archlinux/packaging/packages/greetd, 0BSD), with one
+# patch of Simurvan's, and served from the [simurvan] repository, which
+# pacman reads before Arch's.
+#
+# keep-graphics-mode.patch: `keep_graphics_mode = true` in [terminal] leaves
+# the VT in the mode the boot screen left it in (graphics) instead of
+# setting text mode before each session, so the kernel's console is not put
+# in front of the boot screen's frame. Unset, greetd is upstream's. Simurvan
+# sets it (system/usr/share/simurvan/config/greetd.toml); its text login
+# sets text mode itself (bin/greeter). Arch's greetd-agreety, the text
+# login, is used as Arch builds it: it talks to greetd over its socket only.
+#
+# The version is the snapshot's greetd with Arch's pkgrel and one more
+# number: 0.10.3-2.1 is Arch's 0.10.3-2 with this patch. When the snapshot
+# moves to another greetd (or Arch rebuilds it), packaging/move-snapshot.sh
+# follows Arch's pkgrel or stops for a new pkgver here (the patch is then
+# checked against the new source by tests/handoff_patches_test.sh).
+
+pkgname=greetd
+pkgver=0.10.3
+pkgrel=2.1
+pkgdesc='Generic greeter daemon (Simurvan build: keep_graphics_mode)'
+# x86_64 only: aarch64 keeps Arch Linux ARM's greetd for now (the setting
+# is then ignored and the VT goes to text mode as before).
+arch=(x86_64)
+url='https://git.sr.ht/~kennylevinsen/greetd'
+license=(GPL-3.0-only)
+options=(!debug)
+# Arch's greetd depends on its text greeter (greetd-agreety, which provides
+# greetd-greeter); Simurvan's login falls back to it.
+depends=(glibc
+         libgcc
+         systemd
+         pam
+         greetd-agreety
+         greetd-greeter)
+makedepends=(cargo
+             scdoc)
+backup=(etc/greetd/config.toml
+        etc/pam.d/greetd)
+_archive="$pkgname-$pkgver"
+_arch=https://gitlab.archlinux.org/archlinux/packaging/packages/greetd/-/raw/0.10.3-2
+source=("$_archive.tar.gz::$url/archive/$pkgver.tar.gz"
+        "greetd.sysusers::$_arch/greetd.sysusers"
+        "greetd.pam::$_arch/greetd.pam"
+        keep-graphics-mode.patch)
+sha256sums=('ee5cb70e0add4ca9c9fe57e47581ab0002d44c07743fb5492469f3b570db640b'
+            '896b7c9b5ec9c9c5795842db9b0f0d792b9d0ceda35891c5c169a9150795b8d1'
+            '993a3096c2b113e6800f2abbd5d4233ebf1a97eef423990d3187d665d3490b92'
+            '4a966b3b232665b7f6128ed75452890b70e191acc94ad9101bd9b2abfead670d')
+
+prepare() {
+	cd "$_archive" || return 1
+	patch -Np1 -i "$srcdir/keep-graphics-mode.patch"
+	sed -i -e '/feature.doc_cfg/d' greetd_ipc/src/lib.rs
+	cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+	cd "$_archive" || return 1
+	cargo build --frozen --release --all-features
+	make -C man all
+}
+
+check() {
+	cd "$_archive" || return 1
+	cargo test --frozen --all-features
+	# The patched code is in the binary that is packaged: the probe of the
+	# ISO E2E (tests/e2e/handoff-lib.sh, vt_graphics) reads this key there.
+	grep -aq 'keep_graphics_mode' target/release/greetd
+}
+
+package() {
+	cd "$_archive" || return 1
+	install -Dm0755 -t "$pkgdir/usr/bin/" target/release/greetd
+	install -Dm0644 -t "$pkgdir/usr/lib/systemd/system/" greetd.service
+	install -Dm0644 -t "$pkgdir/etc/greetd/" config.toml
+	install -Dm0644 "$srcdir/greetd.pam" "$pkgdir/etc/pam.d/greetd"
+	install -Dm0644 "$srcdir/greetd.sysusers" "$pkgdir/usr/lib/sysusers.d/greetd.conf"
+	make -C man DESTDIR="$pkgdir" PREFIX=/usr install
+	find "$pkgdir" -type f -name '*agreety*' -delete
+}

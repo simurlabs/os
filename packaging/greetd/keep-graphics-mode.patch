@@ -1,0 +1,215 @@
+greetd: keep_graphics_mode in [terminal] (Simurvan, ADR 0041, ADR 0049)
+
+greetd sets the VT of each session to text mode before starting it
+(session/worker.rs, "for compatibility"). On a VT a boot splash left in
+graphics mode (plymouth quit --retain-splash), the kernel then forces its
+console onto the display, over the splash's last frame, before the
+greeter's compositor can take it over.
+
+With `keep_graphics_mode = true` in [terminal], the worker leaves the VT in
+the mode it is in. Unset or false: upstream behaviour, unchanged. When greetd
+cannot start the greeter at all it still resets the VT to text mode
+(server.rs, reset_vt), so its error shows. A greeter that falls back to a
+textual login sets text mode itself.
+
+greetd is Kenny Levinsen's (https://git.sr.ht/~kennylevinsen/greetd),
+GPL-3.0-only; this patch is under the same license, to be offered upstream.
+Against greetd 0.10.3; upstream main (0.10.3-29-g9cba565) has no such
+setting either.
+
+diff --git a/greetd/src/config/mod.rs b/greetd/src/config/mod.rs
+index 2d1d645..2c2fbcf 100644
+--- a/greetd/src/config/mod.rs
++++ b/greetd/src/config/mod.rs
+@@ -50,6 +50,10 @@ pub struct ConfigInternal {
+ pub struct ConfigTerminal {
+     pub vt: VtSelection,
+     pub switch: bool,
++    /// Simurvan: leave the VT in the kernel display mode it is in (graphics,
++    /// when a boot splash retained it) instead of setting text mode before
++    /// each session. Off unless set: upstream behaviour.
++    pub keep_graphics_mode: bool,
+ }
+ 
+ #[derive(Debug, Eq, PartialEq)]
+@@ -186,6 +190,11 @@ fn parse_config(config_str: &str) -> Result<ConfigFile, Error> {
+                 .unwrap_or(&"true")
+                 .parse()
+                 .map_err(|e| format!("could not parse switch: {}", e))?,
++            keep_graphics_mode: section
++                .get("keep_graphics_mode")
++                .unwrap_or(&"false")
++                .parse()
++                .map_err(|e| format!("could not parse keep_graphics_mode: {}", e))?,
+         }),
+         None => Err("no terminal specified"),
+     }?;
+@@ -293,6 +302,7 @@ command = \"agreety\"
+                 terminal: ConfigTerminal {
+                     vt: VtSelection::Specific(1),
+                     switch: true,
++                    keep_graphics_mode: false,
+                 },
+                 default_session: ConfigSession {
+                     command: "agreety".to_string(),
+@@ -322,6 +332,7 @@ user = \"john\"
+                 terminal: ConfigTerminal {
+                     vt: VtSelection::Specific(1),
+                     switch: true,
++                    keep_graphics_mode: false,
+                 },
+                 default_session: ConfigSession {
+                     command: "agreety".to_string(),
+@@ -355,6 +366,7 @@ runfile = \"/path/to/greetd.state\"
+                 terminal: ConfigTerminal {
+                     vt: VtSelection::Specific(1),
+                     switch: true,
++                    keep_graphics_mode: false,
+                 },
+                 default_session: ConfigSession {
+                     command: "agreety".to_string(),
+@@ -399,6 +411,7 @@ vt = 1
+                 terminal: ConfigTerminal {
+                     vt: VtSelection::Specific(1),
+                     switch: true,
++                    keep_graphics_mode: false,
+                 },
+                 default_session: ConfigSession {
+                     command: "agreety".to_string(),
+@@ -423,6 +436,7 @@ vt = next
+                 terminal: ConfigTerminal {
+                     vt: VtSelection::Next,
+                     switch: true,
++                    keep_graphics_mode: false,
+                 },
+                 default_session: ConfigSession {
+                     command: "agreety".to_string(),
+@@ -447,6 +461,7 @@ vt = current
+                 terminal: ConfigTerminal {
+                     vt: VtSelection::Current,
+                     switch: true,
++                    keep_graphics_mode: false,
+                 },
+                 default_session: ConfigSession {
+                     command: "agreety".to_string(),
+@@ -504,4 +519,20 @@ user = \"john\"
+         )
+         .is_err());
+     }
++
++    #[test]
++    fn keep_graphics_mode() {
++        let config = parse_config(
++            "
++[terminal]
++vt = 1
++keep_graphics_mode = true
++[default_session]
++command = \"agreety\"
++",
++        )
++        .expect("config didn't parse");
++        assert!(config.terminal.keep_graphics_mode);
++        assert!(parse_config("[terminal]\nvt = 1\nkeep_graphics_mode = maybe\n[default_session]\ncommand = \"agreety\"\n").is_err());
++    }
+ }
+diff --git a/greetd/src/server.rs b/greetd/src/server.rs
+index b215c4a..cb4ba94 100644
+--- a/greetd/src/server.rs
++++ b/greetd/src/server.rs
+@@ -127,6 +127,7 @@ fn get_tty(config: &Config) -> Result<TerminalMode, Error> {
+                         path: term_name,
+                         vt,
+                         switch: false,
++                        keep_graphics: config.file.terminal.keep_graphics_mode,
+                     }
+                 }
+                 Ok(term_name) if term_name.starts_with(PTS_PREFIX) => {
+@@ -143,6 +144,7 @@ fn get_tty(config: &Config) -> Result<TerminalMode, Error> {
+                         path: format!("/dev/tty{}", vt),
+                         vt,
+                         switch: false,
++                        keep_graphics: config.file.terminal.keep_graphics_mode,
+                     }
+                 }
+             }
+@@ -157,6 +159,7 @@ fn get_tty(config: &Config) -> Result<TerminalMode, Error> {
+                 path: format!("/dev/tty{}", vt),
+                 vt,
+                 switch: config.file.terminal.switch,
++                keep_graphics: config.file.terminal.keep_graphics_mode,
+             }
+         }
+         VtSelection::None => TerminalMode::Stdin,
+@@ -164,6 +167,7 @@ fn get_tty(config: &Config) -> Result<TerminalMode, Error> {
+             path: format!("/dev/tty{}", vt),
+             vt,
+             switch: config.file.terminal.switch,
++            keep_graphics: config.file.terminal.keep_graphics_mode,
+         },
+     };
+     return Ok(term);
+diff --git a/greetd/src/session/worker.rs b/greetd/src/session/worker.rs
+index 71c9d10..18c4e00 100644
+--- a/greetd/src/session/worker.rs
++++ b/greetd/src/session/worker.rs
+@@ -27,6 +27,8 @@ pub enum TerminalMode {
+         path: String,
+         vt: usize,
+         switch: bool,
++        #[serde(default)]
++        keep_graphics: bool,
+     },
+     Stdin,
+ }
+@@ -168,7 +170,12 @@ fn worker(sock: &UnixDatagram) -> Result<(), Error> {
+ 
+     match tty {
+         TerminalMode::Stdin => (),
+-        TerminalMode::Terminal { path, vt, switch } => {
++        TerminalMode::Terminal {
++            path,
++            vt,
++            switch,
++            keep_graphics,
++        } => {
+             // Tell PAM what TTY we're targetting, which is used by logind.
+             pam.set_item(PamItemType::TTY, &format!("tty{}", vt))?;
+             pam.putenv(&format!("XDG_VTNR={}", vt))?;
+@@ -179,7 +186,13 @@ fn worker(sock: &UnixDatagram) -> Result<(), Error> {
+             // Set the target VT mode to text for compatibility. Other login managers
+             // set this to graphics, but that disallows start of textual applications,
+             // which greetd aims to support.
+-            target_term.kd_setmode(terminal::KdMode::Text)?;
++            //
++            // Simurvan: with keep_graphics_mode, the VT keeps the mode it is in, so
++            // a boot splash's retained frame is not replaced by the kernel console
++            // (a textual session then sets text mode itself).
++            if !keep_graphics {
++                target_term.kd_setmode(terminal::KdMode::Text)?;
++            }
+ 
+             // Clear TTY so that it will be empty when we switch to it.
+             target_term.term_clear()?;
+diff --git a/man/greetd-5.scd b/man/greetd-5.scd
+index 29b7045..a7b9c07 100644
+--- a/man/greetd-5.scd
++++ b/man/greetd-5.scd
+@@ -47,6 +47,17 @@ This section contains terminal configuration.
+ 
+ 	Default is true.
+ 
++*keep_graphics_mode* = true|false
++	Whether to leave *vt* in the kernel display mode it is in when a session
++	starts, instead of setting it to text mode. When a boot splash leaves *vt*
++	in graphics mode (plymouth quit --retain-splash), a graphical greeter can
++	then take over its last frame without the kernel console showing in
++	between. A greeter that falls back to a textual login must set text mode
++	itself. If greetd cannot start the greeter at all, it sets text mode as
++	always.
++
++	Default is false.
++
+ ## general
+ 
+ This section contains general configuration that does not fit in other sections

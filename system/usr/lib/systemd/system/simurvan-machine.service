@@ -1,0 +1,21 @@
+# Simurvan: the machine layer (ADR 0028). At every boot, before the login
+# screen, `simurvan machine detect` writes what this machine's screens and
+# GPU need into /etc/simurvan: monitors.lua (each screen's scale from its
+# real size), env.lua (GPU fallbacks such as software rendering on VMware)
+# and machine.txt. A file there without Simurvan's first line is the
+# admin's and is kept. A disk moved to another machine is right on its
+# first boot there. It writes into @, so it waits for an unfinished update
+# to be undone there first (audit RX-SY-7): a file it was writing, caught
+# in the undo's snapshot, would be deleted under it.
+[Unit]
+Description=Simurvan: this machine's screens and GPU (/etc/simurvan)
+After=systemd-udev-trigger.service systemd-modules-load.service local-fs.target simurvan-update-recover.service
+Before=display-manager.service greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/simurvan machine detect
+StandardOutput=journal
+
+[Install]
+WantedBy=multi-user.target

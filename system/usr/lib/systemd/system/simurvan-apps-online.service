@@ -1,0 +1,19 @@
+# Simurvan: apps from the network (ADR 0028 decision 6). Installs Chromium
+# through `simurvan update --add` once online; pending until then.
+[Unit]
+Description=Simurvan apps from the network (Chromium)
+Wants=network-online.target
+# An unfinished update is undone and a trial boot judged before this one
+# installs anything through simurvan update.
+After=network-online.target simurvan-update-recover.service simurvan-boot-check.service
+ConditionPathExists=/usr/share/simurvan/bin/apps-online
+
+[Service]
+# simple, not oneshot: the login screen never waits for a download.
+Type=simple
+ExecStart=/usr/share/simurvan/bin/apps-online
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

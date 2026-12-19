@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Apps that come from the network, not the ISO (ADR 0028 decision 6):
+# Chromium. Runs at boot once the network is up and installs through
+# `simurvan update --add`: the update's lock (never beside another update or
+# pacman), its snapshot pair, health check and undo, and the machine's own
+# Arch snapshot with pacman's signature checks; nothing else is upgraded.
+# Not installed yet (no network, the archive down, an installed package
+# behind its database) is not a failure of this boot: it is logged, doctor's
+# `apps` shows it as pending, and the next boot tries again. After a
+# success the service disables itself.
+# Another update holding the update's lock (simurvan-hardware-later
+# installing a driver at the same boot) is not "not yet": it is waited for,
+# up to LOCK_WAIT, then tried again in this same boot (audit SH-M3).
+set -Euo pipefail
+LOCK_WAIT=${SIMURVAN_APPS_LOCK_WAIT:-3600}
+RETRY_WAIT=${SIMURVAN_APPS_RETRY_WAIT:-30}
+# simurvan update's own words when another update holds its lock
+# (crates/simurvan-system/src/update.rs, lock()).
+# shellcheck disable=SC2016  # the backticks are literal, as simurvan prints them
+BUSY_LINE='another `simurvan update` is running'
+apps=(chromium)
+missing=()
+for app in "${apps[@]}"; do
+    pacman -Qq "$app" >/dev/null 2>&1 || missing+=("$app")
+done
+if ((${#missing[@]})); then
+    echo "installing: ${missing[*]}"
+    out=$(mktemp)
+    trap 'rm -f -- "$out"' EXIT
+    end=$((SECONDS + LOCK_WAIT))
+    waited=0
+    while :; do
+        # The update's own lines go to the journal as they come (a download
+        # takes a while); a copy is kept to tell a held lock from the rest.
+        simurvan update --yes --add "${missing[@]}" 2>&1 | tee -- "$out"
+        rc=${PIPESTATUS[0]}
+        ((rc == 0)) && break
+        if grep -qF -- "$BUSY_LINE" "$out" && ((SECONDS < end)); then
+            ((waited)) || echo "another update holds the lock; waiting for it (up to $LOCK_WAIT s)"
+            waited=1
+            sleep "$RETRY_WAIT"
+            continue
+        fi
+        echo "pending: ${missing[*]} not installed yet; trying again at the next boot" >&2
+        exit 0
+    done
+fi
+echo "installed: ${apps[*]}"
+# --no-reload: this runs at boot, where a daemon-reload stalls every other
+# job (bin/firstboot); the link is gone either way, the next boot reads it.
+systemctl disable --no-reload simurvan-apps-online.service

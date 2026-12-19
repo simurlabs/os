@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# The environment of Hyprland's clients on this machine (ADR 0036): the
+# login screen, the shell, the apps the keys open and, through systemd and
+# D-Bus, the apps those start. Never Hyprland itself: a compositor given
+# LIBGL_ALWAYS_SOFTWARE has no renderer left (aquamarine #360).
+#
+#   client-env CMD [ARG...]   run CMD with it
+#   client-env --print        print it, one KEY=value per line
+#   client-env --push         hand it to the user's systemd manager and to
+#                             D-Bus activation (Nautilus, the portals)
+#   client-env --gpu          this machine's GPUs as one line
+#                             ("vmwgfx 0x15ad:0x0405"): what the login
+#                             screen's memory is kept for
+#
+# It is /etc/simurvan/client.env (the machine layer, written by `simurvan
+# machine detect`), plus the software set below when
+# SIMURVAN_CLIENT_SOFTWARE=1: VMware's GPU (vmwgfx, ADR 0038), or the
+# login screen's or the shell's watchdog found that nothing was drawn with
+# the GPU. Only a watchdog's verdict also sets SIMURVAN_CLIENT_FORCED=1,
+# which --push hands to systemd's user manager too (for hypridle's lock,
+# bin/lock, ADR 0243); it adds nothing to the environment printed here.
+set -u
+
+FILE=${SIMURVAN_CLIENT_ENV:-/etc/simurvan/client.env}
+# The same set as CLIENT_SOFTWARE in crates/simurvan-cli/src/machine.rs
+# (a unit test there keeps them equal).
+SOFTWARE=(LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software GSK_RENDERER=cairo)
+
+declare -A value=()
+order=()
+add() { # add KEY=value: a later one wins, in the first one's place
+    local k=${1%%=*}
+    [[ -v "value[$k]" ]] || order+=("$k")
+    value[$k]=${1#*=}
+}
+if [[ -r $FILE ]]; then
+    while IFS= read -r line || [[ -n $line ]]; do
+        [[ $line =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] && add "$line"
+    done <"$FILE"
+fi
+if [[ ${SIMURVAN_CLIENT_SOFTWARE:-} == 1 ]]; then
+    for v in "${SOFTWARE[@]}"; do add "$v"; done
+fi
+vars=()
+for k in "${order[@]}"; do vars+=("$k=${value[$k]}"); done
+
+# The GPUs in the order of their devices' sysfs paths (PCI addresses
+# first, then platform devices such as simpledrm), never of their card
+# numbers: DRM numbers cards as their drivers bind, which on a hybrid
+# laptop can change from boot to boot, and card10 sorts before card2. The
+# line is the key the greeter and the session remember "software" under
+# (audit SH-L1).
+gpu_line() {
+    local c drv ids line='' entry
+    local -a found=()
+    for c in "${SIMURVAN_SYS:-/sys}"/class/drm/card*; do
+        [[ ${c##*/} == *-* || ! -e $c/device ]] && continue
+        drv=$(readlink -- "$c/device/driver" 2>/dev/null)
+        drv=${drv##*/}
+        # A PCI GPU by its ids; the firmware's framebuffer (simpledrm on
+        # simple-framebuffer, ADR 0050) has none, and is named alone.
+        ids=
+        [[ -r $c/device/vendor ]] && ids=" $(cat -- "$c/device/vendor" 2>/dev/null || true):$(cat -- "$c/device/device" 2>/dev/null || true)"
+        found+=("$(realpath -- "$c/device" 2>/dev/null || echo "$c")"$'\t'"${drv:-no driver}$ids")
+    done
+    while IFS=$'\t' read -r _ entry; do
+        line+="${line:+, }$entry"
+    done < <(((${#found[@]})) && { printf '%s\n' "${found[@]}" || true; } | LC_ALL=C sort || true)
+    printf '%s\n' "${line:-none}"
+}
+
+case ${1:-} in
+    '')
+        printf 'usage: client-env CMD [ARG...] | --print | --push | --gpu\n' >&2
+        exit 2
+        ;;
+    --gpu)
+        gpu_line
+        exit 0
+        ;;
+    --print)
+        ((${#vars[@]} == 0)) || printf '%s\n' "${vars[@]}"
+        exit 0
+        ;;
+    --push)
+        forced=()
+        rc=0
+        if [[ ${SIMURVAN_CLIENT_FORCED:-} == 1 ]]; then
+            forced=(SIMURVAN_CLIENT_FORCED)
+        else
+            # No verdict this session: a marker an earlier session left in a
+            # user manager that outlived it (lingering, a quick login again)
+            # must not start this session's lock in software first.
+            systemctl --user unset-environment SIMURVAN_CLIENT_FORCED || rc=1
+        fi
+        ((${#vars[@]} == 0 && ${#forced[@]} == 0)) && exit "$rc"
+        env "${vars[@]}" systemctl --user import-environment "${order[@]}" "${forced[@]}" || rc=1
+        ((${#vars[@]} == 0)) || dbus-update-activation-environment "${vars[@]}" || rc=1
+        exit "$rc"
+        ;;
+    *) ;; # a command: run below, with the variables in front
+esac
+((${#vars[@]} == 0)) && exec "$@"
+exec env "${vars[@]}" "$@"

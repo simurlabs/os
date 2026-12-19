@@ -1,0 +1,28 @@
+# Simurvan (audit UI-4): empty the login screen's caches after every
+# package transaction. The user `greeter` keeps Qt's compiled QML, Mesa's
+# shaders and fontconfig's cache in /var/lib/simurvan/greeter/cache from
+# boot to boot (ADR 0076 decision 5), and they are only as good as the Qt,
+# Mesa and Simurvan they were made by; anything a compromised greeter left
+# there lasts at most until the next update. The next start of the login
+# screen makes them again. rm never follows a link it meets, the named one
+# included.
+#
+# The login screen's software verdict goes too (ADR 0159, audit RX-UI-4):
+# `software` (kept for this GPU after a start that drew nothing and a
+# software start that drew) and `drew-nothing` (the retry still due). One
+# slow or broken start no longer pins software rendering, on the login
+# screen and the desktop, until the GPU changes: the start after an update
+# proves the GPU again with the new Qt, Mesa and Simurvan, and falls back
+# as before when it draws nothing.
+
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = *
+
+[Action]
+Description = Emptying the login screen's caches and software verdict (Simurvan)...
+When = PostTransaction
+Exec = /usr/bin/rm -rf --one-file-system /var/lib/simurvan/greeter/cache /var/lib/simurvan/greeter/software /var/lib/simurvan/greeter/drew-nothing

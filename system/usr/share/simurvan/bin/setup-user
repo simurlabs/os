@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Set up Simurvan for the current user: system.toml, generated theme files,
+# the small user entry files and the user layer (ADR 0028): one short
+# commented file per section in ~/.config/simurvan, loaded after the
+# system's and the machine's part of that section. The system part of
+# every config lives read-only in /usr/share/simurvan and is never copied
+# here.
+# Never overwrites a file the user already has, except generated theme
+# files, which belong to simurvan.
+#
+#   setup-user --drop-desktop-start
+#       only removes the desktop start earlier versions put in
+#       ~/.bash_profile (below); run for each person by the simurvan
+#       package on upgrade, as that person
+set -Eeuo pipefail
+
+# Earlier versions (before ADR 0014's greetd) appended a block to
+# ~/.bash_profile that exec'd Hyprland on any login on tty1. With greetd it
+# only ever runs at the text login, which comes when the desktop could not
+# start on this screen: it started the failing desktop again, and the
+# person never got a shell (ADR 0056). Removed when it is exactly the block
+# simurvan wrote; a block the person changed is theirs and left alone.
+readonly START_MARK='# simurvan: start desktop on tty1'
+drop_desktop_start() {
+    local p=$HOME/.bash_profile tmp
+    [[ -f $p && ! -L $p ]] || return 0
+    grep -qxF -- "$START_MARK" "$p" || return 0
+    tmp=$(mktemp -- "$p.XXXXXX")
+    if ! awk -v mark="$START_MARK" '
+        { line[NR] = $0 }
+        END {
+            l2 = "if [[ -z ${WAYLAND_DISPLAY:-} && ${XDG_VTNR:-0} -eq 1 ]] && command -v start-hyprland >/dev/null; then"
+            l3 = "    exec start-hyprland"
+            for (i = 1; i <= NR; i++) {
+                if (line[i] == mark && line[i + 1] == l2 && line[i + 2] == l3 && line[i + 3] == "fi") {
+                    if (n > 0 && out[n] == "") n--
+                    i += 3; found = 1; continue
+                }
+                out[++n] = line[i]
+            }
+            for (i = 1; i <= n; i++) print out[i]
+            exit (found ? 0 : 3)
+        }' "$p" >"$tmp"; then
+        rm -f -- "$tmp"
+        printf 'setup-user: %s has a changed simurvan desktop start; left as it is\n' "$p" >&2
+        return 0
+    fi
+    chmod --reference="$p" -- "$tmp" && mv -f -- "$tmp" "$p"
+}
+
+if [[ ${1:-} == --drop-desktop-start ]]; then
+    drop_desktop_start
+    exit 0
+fi
+
+: "${XDG_CONFIG_HOME:=$HOME/.config}"
+readonly SKEL=${SIMURVAN_SKEL:-/usr/share/simurvan/skel}
+# The theme is system.toml's appearance.theme (ADR 0064); SIMURVAN_THEME
+# overrides it (screenshots, tests) until the next login, which applies
+# appearance.theme again (ADR 0080).
+readonly THEME=${SIMURVAN_THEME:-}
+readonly C=$XDG_CONFIG_HOME
+
+place() { # place <skel file> <dest>: copy unless the user has one
+    [[ -e $2 ]] && return 0
+    install -Dm644 -- "$SKEL/$1" "$2"
+}
+
+simurvan config init >/dev/null 2>&1 || true   # exits 1 if one exists; fine
+
+# Generated from the theme, all nineteen (hypr/simurvan-theme.lua,
+# hypr/simurvan-hyprlock-theme.conf, simurvan/theme.json, foot/, fuzzel/
+# and mako/simurvan-theme*, simurvan/nvim-theme.lua for Simurvan's
+# Neovim, ADR 0235, and since ADR 0237 the apps': gtk-4.0/, btop/, bat/,
+# mpv/, simurvan/fzf-theme, simurvan/lazygit-theme.yml, zed/themes/,
+# qt6ct/colors/, qutebrowser/simurvan-theme.py, GTK 3's theme Simurvan
+# under ~/.local/share/themes, and imv/config and lazydocker/config.yml,
+# each the app's one config, written only while it is not one of the
+# person's own): each written unless it already holds the theme's text, a
+# changed one kept as .bak (.bak.1, ... when taken), and recorded so that
+# each login writes only what changed (ADR 0080). The same run places
+# hypr/hyprlock.conf from skel when there is none: the lock screen is the
+# person's and sources the generated file (ADR 0137); and gtk-4.0/gtk.css,
+# btop/btop.conf, mpv/mpv.conf, qt6ct/qt6ct.conf, zed/settings.json,
+# qutebrowser/config.py, each taking in the theme's file, and Code's
+# settings.json (dark or light) the same way (ADR 0237). It sets GSettings'
+# color-scheme and gtk-theme for this account.
+simurvan theme apply --force ${THEME:+--theme "$THEME"}
+
+# Entry files the user owns.
+place hypr/hyprland.lua "$C/hypr/hyprland.lua"
+place hypr/user.lua "$C/hypr/user.lua"
+# The terminal (ADR 0219). foot.ini is the person's and includes
+# Simurvan's look and the theme; one left exactly as earlier versions wrote
+# it (Simurvan's look pasted in) is replaced by the one that includes it,
+# so the look follows updates. One the person changed is kept.
+readonly FOOT_BEFORE=05d6035ab60495685890fa05bf29f999505e840c3796e6b50559eff079e34f5d
+if [[ -f $C/foot/foot.ini ]]; then
+    foot_sum=$(sha256sum -- "$C/foot/foot.ini" 2>/dev/null) || foot_sum=
+    if [[ $foot_sum == "$FOOT_BEFORE "* ]]; then
+        install -Dm644 -- "$SKEL/foot/foot.ini" "$C/foot/foot.ini"
+    fi
+fi
+place foot/foot.ini "$C/foot/foot.ini"
+# The shell: ~/.bashrc reads Simurvan's (history search on Up and Down, the
+# prompt) with one line, added once; what the person sets after it wins.
+readonly BASHRC_LINE='[[ -r /usr/share/simurvan/bash/bashrc ]] && . /usr/share/simurvan/bash/bashrc  # Simurvan (ADR 0219)'
+# A ~/.bashrc that is a link (kept in someone's own dotfiles) is left alone.
+if [[ ! -L $HOME/.bashrc ]] && ! grep -qF -- '/usr/share/simurvan/bash/bashrc' "$HOME/.bashrc" 2>/dev/null; then
+    printf '\n%s\n' "$BASHRC_LINE" >>"$HOME/.bashrc"
+fi
+
+# The user layer: one file per section, a stub with an example. Never
+# overwritten; a missing one is simply not loaded.
+for f in monitors env input look apps autostart rules keys; do
+    place "simurvan/$f.lua" "$C/simurvan/$f.lua"
+done
+place simurvan/bar.json "$C/simurvan/bar.json"
+place simurvan/panels.json "$C/simurvan/panels.json"
+
+# Default apps for files and links opened from other apps (Nautilus,
+# Chromium, Neovim), and Chromium on Wayland. Only when the user has no
+# choices of their own yet.
+place mimeapps.list "$C/mimeapps.list"
+place chromium/chromium-flags.conf "$C/chromium-flags.conf"
+
+# Earlier versions wrote mako's whole config, and a fuzzel.ini with the
+# theme colors pasted in, so a theme change never reached them. Move such a
+# file aside (kept as .bak) for the user-owned one that includes the theme.
+migrate() { # migrate <file> <marker>
+    [[ -f $1 ]] && grep -qF -- "$2" "$1" || return 0
+    mv -f -- "$1" "$1.bak"
+}
+migrate "$C/mako/config" 'Generated by `simurvan theme render mako'
+migrate "$C/fuzzel/fuzzel.ini" 'Generated by `simurvan theme render fuzzel'
+place mako/config "$C/mako/config"
+place fuzzel/fuzzel.ini "$C/fuzzel/fuzzel.ini"
+
+# The desktop is started by greetd (ADR 0014), never by a login shell.
+drop_desktop_start

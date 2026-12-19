@@ -1,0 +1,576 @@
+//! The Simurvan menu's Install section (ADR 0234): apps a person may add
+//! or remove with one tap, each a few packages from Arch's repositories.
+//!
+//! The list is `/usr/share/simurvan/apps.json` (the copy this program was
+//! built with when that is missing). `simurvan apps --json` gives it to the
+//! shell with what is installed and how much each would take;
+//! `simurvan apps add ID...` installs through `simurvan update --add` (its
+//! lock, snapshot pair, health check and undo); `simurvan apps remove
+//! ID...` takes the packages out again, never one the base set (ADR 0222)
+//! or another installed app still uses.
+use serde::{Deserialize, Serialize};
+use simurvan_system::Arch;
+use simurvan_system::baseline;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::Path;
+use std::process::{Command, ExitCode};
+
+/// The list as this program was built with it.
+pub const CATALOG: &str = include_str!("../../../system/usr/share/simurvan/apps.json");
+/// Where the simurvan package ships it.
+pub const SHIPPED: &str = "/usr/share/simurvan/apps.json";
+
+/// Podman's `docker` command: Docker's own replaces it (ADR 0234).
+const PODMAN_DOCKER: &str = "podman-docker";
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Section {
+    pub id: String,
+    pub title: String,
+    pub icon: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct App {
+    pub id: String,
+    pub title: String,
+    /// The letters on its tile when its name's do not say it (C++, JS).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mark: String,
+    pub section: String,
+    pub about: String,
+    pub packages: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Catalog {
+    pub sections: Vec<Section>,
+    pub apps: Vec<App>,
+}
+
+fn valid_name(p: &str) -> bool {
+    !p.is_empty()
+        && !p.starts_with('-')
+        && p.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "@._+-".contains(c))
+}
+
+/// The base set every machine of `arch` has (ADR 0222, ADR 0233).
+fn base_set(arch: Arch) -> BTreeSet<String> {
+    baseline::package_list(arch, baseline::BASE_TXT)
+        .into_iter()
+        .collect()
+}
+
+impl Catalog {
+    /// Read and check `text`: ids once each, every app in a section that
+    /// exists, package names pacman takes, and none of the base set (an
+    /// app's Remove must never take a package every machine has).
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let c: Self = serde_json::from_str(text).map_err(|e| format!("apps.json: {e}"))?;
+        let sections: BTreeSet<&str> = c.sections.iter().map(|s| s.id.as_str()).collect();
+        if sections.len() != c.sections.len() {
+            return Err("apps.json: a section id is there twice".into());
+        }
+        let base = base_set(Arch::X86_64);
+        let mut ids = BTreeSet::new();
+        for a in &c.apps {
+            if !ids.insert(a.id.as_str()) {
+                return Err(format!("apps.json: {} is there twice", a.id));
+            }
+            if !sections.contains(a.section.as_str()) {
+                return Err(format!(
+                    "apps.json: {} is in no section ({})",
+                    a.id, a.section
+                ));
+            }
+            if a.packages.is_empty() {
+                return Err(format!("apps.json: {} has no packages", a.id));
+            }
+            for p in &a.packages {
+                if !valid_name(p) {
+                    return Err(format!("apps.json: {}: \"{p}\" is no package name", a.id));
+                }
+                if base.contains(p) {
+                    return Err(format!(
+                        "apps.json: {}: {p} is in the base set every machine has",
+                        a.id
+                    ));
+                }
+            }
+        }
+        Ok(c)
+    }
+
+    /// The shipped list, else the one built in.
+    pub fn load() -> Result<Self, String> {
+        let text = std::fs::read_to_string(SHIPPED).unwrap_or_else(|_| CATALOG.to_owned());
+        Self::parse(&text)
+    }
+
+    fn find(&self, id: &str) -> Result<&App, String> {
+        self.apps
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or_else(|| format!("no app \"{id}\" (simurvan apps lists them)"))
+    }
+}
+
+/// An app is installed when every one of its packages is.
+pub fn is_installed(app: &App, have: &BTreeSet<String>) -> bool {
+    app.packages.iter().all(|p| have.contains(p))
+}
+
+/// What `add` does: packages to take out first (Podman's `docker` when
+/// Docker comes), the packages to install, and whether Docker is set up
+/// after.
+#[derive(Debug, PartialEq, Eq)]
+pub struct AddPlan {
+    pub remove_first: Vec<String>,
+    pub install: Vec<String>,
+    pub docker: bool,
+}
+
+pub fn plan_add(c: &Catalog, ids: &[String], have: &BTreeSet<String>) -> Result<AddPlan, String> {
+    let mut install = Vec::new();
+    let mut docker = false;
+    for id in ids {
+        let a = c.find(id)?;
+        docker |= a.packages.iter().any(|p| p == "docker");
+        for p in &a.packages {
+            if !have.contains(p) && !install.contains(p) {
+                install.push(p.clone());
+            }
+        }
+    }
+    let remove_first = if docker && have.contains(PODMAN_DOCKER) && !have.contains("docker") {
+        vec![PODMAN_DOCKER.to_owned()]
+    } else {
+        Vec::new()
+    };
+    Ok(AddPlan {
+        remove_first,
+        install,
+        docker,
+    })
+}
+
+/// What `remove` takes out: the installed packages of `ids`, less those an
+/// installed app not being removed also has, and never one of the base
+/// set.
+pub fn plan_remove(
+    c: &Catalog,
+    ids: &[String],
+    have: &BTreeSet<String>,
+    base: &BTreeSet<String>,
+) -> Result<Vec<String>, String> {
+    let mut gone = Vec::new();
+    for id in ids {
+        c.find(id)?;
+    }
+    let kept: BTreeSet<&str> = c
+        .apps
+        .iter()
+        .filter(|a| !ids.contains(&a.id) && is_installed(a, have))
+        .flat_map(|a| a.packages.iter().map(String::as_str))
+        .collect();
+    for id in ids {
+        for p in &c.find(id)?.packages {
+            if have.contains(p)
+                && !kept.contains(p.as_str())
+                && !base.contains(p)
+                && !gone.contains(p)
+            {
+                gone.push(p.clone());
+            }
+        }
+    }
+    Ok(gone)
+}
+
+/// `pacman -Si`'s "Installed Size" for each package it names, as written
+/// (`123.45 MiB`), read with the C locale.
+pub fn sizes(si: &str) -> BTreeMap<String, f64> {
+    let mut out = BTreeMap::new();
+    let mut name = String::new();
+    for l in si.lines() {
+        let Some((k, v)) = l.split_once(':') else {
+            continue;
+        };
+        let (k, v) = (k.trim(), v.trim());
+        if k == "Name" {
+            v.clone_into(&mut name);
+        } else if k == "Installed Size" && !name.is_empty() {
+            let mut it = v.split_whitespace();
+            let n: f64 = it.next().and_then(|n| n.parse().ok()).unwrap_or(0.0);
+            let mib = match it.next() {
+                Some("B") => n / 1_048_576.0,
+                Some("KiB") => n / 1024.0,
+                Some("GiB") => n * 1024.0,
+                _ => n,
+            };
+            out.insert(std::mem::take(&mut name), mib);
+        }
+    }
+    out
+}
+
+/// A size in MiB the way the Install section shows it.
+pub fn size_words(mib: f64) -> String {
+    if mib <= 0.0 {
+        String::new()
+    } else if mib >= 1024.0 {
+        format!("{:.1} GB", mib / 1024.0)
+    } else {
+        format!("{} MB", mib.round().max(1.0))
+    }
+}
+
+#[derive(Serialize)]
+struct Row<'a> {
+    #[serde(flatten)]
+    app: &'a App,
+    installed: bool,
+    size: String,
+}
+
+#[derive(Serialize)]
+struct Listing<'a> {
+    sections: &'a [Section],
+    apps: Vec<Row<'a>>,
+}
+
+fn installed_now() -> BTreeSet<String> {
+    baseline::installed(Path::new("/"))
+}
+
+/// `simurvan apps [--json]`.
+pub fn list(json: bool) -> ExitCode {
+    let c = match Catalog::load() {
+        Ok(c) => c,
+        Err(e) => {
+            tell!("{e}");
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+    };
+    let have = installed_now();
+    let missing: BTreeSet<&str> = c
+        .apps
+        .iter()
+        .flat_map(|a| a.packages.iter())
+        .filter(|p| !have.contains(*p))
+        .map(String::as_str)
+        .collect();
+    // One call for every package not installed; with no synced database
+    // the sizes are left out, never guessed.
+    let si = if missing.is_empty() {
+        String::new()
+    } else {
+        Command::new("pacman")
+            .arg("-Si")
+            .args(&missing)
+            .env("LC_ALL", "C")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default()
+    };
+    let mib = sizes(&si);
+    let rows: Vec<Row> = c
+        .apps
+        .iter()
+        .map(|a| {
+            let installed = is_installed(a, &have);
+            let size = if installed {
+                0.0
+            } else {
+                a.packages
+                    .iter()
+                    .filter(|p| !have.contains(*p))
+                    .map(|p| mib.get(p).copied().unwrap_or(0.0))
+                    .sum()
+            };
+            Row {
+                app: a,
+                installed,
+                size: size_words(size),
+            }
+        })
+        .collect();
+    let text = if json {
+        match serde_json::to_string(&Listing {
+            sections: &c.sections,
+            apps: rows,
+        }) {
+            Ok(t) => t + "\n",
+            Err(e) => {
+                tell!("{e}");
+                return ExitCode::from(crate::EXIT_FAILED);
+            }
+        }
+    } else {
+        let mut t = String::new();
+        for s in &c.sections {
+            let _ = writeln!(t, "{}", s.title);
+            for r in rows.iter().filter(|r| r.app.section == s.id) {
+                let state = if r.installed {
+                    "installed".to_owned()
+                } else {
+                    r.size.clone()
+                };
+                let _ = writeln!(t, "  {:<12} {:<26} {}", r.app.id, r.app.title, state);
+            }
+        }
+        t
+    };
+    crate::emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS)
+}
+
+fn run(cmd: &str, args: &[&str]) -> bool {
+    match Command::new(cmd).args(args).status() {
+        Ok(s) if s.success() => true,
+        Ok(s) => {
+            tell!("{cmd} {}: exit {}", args.join(" "), s.code().unwrap_or(-1));
+            false
+        }
+        Err(e) => {
+            tell!("{cmd}: {e}");
+            false
+        }
+    }
+}
+
+/// The person who asked, under pkexec (`PKEXEC_UID`) or sudo
+/// (`SUDO_USER`): the one Docker's group is for.
+fn asking_user() -> Option<String> {
+    if let Ok(u) = std::env::var("SUDO_USER")
+        && !u.is_empty()
+        && u != "root"
+    {
+        return Some(u);
+    }
+    let uid = std::env::var("PKEXEC_UID").ok()?;
+    let out = Command::new("id").args(["-nu", &uid]).output().ok()?;
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!name.is_empty() && name != "root").then_some(name)
+}
+
+/// `simurvan apps add ID...`. Needs root.
+pub fn add(ids: &[String]) -> ExitCode {
+    let c = match Catalog::load() {
+        Ok(c) => c,
+        Err(e) => {
+            tell!("{e}");
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+    };
+    let plan = match plan_add(&c, ids, &installed_now()) {
+        Ok(p) => p,
+        Err(e) => {
+            tell!("{e}");
+            return ExitCode::from(crate::EXIT_USAGE);
+        }
+    };
+    if !plan.install.is_empty() {
+        for p in &plan.remove_first {
+            say!("Taking out {p}: Docker's own `docker` replaces it.");
+            if !run("pacman", &["-R", "--noconfirm", p]) {
+                return ExitCode::from(crate::EXIT_FAILED);
+            }
+        }
+        say!("Installing {}", plan.install.join(" "));
+        let code = crate::sys_cmds::update(false, true, None, plan.install.clone(), false);
+        if !crate::sys_cmds::kept(code) {
+            return code;
+        }
+    }
+    if plan.docker {
+        // Docker's engine starts on first use; the person may use it
+        // without sudo, as on any developer's machine (ADR 0234).
+        if !run("systemctl", &["enable", "--now", "docker.socket"]) {
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+        if let Some(u) = asking_user()
+            && run("usermod", &["-aG", "docker", &u])
+        {
+            say!("{u} is in the docker group from the next login.");
+        }
+    }
+    say!("Installed: {}", ids.join(" "));
+    ExitCode::SUCCESS
+}
+
+/// `simurvan apps remove ID...`. Needs root.
+pub fn remove(ids: &[String]) -> ExitCode {
+    let c = match Catalog::load() {
+        Ok(c) => c,
+        Err(e) => {
+            tell!("{e}");
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+    };
+    let have = installed_now();
+    let arch = Arch::HOST;
+    let gone = match plan_remove(&c, ids, &have, &base_set(arch)) {
+        Ok(g) => g,
+        Err(e) => {
+            tell!("{e}");
+            return ExitCode::from(crate::EXIT_USAGE);
+        }
+    };
+    if gone.is_empty() {
+        say!("Nothing to remove.");
+        return ExitCode::SUCCESS;
+    }
+    if gone.iter().any(|p| p == "docker") {
+        let _ = run(
+            "systemctl",
+            &["disable", "--now", "docker.socket", "docker.service"],
+        );
+    }
+    say!("Removing {}", gone.join(" "));
+    let mut args = vec!["-Rns", "--noconfirm"];
+    args.extend(gone.iter().map(String::as_str));
+    if !run("pacman", &args) {
+        return ExitCode::from(crate::EXIT_FAILED);
+    }
+    say!("Removed: {}", ids.join(" "));
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used)]
+    use super::*;
+
+    fn set(v: &[&str]) -> BTreeSet<String> {
+        v.iter().map(|s| (*s).to_owned()).collect()
+    }
+    fn ids(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_shipped_list_is_whole() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        assert_eq!(c.sections.len(), 7);
+        assert!(c.apps.len() >= 40, "{}", c.apps.len());
+        for s in &c.sections {
+            assert!(
+                c.apps.iter().any(|a| a.section == s.id),
+                "{} is empty",
+                s.id
+            );
+        }
+        // Each language brings what the editor needs where Arch has it.
+        let rust = c.find("rust").expect("rust");
+        assert!(rust.packages.contains(&"rust-analyzer".to_owned()));
+        let go = c.find("go").expect("go");
+        assert!(go.packages.contains(&"gopls".to_owned()));
+    }
+
+    #[test]
+    fn a_broken_list_is_refused_with_its_reason() {
+        let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
+        let with = |apps: &str| base.replace("APPS", apps);
+        let one = r#"{"id":"a","title":"A","section":"s","about":"","packages":["x"]}"#;
+        assert!(Catalog::parse(&with(one)).is_ok());
+        let twice = format!("{one},{one}");
+        assert!(Catalog::parse(&with(&twice)).unwrap_err().contains("twice"));
+        let nowhere = one.replace("\"s\"", "\"t\"");
+        assert!(
+            Catalog::parse(&with(&nowhere))
+                .unwrap_err()
+                .contains("no section")
+        );
+        let empty = one.replace("[\"x\"]", "[]");
+        assert!(
+            Catalog::parse(&with(&empty))
+                .unwrap_err()
+                .contains("no packages")
+        );
+        let flag = one.replace("[\"x\"]", "[\"--asroot\"]");
+        assert!(
+            Catalog::parse(&with(&flag))
+                .unwrap_err()
+                .contains("no package name")
+        );
+        let base_pkg = one.replace("[\"x\"]", "[\"neovim\"]");
+        assert!(
+            Catalog::parse(&with(&base_pkg))
+                .unwrap_err()
+                .contains("base set")
+        );
+    }
+
+    #[test]
+    fn add_installs_only_what_is_missing_and_replaces_podmans_docker() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        let have = set(&["lldb", "podman-docker"]);
+        let p = plan_add(&c, &ids(&["rust"]), &have).expect("plan");
+        assert_eq!(p.install, ids(&["rust", "rust-analyzer"]));
+        assert!(p.remove_first.is_empty() && !p.docker);
+        let p = plan_add(&c, &ids(&["docker"]), &have).expect("plan");
+        assert_eq!(p.remove_first, ids(&["podman-docker"]));
+        assert!(p.docker && p.install.contains(&"docker".to_owned()));
+        assert!(plan_add(&c, &ids(&["nope"]), &have).is_err());
+    }
+
+    #[test]
+    fn remove_keeps_what_another_installed_app_or_the_base_set_has() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        // Rust and C/C++ both have LLDB: removing Rust keeps it.
+        let have = set(&[
+            "rust",
+            "rust-analyzer",
+            "lldb",
+            "clang",
+            "cmake",
+            "ninja",
+            "gdb",
+        ]);
+        let gone = plan_remove(&c, &ids(&["rust"]), &have, &BTreeSet::new()).expect("plan");
+        assert_eq!(gone, ids(&["rust", "rust-analyzer"]));
+        let gone = plan_remove(&c, &ids(&["rust", "cpp"]), &have, &BTreeSet::new()).expect("plan");
+        assert!(gone.contains(&"lldb".to_owned()));
+        let gone = plan_remove(&c, &ids(&["rust"]), &have, &set(&["rust"])).expect("plan");
+        assert_eq!(gone, ids(&["rust-analyzer"]));
+    }
+
+    /// ADR 0237: every Qt app brings qt6ct, through which it takes the
+    /// theme's palette; removing one keeps it while another has it.
+    #[test]
+    fn every_qt_app_brings_qt6ct_and_keeps_it_for_the_others() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        for id in ["krita", "obs", "kdenlive", "qutebrowser", "telegram"] {
+            let a = c.find(id).expect(id);
+            assert!(a.packages.contains(&"qt6ct".to_owned()), "{id}");
+        }
+        let qt: Vec<&str> = c
+            .apps
+            .iter()
+            .filter(|a| a.packages.iter().any(|p| p == "qt6ct"))
+            .map(|a| a.id.as_str())
+            .collect();
+        assert_eq!(qt, ["qutebrowser", "krita", "obs", "kdenlive", "telegram"]);
+        let have = set(&["krita", "obs-studio", "qt6ct"]);
+        let gone = plan_remove(&c, &ids(&["krita"]), &have, &BTreeSet::new()).expect("plan");
+        assert_eq!(gone, ids(&["krita"]));
+        let have = set(&["krita", "qt6ct"]);
+        let gone = plan_remove(&c, &ids(&["krita"]), &have, &BTreeSet::new()).expect("plan");
+        assert_eq!(gone, ids(&["krita", "qt6ct"]));
+    }
+
+    #[test]
+    fn sizes_are_read_from_pacman_and_said_plainly() {
+        let si = "Name            : rust\nInstalled Size  : 435.20 MiB\n\nName            : zls\nInstalled Size  : 900.00 KiB\n\nName            : jdk\nInstalled Size  : 1.50 GiB\n";
+        let s = sizes(si);
+        assert!((s["rust"] - 435.2).abs() < 0.01);
+        assert!((s["zls"] - 0.8789).abs() < 0.01);
+        assert!((s["jdk"] - 1536.0).abs() < 0.01);
+        assert_eq!(size_words(435.2), "435 MB");
+        assert_eq!(size_words(0.3), "1 MB");
+        assert_eq!(size_words(1536.0), "1.5 GB");
+        assert_eq!(size_words(0.0), "");
+    }
+}
