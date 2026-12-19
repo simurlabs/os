@@ -138,7 +138,8 @@ check "no client.env: nothing to print" test -z "$(E client-env --print)"
 E client-env printenv-all
 check "no client.env: the app starts as it is" lacks child-env LIBGL_ALWAYS_SOFTWARE
 E client-env --push
-check "nothing to hand to systemd or D-Bus" test ! -e "$work/systemctl" -a ! -e "$work/dbus"
+check "nothing to hand to systemd or D-Bus but the stale marker's removal" \
+    test "$(cat "$work/systemctl")" = "--user unset-environment SIMURVAN_CLIENT_FORCED" -a ! -e "$work/dbus"
 
 vmware_env
 check "the machine's set, in order" test "$(E client-env --print | tr '\n' ' ')" = "LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software GSK_RENDERER=cairo "
@@ -166,9 +167,11 @@ E SIMURVAN_CLIENT_SOFTWARE=1 SIMURVAN_CLIENT_FORCED=1 client-env --push
 check "--push hands the watchdog's marker to systemd's user manager" has systemctl "--user import-environment LIBGL_ALWAYS_SOFTWARE QT_QUICK_BACKEND GSK_RENDERER SIMURVAN_CLIENT_FORCED"
 check "... with its value" has systemctl-env SIMURVAN_CLIENT_FORCED=1
 check "... not to D-Bus activation" bash -c '! grep -q SIMURVAN_CLIENT_FORCED "$1"' _ "$work/dbus"
+check "... and not removed" bash -c '! grep -q unset-environment "$1"' _ "$work/systemctl"
 fresh
 E SIMURVAN_CLIENT_SOFTWARE=1 client-env --push
-check "--push without a verdict: no marker" bash -c '! grep -q SIMURVAN_CLIENT_FORCED "$1"' _ "$work/systemctl"
+check "--push without a verdict: no marker imported" bash -c '! grep -q "import-environment.*SIMURVAN_CLIENT_FORCED" "$1"' _ "$work/systemctl"
+check "... and a marker an earlier session left is removed" has systemctl "--user unset-environment SIMURVAN_CLIENT_FORCED"
 check "no command: usage, exit 2" bash -c '"$1" >/dev/null 2>&1; test $? -eq 2' _ "$bin/client-env"
 
 check "the GPU line" test "$(E client-env --gpu)" = "virtio-pci 0x1af4:0x1050"
@@ -263,7 +266,7 @@ fresh
 E bash "$B/session"
 check "session on vmwgfx: its clients in software" has hyprland-env SIMURVAN_CLIENT_SOFTWARE=1
 check "session on vmwgfx: no watchdog's verdict (the lock screen draws with the GPU first, ADR 0243)" lacks hyprland-env SIMURVAN_CLIENT_FORCED
-check "session on vmwgfx: ... nor in systemd's user manager" bash -c '! grep -q SIMURVAN_CLIENT_FORCED "$1"' _ "$work/systemctl"
+check "session on vmwgfx: ... nor imported into systemd's user manager" bash -c '! grep -q "import-environment.*SIMURVAN_CLIENT_FORCED" "$1"' _ "$work/systemctl"
 for v in LIBGL_ALWAYS_SOFTWARE QT_QUICK_BACKEND GSK_RENDERER; do
     check "session on vmwgfx: Hyprland itself never gets $v" lacks hyprland-env "$v"
 done
