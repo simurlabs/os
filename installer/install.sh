@@ -78,15 +78,16 @@ step_packages() {
 # resumes (audit SH-11); the step is done only when /.snapshots is
 # @snapshots, never because snapper's config exists.
 #
-# /etc/fstab changes once, last: every check that can refuse the step runs
-# before anything is changed, the new fstab is built and checked before
-# that too, and it replaces the old one in a single rename only once
-# @snapshots is mounted at /.snapshots. A step that stops anywhere before
-# leaves fstab byte for byte as it was (review of #285: a refusal used to
-# leave a line commented out with no replacement). The nested .snapshots is
-# deleted only after the line fstab gets has mounted @snapshots once, so
-# the one change that cannot be undone comes after the last that can fail
-# on its own.
+# Every check that can refuse the step runs before anything is changed,
+# and the new fstab is built and checked before that too (review of #285:
+# a refusal used to leave a line commented out with no replacement). The
+# new fstab replaces the old one in a single rename once @snapshots has
+# mounted by its line, and before the nested .snapshots is deleted: fstab
+# never names a subvolume that is gone (an old line for the nested one
+# would stop the next boot in emergency mode). A step that fails after the
+# rename puts the old fstab back while everything it names is still there;
+# once the nested .snapshots it named is deleted, the new fstab, whose
+# line has mounted, is the one that boots, and a re-run finishes the step.
 step_snapper_config() {
     if [[ $(findmnt -no FSROOT / 2>/dev/null) != /@ || $(findmnt -no FSTYPE / 2>/dev/null) != btrfs ]]; then
         log_err "/ is not the btrfs subvolume @; rollback needs the @ layout (install from the simurvan ISO)"
@@ -127,7 +128,8 @@ step_snapper_config() {
     # step's own line is added when missing; btrfs lines mount by name only
     # (a restored @ is a new subvolume with a new id). Built and checked
     # now, written last.
-    local old new n
+    local old new n had_fstab=0
+    [[ ! -e $SIMURVAN_ROOT/etc/fstab ]] || had_fstab=1
     if ! old=$(fstab_now); then
         log_err "/etc/fstab could not be read; nothing was changed"
         return 1
@@ -137,10 +139,13 @@ step_snapper_config() {
         log_err "the new /etc/fstab did not check out (one /.snapshots line, @snapshots, every other line kept); nothing was changed"
         return 1
     fi
-    for n in $(fstab_other_snapshots_lines "$uuid" "$dev"); do
+    local stale
+    stale=$(fstab_other_snapshots_lines "$uuid" "$dev")
+    for n in $stale; do
         log_warn "fstab line $n mounts something other than @snapshots at /.snapshots; it is kept as a comment and replaced"
     done
 
+    local replaced=0 deleted=0
     if ((!have_config)); then
         run sudo snapper -c root create-config /
     fi
@@ -159,9 +164,9 @@ step_snapper_config() {
             log_err "btrfs could not create the subvolume @snapshots on $dev; /etc/fstab was not changed"
             return 1
         fi
-        # Mounted once by the very line fstab gets, before the nested
-        # .snapshots is deleted: a line for a subvolume that cannot be
-        # mounted would stop the next boot in emergency mode (audit SH-H2).
+        # Mounted once by the very line fstab gets, before fstab gets it: a
+        # line for a subvolume that cannot be mounted would stop the next
+        # boot in emergency mode (audit SH-H2).
         trial=$(scratch_dir)
         have=0
         if run sudo mount -t btrfs -o "$opts" -- "UUID=$uuid" "$trial"; then
@@ -173,28 +178,69 @@ step_snapper_config() {
             log_err "@snapshots does not mount as /etc/fstab would mount it; nothing was deleted and /etc/fstab was not changed"
             return 1
         fi
-        if ((!have_config)) || nested_snapshots_subvolume; then
-            run sudo btrfs subvolume delete /.snapshots
+        if ! replace_fstab "$old" "$new"; then
+            log_err "/etc/fstab could not be replaced; it is as it was, and nothing was deleted"
+            return 1
         fi
-        run sudo install -d -m 750 /.snapshots
+        replaced=1
+        if ((!have_config)) || nested_snapshots_subvolume; then
+            if ! run sudo btrfs subvolume delete /.snapshots; then
+                log_err "the nested .snapshots could not be deleted"
+                snapshots_fstab_back "$old" "$stale" "$deleted" "$had_fstab"
+                return 1
+            fi
+            deleted=1
+        fi
+        if ! run sudo install -d -m 750 /.snapshots; then
+            log_err "/.snapshots could not be made"
+            snapshots_fstab_back "$old" "$stale" "$deleted" "$had_fstab"
+            return 1
+        fi
     fi
     if ! mountpoint -q /.snapshots; then
         if ! run sudo mount -t btrfs -o "$opts" -- "UUID=$uuid" /.snapshots; then
-            log_err "@snapshots could not be mounted at /.snapshots; /etc/fstab was not changed"
+            log_err "@snapshots could not be mounted at /.snapshots"
+            ((!replaced)) || snapshots_fstab_back "$old" "$stale" "$deleted" "$had_fstab"
             return 1
         fi
         mounted_here=1
     fi
     if ((!DRY_RUN)) && [[ $(findmnt -no FSROOT /.snapshots 2>/dev/null) != /@snapshots ]]; then
-        log_err "/.snapshots is not the subvolume @snapshots after mounting it; /etc/fstab was not changed"
+        log_err "/.snapshots is not the subvolume @snapshots after mounting it"
         if ((mounted_here)); then run sudo umount -- /.snapshots || true; fi
+        ((!replaced)) || snapshots_fstab_back "$old" "$stale" "$deleted" "$had_fstab"
         return 1
     fi
     run sudo chmod 750 /.snapshots
-    if ! replace_fstab "$old" "$new"; then
+    # @snapshots was mounted already: fstab may still lack its line, or
+    # keep a conflicting one.
+    if ((!replaced)) && ! replace_fstab "$old" "$new"; then
         log_err "/etc/fstab could not be replaced; it is as it was"
         if ((mounted_here)); then run sudo umount -- /.snapshots || true; fi
         return 1
+    fi
+}
+
+# snapshots_fstab_back OLD STALE DELETED HAD: after the snapper step
+# replaced fstab and then failed: OLD goes back while everything it names
+# is still there (no fstab at all when there was none: HAD is 0). When OLD has lines for something else at /.snapshots (STALE) and
+# the nested .snapshots was deleted (DELETED is 1), the new fstab stays:
+# OLD may name the subvolume that is gone, and the new line has mounted.
+snapshots_fstab_back() {
+    if (($3)) && [[ -n $2 ]]; then
+        log_err "/etc/fstab keeps the line for @snapshots, which has mounted: the line it replaced may name the nested .snapshots that was deleted (the old fstab is /etc/fstab.simurvan-bak); run the installer again to finish"
+        return 0
+    fi
+    local back=0
+    if (($4)); then
+        put_fstab "$1" && back=1
+    else
+        run sudo rm -f -- /etc/fstab && back=1
+    fi
+    if ((back)); then
+        log_err "/etc/fstab is back as it was"
+    else
+        log_err "/etc/fstab could not be put back; the one before is /etc/fstab.simurvan-bak"
     fi
 }
 
@@ -284,14 +330,11 @@ fstab_check_snapshots() {
     ((n == o || n == o + 1))
 }
 
-# replace_fstab OLD NEW: /etc/fstab becomes NEW in one rename: NEW is
-# written beside it (same file system), with its owner and mode, synced,
-# and renamed over it; the one before is kept as /etc/fstab.simurvan-bak.
-# Nothing is written when NEW is OLD. A failure before the rename removes
-# the new file and leaves /etc/fstab as it was.
+# replace_fstab OLD NEW: /etc/fstab becomes NEW (put_fstab); the one
+# before is kept as /etc/fstab.simurvan-bak. Nothing is written when NEW is
+# OLD.
 replace_fstab() {
     [[ $1 == "$2" ]] && return 0
-    local new=/etc/.fstab.simurvan-new
     if ((DRY_RUN)); then
         local l
         while IFS= read -r l; do
@@ -301,9 +344,24 @@ replace_fstab() {
     fi
     if [[ -e $SIMURVAN_ROOT/etc/fstab ]]; then
         sudo cp -p -- /etc/fstab /etc/fstab.simurvan-bak || return 1
+    fi
+    put_fstab "$2"
+}
+
+# put_fstab TEXT: /etc/fstab becomes TEXT in one rename: written beside it
+# (same file system) with its owner and mode, synced, and renamed over it.
+# A failure before the rename removes the new file and leaves /etc/fstab
+# as it was.
+put_fstab() {
+    local new=/etc/.fstab.simurvan-new
+    if ((DRY_RUN)); then
+        log_dim "\$ put /etc/fstab back"
+        return 0
+    fi
+    if [[ -e $SIMURVAN_ROOT/etc/fstab ]]; then
         sudo cp -p -- /etc/fstab "$new" || { sudo rm -f -- "$new"; return 1; }
     fi
-    if ! printf '%s\n' "$2" | sudo tee -- "$new" >/dev/null ||
+    if ! printf '%s\n' "$1" | sudo tee -- "$new" >/dev/null ||
         ! sudo sync -- "$new" ||
         ! sudo mv -f -T -- "$new" /etc/fstab; then
         sudo rm -f -- "$new" || true

@@ -226,7 +226,7 @@ echo "$*" >>"$SNAP/sudo.log"
 case "$1 $*" in
     "snapper "*" list"*) [[ -e $SNAP/config ]]; exit ;;
     "snapper "*create-config*) touch "$SNAP/config" "$SNAP/nested" ;;
-    "btrfs "*"subvolume delete /.snapshots"*) rm -f -- "$SNAP/nested" ;;
+    "btrfs "*"subvolume delete /.snapshots"*) [[ ! -e $SNAP/delete-fails ]] || exit 1; rm -f -- "$SNAP/nested" ;;
     "btrfs "*"subvolume create "*) [[ ! -e $SNAP/create-fails ]] || exit 1 ;;
     "sh "*) [[ ! -e $SNAP/held ]]; exit ;;
     "mount "*subvolid=5*) ;;
@@ -268,7 +268,7 @@ S
 chmod +x "$snap/bin"/*
 # snap_machine PARTS...: a fresh stand-in machine with these parts.
 snap_machine() {
-    rm -f -- "$snap"/{config,nested,held,mounted,other,mount-fails,mount-lies,trial-fails,rename-fails,create-fails,dir,sudo.log} "$SIMURVAN_ROOT"/etc/{fstab,fstab.simurvan-bak,.fstab.simurvan-new}
+    rm -f -- "$snap"/{config,nested,held,mounted,other,mount-fails,mount-lies,trial-fails,rename-fails,delete-fails,create-fails,dir,sudo.log} "$SIMURVAN_ROOT"/etc/{fstab,fstab.simurvan-bak,.fstab.simurvan-new}
     local p
     for p; do touch "$snap/$p"; done
     sed -i '/^snapper-config$/d' "$SIMURVAN_STATE_FILE" 2>/dev/null
@@ -337,7 +337,8 @@ expect 0 "... it is kept as a comment that says why" grep -q '^# simurvan: .*sub
 expect 0 "... one line mounts /.snapshots: @snapshots" test "$(active_snapshot_lines)" = "UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@snapshots	0 0"
 expect 0 "... the other lines are untouched" grep -qx 'UUID=1234-abcd	/	btrfs	rw,subvol=/@	0 0' "$SIMURVAN_ROOT/etc/fstab"
 expect 0 "... the delete came after @snapshots mounted once by that line" test "$(grep -n -m1 -E 'subvol=/@snapshots -- UUID=1234-abcd /[^.]' "$snap/sudo.log" | cut -d: -f1)" -lt "$(grep -n -m1 'subvolume delete' "$snap/sudo.log" | cut -d: -f1)"
-expect 0 "... and fstab was replaced last, in one rename" test "$(grep -n 'mv -f -T -- /etc/.fstab.simurvan-new /etc/fstab' "$snap/sudo.log" | cut -d: -f1)" -gt "$(grep -n -m1 'UUID=1234-abcd /.snapshots' "$snap/sudo.log" | cut -d: -f1)"
+expect 0 "... fstab was replaced, in one rename, after that mount" test "$(grep -n 'mv -f -T -- /etc/.fstab.simurvan-new /etc/fstab' "$snap/sudo.log" | cut -d: -f1)" -gt "$(grep -n -m1 -E 'subvol=/@snapshots -- UUID=1234-abcd /[^.]' "$snap/sudo.log" | cut -d: -f1)"
+expect 0 "... and before the delete: fstab never names a subvolume that is gone" test "$(grep -n 'mv -f -T -- /etc/.fstab.simurvan-new /etc/fstab' "$snap/sudo.log" | cut -d: -f1)" -lt "$(grep -n -m1 'subvolume delete' "$snap/sudo.log" | cut -d: -f1)"
 expect 0 "... the fstab before it is kept" grep -q 'subvol=/@/.snapshots' "$SIMURVAN_ROOT/etc/fstab.simurvan-bak"
 expect 1 "... no temp file is left" test -e "$SIMURVAN_ROOT/etc/.fstab.simurvan-new"
 # A line by subvolid alone becomes, once the ids are dropped, the top level:
@@ -390,14 +391,36 @@ conflicting_fstab
 expect 1 "#285: @snapshots does not mount by the fstab line: the step fails" snap_step
 expect 0 "#285: ... fstab is as it was" fstab_unchanged
 expect 1 "#285: ... and the nested .snapshots is not deleted" asked 'subvolume delete'
-snap_machine config nested mount-fails
+# The nested .snapshots cannot be deleted: fstab goes back as it was, and
+# still names it, and it is still there.
+snap_machine config nested delete-fails
 conflicting_fstab
-expect 1 "#285: the mount at /.snapshots fails: the step fails" snap_step
-expect 0 "#285: ... fstab is as it was" fstab_unchanged
-snap_machine config nested mount-lies
-conflicting_fstab
-expect 1 "#285: /.snapshots is not @snapshots after the mount: the step fails" snap_step
-expect 0 "#285: ... fstab is as it was" fstab_unchanged
+expect 1 "#285: the nested .snapshots cannot be deleted: the step fails" snap_step
+expect 0 "#285: ... fstab is back as it was" fstab_unchanged
+expect 0 "#285: ... and what it names is still there" test -e "$snap/nested"
+# The mount at /.snapshots fails after the delete (round 2 of the review):
+# the old fstab named the nested .snapshots, which is gone, so it does not
+# come back; the new one, whose line mounted, stays. Without such a line
+# the old fstab comes back byte for byte.
+names_nested() { awk '$1 !~ /^#/ && $4 ~ /@\/\.snapshots/' "$SIMURVAN_ROOT/etc/fstab" | grep -q .; }
+for fails in mount-fails mount-lies; do
+    snap_machine config nested "$fails"
+    conflicting_fstab
+    expect 1 "#285: $fails at /.snapshots after the delete: the step fails" snap_step
+    expect 1 "#285: ... the nested .snapshots is gone" test -e "$snap/nested"
+    expect 1 "#285: ... and fstab no longer names it" names_nested
+    expect 0 "#285: ... it names @snapshots" test "$(active_snapshot_lines)" = "UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@snapshots	0 0"
+    expect 0 "#285: ... the old one kept beside it" cmp -s -- "$fstab_before" "$SIMURVAN_ROOT/etc/fstab.simurvan-bak"
+    rm -f -- "$snap/$fails"
+    sed -i '/^snapper-config$/d' "$SIMURVAN_STATE_FILE"
+    expect 0 "#285: ... and a re-run finishes the step" snap_step
+    expect 0 "#285: ... with @snapshots mounted" test -e "$snap/mounted"
+    snap_machine config nested "$fails"
+    printf '%s\n' '# no /.snapshots line yet' 'UUID=1234-abcd	/	btrfs	rw,noatime,subvol=/@	0 0' >"$SIMURVAN_ROOT/etc/fstab"
+    cp -p -- "$SIMURVAN_ROOT/etc/fstab" "$fstab_before"
+    expect 1 "#285: $fails, fstab with no old line: the step fails" snap_step
+    expect 0 "#285: ... and fstab is back byte for byte" fstab_unchanged
+done
 snap_machine config nested rename-fails
 conflicting_fstab
 expect 1 "#285: the new fstab cannot be renamed into place: the step fails" snap_step
