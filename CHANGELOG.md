@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The lock screen's guard; ADR 0243)
+
+- A lock screen that crashes no longer leaves the "lock screen app died" screen with nothing to type into: it is started again, the other way of drawing next (with the GPU or in software), up to four times, and the way that worked is used for the rest of the session. A notification says when it keeps failing.
+- The lock screen draws the way the desktop draws: with the GPU when the desktop does, even when it was asked from the menu or the idle timer on VMware's GPU, where apps draw in software. Drawn in software, a lock screen of your own with blur is shown without it.
+- The idle lock goes through the same program.
+- Tests: `tests/lock_test.sh`.
+
 ### Changed (What the GPU asks of the desktop; ADR 0242)
 
 - On a machine whose screen is drawn by the CPU (QEMU's simple displays, the firmware's framebuffer, a virtual GPU without 3D), the desktop goes without blur, shadows and animations, which cost every frame there. Set `simurvan.gpu.light = false` in your own config to keep them.

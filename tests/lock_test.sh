@@ -16,6 +16,15 @@
 # ADR 0158 (audit RX-UI-3): hypridle is never given up for good during a
 # session (five failures in 30 s left it failed, and the lid then slept the
 # machine unlocked), and a stop the desktop did not ask for is said once.
+# ADR 0243: the lock screen's guard. hyprlock draws the way the compositor
+# draws (with the GPU unless machine.txt says every card draws in
+# software, or this session's clients were forced into software), never
+# with the software set it inherits otherwise; a lock screen that dies
+# (a stand-in that segfaults) is started again the other way, at most
+# SIMURVAN_LOCK_TRIES times, and the way that worked is kept for this
+# Hyprland instance; in software a lock screen with blur gets a copy
+# without it; the end of the session is no failure; hypridle's lock goes
+# through the same program.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -47,6 +56,8 @@ done
 cat >"$bin/hyprlock" <<'S'
 #!/usr/bin/env bash
 echo "hyprlock $*" >>"$WORK/calls"
+how=gpu; [[ ${LIBGL_ALWAYS_SOFTWARE:-} == 1 ]] && how=software
+echo "draw $how" >>"$WORK/calls"
 [[ ${HYPRLOCK_STARTS:-yes} == yes ]] && id -u >"$WORK/hyprlock-up"
 exit 0
 S
@@ -92,13 +103,35 @@ S
 cat >"$bin/hyprctl" <<'S'
 #!/usr/bin/env bash
 [[ $* == "-j monitors" ]] || exit 1
+[[ -e $WORK/hypr-gone ]] && exit 1
 blocked=null
 if [[ ${HYPR_LOCKS:-yes} == yes && -e $WORK/hyprlock-up && $(cat -- "$WORK/hyprlock-up") == "$(id -u)" ]]; then
     blocked='["LOCK","WORKSPACE"]'
 fi
 printf '[{"id": 0, "name": "eDP-1", "description": "LOCK panel", "solitaryBlockedBy": %s, "tearingBlockedBy": null}]\n' "$blocked"
 S
+# logger: logs what the guard says.
+cat >"$bin/logger" <<'S'
+#!/usr/bin/env bash
+echo "logger $*" >>"$WORK/calls"
+S
 chmod +x "$bin"/*
+export XDG_RUNTIME_DIR=$work/xdg-run HYPRLAND_INSTANCE_SIGNATURE=sig1
+mkdir -p "$XDG_RUNTIME_DIR"
+GUARD_FILE=$XDG_RUNTIME_DIR/simurvan/lock-guard
+MODE_FILE=$XDG_RUNTIME_DIR/simurvan/lock-mode
+REAL_LOCK=$(readlink -f -- "$LOCK")
+# The guard runs on after lock returns: wait until it has ended.
+wait_guard() {
+    local i
+    for ((i = 0; i < 200; i++)); do
+        [[ -e $GUARD_FILE ]] || return 0
+        flock -n "$GUARD_FILE" true && return 0
+        sleep 0.05
+    done
+    echo "the guard did not end" >&2
+    return 1
+}
 
 # lock [ARGS]: run it with the stand-ins first on PATH; its exit in $rc,
 # its calls in $calls (one per line).
@@ -106,9 +139,12 @@ run_lock() {
     rm -f -- "$work/calls" "$work/hyprlock-up"
     [[ ${UP_BEFORE:-} == yes ]] && id -u >"$work/hyprlock-up"
     [[ ${OTHER_UP:-} == yes ]] && echo 4242 >"$work/hyprlock-up"
-    PATH=$bin:$PATH SIMURVAN_LOCK_WAIT_TENTHS=5 SIMURVAN_LOCK_SETTLE=0 bash "$LOCK" "$@" >/dev/null 2>"$work/err"
+    [[ ${KEEP_MODE:-} == yes ]] || rm -f -- "$MODE_FILE"
+    rm -f -- "$work/hypr-gone" "$work/tries"
+    PATH=$bin:$PATH SIMURVAN_LOCK_WAIT_TENTHS=${WAIT:-5} SIMURVAN_LOCK_SETTLE=0 SIMURVAN_LOCK_PAUSE=0 \
+        SIMURVAN_MACHINE_TXT=${MACHINE:-$work/no-machine.txt} bash "$LOCK" "$@" >/dev/null 2>"$work/err"
     rc=$?
-    wait
+    wait_guard
     calls=$(cat -- "$work/calls" 2>/dev/null)
 }
 has() { grep -qxF -- "$1" <<<"$calls"; }
@@ -125,7 +161,7 @@ check "the lock program exists" test -f "$LOCK"
 # Lock: hyprlock itself, in its own session; never only a request to hypridle.
 run_lock
 check "lock starts hyprlock itself" has "hyprlock "
-check "... in its own session (it outlives the shell that ran it)" has "setsid -f -- hyprlock"
+check "... through its guard, in its own session (it outlives the shell that ran it)" has "setsid -f -- bash $REAL_LOCK --guard"
 check "... and does not leave the lock to hypridle" test "$(grep -c 'loginctl lock-session' <<<"$calls")" -eq 0
 check "... exits 0 once the lock screen is up" test "$rc" -eq 0
 check "... suspends nothing" test "$(grep -c '^systemctl' <<<"$calls")" -eq 0
@@ -138,7 +174,7 @@ check "... and lock still exits 0" test "$rc" -eq 0
 # Another person's lock screen (a second session on this machine) is not
 # this desktop's: lock still starts this person's own.
 OTHER_UP=yes run_lock
-check "another account's lock screen does not count as this desktop locked" has "setsid -f -- hyprlock"
+check "another account's lock screen does not count as this desktop locked" has "setsid -f -- bash $REAL_LOCK --guard"
 check "... and lock exits 0 once its own is up" test "$rc" -eq 0
 OTHER_UP=yes run_lock --suspend
 check "... nor lets Sleep suspend before its own is up" order "hyprlock " "systemctl suspend"
@@ -199,11 +235,15 @@ check "an unknown argument is a usage error (2)" test $? -eq 2
 # must start this person's hyprlock unless their own already runs.
 IDLE_CONF=$ROOT/system/usr/share/simurvan/hypr/hypridle.conf
 lock_cmd=$(sed -n 's/^[[:space:]]*lock_cmd[[:space:]]*=[[:space:]]*//p' "$IDLE_CONF")
+# The installed program's path, as this checkout's.
+idle_cmd=${lock_cmd//\/usr\/share\/simurvan\/bin\/lock/bash $LOCK}
 run_idle_lock() {
-    rm -f -- "$work/calls" "$work/hyprlock-up"
+    rm -f -- "$work/calls" "$work/hyprlock-up" "$MODE_FILE"
     [[ ${UP_BEFORE:-} == yes ]] && id -u >"$work/hyprlock-up"
     [[ ${OTHER_UP:-} == yes ]] && echo 4242 >"$work/hyprlock-up"
-    PATH=$bin:$PATH /bin/sh -c "$lock_cmd" >/dev/null 2>&1
+    PATH=$bin:$PATH SIMURVAN_LOCK_WAIT_TENTHS=5 SIMURVAN_LOCK_SETTLE=0 SIMURVAN_MACHINE_TXT=$work/no-machine.txt \
+        /bin/sh -c "$idle_cmd" >/dev/null 2>&1
+    wait_guard
     calls=$(cat -- "$work/calls" 2>/dev/null)
 }
 check "hypridle.conf has one lock_cmd" test "$(grep -c '^[[:space:]]*lock_cmd[[:space:]]*=' "$IDLE_CONF")" -eq 1
@@ -224,8 +264,20 @@ check "... before_sleep_cmd still locks through logind" grep -qx '[[:space:]]*be
 # session stayed locked with nothing on it. The lock gets a scope of its own.
 run_idle_lock
 check "the idle lock's hyprlock runs in a scope of its own, not in hypridle's unit" \
-    has "systemd-run --user --scope --collect --quiet -- hyprlock"
+    has "systemd-run --user --scope --collect --quiet -- bash $LOCK --idle"
+check "ADR 0243: ... through the lock program and its guard, as the desktop's Lock" \
+    bash -c '[[ $1 == *"-- /usr/share/simurvan/bin/lock --idle" ]] && grep -qxF "setsid -f -- bash $3 --guard" <<<"$2"' _ "$lock_cmd" "$calls" "$REAL_LOCK"
 check "... and comes up" has "hyprlock "
+# ADR 0132's loop: with no hyprlock, lock asks logind, and logind's lock
+# runs hypridle's lock_cmd. From lock_cmd (--idle) it never does.
+rm -f -- "$work/calls" "$work/hyprlock-up"
+PATH=$nohl:/usr/bin:/bin SIMURVAN_HYPRLOCK=no-such-hyprlock SIMURVAN_LOCK_WAIT_TENTHS=2 bash "$LOCK" --idle >/dev/null 2>&1
+rc=$?
+calls=$(cat -- "$work/calls" 2>/dev/null)
+check "ADR 0243: the idle lock with no hyprlock never asks logind (which would run lock_cmd again)" \
+    test "$(grep -c 'loginctl' <<<"$calls")" -eq 0
+check "... and says the screen could not be locked, exit 1" \
+    bash -c '[[ $2 == 1 ]] && grep -q "^notify-send -a Simurvan -u critical The screen could not be locked" <<<"$1"' _ "$calls" "$rc"
 # A grace period lets any key unlock a lock screen that just started; with
 # restore on, that would be a lock screen started over a locked session.
 check "no lock passes hyprlock a grace period" \
@@ -234,6 +286,105 @@ check "no lock passes hyprlock a grace period" \
 # died unless misc.allow_session_lock_restore is on (it is off by default).
 check "Hyprland lets a new lock screen take over a session whose lock screen died" \
     grep -qx '[[:space:]]*allow_session_lock_restore = true,' "$LOOK"
+
+# ADR 0243: the lock screen's guard.
+# hyprlock-flaky: each start is logged with how it draws and its
+# arguments, and holds the session locked (as Hyprland does once it
+# connected); start N of FAIL_STARTS ("1 2", "all") dies of SIGSEGV, as
+# hyprlock did in llvmpipe; any other ends 0 (unlocked). END_WITH=143: it
+# is stopped (the end of the session). GONE=yes: Hyprland is gone after
+# the first death.
+cat >"$bin/hyprlock-flaky" <<'S'
+#!/usr/bin/env bash
+n=$(($(cat -- "$WORK/tries" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$WORK/tries"
+how=gpu; [[ ${LIBGL_ALWAYS_SOFTWARE:-} == 1 ]] && how=software
+echo "start $n $how${*:+ $*}" >>"$WORK/calls"
+id -u >"$WORK/hyprlock-up"
+if [[ ${END_WITH:-} == 143 ]]; then exit 143; fi
+if [[ ${FAIL_STARTS:-} == all || " ${FAIL_STARTS:-} " == *" $n "* ]]; then
+    [[ ${GONE:-} == yes ]] && : >"$WORK/hypr-gone"
+    kill -SEGV $$
+fi
+sleep 0.4 # up until the person unlocks
+rm -f -- "$WORK/hyprlock-up"
+exit 0
+S
+chmod +x "$bin/hyprlock-flaky"
+starts() { grep '^start ' <<<"$calls" | cut -d' ' -f3- | tr '\n' ';'; }
+printf 'render\tcard0\tgpu\tvmwgfx\n' >"$work/machine-gpu.txt"
+printf 'render\tcard0\tsoftware\tqxl has no 3D driver: Mesa draws with llvmpipe (the CPU)\n' >"$work/machine-soft.txt"
+flaky() { SIMURVAN_HYPRLOCK=$bin/hyprlock-flaky run_lock; }
+
+FAIL_STARTS=1 MACHINE=$work/machine-gpu.txt flaky
+check "ADR 0243: the compositor on the GPU: the lock screen starts on the GPU; it dies (SIGSEGV) and starts again in software" \
+    test "$(starts)" = "gpu;software;"
+check "... what happened is said (status 139)" \
+    has_prefix "logger -t simurvan-lock -- the lock screen (gpu) ended with status 139 (try 1 of"
+check "... lock exits 0" test "$rc" -eq 0
+check "... the way that worked is kept for this Hyprland instance" bash -c '[[ $(cat "$1") == "sig1 software" ]]' _ "$MODE_FILE"
+KEEP_MODE=yes MACHINE=$work/machine-gpu.txt flaky
+check "... the next lock in the same session starts that way" test "$(starts)" = "software;"
+KEEP_MODE=yes MACHINE=$work/machine-gpu.txt HYPRLAND_INSTANCE_SIGNATURE=sig2 flaky
+check "... a new session tries the GPU again" test "$(starts)" = "gpu;"
+
+LIBGL_ALWAYS_SOFTWARE=1 MACHINE=$work/machine-gpu.txt flaky
+check "on the GPU even when the lock was asked from a client in software (client.env's LIBGL_ALWAYS_SOFTWARE)" \
+    test "$(starts)" = "gpu;"
+check "... and an unlock is no failure: one start, nothing said" test "$(grep -c '^logger' <<<"$calls")" -eq 0
+
+FAIL_STARTS=all MACHINE=$work/machine-gpu.txt SIMURVAN_LOCK_TRIES=3 flaky
+check "a lock screen that always dies is started at most SIMURVAN_LOCK_TRIES times, the other way each time" \
+    test "$(starts)" = "gpu;software;gpu;"
+check "... then says so" has_prefix "notify-send -a Simurvan -u critical The lock screen keeps failing"
+check "... and keeps no way as working" test ! -e "$MODE_FILE"
+FAIL_STARTS=all MACHINE=$work/machine-gpu.txt flaky
+check "... four starts by default" test "$(grep -c '^start ' <<<"$calls")" -eq 4
+
+FAIL_STARTS=1 GONE=yes MACHINE=$work/machine-gpu.txt flaky
+check "Hyprland gone after a death: not started again" test "$(starts)" = "gpu;"
+END_WITH=143 MACHINE=$work/machine-gpu.txt flaky
+check "stopped at the end of the session (SIGTERM): not started again, nothing said" \
+    bash -c '[[ $1 == "gpu;" ]] && ! grep -q "^logger\|^notify-send" <<<"$2"' _ "$(starts)" "$calls"
+
+MACHINE=$work/machine-soft.txt flaky
+check "the compositor in software (every card): the lock screen starts in software" test "$(starts)" = "software;"
+MACHINE=$work/machine-gpu.txt SIMURVAN_CLIENT_SOFTWARE=1 flaky
+check "this session's clients forced into software by a watchdog: software first" test "$(starts)" = "software;"
+MACHINE=$work/no-machine.txt flaky
+check "no machine.txt: the GPU first" test "$(starts)" = "gpu;"
+
+# In software, the person's lock screen without blur, as a copy.
+hl_conf=$work/hypr/hyprlock.conf
+mkdir -p "$work/hypr"
+printf 'source = simurvan-hyprlock-theme.conf\nsource = /etc/abs.conf\nbackground {\n    blur_passes = 3\n    blur_size = 8\n}\n' >"$hl_conf"
+cp -- "$hl_conf" "$work/hyprlock.conf.orig"
+SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-soft.txt flaky
+copy=$XDG_RUNTIME_DIR/simurvan/hyprlock-software.conf
+check "in software, a lock screen with blur is started with a copy of it" test "$(starts)" = "software -c $copy;"
+check "... with no blur" grep -qx '    blur_passes = 0' "$copy"
+check "... reading what it sources from where the person's file is" \
+    bash -c 'grep -qxF "source = $2/simurvan-hyprlock-theme.conf" "$1" && grep -qxF "source = /etc/abs.conf" "$1"' _ "$copy" "$(readlink -f -- "$work/hypr")"
+check "... the person's own file untouched" cmp -s "$hl_conf" "$work/hyprlock.conf.orig"
+SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-gpu.txt flaky
+check "on the GPU, their file as it is" test "$(starts)" = "gpu;"
+printf 'background {\n    blur_passes = 0\n}\n' >"$hl_conf"
+SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-soft.txt flaky
+check "in software, a lock screen without blur as it is (Simurvan's own has none)" test "$(starts)" = "software;"
+check "Simurvan's own lock screen has no blur" test "$(grep -c blur "$ROOT/system/usr/share/simurvan/skel/hypr/hyprlock.conf")" -eq 0
+
+# One guard: while it runs (between two starts), lock starts no second one.
+mkdir -p "$XDG_RUNTIME_DIR/simurvan"
+flock "$GUARD_FILE" sleep 3 &
+holder=$!
+sleep 0.3
+rm -f -- "$work/calls" "$work/hyprlock-up"
+PATH=$bin:$PATH SIMURVAN_LOCK_WAIT_TENTHS=3 bash "$LOCK" >/dev/null 2>&1
+calls=$(cat -- "$work/calls" 2>/dev/null)
+check "a guard already running: no second guard and no second hyprlock" \
+    bash -c '! grep -q "^setsid\|^hyprlock\|^start " <<<"$1"' _ "$calls"
+kill "$holder" 2>/dev/null
+wait "$holder" 2>/dev/null
 
 # The wiring.
 # The key lives in the list of every action (ADR 0196); keys.lua binds it.

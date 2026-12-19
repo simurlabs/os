@@ -100,6 +100,9 @@ What Linux does (drivers/gpu/drm/vmwgfx, read on 2026-12-03):
    variables out of `client.env` (docs/ISO.md); the watchdogs catch a
    black screen. The default changes only after a run on real VMware shows
    the greeter and the shell drawn with the GPU, in its own change.
+   Amended by ADR 0243 for the lock screen only: hyprlock tries the GPU
+   first on vmwgfx, and its guard starts it again in software when it
+   dies.
 
 4. **Snapshot moves follow Arch's Hyprland.** `packaging/move-snapshot.sh`
    reads the new day's `hyprland`: the same pkgver with a new Arch pkgrel
