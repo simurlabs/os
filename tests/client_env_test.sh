@@ -138,7 +138,8 @@ check "no client.env: nothing to print" test -z "$(E client-env --print)"
 E client-env printenv-all
 check "no client.env: the app starts as it is" lacks child-env LIBGL_ALWAYS_SOFTWARE
 E client-env --push
-check "nothing to hand to systemd or D-Bus" test ! -e "$work/systemctl" -a ! -e "$work/dbus"
+check "nothing to hand to systemd or D-Bus but the stale marker's removal" \
+    test "$(cat "$work/systemctl")" = "--user unset-environment SIMURVAN_CLIENT_FORCED" -a ! -e "$work/dbus"
 
 vmware_env
 check "the machine's set, in order" test "$(E client-env --print | tr '\n' ' ')" = "LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software GSK_RENDERER=cairo "
@@ -157,6 +158,20 @@ check "forced software wins over it, one line per name" \
     test "$(E SIMURVAN_CLIENT_SOFTWARE=1 client-env --print | tr '\n' ' ')" = "QT_QUICK_BACKEND=software MY_VAR=a=b LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo "
 rm -f "$work/client.env"
 check "forced software alone" test "$(E SIMURVAN_CLIENT_SOFTWARE=1 client-env --print | tr '\n' ' ')" = "LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software GSK_RENDERER=cairo "
+# A watchdog's verdict (SIMURVAN_CLIENT_FORCED, ADR 0243): handed to
+# systemd's user manager for hypridle's lock, never to the apps' set.
+check "the watchdog's marker is not in the apps' set" \
+    test "$(E SIMURVAN_CLIENT_SOFTWARE=1 SIMURVAN_CLIENT_FORCED=1 client-env --print | tr '\n' ' ')" = "LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software GSK_RENDERER=cairo "
+fresh
+E SIMURVAN_CLIENT_SOFTWARE=1 SIMURVAN_CLIENT_FORCED=1 client-env --push
+check "--push hands the watchdog's marker to systemd's user manager" has systemctl "--user import-environment LIBGL_ALWAYS_SOFTWARE QT_QUICK_BACKEND GSK_RENDERER SIMURVAN_CLIENT_FORCED"
+check "... with its value" has systemctl-env SIMURVAN_CLIENT_FORCED=1
+check "... not to D-Bus activation" bash -c '! grep -q SIMURVAN_CLIENT_FORCED "$1"' _ "$work/dbus"
+check "... and not removed" bash -c '! grep -q unset-environment "$1"' _ "$work/systemctl"
+fresh
+E SIMURVAN_CLIENT_SOFTWARE=1 client-env --push
+check "--push without a verdict: no marker imported" bash -c '! grep -q "import-environment.*SIMURVAN_CLIENT_FORCED" "$1"' _ "$work/systemctl"
+check "... and a marker an earlier session left is removed" has systemctl "--user unset-environment SIMURVAN_CLIENT_FORCED"
 check "no command: usage, exit 2" bash -c '"$1" >/dev/null 2>&1; test $? -eq 2' _ "$bin/client-env"
 
 check "the GPU line" test "$(E client-env --gpu)" = "virtio-pci 0x1af4:0x1050"
@@ -250,6 +265,8 @@ gpu vmwgfx 0x15ad 0x0405
 fresh
 E bash "$B/session"
 check "session on vmwgfx: its clients in software" has hyprland-env SIMURVAN_CLIENT_SOFTWARE=1
+check "session on vmwgfx: no watchdog's verdict (the lock screen draws with the GPU first, ADR 0243)" lacks hyprland-env SIMURVAN_CLIENT_FORCED
+check "session on vmwgfx: ... nor imported into systemd's user manager" bash -c '! grep -q "import-environment.*SIMURVAN_CLIENT_FORCED" "$1"' _ "$work/systemctl"
 for v in LIBGL_ALWAYS_SOFTWARE QT_QUICK_BACKEND GSK_RENDERER; do
     check "session on vmwgfx: Hyprland itself never gets $v" lacks hyprland-env "$v"
 done
@@ -262,20 +279,25 @@ echo 'virtio-pci 0x1af4:0x1050' >"$work/lib/software"
 fresh
 E bash "$B/session"
 check "session: the login screen's memory for this GPU forces software" has hyprland-env SIMURVAN_CLIENT_SOFTWARE=1
+check "session: ... marked as a watchdog's verdict" has hyprland-env SIMURVAN_CLIENT_FORCED=1
+check "session: ... handed to systemd's user manager (hypridle)" has systemctl-env SIMURVAN_CLIENT_FORCED=1
 echo 'i915 0x8086:0x46a6' >"$work/lib/software"
 fresh
 E bash "$B/session"
 check "session: not another GPU's" lacks hyprland-env SIMURVAN_CLIENT_SOFTWARE
+check "session: ... no verdict either" lacks hyprland-env SIMURVAN_CLIENT_FORCED
 rm -rf -- "${work:?}/lib"
 mkdir -p "$work/home/.local/state/simurvan"
 printf 'gpu\tvirtio-pci 0x1af4:0x1050\nwhen\tx\nresult\tsoftware\n' >"$work/home/.local/state/simurvan/shell-drew-nothing"
 fresh
 E bash "$B/session"
 check "session: the shell's memory (it drew in software) forces software" has hyprland-env SIMURVAN_CLIENT_SOFTWARE=1
+check "session: ... marked as a watchdog's verdict" has hyprland-env SIMURVAN_CLIENT_FORCED=1
 printf 'gpu\tvirtio-pci 0x1af4:0x1050\nwhen\tx\nresult\tnothing\n' >"$work/home/.local/state/simurvan/shell-drew-nothing"
 fresh
 E bash "$B/session"
 check "session: not when software drew nothing either" lacks hyprland-env SIMURVAN_CLIENT_SOFTWARE
+check "session: ... no verdict either" lacks hyprland-env SIMURVAN_CLIENT_FORCED
 rm -rf -- "${work:?}/home"
 
 # ---- shell-watch
@@ -299,6 +321,8 @@ check "the journal names the GPU" has journal 'simurvan-shell-watch: the desktop
 check "the running shell was stopped (that one only)" grep -qx -- "-u $(id -u) -x -f qs -p /usr/share/simurvan/shell" "$work/pkill"
 check "started again through client-env, output to the journal" has restarted "systemd-cat -t simurvan-shell -- $bin/client-env qs -p /usr/share/simurvan/shell"
 check "in software" has qs-env LIBGL_ALWAYS_SOFTWARE=1
+check "marked as a watchdog's verdict for the shell's Power page (ADR 0243)" has qs-env SIMURVAN_CLIENT_FORCED=1
+check "... and for hypridle, through systemd's user manager" has systemctl-env SIMURVAN_CLIENT_FORCED=1
 check "handed to D-Bus activation too" has dbus "LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software GSK_RENDERER=cairo"
 check "a notification names the GPU" grep -qF 'The desktop shell drew nothing (GPU: virtio-pci 0x1af4:0x1050)' "$work/notified"
 check "says it drew in software" grep -q 'drew with software rendering (GPU: virtio-pci 0x1af4:0x1050)' "$work/journal"

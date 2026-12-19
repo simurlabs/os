@@ -45,8 +45,23 @@ draws with the GPU, and nothing started it again when it died.
    (`LIBGL_ALWAYS_SOFTWARE` and `GALLIUM_DRIVER` taken out of what it
    inherits) unless `/etc/simurvan/machine.txt` says every card draws in
    software (ADR 0050) or a watchdog forced this session's clients into
-   software (`SIMURVAN_CLIENT_SOFTWARE=1`, ADR 0036); then in software
-   (`LIBGL_ALWAYS_SOFTWARE=1`). No machine.txt: the GPU first.
+   software (`SIMURVAN_CLIENT_FORCED=1`, see the amendment below); then in
+   software (`LIBGL_ALWAYS_SOFTWARE=1`). No machine.txt: the GPU first.
+
+   Amended 2026-12-19: the rule first read `SIMURVAN_CLIENT_SOFTWARE=1`,
+   but `bin/session` sets that on every vmwgfx session as ADR 0038's
+   default for apps, so on VMware the lock still started in software
+   first, the llvmpipe path this ADR avoids. A watchdog's verdict now has
+   its own marker, `SIMURVAN_CLIENT_FORCED=1`, set beside
+   `SIMURVAN_CLIENT_SOFTWARE=1` only by `bin/session` (the login screen's
+   memory for this GPU, the shell's `shell-drew-nothing` with result
+   software) and by `bin/shell-watch` when it restarts the shell in
+   software. It reaches Hyprland's key bindings and the shell's Power page
+   through their environment, and hypridle through systemd's user
+   manager (`client-env --push` imports it there, never into the apps'
+   set or D-Bus activation). A verdict found mid-session reaches a
+   hypridle already running only at its next restart; the guard's
+   fallback covers that start.
 3. **No blur in software.** In software, when the person's
    `hyprlock.conf` sets `blur_passes` above 0, hyprlock is given a copy of
    it in `$XDG_RUNTIME_DIR/simurvan/` with `blur_passes = 0` and its
@@ -91,7 +106,10 @@ it by hand.
   tries the GPU; one that always dies started exactly `TRIES` times,
   alternating, then a notification, nothing kept; four by default; no
   start again when Hyprland is gone or on SIGTERM; software first on a
-  software-only machine and after a watchdog; the copy without blur, with
+  software-only machine and after a watchdog (`SIMURVAN_CLIENT_FORCED`),
+  the GPU first with vmwgfx's `SIMURVAN_CLIENT_SOFTWARE` alone
+  (2026-12-19; `tests/client_env_test.sh`: the marker set only for the
+  watchdogs' verdicts and pushed to systemd); the copy without blur, with
   absolute sources, the person's file untouched; one guard at a time;
   hypridle's `lock_cmd` through `bin/lock --idle`, and `--idle` with no
   hyprlock never asking logind. Every earlier check of the file still

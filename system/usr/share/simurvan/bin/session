@@ -14,7 +14,10 @@
 # shell found that the GPU draws nothing and software rendering does
 # (/var/lib/simurvan/greeter/software, read as untrusted; ~/.local/state/
 # simurvan/shell-drew-nothing, written by bin/shell-watch), for this GPU
-# only.
+# only. Only those two verdicts (and bin/shell-watch's own, mid-session)
+# also export SIMURVAN_CLIENT_FORCED=1: the lock screen (bin/lock, ADR
+# 0243) starts in software only on that marker, never on VMware's default
+# for apps (ADR 0038), where the compositor still draws with the GPU.
 SYS=${SIMURVAN_SYS:-/sys}
 LIB=${SIMURVAN_GREETER_LIB:-/var/lib/simurvan/greeter}
 CLIENT_ENV=${SIMURVAN_CLIENT_ENV_CMD:-/usr/share/simurvan/bin/client-env}
@@ -71,11 +74,13 @@ greeter_line() { # greeter_line NAME: the first line of $LIB/NAME, or nothing
     { timeout 1 head -c 4096 -- "$f" 2>/dev/null || true; } | head -n 1
 }
 kept=$(greeter_line software)
-[[ -n $kept && $kept == "$gpu" ]] && export SIMURVAN_CLIENT_SOFTWARE=1
+if [[ -n $kept && $kept == "$gpu" ]]; then
+    export SIMURVAN_CLIENT_SOFTWARE=1 SIMURVAN_CLIENT_FORCED=1
+fi
 shell_state=${XDG_STATE_HOME:-$HOME/.local/state}/simurvan/shell-drew-nothing
 if [[ -n $gpu ]] && grep -qxF "gpu	$gpu" "$shell_state" 2>/dev/null &&
     grep -qx 'result	software' "$shell_state"; then
-    export SIMURVAN_CLIENT_SOFTWARE=1
+    export SIMURVAN_CLIENT_SOFTWARE=1 SIMURVAN_CLIENT_FORCED=1
 fi
 "$CLIENT_ENV" --push >/dev/null 2>&1
 

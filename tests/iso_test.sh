@@ -142,6 +142,20 @@ golden() { # golden <input> <expected> <channel> <archive list or ''>
 expect 0 "x86_64: unchanged output, mirrorlist" golden arch-default.conf arch-default.x86_64.expected testing ''
 expect 0 "x86_64: unchanged output, dated snapshot" golden arch-default.conf arch-default.x86_64-snapshot.expected testing "$tmp/list"
 expect 0 "x86_64: unchanged output, hand-written section, stable" golden x86-handwritten.conf x86-handwritten.x86_64.expected stable ''
+# ADR 0240: a commented Server line under pacman's #[multilib] stays
+# commented, with and without the dated snapshot: only Include lines are
+# pointed at the snapshot, so a live one would be an undated repository
+# beside a dated [core] and [extra]. A section with no Include of its own
+# gets the managed one.
+for ml in multilib-server multilib-server-only; do
+    expect 0 "$ml: mirrorlist" golden "$ml.conf" "$ml.x86_64.expected" testing ''
+    expect 0 "$ml: dated snapshot" golden "$ml.conf" "$ml.x86_64-snapshot.expected" testing "$tmp/list"
+    expect 1 "$ml: no live Server line in [multilib]" bash -c "sed -n '/^\[multilib\]/,\$p' '$tmp/g.conf' | grep -qE '^[[:space:]]*Server[[:space:]]*='"
+    expect 0 "$ml: [multilib] has exactly one Include, the snapshot's" test "$(sed -n '/^\[multilib\]/,$p' "$tmp/g.conf" | grep -cx 'Include = /etc/pacman.d/simurvan-archive')" = 1
+    cp "$tmp/g.conf" "$tmp/g.once"
+    expect 0 "$ml: a second run" env SIMURVAN_ARCHIVE_FILE="$tmp/list" bash "$REPOSH" --channel testing "$tmp/g.conf"
+    expect 0 "$ml: changes nothing" cmp -s "$tmp/g.conf" "$tmp/g.once"
+done
 
 # aarch64 (ADR 0018, decision 5): the pinned copy and nothing from Arch.
 a="$tmp/a64"

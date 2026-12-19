@@ -5,6 +5,16 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The lock screen on VMware draws with the GPU first; ADR 0243)
+
+- On VMware's GPU the lock screen now starts drawing with the GPU, as the desktop does, instead of in software first: apps there draw in software by default, and that default was taken for a watchdog's finding that the GPU draws nothing. Only such a finding (the login screen's or the shell's) starts the lock screen in software first now, also for the idle lock.
+- Tests: `tests/lock_test.sh`, `tests/client_env_test.sh`.
+
+### Fixed ([multilib] reads only the dated snapshot; ADR 0240)
+
+- A `pacman.conf` whose commented `[multilib]` has a commented `Server` line under it no longer gets that server switched on with the section: it would have been an undated repository beside the dated `[core]` and `[extra]`. The line stays commented, and the section always reads the managed `Include` (the snapshot, or the mirrorlist without it).
+- Tests: `tests/iso_test.sh`.
+
 ### Changed (The heavy VM checks on the full-ci label; ADR 0244)
 
 - A pull request's pushes run the fast checks (CI: Rust, Shell, actionlint, Quickshell, the Arch build) only; the VM workflows ISO E2E and E2E run on it once it carries the `full-ci` label, which starts them, and on every later push to it. Every merge to `main` runs them as before, and E2E now runs on `main` too; a run by hand is unchanged. Another label starts nothing, and only a pull request's own earlier run is cancelled.

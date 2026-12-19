@@ -131,7 +131,10 @@ for _ in $(seq 1 10); do
     sleep 0.5
 done
 pkill -KILL -u "$UID" -x -f "qs -p $SHELL_DIR"
-export SIMURVAN_CLIENT_SOFTWARE=1
+# A watchdog's verdict (SIMURVAN_CLIENT_FORCED): the lock screen started
+# from this shell (the Power page) and from hypridle (through systemd's
+# user manager, bin/client-env --push) starts in software first.
+export SIMURVAN_CLIENT_SOFTWARE=1 SIMURVAN_CLIENT_FORCED=1
 "$CLIENT_ENV" --push >/dev/null 2>&1
 start_shell
 notify-send -a Simurvan -u critical "The desktop shell drew nothing (GPU: $gpu)" \

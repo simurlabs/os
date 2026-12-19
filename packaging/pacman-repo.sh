@@ -39,9 +39,10 @@
 # (tests/iso_test.sh compares it with tests/fixtures/pacman-repo), but for
 # [multilib] (ADR 0240): with MULTILIB=on (repo.conf; the machine's
 # /etc/simurvan/repo.conf may say off) pacman's commented "#[multilib]"
-# and its Include line are switched on, and a file with no [multilib] at
-# all gets one at its end; like [core] and [extra] it then reads the dated
-# snapshot. MULTILIB=off changes nothing in it. aarch64 never gets it.
+# and its Include and SigLevel lines are switched on (a commented Server
+# line stays commented; a section left without an Include gets one), and
+# a file with no [multilib] at all gets one at its end; like [core] and
+# [extra] it then reads the dated snapshot. MULTILIB=off changes nothing in it. aarch64 never gets it.
 #
 # [simurvan-nonfree] (ADR 0043), x86_64 only: inside the same block, after
 # [simurvan], when and only when a package of NONFREE_PACKAGES (repo.conf)
@@ -230,11 +231,21 @@ awk -v block="$block" -v name="$REPO_NAME" -v nfname="$NONFREE_NAME" -v archive=
     -v a64="$([[ $ARCH == aarch64 ]] && echo 1 || echo 0)" -v off="$OFF" -v multilib="$multilib" '
     function is_header(l) { return l ~ /^[[:space:]]*\[[^]]+\][[:space:]]*$/ }
     # ADR 0240: pacman'"'"'s commented [multilib] switched on, its header and
-    # the commented lines right under it (Include, SigLevel).
-    multilib == 1 && !inblock && /^[[:space:]]*#[[:space:]]*\[multilib\][[:space:]]*$/ { $0 = "[multilib]"; uncomment = 1 }
+    # the commented lines right under it (Include, SigLevel). A commented
+    # Server line stays commented: only Include lines are pointed at the
+    # dated snapshot, so a live Server here would be an undated repository
+    # beside a dated [core] and [extra]. A section left with no Include
+    # gets the managed one where the commented lines end.
+    function ml_include() { return "Include = " (use_archive == 1 ? archive : "/etc/pacman.d/mirrorlist") }
+    multilib == 1 && !inblock && /^[[:space:]]*#[[:space:]]*\[multilib\][[:space:]]*$/ { $0 = "[multilib]"; uncomment = 1; ml_inc = 0 }
     uncomment && $0 != "[multilib]" {
-        if (/^[[:space:]]*#[[:space:]]*(Include|SigLevel|Server)[[:space:]]*=/) { sub(/^[[:space:]]*#[[:space:]]*/, "") }
-        else { uncomment = 0 }
+        if (/^[[:space:]]*#[[:space:]]*(Include|SigLevel)[[:space:]]*=/) {
+            sub(/^[[:space:]]*#[[:space:]]*/, "")
+            if (/^Include[[:space:]]*=/) ml_inc = 1
+        } else if (!/^[[:space:]]*#[[:space:]]*Server[[:space:]]*=/) {
+            uncomment = 0
+            if (!ml_inc) print ml_include()
+        }
     }
     /^[[:space:]]*\[multilib\][[:space:]]*$/ { has_multilib = 1 }
     is_header($0) { sec = $0; gsub(/[][[:space:]]/, "", sec) }
@@ -263,7 +274,8 @@ awk -v block="$block" -v name="$REPO_NAME" -v nfname="$NONFREE_NAME" -v archive=
     { print }
     END {
         if (a64 && !done) printf "\n%s", block
-        if (multilib == 1 && !has_multilib) printf "\n[multilib]\nInclude = %s\n", (use_archive == 1 ? archive : "/etc/pacman.d/mirrorlist")
+        if (uncomment && !ml_inc) print ml_include()
+        if (multilib == 1 && !has_multilib) printf "\n[multilib]\n%s\n", ml_include()
     }
 ' "$CONF" >"$tmp"
 # Compared with sha256sum (coreutils, in base), not cmp (diffutils, which
