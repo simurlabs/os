@@ -114,35 +114,42 @@ struct Stretch {
     word: String,
 }
 
-fn now(d: &Disk) -> Vec<Stretch> {
-    let mut out: Vec<Stretch> = d
-        .parts
-        .iter()
-        .map(|p| {
-            let (w, c) = kind(p);
-            Stretch {
-                colour: c,
-                bytes: p.size,
-                word: match &p.label {
-                    Some(l) if w == "Linux" || w == "files (FAT)" => {
-                        format!("{w} \u{201c}{l}\u{201d}")
-                    }
-                    _ => w.to_owned(),
-                },
+fn stretch(p: &Part) -> Stretch {
+    let (w, c) = kind(p);
+    Stretch {
+        colour: c,
+        bytes: p.size,
+        word: match &p.label {
+            Some(l) if w == "Linux" || w == "files (FAT)" => {
+                format!("{w} \u{201c}{l}\u{201d}")
             }
-        })
-        .collect();
-    let used: u64 = d.parts.iter().map(|p| p.size).sum();
-    if d.size.saturating_sub(used) >= 1 << 30 {
-        out.push(Stretch {
-            colour: HAIRLINE,
-            bytes: d.size - used,
-            word: "free".into(),
-        });
+            _ => w.to_owned(),
+        },
     }
+}
+
+/// The disk's free space, `bytes` in all, as one stretch: shown from
+/// 1 GiB, as the disk's box says it.
+fn free(bytes: u64) -> Option<Stretch> {
+    (bytes >= 1 << 30).then(|| Stretch {
+        colour: HAIRLINE,
+        bytes,
+        word: "free".into(),
+    })
+}
+
+fn now(d: &Disk) -> Vec<Stretch> {
+    let mut out: Vec<Stretch> = d.parts.iter().map(stretch).collect();
+    let used: u64 = d.parts.iter().map(|p| p.size).sum();
+    out.extend(free(d.size.saturating_sub(used)));
     out
 }
 
+/// The disk as `plan` leaves it. On free space: every partition it keeps,
+/// the chosen gap as Simurvan (the unfinished Simurvan partitions inside
+/// it, which the plan removes, are part of it: [`Plan::reclaims`]), and
+/// the free space outside that gap, untouched, still free; together the
+/// whole disk, as before.
 fn after(plan: &Plan) -> Vec<Stretch> {
     let simurvan = |bytes| Stretch {
         colour: SAFFRON,
@@ -159,11 +166,21 @@ fn after(plan: &Plan) -> Vec<Stretch> {
             simurvan(plan.disk.size.saturating_sub(ESP_SIZE)),
         ],
         Target::Free { gap, .. } => {
-            let mut v: Vec<Stretch> = now(&plan.disk)
-                .into_iter()
-                .filter(|s| s.word != "free")
+            let kept: Vec<&Part> = plan
+                .disk
+                .parts
+                .iter()
+                .filter(|p| !plan.reclaims(p))
                 .collect();
+            let used: u64 = kept.iter().map(|p| p.size).sum();
+            let mut v: Vec<Stretch> = kept.into_iter().map(stretch).collect();
             v.push(simurvan(gap.bytes()));
+            v.extend(free(
+                plan.disk
+                    .size
+                    .saturating_sub(used)
+                    .saturating_sub(gap.bytes()),
+            ));
             v
         }
     }
@@ -353,6 +370,70 @@ mod tests {
         for l in &narrow {
             assert_eq!(l.iter().filter(|p| p.content == BAR.repeat(2)).count(), 1);
         }
+    }
+
+    /// Review of the install path: the free-space "After" map is what the
+    /// plan writes. A disk with two free stretches and an unfinished
+    /// Simurvan partition inside the chosen one: the partition goes (the
+    /// plan reclaims it), the chosen gap becomes Simurvan, the other free
+    /// stretch stays free, and the whole map is the whole disk.
+    #[test]
+    fn after_a_free_space_install_shows_the_disk_the_plan_writes() {
+        use simurvan_install_core::answers::Answers;
+        use simurvan_install_core::disks::Gap;
+        const GIB: u64 = 1 << 30;
+        let at = |n: u32, size: u64, fstype: &str, label: Option<&str>| Part {
+            path: format!("/dev/vda{n}"),
+            ..part(size, fstype, label)
+        };
+        let disk = Disk {
+            path: "/dev/vda".into(),
+            size: 100 * GIB,
+            model: None,
+            serial: None,
+            wwn: None,
+            id_link: None,
+            transport: None,
+            removable: false,
+            read_only: false,
+            parts: vec![
+                at(1, GIB, "vfat", Some("EFI system partition")),
+                at(2, 40 * GIB, "ntfs", None),
+                at(3, 9 * GIB, "btrfs", Some("Simurvan (unfinished)")),
+            ],
+            refused: None,
+            table: None,
+            held: Vec::new(),
+        };
+        // The unfinished root (9 GiB) and the 10 GiB after it; 40 GiB free
+        // elsewhere on the disk is not the plan's.
+        let gap = Gap {
+            start: 0,
+            end: (19 * GIB / 512) - 1,
+            sector: 512,
+        };
+        let plan = Plan {
+            disk,
+            answers: Answers::default(),
+            target: Target::Free {
+                gap,
+                reclaim: vec![3],
+                esp: 4,
+                root: 3,
+            },
+        };
+        let a = after(&plan);
+        let words: Vec<(&str, u64)> = a.iter().map(|s| (s.word.as_str(), s.bytes)).collect();
+        assert_eq!(
+            words,
+            [
+                ("start-up", GIB),
+                ("NTFS", 40 * GIB),
+                ("Simurvan", 19 * GIB),
+                ("free", 40 * GIB),
+            ]
+        );
+        assert_eq!(a.iter().map(|s| s.bytes).sum::<u64>(), plan.disk.size);
     }
 
     #[test]

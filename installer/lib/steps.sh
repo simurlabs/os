@@ -27,7 +27,7 @@ run_step() {
         return 0
     fi
     # A dry run runs the step too: every change goes through run (and
-    # append_fstab), which only prints it, so the person sees each command
+    # replace_fstab), which only prints it, so the person sees each command
     # the step would run, not just its name (audit SH-L3). Nothing is
     # recorded.
     if ((DRY_RUN)); then

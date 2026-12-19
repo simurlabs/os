@@ -126,6 +126,22 @@ impl Plan {
         self.target == Target::Disk
     }
 
+    /// Whether the plan removes `p`: one of its disk's partitions that is
+    /// Simurvan's own from an unfinished run inside the chosen gap
+    /// ([`Target::Free`]'s `reclaim`). Never on a whole-disk install,
+    /// which erases them all anyway.
+    pub fn reclaims(&self, p: &Part) -> bool {
+        match &self.target {
+            Target::Free { reclaim, .. } => p
+                .path
+                .strip_prefix(self.disk.path.as_str())
+                .map(|r| r.trim_start_matches('p'))
+                .and_then(|r| r.parse::<u32>().ok())
+                .is_some_and(|n| reclaim.contains(&n)),
+            Target::Disk => false,
+        }
+    }
+
     /// The heading over [`Plan::erased`].
     pub fn disk_heading(&self) -> &'static str {
         if self.erases() {
@@ -151,16 +167,7 @@ impl Plan {
         if d.parts.is_empty() {
             out.push("no partitions on it".into());
         }
-        let reclaimed = |path: &str| match &self.target {
-            Target::Free { reclaim, .. } => reclaim.iter().any(|n| {
-                path.strip_prefix(d.path.as_str())
-                    .map(|r| r.trim_start_matches('p'))
-                    .and_then(|r| r.parse::<u32>().ok())
-                    == Some(*n)
-            }),
-            Target::Disk => false,
-        };
-        for p in d.parts.iter().filter(|p| !reclaimed(&p.path)) {
+        for p in d.parts.iter().filter(|p| !self.reclaims(p)) {
             let mut what = vec![human(p.size)];
             what.extend(p.fstype.clone());
             what.extend(p.label.as_ref().map(|l| format!("\"{l}\"")));
