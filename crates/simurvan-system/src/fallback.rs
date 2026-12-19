@@ -153,24 +153,66 @@ fn parse_entry(file: &str, text: &str) -> Option<Entry> {
     })
 }
 
-/// The entry the machine normally boots: `loader.conf`'s `default` when it
-/// names an entry file exactly, otherwise the first entry (by name) that
-/// boots a kernel and is neither ours nor a fallback-initramfs entry.
+/// The last `root=` of a kernel command line (the kernel keeps the last
+/// one it is given), as written.
+fn root_of(cmdline: &str) -> Option<&str> {
+    cmdline
+        .split_whitespace()
+        .filter_map(|w| w.strip_prefix("root="))
+        .next_back()
+}
+
+/// The entry files in [`ENTRIES`] that are not update fallback entries,
+/// by name.
+fn entry_files<E: Exec>(m: &Machine<E>) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(m.path(ENTRIES))
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| Path::new(n).extension().is_some_and(|x| x == "conf") && !is_ours(n))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// The entry the machine normally boots, of this installation: on an EFI
+/// partition several installations can share, the first of these that
+/// boots the running root (its `root=` is the one in `/proc/cmdline`;
+/// any, when that names none):
+///
+/// 1. the entry this boot came through (systemd-boot's
+///    `LoaderEntrySelected`), which started the running system;
+/// 2. the default an admin chose (`bootctl set-default`,
+///    `LoaderEntryDefault`);
+/// 3. `loader.conf`'s `default` when it names an entry file exactly;
+/// 4. the first entry (by name) that boots a kernel and is no
+///    fallback-initramfs entry.
+///
+/// Update fallback entries are never one. `None` when no entry boots the
+/// running root: another installation's entry is never taken for this
+/// one's, since [`arm`] would make it the default for the next boot.
 pub fn normal_entry<E: Exec>(m: &Machine<E>) -> Option<Entry> {
     let dir = m.path(ENTRIES);
-    let mut names: Vec<String> = std::fs::read_dir(&dir)
-        .ok()?
-        .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| Path::new(n).extension().is_some_and(|x| x == "conf") && !is_ours(n))
-        .collect();
-    names.sort();
+    let names = entry_files(m);
+    let running = std::fs::read_to_string(m.path("/proc/cmdline")).unwrap_or_default();
+    let running_root = root_of(&running);
     let read = |n: &str| {
         std::fs::read_to_string(dir.join(n))
             .ok()
             .and_then(|t| parse_entry(n, &t))
+            .filter(|e| running_root.is_none() || root_of(&e.options.join(" ")) == running_root)
     };
-    let default = std::fs::read_to_string(m.path("/boot/loader/loader.conf"))
+    // systemd-boot names an entry by its file name, with or without
+    // `.conf` (the variables hold the id it shows).
+    let file_of = |id: String| {
+        [id.clone(), format!("{id}.conf")]
+            .into_iter()
+            .find(|n| names.contains(n))
+    };
+    let vars = crate::limine::EfiVars::of(m);
+    let loader_conf = std::fs::read_to_string(m.path("/boot/loader/loader.conf"))
         .ok()
         .and_then(|t| {
             t.lines().find_map(|l| {
@@ -179,11 +221,14 @@ pub fn normal_entry<E: Exec>(m: &Machine<E>) -> Option<Entry> {
                     .then(|| f.next().map(str::to_owned))
                     .flatten()
             })
-        });
-    if let Some(d) = default
-        && names.contains(&d)
-        && let Some(e) = read(&d)
-    {
+        })
+        .filter(|d| names.contains(d));
+    let chosen = [
+        vars.get("LoaderEntrySelected").and_then(file_of),
+        vars.get("LoaderEntryDefault").and_then(file_of),
+        loader_conf,
+    ];
+    if let Some(e) = chosen.into_iter().flatten().find_map(|n| read(&n)) {
         return Some(e);
     }
     names
@@ -300,6 +345,13 @@ pub fn arm<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
         return crate::limine::arm(m);
     }
     let Some(normal) = normal_entry(m) else {
+        if let Some(other) = entry_files(m).first() {
+            crate::warn(&format!(
+                "simurvan: no systemd-boot entry in {ENTRIES} starts this system's root ({}), only another's (such as {other}), so this update has no fallback entry: a power cut while it changes /boot can leave this system without a kernel that starts. Make an entry of this system the default (`sudo bootctl set-default <entry>`) to have one",
+                root_of(&std::fs::read_to_string(m.path("/proc/cmdline")).unwrap_or_default())
+                    .unwrap_or("?")
+            ));
+        }
         return Ok(false);
     };
     // Read before anything changes: [`disarm`] gives it back (audit
@@ -524,6 +576,89 @@ mod tests {
         );
         let e = normal_entry(&m(t.path(), Script::default()));
         assert_eq!(e.map(|e| e.file).as_deref(), Some("a_linux-fallback.conf"));
+    }
+
+    /// Another installation's entry on the same EFI partition: its own
+    /// kernel and its own root.
+    const OTHER: &str = "title   Other\nlinux   /vmlinuz-linux\ninitrd  /initramfs-linux.img\noptions root=PARTUUID=other rw\n";
+    const LTS: &str = "title   Arch Linux (linux-lts)\nlinux   /vmlinuz-linux\ninitrd  /initramfs-linux.img\noptions root=PARTUUID=abc rootflags=subvol=@ rw quiet\n";
+
+    fn running(r: &Path, cmdline: &str) {
+        assert!(std::fs::create_dir_all(r.join("proc")).is_ok());
+        assert!(std::fs::write(r.join("proc/cmdline"), format!("{cmdline}\n")).is_ok());
+    }
+
+    fn set_var(r: &Path, name: &str, value: &str) {
+        let mach = m(r, Script::default());
+        let vars = crate::limine::EfiVars::of(&mach);
+        assert!(std::fs::create_dir_all(&vars.dir).is_ok());
+        let _ = std::fs::remove_file(
+            vars.dir
+                .join(format!("{name}-{}", crate::limine::LOADER_GUID)),
+        );
+        assert!(vars.set(&Script::default(), name, value).is_ok());
+    }
+
+    #[test]
+    fn on_a_shared_efi_partition_only_this_systems_entry_is_the_normal_one() {
+        // `a_other.conf` sorts first and is another installation's: never
+        // the entry the fallback copies, whatever names it.
+        let t = esp(&[("a_other.conf", OTHER), ("b_linux.conf", ARCH)]).expect("test fixture");
+        let r = t.path();
+        let normal = || normal_entry(&m(r, Script::default())).map(|e| e.file);
+        running(
+            r,
+            "BOOT_IMAGE=/vmlinuz-linux root=PARTUUID=abc rootflags=subvol=@ rw",
+        );
+        assert_eq!(normal().as_deref(), Some("b_linux.conf"));
+        // Not when loader.conf or the boot default names it either.
+        assert!(
+            std::fs::write(r.join("boot/loader/loader.conf"), "default a_other.conf\n").is_ok()
+        );
+        set_var(r, "LoaderEntryDefault", "a_other.conf");
+        assert_eq!(normal().as_deref(), Some("b_linux.conf"));
+        // Without a root on the command line, the entry this boot came
+        // through decides, by its id with or without `.conf`.
+        running(r, "quiet");
+        set_var(r, "LoaderEntrySelected", "b_linux");
+        assert_eq!(normal().as_deref(), Some("b_linux.conf"));
+        // Only the other system's entries: none is this one's.
+        assert!(std::fs::remove_file(r.join("boot/loader/entries/b_linux.conf")).is_ok());
+        running(r, "root=PARTUUID=abc rw");
+        assert_eq!(normal(), None);
+    }
+
+    #[test]
+    fn the_entry_this_boot_came_through_then_the_chosen_default_is_the_normal_one() {
+        let t = esp(&[("b_linux.conf", ARCH), ("c_linux-lts.conf", LTS)]).expect("test fixture");
+        let r = t.path();
+        let normal = || normal_entry(&m(r, Script::default())).map(|e| e.file);
+        running(r, "root=PARTUUID=abc rootflags=subvol=@ rw quiet");
+        assert_eq!(normal().as_deref(), Some("b_linux.conf"));
+        set_var(r, "LoaderEntryDefault", "c_linux-lts.conf");
+        assert_eq!(normal().as_deref(), Some("c_linux-lts.conf"));
+        set_var(r, "LoaderEntrySelected", "b_linux.conf");
+        assert_eq!(normal().as_deref(), Some("b_linux.conf"));
+        // An update fallback entry this boot came through is never one.
+        set_var(
+            r,
+            "LoaderEntrySelected",
+            "simurvan-fallback-00000000000000aa.conf",
+        );
+        assert_eq!(normal().as_deref(), Some("c_linux-lts.conf"));
+    }
+
+    #[test]
+    fn arm_never_makes_another_systems_entry_the_default() {
+        let t = esp(&[("a_other.conf", OTHER)]).expect("test fixture");
+        let r = t.path();
+        running(r, "root=PARTUUID=abc rootflags=subvol=@ rw");
+        let mach = m(r, Script::default());
+        assert_eq!(arm(&mach).ok(), Some(false));
+        assert!(!is_armed(&mach));
+        assert!(mach.exec.seen().is_empty(), "{:?}", mach.exec.seen());
+        assert!(!r.join("boot/simurvan-fallback").exists());
+        assert_eq!(ls(&r.join("boot/loader/entries")), ["a_other.conf"]);
     }
 
     #[test]

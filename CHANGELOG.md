@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The update's fallback entry on an EFI partition shared with another system)
+
+- On a machine booted by systemd-boot whose EFI partition also holds another installation's entries, the fallback entry an update makes the default while it runs now copies this system's own entry: the entry this boot came through, then the default you chose, then `loader.conf`'s, then the first by name, each only when it starts the running root (`root=`). It could copy the other installation's entry, so a restart during the update started the other system and this one's update was not recovered. When no entry starts this root, the update says so and runs without the fallback entry rather than make another system's the default.
+- Tests: `crates/simurvan-system` (fallback).
+
 ### Fixed (The archive retry leaves out caches reached through any Include)
 
 - When a package cache fails a download, the retry from the archive alone (`pacman-fetch`, ADR 0019) now leaves out every `CacheServer` pacman would read: also those in a file an `Include` glob names, and in a file an included file includes in turn. Such a cache was kept, so the retry failed the same way, or said there was no cache to leave out. Every other line is kept as pacman reads it, in its order.
