@@ -10,6 +10,47 @@ versioning: [SemVer](https://semver.org).
 - A pull request's pushes run the fast checks (CI: Rust, Shell, actionlint, Quickshell, the Arch build) only; the VM workflows ISO E2E and E2E run on it once it carries the `full-ci` label, which starts them, and on every later push to it. Every merge to `main` runs them as before, and E2E now runs on `main` too; a run by hand is unchanged. Another label starts nothing, and only a pull request's own earlier run is cancelled.
 - Tests: `tests/full_ci_label_test.sh` (in CI: both workflows' triggers, their gate evaluated for each event, every job waiting on it or running no VM, the speed summary's condition, the concurrency, CI on every pull request).
 
+### Fixed (doctor: fwupd's settings on a fresh install)
+
+- `simurvan doctor` run without sudo no longer says a fresh install is not up to date because `/etc/fwupd/fwupd.conf` is missing: the file is there, readable by root only (as fwupd keeps it). A settings file doctor cannot read is now "not checked", with `sudo simurvan doctor` to check it, and `simurvan update` never writes over a file it could not read.
+- Tests: `crates/simurvan-system` (baseline).
+
+### Fixed (The lock screen's guard; ADR 0243)
+
+- A lock screen that crashes no longer leaves the "lock screen app died" screen with nothing to type into: it is started again, the other way of drawing next (with the GPU or in software), up to four times, and the way that worked is used for the rest of the session. A notification says when it keeps failing.
+- The lock screen draws the way the desktop draws: with the GPU when the desktop does, even when it was asked from the menu or the idle timer on VMware's GPU, where apps draw in software. Drawn in software, a lock screen of your own with blur is shown without it.
+- The idle lock goes through the same program.
+- Tests: `tests/lock_test.sh`.
+
+### Changed (What the GPU asks of the desktop; ADR 0242)
+
+- On a machine whose screen is drawn by the CPU (QEMU's simple displays, the firmware's framebuffer, a virtual GPU without 3D), the desktop goes without blur, shadows and animations, which cost every frame there. Set `simurvan.gpu.light = false` in your own config to keep them.
+- On VMware's and VirtualBox's virtual GPUs the compositor draws the pointer itself, on the login screen too, even when the machine's own settings file is gone.
+- Tests: `tests/gpu_lua_test.sh`.
+
+### Changed (Simurvan's own motion; ADR 0241)
+
+- The desktop moves its own way instead of the compositor's stock animations: windows glide in and fold away a little quicker than they came, workspaces drift in from a short way off, menus fade, and the border's colour follows focus evenly. Everything is quick (at most 260 ms) and calm, with no bounce; popups and the screen waking no longer take the stock 800 ms. Reduce motion in Appearance still turns all of it off.
+- Tests: `tests/hypr_lua_check.py` now checks every curve and animation as Hyprland itself does.
+
+### Added ([multilib] on x86_64; ADR 0240)
+
+- Arch's `[multilib]` repository (32-bit libraries, for Steam, Wine and 32-bit games) is on in the installed system's `pacman.conf` on x86_64, read from the same dated snapshot as `[core]` and `[extra]`, so it never mixes a newer day in. A machine installed earlier gets it with its next `simurvan update`. `MULTILIB=off` in `/etc/simurvan/repo.conf` keeps it off. aarch64 has no `[multilib]`.
+- Tests: `tests/iso_test.sh`.
+
+### Changed (The Simurgh launcher and a lower bar; ADR 0239)
+
+- The bar's menu button is the Simurgh, Simurvan's logo, drawn in the theme's accent colour instead of a solid square; it lights softly when pointed at or while the menu is open, and a screen reader still calls it Launcher.
+- The bar is a little lower: 34 px instead of 40. A `height` of your own in `~/.config/simurvan/bar.json` still wins.
+- Tests: `tests/shell_bar_test.sh`, `tests/pixel_checks_test.sh` (a frame with the new bar), and the ISO E2E desktop check now counts the accent in the bar's whole band.
+
+### Changed (Display modes up to the screen's native one; ADR 0238)
+
+- The Display page lists only the resolutions up to each screen's own (native) one, on the laptop's panel and on every external monitor. Virtual GPUs (VMware, virtio) and some monitors offer modes above the screen itself, which only gave a blurred, slower picture. The native mode is the one the screen prefers, as the kernel reports it; when it is unknown every mode is listed as before, and the mode a screen has now is always listed.
+- A screen plugged in later comes up at its native mode (unchanged, now held by a test).
+- `simurvan monitors list` gives each screen's `native` mode; `simurvan monitors try` refuses a mode above it.
+- Tests: `monitor_panel` unit tests on fixture sysfs trees, `tests/hypr_lua_check.py`.
+
 ### Added (All supported apps follow the theme; ADR 0237)
 
 - All supported apps follow the desktop theme. In its colours: Nautilus, the calculator, Papers and the other GTK 4 apps (libadwaita), Disks and the other GTK 3 apps, btop, bat (with Neovim's syntax colours), fzf, LazyGit, mpv and imv, and from the Install section LazyDocker (in the terminal's colours, chosen per theme), Zed (a `Simurvan` theme), qutebrowser and the Qt apps' palette (through qt6ct, which the Qt apps now bring; the session uses it where it is installed). In its dark or light: Code (placed setting), Firefox, Tor Browser, Signal, Obsidian and Telegram by their own defaults; GIMP and Discord when you choose it in them (GIMP's "System" colours, Discord's "Sync with computer"); Vivaldi's window does not follow it on Linux yet (Vivaldi's bug VB-129862). Changing the theme in Appearance switches running libadwaita apps between dark and light at once, recolours btop, fzf, LazyGit and bat in the terminal, and gives every app the new colours when it starts again. Every new pair of text and background is checked at WCAG AA for all ten themes.

@@ -95,20 +95,40 @@ expect 1 "no snapshot list: Arch stays on the mirrorlist" grep -q 'simurvan-arch
 # shellcheck disable=SC2016  # $repo and $arch are pacman's
 printf 'Server = https://archive.archlinux.org/repos/2026/11/28/$repo/os/$arch\n' >"$tmp/root/etc/pacman.d/simurvan-archive"
 bash "$REPOSH" "$tmp/root/etc/pacman.conf" >/dev/null
-expect 0 "with the list, [core] and [extra] read the snapshot" test "$(grep -c '^Include = /etc/pacman.d/simurvan-archive$' "$tmp/root/etc/pacman.conf")" = 2
-expect 0 "a commented [multilib] is left alone" grep -qx '#Include = /etc/pacman.d/mirrorlist' "$tmp/root/etc/pacman.conf"
+expect 0 "with the list, [core], [extra] and [multilib] read the snapshot" test "$(grep -c '^Include = /etc/pacman.d/simurvan-archive$' "$tmp/root/etc/pacman.conf")" = 3
+# ADR 0240: pacman's commented [multilib] is switched on, at the snapshot
+# like [core] and [extra].
+expect 0 "a commented [multilib] is switched on" grep -qx '\[multilib\]' "$tmp/root/etc/pacman.conf"
+expect 0 "and reads the snapshot too" bash -c "sed -n '/^\[multilib\]/,/^\$/p' '$tmp/root/etc/pacman.conf' | grep -qx 'Include = /etc/pacman.d/simurvan-archive'"
+expect 1 "nothing of it is left commented" grep -qE '^#[[:space:]]*\[multilib\]|^#Include' "$tmp/root/etc/pacman.conf"
 expect 0 "other repositories are left alone" bash -c "sed -n '/^\[mine\]/,\$p' '$tmp/root/etc/pacman.conf' | grep -qx 'Include = /etc/pacman.d/mirrorlist'"
 rm "$tmp/root/etc/pacman.d/simurvan-archive"
 bash "$REPOSH" "$tmp/root/etc/pacman.conf" >/dev/null
 expect 1 "the list gone: back to the mirrorlist, pacman still works" grep -q 'simurvan-archive' "$tmp/root/etc/pacman.conf"
+expect 0 "and [multilib] back on the mirrorlist with them" bash -c "sed -n '/^\[multilib\]/,/^\$/p' '$tmp/root/etc/pacman.conf' | grep -qx 'Include = /etc/pacman.d/mirrorlist'"
+# ADR 0240: MULTILIB=off (the machine's /etc/simurvan/repo.conf) leaves
+# pacman's commented [multilib] as it is; a file with no [multilib] at all
+# gets one with it on; aarch64 never (checked with the copy below).
+printf '[options]\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n' >"$tmp/ml-off.conf"
+printf 'MULTILIB=off\n' >"$tmp/local-off.conf"
+SIMURVAN_REPO_LOCAL_CONF="$tmp/local-off.conf" bash "$REPOSH" "$tmp/ml-off.conf" >/dev/null
+expect 0 "MULTILIB=off: the commented [multilib] stays commented" grep -qx '#\[multilib\]' "$tmp/ml-off.conf"
+expect 1 "and is not switched on" grep -qx '\[multilib\]' "$tmp/ml-off.conf"
+printf '[options]\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n' >"$tmp/ml-none.conf"
+bash "$REPOSH" "$tmp/ml-none.conf" >/dev/null
+expect 0 "no [multilib] at all: one is added, on" test "$(grep -cx '\[multilib\]' "$tmp/ml-none.conf")" = 1
+cp "$tmp/ml-none.conf" "$tmp/ml-none.once"
+bash "$REPOSH" "$tmp/ml-none.conf" >/dev/null
+expect 0 "and a second run adds nothing" cmp -s "$tmp/ml-none.conf" "$tmp/ml-none.once"
 expect 1 "needs a file" bash "$REPOSH"
 expect 0 "--print" bash "$REPOSH" --print
 
 # x86_64 output is byte for byte what it was before aarch64 (ADR 0018,
 # decision 5): tests/fixtures/pacman-repo/*.expected were written by the
 # script as of main ae22f94, with @REPO_URL@ for repo.conf's REPO_URL; the
-# only change since is the channel mirror's Server line (ADR 0020),
-# @CHANNEL_MIRROR@ for repo.conf's CHANNEL_MIRRORS (one host).
+# only changes since are the channel mirror's Server line (ADR 0020),
+# @CHANNEL_MIRROR@ for repo.conf's CHANNEL_MIRRORS (one host), and
+# [multilib] switched on (ADR 0240).
 FX="$ROOT/tests/fixtures/pacman-repo"
 REPO_URL_NOW=$(. "$ROOT/packaging/repo.conf"; printf '%s' "$REPO_URL")
 CHANNEL_MIRROR_NOW=$(. "$ROOT/packaging/repo.conf"; printf '%s' "$CHANNEL_MIRRORS")
@@ -138,6 +158,7 @@ expect 0 "[simurvan] reads the channel's aarch64 release" grep -qx "Server = $RE
 expect 0 "the copy comes from the snapshot package's lists" test "$(grep -c '^Include = /etc/pacman.d/simurvan-aarch64-\(core\|extra\)$' "$a/etc/pacman.conf")" = 2
 expect 0 "every repository requires signatures" test "$(grep -c '^SigLevel = Required DatabaseRequired$' "$a/etc/pacman.conf")" = 3
 expect 0 "Arch's [core] and [extra] are switched off" test "$(grep -c '^#aarch64-off: \[\(core\|extra\)\]$' "$a/etc/pacman.conf")" = 2
+expect 1 "aarch64: no [multilib] (ADR 0240: x86_64 only)" grep -qx '\[multilib\]' "$a/etc/pacman.conf"
 expect 1 "no live mirror is left" grep -qE '^[[:space:]]*(Include|Server)[[:space:]]*=.*mirrorlist' "$a/etc/pacman.conf"
 cp "$a/etc/pacman.conf" "$tmp/a64.once"
 expect 0 "a second run" bash "$REPOSH" "$a/etc/pacman.conf"

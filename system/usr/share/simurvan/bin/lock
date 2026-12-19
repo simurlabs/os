@@ -12,6 +12,9 @@
 #   lock --suspend  lock, and suspend only once Hyprland holds the session
 #                   locked; when it cannot, do not suspend and say so
 #   lock --hibernate the same, then hibernate (ADR 0218)
+#   lock --idle     hypridle's lock_cmd (ADR 0243): lock, and with no
+#                   hyprlock installed never ask logind, which would run
+#                   lock_cmd, and so this, again
 #
 # A hyprlock process is not yet a lock (audit RX-UI-10): it may not have
 # connected, or Hyprland may have refused it. Sleep waits until Hyprland
@@ -19,6 +22,22 @@
 # `hyprctl -j monitors` names LOCK, Hyprland 0.57), then gives hyprlock
 # SETTLE for its first frame. With hypridle up, its inhibit_sleep holds the
 # suspend until the lock is up as well; this does not rely on it.
+#
+# The lock screen's guard (ADR 0243). hyprlock runs under `lock --guard`,
+# one per person (a lock file held while it runs), which starts it again
+# when it dies: a crash left Hyprland's "lock screen app died" screen and
+# nothing to type a password into. hypridle's lock_cmd comes here too.
+#   - The first try draws the way the compositor draws: with the GPU when
+#     machine.txt names a card that draws with it (and no watchdog forced
+#     this session's clients into software), else in software. In
+#     software, a lock screen of the person's with blur gets a copy
+#     without it (blur_passes = 0).
+#   - It ends with 0: unlocked. The way it drew is kept for this Hyprland
+#     instance, and the next lock starts that way.
+#   - It ends any other way while Hyprland still runs (the session held
+#     locked, or not locked yet): it is started again, the other way next,
+#     at most TRIES times in all; then a notification says so. The end of
+#     the session (SIGHUP, SIGINT, SIGTERM) is not a failure.
 #
 # Exit: 0 locked (and suspended), 1 not locked (nothing suspended).
 set -u
@@ -28,17 +47,29 @@ HYPRLOCK=${SIMURVAN_HYPRLOCK:-hyprlock}
 # its process runs, before a suspend (tenths of a second).
 WAIT_TENTHS=${SIMURVAN_LOCK_WAIT_TENTHS:-30}
 SETTLE=${SIMURVAN_LOCK_SETTLE:-0.5}
+# The guard: how many starts in all, and the pause before the next one.
+TRIES=${SIMURVAN_LOCK_TRIES:-4}
+PAUSE=${SIMURVAN_LOCK_PAUSE:-1}
+MACHINE_TXT=${SIMURVAN_MACHINE_TXT:-/etc/simurvan/machine.txt}
+RUN=${XDG_RUNTIME_DIR:-/run/user/$UID}/simurvan
+GUARD=$RUN/lock-guard
+MODE_FILE=$RUN/lock-mode
+SELF=$(readlink -f -- "$0")
 
 suspend=false
 sleep_how=suspend
+guard=false
+idle=false
 case ${1:-} in
     '') ;;
     --suspend) suspend=true ;;
     # Hibernate (ADR 0218): the same lock first, then the memory is written
     # to disk and the computer turns off; it wakes locked.
     --hibernate) suspend=true sleep_how=hibernate ;;
+    --guard) guard=true ;;
+    --idle) idle=true ;;
     *)
-        printf 'usage: lock [--suspend|--hibernate]\n' >&2
+        printf 'usage: lock [--suspend|--hibernate|--idle]\n' >&2
         exit 2
         ;;
 esac
@@ -47,6 +78,9 @@ esac
 # processes, so another person's hyprlock (a second session on this
 # machine) counted as this desktop locked, and nothing was started.
 running() { pgrep -u "$UID" -x hyprlock >/dev/null; }
+# This person's guard runs (it may be between two starts of hyprlock).
+guarded() { [[ -e $GUARD ]] && ! flock -n "$GUARD" true 2>/dev/null; }
+say() { printf 'lock: %s\n' "$*" >&2; logger -t simurvan-lock -- "$*" 2>/dev/null || true; }
 sleep_cancelled() {
     notify-send -a Simurvan -u critical "Sleep cancelled: the screen could not be locked" \
         "The computer stays awake. Press Super+Ctrl+L to try the lock again." >/dev/null 2>&1
@@ -58,14 +92,107 @@ held() {
     grep -qE '"solitaryBlockedBy": *\[[^]]*"LOCK"' <<<"$monitors"
 }
 
-if ! running; then
-    if command -v -- "$HYPRLOCK" >/dev/null; then
-        # Its own session: the lock outlives whatever ran this (the shell
-        # may restart; a lock client that dies leaves the screen locked by
-        # Hyprland, never open, and SUPER+CTRL+L on it runs this again to
-        # start a new one, which Hyprland lets take over: ADR 0157).
-        setsid -f -- "$HYPRLOCK" >/dev/null 2>&1 </dev/null
+# How the compositor draws: in software only when machine.txt says every
+# card does (no card that draws with the GPU), or a watchdog forced this
+# session's clients into software (SIMURVAN_CLIENT_SOFTWARE, ADR 0036).
+compositor_mode() {
+    if [[ ${SIMURVAN_CLIENT_SOFTWARE:-} == 1 ]]; then
+        echo software
+    elif [[ -r $MACHINE_TXT ]] && grep -q $'^render\t' "$MACHINE_TXT" &&
+        ! grep -q $'^render\t[^\t]*\tgpu' "$MACHINE_TXT"; then
+        echo software
     else
+        echo gpu
+    fi
+}
+# The way that worked in this Hyprland instance, else the compositor's.
+first_mode() {
+    local sig='' m=''
+    if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} && -r $MODE_FILE ]] && read -r sig m <"$MODE_FILE" &&
+        [[ $sig == "$HYPRLAND_INSTANCE_SIGNATURE" && ($m == gpu || $m == software) ]]; then
+        echo "$m"
+    else
+        compositor_mode
+    fi
+}
+remember() {
+    [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
+    printf '%s %s\n' "$HYPRLAND_INSTANCE_SIGNATURE" "$1" >"$MODE_FILE.tmp" && mv -f -- "$MODE_FILE.tmp" "$MODE_FILE"
+}
+# In software: the person's lock screen without blur, as a copy (their
+# file is never written); its relative `source` lines made absolute, so
+# the copy reads what theirs reads. Prints the copy's path, or nothing
+# when their file has no blur. Blur in a file it sources is not seen.
+software_conf() {
+    local conf=${SIMURVAN_HYPRLOCK_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock.conf}
+    [[ -r $conf ]] || return 0
+    grep -qE '^[[:space:]]*blur_passes[[:space:]]*=[[:space:]]*0*[1-9]' "$conf" || return 0
+    local dir out=$RUN/hyprlock-software.conf
+    dir=$(readlink -f -- "$conf") || return 0 # unresolvable: no copy, their file as it is
+    dir=$(dirname -- "$dir")
+    dir=${dir//\\/\\\\}
+    dir=${dir//&/\\&}
+    dir=${dir//|/\\|}
+    sed -E -e 's/^([[:space:]]*blur_passes[[:space:]]*=[[:space:]]*)[0-9]+/\10/' \
+        -e "s|^([[:space:]]*source[[:space:]]*=[[:space:]]*)([^/~\$[:space:]][^[:space:]]*)|\\1$dir/\\2|" \
+        -- "$conf" >"$out.tmp" && mv -f -- "$out.tmp" "$out" && printf '%s\n' "$out"
+}
+# launch MODE: hyprlock in the foreground, drawing that way; its status.
+launch() {
+    if [[ $1 == software ]]; then
+        local conf
+        conf=$(software_conf)
+        LIBGL_ALWAYS_SOFTWARE=1 "$HYPRLOCK" ${conf:+-c "$conf"} </dev/null
+    else
+        env -u LIBGL_ALWAYS_SOFTWARE -u GALLIUM_DRIVER "$HYPRLOCK" </dev/null
+    fi
+}
+
+if $guard; then
+    [[ -d $RUN ]] || mkdir -m 700 -- "$RUN" || exit 1
+    exec 9>"$GUARD" || exit 1
+    flock -n 9 || exit 0 # another guard has the lock screen
+    mode=$(first_mode)
+    for ((try = 1; ; try++)); do
+        launch "$mode"
+        rc=$?
+        if ((rc == 0)); then
+            remember "$mode"
+            exit 0
+        fi
+        case $rc in
+            129 | 130 | 143) exit 0 ;; # hung up, interrupted or terminated: asked to end
+            *) ;; # a crash or an error: told below, then started again
+        esac
+        say "the lock screen ($mode) ended with status $rc (try $try of $TRIES)"
+        if ! hyprctl -j monitors >/dev/null 2>&1; then
+            say "Hyprland is gone; the lock screen is not started again"
+            exit 1
+        fi
+        if ((try >= TRIES)); then
+            if held; then
+                notify-send -a Simurvan -u critical "The lock screen keeps failing" \
+                    "The screen stays locked. Press Super+Ctrl+L to start the lock screen again." >/dev/null 2>&1
+            else
+                notify-send -a Simurvan -u critical "The screen could not be locked" \
+                    "The lock screen (hyprlock) keeps failing. Press Super+Ctrl+L to try again." >/dev/null 2>&1
+            fi
+            exit 1
+        fi
+        [[ $mode == gpu ]] && mode=software || mode=gpu
+        sleep "$PAUSE"
+    done
+fi
+
+if ! running && ! guarded; then
+    if command -v -- "$HYPRLOCK" >/dev/null; then
+        # The guard in its own session: the lock outlives whatever ran
+        # this (the shell may restart; a lock client that dies leaves the
+        # screen locked by Hyprland, never open; the guard starts it
+        # again, and SUPER+CTRL+L on it runs this again once the guard has
+        # given up, which Hyprland lets take over: ADR 0157).
+        setsid -f -- bash "$SELF" --guard >/dev/null 2>&1 </dev/null
+    elif ! $idle; then
         # No hyprlock (a broken install): hypridle's lock_cmd is the only
         # other way, through logind.
         loginctl lock-session

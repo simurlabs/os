@@ -32,12 +32,47 @@ hl.config({
     },
 })
 
--- One calm curve, 160 ms or less everywhere.
-hl.curve("calm", { type = "bezier", points = { { 0.2, 0.0 }, { 0.0, 1.0 } } })
-hl.animation({ leaf = "windows", enabled = true, speed = 2, bezier = "calm", style = "popin 92%" })
-hl.animation({ leaf = "fade", enabled = true, speed = 2, bezier = "calm" })
-hl.animation({ leaf = "layers", enabled = true, speed = 2, bezier = "calm", style = "fade" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 2, bezier = "calm", style = "slidefade 8%" })
+-- Simurvan's motion (ADR 0241): its own curves and timings, quick and calm,
+-- in place of the compositor's stock set. Speed is in tenths of a second.
+-- Things arrive on a glide (fast, then a long soft landing, no overshoot),
+-- leave on a fold (a gentle start, then away), and a workspace drifts in
+-- from a short way off rather than sliding a whole screen. Nothing takes
+-- longer than 260 ms; leaving is always quicker than arriving.
+-- With appearance.reduced_motion (SIMURVAN_REDUCED_MOTION=1, above) or on
+-- a machine that draws in software (gpu.lua) none of it runs.
+hl.curve("simurvan-glide", { type = "bezier", points = { { 0.16, 1.0 }, { 0.3, 1.0 } } })
+hl.curve("simurvan-fold", { type = "bezier", points = { { 0.4, 0.0 }, { 0.9, 0.6 } } })
+hl.curve("simurvan-drift", { type = "bezier", points = { { 0.25, 0.8 }, { 0.25, 1.0 } } })
+hl.curve("simurvan-even", { type = "bezier", points = { { 0.45, 0.0 }, { 0.55, 1.0 } } })
+
+-- Everything not named below (popups, the screen waking, a screen added)
+-- glides too, never at the stock 800 ms.
+hl.animation({ leaf = "global", enabled = true, speed = 2.2, bezier = "simurvan-glide" })
+hl.animation({ leaf = "fade", enabled = true, speed = 1.8, bezier = "simurvan-glide" })
+-- A window comes in from 94 % of its size, leaves to 96 %, moves on a glide.
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 2.2, bezier = "simurvan-glide", style = "popin 94%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.4, bezier = "simurvan-fold", style = "popin 96%" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 2.0, bezier = "simurvan-glide" })
+-- Fades: in a little slower than out; focus and dimming even.
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 1.8, bezier = "simurvan-glide" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.2, bezier = "simurvan-fold" })
+hl.animation({ leaf = "fadeSwitch", enabled = true, speed = 2.0, bezier = "simurvan-even" })
+hl.animation({ leaf = "fadeShadow", enabled = true, speed = 2.0, bezier = "simurvan-even" })
+hl.animation({ leaf = "fadeDim", enabled = true, speed = 2.4, bezier = "simurvan-even" })
+hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 1.6, bezier = "simurvan-glide" })
+hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.0, bezier = "simurvan-fold" })
+-- Layers (menus, panels, notifications of apps): a fade only; the shell's
+-- own panels move themselves, and its bar, rail and cover never move
+-- (the layer rules below).
+hl.animation({ leaf = "layersIn", enabled = true, speed = 1.6, bezier = "simurvan-glide", style = "fade" })
+hl.animation({ leaf = "layersOut", enabled = true, speed = 1.0, bezier = "simurvan-fold", style = "fade" })
+-- Workspaces drift in from 12 % of the screen away, fading; the special
+-- workspace from below.
+hl.animation({ leaf = "workspaces", enabled = true, speed = 2.6, bezier = "simurvan-drift", style = "slidefade 12%" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 2.2, bezier = "simurvan-drift", style = "slidefadevert 20%" })
+-- The border's colour follows focus evenly; it never spins.
+hl.animation({ leaf = "border", enabled = true, speed = 2.4, bezier = "simurvan-even" })
+hl.animation({ leaf = "borderangle", enabled = false })
 
 -- The shell's own surfaces: the island and rail never pop in.
 hl.layer_rule({ name = "simurvan-island", match = { namespace = "^simurvan-island$" }, no_anim = true })

@@ -34,7 +34,7 @@ Item {
     readonly property bool badged: Ui.barMode && letter !== ""
     implicitWidth: row.implicitWidth + horizontalPadding * 2 + (badged ? 20 : 0)
     Behavior on implicitWidth { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
-    implicitHeight: parent ? parent.height : 40
+    implicitHeight: parent ? parent.height : 34
     width: implicitWidth
     height: implicitHeight
 

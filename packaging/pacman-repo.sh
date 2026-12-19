@@ -36,7 +36,12 @@
 # since a live Ports mirror next to the copy would be a partial upgrade.
 # Without both server lists nothing changes and the run fails, saying why.
 # On every other architecture the output is what it always was
-# (tests/iso_test.sh compares it with tests/fixtures/pacman-repo).
+# (tests/iso_test.sh compares it with tests/fixtures/pacman-repo), but for
+# [multilib] (ADR 0240): with MULTILIB=on (repo.conf; the machine's
+# /etc/simurvan/repo.conf may say off) pacman's commented "#[multilib]"
+# and its Include line are switched on, and a file with no [multilib] at
+# all gets one at its end; like [core] and [extra] it then reads the dated
+# snapshot. MULTILIB=off changes nothing in it. aarch64 never gets it.
 #
 # [simurvan-nonfree] (ADR 0043), x86_64 only: inside the same block, after
 # [simurvan], when and only when a package of NONFREE_PACKAGES (repo.conf)
@@ -184,6 +189,11 @@ elif [[ $ARCH == x86_64 && ${SIMURVAN_NONFREE_WANTED:-} == 1 ]]; then
         die "[$NONFREE_NAME] is wanted for the hardware plan (ADR 0045), but it is not published for the $CHANNEL channel (NONFREE_CHANNELS: ${NONFREE_CHANNELS:-none}); $CONF is unchanged"
     nonfree='the hardware plan (to install)'
 fi
+# ADR 0240: [multilib] on x86_64 only (Arch has it for no other).
+multilib=0
+if [[ $ARCH == x86_64 && ${MULTILIB:-on} == on ]]; then
+    multilib=1
+fi
 use_archive=0
 if [[ $ARCH != aarch64 ]] && [[ -f $ARCHIVE_FILE ]] && grep -qE '^[[:space:]]*Server[[:space:]]*=' -- "$ARCHIVE_FILE"; then
     use_archive=1
@@ -217,8 +227,16 @@ fi
 # first repository section (testing repositories, when enabled, come before
 # [core]).
 awk -v block="$block" -v name="$REPO_NAME" -v nfname="$NONFREE_NAME" -v archive="$ARCHIVE_PATH" -v use_archive="$use_archive" \
-    -v a64="$([[ $ARCH == aarch64 ]] && echo 1 || echo 0)" -v off="$OFF" '
+    -v a64="$([[ $ARCH == aarch64 ]] && echo 1 || echo 0)" -v off="$OFF" -v multilib="$multilib" '
     function is_header(l) { return l ~ /^[[:space:]]*\[[^]]+\][[:space:]]*$/ }
+    # ADR 0240: pacman'"'"'s commented [multilib] switched on, its header and
+    # the commented lines right under it (Include, SigLevel).
+    multilib == 1 && !inblock && /^[[:space:]]*#[[:space:]]*\[multilib\][[:space:]]*$/ { $0 = "[multilib]"; uncomment = 1 }
+    uncomment && $0 != "[multilib]" {
+        if (/^[[:space:]]*#[[:space:]]*(Include|SigLevel|Server)[[:space:]]*=/) { sub(/^[[:space:]]*#[[:space:]]*/, "") }
+        else { uncomment = 0 }
+    }
+    /^[[:space:]]*\[multilib\][[:space:]]*$/ { has_multilib = 1 }
     is_header($0) { sec = $0; gsub(/[][[:space:]]/, "", sec) }
     # aarch64: the copy only. A section switched off earlier is a comment
     # now; its header still marks where the block goes.
@@ -243,7 +261,10 @@ awk -v block="$block" -v name="$REPO_NAME" -v nfname="$NONFREE_NAME" -v archive=
     { skipblank = 0 }
     !done && is_header($0) && $0 !~ /^[[:space:]]*\[options\]/ { printf "%s", block; done = 1 }
     { print }
-    END { if (a64 && !done) printf "\n%s", block }
+    END {
+        if (a64 && !done) printf "\n%s", block
+        if (multilib == 1 && !has_multilib) printf "\n[multilib]\nInclude = %s\n", (use_archive == 1 ? archive : "/etc/pacman.d/mirrorlist")
+    }
 ' "$CONF" >"$tmp"
 # Compared with sha256sum (coreutils, in base), not cmp (diffutils, which
 # a minimal system may not have: the aarch64 E2E root printed

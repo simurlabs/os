@@ -23,9 +23,10 @@ reached the screen (ADR 0036). With Simurvan's default theme (Porcelain):
            black, grey or background-only screen.
 
 Since ADR 0186 and 0187 the default theme is Night and the island is the
-bar: one square strip along the whole bottom edge (40 px at scale 1, its
-surface #1A1D24 under a hairline), with the saffron launcher square
-(#D9B66C, 40 px wide) at its left end, and the rail's track #323745. A
+bar: one square strip along the whole bottom edge (40 px at scale 1 then,
+34 since ADR 0239, its surface #1A1D24 under a hairline), with the
+saffron launcher (#D9B66C: a 40 px square then, the Simurgh since ADR
+0239) at its left end, and the rail's track #323745. A
 screen is the desktop when either the Night bar (with the rail) or the
 Porcelain island above is on it: the real frames of before are kept as
 fixtures and still read as drawn. Since ADR 0231 the default is Sunset:
@@ -35,8 +36,17 @@ launcher #F5BC7A) over its picture, which is far from one colour.
   bar      a band of 30 rows or more of the bar's surface at the middle
            column, the lowest in the bottom fifth, and no more than a
            twelfth of the height (the bar is a strip, not the night of a
-           desktop with nothing drawn on it); along the row through its
-           middle, 20 px or more of the saffron launcher.
+           desktop with nothing drawn on it); in that band, 40 px or
+           more of the accent: the Simurgh launcher.
+
+Since ADR 0239 the bar is 34 px at scale 1 and its launcher is the
+Simurgh drawn in the accent, no longer a 40 px square of it: along the
+row through the bar's middle the bird gives only a few pixels, so the
+accent is counted in the bar's whole band. The bird alone is 62 px of it
+at scale 1 as Qt Quick's Shape draws it (not antialiased, with the
+software and the OpenGL scene graph alike;
+tests/fixtures/shots/desktop-simurgh-bar.png), four times that at scale
+2; the old square was 1600.
 
 Exit 0 when it is so, 1 with what was found, 2 when the file is not a PNG
 this reads. Standard library only (check_shot_edge.read_png).
@@ -73,6 +83,8 @@ FLAT_TOL = 5
 # shell is drawn at scale 2 (qxl-vga, 1024x768: 78 rows, GPU E2E on
 # 506fa94); a window reaching into the bottom fifth is taller still.
 SHAB_BAR_MAX = 84
+# The accent in the bar's band at scale 1 (ADR 0239): see the docstring.
+BAR_ACCENT = 40
 MAX_ONE = 0.99
 STEP = 2
 
@@ -133,10 +145,13 @@ def judge_with(w, h, bpp, rows, border, surface_c, accent_c, soft_c):
         row = [px(x, mid) for x in range(max(0, cx - w * 35 // 100), min(w, cx + w * 35 // 100))]
     accent = sum(1 for p in row if near(p, accent_c))
     soft = sum(1 for p in row if soft_c is not None and near(p, soft_c))
+    # The bar's accent in its whole band (ADR 0239): the Simurgh launcher
+    # and the workspace in use.
+    band_accent = sum(1 for y in band for x in range(w) if near(px(x, y), accent_c)) if soft_c is None else 0
 
     rail_ok = rail >= 16
     if soft_c is None:
-        island_ok = 30 <= surface <= max(h // 12, SHAB_BAR_MAX) and accent >= 20
+        island_ok = 30 <= surface <= max(h // 12, SHAB_BAR_MAX) and band_accent >= BAR_ACCENT
     else:
         island_ok = surface >= 30 and accent >= 4 and soft >= 20
     ok = one < MAX_ONE and rail_ok and island_ok
@@ -144,6 +159,7 @@ def judge_with(w, h, bpp, rows, border, surface_c, accent_c, soft_c):
         f"desktop: {w}x{h}; most common rgb{top} {100 * one:.1f} %; "
         f"rail {rail} rows of its track; island surface {surface} rows of its middle column, "
         f"{accent} px accent and {soft} px soft accent along it"
+        + (f", {band_accent} px accent in the bar" if soft_c is None else "")
     )
 
 
