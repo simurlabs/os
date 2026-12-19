@@ -4,9 +4,15 @@
 # it is on the screen, and its own text login), greetd still runs and nobody
 # is logged in, the text login takes tty1 (simurvan-text-login.service).
 # Type=exec: it never holds up the boot's jobs while it waits.
+# PartOf=: its deadline is each greetd start's, not the first one's. A
+# restart of greetd (by hand, or its own Restart= after a crash) restarts
+# the watch with it, and a stop stops it; with Wants= alone a watch still
+# waiting kept counting from the earlier start and could hand a greeter
+# that had just started straight to the text login.
 [Unit]
 Description=Simurvan login watch: a login on tty1 within 90 s
 After=greetd.service
+PartOf=greetd.service
 
 [Service]
 Type=exec
