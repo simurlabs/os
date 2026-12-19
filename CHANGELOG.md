@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (A new repository signing subkey goes out in two steps)
+
+- `docs/KEY-ROTATION.md` told a new repository signing subkey to go out like an extended one: the new secret in CI and the keyring with its public half in the same change. Every installed machine would then refuse the first database signed by it (`NO_PUBKEY`) before it could install the keyring that brings the subkey, and stop updating. The procedure is now two steps with a wait between: publish a keyring holding the new subkey's public half while CI still signs with the old one, wait until the machines have it (a stable soak, the keyring on testing and stable), then switch `REPO_SUBKEY_FPR` and the secret; a compromised subkey takes the same steps, shortened. `publish-github.sh` refuses a switch made early (the keyring the channel serves does not hold the subkey that signs). `tests/key_rotation_test.sh` held `REPO_SUBKEY_FPR` to be the key's only signing subkey, which refused step 1's committed keys; it now takes one of at most two.
+- Tests: `tests/key_rotation_test.sh` (step 1 with both subkeys shipped, step 3, a subkey not shipped refused; the rule before refuses step 1), `tests/publish_github_test.sh` (the one-step switch refused, the two steps go through).
+
 ### Fixed (A signature by an expired or revoked key is refused everywhere)
 
 - gpg exits 0 for a signature by a key that has expired or is revoked (`EXPKEYSIG`, `REVKEYSIG`, `EXPSIG`), so the ISO build (`iso/build.sh` took a published Quickshell, Hyprland, Plymouth, greetd, Simurvan Neovim or Yaru package by gpg's exit code alone, then put it into the image without its signature and signed the medium with the release key), `publish-github.sh` (candidates' files, the published database it builds on), `make-repo.sh` (each package's signature, a kept one included), `channel-lock.sh verify`, `mirror-sync.sh` and Promote's cut took such signatures. Each now goes through one helper, `sig_verify` in `packaging/signature.sh`: gpg's `--status-fd` words, exactly one `GOODSIG` and `VALIDSIG`, no `BADSIG`, `ERRSIG`, `NO_PUBKEY`, `EXPKEYSIG`, `REVKEYSIG` or `EXPSIG`, and `VALIDSIG`'s primary one of `REPO_TRUSTED_FPRS` (or the key the publish signs with); `keyring-accepts.sh` uses it too. `SIG_TRUSTED_FPRS` stands in for the repository's keys in tests.
