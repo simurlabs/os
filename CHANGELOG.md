@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The archive retry leaves out caches reached through any Include)
+
+- When a package cache fails a download, the retry from the archive alone (`pacman-fetch`, ADR 0019) now leaves out every `CacheServer` pacman would read: also those in a file an `Include` glob names, and in a file an included file includes in turn. Such a cache was kept, so the retry failed the same way, or said there was no cache to leave out. Every other line is kept as pacman reads it, in its order.
+- Tests: `tests/pacman_fetch_conf_test.sh` (new), `tests/pacman_fetch_test.sh`.
+
 ### Fixed (The removable path's known-good config is written on a later boot)
 
 - When the boot check could not write the removable path's known-good config after a new kernel's trial boot (or after a rollback left it to write), it is now tried again on every later boot, as the message said: the boot check's unit also starts for `known-good-pending` alone, which it did not, so the config stayed missing or old (ADR 0059, ADR 0101).

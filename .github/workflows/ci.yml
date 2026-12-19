@@ -525,6 +525,9 @@ jobs:
       # A live mirror with a package but not its .sig (ADR 0019): the
       # download falls back to the archive; trust is unchanged.
       - run: bash tests/pacman_fetch_test.sh
+      # The same fallback for a list reached through a glob or a nested
+      # Include, against a stand-in for pacman.
+      - run: bash tests/pacman_fetch_conf_test.sh
       # A pull request that changes the stable lock: the files it names are
       # in candidates, unchanged, signed by the repository key, and no
       # version goes back from the lock on main.
