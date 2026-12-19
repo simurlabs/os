@@ -304,6 +304,9 @@ jobs:
       - run: sudo bash tests/adr_0175_test.sh
       # The key a run by hand reuses an earlier ISO by (ISO E2E, job "ISO inputs").
       - run: bash tests/iso_inputs_test.sh
+      # ADR 0244: ISO E2E and E2E on main, by hand, and on a pull request
+      # with the full-ci label; this workflow on every pull request.
+      - run: bash tests/full_ci_label_test.sh
 
   workflows:
     name: Workflows (actionlint)

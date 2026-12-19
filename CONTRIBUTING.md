@@ -17,6 +17,14 @@ shellcheck -x -P installer installer/install.sh installer/lib/*.sh
 bash tests/installer_test.sh
 ```
 
+## Pull request checks
+- Every push to a pull request runs the fast checks (the CI workflow).
+- The slow VM workflows (ISO E2E, E2E) run on a pull request only once it
+  carries the `full-ci` label: put it on when the change is ready to be
+  proven whole (putting it on starts them, and every later push runs them
+  again), and always before it is merged. They also run on every merge to
+  `main` and by hand (Actions, Run workflow). See ADR 0244.
+
 ## Rules
 - No `unwrap()` outside tests; no `unsafe`.
 - Library crates return typed errors; only the CLI prints and exits.

@@ -1,11 +1,30 @@
 name: E2E
 
 # The real-VM test of update, undo, rollback and a power cut mid-update
-# (tests/e2e). Slow (QEMU without KVM), so it runs on demand and on pull
-# requests that touch the code it proves.
+# (tests/e2e). Slow (QEMU without KVM), so it runs on demand, on every
+# merge to main that touches the code it proves, and on such a pull
+# request only once it carries the full-ci label (ADR 0244; the job holds
+# the rest back). Putting the label on starts the run.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      # Every crate, and what is built into simurvan (ADR 0037): the VM
+      # runs the simurvan built from all of them.
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - themes/**
+      - config/**
+      - tests/e2e/**
+      - system/**
+      - packaging/**
+      - .github/workflows/e2e.yml
+      - installer/packages/**
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       # Every crate, and what is built into simurvan (ADR 0037): the VM
       # runs the simurvan built from all of them.
@@ -28,13 +47,20 @@ permissions:
 # false): no job here pushes with git, and the tests, builds and what
 # they download cannot use it (audit SH-7).
 
+# A new push to a pull request cancels its run still going; runs on main
+# are never cancelled, each merge gets its own. Another label put on a
+# pull request starts a run of its own group, which skips and cancels
+# nothing (ADR 0244).
 concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: true
+  group: e2e-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   update-rollback:
     name: Update, undo, rollback, power cut (aarch64 VM)
+    # On a pull request only with the full-ci label, and on its labeled
+    # event only when that label is the one put on (ADR 0244).
+    if: github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 300
     container:
