@@ -12,7 +12,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Fixed (The shell installer's /.snapshots line in fstab)
 
-- The shell installer (`installer/install.sh`) no longer keeps an fstab line for `/.snapshots` that mounts something other than `@snapshots`, such as the nested `.snapshots` it deletes: the next boot would have tried to mount a subvolume that is gone and stopped in emergency mode. Such a line is now kept as a comment that says why, before anything is deleted, and replaced by the line for `@snapshots`.
+- The shell installer (`installer/install.sh`) no longer keeps an fstab line for `/.snapshots` that mounts something other than `@snapshots`, such as the nested `.snapshots` it deletes: the next boot would have tried to mount a subvolume that is gone and stopped in emergency mode. Such a line is now kept as a comment that says why and replaced by the line for `@snapshots`. fstab changes only once the step can finish: every check that can refuse it runs first, the new fstab is built and checked before anything changes, the nested `.snapshots` is deleted only after `@snapshots` mounted once by the new line, and the new fstab replaces the old one in one rename after `@snapshots` is mounted at `/.snapshots` (the one before is kept as `/etc/fstab.simurvan-bak`). A step that refuses or fails leaves fstab exactly as it was; before, a refusal left the old line commented out with nothing in its place.
 - Tests: `tests/installer_test.sh`.
 
 ### Fixed (A new firmware boot entry is put first)

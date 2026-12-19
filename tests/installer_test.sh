@@ -171,8 +171,12 @@ echo "$*" >>"$STUB_LOG"
 case "$1 $*" in
     "snapper "*list*) exit 1 ;;
     "mount "*subvolid=5*) [[ -n ${STUB_TOP_OK:-} ]] || exit 32 ;;
-    "mount "*) [[ -n ${STUB_MOUNT_OK:-} ]] || exit 32; touch "$STUB_LOG.mounted" ;;
-    "tee "*) cat >>"$STUB_FSTAB" ;;
+    "mount "*" /.snapshots") [[ -n ${STUB_MOUNT_OK:-} ]] || exit 32; touch "$STUB_LOG.mounted" ;;
+    "mount "*) [[ -n ${STUB_MOUNT_OK:-} ]] || exit 32 ;;
+    # The fstab write runs for real, on the stand-in root's /etc.
+    "cp "* | "tee "* | "sync "* | "mv "* | "rm "*)
+        a=("${@/#\/etc/$SIMURVAN_ROOT/etc}")
+        exec "${a[@]}" ;;
 esac
 exit 0
 S
@@ -181,6 +185,7 @@ cat >"$stubs/findmnt" <<'S'
 case "$*" in
     *FSROOT*/.snapshots*) [[ -e $STUB_LOG.mounted ]] && echo /@snapshots ;;
     *FSROOT*) echo /@ ;;
+    *FSTYPE*) echo btrfs ;;
     *SOURCE*) echo /dev/vda2 ;;
     *UUID*) echo 1234-abcd ;;
 esac
@@ -191,19 +196,19 @@ cat >"$stubs/mountpoint" <<'S'
 S
 chmod +x "$stubs"/*
 snapper_step() {
-    rm -f -- "$TMP/fstab" "$TMP/sudo.log" "$TMP/sudo.log.mounted"
+    rm -f -- "$TMP/sudo.log" "$TMP/sudo.log.mounted" "$SIMURVAN_ROOT/etc/fstab"
     sed -i '/^snapper-config$/d' "$SIMURVAN_STATE_FILE" 2>/dev/null
-    PATH="$stubs:$PATH" STUB_LOG="$TMP/sudo.log" STUB_FSTAB="$TMP/fstab" STUB_MOUNT_OK=${1:-} \
+    PATH="$stubs:$PATH" STUB_LOG="$TMP/sudo.log" STUB_MOUNT_OK=${1:-} \
         STUB_TOP_OK=${2:-} run_step snapper-config step_snapper_config "snapper"
 }
 expect 1 "SH-H2: snapper: the top-level mount fails: the step fails" snapper_step
 expect 1 "SH-H2: ... is not recorded as done" step_is_done snapper-config
-expect 1 "SH-H2: ... and fstab gets no /.snapshots line" grep -qs '/.snapshots' "$TMP/fstab"
+expect 1 "SH-H2: ... and fstab gets no /.snapshots line" grep -qs '/.snapshots' "$SIMURVAN_ROOT/etc/fstab"
 expect 1 "SH-H2: snapper: @snapshots made but it does not mount: the step fails" snapper_step "" 1
-expect 1 "SH-H2: ... and fstab gets no /.snapshots line" grep -qs '/.snapshots' "$TMP/fstab"
+expect 1 "SH-H2: ... and fstab gets no /.snapshots line" grep -qs '/.snapshots' "$SIMURVAN_ROOT/etc/fstab"
 expect 0 "SH-H2: snapper: everything works: the step is done" snapper_step 1 1
 expect 0 "SH-H2: ... mounted by the line fstab gets" grep -qx 'mount -t btrfs -o rw,noatime,subvol=/@snapshots -- UUID=1234-abcd /.snapshots' "$TMP/sudo.log"
-expect 0 "SH-H2: ... and fstab has it, once" test "$(grep -c '/.snapshots' "$TMP/fstab")" = 1
+expect 0 "SH-H2: ... and fstab has it, once" test "$(grep -c '/.snapshots' "$SIMURVAN_ROOT/etc/fstab")" = 1
 expect 0 "SH-H2: ... recorded as done" step_is_done snapper-config
 
 # SH-11: a re-run resumes the snapper step wherever the last run stopped.
@@ -225,13 +230,15 @@ case "$1 $*" in
     "btrfs "*"subvolume create "*) [[ ! -e $SNAP/create-fails ]] || exit 1 ;;
     "sh "*) [[ ! -e $SNAP/held ]]; exit ;;
     "mount "*subvolid=5*) ;;
-    "mount "*subvol=/@snapshots*) [[ ! -e $SNAP/mount-fails ]] || exit 32; [[ -e $SNAP/mount-lies ]] || touch "$SNAP/mounted" ;;
-    "tee "*) cat >>"$SNAP/fstab" ;;
-    # sed -i on /etc/fstab edits the stand-in fstab for real.
-    "sed "*)
-        [[ -e $SIMURVAN_ROOT/etc/fstab ]] || exit 0
-        a=("${@:2}")
-        exec sed "${a[@]/#\/etc\/fstab/$SIMURVAN_ROOT/etc/fstab}" ;;
+    # The trial mount, by the line fstab gets, somewhere else first.
+    "mount "*subvol=/@snapshots*" /.snapshots") [[ ! -e $SNAP/mount-fails ]] || exit 32; [[ -e $SNAP/mount-lies ]] || touch "$SNAP/mounted" ;;
+    "mount "*subvol=/@snapshots*) [[ ! -e $SNAP/trial-fails ]] || exit 32 ;;
+    "umount umount -- /.snapshots") rm -f -- "$SNAP/mounted" ;;
+    # The fstab write runs for real, on the stand-in root's /etc.
+    "mv "*) [[ ! -e $SNAP/rename-fails ]] || exit 1
+        a=("${@/#\/etc/$SIMURVAN_ROOT/etc}"); exec "${a[@]}" ;;
+    "cp "* | "tee "* | "sync "* | "rm "* | "sed "*)
+        a=("${@/#\/etc/$SIMURVAN_ROOT/etc}"); exec "${a[@]}" ;;
 esac
 exit 0
 S
@@ -243,6 +250,7 @@ case "$*" in
         elif [[ -e $SNAP/mounted ]]; then echo /@snapshots
         else exit 1; fi ;;
     *FSROOT*) echo /@ ;;
+    *FSTYPE*) echo btrfs ;;
     *SOURCE*) echo /dev/vda2 ;;
     *UUID*) echo 1234-abcd ;;
 esac
@@ -260,7 +268,7 @@ S
 chmod +x "$snap/bin"/*
 # snap_machine PARTS...: a fresh stand-in machine with these parts.
 snap_machine() {
-    rm -f -- "$snap"/{config,nested,held,mounted,other,mount-fails,mount-lies,create-fails,dir,fstab,sudo.log} "$SIMURVAN_ROOT/etc/fstab"
+    rm -f -- "$snap"/{config,nested,held,mounted,other,mount-fails,mount-lies,trial-fails,rename-fails,create-fails,dir,sudo.log} "$SIMURVAN_ROOT"/etc/{fstab,fstab.simurvan-bak,.fstab.simurvan-new}
     local p
     for p; do touch "$snap/$p"; done
     sed -i '/^snapper-config$/d' "$SIMURVAN_STATE_FILE" 2>/dev/null
@@ -270,7 +278,7 @@ snap_step() {
     PATH="$snap/bin:$PATH" SNAP=$snap run_step snapper-config step_snapper_config "snapper"
 }
 asked() { grep -qF -- "$1" "$snap/sudo.log"; }
-fstab_lines() { grep -c '/.snapshots' "$snap/fstab" 2>/dev/null || true; }
+fstab_lines() { grep -c '/.snapshots' "$SIMURVAN_ROOT/etc/fstab" 2>/dev/null || true; }
 
 # The first run made the config and @snapshots, then the mount failed:
 # before, the re-run saw the config, warned and recorded the step as done.
@@ -278,7 +286,7 @@ snap_machine config dir mount-fails
 expect 1 "SH-11: re-run, the config exists but /.snapshots does not mount: the step fails" snap_step
 expect 1 "SH-11: ... is not recorded as done" step_is_done snapper-config
 expect 0 "SH-11: ... it tried the mount" asked 'mount -t btrfs -o rw,noatime,subvol=/@snapshots -- UUID=1234-abcd /.snapshots'
-expect 1 "SH-11: ... fstab gets no line for a subvolume that did not mount" test -s "$snap/fstab"
+expect 1 "SH-11: ... fstab gets no line for a subvolume that did not mount" test -s "$SIMURVAN_ROOT/etc/fstab"
 snap_machine config dir
 expect 0 "SH-11: re-run, the config exists, @snapshots not mounted: the step finishes it" snap_step
 expect 0 "SH-11: ... mounts it" test -e "$snap/mounted"
@@ -287,7 +295,7 @@ expect 1 "SH-11: ... and makes no second config" asked 'create-config'
 expect 0 "SH-11: ... recorded as done" step_is_done snapper-config
 snap_machine config dir mount-lies
 expect 1 "SH-11: the mount says it worked but /.snapshots is not @snapshots: the step fails" snap_step
-expect 1 "SH-11: ... and fstab gets no line" test -s "$snap/fstab"
+expect 1 "SH-11: ... and fstab gets no line" test -s "$SIMURVAN_ROOT/etc/fstab"
 # RX-IN-10: btrfs cannot create @snapshots: the step fails, and the top
 # level it mounted for that is unmounted again, not left until the reboot.
 snap_machine config create-fails
@@ -295,7 +303,7 @@ expect 1 "RX-IN-10: @snapshots cannot be created: the step fails" snap_step
 expect 0 "RX-IN-10: ... it tried" asked 'btrfs subvolume create'
 expect 0 "RX-IN-10: ... after mounting the top level" asked 'mount -t btrfs -o subvolid=5 -- /dev/vda2 '
 expect 0 "RX-IN-10: ... it unmounted it again" asked 'umount -- '
-expect 1 "RX-IN-10: ... no fstab line" test -s "$snap/fstab"
+expect 1 "RX-IN-10: ... no fstab line" test -s "$SIMURVAN_ROOT/etc/fstab"
 # Stopped right after create-config: the nested .snapshots is still in @.
 snap_machine config nested
 expect 0 "SH-11: re-run after create-config alone: the step finishes" snap_step
@@ -308,18 +316,18 @@ expect 0 "SH-11: all in place: the step is done" snap_step
 expect 1 "SH-11: ... with no new config" asked 'create-config'
 expect 1 "SH-11: ... no delete" asked 'subvolume delete'
 expect 1 "SH-11: ... no mount" asked 'mount '
-expect 1 "SH-11: ... and fstab, which has the line, gets no second one" asked 'tee '
+expect 1 "SH-11: ... and fstab, which has the line, is not written" asked 'tee '
 # A commented-out line is not a line: fstab still needs the real one.
 snap_machine config mounted
 printf '# UUID=1234-abcd\t/.snapshots\tbtrfs\trw,noatime,subvol=/@snapshots\t0 0\n' >"$SIMURVAN_ROOT/etc/fstab"
 expect 0 "SH-H3: fstab holds only a commented /.snapshots line: the step is done" snap_step
-expect 0 "SH-H3: ... and the real line is added" asked 'tee '
+expect 0 "SH-H3: ... and the real line is added" test "$(fstab_lines)" = 2
 # Review of the install path: an fstab line for /.snapshots that mounts
 # something other than @snapshots (here the nested .snapshots the step
 # deletes) is not kept: left, the next boot would mount a subvolume that is
 # gone and stop in emergency mode. It is commented out, with why, before
 # anything is deleted, and the step's own line is added.
-active_snapshot_lines() { awk '$1 !~ /^#/ && $2 == "/.snapshots"' "$SIMURVAN_ROOT/etc/fstab" "$snap/fstab" 2>/dev/null; }
+active_snapshot_lines() { awk '$1 !~ /^#/ && $2 == "/.snapshots"' "$SIMURVAN_ROOT/etc/fstab" 2>/dev/null; }
 snap_machine config nested
 printf 'UUID=1234-abcd\t/\tbtrfs\trw,subvol=/@\t0 0\nUUID=1234-abcd\t/.snapshots\tbtrfs\trw,noatime,subvol=/@/.snapshots\t0 0\n' >"$SIMURVAN_ROOT/etc/fstab"
 expect 0 "fstab names the old nested .snapshots: the step is done" snap_step
@@ -328,7 +336,10 @@ expect 0 "... the old line no longer mounts anything" test "$(active_snapshot_li
 expect 0 "... it is kept as a comment that says why" grep -q '^# simurvan: .*subvol=/@/.snapshots' "$SIMURVAN_ROOT/etc/fstab"
 expect 0 "... one line mounts /.snapshots: @snapshots" test "$(active_snapshot_lines)" = "UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@snapshots	0 0"
 expect 0 "... the other lines are untouched" grep -qx 'UUID=1234-abcd	/	btrfs	rw,subvol=/@	0 0' "$SIMURVAN_ROOT/etc/fstab"
-expect 0 "... the old line went before the delete" test "$(grep -n -m1 '^sed ' "$snap/sudo.log" | cut -d: -f1)" -lt "$(grep -n -m1 'subvolume delete' "$snap/sudo.log" | cut -d: -f1)"
+expect 0 "... the delete came after @snapshots mounted once by that line" test "$(grep -n -m1 -E 'subvol=/@snapshots -- UUID=1234-abcd /[^.]' "$snap/sudo.log" | cut -d: -f1)" -lt "$(grep -n -m1 'subvolume delete' "$snap/sudo.log" | cut -d: -f1)"
+expect 0 "... and fstab was replaced last, in one rename" test "$(grep -n 'mv -f -T -- /etc/.fstab.simurvan-new /etc/fstab' "$snap/sudo.log" | cut -d: -f1)" -gt "$(grep -n -m1 'UUID=1234-abcd /.snapshots' "$snap/sudo.log" | cut -d: -f1)"
+expect 0 "... the fstab before it is kept" grep -q 'subvol=/@/.snapshots' "$SIMURVAN_ROOT/etc/fstab.simurvan-bak"
+expect 1 "... no temp file is left" test -e "$SIMURVAN_ROOT/etc/.fstab.simurvan-new"
 # A line by subvolid alone becomes, once the ids are dropped, the top level:
 # not @snapshots either.
 snap_machine config mounted
@@ -339,7 +350,7 @@ expect 0 "... with @snapshots' own line instead" test "$(active_snapshot_lines)"
 snap_machine config mounted
 printf 'UUID=1234-ABCD\t/.snapshots\tbtrfs\tnoatime,subvol=@snapshots\t0 0\n' >"$SIMURVAN_ROOT/etc/fstab"
 expect 0 "fstab mounts @snapshots already: the step is done" snap_step
-expect 1 "... and changes no line" asked 'sed -i -e 1s'
+expect 1 "... and changes no line" asked 'mv '
 expect 1 "... nor adds one" asked 'tee '
 # Snapshots taken in a nested .snapshots inside @ (a config made by hand):
 # never deleted; the step fails and says why.
@@ -350,6 +361,68 @@ expect 1 "SH-11: ... and deletes nothing" asked 'subvolume delete'
 snap_machine config other
 expect 1 "SH-11: another subvolume at /.snapshots: the step fails" snap_step
 expect 1 "SH-11: ... and mounts nothing over it" asked 'mount '
+
+# Review of #285: /etc/fstab changes only once the step can finish. A step
+# that refuses or fails anywhere leaves it byte for byte as it was, with no
+# temp file beside it; one that finishes replaces only the line that
+# conflicts, keeps every comment and other line, and a second run changes
+# nothing.
+fstab_before=$TMP/fstab.before
+conflicting_fstab() {
+    printf '%s\n' '# /etc/fstab: static file system information.' '' \
+        'UUID=1234-abcd	/	btrfs	rw,noatime,subvol=/@	0 0' \
+        '# the old snapshots, as snapper left them' \
+        'UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@/.snapshots	0 0' \
+        'UUID=5678-EF01	/boot	vfat	rw,fmask=0077,dmask=0077	0 2' >"$SIMURVAN_ROOT/etc/fstab"
+    cp -p -- "$SIMURVAN_ROOT/etc/fstab" "$fstab_before"
+}
+fstab_unchanged() {
+    cmp -s -- "$fstab_before" "$SIMURVAN_ROOT/etc/fstab" &&
+        [[ ! -e $SIMURVAN_ROOT/etc/.fstab.simurvan-new ]]
+}
+snap_machine config nested held
+conflicting_fstab
+expect 1 "#285: a nested .snapshots that holds snapshots: the step refuses" snap_step
+expect 0 "#285: ... and fstab is byte for byte as it was" fstab_unchanged
+expect 1 "#285: ... nothing was mounted" asked 'mount '
+snap_machine config nested trial-fails
+conflicting_fstab
+expect 1 "#285: @snapshots does not mount by the fstab line: the step fails" snap_step
+expect 0 "#285: ... fstab is as it was" fstab_unchanged
+expect 1 "#285: ... and the nested .snapshots is not deleted" asked 'subvolume delete'
+snap_machine config nested mount-fails
+conflicting_fstab
+expect 1 "#285: the mount at /.snapshots fails: the step fails" snap_step
+expect 0 "#285: ... fstab is as it was" fstab_unchanged
+snap_machine config nested mount-lies
+conflicting_fstab
+expect 1 "#285: /.snapshots is not @snapshots after the mount: the step fails" snap_step
+expect 0 "#285: ... fstab is as it was" fstab_unchanged
+snap_machine config nested rename-fails
+conflicting_fstab
+expect 1 "#285: the new fstab cannot be renamed into place: the step fails" snap_step
+expect 0 "#285: ... fstab is as it was, and the new file is removed" fstab_unchanged
+expect 1 "#285: ... and /.snapshots is not left mounted" test -e "$snap/mounted"
+snap_machine config nested
+conflicting_fstab
+expect 0 "#285: everything works: the step is done" snap_step
+fstab_want() {
+    printf '%s\n' '# /etc/fstab: static file system information.' '' \
+        'UUID=1234-abcd	/	btrfs	rw,noatime,subvol=/@	0 0' \
+        '# the old snapshots, as snapper left them' \
+        '# simurvan: replaced, not @snapshots: UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@/.snapshots	0 0' \
+        'UUID=5678-EF01	/boot	vfat	rw,fmask=0077,dmask=0077	0 2' \
+        'UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@snapshots	0 0'
+}
+expect 0 "#285: ... only the conflicting line changed, the rest kept, the step's line added" cmp -s -- <(fstab_want) "$SIMURVAN_ROOT/etc/fstab"
+expect 0 "#285: ... the old fstab kept beside it" cmp -s -- "$fstab_before" "$SIMURVAN_ROOT/etc/fstab.simurvan-bak"
+cp -p -- "$SIMURVAN_ROOT/etc/fstab" "$fstab_before"
+rm -f -- "$snap/sudo.log" "$snap/nested"
+sed -i '/^snapper-config$/d' "$SIMURVAN_STATE_FILE"
+expect 0 "#285: a second run is done too" snap_step
+expect 0 "#285: ... and changes nothing in fstab" fstab_unchanged
+expect 1 "#285: ... writes nothing" asked 'mv '
+expect 1 "#285: ... and mounts nothing" asked 'mount '
 
 # SH-24: the packages the simurvan and keyring steps build go into a
 # scratch directory of their own, removed once they are installed (before,
@@ -413,6 +486,7 @@ cat >"$dry/bin/findmnt" <<'S'
 case "$*" in
     *FSROOT*/.snapshots*) echo "" ;;
     *FSROOT*) echo /@ ;;
+    *FSTYPE*) echo btrfs ;;
     *SOURCE*) echo /dev/vda2 ;;
     *UUID*) echo 1234-abcd ;;
 esac
@@ -430,13 +504,15 @@ dry_run() {
         main --dry-run
     ) >"$dry/out" 2>&1
 }
+# A machine with no /.snapshots line yet (the steps above left one).
+rm -f -- "$SIMURVAN_ROOT/etc/fstab"
 expect 0 "SH-L3: install.sh --dry-run ends 0" dry_run
 shows() { grep -qF -- "$1" "$dry/out"; }
 # Seven steps since SH-10 added `snapshot` (changed expected value: 6).
 expect 0 "SH-L3: it lists every step" test "$(grep -c '^==> would run: ' "$dry/out")" = 7
 expect 0 "SH-L3: and shows the base packages it would install" shows '$ sudo pacman -S --needed --noconfirm'
 expect 0 "SH-L3: snapper's config it would make" shows '$ sudo snapper -c root create-config /'
-expect 0 "SH-L3: @snapshots, and the fstab line" shows '$ append to /etc/fstab: UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@snapshots	0 0'
+expect 0 "SH-L3: @snapshots, and the fstab line" shows '$ write /etc/fstab: UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@snapshots	0 0'
 expect 0 "SH-L3: the simurvan package it would build" shows 'packaging/build-packages.sh'
 expect 0 "SH-L3: and the repository it would add" shows 'packaging/pacman-repo.sh /etc/pacman.conf'
 expect 1 "SH-L3: nothing recorded as done" test -e "$dry/state/install.done"
