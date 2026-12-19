@@ -156,17 +156,34 @@ grep -qF "say \"PANELS: saman'"'"'s session: \${SAMAN_ENV[*]}\"" "$1" && grep -q
 sed -n "/^panels_e2e() {/,/^}/p" "$1" | grep -qF "panels_session || fail \"panels: saman'"'"'s session\"" && grep -qF "qs_ipc() { as_saman qs -p" "$1"' _ "$G"
 
 # The guest's own functions, with Hyprland's exec a bash started 0.3 s
-# later (as it is: the dispatch answers before the job runs).
+# later (as it is: the dispatch answers before the job runs). E2E_EXEC
+# picks the start for the timeout checks, so they race nothing against
+# the 0.3 s (a 1 s limit ends anywhere in 0-1 s, as wait_until counts
+# whole seconds): "running" answers once a process E2E_RUNNING names
+# runs (the job started before its time began), "late" only writes the
+# job's script to $W2/late for the check to start it after in_session
+# gave up.
 W2=$(mktemp -d)
 mkdir -p "$W2/bin"
 guest() { # guest CODE: CODE run with the guest sourced
     env PATH="$W2/bin:$PATH" bash -c '
 set -u
-STATE=$1/state; mkdir -p "$STATE"
+STATE=$1/state; mkdir -p "$STATE"; E2E_W=$1
 say() { printf "E2E: %s\n" "$*"; }; pass() { say "PASS $1"; }; fail() { say "FAIL $1: ${2:-}"; }
 wait_until() { local end=$((SECONDS + $1)); shift; while ((SECONDS < end)); do "$@" && return 0; sleep 0.1; done; "$@"; }
 chown() { :; }; shot() { :; }
-as_saman() { [[ $1 == hyprctl && $2 == dispatch ]] || return 1; local f=${3#hl.dsp.exec_cmd(\"}; f=${f%\")}; (sleep 0.3; exec bash "$f") </dev/null >/dev/null 2>&1 & echo ok; }
+as_saman() {
+    [[ $1 == hyprctl && $2 == dispatch ]] || return 1
+    local f=${3#hl.dsp.exec_cmd(\"} i; f=${f%\")}
+    case ${E2E_EXEC:-} in
+    running)
+        (exec bash "$f") </dev/null >/dev/null 2>&1 &
+        for ((i = 0; i < 300; i++)); do pgrep -fx "$E2E_RUNNING" >/dev/null && { : >"$E2E_W/ran"; break; }; sleep 0.1; done ;;
+    late) printf "%s" "$f" >"$E2E_W/late" ;;
+    *) (sleep 0.3; exec bash "$f") </dev/null >/dev/null 2>&1 & ;;
+    esac
+    echo ok
+}
 source "$2"
 PANELS_DIR=$1/p; rm -rf "$PANELS_DIR"; mkdir -p "$PANELS_DIR"
 eval "$3"' _ "$W2" "$G" "$1"
@@ -179,10 +196,20 @@ check "in_session: no job script is written twice (job 39: \"line 3: b-45.out: c
 r=$("$@" "x=\$(in_session 5 echo a); y=\$(in_session 5 echo b); in_session 5 echo c; ls \"\$PANELS_DIR\" | grep -c \"^job-.*\.sh\$\"" 2>&1); [[ $r == 3 ]] || { echo "got: $r"; exit 1; }' _ guest
 export E2E_SLEEP=37.25
 check "in_session: a job not done in its time is stopped with what it started, 124, PANELS_TIMEDOUT" bash -c '
+w=$1; shift; rm -f "$w/ran"
 t=$SECONDS
-r=$("$@" "in_session 1 sleep \"\$E2E_SLEEP\"; echo \"rc=\$? timedout=\$PANELS_TIMEDOUT\"; sleep 0.5" 2>&1)
+r=$(E2E_EXEC=running E2E_RUNNING="sleep $E2E_SLEEP" "$@" "in_session 1 sleep \"\$E2E_SLEEP\"; echo \"rc=\$? timedout=\$PANELS_TIMEDOUT\"; sleep 0.5" 2>&1)
 left=$(pgrep -fx "sleep $E2E_SLEEP"); pkill -fx "sleep $E2E_SLEEP"
-[[ $r == *"rc=124 timedout=1"* && -z $left && $((SECONDS - t)) -lt 10 ]] || { echo "got: $r; still running: ${left:-none}"; exit 1; }' _ guest
+[[ -e $w/ran ]] || { echo "the job never started: $r"; exit 1; }
+[[ $r == *"rc=124 timedout=1"* && -z $left && $((SECONDS - t)) -lt 10 ]] || { echo "got: $r; still running: ${left:-none}"; exit 1; }' _ "$W2" guest
+check "in_session: a job Hyprland starts only after its time is up ends unrun, 124, PANELS_TIMEDOUT" bash -c '
+w=$1; shift; rm -f "$w/late"
+r=$(E2E_EXEC=late "$@" "in_session 1 sleep \"\$E2E_SLEEP\"; echo \"rc=\$? timedout=\$PANELS_TIMEDOUT\"" 2>&1)
+[[ -s $w/late ]] || { echo "no job was dispatched: $r"; exit 1; }
+f=$(cat "$w/late")
+timeout 10 bash "$f"; late=$?
+left=$(pgrep -fx "sleep $E2E_SLEEP"); pkill -fx "sleep $E2E_SLEEP"
+[[ $r == *"rc=124 timedout=1"* && $late == 0 && -z $left && ! -e ${f%.sh}.rc ]] || { echo "got: $r; the late job: exit $late; still running: ${left:-none}"; exit 1; }' _ "$W2" guest
 
 check "battery: charging draws current in, so UPower says charging; on battery it flows out (job 39: 70% charging)" bash -c '
 r=$("$@" "TP=\$PANELS_DIR/tp; mkdir -p \"\$TP\"; for a in \"70 charging on\" \"12 discharging off\" \"100 full on\"; do battery \$a; tp_now; echo; done" 2>&1)

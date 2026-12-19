@@ -106,11 +106,20 @@ keys() { # keys SPEC [PAUSE]: the runner types SPEC (qmp_shots.py), then a pause
 # subshells that run one ($(kb_get), kb_get | jq), and a later job of the
 # same number took the earlier one's .rc and output, its script rewritten
 # while Hyprland's bash still read it. A job not done in SECONDS is
-# stopped with what it started, PANELS_TIMEDOUT=1 and exit 124.
-tree_kill() { # tree_kill PID: PID and everything it started
+# stopped with what it started, PANELS_TIMEDOUT=1 and exit 124. Hyprland
+# answers the dispatch before it runs the job, and wait_until counts whole
+# seconds, so a job can still be unstarted when its time is up: the .stop
+# mark is made before the .pid is read, and the job writes its .pid before
+# it reads the mark, so either the job is found and stopped here or it
+# ends unrun when Hyprland starts it later (before, such a job ran on after
+# its check had failed it, unstopped).
+tree_kill() { # tree_kill PID: PID and everything it started, each held
+    # (SIGSTOP) before its children are read, so none starts one unseen
     local c
+    kill -STOP "$1" 2>/dev/null || return 0
     for c in $(pgrep -P "$1" 2>/dev/null); do tree_kill "$c"; done
     kill "$1" 2>/dev/null
+    kill -CONT "$1" 2>/dev/null
 }
 in_session() {
     local limit=$1 input=/dev/null n rc sh
@@ -119,10 +128,11 @@ in_session() {
     PANELS_TIMEDOUT=0
     sh=$(mktemp --suffix=.sh "$PANELS_DIR/job-XXXXXXXX") || return 125
     n=${sh%.sh}
-    rm -f -- "$n.rc" "$n.out" "$n.err" "$n.pid"
+    rm -f -- "$n.rc" "$n.out" "$n.err" "$n.pid" "$n.stop"
     {
         printf '#!/bin/bash\n'
         printf 'echo "$$" >%q\n' "$n.pid"
+        printf '[[ -e %q ]] && exit 0\n' "$n.stop"
         printf '%q ' "$@"
         printf '<%q >%q 2>%q\n' "$input" "$n.out" "$n.err"
         printf 'echo $? >%q && mv %q %q\n' "$n.tmp" "$n.tmp" "$n.rc"
@@ -132,6 +142,7 @@ in_session() {
     as_saman hyprctl dispatch "hl.dsp.exec_cmd(\"$n.sh\")" >"$n.dispatch" 2>&1
     if ! wait_until "$limit" test -e "$n.rc"; then
         PANELS_TIMEDOUT=1
+        : >"$n.stop"
         [[ -s $n.pid ]] && tree_kill "$(cat "$n.pid")"
         printf 'not done in %s s, stopped (hyprctl dispatch said: %s): %s\n' "$limit" "$(tr '\n' ' ' <"$n.dispatch")" "$*" >>"$n.err"
     fi
