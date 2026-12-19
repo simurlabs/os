@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (A new firmware boot entry is put first)
+
+- When the installer writes Simurvan's firmware boot entry and the firmware keeps it behind another system in its boot order, the entry is now moved first, as an entry already there is. When the firmware will not keep that order, the install says so, with how to put Simurvan first in the firmware's setup, instead of reporting success while another system may start.
+- Tests: `crates/simurvan-install-core` (firmware).
+
 ### Fixed (Boot repair with the boot menu gone)
 
 - The installer's repair of the boot loader now works when Limine's menu (`limine.conf`) was deleted: it is written again from the installed system (its kernel, the kernel command line it keeps, both fallback slots, and Limine's binaries where one is missing) before the system's own tools run. Before, the repair stopped with an error and the machine still could not boot. With no command line kept anywhere, nothing is guessed and the repair says so.

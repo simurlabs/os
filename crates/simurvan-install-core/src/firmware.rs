@@ -192,17 +192,27 @@ pub fn register<E: Exec>(
     let outcome = match created {
         Err(e) => Outcome::Refused(format!("efibootmgr could not write it: {e}")),
         Ok(_) => match limine::firmware_entries(live) {
-            Some(after)
-                if after
+            Some(after) => {
+                let own: Vec<u16> = after
                     .iter()
-                    .any(|e| is_ours(live.arch, e) && on(e, partuuid) && e.in_order) =>
-            {
-                Outcome::Created
+                    .filter(|e| is_ours(live.arch, e) && on(e, partuuid) && e.in_order)
+                    .map(|e| e.number)
+                    .collect();
+                if own.is_empty() {
+                    Outcome::Refused(
+                        "the firmware accepted the entry but did not keep it (its boot list may be full)"
+                            .to_owned(),
+                    )
+                } else {
+                    // Kept is not first: firmware may put a new entry
+                    // anywhere in BootOrder (review of the install path),
+                    // so it is put first as one already there would be.
+                    match put_first(live, &own) {
+                        Outcome::Present => Outcome::Created,
+                        other => other,
+                    }
+                }
             }
-            Some(_) => Outcome::Refused(
-                "the firmware accepted the entry but did not keep it (its boot list may be full)"
-                    .to_owned(),
-            ),
             None => Outcome::Refused("the firmware's variables cannot be read back".to_owned()),
         },
     };
@@ -493,6 +503,67 @@ pub(crate) mod tests {
         assert!(machine.exec.seen().iter().any(|c| c.starts_with(
             "efibootmgr --create --disk /dev/nvme0n1 --part 5 --loader \\EFI\\simurvan\\BOOTX64.EFI --label Simurvan"
         )));
+    }
+
+    /// Review of the install path: firmware that keeps a new entry but
+    /// leaves another system ahead of it in `BootOrder` is not "created
+    /// first": it is moved to the front as an entry already there would
+    /// be, and when the firmware will not keep that order, said.
+    #[test]
+    fn a_new_entry_the_firmware_puts_behind_another_is_moved_first_or_said() {
+        let other = |root: &Path| {
+            entry(
+                root,
+                0,
+                "Microsoft Boot Manager",
+                OTHER_DISK,
+                "\\EFI\\Microsoft\\Boot\\bootmgfw.efi",
+            );
+            order(root, &[0]);
+        };
+        // The firmware keeps the new order.
+        let t = tempfile::tempdir().expect("temp dir");
+        other(t.path());
+        let (r1, r2) = (t.path().to_owned(), t.path().to_owned());
+        let machine = live(
+            t.path(),
+            Script::default()
+                .effect("efibootmgr --create", move || {
+                    entry(&r1, 7, "Simurvan", OURS, LOADER);
+                    order(&r1, &[0, 7]);
+                })
+                .effect("efibootmgr --quiet --bootorder", move || {
+                    order(&r2, &[7, 0]);
+                }),
+        );
+        let r = register(&machine, "/dev/vda", "1", OURS, &[]);
+        assert_eq!(r.outcome, Outcome::Created);
+        assert!(
+            machine
+                .exec
+                .seen()
+                .iter()
+                .any(|c| c == "efibootmgr --quiet --bootorder 0007,0000"),
+            "{:?}",
+            machine.exec.seen()
+        );
+        assert_eq!(limine::boot_order(&machine), Some(vec![7, 0]));
+        // The firmware keeps the other system first whatever is written.
+        let t = tempfile::tempdir().expect("temp dir");
+        other(t.path());
+        let r1 = t.path().to_owned();
+        let machine = live(
+            t.path(),
+            Script::default().effect("efibootmgr --create", move || {
+                entry(&r1, 7, "Simurvan", OURS, LOADER);
+                order(&r1, &[0, 7]);
+            }),
+        );
+        let r = register(&machine, "/dev/vda", "1", OURS, &[]);
+        assert!(
+            matches!(&r.outcome, Outcome::NotFirst(why) if why.contains("did not keep")),
+            "{r:?}"
+        );
     }
 
     #[test]
