@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The installer's "After" map for an install beside what is there)
+
+- The disk map the installer shows before an install into free space now matches what will be written: free space outside the chosen stretch stays on the map as free (it was left out, so the partitions were drawn against a smaller disk), and Simurvan partitions an unfinished earlier run left in that stretch, which the install removes, are no longer drawn beside the new Simurvan.
+- Tests: `crates/simurvan-installer` (disk map).
+
 ### Fixed (The shell installer's /.snapshots line in fstab)
 
 - The shell installer (`installer/install.sh`) no longer keeps an fstab line for `/.snapshots` that mounts something other than `@snapshots`, such as the nested `.snapshots` it deletes: the next boot would have tried to mount a subvolume that is gone and stopped in emergency mode. Such a line is now kept as a comment that says why, before anything is deleted, and replaced by the line for `@snapshots`.
