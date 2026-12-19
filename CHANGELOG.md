@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The heavy VM checks on the full-ci label; ADR 0244)
+
+- A pull request's pushes run the fast checks (CI: Rust, Shell, actionlint, Quickshell, the Arch build) only; the VM workflows ISO E2E and E2E run on it once it carries the `full-ci` label, which starts them, and on every later push to it. Every merge to `main` runs them as before, and E2E now runs on `main` too; a run by hand is unchanged. Another label starts nothing, and only a pull request's own earlier run is cancelled.
+- Tests: `tests/full_ci_label_test.sh` (in CI: both workflows' triggers, their gate evaluated for each event, every job waiting on it or running no VM, the speed summary's condition, the concurrency, CI on every pull request).
+
 ### Fixed (doctor: fwupd's settings on a fresh install)
 
 - `simurvan doctor` run without sudo no longer says a fresh install is not up to date because `/etc/fwupd/fwupd.conf` is missing: the file is there, readable by root only (as fwupd keeps it). A settings file doctor cannot read is now "not checked", with `sudo simurvan doctor` to check it, and `simurvan update` never writes over a file it could not read.
