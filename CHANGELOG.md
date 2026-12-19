@@ -13,7 +13,7 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (A restarted login screen gets its whole 90 s)
 
 - `simurvan-login-watch.service` did not follow greetd: a restart of greetd (by hand, or its own restart after a crash) found the watch still waiting and kept its deadline from the earlier start, so a greeter restarted near the end of those 90 s went straight to the text login. The watch is now `PartOf=greetd.service`: it restarts and stops with greetd, and each start's deadline is its own.
-- Tests: `tests/login_fallback_test.sh` (greetd restarted 2 s before the deadline, as the units run it: the new greeter keeps its whole deadline, and its login stands the watch down).
+- Tests: `tests/login_fallback_test.sh` (greetd restarted 4 s before the deadline, as the units run it: the new greeter keeps its whole deadline, and its login stands the watch down).
 
 ### Fixed (Turning firmware updates off always turns the daily check off)
 

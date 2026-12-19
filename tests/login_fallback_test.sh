@@ -179,7 +179,11 @@ check "SH-M2: ... the new greeter's own record still does" bash -c '! grep -q si
 # finds running; a restart reaches the watch only when it is PartOf=
 # greetd (systemd.unit(5): a restart of greetd is propagated to it). Its
 # deadline must then be the new start's: the earlier one's ran out first.
-watch_bg() { L SIMURVAN_LOGIN_DEADLINE=4 watch 2>/dev/null & watch_pid=$!; }
+# A deadline of 8 s, greetd restarted 4 s in: the watch counts whole seconds
+# (bash's SECONDS), so a deadline of N s ends between N-1 and N+1 s after
+# its start; the first start's then ends by 9.2 s at the latest, the
+# second's at 11 s at the earliest, and the check is between them.
+watch_bg() { L SIMURVAN_LOGIN_DEADLINE=8 watch 2>/dev/null & watch_pid=$!; }
 restart_greetd() {
     if grep -qx 'PartOf=greetd.service' "$WATCH"; then
         pkill -TERM -P "$watch_pid" 2>/dev/null
@@ -191,10 +195,10 @@ restart_greetd() {
 fresh
 greetd_starts
 watch_bg
-sleep 2
+sleep 4
 restart_greetd
-sleep 3.5
-check "greetd restarted 2 s before the deadline: the new greeter still has its whole deadline" \
+sleep 6.2
+check "greetd restarted 4 s before the deadline: the new greeter still has its whole deadline" \
     bash -c '! grep -q simurvan-text-login "$1/systemctl" 2>/dev/null' _ "$work"
 L record graphical
 wait
