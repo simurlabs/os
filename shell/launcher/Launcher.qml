@@ -171,6 +171,9 @@ PanelWindow {
     readonly property int rowA: frequent.length + 1
     function enterHome() {
         const f = win.frequent.length;
+        // The tiles can change while the menu is open (a battery comes or
+        // goes): never past the last one.
+        win.homeAt = Math.min(win.homeAt, win.rowA + win.tiles.length - 1);
         if (win.homeAt < f)
             win.enter(win.frequent[win.homeAt]);
         else if (win.homeAt === f)
@@ -351,7 +354,7 @@ PanelWindow {
                         required property var modelData
                         icon: modelData.icon
                         title: modelData.title
-                        active: win.tab === modelData.id && Ui.menuPage === "" || Ui.menuPage !== "" && modelData.id === win.pageTab
+                        active: Ui.menuPage === "" ? win.tab === modelData.id : modelData.id === win.pageTab
                         onPicked: {
                             Ui.menuPage = "";
                             win.showTab(modelData.id);
@@ -642,7 +645,9 @@ PanelWindow {
                     id: homeView
                     anchors.fill: parent
                     opacity: win.home ? 1 : 0
-                    visible: opacity > 0
+                    // Shown from the moment it is chosen; hidden once faded
+                    // out (an animator sets opacity only when it ends).
+                    visible: win.home || opacity > 0
                     Behavior on opacity {
                         OpacityAnimator {
                             duration: Theme.motionFast
@@ -708,7 +713,7 @@ PanelWindow {
                     anchors.fill: parent
                     anchors.topMargin: 10
                     opacity: win.appGrid ? 1 : 0
-                    visible: opacity > 0
+                    visible: win.appGrid || opacity > 0
                     Behavior on opacity {
                         OpacityAnimator {
                             duration: Theme.motionFast
@@ -745,14 +750,14 @@ PanelWindow {
                     anchors.fill: parent
                     anchors.topMargin: 6
                     opacity: !win.home && !win.appGrid ? 1 : 0
-                    visible: opacity > 0
+                    visible: (!win.home && !win.appGrid) || opacity > 0
                     Behavior on opacity {
                         OpacityAnimator {
                             duration: Theme.motionFast
                         }
                     }
                     clip: true
-                    model: win.home || win.appGrid ? [] : win.results
+                    model: win.appGrid ? [] : win.results
                     boundsBehavior: Flickable.StopAtBounds
                     reuseItems: true
                     cacheBuffer: 240
