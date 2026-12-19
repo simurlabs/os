@@ -1,0 +1,476 @@
+name: Packages
+
+# Build, sign and publish the simurvan packages to the testing channel of
+# the simurvan repository (packaging/repo.conf): after CI passed on main, or
+# by hand. Promotion to stable is a separate, gated step (ADR 0004).
+#
+# Three publishers, none waiting for another (ADR 0043):
+# - publish: [simurvan] (free software), to GitHub and the Codeberg mirror;
+# - nonfree: [simurvan-nonfree], NVIDIA's 580 legacy driver built for the
+#   snapshot's linux, to GitHub ONLY (release testing-nonfree). Also daily,
+#   so a failed run heals; it builds only when its versions are not
+#   published, and a set for another linux is never published;
+# - hardware-kernels: linux-t2 and linux-surface (ADR 0068 decision 4),
+#   free software into [simurvan] and its mirror. Also daily, so a failed
+#   run heals; each kernel is built (hours) only when its recipe's version
+#   is not published, outside the publish lock, checked on its packages,
+#   then published inside the lock.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "41 4 * * *"   # nonfree and hardware kernels: the publish job runs after CI
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Every checkout leaves no token in .git/config (persist-credentials:
+# false): no job here pushes with git, and the builds and what they
+# download cannot use it (audit SH-7).
+
+jobs:
+  # [simurvan]: built with no key (pacman, makepkg of upstream sources,
+  # cargo and what they download), then signed and published by a job
+  # that runs none of that (audit SH-3, ADR 0144).
+  build:
+    name: Build [simurvan] (no key)
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    # Main's builds one after another, so their publishes join the
+    # publish group in the order of their commits, as when the build ran
+    # inside it: a later commit is never published before an earlier one.
+    # Never the publish group itself: a build must not hold it for an
+    # hour (Hyprland, ADR 0038).
+    concurrency:
+      group: packages-build
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 90   # room for a Hyprland build (ADR 0038) when its version is new
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    outputs:
+      key_stage: ${{ steps.stage.outputs.key_stage }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # The publish runs only once the new repository key may sign (ADR
+      # 0145): while REPO_KEY_STAGE=transition, machines trust the old key
+      # alone and publishing pauses; the build still runs.
+      - name: Where the key rotation stands
+        id: stage
+        run: |
+          set -eu
+          . packaging/repo.conf
+          echo "key_stage=$REPO_KEY_STAGE" >>"$GITHUB_OUTPUT"
+          [ "$REPO_KEY_STAGE" = new ] || echo "::notice::REPO_KEY_STAGE=$REPO_KEY_STAGE: built, not published (ADR 0145)"
+      - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
+        run: bash packaging/fetch-history.sh
+        # pkgver counts commits, so versions only go up
+      # Built on Simurvan's Arch snapshot (ADR 0012): Quickshell must link
+      # the Qt installed systems have (ADR 0015).
+      - run: bash packaging/use-snapshot.sh
+      # Through pacman-fetch (ADR 0019): a live mirror missing a signature
+      # (openssl-3 on 2026-12-02) falls back to the archive.
+      - run: bash packaging/pacman-fetch.sh --needed base-devel rust git jq pacman-contrib gnupg curl && pacman -S --noconfirm --needed base-devel rust git jq pacman-contrib gnupg curl
+      # Quickshell (ADR 0015), Hyprland (ADR 0038), Plymouth and greetd (ADR
+      # 0049) take minutes to build and a rebuild is never the same bytes;
+      # simurvan-nvim's compiled parsers (ADR 0235) are not known to be, and
+      # the Yaru icon theme (ADR 0236) carries its build's time: build each
+      # only when its version is not published yet.
+      - name: Build
+        run: |
+          set -eu
+          . packaging/repo.conf
+          # Read again on a dropped connection or a 5xx; only a 404 (no
+          # testing database yet) builds all six. Any other answer
+          # stops: an unread database rebuilt all of them, and the publish
+          # then stopped on each already published (audit RX-CI-1).
+          code=$(curl -sSL --retry 5 --retry-delay 2 -o testing.db -w '%{http_code}' "$REPO_URL/testing/$REPO_NAME.db") || code=000
+          case $code in
+          200) ;;
+          404) : >testing.db ;;
+          *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
+          esac
+          extra=
+          for p in quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme; do
+            v=$(bash -c '. "$1"; echo "$pkgver-$pkgrel"' _ "packaging/$p/PKGBUILD")
+            if [ -s testing.db ] &&
+               tar -xzOf testing.db --wildcards '*/desc' | grep -qx "$p-$v-x86_64.pkg.tar.zst"; then
+              echo "$p $v is published; not rebuilt"
+            else
+              extra="$extra --$p"
+            fi
+          done
+          # shellcheck disable=SC2086  # zero to six words
+          bash packaging/build-packages.sh out $extra
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: out/*.pkg.tar.zst
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    name: Publish to testing
+    needs: build
+    if: needs.build.outputs.key_stage == 'new' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    # The signing subkey is a secret of the testing environment (main
+    # only, ADR 0144); this job builds nothing, it signs what build made.
+    environment: testing
+    # Per job, not per run: the daily nonfree run must never take the place
+    # of a publish waiting in this group (shared with Promote). Queued: with
+    # GitHub's default a newer member (hardware-kernels-publish, Promote's
+    # daily run) cancels the one waiting, and a main commit would never
+    # reach testing (audit SH-15).
+    concurrency:
+      group: packages-publish   # one publisher at a time: the database is read-modify-write
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - run: bash packaging/use-snapshot.sh
+      # diffutils: cmp and diff, which check-keyring-package.sh runs.
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl diffutils && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl diffutils
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: out
+      # The build ran upstream code (cargo build scripts) as an account that
+      # could add files to out/: each file must be the package its name
+      # says and one this checkout builds, and a simurvan-keyring, which
+      # every machine would trust, this checkout's, whatever the file is
+      # called, before a key is imported (audit RX-CI-3, RV-CI-1).
+      - name: The packages are what their names say and this checkout's
+        run: bash packaging/check-packages.sh testing out/*.pkg.tar.zst
+      - name: Import the signing key
+        env:
+          KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
+        run: bash packaging/import-signing-key.sh
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
+        run: |
+          set -eu
+          [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing"; exit 1; }
+          . packaging/repo.conf
+          KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh testing out/*.pkg.tar.zst
+      - name: Copy to the Codeberg mirror (ADR 0020)
+        env:
+          MIRROR_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+        run: |
+          set -eu
+          [ -n "$MIRROR_TOKEN" ] || { echo "::error::the CODEBERG_TOKEN secret is missing"; exit 1; }
+          bash packaging/mirror-sync.sh testing
+
+  nonfree-build:
+    name: Build [simurvan-nonfree] (no key)
+    # Not after a failed CI, and never for a pull request (this workflow has
+    # no pull_request trigger; CI runs tests/nonfree_test.sh there). Needs
+    # nothing of [simurvan]'s build or publish, which never wait for it.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # The snapshot's linux and linux-headers (ADR 0012): the modules are
+      # built for exactly the kernel installs get.
+      - run: bash packaging/use-snapshot.sh
+      - run: bash packaging/pacman-fetch.sh --needed base-devel git jq pacman-contrib gnupg curl libarchive && pacman -S --noconfirm --needed base-devel git jq pacman-contrib gnupg curl libarchive
+      # Before minutes of building: the recipes' linux must be the
+      # snapshot's, else the job fails here and publishes nothing.
+      - name: Plan
+        id: plan
+        # Not through a pipe: the step's shell has no pipefail, and a
+        # refusal must fail the step.
+        run: |
+          set -eu
+          . packaging/repo.conf
+          if [ "$REPO_KEY_STAGE" != new ]; then
+            echo "REPO_KEY_STAGE=$REPO_KEY_STAGE: nothing is signed with the new key yet, nothing built (ADR 0145)"
+            echo build=false >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash packaging/nonfree.sh plan testing >plan.txt
+          cat plan.txt
+          cat plan.txt >>"$GITHUB_OUTPUT"
+      - name: Build
+        if: steps.plan.outputs.build == 'true'
+        run: bash packaging/build-packages.sh out --only nvidia-580xx
+      # The whole set, for the snapshot's linux, or nothing is published.
+      - name: Check the set
+        if: steps.plan.outputs.build == 'true'
+        run: bash packaging/nonfree.sh verify out/*.pkg.tar.zst
+      - name: Keep the set for the publish
+        if: steps.plan.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-nonfree
+          path: out/*.pkg.tar.zst
+          retention-days: 3
+          if-no-files-found: error
+
+  nonfree:
+    name: Publish [simurvan-nonfree] to testing-nonfree (GitHub only)
+    needs: nonfree-build
+    if: needs.nonfree-build.outputs.build == 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    # Builds nothing; the signing subkey is the testing environment's
+    # (ADR 0144).
+    environment: testing
+    # Its own group: it writes only the -nonfree release, which nothing
+    # else writes.
+    concurrency:
+      group: packages-nonfree
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - run: bash packaging/use-snapshot.sh
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl libarchive && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl libarchive
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-nonfree
+          path: out
+      # Again, on the files this job signs: the build job's verdict is the
+      # word of a job that ran upstream code.
+      - name: Check the set
+        run: bash packaging/nonfree.sh verify out/*.pkg.tar.zst
+      - name: Import the signing key
+        env:
+          KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
+        run: bash packaging/import-signing-key.sh
+      # GitHub only: no mirror step, ever (Codeberg's terms take free
+      # software only; packaging/mirror-sync.sh refuses -nonfree channels).
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
+        run: |
+          set -eu
+          [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing"; exit 1; }
+          . packaging/repo.conf
+          KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh "testing$NONFREE_SUFFIX" out/*.pkg.tar.zst
+
+  hardware-kernels-plan:
+    name: Which hardware kernels testing lacks (ADR 0068)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # Not through a pipe: the step's shell has no pipefail.
+      - name: Plan
+        id: plan
+        run: |
+          set -eu
+          . packaging/repo.conf
+          if [ "$REPO_KEY_STAGE" != new ]; then
+            echo "REPO_KEY_STAGE=$REPO_KEY_STAGE: nothing is signed with the new key yet, nothing built (ADR 0145)"
+            echo build= >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash packaging/hardware-kernels/plan.sh testing >plan.txt
+          cat plan.txt
+          cat plan.txt >>"$GITHUB_OUTPUT"
+
+  hardware-kernels-build:
+    name: Build ${{ matrix.kernel }} (ADR 0068)
+    needs: hardware-kernels-plan
+    if: needs.hardware-kernels-plan.outputs.build != ''
+    # Outside the publish lock: a kernel build takes hours and must never
+    # hold [simurvan]'s publish back. Each kernel on its own runner; one
+    # that fails does not stop the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ${{ fromJSON(needs.hardware-kernels-plan.outputs.matrix) }}
+    # One build of a kernel at a time, and one waiting: every main merge and
+    # the daily run plan an unpublished kernel again, and each would start
+    # another build of hours (audit RX-CI-6). The default queue keeps only
+    # the newest pending run.
+    concurrency:
+      group: hardware-kernel-${{ matrix.kernel }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 345   # under the 6-hour job limit: Arch's config, 4 cores
+    container:
+      image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+      # The runner's toolchains this job never uses, handed in to be
+      # deleted: a kernel build with Arch's config (debug info for BTF)
+      # needs more disk than the runner leaves free.
+      volumes:
+        - /usr/share/dotnet:/runner-free/dotnet
+        - /usr/local/lib/android:/runner-free/android
+        - /opt/ghc:/runner-free/ghc
+        - /opt/hostedtoolcache:/runner-free/toolcache
+    steps:
+      - name: Room for a kernel build
+        run: |
+          set -eu
+          df -h /
+          find /runner-free -mindepth 2 -maxdepth 2 -exec rm -rf -- {} +
+          df -h /
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # Built with the toolchain of Simurvan's Arch snapshot (ADR 0012),
+      # as every package of [simurvan].
+      - run: bash packaging/use-snapshot.sh
+      - run: bash packaging/pacman-fetch.sh --needed base-devel git gnupg curl kmod zstd file && pacman -S --noconfirm --needed base-devel git gnupg curl kmod zstd file
+      - name: Build
+        env:
+          KERNEL: ${{ matrix.kernel }}
+        run: bash packaging/build-packages.sh out --only "$KERNEL"
+      # Its release, boot image, keyboard modules and headers, or nothing
+      # is published.
+      - name: Check what was built
+        env:
+          KERNEL: ${{ matrix.kernel }}
+        run: bash packaging/hardware-kernels/verify.sh "$KERNEL" out/*.pkg.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hardware-kernel-${{ matrix.kernel }}
+          path: out/*.pkg.tar.zst
+          retention-days: 7
+          if-no-files-found: error
+
+  hardware-kernels-publish:
+    name: Publish the hardware kernels to testing (ADR 0068)
+    needs: [hardware-kernels-plan, hardware-kernels-build]
+    # Each kernel that built and passed its check is published, even when
+    # the other failed (that run is red, and the next run builds it again).
+    if: ${{ !cancelled() && needs.hardware-kernels-plan.outputs.build != '' }}
+    # Builds nothing; the signing subkey is the testing environment's
+    # (ADR 0144).
+    environment: testing
+    concurrency:
+      group: packages-publish   # one publisher at a time: the database is read-modify-write
+      cancel-in-progress: false
+      queue: max   # waits its turn, never cancels a waiting publish (audit SH-15)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - run: bash packaging/use-snapshot.sh
+      # diffutils: cmp and diff, which check-keyring-package.sh runs.
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl diffutils && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl diffutils
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: hardware-kernel-*
+          path: out
+          merge-multiple: true
+      - name: What was built
+        id: built
+        run: |
+          set -eu
+          n=$(find out -maxdepth 1 -name '*.pkg.tar.zst' 2>/dev/null | wc -l)
+          echo "count=$n" >>"$GITHUB_OUTPUT"
+          # Red when no kernel came out: the error alone left the job green
+          # (audit RX-CI-16).
+          [ "$n" -gt 0 ] || { echo "::error::no hardware kernel was built"; exit 1; }
+      # verify.sh held the build's files to the recipe by name only: each
+      # must also be the package its name says, before the key is imported
+      # (audit RV-CI-1).
+      - name: The packages are what their names say and this checkout's
+        if: steps.built.outputs.count != '0'
+        run: bash packaging/check-packages.sh testing out/*.pkg.tar.zst
+      - name: Import the signing key
+        if: steps.built.outputs.count != '0'
+        env:
+          KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
+        run: bash packaging/import-signing-key.sh
+      - name: Publish
+        if: steps.built.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
+        run: |
+          set -eu
+          [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing"; exit 1; }
+          . packaging/repo.conf
+          KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh testing out/*.pkg.tar.zst
+      - name: Copy to the Codeberg mirror (ADR 0020)
+        if: steps.built.outputs.count != '0'
+        env:
+          MIRROR_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+        run: |
+          set -eu
+          [ -n "$MIRROR_TOKEN" ] || { echo "::error::the CODEBERG_TOKEN secret is missing"; exit 1; }
+          bash packaging/mirror-sync.sh testing
+
+  audit:
+    name: Audit what testing and testing-nonfree serve
+    # Release step R1: what the two publishers left, read back from where
+    # installs read it and held to this commit (packaging/repo-audit.sh):
+    # every database and package signed by REPO_KEY_FPR and the file its
+    # database names; [simurvan] free and at its recipes' versions;
+    # [simurvan-nonfree] the whole set for the snapshot's linux, its modules
+    # under that kernel; and every x86_64 row of the hardware table (each
+    # GPU generation's path) installable from the snapshot and the
+    # published repositories. After both jobs, whatever they did (the daily
+    # run too, when publish does not run): a publisher that failed, or a
+    # snapshot move whose modules are not built yet, is red here; so is a
+    # hardware kernel whose recipe's version is not published (ADR 0068).
+    needs: [publish, nonfree, hardware-kernels-publish]
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: The history of this commit (no other branch, the e2e/* ones hold gigabytes)
+        run: bash packaging/fetch-history.sh
+        # simurvan's version names a commit of this history
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # pacman reads the snapshot, as installs do (ADR 0012).
+      - run: bash packaging/use-snapshot.sh
+      - run: bash packaging/pacman-fetch.sh --needed curl gnupg python zstd libarchive && pacman -S --noconfirm --needed curl gnupg python zstd libarchive
+      - name: "[simurvan] (testing)"
+        run: bash packaging/repo-audit.sh channel testing
+      - name: "[simurvan-nonfree] (testing-nonfree)"
+        if: ${{ !cancelled() }}
+        run: bash packaging/repo-audit.sh channel testing-nonfree
+      - name: Every row of the hardware table, from the snapshot and testing-nonfree
+        if: ${{ !cancelled() }}
+        run: bash packaging/repo-audit.sh table testing

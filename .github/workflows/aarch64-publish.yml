@@ -1,0 +1,59 @@
+name: aarch64 publish
+
+# Publish the aarch64 copy (ADR 0016, 0017): the files packaging/aarch64.lock
+# names, checked against it, signed with the repository key, as the
+# releases aarch64-core-YYYY.MM.DD and aarch64-extra-YYYY.MM.DD of the
+# package repository (packaging/repo.conf). Only from main, after the pull
+# request that changed the lock passed CI and E2E on exactly these files.
+# A published date is never changed; a second run only checks it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - packaging/aarch64.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Every checkout leaves no token in .git/config (persist-credentials:
+# false): no job here pushes with git, and the tests, builds and what
+# they download cannot use it (audit SH-7).
+
+concurrency:
+  group: aarch64-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the aarch64 copy
+    if: github.ref == 'refs/heads/main'
+    # Builds nothing (audit SH-3, ADR 0144): it fetches the files the lock
+    # names, holds each to the lock's SHA-256, and signs them into
+    # databases; no makepkg, no cargo, no package's own code runs. The
+    # signing subkey is a secret of the testing environment (main only).
+    environment: testing
+    runs-on: ubuntu-latest
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    timeout-minutes: 120
+    steps:
+      - run: pacman -Syu --noconfirm --needed git curl jq gnupg
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Import the signing key
+        env:
+          KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
+        run: bash packaging/import-signing-key.sh
+      - name: The copy, from the lock
+        run: |
+          set -eu
+          . packaging/repo.conf
+          KEY_FPR=$REPO_KEY_FPR bash packaging/aarch64-snapshot.sh all /tmp/a64
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
+        run: |
+          set -eu
+          [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing"; exit 1; }
+          bash packaging/publish-aarch64.sh /tmp/a64
