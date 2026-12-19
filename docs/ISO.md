@@ -556,7 +556,9 @@ the installed system's own tool run through `arch-chroot`:
 
 - back to the system as installed (`simurvan rollback --factory`);
 - back to an earlier snapshot (`simurvan rollback N`), newest first;
-- repair the boot loader (`simurvan boot limine-update`, then `config`);
+- repair the boot loader (`simurvan boot limine-update`, then `config`;
+  a Limine menu that is gone is first written again the way the install
+  wrote it, with the kernel command line the system keeps);
 - check the system (`simurvan doctor`);
 - a shell with the system mounted at `/mnt`.
 

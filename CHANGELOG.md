@@ -5,6 +5,26 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The installer's "After" map for an install beside what is there)
+
+- The disk map the installer shows before an install into free space now matches what will be written: free space outside the chosen stretch stays on the map as free (it was left out, so the partitions were drawn against a smaller disk), and Simurvan partitions an unfinished earlier run left in that stretch, which the install removes, are no longer drawn beside the new Simurvan.
+- Tests: `crates/simurvan-installer` (disk map).
+
+### Fixed (The shell installer's /.snapshots line in fstab)
+
+- The shell installer (`installer/install.sh`) no longer keeps an fstab line for `/.snapshots` that mounts something other than `@snapshots`, such as the nested `.snapshots` it deletes: the next boot would have tried to mount a subvolume that is gone and stopped in emergency mode. Such a line is now kept as a comment that says why, before anything is deleted, and replaced by the line for `@snapshots`.
+- Tests: `tests/installer_test.sh`.
+
+### Fixed (A new firmware boot entry is put first)
+
+- When the installer writes Simurvan's firmware boot entry and the firmware keeps it behind another system in its boot order, the entry is now moved first, as an entry already there is. When the firmware will not keep that order, the install says so, with how to put Simurvan first in the firmware's setup, instead of reporting success while another system may start.
+- Tests: `crates/simurvan-install-core` (firmware).
+
+### Fixed (Boot repair with the boot menu gone)
+
+- The installer's repair of the boot loader now works when Limine's menu (`limine.conf`) was deleted: it is written again from the installed system (its kernel, the kernel command line it keeps, both fallback slots, and Limine's binaries where one is missing) before the system's own tools run. Before, the repair stopped with an error and the machine still could not boot. With no command line kept anywhere, nothing is guessed and the repair says so.
+- Tests: `crates/simurvan-install-core` (rescue).
+
 ### Fixed (The lock screen on VMware draws with the GPU first; ADR 0243)
 
 - On VMware's GPU the lock screen now starts drawing with the GPU, as the desktop does, instead of in software first: apps there draw in software by default, and that default was taken for a watchdog's finding that the GPU draws nothing. Only such a finding (the login screen's or the shell's) starts the lock screen in software first now, also for the idle lock.

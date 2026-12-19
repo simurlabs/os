@@ -1,13 +1,15 @@
 //! Repairing an installed Simurvan from the ISO (ADR 0027 D; installer
 //! comparison, gap 8): find it, unlock it, mount it the way it boots, and
 //! run its own tools inside it (`simurvan rollback`, `simurvan boot`,
-//! `simurvan doctor`) through `arch-chroot`. Nothing here writes to a disk
-//! by itself: every change is one of those tools' own, which keep the
-//! current system and can be undone.
+//! `simurvan doctor`) through `arch-chroot`. Every change is one of those
+//! tools' own, which keep the current system and can be undone, with one
+//! exception those tools cannot make: a Limine menu that is gone is
+//! written again first, the way the install wrote it (`rebuild_menu`).
 
 use crate::disks::{ESP_NAME, ROOT_NAME};
 use crate::plan::SUBVOLUMES;
 use crate::secret::write_secret;
+use simurvan_system::limine::{self, KernelFiles, Own};
 use simurvan_system::{Exec, Machine};
 
 /// Where the installed system is mounted.
@@ -335,7 +337,8 @@ pub enum Job {
     Factory,
     /// `simurvan rollback N`.
     Rollback(u32),
-    /// `simurvan boot limine-update`, then `simurvan boot config`.
+    /// Limine's menu made again when it is gone ([`rebuild_menu`]), then
+    /// `simurvan boot limine-update` and `simurvan boot config`.
     Boot,
     /// `simurvan doctor`.
     Doctor,
@@ -363,14 +366,137 @@ pub fn run<E: Exec>(m: &Machine<E>, job: &Job) -> (bool, String) {
     let r = match job {
         Job::Factory => ch(&["simurvan", "rollback", "--factory"]),
         Job::Rollback(n) => ch(&["simurvan", "rollback", &n.to_string()]),
-        Job::Boot => ch(&["simurvan", "boot", "limine-update"])
-            .and_then(|a| ch(&["simurvan", "boot", "config"]).map(|b| format!("{a}{b}"))),
+        Job::Boot => {
+            // Both tools need the menu: `limine-update` does nothing
+            // without it and `boot config` reads it (review of the
+            // install path), so a deleted one is made first.
+            let made = match rebuild_menu(m) {
+                Ok(made) => made,
+                Err(e) => return (false, e),
+            };
+            ch(&["simurvan", "boot", "limine-update"])
+                .and_then(|a| ch(&["simurvan", "boot", "config"]).map(|b| format!("{made}{a}{b}")))
+        }
         Job::Doctor => ch(&["simurvan", "doctor"]),
     };
     match r {
         Ok(out) => (true, out),
         Err(e) => (false, e.to_string()),
     }
+}
+
+/// Limine's menu of the system mounted at [`MNT`], made again when it is
+/// gone (`limine.conf` deleted or lost), the way the install wrote it
+/// ([`crate::steps::install_limine`]): the standard entries for the kernel
+/// on the EFI partition, with the kernel command line the system keeps
+/// ([`kept_cmdline`]); a slot that is not whole filled again from that
+/// kernel; a missing copy of Limine's binary put back from the system's
+/// limine package. The other systems are `simurvan boot config`'s, which
+/// runs next. Returns what it said; empty when the menu is there, which
+/// is then left to the system's own tools untouched.
+///
+/// # Errors
+///
+/// When the kernel is not on the EFI partition, no command line is kept
+/// anywhere (a menu without the root would not boot either), or a write
+/// fails: nothing of the menu is guessed.
+fn rebuild_menu<E: Exec>(m: &Machine<E>) -> Result<String, String> {
+    let target = Machine {
+        root: m.path(MNT),
+        exec: &m.exec,
+        arch: m.arch,
+    };
+    let esp = target.path(limine::ESP);
+    if esp.join(limine::CONFIG).exists() {
+        return Ok(String::new());
+    }
+    let why = |e: &dyn std::fmt::Display| {
+        format!("Limine's menu is gone and could not be made again: {e}")
+    };
+    let mut files = KernelFiles::arch_linux(None);
+    for f in [&files.kernel, &files.initramfs] {
+        if !esp.join(f).is_file() {
+            return Err(why(&format!(
+                "{f} is not on the EFI partition, so there is no kernel to start"
+            )));
+        }
+    }
+    if !esp
+        .join(files.fallback_initramfs.as_deref().unwrap_or_default())
+        .is_file()
+    {
+        files.fallback_initramfs = None;
+    }
+    let (cmdline, from) = kept_cmdline(&target).ok_or_else(|| {
+        why(&format!(
+            "the kernel command line (`root=`) is kept nowhere on this system ({}, {}, {})",
+            limine::CONFIG_PREV,
+            limine::KNOWN_GOOD_CONFIG,
+            crate::hardware_install::RECORD
+        ))
+    })?;
+    for slot in [limine::SLOT_A, limine::SLOT_B] {
+        if limine::slot_ok(&esp, slot).is_err() {
+            limine::fill_slot(&esp, slot, &esp, &files).map_err(|e| why(&e))?;
+        }
+    }
+    let mut config = limine::standard(&files, &cmdline);
+    if limine::place_wallpaper(&target).map_err(|e| why(&e))? {
+        config = config.with_look();
+    }
+    limine::write_config(&target, &config).map_err(|e| why(&e))?;
+    let shipped = target.path(&limine::limine_shipped(target.arch));
+    for copy in [
+        limine::limine_primary(target.arch),
+        limine::limine_removable(target.arch),
+    ] {
+        let to = esp.join(copy);
+        if to.is_file() {
+            continue;
+        }
+        if let Some(d) = to.parent() {
+            std::fs::create_dir_all(d).map_err(|e| why(&format!("{}: {e}", d.display())))?;
+        }
+        std::fs::copy(&shipped, &to)
+            .and_then(|_| std::fs::File::open(&to)?.sync_all())
+            .map_err(|e| why(&format!("{}: {e}", to.display())))?;
+    }
+    Ok(format!(
+        "Limine's menu was gone: made again from this system, with the kernel command line from {from}.\n"
+    ))
+}
+
+/// The kernel command line the mounted system keeps, newest first, and
+/// where it was found: Simurvan's entry in the menu before its last change
+/// ([`limine::CONFIG_PREV`]), the entry of the removable path's own config
+/// ([`limine::KNOWN_GOOD_CONFIG`]), then the line the install wrote
+/// ([`crate::hardware_install::RECORD`]). Only a line naming the root.
+fn kept_cmdline<E: Exec>(target: &Machine<E>) -> Option<(String, String)> {
+    let esp = target.path(limine::ESP);
+    let config = |rel: &str| {
+        let text = std::fs::read_to_string(esp.join(rel)).ok()?;
+        limine::Config::parse(&text).ok()
+    };
+    let names_root =
+        |l: &str| l.lines().count() == 1 && l.split_whitespace().any(|w| w.starts_with("root="));
+    let prev =
+        config(limine::CONFIG_PREV).and_then(|c| c.entry(Own::Current).map(|e| e.cmdline.clone()));
+    let known_good = config(limine::KNOWN_GOOD_CONFIG)
+        .and_then(|c| c.entries.first().map(|e| e.cmdline.clone()));
+    let recorded = std::fs::read_to_string(target.path(crate::hardware_install::RECORD))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v["kernel_cmdline"].as_str().map(str::to_owned));
+    [
+        (prev, limine::CONFIG_PREV),
+        (known_good, limine::KNOWN_GOOD_CONFIG),
+        (recorded, crate::hardware_install::RECORD),
+    ]
+    .into_iter()
+    .find_map(|(l, from)| {
+        let l = l?.trim().to_owned();
+        names_root(&l).then(|| (l, from.to_owned()))
+    })
 }
 
 /// The snapshots the system can go back to, newest first: (number, line).
@@ -562,6 +688,10 @@ mod tests {
             &"mount -o subvol=@snapshots /dev/mapper/simurvan-rescue /mnt/.snapshots".to_owned()
         ));
         assert!(seen.contains(&"mount /dev/nvme0n1p5 /mnt/boot".to_owned()));
+        // The installed system's menu, as its own tools find it.
+        let conf = t.path().join("mnt/boot/limine/limine.conf");
+        std::fs::create_dir_all(conf.parent().expect("parent")).expect("dir");
+        std::fs::write(&conf, "timeout: 0\n").expect("conf");
         let (ok, _) = run(&m, &Job::Factory);
         assert!(ok);
         let (ok, _) = run(&m, &Job::Boot);
@@ -572,6 +702,158 @@ mod tests {
         assert!(seen.contains(&"arch-chroot /mnt simurvan boot config".to_owned()));
         assert_eq!(close(&m), Ok(()));
         assert!(m.exec.seen().contains(&"umount -R /mnt".to_owned()));
+    }
+
+    /// An installed system mounted at `t`/mnt as the repair mounts it:
+    /// its kernel files on the EFI partition, the limine package's
+    /// binary, the Limine binaries already on the EFI partition, and no
+    /// `limine.conf`.
+    fn installed_without_menu(t: &std::path::Path) {
+        let w = |rel: &str, body: &str| {
+            let p = t.join(rel);
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("dir");
+            std::fs::write(p, body).expect("write");
+        };
+        w("mnt/boot/vmlinuz-linux", "kernel");
+        w("mnt/boot/initramfs-linux.img", "initramfs");
+        w("mnt/boot/initramfs-linux-fallback.img", "fallback");
+        w("mnt/usr/share/limine/BOOTX64.EFI", "limine");
+        w("mnt/boot/EFI/simurvan/BOOTX64.EFI", "limine");
+    }
+
+    const RECORDED: &str = "root=UUID=1234 rw rootflags=subvol=@ quiet nvidia_drm.modeset=1";
+
+    /// The machine the repair runs on, with `boot config` (the installed
+    /// system's own tool, which needs the menu to be there) noting whether
+    /// the menu was there when it ran.
+    fn repair_machine(
+        t: &std::path::Path,
+    ) -> (Machine<Script>, std::rc::Rc<std::cell::Cell<Option<bool>>>) {
+        let seen_menu = std::rc::Rc::new(std::cell::Cell::new(None));
+        let (cell, conf) = (seen_menu.clone(), t.join("mnt/boot/limine/limine.conf"));
+        let m = Machine {
+            root: t.to_owned(),
+            exec: Script::default()
+                .effect("arch-chroot /mnt simurvan boot config", move || {
+                    cell.set(Some(conf.is_file()));
+                })
+                .lenient(),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        (m, seen_menu)
+    }
+
+    /// Review of the install path: a deleted `limine.conf` is made again
+    /// from the installed system before its own tools run (`limine-update`
+    /// skips without it and `boot config` fails without it), with the
+    /// command line the system recorded, both slots whole and the removable
+    /// copy of Limine back, so the machine boots again.
+    #[test]
+    fn a_deleted_boot_menu_is_made_again_from_the_installed_system() {
+        let t = tempfile::tempdir().expect("temp dir");
+        installed_without_menu(t.path());
+        let rec = t.path().join("mnt/var/lib/simurvan/hardware-plan.json");
+        std::fs::create_dir_all(rec.parent().expect("parent")).expect("dir");
+        std::fs::write(&rec, format!("{{\"kernel_cmdline\":\"{RECORDED}\"}}")).expect("record");
+        let (m, seen_menu) = repair_machine(t.path());
+        let (ok, out) = run(&m, &Job::Boot);
+        assert!(ok, "{out}");
+        assert_eq!(
+            seen_menu.get(),
+            Some(true),
+            "boot config ran without a menu"
+        );
+        let target = Machine {
+            root: t.path().join("mnt"),
+            exec: &m.exec,
+            arch: m.arch,
+        };
+        let c = simurvan_system::limine::read_config(&target).expect("the menu is back");
+        let current = c
+            .entry(simurvan_system::limine::Own::Current)
+            .expect("Simurvan's entry");
+        assert_eq!(current.cmdline, RECORDED);
+        assert_eq!(c.problems(&t.path().join("mnt/boot")), Vec::<String>::new());
+        let esp = t.path().join("mnt/boot");
+        for slot in [
+            simurvan_system::limine::SLOT_A,
+            simurvan_system::limine::SLOT_B,
+        ] {
+            assert_eq!(simurvan_system::limine::slot_ok(&esp, slot), Ok(()));
+        }
+        assert!(esp.join("EFI/BOOT/BOOTX64.EFI").is_file());
+        assert!(out.contains("made again"), "{out}");
+    }
+
+    /// The command line is taken from the newest place it is kept: the
+    /// menu before its last change (`limine.conf.prev`) over the record
+    /// the install wrote.
+    #[test]
+    fn a_menu_made_again_takes_the_newest_command_line_kept() {
+        let t = tempfile::tempdir().expect("temp dir");
+        installed_without_menu(t.path());
+        let rec = t.path().join("mnt/var/lib/simurvan/hardware-plan.json");
+        std::fs::create_dir_all(rec.parent().expect("parent")).expect("dir");
+        std::fs::write(&rec, format!("{{\"kernel_cmdline\":\"{RECORDED}\"}}")).expect("record");
+        let newer = "root=UUID=1234 rw rootflags=subvol=@ quiet amdgpu.dc=1";
+        let prev = simurvan_system::limine::standard(
+            &simurvan_system::limine::KernelFiles::arch_linux(None),
+            newer,
+        );
+        std::fs::create_dir_all(t.path().join("mnt/boot/limine")).expect("dir");
+        std::fs::write(
+            t.path().join("mnt/boot/limine/limine.conf.prev"),
+            prev.render(),
+        )
+        .expect("prev");
+        let (m, _) = repair_machine(t.path());
+        let (ok, out) = run(&m, &Job::Boot);
+        assert!(ok, "{out}");
+        let target = Machine {
+            root: t.path().join("mnt"),
+            exec: &m.exec,
+            arch: m.arch,
+        };
+        let c = simurvan_system::limine::read_config(&target).expect("the menu is back");
+        assert_eq!(
+            c.entry(simurvan_system::limine::Own::Current)
+                .map(|e| e.cmdline.as_str()),
+            Some(newer)
+        );
+    }
+
+    /// With no command line kept anywhere, nothing is written (a menu
+    /// without the root would not boot either) and the repair says why,
+    /// before running the system's tools.
+    #[test]
+    fn a_menu_with_no_command_line_kept_is_not_guessed() {
+        let t = tempfile::tempdir().expect("temp dir");
+        installed_without_menu(t.path());
+        let (m, seen_menu) = repair_machine(t.path());
+        let (ok, out) = run(&m, &Job::Boot);
+        assert!(!ok);
+        assert!(out.contains("command line"), "{out}");
+        assert!(!t.path().join("mnt/boot/limine/limine.conf").exists());
+        assert_eq!(seen_menu.get(), None);
+    }
+
+    /// A menu that is there is left to the system's own tools, untouched.
+    #[test]
+    fn a_menu_that_is_there_is_not_made_again() {
+        let t = tempfile::tempdir().expect("temp dir");
+        installed_without_menu(t.path());
+        let conf = t.path().join("mnt/boot/limine/limine.conf");
+        std::fs::create_dir_all(conf.parent().expect("parent")).expect("dir");
+        std::fs::write(&conf, "# the admin's own\n").expect("conf");
+        let (m, seen_menu) = repair_machine(t.path());
+        let (ok, out) = run(&m, &Job::Boot);
+        assert!(ok, "{out}");
+        assert_eq!(seen_menu.get(), Some(true));
+        assert_eq!(
+            std::fs::read_to_string(&conf).ok().as_deref(),
+            Some("# the admin's own\n")
+        );
+        assert!(!t.path().join("mnt/boot/simurvan/slot-a").exists());
     }
 
     #[test]
