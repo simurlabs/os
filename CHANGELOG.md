@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The login screen waits for a failed recovery to be repaired)
+
+- When the recovery at boot of an update or rollback that was cut off fails or runs out of time, the login screen no longer starts as if nothing happened: tty1 shows the text login, which says that the update or rollback could not be finished and how to repair it (`sudo simurvan update --recover`, then restart; `simurvan doctor` and `simurvan rollback --list` if that fails too), and how to start the login screen anyway at your own risk. You log in there with your own password as usual. Before, a desktop session went on writing under `@` with the update half undone, and the next recovery could take those changes back. Each boot tries the recovery and the login screen again (ADR 0009, amended).
+- Tests: `tests/login_fallback_test.sh`.
+
 ### Fixed (pacman waits for a rollback that is running)
 
 - A pacman started while `simurvan rollback` runs is now refused ("unable to lock database") until the rollback ends, as one already running holds the rollback off: the rollback holds pacman's own database lock for its whole run, and its recovery after a cut-off does too. Before, only the end of the rollback kept pacman off, so a pacman started half way could put a kernel into the `/boot` the rollback was giving the snapshot's kernel. A lock a cut-off rollback left is removed when the rollback is recovered (ADR 0094).

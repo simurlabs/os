@@ -34,6 +34,22 @@ idempotent, so a recovery that is itself cut off is finished by the next.
 `simurvan-update-recover.service` runs it at boot before logins; a new
 update refuses to start while the journal is unfinished.
 
+Amended 2026-12-19: a recovery at boot that fails or times out (a full
+disk can stop both the after snapshot and the undo) no longer lets the
+login screen start. The journal stays unfinished, and a desktop session
+would go on writing under `@`, which the next recovery compares with the
+pre snapshot and may take back. The unit's `ExecStopPost=`
+(`login-fallback recovery`) then marks
+`/run/simurvan/login-root/recovery-failed`, which greetd's drop-in takes as
+a condition not to start, and starts the text login on tty1 (ADR 0050)
+with what happened and how to repair it: `sudo simurvan update --recover`,
+then restart; `simurvan doctor` and `simurvan rollback --list` when that
+fails too; and, at the person's own risk, how to start the login screen
+anyway. Nobody is locked out: the text login takes the person's own
+password and gives their shell, where sudo works. The mark is in `/run`,
+so every boot tries the recovery and the login screen again; a recovery
+that succeeds removes it.
+
 The journal lives in `@`. The snapper filter
 `/etc/snapper/filters/simurvan.txt` keeps snapper from comparing or undoing
 it (update refuses to run without the filter), and `simurvan rollback`
@@ -51,7 +67,10 @@ programs when they were installed before; a missing one is a failure.
 - Two more system files to install (the filter and the service); the ISO
   and `install.sh` do it, and `simurvan doctor` checks both.
 - A machine whose last update was cut off and whose undo keeps failing
-  needs a manual rollback; the message names the snapshot.
+  needs a manual rollback; the message names the snapshot. Until it is
+  repaired it starts at the text login, not the login screen (amended
+  2026-12-19); `tests/login_fallback_test.sh` covers the mark, the text
+  login's words and the units.
 - Tests: every journal phase has a recovery test; failure points are
   injected at each step of the update, the undo and the `/boot` copy; the
   QEMU e2e cuts the power (sysrq b) in the middle of pacman and checks the

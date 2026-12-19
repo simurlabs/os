@@ -111,7 +111,12 @@ for that recovery (`/var/lib/simurvan/update/rebooted-for` names it): a
 machine whose kernel has no modules for another reason (a custom kernel,
 a VM started with `-kernel`) is never rebooted by it. If the undo itself fails, the journal stays and
 the next boot tries again; `sudo simurvan rollback N` (N is the *before*
-snapshot the message names) is always available. A new `simurvan update`
+snapshot the message names) is always available. Until then the login
+screen is held at each boot whose recovery fails or times out: tty1 shows
+the text login instead, with what happened and how to repair it (`sudo
+simurvan update --recover`, then restart), so no desktop session writes
+under `@` before the undo has finished; you log in there with your own
+password. A new `simurvan update`
 refuses to run until the journal is finished; `sudo simurvan update
 --recover` does the same as the boot service, by hand. `simurvan doctor`
 shows an unfinished update (`update`).
