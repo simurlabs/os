@@ -16,6 +16,30 @@ Before=display-manager.service greetd.service
 Type=oneshot
 ExecStart=/usr/bin/simurvan machine detect
 StandardOutput=journal
+# Sandboxed to what `machine detect` does (audit, root boundaries): it
+# reads /sys (the DRM cards, their EDID and the PCI devices) and the
+# /etc/localtime link, and writes only its generated files in
+# /etc/simurvan, made here when missing (ConfigurationDirectory=, the one
+# writable path under a read-only system). No homes, no network, no new
+# privileges, the kernel's tunables, modules, logs and cgroups out of
+# reach. Each is a namespace or a flag set up as the unit starts: no work
+# is added to the boot path.
+ConfigurationDirectory=simurvan
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX
 
 [Install]
 WantedBy=multi-user.target

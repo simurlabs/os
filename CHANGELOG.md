@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The machine layer runs sandboxed)
+
+- `simurvan-machine.service` ran `simurvan machine detect` as unrestricted root, though it only reads `/sys` and `/etc/localtime` and writes its generated files in `/etc/simurvan`. It now runs with a read-only system where `/etc/simurvan` is the one writable path (made when missing), no homes, no network, no new privileges, and the kernel's tunables, modules, logs and cgroups out of reach. These are set up as the unit starts and add no work to the boot.
+- Tests: `tests/hardware_later_test.sh` (each setting, no other writable path, and every unit's keys checked), `tests/boot_screen_test.sh` (`systemd-analyze verify` reads every line where it is installed).
+
 ### Fixed (A restarted login screen gets its whole 90 s)
 
 - `simurvan-login-watch.service` did not follow greetd: a restart of greetd (by hand, or its own restart after a crash) found the watch still waiting and kept its deadline from the earlier start, so a greeter restarted near the end of those 90 s went straight to the text login. The watch is now `PartOf=greetd.service`: it restarts and stops with greetd, and each start's deadline is its own.

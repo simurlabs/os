@@ -712,7 +712,7 @@ for line in 'DeviceAllow=char-drm rw' ProtectSystem=strict ProtectHome=yes NoNew
 done
 refuse "UI-12 login hold: /sys stays writable for the console's bind switch" grep -qE '^ProtectKernelTunables=yes' "$U/simurvan-login-hold@.service"
 if command -v systemd-analyze >/dev/null 2>&1; then
-    for u in simurvan-login-prewarm simurvan-login-watch simurvan-splash-hold; do
+    for u in simurvan-login-prewarm simurvan-login-watch simurvan-splash-hold simurvan-machine; do
         # Every key known and every value read: systemd-analyze names a
         # line of the file (FILE:LINE: ...) for anything it ignores. The
         # rest of what it says (programs and units of the real system
