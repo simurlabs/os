@@ -1900,7 +1900,7 @@ fn finish<E: Exec>(m: &Machine<E>, j: &mut Entry, result: &str) {
 /// a stat: a wrong "held" only makes the undo of a failed update, or a
 /// recovery, wait for later, while a wrong "not held" would undo
 /// underneath a live pacman.
-fn pacman_lock_held<E: Exec>(m: &Machine<E>) -> bool {
+pub(crate) fn pacman_lock_held<E: Exec>(m: &Machine<E>) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Ok(lock) = std::fs::metadata(m.path(PACMAN_LOCK)) else {
         return false;

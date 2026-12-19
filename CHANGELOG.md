@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (pacman waits for a rollback that is running)
+
+- A pacman started while `simurvan rollback` runs is now refused ("unable to lock database") until the rollback ends, as one already running holds the rollback off: the rollback holds pacman's own database lock for its whole run, and its recovery after a cut-off does too. Before, only the end of the rollback kept pacman off, so a pacman started half way could put a kernel into the `/boot` the rollback was giving the snapshot's kernel. A lock a cut-off rollback left is removed when the rollback is recovered (ADR 0094).
+- Tests: `crates/simurvan-system` (rollback).
+
 ### Fixed (A rollback that fails late leaves no slot on the snapshot's kernel)
 
 - When a rollback on Limine failed after its boot steps (writing the entries' command lines, for one) and put the old system back, the boot menu's previous slots and the update fallback still held the snapshot's kernel, and the removable path's known-good config named one of them: the fallback made the default again, a "previous" entry or a boot through the removable path started a kernel the old system has no modules for. Each slot that holds the snapshot's kernel, or was cut short, now gets the old system's own kernel back before the fallback is made the default again, and the known-good config is put back as it was; a recovery that finds such a way back cut off finishes it the same way (ADR 0094, ADR 0101).
