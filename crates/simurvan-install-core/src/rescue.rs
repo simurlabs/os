@@ -2,9 +2,11 @@
 //! comparison, gap 8): find it, unlock it, mount it the way it boots, and
 //! run its own tools inside it (`simurvan rollback`, `simurvan boot`,
 //! `simurvan doctor`) through `arch-chroot`. Every change is one of those
-//! tools' own, which keep the current system and can be undone, with one
-//! exception those tools cannot make: a Limine menu that is gone is
-//! written again first, the way the install wrote it (`rebuild_menu`).
+//! tools' own, which keep the current system and can be undone, with the
+//! exceptions those tools cannot make: a copy of Limine on the EFI
+//! partition that is gone or cut short is put back, and a Limine menu that
+//! is gone is written again, the way the install wrote them
+//! (`rebuild_menu`), before those tools run.
 
 use crate::disks::{ESP_NAME, ROOT_NAME};
 use crate::plan::SUBVOLUMES;
@@ -337,8 +339,9 @@ pub enum Job {
     Factory,
     /// `simurvan rollback N`.
     Rollback(u32),
-    /// Limine's menu made again when it is gone ([`rebuild_menu`]), then
-    /// `simurvan boot limine-update` and `simurvan boot config`.
+    /// Limine's copies put back and its menu made again when they are gone
+    /// ([`rebuild_menu`]), then `simurvan boot limine-update` and `simurvan
+    /// boot config`.
     Boot,
     /// `simurvan doctor`.
     Doctor,
@@ -369,7 +372,9 @@ pub fn run<E: Exec>(m: &Machine<E>, job: &Job) -> (bool, String) {
         Job::Boot => {
             // Both tools need the menu: `limine-update` does nothing
             // without it and `boot config` reads it (review of the
-            // install path), so a deleted one is made first.
+            // install path), so a deleted one is made first. Neither puts
+            // back the removable copy of Limine (review of #285), so that
+            // is done here too, whether the menu is there or not.
             let made = match rebuild_menu(m) {
                 Ok(made) => made,
                 Err(e) => return (false, e),
@@ -385,21 +390,26 @@ pub fn run<E: Exec>(m: &Machine<E>, job: &Job) -> (bool, String) {
     }
 }
 
-/// Limine's menu of the system mounted at [`MNT`], made again when it is
-/// gone (`limine.conf` deleted or lost), the way the install wrote it
-/// ([`crate::steps::install_limine`]): the standard entries for the kernel
-/// on the EFI partition, with the kernel command line the system keeps
-/// ([`kept_cmdline`]); a slot that is not whole filled again from that
-/// kernel; a missing copy of Limine's binary put back from the system's
-/// limine package. The other systems are `simurvan boot config`'s, which
-/// runs next. Returns what it said; empty when the menu is there, which
-/// is then left to the system's own tools untouched.
+/// Limine on the EFI partition of the system mounted at [`MNT`], made
+/// whole again the way the install wrote it ([`crate::steps::install_limine`]):
+/// first every copy of Limine's binary that is gone or cut short is put back
+/// from the system's limine package ([`limine::mend_binaries`]: staged
+/// beside its place, synced and renamed, so a failed write leaves the copy
+/// as it was); then, when the menu (`limine.conf`) is gone, a slot that is
+/// not whole is filled again from the kernel on the EFI partition and the
+/// menu is written last, with the standard entries and the kernel command
+/// line the system keeps ([`kept_cmdline`]). The other systems are `simurvan
+/// boot config`'s, which runs next. A step that fails stops it before the
+/// menu is written, so the next repair sees what is still missing and does
+/// it again: a menu that is there never stands for copies that are not.
+/// Returns what it said; empty when nothing was missing.
 ///
 /// # Errors
 ///
-/// When the kernel is not on the EFI partition, no command line is kept
-/// anywhere (a menu without the root would not boot either), or a write
-/// fails: nothing of the menu is guessed.
+/// When the menu is gone and the kernel is not on the EFI partition or no
+/// command line is kept anywhere (a menu without the root would not boot
+/// either; nothing is written then, nothing of the menu is guessed), or
+/// when a copy or a write fails.
 fn rebuild_menu<E: Exec>(m: &Machine<E>) -> Result<String, String> {
     let target = Machine {
         root: m.path(MNT),
@@ -407,9 +417,56 @@ fn rebuild_menu<E: Exec>(m: &Machine<E>) -> Result<String, String> {
         arch: m.arch,
     };
     let esp = target.path(limine::ESP);
-    if esp.join(limine::CONFIG).exists() {
-        return Ok(String::new());
+    let menu = if esp.join(limine::CONFIG).exists() {
+        None
+    } else {
+        Some(menu_to_write(&target)?)
+    };
+    let mended = limine::mend_binaries(&target)
+        .map_err(|e| format!("Limine's copy on the EFI partition could not be put back: {e}"))?;
+    let mut said: Vec<String> = mended
+        .iter()
+        .map(|copy| {
+            format!(
+                "Limine's copy {}/{copy} was missing or cut short: put back from {}.\n",
+                limine::ESP,
+                limine::limine_shipped(target.arch)
+            )
+        })
+        .collect();
+    let Some((files, cmdline, from)) = menu else {
+        return Ok(said.concat());
+    };
+    let why = |e: &dyn std::fmt::Display| {
+        format!("Limine's menu is gone and could not be made again: {e}")
+    };
+    for slot in [limine::SLOT_A, limine::SLOT_B] {
+        if limine::slot_ok(&esp, slot).is_err() {
+            limine::fill_slot(&esp, slot, &esp, &files).map_err(|e| why(&e))?;
+        }
     }
+    let mut config = limine::standard(&files, &cmdline);
+    if limine::place_wallpaper(&target).map_err(|e| why(&e))? {
+        config = config.with_look();
+    }
+    // Last: with the menu there, the next repair leaves the menu to the
+    // system's tools, so everything it needs is in place first.
+    limine::write_config(&target, &config).map_err(|e| why(&e))?;
+    said.push(format!(
+        "Limine's menu was gone: made again from this system, with the kernel command line from {from}.\n"
+    ));
+    Ok(said.concat())
+}
+
+/// What a menu made again is written from, checked before anything is
+/// written: the kernel files on the EFI partition and the kernel command
+/// line the system keeps, with where it was found.
+///
+/// # Errors
+///
+/// When the kernel is not on the EFI partition or no command line is kept.
+fn menu_to_write<E: Exec>(target: &Machine<E>) -> Result<(KernelFiles, String, String), String> {
+    let esp = target.path(limine::ESP);
     let why = |e: &dyn std::fmt::Display| {
         format!("Limine's menu is gone and could not be made again: {e}")
     };
@@ -427,7 +484,7 @@ fn rebuild_menu<E: Exec>(m: &Machine<E>) -> Result<String, String> {
     {
         files.fallback_initramfs = None;
     }
-    let (cmdline, from) = kept_cmdline(&target).ok_or_else(|| {
+    let (cmdline, from) = kept_cmdline(target).ok_or_else(|| {
         why(&format!(
             "the kernel command line (`root=`) is kept nowhere on this system ({}, {}, {})",
             limine::CONFIG_PREV,
@@ -435,35 +492,7 @@ fn rebuild_menu<E: Exec>(m: &Machine<E>) -> Result<String, String> {
             crate::hardware_install::RECORD
         ))
     })?;
-    for slot in [limine::SLOT_A, limine::SLOT_B] {
-        if limine::slot_ok(&esp, slot).is_err() {
-            limine::fill_slot(&esp, slot, &esp, &files).map_err(|e| why(&e))?;
-        }
-    }
-    let mut config = limine::standard(&files, &cmdline);
-    if limine::place_wallpaper(&target).map_err(|e| why(&e))? {
-        config = config.with_look();
-    }
-    limine::write_config(&target, &config).map_err(|e| why(&e))?;
-    let shipped = target.path(&limine::limine_shipped(target.arch));
-    for copy in [
-        limine::limine_primary(target.arch),
-        limine::limine_removable(target.arch),
-    ] {
-        let to = esp.join(copy);
-        if to.is_file() {
-            continue;
-        }
-        if let Some(d) = to.parent() {
-            std::fs::create_dir_all(d).map_err(|e| why(&format!("{}: {e}", d.display())))?;
-        }
-        std::fs::copy(&shipped, &to)
-            .and_then(|_| std::fs::File::open(&to)?.sync_all())
-            .map_err(|e| why(&format!("{}: {e}", to.display())))?;
-    }
-    Ok(format!(
-        "Limine's menu was gone: made again from this system, with the kernel command line from {from}.\n"
-    ))
+    Ok((files, cmdline, from))
 }
 
 /// The kernel command line the mounted system keeps, newest first, and
@@ -688,10 +717,18 @@ mod tests {
             &"mount -o subvol=@snapshots /dev/mapper/simurvan-rescue /mnt/.snapshots".to_owned()
         ));
         assert!(seen.contains(&"mount /dev/nvme0n1p5 /mnt/boot".to_owned()));
-        // The installed system's menu, as its own tools find it.
-        let conf = t.path().join("mnt/boot/limine/limine.conf");
-        std::fs::create_dir_all(conf.parent().expect("parent")).expect("dir");
-        std::fs::write(&conf, "timeout: 0\n").expect("conf");
+        // The installed system's menu and both copies of Limine, as its
+        // own tools find them.
+        for (rel, body) in [
+            ("mnt/boot/limine/limine.conf", "timeout: 0\n"),
+            ("mnt/usr/share/limine/BOOTX64.EFI", "limine"),
+            ("mnt/boot/EFI/simurvan/BOOTX64.EFI", "limine"),
+            ("mnt/boot/EFI/BOOT/BOOTX64.EFI", "limine"),
+        ] {
+            let p = t.path().join(rel);
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("dir");
+            std::fs::write(&p, body).expect("write");
+        }
         let (ok, _) = run(&m, &Job::Factory);
         assert!(ok);
         let (ok, _) = run(&m, &Job::Boot);
@@ -834,7 +871,80 @@ mod tests {
         assert!(!ok);
         assert!(out.contains("command line"), "{out}");
         assert!(!t.path().join("mnt/boot/limine/limine.conf").exists());
+        assert!(!t.path().join("mnt/boot/EFI/BOOT/BOOTX64.EFI").exists());
         assert_eq!(seen_menu.get(), None);
+    }
+
+    /// Review of #285: with the menu there, a removable copy of Limine that
+    /// is gone, or cut short by an earlier copy that ran out of space, is
+    /// put back before the system's tools run (`limine-update` writes only
+    /// the firmware entry's copy and `boot config` no binary), and the menu
+    /// is left as it is.
+    #[test]
+    fn a_fallback_copy_lost_with_the_menu_there_is_put_back() {
+        for cut in [None, Some("lim")] {
+            let t = tempfile::tempdir().expect("temp dir");
+            installed_without_menu(t.path());
+            let conf = t.path().join("mnt/boot/limine/limine.conf");
+            std::fs::create_dir_all(conf.parent().expect("parent")).expect("dir");
+            std::fs::write(&conf, "# the admin's own\n").expect("conf");
+            let removable = t.path().join("mnt/boot/EFI/BOOT/BOOTX64.EFI");
+            if let Some(cut) = cut {
+                std::fs::create_dir_all(removable.parent().expect("parent")).expect("dir");
+                std::fs::write(&removable, cut).expect("cut copy");
+            }
+            let (m, seen_menu) = repair_machine(t.path());
+            let (ok, out) = run(&m, &Job::Boot);
+            assert!(ok, "{out}");
+            assert_eq!(
+                std::fs::read_to_string(&removable).ok().as_deref(),
+                Some("limine"),
+                "{cut:?}"
+            );
+            assert!(
+                out.contains("EFI/BOOT/BOOTX64.EFI was missing or cut short"),
+                "{out}"
+            );
+            assert_eq!(seen_menu.get(), Some(true));
+            assert_eq!(
+                std::fs::read_to_string(&conf).ok().as_deref(),
+                Some("# the admin's own\n")
+            );
+        }
+    }
+
+    /// Review of #285: when the removable copy cannot be written (here its
+    /// directory cannot be made; an EFI partition that is full fails the
+    /// same way), the menu is not written and the repair fails, so a retry
+    /// does not take the menu for a finished repair: once the copy can be
+    /// written, the retry puts it back and makes the menu.
+    #[test]
+    fn a_failed_fallback_copy_writes_no_menu_and_a_retry_completes_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        installed_without_menu(t.path());
+        let rec = t.path().join("mnt/var/lib/simurvan/hardware-plan.json");
+        std::fs::create_dir_all(rec.parent().expect("parent")).expect("dir");
+        std::fs::write(&rec, format!("{{\"kernel_cmdline\":\"{RECORDED}\"}}")).expect("record");
+        let blocker = t.path().join("mnt/boot/EFI/BOOT");
+        std::fs::write(&blocker, "not a directory").expect("blocker");
+        let conf = t.path().join("mnt/boot/limine/limine.conf");
+        let (m, seen_menu) = repair_machine(t.path());
+        let (ok, out) = run(&m, &Job::Boot);
+        assert!(!ok, "{out}");
+        assert!(out.contains("could not be put back"), "{out}");
+        assert!(!conf.exists(), "the menu was written before the copies");
+        assert_eq!(seen_menu.get(), None);
+        std::fs::remove_file(&blocker).expect("unblock");
+        let (ok, out) = run(&m, &Job::Boot);
+        assert!(ok, "{out}");
+        assert_eq!(
+            std::fs::read_to_string(blocker.join("BOOTX64.EFI"))
+                .ok()
+                .as_deref(),
+            Some("limine")
+        );
+        assert!(conf.is_file());
+        assert_eq!(seen_menu.get(), Some(true));
     }
 
     /// A menu that is there is left to the system's own tools, untouched.

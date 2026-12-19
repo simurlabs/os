@@ -22,7 +22,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Fixed (Boot repair with the boot menu gone)
 
-- The installer's repair of the boot loader now works when Limine's menu (`limine.conf`) was deleted: it is written again from the installed system (its kernel, the kernel command line it keeps, both fallback slots, and Limine's binaries where one is missing) before the system's own tools run. Before, the repair stopped with an error and the machine still could not boot. With no command line kept anywhere, nothing is guessed and the repair says so.
+- The installer's repair of the boot loader now works when Limine's menu (`limine.conf`) was deleted: it is written again from the installed system (its kernel, the kernel command line it keeps, both fallback slots, and Limine's binaries where one is missing) before the system's own tools run. Before, the repair stopped with an error and the machine still could not boot. With no command line kept anywhere, nothing is guessed and the repair says so. Limine's binaries are put back first and the menu last, each copy written beside its place and renamed over it, so a copy that fails (a full EFI partition) leaves nothing half written and the next repair does it again; the repair also puts back a removable copy of Limine that is missing or cut short when the menu is still there, which the system's own tools do not.
 - Tests: `crates/simurvan-install-core` (rescue).
 
 ### Fixed (The lock screen on VMware draws with the GPU first; ADR 0243)

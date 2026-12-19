@@ -3666,6 +3666,93 @@ pub fn restore_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     Ok(changed)
 }
 
+/// For a repair of a machine that cannot boot (the ISO's rescue, which
+/// runs it before the system's own tools): every copy of Limine on the
+/// EFI partition that is not whole is put back from the limine package's
+/// binary, and returns the copies it put back. Each copy is written
+/// beside its place, synced, renamed over it and read back, so a write
+/// that fails (an EFI partition that is full) leaves the copy as it was
+/// and no temp file behind, and the repair is run again until every copy
+/// is whole. A copy that is another whole binary is kept, see
+/// [`copy_lost`]; [`update_binary`] is what moves the firmware entry's
+/// copy to a new package.
+///
+/// # Errors
+///
+/// Fails when a copy that is not whole cannot be put back: the package's
+/// binary is missing, or a write or its read-back fails.
+pub fn mend_binaries<E: Exec>(m: &Machine<E>) -> Result<Vec<String>, Error> {
+    let esp = m.path(ESP);
+    let shipped_name = limine_shipped(m.arch);
+    let shipped = m.path(&shipped_name);
+    let mut mended = Vec::new();
+    for name in [limine_primary(m.arch), limine_removable(m.arch)] {
+        let to = esp.join(&name);
+        if !copy_lost(&to, &shipped)? {
+            continue;
+        }
+        if !shipped.is_file() {
+            return Err(Error::Invalid(format!(
+                "{name} is missing or cut short, and {shipped_name} to put it back from is missing (is the limine package installed?)"
+            )));
+        }
+        if let Some(d) = to.parent() {
+            std::fs::create_dir_all(d).map_err(io_err(d))?;
+        }
+        let tmp = crate::boot::stage(&shipped, &to)?;
+        let placed = crate::fail_point("limine.binary:mend")
+            .and_then(|()| std::fs::rename(&tmp, &to).map_err(io_err(&to)));
+        if let Err(e) = placed {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        crate::settle_rename(&to).map_err(io_err(&to))?;
+        if !crate::boot::same_file(&shipped, &to) {
+            return Err(Error::Invalid(format!(
+                "{name} reads back different from {shipped_name}"
+            )));
+        }
+        mended.push(name);
+    }
+    Ok(mended)
+}
+
+/// Whether the copy of Limine at `copy` is not whole: gone, empty, or the
+/// start of `shipped` cut short (a copy straight onto its place that ran
+/// out of space, or a power cut on FAT). A copy as long as `shipped` or
+/// longer that differs from it is another whole binary and is kept: the
+/// removable copy holds the previous Limine on purpose while a new one
+/// waits for a boot through it ([`LIMINE_PENDING`]), and the firmware's
+/// own loader while a move to Limine waits for its trial
+/// ([`crate::migrate`]).
+///
+/// # Errors
+///
+/// Fails when the copy's place holds something that is not a file, or a
+/// file there cannot be read.
+fn copy_lost(copy: &Path, shipped: &Path) -> Result<bool, Error> {
+    let md = match std::fs::metadata(copy) {
+        Ok(md) => md,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(io_err(copy)(e)),
+    };
+    if !md.is_file() {
+        return Err(Error::Invalid(format!("{} is not a file", copy.display())));
+    }
+    if md.len() == 0 {
+        return Ok(true);
+    }
+    let Ok(whole) = std::fs::read(shipped) else {
+        // Nothing to tell a cut copy by, and nothing to put back from.
+        return Ok(false);
+    };
+    if md.len() >= u64::try_from(whole.len()).unwrap_or(u64::MAX) {
+        return Ok(false);
+    }
+    let have = std::fs::read(copy).map_err(io_err(copy))?;
+    Ok(whole.starts_with(&have))
+}
+
 /// The installed limine package's upstream version (`12.11.1` of
 /// `12.11.1-1`), from pacman's database.
 pub fn installed_limine_version<E: Exec>(m: &Machine<E>) -> Option<String> {
@@ -6322,6 +6409,147 @@ mod tests {
             "old"
         );
         assert!(!esp.join(LIMINE_PENDING).exists());
+    }
+
+    /// The ESP of a machine whose limine package ships `new`, with the
+    /// firmware entry's copy and the removable copy as given (`None`: gone).
+    fn mend_machine(t: &Path, primary: Option<&[u8]>, removable: Option<&[u8]>) -> Machine<Script> {
+        let w = |p: &str, b: &[u8]| {
+            let p = t.join(p);
+            assert!(std::fs::create_dir_all(p.parent().unwrap_or(t)).is_ok());
+            assert!(std::fs::write(p, b).is_ok());
+        };
+        w(
+            "usr/share/limine/BOOTX64.EFI",
+            b"limine-12.11.3 whole binary",
+        );
+        if let Some(b) = primary {
+            w("boot/EFI/simurvan/BOOTX64.EFI", b);
+        }
+        if let Some(b) = removable {
+            w("boot/EFI/BOOT/BOOTX64.EFI", b);
+        }
+        m(t, Script::default())
+    }
+
+    fn bytes_of(p: &Path) -> Option<Vec<u8>> {
+        std::fs::read(p).ok()
+    }
+
+    /// Files left in `dir` by a write that did not finish (temp files are
+    /// `.NAME.simurvan-PID.tmp`).
+    fn temps(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .map(|d| {
+                d.filter_map(Result::ok)
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|n| n.starts_with('.'))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Review of #285: an EFI partition that fills up while the removable
+    /// copy is written leaves that copy as it was (here gone) and no temp
+    /// file, and says so; the repair run again then puts it back whole.
+    #[test]
+    fn a_full_efi_partition_leaves_the_fallback_copy_as_it_was_and_a_retry_completes_it() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = mend_machine(t.path(), Some(b"limine-12.11.3 whole binary"), None);
+        let esp = t.path().join("boot");
+        let removable = esp.join(limine_removable(Arch::X86_64));
+        crate::failpoint::arm("boot.copy:BOOTX64.EFI");
+        let r = mend_binaries(&mm);
+        crate::failpoint::disarm_all();
+        assert!(r.is_err(), "{r:?}");
+        assert!(!removable.exists());
+        assert_eq!(temps(&esp.join("EFI/BOOT")), Vec::<String>::new());
+        assert_eq!(
+            mend_binaries(&mm).ok(),
+            Some(vec![limine_removable(Arch::X86_64)])
+        );
+        assert_eq!(
+            bytes_of(&removable),
+            Some(b"limine-12.11.3 whole binary".to_vec())
+        );
+        assert_eq!(mend_binaries(&mm).ok(), Some(Vec::new()));
+    }
+
+    /// A copy cut short by an earlier copy straight onto its place is put
+    /// back; a write of it that fails before the rename leaves the cut copy
+    /// untouched (not a second, shorter one) and its temp file removed.
+    #[test]
+    fn a_cut_short_copy_is_put_back_and_a_failed_rename_leaves_it_untouched() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = mend_machine(
+            t.path(),
+            Some(b"limine-12.11.3 whole binary"),
+            Some(b"limine-12.11.3 who"),
+        );
+        let esp = t.path().join("boot");
+        let removable = esp.join(limine_removable(Arch::X86_64));
+        crate::failpoint::arm("limine.binary:mend");
+        let r = mend_binaries(&mm);
+        crate::failpoint::disarm_all();
+        assert!(r.is_err(), "{r:?}");
+        assert_eq!(bytes_of(&removable), Some(b"limine-12.11.3 who".to_vec()));
+        assert_eq!(temps(&esp.join("EFI/BOOT")), Vec::<String>::new());
+        assert_eq!(
+            mend_binaries(&mm).ok(),
+            Some(vec![limine_removable(Arch::X86_64)])
+        );
+        assert_eq!(
+            bytes_of(&removable),
+            Some(b"limine-12.11.3 whole binary".to_vec())
+        );
+    }
+
+    /// Both copies gone or empty: both put back. Whole copies of another
+    /// binary are kept: the previous Limine on the removable path while a
+    /// new one waits for a boot through it.
+    #[test]
+    fn copies_gone_or_empty_are_put_back_and_another_whole_binary_is_kept() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = mend_machine(t.path(), None, Some(b""));
+        let esp = t.path().join("boot");
+        assert_eq!(
+            mend_binaries(&mm).ok(),
+            Some(vec![
+                limine_primary(Arch::X86_64),
+                limine_removable(Arch::X86_64)
+            ])
+        );
+        for copy in [limine_primary(Arch::X86_64), limine_removable(Arch::X86_64)] {
+            assert_eq!(
+                bytes_of(&esp.join(copy)),
+                Some(b"limine-12.11.3 whole binary".to_vec())
+            );
+        }
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = mend_machine(
+            t.path(),
+            Some(b"limine-12.11.3 whole binary"),
+            Some(b"limine-12.11.1 whole binary"),
+        );
+        assert_eq!(mend_binaries(&mm).ok(), Some(Vec::new()));
+        assert_eq!(
+            bytes_of(&t.path().join("boot").join(limine_removable(Arch::X86_64))),
+            Some(b"limine-12.11.1 whole binary".to_vec())
+        );
+    }
+
+    /// A copy that cannot be put back because the package's binary is gone
+    /// is an error naming it, not a repair that reports success.
+    #[test]
+    fn a_lost_copy_with_no_package_binary_is_an_error() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let mm = mend_machine(t.path(), Some(b"x"), None);
+        assert!(std::fs::remove_file(t.path().join("usr/share/limine/BOOTX64.EFI")).is_ok());
+        let r = mend_binaries(&mm);
+        assert!(
+            matches!(&r, Err(Error::Invalid(why)) if why.contains("limine package")),
+            "{r:?}"
+        );
     }
 
     /// The slot that is the default boots this machine's fallback kernel:
