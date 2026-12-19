@@ -627,11 +627,45 @@ check "ADR 0217: search results fall into sections, the sum on the first row" ba
 check "ADR 0217: the letters that matched are lit" bash -c 'grep -qF "MenuText.marked(win.query, row.modelData.title, Theme.accent)" "$1" && grep -qF "Text.StyledText" "$1"' _ "$LA"
 check "ADR 0217: the apps used most, at rest, Alt+1 to Alt+6" bash -c 'grep -qF "MenuText.frequent(" "$1" && grep -qF "k >= Qt.Key_1 && k <= Qt.Key_6" "$1"' _ "$LA"
 check "ADR 0217: Apps is a grid of icons; Left from its first column goes back" bash -c 'grep -qF "GridView {" "$1" && grep -qF "MenuText.gridMove(win.current, n, cols, key)" "$1" && grep -qF "if (to < 0)" "$1"' _ "$LA"
-check "ADR 0217: no description lines under the names; the names are larger" bash -c '! grep -qE "row\.sub|MenuText\.summary|genericName" "$1" && grep -qF "font.pixelSize: row.isSum ? 24 : row.isGroup ? 17 : 16" "$1"' _ "$LA"
-check "ADR 0217: one width for every view" bash -c 'grep -qF "Math.min(620, win.width - 48)" "$1"' _ "$LA"
+# changed (ADR 0245): rows 15 px, the answer to a sum 26 px, scaled with the text size
+check "ADR 0217: no description lines under the names; the names are larger" bash -c '! grep -qE "row\.sub|MenuText\.summary|genericName" "$1" && grep -qF "font.pixelSize: Math.round((row.isSum ? 26 : 15) * Appearance.textScale)" "$1"' _ "$LA"
+# changed (ADR 0245): one size for every view and page, width and height, so the card never resizes
+check "ADR 0217: one width for every view" bash -c 'grep -qF "width: Math.min(980, win.width - 64)" "$1" && grep -qF "height: Math.min(600, win.height - 96)" "$1" && ! grep -qE "Ui\.menuPage === \"appearance\" \? Math\.min" "$1"' _ "$LA"
 check "ADR 0217: the line icons stand alone, bolder, no square behind them" bash -c 'grep -qF "weight: 2" "$1" && ! grep -qF "Theme.accentSoft : Qt.rgba(Theme.raised.r" "$1" && grep -qF "strokeWidth: root.weight" "$2" && grep -qF "property real weight: 1.75" "$2"' _ "$LA" "$ROOT/shell/components/Icon.qml"
-check "ADR 0217: no word beside a group and no name at the top, only names and chevrons" bash -c '! grep -qF "\"Simurvan\" :" "$1" && ! grep -qF "case \"group:" "$1" && grep -qF "row.isSum || row.isGroup ? \"\" : win.hint" "$1"' _ "$LA"
-check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "scored[k][2] < best * 0.45" "$ROOT/shell/services/Menu.qml"
+# changed (ADR 0245): the groups are sections of the tabs, so no chevrons; the live word stays
+check "ADR 0217: no word beside a group and no name at the top, only names and chevrons" bash -c '! grep -qF "\"Simurvan\" :" "$1" && ! grep -qF "case \"group:" "$1" && ! grep -qF "chevron-right" "$1" && grep -qF "row.isSum || row.header ? \"\" : win.hint" "$1"' _ "$LA"
+# changed (ADR 0245): the ranking moved to MenuText.rank, run in node below
+check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "!(x[2] < best * 0.45)" "$M"
+
+# ---- ADR 0245: the shell's own look: the menu's index, tabs, greeting and home
+ACTION_GROUPS=$(python3 -c 'import json,sys; print(json.dumps([g["id"] for g in json.load(open(sys.argv[1]))["groups"]]))' "$ROOT/system/usr/share/simurvan/actions.json")
+tally < <(js "$M" "
+const groups = $ACTION_GROUPS;
+"'
+ok("0245: folding: case, Arabic yeh and kaf, Persian digits, the joiner", fold("Files") === "files" && fold("كيبورد") === "کیبورد" && fold("۱۲") === "12" && fold("می\u200Cخواهم") === "می خواهم" && fold(null) === "");
+const items = [{ id: "app:t", title: "Terminal", words: "shell console" }, { id: "panel:wifi", title: "Wi-Fi", words: "wireless network" }, { id: "app:f", title: "Files", words: "folders" }, { id: "app:fx", title: "Firefox", words: "browser web" }, { id: "app:k", title: "كيبورد", words: "" }];
+const ix = indexed(items);
+ok("0245: the index holds every item, folded once", ix.length === 5 && ix[4].t === "کیبورد" && ix[0].it === items[0]);
+ok("0245: a word start ranks first", rank(ix, "term", {}, 1e9, 5)[0].id === "app:t" && rank(ix, "net", {}, 1e9, 5)[0].id === "panel:wifi");
+ok("0245: letters in order still find (ff, Firefox)", rank(ix, "ff", {}, 1e9, 5).map(x => x.id).indexOf("app:fx") >= 0);
+ok("0245: use lifts an entry among equals", rank(ix, "f", { "app:fx": [9, 1e9 - 60] }, 1e9, 5)[0].id === "app:fx" && rank(ix, "f", {}, 1e9, 5)[0].id === "app:f");
+ok("0245: Persian typed either way finds it", rank(ix, "کیب", {}, 1e9, 5)[0].id === "app:k" && rank(ix, "كيب", {}, 1e9, 5)[0].id === "app:k");
+ok("0245: nothing typed or nothing found, nothing back; never more than asked", rank(ix, "", {}, 1e9, 5).length === 0 && rank(ix, "zzzz", {}, 1e9, 5).length === 0 && rank(ix, "e", {}, 1e9, 2).length === 2);
+ok("0245: the greeting by the hour", greeting(6) === "Good morning" && greeting(12) === "Good afternoon" && greeting(19) === "Good evening" && greeting(23) === "Good night" && greeting(3) === "Good night");
+const homed = groups.map(g => tabs.filter(t => t.groups.indexOf(g) >= 0).length);
+ok("0245: every group of actions.json lives in exactly one tab", groups.length > 0 && homed.every(n => n === 1) && tabs.every(t => t.groups.every(g => groups.indexOf(g) >= 0)));
+ok("0245: the tabs, in order", tabs.map(t => t.title).join() === "Apps,Settings,Switches,Install,Power" && tabOf("style") === "settings" && tabOf("system") === "power" && tabOf("nope") === "");
+const rows = tabRows("settings", g => g === "setup" ? [{ id: "a", title: "A" }] : g === "style" ? [{ id: "b", title: "B" }, { id: "c", title: "C" }] : [], g => g.toUpperCase());
+ok("0245: a tab lists its groups as sections, empty ones left out", rows.map(r => r.kind === "Header" ? "#" + r.title + r.count : r.id).join() === "#SETUP1,a,#STYLE2,b,c");
+ok("0245: a tab of one group has no section name", tabRows("install", g => [{ id: "x" }], g => g).map(r => r.id).join() === "x" && tabRows("nope", g => [], g => g).length === 0);
+ok("0245: the home moves in its two rows", homeMove(0, 6, 3, "left") === 0 && homeMove(5, 6, 3, "right") === 5 && homeMove(6, 6, 3, "left") === 6 && homeMove(8, 6, 3, "right") === 8 && homeMove(2, 6, 3, "right") === 3);
+ok("0245: Up and Down go to the nearest tile of the other row", homeMove(0, 6, 3, "down") === 6 && homeMove(5, 6, 3, "down") === 8 && homeMove(8, 6, 3, "up") === 5 && homeMove(7, 6, 3, "up") <= 3 && homeMove(7, 6, 3, "up") >= 2 && homeMove(2, 6, 3, "up") === 2 && homeMove(7, 6, 3, "down") === 7);
+ok("0245: no apps used yet, the tiles alone", homeMove(0, 0, 3, "up") === 0 && homeMove(1, 0, 3, "right") === 2 && homeMove(0, 0, 0, "down") === 0);
+ok("0245: the count leaves out sections and the sum", found([{ kind: "Calc" }, { kind: "Header" }, { kind: "App" }, { kind: "Panel" }]) === 2 && found(null) === 0);
+ok("0245: a theme name as written", themeName("sunset") === "Sunset" && themeName("") === "" && themeName(undefined) === "");
+')
+check "ADR 0245: the menu searches Menu.qml's index, with MenuText.rank" bash -c 'grep -qF "MenuText.rank(root.index, query" "$1" && grep -qF "MenuText.indexed(root.items)" "$1"' _ "$ROOT/shell/services/Menu.qml"
+check "ADR 0245: the tabs come from MenuText.tabs, the strip from them" bash -c 'grep -qF "readonly property var tabs: MenuText.tabs" "$1" && grep -qF "model: Menu.tabs" "$2" && grep -qF "MenuTab {" "$2"' _ "$ROOT/shell/services/Menu.qml" "$LA"
 
 # ---- ADR 0218: what the About and Time zone panels say
 A=$ROOT/shell/services/About.js

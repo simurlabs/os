@@ -21,6 +21,8 @@ Singleton {
     readonly property string dateFa: weekdaysFa[now.getDay()] + " " + digitsFa(jalali[2]) + " " + monthsFa[jalali[1] - 1]
     // English whatever the system's locale: the UI is English (ADR 0138).
     readonly property string dateEn: now.toLocaleDateString(Qt.locale("en_US"), "ddd d MMM")
+    // The whole day, for the menu's greeting (ADR 0245): Sunday 20 December.
+    readonly property string dayEn: now.toLocaleDateString(Qt.locale("en_US"), "dddd d MMMM")
 
     readonly property var weekdaysFa: ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"]
     readonly property var monthsFa: ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"]

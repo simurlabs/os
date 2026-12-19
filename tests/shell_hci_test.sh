@@ -57,8 +57,10 @@ theme = rd("shell/services/Theme.qml")
 seg = rd("shell/components/Segmented.qml")
 ok("the theme carries the windows' frame width", "windowBorder" in theme and "window_border" in theme)
 ok("a framed card wears the accent at the windows' width", "root.frame ? Theme.accent" in card and "root.frame ? Theme.windowBorder" in card)
-for f in ["shell/panels/Panel.qml", "shell/launcher/Launcher.qml", "shell/bar/TrayMenu.qml"]:
+# changed (ADR 0245): the menu is the shell's own surface, square and with no line around it
+for f in ["shell/panels/Panel.qml", "shell/bar/TrayMenu.qml"]:
     ok(f + " is framed like a window", "frame: true" in rd(f))
+ok("the menu wears no frame: the shell's surface", "Surface {" in rd("shell/launcher/Launcher.qml") and "frame: true" not in rd("shell/launcher/Launcher.qml"))
 ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.accentSoft" in seg)
 
 # ADR 0203: Display follows ADR 0200.

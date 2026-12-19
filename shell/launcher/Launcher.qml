@@ -1,26 +1,38 @@
 import QtQuick
-import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Widgets
+import Quickshell.Services.Pipewire
 import qs.services
 import qs.components
 import "../services/MenuText.js" as MenuText
 
-// The Simurvan menu (ADR 0188, grouped since ADR 0195, rebuilt in ADR 0217):
-// SUPER+Space, or the bar's saffron square. One wide card that rises into
-// the light. At rest: the apps you use most as a row of large icons
-// (Alt+1 to Alt+6 opens one), then the nine groups (Install since ADR 0234), each a large name
-// and a chevron, no word beside it and no line under it. Enter or Right opens a group,
-// Left, Backspace or the back chip goes back. Apps opens as a grid of
-// icons. Typing searches everything at once: the results fall into
-// sections (Apps, Settings, Switches, Tools, System), the letters that
-// matched are lit, and a sum (2+3*4, 15% of 80) is answered on the first
-// row, Enter copies it. Up/Down (or Ctrl+J/K, Tab) move, Esc clears the
-// words, then goes back, then closes. It is a layer of the shell, so it
-// opens with no new process; fuzzel stays the fallback when the shell is
-// not running (keys.lua).
+// The Simurvan menu (ADR 0188; its words, sums and sections ADR 0217; the
+// shell's own look ADR 0245): SUPER+Space, or the bar's Simurgh. One
+// opaque card in the middle of the screen, square at its corners, no line
+// around it, a soft wide shadow and the desktop only lightly dimmed.
+//
+// On its starting edge a slim strip of tabs: Apps, Settings, Switches,
+// Install, Power (Ctrl+Tab and Ctrl+Shift+Tab move between them). Apps is
+// the home: a greeting, the search field, the apps you use most as large
+// tiles (Alt+1 to Alt+6 opens one) and live tiles under them: Wi-Fi, Sound
+// with its slider, the theme, the battery where there is one. The arrows
+// move over the tiles, Enter opens one, Left and Right move a chosen
+// slider. All apps opens the app grid. Each other tab lists its groups.
+//
+// Typing searches everything at once, from an index built when the list
+// changes (never on a key): the results fall into sections, the letters
+// that matched are lit, a sum (2+3*4, 15% of 80) is answered on the first
+// row, Enter copies it. Esc clears the words, then goes back, then home,
+// then closes. Appearance, Keyboard and Install open inside the card, so
+// the card never changes size.
+//
+// Fast by construction: the window is made once per screen and only shown;
+// it opens with render-thread animators (opacity and scale of one item, no
+// script per frame and no layout while it moves); views cross-fade instead
+// of resizing; tests/menu_perf_test.sh holds it to its budget.
 PanelWindow {
     id: win
     required property var modelData
@@ -32,7 +44,16 @@ PanelWindow {
     }
     readonly property bool open: Ui.launcherOpen && onThisScreen
 
-    visible: open
+    // Made once per screen and never taken off it (ADR 0245). Closed, the
+    // window is clear, takes no pointer and no keys, and sits on the
+    // bottom layer, under every window (a full-screen game or video covers
+    // it and still goes straight to the screen); opening lifts it over
+    // everything and draws the card in the same frame. Its graphics
+    // context, glyphs and pictures stay, so nothing is built again on
+    // open (hiding the window threw them away: in the headless software
+    // preview each open cost ~30 MB that never came back, and the first
+    // frame came about three times later).
+    visible: true
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     anchors {
@@ -41,28 +62,47 @@ PanelWindow {
         left: true
         right: true
     }
+    mask: open ? null : closedMask
+    Region {
+        id: closedMask
+    }
     WlrLayershell.namespace: "simurvan-menu"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Background
+    WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    // What the list shows: rows, with section headers while searching.
+    // The tab shown, one of Menu.tabs.
+    property string tab: "apps"
+    // Apps: the grid of every app instead of the home.
+    property bool allApps: false
+    // What the list shows: rows, with section headers.
     property var results: []
     property int current: 0
-    // The open group ("" at the top).
-    property string group: ""
-    readonly property string groupTitle: {
-        const g = Menu.groups.find(x => x[0] === win.group);
-        return g ? g[1] : "";
+    onCurrentChanged: {
+        list.currentIndex = current;
+        grid.currentIndex = current;
     }
+    // The home's cursor: the apps used most, then the live tiles.
+    property int homeAt: 0
     readonly property string query: field.text
     readonly property bool searching: query.trim() !== ""
-    readonly property bool atRest: group === "" && !searching
-    // Apps is a grid of icons when nothing is typed.
-    readonly property bool appGrid: group === "apps" && !searching
-    // A sum typed in, answered on the first row.
-    readonly property var sum: searching ? MenuText.calc(query) : null
-    // The apps used most, for the row at the top.
-    readonly property var frequent: MenuText.frequent(Menu.items.filter(it => it.kind === "App"), Menu.used, Math.floor(Date.now() / 1000), 6)
+    readonly property bool home: tab === "apps" && !allApps && !searching && Ui.menuPage === ""
+    readonly property bool appGrid: tab === "apps" && allApps && !searching
+    // The apps used most, for the row at the top: read when the menu
+    // opens, never in a binding that runs on every frame.
+    property var frequent: []
+    // The live tiles at home, by id, in their order.
+    readonly property var tiles: Status.battery ? ["wifi", "sound", "theme", "battery"] : ["wifi", "sound", "theme"]
+    readonly property string tabTitle: {
+        const t = Menu.tabs.find(x => x.id === win.tab);
+        return t ? t.title : "";
+    }
+    // The greeting, by the hour (Clock ticks once a minute).
+    readonly property string greeting: MenuText.greeting(Clock.now.getHours())
+
+    readonly property var sink: Pipewire.defaultAudioSink
+    PwObjectTracker {
+        objects: win.sink ? [win.sink] : []
+    }
 
     // Read from the field itself: this runs from the field's own change,
     // before the bindings above have caught up.
@@ -81,42 +121,82 @@ PanelWindow {
                         icon: "calculator"
                     }
                 ].concat(rows);
+        } else if (win.tab === "apps") {
+            rows = win.allApps ? Menu.inGroup("apps") : [];
         } else {
-            rows = win.group === "" ? Menu.groupItems() : Menu.inGroup(win.group);
+            rows = Menu.tabRows(win.tab);
         }
         win.results = rows;
         win.current = MenuText.firstRow(rows);
+        // A new model puts a view's current item back to the first row;
+        // the light goes where the selection is, a section name never.
+        list.currentIndex = win.current;
+        grid.currentIndex = win.current;
         list.positionViewAtBeginning();
         grid.positionViewAtBeginning();
+    }
+    function showTab(id, apps) {
+        if (Menu.tabs.findIndex(t => t.id === id) < 0)
+            return;
+        win.tab = id;
+        win.allApps = apps === true;
+        win.homeAt = 0;
+        field.text = "";
+        win.refresh();
+    }
+    function stepTab(step) {
+        const n = Menu.tabs.length;
+        const at = Menu.tabs.findIndex(t => t.id === win.tab);
+        win.showTab(Menu.tabs[(at + step + n) % n].id);
     }
     function enter(it) {
         if (!it || it.kind === "Header")
             return;
-        if (it.kind === "Group") {
-            list.dir = 1;
-            win.group = it.id.slice(6);
-            field.text = "";
-            win.refresh();
-            list.wave++;
-        } else if (it.kind === "Calc") {
+        if (it.kind === "Calc") {
             Quickshell.execDetached(["wl-copy", "--", MenuText.calcCopy(MenuText.calc(field.text))]);
             Ui.launcherOpen = false;
         } else
             Menu.open(it);
     }
-    function up() {
-        if (win.group === "")
-            return false;
-        const was = "group:" + win.group;
-        list.dir = -1;
-        win.group = "";
-        field.text = "";
-        win.refresh();
-        list.wave++;
-        win.current = Math.max(0, win.results.findIndex(x => x.id === was));
-        return true;
+    // A live tile, opened: its panel, or Appearance inside the card.
+    function openTile(id) {
+        if (id === "theme") {
+            Ui.menuPage = "appearance";
+            return;
+        }
+        Ui.launcherOpen = false;
+        Ui.open(id === "sound" ? "sound" : id === "battery" ? "battery" : "wifi");
     }
-    // The live word beside an entry inside a group.
+    // The home's first row: the apps used most, then All apps.
+    readonly property int rowA: frequent.length + 1
+    function enterHome() {
+        const f = win.frequent.length;
+        if (win.homeAt < f)
+            win.enter(win.frequent[win.homeAt]);
+        else if (win.homeAt === f)
+            win.showTab("apps", true);
+        else
+            win.openTile(win.tiles[win.homeAt - win.rowA]);
+    }
+    function setVolume(v) {
+        if (!win.sink || !win.sink.audio)
+            return;
+        win.sink.audio.muted = false;
+        win.sink.audio.volume = Math.max(0, Math.min(1, v));
+    }
+    // One level back: the app grid to the home, another tab to Apps.
+    function up() {
+        if (win.allApps) {
+            win.showTab("apps");
+            return true;
+        }
+        if (win.tab !== "apps") {
+            win.showTab("apps");
+            return true;
+        }
+        return false;
+    }
+    // The live word beside an entry in a tab.
     function hint(id) {
         switch (id) {
         case "panel:wifi":
@@ -130,29 +210,35 @@ PanelWindow {
         case "toggle:night":
             return Status.nightLight ? "On" : "Off";
         case "menu:appearance":
-            return win.hint("group:style");
+            return MenuText.themeName(Theme.data.name);
         case "menu:keyboard":
             return Keyboard.currentShort;
         default:
             return "";
         }
     }
-    // The IPC's `menu <group>` while the menu is open: the same move as Enter.
+    // The IPC's `menu <group>` while the menu is open: that group's tab.
     Connections {
         target: Ui
         function onMenuGroupChanged() {
-            if (!win.open || Ui.menuGroup === win.group)
+            if (!win.open || Ui.menuGroup === "")
                 return;
-            list.dir = Ui.menuGroup === "" ? -1 : 1;
-            win.group = Ui.menuGroup;
-            field.text = "";
-            win.refresh();
-            list.wave++;
+            win.showTab(Menu.tabOf(Ui.menuGroup), Ui.menuGroup === "apps");
         }
     }
     onOpenChanged: if (open) {
-        list.dir = 1;
-        win.group = Ui.menuGroup;
+        perf.waiting = perf.on;
+        if (Theme.reducedMotion) {
+            card.opacity = 1;
+            card.scale = 1;
+            dim.opacity = 1;
+        } else
+            reveal.restart();
+        win.frequent = MenuText.frequent(Menu.items.filter(it => it.kind === "App"), Menu.used, Math.floor(Date.now() / 1000), 6);
+        const g = Ui.menuGroup;
+        win.tab = g !== "" && Menu.tabOf(g) !== "" ? Menu.tabOf(g) : "apps";
+        win.allApps = g === "apps";
+        win.homeAt = 0;
         field.text = "";
         refresh();
         // A page the menu opens on (Appearance, Keyboard) keeps the keys.
@@ -162,243 +248,281 @@ PanelWindow {
         });
     }
 
-    // The scene (ADR 0195): the desktop dims, darker toward the edges, as
-    // a room does when the lights go down; the card rises into the light.
-    // 180 ms in all, nothing with reduced motion. It starts part of the way
-    // in, so the very first frame after the key already shows the menu.
-    property real shown: 0
-    NumberAnimation {
+    // The reveal (ADR 0245): the card comes up from 97% of its size and
+    // the light dim follows, 200 ms on the render thread; nothing with
+    // reduced motion. It starts part of the way in, so the very first
+    // frame after the key already shows the menu.
+    ParallelAnimation {
         id: reveal
+        OpacityAnimator {
+            target: card
+            from: 0.4
+            to: 1
+            duration: Theme.motionSlow
+            easing.type: Theme.curve
+        }
+        ScaleAnimator {
+            target: card
+            from: 0.97
+            to: 1
+            duration: Theme.motionSlow
+            easing.type: Theme.curve
+        }
+        OpacityAnimator {
+            target: dim
+            from: 0
+            to: 1
+            duration: Theme.motionSlow
+            easing.type: Theme.curve
+        }
+    }
+    // Closed: the reveal stops where it is; the next open starts it again.
+    Connections {
         target: win
-        property: "shown"
-        from: 0.45
-        to: 1
-        duration: 180
-        easing.type: Easing.OutCubic
+        function onOpenChanged() {
+            if (!win.open)
+                reveal.stop();
+        }
     }
-    onVisibleChanged: {
-        if (!visible) {
-            reveal.stop();
-            shown = 0;
-        } else if (Theme.reducedMotion)
-            shown = 1;
-        else
-            reveal.restart();
+
+    // tests/menu_perf_test.sh (SIMURVAN_PERF=1 only): the time the menu's
+    // first frame after opening was on the screen, read against the IPC
+    // call's own time.
+    Item {
+        id: perf
+        readonly property bool on: Quickshell.env("SIMURVAN_PERF") === "1"
+        property bool waiting: false
+        Connections {
+            target: perf.waiting ? perf.Window.window : null
+            ignoreUnknownSignals: true
+            function onFrameSwapped() {
+                // The first frame at the screen's size, not the pixel.
+                if (!perf.waiting || win.width < 2)
+                    return;
+                perf.waiting = false;
+                console.info("simurvan-menu: drawn " + Date.now());
+            }
+        }
     }
+
+    // The desktop, only lightly dimmed; a click on it closes the menu.
     Rectangle {
+        id: dim
+        visible: win.open
         anchors.fill: parent
-        opacity: win.shown
-        color: Qt.rgba(Theme.base.r, Theme.base.g, Theme.base.b, 0.5)
+        color: Qt.rgba(Theme.base.r, Theme.base.g, Theme.base.b, Theme.dark ? 0.22 : 0.14)
         MouseArea {
             anchors.fill: parent
             onClicked: Ui.launcherOpen = false
         }
     }
-    Rectangle {
-        anchors.fill: parent
-        opacity: win.shown * 0.9
-        gradient: Gradient {
-            GradientStop {
-                position: 0.0
-                color: Qt.rgba(0, 0, 0, Theme.dark ? 0.55 : 0.18)
-            }
-            GradientStop {
-                position: 0.3
-                color: "transparent"
-            }
-            GradientStop {
-                position: 0.7
-                color: "transparent"
-            }
-            GradientStop {
-                position: 1.0
-                color: Qt.rgba(0, 0, 0, Theme.dark ? 0.55 : 0.18)
-            }
-        }
-    }
 
-    Card {
+    Surface {
         id: card
-        frame: true
-        // One width for every view, so the card never jumps sideways while
-        // you move through it (ADR 0217); Appearance and Install keep their
-        // own (ADR 0234: room for each app's line).
-        width: Ui.menuPage === "appearance" ? Math.min(640, win.width - 48) : Ui.menuPage.startsWith("install") ? Math.min(760, win.width - 48) : Math.min(620, win.width - 48)
-        height: col.implicitHeight + 28
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round(win.height * 0.14 + (1 - win.shown) * 18)
-        opacity: win.shown
-        Behavior on height {
-            NumberAnimation {
-                duration: Theme.reducedMotion ? 0 : 180
-                easing.type: Easing.OutCubic
-            }
-        }
-        Behavior on width {
-            NumberAnimation {
-                duration: Theme.reducedMotion ? 0 : 180
-                easing.type: Easing.OutCubic
-            }
-        }
+        visible: win.open
+        width: Math.min(980, win.width - 64)
+        height: Math.min(600, win.height - 96)
+        anchors.centerIn: parent
+        LayoutMirroring.enabled: Ui.rightToLeft
+        LayoutMirroring.childrenInherit: true
         MouseArea {
             anchors.fill: parent
         }
 
-        ColumnLayout {
-            id: col
+        // The strip of tabs on the starting edge.
+        Item {
+            id: rail
+            width: 104
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
             anchors.left: parent.left
+            // A tone deeper than the card: depth from tones, not lines.
+            Rectangle {
+                anchors.fill: parent
+                color: Theme.base
+                opacity: 0.55
+            }
+            Column {
+                anchors.centerIn: parent
+                spacing: 10
+                Repeater {
+                    model: Menu.tabs
+                    MenuTab {
+                        required property var modelData
+                        icon: modelData.icon
+                        title: modelData.title
+                        active: win.tab === modelData.id && Ui.menuPage === "" || Ui.menuPage !== "" && modelData.id === win.pageTab
+                        onPicked: {
+                            Ui.menuPage = "";
+                            win.showTab(modelData.id);
+                            field.input.forceActiveFocus();
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 1
+                color: Theme.border
+                opacity: 0.7
+            }
+        }
+
+        Item {
+            id: content
+            anchors.left: rail.right
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 14
-            spacing: 12
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 36
+            anchors.rightMargin: 36
+            clip: true
 
-            // Appearance, in the menu's own card (ADR 0195).
-            // Built only while it is open.
-            Loader {
-                id: appearance
-                Layout.fillWidth: true
-                active: Ui.menuPage === "appearance"
-                visible: active
-                sourceComponent: AppearanceView {
-                    focus: true
-                    onBack: {
-                        Ui.menuPage = "";
-                        field.input.forceActiveFocus();
-                    }
-                    Keys.onEscapePressed: back()
-                    Component.onCompleted: forceActiveFocus()
-                }
-            }
-
-            // Keyboard, in the menu's own card as Appearance is (ADR 0227).
-            // Built only while it is open, on the screen the menu is on.
-            Loader {
-                id: keyboardView
-                Layout.fillWidth: true
-                active: Ui.menuPage === "keyboard" && win.onThisScreen
-                visible: active
-                sourceComponent: KeyboardView {
-                    focus: true
-                    onBack: {
-                        Ui.menuPage = "";
-                        field.input.forceActiveFocus();
-                    }
-                }
-            }
-
-            // Install, in the menu's own card (ADR 0234): "install:SECTION"
-            // opens it on that section. Built only while it is open.
-            Loader {
-                id: installView
-                Layout.fillWidth: true
-                active: Ui.menuPage.startsWith("install") && win.onThisScreen
-                visible: active
-                sourceComponent: InstallView {
-                    focus: true
-                    section: Ui.menuPage.indexOf(":") > 0 ? Ui.menuPage.slice(Ui.menuPage.indexOf(":") + 1) : ""
-                    onBack: {
-                        Ui.menuPage = "";
-                        field.input.forceActiveFocus();
-                    }
-                    Component.onCompleted: forceActiveFocus()
-                }
-            }
-
-            // The field: where you are, the words, how many match.
-            Item {
-                id: head
-                visible: Ui.menuPage === ""
-                Layout.fillWidth: true
-                implicitHeight: 52
-                // At the top a saffron search mark; inside a group a chip
-                // with the way back and the group's name.
-                Item {
-                    id: lead
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: win.group === "" ? 36 : chip.implicitWidth + 4
-                    height: 36
-                    Icon {
-                        anchors.centerIn: parent
-                        visible: win.group === ""
-                        name: "search"
-                        size: 20
-                        color: Theme.accent
-                    }
-                    Rectangle {
-                        id: chip
-                        visible: win.group !== ""
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        implicitWidth: chipRow.implicitWidth + 20
-                        height: 32
-                        radius: Theme.radiusControl
-                        color: chipMouse.containsMouse ? Theme.raised : Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.6)
-                        Row {
-                            id: chipRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Icon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: "chevron-left"
-                                size: 14
-                                color: Theme.accent
+            // Appearance, Keyboard and Install, inside the card (ADR 0195,
+            // 0227, 0234). Each built only while it is open.
+            Flickable {
+                id: pageScroll
+                anchors.fill: parent
+                anchors.topMargin: 24
+                anchors.bottomMargin: 20
+                visible: Ui.menuPage !== ""
+                contentHeight: pages.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                Column {
+                    id: pages
+                    width: pageScroll.width
+                    Loader {
+                        id: appearance
+                        width: parent.width
+                        active: Ui.menuPage === "appearance"
+                        visible: active
+                        sourceComponent: AppearanceView {
+                            focus: true
+                            onBack: {
+                                Ui.menuPage = "";
+                                field.input.forceActiveFocus();
                             }
-                            Label {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: win.groupTitle
-                                font.pixelSize: 14
-                                font.weight: Font.DemiBold
-                                color: Theme.accent
-                            }
+                            Keys.onEscapePressed: back()
+                            Component.onCompleted: forceActiveFocus()
                         }
-                        MouseArea {
-                            id: chipMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                win.up();
+                    }
+                    Loader {
+                        id: keyboardView
+                        width: parent.width
+                        active: Ui.menuPage === "keyboard" && win.onThisScreen
+                        visible: active
+                        sourceComponent: KeyboardView {
+                            focus: true
+                            onBack: {
+                                Ui.menuPage = "";
                                 field.input.forceActiveFocus();
                             }
                         }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Back from " + win.groupTitle
+                    }
+                    Loader {
+                        id: installView
+                        width: parent.width
+                        active: Ui.menuPage.startsWith("install") && win.onThisScreen
+                        visible: active
+                        sourceComponent: InstallView {
+                            focus: true
+                            section: Ui.menuPage.indexOf(":") > 0 ? Ui.menuPage.slice(Ui.menuPage.indexOf(":") + 1) : ""
+                            onBack: {
+                                Ui.menuPage = "";
+                                field.input.forceActiveFocus();
+                            }
+                            Component.onCompleted: forceActiveFocus()
+                        }
                     }
                 }
-                Field {
-                    id: field
-                    anchors.left: lead.right
-                    anchors.leftMargin: 6
-                    anchors.right: count.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    placeholder: win.group === "" ? "Search apps, settings and actions" : "Search " + win.groupTitle
-                    plain: true
-                    forwardKeys: [keys]
-                    onTextChanged: {
-                        list.dir = 0;
-                        win.refresh();
-                    }
-                    onAccepted: win.enter(win.results[win.current])
-                }
+            }
+
+            // The head: the greeting at home, the tab's name elsewhere,
+            // then the search field. The same height on every tab, so
+            // nothing under it moves when the tab changes.
+            Item {
+                id: head
+                visible: Ui.menuPage === ""
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 176
                 Label {
-                    id: count
-                    anchors.right: parent.right
-                    anchors.rightMargin: 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    // How many matched, not counting the section headers; nothing
-                    // at rest (ADR 0217).
-                    readonly property int found: win.results.filter(r => r.kind !== "Header" && r.kind !== "Calc").length
-                    text: win.searching && !(found === 0 && win.results.length > 0) ? String(found) : ""
-                    font.family: Theme.fontMono
-                    small: true
+                    id: title
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 30
+                    text: win.tab === "apps" && !win.allApps ? win.greeting : win.allApps ? "All apps" : win.tabTitle
+                    font.pixelSize: Math.round(34 * Appearance.textScale)
+                    font.weight: Font.Light
+                    font.letterSpacing: -0.3
+                    color: Theme.text
+                }
+                // Under the greeting, the day; under a tab's name, nothing.
+                Label {
+                    id: today
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: title.bottom
+                    anchors.topMargin: 2
+                    text: win.tab === "apps" && !win.allApps ? Clock.dayEn : " "
+                    font.pixelSize: Math.round(14 * Appearance.textScale)
                     color: Theme.muted
                 }
                 Rectangle {
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 1
-                    color: Theme.border
+                    id: pill
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: today.bottom
+                    anchors.topMargin: 20
+                    width: Math.min(480, parent.width)
+                    height: 46
+                    radius: height / 2
+                    color: Theme.raised
+                    border.width: field.input.activeFocus && win.searching ? 1 : 0
+                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                    Icon {
+                        id: lens
+                        anchors.left: parent.left
+                        anchors.leftMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "search"
+                        size: 19
+                        weight: 2
+                        color: Theme.accent
+                    }
+                    Field {
+                        id: field
+                        anchors.left: lens.right
+                        anchors.leftMargin: 2
+                        anchors.right: count.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        placeholder: win.tab === "apps" ? "Search apps, settings and actions" : "Search everything"
+                        plain: true
+                        forwardKeys: [keys]
+                        onTextChanged: win.refresh()
+                        onAccepted: {
+                            if (win.home)
+                                win.enterHome();
+                            else
+                                win.enter(win.results[win.current]);
+                        }
+                    }
+                    Label {
+                        id: count
+                        anchors.right: parent.right
+                        anchors.rightMargin: 18
+                        anchors.verticalCenter: parent.verticalCenter
+                        // How many matched, not counting the section headers;
+                        // nothing at rest (ADR 0217).
+                        readonly property int found: MenuText.found(win.results)
+                        text: win.searching && found > 0 ? String(found) : ""
+                        font.features: {
+                            "tnum": 1
+                        }
+                        small: true
+                        color: Theme.muted
+                    }
                 }
             }
 
@@ -408,11 +532,18 @@ PanelWindow {
                     const rows = win.results;
                     const n = rows.length;
                     const ctrl = event.modifiers & Qt.ControlModifier;
+                    const shift = event.modifiers & Qt.ShiftModifier;
                     const alt = event.modifiers & Qt.AltModifier;
                     const empty = field.text === "";
                     const k = event.key;
-                    // Alt+1 to Alt+6: the apps used most, at the top.
-                    if (alt && win.atRest && k >= Qt.Key_1 && k <= Qt.Key_6) {
+                    // The tabs: Ctrl+Tab and Ctrl+Shift+Tab.
+                    if (ctrl && (k === Qt.Key_Tab || k === Qt.Key_Backtab)) {
+                        win.stepTab(k === Qt.Key_Backtab || shift ? -1 : 1);
+                        event.accepted = true;
+                        return;
+                    }
+                    // Alt+1 to Alt+6: the apps used most, at home.
+                    if (alt && win.home && k >= Qt.Key_1 && k <= Qt.Key_6) {
                         const it = win.frequent[k - Qt.Key_1];
                         if (!it)
                             return;
@@ -428,6 +559,26 @@ PanelWindow {
                         event.accepted = true;
                         return;
                     }
+                    // Home: the arrows move over the tiles; a chosen slider
+                    // takes Left and Right.
+                    if (win.home) {
+                        const a = win.rowA;
+                        const b = win.tiles.length;
+                        const key = k === Qt.Key_Left ? "left" : k === Qt.Key_Right ? "right" : k === Qt.Key_Up ? "up" : k === Qt.Key_Down ? "down" : "";
+                        const onSound = win.homeAt >= a && win.tiles[win.homeAt - a] === "sound";
+                        if (onSound && (key === "left" || key === "right") && win.sink && win.sink.audio) {
+                            win.setVolume(win.sink.audio.volume + (key === "right" ? 0.05 : -0.05));
+                        } else if (key !== "") {
+                            win.homeAt = MenuText.homeMove(win.homeAt, a, b, key);
+                        } else if (k === Qt.Key_Tab || (ctrl && k === Qt.Key_J))
+                            win.homeAt = Math.min(a + b - 1, win.homeAt + 1);
+                        else if (k === Qt.Key_Backtab || (ctrl && k === Qt.Key_K))
+                            win.homeAt = Math.max(0, win.homeAt - 1);
+                        else
+                            return;
+                        event.accepted = true;
+                        return;
+                    }
                     // The apps grid: arrows move in two directions; Left from
                     // the first column goes back.
                     if (win.appGrid) {
@@ -439,7 +590,7 @@ PanelWindow {
                                 win.up();
                             else
                                 win.current = to;
-                        } else if (k === Qt.Key_Backspace) {
+                        } else if (k === Qt.Key_Backspace && empty) {
                             win.up();
                         } else if (k === Qt.Key_Tab || (ctrl && k === Qt.Key_J))
                             win.current = Math.min(n - 1, win.current + 1);
@@ -451,14 +602,8 @@ PanelWindow {
                         event.accepted = true;
                         return;
                     }
-                    if (empty && (k === Qt.Key_Left || k === Qt.Key_Backspace)) {
+                    if (empty && k === Qt.Key_Backspace) {
                         if (!win.up())
-                            return;
-                    } else if (empty && k === Qt.Key_Right) {
-                        const it = rows[win.current];
-                        if (it && it.kind === "Group")
-                            win.enter(it);
-                        else
                             return;
                     } else if (k === Qt.Key_Down || (ctrl && k === Qt.Key_J) || k === Qt.Key_Tab)
                         win.current = MenuText.nextRow(rows, win.current, 1);
@@ -481,340 +626,358 @@ PanelWindow {
                 }
             }
 
-            // At rest: the apps used most, as large icons.
-            Row {
-                id: strip
-                visible: Ui.menuPage === "" && win.atRest && win.frequent.length > 0
-                Layout.fillWidth: true
-                spacing: 4
-                readonly property real tileW: Math.floor((col.width - spacing * 5) / 6)
-                Repeater {
-                    model: win.frequent
-                    Rectangle {
-                        id: tile
+            // The body under the head: one of the home, the app grid or the
+            // list, cross-faded on the render thread, never resized.
+            Item {
+                id: body
+                visible: Ui.menuPage === ""
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: head.bottom
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 18
+
+                // Home: the apps used most, a hairline, the live tiles.
+                Item {
+                    id: homeView
+                    anchors.fill: parent
+                    opacity: win.home ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity {
+                        OpacityAnimator {
+                            duration: Theme.motionFast
+                        }
+                    }
+                    // The two rows sit in the middle of the room under the
+                    // head, whatever the screen.
+                    Column {
+                        anchors.centerIn: parent
+                        anchors.verticalCenterOffset: -8
+                        spacing: 24
+                        Row {
+                            id: mostUsed
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            spacing: 10
+                            Repeater {
+                                model: win.frequent
+                                AppTile {
+                                    required property var modelData
+                                    required property int index
+                                    icon: modelData.icon || ""
+                                    title: modelData.title
+                                    selected: win.homeAt === index
+                                    shortcut: String(index + 1)
+                                    onPicked: win.enter(modelData)
+                                }
+                            }
+                            // Every app, A to Z; also where a first start,
+                            // with no apps used yet, begins.
+                            AppTile {
+                                glyph: "layout-grid"
+                                title: "All apps"
+                                selected: win.homeAt === win.frequent.length
+                                onPicked: win.showTab("apps", true)
+                            }
+                        }
+                        Rectangle {
+                            width: homeView.width
+                            height: 1
+                            color: Theme.border
+                            opacity: 0.7
+                        }
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            spacing: 12
+                            Repeater {
+                                model: win.tiles
+                                Loader {
+                                    id: slot
+                                    required property string modelData
+                                    required property int index
+                                    readonly property bool chosen: win.homeAt === win.rowA + index
+                                    sourceComponent: modelData === "sound" ? soundTile : modelData === "wifi" ? wifiTile : modelData === "battery" ? batteryTile : themeTile
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Apps, every one, as a grid of tiles A to Z.
+                GridView {
+                    id: grid
+                    anchors.fill: parent
+                    anchors.topMargin: 10
+                    opacity: win.appGrid ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity {
+                        OpacityAnimator {
+                            duration: Theme.motionFast
+                        }
+                    }
+                    readonly property int columns: Math.max(4, Math.floor(width / 112))
+                    cellWidth: Math.floor(width / columns)
+                    cellHeight: 112
+                    clip: true
+                    model: win.appGrid ? win.results : []
+                    boundsBehavior: Flickable.StopAtBounds
+                    reuseItems: true
+                    cacheBuffer: 224
+                    delegate: Item {
+                        id: app
                         required property var modelData
                         required property int index
-                        width: strip.tileW
-                        height: 86
-                        radius: Theme.radiusControl
-                        color: tileMouse.containsMouse ? Theme.raised : "transparent"
-                        Accessible.role: Accessible.Button
-                        Accessible.name: modelData.title + ", Alt " + (index + 1)
-                        IconImage {
-                            id: tileIcon
+                        width: grid.cellWidth
+                        height: grid.cellHeight
+                        AppTile {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            y: 10
-                            implicitSize: 40
-                            source: Quickshell.iconPath(tile.modelData.icon, "application-x-executable")
+                            well: 58
+                            icon: app.modelData.icon || ""
+                            title: app.modelData.title
+                            selected: app.index === win.current
+                            onPicked: win.enter(app.modelData)
                         }
-                        Label {
-                            anchors.top: tileIcon.bottom
-                            anchors.topMargin: 8
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: parent.width - 8
-                            horizontalAlignment: Text.AlignHCenter
-                            text: tile.modelData.title
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
-                            color: Theme.subtext
+                    }
+                }
+
+                // A tab's entries, or what was found, in sections.
+                ListView {
+                    id: list
+                    anchors.fill: parent
+                    anchors.topMargin: 6
+                    opacity: !win.home && !win.appGrid ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity {
+                        OpacityAnimator {
+                            duration: Theme.motionFast
                         }
-                        // Alt+N, quiet in the corner.
-                        Label {
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            anchors.margins: 6
-                            visible: Ui.keysShown
-                            text: String(tile.index + 1)
-                            font.family: Theme.fontMono
-                            font.pixelSize: 10
-                            color: Theme.muted
-                        }
-                        MouseArea {
-                            id: tileMouse
+                    }
+                    clip: true
+                    model: win.home || win.appGrid ? [] : win.results
+                    boundsBehavior: Flickable.StopAtBounds
+                    reuseItems: true
+                    cacheBuffer: 240
+                    // One light glides from row to row instead of rows
+                    // switching on (render thread: the highlight's y).
+                    highlightMoveDuration: Theme.motionFast
+                    highlightMoveVelocity: -1
+                    highlightResizeDuration: 0
+                    highlightResizeVelocity: -1
+                    highlightFollowsCurrentItem: true
+                    highlight: Rectangle {
+                        color: Theme.raised
+                        radius: Theme.radiusInner
+                    }
+                    delegate: Item {
+                        id: row
+                        required property var modelData
+                        required property int index
+                        readonly property bool sel: index === win.current
+                        readonly property bool header: modelData.kind === "Header"
+                        readonly property bool isApp: modelData.kind === "App"
+                        readonly property bool isSum: modelData.kind === "Calc"
+                        width: list.width
+                        height: header ? 36 : isSum ? 64 : 50
+                        Accessible.role: header ? Accessible.Heading : Accessible.ListItem
+                        Accessible.name: header ? modelData.title : isSum ? "Answer " + modelData.title : modelData.title + ", " + modelData.kind
+
+                        Rectangle {
                             anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: win.enter(tile.modelData)
+                            radius: Theme.radiusInner
+                            visible: !row.sel && !row.header && rowHover.hovered
+                            color: Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.55)
                         }
-                    }
-                }
-            }
-
-            // Apps: a grid of icons, A to Z.
-            GridView {
-                id: grid
-                visible: Ui.menuPage === "" && win.appGrid
-                Layout.fillWidth: true
-                readonly property int columns: 6
-                cellWidth: Math.floor(width / columns)
-                cellHeight: 100
-                Layout.preferredHeight: Math.min(Math.ceil(win.results.length / columns), 4) * cellHeight
-                clip: true
-                model: win.appGrid ? win.results : []
-                currentIndex: win.current
-                boundsBehavior: Flickable.StopAtBounds
-                highlightMoveDuration: Theme.reducedMotion ? 0 : 120
-                highlightFollowsCurrentItem: true
-                highlight: Rectangle {
-                    color: Theme.raised
-                    radius: Theme.radiusControl
-                }
-                delegate: Item {
-                    id: app
-                    required property var modelData
-                    required property int index
-                    readonly property bool sel: index === win.current
-                    width: grid.cellWidth
-                    height: grid.cellHeight
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: modelData.title + ", App"
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 2
-                        radius: Theme.radiusControl
-                        color: !app.sel && appMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
-                    }
-                    IconImage {
-                        id: appIcon
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: 14
-                        implicitSize: 40
-                        source: Quickshell.iconPath(app.modelData.icon, "application-x-executable")
-                    }
-                    Label {
-                        anchors.top: appIcon.bottom
-                        anchors.topMargin: 8
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: parent.width - 12
-                        horizontalAlignment: Text.AlignHCenter
-                        text: app.modelData.title
-                        font.pixelSize: 12
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        color: app.sel ? Theme.accent : Theme.text
-                    }
-                    MouseArea {
-                        id: appMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: win.enter(app.modelData)
-                    }
-                }
-            }
-
-            ListView {
-                id: list
-                visible: Ui.menuPage === "" && !win.appGrid
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(contentHeight, 470)
-                clip: true
-                model: win.appGrid ? [] : win.results
-                currentIndex: win.current
-                boundsBehavior: Flickable.StopAtBounds
-                // One light glides from row to row instead of rows switching on.
-                highlightMoveDuration: Theme.reducedMotion ? 0 : 120
-                highlightMoveVelocity: -1
-                highlightResizeDuration: 0
-                highlightResizeVelocity: -1
-                highlightFollowsCurrentItem: true
-                highlight: Rectangle {
-                    color: Theme.raised
-                    radius: Theme.radiusControl
-                }
-                // A group opens like a camera moving in: the rows come from the
-                // side they lead to, one after another.
-                property int dir: 1
-                property int wave: 0
-                delegate: Rectangle {
-                    id: row
-                    required property var modelData
-                    required property int index
-                    readonly property bool sel: index === win.current
-                    readonly property bool header: modelData.kind === "Header"
-                    readonly property bool isGroup: modelData.kind === "Group"
-                    readonly property bool isApp: modelData.kind === "App"
-                    readonly property bool isSum: modelData.kind === "Calc"
-                    width: list.width
-                    height: header ? 30 : isGroup ? 52 : isSum ? 60 : 46
-                    radius: Theme.radiusControl
-                    color: !sel && !header && rowMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
-                    // The entrance: each row 12 ms after the one above.
-                    property real t: 0
-                    opacity: t
-                    transform: Translate {
-                        x: (1 - row.t) * 28 * list.dir
-                    }
-                    function enter() {
-                        if (Theme.reducedMotion || list.dir === 0 || row.index > 12) {
-                            row.t = 1;
-                            return;
+                        // A section's name over its rows, in sentence case,
+                        // its count beside it in tabular figures.
+                        Row {
+                            visible: row.header
+                            anchors.left: parent.left
+                            anchors.leftMargin: 14
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 7
+                            spacing: 8
+                            Label {
+                                text: row.header ? row.modelData.title : ""
+                                font.pixelSize: Math.round(13 * Appearance.textScale)
+                                font.weight: Font.DemiBold
+                                color: Theme.subtext
+                            }
+                            Label {
+                                text: row.header ? String(row.modelData.count) : ""
+                                font.pixelSize: Math.round(13 * Appearance.textScale)
+                                font.features: {
+                                    "tnum": 1
+                                }
+                                color: Theme.muted
+                            }
                         }
-                        row.t = 0;
-                        arrive.restart();
-                    }
-                    SequentialAnimation {
-                        id: arrive
-                        PauseAnimation {
-                            duration: row.index * 12
+                        // An app's own icon; the shell's line icon on a soft
+                        // well for the rest.
+                        Rectangle {
+                            id: mark
+                            visible: !row.header
+                            anchors.left: parent.left
+                            anchors.leftMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: row.isSum ? 40 : 34
+                            height: width
+                            radius: Theme.radiusSmall + 2
+                            color: row.isApp ? "transparent" : row.sel ? Theme.accentSoft : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
+                            IconImage {
+                                anchors.centerIn: parent
+                                visible: row.isApp
+                                implicitSize: 30
+                                asynchronous: true
+                                source: row.isApp ? Quickshell.iconPath(row.modelData.icon, "application-x-executable") : ""
+                            }
+                            Icon {
+                                anchors.centerIn: parent
+                                visible: !row.isApp
+                                name: row.modelData.icon || ""
+                                size: row.isSum ? 22 : 19
+                                weight: 2
+                                color: row.sel ? Theme.accent : Theme.text
+                            }
                         }
-                        NumberAnimation {
-                            target: row
-                            property: "t"
-                            to: 1
-                            duration: 160
-                            easing.type: Easing.OutCubic
-                        }
-                    }
-                    Component.onCompleted: enter()
-                    Connections {
-                        target: list
-                        function onWaveChanged() {
-                            row.enter();
-                        }
-                    }
-                    Accessible.role: header ? Accessible.Heading : Accessible.ListItem
-                    Accessible.name: header ? modelData.title : isSum ? "Answer " + modelData.title : modelData.title + ", " + modelData.kind
-
-                    // A section's name over its rows while searching.
-                    Label {
-                        visible: row.header
-                        anchors.left: parent.left
-                        anchors.leftMargin: 12
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 6
-                        text: row.modelData.title.toUpperCase()
-                        font.family: Theme.fontMono
-                        font.pixelSize: 11
-                        font.letterSpacing: 1.2
-                        color: Theme.muted
-                    }
-                    Label {
-                        visible: row.header
-                        anchors.right: parent.right
-                        anchors.rightMargin: 12
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 6
-                        text: row.header ? String(row.modelData.count) : ""
-                        font.family: Theme.fontMono
-                        font.pixelSize: 11
-                        color: Theme.muted
-                    }
-
-                    // An app's own icon; the shell's line icon for the rest.
-                    Item {
-                        id: mark
-                        visible: !row.header
-                        x: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: row.isGroup || row.isSum ? 36 : 30
-                        height: width
-                        IconImage {
-                            anchors.centerIn: parent
-                            visible: row.isApp
-                            implicitSize: 28
-                            source: row.isApp ? Quickshell.iconPath(row.modelData.icon, "application-x-executable") : ""
-                        }
-                        // The line icon alone, no square behind it, drawn bolder and in
-                        // the text's colour so it reads at a glance (ADR 0217).
-                        Icon {
-                            anchors.centerIn: parent
-                            visible: !row.isApp
-                            name: row.modelData.icon || ""
-                            size: row.isGroup || row.isSum ? 24 : 22
-                            weight: 2
-                            color: row.sel ? Theme.accent : Theme.text
-                        }
-                    }
-                    Column {
-                        visible: !row.header
-                        anchors.left: mark.right
-                        anchors.leftMargin: 14
-                        anchors.right: right.left
-                        anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
                         Label {
-                            width: parent.width
+                            visible: !row.header
+                            anchors.left: mark.right
+                            anchors.leftMargin: 14
+                            anchors.right: right.left
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            horizontalAlignment: Text.AlignLeft
                             // The letters that matched, lit.
                             textFormat: win.searching && !row.isSum ? Text.StyledText : Text.PlainText
                             text: win.searching && !row.isSum ? MenuText.marked(win.query, row.modelData.title, Theme.accent) : row.isSum ? "= " + row.modelData.title : row.modelData.title
-                            font.family: row.isSum ? Theme.fontMono : Theme.font
-                            font.pixelSize: row.isSum ? 24 : row.isGroup ? 17 : 16
-                            font.weight: row.isGroup || row.isSum ? Font.DemiBold : Font.Normal
-                            elide: Text.ElideRight
-                            color: row.sel ? Theme.text : row.isSum ? Theme.text : Theme.text
+                            font.pixelSize: Math.round((row.isSum ? 26 : 15) * Appearance.textScale)
+                            font.weight: row.isSum ? Font.DemiBold : Font.Normal
+                            font.features: {
+                                "tnum": 1
+                            }
+                            color: Theme.text
                         }
-                    }
-                    // Right: a chevron for a group, the live word for an entry; the
-                    // selected row's own key (ADR 0196) teaches the key that
-                    // skips the menu next time.
-                    Row {
-                        id: right
-                        visible: !row.header
-                        anchors.right: parent.right
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
-                        Label {
+                        // The live word for an entry; the selected row's own
+                        // key (ADR 0196) teaches the key that skips the menu.
+                        Row {
+                            id: right
+                            visible: !row.header
+                            anchors.right: parent.right
+                            anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: !chord.visible && text !== ""
-                            text: row.isSum || row.isGroup ? "" : win.hint(row.modelData.id)
-                            font.family: Theme.fontMono
-                            font.pixelSize: 12
-                            elide: Text.ElideLeft
-                            width: Math.min(implicitWidth, 150)
-                            color: row.sel ? Theme.subtext : Theme.muted
+                            spacing: 8
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !chord.visible && text !== ""
+                                text: row.isSum || row.header ? "" : win.hint(row.modelData.id)
+                                font.pixelSize: Math.round(13 * Appearance.textScale)
+                                font.features: {
+                                    "tnum": 1
+                                }
+                                elide: Text.ElideLeft
+                                width: Math.min(implicitWidth, 160)
+                                color: row.sel ? Theme.subtext : Theme.muted
+                            }
+                            KeyChord {
+                                id: chord
+                                readonly property var action: row.isApp || row.isSum || row.header ? null : Actions.byId(row.modelData.id)
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: row.sel && action !== null && action.key !== undefined
+                                keys: visible ? action.key : []
+                                quiet: true
+                            }
                         }
-                        KeyChord {
-                            id: chord
-                            readonly property var action: row.isApp || row.isGroup || row.isSum || row.header ? null : Actions.byId(row.modelData.id)
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: row.sel && action !== null && action.key !== undefined
-                            keys: visible ? action.key : []
-                            quiet: true
+                        HoverHandler {
+                            id: rowHover
+                            enabled: !row.header
+                            cursorShape: Qt.PointingHandCursor
                         }
-                        Icon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: row.isGroup
-                            name: "chevron-right"
-                            size: 16
-                            color: row.sel ? Theme.accent : Theme.muted
+                        TapHandler {
+                            enabled: !row.header
+                            onTapped: win.enter(row.modelData)
                         }
-                    }
-                    MouseArea {
-                        id: rowMouse
-                        anchors.fill: parent
-                        enabled: !row.header
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: win.enter(row.modelData)
                     }
                 }
-            }
 
-            // Nothing found: say so, and what does work.
-            Column {
-                Layout.fillWidth: true
-                visible: Ui.menuPage === "" && win.results.length === 0
-                topPadding: 18
-                bottomPadding: 18
-                spacing: 6
-                Label {
-                    width: parent.width
-                    text: "Nothing matches “" + field.text + "”."
-                    font.pixelSize: 15
-                    horizontalAlignment: Text.AlignHCenter
-                }
-                Label {
-                    width: parent.width
-                    text: "Try fewer letters, a word like wifi, sound or lock, or a sum like 12*7."
-                    small: true
-                    color: Theme.muted
-                    horizontalAlignment: Text.AlignHCenter
+                // Nothing found: say so, and what does work.
+                Column {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    y: 40
+                    visible: win.searching && win.results.length === 0
+                    spacing: 8
+                    Label {
+                        width: parent.width
+                        text: "Nothing matches “" + field.text + "”."
+                        font.pixelSize: Math.round(16 * Appearance.textScale)
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    Label {
+                        width: parent.width
+                        text: "Try fewer letters, a word like wifi, sound or lock, or a sum like 12*7."
+                        color: Theme.muted
+                        horizontalAlignment: Text.AlignHCenter
+                    }
                 }
             }
+        }
+    }
+
+    // The tab lit while a page inside the card is open.
+    readonly property string pageTab: Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"
+
+    Component {
+        id: wifiTile
+        LiveTile {
+            readonly property var w: Status.wifi
+            icon: w && w.enabled ? "wifi" : "wifi-off"
+            title: "Wi-Fi"
+            on: !!(w && w.enabled && w.ssid)
+            value: !w || !w.enabled ? "Off" : w.ssid ? w.ssid : "Not connected"
+            selected: parent && parent.chosen
+            onPicked: win.openTile("wifi")
+        }
+    }
+    Component {
+        id: soundTile
+        LiveTile {
+            id: st
+            readonly property var audio: win.sink ? win.sink.audio : null
+            implicitWidth: 260
+            icon: audio && audio.muted ? "volume-x" : "volume"
+            title: audio ? "Sound · " + Math.round(audio.volume * 100) + "%" : "Sound"
+            on: !!(audio && !audio.muted)
+            selected: parent && parent.chosen
+            onPicked: win.openTile("sound")
+            LineSlider {
+                anchors.fill: parent
+                value: st.audio ? st.audio.volume : 0
+                muted: st.audio ? st.audio.muted : false
+                onMoved: v => win.setVolume(v)
+                onIconPressed: if (win.sink && win.sink.audio)
+                    win.sink.audio.muted = !win.sink.audio.muted
+            }
+        }
+    }
+    Component {
+        id: themeTile
+        LiveTile {
+            icon: "brush"
+            title: "Theme"
+            value: MenuText.themeName(Theme.data.name)
+            selected: parent && parent.chosen
+            onPicked: win.openTile("theme")
+        }
+    }
+    Component {
+        id: batteryTile
+        LiveTile {
+            readonly property var b: Status.battery
+            icon: b && b.state === "charging" ? "battery-charging" : "zap"
+            title: "Battery"
+            on: !!(b && !b.low)
+            value: b ? b.percent + "%" : ""
+            selected: parent && parent.chosen
+            onPicked: win.openTile("battery")
         }
     }
 }

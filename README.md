@@ -18,6 +18,7 @@ designed around one rule: *it never breaks.*
 
 The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands in alpha 2.
 
+- A new look for the Simurvan menu, our own: one square card with tabs, a greeting, your most used apps and live Wi-Fi, Sound and theme tiles, with search that answers as you type, by [@itscallssh](https://github.com/itscallssh)
 ### Headline features
 
 - Add the night theme as the default: deep blue-black, parchment text, a saffron accent, by [@itscallssh](https://github.com/itscallssh)

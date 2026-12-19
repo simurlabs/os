@@ -896,9 +896,11 @@ desktop_actions() {
     # Super+Space opens the launcher: the shell's own menu (its layer
     # simurvan-menu, ADR 0188) while the shell runs, fuzzel's layer only as
     # the fallback without it (keys.lua); Escape closes it. Left open, the
-    # menu keeps the keyboard and the next checks type into it.
+    # menu keeps the keyboard and the next checks type into it. The menu's
+    # layer is always there (ADR 0245): closed, on the background level
+    # (hyprctl's "0") under every window; open, on the overlay level ("3").
     menu_up() { # menu_up LAYERS-JSON: the shell's menu is on the screen
-        jq -e '[.. | objects | select(.namespace? == "simurvan-menu")] | length > 0' <<<"$1" >/dev/null 2>&1
+        jq -e '[.[]?.levels["3"]?[]? | select(.namespace? == "simurvan-menu")] | length > 0' <<<"$1" >/dev/null 2>&1
     }
     launcher() { # launcher up|gone
         local layers p
