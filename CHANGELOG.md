@@ -27,7 +27,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Fixed (The archive retry leaves out caches reached through any Include)
 
-- When a package cache fails a download, the retry from the archive alone (`pacman-fetch`, ADR 0019) now leaves out every `CacheServer` pacman would read: also those in a file an `Include` glob names, and in a file an included file includes in turn. Such a cache was kept, so the retry failed the same way, or said there was no cache to leave out. Every other line is kept as pacman reads it, in its order.
+- When a package cache fails a download, the retry from the archive alone (`pacman-fetch`, ADR 0019) now leaves out every `CacheServer` pacman would read: also those in a file an `Include` glob names, and in a file an included file includes in turn. Such a cache was kept, so the retry failed the same way, or said there was no cache to leave out. Every other line is kept as pacman reads it, in its order. The files a glob names are visited in pacman's sorted order (the shell's `compgen -G` lists them unsorted, which reordered the servers), and a repository's cache-only list is refused only when its whole section, in any file, before or after the `Include`, has no `Server` line.
 - Tests: `tests/pacman_fetch_conf_test.sh` (new), `tests/pacman_fetch_test.sh`.
 
 ### Fixed (The removable path's known-good config is written on a later boot)

@@ -157,5 +157,31 @@ printf 'Include = %s/loop\nCacheServer = http://cache.invalid/$repo\n' "$w" >"$w
 refuse "an Include loop is refused, as pacman does" "nested more than 10 deep" \
     bash "$FETCH" --config "$w/loop.conf" --dry-run
 
+# 8. Glob matches made in the reverse of their sorted order (a directory
+# that lists them as made would hand them back unsorted): the copies are
+# included in pacman's sorted order all the same.
+mkdir -p "$w/rev"
+printf 'CacheServer = http://cache.invalid/z/$repo\nServer = http://archive.invalid/z/$repo\n' >"$w/rev/z.list"
+printf 'CacheServer = http://cache.invalid/m/$repo\nServer = http://archive.invalid/m/$repo\n' >"$w/rev/m.list"
+printf 'CacheServer = http://cache.invalid/a/$repo\nServer = http://archive.invalid/a/$repo\n' >"$w/rev/a.list"
+{ conf_head; printf 'Include = %s/rev/*.list\n' "$w"; } >"$w/rev.conf"
+check "a glob whose files were made out of order: pass 2 reads them in pacman's order" pass2_reads_the_archive_only "$w/rev.conf"
+
+# 9. A repository's archive need not be in the file that holds its cache:
+# an included cache-only list, then the Server line of the file that
+# includes it, or of the section in the configuration itself, before or
+# after the Include.
+printf 'Include = %s/only-cache\nServer = http://archive.invalid/after/$repo\n' "$w" >"$w/outer-then-server"
+{ conf_head; printf 'Include = %s/outer-then-server\n' "$w"; } >"$w/later.conf"
+check "a cache-only list whose including file names the archive after it" pass2_reads_the_archive_only "$w/later.conf"
+{ conf_head; printf 'Include = %s/only-cache\nServer = http://archive.invalid/top/$repo\n' "$w"; } >"$w/top-after.conf"
+check "a cache-only list, then the section's own Server line" pass2_reads_the_archive_only "$w/top-after.conf"
+{ conf_head; printf 'Server = http://archive.invalid/top/$repo\nInclude = %s/only-cache\n' "$w"; } >"$w/top-before.conf"
+check "the section's own Server line, then a cache-only list" pass2_reads_the_archive_only "$w/top-before.conf"
+# Another section's archive is not this one's.
+{ conf_head; printf 'Include = %s/only-cache\n\n[u]\nServer = http://archive.invalid/u/$repo\n' "$w"; } >"$w/other.conf"
+refuse "another section's Server line is no fallback for a cache-only one" '\[t\] has only CacheServer lines' \
+    bash "$FETCH" --config "$w/other.conf" --dry-run
+
 printf 'pacman-fetch conf: %d pass, %d fail\n' "$PASS" "$FAIL"
 ((FAIL == 0))

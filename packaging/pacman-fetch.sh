@@ -77,30 +77,50 @@ trap 'rm -rf -- "$tmp"' EXIT
 # callers pass the real files.
 #
 # strip SRC DST DEPTH: writes DST; sets DROPPED=1 when SRC, or a file it
-# includes, had a CacheServer line, and adds the Server lines kept to
-# SERVERS.
-DROPPED=0 SERVERS=0 COPIES=0
+# includes, had a CacheServer line. SECTION follows the repository section
+# as pacman does (a section begun in an included file goes on after its
+# Include), and each section is marked in CACHED when it had a CacheServer
+# line and in ARCHIVE when it kept a Server line, wherever in the section
+# (any file, before or after the cache) that line is.
+# matches PATTERN: the files PATTERN names, one per line, in the order
+# pacman's glob(3) gives them: sorted in the locale's collation, as the
+# shell's own pathname expansion sorts them (compgen -G does not sort).
+matches() {
+    local IFS=''
+    local -a m
+    shopt -s nullglob
+    # shellcheck disable=SC2206  # the pattern is meant to be expanded, unsplit (IFS='')
+    m=($1)
+    shopt -u nullglob
+    ((${#m[@]} == 0)) || printf '%s\n' "${m[@]}"
+}
+DROPPED=0 COPIES=0 SECTION=''
+declare -A CACHED=() ARCHIVE=()
 strip() {
     local src=$1 dst=$2 depth=$3 line key pattern f copy
-    local outer_dropped outer_servers
+    local outer_dropped
     local -a files lines
     ((depth <= 10)) || die "$src: Include nested more than 10 deep, as pacman refuses it"
     : >"$dst"
     while IFS= read -r line || [[ -n $line ]]; do
         # pacman reads a line only up to its first '#'.
         key=${line%%#*}
+        if [[ $key =~ ^[[:space:]]*\[([^]]*)\][[:space:]]*$ ]]; then
+            SECTION=${BASH_REMATCH[1]}
+        fi
         if [[ $key =~ ^[[:space:]]*CacheServer[[:space:]]*= ]]; then
             DROPPED=1
+            CACHED[$SECTION]=1
             continue
         fi
-        [[ $key =~ ^[[:space:]]*Server[[:space:]]*= ]] && SERVERS=$((SERVERS + 1))
+        [[ $key =~ ^[[:space:]]*Server[[:space:]]*= ]] && ARCHIVE[$SECTION]=1
         if [[ $key =~ ^[[:space:]]*Include[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]]; then
             pattern=${BASH_REMATCH[1]}
             files=()
-            mapfile -t files < <(compgen -G "$pattern")
+            mapfile -t files < <(matches "$pattern")
             ((${#files[@]})) || files=("$pattern")
-            outer_dropped=$DROPPED outer_servers=$SERVERS
-            DROPPED=0 SERVERS=0
+            outer_dropped=$DROPPED
+            DROPPED=0
             lines=()
             for f in "${files[@]}"; do
                 if [[ -f $f ]]; then
@@ -113,12 +133,11 @@ strip() {
                 fi
             done
             if ((DROPPED)); then
-                ((SERVERS)) || die "$pattern has only CacheServer lines: no archive to fall back to"
                 printf '%s\n' "${lines[@]}" >>"$dst"
             else
                 printf '%s\n' "$line" >>"$dst"
             fi
-            DROPPED=$((outer_dropped | DROPPED)) SERVERS=$((outer_servers + SERVERS))
+            DROPPED=$((outer_dropped | DROPPED))
             continue
         fi
         printf '%s\n' "$line" >>"$dst"
@@ -128,7 +147,11 @@ strip() {
 # archive_only: writes $tmp/pacman.conf; DROPPED says whether anything was
 # left out.
 archive_only() {
+    local s
     strip "$CONF" "$tmp/pacman.conf" 0
+    for s in "${!CACHED[@]}"; do
+        [[ -n ${ARCHIVE[$s]:-} ]] || die "[$s] has only CacheServer lines: no archive to fall back to"
+    done
 }
 
 archive_only
