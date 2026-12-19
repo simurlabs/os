@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Simurvan's own motion; ADR 0241)
+
+- The desktop moves its own way instead of the compositor's stock animations: windows glide in and fold away a little quicker than they came, workspaces drift in from a short way off, menus fade, and the border's colour follows focus evenly. Everything is quick (at most 260 ms) and calm, with no bounce; popups and the screen waking no longer take the stock 800 ms. Reduce motion in Appearance still turns all of it off.
+- Tests: `tests/hypr_lua_check.py` now checks every curve and animation as Hyprland itself does.
+
 ### Added ([multilib] on x86_64; ADR 0240)
 
 - Arch's `[multilib]` repository (32-bit libraries, for Steam, Wine and 32-bit games) is on in the installed system's `pacman.conf` on x86_64, read from the same dated snapshot as `[core]` and `[extra]`, so it never mixes a newer day in. A machine installed earlier gets it with its next `simurvan update`. `MULTILIB=off` in `/etc/simurvan/repo.conf` keeps it off. aarch64 has no `[multilib]`.

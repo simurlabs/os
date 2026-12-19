@@ -123,6 +123,13 @@ local function dispatcher(ns)
   })
 end
 
+local curves = {}
+local leaves = {}
+for _, l in ipairs({ "global", "windows", "layers", "fade", "border", "borderangle", "shadowangle", "glowangle",
+  "workspaces", "zoomFactor", "monitorAdded", "layersIn", "layersOut", "windowsIn", "windowsOut", "windowsMove",
+  "fadeIn", "fadeOut", "fadeSwitch", "fadeShadow", "fadeGlow", "fadeDim", "fadeLayers", "fadeLayersIn",
+  "fadeLayersOut", "fadePopups", "fadePopupsIn", "fadePopupsOut", "fadeDpms", "workspacesIn", "workspacesOut",
+  "specialWorkspace", "specialWorkspaceIn", "specialWorkspaceOut" }) do leaves[l] = true end
 local wrules = {}
 local chords = {}
 local dispatchers = {}
@@ -192,9 +199,46 @@ hl = setmetatable({
     timers[#timers + 1] = { fn = fn, opts = opts }
     return {}
   end,
-  curve = function(name, t) if type(name) ~= "string" or type(t) ~= "table" then err("hl.curve: bad arguments") end end,
+  -- ADR 0241: curves and animations checked as Hyprland 0.57.2 checks them
+  -- (src/config/lua/bindings/LuaBindingsConfigRules.cpp, hlCurve and
+  -- hlAnimation; leaves from src/config/shared/animation/AnimationTree.cpp;
+  -- styles from CHyprAnimationManager::styleValidInConfigVar), each said
+  -- below as ANIM and CURVE lines.
+  curve = function(name, t)
+    if type(name) ~= "string" or name == "" or type(t) ~= "table" then err("hl.curve: bad arguments") return end
+    if t.type ~= "bezier" then err("hl.curve(" .. name .. "): only bezier curves are ours") return end
+    local p = t.points
+    if type(p) ~= "table" or #p ~= 2 then err("hl.curve(" .. name .. "): points must be two points") return end
+    for i = 1, 2 do
+      if type(p[i]) ~= "table" or #p[i] ~= 2 or type(p[i][1]) ~= "number" or type(p[i][2]) ~= "number"
+        or p[i][1] < -1 or p[i][1] > 2 or p[i][2] < -1 or p[i][2] > 2 then
+        err("hl.curve(" .. name .. "): point " .. i .. " must be two numbers in -1..2")
+        return
+      end
+    end
+    curves[name] = true
+    io.write(string.format("CURVE %s %g %g %g %g\n", name, p[1][1], p[1][2], p[2][1], p[2][2]))
+  end,
   animation = function(t)
-    if type(t) ~= "table" or type(t.leaf) ~= "string" then err("hl.animation: needs a leaf") end
+    if type(t) ~= "table" or type(t.leaf) ~= "string" then err("hl.animation: needs a leaf") return end
+    if not leaves[t.leaf] then err("hl.animation: no such animation leaf " .. t.leaf) return end
+    if t.enabled == false then io.write("ANIM " .. t.leaf .. " off\n") return end
+    if type(t.speed) ~= "number" or t.speed <= 0 or t.speed > 100 then err("hl.animation(" .. t.leaf .. "): speed must be > 0") return end
+    if type(t.bezier) ~= "string" or not (curves[t.bezier] or t.bezier == "default" or t.bezier == "linear") then
+      err("hl.animation(" .. t.leaf .. "): no such bezier " .. tostring(t.bezier)) return
+    end
+    local st = t.style
+    if st ~= nil then
+      local l, ok = t.leaf, false
+      if l:sub(1, 6) == "window" then ok = st:sub(1, 5) == "slide" or st == "gnome" or st == "gnomed" or st:match("^popin") ~= nil
+      elseif l:sub(1, 10) == "workspaces" or l:sub(1, 16) == "specialWorkspace" then ok = st:sub(1, 5) == "slide" or st == "fade"
+      elseif l:sub(-5) == "angle" then ok = st == "loop" or st == "once"
+      elseif l:sub(1, 6) == "layers" then ok = st == "" or st == "fade" or st:sub(1, 5) == "slide" or st:match("^popin") ~= nil
+      end
+      if st:find("%", 1, true) and not st:match(" %d+%%$") then ok = false end
+      if not ok then err("hl.animation(" .. t.leaf .. "): unknown style " .. st) return end
+    end
+    io.write(string.format("ANIM %s %g %s %s\n", t.leaf, t.speed, t.bezier, st or "-"))
   end,
   dsp = dispatcher("root"),
 }, {
@@ -484,6 +528,39 @@ def main():
             print(f"error: with reduced motion the desktop still animates: {[l for l in out if l.startswith('ANIMATIONS')]}", file=sys.stderr)
             return 1
         print("ok: no window animations with reduced motion")
+
+        # ADR 0241: Simurvan's own motion, not the compositor's stock set:
+        # only Simurvan's curves; every leaf it names quick (at most 260
+        # ms), leaving quicker than arriving; the shell's own surfaces
+        # never animate (no_anim, checked by their layer rules above).
+        rc, out = run(home)
+        anims = {l.split()[1]: l.split()[2:] for l in out if l.startswith("ANIM ")}
+        curves = [l.split()[1] for l in out if l.startswith("CURVE ")]
+        bad = []
+        if not curves or any(not c.startswith("simurvan-") for c in curves):
+            bad.append(f"curves {curves}")
+        for leaf in ("global", "windowsIn", "windowsOut", "fadeIn", "fadeOut", "layersIn", "layersOut", "workspaces", "border"):
+            if leaf not in anims or anims[leaf] == ["off"]:
+                bad.append(f"{leaf} not set")
+        for leaf, v in anims.items():
+            if v != ["off"] and (float(v[0]) > 2.6 or not v[1].startswith("simurvan-")):
+                bad.append(f"{leaf} {v}")
+        for a, b in (("windowsOut", "windowsIn"), ("fadeOut", "fadeIn"), ("layersOut", "layersIn"), ("fadeLayersOut", "fadeLayersIn")):
+            if a in anims and b in anims and float(anims[a][0]) >= float(anims[b][0]):
+                bad.append(f"{a} not quicker than {b}")
+        if anims.get("borderangle") != ["off"]:
+            bad.append("borderangle must not spin")
+        with open(os.path.join(SHARE, "hypr/look.lua"), encoding="utf-8") as f:
+            look = f.read()
+        if re.search(r'bezier = "(default|calm)"', look) or 'hl.curve("calm"' in look:
+            bad.append("the stock or the old single curve is still used")
+        for ns in ("simurvan-island", "simurvan-rail", "simurvan-wallpaper", "simurvan-cover"):
+            if f'namespace = "^{ns}$" }}, no_anim = true' not in look:
+                bad.append(f"{ns} animates")
+        if bad:
+            print("error: Simurvan's motion: " + "; ".join(bad), file=sys.stderr)
+            return 1
+        print(f"ok: Simurvan's own motion ({len(curves)} curves, {len(anims)} leaves), quick, leaving quicker than arriving")
 
         # 3. ADR 0074 (amended 2026-12-09, ISO E2E dual-boot run
         # 48300568058: a cursor on the night before the cover): in a session

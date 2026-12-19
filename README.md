@@ -22,6 +22,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 
 - Add the night theme as the default: deep blue-black, parchment text, a saffron accent, by [@itscallssh](https://github.com/itscallssh)
 - Make every corner square across the shell, with one knob for the window and panel border, by [@itscallssh](https://github.com/itscallssh)
+- Simurvan's own motion: windows glide in and fold away, workspaces drift, quick and calm, with its own curves instead of the compositor's stock set, by [@itscallssh](https://github.com/itscallssh)
 - Arch's [multilib] on x86_64 (32-bit libraries for Steam and Wine), at the same dated snapshot as the rest, by [@itscallssh](https://github.com/itscallssh)
 - The Simurgh as the bar's menu button, in the theme's accent colour, and a lower bar (34 px), by [@itscallssh](https://github.com/itscallssh)
 - Display modes up to each screen's native resolution, on the laptop and every external monitor, so a virtual GPU's oversized modes are never offered, by [@itscallssh](https://github.com/itscallssh)
