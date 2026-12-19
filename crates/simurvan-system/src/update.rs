@@ -2107,6 +2107,55 @@ pub(crate) fn wait_lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
     Ok(Lock(f))
 }
 
+/// A lock of its own in the update lock's private directory ([`LOCK_DIR`]),
+/// for one small record many writers change (the hardware record, the
+/// firmware answer), held while this lives ([`lock_named`]).
+#[derive(Debug)]
+#[must_use = "the lock is held only while this lives"]
+pub struct NamedLock(std::fs::File);
+
+impl Drop for NamedLock {
+    fn drop(&mut self) {
+        // As [`Lock`]: an unlock frees every copy a fork shares.
+        let _ = self.0.unlock();
+    }
+}
+
+/// Take the lock `name` in [`LOCK_DIR`] under `root`, waiting at most
+/// `wait` for whoever holds it: `None` when it is still held then. Never
+/// waited for longer, so no boot or tap is held up behind a stuck holder.
+///
+/// # Errors
+///
+/// As [`lock`]: the directory is not root's own private one, or the file
+/// cannot be opened.
+pub(crate) fn lock_named(
+    root: &Path,
+    name: &str,
+    wait: std::time::Duration,
+) -> Result<Option<NamedLock>, Error> {
+    let dir = root.join(LOCK_DIR.trim_start_matches('/'));
+    private_dir(&dir)?;
+    let path = dir.join(name);
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(crate::io_err(&path))?;
+    let until = std::time::Instant::now() + wait;
+    loop {
+        match f.try_lock() {
+            Ok(()) => return Ok(Some(NamedLock(f))),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => return Err(crate::io_err(&path)(e)),
+        }
+    }
+}
+
 /// The lock file, opened in its private directory.
 fn lock_file<E: Exec>(m: &Machine<E>) -> Result<(std::fs::File, PathBuf), Error> {
     private_dir(&m.path(LOCK_DIR))?;

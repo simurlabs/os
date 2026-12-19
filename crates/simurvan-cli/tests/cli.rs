@@ -707,6 +707,51 @@ fn hardware_check_finds_new_hardware_records_it_once_and_installs_nothing() {
     assert_eq!(std::fs::read_to_string(&rec).expect("read"), after);
 }
 
+/// Audit (root boundaries): `hardware check --apply` read, merged and
+/// wrote the record with no lock, beside an update's own writes to it. It
+/// now holds the record's lock from read to write: while another writer
+/// holds it past a short wait, nothing is written, the boot is not held
+/// up or failed (exit 0), and the next run records the row.
+#[test]
+fn hardware_check_writes_the_record_only_under_its_lock() {
+    let t = tempfile::tempdir().expect("tmp");
+    let root = t.path().to_str().expect("utf8");
+    let rec = intel_gpu_machine(t.path());
+    let before = "{\"format\":4,\"source\":\"image\",\"rows\":[],\"later\":[]}\n";
+    std::fs::write(&rec, before).expect("write");
+
+    // Another writer (an update's record_held) holds the record's lock.
+    let dir = t.path().join("run/simurvan/lock");
+    std::fs::create_dir_all(&dir).expect("lock dir");
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("hardware-record"))
+        .expect("lock file");
+    held.try_lock().expect("the lock is free");
+    let started = std::time::Instant::now();
+    let o = simurvan(&["hardware", "check", "--apply", "--root", root]);
+    assert_eq!(code(&o), 0, "{o:?}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("is being changed by another simurvan"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read_to_string(&rec).expect("read"), before);
+    drop(held);
+
+    let o = simurvan(&["hardware", "check", "--apply", "--root", root]);
+    assert_eq!(code(&o), 0, "{o:?}");
+    assert!(
+        String::from_utf8_lossy(&o.stdout)
+            .contains("recorded in /var/lib/simurvan/hardware-plan.json"),
+        "{o:?}"
+    );
+    assert_ne!(std::fs::read_to_string(&rec).expect("read"), before);
+}
+
 /// Audit CR-06 (ADR 0067): a damaged record, by hand and at boot, on a
 /// machine with an Intel GPU and none of its packages installed.
 #[test]

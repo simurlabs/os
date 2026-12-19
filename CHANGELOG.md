@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (A hardware check never writes over an update's driver results)
+
+- `simurvan hardware check --apply` (at every boot) read the hardware record, merged what it found and wrote the whole file back with no lock, while an update writes the same file (the modules a row builds and the kernels held back): one could write back a record read before the other's change, losing driver results or newly found devices. Both now hold one lock on the record from the read to the write. Each holds it for milliseconds; a writer waits at most 2 s for another, then leaves the record as it is (at boot: said, exit 0, the next boot checks again), so a boot is never held up behind it.
+- Tests: `simurvan-system` `hardware_rows::tests::a_record_writer_waits_for_the_one_holding_its_lock`, `simurvan-cli` `hardware_check_writes_the_record_only_under_its_lock`.
+
 ### Fixed (Removing an app waits for no update)
 
 - `simurvan apps remove` (the menu's Install section, ADR 0234) stopped Docker and ran `pacman -Rns` without the update lock, so an update's checks, its undo or a rollback could restore files beside the removal, or take back one already reported done; pacman's own lock covers only its transaction. It now holds the update lock from before Docker is stopped to pacman's end, taken only when no update or rollback was left unfinished, and never waited for: while one runs or waits for `--recover` it is refused at once (exit 1, nothing changed, Docker left running). `simurvan apps add` takes Podman's `docker` out under the same lock before its update.

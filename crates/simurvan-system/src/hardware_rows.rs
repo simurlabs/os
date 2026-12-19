@@ -252,13 +252,16 @@ pub struct Held {
     pub todo: String,
 }
 
-/// Read `path` as a record, change it with `edit`, and write it back whole
-/// when `edit` says it changed something. A record that is not there or
-/// does not read is left alone: `Ok(false)`.
+/// Read [`RECORD`] under `root`, change it with `edit`, and write it back
+/// whole when `edit` says it changed something, all under its lock
+/// ([`lock_record`]). A record that is not there or does not read is left
+/// alone: `Ok(false)`.
 fn edit_record(
-    path: &Path,
+    root: &Path,
     edit: impl FnOnce(&mut Vec<serde_json::Value>) -> bool,
 ) -> Result<bool, crate::Error> {
+    let path = &root.join(RECORD.trim_start_matches('/'));
+    let _held = lock_record(root)?;
     let Some(mut v) = std::fs::read_to_string(path)
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
@@ -278,6 +281,34 @@ fn edit_record(
     Ok(true)
 }
 
+/// The lock every writer of [`RECORD`] holds from its read to its write
+/// (`simurvan hardware check --apply`, [`record_held`], [`record_modules`]),
+/// so none of them writes back a record read before another's change: an
+/// atomic rename keeps the file whole, not the other writer's rows. In the
+/// update lock's private directory, which no other user can write.
+pub const RECORD_LOCK: &str = "hardware-record";
+/// How long a writer waits for another. Each holds the lock for one read,
+/// merge and write, a few milliseconds, so this is only ever reached when
+/// something is wrong; the boot's check is never held up for longer.
+const RECORD_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Hold [`RECORD`]'s lock under `root` while the returned lock lives,
+/// waiting at most [`RECORD_LOCK_WAIT`] for another writer.
+///
+/// # Errors
+///
+/// [`crate::Error::Busy`] when another writer holds it longer, or when the
+/// lock's directory is not root's own private one; the I/O error when the
+/// lock file cannot be opened. Nothing has been read or changed then.
+pub fn lock_record(root: &Path) -> Result<crate::update::NamedLock, crate::Error> {
+    crate::update::lock_named(root, RECORD_LOCK, RECORD_LOCK_WAIT)?.ok_or_else(|| {
+        crate::Error::Busy(format!(
+            "{RECORD} is being changed by another simurvan (an update or a hardware check) for more than {}s; nothing changed, run it again once that is done",
+            RECORD_LOCK_WAIT.as_secs()
+        ))
+    })
+}
+
 /// Keep in [`RECORD`] under `root` the kernel updates held back because a
 /// module a row builds with DKMS did not build for them (ADR 0068 decisions
 /// 1 and 3, ADR 0073): each row with `dkms` gets `held`, one entry per such
@@ -292,7 +323,7 @@ fn edit_record(
 ///
 /// When the changed record cannot be written.
 pub fn record_held(root: &Path, held: &[crate::dkms::Gap]) -> Result<bool, crate::Error> {
-    edit_record(&root.join(RECORD.trim_start_matches('/')), |rows| {
+    edit_record(root, |rows| {
         let mut changed = false;
         for row in rows.iter_mut().filter(|r| r.is_object()) {
             let modules = strs(&row["dkms"]);
@@ -344,7 +375,7 @@ pub fn record_modules(
     gaps: &[crate::dkms::Gap],
     installed: &BTreeSet<String>,
 ) -> Result<bool, crate::Error> {
-    edit_record(&root.join(RECORD.trim_start_matches('/')), |rows| {
+    edit_record(root, |rows| {
         let mut changed = false;
         for row in rows.iter_mut().filter(|r| r.is_object()) {
             let modules = strs(&row["dkms"]);
@@ -839,6 +870,57 @@ mod tests {
         assert_eq!(record_held(r, &held).ok(), Some(false));
         assert_eq!(record_held(r, &[]).ok(), Some(true));
         assert_eq!(got_record(r), wl_rec());
+    }
+
+    /// Another writer's hold on the lock `name` under `r`, taken directly.
+    fn hold(r: &Path, name: &str) -> std::fs::File {
+        let dir = r.join("run/simurvan/lock");
+        std::fs::create_dir_all(&dir).expect("lock dir");
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(name))
+            .expect("lock file");
+        f.try_lock().expect("the lock is free");
+        f
+    }
+
+    /// Audit (root boundaries): `hardware check --apply` and an update's
+    /// [`record_held`] each read, changed and wrote the whole record with
+    /// nothing between them, so one could write back a record read before
+    /// the other's change. Both now hold [`lock_record`] from read to
+    /// write: a writer waits for the one holding it, then reads its change.
+    #[test]
+    fn a_record_writer_waits_for_the_one_holding_its_lock() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path().to_path_buf();
+        put_record(&r, &wl_rec());
+        let held = hold(&r, "hardware-record");
+        let writer = {
+            let r = r.clone();
+            std::thread::spawn(move || {
+                let gaps = [gap(
+                    "7.4.1-arch1-1",
+                    crate::dkms::Cause::NotBuilt { log: None },
+                )];
+                record_held(&r, &gaps)
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(got_record(&r), wl_rec(), "written beside the lock");
+        drop(held);
+        assert_eq!(writer.join().expect("joined").ok(), Some(true));
+        assert!(got_record(&r)["rows"][1]["held"].is_array());
+
+        // Held past the wait: refused, the record as it was.
+        put_record(&r, &wl_rec());
+        let held = hold(&r, "hardware-record");
+        let e = record_held(&r, &[gap("7.4.1-arch1-1", crate::dkms::Cause::NoHeaders)])
+            .expect_err("refused");
+        assert!(matches!(e, crate::Error::Busy(_)), "{e}");
+        assert_eq!(got_record(&r), wl_rec());
+        drop(held);
     }
 
     #[test]
