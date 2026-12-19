@@ -184,9 +184,17 @@ check "SH-M2: ... the new greeter's own record still does" bash -c '! grep -q si
 # its start; the first start's then ends by 9.2 s at the latest, the
 # second's at 11 s at the earliest, and the check is between them.
 watch_bg() { L SIMURVAN_LOGIN_DEADLINE=8 watch 2>/dev/null & watch_pid=$!; }
+# systemd stops the watch's whole cgroup; here, every process under the
+# background job, deepest first (`env` may run bash as its child rather
+# than become it, as some coreutils builds do).
+stop_tree() {
+    local c
+    for c in $(pgrep -P "$1"); do stop_tree "$c"; done
+    kill -TERM "$1" 2>/dev/null
+}
 restart_greetd() {
     if grep -qx 'PartOf=greetd.service' "$WATCH"; then
-        pkill -TERM -P "$watch_pid" 2>/dev/null
+        stop_tree "$watch_pid"
         wait "$watch_pid" 2>/dev/null
     fi
     greetd_starts
