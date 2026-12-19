@@ -38,6 +38,9 @@ for _ in $(seq 50); do curl -fs -o /dev/null -H 'Authorization: Bearer test-toke
 export GNUPGHOME=$work/gnupg
 mkdir -m700 "$GNUPGHOME"
 gpg --batch --quiet --quick-gen-key --passphrase '' 'throwaway <test@simurvan.invalid>' ed25519 sign never 2>/dev/null
+# The throwaway key stands in for the repository's (packaging/signature.sh).
+SIG_TRUSTED_FPRS=$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr:/ { print $10; exit }')
+export SIG_TRUSTED_FPRS
 mkdir -p "$work/pkgs"
 # The names the stand-in checkout's recipes build (check-packages.sh
 # refuses any other): every package below.
@@ -309,6 +312,140 @@ refused "... and one with other spacing" "repo-add would read otherwise: 5:pkgna
 refused "... and one indented" "repo-add would read otherwise: 5: pkgname = simurvan-keyring" publish stable "$(odd alpha-3.2-1-x86_64.pkg.tar.zst alpha 3.2-1 x86_64 ' pkgname = simurvan-keyring')"
 refused "a keyring that is not this checkout's is refused under its own name" 'not this checkout' publish stable "$(odd "simurvan-keyring-$KRV-any.pkg.tar.zst" simurvan-keyring "$KRV" any)"
 check "... and nothing was uploaded" test "$(snames)" = "$before"
+
+# ------------------- signatures by an expired or revoked key (audit RV-CI-6)
+# gpg exits 0 for them; publish-github.sh (candidates' files, the
+# published database) and make-repo.sh (a kept signature) hold each one to
+# packaging/signature.sh's rule and refuse them.
+XG=$work/xg
+install -d -m700 "$XG" "$XG-r"
+GNUPGHOME=$XG gpg --batch --quiet --faked-system-time 20200101T000000 --passphrase '' --quick-gen-key 'Expired <x@test.invalid>' ed25519 sign 1d 2>/dev/null
+XFPR=$(GNUPGHOME=$XG gpg --batch --with-colons --list-keys 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')
+GNUPGHOME=$XG-r gpg --batch --quiet --passphrase '' --quick-gen-key 'Revoked <r@test.invalid>' ed25519 sign never 2>/dev/null
+RFPR=$(GNUPGHOME=$XG-r gpg --batch --with-colons --list-keys 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')
+xp=$(mkpkg tool 7.0-1)
+GNUPGHOME=$XG gpg --batch --quiet --yes --faked-system-time 20200101T120000 --detach-sign -o "$xp.sig" "$xp" 2>/dev/null
+rp=$(mkpkg alpha 7.0-1)
+GNUPGHOME=$XG-r gpg --batch --quiet --yes --detach-sign -o "$rp.sig" "$rp" 2>/dev/null
+sed 's/^:-----/-----/' "$XG-r/openpgp-revocs.d/$RFPR.rev" | GNUPGHOME=$XG-r gpg --batch --quiet --import 2>/dev/null
+for h in "$XG" "$XG-r"; do GNUPGHOME=$h gpg --batch --armor --export 2>/dev/null | gpg --batch --quiet --import 2>/dev/null; done
+check "gpg itself exits 0 for both" bash -c "gpg --batch --verify '$xp.sig' '$xp' 2>/dev/null && gpg --batch --verify '$rp.sig' '$rp' 2>/dev/null"
+before=$(jq -r '.releases[] | select(.tag_name == "candidates") | .assets[].name' "$st" | sort)
+refused "candidates: a package signed by a key that has expired is refused" 'tool-7\.0-1-x86_64\.pkg\.tar\.zst: no valid signature next to it: a signature by a key that has expired \(EXPKEYSIG\)' \
+    env SIG_TRUSTED_FPRS="$SIG_TRUSTED_FPRS $XFPR" bash "$ROOT/packaging/publish-github.sh" candidates "$xp"
+refused "candidates: ... and one signed by a key that is revoked" 'no valid signature next to it: a signature by a key that is revoked \(REVKEYSIG\)' \
+    env SIG_TRUSTED_FPRS="$SIG_TRUSTED_FPRS $RFPR" bash "$ROOT/packaging/publish-github.sh" candidates "$rp"
+check "... nothing was uploaded" test "$(jq -r '.releases[] | select(.tag_name == "candidates") | .assets[].name' "$st" | sort)" = "$before"
+refused "a kept signature by a revoked key is refused (make-repo.sh)" 'signature check failed for .*alpha-7\.0-1-x86_64\.pkg\.tar\.zst: a signature by a key that is revoked' \
+    env KEEP_SIGS=1 SIG_TRUSTED_FPRS="$SIG_TRUSTED_FPRS $RFPR" bash "$ROOT/packaging/publish-github.sh" testing-aarch64 "$rp"
+# A published database whose signature is by the revoked key.
+cp -- "$rp" "$work/fake.db" && cp -- "$rp.sig" "$work/fake.db.sig"
+rid=$(jq -r '.releases[] | select(.tag_name == "testing") | .id' "$st")
+for n in simurvan.db simurvan.db.sig; do
+    id=$(jq -r --arg n "$n" '.releases[] | select(.tag_name == "testing") | .assets[] | select(.name == $n) | .id' "$st")
+    [[ -z $id ]] || curl -fsS -o /dev/null -X DELETE -H 'Authorization: Bearer test-token' "http://127.0.0.1:$port/repos/o/r/releases/assets/$id"
+done
+curl -fsS -o /dev/null -H 'Authorization: Bearer test-token' -H 'Content-Type: application/octet-stream' --data-binary "@$work/fake.db" "http://127.0.0.1:$port/repos/o/r/releases/$rid/assets?name=simurvan.db"
+curl -fsS -o /dev/null -H 'Authorization: Bearer test-token' -H 'Content-Type: application/octet-stream' --data-binary "@$work/fake.db.sig" "http://127.0.0.1:$port/repos/o/r/releases/$rid/assets?name=simurvan.db.sig"
+refused "a published database signed by a revoked key is not built on" 'the published testing database does not match its signature \(a signature by a key that is revoked \(REVKEYSIG\)\)' \
+    env SIG_TRUSTED_FPRS="$SIG_TRUSTED_FPRS $RFPR" bash "$ROOT/packaging/publish-github.sh" testing "$(mkpkg eta 2.0-1)"
+
+# ------------------- the keyrings machines hold must take it (ADR 0145)
+# What a publish signs is held to the simurvan-keyring the channel serves
+# now and to the one the new database names, as pacman on a machine with
+# only that keyring would hold it (packaging/keyring-accepts.sh). Test
+# keys: OLD, a primary that signs (the old repository key); NEW, a
+# certify-only primary with the signing subkey S1, and later S2. Two
+# keyrings that hold only S1's secret (phase 1) and only S2's (phase 2),
+# as CI holds one exported subkey.
+KG=$work/kg
+install -d -m700 "$KG" "$work/k1" "$work/k2"
+kg() { GNUPGHOME=$KG gpg --batch --quiet "$@" 2>/dev/null; }
+kg --passphrase '' --quick-gen-key 'Old <old@test.invalid>' ed25519 sign never
+OLDK=$(kg --with-colons --list-keys old@test.invalid | awk -F: '$1 == "fpr" { print $10; exit }')
+kg --passphrase '' --quick-gen-key 'New <new@test.invalid>' ed25519 cert never
+NEWK=$(kg --with-colons --list-keys new@test.invalid | awk -F: '$1 == "fpr" { print $10; exit }')
+kg --passphrase '' --quick-add-key "$NEWK" ed25519 sign never
+subs() { kg --with-colons --list-keys "$NEWK" | awk -F: '$1 == "sub" { s = 1; next } s && $1 == "fpr" { print $10; s = 0 }'; }
+S1=$(subs | sed -n 1p)
+kg --armor --export "$OLDK" "$NEWK" >"$work/pub-s1.asc"
+# Phase 1's CI keyring: S1's secret, the old key's secret (it signed the
+# transition keyring), every public key.
+kg --armor --export-secret-subkeys "$S1!" | GNUPGHOME=$work/k1 gpg --batch --quiet --import 2>/dev/null
+kg --armor --export-secret-keys "$OLDK" | GNUPGHOME=$work/k1 gpg --batch --quiet --import 2>/dev/null
+sleep 1 # S2 is newer than S1: gpg signs with the newest usable subkey
+kg --passphrase '' --quick-add-key "$NEWK" ed25519 sign never
+S2=$(subs | sed -n 2p)
+kg --armor --export "$OLDK" "$NEWK" >"$work/pub-s2.asc"
+kg --armor --export-secret-subkeys "$S2!" | GNUPGHOME=$work/k2 gpg --batch --quiet --import 2>/dev/null
+for h in k1 k2; do GNUPGHOME=$work/$h gpg --batch --quiet --import "$work/pub-s2.asc" 2>/dev/null; done
+check "the test keys were made (OLD, NEW with S1 and S2)" test -n "$OLDK" -a -n "$NEWK" -a -n "$S1" -a -n "$S2" -a "$S1" != "$S2"
+mkring() { # mkring VERSION "TRUSTED" KEYFILE [SIGNER]: a simurvan-keyring package, signed by SIGNER (in k1)
+    local d=$work/ring-src f=$work/pkgs/simurvan-keyring-$1-any.pkg.tar.zst t
+    rm -rf "$d" && mkdir -p "$d/usr/share/pacman/keyrings"
+    printf 'pkgname = simurvan-keyring\npkgbase = simurvan-keyring\npkgver = %s\npkgdesc = test\narch = any\nlicense = GPL-3.0-only\nsize = 1\n' "$1" >"$d/.PKGINFO"
+    for t in $2; do printf '%s:4:\n' "$t"; done >"$d/usr/share/pacman/keyrings/simurvan-trusted"
+    : >"$d/usr/share/pacman/keyrings/simurvan-revoked"
+    GNUPGHOME=$KG gpg --batch --dearmor <"$3" >"$d/usr/share/pacman/keyrings/simurvan.gpg"
+    tar -C "$d" -cf - .PKGINFO usr | zstd -q -f -o "$f"
+    GNUPGHOME=$work/k1 gpg --batch --quiet --yes --local-user "${4:-$OLDK}" --detach-sign -o "$f.sig" "$f" 2>/dev/null
+    printf '%s' "$f"
+}
+kg --armor --export "$OLDK" >"$work/pub-old.asc"
+R_OLD=$(mkring 20261128-1 "$OLDK" "$work/pub-old.asc")
+R_BOTH=$(mkring 20261213-1 "$OLDK $NEWK" "$work/pub-s1.asc")
+R_S2=$(mkring 20270101-1 "$OLDK $NEWK" "$work/pub-s2.asc" "$S1!")
+ka() { bash "$ROOT/packaging/keyring-accepts.sh" "$@"; }
+check "--holds: the old keyring trusts the old key" ka --holds "$R_OLD" "$OLDK"
+refused "--holds: ... but not the new one" "does not trust $NEWK" ka --holds "$R_OLD" "$NEWK" "$S1"
+check "--holds: the transition keyring trusts the new key with S1" ka --holds "$R_BOTH" "$NEWK" "$S1"
+refused "--holds: ... but does not hold S2 (NO_PUBKEY)" "without its signing key $S2" ka --holds "$R_BOTH" "$NEWK" "$S2"
+check "--holds: the next keyring holds S2" ka --holds "$R_S2" "$NEWK" "$S2"
+ap=$(mkpkg alpha 5.0-1)
+GNUPGHOME=$work/k2 gpg --batch --quiet --yes --local-user "$NEWK" --detach-sign -o "$ap.sig" "$ap" 2>/dev/null
+refused "a signature by S2 against the transition keyring: NO_PUBKEY" 'a signature by a key it does not hold \(NO_PUBKEY [0-9A-F]{16,40}\), in simurvan-keyring-20261213-1-any\.pkg\.tar\.zst' ka "$R_BOTH" "$ap.sig" "$ap"
+check "... and against the keyring that holds S2" ka "$R_S2" "$ap.sig" "$ap"
+refused "a signature by the new key against the old keyring" 'NO_PUBKEY' ka "$R_OLD" "$ap.sig" "$ap"
+
+# Stable, as Key transition leaves it: the lock's files and the
+# transition keyring, the database by the old key.
+sgg() { jq -r '.releases[] | select(.tag_name == "stable-aarch64") | .assets[] | "\(.name) \(.digest)"' "$st" | sort; }
+lockpkg=$(mkpkg alpha 6.0-1)
+GNUPGHOME=$work/k1 gpg --batch --quiet --yes --local-user "$OLDK" --detach-sign -o "$lockpkg.sig" "$lockpkg" 2>/dev/null
+ex() { env GNUPGHOME="$work/$1" SIG_TRUSTED_FPRS="$OLDK $NEWK" EXACT=1 KEEP_SIGS=1 KEY_FPR="$2" bash "$ROOT/packaging/publish-github.sh" stable-aarch64 "${@:3}"; }
+check "stable (key transition): the lock's files and the transition keyring, by the old key" ex k1 "$OLDK" "$lockpkg" "$R_BOTH"
+before=$(sgg)
+# Promote's reconcile after REPO_KEY_STAGE=new, with a lock that still
+# names the keyring from before the key change: the database by the new
+# key, the keyring trusting only the old one. Refused, KEEP_SIGS=1 or not.
+refused "a reconcile whose lock names a keyring without the new key is refused" \
+    'simurvan-keyring-20261128-1-any\.pkg\.tar\.zst, the keyring the new stable-aarch64 database names, does not take' \
+    ex k1 "$NEWK" "$lockpkg" "$R_OLD"
+check "... and nothing was uploaded or removed" test "$(sgg)" = "$before"
+refused "a lock that names no keyring is refused" 'would name no simurvan-keyring' ex k1 "$NEWK" "$lockpkg"
+check "... and nothing was uploaded or removed" test "$(sgg)" = "$before"
+check "a lock naming the transition keyring goes through, signed by the new key" ex k1 "$NEWK" "$lockpkg" "$R_BOTH"
+check "... the database is by the new key's S1" bash -c "curl -fsS -o '$work/sa.db' 'http://127.0.0.1:$port/download/stable-aarch64/simurvan.db' &&
+    curl -fsS -o '$work/sa.db.sig' 'http://127.0.0.1:$port/download/stable-aarch64/simurvan.db.sig' &&
+    GNUPGHOME='$work/k1' gpg --batch --status-fd 1 --verify '$work/sa.db.sig' '$work/sa.db' 2>/dev/null | grep -q '^\[GNUPG:\] VALIDSIG $S1 .* $NEWK\$'"
+check "... and the old keyring is refused from now on, even as the channel's own keyring" bash -c "! GNUPGHOME='$work/k1' SIG_TRUSTED_FPRS='$OLDK $NEWK' EXACT=1 KEEP_SIGS=1 KEY_FPR='$NEWK' bash '$ROOT/packaging/publish-github.sh' stable-aarch64 '$lockpkg' '$R_OLD' >/dev/null 2>&1"
+
+# A new signing subkey (docs/KEY-ROTATION.md): switched in one step (S2's
+# secret in CI and a keyring with S2 in the same publish), every machine
+# that holds the keyring the channel serves gets NO_PUBKEY on the new
+# database before it can install the keyring. Refused; the two steps go
+# through.
+before=$(sgg)
+refused "S2 signing together with the keyring that ships it is refused" \
+    'the keyring stable-aarch64 serves now, would refuse this publish' ex k2 "$NEWK" "$lockpkg" "$R_S2"
+check "... and nothing was uploaded or removed" test "$(sgg)" = "$before"
+check "step 1: the keyring with S2's public half, signed by S1" ex k1 "$NEWK" "$lockpkg" "$R_S2"
+check "step 2 (after the wait): S2 signs" ex k2 "$NEWK" "$lockpkg" "$R_S2"
+check "... the database is by S2" bash -c "curl -fsS -o '$work/sa.db' 'http://127.0.0.1:$port/download/stable-aarch64/simurvan.db' &&
+    curl -fsS -o '$work/sa.db.sig' 'http://127.0.0.1:$port/download/stable-aarch64/simurvan.db.sig' &&
+    GNUPGHOME='$work/k2' gpg --batch --status-fd 1 --verify '$work/sa.db.sig' '$work/sa.db' 2>/dev/null | grep -q '^\[GNUPG:\] VALIDSIG $S2 .* $NEWK\$'"
+check "Promote's reconcile checks the lock's keyring before it imports the key" \
+    bash -c "grep -q 'keyring-accepts.sh --holds \"/tmp/\$k\" \"\$REPO_KEY_FPR\" \"\$REPO_SUBKEY_FPR\"' '$ROOT/.github/workflows/promote.yml'"
 
 printf 'publish-github: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

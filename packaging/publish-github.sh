@@ -41,6 +41,20 @@
 # every package: its file name is what its .PKGINFO says, its name one this
 # checkout's recipes build, and a simurvan-keyring this publish signs is
 # this checkout's (audit RV-CI-1). PUBLISH_RECIPES is passed on to it.
+#
+# Nothing is uploaded unless the keyrings machines hold take what this
+# publish signs (ADR 0145, docs/KEY-ROTATION.md; packaging/
+# keyring-accepts.sh): the database, its files list and every package
+# added, each signature checked against the simurvan-keyring the channel
+# serves now (what a machine updating from it holds when it reads the new
+# database) and against the one the new database names (what a machine
+# installed from it, or that takes it, ends with). A -nonfree channel is
+# checked against its [simurvan] channel's keyring. An EXACT=1 publish
+# (stable, from its lock) must name a keyring. This holds for KEEP_SIGS=1 too:
+# a lock whose keyring does not trust the key that signs the database
+# (stable's lock naming a keyring from before the key change) is refused,
+# and so is a signing subkey the keyring the channel serves does not hold
+# yet (NO_PUBKEY on every machine: ship its public half first).
 
 set -Eeuo pipefail
 shopt -s inherit_errexit
@@ -48,6 +62,8 @@ shopt -s inherit_errexit
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=repo.conf
 source "$HERE/repo.conf"
+# shellcheck source=signature.sh
+source "$HERE/signature.sh"
 die() { printf 'publish: %s\n' "$*" >&2; exit 1; }
 say() { printf '==> %s\n' "$*"; }
 
@@ -97,11 +113,22 @@ done
 # a simurvan-keyring this publish signs is this checkout's (audit RV-CI-1),
 # for every caller and channel.
 "$HERE/check-packages.sh" "$CHANNEL" "$@"
+# [simurvan]'s database name: the keyring a machine holds comes from there,
+# also for a -nonfree channel.
+MAIN_DB=$REPO_NAME
 if ((NONFREE_CHANNEL)); then
     REPO_NAME=$NONFREE_NAME
     export DB_NAME=$NONFREE_NAME   # packaging/make-repo.sh names the database by it
 fi
 [[ -n ${GH_TOKEN:-} ]] || die "GH_TOKEN is not set"
+# Who may have signed what is already published or handed over: a key the
+# repository trusts (SIG_TRUSTED_FPRS in tests), or the key this publish
+# signs with. Each signature is held to packaging/signature.sh's rule, as
+# gpg exits 0 for one by a key that has expired or is revoked.
+trusted=${SIG_TRUSTED_FPRS:-$REPO_TRUSTED_FPRS}
+if [[ -n ${KEY_FPR:-} ]]; then
+    trusted+=" $(gpg --batch --with-colons --list-keys "$KEY_FPR" 2>/dev/null | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; exit }')"
+fi
 API=${PUBLISH_API:-https://api.github.com}/repos/$REPO_GITHUB
 UPLOADS=${PUBLISH_UPLOADS:-https://uploads.github.com}/repos/$REPO_GITHUB
 REPO_URL=${PUBLISH_REPO_URL:-$REPO_URL}
@@ -138,8 +165,8 @@ fi
 rid=$(jq -r .id <<<"$release")
 [[ $rid =~ ^[0-9]+$ ]] || die "no release id for $CHANNEL"
 
-all_assets() { # every asset of the release, all pages
-    local page=1 batch out='[]'
+all_assets() { # all_assets [RELEASE_ID]: every asset of the release (this channel's), all pages
+    local rid=${1:-$rid} page=1 batch out='[]'
     while :; do
         batch=$(gh_api GET "$API/releases/$rid/assets?per_page=100&page=$page" --retry 5 --retry-all-errors)
         [[ $(jq length <<<"$batch") -gt 0 ]] || break
@@ -242,7 +269,7 @@ upload() { # upload FILE NAME
 if [[ $CHANNEL == candidates ]]; then
     for p in "$@"; do
         b=$(basename -- "$p")
-        gpg --batch --verify "$p.sig" "$p" 2>/dev/null || die "$b: no valid signature next to it"
+        sigerr=$(sig_verify "$p.sig" "$p" "$trusted") || die "$b: no valid signature next to it: $sigerr"
         upload "$p" "$b"
         upload "$p.sig" "$b.sig"
     done
@@ -275,8 +302,8 @@ if [[ ${EXACT:-} != 1 ]]; then
     fi
 fi
 if [[ -f $repo/$REPO_NAME.db.tar.gz ]]; then
-    gpg --batch --verify "$repo/$REPO_NAME.db.tar.gz.sig" "$repo/$REPO_NAME.db.tar.gz" 2>/dev/null ||
-        die "the published $CHANNEL database does not match its signature; refusing to build on it"
+    sigerr=$(sig_verify "$repo/$REPO_NAME.db.tar.gz.sig" "$repo/$REPO_NAME.db.tar.gz" "$trusted") ||
+        die "the published $CHANNEL database does not match its signature ($sigerr); refusing to build on it"
 fi
 
 # A package file is named by its version and, once published, never
@@ -352,7 +379,106 @@ fi
 prev_keep=
 [[ ! -f $repo/$REPO_NAME.db.tar.gz ]] ||
     prev_keep=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print; print $0 ".sig" }')
+# The database machines read now, before it is changed (built on, so its
+# signature is checked above).
+current_db=''
+if [[ ${EXACT:-} != 1 && $NONFREE_CHANNEL == 0 && -f $repo/$REPO_NAME.db.tar.gz ]]; then
+    cp -- "$repo/$REPO_NAME.db.tar.gz" "$work/current.db"
+    current_db=$work/current.db
+fi
 (($# == 0)) || "$HERE/make-repo.sh" "$repo" "$@" >/dev/null
+
+# ------------------------------------------------ the keyrings must take it
+# keyring_in DB: the file name of the simurvan-keyring DB names, and its
+# SHA-256 (empty when it names none).
+keyring_in() {
+    # Every member (a database holds desc files only; an empty one none),
+    # read to the end: awk leaving early would fail tar under pipefail.
+    tar -xzOf "$1" | awk '
+        /^%FILENAME%$/ { getline; f = $0; n = ""; h = "" }
+        /^%NAME%$/ { getline; n = $0 }
+        /^%SHA256SUM%$/ { getline; h = $0 }
+        n == "simurvan-keyring" && f != "" && h != "" && out == "" { out = f " " h }
+        END { if (out != "") print out }'
+}
+# release_json CHANNEL: the channel's release, empty when there is none (404).
+release_json() {
+    local out code body
+    out=$(mktemp)
+    code=$(curl -sS -o "$out" -w '%{http_code}' --retry 5 --retry-delay 2 \
+        -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+        -H "X-GitHub-Api-Version: 2022-11-28" "$API/releases/tags/$1") ||
+        { rm -f -- "$out"; die "could not reach GitHub for the $1 release"; }
+    body=$(<"$out")
+    rm -f -- "$out"
+    case $code in
+    200) printf '%s' "$body" ;;
+    404) ;;
+    *) die "reading the $1 release: HTTP $code" ;;
+    esac
+}
+# fetch_asset ASSETS NAME FILE: the asset NAME of the list ASSETS, through
+# the API; 1 when there is none.
+fetch_asset() {
+    local id
+    id=$(jq -r --arg n "$2" '.[] | select(.name == $n) | .id' <<<"$1")
+    [[ -n $id ]] || return 1
+    gh_download "$id" "$3" || die "cannot download $2 (asset $id)"
+}
+# ring_of DB ASSETS OUT: the keyring DB names, from this publish's files or
+# the release whose assets are ASSETS, held to DB's SHA-256; prints its
+# file name, nothing when DB names none.
+ring_of() {
+    local k f h
+    # A database that cannot be read stops the publish, never "no keyring".
+    k=$(keyring_in "$1") || die "cannot read the keyring entry of $(basename -- "$1")"
+    [[ -n $k ]] || return 0
+    read -r f h <<<"$k"
+    if [[ -f $repo/$f ]]; then
+        cp -- "$repo/$f" "$3"
+    else
+        fetch_asset "$2" "$f" "$3" || die "$f, named by a $CHANNEL database, is not on its release"
+    fi
+    [[ $(sha256sum <"$3" | cut -d' ' -f1) == "$h" ]] || die "$f is not the file its database names (SHA-256)"
+    printf '%s' "$f"
+}
+ring_ch=$CHANNEL
+((NONFREE_CHANNEL == 0)) || ring_ch=${CHANNEL%"$NONFREE_SUFFIX"}
+ring_assets=$assets
+if [[ $ring_ch != "$CHANNEL" ]]; then
+    ring_rel=$(release_json "$ring_ch")
+    ring_assets='[]'
+    [[ -z $ring_rel ]] || ring_assets=$(all_assets "$(jq -r .id <<<"$ring_rel")")
+fi
+if [[ -z $current_db ]] && fetch_asset "$ring_assets" "$MAIN_DB.db" "$work/current.db"; then
+    fetch_asset "$ring_assets" "$MAIN_DB.db.sig" "$work/current.db.sig" ||
+        die "the $ring_ch release has $MAIN_DB.db without its signature"
+    sigerr=$(sig_verify "$work/current.db.sig" "$work/current.db" "$trusted") ||
+        die "the published $ring_ch database does not match its signature ($sigerr)"
+    current_db=$work/current.db
+fi
+now_ring=''
+[[ -z $current_db ]] || now_ring=$(ring_of "$current_db" "$ring_assets" "$work/now-keyring.pkg")
+# A -nonfree database names no keyring: its machines hold [simurvan]'s.
+new_ring=''
+if ((NONFREE_CHANNEL == 0)); then
+    new_ring=$(ring_of "$repo/$REPO_NAME.db.tar.gz" "$assets" "$work/new-keyring.pkg")
+    if [[ -z $new_ring && ${EXACT:-} == 1 ]]; then
+        die "the $CHANNEL database would name no simurvan-keyring: a machine installed from it would never get a new key; nothing uploaded"
+    fi
+fi
+signed=("$repo/$REPO_NAME.db.tar.gz.sig" "$repo/$REPO_NAME.db.tar.gz" "$repo/$REPO_NAME.files.tar.gz.sig" "$repo/$REPO_NAME.files.tar.gz")
+for p in "$@"; do
+    signed+=("$repo/$(basename -- "$p").sig" "$repo/$(basename -- "$p")")
+done
+if [[ -n $now_ring ]]; then
+    "$HERE/keyring-accepts.sh" "$work/now-keyring.pkg" "${signed[@]}" ||
+        die "machines that hold $now_ring, the keyring $ring_ch serves now, would refuse this publish (above): a key or signing subkey they do not hold yet signs only after a keyring with its public half is published and taken (docs/KEY-ROTATION.md); nothing uploaded"
+fi
+if [[ -n $new_ring ]]; then
+    "$HERE/keyring-accepts.sh" "$work/new-keyring.pkg" "${signed[@]}" ||
+        die "$new_ring, the keyring the new $CHANNEL database names, does not take what this publish signs (above): a machine installed from $CHANNEL, or that takes it, would refuse the channel; publish a keyring that trusts the signing key (for stable: a lock naming one, docs/KEY-ROTATION.md stage 2); nothing uploaded"
+fi
 
 # The database built on must still be the published one.
 assets=$(all_assets)

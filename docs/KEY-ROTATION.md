@@ -80,11 +80,35 @@ recipe's.
 - every machine you look after shows `simurvan-keyring 20261213-1`
   (`pacman -Q simurvan-keyring`) and `pacman-key --list-keys
   EC50D592AC5F2C53B0C8F8A121B6CA97518BCA48`;
-- at least 7 days (a stable soak) since the transition was published.
+- at least 7 days (a stable soak) since the transition was published
+  (Key transition's `sign` finished 2026-12-13 15:42 Tehran, so not
+  before 2026-12-20 15:42 Tehran);
+- `packaging/channels/stable.lock` on `main` names `simurvan-keyring`
+  20261213-1 or newer. Key transition gave stable the transition keyring
+  but left the lock as it was; a lock cut before (2026-11-29's names
+  20261128-1, which trusts only the old key) would make Promote's
+  reconcile publish that old keyring beside a database signed by the new
+  key, and every machine installed from stable would refuse its first
+  update. Promote's reconcile refuses such a lock before it imports the
+  key (`packaging/keyring-accepts.sh --holds`), and `publish-github.sh`
+  refuses to publish any database the keyring it names, or the keyring
+  the channel serves now, does not take (`KEEP_SIGS=1` included), so the
+  mistake stops with an error; it does not fix the lock.
 
-Then a pull request sets `REPO_KEY_STAGE=new`. From its merge on, CI signs
-with the new key: the next Packages run publishes `[simurvan]` and its
-database signed by `EC50…BCA48`, and Key transition refuses to run.
+In this order:
+
+1. Merge the promote pull request whose lock names the 20261213 keyring
+   (branch `promote/2026-12-14`: Promote's cut pushed it, but Actions may
+   not open pull requests, so open it by hand). Its soak runs until
+   2026-12-21 23:00 Tehran: Promote reconciles stable only after that,
+   with the new key.
+2. Then, not before the soak above ends, a pull request sets
+   `REPO_KEY_STAGE=new`.
+
+From its merge on, CI signs with the new key: the next Packages run
+publishes `[simurvan]` and its database signed by `EC50…BCA48`, and Key
+transition refuses to run. Do not approve a `stable` reconcile whose
+plan ran against a lock older than the 20261213 keyring (it fails anyway).
 
 A machine that missed the transition stops at the database. It takes the
 transition keyring by hand (signed by the old key, which it trusts), then
@@ -154,19 +178,63 @@ gpg --armor --export-secret-subkeys "$SUB!"     # what CI gets: that subkey, the
 4. Pull request; `key-expiry.yml` and CI must pass. The Packages run after
    the merge publishes the keyring, while the old date still holds.
 
-A new subkey instead (`gpg --quick-add-key "$FPR" ed25519 sign 2y`): the
-same, with its fingerprint as `REPO_SUBKEY_FPR` (or `RELEASE_SUBKEY_FPR`)
-and the export of that subkey alone (`"$NEWSUB!"`).
 `import-signing-key.sh` refuses a secret whose usable signing key is not the
 one repo.conf names. The primaries expire on 2031-12-12: extend them
 the same way (`gpg --quick-set-expire "$FPR" 5y`) well before.
 
+## Replace a signing subkey (two steps)
+
+Extending a subkey's expiry ships in one step: the machines already hold
+the subkey, and the old date still holds while the keyring that extends
+it goes out. A **new** repository signing subkey cannot. A machine holds
+only the public subkeys its installed `simurvan-keyring` shipped; a
+database signed by a subkey it does not hold is refused (`NO_PUBKEY`)
+before pacman can install the keyring that would bring it, so every
+machine stops updating. Ship the public half first, switch the secret
+later:
+
+1. **Publish the new subkey's public half, still signing with the old
+   one.** On the machine with the offline primary:
+   `gpg --quick-add-key EC50D592AC5F2C53B0C8F8A121B6CA97518BCA48 ed25519 sign 2y`.
+   A pull request exports the public keys again into
+   `packaging/simurvan-keyring/simurvan.asc` (now with both subkeys) and
+   bumps the keyring's `pkgver`; `REPO_SUBKEY_FPR` and the
+   `REPO_SIGNING_SUBKEY` secrets stay as they are. Its merge publishes
+   the keyring to `testing`, signed by the old subkey, which every machine
+   trusts. Cut and promote it to stable as usual (Promote).
+2. **Wait** until the machines have it: the keyring has been on `testing`
+   and on stable (its lock merged and reconciled) for at least a stable
+   soak (7 days), and every machine you look after shows the new
+   keyring's version (`pacman -Q simurvan-keyring`) and the new subkey
+   (`sudo gpg --homedir /etc/pacman.d/gnupg --list-keys --with-subkey-fingerprints
+   EC50D592AC5F2C53B0C8F8A121B6CA97518BCA48`).
+3. **Switch.** A pull request sets `REPO_SUBKEY_FPR` to the new subkey;
+   replace `REPO_SIGNING_SUBKEY` in `testing` and `stable` with
+   `gpg --armor --export-secret-subkeys "NEWSUB!"` (that subkey alone)
+   when it merges. From then on CI signs with the new subkey. Retire the
+   old one later, in a further keyring (revoke it with `revkey`), once
+   nothing still served is signed by it alone.
+
+The publish enforces the order: `publish-github.sh` refuses, before
+anything is uploaded, a database or package signed by a subkey the
+keyring the channel serves now does not hold, and one the keyring the new
+database names would not take (`packaging/keyring-accepts.sh`; a test in
+`tests/publish_github_test.sh` switches in one step and is refused, then
+in two and goes through). So switching the secret early stops the
+publish with that message; it does not reach machines. The release key's
+subkey is not checked by pacman: replace it in one step (its public half
+in `release.asc`, `RELEASE_SUBKEY_FPR`, the `RELEASE_SIGNING_SUBKEY`
+secret).
+
 ## A key is compromised
 
-- **A signing subkey:** revoke it with the primary (`gpg --edit-key FPR`,
-  `key N`, `revkey`), add a new one, and ship both in the keyring as above
-  (the revocation travels with the key); new secret in the environment.
-  Machines that take the keyring refuse the revoked subkey's signatures.
+- **A signing subkey:** add a new one and replace it in the two steps
+  above, with the wait as short as the machines you look after allow (a
+  keyring revoking the subkey that still signs would make the publish
+  refuse its own database). Then revoke the old subkey with the primary
+  (`gpg --edit-key FPR`, `key N`, `revkey`) in a further keyring, signed
+  by the new subkey; the revocation travels with the key, and machines
+  that take that keyring refuse the revoked subkey's signatures.
 - **A primary, or the old key:** skip the waits. Revoke it in a keyring
   (`REPO_REVOKED_FPRS`) signed by the key that remains, publish, and tell
   users to install that keyring with `pacman -U` by hand (`simurvan doctor`

@@ -16,10 +16,19 @@
 #   <sha256>  <package file>          (one per package; sha256sum -c format)
 #
 # and optionally `rollback=yes`, which lets versions go back (a revert).
-# verify needs the signing key in gpg's keyring and pacman's vercmp.
+# verify needs the signing key in gpg's keyring and pacman's vercmp; each
+# signature is held to packaging/signature.sh's rule (one good signature,
+# not by an expired or revoked key) and must be by a key of
+# REPO_TRUSTED_FPRS (SIG_TRUSTED_FPRS in tests).
 
 set -Eeuo pipefail
 shopt -s inherit_errexit
+
+HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=repo.conf
+source "$HERE/repo.conf"
+# shellcheck source=signature.sh
+source "$HERE/signature.sh"
 
 die() { printf 'channel-lock: %s\n' "$*" >&2; exit 1; }
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
@@ -60,7 +69,7 @@ verify)
     (cd "$dir" && sha256sum --quiet -c) <<<"$lines" || die "a locked file is missing or changed"
     declare -A ver=()
     while read -r _ f; do
-        gpg --batch --verify "$dir/$f.sig" "$dir/$f" 2>/dev/null || die "$f: no valid signature"
+        sigerr=$(sig_verify "$dir/$f.sig" "$dir/$f") || die "$f: no valid signature: $sigerr"
         n=$(pkginfo "$dir/$f" pkgname) v=$(pkginfo "$dir/$f" pkgver)
         [[ -n $n && -n $v ]] || die "$f: no package name or version"
         [[ -z ${ver[$n]:-} ]] || die "$n is locked twice"

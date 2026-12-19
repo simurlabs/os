@@ -217,6 +217,11 @@ jobs:
       # revoked lists, the transition job's keyring check, and a whole
       # rotation through pacman's signature rule, with throwaway keys.
       - run: bash tests/key_rotation_test.sh
+      # The one signature check (packaging/signature.sh's sig_verify, audit
+      # RV-CI-6): a signature by an expired or revoked key, for which gpg
+      # exits 0, is refused by every script that takes one, with
+      # throwaway keys.
+      - run: bash tests/signature_test.sh
       # The snapshot and promote pull requests get their checks started by
       # hand on their branch, the ones a pull request of theirs would get
       # (packaging/dispatch-checks.sh, audit SH-13).

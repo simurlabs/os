@@ -1,7 +1,10 @@
 # shellcheck shell=bash
 # The one rule for a detached signature checked by gpg or gpgv, sourced by
-# packaging/release-iso.sh, packaging/repo-audit.sh and
-# packaging/key-transition.sh (audit RV-CI-6). It is the rule the installer
+# packaging/release-iso.sh, packaging/repo-audit.sh,
+# packaging/key-transition.sh, packaging/keyring-accepts.sh,
+# packaging/publish-github.sh, packaging/make-repo.sh,
+# packaging/channel-lock.sh, packaging/mirror-sync.sh, iso/build.sh and
+# Promote's cut (audit RV-CI-6). It is the rule the installer
 # holds a medium to (medium.rs, ADR 0146) and pacman holds a package to:
 # gpg and gpgv exit 0 and print VALIDSIG for a signature by an expired or
 # revoked key (EXPKEYSIG, REVKEYSIG) and for an expired signature (EXPSIG),
@@ -52,4 +55,33 @@ sig_signer() {
         }
     done
     printf '%s' "${primary^^}"
+}
+
+# sig_verify SIG DATA [FPRS]
+#
+# gpg (the keyring of GNUPGHOME) checks SIG over DATA, and the run is held
+# to sig_signer's rule, never to gpg's exit code alone: one good signature
+# (GOODSIG, VALIDSIG), none by an expired or revoked key and not expired
+# (EXPKEYSIG, REVKEYSIG, EXPSIG, BADSIG, ERRSIG, NO_PUBKEY), whose primary
+# key is one of FPRS (space separated whole fingerprints; the
+# repository's, REPO_TRUSTED_FPRS, when not given; SIG_TRUSTED_FPRS in its
+# place for tests with throwaway keys). Prints that primary; refuses
+# (prints why, returns 1) anything else.
+sig_verify() {
+    local sig=$1 data=$2 fprs=${3:-${SIG_TRUSTED_FPRS:-${REPO_TRUSTED_FPRS:-}}} status rc=0 fpr k
+    [[ -n ${fprs// /} ]] || { printf 'no trusted key is named (REPO_TRUSTED_FPRS)'; return 1; }
+    status=$(gpg --batch --status-fd 1 --verify -- "$sig" "$data" 2>/dev/null) || rc=$?
+    # ERRSIG comes with NO_PUBKEY for a key gpg does not hold: name it.
+    k=$(awk '$1 == "[GNUPG:]" && $2 == "NO_PUBKEY" { print $3; exit }' <<<"$status")
+    if [[ -n $k ]]; then
+        printf 'a signature by a key it does not hold (NO_PUBKEY %s)' "$k"
+        return 1
+    fi
+    fpr=$(sig_signer "$status") || { printf '%s' "$fpr"; return 1; }
+    ((rc == 0)) || { printf 'gpg refuses it (exit %d)' "$rc"; return 1; }
+    [[ " ${fprs^^} " == *" $fpr "* ]] || {
+        printf 'a signature by %s, which is not a trusted key (%s)' "$fpr" "$fprs"
+        return 1
+    }
+    printf '%s' "$fpr"
 }

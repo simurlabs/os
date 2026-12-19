@@ -25,6 +25,8 @@ install -d -m700 "$GNUPGHOME"
 gpg --batch --quick-gen-key --passphrase '' "promote test <test@simurvan.invalid>" ed25519 sign never 2>/dev/null
 KEY_FPR=$(gpg --with-colons --list-keys test@simurvan.invalid | awk -F: '/^fpr/ { print $10; exit }')
 export KEY_FPR
+# The throwaway key stands in for the repository's (packaging/signature.sh).
+export SIG_TRUSTED_FPRS=$KEY_FPR
 
 mkpkg() { # mkpkg DIR NAME VERSION-REL: a minimal signed package
     local d=$1 n=$2 v=$3 s

@@ -5,7 +5,8 @@
 #
 # - repo.conf and the committed keys agree: simurvan.asc holds exactly
 #   REPO_TRUSTED_FPRS and REPO_REVOKED_FPRS, REPO_KEY_FPR is trusted and
-#   REPO_SUBKEY_FPR is its signing subkey, release.asc holds exactly
+#   REPO_SUBKEY_FPR is a signing subkey of it (one, or two while a new
+#   subkey goes out ahead of the switch), release.asc holds exactly
 #   RELEASE_PRIMARY_FPR with its signing subkey RELEASE_SUBKEY_FPR, the
 #   release key is not in the pacman keyring, no RELEASE_KEY_FPR (the
 #   test hook of release-iso.sh), and while REPO_KEY_STAGE=transition the
@@ -74,7 +75,13 @@ check "simurvan.asc holds exactly REPO_TRUSTED_FPRS and REPO_REVOKED_FPRS" \
     test "$(primaries "$K/simurvan.asc")" = "$(words "$REPO_TRUSTED_FPRS $REPO_REVOKED_FPRS")"
 check "no key is both trusted and revoked" test -z "$(comm -12 <(words "$REPO_TRUSTED_FPRS") <(words "$REPO_REVOKED_FPRS"))"
 check "REPO_KEY_FPR is trusted" grep -qx "$REPO_KEY_FPR" <(words "$REPO_TRUSTED_FPRS")
-check "REPO_SUBKEY_FPR is REPO_KEY_FPR's signing subkey, its only one" test "$(signing_subkeys "$K/simurvan.asc" "$REPO_KEY_FPR")" = "$REPO_SUBKEY_FPR"
+# subkey_ok FILE PRIMARY SUBKEY: SUBKEY is one of PRIMARY's usable signing
+# subkeys in FILE. A second one is shipped while a new signing subkey
+# goes out ahead of the switch (docs/KEY-ROTATION.md, "Replace a signing
+# subkey"): the keyring holds both, CI signs with SUBKEY until the switch.
+subkey_ok() { grep -qxF -- "$3" <(signing_subkeys "$1" "$2"); }
+check "REPO_SUBKEY_FPR is one of REPO_KEY_FPR's signing subkeys" subkey_ok "$K/simurvan.asc" "$REPO_KEY_FPR" "$REPO_SUBKEY_FPR"
+check "REPO_KEY_FPR has at most two signing subkeys (a replacement under way)" test "$(signing_subkeys "$K/simurvan.asc" "$REPO_KEY_FPR" | wc -l)" -le 2
 check "REPO_KEY_FPR's primary only certifies" bash -c "gpg --batch --with-colons --show-keys '$K/simurvan.asc' 2>/dev/null | awk -F: '\$1 == \"pub\" { p = 1; c = \$12; next } p && \$1 == \"fpr\" { if (\$10 == \"$REPO_KEY_FPR\") { found = 1; ok = (c ~ /^c/ && c !~ /[se]/) } p = 0 } END { exit !(found && ok) }'"
 check "release.asc holds exactly RELEASE_PRIMARY_FPR" test "$(primaries "$K/release.asc")" = "$RELEASE_PRIMARY_FPR"
 check "RELEASE_SUBKEY_FPR is its signing subkey, its only one" test "$(signing_subkeys "$K/release.asc" "$RELEASE_PRIMARY_FPR")" = "$RELEASE_SUBKEY_FPR"
@@ -302,6 +309,29 @@ check "the old test key, its expired subkey's signature and its keyring were mad
 check "key-transition.sh refuses candidates' keyring signed by a key of the old key that has expired" bash -c "
     ! GNUPGHOME='$GX' GH_TOKEN=x PUBLISH_REPO_URL='file://$X/repo' bash '$X/key-transition.sh' '$XPKG' >'$W/kt-exp.out' 2>&1 &&
     grep -q 'is not one signature by $XOLD' '$W/kt-exp.out' && ! grep -q '==> candidates:' '$W/kt-exp.out'"
+
+# A new signing subkey goes out in two steps (docs/KEY-ROTATION.md): step 1
+# commits a simurvan.asc with the new subkey's public half beside the old
+# one, REPO_SUBKEY_FPR still the old; step 3 names the new one. Both
+# checkouts pass the committed-key rule above; a REPO_SUBKEY_FPR the
+# committed keys do not hold does not. (publish-github.sh refuses a
+# switch before machines hold the subkey: tests/publish_github_test.sh.)
+SG=$W/g-sub
+mkdir -m700 "$SG"
+sg() { GNUPGHOME=$SG gpg --batch --quiet "$@" 2>/dev/null; }
+sg --passphrase '' --quick-gen-key 'Repo <repo@test.invalid>' ed25519 cert never
+SP=$(sg --with-colons --list-keys repo@test.invalid | awk -F: '$1 == "fpr" { print $10; exit }')
+sg --passphrase '' --quick-add-key "$SP" ed25519 sign never
+sg --armor --export "$SP" >"$W/one-sub.asc"
+sg --passphrase '' --quick-add-key "$SP" ed25519 sign never
+sg --armor --export "$SP" >"$W/two-subs.asc"
+mapfile -t SS < <(signing_subkeys "$W/two-subs.asc" "$SP")
+check "the test key has two signing subkeys" test "${#SS[@]}" = 2
+check "before the replacement: the one subkey" subkey_ok "$W/one-sub.asc" "$SP" "${SS[0]}"
+check "step 1: both subkeys shipped, the old one still REPO_SUBKEY_FPR" subkey_ok "$W/two-subs.asc" "$SP" "${SS[0]}"
+check "step 3: REPO_SUBKEY_FPR names the new one" subkey_ok "$W/two-subs.asc" "$SP" "${SS[1]}"
+check "a REPO_SUBKEY_FPR the committed keys do not ship is refused" fails subkey_ok "$W/one-sub.asc" "$SP" "${SS[1]}"
+check "docs/KEY-ROTATION.md gives the two steps" bash -c "grep -q '^## Replace a signing subkey (two steps)' '$ROOT/docs/KEY-ROTATION.md' && grep -q 'NO_PUBKEY' '$ROOT/docs/KEY-ROTATION.md'"
 
 # SECURITY.md gives every fingerprint repo.conf names, so a reader can
 # check an ISO or a package against a published key (audit RX-CI-17).
