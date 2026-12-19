@@ -439,6 +439,19 @@ check "... bounded" grep -qx 'TimeoutStartSec=60' "$C"
 # The machine layer (ADR 0028) writes /etc/simurvan at every boot, inside
 # @: never while an unfinished update is undone there (audit RX-SY-7).
 check "the machine layer writes /etc/simurvan after an unfinished update is undone" grep -q '^After=.*simurvan-update-recover.service' "$U/simurvan-machine.service"
+# Audit (root boundaries): it ran as unrestricted root. Its sandbox, as
+# systemd.exec(5) names it: a read-only system with /etc/simurvan, which it
+# writes, the one writable path; nothing else it does not use.
+M=$U/simurvan-machine.service
+for line in ConfigurationDirectory=simurvan ProtectSystem=strict ProtectHome=yes PrivateNetwork=yes NoNewPrivileges=yes \
+    ProtectKernelTunables=yes ProtectKernelModules=yes ProtectKernelLogs=yes ProtectControlGroups=yes \
+    RestrictSUIDSGID=yes RestrictRealtime=yes RestrictNamespaces=yes LockPersonality=yes MemoryDenyWriteExecute=yes \
+    SystemCallArchitectures=native RestrictAddressFamilies=AF_UNIX; do
+    check "the machine layer runs with $line" grep -qx -- "$line" "$M"
+done
+check "... and writes nowhere but /etc/simurvan (no other writable path)" \
+    fails grep -qE '^(ReadWritePaths|StateDirectory|RuntimeDirectory|CacheDirectory|LogsDirectory)=' "$M"
+check "... which is where machine detect writes" grep -qF 'let etc = root.join("etc/simurvan");' "$ROOT/crates/simurvan-cli/src/machine.rs"
 I=$ROOT/packaging/simurvan/simurvan.install
 check "the package enables it" grep -qx '    systemctl enable --quiet simurvan-hardware-check.service 2>/dev/null ||' "$I"
 check "... and disables it on removal" bash -c "grep -A3 '^pre_remove' '$I' | grep -q 'simurvan-hardware-check.service'"
@@ -480,6 +493,11 @@ unit_ok() { # unit_ok FILE
             # Exit 4 of `simurvan update` is "kept, with a state fact
             # skipped and written down" (ADR 0131): not a failed unit.
             Service:SuccessExitStatus) ;;
+            # The machine layer sandboxed (audit, root boundaries).
+            Service:ConfigurationDirectory | Service:ProtectKernelTunables | Service:ProtectKernelModules | \
+                Service:ProtectKernelLogs | Service:ProtectControlGroups | Service:RestrictSUIDSGID | \
+                Service:RestrictRealtime | Service:RestrictNamespaces | Service:LockPersonality | \
+                Service:MemoryDenyWriteExecute | Service:SystemCallArchitectures) ;;
             Install:WantedBy | Timer:OnBootSec | Timer:OnUnitInactiveSec | Timer:AccuracySec) ;;
             *) echo "$f:$n: $key is not a key Simurvan's units use in [$sec]"; return 1 ;;
         esac
@@ -491,7 +509,11 @@ unit_ok() { # unit_ok FILE
             ExecStart) execs=$((execs + 1)); [[ $val =~ ^-?/ ]] || { echo "$f:$n: ExecStart needs an absolute path"; return 1; } ;;
             ExecStartPre | ExecCondition) [[ $val =~ ^-?/ ]] || { echo "$f:$n: $key needs an absolute path"; return 1; } ;;
             NotifyAccess) [[ $val =~ ^(main|exec|all)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
-            DynamicUser | PrivateNetwork | NoNewPrivileges) [[ $val =~ ^(yes|no)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            DynamicUser | PrivateNetwork | NoNewPrivileges | ProtectKernelTunables | ProtectKernelModules | ProtectKernelLogs | \
+                ProtectControlGroups | RestrictSUIDSGID | RestrictRealtime | RestrictNamespaces | LockPersonality | \
+                MemoryDenyWriteExecute) [[ $val =~ ^(yes|no)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            SystemCallArchitectures) [[ $val =~ ^(native|x86-64|arm64)( (native|x86-64|arm64))*$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
+            ConfigurationDirectory) [[ $val =~ ^[A-Za-z0-9_.-]+$ && $val != *..* ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             ProtectSystem) [[ $val =~ ^(yes|no|full|strict)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             ProtectHome) [[ $val =~ ^(yes|no|read-only|tmpfs)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             RuntimeDirectoryPreserve) [[ $val =~ ^(yes|no|restart)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;

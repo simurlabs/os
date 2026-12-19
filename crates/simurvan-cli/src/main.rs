@@ -915,6 +915,18 @@ fn hardware_check(root: &Path, apply: bool) -> ExitCode {
         }
     };
     let record_path = root.join(hardware_install::RECORD.trim_start_matches('/'));
+    // With --apply the record is written back: its lock from the read to
+    // the write, so an update's record_held/record_modules and this check
+    // never write over each other's change (audit, root boundaries). Each
+    // holds it for milliseconds; a holder past a short wait is refused.
+    let _held = if apply {
+        match simurvan_system::hardware_rows::lock_record(root) {
+            Ok(l) => Some(l),
+            Err(e) => return quiet_fail(format!("error: {e}")),
+        }
+    } else {
+        None
+    };
     let text = match std::fs::read_to_string(&record_path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

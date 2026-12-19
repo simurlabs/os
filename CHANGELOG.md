@@ -5,6 +5,31 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The machine layer runs sandboxed)
+
+- `simurvan-machine.service` ran `simurvan machine detect` as unrestricted root, though it only reads `/sys` and `/etc/localtime` and writes its generated files in `/etc/simurvan`. It now runs with a read-only system where `/etc/simurvan` is the one writable path (made when missing), no homes, no network, no new privileges, and the kernel's tunables, modules, logs and cgroups out of reach. These are set up as the unit starts and add no work to the boot.
+- Tests: `tests/hardware_later_test.sh` (each setting, no other writable path, and every unit's keys checked), `tests/boot_screen_test.sh` (`systemd-analyze verify` reads every line where it is installed).
+
+### Fixed (A restarted login screen gets its whole 90 s)
+
+- `simurvan-login-watch.service` did not follow greetd: a restart of greetd (by hand, or its own restart after a crash) found the watch still waiting and kept its deadline from the earlier start, so a greeter restarted near the end of those 90 s went straight to the text login. The watch is now `PartOf=greetd.service`: it restarts and stops with greetd, and each start's deadline is its own.
+- Tests: `tests/login_fallback_test.sh` (greetd restarted 4 s before the deadline, as the units run it: the new greeter keeps its whole deadline, and its login stands the watch down).
+
+### Fixed (Turning firmware updates off always turns the daily check off)
+
+- `simurvan firmware consent on|off` wrote the answer, the LVFS remote and `fwupd-refresh.timer` one after another with nothing between two changes: an on that had written its answer could enable the remote and the timer after an off had finished, leaving daily checks on with the answer no. A change now holds one lock from its first write to fwupd's restart; a second waits up to 5 s for it, then is refused with nothing changed.
+- Tests: `simurvan-system` `firmware::tests::a_consent_change_never_runs_beside_another`.
+
+### Fixed (A hardware check never writes over an update's driver results)
+
+- `simurvan hardware check --apply` (at every boot) read the hardware record, merged what it found and wrote the whole file back with no lock, while an update writes the same file (the modules a row builds and the kernels held back): one could write back a record read before the other's change, losing driver results or newly found devices. Both now hold one lock on the record from the read to the write. Each holds it for milliseconds; a writer waits at most 2 s for another, then leaves the record as it is (at boot: said, exit 0, the next boot checks again), so a boot is never held up behind it.
+- Tests: `simurvan-system` `hardware_rows::tests::a_record_writer_waits_for_the_one_holding_its_lock`, `simurvan-cli` `hardware_check_writes_the_record_only_under_its_lock`.
+
+### Fixed (Removing an app waits for no update)
+
+- `simurvan apps remove` (the menu's Install section, ADR 0234) stopped Docker and ran `pacman -Rns` without the update lock, so an update's checks, its undo or a rollback could restore files beside the removal, or take back one already reported done; pacman's own lock covers only its transaction. It now holds the update lock from before it reads what is installed (so an app an update just installed keeps the packages it shares) to pacman's end, taken only when no update or rollback was left unfinished, and never waited for: while one runs or waits for `--recover` it is refused at once (exit 1, nothing changed, Docker left running). `simurvan apps add` takes Podman's `docker` out under the same lock, read again under it, before its update.
+- Tests: `simurvan-cli` `apps::tests::remove_waits_for_no_update_and_changes_nothing_beside_one` (the lock held, an update and a rollback cut off: refused with nothing run; then Docker stopped and its packages out).
+
 ### Fixed (A new repository signing subkey goes out in two steps)
 
 - `docs/KEY-ROTATION.md` told a new repository signing subkey to go out like an extended one: the new secret in CI and the keyring with its public half in the same change. Every installed machine would then refuse the first database signed by it (`NO_PUBKEY`) before it could install the keyring that brings the subkey, and stop updating. The procedure is now two steps with a wait between: publish a keyring holding the new subkey's public half while CI still signs with the old one, wait until the machines have it (a stable soak, the keyring on testing and stable), then switch `REPO_SUBKEY_FPR` and the secret; a compromised subkey takes the same steps, shortened. `publish-github.sh` refuses a switch made early (the keyring the channel serves does not hold the subkey that signs). `tests/key_rotation_test.sh` held `REPO_SUBKEY_FPR` to be the key's only signing subkey, which refused step 1's committed keys; it now takes one of at most two.

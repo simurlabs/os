@@ -173,6 +173,45 @@ L SIMURVAN_LOGIN_DEADLINE=4 watch
 wait
 check "SH-M2: ... the new greeter's own record still does" bash -c '! grep -q simurvan-text-login "$1/systemctl" 2>/dev/null' _ "$work"
 
+# Audit (root boundaries): greetd restarted while the watch still waits.
+# The units as systemd runs them: greetd's start runs its ExecStartPre=
+# lines (the earlier record cleared) and wants the watch, which systemd
+# finds running; a restart reaches the watch only when it is PartOf=
+# greetd (systemd.unit(5): a restart of greetd is propagated to it). Its
+# deadline must then be the new start's: the earlier one's ran out first.
+# A deadline of 8 s, greetd restarted 4 s in: the watch counts whole seconds
+# (bash's SECONDS), so a deadline of N s ends between N-1 and N+1 s after
+# its start; the first start's then ends by 9.2 s at the latest, the
+# second's at 11 s at the earliest, and the check is between them.
+watch_bg() { L SIMURVAN_LOGIN_DEADLINE=8 watch 2>/dev/null & watch_pid=$!; }
+# systemd stops the watch's whole cgroup; here, every process under the
+# background job, deepest first (`env` may run bash as its child rather
+# than become it, as some coreutils builds do).
+stop_tree() {
+    local c
+    for c in $(pgrep -P "$1"); do stop_tree "$c"; done
+    kill -TERM "$1" 2>/dev/null
+}
+restart_greetd() {
+    if grep -qx 'PartOf=greetd.service' "$WATCH"; then
+        stop_tree "$watch_pid"
+        wait "$watch_pid" 2>/dev/null
+    fi
+    greetd_starts
+    if grep -qx 'PartOf=greetd.service' "$WATCH"; then watch_bg; fi
+}
+fresh
+greetd_starts
+watch_bg
+sleep 4
+restart_greetd
+sleep 6.2
+check "greetd restarted 4 s before the deadline: the new greeter still has its whole deadline" \
+    bash -c '! grep -q simurvan-text-login "$1/systemctl" 2>/dev/null' _ "$work"
+L record graphical
+wait
+check "... and its login stands the watch down" bash -c '! grep -q simurvan-text-login "$1/systemctl" 2>/dev/null' _ "$work"
+
 # ---- issue: the text login service's screen
 fresh
 mkdir -p "$work/own" && echo "the login screen did not come up within 90 s" >"$work/own/reason"
@@ -388,6 +427,7 @@ check "a login after every logout" key "$TEXT" 'Restart=always'
 check "the watch waits without holding up the boot (Type=exec)" key "$WATCH" 'Type=exec'
 check "the watch runs login-fallback watch" key "$WATCH" 'ExecStart=/usr/share/simurvan/bin/login-fallback watch'
 check "the watch comes after greetd" key "$WATCH" 'After=greetd.service'
+check "the watch stops and restarts with greetd (PartOf=)" key "$WATCH" 'PartOf=greetd.service'
 check "greetd's failure starts the text login" key "$DROPIN" 'OnFailure=simurvan-text-login.service'
 check "greetd's own restarts don't fire OnFailure= (only giving up does)" key "$DROPIN" 'RestartMode=direct'
 check "greetd brings the watch" key "$DROPIN" 'Wants=simurvan-login-watch.service'
