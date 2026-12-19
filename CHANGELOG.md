@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed ([multilib] reads only the dated snapshot; ADR 0240)
+
+- A `pacman.conf` whose commented `[multilib]` has a commented `Server` line under it no longer gets that server switched on with the section: it would have been an undated repository beside the dated `[core]` and `[extra]`. The line stays commented, and the section always reads the managed `Include` (the snapshot, or the mirrorlist without it).
+- Tests: `tests/iso_test.sh`.
+
 ### Fixed (doctor: fwupd's settings on a fresh install)
 
 - `simurvan doctor` run without sudo no longer says a fresh install is not up to date because `/etc/fwupd/fwupd.conf` is missing: the file is there, readable by root only (as fwupd keeps it). A settings file doctor cannot read is now "not checked", with `sudo simurvan doctor` to check it, and `simurvan update` never writes over a file it could not read.

@@ -20,7 +20,12 @@ live mirror next to the snapshot: a partial upgrade.
    and `install.sh` run on the new system's `pacman.conf` and every
    `simurvan update` runs again, switches pacman's commented
    `#[multilib]` and the commented lines right under it on. A file with
-   no `[multilib]` at all gets one at its end.
+   no `[multilib]` at all gets one at its end. (Clarified 2026-12-19:
+   only its `Include` and `SigLevel` lines are switched on; a commented
+   `Server` line under it stays commented, since only `Include` lines are
+   pointed at the snapshot and a live `Server` would be an undated
+   repository beside a dated `[core]` and `[extra]`. A section left
+   without an `Include` gets the managed one.)
 2. **At the snapshot.** Like `[core]` and `[extra]`, its `Include` is
    `/etc/pacman.d/simurvan-archive` while that list exists (the archive's
    `$repo/os/$arch` at `SNAPSHOT`, which has `multilib` for 2026/11/29),
@@ -56,4 +61,6 @@ live mirror next to the snapshot: a partial upgrade.
 - `tests/iso_test.sh`: pacman's commented section switched on and at the
   snapshot (and back on the mirrorlist without it), nothing left
   commented, `MULTILIB=off` leaves it, a file without one gets one once,
-  aarch64 never has it; the x86_64 golden files carry it.
+  aarch64 never has it; the x86_64 golden files carry it; a commented
+  `Server` under it stays commented and a section without an `Include`
+  gets the managed one, with and without the snapshot (2026-12-19).

@@ -1,0 +1,24 @@
+[options]
+HoldPkg     = pacman glibc
+Architecture = auto
+
+# BEGIN simurvan repository (written by simurvan; edits inside are replaced)
+[simurvan]
+SigLevel = Required DatabaseRequired
+Server = @REPO_URL@/testing
+Server = @CHANNEL_MIRROR@/testing
+# END simurvan repository
+
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+[extra]
+Include = /etc/pacman.d/mirrorlist
+
+[multilib]
+SigLevel = PackageRequired
+#Server = https://mirror.example.invalid/$repo/os/$arch
+Include = /etc/pacman.d/mirrorlist
+
+#[mine]
+#Server = file:///srv/mine
