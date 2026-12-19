@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (A rollback that fails late leaves no slot on the snapshot's kernel)
+
+- When a rollback on Limine failed after its boot steps (writing the entries' command lines, for one) and put the old system back, the boot menu's previous slots and the update fallback still held the snapshot's kernel, and the removable path's known-good config named one of them: the fallback made the default again, a "previous" entry or a boot through the removable path started a kernel the old system has no modules for. Each slot that holds the snapshot's kernel, or was cut short, now gets the old system's own kernel back before the fallback is made the default again, and the known-good config is put back as it was; a recovery that finds such a way back cut off finishes it the same way (ADR 0094, ADR 0101).
+- Tests: `crates/simurvan-system` (rollback).
+
 ### Fixed (The update's fallback entry on an EFI partition shared with another system)
 
 - On a machine booted by systemd-boot whose EFI partition also holds another installation's entries, the fallback entry an update makes the default while it runs now copies this system's own entry: the entry this boot came through, then the default you chose, then `loader.conf`'s, then the first by name, each only when it starts the running root (`root=`). It could copy the other installation's entry, so a restart during the update started the other system and this one's update was not recovered. When no entry starts this root, the update says so and runs without the fallback entry rather than make another system's the default.

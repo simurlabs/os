@@ -2983,6 +2983,61 @@ pub fn after_rollback<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     slots_follow_the_current_kernel(m)
 }
 
+/// The way back from a rollback that got as far as [`after_rollback`]:
+/// that filled both slots with the restored root's kernel, and the root put
+/// back has no modules for it, so the fallback made the default again, a
+/// "previous" entry or the removable path's known-good config would start
+/// a kernel it cannot load a module for. Each slot that holds the restored
+/// root's kernel (`theirs`, that root's copy of its kernel files,
+/// [`crate::boot::source_in`]), or that a fill cut short left without a
+/// whole copy, is filled again from `ours`, the root put back's own copy:
+/// the files the current entry names. A slot that holds anything else (the
+/// fallback, the previous kernel) is left as it is, and a slot never
+/// filled stays empty. Filling a slot that already holds `ours` writes
+/// nothing, so it can run again. Returns the slots it filled. Nothing on a
+/// machine that does not boot through Limine.
+///
+/// Run before the fallback is made the default again: no slot it fills is
+/// the default then ([`after_rollback`] took the default off before it
+/// touched a slot).
+///
+/// # Errors
+///
+/// Fails when the config cannot be read, `ours` lacks a file the entry
+/// names, or a slot cannot be written or does not verify.
+pub fn slots_back<E: Exec>(
+    m: &Machine<E>,
+    ours: &Path,
+    theirs: &Path,
+) -> Result<Vec<&'static str>, Error> {
+    if !configured(m) {
+        return Ok(Vec::new());
+    }
+    let esp = m.path(ESP);
+    let files = current_files(&read_config(m)?)?;
+    let mut filled = Vec::new();
+    for slot in [SLOT_A, SLOT_B] {
+        let dir = esp.join(slot);
+        let holds = |src: &Path| {
+            files
+                .all()
+                .iter()
+                .all(|n| crate::boot::same_file(&dir.join(n), &src.join(n)))
+        };
+        let theirs_kernel =
+            crate::boot::same_file(&dir.join(&files.kernel), &theirs.join(&files.kernel));
+        let whole = slot_ok(&esp, slot).is_ok();
+        let cut_short = dir.exists() && !whole;
+        if (whole && holds(ours)) || !(theirs_kernel || cut_short) {
+            continue;
+        }
+        fill_slot(&esp, slot, ours, &files)?;
+        slot_ok(&esp, slot).map_err(Error::Invalid)?;
+        filled.push(slot);
+    }
+    Ok(filled)
+}
+
 /// The slot entry that boots `slot`.
 fn slot_entry(slot: &str) -> Own {
     if slot == SLOT_A {

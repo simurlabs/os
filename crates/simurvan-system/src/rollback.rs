@@ -329,9 +329,19 @@ fn resume<E: Exec>(m: &Machine<E>, j: &Journal) -> Result<Resumed, Error> {
         }
     }
     boot::restore_from(m, &boot::source_in(&m.root))?;
+    // A way back cut off after the boot steps filled the slots with the
+    // copy's kernel: the root's own again, before the fallback goes.
+    crate::limine::slots_back(m, &boot::source_in(&m.root), &snapshot_kernel(m, j.number))?;
     crate::fallback::disarm(m)?;
     remove_journal(m)?;
     Ok(Resumed::Cancelled { number: j.number })
+}
+
+/// Snapshot `number`'s copy of its kernel files, as every root sees it
+/// (`/.snapshots`): the kernel a rollback to it puts into `/boot` and the
+/// slots.
+fn snapshot_kernel<E: Exec>(m: &Machine<E>, number: u32) -> std::path::PathBuf {
+    boot::source_in(&m.path(&format!("/.snapshots/{number}/snapshot")))
 }
 
 /// After the swap: the old root gets its kept name, N's kernel goes into
@@ -612,7 +622,22 @@ fn roots_back<E: Exec>(
         j.copy()
     };
     // Until the old root's kernel is back in /boot, the machine must start
-    // the fallback, whose modules both roots have.
+    // the fallback, whose modules both roots have. After the boot steps the
+    // slots hold the restored root's kernel, the armed one too: each gets
+    // the old root's own kernel back first, or making the fallback the
+    // default would start a kernel the old root has no modules for. When
+    // that fails, the roots stay as they are: `@` is the copy, and /boot
+    // and the slots boot its kernel.
+    if let Err(e) =
+        crate::limine::slots_back(m, &boot::source_in(&m.root), &snapshot_kernel(m, j.number))
+    {
+        return Err((
+            name,
+            format!(
+                "the boot fallback could not be given the old root's kernel again, so the roots were not swapped back: {e}"
+            ),
+        ));
+    }
     let rearmed = armed.put_back(m);
     let swapped = exchange(
         m,
@@ -719,6 +744,11 @@ impl BootState {
             esp.join(crate::limine::TRIAL),
             esp.join(crate::limine::TRIAL_FAILED),
             esp.join(crate::limine::ARMED),
+            // The removable path's known-good config and its marker:
+            // [`crate::limine::after_rollback`] points them at the restored
+            // root's kernel.
+            esp.join(crate::limine::KNOWN_GOOD_CONFIG),
+            esp.join(crate::limine::KNOWN_GOOD_PENDING),
             m.path(crate::fallback::ARMED),
         ]
         .into_iter()
@@ -836,6 +866,10 @@ mod tests {
     }
 
     /// What `mv --exchange` does: swap the two names.
+    fn read(p: &Path) -> String {
+        std::fs::read_to_string(p).unwrap_or_default()
+    }
+
     fn swap(r: &Path, a: &str, b: &str) -> impl Fn() + use<> {
         let top = r.join("run/simurvan/btrfs-top");
         let (a, b, tmp) = (top.join(a), top.join(b), top.join(".swap"));
@@ -1291,6 +1325,14 @@ mod tests {
         for n in ["vmlinuz-linux", "initramfs-linux.img"] {
             assert!(std::fs::write(backup.join(n), "k6.18").is_ok());
         }
+        // and the rest of /boot's kernel files, as the pacman hook copies
+        // them: the slots get them back too.
+        for (n, s) in [
+            ("initramfs-linux-fallback.img", "k6.18"),
+            ("amd-ucode.img", "ucode"),
+        ] {
+            assert!(std::fs::write(backup.join(n), s).is_ok());
+        }
         let esp = r.join("boot");
         let failed = esp.join(crate::limine::TRIAL_FAILED);
         assert!(
@@ -1358,6 +1400,135 @@ mod tests {
     }
 
     #[test]
+    fn a_rollback_taken_back_after_the_slots_followed_gives_them_the_old_roots_kernel() {
+        // The boot steps filled both slots with snapshot 7's kernel and
+        // pointed the removable path's known-good config at one; then
+        // writing the entries fails and the old root comes back. Its slots
+        // (the fallback made the default again, "previous", the known-good
+        // config) must start its own kernel, never 7's, whose modules it
+        // does not have.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        on_limine(r, "root=UUID=x rw rootflags=subvol=@ quiet");
+        // The running root's own copy of its kernel, as the pacman hook
+        // keeps it: every kernel file of /boot.
+        let backup = r.join("var/lib/simurvan/boot");
+        assert!(std::fs::create_dir_all(&backup).is_ok());
+        for n in [
+            "vmlinuz-linux",
+            "initramfs-linux.img",
+            "initramfs-linux-fallback.img",
+            "amd-ucode.img",
+        ] {
+            assert!(std::fs::copy(r.join("boot").join(n), backup.join(n)).is_ok());
+        }
+        let esp = r.join("boot");
+        let mach = m(r, Script::default());
+        assert!(
+            std::fs::write(
+                esp.join(crate::limine::KNOWN_GOOD_PENDING),
+                format!("{}\n", crate::limine::Own::PreviousB.menu_id())
+            )
+            .is_ok()
+        );
+        assert_eq!(crate::limine::place_known_good(&mach).ok(), Some(true));
+        let known_good = std::fs::read(esp.join(crate::limine::KNOWN_GOOD_CONFIG)).ok();
+        assert!(known_good.is_some());
+        let s = Script::default()
+            .out(MOUNT, "")
+            .any_out("findmnt ", "/dev/vda1 vfat rw,relatime\n")
+            .any_out("df ", "Avail\n9999999999\n");
+        let s = after_arming(s, r)
+            .any_out("chattr -i", "")
+            .effect(SWAP_BACK, swap(r, KEPT, "@"), Reply::Out(String::new()))
+            .out("sync", "")
+            .any_out("chattr -i", "")
+            .effect(DELETE_KEPT, delete(r, KEPT), Reply::Out(String::new()))
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        crate::failpoint::arm("rollback:entries");
+        let got = run(&mach, 7, NOW);
+        crate::failpoint::disarm_all();
+        assert!(mach.exec.done(), "{got:?} {:?}", mach.exec.seen());
+        assert!(
+            matches!(got, Err(ref e) if !matches!(e, Error::NotPutBack(_))),
+            "{got:?}"
+        );
+        assert!(r.join("run/simurvan/btrfs-top/@").is_dir());
+        assert_eq!(read(&esp.join("vmlinuz-linux")), "k6.18");
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert_eq!(
+                read(&esp.join(slot).join("vmlinuz-linux")),
+                "k6.18",
+                "{slot} still holds snapshot 7's kernel"
+            );
+            assert_eq!(crate::limine::slot_ok(&esp, slot), Ok(()), "{slot}");
+        }
+        assert_eq!(
+            std::fs::read(esp.join(crate::limine::KNOWN_GOOD_CONFIG)).ok(),
+            known_good,
+            "the removable path's config is as it was"
+        );
+        assert!(!esp.join(crate::limine::KNOWN_GOOD_PENDING).exists());
+        assert!(!crate::limine::is_armed(&mach));
+    }
+
+    #[test]
+    fn a_way_back_cut_off_after_the_slots_followed_is_finished_with_the_old_roots_kernel() {
+        // A recovery that finds the roots swapped back (the copy not yet
+        // deleted) and the slots on snapshot 7's kernel: they get the
+        // root's own again before the fallback goes.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        on_limine(r, "root=UUID=x rw rootflags=subvol=@ quiet");
+        let backup = r.join("var/lib/simurvan/boot");
+        assert!(std::fs::create_dir_all(&backup).is_ok());
+        for n in [
+            "vmlinuz-linux",
+            "initramfs-linux.img",
+            "initramfs-linux-fallback.img",
+            "amd-ucode.img",
+        ] {
+            assert!(std::fs::copy(r.join("boot").join(n), backup.join(n)).is_ok());
+        }
+        let esp = r.join("boot");
+        let files = crate::limine::KernelFiles::arch_linux(Some("amd-ucode.img"));
+        let theirs = r.join(".snapshots/7/snapshot/var/lib/simurvan/boot");
+        assert!(std::fs::write(theirs.join("amd-ucode.img"), "ucode").is_ok());
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert!(crate::limine::fill_slot(&esp, slot, &theirs, &files).is_ok());
+        }
+        assert!(
+            std::fs::write(
+                r.join(JOURNAL.trim_start_matches('/')),
+                "version=1\nid=20261118T110640Z\nnumber=7\n"
+            )
+            .is_ok()
+        );
+        let s = Script::default()
+            .out(MOUNT, "")
+            .any_out("chattr -i", "")
+            .out("sync", "")
+            .out("umount /run/simurvan/btrfs-top", "");
+        let mach = m(r, s);
+        let got = recover(&mach);
+        assert_eq!(
+            got.as_ref().ok(),
+            Some(&Some(Resumed::Cancelled { number: 7 })),
+            "{got:?}"
+        );
+        for slot in [crate::limine::SLOT_A, crate::limine::SLOT_B] {
+            assert_eq!(
+                read(&esp.join(slot).join("vmlinuz-linux")),
+                "k6.18",
+                "{slot}"
+            );
+            assert_eq!(crate::limine::slot_ok(&esp, slot), Ok(()), "{slot}");
+        }
+    }
+
+    #[test]
     fn a_boot_state_that_cannot_be_put_back_is_named_with_what_it_should_be() {
         // As above, and the default cannot be set again either: the error
         // says what it should be, and asks for no subvolume steps (the old
@@ -1372,6 +1543,14 @@ mod tests {
         assert!(std::fs::create_dir_all(&backup).is_ok());
         for n in ["vmlinuz-linux", "initramfs-linux.img"] {
             assert!(std::fs::write(backup.join(n), "k6.18").is_ok());
+        }
+        // and the rest of /boot's kernel files, as the pacman hook copies
+        // them: the slots get them back too.
+        for (n, s) in [
+            ("initramfs-linux-fallback.img", "k6.18"),
+            ("amd-ucode.img", "ucode"),
+        ] {
+            assert!(std::fs::write(backup.join(n), s).is_ok());
         }
         let esp = r.join("boot");
         let failed = esp.join(crate::limine::TRIAL_FAILED);
