@@ -93,6 +93,18 @@ expect 0 "desktop drawn on qxl-vga, 1024x768, larger" desktop "$SHOTS/desktop-qx
 # night with no bar on it.
 expect 0 "desktop drawn, the Night bar" desktop "$SHOTS/desktop-shab-bar.png"
 expect 0 "desktop drawn, the Night bar at 1024x768" desktop "$SHOTS/desktop-shab-bar-1024.png"
+# ADR 0239: the bar 34 px tall with the Simurgh as its launcher, drawn in
+# the accent (the Night frame above, its bar redrawn with SimurghMark.qml
+# as Qt Quick's software renderer draws it, qml6 offscreen, 2026-12-19):
+# drawn. The same with no accent left in it (the theme's colour not
+# reaching the bar) is refused.
+expect 0 "desktop drawn, the 34 px bar with the Simurgh launcher" desktop "$SHOTS/desktop-simurgh-bar.png"
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; from check_shot_edge import read_png
+w, h, bpp, t = read_png(sys.argv[2])
+near = lambda p: max(abs(p[k] - (0xD9, 0xB6, 0x6C)[k]) for k in range(3)) <= 40
+px = lambda x, y: tuple(t[y][x * bpp:x * bpp + 3])
+c.write_png(sys.argv[3], w, h, b"".join(bytes(v for x in range(w) for v in ((26, 29, 36) if y >= h - 34 and near(px(x, y)) else px(x, y))) for y in range(h)))' "$E2E" "$SHOTS/desktop-simurgh-bar.png" "${TMPDIR:-/tmp}/pixel-checks-simurgh-noaccent.png"
+expect 1 "desktop refuses a bar with no accent in it" desktop "${TMPDIR:-/tmp}/pixel-checks-simurgh-noaccent.png"
 # qxl-vga draws the shell at scale 2 (GPU E2E on 506fa94: 1024x768, the
 # bar's surface 78 rows, twice its 39): the 1024x768 frame with every row
 # of its bottom 60 drawn twice, as the bar at scale 2.

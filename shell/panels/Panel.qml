@@ -42,7 +42,7 @@ PanelWindow {
         // The panels section (ADR 0028 layers).
         // ADR 0187: over the bar's cell that opens it, square to the bar,
         // never off the screen; the keys panel (no cell) in the middle.
-        readonly property int barHeight: Layers.bar.height || 40
+        readonly property int barHeight: Layers.bar.height || 34
         readonly property real anchorX: Ui.anchorFor(Ui.page, win.modelData ? win.modelData.name : "")
         width: page.item && page.item.preferredWidth ? page.item.preferredWidth : (Layers.panels.width || 400)
         height: Math.min(page.item ? page.item.implicitHeight + 32 : 200, win.height - barHeight - 48)

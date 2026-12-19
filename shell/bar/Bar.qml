@@ -26,7 +26,7 @@ PanelWindow {
     required property var modelData
     screen: modelData
 
-    readonly property int barHeight: Layers.bar.height || 40
+    readonly property int barHeight: Layers.bar.height || 34
 
     anchors.bottom: !Ui.barOnTop
     anchors.top: Ui.barOnTop
@@ -220,16 +220,17 @@ PanelWindow {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
 
-            // The launcher: a saffron square, the bar's one solid colour.
+            // The launcher: the Simurgh in the theme's accent (ADR 0239),
+            // on a light wash of it when pointed at or open.
             Rectangle {
                 width: parent.height
                 height: parent.height
-                color: launchMouse.containsMouse || Ui.launcherOpen ? Qt.lighter(Theme.accent, 1.08) : Theme.accent
+                color: launchMouse.containsMouse || Ui.launcherOpen ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : "transparent"
                 Accessible.role: Accessible.Button
                 Accessible.name: "Launcher"
                 Accessible.onPressAction: Ui.launcher()
                 Behavior on color { ColorAnimation { duration: Theme.motion } }
-                Icon { anchors.centerIn: parent; name: "layout-grid"; size: 16; color: Theme.accentInk }
+                SimurghMark { anchors.centerIn: parent; size: Math.round(parent.height * 0.65); color: Theme.accent }
                 MouseArea { id: launchMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Ui.launcher() }
             }
 

@@ -18,6 +18,7 @@
 
 - افزودن تم شب به‌عنوان پیش‌فرض، توسط [@itscallssh](https://github.com/itscallssh)
 - گوشه‌های چهارگوش در کل پوسته و یک تنظیم برای قاب پنجره و پنل، توسط [@itscallssh](https://github.com/itscallssh)
+- سیمرغ به‌جای مربع روی دکمهٔ منوی نوار، با رنگ اصلی تم، و نواری کمی کوتاه‌تر (۳۴ پیکسل)، توسط [@itscallssh](https://github.com/itscallssh)
 - صفحهٔ Display فقط رزولوشن‌هایی تا رزولوشن اصلی هر صفحه‌نمایش رو نشون می‌ده، روی لپ‌تاپ و هر مانیتور بیرونی، تا حالت‌های بزرگ‌ترِ GPUهای مجازی دیگه پیشنهاد نشن، توسط [@itscallssh](https://github.com/itscallssh)
 - همهٔ برنامه‌های پشتیبانی‌شده با تم همراه می‌شن: برنامه‌های GTK 4 و GTK 3، btop، bat، fzf، LazyGit، mpv، imv، LazyDocker، Zed، qutebrowser و پالت برنامه‌های Qt با رنگ‌های تم، Code و Firefox و Signal و Obsidian و Telegram با تیره یا روشنِ تم، تیره و روشن به‌صورت زنده، و پروفایل‌های تازهٔ Chromium روی تم GTK، توسط [@itscallssh](https://github.com/itscallssh)
 - تم آیکون Yaru برای آیکون‌های دسکتاپ، در Nautilus و برنامه‌های منوی سیمروان، با Adwaita پشتش برای آیکون‌هایی که نداره: بستهٔ خودمون از نسخهٔ پین‌شدهٔ اون، روی ISO، توسط [@itscallssh](https://github.com/itscallssh)

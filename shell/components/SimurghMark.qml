@@ -1,0 +1,33 @@
+import QtQuick
+import QtQuick.Shapes
+import "SimurghMark.js" as Mark
+
+// The Simurgh, Simurvan's logo, in one colour (ADR 0239): the bar's menu
+// button. The bird's path (SimurghMark.js, generated from the logo by
+// packaging/simurgh/mark.py) is filled in `color`, so it takes the
+// theme's. A Shape like Icon.qml, never an image recoloured by a shader
+// effect: the shell may run on a software scene graph (ADR 0036), where
+// no effect draws.
+Item {
+    id: root
+    property color color: "transparent"
+    property real size: 22
+
+    implicitWidth: size
+    implicitHeight: size
+
+    Shape {
+        width: 100
+        height: 100
+        scale: root.size / 100
+        transformOrigin: Item.TopLeft
+        // The default renderer (Icon.qml, ADR 0187): CurveRenderer drew
+        // nothing under a software scene graph.
+        ShapePath {
+            strokeWidth: -1
+            fillColor: root.color
+            fillRule: ShapePath.OddEvenFill
+            PathSvg { path: Mark.path }
+        }
+    }
+}

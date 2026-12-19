@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Simurgh launcher and a lower bar; ADR 0239)
+
+- The bar's menu button is the Simurgh, Simurvan's logo, drawn in the theme's accent colour instead of a solid square; it lights softly when pointed at or while the menu is open, and a screen reader still calls it Launcher.
+- The bar is a little lower: 34 px instead of 40. A `height` of your own in `~/.config/simurvan/bar.json` still wins.
+- Tests: `tests/shell_bar_test.sh`, `tests/pixel_checks_test.sh` (a frame with the new bar), and the ISO E2E desktop check now counts the accent in the bar's whole band.
+
 ### Changed (Display modes up to the screen's native one; ADR 0238)
 
 - The Display page lists only the resolutions up to each screen's own (native) one, on the laptop's panel and on every external monitor. Virtual GPUs (VMware, virtio) and some monitors offer modes above the screen itself, which only gave a blurred, slower picture. The native mode is the one the screen prefers, as the kernel reports it; when it is unknown every mode is listed as before, and the mode a screen has now is always listed.

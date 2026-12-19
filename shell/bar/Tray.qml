@@ -12,7 +12,7 @@ import qs.components
 Row {
     id: root
     property var barWindow: null
-    height: parent ? parent.height : 40
+    height: parent ? parent.height : 34
     visible: SystemTray.items.values.length > 0
 
     Repeater {
