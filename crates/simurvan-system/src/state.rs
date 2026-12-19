@@ -891,19 +891,40 @@ fn blocked<E: Exec>(m: &Machine<E>, name: &str, why: &str) -> Result<String, Err
     Ok(said)
 }
 
+/// The facts that stay written down as skipped ([`crate::pending`]) once
+/// `after` is where the facts of `scope` stand: those that still differ,
+/// and every fact `scope` did not look at. A fact a pass never tried keeps
+/// its record (its attempts and its last error) for the pass that does:
+/// `--state-only` runs no pacman, so it never answers for the base
+/// packages ([`PACKAGES`]).
+fn still_open(after: &[Report], scope: Scope) -> Vec<&'static str> {
+    let mut open: Vec<&'static str> = after
+        .iter()
+        .filter(|r| matches!(r.status, Status::Differs(_)))
+        .map(|r| r.name)
+        .collect();
+    open.extend(FACTS.iter().copied().filter(|name| !scope.allows(name)));
+    open
+}
+
+/// Take out of the record of skipped facts ([`crate::pending`]) every fact
+/// of `scope` that holds now, keeping every fact `scope` leaves alone, as
+/// [`converge_in`] does: for a pass that finds nothing in `scope` to
+/// change and so converges nothing.
+///
+/// # Errors
+///
+/// Fails when the record cannot be written.
+pub fn forget_settled<E: Exec>(m: &Machine<E>, scope: Scope) -> Result<(), Error> {
+    crate::pending::keep_only(m, &still_open(&check_in(m, scope), scope))
+}
+
 impl Converged {
     /// After the facts: what the machine has of the base set (ADR 0222
     /// decision 3), and which facts stay written down as skipped: those
     /// that still differ, and one this `scope` left alone.
     fn records<E: Exec>(&mut self, m: &Machine<E>, after: &[Report], scope: Scope) {
-        let mut open: Vec<&str> = after
-            .iter()
-            .filter(|r| matches!(r.status, Status::Differs(_)))
-            .map(|r| r.name)
-            .collect();
-        if !scope.allows(PACKAGES) {
-            open.push(PACKAGES);
-        }
+        let open = still_open(after, scope);
         // The base set the packages were judged against is the machine's
         // own now, unless the packages fact still differs or was not run.
         let settled = scope.allows(PACKAGES)

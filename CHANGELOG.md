@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Skipped base packages stay on record at the boot retry)
+
+- When the only state item an update skipped is the base packages, the retry at boot (`simurvan update --retry-pending`, which runs no pacman) no longer deletes it from the record of skipped items as if it had been brought: its count of tries and its last error stay, `simurvan state` and `simurvan doctor` keep naming it, and the next full update tries it again. Items the retry does look at and finds in place still leave the record (ADR 0131).
+- Tests: `crates/simurvan-system` (update).
+
 ### Fixed (The installer's "After" map for an install beside what is there)
 
 - The disk map the installer shows before an install into free space now matches what will be written: free space outside the chosen stretch stays on the map as free (it was left out, so the partitions were drawn against a smaller disk), and Simurvan partitions an unfinished earlier run left in that stretch, which the install removes, are no longer drawn beside the new Simurvan.
