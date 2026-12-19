@@ -8,10 +8,12 @@ name: ISO E2E
 # and the desktop draw on six of QEMU's GPUs, on VMware's, and when nothing
 # is drawn, judged by their pixels (tests/e2e/gpu-x86_64.sh, ADR 0036); and
 # what Simurvan decides on VMs that claim real machines' identities, one
-# job per machine (tests/e2e/hardware-x86_64.sh, ADR 0068). Slow, so on demand, on main and on
-# pull requests that touch what it proves. A pull request's ISO is built with
-# the fast compression and every other run's with the release one (ADR 0037);
-# the last job writes the run's speed to its summary.
+# job per machine (tests/e2e/hardware-x86_64.sh, ADR 0068). Slow, so on
+# demand, on every merge to main, and on a pull request that touches what
+# it proves only once it carries the full-ci label (ADR 0244). A pull
+# request's ISO is built with the fast compression and every other run's
+# with the release one (ADR 0037); the last job writes the run's speed to
+# its summary.
 on:
   # By hand, on a branch: one job (and for gpu, some cases) alone, with the
   # ISO of an earlier run reused when nothing that goes into it changed (the
@@ -56,8 +58,11 @@ on:
       - tests/ci/**
       - .github/workflows/iso-e2e.yml
   # Every crate goes into the ISO (simurvan links them all, and themes/
-  # and config/ are built into it): a change to any of them runs this.
+  # and config/ are built into it): a change to any of them runs this,
+  # on a pull request with the full-ci label (ADR 0244; job "ISO inputs"
+  # holds the rest back). Putting the label on starts the run.
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - crates/**
       - Cargo.toml
@@ -82,9 +87,11 @@ permissions:
 # that call the API get it as an env: variable (audit SH-7).
 
 # A new push to a pull request cancels its run still going; runs on main
-# are never cancelled, each merge gets its own.
+# are never cancelled, each merge gets its own. Another label put on a
+# pull request starts a run of its own group (ADR 0244), which skips and
+# cancels nothing.
 concurrency:
-  group: iso-e2e-${{ github.event.pull_request.number || github.ref }}
+  group: iso-e2e-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -99,7 +106,11 @@ jobs:
     # release one. A run by hand never builds fast (ADR 0037): with no ISO
     # to reuse it builds the release one. Nothing else reuses an ISO. The
     # reused ISO's own simurvan carries the earlier commit's pkgver.
+    # On a pull request only with the full-ci label, and on its labeled
+    # event only when that label is the one put on (ADR 0244): every job
+    # but the machines' list needs this one, so all of them skip with it.
     name: ISO inputs
+    if: github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -984,9 +995,10 @@ jobs:
     # The run's speed in its own summary (ADR 0037): each job's wall time,
     # the install's and every boot's seconds, the ISO's size and
     # compression, and every workflow on the commit. Never a comment.
+    # Not for a pull request held back by "ISO inputs" (ADR 0244): no run.
     name: Speed summary
     needs: [iso, build, install, live, dualboot, migrate, gpu, hardware]
-    if: ${{ always() }}
+    if: ${{ always() && needs.iso.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
