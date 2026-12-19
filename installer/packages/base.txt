@@ -1,0 +1,61 @@
+# Packages for a Simurvan system. One per line; comments allowed.
+# Used by installer/install.sh (on an existing Arch system) and by the ISO:
+# simurvan-installer adds them to its own base set, for pacstrap and for the
+# ISO's system image (--packages, iso/make-image.sh). Versions are pinned
+# through the simurvan repository in phase 1, not here.
+
+# Snapshots and rollback
+snapper
+snap-pac
+# checkupdates (with fakeroot, which it needs), for `simurvan update --dry-run`
+pacman-contrib
+fakeroot
+
+# Desktop (greetd: the login daemon behind Simurvan's own login screen, ADR 0014)
+greetd
+hyprland
+xdg-desktop-portal-hyprland
+hyprpolkitagent
+qt6-wayland
+foot
+fuzzel
+mako
+wl-clipboard
+grim
+slurp
+quickshell
+qt6-svg
+hyprsunset
+hypridle
+hyprlock
+# A cursor theme; without one Hyprland falls back to a bare built-in cursor
+adwaita-cursors
+libnotify
+
+# Hardware the shell controls (Wi-Fi is NetworkManager, in the installer's own
+# base set)
+brightnessctl
+playerctl
+power-profiles-daemon
+# Battery for the shell's status (Quickshell.Services.UPower).
+upower
+# fwupd (firmware updates, ADR 0221) is in BASE_TOOLS
+# (crates/simurvan-system/src/baseline.rs), not here, until the aarch64
+# lock carries it (ADR 0224).
+bluez
+bluez-utils
+
+# Fonts (Vazirmatn is not in the Arch repos; the ISO ships it from upstream)
+inter-font
+noto-fonts
+noto-fonts-emoji
+ttf-jetbrains-mono
+
+# Everyday tools
+sudo
+git
+less
+nano
+# The terminal's bash-completion and pkgfile (ADR 0220) are in BASE_TOOLS
+# and fzf in DEVELOPER (crates/simurvan-system/src/baseline.rs), not here,
+# until the aarch64 lock carries them (ADR 0224).

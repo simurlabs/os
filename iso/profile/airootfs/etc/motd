@@ -1,0 +1,12 @@
+
+  Simurvan live installer
+
+  Install to a disk:   simurvan-install
+  Show a plan only:    simurvan-install --plan FILE
+  Health checks:       simurvan doctor
+
+  The installer erases the disk you choose only after you confirm its
+  summary twice. It installs the Limine boot loader (UEFI). An ISO that
+  carries the system image installs without a network; for Wi-Fi, press W
+  on the installer's first screen.
+

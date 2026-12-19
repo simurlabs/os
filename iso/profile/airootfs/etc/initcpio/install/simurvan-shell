@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The live ISO's rescue shell quits Plymouth first (hooks/simurvan-shell).
+build() {
+    add_binary lsblk
+    add_runscript
+}
+
+help() {
+    cat <<HELPEOF
+Quits Plymouth before the initramfs opens a rescue shell, so the shell gets
+the screen and keyboard.
+HELPEOF
+}

@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# simurvan-install: install Simurvan from the live ISO (ADR 0022).
+#
+#   simurvan-install                  the guided install (terminal interface)
+#   simurvan-install --answers FILE   unattended, from KEY=VALUE lines: DISK,
+#                                     USERNAME, PASSWORD, HOSTNAME, TIMEZONE,
+#                                     KEYMAP, and ERASE, which must repeat DISK
+#   simurvan-install --plan FILE      show what FILE would do, change nothing
+#
+# With the system image on the medium (ADR 0027) the install downloads
+# nothing, needs no network and checks none. An ISO built without the image
+# (SIMURVAN_ISO_IMAGE=0) checks the network against
+# the servers the install downloads from (the snapshot's,
+# /usr/local/lib/simurvan/netcheck). Then it hands over to
+# simurvan-installer, which does everything else: nothing is written to a
+# disk before its summary is confirmed twice (ADR 0069), or ERASE repeats
+# its path.
+
+set -Eeuo pipefail
+shopt -s inherit_errexit
+
+readonly SHARE=${SIMURVAN_SHARE:-/usr/local/share/simurvan}
+c_info=$'\e[38;2;29;68;194m' c_err=$'\e[38;2;179;38;30m' c_off=$'\e[0m'
+[[ -t 1 ]] || c_info='' c_err='' c_off=''
+# The Simurgh shows until the installer's first frame (ADR 0070): the
+# guided install hands the screen over itself, right before it draws; every
+# other way through here (a line to print, a refusal) hands it over first.
+handover() { /usr/local/lib/simurvan/boot-screen handover 2>/dev/null || true; }
+say() { handover; printf '%s==>%s %s\n' "$c_info" "$c_off" "$*"; }
+die() { handover; printf '%serror:%s %s\n' "$c_err" "$c_off" "$*" >&2; exit 1; }
+
+case ${1:-} in
+    '') ;;
+    *) handover ;;
+esac
+case ${1:-} in
+    -h | --help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
+    --plan) exec /usr/local/bin/simurvan-installer "$@" ;;
+esac
+((EUID == 0)) || die "run as root (the live ISO logs you in as root)"
+
+# The image on the medium: nothing to check, the install is offline. Only an
+# ISO built without it (status 1) downloads; a medium that cannot be found
+# again (status 2) is said as such, never taken as a reason to go online.
+has_image=0
+/usr/local/bin/simurvan-installer --has-image || has_image=$?
+case $has_image in
+    0) exec /usr/local/bin/simurvan-installer "$@" ;;
+    1) ;;
+    *) die "start the computer from the USB stick again; if this repeats, write the ISO to the stick again" ;;
+esac
+
+snap=$(compgen -G "$SHARE/pkgs/simurvan-snapshot-*.pkg.tar.*" | grep -v '\.sig$' | head -n1) ||
+    die "the simurvan-snapshot package is missing from this ISO"
+list=$(mktemp)
+bsdtar -xOf "$snap" etc/pacman.d/simurvan-archive >"$list" || die "cannot read the snapshot server list from $snap"
+say "Checking the download servers..."
+if ! report=$(/usr/local/lib/simurvan/netcheck "$list"); then
+    printf '%s\n' "$report"
+    rm -f -- "$list"
+    die "this ISO downloads the system, and none of Simurvan's package servers answers (what to do is above)"
+fi
+printf '%s\n' "$report"
+rm -f -- "$list"
+exec /usr/local/bin/simurvan-installer "$@"

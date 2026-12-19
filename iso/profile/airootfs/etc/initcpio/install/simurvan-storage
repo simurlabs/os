@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# The live initramfs's storage drivers (ADR 0035), in place of mkinitcpio's
+# block hook: every controller the live medium can sit behind (SATA, SCSI,
+# NVMe, USB, card readers, FireWire, virtio) and what those need, but not
+# the network storage adapters. iSCSI and FCoE offload drivers bring their
+# cards' Ethernet drivers and firmware along, and network block devices
+# their network stack; the live medium is never on one of them.
+build() {
+    local network='/scsi/(cxgbi|bnx2i|bnx2fc|qedi|qedf|csiostor|fcoe|libfc|fnic)/|/scsi/(lib)?iscsi_tcp\.|/block/(nbd|rbd|drbd|aoe)[./]'
+    map add_module 'ahci?' 'sd_mod?' 'sr_mod?' 'usb_storage?' 'uas?' 'mmc_block?' 'nvme?' 'virtio_blk?' 'virtio_scsi?'
+    # Disk controllers and the block layer's drivers.
+    add_checked_modules -f "$network" '/(block|ata|scsi|fusion|nvme)/'
+    # USB host controllers (not PC Card or long-gone ISA ones) and storage.
+    add_checked_modules -f '(_cs|sl811_hcd|isp116x_hcd)' '/usb/host'
+    add_checked_modules '/drivers/usb/storage/'
+    add_checked_modules '/drivers/firewire/'
+    # SD and MMC card readers, also through SPI, with their regulators.
+    add_checked_modules '/(drivers/mmc|tifm_)'
+    add_checked_modules '/drivers/spi/'
+    add_checked_modules '/drivers/regulator/'
+    # virtio's transports and devices other than network and graphics.
+    add_checked_modules '/drivers/virtio/'
+    # What some controllers need underneath: NVDIMMs, PCI host bridges,
+    # multi-function chips, clocks, PHYs, UFS.
+    add_checked_modules '/drivers/nvdimm/'
+    add_checked_modules '/drivers/pci/controller/'
+    add_checked_modules '/drivers/mfd/'
+    add_checked_modules '/drivers/clk/'
+    add_checked_modules '/drivers/phy/'
+    add_checked_modules '/drivers/ufs/'
+}
+
+help() {
+    cat <<HELPEOF
+Adds the drivers of every controller the live medium can be behind, without
+network storage adapters and network block devices.
+HELPEOF
+}

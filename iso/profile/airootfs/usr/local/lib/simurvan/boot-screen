@@ -1,0 +1,215 @@
+#!/bin/bash
+# The live ISO's boot screen stays until the installer's first frame (ADR
+# 0070): Plymouth is not quit at the end of the boot (plymouth-quit.service
+# and plymouth-quit-wait.service are skipped on a splash boot,
+# simurvan-installer.conf), so the Simurgh keeps rising and breathing while
+# getty logs root in and the installer reads the machine, and goes only
+# when the installer is about to draw. Before, Plymouth quit as soon as the
+# boot ended and the screen was the console's flat night for about five
+# seconds before the installer (ISO E2E boot frames: night from 13 to 18 s).
+#
+#   boot-screen handover   the installer is about to draw (simurvan-installer,
+#                          simurvan-install, ~/.zlogin): deactivate
+#                          Plymouth, paint the console's night, give the
+#                          console text mode and its framebuffer on the
+#                          screen, then quit Plymouth, and set the console's
+#                          font. Safe to run again.
+#   boot-screen watch      simurvan-boot-screen.service: if nothing hands the
+#                          screen over within SIMURVAN_BOOT_SCREEN_LIMIT
+#                          seconds (120), hand it over anyway.
+#
+# Never fails: every error ends it with 0, the screen as it is.
+# SIMURVAN_PLYMOUTH, SIMURVAN_NIGHT, SIMURVAN_TEXT, SIMURVAN_FONT,
+# SIMURVAN_SYS, SIMURVAN_TTY, SIMURVAN_FB and SIMURVAN_DRI replace plymouth,
+# console-night, console-text, console-font, /sys, /dev/tty1, /dev/fb0 and
+# /sys/kernel/debug/dri (tests).
+set -u
+PLYMOUTH=${SIMURVAN_PLYMOUTH:-plymouth}
+NIGHT=${SIMURVAN_NIGHT:-/usr/share/simurvan/bin/console-night}
+TEXT=${SIMURVAN_TEXT:-/usr/local/lib/simurvan/console-text}
+FONT=${SIMURVAN_FONT:-/usr/share/simurvan/bin/console-font}
+SYS=${SIMURVAN_SYS:-/sys}
+TTY=${SIMURVAN_TTY:-/dev/tty1}
+FBDEV=${SIMURVAN_FB:-/dev/fb0}
+DRI=${SIMURVAN_DRI:-/sys/kernel/debug/dri}
+LIMIT=${SIMURVAN_BOOT_SCREEN_LIMIT:-120}
+
+showing() { "$PLYMOUTH" --ping >/dev/null 2>&1; }
+
+# The waits below are bounded by the clock, not by a count of rounds: how
+# long one round takes (a fork, a sleep) differs from machine to machine,
+# and a count ran out before a late swap on a CI runner (Shell job
+# 148719104092). EPOCHREALTIME is bash's own clock, no fork.
+# deadline <us>: sets REPLY to the clock plus <us> microseconds.
+deadline() {
+    local t=${EPOCHREALTIME//[!0-9]/}
+    REPLY=$((10#$t + $1))
+}
+# before <deadline>: the clock has not reached it.
+before() {
+    local t=${EPOCHREALTIME//[!0-9]/}
+    ((10#$t < $1))
+}
+
+# Plymouth's framebuffer is still on a screen: the kernel's view of what
+# each plane scans out (debugfs, root only) names the process that made
+# its framebuffer. Without debugfs this cannot be told, and says no: the
+# step it guards is synchronous anyway (see handover).
+plymouth_on_screen() {
+    local s
+    for s in "$DRI"/*/state; do
+        [[ -r $s ]] || continue
+        grep -q 'allocated by = plymouthd$' "$s" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+# fbcon is bound to a framebuffer (the live main entries leave its take-over
+# deferred, without fbcon=nodefer: see handover).
+fbcon_bound() {
+    local v
+    for v in "$SYS"/class/vtconsole/vtcon*; do
+        [[ -r $v/name && -r $v/bind ]] || continue
+        grep -q 'frame buffer' "$v/name" 2>/dev/null && [[ $(cat "$v/bind" 2>/dev/null) == 1 ]] && return 0
+    done
+    return 1
+}
+
+# Binds fbcon to the console's framebuffer, if it is not yet (the live main
+# entries defer its take-over, without fbcon=nodefer). The kernel binds it
+# at the first text written to the console in front, but a plain space is
+# not text to it: dummycon ignores a cell that equals the erase character,
+# a space in the current colours (drivers/video/console/dummycon.c,
+# dummycon_putcs, "Ignore erases"), so the ' \r' this wrote before bound
+# nothing, and the screen stayed black from Plymouth's quit until the
+# installer's first glyph (ISO E2E boot frames, run 48280607667: black at
+# 26.1 s, 2.2 s before the installer at 1024x768). A bold space differs
+# from the erase character (bold is not in it, vt.c update_attr) and draws
+# nothing.
+bind_console() {
+    fbcon_bound && return 0
+    [[ -w $TTY ]] || return 0
+    printf '\033[1m \033[22m\r' >"$TTY" 2>/dev/null || return 0
+    # The kernel binds it in a work item a moment after the write: polled
+    # every 10 ms (no longer than it takes), 2 s at most.
+    deadline 2000000
+    local end=$REPLY
+    while before "$end"; do
+        fbcon_bound && return 0
+        sleep 0.01
+    done
+    return 0
+}
+
+handover() {
+    if showing; then
+        # The console is bound while Plymouth still holds it in graphics
+        # mode: fbcon then sets no mode and draws nothing (fbcon_init sets
+        # the mode only in text mode), and it has a framebuffer to show
+        # below.
+        bind_console
+        # The live ISO's Plymouth is Arch's own (the live root installs
+        # `plymouth` from the snapshot's extra; Simurvan's CLOSEFB build,
+        # packaging/plymouth, goes only into the installed system). Its
+        # every quit, --retain-splash or not, ends with plymouthd's
+        # framebuffers removed (drmModeRmFB, or the kernel's drm_fb_release
+        # as it exits), and removing the framebuffer on the screen turns
+        # the plane and the CRTC off (drm_framebuffer_remove): black until
+        # something puts a framebuffer back (ISO E2E runs of PR #170: black
+        # at 21.4, 22.8 and 23.1 s for 0.12 to 0.17 s at the three sizes,
+        # between the Simurgh and the night). So Plymouth's framebuffer
+        # leaves the screen before Plymouth quits, never after:
+        #
+        # 1. deactivate: Plymouth stops drawing, drops DRM master and lets
+        #    tty1 go; its last frame stays on the screen (nothing removes
+        #    it). The client returns once that is done (bounded: a hung
+        #    plymouthd never holds the installer more than 2 s).
+        timeout 2 "$PLYMOUTH" deactivate >/dev/null 2>&1 || true
+        #    Then the console's framebuffer (the GPU driver's, or
+        #    simpledrm's) is painted the night: it is the frame text mode
+        #    puts on the screen (ADR 0040 decision 6), so the frame after
+        #    the Simurgh is the night, never black (unpainted, it is all
+        #    zero until fbcon redraws it, ISO E2E run 48456712687). Painted
+        #    now, once Plymouth draws nowhere: Plymouth can hold /dev/fb0
+        #    as a second display of its own (its udev event seen before
+        #    the GPU's DRM card is in use, ply-device-manager.c
+        #    fb_device_has_drm_device) and draws the Simurgh over it until
+        #    it is deactivated (/dev/fb0 read back the breathing Simurgh in
+        #    3 of 54 boots, runs 48449504432 and 48456712687). A bound
+        #    fbcon draws nothing into it in graphics mode, and the paint is
+        #    on no screen until step 2 (the plane still shows Plymouth's
+        #    last frame).
+        "$NIGHT" >/dev/null 2>&1 || true
+        # 2. console-text: tty1's settings unlocked and canonical, keyboard
+        #    on, text mode (fbcon puts its framebuffer back on the screen,
+        #    FB_ACTIVATE_KD_TEXT), then the console's framebuffer set again
+        #    through /dev/fb0 with FB_ACTIVATE_FORCE, which with no DRM
+        #    master puts it on the screen whether fbcon is bound or not
+        #    (drm_fb_helper_set_par). Both are one blocking atomic commit
+        #    inside the ioctl: plane to the night-painted framebuffer, same
+        #    mode, no CRTC off.
+        "$TEXT" "$TTY" "$FBDEV" >/dev/null 2>&1 || true
+        # 3. Until the kernel shows Plymouth's framebuffer no more: polled,
+        #    no fixed sleep, at most 0.25 s (it is already gone after step
+        #    2's ioctl returns; this only holds the quit if it is not).
+        local end
+        deadline 250000
+        end=$REPLY
+        while before "$end"; do
+            plymouth_on_screen || break
+            sleep 0.005
+        done
+        # 4. quit: what Plymouth removes now is on no screen. Retained, so
+        #    a deactivated Plymouth skips its details dump onto the console
+        #    (a plain quit of an inactive Plymouth shows the details splash,
+        #    dump_details_and_quit_splash, src/main.c) and leaves tty1 as
+        #    step 2 set it.
+        "$PLYMOUTH" quit --retain-splash >/dev/null 2>&1 || true
+        deadline 2500000
+        end=$REPLY
+        while before "$end"; do
+            showing || break
+            sleep 0.01
+        done
+    fi
+    # The main entries defer fbcon's take-over (no fbcon=nodefer, ADR
+    # 0070): while the Simurgh shows, the console is bound to no
+    # framebuffer, so the GPU driver replacing the firmware's framebuffer
+    # mode-sets nothing until Plymouth draws on the driver's card (before,
+    # fbcon's first mode set on the new, empty framebuffer was a black
+    # frame). Without Plymouth (a second handover, the speech entry) it is
+    # bound here.
+    bind_console
+    # The font sized for this screen (the installer's glyphs): the kernel
+    # refuses every font while Plymouth holds the console in graphics mode
+    # or no framebuffer is bound, so it is set now, after both.
+    # console-font runs systemd-vconsole-setup, which switches every console
+    # to UTF-8 or out of it by its caller's locale (is_locale_utf8); the
+    # installer runs this with LC_ALL=C (simurvan-system's Exec), which put
+    # every console out of UTF-8, and each of the installer's ●, ✓ and box
+    # lines was drawn as two or three Latin-1 glyphs, past the card's edge
+    # (ISO E2E run 48280607667, installer-1-keyboard.png). The installer
+    # draws UTF-8 whatever the caller's locale: SYSTEMD_UTF8=1 says so.
+    [[ -x $FONT ]] && SYSTEMD_UTF8=1 "$FONT" >/dev/null 2>&1
+    return 0
+}
+
+watch() {
+    local start=$SECONDS
+    while showing; do
+        if ((SECONDS - start >= LIMIT)); then
+            echo "boot-screen: nothing took the screen within $LIMIT s; handing it to the console" >&2
+            handover
+            return 0
+        fi
+        sleep 1
+    done
+    return 0
+}
+
+case ${1:-} in
+    handover) handover ;;
+    watch) watch ;;
+    *) echo "usage: boot-screen handover|watch" >&2 ;;
+esac
+exit 0
