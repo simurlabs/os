@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The shell installer's /.snapshots line in fstab)
+
+- The shell installer (`installer/install.sh`) no longer keeps an fstab line for `/.snapshots` that mounts something other than `@snapshots`, such as the nested `.snapshots` it deletes: the next boot would have tried to mount a subvolume that is gone and stopped in emergency mode. Such a line is now kept as a comment that says why, before anything is deleted, and replaced by the line for `@snapshots`.
+- Tests: `tests/installer_test.sh`.
+
 ### Fixed (A new firmware boot entry is put first)
 
 - When the installer writes Simurvan's firmware boot entry and the firmware keeps it behind another system in its boot order, the entry is now moved first, as an entry already there is. When the firmware will not keep that order, the install says so, with how to put Simurvan first in the firmware's setup, instead of reporting success while another system may start.

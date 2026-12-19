@@ -227,6 +227,11 @@ case "$1 $*" in
     "mount "*subvolid=5*) ;;
     "mount "*subvol=/@snapshots*) [[ ! -e $SNAP/mount-fails ]] || exit 32; [[ -e $SNAP/mount-lies ]] || touch "$SNAP/mounted" ;;
     "tee "*) cat >>"$SNAP/fstab" ;;
+    # sed -i on /etc/fstab edits the stand-in fstab for real.
+    "sed "*)
+        [[ -e $SIMURVAN_ROOT/etc/fstab ]] || exit 0
+        a=("${@:2}")
+        exec sed "${a[@]/#\/etc\/fstab/$SIMURVAN_ROOT/etc/fstab}" ;;
 esac
 exit 0
 S
@@ -309,6 +314,33 @@ snap_machine config mounted
 printf '# UUID=1234-abcd\t/.snapshots\tbtrfs\trw,noatime,subvol=/@snapshots\t0 0\n' >"$SIMURVAN_ROOT/etc/fstab"
 expect 0 "SH-H3: fstab holds only a commented /.snapshots line: the step is done" snap_step
 expect 0 "SH-H3: ... and the real line is added" asked 'tee '
+# Review of the install path: an fstab line for /.snapshots that mounts
+# something other than @snapshots (here the nested .snapshots the step
+# deletes) is not kept: left, the next boot would mount a subvolume that is
+# gone and stop in emergency mode. It is commented out, with why, before
+# anything is deleted, and the step's own line is added.
+active_snapshot_lines() { awk '$1 !~ /^#/ && $2 == "/.snapshots"' "$SIMURVAN_ROOT/etc/fstab" "$snap/fstab" 2>/dev/null; }
+snap_machine config nested
+printf 'UUID=1234-abcd\t/\tbtrfs\trw,subvol=/@\t0 0\nUUID=1234-abcd\t/.snapshots\tbtrfs\trw,noatime,subvol=/@/.snapshots\t0 0\n' >"$SIMURVAN_ROOT/etc/fstab"
+expect 0 "fstab names the old nested .snapshots: the step is done" snap_step
+expect 0 "... it deleted the nested .snapshots" asked 'btrfs subvolume delete /.snapshots'
+expect 0 "... the old line no longer mounts anything" test "$(active_snapshot_lines | grep -c '@/.snapshots')" = 0
+expect 0 "... it is kept as a comment that says why" grep -q '^# simurvan: .*subvol=/@/.snapshots' "$SIMURVAN_ROOT/etc/fstab"
+expect 0 "... one line mounts /.snapshots: @snapshots" test "$(active_snapshot_lines)" = "UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@snapshots	0 0"
+expect 0 "... the other lines are untouched" grep -qx 'UUID=1234-abcd	/	btrfs	rw,subvol=/@	0 0' "$SIMURVAN_ROOT/etc/fstab"
+expect 0 "... the old line went before the delete" test "$(grep -n -m1 '^sed ' "$snap/sudo.log" | cut -d: -f1)" -lt "$(grep -n -m1 'subvolume delete' "$snap/sudo.log" | cut -d: -f1)"
+# A line by subvolid alone becomes, once the ids are dropped, the top level:
+# not @snapshots either.
+snap_machine config mounted
+printf 'UUID=1234-abcd\t/.snapshots\tbtrfs\trw,subvolid=262\t0 0\n' >"$SIMURVAN_ROOT/etc/fstab"
+expect 0 "fstab mounts /.snapshots by id alone: the step is done" snap_step
+expect 0 "... with @snapshots' own line instead" test "$(active_snapshot_lines)" = "UUID=1234-abcd	/.snapshots	btrfs	rw,noatime,subvol=/@snapshots	0 0"
+# The step's own line, written without the slash, stays as it is.
+snap_machine config mounted
+printf 'UUID=1234-ABCD\t/.snapshots\tbtrfs\tnoatime,subvol=@snapshots\t0 0\n' >"$SIMURVAN_ROOT/etc/fstab"
+expect 0 "fstab mounts @snapshots already: the step is done" snap_step
+expect 1 "... and changes no line" asked 'sed -i -e 1s'
+expect 1 "... nor adds one" asked 'tee '
 # Snapshots taken in a nested .snapshots inside @ (a config made by hand):
 # never deleted; the step fails and says why.
 snap_machine config nested held

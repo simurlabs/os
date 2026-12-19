@@ -91,11 +91,33 @@ step_snapper_config() {
         run sudo snapper -c root create-config /
         made=1
     fi
-    if [[ $(findmnt -no FSROOT /.snapshots 2>/dev/null) != /@snapshots ]]; then
-        if mountpoint -q /.snapshots; then
-            log_err "/.snapshots is another file system or subvolume, not @snapshots; unmount it and run the installer again"
-            return 1
-        fi
+    local mounted_root
+    mounted_root=$(findmnt -no FSROOT /.snapshots 2>/dev/null) || true
+    if [[ $mounted_root != /@snapshots ]] && mountpoint -q /.snapshots; then
+        log_err "/.snapshots is another file system or subvolume, not @snapshots; unmount it and run the installer again"
+        return 1
+    fi
+    # An fstab line that mounts anything else at /.snapshots (the nested
+    # .snapshots deleted below, a subvolume by id alone) would be mounted
+    # at the next boot instead of @snapshots, or fail and stop it in
+    # emergency mode: it goes first, before anything is deleted.
+    local found
+    local -a stale=()
+    if ! found=$(fstab_other_snapshots_lines "$uuid" "$dev"); then
+        log_err "/etc/fstab could not be read"
+        return 1
+    fi
+    [[ -z $found ]] || mapfile -t stale <<<"$found"
+    if ((${#stale[@]})); then
+        local n
+        local -a edits=()
+        for n in "${stale[@]}"; do
+            log_warn "fstab line $n mounts something other than @snapshots at /.snapshots; it is kept as a comment and replaced"
+            edits+=(-e "${n}s|^|# simurvan: replaced, not @snapshots: |")
+        done
+        run sudo sed -i "${edits[@]}" /etc/fstab
+    fi
+    if [[ $mounted_root != /@snapshots ]]; then
         # create-config makes a nested .snapshots inside @; snapshots must
         # live outside @ so replacing @ keeps them. Deleted only while it
         # is empty: snapshots already taken there are never thrown away.
@@ -134,7 +156,7 @@ step_snapper_config() {
         log_err "/.snapshots is not the subvolume @snapshots after mounting it"
         return 1
     fi
-    if ! fstab_has_mount_point /.snapshots; then
+    if ! fstab_has_snapshots_line "$uuid" "$dev"; then
         append_fstab "UUID=$uuid	/.snapshots	btrfs	$opts	0 0"
     fi
     run sudo chmod 750 /.snapshots
@@ -150,15 +172,29 @@ nested_snapshots_subvolume() {
     ! mountpoint -q /.snapshots && [[ $(stat -c %i /.snapshots 2>/dev/null) == 256 ]]
 }
 
-# fstab_has_mount_point DIR: whether a line of fstab, not a comment, mounts
-# something at DIR (second field). A commented-out line must not count: the
-# step would then never write the line that boots /.snapshots. No fstab file
-# is "no line"; any other read error stops the step.
-fstab_has_mount_point() {
+# fstab_snapshots_lines UUID DEV WHICH: the numbers of fstab's lines, not
+# comments, that mount something at /.snapshots, and which of them: ours
+# (btrfs, the file system of / by UUID or device, the subvolume @snapshots
+# by name) or other (anything else). A commented-out line is no line; no
+# fstab file is no line; any other read error fails.
+fstab_snapshots_lines() {
     local fstab=$SIMURVAN_ROOT/etc/fstab
-    [[ -e $fstab ]] || return 1
-    awk -v dir="$1" '$1 !~ /^#/ && $2 == dir { found = 1 } END { exit !found }' "$fstab"
+    [[ -e $fstab ]] || return 0
+    awk -v uuid="$1" -v dev="$2" -v which="$3" '
+        $1 ~ /^#/ || $2 != "/.snapshots" { next }
+        {
+            src = $1
+            if (toupper(src) ~ /^UUID=/) src = "UUID=" tolower(substr(src, 6))
+            n = split($4, o, ",")
+            named = 0
+            for (i = 1; i <= n; i++) if (o[i] == "subvol=/@snapshots" || o[i] == "subvol=@snapshots") named = 1
+            ours = $3 == "btrfs" && named && (src == "UUID=" tolower(uuid) || src == dev)
+            if ((which == "ours") == ours) print NR
+        }' "$fstab"
 }
+
+fstab_has_snapshots_line() { [[ -n $(fstab_snapshots_lines "$1" "$2" ours) ]]; }
+fstab_other_snapshots_lines() { fstab_snapshots_lines "$1" "$2" other; }
 
 append_fstab() {
     if ((DRY_RUN)); then
