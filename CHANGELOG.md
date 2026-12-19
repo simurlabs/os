@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Removing an app waits for no update)
+
+- `simurvan apps remove` (the menu's Install section, ADR 0234) stopped Docker and ran `pacman -Rns` without the update lock, so an update's checks, its undo or a rollback could restore files beside the removal, or take back one already reported done; pacman's own lock covers only its transaction. It now holds the update lock from before Docker is stopped to pacman's end, taken only when no update or rollback was left unfinished, and never waited for: while one runs or waits for `--recover` it is refused at once (exit 1, nothing changed, Docker left running). `simurvan apps add` takes Podman's `docker` out under the same lock before its update.
+- Tests: `simurvan-cli` `apps::tests::remove_waits_for_no_update_and_changes_nothing_beside_one` (the lock held, an update and a rollback cut off: refused with nothing run; then Docker stopped and its packages out).
+
 ### Fixed (A new repository signing subkey goes out in two steps)
 
 - `docs/KEY-ROTATION.md` told a new repository signing subkey to go out like an extended one: the new secret in CI and the keyring with its public half in the same change. Every installed machine would then refuse the first database signed by it (`NO_PUBKEY`) before it could install the keyring that brings the subkey, and stop updating. The procedure is now two steps with a wait between: publish a keyring holding the new subkey's public half while CI still signs with the old one, wait until the machines have it (a stable soak, the keyring on testing and stable), then switch `REPO_SUBKEY_FPR` and the secret; a compromised subkey takes the same steps, shortened. `publish-github.sh` refuses a switch made early (the keyring the channel serves does not hold the subkey that signs). `tests/key_rotation_test.sh` held `REPO_SUBKEY_FPR` to be the key's only signing subkey, which refused step 1's committed keys; it now takes one of at most two.

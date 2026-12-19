@@ -651,6 +651,35 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry, pre: u32) -> Res
 /// Nothing in the way of an update: no unfinished one, no pacman running;
 /// kept modules an earlier update stopped short of putting back are back.
 fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    refuse_unfinished(m)?;
+    // Kept modules an update stopped short of putting back (a crash
+    // between pacman and the step after it).
+    crate::modules::unstash(m)?;
+    Ok(())
+}
+
+/// The update lock for a package change made outside `simurvan update`
+/// (`simurvan apps remove`, and the package `simurvan apps add` takes out
+/// before its update): held while the returned [`Lock`] lives, so no
+/// update, recovery or rollback can run its checks, undo or restore
+/// beside the change, and taken only when none was left unfinished. Never
+/// waited for: a held lock is refused at once.
+///
+/// # Errors
+///
+/// [`Error::Busy`] when an update, rollback or boot change holds the lock,
+/// an update or rollback was cut off and waits for `--recover`, a finished
+/// rollback waits for the restart, or pacman is running. Nothing has been
+/// changed then.
+pub fn lock_for_change<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
+    let held = lock(m)?;
+    refuse_unfinished(m)?;
+    Ok(held)
+}
+
+/// [`Error::Busy`] while an update or rollback is unfinished, a rollback
+/// waits for the restart, or pacman holds its lock. Reads only.
+fn refuse_unfinished<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     // The old root still runs after a rollback until the reboot (audit
     // SY-9): said here, not left to the layout check it happens to fail.
     crate::rollback::refuse_if_reboot_pending(m)?;
@@ -677,9 +706,6 @@ fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
             "pacman is running, or crashed and left {PACMAN_LOCK} behind; remove it only if no pacman is running"
         )));
     }
-    // Kept modules an update stopped short of putting back (a crash
-    // between pacman and the step after it).
-    crate::modules::unstash(m)?;
     Ok(())
 }
 
@@ -2041,7 +2067,7 @@ fn check_space<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 /// frees it for every copy.
 #[derive(Debug)]
 #[must_use = "the update lock is held only while this lives"]
-pub(crate) struct Lock(std::fs::File);
+pub struct Lock(std::fs::File);
 
 impl Drop for Lock {
     fn drop(&mut self) {

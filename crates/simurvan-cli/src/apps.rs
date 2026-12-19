@@ -9,8 +9,8 @@
 //! ID...` takes the packages out again, never one the base set (ADR 0222)
 //! or another installed app still uses.
 use serde::{Deserialize, Serialize};
-use simurvan_system::Arch;
 use simurvan_system::baseline;
+use simurvan_system::{Arch, Exec, Machine, update};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -372,10 +372,18 @@ pub fn add(ids: &[String]) -> ExitCode {
         }
     };
     if !plan.install.is_empty() {
-        for p in &plan.remove_first {
-            say!("Taking out {p}: Docker's own `docker` replaces it.");
-            if !run("pacman", &["-R", "--noconfirm", p]) {
-                return ExitCode::from(crate::EXIT_FAILED);
+        if !plan.remove_first.is_empty() {
+            // Under the update lock, as `apps remove` (its `remove_on`);
+            // freed before the update below takes it again.
+            let _lock = match update::lock_for_change(&Machine::system()) {
+                Ok(l) => l,
+                Err(e) => return crate::sys_cmds::fail(&e),
+            };
+            for p in &plan.remove_first {
+                say!("Taking out {p}: Docker's own `docker` replaces it.");
+                if !run("pacman", &["-R", "--noconfirm", p]) {
+                    return ExitCode::from(crate::EXIT_FAILED);
+                }
             }
         }
         say!("Installing {}", plan.install.join(" "));
@@ -409,9 +417,25 @@ pub fn remove(ids: &[String]) -> ExitCode {
             return ExitCode::from(crate::EXIT_FAILED);
         }
     };
-    let have = installed_now();
-    let arch = Arch::HOST;
-    let gone = match plan_remove(&c, ids, &have, &base_set(arch)) {
+    remove_on(&Machine::system(), &c, ids, &installed_now())
+}
+
+/// [`remove`] on `m`, whose programs it runs, with `have` installed.
+///
+/// The packages go out under the update lock, taken only when no update
+/// or rollback is unfinished ([`update::lock_for_change`]): pacman's own
+/// lock covers only its transaction, and an update's checks, undo or a
+/// rollback after it must never restore files beside this removal, or
+/// take back one already reported done. The lock is never waited for: a
+/// held one is refused at once (exit 1, docs/CLI.md), with nothing
+/// changed and Docker left running.
+fn remove_on<E: Exec>(
+    m: &Machine<E>,
+    c: &Catalog,
+    ids: &[String],
+    have: &BTreeSet<String>,
+) -> ExitCode {
+    let gone = match plan_remove(c, ids, have, &base_set(m.arch)) {
         Ok(g) => g,
         Err(e) => {
             tell!("{e}");
@@ -422,8 +446,13 @@ pub fn remove(ids: &[String]) -> ExitCode {
         say!("Nothing to remove.");
         return ExitCode::SUCCESS;
     }
+    let _lock = match update::lock_for_change(m) {
+        Ok(l) => l,
+        Err(e) => return crate::sys_cmds::fail(&e),
+    };
     if gone.iter().any(|p| p == "docker") {
-        let _ = run(
+        let _ = run_on(
+            m,
             "systemctl",
             &["disable", "--now", "docker.socket", "docker.service"],
         );
@@ -431,11 +460,26 @@ pub fn remove(ids: &[String]) -> ExitCode {
     say!("Removing {}", gone.join(" "));
     let mut args = vec!["-Rns", "--noconfirm"];
     args.extend(gone.iter().map(String::as_str));
-    if !run("pacman", &args) {
+    if !run_on(m, "pacman", &args) {
         return ExitCode::from(crate::EXIT_FAILED);
     }
     say!("Removed: {}", ids.join(" "));
     ExitCode::SUCCESS
+}
+
+/// [`run`] through `m`'s runner.
+fn run_on<E: Exec>(m: &Machine<E>, cmd: &str, args: &[&str]) -> bool {
+    match m.exec.live(cmd, args) {
+        Ok(0) => true,
+        Ok(code) => {
+            tell!("{cmd} {}: exit {code}", args.join(" "));
+            false
+        }
+        Err(e) => {
+            tell!("{cmd}: {e}");
+            false
+        }
+    }
 }
 
 #[cfg(test)]
@@ -559,6 +603,85 @@ mod tests {
         let have = set(&["krita", "qt6ct"]);
         let gone = plan_remove(&c, &ids(&["krita"]), &have, &BTreeSet::new()).expect("plan");
         assert_eq!(gone, ids(&["krita", "qt6ct"]));
+    }
+
+    /// Records the programs it is asked to run; each one succeeds.
+    #[derive(Default)]
+    struct Ran(std::cell::RefCell<Vec<String>>);
+    impl Exec for Ran {
+        fn output(&self, program: &str, args: &[&str]) -> Result<String, simurvan_system::Error> {
+            self.0
+                .borrow_mut()
+                .push(format!("{program} {}", args.join(" ")));
+            Ok(String::new())
+        }
+        fn live(&self, program: &str, args: &[&str]) -> Result<i32, simurvan_system::Error> {
+            self.output(program, args).map(|_| 0)
+        }
+    }
+
+    fn machine(root: &Path) -> Machine<Ran> {
+        Machine {
+            root: root.to_path_buf(),
+            exec: Ran::default(),
+            arch: Arch::X86_64,
+        }
+    }
+
+    /// Audit (root boundaries): `apps remove` stopped Docker and ran
+    /// `pacman -Rns` without the update lock, so an update's checks, undo
+    /// or a rollback could restore files beside the removal. It now takes
+    /// the lock, refused at once while held or while an update or a
+    /// rollback is unfinished, with nothing run.
+    #[test]
+    fn remove_waits_for_no_update_and_changes_nothing_beside_one() {
+        let cat = Catalog::parse(CATALOG).expect("apps.json");
+        let have = set(&["docker", "docker-compose", "docker-buildx"]);
+        let tmp = tempfile::tempdir().unwrap();
+        let m = machine(tmp.path());
+
+        // An update holds the lock: refused, Docker left running.
+        let lock_dir = tmp.path().join("run/simurvan/lock");
+        std::fs::create_dir_all(&lock_dir).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(lock_dir.join("update"))
+            .unwrap();
+        held.try_lock().unwrap();
+        let code = remove_on(&m, &cat, &ids(&["docker"]), &have);
+        assert_eq!(code, ExitCode::from(crate::EXIT_FAILED));
+        assert!(m.exec.0.borrow().is_empty(), "{:?}", m.exec.0.borrow());
+        drop(held);
+
+        // An update cut off before its verdict: refused until --recover.
+        let journal = tmp.path().join("var/lib/simurvan/update");
+        std::fs::create_dir_all(&journal).unwrap();
+        std::fs::write(journal.join("journal"), "version=1\nphase=pacman\npre=6\n").unwrap();
+        let code = remove_on(&m, &cat, &ids(&["docker"]), &have);
+        assert_eq!(code, ExitCode::from(crate::EXIT_FAILED));
+        assert!(m.exec.0.borrow().is_empty(), "{:?}", m.exec.0.borrow());
+        std::fs::remove_file(journal.join("journal")).unwrap();
+
+        // A rollback cut off: refused too.
+        let snaps = tmp.path().join(".snapshots");
+        std::fs::create_dir_all(&snaps).unwrap();
+        std::fs::write(snaps.join(".simurvan-rollback"), "x").unwrap();
+        let code = remove_on(&m, &cat, &ids(&["docker"]), &have);
+        assert_eq!(code, ExitCode::from(crate::EXIT_FAILED));
+        assert!(m.exec.0.borrow().is_empty(), "{:?}", m.exec.0.borrow());
+        std::fs::remove_file(snaps.join(".simurvan-rollback")).unwrap();
+
+        // Nothing in the way: Docker stopped, then its packages out, and
+        // the lock free again for the next update.
+        let code = remove_on(&m, &cat, &ids(&["docker"]), &have);
+        assert_eq!(code, ExitCode::SUCCESS);
+        let ran = m.exec.0.borrow().clone();
+        assert_eq!(ran.len(), 2, "{ran:?}");
+        assert!(ran[0].starts_with("systemctl disable --now docker.socket"));
+        assert!(ran[1].starts_with("pacman -Rns --noconfirm docker"));
+        assert!(update::lock_for_change(&m).is_ok());
     }
 
     #[test]
