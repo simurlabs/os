@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (doctor: fwupd's settings on a fresh install)
+
+- `simurvan doctor` run without sudo no longer says a fresh install is not up to date because `/etc/fwupd/fwupd.conf` is missing: the file is there, readable by root only (as fwupd keeps it). A settings file doctor cannot read is now "not checked", with `sudo simurvan doctor` to check it, and `simurvan update` never writes over a file it could not read.
+- Tests: `crates/simurvan-system` (baseline).
+
 ### Fixed (The lock screen's guard; ADR 0243)
 
 - A lock screen that crashes no longer leaves the "lock screen app died" screen with nothing to type into: it is started again, the other way of drawing next (with the GPU or in software), up to four times, and the way that worked is used for the rest of the session. A notification says when it keeps failing.
