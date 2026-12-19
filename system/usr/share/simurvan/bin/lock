@@ -128,7 +128,8 @@ software_conf() {
     [[ -r $conf ]] || return 0
     grep -qE '^[[:space:]]*blur_passes[[:space:]]*=[[:space:]]*0*[1-9]' "$conf" || return 0
     local dir out=$RUN/hyprlock-software.conf
-    dir=$(dirname -- "$(readlink -f -- "$conf")")
+    dir=$(readlink -f -- "$conf") || return 0 # unresolvable: no copy, their file as it is
+    dir=$(dirname -- "$dir")
     dir=${dir//\\/\\\\}
     dir=${dir//&/\\&}
     dir=${dir//|/\\|}
@@ -159,7 +160,10 @@ if $guard; then
             remember "$mode"
             exit 0
         fi
-        case $rc in 129 | 130 | 143) exit 0 ;; esac
+        case $rc in
+            129 | 130 | 143) exit 0 ;; # hung up, interrupted or terminated: asked to end
+            *) ;; # a crash or an error: told below, then started again
+        esac
         say "the lock screen ($mode) ended with status $rc (try $try of $TRIES)"
         if ! hyprctl -j monitors >/dev/null 2>&1; then
             say "Hyprland is gone; the lock screen is not started again"
