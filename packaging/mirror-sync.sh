@@ -28,6 +28,8 @@ shopt -s inherit_errexit
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=repo.conf
 source "$HERE/repo.conf"
+# shellcheck source=signature.sh
+source "$HERE/signature.sh"
 die() { printf 'mirror-sync: %s\n' "$*" >&2; exit 1; }
 say() { printf '==> %s\n' "$*"; }
 
@@ -108,8 +110,11 @@ sync_channel() {
         # A mismatch is most often one of the pair cached from before the
         # last publish (seen 2026-11-30, Packages (aarch64) run 46315236235): stale, so tried
         # again; a real forgery fails every try and is never copied.
-        gpg --batch --verify "$d/$REPO_NAME.$n.sig" "$d/$REPO_NAME.$n" 2>/dev/null ||
-            stale "$REPO_NAME.$n (does not match its signature)"
+        # packaging/signature.sh's rule, by a key of REPO_TRUSTED_FPRS
+        # (SIG_TRUSTED_FPRS in tests): gpg exits 0 for an expired or
+        # revoked key's signature.
+        sigerr=$(sig_verify "$d/$REPO_NAME.$n.sig" "$d/$REPO_NAME.$n") ||
+            stale "$REPO_NAME.$n (does not match its signature: $sigerr)"
     done
     # FILENAME, SHA256SUM and CSIZE of every package, as the signed
     # database has them (one desc file per package).

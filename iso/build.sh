@@ -289,6 +289,8 @@ install -Dm644 "$ROOT/packaging/repo.conf" "$S/packaging/repo.conf"
 # against the snapshot's libraries.
 # shellcheck source=../packaging/repo.conf disable=SC1091
 source "$ROOT/packaging/repo.conf"
+# shellcheck source=../packaging/signature.sh disable=SC1091
+source "$ROOT/packaging/signature.sh"
 mkdir -p "$S/pkgs"
 # curl retries a timeout or a 5xx (bounded); a 404 means not published.
 own_get() { curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 -o "$1" "$2"; }
@@ -302,12 +304,18 @@ own_pkg() { # own_pkg NAME CACHE_DIR: published, cached, or to be built (own_ext
         own_get "$WORK/$name.pkg.sig" "$REPO_URL/$REPO_CHANNEL/$file.sig"; then
         gnupg=$(mktemp -d)
         gpg --homedir "$gnupg" --batch --quiet --import "$ROOT/packaging/simurvan-keyring/simurvan.asc" 2>/dev/null
-        if gpg --homedir "$gnupg" --batch --verify "$WORK/$name.pkg.sig" "$WORK/$name.pkg" 2>/dev/null; then
+        # One good signature by a key of REPO_TRUSTED_FPRS, not expired
+        # or revoked (packaging/signature.sh): gpg exits 0 for those, and
+        # the package goes into the image without its signature.
+        if sigerr=$(export GNUPGHOME=$gnupg && sig_verify "$WORK/$name.pkg.sig" "$WORK/$name.pkg"); then
             install -m644 "$WORK/$name.pkg" "$S/pkgs/$file"
-            say "using the published $file"
+            say "using the published $file (signed by $sigerr)"
         else
-            die "the published $file does not match its signature"
+            gpgconf --homedir "$gnupg" --kill all 2>/dev/null || :
+            rm -rf -- "$gnupg"
+            die "the published $file does not match its signature: $sigerr"
         fi
+        gpgconf --homedir "$gnupg" --kill all 2>/dev/null || :
         rm -rf -- "$gnupg"
     elif [[ -n $cache && -s $cache/$file ]]; then
         # Built by an earlier run from this PKGBUILD on this snapshot.

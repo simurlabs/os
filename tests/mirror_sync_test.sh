@@ -30,6 +30,9 @@ export GNUPGHOME=$work/gnupg
 mkdir -m700 "$GNUPGHOME"
 gpg --batch --quiet --quick-gen-key --passphrase '' 'throwaway <test@simurvan.invalid>' ed25519 sign never 2>/dev/null
 gpg --batch --armor --export >"$work/key.asc"
+# The throwaway key stands in for the repository's (packaging/signature.sh).
+SIG_TRUSTED_FPRS=$(gpg --batch --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+export SIG_TRUSTED_FPRS
 
 src=$work/src/testing
 mkdir -p "$src"

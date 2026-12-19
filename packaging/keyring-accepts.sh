@@ -81,21 +81,14 @@ if ((holds)); then
     exit 0
 fi
 
+# sig_verify falls back to repo.conf's keys when given none: never here.
+[[ -n $trusted ]] || die "$name trusts no key: a machine holding it would refuse every signature"
 while (($#)); do
     sig=$1 file=$2
     shift 2
-    rc=0
-    status=$(gpg --batch --status-fd 1 --verify -- "$sig" "$file" 2>/dev/null) || rc=$?
-    # gpg says ERRSIG and NO_PUBKEY for a key it does not hold: name it.
-    if k=$(awk '$1 == "[GNUPG:]" && $2 == "NO_PUBKEY" { print $3; exit }' <<<"$status") && [[ -n $k ]]; then
-        die "$(basename -- "$sig"): signed by the key $k, which $name does not hold (NO_PUBKEY); a machine holding it would refuse it"
+    if ! signer=$(sig_verify "$sig" "$file" "${trusted//$'\n'/ }"); then
+        die "$(basename -- "$sig"): $signer, in $name; a machine holding it would refuse it"
     fi
-    if ! signer=$(sig_signer "$status"); then
-        die "$(basename -- "$sig"): $signer; a machine holding $name would refuse it"
-    fi
-    ((rc == 0)) || die "$(basename -- "$sig"): gpg refuses it (exit $rc); a machine holding $name would too"
-    grep -qxF -- "$signer" <<<"$trusted" ||
-        die "$(basename -- "$sig"): signed by $signer, which $name does not trust; a machine holding it would refuse it"
     ! grep -qxF -- "$signer" <<<"$revoked" ||
         die "$(basename -- "$sig"): signed by $signer, which $name revokes; a machine holding it would refuse it"
 done

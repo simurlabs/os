@@ -189,7 +189,10 @@ jobs:
           mkdir -p cut
           curl -fsSL -o cut/db "$REPO_URL/testing/$REPO_NAME.db"
           curl -fsSL -o cut/db.sig "$REPO_URL/testing/$REPO_NAME.db.sig"
-          gpg --batch --verify cut/db.sig cut/db
+          # One good signature by a trusted key, not expired or revoked
+          # (packaging/signature.sh): gpg exits 0 for those.
+          . packaging/signature.sh
+          sig_verify cut/db.sig cut/db
           for f in $(tar -xzOf cut/db --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print }'); do
             for s in "" .sig; do
               curl -fsSL --retry 3 -o "cut/$f$s" "$REPO_URL/testing/$f$s"

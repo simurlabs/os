@@ -62,6 +62,8 @@ shopt -s inherit_errexit
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=repo.conf
 source "$HERE/repo.conf"
+# shellcheck source=signature.sh
+source "$HERE/signature.sh"
 die() { printf 'publish: %s\n' "$*" >&2; exit 1; }
 say() { printf '==> %s\n' "$*"; }
 
@@ -119,6 +121,14 @@ if ((NONFREE_CHANNEL)); then
     export DB_NAME=$NONFREE_NAME   # packaging/make-repo.sh names the database by it
 fi
 [[ -n ${GH_TOKEN:-} ]] || die "GH_TOKEN is not set"
+# Who may have signed what is already published or handed over: a key the
+# repository trusts (SIG_TRUSTED_FPRS in tests), or the key this publish
+# signs with. Each signature is held to packaging/signature.sh's rule, as
+# gpg exits 0 for one by a key that has expired or is revoked.
+trusted=${SIG_TRUSTED_FPRS:-$REPO_TRUSTED_FPRS}
+if [[ -n ${KEY_FPR:-} ]]; then
+    trusted+=" $(gpg --batch --with-colons --list-keys "$KEY_FPR" 2>/dev/null | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; exit }')"
+fi
 API=${PUBLISH_API:-https://api.github.com}/repos/$REPO_GITHUB
 UPLOADS=${PUBLISH_UPLOADS:-https://uploads.github.com}/repos/$REPO_GITHUB
 REPO_URL=${PUBLISH_REPO_URL:-$REPO_URL}
@@ -259,7 +269,7 @@ upload() { # upload FILE NAME
 if [[ $CHANNEL == candidates ]]; then
     for p in "$@"; do
         b=$(basename -- "$p")
-        gpg --batch --verify "$p.sig" "$p" 2>/dev/null || die "$b: no valid signature next to it"
+        sigerr=$(sig_verify "$p.sig" "$p" "$trusted") || die "$b: no valid signature next to it: $sigerr"
         upload "$p" "$b"
         upload "$p.sig" "$b.sig"
     done
@@ -292,8 +302,8 @@ if [[ ${EXACT:-} != 1 ]]; then
     fi
 fi
 if [[ -f $repo/$REPO_NAME.db.tar.gz ]]; then
-    gpg --batch --verify "$repo/$REPO_NAME.db.tar.gz.sig" "$repo/$REPO_NAME.db.tar.gz" 2>/dev/null ||
-        die "the published $CHANNEL database does not match its signature; refusing to build on it"
+    sigerr=$(sig_verify "$repo/$REPO_NAME.db.tar.gz.sig" "$repo/$REPO_NAME.db.tar.gz" "$trusted") ||
+        die "the published $CHANNEL database does not match its signature ($sigerr); refusing to build on it"
 fi
 
 # A package file is named by its version and, once published, never
@@ -438,8 +448,8 @@ fi
 if [[ -z $current_db ]] && fetch_asset "$ring_assets" "$MAIN_DB.db" "$work/current.db"; then
     fetch_asset "$ring_assets" "$MAIN_DB.db.sig" "$work/current.db.sig" ||
         die "the $ring_ch release has $MAIN_DB.db without its signature"
-    gpg --batch --verify "$work/current.db.sig" "$work/current.db" 2>/dev/null ||
-        die "the published $ring_ch database does not match its signature"
+    sigerr=$(sig_verify "$work/current.db.sig" "$work/current.db" "$trusted") ||
+        die "the published $ring_ch database does not match its signature ($sigerr)"
     current_db=$work/current.db
 fi
 now_ring=''
