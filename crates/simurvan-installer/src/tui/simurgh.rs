@@ -2062,7 +2062,17 @@ mod tests {
     /// of a shared runner too, only ever adds to it). A frame slow in
     /// itself, its work or anything it waits on, is slow in every run. It
     /// stops at the first run within [`FRAME_BUDGET`].
-    fn frame_time<T>(mut draw: impl FnMut() -> T) -> (std::time::Duration, T) {
+    fn frame_time<T>(draw: impl FnMut() -> T) -> (std::time::Duration, T) {
+        frame_time_within(FRAME_BUDGET, draw)
+    }
+
+    /// [`frame_time`], stopping at the first run within `budget`. A zero
+    /// budget is never met, so every timed run is made whatever the
+    /// clock reads.
+    fn frame_time_within<T>(
+        budget: std::time::Duration,
+        mut draw: impl FnMut() -> T,
+    ) -> (std::time::Duration, T) {
         let mut fastest = std::time::Duration::MAX;
         let mut drawn = None;
         for _ in 0..TIMED_RUNS {
@@ -2074,7 +2084,7 @@ mod tests {
             let waited = waited_for_a_cpu().saturating_sub(waited);
             fastest = fastest.min(took.saturating_sub(waited));
             drawn = Some(frame);
-            if fastest < FRAME_BUDGET {
+            if fastest < budget {
                 break;
             }
         }
@@ -2499,12 +2509,14 @@ mod tests {
         assert!(beat(n, raise_for(top(80, 25))).pose.stand[0] != 0.0);
         let stood_up = || STOOD_UP.with(std::cell::Cell::get);
         let mut per_run = Vec::new();
-        let _ = frame_time(|| {
+        // No run is within a zero budget, so every timed run is made. A
+        // sleep past the budget did not force that: the time a thread
+        // waited for a CPU, taken off each run, can overlap the sleep on
+        // a busy machine, so a run could read as within the budget.
+        let _ = frame_time_within(std::time::Duration::ZERO, || {
             let before = stood_up();
             let c = flap_canvas(80, 25, n, n);
             per_run.push(stood_up() - before);
-            // Over the budget, so every timed run is made.
-            std::thread::sleep(FRAME_BUDGET);
             c
         });
         assert_eq!(per_run, [1; TIMED_RUNS]);
