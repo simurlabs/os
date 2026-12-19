@@ -53,6 +53,13 @@ pub struct Screen {
     /// The rotation now, as Wayland numbers it (0 normal, 1 90°, 2 180°,
     /// 3 270°; 4–7 flipped), kept by every rule the panel writes.
     pub transform: u8,
+    /// The screen's native mode (`[width, height]`): the DRM connector's
+    /// preferred mode, which the kernel lists first in sysfs (ADR 0238).
+    /// `None` when sysfs does not name the connector.
+    pub native: Option<[u32; 2]>,
+    /// Every mode no larger than [`Screen::native`] (ADR 0238), plus the
+    /// mode the screen has now; all of them when the native mode is
+    /// unknown or no mode fits under it.
     pub modes: Vec<Mode>,
 }
 
@@ -78,12 +85,40 @@ pub fn scales_for(w: u32, h: u32) -> Vec<u32> {
         .collect()
 }
 
+/// Each connected connector's native mode, from sysfs under `sys`
+/// (`class/drm/cardN-<connector>/modes`). The kernel sorts a connector's
+/// modes with the preferred one first (`drm_mode_sort`): the panel's
+/// native timing on a real screen, the host window's size on a virtual
+/// GPU (vmwgfx, `virtio_gpu`), which also advertises standard modes far
+/// above it. A connector with no preferred mode lists its largest first,
+/// which caps nothing: the old behaviour.
+pub fn native_modes(sys: &Path) -> Vec<(String, (u32, u32))> {
+    crate::machine::screens(sys)
+        .into_iter()
+        .map(|s| (s.output, s.px))
+        .collect()
+}
+
+/// Whether a mode fits under the native one: neither side larger. Both
+/// are as the connector reports them, before any rotation.
+pub fn fits(w: u32, h: u32, native: (u32, u32)) -> bool {
+    w <= native.0 && h <= native.1
+}
+
 /// The panel's view of hyprctl's screens: the modes deduplicated (one per
-/// size and rate), largest first, each with its scales.
-pub fn screens(monitors: &[HyprMonitor]) -> Vec<Screen> {
+/// size and rate), capped at each screen's native mode (ADR 0238, see
+/// [`native_modes`], read from `sys`), largest first, each with its
+/// scales.
+pub fn screens(monitors: &[HyprMonitor], sys: &Path) -> Vec<Screen> {
+    let native = native_modes(sys);
     monitors
         .iter()
         .map(|m| {
+            let nat = native
+                .iter()
+                .find(|(o, _)| *o == m.name)
+                .map(|(_, px)| *px)
+                .filter(|&(w, h)| w > 0 && h > 0);
             let mut modes: Vec<Mode> = Vec::new();
             for (w, h, hz) in m.available_modes.iter().filter_map(|s| parse_mode(s)) {
                 let hz = (hz * 100.0).round() / 100.0;
@@ -99,6 +134,23 @@ pub fn screens(monitors: &[HyprMonitor]) -> Vec<Screen> {
                     refresh: hz,
                     scales: scales_for(w, h),
                 });
+            }
+            if let Some(n) = nat {
+                // The mode the screen has now stays listed even above the
+                // native one (a rule chosen before), so the panel shows it.
+                let now = |x: &Mode| {
+                    x.width == m.width
+                        && x.height == m.height
+                        && (x.refresh - (m.refresh_rate * 100.0).round() / 100.0).abs() < 0.01
+                };
+                let capped: Vec<Mode> = modes
+                    .iter()
+                    .filter(|x| fits(x.width, x.height, n) || now(x))
+                    .cloned()
+                    .collect();
+                if capped.iter().any(|x| fits(x.width, x.height, n)) {
+                    modes = capped;
+                }
             }
             if modes.is_empty() {
                 modes.push(Mode {
@@ -132,6 +184,7 @@ pub fn screens(monitors: &[HyprMonitor]) -> Vec<Screen> {
                 internal: crate::machine::is_internal(&m.name),
                 disabled: m.disabled,
                 transform: m.transform,
+                native: nat.map(|(w, h)| [w, h]),
                 modes,
             }
         })
@@ -330,7 +383,7 @@ pub fn list() -> ExitCode {
         Ok(m) => m,
         Err(c) => return c,
     };
-    match serde_json::to_string(&screens(&m)) {
+    match serde_json::to_string(&screens(&m, Path::new("/sys"))) {
         Ok(j) => crate::emit(&(j + "\n")).err().unwrap_or(ExitCode::SUCCESS),
         Err(e) => {
             eprintln!("error: {e}");
@@ -385,7 +438,7 @@ pub fn try_change(
         Ok(found) => found,
         Err(code) => return code,
     };
-    let all = screens(&found);
+    let all = screens(&found, Path::new("/sys"));
     let Some(screen) = all.iter().find(|x| x.name == output) else {
         eprintln!("error: no screen {output}");
         return ExitCode::from(EXIT_USAGE);
@@ -542,11 +595,103 @@ mod tests {
         serde_json::from_str(json).expect("json")
     }
 
+    /// A sysfs with no DRM connector: the native mode is unknown.
+    fn nosys() -> PathBuf {
+        PathBuf::from("/nonexistent/simurvan-test-sys")
+    }
+
+    /// A sysfs with one connected connector whose modes file is `modes`,
+    /// preferred first, as the kernel writes it.
+    fn sys_with(t: &Path, output: &str, modes: &str) -> PathBuf {
+        let d = t.join(format!("class/drm/card0-{output}"));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("status"), "connected\n").unwrap();
+        std::fs::write(d.join("modes"), modes).unwrap();
+        t.to_path_buf()
+    }
+
+    /// `VMware`'s virtual GPU in a 1920x1080 window: hyprctl lists the
+    /// standard modes vmwgfx advertises up to 2560x1600 too.
+    const VMWARE: &str = r#"[{"name":"Virtual-1","make":"VMware","model":"Virtual","width":2560,"height":1600,"refreshRate":60.0,"scale":1.0,"availableModes":["2560x1600@60.00Hz","2560x1440@60.00Hz","1920x1440@60.00Hz","1920x1200@60.00Hz","1920x1080@60.00Hz","1600x1200@60.00Hz","1280x800@60.00Hz","1024x768@60.00Hz"]}]"#;
+
+    #[test]
+    fn modes_above_the_native_one_are_not_offered() {
+        // ADR 0238: the connector's preferred mode is 1920x1080; nothing
+        // larger on either side is listed, except the mode it has now.
+        let t = tempfile::tempdir().unwrap();
+        let sys = sys_with(
+            t.path(),
+            "Virtual-1",
+            "1920x1080\n2560x1600\n2560x1440\n1920x1440\n1920x1200\n1600x1200\n1280x800\n1024x768\n",
+        );
+        let s = screens(&mon(VMWARE), &sys);
+        assert_eq!(s[0].native, Some([1920, 1080]));
+        let m: Vec<_> = s[0].modes.iter().map(|m| (m.width, m.height)).collect();
+        assert_eq!(
+            m,
+            vec![(2560, 1600), (1920, 1080), (1280, 800), (1024, 768)],
+            "the current 2560x1600 stays, nothing else above 1920x1080"
+        );
+        // A screen at its native mode lists nothing above it.
+        let at_native = VMWARE.replace(
+            "\"width\":2560,\"height\":1600",
+            "\"width\":1920,\"height\":1080",
+        );
+        let s = screens(&mon(&at_native), &sys);
+        let m: Vec<_> = s[0].modes.iter().map(|m| (m.width, m.height)).collect();
+        assert_eq!(m, vec![(1920, 1080), (1280, 800), (1024, 768)]);
+        // try refuses what the list does not offer.
+        assert!(check_choice(&s[0], 2560, 1440, 60.0, 120).is_err());
+        assert!(check_choice(&s[0], 1920, 1080, 60.0, 120).is_ok());
+    }
+
+    #[test]
+    fn every_screen_is_capped_at_its_own_native_mode() {
+        // An external monitor beside the laptop: each by its connector.
+        let t = tempfile::tempdir().unwrap();
+        let sys = sys_with(t.path(), "eDP-1", "2880x1800\n1920x1200\n");
+        sys_with(t.path(), "HDMI-A-1", "1920x1080\n3840x2160\n2560x1440\n");
+        let json = r#"[
+          {"name":"eDP-1","width":2880,"height":1800,"refreshRate":120.0,"scale":1.8,"availableModes":["2880x1800@120.00Hz","1920x1200@60.00Hz"]},
+          {"name":"HDMI-A-1","width":1920,"height":1080,"refreshRate":60.0,"scale":1.0,"availableModes":["3840x2160@30.00Hz","2560x1440@60.00Hz","1920x1080@60.00Hz","1280x720@60.00Hz"]}
+        ]"#;
+        let s = screens(&mon(json), &sys);
+        let m: Vec<_> = s[1].modes.iter().map(|m| (m.width, m.height)).collect();
+        assert_eq!(m, vec![(1920, 1080), (1280, 720)]);
+        assert_eq!(
+            s[0].modes.len(),
+            2,
+            "the laptop's own modes are all native or below"
+        );
+    }
+
+    #[test]
+    fn an_unknown_native_mode_caps_nothing() {
+        // No sysfs entry, or one whose first mode fits under no mode
+        // hyprctl lists: every mode, as before ADR 0238.
+        let s = screens(&mon(VMWARE), &nosys());
+        assert_eq!(s[0].native, None);
+        assert_eq!(s[0].modes.len(), 8);
+        let t = tempfile::tempdir().unwrap();
+        let sys = sys_with(t.path(), "Virtual-1", "800x600\n");
+        let s = screens(&mon(VMWARE), &sys);
+        assert_eq!(s[0].modes.len(), 8);
+        // A connector not connected tells nothing either.
+        let t = tempfile::tempdir().unwrap();
+        let sys = sys_with(t.path(), "Virtual-1", "1920x1080\n");
+        std::fs::write(
+            t.path().join("class/drm/card0-Virtual-1/status"),
+            "disconnected\n",
+        )
+        .unwrap();
+        assert_eq!(screens(&mon(VMWARE), &sys)[0].modes.len(), 8);
+    }
+
     const LAPTOP: &str = r#"[{"name":"eDP-1","make":"BOE","model":"0x0BCA","description":"BOE 0x0BCA","width":2880,"height":1800,"refreshRate":120.0,"x":0,"y":0,"scale":1.8,"availableModes":["2880x1800@120.00Hz","2880x1800@60.00Hz","1920x1200@60.00Hz","2880x1800@120.00Hz"]}]"#;
 
     #[test]
     fn modes_are_parsed_deduplicated_and_largest_first() {
-        let s = screens(&mon(LAPTOP));
+        let s = screens(&mon(LAPTOP), &nosys());
         assert_eq!(s[0].title, "BOE 0x0BCA");
         assert_eq!(s[0].scale, 216);
         let m: Vec<_> = s[0].modes.iter().map(|m| (m.width, m.refresh)).collect();
@@ -570,7 +715,7 @@ mod tests {
 
     #[test]
     fn a_choice_the_screen_cannot_show_is_refused() {
-        let s = screens(&mon(LAPTOP));
+        let s = screens(&mon(LAPTOP), &nosys());
         assert!(check_choice(&s[0], 2880, 1800, 60.0, 180).is_ok());
         assert!(check_choice(&s[0], 3840, 2160, 60.0, 120).is_err());
         assert!(
@@ -598,9 +743,12 @@ mod tests {
             "{}",
             turned(&r, 1)
         );
-        let s = screens(&mon(
-            r#"[{"name":"eDP-1","width":2560,"height":1600,"refreshRate":60.0,"scale":2.0,"transform":3}]"#,
-        ));
+        let s = screens(
+            &mon(
+                r#"[{"name":"eDP-1","width":2560,"height":1600,"refreshRate":60.0,"scale":2.0,"transform":3}]"#,
+            ),
+            &nosys(),
+        );
         assert_eq!(s[0].transform, 3);
     }
 

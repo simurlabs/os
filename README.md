@@ -22,6 +22,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands 
 
 - Add the night theme as the default: deep blue-black, parchment text, a saffron accent, by [@itscallssh](https://github.com/itscallssh)
 - Make every corner square across the shell, with one knob for the window and panel border, by [@itscallssh](https://github.com/itscallssh)
+- Display modes up to each screen's native resolution, on the laptop and every external monitor, so a virtual GPU's oversized modes are never offered, by [@itscallssh](https://github.com/itscallssh)
 - All supported apps follow the theme: the GTK 4 and GTK 3 apps, btop, bat, fzf, LazyGit, mpv, imv, LazyDocker, Zed, qutebrowser and the Qt apps' palette in the theme's colours, Code, Firefox, Signal, Obsidian and Telegram in its dark or light, dark or light switching live, Chromium's new profiles on the GTK theme, by [@itscallssh](https://github.com/itscallssh)
 - The Yaru icon theme for the desktop's icons, in Nautilus and the Simurvan menu's apps, with Adwaita behind it: our own package from its pinned release, on the ISO, by [@itscallssh](https://github.com/itscallssh)
 - Simurvan's Neovim: our own configuration, whole with no network from the first start (plugins, parsers and language servers from packages, nothing downloaded), coloured by the desktop's theme and recoloured the moment it changes, with debugging, tests, Git and a Persian-layout Normal mode, by [@itscallssh](https://github.com/itscallssh)

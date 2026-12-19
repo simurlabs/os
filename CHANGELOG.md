@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Display modes up to the screen's native one; ADR 0238)
+
+- The Display page lists only the resolutions up to each screen's own (native) one, on the laptop's panel and on every external monitor. Virtual GPUs (VMware, virtio) and some monitors offer modes above the screen itself, which only gave a blurred, slower picture. The native mode is the one the screen prefers, as the kernel reports it; when it is unknown every mode is listed as before, and the mode a screen has now is always listed.
+- A screen plugged in later comes up at its native mode (unchanged, now held by a test).
+- `simurvan monitors list` gives each screen's `native` mode; `simurvan monitors try` refuses a mode above it.
+- Tests: `monitor_panel` unit tests on fixture sysfs trees, `tests/hypr_lua_check.py`.
+
 ### Added (All supported apps follow the theme; ADR 0237)
 
 - All supported apps follow the desktop theme. In its colours: Nautilus, the calculator, Papers and the other GTK 4 apps (libadwaita), Disks and the other GTK 3 apps, btop, bat (with Neovim's syntax colours), fzf, LazyGit, mpv and imv, and from the Install section LazyDocker (in the terminal's colours, chosen per theme), Zed (a `Simurvan` theme), qutebrowser and the Qt apps' palette (through qt6ct, which the Qt apps now bring; the session uses it where it is installed). In its dark or light: Code (placed setting), Firefox, Tor Browser, Signal, Obsidian and Telegram by their own defaults; GIMP and Discord when you choose it in them (GIMP's "System" colours, Discord's "Sync with computer"); Vivaldi's window does not follow it on Linux yet (Vivaldi's bug VB-129862). Changing the theme in Appearance switches running libadwaita apps between dark and light at once, recolours btop, fzf, LazyGit and bat in the terminal, and gives every app the new colours when it starts again. Every new pair of text and background is checked at WCAG AA for all ten themes.

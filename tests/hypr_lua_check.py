@@ -165,7 +165,11 @@ hl = setmetatable({
     end
     return {}
   end,
-  monitor = function(t) check_fields("hl.monitor", t, monitorspec) end,
+  monitor = function(t)
+    check_fields("hl.monitor", t, monitorspec)
+    -- ADR 0238: the mode each rule asks for, said below.
+    if type(t) == "table" then io.write("MONITOR '" .. tostring(t.output) .. "' " .. tostring(t.mode) .. "\n") end
+  end,
   env = function(k, v)
     if type(k) ~= "string" or type(v) ~= "string" then err("hl.env: needs two strings") end
     -- ADR 0181: what a file asked of SIMURVAN_ADOPT_FRAME, said below.
@@ -418,6 +422,20 @@ def main():
             print(f"error: the portal's file chooser is not kept on the screen: {[l for l in out if l.startswith('WRULE ^xdg')]}", file=sys.stderr)
             return 1
         print("ok: a file chooser floats centred and never larger than its screen")
+
+        # ADR 0238: every screen, the one plugged in later too, comes up at
+        # its native (preferred) mode: the rule for all screens says
+        # "preferred", and no rule asks for the largest mode a screen lists
+        # ("highres", "highrr"), which on a virtual GPU is above the window.
+        mons = [l for l in out if l.startswith("MONITOR ")]
+        if "MONITOR '' preferred" not in mons:
+            print(f"error: the rule for every screen must be mode = \"preferred\": {mons}", file=sys.stderr)
+            return 1
+        above = [l for l in mons if l.split()[-1].startswith(("highres", "highrr"))]
+        if above:
+            print(f"error: a monitor rule asks for a mode above the native one: {above}", file=sys.stderr)
+            return 1
+        print("ok: every screen comes up at its native (preferred) mode")
 
         # 2. The user's own files: a later layer wins (apps before keys), a
         # missing file is silent, a broken one is printed and the rest loads.
