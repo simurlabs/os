@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Turning firmware updates off always turns the daily check off)
+
+- `simurvan firmware consent on|off` wrote the answer, the LVFS remote and `fwupd-refresh.timer` one after another with nothing between two changes: an on that had written its answer could enable the remote and the timer after an off had finished, leaving daily checks on with the answer no. A change now holds one lock from its first write to fwupd's restart; a second waits up to 5 s for it, then is refused with nothing changed.
+- Tests: `simurvan-system` `firmware::tests::a_consent_change_never_runs_beside_another`.
+
 ### Fixed (A hardware check never writes over an update's driver results)
 
 - `simurvan hardware check --apply` (at every boot) read the hardware record, merged what it found and wrote the whole file back with no lock, while an update writes the same file (the modules a row builds and the kernels held back): one could write back a record read before the other's change, losing driver results or newly found devices. Both now hold one lock on the record from the read to the write. Each holds it for milliseconds; a writer waits at most 2 s for another, then leaves the record as it is (at boot: said, exit 0, the next boot checks again), so a boot is never held up behind it.

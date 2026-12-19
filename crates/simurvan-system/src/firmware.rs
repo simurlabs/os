@@ -620,17 +620,34 @@ pub fn status_json(st: &Status) -> Value {
 
 // ---- Changing things (root)
 
-/// Turn consent on or off: the answer, the LVFS remote, fwupd's timer.
-/// Returns what was done, in a line.
+/// The lock a consent change holds from its first write to fwupd's
+/// restart, in the update lock's private directory: two changes never
+/// interleave, so the answer, the remote and the timer always end as the
+/// last one left them (an on whose timer was enabled after an off had
+/// finished left daily checks running with the answer no).
+pub const CONSENT_LOCK: &str = "firmware-consent";
+/// How long a change waits for another to finish (a timer and fwupd's
+/// restart, a second or two) before it is refused.
+const CONSENT_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Turn consent on or off: the answer, the LVFS remote, fwupd's timer, all
+/// under [`CONSENT_LOCK`]. Returns what was done, in a line.
 ///
 /// # Errors
-/// Not root; the answer or the remote's file cannot be written. A timer
-/// that cannot be changed is an error too, after the remote: the line
-/// says what is left.
+/// Not root; another change still holds the lock after a short wait
+/// ([`Error::Busy`], nothing changed); the answer or the remote's file
+/// cannot be written. A timer that cannot be changed is an error too,
+/// after the remote: the line says what is left.
 pub fn set_consent<E: Exec>(m: &Machine<E>, yes: bool) -> Result<String, Error> {
     if !m.is_root() {
         return Err(Error::NotRoot);
     }
+    let Some(_held) = crate::update::lock_named(&m.root, CONSENT_LOCK, CONSENT_LOCK_WAIT)? else {
+        return Err(Error::Busy(
+            "firmware updates are being turned on or off already; nothing changed, try again in a moment"
+                .into(),
+        ));
+    };
     let lvfs = m.path(LVFS_CONF);
     let text = std::fs::read_to_string(&lvfs)
         .or_else(|_| std::fs::read_to_string(m.path(SHIPPED_LVFS_CONF)))
@@ -1245,6 +1262,44 @@ mod tests {
             std::fs::read_to_string(r.0.path().join(LVFS_CONF.trim_start_matches('/')))
                 .is_ok_and(|t| !remote_enabled(&t))
         );
+    }
+
+    /// Audit (root boundaries): two consent changes interleaved (an on
+    /// wrote yes, an off finished, then the on enabled the remote and the
+    /// timer), leaving daily checks on with the answer no. A change now
+    /// holds [`CONSENT_LOCK`] throughout: while another holds it, nothing
+    /// is written and no timer is touched.
+    #[test]
+    fn a_consent_change_never_runs_beside_another() {
+        let r = Root::new();
+        r.root_user().consent(false);
+        let dir = r.0.path().join("run/simurvan/lock");
+        std::fs::create_dir_all(&dir).expect("lock dir");
+        let other = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("firmware-consent"))
+            .expect("lock file");
+        other.try_lock().expect("the lock is free");
+        let m = r.machine(Script::default());
+        let e = set_consent(&m, true).expect_err("refused");
+        assert!(matches!(e, Error::Busy(_)), "{e}");
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        assert_eq!(read_consent(r.0.path()), Consent::No);
+        assert!(
+            std::fs::read_to_string(r.0.path().join(LVFS_CONF.trim_start_matches('/')))
+                .is_ok_and(|t| !remote_enabled(&t))
+        );
+        drop(other);
+        let m = r.machine(
+            Script::default()
+                .code("systemctl unmask fwupd-refresh.timer", 0)
+                .code("systemctl enable --now fwupd-refresh.timer", 0)
+                .code("systemctl try-restart fwupd.service", 0),
+        );
+        assert!(set_consent(&m, true).is_ok());
+        assert_eq!(read_consent(r.0.path()), Consent::Yes);
     }
 
     #[test]
