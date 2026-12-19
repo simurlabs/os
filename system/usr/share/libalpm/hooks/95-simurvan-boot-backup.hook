@@ -1,0 +1,31 @@
+# Simurvan: copy the kernel files of /boot into the root subvolume after
+# every transaction that can change them, so each snapshot carries the
+# kernel and initramfs that match its modules (see simurvan-system, boot.rs).
+# Runs after 90-mkinitcpio-install.hook (hooks run in file name order); the
+# triggers are mkinitcpio's, plus kernel removal and CPU microcode.
+
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = usr/lib/initcpio/*
+Target = usr/lib/firmware/*
+Target = usr/lib/modules/*/extramodules/
+Target = usr/lib/modules/*/vmlinuz
+Target = usr/src/*/dkms.conf
+Target = usr/lib/systemd/systemd
+Target = usr/lib/systemd/systemd-udevd
+Target = usr/lib/modprobe.d/
+Target = boot/*-ucode.img
+
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = mkinitcpio
+
+[Action]
+Description = Keeping a copy of the kernel files for snapshots (Simurvan)...
+When = PostTransaction
+Exec = /usr/bin/simurvan boot backup

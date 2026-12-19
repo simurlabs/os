@@ -1,0 +1,29 @@
+# Simurvan: confirm a new kernel after its trial boot (Limine, ADR 0021).
+# After an update that changed the kernel, the next boot starts it once
+# (LoaderEntryOneShot) while the previous kernel stays the default. When
+# that boot gets this far, the new kernel becomes the default; when the
+# machine came back on the previous kernel instead, that is recorded for
+# `simurvan doctor`. It also answers a move from systemd-boot to Limine
+# that waits for its trial boot (`simurvan boot migrate`). With nothing
+# pending this does not run.
+
+# Ordered after basic.target: by then the kernel, its initramfs, the root
+# file system and udev have done their part, which is what a new kernel's
+# trial must show. (After multi-user.target it would wait for every
+# long-running oneshot of that target; the ISO E2E test found it never ran
+# while the test itself, a oneshot, waited for it.)
+
+[Unit]
+Description=Simurvan: confirm a new kernel after its first boot
+After=basic.target simurvan-update-recover.service
+ConditionPathExists=|/boot/simurvan/trial
+ConditionPathExists=|/boot/simurvan/limine-pending
+ConditionPathExists=|/boot/simurvan/migration
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/simurvan boot check
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+# Simurvan: after a kernel was upgraded or removed, put its modules back as
+# a directory no package owns, while a boot entry can still start that
+# kernel; remove kept modules no entry needs any more (ADR 0021, amendment
+# of 2026-11-30). Runs before 95-simurvan-boot-backup.hook, so the snapshot
+# after an update carries them.
+
+[Trigger]
+Type = Path
+Operation = Upgrade
+Operation = Remove
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Keeping the previous kernel's modules (Simurvan)...
+When = PostTransaction
+Exec = /usr/bin/simurvan boot modules-restore

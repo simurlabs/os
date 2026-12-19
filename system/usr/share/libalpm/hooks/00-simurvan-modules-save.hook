@@ -1,0 +1,17 @@
+# Simurvan: before a kernel is upgraded or removed, copy every installed
+# kernel's modules aside, so the boot entry that still starts the previous
+# kernel (a slot, after a failed trial or a cut-off update) finds them
+# (ADR 0021, amendment of 2026-11-30). 94-simurvan-modules-restore.hook puts
+# them back. A copy that fails stops the transaction before it begins.
+
+[Trigger]
+Type = Path
+Operation = Upgrade
+Operation = Remove
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Keeping a copy of the kernel modules (Simurvan)...
+When = PreTransaction
+Exec = /usr/bin/simurvan boot modules-save
+AbortOnFail
