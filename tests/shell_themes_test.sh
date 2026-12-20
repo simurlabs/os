@@ -85,14 +85,17 @@ ok("Esc puts the theme in use back", re.search(r'Key_Escape\) \{\s*win\.leave\(\
 ok("closed any other way, the theme in use comes back", re.search(r'\} else \{ // Closed any way but Enter.{0,80}?Themes\.putBack\(\);', room) is not None)
 # Greptile on #300: Enter on the theme in use after trying others puts
 # the theme in use back (with its chosen accent), never the tried copy.
-ok("keeping the theme already in use, or with nothing tried, puts it back as it is", re.search(r'function keep\(name\) \{ root\.wanted = ""; // Nothing tried: nothing changes \(By hour stays on\)\. if \(!Theme\.trying \|\| \(name === Appearance\.choice\.theme && !Appearance\.choice\.by_hour\)\) \{ Theme\.putBack\(\); return; \} Theme\.keepWearing\(\);', svc) is not None)
+ok("keeping the theme already in use, or with nothing picked, puts it back as it is", re.search(r'function keep\(name\) \{ const picked = root\.picked; root\.wanted = ""; if \(!picked \|\| \(name === Appearance\.choice\.theme && !Appearance\.choice\.by_hour\)\) \{ Theme\.putBack\(\); return; \} Theme\.keepWearing\(\);', svc) is not None)
+# Greptile on #300: a theme picked while its colours are still being
+# rendered counts as picked, and a late render never undoes a choice.
+ok("a theme still rendering counts as picked", 'readonly property bool picked: wanted !== "" || Theme.trying' in svc)
 # Greptile on #300: an accent chosen while a theme is tried keeps that
 # theme with the accent; By hour ends the trying first. Both show at once.
 ok("an accent chosen while trying keeps the theme tried, with it", "function chooseAccent(name, accent)" in svc and "Appearance.set({ theme: name, by_hour: false, accent: accent })" in svc
    and "Appearance.set({ accent" not in room and room.count("Themes.chooseAccent(win.current.name") >= 3)
 # Greptile on #300: with nothing tried, an accent is only an accent: By
 # hour and the theme stay as they are.
-ok("with nothing tried, an accent leaves the theme and By hour alone", re.search(r'function chooseAccent\(name, accent\) \{ if \(!Theme\.trying\) \{ Appearance\.set\(\{ accent: accent \}\); return; \}', svc) is not None)
+ok("with nothing picked, an accent leaves the theme and By hour alone, and no late render follows", re.search(r'function chooseAccent\(name, accent\) \{ const picked = root\.picked; root\.wanted = ""; if \(!picked\) \{ Appearance\.set\(\{ accent: accent \}\); return; \}', svc) is not None)
 ok("with By hour on, the room opens on the theme showing", "inUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in room and "Themes.indexOf(win.inUse)" in room)
 ok("By hour ends the trying first", "function toggleByHour() { root.putBack(); Appearance.set({ by_hour: !Appearance.choice.by_hour });" in svc
    and "Appearance.set({ by_hour" not in room and room.count("Themes.toggleByHour()") >= 2)

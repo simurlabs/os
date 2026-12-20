@@ -60,12 +60,16 @@ Singleton {
         root.wanted = "";
         Theme.putBack();
     }
-    // Enter on the theme already in use puts it back as it is, with its
-    // chosen accent, never the tried copy in the theme's own.
+    // A theme was picked on this visit: worn already, or still being
+    // rendered (a key pressed before its colours came).
+    readonly property bool picked: wanted !== "" || Theme.trying
+    // Enter keeps the theme picked. Nothing picked, or the theme already
+    // in use: it is put back as it is, with its chosen accent (By hour
+    // stays on), never the tried copy in the theme's own.
     function keep(name) {
+        const picked = root.picked;
         root.wanted = "";
-        // Nothing tried: nothing changes (By hour stays on).
-        if (!Theme.trying || (name === Appearance.choice.theme && !Appearance.choice.by_hour)) {
+        if (!picked || (name === Appearance.choice.theme && !Appearance.choice.by_hour)) {
             Theme.putBack();
             return;
         }
@@ -75,17 +79,18 @@ Singleton {
             by_hour: false
         });
     }
-    // An accent chosen while a theme is tried is chosen for that theme:
-    // both are kept, and the theme file brings them in together.
-    // With nothing tried it is only an accent: the theme and By hour stay.
+    // An accent chosen while a theme is picked is chosen for that theme:
+    // both are kept, and the theme file brings them in together. With
+    // nothing picked it is only an accent: the theme and By hour stay.
     function chooseAccent(name, accent) {
-        if (!Theme.trying) {
+        const picked = root.picked;
+        root.wanted = "";
+        if (!picked) {
             Appearance.set({
                 accent: accent
             });
             return;
         }
-        root.wanted = "";
         Theme.keepWearing();
         Appearance.set({
             theme: name,
