@@ -108,6 +108,7 @@ Singleton {
         else if (kind === "panel") Ui.open(name);
         else if (kind === "shell" && name === "projects") Ui.toggleSwitcher();
         else if (kind === "shell" && name === "focus") Focus.toggle();
+        else if (kind === "shell" && name === "themes") Ui.themes();
         else if (kind === "shell" && name === "barmode") Ui.toggleBarMode();
         else if (kind === "shell" && name === "bartop") Ui.setBarEdge("top");
         else if (kind === "shell" && name === "barbottom") Ui.setBarEdge("bottom");

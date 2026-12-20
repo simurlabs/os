@@ -2,6 +2,7 @@
 
 name = "soar"
 display_name = "Soar"
+description = "Dusk, gold"
 variant = "dark"
 wallpaper = "soar.jpg"
 

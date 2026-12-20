@@ -102,6 +102,7 @@ Singleton {
         root.barMode = false;
         root.switcher = false;
         root.parentPage = from || "";
+        root.themesOpen = false;
         root.page = name;
     }
     function toggle(name) {
@@ -131,11 +132,28 @@ Singleton {
     property string menuPage: ""
     // The group the menu opens on ("" for the top; the IPC's `menu setup`).
     property string menuGroup: ""
-    onLauncherOpenChanged: if (!launcherOpen) { menuPage = ""; menuGroup = ""; }
+    onLauncherOpenChanged: { if (launcherOpen) themesOpen = false; else { menuPage = ""; menuGroup = ""; } }
+    // The Themes room is one surface among the others (ADR 0251): any of
+    // them opening, by key, IPC or click, closes it (and puts back what it
+    // was trying).
+    onBarModeChanged: if (barMode) themesOpen = false
+    onSwitcherChanged: if (switcher) themesOpen = false
+    onPageChanged: if (page !== "") themesOpen = false
     function launcher() {
+        root.themesOpen = false;
         root.page = "";
         root.switcher = false;
         root.launcherOpen = !root.launcherOpen;
+    }
+    // The Themes room (ADR 0251): SUPER+SHIFT+T, the menu's Themes or the
+    // theme tile. One surface at a time: the menu and a panel close.
+    property bool themesOpen: false
+    function themes() {
+        root.page = "";
+        root.switcher = false;
+        root.barMode = false;
+        root.launcherOpen = false;
+        root.themesOpen = !root.themesOpen;
     }
     function toggleSwitcher() {
         root.page = "";

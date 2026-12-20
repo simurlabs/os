@@ -157,10 +157,10 @@ PanelWindow {
         } else
             Menu.open(it);
     }
-    // A live tile, opened: its panel, or Appearance inside the card.
+    // A live tile, opened: its panel, or the Themes room (ADR 0251).
     function openTile(id) {
         if (id === "theme") {
-            Ui.menuPage = "appearance";
+            Ui.themes();
             return;
         }
         Ui.launcherOpen = false;
@@ -216,7 +216,7 @@ PanelWindow {
             return Status.dnd ? "On" : "Off";
         case "toggle:night":
             return Status.nightLight ? "On" : "Off";
-        case "menu:appearance":
+        case "shell:themes":
             return MenuText.themeName(Theme.data.name);
         case "menu:keyboard":
             return Keyboard.currentShort;

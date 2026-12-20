@@ -2,6 +2,7 @@
 
 name = "dawn"
 display_name = "Dawn"
+description = "Light, pearl dawn"
 variant = "light"
 wallpaper = "dawn.jpg"
 

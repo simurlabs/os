@@ -2,6 +2,7 @@
 
 name = "sunset"
 display_name = "Sunset"
+description = "Ember dusk, coral"
 variant = "dark"
 wallpaper = "sunset.jpg"
 

@@ -46,21 +46,25 @@ ok("the shell keeps a choice through the backend", '["simurvan", "appearance", "
 ok("By hour ticks the backend each minute", '["simurvan", "appearance", "tick"]' in ap and "interval: 60000" in ap)
 ok("a change made elsewhere is watched, not polled", "appearance.json" in ap and "watchChanges: true" in ap)
 ok("the page holds no choice of its own", not re.search(r'^\s*property (string|int|bool) (theme|accent|border|gaps|text|wallpaper|byHour)\b', view, re.M))
-ok("every choice on the page goes through Appearance.set", view.count("Appearance.set(") >= 7)
+room = re.sub(r"\s+", " ", rd("shell/launcher/ThemeRoom.qml"))
+themes_svc = re.sub(r"\s+", " ", rd("shell/services/Themes.qml"))
+ok("every choice on the page goes through Appearance.set", view.count("Appearance.set(") >= 6 and themes_svc.count("Appearance.set(") >= 3 and "Appearance.set({ theme: name, by_hour: false })" in themes_svc)
 ok("nothing on the page opens a file or a terminal", not re.search(r'xdg-open|foot|\.lua"|nvim|"code"', view + ap))
 
 rs = rd("crates/simurvan-cli/src/appearance_panel.rs")
 acc = dict((a, (d.upper(), l.upper())) for a, d, l in re.findall(r'\("([a-z]+)", "(#[0-9A-Fa-f]{6})", "(#[0-9A-Fa-f]{6})"\)', rs))
 ok("the backend has six accents", len(acc) == 6)
-qml = dict((a, (d.upper(), l.upper())) for a, d, l in re.findall(r'id: "([a-z]+)", title: "[^"]+", color: "(#[0-9A-Fa-f]{6})", light: "(#[0-9A-Fa-f]{6})"', view))
-ok("the page shows the backend's accents, dark and light", acc and qml == acc)
+qml = dict((a, (d.upper(), l.upper())) for a, d, l in re.findall(r'id: "([a-z]+)", title: "[^"]+", color: "(#[0-9A-Fa-f]{6})", light: "(#[0-9A-Fa-f]{6})"', room))
+ok("the Themes room shows the backend's accents, dark and light (ADR 0251)", acc and qml == acc)
 # ADR 0231: the page's theme squares are the backend's themes, by their
 # names now (a square named by an earlier name showed it and previewed the
 # first theme in its place).
 blk = rs[rs.find("pub const THEMES"):]
 themes_rs = re.findall(r'"([a-z]+)"', blk[:blk.find("];")])
-themes_qml = re.findall(r'\{ id: "([a-z]+)", title: "[^"]+", note:', view)
-ok("the page's themes are the backend's, by name", themes_rs and themes_qml == themes_rs)
+# ADR 0251: the Themes room holds no list of its own: it reads the
+# backend's, in the backend's order.
+ok("the room's themes are the backend's, in its order", themes_rs and '["simurvan", "theme", "list", "--json"]' in themes_svc
+   and "for name in appearance_panel::THEMES" in rd("crates/simurvan-cli/src/main.rs") and not re.search(r'id: "(night|sunset)", title:', view + room))
 
 main = rd("crates/simurvan-cli/src/main.rs")
 sent = set(re.findall(r'(--[a-z-]+)"', ap))

@@ -1194,3 +1194,61 @@ fn project_suggest_and_folder_answer_the_new_project_panel() {
     assert_eq!(v["branch"], "dev");
     assert_eq!(v["project"], serde_json::Value::Null);
 }
+
+/// ADR 0251: the Themes room reads every theme from `theme list --json`,
+/// in its order, each with its words, dark or light, picture and the
+/// colours its card is drawn in.
+#[test]
+fn theme_list_json_gives_the_themes_room_every_theme_in_its_order() {
+    let o = simurvan(&["theme", "list", "--json"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    let list = v.as_array().expect("a list");
+    let names: Vec<&str> = list.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "night",
+            "porcelain",
+            "lapis",
+            "soar",
+            "calm",
+            "sunrise",
+            "lagoon",
+            "valley",
+            "dawn",
+            "sunset"
+        ]
+    );
+    for t in list {
+        let name = t["name"].as_str().unwrap();
+        assert!(!t["display_name"].as_str().unwrap().is_empty(), "{name}");
+        assert!(
+            !t["description"].as_str().unwrap().is_empty(),
+            "{name}: words"
+        );
+        assert!(
+            ["dark", "light"].contains(&t["variant"].as_str().unwrap()),
+            "{name}"
+        );
+        for k in [
+            "base", "surface", "raised", "border", "text", "muted", "accent",
+        ] {
+            let c = t["colors"][k].as_str().unwrap_or_default();
+            assert!(c.len() == 7 && c.starts_with('#'), "{name}: {k} = {c}");
+        }
+        match t["wallpaper"].as_str() {
+            Some(w) => assert!(
+                w.starts_with("/usr/share/simurvan/wallpapers/"),
+                "{name}: {w}"
+            ),
+            None => assert!(t["wallpaper"].is_null(), "{name}"),
+        }
+    }
+    let sunset = list.iter().find(|t| t["name"] == "sunset").unwrap();
+    assert_eq!(
+        sunset["wallpaper"],
+        "/usr/share/simurvan/wallpapers/sunset.jpg"
+    );
+    assert_eq!(sunset["description"], "Ember dusk, coral");
+}

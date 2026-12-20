@@ -567,9 +567,24 @@
    "keys": "tools"
   },
   {
+   "id": "shell:themes",
+   "title": "Themes",
+   "words": "themes theme dark light night day by hour accent colour color palette try look",
+   "icon": "brush",
+   "group": "style",
+   "key": [
+    "SUPER",
+    "SHIFT",
+    "T"
+   ],
+   "bind": "SHIFT + T",
+   "do": "shell:themes",
+   "keys": "system"
+  },
+  {
    "id": "menu:appearance",
    "title": "Appearance",
-   "words": "appearance theme dark light night accent colour color border gaps text size font wallpaper background look",
+   "words": "appearance border gaps text size font wallpaper background edge look",
    "icon": "brush",
    "group": "style"
   },

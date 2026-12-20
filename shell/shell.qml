@@ -66,6 +66,11 @@ ShellRoot {
         model: Quickshell.screens
         Launcher {}
     }
+    // ADR 0251: the Themes room, made once per screen like the menu.
+    Variants {
+        model: Quickshell.screens
+        ThemeRoom {}
+    }
     // ADR 0193: what a key just changed, for a moment.
     Variants {
         model: shellRoot.drawNothing ? [] : Quickshell.screens
@@ -104,6 +109,8 @@ ShellRoot {
         // back by scripts and the installed system's test (ADR 0228).
         function page(): string { return Ui.page; }
         function projects(): void { Ui.toggleSwitcher(); }
+        // The Themes room (ADR 0251).
+        function themes(): void { Ui.themes(); }
         // The notification centre (ADR 0194).
         function notifications(): void { Ui.toggle("notifications"); Ui.keysShown = true; }
         function focus(): void { Focus.toggle(); }

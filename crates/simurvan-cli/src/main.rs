@@ -640,8 +640,13 @@ enum ProjectCmd {
 
 #[derive(Debug, Subcommand)]
 enum ThemeCmd {
-    /// List built-in themes.
-    List,
+    /// List built-in themes; with --json, in the order the Themes room
+    /// shows them, each with its words, picture and colours (ADR 0251).
+    List {
+        /// As JSON, for the Themes room.
+        #[arg(long)]
+        json: bool,
+    },
     /// Check every built-in theme for contrast (WCAG AA).
     Check,
     /// Render a theme for an app (hyprland, foot, fuzzel, quickshell, mako, hyprlock, nvim, gtk4,
@@ -705,7 +710,13 @@ enum ConfigCmd {
 
 fn theme(t: ThemeCmd) -> ExitCode {
     match t {
-        ThemeCmd::List => theme_list(),
+        ThemeCmd::List { json } => {
+            if json {
+                theme_list_json()
+            } else {
+                theme_list()
+            }
+        }
         ThemeCmd::Check => theme_check(),
         ThemeCmd::Render {
             target,
@@ -1148,6 +1159,58 @@ fn theme_list() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// The themes as the Themes room reads them (ADR 0251): in the room's
+/// order, each with its name, words, dark or light, picture (a full path,
+/// or null) and the colours its card is drawn in.
+fn theme_list_json() -> ExitCode {
+    let mut out = Vec::new();
+    for name in appearance_panel::THEMES {
+        let t = match load_theme(name) {
+            Ok(t) => t,
+            Err(code) => return code,
+        };
+        out.push(theme_card(&t));
+    }
+    match serde_json::to_string(&out) {
+        Ok(text) => match emit(&format!("{text}\n")) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(code) => code,
+        },
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(EXIT_FAILED)
+        }
+    }
+}
+
+/// One theme as the Themes room draws its card.
+fn theme_card(t: &simurvan_theme::Theme) -> serde_json::Value {
+    let c = &t.colors;
+    let hex = |x: simurvan_theme::Rgb| format!("#{}", x.hex());
+    serde_json::json!({
+        "name": t.name,
+        "display_name": t.display_name,
+        "description": t.description.clone().unwrap_or_default(),
+        "variant": match t.variant {
+            simurvan_theme::Variant::Dark => "dark",
+            simurvan_theme::Variant::Light => "light",
+        },
+        "wallpaper": t
+            .wallpaper
+            .as_deref()
+            .map(|w| format!("{}/{w}", simurvan_theme::WALLPAPER_DIR)),
+        "colors": {
+            "base": hex(c.base),
+            "surface": hex(c.surface),
+            "raised": hex(c.raised),
+            "border": hex(c.border),
+            "text": hex(c.text),
+            "muted": hex(c.muted),
+            "accent": hex(c.accent),
+        },
+    })
 }
 
 fn theme_check() -> ExitCode {

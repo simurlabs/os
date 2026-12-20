@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The Themes room; ADR 0251)
+
+- SUPER+SHIFT+T opens the Themes room: every theme as a small desktop in one row over your desktop. Moving along the row tries the theme on the whole shell at once; Enter keeps it, Esc puts yours back. The accent and By hour are chosen there too; Appearance keeps the border, gaps, edge, text size and wallpaper, and opens the room.
+- `simurvan theme list --json`, and a theme file's optional `description`.
+
 ### Changed (The lock screen is one field; ADR 0250)
 
 - The lock screen is now the desktop's wallpaper, blurred whole under a quiet veil, and one square card: the password field. What you type draws one line in the accent, growing from the middle; the card's foot names the keyboard layout you are typing in, and Caps Lock is said under it when on. No clock, date, name or picture.

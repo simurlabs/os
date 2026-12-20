@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.services
 import qs.components
+import "../services/MenuText.js" as MenuText
 
 // Appearance, inside the Simurvan menu (proposal for ADR 0195): the menu's
 // card turns into it (the menu's "Appearance", or typing a setting's name),
@@ -36,33 +37,10 @@ FocusScope {
         Appearance.set({ wallpaper: ps[(i + 1) % ps.length] });
     }
 
-    readonly property var themes: [
-        { id: "night", title: "Night", note: "Night, saffron", base: "#14171D", surface: "#1A1D24", raised: "#222630", border: "#323745", text: "#ECE6D8", accent: "#D9B66C" },
-        { id: "porcelain", title: "Porcelain", note: "Light, cobalt", base: "#F6F3EC", surface: "#FFFDF8", raised: "#ECEFF5", border: "#D6DCE8", text: "#13203F", accent: "#1D44C2" },
-        { id: "lapis", title: "Lapis", note: "Dark, lapis", base: "#0C1430", surface: "#131D3F", raised: "#1B2752", border: "#2B3B6E", text: "#EEF1F8", accent: "#86A8FF" },
-        { id: "soar", title: "Soar", note: "Dusk, Simurgh's gold", wallpaper: true, base: "#17152A", surface: "#1D1B33", raised: "#26233F", border: "#39355A", text: "#F1E8E4", accent: "#F4B987" },
-        { id: "calm", title: "Calm", note: "Quiet dusk, apricot", wallpaper: true, base: "#181A26", surface: "#1E202E", raised: "#262938", border: "#363A4E", text: "#E7E2E0", accent: "#E8B79A" },
-        { id: "sunrise", title: "Sunrise", note: "Sea-teal, honey", wallpaper: true, base: "#0F1C20", surface: "#142429", raised: "#1B2E34", border: "#2A444C", text: "#EEF2EC", accent: "#EED79A" },
-        { id: "lagoon", title: "Lagoon", note: "Lagoon, sun gold", wallpaper: true, base: "#0C1A1D", surface: "#112226", raised: "#182C31", border: "#264248", text: "#F6EFE2", accent: "#F0B25E" },
-        { id: "valley", title: "Valley", note: "Night-blue, meadow", wallpaper: true, base: "#101726", surface: "#151E30", raised: "#1D273C", border: "#2C3A56", text: "#EEF1F6", accent: "#7FB3F0" },
-        { id: "dawn", title: "Dawn", note: "Light, pearl dawn", wallpaper: true, base: "#FBF7F3", surface: "#F7F1ED", raised: "#F2EBE6", border: "#D9CCC6", text: "#2A2F45", accent: "#365E92" },
-        { id: "sunset", title: "Sunset", note: "Ember dusk, coral", wallpaper: true, base: "#1A1216", surface: "#21171C", raised: "#2A1E24", border: "#3F2D35", text: "#F7EBE4", accent: "#F5BC7A" }
-    ]
-    readonly property var accents: [
-        { id: "theme", title: "The theme's", color: "" },
-        { id: "saffron", title: "Saffron", color: "#D9B66C", light: "#8A6414" },
-        { id: "teal", title: "Teal", color: "#5FC4B8", light: "#0A6E6D" },
-        { id: "pomegranate", title: "Pomegranate", color: "#EE7B6E", light: "#B23A2E" },
-        { id: "pistachio", title: "Pistachio", color: "#A3C76F", light: "#4E6E1C" },
-        { id: "rose", title: "Rose", color: "#E595B3", light: "#A33A64" },
-        { id: "lapis", title: "Lapis", color: "#86A8FF", light: "#1D44C2" }
-    ]
-    readonly property var t: themes.find(x => x.id === theme) || themes[0]
-    readonly property color ink: {
-        const a = accents.find(x => x.id === accent);
-        // The same pair the backend puts on (appearance_panel.rs ACCENTS).
-        return a && a.color !== "" ? (root.theme === "porcelain" ? a.light : a.color) : t.accent;
-    }
+    // The picture and the theme's colours are the theme in use (the
+    // Themes room, ADR 0251, chooses it); the page draws its choices on them.
+    readonly property var t: ({ base: Theme.base, surface: Theme.surface, raised: Theme.raised, border: Theme.border, text: Theme.text, wallpaper: Theme.wallpaper })
+    readonly property color ink: Theme.accent
 
     ColumnLayout {
         id: col
@@ -86,66 +64,26 @@ FocusScope {
             Layout.preferredHeight: 150
         }
 
-        // Theme: the ten squares and By hour, four to a row.
-        SectionTitle { Layout.fillWidth: true; text: "Theme" }
-        GridLayout {
+        // The theme, its accent and By hour live in the Themes room (ADR
+        // 0251), where each is tried on the whole desktop first.
+        RowLayout {
             Layout.fillWidth: true
-            columns: 4
-            columnSpacing: 8
-            rowSpacing: 8
-            Repeater {
-                model: root.themes
-                Swatch {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    chosen: !root.byHour && root.theme === modelData.id
-                    title: modelData.title
-                    note: modelData.note
-                    fill: modelData.base
-                    card: modelData.surface
-                    mark: modelData.accent
-                    onPicked: Appearance.set({ by_hour: false, theme: modelData.id })
-                }
-            }
-            Swatch {
+            spacing: 10
+            ColumnLayout {
                 Layout.fillWidth: true
-                chosen: root.byHour
-                title: "By hour"
-                note: "Porcelain " + root.ch.day_from + ", Night " + root.ch.night_from
-                fill: "#F6F3EC"
-                card: "#14171D"
-                mark: "#D9B66C"
-                split: true
-                onPicked: Appearance.set({ by_hour: true })
-            }
-        }
-
-        // Accent: the theme's own, or one of six.
-        SectionTitle { Layout.fillWidth: true; text: "Accent"; note: (root.accents.find(x => x.id === root.accent) || {}).title || "" }
-        Row {
-            Layout.fillWidth: true
-            spacing: 6
-            Repeater {
-                model: root.accents
-                Rectangle {
-                    required property var modelData
-                    width: 34; height: 34
-                    color: "transparent"
-                    border.color: root.accent === modelData.id ? Theme.text : Theme.border
-                    border.width: root.accent === modelData.id ? 2 : Theme.borderWidth
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.name: "Accent: " + modelData.title
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 6
-                        color: modelData.color !== "" ? modelData.color : root.t.accent
-                        Rectangle { visible: modelData.id === "theme"; anchors.fill: parent; anchors.margins: 6; color: root.t.surface }
-                    }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Appearance.set({ accent: modelData.id }) }
-                    Keys.onSpacePressed: Appearance.set({ accent: modelData.id })
-                    FocusRing {}
+                spacing: 2
+                Label { text: "Theme"; strong: true }
+                Label {
+                    Layout.fillWidth: true
+                    text: (root.byHour ? "By hour" : MenuText.themeName(root.theme)) + " · chosen in the Themes room, SUPER+SHIFT+T"
+                    small: true
+                    color: Theme.muted
                 }
+            }
+            Button {
+                text: "Open Themes"
+                label: "Open the Themes room (SUPER+SHIFT+T)"
+                onClicked: Ui.themes()
             }
         }
 
@@ -238,41 +176,6 @@ FocusScope {
         }
     }
 
-    component Swatch: Rectangle {
-        id: sw
-        property bool chosen: false
-        property string title: ""
-        property string note: ""
-        property color fill
-        property color card
-        property color mark
-        property bool split: false
-        signal picked
-        implicitHeight: 86
-        color: sw.chosen ? Theme.accentSoft : "transparent"
-        border.color: sw.chosen ? Theme.accent : Theme.border
-        border.width: sw.chosen ? 2 : Theme.borderWidth
-        activeFocusOnTab: true
-        Accessible.role: Accessible.RadioButton
-        Accessible.name: "Theme: " + title
-        Rectangle {
-            x: 8; y: 8
-            width: parent.width - 16
-            height: 40
-            color: sw.fill
-            Rectangle { visible: sw.split; anchors.right: parent.right; width: parent.width / 2; height: parent.height; color: sw.card }
-            Rectangle { visible: !sw.split; x: 8; y: 8; width: parent.width - 16; height: parent.height - 16; color: sw.card }
-            Rectangle { x: 8; anchors.bottom: parent.bottom; anchors.bottomMargin: 8; width: 18; height: 4; color: sw.mark }
-        }
-        Column {
-            x: 8; y: 54
-            Label { text: sw.title; strong: true; small: true }
-            Label { text: sw.note; small: true; color: Theme.muted; font.pixelSize: 10 }
-        }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sw.picked() }
-        Keys.onSpacePressed: sw.picked()
-        FocusRing {}
-    }
     // Under the pinned picture, the card's own colour, so rows scrolling
     // beneath it never show through the gap below it.
     Rectangle {
@@ -318,7 +221,7 @@ FocusScope {
             sourceSize.height: 150
             visible: status === Image.Ready
             source: root.wallpaper === "picture" ? "file://" + root.ch.wallpaper
-                  : root.t.wallpaper ? "file:///usr/share/simurvan/wallpapers/" + root.t.id + ".jpg" : ""
+                  : root.t.wallpaper ? "file://" + root.t.wallpaper : ""
         }
         // Two apps, side by side, with the gaps and the border chosen.
         Repeater {
