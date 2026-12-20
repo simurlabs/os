@@ -90,8 +90,14 @@ page_is() { # page_is PAGE: the shell answers and PAGE is open ("" none)
     now=$(qs_ipc page) || return 1
     [[ ${now//[[:space:]]/} == "$1" ]]
 }
-layer_up() { # layer_up NAMESPACE: a layer of that namespace is mapped
-    as_saman hyprctl -j layers 2>/dev/null | jq -e --arg n "$1" '[.. | objects | select(.namespace? == $n)] | length > 0' >/dev/null 2>&1
+layer_up() { # layer_up NAMESPACE: a layer of that namespace is on the screen
+    # The menu's and the panels' layers are always there (ADR 0245, 0246):
+    # closed on the background level ("0"), open on the overlay ("3").
+    # shellcheck disable=SC2016  # $n is jq's, not the shell's
+    local q='[.. | objects | select(.namespace? == $n)] | length > 0'
+    # shellcheck disable=SC2016
+    [[ $1 == simurvan-panel || $1 == simurvan-menu ]] && q='[.[]?.levels["3"]?[]? | select(.namespace? == $n)] | length > 0'
+    as_saman hyprctl -j layers 2>/dev/null | jq -e --arg n "$1" "$q" >/dev/null 2>&1
 }
 layer_gone() { ! layer_up "$1"; }
 keys() { # keys SPEC [PAUSE]: the runner types SPEC (qmp_shots.py), then a pause

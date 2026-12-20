@@ -101,6 +101,7 @@ FAMILY=$(find "$ROOT/shell/components" "$ROOT/shell/panels" "$ROOT/shell/launche
 mapfile -t FAMILY_FILES <<<"$FAMILY"
 check "the panels are the shell's surface: square, no frame, never unmapped" \
     bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && ! grep -qF "frame: true" "$1" && grep -qF "visible: true" "$1" && grep -qF "layer: open ? WlrLayer.Overlay : WlrLayer.Background" "$1" && grep -qF "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" "$1" && grep -qF "mask: open ? null : closedMask" "$1"' _ "$PANEL"
+check "the VM tests find an open panel on the overlay level, not just its layer" bash -c 'grep -qF "[[ \$1 == simurvan-panel || \$1 == simurvan-menu ]] && q=" "$1" && grep -qF ".levels[\"3\"]" "$1"' _ "$ROOT/tests/e2e/panels-guest.sh"
 check "the panels open with render-thread animators" bash -c 'grep -qF "OpacityAnimator {" "$1" && grep -qF "ScaleAnimator {" "$1" && ! grep -qE "NumberAnimation" "$1"' _ "$PANEL"
 check "no monospace and no capitals in the menu, the panels or their parts" \
     bash -c '! grep -nE "fontMono|JetBrains|text\.toUpperCase\(\)|Font\.AllUppercase|letterSpacing: [0-9]" "$@"' _ "${FAMILY_FILES[@]}"
