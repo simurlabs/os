@@ -102,6 +102,13 @@ mapfile -t FAMILY_FILES <<<"$FAMILY"
 check "the panels are the shell's surface: square, no frame, never unmapped" \
     bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && ! grep -qF "frame: true" "$1" && grep -qF "visible: true" "$1" && grep -qF "layer: open ? WlrLayer.Overlay : WlrLayer.Background" "$1" && grep -qF "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" "$1" && grep -qF "mask: open ? null : closedMask" "$1"' _ "$PANEL"
 check "the VM tests find an open panel on the overlay level, not just its layer" bash -c 'grep -qF "[[ \$1 == simurvan-panel || \$1 == simurvan-menu ]] && q=" "$1" && grep -qF ".levels[\"3\"]" "$1"' _ "$ROOT/tests/e2e/panels-guest.sh"
+check "a panel clips at the card's edge, not its padding, so focus rings stay whole" python3 - "$PANEL" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+room = re.search(r"Item \{\s*id: room\s*anchors\.fill: parent\s*clip: true", s)
+scope = re.search(r"FocusScope \{\s*id: scope\s*anchors\.fill: parent\s*anchors\.margins: 18\s*(\w+)", s)
+sys.exit(0 if room and scope and room.start() < scope.start() and scope.group(1) != "clip" else 1)
+PY
 check "the panels open with render-thread animators" bash -c 'grep -qF "OpacityAnimator {" "$1" && grep -qF "ScaleAnimator {" "$1" && ! grep -qE "NumberAnimation" "$1"' _ "$PANEL"
 check "no monospace and no capitals in the menu, the panels or their parts" \
     bash -c '! grep -nE "fontMono|JetBrains|text\.toUpperCase\(\)|Font\.AllUppercase|letterSpacing: [0-9]" "$@"' _ "${FAMILY_FILES[@]}"
@@ -216,6 +223,11 @@ if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
         local name=$1
         shift
         ipc "$@"; sleep 0.6; ipc "$@"; sleep 0.4
+        sleep 1
+        # Only the frames this run logs count: the lines already there are
+        # skipped, and a frame older than its call is no sample at all.
+        local seen
+        seen=$(grep -c "simurvan-$name: drawn" "$work/qs.log")
         : >"$work/calls-$name"
         for _ in $(seq 1 20); do
             date +%s%3N >>"$work/calls-$name"
@@ -225,8 +237,8 @@ if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
             sleep 0.3
         done
         sleep 1
-        grep -o "simurvan-$name: drawn [0-9]*" "$work/qs.log" | awk '{ print $3 }' | tail -n 20 >"$work/drawn-$name"
-        paste -d' ' "$work/calls-$name" "$work/drawn-$name" | awk 'NF == 2 { print $2 - $1 }' >"$work/opens-$name"
+        grep -o "simurvan-$name: drawn [0-9]*" "$work/qs.log" | awk '{ print $3 }' | tail -n "+$((seen + 1))" | head -n 20 >"$work/drawn-$name"
+        paste -d' ' "$work/calls-$name" "$work/drawn-$name" | awk 'NF == 2 && $2 >= $1 { print $2 - $1 }' >"$work/opens-$name"
     }
     measure menu launcher
     before=$(rss "$pid")

@@ -87,42 +87,49 @@ PanelWindow {
         // Swallow clicks so they do not close the panel.
         MouseArea { anchors.fill: parent }
 
-        FocusScope {
-            id: scope
+        // The page is clipped at the card's own edge, not at its padding,
+        // so a focus ring drawn just outside a control stays whole; the
+        // card's shadow lies outside this and is never cut.
+        Item {
+            id: room
             anchors.fill: parent
-            anchors.margins: 18
             clip: true
-            focus: true
-
-            function move(forward) {
-                const cur = scope.Window.activeFocusItem;
-                const next = cur ? cur.nextItemInFocusChain(forward) : null;
-                if (next && scope.isAncestorOf(next)) next.forceActiveFocus();
-            }
-            function isAncestorOf(item) {
-                for (let p = item; p; p = p.parent) if (p === scope) return true;
-                return false;
-            }
-
-            Keys.onPressed: event => {
-                const k = event.key;
-                Ui.keysShown = true;
-                if (k === Qt.Key_Escape) Ui.back();
-                else if (k === Qt.Key_Down || k === Qt.Key_J) move(true);
-                else if (k === Qt.Key_Up || k === Qt.Key_K) move(false);
-                else return;
-                event.accepted = true;
-            }
-
-            Loader {
-                id: page
-                anchors.left: parent.left
-                anchors.right: parent.right
+            FocusScope {
+                id: scope
+                anchors.fill: parent
+                anchors.margins: 18
                 focus: true
-                source: win.open ? Qt.resolvedUrl("pages/" + Ui.page.charAt(0).toUpperCase() + Ui.page.slice(1) + "Page.qml") : ""
-                onLoaded: Qt.callLater(() => {
-                    if (item && item.first) item.first.forceActiveFocus();
-                })
+
+                function move(forward) {
+                    const cur = scope.Window.activeFocusItem;
+                    const next = cur ? cur.nextItemInFocusChain(forward) : null;
+                    if (next && scope.isAncestorOf(next)) next.forceActiveFocus();
+                }
+                function isAncestorOf(item) {
+                    for (let p = item; p; p = p.parent) if (p === scope) return true;
+                    return false;
+                }
+
+                Keys.onPressed: event => {
+                    const k = event.key;
+                    Ui.keysShown = true;
+                    if (k === Qt.Key_Escape) Ui.back();
+                    else if (k === Qt.Key_Down || k === Qt.Key_J) move(true);
+                    else if (k === Qt.Key_Up || k === Qt.Key_K) move(false);
+                    else return;
+                    event.accepted = true;
+                }
+
+                Loader {
+                    id: page
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    focus: true
+                    source: win.open ? Qt.resolvedUrl("pages/" + Ui.page.charAt(0).toUpperCase() + Ui.page.slice(1) + "Page.qml") : ""
+                    onLoaded: Qt.callLater(() => {
+                        if (item && item.first) item.first.forceActiveFocus();
+                    })
+                }
             }
         }
     }
