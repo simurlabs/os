@@ -94,7 +94,9 @@ PanelWindow {
     property string zone: "themes"
     property int accentAt: 0
     readonly property var current: Themes.list[row.currentIndex] || ({})
-    readonly property bool kept: Appearance.choice.theme === current.name && !Appearance.choice.by_hour
+    // The theme showing now: By hour's pick while it is on (ADR 0251).
+    readonly property string inUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme
+    readonly property bool kept: inUse === current.name
 
     // The theme the person moved to on this visit ("" before they move).
     property string tried: ""
@@ -121,7 +123,7 @@ PanelWindow {
             Themes.load();
             win.tried = "";
             win.zone = "themes";
-            const i = Themes.indexOf(Appearance.choice.theme);
+            const i = Themes.indexOf(win.inUse);
             row.currentIndex = i < 0 ? 0 : i;
             win.accentAt = Math.max(0, win.accents.findIndex(a => a.id === Appearance.choice.accent));
             if (Theme.reducedMotion) {
@@ -144,7 +146,7 @@ PanelWindow {
         function onListChanged() {
             if (!win.open)
                 return;
-            const i = Themes.indexOf(win.tried !== "" ? win.tried : Appearance.choice.theme);
+            const i = Themes.indexOf(win.tried !== "" ? win.tried : win.inUse);
             row.currentIndex = i < 0 ? 0 : i;
         }
     }

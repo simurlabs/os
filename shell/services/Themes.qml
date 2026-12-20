@@ -64,7 +64,8 @@ Singleton {
     // chosen accent, never the tried copy in the theme's own.
     function keep(name) {
         root.wanted = "";
-        if (name === Appearance.choice.theme && !Appearance.choice.by_hour) {
+        // Nothing tried: nothing changes (By hour stays on).
+        if (!Theme.trying || (name === Appearance.choice.theme && !Appearance.choice.by_hour)) {
             Theme.putBack();
             return;
         }
@@ -76,7 +77,14 @@ Singleton {
     }
     // An accent chosen while a theme is tried is chosen for that theme:
     // both are kept, and the theme file brings them in together.
+    // With nothing tried it is only an accent: the theme and By hour stay.
     function chooseAccent(name, accent) {
+        if (!Theme.trying) {
+            Appearance.set({
+                accent: accent
+            });
+            return;
+        }
         root.wanted = "";
         Theme.keepWearing();
         Appearance.set({
