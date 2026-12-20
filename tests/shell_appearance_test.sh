@@ -48,7 +48,7 @@ ok("a change made elsewhere is watched, not polled", "appearance.json" in ap and
 ok("the page holds no choice of its own", not re.search(r'^\s*property (string|int|bool) (theme|accent|border|gaps|text|wallpaper|byHour)\b', view, re.M))
 room = re.sub(r"\s+", " ", rd("shell/launcher/ThemeRoom.qml"))
 themes_svc = re.sub(r"\s+", " ", rd("shell/services/Themes.qml"))
-ok("every choice on the page goes through Appearance.set", view.count("Appearance.set(") >= 6 and room.count("Appearance.set(") >= 3 and "Appearance.set({ theme: name, by_hour: false })" in themes_svc)
+ok("every choice on the page goes through Appearance.set", view.count("Appearance.set(") >= 6 and themes_svc.count("Appearance.set(") >= 3 and "Appearance.set({ theme: name, by_hour: false })" in themes_svc)
 ok("nothing on the page opens a file or a terminal", not re.search(r'xdg-open|foot|\.lua"|nvim|"code"', view + ap))
 
 rs = rd("crates/simurvan-cli/src/appearance_panel.rs")

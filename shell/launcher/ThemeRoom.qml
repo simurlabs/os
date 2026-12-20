@@ -96,12 +96,15 @@ PanelWindow {
     readonly property var current: Themes.list[row.currentIndex] || ({})
     readonly property bool kept: Appearance.choice.theme === current.name && !Appearance.choice.by_hour
 
+    // The theme the person moved to on this visit ("" before they move).
+    property string tried: ""
     function go(i) {
         const n = Themes.list.length;
         if (n === 0)
             return;
         row.currentIndex = (i + n) % n;
-        Themes.tryOn(Themes.list[row.currentIndex].name);
+        win.tried = Themes.list[row.currentIndex].name;
+        Themes.tryOn(win.tried);
     }
     function keep() {
         if (win.current.name)
@@ -116,6 +119,7 @@ PanelWindow {
     onOpenChanged: {
         if (open) {
             Themes.load();
+            win.tried = "";
             win.zone = "themes";
             const i = Themes.indexOf(Appearance.choice.theme);
             row.currentIndex = i < 0 ? 0 : i;
@@ -136,10 +140,11 @@ PanelWindow {
     }
     Connections {
         target: Themes
+        // Read again on a later visit: the card the person moved to stays.
         function onListChanged() {
             if (!win.open)
                 return;
-            const i = Themes.indexOf(Appearance.choice.theme);
+            const i = Themes.indexOf(win.tried !== "" ? win.tried : Appearance.choice.theme);
             row.currentIndex = i < 0 ? 0 : i;
         }
     }
@@ -194,9 +199,7 @@ PanelWindow {
                 win.leave();
             } else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
                 if (win.zone === "accents")
-                    Appearance.set({
-                        accent: win.accents[win.accentAt].id
-                    });
+                    Themes.chooseAccent(win.current.name, win.accents[win.accentAt].id);
                 else
                     win.keep();
             } else if (k === Qt.Key_Tab || k === Qt.Key_Backtab) {
@@ -220,13 +223,9 @@ PanelWindow {
             } else if (k === Qt.Key_Up) {
                 win.zone = "themes";
             } else if (k === Qt.Key_B) {
-                Appearance.set({
-                    by_hour: !Appearance.choice.by_hour
-                });
+                Themes.toggleByHour();
             } else if (k === Qt.Key_Space && win.zone === "accents") {
-                Appearance.set({
-                    accent: win.accents[win.accentAt].id
-                });
+                Themes.chooseAccent(win.current.name, win.accents[win.accentAt].id);
             } else {
                 return;
             }
@@ -373,9 +372,7 @@ PanelWindow {
                                 onClicked: {
                                     win.zone = "accents";
                                     win.accentAt = chip.index;
-                                    Appearance.set({
-                                        accent: chip.modelData.id
-                                    });
+                                    Themes.chooseAccent(win.current.name, chip.modelData.id);
                                 }
                             }
                         }
@@ -391,9 +388,7 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             on: Appearance.choice.by_hour === true
                             label: "By hour"
-                            onToggled: Appearance.set({
-                                by_hour: !Appearance.choice.by_hour
-                            })
+                            onToggled: Themes.toggleByHour()
                         }
                         Label {
                             anchors.verticalCenter: parent.verticalCenter

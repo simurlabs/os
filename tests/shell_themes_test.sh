@@ -67,14 +67,35 @@ ok("closed, it is clear, under every window and takes no keys",
    and "layer: open ? WlrLayer.Overlay : WlrLayer.Background" in room
    and "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" in room)
 
+# Greptile on #300: every other surface closes the room, however it opens
+# (bar mode, the switcher, the menu by IPC, a panel, the keyboard page).
+ok("any other surface opening closes the room",
+   "onLauncherOpenChanged: { if (launcherOpen) themesOpen = false;" in ui
+   and "onBarModeChanged: if (barMode) themesOpen = false" in ui
+   and "onSwitcherChanged: if (switcher) themesOpen = false" in ui
+   and 'onPageChanged: if (page !== "") themesOpen = false' in ui)
+
 # Trying on, keeping, putting back.
 ok("Theme wears a theme tried on and keeps the one in use to put back",
    "property var worn: null" in theme and "function tryOn(d)" in theme and "function putBack()" in theme
    and "if (root.worn !== null) root.worn = d;" in theme)
-ok("moving along the row tries the theme on", "Themes.tryOn(Themes.list[row.currentIndex].name);" in room)
+ok("moving along the row tries the theme on", "win.tried = Themes.list[row.currentIndex].name; Themes.tryOn(win.tried);" in room)
 ok("Enter keeps it, through simurvan appearance", "else win.keep();" in room and "Appearance.set({ theme: name, by_hour: false })" in svc and "Theme.keepWearing();" in svc)
 ok("Esc puts the theme in use back", re.search(r'Key_Escape\) \{\s*win\.leave\(\);', room) is not None and "Themes.putBack(); Ui.themesOpen = false;" in room)
 ok("closed any other way, the theme in use comes back", re.search(r'\} else \{ // Closed any way but Enter.{0,80}?Themes\.putBack\(\);', room) is not None)
+# Greptile on #300: Enter on the theme in use after trying others puts
+# the theme in use back (with its chosen accent), never the tried copy.
+ok("keeping the theme already in use puts it back as it is", re.search(r'function keep\(name\) \{ root\.wanted = ""; if \(name === Appearance\.choice\.theme && !Appearance\.choice\.by_hour\) \{ Theme\.putBack\(\); return; \} Theme\.keepWearing\(\);', svc) is not None)
+# Greptile on #300: an accent chosen while a theme is tried keeps that
+# theme with the accent; By hour ends the trying first. Both show at once.
+ok("an accent chosen while trying keeps the theme tried, with it", "function chooseAccent(name, accent)" in svc and "Appearance.set({ theme: name, by_hour: false, accent: accent })" in svc
+   and "Appearance.set({ accent" not in room and room.count("Themes.chooseAccent(win.current.name") >= 3)
+ok("By hour ends the trying first", "function toggleByHour() { root.putBack(); Appearance.set({ by_hour: !Appearance.choice.by_hour });" in svc
+   and "Appearance.set({ by_hour" not in room and room.count("Themes.toggleByHour()") >= 2)
+# Greptile on #300: the list read again on a later visit keeps the card
+# the person moved to.
+ok("a list read again keeps the theme the person moved to", "property string tried: \"\"" in room and "Themes.indexOf(win.tried !== \"\" ? win.tried : Appearance.choice.theme)" in room
+   and "win.tried = Themes.list[row.currentIndex].name;" in room)
 ok("a theme is rendered for the shell once and kept", '["simurvan", "theme", "render", "quickshell", "--theme", name]' in svc and "w[renderer.name] = d;" in svc and "const d = root.worn[name];" in svc)
 ok("a key held down skips the themes between", "renderer.name === root.wanted" in svc and "root.render(root.wanted)" in svc)
 ok("the window border chosen rides along while trying", "shape.window_border = now.shape.window_border" in svc)

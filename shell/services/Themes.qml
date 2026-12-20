@@ -60,14 +60,37 @@ Singleton {
         root.wanted = "";
         Theme.putBack();
     }
+    // Enter on the theme already in use puts it back as it is, with its
+    // chosen accent, never the tried copy in the theme's own.
     function keep(name) {
         root.wanted = "";
+        if (name === Appearance.choice.theme && !Appearance.choice.by_hour) {
+            Theme.putBack();
+            return;
+        }
         Theme.keepWearing();
-        if (name !== Appearance.choice.theme || Appearance.choice.by_hour)
-            Appearance.set({
-                theme: name,
-                by_hour: false
-            });
+        Appearance.set({
+            theme: name,
+            by_hour: false
+        });
+    }
+    // An accent chosen while a theme is tried is chosen for that theme:
+    // both are kept, and the theme file brings them in together.
+    function chooseAccent(name, accent) {
+        root.wanted = "";
+        Theme.keepWearing();
+        Appearance.set({
+            theme: name,
+            by_hour: false,
+            accent: accent
+        });
+    }
+    // By hour picks the theme by the clock: the trying ends first.
+    function toggleByHour() {
+        root.putBack();
+        Appearance.set({
+            by_hour: !Appearance.choice.by_hour
+        });
     }
 
     Process {
