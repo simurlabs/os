@@ -35,7 +35,7 @@ Card {
                 height: 44
                 Rectangle {
                     anchors.fill: parent
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: parent.current ? Theme.accentSoft : (parent.sel ? Theme.raised : "transparent")
                     border.color: Theme.accent
                     border.width: parent.sel ? 2 : 0
@@ -46,7 +46,7 @@ Card {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 3
                     height: 20
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: Theme.accent
                 }
                 Item {
@@ -104,7 +104,7 @@ Card {
             height: 44
             Rectangle {
                 anchors.fill: parent
-                radius: Theme.radiusControl
+                radius: Theme.radiusSmall
                 color: parent.sel ? Theme.raised : "transparent"
                 border.color: Theme.accent
                 border.width: parent.sel ? 2 : 0

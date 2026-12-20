@@ -204,7 +204,7 @@ FocusScope {
             id: headline
             Layout.fillWidth: true
             implicitHeight: Math.max(116, headText.implicitHeight + 40)
-            radius: Theme.radiusControl
+            radius: Theme.radiusSmall
             color: Theme.surface
             border.color: Theme.border
             border.width: Theme.borderWidth
@@ -239,7 +239,7 @@ FocusScope {
                             readonly property color ink: modelData.tone === "bad" ? Theme.danger : modelData.tone === "ok" ? Theme.accentInk : Theme.text
                             width: chipRow.implicitWidth + 22
                             height: 34
-                            radius: Theme.radiusControl
+                            radius: Theme.radiusSmall
                             color: modelData.tone === "ok" ? Theme.accent : modelData.tone === "bad" ? Theme.dangerSoft : Theme.raised
                             Row {
                                 id: chipRow
@@ -302,7 +302,7 @@ FocusScope {
                     readonly property bool on: !root.pathTyped && root.sel === index
                     width: rowsList.width
                     height: 48
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.raised : "transparent"
                     onOnChanged: if (on) Qt.callLater(() => rowsList.reveal(row))
                     Accessible.role: Accessible.Button
@@ -314,7 +314,8 @@ FocusScope {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 12
                         text: root.q === "" && row.index < 9 ? String(row.index + 1) : ""
-                        font.family: Theme.fontMono
+                        font.family: Theme.font
+                        font.features: { "tnum": 1 }
                         font.pixelSize: Math.round(13 * Appearance.textScale)
                         color: row.on ? Theme.accent : Theme.muted
                     }
@@ -365,7 +366,7 @@ FocusScope {
                             visible: !!row.modelData.project
                             width: visible ? projWord.implicitWidth + 16 : 0
                             height: 26
-                            radius: Theme.radiusControl
+                            radius: Theme.radiusSmall
                             color: Theme.accent
                             Label {
                                 id: projWord

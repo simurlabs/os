@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Every panel one family with the menu; ADR 0246)
+
+- Every panel opens on the shell's own surface: square, with no line around it and one soft shadow. It rises toward the bar and fades in on the render thread. Its window stays made, so a panel opens without rebuilding its graphics and no longer leaves memory behind each time.
+- One set of parts across the panels: a pill switch with a round knob, filled buttons, section names in sentence case, sliders that follow the hand in the same frame, and the same soft inner corners for rows, chips, tiles and the calendar's days. Numbers are in tabular figures, never monospace.
+- Tests: `tests/menu_perf_test.sh` (the family's rules, the Wi-Fi panel's open time and memory in CI), `tests/shell_hci_test.sh`, `tests/shell_calendar_test.sh`.
+
 ### Changed (The Simurvan shell's own look, starting with the menu; ADR 0245)
 
 - The Simurvan menu is one square card in the middle of the screen: no line around it, one soft wide shadow, the desktop only lightly dimmed. A strip of tabs on its starting edge (Apps, Settings, Switches, Install, Power; Ctrl+Tab moves between them) replaces the list of groups. Apps greets you by the hour, then the search field, your most used apps as large tiles (Alt+1 to Alt+6) and live tiles: Wi-Fi, Sound with a slider, the theme and the battery. The arrows move over them and Enter opens one. All apps opens the grid of every app. The card keeps one size, and Appearance, Keyboard and Install open inside it.

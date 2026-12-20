@@ -482,7 +482,7 @@ FocusScope {
             y: 8
             width: 48
             height: 48
-            radius: Theme.radiusControl
+            radius: Theme.radiusSmall
             color: Theme.raised
             Image {
                 id: thumbImg
@@ -562,7 +562,8 @@ FocusScope {
                                 visible: note.selected && Ui.keysShown
                                 text: act.index + 1
                                 small: true
-                                font.family: Theme.fontMono
+                                font.family: Theme.font
+                                font.features: { "tnum": 1 }
                                 color: Theme.muted
                             }
                             Label {
@@ -703,7 +704,7 @@ FocusScope {
                     readonly property bool cursor: dnd.selected && index === dnd.at
                     width: chipText.implicitWidth + 18
                     height: 28
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     // Fills only: the one in use takes the accent, the
                     // keyboard's a soft accent, the rest a quiet fill.
                     color: on ? Theme.accent : cursor ? Theme.accentSoft : dnd.selected || chipHover.hovered ? Theme.surface : Theme.raised

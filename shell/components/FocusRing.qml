@@ -8,8 +8,8 @@ Rectangle {
     anchors.fill: parent
     anchors.margins: -4
     radius: {
-        const r = target && target.radius !== undefined ? target.radius : Theme.radiusControl;
-        return r > 0 ? r + 4 : 0;   // square stays square (ADR 0185)
+        const r = target && target.radius !== undefined ? target.radius : Theme.radiusSmall;
+        return r > 0 ? r + 4 : 0;   // a square surface stays square (ADR 0185, 0246)
     }
     color: "transparent"
     border.color: Theme.accent

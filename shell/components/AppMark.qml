@@ -43,7 +43,8 @@ Item {
         Text {
             anchors.centerIn: parent
             text: root.row ? (root.row.app || "?").charAt(0).toUpperCase() : ""
-            font.family: Theme.fontMono
+            font.family: Theme.font
+            font.features: { "tnum": 1 }
             font.pixelSize: root.size * 0.45
             font.weight: Font.Bold
             color: Theme.accent

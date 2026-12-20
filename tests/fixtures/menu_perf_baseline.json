@@ -4,5 +4,8 @@
   "search_budget_ms": 4,
   "open_p50_ms_software": 40,
   "open_p95_ms_software": 45,
-  "open_source": "CI, Build and test on Arch Linux, run 50555942953 job 155995325973 (headless sway, pixman, 1920x1080), 2026-12-20"
+  "open_source": "CI, Build and test on Arch Linux, run 50555942953 job 155995325973 (headless sway, pixman, 1920x1080), 2026-12-20",
+  "open_panel_p50_ms_software": 34,
+  "open_panel_p95_ms_software": 37,
+  "open_panel_source": "CI, Build and test on Arch Linux, run 50561185239 job 156011976576 (headless sway, pixman, 1920x1080, the Wi-Fi panel), 2026-12-20"
 }

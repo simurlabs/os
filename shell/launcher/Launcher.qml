@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Window
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -235,7 +234,6 @@ PanelWindow {
         }
     }
     onOpenChanged: if (open) {
-        perf.waiting = perf.on;
         if (Theme.reducedMotion) {
             card.opacity = 1;
             card.scale = 1;
@@ -293,24 +291,10 @@ PanelWindow {
         }
     }
 
-    // tests/menu_perf_test.sh (SIMURVAN_PERF=1 only): the time the menu's
-    // first frame after opening was on the screen, read against the IPC
-    // call's own time.
-    Item {
-        id: perf
-        readonly property bool on: Quickshell.env("SIMURVAN_PERF") === "1"
-        property bool waiting: false
-        Connections {
-            target: perf.waiting ? perf.Window.window : null
-            ignoreUnknownSignals: true
-            function onFrameSwapped() {
-                // The first frame at the screen's size, not the pixel.
-                if (!perf.waiting || win.width < 2)
-                    return;
-                perf.waiting = false;
-                console.info("simurvan-menu: drawn " + Date.now());
-            }
-        }
+    // tests/menu_perf_test.sh: the first frame after opening.
+    PerfProbe {
+        name: "menu"
+        armed: win.open
     }
 
     // The desktop, only lightly dimmed; a click on it closes the menu.

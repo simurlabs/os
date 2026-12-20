@@ -17,12 +17,16 @@ Rectangle {
     Accessible.onPressAction: root.toggled()
     Accessible.onToggleAction: root.toggled()
 
-    implicitWidth: 40
+    // ADR 0246: a pill with a round knob, the shell's one switch.
+    implicitWidth: 42
     implicitHeight: 24
-    radius: Theme.radiusControl
-    color: on ? Theme.accent : Theme.raised
-    border.color: on ? Theme.accent : Theme.border
-    border.width: 1
+    radius: height / 2
+    color: on ? Theme.accent : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.16 : 0.14)
+    Behavior on color {
+        ColorAnimation {
+            duration: Theme.motionFast
+        }
+    }
     activeFocusOnTab: true
 
     Keys.onPressed: event => {
@@ -33,13 +37,17 @@ Rectangle {
     Rectangle {
         width: 18
         height: 18
-        radius: Theme.radiusControl
+        radius: height / 2
         y: 3
         x: root.on ? root.width - width - 3 : 3
-        color: root.on ? Theme.accentInk : Theme.surface
-        border.color: root.on ? Theme.accentInk : Theme.border
-        border.width: 1
-        Behavior on x { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
+        color: root.on ? Theme.accentInk : Theme.text
+        // The knob slides on the render thread (ADR 0245).
+        Behavior on x {
+            XAnimator {
+                duration: Theme.motionFast
+                easing.type: Theme.curve
+            }
+        }
     }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.forceActiveFocus(); root.toggled(); } }
     FocusRing {}

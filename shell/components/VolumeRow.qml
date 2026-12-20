@@ -129,11 +129,13 @@ FocusScope {
         anchors.bottomMargin: 6
         height: 6
         readonly property real full: width / root.max
-        Rectangle { anchors.fill: parent; color: Theme.border }
+        // ADR 0246: a rounded track and a round knob that follow the hand
+        // in the same frame (no easing behind the pointer).
+        Rectangle { anchors.fill: parent; radius: height / 2; color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14) }
         Rectangle {
             width: track.full * Math.min(root.muted ? 0 : root.value, 100)
             height: parent.height
-            Behavior on width { NumberAnimation { duration: Theme.motion / 2; easing.type: Easing.OutCubic } }
+            radius: height / 2
             color: root.ink
         }
         Rectangle {
@@ -141,6 +143,7 @@ FocusScope {
             x: track.full * 100
             width: track.full * (root.value - 100)
             height: parent.height
+            radius: height / 2
             color: Theme.warning
         }
         // Where 100 percent is, on a line that goes past it.
@@ -152,15 +155,15 @@ FocusScope {
             height: 12
             color: Theme.muted
         }
-        // The knob: where the level stands. Square like every corner here.
+        // The knob: where the level stands, round (ADR 0246).
         Rectangle {
             id: knob
             readonly property real at: track.full * (root.muted ? 0 : Math.min(root.value, root.max))
             x: Math.max(0, Math.min(track.width - width, at - width / 2))
-            Behavior on x { NumberAnimation { duration: Theme.motion / 2; easing.type: Easing.OutCubic } }
             anchors.verticalCenter: parent.verticalCenter
-            width: root.selected ? 16 : 14
+            width: root.selected ? 18 : 16
             height: width
+            radius: width / 2
             color: root.muted ? Theme.muted : (root.value > 100 ? Theme.warning : root.ink)
             border.color: Theme.surface
             border.width: 2

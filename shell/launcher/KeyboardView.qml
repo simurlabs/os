@@ -337,7 +337,7 @@ FocusScope {
                                     readonly property bool cursor: search.input.activeFocus && index === langs.cur
                                     width: Math.min(chipFlow.width, chipRow.implicitWidth + 20)
                                     height: 30
-                                    radius: Theme.radiusControl
+                                    radius: Theme.radiusSmall
                                     // Fills only: the keyboard's chip a soft
                                     // accent; one already added says so.
                                     color: cursor ? Theme.accentSoft : chipHover.hovered ? Theme.raised : Theme.surface
@@ -609,7 +609,8 @@ FocusScope {
             Text {
                 anchors.centerIn: parent
                 text: row.layout ? Keyboard.shortOf(row.layout.layout) : ""
-                font.family: Theme.fontMono
+                font.family: Theme.font
+                font.features: { "tnum": 1 }
                 font.pixelSize: 11
                 font.weight: Font.Bold
                 color: row.typing ? Theme.accentInk : Theme.text

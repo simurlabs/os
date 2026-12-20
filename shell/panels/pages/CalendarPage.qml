@@ -27,7 +27,7 @@ FocusScope {
     // The words around the month grow with the square, so the header and
     // the weekdays keep the same weight beside the days (ADR 0216).
     readonly property real k: preferredWidth / 600
-    implicitHeight: preferredWidth - 32
+    implicitHeight: preferredWidth - 36
 
     readonly property date today: new Date(Clock.now.getFullYear(), Clock.now.getMonth(), Clock.now.getDate())
     // The chosen day; the month shown is the one it falls in.
@@ -138,7 +138,8 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.round(96 * root.k * Appearance.textScale)
                 text: root.chosen.getDate()
-                font.family: Theme.fontMono
+                font.family: Theme.font
+                font.features: { "tnum": 1 }
                 font.pixelSize: Math.round(72 * root.k * Appearance.textScale)
                 font.weight: Font.Light
                 color: Theme.text
@@ -204,7 +205,8 @@ FocusScope {
                     anchors.right: parent.right
                     text: Clock.time
                     font.pixelSize: Math.round(12 * root.k * Appearance.textScale)
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
+                    font.features: { "tnum": 1 }
                     color: Theme.muted
                 }
             }
@@ -291,12 +293,14 @@ FocusScope {
                         readonly property var j: Clock.toJalali(modelData.getFullYear(), modelData.getMonth() + 1, modelData.getDate())
                         width: grid.cellW
                         height: grid.cellH
-                        // Every day of the month is a square tile (ADR 0216).
-                        // Today: a square of accent. Chosen: a stronger fill.
+                        // Every day of the month is a tile (ADR 0216), softly
+                        // rounded inside the square panel (ADR 0246). Today:
+                        // a tile of accent. Chosen: a stronger fill.
                         Rectangle {
                             anchors.centerIn: parent
                             width: grid.tile
                             height: grid.tile
+                            radius: Theme.radiusSmall
                             visible: day.inMonth
                             color: day.isToday ? Theme.accent : day.isChosen ? Theme.raised : dayMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.75) : Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.32)
                             Behavior on color {
@@ -310,7 +314,8 @@ FocusScope {
                             anchors.centerIn: parent
                             anchors.verticalCenterOffset: root.persian ? -8 : 0
                             text: day.modelData.getDate()
-                            font.family: Theme.fontMono
+                            font.family: Theme.font
+                            font.features: { "tnum": 1 }
                             font.pixelSize: Math.round(24 * Appearance.textScale)
                             font.weight: day.isToday || day.isChosen ? Font.DemiBold : Font.Normal
                             color: day.isToday ? Theme.accentInk : !day.inMonth ? Theme.border : root.persian && day.modelData.getDay() === 5 ? Theme.danger : day.isChosen ? Theme.text : Theme.subtext

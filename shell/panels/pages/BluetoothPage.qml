@@ -359,7 +359,7 @@ FocusScope {
         implicitHeight: 82
         Rectangle {
             anchors.fill: parent
-            radius: Theme.radiusControl
+            radius: Theme.radiusSmall
             color: "transparent"
             border.color: card.armed ? Theme.danger : card.selected ? Theme.accent : card.lowBattery ? Theme.warning : Theme.border
             border.width: Theme.borderWidth

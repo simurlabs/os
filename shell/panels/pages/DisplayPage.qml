@@ -523,7 +523,7 @@ FocusScope {
                     readonly property bool isInUse: modelData[0] === cr.inUse
                     width: cl.implicitWidth + 20
                     height: 26
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: isChosen && cr.chosen !== cr.inUse ? Theme.accentSoft : isChosen && cr.selected ? Theme.raised : "transparent"
                     border.color: isInUse ? Theme.accent : isChosen ? Theme.subtext : Theme.border
                     border.width: Theme.borderWidth

@@ -236,7 +236,8 @@ FocusScope {
                     text: modelData.to !== "" ? modelData.from + " → " + modelData.to : modelData.added ? "new: every Simurvan system has it" : modelData.dropped ? "leaves: no longer part of every Simurvan system" : ""
                     small: true
                     elide: Text.ElideLeft
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
+                    font.features: { "tnum": 1 }
                     color: Theme.muted
                 }
             }

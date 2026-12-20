@@ -16,7 +16,7 @@ Rectangle {
     readonly property alias input: input
 
     implicitHeight: 40
-    radius: Theme.radiusControl
+    radius: Theme.radiusSmall
     color: plain ? "transparent" : Theme.raised
     border.color: input.activeFocus ? Theme.accent : Theme.border
     border.width: plain ? 0 : (input.activeFocus ? 2 : 1)

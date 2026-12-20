@@ -94,6 +94,29 @@ check "views built only while open (Appearance, Keyboard, Install)" \
     bash -c '[[ $(grep -c "active: Ui.menuPage" "$1") -ge 3 ]]' _ "$LA"
 check "the lists reuse their rows" bash -c '[[ $(grep -c "reuseItems: true" "$1") -ge 2 ]]' _ "$LA"
 
+# ADR 0246: every panel is one family with the menu: the same surface, the
+# same corners, the same type (the bar keeps its own until its turn).
+PANEL=$ROOT/shell/panels/Panel.qml
+FAMILY=$(find "$ROOT/shell/components" "$ROOT/shell/panels" "$ROOT/shell/launcher" -name '*.qml' ! -name 'BarCell.qml' ! -name 'BarTip.qml' ! -name 'Card.qml')
+mapfile -t FAMILY_FILES <<<"$FAMILY"
+check "the panels are the shell's surface: square, no frame, never unmapped" \
+    bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && ! grep -qF "frame: true" "$1" && grep -qF "visible: true" "$1" && grep -qF "layer: open ? WlrLayer.Overlay : WlrLayer.Background" "$1" && grep -qF "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" "$1" && grep -qF "mask: open ? null : closedMask" "$1"' _ "$PANEL"
+check "the VM tests find an open panel on the overlay level, not just its layer" bash -c 'grep -qF "[[ \$1 == simurvan-panel || \$1 == simurvan-menu ]] && q=" "$1" && grep -qF ".levels[\"3\"]" "$1"' _ "$ROOT/tests/e2e/panels-guest.sh"
+check "a panel clips at the card's edge, not its padding, so focus rings stay whole" python3 - "$PANEL" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+room = re.search(r"Item \{\s*id: room\s*anchors\.fill: parent\s*clip: true", s)
+scope = re.search(r"FocusScope \{\s*id: scope\s*anchors\.fill: parent\s*anchors\.margins: 18\s*(\w+)", s)
+sys.exit(0 if room and scope and room.start() < scope.start() and scope.group(1) != "clip" else 1)
+PY
+check "the panels open with render-thread animators" bash -c 'grep -qF "OpacityAnimator {" "$1" && grep -qF "ScaleAnimator {" "$1" && ! grep -qE "NumberAnimation" "$1"' _ "$PANEL"
+check "no monospace and no capitals in the menu, the panels or their parts" \
+    bash -c '! grep -nE "fontMono|JetBrains|text\.toUpperCase\(\)|Font\.AllUppercase|letterSpacing: [0-9]" "$@"' _ "${FAMILY_FILES[@]}"
+check "inner parts share the shell's corners, never the theme's control radius" bash -c '! grep -nF "Theme.radiusControl" "$@"' _ "${FAMILY_FILES[@]}"
+check "one switch: a pill with a round knob that slides on the render thread" \
+    bash -c 'grep -qF "radius: height / 2" "$1" && grep -qF "XAnimator {" "$1" && ! grep -qF "NumberAnimation" "$1"' _ "$ROOT/shell/components/Toggle.qml"
+check "section names in sentence case" bash -c '! grep -qF "toUpperCase" "$1" && ! grep -qF "letterSpacing" "$1"' _ "$ROOT/shell/components/SectionTitle.qml"
+
 check "CI's live run has node for the timed search" bash -c 'grep -qF "pacman -S --noconfirm --needed nodejs && MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh" "$1"' _ "$ROOT/.github/workflows/ci.yml"
 
 # ---- 2. The search, timed
@@ -192,30 +215,47 @@ if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
     pid=$qs
     rss() { awk '/^VmRSS:/ { print $2 }' "/proc/$1/status"; }
     ipc() { qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" ipc call shell "$@" >/dev/null 2>&1; }
-    # One open and close to warm the caches; then 20 measured.
-    ipc launcher; sleep 0.6; ipc launcher; sleep 0.4
+    # measure NAME IPC-ARGS...: one open and close to warm the caches, then
+    # 20 measured; each call's own time, then, once all are done, the frame
+    # times the shell logged (its log is written in blocks, so it is read
+    # at the end; each line carries the time the frame was on the screen).
+    measure() {
+        local name=$1
+        shift
+        ipc "$@"; sleep 0.6; ipc "$@"; sleep 0.4
+        sleep 1
+        # Only the frames this run logs count: the lines already there are
+        # skipped, and a frame older than its call is no sample at all.
+        local seen
+        seen=$(grep -c "simurvan-$name: drawn" "$work/qs.log")
+        : >"$work/calls-$name"
+        for _ in $(seq 1 20); do
+            date +%s%3N >>"$work/calls-$name"
+            ipc "$@"
+            sleep 0.5
+            ipc "$@"
+            sleep 0.3
+        done
+        sleep 1
+        grep -o "simurvan-$name: drawn [0-9]*" "$work/qs.log" | awk '{ print $3 }' | tail -n "+$((seen + 1))" | head -n 20 >"$work/drawn-$name"
+        paste -d' ' "$work/calls-$name" "$work/drawn-$name" | awk 'NF == 2 && $2 >= $1 { print $2 - $1 }' >"$work/opens-$name"
+    }
+    measure menu launcher
     before=$(rss "$pid")
-    # Each call's own time, then, once all 20 are done, the frame times the
-    # shell logged (its log is written in blocks, so it is read at the end;
-    # each line carries the time the frame was on the screen).
-    : >"$work/calls"
-    for _ in $(seq 1 20); do
-        date +%s%3N >>"$work/calls"
-        ipc launcher
-        sleep 0.5
-        ipc launcher
-        sleep 0.3
-    done
-    sleep 1
-    grep -o "simurvan-menu: drawn [0-9]*" "$work/qs.log" | awk '{ print $3 }' | tail -n 20 >"$work/drawn"
-    paste -d' ' "$work/calls" "$work/drawn" | awk 'NF == 2 { print $2 - $1 }' >"$work/opens"
+    measure menu launcher
+    mid=$(rss "$pid")
+    ipc toggle wifi; sleep 0.6; ipc toggle wifi; sleep 0.4
+    mid2=$(rss "$pid")
+    measure panel toggle wifi
     after=$(rss "$pid")
     grim -o HEADLESS-1 "$work/last.png" 2>/dev/null || true
-    live=$(python3 - "$work/opens" "$before" "$after" "$BASE" "${MENU_PERF_RECORD:-0}" <<'PY'
+    for name in menu panel; do
+        live=$(python3 - "$work/opens-$name" "$before" "$after" "$BASE" "${MENU_PERF_RECORD:-0}" "$name" <<'PY'
 import json, sys
 opens = sorted(int(x) for x in open(sys.argv[1]).read().split() if x.lstrip("-").isdigit())
 before, after = int(sys.argv[2]), int(sys.argv[3])
-base_path, record = sys.argv[4], sys.argv[5]
+base_path, record, name = sys.argv[4], sys.argv[5], sys.argv[6]
+key = "open" if name == "menu" else "open_" + name
 try:
     base = json.load(open(base_path))
 except Exception:
@@ -224,29 +264,41 @@ p50 = opens[len(opens) // 2] if opens else -1
 p95 = opens[min(len(opens) - 1, int(len(opens) * 0.95))] if opens else -1
 grow = (after - before) / 1024
 if record == "1" and opens:
-    base["open_p50_ms_software"] = p50
-    base["open_p95_ms_software"] = p95
+    base[key + "_p50_ms_software"] = p50
+    base[key + "_p95_ms_software"] = p95
     json.dump(base, open(base_path, "w"), indent=2)
     open(base_path, "a").write("\n")
-print(json.dumps({"n": len(opens), "p50": p50, "p95": p95, "grow_mib": round(grow, 2), "base50": base.get("open_p50_ms_software"), "base95": base.get("open_p95_ms_software")}))
+print(json.dumps({"n": len(opens), "p50": p50, "p95": p95, "grow_mib": round(grow, 2), "base50": base.get(key + "_p50_ms_software"), "base95": base.get(key + "_p95_ms_software")}))
 PY
 )
-    echo "menu: $live"
-    read -r n p50 p95 grow b50 b95 < <(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["n"], d["p50"], d["p95"], d["grow_mib"], d["base50"], d["base95"])' "$live")
-    check "the menu drew on all 20 opens ($n)" test "$n" = 20
-    check "memory growth over 20 opens ${grow} MiB, at most 12" python3 -c "import sys; sys.exit(0 if $grow <= 12 else 1)"
-    if [[ $b50 == None ]]; then
-        ok "a stored open baseline for software rendering" 1
+        echo "$name: $live"
+        read -r n p50 p95 b50 b95 < <(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["n"], d["p50"], d["p95"], d["base50"], d["base95"])' "$live")
+        check "the $name drew on all 20 opens ($n)" test "$n" = 20
+        if [[ $b50 == None ]]; then
+            ok "a stored $name open baseline for software rendering" 1
+        else
+            # The median: 15% over the baseline, with 8 ms of slack (one
+            # frame of the headless compositor's own clock is noise). The
+            # tail: 15% with two frames of slack (33 ms), since on a shared
+            # runner one open in twenty can wait on the runner itself; a
+            # regression of the kind this guards (hiding the window) cost
+            # some 200 ms on every open.
+            check "$name: open to first frame p50 ${p50} ms within the baseline ${b50} ms (+15%)" python3 -c "import sys; sys.exit(0 if $p50 <= $b50 * 1.15 + 8 else 1)"
+            check "$name: open to first frame p95 ${p95} ms within the baseline ${b95} ms (+15%, two frames)" python3 -c "import sys; sys.exit(0 if $p95 <= $b95 * 1.15 + 33 else 1)"
+        fi
+    done
+    # The menu is built once: 20 opens add next to nothing. A panel builds
+    # its page on every open and lets it go on close (ADR 0246); what the
+    # engine keeps of a page it let go is bounded here, far under what
+    # hiding the window cost (~25 MB an open).
+    grow_menu=$(( (mid - before) / 1024 ))
+    grow_panel=$(( (after - mid2) / 1024 ))
+    check "memory growth over 20 menu opens ${grow_menu} MiB, at most 12" test "$grow_menu" -le 12
+    check "memory growth over 20 Wi-Fi panel opens ${grow_panel} MiB, at most 120" test "$grow_panel" -le 120
+    if grep -Ei 'is not a type|not installed|ReferenceError|TypeError|SyntaxError|Cannot assign|Unable to assign' "$work/qs.log" | grep -E "launcher/|panels/|components/"; then
+        ok "the menu and the panels run without QML errors" 1
     else
-        # 15% over the baseline, with 8 ms of slack: one frame of the
-        # headless compositor's own clock is noise, not a regression.
-        check "open to first frame p50 ${p50} ms within the baseline ${b50} ms (+15%)" python3 -c "import sys; sys.exit(0 if $p50 <= $b50 * 1.15 + 8 else 1)"
-        check "open to first frame p95 ${p95} ms within the baseline ${b95} ms (+15%)" python3 -c "import sys; sys.exit(0 if $p95 <= $b95 * 1.15 + 8 else 1)"
-    fi
-    if grep -Ei 'is not a type|not installed|ReferenceError|TypeError|SyntaxError|Cannot assign|Unable to assign' "$work/qs.log" | grep -F launcher/; then
-        ok "the menu runs without QML errors" 1
-    else
-        ok "the menu runs without QML errors" 0
+        ok "the menu and the panels run without QML errors" 0
     fi
 fi
 

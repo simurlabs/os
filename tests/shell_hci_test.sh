@@ -47,7 +47,8 @@ ok("An empty Nearby says what to do", "Press S to look for devices." in bt)
 btjs = rd("shell/services/Bt.js")  # ADR 0212: the words live in Bt.js
 ok("Bluetooth opens with its answer", "Bt.headline(root.on, root.connected.length)" in bt and '" connected"' in btjs and "Nothing connected" in btjs and "22 * Appearance.textScale" in bt)
 ok("Battery cells ease, never jump", "Bt.cells(card.device.battery, 10)" in bt and "Behavior on color" in bt)
-ok("Volume bars and knob move, never jump", vol.count("Behavior on") >= 2)
+# changed (ADR 0246): the level follows the hand in the same frame; nothing eases behind the pointer
+ok("Volume bars and knob follow the hand, never lag", "Behavior on width" not in vol and "Behavior on x" not in vol and "radius: width / 2" in vol)
 ok("Sound keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in snd and "f === null || f === root" in snd)
 ok("Bluetooth keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in bt and "f === null || f === root" in bt)
 
@@ -58,8 +59,10 @@ seg = rd("shell/components/Segmented.qml")
 ok("the theme carries the windows' frame width", "windowBorder" in theme and "window_border" in theme)
 ok("a framed card wears the accent at the windows' width", "root.frame ? Theme.accent" in card and "root.frame ? Theme.windowBorder" in card)
 # changed (ADR 0245): the menu is the shell's own surface, square and with no line around it
-for f in ["shell/panels/Panel.qml", "shell/bar/TrayMenu.qml"]:
+# changed (ADR 0246): the panels are the shell's surface too; the tray's menu keeps its frame until the bar's turn
+for f in ["shell/bar/TrayMenu.qml"]:
     ok(f + " is framed like a window", "frame: true" in rd(f))
+ok("the panels wear no frame: the shell's surface", "Surface {" in rd("shell/panels/Panel.qml") and "frame: true" not in rd("shell/panels/Panel.qml"))
 ok("the menu wears no frame: the shell's surface", "Surface {" in rd("shell/launcher/Launcher.qml") and "frame: true" not in rd("shell/launcher/Launcher.qml"))
 ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.accentSoft" in seg)
 
@@ -108,7 +111,8 @@ ok("Headers carry only the back arrow, the title and an optional control", "KeyC
 ok("The keys at the foot show only once the keyboard is in use", "visible: Ui.keysShown" in kh and "property bool keysShown: false" in ui)
 ok("The keys at the foot are quiet words: no boxes, no line above", "Rectangle" not in kh and "border" not in kh)
 ok("A click opens a panel without the keys; bar mode with them", "root.keysShown = root.barMode;" in ui)
-ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and "Ui.keysShown = true;\n                if (k === Qt.Key_Escape)" in pn)
+# (ADR 0246: the page sits one level deeper, so the indentation is not part of the check)
+ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and re.search(r"Ui\.keysShown = true;\n\s*if \(k === Qt\.Key_Escape\)", pn) is not None)
 ok("Wi-Fi numbers show only once the keyboard is in use", "visible: Ui.keysShown" in wr)
 np = rd("shell/panels/pages/NotificationsPage.qml")
 # ADR 0225 gives each app's header its icon (22 px) and count, as Saman chose.
