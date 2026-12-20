@@ -66,6 +66,8 @@ ok("the menu wears no frame: the shell's surface", "Surface {" in rd("shell/laun
 # changed (ADR 0248): the shell's surface is edged by the theme's hairline, not the windows' accent frame
 surf = rd("shell/components/Surface.qml")
 ok("the shell's surface wears the theme's hairline, not the accent frame", "border.color: Theme.border" in surf and "border.width: Theme.borderWidth" in surf and "Theme.accent" not in surf)
+# Later siblings draw on top in QML: the hairline must come after the content.
+ok("the hairline draws over the surface's content, so a strip at its edge never hides it", "id: inner" in surf and "border.color: Theme.border" in surf and surf.index("id: inner") < surf.index("border.color: Theme.border") and surf.rstrip().endswith("}") and "z:" not in surf)
 ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.accentSoft" in seg)
 
 # ADR 0203: Display follows ADR 0200.
