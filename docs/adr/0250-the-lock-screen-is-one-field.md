@@ -14,10 +14,12 @@ no emblem; only the password field and the keyboard being typed in.
 ## Decision
 
 1. The skel `hyprlock.conf` draws the desktop's wallpaper (the theme's
-   own; none: the base colour), dimmed by one veil of the base colour, and
+   own; none: the base colour), blurred whole (four passes of size 9, a
+   little noise, brightness 0.86; Saman asked for a full, soft blur), dimmed
+   by one veil of the base colour, and
    one thing on it: a square card that is the password field (440 x 64),
-   the theme's surface, edged by its hairline; no shadow and no blur (a
-   drawn shadow smudged on the light themes).
+   the theme's surface, edged by its hairline; no shadow (a drawn shadow
+   smudged on the light themes).
 2. What is typed draws one line in the accent: each letter is a dash,
    joined to the next, growing from the middle (`dots_text_format`). It
    says how much has been typed and nothing else.
@@ -40,8 +42,9 @@ no emblem; only the password field and the keyboard being typed in.
 ## Consequences
 
 - Nothing on the lock screen but the field, the layout and Caps Lock.
-- No new program; hyprlock draws it all. No blur, so the software path
-  (ADR 0243) draws the same.
+- No new program; hyprlock draws it all. Drawn in software (ADR 0243) the
+  lock screen runs its existing copy without blur, so a machine without a
+  GPU still locks at once; there the wallpaper is sharp under the veil.
 - Not checked: a GPU, a real screen, a real session or real hardware.
   The previews are the real hyprlock (0.9.8) in a headless compositor with
   software rendering; there `$LAYOUT` has no keyboard to read, so the
@@ -54,4 +57,4 @@ no emblem; only the password field and the keyboard being typed in.
   the skel file uses is defined, every earlier name stays).
 - `simurvan-cli`: `an_untouched_earlier_lock_screen_takes_the_new_look_once`.
 - `tests/lock_test.sh`: the skel file has no clock, no date, no name, no
-  picture; one field; the layout as the card's foot; no blur.
+  picture; one field; the layout as the card's foot; the blur.

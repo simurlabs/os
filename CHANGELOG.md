@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (The lock screen is one field; ADR 0250)
 
-- The lock screen is now the desktop's wallpaper under a quiet veil and one square card: the password field. What you type draws one line in the accent, growing from the middle; the card's foot names the keyboard layout you are typing in, and Caps Lock is said under it when on. No clock, date, name or picture.
+- The lock screen is now the desktop's wallpaper, blurred whole under a quiet veil, and one square card: the password field. What you type draws one line in the accent, growing from the middle; the card's foot names the keyboard layout you are typing in, and Caps Lock is said under it when on. No clock, date, name or picture.
 - A lock screen config you never changed is replaced by the new one once, at the next theme apply; one you changed is kept as it is.
 - Tests: `simurvan-theme` and `simurvan-cli` unit tests, `tests/lock_test.sh`.
 

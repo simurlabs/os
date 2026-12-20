@@ -66,7 +66,8 @@ draws with the GPU, and nothing started it again when it died.
    `hyprlock.conf` sets `blur_passes` above 0, hyprlock is given a copy of
    it in `$XDG_RUNTIME_DIR/simurvan/` with `blur_passes = 0` and its
    relative `source` lines made absolute; their file is never written.
-   Simurvan's own lock screen has no blur. Blur in a file it sources is
+   Simurvan's own lock screen had no blur (it blurs the wallpaper since
+   ADR 0250; its software copy has none). Blur in a file it sources is
    not seen.
 4. **hypridle through the same path.** `lock_cmd` is
    `pgrep -u "$(id -u)" -x hyprlock >/dev/null || systemd-run --user
