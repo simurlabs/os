@@ -113,8 +113,22 @@ Singleton {
             onStreamFinished: {
                 try {
                     const l = JSON.parse(text);
-                    if (Array.isArray(l) && l.length > 0)
+                    if (Array.isArray(l) && l.length > 0) {
+                        // A person's own theme may have changed since it
+                        // was last tried (ADR 0252): its colours are
+                        // rendered again when it is tried next.
+                        const w = Object.assign({}, root.worn);
+                        let stale = false;
+                        for (const t of l) {
+                            if (t.own && w[t.name] !== undefined) {
+                                delete w[t.name];
+                                stale = true;
+                            }
+                        }
+                        if (stale)
+                            root.worn = w;
                         root.list = l;
+                    }
                 } catch (e) {
                     console.warn("simurvan: themes: the list is not valid JSON:", e);
                 }

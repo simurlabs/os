@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Your own themes; ADR 0252)
+
+- Your own themes: one file each in `~/.config/simurvan/themes`. `simurvan theme new <name> --from <theme>` starts one; it is in the Themes room (SUPER+SHIFT+T) at once, after the built-in ones, marked "Yours". `simurvan theme check <name>` checks its contrast; a theme that fails is left out of the room. Its picture sits beside it, or names one Simurvan installs.
+- `docs/THEMES.md`: what each colour is for, and how to send a theme in a pull request.
+
 ### Added (The Themes room; ADR 0251)
 
 - SUPER+SHIFT+T opens the Themes room: every theme as a small desktop in one row over your desktop. Moving along the row tries the theme on the whole shell at once; Enter keeps it, Esc puts yours back. The accent and By hour are chosen there too; Appearance keeps the border, gaps, edge, text size and wallpaper, and opens the room.

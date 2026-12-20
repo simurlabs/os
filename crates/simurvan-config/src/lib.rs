@@ -18,7 +18,7 @@ mod validate;
 pub use model::{
     Appearance, Apps, Channel, Keybindings, Modifier, Project, System, SystemConfig, Update,
 };
-pub use validate::{Diagnostic, Severity};
+pub use validate::{Diagnostic, OwnThemes, Severity};
 
 use std::path::{Path, PathBuf};
 
@@ -154,7 +154,7 @@ pub fn load_owned(path: &Path, uid: u32) -> Result<Option<Loaded>, Refused> {
             None => "it is not valid system.toml".into(),
         })
     })?;
-    let diagnostics = config.validate();
+    let diagnostics = config.validate_with(validate::OwnThemes::OwnedBy(path, uid));
     let errors = diagnostics
         .iter()
         .filter(|d| d.severity == Severity::Error)
@@ -298,7 +298,7 @@ pub fn load_str(text: &str, path: &Path) -> Result<Loaded, ConfigError> {
         path: path.to_path_buf(),
         source: Box::new(source),
     })?;
-    let diagnostics = config.validate();
+    let diagnostics = config.validate_with(validate::OwnThemes::Beside(path));
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {
         return Err(ConfigError::Invalid {
             path: path.to_path_buf(),
@@ -445,6 +445,34 @@ fn default_path_from(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<Path
 
 #[cfg(test)]
 mod tests {
+    /// ADR 0252, Greptile on #301: a system.toml naming its owner's own
+    /// theme is valid, found beside the file read, never in the reader's
+    /// folder; root reading it for its owner only sees that a regular file
+    /// of the owner is there.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_system_toml_may_name_its_owners_own_theme() {
+        use std::os::unix::fs::MetadataExt as _;
+        let dir = tempfile::tempdir().expect("tmp");
+        let themes = dir.path().join("themes");
+        std::fs::create_dir(&themes).expect("dir");
+        let night = simurvan_theme::BUILTIN
+            .iter()
+            .find(|(n, _)| *n == "night")
+            .map(|(_, s)| s.replace("name = \"night\"", "name = \"mine\""))
+            .expect("night");
+        std::fs::write(themes.join("mine.toml"), night).expect("write");
+        let path = dir.path().join("system.toml");
+        let text = "schema_version = 1\n[appearance]\ntheme = \"mine\"\n";
+        assert!(load_str(text, &path).is_ok());
+        let elsewhere = tempfile::tempdir().expect("tmp");
+        assert!(load_str(text, &elsewhere.path().join("system.toml")).is_err());
+        std::fs::write(&path, text).expect("write");
+        let uid = std::fs::metadata(&path).expect("meta").uid();
+        assert!(matches!(load_owned(&path, uid), Ok(Some(_))));
+        assert!(load_owned(&path, uid + 1).is_err());
+    }
+
     /// ADR 0231: a system.toml written with a theme's earlier name loads,
     /// as the theme's name now, and validates.
     #[test]

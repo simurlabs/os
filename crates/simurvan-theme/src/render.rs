@@ -243,11 +243,7 @@ $simurvan_scrim = rgba({base}{scrim:02X})
         radius = t.shape.radius_control,
         subtext = c.subtext.hex(),
         border_width = t.shape.border_width.max(1),
-        wallpaper = t
-            .wallpaper
-            .as_deref()
-            .map(|w| format!("{}/{w}", crate::WALLPAPER_DIR))
-            .unwrap_or_default(),
+        wallpaper = t.wallpaper_path().unwrap_or_default(),
         scrim = lock_scrim(t),
     );
     s
@@ -379,11 +375,7 @@ fn quickshell(t: &Theme) -> String {
     let _ = writeln!(s, "  \"name\": {},", json_string(&t.name));
     let _ = writeln!(s, "  \"variant\": \"{variant}\",");
     // The theme's picture, a full path, or "" (the base colour; ADR 0231).
-    let wallpaper = t
-        .wallpaper
-        .as_deref()
-        .map(|w| format!("{}/{w}", crate::WALLPAPER_DIR))
-        .unwrap_or_default();
+    let wallpaper = t.wallpaper_path().unwrap_or_default();
     let _ = writeln!(s, "  \"wallpaper\": {},", json_string(&wallpaper));
     let _ = writeln!(s, "  \"colors\": {{");
     for (i, (k, v)) in pairs.iter().enumerate() {
@@ -815,11 +807,7 @@ mod tests {
                 "$simurvan_border_width = {}",
                 th.shape.border_width.max(1)
             )));
-            let want = th
-                .wallpaper
-                .as_deref()
-                .map(|w| format!("{}/{w}", crate::WALLPAPER_DIR))
-                .unwrap_or_default();
+            let want = th.wallpaper_path().unwrap_or_default();
             assert!(
                 r.contains(&format!("$simurvan_wallpaper = {want}\n")),
                 "{}: {r}",

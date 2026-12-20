@@ -120,8 +120,13 @@ pub fn minutes(hhmm: &str) -> Option<u32> {
 
 /// What is wrong with a choice, if anything.
 pub fn check(c: &Choice) -> Result<(), String> {
-    if !THEMES.contains(&c.theme.as_str()) {
-        return Err(format!("theme is one of {}", THEMES.join(", ")));
+    // A built-in theme, or one of the person's own that reads (ADR 0252).
+    if !THEMES.contains(&c.theme.as_str()) && !matches!(simurvan_theme::find(&c.theme), Some(Ok(_)))
+    {
+        return Err(format!(
+            "theme is one of {}, or one of your own in ~/.config/simurvan/themes",
+            THEMES.join(", ")
+        ));
     }
     if c.accent != "theme" && !ACCENTS.iter().any(|a| a.0 == c.accent) {
         return Err(
