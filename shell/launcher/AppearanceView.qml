@@ -283,6 +283,15 @@ FocusScope {
         width: col.width + 4
         height: shot.height + 24 + 12
         color: Theme.surface
+        // The rows scrolled beneath the pinned picture take no click or
+        // hover through it; the wheel still scrolls the page.
+        MouseArea {
+            id: pinnedBlocker
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+            preventStealing: true
+        }
     }
     // The live picture: a small desktop with the bar, two open apps and a
     // panel.

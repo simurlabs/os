@@ -74,6 +74,8 @@ ok("Appearance offers the menu and panel edge: hairline or like windows", '"Menu
 sl = rd("shell/components/ScrollList.qml")
 la = rd("shell/launcher/Launcher.qml")
 ok("the page's live picture stays in view while the page scrolls", "y: Math.max(shotSlot.y, root.viewTop)" in apv and "viewTop: pageScroll.contentY" in la)
+blk = apv[apv.find("visible: shot.y > shotSlot.y"):apv.find("id: shot\n")]
+ok("the pinned picture takes the clicks meant for the rows beneath it, not the wheel", "id: pinnedBlocker" in blk and "acceptedButtons: Qt.AllButtons" in blk and "hoverEnabled: true" in blk and "onWheel" not in blk)
 ok("a focused row is revealed below the pinned picture, never behind it", "property real topInset: 0" in sl and "p.y < root.contentY + root.topInset" in sl and "appearance.item.pinnedHeight" in la)
 ok("the page's live picture shows a panel edged as chosen, at the window border's width when like windows", "id: panelShot" in apv and 'readonly property bool likeWindows: root.edge === "window"' in apv and "border.color: likeWindows ? root.ink : root.t.border" in apv and "border.width: likeWindows ? root.border : 1" in apv)
 # Later siblings draw on top in QML: the hairline must come after the content.
